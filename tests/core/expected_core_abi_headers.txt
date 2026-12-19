@@ -256,8 +256,12 @@ header libliui/core/image.h
   enum libliui_core_image_filter underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_IMAGE_FILTER_NEAREST = 0
     LIBLIUI_CORE_IMAGE_FILTER_LINEAR = 1
+  enum libliui_core_image_wrap underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_IMAGE_WRAP_CLAMP_TO_EDGE = 0
+    LIBLIUI_CORE_IMAGE_WRAP_REPEAT = 1
+    LIBLIUI_CORE_IMAGE_WRAP_MIRROR_REPEAT = 2
   struct libliui_core_image incomplete
-  struct libliui_core_image_desc size=40 align=8
+  struct libliui_core_image_desc size=48 align=8
     field struct_size : uint32_t @byte=0
     field width : uint32_t @byte=4
     field height : uint32_t @byte=8
@@ -266,9 +270,12 @@ header libliui/core/image.h
     field filter : uint32_t @byte=20
     field pitch : uint32_t @byte=24
     field pixels : const void * @byte=32
+    field wrap : uint32_t @byte=40
+    field mipmap : uint32_t @byte=44
   typedef libliui_core_image = struct libliui_core_image
   typedef libliui_core_image_desc = struct libliui_core_image_desc
   typedef libliui_core_image_filter = enum libliui_core_image_filter
+  typedef libliui_core_image_wrap = enum libliui_core_image_wrap
   function libliui_core_image_create : libliui_result (libliui_core_canvas *, uint32_t, uint32_t, const uint8_t *, uint32_t, libliui_core_image_filter, libliui_core_image **)
   function libliui_core_image_create_ex : libliui_result (libliui_core_canvas *, const libliui_core_image_desc *, libliui_core_image **)
   function libliui_core_image_destroy : void (libliui_core_image *)

@@ -839,3 +839,6 @@
 - Paint color-matrix（B-575）：`libliui_core_paint.color_matrix[20]` 与
   `Paint::set_color_matrix` 已实现；矩阵是 4×5 行主序，作用于工作空间
   straight RGBA、clamp、再预乘；shadow/glow 仍未实现。
+- Image wrap/mipmap（B-576）：`image_desc` 追加 `wrap`/`mipmap`；renderer 有
+  clamp/repeat/mirror 采样器与 CPU mipmap 链；`Image::create_ex` 可设置；
+  Canvas legacy Texture 仍为 clamp 单级。

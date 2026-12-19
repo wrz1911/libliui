@@ -61,7 +61,7 @@ auto window = Window::create(
 | Path | `libliui::core::Path` + `fill_path` / `fill_path_paint` / `stroke_path*` | 路径本身可提前构造；绘制函数是自由函数 |
 | Paint | `libliui::core::Paint`，`Paint::solid` / `linear_gradient` / `radial_gradient` / `from_image` | 可通过 `fill_path_paint`、`stroke_path_paint` 使用 |
 | Layer | `Layer::create`、`begin_layer`/`end_layer` | 离屏组、alpha、blend、blur、mask、clip |
-| Image | `Image::create(canvas, width, height, premultiplied_rgba, ...)` | 需要活动 Canvas；输入为预乘 RGBA8 |
+| Image | `Image::create(canvas, width, height, premultiplied_rgba, ...)`、`Image::create_ex` | 需要活动 Canvas；输入为预乘像素；`create_ex` 可设置颜色空间、wrap 与 mipmap |
 | Text | `Text::create(...)`、`Text::draw(canvas, x, y)` | `create` 不需要 Canvas；`draw` 需要 Canvas |
 | Material | `Material::create(canvas, fragment_spirv)`、`create_with_vertex` | SPIR-V 由调用方编译或预编译；需要活动 Canvas |
 

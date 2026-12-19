@@ -3425,3 +3425,14 @@ ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
 - 4×5 行主序矩阵通过临时 Layer + 内建 Material 应用到工作空间；
 - 白色 Paint 经 0.5 对角矩阵后在离屏 sRGB readback 中得到约 (188,188,188)；
 - `Paint::set_color_matrix` 设置 `PaintFilter::color_matrix` 与对应 C flags。
+
+
+## 149. Image wrap/mipmap（B-576，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
+```
+
+- 2×2 四色 Image 在 repeat/clamp 采样器下得到不同的边缘像素与角像素；
+- 4×4 红蓝棋盘 mipmap 链在 LOD 1 采样时得到平均后的紫色；
+- `libliui_core_image_desc` 的 `wrap`/`mipmap` 字段可被 C ABI 与 C++ 创建。

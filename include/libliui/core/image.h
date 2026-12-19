@@ -17,6 +17,12 @@ typedef enum libliui_core_image_filter {
     LIBLIUI_CORE_IMAGE_FILTER_LINEAR = 1
 } libliui_core_image_filter;
 
+typedef enum libliui_core_image_wrap {
+    LIBLIUI_CORE_IMAGE_WRAP_CLAMP_TO_EDGE = 0,
+    LIBLIUI_CORE_IMAGE_WRAP_REPEAT = 1,
+    LIBLIUI_CORE_IMAGE_WRAP_MIRROR_REPEAT = 2
+} libliui_core_image_wrap;
+
 /*
  * Image v0 is an immutable GPU image created from premultiplied pixels.
  * libliui_core_image_create is the RGBA8/sRGB shortcut. The extended
@@ -49,6 +55,9 @@ typedef struct libliui_core_image_desc {
     uint32_t filter;       /* libliui_core_image_filter */
     uint32_t pitch;        /* bytes per row; 0 = width * texel size */
     const void *pixels;    /* premultiplied pixels */
+    /* Appended; older descriptors default to clamp-to-edge and no mipmaps. */
+    uint32_t wrap;         /* libliui_core_image_wrap */
+    uint32_t mipmap;       /* 0 = single level, 1 = generate mip chain */
 } libliui_core_image_desc;
 
 LIBLIUI_API libliui_result

@@ -641,6 +641,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-573 | C++ API 一致性：`Path::create()` 返回 `expected` 并提供 `valid()`；Paint 增加 `PaintBlend`/`PaintFilter` 类型字段与 `set_blend`/`set_filter`/`c_flags`；Layer 增加 `LayerBlend`/`LayerState`，`set_blend` 与 `state()` 使用类型化值 | 把手工 bit 打包和 C 结构泄漏收进 C++ 包装，同时保留 C ABI 的 bit 布局；开发期可变；B-572 |
 | B-574 | Ui 自动投影：`Ui` 增加帧尾 accessibility observer，`end()` 自动导出公共节点；新增 `libliui::ui_agency::AutoProjection<Ui>` 一次接线，Notepad/UI preview 移除逐帧手工 `libliui_ui_agency_sync`；自动投影只同步节点，World action handler 仍由宿主安装和路由；自动投影范围是 Ui 无障碍树，Canvas 语义对象与 Qimen/Jing 自定义节点仍显式声明 | 应用不再需要手工导出 UI 无障碍快照和同步 World，降低投影遗漏风险；自动投影只处理所有者已经拥有的 Ui 语义，不推断 Canvas 绘制、自定义业务状态或动作策略；B-551、B-557 |
 | B-575 | Paint color-matrix filter：`libliui_core_paint` 追加 4×5 行主序矩阵（`color_matrix[20]`），`PaintFilter::color_matrix` / `Paint::set_color_matrix`；工作空间 straight RGBA 上应用、clamp、再预乘；内建 color_matrix.frag Material，临时 Layer 合成，材质延迟销毁 | 补齐 Paint filter 契约中的颜色矩阵；矩阵不新增全局坐标系，直接复用 Layer/Material 合成和 C++ 类型接口；只实现 color-matrix，shadow/glow 仍待；B-374、B-573 |
+| B-576 | Image wrap/mipmap：`libliui_core_image_desc` 追加 `wrap`/`mipmap`，新增 `ImageWrap` 与 C++ `Image::create_ex` 参数；Renderer 增加 clamp/repeat/mirror 采样器、mipmap 链创建与逐级上传；无 mipmap/旧描述符保持兼容 | 补齐 Image 采样契约；wrap 由采样器控制，mipmap 在 CPU 侧生成预乘链并按 level 上传；先覆盖 Image 资源，Canvas Texture 仍保持 clamp 单级；B-575 |
 
 ## 3. 继承自 Lyren
 

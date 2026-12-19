@@ -64,6 +64,12 @@ namespace libliui::gfx {
 
     using TextureId = uint32_t;
     using MaterialId = uint32_t;
+
+    enum class WrapMode : uint32_t {
+        clamp = 0,
+        repeat = 1,
+        mirror = 2
+    };
     inline constexpr TextureId no_linear_frame = 0xFFFFFFFFu;
 
     // An offscreen RGBA8 transfer buffer. Its mapping can move to an encoder once the GPU fence has signalled.
@@ -156,8 +162,16 @@ namespace libliui::gfx {
 
         // Bindless textures. Uploads and offscreen sub-passes are queued now and run at the start of the next draw.
         TextureId create_texture(uint32_t width, uint32_t height, VkFormat format, bool smooth);
+        // Wrap and mipmap controls for immutable sampled images. The texture
+        // sampler is selected when the texture is created.
+        TextureId create_texture_ex(uint32_t width, uint32_t height,
+                                    VkFormat format, bool smooth,
+                                    WrapMode wrap, bool mipmap);
         TextureId create_render_texture(uint32_t width, uint32_t height, VkFormat format = VK_FORMAT_R16G16B16A16_SFLOAT);
         void upload(TextureId tex, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *pixels, uint32_t pitch);
+        void upload_level(TextureId tex, uint32_t level, uint32_t x, uint32_t y,
+                          uint32_t w, uint32_t h, const void *pixels,
+                          uint32_t pitch);
         // The queue owns the primitives through submission. Reuse each render texture's storage on later frames.
         std::vector<Prim> &render_texture(TextureId tex);
         // Material v0: a custom fragment shader (SPIR-V) used as an offscreen
@@ -252,6 +266,7 @@ namespace libliui::gfx {
             VkFormat format = VK_FORMAT_UNDEFINED;
             uint16_t width = 0, height = 0;
             uint8_t texel = 1;
+            uint8_t mip_levels = 1;
         };
         static_assert(sizeof(Texture) == 64);
         struct RenderJob {
@@ -323,13 +338,17 @@ namespace libliui::gfx {
             std::span<const Prim> extra = {});
         DeviceAlloc alloc_device(const VkMemoryRequirements &req);
         void free_device(const DeviceAlloc &a);
-        Texture create_image(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage);
+        Texture create_image(uint32_t width, uint32_t height, VkFormat format,
+                             VkImageUsageFlags usage, uint32_t mip_levels = 1);
         void release_image(const Texture &t);
         std::pair<VkBuffer, VkDeviceMemory> copy_to_host(
             VkCommandBuffer cmd, VkImage image, uint32_t width,
             uint32_t height, VkDeviceSize bytes_per_pixel = 4);
         std::pair<VkBuffer, VkDeviceMemory> create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, BufferMem mem = BufferMem::host_write);
-        TextureId allocate_texture(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, bool smooth);
+        TextureId allocate_texture(uint32_t width, uint32_t height, VkFormat format,
+                                   VkImageUsageFlags usage, bool smooth,
+                                   WrapMode wrap, uint32_t mip_levels);
+        VkSampler sampler_for(bool smooth, WrapMode wrap) const;
         void draw_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, std::span<const Prim> prims,
                        const std::array<float, 4> &clear, VkImageLayout old_layout = VK_IMAGE_LAYOUT_UNDEFINED,
                        VkPipelineStageFlags2 src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -375,6 +394,10 @@ namespace libliui::gfx {
         MaterialId legacy_transform_material_ = 0;
         std::vector<MaterialProgram> material_programs_;
         VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE;
+        VkSampler nearest_repeat_ = VK_NULL_HANDLE;
+        VkSampler linear_repeat_ = VK_NULL_HANDLE;
+        VkSampler nearest_mirror_ = VK_NULL_HANDLE;
+        VkSampler linear_mirror_ = VK_NULL_HANDLE;
         std::vector<PipelineEntry> pipelines_;
         std::vector<std::unique_ptr<Target>> targets_;
 

@@ -69,6 +69,45 @@ namespace libliui::gfx {
         return result;
     }
 
+    inline std::uint16_t float_to_half(float value) noexcept {
+        std::uint32_t bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        const std::uint16_t sign =
+            static_cast<std::uint16_t>((bits >> 16) & 0x8000u);
+        const std::uint32_t exponent = (bits >> 23) & 0xFFu;
+        std::uint32_t mantissa = bits & 0x7FFFFFu;
+        if (exponent == 0xFFu) {
+            return static_cast<std::uint16_t>(
+                sign | 0x7C00u | (mantissa != 0 ? 0x0200u : 0u));
+        }
+        int half_exponent = static_cast<int>(exponent) - 127 + 15;
+        if (half_exponent >= 31) {
+            return static_cast<std::uint16_t>(sign | 0x7C00u);
+        }
+        if (half_exponent <= 0) {
+            if (half_exponent < -10) {
+                return sign;
+            }
+            mantissa |= 0x800000u;
+            const std::uint32_t shift =
+                static_cast<std::uint32_t>(14 - half_exponent);
+            const std::uint32_t half_mantissa =
+                (mantissa + (1u << (shift - 1u))) >> shift;
+            return static_cast<std::uint16_t>(sign | half_mantissa);
+        }
+        std::uint32_t rounded = mantissa + 0x1000u;
+        if ((rounded & 0x800000u) != 0u) {
+            rounded = 0;
+            ++half_exponent;
+            if (half_exponent >= 31) {
+                return static_cast<std::uint16_t>(sign | 0x7C00u);
+            }
+        }
+        return static_cast<std::uint16_t>(
+            sign | (static_cast<std::uint32_t>(half_exponent) << 10) |
+            (rounded >> 13));
+    }
+
     inline float srgb_decode_component(float component) noexcept {
         component = std::clamp(finite_or_zero(component), 0.0f, 1.0f);
         return component <= 0.04045f

@@ -24,9 +24,9 @@
   texture slot（`info.w`）与逆仿射 UV，矩形外透明；新 Image 对象与旧
   `libliui_core_texture` 都可用，`fill_path_paint` / `stroke_path_paint` 已接入；
 - Image v0：公开 `libliui_core_image` / C++ `Image`，由活动 Canvas 创建不可变
-  预乘 RGBA8 图像，支持 nearest/linear 采样；`Paint` 末尾追加
-  `image_object` 字段并保留旧 `image` texture 字段；旧 struct_size 仍按
-  texture 路径工作，新 struct_size 优先使用 Image 对象；
+  预乘 RGBA8/RGBA16F 图像，支持 nearest/linear、clamp/repeat/mirror 与可选
+  mipmap 链；`Paint` 末尾追加 `image_object` 字段并保留旧 `image` texture 字段；
+  旧 struct_size 仍按 texture 路径工作，新 struct_size 优先使用 Image 对象；
 - Text v0：`libliui_core_text_*` / C++ `Text` 是不依赖 Canvas 的不可变段落对象，
   创建时复制 runs、样式、tag 与 max_width；measure/draw/hit_test/position/
   selection 委托现有 text-runs 内核。布局和 shaping 仍由调用时的 Canvas 字体/
@@ -275,7 +275,8 @@ Paint 是可复用、可组合的绘制属性：
 ### Image
 
 - 光栅资源的创建、加载、销毁与缓存；
-- 明确 UV、重复/钳制采样、mipmap 与滤波器；
+- 明确 UV、重复/钳制采样、mipmap 与滤波器；Image 现已支持
+  `CLAMP_TO_EDGE`/`REPEAT`/`MIRROR_REPEAT` 与自动 mipmap 链（B-576）；
 - 颜色空间跟随资源/目标语义；
 - 大图按需解码与离屏缓存属于上层策略，不进入 ABI 强制行为。
 

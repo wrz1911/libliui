@@ -16,6 +16,12 @@ enum class ImageFilter {
     linear = LIBLIUI_CORE_IMAGE_FILTER_LINEAR,
 };
 
+enum class ImageWrap {
+    clamp_to_edge = LIBLIUI_CORE_IMAGE_WRAP_CLAMP_TO_EDGE,
+    repeat = LIBLIUI_CORE_IMAGE_WRAP_REPEAT,
+    mirror_repeat = LIBLIUI_CORE_IMAGE_WRAP_MIRROR_REPEAT,
+};
+
 struct ImageSize {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -55,7 +61,9 @@ public:
               std::uint32_t height,
               std::span<const std::uint8_t> pixels, std::uint32_t pitch,
               ImageFilter filter, ColorSpace color_space,
-              PixelFormat pixel_format) {
+              PixelFormat pixel_format,
+              ImageWrap wrap = ImageWrap::clamp_to_edge,
+              bool mipmap = false) {
         const std::uint64_t bytes_per_pixel =
             pixel_format == PixelFormat::rgba8
                 ? 4u
@@ -83,6 +91,8 @@ public:
         desc.filter = static_cast<std::uint32_t>(filter);
         desc.pitch = pitch;
         desc.pixels = pixels.data();
+        desc.wrap = static_cast<std::uint32_t>(wrap);
+        desc.mipmap = mipmap ? 1u : 0u;
         libliui_core_image *handle = nullptr;
         const libliui_result result =
             libliui_core_image_create_ex(

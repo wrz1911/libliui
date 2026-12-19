@@ -52,6 +52,12 @@ namespace {
     alignas(4) static const unsigned char material_ubo_spv[] = {
 #embed "material_ubo.frag.spv"
     };
+    alignas(4) static const unsigned char material_wrap_spv[] = {
+#embed "material_wrap.frag.spv"
+    };
+    alignas(4) static const unsigned char material_lod_spv[] = {
+#embed "material_lod.frag.spv"
+    };
     constexpr int kWidth = 128;
     constexpr int kHeight = 128;
 
@@ -1761,6 +1767,121 @@ int main() {
         }
         if (material_texture_image != nullptr) {
             libliui_core_image_destroy(material_texture_image);
+        }
+
+        const auto create_image_ex =
+            [&](const std::uint8_t *pixels, std::uint32_t width,
+                std::uint32_t height, std::uint32_t filter,
+                std::uint32_t wrap, std::uint32_t mipmap) {
+                libliui_core_image_desc desc{};
+                desc.struct_size = sizeof(desc);
+                desc.width = width;
+                desc.height = height;
+                desc.color_space = LIBLIUI_CORE_COLOR_SPACE_SRGB;
+                desc.pixel_format = LIBLIUI_CORE_PIXEL_FORMAT_RGBA8_UNORM;
+                desc.filter = filter;
+                desc.pixels = pixels;
+                desc.wrap = wrap;
+                desc.mipmap = mipmap;
+                libliui_core_image *image = nullptr;
+                const libliui_result result =
+                    libliui_core_image_create_ex(&helper, &desc, &image);
+                check(result == LIBLIUI_RESULT_OK && image != nullptr,
+                      "Image descriptor with wrap/mipmap can be created");
+                return image;
+            };
+        const auto render_material_image =
+            [&](libliui_core_image *image, const unsigned char *shader,
+                std::size_t shader_size) {
+                libliui_core_material *material = nullptr;
+                libliui_core_layer *layer = nullptr;
+                bool ok = libliui_core_material_create(
+                              &helper, shader, shader_size, &material) ==
+                              LIBLIUI_RESULT_OK &&
+                          material != nullptr &&
+                          libliui_core_layer_create(&helper, &layer) ==
+                              LIBLIUI_RESULT_OK &&
+                          layer != nullptr &&
+                          libliui_core_material_set_texture(
+                              material, 0, image) == LIBLIUI_RESULT_OK &&
+                          libliui_core_layer_set_material(layer, material) ==
+                              LIBLIUI_RESULT_OK;
+                libliui::gfx::Readback image_result;
+                if (ok) {
+                    image_result = render([&](libliui_core_canvas &canvas) {
+                        (void)libliui_core_canvas_begin_layer(&canvas, layer);
+                        (void)libliui_core_canvas_fill_path_paint(
+                            &canvas, rect, &solid);
+                        (void)libliui_core_canvas_end_layer(&canvas);
+                    });
+                }
+                libliui_core_layer_destroy(layer);
+                libliui_core_material_destroy(material);
+                return image_result;
+            };
+
+        const std::uint8_t wrap_pixels[16] = {
+            255, 0, 0, 255, 0, 255, 0, 255,
+            0, 0, 255, 255, 255, 255, 255, 255};
+        libliui_core_image *wrap_clamp = create_image_ex(
+            wrap_pixels, 2, 2, LIBLIUI_CORE_IMAGE_FILTER_NEAREST,
+            LIBLIUI_CORE_IMAGE_WRAP_CLAMP_TO_EDGE, 0);
+        libliui_core_image *wrap_repeat = create_image_ex(
+            wrap_pixels, 2, 2, LIBLIUI_CORE_IMAGE_FILTER_NEAREST,
+            LIBLIUI_CORE_IMAGE_WRAP_REPEAT, 0);
+        if (wrap_clamp != nullptr && wrap_repeat != nullptr) {
+            const auto clamp_image = render_material_image(
+                wrap_clamp, material_wrap_spv,
+                sizeof(material_wrap_spv));
+            const auto repeat_image = render_material_image(
+                wrap_repeat, material_wrap_spv,
+                sizeof(material_wrap_spv));
+            const auto clamp_edge = pixel_at(clamp_image, 80, 16);
+            const auto repeat_edge = pixel_at(repeat_image, 80, 16);
+            check(near(clamp_edge.g, 255) && clamp_edge.r < 20 &&
+                      near(repeat_edge.r, 255) &&
+                      repeat_edge.g < 20,
+                  "Image wrap repeat differs from clamp-to-edge");
+            const auto clamp_corner = pixel_at(clamp_image, 80, 80);
+            const auto repeat_corner = pixel_at(repeat_image, 80, 80);
+            check(near(clamp_corner.r, 255) &&
+                      near(clamp_corner.g, 255) &&
+                      near(clamp_corner.b, 255) &&
+                      near(repeat_corner.r, 255) &&
+                      repeat_corner.g < 20,
+                  "Image wrap modes resolve both UV axes");
+        }
+        if (wrap_clamp != nullptr) {
+            libliui_core_image_destroy(wrap_clamp);
+        }
+        if (wrap_repeat != nullptr) {
+            libliui_core_image_destroy(wrap_repeat);
+        }
+
+        std::uint8_t mipmap_pixels[64]{};
+        for (int y = 0; y < 4; ++y) {
+            for (int x = 0; x < 4; ++x) {
+                const int offset = (y * 4 + x) * 4;
+                if ((x + y) % 2 == 0) {
+                    mipmap_pixels[offset] = 255;
+                    mipmap_pixels[offset + 3] = 255;
+                } else {
+                    mipmap_pixels[offset + 2] = 255;
+                    mipmap_pixels[offset + 3] = 255;
+                }
+            }
+        }
+        libliui_core_image *mipmap_image = create_image_ex(
+            mipmap_pixels, 4, 4, LIBLIUI_CORE_IMAGE_FILTER_NEAREST,
+            LIBLIUI_CORE_IMAGE_WRAP_CLAMP_TO_EDGE, 1);
+        if (mipmap_image != nullptr) {
+            const auto mipmap_result = render_material_image(
+                mipmap_image, material_lod_spv, sizeof(material_lod_spv));
+            const auto mipmap_pixel = pixel_at(mipmap_result, 16, 16);
+            check(mipmap_pixel.r > 150 && mipmap_pixel.b > 150 &&
+                      mipmap_pixel.g < 40,
+                  "Image mipmap level 1 averages the checkerboard");
+            libliui_core_image_destroy(mipmap_image);
         }
 
         libliui_core_material *uniform_material = nullptr;

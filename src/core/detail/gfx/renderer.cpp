@@ -119,15 +119,35 @@ namespace libliui::gfx {
             .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = ctx_.queue_family};
         check(vkCreateCommandPool(dev, &pci, nullptr, &pool_));
 
-        VkSamplerCreateInfo sci{.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
-                                .magFilter = VK_FILTER_NEAREST,
-                                .minFilter = VK_FILTER_NEAREST,
-                                .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-                                .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-                                .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};
-        check(vkCreateSampler(dev, &sci, nullptr, &nearest_));
-        sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
-        check(vkCreateSampler(dev, &sci, nullptr, &linear_));
+        const auto create_sampler = [&](VkFilter filter,
+                                        VkSamplerAddressMode address,
+                                        VkSampler *out) {
+            VkSamplerCreateInfo sci{
+                .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+                .magFilter = filter,
+                .minFilter = filter,
+                .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
+                .addressModeU = address,
+                .addressModeV = address,
+                .addressModeW = address,
+                .minLod = 0.0f,
+                .maxLod = VK_LOD_CLAMP_NONE};
+            check(vkCreateSampler(dev, &sci, nullptr, out));
+        };
+        create_sampler(VK_FILTER_NEAREST,
+                       VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, &nearest_);
+        create_sampler(VK_FILTER_LINEAR,
+                       VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, &linear_);
+        create_sampler(VK_FILTER_NEAREST,
+                       VK_SAMPLER_ADDRESS_MODE_REPEAT, &nearest_repeat_);
+        create_sampler(VK_FILTER_LINEAR,
+                       VK_SAMPLER_ADDRESS_MODE_REPEAT, &linear_repeat_);
+        create_sampler(VK_FILTER_NEAREST,
+                       VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT,
+                       &nearest_mirror_);
+        create_sampler(VK_FILTER_LINEAR,
+                       VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT,
+                       &linear_mirror_);
 
         VkDescriptorBindingFlags bflags =
             VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
@@ -323,6 +343,10 @@ namespace libliui::gfx {
         vkDestroyDescriptorSetLayout(dev, set_layout_, nullptr);
         vkDestroySampler(dev, nearest_, nullptr);
         vkDestroySampler(dev, linear_, nullptr);
+        vkDestroySampler(dev, nearest_repeat_, nullptr);
+        vkDestroySampler(dev, linear_repeat_, nullptr);
+        vkDestroySampler(dev, nearest_mirror_, nullptr);
+        vkDestroySampler(dev, linear_mirror_, nullptr);
         vkDestroyCommandPool(dev, pool_, nullptr);
     }
 
@@ -376,6 +400,10 @@ namespace libliui::gfx {
         filter_layout_ = VK_NULL_HANDLE;
         nearest_ = VK_NULL_HANDLE;
         linear_ = VK_NULL_HANDLE;
+        nearest_repeat_ = VK_NULL_HANDLE;
+        linear_repeat_ = VK_NULL_HANDLE;
+        nearest_mirror_ = VK_NULL_HANDLE;
+        linear_mirror_ = VK_NULL_HANDLE;
         submitted_ = completed_ = 0;
         ++texture_version_;
         initialized_ = false;
@@ -1765,14 +1793,14 @@ namespace libliui::gfx {
         }
     }
 
-    Renderer::Texture Renderer::create_image(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage) {
+    Renderer::Texture Renderer::create_image(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, uint32_t mip_levels) {
         VkDevice dev = ctx_.device;
-        Texture t{.format = format, .width = static_cast<uint16_t>(width), .height = static_cast<uint16_t>(height), .texel = static_cast<uint8_t>(texel_size(format))};
+        Texture t{.format = format, .width = static_cast<uint16_t>(width), .height = static_cast<uint16_t>(height), .texel = static_cast<uint8_t>(texel_size(format)), .mip_levels = static_cast<uint8_t>(mip_levels)};
         VkImageCreateInfo ici{.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
                               .imageType = VK_IMAGE_TYPE_2D,
                               .format = format,
                               .extent = {width, height, 1},
-                              .mipLevels = 1,
+                              .mipLevels = mip_levels,
                               .arrayLayers = 1,
                               .samples = VK_SAMPLE_COUNT_1_BIT,
                               .tiling = VK_IMAGE_TILING_OPTIMAL,
@@ -1786,7 +1814,8 @@ namespace libliui::gfx {
                                   .image = t.image,
                                   .viewType = VK_IMAGE_VIEW_TYPE_2D,
                                   .format = format,
-                                  .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+                                  .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0,
+                                                       mip_levels, 0, 1}};
         check(vkCreateImageView(dev, &vci, nullptr, &t.view));
         return t;
     }
@@ -1797,7 +1826,19 @@ namespace libliui::gfx {
         free_device(t.alloc);
     }
 
-    TextureId Renderer::allocate_texture(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, bool smooth) {
+    VkSampler Renderer::sampler_for(bool smooth, WrapMode wrap) const {
+        switch (wrap) {
+        case WrapMode::repeat:
+            return smooth ? linear_repeat_ : nearest_repeat_;
+        case WrapMode::mirror:
+            return smooth ? linear_mirror_ : nearest_mirror_;
+        case WrapMode::clamp:
+        default:
+            return smooth ? linear_ : nearest_;
+        }
+    }
+
+    TextureId Renderer::allocate_texture(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, bool smooth, WrapMode wrap, uint32_t mip_levels) {
         VkDevice dev = ctx_.device;
         if (free_slots_.empty()) {
             poll_completed();
@@ -1819,8 +1860,8 @@ namespace libliui::gfx {
             textures_.emplace_back();
         }
         Texture &t = textures_[id];
-        t = create_image(width, height, format, usage);
-        VkDescriptorImageInfo dii{smooth ? linear_ : nearest_, t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        t = create_image(width, height, format, usage, mip_levels);
+        VkDescriptorImageInfo dii{sampler_for(smooth, wrap), t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkWriteDescriptorSet w{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                .dstSet = set_,
                                .dstArrayElement = id,
@@ -1832,11 +1873,27 @@ namespace libliui::gfx {
     }
 
     TextureId Renderer::create_texture(uint32_t width, uint32_t height, VkFormat format, bool smooth) {
-        return allocate_texture(width, height, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, smooth);
+        return allocate_texture(width, height, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, smooth, WrapMode::clamp, 1);
+    }
+
+    TextureId Renderer::create_texture_ex(uint32_t width, uint32_t height,
+                                          VkFormat format, bool smooth,
+                                          WrapMode wrap, bool mipmap) {
+        uint32_t mip_levels = 1;
+        if (mipmap) {
+            uint32_t size = std::max(width, height);
+            while (size > 1) {
+                size >>= 1;
+                ++mip_levels;
+            }
+        }
+        return allocate_texture(width, height, format,
+                                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                smooth, wrap, mip_levels);
     }
 
     TextureId Renderer::create_render_texture(uint32_t width, uint32_t height, VkFormat format) {
-        return allocate_texture(width, height, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, true);
+        return allocate_texture(width, height, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, true, WrapMode::clamp, 1);
     }
 
     std::vector<Prim> &Renderer::render_texture(TextureId tex) {
@@ -1907,10 +1964,17 @@ namespace libliui::gfx {
     }
 
     void Renderer::upload(TextureId tex, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *pixels, uint32_t pitch) {
-        if (w == 0 || h == 0) {
+        upload_level(tex, 0, x, y, w, h, pixels, pitch);
+    }
+
+    void Renderer::upload_level(TextureId tex, uint32_t level, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *pixels, uint32_t pitch) {
+        if (w == 0 || h == 0 || tex >= textures_.size()) {
             return;
         }
         const Texture &t = textures_[tex];
+        if (level >= t.mip_levels) {
+            return;
+        }
         const size_t row = static_cast<size_t>(w) * t.texel, bytes = row * h;
         size_t offset = staging_chunks_.empty() ? 0 : ((staging_chunks_.back().used + 15) & ~static_cast<size_t>(15));
         if (staging_chunks_.empty() || offset + bytes > staging_chunks_.back().size) {
@@ -1930,7 +1994,7 @@ namespace libliui::gfx {
         copies_.push_back({tex,
                            static_cast<uint32_t>(staging_chunks_.size() - 1),
                            {.bufferOffset = offset,
-                            .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                            .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1},
                             .imageOffset = {static_cast<int32_t>(x), static_cast<int32_t>(y), 0},
                             .imageExtent = {w, h, 1}}});
         ++texture_version_;
