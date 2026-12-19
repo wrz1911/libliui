@@ -62,7 +62,7 @@ World。宿主创建投影并负责同步、动作路由和生命周期。
 | 目标 | 内容 | 说明 |
 |---|---|---|
 | `libliui_unix_plugins` | 需要结构化句柄、桌面会话等能力的原生插件 | 后续可选 |
-| `libliui_desktop_portal`（设计提案，待确认） | XDG Desktop Portal ScreenCast + RemoteDesktop 捕获/输入 | 默认用户授权、捕获优先、输入走 EIS/libei；见 [`DESKTOP-PORTAL.md`](DESKTOP-PORTAL.md) |
+| `libliui_desktop`（设计提案，捕获先行实验） | 原生 Wayland 桌面捕获/输入的可选壳层 | Agent-first、portal-first；XDG ScreenCast 捕获先行，输入事件走 RemoteDesktop/EIS/libei；见 [`DESKTOP.md`](DESKTOP.md) |
 
 Lyren 的音频、解码、网络和 provider 代码可以作为这些模块的来源；Lyren 的
 完整播放器应用外壳仍保持独立，不用公共库的“核心”身份强行吸收。

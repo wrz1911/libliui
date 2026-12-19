@@ -15,8 +15,9 @@
 - 授权粒度：连接级 allow/deny 之外，`session.hello` 已可按请求 capability
   裁剪（B-484）；运行期用户授权界面仍待；
 - 原生 Wayland 桌面捕获/输入：可选模块设计提案见
-  [`DESKTOP-PORTAL.md`](DESKTOP-PORTAL.md)；默认 portal-first，捕获先行、
-  RemoteDesktop/EIS 输入分阶段；模块名、公共 ABI 与 DMA-BUF 时间点待确认；
+  [`DESKTOP.md`](DESKTOP.md)；默认 portal-first，捕获先行、
+  RemoteDesktop/EIS 输入分阶段；壳层名已定为 `libliui_desktop`，公共 ABI、
+  Agent-first API 细节与 DMA-BUF 时间点待确认；
 - 公共 UI 交互 API：文本编辑状态与离屏视觉布局/光标/选区几何已分别由
   `ui::TextEdit` 与 `ui::TextLayout` 覆盖（见 B-419、B-460）；多条目文档
   流的缓存、滚动、pointer hit 和跨条目选择状态已由 `ui::DocumentFlow`

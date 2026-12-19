@@ -149,7 +149,8 @@
   `/dev/uinput`、合成器私有 fake-input、`wlr-screencopy` 或 staging
   `ext-image-copy-capture` 当作默认或无授权回退；本机 KWin portal
   版本与能力探测及可选模块设计见
-  [`DESKTOP-PORTAL.md`](docs/DESKTOP-PORTAL.md)。
+  [`DESKTOP.md`](docs/DESKTOP.md)（壳层 `libliui_desktop`，Agent-first、
+  捕获先行；输入事件走 EIS/libei，portal 授权/`ConnectToEIS` 仍走 D-Bus）。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
