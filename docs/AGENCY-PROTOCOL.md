@@ -18,6 +18,13 @@
   以及供宿主事件循环步进的 `libliui_agency_server_poll`；
 - 授权：`libliui_agency_grant`、`session_create_with_grant`；`session.hello`
   只能在 grant 允许的 Profile 内协商，方法按 capability 执行；
+- 运行期 hello 授权队列：`libliui_agency_server_desc.flags` 可设置
+  `LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO`，连接先停在 pending 状态；解析
+  `session.hello` 后通过 `libliui_agency_server_next_authorization` 交给宿主，
+  宿主用 `libliui_agency_server_decide_authorization` 允许/拒绝/缩减能力；
+  `libliui_agency_host_next_authorization` / `decide_authorization` 是对应
+  Host 包装。`agency.authorize_hello` 覆盖 poll 与 serve 两种驱动；
+  用户可见的审批 UI 与参考应用接线尚未实现，参考应用仍使用开发期静态 grant；
 - AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
   atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到 AT-SPI 投影；
   支持节点/角色/状态/文本/动作映射、AT DoAction -> World action、Value ->
@@ -125,8 +132,13 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   `SO_PEERCRED` 与宿主同 UID，路径在客户端连接后移除；
 - `libliui_agency_server_desc.authorize`：每个连接在创建 Session 前调用一次，
   参数为 peer uid/pid 与请求的 grant（开发期全权路径为 NULL）；返回 OK 才允许，
-  其他结果立即关闭连接、不创建 Session。回调在 serve 线程运行，由宿主实现
-  运行期用户授权/拒绝；
+  其他结果立即关闭连接、不创建 Session。回调在 serve 线程运行；它是传输层的
+  同步预授权，不等同于新的 hello 级运行期授权；
+- `LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO`：连接不创建 Session，允许但仅
+  等待 `session.hello`。请求通过 `libliui_agency_server_next_authorization`
+  呈现给宿主；`libliui_agency_server_decide_authorization` 可跨线程提交决定，
+  serve/poll 线程唤醒后应用。被允许的 capabilities 只能缩减请求集合；未决
+  连接不会进入 World；拒绝会返回 `authorization denied`。Host 暴露同名包装；
 - `libliui_agency_server_create/serve/stop/destroy`：多客户端 v0；同一 UID 的
   多个客户端各自获得独立 Session，共享同一个 World；`server_desc.grant` 为空
   时沿用开发期全权路径，非空时每个 Session 使用该 Grant；默认最多 8 个客户端
@@ -231,7 +243,8 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 - 开发实例：开发者拥有此世界，可以直接建立完整 Session。
 - 运行实例：由使用者授权后建立 Session；授权是 Session 建立时的行为，
-  不是每个动作前的审批弹窗。
+  不是每个动作前的审批弹窗。新底层入口可在 `session.hello` 解析后把具体
+  profile/capability 请求交给宿主（见实现状态），但还需应用自己的审批 UI。
 - 授权不通过协议内的“隐私问卷”完成，而由宿主（应用、操作系统或用户显式
   开关）决定。协议只携带结果：`capabilities`。
 - 公共 C ABI 用 `libliui_agency_grant` 在 Session 创建时给出 `profiles` 与

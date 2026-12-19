@@ -8,7 +8,9 @@
 #include <atomic>
 #include <exception>
 #include <iostream>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <string>
 #include <string_view>
@@ -556,10 +558,33 @@ namespace {
 struct libliui_agency_server_client {
     int fd = -1;
     libliui_agency_session *session = nullptr;
+    std::uint64_t id = 0;
+    std::uint64_t pending_authorization = 0;
+    std::string pending_hello;
+    std::string pending_profile;
+    std::uint32_t pending_profile_bit = 0;
+    std::uint32_t pending_requested_capabilities = 0;
+    std::uint32_t pending_offered_capabilities = 0;
+    libliui_agency_peer peer{};
     std::string input;
     std::string output;
     bool eof = false;
     bool closing = false;
+    bool close_after_flush = false;
+};
+
+struct PendingAuthorization {
+    std::uint64_t client_id = 0;
+    libliui_agency_peer peer{};
+    std::string profile;
+    std::uint32_t requested_capabilities = 0;
+    std::uint32_t offered_capabilities = 0;
+    bool delivered = false;
+};
+
+struct PendingAuthorizationDecision {
+    bool allow = false;
+    std::uint32_t capabilities = 0;
 };
 
 struct libliui_agency_server {
@@ -572,15 +597,30 @@ struct libliui_agency_server {
     std::uint32_t max_clients = kServerDefaultClients;
     libliui_agency_authorize_fn authorize = nullptr;
     void *authorize_userdata = nullptr;
+    bool authorize_at_hello = false;
     std::atomic<bool> stop_requested{false};
     std::atomic<bool> serving{false};
     bool socket_bound = false;
     std::uint64_t next_session = 1;
+    std::uint64_t next_client = 1;
+    std::uint64_t next_authorization = 1;
+    std::mutex authorization_mutex;
+    std::map<std::uint64_t, PendingAuthorization> authorizations;
+    std::map<std::uint64_t, PendingAuthorizationDecision>
+        authorization_decisions;
     std::vector<libliui_agency_server_client> clients;
 };
 
 namespace {
-    void close_server_client(libliui_agency_server_client &client) {
+    void close_server_client(libliui_agency_server *server,
+                             libliui_agency_server_client &client) {
+        if (server != nullptr && client.pending_authorization != 0) {
+            std::lock_guard lock(server->authorization_mutex);
+            server->authorizations.erase(client.pending_authorization);
+            server->authorization_decisions.erase(
+                client.pending_authorization);
+            client.pending_authorization = 0;
+        }
         if (client.fd >= 0) {
             ::close(client.fd);
             client.fd = -1;
@@ -588,6 +628,327 @@ namespace {
         if (client.session != nullptr) {
             libliui_agency_session_destroy(client.session);
             client.session = nullptr;
+        }
+    }
+
+    bool flush_server_client(libliui_agency_server_client &client) {
+        while (!client.output.empty()) {
+            const ssize_t sent =
+                ::send(client.fd, client.output.data(), client.output.size(),
+                       MSG_NOSIGNAL);
+            if (sent < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    return true;
+                }
+                return false;
+            }
+            if (sent == 0) {
+                return false;
+            }
+            client.output.erase(0, static_cast<std::size_t>(sent));
+        }
+        return true;
+    }
+
+    void append_protocol_error(std::string &out, const Json &id, int code,
+                               const std::string &message) {
+        out.append(Json{{"jsonrpc", "2.0"},
+                        {"id", id},
+                        {"error", {{"code", code}, {"message", message}}}}
+                       .dump());
+        out.push_back('\n');
+    }
+
+    Json request_id_from_line(const std::string &line) {
+        try {
+            const Json request = Json::parse(line);
+            if (request.is_object() && request.contains("id")) {
+                return request["id"];
+            }
+        } catch (const std::exception &) {
+        }
+        return nullptr;
+    }
+
+    std::uint32_t capability_bit(std::string_view name) {
+        if (name == "observe") {
+            return LIBLIUI_AGENCY_CAPABILITY_OBSERVE;
+        }
+        if (name == "act") {
+            return LIBLIUI_AGENCY_CAPABILITY_ACT;
+        }
+        if (name == "input") {
+            return LIBLIUI_AGENCY_CAPABILITY_INPUT;
+        }
+        if (name == "command") {
+            return LIBLIUI_AGENCY_CAPABILITY_COMMAND;
+        }
+        if (name == "time") {
+            return LIBLIUI_AGENCY_CAPABILITY_TIME;
+        }
+        if (name == "render") {
+            return LIBLIUI_AGENCY_CAPABILITY_RENDER;
+        }
+        return 0;
+    }
+
+    struct PendingHelloInfo {
+        std::string profile;
+        std::uint32_t profile_bit = 0;
+        std::uint32_t requested_capabilities = 0;
+        std::uint32_t offered_capabilities = 0;
+    };
+
+    bool parse_pending_hello(const Json &request,
+                             const libliui_agency_grant *offered_grant,
+                             bool has_grant, PendingHelloInfo &info,
+                             int &error_code, std::string &error) {
+        if (!request.is_object() || !request.contains("method") ||
+            !request["method"].is_string() ||
+            request["method"].get<std::string>() != "session.hello") {
+            error_code = -32001;
+            error = "session authorization required";
+            return false;
+        }
+        const Json params = request.contains("params") ? request["params"]
+                                                       : Json::object();
+        if (!params.is_object()) {
+            error_code = -32602;
+            error = "params must be an object";
+            return false;
+        }
+        if (!params.contains("protocol") || params["protocol"] !=
+                                              "libliui-agency/0.1") {
+            error_code = -32602;
+            error = "unsupported protocol";
+            return false;
+        }
+        if (params.contains("profile") &&
+            !params["profile"].is_string()) {
+            error_code = -32602;
+            error = "profile must be a string";
+            return false;
+        }
+        const std::string wanted_profile =
+            params.value("profile", std::string("agent"));
+        std::uint32_t profile_bit = 0;
+        if (wanted_profile == "agent") {
+            profile_bit = LIBLIUI_AGENCY_PROFILE_AGENT;
+        } else if (wanted_profile == "at") {
+            profile_bit = LIBLIUI_AGENCY_PROFILE_AT;
+        } else {
+            error_code = -32602;
+            error = "unknown profile";
+            return false;
+        }
+        const std::uint32_t profile_agent =
+            LIBLIUI_AGENCY_PROFILE_AGENT;
+        const std::uint32_t profile_at = LIBLIUI_AGENCY_PROFILE_AT;
+        const std::uint32_t all_capabilities =
+            LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+            LIBLIUI_AGENCY_CAPABILITY_ACT |
+            LIBLIUI_AGENCY_CAPABILITY_INPUT |
+            LIBLIUI_AGENCY_CAPABILITY_COMMAND |
+            LIBLIUI_AGENCY_CAPABILITY_TIME |
+            LIBLIUI_AGENCY_CAPABILITY_RENDER;
+        const std::uint32_t offered_profiles =
+            has_grant && offered_grant != nullptr
+                ? offered_grant->profiles
+                : (profile_agent | profile_at);
+        if ((offered_profiles & profile_bit) == 0) {
+            error_code = -32001;
+            error = "profile not granted";
+            return false;
+        }
+        const std::uint32_t offered_capabilities =
+            has_grant && offered_grant != nullptr
+                ? offered_grant->capabilities
+                : all_capabilities;
+        const std::uint32_t intrinsic =
+            wanted_profile == "agent"
+                ? all_capabilities
+                : (LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                   LIBLIUI_AGENCY_CAPABILITY_ACT);
+        std::uint32_t requested = intrinsic;
+        if (params.contains("capabilities")) {
+            if (!params["capabilities"].is_array()) {
+                error_code = -32602;
+                error = "capabilities must be an array";
+                return false;
+            }
+            requested = 0;
+            for (const Json &entry : params["capabilities"]) {
+                if (!entry.is_string()) {
+                    error_code = -32602;
+                    error = "capability names must be strings";
+                    return false;
+                }
+                const std::string name = entry.get<std::string>();
+                const std::uint32_t bit = capability_bit(name);
+                if (bit == 0) {
+                    error_code = -32602;
+                    error = "unknown capability: " + name;
+                    return false;
+                }
+                requested |= bit;
+            }
+        }
+        info.profile = wanted_profile;
+        info.profile_bit = profile_bit;
+        info.offered_capabilities = intrinsic & offered_capabilities;
+        info.requested_capabilities = requested & info.offered_capabilities;
+        return true;
+    }
+
+    bool handle_pending_hello(libliui_agency_server *server,
+                              libliui_agency_server_client &client,
+                              std::string line) {
+        if (client.pending_authorization != 0) {
+            append_protocol_error(client.output,
+                                  request_id_from_line(line), -32001,
+                                  "authorization already pending");
+            client.close_after_flush = true;
+            return true;
+        }
+        Json request;
+        try {
+            request = Json::parse(line);
+        } catch (const std::exception &) {
+            append_protocol_error(client.output, nullptr, -32700,
+                                  "parse error");
+            client.close_after_flush = true;
+            return true;
+        }
+        const Json id = request_id_from_line(line);
+        PendingHelloInfo info;
+        int error_code = -32602;
+        std::string error;
+        if (!parse_pending_hello(request,
+                                 server->has_grant ? &server->grant : nullptr,
+                                 server->has_grant, info, error_code,
+                                 error)) {
+            append_protocol_error(client.output, id, error_code, error);
+            client.close_after_flush = true;
+            return true;
+        }
+        const std::uint64_t authorization_id =
+            server->next_authorization++;
+        {
+            std::lock_guard lock(server->authorization_mutex);
+            PendingAuthorization pending;
+            pending.client_id = client.id;
+            pending.peer = client.peer;
+            pending.profile = info.profile;
+            pending.requested_capabilities = info.requested_capabilities;
+            pending.offered_capabilities = info.offered_capabilities;
+            server->authorizations.emplace(authorization_id,
+                                           std::move(pending));
+        }
+        client.pending_hello = std::move(line);
+        client.pending_profile = info.profile;
+        client.pending_profile_bit = info.profile_bit;
+        client.pending_requested_capabilities = info.requested_capabilities;
+        client.pending_offered_capabilities = info.offered_capabilities;
+        client.pending_authorization = authorization_id;
+        return true;
+    }
+
+    void apply_pending_authorizations(libliui_agency_server *server) {
+        for (libliui_agency_server_client &client : server->clients) {
+            if (client.pending_authorization == 0) {
+                continue;
+            }
+            const std::uint64_t authorization_id =
+                client.pending_authorization;
+            PendingAuthorizationDecision decision;
+            bool found = false;
+            {
+                std::lock_guard lock(server->authorization_mutex);
+                const auto decision_it =
+                    server->authorization_decisions.find(authorization_id);
+                const auto auth_it =
+                    server->authorizations.find(authorization_id);
+                if (decision_it != server->authorization_decisions.end() &&
+                    auth_it != server->authorizations.end()) {
+                    decision = decision_it->second;
+                    server->authorization_decisions.erase(decision_it);
+                    server->authorizations.erase(auth_it);
+                    found = true;
+                }
+            }
+            if (!found) {
+                continue;
+            }
+            client.pending_authorization = 0;
+            if (!decision.allow) {
+                append_protocol_error(client.output,
+                                      request_id_from_line(
+                                          client.pending_hello),
+                                      -32001, "authorization denied");
+                client.close_after_flush = true;
+                client.pending_hello.clear();
+                client.pending_profile.clear();
+                if (!flush_server_client(client)) {
+                    client.closing = true;
+                } else if (client.output.empty()) {
+                    client.closing = true;
+                }
+                continue;
+            }
+            libliui_agency_grant approved{};
+            approved.struct_size =
+                static_cast<std::uint32_t>(sizeof(approved));
+            approved.profiles = client.pending_profile_bit;
+            approved.capabilities =
+                decision.capabilities &
+                client.pending_requested_capabilities;
+            libliui_agency_session *session = nullptr;
+            const std::string session_id =
+                "server-" + std::to_string(server->next_session++);
+            const libliui_result created =
+                libliui_agency_session_create_with_grant(
+                    server->world, session_id.c_str(), &approved, &session);
+            if (created != LIBLIUI_RESULT_OK || session == nullptr) {
+                append_protocol_error(client.output, nullptr, -32603,
+                                      "authorization session creation failed");
+                client.close_after_flush = true;
+                client.closing = true;
+                continue;
+            }
+            char *response = nullptr;
+            char *notifications = nullptr;
+            const libliui_result handled =
+                libliui_agency_session_handle_json(
+                    session, client.pending_hello.c_str(), &response,
+                    &notifications);
+            if (handled != LIBLIUI_RESULT_OK) {
+                libliui_agency_string_free(response);
+                libliui_agency_string_free(notifications);
+                libliui_agency_session_destroy(session);
+                append_protocol_error(client.output, nullptr, -32603,
+                                      "authorization hello failed");
+                client.close_after_flush = true;
+                client.closing = true;
+                continue;
+            }
+            if (!append_raw_payload_lines(client.output, response,
+                                          notifications)) {
+                libliui_agency_session_destroy(session);
+                append_protocol_error(client.output, nullptr, -32603,
+                                      "authorization hello failed");
+                client.close_after_flush = true;
+                client.closing = true;
+                continue;
+            }
+            client.session = session;
+            client.pending_hello.clear();
+            client.pending_profile.clear();
+            if (!flush_server_client(client)) {
+                client.closing = true;
+            }
         }
     }
 
@@ -602,28 +963,6 @@ namespace {
         auto &clients = server->clients;
         const std::size_t old_client_count = clients.size();
 
-        const auto flush_client = [](libliui_agency_server_client &client) -> bool {
-            while (!client.output.empty()) {
-                const ssize_t sent =
-                    ::send(client.fd, client.output.data(), client.output.size(),
-                           MSG_NOSIGNAL);
-                if (sent < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                        return true;
-                    }
-                    return false;
-                }
-                if (sent == 0) {
-                    return false;
-                }
-                client.output.erase(0, static_cast<std::size_t>(sent));
-            }
-            return true;
-        };
-
         const auto process_line = [&](libliui_agency_server_client &client,
                                       std::string line) -> bool {
             if (!line.empty() && line.back() == '\r') {
@@ -631,6 +970,9 @@ namespace {
             }
             if (line.empty()) {
                 return true;
+            }
+            if (client.session == nullptr) {
+                return handle_pending_hello(server, client, std::move(line));
             }
             char *response = nullptr;
             char *notifications = nullptr;
@@ -700,9 +1042,13 @@ namespace {
                     std::string line =
                         client.input.substr(processed, newline - processed);
                     processed = newline + 1;
-            if (!process_line(client, std::move(line))) {
-                return false;
-            }
+                    if (!process_line(client, std::move(line))) {
+                        return false;
+                    }
+                    if (client.pending_authorization != 0 ||
+                        client.close_after_flush) {
+                        break;
+                    }
                     if (client.output.size() > kServerOutputLimit) {
                         return false;
                     }
@@ -720,10 +1066,11 @@ namespace {
                 }
                 client.input.clear();
             }
-            if (!flush_client(client)) {
+            if (!flush_server_client(client)) {
                 return false;
             }
-            if (client.eof && client.output.empty()) {
+            if ((client.eof || client.close_after_flush) &&
+                client.output.empty()) {
                 client.closing = true;
             }
             return true;
@@ -776,6 +1123,24 @@ namespace {
                         continue;
                     }
                 }
+                const std::uint64_t client_id = server->next_client++;
+                if (server->authorize_at_hello) {
+                    try {
+                        libliui_agency_server_client client;
+                        client.fd = fd;
+                        client.id = client_id;
+                        client.peer.struct_size =
+                            static_cast<std::uint32_t>(
+                                sizeof(client.peer));
+                        client.peer.uid = credentials.uid;
+                        client.peer.pid = credentials.pid;
+                        clients.push_back(std::move(client));
+                    } catch (...) {
+                        ::close(fd);
+                        return false;
+                    }
+                    continue;
+                }
                 const std::string session_id =
                     "server-" + std::to_string(server->next_session++);
                 libliui_agency_session *session = nullptr;
@@ -793,6 +1158,7 @@ namespace {
                 try {
                     libliui_agency_server_client client;
                     client.fd = fd;
+                    client.id = client_id;
                     client.session = session;
                     clients.push_back(std::move(client));
                 } catch (...) {
@@ -849,17 +1215,24 @@ namespace {
                 }
             }
             if (!client.closing && (revents & POLLOUT) != 0) {
-                if (!flush_client(client)) {
+                if (!flush_server_client(client)) {
                     client.closing = true;
                 }
             }
-            if (client.eof && client.output.empty()) {
+            if ((client.eof || client.close_after_flush) &&
+                client.output.empty()) {
+                client.closing = true;
+            }
+        }
+        apply_pending_authorizations(server);
+        for (libliui_agency_server_client &client : clients) {
+            if (client.close_after_flush && client.output.empty()) {
                 client.closing = true;
             }
         }
         for (std::size_t i = 0; i < clients.size();) {
             if (clients[i].closing) {
-                close_server_client(clients[i]);
+                close_server_client(server, clients[i]);
                 clients.erase(clients.begin() +
                               static_cast<std::ptrdiff_t>(i));
             } else {
@@ -2013,6 +2386,12 @@ libliui_result libliui_agency_server_create(
         authorize = desc->authorize;
         authorize_userdata = desc->authorize_userdata;
     }
+    std::uint32_t authorize_flags = 0;
+    if (desc->struct_size >=
+        offsetof(libliui_agency_server_desc, flags) +
+            sizeof(desc->flags)) {
+        authorize_flags = desc->flags;
+    }
     libliui_agency_grant grant {};
     bool has_grant = false;
     if (desc->grant != nullptr) {
@@ -2035,6 +2414,9 @@ libliui_result libliui_agency_server_create(
         server->max_clients = max_clients;
         server->authorize = authorize;
         server->authorize_userdata = authorize_userdata;
+        server->authorize_at_hello =
+            (authorize_flags &
+             LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO) != 0;
         server->grant = grant;
         server->has_grant = has_grant;
 
@@ -2085,7 +2467,7 @@ void libliui_agency_server_destroy(libliui_agency_server *server) {
         return;
     }
     for (libliui_agency_server_client &client : server->clients) {
-        close_server_client(client);
+        close_server_client(server, client);
     }
     server->clients.clear();
     if (server->listen_fd >= 0) {
@@ -2132,7 +2514,7 @@ libliui_result libliui_agency_server_serve(libliui_agency_server *server) {
         }
     }
     for (libliui_agency_server_client &client : server->clients) {
-        close_server_client(client);
+        close_server_client(server, client);
     }
     server->clients.clear();
     if (server->listen_fd >= 0) {
@@ -2156,5 +2538,80 @@ libliui_result libliui_agency_server_poll(libliui_agency_server *server,
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     return server_poll_once(server, timeout_ms);
+}
+
+libliui_result libliui_agency_server_next_authorization(
+    libliui_agency_server *server, libliui_agency_authorization **out) {
+    if (server == nullptr || out == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out = nullptr;
+    std::lock_guard lock(server->authorization_mutex);
+    for (auto &[request_id, pending] : server->authorizations) {
+        if (pending.delivered) {
+            continue;
+        }
+        auto *authorization = static_cast<libliui_agency_authorization *>(
+            std::malloc(sizeof(libliui_agency_authorization)));
+        if (authorization == nullptr) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        *authorization = {};
+        authorization->struct_size =
+            static_cast<std::uint32_t>(sizeof(*authorization));
+        authorization->request_id = request_id;
+        authorization->peer = pending.peer;
+        authorization->peer.struct_size =
+            static_cast<std::uint32_t>(sizeof(authorization->peer));
+        std::memset(authorization->profile, 0,
+                    sizeof(authorization->profile));
+        std::strncpy(authorization->profile, pending.profile.c_str(),
+                     sizeof(authorization->profile) - 1);
+        authorization->requested_capabilities =
+            pending.requested_capabilities;
+        authorization->offered_capabilities =
+            pending.offered_capabilities;
+        pending.delivered = true;
+        *out = authorization;
+        return LIBLIUI_RESULT_OK;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+void libliui_agency_authorization_destroy(
+    libliui_agency_authorization *authorization) {
+    std::free(authorization);
+}
+
+libliui_result libliui_agency_server_decide_authorization(
+    libliui_agency_server *server, uint64_t request_id,
+    libliui_agency_authorization_decision decision, uint32_t capabilities) {
+    if (server == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (decision != LIBLIUI_AGENCY_AUTHORIZATION_DENY &&
+        decision != LIBLIUI_AGENCY_AUTHORIZATION_ALLOW) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    {
+        std::lock_guard lock(server->authorization_mutex);
+        const auto pending = server->authorizations.find(request_id);
+        if (pending == server->authorizations.end() ||
+            server->authorization_decisions.contains(request_id)) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        PendingAuthorizationDecision stored;
+        stored.allow =
+            decision == LIBLIUI_AGENCY_AUTHORIZATION_ALLOW;
+        stored.capabilities =
+            stored.allow
+                ? capabilities & pending->second.requested_capabilities
+                : 0;
+        server->authorization_decisions.emplace(request_id, stored);
+    }
+    if (server->wake_fd >= 0) {
+        wake_server(server->wake_fd);
+    }
+    return LIBLIUI_RESULT_OK;
 }
 } // extern "C"

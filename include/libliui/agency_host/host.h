@@ -66,6 +66,20 @@ libliui_agency_host_has_server(const libliui_agency_host *host);
 LIBLIUI_AGENCY_HOST_API const char *
 libliui_agency_host_last_error(const libliui_agency_host *host);
 
+/*
+ * Pending hello authorization for hosts whose server uses
+ * LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO. These forward to the server and
+ * are safe to call from the UI thread while the host is polled.
+ */
+LIBLIUI_AGENCY_HOST_API libliui_result
+libliui_agency_host_next_authorization(libliui_agency_host *host,
+                                       libliui_agency_authorization **out);
+LIBLIUI_AGENCY_HOST_API libliui_result
+libliui_agency_host_decide_authorization(
+    libliui_agency_host *host, uint64_t request_id,
+    libliui_agency_authorization_decision decision,
+    uint32_t capabilities);
+
 #ifdef __cplusplus
 }
 #endif

@@ -623,6 +623,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-555 | 可选 PNG render：`examples/common/agency_frame_snapshot.hpp` 在 `LIBLIUI_BUILD_IMAGE=ON` 时用 `libliui_image` 将 BGRA 捕获转 RGBA 并编码 PNG；Notepad、UI preview、Qimen、Canvas acceptance 在 image 预设下链接 image 并设置测试环境 `LIBLIUI_EXPECT_PNG=1`；非 image 构建请求 PNG 返回 unsupported | PNG 编码只在请求时发生，不引入默认依赖；dev 构建保持 image OFF；参考应用的 PNG 路径由 image 构建测试覆盖；B-554 |
 | B-556 | 景接入按需 render provider：共享 `AgencyFrameSnapshot`，请求触发捕获；grant 增加 TIME 与 RENDER，`time.control` 可控制滚动动画；首次无缓存时返回可重试就绪错误，后续请求刷新下一帧；景不链接可选 image，因此无 PNG 路径 | 覆盖清单保留的唯一 render provider 缺口（景）；同时让景的 World time 真正可被 Agent 控制；按需刷新避免每帧读回；B-552、B-554 |
 | B-557 | 运行时 World 覆盖验收：新增 `tests/integration/test_world_coverage_runtime.py` 与 CTest `world.runtime_coverage`，启动真实参考应用并校验 `WORLD-COVERAGE.json` 的 runtime capabilities、commands、必需节点/动作、input、time.control、render artifact 与 blob.read；无 Wayland 时 SKIP | 静态 marker 清单无法证明运行时 World 覆盖；以真实应用 + Agency 取代“只看源码接线”；可用应用就运行（Qimen/Jing 视构建而定）；B-551、B-554、B-555 |
+| B-558 | 运行期 Grant 第一层：`libliui_agency_server_desc.flags = LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO` 使连接停在 pending；解析 `session.hello` 后由 `libliui_agency_server_next_authorization`/`decide_authorization` 异步决定，Host 提供包装；允许能力只能缩减请求，pending 不创建 Session；`agency.authorize_hello` 覆盖 poll/serve 的 allow/partial/deny | 当前 `server_desc.authorize` 是连接级同步预授权，看不到 hello 请求；新层让用户看到 peer/profile/实际请求能力；审批 UI 与参考应用接线仍待，不把新 API 当成已经完成产品级授权；B-484、B-550 |
 
 ## 3. 继承自 Lyren
 

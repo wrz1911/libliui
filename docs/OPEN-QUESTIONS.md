@@ -11,7 +11,9 @@
   不拥有应用事件循环、handler 安装或状态路由，应用侧状态/命令路由的进一步
   收敛仍待后续设计；
 - 授权粒度：连接级 allow/deny 之外，`session.hello` 已可按请求 capability
-  裁剪（B-484）；运行期用户授权界面仍待；
+  裁剪（B-484）；hello 级 pending 授权队列/`next_authorization`/
+  `decide_authorization` 已提供（B-558），但用户可见的审批 UI、参考应用接线、
+  活跃授权列表与撤销入口仍待；
 - 原生 Wayland 桌面捕获/输入：`libliui_desktop` 已落地 portal 权限会话、
   PipeWire 帧捕获、PNG/JPEG 预览、OCR、KWin 窗口与 EIS 输入，并接入
   Agency `observe.desktop`/`input.desktop`；见 [`DESKTOP.md`](DESKTOP.md)。

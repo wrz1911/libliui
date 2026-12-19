@@ -396,6 +396,34 @@ typedef libliui_result (LIBLIUI_CALL *libliui_agency_authorize_fn)(
     void *userdata, const libliui_agency_peer *peer,
     const libliui_agency_grant *requested_grant);
 
+typedef enum libliui_agency_server_flag {
+    /* Hold each accepted connection until session.hello is examined, then
+     * publish an authorization request through next_authorization(). */
+    LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO = 1u << 0
+} libliui_agency_server_flag;
+
+typedef enum libliui_agency_authorization_decision {
+    LIBLIUI_AGENCY_AUTHORIZATION_DENY = 0,
+    LIBLIUI_AGENCY_AUTHORIZATION_ALLOW = 1
+} libliui_agency_authorization_decision;
+
+/*
+ * A pending hello authorization request. The host polls pending requests,
+ * presents the peer/profile/capabilities to the user, then calls
+ * libliui_agency_server_decide_authorization(). requested_capabilities is the
+ * effective set the Agent asked for, already intersected with the profile and
+ * the server's offered grant. offered_capabilities is the maximum the server
+ * can grant for that profile.
+ */
+typedef struct libliui_agency_authorization {
+    uint32_t struct_size;
+    uint64_t request_id;
+    libliui_agency_peer peer;
+    char profile[8];
+    uint32_t requested_capabilities;
+    uint32_t offered_capabilities;
+} libliui_agency_authorization;
+
 typedef struct libliui_agency_server_desc {
     uint32_t struct_size;
     const char *socket_path;
@@ -403,7 +431,31 @@ typedef struct libliui_agency_server_desc {
     uint32_t max_clients;
     libliui_agency_authorize_fn authorize;
     void *authorize_userdata;
+    uint32_t flags; /* libliui_agency_server_flag */
 } libliui_agency_server_desc;
+
+/*
+ * Non-blocking pending authorization queue for servers created with
+ * LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO. next_authorization returns the
+ * oldest undelivered request, or OK with *out == NULL when none is pending.
+ * The returned object is allocated by the library and released with
+ * libliui_agency_authorization_destroy(). decide_authorization() may be called
+ * from the UI thread; the server applies the decision on its poll/serve path
+ * and wakes a blocked serve(). An allowed capability set can only reduce the
+ * request; the server intersects it with requested_capabilities. Unknown or
+ * expired request ids return LIBLIUI_RESULT_INVALID_STATE.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_server_next_authorization(libliui_agency_server *server,
+                                         libliui_agency_authorization **out);
+LIBLIUI_AGENCY_API void
+libliui_agency_authorization_destroy(
+    libliui_agency_authorization *authorization);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_server_decide_authorization(
+    libliui_agency_server *server, uint64_t request_id,
+    libliui_agency_authorization_decision decision,
+    uint32_t capabilities);
 
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_server_create(libliui_agency_world *world,

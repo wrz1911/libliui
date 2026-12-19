@@ -16,8 +16,10 @@ header libliui/agency_host/host.h
   typedef libliui_agency_host_desc = struct libliui_agency_host_desc
   function libliui_agency_host_atspi_available : _Bool (const libliui_agency_host *)
   function libliui_agency_host_create : libliui_result (const libliui_agency_host_desc *, libliui_agency_host **)
+  function libliui_agency_host_decide_authorization : libliui_result (libliui_agency_host *, uint64_t, libliui_agency_authorization_decision, uint32_t)
   function libliui_agency_host_destroy : void (libliui_agency_host *)
   function libliui_agency_host_has_server : _Bool (const libliui_agency_host *)
   function libliui_agency_host_last_error : const char *(const libliui_agency_host *)
+  function libliui_agency_host_next_authorization : libliui_result (libliui_agency_host *, libliui_agency_authorization **)
   function libliui_agency_host_tick : libliui_result (libliui_agency_host *)
   function libliui_agency_host_world : libliui_agency_world *(libliui_agency_host *)

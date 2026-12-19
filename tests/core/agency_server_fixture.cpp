@@ -1,5 +1,8 @@
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -69,6 +72,30 @@ static libliui_result LIBLIUI_CALL run_command(void *userdata,
     editor.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT |
                    LIBLIUI_AGENCY_NODE_EDITABLE;
     return libliui_agency_world_set_node(state->world, &editor);
+}
+
+static void drain_authorizations(libliui_agency_server *server) {
+    for (;;) {
+        libliui_agency_authorization *auth = nullptr;
+        if (libliui_agency_server_next_authorization(server, &auth) !=
+                LIBLIUI_RESULT_OK ||
+            auth == nullptr) {
+            break;
+        }
+        const char *mode = std::getenv("LIBLIUI_HELLO_AUTHORIZE");
+        const bool allow =
+            mode != nullptr && std::strcmp(mode, "deny") != 0;
+        std::uint32_t caps = auth->requested_capabilities;
+        if (mode != nullptr && std::strcmp(mode, "partial") == 0) {
+            caps &= LIBLIUI_AGENCY_CAPABILITY_OBSERVE;
+        }
+        (void)libliui_agency_server_decide_authorization(
+            server, auth->request_id,
+            allow ? LIBLIUI_AGENCY_AUTHORIZATION_ALLOW
+                  : LIBLIUI_AGENCY_AUTHORIZATION_DENY,
+            caps);
+        libliui_agency_authorization_destroy(auth);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -148,6 +175,11 @@ int main(int argc, char **argv) {
     server_desc.socket_path = argv[1];
     server_desc.grant = &grant;
     server_desc.max_clients = 4;
+    const char *hello_authorize =
+        std::getenv("LIBLIUI_HELLO_AUTHORIZE");
+    if (hello_authorize != nullptr) {
+        server_desc.flags = LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO;
+    }
     if (std::getenv("LIBLIUI_AUTHORIZE") != nullptr) {
         server_desc.authorize = authorize_peer;
     }
@@ -169,6 +201,7 @@ int main(int argc, char **argv) {
                 served = polled;
                 break;
             }
+            drain_authorizations(server);
             struct pollfd stdin_poll {
                 .fd = STDIN_FILENO,
                 .events = POLLIN | POLLHUP,
@@ -187,10 +220,25 @@ int main(int argc, char **argv) {
         std::thread serving([&] {
             served = libliui_agency_server_serve(server);
         });
+        std::atomic<bool> auth_stop{false};
+        std::thread authorizer;
+        if (std::getenv("LIBLIUI_HELLO_AUTHORIZE") != nullptr) {
+            authorizer = std::thread([&] {
+                while (!auth_stop.load()) {
+                    drain_authorizations(server);
+                    std::this_thread::sleep_for(
+                        std::chrono::milliseconds(5));
+                }
+            });
+        }
         std::string line;
         std::getline(std::cin, line);
         libliui_agency_server_stop(server);
         serving.join();
+        auth_stop.store(true);
+        if (authorizer.joinable()) {
+            authorizer.join();
+        }
     }
     libliui_agency_server_destroy(server);
     libliui_agency_world_destroy(world);

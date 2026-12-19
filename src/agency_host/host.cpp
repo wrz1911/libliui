@@ -151,3 +151,21 @@ extern "C" const char *libliui_agency_host_last_error(
     }
     return host->last_error.c_str();
 }
+
+extern "C" libliui_result libliui_agency_host_next_authorization(
+    libliui_agency_host *host, libliui_agency_authorization **out) {
+    if (host == nullptr || host->server == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    return libliui_agency_server_next_authorization(host->server, out);
+}
+
+extern "C" libliui_result libliui_agency_host_decide_authorization(
+    libliui_agency_host *host, uint64_t request_id,
+    libliui_agency_authorization_decision decision, uint32_t capabilities) {
+    if (host == nullptr || host->server == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    return libliui_agency_server_decide_authorization(
+        host->server, request_id, decision, capabilities);
+}

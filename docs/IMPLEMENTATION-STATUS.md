@@ -30,6 +30,12 @@
   Description/HelpText/Value/active；
 - 授权：`libliui_agency_grant` 与 `session_create_with_grant`；
   `session.hello` 只能协商 grant 允许的 Profile，方法按 capability 门禁。
+- 运行期 hello 授权队列：`libliui_agency_server_desc.flags` 支持
+  `LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO`；pending 连接不创建 Session，
+  `libliui_agency_server_next_authorization` / `decide_authorization` 与 Host
+  包装提供跨线程异步决定，支持 allow/deny/缩减；`agency.authorize_hello`
+  覆盖 poll/serve。审批 UI 与参考应用接线尚未实现，当前参考应用仍为开发期
+  静态 grant；
 - 已加入验证：`agency.c_abi`、`agency.stdio`、`agency.unix`、`agency.server`
   （真实子进程多客户端、分片 NDJSON、共享 World、断连与 stop）、
   `agency.server_poll`（同测试以 poll 步进驱动）、`agency.abi_symbols`、

@@ -3307,3 +3307,20 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - `ui_agency.notepad` / `ui_agency.preview` 以及 image 构建的 PNG 路径继续
   保留各自的细粒度验收；
 - 无 Wayland 时脚本输出 SKIP。
+
+
+## 141. hello 级运行期 Grant（B-558，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^agency\.authorize_hello$' --output-on-failure
+```
+
+- `agency_server_fixture` 在 `LIBLIUI_HELLO_AUTHORIZE=allow|partial|deny` 下
+  设置 `LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO`；
+- 测试分别以 `poll` 与 `serve` 驱动验证：
+  - allow 返回请求的全部能力；
+  - partial 只返回允许的 observe；
+  - deny 返回 `-32001 authorization denied`；
+  - pending 连接在决定前不会创建 Session；
+- 该测试走公共 C ABI：`next_authorization` / `decide_authorization` /
+  `authorization_destroy`；参考应用的审批 UI 尚未接线。

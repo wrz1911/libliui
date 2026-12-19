@@ -6,6 +6,9 @@ headers:
   libliui/agency/atspi_export.h
   libliui/agency/export.h
 header libliui/agency/agency.h
+  enum libliui_agency_authorization_decision underlying=unsigned int size=4 align=4
+    LIBLIUI_AGENCY_AUTHORIZATION_DENY = 0
+    LIBLIUI_AGENCY_AUTHORIZATION_ALLOW = 1
   enum libliui_agency_capability underlying=unsigned int size=4 align=4
     LIBLIUI_AGENCY_CAPABILITY_OBSERVE = 1
     LIBLIUI_AGENCY_CAPABILITY_ACT = 2
@@ -30,6 +33,15 @@ header libliui/agency/agency.h
   enum libliui_agency_profile underlying=unsigned int size=4 align=4
     LIBLIUI_AGENCY_PROFILE_AGENT = 1
     LIBLIUI_AGENCY_PROFILE_AT = 2
+  enum libliui_agency_server_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO = 1
+  struct libliui_agency_authorization size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field request_id : uint64_t @byte=8
+    field peer : libliui_agency_peer @byte=16
+    field profile : char[8] @byte=28
+    field requested_capabilities : uint32_t @byte=36
+    field offered_capabilities : uint32_t @byte=40
   struct libliui_agency_command_desc size=40 align=8
     field struct_size : uint32_t @byte=0
     field name : const char * @byte=8
@@ -65,13 +77,14 @@ header libliui/agency/agency.h
     field uid : uint32_t @byte=4
     field pid : uint32_t @byte=8
   struct libliui_agency_server incomplete
-  struct libliui_agency_server_desc size=48 align=8
+  struct libliui_agency_server_desc size=56 align=8
     field struct_size : uint32_t @byte=0
     field socket_path : const char * @byte=8
     field grant : const libliui_agency_grant * @byte=16
     field max_clients : uint32_t @byte=24
     field authorize : libliui_agency_authorize_fn @byte=32
     field authorize_userdata : void * @byte=40
+    field flags : uint32_t @byte=48
   struct libliui_agency_session incomplete
   struct libliui_agency_world incomplete
   struct libliui_agency_world_desc size=24 align=8
@@ -81,6 +94,8 @@ header libliui/agency/agency.h
     field app_version : const char * @byte=16
   typedef libliui_agency_action_fn = libliui_result (*)(void *, const char *, const char *, const char *)
   typedef libliui_agency_action_result_fn = libliui_result (*)(void *, const char *, const char *, const char *, char **)
+  typedef libliui_agency_authorization = struct libliui_agency_authorization
+  typedef libliui_agency_authorization_decision = enum libliui_agency_authorization_decision
   typedef libliui_agency_authorize_fn = libliui_result (*)(void *, const libliui_agency_peer *, const libliui_agency_grant *)
   typedef libliui_agency_capability = enum libliui_agency_capability
   typedef libliui_agency_command_desc = struct libliui_agency_command_desc
@@ -99,11 +114,15 @@ header libliui/agency/agency.h
   typedef libliui_agency_render_fn = libliui_result (*)(void *, char **)
   typedef libliui_agency_server = struct libliui_agency_server
   typedef libliui_agency_server_desc = struct libliui_agency_server_desc
+  typedef libliui_agency_server_flag = enum libliui_agency_server_flag
   typedef libliui_agency_session = struct libliui_agency_session
   typedef libliui_agency_world = struct libliui_agency_world
   typedef libliui_agency_world_desc = struct libliui_agency_world_desc
+  function libliui_agency_authorization_destroy : void (libliui_agency_authorization *)
   function libliui_agency_server_create : libliui_result (libliui_agency_world *, const libliui_agency_server_desc *, libliui_agency_server **)
+  function libliui_agency_server_decide_authorization : libliui_result (libliui_agency_server *, uint64_t, libliui_agency_authorization_decision, uint32_t)
   function libliui_agency_server_destroy : void (libliui_agency_server *)
+  function libliui_agency_server_next_authorization : libliui_result (libliui_agency_server *, libliui_agency_authorization **)
   function libliui_agency_server_poll : libliui_result (libliui_agency_server *, int)
   function libliui_agency_server_serve : libliui_result (libliui_agency_server *)
   function libliui_agency_server_stop : void (libliui_agency_server *)
