@@ -10536,6 +10536,8 @@ private:
             }
             nlohmann::json artifact;
             if (use_artifact) {
+                std::lock_guard lock(
+                    app_ref->desktop_frame_artifact_mutex_);
                 const auto stored = app_ref->session_store->put_artifact(
                     std::string_view(
                         reinterpret_cast<const char *>(pixels), bytes),
@@ -10544,10 +10546,8 @@ private:
                     libliui_desktop_frame_release(frame);
                     return LIBLIUI_RESULT_INTERNAL;
                 }
-                {
-                    (void)app_ref->session_store->retain_artifacts(
-                        "image/bgra8", 2);
-                }
+                (void)app_ref->session_store->retain_artifacts(
+                    "image/bgra8", 2);
                 artifact = {
                     {"id", stored->id},
                     {"size", stored->size},
@@ -13131,6 +13131,7 @@ private:
     std::jthread agency_pump_;
     libliui_desktop_session *desktop_session_ = nullptr;
     mutable std::recursive_mutex desktop_session_mutex_;
+    std::mutex desktop_frame_artifact_mutex_;
     std::uint32_t last_desktop_state_ = 0;
     std::atomic<std::uint32_t> desktop_public_state_{
         LIBLIUI_DESKTOP_SESSION_CLOSED};

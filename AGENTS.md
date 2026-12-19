@@ -269,6 +269,9 @@
 - 持久 artifact 保留（B-506）：`SessionStore::retain_artifacts` 按
   `image/bgra8` 保留最新 2 条；景启动时和每次 observe 保存后都裁剪，
   不依赖进程内队列，跨重启也收敛；删除同步移除 DB 行与 hot/cold blob。
+- 保留硬化（B-508）：`retain_artifacts` 用 `rowid` 而非墙钟
+  `created_at` 决定先后；景在 frame artifact put+retain 外层加 App
+  互斥锁，串行化多客户端 `observe.desktop` 的写入与裁剪。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

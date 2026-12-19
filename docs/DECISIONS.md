@@ -573,6 +573,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-505 | 第三轮验证收尾：能力报告 `transports.artifact` 翻 true；observe.desktop provider 的 `INVALID_ARGUMENT` 在协议层映射为 `-32602`（其他失败仍 `-32001`），内部 provider 类型返回 `libliui_result` 不再丢失错误码；景的 frame artifact 仅保留最近 2 帧并删除更早 blob（新增 SessionStore::delete_artifact）；补 provider 参数错误与删除 artifact 回归 | 20261219 第三轮报告确认大帧 artifact 端到端、错误路径与输入回归均通过；但报告 artifact 仍为 false、inline 拒绝返回 -32001 与协议参数错误约定不一致、每次 observe 落盘 14.7MB 无清理；保留 2 帧兼顾正在读取的上一帧与磁盘增长；B-504、B-502 |
 | B-506 | 持久 frame artifact 保留：`SessionStore::retain_artifacts(media_type, keep)` 按 media_type 查询并按 created_at/rowid 保留最新 N 条，删除其余 DB 行与 hot/cold blob；景启动和每次 observe 保存后都裁剪 `image/bgra8` 至 2 帧，不再依赖进程内队列 | 20261219 第四轮报告发现进程内队列重启后清空，旧状态目录留下 4 帧（约 58 MB）；重启与新 observe 都必须收敛到最近 2 帧；按 media_type 暂作为 frame 来源标识，后续可加 origin/kind 字段；B-505 |
 | B-507 | 当前阶段基线锁定：只依赖并验收本机 Arch Linux / KDE Plasma / KWin 6.8.4 / Wayland；目标是先把产品做出来；具体发行版、其他桌面/硬件环境和跨环境测试留到后期 | 用户 2026-12-19 明确要求当前基线不能改；不提前做发行版抽象、容器/兼容层或多环境测试矩阵；真实 portal/EIS 等人工验收继续保留为人工验证，不加入 CI；B-503–B-506 |
+| B-508 | 持久保留硬化：`retain_artifacts` 改为按 SQLite `rowid` 排序，避免墙钟回拨影响先后；`observe.desktop` 的 put_artifact + retain_artifacts 在同一 App 互斥锁内执行，避免多客户端并发 observe 交错裁剪 | 第五轮报告确认跨重启保留通过，同时指出 created_at wall clock 与多客户端并发未覆盖；rowid 是插入顺序的稳定代理，App 锁只包围 frame artifact 的写入和裁剪，不扩大 SessionStore 全局锁范围；B-506 |
 
 ## 3. 继承自 Lyren
 

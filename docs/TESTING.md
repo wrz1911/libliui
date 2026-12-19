@@ -2545,3 +2545,18 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 景启动时和每次 observe 保存后都将 `image/bgra8` 裁剪到 2 帧；
   `jing.sessions` 覆盖保留/删除语义；
 - 2026-12-19 实测 `jing.sessions` 通过；跨重启真实复验待下一轮报告。
+
+## 97. 持久保留硬化（B-508，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_session_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^jing\.sessions$' --output-on-failure
+```
+
+- 第五轮真实报告确认跨重启裁剪通过，并指出保留顺序依赖
+  `created_at` wall clock、多客户端并发未覆盖；
+- `retain_artifacts` 的排序改为 `rowid DESC`；景用 App 级互斥锁串行化
+  frame artifact 的 `put_artifact` 与 `retain_artifacts`；
+- `jing.sessions` 继续覆盖最近 2 条保留与删除路径；并发 observe 的真实
+  多客户端场景仍依赖人工/后续验证。

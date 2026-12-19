@@ -3830,7 +3830,7 @@ std::size_t SessionStore::retain_artifacts(std::string_view media_type,
     Statement old(
         db_,
         "SELECT id FROM artifacts WHERE media_type = ? "
-        "ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?");
+        "ORDER BY rowid DESC LIMIT -1 OFFSET ?");
     if (!old) {
         return 0;
     }
