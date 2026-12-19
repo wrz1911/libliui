@@ -53,8 +53,11 @@ using libliui::core::Color;
 using libliui::core::Image;
 using libliui::core::ImageFilter;
 using libliui::core::Layer;
+using libliui::core::LayerBlend;
 using libliui::core::Material;
 using libliui::core::Paint;
+using libliui::core::PaintBlend;
+using libliui::core::PaintFilter;
 using libliui::core::Path;
 using libliui::core::Rect;
 using libliui::core::StrokeStyle;
@@ -552,7 +555,7 @@ int run_acceptance(bool require_wayland, const std::string &output,
                     .has_value(),
                 "paint blend base failed");
         Paint additive_paint = Paint::solid(Color{0.0f, 0.0f, 1.0f, 1.0f});
-        additive_paint.flags = LIBLIUI_CORE_PAINT_BLEND_ADD;
+        additive_paint.set_blend(PaintBlend::add);
         require(libliui::core::fill_path_paint(canvas, paint_blue,
                                                additive_paint)
                     .has_value(),
@@ -562,7 +565,7 @@ int run_acceptance(bool require_wayland, const std::string &output,
         require(make_path(blur_path, 720.0f, 70.0f, 100.0f, 30.0f),
                 "paint blur path failed");
         Paint blur_paint = Paint::solid(Color{0.0f, 0.0f, 1.0f, 1.0f});
-        blur_paint.flags = LIBLIUI_CORE_PAINT_FILTER_BLUR << 2;
+        blur_paint.set_filter(PaintFilter::blur);
         blur_paint.filter_radius = blur_radius;
         require(libliui::core::fill_path_paint(canvas, blur_path, blur_paint)
                     .has_value(),
@@ -585,9 +588,12 @@ int run_acceptance(bool require_wayland, const std::string &output,
             }
         }
         if (blend_layer) {
-            require(blend_layer->set_blend(LIBLIUI_CORE_LAYER_BLEND_ADD)
-                        .has_value(),
+            require(blend_layer->set_blend(LayerBlend::add).has_value(),
                     "blend layer mode failed");
+            const auto typed_layer_state = blend_layer->state();
+            require(typed_layer_state.has_value() &&
+                        typed_layer_state->blend == LayerBlend::add,
+                    "typed layer state read failed");
             require(libliui::core::begin_layer(
                         canvas, *blend_layer,
                         Rect{720.0f, 120.0f, 140.0f, 50.0f})

@@ -638,6 +638,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-570 | 用户级 LLM 的长期问题：LLM 从被调用工具走向常驻用户级参与者，将面对跨应用观察/行动、记忆、委托与多 Agent 共存；World + Grant 的礼、公开能力与边界是这一问题的基础，但不能在此阶段定义最终制度 | 未来必然面对的不是“再加一个接口”，而是 Agent 如何与人和其他心智共同存在于世界；保留原则、不追加限制或过早标准，给后续真实需求留下演化空间；B-567、B-569 |
 | B-571 | Time replay v0：`time.control replay` 对 World 公共事件时间线做只读确定性回放，支持 `from_seq`/`to_seq`/`limit`；用事件日志重建历史节点/命令快照；应用内部状态与渲染帧不回退 | Agent 看到的是公开 World 语义，回放必须覆盖这层唯一的公开真源；全量应用状态快照需要每个宿主自行设计，不把内部状态硬塞进 ABI；采用只读查询保证不干扰实时程序；B-389、B-485、B-550 |
 | B-572 | 公共 ABI 增量首批：`libliui_core_path_arc_to` 与 `Path::arc_to`；Canvas-2D 风格圆角，切点之间的弧按 ≤90° 三次 Bézier 近似；负半径/非有限参数拒绝；新增 core ABI 快照与 `core.path` 覆盖 | 补齐 Canvas 契约中已列出的 `arcTo`；Path 仍保存可重放几何命令，近似弧不改变 Path 的 CPU 几何语义；其他 Paint/Image/GPU 增量继续；B-571 |
+| B-573 | C++ API 一致性：`Path::create()` 返回 `expected` 并提供 `valid()`；Paint 增加 `PaintBlend`/`PaintFilter` 类型字段与 `set_blend`/`set_filter`/`c_flags`；Layer 增加 `LayerBlend`/`LayerState`，`set_blend` 与 `state()` 使用类型化值 | 把手工 bit 打包和 C 结构泄漏收进 C++ 包装，同时保留 C ABI 的 bit 布局；开发期可变；B-572 |
 
 ## 3. 继承自 Lyren
 

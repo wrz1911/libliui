@@ -66,9 +66,10 @@ auto window = Window::create(
 | Material | `Material::create(canvas, fragment_spirv)`、`create_with_vertex` | SPIR-V 由调用方编译或预编译；需要活动 Canvas |
 
 注意：C++ `Canvas` 类没有包装全部对象模型函数。Path/Paint 的绘制入口是
-`path.hpp` 中的自由函数和 helper，不是 `Canvas` 的成员。Layer 的若干
-C++ 方法仍直接使用 C 枚举/结构体（例如 `libliui_core_layer_blend`、
-`libliui_core_layer_state`），使用时应以头文件签名为准。
+`path.hpp` 中的自由函数和 helper，不是 `Canvas` 的成员。Layer 的 C++ API
+使用类型化 `LayerBlend` / `LayerState`；C 枚举和结构体仍保留在公共 C ABI 中。
+`Path` 优先用 `Path::create()` 获取 `std::expected` 失败结果，默认构造的失效
+句柄可用 `valid()` 检查。
 
 ## 4. 坐标与文字
 
@@ -83,25 +84,16 @@ C++ 方法仍直接使用 C 枚举/结构体（例如 `libliui_core_layer_blend`
 
 ## 5. Paint flags
 
-`Paint::flags` 当前是裸位字段：
-
-```text
-blend：低 2 位
-filter：bit 2..3
-```
-
-C++ 侧没有对应枚举/辅助 setter；可读取 `include/libliui/core/path.h` 中的
-`libliui_core_paint_blend` / `libliui_core_paint_filter` 常量并按位组合。
-例：additive blend + blur：
+C++ `Paint` 用类型化字段和 setter 表达 blend/filter：
 
 ```cpp
 Paint paint = Paint::solid({1.0f, 1.0f, 1.0f, 1.0f});
-paint.flags = static_cast<std::uint32_t>(LIBLIUI_CORE_PAINT_BLEND_ADD) |
-              (static_cast<std::uint32_t>(LIBLIUI_CORE_PAINT_FILTER_BLUR) << 2);
+paint.set_blend(PaintBlend::add).set_filter(PaintFilter::blur);
 ```
 
-这是当前公开 API 的已知风格缺口；若未来补充类型安全 helper，属于公共 ABI
-追加，需要先批准。
+C ABI 的 `libliui_core_paint.flags` 仍是低 2 位 blend、bit 2..3 filter；
+`Paint::c_flags()` 生成同样的位模式。需要直接传 C 结构时，可按 C 头文件
+注释手算 flags。
 
 ## 6. 窗口捕获
 
@@ -168,14 +160,11 @@ location/push_constant 约定此前只在头文件注释和内部经验里，本
 
 ## 9. 当前公开 API 已知缺口
 
-- `Path` 构造失败不可从构造本身观察；其他资源通常使用 `std::expected` 工厂；
-- C++ `Paint` 没有 typed blend/filter helper；
-- Layer 的部分 C++ API 暴露 C 枚举/结构；
 - 没有在公开材料中承诺 `capture_next` 可以在 frame 回调内首次发起，只是实测
   可用；
 - 公开文档没有提供完整的“最小可编译示例”；本文和
   `examples/canvas-acceptance` 补足基本导航，但完全零推断仍建议使用完整公开
   示例。
 
-这些是 API/文档闭合问题，不是新增功能；前四项中的公共 ABI 形式需要后续
-决定。
+这些是 API/文档闭合问题，不是新增功能；`Path::create`、typed Paint/Layer
+已补齐（B-573）。

@@ -9,6 +9,23 @@
 
 namespace libliui::core {
 
+enum class LayerBlend : std::uint32_t {
+    normal = LIBLIUI_CORE_LAYER_BLEND_NORMAL,
+    add = LIBLIUI_CORE_LAYER_BLEND_ADD,
+    multiply = LIBLIUI_CORE_LAYER_BLEND_MULTIPLY,
+    screen = LIBLIUI_CORE_LAYER_BLEND_SCREEN
+};
+
+struct LayerState {
+    Rect bounds;
+    float alpha = 1.0f;
+    float blur = 0.0f;
+    LayerBlend blend = LayerBlend::normal;
+    bool has_mask = false;
+    bool has_material = false;
+    bool has_texture = false;
+};
+
 class Layer {
 public:
     Layer() = default;
@@ -58,11 +75,12 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
-    set_blend(libliui_core_layer_blend mode) const {
-        return to_expected(libliui_core_layer_set_blend(handle_, mode));
+    set_blend(LayerBlend mode) const {
+        return to_expected(libliui_core_layer_set_blend(
+            handle_, static_cast<libliui_core_layer_blend>(mode)));
     }
 
-    [[nodiscard]] std::expected<libliui_core_layer_state, Error>
+    [[nodiscard]] std::expected<LayerState, Error>
     state() const {
         libliui_core_layer_state state{};
         state.struct_size = sizeof(state);
@@ -71,7 +89,15 @@ public:
         if (result != LIBLIUI_RESULT_OK) {
             return std::unexpected(make_error(result));
         }
-        return state;
+        return LayerState{
+            Rect{state.bounds.x, state.bounds.y, state.bounds.width,
+                 state.bounds.height},
+            state.alpha,
+            state.blur,
+            static_cast<LayerBlend>(state.blend_mode),
+            (state.flags & LIBLIUI_CORE_LAYER_STATE_HAS_MASK) != 0,
+            (state.flags & LIBLIUI_CORE_LAYER_STATE_HAS_MATERIAL) != 0,
+            (state.flags & LIBLIUI_CORE_LAYER_STATE_HAS_TEXTURE) != 0};
     }
 
     [[nodiscard]] std::expected<void, Error> set_mask(const Path &path) const {

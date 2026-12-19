@@ -828,3 +828,7 @@
 - Canvas Path arcTo（B-572）：公共 C ABI `libliui_core_path_arc_to` 与
   `Path::arc_to` 已实现；Canvas-2D 风格切点圆角，角弧以 ≤90° 三次 Bézier
   近似；负半径/非有限参数拒绝；C ABI、C++ wrapper、core.path 与 ABI 快照已更新。
+- C++ API 一致性（B-573）：`Path::create()` + `valid()`；Paint 使用
+  `PaintBlend`/`PaintFilter` 字段和 `set_blend`/`set_filter`/`c_flags()`；
+  Layer 使用 `LayerBlend`/`LayerState`；不要再让 C++ 调用方手工拼 Paint flags
+  或直接操作 C enum/state 结构。

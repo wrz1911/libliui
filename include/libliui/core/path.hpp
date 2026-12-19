@@ -17,6 +17,9 @@ enum class FillRule : std::uint32_t {
 
 class Path {
 public:
+    // Prefer create() when construction failure must be handled. The default
+    // constructor is kept for source compatibility; invalid() reports a
+    // failed allocation instead of silently producing an unusable handle.
     Path() {
         libliui_core_path *handle = nullptr;
         if (libliui_core_path_create(&handle) != LIBLIUI_RESULT_OK) {
@@ -24,6 +27,19 @@ public:
         } else {
             handle_ = handle;
         }
+    }
+
+    [[nodiscard]] static std::expected<Path, Error> create() {
+        libliui_core_path *handle = nullptr;
+        const libliui_result result = libliui_core_path_create(&handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return Path(handle);
+    }
+
+    [[nodiscard]] bool valid() const noexcept {
+        return handle_ != nullptr;
     }
 
     ~Path() {
@@ -127,6 +143,8 @@ public:
     }
 
 private:
+    explicit Path(libliui_core_path *handle) noexcept : handle_(handle) {}
+
     libliui_core_path *handle_ = nullptr;
 };
 
@@ -157,6 +175,18 @@ enum class PaintKind : std::uint32_t {
     material = LIBLIUI_CORE_PAINT_MATERIAL
 };
 
+enum class PaintBlend : std::uint32_t {
+    normal = LIBLIUI_CORE_PAINT_BLEND_NORMAL,
+    add = LIBLIUI_CORE_PAINT_BLEND_ADD,
+    multiply = LIBLIUI_CORE_PAINT_BLEND_MULTIPLY,
+    screen = LIBLIUI_CORE_PAINT_BLEND_SCREEN
+};
+
+enum class PaintFilter : std::uint32_t {
+    none = LIBLIUI_CORE_PAINT_FILTER_NONE,
+    blur = LIBLIUI_CORE_PAINT_FILTER_BLUR
+};
+
 struct Paint {
     PaintKind kind = PaintKind::solid;
     Color color{1.0f, 1.0f, 1.0f, 1.0f};
@@ -169,8 +199,24 @@ struct Paint {
     const libliui_core_texture *image = nullptr;
     const libliui_core_image *image_object = nullptr;
     const libliui_core_material *material_object = nullptr;
-    std::uint32_t flags = 0; // blend: low 2 bits, filter: bits 2..3
+    PaintBlend blend = PaintBlend::normal;
+    PaintFilter filter = PaintFilter::none;
     float filter_radius = 0.0f;
+
+    constexpr Paint &set_blend(PaintBlend mode) noexcept {
+        blend = mode;
+        return *this;
+    }
+
+    constexpr Paint &set_filter(PaintFilter mode) noexcept {
+        filter = mode;
+        return *this;
+    }
+
+    [[nodiscard]] constexpr std::uint32_t c_flags() const noexcept {
+        return (static_cast<std::uint32_t>(blend) & 0x3u) |
+               ((static_cast<std::uint32_t>(filter) & 0x3u) << 2);
+    }
 
     static Paint solid(Color color) {
         Paint paint;
@@ -256,7 +302,7 @@ fill_path_paint(const Canvas &canvas, const Path &path, const Paint &paint) {
         paint.y0,
         paint.x1,
         paint.y1,
-        paint.flags,
+        paint.c_flags(),
         paint.radius,
         paint.image,
         paint.image_object,
@@ -300,7 +346,7 @@ stroke_path_paint(const Canvas &canvas, const Path &path, const Paint &paint,
         paint.y0,
         paint.x1,
         paint.y1,
-        paint.flags,
+        paint.c_flags(),
         paint.radius,
         paint.image,
         paint.image_object,

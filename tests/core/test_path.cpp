@@ -28,6 +28,12 @@ int main() {
     using libliui::core::FillRule;
     using libliui::core::Path;
 
+    auto created_path = Path::create();
+    check(created_path.has_value() && created_path->valid(),
+          "Path::create reports a valid handle");
+    Path default_path;
+    check(default_path.valid(), "default Path remains usable");
+
     libliui_core_path *raw = nullptr;
     check(libliui_core_path_create(&raw) == LIBLIUI_RESULT_OK && raw != nullptr,
           "C ABI creates a path");
@@ -97,6 +103,17 @@ int main() {
           "cubic bounds include the curve extremum");
     check(cubic.contains(5.0f, 3.0f).value_or(false),
           "cubic interior is filled");
+
+    libliui::core::Paint typed_paint =
+        libliui::core::Paint::solid(libliui::core::Color{0.0f, 0.0f, 1.0f, 1.0f});
+    typed_paint.set_blend(libliui::core::PaintBlend::add)
+        .set_filter(libliui::core::PaintFilter::blur);
+    check(typed_paint.blend == libliui::core::PaintBlend::add &&
+              typed_paint.filter == libliui::core::PaintFilter::blur &&
+              typed_paint.c_flags() ==
+                  (LIBLIUI_CORE_PAINT_BLEND_ADD |
+                   (LIBLIUI_CORE_PAINT_FILTER_BLUR << 2)),
+          "typed Paint blend/filter helpers produce the C flag bits");
 
     Path rounded;
     check(rounded.move_to(20.0f, 0.0f).has_value(),

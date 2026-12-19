@@ -3390,3 +3390,15 @@ ctest --test-dir build -R '^core\.path$' --output-on-failure
 - 验证 C ABI `libliui_core_path_arc_to` 接受合法圆角参数、拒绝负半径；
 - 用四条 `arc_to` 构造 100×100 圆角矩形，验证 bounds、中心填充、圆角外/内；
 - 验证 Path C++ `arc_to` 与 C ABI 参数校验。
+
+
+## 146. C++ API 一致性（B-573，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.path$' --output-on-failure
+```
+
+- `Path::create()` 返回 `expected`，`valid()` 可检查默认构造失败句柄；
+- `Paint::set_blend`/`set_filter` 与 `c_flags()` 生成与 C ABI 相同的 bit；
+- 示例和离屏测试改用类型化 Paint/Layer 字段与 `LayerBlend`；
+- `Layer::state()` 返回 `LayerState`（bounds/alpha/blur/blend/has_mask/material/texture）。
