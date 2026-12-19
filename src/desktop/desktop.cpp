@@ -105,6 +105,7 @@ struct libliui_desktop_session {
     pw_context *pw_context = nullptr;
     pw_core *pw_core = nullptr;
     pw_stream *pw_stream = nullptr;
+    spa_hook capture_listener{};
     bool pw_thread_started = false;
     std::uint32_t capture_width = 0;
     std::uint32_t capture_height = 0;
@@ -1144,6 +1145,33 @@ void capture_param_changed(void *data, std::uint32_t id,
     session->capture_width = info.size.width;
     session->capture_height = info.size.height;
     session->capture_format = info.format;
+    const std::uint32_t stride =
+        SPA_ROUND_UP_N(info.size.width * 4u, 4u);
+    const std::uint64_t size =
+        static_cast<std::uint64_t>(stride) * info.size.height;
+    if (session->pw_stream == nullptr ||
+        size > static_cast<std::uint64_t>(UINT32_MAX)) {
+        return;
+    }
+    std::uint8_t buffer[512] = {};
+    spa_pod_builder builder = SPA_POD_BUILDER_INIT(
+        buffer, sizeof(buffer));
+    const spa_pod *params[1] = {
+        reinterpret_cast<const spa_pod *>(
+            spa_pod_builder_add_object(
+                &builder, SPA_TYPE_OBJECT_ParamBuffers,
+                SPA_PARAM_Buffers,
+                SPA_PARAM_BUFFERS_size, SPA_POD_Int(
+                    static_cast<std::int32_t>(size)),
+                SPA_PARAM_BUFFERS_stride,
+                SPA_POD_Int(static_cast<std::int32_t>(stride)),
+                SPA_PARAM_BUFFERS_buffers,
+                SPA_POD_CHOICE_RANGE_Int(8, 1, 32),
+                SPA_PARAM_BUFFERS_dataType,
+                SPA_POD_CHOICE_FLAGS_Int(
+                    (1 << SPA_DATA_MemFd) |
+                    (1 << SPA_DATA_MemPtr))))};
+    (void)pw_stream_update_params(session->pw_stream, params, 1);
 }
 
 void capture_process(void *data) {
@@ -1250,6 +1278,32 @@ const pw_stream_events capture_stream_events{
     .process = &capture_process,
 };
 
+const spa_pod *build_capture_format(spa_pod_builder *builder,
+                                    std::uint32_t format) {
+    spa_pod_frame frame{};
+    spa_rectangle minimum = SPA_RECTANGLE(1, 1);
+    spa_rectangle maximum =
+        SPA_RECTANGLE(UINT32_MAX, UINT32_MAX);
+    spa_pod_builder_push_object(builder, &frame,
+                                SPA_TYPE_OBJECT_Format,
+                                SPA_PARAM_EnumFormat);
+    spa_pod_builder_add(
+        builder, SPA_FORMAT_mediaType,
+        SPA_POD_Id(SPA_MEDIA_TYPE_video), 0);
+    spa_pod_builder_add(
+        builder, SPA_FORMAT_mediaSubtype,
+        SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw), 0);
+    spa_pod_builder_add(
+        builder, SPA_FORMAT_VIDEO_format, SPA_POD_Id(format), 0);
+    spa_pod_builder_add(
+        builder, SPA_FORMAT_VIDEO_size,
+        SPA_POD_CHOICE_RANGE_Rectangle(&minimum, &minimum,
+                                      &maximum),
+        0);
+    return static_cast<const spa_pod *>(
+        spa_pod_builder_pop(builder, &frame));
+}
+
 void stop_capture(libliui_desktop_session *session) {
     const bool started = session->capture_started.exchange(false);
     session->capture_ready.store(false);
@@ -1310,31 +1364,33 @@ bool start_capture(libliui_desktop_session *session,
     pw_properties *properties = pw_properties_new(
         PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture",
         PW_KEY_MEDIA_ROLE, "Screen", nullptr);
-    pw_stream *stream = pw_stream_new_simple(
-        pw_thread_loop_get_loop(loop), "libliui-desktop-capture",
-        properties, &capture_stream_events, session);
+    pw_stream *stream = pw_stream_new(
+        core, "libliui-desktop-capture", properties);
     if (stream == nullptr) {
         error = "无法创建 PipeWire 捕获 stream";
         pw_context_destroy(context);
         pw_thread_loop_destroy(loop);
         return false;
     }
-    std::uint8_t parameter_buffer[1024];
+    pw_stream_add_listener(stream, &session->capture_listener,
+                           &capture_stream_events, session);
+    std::uint8_t parameter_buffer[2048];
     spa_pod_builder builder = SPA_POD_BUILDER_INIT(
         parameter_buffer, sizeof(parameter_buffer));
-    spa_video_info_raw video{};
-    video.format = SPA_VIDEO_FORMAT_BGRx;
-    video.size = SPA_RECTANGLE(1920, 1080);
-    video.framerate = SPA_FRACTION(0, 1);
-    const spa_pod *parameters[1] = {
-        spa_format_video_raw_build(&builder, SPA_PARAM_EnumFormat,
-                                   &video)};
+    const spa_pod *parameters[4] = {};
+    std::size_t parameter_count = 0;
+    for (const std::uint32_t format :
+         {SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_RGBA,
+          SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_RGBx}) {
+        parameters[parameter_count++] =
+            build_capture_format(&builder, format);
+    }
     pw_thread_loop_lock(loop);
     const int connected = pw_stream_connect(
         stream, PW_DIRECTION_INPUT, node_id,
         static_cast<pw_stream_flags>(PW_STREAM_FLAG_AUTOCONNECT |
                                      PW_STREAM_FLAG_MAP_BUFFERS),
-        parameters, 1);
+        parameters, parameter_count);
     if (connected < 0) {
         error = "无法连接 PipeWire 捕获节点";
         pw_stream_destroy(stream);

@@ -2475,3 +2475,18 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 内部 `agent_media.hpp` / `AgentSettings.model_media` /
   `media_encoder` 当前未注入请求，文本 Agent 行为不变；不引入 ChatGPT
   或 OpenAI 专有字段。
+
+## 93. ScreenCast 捕获格式协商修复（B-503，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(desktop\.|jing\.desktop_control$)' --output-on-failure
+```
+
+- 真实 KWin 验收报告（`/home/wrz/jing/desktop-control-verification-2026-12-19.md`）
+  确认 EIS 输入端到端可用，捕获失败为 `no more input formats`；
+- 对照 WebRTC ScreenCast 实现，修复为：`pw_stream_new(core)` 使用 portal
+  remote core；格式枚举 BGRA/RGBA/BGRx/RGBx；尺寸使用 choice range
+  1x1..UINT32_MAX；format 后更新 Buffers（MemFd/MemPtr）；
+- 2026-12-19 实测 8 个 desktop/jing 测试通过；真实 KWin 捕获复验尚未执行。

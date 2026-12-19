@@ -237,6 +237,18 @@
   描述但保留旧 `image_base64`，当前只接受 kind=video；能力报告
   modalities/transports 明确 audio/artifact/dma_buf 仍未实现。不要引入
   ChatGPT/OpenAI 专有格式，未来适配目标是 DeepSeek 原生多模态。
+- ScreenCast PipeWire 协商（B-503）：参考 WebRTC 的
+  `shared_screencast_stream.cc` / `screencast_stream_utils.cc`：必须用
+  `pw_stream_new(pw_core)` 建在 portal remote 连接上（不能用会另连默认
+  daemon 的 `pw_stream_new_simple`）；EnumFormat 提供 BGRA/RGBA/BGRx/RGBx，
+  尺寸用 `SPA_POD_CHOICE_RANGE_Rectangle(1x1..UINT32_MAX)` 而不是写死
+  1920x1080；Format 变更后要发 SPA_PARAM_Buffers（MemFd/MemPtr）。
+  20261219 真实报告捕获报 `no more input formats`，根因是本项目原来只给
+  BGRx+1920x1080 且用了 new_simple。KWin 6.5.4 曾因 PipeWire 1.6 minFramerate
+ 破坏 screencast（Debian #1131141，已修）；本项目 6.8.4 仍按上述格式全集修复。
+  来源：https://raw.githubusercontent.com/mozilla-firefox/firefox/acb8d341ccc3275e6b4c6afdddfa04aaef724378/third_party/libwebrtc/modules/desktop_capture/linux/wayland/shared_screencast_stream.cc ，
+  https://raw.githubusercontent.com/mozilla-firefox/firefox/acb8d341ccc3275e6b4c6afdddfa04aaef724378/third_party/libwebrtc/modules/desktop_capture/linux/wayland/screencast_stream_utils.cc ，
+  https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1131141
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
