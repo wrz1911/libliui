@@ -5,6 +5,7 @@
 #include "text/shaper.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <array>
 #include <inplace_vector>
 
@@ -51,7 +52,10 @@ namespace libliui::text {
         // character; shape each fragment with its run direction and assemble
         // the fragments in visual order.
         bidi::VisualLine fallback;
-        const auto analyzed = bidi::analyze_line(text);
+        std::optional<bidi::VisualLine> analyzed;
+        if (bidi::has_bidi_content(text)) {
+            analyzed = bidi::analyze_line(text);
+        }
         if (!analyzed) {
             fallback.runs.push_back({0, text.size(), 0});
             fallback.visual_order.push_back(0);

@@ -331,3 +331,91 @@ nodes  updates  events   before_ms  after_ms
 4.26ms，所以回放还剩约 1.8–5.7ms 的 node_from_json/重建成本；8000 次更新
 时这一成本仍会增长。下一步若要继续，应测事件 payload 解析和快照 JSON 缓存，
 而不是重复优化已经索引化的查找。
+
+
+## UI 栈自下而上的排查（2026-12-20，景）
+
+背景：景窗口在大会话（本机状态库 6839 条事件、其中 conversation 55 条可见
+   条目含 159 条 `process` 思考文本约 2.15MB、system 视图 1274 条）下，回合
+   进行中主线程 CPU 约 34–48%（`build/` 为 Debug 构建；空状态的干净实例
+   idle 为 0%）。用 gdb 采样主线程栈，命中全部落在
+   `libliui_ui_document_flow_update` / `measure_flow` →
+   `DocumentHitTester::measure` → `libliui_core_text_context_measure` →
+   `cached_layout` → `build_layout` → `wrap_paragraph` → `build_line` →
+   （`bidi::analyze_line` 或 `hb_shape_full`）。
+
+### 来源（history）
+
+`libliui` 的 UI 栈来自 Lyren（弦间，huxint，MIT）。`src/ui` 的即时模式
+`Ui`/控件/Painter、`src/wl`、`src/gfx`、`src/text`、`src/core` 的兼容层都是
+从 Lyren 固定提交 `f1760fbb` 提取的（见 `docs/PROVENANCE.md`、
+`src/core/detail/LYREN-EXTRACT.md`）。**但** `src/core/text_layout.cpp`
+（1380 行，bidi/span/换行/grapheme/布局缓存）和 `DocumentFlow` 是 libliui
+自己新写的，不在 Lyren 里；Lyren 的 painter 直接用 `shaper_.shape()`（带
+缓存）绘制文本，没有 bidi 段落分析。因此下面多数开销来自 libliui 新写的
+文档文本层与景的文档缓存，而不是 Lyren 的原始代码。
+
+### 发现
+
+1. **构建类型**：`CMakePresets.json` 里所有 preset（含 `jing`）都是
+   `Debug`，桌面入口 `Exec=build/libliui_jing` 也是 Debug 二进制。所有
+   UI/文本/布局路径都未优化（-O0、断言、无内联）。
+   本次新增 `jing-release` configure/build preset（`build-jing-release`，
+   Release + Clang）。同一份大状态库的 Release 实例 idle 主线程 CPU 为 0%。
+2. **每行都跑 FriBidi 且分配 8 个临时向量**（`bidi::analyze_line`，
+   `src/core/detail/text/bidi.cpp`）：`build_line` 对每一行调用它（
+   `Shaper::shape` 也调用），即使文本是纯 ASCII/CJK。每行、每次测量都要
+   做 `utf8` 解码 + 类型/括号/级别/视觉序等 5 个向量 + 多次 `fribidi_*`。
+   本次加 `bidi::has_bidi_content()`（只看 RTL 字母、bidi 控制符、呈现
+   形式区）快速扫描：纯 LTR 段落直接走单 run 布局，完全跳过 FriBidi 和
+   那些向量；`Shaper::shape` 同样先判断再分析。
+3. **`Painter::shape_directed` 不走字形缓存**（`painter.hpp`）：
+   `text_layout` 的 `Group` 用 `shape_directed` 排版，每次重新 HarfBuzz
+   shaping 并复制 `Shaped`。本次把纯 LTR 分组的 shaping 切到
+   `painter.shape()`（`Shaper` 按 (text, features, face) 缓存的路径），
+   仅真正含 bidi 内容或 RTL 的段仍走 `shape_directed`。
+4. **布局缓存命中率几乎为 0**（`text_layout.cpp` `cached_layout`）：
+   `thread_local std::vector<LayoutCacheEntry>` 上限 **16 条**，键是
+   `make_layout_cache_key()` 每次把整段文本和样式序列化复制成一个新的
+   `std::string`，再线性比较 16 个整键。景的文档视图按"一行一个
+   `DocumentBlock`"构建（`add_display_text`），一个视图的块数远超 16，每帧
+   都是未命中 → 重新 `build_layout`。另外键中包含 `max_width`，宽度不变时
+   才可能命中。仍未改（见"后续"）。
+5. **存在 live 条目时每次条目追加都重置整个会话视图**
+   （`examples/jing/main.cpp` `EntryViewCache::update`）：`reset` 条件里
+   有 `live_count_changed` 与 `store_entries_changed && (old_live_present ||
+   new_live_present)` —— 流式回合中每次追加事件（工具输出、思考文本等）
+   都会 `clear()` 再 `flow->update(entry_count)`，而 `flow->update` 在
+   `entry_count > old_count` 时对**全部**被清掉的条目同步重测（gdb 探针看到
+   `update: old_entry=0 -> new_entry=55` 反复出现）。这就是回合中 CPU
+   34–48% 的直接来源。
+   本次改为：`reset` 只保留会话/频道/宽度/条目数回退这些结构性变化；
+   live 数量/内容变化或带 live 条目追加时，只从**旧的 live 起始槽位**
+   （`old_indices_count`）到末尾 `flow->invalidate()`，让
+   `ensure_visible`/`advance_background` 只重测尾部（新条目 + live）。
+6. **每次测量/命中去重都重建 DocumentBuilder**（景 `measure_flow` /
+   `position_flow` / 绘制可见条目时）：`display_clean_text` 先整体复制
+   文本，`add_display_text` 再逐行 `add_owned(std::string(line))` 复制进
+   块，然后才测量。大 `process` 文本（单条最大 182KB）尤其贵。仍是后续项。
+7. **`DocumentFlow` 只缓存高度，不缓存布局**：`heights/offsets` 只记每
+   条目高度，绘制时对可见条目重新 `draw_document`（再次测量 + 生成 glyph
+   绘制）。
+
+### 改进后的验证
+
+- `ctest -R 'core\.text|ui\.|jing\.'` 62/62 通过（bidi 快速路径、缓存
+  shaping 与增量失效未改变行为）；
+- 新的 Release 实例（`build-jing-release/libliui_jing`，复制本机大状态库）
+  idle 主线程 CPU = 0%；Debug 实例的 idle 与轻量交互见后续记录。
+- `build/` 里的二进制已包含全部修改；运行中的旧进程需重启才会生效。
+
+### 后续优先级建议
+
+1. 文档测量缓存：按 (entry id, 内容/文本长度或 hash, content_width) 记忆
+   `measure_flow` 结果，避免结构变化时重建 DocumentBuilder 逐行分块；
+2. `cached_layout`：键改为哈希 + 长度（或保留文本的透明哈希查找，避免每次
+   复制整段文本），容量按字节预算而非固定 16 条；
+3. `process`（思考过程）文本按需折叠/截断显示（当前单条 182KB、全库
+   2.15MB 的 process 文本每条都要分行测量）；
+4. 给 `DocumentFlow` 增加槽位插入/局部失效 API，绘制的命中不需要再重建
+   文档。

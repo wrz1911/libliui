@@ -32,3 +32,4 @@ __pycache__/
 *.pdb
 *.ilk
 .DS_Store
+build-jing-release/

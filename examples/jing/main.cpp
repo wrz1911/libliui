@@ -2155,6 +2155,7 @@ struct EntryViewCache {
                 }
             }
         }
+        const std::size_t old_indices_count = indices.size();
         const bool old_live_present = !live_entries.empty();
         const bool new_live_present = !filtered_live.empty();
         const bool live_count_changed =
@@ -2163,15 +2164,18 @@ struct EntryViewCache {
             !live_count_changed &&
             !same_live_entries(live_entries, filtered_live);
         const bool store_entries_changed = entries.size() != processed;
+        // Appending store entries (or changing the live tail) no longer
+        // resets the whole view. A reset clears the flow and re-measured
+        // every entry synchronously, which during a streaming turn means
+        // re-shaping the whole conversation history on each new event; the
+        // tail invalidate below only re-measures slots from the old live
+        // position onwards.
         const bool reset =
             session_id != new_session_id ||
             include_all_channels != all_channels ||
             show_channel != show_channel_prefix ||
             entry_channel != channel ||
-            entries.size() < processed ||
-            live_count_changed ||
-            (store_entries_changed &&
-             (old_live_present || new_live_present));
+            entries.size() < processed;
         last_update_reset = reset;
         bool width_changed = false;
         if (!reset && flow && !indices.empty()) {
@@ -2213,11 +2217,21 @@ struct EntryViewCache {
             } else {
                 (void)flow->update(entry_count, width);
             }
-            if (!reset && live_content_changed &&
-                !live_entries.empty()) {
+            // Slots below old_indices_count keep their meaning (indices
+            // are only appended). Everything from the old live boundary
+            // on changed meaning or content: store entries may have been
+            // appended in front of the live tail and the live text may
+            // have changed. Invalidate just that range.
+            const bool tail_changed =
+                !reset && entry_count > 0 && old_indices_count < entry_count &&
+                (live_count_changed || live_content_changed ||
+                 (store_entries_changed &&
+                  (old_live_present || new_live_present)));
+            if (tail_changed) {
                 (void)flow->invalidate(
-                    static_cast<std::uint32_t>(indices.size()),
-                    static_cast<std::uint32_t>(live_entries.size()));
+                    static_cast<std::uint32_t>(old_indices_count),
+                    static_cast<std::uint32_t>(entry_count -
+                                               old_indices_count));
             }
         }
         processed = entries.size();

@@ -1018,6 +1018,27 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - UI 文本层性能（2026-12-20）：`src/core/detail/text/bidi.{hpp,cpp}`
+    新增 `has_bidi_content()`（UTF-8 扫描：0x0590–0x08FF、0x200E/0x200F、
+    0x202A–0x202E、0x2066–0x2069、0xFB1D–0xFDFF、0xFE70–0xFEFF、
+    0x10800–0x10FFF、0x1E800–0x1EFFF）；`text_layout.cpp` 的 `build_line`
+    把每个 run 的排版代码提取成 `layout_run(run_begin, run_end, rtl,
+    plain_ltr)` lambda，纯 LTR 段落 `layout_run(begin, end, false, true)`
+    直接跳过 `VisualLine` 与 FriBidi，`plain_ltr && !rtl` 的分组用
+    `painter.shape(piece, style)`（Shaper 缓存，返回 const 引用后按值赋给
+    `Group::shaped`），其它情况仍 `shape_directed`；`shaper.cpp` 的 `shape()`
+    也先 `bidi::has_bidi_content(text)` 再决定是否 `analyze_line`。
+    **`Painter::shape`/`shape_directed` 的语义差别**：`shape` 会走
+    `Shaped` 缓存并再次做 bidi 分析，只保证纯 LTR 段落等价；不要把 bidi
+    分支里的 `rtl==false` run 也换成 `shape`（那里面的文本仍可能有 RTL
+    字符）。景 `EntryViewCache::update`（`examples/jing/main.cpp`）的
+    `reset` 去掉 `live_count_changed` 与 `(store_entries_changed &&
+    (old_live_present || new_live_present))`，改为 `old_indices_count` 记录
+    旧 `indices.size()`，在 `flow->update(...)` 之后若 live 数量/内容变化或
+    带 live 追加，则 `flow->invalidate(old_indices_count, entry_count -
+    old_indices_count)`；`indices` 只追加所以之前的槽位含义不变。
+    `CMakePresets.json` 增加 `jing-release` configure/build preset
+    （`build-jing-release`）。
   - 景的已归档会话删除（`session_store.*`/`main.cpp`）：`SessionStore`
     新增 `session_tree_ids(id)`（BFS 沿 `parent_id` 收集根和全部后代，
     包含根自己）与 `delete_session_tree(id, &deleted)`；后者在当前会话位于

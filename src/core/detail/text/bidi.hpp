@@ -40,4 +40,11 @@ struct VisualLine {
 std::optional<VisualLine> analyze_line(
     std::string_view text, BaseDirection base = BaseDirection::auto_detect);
 
+// True when the text contains a character that can change bidi resolution:
+// an RTL letter/mark, a bidi control (LRM/RLM/ALM/embeddings/isolates) or an
+// Arabic/Hebrew presentation form. Plain left-to-right text (ASCII, CJK,
+// Cyrillic, Greek, ...) returns false; callers can then skip analyze_line(),
+// which otherwise allocates several per-line vectors and calls FriBidi.
+bool has_bidi_content(std::string_view text);
+
 } // namespace libliui::text::bidi

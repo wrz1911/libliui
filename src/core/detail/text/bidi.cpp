@@ -20,6 +20,26 @@ Direction empty_direction(BaseDirection base) {
 
 } // namespace
 
+bool has_bidi_content(std::string_view text) {
+    for (std::size_t i = 0; i < text.size();) {
+        const char32_t cp = utf8::decode(text, i);
+        if (cp < 0x0590) {
+            continue;
+        }
+        if ((cp >= 0x0590 && cp <= 0x08FF) ||      // Hebrew..Arabic, Syriac, Thaana, NKo, ALM
+            (cp >= 0x200E && cp <= 0x200F) ||      // LRM / RLM
+            (cp >= 0x202A && cp <= 0x202E) ||      // embeddings / overrides
+            (cp >= 0x2066 && cp <= 0x2069) ||      // isolates
+            (cp >= 0xFB1D && cp <= 0xFDFF) ||      // Hebrew/Arabic presentation forms-A
+            (cp >= 0xFE70 && cp <= 0xFEFF) ||      // Arabic presentation forms-B
+            (cp >= 0x10800 && cp <= 0x10FFF) ||    // ancient RTL scripts
+            (cp >= 0x1E800 && cp <= 0x1EFFF)) {    // Mende Kikakui, Adlam, ...
+            return true;
+        }
+    }
+    return false;
+}
+
 std::optional<VisualLine> analyze_line(std::string_view text, BaseDirection base) {
     if (text.size() > static_cast<std::size_t>(INT_MAX)) {
         return std::nullopt;

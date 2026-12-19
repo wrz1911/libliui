@@ -995,6 +995,14 @@
 - 当前会话模型/思考强度：发送按钮左侧模型按钮支持
   `deepseek-flash`/`deepseek-v4-pro` 与 `none`/`low`/`high`/`max`，设置
   存入 `session_settings` 并随会话切换恢复；
+- UI 栈性能排查（2026-12-20）：纯 LTR 文本跳过 `bidi::analyze_line`
+  （新增 `bidi::has_bidi_content()` 快速扫描，`build_line` 与
+  `Shaper::shape` 都只对含 RTL/控制符的文本调 FriBidi）；纯 LTR 分组走
+  `Painter::shape` 的 Shaper 字形缓存而不是每次重排的 `shape_directed`；
+  景 `EntryViewCache::update` 不再因 live 条目或追加条目而 reset 整个会话
+  视图（改为从旧 live 槽位 `invalidate` 尾部）；`CMakePresets.json` 新增
+  `jing-release`（`build-jing-release`，Release）preset；详见
+  `docs/PERFORMANCE.md` 的“UI 栈自下而上的排查”；
 - 景的 shell 作业视图：右栏标题行“作业”按钮（运行中数量）+ 模态作业
   面板（id/状态/耗时/pid/tty/退出码/命令 + 每行“停止” + 关闭/Esc）；
   `Agent::shell_job_snapshot()`（含 started_unix_ms）与

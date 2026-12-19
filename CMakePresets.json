@@ -121,6 +121,24 @@
       }
     },
     {
+      "name": "jing-release",
+      "displayName": "libliui with the Jing Agent application, optimized (Clang 23+, Ninja, -O2)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-jing-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_NET": "ON",
+        "LIBLIUI_BUILD_UNIX": "ON",
+        "LIBLIUI_BUILD_UNIXD": "ON",
+        "LIBLIUI_BUILD_DESKTOP": "ON",
+        "LIBLIUI_BUILD_TRAY": "ON",
+        "LIBLIUI_BUILD_JING": "ON"
+      }
+    },
+    {
       "name": "icons",
       "displayName": "libliui development with optional SVG icons module (Clang 23+, Ninja)",
       "generator": "Ninja",
@@ -426,6 +444,13 @@
     {
       "name": "jing",
       "configurePreset": "jing",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "jing-release",
+      "configurePreset": "jing-release",
       "output": {
         "outputOnFailure": true
       }

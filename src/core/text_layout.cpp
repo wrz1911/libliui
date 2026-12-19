@@ -236,24 +236,10 @@ Line build_line(libliui::ui::Painter &painter,
     }
 
     const std::string_view paragraph = text.substr(begin, end - begin);
-    libliui::text::bidi::VisualLine bidi;
-    if (auto analyzed = libliui::text::bidi::analyze_line(paragraph)) {
-        bidi = std::move(*analyzed);
-    } else {
-        bidi.runs.push_back({0, paragraph.size(), 0});
-        bidi.visual_order.push_back(0);
-    }
-
     float pen = 0.0f;
-    for (const std::size_t run_index : bidi.visual_order) {
-        if (run_index >= bidi.runs.size()) {
-            continue;
-        }
-        const auto &run = bidi.runs[run_index];
-        const std::size_t run_begin = begin + run.begin;
-        const std::size_t run_end = begin + run.end;
-        const bool rtl = (run.level & 1) != 0;
-
+    const auto layout_run = [&](std::size_t run_begin,
+                                std::size_t run_end, bool rtl,
+                                bool plain_ltr) {
         std::vector<Group> logical;
         for (const Span &span : spans) {
             const std::size_t a = std::max(run_begin, span.begin);
@@ -281,12 +267,38 @@ Line build_line(libliui::ui::Painter &painter,
             const std::string_view piece =
                 paragraph.substr(group.begin - begin,
                                  group.end - group.begin);
-            group.shaped = painter.shape_directed(
-                piece, group.shape_style, rtl);
+            // Plain left-to-right text uses the shaper's string cache
+            // instead of re-running HarfBuzz for every line and size.
+            group.shaped =
+                plain_ltr && !rtl
+                    ? painter.shape(piece, group.shape_style)
+                    : painter.shape_directed(piece, group.shape_style,
+                                             rtl);
             group.width = group.shaped.width * group.shape_style.size;
             group.x = pen;
             pen += group.width;
             line.groups.push_back(std::move(group));
+        }
+    };
+    if (!libliui::text::bidi::has_bidi_content(paragraph)) {
+        // Plain left-to-right text: one run, no FriBidi analysis and no
+        // per-line VisualLine vectors (this is the common UI text case).
+        layout_run(begin, end, false, true);
+    } else {
+        libliui::text::bidi::VisualLine bidi;
+        if (auto analyzed = libliui::text::bidi::analyze_line(paragraph)) {
+            bidi = std::move(*analyzed);
+        } else {
+            bidi.runs.push_back({0, paragraph.size(), 0});
+            bidi.visual_order.push_back(0);
+        }
+        for (const std::size_t run_index : bidi.visual_order) {
+            if (run_index >= bidi.runs.size()) {
+                continue;
+            }
+            const auto &run = bidi.runs[run_index];
+            layout_run(begin + run.begin, begin + run.end,
+                       (run.level & 1) != 0, false);
         }
     }
 
