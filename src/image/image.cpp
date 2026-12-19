@@ -7,7 +7,7 @@
 
 #include "libliui/image/image.h"
 
-#include <png.h>
+#include "core/png.hpp"
 
 #include <algorithm>
 #include <array>
@@ -320,38 +320,20 @@ libliui_image_encode_png(const libliui_image *image,
     std::vector<std::uint8_t> straight = image->pixels;
     unpremultiply_rgba(straight);
 
-    png_image png{};
-    png.opaque = nullptr;
-    png.version = PNG_IMAGE_VERSION;
-    png.width = image->width;
-    png.height = image->height;
-    png.format = PNG_FORMAT_RGBA;
-    png_alloc_size_t byte_count = 0;
-    if (!png_image_write_to_memory(&png, nullptr, &byte_count, 0,
-                                   straight.data(), 0, nullptr)) {
-        png_image_free(&png);
+    std::uint8_t *encoded = nullptr;
+    std::uint64_t encoded_size = 0;
+    if (!libliui::detail::encode_rgba8_png(
+            straight, image->width, image->height, false, encoded,
+            encoded_size)) {
         return LIBLIUI_RESULT_INTERNAL;
     }
-    if (byte_count == 0 ||
-        byte_count > std::numeric_limits<std::uint32_t>::max()) {
-        png_image_free(&png);
-        return LIBLIUI_RESULT_INTERNAL;
-    }
-    void *encoded = std::malloc(static_cast<std::size_t>(byte_count));
-    if (encoded == nullptr) {
-        png_image_free(&png);
-        return LIBLIUI_RESULT_OUT_OF_MEMORY;
-    }
-    png_alloc_size_t written = byte_count;
-    if (!png_image_write_to_memory(&png, encoded, &written, 0,
-                                   straight.data(), 0, nullptr)) {
+    if (encoded_size >
+        std::numeric_limits<std::uint32_t>::max()) {
         std::free(encoded);
-        png_image_free(&png);
         return LIBLIUI_RESULT_INTERNAL;
     }
-    png_image_free(&png);
     out_buffer->data = encoded;
-    out_buffer->length = static_cast<std::uint32_t>(written);
+    out_buffer->length = static_cast<std::uint32_t>(encoded_size);
     return LIBLIUI_RESULT_OK;
 }
 

@@ -370,6 +370,9 @@
   unpremultiply 有 AVX2 路径和标量回退；4096² RGBA 微基准
   premultiply 52.89→11.68ms、unpremultiply 40.02→27.20ms；
   alpha=0/255 用 65536 倒数保持无分支等价。
+- PNG 单遍编码（B-547）：`src/core/detail/core/png.hpp` 用压缩上界
+  一次写入，避免 libpng size-query 再压缩一遍；image encode
+  104.60→54.45ms、desktop 完整 PNG 260.52→131.90ms。
 - 文本 artifact hash（B-544）：`session_store.cpp` 优先用头文件内联
   XXH3_128bits，缺失回退 FNV-1a；74,779 字节约 0.626→0.016ms；
   新 XXH3 记录带 `xxh3:` 前缀（B-545）；查询兼容无前缀 XXH3 与旧

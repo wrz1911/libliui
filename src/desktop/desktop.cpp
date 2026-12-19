@@ -31,7 +31,7 @@
 #include <libei.h>
 #include <linux/input-event-codes.h>
 #include <nlohmann/json.hpp>
-#include <png.h>
+#include "core/png.hpp"
 #include <pipewire/context.h>
 #include <pipewire/core.h>
 #include <pipewire/pipewire.h>
@@ -2549,35 +2549,8 @@ bool encode_png(const std::vector<std::uint8_t> &rgba,
                 std::uint32_t width, std::uint32_t height,
                 bool fast, std::uint8_t *&out_data,
                 std::uint64_t &out_size) {
-    png_image image{};
-    image.version = PNG_IMAGE_VERSION;
-    image.width = width;
-    image.height = height;
-    image.format = PNG_FORMAT_RGBA;
-    image.flags = fast ? PNG_IMAGE_FLAG_FAST : 0;
-    png_alloc_size_t needed = 0;
-    if (!png_image_write_to_memory(&image, nullptr, &needed, 0,
-                                   rgba.data(), 0, nullptr) ||
-        needed == 0) {
-        png_image_free(&image);
-        return false;
-    }
-    void *buffer = std::malloc(static_cast<std::size_t>(needed));
-    if (buffer == nullptr) {
-        png_image_free(&image);
-        return false;
-    }
-    png_alloc_size_t written = needed;
-    if (!png_image_write_to_memory(&image, buffer, &written, 0,
-                                   rgba.data(), 0, nullptr)) {
-        std::free(buffer);
-        png_image_free(&image);
-        return false;
-    }
-    png_image_free(&image);
-    out_data = static_cast<std::uint8_t *>(buffer);
-    out_size = static_cast<std::uint64_t>(written);
-    return true;
+    return libliui::detail::encode_rgba8_png(
+        rgba, width, height, fast, out_data, out_size);
 }
 
 bool encode_jpeg(const std::vector<std::uint8_t> &rgba,

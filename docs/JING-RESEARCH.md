@@ -1640,3 +1640,5 @@ B-544 把文本 artifact 的内容 hash 在可用时切到 XXH3 128，74,779 字
 B-545 给 XXH3 记录加格式标签，并让查询兼容旧的裸 FNV-128 与裸 XXH3。
 B-546 记录 artifact 强引用/缓存引用边界：frame 只保留最近 2 帧，旧 id
 不保证可读，调用方需重新 observe。
+B-547 消除 PNG 内存编码的 size-query 双遍压缩：image encode
+104.60→54.45ms，desktop 完整 PNG 260.52→131.90ms。

@@ -770,7 +770,9 @@ if(LIBLIUI_BUILD_IMAGE)
     target_include_directories(libliui_image
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_image PRIVATE PkgConfig::PNG)
     target_link_options(libliui_image PRIVATE
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/image/libliui_image.map")
@@ -791,7 +793,9 @@ if(LIBLIUI_BUILD_IMAGE)
         target_include_directories(libliui_image_static
             PUBLIC
                 $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+            PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
         target_link_libraries(libliui_image_static PUBLIC PkgConfig::PNG)
     endif()
 endif()
@@ -991,7 +995,9 @@ if(LIBLIUI_BUILD_DESKTOP)
     target_include_directories(libliui_desktop
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_desktop PRIVATE
         PkgConfig::SYSTEMD Threads::Threads
         nlohmann_json::nlohmann_json PkgConfig::DESKTOP_PIPEWIRE

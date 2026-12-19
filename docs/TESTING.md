@@ -3115,6 +3115,27 @@ bash scripts/bench-local.sh
 - 文档与空白检查通过；本地 Release 基准结果见
   [`PERFORMANCE.md`](PERFORMANCE.md)。
 
+## 135. PNG 单遍内存编码（B-547，2026-12-19）
+
+```sh
+bash scripts/bench-local.sh
+ctest --test-dir build-bench-local \
+  -R '^(image\.(c|cpp|abi_symbols|abi_headers)|desktop\.encode)$' \
+  --output-on-failure
+```
+
+- 新增共享辅助 `src/core/detail/core/png.hpp`；
+- 使用 PNG/zlib 压缩上界直接分配并写入，不再先用
+  `png_image_write_to_memory(NULL)` 做一遍完整压缩；
+- 上界不足时按 libpng 返回的所需大小重试一次；
+- 基准结果：
+  - `image.png_encode_1024`：104.60→54.45ms；
+  - `desktop.png_preview_1280`：15.95→12.98ms；
+  - `desktop.png_full`：260.52→131.90ms；
+  - JPEG、base64、image decode 基本不变；
+- image 的 c/cpp/ABI 测试和 desktop.encode 通过；
+- 1024x1024 的 image benchmark 仍是合成数据，真实图片端到端验证留待后续。
+
 ## 132. artifact hash 新旧兼容（B-545，2026-12-19）
 
 ```sh

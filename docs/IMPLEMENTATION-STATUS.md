@@ -441,6 +441,8 @@
   XXH3 与 B-532 FNV-128 旧行；补 legacy FNV 复用测试；
 - artifact 引用审计（B-546）：强引用（event.artifact_id）只做保护和
   FTS/blob 生命周期；frame artifact 仍是最近 2 帧缓存，JSON 旧 id 不保证；
+- PNG 单遍编码（B-547）：image/desktop 共用一个压缩上界内存编码；
+  不再做 size-query 压缩遍，image encode 约 1.9 倍、desktop full 约 2 倍；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
