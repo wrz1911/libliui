@@ -681,6 +681,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-612 | 真实窗口 Canvas 路径基准：新增 `libliui_window_canvas_bench`/`bench-window-canvas.sh`，对比 reuse/recreate/new；64 条路径、960x600、5 帧预热 + 30 帧，记录中位数约为 0.034/0.057/20.8ms；逐帧 capture_next 读回在 0 路径也约 323ms/帧，排除在成本口径外 | 用户目标要求用真实窗口帧基准发现成本；已有 canvas_stencil 微基准不覆盖真实窗口回调，同步 mask 生成在每帧新几何下仍可能是主要成本；只用 record callback 与调度间隔，诚实标注不是完整 GPU timestamp；不因此直接改渲染架构 |
 | B-613 | shell/PTY 等待错误：`waitpid` 失败（特别是宿主忽略 SIGCHLD 导致 ECHILD）不再把 status 0 当作成功；`run_shell`/`run_pty` 返回 `LIBLIUI_RESULT_PLATFORM`，最终 wait 路径处理 EINTR 并报告失败；`unix.shell` 增加 shell 与 PTY 在 SIGCHLD 忽略下的错误回归 | 用户目标要求 UNIX 运行生命周期可靠性；实际复现中 `SIGCHLD` 被忽略时 `exit 7` 会被当前实现报成成功；不能伪造退出状态；不改变正常路径与公开 ABI，只收紧错误语义 |
 
+| B-614 | unixd PTY 默认超时与线程安全：`shell.start` 在 `timeout_ms: 0` 时先规范为 30000ms，修复 tty 路径立即超时；PTY master 创建即 O_NONBLOCK，slave 用 ptsname_r；unixd PTY 子进程清空信号屏蔽；`unixd.protocol` 新增 tty + timeout_ms=0 回归（修复前复现 timed_out=true） | 用户目标要求 UNIX 服务协议一致与运行可靠性；文档约定 timeout_ms=0 使用默认值，但 PTY 路径直接按 0 截止；并发 PTY 的 ptsname 静态缓冲和发布前 master 阻塞也是实际风险；不新增协议/API |
+
 ## 3. 继承自 Lyren
 
 | ID | 决定 | 依据 |

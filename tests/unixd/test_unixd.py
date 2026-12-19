@@ -381,6 +381,49 @@ def main() -> int:
                 )
                 return 1
 
+            zero_tty_started = call(
+                sock,
+                {
+                    "op": "shell.start",
+                    "command": "printf zero-tty-timeout",
+                    "timeout_ms": 0,
+                    "tty": True,
+                },
+            )["result"]
+            zero_tty_id = zero_tty_started.get("job_id")
+            if not zero_tty_id:
+                print(
+                    f"shell.start tty zero timeout returned no job_id: "
+                    f"{zero_tty_started}",
+                    file=sys.stderr,
+                )
+                return 1
+            zero_tty_finished = None
+            for _ in range(50):
+                polled = call(
+                    sock,
+                    {
+                        "op": "shell.poll",
+                        "job_id": zero_tty_id,
+                        "wait_ms": 100,
+                    },
+                )["result"]
+                if polled.get("finished"):
+                    zero_tty_finished = polled
+                    break
+            zero_tty_result = (zero_tty_finished or {}).get("result", {})
+            if (
+                zero_tty_finished is None
+                or zero_tty_result.get("timed_out")
+                or zero_tty_result.get("exit_code") != 0
+            ):
+                print(
+                    f"tty timeout_ms=0 did not use the default: "
+                    f"{zero_tty_finished}",
+                    file=sys.stderr,
+                )
+                return 1
+
             timed = call(
                 sock,
                 {

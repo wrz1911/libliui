@@ -3898,3 +3898,18 @@ ctest --test-dir build -R '^unix\.shell$' --output-on-failure
   `LIBLIUI_RESULT_PLATFORM`；
 - 正常退出、超时、流式输出与 PTY 输入的既有覆盖保持通过；
 - 最终等待路径现在也重试 `EINTR`，不再把未知状态留作 0。
+
+
+## 181. unixd PTY 默认超时与线程安全（B-614，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^(unix\.shell|unixd\.protocol)$' --output-on-failure
+```
+
+- `unixd.protocol` 启动 `tty: true` 的 `shell.start` 并传 `timeout_ms: 0`，
+  断言最终不是 timeout 且命令结果正确；修复前该用例复现 `timed_out: true`；
+- `unix.shell` 继续覆盖本地 PTY 输入、输出与合并语义；
+- PTY master 创建即非阻塞、slave 使用 `ptsname_r`，unixd PTY 子进程清空
+  信号屏蔽；这些改动不改变公开 ABI/协议；
+- 测试日志中的 `SyntaxWarning`（Python 对 `finally` 中 `return` 的提示）
+  是既有夹具提示，不影响结果。

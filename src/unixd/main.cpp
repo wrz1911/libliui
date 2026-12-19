@@ -29,6 +29,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <signal.h>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
@@ -53,6 +54,7 @@ namespace {
 constexpr std::string_view protocol_name = "libliui-unix/0.1";
 constexpr std::size_t max_frame_bytes = 16u * 1024u * 1024u;
 constexpr std::size_t max_remote_file_io = 8u * 1024u * 1024u;
+constexpr std::uint32_t default_timeout_ms = 30000;
 
 volatile std::sig_atomic_t stop_requested = 0;
 
@@ -241,7 +243,7 @@ std::string pty_shell_path() {
 std::expected<int, std::string> open_pty_master(int rows, int cols,
                                                 std::string &slave_name) {
     const int master =
-        ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+        ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC | O_NONBLOCK);
     if (master < 0) {
         return std::unexpected(
             std::string("posix_openpt failed: ") +
@@ -254,14 +256,15 @@ std::expected<int, std::string> open_pty_master(int rows, int cols,
             std::string("grantpt/unlockpt failed: ") +
             std::strerror(error));
     }
-    const char *name = ::ptsname(master);
-    if (name == nullptr) {
-        const int error = errno;
+    std::array<char, 256> name_buffer{};
+    const int name_error =
+        ::ptsname_r(master, name_buffer.data(), name_buffer.size());
+    if (name_error != 0) {
         (void)::close(master);
         return std::unexpected(
-            std::string("ptsname failed: ") + std::strerror(error));
+            std::string("ptsname failed: ") + std::strerror(name_error));
     }
-    slave_name = name;
+    slave_name = name_buffer.data();
     winsize window{};
     window.ws_row = static_cast<unsigned short>(std::clamp(rows, 1, 500));
     window.ws_col = static_cast<unsigned short>(std::clamp(cols, 1, 500));
@@ -285,6 +288,9 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
     }
     if (pid == 0) {
         (void)::setsid();
+        sigset_t empty_mask{};
+        sigemptyset(&empty_mask);
+        (void)::sigprocmask(SIG_SETMASK, &empty_mask, nullptr);
         const int slave =
             ::open(slave_name.c_str(), O_RDWR | O_NOCTTY);
         if (slave < 0) {
@@ -455,7 +461,7 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
         return send_error(fd, "shell.start command contains NUL",
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
-    std::uint32_t timeout_ms = 30000;
+    std::uint32_t timeout_ms = default_timeout_ms;
     if (request.contains("timeout_ms")) {
         if (!request["timeout_ms"].is_number_integer()) {
             return send_error(fd, "timeout_ms must be an integer",
@@ -469,6 +475,9 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
                               LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
         timeout_ms = static_cast<std::uint32_t>(value);
+    }
+    if (timeout_ms == 0) {
+        timeout_ms = default_timeout_ms;
     }
     const bool tty = request.value("tty", false);
     int rows = 24;

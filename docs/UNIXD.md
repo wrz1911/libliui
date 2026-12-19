@@ -258,6 +258,10 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - `shell.run`/`shell_run_pty` 必须能回收自己的子进程；如果宿主把
   `SIGCHLD` 设为忽略，或另有信号处理器抢先回收，`waitpid` 无法取得退出
   状态时返回 `LIBLIUI_RESULT_PLATFORM`，不把未知状态伪造成退出码 0；
+- PTY master 在创建时就设为非阻塞，避免输入线程在 worker 设置 flag 前阻塞；
+  slave 名称使用线程安全的 `ptsname_r`，避免多个并发 PTY 竞争静态缓冲；
+  unixd PTY 子进程也清空信号屏蔽；`shell.start` 的 `timeout_ms: 0` 统一按
+  默认值处理，行为与 `shell.run` 一致；
 - 远程网络暴露、多用户账号映射和特权 helper 属于后续独立网关工作。
 
 这些约定来自公开的 fd/信号继承语义：
@@ -269,6 +273,9 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 说明父进程忽略 SIGPIPE 会让子进程继续运行。对应本项目的现象是 unixd 与
 客户端 socket 会进入 shell 子进程，而 fish 等 shell 对 SIGPIPE 自身也有
 不同处置，因此必须在 spawn 边界清理，不能依赖 shell 代劳。
+PTY master 的创建即非阻塞和 `ptsname_r` 的可重入选择依据
+[ptsname(3)](https://man7.org/linux/man-pages/man3/ptsname.3.html)：
+`ptsname` 返回静态缓冲，不适合并发 PTY 创建。
 
 ## 当前验收
 
@@ -281,6 +288,7 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - 文件/目录句柄按连接隔离，另一连接不能使用已打开的句柄；
 - `shell.run.stream` 的事件行与最终结果；
 - `shell.start`/`shell.poll`/`shell.input`/`shell.signal` 的 stdin 与信号；
+- `shell.start` 的 PTY `timeout_ms: 0` 使用默认超时，而不是立即超时；
 - 流式客户端取消与静默命令的进程组终止；
 - shell 真实输出、退出码、超时与逐段 stdout/stderr；
 - `SIGCHLD` 被忽略时 shell/PTY 返回等待失败，而不是假成功；

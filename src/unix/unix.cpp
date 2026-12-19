@@ -422,7 +422,8 @@ std::string pty_shell_path() {
 
 std::expected<int, std::string> open_pty_master(
     std::uint32_t rows, std::uint32_t cols, std::string &slave_name) {
-    const int master = ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+    const int master =
+        ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC | O_NONBLOCK);
     if (master < 0) {
         return std::unexpected(
             std::string("posix_openpt failed: ") +
@@ -435,14 +436,16 @@ std::expected<int, std::string> open_pty_master(
             std::string("grantpt/unlockpt failed: ") +
             std::strerror(error));
     }
-    const char *name = ::ptsname(master);
-    if (name == nullptr) {
-        const int error = errno;
+    std::array<char, 256> name_buffer{};
+    const int name_error =
+        ::ptsname_r(master, name_buffer.data(), name_buffer.size());
+    if (name_error != 0) {
         (void)::close(master);
         return std::unexpected(
-            std::string("ptsname failed: ") + std::strerror(error));
+            std::string("ptsname failed: ") +
+            std::strerror(name_error));
     }
-    slave_name = name;
+    slave_name = name_buffer.data();
     winsize window{};
     window.ws_row = static_cast<unsigned short>(rows == 0 ? 24 : rows);
     window.ws_col = static_cast<unsigned short>(cols == 0 ? 80 : cols);

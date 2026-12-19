@@ -147,6 +147,11 @@
   `LIBLIUI_RESULT_PLATFORM`；最终等待路径也重试 EINTR 并检查失败。
   `unix.shell` 增加 SIGCHLD 忽略下的 shell 与 PTY 回归。不要用未知退出
   状态伪造成成功结果。
+- unixd PTY 细节（B-614）：`open_pty_master` 创建即设 `O_NONBLOCK`，用
+  `ptsname_r` 避免并发 PTY 共享静态缓冲；unixd PTY 子进程清空信号屏蔽；
+  `shell.start` 的 `timeout_ms: 0` 统一按默认 30000ms 处理，修复 tty 路径
+  立刻超时的问题。`unixd.protocol` 增加 tty + timeout_ms=0 回归；修复前
+  可复现 `timed_out: true`。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

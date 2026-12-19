@@ -768,6 +768,9 @@
   loopback 使用 `SOCK_CLOEXEC`；shell runner 关闭传入 stdin fd、清空子进程
   信号屏蔽并重置 `SIGPIPE` 默认；unixd 先探测 live socket 再决定是否清理
   stale；`unixd.protocol` 增加 fd 继承与二次启动检查；
+- unixd PTY 细节（B-614）：master 创建即非阻塞、`ptsname_r`、PTY 子进程清空
+  信号屏蔽；`shell.start` 的 `timeout_ms: 0` 统一使用默认超时，tty 路径不再
+  立即超时；`unixd.protocol` 覆盖该回归；
 - 可选 `libliui_jing`（景）：libliui 当前持续维护、可验证的真实应用段与落地
   窗口；原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、
