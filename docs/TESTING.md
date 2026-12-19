@@ -2903,3 +2903,17 @@ ctest --test-dir build -R '^jing\.base64$' --output-on-failure
 - `jing.base64` 通过；`jing.agent`、`jing.agency`、桌面/UNIX 相关测试通过；
 - 该修复改变了 artifact/图像/远端 shell 的 base64 编码输出，属于正确性修复，
   不是只做性能优化。
+
+## 118. PNG 预览快速压缩（B-531，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_jing -j 4
+```
+
+- `scale_bgra_to_rgba` 产生缩小预览时，`encode_png` 设置
+  `PNG_IMAGE_FLAG_FAST`；源尺寸与目标尺寸完全相同则保持默认压缩；
+- 本机 2560x1440 BGRA→PNG 1280x720 合成图基准：
+  - 时间 89.95→36.83 ms；
+  - 字节 5,393→27,750；
+- 完整 PNG 不受影响；`desktop.encode`/`desktop.ocr` 测试通过；
+- 这是速度/文件大小取舍，仅用于预览，不改变解码后的像素语义。

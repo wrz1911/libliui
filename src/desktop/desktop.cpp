@@ -2547,12 +2547,14 @@ scale_bgra_to_rgba(const std::uint8_t *pixels, std::uint32_t width,
 
 bool encode_png(const std::vector<std::uint8_t> &rgba,
                 std::uint32_t width, std::uint32_t height,
-                std::uint8_t *&out_data, std::uint64_t &out_size) {
+                bool fast, std::uint8_t *&out_data,
+                std::uint64_t &out_size) {
     png_image image{};
     image.version = PNG_IMAGE_VERSION;
     image.width = width;
     image.height = height;
     image.format = PNG_FORMAT_RGBA;
+    image.flags = fast ? PNG_IMAGE_FLAG_FAST : 0;
     png_alloc_size_t needed = 0;
     if (!png_image_write_to_memory(&image, nullptr, &needed, 0,
                                    rgba.data(), 0, nullptr) ||
@@ -2640,8 +2642,10 @@ libliui_result encode_bgra8(
         parsed.encoding == LIBLIUI_DESKTOP_IMAGE_ENCODING_JPEG
             ? encode_jpeg(*rgba, scaled_width, scaled_height,
                           parsed.quality, data, size)
-            : encode_png(*rgba, scaled_width, scaled_height, data,
-                         size);
+            : encode_png(*rgba, scaled_width, scaled_height,
+                         scaled_width != width ||
+                             scaled_height != height,
+                         data, size);
     if (!encoded) {
         return LIBLIUI_RESULT_INTERNAL;
     }

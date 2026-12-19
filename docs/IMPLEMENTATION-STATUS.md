@@ -413,6 +413,8 @@
   1280x720 JPEG 42.52→38.49ms、PNG 94.90→89.95ms；
 - base64（B-530）：修复余 2 字节多写 `=` 的 bug，预分配快路径；
   1MiB 微基准约 6.95→2.69ms，新增 `jing.base64`；
+- PNG 预览（B-531）：缩小预览启用 libpng fast 压缩，1280x720 合成
+  基准 89.95→36.83ms；完整尺寸 PNG 保持原压缩；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

@@ -347,6 +347,9 @@
 - base64（B-530）：`examples/jing/base64.hpp` 预分配标准 base64；修复
   main/agent/session_recall/unixd 余 2 字节多写 `=` 的 padding 错误；
   1MiB 微基准约 6.95→2.69ms；`jing.base64` 覆盖标准向量。
+- PNG 预览（B-531）：缩小预览用 `PNG_IMAGE_FLAG_FAST`，完整尺寸保持默认
+  压缩；2560x1440→1280x720 合成基准 89.95→36.83ms、字节 5,393→27,750；
+  是速度/大小取舍，不能用于需要最小 PNG 的交付。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
