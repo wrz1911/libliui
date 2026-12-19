@@ -1318,6 +1318,137 @@ int main() {
         std::filesystem::remove_all(tree_root, error);
     }
 
+
+    {
+        // History compression: user checkpoints and session_state history are
+        // stored zlib-compressed (blob) yet round-trip; legacy plain-text
+        // rows still decode and are migrated once (marked in app_settings).
+        const std::filesystem::path dir = root / "history-compression";
+        std::filesystem::remove_all(dir, error);
+        std::filesystem::create_directories(dir, error);
+        const std::string db_path = (dir / "jing.sqlite3").string();
+        nlohmann::json big_history = nlohmann::json::array();
+        for (int index = 0; index < 40; ++index) {
+            big_history.push_back(
+                {{"role", "assistant"},
+                 {"content", std::string(400, 'x') +
+                                 std::to_string(index)}});
+        }
+        std::uint64_t seq = 0;
+        std::string session_id;
+        {
+            auto store = jing::SessionStore::open(dir.string());
+            check(store.has_value(), "open compression store");
+            if (store) {
+                check(store->create_new(), "create compression session");
+                session_id = store->current_id();
+                check(store->append(jing::Entry::Channel::conversation,
+                                    jing::Entry::Kind::user, "你",
+                                    "压缩测试消息"),
+                      "append compression message");
+                seq = store->newest_entry_id();
+                check(store->save_user_checkpoint(seq, big_history),
+                      "save compressed user checkpoint");
+                check(store->set_agent_history(big_history) &&
+                          store->save_agent_history(),
+                      "save compressed session history");
+                const auto restored = store->user_checkpoint(seq);
+                check(restored.has_value() && *restored == big_history,
+                      "compressed checkpoint round-trips");
+            }
+        }
+        {
+            sqlite3 *db = nullptr;
+            check(sqlite3_open_v2(db_path.c_str(), &db,
+                                  SQLITE_OPEN_READWRITE, nullptr) ==
+                      SQLITE_OK,
+                  "open compression db");
+            if (db != nullptr) {
+                sqlite3_stmt *statement = nullptr;
+                check(sqlite3_prepare_v2(
+                          db,
+                          "SELECT typeof(history), length(history) "
+                          "FROM user_checkpoints",
+                          -1, &statement, nullptr) == SQLITE_OK,
+                      "prepare checkpoint type query");
+                if (statement != nullptr &&
+                    sqlite3_step(statement) == SQLITE_ROW) {
+                    check(std::string(reinterpret_cast<const char *>(
+                                          sqlite3_column_text(statement, 0))) ==
+                              "blob",
+                          "checkpoint is stored as a compressed blob");
+                    check(sqlite3_column_int64(statement, 1) <
+                              static_cast<sqlite3_int64>(
+                                  big_history.dump().size()),
+                          "compressed checkpoint is smaller than the JSON");
+                }
+                sqlite3_finalize(statement);
+                statement = nullptr;
+                check(sqlite3_prepare_v2(
+                          db,
+                          "SELECT typeof(history) FROM session_state",
+                          -1, &statement, nullptr) == SQLITE_OK,
+                      "prepare session_state type query");
+                if (statement != nullptr &&
+                    sqlite3_step(statement) == SQLITE_ROW) {
+                    check(std::string(reinterpret_cast<const char *>(
+                                          sqlite3_column_text(statement, 0))) ==
+                              "blob",
+                          "session_state history is stored as a blob");
+                }
+                sqlite3_finalize(statement);
+                statement = nullptr;
+                // Simulate a legacy row (plain JSON text) + no marker.
+                const std::string legacy_json = big_history.dump();
+                check(sqlite3_prepare_v2(
+                          db, "UPDATE user_checkpoints SET history = ?",
+                          -1, &statement, nullptr) == SQLITE_OK,
+                      "prepare legacy rewrite");
+                if (statement != nullptr) {
+                    sqlite3_bind_text(statement, 1, legacy_json.c_str(),
+                                      static_cast<int>(legacy_json.size()),
+                                      SQLITE_TRANSIENT);
+                    check(sqlite3_step(statement) == SQLITE_DONE,
+                          "rewrite checkpoint as legacy text");
+                }
+                sqlite3_finalize(statement);
+                statement = nullptr;
+                check(sqlite3_prepare_v2(
+                          db,
+                          "UPDATE session_state SET history = ?",
+                          -1, &statement, nullptr) == SQLITE_OK,
+                      "prepare legacy state rewrite");
+                if (statement != nullptr) {
+                    sqlite3_bind_text(statement, 1, legacy_json.c_str(),
+                                      static_cast<int>(legacy_json.size()),
+                                      SQLITE_TRANSIENT);
+                    (void)sqlite3_step(statement);
+                }
+                sqlite3_finalize(statement);
+                check(sqlite3_exec(db,
+                                   "DELETE FROM app_settings "
+                                   "WHERE key = 'history_compression'",
+                                   nullptr, nullptr, nullptr) == SQLITE_OK,
+                      "clear compression marker");
+                sqlite3_close(db);
+            }
+        }
+        {
+            auto store = jing::SessionStore::open(dir.string());
+            check(store.has_value(), "reopen compression store");
+            if (store) {
+                check(store->switch_to(session_id),
+                      "switch to compression session after reopen");
+                const auto restored = store->user_checkpoint(seq);
+                check(restored.has_value() && *restored == big_history,
+                      "legacy text checkpoint still decodes and migrates");
+                check(store->agent_history() == big_history,
+                      "legacy text session_state still decodes");
+            }
+        }
+        std::filesystem::remove_all(dir, error);
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

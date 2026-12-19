@@ -1018,6 +1018,31 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 历史 JSON 压缩（`examples/jing/session_store.cpp`，2026-12-20）：
+    `compress_history(json)`（zlib `compress2` + 前置 magic `JZ1`）/
+    `decompress_history(stored)`（无 magic 视为旧明文 JSON 原样返回）/
+    `history_blob(stmt, col)`（`sqlite3_column_blob` + bytes，压缩字节含 NUL
+    不能当文本读）；`Statement::bind_blob` 新增。写入点：
+    `save_user_checkpoint`、`save_agent_history`、`save_agent_history_for`
+    （json 压缩成功用 bind_blob，否则退回 bind_text）。读取点：
+    `user_checkpoint`、`load_current` 的 session_state、`fork_current` /
+    `fork_from_entry` 的 `source_checkpoints`（存原始 blob，复制时
+    `decompress_history` 后 parse 再 save_user_checkpoint）。**归档表
+    （archived_user_checkpoints / archived_session_state）由 SQL 的
+    INSERT…SELECT 复制 blob，不需要解压**。一次性迁移
+    `compress_legacy_histories()`：`app_settings` 里 `history_compression`
+    为 `"1"` 就返回；否则 `SELECT … WHERE typeof(history) = 'text' AND
+    length(history) > 4096` 取 user_checkpoints 与 session_state 两表，事务里
+    UPDATE 成压缩 blob，提交后 set_app_setting + `wal_checkpoint(TRUNCATE)`
+    + `VACUUM`（有更新时才 VACUUM）。在 `SessionStore::open` 的
+    `migrate_legacy()` 之后调用。CMake：`find_package(ZLIB REQUIRED)`，给
+    `libliui_jing` 与 `libliui_jing_session_test`/`state_backup_test`/
+    `backup_agent_test`/`memory_test`/`job_test`/`snapshot_test` 加
+    `ZLIB::ZLIB`（以后新增编译 session_store.cpp 的目标也要加，否则链接
+    缺 zlib 符号）。测试里直接读 DB 校验 `typeof(history)=='blob'` 要用
+    `SQLITE_OPEN_READWRITE` 打开（readonly 不能改回 legacy text）；重开
+    SessionStore 后要先 `switch_to(session_id)` 才有 `current_id_` 才能
+    `user_checkpoint`。
   - 第二轮 UI 文本性能（2026-12-20）：
     ① `src/core/text_layout.cpp` 的 `cached_layout` 重写：`layout_cache_hash()`
     （64 位 FNV：version/fonts().instance_id()/max_width/text 长度与字节/

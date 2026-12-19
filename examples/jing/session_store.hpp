@@ -403,6 +403,9 @@ private:
 
     bool ensure_schema();
     bool migrate_legacy();
+    // One-time migration: zlib-compress legacy plain-text history values in
+    // user_checkpoints / session_state (marked in app_settings).
+    bool compress_legacy_histories();
     bool ensure_archive();
     bool archive_one_session(std::string_view session_id);
     bool thaw_archived_session(std::string_view session_id);

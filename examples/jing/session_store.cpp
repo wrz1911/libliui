@@ -28,6 +28,7 @@
 #include <sys/stat.h>
 
 #include <sqlite3.h>
+#include <zlib.h>
 
 namespace jing {
 namespace {
@@ -391,6 +392,11 @@ public:
     void bind_int64(int index, std::int64_t value) {
         sqlite3_bind_int64(statement_, index, value);
     }
+    void bind_blob(int index, std::string_view value) {
+        sqlite3_bind_blob(statement_, index,
+                          value.empty() ? "" : value.data(),
+                          static_cast<int>(value.size()), SQLITE_TRANSIENT);
+    }
 
     bool step_done() {
         return sqlite3_step(statement_) == SQLITE_DONE;
@@ -414,6 +420,78 @@ std::string column_text(sqlite3_stmt *statement, int column) {
         reinterpret_cast<const char *>(text),
         static_cast<std::size_t>(
             sqlite3_column_bytes(statement, column)));
+}
+
+// History JSON (Agent history, per-user-message checkpoints) is mostly long
+// Chinese text and grows quadratically as a session runs: a single checkpoint
+// reached 2.1 MB and 29 checkpoints made up 26 MB of a 95 MB state database.
+// Values are stored zlib-compressed with a three-byte magic prefix; rows
+// written by older builds (plain JSON text starting with '[') still decode.
+std::string history_blob(sqlite3_stmt *statement, int column) {
+    const void *data = sqlite3_column_blob(statement, column);
+    const int size = sqlite3_column_bytes(statement, column);
+    if (data == nullptr || size <= 0) {
+        return {};
+    }
+    return std::string(static_cast<const char *>(data),
+                       static_cast<std::size_t>(size));
+}
+
+constexpr std::string_view history_compression_magic = "JZ1";
+
+std::string compress_history(std::string_view json) {
+    if (json.empty() || json.size() > 64u * 1024u * 1024u) {
+        return {};
+    }
+    uLongf bound = compressBound(static_cast<uLong>(json.size()));
+    std::string out(history_compression_magic.size() + bound, '\0');
+    out.replace(0, history_compression_magic.size(),
+                history_compression_magic);
+    uLongf length = bound;
+    const int result = compress2(
+        reinterpret_cast<Bytef *>(out.data() +
+                                  history_compression_magic.size()),
+        &length,
+        reinterpret_cast<const Bytef *>(json.data()),
+        static_cast<uLong>(json.size()), Z_DEFAULT_COMPRESSION);
+    if (result != Z_OK) {
+        return {};
+    }
+    out.resize(history_compression_magic.size() + length);
+    return out;
+}
+
+std::optional<std::string> decompress_history(std::string_view stored) {
+    if (stored.size() < history_compression_magic.size() ||
+        stored.substr(0, history_compression_magic.size()) !=
+            history_compression_magic) {
+        // Legacy plain JSON text.
+        return std::string(stored);
+    }
+    z_stream stream{};
+    stream.next_in = reinterpret_cast<Bytef *>(
+        const_cast<char *>(stored.data() +
+                           history_compression_magic.size()));
+    stream.avail_in = static_cast<uInt>(stored.size() -
+                                        history_compression_magic.size());
+    if (inflateInit(&stream) != Z_OK) {
+        return std::nullopt;
+    }
+    std::string out;
+    char chunk[65536];
+    int result = Z_OK;
+    while (result != Z_STREAM_END) {
+        stream.next_out = reinterpret_cast<Bytef *>(chunk);
+        stream.avail_out = sizeof(chunk);
+        result = inflate(&stream, Z_NO_FLUSH);
+        if (result != Z_OK && result != Z_STREAM_END) {
+            inflateEnd(&stream);
+            return std::nullopt;
+        }
+        out.append(chunk, sizeof(chunk) - stream.avail_out);
+    }
+    inflateEnd(&stream);
+    return out;
 }
 
 std::string escape_like(std::string_view input) {
@@ -596,7 +674,7 @@ SessionStore::open(std::string_view root) {
         !exec_sql(store.db_, sqlite_cache_pragma, &sql_error) ||
         !exec_sql(store.db_, sqlite_mmap_pragma, &sql_error) ||
         !store.ensure_schema() || !store.ensure_archive() ||
-        !store.migrate_legacy()) {
+        !store.migrate_legacy() || !store.compress_legacy_histories()) {
         return std::unexpected("会话数据库初始化失败: " +
                                (sql_error.empty() ? "schema/migration error"
                                                   : sql_error));
@@ -1433,7 +1511,7 @@ bool SessionStore::fork_current() {
             source_checkpoints.emplace(
                 static_cast<std::uint64_t>(
                     sqlite3_column_int64(cp.get(), 0)),
-                column_text(cp.get(), 1));
+                history_blob(cp.get(), 1));
         }
     }
     if (!create_new()) {
@@ -1473,10 +1551,14 @@ bool SessionStore::fork_current() {
             break;
         }
     }
-    for (const auto &[new_seq, history_text] : copied_checkpoints) {
+    for (const auto &[new_seq, stored] : copied_checkpoints) {
+        const auto text = decompress_history(stored);
+        if (!text) {
+            continue;
+        }
         try {
             const nlohmann::json history =
-                nlohmann::json::parse(history_text);
+                nlohmann::json::parse(*text);
             if (history.is_array()) {
                 (void)save_user_checkpoint(new_seq, history);
             }
@@ -1549,7 +1631,13 @@ bool SessionStore::save_user_checkpoint(
         }
         statement.bind_text(1, current_id_);
         statement.bind_int64(2, static_cast<std::int64_t>(entry_seq));
-        statement.bind_text(3, history.dump());
+        const std::string json = history.dump();
+        const std::string compressed = compress_history(json);
+        if (!compressed.empty()) {
+            statement.bind_blob(3, compressed);
+        } else {
+            statement.bind_text(3, json);
+        }
         statement.bind_int64(4, now_ms());
         return statement.step_done();
     } catch (...) {
@@ -1574,9 +1662,13 @@ SessionStore::user_checkpoint(std::uint64_t entry_seq) const {
     if (!statement.step_row()) {
         return std::nullopt;
     }
+    const auto text =
+        decompress_history(history_blob(statement.get(), 0));
+    if (!text) {
+        return std::nullopt;
+    }
     try {
-        nlohmann::json history =
-            nlohmann::json::parse(column_text(statement.get(), 0));
+        nlohmann::json history = nlohmann::json::parse(*text);
         if (!history.is_array()) {
             return std::nullopt;
         }
@@ -1653,7 +1745,7 @@ bool SessionStore::fork_from_entry(std::uint64_t entry_seq,
             source_checkpoints.emplace(
                 static_cast<std::uint64_t>(
                     sqlite3_column_int64(cp.get(), 0)),
-                column_text(cp.get(), 1));
+                history_blob(cp.get(), 1));
         }
     }
 
@@ -1699,10 +1791,14 @@ bool SessionStore::fork_from_entry(std::uint64_t entry_seq,
             break;
         }
     }
-    for (const auto &[new_seq, history_text] : copied_checkpoints) {
+    for (const auto &[new_seq, stored] : copied_checkpoints) {
+        const auto text = decompress_history(stored);
+        if (!text) {
+            continue;
+        }
         try {
             const nlohmann::json history =
-                nlohmann::json::parse(history_text);
+                nlohmann::json::parse(*text);
             if (history.is_array()) {
                 (void)save_user_checkpoint(new_seq, history);
             }
@@ -1845,6 +1941,119 @@ bool SessionStore::delete_session_tree(std::string_view id,
     (void)reload_sessions();
     if (deleted_sessions != nullptr) {
         *deleted_sessions = tree.size();
+    }
+    return true;
+}
+
+bool SessionStore::compress_legacy_histories() {
+    if (db_ == nullptr) {
+        return false;
+    }
+    if (const auto marker = app_setting("history_compression");
+        marker && *marker == "1") {
+        return true;
+    }
+    struct Pending {
+        std::string session_id;
+        std::int64_t key = 0;  // entry_seq for checkpoints
+        std::string compressed;
+    };
+    std::vector<Pending> checkpoint_updates;
+    std::vector<Pending> state_updates;
+    {
+        Statement select(
+            db_,
+            "SELECT session_id, entry_seq, history FROM user_checkpoints "
+            "WHERE typeof(history) = 'text' AND length(history) > 4096");
+        if (!select) {
+            return false;
+        }
+        while (select.step_row()) {
+            const std::string text = column_text(select.get(), 2);
+            const std::string compressed = compress_history(text);
+            if (compressed.empty()) {
+                continue;
+            }
+            Pending pending;
+            pending.session_id = column_text(select.get(), 0);
+            pending.key = sqlite3_column_int64(select.get(), 1);
+            pending.compressed = compressed;
+            checkpoint_updates.push_back(std::move(pending));
+        }
+    }
+    {
+        Statement select(
+            db_,
+            "SELECT session_id, history FROM session_state "
+            "WHERE typeof(history) = 'text' AND length(history) > 4096");
+        if (!select) {
+            return false;
+        }
+        while (select.step_row()) {
+            const std::string text = column_text(select.get(), 1);
+            const std::string compressed = compress_history(text);
+            if (compressed.empty()) {
+                continue;
+            }
+            Pending pending;
+            pending.session_id = column_text(select.get(), 0);
+            pending.compressed = compressed;
+            state_updates.push_back(std::move(pending));
+        }
+    }
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        return false;
+    }
+    bool ok = true;
+    for (const Pending &pending : checkpoint_updates) {
+        Statement update(
+            db_,
+            "UPDATE user_checkpoints SET history = ? "
+            "WHERE session_id = ? AND entry_seq = ?");
+        if (!update) {
+            ok = false;
+            break;
+        }
+        update.bind_blob(1, pending.compressed);
+        update.bind_text(2, pending.session_id);
+        update.bind_int64(3, pending.key);
+        if (!update.step_done()) {
+            ok = false;
+            break;
+        }
+    }
+    for (const Pending &pending : state_updates) {
+        if (!ok) {
+            break;
+        }
+        Statement update(
+            db_, "UPDATE session_state SET history = ? WHERE session_id = ?");
+        if (!update) {
+            ok = false;
+            break;
+        }
+        update.bind_blob(1, pending.compressed);
+        update.bind_text(2, pending.session_id);
+        if (!update.step_done()) {
+            ok = false;
+            break;
+        }
+    }
+    if (!ok) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    if (!exec_sql(db_, "COMMIT;")) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    (void)set_app_setting("history_compression", "1");
+    if (!checkpoint_updates.empty() || !state_updates.empty()) {
+        // Rewrite the file once so freed pages return to the filesystem.
+        std::string sql_error;
+        (void)exec_sql(db_, "PRAGMA wal_checkpoint(TRUNCATE);",
+                       &sql_error);
+        (void)exec_sql(db_, "VACUUM;", &sql_error);
     }
     return true;
 }
@@ -3095,13 +3304,17 @@ bool SessionStore::load_current(std::string_view id,
     if (state) {
         state.bind_text(1, id);
         if (state.step_row()) {
-            try {
-                const nlohmann::json parsed =
-                    nlohmann::json::parse(column_text(state.get(), 0));
-                if (parsed.is_array()) {
-                    history = parsed;
+            const auto text =
+                decompress_history(history_blob(state.get(), 0));
+            if (text) {
+                try {
+                    const nlohmann::json parsed =
+                        nlohmann::json::parse(*text);
+                    if (parsed.is_array()) {
+                        history = parsed;
+                    }
+                } catch (...) {
                 }
-            } catch (...) {
             }
         }
     }
@@ -4529,7 +4742,13 @@ bool SessionStore::save_agent_history_for(
             return false;
         }
         statement.bind_text(1, session_id);
-        statement.bind_text(2, history.dump());
+        const std::string json = history.dump();
+        const std::string compressed = compress_history(json);
+        if (!compressed.empty()) {
+            statement.bind_blob(2, compressed);
+        } else {
+            statement.bind_text(2, json);
+        }
         return statement.step_done();
     } catch (...) {
         return false;
@@ -4557,7 +4776,13 @@ bool SessionStore::save_agent_history() {
             return false;
         }
         statement.bind_text(1, current_id_);
-        statement.bind_text(2, history_.dump());
+        const std::string json = history_.dump();
+        const std::string compressed = compress_history(json);
+        if (!compressed.empty()) {
+            statement.bind_blob(2, compressed);
+        } else {
+            statement.bind_text(2, json);
+        }
         return statement.step_done();
     } catch (...) {
         return false;

@@ -525,3 +525,41 @@ group 的 shaping、glyph 向量复制）。
    1274+ 个 `jing.message.*` 节点，属于可观的额外开销；无 agency 时不发生。
 5. 流式下每事件 `request_frame()` 导致 ~50 帧/秒的 Vulkan present；可在 live
    节流命中时合并帧请求。
+
+## 第三轮：历史 JSON 压缩（2026-12-20，景）
+
+第二轮里测出的大头是存储：本机状态库 95MB 中 `user_checkpoints`（29 行）
+占 **29.3MB**（单行最大 2.14MB），`session_state` 2.1MB——每条用户消息都把
+整个 Agent 历史 `json.dump` 存一份，会话越长每份越大。这正是 PLAN 里
+“checkpoint 膨胀”的建议项。
+
+### 改动（`examples/jing/session_store.cpp`）
+
+- 历史 JSON（`user_checkpoints.history` 与 `session_state.history`）写入时用
+  zlib `compress2`（默认级别）压缩成 BLOB，前置 3 字节 magic `JZ1`；
+  读取（`user_checkpoint`、`load_current`、`fork_current`/`fork_from_entry`
+  复制）经 `decompress_history()`：有 magic 就 inflate，否则按旧明文 JSON
+  返回（向后兼容）。
+- `user_checkpoint` 与两处 fork 读取改用 `sqlite3_column_blob` 的
+  `history_blob()`（压缩字节含 NUL，不能当文本读）。
+- 打开数据库时 `compress_legacy_histories()` 做一次性迁移（`app_settings`
+  键 `history_compression=1` 标记）：把 `typeof(history)='text'` 且
+  length > 4096 的旧行压缩，然后 `wal_checkpoint(TRUNCATE)` + `VACUUM` 还
+  空间给文件系统。之后启动直接跳过。
+- `find_package(ZLIB REQUIRED)`；`libliui_jing` 及编译 `session_store.cpp`
+  的 6 个测试目标链接 `ZLIB::ZLIB`。
+
+### 实测（本机真实状态库副本）
+
+| 项目 | 前 | 后 |
+|---|---|---|
+| `user_checkpoints` 内容 | 29.3MB | 6.7MB（4.4x） |
+| `session_state` | 2.14MB | 0.46MB（4.6x） |
+| `jing.sqlite3` 文件 | 98.8MB | **72.2MB** |
+| 一次性迁移（含 VACUUM） | — | 约 1.2s |
+| 迁移后 `--mode rpc` 启动 | 约 0.4s | 约 0.4s（marker 跳过） |
+
+`session_store_test` 新增用例：压缩后 `typeof(history)='blob'` 且比 JSON 小、
+`user_checkpoint` 往返一致、`session_state` 也是 blob、把行改写回 legacy
+text 并清掉 marker 后重新打开仍能解码并自动迁移回 blob。
+`ctest -R '^jing\.|^ui\.|^core\.text'` 63/63 通过。

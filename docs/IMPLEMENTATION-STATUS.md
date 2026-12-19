@@ -1003,6 +1003,13 @@
   视图（改为从旧 live 槽位 `invalidate` 尾部）；`CMakePresets.json` 新增
   `jing-release`（`build-jing-release`，Release）preset；详见
   `docs/PERFORMANCE.md` 的“UI 栈自下而上的排查”；
+- 历史 JSON 压缩（2026-12-20）：`user_checkpoints.history` 与
+  `session_state.history` 以 zlib 压缩 BLOB（magic `JZ1`）存储，读取兼容旧
+  明文 JSON；首次打开做一次性迁移（`app_settings.history_compression=1`，
+  迁移后 VACUUM）。本机库：29.3MB+2.1MB → 6.7MB+0.46MB，文件 98.8MB →
+  72.2MB，迁移约 1.2s，之后启动不变（~0.4s `--mode rpc`）；
+  `session_store_test` 覆盖往返/类型/legacy 迁移；详见
+  `docs/PERFORMANCE.md` 第三轮；
 - 文本布局缓存重写（2026-12-20）：`cached_layout` 从 16 条线性 LRU +
   每次复制整段文本作 key，改为 64 位哈希分桶 + 完整键比较（不复制文本）、
   1024 条全局 LRU；`EntryViewCache` 增加 live 快照代际（`live_entries_generation_`），

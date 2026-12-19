@@ -2036,6 +2036,7 @@ if(LIBLIUI_BUILD_JING)
             "LIBLIUI_BUILD_JING requires LIBLIUI_BUILD_NET, LIBLIUI_BUILD_UNIX, LIBLIUI_BUILD_DESKTOP and LIBLIUI_BUILD_TRAY")
     endif()
     find_package(SQLite3 REQUIRED)
+    find_package(ZLIB REQUIRED)
     find_library(XXHASH_LIBRARY NAMES xxhash)
     add_executable(libliui_jing_agent_test
         examples/jing/agent_test.cpp
@@ -2073,7 +2074,7 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing PRIVATE
         libliui_ui libliui_core libliui_agency libliui_agency_host
         libliui_unix libliui_net libliui_desktop libliui_tray
-        nlohmann_json::nlohmann_json SQLite::SQLite3
+        nlohmann_json::nlohmann_json SQLite::SQLite3 ZLIB::ZLIB
         PkgConfig::SYSTEMD PkgConfig::XKBCOMMON Threads::Threads)
     find_package(PNG REQUIRED)
     target_link_libraries(libliui_jing PRIVATE PNG::PNG)
@@ -2141,7 +2142,8 @@ if(LIBLIUI_BUILD_JING)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_jing_session_test PRIVATE
-        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+        nlohmann_json::nlohmann_json SQLite::SQLite3 ZLIB::ZLIB
+        Threads::Threads)
     add_test(NAME jing.sessions COMMAND libliui_jing_session_test)
     set_tests_properties(jing.sessions PROPERTIES TIMEOUT 20)
 
@@ -2182,7 +2184,8 @@ if(LIBLIUI_BUILD_JING)
     target_include_directories(libliui_jing_state_backup_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
     target_link_libraries(libliui_jing_state_backup_test PRIVATE
-        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+        nlohmann_json::nlohmann_json SQLite::SQLite3 ZLIB::ZLIB
+        Threads::Threads)
     add_test(NAME jing.state_backup COMMAND libliui_jing_state_backup_test)
     set_tests_properties(jing.state_backup PROPERTIES TIMEOUT 32)
 
@@ -2200,7 +2203,8 @@ if(LIBLIUI_BUILD_JING)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_jing_backup_agent_test PRIVATE
-        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+        nlohmann_json::nlohmann_json SQLite::SQLite3 ZLIB::ZLIB
+        Threads::Threads)
     add_test(NAME jing.backup_agent
         COMMAND libliui_jing_backup_agent_test)
     set_tests_properties(jing.backup_agent PROPERTIES TIMEOUT 30)
@@ -2215,7 +2219,7 @@ if(LIBLIUI_BUILD_JING)
     target_include_directories(libliui_jing_memory_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
     target_link_libraries(libliui_jing_memory_test PRIVATE
-        nlohmann_json::nlohmann_json SQLite::SQLite3
+        nlohmann_json::nlohmann_json SQLite::SQLite3 ZLIB::ZLIB
         PkgConfig::SYSTEMD Threads::Threads)
     add_test(NAME jing.memory COMMAND libliui_jing_memory_test)
     set_tests_properties(jing.memory PROPERTIES TIMEOUT 30)
@@ -2243,7 +2247,8 @@ if(LIBLIUI_BUILD_JING)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_jing_job_test PRIVATE
-        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+        nlohmann_json::nlohmann_json SQLite::SQLite3 ZLIB::ZLIB
+        Threads::Threads)
     add_test(NAME jing.jobs COMMAND libliui_jing_job_test)
     set_tests_properties(jing.jobs PROPERTIES TIMEOUT 30)
 
@@ -2262,7 +2267,8 @@ if(LIBLIUI_BUILD_JING)
     target_include_directories(libliui_jing_snapshot_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
     target_link_libraries(libliui_jing_snapshot_test PRIVATE
-        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+        nlohmann_json::nlohmann_json SQLite::SQLite3 ZLIB::ZLIB
+        Threads::Threads)
     add_test(NAME jing.storage_snapshot COMMAND libliui_jing_snapshot_test)
     set_tests_properties(jing.storage_snapshot PROPERTIES TIMEOUT 20)
 endif()
