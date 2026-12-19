@@ -974,6 +974,20 @@
     按指数退避重试 `model_retry_limit`（默认 2）次、起始
     `model_retry_backoff_ms`（默认 800ms），每次发出 `model_retry` 事件；
     HTTP 400/401/403 等不重试；`jing.agent` 测试覆盖。
+  - 景的 shell 作业（P0 改进）：`AgentSettings.shell_timeout_ms` 默认 0 =
+    无总超时；`shell`/`shell_tty` 的 `timeout_ms` 参数可按次设上限（0 或
+    省略 = 不限时），Agent 层把 0 映射为 `UINT32_MAX` 传给
+    `libliui_unix`/unixd（底层 0 仍表示默认 30 秒）。回合结束时
+    `run_turn()` 不再 `cleanup_jobs()`；`mark_background_jobs()` 把该回合
+    仍在运行且未被 stop 的作业标 `background`，worker 完成时发
+    `AgentEventKind::job_finished` 事件（`main.cpp` 记“shell · 后台完成”，
+    窗口不在前台时发桌面通知）；`shell_jobs` 工具列出 jobs_（含 finished
+    未收取）。`request_abort()` 只调用 `stop_current_turn_shells()`（按
+    `ShellJob::turn == current_turn_` 过滤），`cancel()`/析构用
+    `cleanup_jobs()` 全部停止；job worker 的 stream/continue_run 只检查
+    `job->stop_requested || cancelled_`（不再看全局 abort 标志），否则旧后台
+    作业会被新回合的 abort 误杀。不要再恢复“仍有运行中的 shell 任务”的
+    强制续轮提醒，也不要把 `stop_all_shells()` 放回 `request_abort()`。
   - 景的会话分支：`SessionStore::fork_current()` 复制当前事件/Agent 历史/
     设置到带 `parent_id` 的新会话，侧栏有“分支”按钮和 `session.fork`；
     `fork_from_entry()` + `user_checkpoints` 支持从历史用户消息之前分叉：

@@ -73,7 +73,11 @@ struct AgentSettings {
     std::string search_endpoint =
         "https://api.deepseek.com/v1/tools/search";
     std::string system_prompt;
-    std::uint32_t shell_timeout_ms = 30000;
+    // Total wall-clock timeout for one shell command in milliseconds.
+    // 0 means no total limit (the default): long-running builds/downloads
+    // stay alive and are controlled with shell_poll/shell_stop. Tools can
+    // override per call with timeout_ms.
+    std::uint32_t shell_timeout_ms = 0;
     std::uint32_t shell_observe_ms = 400;
     std::uint32_t shell_poll_wait_ms = 500;
     std::string tools_dir;
@@ -181,6 +185,7 @@ enum class AgentEventKind {
     tool_result,
     queued_message,
     turn_cancelled,
+    job_finished,
     error,
     turn_finished,
 };
@@ -364,6 +369,7 @@ private:
     [[nodiscard]] std::string stop_shell(std::string_view arguments);
     [[nodiscard]] std::string shell_input(std::string_view arguments);
     [[nodiscard]] std::string shell_signal(std::string_view arguments);
+    [[nodiscard]] std::string list_shell_jobs(std::string_view arguments);
     [[nodiscard]] std::string fs_open(std::string_view arguments);
     [[nodiscard]] std::string fs_read(std::string_view arguments);
     [[nodiscard]] std::string fs_write(std::string_view arguments);
@@ -430,6 +436,8 @@ private:
     [[nodiscard]] std::shared_ptr<ShellJob>
     find_job(std::string_view id);
     [[nodiscard]] std::vector<std::string> running_job_ids();
+    void stop_current_turn_shells();
+    void mark_background_jobs();
     void cleanup_jobs();
     void cleanup_files();
     void cleanup_tool_runs();
@@ -453,6 +461,7 @@ private:
     std::uint64_t last_prompt_tokens_ = 0;
     std::atomic_bool cancelled_{false};
     std::atomic_bool abort_requested_{false};
+    std::atomic<std::uint64_t> current_turn_{0};
     std::mutex jobs_mutex_;
     std::map<std::string, std::shared_ptr<ShellJob>> jobs_;
     std::uint64_t next_job_id_ = 1;

@@ -826,6 +826,14 @@
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
   复制；没有统一 benchmark 时不以倍数承诺（`JING.md` §1.1、B-437）；
+- shell 作业默认无总超时（`AgentSettings.shell_timeout_ms = 0`；
+  `shell`/`shell_tty` 的 `timeout_ms` 参数可设墙钟上限，0 为不限时，Agent
+  层把 0 映射为最大超时传给 `libliui_unix`/unixd）；回合结束时仍在运行的
+  作业转为后台作业继续运行，`shell_jobs` 列出本会话作业，后续回合可继续
+  `shell_poll`/`shell_stop`；后台作业完成发 `job_finished` 事件（系统栏
+  “shell · 后台完成”，窗口不在前台时桌面通知）；`request_abort` 只停止
+  当前回合的作业，`cancel()`/析构才全部停止；`jing.agent` 覆盖
+  `timeout_ms`、后台作业跨回合收取、`shell_jobs` 与中止语义；
 - 本地 shell 作业支持 `shell_input`（stdin，`stdin: true`）和
   `shell_signal`（进程组 INT/TERM/KILL 等）；native ABI 新增
   `libliui_unix_shell_run_stream_io`；unixd 通过持久 session 支持 stdio

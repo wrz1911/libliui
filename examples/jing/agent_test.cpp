@@ -10,6 +10,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -113,6 +114,8 @@ int main() {
               "default compaction keeps the recent 400,000 bytes");
         check(defaults.context_window_tokens == 1048576,
               "default context window is 1M tokens");
+        check(defaults.shell_timeout_ms == 0,
+              "default shell timeout is unlimited");
     }
 
     std::vector<std::string> approved;
@@ -872,6 +875,238 @@ int main() {
         }
         check(saw_job_output,
               "long shell emitted live output while running");
+    }
+
+    {
+        // timeout_ms: an explicit per-command total timeout kills the job.
+        jing::AgentSettings timeout_settings = settings;
+        timeout_settings.shell_observe_ms = 50;
+        int timeout_calls = 0;
+        auto timeout_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++timeout_calls;
+            const std::string observation = tool_content(request);
+            if (timeout_calls == 1) {
+                nlohmann::json arguments;
+                arguments["command"] = "sleep 5";
+                arguments["observe_ms"] = 50;
+                arguments["timeout_ms"] = 150;
+                return assistant_tool_response("call-timeout-start",
+                                               "shell", arguments);
+            }
+            if (timeout_calls == 2) {
+                check(observation.find("status: running") !=
+                          std::string::npos,
+                      "timeout_ms job starts as running");
+                nlohmann::json arguments;
+                arguments["job_id"] = "shell-1";
+                arguments["wait_ms"] = 2000;
+                return assistant_tool_response("call-timeout-poll",
+                                               "shell_poll", arguments);
+            }
+            check(observation.find("timed_out: true") !=
+                      std::string::npos,
+                  "timeout_ms kills the process group at the limit");
+            return assistant_text_response("超时已生效。");
+        };
+        jing::Agent timeout_agent(
+            timeout_settings, timeout_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        const auto timeout_started = std::chrono::steady_clock::now();
+        check(timeout_agent.run_turn("带超时的命令"),
+              "timeout_ms turn completes");
+        check(std::chrono::steady_clock::now() - timeout_started <
+                  std::chrono::seconds(3),
+              "timeout_ms bounds a long command");
+        check(timeout_calls == 3, "timeout_ms sequence completed");
+    }
+
+    {
+        // A running job survives the end of the turn and can be collected
+        // in a later turn via shell_jobs + shell_poll.
+        jing::AgentSettings background_settings = settings;
+        background_settings.shell_observe_ms = 50;
+        int background_calls = 0;
+        std::string background_job;
+        std::vector<jing::AgentEvent> background_events;
+        auto background_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++background_calls;
+            const std::string observation = tool_content(request);
+            if (background_calls == 1) {
+                nlohmann::json arguments;
+                arguments["command"] = "sleep 0.4; printf second";
+                arguments["observe_ms"] = 50;
+                return assistant_tool_response("call-bg-start", "shell",
+                                               arguments);
+            }
+            if (background_calls == 2) {
+                check(observation.find("status: running") !=
+                          std::string::npos,
+                      "background job starts as running");
+                const auto position = observation.find("job_id: ");
+                if (position != std::string::npos) {
+                    const auto end =
+                        observation.find('\n', position + 8);
+                    background_job = observation.substr(
+                        position + 8,
+                        end == std::string::npos
+                            ? std::string::npos
+                            : end - (position + 8));
+                }
+                return assistant_text_response(
+                    "任务在后台继续，稍后再看。");
+            }
+            if (background_calls == 3) {
+                return assistant_tool_response(
+                    "call-bg-jobs", "shell_jobs",
+                    nlohmann::json::object());
+            }
+            if (background_calls == 4) {
+                check(!background_job.empty() &&
+                          observation.find(background_job) !=
+                              std::string::npos &&
+                          observation.find("running") !=
+                              std::string::npos,
+                      "shell_jobs lists the detached job");
+                nlohmann::json arguments;
+                arguments["job_id"] = background_job;
+                arguments["wait_ms"] = 2000;
+                return assistant_tool_response("call-bg-poll",
+                                               "shell_poll", arguments);
+            }
+            if (observation.find("status: running") !=
+                std::string::npos) {
+                nlohmann::json arguments;
+                arguments["job_id"] = background_job;
+                arguments["wait_ms"] = 2000;
+                return assistant_tool_response("call-bg-poll-again",
+                                               "shell_poll", arguments);
+            }
+            check(observation.find("second") != std::string::npos &&
+                      observation.find("exit_code: 0") !=
+                          std::string::npos,
+                  "background job result is collected in a later turn");
+            return assistant_text_response("收到后台结果。");
+        };
+        jing::Agent background_agent(
+            background_settings, background_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &event) {
+                background_events.push_back(event);
+            });
+        const auto background_started =
+            std::chrono::steady_clock::now();
+        check(background_agent.run_turn("后台继续运行的命令"),
+              "turn with a detached job completes");
+        check(std::chrono::steady_clock::now() - background_started <
+                  std::chrono::seconds(2),
+              "turn ends without waiting for the detached job");
+        check(background_calls == 2,
+              "turn ended right after the shell call");
+        check(background_agent.run_turn("查看后台任务"),
+              "later turn collects the background job");
+        check(background_calls >= 5,
+              "background job sequence completed");
+        bool saw_job_finished = false;
+        const auto event_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        while (!saw_job_finished &&
+               std::chrono::steady_clock::now() < event_deadline) {
+            for (const auto &event : background_events) {
+                saw_job_finished =
+                    saw_job_finished ||
+                    event.kind == jing::AgentEventKind::job_finished;
+            }
+            if (!saw_job_finished) {
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(10));
+            }
+        }
+        check(saw_job_finished,
+              "background job emits job_finished when it completes");
+    }
+
+    {
+        // Aborting a turn stops that turn's job, not background jobs from
+        // earlier turns.
+        jing::AgentSettings abort_turn_settings = settings;
+        abort_turn_settings.shell_observe_ms = 50;
+        int abort_turn_calls = 0;
+        jing::Agent *abort_turn_agent = nullptr;
+        std::string abort_turn_background_job;
+        auto abort_turn_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++abort_turn_calls;
+            const std::string observation = tool_content(request);
+            if (abort_turn_calls == 1) {
+                return assistant_shell_response("call-abort-bg",
+                                                "sleep 5");
+            }
+            if (abort_turn_calls == 2) {
+                const auto position = observation.find("job_id: ");
+                if (position != std::string::npos) {
+                    const auto end =
+                        observation.find('\n', position + 8);
+                    abort_turn_background_job = observation.substr(
+                        position + 8,
+                        end == std::string::npos
+                            ? std::string::npos
+                            : end - (position + 8));
+                }
+                return assistant_text_response("后台任务继续。");
+            }
+            if (abort_turn_calls == 3) {
+                return assistant_shell_response("call-abort-current",
+                                                "sleep 5");
+            }
+            if (abort_turn_calls == 4) {
+                if (abort_turn_agent) {
+                    abort_turn_agent->request_abort();
+                }
+                return assistant_text_response("不应到达");
+            }
+            if (abort_turn_calls == 5) {
+                return assistant_tool_response(
+                    "call-abort-jobs", "shell_jobs",
+                    nlohmann::json::object());
+            }
+            if (abort_turn_calls == 6) {
+                check(!abort_turn_background_job.empty() &&
+                          observation.find(abort_turn_background_job) !=
+                              std::string::npos &&
+                          observation.find("running") !=
+                              std::string::npos,
+                      "abort keeps background jobs from earlier turns");
+                nlohmann::json arguments;
+                arguments["job_id"] = abort_turn_background_job;
+                return assistant_tool_response("call-abort-stop",
+                                               "shell_stop", arguments);
+            }
+            check(observation.find("cancelled: true") !=
+                      std::string::npos,
+                  "background job can still be stopped later");
+            return assistant_text_response("后台任务已停止。");
+        };
+        jing::Agent abort_turn_agent_impl(
+            abort_turn_settings, abort_turn_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        abort_turn_agent = &abort_turn_agent_impl;
+        check(abort_turn_agent_impl.run_turn("后台任务"),
+              "background job turn completes");
+        const auto abort_turn_started =
+            std::chrono::steady_clock::now();
+        check(!abort_turn_agent_impl.run_turn("会被中止的回合"),
+              "aborted turn returns false");
+        check(std::chrono::steady_clock::now() - abort_turn_started <
+                  std::chrono::seconds(2),
+              "abort stops only the current turn promptly");
+        check(abort_turn_agent_impl.run_turn("清理后台任务"),
+              "cleanup turn completes");
+        check(abort_turn_calls == 7,
+              "abort/background job sequence completed");
     }
 
     {

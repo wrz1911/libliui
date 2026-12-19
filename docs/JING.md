@@ -48,7 +48,8 @@
   （`posix_openpt`/`grantpt`/`unlockpt`，子进程 `setsid`/`TIOCSCTTY`），
   保留真实控制终端、行规程、输入/回显、信号和作业控制，不是模拟终端；
 - shell/PTY 任务在一次工具调用结束后仍保留同一个 `job_id`，由
-  `shell_poll`/`shell_input`/`shell_signal`/`shell_stop` 继续控制；
+  `shell_poll`/`shell_input`/`shell_signal`/`shell_stop` 继续控制；回合结束
+  后仍在运行的作业继续在后台运行，默认没有总超时；
 - 文件操作直接使用 `openat`/`pread`/`pwrite`/`ftruncate`/`fsync` 等原生
   句柄和目录句柄，而不是整文件搬运；inotify、`/proc` 和 libsystemd
   journal 也直接访问内核/系统库；
@@ -165,7 +166,11 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   命令；`--atspi` 可选择注册 AT-SPI 投影；
 - `jing.agent` 使用 fake model 和真实 `libliui_unix` shell 验证工具闭环；
 - `jing.agent` 还验证长命令返回 `running`、模型用 `shell_poll` 继续观察、
-  用 `shell_stop` 提前终止以及停止后快速返回；
+  用 `shell_stop` 提前终止以及停止后快速返回；并覆盖 `shell`/`shell_tty`
+  的 `timeout_ms` 上限（到期 `timed_out: true`）、回合结束后仍在运行的作业
+  转为后台继续运行并在下一回合经 `shell_jobs` + `shell_poll` 收取结果、
+  后台完成发 `job_finished` 事件，以及 `request_abort` 只中止当前回合作业、
+  不杀早前后台作业；
 - `jing.agent` 还验证 `fs_open`/`fs_read`/`fs_write`/`fs_stat`/`fs_sync`/
   `fs_close` 直接操作原生文件句柄，以及 `fs_list` 使用原生目录遍历；
 - `jing.agent` 验证 Agent 创建自定义工具、自动出现在下一轮工具列表、
@@ -786,8 +791,23 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 
 - 命令已经完成：直接返回结果；
 - 命令仍在运行：返回 `status: running` 和 `job_id`；
-- 模型必须使用 `shell_poll` 继续读取新输出，直到任务完成；
-- 如果输出表明命令偏离愿望，模型可以调用 `shell_stop` 立刻终止。
+- 模型用 `shell_poll` 继续读取新输出直到完成，或在命令偏离愿望时用
+  `shell_stop` 立刻终止；
+- 默认没有总超时；`shell`/`shell_tty` 可用 `timeout_ms` 给单条命令设墙钟
+  上限（毫秒，省略或 0 为不限时；到期后进程组 SIGTERM→SIGKILL）。Agent 层
+  把 0（不限时）映射为 `libliui_unix`/unixd 可接受的最大超时值（底层 0 仍
+  表示 30 秒默认）；
+- 回合结束时仍在运行的作业不会被终止，而是转为后台作业继续运行：
+  `shell_jobs` 列出本会话的作业（job_id、status、pid、tty、command，含已结束
+  未收取的）；后续回合可用同一个 `job_id` 继续 `shell_poll` 收取结果或
+  `shell_stop` 停止；Agent 不再向历史追加“仍有运行中的 shell 任务”的强制
+  续轮提醒；
+- 后台作业完成时 Agent 发出 `job_finished` 事件：系统栏记录“shell · 后台
+  完成”，窗口最小化或不在前台时发桌面通知
+  （`org.freedesktop.Notifications`）；
+- 中断/停止当前回合（`request_abort`、停止按钮）只终止当前回合启动的
+  shell 作业；之前回合的后台作业继续运行，直到被 `shell_stop` 或在
+  Agent 关闭/`cancel()` 时统一终止；
 - 交互式命令启动时传 `stdin: true`，之后用 `shell_input` 写入 UTF-8/base64
   或发送 `eof`；`shell_signal` 可向该任务进程组发送
   `INT`/`TERM`/`KILL`/`HUP`/`QUIT`/`USR1`/`USR2`。
@@ -806,11 +826,11 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
   它仍返回同一套 `job_id`，由 `shell_poll`/`shell_input`/`shell_signal`/
   `shell_stop` 控制；`shell_input` 的 `eof` 在 PTY 上发送 Ctrl-D。
 
-如果模型在有任务未结束时直接给出最终回答，Agent 会追加提醒并继续下一轮，
-而不是留下后台进程。右侧窗口的“停止”按钮是同一控制路径的用户入口，会向
-运行中的任务发送终止请求。stdout/stderr 事件仍实时进入系统栏；模型的
-`shell_poll` 也会拿到同一批字节，因此 Agent 和用户看到的是同一条控制流。
-这套行为不依赖 DSH 的同步工具返回：模型在命令结束前就有机会判断是否跑偏。
+右侧窗口的“停止”按钮是当前回合的中止入口（只停止当前回合启动的作业）。
+stdout/stderr 事件仍实时进入系统栏；模型的 `shell_poll` 也会拿到同一批
+字节，因此 Agent 和用户看到的是同一条控制流。这套行为不依赖 DSH 的同步
+工具返回：模型在命令结束前就有机会判断是否跑偏，没跑完的任务在回合结束
+后仍可继续观察。
 
 会话存储位于 `$JING_STATE_DIR`，未设置时依次使用
 `$XDG_STATE_HOME/libliui/jing` 或 `~/.local/state/libliui/jing`：

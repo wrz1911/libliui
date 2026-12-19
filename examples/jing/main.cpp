@@ -937,7 +937,8 @@ std::vector<std::uint8_t> make_jing_tray_icon(std::uint32_t size) {
     return {};
 }
 
-void send_tray_background_notification() {
+void send_desktop_notification(const std::string &summary,
+                               const std::string &body) {
     sd_bus *bus = nullptr;
     if (sd_bus_open_user(&bus) < 0 || bus == nullptr) {
         return;
@@ -958,12 +959,10 @@ void send_tray_background_notification() {
         result = sd_bus_message_append(message, "s", "libliui-jing");
     }
     if (result >= 0) {
-        result = sd_bus_message_append(
-            message, "s", "景仍在后台运行");
+        result = sd_bus_message_append(message, "s", summary.c_str());
     }
     if (result >= 0) {
-        result = sd_bus_message_append(
-            message, "s", "点击托盘图标恢复窗口");
+        result = sd_bus_message_append(message, "s", body.c_str());
     }
     if (result >= 0) {
         result = sd_bus_message_open_container(message, 'a', "s");
@@ -990,6 +989,10 @@ void send_tray_background_notification() {
     }
     sd_bus_message_unref(message);
     sd_bus_flush_close_unref(bus);
+}
+
+void send_tray_background_notification() {
+    send_desktop_notification("景仍在后台运行", "点击托盘图标恢复窗口");
 }
 
 std::string base64_encode_main(std::string_view input) {
@@ -1507,10 +1510,12 @@ std::string build_system_prompt(const std::string &environment) {
         " 执行，输出、退出码和错误都会真实返回。不要编造命令结果；看到工具"
         "结果后再继续。优先使用系统中已有的工具，不需要 Node.js 或"
         " JavaScript 层。\n\n"
-        "shell 工具会先启动命令并观察一小段时间。若结果包含 status: running "
-        "和 job_id，必须使用 shell_poll 继续查看新输出，直到 finished，或者在"
-        "输出已经显示命令偏离愿望时使用 shell_stop 立即停止；不要把运行中的"
-        "任务留在后台直接结束。交互式命令启动时传 stdin: true，之后用 "
+        "shell 工具会先启动命令并观察一小段时间；默认没有总超时（可用可选参数 "
+        "timeout_ms 设上限，毫秒，0 为不限时）。若结果包含 status: running "
+        "和 job_id，用 shell_poll 继续查看新输出直到 finished，或在命令偏离"
+        "愿望时用 shell_stop 立即停止；未收尾的作业在回合结束后仍会在后台"
+        "继续运行，可用 shell_jobs 查看所有作业、在后续回合继续 shell_poll "
+        "收结果。交互式命令启动时传 stdin: true，之后用 "
         "shell_input 写入或 eof，用 shell_signal 发送 INT/TERM/KILL 等信号；"
         "需要终端语义、合并 stdout/stderr 或真实 PTY 时用 shell_tty，"
         "再用 shell_input/shell_poll/shell_signal/shell_stop 控制；"
@@ -5263,6 +5268,19 @@ public:
         if (application != nullptr) {
             (void)application->stop();
         }
+    }
+
+    void notify_shell_job_finished(const std::string &text) {
+        std::string body = text;
+        for (char &character : body) {
+            if (character == '\n') {
+                character = ' ';
+            }
+        }
+        body = truncate_text(body, 200);
+        std::thread([body = std::move(body)] {
+            send_desktop_notification("后台命令完成", body);
+        }).detach();
     }
 
     void notify_tray_background_once() {
@@ -14665,6 +14683,17 @@ private:
                     system_scroll_to_bottom_ = true;
                     status = "正在停止当前回合…";
                     break;
+                case jing::AgentEventKind::job_finished:
+                    append_entry(Entry::Channel::system,
+                                 Entry::Kind::tool, "shell · 后台完成",
+                                 event.text);
+                    system_scroll_to_bottom_ = true;
+                    if (window_minimized_.load() ||
+                        !window_active_.load()) {
+                        notify_shell_job_finished(event.text);
+                    }
+                    request_frame();
+                    break;
                 case jing::AgentEventKind::turn_finished:
                 {
                     const bool cancelled = turn_cancelled_;
@@ -15071,6 +15100,8 @@ std::string rpc_event_name(jing::AgentEventKind kind) {
             return "queued_message";
         case jing::AgentEventKind::turn_cancelled:
             return "turn_cancelled";
+        case jing::AgentEventKind::job_finished:
+            return "job_finished";
         case jing::AgentEventKind::error:
             return "error";
         case jing::AgentEventKind::turn_finished:
@@ -15440,6 +15471,11 @@ int run_rpc_mode(jing::AgentSettings settings) {
                     (void)store.append(jing::Entry::Channel::system,
                                        jing::Entry::Kind::process,
                                        "控制 · 停止", value.text);
+                    break;
+                case jing::AgentEventKind::job_finished:
+                    (void)store.append(jing::Entry::Channel::system,
+                                       jing::Entry::Kind::tool,
+                                       "shell · 后台完成", value.text);
                     break;
                 case jing::AgentEventKind::error:
                     (void)store.append(jing::Entry::Channel::conversation,

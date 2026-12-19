@@ -156,8 +156,10 @@ nlohmann::json build_tools_description() {
     shell["name"] = "shell";
     shell["description"] =
         "Run a shell -c command (approval required). Returns output; if "
-        "still running, returns a job_id and status:running. Continue "
-        "with shell_poll until finished, or shell_stop to stop.";
+        "still running, returns a job_id and status:running. Jobs keep "
+        "running in the background after the turn ends; use shell_poll to "
+        "wait for output, shell_stop to stop, shell_jobs to list jobs. "
+        "There is no total timeout by default; pass timeout_ms to bound it.";
     shell["parameters"] = {
         {"type", "object"},
         {"properties",
@@ -168,6 +170,11 @@ nlohmann::json build_tools_description() {
            {{"type", "integer"},
             {"description",
              "Wait before returning a running job (default: app setting)."}}},
+          {"timeout_ms",
+           {{"type", "integer"},
+            {"description",
+             "Optional total timeout in milliseconds; the process group is "
+             "killed when it expires. Omit or 0 for no total limit."}}},
           {"stdin",
            {{"type", "boolean"},
             {"description",
@@ -193,6 +200,11 @@ nlohmann::json build_tools_description() {
             {"description",
              "How long to wait before returning a running job; defaults "
              "to the application setting."}}},
+          {"timeout_ms",
+           {{"type", "integer"},
+            {"description",
+             "Optional total timeout in milliseconds; omit or 0 for no "
+             "total limit."}}},
           {"rows",
            {{"type", "integer"},
             {"description", "PTY rows (default 24)."}}},
@@ -275,6 +287,14 @@ nlohmann::json build_tools_description() {
              "Signal name: INT, TERM, KILL, HUP, QUIT, USR1, or USR2."}}}}},
         {"required", nlohmann::json::array({"job_id", "signal"})},
     };
+
+    nlohmann::json jobs_tool = function_tool(
+        "shell_jobs",
+        "List the shell jobs of this session: job_id, status (running or "
+        "finished-uncollected), pid, tty and the command. Running jobs "
+        "continue across turns; poll with shell_poll or stop with "
+        "shell_stop.",
+        nlohmann::json::object(), nlohmann::json::array());
 
     nlohmann::json fs_open_tool = function_tool(
         "fs_open",
@@ -970,6 +990,7 @@ nlohmann::json build_tools_description() {
         {{"type", "function"}, {"function", stop}},
         {{"type", "function"}, {"function", input}},
         {{"type", "function"}, {"function", signal}},
+        {{"type", "function"}, {"function", jobs_tool}},
         std::move(fs_open_tool),
         std::move(fs_read_tool),
         std::move(fs_write_tool),
@@ -2029,6 +2050,8 @@ void format_search_results(
 struct Agent::ShellJob {
     std::string id;
     std::string command;
+    std::uint64_t turn = 0;
+    bool background = false;
     std::mutex mutex;
     std::condition_variable cv;
     std::string pending_stdout;
@@ -2143,7 +2166,34 @@ void Agent::stop_all_shells() {
 
 void Agent::request_abort() {
     abort_requested_.store(true);
-    stop_all_shells();
+    stop_current_turn_shells();
+}
+
+void Agent::stop_current_turn_shells() {
+    const std::uint64_t turn = current_turn_.load();
+    std::lock_guard lock(jobs_mutex_);
+    for (auto &[id, job] : jobs_) {
+        if (job->turn != turn) {
+            continue;
+        }
+        {
+            std::lock_guard job_lock(job->mutex);
+            job->stop_requested = true;
+        }
+        job->cv.notify_all();
+    }
+}
+
+void Agent::mark_background_jobs() {
+    const std::uint64_t turn = current_turn_.load();
+    std::lock_guard lock(jobs_mutex_);
+    for (auto &[id, job] : jobs_) {
+        std::lock_guard job_lock(job->mutex);
+        if (job->turn == turn && !job->finished &&
+            !job->stop_requested) {
+            job->background = true;
+        }
+    }
 }
 
 std::shared_ptr<Agent::ShellJob>
@@ -2267,6 +2317,24 @@ std::string Agent::run_shell(std::string_view arguments) {
         tty_cols = static_cast<int>(
             parsed["cols"].get<std::int64_t>());
     }
+    std::uint32_t timeout_ms = settings_.shell_timeout_ms;
+    if (parsed.contains("timeout_ms")) {
+        if (!parsed["timeout_ms"].is_number_integer()) {
+            return "timeout_ms 必须是整数";
+        }
+        const auto value = parsed["timeout_ms"].get<std::int64_t>();
+        if (value < 0 ||
+            static_cast<std::uint64_t>(value) >
+                std::numeric_limits<std::uint32_t>::max()) {
+            return "timeout_ms 超出范围";
+        }
+        timeout_ms = static_cast<std::uint32_t>(value);
+    }
+    // libliui_unix treats timeout_ms == 0 as "default 30 s"; the Agent
+    // layer's 0 means "no total limit", so map it to the largest timeout.
+    const std::uint32_t effective_timeout_ms =
+        timeout_ms == 0 ? std::numeric_limits<std::uint32_t>::max()
+                        : timeout_ms;
     if (settings_.permission_mode == PermissionMode::read_only) {
         return "当前权限为“可查看”，不能执行 shell 命令。";
     }
@@ -2280,6 +2348,7 @@ std::string Agent::run_shell(std::string_view arguments) {
     auto job = std::make_shared<ShellJob>();
     job->id = "shell-" + std::to_string(next_job_id_++);
     job->command = command;
+    job->turn = current_turn_.load();
     int stdin_read = -1;
     if (tty) {
         job->tty = true;
@@ -2309,7 +2378,8 @@ std::string Agent::run_shell(std::string_view arguments) {
     job->control = std::make_shared<ShellControl>();
     job->worker = std::jthread(
         [this, raw = job.get(), stdin_read, tty,
-         control = job->control, use_stdin, tty_rows, tty_cols]() {
+         control = job->control, use_stdin, tty_rows, tty_cols,
+         effective_timeout_ms]() {
         ShellJob *job = raw;
         const auto stream =
             [this, job](bool stderr, std::string_view chunk) -> bool {
@@ -2318,7 +2388,7 @@ std::string Agent::run_shell(std::string_view arguments) {
                 }
                 {
                     std::lock_guard lock(job->mutex);
-                    if (job->stop_requested || stop_requested()) {
+                    if (job->stop_requested || cancelled_.load()) {
                         return false;
                     }
                     (stderr ? job->pending_stderr : job->pending_stdout)
@@ -2331,7 +2401,7 @@ std::string Agent::run_shell(std::string_view arguments) {
             };
         const auto continue_run = [this, job]() -> bool {
             std::lock_guard lock(job->mutex);
-            return !job->stop_requested && !stop_requested();
+            return !job->stop_requested && !cancelled_.load();
         };
         const auto started = [job](std::int32_t pid) {
             std::lock_guard lock(job->mutex);
@@ -2350,7 +2420,7 @@ std::string Agent::run_shell(std::string_view arguments) {
         std::expected<libliui::native::RunResult, std::string> result;
         if (tty && !shell_) {
             auto pty = libliui::native::shell_run_pty(
-                job->command, settings_.shell_timeout_ms, tty_rows,
+                job->command, effective_timeout_ms, tty_rows,
                 tty_cols, stream, continue_run, pty_started);
             if (!pty) {
                 result = std::unexpected(
@@ -2361,7 +2431,7 @@ std::string Agent::run_shell(std::string_view arguments) {
         } else if (shell_) {
             ShellRequest request;
             request.command = job->command;
-            request.timeout_ms = settings_.shell_timeout_ms;
+            request.timeout_ms = effective_timeout_ms;
             request.tty = tty;
             request.stdin = use_stdin;
             request.rows = tty_rows;
@@ -2369,7 +2439,7 @@ std::string Agent::run_shell(std::string_view arguments) {
             result = shell_(request, stream, continue_run, *control);
         } else {
             auto local = libliui::native::shell_run_stream(
-                job->command, settings_.shell_timeout_ms, stream,
+                job->command, effective_timeout_ms, stream,
                 continue_run, stdin_read, started);
             if (!local) {
                 result = std::unexpected(
@@ -2388,6 +2458,39 @@ std::string Agent::run_shell(std::string_view arguments) {
             }
         }
         job->cv.notify_all();
+        std::string finished_summary;
+        {
+            std::lock_guard lock(job->mutex);
+            if (job->background) {
+                finished_summary = "job_id: " + job->id + "\n";
+                if (job->result) {
+                    finished_summary +=
+                        "exit_code: " +
+                        std::to_string(job->result->exit_code) + "\n";
+                    if (job->result->term_signal != 0) {
+                        finished_summary +=
+                            "term_signal: " +
+                            std::to_string(job->result->term_signal) +
+                            "\n";
+                    }
+                    if (job->result->timed_out) {
+                        finished_summary += "timed_out: true\n";
+                    }
+                } else {
+                    finished_summary +=
+                        "error: " + job->result.error() + "\n";
+                }
+                if (job->stop_requested) {
+                    finished_summary += "cancelled: true\n";
+                }
+                finished_summary +=
+                    "command: " + truncate_text(job->command, 200);
+            }
+        }
+        if (!finished_summary.empty()) {
+            emit(AgentEventKind::job_finished, "shell",
+                 std::move(finished_summary));
+        }
     });
     std::unique_lock lock(job->mutex);
     job->cv.wait_for(lock, std::chrono::milliseconds(observe_ms),
@@ -4799,6 +4902,9 @@ std::string Agent::run_tool(std::string_view name,
     if (name == "shell_signal") {
         return shell_signal(arguments);
     }
+    if (name == "shell_jobs") {
+        return list_shell_jobs(arguments);
+    }
     if (name == "fs_open") {
         return fs_open(arguments);
     }
@@ -4951,13 +5057,55 @@ std::string Agent::run_tool(std::string_view name,
 }
 
 bool Agent::run_turn(std::string_view wish) {
+    current_turn_.fetch_add(1);
     const bool result = run_turn_impl(wish);
-    cleanup_jobs();
+    // Running shell jobs are detached and keep going in the background:
+    // they can be polled with shell_poll in a later turn. Mark them so the
+    // worker emits job_finished when they complete.
+    mark_background_jobs();
     cleanup_files();
     cleanup_tool_runs();
     cleanup_watches();
     abort_requested_.store(false);
     return result;
+}
+
+std::string Agent::list_shell_jobs(std::string_view arguments) {
+    (void)arguments;
+    nlohmann::json jobs = nlohmann::json::array();
+    std::lock_guard lock(jobs_mutex_);
+    for (const auto &[id, job] : jobs_) {
+        nlohmann::json item = nlohmann::json::object();
+        item["job_id"] = id;
+        {
+            std::lock_guard job_lock(job->mutex);
+            item["status"] = job->finished ? "finished" : "running";
+            if (job->pid > 0) {
+                item["pid"] = job->pid;
+            }
+            if (job->tty) {
+                item["tty"] = true;
+            }
+            if (job->finished) {
+                if (job->result) {
+                    item["exit_code"] = job->result->exit_code;
+                    if (job->result->term_signal != 0) {
+                        item["term_signal"] = job->result->term_signal;
+                    }
+                    if (job->result->timed_out) {
+                        item["timed_out"] = true;
+                    }
+                } else {
+                    item["error"] = job->result.error();
+                }
+            }
+        }
+        item["command"] = truncate_text(job->command, 300);
+        jobs.push_back(std::move(item));
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["jobs"] = std::move(jobs);
+    return result.dump(2);
 }
 
 std::vector<std::string> Agent::take_queued_messages() {
@@ -5213,20 +5361,6 @@ bool Agent::run_turn_impl(std::string_view wish) {
             if (stop_requested()) {
                 emit_turn_cancelled();
                 return false;
-            }
-            const std::vector<std::string> running = running_job_ids();
-            if (!running.empty()) {
-                std::string reminder =
-                    "仍有运行中的 shell 任务：";
-                for (const std::string &id : running) {
-                    reminder += id;
-                    reminder += ' ';
-                }
-                reminder += "。请使用 shell_poll 继续监控，直到 finished，"
-                            "或者使用 shell_stop 停止后再结束本轮。";
-                history_.push_back(
-                    {{"role", "user"}, {"content", reminder}});
-                continue;
             }
             if (append_pending_messages()) {
                 continue;
