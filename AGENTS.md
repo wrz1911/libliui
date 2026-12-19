@@ -56,6 +56,10 @@
   `docs/LLM-RECIPES.md` 是入口；新增能力按 LLM-first checklist（可说、正交、
   可组合、可观察、可纠错、守 ABI）。不在库里做自然语言解析器，不把 recipe
   做成不可拆的控件树，不把 debug 模块塞进稳定核心 ABI。
+- 统一与自由（B-600）：LAP、World 语义、身份/时间/授权、ABI 与可验证原则统一；
+  配色、字体、布局、控件长相、recipe 的视觉呈现不统一，属于应用/创作者/LLM
+  的作品。`libliui_ui` 控件和 `draw_*` 快速入口是 demo/reference，不是强制
+  控件库；保持最大灵活性/创造力。LLM 生成也应有自己的风格，不复制统一审美。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与
@@ -981,5 +985,6 @@
 - LLM-native 语言层（B-599）：首批落地 `scripts/lap` 本地 LAP 客户端
   （`probe`/`call`，真实 UI preview 验证）、`llms.txt`、
   `docs/LLM-NATIVE.md`、`docs/LLM-LEXICON.md`、`docs/LLM-RECIPES.md`；
-  LAP 仍是唯一观察/操作协议；后续按需落地可执行 recipe runner 与可选
-  debug 模块。无新增核心 ABI；`core.lap_client` 用真实应用验证客户端。
+  LAP 仍是唯一观察/操作协议；可执行 recipe 示例
+  `examples/llm-recipes/main.cpp` 与 `core.lap_recipe` 已落地；后续按需落地
+  可选 debug 模块。无新增核心 ABI；`core.lap_client` 用真实应用验证客户端。

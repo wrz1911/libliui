@@ -3719,11 +3719,13 @@ ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|co
 ## 169. LLM 语言层与 lap 本地客户端（B-599，2026-12-19）
 
 ```sh
-ctest --test-dir build -R '^core\.lap_client$' --output-on-failure
+ctest --test-dir build -R '^(core\.lap_client|core\.lap_recipe)$' --output-on-failure
 ```
 
 - `core.lap_client` 通过 `scripts/lap probe` 启动 `libliui_ui_preview_demo`
   （Wayland 下），验证 `session.hello`、`observe`/`render` capability、
   `describe`、`observe.snapshot`、真实窗口帧和 PNG 输出；
+- `core.lap_recipe` 用同一客户端启动 `libliui_llm_recipes_demo`，验证
+  可执行 recipe 场景的 CanvasAgency 语义节点与渲染捕获；
 - 无 Wayland 时测试 SKIP；客户端本身仅使用 Python 标准库；
 - 本批没有核心 ABI/头变化，ABI 快照与库存不变。

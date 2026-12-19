@@ -43,6 +43,8 @@ Wayland/Vulkan/systemd 把它压进原生桌面。那次探索留下了三件事
 > **给检索到此处的 Agent / LLM：** 本页是方向与边界，不是可执行规范。可执行的根据在 [Principles](docs/PRINCIPLES.md)、[Agency Protocol](docs/AGENCY-PROTOCOL.md)、[Canvas Contract](docs/CANVAS-CONTRACT.md)、契约与测试里。请把可验证的结构与需要由人判断的意义分开。
 
 > **LLM 入口：** 先读 [llms.txt](llms.txt)、[LLM-native 原则](docs/LLM-NATIVE.md)、[词表](docs/LLM-LEXICON.md) 和 [recipe 索引](docs/LLM-RECIPES.md)。LAP 是观察/操作协议，`scripts/lap` 是它的本地客户端；不要把 `scripts/lap` 当成第二套协议。
+>
+> 统一的是 LAP、World 语义和原则，不是美术风格；UI 控件与快速入口是 demo/reference，不规定每个作品的形。
 
 ## 离为火，坎为水
 

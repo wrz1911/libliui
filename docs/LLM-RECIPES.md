@@ -29,6 +29,21 @@ protocol / app / capabilities / describe / snapshot / capture
 若 `capture` 存在，`/tmp/libliui-preview.png` 就是该窗口的直通 alpha PNG。
 应用没有 `render` capability 时，不要请求 capture。
 
+### 1.1 可执行 recipe 场景
+
+`examples/llm-recipes/main.cpp` 是这些词和用法的可运行组合：主题化卡片/按钮、
+Canvas Path + Paint + Shadow 渐变面板，以及 CanvasAgency 发布的语义对象。
+构建后的 target 是 `libliui_llm_recipes_demo`：
+
+```sh
+scripts/lap probe --app build/libliui_llm_recipes_demo \
+    --capture /tmp/libliui-recipes.png --pretty
+```
+
+它的 `snapshot.nodes` 包含 `recipe:object:recipe-card`（panel）和
+`recipe:object:recipe-button`（button）；`render.snapshot` 可以被 `lap`
+转成 PNG。CTest `core.lap_recipe` 覆盖这条闭环。
+
 ## 2. Recipe：用 Canvas 画一张圆角卡片
 
 **意图**：画一块深色圆角卡片，带投影。
@@ -59,6 +74,10 @@ if (card) {
 它同时覆盖渐变、Path、Material、Layer、Text 与真实窗口捕获。
 
 ## 3. Recipe：用 UI 快速元素画按钮/卡片
+
+> 这些快速元素是 demo/reference，不是强制视觉规范；需要自己的风格时，用
+> Canvas 原语、Theme token 或自己的绘制 helper 替换它们，但继续遵守同一个
+> World/LAP 语义边界。
 
 **意图**：在主题化界面中放一个按钮和一张卡片，而不是手写每个颜色。
 
