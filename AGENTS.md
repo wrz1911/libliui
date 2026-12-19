@@ -379,6 +379,10 @@
 - PNG 过滤器（B-549）：完整 PNG 固定 `PNG_FILTER_SUB`；合成基准
   image encode 47.28→15.23ms、desktop full 129.91→9.19ms；真实截图
   测试 2-4 倍编码加速，体积 -4.8%~+7.4%。
+- World 原则（B-550）：每个状态只有一个所有者，公共动作/命令/输入只有
+  一条路由；应用/UI/Canvas 持有细节状态，World 保存带 seq 的公共语义并
+  路由；AT/Agent 只覆盖已投影对象。不要再把 World 写成全部内部状态的
+  副本，也不要声称未投影状态可被完整观察。
 - 文本 artifact hash（B-544）：`session_store.cpp` 优先用头文件内联
   XXH3_128bits，缺失回退 FNV-1a；74,779 字节约 0.626→0.016ms；
   新 XXH3 记录带 `xxh3:` 前缀（B-545）；查询兼容无前缀 XXH3 与旧

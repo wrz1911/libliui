@@ -615,6 +615,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-547 | PNG 单遍内存编码：新增 `src/core/detail/core/png.hpp`，用压缩上界一次调用 `png_image_write_to_memory`，移除桌面/image 编码前为查询大小而做的整遍压缩；上界不足时按 libpng 返回的所需大小重试一次 | 1024x1024 image PNG encode 104.60→54.45ms；desktop PNG 预览 15.95→12.98ms、完整 PNG 260.52→131.90ms；像素/文件格式不变；PNG 预览 fast 压缩仍按标志保留；B-531、B-542 |
 | B-548 | 完整 PNG 用 level 4：共享 PNG 头增加 libpng 完整写入路径，非预览 PNG 使用 compression level 4（带 setjmp/内存回调）；预览 fast 仍走原简化 API；B-548 只改变压缩级别，不改变像素格式/ABI | image PNG encode 54.45→47.28ms，desktop 完整 PNG 131.90→129.91ms；1024x1024 合成图 microbench 约 342,156→349,566 字节（约 +2.2%）；预览 PNG 不变；B-547、B-531 |
 | B-549 | 完整 PNG 使用 Sub 过滤器：共享 libpng 写入路径固定 `PNG_FILTER_SUB`，保留 level 4；真实截图对比显示 2-4 倍编码加速，体积变化约 -4.8%~+7.4%；合成 Release 基准 image encode 47.28→15.23ms、desktop full 129.91→9.19ms；预览 fast 路径不变 | 固定 Sub 对真实截图明显更快，但不同内容体积有升有降；这是过滤器策略取舍，需要继续用真实图片验证；1024 image decode 也因过滤链更简单降至 6.53ms；B-548 |
+| B-550 | World 原则 v0.2：用户选择修订原则表述而非迁移全部内部状态；明确每个状态只有一个所有者、每条公共动作/命令/输入只有一条路由；应用/UI/Canvas 持有细节状态，World 保存带 `seq` 的公共语义视图、会话、时间和授权并统一路由；AT/Agent 只能观察应用投影进 World 的对象，未投影状态不在公共覆盖范围内；World 构建上可选，接入即受此规则约束 | 解决 `PRINCIPLES` 的“一个 World，一份真理”与 B-464 的单所有者实现之间的口径冲突；不改变现有 ABI/实现，不改 World 为应用状态副本；同步 README、AGENCY-PROTOCOL、ARCHITECTURE、OPEN-QUESTIONS 和公开使用文档；B-464、B-541、B-549 |
 
 ## 3. 继承自 Lyren
 
