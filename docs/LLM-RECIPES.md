@@ -185,6 +185,19 @@ scripts/lap call observe.snapshot --socket /tmp/preview.sock --pretty
    `input.inject`、`time.control` 或 `command`。不要根据截图坐标猜节点
    id；截图用于验证，不是唯一的语义来源。
 
+### 动作之后怎么观察
+
+- `act`/`command` 返回成功只说明请求被接受或执行；状态变化要再用
+  `observe.snapshot` 检查；
+- `render.snapshot` 可能先返回最近一次缓存帧并安排下一帧捕获。动作之后若要
+  验证视觉结果，应循环请求直到画面/`frame_changed` 变化，不能拿第一次响应
+  就断定动作没生效；真实例子见
+  [`AGENT-ACCEPTANCE.md`](AGENT-ACCEPTANCE.md) 的动作链验收；
+- `scripts/lap probe`/`call` 当前是单次连接；要在同一个应用进程里连续做
+  observe → act → observe，需要自己保持 socket/session（可以复用
+  `scripts/lap` 的 `LapClient`，或直接用公开 JSON-RPC）。这是当前入口的已知
+  缺口，后续应提供正式的持久会话命令。
+
 ## 7.1 Recipe：LAP 不够时，做一次原生调试
 
 ```sh

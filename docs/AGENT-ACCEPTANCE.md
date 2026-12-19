@@ -130,6 +130,47 @@ CTest：`acceptance.agency_render`。无 Wayland 时普通运行会 SKIP。这�
 需要在 starter 中开放 ACT/action handler，或用 `lap call act` 驱动一个真实
 可交互的应用。
 
+## LLM-native 动作链隔离验收（2026-12-19）
+
+第二轮 Fresh-Agent 运行前，清空景的会话状态、缓存和 `/work`，使用一份不包含
+上一轮验收记录的公开材料切片，再次用 bubblewrap 隔离。任务要求把 starter
+中的按钮 action 真正接通：
+
+- grant 增加 ACT；
+- 注册 World action handler，收到 run-button 的 `press` 后把状态从
+  `idle` 切到 `done` 并更新节点 value/name；
+- 画面同步显示状态变化（按钮文字/颜色）；
+- 在同一个持久 LAP 连接中依次做 `observe.snapshot` → `act` →
+  `observe.snapshot`，并捕获 before/after 两帧。
+
+结果：
+
+- Agent 生成 572 行 C++ 界面程序和 220 行 Python 验证脚本，构建通过；
+- 同一个 `LapClient`、同一个 socket/session（`server-1`）验证：
+  - capabilities 为 `observe/act/render`；
+  - button `scene:object:run-button`：name `运行` → `已完成`，
+    value `idle` → `done`，actions 保持 `["press"]`；
+  - `act` 返回成功，World seq 从 11 走到 13；
+  - 未知 action `bogus` 被 host handler 拒绝（`unsupported action: bogus`）；
+  - 交互前后的节点、像素与 1440×900 PNG 均已核对，`frame_changed` 为真；
+- 自纠错：Agent 先遇到 Gradient 生命周期问题（每帧局部创建导致延迟合成时已
+  失效、背景全黑），改为跨帧缓存；又发现 `render.snapshot` 会先返回最近缓存帧、
+  需要轮询到新帧；还修正了只采样到文字像素、未用常量警告和 shell/fish 参数
+  问题后重新验证通过。
+
+这次验证补上了上一轮缺失的动作链：`act` 确实改变了同一个 World，并能在
+同一个 session 中再次观察。仍然由 starter 提供 LAP host/CanvasAgency/render
+接线；本轮未覆盖 `input.inject`、`time.control`、`command` 与真实指针输入。
+
+本轮也揭示了两个 LLM-native 入口的后续改进点：
+
+1. `scripts/lap` 的 `probe`/`call` 是一次性进程；Agent 为保持同一 session，
+   不得不用 `importlib` 加载 `scripts/lap` 并自己写验证脚本。应提供正式的
+   持久会话入口，而不是让每个 Agent 重造客户端生命周期；
+2. `render.snapshot` 可能返回最近一次缓存帧并触发下一帧捕获。客户端要验证
+   动作后的视觉结果，必须先在 World 里读状态，再轮询帧直到内容变化；这应成为
+   公开 recipe 的显式步骤。
+
 ## 当前边界
 
 - 固定验收场景证明公开 API 能组合出复杂场景并读回真实像素；受控
