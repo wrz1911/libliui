@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Mock XDG Desktop Portal acceptance for the desktop permission session."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+
+import gi
+
+gi.require_version("Gio", "2.0")
+gi.require_version("GLib", "2.0")
+from gi.repository import Gio, GLib
+
+
+def load_interface(path: str, name: str):
+    with open(path, encoding="utf-8") as stream:
+        node = Gio.DBusNodeInfo.new_for_xml(stream.read())
+    return node.lookup_interface(name)
+
+
+def sanitize_sender(sender: str) -> str:
+    if sender.startswith(":"):
+        sender = sender[1:]
+    return sender.replace(".", "_")
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        print("usage: test_desktop_portal.py <test-binary> <mode>", file=sys.stderr)
+        return 2
+    test_binary, mode = sys.argv[1], sys.argv[2]
+    if mode not in ("success", "cancel", "partial", "closed"):
+        print(f"unknown mode: {mode}", file=sys.stderr)
+        return 2
+
+    connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    remote = load_interface(
+        "/usr/share/dbus-1/interfaces/org.freedesktop.portal.RemoteDesktop.xml",
+        "org.freedesktop.portal.RemoteDesktop",
+    )
+    screen_cast = load_interface(
+        "/usr/share/dbus-1/interfaces/org.freedesktop.portal.ScreenCast.xml",
+        "org.freedesktop.portal.ScreenCast",
+    )
+    sessions: dict[str, str] = {}
+
+    def emit_response(request_path: str, response: int, results: dict):
+        def emit():
+            connection.emit_signal(
+                None,
+                request_path,
+                "org.freedesktop.portal.Request",
+                "Response",
+                GLib.Variant("(ua{sv})", (response, results)),
+            )
+            return False
+
+        GLib.timeout_add(15, emit)
+
+    def method_call(
+        _connection,
+        sender,
+        _path,
+        interface,
+        method,
+        parameters,
+        invocation,
+    ):
+        unpacked = parameters.unpack()
+        if method == "CreateSession":
+            options = unpacked[0]
+        elif method == "Start":
+            options = unpacked[2]
+        else:
+            options = unpacked[1]
+        token = options.get("handle_token", "request")
+        sender_component = sanitize_sender(sender)
+        request_path = (
+            f"/org/freedesktop/portal/desktop/request/"
+            f"{sender_component}/{token}"
+        )
+        invocation.return_value(GLib.Variant("(o)", (request_path,)))
+
+        if interface == "org.freedesktop.portal.RemoteDesktop" and method == "CreateSession":
+            session_token = options.get("session_handle_token", "session")
+            session_path = (
+                f"/org/freedesktop/portal/desktop/session/"
+                f"{sender_component}/{session_token}"
+            )
+            sessions[sender] = session_path
+            emit_response(
+                request_path,
+                0,
+                {"session_handle": GLib.Variant("s", session_path)},
+            )
+            return
+
+        if interface == "org.freedesktop.portal.RemoteDesktop" and method == "SelectDevices":
+            emit_response(request_path, 0, {})
+            return
+
+        if interface == "org.freedesktop.portal.ScreenCast" and method == "SelectSources":
+            emit_response(request_path, 0, {})
+            return
+
+        if interface == "org.freedesktop.portal.RemoteDesktop" and method == "Start":
+            session_path = parameters.unpack()[0]
+            if mode == "cancel":
+                emit_response(request_path, 1, {})
+                return
+            devices = 1 if mode == "partial" else 3
+            results = {
+                "devices": GLib.Variant("u", devices),
+                "streams": GLib.Variant("a(ua{sv})", [(1, {})]),
+            }
+            emit_response(request_path, 0, results)
+            if mode == "closed":
+                def close_session():
+                    connection.emit_signal(
+                        None,
+                        session_path,
+                        "org.freedesktop.portal.Session",
+                        "Closed",
+                        GLib.Variant("(a{sv})", ({},)),
+                    )
+                    return False
+
+                GLib.timeout_add(100, close_session)
+            return
+
+        emit_response(request_path, 2, {})
+
+    connection.register_object(
+        "/org/freedesktop/portal/desktop",
+        remote,
+        method_call,
+        None,
+        None,
+    )
+    connection.register_object(
+        "/org/freedesktop/portal/desktop",
+        screen_cast,
+        method_call,
+        None,
+        None,
+    )
+    connection.call_sync(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "RequestName",
+        GLib.Variant("(su)", ("org.freedesktop.portal.Desktop", 0)),
+        None,
+        Gio.DBusCallFlags.NONE,
+        -1,
+        None,
+    )
+
+    process = subprocess.Popen(
+        [test_binary, mode],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    loop = GLib.MainLoop()
+    deadline = time.monotonic() + 10.0
+
+    def poll():
+        if process.poll() is not None or time.monotonic() >= deadline:
+            loop.quit()
+            return False
+        return True
+
+    GLib.timeout_add(20, poll)
+    loop.run()
+    if process.poll() is None:
+        process.kill()
+    output, error = process.communicate()
+    if output:
+        print(output, end="")
+    if error:
+        print(error, end="", file=sys.stderr)
+    return process.returncode if process.returncode is not None else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,38 @@
+add_executable(libliui_desktop_test test_desktop_session.cpp)
+target_link_libraries(libliui_desktop_test PRIVATE libliui_desktop)
+target_compile_options(libliui_desktop_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers)
+
+find_program(DBUS_RUN_SESSION dbus-run-session)
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(DBUS_RUN_SESSION AND Python3_Interpreter_FOUND)
+    foreach(mode success cancel partial closed)
+        add_test(NAME desktop.portal_${mode}
+            COMMAND ${DBUS_RUN_SESSION} --
+                ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_desktop_portal.py
+                $<TARGET_FILE:libliui_desktop_test>
+                ${mode})
+        set_tests_properties(desktop.portal_${mode} PROPERTIES TIMEOUT 20)
+    endforeach()
+endif()
+
+add_test(NAME desktop.abi_symbols
+    COMMAND ${CMAKE_COMMAND}
+        -DNM=${CMAKE_NM}
+        -DLIBRARY=$<TARGET_FILE:libliui_desktop>
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_desktop_abi.txt
+        -P ${PROJECT_SOURCE_DIR}/tests/core/check_abi_symbols.cmake)
+set_tests_properties(desktop.abi_symbols PROPERTIES TIMEOUT 10)
+
+if(Python3_Interpreter_FOUND)
+    add_test(NAME desktop.abi_headers
+        COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tests/core/abi_header_snapshot.py
+            --root ${PROJECT_SOURCE_DIR}
+            --clang ${CMAKE_C_COMPILER}
+            --surface desktop
+            --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_desktop_abi_headers.txt)
+    set_tests_properties(desktop.abi_headers PROPERTIES TIMEOUT 20)
+endif()

@@ -2219,3 +2219,33 @@ ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
 - 当前平台只支持 Linux AT-SPI；Windows UI Automation 与 macOS AX 明确留作
   未来平台工作；
 - 2026-12-19 文档链接检查通过（含新文档）。
+
+## 80. libliui_desktop 首版与景入口（Agent-first，2026-12-19）
+
+```sh
+cmake -S . -B build -DLIBLIUI_BUILD_DESKTOP=ON
+cmake --build build -j 4 --target libliui_desktop libliui_desktop_test \
+  libliui_jing libliui_jing_agent_test
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R \
+  '^(desktop\.|jing\.desktop_control$|jing\.agent$|jing\.agency$)' \
+  --output-on-failure
+```
+
+- `libliui_desktop`（`LIBLIUI_BUILD_DESKTOP`，默认 OFF）首版通过同一个
+  RemoteDesktop session 调用 ScreenCast `SelectSources`，请求屏幕捕获、
+  指针与键盘权限；C ABI 为 `libliui_desktop_session_open/close/get_state/
+  granted_capabilities/error`，可选状态回调；
+- `desktop.portal_success/cancel/partial/closed` 在独立
+  `dbus-run-session` 中由 Gio mock portal 驱动：成功 READY 且能力掩码为
+  `0x7`、用户取消 CANCELLED、部分授权 ERROR、portal Session.Closed 后
+  CLOSED；仍不消费 PipeWire 帧、不发送 EIS 输入；
+- `desktop.abi_symbols` / `desktop.abi_headers` 固定首版 C ABI；景底部
+  “屏幕和键鼠控制”默认关闭，点击/World `act` 触发 portal 授权，状态写入
+  World `jing.desktop_control`（value/checked/description）；内部 Agent
+  工具 `desktop_control_status` 读取同一状态（`jing.agent` 覆盖）；
+- `jing.desktop_control` 在独立 `dbus-run-session` 中由 mock portal 驱动
+  “关闭 → 授权开启 → 关闭”，并断言 Agent 看到 checked/value 变化；
+- 2026-12-19 实测上述测试通过；`dev`/`jing` 预设测试数各由 100 增至
+  107（其余预设计数不变），15 个公共预设全部通过；文档链接 49 文件/
+  322 链接/0 missing。

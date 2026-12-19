@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""Exercise Jing's Agent-visible desktop portal permission switch."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import gi
+
+gi.require_version("Gio", "2.0")
+gi.require_version("GLib", "2.0")
+from gi.repository import Gio, GLib
+
+
+def connect_with_retry(path: str, deadline: float) -> socket.socket:
+    while time.monotonic() < deadline:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(2)
+        try:
+            sock.connect(path)
+            return sock
+        except OSError:
+            sock.close()
+            time.sleep(0.03)
+    raise TimeoutError(f"no Agency socket listener at {path}")
+
+
+class Agent:
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self.stream = sock.makefile("r", encoding="utf-8", newline="\n")
+        self.next_id = 1
+
+    def call(self, method: str, params: dict | None = None) -> dict:
+        request = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
+        self.next_id += 1
+        if params is not None:
+            request["params"] = params
+        self.sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        line = self.stream.readline()
+        if not line:
+            raise RuntimeError("Agency connection closed")
+        response = json.loads(line)
+        if "error" in response:
+            raise RuntimeError(f"{method} failed: {response}")
+        return response
+
+    def snapshot(self) -> list[dict]:
+        return self.call("observe.snapshot")["result"]["nodes"]
+
+    def close(self) -> None:
+        self.stream.close()
+        self.sock.close()
+
+
+def wait_for(nodes_fn, predicate, deadline):
+    while time.monotonic() < deadline:
+        nodes = nodes_fn()
+        if predicate(nodes):
+            return nodes
+        time.sleep(0.05)
+    raise TimeoutError("expected desktop control state did not appear")
+
+
+def load_interface(path: str, name: str):
+    with open(path, encoding="utf-8") as stream:
+        node = Gio.DBusNodeInfo.new_for_xml(stream.read())
+    return node.lookup_interface(name)
+
+
+def sanitize_sender(sender: str) -> str:
+    if sender.startswith(":"):
+        sender = sender[1:]
+    return sender.replace(".", "_")
+
+
+def desktop_node(nodes):
+    return next(
+        (node for node in nodes if node.get("id") == "jing.desktop_control"),
+        None,
+    )
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: test_jing_desktop.py <jing>", file=sys.stderr)
+        return 2
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        print("SKIP: no Wayland session")
+        return 0
+    connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    remote = load_interface(
+        "/usr/share/dbus-1/interfaces/org.freedesktop.portal.RemoteDesktop.xml",
+        "org.freedesktop.portal.RemoteDesktop",
+    )
+    screen_cast = load_interface(
+        "/usr/share/dbus-1/interfaces/org.freedesktop.portal.ScreenCast.xml",
+        "org.freedesktop.portal.ScreenCast",
+    )
+
+    def emit_response(request_path: str, response: int, results: dict):
+        def emit():
+            connection.emit_signal(
+                None,
+                request_path,
+                "org.freedesktop.portal.Request",
+                "Response",
+                GLib.Variant("(ua{sv})", (response, results)),
+            )
+            return False
+
+        GLib.timeout_add(15, emit)
+
+    def method_call(
+        _connection,
+        sender,
+        _path,
+        interface,
+        method,
+        parameters,
+        invocation,
+    ):
+        unpacked = parameters.unpack()
+        if method == "CreateSession":
+            options = unpacked[0]
+        elif method == "Start":
+            options = unpacked[2]
+        else:
+            options = unpacked[1]
+        token = options.get("handle_token", "request")
+        sender_component = sanitize_sender(sender)
+        request_path = (
+            f"/org/freedesktop/portal/desktop/request/"
+            f"{sender_component}/{token}"
+        )
+        invocation.return_value(GLib.Variant("(o)", (request_path,)))
+
+        if interface == "org.freedesktop.portal.RemoteDesktop" and method == "CreateSession":
+            session_token = options.get("session_handle_token", "session")
+            session_path = (
+                f"/org/freedesktop/portal/desktop/session/"
+                f"{sender_component}/{session_token}"
+            )
+            emit_response(
+                request_path,
+                0,
+                {"session_handle": GLib.Variant("s", session_path)},
+            )
+            return
+        if interface == "org.freedesktop.portal.RemoteDesktop" and method == "SelectDevices":
+            emit_response(request_path, 0, {})
+            return
+        if interface == "org.freedesktop.portal.ScreenCast" and method == "SelectSources":
+            emit_response(request_path, 0, {})
+            return
+        if interface == "org.freedesktop.portal.RemoteDesktop" and method == "Start":
+            emit_response(
+                request_path,
+                0,
+                {
+                    "devices": GLib.Variant("u", 3),
+                    "streams": GLib.Variant("a(ua{sv})", [(1, {})]),
+                },
+            )
+            return
+        emit_response(request_path, 2, {})
+
+    connection.register_object(
+        "/org/freedesktop/portal/desktop",
+        remote,
+        method_call,
+        None,
+        None,
+    )
+    connection.register_object(
+        "/org/freedesktop/portal/desktop",
+        screen_cast,
+        method_call,
+        None,
+        None,
+    )
+    connection.call_sync(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "RequestName",
+        GLib.Variant("(su)", ("org.freedesktop.portal.Desktop", 0)),
+        None,
+        Gio.DBusCallFlags.NONE,
+        -1,
+        None,
+    )
+
+    with tempfile.TemporaryDirectory(prefix="libliui-jing-desktop-") as directory:
+        socket_path = os.path.join(directory, "jing.sock")
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "JING_ENDPOINT": "http://127.0.0.1:1",
+                "JING_API_KEY": "test-key",
+                "JING_MODEL": "deepseek-flash",
+                "JING_STATE_DIR": os.path.join(directory, "state"),
+                "JING_WORKSPACE": os.path.join(directory, "workspace"),
+            }
+        )
+        process = subprocess.Popen(
+            [
+                sys.argv[1],
+                "--agency",
+                socket_path,
+                "--quit-after-ms",
+                "60000",
+            ],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        result: dict[str, str | bool] = {}
+        done = threading.Event()
+
+        def drive_agent():
+            agent = None
+            try:
+                sock = connect_with_retry(socket_path, time.monotonic() + 8)
+                agent = Agent(sock)
+                agent.call(
+                    "session.hello",
+                    {"protocol": "libliui-agency/0.1", "profile": "agent"},
+                )
+                nodes = wait_for(
+                    agent.snapshot,
+                    lambda value: desktop_node(value) is not None,
+                    time.monotonic() + 8,
+                )
+                node = desktop_node(nodes)
+                if (
+                    node.get("value") != "关闭"
+                    or node.get("state", {}).get("checked") is not False
+                ):
+                    raise RuntimeError(f"desktop control not initially off: {node}")
+                agent.call(
+                    "act",
+                    {"node": "jing.desktop_control", "action": "invoke"},
+                )
+                nodes = wait_for(
+                    agent.snapshot,
+                    lambda value: (desktop_node(value) or {}).get("value")
+                    == "开启"
+                    and (desktop_node(value) or {}).get("state", {}).get(
+                        "checked"
+                    )
+                    is True,
+                    time.monotonic() + 8,
+                )
+                node = desktop_node(nodes)
+                if "capture" not in node.get("description", "") and (
+                    "屏幕捕获" not in node.get("description", "")
+                ):
+                    raise RuntimeError(
+                        f"desktop grant description missing: {node}"
+                    )
+                agent.call(
+                    "act",
+                    {"node": "jing.desktop_control", "action": "invoke"},
+                )
+                wait_for(
+                    agent.snapshot,
+                    lambda value: (desktop_node(value) or {}).get("value")
+                    == "关闭"
+                    and (desktop_node(value) or {}).get("state", {}).get(
+                        "checked"
+                    )
+                    is False,
+                    time.monotonic() + 8,
+                )
+                result["ok"] = True
+            except Exception as error:  # noqa: BLE001 - test diagnostic
+                result["error"] = str(error)
+            finally:
+                if agent is not None:
+                    agent.close()
+                done.set()
+
+        worker = threading.Thread(target=drive_agent, daemon=True)
+        worker.start()
+        loop = GLib.MainLoop()
+        deadline = time.monotonic() + 20.0
+
+        def poll():
+            if done.is_set() or time.monotonic() >= deadline:
+                loop.quit()
+                return False
+            return True
+
+        GLib.timeout_add(50, poll)
+        loop.run()
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=2)
+        _stdout, stderr = process.communicate()
+        if "error" in result:
+            print(f"desktop control test failed: {result['error']}", file=sys.stderr)
+            if stderr:
+                print(stderr, file=sys.stderr)
+            return 1
+        if not result.get("ok"):
+            print("desktop control test timed out", file=sys.stderr)
+            if stderr:
+                print(stderr, file=sys.stderr)
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

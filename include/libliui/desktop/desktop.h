@@ -1,0 +1,90 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "libliui/core/error.h"
+#include "libliui/desktop/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct libliui_desktop_session libliui_desktop_session;
+
+typedef enum libliui_desktop_capability {
+    LIBLIUI_DESKTOP_CAPTURE = 1u << 0,
+    LIBLIUI_DESKTOP_INPUT_POINTER = 1u << 1,
+    LIBLIUI_DESKTOP_INPUT_KEYBOARD = 1u << 2,
+    LIBLIUI_DESKTOP_INPUT_TOUCH = 1u << 3
+} libliui_desktop_capability;
+
+typedef enum libliui_desktop_source_type {
+    LIBLIUI_DESKTOP_SOURCE_MONITOR = 1u << 0,
+    LIBLIUI_DESKTOP_SOURCE_WINDOW = 1u << 1,
+    LIBLIUI_DESKTOP_SOURCE_VIRTUAL = 1u << 2
+} libliui_desktop_source_type;
+
+typedef enum libliui_desktop_cursor_mode {
+    LIBLIUI_DESKTOP_CURSOR_HIDDEN = 1u << 0,
+    LIBLIUI_DESKTOP_CURSOR_EMBEDDED = 1u << 1,
+    LIBLIUI_DESKTOP_CURSOR_METADATA = 1u << 2
+} libliui_desktop_cursor_mode;
+
+typedef enum libliui_desktop_session_state {
+    LIBLIUI_DESKTOP_SESSION_CLOSED = 0,
+    LIBLIUI_DESKTOP_SESSION_OPENING = 1,
+    LIBLIUI_DESKTOP_SESSION_READY = 2,
+    LIBLIUI_DESKTOP_SESSION_CANCELLED = 3,
+    LIBLIUI_DESKTOP_SESSION_ERROR = 4
+} libliui_desktop_session_state;
+
+typedef void (LIBLIUI_CALL *libliui_desktop_state_fn)(
+    void *userdata, uint32_t state, uint32_t granted_capabilities);
+
+typedef struct libliui_desktop_open_options {
+    uint32_t struct_size; /* sizeof(libliui_desktop_open_options) */
+    uint32_t capabilities;
+    uint32_t source_types; /* 0 means monitor */
+    uint32_t cursor_mode;  /* 0 means hidden */
+    uint32_t persist_mode; /* 0..2 */
+    const char *parent_window;
+    const char *restore_token;
+    libliui_desktop_state_fn state_changed;
+    void *state_userdata;
+} libliui_desktop_open_options;
+
+/*
+ * Start a user-authorized desktop portal session. The call returns immediately;
+ * the worker thread advances state to READY/CANCELLED/ERROR and invokes the
+ * optional state callback. The portal dialog is the authorization UI.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_open(const libliui_desktop_open_options *options,
+                             libliui_desktop_session **out_session);
+
+/*
+ * Stop and destroy a session. Must not be called from the state callback.
+ * The portal session is closed; waits for the worker thread and releases all
+ * captured/worker resources.
+ */
+LIBLIUI_DESKTOP_API void
+libliui_desktop_session_close(libliui_desktop_session *session);
+
+LIBLIUI_DESKTOP_API libliui_desktop_session_state
+libliui_desktop_session_get_state(const libliui_desktop_session *session);
+
+LIBLIUI_DESKTOP_API uint32_t
+libliui_desktop_session_granted_capabilities(
+    const libliui_desktop_session *session);
+
+/*
+ * Copies the last error message into buffer (NUL-terminated). Returns
+ * LIBLIUI_RESULT_OK when copied, INVALID_ARGUMENT for an invalid buffer.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_error(const libliui_desktop_session *session,
+                              char *buffer, uint32_t buffer_size);
+
+#ifdef __cplusplus
+}
+#endif

@@ -55,6 +55,7 @@
 #include "libliui/core/color.hpp"
 #include "libliui/core/input.hpp"
 #include "libliui/core/window.hpp"
+#include "libliui/desktop/desktop.h"
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/checkbox.hpp"
@@ -355,10 +356,19 @@ constexpr std::array<std::string_view, 6> kSettingsTabKeys{
 constexpr std::array<std::string_view, 6> kSettingsTabLabels{
     "账号", "工作区", "备份", "快照", "恢复", "状态"};
 
-Rect model_settings_button_rect() {
+Rect desktop_control_button_rect() {
     const Rect panel = input_panel_rect();
     const Rect send = send_button_rect();
     return Rect{send.x - 8.0f - 200.0f,
+                panel.y + composer_height - 12.0f -
+                    composer_toolbar_height,
+                200.0f, composer_toolbar_height};
+}
+
+Rect model_settings_button_rect() {
+    const Rect panel = input_panel_rect();
+    const Rect desktop = desktop_control_button_rect();
+    return Rect{desktop.x - 8.0f - 200.0f,
                 panel.y + composer_height - 12.0f -
                     composer_toolbar_height,
                 200.0f, composer_toolbar_height};
@@ -3870,6 +3880,10 @@ public:
         if (agent) {
             agent->cancel();
         }
+        if (desktop_session_ != nullptr) {
+            libliui_desktop_session_close(desktop_session_);
+            desktop_session_ = nullptr;
+        }
         if (worker_.joinable()) {
             worker_.join();
         }
@@ -3879,6 +3893,236 @@ public:
             host_ = nullptr;
             world_ = nullptr;
         }
+    }
+
+    static void LIBLIUI_CALL desktop_state_callback(void *userdata,
+                                                    uint32_t state,
+                                                    uint32_t granted) {
+        auto *app = static_cast<App *>(userdata);
+        if (app == nullptr) {
+            return;
+        }
+        app->desktop_public_state_.store(state);
+        app->desktop_public_granted_.store(granted);
+        if (!app->shutting_down_.load()) {
+            app->wake_ui();
+        }
+    }
+
+    std::string desktop_control_state_text() const {
+        const auto state =
+            desktop_session_ != nullptr
+                ? libliui_desktop_session_get_state(desktop_session_)
+                : LIBLIUI_DESKTOP_SESSION_CLOSED;
+        switch (state) {
+        case LIBLIUI_DESKTOP_SESSION_OPENING:
+            return "请求中";
+        case LIBLIUI_DESKTOP_SESSION_READY:
+            return "开启";
+        case LIBLIUI_DESKTOP_SESSION_CANCELLED:
+            return "已取消";
+        case LIBLIUI_DESKTOP_SESSION_ERROR:
+            return "失败";
+        case LIBLIUI_DESKTOP_SESSION_CLOSED:
+        default:
+            return "关闭";
+        }
+    }
+
+    bool desktop_control_opening() const {
+        return desktop_session_ != nullptr &&
+               libliui_desktop_session_get_state(desktop_session_) ==
+                   LIBLIUI_DESKTOP_SESSION_OPENING;
+    }
+
+    bool desktop_control_ready() const {
+        return desktop_session_ != nullptr &&
+               libliui_desktop_session_get_state(desktop_session_) ==
+                   LIBLIUI_DESKTOP_SESSION_READY;
+    }
+
+    std::string desktop_control_description() const {
+        const auto state =
+            desktop_session_ != nullptr
+                ? libliui_desktop_session_get_state(desktop_session_)
+                : LIBLIUI_DESKTOP_SESSION_CLOSED;
+        if (state == LIBLIUI_DESKTOP_SESSION_READY) {
+            return "屏幕捕获、指针与键盘控制已授权";
+        }
+        if (state == LIBLIUI_DESKTOP_SESSION_OPENING) {
+            return "等待 Wayland 屏幕与键鼠控制授权";
+        }
+        if (state == LIBLIUI_DESKTOP_SESSION_CANCELLED) {
+            return "用户取消了屏幕与键鼠控制授权";
+        }
+        if (state == LIBLIUI_DESKTOP_SESSION_ERROR) {
+            char error[256] = {};
+            if (desktop_session_ != nullptr) {
+                (void)libliui_desktop_session_error(
+                    desktop_session_, error, sizeof(error));
+            }
+            return error[0] != '\0'
+                       ? std::string("授权失败: ") + error
+                       : std::string("屏幕与键鼠控制授权失败");
+        }
+        return "请求系统屏幕与键鼠控制授权";
+    }
+
+    void sync_desktop_control_state() {
+        const auto state =
+            desktop_session_ != nullptr
+                ? libliui_desktop_session_get_state(desktop_session_)
+                : LIBLIUI_DESKTOP_SESSION_CLOSED;
+        const std::uint32_t current =
+            static_cast<std::uint32_t>(state);
+        const std::uint32_t granted =
+            desktop_session_ != nullptr
+                ? libliui_desktop_session_granted_capabilities(
+                      desktop_session_)
+                : 0u;
+        desktop_public_state_.store(current);
+        desktop_public_granted_.store(granted);
+        if (current == last_desktop_state_) {
+            return;
+        }
+        last_desktop_state_ = current;
+        switch (state) {
+        case LIBLIUI_DESKTOP_SESSION_OPENING:
+            status = "等待 Wayland 屏幕与键鼠控制授权…";
+            break;
+        case LIBLIUI_DESKTOP_SESSION_READY:
+            status = "屏幕和键鼠控制已开启";
+            break;
+        case LIBLIUI_DESKTOP_SESSION_CANCELLED:
+            status = "屏幕和键鼠控制授权已取消";
+            break;
+        case LIBLIUI_DESKTOP_SESSION_ERROR: {
+            char error[256] = {};
+            if (desktop_session_ != nullptr) {
+                (void)libliui_desktop_session_error(
+                    desktop_session_, error, sizeof(error));
+            }
+            status = error[0] != '\0'
+                         ? std::string("屏幕和键鼠控制授权失败: ") + error
+                         : std::string("屏幕和键鼠控制授权失败");
+            break;
+        }
+        case LIBLIUI_DESKTOP_SESSION_CLOSED:
+        default:
+            if (desktop_session_ != nullptr) {
+                status = "屏幕和键鼠控制已关闭";
+            }
+            break;
+        }
+        request_frame();
+    }
+
+    void stop_desktop_control(bool update_status = true) {
+        if (desktop_session_ != nullptr) {
+            libliui_desktop_session_close(desktop_session_);
+            desktop_session_ = nullptr;
+        }
+        last_desktop_state_ =
+            static_cast<std::uint32_t>(LIBLIUI_DESKTOP_SESSION_CLOSED);
+        desktop_public_state_.store(
+            static_cast<std::uint32_t>(LIBLIUI_DESKTOP_SESSION_CLOSED));
+        desktop_public_granted_.store(0u);
+        if (update_status) {
+            status = "屏幕和键鼠控制已关闭";
+            request_frame();
+        }
+    }
+
+    void start_desktop_control() {
+        if (desktop_session_ != nullptr) {
+            return;
+        }
+        libliui_desktop_open_options options{};
+        options.struct_size = sizeof(options);
+        options.capabilities =
+            LIBLIUI_DESKTOP_CAPTURE | LIBLIUI_DESKTOP_INPUT_POINTER |
+            LIBLIUI_DESKTOP_INPUT_KEYBOARD;
+        options.source_types = LIBLIUI_DESKTOP_SOURCE_MONITOR;
+        options.cursor_mode = LIBLIUI_DESKTOP_CURSOR_HIDDEN;
+        options.persist_mode = 0;
+        options.state_changed = &App::desktop_state_callback;
+        options.state_userdata = this;
+        libliui_desktop_session *session = nullptr;
+        const libliui_result result =
+            libliui_desktop_session_open(&options, &session);
+        if (result != LIBLIUI_RESULT_OK || session == nullptr) {
+            status = "屏幕和键鼠控制初始化失败";
+            request_frame();
+            return;
+        }
+        desktop_session_ = session;
+        last_desktop_state_ =
+            static_cast<std::uint32_t>(LIBLIUI_DESKTOP_SESSION_OPENING);
+        desktop_public_state_.store(
+            static_cast<std::uint32_t>(LIBLIUI_DESKTOP_SESSION_OPENING));
+        desktop_public_granted_.store(0u);
+        status = "等待 Wayland 屏幕与键鼠控制授权…";
+        request_frame();
+    }
+
+    void toggle_desktop_control() {
+        if (desktop_session_ == nullptr) {
+            start_desktop_control();
+            return;
+        }
+        const auto state =
+            libliui_desktop_session_get_state(desktop_session_);
+        if (state == LIBLIUI_DESKTOP_SESSION_OPENING) {
+            return;
+        }
+        if (state == LIBLIUI_DESKTOP_SESSION_READY) {
+            stop_desktop_control();
+            return;
+        }
+        stop_desktop_control(false);
+        start_desktop_control();
+    }
+
+    std::string desktop_control_status_json() const {
+        const std::uint32_t state = desktop_public_state_.load();
+        const std::uint32_t granted = desktop_public_granted_.load();
+        std::string label = "关闭";
+        switch (static_cast<libliui_desktop_session_state>(state)) {
+        case LIBLIUI_DESKTOP_SESSION_OPENING:
+            label = "请求中";
+            break;
+        case LIBLIUI_DESKTOP_SESSION_READY:
+            label = "开启";
+            break;
+        case LIBLIUI_DESKTOP_SESSION_CANCELLED:
+            label = "已取消";
+            break;
+        case LIBLIUI_DESKTOP_SESSION_ERROR:
+            label = "失败";
+            break;
+        case LIBLIUI_DESKTOP_SESSION_CLOSED:
+        default:
+            break;
+        }
+        nlohmann::json capabilities = nlohmann::json::array();
+        if ((granted & LIBLIUI_DESKTOP_CAPTURE) != 0) {
+            capabilities.push_back("capture");
+        }
+        if ((granted & LIBLIUI_DESKTOP_INPUT_POINTER) != 0) {
+            capabilities.push_back("pointer");
+        }
+        if ((granted & LIBLIUI_DESKTOP_INPUT_KEYBOARD) != 0) {
+            capabilities.push_back("keyboard");
+        }
+        if ((granted & LIBLIUI_DESKTOP_INPUT_TOUCH) != 0) {
+            capabilities.push_back("touch");
+        }
+        return nlohmann::json{{"enabled",
+                               state == static_cast<std::uint32_t>(
+                                            LIBLIUI_DESKTOP_SESSION_READY)},
+                              {"state", label},
+                              {"capabilities", std::move(capabilities)}}
+            .dump();
     }
 
     void start_account_login() {
@@ -7589,6 +7833,10 @@ public:
             send_wish();
             return;
         }
+        if (contains(desktop_control_button_rect(), event.x, event.y)) {
+            toggle_desktop_control();
+            return;
+        }
         if (contains(permission_settings_button_rect(), event.x,
                      event.y)) {
             if (!busy_) {
@@ -8485,6 +8733,17 @@ public:
         permission_button.height = composer_toolbar_height;
         (void)libliui::ui::draw_button(
             canvas, permission_settings_button_rect(), permission_button);
+        libliui::ui::ButtonDesc desktop_button;
+        desktop_button.label =
+            "屏幕和键鼠控制 · " + desktop_control_state_text();
+        desktop_button.kind = libliui::ui::ButtonKind::secondary;
+        desktop_button.state =
+            desktop_control_opening()
+                ? libliui::ui::ButtonState::disabled
+                : libliui::ui::ButtonState::none;
+        desktop_button.height = composer_toolbar_height;
+        (void)libliui::ui::draw_button(
+            canvas, desktop_control_button_rect(), desktop_button);
         model_button.label = model_button_label;
         model_button.kind = libliui::ui::ButtonKind::secondary;
         model_button.state = busy_ ? libliui::ui::ButtonState::disabled
@@ -9112,6 +9371,13 @@ private:
                 app->send_wish();
                 return finish();
             }
+            if (node_view == "jing.desktop_control") {
+                if (app->desktop_control_opening()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->toggle_desktop_control();
+                return finish();
+            }
             if (node_view == "jing.stop") {
                 if (!app->cancel_current_turn()) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -9725,7 +9991,7 @@ private:
                                     std::string_view name,
                                     std::string_view description,
                                     std::string_view value,
-                                    bool disabled) {
+                                    bool disabled, bool checked = false) {
             const std::string name_text(name);
             const std::string description_text(description);
             const std::string value_text(value);
@@ -9743,7 +10009,8 @@ private:
             button.bounds[2] = bounds.width;
             button.bounds[3] = bounds.height;
             button.flags =
-                disabled ? LIBLIUI_AGENCY_NODE_DISABLED : 0u;
+                (disabled ? LIBLIUI_AGENCY_NODE_DISABLED : 0u) |
+                (checked ? LIBLIUI_AGENCY_NODE_CHECKED : 0u);
             button.actions = invoke_actions;
             button.action_count = 1;
             set_node(button);
@@ -9774,6 +10041,10 @@ private:
         set_button("jing.model", model_settings_button_rect(),
                    "模型: " + model_text, "当前模型与思考强度",
                    model_text, busy_);
+        set_button("jing.desktop_control", desktop_control_button_rect(),
+                   "屏幕和键鼠控制", desktop_control_description(),
+                   desktop_control_state_text(), desktop_control_opening(),
+                   desktop_control_ready());
         set_button("jing.send", send_button_rect(),
                    busy_ ? "追加" : "发送",
                    busy_ ? "追加愿望到当前回合" : "发送愿望", {},
@@ -10376,6 +10647,7 @@ private:
     }
 
     void drain_events() {
+        sync_desktop_control_state();
         std::optional<PathPickerResult> picked_directory;
         {
             std::lock_guard lock(path_picker_mutex_);
@@ -11021,6 +11293,11 @@ private:
     std::optional<std::string> approval_command_;
     std::thread worker_;
     std::jthread agency_pump_;
+    libliui_desktop_session *desktop_session_ = nullptr;
+    std::uint32_t last_desktop_state_ = 0;
+    std::atomic<std::uint32_t> desktop_public_state_{
+        LIBLIUI_DESKTOP_SESSION_CLOSED};
+    std::atomic<std::uint32_t> desktop_public_granted_{0};
     std::jthread account_thread_;
     std::atomic_bool account_busy_{false};
     std::mutex account_state_mutex_;
@@ -12329,6 +12606,9 @@ int main(int argc, char **argv) {
         }
         return jing::operation_context_json(
             *app.session_store, operation_id, journal_limit);
+    };
+    settings.desktop_control_status = [&app]() -> std::string {
+        return app.desktop_control_status_json();
     };
     app.status =
         "模型 " + settings.model +

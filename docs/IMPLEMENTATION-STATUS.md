@@ -296,6 +296,13 @@
 - Agency AT 映射文档：新增
   [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)，固定 World→AT-SPI2
   字段/角色映射、单动作桥限制和跨平台边界（B-486）；
+- 桌面控制首批：可选模块 `libliui_desktop` 只依赖 systemd/sd-bus，首版以
+  RemoteDesktop session 组合 ScreenCast source 请求屏幕/指针/键盘权限，
+  暴露 `session_open/close/get_state/granted_capabilities/error`；景底部
+  “屏幕和键鼠控制”默认关闭，点击后等待 portal 授权，状态写入 World
+  `jing.desktop_control`，内部 Agent 可用 `desktop_control_status` 读取
+  （B-487）。当前不消费 PipeWire 帧、不发送 EIS 输入；测试为 mock portal
+  的成功/取消/部分授权/主动关闭与景入口集成；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

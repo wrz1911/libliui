@@ -151,6 +151,10 @@
   版本与能力探测及可选模块设计见
   [`DESKTOP.md`](docs/DESKTOP.md)（壳层 `libliui_desktop`，Agent-first、
   捕获先行；输入事件走 EIS/libei，portal 授权/`ConnectToEIS` 仍走 D-Bus）。
+  首版已落地：`libliui_desktop` 仅用 systemd/sd-bus 请求 RemoteDesktop+
+  ScreenCast 权限会话；景底部“屏幕和键鼠控制”默认关闭，开启经 portal
+  授权，状态在 World `jing.desktop_control` 与内部 Agent 工具
+  `desktop_control_status` 可读；帧/输入数据面尚未实现（B-487）。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

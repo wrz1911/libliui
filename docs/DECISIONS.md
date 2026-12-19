@@ -552,6 +552,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-484 | B4 Agency v0 能力裁剪：`session.hello` 接受可选 `capabilities` 数组；未知名称返回 `-32602`；实际能力为 Profile 固有范围 ∩ grant ∩ 请求集合；客户端以响应 `capabilities` 为准；运行期授权界面仍待 | 用户允许继续 B4 后续功能；最小权限请求不新增公共 ABI，沿用现有 grant 模型；对不可用能力静默裁剪，避免客户端因无法预知 grant 而无法初始化；B-483 |
 | B-485 | B4 Agency v0 时间控制边界：`time.control` 的 `step.ms` 与 `set_rate.rate` 必须有限非负，否则 `-32602`；非法请求不推进 World 时间；测试覆盖负值拒绝 | 用户允许继续 B4 后续功能；把静默忽略/NaN 传播改为显式协议错误；不新增公共 ABI；B-484 |
 | B-486 | B4 Agency AT Profile 映射边界：新增 `docs/AGENCY-AT-MAPPING.md`，逐字段记录 World→AT-SPI2 映射、角色表、单动作限制与测试入口；当前平台只支持 Linux AT-SPI，Windows UIA/macOS AX 明确留待未来平台立项 | 用户允许继续 B4 后续功能；以文档固定 Linux 映射边界，不把单动作桥限制误写成 World 缺动作；跨平台映射属于未来平台工作，当前 Linux-only 约束不改变；B-483 |
+| B-487 | B4 桌面捕获/输入首批落地：新增可选 `libliui_desktop` 模块与 `libliui_desktop_*` C ABI；首版通过同一个 RemoteDesktop session 调用 ScreenCast `SelectSources` 和 RemoteDesktop `SelectDevices`/`Start`，暴露权限/状态；景底部“屏幕和键鼠控制”默认关闭开关触发 portal 授权、显示状态并通过 World 节点与内部 Agent 工具可读；不做 PipeWire 帧消费/EIS 输入 | 用户明确要求以 Agent 为唯一目标、先落地景入口；当前切片只完成授权与会话状态，不改 Agency 现有 input 语义；模块独立于 core/UI/Agent；不引入 uinput/私有合成器协议；后续再接入 PipeWire 帧与 EIS 输入 |
 
 ## 3. 继承自 Lyren
 

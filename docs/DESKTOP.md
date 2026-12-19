@@ -1,7 +1,8 @@
 # libliui_desktop：原生 Wayland 桌面捕获与输入控制（可选模块设计）
 
-状态：**设计提案第二轮**。已确认模块壳层使用 `libliui_desktop`，捕获先做
-实验；输入、DMA-BUF 和最终公共 ABI 仍待确认。本文件是设计，不是实现。
+状态：**初版实现进行中**。模块壳层使用 `libliui_desktop`，XDG portal
+权限会话与景入口已落地；捕获帧、输入数据面、DMA-BUF 和最终公共 ABI
+仍待后续增量。
 
 目标是在 Linux/Wayland 下提供一个可选的、用户显式授权后才能工作的桌面
 捕获与输入控制模块。核心原则是 **portal-first**：屏幕内容走 XDG Desktop
@@ -15,7 +16,9 @@ Portal ScreenCast，输入走 RemoteDesktop，权限由用户在 portal 对话�
 - 模块名为 **`libliui_desktop`**，不是只服务于 portal 的窄壳层；`portal`
   是实现的首个内部 backend，后续可以评估其他 backend，但不暴露“直接
   compositor 注入”的默认路径；
-- **P1 先做 ScreenCast 捕获实验**，输入作为 P2；P1 不新增输入能力；
+- 首个可运行切片先完成 portal 权限会话（同时请求屏幕与键鼠授权）；
+  数据面先接入 ScreenCast 帧观察（P1），输入事件放到 P2；P1 不发送
+  EIS 输入事件；
 - 输入事件平面尽量不经过 D-Bus：在 P2 使用 RemoteDesktop 的
   `ConnectToEIS` 取得 EIS fd，经 libei 发送事件；不使用 D-Bus `Notify*`
   作为事件通道。**portal 的授权、会话创建和 `ConnectToEIS` 交接仍必须
@@ -36,6 +39,12 @@ Portal ScreenCast，输入走 RemoteDesktop，权限由用户在 portal 对话�
 - Agent-first API 的具体形状见 §8；
 - DMA-BUF 是否放到 P3，P1 只交付 CPU 可读帧；
 - `parent_window`/`xdg-foreign` 与 Agent 权限集成方式。
+
+已落地的第一阶段：新增可选模块 `libliui_desktop`，通过 RemoteDesktop
+session 组合 ScreenCast source，完成 `CreateSession → SelectDevices →
+SelectSources → Start`，把授权状态暴露给景的“屏幕和键鼠控制”开关与
+World 节点；Agent 可通过 World 快照或内部工具读取开关状态。当前不消费
+PipeWire 帧，也不发送 EIS 输入事件。
 
 ## 2. 范围与非目标
 
@@ -195,26 +204,26 @@ stream，不枚举其他节点。
 | --- | --- |
 | CMake 选项 | `LIBLIUI_BUILD_DESKTOP`，默认 `OFF` |
 | 目标 | `libliui_desktop`（可选静态归档后续按模块惯例评估） |
-| 公共头文件 | `include/libliui/desktop/desktop.h`、`desktop.hpp` |
+| 公共头文件 | `include/libliui/desktop/desktop.h`（C++ 封装后续评估） |
 | C 前缀 | `libliui_desktop_` |
-| P1 依赖 | `libsystemd`（sd-bus/sd-event）、`libpipewire-0.3` |
-| P2 追加依赖 | `libei-1.0`（仅输入阶段；是否需要可选子开关待定） |
+| 当前依赖 | `libsystemd`（sd-bus/sd-event） |
+| 捕获数据面追加依赖 | `libpipewire-0.3` |
+| 输入数据面追加依赖 | `libei-1.0`（仅输入阶段；是否需要可选子开关待定） |
 | 不依赖 | `libliui_core`、`libliui_ui`、`libliui_agency`、GLib/Qt/GTK |
 
 `portal` 是内部 backend；公共 API 不出现 `portal` 专有类型名或 D-Bus
-对象路径。P1 的公共 API 只包含 session 生命周期和捕获观察；输入函数在
-P2 兼容追加，因为模块还没有冻结 ABI。
+对象路径。当前公共 API 只包含 session 生命周期与授权状态；捕获观察在
+P1 追加，输入函数在 P2 兼容追加，因为模块还没有冻结 ABI。
 
 ### 4.2 线程模型与调用节奏
 
-模块拥有一个内部 worker 线程，负责 sd-bus、sd-event、PipeWire loop 和
-P2 的 libei 上下文：
+模块拥有一个内部 worker 线程，负责 sd-bus 和后续的 PipeWire/libei
+上下文：
 
-- **Agent-first 的核心是 pull/await，不是 callback**：调用方先
-  `open`，再 `wait_ready(timeout)`；之后用 `observe()` 取最新帧，或用
-  `wait_frame(after_seq, timeout)` 等待新帧；
-- 回调不是必需接口；P1 不要求调用方注册 frame/ready 回调。这样 Agent
-  工具可以按一次 RPC/一次工具调用的方式使用，不需要维护事件线程；
+- **Agent-first 的目标是 pull/await，不是 callback**：当前增量先提供
+  `state_changed` 可选回调和状态查询，景用回调唤醒 UI、Agent 读状态；
+  后续目标 API 是 `wait_ready(timeout)` + `observe()`/`wait_frame()`，
+  不要求调用方维护事件队列；
 - 所有公开方法线程安全；`wait_*` 可以被另一个线程的 `close` 打断；
 - 回调（如果后续为宿主 UI 添加）不得超过一层或在内部锁内触发；
 - 不做全局单例；每个 session 独立，不同 session 不共享 World 或帧；
@@ -346,7 +355,12 @@ RemoteDesktop.CreateSession
 - API 可以与 Agent 的 loop 同步：`open/wait_ready → observe/wait_frame →
   pointer/keyboard → observe`。
 
-不是最终 ABI，只给出评审边界：
+已落地的 C ABI 在 [`desktop.h`](../include/libliui/desktop/desktop.h)：
+`libliui_desktop_session_open`（通过 `open_options.state_changed` 通知）、
+`libliui_desktop_session_close`、
+`libliui_desktop_session_get_state`、
+`libliui_desktop_session_granted_capabilities` 和
+`libliui_desktop_session_error`。下面仍是后续目标 API 的评审边界：
 
 ```c
 typedef enum libliui_desktop_capability {
@@ -444,12 +458,15 @@ core 没有 `xdg-foreign` 导出路径，所以 P1 允许空字符串，将来�
 
 ## 11. 分期
 
-**P0（当前）**：调研、边界、Agent-first API 评审；不写代码、不新增 ABI。
+**P0（已完成）**：调研、边界、Agent-first API 评审。
 
-**P1（已选先做实验）**：`libliui_desktop` 壳层 + portal ScreenCast 捕获；
-systemd + PipeWire；mock portal 与私有 PipeWire 测试；默认 hidden
-cursor、无持久化；公共 API 只包含 session + 捕获观察。宿主代码在
-非 UI 线程调用 `open/wait_ready`，Agent 通过 `observe/wait_frame` 取帧。
+**已落地第一切片**：`libliui_desktop` 壳层 + portal 权限会话
+（RemoteDesktop + ScreenCast `SelectSources`）、景的“屏幕和键鼠控制”
+开关、World 节点和内部 Agent 状态工具；mock portal 覆盖授权成功、取消、
+部分授权、portal 主动关闭；不消费 PipeWire 帧/不发送输入。
+
+**P1**：在现有权限会话上接入 PipeWire，交付 ScreenCast 帧观察；
+`observe/wait_frame` 取帧；默认 hidden cursor、无持久化。
 
 **P2**：RemoteDesktop + `ConnectToEIS`/libei 输入（键盘/指针/touch）；
 只走 EIS 事件平面，不引入 D-Bus `Notify*`；EIS mock 测试；追加输入 API。

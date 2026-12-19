@@ -806,6 +806,14 @@ nlohmann::json tools_description() {
           {{"type", "integer"},
            {"description", "Backup id from backup_status/search."}}}},
         nlohmann::json::array({"backup_id"}));
+    nlohmann::json desktop_control_status_tool = function_tool(
+        "desktop_control_status",
+        "Read the current Wayland screen capture and pointer/keyboard "
+        "control switch state for this Jing session. Read-only. Returns "
+        "{enabled, state, capabilities}; enabled is true only after the "
+        "user granted the desktop portal permission.",
+        nlohmann::json::object(),
+        nlohmann::json::array());
 
     return nlohmann::json::array({
         {{"type", "function"}, {"function", shell}},
@@ -850,6 +858,7 @@ nlohmann::json tools_description() {
         std::move(job_poll_tool),
         std::move(job_cancel_tool),
         std::move(backup_drill_tool),
+        std::move(desktop_control_status_tool),
         std::move(web_search_tool),
     });
 }
@@ -3823,6 +3832,14 @@ std::string Agent::web_search(std::string_view arguments) {
     return truncate_text(output, max_tool_output_chars);
 }
 
+std::string Agent::desktop_control_status(std::string_view arguments) {
+    (void)arguments;
+    if (!settings_.desktop_control_status) {
+        return R"({"enabled":false,"state":"不可用","capabilities":[]})";
+    }
+    return settings_.desktop_control_status();
+}
+
 std::string Agent::session_read(std::string_view arguments) {
     if (!settings_.read_session) {
         return "会话读取未配置";
@@ -4603,6 +4620,9 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "web_search") {
         return web_search(arguments);
+    }
+    if (name == "desktop_control_status") {
+        return desktop_control_status(arguments);
     }
     if (tool_store_) {
         if (const auto tool = tool_store_->find(name)) {

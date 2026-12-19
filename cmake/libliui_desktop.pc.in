@@ -1,0 +1,10 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_desktop
+Description: libliui optional Wayland desktop control module
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -llibliui_desktop
+Cflags: -I${includedir}

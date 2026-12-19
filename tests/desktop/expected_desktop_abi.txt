@@ -1,0 +1,5 @@
+libliui_desktop_session_close
+libliui_desktop_session_error
+libliui_desktop_session_get_state
+libliui_desktop_session_granted_capabilities
+libliui_desktop_session_open

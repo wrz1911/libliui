@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_desktop_*;
+    local:
+        *;
+};

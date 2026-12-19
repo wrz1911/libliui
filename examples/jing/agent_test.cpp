@@ -807,6 +807,7 @@ int main() {
         std::uint64_t drill_id = 0;
         std::string drill_call_id;
         std::string cancelled_job;
+        int desktop_status_calls = 0;
         std::vector<std::string> before_tools;
         backup_settings.backup_status =
             [&](std::size_t limit) -> std::string {
@@ -890,6 +891,10 @@ int main() {
             cancelled_job = std::string(job_id);
             return R"({"ok":true,"job_id":"job-test","status":"cancelled"})";
         };
+        backup_settings.desktop_control_status = [&]() -> std::string {
+            ++desktop_status_calls;
+            return R"({"enabled":true,"state":"开启","capabilities":["capture","pointer","keyboard"]})";
+        };
         backup_settings.before_tool =
             [&](std::string_view tool, std::string_view,
                 std::string_view) {
@@ -899,7 +904,7 @@ int main() {
         auto backup_model = [&](const nlohmann::json &request)
             -> std::expected<nlohmann::json, std::string> {
             ++backup_calls;
-            static_cast<void>(tool_content(request));
+            const std::string observation = tool_content(request);
             if (backup_calls == 1) {
                 return assistant_tool_response(
                     "call-backup-status", "backup_status",
@@ -968,6 +973,17 @@ int main() {
                     "call-job-cancel", "job_cancel",
                     nlohmann::json{{"job_id", "job-test"}});
             }
+            if (backup_calls == 13) {
+                return assistant_tool_response(
+                    "call-desktop-control-status",
+                    "desktop_control_status", nlohmann::json::object());
+            }
+            if (backup_calls == 14) {
+                check(observation.find("\"state\":\"开启\"") !=
+                          std::string::npos,
+                      "desktop control status is visible to the Agent");
+                return assistant_text_response("备份工具调用完成。");
+            }
             return assistant_text_response("备份工具调用完成。");
         };
         jing::Agent backup_agent(
@@ -976,8 +992,10 @@ int main() {
             [](const jing::AgentEvent &) {});
         check(backup_agent.run_turn("检查并恢复备份"),
               "backup tools turn completes");
-        check(backup_calls == 13,
+        check(backup_calls == 14,
               "backup tool sequence completed");
+        check(desktop_status_calls == 1,
+              "desktop control status tool runs");
         check(status_limit == 7 && inspect_id == 42 &&
                   inspect_path == "a.txt" &&
                   inspect_bytes == 1234 &&
@@ -1000,7 +1018,7 @@ int main() {
                   drill_call_id == "call-backup-drill" &&
                   cancelled_job == "job-test",
               "backup tools forward arguments");
-        check(before_tools.size() == 12 &&
+        check(before_tools.size() == 13 &&
                   std::find(before_tools.begin(), before_tools.end(),
                             "fs_write") == before_tools.end() &&
                   std::find(before_tools.begin(), before_tools.end(),

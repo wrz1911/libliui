@@ -355,6 +355,7 @@ def main() -> int:
                         "jing.settings",
                         "jing.permission",
                         "jing.model",
+                        "jing.desktop_control",
                         "jing.send",
                     )
                 )
@@ -364,6 +365,21 @@ def main() -> int:
                 time.monotonic() + 8,
                 "sidebar and composer World controls",
             )
+            desktop_control = next(
+                node for node in nodes
+                if node.get("id") == "jing.desktop_control"
+            )
+            if (
+                desktop_control.get("name") != "屏幕和键鼠控制"
+                or desktop_control.get("value") != "关闭"
+                or desktop_control.get("state", {}).get("checked") is not False
+                or "invoke" not in desktop_control.get("actions", [])
+            ):
+                print(
+                    f"desktop control default state missing: {desktop_control}",
+                    file=sys.stderr,
+                )
+                return 1
             session_items = [
                 node
                 for node in nodes

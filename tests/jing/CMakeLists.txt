@@ -18,6 +18,15 @@ if(Python3_Interpreter_FOUND)
                 $<TARGET_FILE:libliui_unixd>)
         set_tests_properties(jing.agency_remote PROPERTIES TIMEOUT 60)
     endif()
+    find_program(DBUS_RUN_SESSION dbus-run-session)
+    if(DBUS_RUN_SESSION)
+        add_test(NAME jing.desktop_control
+            COMMAND ${DBUS_RUN_SESSION} --
+                ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_desktop.py
+                $<TARGET_FILE:libliui_jing>)
+        set_tests_properties(jing.desktop_control PROPERTIES TIMEOUT 40)
+    endif()
     add_test(NAME jing.atspi
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_atspi.py
