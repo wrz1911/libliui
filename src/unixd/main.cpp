@@ -1526,19 +1526,6 @@ int create_listener(const std::string &path) {
             return -1;
         }
     }
-    struct stat info {};
-    if (::lstat(path.c_str(), &info) == 0) {
-        if (!S_ISSOCK(info.st_mode)) {
-            std::fprintf(stderr, "unixd: %s exists and is not a socket\n",
-                         path.c_str());
-            return -1;
-        }
-        if (::unlink(path.c_str()) != 0) {
-            std::fprintf(stderr, "unixd: cannot remove stale socket: %s\n",
-                         std::strerror(errno));
-            return -1;
-        }
-    }
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
     if (path.size() >= sizeof(address.sun_path)) {
@@ -1546,7 +1533,46 @@ int create_listener(const std::string &path) {
         return -1;
     }
     std::memcpy(address.sun_path, path.c_str(), path.size() + 1);
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    struct stat info {};
+    if (::lstat(path.c_str(), &info) == 0) {
+        if (!S_ISSOCK(info.st_mode)) {
+            std::fprintf(stderr, "unixd: %s exists and is not a socket\n",
+                         path.c_str());
+            return -1;
+        }
+        const int probe =
+            ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (probe < 0) {
+            std::fprintf(stderr, "unixd: socket probe: %s\n",
+                         std::strerror(errno));
+            return -1;
+        }
+        const int connected =
+            ::connect(probe, reinterpret_cast<const sockaddr *>(&address),
+                      sizeof(address));
+        const int connect_error = errno;
+        (void)::close(probe);
+        if (connected == 0) {
+            std::fprintf(stderr, "unixd: %s is already in use\n",
+                         path.c_str());
+            return -1;
+        }
+        if (connect_error != ECONNREFUSED && connect_error != ENOENT) {
+            std::fprintf(stderr, "unixd: cannot probe %s: %s\n",
+                         path.c_str(), std::strerror(connect_error));
+            return -1;
+        }
+        if (::unlink(path.c_str()) != 0) {
+            std::fprintf(stderr, "unixd: cannot remove stale socket: %s\n",
+                         std::strerror(errno));
+            return -1;
+        }
+    } else if (errno != ENOENT) {
+        std::fprintf(stderr, "unixd: cannot inspect %s: %s\n",
+                     path.c_str(), std::strerror(errno));
+        return -1;
+    }
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         std::fprintf(stderr, "unixd: socket: %s\n", std::strerror(errno));
         return -1;
@@ -1622,7 +1648,8 @@ int main(int argc, char **argv) {
         if (ready == 0 || (poll_fd.revents & POLLIN) == 0) {
             continue;
         }
-        const int client = ::accept(listen_fd, nullptr, nullptr);
+        const int client =
+            ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
         if (client < 0) {
             if (errno == EINTR) {
                 continue;

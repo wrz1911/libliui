@@ -24,6 +24,13 @@ int main(int argc, char **argv) {
                      client.error().message.data());
         return 1;
     }
+    const auto local_fds =
+        shell_run("/bin/sh -c 'ls -l /proc/$$/fd'");
+    if (!local_fds || local_fds->exit_code != 0 ||
+        local_fds->stdout_text.find("socket:[") != std::string::npos) {
+        std::fprintf(stderr, "client socket leaked into a local shell child\n");
+        return 1;
+    }
     const auto environment = client->environment();
     if (!environment ||
         environment->find("Native Linux/UNIX environment.") ==

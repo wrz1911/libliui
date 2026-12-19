@@ -556,6 +556,12 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
             spawn_ready &&
             ::posix_spawn_file_actions_adddup2(
                 &actions, stdin_owner.value, STDIN_FILENO) == 0;
+        if (stdin_owner.value > STDERR_FILENO) {
+            spawn_ready =
+                spawn_ready &&
+                ::posix_spawn_file_actions_addclose(
+                    &actions, stdin_owner.value) == 0;
+        }
     } else {
         spawn_ready =
             spawn_ready &&
@@ -576,9 +582,18 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
             spawn_ready &&
             ::posix_spawn_file_actions_addclose(&actions, fd) == 0;
     }
+    sigset_t default_signals{};
+    sigemptyset(&default_signals);
+    sigaddset(&default_signals, SIGPIPE);
+    sigset_t empty_mask{};
+    sigemptyset(&empty_mask);
     spawn_ready =
         spawn_ready &&
-        ::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP) == 0 &&
+        ::posix_spawnattr_setsigdefault(&attributes, &default_signals) == 0 &&
+        ::posix_spawnattr_setsigmask(&attributes, &empty_mask) == 0 &&
+        ::posix_spawnattr_setflags(
+            &attributes, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF |
+                             POSIX_SPAWN_SETSIGMASK) == 0 &&
         ::posix_spawnattr_setpgroup(&attributes, 0) == 0;
     if (!spawn_ready) {
         destroy_spawn();
@@ -867,6 +882,9 @@ CommandOutcome run_pty(std::string_view command, std::uint32_t timeout_ms,
     }
     if (pid == 0) {
         (void)::setsid();
+        sigset_t empty_mask{};
+        sigemptyset(&empty_mask);
+        (void)::sigprocmask(SIG_SETMASK, &empty_mask, nullptr);
         const int slave =
             ::open(slave_name.c_str(), O_RDWR | O_NOCTTY);
         if (slave < 0) {

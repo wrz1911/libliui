@@ -437,7 +437,8 @@ libliui_unix_client_connect(const char *socket_path,
     }
     address.sun_family = AF_UNIX;
     std::memcpy(address.sun_path, path.c_str(), path.size() + 1);
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    // A service client must not leak its connection into shell children.
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         return LIBLIUI_RESULT_PLATFORM;
     }

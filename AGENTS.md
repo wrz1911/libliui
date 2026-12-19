@@ -115,6 +115,17 @@
   2000/8000 次更新，replay 约 7.19/10.82ms→6.08/9.93ms；剩余成本是
   `node_from_json` 与快照 JSON，不再把线性查找当主因。未决项：路径/GPU
   真实窗口基准、`node_json` 缓存/复用、UNIX 模块可靠性审计。
+- UNIX fd/信号卫生（B-610）：`unixd` listener/accept、`libliui_unix` client、
+  Agency 单客户端 accept 和 media OAuth loopback 都使用 `SOCK_CLOEXEC`/
+  `accept4`；shell runner 在子进程关闭传入 stdin fd，清空子进程信号屏蔽并把
+  `SIGPIPE` 恢复默认（PTY 子进程也清空屏蔽）；unixd 对已有 socket 先探测，
+  live 拒绝启动，仅 stale 才 unlink。`unixd.protocol` 覆盖子进程无继承 socket
+  和 live socket 拒绝；`unix.shell` 保持原覆盖。fish 自身忽略 SIGPIPE，
+  不能作为信号继承的可靠测试载体（相关代码经审查修复，不伪造自动化覆盖）。
+  本轮未解决：unix client 的单次请求无超时、unixd 线程 detach 后的关机回收、
+  OAuth 只在媒体预设跑了 `media.oauth` 回归（未做 fd 继承专项测试）。调研来源见
+  `docs/UNIXD.md` 安全边界（POSIX posix_spawn、accept4 CLOEXEC、SIGPIPE
+  继承案例）。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

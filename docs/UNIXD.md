@@ -247,7 +247,25 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
   路径沙箱，路径审批由上层客户端负责；
 - PAM/系统账号认证由 sshd 负责，服务不保存密码、不支持明文密码协议；
 - 服务不包含 Agent 的工具授权 UI；需要审批的调用仍由上层客户端处理；
+- 客户端、监听端和 accepted socket 都在创建/接受时设置 `SOCK_CLOEXEC`；
+  shell 子进程在 `dup2` 后关闭调用方传入的 stdin 原 fd，并在 exec 前清空
+  信号屏蔽、把 `SIGPIPE` 恢复为默认；PTY 子进程也清空信号屏蔽。因此命令
+  子进程不应继承监听 socket、连接 socket、额外 fd 或父进程的 blocked/ignored
+  SIGPIPE；
+- 已有 socket 路径时先 connect 探测：能连上视为 live 并拒绝启动；只有
+  `ECONNREFUSED`/`ENOENT` 的 stale socket 才 unlink，不再抢占正在运行的
+  `libliui-unixd`；
 - 远程网络暴露、多用户账号映射和特权 helper 属于后续独立网关工作。
+
+这些约定来自公开的 fd/信号继承语义：
+[POSIX posix_spawn](https://pubs.opengroup.org/onlinepubs/9699919799/functions/posix_spawn.html)
+要求调用方用 `FD_CLOEXEC` 防止描述符进入子进程；
+[accept4/SOCK_CLOEXEC 检查](https://llvm.googlesource.com/clang-tools-extra/+/5265b7e551361f030561e57ffd0344db3a199241/docs/clang-tidy/checks/android-cloexec-accept4.rst)
+指出 accept 出的敏感 fd 会跨 fork+exec 泄漏；
+[SIGPIPE 继承案例](https://github.com/libcna/cna/commit/b4b1c3ced04a94724dff13089a1c06d991b92edc)
+说明父进程忽略 SIGPIPE 会让子进程继续运行。对应本项目的现象是 unixd 与
+客户端 socket 会进入 shell 子进程，而 fish 等 shell 对 SIGPIPE 自身也有
+不同处置，因此必须在 spawn 边界清理，不能依赖 shell 代劳。
 
 ## 当前验收
 
@@ -262,6 +280,9 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - `shell.start`/`shell.poll`/`shell.input`/`shell.signal` 的 stdin 与信号；
 - 流式客户端取消与静默命令的进程组终止；
 - shell 真实输出、退出码、超时与逐段 stdout/stderr；
+- shell 子进程的 `/proc/<pid>/fd` 不含继承的 socket；客户端本地 shell
+  子进程同样不留服务连接；
+- 在 live socket 上启动第二个 `libliui-unixd` 被拒绝，原服务继续可用；
 - 非法 JSON、缺少 `op`、字段错误；
 - 同一用户第二个连接；
 - 服务停止和 socket 清理。

@@ -2333,7 +2333,8 @@ libliui_result libliui_agency_session_serve_unix(
         ::unlink(socket_path);
         return LIBLIUI_RESULT_PLATFORM;
     }
-    const int client_fd = ::accept(listen_fd, nullptr, nullptr);
+    const int client_fd =
+        ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
     if (client_fd < 0) {
         session->fail(std::string("accept: ") + std::strerror(errno));
         ::close(listen_fd);

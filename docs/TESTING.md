@@ -3829,3 +3829,23 @@ taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_replay_bench 1024 
 - 输出节点数、更新次数、事件数、中位数/p95 与响应字节数；
 - `core.agency_world` 增加历史删除后 replay 的移位节点查询测试；
 - 数值受机器和分配器影响，不是 CI 阈值。
+
+
+## 177. UNIX fd 与 live socket 回归（B-610，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^(unix\.shell|unix\.abi_symbols|unix\.abi_headers|unixd\.protocol|agency\.unix)$' --output-on-failure
+ctest --test-dir build-media -R '^media\.oauth$' --output-on-failure
+```
+
+- `unixd.protocol` 现在在真实服务里执行 `/bin/sh -c 'ls -l /proc/$$/fd'`，
+  断言 shell 子进程看不到继承的 socket；
+- 同一测试在 live socket 上启动第二个 `libliui-unixd`，断言它失败且原服务
+  继续可用；
+- `unixd.protocol` 同时运行 `test_unix_client`，客户端连接后启动本地 shell，
+  断言子进程同样看不到该连接；
+- `unix.shell` 继续覆盖 shell/PTY 行为。信号屏蔽与 SIGPIPE 处置也在
+  spawn 边界清理，但 fish 本身会忽略 SIGPIPE，不能作为 SIGHUP/SIGPIPE 继承
+  的对照，因此没有把不可靠的 shell 命令测试加入 CI；
+- `media.oauth` 在启用 OAuth 的 `build-media` 中验证 loopback 代码路径；
+  本轮不改变公开 ABI。

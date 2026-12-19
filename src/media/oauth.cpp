@@ -1279,7 +1279,7 @@ libliui_media_oauth_loopback_create(
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     *out_loopback = nullptr;
-    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         return LIBLIUI_RESULT_PLATFORM;
     }
@@ -1367,7 +1367,8 @@ libliui_media_oauth_loopback_wait(
         if (ready <= 0) {
             return LIBLIUI_RESULT_PLATFORM;
         }
-        const int client = ::accept(loopback->fd, nullptr, nullptr);
+        const int client =
+            ::accept4(loopback->fd, nullptr, nullptr, SOCK_CLOEXEC);
         if (client < 0) {
             if (errno == EINTR) {
                 continue;

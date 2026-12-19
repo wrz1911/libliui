@@ -100,6 +100,47 @@ def main() -> int:
                 print(f"unexpected socket mode: {oct(mode)}", file=sys.stderr)
                 return 1
 
+            fd_result = call(
+                sock,
+                {
+                    "op": "shell.run",
+                    "command": "/bin/sh -c 'ls -l /proc/$$/fd'",
+                    "timeout_ms": 5000,
+                },
+            )["result"]
+            fd_output = base64.b64decode(
+                fd_result["stdout_base64"]
+            ).decode("utf-8", errors="replace")
+            if fd_result.get("exit_code") != 0 or "socket:[" in fd_output:
+                print(
+                    f"unixd leaked a socket fd to a shell child: {fd_output}",
+                    file=sys.stderr,
+                )
+                return 1
+
+            try:
+                competing = subprocess.run(
+                    [sys.argv[1], "--socket", path],
+                    timeout=2,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                print(
+                    "a second unixd started on a live socket",
+                    file=sys.stderr,
+                )
+                return 1
+            if competing.returncode == 0:
+                print(
+                    "a second unixd exited successfully on a live socket",
+                    file=sys.stderr,
+                )
+                return 1
+            call(sock, {"op": "environment"})
+
             canonical_target = os.path.join(
                 directory, "canonical-target"
             )

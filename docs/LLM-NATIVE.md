@@ -256,6 +256,10 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   次更新的 replay 约 6.08/9.93 ms，剩余成本是事件 payload 解析与 JSON；
 - `lap run` 的 socket/log 临时文件和 PID 身份只做了基础保护；PID 在另一个
   LAP 应用间复用的极端情况仍需更完整的身份/状态文件；
+- UNIX 模块的 fd/信号卫生（B-610）已补：socket 不再进入 shell 子进程、
+  stdin 原 fd 在子进程关闭、spawn 清空信号屏蔽并重置 `SIGPIPE`、unixd 不
+  抢占 live socket；仍未解决的是 unix client 单次请求无超时与 unixd 线程
+  detach 后的关机回收；
 - 词表仍不是全部公开 API 的自动生成索引；本次补了运行入口、材质、纹理与
   错误/成本词，长尾入口仍可能漏检。
 

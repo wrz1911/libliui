@@ -757,6 +757,10 @@
   同 uid 认证、环境探测、shell 执行与流式输出、超时/退出码/输出转发、
   按连接隔离的远端文件/目录句柄（单次 8 MiB、系统错误携带 errno）；systemd user
   unit、SSH/PAM 转发边界和验收见 [`UNIXD.md`](UNIXD.md)；
+- UNIX fd/信号卫生（B-610）：listener/client/accepted socket 与 OAuth
+  loopback 使用 `SOCK_CLOEXEC`；shell runner 关闭传入 stdin fd、清空子进程
+  信号屏蔽并重置 `SIGPIPE` 默认；unixd 先探测 live socket 再决定是否清理
+  stale；`unixd.protocol` 增加 fd 继承与二次启动检查；
 - 可选 `libliui_jing`（景）：libliui 当前持续维护、可验证的真实应用段与落地
   窗口；原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、
