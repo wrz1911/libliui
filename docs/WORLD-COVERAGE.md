@@ -104,6 +104,9 @@
 - **render.snapshot**：只有 `agency-window-render` 样例注册 provider；
   Notepad、UI preview、Qimen、Canvas acceptance、Jing 都不提供自己的
   `render.snapshot`。这与 Agent Profile 中的帧读取承诺存在覆盖差距。
+  进一步实测发现 Notepad/UI preview/Qimen 的窗口 BGRA8 base64 超过
+  `libliui_agency_server` 的 4 MiB 输出上限；要接 provider 必须先决定
+  artifact/blob、可选 PNG 编码或输出上限策略。
 - **时间**：Notepad/UI preview/Qimen/Jing 的 UI 计时已接入 World time；
   Canvas acceptance 仍未接入。Jing 的后台线程调度/超时仍使用墙钟，不能
   声称 `time.control` 会暂停所有后台工作。
