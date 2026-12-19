@@ -395,6 +395,25 @@ int main() {
     check(step["result"].contains("seq") &&
               step["result"]["seq"].is_number_integer(),
           "time.control returns the World sequence");
+    Json bad_step = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 75},
+        {"method", "time.control"},
+        {"params", Json{{"action", "step"}, {"ms", -1.0}}},
+    });
+    check(bad_step.contains("error") &&
+              bad_step["error"].value("code", 0) == -32602 &&
+              near(world.time_ms(), 16.0),
+          "negative time.control steps are rejected");
+    Json bad_rate = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 76},
+        {"method", "time.control"},
+        {"params", Json{{"action", "set_rate"}, {"rate", -0.5}}},
+    });
+    check(bad_rate.contains("error") &&
+              bad_rate["error"].value("code", 0) == -32602,
+          "negative time.control rates are rejected");
     world.resume();
     world.advance(4.0);
     check(near(world.time_ms(), 20.0),

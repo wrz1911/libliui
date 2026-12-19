@@ -66,7 +66,8 @@
   激活请求路由到 World 的 click/toggle 类动作；Value 写入从 AT 归一化值映射到
   节点 numeric 范围后走 `set_value`，文本选区/滚动走 `set_text_selection`/
   `scroll` World action；`generic` 角色保留为 AT-SPI 的 unknown 角色，不混作
-  grouping；AT 客户端通过 Value 接口更新 World 节点有真实总线测试。
+  grouping；字段与角色边界见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)；
+  AT 客户端通过 Value 接口更新 World 节点有真实总线测试。
 
 公共 C ABI 通过 `libliui_agency_session_handle_json` 提供传输无关的 JSON-RPC
 入口；stdio/UDS 是当前的无头与本地开发传输。协议文档仍是 v0 约束，实现会按
@@ -458,6 +459,7 @@ Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
 `step` 参数为 `{"ms":16}` 或 `{"frames":1}`。暂停时所有计时器、动画、过渡、
 延迟事件与输入播放都使用 World 的虚拟时钟；`render.snapshot` 观察当前帧。
 无头实例默认从暂停状态开始；运行实例默认随事件循环运行。
+`step` 的 `ms` 与 `set_rate` 的 `rate` 必须是有限非负数，否则返回 `-32602`。
 响应包含 `time`、`paused`、`rate` 与 `seq`；`seq` 与其他请求响应一致，用于
 多 Session 下的请求排序与状态过期判断。
 
@@ -595,7 +597,8 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 
 - 大帧图像与 artifact/blob 的传输、压缩和生命周期；
 - `time.control` 的 replay/记录格式和确定性边界；
-- AT Profile 到各平台无障碍 API 的逐字段映射；
+- 其他平台（Windows UI Automation / macOS AX）的 AT 映射尚未立项；当前
+  Linux AT-SPI 字段映射见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)；
 
 这些未决项不妨碍先实现最小 World：稳定 Node、`describe`、快照/事件、
 语义动作、原始输入、用户授权、无头模式和虚拟时间。

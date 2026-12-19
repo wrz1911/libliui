@@ -2196,3 +2196,26 @@ ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
   请求 input 被裁掉、未知 capability 拒绝三类用例；
 - 2026-12-19 实测 `core.agency_world` 通过；全 15 个公共预设通过且计数
   不变；文档链接 47 文件/313 链接/0 missing；`git diff --check` 通过。
+
+## 78. Agency v0 time.control 参数边界（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_agency_internal \
+  libliui_agency_world_test
+ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
+```
+
+- `step.ms` 与 `set_rate.rate` 必须是有限非负数；非法值返回 `-32602`，
+  不推进 World 时间；
+- `core.agency_world` 新增负 step 与负 rate 的拒绝用例，并检查非法 step 后
+  World 时间保持不变；
+- 2026-12-19 实测 `core.agency_world` 通过；文档检查通过。
+
+## 79. Agency AT-SPI 映射边界文档（B4，2026-12-19）
+
+- 新增 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)：逐字段记录 World 到
+  AT-SPI2 的映射、角色表、单动作桥限制、文本/Value/动作入口与测试；
+- 当前平台只支持 Linux AT-SPI；Windows UI Automation 与 macOS AX 明确留作
+  未来平台工作；
+- 2026-12-19 文档链接检查通过（含新文档）。

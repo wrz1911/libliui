@@ -291,6 +291,11 @@
 - Agency v0 Session 能力裁剪：`session.hello` 可带 `capabilities` 数组；
   未知名称返回 `-32602`；实际能力为 Profile 固有范围 ∩ grant ∩ 请求集合，
   `core.agency_world` 覆盖按请求/grant/Profile 裁剪与未知名称拒绝（B-484）；
+- Agency v0 时间控制边界：`time.control` 的 `step.ms` 与 `set_rate.rate`
+  必须有限非负，非法值返回 `-32602` 且不推进时间（B-485）；
+- Agency AT 映射文档：新增
+  [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)，固定 World→AT-SPI2
+  字段/角色映射、单动作桥限制和跨平台边界（B-486）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

@@ -499,6 +499,9 @@
     generic/AT-SPI unknown，不再当 grouping；`agency.atspi` 用真实客户端断言。
   - `session.hello` 的 `capabilities` 可只请求子集；未知名称 -32602，实际能力
     是 Profile 固有 ∩ grant ∩ 请求，响应 `capabilities` 为准；运行期授权界面仍待。
+  - `time.control` 的 `step.ms`/`set_rate.rate` 必须有限非负，否则 -32602；
+    Linux AT-SPI 字段/角色映射边界见 `docs/AGENCY-AT-MAPPING.md`，跨平台
+    AT 尚未立项；文档明确 AT-SPI 每节点只暴露一个角色派生动作。
   - 景的会话归档：`sessions.archived`、`SessionStore::set_archived()`；
     侧栏按“当前会话/已归档”分组，右键会话行弹出归档/取消归档菜单；
     归档只隐藏分组、不删除事件/历史/artifact；真实删除由用户自行操作数据库。

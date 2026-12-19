@@ -550,6 +550,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-482 | B4 Agency v0 多 Session 策略：同一 server 的 session 共享一个 World；服务端单线程按 poll/连接顺序完整串行处理请求，后写覆盖前写，无跨请求事务；响应 `seq` 作为顺序/过期判断；fixture 增加共享 `bump` 命令，server/server_poll 测试验证两 session 命令都落到同一 World | 用户允许继续 B4 后续功能；沿用现有单线程 poll 实现，不引入锁/队列或跨 session 事务；明确测试与文档边界；不新增公共 ABI；B-481 |
 | B-483 | B4 Agency v0 时间/AT 映射收尾：`time.control` 响应追加 `seq`；Agency `generic` 角色不再映射为 grouping，而是保持 UI a11y 的 generic/AT-SPI unknown 角色；fixture 增加 generic 节点，真实 AT-SPI 客户端断言角色 | 用户允许继续 B4 后续功能；时间控制也提供统一顺序字段；generic 不应被误读为容器；不新增公共 C ABI；B-482、B-481 |
 | B-484 | B4 Agency v0 能力裁剪：`session.hello` 接受可选 `capabilities` 数组；未知名称返回 `-32602`；实际能力为 Profile 固有范围 ∩ grant ∩ 请求集合；客户端以响应 `capabilities` 为准；运行期授权界面仍待 | 用户允许继续 B4 后续功能；最小权限请求不新增公共 ABI，沿用现有 grant 模型；对不可用能力静默裁剪，避免客户端因无法预知 grant 而无法初始化；B-483 |
+| B-485 | B4 Agency v0 时间控制边界：`time.control` 的 `step.ms` 与 `set_rate.rate` 必须有限非负，否则 `-32602`；非法请求不推进 World 时间；测试覆盖负值拒绝 | 用户允许继续 B4 后续功能；把静默忽略/NaN 传播改为显式协议错误；不新增公共 ABI；B-484 |
+| B-486 | B4 Agency AT Profile 映射边界：新增 `docs/AGENCY-AT-MAPPING.md`，逐字段记录 World→AT-SPI2 映射、角色表、单动作限制与测试入口；当前平台只支持 Linux AT-SPI，Windows UIA/macOS AX 明确留待未来平台立项 | 用户允许继续 B4 后续功能；以文档固定 Linux 映射边界，不把单动作桥限制误写成 World 缺动作；跨平台映射属于未来平台工作，当前 Linux-only 约束不改变；B-483 |
 
 ## 3. 继承自 Lyren
 

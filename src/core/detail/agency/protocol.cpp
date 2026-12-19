@@ -1,6 +1,7 @@
 #include "agency/protocol.hpp"
 
 #include <array>
+#include <cmath>
 #include <exception>
 #include <string>
 
@@ -308,7 +309,15 @@ namespace libliui::agency {
                     world_.resume();
                 } else if (action == "step") {
                     if (params.contains("ms") && params["ms"].is_number()) {
-                        world_.step(params["ms"].get<double>());
+                        const double ms = params["ms"].get<double>();
+                        if (!std::isfinite(ms) || ms < 0.0) {
+                            return has_id
+                                       ? error(id, -32602,
+                                               "step ms must be finite and "
+                                               "non-negative")
+                                       : Json();
+                        }
+                        world_.step(ms);
                     } else if (params.contains("frames")) {
                         return has_id
                                    ? error(id, -32001,
@@ -325,7 +334,14 @@ namespace libliui::agency {
                                               "set_rate requires rate")
                                       : Json();
                     }
-                    world_.set_rate(params["rate"].get<double>());
+                    const double rate = params["rate"].get<double>();
+                    if (!std::isfinite(rate) || rate < 0.0) {
+                        return has_id
+                                   ? error(id, -32602,
+                                           "rate must be finite and non-negative")
+                                   : Json();
+                    }
+                    world_.set_rate(rate);
                 } else {
                     return has_id
                                ? error(id, -32001, "unknown time action")
