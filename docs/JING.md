@@ -756,6 +756,9 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
   session 也在服务端使用 POSIX PTY。本地 PTY 命令执行使用
   `libliui_unix_shell_run_pty`，started 回调给出 pid 与可复制的 master fd；
   `shell_run_pty` 是 C++ 封装。
+  远端 `shell.poll` 可能在 finished 结果里携带 `error`（如输出上限或等待
+  失败）；ShellRunner 必须传播该错误，不能把缺失的 result 当成正常的
+  `exit_code = -1` 结果。
 - `shell_tty` 启动真实伪终端：子进程 `setsid` 并接管 slave 为控制终端，
   stdout/stderr 合流，行规程和回显生效；默认 24×80，可传 `rows`/`cols`。
   它仍返回同一套 `job_id`，由 `shell_poll`/`shell_input`/`shell_signal`/

@@ -15515,12 +15515,24 @@ int main(int argc, char **argv) {
                         }
                     }
                 }
+                if (response.contains("error") &&
+                    response["error"].is_string() &&
+                    !response["error"].get<std::string>().empty()) {
+                    return std::unexpected(
+                        "unixd shell.poll error: " +
+                        response["error"].get<std::string>());
+                }
                 if (!response.value("finished", false)) {
                     continue;
                 }
+                if (!response.contains("result") ||
+                    !response["result"].is_object()) {
+                    return std::unexpected(
+                        "unixd shell.poll finished without a result");
+                }
                 libliui::native::RunResult result;
                 const auto final =
-                    response.value("result", nlohmann::json::object());
+                    response["result"];
                 result.exit_code = final.value("exit_code", -1);
                 result.term_signal = final.value("term_signal", 0);
                 result.timed_out = final.value("timed_out", false);

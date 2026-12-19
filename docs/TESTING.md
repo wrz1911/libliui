@@ -3940,3 +3940,16 @@ ctest --test-dir build -R '^unixd\.protocol$' --output-on-failure
   得到 `finished: true` 且错误含 `wait`，不能悬挂；
 - 修复前 `run_pty_session` 忽略 `waitpid` 的 ECHILD，会话会一直等待；
 - 正常 daemon 的 PTY 输入/输出回归保持通过。
+
+
+## 184. 远端 shell.poll 错误传播（B-617，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^jing\.agency_remote$' --output-on-failure
+```
+
+- `jing.agency_remote` 验证景通过 unixd 的远端 shell 闭环仍正常；
+- 服务端 `shell.poll` 的失败形状（`finished` + `error`）由
+  `unixd.protocol` 的等待失败与输出上限用例覆盖；
+- 景的 ShellRunner 现在显式传播该 error，并对缺少对象 `result` 的 finished
+  响应报错；这条消费端路径本轮以代码审查修复，尚无独立故障注入用例。

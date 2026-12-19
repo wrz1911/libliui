@@ -776,6 +776,8 @@
   持续输出均有协议回归；
 - unixd 持久 PTY 等待失败（B-616）：`waitpid` 失败时会话以
   `shell wait failed` 结束；SIGCHLD ignored 的 daemon 回归覆盖该路径；
+- 远端 shell.poll 错误传播（B-617）：景的远端 ShellRunner 在 finished
+  结果携带 `error` 时返回工具错误，不再把缺失 result 当作 `exit_code=-1`；
 - 可选 `libliui_jing`（景）：libliui 当前持续维护、可验证的真实应用段与落地
   窗口；原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、

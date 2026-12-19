@@ -161,6 +161,10 @@
   `waitpid` 返回 ECHILD 等非 EINTR 错误时标记会话 `shell wait failed`，
   不再无限循环或残留会话；`unixd.protocol` 通过 `preexec_fn` 启动
   `SIGCHLD=SIG_IGN` 的第二个 unixd，验证 PTY `shell.start` 返回等待错误。
+- 远端 shell.poll 错误传播（B-617）：景的 ShellRunner 在 `finished` 结果
+  带 `error` 时返回工具错误，不再把缺失的 `result` 当成默认失败结果；
+  `finished` 缺少对象 `result` 也直接报错。`jing.agency_remote` 回归通过；
+  该消费端错误传播目前是代码审查修复，服务端错误形状由 `unixd.protocol` 覆盖。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

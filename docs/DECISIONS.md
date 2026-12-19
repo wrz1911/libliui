@@ -671,6 +671,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-614 | unixd PTY 默认超时与线程安全：`shell.start` 在 `timeout_ms: 0` 时先规范为 30000ms，修复 tty 路径立即超时；PTY master 创建即 O_NONBLOCK，slave 用 ptsname_r；unixd PTY 子进程清空信号屏蔽；`unixd.protocol` 新增 tty + timeout_ms=0 回归（修复前复现 timed_out=true） | 用户目标要求 UNIX 服务协议一致与运行可靠性；文档约定 timeout_ms=0 使用默认值，但 PTY 路径直接按 0 截止；并发 PTY 的 ptsname 静态缓冲和发布前 master 阻塞也是实际风险；不新增协议/API |
 | B-615 | unixd session 输出上限：`shell.output` 队列最多 256 个事件，队列满时设置 `session output queue exceeded` 并终止进程组；PTY 最终 stdout 捕获上限 4 MiB 并设置 `truncated`；`unixd.protocol` 增加普通与 PTY 的持续输出回归 | 用户目标要求 UNIX 服务可靠和资源有界；持久 session 的事件队列和 PTY `output` 在客户端不轮询/持续写入时可无限增长；上限只约束异常积压，正常小输出和轮询路径不变；不新增协议字段 |
 | B-616 | unixd 持久 PTY 等待失败：`run_pty_session` 的 WNOHANG waitpid 出现非 EINTR 错误（如 SIGCHLD 被忽略导致 ECHILD）时标记 `shell wait failed`、结束会话并从任务表清理；`unixd.protocol` 以 SIGCHLD ignored 启动第二个 unixd，覆盖 tty shell.start 返回等待错误 | 用户目标要求 UNIX 运行生命周期可靠；持久 PTY 路径此前忽略 waitpid 错误，可能无限循环并占住会话；与 B-613 对齐但不伪造退出码；不改变公开 ABI/协议 |
+| B-617 | 景的远端 shell.poll 错误传播：`finished` 响应带 `error` 时返回工具错误，不再把缺失的 `result` 解析为 `exit_code = -1` 的正常 run_result；`finished` 缺少对象 result 时同样报错 | 用户目标要求错误透明和运行生命周期可靠；unixd 的等待失败/输出上限会走 result.error，但景 ShellRunner 之前只读 result 字段，会把服务端错误吞掉；不改变服务端协议/公开 ABI |
 
 ## 3. 继承自 Lyren
 
