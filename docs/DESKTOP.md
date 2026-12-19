@@ -427,7 +427,10 @@ RemoteDesktop.CreateSession
 `libliui_desktop_session_get_state`、
 `libliui_desktop_session_granted_capabilities` 和
 `libliui_desktop_session_error`；能力探测为
-`libliui_desktop_probe_capabilities_json` / `libliui_desktop_string_free`。
+`libliui_desktop_probe_capabilities_json` / `libliui_desktop_string_free`；
+捕获帧为 `libliui_desktop_session_observe` / `wait_frame` /
+`frame_release` / `frame_get_info` / `frame_pixels`；P2 模块层输入为
+pointer absolute/relative、button、scroll 与 keycode 函数。
 下面仍是后续目标 API 的评审边界：
 
 当前景的 Agent/World 状态会把“portal 授权”和“数据面就绪”分开：
@@ -563,6 +566,10 @@ observe 桌面来源、真实 KWin portal 帧验收和 P1 的能力报告
 **P2**：RemoteDesktop + `ConnectToEIS`/libei 输入（键盘/指针/touch）；
 经 Agency `input` 的桌面来源与现有输入语义平行；只走 EIS 事件平面，
 不引入 D-Bus `Notify*`；EIS mock 测试；追加实现 backend API。
+
+当前模块层已加入 `ConnectToEIS` + libei 输入线程与 pointer/keyboard/
+scroll 输入 API；Agency input 桌面来源、触摸和真实 EIS 验收仍在后续
+增量。
 
 **P3**：组合 session（一次授权）、DMA-BUF/零拷贝（待定）、cursor
 metadata、持久化 token 的可选转发与真实 KWin 手动验收。

@@ -342,6 +342,9 @@
   portal/PipeWire/EIS/DMA 机制，输出 `available`/`implemented`/`reason`
   与 cache 报告；`desktop_control_status.capabilities_report` 和 World
   `jing.desktop.capabilities` 已接入；P1/P2 数据面仍为未实现；
+- 桌面数据面模块层（B-497）：`libliui_desktop` 已加入 PipeWire
+  捕获最新帧 API 和 libei/EIS 输入 API；Agency observe/input 桌面来源
+  与真实验收尚未完成，报告 implementation 仍为 false；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

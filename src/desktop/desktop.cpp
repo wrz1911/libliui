@@ -8,17 +8,22 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <fcntl.h>
 #include <memory>
 #include <mutex>
 #include <new>
 #include <optional>
+#include <poll.h>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include <libei.h>
 #include <nlohmann/json.hpp>
 #include <pipewire/context.h>
 #include <pipewire/core.h>
@@ -39,6 +44,24 @@ struct DesktopFrameData {
 
 struct libliui_desktop_frame {
     std::shared_ptr<const DesktopFrameData> data;
+};
+
+enum class DesktopInputKind {
+    pointer_absolute,
+    pointer_relative,
+    button,
+    scroll,
+    scroll_stop,
+    keycode,
+};
+
+struct DesktopInputEvent {
+    DesktopInputKind kind = DesktopInputKind::pointer_relative;
+    std::uint32_t stream_index = 0;
+    double x = 0.0;
+    double y = 0.0;
+    std::uint32_t code = 0;
+    bool pressed = false;
 };
 
 struct libliui_desktop_session {
@@ -78,6 +101,20 @@ struct libliui_desktop_session {
     std::uint32_t capture_width = 0;
     std::uint32_t capture_height = 0;
     enum spa_video_format capture_format = SPA_VIDEO_FORMAT_UNKNOWN;
+    std::atomic<bool> eis_active{false};
+    std::atomic<bool> eis_stop{false};
+    std::mutex eis_mutex;
+    std::deque<DesktopInputEvent> input_queue;
+    ei *eis = nullptr;
+    std::thread eis_thread;
+    std::vector<ei_device *> pointer_devices;
+    std::vector<ei_device *> pointer_absolute_devices;
+    std::vector<ei_device *> button_devices;
+    std::vector<ei_device *> keyboard_devices;
+    std::vector<ei_device *> scroll_devices;
+    std::unordered_set<ei_device *> ready_devices;
+    std::unordered_map<ei_device *, std::uint32_t> emulating_sequence;
+    std::string input_error;
 };
 
 namespace {
@@ -986,6 +1023,57 @@ InvokeResult open_pipewire_remote(libliui_desktop_session *session,
     return InvokeResult::ok;
 }
 
+InvokeResult open_eis_remote(libliui_desktop_session *session,
+                             int &out_fd, std::string &error) {
+    out_fd = -1;
+    sd_bus_message *message = new_portal_call(
+        session, remote_desktop_interface, "ConnectToEIS");
+    if (message == nullptr) {
+        error = "创建 portal ConnectToEIS 消息失败";
+        return InvokeResult::error;
+    }
+    int result = sd_bus_message_append(
+        message, "o", session->session_path.c_str());
+    if (result >= 0) {
+        result = prepare_options(message);
+    }
+    if (result >= 0) {
+        result = finish_options(message);
+    }
+    if (result < 0) {
+        sd_bus_message_unref(message);
+        error = "构造 ConnectToEIS 参数失败";
+        return InvokeResult::error;
+    }
+    sd_bus_error bus_error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    result = sd_bus_call(
+        session->bus, message, 5'000'000, &bus_error, &reply);
+    sd_bus_message_unref(message);
+    if (result < 0) {
+        error = "ConnectToEIS 失败: " +
+                dbus_failure(bus_error, result);
+        sd_bus_error_free(&bus_error);
+        sd_bus_message_unref(reply);
+        return InvokeResult::error;
+    }
+    int fd = -1;
+    result = sd_bus_message_read(reply, "h", &fd);
+    sd_bus_message_unref(reply);
+    sd_bus_error_free(&bus_error);
+    if (result < 0 || fd < 0) {
+        error = "ConnectToEIS 未返回有效 fd";
+        return InvokeResult::error;
+    }
+    const int duplicate = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+    if (duplicate < 0) {
+        error = "无法复制 EIS fd";
+        return InvokeResult::error;
+    }
+    out_fd = duplicate;
+    return InvokeResult::ok;
+}
+
 std::once_flag pipewire_init_once;
 
 void init_pipewire() {
@@ -1241,6 +1329,296 @@ bool start_capture(libliui_desktop_session *session,
     return true;
 }
 
+void bind_eis_capabilities(libliui_desktop_session *session,
+                           ei_seat *seat) {
+    if (session == nullptr || seat == nullptr) {
+        return;
+    }
+    const bool pointer =
+        (session->requested & LIBLIUI_DESKTOP_INPUT_POINTER) != 0;
+    const bool keyboard =
+        (session->requested & LIBLIUI_DESKTOP_INPUT_KEYBOARD) != 0;
+    const bool touch =
+        (session->requested & LIBLIUI_DESKTOP_INPUT_TOUCH) != 0;
+    const auto end = static_cast<enum ei_device_capability>(0);
+    if (pointer) {
+        if (keyboard && touch) {
+            ei_seat_bind_capabilities(
+                seat, EI_DEVICE_CAP_POINTER,
+                EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON,
+                EI_DEVICE_CAP_SCROLL, EI_DEVICE_CAP_KEYBOARD,
+                EI_DEVICE_CAP_TOUCH, end);
+        } else if (keyboard) {
+            ei_seat_bind_capabilities(
+                seat, EI_DEVICE_CAP_POINTER,
+                EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON,
+                EI_DEVICE_CAP_SCROLL, EI_DEVICE_CAP_KEYBOARD, end);
+        } else if (touch) {
+            ei_seat_bind_capabilities(
+                seat, EI_DEVICE_CAP_POINTER,
+                EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON,
+                EI_DEVICE_CAP_SCROLL, EI_DEVICE_CAP_TOUCH, end);
+        } else {
+            ei_seat_bind_capabilities(
+                seat, EI_DEVICE_CAP_POINTER,
+                EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON,
+                EI_DEVICE_CAP_SCROLL, end);
+        }
+    } else if (keyboard) {
+        if (touch) {
+            ei_seat_bind_capabilities(
+                seat, EI_DEVICE_CAP_KEYBOARD, EI_DEVICE_CAP_TOUCH,
+                end);
+        } else {
+            ei_seat_bind_capabilities(
+                seat, EI_DEVICE_CAP_KEYBOARD, end);
+        }
+    } else if (touch) {
+        ei_seat_bind_capabilities(seat, EI_DEVICE_CAP_TOUCH, end);
+    }
+}
+
+ei_device *first_ready_device(
+    const libliui_desktop_session *session,
+    const std::vector<ei_device *> &devices) {
+    for (ei_device *device : devices) {
+        if (session->ready_devices.contains(device)) {
+            return device;
+        }
+    }
+    return nullptr;
+}
+
+void remove_eis_device(libliui_desktop_session *session,
+                       ei_device *device) {
+    for (auto *list : {&session->pointer_devices,
+                       &session->pointer_absolute_devices,
+                       &session->button_devices,
+                       &session->keyboard_devices,
+                       &session->scroll_devices}) {
+        std::erase(*list, device);
+    }
+    session->ready_devices.erase(device);
+    session->emulating_sequence.erase(device);
+}
+
+void eis_handle_event(libliui_desktop_session *session,
+                      ei_event *event) {
+    if (session == nullptr || event == nullptr) {
+        return;
+    }
+    const auto type = ei_event_get_type(event);
+    if (type == EI_EVENT_SEAT_ADDED) {
+        bind_eis_capabilities(session, ei_event_get_seat(event));
+        return;
+    }
+    if (type == EI_EVENT_DEVICE_ADDED) {
+        ei_device *device = ei_event_get_device(event);
+        if (device == nullptr) {
+            return;
+        }
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_POINTER)) {
+            session->pointer_devices.push_back(device);
+        }
+        if (ei_device_has_capability(
+                device, EI_DEVICE_CAP_POINTER_ABSOLUTE)) {
+            session->pointer_absolute_devices.push_back(device);
+        }
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_BUTTON)) {
+            session->button_devices.push_back(device);
+        }
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_KEYBOARD)) {
+            session->keyboard_devices.push_back(device);
+        }
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_SCROLL)) {
+            session->scroll_devices.push_back(device);
+        }
+        return;
+    }
+    if (type == EI_EVENT_DEVICE_RESUMED) {
+        ei_device *device = ei_event_get_device(event);
+        if (device == nullptr) {
+            return;
+        }
+        std::uint32_t &sequence = session->emulating_sequence[device];
+        ++sequence;
+        if (sequence == 0) {
+            sequence = 1;
+        }
+        session->ready_devices.insert(device);
+        ei_device_start_emulating(device, sequence);
+        return;
+    }
+    if (type == EI_EVENT_DEVICE_PAUSED) {
+        ei_device *device = ei_event_get_device(event);
+        if (device != nullptr) {
+            session->ready_devices.erase(device);
+            ei_device_stop_emulating(device);
+        }
+        return;
+    }
+    if (type == EI_EVENT_DEVICE_REMOVED) {
+        remove_eis_device(session, ei_event_get_device(event));
+        return;
+    }
+    if (type == EI_EVENT_DISCONNECT) {
+        session->eis_active.store(false);
+        session->eis_stop.store(true);
+    }
+}
+
+void eis_process_queue(libliui_desktop_session *session) {
+    std::deque<DesktopInputEvent> queue;
+    {
+        std::lock_guard lock(session->eis_mutex);
+        queue.swap(session->input_queue);
+    }
+    for (const DesktopInputEvent &event : queue) {
+        ei_device *device = nullptr;
+        switch (event.kind) {
+        case DesktopInputKind::pointer_absolute:
+            device = first_ready_device(
+                session, session->pointer_absolute_devices);
+            if (device != nullptr) {
+                ei_device_pointer_motion_absolute(
+                    device, event.x, event.y);
+            }
+            break;
+        case DesktopInputKind::pointer_relative:
+            device = first_ready_device(
+                session, session->pointer_devices);
+            if (device != nullptr) {
+                ei_device_pointer_motion(device, event.x, event.y);
+            }
+            break;
+        case DesktopInputKind::button:
+            device = first_ready_device(
+                session, session->button_devices);
+            if (device != nullptr) {
+                ei_device_button_button(
+                    device, event.code, event.pressed);
+            }
+            break;
+        case DesktopInputKind::scroll:
+        case DesktopInputKind::scroll_stop:
+            device = first_ready_device(
+                session, session->scroll_devices);
+            if (device != nullptr) {
+                if (event.kind == DesktopInputKind::scroll_stop) {
+                    ei_device_scroll_stop(device, true, true);
+                } else {
+                    ei_device_scroll_delta(device, event.x, event.y);
+                }
+            }
+            break;
+        case DesktopInputKind::keycode:
+            device = first_ready_device(
+                session, session->keyboard_devices);
+            if (device != nullptr) {
+                ei_device_keyboard_key(
+                    device, event.code, event.pressed);
+            }
+            break;
+        }
+        if (device != nullptr && session->eis != nullptr) {
+            ei_device_frame(device, ei_now(session->eis));
+        }
+    }
+}
+
+void eis_thread_main(libliui_desktop_session *session) {
+    while (!session->eis_stop.load() && !session->closing.load() &&
+           session->eis != nullptr) {
+        eis_process_queue(session);
+        const int fd = ei_get_fd(session->eis);
+        if (fd < 0) {
+            break;
+        }
+        pollfd descriptor{};
+        descriptor.fd = fd;
+        descriptor.events = POLLIN;
+        const int result = poll(&descriptor, 1, 20);
+        if (result < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (result > 0 &&
+            (descriptor.revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            ei_dispatch(session->eis);
+            for (;;) {
+                ei_event *event = ei_get_event(session->eis);
+                if (event == nullptr) {
+                    break;
+                }
+                eis_handle_event(session, event);
+                ei_event_unref(event);
+            }
+        }
+    }
+    session->eis_active.store(false);
+}
+
+bool start_eis_input(libliui_desktop_session *session,
+                     std::string &error) {
+    int fd = -1;
+    if (open_eis_remote(session, fd, error) != InvokeResult::ok) {
+        return false;
+    }
+    ei *eis = ei_new_sender(session);
+    if (eis == nullptr) {
+        close(fd);
+        error = "无法创建 libei sender";
+        return false;
+    }
+    ei_configure_name(eis, "libliui-jing");
+    if (ei_setup_backend_fd(eis, fd) < 0) {
+        close(fd);
+        ei_unref(eis);
+        error = "无法初始化 libei backend";
+        return false;
+    }
+    session->eis = eis;
+    session->eis_stop.store(false);
+    session->eis_active.store(true);
+    try {
+        session->eis_thread =
+            std::thread([session] { eis_thread_main(session); });
+    } catch (...) {
+        session->eis_active.store(false);
+        ei_unref(eis);
+        session->eis = nullptr;
+        error = "无法启动 EIS 输入线程";
+        return false;
+    }
+    return true;
+}
+
+void stop_eis_input(libliui_desktop_session *session) {
+    session->eis_stop.store(true);
+    session->eis_active.store(false);
+    if (session->eis_thread.joinable()) {
+        session->eis_thread.join();
+    }
+    if (session->eis != nullptr) {
+        ei_disconnect(session->eis);
+        ei_unref(session->eis);
+        session->eis = nullptr;
+    }
+    session->pointer_devices.clear();
+    session->pointer_absolute_devices.clear();
+    session->button_devices.clear();
+    session->keyboard_devices.clear();
+    session->scroll_devices.clear();
+    session->ready_devices.clear();
+    session->emulating_sequence.clear();
+    {
+        std::lock_guard lock(session->eis_mutex);
+        session->input_queue.clear();
+    }
+}
+
 void close_portal_session(libliui_desktop_session *session) {
     if (session->bus == nullptr || session->session_path.empty() ||
         session->session_closed) {
@@ -1362,6 +1740,13 @@ void worker_main(libliui_desktop_session *session) {
                 session->capture_error = capture_error;
             }
         }
+        if (want_input) {
+            std::string input_error;
+            if (!start_eis_input(session, input_error)) {
+                std::lock_guard lock(session->capture_mutex);
+                session->input_error = input_error;
+            }
+        }
         while (!session->closing.load() && !session->session_closed) {
             const int processed = sd_bus_process(session->bus, nullptr);
             if (processed < 0) {
@@ -1386,6 +1771,7 @@ void worker_main(libliui_desktop_session *session) {
         }
     }
 cleanup:
+    stop_eis_input(session);
     stop_capture(session);
     if (!session->session_path.empty()) {
         close_portal_session(session);
@@ -1663,4 +2049,74 @@ libliui_desktop_frame_pixels(const libliui_desktop_frame *frame) {
         return nullptr;
     }
     return frame->data->pixels.data();
+}
+
+namespace {
+
+libliui_result enqueue_input(libliui_desktop_session *session,
+                             DesktopInputEvent event) {
+    if (session == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (!session->eis_active.load()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    std::lock_guard lock(session->eis_mutex);
+    session->input_queue.push_back(event);
+    return LIBLIUI_RESULT_OK;
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_desktop_session_pointer_motion_absolute(
+    libliui_desktop_session *session, std::uint32_t stream_index,
+    double x, double y) {
+    DesktopInputEvent event;
+    event.kind = DesktopInputKind::pointer_absolute;
+    event.stream_index = stream_index;
+    event.x = x;
+    event.y = y;
+    return enqueue_input(session, event);
+}
+
+extern "C" libliui_result
+libliui_desktop_session_pointer_motion_relative(
+    libliui_desktop_session *session, double x, double y) {
+    DesktopInputEvent event;
+    event.kind = DesktopInputKind::pointer_relative;
+    event.x = x;
+    event.y = y;
+    return enqueue_input(session, event);
+}
+
+extern "C" libliui_result
+libliui_desktop_session_pointer_button(libliui_desktop_session *session,
+                                       std::uint32_t button, int pressed) {
+    DesktopInputEvent event;
+    event.kind = DesktopInputKind::button;
+    event.code = button;
+    event.pressed = pressed != 0;
+    return enqueue_input(session, event);
+}
+
+extern "C" libliui_result
+libliui_desktop_session_pointer_scroll(libliui_desktop_session *session,
+                                       double x, double y, int finish) {
+    DesktopInputEvent event;
+    event.kind = finish != 0 ? DesktopInputKind::scroll_stop
+                             : DesktopInputKind::scroll;
+    event.x = x;
+    event.y = y;
+    return enqueue_input(session, event);
+}
+
+extern "C" libliui_result
+libliui_desktop_session_keycode(libliui_desktop_session *session,
+                                std::uint32_t keycode, int pressed) {
+    DesktopInputEvent event;
+    event.kind = DesktopInputKind::keycode;
+    event.code = keycode;
+    event.pressed = pressed != 0;
+    return enqueue_input(session, event);
 }

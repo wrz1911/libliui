@@ -208,6 +208,10 @@
   `desktop_control_status` 的 `capabilities_report` 和 World
   `jing.desktop.capabilities` 是 Agent 决策输入；缓存 5 分钟（失败 30 秒），
   不再每次开关重新探测，Agent 只选 available 且 implemented 的路径。
+- 桌面数据面模块层（B-497）：`libliui_desktop` 已有 PipeWire 捕获帧
+  API（BGRA8 最新帧）和 libei/EIS 输入 API（pointer/button/scroll/
+  keycode）；Agency observe/input 桌面来源、触摸与真实 KWin/EIS 验收
+  未完成前，能力报告 implementation 必须保持 false。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

@@ -135,6 +135,33 @@ LIBLIUI_DESKTOP_API const uint8_t *
 libliui_desktop_frame_pixels(const libliui_desktop_frame *frame);
 
 /*
+ * P2 input through the portal EIS connection. Coordinates are logical
+ * pixels relative to the selected stream; button and keycode values use
+ * Linux evdev codes. Events are accepted only after the EIS device is
+ * resumed and the corresponding portal device capability was granted.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_pointer_motion_absolute(
+    libliui_desktop_session *session, uint32_t stream_index, double x,
+    double y);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_pointer_motion_relative(
+    libliui_desktop_session *session, double x, double y);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_pointer_button(libliui_desktop_session *session,
+                                       uint32_t button, int pressed);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_pointer_scroll(libliui_desktop_session *session,
+                                       double x, double y, int finish);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_keycode(libliui_desktop_session *session,
+                                uint32_t keycode, int pressed);
+
+/*
  * Probe backend capabilities without opening a portal session or showing a
  * dialog. The JSON report is process-cached (short TTL); pass
  * LIBLIUI_DESKTOP_PROBE_REFRESH to force a new probe. The report separates

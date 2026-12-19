@@ -221,7 +221,7 @@ def main() -> int:
         invocation,
     ):
         unpacked = parameters.unpack()
-        if method == "OpenPipeWireRemote":
+        if method in ("OpenPipeWireRemote", "ConnectToEIS"):
             invocation.return_dbus_error(
                 "org.freedesktop.DBus.Error.NotSupported",
                 "mock captures no frames",
