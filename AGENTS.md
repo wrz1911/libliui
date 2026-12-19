@@ -502,6 +502,13 @@
     备份读取/恢复/创建/验证、统一 memory_search、operation_context、
     backup_links 与 operation FTS；异步 job、长期保留/冷归档与操作级
     checkpoint 后续也已落地（B-438..B-444）。向量检索继续暂缓。
+  - 四层记忆/CPU cache/NPU/ROCm 调研（2026-12-19，待决策）：见
+    `docs/JING-RESEARCH.md` §7。结论：L1 上下文、L2 进程内热工作集、
+    L3 RAM/mmap、L4 持久日志可行；CPU L1/L2/L3 cache 是透明硬件层，
+    不可当作可分配/可寻址/持久化的第二层；NPU/ROCm 是计算加速器不是
+    存储层。GPU 已可用（RX 9070 XT 16 GiB，torch/HIP 可枚举）；
+    NPU 只有 `intel_vpu` 驱动/设备节点，OpenVINO/NPU 用户态未装。
+    不要为了加速器先引入向量索引；先做可观测的 L2/L3 缓存 prototype。
   - 记忆定位（2026-12-18）：日志、操作账本、备份、artifact、jobs 和
     journal 引用是景本体的拓展/机器记忆，只为回顾、恢复和溯源；这是
     存储安全（完整性、可恢复、删除可审计），不是信息泄露安全。项目

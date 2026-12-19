@@ -1420,3 +1420,107 @@ exec_pid             local/remote pid
 构成法律意见。
 
 ---
+
+## 7. 四层记忆、CPU cache 与 NPU/ROCm 调研（2026-12-19，待决策）
+
+> 本节是架构调研，不改变 B-440（向量检索暂缓）、B-448 的维护边界或
+> B-436 的记忆定位。以下为建议方向，不是已批准实现。
+
+### 7.1 本机事实
+
+- CPU：Intel Core Ultra 7 270K Plus，24 线程，单 NUMA 节点；
+  L1d 768 KiB、L1i 1.3 MiB、L2 40 MiB（12 个实例）、L3 36 MiB。
+- RAM：30 GiB（当前可用约 21 GiB），15 GiB swap。
+- GPU：AMD Radeon RX 9070 XT（Navi 48 / gfx1201，16 GiB VRAM，
+  64 CU）；本机 ROCm 栈可用，`torch 2.15.0 + HIP 7.17.0` 能枚举该卡。
+- NPU：Intel Arrow Lake NPU（PCI `8086:ad1d`），内核 `intel_vpu` 已加载，
+  `/dev/accel/accel0` 存在，用户属于 render 组；但 OpenVINO / NPU
+  用户态插件与 compiler 尚未安装（发行版仓库有对应包）。
+- 景当前数据库约 80 MiB；其中 `events_fts_data` 50.4 MiB、
+  `events_fts_content` 22.4 MiB、`events` 17.5 MiB；冷归档 88 KiB。
+- 当前 Agent 上下文预算为 240000 字符，保留最近 60000 字符做压缩；
+  记忆检索以 SQLite FTS5 和结构化来源链为主，向量检索暂缓。
+
+### 7.2 结论
+
+**四层作为逻辑缓存/工作集层次可行；但不能把 CPU L1/L2/L3 cache
+当作可分配、可寻址、可持久化的“第二层存储”。**
+
+1. 把 L1 定义为模型上下文窗口可行：它是模型的临时工作集，受 token
+   预算和 compaction 约束，不是权威存储；上下文为空/模型换后端时
+   必须能从下层重建。对远端 DeepSeek API，KV cache 在服务端，景
+   看不到也不能直接换出；只有未来本地推理时 KV cache 才归本机管理。
+2. CPU 的高速缓存由硬件透明管理，保存的是主存中某些缓存行的副本；
+   程序不能把数据“直接存进 L2/L3”，也不能指定驻留、驱逐或保证命中。
+   它随上下文切换、核迁移和其他进程的竞争而失效，掉电即失；没有
+   CPU cache 层的 API。可做的是让工作集布局对 cache 友好，让硬件
+   自动命中。`mlock` 锁的是物理内存页，不是 CPU cache。
+3. RAM 作为第三层可行，并且已经存在：OS page cache、SQLite page
+   cache、进程内历史都在 RAM；需要的是显式预算、淘汰和失效规则。
+   30 GiB 内存足以容纳当前 80 MiB 数据库，L3 36 MiB 则装不下完整
+   FTS 索引（50.4 MiB），不应把完整索引硬塞进 cache 层。
+4. 日志/账本/artifact/归档/备份作为 L4 可行且必须是唯一权威来源；
+   L1–L3 都是派生缓存，写入先落 L4，再使上层失效。
+5. NPU/ROCm 不是存储层。它们是计算加速器；NPU 有独立的片上执行
+   内存，GPU 有独立 VRAM 和 L2，但不能替代系统记忆的持久化或一致性
+   层级。GPU VRAM 可以作为可选的向量/embedding 计算缓存，但不是
+   通用记忆层，且必须能回退到 CPU。
+
+### 7.3 推荐的落地分层
+
+建议把“四层”定义成下面这套**可管理的逻辑层次**；CPU cache 仍然在
+最下面自动工作，不作为单独的软件层：
+
+| 层 | 含义 | 介质/归属 | 生命周期与规则 |
+|---|---|---|---|
+| L1 | 模型上下文/工作集 | 远端模型或本地模型（KV cache） | token 预算；压缩/摘要；不持久；按需从 L2–L4 组装 |
+| L2 | 进程内热工作集（cache-aware hot cache） | 进程地址空间（底层仍是 RAM，由 CPU cache 自动加速） | 小容量（建议从 8–32 MiB 量级开始）；LRU/会话范围；不持久；写后失效 |
+| L3 | RAM 缓存/映射视图 | OS/SQLite page cache、只读 mmap、FTS/向量视图 | 256 MiB–2 GiB 预算；可重建；按数据库 generation 失效；不持久 |
+| L4 | 持久存储 | SQLite WAL + FTS5 + artifact/blob + 冷归档 + 备份 | 唯一权威来源；WAL 提交后写穿/失效上层；可审计、可恢复 |
+
+CPU 的 L1/L2/L3 hardware cache 位于 L2/L3 之下，自动服务所有访问。
+它可以因局部性被利用，但不能作为可编程存储层；有需要时用
+`perf stat` 观察 cache miss，用紧凑数组、按 64 字节对齐、减少指针
+追逐和 JSON 拷贝来改善热路径，而不是伪造“cache API”。
+
+### 7.4 NPU 与 ROCm 的定位
+
+- **ROCm/GPU**：本机可以直接做 HIP/PyTorch 计算，16 GiB VRAM 可承载
+  embedding、rerank、OCR 加速或本地小模型；适合把语义索引的**计算**
+  卸载到 GPU，索引本身仍应作为 L4 的可重建派生数据。GPU 显存可以是
+  语义检索的 L2.5 缓存，但不是通用记忆层；必须有无 GPU 的 CPU 回退。
+- **NPU**：当前只有内核驱动和设备节点，用户态栈尚未安装。可走
+  OpenVINO + NPU plugin 的路线，适合始终在线的低功耗小模型/后台
+  任务；它不是 FTS/账本/备份的加速器，也不能替代 RAM 或持久存储。
+  需要先安装并验证 OpenVINO/NPU 插件后，才谈接入。
+- **当前不建议**把 NPU 或 ROCm 作为 L1–L4 的正确性依赖，也不建议
+  为了“用了加速器”而引入向量索引；先用显式 L2/L3 缓存和可测量的
+  命中率证明瓶颈，再决定是否值得做语义检索/GPU。
+
+### 7.5 下一步 prototype
+
+1. 给 `memory_search` 加只读观测：结果数、耗时、缓存命中/失效原因、
+   是否走 SQLite page cache；不改变返回结构。
+2. 做一个小容量 L2 hot cache（当前会话事件摘要、最近查询的 top-k
+   引用），只缓存引用和摘要，不缓存权威正文；用 generation/rowid
+   失效；验证 SQLite 写入后不会读到旧值。
+3. 调整并测量 L3 的 SQLite `mmap_size`/`cache_size`；不要把完整 FTS
+   强行塞进 36 MiB L3 cache。
+4. 若上述仍不能解决语义召回，再评估 embedding：L4 存向量与来源，
+   L3 存索引，ROCm 只负责批量编码/查询编码；NPU 作为可选低功耗
+   后端。保持 B-440 的来源链优先原则。
+
+### 7.6 来源
+
+- MemGPT（context window / external storage 两级虚拟上下文）：
+  <https://ar5iv.labs.arxiv.org/html/2310.08560>
+- MemoryOS（short-term / mid-term / long-term + 分层更新）：
+  <https://arxiv.org/abs/2506.06326>
+- CPU cache 由硬件透明管理、不能直接寻址：
+  <https://cs.colostate.edu/~cs250/lectures/CS250-L10-Memory-PartD.pdf>
+  与 AMD 程序员手册（cache 是主存中部分数据的副本）：
+  <https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/programmer-references/24593.pdf>
+- ROCm 官方兼容矩阵（RX 9070 XT / gfx1201）：
+  <https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html>
+- Intel Linux NPU driver（Arrow Lake、`intel_vpu`、OpenVINO NPU 插件）：
+  <https://github.com/intel/linux-npu-driver/blob/main/docs/overview.md>
