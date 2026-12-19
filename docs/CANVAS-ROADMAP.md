@@ -32,7 +32,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow；normal/add/multiply/screen + destination-over/out、source-atop、xor（B-591） | source-in/out、destination-in/atop、copy 等需清理源外目标的算子；重复 pattern 独立 transform；stop 插值仍按引擎预乘语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material | 无独立 layer tree；符合不引入布局/控件树的边界 |
 | Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 标志（B-590） | 重复图案已支持显式 tile 矩形 + Image wrap；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform、repeat-x/y |
-| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret | BuiltLayout 缓存、文本轮廓 Path、更多装饰/遮罩的复用 |
+| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/underline/strikethrough/overline（B-592） | BuiltLayout 缓存、文本轮廓 Path、更多装饰/遮罩的复用与逐字体装饰线表 |
 | Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | 无 ImGui 式任意用户 draw callback；以 Material/Layer 为受控扩展入口 |
 | World | Canvas 状态/对象与 Agency 投影 | 旧式立即 draw* 与 Agency 对象身份的自动关联尚未完成 |
 | 性能 | GPU fill mask、内容键缓存、LRU、微基准 | 真正新几何的掩码仍同步生成；缺真实窗口帧级基准 |
@@ -102,7 +102,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - 本轮未包含 per-corner 圆角、旋转椭圆参数或椭圆弧部分；可用
   `arc_to` 与 Canvas 变换组合，等真实需求再决定是否扩展签名。
 
-### P3：合成、图像与文字（图像 tile 与第一批组合模式已完成，B-590/B-591；其余待做）
+### P3：合成、图像与文字（图像 tile、第一批组合模式与文本装饰已完成，B-590/B-591/B-592；其余待做）
 
 - Image Paint 已通过 `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`（C++
   `Paint::set_image_tile()`）支持 tile：忽略 image 矩形裁剪，按 Image 的
@@ -116,7 +116,11 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   Layer 使用相同 8 个值；
 - 尚未完成：source-in/source-out/destination-in/destination-atop/copy 等需要
   清理源区域外目标的算子；CanvasPattern 式独立 transform 与 repeat-x/y；
-- Text 的 BuiltLayout 缓存、文本轮廓 Path、装饰/遮罩复用同一 shaping/字体资源；
+- Text run 视觉样式已补齐 bold/underline/strikethrough/overline（B-592）；
+  装饰线位置用近似度量（underline=descent*0.45、strike=size*6/21、
+  overline=ascent），不影响测量/命中/选区/光标；
+- 尚未完成：Text 的 BuiltLayout 缓存、文本轮廓 Path、逐字体装饰线表、
+  装饰颜色/厚度等扩展；
 - 旧式 draw* 与 World/Agency 对象身份的关联，必须在所有者声明的范围内做，
   不推断私有状态。
 
@@ -147,4 +151,10 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   （startAngle 0 从 +x 轴起；shader 用 atan(y,x) 求角并转为 [0,1) 参数；
   对应 B-588 的 path-local atan 方案与方向测试）；
 - [HTML Canvas 2D `setLineDash` 与 line dash offset](https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-setlinedash)
-  （奇数 dash 列表规范化、subpath 级 dashing 语义）。
+  （奇数 dash 列表规范化、subpath 级 dashing 语义）；
+- [CSS Text Decoration Level 3](https://drafts.csswg.org/css-text-decor-3/#line-decoration)
+  （line-through 位置由 UA 决定，可参考字体度量；B-592 因此把装饰线定位标为
+  近似而非逐字体精确值）；
+- [Android Skia Canvas 装饰常量](https://android.googlesource.com/platform/frameworks/base.git/+/c57fc4787f5aadb129686e904b86d343c8ae3541/libs/hwui/Canvas.cpp#1)
+  （strike-through 偏移使用 -6/21 em；B-592 的 strikethrough 位置采用同一
+  常见常量）。

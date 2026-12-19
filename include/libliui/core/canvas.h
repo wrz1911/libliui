@@ -79,6 +79,8 @@ typedef struct libliui_core_matrix {
 
 #define LIBLIUI_TEXT_STYLE_BOLD (1u << 0)
 #define LIBLIUI_TEXT_STYLE_UNDERLINE (1u << 1)
+#define LIBLIUI_TEXT_STYLE_STRIKETHROUGH (1u << 2)
+#define LIBLIUI_TEXT_STYLE_OVERLINE (1u << 3)
 
 /*
  * Optional soft shadow. color.a is the density, offset is in logical pixels,

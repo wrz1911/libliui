@@ -235,6 +235,24 @@ libliui::core::fill_path_paint(canvas, path, paint);
 - C ABI 直接设置 `paint.flags |= LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`；旧
   Texture 的采样器是 clamp，因此使用旧 Texture 时 tile 表现为边缘延伸。
 
+### 4.5 文本装饰
+
+C++ `TextStyle` 和 C `libliui_text_style.flags` 支持额外两种装饰：
+
+```cpp
+libliui::core::TextStyle style{.size = 20.0f, .color = {1.0f, 1.0f, 1.0f, 1.0f}};
+style.strikethrough = true;
+style.overline = true;
+auto text = libliui::core::Text::create("decorated", style, 320.0f);
+```
+
+C ABI 使用 `LIBLIUI_TEXT_STYLE_STRIKETHROUGH` 和
+`LIBLIUI_TEXT_STYLE_OVERLINE`，与已有的 `LIBLIUI_TEXT_STYLE_BOLD`、
+`LIBLIUI_TEXT_STYLE_UNDERLINE` 组合。装饰线属于视觉样式：不改变
+measure/hit-test/selection/caret，也不扩展布局高度。当前位置为近似值：
+underline 在 baseline 下方 `0.45*descent`，strikethrough 在 baseline 上方
+`size*6/21`，overline 在 baseline 上方 `ascent`；没有逐字体装饰线表。
+
 ## 5. Paint flags
 
 C++ `Paint` 用类型化字段和 setter 表达 blend/filter：

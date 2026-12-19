@@ -310,3 +310,17 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - `core.canvas_core_offscreen` 覆盖四种 Paint 组合模式和
   destination-over Layer；`core.path` 覆盖高位 blend flag 编码；
   `core.abi_symbols` 不变。
+
+
+## 19. 冻结后兼容追加：文本装饰 flags（B-592）
+
+- `canvas.h` 追加宏 `LIBLIUI_TEXT_STYLE_STRIKETHROUGH`（bit 2）和
+  `LIBLIUI_TEXT_STYLE_OVERLINE`（bit 3）；不新增符号、不改变
+  `libliui_text_style`/`libliui_core_text_run` 布局；原有未知位拒绝规则保留；
+- C++26 `TextStyle` 追加 `strikethrough`/`overline` 源码级字段，C++ 到 C
+  flags 的映射同步更新；`libliui_core_text` 与 text-runs 的验证接受新位；
+- 公共 C 头仍为 124、头快照 13 份、共享 target 32；`core.abi_headers`
+  快照新增两个宏；`core.abi_symbols` 不变；
+- `core.canvas_core_offscreen` 覆盖 legacy 文本与 Text 对象的
+  underline/strikethrough/overline 像素；`core.text_object`/`core.path`
+  与 `core.canvas_wayland` 覆盖 flags 接受与 C++ 映射。

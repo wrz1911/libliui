@@ -72,6 +72,10 @@ int text_layout_failures() {
     const libliui_text_style underline =
         style(14.0f, libliui_color{0.4f, 0.8f, 1.0f, 1.0f},
               LIBLIUI_TEXT_STYLE_UNDERLINE);
+    const libliui_text_style decorated =
+        style(16.0f, libliui_color{1.0f, 0.5f, 0.2f, 1.0f},
+              LIBLIUI_TEXT_STYLE_STRIKETHROUGH |
+                  LIBLIUI_TEXT_STYLE_OVERLINE);
 
     libliui_core_text_run simple[] = {
         run("Hello ", body, 11),
@@ -85,6 +89,17 @@ int text_layout_failures() {
     check(layout.width > 0.0f && layout.height > 0.0f,
           "simple has extent");
     check(layout.line_count == 1, "simple is one line");
+
+    libliui_core_text_run decorated_run[] = {
+        run("decorated text", decorated, 41),
+    };
+    libliui_core_text_layout decorated_layout{};
+    decorated_layout.struct_size = sizeof(decorated_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, decorated_run, 1, 400.0f, &decorated_layout) ==
+              LIBLIUI_RESULT_OK &&
+              decorated_layout.width > 0.0f,
+          "measure accepts strikethrough and overline styles");
 
     libliui_core_text_run wrapped[] = {
         run("one two three four five six seven eight", body, 3),

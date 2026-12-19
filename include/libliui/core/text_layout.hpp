@@ -50,7 +50,11 @@ inline libliui_text_style public_text_style(const TextStyle &style) {
     libliui_text_style result{};
     result.struct_size = sizeof(result);
     result.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
-                   (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u);
+                   (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
+                   (style.strikethrough
+                        ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
+                        : 0u) |
+                   (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
     result.size = style.size;
     result.color =
         libliui_color{style.color.r, style.color.g, style.color.b,

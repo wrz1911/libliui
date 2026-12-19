@@ -35,6 +35,8 @@ header libliui/core/application.h
   function libliui_core_application_stop : libliui_result (libliui_core_application *)
 header libliui/core/canvas.h
   macro LIBLIUI_TEXT_STYLE_BOLD = (1u << 0)
+  macro LIBLIUI_TEXT_STYLE_OVERLINE = (1u << 3)
+  macro LIBLIUI_TEXT_STYLE_STRIKETHROUGH = (1u << 2)
   macro LIBLIUI_TEXT_STYLE_UNDERLINE = (1u << 1)
   enum libliui_core_color_space underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_COLOR_SPACE_SRGB = 0

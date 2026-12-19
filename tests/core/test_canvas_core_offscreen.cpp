@@ -2770,6 +2770,117 @@ int main() {
             libliui_core_text_destroy(text_object);
         }
 
+        {
+            libliui_text_style decorated{};
+            decorated.struct_size = sizeof(decorated);
+            decorated.flags =
+                LIBLIUI_TEXT_STYLE_UNDERLINE |
+                LIBLIUI_TEXT_STYLE_STRIKETHROUGH |
+                LIBLIUI_TEXT_STYLE_OVERLINE;
+            decorated.size = 48.0f;
+            decorated.color = libliui_color{1.0f, 0.0f, 0.0f, 1.0f};
+            libliui_core_text_metrics decorated_metrics{};
+            decorated_metrics.struct_size = sizeof(decorated_metrics);
+            check(libliui_core_canvas_text_metrics(
+                      &helper, &decorated, &decorated_metrics) ==
+                          LIBLIUI_RESULT_OK &&
+                      decorated_metrics.ascent > 0.0f,
+                  "decorated text metrics are available");
+            float decorated_width = 0.0f;
+            check(libliui_core_canvas_measure_text(
+                      &helper, " ", 1, &decorated, &decorated_width) ==
+                          LIBLIUI_RESULT_OK &&
+                      decorated_width > 0.0f,
+                  "decorated whitespace has an advance");
+            const auto decorated_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_draw_text(
+                              &canvas, 20.0f, 80.0f, " ", 1, &decorated) ==
+                              LIBLIUI_RESULT_OK,
+                          "decorated legacy text draw succeeds");
+                });
+            auto has_decoration_pixel = [&](float expected_y) {
+                const int x =
+                    20 + static_cast<int>(decorated_width * 0.5f);
+                const int center = static_cast<int>(std::lround(expected_y));
+                for (int y = center - 2; y <= center + 2; ++y) {
+                    const auto pixel = pixel_at(decorated_image, x, y);
+                    if (pixel.a >= 40 && pixel.r > pixel.g + 40 &&
+                        pixel.r > pixel.b + 40) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            check(has_decoration_pixel(
+                      80.0f + decorated_metrics.descent * 0.45f),
+                  "underline decoration is drawn below the baseline");
+            check(has_decoration_pixel(
+                      80.0f - decorated.size * (6.0f / 21.0f)),
+                  "strikethrough decoration is drawn through the text");
+            check(has_decoration_pixel(
+                      80.0f - decorated_metrics.ascent),
+                  "overline decoration is drawn above the ascent");
+
+            libliui_core_text_run decorated_run{};
+            decorated_run.struct_size = sizeof(decorated_run);
+            decorated_run.utf8 = " ";
+            decorated_run.utf8_length = 1;
+            decorated_run.style = decorated;
+            decorated_run.tag = 9;
+            libliui_core_text *decorated_text_object = nullptr;
+            check(libliui_core_text_create(
+                      &decorated_run, 1, 200.0f,
+                      &decorated_text_object) == LIBLIUI_RESULT_OK &&
+                      decorated_text_object != nullptr,
+                  "decorated text object can be created");
+            if (decorated_text_object != nullptr) {
+                libliui_core_text_layout decorated_text_layout{};
+                decorated_text_layout.struct_size =
+                    sizeof(decorated_text_layout);
+                check(libliui_core_text_measure(
+                          decorated_text_object, &helper,
+                          &decorated_text_layout) == LIBLIUI_RESULT_OK &&
+                          decorated_text_layout.width > 0.0f,
+                      "decorated text object measures");
+                const auto decorated_text_image =
+                    render([&](libliui_core_canvas &canvas) {
+                        libliui_core_text_layout drawn{};
+                        drawn.struct_size = sizeof(drawn);
+                        check(libliui_core_text_draw(
+                                  decorated_text_object, &canvas, 20.0f,
+                                  20.0f, &drawn) == LIBLIUI_RESULT_OK,
+                              "decorated text object draw succeeds");
+                    });
+                auto has_text_decoration_pixel = [&](float expected_y) {
+                    const int x =
+                        20 + static_cast<int>(
+                                 decorated_text_layout.width * 0.5f);
+                    const int center =
+                        static_cast<int>(std::lround(expected_y));
+                    for (int y = center - 2; y <= center + 2; ++y) {
+                        const auto pixel =
+                            pixel_at(decorated_text_image, x, y);
+                        if (pixel.a >= 40 && pixel.r > pixel.g + 40 &&
+                            pixel.r > pixel.b + 40) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                const float baseline = 20.0f + decorated_metrics.ascent;
+                check(has_text_decoration_pixel(
+                          baseline + decorated_metrics.descent * 0.45f) &&
+                          has_text_decoration_pixel(
+                              baseline -
+                              decorated.size * (6.0f / 21.0f)) &&
+                          has_text_decoration_pixel(
+                              baseline - decorated_metrics.ascent),
+                      "text object draws underline, strikethrough and overline");
+                libliui_core_text_destroy(decorated_text_object);
+            }
+        }
+
         auto render_color = [&](libliui::gfx::OutputColorSpace space,
                                 libliui_color color,
                                 bool working_linear = false) {

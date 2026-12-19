@@ -62,6 +62,8 @@ struct TextStyle {
     Color color;
     bool bold = false;
     bool underline = false;
+    bool strikethrough = false;
+    bool overline = false;
     Shadow shadow;
 };
 
@@ -472,7 +474,11 @@ public:
         libliui_text_style c_style{};
         c_style.struct_size = sizeof(c_style);
         c_style.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
-                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u);
+                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
+                        (style.strikethrough
+                             ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
+                             : 0u) |
+                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
         c_style.size = style.size;
         c_style.color = libliui_color{style.color.r, style.color.g, style.color.b, style.color.a};
         if (style.shadow.color.a > 0.0f) {
@@ -496,7 +502,11 @@ public:
         libliui_text_style c_style{};
         c_style.struct_size = sizeof(c_style);
         c_style.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
-                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u);
+                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
+                        (style.strikethrough
+                             ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
+                             : 0u) |
+                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
         c_style.size = style.size;
         c_style.color = libliui_color{style.color.r, style.color.g, style.color.b, style.color.a};
         float width = 0.0f;
@@ -520,7 +530,11 @@ public:
         libliui_text_style c_style{};
         c_style.struct_size = sizeof(c_style);
         c_style.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
-                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u);
+                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
+                        (style.strikethrough
+                             ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
+                             : 0u) |
+                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
         c_style.size = style.size;
         c_style.color =
             libliui_color{style.color.r, style.color.g, style.color.b,

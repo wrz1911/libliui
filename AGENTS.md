@@ -925,3 +925,11 @@
   不能用逐图元固定混合正确表达，留待全画布层/状态化合成。研究口径：
   Canvas Composite/Porter-Duff 公式与 Impeller 的预乘颜色内建 blend 说明
   （链接见 `docs/CANVAS-ROADMAP.md` §5）。
+- 文本装饰（B-592）：`libliui_text_style.flags` 增加
+  `STRIKETHROUGH`/`OVERLINE`，C++ `TextStyle` 增加同名 bool；
+  `Painter::text_decorations` 统一绘制 underline/strikethrough/overline，
+  legacy draw_text 与 Text-runs 共用；装饰只影响绘制，不改变测量/命中/
+  选区/光标。位置是近似度量（underline=descent*0.45、
+  strike=size*6/21、overline=ascent），不是逐字体装饰线表；研究口径见
+  CSS Text Decoration 与 Android Skia 常量（ROADMAP §5）。无新增符号或
+  公共头，头快照新增两个 flag 宏。

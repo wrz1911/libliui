@@ -940,6 +940,32 @@ namespace libliui::ui {
         return text_shaped(x, baseline, s, shaper_.shape(s, style.features, style.face), style, max_width);
     }
 
+    void Painter::text_decorations(float x0, float x1, float baseline,
+                                   const TextStyle &style, bool underline,
+                                   bool strikethrough, bool overline) {
+        if (x0 == x1 || (!underline && !strikethrough && !overline)) {
+            return;
+        }
+        const float left = std::min(x0, x1);
+        const float width = std::abs(x1 - x0);
+        const float thickness =
+            std::max(1.0f, 1.0f / std::max(1.0f, scale_));
+        const auto line = [&](float y) {
+            rect({left, y, width, thickness}, style.color);
+        };
+        if (underline) {
+            line(baseline + descent(style.size) * 0.45f);
+        }
+        if (strikethrough) {
+            // The 6/21 em offset matches common single-line strike-through
+            // placement; decoration positions are UA-defined.
+            line(baseline - style.size * (6.0f / 21.0f));
+        }
+        if (overline) {
+            line(baseline - ascent(style.size));
+        }
+    }
+
     float Painter::text_in_shaped(Rect r, std::string_view s, const text::Shaped &shaped, const TextStyle &style, Align align) {
         float x = r.x;
         float max_w = r.w;

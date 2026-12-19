@@ -46,7 +46,9 @@
 - Text v0：`libliui_core_text_*` / C++ `Text` 是不依赖 Canvas 的不可变段落对象，
   创建时复制 runs、样式、tag 与 max_width；measure/draw/hit_test/position/
   selection 委托现有 text-runs 内核。布局和 shaping 仍由调用时的 Canvas 字体/
-  shaping 环境决定；当前尚未缓存字形或 BuiltLayout；
+  shaping 环境决定；当前尚未缓存字形或 BuiltLayout；run 视觉样式支持
+  bold、underline、strikethrough、overline（B-592），装饰只影响绘制，不改变
+  布局、命中、选区或光标；
 - 路径描边：`libliui_core_canvas_stroke_path` / C++26 `stroke_path` 以及
   styled `stroke_path_style`；支持 butt/round/square cap、miter/round/bevel
   join、miter limit、虚线模式与 dash offset（B-586：`dashes`/`dash_count`/
@@ -352,7 +354,11 @@ Layer 不是“控件容器”，也不引入树形布局语义。需要保留�
 - 文本内容、选区、光标、IME、可编辑性属于 World/Agency；
 - 同一份文本状态不能为视觉和语义各存一份；
 - Canvas 至少需要 shaped run、测量、字形绘制、阴影与超采样；
-- 后续文本轮廓 Path、富文本 run、装饰/遮罩必须复用同一 shaping 与字体
+- 当前 run 样式支持 bold、underline、strikethrough、overline；装饰线位置是
+  近似值（underline 依据 descent，strikethrough 用 6/21 em，overline 依据
+  ascent），没有逐字体装饰线表；装饰只影响绘制，不参与测量、命中、选区或
+  光标；
+- 后续文本轮廓 Path、富文本 run、更多装饰/遮罩必须复用同一 shaping 与字体
   资源。
 
 ## 8. Material：可扩展 GPU 绘制

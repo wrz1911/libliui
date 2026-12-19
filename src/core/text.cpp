@@ -15,7 +15,8 @@
 namespace {
 
 constexpr std::uint32_t known_style_flags =
-    LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE;
+    LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE |
+    LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE;
 
 struct StoredRun {
     std::string text;

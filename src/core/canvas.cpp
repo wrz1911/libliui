@@ -45,7 +45,8 @@ bool valid_shadow(const libliui_shadow *shadow) noexcept {
 
 bool valid_text_style(const libliui_text_style *style) noexcept {
     constexpr std::uint32_t known_flags =
-        LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE;
+        LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE |
+        LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE;
     return style != nullptr && style->struct_size >= sizeof(*style) &&
            (style->flags & ~known_flags) == 0 &&
            std::isfinite(style->size) && style->size > 0.0f &&
@@ -228,14 +229,12 @@ libliui_result draw_text_impl(libliui_core_canvas *canvas, float x,
                             : std::string_view(utf8, utf8_length);
         const float width =
             canvas->painter->text(x, baseline, text, text_style);
-        if ((style->flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0 &&
-            width > 0.0f && !text.empty()) {
-            const float thickness =
-                std::max(1.0f, 1.0f / std::max(1.0f, canvas->painter->scale()));
-            canvas->painter->rect(
-                {x, baseline + canvas->painter->descent(style->size) * 0.45f,
-                 width, thickness},
-                text_style.color);
+        if (width > 0.0f && !text.empty()) {
+            canvas->painter->text_decorations(
+                x, x + width, baseline, text_style,
+                (style->flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0,
+                (style->flags & LIBLIUI_TEXT_STYLE_STRIKETHROUGH) != 0,
+                (style->flags & LIBLIUI_TEXT_STYLE_OVERLINE) != 0);
         }
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {

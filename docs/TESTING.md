@@ -3610,3 +3610,19 @@ ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.path|core\.abi_he
 - Layer 覆盖 destination-over 设置和合成；
 - `core.path` 覆盖高位 blend flag 的 `c_flags()` 编码；`core.abi_headers`
   快照包含新枚举值和宏，公共符号基线不变。
+
+
+## 162. 文本装饰 flags（B-592，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.text_object|core\.cpp_application|core\.canvas_wayland|core\.abi_headers)$' --output-on-failure
+```
+
+- `libliui_text_style.flags` 接受 strikethrough/overline 新位，未知位仍拒绝；
+  C++ `TextStyle` 同步映射；
+- `core.canvas_core_offscreen` 用空白文本的红色三条线验证 legacy
+  draw_text 与 Text 对象在 underline、strikethrough、overline 位置的像素；
+- `core.text_object` 覆盖 C ABI 与 C++ Text 创建接受装饰 flags；
+- `core.cpp_application` 覆盖 text-runs 测量接受装饰样式；
+- `core.canvas_wayland` 覆盖 C++ `Canvas::measure_text`/`draw_text` 的装饰
+  样式映射；`core.abi_headers` 快照包含两个新宏，符号基线不变。

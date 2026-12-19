@@ -33,6 +33,8 @@ using libliui::ui::TextStyle;
 struct RunStyle {
     TextStyle style;
     bool underline = false;
+    bool strikethrough = false;
+    bool overline = false;
     std::uint32_t tag = 0;
 };
 
@@ -77,7 +79,8 @@ struct BuiltLayout {
 };
 
 constexpr std::uint32_t known_style_flags =
-    LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE;
+    LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE |
+    LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE;
 
 bool valid_color(libliui_color color) noexcept {
     return std::isfinite(color.r) && std::isfinite(color.g) &&
@@ -101,6 +104,9 @@ RunStyle make_style(const libliui_core_text_run &run) {
                                 : 0;
     result.style.face = libliui::text::no_face;
     result.underline = (run.style.flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0;
+    result.strikethrough =
+        (run.style.flags & LIBLIUI_TEXT_STYLE_STRIKETHROUGH) != 0;
+    result.overline = (run.style.flags & LIBLIUI_TEXT_STYLE_OVERLINE) != 0;
     result.tag = run.tag;
     return result;
 }
@@ -810,6 +816,10 @@ libliui_core_canvas_draw_text_runs(libliui_core_canvas *canvas, float x,
                             next_span->style.tag != span->style.tag ||
                             next_span->style.underline !=
                                 span->style.underline ||
+                            next_span->style.strikethrough !=
+                                span->style.strikethrough ||
+                            next_span->style.overline !=
+                                span->style.overline ||
                             next_span->style.style.color.r !=
                                 span->style.style.color.r ||
                             next_span->style.style.color.g !=
@@ -827,7 +837,9 @@ libliui_core_canvas_draw_text_runs(libliui_core_canvas *canvas, float x,
                     canvas->painter->glyphs_range(
                         group.shaped, first, last - first, group_x, baseline,
                         style);
-                    if (span->style.underline) {
+                    if (span->style.underline ||
+                        span->style.strikethrough ||
+                        span->style.overline) {
                         const float x0 =
                             group_x + group.shaped.glyphs[first].x * style.size;
                         const float x1 =
@@ -836,15 +848,10 @@ libliui_core_canvas_draw_text_runs(libliui_core_canvas *canvas, float x,
                                  ? group.shaped.glyphs[last].x
                                  : group.shaped.width) *
                                 style.size;
-                        const float thickness = std::max(
-                            1.0f,
-                            1.0f / std::max(1.0f, canvas->painter->scale()));
-                        canvas->painter->rect(
-                            {std::min(x0, x1),
-                             baseline +
-                                 canvas->painter->descent(style.size) * 0.45f,
-                             std::abs(x1 - x0), thickness},
-                            style.color);
+                        canvas->painter->text_decorations(
+                            x0, x1, baseline, style, span->style.underline,
+                            span->style.strikethrough,
+                            span->style.overline);
                     }
                     first = last;
                 }

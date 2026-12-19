@@ -50,6 +50,7 @@ struct Results {
     bool texture_shadow = false;
     bool text_shadow = false;
     bool text_oversample = false;
+    bool text_decorations = false;
     bool path_fill = false;
     bool path_stroke = false;
     bool styled_stroke = false;
@@ -440,6 +441,13 @@ int main(int argc, char **argv) {
         results.text_shadow =
             canvas.draw_text(20.0f, 270.0f, "shadow", shadow_style)
                 .has_value();
+        TextStyle decorated_style{.size = 16.0f, .color = color};
+        decorated_style.strikethrough = true;
+        decorated_style.overline = true;
+        results.text_decorations =
+            canvas.measure_text("decor", decorated_style).has_value() &&
+            canvas.draw_text(180.0f, 270.0f, "decor", decorated_style)
+                .has_value();
     };
 
     auto window = Window::create(
@@ -509,6 +517,7 @@ int main(int argc, char **argv) {
     CHECK(results.texture_shadow);
     CHECK(results.text_shadow);
     CHECK(results.text_oversample);
+    CHECK(results.text_decorations);
     CHECK(results.path_fill);
     CHECK(results.path_stroke);
     CHECK(results.styled_stroke);

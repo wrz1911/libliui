@@ -76,6 +76,17 @@ int main() {
     check(libliui_core_text_create(&bad_style, 1, 120.0f, &invalid) ==
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "Text rejects unknown style flags");
+    auto decorated_run = run;
+    decorated_run.style.flags = LIBLIUI_TEXT_STYLE_STRIKETHROUGH |
+                                LIBLIUI_TEXT_STYLE_OVERLINE;
+    libliui_core_text *decorated_text = nullptr;
+    check(libliui_core_text_create(&decorated_run, 1, 120.0f,
+                                   &decorated_text) == LIBLIUI_RESULT_OK &&
+              decorated_text != nullptr,
+          "Text accepts strikethrough and overline style flags");
+    if (decorated_text != nullptr) {
+        libliui_core_text_destroy(decorated_text);
+    }
 
     auto cpp_text =
         libliui::core::Text::create(std::string_view("Hello"),
@@ -89,6 +100,14 @@ int main() {
         check(cpp_text->utf8() == "Hello",
               "C++ Text wrapper exposes UTF-8 content");
     }
+    libliui::core::TextStyle decorated_style{};
+    decorated_style.size = 16.0f;
+    decorated_style.strikethrough = true;
+    decorated_style.overline = true;
+    auto cpp_decorated = libliui::core::Text::create(
+        std::string_view("Hello"), decorated_style, 120.0f);
+    check(cpp_decorated.has_value(),
+          "C++ Text wrapper maps decoration style bits");
     if (failures != 0) {
         return 1;
     }
