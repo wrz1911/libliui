@@ -38,7 +38,8 @@ class Handler(BaseHTTPRequestHandler):
             )
             self.wfile.flush()
 
-        emit({"choices": [{"delta": {"reasoning_content": "先分析一下请求。"}}]})
+        long_reasoning = "先分析一下请求。" + "细节" * 7000 + "推理结束。"
+        emit({"choices": [{"delta": {"reasoning_content": long_reasoning}}]})
         time.sleep(0.05)
         emit({"choices": [{"delta": {"content": "流式"}}]})
         time.sleep(0.05)
@@ -117,8 +118,20 @@ def main() -> int:
         process is None
         or process[0] != "思考过程"
         or "先分析一下请求。" not in process[1]
+        or "推理结束。" not in process[1]
     ):
         print(f"unexpected persisted process entry: {process!r}", file=sys.stderr)
+        return 1
+    process_bytes = len(process[1].encode("utf-8"))
+    if (
+        process_bytes <= 16384
+        or "已截断" in process[1]
+        or "[artifact" in process[1]
+    ):
+        print(
+            f"process entry was truncated ({process_bytes} bytes)",
+            file=sys.stderr,
+        )
         return 1
     return 0
 

@@ -77,8 +77,8 @@ struct AgentSettings {
     std::uint32_t shell_observe_ms = 400;
     std::uint32_t shell_poll_wait_ms = 500;
     std::string tools_dir;
-    std::size_t context_char_budget = 240000;
-    std::size_t compaction_keep_recent_chars = 60000;
+    std::size_t context_byte_budget = 3000000;
+    std::size_t compaction_keep_recent_bytes = 400000;
     bool compaction_enabled = true;
     std::function<std::expected<std::string, std::string>(
         const nlohmann::json &)>
@@ -432,6 +432,7 @@ private:
     mutable std::mutex queue_mutex_;
     std::deque<std::string> queued_messages_;
     nlohmann::json history_ = nlohmann::json::array();
+    std::uint64_t last_prompt_tokens_ = 0;
     std::atomic_bool cancelled_{false};
     std::atomic_bool abort_requested_{false};
     std::mutex jobs_mutex_;

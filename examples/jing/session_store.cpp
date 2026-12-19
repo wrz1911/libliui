@@ -4134,7 +4134,8 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
         current_title_ = session_title_from(entry.text);
     }
     std::string search_text = entry.text;
-    if (entry.text.size() > inline_text_limit) {
+    if (entry.text.size() > inline_text_limit &&
+        kind != Entry::Kind::process) {
         auto artifact = put_artifact(entry.text);
         if (artifact) {
             entry.artifact_id = artifact->id;

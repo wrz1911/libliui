@@ -102,6 +102,16 @@ int main() {
     settings.system_prompt = "native test";
     settings.api_key = "test-only";
 
+    {
+        const jing::AgentSettings defaults;
+        check(defaults.context_byte_budget == 3000000,
+              "default context byte budget is 3,000,000");
+        check(defaults.compaction_keep_recent_bytes == 400000,
+              "default compaction keeps the recent 400,000 bytes");
+        check(defaults.context_window_tokens == 1048576,
+              "default context window is 1M tokens");
+    }
+
     std::vector<std::string> approved;
     std::vector<jing::AgentEvent> events;
     int calls = 0;
@@ -287,7 +297,7 @@ int main() {
 
     {
         jing::AgentSettings bounded_settings = settings;
-        bounded_settings.context_char_budget = 150;
+        bounded_settings.context_byte_budget = 150;
         bounded_settings.compaction_enabled = false;
         nlohmann::json old_history = nlohmann::json::array();
         for (int index = 0; index < 8; ++index) {
@@ -322,8 +332,8 @@ int main() {
 
     {
         jing::AgentSettings compact_settings = settings;
-        compact_settings.context_char_budget = 500;
-        compact_settings.compaction_keep_recent_chars = 100;
+        compact_settings.context_byte_budget = 500;
+        compact_settings.compaction_keep_recent_bytes = 100;
         int summaries = 0;
         compact_settings.summarize =
             [&](const nlohmann::json &request)
@@ -372,6 +382,64 @@ int main() {
                 value.kind == jing::AgentEventKind::compaction;
         }
         check(saw_compaction, "agent emitted compaction event");
+    }
+
+    {
+        jing::AgentSettings usage_settings = settings;
+        usage_settings.context_byte_budget = 1000000;
+        usage_settings.compaction_keep_recent_bytes = 100;
+        usage_settings.context_window_tokens = 1000;
+        int summaries = 0;
+        usage_settings.summarize =
+            [&](const nlohmann::json &request)
+            -> std::expected<std::string, std::string> {
+            ++summaries;
+            check(request.dump().find("较早的对话消息") !=
+                      std::string::npos,
+                  "usage compaction request contains earlier messages");
+            return "用量摘要";
+        };
+        int usage_calls = 0;
+        bool usage_compacted = false;
+        auto usage_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++usage_calls;
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") == "system" &&
+                    message.value("content", "").find(
+                        "【较早对话摘要】") != std::string::npos) {
+                    usage_compacted = true;
+                }
+            }
+            if (usage_calls == 1) {
+                nlohmann::json response = assistant_tool_response(
+                    "call-usage", "shell",
+                    nlohmann::json{{"command", "printf 'usage'"}});
+                response["usage"] = {{"prompt_tokens", 900},
+                                     {"completion_tokens", 10},
+                                     {"total_tokens", 910}};
+                return response;
+            }
+            return assistant_text_response("用量压缩后继续");
+        };
+        jing::Agent usage_agent(
+            usage_settings, usage_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        nlohmann::json usage_history = nlohmann::json::array();
+        for (int index = 0; index < 8; ++index) {
+            usage_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(200, 'u')}});
+        }
+        check(usage_agent.set_history(usage_history),
+              "set history for usage compaction");
+        check(usage_agent.run_turn("用量达到上限的愿望"),
+              "usage compaction turn completes");
+        check(summaries == 1,
+              "prompt token usage triggers compaction once");
+        check(usage_compacted,
+              "usage compaction request carries the summary");
     }
 
     {

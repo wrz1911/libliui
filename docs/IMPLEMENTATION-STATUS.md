@@ -810,8 +810,9 @@
   `input.inject` 原生输入、
   `wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
   `session.list`/`session.open`/`permission.set`/`model.set` 命令）；首版在 `examples/jing`，测试
-  `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency` 与
-  `jing.agency_remote`，`jing.atspi` 通过真实 AT-SPI 客户端覆盖设置/页签；
+  `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency`、
+  `jing.agency_remote` 与 `jing.scroll`，`jing.atspi` 通过真实 AT-SPI
+  客户端覆盖设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
@@ -847,9 +848,11 @@
   SQLite 中按需检索；UI PageUp 每次向前加载 500 条；
 - 景的会话存储：SQLite WAL 事件表、FTS5 trigram 中文检索、检索范围过滤、
   Agent 历史恢复、旧 JSONL 一次性迁移，以及文件系统能力探测/btrfs 子卷
-  快照接口；超过 16 KiB 的事件正文自动转为 `artifact_id + preview`；
-  Agent 模型上下文有 `context_char_budget`；测试 `jing.sessions`、
-  `jing.storage`；
+  快照接口；打开会话默认滚到最底部，流式期间用户滚动预览不会被实时
+  条目重排拉回顶部；超过 16 KiB 的事件正文自动转为 `artifact_id + preview`
+  （`process` 思考过程条目保持正文内联，窗口完整显示不截断）；
+  Agent 模型上下文有 `context_byte_budget` 和 `context_window_tokens`；
+  测试 `jing.sessions`、`jing.storage`；
 - 景的会话检索：Agent 工具 `session_search`/`session_read`/`artifact_read`
   和 World 命令 `session.search`/`session.read`/`artifact.read`，复用同一
   SQLite FTS5/artifact 数据；测试 `jing.agent`、`jing.agency`；
@@ -994,8 +997,9 @@
   World `wish.cancel` 与 RPC `abort` 共享取消路径，模型流经 `Request.cancelled`
   进度回调中止；发出 `turn_cancelled` 后仍可开始新回合，未消费的排队消息
   退回输入或 RPC abort 响应；`jing.agent`、`jing.agency` 与 `jing.rpc` 覆盖；
-- 景的上下文压缩：超过 `context_char_budget` 时把较早消息生成摘要系统条目，
-  保留近期消息并继续同一轮 Agent 循环；摘要失败回退到原有裁剪；原始 SQLite
+- 景的上下文压缩：`usage.prompt_tokens` 达到 `context_window_tokens` 的
+  80%（或超过 `context_byte_budget`，默认 3,000,000 字节）时把较早消息生成
+  摘要系统条目，保留近期消息并继续同一轮 Agent 循环；摘要失败回退到原有裁剪；原始 SQLite
   事件不删除，Agent 发出 `compaction` 事件并在系统栏记录；
 - 景的会话分支：`sessions.parent_id`、`SessionStore::fork_current()`、
   `fork_from_entry()` 与 `user_checkpoints` 保存/恢复每条用户消息之前的

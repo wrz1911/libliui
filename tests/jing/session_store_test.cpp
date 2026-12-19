@@ -606,6 +606,19 @@ int main() {
                       "referenced artifact cannot be deleted");
             }
             {
+                const std::string reasoning =
+                    "thinking " + std::string(40000, 'r') +
+                    " tail-token";
+                check(store.append(jing::Entry::Channel::conversation,
+                                   jing::Entry::Kind::process, "思考过程",
+                                   reasoning),
+                      "append large process entry");
+                check(store.entries().size() > 1 &&
+                          store.entries().back().artifact_id.empty() &&
+                          store.entries().back().text == reasoning,
+                      "large process entry stays inline for display");
+            }
+            {
                 const std::string legacy_text =
                     "legacy-fnv-dedup-payload";
                 const std::filesystem::path blob_dir =

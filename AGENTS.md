@@ -923,18 +923,30 @@
     `queued_message`；中断后 UI 通过 `take_pending_messages()` 退回输入框，
     RPC `abort` 在响应中返回 `queued`。模型 HTTP 请求带 `Request.cancelled`
     进度取消，`net.Request` 与 Agent 都检查同一 stop 状态。
+  - 景的系统提示词由 `examples/jing/main.cpp` 的 `build_system_prompt()`
+    建立，开头是人格与语言约定：景是“离火烧出的第一块真实投影”，务实、
+    直接、不编造；默认用汉语思考和推理、中文回复，代码/命令/标识符/路径/
+    工具名/报错原文等保留英文原样，不强行翻译；用户明确要求其他语言时
+    跟随；`append_workspace_guidance` 在末尾追加工作区与备份环境信息。
   - 景的模型请求走 Chat Completions SSE：`libliui_net_http_stream` 提供分块回调，
     Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
     聊天区把推理、工具步骤与回答增量作为临时尾部条目直接流式显示（不再用
     独立 live panel，用户滚动后暂停跟随）；最终回答前还会把本轮推理与工具
-    过程保存为 `process` 条目，临时条目由持久条目替换。
+    过程保存为 `process` 条目，临时条目由持久条目替换。聊天窗口不截断
+    `process` 文本；会话存储里的 `process` 条目保持完整正文内联，不转
+    artifact 预览，保证重开会话也能完整查看。
+  - 会话滚动：打开窗口/切换/新建/分支会话默认滚到最底部；流式期间用户用
+    滚动条、滚轮、中键或 World `scroll` 预览后，`EntryViewCache` 因实时
+    条目增删重排触发 reset 时按原偏移重新 `sync_view`，不被拉回顶部。
+    测试见 `jing.scroll`。
   - 景的 `web_search` 工具调用 DeepSeek Search API，使用当前账号 token 或
     API key；查询由模型给出，结果由景合并并作为外部资料返回，不是模型自带
     的联网能力。测试时可用 `JING_SEARCH_ENDPOINT` 指向假搜索服务。
   - 景的底部显示上下文用量（Chat Completions prompt token / 1,048,576
     上下文窗口）；运行中可通过输入框追加消息，`Agent::enqueue_message`
     在当前模型步骤或工具结束后注入同一轮历史。
-  - 景的上下文压缩由 Agent 的 `context_char_budget` 触发：较早历史生成摘要
+  - 景的上下文压缩由 `usage.prompt_tokens` 达到 `context_window_tokens`
+    的 80% 或超过字节兜底 `context_byte_budget` 触发：较早历史生成摘要
     系统消息，保留近期消息，原始事件仍在 SQLite；摘要失败回退到裁剪，
     可通过 `AgentSettings.summarize` 注入测试摘要器。
   - 景的会话分支：`SessionStore::fork_current()` 复制当前事件/Agent 历史/

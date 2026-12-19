@@ -40,6 +40,7 @@ namespace jing {
 namespace {
 
 constexpr std::size_t max_tool_output_chars = 24000;
+constexpr std::uint64_t context_compaction_percent = 80;
 
 bool valid_utf8(std::string_view text);
 std::string ensure_utf8(std::string_view text);
@@ -2092,6 +2093,7 @@ bool Agent::set_history(const nlohmann::json &history) {
     nlohmann::json sanitized = history;
     sanitize_json_strings(sanitized);
     history_ = std::move(sanitized);
+    last_prompt_tokens_ = 0;
     return true;
 }
 
@@ -3493,7 +3495,7 @@ nlohmann::json Agent::dynamic_tools() {
 nlohmann::json Agent::context_history(bool &truncated) const {
     truncated = false;
     nlohmann::json result = nlohmann::json::array();
-    if (settings_.context_char_budget == 0 || history_.empty()) {
+    if (settings_.context_byte_budget == 0 || history_.empty()) {
         for (const auto &message : history_) {
             result.push_back(message);
         }
@@ -3505,7 +3507,7 @@ nlohmann::json Agent::context_history(bool &truncated) const {
         const auto &message = history_[index - 1];
         const std::size_t estimate = safe_dump(message).size() + 8;
         if (start < history_.size() &&
-            used + estimate > settings_.context_char_budget) {
+            used + estimate > settings_.context_byte_budget) {
             break;
         }
         used += estimate;
@@ -3537,13 +3539,13 @@ nlohmann::json Agent::context_history(bool &truncated) const {
 
 bool Agent::compact_context() {
     if (!settings_.compaction_enabled ||
-        settings_.context_char_budget == 0 ||
+        settings_.context_byte_budget == 0 ||
         history_.size() < 2) {
         return false;
     }
     const std::size_t keep_chars = std::min(
-        settings_.compaction_keep_recent_chars,
-        settings_.context_char_budget / 2);
+        settings_.compaction_keep_recent_bytes,
+        settings_.context_byte_budget / 2);
     if (keep_chars == 0) {
         return false;
     }
@@ -5037,6 +5039,15 @@ bool Agent::run_turn_impl(std::string_view wish) {
             } catch (...) {
             }
         }
+        if (settings_.compaction_enabled &&
+            settings_.context_window_tokens > 0 &&
+            last_prompt_tokens_ * 100 >=
+                settings_.context_window_tokens *
+                    context_compaction_percent) {
+            if (compact_context()) {
+                last_prompt_tokens_ = 0;
+            }
+        }
         bool context_truncated = false;
         nlohmann::json context = context_history(context_truncated);
         if (context_truncated && settings_.compaction_enabled) {
@@ -5096,6 +5107,15 @@ bool Agent::run_turn_impl(std::string_view wish) {
         if (response->contains("usage") &&
             (*response)["usage"].is_object()) {
             nlohmann::json usage = (*response)["usage"];
+            if (usage.contains("prompt_tokens") &&
+                usage["prompt_tokens"].is_number_integer()) {
+                const std::int64_t prompt_tokens =
+                    usage["prompt_tokens"].get<std::int64_t>();
+                if (prompt_tokens > 0) {
+                    last_prompt_tokens_ =
+                        static_cast<std::uint64_t>(prompt_tokens);
+                }
+            }
             usage["context_window"] = settings_.context_window_tokens;
             emit(AgentEventKind::usage, "用量", usage.dump());
         }

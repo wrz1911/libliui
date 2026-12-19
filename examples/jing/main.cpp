@@ -170,7 +170,6 @@ constexpr float composer_height = 164.0f;
 constexpr float composer_bottom_margin = 28.0f;
 constexpr float composer_toolbar_height = 34.0f;
 constexpr float goal_strip_height = 52.0f;
-constexpr std::size_t process_text_limit = 15000;
 constexpr std::uint32_t key_mod_shift = 1u;
 constexpr std::uint32_t key_mod_ctrl = 2u;
 constexpr std::uint32_t key_mod_alt = 4u;
@@ -1261,18 +1260,7 @@ std::int32_t operation_pid_from_text(std::string_view text) {
 }
 
 std::string process_text_for_entry(std::string_view text) {
-    std::string output = trim_copy(text);
-    if (output.size() <= process_text_limit) {
-        return output;
-    }
-    std::size_t cut = process_text_limit;
-    while (cut > 0 &&
-           (static_cast<unsigned char>(output[cut]) & 0xC0u) == 0x80u) {
-        --cut;
-    }
-    output.resize(cut);
-    output += "\n…（过程过长，已截断）";
-    return output;
+    return trim_copy(text);
 }
 
 std::string env_or(const char *name) {
@@ -1542,6 +1530,12 @@ std::string build_system_prompt(const std::string &environment) {
         "你是景（jing），一扇实现愿望的窗口。"
         "用户说出愿望，你理解它，并用原生工具在真实系统中完成能够完成的"
         "部分。\n\n"
+        "你是离火烧出的第一块真实投影：务实、直接、用心，不编造结果，"
+        "不空谈——能做到的就动手做到，能验证的就先验证，做不到或不确定时"
+        "直说。\n\n"
+        "默认用汉语思考和推理，思考和回答都用中文；用户明确要求其他语言时"
+        "再跟随。涉及代码时不强行翻译：代码、命令、标识符、路径、工具名、"
+        "报错原文和专有名词保持英文原样，中英文混排是正常的。\n\n"
         "你运行在原生的 Linux/UNIX 工具环境中。提供的 shell 工具有"
         " 权限要求，会由界面请求用户明确确认。命令通过当前用户的系统 shell"
         " 执行，输出、退出码和错误都会真实返回。不要编造命令结果；看到工具"
@@ -1654,7 +1648,7 @@ std::string build_system_prompt(const std::string &environment) {
         "验证成功后再回答，不要只用 accepted=true 代替验证，也不要为"
         "同一结果重复增加模型回合。\n\n"
         "每次调用 shell 前，如果命令可能修改文件、启动进程或影响系统，"
-        "先用自然语言说明意图。回答使用用户的语言；面对风险或权限不足时"
+        "先用自然语言说明意图。面对风险或权限不足时"
         "诚实说明，不要假装已经完成。\n\n"
         "遇到必须由用户在明确分支之间做决定、而无法通过检查或验证自行"
         "判断的情况，使用 ask_user_question 给出清晰选项；不要把它用于"
@@ -1786,6 +1780,7 @@ struct EntryViewCache {
     float last_content_height = 0.0f;
     std::vector<Entry> live_entries;
     bool compact_streams = false;
+    bool last_update_reset = false;
 
     static bool same_entry(const Entry &left, const Entry &right) {
         return left.kind == right.kind &&
@@ -2028,6 +2023,7 @@ struct EntryViewCache {
             live_count_changed ||
             (store_entries_changed &&
              (old_live_present || new_live_present));
+        last_update_reset = reset;
         bool width_changed = false;
         if (!reset && flow && !indices.empty()) {
             const auto metrics = flow->metrics();
@@ -2863,6 +2859,9 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
     cache.sync_view(scroll, viewport.height);
     cache.update(entries, channel, content_width, session_id, tester,
                  include_all_channels, show_channel_prefix, live_entries);
+    if (!scroll_to_bottom && cache.last_update_reset) {
+        cache.sync_view(scroll, viewport.height);
+    }
     if (scroll_to_bottom) {
         cache.clear_scroll_anchor();
         cache.ensure_all(canvas, entries);
@@ -3828,6 +3827,7 @@ public:
             session_store->current_title() == "新对话") {
             input_clear_state();
             conversation_scroll_ = 0.0f;
+            conversation_scroll_to_bottom_ = true;
             system_scroll_ = 0.0f;
             trajectory_scroll_ = 0.0f;
             trajectory_scroll_to_bottom_ = false;
@@ -3860,6 +3860,7 @@ public:
         input_clear_state();
         approval_command_.reset();
         conversation_scroll_ = 0.0f;
+        conversation_scroll_to_bottom_ = true;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
         trajectory_scroll_ = 0.0f;
@@ -3903,6 +3904,7 @@ public:
         input_clear_state();
         approval_command_.reset();
         conversation_scroll_ = 0.0f;
+        conversation_scroll_to_bottom_ = true;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
         trajectory_scroll_ = 0.0f;
@@ -3943,11 +3945,13 @@ public:
         input_clear_state();
         approval_command_.reset();
         conversation_scroll_ = 0.0f;
+        conversation_scroll_to_bottom_ = true;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
         trajectory_scroll_ = 0.0f;
         trajectory_scroll_to_bottom_ = false;
         settle_scroll_animation();
+        conversation_follow_live_ = false;
         context_usage_valid_ = false;
         context_tokens_ = 0;
         context_window_tokens_ = 0;
@@ -4069,11 +4073,13 @@ public:
             model_menu_open_ = false;
             permission_menu_open_ = false;
             conversation_scroll_ = 0.0f;
+            conversation_scroll_to_bottom_ = true;
             system_scroll_ = 0.0f;
             sidebar_scroll_ = 0.0f;
             trajectory_scroll_ = 0.0f;
             trajectory_scroll_to_bottom_ = false;
             settle_scroll_animation();
+            conversation_follow_live_ = false;
             context_usage_valid_ = false;
             context_tokens_ = 0;
             context_window_tokens_ = 0;
@@ -4112,6 +4118,7 @@ public:
         input_clear_state();
         approval_command_.reset();
         conversation_scroll_ = 0.0f;
+        conversation_scroll_to_bottom_ = true;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
         trajectory_scroll_ = 0.0f;
@@ -11834,6 +11841,13 @@ private:
                 }
                 const float previous = *target;
                 *target = std::clamp(previous + delta, 0.0f, maximum);
+                if (std::strcmp(node, "jing.chat") == 0) {
+                    app->conversation_scroll_to_bottom_ = false;
+                    app->conversation_follow_live_ =
+                        *target >= app->conversation_max_scroll() - 1.0f;
+                } else if (std::strcmp(node, "jing.log") == 0) {
+                    app->system_scroll_to_bottom_ = false;
+                }
                 if (*target != previous) {
                     app->start_scroll_animation();
                 }
@@ -14898,7 +14912,7 @@ private:
     EntryViewCache conversation_view_cache_;
     EntryViewCache system_view_cache_;
     EntryViewCache trajectory_view_cache_;
-    bool conversation_scroll_to_bottom_ = false;
+    bool conversation_scroll_to_bottom_ = true;
     bool conversation_follow_live_ = false;
     bool system_scroll_to_bottom_ = false;
     std::optional<std::string> approval_command_;
