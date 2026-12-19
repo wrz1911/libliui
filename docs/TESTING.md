@@ -3927,3 +3927,16 @@ ctest --test-dir build -R '^unixd\.protocol$' --output-on-failure
   在测试超时前结束；
 - PTY 最终 stdout 捕获上限 4 MiB、`truncated` 的设置通过同一实现路径维护；
 - 输出上限只限制异常积压，不改变小输出/正常轮询协议。
+
+
+## 183. unixd 持久 PTY 等待失败（B-616，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.protocol$' --output-on-failure
+```
+
+- 测试用 `preexec_fn` 让第二个 unixd 以 `SIGCHLD=SIG_IGN` 启动；
+- 该 daemon 的 `shell.start`（`tty: true`）执行 `exit 7`，客户端轮询时必须
+  得到 `finished: true` 且错误含 `wait`，不能悬挂；
+- 修复前 `run_pty_session` 忽略 `waitpid` 的 ECHILD，会话会一直等待；
+- 正常 daemon 的 PTY 输入/输出回归保持通过。

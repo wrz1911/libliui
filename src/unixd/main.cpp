@@ -337,6 +337,7 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
     bool timed_out = false;
     bool cancelled = false;
     bool reaped = false;
+    bool wait_failed = false;
     bool term_sent = false;
     bool kill_sent = false;
     int status = 0;
@@ -380,6 +381,11 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         }
         const pid_t waited = ::waitpid(pid, &status, WNOHANG);
         if (waited == pid) {
+            reaped = true;
+            break;
+        }
+        if (waited < 0 && errno != EINTR) {
+            wait_failed = true;
             reaped = true;
             break;
         }
@@ -435,16 +441,22 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
     }
     {
         std::lock_guard lock(session->mutex);
-        nlohmann::json result;
-        result["exit_code"] =
-            WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-        result["term_signal"] =
-            WIFSIGNALED(status) ? WTERMSIG(status) : 0;
-        result["timed_out"] = timed_out;
-        result["truncated"] = truncated;
-        result["stdout_base64"] = base64_encode(output);
-        result["stderr_base64"] = "";
-        session->result = std::move(result);
+        if (wait_failed) {
+            if (session->error.empty()) {
+                session->error = "shell wait failed";
+            }
+        } else {
+            nlohmann::json result;
+            result["exit_code"] =
+                WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+            result["term_signal"] =
+                WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+            result["timed_out"] = timed_out;
+            result["truncated"] = truncated;
+            result["stdout_base64"] = base64_encode(output);
+            result["stderr_base64"] = "";
+            session->result = std::move(result);
+        }
         session->finished = true;
         session->input_fd = -1;
     }

@@ -264,6 +264,9 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - `shell.run`/`shell_run_pty` 必须能回收自己的子进程；如果宿主把
   `SIGCHLD` 设为忽略，或另有信号处理器抢先回收，`waitpid` 无法取得退出
   状态时返回 `LIBLIUI_RESULT_PLATFORM`，不把未知状态伪造成退出码 0；
+- unixd 的持久 PTY 会话也遵循同样的等待语义：`waitpid` 失败（例如服务从
+  已忽略 `SIGCHLD` 的父进程继承）时，会话以 `shell wait failed` 结束，
+  不无限等待或伪造退出码；
 - PTY master 在创建时就设为非阻塞，避免输入线程在 worker 设置 flag 前阻塞；
   slave 名称使用线程安全的 `ptsname_r`，避免多个并发 PTY 竞争静态缓冲；
   unixd PTY 子进程也清空信号屏蔽；`shell.start` 的 `timeout_ms: 0` 统一按
@@ -297,6 +300,8 @@ PTY master 的创建即非阻塞和 `ptsname_r` 的可重入选择依据
 - `shell.start` 的 PTY `timeout_ms: 0` 使用默认超时，而不是立即超时；
 - 普通与 PTY session 在客户端不轮询、输出量超过 256 个 chunk 时终止并返回
   `session output queue exceeded`；
+- 以 `SIGCHLD` ignored 启动的 unixd 中，PTY `shell.start` 终止并返回
+  `shell wait failed`；
 - 流式客户端取消与静默命令的进程组终止；
 - shell 真实输出、退出码、超时与逐段 stdout/stderr；
 - `SIGCHLD` 被忽略时 shell/PTY 返回等待失败，而不是假成功；

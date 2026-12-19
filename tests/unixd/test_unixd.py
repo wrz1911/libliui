@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import signal
 import socket
 import stat
 import subprocess
@@ -57,6 +58,83 @@ def call_stream(sock: socket.socket, request: dict) -> tuple[list[dict], dict]:
             return events, response
     finally:
         stream.close()
+
+
+def check_sigchld_ignored(daemon: str, directory: str) -> bool:
+    """The service inherits SIG_IGN and must report waitpid(ECHILD)."""
+    path = os.path.join(directory, "unixd-sigchld.sock")
+
+    def ignore_sigchld() -> None:
+        signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+
+    process = None
+    sock = None
+    try:
+        process = subprocess.Popen(
+            [daemon, "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            preexec_fn=ignore_sigchld,
+        )
+        sock = connect_with_retry(path, time.monotonic() + 5)
+        hello = call(
+            sock, {"op": "hello", "protocol": "libliui-unix/0.1"}
+        )
+        if not hello["result"].get("protocol"):
+            print("SIGCHLD unixd hello failed", file=sys.stderr)
+            return False
+        started = call(
+            sock,
+            {
+                "op": "shell.start",
+                "command": "exit 7",
+                "timeout_ms": 5000,
+                "tty": True,
+            },
+        )["result"]
+        job_id = started.get("job_id")
+        if not job_id:
+            print(f"shell.start without wait failed: {started}",
+                  file=sys.stderr)
+            return False
+        finished = None
+        for _ in range(80):
+            polled = call(
+                sock,
+                {
+                    "op": "shell.poll",
+                    "job_id": job_id,
+                    "wait_ms": 100,
+                    "max_events": 1000,
+                },
+            )["result"]
+            if polled.get("finished"):
+                finished = polled
+                break
+        if finished is None or "wait" not in str(
+            finished.get("error", "")
+        ):
+            print(
+                "unixd ignored SIGCHLD but reported no wait failure: "
+                f"{finished}",
+                file=sys.stderr,
+            )
+            return False
+        return True
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"SIGCHLD regression failed: {error}", file=sys.stderr)
+        return False
+    finally:
+        if sock is not None:
+            sock.close()
+        if process is not None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
 
 
 def main() -> int:
@@ -545,6 +623,8 @@ def main() -> int:
                         file=sys.stderr,
                     )
                     return 1
+            if not check_sigchld_ignored(sys.argv[1], directory):
+                return 1
         finally:
             if sock is not None:
                 sock.close()

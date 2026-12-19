@@ -157,6 +157,10 @@
   `session output queue exceeded` 并终止进程组；PTY 最终 stdout 捕获最多
   4 MiB（`truncated`）。`unixd.protocol` 覆盖普通与 PTY 的持续 `yes` 输出
   回归，避免客户端不轮询耗尽服务内存。
+- unixd 持久 PTY 等待失败（B-616）：`run_pty_session` 的 WNOHANG
+  `waitpid` 返回 ECHILD 等非 EINTR 错误时标记会话 `shell wait failed`，
+  不再无限循环或残留会话；`unixd.protocol` 通过 `preexec_fn` 启动
+  `SIGCHLD=SIG_IGN` 的第二个 unixd，验证 PTY `shell.start` 返回等待错误。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

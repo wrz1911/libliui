@@ -774,6 +774,8 @@
 - unixd session 输出上限（B-615）：每 session `shell.output` 队列最多 256
   个事件，满后终止并返回错误；PTY 最终 stdout 捕获上限 4 MiB；普通与 PTY
   持续输出均有协议回归；
+- unixd 持久 PTY 等待失败（B-616）：`waitpid` 失败时会话以
+  `shell wait failed` 结束；SIGCHLD ignored 的 daemon 回归覆盖该路径；
 - 可选 `libliui_jing`（景）：libliui 当前持续维护、可验证的真实应用段与落地
   窗口；原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、
