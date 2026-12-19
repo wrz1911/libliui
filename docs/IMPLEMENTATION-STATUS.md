@@ -820,8 +820,9 @@
   `wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
   `session.list`/`session.open`/`permission.set`/`model.set` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency`、
-  `jing.agency_remote`、`jing.scroll`、`jing.icon`、`jing.instance` 与
-  `jing.notify`，`jing.atspi` 通过真实 AT-SPI 客户端覆盖设置/页签；
+  `jing.agency_remote`、`jing.scroll`、`jing.icon`、`jing.instance`、
+  `jing.notify` 与 `jing.timer`，`jing.atspi` 通过真实 AT-SPI 客户端覆盖
+  设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
@@ -851,9 +852,18 @@
   通过 renderer 延迟到帧边界释放；离屏瞬态 Gradient 曾可复现
   `VK_ERROR_DEVICE_LOST`，现与瞬态 Image/Texture、真实窗口瞬态 Gradient
   回归一起通过；B-625 起 Material 也延迟释放；
-- 文件事件：`fs_watch`/`fs_watch_poll`/`fs_watch_close` 基于 Linux
-  inotify，支持 recursive、事件队列缓冲与 overflow 标记；测试
-  `jing.agent` 覆盖普通事件、递归和真实队列溢出；
+- 文件事件：`fs_watch`/`fs_watch_poll`/`fs_watch_close`/`fs_watch_list`
+  基于 Linux inotify，支持 recursive、事件队列缓冲与 overflow 标记；
+  watch 跨回合（及目标续轮）保持打开，只在 `fs_watch_close` 或 Agent 析构
+  时释放；测试 `jing.agent` 覆盖普通事件、递归、真实队列溢出与跨回合
+  存活；
+- 定时触发：`schedule_timer`（delay_ms 0..86400000 + prompt）、
+  `cancel_timer`、`list_timers` 由 `AgentSettings.timer_tool` 开启（窗口
+  应用启用，RPC 未启用）；Agent 保存一次性定时器并暴露
+  `take_due_timer(now_ms)`/`next_timer_due_unix_ms()`，窗口主循环的
+  timer pump 线程在到点时唤醒 UI，空闲且非目标续轮优先时自动开启新回合，
+  消息前缀“【定时触发 timer-N】”；定时器只在内存中，重启丢失；
+  `jing.agent` 覆盖工具与 API，`jing.timer` 在真实窗口里验证自动新回合；
 - 自动快照：每轮 Agent 完成后根据 `detect_storage_capabilities` 结果调用
   `SessionStore::automatic_snapshot(7)`；仅 btrfs 子卷生效，保留最近 7 个
   只读快照，其他文件系统为空操作；btrfs 子卷通过

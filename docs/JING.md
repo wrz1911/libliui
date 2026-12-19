@@ -105,7 +105,8 @@ shell 和系统工具，不重写 bash；结构化能力存在也不等于绕过
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
 | 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复、JSONL 迁移、会话分支与 JSONL/HTML 导出 |
 | 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
-| 文件事件 | Agent 的 `fs_watch`/`fs_watch_poll`/`fs_watch_close`，底层使用 Linux inotify |
+| 文件事件 | Agent 的 `fs_watch`/`fs_watch_poll`/`fs_watch_close`/`fs_watch_list`，底层使用 Linux inotify；watch 跨回合保持打开 |
+| 定时触发 | Agent 的 `schedule_timer`/`cancel_timer`/`list_timers`：一次性定时器到点时窗口主循环自动开启新回合 |
 | 进程观测 | Agent 的 `process_list`/`process_inspect`/`process_tree`，读取本机 `/proc` |
 | 原生 PTY | Agent 的 `shell_tty`：独立会话/控制终端，复用同一套 shell job 控制 |
 | 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话列表/设置面板/权限与模型菜单/对话与系统消息、命令与 action；同一 World 可投影到 AT-SPI |
@@ -185,6 +186,14 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   `session.read`；
 - `jing.agent` 验证 `fs_watch` 创建后新文件产生的事件、`fs_watch_poll`
   返回路径/事件名和 `fs_watch_close` 释放；
+- `jing.agent` 验证 `fs_watch` 跨回合存活：第一回合建立的 watch 在第二回合
+  仍出现在 `fs_watch_list` 并继续报告新事件，`fs_watch_close` 才释放；
+- `jing.agent` 验证定时器：`schedule_timer` 返回 `timer-1`/`timer-2`、
+  `cancel_timer` 取消第二个、`list_timers` 只列出剩余的那个，
+  `take_due_timer()` 取走到期定时器并带出 prompt，`timer_tool=false` 时
+  工具被拒绝；`jing.timer` 用假模型在真实窗口里验证 700ms 定时器在回合
+  结束后自动触发新回合（请求里带“定时触发”与 prompt）并在事件日志里记录
+  “定时 · 触发”；
 - `jing.agent` 的 inotify 测试还使用 `recursive: true` 覆盖已有子目录，并在
   内核队列上限允许时填满队列，验证 `fs_watch_poll` 返回 `overflow: true`；
 - `jing.agent` 验证 `process_inspect`、`process_list`、`process_tree` 的

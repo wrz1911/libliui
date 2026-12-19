@@ -102,6 +102,11 @@ struct AgentSettings {
     // cgroup tree is not writable the limits are skipped silently.
     std::uint64_t shell_memory_limit_bytes = 4ull << 30;
     std::uint32_t shell_pids_limit = 512;
+    // Offer schedule_timer/cancel_timer/list_timers. The host (the Jing
+    // window loop) polls take_due_timer()/next_timer_due_unix_ms() and
+    // starts a new turn when a timer is due; without a host that does so
+    // the tools are meaningless, hence off by default.
+    bool timer_tool = false;
     std::function<std::expected<std::string, std::string>(
         const nlohmann::json &)>
         summarize;
@@ -382,6 +387,20 @@ public:
         return settings_.workspace_root;
     }
 
+    // One-shot timer scheduled by the schedule_timer tool. The host removes
+    // a due timer with take_due_timer() and starts a fresh turn using its
+    // prompt text.
+    struct Timer {
+        std::string id;
+        std::string prompt;
+        std::int64_t due_unix_ms = 0;
+    };
+    [[nodiscard]] std::optional<Timer> take_due_timer(
+        std::int64_t now_unix_ms);
+    [[nodiscard]] std::optional<std::int64_t>
+    next_timer_due_unix_ms() const;
+    [[nodiscard]] std::size_t pending_timer_count() const;
+
 private:
     struct ShellJob;
     struct WatchJob;
@@ -411,6 +430,10 @@ private:
     [[nodiscard]] std::string fs_watch(std::string_view arguments);
     [[nodiscard]] std::string fs_watch_poll(std::string_view arguments);
     [[nodiscard]] std::string fs_watch_close(std::string_view arguments);
+    [[nodiscard]] std::string fs_watch_list(std::string_view arguments);
+    [[nodiscard]] std::string schedule_timer(std::string_view arguments);
+    [[nodiscard]] std::string cancel_timer(std::string_view arguments);
+    [[nodiscard]] std::string list_timers(std::string_view arguments);
     [[nodiscard]] std::string process_list(std::string_view arguments);
     [[nodiscard]] std::string process_inspect(std::string_view arguments);
     [[nodiscard]] std::string process_tree(std::string_view arguments);
@@ -497,6 +520,9 @@ private:
     std::uint64_t next_job_id_ = 1;
     std::map<std::string, std::shared_ptr<WatchJob>> watches_;
     std::uint64_t next_watch_id_ = 1;
+    mutable std::mutex timers_mutex_;
+    std::vector<Timer> timers_;
+    std::uint64_t next_timer_id_ = 1;
     std::map<std::string, std::unique_ptr<FileHandle>> files_;
     std::uint64_t next_file_id_ = 1;
     std::optional<ToolStore> tool_store_;

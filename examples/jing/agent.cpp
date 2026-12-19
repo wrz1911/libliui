@@ -894,6 +894,9 @@ nlohmann::json build_tools_description() {
         "Start a native Linux inotify watch for a path and return a "
         "watch_id. recursive adds watches for every existing subdirectory; "
         "new subdirectories are added automatically on create/move-in. "
+        "Watches stay open across turns (the same watch_id keeps working "
+        "in later turns and goal rounds) until fs_watch_close or the "
+        "session ends; fs_watch_list shows the open watches. "
         "Use fs_watch_poll to read events and fs_watch_close when done.",
         {{"path",
           {{"type", "string"},
@@ -926,6 +929,12 @@ nlohmann::json build_tools_description() {
           {{"type", "string"},
            {"description", "Watch id returned by fs_watch."}}}},
         nlohmann::json::array({"watch_id"}));
+    nlohmann::json fs_watch_list_tool = function_tool(
+        "fs_watch_list",
+        "List the inotify watches that are still open in this session "
+        "(watch_id, path, recursive, number of kernel watches). Watches "
+        "survive across turns until fs_watch_close.",
+        nlohmann::json::object(), nlohmann::json::array());
     nlohmann::json process_list_tool = function_tool(
         "process_list",
         "List local Linux processes from /proc with pid, ppid, process "
@@ -1498,6 +1507,7 @@ nlohmann::json build_tools_description() {
         std::move(fs_watch_tool),
         std::move(fs_watch_poll_tool),
         std::move(fs_watch_close_tool),
+        std::move(fs_watch_list_tool),
         std::move(process_list_tool),
         std::move(process_inspect_tool),
         std::move(process_tree_tool),
@@ -3971,6 +3981,159 @@ std::string Agent::fs_watch_close(std::string_view arguments) {
     return result.dump();
 }
 
+std::string Agent::fs_watch_list(std::string_view arguments) {
+    (void)arguments;
+    nlohmann::json watches = nlohmann::json::array();
+    for (const auto &[id, watch] : watches_) {
+        nlohmann::json item = nlohmann::json::object();
+        item["watch_id"] = id;
+        item["path"] = watch->root.string();
+        item["recursive"] = watch->recursive;
+        item["watches"] =
+            static_cast<std::uint64_t>(watch->descriptors.size());
+        watches.push_back(std::move(item));
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["watches"] = std::move(watches);
+    return result.dump(2);
+}
+
+namespace {
+std::int64_t agent_now_unix_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+} // namespace
+
+std::string Agent::schedule_timer(std::string_view arguments) {
+    if (!settings_.timer_tool) {
+        return "定时器工具未启用";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 schedule_timer 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("delay_ms") ||
+        !parsed["delay_ms"].is_number_integer()) {
+        return "schedule_timer 需要整数参数 delay_ms";
+    }
+    const auto delay = parsed["delay_ms"].get<std::int64_t>();
+    if (delay < 0 || delay > 86'400'000) {
+        return "delay_ms 必须在 0..86400000 之间";
+    }
+    if (!parsed.contains("prompt") || !parsed["prompt"].is_string()) {
+        return "schedule_timer 需要字符串参数 prompt";
+    }
+    std::string prompt = parsed["prompt"].get<std::string>();
+    if (prompt.empty()) {
+        return "prompt 不能为空";
+    }
+    if (prompt.size() > 4000) {
+        prompt = truncate_text(prompt, 4000);
+    }
+    const std::int64_t due = agent_now_unix_ms() + delay;
+    std::string id;
+    {
+        std::lock_guard lock(timers_mutex_);
+        id = "timer-" + std::to_string(next_timer_id_++);
+        timers_.push_back(Timer{id, prompt, due});
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["timer_id"] = id;
+    result["delay_ms"] = delay;
+    result["due_unix_ms"] = due;
+    result["prompt"] = prompt;
+    return result.dump();
+}
+
+std::string Agent::cancel_timer(std::string_view arguments) {
+    if (!settings_.timer_tool) {
+        return "定时器工具未启用";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 cancel_timer 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("timer_id") ||
+        !parsed["timer_id"].is_string()) {
+        return "cancel_timer 需要字符串参数 timer_id";
+    }
+    const std::string id = parsed["timer_id"].get<std::string>();
+    {
+        std::lock_guard lock(timers_mutex_);
+        for (auto it = timers_.begin(); it != timers_.end(); ++it) {
+            if (it->id == id) {
+                timers_.erase(it);
+                nlohmann::json result = nlohmann::json::object();
+                result["cancelled"] = true;
+                result["timer_id"] = id;
+                return result.dump();
+            }
+        }
+    }
+    return "未知 timer_id: " + id;
+}
+
+std::string Agent::list_timers(std::string_view arguments) {
+    (void)arguments;
+    if (!settings_.timer_tool) {
+        return "定时器工具未启用";
+    }
+    const std::int64_t now = agent_now_unix_ms();
+    nlohmann::json timers = nlohmann::json::array();
+    {
+        std::lock_guard lock(timers_mutex_);
+        for (const Timer &timer : timers_) {
+            nlohmann::json item = nlohmann::json::object();
+            item["timer_id"] = timer.id;
+            item["due_unix_ms"] = timer.due_unix_ms;
+            item["remaining_ms"] =
+                timer.due_unix_ms > now ? timer.due_unix_ms - now : 0;
+            item["prompt"] = truncate_text(timer.prompt, 300);
+            timers.push_back(std::move(item));
+        }
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["timers"] = std::move(timers);
+    return result.dump(2);
+}
+
+std::optional<Agent::Timer> Agent::take_due_timer(
+    std::int64_t now_unix_ms) {
+    std::lock_guard lock(timers_mutex_);
+    for (auto it = timers_.begin(); it != timers_.end(); ++it) {
+        if (it->due_unix_ms <= now_unix_ms) {
+            Timer taken = *it;
+            timers_.erase(it);
+            return taken;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::int64_t> Agent::next_timer_due_unix_ms() const {
+    std::lock_guard lock(timers_mutex_);
+    std::optional<std::int64_t> due;
+    for (const Timer &timer : timers_) {
+        if (!due || timer.due_unix_ms < *due) {
+            due = timer.due_unix_ms;
+        }
+    }
+    return due;
+}
+
+std::size_t Agent::pending_timer_count() const {
+    std::lock_guard lock(timers_mutex_);
+    return timers_.size();
+}
+
 std::string Agent::process_list(std::string_view arguments) {
     nlohmann::json parsed;
     try {
@@ -4186,6 +4349,36 @@ nlohmann::json Agent::dynamic_tools() {
               {{"type", "string"},
                {"description", "Required for blocked."}}}},
             nlohmann::json::array({"action"})));
+    }
+    if (settings_.timer_tool) {
+        tools.push_back(function_tool(
+            "schedule_timer",
+            "Schedule a one-shot timer for this session. When delay_ms "
+            "elapses, Jing automatically starts a new turn with your "
+            "prompt text (even if the current turn has already ended), so "
+            "you can act later without blocking. Timers are in-memory and "
+            "are lost on restart; cancel_timer removes one and "
+            "list_timers shows pending ones.",
+            {{"delay_ms",
+              {{"type", "integer"},
+               {"description", "Delay in milliseconds (0..86400000)."}}},
+             {"prompt",
+              {{"type", "string"},
+               {"description",
+                "Message delivered when the timer fires."}}}},
+            nlohmann::json::array({"delay_ms", "prompt"})));
+        tools.push_back(function_tool(
+            "cancel_timer",
+            "Cancel a pending timer created by schedule_timer.",
+            {{"timer_id",
+              {{"type", "string"},
+               {"description", "Timer id returned by schedule_timer."}}}},
+            nlohmann::json::array({"timer_id"})));
+        tools.push_back(function_tool(
+            "list_timers",
+            "List pending timers (timer_id, due_unix_ms, remaining_ms, "
+            "prompt).",
+            nlohmann::json::object(), nlohmann::json::array()));
     }
     if (!tool_store_) {
         return tools;
@@ -5512,6 +5705,18 @@ std::string Agent::run_tool(std::string_view name,
     if (name == "fs_watch_close") {
         return fs_watch_close(arguments);
     }
+    if (name == "fs_watch_list") {
+        return fs_watch_list(arguments);
+    }
+    if (name == "schedule_timer") {
+        return schedule_timer(arguments);
+    }
+    if (name == "cancel_timer") {
+        return cancel_timer(arguments);
+    }
+    if (name == "list_timers") {
+        return list_timers(arguments);
+    }
     if (name == "process_list") {
         return process_list(arguments);
     }
@@ -5639,7 +5844,8 @@ bool Agent::run_turn(std::string_view wish) {
     mark_background_jobs();
     cleanup_files();
     cleanup_tool_runs();
-    cleanup_watches();
+    // Inotify watches stay open across turns so a later turn can keep
+    // polling the same watch_id; cleanup_watches() runs on destruction.
     abort_requested_.store(false);
     return result;
 }

@@ -2791,5 +2791,202 @@ int main() {
         }
     }
 
+
+    {
+        // fs_watch survives across turns: a watch opened in turn 1 is still
+        // usable in turn 2, shows up in fs_watch_list, and closes cleanly.
+        const std::filesystem::path directory =
+            std::filesystem::temp_directory_path() /
+            ("jing-watch-cross-turn-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::error_code error;
+        std::filesystem::remove_all(directory, error);
+        std::filesystem::create_directories(directory, error);
+        std::string watch_id;
+        int cross_calls = 0;
+        int turn_index = 0;
+        auto cross_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++cross_calls;
+            const std::string observation = tool_content(request);
+            if (cross_calls == 1) {
+                nlohmann::json arguments;
+                arguments["path"] = directory.string();
+                return assistant_tool_response("call-cross-watch",
+                                               "fs_watch", arguments);
+            }
+            if (cross_calls == 2) {
+                try {
+                    const nlohmann::json value =
+                        nlohmann::json::parse(observation);
+                    watch_id = value.value("watch_id", "");
+                    check(!watch_id.empty(), "cross-turn watch id");
+                } catch (...) {
+                    check(false, "cross-turn fs_watch returned JSON");
+                }
+                return assistant_text_response("第一回合建立监听。");
+            }
+            if (cross_calls == 3) {
+                // Second turn: fs_watch_list should still show the watch.
+                return assistant_tool_response("call-cross-list",
+                                               "fs_watch_list",
+                                               nlohmann::json::object());
+            }
+            if (cross_calls == 4) {
+                check(observation.find(watch_id) != std::string::npos,
+                      "fs_watch_list shows a watch opened in an earlier "
+                      "turn");
+                {
+                    std::ofstream file(directory / "later-file");
+                    file << "hi";
+                }
+                nlohmann::json arguments;
+                arguments["watch_id"] = watch_id;
+                arguments["wait_ms"] = 1000;
+                return assistant_tool_response("call-cross-poll",
+                                               "fs_watch_poll", arguments);
+            }
+            if (cross_calls == 5) {
+                check(observation.find("later-file") != std::string::npos,
+                      "a watch from a previous turn still reports new "
+                      "events");
+                nlohmann::json arguments;
+                arguments["watch_id"] = watch_id;
+                return assistant_tool_response("call-cross-close",
+                                               "fs_watch_close", arguments);
+            }
+            check(observation.find("closed") != std::string::npos,
+                  "cross-turn watch closes");
+            return assistant_text_response("第二回合收尾。");
+        };
+        jing::Agent cross_agent(
+            settings, cross_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(cross_agent.run_turn("第一回合"),
+              "cross-turn watch first turn completes");
+        check(cross_calls == 2, "first watch turn ends");
+        ++turn_index;
+        check(cross_agent.run_turn("第二回合继续监听"),
+              "cross-turn watch second turn completes");
+        check(cross_calls == 6, "second watch turn ends");
+        (void)turn_index;
+        std::filesystem::remove_all(directory, error);
+    }
+
+    {
+        // Timers: schedule/cancel/list tools and the host-facing
+        // take_due_timer()/next_timer_due_unix_ms() API.
+        jing::AgentSettings timer_settings = settings;
+        timer_settings.timer_tool = true;
+        int timer_calls = 0;
+        std::string first_timer;
+        std::string second_timer;
+        auto timer_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++timer_calls;
+            const std::string observation = tool_content(request);
+            if (timer_calls == 1) {
+                nlohmann::json arguments;
+                arguments["delay_ms"] = 0;
+                arguments["prompt"] = "到点检查构建";
+                return assistant_tool_response("call-timer-1",
+                                               "schedule_timer",
+                                               arguments);
+            }
+            if (timer_calls == 2) {
+                try {
+                    const nlohmann::json value =
+                        nlohmann::json::parse(observation);
+                    first_timer = value.value("timer_id", "");
+                    check(first_timer == "timer-1",
+                          "first timer id is timer-1");
+                } catch (...) {
+                    check(false, "schedule_timer returned JSON");
+                }
+                nlohmann::json arguments;
+                arguments["delay_ms"] = 60000;
+                arguments["prompt"] = "稍后提醒我";
+                return assistant_tool_response("call-timer-2",
+                                               "schedule_timer",
+                                               arguments);
+            }
+            if (timer_calls == 3) {
+                try {
+                    const nlohmann::json value =
+                        nlohmann::json::parse(observation);
+                    second_timer = value.value("timer_id", "");
+                    check(second_timer == "timer-2",
+                          "second timer id is timer-2");
+                } catch (...) {
+                    check(false, "second schedule_timer returned JSON");
+                }
+                nlohmann::json arguments;
+                arguments["timer_id"] = second_timer;
+                return assistant_tool_response("call-timer-cancel",
+                                               "cancel_timer",
+                                               arguments);
+            }
+            if (timer_calls == 4) {
+                check(observation.find("cancelled") != std::string::npos,
+                      "cancel_timer cancels timer-2");
+                return assistant_tool_response("call-timer-list",
+                                               "list_timers",
+                                               nlohmann::json::object());
+            }
+            check(observation.find(first_timer) != std::string::npos,
+                  "list_timers still shows timer-1");
+            check(observation.find(second_timer) == std::string::npos,
+                  "list_timers no longer shows the cancelled timer");
+            return assistant_text_response("定时器已安排。");
+        };
+        jing::Agent timer_agent(
+            timer_settings, timer_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(timer_agent.run_turn("安排定时器"),
+              "timer turn completes");
+        check(timer_calls == 5, "timer sequence completed");
+        check(timer_agent.pending_timer_count() == 1,
+              "one timer remains after cancel");
+        auto due = timer_agent.take_due_timer(INT64_MAX);
+        check(due.has_value() && due->id == first_timer &&
+                  due->prompt == "到点检查构建",
+              "take_due_timer returns the elapsed timer and its prompt");
+        check(timer_agent.pending_timer_count() == 0,
+              "take_due_timer removes the timer");
+        check(!timer_agent.next_timer_due_unix_ms().has_value(),
+              "no timer due after take");
+
+        // Without timer_tool the tool is refused.
+        jing::AgentSettings no_timer_settings = settings;
+        no_timer_settings.timer_tool = false;
+        int refused_calls = 0;
+        auto refused_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++refused_calls;
+            const std::string observation = tool_content(request);
+            if (refused_calls == 1) {
+                nlohmann::json arguments;
+                arguments["delay_ms"] = 100;
+                arguments["prompt"] = "x";
+                return assistant_tool_response("call-timer-refused",
+                                               "schedule_timer",
+                                               arguments);
+            }
+            check(observation.find("未启用") != std::string::npos,
+                  "schedule_timer is refused when timer_tool is off");
+            return assistant_text_response("没有启用定时器。");
+        };
+        jing::Agent refused_agent(
+            no_timer_settings, refused_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(refused_agent.run_turn("尝试定时器"),
+              "timer refusal turn completes");
+        check(refused_agent.pending_timer_count() == 0,
+              "refused timer is not stored");
+    }
+
     return failures == 0 ? 0 : 1;
 }

@@ -1018,6 +1018,27 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 景的跨轮 watch 与定时器（`agent.cpp`/`main.cpp`）：
+    `run_turn()` 不再调用 `cleanup_watches()`（只在 `~Agent()` 调用），
+    `fs_watch` 的 tool 描述写明跨回合保持打开，新增 `fs_watch_list`（列出
+    `watches_` 的 id/path/recursive/watches 计数；main.cpp 的
+    `agent_tool_allowed` 里把它并入 `policy.fs_watch` 分支）。
+    `AgentSettings.timer_tool=false` 默认关闭；开启后 `dynamic_tools()` 追加
+    `schedule_timer`/`cancel_timer`/`list_timers`，`run_tool` 分派到同名方法，
+    关闭时三个方法都返回“定时器工具未启用”。定时器存
+    `std::vector<Timer> timers_`（`timers_mutex_` 保护），公共 API
+    `take_due_timer(now)` 取走第一个到期的（due_unix_ms <= now）、
+    `next_timer_due_unix_ms()`、`pending_timer_count()`；Timer 是 Agent 的
+    公共嵌套结构体 `{id, prompt, due_unix_ms}`。main.cpp 窗口路径设
+    `settings.timer_tool = true` 并在 `app.agent` 建好后 `app.start_timer_pump()`：
+    jthread 循环每 ≤1s（到期后 100ms）用 `next_timer_due_unix_ms()` 决定等待，
+    到期时 `application->post(&App::drain_task, this)`；shutdown 里
+    `timer_pump_cv_.notify_all()` + request_stop + join。drain_events 里
+    worker 结束后先 `maybe_fire_timer()` 再 `maybe_continue_goal()`（定时器
+    优先），空闲时也会调用；`maybe_fire_timer()` 取到期定时器、append
+    “定时 · 触发”条目并 `launch_worker("【定时触发 " + id + "】" + prompt)`。
+    定时器只存内存。系统提示词更新了 fs_watch 段落（跨回合/watch 列表）与
+    定时器说明。注意 `fs_watch_list` 返回值是 `{watch_id,path,recursive,watches}`。
   - 景的 shell 背压与 cgroup 限制（`agent.cpp`）：`append_bounded()` 在
     `stream` lambda 里写 `pending_stdout/pending_stderr`，限
     `settings_.shell_pending_limit_bytes`（默认 1 MiB、0 不限），超

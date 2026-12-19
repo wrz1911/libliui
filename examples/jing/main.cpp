@@ -939,6 +939,12 @@ std::vector<std::uint8_t> make_jing_tray_icon(std::uint32_t size) {
     return {};
 }
 
+std::int64_t main_now_unix_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
 void send_desktop_notification(const std::string &summary,
                                const std::string &body,
                                std::uint8_t urgency = 1) {
@@ -1627,7 +1633,11 @@ std::string build_system_prompt(const std::string &environment) {
         "需要等待文件或目录变化时用 fs_watch 启动 Linux inotify，"
         "fs_watch_poll 读取事件，fs_watch_close 关闭；recursive: true 会补上"
         "现有与新建子目录。inotify 队列溢出时结果会带 overflow: true，"
-        "此时应重新扫描，不要假设没有丢失事件。\n\n"
+        "此时应重新扫描，不要假设没有丢失事件。watch 跨回合保持打开"
+        "（后续回合与目标续轮可用同一 watch_id），fs_watch_list 列出已打开"
+        "的 watch。需要稍后再行动时用 schedule_timer 安排一次性定时器"
+        "（delay_ms + prompt）：到点后景自动开启新回合，把 prompt 作为"
+        "触发消息继续执行；cancel_timer 取消，list_timers 查看。\n\n"
         "需要查看本机进程时使用 process_list、process_inspect、process_tree "
         "读取 /proc；shell 的 running 结果会带 pid，可直接检查进程树。"
         "远端 unixd provider 的进程不在本机 /proc 中。\n\n"
@@ -4939,6 +4949,70 @@ public:
         return start_goal_round(*goal);
     }
 
+    bool maybe_fire_timer() {
+        if (!agent || !session_store || busy_ ||
+            worker_.joinable() || shutting_down()) {
+            return false;
+        }
+        auto timer = agent->take_due_timer(main_now_unix_ms());
+        if (!timer) {
+            return false;
+        }
+        model_menu_open_ = false;
+        permission_menu_open_ = false;
+        live_assistant_.clear();
+        live_conversation_entries_.clear();
+        turn_process_log_.clear();
+        turn_process_labels_.clear();
+        busy_ = true;
+        turn_cancelled_ = false;
+        conversation_follow_live_ = true;
+        const std::string wish =
+            "【定时触发 " + timer->id + "】" + timer->prompt;
+        status = "定时触发 · " + timer->id;
+        const std::uint64_t entry_id = append_entry(
+            Entry::Channel::conversation, Entry::Kind::process,
+            "定时 · 触发", wish);
+        turn_start_seq_ = entry_id;
+        conversation_scroll_to_bottom_ = true;
+        request_frame();
+        launch_worker(wish);
+        return true;
+    }
+
+    void start_timer_pump() {
+        if (timer_pump_.joinable() || !agent) {
+            return;
+        }
+        timer_pump_ = std::jthread([this](std::stop_token stop) {
+            while (!stop.stop_requested() && !shutting_down_.load()) {
+                std::int64_t wait_ms = 500;
+                if (agent) {
+                    const auto due = agent->next_timer_due_unix_ms();
+                    if (due) {
+                        const std::int64_t remaining =
+                            *due - main_now_unix_ms();
+                        if (remaining <= 0) {
+                            if (application != nullptr) {
+                                (void)application->post(
+                                    &App::drain_task, this);
+                            }
+                            wait_ms = 100;
+                        } else {
+                            wait_ms =
+                                std::min<std::int64_t>(remaining, 1000);
+                        }
+                    }
+                }
+                std::unique_lock lock(timer_pump_mutex_);
+                timer_pump_cv_.wait_for(
+                    lock, stop,
+                    std::chrono::milliseconds(wait_ms),
+                    [&] { return stop.stop_requested(); });
+            }
+        });
+    }
+
     bool cancel_current_turn() {
         if (!agent || !busy_) {
             return false;
@@ -4975,6 +5049,11 @@ public:
         if (agency_pump_.joinable()) {
             agency_pump_.request_stop();
             agency_pump_.join();
+        }
+        timer_pump_cv_.notify_all();
+        if (timer_pump_.joinable()) {
+            timer_pump_.request_stop();
+            timer_pump_.join();
         }
         scroll_animation_active_.store(false);
         if (scroll_pump_.joinable()) {
@@ -5997,7 +6076,7 @@ public:
             return policy.process;
         }
         if (name == "fs_watch" || name == "fs_watch_poll" ||
-            name == "fs_watch_close") {
+            name == "fs_watch_close" || name == "fs_watch_list") {
             return policy.fs_watch;
         }
         if (name == "shell_tty" || name == "shell_input" ||
@@ -14919,7 +14998,12 @@ private:
         }
         if (worker_finished_.exchange(false) && worker_.joinable()) {
             worker_.join();
-            (void)maybe_continue_goal();
+            if (!maybe_fire_timer()) {
+                (void)maybe_continue_goal();
+            }
+        }
+        if (!busy_ && !worker_.joinable() && !shutting_down() && agent) {
+            (void)maybe_fire_timer();
         }
         request_frame();
     }
@@ -15081,6 +15165,9 @@ private:
     std::thread worker_;
     std::atomic<bool> worker_finished_{false};
     std::jthread agency_pump_;
+    std::jthread timer_pump_;
+    std::mutex timer_pump_mutex_;
+    std::condition_variable_any timer_pump_cv_;
     libliui_desktop_session *desktop_session_ = nullptr;
     mutable std::recursive_mutex desktop_session_mutex_;
     std::mutex desktop_frame_artifact_mutex_;
@@ -16573,6 +16660,7 @@ int main(int argc, char **argv) {
     settings.tool_filter = [&app](std::string_view name) {
         return app.agent_tool_allowed(name);
     };
+    settings.timer_tool = true;
     settings.goal_tool =
         [&app](std::string_view name, std::string_view arguments)
             -> std::string {
@@ -16811,6 +16899,7 @@ int main(int argc, char **argv) {
         });
     (void)app.agent->set_history(app.session_store->agent_history());
     app.apply_session_settings();
+    app.start_timer_pump();
 
     std::optional<libliui::core::Window> window;
     libliui::core::Window::Callbacks callbacks{
