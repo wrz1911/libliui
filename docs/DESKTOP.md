@@ -262,6 +262,7 @@ portal 对话框的申请者名称不能只靠 `app_id`/desktop 文件：xdg-des
 | 捕获数据面追加依赖 | `libpipewire-0.3` |
 | 输入数据面追加依赖 | `libei-1.0`（仅输入阶段；是否需要可选子开关待定） |
 | 帧编码追加依赖 | `libpng`、`libturbojpeg`（PNG/JPEG 预览，私有链接） |
+| OCR 追加依赖 | `tesseract`（C API，私有链接；语言数据来自本机 tessdata） |
 | 不依赖 | `libliui_core`、`libliui_ui`、`libliui_agency`、GLib/Qt/GTK |
 
 `portal` 是内部 backend；公共 API 不出现 `portal` 专有类型名或 D-Bus
@@ -270,6 +271,8 @@ portal 对话框的申请者名称不能只靠 `app_id`/desktop 文件：xdg-des
 帧编码提供 `libliui_desktop_frame_encode` / `encode_bgra8`，PNG/JPEG 可
 按 `max_width`/`max_height` 做等比 box 降采样预览，编码结果用
 `libliui_desktop_encoded_image_free` 释放；
+OCR 提供 `libliui_desktop_frame_ocr` / `ocr_bgra8`，语言串如
+`chi_sim+eng`，文本由 `libliui_desktop_string_free` 释放；
 输入函数在 P2 兼容追加，因为模块还没有冻结 ABI。
 
 ### 4.2 线程模型与调用节奏

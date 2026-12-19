@@ -972,6 +972,7 @@ if(LIBLIUI_BUILD_DESKTOP)
     pkg_check_modules(DESKTOP_PNG REQUIRED IMPORTED_TARGET libpng)
     pkg_check_modules(DESKTOP_TURBOJPEG REQUIRED IMPORTED_TARGET
         libturbojpeg)
+    pkg_check_modules(DESKTOP_TESSERACT REQUIRED IMPORTED_TARGET tesseract)
     add_library(libliui_desktop SHARED
         src/desktop/desktop.cpp)
     add_library(libliui::desktop ALIAS libliui_desktop)
@@ -993,7 +994,7 @@ if(LIBLIUI_BUILD_DESKTOP)
         PkgConfig::SYSTEMD Threads::Threads
         nlohmann_json::nlohmann_json PkgConfig::DESKTOP_PIPEWIRE
         PkgConfig::DESKTOP_EI PkgConfig::DESKTOP_PNG
-        PkgConfig::DESKTOP_TURBOJPEG)
+        PkgConfig::DESKTOP_TURBOJPEG PkgConfig::DESKTOP_TESSERACT)
     target_link_options(libliui_desktop PRIVATE
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/desktop/libliui_desktop.map")
     set_property(TARGET libliui_desktop APPEND PROPERTY

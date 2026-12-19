@@ -10447,6 +10447,8 @@ private:
         std::uint32_t max_width = 0;
         std::uint32_t max_height = 0;
         std::uint32_t quality = 0;
+        bool ocr = false;
+        std::string ocr_languages = "chi_sim+eng";
         try {
             if (args_json != nullptr && args_json[0] != '\0') {
                 const nlohmann::json args =
@@ -10511,6 +10513,19 @@ private:
                 }
                 if (encoding != "jpeg" && quality != 0) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (args.contains("ocr")) {
+                    if (!args["ocr"].is_boolean()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    ocr = args["ocr"].get<bool>();
+                }
+                if (args.contains("ocr_languages")) {
+                    if (!args["ocr_languages"].is_string()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    ocr_languages =
+                        args["ocr_languages"].get<std::string>();
                 }
                 if (args.contains("transport")) {
                     if (!args["transport"].is_string()) {
@@ -10588,6 +10603,7 @@ private:
             std::uint32_t image_height = info.height;
             std::string mime = "image/bgra8";
             std::string media_kind = "video";
+            std::string ocr_text;
             const bool encoded_request = encoding != "bgra8";
             if (encoded_request) {
                 libliui_desktop_encode_options options{};
@@ -10614,6 +10630,20 @@ private:
                 mime = encoding == "jpeg" ? "image/jpeg"
                                           : "image/png";
                 media_kind = "image";
+            }
+            if (ocr) {
+                char *text = nullptr;
+                const libliui_result result =
+                    libliui_desktop_frame_ocr(
+                        frame, ocr_languages.c_str(), &text);
+                if (result != LIBLIUI_RESULT_OK) {
+                    libliui_desktop_frame_release(frame);
+                    return result;
+                }
+                if (text != nullptr) {
+                    ocr_text = text;
+                    libliui_desktop_string_free(text);
+                }
             }
             const std::size_t base64_size =
                 ((payload_size + 2u) / 3u) * 4u;
@@ -10693,6 +10723,10 @@ private:
                     base64_encode_main(std::string_view(
                         reinterpret_cast<const char *>(payload),
                         payload_size));
+            }
+            if (ocr) {
+                result["ocr_text"] = ocr_text;
+                result["ocr_languages"] = ocr_languages;
             }
             const std::string text = result.dump();
             char *buffer =

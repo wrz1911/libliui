@@ -11,6 +11,7 @@
 #include <cstring>
 #include <deque>
 #include <fcntl.h>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -38,6 +39,7 @@
 #include <spa/pod/builder.h>
 #include <systemd/sd-bus.h>
 #include <turbojpeg.h>
+#include <tesseract/capi.h>
 #include <unistd.h>
 
 struct DesktopFrameData {
@@ -2573,6 +2575,74 @@ libliui_result encode_bgra8(
     return LIBLIUI_RESULT_OK;
 }
 
+libliui_result ocr_bgra8(const std::uint8_t *pixels,
+                         std::uint32_t width, std::uint32_t height,
+                         std::uint32_t stride, const char *languages,
+                         char **out_text) {
+    if (pixels == nullptr || out_text == nullptr || width == 0 ||
+        height == 0 ||
+        stride < static_cast<std::uint64_t>(width) * 4u ||
+        width > static_cast<std::uint32_t>(
+                    std::numeric_limits<int>::max()) ||
+        height > static_cast<std::uint32_t>(
+                     std::numeric_limits<int>::max())) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const std::size_t rgb_size =
+        static_cast<std::size_t>(width) * height * 3u;
+    if (rgb_size / 3u / width != height) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::vector<std::uint8_t> rgb(rgb_size);
+    for (std::uint32_t y = 0; y < height; ++y) {
+        const std::uint8_t *source =
+            pixels + static_cast<std::size_t>(y) * stride;
+        std::uint8_t *target =
+            rgb.data() + static_cast<std::size_t>(y) * width * 3u;
+        for (std::uint32_t x = 0; x < width; ++x) {
+            target[x * 3u] = source[x * 4u + 2u];
+            target[x * 3u + 1u] = source[x * 4u + 1u];
+            target[x * 3u + 2u] = source[x * 4u];
+        }
+    }
+    const char *language =
+        languages != nullptr && languages[0] != '\0' ? languages : "eng";
+    TessBaseAPI *api = TessBaseAPICreate();
+    if (api == nullptr) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    if (TessBaseAPIInit3(api, nullptr, language) != 0) {
+        TessBaseAPIDelete(api);
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    TessBaseAPISetImage(
+        api, rgb.data(), static_cast<int>(width),
+        static_cast<int>(height), 3,
+        static_cast<int>(width * 3u));
+    TessBaseAPISetSourceResolution(api, 96);
+    char *raw = TessBaseAPIGetUTF8Text(api);
+    if (raw == nullptr) {
+        TessBaseAPIEnd(api);
+        TessBaseAPIDelete(api);
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+    const std::size_t length = std::strlen(raw);
+    char *text = static_cast<char *>(std::malloc(length + 1));
+    if (text == nullptr) {
+        TessDeleteText(raw);
+        TessBaseAPIEnd(api);
+        TessBaseAPIDelete(api);
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    std::memcpy(text, raw, length);
+    text[length] = '\0';
+    TessDeleteText(raw);
+    TessBaseAPIEnd(api);
+    TessBaseAPIDelete(api);
+    *out_text = text;
+    return LIBLIUI_RESULT_OK;
+}
+
 libliui_result enqueue_input(libliui_desktop_session *session,
                              DesktopInputEvent event) {
     if (session == nullptr) {
@@ -2619,6 +2689,35 @@ libliui_desktop_encoded_image_free(libliui_desktop_encoded_image *image) {
     std::free(image->data);
     image->data = nullptr;
     image->size = 0;
+}
+
+extern "C" libliui_result
+libliui_desktop_ocr_bgra8(const std::uint8_t *pixels,
+                          std::uint32_t width, std::uint32_t height,
+                          std::uint32_t stride, const char *languages,
+                          char **out_text) {
+    if (out_text == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_text = nullptr;
+    return ocr_bgra8(pixels, width, height, stride, languages,
+                     out_text);
+}
+
+extern "C" libliui_result
+libliui_desktop_frame_ocr(const libliui_desktop_frame *frame,
+                          const char *languages, char **out_text) {
+    if (frame == nullptr || frame->data == nullptr ||
+        frame->data->pixels.empty() || out_text == nullptr) {
+        if (out_text != nullptr) {
+            *out_text = nullptr;
+        }
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_text = nullptr;
+    const libliui_desktop_frame_info &info = frame->data->info;
+    return ocr_bgra8(frame->data->pixels.data(), info.width,
+                     info.height, info.stride, languages, out_text);
 }
 
 extern "C" libliui_result

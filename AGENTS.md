@@ -283,6 +283,10 @@
   `max_height`/`quality`，默认仍 bgra8，编码后 `media.kind=image`、
   顶层与 media 尺寸为编码后尺寸、`source_width/source_height` 为原帧；
   bgra8/png/jpeg frame artifact 共享最近 2 帧保留预算。
+- 内置 OCR（B-511）：`libliui_desktop` 用 Tesseract C API 提供
+  `frame_ocr`/`ocr_bgra8`（BGRA8→RGB，语言串如 `chi_sim+eng`），
+  `observe.desktop` 增加 `ocr`/`ocr_languages` 并返回 `ocr_text`；
+  默认仍不执行 OCR，真实帧 OCR 依赖本机 tessdata。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

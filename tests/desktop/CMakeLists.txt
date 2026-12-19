@@ -14,6 +14,17 @@ target_compile_options(libliui_desktop_encode_test PRIVATE
 add_test(NAME desktop.encode COMMAND libliui_desktop_encode_test)
 set_tests_properties(desktop.encode PROPERTIES TIMEOUT 20)
 
+add_executable(libliui_desktop_ocr_test test_desktop_ocr.cpp)
+target_link_libraries(libliui_desktop_ocr_test PRIVATE
+    libliui_desktop PkgConfig::DESKTOP_PNG)
+target_compile_options(libliui_desktop_ocr_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers)
+add_test(NAME desktop.ocr
+    COMMAND libliui_desktop_ocr_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/ocr-hello.png)
+set_tests_properties(desktop.ocr PROPERTIES TIMEOUT 30)
+
 find_program(DBUS_RUN_SESSION dbus-run-session)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(DBUS_RUN_SESSION AND Python3_Interpreter_FOUND)

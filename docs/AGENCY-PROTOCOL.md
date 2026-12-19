@@ -440,7 +440,8 @@ desktop capability/session，仍需 `observe` grant 和用户的 portal 显式
 
 ```json
 {"after_seq": 42, "timeout_ms": 1000, "kind": "video", "transport": "auto",
- "encoding": "png", "max_width": 1280, "max_height": 720, "quality": 85}
+ "encoding": "png", "max_width": 1280, "max_height": 720, "quality": 85,
+ "ocr": true, "ocr_languages": "chi_sim+eng"}
 ```
 
 返回最新帧对象，至少包含：
@@ -489,6 +490,11 @@ INVALID_ARGUMENT），不是静默断连；`auto` 始终会自动改走 artifact
 大帧同样按 2 MiB base64 阈值自动 inline/artifact；JPEG/PNG artifact 的
 `media_type` 分别是 `image/jpeg`/`image/png`。预览帧与 BGRA8 共用最近
 2 帧的总保留预算。
+
+`ocr` 为 true 时对**原始帧**执行 Tesseract OCR（不是缩放后的预览），
+响应增加 `ocr_text` 和 `ocr_languages`；`ocr_languages` 省略时景默认
+`chi_sim+eng`。OCR 失败使本次请求失败，不会用空文本伪装成功；成功但
+没有识别到文字时 `ocr_text` 为空字符串。
 
 ### `input.desktop`
 

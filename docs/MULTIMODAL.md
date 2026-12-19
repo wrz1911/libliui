@@ -103,6 +103,9 @@ DeepSeek 原生视频/音频前，不把未验证媒体放进模型请求。
 - 帧预览编码：`libliui_desktop` 已支持 PNG/JPEG 与等比缩放 box 预览，
   `observe.desktop` 可用 `encoding`/`max_width`/`max_height`/`quality`
   请求；默认仍为 BGRA8；
+- OCR：`libliui_desktop` 已内置 Tesseract OCR API，`observe.desktop`
+  可用 `ocr=true` 对原始帧取 `ocr_text`；视觉模型/原生多模态注入仍未
+  接入文本 Agent；
 - Agent 原生视频输入：未实现，只有内部描述和 adapter 预留；
 - 原生音频：未实现，能力报告 `modalities.audio=false`、`pipewire_audio`
   implemented=false；

@@ -2597,3 +2597,19 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - `jing.sessions` 增加跨编码类型共享保留预算断言；
 - 2026-12-19 实测 23 个 desktop/jing 相关测试通过；真实 KWin 编码预览与
   JPEG 画质仍需人工验收。
+
+## 100. 内置 OCR（B-511，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_desktop_ocr_test libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^desktop\.ocr$' --output-on-failure
+```
+
+- `libliui_desktop` 新增 `libliui_desktop_frame_ocr` /
+  `libliui_desktop_ocr_bgra8`（Tesseract C API，BGRA8→RGB；语言串
+  `chi_sim+eng`，NULL 默认 `eng`；返回 malloc UTF-8，string_free 释放）；
+- `desktop.ocr` 使用 `tests/desktop/ocr-hello.png` 真实字体图片断言识别
+  HELLO，并覆盖空白图、零宽、短 stride、空输出指针；
+- `observe.desktop` 支持 `ocr`/`ocr_languages`，返回 `ocr_text`；
+- 2026-12-19 实测 OCR 测试通过；真实屏幕 OCR 与中文语言质量仍需人工验收。

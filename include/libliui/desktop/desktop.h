@@ -212,6 +212,21 @@ LIBLIUI_DESKTOP_API void
 libliui_desktop_encoded_image_free(libliui_desktop_encoded_image *image);
 
 /*
+ * OCR of a BGRA8 frame (or raw pixels). Languages is a Tesseract language
+ * specification such as "eng" or "chi_sim+eng"; NULL means "eng". The
+ * returned UTF-8 text is malloc allocated and released with
+ * libliui_desktop_string_free. Empty text is a successful result.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_frame_ocr(const libliui_desktop_frame *frame,
+                          const char *languages, char **out_text);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_ocr_bgra8(const uint8_t *pixels, uint32_t width,
+                          uint32_t height, uint32_t stride,
+                          const char *languages, char **out_text);
+
+/*
  * P2 input through the portal EIS connection. Coordinates are logical
  * pixels relative to the selected stream; button and keycode values use
  * Linux evdev codes. Events are accepted only after the EIS device is

@@ -373,6 +373,8 @@
 - 帧编码预览（B-510）：`libliui_desktop` 新增 PNG/JPEG 编码和等比缩放
   预览 API；`observe.desktop` 支持 encoding/max 尺寸/quality，frame
   artifact 保留按三种图像类型共享最近 2 帧；
+- 内置 OCR（B-511）：`libliui_desktop` 新增 Tesseract OCR API；
+  `observe.desktop` 可用 `ocr=true` 取原始帧文字，真实字体 fixture 测试通过；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
