@@ -150,8 +150,10 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   `probe`/`call`）；LAP 继续是唯一观察/操作协议；
 - 可执行 recipe 示例已落地：`examples/llm-recipes/main.cpp`（target
   `libliui_llm_recipes_demo`），由 `core.lap_recipe` 验证；
-- 下一批：更多“自然语言意图 → 最小公共程序”的真实应用 recipe、可选
-  debug sidecar、recipe 参数化/组合；
+- 可选 debug sidecar 已落地：`scripts/lap debug --pid ...`（可选 LAP
+  observe/capture + `/proc` + GDB 全线程回溯，不进入核心 ABI）；
+- 下一批：更多“自然语言意图 → 最小公共程序”的真实应用 recipe、recipe
+  参数化/组合与更深层的可选仪器；
 - 验收：每个新能力按 LLM-first checklist 检查可说性、正交性、可组合性、
   可观察性、可纠错性与 ABI/World 边界。
 

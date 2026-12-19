@@ -16,6 +16,9 @@
    `scripts/lap probe --app build/libliui_llm_recipes_demo --capture /tmp/recipes.png --pretty`.
 5. Read `docs/AGENCY-PROTOCOL.md` before calling `act`, `input.inject`,
    `time.control`, or `command` through `scripts/lap call`.
+6. If structured LAP observation is not enough, use the optional sidecar:
+   `scripts/lap debug --pid PID [--socket SOCKET] --pretty` (process info +
+   GDB all-thread backtrace; no new protocol or core ABI).
 
 ## One World, two doors
 

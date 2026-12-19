@@ -3729,3 +3729,17 @@ ctest --test-dir build -R '^(core\.lap_client|core\.lap_recipe)$' --output-on-fa
   可执行 recipe 场景的 CanvasAgency 语义节点与渲染捕获；
 - 无 Wayland 时测试 SKIP；客户端本身仅使用 Python 标准库；
 - 本批没有核心 ABI/头变化，ABI 快照与库存不变。
+
+
+## 170. 可选 debug sidecar（B-601，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.lap_debug$' --output-on-failure
+```
+
+- `core.lap_debug` 启动 recipe 示例、等待 LAP socket，再执行
+  `scripts/lap debug --pid ... --socket ... --capture ...`；
+- 验证进程信息、LAP snapshot、PNG 捕获和 GDB 全线程回溯；无 GDB 或
+  Wayland 时 SKIP；
+- `lap debug` 是可选外部 sidecar，不新增应用链接依赖、核心 ABI 或协议；
+  普通观察仍优先走 LAP。

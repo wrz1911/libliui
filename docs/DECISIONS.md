@@ -667,6 +667,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-598 | Text 装饰线按 glyph 字体度量：layout 把 span 首个 glyph 的 face 传入 `Painter::text_decorations`；underline 取 FreeType `underline_position/thickness`，strikethrough 取 HarfBuzz `STRIKEOUT_OFFSET/SIZE`，overline 取字体 ascender；无度量时回退 B-592 的公式；legacy 文本按 style/primary face 解析 | 补齐逐字体装饰线表缺口，提升不同字号/字体/回退字体下装饰线位置；无公共 ABI/头变化；参考 FreeType FT_FaceRec 与 HarfBuzz OT metrics；A-33、B-592 |
 | B-599 | LLM-native 语言层：把 LLM 作为一等使用者；LAP 继续作为唯一观察/操作协议，`scripts/lap` 作为本地客户端；新增 `llms.txt`、`docs/LLM-NATIVE.md`、`docs/LLM-LEXICON.md`、`docs/LLM-RECIPES.md`；新能力采用 LLM-first 验收（可说性、正交性、可组合、可观察、可纠错、ABI/World 边界） | 把 GTK/Qt 式“人记忆 API、鼠标点界面”提升为“自然语言意图 → 最小程序 → LAP 观察 → 自纠错”；不引入自然语言解析器、不建第二协议/第二真源；debug 模块保持可选 sidecar；首批用真实 UI preview 的 LAP 握手、describe/snapshot/render 与 PNG 捕获验证；A-33、B-582、B-493 |
 | B-600 | LLM-native 的“统一/自由”边界：LAP 协议、World 语义、身份/时间/授权、ABI 与可验证原则统一；视觉风格、控件长相、布局、recipe 的具体呈现不统一，属于应用/创作者/LLM 的作品。`libliui_ui` 控件与 `draw_*` 快速入口明确为 demo/reference，不是强制控件库；保持最大灵活性和创造力 | 用户明确强调不要成为 Qt/GTK 式预设风格库：统一协议和原则，让每个程序有自己的个性视觉；框架给法，应用给形；LLM 生成不是统一审美复制；写入 LLM-NATIVE §1.1、LLM-RECIPES、llms.txt/README；无 API/ABI 变化 |
+| B-601 | 可选 debug sidecar：`scripts/lap debug --pid PID [--socket SOCKET] [--capture PNG]` 读取 /proc 基本信息，可选复用 LAP observe/render，再调用 GDB `-batch -p PID -ex "thread apply all bt"`；输出结构化 JSON，GDB 缺失或 ptrace 被拒时记录错误但不影响主路径；不要求应用链接、不改核心 ABI/协议 | 补齐 LAP 结构化观察不足时的低层调试入口（崩溃/线程/GPU/驱动），同时保持“LAP 是主观察路径、GDB 是最后手段、debug 可选”的边界；测试覆盖进程信息、snapshot、PNG 与 GDB 回溯；B-599、B-600 |
 
 ## 3. 继承自 Lyren
 

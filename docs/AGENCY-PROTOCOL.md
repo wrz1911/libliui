@@ -95,6 +95,8 @@
 负责启动/连接、`session.hello`、`describe`/`observe.snapshot` 与可选 PNG
 捕获；`lap call METHOD` 可调用其他 LAP 方法。它只是客户端，不是新的传输或
 第二协议；协议语义、Grant 与 World 仍归本文件与 `libliui_agency`。
+`lap debug --pid ...` 是可选 GDB sidecar，只作为 LAP 观察不足时的补充，
+不改变协议。
 
 ## 1. 目标
 

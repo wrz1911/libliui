@@ -185,6 +185,21 @@ scripts/lap call observe.snapshot --socket /tmp/preview.sock --pretty
    `input.inject`、`time.control` 或 `command`。不要根据截图坐标猜节点
    id；截图用于验证，不是唯一的语义来源。
 
+## 7.1 Recipe：LAP 不够时，做一次原生调试
+
+```sh
+# 先在另一个终端/后台启动（或由你自己的服务启动）：
+build/libliui_llm_recipes_demo --agency /tmp/recipes.sock &
+PID=$!
+
+scripts/lap debug --pid "$PID" --socket /tmp/recipes.sock \
+    --capture /tmp/debug.png --pretty
+```
+
+异常退出、线程/GPU 同步、Vulkan/Wayland 层问题时，看返回的 `gdb.backtrace`
+和 `process`；普通状态/像素问题仍先用 `observe.snapshot` / `render.snapshot`。
+`lap debug` 是可选 sidecar，不是新的协议，也不进入核心 ABI。
+
 ## 8. 验收方式
 
 - Canvas/UI 片段：优先落到公开测试，如 `core.canvas_core_offscreen`、

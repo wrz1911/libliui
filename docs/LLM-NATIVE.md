@@ -133,10 +133,23 @@ LAP 是正常观察路径。只有在结构化快照还不够时才需要更深�
 - 驱动、字体、Vulkan 或 Wayland 层的异常；
 - 无法通过 `observe`/`render` 定位的崩溃。
 
+当前首批可选 sidecar 是 `scripts/lap debug`：
+
+```sh
+scripts/lap debug --pid PID --socket /tmp/app.sock \
+    --capture /tmp/debug.png --pretty
+```
+
+它读取 `/proc/PID` 的基本信息，可选通过 LAP 观察/捕获；需要更底层信息时调用
+`gdb -batch -p PID -ex "thread apply all bt"`，输出结构化 JSON。它不需要应用
+改代码、不新增核心 ABI，也不需要应用链接调试库；GDB 不存在或 ptrace 被拒绝时
+记录错误，不影响 `lap probe/call` 的主路径。
+
 因此 debug 模块应是**可选的 sidecar**：
 
-- 独立构建开关、独立目标与头文件；
-- 默认生产构建不依赖它，不改变核心 ABI；
+- 当前首批是外部 `scripts/lap debug`，不要求应用改代码或链接调试库；
+- 若未来加入更深的 C++ debug 模块，应使用独立构建开关、目标与头文件，
+  默认生产构建不依赖它，也不改变核心 ABI；
 - 输出结构化快照、帧、事件或时间线，优先服务机器阅读；
 - GDB/LLDB 脚本作为最后手段；
 - 本地开发默认授权，生产环境由使用者决定是否开放。

@@ -354,32 +354,7 @@ def command_probe(args: argparse.Namespace) -> int:
     tmpdir = ""
     try:
         client, process, tmpdir, hello = open_session(args)
-        capabilities = hello.get("capabilities", [])
-        output: dict[str, Any] = {
-            "protocol": hello.get("protocol", PROTOCOL),
-            "app": hello.get("app"),
-            "capabilities": capabilities,
-        }
-        if "observe" in capabilities:
-            output["describe"] = client.call("describe")
-            output["snapshot"] = client.call("observe.snapshot")
-        if args.capture:
-            if "render" not in capabilities and capabilities:
-                raise LapError("LAP session has no render capability")
-            render_result, data, width, height = render_snapshot(
-                client, time.monotonic() + args.timeout
-            )
-            if render_result.get("encoding") == "png":
-                Path(args.capture).write_bytes(data)
-            else:
-                write_bgra_png(args.capture, width, height, data)
-            output["capture"] = {
-                "path": args.capture,
-                "width": width,
-                "height": height,
-                "encoding": "png",
-                "raw_bytes": len(data),
-            }
+        output = collect_lap(client, hello, args.capture, args.timeout)
         print_json(output, args.pretty)
         return 0
     except LapError as error:
@@ -387,6 +362,137 @@ def command_probe(args: argparse.Namespace) -> int:
         return 1
     finally:
         close_session(client, process, tmpdir)
+
+
+def read_process_info(pid: int) -> dict[str, Any]:
+    root = Path(f"/proc/{pid}")
+    if not root.is_dir():
+        raise LapError(f"process {pid} is not running")
+    try:
+        raw = (root / "cmdline").read_bytes()
+        cmdline = raw.replace(b"\0", b" ").decode(
+            "utf-8", errors="replace"
+        ).strip()
+        status = {}
+        for line in (root / "status").read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines():
+            key, separator, value = line.partition(":")
+            if separator and key in {"Name", "State", "Threads", "VmRSS"}:
+                status[key] = value.strip()
+    except OSError as error:
+        raise LapError(f"cannot read process {pid}: {error}") from error
+    return {"pid": pid, "cmdline": cmdline, **{
+        key.lower(): value for key, value in status.items()
+    }}
+
+
+def gdb_backtrace(pid: int, gdb: str, timeout: float) -> dict[str, Any]:
+    command = [
+        gdb,
+        "-q",
+        "-nx",
+        "-batch",
+        "-p",
+        str(pid),
+        "-ex",
+        "set pagination off",
+        "-ex",
+        "thread apply all bt",
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except FileNotFoundError:
+        return {"ok": False, "error": f"GDB not found: {gdb}"}
+    except subprocess.TimeoutExpired:
+        return {
+            "ok": False,
+            "error": f"GDB attach timed out after {timeout:.1f}s",
+        }
+    return {
+        "ok": result.returncode == 0,
+        "returncode": result.returncode,
+        "backtrace": result.stdout.strip(),
+        "stderr": result.stderr.strip(),
+    }
+
+
+def collect_lap(
+    client: LapClient, hello: dict[str, Any], capture: str | None,
+    timeout: float,
+) -> dict[str, Any]:
+    capabilities = hello.get("capabilities", [])
+    output: dict[str, Any] = {
+        "protocol": hello.get("protocol", PROTOCOL),
+        "app": hello.get("app"),
+        "capabilities": capabilities,
+    }
+    if "observe" in capabilities:
+        output["describe"] = client.call("describe")
+        output["snapshot"] = client.call("observe.snapshot")
+    if capture:
+        if "render" not in capabilities and capabilities:
+            raise LapError("LAP session has no render capability")
+        render_result, data, width, height = render_snapshot(
+            client, time.monotonic() + timeout
+        )
+        if render_result.get("encoding") == "png":
+            Path(capture).write_bytes(data)
+        else:
+            write_bgra_png(capture, width, height, data)
+        output["capture"] = {
+            "path": capture,
+            "width": width,
+            "height": height,
+            "encoding": "png",
+            "raw_bytes": len(data),
+        }
+    return output
+
+
+def command_debug(args: argparse.Namespace) -> int:
+    if args.capture and not args.socket:
+        print("lap: --capture requires --socket", file=sys.stderr)
+        return 2
+    try:
+        output: dict[str, Any] = {
+            "process": read_process_info(args.pid),
+        }
+    except LapError as error:
+        print(f"lap: {error}", file=sys.stderr)
+        return 1
+    lap_ok = False
+    if args.socket:
+        client: LapClient | None = None
+        try:
+            sock = connect_with_retry(
+                args.socket, time.monotonic() + args.timeout, None
+            )
+            client = LapClient(sock, args.timeout)
+            hello = client.call(
+                "session.hello",
+                {"protocol": PROTOCOL, "profile": "agent"},
+            )
+            if not isinstance(hello, dict):
+                raise LapError("session.hello did not return an object")
+            output["lap"] = collect_lap(
+                client, hello, args.capture, args.timeout
+            )
+            lap_ok = True
+        except LapError as error:
+            output["lap"] = {"error": str(error)}
+        finally:
+            if client is not None:
+                client.close()
+    output["gdb"] = gdb_backtrace(args.pid, args.gdb, args.timeout)
+    output["ok"] = bool(output["gdb"].get("ok") or lap_ok)
+    print_json(output, args.pretty)
+    return 0 if output["ok"] else 1
 
 
 def command_call(args: argparse.Namespace) -> int:
@@ -444,6 +550,19 @@ def build_parser() -> argparse.ArgumentParser:
     call.add_argument("--params", help="JSON object or @file.json")
     add_target_arguments(call)
     call.set_defaults(handler=command_call)
+
+    debug = subparsers.add_parser(
+        "debug", help="collect process/GDB state; optional LAP observation"
+    )
+    debug.add_argument("--pid", type=int, required=True,
+                       help="running process id to attach to")
+    debug.add_argument("--socket", help="optional existing LAP socket")
+    debug.add_argument("--capture", metavar="PNG",
+                       help="optional LAP window capture")
+    debug.add_argument("--gdb", default="gdb", help="GDB executable")
+    debug.add_argument("--timeout", type=float, default=15.0)
+    debug.add_argument("--pretty", action="store_true")
+    debug.set_defaults(handler=command_debug)
     return parser
 
 
@@ -456,7 +575,7 @@ def main(argv: list[str] | None = None) -> int:
         raw = raw[:separator]
     parser = build_parser()
     args = parser.parse_args(raw)
-    args.app_args = list(args.app_arg) + app_args
+    args.app_args = list(getattr(args, "app_arg", [])) + app_args
     return args.handler(args)
 
 
