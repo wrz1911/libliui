@@ -5,6 +5,11 @@
 - GitHub 远端为 `wrz1911/libliui`（`origin`，分支 `main`）。用户授权
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。
+- 源码位置（2026-12-20 迁移）：`libliui` 源码与 `libqimen`、`daojiayinpan`、
+  `yinpanqimen-qt`、`tyme4cpp` 同在 `~/jing/`（工作区 btrfs 子卷，也是景的
+  默认工作区与 Git 备份范围），不再位于 `~/Src/`；`~/Src/` 只留其他无关项目。
+  迁移后各 `build*` 的 CMake 缓存路径已改为新位置，改代码前确认构建目录
+  仍指向 `~/jing/libliui`。
 - **总纲**：`libliui`（离为火）是 Vulkan 原生图像与交互框架。World 是语义
   中心；Canvas 是像，Agency 是义，Time 是脉，Grant 是礼。权威文档：
   `README.md`、`docs/PRINCIPLES.md`、`docs/ARCHITECTURE.md`、
