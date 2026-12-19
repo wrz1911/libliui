@@ -3822,6 +3822,33 @@ bool SessionStore::delete_artifact(std::string_view id) {
     return true;
 }
 
+std::size_t SessionStore::retain_artifacts(std::string_view media_type,
+                                          std::size_t keep) {
+    if (db_ == nullptr) {
+        return 0;
+    }
+    Statement old(
+        db_,
+        "SELECT id FROM artifacts WHERE media_type = ? "
+        "ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?");
+    if (!old) {
+        return 0;
+    }
+    old.bind_text(1, media_type);
+    old.bind_int64(2, static_cast<std::int64_t>(keep));
+    std::vector<std::string> ids;
+    while (old.step_row()) {
+        ids.push_back(column_text(old.get(), 0));
+    }
+    std::size_t removed = 0;
+    for (const std::string &id : ids) {
+        if (delete_artifact(id)) {
+            ++removed;
+        }
+    }
+    return removed;
+}
+
 bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
                           std::string title, std::string text,
                           std::int64_t timestamp) {

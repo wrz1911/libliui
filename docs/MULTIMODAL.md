@@ -104,5 +104,5 @@ DeepSeek 原生视频/音频前，不把未验证媒体放进模型请求。
 - 原生音频：未实现，能力报告 `modalities.audio=false`、`pipewire_audio`
   implemented=false；
 - DMA-BUF：未实现；artifact 引用传输：已在大帧观察路径实现，压缩与
-  artifact 清理已限制为最近 2 帧，压缩与更完整生命周期仍待后续；
+  artifact 清理已跨重启限制为最近 2 帧，压缩与更完整生命周期仍待后续；
 - ChatGPT/OpenAI 专有字段：不作为内部协议或未来依赖。

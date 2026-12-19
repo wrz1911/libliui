@@ -477,8 +477,8 @@ provider、未授权或没有帧时返回错误，不能伪造空帧。`media` �
 
 `transport=inline` 超过 2 MiB base64 时返回 `-32602`（provider
 INVALID_ARGUMENT），不是静默断连；`auto` 始终会自动改走 artifact。
-景只保留最近 2 帧由 `observe.desktop` 生成的 frame artifact，更早的
-`artifact_id` 可能已被清理。
+景跨重启也只保留最近 2 帧由 `observe.desktop` 生成的 frame artifact
+（启动时与新帧写入后都会裁剪），更早的 `artifact_id` 可能已被清理。
 
 ### `input.desktop`
 

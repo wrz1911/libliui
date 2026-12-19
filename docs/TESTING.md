@@ -2529,3 +2529,19 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - `SessionStore::delete_artifact` 删除 DB 行与 hot/cold blob；景只保留最近
   2 个 frame artifact；`jing.sessions` 覆盖删除与二进制往返；
 - 2026-12-19 实测 13 个相关测试通过。
+
+## 96. 持久 frame artifact 保留（B-506，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_session_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^jing\.sessions$' --output-on-failure
+```
+
+- 第四轮报告发现只保留 2 帧的队列在重启后清空，旧状态目录累积到 4 帧
+  约 58 MB；
+- `SessionStore::retain_artifacts(media_type, keep)` 按 media_type 查询、
+  按 created_at/rowid 保留最新 N 条并删除其余 DB 行与 hot/cold blob；
+- 景启动时和每次 observe 保存后都将 `image/bgra8` 裁剪到 2 帧；
+  `jing.sessions` 覆盖保留/删除语义；
+- 2026-12-19 实测 `jing.sessions` 通过；跨重启真实复验待下一轮报告。

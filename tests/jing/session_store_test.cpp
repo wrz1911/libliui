@@ -606,6 +606,26 @@ int main() {
                       "delete binary media artifact");
                 check(!store.read_artifact(saved->id, 0, binary.size()),
                       "deleted artifact is no longer readable");
+                std::vector<std::string> frame_ids;
+                for (int index = 0; index < 3; ++index) {
+                    const auto frame = store.put_artifact(
+                        "frame-" + std::to_string(index),
+                        "image/bgra8");
+                    check(frame.has_value(), "put frame artifact");
+                    if (frame) {
+                        frame_ids.push_back(frame->id);
+                    }
+                }
+                check(frame_ids.size() == 3 &&
+                          store.retain_artifacts("image/bgra8", 2) == 1,
+                      "retain only the newest two frame artifacts");
+                if (frame_ids.size() == 3) {
+                    check(!store.read_artifact(frame_ids[0], 0, 64),
+                          "oldest frame artifact is deleted");
+                    check(store.read_artifact(frame_ids[1], 0, 64) &&
+                              store.read_artifact(frame_ids[2], 0, 64),
+                          "newest frame artifacts remain readable");
+                }
             }
         }
         std::filesystem::remove_all(artifact_root, error);

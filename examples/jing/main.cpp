@@ -10545,18 +10545,8 @@ private:
                     return LIBLIUI_RESULT_INTERNAL;
                 }
                 {
-                    std::lock_guard lock(
-                        app_ref->desktop_frame_artifacts_mutex_);
-                    app_ref->desktop_frame_artifacts_.push_back(
-                        stored->id);
-                    while (app_ref->desktop_frame_artifacts_.size() >
-                           2) {
-                        const std::string oldest =
-                            app_ref->desktop_frame_artifacts_.front();
-                        app_ref->desktop_frame_artifacts_.pop_front();
-                        (void)app_ref->session_store->delete_artifact(
-                            oldest);
-                    }
+                    (void)app_ref->session_store->retain_artifacts(
+                        "image/bgra8", 2);
                 }
                 artifact = {
                     {"id", stored->id},
@@ -13141,8 +13131,6 @@ private:
     std::jthread agency_pump_;
     libliui_desktop_session *desktop_session_ = nullptr;
     mutable std::recursive_mutex desktop_session_mutex_;
-    std::mutex desktop_frame_artifacts_mutex_;
-    std::deque<std::string> desktop_frame_artifacts_;
     std::uint32_t last_desktop_state_ = 0;
     std::atomic<std::uint32_t> desktop_public_state_{
         LIBLIUI_DESKTOP_SESSION_CLOSED};
@@ -13295,6 +13283,7 @@ int run_rpc_mode(jing::AgentSettings settings) {
     }
     (void)store.archive_idle_sessions();
     (void)store.archive_idle_sessions(0, true);
+    (void)store.retain_artifacts("image/bgra8", 2);
     {
         std::string workspace_error;
         if (!apply_workspace_root(settings, store, &workspace_error)) {
@@ -14245,6 +14234,7 @@ int main(int argc, char **argv) {
     }
     (void)initial_store.archive_idle_sessions();
     (void)initial_store.archive_idle_sessions(0, true);
+    (void)initial_store.retain_artifacts("image/bgra8", 2);
     app.session_store =
         std::make_unique<jing::SessionStore>(std::move(initial_store));
     {

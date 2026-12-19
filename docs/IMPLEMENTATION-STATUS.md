@@ -366,6 +366,8 @@
 - 第三轮验收（B-505）：大帧 artifact/分段读取已端到端通过；报告
   `transports.artifact=true`；observe.desktop 参数错误映射 `-32602`；
   景只保留最近 2 个 frame artifact 并清理旧 blob；
+- 第四轮验收（B-506）：artifact 保留从进程内队列改为 SessionStore
+  持久裁剪（启动与每次 observe 后），跨重启仍只留最近 2 帧；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

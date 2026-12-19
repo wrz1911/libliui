@@ -261,6 +261,9 @@
   provider 失败仍 `-32001`；景的 frame artifact 只保留最近 2 帧，新增
   `SessionStore::delete_artifact`（DB + hot/cold blob）清理更早帧；真实
   `observe.desktop` 大帧/`artifact.read`/inline 拒绝已由第三轮报告验证。
+- 持久 artifact 保留（B-506）：`SessionStore::retain_artifacts` 按
+  `image/bgra8` 保留最新 2 条；景启动时和每次 observe 保存后都裁剪，
+  不依赖进程内队列，跨重启也收敛；删除同步移除 DB 行与 hot/cold blob。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
