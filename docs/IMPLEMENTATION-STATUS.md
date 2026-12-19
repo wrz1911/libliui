@@ -411,6 +411,8 @@
   14.7MB 帧微基准 FNV 15.045ms、XXH3 0.205ms；
 - 预览缩放（B-529）：整除比例 box 快路径与 span 预计算；
   1280x720 JPEG 42.52→38.49ms、PNG 94.90→89.95ms；
+- base64（B-530）：修复余 2 字节多写 `=` 的 bug，预分配快路径；
+  1MiB 微基准约 6.95→2.69ms，新增 `jing.base64`；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

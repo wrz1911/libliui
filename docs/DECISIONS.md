@@ -595,6 +595,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-527 | 进一步压缩 fs/web/job/memory 核心工具 schema 文本；仍不删除工具、参数或约束；核心 17 工具 schema 8,537→7,077 字符 | 继续降低每次请求固定字符开销；测量基于真实隔离景 fake model；B-526 |
 | B-528 | 帧内容 hash 改用 libxxhash 的 XXH3_64bits（CMake 可选探测；缺失时保留 FNV-1a 回退）；当前本机链接 libxxhash，仍输出 16 位十六进制 `frame_hash`，用于 OCR 缓存与帧变化检测 | 14.7MB 帧的串行 FNV 约 15ms/帧，XXH3 约 0.205ms/帧；这是真实高频观察热路径；hash 只作为本地内容键，不是持久化 ID 或安全摘要；B-518/B-519 |
 | B-529 | 桌面预览缩放优化：源/目标尺寸整除时走固定整数倍 box 快路径，2 的幂平均用移位，其他情况预计算 x/y 边界避免逐像素整数除法；不改变 box filter 结果 | `desktop.encode` 路径的高频预览之前每目标像素重复算 x0/x1/count 并做除法；真实隔离 encode 基准 2560x1440→1280x720 JPEG 42.52→38.49ms、PNG 94.90→89.95ms；B-528 后可继续用 AVX2/算法优化；B-510、B-528 |
+| B-530 | base64 修复与快路径：`examples/jing/base64.hpp` 提供预分配直接写入的标准 base64；景 main/agent/session_recall 和 unixd 改为使用/采用正确 padding，修复输入余 2 字节时多写一个 `=` 的问题；新增 `jing.base64` 单元测试 | 优化 base64 时发现多个实现都在余 2 字节时多写 `=`（输出长度错误）；预分配且直接索引写入的 1MiB 微基准约 6.95→2.69ms；该修复影响 artifact/图像/远端 shell 的 base64 数据正确性；B-528、B-529 |
 
 ## 3. 继承自 Lyren
 

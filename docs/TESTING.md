@@ -2885,3 +2885,21 @@ cmake --build build --target libliui_desktop libliui_jing -j 4
 - 独立 2x2 box 缩放微基准：24.46→6.77 ms；
 - `desktop.encode`/`desktop.ocr`/`jing.desktop_control` 测试通过；
 - 输出 box filter 语义未改变。
+
+## 117. base64 padding 修复与快路径（B-530，2026-12-19）
+
+```sh
+cmake -S . -B build
+cmake --build build --target libliui_jing_base64_test libliui_jing libliui_unixd -j 4
+ctest --test-dir build -R '^jing\.base64$' --output-on-failure
+```
+
+- 标准向量覆盖空串、1/2/3 字节余数以及 `fo`/`foo`/`foob`/`fooba`/`foobar`
+  和 0xff 字节；
+- 修复前多个实现（main/agent/session_recall/unixd）在输入余 2 字节时
+  输出 5 个字符（多一个 `=`）；单元测试可捕获；
+- `examples/jing/base64.hpp` 用预分配字符串和直接索引写入替代 push_back；
+  1MiB 基准约 6.95→2.69ms；
+- `jing.base64` 通过；`jing.agent`、`jing.agency`、桌面/UNIX 相关测试通过；
+- 该修复改变了 artifact/图像/远端 shell 的 base64 编码输出，属于正确性修复，
+  不是只做性能优化。

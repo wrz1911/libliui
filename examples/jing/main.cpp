@@ -43,6 +43,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "agent.hpp"
+#include "base64.hpp"
 #include "backup_agent.hpp"
 #include "backup.hpp"
 #include "deepseek_account.hpp"
@@ -1002,35 +1003,7 @@ void send_tray_background_notification() {
 }
 
 std::string base64_encode_main(std::string_view input) {
-    static constexpr char alphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string output;
-    output.reserve((input.size() + 2) / 3 * 4);
-    std::size_t index = 0;
-    while (index + 2 < input.size()) {
-        const unsigned a = static_cast<unsigned char>(input[index++]);
-        const unsigned b = static_cast<unsigned char>(input[index++]);
-        const unsigned c = static_cast<unsigned char>(input[index++]);
-        output.push_back(alphabet[a >> 2]);
-        output.push_back(alphabet[((a & 0x03u) << 4) | (b >> 4)]);
-        output.push_back(alphabet[((b & 0x0fu) << 2) | (c >> 6)]);
-        output.push_back(alphabet[c & 0x3fu]);
-    }
-    if (index < input.size()) {
-        const unsigned a = static_cast<unsigned char>(input[index++]);
-        output.push_back(alphabet[a >> 2]);
-        if (index < input.size()) {
-            const unsigned b =
-                static_cast<unsigned char>(input[index]);
-            output.push_back(alphabet[((a & 0x03u) << 4) | (b >> 4)]);
-            output.push_back(alphabet[(b & 0x0fu) << 2]);
-        } else {
-            output.push_back(alphabet[(a & 0x03u) << 4]);
-        }
-        output.push_back('=');
-        output.push_back('=');
-    }
-    return output;
+    return jing::base64_encode_fast(input);
 }
 
 std::optional<std::string> base64_decode_main(std::string_view input) {

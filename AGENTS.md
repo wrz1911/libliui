@@ -344,6 +344,9 @@
 - 预览缩放（B-529）：整除比例走固定整数 box 快路径，2 的幂用移位；
   非整除预计算 x/y 边界；2560x1440→1280x720 JPEG 42.52→38.49ms、
   PNG 94.90→89.95ms；box 语义不变。
+- base64（B-530）：`examples/jing/base64.hpp` 预分配标准 base64；修复
+  main/agent/session_recall/unixd 余 2 字节多写 `=` 的 padding 错误；
+  1MiB 微基准约 6.95→2.69ms；`jing.base64` 覆盖标准向量。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
