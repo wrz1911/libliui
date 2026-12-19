@@ -168,7 +168,6 @@ Rect right_rect() {
 constexpr float composer_height = 164.0f;
 constexpr float composer_bottom_margin = 28.0f;
 constexpr float composer_toolbar_height = 34.0f;
-constexpr float live_panel_height = 148.0f;
 constexpr std::size_t process_text_limit = 15000;
 constexpr std::uint32_t key_mod_shift = 1u;
 constexpr std::uint32_t key_mod_ctrl = 2u;
@@ -1088,31 +1087,6 @@ std::size_t next_word(std::string_view text, std::size_t position) {
     return position;
 }
 
-std::string last_paragraph(std::string_view text,
-                           std::size_t max_bytes) {
-    while (!text.empty() &&
-           std::isspace(static_cast<unsigned char>(text.back()))) {
-        text.remove_suffix(1);
-    }
-    const std::size_t paragraph_break = text.rfind("\n\n");
-    if (paragraph_break != std::string_view::npos) {
-        text.remove_prefix(paragraph_break + 2);
-    }
-    while (!text.empty() &&
-           std::isspace(static_cast<unsigned char>(text.front()))) {
-        text.remove_prefix(1);
-    }
-    if (text.size() <= max_bytes) {
-        return std::string(text);
-    }
-    std::size_t start = text.size() - max_bytes;
-    while (start < text.size() &&
-           (static_cast<unsigned char>(text[start]) & 0xC0u) == 0x80u) {
-        ++start;
-    }
-    return "…" + std::string(text.substr(start));
-}
-
 void append_live_text(std::string &target, std::string_view text,
                       std::size_t limit) {
     target.append(text.data(), text.size());
@@ -1182,18 +1156,6 @@ std::string live_tool_title(std::string_view tool,
         return "正在搜索网络";
     }
     return "正在调用工具";
-}
-
-std::string live_tool_prepare_title(std::string_view tool,
-                                    std::string_view arguments) {
-    if (tool.empty()) {
-        return "正在准备调用工具";
-    }
-    const std::string current = live_tool_title(tool, arguments);
-    if (current.rfind("正在", 0) == 0) {
-        return "正在准备" + current.substr(std::string("正在").size());
-    }
-    return "正在准备调用工具";
 }
 
 std::string tool_step_label(std::string_view tool,
@@ -1682,6 +1644,7 @@ struct DocumentBuilder {
         std::size_t run = 0;
         float spacing_before = 0.0f;
         float spacing_after = 0.0f;
+        float indent = 0.0f;
     };
 
     std::vector<libliui::ui::DocumentRun> runs;
@@ -1689,7 +1652,8 @@ struct DocumentBuilder {
     std::deque<std::string> owned_text;
 
     void add(std::string_view text, TextRole role, ThemeColor color,
-             float before = 0.0f, float after = 0.0f) {
+             float before = 0.0f, float after = 0.0f,
+             float indent = 0.0f) {
         std::size_t start = 0;
         for (;;) {
             const std::size_t end = text.find('\n', start);
@@ -1703,7 +1667,7 @@ struct DocumentBuilder {
             run.color = color;
             runs.push_back(run);
             paragraphs.push_back(
-                Paragraph{runs.size() - 1, before, after});
+                Paragraph{runs.size() - 1, before, after, indent});
             before = 0.0f;
             if (end == std::string_view::npos) {
                 break;
@@ -1713,9 +1677,10 @@ struct DocumentBuilder {
     }
 
     void add_owned(std::string text, TextRole role, ThemeColor color,
-                   float before = 0.0f, float after = 0.0f) {
+                   float before = 0.0f, float after = 0.0f,
+                   float indent = 0.0f) {
         owned_text.push_back(std::move(text));
-        add(owned_text.back(), role, color, before, after);
+        add(owned_text.back(), role, color, before, after, indent);
     }
 
     libliui::ui::DocumentDesc make(
@@ -1728,6 +1693,7 @@ struct DocumentBuilder {
                     runs.data() + paragraph.run, 1),
                 .spacing_before = paragraph.spacing_before,
                 .spacing_after = paragraph.spacing_after,
+                .indent = paragraph.indent,
             });
         }
         return libliui::ui::DocumentDesc{.blocks = blocks};
@@ -1767,6 +1733,30 @@ struct EntryViewCache {
     std::size_t processed = 0;
     std::vector<std::size_t> indices;
     float last_content_height = 0.0f;
+    std::vector<Entry> live_entries;
+
+    static bool same_entry(const Entry &left, const Entry &right) {
+        return left.kind == right.kind &&
+               left.channel == right.channel &&
+               left.id == right.id &&
+               left.timestamp == right.timestamp &&
+               left.title == right.title &&
+               left.text == right.text &&
+               left.artifact_id == right.artifact_id;
+    }
+
+    static bool same_live_entries(const std::vector<Entry> &left,
+                                  const std::vector<Entry> &right) {
+        if (left.size() != right.size()) {
+            return false;
+        }
+        for (std::size_t index = 0; index < left.size(); ++index) {
+            if (!same_entry(left[index], right[index])) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     EntryViewCache() {
         auto created = libliui::ui::DocumentFlow::create();
@@ -1788,18 +1778,38 @@ struct EntryViewCache {
     EntryViewCache(EntryViewCache &&) = delete;
     EntryViewCache &operator=(EntryViewCache &&) = delete;
 
+    [[nodiscard]] const Entry *entry_for_slot(std::size_t slot) const {
+        if (slot < indices.size()) {
+            if (source == nullptr || indices[slot] >= source->size()) {
+                return nullptr;
+            }
+            return &(*source)[indices[slot]];
+        }
+        const std::size_t live_index = slot - indices.size();
+        return live_index < live_entries.size()
+                   ? &live_entries[live_index]
+                   : nullptr;
+    }
+
+    [[nodiscard]] std::optional<std::size_t>
+    source_index_for_slot(std::size_t slot) const {
+        if (slot >= indices.size()) {
+            return std::nullopt;
+        }
+        return indices[slot];
+    }
+
     [[nodiscard]] std::expected<float, libliui::ui::Error>
     measure_flow(std::uint32_t slot, float content_width) const {
-        if (source == nullptr || tester == nullptr ||
-            slot >= indices.size() || indices[slot] >= source->size()) {
+        const Entry *entry = entry_for_slot(slot);
+        if (tester == nullptr || entry == nullptr) {
             return std::unexpected(
                 libliui::ui::make_error(LIBLIUI_RESULT_INVALID_STATE));
         }
-        const Entry &entry = (*source)[indices[slot]];
         DocumentBuilder builder;
         add_entry_blocks(
-            builder, entry,
-            include_all_channels ? entry.channel : entry_channel,
+            builder, *entry,
+            include_all_channels ? entry->channel : entry_channel,
             show_channel);
         std::vector<libliui::ui::DocumentBlock> blocks;
         const auto document = builder.make(blocks);
@@ -1814,16 +1824,15 @@ struct EntryViewCache {
                                 libliui::ui::Error>
     position_flow(std::uint32_t slot, float content_width, float x,
                   float y) const {
-        if (source == nullptr || tester == nullptr ||
-            slot >= indices.size() || indices[slot] >= source->size()) {
+        const Entry *entry = entry_for_slot(slot);
+        if (tester == nullptr || entry == nullptr) {
             return std::unexpected(
                 libliui::ui::make_error(LIBLIUI_RESULT_INVALID_STATE));
         }
-        const Entry &entry = (*source)[indices[slot]];
         DocumentBuilder builder;
         add_entry_blocks(
-            builder, entry,
-            include_all_channels ? entry.channel : entry_channel,
+            builder, *entry,
+            include_all_channels ? entry->channel : entry_channel,
             show_channel);
         std::vector<libliui::ui::DocumentBlock> blocks;
         const auto document = builder.make(blocks);
@@ -1842,6 +1851,7 @@ struct EntryViewCache {
     void clear() {
         processed = 0;
         indices.clear();
+        live_entries.clear();
         last_content_height = 0.0f;
         source = nullptr;
         if (flow) {
@@ -1852,7 +1862,7 @@ struct EntryViewCache {
     void ensure_visible(const libliui::ui::Canvas &canvas,
                         const std::vector<Entry> &entries) {
         (void)canvas;
-        if (!flow || indices.empty()) {
+        if (!flow || entry_count() == 0) {
             return;
         }
         source = &entries;
@@ -1891,7 +1901,7 @@ struct EntryViewCache {
     void ensure_all(const libliui::ui::Canvas &canvas,
                     const std::vector<Entry> &entries) {
         (void)canvas;
-        if (!flow || indices.empty()) {
+        if (!flow || entry_count() == 0) {
             return;
         }
         source = &entries;
@@ -1910,7 +1920,7 @@ struct EntryViewCache {
                             const std::vector<Entry> &entries,
                             std::chrono::milliseconds budget) {
         (void)canvas;
-        if (!flow || indices.empty()) {
+        if (!flow || entry_count() == 0) {
             return false;
         }
         source = &entries;
@@ -1925,13 +1935,34 @@ struct EntryViewCache {
                 std::string_view new_session_id,
                 libliui::ui::DocumentHitTester *document_tester,
                 bool all_channels = false,
-                bool show_channel_prefix = false) {
+                bool show_channel_prefix = false,
+                const std::vector<Entry> *new_live_entries = nullptr) {
+        std::vector<Entry> filtered_live;
+        if (new_live_entries != nullptr) {
+            filtered_live.reserve(new_live_entries->size());
+            for (const Entry &entry : *new_live_entries) {
+                if (all_channels || entry.channel == channel) {
+                    filtered_live.push_back(entry);
+                }
+            }
+        }
+        const bool old_live_present = !live_entries.empty();
+        const bool new_live_present = !filtered_live.empty();
+        const bool live_count_changed =
+            live_entries.size() != filtered_live.size();
+        const bool live_content_changed =
+            !live_count_changed &&
+            !same_live_entries(live_entries, filtered_live);
+        const bool store_entries_changed = entries.size() != processed;
         const bool reset =
             session_id != new_session_id ||
             include_all_channels != all_channels ||
             show_channel != show_channel_prefix ||
             entry_channel != channel ||
-            entries.size() < processed;
+            entries.size() < processed ||
+            live_count_changed ||
+            (store_entries_changed &&
+             (old_live_present || new_live_present));
         bool width_changed = false;
         if (!reset && flow && !indices.empty()) {
             const auto metrics = flow->metrics();
@@ -1960,25 +1991,32 @@ struct EntryViewCache {
             }
             indices.push_back(index);
         }
+        live_entries = std::move(filtered_live);
+        const std::uint32_t entry_count = static_cast<std::uint32_t>(
+            indices.size() + live_entries.size());
         if (flow) {
             if (width_changed) {
-                (void)flow->update_anchored(
-                    static_cast<std::uint32_t>(indices.size()), width);
+                (void)flow->update_anchored(entry_count, width);
             } else {
-                (void)flow->update(
-                    static_cast<std::uint32_t>(indices.size()), width);
+                (void)flow->update(entry_count, width);
+            }
+            if (!reset && live_content_changed &&
+                !live_entries.empty()) {
+                (void)flow->invalidate(
+                    static_cast<std::uint32_t>(indices.size()),
+                    static_cast<std::uint32_t>(live_entries.size()));
             }
         }
         processed = entries.size();
     }
 
     [[nodiscard]] std::size_t entry_count() const {
-        return indices.size();
+        return indices.size() + live_entries.size();
     }
 
     [[nodiscard]] bool entry_metrics(std::size_t slot, float &offset,
                                      float &height) const {
-        if (!flow || slot >= indices.size()) {
+        if (!flow || slot >= entry_count()) {
             return false;
         }
         const auto metrics = flow->entry_metrics(
@@ -2000,11 +2038,11 @@ struct EntryViewCache {
     }
 
     [[nodiscard]] std::size_t slot_at_or_before(float content_y) const {
-        if (indices.empty()) {
+        if (entry_count() == 0) {
             return 0;
         }
         std::size_t low = 0;
-        std::size_t high = indices.size();
+        std::size_t high = entry_count();
         while (low < high) {
             const std::size_t middle = low + (high - low) / 2;
             float offset = 0.0f;
@@ -2024,7 +2062,7 @@ struct EntryViewCache {
     bool position_at(const std::vector<Entry> &entries, float x, float y,
                      float scroll, float viewport_height,
                      TextPoint &point) {
-        if (!flow || indices.empty()) {
+        if (!flow || entry_count() == 0) {
             return false;
         }
         source = &entries;
@@ -2040,17 +2078,378 @@ struct EntryViewCache {
     }
 };
 
+std::string display_clean_text(std::string_view text) {
+    std::string output;
+    output.reserve(text.size());
+    std::size_t column = 0;
+    for (std::size_t index = 0; index < text.size();) {
+        const unsigned char character =
+            static_cast<unsigned char>(text[index]);
+        if (character == 0x1b) {
+            if (index + 1 < text.size() && text[index + 1] == '[') {
+                index += 2;
+                while (index < text.size()) {
+                    const unsigned char end =
+                        static_cast<unsigned char>(text[index++]);
+                    if (end >= 0x40 && end <= 0x7e) {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (index + 1 < text.size() && text[index + 1] == ']') {
+                index += 2;
+                while (index < text.size()) {
+                    if (text[index] == '\a') {
+                        ++index;
+                        break;
+                    }
+                    if (text[index] == 0x1b &&
+                        index + 1 < text.size() &&
+                        text[index + 1] == '\\') {
+                        index += 2;
+                        break;
+                    }
+                    ++index;
+                }
+                continue;
+            }
+            index += std::min<std::size_t>(2, text.size() - index);
+            continue;
+        }
+        if (character == '\r') {
+            if (index + 1 < text.size() && text[index + 1] == '\n') {
+                ++index;
+            }
+            output.push_back('\n');
+            column = 0;
+            ++index;
+            continue;
+        }
+        if (character == '\t') {
+            const std::size_t spaces = 4 - (column % 4);
+            output.append(spaces, ' ');
+            column += spaces;
+            ++index;
+            continue;
+        }
+        if (character == '\b') {
+            if (!output.empty() && output.back() != '\n') {
+                output.pop_back();
+                if (column > 0) {
+                    --column;
+                }
+            }
+            ++index;
+            continue;
+        }
+        if (character == '\n') {
+            output.push_back('\n');
+            column = 0;
+            ++index;
+            continue;
+        }
+        if (character < 0x20 || character == 0x7f) {
+            ++index;
+            continue;
+        }
+        output.push_back(static_cast<char>(character));
+        ++column;
+        ++index;
+    }
+    return output;
+}
+
+std::optional<std::string> display_pretty_json(std::string_view text) {
+    const std::string trimmed = trim_copy(text);
+    if (trimmed.size() < 2 ||
+        (trimmed.front() != '{' && trimmed.front() != '[')) {
+        return std::nullopt;
+    }
+    try {
+        const nlohmann::json parsed = nlohmann::json::parse(trimmed);
+        return parsed.dump(2);
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+struct ShellDisplay {
+    bool cancelled = false;
+    bool timed_out = false;
+    bool truncated = false;
+    std::string status;
+    std::string exit_code;
+    std::string job_id;
+    std::string pid;
+    std::string term_signal;
+    std::string stdout_text;
+    std::string stderr_text;
+    std::string hint;
+};
+
+std::optional<ShellDisplay> parse_shell_display(const Entry &entry) {
+    if (entry.kind != Entry::Kind::tool ||
+        entry.title.find("shell") == std::string::npos ||
+        entry.text.empty()) {
+        return std::nullopt;
+    }
+    const std::string_view text = entry.text;
+    const std::size_t stdout_marker = text.find("stdout:\n");
+    if (stdout_marker == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const std::string_view header = text.substr(0, stdout_marker);
+    if (header.find("exit_code:") == std::string_view::npos &&
+        header.find("status:") == std::string_view::npos &&
+        header.find("cancelled:") == std::string_view::npos) {
+        return std::nullopt;
+    }
+    ShellDisplay display;
+    std::size_t line_start = 0;
+    while (line_start < header.size()) {
+        const std::size_t line_end = header.find('\n', line_start);
+        const std::string line = trim_copy(header.substr(
+            line_start,
+            line_end == std::string_view::npos
+                ? std::string_view::npos
+                : line_end - line_start));
+        if (!line.empty()) {
+            const std::size_t colon = line.find(':');
+            if (colon != std::string::npos) {
+                const std::string key =
+                    trim_copy(line.substr(0, colon));
+                const std::string value =
+                    trim_copy(line.substr(colon + 1));
+                if (key == "status") {
+                    display.status = value;
+                } else if (key == "exit_code") {
+                    display.exit_code = value;
+                } else if (key == "job_id") {
+                    display.job_id = value;
+                } else if (key == "pid") {
+                    display.pid = value;
+                } else if (key == "term_signal") {
+                    display.term_signal = value;
+                } else if (key == "timed_out") {
+                    display.timed_out = value == "true";
+                } else if (key == "truncated") {
+                    display.truncated = value == "true";
+                } else if (key == "cancelled") {
+                    display.cancelled = value == "true";
+                }
+            }
+        }
+        if (line_end == std::string_view::npos) {
+            break;
+        }
+        line_start = line_end + 1;
+    }
+    if (display.status.empty() && display.exit_code.empty() &&
+        !display.cancelled) {
+        return std::nullopt;
+    }
+    const std::size_t stdout_start = stdout_marker + 8;
+    const std::size_t stderr_marker =
+        text.find("\nstderr:\n", stdout_start);
+    if (stderr_marker == std::string_view::npos) {
+        display.stdout_text =
+            std::string(text.substr(stdout_start));
+    } else {
+        display.stdout_text = std::string(text.substr(
+            stdout_start, stderr_marker - stdout_start));
+        display.stderr_text =
+            std::string(text.substr(stderr_marker + 9));
+    }
+    constexpr std::string_view hint_marker =
+        "Call shell_poll with this job_id to observe new output, "
+        "or shell_stop to interrupt it.";
+    const std::size_t hint_position =
+        display.stderr_text.find(hint_marker);
+    if (hint_position != std::string::npos) {
+        display.hint = display.stderr_text.substr(hint_position);
+        display.stderr_text.erase(hint_position);
+        while (!display.stderr_text.empty() &&
+               display.stderr_text.back() == '\n') {
+            display.stderr_text.pop_back();
+        }
+    }
+    while (!display.stdout_text.empty() &&
+           display.stdout_text.back() == '\n') {
+        display.stdout_text.pop_back();
+    }
+    while (!display.stderr_text.empty() &&
+           display.stderr_text.back() == '\n') {
+        display.stderr_text.pop_back();
+    }
+    return display;
+}
+
+void add_display_text(DocumentBuilder &builder, std::string_view text,
+                      TextRole role, ThemeColor color, float indent,
+                      bool code_blocks, float after = 8.0f) {
+    const std::string cleaned = display_clean_text(text);
+    if (cleaned.empty()) {
+        return;
+    }
+    std::size_t content_size = cleaned.size();
+    while (content_size > 0 && cleaned[content_size - 1] == '\n') {
+        --content_size;
+    }
+    if (content_size == 0) {
+        return;
+    }
+    const std::string_view content(cleaned.data(), content_size);
+    bool in_code = false;
+    std::size_t start = 0;
+    while (start <= content.size()) {
+        const std::size_t end = content.find('\n', start);
+        const std::string_view line =
+            end == std::string_view::npos
+                ? content.substr(start)
+                : content.substr(start, end - start);
+        const bool last = end == std::string_view::npos;
+        bool fence = false;
+        if (code_blocks) {
+            std::size_t offset = 0;
+            while (offset < line.size() &&
+                   (line[offset] == ' ' || line[offset] == '\t')) {
+                ++offset;
+            }
+            fence = line.substr(offset).starts_with("```");
+        }
+        if (fence) {
+            builder.add_owned(std::string(line), TextRole::caption,
+                              ThemeColor::text_dim, 0.0f,
+                              last ? after : 0.0f, indent);
+            in_code = !in_code;
+        } else if (in_code) {
+            builder.add_owned(std::string(line), TextRole::caption,
+                              ThemeColor::text, 0.0f,
+                              last ? after : 0.0f, indent + 10.0f);
+        } else if (line.empty()) {
+            builder.add_owned(std::string(line), role, color, 0.0f,
+                              last ? after : 8.0f, indent);
+        } else {
+            builder.add_owned(std::string(line), role, color, 0.0f,
+                              last ? after : 0.0f, indent);
+        }
+        if (last) {
+            break;
+        }
+        start = end + 1;
+    }
+}
+
+void add_shell_display_blocks(DocumentBuilder &builder,
+                              const ShellDisplay &display) {
+    std::string meta;
+    const auto append_meta = [&](std::string value) {
+        if (!meta.empty()) {
+            meta += " · ";
+        }
+        meta += std::move(value);
+    };
+    if (!display.status.empty()) {
+        if (display.status == "running") {
+            append_meta("运行中");
+        } else if (display.status == "stopping") {
+            append_meta("正在停止");
+        } else {
+            append_meta("状态 " + display.status);
+        }
+    }
+    if (display.cancelled) {
+        append_meta("已取消");
+    }
+    if (!display.exit_code.empty()) {
+        append_meta("退出码 " + display.exit_code);
+    }
+    if (!display.pid.empty()) {
+        append_meta("pid " + display.pid);
+    }
+    if (!display.job_id.empty()) {
+        append_meta("job " + display.job_id);
+    }
+    if (!display.term_signal.empty()) {
+        append_meta("信号 " + display.term_signal);
+    }
+    if (display.timed_out) {
+        append_meta("超时");
+    }
+    if (display.truncated) {
+        append_meta("输出已截断");
+    }
+    bool failed = display.timed_out || display.cancelled;
+    int exit_code = 0;
+    if (!display.exit_code.empty()) {
+        const char *begin = display.exit_code.data();
+        const char *end = begin + display.exit_code.size();
+        const auto result = std::from_chars(begin, end, exit_code);
+        if (result.ec != std::errc() || result.ptr != end) {
+            failed = true;
+        } else if (exit_code != 0) {
+            failed = true;
+        }
+    }
+    if (!display.term_signal.empty()) {
+        int signal = 0;
+        const char *begin = display.term_signal.data();
+        const char *end = begin + display.term_signal.size();
+        const auto result = std::from_chars(begin, end, signal);
+        if (result.ec != std::errc() || result.ptr != end ||
+            signal != 0) {
+            failed = true;
+        }
+    }
+    ThemeColor meta_color = ThemeColor::text_dim;
+    if (failed) {
+        meta_color = ThemeColor::danger;
+    } else if (display.status == "running" ||
+               display.status == "stopping") {
+        meta_color = ThemeColor::accent;
+    }
+    if (!meta.empty()) {
+        builder.add_owned(std::move(meta), TextRole::label, meta_color,
+                          0.0f, 2.0f);
+    }
+    if (!display.stdout_text.empty()) {
+        builder.add("stdout", TextRole::caption, ThemeColor::text_dim,
+                    2.0f, 0.0f, 8.0f);
+        add_display_text(builder, display.stdout_text, TextRole::body,
+                         ThemeColor::text, 8.0f, false, 6.0f);
+    }
+    if (!display.stderr_text.empty()) {
+        builder.add("stderr", TextRole::caption, ThemeColor::danger,
+                    2.0f, 0.0f, 8.0f);
+        add_display_text(builder, display.stderr_text, TextRole::body,
+                         ThemeColor::text, 8.0f, false, 6.0f);
+    }
+    if (!display.hint.empty() &&
+        (display.status == "running" ||
+         display.status == "stopping")) {
+        builder.add("可用 shell_poll 继续观察，或用 shell_stop 停止。",
+                    TextRole::caption, ThemeColor::text_dim,
+                    2.0f, 8.0f, 8.0f);
+    }
+}
+
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                       Entry::Channel channel, bool show_channel) {
-    const ThemeColor title_color =
-        entry.kind == Entry::Kind::error
-            ? ThemeColor::danger
-            : (channel == Entry::Channel::system ||
+    ThemeColor title_color = ThemeColor::text_dim;
+    if (entry.kind == Entry::Kind::error) {
+        title_color = ThemeColor::danger;
+    } else if (entry.kind == Entry::Kind::user) {
+        title_color = ThemeColor::accent;
+    } else if (entry.kind == Entry::Kind::assistant) {
+        title_color = ThemeColor::text;
+    } else if (channel == Entry::Channel::system ||
                entry.kind == Entry::Kind::tool ||
-               entry.kind == Entry::Kind::process)
-                  ? ThemeColor::text_dim
-                  : ThemeColor::accent;
-    const ThemeColor text_color = ThemeColor::text;
+               entry.kind == Entry::Kind::process) {
+        title_color = ThemeColor::text_dim;
+    } else {
+        title_color = ThemeColor::accent;
+    }
     std::string title;
     if (show_channel) {
         title += channel == Entry::Channel::system ? "[控制流] "
@@ -2065,7 +2464,31 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
     }
     builder.add_owned(std::move(title), TextRole::label, title_color,
                       12.0f, 2.0f);
-    builder.add(entry.text, TextRole::body, text_color, 0.0f, 8.0f);
+    if (const auto shell = parse_shell_display(entry)) {
+        add_shell_display_blocks(builder, *shell);
+        return;
+    }
+    const bool stream_chunk =
+        entry.title == "shell · stdout" ||
+        entry.title == "shell · stderr";
+    if (entry.kind == Entry::Kind::tool && !stream_chunk) {
+        if (const auto pretty = display_pretty_json(entry.text)) {
+            add_display_text(builder, *pretty, TextRole::body,
+                             ThemeColor::text, 0.0f, false);
+            return;
+        }
+    }
+    const bool code_blocks =
+        entry.kind == Entry::Kind::user ||
+        entry.kind == Entry::Kind::assistant ||
+        entry.kind == Entry::Kind::process ||
+        entry.kind == Entry::Kind::error;
+    const ThemeColor body_color =
+        entry.kind == Entry::Kind::process
+            ? ThemeColor::text_dim
+            : ThemeColor::text;
+    add_display_text(builder, entry.text, TextRole::body, body_color,
+                     0.0f, code_blocks);
 }
 
 bool text_point_before(const TextPoint &left, const TextPoint &right) {
@@ -2334,13 +2757,14 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                        const TextSelection *selection = nullptr,
                        float *scroll_target = nullptr,
                        bool include_all_channels = false,
-                       bool show_channel_prefix = false) {
+                       bool show_channel_prefix = false,
+                       const std::vector<Entry> *live_entries = nullptr) {
     const float content_width =
         std::max(1.0f, viewport.width - scrollbar_thickness);
     const float previous_scroll = scroll;
     cache.sync_view(scroll, viewport.height);
     cache.update(entries, channel, content_width, session_id, tester,
-                 include_all_channels, show_channel_prefix);
+                 include_all_channels, show_channel_prefix, live_entries);
     if (scroll_to_bottom) {
         cache.clear_scroll_anchor();
         cache.ensure_all(canvas, entries);
@@ -2413,7 +2837,11 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
             if (offset >= scroll + viewport.height) {
                 break;
             }
-            const Entry &entry = entries[cache.indices[index]];
+            const Entry *entry_ptr = cache.entry_for_slot(index);
+            if (entry_ptr == nullptr) {
+                break;
+            }
+            const Entry &entry = *entry_ptr;
             DocumentBuilder entry_builder;
             add_entry_blocks(
                 entry_builder, entry,
@@ -2425,10 +2853,12 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
             const Rect entry_rect{
                 content_rect.x, content_rect.y + offset,
                 content_rect.width, entry_height};
+            const auto source_index =
+                cache.source_index_for_slot(index);
             const auto entry_selection =
-                selection != nullptr
+                selection != nullptr && source_index
                     ? document_selection_for_entry(
-                          *selection, cache.indices[index], channel,
+                          *selection, *source_index, channel,
                           entry, include_all_channels,
                           show_channel_prefix)
                     : std::nullopt;
@@ -2892,25 +3322,7 @@ public:
     }
 
     Rect conversation_viewport_rect() const {
-        Rect viewport = conversation_rect();
-        if (live_process_active_) {
-            viewport.height = std::max(
-                120.0f, viewport.height - live_panel_height - 8.0f);
-        }
-        return viewport;
-    }
-
-    Rect live_process_panel_rect() const {
-        if (!live_process_active_) {
-            return Rect{};
-        }
-        const Rect base = conversation_rect();
-        const Rect viewport = conversation_viewport_rect();
-        return Rect{base.x, viewport.y + viewport.height + 8.0f,
-                    base.width,
-                    std::max(40.0f,
-                             base.y + base.height -
-                                 (viewport.y + viewport.height + 8.0f))};
+        return conversation_rect();
     }
 
     float conversation_max_scroll() const {
@@ -3122,6 +3534,7 @@ public:
                 conversation_max_scroll());
             conversation_scroll_target_ = conversation_scroll_;
             conversation_scroll_to_bottom_ = false;
+            conversation_follow_live_ = false;
         } else if (content_pan_target_ ==
                    ContentPanTarget::system) {
             system_scroll_ = std::clamp(
@@ -3163,6 +3576,9 @@ public:
             scroll_drag_target_ = target;
             if (target == ScrollDragTarget::conversation) {
                 conversation_scroll_target_ = conversation_scroll_;
+                conversation_follow_live_ =
+                    conversation_scroll_target_ >=
+                    conversation_max_scroll() - 1.0f;
             } else if (target == ScrollDragTarget::system) {
                 system_scroll_target_ = system_scroll_;
             } else if (target == ScrollDragTarget::trajectory) {
@@ -3237,6 +3653,9 @@ public:
         *scroll = *value * geometry.max_scroll;
         if (scroll_drag_target_ == ScrollDragTarget::conversation) {
             conversation_scroll_target_ = conversation_scroll_;
+            conversation_follow_live_ =
+                conversation_scroll_target_ >=
+                conversation_max_scroll() - 1.0f;
         } else if (scroll_drag_target_ ==
                    ScrollDragTarget::system) {
             system_scroll_target_ = system_scroll_;
@@ -3313,6 +3732,7 @@ public:
         trajectory_scroll_ = 0.0f;
         trajectory_scroll_to_bottom_ = false;
         settle_scroll_animation();
+        conversation_follow_live_ = false;
         context_usage_valid_ = false;
         context_tokens_ = 0;
         context_window_tokens_ = 0;
@@ -3355,6 +3775,7 @@ public:
         trajectory_scroll_ = 0.0f;
         trajectory_scroll_to_bottom_ = false;
         settle_scroll_animation();
+        conversation_follow_live_ = false;
         context_usage_valid_ = false;
         context_tokens_ = 0;
         context_window_tokens_ = 0;
@@ -3563,6 +3984,7 @@ public:
         trajectory_scroll_ = 0.0f;
         trajectory_scroll_to_bottom_ = false;
         settle_scroll_animation();
+        conversation_follow_live_ = false;
         context_usage_valid_ = false;
         context_tokens_ = 0;
         context_window_tokens_ = 0;
@@ -3672,6 +4094,7 @@ public:
         trajectory_scroll_to_bottom_ = false;
         settle_scroll_animation();
         conversation_scroll_to_bottom_ = false;
+        conversation_follow_live_ = false;
         system_scroll_to_bottom_ = false;
         status = "已加载更早消息";
         request_frame();
@@ -4005,18 +4428,13 @@ public:
         input_clear_state();
         model_menu_open_ = false;
         permission_menu_open_ = false;
-        live_process_active_ = false;
-        live_process_has_work_ = false;
-        live_command_running_ = false;
-        live_process_title_.clear();
-        live_process_detail_.clear();
-        live_command_detail_.clear();
-        live_reasoning_.clear();
         live_assistant_.clear();
+        live_conversation_entries_.clear();
         turn_process_log_.clear();
         turn_process_labels_.clear();
         busy_ = true;
         turn_cancelled_ = false;
+        conversation_follow_live_ = true;
         status = "景正在思考…";
         const std::uint64_t entry_id = append_entry(
             Entry::Channel::conversation, Entry::Kind::user, "你",
@@ -7124,50 +7542,6 @@ public:
         }
     }
 
-    void draw_live_process_panel(libliui::ui::Canvas &canvas) {
-        if (!live_process_active_) {
-            return;
-        }
-        const Rect panel = live_process_panel_rect();
-        if (panel.width <= 0.0f || panel.height <= 0.0f) {
-            return;
-        }
-        (void)canvas.fill(panel, 12.0f, ThemeColor::elevated);
-        (void)canvas.stroke(panel, 12.0f, 1.0f, ThemeColor::line);
-        (void)canvas.draw_text(
-            panel.x + 14.0f, panel.y + 24.0f,
-            live_process_title_.empty() ? "正在分析请求"
-                                        : live_process_title_,
-            TextRole::label, ThemeColor::accent);
-        if (!live_process_detail_.empty()) {
-            (void)canvas.draw_text(
-                panel.x + 14.0f, panel.y + 46.0f,
-                truncate_text(live_process_detail_, 140),
-                TextRole::caption, ThemeColor::text_dim);
-        }
-        std::string content;
-        if (!live_assistant_.empty()) {
-            content = last_paragraph(live_assistant_, 1000);
-        } else {
-            content = last_paragraph(live_reasoning_, 1000);
-        }
-        if (content.empty()) {
-            (void)canvas.draw_text(panel.x + 14.0f, panel.y + 76.0f,
-                                   "…", TextRole::body,
-                                   ThemeColor::text_dim);
-            return;
-        }
-        DocumentBuilder builder;
-        builder.add(content, TextRole::body, ThemeColor::text);
-        std::vector<libliui::ui::DocumentBlock> blocks;
-        const libliui::ui::DocumentDesc document = builder.make(blocks);
-        (void)libliui::ui::draw_document(
-            canvas,
-            Rect{panel.x + 14.0f, panel.y + 58.0f, panel.width - 28.0f,
-                 panel.height - 68.0f},
-            document);
-    }
-
     void draw_account_panel(libliui::ui::Canvas &canvas) {
         const Rect panel = account_panel_rect();
         const auto size = canvas.base().size();
@@ -7998,6 +8372,9 @@ public:
             }
             if (local_y < offset || local_y >= offset + height) {
                 continue;
+            }
+            if (index >= cache.indices.size()) {
+                return 0;
             }
             const std::size_t entry_index = cache.indices[index];
             if (entry_index >= entries.size() ||
@@ -8852,6 +9229,9 @@ public:
                         conversation_scroll_target_ + event.scroll_y,
                         0.0f, conversation_max_scroll());
                     conversation_scroll_to_bottom_ = false;
+                    conversation_follow_live_ =
+                        conversation_scroll_target_ >=
+                        conversation_max_scroll() - 1.0f;
                     if (conversation_scroll_target_ != previous) {
                         start_scroll_animation();
                     }
@@ -9757,6 +10137,7 @@ public:
                 status_desc);
         }
         const std::vector<Entry> empty_entries;
+        refresh_live_conversation_entries();
         const std::vector<Entry> &entries =
             session_store ? session_store->entries() : empty_entries;
         const std::string current_session =
@@ -9842,9 +10223,9 @@ public:
                               conversation_scroll_,
                               conversation_scroll_to_bottom_,
                               current_session, &text_selection_,
-                              &conversation_scroll_target_);
+                              &conversation_scroll_target_, false, false,
+                              &live_conversation_entries_);
         }
-        draw_live_process_panel(canvas);
 
         const Rect panel = input_panel_rect();
         (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
@@ -10106,11 +10487,7 @@ private:
             operation_pid_from_text(event.text));
     }
 
-    void flush_turn_process() {
-        if (turn_process_log_.empty()) {
-            turn_process_labels_.clear();
-            return;
-        }
+    std::string turn_process_title() const {
         std::string title = "思考过程";
         if (!turn_process_labels_.empty()) {
             title += " · ";
@@ -10122,6 +10499,40 @@ private:
                 title += turn_process_labels_[index];
             }
         }
+        return title;
+    }
+
+    void refresh_live_conversation_entries() {
+        live_conversation_entries_.clear();
+        if (!busy_) {
+            return;
+        }
+        const std::string process_text =
+            process_text_for_entry(turn_process_log_);
+        if (!process_text.empty()) {
+            Entry entry;
+            entry.kind = Entry::Kind::process;
+            entry.channel = Entry::Channel::conversation;
+            entry.title = turn_process_title();
+            entry.text = process_text;
+            live_conversation_entries_.push_back(std::move(entry));
+        }
+        if (!live_assistant_.empty()) {
+            Entry entry;
+            entry.kind = Entry::Kind::assistant;
+            entry.channel = Entry::Channel::conversation;
+            entry.title = "景";
+            entry.text = live_assistant_;
+            live_conversation_entries_.push_back(std::move(entry));
+        }
+    }
+
+    void flush_turn_process() {
+        if (turn_process_log_.empty()) {
+            turn_process_labels_.clear();
+            return;
+        }
+        std::string title = turn_process_title();
         std::string text =
             process_text_for_entry(turn_process_log_);
         if (text.empty()) {
@@ -10134,7 +10545,9 @@ private:
         append_entry(Entry::Channel::conversation,
                      Entry::Kind::process, std::move(title),
                      std::move(text));
-        conversation_scroll_to_bottom_ = true;
+        if (conversation_follow_live_) {
+            conversation_scroll_to_bottom_ = true;
+        }
     }
 
     void persist_agent_history() {
@@ -13397,76 +13810,42 @@ private:
                     request_frame();
                     break;
                 case jing::AgentEventKind::model_started:
-                    if (!live_process_active_) {
+                    live_assistant_.clear();
+                    if (conversation_follow_live_) {
                         conversation_scroll_to_bottom_ = true;
                     }
-                    live_process_active_ = true;
-                    if (live_command_running_) {
-                        live_process_title_ = "正在运行命令";
-                        live_process_detail_ = live_command_detail_;
-                    } else {
-                        live_process_title_ =
-                            live_process_has_work_ ? "正在思考下一步"
-                                                   : "正在分析请求";
-                        live_process_detail_.clear();
-                    }
-                    live_reasoning_.clear();
-                    live_assistant_.clear();
                     status = "景正在思考…";
                     break;
                 case jing::AgentEventKind::reasoning_delta:
-                    if (!live_process_active_) {
-                        live_process_active_ = true;
-                        live_process_title_ = "正在分析请求";
+                    turn_process_log_.append(event.text);
+                    if (conversation_follow_live_) {
                         conversation_scroll_to_bottom_ = true;
                     }
-                    append_live_text(live_reasoning_, event.text, 32000);
-                    turn_process_log_.append(event.text);
                     status = "景正在思考…";
                     break;
                 case jing::AgentEventKind::assistant_delta:
-                    if (!live_process_active_) {
-                        live_process_active_ = true;
-                        live_process_title_ = "正在回答";
-                        conversation_scroll_to_bottom_ = true;
-                    }
                     append_live_text(live_assistant_, event.text, 32000);
-                    if (!live_command_running_) {
-                        live_process_title_ = "正在回答";
+                    if (conversation_follow_live_) {
+                        conversation_scroll_to_bottom_ = true;
                     }
                     status = "景正在回答…";
                     break;
                 case jing::AgentEventKind::tool_call_delta:
-                {
-                    std::string tool_name;
-                    std::string arguments;
-                    try {
-                        const nlohmann::json delta =
-                            nlohmann::json::parse(event.text);
-                        if (delta.is_object()) {
-                            tool_name = delta.value("name", "");
-                            arguments =
-                                delta.value("arguments_delta", "");
-                        }
-                    } catch (...) {
-                    }
-                    live_process_active_ = true;
-                    live_process_title_ =
-                        live_tool_prepare_title(tool_name, arguments);
-                    live_process_detail_ =
-                        tool_name.empty() ? std::string{}
-                                          : "工具: " + tool_name;
                     live_assistant_.clear();
+                    if (conversation_follow_live_) {
+                        conversation_scroll_to_bottom_ = true;
+                    }
                     status = "景正在准备工具…";
                     break;
-                }
                 case jing::AgentEventKind::assistant_message:
                     flush_turn_process();
                     append_entry(Entry::Channel::conversation,
                                  Entry::Kind::assistant, "景",
                                  event.text);
                     live_assistant_.clear();
-                    conversation_scroll_to_bottom_ = true;
+                    if (conversation_follow_live_) {
+                        conversation_scroll_to_bottom_ = true;
+                    }
                     status = "待命";
                     break;
                 case jing::AgentEventKind::queued_message:
@@ -13479,6 +13858,7 @@ private:
                         (void)session_store->save_user_checkpoint(
                             entry_id, event.history);
                     }
+                    conversation_follow_live_ = true;
                     conversation_scroll_to_bottom_ = true;
                     request_frame();
                     break;
@@ -13593,18 +13973,10 @@ private:
                         }
                         turn_process_log_ += '\n';
                     }
-                    live_process_active_ = true;
-                    live_process_has_work_ = true;
-                    live_process_title_ =
-                        live_tool_title(event.title, event.text);
-                    live_process_detail_ =
-                        truncate_text(display, 180);
-                    if (event.title == "shell" ||
-                        event.title == "shell_tty") {
-                        live_command_running_ = true;
-                        live_command_detail_ = live_process_detail_;
-                    }
                     live_assistant_.clear();
+                    if (conversation_follow_live_) {
+                        conversation_scroll_to_bottom_ = true;
+                    }
                     status = "等待工具结果";
                     break;
                 }
@@ -13651,30 +14023,10 @@ private:
                             truncate_text(event.text, 500);
                         turn_process_log_ += "\n";
                     }
-                    live_process_active_ = true;
-                    live_process_has_work_ = true;
-                    if ((event.title == "shell" ||
-                         event.title == "shell_tty" ||
-                         event.title == "shell_poll") &&
-                        event.text.find("status: running") !=
-                            std::string::npos) {
-                        live_command_running_ = true;
-                        live_command_detail_ =
-                            truncate_text(event.text, 180);
-                        live_process_title_ = "正在运行命令";
-                        live_process_detail_ = live_command_detail_;
-                    } else {
-                        if (event.title == "shell" ||
-                            event.title == "shell_tty" ||
-                            event.title == "shell_poll" ||
-                            event.title == "shell_stop") {
-                            live_command_running_ = false;
-                            live_command_detail_.clear();
-                        }
-                        live_process_title_ = "正在思考下一步";
-                        live_process_detail_.clear();
-                    }
                     live_assistant_.clear();
+                    if (conversation_follow_live_) {
+                        conversation_scroll_to_bottom_ = true;
+                    }
                     status = "景正在思考…";
                     break;
                 }
@@ -13708,13 +14060,6 @@ private:
                     if (agent_hidden_window_.exchange(false)) {
                         restore_window_from_tray();
                     }
-                    live_process_active_ = false;
-                    live_process_has_work_ = false;
-                    live_command_running_ = false;
-                    live_process_title_.clear();
-                    live_process_detail_.clear();
-                    live_command_detail_.clear();
-                    live_reasoning_.clear();
                     live_assistant_.clear();
                     persist_agent_history();
                     if (session_store) {
@@ -13928,6 +14273,7 @@ private:
     EntryViewCache system_view_cache_;
     EntryViewCache trajectory_view_cache_;
     bool conversation_scroll_to_bottom_ = false;
+    bool conversation_follow_live_ = false;
     bool system_scroll_to_bottom_ = false;
     std::optional<std::string> approval_command_;
     std::thread worker_;
@@ -14028,13 +14374,7 @@ private:
     bool permission_menu_open_ = false;
     bool account_panel_open_ = false;
     SettingsTab settings_tab_ = SettingsTab::account;
-    bool live_process_active_ = false;
-    bool live_process_has_work_ = false;
-    bool live_command_running_ = false;
-    std::string live_process_title_;
-    std::string live_process_detail_;
-    std::string live_command_detail_;
-    std::string live_reasoning_;
+    std::vector<Entry> live_conversation_entries_;
     std::string live_assistant_;
     std::string turn_process_log_;
     std::vector<std::string> turn_process_labels_;

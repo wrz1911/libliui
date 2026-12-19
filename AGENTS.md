@@ -875,16 +875,17 @@
     `@deepseek-ai/dsh-client-ui-trajectory` 是独立 target 投影（turn/step、
     时间概览、token/TTFT 检查器、虚拟化分页、Host 内存 tool-results），景只
     保留按 session 看事件这一层，不建新表/投影服务。
-  - 景应用层显示与 goal/决策研究（2026-12-20，只研究未实现）：聊天、系统 IO
-    和轨迹都走 `add_entry_blocks` → `DocumentBuilder`，分别按 Channel 过滤；
-    `Entry` 正文原样显示。右侧 shell 结果来自 `agent.cpp` 的
-    `shell_result_text`/`running_job_text`（含 `exit_code`/`stdout`/`stderr`
-    等字段），许多 `tool_result` 是 JSON 字符串；流式 `tool_output` 每个 chunk
-    都单独 `append_entry`，导致右侧条目碎片化。优先做纯显示格式化：清理
-    ANSI/回车/制表符，Shell 字段与 JSON 做紧凑/分区排版，连续流式块去重或
-    分组，按 `Entry::Kind` 区分颜色与缩进；不改数据库 schema、不抹掉 Entry
-    原文。流式块精确归属可在 AgentEvent 运行时补 call_id/job_id（当前
-    `tool_output` 没有），旧历史回退为连续同标题分组。
+  - 景应用层显示（2026-12-20 已落地一部分）：聊天、系统 IO 和轨迹都走
+    `add_entry_blocks` → `DocumentBuilder`，按 Channel 过滤，不改数据库
+    schema、不抹掉 Entry 原文。已实现显示层清理 ANSI/回车/制表符，shell
+    结果的 exit/pid/job/信号/超时摘要与 stdout/stderr 分区，工具结果 JSON
+    缩进，以及按 Kind 区分标题/正文颜色与代码块缩进。推理/工具过程/流式
+    回答不再用独立 live panel，而是临时追加到主对话流尾部，随会话滚动；
+    turn 结束后由现有 `process`/`assistant` 持久条目替换。
+  - 显示层仍可继续做：连续 `shell · stdout`/`stderr` chunk 在显示层去重或
+    分组，降低右侧系统 IO 的碎片化。`tool_output` 目前事件不带 call_id/job_id；
+    精确归属需在 AgentEvent 运行时补元数据，旧历史回退按连续同标题分组。
+    来源/现状见 `examples/jing/main.cpp`、`agent.cpp`、`agent.hpp`。
   - 同一研究确认：景当前没有持久 goal 对象/自动续轮，也没有通用的多选提问
     对话框。`wish` 只是一次 `Agent::run_turn`；`AgentEventKind` 无
     goal/question，UI 只有 approval 的 allow/deny 模态框和会话“分支”
@@ -923,8 +924,9 @@
     进度取消，`net.Request` 与 Agent 都检查同一 stop 状态。
   - 景的模型请求走 Chat Completions SSE：`libliui_net_http_stream` 提供分块回调，
     Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
-    聊天区用实时过程面板显示思考、文件操作和命令状态；最终回答前还会把本轮
-    推理与工具过程保存为 `process` 条目，实时面板消失后历史仍可查看。
+    聊天区把推理、工具步骤与回答增量作为临时尾部条目直接流式显示（不再用
+    独立 live panel，用户滚动后暂停跟随）；最终回答前还会把本轮推理与工具
+    过程保存为 `process` 条目，临时条目由持久条目替换。
   - 景的 `web_search` 工具调用 DeepSeek Search API，使用当前账号 token 或
     API key；查询由模型给出，结果由景合并并作为外部资料返回，不是模型自带
     的联网能力。测试时可用 `JING_SEARCH_ENDPOINT` 指向假搜索服务。

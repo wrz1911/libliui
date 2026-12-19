@@ -975,9 +975,9 @@
   位置发送；
 - 景的模型流式过程：Chat Completions SSE 增量累积 reasoning/content/tool_calls，
   Agent 发出 `model_started`/`reasoning_delta`/`assistant_delta`/`tool_call_delta`
-  事件；聊天区显示
-  “正在分析请求/正在读取文件/正在运行命令”等过程面板与最新推理/回答文本，
-  并在最终回答前把推理和工具过程保存为聊天的 `process` 条目；
+  事件；聊天区把推理、工具步骤和正在生成的回答作为临时尾部条目直接流式
+  显示，不再使用独立实时面板；用户手动上滚后暂停跟随，并在最终回答前把
+  推理和工具过程保存为聊天的 `process` 条目（临时条目随后由持久条目替换）；
 - 景的联网搜索：Agent 工具 `web_search(queries[])` 调用 DeepSeek Search API，
   复用账号 token 或 API key，合并去重最多 10 个来源并返回标题、URL、摘要、
   日期；支持 `JING_SEARCH_ENDPOINT` / `--search-endpoint` 覆盖；外部内容
