@@ -97,6 +97,11 @@ libliui_core_path_line_to
 libliui_core_path_move_to
 libliui_core_path_quad_to
 libliui_core_path_set_fill_rule
+libliui_core_path_arc
+libliui_core_path_circle
+libliui_core_path_ellipse
+libliui_core_path_rect
+libliui_core_path_rounded_rect
 libliui_core_register_icon
 libliui_core_result_message
 libliui_core_text_create

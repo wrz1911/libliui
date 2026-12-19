@@ -14,6 +14,9 @@
   `libliui_core_path` C ABI、C++26 `libliui::core::Path` 已落地；
 - 支持 `move_to / line_to / quad_to / cubic_to / close`、`clear`、填充规则设为
   `non-zero` / `even-odd`、精确曲线边界、按曲线展平容差做填充命中测试；
+- 提供 `rect` / `ellipse` / `circle` / `rounded_rect` / `arc` 便捷构造
+  （B-589）：闭形追加新的闭合 subpath，`arc` 在已有开 subpath 时连接并在
+  无 subpath 时新建、保持开放；全部仍生成普通 Path 命令，不新增渲染图元；
 - 路径填充：`libliui_core_canvas_fill_path` / C++26 `fill_path` 已接入窗口
   Canvas；填充掩码使用 GPU stencil-then-cover（4x MSAA），失败时回退到
   缓存式 CPU 覆盖率掩码（4x 垂直超采样 + 水平解析覆盖）；按几何内容/
@@ -143,6 +146,13 @@
 Path 已支持 Canvas-2D 风格的 `arcTo` 圆角（`libliui_core_path_arc_to` /
 `Path::arc_to`）：它把角弧按不超过 90° 的椭圆弧段近似成三次 Bézier，保留
 lineTo 到切点、角弧、后续 lineTo 到终点的语义；负半径和非有限参数被拒绝。
+另有即时绘制用便捷构造（B-589）：`libliui_core_path_rect` /
+`ellipse` / `circle` / `rounded_rect` 不依赖当前点，追加新的闭合 subpath；
+`rounded_rect` 的半径非负并 clamp 到短边的一半；`libliui_core_path_arc`
+在已有开 subpath 时从当前点连线到弧起点，否则新建 subpath，弧保持开放；
+弧半径必须为正，sweep 非零、弧度制、正方向顺时针（path-local），幅值 clamp
+到一周。这些构造复用现有三次 Bézier 弧近似和 Path 缓存/填充/描边管线，
+不新增渲染类别。
 当前几何/命中是 CPU 内核；填充使用 GPU stencil-then-cover（4x MSAA），
 无法使用时回退到 CPU 覆盖率掩码并缓存；缓存以 authored 几何内容为键，
 不要求调用方复用同一个 Path 对象。描边用局部几何并集（caps/joins 多边形）

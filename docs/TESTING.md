@@ -3563,3 +3563,18 @@ ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|co
   方向，并验证两色 conic 的 `start_angle` 旋转；
 - `core.canvas_wayland` 覆盖 C++ `Paint::conic_gradient`；
 - `core.abi_headers` 快照更新 struct size/字段偏移和枚举值；公共符号基线不变。
+
+
+## 159. Path 便捷构造（B-589，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.path|core\.abi_symbols|core\.abi_headers)$' --output-on-failure
+```
+
+- `libliui_core_path_rect` / `ellipse` / `circle` / `rounded_rect` / `arc`
+  与 C++ `Path` 同名方法全部生成普通 Path 命令；
+- `core.path` 覆盖四个闭合形状的 bounds/contains、圆角半径 clamp、arc 的
+  正/负 sweep 范围、arc 与已有开 subpath 的连接、零/负参数拒绝；
+- C ABI 测试覆盖五个新入口的成功路径和非法参数；
+- `core.abi_headers` / `core.abi_symbols` 快照已更新；无新增公共头或渲染
+  类别，`core.abi_inventory` 计数不变。

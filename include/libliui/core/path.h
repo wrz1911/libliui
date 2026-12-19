@@ -162,6 +162,31 @@ libliui_core_path_cubic_to(libliui_core_path *path, float c1x, float c1y,
 LIBLIUI_API libliui_result
 libliui_core_path_arc_to(libliui_core_path *path, float x1, float y1,
                          float x2, float y2, float radius);
+
+/*
+ * Convenience shape constructors, in logical pixels. rect/ellipse/circle/
+ * rounded_rect append a new closed subpath without connecting to the current
+ * point; arc connects to an open subpath (or starts one) and leaves it open.
+ * Rect sides and ellipse/circle radii must be positive and finite; rounded
+ * rect radius must be finite and non-negative and is clamped to half the
+ * smaller side. Arc start/sweep angles are in radians; positive sweep is
+ * clockwise in path-local coordinates, sweep must be non-zero, and its
+ * magnitude is clamped to 2*pi.
+ */
+LIBLIUI_API libliui_result
+libliui_core_path_rect(libliui_core_path *path, libliui_rect rect);
+LIBLIUI_API libliui_result
+libliui_core_path_ellipse(libliui_core_path *path, float cx, float cy,
+                          float radius_x, float radius_y);
+LIBLIUI_API libliui_result
+libliui_core_path_circle(libliui_core_path *path, float cx, float cy,
+                         float radius);
+LIBLIUI_API libliui_result
+libliui_core_path_rounded_rect(libliui_core_path *path, libliui_rect rect,
+                               float radius);
+LIBLIUI_API libliui_result
+libliui_core_path_arc(libliui_core_path *path, float cx, float cy,
+                      float radius, float start_angle, float sweep_angle);
 LIBLIUI_API libliui_result libliui_core_path_close(libliui_core_path *path);
 
 /*

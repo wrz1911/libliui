@@ -120,6 +120,39 @@ public:
             handle_, x1, y1, x2, y2, radius));
     }
 
+    // Convenience shape constructors: closed shapes append a new subpath;
+    // arc connects to an open subpath when present and leaves it open.
+    [[nodiscard]] std::expected<void, Error> rect(Rect rect) const {
+        return to_expected(libliui_core_path_rect(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height}));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    ellipse(float cx, float cy, float radius_x, float radius_y) const {
+        return to_expected(libliui_core_path_ellipse(
+            handle_, cx, cy, radius_x, radius_y));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    circle(float cx, float cy, float radius) const {
+        return to_expected(libliui_core_path_circle(handle_, cx, cy, radius));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    rounded_rect(Rect rect, float radius) const {
+        return to_expected(libliui_core_path_rounded_rect(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height}, radius));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    arc(float cx, float cy, float radius, float start_angle,
+        float sweep_angle) const {
+        return to_expected(libliui_core_path_arc(
+            handle_, cx, cy, radius, start_angle, sweep_angle));
+    }
+
     [[nodiscard]] std::expected<void, Error> close() const {
         return to_expected(libliui_core_path_close(handle_));
     }

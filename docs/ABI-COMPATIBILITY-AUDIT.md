@@ -269,3 +269,16 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - `core.abi_headers` 快照更新；`core.canvas_core_offscreen` 覆盖 conic 多 stop
   的 +x/+y/-x/-y 方向、start angle 旋转、两色 conic，以及 C++ Wayland 测试中
   的 `Paint::conic_gradient` 构造；`core.abi_symbols` 不变。
+
+
+## 16. 冻结后兼容追加：Path 便捷构造（B-589）
+
+- `path.h` 追加 5 个符号：`libliui_core_path_rect`、
+  `libliui_core_path_ellipse`、`libliui_core_path_circle`、
+  `libliui_core_path_rounded_rect`、`libliui_core_path_arc`；没有修改既有
+  函数、枚举或结构体布局，公共 C 头仍为 124、头快照 13 份、共享 target 32；
+- 五个函数只生成普通 Path 命令，不新增 Prim kind 或渲染资源；C++26 `Path`
+  增加同名方法属于源码级追加；
+- `core.abi_headers` / `core.abi_symbols` 快照更新；`core.path` 覆盖
+  rect/ellipse/circle/rounded_rect/arc 的 bounds、contains、连接/开放语义
+  和非法参数；`core.abi_inventory` 仍通过。

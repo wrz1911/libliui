@@ -13,6 +13,12 @@ namespace {
         return std::isfinite(x) && std::isfinite(y);
     }
 
+    bool valid_rect(libliui_rect rect) {
+        return std::isfinite(rect.x) && std::isfinite(rect.y) &&
+               std::isfinite(rect.width) && std::isfinite(rect.height) &&
+               rect.width > 0.0f && rect.height > 0.0f;
+    }
+
     libliui_result map_fill_rule(std::uint32_t rule,
                                  libliui::geom::FillRule &out) {
         switch (rule) {
@@ -175,6 +181,109 @@ libliui_core_path_arc_to(libliui_core_path *path, float x1, float y1,
         return path->path.arc_to(x1, y1, x2, y2, radius)
                    ? LIBLIUI_RESULT_OK
                    : LIBLIUI_RESULT_INVALID_STATE;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_path_rect(libliui_core_path *path, libliui_rect rect) {
+    if (path == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        return path->path.rect(rect.x, rect.y, rect.width, rect.height)
+                   ? LIBLIUI_RESULT_OK
+                   : LIBLIUI_RESULT_INVALID_ARGUMENT;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_path_ellipse(libliui_core_path *path, float cx, float cy,
+                          float radius_x, float radius_y) {
+    if (path == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!finite(cx, cy) || !std::isfinite(radius_x) ||
+        !std::isfinite(radius_y) || radius_x <= 0.0f ||
+        radius_y <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        return path->path.ellipse(cx, cy, radius_x, radius_y)
+                   ? LIBLIUI_RESULT_OK
+                   : LIBLIUI_RESULT_INVALID_ARGUMENT;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_path_circle(libliui_core_path *path, float cx, float cy,
+                         float radius) {
+    if (path == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!finite(cx, cy) || !std::isfinite(radius) || radius <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        return path->path.circle(cx, cy, radius) ? LIBLIUI_RESULT_OK
+                                                 : LIBLIUI_RESULT_INVALID_ARGUMENT;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_path_rounded_rect(libliui_core_path *path, libliui_rect rect,
+                               float radius) {
+    if (path == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !std::isfinite(radius) || radius < 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        return path->path.rounded_rect(rect.x, rect.y, rect.width,
+                                       rect.height, radius)
+                   ? LIBLIUI_RESULT_OK
+                   : LIBLIUI_RESULT_INVALID_ARGUMENT;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_path_arc(libliui_core_path *path, float cx, float cy,
+                      float radius, float start_angle, float sweep_angle) {
+    if (path == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!finite(cx, cy) || !std::isfinite(radius) || radius <= 0.0f ||
+        !std::isfinite(start_angle) || !std::isfinite(sweep_angle) ||
+        sweep_angle == 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        return path->path.arc(cx, cy, radius, start_angle, sweep_angle)
+                   ? LIBLIUI_RESULT_OK
+                   : LIBLIUI_RESULT_INVALID_ARGUMENT;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     } catch (...) {

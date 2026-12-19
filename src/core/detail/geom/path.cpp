@@ -174,6 +174,43 @@ namespace libliui::geom {
             return (b.x - a.x) * (c.y - a.y) -
                    (b.y - a.y) * (c.x - a.x);
         }
+        bool append_elliptic_arc(Path &path, double cx, double cy, double rx,
+                                 double ry, double start_angle,
+                                 double sweep_angle) {
+            if (!std::isfinite(cx) || !std::isfinite(cy) ||
+                !std::isfinite(rx) || !std::isfinite(ry) ||
+                !std::isfinite(start_angle) ||
+                !std::isfinite(sweep_angle) || rx <= 0.0 || ry <= 0.0 ||
+                sweep_angle == 0.0) {
+                return false;
+            }
+            const double half_pi = std::numbers::pi * 0.5;
+            const int segments = std::max(
+                1, static_cast<int>(
+                       std::ceil(std::abs(sweep_angle) / half_pi)));
+            const double segment_sweep =
+                sweep_angle / static_cast<double>(segments);
+            for (int i = 0; i < segments; ++i) {
+                const double a0 =
+                    start_angle + segment_sweep * static_cast<double>(i);
+                const double a1 = a0 + segment_sweep;
+                const double k =
+                    4.0 / 3.0 * std::tan(segment_sweep * 0.25);
+                const double cos0 = std::cos(a0);
+                const double sin0 = std::sin(a0);
+                const double cos1 = std::cos(a1);
+                const double sin1 = std::sin(a1);
+                const Point c1{cx + rx * (cos0 - k * sin0),
+                               cy + ry * (sin0 + k * cos0)};
+                const Point c2{cx + rx * (cos1 + k * sin1),
+                               cy + ry * (sin1 - k * cos1)};
+                const Point end{cx + rx * cos1, cy + ry * sin1};
+                if (!path.cubic_to(c1.x, c1.y, c2.x, c2.y, end.x, end.y)) {
+                    return false;
+                }
+            }
+            return true;
+        }
         std::uint64_t next_instance_id() {
             static std::atomic<std::uint64_t> next{1};
             return next.fetch_add(1, std::memory_order_relaxed);
@@ -381,6 +418,98 @@ namespace libliui::geom {
             }
         }
         return true;
+    }
+
+    bool Path::rect(double x, double y, double width, double height) {
+        if (!std::isfinite(x) || !std::isfinite(y) ||
+            !std::isfinite(width) || !std::isfinite(height) ||
+            width <= 0.0 || height <= 0.0) {
+            return false;
+        }
+        commands_.reserve(commands_.size() + 5u);
+        return move_to(x, y) && line_to(x + width, y) &&
+               line_to(x + width, y + height) &&
+               line_to(x, y + height) && close();
+    }
+
+    bool Path::ellipse(double cx, double cy, double rx, double ry) {
+        if (!std::isfinite(cx) || !std::isfinite(cy) ||
+            !std::isfinite(rx) || !std::isfinite(ry) || rx <= 0.0 ||
+            ry <= 0.0) {
+            return false;
+        }
+        commands_.reserve(commands_.size() + 6u);
+        if (!move_to(cx + rx, cy) ||
+            !append_elliptic_arc(*this, cx, cy, rx, ry, 0.0,
+                                 std::numbers::pi * 2.0)) {
+            return false;
+        }
+        return close();
+    }
+
+    bool Path::circle(double cx, double cy, double radius) {
+        return ellipse(cx, cy, radius, radius);
+    }
+
+    bool Path::rounded_rect(double x, double y, double width, double height,
+                            double radius) {
+        if (!std::isfinite(x) || !std::isfinite(y) ||
+            !std::isfinite(width) || !std::isfinite(height) ||
+            !std::isfinite(radius) || width <= 0.0 || height <= 0.0 ||
+            radius < 0.0) {
+            return false;
+        }
+        const double r = std::min(radius, std::min(width, height) * 0.5);
+        if (r == 0.0) {
+            return rect(x, y, width, height);
+        }
+        const double half_pi = std::numbers::pi * 0.5;
+        commands_.reserve(commands_.size() + 10u);
+        return move_to(x + r, y) &&
+               line_to(x + width - r, y) &&
+               append_elliptic_arc(*this, x + width - r, y + r, r, r,
+                                   -half_pi, half_pi) &&
+               line_to(x + width, y + height - r) &&
+               append_elliptic_arc(*this, x + width - r, y + height - r,
+                                   r, r, 0.0, half_pi) &&
+               line_to(x + r, y + height) &&
+               append_elliptic_arc(*this, x + r, y + height - r, r, r,
+                                   half_pi, half_pi) &&
+               line_to(x, y + r) &&
+               append_elliptic_arc(*this, x + r, y + r, r, r,
+                                   std::numbers::pi, half_pi) &&
+               close();
+    }
+
+    bool Path::arc(double cx, double cy, double radius, double start_angle,
+                   double sweep_angle) {
+        if (!std::isfinite(cx) || !std::isfinite(cy) ||
+            !std::isfinite(radius) || !std::isfinite(start_angle) ||
+            !std::isfinite(sweep_angle) || radius <= 0.0 ||
+            sweep_angle == 0.0) {
+            return false;
+        }
+        const double two_pi = std::numbers::pi * 2.0;
+        const double sweep = std::clamp(sweep_angle, -two_pi, two_pi);
+        const int segments = std::max(
+            1, static_cast<int>(
+                   std::ceil(std::abs(sweep) / (std::numbers::pi * 0.5))));
+        const Point start{cx + radius * std::cos(start_angle),
+                          cy + radius * std::sin(start_angle)};
+        commands_.reserve(commands_.size() + 2u +
+                          static_cast<std::size_t>(segments));
+        if (!open_) {
+            if (!move_to(start.x, start.y)) {
+                return false;
+            }
+        } else if (std::hypot(current_.x - start.x,
+                              current_.y - start.y) > 1.0e-12) {
+            if (!line_to(start.x, start.y)) {
+                return false;
+            }
+        }
+        return append_elliptic_arc(*this, cx, cy, radius, radius, start_angle,
+                                   sweep);
     }
 
     bool Path::close() {

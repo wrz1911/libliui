@@ -901,3 +901,11 @@
   除以 2π 取小数，支持两色与 Gradient 多 stop，复用同一 LUT/path mask/
   全局 alpha；参考 Chromium `createConicGradient` 与 WebRender conic shader
   （链接见 `docs/CANVAS-ROADMAP.md` §5）。旧 `struct_size` 不读取新字段。
+- Path 便捷构造（B-589）：新增 `libliui_core_path_rect` /
+  `ellipse` / `circle` / `rounded_rect` / `arc` 与 C++ `Path` 同名方法；
+  全部生成普通 Path 命令，不新增渲染 kind。rect/ellipse/circle/
+  rounded_rect 追加新的闭合 subpath；rounded_rect 半径 clamp 到短边一半；
+  arc 在已有开 subpath 时连接、否则新建，保持开放；半径正、sweep 非零且
+  幅值 clamp 到 2π，正值顺时针。C ABI 符号快照 +5，C 头数量不变。
+  研究口径：WHATWG `roundRect` 明确新增闭合 subpath、半径按 CSS 规则缩放、
+  负半径拒绝（链接见 `docs/CANVAS-ROADMAP.md` §5）。

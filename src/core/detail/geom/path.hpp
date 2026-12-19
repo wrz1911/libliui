@@ -69,6 +69,17 @@ namespace libliui::geom {
                       double x, double y);
         bool arc_to(double x1, double y1, double x2, double y2,
                     double radius);
+        // Convenience shape constructors. Closed shapes append a new closed
+        // subpath without using the current point; arc connects to an open
+        // subpath when present and leaves it open. Rounded radii are clamped
+        // to half the smaller side; arc sweeps are clamped to one turn.
+        bool rect(double x, double y, double width, double height);
+        bool ellipse(double cx, double cy, double rx, double ry);
+        bool circle(double cx, double cy, double radius);
+        bool rounded_rect(double x, double y, double width, double height,
+                          double radius);
+        bool arc(double cx, double cy, double radius, double start_angle,
+                 double sweep_angle);
         bool close();
 
         // Flattens curves with a maximum chord flatness tolerance in logical

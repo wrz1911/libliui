@@ -181,6 +181,33 @@ Gradient，使用两色重载 `Paint::conic_gradient(Color start, Color end, cx,
 渐变颜色在引擎工作空间内插值，当前按预乘 alpha 处理，与 Canvas 2D 的不预乘
 插值要求仍有明确差距。
 
+### 4.3 Path 便捷构造
+
+`Path` 提供 rect、ellipse、circle、rounded_rect 与中心 arc，全部生成普通
+Path 命令，走现有的填充/描边/clip/命中与几何缓存管线。前四个形状追加新的
+闭合 subpath，`arc` 在已有开 subpath 时连接、否则新建，并保持开放：
+
+```cpp
+libliui::core::Path shape;
+shape.rect({10.0f, 20.0f, 80.0f, 40.0f});
+shape.ellipse(120.0f, 40.0f, 30.0f, 20.0f);
+shape.circle(40.0f, 100.0f, 18.0f);
+shape.rounded_rect({70.0f, 80.0f, 80.0f, 40.0f}, 12.0f);
+shape.arc(60.0f, 150.0f, 20.0f, 0.0f, 1.5707963f);
+libliui::core::fill_path(canvas, shape, {1.0f, 1.0f, 1.0f, 1.0f});
+```
+
+对应的 C ABI 入口为 `libliui_core_path_rect`、`libliui_core_path_ellipse`、
+`libliui_core_path_circle`、`libliui_core_path_rounded_rect` 和
+`libliui_core_path_arc`。参数均使用逻辑像素/弧度：
+
+- rect 的宽高、ellipse/circle 的半径、arc 的半径必须为正；rounded_rect 的
+  半径必须非负，并 clamp 到短边的一半；
+- `arc` 的 `start_angle` 和 `sweep_angle` 以 path-local 的 +x 为 0、正
+  sweep 为顺时针；sweep 不能为 0，幅值 clamp 到 2π；
+- `arc_to` 仍用于从当前点到角点的相切圆角；旋转椭圆可由 Canvas 变换或
+  `arc_to` 组合实现。
+
 ## 5. Paint flags
 
 C++ `Paint` 用类型化字段和 setter 表达 blend/filter：

@@ -27,7 +27,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | 能力 | 现状 | 主要缺口 |
 |---|---|---|
 | Canvas 状态 | save/restore 覆盖变换、clip、全局 alpha；legacy draw* 经临时 Layer 跟随变换 | 没有全局 blend/Paint/文字样式状态；当前风格由每次调用给出 |
-| Path | 直线/二次/三次 Bézier/arcTo、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边已补；布尔运算、路径变形、便捷圆/椭圆/圆角矩形构造仍未提供 |
+| Path | 直线/二次/三次 Bézier/arcTo、rect/ellipse/circle/rounded_rect/arc 便捷构造、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边与便捷形状已补；布尔运算、路径变形、文本轮廓仍未提供 |
 | Stroke | 宽度、butt/round/square cap、miter/round/bevel join、miter limit | 虚线/offset 已补；几何级描边仍在 CPU 展平后生成掩码 |
 | Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow | 重复 pattern、更多混合模式；stop 插值仍按引擎预乘工作空间语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material | 无独立 layer tree；符合不引入布局/控件树的边界 |
@@ -88,13 +88,19 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - 尚未完成：与 Canvas 2D “不预乘 alpha 插值”规范的逐项对齐（当前延续引擎
   既有预乘插值语义）；真实帧上的 LUT 采样成本验证。
 
-### P2：即时绘制便利性
+### P2：即时绘制便利性（已完成，B-589）
 
-- 给 Path 增加可组合的便捷构造（例如椭圆、中心圆弧、圆角矩形），让
-  immediate-mode 调用不必每次手写辅助函数；
-- 保持“法由框架，形由应用”：便利构造仍生成 Path，不新增独立的椭圆/矩形
-  底层渲染类别；
-- 任何公共 API 追加都先核对现有消费者、state ownership 和 ABI 策略。
+- 已提供 `libliui_core_path_rect` / `ellipse` / `circle` /
+  `rounded_rect` / `arc` 与 C++ `Path` 同名方法；
+- `rect` / `ellipse` / `circle` / `rounded_rect` 追加新的闭合 subpath，
+  不依赖当前点；`rounded_rect` 半径 clamp 到短边的一半；`arc` 在已有开
+  subpath 时连接、否则新建，保持开放；正值 sweep 顺时针，幅值 clamp 到
+  2π；
+- 保持“法由框架，形由应用”：便利构造仍生成普通 Path 命令，不新增独立的
+  椭圆/矩形底层渲染类别，继续共享填充、描边、clip、命中与内容键缓存；
+- 公共 API 追加已同步 C ABI 头/符号快照和 C++ 封装，旧调用不受影响；
+- 本轮未包含 per-corner 圆角、旋转椭圆参数或椭圆弧部分；可用
+  `arc_to` 与 Canvas 变换组合，等真实需求再决定是否扩展签名。
 
 ### P3：合成、图像与文字
 

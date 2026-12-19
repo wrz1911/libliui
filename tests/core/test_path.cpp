@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstdio>
+#include <numbers>
 #include <string>
 
 #include "libliui/core/path.hpp"
@@ -27,6 +28,7 @@ bool near(float a, float b, float epsilon = 0.001f) {
 int main() {
     using libliui::core::FillRule;
     using libliui::core::Path;
+    using libliui::core::Rect;
 
     auto created_path = Path::create();
     check(created_path.has_value() && created_path->valid(),
@@ -48,6 +50,34 @@ int main() {
                                       100.0f, -1.0f) ==
                   LIBLIUI_RESULT_INVALID_ARGUMENT,
               "C ABI rejects negative arc radius");
+        check(libliui_core_path_rect(raw, libliui_rect{0.0f, 0.0f, 10.0f,
+                                                       10.0f}) ==
+                  LIBLIUI_RESULT_OK,
+              "C ABI appends a rect subpath");
+        check(libliui_core_path_ellipse(raw, 20.0f, 20.0f, 10.0f, 5.0f) ==
+                  LIBLIUI_RESULT_OK,
+              "C ABI appends an ellipse subpath");
+        check(libliui_core_path_circle(raw, 50.0f, 50.0f, 5.0f) ==
+                  LIBLIUI_RESULT_OK,
+              "C ABI appends a circle subpath");
+        check(libliui_core_path_rounded_rect(
+                  raw, libliui_rect{0.0f, 0.0f, 10.0f, 10.0f}, 2.0f) ==
+                  LIBLIUI_RESULT_OK,
+              "C ABI appends a rounded rect subpath");
+        check(libliui_core_path_arc(raw, 0.0f, 0.0f, 5.0f, 0.0f, 1.0f) ==
+                  LIBLIUI_RESULT_OK,
+              "C ABI appends an arc subpath");
+        check(libliui_core_path_rect(
+                  raw, libliui_rect{0.0f, 0.0f, -1.0f, 10.0f}) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "C ABI rejects negative rect size");
+        check(libliui_core_path_rounded_rect(
+                  raw, libliui_rect{0.0f, 0.0f, 10.0f, 10.0f}, -1.0f) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "C ABI rejects negative rounded rect radius");
+        check(libliui_core_path_arc(raw, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "C ABI rejects zero arc radius");
     }
     libliui_core_path_destroy(raw);
 
@@ -175,6 +205,121 @@ int main() {
           "rounded corner outside the arc is not filled");
     check(rounded.contains(10.0f, 10.0f).value_or(false),
           "rounded corner inside the arc is filled");
+
+    Path rect_shape;
+    check(rect_shape.rect(Rect{10.0f, 20.0f, 80.0f, 40.0f}).has_value(),
+          "rect convenience emits a rectangle");
+    auto rect_shape_bounds = rect_shape.bounds();
+    check(rect_shape_bounds.has_value() &&
+              near(rect_shape_bounds->x, 10.0f) &&
+              near(rect_shape_bounds->y, 20.0f) &&
+              near(rect_shape_bounds->width, 80.0f) &&
+              near(rect_shape_bounds->height, 40.0f),
+          "rect convenience has the requested bounds");
+    check(rect_shape.contains(50.0f, 40.0f).value_or(false) &&
+              !rect_shape.contains(5.0f, 40.0f).value_or(true),
+          "rect convenience fills its interior");
+
+    Path ellipse_shape;
+    check(ellipse_shape.ellipse(50.0f, 50.0f, 30.0f, 20.0f).has_value(),
+          "ellipse convenience emits an ellipse");
+    auto ellipse_shape_bounds = ellipse_shape.bounds();
+    check(ellipse_shape_bounds.has_value() &&
+              near(ellipse_shape_bounds->x, 20.0f, 0.01f) &&
+              near(ellipse_shape_bounds->y, 30.0f, 0.01f) &&
+              near(ellipse_shape_bounds->width, 60.0f, 0.01f) &&
+              near(ellipse_shape_bounds->height, 40.0f, 0.01f),
+          "ellipse convenience has the requested bounds");
+    check(ellipse_shape.contains(50.0f, 50.0f).value_or(false) &&
+              !ellipse_shape.contains(22.0f, 32.0f).value_or(true),
+          "ellipse convenience fills its interior");
+
+    Path circle_shape;
+    check(circle_shape.circle(50.0f, 50.0f, 25.0f).has_value(),
+          "circle convenience emits a circle");
+    auto circle_shape_bounds = circle_shape.bounds();
+    check(circle_shape_bounds.has_value() &&
+              near(circle_shape_bounds->x, 25.0f, 0.01f) &&
+              near(circle_shape_bounds->y, 25.0f, 0.01f) &&
+              near(circle_shape_bounds->width, 50.0f, 0.01f) &&
+              near(circle_shape_bounds->height, 50.0f, 0.01f),
+          "circle convenience has the requested bounds");
+    check(circle_shape.contains(50.0f, 50.0f).value_or(false) &&
+              !circle_shape.contains(20.0f, 20.0f).value_or(true),
+          "circle convenience fills its interior");
+
+    Path rounded_shape;
+    check(rounded_shape.rounded_rect(Rect{0.0f, 0.0f, 100.0f, 100.0f},
+                                     20.0f)
+              .has_value(),
+          "rounded_rect convenience emits a rounded rectangle");
+    auto rounded_shape_bounds = rounded_shape.bounds();
+    check(rounded_shape_bounds.has_value() &&
+              near(rounded_shape_bounds->x, 0.0f) &&
+              near(rounded_shape_bounds->y, 0.0f) &&
+              near(rounded_shape_bounds->width, 100.0f) &&
+              near(rounded_shape_bounds->height, 100.0f, 0.01f),
+          "rounded_rect convenience has the requested bounds");
+    check(rounded_shape.contains(50.0f, 50.0f).value_or(false) &&
+              !rounded_shape.contains(1.0f, 1.0f).value_or(true) &&
+              rounded_shape.contains(10.0f, 10.0f).value_or(false),
+          "rounded_rect convenience clips its corners");
+
+    Path clamped_rounded;
+    check(clamped_rounded.rounded_rect(Rect{0.0f, 0.0f, 20.0f, 10.0f},
+                                       100.0f)
+              .has_value(),
+          "rounded_rect convenience clamps an excessive radius");
+    auto clamped_bounds = clamped_rounded.bounds();
+    check(clamped_bounds.has_value() &&
+              near(clamped_bounds->width, 20.0f) &&
+              near(clamped_bounds->height, 10.0f) &&
+              clamped_rounded.contains(10.0f, 5.0f).value_or(false) &&
+              !clamped_rounded.contains(0.5f, 0.5f).value_or(true),
+          "clamped rounded rect keeps its outer bounds and cut corners");
+
+    Path arc_shape;
+    check(arc_shape.arc(50.0f, 50.0f, 25.0f, 0.0f,
+                        std::numbers::pi * 0.5f)
+              .has_value(),
+          "arc convenience emits an open arc");
+    auto arc_shape_bounds = arc_shape.bounds();
+    check(arc_shape_bounds.has_value() &&
+              near(arc_shape_bounds->x, 50.0f, 0.01f) &&
+              near(arc_shape_bounds->y, 50.0f, 0.01f) &&
+              near(arc_shape_bounds->width, 25.0f, 0.01f) &&
+              near(arc_shape_bounds->height, 25.0f, 0.01f),
+          "arc convenience bounds cover the quarter arc");
+    check(arc_shape.close().has_value(),
+          "arc convenience leaves an open subpath");
+
+    Path negative_arc;
+    check(negative_arc.arc(50.0f, 50.0f, 25.0f, 0.0f,
+                           -std::numbers::pi * 0.5f)
+              .has_value(),
+          "arc convenience accepts a negative sweep");
+    auto negative_arc_bounds = negative_arc.bounds();
+    check(negative_arc_bounds.has_value() &&
+              near(negative_arc_bounds->x, 50.0f, 0.01f) &&
+              near(negative_arc_bounds->y, 25.0f, 0.01f) &&
+              near(negative_arc_bounds->width, 25.0f, 0.01f) &&
+              near(negative_arc_bounds->height, 25.0f, 0.01f),
+          "negative arc sweep covers the opposite quadrant");
+
+    Path connected_arc;
+    check(connected_arc.move_to(0.0f, 0.0f).has_value() &&
+              connected_arc.line_to(10.0f, 0.0f).has_value() &&
+              connected_arc.arc(10.0f, 0.0f, 5.0f, 0.0f,
+                                std::numbers::pi * 0.5f)
+                  .has_value(),
+          "arc convenience connects to an open subpath");
+    auto connected_bounds = connected_arc.bounds();
+    check(connected_bounds.has_value() &&
+              near(connected_bounds->x, 0.0f) &&
+              near(connected_bounds->y, 0.0f) &&
+              near(connected_bounds->width, 15.0f, 0.01f) &&
+              near(connected_bounds->height, 5.0f, 0.01f),
+          "connected arc bounds include the connector line");
 
     Path arc_negative;
     check(arc_negative.move_to(0.0f, 0.0f).has_value(),
