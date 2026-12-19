@@ -1018,6 +1018,41 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 景的已归档会话删除（`session_store.*`/`main.cpp`）：`SessionStore`
+    新增 `session_tree_ids(id)`（BFS 沿 `parent_id` 收集根和全部后代，
+    包含根自己）与 `delete_session_tree(id, &deleted)`；后者在当前会话位于
+    树内时直接返回 false；事务里逐会话执行 `DELETE FROM events_fts WHERE
+    rowid IN (SELECT id FROM events WHERE session_id = ?)`（FTS5 影子表没有
+    外键/触发器，必须手删）、`events`、`operations`（trigger 清
+    operations_fts）、`session_state`、`user_checkpoints`、
+    `session_settings`、`sessions`，提交后 `reload_sessions()`。**不动**
+    archived_sessions/archived_* 冷归档表、backups/backup_links、jobs、
+    artifacts。UI：`session_context_menu_count()`（archived ? 2 : 1）、
+    `session_context_menu_rect()`（宽 132，高 30*count+8）、
+    `session_context_menu_item_rect(index)`（每行 26 高，起点 y+4+30*i）、
+    `session_context_menu_label(index)`（0 取消归档/归档，1 删除）；
+    `delete_session_pending_`（`std::optional<DeleteSessionConfirmation>
+    {id,title,tree_count}`，结构体定义在 `session_context_menu_open_`
+    成员旁）；自由函数 `delete_session_dialog_rect()`（560x236 居中）、
+    `delete_session_confirm_ok_rect()`、`delete_session_confirm_cancel_rect()`。
+    `request_delete_archived_session(id)` 只允许 archived 会话、busy 时拒绝、
+    通过 `session_tree_ids(id).size()` 填 tree_count 并关菜单、关输入焦点；
+    `confirm_delete_archived_session()` 若当前会话在树内先 switch_to 其它未归档
+    会话或 create_new（并 set_history/apply_session_settings/清 published
+    messages），再 `delete_session_tree`。指针处理最前面拦截
+    `delete_session_pending_`（ok/cancel 按钮）；`session_context_menu` 的点击
+    改为遍历 item rect，hit==1 调 `request_delete_archived_session`；键盘在
+    `pending_question_` 之前处理 Esc/Enter。绘制在 approval 对话框之前。
+    World 节点：`jing.session_menu`（value 为 session id）+ 子项
+    `jing.session_menu.toggle`/`.delete`（仅 archived 会话）、
+    `jing.session_delete_confirm`（value 是标题）+ `.ok`/`.cancel`；invoke
+    分支 `jing.session_menu.toggle`、`jing.session_menu.delete`、
+    `jing.session_delete_confirm.ok`、`jing.session_delete_confirm.cancel`
+    放在 `jing.jobs` 之前。注意这些名字都以 `jing.session_` 开头，不会撞
+    `node_view.starts_with("jing.session.")`（带点）。测试
+    `test_jing_session_delete.py` 用 `input.inject` 的 right 按钮 press 在
+    `jing.session.<id>` 节点 bounds 中心右键，经 `jing.session_menu.toggle`
+    归档后再右键才会出现 `.delete`。
   - 景的会话并行（`main.cpp`/`session_store.*`）：`SessionTag { id;
     atomic<Agent*> agent; atomic<bool> foreground; }` 定义在 `QueuedEvent`
     之后；`AgentWorkerState { atomic<bool> finished; }` 取代原来的

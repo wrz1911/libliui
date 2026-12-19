@@ -845,8 +845,21 @@ session.fork_from / session.list
   原消息退回输入框，方便编辑后重发；“导出”
   把当前会话写到 `$JING_STATE_DIR/exports/<id>.jsonl` 与 `.html`；
 - 会话列表按“当前会话”和“已归档”两组显示，并标出各组数量；右键点击会话行
-  弹出“归档”菜单，已归档会话显示“取消归档”；分支按父子关系缩进成树形列表
-  并显示“分支 · 消息数量 · 时间”，当前会话高亮；
+  弹出“归档”菜单，已归档会话显示“取消归档”和第二项“删除”；分支按父子关系
+  缩进成树形列表并显示“分支 · 消息数量 · 时间”，当前会话高亮；
+- 删除已归档会话：只有已归档分组的会话菜单出现“删除”；点击后弹出一次确认
+  对话框（标题“删除已归档会话”，显示会话标题、将删除的分支数，并写明
+  “本机备份、状态备份与冷归档存档保持不动”；Enter/“删除”确认，Esc/“取消”
+  放弃）。确认后从主数据库删除该会话树——会话本身及所有 `parent_id` 后代
+  分支的 `events`/`events_fts`、`session_state`、`user_checkpoints`、
+  `session_settings`、`operations`（含 `operations_fts` 触发器）与 `sessions`
+  行；**不动** `archived_sessions`/`archived_events` 等冷归档表、`backups`/
+  `backup_links` 备份记录、`jobs` 与 artifact 文件（备份与存档不管）。若该树
+  包含当前会话，先切到其它未归档会话（没有则新建）再删。删除后状态栏显示
+  “已删除归档会话”（有分支时带分支数）；World 暴露 `jing.session_menu`
+  （子项 `.toggle`/`.delete`）与 `jing.session_delete_confirm`（`.ok`/
+  `.cancel`）节点；`jing.session_delete` 在真实窗口里用右键注入验证菜单项
+  出现、取消不动、确认后会话/事件/状态/设置删除而 backup 与归档行仍在；
 - 左侧栏会话列表上方有会话搜索框（`Ctrl+F` 聚焦，Esc 离开）；输入实时查询
   当前会话或全部会话（右侧“当前/全部”切换），结果列表显示会话标题、事件
   标题、通道、时间和 FTS 片段；点击结果（或按 Enter）会打开对应会话，按命中
@@ -1034,6 +1047,14 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - `sessions.archived` 是归档标记，不是删除；`SessionStore::set_archived()`
   只改标记，事件、Agent 历史、artifact 和 FTS 索引都保留。归档当前会话时
   会切换到下一个未归档会话；没有未归档会话时新建当前会话；
+- 真正的删除只发生在已归档会话的右键“删除”确认后：
+  `SessionStore::session_tree_ids(id)` 返回该会话及 `parent_id` 后代，
+  `SessionStore::delete_session_tree(id, &deleted)` 在一个事务里按树逐会话
+  `DELETE` `events_fts`（FTS 影子表不随外键级联，必须手工删）、`events`、
+  `operations`（触发器清 `operations_fts`）、`session_state`、
+  `user_checkpoints`、`session_settings`、`sessions`，随后 `reload_sessions()`；
+  当前会话在树内时返回 false（由界面先切走）。冷归档表、`backups`/
+  `backup_links`、`jobs`、artifact 不在删除范围；
 - `SessionStore::export_jsonl()` / `export_html()` 导出当前会话的可见事件；
   超过内联阈值的正文会从 artifact 还原；HTML 带独立样式并转义文本，
   `session.export` 返回 JSONL/HTML 文件路径；

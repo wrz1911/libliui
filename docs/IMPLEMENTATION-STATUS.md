@@ -846,7 +846,8 @@
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency`、
   `jing.agency_remote`、`jing.scroll`、`jing.icon`、`jing.instance`、
   `jing.notify`、`jing.timer`、`jing.jobs_view`、`jing.fallback` 与
-  `jing.parallel`，`jing.atspi` 通过真实 AT-SPI 客户端覆盖设置/页签；
+  `jing.parallel` 与 `jing.session_delete`，`jing.atspi` 通过真实 AT-SPI
+  客户端覆盖设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
@@ -1097,6 +1098,14 @@
 - 景的会话归档：侧栏按“当前会话/已归档”分组，右键菜单可归档/取消归档；
   `sessions.archived` 只改状态，不删除事件、Agent 历史、artifact 和 FTS；
   归档当前会话时自动切换到另一个未归档会话；
+- 景的已归档会话删除：已归档会话右键菜单多出“删除”，点击弹出一次确认
+  对话框（显示标题、分支数，说明备份与冷归档存档保持不动），确认后
+  `SessionStore::delete_session_tree()` 删除会话树（该会话及 `parent_id`
+  后代分支的 events/events_fts/session_state/user_checkpoints/
+  session_settings/operations/sessions），冷归档表、backups/backup_links、
+  jobs 与 artifacts 不动；`session_store_test` 覆盖树计算/拒绝当前会话/
+  FTS 清理/分支与根部分删除，`jing.session_delete` 通过右键注入在真实窗口
+  验证菜单项、取消与确认流程及数据库结果；
 - 景的会话导出：`SessionStore::export_jsonl()` / `export_html()` 生成完整
   可见事件（还原 artifact）；侧栏“导出”按钮与 `session.export` 命令写入
   `$JING_STATE_DIR/exports/<id>.jsonl` 和 `.html`；

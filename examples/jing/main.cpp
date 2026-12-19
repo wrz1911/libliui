@@ -834,6 +834,25 @@ Rect question_skip_rect(const jing::UserQuestion &question) {
                 96.0f, 36.0f};
 }
 
+Rect delete_session_dialog_rect() {
+    const float width = std::min(560.0f, window_width - 32.0f);
+    const float height = 236.0f;
+    return Rect{(window_width - width) * 0.5f,
+                (window_height - height) * 0.5f, width, height};
+}
+
+Rect delete_session_confirm_ok_rect() {
+    const Rect panel = delete_session_dialog_rect();
+    return Rect{panel.x + panel.width - 204.0f,
+                panel.y + panel.height - 60.0f, 88.0f, 38.0f};
+}
+
+Rect delete_session_confirm_cancel_rect() {
+    const Rect panel = delete_session_dialog_rect();
+    return Rect{panel.x + panel.width - 108.0f,
+                panel.y + panel.height - 60.0f, 84.0f, 38.0f};
+}
+
 bool contains(const Rect &rect, float x, float y) {
     return x >= rect.x && x < rect.x + rect.width && y >= rect.y &&
            y < rect.y + rect.height;
@@ -9154,9 +9173,17 @@ public:
                                        close);
     }
 
+    int session_context_menu_count() const {
+        // Archived sessions get a second item: delete (with confirmation).
+        return session_context_menu_archived_ ? 2 : 1;
+    }
+
     Rect session_context_menu_rect() const {
-        constexpr float width = 120.0f;
-        constexpr float height = 36.0f;
+        constexpr float width = 132.0f;
+        constexpr float row_height = 30.0f;
+        const float height =
+            row_height * static_cast<float>(session_context_menu_count()) +
+            8.0f;
         const float x = std::clamp(
             session_context_menu_x_, 0.0f,
             std::max(0.0f, window_width - width));
@@ -9166,10 +9193,17 @@ public:
         return Rect{x, y, width, height};
     }
 
-    Rect session_context_menu_item_rect() const {
+    Rect session_context_menu_item_rect(int index) const {
         const Rect menu = session_context_menu_rect();
-        return Rect{menu.x + 6.0f, menu.y + 4.0f,
-                    menu.width - 12.0f, menu.height - 8.0f};
+        return Rect{menu.x + 6.0f, menu.y + 4.0f + 30.0f * index,
+                    menu.width - 12.0f, 26.0f};
+    }
+
+    std::string session_context_menu_label(int index) const {
+        if (index == 0) {
+            return session_context_menu_archived_ ? "取消归档" : "归档";
+        }
+        return "删除";
     }
 
     void draw_session_context_menu(libliui::ui::Canvas &canvas) {
@@ -9179,10 +9213,126 @@ public:
         const Rect menu = session_context_menu_rect();
         (void)canvas.fill(menu, 10.0f, ThemeColor::elevated);
         (void)canvas.stroke(menu, 10.0f, 1.0f, ThemeColor::line);
-        const std::string label =
-            session_context_menu_archived_ ? "取消归档" : "归档";
-        (void)canvas.draw_text(menu.x + 12.0f, menu.y + 23.0f, label,
-                               TextRole::body, ThemeColor::text);
+        for (int index = 0; index < session_context_menu_count();
+             ++index) {
+            const Rect row = session_context_menu_item_rect(index);
+            (void)canvas.draw_text(
+                row.x + 6.0f, row.y + 19.0f,
+                session_context_menu_label(index), TextRole::body,
+                index == 1 ? ThemeColor::danger : ThemeColor::text);
+        }
+    }
+
+    // Shows the one-shot confirmation dialog for deleting an archived
+    // session tree. Backups and the cold archive are untouched.
+    bool request_delete_archived_session(std::string_view id) {
+        if (!session_store || id.empty()) {
+            return false;
+        }
+        if (busy_) {
+            status = "当前任务运行中，完成后再删除会话";
+            request_frame();
+            return false;
+        }
+        const jing::SessionSummary *found = nullptr;
+        for (const jing::SessionSummary &summary :
+             session_store->sessions()) {
+            if (summary.id == id) {
+                found = &summary;
+                break;
+            }
+        }
+        if (found == nullptr) {
+            status = "会话不存在";
+            request_frame();
+            return false;
+        }
+        if (!found->archived) {
+            status = "只能删除已归档会话";
+            request_frame();
+            return false;
+        }
+        DeleteSessionConfirmation pending;
+        pending.id = found->id;
+        pending.title = found->title.empty() ? std::string("新对话")
+                                             : found->title;
+        pending.tree_count =
+            session_store->session_tree_ids(found->id).size();
+        delete_session_pending_ = std::move(pending);
+        session_context_menu_open_ = false;
+        model_menu_open_ = false;
+        permission_menu_open_ = false;
+        set_input_focus(false);
+        status = "确认删除已归档会话";
+        request_frame();
+        return true;
+    }
+
+    bool confirm_delete_archived_session() {
+        if (!delete_session_pending_ || !session_store) {
+            return false;
+        }
+        DeleteSessionConfirmation pending =
+            std::move(*delete_session_pending_);
+        delete_session_pending_.reset();
+        if (busy_) {
+            status = "当前任务运行中，完成后再删除会话";
+            request_frame();
+            return false;
+        }
+        const std::vector<std::string> tree =
+            session_store->session_tree_ids(pending.id);
+        const std::string current = session_store->current_id();
+        const bool current_in_tree =
+            std::find(tree.begin(), tree.end(), current) != tree.end();
+        if (current_in_tree) {
+            if (worker_.joinable()) {
+                worker_.join();
+            }
+            std::string next;
+            for (const jing::SessionSummary &summary :
+                 session_store->sessions()) {
+                if (!summary.archived &&
+                    std::find(tree.begin(), tree.end(), summary.id) ==
+                        tree.end()) {
+                    next = summary.id;
+                    break;
+                }
+            }
+            bool switched = false;
+            if (!next.empty()) {
+                switched = session_store->switch_to(next);
+            }
+            if (!switched) {
+                switched = session_store->create_new();
+            }
+            if (!switched) {
+                status = "无法切换会话，已取消删除";
+                request_frame();
+                return false;
+            }
+            (void)agent->set_history(session_store->agent_history());
+            apply_session_settings();
+            clear_published_messages();
+            input_clear_state();
+            conversation_scroll_ = 0.0f;
+            conversation_scroll_to_bottom_ = true;
+            system_scroll_ = 0.0f;
+        }
+        std::size_t deleted = 0;
+        if (!session_store->delete_session_tree(pending.id, &deleted)) {
+            status = "删除已归档会话失败";
+            request_frame();
+            return false;
+        }
+        clear_published_messages();
+        status = deleted > 1
+                     ? "已删除归档会话及其 " +
+                           std::to_string(deleted - 1) + " 个分支"
+                     : std::string("已删除归档会话");
+        world_dirty_ = true;
+        request_frame();
+        return true;
     }
 
     std::string selected_text_for_target(
@@ -9618,6 +9768,22 @@ public:
     }
 
     void handle_pointer(const PointerEvent &event) {
+        if (delete_session_pending_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                if (contains(delete_session_confirm_ok_rect(), event.x,
+                             event.y)) {
+                    (void)confirm_delete_archived_session();
+                } else if (contains(
+                               delete_session_confirm_cancel_rect(),
+                               event.x, event.y)) {
+                    delete_session_pending_.reset();
+                    status = "已取消删除";
+                    request_frame();
+                }
+            }
+            return;
+        }
         if (jobs_panel_open_ && !pending_question_ && !approval_command_) {
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
@@ -10045,13 +10211,27 @@ public:
         }
         if (session_context_menu_open_) {
             if (event.type == PointerEventType::press) {
-                if (event.button == PointerButton::left &&
-                    contains(session_context_menu_item_rect(),
-                             event.x, event.y)) {
+                int hit = -1;
+                if (event.button == PointerButton::left) {
+                    for (int index = 0;
+                         index < session_context_menu_count(); ++index) {
+                        if (contains(
+                                session_context_menu_item_rect(index),
+                                event.x, event.y)) {
+                            hit = index;
+                            break;
+                        }
+                    }
+                }
+                if (hit >= 0) {
                     const std::string id = session_context_menu_id_;
                     const bool archived = session_context_menu_archived_;
                     session_context_menu_open_ = false;
-                    (void)archive_conversation(id, !archived);
+                    if (hit == 0) {
+                        (void)archive_conversation(id, !archived);
+                    } else {
+                        (void)request_delete_archived_session(id);
+                    }
                     return;
                 }
                 session_context_menu_open_ = false;
@@ -10397,6 +10577,18 @@ public:
             input_modifiers_ = event.mods;
         }
         if (!event.pressed) {
+            return;
+        }
+        if (delete_session_pending_) {
+            if (event.keysym == XKB_KEY_Escape) {
+                delete_session_pending_.reset();
+                status = "已取消删除";
+                request_frame();
+            } else if (!event.repeat &&
+                       (event.keysym == XKB_KEY_Return ||
+                        event.keysym == XKB_KEY_KP_Enter)) {
+                (void)confirm_delete_archived_session();
+            }
             return;
         }
         if (pending_question_) {
@@ -11362,6 +11554,53 @@ public:
                           &system_scroll_target_);
         resolve_search_jump(canvas, entries);
 
+        if (delete_session_pending_) {
+            (void)canvas.base().fill_rect(
+                Rect{0.0f, 0.0f, size->width, size->height},
+                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+            const Rect dialog = delete_session_dialog_rect();
+            (void)canvas.fill(dialog, 20.0f, ThemeColor::elevated);
+            (void)canvas.stroke(dialog, 20.0f, 1.0f, ThemeColor::border);
+            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 42.0f,
+                                   "删除已归档会话", TextRole::title,
+                                   ThemeColor::text);
+            const std::string title_line =
+                "会话：" +
+                ellipsize_utf8(delete_session_pending_->title, 30);
+            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 78.0f,
+                                   title_line, TextRole::body,
+                                   ThemeColor::text);
+            std::string detail =
+                delete_session_pending_->tree_count > 1
+                    ? "将删除该会话及其 " +
+                          std::to_string(
+                              delete_session_pending_->tree_count - 1) +
+                          " 个分支会话的全部事件与设置。"
+                    : std::string("将删除该会话的全部事件与设置。");
+            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 104.0f,
+                                   detail, TextRole::body,
+                                   ThemeColor::text_dim);
+            (void)canvas.draw_text(
+                dialog.x + 24.0f, dialog.y + 130.0f,
+                "本机备份、状态备份与冷归档存档保持不动。",
+                TextRole::caption, ThemeColor::text_dim);
+            libliui::ui::ButtonDesc confirm;
+            confirm.label = "删除";
+            confirm.kind = libliui::ui::ButtonKind::primary;
+            confirm.height = 38.0f;
+            (void)libliui::ui::draw_button(
+                canvas, delete_session_confirm_ok_rect(), confirm);
+            libliui::ui::ButtonDesc cancel;
+            cancel.label = "取消";
+            cancel.kind = libliui::ui::ButtonKind::secondary;
+            cancel.height = 38.0f;
+            (void)libliui::ui::draw_button(
+                canvas, delete_session_confirm_cancel_rect(), cancel);
+            (void)canvas.draw_text(
+                dialog.x + 24.0f, dialog.y + dialog.height - 16.0f,
+                "Enter 确认删除 · Esc 取消", TextRole::caption,
+                ThemeColor::text_dim);
+        }
         if (approval_command_) {
             (void)canvas.base().fill_rect(
                 Rect{0.0f, 0.0f, size->width, size->height},
@@ -12175,6 +12414,48 @@ private:
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
                 app->resolve_question(false, index);
+                return finish();
+            }
+            if (node_view == "jing.session_menu.toggle") {
+                if (!app->session_context_menu_open_ ||
+                    !app->session_store) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string id = app->session_context_menu_id_;
+                const bool archived =
+                    app->session_context_menu_archived_;
+                app->session_context_menu_open_ = false;
+                if (!app->archive_conversation(id, !archived)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view == "jing.session_menu.delete") {
+                if (!app->session_context_menu_open_ ||
+                    !app->session_context_menu_archived_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                if (!app->request_delete_archived_session(
+                        app->session_context_menu_id_)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view == "jing.session_delete_confirm.ok") {
+                if (!app->delete_session_pending_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                if (!app->confirm_delete_archived_session()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view == "jing.session_delete_confirm.cancel") {
+                if (!app->delete_session_pending_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->delete_session_pending_.reset();
+                app->status = "已取消删除";
                 return finish();
             }
             if (node_view == "jing.jobs") {
@@ -14353,6 +14634,101 @@ private:
             }
         }
 
+        if (session_context_menu_open_) {
+            libliui_agency_node_desc menu{};
+            menu.struct_size =
+                static_cast<std::uint32_t>(sizeof(menu));
+            menu.id = "jing.session_menu";
+            menu.parent = "jing.window";
+            menu.role = "menu";
+            menu.name = "会话操作";
+            menu.description = session_context_menu_archived_
+                                   ? "已归档会话：取消归档或删除"
+                                   : "会话：归档";
+            menu.value = session_context_menu_id_.c_str();
+            const Rect bounds = session_context_menu_rect();
+            menu.bounds[0] = bounds.x;
+            menu.bounds[1] = bounds.y;
+            menu.bounds[2] = bounds.width;
+            menu.bounds[3] = bounds.height;
+            set_dynamic_node(menu);
+            for (int index = 0;
+                 index < session_context_menu_count(); ++index) {
+                const std::string node_id =
+                    index == 0 ? std::string("jing.session_menu.toggle")
+                               : std::string("jing.session_menu.delete");
+                const std::string label =
+                    session_context_menu_label(index);
+                const Rect row =
+                    session_context_menu_item_rect(index);
+                libliui_agency_node_desc item{};
+                item.struct_size =
+                    static_cast<std::uint32_t>(sizeof(item));
+                item.id = node_id.c_str();
+                item.parent = "jing.session_menu";
+                item.role = "menu_item";
+                item.name = label.c_str();
+                item.description =
+                    index == 0
+                        ? "归档或取消归档这个会话"
+                        : "删除已归档会话树（需确认）";
+                item.value = label.c_str();
+                item.bounds[0] = row.x;
+                item.bounds[1] = row.y;
+                item.bounds[2] = row.width;
+                item.bounds[3] = row.height;
+                item.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                item.actions = invoke_actions;
+                item.action_count = 1;
+                set_dynamic_node(item);
+            }
+        }
+        if (delete_session_pending_) {
+            const Rect dialog = delete_session_dialog_rect();
+            libliui_agency_node_desc confirm_dialog{};
+            confirm_dialog.struct_size =
+                static_cast<std::uint32_t>(sizeof(confirm_dialog));
+            confirm_dialog.id = "jing.session_delete_confirm";
+            confirm_dialog.parent = "jing.window";
+            confirm_dialog.role = "dialog";
+            confirm_dialog.name = "删除已归档会话";
+            confirm_dialog.description =
+                delete_session_pending_->tree_count > 1
+                    ? "确认删除该会话及其分支（备份存档保留）"
+                    : "确认删除该会话（备份存档保留）";
+            confirm_dialog.value =
+                delete_session_pending_->title.c_str();
+            confirm_dialog.bounds[0] = dialog.x;
+            confirm_dialog.bounds[1] = dialog.y;
+            confirm_dialog.bounds[2] = dialog.width;
+            confirm_dialog.bounds[3] = dialog.height;
+            set_dynamic_node(confirm_dialog);
+            const auto add_dialog_button =
+                [&](const char *id, const Rect &rect, const char *name) {
+                    libliui_agency_node_desc button{};
+                    button.struct_size =
+                        static_cast<std::uint32_t>(sizeof(button));
+                    button.id = id;
+                    button.parent = "jing.session_delete_confirm";
+                    button.role = "button";
+                    button.name = name;
+                    button.bounds[0] = rect.x;
+                    button.bounds[1] = rect.y;
+                    button.bounds[2] = rect.width;
+                    button.bounds[3] = rect.height;
+                    button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                    button.actions = invoke_actions;
+                    button.action_count = 1;
+                    set_dynamic_node(button);
+                };
+            add_dialog_button(
+                "jing.session_delete_confirm.ok",
+                delete_session_confirm_ok_rect(), "删除");
+            add_dialog_button(
+                "jing.session_delete_confirm.cancel",
+                delete_session_confirm_cancel_rect(), "取消");
+        }
+
         if (permission_menu_open_ && !account_panel_open_) {
             libliui_agency_node_desc menu{};
             menu.struct_size =
@@ -15998,6 +16374,12 @@ private:
     bool context_usage_valid_ = false;
     std::uint64_t context_tokens_ = 0;
     std::uint64_t context_window_tokens_ = 0;
+    struct DeleteSessionConfirmation {
+        std::string id;
+        std::string title;
+        std::size_t tree_count = 1;
+    };
+    std::optional<DeleteSessionConfirmation> delete_session_pending_;
     bool session_context_menu_open_ = false;
     std::string session_context_menu_id_;
     bool session_context_menu_archived_ = false;

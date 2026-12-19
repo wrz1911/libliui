@@ -217,6 +217,16 @@ public:
     [[nodiscard]] std::optional<nlohmann::json>
     user_checkpoint(std::uint64_t entry_seq) const;
     bool set_archived(std::string_view id, bool archived);
+    // Delete a session and all its descendant branches from the main
+    // database (sessions, events + events_fts, session_state,
+    // user_checkpoints, session_settings, operations). Cold-archive rows
+    // (archived_*), backup records/targets, jobs and artifacts are left
+    // untouched. Refuses when the tree contains the current session.
+    bool delete_session_tree(std::string_view id,
+                             std::size_t *deleted_sessions = nullptr);
+    // All session ids in the branch tree rooted at id (including id).
+    [[nodiscard]] std::vector<std::string>
+    session_tree_ids(std::string_view id) const;
     [[nodiscard]] std::optional<std::string>
     app_setting(std::string_view key) const;
     bool set_app_setting(std::string_view key, std::string_view value);

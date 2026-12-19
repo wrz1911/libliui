@@ -1744,6 +1744,111 @@ bool SessionStore::fork_from_entry(std::uint64_t entry_seq,
     return true;
 }
 
+std::vector<std::string>
+SessionStore::session_tree_ids(std::string_view id) const {
+    std::vector<std::string> result;
+    if (db_ == nullptr || id.empty()) {
+        return result;
+    }
+    std::vector<std::pair<std::string, std::string>> rows;
+    {
+        Statement statement(
+            db_,
+            "SELECT id, COALESCE(parent_id, '') FROM sessions");
+        if (!statement) {
+            return result;
+        }
+        while (statement.step_row()) {
+            rows.emplace_back(column_text(statement.get(), 0),
+                              column_text(statement.get(), 1));
+        }
+    }
+    std::vector<std::string> pending{std::string(id)};
+    std::vector<bool> seen(rows.size(), false);
+    while (!pending.empty()) {
+        std::string current = std::move(pending.back());
+        pending.pop_back();
+        if (std::find(result.begin(), result.end(), current) !=
+            result.end()) {
+            continue;
+        }
+        result.push_back(current);
+        for (std::size_t index = 0; index < rows.size(); ++index) {
+            if (seen[index] || rows[index].second != current) {
+                continue;
+            }
+            seen[index] = true;
+            pending.push_back(rows[index].first);
+        }
+    }
+    return result;
+}
+
+bool SessionStore::delete_session_tree(std::string_view id,
+                                       std::size_t *deleted_sessions) {
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    const std::vector<std::string> tree = session_tree_ids(id);
+    if (tree.empty()) {
+        return false;
+    }
+    if (!current_id_.empty() &&
+        std::find(tree.begin(), tree.end(), current_id_) != tree.end()) {
+        // Callers must switch to another session first.
+        return false;
+    }
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        return false;
+    }
+    const auto run_delete = [&](const char *sql,
+                                const std::string &session_id) -> bool {
+        Statement statement(db_, sql);
+        if (!statement) {
+            return false;
+        }
+        statement.bind_text(1, session_id);
+        return statement.step_done();
+    };
+    bool ok = true;
+    for (const std::string &session_id : tree) {
+        // FTS shadow tables are not driven by foreign keys/triggers.
+        ok = run_delete(
+                 "DELETE FROM events_fts WHERE rowid IN ("
+                 "SELECT id FROM events WHERE session_id = ?)",
+                 session_id) &&
+             run_delete("DELETE FROM events WHERE session_id = ?",
+                        session_id) &&
+             run_delete("DELETE FROM operations WHERE session_id = ?",
+                        session_id) &&
+             run_delete("DELETE FROM session_state WHERE session_id = ?",
+                        session_id) &&
+             run_delete(
+                 "DELETE FROM user_checkpoints WHERE session_id = ?",
+                 session_id) &&
+             run_delete(
+                 "DELETE FROM session_settings WHERE session_id = ?",
+                 session_id) &&
+             run_delete("DELETE FROM sessions WHERE id = ?", session_id);
+        if (!ok) {
+            break;
+        }
+    }
+    if (!ok) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    if (!exec_sql(db_, "COMMIT;")) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    (void)reload_sessions();
+    if (deleted_sessions != nullptr) {
+        *deleted_sessions = tree.size();
+    }
+    return true;
+}
+
 bool SessionStore::set_archived(std::string_view id, bool archived) {
     if (db_ == nullptr || id.empty()) {
         return false;

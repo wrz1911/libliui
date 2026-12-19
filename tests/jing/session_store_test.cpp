@@ -1232,6 +1232,92 @@ int main() {
         std::filesystem::remove_all(background_root, error);
     }
 
+
+    {
+        // delete_session_tree: removes an archived session and its branch
+        // descendants from the main database, clears FTS, leaves cold
+        // archive and backup rows alone, and refuses the current session.
+        std::error_code error;
+        const std::filesystem::path tree_root =
+            std::filesystem::temp_directory_path() /
+            ("jing-session-delete-tree-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(tree_root, error);
+        std::filesystem::create_directories(tree_root, error);
+        auto opened = jing::SessionStore::open(tree_root.string());
+        check(opened.has_value(), "open delete-tree store");
+        if (opened) {
+            jing::SessionStore &store = *opened;
+            check(store.create_new(), "create tree root session");
+            const std::string root_id = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "根会话的特殊词"),
+                  "append to tree root");
+            check(store.fork_current(), "fork a branch from the root");
+            const std::string branch_id = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "分支会话的特殊词"),
+                  "append to branch");
+            check(store.fork_current(), "fork a grandchild branch");
+            const std::string grandchild_id = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "孙分支的特殊词"),
+                  "append to grandchild");
+            check(store.create_new(), "create another unrelated session");
+            const std::string current_id = store.current_id();
+
+            const auto tree = store.session_tree_ids(root_id);
+            check(tree.size() == 3,
+                  "session_tree_ids lists the root and both branches");
+            check(std::find(tree.begin(), tree.end(), branch_id) !=
+                          tree.end() &&
+                      std::find(tree.begin(), tree.end(), grandchild_id) !=
+                          tree.end(),
+                  "session_tree_ids contains every branch");
+            check(store.session_tree_ids(current_id).size() == 1,
+                  "an unrelated session is its own tree");
+
+            // Current session cannot be deleted.
+            std::size_t deleted = 0;
+            check(!store.delete_session_tree(current_id, &deleted) &&
+                      deleted == 0,
+                  "delete_session_tree refuses the current session");
+
+            check(store.set_archived(branch_id, true),
+                  "archive branch before delete");
+
+            std::size_t deleted_root = 0;
+            check(store.delete_session_tree(branch_id, &deleted_root),
+                  "delete_session_tree removes an archived branch");
+            check(deleted_root == 2,
+                  "deleted count includes the branch and its grandchild");
+            const auto events = store.read_entries(branch_id);
+            check(events.empty(), "branch entries are gone");
+            const auto remaining = store.sessions();
+            bool root_exists = false;
+            for (const auto &summary : remaining) {
+                if (summary.id == root_id) {
+                    root_exists = true;
+                }
+            }
+            check(root_exists, "the root session survives a branch delete");
+            check(store.search("根会话的特殊词").size() == 1,
+                  "root FTS entry survives");
+            check(store.search("分支会话的特殊词").empty(),
+                  "deleted branch FTS entry is gone");
+            std::size_t deleted_rest = 0;
+            check(store.delete_session_tree(root_id, &deleted_rest),
+                  "delete the remaining root tree");
+            check(deleted_rest == 1, "root tree had one session left");
+            check(store.read_entries(root_id).empty(),
+                  "root entries are gone after delete");
+        }
+        std::filesystem::remove_all(tree_root, error);
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }
