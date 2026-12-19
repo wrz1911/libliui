@@ -70,6 +70,9 @@
   见 `docs/DEVELOPMENT.md`。
 - 稳定维护阶段保持现有公共 C ABI、头文件路径和模块命名稳定；确需破坏性调整时
   必须先取得用户明确确认，并同步更新 ABI 快照、契约、示例、测试和文档。
+- MCP 边界（B-582）：不实现 MCP server；Agent/AT 通过 World/Agency 的公开协议
+  进入。MCP 客户端（让 Agent 使用外部 MCP 工具，作为手和脚）以后再做，当前不实现，
+  也不为它预留协议或 ABI；不要让 MCP server 成为第二套语义入口。
 
 ## 当前演进方向
 

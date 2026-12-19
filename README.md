@@ -142,6 +142,11 @@ Agent 与无障碍共享同一组基本条件：稳定身份、语义状态、�
 
 协议与边界见 **[Agency Protocol](docs/AGENCY-PROTOCOL.md)**，总纲见 **[Principles](docs/PRINCIPLES.md)**。
 
+> **MCP 边界：** libliui 不实现 MCP server。Agent、AT-SPI 与外部客户端通过
+> World/Agency（LAP）进入同一个世界；MCP server 不是第二条协议，也不是第二个真源。
+> MCP 客户端是让 Agent 使用外部 MCP 工具的能力，属于“手和脚”的接入问题，以后再做；
+> 当前不实现，也不预设它的形态。
+
 ## Canvas 要真正完备
 
 Canvas 不是不断变长的 draw 函数列表，而是要让图像表达真正闭包的对象模型：

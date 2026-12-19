@@ -58,13 +58,15 @@
 - 跨平台可访问性/屏幕阅读器；
 - 用户自定义主题文件格式与主题编辑器；
 - 外部事件循环嵌入；
+- MCP 客户端（让 Agent 使用外部 MCP 工具，作为手和脚；以后再做）；
 - 更高级的图形、文本与媒体扩展。
 
 ## 3. 已明确不再讨论
 
 Linux 唯一支持、Arch Linux rolling 基线、Wayland only、无 X11、systemd、
 C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT 许可、
-不使用 Qt/GTK/SDL/GLFW/GLib/ImGui。这些都是已确定约束，不再列为开放问题。
+不使用 Qt/GTK/SDL/GLFW/GLib/ImGui、不实现 MCP server。这些都是已确定约束，
+不再列为开放问题。
 
 ## 4. 需要用户明确决定的延后项
 

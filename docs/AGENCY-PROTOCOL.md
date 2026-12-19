@@ -889,3 +889,12 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 
 这些未决项不妨碍先实现最小 World：稳定 Node、`describe`、快照/事件、
 语义动作、原始输入、用户授权、无头模式和虚拟时间。
+
+## 11. 与 MCP 的边界
+
+libliui 不实现 MCP server，也不把 World 镜像成 MCP server 的第二套语义。
+Agent 与 AT 进入程序世界的公开入口是 LAP/World；MCP server 不是 LAP 的替代品
+或兼容层。
+
+MCP 客户端属于工具接入，是 Agent 的“手和脚”，不是世界本体或协议层。它以后再做；
+当前不实现，也不为它预留协议或 ABI 形态。

@@ -647,6 +647,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-579 | 自定义顶点 / UBO 一致性验证：新增 `material_vertex_ubo.vert` 测试 shader，验证 vertex stage 读取 per-material UBO 并改变 uv；验证 UBO 更新在下一次 pass 生效；覆盖 null+count、>64 floats、非有限值、零长度清空 | 自定义顶点与动态 UBO 是 Material 的独立公开能力，需要证明两者能共用同一材质槽和下一 pass 可见；这是验证与回归，不新增公共 ABI；B-576、B-577、B-578 |
 | B-580 | GPU stencil-then-cover 路径填充：Renderer 增加 4x MSAA stencil/cover 管线与 GPU 路径掩码生成；填充使用外部原点的边三角形、side-based stencil（nonzero/even-odd），`PathMaskCache` 优先 GPU 并保留 CPU 回退；新增孔洞/even-odd 回归 | 完成 Canvas 契约中的 GPU stencil 路径；CPU 几何/描边仍保留，GPU 结果可回退；实测需要修正 Vulkan NDC Y 方向与 mipmap 上传多级布局屏障；B-320、B-471、B-578 |
 | B-581 | 自动投影范围定界：Ui accessibility 由 `AutoProjection` 自动同步；Canvas 语义对象、Qimen/Jing 自定义 World 节点继续由应用显式声明 | 自动投影不能替代所有者语义；World 原则要求对象由所有者投影，猜语义会制造第二真源；B-574、B-550 |
+| B-582 | 协议边界：libliui 不实现 MCP server；Agent/AT 通过 World/Agency（LAP）进入同一个世界。MCP 客户端属于 Agent 使用外部工具的“手和脚”，以后再做 | 用户明确要求；MCP server 不是第二条协议或第二个真源；客户端工具接入不等于 World 本体；A-25、B-550 |
 
 ## 3. 继承自 Lyren
 
