@@ -1607,4 +1607,6 @@ B-519 增加 `frame_hash`/`frame_changed`；B-520 把 8 KiB 以上工具结果�
 CPU/RAM 和 ROCm/NPU 探测（当前 ROCm available、NPU 驱动存在但
 OpenVINO 未装，语义后端仍 false）。B-522 把 fs 写入/截断/同步附带
 stat，并在系统提示中要求优先使用本机 exit_code/stat/active 状态验证。
-下一步：L2/L3 缓存策略和语义后端。
+B-523 进一步把历史/记忆工具懒加载，普通消息降到 17 工具/9,232 字符；
+B-524 给 OCR 缓存增加 1 MiB 文本预算。下一步：语义后端（需要本地
+embedding 模型/运行时决策）和更长周期的缓存策略。

@@ -327,6 +327,11 @@
 - 本机校验（B-522）：`fs_write`/`fs_truncate`/`fs_sync` 结果带 `stat`；
   shell exit_code、窗口 active 与本机 stat 直接作为验证，不为了确认
   再额外增加模型回合；系统提示已写入这条约束。
+- 历史工具懒加载（B-523）：普通消息核心降到 17 工具/9,232 字符；
+  备份消息 25 工具/14,317 字符；`artifact_read` 和 `memory_status` 仍核心，
+  历史/记忆/日志工具按当前消息或继续回合的最近使用暴露。
+- OCR 缓存预算（B-524）：8 条 + 1 MiB 文本上限，超限淘汰最旧；
+  `memory_status.local.cache.l2.ocr` 报告 entries/bytes/limit/capacity/hits/misses。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

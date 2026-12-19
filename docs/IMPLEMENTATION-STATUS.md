@@ -399,6 +399,9 @@
   存在但 OpenVINO 未装，语义后端仍为 false；
 - 本机校验（B-522）：文件写/截断/同步结果附带 stat；系统提示要求直接
   使用 exit_code/stat/active 状态验证，减少确认回合；
+- 历史工具懒加载（B-523）：普通消息 17 工具/9,232 字符，备份消息
+  25 工具/14,317 字符；
+- OCR 缓存预算（B-524）：8 条 + 1 MiB 双上限，度量 entries/bytes/limit；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

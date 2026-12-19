@@ -843,6 +843,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   对话不携带桌面、备份、进程和 shell 交互工具；桌面工具在屏幕与键鼠控制
   已授权且消息/历史相关时才出现；备份、工具创建、文件监控也按关键词或
   继续回合懒暴露。完整工具表仍按需保留，裁剪只减少请求中的 schema；
+- 历史/记忆/日志工具（session_search/session_read/operation_search/
+  journal_query/memory_search/operation_context）也按当前消息或继续回合
+  懒加载；`artifact_read`、`memory_status` 留在核心工具中；
 - 大型工具结果（超过 8 KiB）在模型历史中改为紧凑预览 + artifact 引用：
   完整结果仍作为工具结果事件写入会话日志，模型需要时用 `artifact_read`
   读取；artifact 写入失败时回退完整结果；
@@ -854,6 +857,7 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   命中计数、RAM 总量/可用量、CPU 缓存层级与线程数，以及只读探测的
   ROCm/NPU 设备/运行时状态；这些字段只表示探测结果，`semantic_backend`
   当前为 false，语义计算仍未接入；
+- OCR 缓存同时受 8 条和 1 MiB 文本上限约束，超限淘汰最旧条目；
 - 文件写入/截断/同步工具的结果自带 `stat`（size/mtime/kind 等），
   shell 自带 exit_code，窗口激活检查 active 状态；这些本机结果可直接
   作为校验，不需要为确认再单独发起模型复验；

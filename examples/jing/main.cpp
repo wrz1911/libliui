@@ -5093,6 +5093,22 @@ public:
                    recent("shell_tty") || recent("shell_input") ||
                    recent("shell_signal");
         }
+        if (name == "session_search" || name == "session_read" ||
+            name == "operation_search" || name == "journal_query" ||
+            name == "memory_search" ||
+            name == "operation_context") {
+            return contains_any({
+                       "之前", "上次", "刚才", "历史", "记忆", "会话",
+                       "日志", "操作记录", "操作账本", "回忆", "回顾",
+                       "审计", "查询记录", "session", "memory",
+                       "history", "journal", "operation", "previous",
+                       "earlier", "audit",
+                   }) ||
+                   recent("session_") ||
+                   recent("operation_") ||
+                   recent("journal_") ||
+                   recent("memory_");
+        }
         return true;
     }
 
@@ -5228,14 +5244,20 @@ public:
             }
         }
         std::size_t cache_entries = 0;
+        std::size_t cache_bytes = 0;
         {
             std::lock_guard lock(desktop_ocr_cache_mutex_);
             cache_entries = desktop_ocr_cache_.size();
+            for (const auto &entry : desktop_ocr_cache_) {
+                cache_bytes += entry.text.size();
+            }
         }
         nlohmann::json result = nlohmann::json::object();
         result["cache"]["l2"]["ocr"] = {
             {"entries", cache_entries},
             {"capacity", 8},
+            {"bytes", cache_bytes},
+            {"limit_bytes", 1u << 20},
             {"hits", desktop_ocr_cache_hits_.load()},
             {"misses", desktop_ocr_cache_misses_.load()},
         };
@@ -11238,6 +11260,17 @@ private:
                                 .text = ocr_text,
                             });
                         while (app->desktop_ocr_cache_.size() > 8) {
+                            app->desktop_ocr_cache_.pop_front();
+                        }
+                        std::size_t cache_bytes = 0;
+                        for (const auto &entry :
+                             app->desktop_ocr_cache_) {
+                            cache_bytes += entry.text.size();
+                        }
+                        while (cache_bytes > (1u << 20) &&
+                               !app->desktop_ocr_cache_.empty()) {
+                            cache_bytes -=
+                                app->desktop_ocr_cache_.front().text.size();
                             app->desktop_ocr_cache_.pop_front();
                         }
                     }
