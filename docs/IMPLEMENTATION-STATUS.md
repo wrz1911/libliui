@@ -394,6 +394,9 @@
   原始帧 hash；
 - 工具结果引用化（B-520）：大型工具结果在模型历史中改为预览 + artifact
   引用；完整结果仍进入会话事件；失败时回退原文；
+- 本地资源度量（B-521）：`memory_status.local` 报告缓存计数、CPU/RAM
+  缓存资源和 ROCm/NPU 探测；真实隔离景验证 ROCm available、NPU device
+  存在但 OpenVINO 未装，语义后端仍为 false；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

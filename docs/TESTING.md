@@ -2757,3 +2757,24 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   结果，模型历史只收到 2,374 字符的 preview/引用；artifact 元数据为
   `text/x-jing-tool-result`；完整 tool_result 事件仍保存（事件存储另外
   生成 `text/plain` artifact，当前会保留一份重复的大结果，后续可再合并）。
+
+## 109. 本地资源与缓存度量（B-521，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+```
+
+- `memory_status` 的 `local` 字段包含：
+  - L2 OCR 缓存 entries/capacity/hits/misses；
+  - 帧 changed/unchanged 计数；
+  - 工具结果 previews/chars_saved；
+  - RAM 总量/可用量、CPU 线程与各级缓存；
+  - ROCm device/runtime/available、NPU device/OpenVINO/available，
+    `cpu_fallback=true`、`semantic_backend=false`；
+- 2026-12-19 真实隔离景 + 本地 fake model 调用 `memory_status`：
+  - CPU 探测到 L1d 48 KiB、L1i 64 KiB、L2 3 MiB、L3 36 MiB（每核视图），
+    24 线程；
+  - RAM total 33,076,342,784 字节，available 22,692,872,192 字节；
+  - ROCm device/runtime/available 均为 true；
+  - NPU device=true、OpenVINO runtime=false、available=false；
+  - 当前只探测，未声明语义计算已接入。

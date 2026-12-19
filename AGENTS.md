@@ -320,6 +320,10 @@
 - 工具结果引用化（B-520）：超过 8 KiB 的工具结果在模型历史中变成
   2000 字预览 + `text/x-jing-tool-result` artifact 引用；完整结果仍在
   tool_result 事件和 FTS；用现有 `artifact_read` 回读；不新增工具 schema。
+- 本地资源度量（B-521）：`memory_status` 的 `local` 报告 OCR/帧/结果预览
+  计数、CPU 缓存/RAM，以及 ROCm/NPU 设备与运行时探测；当前
+  `semantic_backend=false`，只探测不依赖；真实隔离景探测到 ROCm
+  available、NPU device 但 OpenVINO 未装。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

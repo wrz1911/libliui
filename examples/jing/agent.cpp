@@ -632,7 +632,9 @@ nlohmann::json tools_description() {
         "Inspect local hot-storage usage: database/event/operation/"
         "artifact sizes, configured memory limits, free disk space, and "
         "whether current totals exceed those limits (large artifacts may "
-        "degrade to truncated previews). "
+        "degrade to truncated previews). Also reports local OCR/frame/tool "
+        "cache counters, RAM/CPU cache resources, and read-only ROCm/NPU "
+        "availability; CPU fallback is always present. "
         "Read-only; no arguments.",
         nlohmann::json::object(), nlohmann::json::array());
     nlohmann::json backup_search_tool = function_tool(

@@ -15,6 +15,7 @@
 #include <deque>
 #include <exception>
 #include <expected>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -5109,6 +5110,11 @@ public:
                    0x80u) {
             --cut;
         }
+        tool_result_preview_count_.fetch_add(1);
+        if (result.size() > cut) {
+            tool_result_preview_chars_saved_.fetch_add(
+                result.size() - cut);
+        }
         return nlohmann::json{
             {"truncated", true},
             {"tool", std::string(name)},
@@ -5118,6 +5124,145 @@ public:
             {"note", "完整工具结果已保存为 artifact；需要时用 "
                      "artifact_read(artifact_id) 读取。"},
         }.dump();
+    }
+
+    nlohmann::json agent_local_resource_status() {
+        nlohmann::json cache = nlohmann::json::array();
+        const auto parse_cache_size = [](std::string text)
+            -> std::uint64_t {
+            while (!text.empty() &&
+                   (text.back() == '\n' || text.back() == '\r' ||
+                    text.back() == ' ' || text.back() == '\t')) {
+                text.pop_back();
+            }
+            const std::size_t first =
+                text.find_first_not_of(" \t");
+            if (first != std::string::npos) {
+                text.erase(0, first);
+            }
+            std::uint64_t multiplier = 1;
+            if (text.size() >= 2 &&
+                (text.ends_with("kB") || text.ends_with("KB"))) {
+                multiplier = 1024;
+                text.resize(text.size() - 2);
+            }
+            if (!text.empty()) {
+                const char unit = text.back();
+                if (unit == 'K' || unit == 'k') {
+                    multiplier = 1024;
+                    text.pop_back();
+                } else if (unit == 'M' || unit == 'm') {
+                    multiplier = 1024 * 1024;
+                    text.pop_back();
+                } else if (unit == 'G' || unit == 'g') {
+                    multiplier = 1024ULL * 1024 * 1024;
+                    text.pop_back();
+                }
+            }
+            try {
+                return std::stoull(text) * multiplier;
+            } catch (...) {
+                return std::uint64_t{0};
+            }
+        };
+        std::error_code fs_error;
+        for (int index = 0; index < 16; ++index) {
+            const std::filesystem::path root =
+                "/sys/devices/system/cpu/cpu0/cache/index" +
+                std::to_string(index);
+            if (!std::filesystem::exists(root, fs_error)) {
+                break;
+            }
+            std::ifstream level_file(root / "level");
+            std::ifstream type_file(root / "type");
+            std::ifstream size_file(root / "size");
+            std::string level;
+            std::string type;
+            std::string size;
+            std::getline(level_file, level);
+            std::getline(type_file, type);
+            std::getline(size_file, size);
+            if (!level.empty() && !size.empty()) {
+                cache.push_back({{"level", level},
+                                 {"type", type},
+                                 {"bytes", parse_cache_size(size)}});
+            }
+        }
+        std::uint64_t ram_total = 0;
+        std::uint64_t ram_available = 0;
+        {
+            std::ifstream meminfo("/proc/meminfo");
+            std::string line;
+            while (std::getline(meminfo, line)) {
+                if (line.starts_with("MemTotal:")) {
+                    ram_total = parse_cache_size(
+                        line.substr(line.find(':') + 1));
+                } else if (line.starts_with("MemAvailable:")) {
+                    ram_available = parse_cache_size(
+                        line.substr(line.find(':') + 1));
+                }
+            }
+        }
+        const bool kfd_device =
+            std::filesystem::exists("/dev/kfd", fs_error);
+        const bool rocm_runtime = std::filesystem::exists(
+            "/opt/rocm/bin/rocminfo", fs_error);
+        const bool npu_device = std::filesystem::exists(
+            "/dev/accel/accel0", fs_error);
+        bool openvino_runtime = false;
+        std::filesystem::directory_iterator library_it(
+            "/usr/lib", fs_error);
+        if (!fs_error) {
+            for (const auto &entry : library_it) {
+                const std::string filename =
+                    entry.path().filename().string();
+                if (filename.starts_with("libopenvino.so")) {
+                    openvino_runtime = true;
+                    break;
+                }
+            }
+        }
+        std::size_t cache_entries = 0;
+        {
+            std::lock_guard lock(desktop_ocr_cache_mutex_);
+            cache_entries = desktop_ocr_cache_.size();
+        }
+        nlohmann::json result = nlohmann::json::object();
+        result["cache"]["l2"]["ocr"] = {
+            {"entries", cache_entries},
+            {"capacity", 8},
+            {"hits", desktop_ocr_cache_hits_.load()},
+            {"misses", desktop_ocr_cache_misses_.load()},
+        };
+        result["cache"]["l2"]["frames"] = {
+            {"changed", desktop_frame_changed_count_.load()},
+            {"unchanged", desktop_frame_unchanged_count_.load()},
+        };
+        result["cache"]["l2"]["tool_results"] = {
+            {"previews", tool_result_preview_count_.load()},
+            {"chars_saved", tool_result_preview_chars_saved_.load()},
+        };
+        result["l3"] = {
+            {"ram_total_bytes", ram_total},
+            {"ram_available_bytes", ram_available},
+        };
+        result["cpu"] = {
+            {"threads", std::thread::hardware_concurrency()},
+            {"caches", std::move(cache)},
+        };
+        result["accelerators"] = {
+            {"rocm",
+             {{"device", kfd_device},
+              {"runtime", rocm_runtime},
+              {"available", kfd_device && rocm_runtime}}},
+            {"npu",
+             {{"device", npu_device},
+              {"openvino_runtime", openvino_runtime},
+              {"available", npu_device && openvino_runtime}}},
+            {"cpu_fallback", true},
+            {"semantic_backend", false},
+        };
+        return result;
     }
 
     void start_account_login() {
@@ -11056,11 +11201,13 @@ private:
                             entry.languages == ocr_languages) {
                             ocr_text = entry.text;
                             ocr_cache_hit = true;
+                            app->desktop_ocr_cache_hits_.fetch_add(1);
                             break;
                         }
                     }
                 }
                 if (!ocr_cache_hit) {
+                    app->desktop_ocr_cache_misses_.fetch_add(1);
                     char *text = nullptr;
                     const libliui_result result =
                         libliui_desktop_frame_ocr(
@@ -11177,6 +11324,11 @@ private:
             }
             result["frame_hash"] = hash_text;
             result["frame_changed"] = frame_changed;
+            if (frame_changed) {
+                app->desktop_frame_changed_count_.fetch_add(1);
+            } else {
+                app->desktop_frame_unchanged_count_.fetch_add(1);
+            }
             const std::string text = result.dump();
             char *buffer =
                 static_cast<char *>(std::malloc(text.size() + 1));
@@ -13782,6 +13934,12 @@ private:
     std::deque<DesktopOcrCacheEntry> desktop_ocr_cache_;
     std::uint64_t desktop_last_frame_hash_ = 0;
     std::uint64_t desktop_last_frame_hash_generation_ = 0;
+    std::atomic<std::uint64_t> desktop_ocr_cache_hits_{0};
+    std::atomic<std::uint64_t> desktop_ocr_cache_misses_{0};
+    std::atomic<std::uint64_t> desktop_frame_changed_count_{0};
+    std::atomic<std::uint64_t> desktop_frame_unchanged_count_{0};
+    std::atomic<std::uint64_t> tool_result_preview_count_{0};
+    std::atomic<std::uint64_t> tool_result_preview_chars_saved_{0};
     std::uint32_t last_desktop_state_ = 0;
     std::atomic<std::uint32_t> desktop_public_state_{
         LIBLIUI_DESKTOP_SESSION_CLOSED};
@@ -14984,7 +15142,15 @@ int main(int argc, char **argv) {
         if (!app.session_store) {
             return R"({"error":"session store unavailable"})";
         }
-        return jing::memory_status_json(*app.session_store);
+        try {
+            nlohmann::json status = nlohmann::json::parse(
+                jing::memory_status_json(*app.session_store));
+            status["local"] =
+                app.agent_local_resource_status();
+            return status.dump();
+        } catch (...) {
+            return R"({"error":"local resource status unavailable"})";
+        }
     };
     settings.backup_search =
         [&app](std::string_view query, std::string_view kind,

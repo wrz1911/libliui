@@ -850,6 +850,10 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   缓存，命中时跳过 Tesseract，并在响应中返回 `ocr_cache_hit=true`；
 - `observe.desktop` 还返回原始帧 `frame_hash` 与相对上一次成功观察的
   `frame_changed`，供内部 Agent/外部客户端复用不变画面；
+- `memory_status` 在热库统计之外增加 `local`：L2 OCR/帧/工具结果预览
+  命中计数、RAM 总量/可用量、CPU 缓存层级与线程数，以及只读探测的
+  ROCm/NPU 设备/运行时状态；这些字段只表示探测结果，`semantic_backend`
+  当前为 false，语义计算仍未接入；
 - 中文/英文全文检索使用 FTS5 `trigram`，短于 3 个字符的查询回退到 LIKE；
 - 检索 API 支持当前会话或指定会话过滤，默认留空时扫描全部会话；
 - SQLite 使用 WAL 和 `synchronous=FULL`；会话切换默认只加载最近 1000 条
@@ -1097,7 +1101,7 @@ artifact_read(artifact_id, offset?, max_bytes?) # 读取大内容范围
 operation_search(query?, workspace?, since_ms?, until_ms?, limit?)
                                               # 结构化操作账本
 memory_search(query, limit?)                   # 会话/操作/备份统一检索
-memory_status()                                # 热库/事件/操作/artifact 容量与降级状态
+memory_status()                                # 容量/降级 + 本地缓存/CPU/RAM/加速器探测
 operation_context(operation_id, journal_limit?)
                                               # 操作+事件+备份+journal
 backup_status(limit?)                          # 当前配置/helper/最近备份引用
