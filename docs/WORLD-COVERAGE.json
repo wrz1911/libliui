@@ -55,7 +55,7 @@
       "host": ["libliui_agency_host_create"],
       "commands": ["wish.submit", "wish.cancel", "approval.allow", "approval.deny", "permission.set", "model.set", "session.new", "session.fork", "session.fork_from", "session.list", "session.open", "session.export", "session.search", "session.read", "artifact.read", "desktop.windows", "desktop.activate_window"],
       "input": ["libliui_agency_world_set_input_handler"],
-      "time": [],
+      "time": ["libliui_agency_world_time"],
       "tests": ["jing.agency", "jing.agency_remote", "jing.atspi"]
     },
     {

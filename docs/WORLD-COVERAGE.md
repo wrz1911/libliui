@@ -83,8 +83,9 @@
   完整清单以 `WORLD-COVERAGE.json` 为准。
 - 输入：World input handler；桌面输入另通过 `observe.desktop`/
   `input.desktop` 并行来源，不把它伪装成 World 节点。
-- 时间：当前 UI 动画/滚动没有统一使用 World time；`time.control` 推进的是
-  World 时间，不能据此声称暂停景的全部应用动画。
+- 时间：滚动动画在 World 存在时使用 `libliui_agency_world_time`，无 Agency
+  时回退到 steady clock；`time.control` 的暂停/步进会冻结或推进该动画。
+  其他后台线程的调度/超时仍使用墙钟，不属于可暂停的 UI 时间。
 - render：未注册 `render.snapshot` provider；外部 Agent 可见的桌面帧走
   `observe.desktop`/artifact，而不是自己的窗口帧。
 - 测试：`jing.agency`、`jing.agency_remote`、`jing.atspi`。
@@ -103,9 +104,9 @@
 - **render.snapshot**：只有 `agency-window-render` 样例注册 provider；
   Notepad、UI preview、Qimen、Canvas acceptance、Jing 都不提供自己的
   `render.snapshot`。这与 Agent Profile 中的帧读取承诺存在覆盖差距。
-- **时间**：Notepad/UI preview/Qimen 使用 World time；Canvas acceptance
-  和 Jing 没有把全部应用计时接到 World time。未接入的应用不能声称
-  `time.control` 可以暂停/步进其全部动画。
+- **时间**：Notepad/UI preview/Qimen/Jing 的 UI 计时已接入 World time；
+  Canvas acceptance 仍未接入。Jing 的后台线程调度/超时仍使用墙钟，不能
+  声称 `time.control` 会暂停所有后台工作。
 - **Canvas 对象**：Canvas 对象进入 World 依赖应用显式声明；不是所有绘制
   对象自动成为语义对象。
 - **输入**：Canvas acceptance 没有 World input handler；它只用于契约验收，

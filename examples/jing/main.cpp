@@ -2950,6 +2950,15 @@ public:
             0.0f, content - sidebar_session_viewport().height + 8.0f);
     }
 
+    double animation_time_seconds() const {
+        if (world_ != nullptr) {
+            return libliui_agency_world_time(world_) / 1000.0;
+        }
+        return std::chrono::duration<double>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
     void settle_scroll_animation() {
         conversation_scroll_target_ = conversation_scroll_;
         system_scroll_target_ = system_scroll_;
@@ -2969,7 +2978,7 @@ public:
             return;
         }
         scroll_animation_active_.store(true);
-        scroll_animation_last_ = std::chrono::steady_clock::now();
+        scroll_animation_last_seconds_ = animation_time_seconds();
         scroll_pump_ = std::jthread(
             [this](std::stop_token stop) {
                 while (!stop.stop_requested() &&
@@ -2990,13 +2999,14 @@ public:
         if (app == nullptr || app->shutting_down_.load()) {
             return;
         }
-        app->advance_scroll_animation();
-        app->request_frame();
+        if (app->advance_scroll_animation()) {
+            app->request_frame();
+        }
     }
 
-    void advance_scroll_animation() {
+    bool advance_scroll_animation() {
         if (!scroll_animation_active_.load()) {
-            return;
+            return false;
         }
         conversation_scroll_target_ =
             std::clamp(conversation_scroll_target_, 0.0f,
@@ -3020,12 +3030,14 @@ public:
         trajectory_scroll_ =
             std::clamp(trajectory_scroll_, 0.0f,
                        trajectory_max_scroll());
-        const auto now = std::chrono::steady_clock::now();
-        const float dt = std::clamp(
-            std::chrono::duration<float>(now - scroll_animation_last_)
-                .count(),
-            0.001f, 0.05f);
-        scroll_animation_last_ = now;
+        const double now = animation_time_seconds();
+        const double elapsed = now - scroll_animation_last_seconds_;
+        const float dt =
+            static_cast<float>(std::clamp(elapsed, 0.0, 0.05));
+        scroll_animation_last_seconds_ = now;
+        if (dt <= 0.0f) {
+            return false;
+        }
         const float factor = 1.0f - std::exp(-dt * 18.0f);
         const auto approach = [&](float &current, float target,
                                   float epsilon) {
@@ -3055,6 +3067,7 @@ public:
             trajectory_scroll_ = trajectory_scroll_target_;
             scroll_animation_active_.store(false);
         }
+        return true;
     }
 
     bool begin_content_pan(float x, float y) {
@@ -13899,7 +13912,7 @@ private:
     ContentPanTarget content_pan_target_ = ContentPanTarget::none;
     float content_pan_last_y_ = 0.0f;
     std::atomic<bool> scroll_animation_active_{false};
-    std::chrono::steady_clock::time_point scroll_animation_last_{};
+    double scroll_animation_last_seconds_ = 0.0;
     std::jthread scroll_pump_;
     EntryViewCache conversation_view_cache_;
     EntryViewCache system_view_cache_;

@@ -386,6 +386,8 @@
 - World 覆盖清单（B-551）：`docs/WORLD-COVERAGE.md`/`.json` 记录参考应用
   的实际对象、动作、命令、输入、时间与 render provider；修改投影/命令/
   测试时同步更新，并运行 `python3 scripts/check-world-coverage.py`。
+- 景滚动时间（B-552）：有 Agency World 时滚动动画使用 World time，
+  无 Agency 时回退 steady clock；暂停时 dt=0；后台线程调度/超时仍是墙钟。
 - 文本 artifact hash（B-544）：`session_store.cpp` 优先用头文件内联
   XXH3_128bits，缺失回退 FNV-1a；74,779 字节约 0.626→0.016ms；
   新 XXH3 记录带 `xxh3:` 前缀（B-545）；查询兼容无前缀 XXH3 与旧
