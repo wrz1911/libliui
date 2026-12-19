@@ -157,7 +157,9 @@
   `save/restore`、变换、clip、alpha 状态栈已实现，Path 绘制跟随状态；既有
   draw* 函数在非单位变换下经临时 Layer + 内置仿射 Material 统一跟随变换；
   `push_clip` 矩形也接入 Path clip 层并由 clip 类型栈匹配，单位变换仍走快路径；
-  Paint v0 支持 solid、linear-gradient 与
+  Path 支持 Canvas-2D 风格 `arcTo` 圆角（`libliui_core_path_arc_to` /
+  `Path::arc_to`，≤90° 三次 Bézier 近似，负半径拒绝）；Paint v0 支持
+  solid、linear-gradient 与
   radial-gradient（Path-local 端点/中心/半径、mask shader 合成、radial 精确
   逆仿射）与 image（复用 `libliui_core_texture`，第二 texture slot）；测试
   `core.path` 与真实 KWin/Wayland Canvas 测试；Paint 已支持

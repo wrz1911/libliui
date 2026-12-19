@@ -62,6 +62,8 @@ namespace libliui::geom {
         bool quad_to(double cx, double cy, double x, double y);
         bool cubic_to(double c1x, double c1y, double c2x, double c2y,
                       double x, double y);
+        bool arc_to(double x1, double y1, double x2, double y2,
+                    double radius);
         bool close();
 
         // Flattens curves with a maximum chord flatness tolerance in logical

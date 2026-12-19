@@ -603,6 +603,7 @@ header libliui/core/path.h
   function libliui_core_canvas_stroke_path : libliui_result (libliui_core_canvas *, const libliui_core_path *, libliui_color, float)
   function libliui_core_canvas_stroke_path_paint : libliui_result (libliui_core_canvas *, const libliui_core_path *, const libliui_core_paint *, const libliui_core_stroke_style *)
   function libliui_core_canvas_stroke_path_style : libliui_result (libliui_core_canvas *, const libliui_core_path *, libliui_color, const libliui_core_stroke_style *)
+  function libliui_core_path_arc_to : libliui_result (libliui_core_path *, float, float, float, float, float)
   function libliui_core_path_bounds : libliui_result (const libliui_core_path *, libliui_rect *)
   function libliui_core_path_clear : libliui_result (libliui_core_path *)
   function libliui_core_path_close : libliui_result (libliui_core_path *)

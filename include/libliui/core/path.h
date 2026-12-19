@@ -118,6 +118,16 @@ libliui_core_path_quad_to(libliui_core_path *path, float cx, float cy,
 LIBLIUI_API libliui_result
 libliui_core_path_cubic_to(libliui_core_path *path, float c1x, float c1y,
                            float c2x, float c2y, float x, float y);
+/*
+ * Canvas-2D-style rounded corner: adds a tangent arc from the current point
+ * toward (x2, y2) around the corner (x1, y1) with the given radius. The path
+ * ends at the second tangent point, not at (x2, y2); a following line_to()
+ * is what connects to the corner endpoint. radius must be finite and
+ * non-negative. A path without an open subpath starts one at (x1, y1).
+ */
+LIBLIUI_API libliui_result
+libliui_core_path_arc_to(libliui_core_path *path, float x1, float y1,
+                         float x2, float y2, float radius);
 LIBLIUI_API libliui_result libliui_core_path_close(libliui_core_path *path);
 
 /*

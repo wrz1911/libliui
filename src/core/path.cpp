@@ -161,6 +161,27 @@ libliui_core_path_cubic_to(libliui_core_path *path, float c1x, float c1y,
     }
 }
 
+extern "C" libliui_result
+libliui_core_path_arc_to(libliui_core_path *path, float x1, float y1,
+                         float x2, float y2, float radius) {
+    if (path == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!finite(x1, y1) || !finite(x2, y2) || !std::isfinite(radius) ||
+        radius < 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        return path->path.arc_to(x1, y1, x2, y2, radius)
+                   ? LIBLIUI_RESULT_OK
+                   : LIBLIUI_RESULT_INVALID_STATE;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
 extern "C" libliui_result libliui_core_path_close(libliui_core_path *path) {
     if (path == nullptr) {
         return LIBLIUI_RESULT_INVALID_STATE;

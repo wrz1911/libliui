@@ -31,6 +31,18 @@ int main() {
     libliui_core_path *raw = nullptr;
     check(libliui_core_path_create(&raw) == LIBLIUI_RESULT_OK && raw != nullptr,
           "C ABI creates a path");
+    if (raw != nullptr) {
+        check(libliui_core_path_move_to(raw, 0.0f, 0.0f) ==
+                  LIBLIUI_RESULT_OK,
+              "C ABI starts an arc path");
+        check(libliui_core_path_arc_to(raw, 100.0f, 0.0f, 100.0f,
+                                      100.0f, 10.0f) == LIBLIUI_RESULT_OK,
+              "C ABI accepts arc_to");
+        check(libliui_core_path_arc_to(raw, 100.0f, 0.0f, 100.0f,
+                                      100.0f, -1.0f) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "C ABI rejects negative arc radius");
+    }
     libliui_core_path_destroy(raw);
 
     Path rectangle;
@@ -85,6 +97,47 @@ int main() {
           "cubic bounds include the curve extremum");
     check(cubic.contains(5.0f, 3.0f).value_or(false),
           "cubic interior is filled");
+
+    Path rounded;
+    check(rounded.move_to(20.0f, 0.0f).has_value(),
+          "rounded rectangle starts");
+    check(rounded.line_to(80.0f, 0.0f).has_value(),
+          "rounded rectangle top edge");
+    check(rounded.arc_to(100.0f, 0.0f, 100.0f, 20.0f, 20.0f).has_value(),
+          "rounded rectangle top-right arc");
+    check(rounded.line_to(100.0f, 80.0f).has_value(),
+          "rounded rectangle right edge");
+    check(rounded.arc_to(100.0f, 100.0f, 80.0f, 100.0f, 20.0f).has_value(),
+          "rounded rectangle bottom-right arc");
+    check(rounded.line_to(20.0f, 100.0f).has_value(),
+          "rounded rectangle bottom edge");
+    check(rounded.arc_to(0.0f, 100.0f, 0.0f, 80.0f, 20.0f).has_value(),
+          "rounded rectangle bottom-left arc");
+    check(rounded.line_to(0.0f, 20.0f).has_value(),
+          "rounded rectangle left edge");
+    check(rounded.arc_to(0.0f, 0.0f, 20.0f, 0.0f, 20.0f).has_value(),
+          "rounded rectangle top-left arc");
+    check(rounded.close().has_value(), "rounded rectangle closes");
+    auto rounded_bounds = rounded.bounds();
+    check(rounded_bounds.has_value() && near(rounded_bounds->x, 0.0f) &&
+              near(rounded_bounds->y, 0.0f) &&
+              near(rounded_bounds->width, 100.0f) &&
+              near(rounded_bounds->height, 100.0f, 0.01f),
+          "rounded rectangle bounds cover the four arcs");
+    check(rounded.contains(50.0f, 50.0f).value_or(false),
+          "rounded rectangle center is filled");
+    check(!rounded.contains(1.0f, 1.0f).value_or(true),
+          "rounded corner outside the arc is not filled");
+    check(rounded.contains(10.0f, 10.0f).value_or(false),
+          "rounded corner inside the arc is filled");
+
+    Path arc_negative;
+    check(arc_negative.move_to(0.0f, 0.0f).has_value(),
+          "arc validation starts");
+    check(!arc_negative
+               .arc_to(10.0f, 0.0f, 10.0f, 10.0f, -1.0f)
+               .has_value(),
+          "negative arc radius is rejected");
 
     Path contour_a;
     contour_a.move_to(0.0f, 0.0f).value();

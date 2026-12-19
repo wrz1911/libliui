@@ -95,6 +95,12 @@ public:
             handle_, c1x, c1y, c2x, c2y, x, y));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    arc_to(float x1, float y1, float x2, float y2, float radius) const {
+        return to_expected(libliui_core_path_arc_to(
+            handle_, x1, y1, x2, y2, radius));
+    }
+
     [[nodiscard]] std::expected<void, Error> close() const {
         return to_expected(libliui_core_path_close(handle_));
     }

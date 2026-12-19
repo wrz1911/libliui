@@ -825,3 +825,6 @@
   人机协作和 demo 时不要把 LLM 放在纯工具/纯被审核对象的位置。LLM 进入
   用户级、跨应用常驻是以后必然遇到的问题；World/Grant 只是当前能给出公开
   边界的地基，不把它写成最终制度（B-570）。
+- Canvas Path arcTo（B-572）：公共 C ABI `libliui_core_path_arc_to` 与
+  `Path::arc_to` 已实现；Canvas-2D 风格切点圆角，角弧以 ≤90° 三次 Bézier
+  近似；负半径/非有限参数拒绝；C ABI、C++ wrapper、core.path 与 ABI 快照已更新。

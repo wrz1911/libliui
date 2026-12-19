@@ -3379,3 +3379,14 @@ ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
 - 响应 `replay.snapshot` 由事件日志重建，反映历史节点值而非当前值；
 - 回放不改变当前 World 的节点、时间或 `seq`；
 - 测试同时覆盖最后一页快照和非法 `limit` 拒绝。
+
+
+## 145. Canvas Path arcTo（B-572，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.path$' --output-on-failure
+```
+
+- 验证 C ABI `libliui_core_path_arc_to` 接受合法圆角参数、拒绝负半径；
+- 用四条 `arc_to` 构造 100×100 圆角矩形，验证 bounds、中心填充、圆角外/内；
+- 验证 Path C++ `arc_to` 与 C ABI 参数校验。

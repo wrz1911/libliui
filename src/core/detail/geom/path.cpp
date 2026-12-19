@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -239,6 +240,114 @@ namespace libliui::geom {
                                     Point{x, y}});
         current_ = Point{x, y};
         ++generation_;
+        return true;
+    }
+
+    bool Path::arc_to(double x1, double y1, double x2, double y2,
+                      double radius) {
+        if (!std::isfinite(x1) || !std::isfinite(y1) ||
+            !std::isfinite(x2) || !std::isfinite(y2) ||
+            !std::isfinite(radius) || radius < 0.0) {
+            return false;
+        }
+        if (!open_) {
+            return move_to(x1, y1);
+        }
+        if (radius == 0.0 ||
+            (current_.x == x1 && current_.y == y1)) {
+            return line_to(x1, y1);
+        }
+        if (x1 == x2 && y1 == y2) {
+            return line_to(x2, y2);
+        }
+        const Point p0 = current_;
+        const Point p1{x1, y1};
+        const Point p2{x2, y2};
+        const double v1x = p0.x - p1.x;
+        const double v1y = p0.y - p1.y;
+        const double v2x = p2.x - p1.x;
+        const double v2y = p2.y - p1.y;
+        const double l1 = std::hypot(v1x, v1y);
+        const double l2 = std::hypot(v2x, v2y);
+        constexpr double kEpsilon = 1.0e-12;
+        if (l1 <= kEpsilon || l2 <= kEpsilon) {
+            return line_to(x2, y2);
+        }
+        const double u1x = v1x / l1;
+        const double u1y = v1y / l1;
+        const double u2x = v2x / l2;
+        const double u2y = v2y / l2;
+        const double cosine =
+            std::clamp(u1x * u2x + u1y * u2y, -1.0, 1.0);
+        // Collinear points (same or opposite ray) have no finite corner arc.
+        if (cosine >= 1.0 - kEpsilon || cosine <= -1.0 + kEpsilon) {
+            return line_to(x2, y2);
+        }
+        const double theta = std::acos(cosine);
+        const double half = theta * 0.5;
+        const double tangent_distance = radius / std::tan(half);
+        const Point t1{p1.x + u1x * tangent_distance,
+                       p1.y + u1y * tangent_distance};
+        const Point t2{p1.x + u2x * tangent_distance,
+                       p1.y + u2y * tangent_distance};
+        double bisector_x = u1x + u2x;
+        double bisector_y = u1y + u2y;
+        const double bisector_length =
+            std::hypot(bisector_x, bisector_y);
+        if (bisector_length <= kEpsilon) {
+            return line_to(x2, y2);
+        }
+        bisector_x /= bisector_length;
+        bisector_y /= bisector_length;
+        const Point center{
+            p1.x + bisector_x * (radius / std::sin(half)),
+            p1.y + bisector_y * (radius / std::sin(half))};
+        if (!std::isfinite(t1.x) || !std::isfinite(t1.y) ||
+            !std::isfinite(t2.x) || !std::isfinite(t2.y) ||
+            !std::isfinite(center.x) || !std::isfinite(center.y)) {
+            return line_to(x2, y2);
+        }
+        const double ax = t1.x - center.x;
+        const double ay = t1.y - center.y;
+        const double bx = t2.x - center.x;
+        const double by = t2.y - center.y;
+        const double sweep = std::atan2(ax * by - ay * bx,
+                                        ax * bx + ay * by);
+        if (!std::isfinite(sweep) || std::abs(sweep) <= kEpsilon) {
+            return line_to(x2, y2);
+        }
+        if (std::hypot(t1.x - current_.x, t1.y - current_.y) >
+            kEpsilon) {
+            if (!line_to(t1.x, t1.y)) {
+                return false;
+            }
+        }
+        constexpr double kHalfPi = std::numbers::pi / 2.0;
+        const int segments = std::max(
+            1, static_cast<int>(std::ceil(std::abs(sweep) / kHalfPi)));
+        const double segment_sweep =
+            sweep / static_cast<double>(segments);
+        const double start_angle = std::atan2(ay, ax);
+        for (int i = 0; i < segments; ++i) {
+            const double a0 =
+                start_angle + segment_sweep * static_cast<double>(i);
+            const double a1 = a0 + segment_sweep;
+            const double k =
+                4.0 / 3.0 * std::tan(segment_sweep * 0.25) * radius;
+            const Point start{
+                center.x + radius * std::cos(a0),
+                center.y + radius * std::sin(a0)};
+            const Point end{
+                center.x + radius * std::cos(a1),
+                center.y + radius * std::sin(a1)};
+            const Point c1{start.x - k * std::sin(a0),
+                           start.y + k * std::cos(a0)};
+            const Point c2{end.x + k * std::sin(a1),
+                           end.y - k * std::cos(a1)};
+            if (!cubic_to(c1.x, c1.y, c2.x, c2.y, end.x, end.y)) {
+                return false;
+            }
+        }
         return true;
     }
 

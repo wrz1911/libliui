@@ -72,9 +72,9 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
 
 以下事项涉及原则取舍、公共 ABI 或产品边界，当前不自动推进：
 
-- **公共 ABI 增量**：Canvas 契约已有的 `arcTo`、Paint 的
+- **公共 ABI 增量**：`arcTo` 已作为公共 ABI/API 落地（B-572）；Paint 的
   shadow/glow/color-matrix、Image wrap/mipmap、显式离屏颜色空间和 GPU
-  stencil，若需要新增公共 API，必须先获得明确的 ABI 变更许可；
+  stencil 仍需新增公共 API；
 - **公共 C++ API 一致性**：`Path` 构造失败不可观察、`Paint` blend/filter
   flags 只能手工按位打包、Layer 的部分 C++ 接口暴露 C 枚举/结构；若补充
   工厂或类型安全 helper，也属于公共 ABI/API 追加；

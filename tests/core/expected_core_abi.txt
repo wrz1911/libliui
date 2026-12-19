@@ -86,6 +86,7 @@ libliui_core_path_clear
 libliui_core_path_close
 libliui_core_path_contains
 libliui_core_path_create
+libliui_core_path_arc_to
 libliui_core_path_cubic_to
 libliui_core_path_destroy
 libliui_core_path_get_fill_rule
