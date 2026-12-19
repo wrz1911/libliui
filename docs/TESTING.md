@@ -2965,3 +2965,17 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   不再每步构造并深拷贝完整 50 工具目录；
 - 真实隔离景 + fake model 请求仍为普通消息 17 工具/7,077 字符；
 - `jing.agent` 通过；本轮没有单独的微秒级基准，只确认行为与数量不变。
+
+## 122. base64 剩余编码路径（B-535，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_backup_helper libliui_unix libliui_unixd -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(jing\.base64$|jing\.agent$|jing\.sessions$|jing\.agency_remote$|jing\.backup$|jing\.backup_helper$)' --output-on-failure
+```
+
+- `backup_agent.cpp` 使用 `examples/jing/base64.hpp` 的共享快路径；
+- `src/unix/client.cpp` 从 push_back+reserve 改为预分配直接索引写入，
+  正确保留余 1/2 字节的 padding；
+- 预期是 B-530 同样的约 2.6 倍编码提升，但未单独重跑 1MiB 基准；
+- 6 个相关测试通过。

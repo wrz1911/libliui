@@ -327,6 +327,8 @@
   状态缓存组策略；一次模型请求只扫描一次历史，不再 50 个工具各扫一遍。
 - 静态工具目录（B-534）：50 个内置工具 JSON 首次构建后静态缓存；
   每步只复制通过过滤的工具，不再重建/深拷贝整个目录。
+- base64 剩余路径（B-535）：backup_agent 复用共享快路径，unix
+  client 预分配直接写入；padding 语义不变。
 - 本地资源度量（B-521）：`memory_status` 的 `local` 报告 OCR/帧/结果预览
   计数、CPU 缓存/RAM，以及 ROCm/NPU 设备与运行时探测；当前
   `semantic_backend=false`，只探测不依赖；真实隔离景探测到 ROCm

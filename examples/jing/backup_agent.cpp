@@ -1,4 +1,5 @@
 #include "backup_agent.hpp"
+#include "base64.hpp"
 
 #include "backup.hpp"
 #include "backup_helper_protocol.hpp"
@@ -198,41 +199,7 @@ bool safe_relative_path(std::string_view path) {
 }
 
 std::string base64_encode(std::string_view input) {
-    static constexpr char alphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-        "0123456789+/";
-    std::string output;
-    output.reserve((input.size() + 2) / 3 * 4);
-    std::size_t index = 0;
-    while (index + 3 <= input.size()) {
-        const auto a = static_cast<unsigned char>(input[index]);
-        const auto b = static_cast<unsigned char>(input[index + 1]);
-        const auto c = static_cast<unsigned char>(input[index + 2]);
-        output.push_back(alphabet[a >> 2]);
-        output.push_back(alphabet[((a & 0x03u) << 4) |
-                                  (b >> 4)]);
-        output.push_back(alphabet[((b & 0x0Fu) << 2) |
-                                  (c >> 6)]);
-        output.push_back(alphabet[c & 0x3Fu]);
-        index += 3;
-    }
-    if (index == input.size()) {
-        return output;
-    }
-    const auto a = static_cast<unsigned char>(input[index]);
-    output.push_back(alphabet[a >> 2]);
-    if (index + 1 == input.size()) {
-        output.push_back(alphabet[(a & 0x03u) << 4]);
-        output.push_back('=');
-        output.push_back('=');
-    } else {
-        const auto b = static_cast<unsigned char>(input[index + 1]);
-        output.push_back(alphabet[((a & 0x03u) << 4) |
-                                  (b >> 4)]);
-        output.push_back(alphabet[(b & 0x0Fu) << 2]);
-        output.push_back('=');
-    }
-    return output;
+    return jing::base64_encode_fast(input);
 }
 
 bool valid_utf8(std::string_view text) {
