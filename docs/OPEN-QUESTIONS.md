@@ -80,7 +80,8 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
 以下事项涉及原则取舍、公共 ABI 或产品边界，当前不自动推进：
 
 - **World 权威**：修订“一个 World，一份真理”的原则表述，还是规划把焦点、
-  文本、选区与 Canvas 状态迁入 World；两条路线影响后续 ABI 和应用架构；
+  文本、选区与 Canvas 状态迁入 World；同时决定 UI/Canvas 投影是继续由应用
+  手工接线，还是提供自动投影/覆盖率机制；两条路线影响后续 ABI 和应用架构；
 - **运行期 Grant**：为一般应用建立用户可见的 Agent/AT 授权流程，而不只是
   C ABI、开发期 grant 或 socket 权限；
 - **Time replay**：`time.control` 是否仍以 replay/确定性回放为 v0 目标；
