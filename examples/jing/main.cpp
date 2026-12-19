@@ -16693,6 +16693,45 @@ int main(int argc, char **argv) {
     if (max_steps_override.has_value()) {
         settings.max_steps = *max_steps_override;
     }
+    const auto parse_unsigned_env =
+        [](const std::string &value,
+           unsigned long long &out) -> bool {
+        if (value.empty() || value.front() == '-') {
+            return false;
+        }
+        char *end = nullptr;
+        out = std::strtoull(value.c_str(), &end, 10);
+        return end != value.c_str() && *end == '\0';
+    };
+    if (const std::string value = env_or("JING_MAX_TOOL_CALLS");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed)) {
+            std::fprintf(stderr, "invalid JING_MAX_TOOL_CALLS value\n");
+            return 2;
+        }
+        settings.max_tool_calls_per_turn =
+            static_cast<std::size_t>(parsed);
+    }
+    if (const std::string value = env_or("JING_TURN_BUDGET_MS");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed)) {
+            std::fprintf(stderr, "invalid JING_TURN_BUDGET_MS value\n");
+            return 2;
+        }
+        settings.turn_time_budget_ms = parsed;
+    }
+    if (const std::string value = env_or("JING_TURN_TOKEN_BUDGET");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed)) {
+            std::fprintf(stderr,
+                         "invalid JING_TURN_TOKEN_BUDGET value\n");
+            return 2;
+        }
+        settings.turn_token_budget = parsed;
+    }
     settings.tools_dir = session_root() + "/tools";
     if (unix_client) {
         settings.file_provider =

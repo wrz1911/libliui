@@ -410,6 +410,16 @@
 - 景 Agent 步数：`AgentSettings.max_steps` 默认改为 0（无固定步数），与
   DSH `agent-loop` 的“无内置 turn budget”一致；`--max-steps` /
   `JING_MAX_STEPS` 可显式设置上限，测试中的有界用例仍使用正数（B-490）；
+  步数用尽错误现在带配置值和调整提示；新增可选每轮预算
+  `max_tool_calls_per_turn`（`JING_MAX_TOOL_CALLS`）、
+  `turn_time_budget_ms`（`JING_TURN_BUDGET_MS`）、`turn_token_budget`
+  （`JING_TURN_TOKEN_BUDGET`），默认 0 不限，`jing.agent` 各有用例；
+- HTTP 400 上下文超长重试：`model_error_context_overflow()` 识别
+  `context_length_exceeded` 等文案；命中后 `compact_context()` 压缩历史，
+  压不动则历史字节预算减半再截断，重建 `request["messages"]` 后重试同一步，
+  最多 `context_overflow_retry_limit`（默认 2）次并发出 `model_retry` 事件；
+  不消耗普通重试计数，`compaction_enabled=false` 时不重试；`jing.agent`
+  覆盖压缩重试成功、普通 400 不重试、禁用压缩不重试；
 - Agent 可信化第一批（B-491）：`desktop_control_status` 与 World 拆分
   portal 授权与数据面，当前 `data_plane=unavailable`/`ready=false`/
   `capabilities=[]`，`authorized_capabilities` 单列授权能力；景窗口

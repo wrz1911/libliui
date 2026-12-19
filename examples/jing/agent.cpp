@@ -528,6 +528,28 @@ void release_shell_cgroup(const std::filesystem::path &path) {
     }
 }
 
+// HTTP 400 responses for an over-long request carry a provider-specific
+// message; match the common spellings (DeepSeek/OpenAI/DashScope) and the
+// generic "maximum context length" wording.
+bool model_error_context_overflow(std::string_view error) {
+    if (error.find("已取消") != std::string_view::npos) {
+        return false;
+    }
+    if (error.find("context_length_exceeded") !=
+            std::string_view::npos ||
+        error.find("context length") != std::string_view::npos ||
+        error.find("context_length") != std::string_view::npos ||
+        error.find("maximum context") != std::string_view::npos ||
+        error.find("too many tokens") != std::string_view::npos ||
+        error.find("reduce the length of the messages") !=
+            std::string_view::npos ||
+        error.find("prompt is too long") != std::string_view::npos ||
+        error.find("input length") != std::string_view::npos) {
+        return true;
+    }
+    return false;
+}
+
 bool model_error_retryable(std::string_view error) {
     if (error.empty() ||
         error.find("已取消") != std::string_view::npos) {
@@ -5986,12 +6008,41 @@ bool Agent::run_turn_impl(std::string_view wish) {
     }
     history_.push_back({{"role", "user"},
                         {"content", ensure_utf8(wish)}});
+    const auto turn_started = std::chrono::steady_clock::now();
+    std::size_t turn_tool_calls = 0;
+    std::uint64_t turn_tokens = 0;
     for (std::size_t step = 0;
          settings_.max_steps == 0 ||
          step < settings_.max_steps;
          ++step) {
         if (stop_requested()) {
             emit_turn_cancelled();
+            return false;
+        }
+        if (settings_.turn_time_budget_ms > 0) {
+            const std::uint64_t elapsed_ms =
+                static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - turn_started)
+                        .count());
+            if (elapsed_ms >= settings_.turn_time_budget_ms) {
+                emit(AgentEventKind::error, "景",
+                     "已达到每轮时间预算（" +
+                         std::to_string(settings_.turn_time_budget_ms) +
+                         " ms，已用 " + std::to_string(elapsed_ms) +
+                         " ms）；可用 JING_TURN_BUDGET_MS 调整");
+                emit(AgentEventKind::turn_finished, "景", {});
+                return false;
+            }
+        }
+        if (settings_.turn_token_budget > 0 &&
+            turn_tokens >= settings_.turn_token_budget) {
+            emit(AgentEventKind::error, "景",
+                 "已达到每轮 token 预算（" +
+                     std::to_string(settings_.turn_token_budget) +
+                     "，本回合已用 " + std::to_string(turn_tokens) +
+                     "）；可用 JING_TURN_TOKEN_BUDGET 调整");
+            emit(AgentEventKind::turn_finished, "景", {});
             return false;
         }
         (void)append_pending_messages();
@@ -6083,29 +6134,38 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 last_prompt_tokens_ = 0;
             }
         }
-        bool context_truncated = false;
-        nlohmann::json context =
-            context_history(context_truncated, history_budget);
-        if (context_truncated && settings_.compaction_enabled) {
-            if (compact_context(history_budget)) {
-                context = context_history(context_truncated,
-                                          history_budget);
+        // System-prefix messages (system prompt + goal state) stay fixed
+        // across context rebuilds; only the history window changes.
+        const nlohmann::json base_messages = messages;
+        std::size_t effective_budget = history_budget;
+        const auto rebuild_messages = [&](bool allow_compact) {
+            bool context_truncated = false;
+            nlohmann::json context =
+                context_history(context_truncated, effective_budget);
+            if (context_truncated && allow_compact &&
+                settings_.compaction_enabled) {
+                if (compact_context(effective_budget)) {
+                    context = context_history(context_truncated,
+                                              effective_budget);
+                }
             }
-        }
-        if (context_truncated) {
-            messages.push_back(
-                {{"role", "system"},
-                 {"content",
-                  "较早的消息已从当前模型上下文中省略以控制上下文长度；"
-                  "完整事件日志保存在本机会话存储中，可用 session_search、"
-                  "session_read 和 artifact_read 按需检索。"}});
-        }
-        for (const auto &message : context) {
-            messages.push_back(message);
-        }
+            nlohmann::json rebuilt = base_messages;
+            if (context_truncated) {
+                rebuilt.push_back(
+                    {{"role", "system"},
+                     {"content",
+                      "较早的消息已从当前模型上下文中省略以控制上下文长度；"
+                      "完整事件日志保存在本机会话存储中，可用 session_search、"
+                      "session_read 和 artifact_read 按需检索。"}});
+            }
+            for (const auto &message : context) {
+                rebuilt.push_back(message);
+            }
+            return rebuilt;
+        };
         nlohmann::json request = {
             {"model", settings_.model},
-            {"messages", std::move(messages)},
+            {"messages", rebuild_messages(true)},
             {"tools", tools},
             {"tool_choice", "auto"},
             {"stream", true},
@@ -6117,23 +6177,49 @@ bool Agent::run_turn_impl(std::string_view wish) {
         emit(AgentEventKind::model_started, "景", {});
         std::expected<nlohmann::json, std::string> response =
             std::unexpected(std::string("模型请求失败"));
-        for (std::uint32_t attempt = 0;; ++attempt) {
+        std::uint32_t context_retries = 0;
+        for (std::uint32_t attempt = 0;;) {
             response = model_(request);
-            if (response || stop_requested() ||
-                attempt >= settings_.model_retry_limit ||
-                !model_error_retryable(response.error())) {
+            if (response || stop_requested()) {
                 break;
             }
+            const std::string error = response.error();
+            if (model_error_context_overflow(error) &&
+                settings_.compaction_enabled &&
+                context_retries < settings_.context_overflow_retry_limit) {
+                ++context_retries;
+                const bool compacted = compact_context(effective_budget);
+                if (!compacted) {
+                    effective_budget =
+                        std::max<std::size_t>(effective_budget / 2, 512);
+                }
+                last_prompt_tokens_ = 0;
+                request["messages"] = rebuild_messages(false);
+                emit(AgentEventKind::model_retry, "景",
+                     "模型上下文超长（context_length_exceeded），已" +
+                         std::string(compacted ? "压缩历史" : "缩小历史窗口") +
+                         "并重试（第 " + std::to_string(context_retries) +
+                         "/" +
+                         std::to_string(
+                             settings_.context_overflow_retry_limit) +
+                         " 次）：" + truncate_text(error, 300));
+                continue;
+            }
+            if (attempt >= settings_.model_retry_limit ||
+                !model_error_retryable(error)) {
+                break;
+            }
+            ++attempt;
             const std::uint64_t delay_ms =
                 static_cast<std::uint64_t>(
                     settings_.model_retry_backoff_ms)
-                << std::min<std::uint32_t>(attempt, 10u);
+                << std::min<std::uint32_t>(attempt - 1, 10u);
             emit(AgentEventKind::model_retry, "景",
                  "模型请求失败，准备第 " +
-                     std::to_string(attempt + 1) + "/" +
+                     std::to_string(attempt) + "/" +
                      std::to_string(settings_.model_retry_limit) +
                      " 次重试（等待 " + std::to_string(delay_ms) +
-                     " ms）：" + response.error());
+                     " ms）：" + error);
             const auto deadline =
                 std::chrono::steady_clock::now() +
                 std::chrono::milliseconds(delay_ms);
@@ -6185,7 +6271,35 @@ bool Agent::run_turn_impl(std::string_view wish) {
                         static_cast<std::uint64_t>(prompt_tokens);
                 }
             }
+            {
+                std::uint64_t tokens = 0;
+                if (usage.contains("total_tokens") &&
+                    usage["total_tokens"].is_number_integer()) {
+                    tokens = static_cast<std::uint64_t>(
+                        std::max<std::int64_t>(
+                            0, usage["total_tokens"].get<std::int64_t>()));
+                } else {
+                    if (usage.contains("prompt_tokens") &&
+                        usage["prompt_tokens"].is_number_integer()) {
+                        tokens += static_cast<std::uint64_t>(
+                            std::max<std::int64_t>(
+                                0,
+                                usage["prompt_tokens"]
+                                    .get<std::int64_t>()));
+                    }
+                    if (usage.contains("completion_tokens") &&
+                        usage["completion_tokens"].is_number_integer()) {
+                        tokens += static_cast<std::uint64_t>(
+                            std::max<std::int64_t>(
+                                0,
+                                usage["completion_tokens"]
+                                    .get<std::int64_t>()));
+                    }
+                }
+                turn_tokens += tokens;
+            }
             usage["context_window"] = settings_.context_window_tokens;
+            usage["turn_tokens"] = turn_tokens;
             emit(AgentEventKind::usage, "用量", usage.dump());
         }
         history_.push_back(message);
@@ -6211,6 +6325,19 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 emit_turn_cancelled();
                 return false;
             }
+            if (settings_.max_tool_calls_per_turn > 0 &&
+                turn_tool_calls >= settings_.max_tool_calls_per_turn) {
+                emit(AgentEventKind::error, "景",
+                     "已达到每轮工具调用预算（" +
+                         std::to_string(
+                             settings_.max_tool_calls_per_turn) +
+                         " 次，本回合已调用 " +
+                         std::to_string(turn_tool_calls) +
+                         " 次）；可用 JING_MAX_TOOL_CALLS 调整");
+                emit(AgentEventKind::turn_finished, "景", {});
+                return false;
+            }
+            ++turn_tool_calls;
             if (!call.is_object() || !call.contains("function") ||
                 !call["function"].is_object()) {
                 emit(AgentEventKind::error, "景",
@@ -6266,7 +6393,10 @@ bool Agent::run_turn_impl(std::string_view wish) {
             }
         }
     }
-    emit(AgentEventKind::error, "景", "已达到最大工具调用步数");
+    emit(AgentEventKind::error, "景",
+         "已达到最大工具调用步数（" +
+             std::to_string(settings_.max_steps) +
+             " 步）；可用 JING_MAX_STEPS 或 --max-steps 调整");
     emit(AgentEventKind::turn_finished, "景", {});
     return false;
 }

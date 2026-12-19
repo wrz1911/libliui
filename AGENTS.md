@@ -1018,6 +1018,32 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 景的每轮预算与 400 上下文超长重试（`agent.cpp`）：`run_turn_impl`
+    顶部记录 `turn_started`、`turn_tool_calls`、`turn_tokens`；每步开始前
+    检查 `turn_time_budget_ms`（`chrono::steady_clock`）与 `turn_token_budget`
+    （≥ 即报错并 `turn_finished` 返回 false）；`usage` 里累加
+    `total_tokens`（缺省用 prompt+completion）并在事件里写 `turn_tokens`；
+    每个 tool_call 执行前检查 `max_tool_calls_per_turn`（`turn_tool_calls`
+    在检查后自增）。模型上下文构造重构成 `base_messages`（system+goal）+
+    `rebuild_messages(bool allow_compact)` lambda（内部按 `effective_budget`
+    调 `context_history`，截断且允许时 `compact_context` 后重算，截断时加
+    “较早的消息已从当前模型上下文中省略…”系统消息）；`request["messages"]`
+    初始 `rebuild_messages(true)`。重试循环改为 `for (attempt = 0;;)`：
+    `model_error_context_overflow(error)`（匹配 `context_length_exceeded`/
+    `context length`/`context_length`/`maximum context`/`too many tokens`/
+    `reduce the length of the messages`/`prompt is too long`/`input length`）
+    且 `compaction_enabled` 且 `context_retries < context_overflow_retry_limit`
+    时：自增 `context_retries`，`compact_context(effective_budget)`，失败则
+    `effective_budget = max(effective_budget/2, 512)`，`last_prompt_tokens_=0`，
+    `request["messages"] = rebuild_messages(false)`，发 `model_retry` 事件
+    （含“上下文超长”），`continue`（不增加 `attempt`）。普通可重试错误
+    先 `++attempt`，再 `delay = backoff << min(attempt-1, 10)`、消息里用
+    `attempt/limit`（等价于原来的 attempt+1）。`JING_MAX_TOOL_CALLS`/
+    `JING_TURN_BUDGET_MS`/`JING_TURN_TOKEN_BUDGET` 在 main.cpp 解析，
+    非数字或负数退出码 2。注意：`context_retries` 必须与 `attempt` 分开，
+    否则 400 重试会吃掉指数退避次数；`rebuild_messages(true)` 里的
+    `compact_context` 可能再次触发 summarize 回调（测试里 summarize 计数
+    要按实际情况断言）。
   - 景的 shell 作业视图（`agent.cpp`/`main.cpp`）：`Agent::ShellJobInfo`
     （公共嵌套结构：id/command/pid/tty/finished/background/stop_requested/
     started_unix_ms/pending_*_bytes/exit_code/has_exit_code）、

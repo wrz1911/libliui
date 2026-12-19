@@ -187,6 +187,18 @@ struct AgentSettings {
     // or steering, until the host stops it. Set a positive value only when
     // running with an explicit policy cap.
     std::size_t max_steps = 0;
+    // Per-turn budgets (0 = unlimited, the default).
+    //   max_tool_calls_per_turn: total tool executions allowed in one turn.
+    //   turn_time_budget_ms: wall-clock budget checked before each step.
+    //   turn_token_budget: cumulative prompt+completion tokens per turn,
+    //     taken from response usage.
+    std::size_t max_tool_calls_per_turn = 0;
+    std::uint64_t turn_time_budget_ms = 0;
+    std::uint64_t turn_token_budget = 0;
+    // Extra model requests allowed after a HTTP 400 context-length error:
+    // compact the history (and halve the history byte budget when nothing
+    // is compactable) and retry the same step.
+    std::uint32_t context_overflow_retry_limit = 2;
     std::uint64_t context_window_tokens = 1048576;
 };
 

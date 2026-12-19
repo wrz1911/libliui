@@ -3070,5 +3070,270 @@ int main() {
         snapshot_agent.reset();
     }
 
+
+    {
+        // HTTP 400 context_length_exceeded: compact the history and retry
+        // the same step; the retried request carries the summary and the
+        // turn completes.
+        jing::AgentSettings overflow_settings = settings;
+        overflow_settings.context_byte_budget = 1000000;
+        overflow_settings.compaction_keep_recent_bytes = 100;
+        overflow_settings.context_overflow_retry_limit = 2;
+        int overflow_summaries = 0;
+        overflow_settings.summarize =
+            [&](const nlohmann::json &)
+            -> std::expected<std::string, std::string> {
+            ++overflow_summaries;
+            return "溢出压缩摘要";
+        };
+        int overflow_calls = 0;
+        bool overflow_compacted_request = false;
+        std::vector<jing::AgentEvent> overflow_events;
+        auto overflow_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++overflow_calls;
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") == "system" &&
+                    message.value("content", "").find(
+                        "【较早对话摘要】") != std::string::npos) {
+                    overflow_compacted_request = true;
+                }
+            }
+            if (overflow_calls == 1) {
+                return std::unexpected(
+                    "模型 API 返回 HTTP 400: {\"error\":{\"message\":"
+                    "\"This model's maximum context length is 131072 "
+                    "tokens. However, you requested 200000 tokens. "
+                    "Please reduce the length of the messages.\","
+                    "\"type\":\"invalid_request_error\","
+                    "\"code\":\"context_length_exceeded\"}}");
+            }
+            return assistant_text_response("压缩后重试成功。");
+        };
+        jing::Agent overflow_agent(
+            overflow_settings, overflow_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &value) {
+                overflow_events.push_back(value);
+            });
+        nlohmann::json overflow_history = nlohmann::json::array();
+        for (int index = 0; index < 8; ++index) {
+            overflow_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(200, 'o')}});
+        }
+        check(overflow_agent.set_history(overflow_history),
+              "set history for overflow retry");
+        check(overflow_agent.run_turn("超长请求"),
+              "context overflow turn completes after retry");
+        check(overflow_calls == 2,
+              "context overflow retries the same step once");
+        check(overflow_summaries == 1,
+              "context overflow compacts the history");
+        check(overflow_compacted_request,
+              "retried request carries the compaction summary");
+        bool saw_overflow_retry = false;
+        for (const auto &value : overflow_events) {
+            if (value.kind == jing::AgentEventKind::model_retry &&
+                value.text.find("上下文超长") != std::string::npos) {
+                saw_overflow_retry = true;
+            }
+        }
+        check(saw_overflow_retry,
+              "overflow retry emits a model_retry event");
+    }
+
+    {
+        // A plain HTTP 400 (not context related) is not retried.
+        int bad_calls = 0;
+        auto bad_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++bad_calls;
+            return std::unexpected(
+                "模型 API 返回 HTTP 400: {\"error\":{\"message\":"
+                "\"invalid model\"}}");
+        };
+        std::vector<jing::AgentEvent> bad_events;
+        jing::Agent bad_agent(
+            settings, bad_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &value) {
+                bad_events.push_back(value);
+            });
+        check(!bad_agent.run_turn("无效请求"),
+              "plain HTTP 400 fails the turn");
+        check(bad_calls == 1,
+              "plain HTTP 400 is not retried");
+    }
+
+    {
+        // Context overflow with compaction disabled: no retry, error
+        // surfaces.
+        jing::AgentSettings no_compact = settings;
+        no_compact.compaction_enabled = false;
+        int no_compact_calls = 0;
+        auto no_compact_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++no_compact_calls;
+            return std::unexpected(
+                "模型 API 返回 HTTP 400: context_length_exceeded");
+        };
+        jing::Agent no_compact_agent(
+            no_compact, no_compact_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(!no_compact_agent.run_turn("禁用压缩"),
+              "overflow without compaction fails");
+        check(no_compact_calls == 1,
+              "overflow without compaction is not retried");
+    }
+
+    {
+        // max_steps: the loop stops after N model steps and names the limit
+        // in the error event.
+        jing::AgentSettings steps_settings = settings;
+        steps_settings.max_steps = 2;
+        int steps_calls = 0;
+        auto steps_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++steps_calls;
+            return assistant_shell_response(
+                "call-step-" + std::to_string(steps_calls),
+                "printf step");
+        };
+        std::vector<jing::AgentEvent> steps_events;
+        jing::Agent steps_agent(
+            steps_settings, steps_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &value) {
+                steps_events.push_back(value);
+            });
+        check(!steps_agent.run_turn("无限工具循环"),
+              "max_steps finishes the turn with an error");
+        check(steps_calls == 2, "max_steps stops after exactly N steps");
+        bool saw_steps_error = false;
+        for (const auto &value : steps_events) {
+            if (value.kind == jing::AgentEventKind::error &&
+                value.text.find("已达到最大工具调用步数") !=
+                    std::string::npos &&
+                value.text.find("2 步") != std::string::npos) {
+                saw_steps_error = true;
+            }
+        }
+        check(saw_steps_error, "max_steps error names the configured limit");
+    }
+
+    {
+        // max_tool_calls_per_turn: the second tool call in a turn is
+        // refused with a budget error.
+        jing::AgentSettings call_budget = settings;
+        call_budget.max_tool_calls_per_turn = 1;
+        int budget_calls = 0;
+        auto budget_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++budget_calls;
+            return assistant_shell_response(
+                "call-budget-" + std::to_string(budget_calls),
+                "printf budget");
+        };
+        std::vector<jing::AgentEvent> budget_events;
+        jing::Agent budget_agent(
+            call_budget, budget_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &value) {
+                budget_events.push_back(value);
+            });
+        check(!budget_agent.run_turn("超出工具调用预算"),
+              "tool call budget fails the turn");
+        check(budget_calls == 2,
+              "second step requests the model before refusing the tool");
+        bool saw_budget_error = false;
+        for (const auto &value : budget_events) {
+            if (value.kind == jing::AgentEventKind::error &&
+                value.text.find("已达到每轮工具调用预算") !=
+                    std::string::npos &&
+                value.text.find("1 次") != std::string::npos) {
+                saw_budget_error = true;
+            }
+        }
+        check(saw_budget_error,
+              "tool call budget error names the configured budget");
+    }
+
+    {
+        // turn_time_budget_ms: checked before each step.
+        jing::AgentSettings time_budget = settings;
+        time_budget.turn_time_budget_ms = 150;
+        int time_calls = 0;
+        auto time_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++time_calls;
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(220));
+            return assistant_shell_response(
+                "call-time-" + std::to_string(time_calls),
+                "printf time");
+        };
+        std::vector<jing::AgentEvent> time_events;
+        jing::Agent time_agent(
+            time_budget, time_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &value) {
+                time_events.push_back(value);
+            });
+        check(!time_agent.run_turn("超出时间预算"),
+              "time budget fails the turn");
+        check(time_calls == 1,
+              "time budget stops before the next model step");
+        bool saw_time_error = false;
+        for (const auto &value : time_events) {
+            if (value.kind == jing::AgentEventKind::error &&
+                value.text.find("已达到每轮时间预算") !=
+                    std::string::npos) {
+                saw_time_error = true;
+            }
+        }
+        check(saw_time_error, "time budget error is emitted");
+    }
+
+    {
+        // turn_token_budget: cumulative usage tokens per turn.
+        jing::AgentSettings token_budget = settings;
+        token_budget.turn_token_budget = 100;
+        int token_calls = 0;
+        auto token_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++token_calls;
+            nlohmann::json response = assistant_shell_response(
+                "call-token-" + std::to_string(token_calls),
+                "printf token");
+            response["usage"] = {{"prompt_tokens", 90},
+                                 {"completion_tokens", 20},
+                                 {"total_tokens", 110}};
+            return response;
+        };
+        std::vector<jing::AgentEvent> token_events;
+        jing::Agent token_agent(
+            token_budget, token_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &value) {
+                token_events.push_back(value);
+            });
+        check(!token_agent.run_turn("超出 token 预算"),
+              "token budget fails the turn");
+        check(token_calls == 1,
+              "token budget stops before the next model step");
+        bool saw_token_error = false;
+        for (const auto &value : token_events) {
+            if (value.kind == jing::AgentEventKind::error &&
+                value.text.find("已达到每轮 token 预算") !=
+                    std::string::npos &&
+                value.text.find("110") != std::string::npos) {
+                saw_token_error = true;
+            }
+        }
+        check(saw_token_error, "token budget error reports used tokens");
+    }
+
     return failures == 0 ? 0 : 1;
 }

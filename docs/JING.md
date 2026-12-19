@@ -788,6 +788,28 @@ session.fork_from / session.list
   `model_retry_backoff_ms`（默认 800ms，每次翻倍）；每次重试发出
   `model_retry` 事件并在右侧系统栏记录“模型 · 重试”，取消当前回合会中断
   等待；HTTP 400/401/403 等确定性错误不重试。
+- HTTP 400 上下文超长压缩重试：错误文本含 `context_length_exceeded`、
+  `context length`/`context_length`、`maximum context`、`too many tokens`、
+  `reduce the length of the messages`、`prompt is too long`、`input length`
+  时（`model_error_context_overflow()`），若 `compaction_enabled`，先
+  `compact_context()` 压缩历史（成功则重建请求消息，带【较早对话摘要】），
+  压不动则把历史字节预算减半再 `context_history()` 截断最旧消息，然后重试
+  同一步骤，最多 `context_overflow_retry_limit`（默认 2）次；每次发出
+  `model_retry` 事件（“模型上下文超长（context_length_exceeded），已压缩
+  历史/缩小历史窗口并重试（第 N/M 次）”）。上下文重试不消耗普通重试的
+  `model_retry_limit` 计数；`compaction_enabled=false` 或重试用尽时按普通
+  错误处理。普通 HTTP 400（与上下文无关）不重试；
+- 每轮预算（`AgentSettings`，0 为不限，默认都不限制）：
+  `max_tool_calls_per_turn`（`JING_MAX_TOOL_CALLS`）统计本回合已执行的
+  工具调用数，超过即报“已达到每轮工具调用预算（N 次…）”并结束回合；
+  `turn_time_budget_ms`（`JING_TURN_BUDGET_MS`）在每一步开始前检查墙钟
+  耗时，超过即报“已达到每轮时间预算（… ms，已用 … ms）”并结束回合；
+  `turn_token_budget`（`JING_TURN_TOKEN_BUDGET`）从每个响应的
+  `usage.total_tokens`（缺失时用 prompt+completion）累加，下一步开始前超过
+  即报“已达到每轮 token 预算（…，本回合已用 …）”；`usage` 事件额外带
+  `turn_tokens`。`max_steps` 继续默认 0（无固定步数），达到显式上限时报
+  “已达到最大工具调用步数（N 步）；可用 JING_MAX_STEPS 或 --max-steps
+  调整”；
 - 左侧栏：景品牌、“新对话”按钮和会话列表；会话标题右侧有“导出”和“分支”
   按钮；“分支”复制当前会话创建一个独立分支，新会话记录 `parent_id`；右键
   用户消息还有“从此消息分支”，复制该消息之前的事件、恢复当时 Agent 历史并把
