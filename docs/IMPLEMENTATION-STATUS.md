@@ -424,6 +424,8 @@
   预分配编码；
 - Agent 事件移动（B-536）：事件回调按值接收并 move 队列，工具结果
   直接 move 进事件；减少大结果的多层字符串复制；
+- base64 解码（B-537）：共享预分配解码，1MiB 约 21.61→3.69ms，
+  padding 校验更严格；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

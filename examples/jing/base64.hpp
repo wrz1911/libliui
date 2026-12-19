@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -45,6 +46,75 @@ inline std::string base64_encode_fast(std::string_view input) {
             output[target++] = '=';
         }
     }
+    return output;
+}
+
+inline std::optional<std::string> base64_decode_fast(
+    std::string_view input) {
+    if (input.size() % 4 != 0) {
+        return std::nullopt;
+    }
+    const auto value = [](unsigned char character) -> int {
+        if (character >= 'A' && character <= 'Z') {
+            return character - 'A';
+        }
+        if (character >= 'a' && character <= 'z') {
+            return character - 'a' + 26;
+        }
+        if (character >= '0' && character <= '9') {
+            return character - '0' + 52;
+        }
+        if (character == '+') {
+            return 62;
+        }
+        if (character == '/') {
+            return 63;
+        }
+        return -1;
+    };
+    std::string output;
+    output.resize(input.size() / 4 * 3);
+    std::size_t target = 0;
+    const std::size_t last = input.empty() ? 0 : input.size() - 4;
+    for (std::size_t index = 0; index < input.size(); index += 4) {
+        if (input[index] == '=' || input[index + 1] == '=') {
+            return std::nullopt;
+        }
+        if (index != last &&
+            (input[index + 2] == '=' || input[index + 3] == '=')) {
+            return std::nullopt;
+        }
+        const bool pad_third = input[index + 2] == '=';
+        const bool pad_fourth = input[index + 3] == '=';
+        if (pad_third && !pad_fourth) {
+            return std::nullopt;
+        }
+        const int a =
+            value(static_cast<unsigned char>(input[index]));
+        const int b =
+            value(static_cast<unsigned char>(input[index + 1]));
+        const int c =
+            pad_third
+                ? 0
+                : value(static_cast<unsigned char>(input[index + 2]));
+        const int d =
+            pad_fourth
+                ? 0
+                : value(static_cast<unsigned char>(input[index + 3]));
+        if (a < 0 || b < 0 || c < 0 || d < 0) {
+            return std::nullopt;
+        }
+        output[target++] = static_cast<char>((a << 2) | (b >> 4));
+        if (!pad_third) {
+            output[target++] =
+                static_cast<char>(((b & 0x0f) << 4) | (c >> 2));
+        }
+        if (!pad_fourth && !pad_third) {
+            output[target++] =
+                static_cast<char>(((c & 0x03) << 6) | d);
+        }
+    }
+    output.resize(target);
     return output;
 }
 

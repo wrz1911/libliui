@@ -1626,3 +1626,5 @@ B-532 给文本 artifact 加内容 hash 去重；大工具结果的 preview 与�
 B-534 将内置工具 JSON 目录改为静态缓存，请求只复制过滤后的工具。
 B-535 将 backup_agent 和 unix client 的 base64 编码也改为预分配快路径。
 B-536 把 Agent 事件回调/App 队列改为移动语义，减少大工具结果的多层复制。
+B-537 用预分配解码替换 main/agent 的 base64 push_back 解码；
+1MiB 输入约 21.61→3.69ms。

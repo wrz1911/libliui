@@ -971,65 +971,8 @@ std::string base64_encode(std::string_view input) {
     return jing::base64_encode_fast(input);
 }
 
-int base64_value(unsigned char character) {
-    if (character >= 'A' && character <= 'Z') {
-        return character - 'A';
-    }
-    if (character >= 'a' && character <= 'z') {
-        return character - 'a' + 26;
-    }
-    if (character >= '0' && character <= '9') {
-        return character - '0' + 52;
-    }
-    if (character == '+') {
-        return 62;
-    }
-    if (character == '/') {
-        return 63;
-    }
-    return -1;
-}
-
 std::optional<std::string> base64_decode(std::string_view input) {
-    if (input.size() % 4 != 0) {
-        return std::nullopt;
-    }
-    std::string output;
-    output.reserve(input.size() / 4 * 3);
-    for (std::size_t index = 0; index < input.size(); index += 4) {
-        const bool pad_third = input[index + 2] == '=';
-        const bool pad_fourth = input[index + 3] == '=';
-        if (pad_third && !pad_fourth) {
-            return std::nullopt;
-        }
-        const int a = base64_value(
-            static_cast<unsigned char>(input[index]));
-        const int b = base64_value(
-            static_cast<unsigned char>(input[index + 1]));
-        const int c = pad_third
-                          ? 0
-                          : base64_value(
-                                static_cast<unsigned char>(
-                                    input[index + 2]));
-        const int d = pad_fourth
-                          ? 0
-                          : base64_value(
-                                static_cast<unsigned char>(
-                                    input[index + 3]));
-        if (a < 0 || b < 0 || c < 0 || d < 0) {
-            return std::nullopt;
-        }
-        output.push_back(static_cast<char>((a << 2) | (b >> 4)));
-        if (!pad_third) {
-            output.push_back(
-                static_cast<char>(((b & 0x0f) << 4) | (c >> 2)));
-        }
-        if (!pad_fourth && !pad_third) {
-            output.push_back(
-                static_cast<char>(((c & 0x03) << 6) | d));
-        }
-    }
-    return output;
+    return jing::base64_decode_fast(input);
 }
 
 bool valid_utf8(std::string_view text) {

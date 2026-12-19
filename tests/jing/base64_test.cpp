@@ -16,6 +16,17 @@ void check(std::string_view input, std::string_view expected) {
     }
 }
 
+void check_decode(std::string_view input, std::string_view expected) {
+    const auto actual = jing::base64_decode_fast(input);
+    if (!actual || *actual != expected) {
+        std::fprintf(stderr,
+                     "base64 decode mismatch for '%s': got %s expected %zu bytes\n",
+                     std::string(input).c_str(),
+                     actual ? "value" : "nullopt", expected.size());
+        ++failures;
+    }
+}
+
 } // namespace
 
 int main() {
@@ -29,5 +40,19 @@ int main() {
     check("\xff", "/w==");
     check("\xff\xff", "//8=");
     check("\xff\xff\xff", "////");
+    check_decode("", "");
+    check_decode("Zg==", "f");
+    check_decode("Zm8=", "fo");
+    check_decode("Zm9v", "foo");
+    check_decode("Zm9vYg==", "foob");
+    check_decode("/w==", "\xff");
+    check_decode("//8=", "\xff\xff");
+    check_decode("////", "\xff\xff\xff");
+    if (jing::base64_decode_fast("Zg=") ||
+        jing::base64_decode_fast("Zg==Zg==") ||
+        jing::base64_decode_fast("Z===")) {
+        std::fprintf(stderr, "base64 decode accepted malformed input\n");
+        ++failures;
+    }
     return failures == 0 ? 0 : 1;
 }

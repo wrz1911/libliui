@@ -331,6 +331,8 @@
   client 预分配直接写入；padding 语义不变。
 - Agent 事件移动（B-536）：`EventFn` 按值接收事件，App 队列 move；
   大型工具结果不再在回调/队列/UTF-8 清洗层反复整串复制。
+- base64 解码（B-537）：共享预分配解码；main/agent 改用；1MiB 约
+  21.61→3.69ms；拒绝非末尾 padding。
 - 本地资源度量（B-521）：`memory_status` 的 `local` 报告 OCR/帧/结果预览
   计数、CPU 缓存/RAM，以及 ROCm/NPU 设备与运行时探测；当前
   `semantic_backend=false`，只探测不依赖；真实隔离景探测到 ROCm

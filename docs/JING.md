@@ -864,6 +864,7 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   边界；输出像素语义与原 box filter 一致；
 - base64 编码使用预分配快速路径；已修复余 2 字节时多写 `=` 的 padding
   错误（影响 artifact/图像/远端 shell 的 base64 响应）；
+- base64 解码也使用预分配路径，并拒绝 padding 出现在非末尾分组；
 - 缩小的 PNG 预览使用 libpng fast 压缩（更快、文件更大）；完整尺寸 PNG
   保持默认压缩；
 - `memory_status` 在热库统计之外增加 `local`：L2 OCR/帧/工具结果预览

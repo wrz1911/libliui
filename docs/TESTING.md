@@ -2994,3 +2994,20 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   有效 UTF-8 时不再复制；
 - 工具结果在历史写入后 move 进 tool_result 事件；
 - 5 个相关测试通过；本轮主要验证行为和编译，没有单独复制次数基准。
+
+## 124. base64 解码快路径（B-537，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing_base64_test libliui_jing -j 4
+ctest --test-dir build -R '^jing\.base64$' --output-on-failure
+```
+
+- `base64.hpp` 新增 `base64_decode_fast`：
+  - 按输入长度预分配输出，直接索引写入；
+  - 校验输入长度、字符值、padding 位置和 `=` 形式；
+  - 拒绝 padding 出现在非最后一组或前两位的情况；
+- main/agent 的旧解码实现改用该函数；
+- 1MiB 随机数据经 base64 编码后的解码基准：
+  - 旧 push_back：21.61 ms；
+  - 新预分配：3.69 ms；
+- `jing.base64` 覆盖编码/解码标准向量和 malformed padding；本次测试通过。

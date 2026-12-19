@@ -602,6 +602,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-534 | 静态工具目录：`tools_description()`（50 个内置工具 JSON）只在首次请求构建并静态缓存；模型请求按工具过滤结果逐个复制允许项，不再每步重建并深拷贝整个 50 工具目录 | 工具目录结构固定、每轮重复构造无必要；过滤结果和工具顺序不变；减少每步的 JSON 构造/复制工作；B-517、B-533 |
 | B-535 | 剩余 base64 编码快路径：`backup_agent.cpp` 接入共享 `base64_encode_fast`；`src/unix/client.cpp` 改为预分配直接索引写入；保持各路径原有 padding 语义 | 备份/远端 shell 的 base64 数据仍走 push_back 旧实现；B-530 的预分配模式在 1MiB 上约 2.6 倍；补齐后主要 base64 编码路径一致；B-530 |
 | B-536 | Agent 事件移动语义：`EventFn` 改为按值接收 `AgentEvent`，景的 App 事件回调把事件 move 进队列；`emit` 使用 `ensure_utf8_owned` 避免已清洗文本再复制；工具结果直接 move 进事件/历史 | 大型工具结果在 Agent 回调、App 队列、事件清理层存在多次完整字符串复制；B-520 只减少模型上下文，不消除这些 I/O 后路径的复制；B-520、B-533 |
+| B-537 | base64 解码快路径：共享 `base64_decode_fast` 预分配输出、直接索引写入，拒绝 padding 出现在非最后一组/前两位；景 main/agent 的 base64 解码改用它；`jing.base64` 增加解码与 malformed 向量 | 1MiB base64 输入的串行 push_back 解码约 21.61ms，预分配约 3.69ms；同时收紧非标准 padding 接受行为；B-530、B-535 |
 
 ## 3. 继承自 Lyren
 
