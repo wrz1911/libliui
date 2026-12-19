@@ -362,7 +362,8 @@
 - base64（B-530/B-539）：实现已沉淀到
   `src/core/detail/core/base64.hpp`，统一 `libliui::base64`；景、
   unix/unixd、media oauth、agency-window-render 共用；1MiB 编码约
-  6.95→2.69ms、解码约 21.61→3.69ms；`core.base64` 覆盖标准/URL 向量。
+  6.95→2.69ms；解码改为 256 项查找表，同输入 A/B 约 2.07→1.14ms；
+  `core.base64` 覆盖标准/URL 向量。
 - 共享文本 artifact：`delete_artifact` 现在拒绝删除仍被热/归档事件引用的
   blob（B-540）；不要绕过该检查直接删 blob。
 - image 像素变换（B-542）：`src/image/image.cpp` 的 premultiply/

@@ -1634,3 +1634,4 @@ B-540 给 `delete_artifact` 加事件引用检查，避免共享文本 artifact 
 B-541 把 base64 测试迁到 core，测试名改为 `core.base64`。
 B-542 给 image 模块的 premultiply/unpremultiply 增加 AVX2 快路径，
 保留标量回退并保持 alpha=0/255 语义。
+B-543 给共享 base64 解码增加 256 项查找表，同输入 A/B 约 2.07→1.14ms。

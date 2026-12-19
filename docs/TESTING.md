@@ -3097,3 +3097,17 @@ ctest --test-dir /tmp/libliui-image-build -R '^image\.(c|cpp)$' --output-on-fail
   - unpremultiply 40.02→27.20 ms；
 - `image.c`/`image.cpp` 通过；主构建当前 `LIBLIUI_BUILD_IMAGE=OFF`，
   本次在临时 image 构建中验证。
+
+## 130. base64 解码查找表（B-543，2026-12-19）
+
+```sh
+cmake --build build --target libliui_core_base64_test -j 4
+ctest --test-dir build -R '^core\.base64$' --output-on-failure
+```
+
+- `libliui::base64::decode` 用 256 项静态表替代字符分支；
+- 非法字符为 -1；仍检查输入长度、padding 位置和 `=` 形式；
+- 同输入 1MiB 原始数据（编码后约 1.4MiB）同进程 A/B：
+  - 分支版约 2.07ms；
+  - 查找表版约 1.14ms；
+- `core.base64` 通过。

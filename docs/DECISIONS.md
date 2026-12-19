@@ -608,6 +608,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-540 | artifact 删除保护：`delete_artifact` 在删除前检查热事件和归档事件的 `artifact_id` 引用；仍被事件引用的 blob 拒绝删除；补 session_store 断言 | B-532 让多个事件可共享同一文本 artifact，随后如果显式删除会破坏其余引用；保留旧的无引用删除语义，但拒绝删除被引用的 blob；常规图像 retention 仍可删除未被事件引用的帧；B-532 |
 | B-541 | base64 测试迁层：`tests/jing/base64_test.cpp` 移到 `tests/core/base64_test.cpp`，目标/测试名改为 `core.base64`；只保留一个共享实现的测试入口 | base64 实现已经属于 core detail，不再挂在景测试命名下；避免后续把全局工具的实现/测试边界混淆；B-539 |
 | B-542 | image 像素变换 AVX2：PNG 解码的 premultiply 和编码的 unpremultiply 增加 AVX2 快路径，非 AVX2 保留标量回退；unpremultiply 的倒数表把 alpha=0/255 设为 65536，使标量/向量共用无分支公式 | 4096x4096 RGBA 独立微基准 premultiply 52.89→11.68ms、unpremultiply 40.02→27.20ms；PNG 编解码是图像模块热路径；不改变像素结果和公共 ABI；`image.c`/`image.cpp` 通过；B-528 |
+| B-543 | 共享 base64 解码查找表：把 `libliui::base64::decode` 的 ASCII 分支判断换成 256 项静态表（非法字节为 -1），仍保留严格 padding 校验和预分配输出 | 同输入（1MiB 原始数据编码后约 1.4MiB）同进程 A/B：约 2.07→1.14ms；查找表使核心解码更少分支；全局 base64 路径共用；B-528、B-539 |
 
 ## 3. 继承自 Lyren
 

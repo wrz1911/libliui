@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -53,23 +54,24 @@ inline std::optional<std::string> decode(std::string_view input) {
     if (input.size() % 4 != 0) {
         return std::nullopt;
     }
-    const auto value = [](unsigned char character) -> int {
-        if (character >= 'A' && character <= 'Z') {
-            return character - 'A';
+    static constexpr auto decode_table = [] {
+        std::array<signed char, 256> table{};
+        table.fill(-1);
+        for (int index = 0; index < 26; ++index) {
+            table['A' + index] = static_cast<signed char>(index);
+            table['a' + index] =
+                static_cast<signed char>(index + 26);
         }
-        if (character >= 'a' && character <= 'z') {
-            return character - 'a' + 26;
+        for (int index = 0; index < 10; ++index) {
+            table['0' + index] =
+                static_cast<signed char>(index + 52);
         }
-        if (character >= '0' && character <= '9') {
-            return character - '0' + 52;
-        }
-        if (character == '+') {
-            return 62;
-        }
-        if (character == '/') {
-            return 63;
-        }
-        return -1;
+        table['+'] = 62;
+        table['/'] = 63;
+        return table;
+    }();
+    const auto value = [&](unsigned char character) -> int {
+        return decode_table[character];
     };
     std::string output;
     output.resize(input.size() / 4 * 3);
