@@ -509,6 +509,10 @@
     存储层。GPU 已可用（RX 9070 XT 16 GiB，torch/HIP 可枚举）；
     NPU 只有 `intel_vpu` 驱动/设备节点，OpenVINO/NPU 用户态未装。
     不要为了加速器先引入向量索引；先做可观测的 L2/L3 缓存 prototype。
+    高频优化优先级（见 `JING-RESEARCH.md` §7.7）：先裁工具 schema（r7
+    实测每次 50 个工具/约 30.9k 字符）、压缩工具结果与引用化、OCR 结果
+    缓存、本机检查替代模型检查；再考虑 ROCm/NPU 的 embedding/rerank；
+    最后才做语义索引。
   - 记忆定位（2026-12-18）：日志、操作账本、备份、artifact、jobs 和
     journal 引用是景本体的拓展/机器记忆，只为回顾、恢复和溯源；这是
     存储安全（完整性、可恢复、删除可审计），不是信息泄露安全。项目
