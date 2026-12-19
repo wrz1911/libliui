@@ -15,12 +15,11 @@ namespace libliui::ui {
     } // namespace
 
     bool PathMaskCache::Key::operator<(const Key &other) const {
-        return std::tie(path, instance, generation, fill_rule, scale, transform,
-                        kind, stroke_width, stroke_cap, stroke_join,
-                        miter_limit) <
-               std::tie(other.path, other.instance, other.generation,
-                        other.fill_rule, other.scale, other.transform,
-                        other.kind, other.stroke_width, other.stroke_cap,
+        return std::tie(geometry_signature, fill_rule, scale, transform, kind,
+                        stroke_width, stroke_cap, stroke_join, miter_limit) <
+               std::tie(other.geometry_signature, other.fill_rule,
+                        other.scale, other.transform, other.kind,
+                        other.stroke_width, other.stroke_cap,
                         other.stroke_join, other.miter_limit);
     }
 
@@ -48,9 +47,14 @@ namespace libliui::ui {
         if (entries_.empty()) {
             return;
         }
-        auto it = entries_.begin();
-        renderer_.destroy_texture(it->second.texture.texture);
-        entries_.erase(it);
+        auto oldest = entries_.begin();
+        for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+            if (it->second.last_used < oldest->second.last_used) {
+                oldest = it;
+            }
+        }
+        renderer_.destroy_texture(oldest->second.texture.texture);
+        entries_.erase(oldest);
     }
 
     std::optional<PathMaskTexture> PathMaskCache::get(
@@ -74,9 +78,7 @@ namespace libliui::ui {
             style == nullptr ? 0u : static_cast<std::uint32_t>(style->join);
         const double miter_limit =
             style == nullptr ? 0.0 : style->miter_limit;
-        const Key key{&path,
-                      path.instance_id(),
-                      path.generation(),
+        const Key key{path.geometry_signature(),
                       static_cast<std::uint32_t>(path.fill_rule()),
                       scale,
                       transform,
@@ -87,6 +89,7 @@ namespace libliui::ui {
                       miter_limit};
         const auto found = entries_.find(key);
         if (found != entries_.end()) {
+            found->second.last_used = ++access_clock_;
             return found->second.texture;
         }
         if (kind == Kind::fill) {
@@ -149,7 +152,8 @@ namespace libliui::ui {
                         result.height = static_cast<double>(
                                             geometry->height) /
                                         scale;
-                        entries_.emplace(key, Entry{result});
+                        entries_.emplace(key,
+                                         Entry{result, ++access_clock_});
                         return result;
                     }
                 }
@@ -198,7 +202,7 @@ namespace libliui::ui {
         result.width = static_cast<double>(mask->width) / scale;
         result.height = static_cast<double>(mask->height) / scale;
 
-        entries_.emplace(key, Entry{result});
+        entries_.emplace(key, Entry{result, ++access_clock_});
         return result;
     }
 

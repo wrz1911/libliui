@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace libliui::geom {
@@ -56,6 +57,10 @@ namespace libliui::geom {
         std::uint64_t generation() const {
             return generation_;
         }
+        // In-process byte signature of authored commands. Equal signatures
+        // mean equal render geometry; caches can share masks across distinct
+        // Path objects without relying on pointer or generation identity.
+        std::string geometry_signature() const;
 
         bool move_to(double x, double y);
         bool line_to(double x, double y);

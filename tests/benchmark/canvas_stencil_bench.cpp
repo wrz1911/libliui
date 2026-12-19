@@ -45,10 +45,10 @@ namespace {
                     iterations, ms / iterations);
     }
 
-    std::unique_ptr<libliui::geom::Path> make_polygon(double extent,
-                                                       int segments) {
+    std::unique_ptr<libliui::geom::Path> make_polygon(
+        double extent, int segments, double variant = 0.0) {
         auto path = std::make_unique<libliui::geom::Path>();
-        const double center = extent * 0.5;
+        const double center = extent * 0.5 + variant * 1.0e-3;
         const double radius = extent * 0.4;
         constexpr double tau = 6.28318530717958647692;
         for (int index = 0; index < segments; ++index) {
@@ -69,11 +69,12 @@ namespace {
     }
 
     std::vector<std::unique_ptr<libliui::geom::Path>> make_paths(
-        double extent, int segments, int count) {
+        double extent, int segments, int count, double variant_base) {
         std::vector<std::unique_ptr<libliui::geom::Path>> paths;
         paths.reserve(static_cast<std::size_t>(count));
         for (int index = 0; index < count; ++index) {
-            paths.push_back(make_polygon(extent, segments));
+            paths.push_back(
+                make_polygon(extent, segments, variant_base + index));
         }
         return paths;
     }
@@ -118,13 +119,17 @@ int main(int argc, char **argv) {
 
         constexpr int segments = 64;
         const int miss_count = 64 * benchmark_scale;
-        const auto paths_128 = make_paths(128.0, segments, miss_count);
-        const auto paths_256 = make_paths(256.0, segments, miss_count);
-        const auto paths_512 = make_paths(512.0, segments, miss_count);
-        const auto paths_1024 =
-            make_paths(1024.0, segments, 32 * benchmark_scale);
-        const auto cached = make_polygon(512.0, segments);
-        const auto cache_fill = make_paths(128.0, segments, 64);
+        const auto paths_128 =
+            make_paths(128.0, segments, miss_count, 1000.0);
+        const auto paths_256 =
+            make_paths(256.0, segments, miss_count, 2000.0);
+        const auto paths_512 =
+            make_paths(512.0, segments, miss_count, 3000.0);
+        const auto paths_1024 = make_paths(1024.0, segments,
+                                           32 * benchmark_scale, 4000.0);
+        const auto cached = make_polygon(512.0, segments, 9000.0);
+        const auto cache_fill =
+            make_paths(128.0, segments, 64, 5000.0);
 
         // A cache hit only carries the path key lookup; it must not touch the
         // GPU or allocate a mask.
@@ -163,6 +168,21 @@ int main(int argc, char **argv) {
         measure_new_paths("fill.gpu_new_path_256", 64, paths_256);
         measure_new_paths("fill.gpu_new_path_512", 64, paths_512);
         measure_new_paths("fill.gpu_new_path_1024", 32, paths_1024);
+
+        // A recreated Path with the same authored geometry should reuse the
+        // mask; the key is content, not object identity.
+        const auto recreated_seed = make_polygon(512.0, segments, 8000.0);
+        if (!masks.get(*recreated_seed, 1.0).has_value()) {
+            fail("recreated-path warm-up failed");
+        }
+        measure("fill.recreated_path_hit_512", 1000,
+                [&](int) {
+                    const auto path =
+                        make_polygon(512.0, segments, 8000.0);
+                    if (!masks.get(*path, 1.0).has_value()) {
+                        fail("recreated-path cache hit failed");
+                    }
+                });
 
         // CPU fallback reference for the same geometry (not the production
         // path while GPU stencil is available).

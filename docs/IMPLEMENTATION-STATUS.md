@@ -157,6 +157,7 @@
   action dispatch 与销毁清理；
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
   C++26 `Path`；Path 填充使用 GPU stencil-then-cover（4x MSAA，CPU 掩码回退），
+  填充掩码按 authored 几何内容缓存（不同 Path 对象相同几何共享），
   styled 描边（butt/round/square caps，miter/round/bevel joins）保留缓存式 CPU
   掩码接入 GPU 图像管线；Canvas
   `save/restore`、变换、clip、alpha 状态栈已实现，Path 绘制跟随状态；既有

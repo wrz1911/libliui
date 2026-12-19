@@ -3500,3 +3500,20 @@ bash scripts/bench-canvas.sh 4
   “Canvas 路径掩码（GPU stencil，B-583）”一节；
 - 结论：缓存命中约 1µs；新 1024 掩码约 14ms。暂不异步化/资源池化，
   等真实应用帧数据再决定。
+- B-584 随后把缓存键改为几何内容并加入重建 Path 命中项；见下一节。
+
+
+## 155. PathMaskCache 内容键与 LRU（B-584，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
+bash scripts/bench-canvas.sh 4
+```
+
+- `geom::Path::geometry_signature()` 提供进程内 authored-command 字节签名；
+  `PathMaskCache` 使用内容签名而非 Path 指针/instance/generation 作键；
+- 离屏测试用两个不同 Path 对象构造相同几何，断言返回同一掩码纹理；
+- `begin_frame` 按 `last_used` 淘汰最久未使用项，避免内容键顺序影响淘汰；
+- `fill.recreated_path_hit_512` 覆盖每帧重建 Path 的命中路径；
+- 性能数据见 [PERFORMANCE.md](PERFORMANCE.md) 的“Canvas 路径掩码（内容键，
+  B-584）”一节。

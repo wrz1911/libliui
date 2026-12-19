@@ -2542,6 +2542,25 @@ int main() {
                   LIBLIUI_RESULT_OK,
               "cache replacement icon can be unregistered");
 
+        {
+            const auto make_geometry = [] {
+                libliui::geom::Path path;
+                (void)path.move_to(23.0, 31.0);
+                (void)path.line_to(97.0, 37.0);
+                (void)path.line_to(73.0, 91.0);
+                (void)path.line_to(41.0, 67.0);
+                (void)path.close();
+                return path;
+            };
+            const auto first_path = make_geometry();
+            const auto second_path = make_geometry();
+            const auto first_mask = masks.get(first_path, 1.0);
+            const auto second_mask = masks.get(second_path, 1.0);
+            check(first_mask.has_value() && second_mask.has_value() &&
+                      first_mask->texture == second_mask->texture,
+                  "recreated identical path geometry shares the cached mask");
+        }
+
         libliui_core_path_destroy(rect);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "exception: %s\n", error.what());

@@ -858,6 +858,9 @@
 - GPU stencil 基准（B-583）：`tests/benchmark/canvas_stencil_bench.cpp` +
   `scripts/bench-canvas.sh` 测量 `PathMaskCache` 命中与满缓存下的新掩码生成；
   2026-12-19 本机缓存命中约 1µs，满缓存下 512 新路径约 3.1ms、1024 约 14.3ms。
-  当前暂不
-  异步化/资源池化，等真实应用帧数据再决定；基准数字只用于同环境趋势，不是 CI
-  阈值。
+  当前暂不异步化/资源池化，等真实应用帧数据再决定；基准数字只用于同环境趋势，
+  不是 CI 阈值。
+- Path 掩码缓存（B-584）：`PathMaskCache` 以 `Path::geometry_signature()` 的
+  authored 几何内容为键，不同 Path 对象相同几何共享掩码；`begin_frame` 按
+  `last_used` LRU 淘汰；基准的 `fill.recreated_path_hit_512` 覆盖每帧重建 Path。
+  不要把缓存键改回仅 Path 指针/instance/generation。

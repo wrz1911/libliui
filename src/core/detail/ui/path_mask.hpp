@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <string>
 
 #include "geom/path.hpp"
 #include "geom/stroke.hpp"
@@ -21,8 +22,10 @@ namespace libliui::ui {
 
     // Renderer-owned cache of antialiased path coverage masks. Fill masks use
     // GPU stencil-then-cover (4x MSAA) with a CPU fallback; stroke masks still
-    // use the CPU distance-field rasterizer. The path object only supplies
-    // immutable geometry; the cache owns every texture.
+    // use the CPU distance-field rasterizer. Entries are keyed by authored
+    // geometry content, so rebuilt Paths with identical commands share masks;
+    // excess entries are evicted least-recently-used. The future owner of the
+    // Path can still mutate it; a changed signature simply misses.
     class PathMaskCache {
     public:
         explicit PathMaskCache(gfx::Renderer &renderer);
@@ -54,9 +57,9 @@ namespace libliui::ui {
         };
 
         struct Key {
-            const geom::Path *path = nullptr;
-            std::uint64_t instance = 0;
-            std::uint64_t generation = 0;
+            // Content identity, not object identity: Canvas apps commonly
+            // rebuild Path objects every frame while drawing the same shapes.
+            std::string geometry_signature;
             std::uint32_t fill_rule = 0;
             double scale = 1.0;
             geom::Affine transform{};
@@ -71,6 +74,7 @@ namespace libliui::ui {
 
         struct Entry {
             PathMaskTexture texture;
+            std::uint64_t last_used = 0;
         };
 
         std::optional<PathMaskTexture> get_impl(const geom::Path &path,
@@ -81,6 +85,7 @@ namespace libliui::ui {
         void erase_oldest();
 
         gfx::Renderer &renderer_;
+        std::uint64_t access_clock_ = 0;
         std::map<Key, Entry> entries_;
     };
 

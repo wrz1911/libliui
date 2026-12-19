@@ -140,3 +140,32 @@ fill.cpu_fallback_512                iterations=32       6.381 ms/iter
 14ms。这个数字值得在真实应用出现“每帧新路径”时继续观察，但当前没有
 真实帧数据证明常见界面受影响，因此不先做异步化或资源池化。基准数字
 不是 CI 阈值，需在同一环境用同一命令比较趋势。
+
+B-583 是加入内容键之前的初始基准；B-584 后基准新增重建 Path 指标，当前
+输出见下一节。
+
+## Canvas 路径掩码（内容键，B-584）
+
+B-584 把 `PathMaskCache` 的键从 Path 对象身份改为 authored 几何签名，
+使每帧重建 Path 的 Canvas 场景也能复用掩码；缓存仍在 `begin_frame` 淘汰，
+但改为按最近使用顺序。基准新增：
+
+- `fill.recreated_path_hit_512`：每次重新构造相同几何的 Path 对象后查询；
+- `fill.gpu_new_path_*` 仍使用彼此不同的几何，代表真正的新掩码生成。
+
+2026-12-19 同机、同命令 `bash scripts/bench-canvas.sh 4` 的 7 次运行中位数
+（有一次系统调度抖动使所有指标明显偏慢；趋势比绝对值重要）：
+
+```text
+fill.cache_hit_512                   iterations=4000     0.001 ms/iter
+fill.gpu_new_path_128                iterations=256      0.260 ms/iter
+fill.gpu_new_path_256                iterations=256      0.884 ms/iter
+fill.gpu_new_path_512                iterations=256      1.479 ms/iter
+fill.gpu_new_path_1024               iterations=128      3.254 ms/iter
+fill.recreated_path_hit_512          iterations=4000     0.002 ms/iter
+fill.cpu_fallback_512                iterations=32       1.233 ms/iter
+```
+
+缓存键和淘汰顺序改变后，真正的新路径成本仍是主要成本；重建相同几何的
+Path 从原先的首次生成路径变成微秒级命中。基准不覆盖真实窗口帧和合成器
+调度，不作为 CI 阈值。

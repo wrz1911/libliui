@@ -182,6 +182,38 @@ namespace libliui::geom {
 
     Path::Path() : instance_id_(next_instance_id()) {}
 
+    std::string Path::geometry_signature() const {
+        std::string signature;
+        signature.reserve(commands_.size() * 49u + 16u);
+        const auto append_point = [&signature](const Point &point) {
+            signature.append(reinterpret_cast<const char *>(&point.x),
+                             sizeof(point.x));
+            signature.append(reinterpret_cast<const char *>(&point.y),
+                             sizeof(point.y));
+        };
+        for (const Command &command : commands_) {
+            signature.push_back(static_cast<char>(command.kind));
+            switch (command.kind) {
+                case Kind::move:
+                case Kind::line:
+                    append_point(command.p0);
+                    break;
+                case Kind::quad:
+                    append_point(command.p0);
+                    append_point(command.p1);
+                    break;
+                case Kind::cubic:
+                    append_point(command.p0);
+                    append_point(command.p1);
+                    append_point(command.p2);
+                    break;
+                case Kind::close:
+                    break;
+            }
+        }
+        return signature;
+    }
+
     void Path::clear() {
         if (!commands_.empty() || !open_) {
             commands_.clear();
