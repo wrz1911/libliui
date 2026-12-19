@@ -37,6 +37,8 @@ from typing import Any
 
 PROTOCOL = "libliui-agency/0.1"
 RENDER_CHUNK = 2 * 1024 * 1024
+MAX_REQUEST_BYTES = 1 << 20
+MAX_RESPONSE_CHARS = 4 << 20
 
 
 class LapError(RuntimeError):
@@ -69,12 +71,22 @@ class LapClient:
         self.next_id += 1
         if params is not None:
             request["params"] = params
-        self.sock.sendall(
-            (json.dumps(request, separators=(",", ":")) + "\n").encode("utf-8")
-        )
-        line = self.stream.readline()
+        payload = (
+            json.dumps(request, separators=(",", ":")) + "\n"
+        ).encode("utf-8")
+        if len(payload) > MAX_REQUEST_BYTES:
+            raise LapError(
+                f"LAP request exceeds the 1 MiB input limit "
+                f"({len(payload)} bytes)"
+            )
+        self.sock.sendall(payload)
+        line = self.stream.readline(MAX_RESPONSE_CHARS + 1)
         if not line:
             raise LapError("LAP connection closed")
+        if len(line) > MAX_RESPONSE_CHARS or not line.endswith("\n"):
+            raise LapError(
+                "LAP response exceeds the 4 MiB output limit"
+            )
         try:
             response = json.loads(line)
         except json.JSONDecodeError as error:

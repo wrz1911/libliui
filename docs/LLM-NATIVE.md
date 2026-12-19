@@ -163,6 +163,8 @@ scripts/lap stop --pid-file /tmp/app.pid --pretty
 连接/Session** 中按 JSONL 顺序执行方法（包括 `{"capture":"path.png"}` 截图
 步骤）；`lap call`/`lap capture` 每次建立新 Session 但仍作用于同一个
 World。需要同一 Session 的授权、订阅或动作链时，用 `lap session`。
+客户端在发送前拒绝超过 1 MiB 的请求，并把响应读取限制在 4 MiB；超限会
+给出明确的 `LapError`，而不是无限缓存应用返回或只报告连接关闭。
 
 ## 4. 新能力的 LLM-first 验收
 

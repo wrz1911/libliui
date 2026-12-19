@@ -138,6 +138,8 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 - LAP 单客户端输入超过 1 MiB 会返回 `INVALID_ARGUMENT` 并关闭服务；响应/
   通知超过 4 MiB 返回 `-32002 response exceeds server output limit` 并保持
   连接。不要据此无限重试大请求，先用 `observe`/artifact 缩小观察范围。
+  `scripts/lap` 客户端也使用同样的请求/响应边界，并把超限报告为明确的
+  `LapError`。
 - `Gradient`/`Image`/`Texture`/`Layer` 的 GPU 销毁已经延迟到帧边界；仍不能
   在销毁后继续使用 CPU 句柄。`Material` 仍需要活到绘制提交；不要用已经失效
   的句柄做 LAP/CanvasAgency 同步。

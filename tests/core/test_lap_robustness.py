@@ -129,6 +129,68 @@ def main() -> int:
     if bytes(pixels[8:12]) != bytes([0, 0, 0, 0]):
         print("transparent pixel changed", file=sys.stderr)
         return 1
+
+    class FakeStream:
+        def __init__(self, line: str = "") -> None:
+            self.line = line
+            self.sizes: list[int] = []
+
+        def readline(self, size: int = -1) -> str:
+            self.sizes.append(size)
+            return self.line
+
+    class FakeSocket:
+        def __init__(self, stream: FakeStream) -> None:
+            self.stream = stream
+            self.sent: list[bytes] = []
+
+        def settimeout(self, timeout: float) -> None:
+            pass
+
+        def makefile(self, *args, **kwargs) -> FakeStream:
+            return self.stream
+
+        def sendall(self, data: bytes) -> None:
+            self.sent.append(data)
+
+    fake_socket = FakeSocket(
+        FakeStream('{"jsonrpc":"2.0","id":1,"result":{}}\n')
+    )
+    client = lap.LapClient(fake_socket, 1.0)
+    try:
+        client.call(
+            "large.request",
+            {"data": "x" * (lap.MAX_REQUEST_BYTES + 1)},
+        )
+    except lap.LapError as error:
+        if "input limit" not in str(error):
+            print(f"request limit error is unclear: {error}",
+                  file=sys.stderr)
+            return 1
+    else:
+        print("oversize LAP request was sent", file=sys.stderr)
+        return 1
+    if fake_socket.sent:
+        print("oversize LAP request reached sendall", file=sys.stderr)
+        return 1
+
+    long_stream = FakeStream("x" * (lap.MAX_RESPONSE_CHARS + 1))
+    client = lap.LapClient(FakeSocket(long_stream), 1.0)
+    try:
+        client.call("oversize.response")
+    except lap.LapError as error:
+        if "output limit" not in str(error):
+            print(f"response limit error is unclear: {error}",
+                  file=sys.stderr)
+            return 1
+    else:
+        print("oversize LAP response was accepted", file=sys.stderr)
+        return 1
+    if not long_stream.sizes or long_stream.sizes[-1] != (
+        lap.MAX_RESPONSE_CHARS + 1
+    ):
+        print("LAP response readline was not bounded", file=sys.stderr)
+        return 1
     return 0
 
 

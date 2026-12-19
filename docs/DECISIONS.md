@@ -677,6 +677,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-620 | LAP 单客户端输入边界：`session_serve_unix` 的未终止缓冲和 `session_serve_stdio` 的单行限制为 1 MiB；超限返回 `LIBLIUI_RESULT_INVALID_ARGUMENT` 并关闭/停止服务，不再等待换行或 EOF；`agency.unix`/`agency.stdio` 增加超限回归 | 用户目标要求 LAP 错误与运行生命周期可靠；多客户端 server 已有 1 MiB 输入上限，但公开的单客户端 UDS/stdio 路径可被任意长无换行输入耗尽内存；上限与多客户端一致，不改变正常 JSON 请求；不新增协议字段/ABI |
 | B-621 | unixd 已完成 session 保留上限：默认 5 分钟内无人 poll 的 finished session 由主循环清理；`LIBLIUI_UNIXD_SESSION_TTL_MS` 覆盖（0 禁用）；运行中 session 不受影响；`unixd.protocol` 以 100ms TTL 验证 owner 仍存活时旧 job_id 最终 unknown shell session | 用户目标要求 UNIX 运行生命周期和资源有界；owner 连接存活但长期不 poll 时，已结束的 session 及其事件/结果会永久占用内存；给完成态设置上限并保留运行中任务的控制能力；不改变公开协议/ABI |
 | B-622 | LAP 单客户端输出边界：`session_serve_unix`/`session_serve_stdio` 使用与多客户端 server 相同的 4 MiB 输出拼装限制；响应/通知超限返回 JSON-RPC `-32002 response exceeds server output limit` 并保持连接；fixture 可构造 4 MiB+ World 节点，`agency.unix`/`agency.stdio` 验证超限后连接仍可请求 | 用户目标要求 LAP 错误与运行生命周期可靠；单客户端 UDS/stdio 此前可写任意大响应/通知，客户端可触发无界内存和阻塞；与多客户端上限及 `-32002` 语义对齐；不改变正常响应/协议/ABI |
+| B-623 | lap 客户端边界：`scripts/lap` 在发送前限制请求 1 MiB；响应使用带 size 的 `readline(4 MiB + 1)`，超限或缺换行给出明确 `LapError`；`core.lap_robustness` 覆盖请求超限不发送与响应读取有界 | 用户目标要求 LAP 错误透明和资源有界；服务端已限制输入/输出，但客户端仍可能无界缓存畸形响应，超限请求也只得到连接关闭；客户端边界让错误可解释并经 fake socket 测试；不改变 LAP 协议/服务端语义 |
 
 ## 3. 继承自 Lyren
 

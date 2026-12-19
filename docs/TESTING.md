@@ -4022,3 +4022,16 @@ ctest --test-dir build -R '^(agency\.unix|agency\.stdio)$' --output-on-failure
   且错误文本包含 `output limit`；
 - 超限后同一连接继续执行 `time.control` 并得到 result，证明连接未被关闭；
 - 正常 UDS/stdio 请求、输入上限和 Unix socket 清理检查保持通过。
+
+
+## 190. lap 客户端请求/响应边界（B-623，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^core\.lap_robustness$' --output-on-failure
+```
+
+- fake socket 的请求超过 1 MiB 时，`LapClient.call` 必须在
+  `sendall` 前抛出包含 `input limit` 的 `LapError`，且发送缓冲为空；
+- fake stream 返回 4 MiB+ 的无换行响应时，必须抛出包含 `output limit`
+  的错误，并确认传给 `readline` 的 size 为 `4 MiB + 1`；
+- 既有 lap render 重试、不透明 BGRA→PNG 与透明反预乘回归保持通过。
