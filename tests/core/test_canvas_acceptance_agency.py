@@ -90,7 +90,7 @@ def main() -> int:
             if hello["result"]["app"]["name"] != "libliui canvas acceptance":
                 print(f"unexpected app: {hello}", file=sys.stderr)
                 return 1
-            if hello["result"]["capabilities"] != ["observe", "act"]:
+            if hello["result"]["capabilities"] != ["observe", "act", "input"]:
                 print(f"unexpected grant: {hello}", file=sys.stderr)
                 return 1
             nodes = []
@@ -129,6 +129,38 @@ def main() -> int:
                     canvas_object.get("numeric", {}).get("max") != 16.0):
                 print(f"acceptance Canvas object projection wrong: "
                       f"{canvas_object}", file=sys.stderr)
+                return 1
+            agent.call(
+                "input.inject",
+                {
+                    "event": {
+                        "type": "pointer",
+                        "phase": "press",
+                        "x": 770.0,
+                        "y": 85.0,
+                        "button": "left",
+                    }
+                },
+            )
+            deadline = time.monotonic() + 5.0
+            input_value = None
+            while time.monotonic() < deadline:
+                nodes = agent.call("observe.snapshot")["result"]["nodes"]
+                node = next(
+                    (value for value in nodes
+                     if value.get("id") == "acceptance.paint_blur"),
+                    None,
+                )
+                input_value = (
+                    node.get("numeric", {}).get("value")
+                    if node is not None else None
+                )
+                if input_value is not None and abs(input_value - 8.0) < 0.01:
+                    break
+                time.sleep(0.05)
+            if input_value is None or abs(input_value - 8.0) >= 0.01:
+                print(f"Canvas input.inject did not update blur: "
+                      f"{input_value}", file=sys.stderr)
                 return 1
             agent.call(
                 "act",

@@ -618,6 +618,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-550 | World 原则 v0.2：用户选择修订原则表述而非迁移全部内部状态；明确每个状态只有一个所有者、每条公共动作/命令/输入只有一条路由；应用/UI/Canvas 持有细节状态，World 保存带 `seq` 的公共语义视图、会话、时间和授权并统一路由；AT/Agent 只能观察应用投影进 World 的对象，未投影状态不在公共覆盖范围内；World 构建上可选，接入即受此规则约束 | 解决 `PRINCIPLES` 的“一个 World，一份真理”与 B-464 的单所有者实现之间的口径冲突；不改变现有 ABI/实现，不改 World 为应用状态副本；同步 README、AGENCY-PROTOCOL、ARCHITECTURE、OPEN-QUESTIONS 和公开使用文档；B-464、B-541、B-549 |
 | B-551 | World 投影覆盖清单：新增 `docs/WORLD-COVERAGE.md`、`docs/WORLD-COVERAGE.json` 与 `scripts/check-world-coverage.py`，列明 Notepad、UI preview、Qimen、Canvas acceptance、Jing、agency-window-render 的对象来源、动作、命令、输入、时间、render 与测试；CI docs 阶段执行静态检查 | 原则 v0.2 只承诺已投影对象可见；需要把参考应用的实际覆盖和缺口写清楚，避免把手工投影当成全知；静态检查只验证接线 marker/命令名/测试名，不替代运行时 Agency/AT-SPI 验收；B-550、B-464 |
 | B-552 | 景的滚动动画接入 World 时间：有 `libliui_agency_world` 时用 `libliui_agency_world_time`，无 Agency 时回退 steady clock；暂停时 dt=0 不推进，step 推进一帧；无 ABI 变化 | 覆盖清单发现景的滚动动画仍用墙钟，不能声称 `time.control` 能暂停；现只接入 UI 滚动动画，后台线程调度/超时仍保持墙钟；B-550、B-551 |
+| B-553 | Canvas acceptance 增加最小 World 输入路径：注册 `input` capability，World input handler 将 pointer press 的 x 映射为 blur slider 值；该路径不触发捕获，`acceptance.canvas_agency` 测试验证输入更新节点后再由 action 触发捕获；无 ABI 变化 | 覆盖清单指出 Canvas acceptance 没有 input handler；补齐一个可测试的最小输入投影，不把它宣称为完整人机输入状态机；B-551、B-552 |
 
 ## 3. 继承自 Lyren
 

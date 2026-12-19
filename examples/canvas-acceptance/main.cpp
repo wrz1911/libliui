@@ -145,7 +145,7 @@ struct AcceptanceAgency {
         }
     }
 
-    libliui_result apply_blur(double value) {
+    libliui_result update_blur(double value, bool capture) {
         libliui_agency_world *world = libliui_agency_host_world(host);
         if (window == nullptr || blur_radius == nullptr ||
             canvas_bridge == nullptr || world == nullptr) {
@@ -158,11 +158,17 @@ struct AcceptanceAgency {
                                               1) != LIBLIUI_RESULT_OK) {
             return LIBLIUI_RESULT_INVALID_STATE;
         }
-        if (!request_capture()) {
-            return LIBLIUI_RESULT_INVALID_STATE;
+        if (capture) {
+            if (!request_capture()) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            (void)window->request_frame();
         }
-        (void)window->request_frame();
         return LIBLIUI_RESULT_OK;
+    }
+
+    libliui_result apply_blur(double value) {
+        return update_blur(value, true);
     }
 
     bool request_capture() {
@@ -251,6 +257,37 @@ libliui_result LIBLIUI_CALL acceptance_agency_action(
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     return runtime->apply_blur(value);
+}
+
+libliui_result LIBLIUI_CALL acceptance_agency_input(
+    void *userdata, const char *event_json) {
+    auto *runtime = static_cast<AcceptanceAgency *>(userdata);
+    if (runtime == nullptr || event_json == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (std::strstr(event_json, "\"type\"") == nullptr ||
+        std::strstr(event_json, "\"pointer\"") == nullptr ||
+        std::strstr(event_json, "\"phase\"") == nullptr ||
+        std::strstr(event_json, "\"press\"") == nullptr) {
+        return LIBLIUI_RESULT_OK;
+    }
+    const char *x_key = std::strstr(event_json, "\"x\"");
+    const char *y_key = std::strstr(event_json, "\"y\"");
+    if (x_key == nullptr || y_key == nullptr) {
+        return LIBLIUI_RESULT_OK;
+    }
+    const char *x_colon = std::strchr(x_key, ':');
+    const char *y_colon = std::strchr(y_key, ':');
+    if (x_colon == nullptr || y_colon == nullptr) {
+        return LIBLIUI_RESULT_OK;
+    }
+    const double x = std::strtod(x_colon + 1, nullptr);
+    const double y = std::strtod(y_colon + 1, nullptr);
+    if (x < 720.0 || x > 820.0 || y < 70.0 || y > 100.0) {
+        return LIBLIUI_RESULT_OK;
+    }
+    const double value = std::clamp((x - 720.0) / 100.0 * 16.0, 0.0, 16.0);
+    return runtime->update_blur(value, false);
 }
 
 struct AcceptancePump {
@@ -607,7 +644,8 @@ int run_acceptance(bool require_wayland, const std::string &output,
         grant.struct_size = static_cast<std::uint32_t>(sizeof(grant));
         grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
         grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
-                             LIBLIUI_AGENCY_CAPABILITY_ACT;
+                             LIBLIUI_AGENCY_CAPABILITY_ACT |
+                             LIBLIUI_AGENCY_CAPABILITY_INPUT;
         libliui_agency_server_desc server_desc{};
         if (!agency_socket.empty()) {
             server_desc.struct_size =
@@ -669,6 +707,8 @@ int run_acceptance(bool require_wayland, const std::string &output,
         }
         (void)libliui_agency_world_set_action_handler(
             world, acceptance_agency_action, runtime.get());
+        (void)libliui_agency_world_set_input_handler(
+            world, acceptance_agency_input, runtime.get());
         if (atspi_requested &&
             !libliui_agency_host_atspi_available(runtime->host)) {
             std::fprintf(stderr,

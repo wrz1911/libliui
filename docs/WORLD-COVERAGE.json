@@ -43,7 +43,7 @@
       "projection": ["libliui_canvas_agency_sync", "libliui_canvas_agency_set_objects"],
       "host": ["libliui_agency_host_create"],
       "commands": [],
-      "input": [],
+      "input": ["libliui_agency_world_set_input_handler"],
       "time": [],
       "tests": ["acceptance.canvas_public", "acceptance.canvas_agency", "acceptance.canvas_atspi"]
     },

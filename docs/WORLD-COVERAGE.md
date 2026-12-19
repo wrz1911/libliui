@@ -64,8 +64,9 @@
   `acceptance:object:blur` slider。未声明的 Path/绘制对象不进入 World。
 - 动作：声明的 canvas object action，测试覆盖 `set_value`。
 - 命令：无。
-- 输入：没有注册 World input handler；它是公开 Canvas/World 验收程序，
-  不宣称模拟完整人机输入。
+- 输入：注册了最小 World input handler，支持把 `input.inject` 的 pointer
+  press 映射为 blur slider 值；它是公开 Canvas/World 验收程序，不宣称
+  完整的人机输入状态机。
 - 时间：没有把 Canvas 场景动画接到 World time。
 - render：没有注册 Agency render provider；场景用公开窗口捕获做像素验收。
 - 测试：`acceptance.canvas_public`、`acceptance.canvas_agency`、
@@ -112,8 +113,8 @@
   声称 `time.control` 会暂停所有后台工作。
 - **Canvas 对象**：Canvas 对象进入 World 依赖应用显式声明；不是所有绘制
   对象自动成为语义对象。
-- **输入**：Canvas acceptance 没有 World input handler；它只用于契约验收，
-  不宣称完整人机输入。
+- **输入**：Canvas acceptance 现在有最小 World input handler（pointer 映射到
+  blur）；它只用于契约验收，不宣称完整人机输入。
 - **Jing 节点**：Jing 手工维护 World 节点，节点集合是 App 声明，不代表
   所有内部状态；节点与 UI 的同步由应用负责。
 - **静态检查边界**：`check-world-coverage.py` 验证上述源文件中的接线
