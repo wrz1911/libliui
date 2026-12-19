@@ -233,6 +233,9 @@ JSON-RPC/socket 客户端，也不允许通过 `importlib` 复用 `scripts/lap`*
 `/work/out/final_steps.jsonl`、`/work/out/final_session_out.jsonl` 和
 `/work/out/final_proof.md`。
 
+这证明了完整记忆下的连续工作可行，但还没有证明“越学越聪明”：需要进一步
+做 warm/cold 对比，量化同一任务在热运行中是否更少步骤、更少错误、更少回归。
+
 ## 当前边界
 
 - 固定验收场景证明公开 API 能组合出复杂场景并读回真实像素；受控
