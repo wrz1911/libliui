@@ -21,7 +21,8 @@
   自己决定；不纳入框架标准。Host-only 只过滤 World 的 observe/act/event；
   设置/审批面板打开时 Agent 的 `input.inject` 被忽略。更强的物理输入隔离
   属于具体宿主的选择，框架不要求独立窗口、进程或 portal，也不为此定义统一
-  标准；
+  标准。Grant 是礼，礼依靠自觉；这些技术隔离不是把 Agent 当恶意对象的
+  前提，也不作为项目待办；
 - 原生 Wayland 桌面捕获/输入：`libliui_desktop` 已落地 portal 权限会话、
   PipeWire 帧捕获、PNG/JPEG 预览、OCR、KWin 窗口与 EIS 输入，并接入
   Agency `observe.desktop`/`input.desktop`；见 [`DESKTOP.md`](DESKTOP.md)。

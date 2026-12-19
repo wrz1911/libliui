@@ -40,8 +40,9 @@
   节点标记为 host-only，Agent 看不到/不可 act，AT-SPI 仍可见（B-561）；宿主
   可列出 pending/active 连接并逐个断开（B-562）；Notepad 还提供逐连接审批
   （可缩减每项能力）与显式“记住设置”持久化（B-563/B-564）；三档入口与这些
-  行为是参考 demo，不是 ABI 枚举或授权标准（B-566）；其余参考应用仍为开发期
-  静态 grant；
+  行为是参考 demo，不是 ABI 枚举或授权标准（B-566）；Grant 是礼、依赖 Agent
+  自觉，host-only/输入隔离只是 demo/宿主工程手段而非协议本体（B-567）；其余
+  参考应用仍为开发期静态 grant；
 - 已加入验证：`agency.c_abi`、`agency.stdio`、`agency.unix`、`agency.server`
   （真实子进程多客户端、分片 NDJSON、共享 World、断连与 stop）、
   `agency.server_poll`（同测试以 poll 步进驱动）、`agency.abi_symbols`、

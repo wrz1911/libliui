@@ -332,7 +332,8 @@ libliui_agency_session_create(libliui_agency_world *world,
  * Agency exposes authorization primitives, not a standard consent UI or
  * policy. Hosts choose their entry, presentation, default policy and stronger
  * input isolation; the reference applications are demonstrations, not a
- * normative standard.
+ * normative standard. Grant is a courtesy: the boundary is public, but the
+ * visitor's respect for it is voluntary, not an adversarial security claim.
  */
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_session_create_with_grant(libliui_agency_world *world,

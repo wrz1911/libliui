@@ -632,6 +632,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-564 | Notepad 授权设置持久化：设置面板“记住设置”显式保存总开关/逐连接审批模式到 `$XDG_CONFIG_HOME/libliui/notepad-agent-protocol.conf`（文件 0600）；启动时仅在 remember=1 时恢复；不持久化逐连接授权；`ui_agency.notepad_agent_persistence` 覆盖重启恢复 | 持久化必须显式选择、可见、可撤销；默认关闭；只保存宿主策略，不把逐连接同意永久化；B-563、B-562 |
 | B-565 | Notepad 授权入口收成一个三档颗粒度选择（关闭/自动允许/逐连接），`--agent-protocol-ask` 启动即进入逐连接档；UI `segmented` 消费 AT-SPI 激活请求，使未选中单选项可通过无障碍动作切换 | 复杂授权层保留在底层，用户入口收敛为一个设置面板；三档选择直接映射停用/自动批准/逐请求；分段控件此前 AT 只能点已选中项，属于无障碍缺陷；B-559、B-560、B-563、B-564 |
 | B-566 | 授权分层定位：ABI 提供授权控制原语（grant/pending hello/next+decide/list/disconnect）；Notepad 的三档选择、host-only 输入过滤、持久化只是 demo；不再加独立 host 控制窗口，不定义授权 UI/策略的最终标准，留存给时间和真实需求验证 | 新领域没有成熟框架可参照；避免把 demo 的选择固化为标准；开发者自行决定入口、UI、隔离和默认策略；B-558、B-559、B-560、B-565 |
+| B-567 | Grant 是礼：协议公开边界与能力，但礼依靠 Agent 自觉；不把 Agent 预设为恶意对象，host-only/输入忽略/独立窗口/portal 都只是 demo/宿主可选工程手段，不是 Grant 定义或待补标准；Grant 的意义是给 Agent 与 AT、用户共同进入 World 的平权入口 | 避免把授权哲学写成对抗性安全模型；技术只给明确边界和可撤销性，是否守礼由 Agent 自己决定；B-558、B-566 |
 
 ## 3. 继承自 Lyren
 
