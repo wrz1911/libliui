@@ -70,9 +70,6 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
 
 以下事项涉及原则取舍、公共 ABI 或产品边界，当前不自动推进：
 
-- **自动投影范围**：Ui accessibility 的自动投影已落地（B-574）；Canvas
-  语义对象、Qimen/Jing 自定义 World 节点仍需应用声明，若要把这些也自动投影
-  需要另立语义设计；
 - **原生多模态**：DeepSeek 视觉/视频/音频接入和 Agent Media adapter 的
   产品范围与验证方式；
 - **Agent 可学习性验收标准**：Fresh-Agent 验收是否作为发布门槛、允许的
