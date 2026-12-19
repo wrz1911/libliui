@@ -841,6 +841,106 @@ nlohmann::json tools_description() {
         "desktop_hide_window is no longer needed.",
         nlohmann::json::object(),
         nlohmann::json::array());
+    nlohmann::json desktop_windows_tool = function_tool(
+        "desktop_windows",
+        "List native KWin windows with logical geometry and scale. Returns "
+        "desktop geometry, screens/active_output (device_pixel_ratio), "
+        "active_window_id, and windows with id, title, app_id, pid, state, "
+        "frame/client/buffer geometry. Use client_geometry for content "
+        "coordinates; use device_pixel_ratio for physical-pixel conversion. "
+        "Only available on the local KWin baseline and only when KWin "
+        "scripting is available.",
+        nlohmann::json::object(),
+        nlohmann::json::array());
+    nlohmann::json desktop_activate_window_tool = function_tool(
+        "desktop_activate_window",
+        "Activate a native window by window_id from desktop_windows. "
+        "Restores a minimized window and switches to its desktop when "
+        "needed. The desktop data plane must be authorized and ready.",
+        {{"window_id",
+          {{"type", "string"},
+           {"description", "KWin window UUID from desktop_windows."}}}},
+        nlohmann::json::array({"window_id"}));
+    nlohmann::json desktop_observe_tool = function_tool(
+        "desktop_observe",
+        "Capture the current desktop frame and return image metadata plus "
+        "OCR text by default. The image is stored as a JPEG artifact "
+        "(artifact_id/media); image bytes are intentionally not inserted "
+        "into the text model context. Requires desktop_control_status to "
+        "report capture_ready=true. Use max_width/max_height for a smaller "
+        "preview; OCR still runs on the full source frame. encoding may be "
+        "jpeg or png. timeout_ms=0 returns the latest frame.",
+        {{"ocr",
+          {{"type", "boolean"},
+           {"description", "Run Tesseract OCR on the source frame (default true)."}}},
+         {"encoding",
+          {{"type", "string"},
+           {"enum", nlohmann::json::array({"jpeg", "png"})},
+           {"description", "Preview encoding (default jpeg)."}}},
+         {"max_width",
+          {{"type", "integer"},
+           {"description", "Preview maximum width; 0 means no limit."}}},
+         {"max_height",
+          {{"type", "integer"},
+           {"description", "Preview maximum height; 0 means no limit."}}},
+         {"timeout_ms",
+          {{"type", "integer"},
+           {"description", "0 returns latest; otherwise wait up to this many milliseconds."}}},
+         {"after_seq",
+          {{"type", "integer"},
+           {"description", "Wait for a frame newer than this seq."}}}},
+        nlohmann::json::array());
+    nlohmann::json desktop_input_tool = function_tool(
+        "desktop_input",
+        "Send a desktop input event through the portal EIS/libei data "
+        "plane. Requires input_ready=true. Event types: key (key name or "
+        "keycode plus phase press/release), keycombo (combo like "
+        "'ctrl+shift+a'), text (text plus mode keyboard for ASCII or "
+        "clipboard for UTF-8 via Klipper), pointer (phase move/press/"
+        "release/relative_motion/scroll with x/y or relative_x/y and "
+        "button), touch (id, phase, x, y). Prefer high-level keycombo/text "
+        "when possible; text clipboard mode overwrites the user clipboard.",
+        {{"type",
+          {{"type", "string"},
+           {"enum", nlohmann::json::array(
+                        {"key", "keycombo", "text", "pointer", "touch"})}}},
+         {"phase",
+          {{"type", "string"},
+           {"description", "press/release, down/move/up/cancel, or pointer phase."}}},
+         {"key",
+          {{"type", "string"},
+           {"description", "Key name such as enter, ctrl, or a."}}},
+         {"keycode",
+          {{"type", "integer"},
+           {"description", "Raw Linux evdev keycode."}}},
+         {"combo",
+          {{"type", "string"},
+           {"description", "Key combination such as ctrl+shift+a."}}},
+         {"text",
+          {{"type", "string"},
+           {"description", "Text to insert."}}},
+         {"mode",
+          {{"type", "string"},
+           {"enum", nlohmann::json::array({"keyboard", "clipboard"})},
+           {"description", "Text input mode; keyboard is ASCII only."}}},
+         {"x",
+          {{"type", "number"}, {"description", "Logical x coordinate."}}},
+         {"y",
+          {{"type", "number"}, {"description", "Logical y coordinate."}}},
+         {"relative_x",
+          {{"type", "number"}, {"description", "Relative pointer x delta."}}},
+         {"relative_y",
+          {{"type", "number"}, {"description", "Relative pointer y delta."}}},
+         {"scroll_x",
+          {{"type", "number"}, {"description", "Horizontal scroll delta."}}},
+         {"scroll_y",
+          {{"type", "number"}, {"description", "Vertical scroll delta."}}},
+         {"button",
+          {{"type", "string"},
+           {"description", "left/right/middle or evdev button code."}}},
+         {"id",
+          {{"type", "integer"}, {"description", "Touch contact id."}}}},
+        nlohmann::json::array({"type"}));
 
     return nlohmann::json::array({
         {{"type", "function"}, {"function", shell}},
@@ -888,6 +988,10 @@ nlohmann::json tools_description() {
         std::move(desktop_control_status_tool),
         std::move(desktop_hide_window_tool),
         std::move(desktop_restore_window_tool),
+        std::move(desktop_windows_tool),
+        std::move(desktop_activate_window_tool),
+        std::move(desktop_observe_tool),
+        std::move(desktop_input_tool),
         std::move(web_search_tool),
     });
 }
@@ -3885,6 +3989,34 @@ std::string Agent::desktop_restore_window(std::string_view arguments) {
     return settings_.desktop_restore_window();
 }
 
+std::string Agent::desktop_windows(std::string_view arguments) {
+    if (!settings_.desktop_windows) {
+        return R"({"error":"desktop windows unavailable"})";
+    }
+    return settings_.desktop_windows(arguments);
+}
+
+std::string Agent::desktop_observe(std::string_view arguments) {
+    if (!settings_.desktop_observe) {
+        return R"({"error":"desktop observe unavailable"})";
+    }
+    return settings_.desktop_observe(arguments);
+}
+
+std::string Agent::desktop_input(std::string_view arguments) {
+    if (!settings_.desktop_input) {
+        return R"({"error":"desktop input unavailable"})";
+    }
+    return settings_.desktop_input(arguments);
+}
+
+std::string Agent::desktop_activate_window(std::string_view arguments) {
+    if (!settings_.desktop_activate_window) {
+        return R"({"error":"desktop window activation unavailable"})";
+    }
+    return settings_.desktop_activate_window(arguments);
+}
+
 std::string Agent::session_read(std::string_view arguments) {
     if (!settings_.read_session) {
         return "会话读取未配置";
@@ -4674,6 +4806,18 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "desktop_restore_window") {
         return desktop_restore_window(arguments);
+    }
+    if (name == "desktop_windows") {
+        return desktop_windows(arguments);
+    }
+    if (name == "desktop_observe") {
+        return desktop_observe(arguments);
+    }
+    if (name == "desktop_input") {
+        return desktop_input(arguments);
+    }
+    if (name == "desktop_activate_window") {
+        return desktop_activate_window(arguments);
     }
     if (tool_store_) {
         if (const auto tool = tool_store_->find(name)) {

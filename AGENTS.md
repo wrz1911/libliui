@@ -298,6 +298,11 @@
   ASCII 用 US 布局 + 自动 Shift；非 ASCII 走 Klipper 剪贴板 + Ctrl+V，
   是 KDE 特有 Unicode 插入，不是 IME composition，且覆盖剪贴板；
   `input.desktop` 支持 `key`/`keycombo`/`text`，原 keycode 兼容。
+- 内部 Agent 桌面工具（B-514）：`desktop_windows`/`desktop_activate_window`/
+  `desktop_observe`/`desktop_input` 四个工具与 App 回调；`desktop_observe`
+  默认 JPEG 1280x720、artifact、OCR，只把 OCR/媒体元数据交给文本模型，
+  剥离 `image_base64`；工具仍须按 status readiness 使用，未来 DeepSeek
+  多模态 adapter 再把 artifact 变媒体输入。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

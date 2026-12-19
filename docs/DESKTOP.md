@@ -297,6 +297,21 @@ implemented=true`。
 `key`、`keycombo`、`text` 三种高层事件。真正的输入法候选/组合状态仍
 由目标应用与输入法控制，不在本模块内伪造。
 
+### 3.11 内部 Agent 桌面工具
+
+景的内部 Agent 现在直接拥有四个桌面工具，不再只有外部 Agency Agent：
+
+- `desktop_windows`：KWin 窗口、逻辑几何、active_output 与 DPR；
+- `desktop_activate_window`：按 window_id 激活；
+- `desktop_observe`：默认 JPEG 1280x720 预览、强制 artifact、默认 OCR；
+  返回 `ocr_text`、媒体与 `artifact_id`，图像字节不进入文本模型上下文；
+- `desktop_input`：`key`/`keycombo`/`text`/`pointer`/`touch` 高层事件。
+
+工具始终可在工具列表中发现，但必须先用 `desktop_control_status` 检查
+`capture_ready`/`input_ready`；未授权或数据面未就绪时由底层返回错误，
+不会伪造结果。`desktop_observe` 的默认参数针对当前文本 Agent；未来
+DeepSeek 原生多模态 adapter 可以重新把 artifact 变成真正的媒体输入。
+
 ## 4. 模块与构建边界
 
 ### 4.1 目标与依赖

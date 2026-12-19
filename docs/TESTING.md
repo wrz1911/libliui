@@ -2646,3 +2646,20 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - `input.desktop` 支持 `key`/`keycombo`/`text` 高层事件，保留原 keycode；
 - 2026-12-19 实测 Klipper 可用、真实剪贴板读写验证；真实 KWrite 中文
   插入与 `keycombo` 端到端仍需人工验收，不加入 CI。
+
+## 103. 内部 Agent 桌面工具循环（B-514，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^jing\.agent$' --output-on-failure
+```
+
+- Agent 增加 `desktop_windows`、`desktop_activate_window`、
+  `desktop_observe`、`desktop_input` 工具与 App 回调；
+- `desktop_observe` 默认 JPEG 1280x720 预览、强制 artifact、默认 OCR；
+  返回 `ocr_text`、媒体元数据和 `artifact_id`，并剥离 `image_base64`；
+- `jing.agent` 用假模型依次触发四个工具，确认回调各执行一次且结果回到
+  模型上下文；
+- 2026-12-19 实测 `jing.agent` 通过；真实内部 Agent 模型驱动 KWrite/中文
+  的端到端仍需人工验证，不加入 CI。

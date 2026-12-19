@@ -128,6 +128,10 @@ struct AgentSettings {
     std::function<std::string()> desktop_control_status;
     std::function<std::string()> desktop_hide_window;
     std::function<std::string()> desktop_restore_window;
+    std::function<std::string(std::string_view)> desktop_windows;
+    std::function<std::string(std::string_view)> desktop_observe;
+    std::function<std::string(std::string_view)> desktop_input;
+    std::function<std::string(std::string_view)> desktop_activate_window;
     // Reserved native multimodal boundary. A future DeepSeek adapter sets
     // model_media + media_encoder; the current text-only loop leaves these
     // empty and does not inject media into requests.
@@ -365,6 +369,14 @@ private:
     [[nodiscard]] std::string desktop_hide_window(
         std::string_view arguments);
     [[nodiscard]] std::string desktop_restore_window(
+        std::string_view arguments);
+    [[nodiscard]] std::string desktop_windows(
+        std::string_view arguments);
+    [[nodiscard]] std::string desktop_observe(
+        std::string_view arguments);
+    [[nodiscard]] std::string desktop_input(
+        std::string_view arguments);
+    [[nodiscard]] std::string desktop_activate_window(
         std::string_view arguments);
     [[nodiscard]] bool compact_context();
     std::vector<std::string> take_queued_messages();

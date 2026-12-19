@@ -1757,5 +1757,86 @@ int main() {
         std::filesystem::remove_all(base, permission_error);
     }
 
+    {
+        int desktop_calls = 0;
+        int windows_calls = 0;
+        int observe_calls = 0;
+        int input_calls = 0;
+        int activate_calls = 0;
+        jing::AgentSettings desktop_settings = settings;
+        desktop_settings.system_prompt = "desktop tool test";
+        desktop_settings.desktop_windows =
+            [&](std::string_view) -> std::string {
+            ++windows_calls;
+            return R"({"schema":1,"windows":[]})";
+        };
+        desktop_settings.desktop_observe =
+            [&](std::string_view) -> std::string {
+            ++observe_calls;
+            return R"({"ocr_text":"hello","artifact_id":"frame-1"})";
+        };
+        desktop_settings.desktop_input =
+            [&](std::string_view) -> std::string {
+            ++input_calls;
+            return R"({"accepted":true})";
+        };
+        desktop_settings.desktop_activate_window =
+            [&](std::string_view) -> std::string {
+            ++activate_calls;
+            return R"({"ok":true})";
+        };
+        auto desktop_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++desktop_calls;
+            const std::string observation = tool_content(request);
+            if (desktop_calls == 1) {
+                return assistant_tool_response(
+                    "desktop-1", "desktop_windows",
+                    nlohmann::json::object());
+            }
+            if (desktop_calls == 2) {
+                check(observation.find("\"windows\"") !=
+                          std::string::npos,
+                      "desktop_windows result reaches the model");
+                return assistant_tool_response(
+                    "desktop-2", "desktop_observe",
+                    nlohmann::json::object());
+            }
+            if (desktop_calls == 3) {
+                check(observation.find("hello") != std::string::npos &&
+                          observation.find("frame-1") !=
+                              std::string::npos,
+                      "desktop_observe OCR and artifact reach the model");
+                nlohmann::json arguments;
+                arguments["type"] = "keycombo";
+                arguments["combo"] = "ctrl+a";
+                return assistant_tool_response(
+                    "desktop-3", "desktop_input", arguments);
+            }
+            if (desktop_calls == 4) {
+                check(observation.find("\"accepted\":true") !=
+                          std::string::npos,
+                      "desktop_input result reaches the model");
+                nlohmann::json arguments;
+                arguments["window_id"] = "{window}";
+                return assistant_tool_response(
+                    "desktop-4", "desktop_activate_window", arguments);
+            }
+            check(observation.find("\"ok\":true") != std::string::npos,
+                  "desktop_activate_window result reaches the model");
+            return assistant_text_response("桌面工具检查完成。");
+        };
+        jing::Agent desktop_agent(
+            desktop_settings, desktop_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(desktop_agent.run_turn("检查桌面工具"),
+              "desktop agent tool turn completes");
+        check(desktop_calls == 5 && windows_calls == 1 &&
+                  observe_calls == 1 && input_calls == 1 &&
+                  activate_calls == 1,
+              "desktop tools are dispatched exactly once each");
+    }
+
     return failures == 0 ? 0 : 1;
 }

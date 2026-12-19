@@ -1711,6 +1711,15 @@ std::string build_system_prompt(const std::string &environment) {
         "遮挡目标任务，可先隐藏到系统托盘，完成屏幕操作或命令后调用 "
         "desktop_restore_window；回合结束时宿主也会自动恢复。没有必要时"
         "不要隐藏窗口。\n\n"
+        "需要真实桌面操作时：desktop_windows 读取 KWin 窗口、逻辑几何、"
+        "active_output 与 device_pixel_ratio；desktop_activate_window 按 "
+        "window_id 激活窗口；desktop_observe 取当前帧的 OCR 文本和媒体/artifact "
+        "描述（默认 JPEG 预览，不把图像塞进文本上下文）；desktop_input 发送 "
+        "key、keycombo、text 或 pointer/touch 事件。调用前先确认 "
+        "capture_ready/input_ready；点击窗口内容用 client_geometry 加逻辑坐标，"
+        "物理帧换算用 device_pixel_ratio；文本优先 keycombo/text，中文 "
+        "text 用 clipboard 模式（会覆盖用户剪贴板），真正的 IME 组合状态仍"
+        "由目标应用控制。\n\n"
         "每次调用 shell 前，如果命令可能修改文件、启动进程或影响系统，"
         "先用自然语言说明意图。回答使用用户的语言；面对风险或权限不足时"
         "诚实说明，不要假装已经完成。\n\n"
@@ -4797,6 +4806,106 @@ public:
                                std::move(capabilities_report)},
                               {"window", window_minimized_.load() ? "tray"
                                                                   : "visible"}}
+            .dump();
+    }
+
+    std::string agent_desktop_windows() {
+        char *json = nullptr;
+        const libliui_result result =
+            libliui_desktop_windows_json(&json);
+        if (result != LIBLIUI_RESULT_OK || json == nullptr) {
+            libliui_desktop_string_free(json);
+            return nlohmann::json{{"error", "desktop windows unavailable"},
+                                  {"code", static_cast<int>(result)}}
+                .dump();
+        }
+        std::string text(json);
+        libliui_desktop_string_free(json);
+        return text;
+    }
+
+    std::string agent_desktop_activate_window(
+        std::string_view arguments) {
+        try {
+            const nlohmann::json args = arguments.empty()
+                                            ? nlohmann::json::object()
+                                            : nlohmann::json::parse(
+                                                  arguments);
+            if (!args.is_object() || !args.contains("window_id") ||
+                !args["window_id"].is_string()) {
+                return R"({"error":"window_id is required"})";
+            }
+            char *json = nullptr;
+            const libliui_result result =
+                libliui_desktop_activate_window_json(
+                    args["window_id"].get<std::string>().c_str(), &json);
+            if (result != LIBLIUI_RESULT_OK || json == nullptr) {
+                libliui_desktop_string_free(json);
+                return nlohmann::json{
+                    {"error", "desktop window activation failed"},
+                    {"code", static_cast<int>(result)}}
+                    .dump();
+            }
+            std::string text(json);
+            libliui_desktop_string_free(json);
+            return text;
+        } catch (...) {
+            return R"({"error":"invalid desktop window arguments"})";
+        }
+    }
+
+    std::string agent_desktop_observe(std::string_view arguments) {
+        try {
+            nlohmann::json args = arguments.empty()
+                                      ? nlohmann::json::object()
+                                      : nlohmann::json::parse(arguments);
+            if (!args.is_object()) {
+                return R"({"error":"desktop observe arguments must be an object"})";
+            }
+            if (!args.contains("transport")) {
+                args["transport"] = "artifact";
+            }
+            if (!args.contains("encoding")) {
+                args["encoding"] = "jpeg";
+            }
+            if (!args.contains("max_width") &&
+                !args.contains("max_height")) {
+                args["max_width"] = 1280;
+                args["max_height"] = 720;
+            }
+            if (!args.contains("ocr")) {
+                args["ocr"] = true;
+            }
+            const std::string merged = args.dump();
+            char *json = nullptr;
+            const libliui_result result = desktop_observe_result(
+                this, merged.c_str(), &json);
+            if (result != LIBLIUI_RESULT_OK || json == nullptr) {
+                std::free(json);
+                return nlohmann::json{
+                    {"error", "desktop observe failed"},
+                    {"code", static_cast<int>(result)}}
+                    .dump();
+            }
+            std::string text(json);
+            std::free(json);
+            nlohmann::json parsed = nlohmann::json::parse(text);
+            parsed.erase("image_base64");
+            return parsed.dump();
+        } catch (...) {
+            return R"({"error":"invalid desktop observe arguments"})";
+        }
+    }
+
+    std::string agent_desktop_input(std::string_view arguments) {
+        const std::string text(arguments);
+        const libliui_result result =
+            desktop_input_event(this, text.c_str());
+        if (result == LIBLIUI_RESULT_OK) {
+            return R"({"accepted":true})";
+        }
+        return nlohmann::json{{"accepted", false},
+                              {"code", static_cast<int>(result)}}
             .dump();
     }
 
@@ -14752,6 +14861,21 @@ int main(int argc, char **argv) {
     };
     settings.desktop_restore_window = [&app]() -> std::string {
         return app.agent_restore_window();
+    };
+    settings.desktop_windows = [&app](std::string_view) -> std::string {
+        return app.agent_desktop_windows();
+    };
+    settings.desktop_observe =
+        [&app](std::string_view arguments) -> std::string {
+        return app.agent_desktop_observe(arguments);
+    };
+    settings.desktop_input =
+        [&app](std::string_view arguments) -> std::string {
+        return app.agent_desktop_input(arguments);
+    };
+    settings.desktop_activate_window =
+        [&app](std::string_view arguments) -> std::string {
+        return app.agent_desktop_activate_window(arguments);
     };
     app.status =
         "模型 " + settings.model +
