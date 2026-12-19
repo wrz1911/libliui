@@ -3980,3 +3980,18 @@ ctest --test-dir build -R '^unixd\.protocol$' --output-on-failure
 - 修复前手动复现 unixd 退出后 `sleep 60` 子进程仍存活；
 - 服务退出还会阻塞新 session 创建并等待 worker 收尾；owner 断开与其他
   shutdown 竞态由 live_sessions 计数覆盖。
+
+
+## 187. LAP 单客户端输入边界（B-620，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^(agency\.unix|agency\.stdio)$' --output-on-failure
+```
+
+- `agency.unix` 在正常请求后另起 fixture，通过 Unix socket 发送
+  `1024 * 1024 + 1` 字节且不发送换行，保持 socket 打开并等待服务端主动
+  关闭；服务端不能等待 EOF 才处理；
+- `agency.stdio` 发送同样超限输入，fixture 必须非零退出并报告
+  `serve_stdio failed`；
+- 正常 session.hello/observe/time.control 与 Unix 权限/清理检查保持通过；
+- 多客户端 server 的 1 MiB 输入上限语义与单客户端一致。

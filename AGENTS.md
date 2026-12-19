@@ -173,6 +173,10 @@
   所有 session 并等待活动 worker/session 结束；用 `live_sessions` 计数覆盖
   已被 owner 清理移除但 worker 仍在的会话。`unixd.protocol` 保留 owner
   连接时 SIGTERM daemon，确认 sleep 子进程不成为孤儿。
+- LAP 单客户端输入边界（B-620）：`session_serve_unix` 和
+  `session_serve_stdio` 现在都限制未终止输入缓冲/单行 1 MiB，超限返回
+  `INVALID_ARGUMENT`，不再等待换行或 EOF 时无限增长；`agency.unix` 保持
+  连接不 EOF 验证服务端主动关闭，`agency.stdio` 发送超限输入验证退出错误。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

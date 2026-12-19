@@ -2257,40 +2257,64 @@ libliui_result libliui_agency_session_serve_stdio(
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     std::string line;
-    while (std::getline(std::cin, line)) {
-        if (line.empty()) {
-            continue;
-        }
-        char *response = nullptr;
-        char *notifications = nullptr;
-        const libliui_result handled = libliui_agency_session_handle_json(
-            session, line.c_str(), &response, &notifications);
-        if (handled != LIBLIUI_RESULT_OK) {
-            std::cout
-                << "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,"
-                   "\"message\":\"internal error\"}}\n";
-            std::cout.flush();
-            std::free(response);
-            std::free(notifications);
-            continue;
-        }
-        if (response != nullptr) {
-            std::cout << response << '\n';
-            libliui_agency_string_free(response);
-        }
-        if (notifications != nullptr) {
-            try {
-                const Json array = Json::parse(notifications);
-                if (array.is_array()) {
-                    for (const Json &notification : array) {
-                        std::cout << notification.dump() << '\n';
-                    }
-                }
-            } catch (const std::exception &) {
+    std::vector<char> buffer(kServerInputLimit + 2);
+    for (;;) {
+        std::cin.getline(
+            buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        const std::streamsize count = std::cin.gcount();
+        const bool failed = std::cin.fail();
+        const bool eof = std::cin.eof();
+        if (failed) {
+            std::cin.clear(std::cin.rdstate() & ~std::ios::failbit);
+            if (!eof) {
+                session->fail("request exceeds server input limit");
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
-            libliui_agency_string_free(notifications);
         }
-        std::cout.flush();
+        if (count > 0) {
+            line.assign(buffer.data(), static_cast<std::size_t>(count));
+            if (line.size() > kServerInputLimit) {
+                session->fail("request exceeds server input limit");
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            if (!line.empty()) {
+                char *response = nullptr;
+                char *notifications = nullptr;
+                const libliui_result handled =
+                    libliui_agency_session_handle_json(
+                        session, line.c_str(), &response, &notifications);
+                if (handled != LIBLIUI_RESULT_OK) {
+                    std::cout
+                        << "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":"
+                           "{\"code\":-32603,\"message\":\"internal "
+                           "error\"}}\n";
+                    std::cout.flush();
+                    std::free(response);
+                    std::free(notifications);
+                    continue;
+                }
+                if (response != nullptr) {
+                    std::cout << response << '\n';
+                    libliui_agency_string_free(response);
+                }
+                if (notifications != nullptr) {
+                    try {
+                        const Json array = Json::parse(notifications);
+                        if (array.is_array()) {
+                            for (const Json &notification : array) {
+                                std::cout << notification.dump() << '\n';
+                            }
+                        }
+                    } catch (const std::exception &) {
+                    }
+                    libliui_agency_string_free(notifications);
+                }
+                std::cout.flush();
+            }
+        }
+        if (eof) {
+            break;
+        }
     }
     return LIBLIUI_RESULT_OK;
 }
@@ -2364,6 +2388,7 @@ libliui_result libliui_agency_session_serve_unix(
     std::string pending;
     char buffer[4096];
     bool ok = true;
+    bool input_too_large = false;
     const auto process_line = [&](std::string line) -> bool {
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
@@ -2401,6 +2426,12 @@ libliui_result libliui_agency_session_serve_unix(
             break;
         }
         pending.append(buffer, static_cast<std::size_t>(received));
+        if (pending.size() > kServerInputLimit) {
+            session->fail("request exceeds server input limit");
+            input_too_large = true;
+            ok = false;
+            break;
+        }
         std::size_t processed = 0;
         for (;;) {
             const std::size_t newline = pending.find('\n', processed);
@@ -2422,7 +2453,8 @@ libliui_result libliui_agency_session_serve_unix(
     }
     ::close(client_fd);
     if (!ok) {
-        return LIBLIUI_RESULT_INTERNAL;
+        return input_too_large ? LIBLIUI_RESULT_INVALID_ARGUMENT
+                               : LIBLIUI_RESULT_INTERNAL;
     }
     return LIBLIUI_RESULT_OK;
 }

@@ -57,6 +57,24 @@ def main() -> int:
     assert nodes["editor"]["text"]["editable"] is True
     assert abs(step["result"]["time"] - 7.0) < 0.0001
     assert missing["error"]["code"] == -32601
+
+    oversize = subprocess.run(
+        [sys.argv[1]],
+        input="x" * (1024 * 1024 + 1),
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    if oversize.returncode == 0:
+        print("oversize stdio input was accepted", file=sys.stderr)
+        return 1
+    if "serve_stdio failed" not in oversize.stderr:
+        print(
+            f"oversize stdio fixture failed unexpectedly: {oversize.stderr}",
+            file=sys.stderr,
+        )
+        return 1
     print("Agency stdio transport test passed")
     return 0
 

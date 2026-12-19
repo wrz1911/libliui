@@ -102,6 +102,55 @@ def main() -> int:
             if process.poll() is None:
                 process.kill()
                 process.wait(timeout=5)
+
+        oversize_path = os.path.join(directory, "oversize.sock")
+        oversize = subprocess.Popen(
+            [sys.argv[1], oversize_path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while not os.path.exists(oversize_path):
+                if oversize.poll() is not None:
+                    print("oversize fixture exited early", file=sys.stderr)
+                    return 1
+                if time.monotonic() > deadline:
+                    print("timed out waiting for oversize fixture",
+                          file=sys.stderr)
+                    return 1
+                time.sleep(0.02)
+            sock = connect_with_retry(oversize_path, time.monotonic() + 5)
+            try:
+                try:
+                    sock.sendall(b"x" * (1024 * 1024 + 1))
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                try:
+                    code = oversize.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    print(
+                        "oversize Unix input waited for a newline/EOF",
+                        file=sys.stderr,
+                    )
+                    return 1
+                if code == 0:
+                    print("oversize Unix input was accepted", file=sys.stderr)
+                    return 1
+                stderr = oversize.stderr.read() if oversize.stderr else ""
+                if "serve_unix failed" not in stderr:
+                    print(
+                        f"oversize fixture failed unexpectedly: {stderr}",
+                        file=sys.stderr,
+                    )
+                    return 1
+            finally:
+                sock.close()
+        finally:
+            if oversize.poll() is None:
+                oversize.kill()
+                oversize.wait(timeout=5)
     print("Agency Unix socket transport test passed")
     return 0
 

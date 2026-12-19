@@ -147,7 +147,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 当前公开的 UDS 传输有两层：
 
 - `session_serve_unix`：单客户端阻塞 v0；socket 以 `0600` 创建，接受后校验
-  `SO_PEERCRED` 与宿主同 UID，路径在客户端连接后移除；
+  `SO_PEERCRED` 与宿主同 UID，路径在客户端连接后移除；未终止的输入缓冲和
+  单行均限制为 1 MiB，超限以 `INVALID_ARGUMENT` 结束服务并关闭连接；
+- `session_serve_stdio`：与 UDS 单客户端路径使用同一 1 MiB 输入上限，
+  超限返回 `INVALID_ARGUMENT`；
 - `libliui_agency_server_desc.authorize`：每个连接在创建 Session 前调用一次，
   参数为 peer uid/pid 与请求的 grant（开发期全权路径为 NULL）；返回 OK 才允许，
   其他结果立即关闭连接、不创建 Session。回调在 serve 线程运行；它是传输层的

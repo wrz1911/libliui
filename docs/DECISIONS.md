@@ -674,6 +674,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-617 | 景的远端 shell.poll 错误传播：`finished` 响应带 `error` 时返回工具错误，不再把缺失的 `result` 解析为 `exit_code = -1` 的正常 run_result；`finished` 缺少对象 result 时同样报错 | 用户目标要求错误透明和运行生命周期可靠；unixd 的等待失败/输出上限会走 result.error，但景 ShellRunner 之前只读 result 字段，会把服务端错误吞掉；不改变服务端协议/公开 ABI |
 | B-618 | unixd session 连接生命周期：session 记录创建它的连接 fd；该连接断开时停止并移除该连接创建的 session，清理其子进程；其他连接在 owner 存活期间仍可用 job_id poll/input/signal/stop | 用户目标要求 UNIX 运行生命周期可靠；session 之前只有 poll 才回收，客户端断开后会留下无法再 poll 的孤儿任务和内存；按 owner 连接回收符合文件句柄的按连接隔离语义；保留跨连接控制以支持景现有实现 |
 | B-619 | unixd 服务退出停止会话：SIGTERM/SIGINT 后关闭 listener，停止所有 session 并等待活动 session 结束（最多 3 秒）；引入 live_sessions 计数，覆盖 owner 断开后已从任务表移除但仍由 worker 持有的会话；拒绝关机开始后的新 session | 用户目标要求 UNIX 运行生命周期可靠；此前 daemon 退出后 detached worker 来不及清理，持久 session 的 sleep 等子进程会变成孤儿；关闭时统一终止才符合 systemd/service 停止语义；不新增协议/ABI |
+| B-620 | LAP 单客户端输入边界：`session_serve_unix` 的未终止缓冲和 `session_serve_stdio` 的单行限制为 1 MiB；超限返回 `LIBLIUI_RESULT_INVALID_ARGUMENT` 并关闭/停止服务，不再等待换行或 EOF；`agency.unix`/`agency.stdio` 增加超限回归 | 用户目标要求 LAP 错误与运行生命周期可靠；多客户端 server 已有 1 MiB 输入上限，但公开的单客户端 UDS/stdio 路径可被任意长无换行输入耗尽内存；上限与多客户端一致，不改变正常 JSON 请求；不新增协议字段/ABI |
 
 ## 3. 继承自 Lyren
 
