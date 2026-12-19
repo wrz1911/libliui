@@ -939,3 +939,10 @@
   out_path（non-zero 填充规则），失败时保持原路径；只包含矢量 glyph，
   颜色/位图字形返回 UNSUPPORTED，装饰/阴影不包含。新增 1 个 C 符号，
   C 头数量不变；参考 FreeType outline 文档（ROADMAP §5）。
+- 文本布局缓存（B-594）：`text_layout.cpp` 内部维护线程局部 16 项
+  BuiltLayout LRU；键包含 Fonts 实例 ID、完整文本、所有 run 样式/装饰/tag、
+  fallback 与 max_width。不能按 Painter 地址缓存：窗口每帧重建 Painter，
+  但 Fonts 持久；布局只存 glyph 身份/位置，不存 atlas UV。改变文本/样式/
+  宽度或换 Fonts 会 miss；运行时修改字体回退配置必须更换 Fonts 实例。
+  调研口径：Skia ParagraphCache 随字体环境重置、JDK-8398570 漏键问题、
+  ADR 0143 的布局/字形缓存边界（ROADMAP §5）。无公共头/符号变化。

@@ -4,6 +4,8 @@
 
 #include "text/fonts.hpp"
 
+#include <atomic>
+
 #include <fcntl.h>
 #include <fontconfig/fontconfig.h>
 #include <malloc.h>
@@ -23,6 +25,11 @@
 #include "core/string_map.hpp"
 
 namespace libliui::text {
+
+    std::uint64_t Fonts::next_instance_id() {
+        static std::atomic<std::uint64_t> next{1};
+        return next.fetch_add(1, std::memory_order_relaxed);
+    }
 
     namespace {
         constexpr std::string_view default_mono = "SF Mono,IBM Plex Mono,Roboto Mono,Noto Sans Mono,JetBrains Mono,Adwaita Mono,monospace";

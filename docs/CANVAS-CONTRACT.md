@@ -46,7 +46,9 @@
 - Text v0：`libliui_core_text_*` / C++ `Text` 是不依赖 Canvas 的不可变段落对象，
   创建时复制 runs、样式、tag 与 max_width；measure/draw/hit_test/position/
   selection 委托现有 text-runs 内核。布局和 shaping 仍由调用时的 Canvas 字体/
-  shaping 环境决定；当前尚未缓存字形或 BuiltLayout；run 视觉样式支持
+  shaping 环境决定；BuiltLayout 以 Fonts 实例、完整文本/run 样式/max_width
+  为键做线程局部 LRU 复用（B-594），布局只存 glyph 身份/位置而不存 atlas
+  UV；run 视觉样式支持
   bold、underline、strikethrough、overline（B-592），装饰只影响绘制，不改变
   布局、命中、选区或光标；`libliui_core_text_outline` / `Text::outline`
   可把布局后的字形轮廓替换写入 Path（B-593），只包含矢量 glyph，不含
@@ -365,8 +367,11 @@ Layer 不是“控件容器”，也不引入树形布局语义。需要保留�
   路径设置为 non-zero 填充规则；颜色字形、位图字形、装饰与阴影不在轮廓内，
   颜色/位图 glyph 返回 UNSUPPORTED。轮廓坐标与 draw 的段落 top-left 语义
   一致，仍由 Canvas 变换在 Path 绘制时施加；
-- 后续 BuiltLayout 缓存、富文本/更多装饰/遮罩必须复用同一 shaping 与字体
-  资源。
+- BuiltLayout 缓存已提供（B-594）：同一 Fonts 实例内按完整文本、run 样式、
+  max_width 与字体环境复用，跨 Painter/帧命中；当前 API 没有运行时字体回退
+  变更，未来若加入此类变更必须更换 Fonts 实例（获得新 ID）使缓存失效；
+  缓存不保存 atlas UV 或 GPU 资源；
+- 后续富文本/更多装饰/遮罩必须复用同一 shaping、字体资源与布局缓存语义。
 
 ## 8. Material：可扩展 GPU 绘制
 

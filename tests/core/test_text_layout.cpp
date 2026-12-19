@@ -89,6 +89,15 @@ int text_layout_failures() {
     check(layout.width > 0.0f && layout.height > 0.0f,
           "simple has extent");
     check(layout.line_count == 1, "simple is one line");
+    libliui_core_text_layout repeated{};
+    repeated.struct_size = sizeof(repeated);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, simple, 2, 400.0f, &repeated) == LIBLIUI_RESULT_OK,
+          "measure repeated simple layout");
+    check(repeated.width == layout.width &&
+              repeated.height == layout.height &&
+              repeated.line_count == layout.line_count,
+          "repeated layout resolves through the cache consistently");
 
     libliui_core_text_run decorated_run[] = {
         run("decorated text", decorated, 41),
@@ -104,6 +113,13 @@ int text_layout_failures() {
     libliui_core_text_run wrapped[] = {
         run("one two three four five six seven eight", body, 3),
     };
+    libliui_core_text_layout wrapped_wide{};
+    wrapped_wide.struct_size = sizeof(wrapped_wide);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, wrapped, 1, 400.0f, &wrapped_wide) ==
+              LIBLIUI_RESULT_OK &&
+              wrapped_wide.line_count == 1,
+          "measure same run at a wider width");
     libliui_core_text_layout wrapped_layout{};
     wrapped_layout.struct_size = sizeof(wrapped_layout);
     check(libliui_core_canvas_measure_text_runs(

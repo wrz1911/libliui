@@ -32,7 +32,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow；normal/add/multiply/screen + destination-over/out、source-atop、xor（B-591） | source-in/out、destination-in/atop、copy 等需清理源外目标的算子；重复 pattern 独立 transform；stop 插值仍按引擎预乘语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material | 无独立 layer tree；符合不引入布局/控件树的边界 |
 | Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 标志（B-590） | 重复图案已支持显式 tile 矩形 + Image wrap；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform、repeat-x/y |
-| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/underline/strikethrough/overline（B-592）；Text outline Path（B-593） | BuiltLayout 缓存、更多装饰/遮罩复用与逐字体装饰线表、颜色/位图字形轮廓 |
+| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/underline/strikethrough/overline（B-592）；Text outline Path（B-593）；BuiltLayout 缓存（B-594） | 更多装饰/遮罩复用与逐字体装饰线表、颜色/位图字形轮廓 |
 | Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | 无 ImGui 式任意用户 draw callback；以 Material/Layer 为受控扩展入口 |
 | World | Canvas 状态/对象与 Agency 投影 | 旧式立即 draw* 与 Agency 对象身份的自动关联尚未完成 |
 | 性能 | GPU fill mask、内容键缓存、LRU、微基准 | 真正新几何的掩码仍同步生成；缺真实窗口帧级基准 |
@@ -102,7 +102,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - 本轮未包含 per-corner 圆角、旋转椭圆参数或椭圆弧部分；可用
   `arc_to` 与 Canvas 变换组合，等真实需求再决定是否扩展签名。
 
-### P3：合成、图像与文字（图像 tile、第一批组合模式、文本装饰与文本轮廓已完成，B-590/B-591/B-592/B-593；其余待做）
+### P3：合成、图像与文字（图像 tile、第一批组合模式、文本装饰/轮廓与布局缓存已完成，B-590/B-591/B-592/B-593/B-594；其余待做）
 
 - Image Paint 已通过 `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`（C++
   `Paint::set_image_tile()`）支持 tile：忽略 image 矩形裁剪，按 Image 的
@@ -122,8 +122,11 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - Text 轮廓 Path 已新增（B-593）：`libliui_core_text_outline` / C++
   `Text::outline` 复用 layout/shaping/fonts，输出 non-zero 填充规则的矢量
   glyph 轮廓；颜色/位图字形返回 UNSUPPORTED，装饰/阴影不在轮廓内；
-- 尚未完成：Text 的 BuiltLayout 缓存、逐字体装饰线表、装饰颜色/厚度等扩展、
-  颜色/位图字形的轮廓替代路径；
+- Text 布局缓存已补（B-594）：`text_layout.cpp` 的 BuiltLayout 以 Fonts
+  实例 ID、完整文本、run 样式/装饰/tag、fallback 与 max_width 为键做线程
+  局部 16 项 LRU；跨 Painter/帧复用，布局不存 atlas UV；无公共 ABI 变化；
+- 尚未完成：逐字体装饰线表、装饰颜色/厚度等扩展、颜色/位图字形的轮廓替代
+  路径；
 - 旧式 draw* 与 World/Agency 对象身份的关联，必须在所有者声明的范围内做，
   不推断私有状态。
 
@@ -164,4 +167,13 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - [FreeType Outline Processing](https://freetype.org/freetype2/docs/reference/ft2-outline_processing.html)
   与 [FreeType Base Interface `FT_LOAD_NO_SCALE`](https://freetype.org/freetype2/docs/reference/ft2-base_interface.html#ft_load_no_scale)
   （B-593 使用 FT_Outline_Decompose 读取 unscaled 矢量轮廓，并把 y-up 字体
-  坐标映射到 path-local y-down；颜色/位图字形没有可用的矢量轮廓）。
+  坐标映射到 path-local y-down；颜色/位图字形没有可用的矢量轮廓）；
+- [Skia skparagraph：FontCollection 变化时重置字体解析缓存](https://chromium.googlesource.com/experimental/external/gob/skia/skia/+/b95e6a06b37a8e82833cf11720b997bdb8b26141)
+  （ParagraphCache 存的 shaped runs 依赖字体管理器/回退设置；B-594 因此把
+  Fonts 实例 ID 放进布局缓存键，而不是只按文本缓存）；
+- [OpenJDK JDK-8398570：PrismLayout 布局缓存失效](https://bugs.openjdk.org/browse/JDK-8398570)
+  （缓存只比较 font/text、遗漏 wrap width/direction 等键会返回错误布局；
+  B-594 的键包含 max_width、run 样式、装饰、tag、features、face、fallback）；
+- [ADR 0143：Text Layout Cache Boundary and Glyph Residency](https://raw.githubusercontent.com/Latias94/fret/535093be3fc6a14d58958270670e1aac3a955341/docs/adr/0143-text-layout-cache-boundary-and-glyph-residency.md)
+  （布局缓存保存 glyph 实例/位置与查询状态，不嵌入 atlas UV；B-594 的
+  BuiltLayout 只存 Shaped 身份/位置，atlas UV 在 draw 时解析）。

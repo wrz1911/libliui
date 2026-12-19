@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <new>
 #include <optional>
 #include <string>
@@ -473,6 +474,102 @@ BuiltLayout build_layout(libliui::ui::Painter &painter,
     return result;
 }
 
+template <typename T>
+void append_layout_key(std::string &key, const T &value) {
+    key.append(reinterpret_cast<const char *>(&value), sizeof(value));
+}
+
+void append_layout_style(std::string &key, const TextStyle &style) {
+    append_layout_key(key, style.size);
+    append_layout_key(key, style.color.r);
+    append_layout_key(key, style.color.g);
+    append_layout_key(key, style.color.b);
+    append_layout_key(key, style.color.a);
+    append_layout_key(key, style.features);
+    append_layout_key(key, style.silhouette);
+    append_layout_key(key, style.face);
+    append_layout_key(key, style.shadow_color.r);
+    append_layout_key(key, style.shadow_color.g);
+    append_layout_key(key, style.shadow_color.b);
+    append_layout_key(key, style.shadow_color.a);
+    append_layout_key(key, style.shadow_offset_x);
+    append_layout_key(key, style.shadow_offset_y);
+    append_layout_key(key, style.shadow_blur);
+}
+
+void append_layout_run_style(std::string &key, const RunStyle &style) {
+    append_layout_style(key, style.style);
+    append_layout_key(key, style.underline);
+    append_layout_key(key, style.strikethrough);
+    append_layout_key(key, style.overline);
+    append_layout_key(key, style.tag);
+}
+
+std::string make_layout_cache_key(
+    libliui::ui::Painter &painter, std::string_view text,
+    const std::vector<Span> &spans, float max_width,
+    const RunStyle &fallback) {
+    std::string key;
+    // Bump when layout semantics or the serialized key format change.
+    const std::uint32_t version = 1;
+    append_layout_key(key, version);
+    append_layout_key(key, painter.fonts().instance_id());
+    append_layout_key(key, max_width);
+    const std::uint64_t text_size = text.size();
+    append_layout_key(key, text_size);
+    if (!text.empty()) {
+        key.append(text.data(), text.size());
+    }
+    append_layout_run_style(key, fallback);
+    const std::uint64_t span_count = spans.size();
+    append_layout_key(key, span_count);
+    for (const Span &span : spans) {
+        append_layout_key(key, static_cast<std::uint64_t>(span.begin));
+        append_layout_key(key, static_cast<std::uint64_t>(span.end));
+        append_layout_run_style(key, span.style);
+    }
+    return key;
+}
+
+struct LayoutCacheEntry {
+    std::string key;
+    std::unique_ptr<BuiltLayout> layout;
+};
+
+// The returned reference is valid for the current API call; no text layout
+// function performs a nested lookup that could evict it.
+const BuiltLayout &cached_layout(libliui::ui::Painter &painter,
+                                 std::string_view text,
+                                 const std::vector<Span> &spans,
+                                 float max_width,
+                                 const RunStyle &fallback) {
+    constexpr std::size_t kLayoutCacheLimit = 16;
+    thread_local std::vector<LayoutCacheEntry> cache;
+    std::string key = make_layout_cache_key(
+        painter, text, spans, max_width, fallback);
+    for (std::size_t index = 0; index < cache.size(); ++index) {
+        if (cache[index].key != key) {
+            continue;
+        }
+        const BuiltLayout *result = cache[index].layout.get();
+        if (index + 1 < cache.size()) {
+            LayoutCacheEntry entry = std::move(cache[index]);
+            cache.erase(cache.begin() +
+                        static_cast<std::ptrdiff_t>(index));
+            cache.push_back(std::move(entry));
+        }
+        return *result;
+    }
+    auto layout = std::make_unique<BuiltLayout>(
+        build_layout(painter, text, spans, max_width, fallback));
+    const BuiltLayout *result = layout.get();
+    if (cache.size() >= kLayoutCacheLimit) {
+        cache.erase(cache.begin());
+    }
+    cache.push_back(LayoutCacheEntry{std::move(key), std::move(layout)});
+    return *result;
+}
+
 std::vector<std::size_t> group_grapheme_boundaries(
     std::string_view text, std::size_t begin, std::size_t end) {
     std::vector<std::size_t> boundaries;
@@ -899,7 +996,7 @@ libliui_result outline_text_runs(libliui_core_canvas *canvas, float x, float y,
         if (!parse_runs(runs, run_count, parsed)) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
-        const BuiltLayout layout = build_layout(
+        const BuiltLayout &layout = cached_layout(
             *canvas->painter, parsed.text, parsed.spans, max_width,
             parsed.fallback);
         libliui::geom::Path outline;
@@ -931,7 +1028,7 @@ libliui_core_canvas_measure_text_runs(libliui_core_canvas *canvas,
         if (!parse_runs(runs, run_count, parsed)) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
-        const BuiltLayout layout = build_layout(
+        const BuiltLayout &layout = cached_layout(
             *canvas->painter, parsed.text, parsed.spans, max_width,
             parsed.fallback);
         if (!write_layout(layout, out_layout)) {
@@ -958,7 +1055,7 @@ libliui_core_canvas_draw_text_runs(libliui_core_canvas *canvas, float x,
         if (!parse_runs(runs, run_count, parsed)) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
-        BuiltLayout layout = build_layout(
+        const BuiltLayout &layout = cached_layout(
             *canvas->painter, parsed.text, parsed.spans, max_width,
             parsed.fallback);
         for (const Line &line : layout.lines) {
@@ -1060,7 +1157,7 @@ libliui_core_canvas_hit_test_text_runs(libliui_core_canvas *canvas,
         if (!parse_runs(runs, run_count, parsed)) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
-        const BuiltLayout layout = build_layout(
+        const BuiltLayout &layout = cached_layout(
             *canvas->painter, parsed.text, parsed.spans, max_width,
             parsed.fallback);
         *out_hit = false;
@@ -1142,7 +1239,7 @@ libliui_core_canvas_text_runs_position(libliui_core_canvas *canvas,
         if (!parse_runs(runs, run_count, parsed)) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
-        const BuiltLayout layout = build_layout(
+        const BuiltLayout &layout = cached_layout(
             *canvas->painter, parsed.text, parsed.spans, max_width,
             parsed.fallback);
         *out_hit = false;
@@ -1204,7 +1301,7 @@ libliui_core_canvas_text_runs_selection(
             start_byte > end_byte || end_byte > parsed.text.size()) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
-        const BuiltLayout layout = build_layout(
+        const BuiltLayout &layout = cached_layout(
             *canvas->painter, parsed.text, parsed.spans, max_width,
             parsed.fallback);
         const std::string_view text = parsed.text;
@@ -1253,7 +1350,7 @@ libliui_core_canvas_text_runs_caret(
         if (!parse_runs(runs, run_count, parsed)) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
-        const BuiltLayout layout = build_layout(
+        const BuiltLayout &layout = cached_layout(
             *canvas->painter, parsed.text, parsed.spans, max_width,
             parsed.fallback);
         if (layout.lines.empty()) {

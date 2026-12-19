@@ -169,3 +169,18 @@ fill.cpu_fallback_512                iterations=32       1.233 ms/iter
 缓存键和淘汰顺序改变后，真正的新路径成本仍是主要成本；重建相同几何的
 Path 从原先的首次生成路径变成微秒级命中。基准不覆盖真实窗口帧和合成器
 调度，不作为 CI 阈值。
+
+## 文本 BuiltLayout 缓存（B-594，未纳入自动基准）
+
+`text_layout.cpp` 内部按 Fonts 实例 ID、完整文本、run 样式/装饰/tag、
+fallback 与 max_width 缓存 BuiltLayout（线程局部 16 项 LRU）；窗口每帧
+重建 Painter 仍能复用，布局只保存 glyph 身份/位置，不保存 atlas UV。
+该改动不改变公共 ABI。当前没有独立文本布局基准，正确性由
+`core.cpp_application`（同一 run 命中、宽度变化不误命中）、
+`core.canvas_core_offscreen` 与 `core.canvas_wayland` 覆盖；真实窗口帧
+基准仍列在 Canvas P4 待办中。
+
+2026-12-19 本机 Debug 构建的一次临时 `text_context` 探针（240 段重复
+文本、2000 次测量；改变 tag 强制未命中）：同键命中约 18.8 µs/iter，强制
+未命中约 4.9 ms/iter。该探针未提交，仅用于确认缓存路径确实生效，不是 CI
+阈值或正式基线。

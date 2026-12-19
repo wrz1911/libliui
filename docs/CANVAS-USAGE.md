@@ -279,6 +279,16 @@ if (text) {
   颜色字形或位图字形返回 `LIBLIUI_RESULT_UNSUPPORTED`；
 - 成功时替换 `out_path` 的几何，失败时 `out_path` 保持不变。
 
+### 4.7 文本布局缓存
+
+同一 `Fonts` 实例内，`measure`/`draw`/`hit_test`/`position`/selection/caret
+与 outline 共享内部 BuiltLayout 线程局部 LRU 缓存（上限 16 项）。缓存键包含
+完整文本、全部 run 样式（含颜色/装饰/tag/features/face/fallback）和
+`max_width`，因此不同宽度、样式或文本不会命中同一布局；缓存只存 glyph
+身份与位置，不保存 atlas UV 或 GPU 资源。窗口每帧会新建 Painter，但仍会
+命中同一 Fonts 的布局缓存；改变文本、样式或宽度会重新布局。当前没有
+运行时修改字体回退的公共 API；若未来加入，必须更换 Fonts 实例或使缓存失效。
+
 ## 5. Paint flags
 
 C++ `Paint` 用类型化字段和 setter 表达 blend/filter：

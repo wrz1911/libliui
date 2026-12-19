@@ -61,6 +61,9 @@ namespace libliui::text {
 
         // Resolves the family's fallback chains for each weight with fontconfig, then shuts fontconfig down.
         explicit Fonts(const FontSpec &spec = {});
+        std::uint64_t instance_id() const {
+            return instance_id_;
+        }
         ~Fonts();
         Fonts(const Fonts &) = delete;
         Fonts &operator=(const Fonts &) = delete;
@@ -86,8 +89,10 @@ namespace libliui::text {
         void open(Face &f);
         void close(Face &f);
         FT_Library ft_ = nullptr;
+        static std::uint64_t next_instance_id();
         StringHashMap<MappedFile> mappings_;
         std::vector<Face> faces_;                           // every face once; stable indices for shaper/atlas caches
+        std::uint64_t instance_id_ = next_instance_id();
         std::array<std::vector<uint16_t>, weights> chains_; // full fallback order per weight
         std::array<int, weights> latin_{-1, -1, -1}, cjk_{-1, -1, -1}, numeric_{-1, -1, -1}, mono_{-1, -1, -1}, lyrics_{-1, -1, -1};
         int color_ = -1; // the colour emoji face

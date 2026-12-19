@@ -3641,3 +3641,18 @@ ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|co
   C++ `Text::outline` 在 `core.canvas_wayland` 中覆盖；
 - 公共头数量仍 124、共享 target 32；`core.abi_symbols` 新增该符号，
   `core.abi_headers` 快照更新。
+
+
+## 164. 文本 BuiltLayout 缓存（B-594，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.cpp_application|core\.canvas_core_offscreen|core\.canvas_wayland|core\.abi_symbols|core\.abi_headers|core\.abi_inventory)$' --output-on-failure
+```
+
+- 同一 run 连续测量走缓存命中路径并得到一致的 width/height/line_count；
+- 同一 run 改变 `max_width` 会得到重新换行的结果（验证宽度在缓存键内）；
+- `core.canvas_wayland` 的窗口帧每帧重建 Painter，仍能覆盖缓存开启后的
+  绘制正确性；`core.canvas_core_offscreen` 覆盖 Text outline/装饰与缓存的
+  组合；
+- 无新增公共 C 头/符号，`core.abi_symbols`/`core.abi_headers` 与
+  `core.abi_inventory` 保持不变。
