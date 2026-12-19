@@ -492,6 +492,20 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
 `libliui_core_window_capture_next` 的帧编码后交给 provider。无头实例只有在
 应用提供离屏渲染器时才支持此方法。
 
+### 桌面来源（规划；方向已确认）
+
+桌面捕获和桌面输入不另立一套 Agent 协议，也不新增独立的 desktop
+capability/session。它们复用 LAP 的 `observe`/`input` 能力：桌面观察是
+observe 的并行来源，桌面输入是 input 的并行来源，与当前应用 World 来源
+同级；不能把桌面来源做成只有特定宿主才能访问的旁路。具体的 source 选择
+参数与返回形状在 PipeWire/EIS 数据面接入时按 LAP 兼容扩展。
+
+两道授权门槛必须同时成立：Agency grant 允许 `observe`/`input`，且用户
+通过 portal 显式授予本次桌面 source 的捕获/输入权限。portal 授权只作用于
+本次桌面 source，不自动扩大为 World 权限或持久后台权限。`libliui_desktop`
+是低层实现 backend；Agent 侧的协议入口仍由 Agency 持有。当前数据面尚未
+接入，桌面状态只暴露授权，`data_plane` 仍为 `unavailable`。
+
 ### `session.close`
 
 关闭 Session。应用应撤销该 Session 的授权、清除其订阅，不改变其他 Session

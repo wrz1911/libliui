@@ -25,11 +25,19 @@ header libliui/tray/tray.h
     field menu_userdata : void * @byte=56
     field items : const libliui_tray_menu_item * @byte=64
     field item_count : uint32_t @byte=72
+  struct libliui_tray_pixmap size=24 align=8
+    field struct_size : uint32_t @byte=0
+    field width : uint32_t @byte=4
+    field height : uint32_t @byte=8
+    field data : const uint8_t * @byte=16
   typedef libliui_tray = struct libliui_tray
   typedef libliui_tray_activate_fn = void (*)(void *)
   typedef libliui_tray_menu_flag = enum libliui_tray_menu_flag
   typedef libliui_tray_menu_fn = void (*)(void *, uint32_t)
   typedef libliui_tray_menu_item = struct libliui_tray_menu_item
   typedef libliui_tray_options = struct libliui_tray_options
+  typedef libliui_tray_pixmap = struct libliui_tray_pixmap
   function libliui_tray_create : libliui_result (const libliui_tray_options *, libliui_tray **)
   function libliui_tray_destroy : void (libliui_tray *)
+  function libliui_tray_set_icon_pixmaps : libliui_result (libliui_tray *, const libliui_tray_pixmap *, uint32_t)
+  function libliui_tray_set_menu : libliui_result (libliui_tray *, const libliui_tray_menu_item *, uint32_t)

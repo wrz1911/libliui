@@ -37,15 +37,19 @@ GLib 事件循环带进可选模块。
   启动内部 D-Bus worker；没有 watcher 时返回
   `LIBLIUI_RESULT_UNSUPPORTED`，宿主应回退到普通关闭行为；
 - `libliui_tray_destroy(tray)`：注销并等待 worker 结束；
-- 选项提供 `id`、`title`、`icon_name`、`activate` 和静态菜单项
+- 选项提供 `id`、`title`、`icon_name`、`activate` 和菜单项
   （`id`/`label`/`flags`）；
+- `libliui_tray_set_menu` 在运行期替换菜单项并发出 DBusMenu
+  `LayoutUpdated`；`libliui_tray_set_icon_pixmaps` 用 ARGB32 网络字节序
+  像素替换 SNI `IconPixmap` 并发出 `NewIcon`；
 - `activate`（左键点击）与 `menu`（菜单项点击）回调从 tray worker 线程触发，
-  宿主负责转发到自己的 UI 线程；回调里不能调用 `libliui_tray_destroy`。
+  宿主负责转发到自己的 UI 线程；回调里不能调用 `libliui_tray_destroy`，
+  也不能从回调里调用动态更新函数。
 
 DBusMenu 内部节点 ID 从 1 开始，根节点 ID 为 0；宿主 `id` 字段只用于回调，
 由宿主自行定义。`GetLayout`、`GetGroupProperties`、`Event`、`EventGroup`、
-`AboutToShow(Group)`、`GetProperty` 已实现。菜单目前是静态快照，修改菜单
-需要重建 tray；动态更新留到后续。
+`AboutToShow(Group)`、`GetProperty` 已实现。动态菜单更新由 worker 应用；
+测试覆盖 `LayoutUpdated`、新菜单项以及动态 `NewIcon`/`IconPixmap`。
 
 ## 3. 景的关闭、恢复与退出
 
@@ -53,7 +57,8 @@ DBusMenu 内部节点 ID 从 1 开始，根节点 ID 为 0；宿主 `id` 字段�
 2. 标题栏关闭请求进入 `handle_window_close()`：
    - 有 tray：隐藏到托盘，不结束进程；
    - 没有 tray（例如没有 StatusNotifierWatcher）：保持原来的关闭退出行为；
-3. tray 左键或菜单“显示窗口”请求恢复；菜单“退出”请求 shutdown；
+3. tray 左键请求恢复；菜单项按当前窗口状态显示“显示窗口”或“隐藏到托盘”
+   并切换窗口，菜单项“退出”请求 shutdown；
 4. 恢复窗口调用 `libliui_core_window_request_activation`；当前实现在景上
    验证了 KWin 的“最小化 → 激活恢复”路径。
 
@@ -108,8 +113,7 @@ Wayland 的 xdg-shell 不暴露“被合成器取消最小化但没有激活”�
 
 ## 5. 后续
 
-- 托盘图标改为应用品牌图标（当前用通用图标名作为占位）；
-- 动态菜单、数字/开关菜单属性、watcher 重启后的重新注册；
+- 数字/开关菜单属性、watcher 重启后的重新注册；
 - 如果确实需要任务栏完全消失，再评估“窗口重建”模式，默认保留最小化语义；
 - 真实 KDE/Plasma 托盘菜单与通知的交互测试。
 

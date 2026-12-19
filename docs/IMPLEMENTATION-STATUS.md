@@ -327,6 +327,14 @@
   目录选择、Git 备份、btrfs 快照/删除确认、恢复、状态备份均走 World
   action；审批弹窗增加 `jing.approval.allow`/`jing.approval.deny` 两个可
   invoke 的按钮节点，保留原有 dialog actions 与 Enter/Esc；
+- 桌面/协议归属（B-493）：桌面捕获/输入已确定并入 Agency 的
+  `observe`/`input` 并行来源，不另设 desktop capability/session；
+  `libliui_desktop` 保留为低层实现 backend；Agency grant 与 portal 授权
+  仍各自独立；
+- 托盘体验（B-494）：景托盘使用内建 64/32/22 像素图标（IconName
+  `libliui-jing`，SNI `IconPixmap` 非空）；菜单随窗口可见性动态切换
+  “隐藏到托盘/显示窗口”；`libliui_tray_set_menu`（LayoutUpdated）与
+  `libliui_tray_set_icon_pixmaps`（NewIcon）已追加；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

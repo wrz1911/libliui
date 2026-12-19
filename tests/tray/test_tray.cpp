@@ -8,14 +8,19 @@
 namespace {
 
 std::atomic<int> activated{0};
-std::atomic<std::uint32_t> menu_item{0};
+std::atomic<std::uint32_t> first_menu_item{0};
+std::atomic<std::uint32_t> second_menu_item{0};
 
 void LIBLIUI_CALL on_activate(void *) {
     activated.fetch_add(1);
 }
 
 void LIBLIUI_CALL on_menu(void *, std::uint32_t item_id) {
-    menu_item.store(item_id);
+    if (first_menu_item.load() == 0) {
+        first_menu_item.store(item_id);
+    } else {
+        second_menu_item.store(item_id);
+    }
 }
 
 } // namespace
@@ -49,15 +54,43 @@ int main() {
         return 1;
     }
     for (int attempt = 0; attempt < 200; ++attempt) {
-        if (activated.load() > 0 && menu_item.load() != 0) {
+        if (activated.load() > 0 && first_menu_item.load() != 0) {
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     const int activations = activated.load();
-    const std::uint32_t item = menu_item.load();
+    const std::uint32_t first = first_menu_item.load();
+    if (activations == 0 || first != 11) {
+        libliui_tray_destroy(tray);
+        std::printf("activations=%d first_menu=%u\n", activations,
+                    static_cast<unsigned>(first));
+        return 1;
+    }
+    libliui_tray_menu_item updated[2]{};
+    for (libliui_tray_menu_item &item : updated) {
+        item.struct_size = sizeof(item);
+        item.flags = LIBLIUI_TRAY_MENU_ENABLED;
+    }
+    updated[0].id = 11;
+    updated[0].label = "隐藏窗口";
+    updated[1].id = 33;
+    updated[1].label = "新菜单项";
+    if (libliui_tray_set_menu(tray, updated, 2) != LIBLIUI_RESULT_OK) {
+        libliui_tray_destroy(tray);
+        std::printf("libliui_tray_set_menu failed\n");
+        return 1;
+    }
+    for (int attempt = 0; attempt < 200; ++attempt) {
+        if (second_menu_item.load() != 0) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    const std::uint32_t second = second_menu_item.load();
     libliui_tray_destroy(tray);
-    std::printf("activations=%d menu_item=%u\n", activations,
-                static_cast<unsigned>(item));
-    return activations > 0 && item == 11 ? 0 : 1;
+    std::printf("activations=%d first_menu=%u second_menu=%u\n",
+                activations, static_cast<unsigned>(first),
+                static_cast<unsigned>(second));
+    return second == 33 ? 0 : 1;
 }

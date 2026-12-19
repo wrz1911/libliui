@@ -844,6 +844,102 @@ std::string compact_token_count(std::uint64_t value) {
     return buffer;
 }
 
+std::vector<std::uint8_t> make_jing_tray_icon(std::uint32_t size) {
+    std::vector<std::uint8_t> output(
+        static_cast<std::size_t>(size) * size * 4u, 0u);
+    if (size == 0) {
+        return output;
+    }
+    const auto inside_rounded = [](double x, double y, double left,
+                                   double top, double right,
+                                   double bottom, double radius) {
+        if (x < left || x > right || y < top || y > bottom) {
+            return false;
+        }
+        const double cx =
+            std::clamp(x, left + radius, right - radius);
+        const double cy =
+            std::clamp(y, top + radius, bottom - radius);
+        const double dx = x - cx;
+        const double dy = y - cy;
+        return dx * dx + dy * dy <= radius * radius;
+    };
+    const auto sample_color = [&](double x, double y) {
+        std::array<std::uint8_t, 4> color{0, 0, 0, 0};
+        if (!inside_rounded(x, y, 2.0, 2.0, 62.0, 62.0, 14.0)) {
+            return color;
+        }
+        color = {28, 42, 58, 255};
+        if (!inside_rounded(x, y, 5.0, 5.0, 59.0, 59.0, 11.0)) {
+            color = {54, 75, 96, 255};
+        }
+        const double sun_dx = x - 45.0;
+        const double sun_dy = y - 19.0;
+        if (sun_dx * sun_dx + sun_dy * sun_dy <= 8.8 * 8.8) {
+            color = {244, 187, 79, 255};
+        }
+        if (y >= 30.0 && y <= 55.0) {
+            const double t = (y - 30.0) / 25.0;
+            const double half = 19.0 * t;
+            if (std::abs(x - 25.0) <= half) {
+                color = {111, 132, 151, 255};
+            }
+        }
+        if (y >= 35.0 && y <= 55.0) {
+            const double t = (y - 35.0) / 20.0;
+            const double half = 18.0 * t;
+            if (std::abs(x - 43.0) <= half) {
+                color = {217, 231, 243, 255};
+            }
+        }
+        return color;
+    };
+    constexpr int samples = 4;
+    const double unit = 64.0 / static_cast<double>(size);
+    for (std::uint32_t y = 0; y < size; ++y) {
+        for (std::uint32_t x = 0; x < size; ++x) {
+            double red = 0.0;
+            double green = 0.0;
+            double blue = 0.0;
+            double alpha = 0.0;
+            for (int sy = 0; sy < samples; ++sy) {
+                for (int sx = 0; sx < samples; ++sx) {
+                    const double px =
+                        (static_cast<double>(x) +
+                         (static_cast<double>(sx) + 0.5) / samples) *
+                        unit;
+                    const double py =
+                        (static_cast<double>(y) +
+                         (static_cast<double>(sy) + 0.5) / samples) *
+                        unit;
+                    const auto color = sample_color(px, py);
+                    const double a = color[3] / 255.0;
+                    red += color[0] * a;
+                    green += color[1] * a;
+                    blue += color[2] * a;
+                    alpha += a;
+                }
+            }
+            if (alpha <= 0.0) {
+                continue;
+            }
+            const double total = samples * samples;
+            const double out_alpha = alpha / total;
+            const auto byte = [](double value) {
+                return static_cast<std::uint8_t>(
+                    std::clamp(std::lround(value), 0L, 255L));
+            };
+            const std::size_t offset =
+                (static_cast<std::size_t>(y) * size + x) * 4u;
+            output[offset] = byte(out_alpha * 255.0);
+            output[offset + 1] = byte(red / alpha);
+            output[offset + 2] = byte(green / alpha);
+            output[offset + 3] = byte(blue / alpha);
+        }
+    }
+    return output;
+}
+
 std::string base64_encode_main(std::string_view input) {
     static constexpr char alphabet[] =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -2409,8 +2505,11 @@ public:
     void notify_window_focus(bool focused) {
         window_active_.store(focused && !window_minimized_.load());
         if (focused) {
-            window_minimized_.store(false);
+            const bool was_minimized = window_minimized_.exchange(false);
             agent_hidden_window_.store(false);
+            if (was_minimized) {
+                update_tray_menu();
+            }
         }
         request_frame();
     }
@@ -2421,8 +2520,11 @@ public:
         window_active_.store(state.activated &&
                              !window_minimized_.load());
         if (state.activated) {
-            window_minimized_.store(false);
+            const bool was_minimized = window_minimized_.exchange(false);
             agent_hidden_window_.store(false);
+            if (was_minimized) {
+                update_tray_menu();
+            }
         }
         request_frame();
     }
@@ -4177,12 +4279,51 @@ public:
             return;
         }
         if (item_id == tray_show_item_id) {
-            app->tray_restore_requested_.store(true);
+            app->tray_toggle_requested_.store(true);
             app->wake_ui();
         } else if (item_id == tray_exit_item_id) {
             app->tray_exit_requested_.store(true);
             app->wake_ui();
         }
+    }
+
+    void update_tray_menu() {
+        if (tray_ == nullptr) {
+            return;
+        }
+        libliui_tray_menu_item items[2]{};
+        for (libliui_tray_menu_item &item : items) {
+            item.struct_size = sizeof(item);
+        }
+        items[0].id = tray_show_item_id;
+        items[0].label =
+            window_minimized_.load() ? "显示窗口" : "隐藏到托盘";
+        items[0].flags = LIBLIUI_TRAY_MENU_ENABLED;
+        items[1].id = tray_exit_item_id;
+        items[1].label = "退出";
+        items[1].flags = LIBLIUI_TRAY_MENU_ENABLED;
+        (void)libliui_tray_set_menu(tray_, items, 2);
+    }
+
+    void update_tray_icon() {
+        if (tray_ == nullptr) {
+            return;
+        }
+        const std::array<std::uint32_t, 3> sizes = {64u, 32u, 22u};
+        std::array<std::vector<std::uint8_t>, 3> images{};
+        std::array<libliui_tray_pixmap, 3> pixmaps{};
+        for (std::size_t index = 0; index < sizes.size(); ++index) {
+            images[index] = make_jing_tray_icon(sizes[index]);
+            pixmaps[index].struct_size =
+                static_cast<std::uint32_t>(sizeof(
+                    libliui_tray_pixmap));
+            pixmaps[index].width = sizes[index];
+            pixmaps[index].height = sizes[index];
+            pixmaps[index].data = images[index].data();
+        }
+        (void)libliui_tray_set_icon_pixmaps(
+            tray_, pixmaps.data(),
+            static_cast<std::uint32_t>(pixmaps.size()));
     }
 
     void initialize_tray() {
@@ -4194,7 +4335,7 @@ public:
             item.struct_size = sizeof(item);
         }
         items[0].id = tray_show_item_id;
-        items[0].label = "显示窗口";
+        items[0].label = "隐藏到托盘";
         items[0].flags = LIBLIUI_TRAY_MENU_ENABLED;
         items[1].id = tray_exit_item_id;
         items[1].label = "退出";
@@ -4204,7 +4345,7 @@ public:
         options.struct_size = sizeof(options);
         options.id = "libliui-jing";
         options.title = "景";
-        options.icon_name = "application-x-executable";
+        options.icon_name = "libliui-jing";
         options.activate = &App::tray_activate_callback;
         options.activate_userdata = this;
         options.menu = &App::tray_menu_callback;
@@ -4217,6 +4358,8 @@ public:
             tray != nullptr) {
             tray_ = tray;
             tray_available_.store(true);
+            update_tray_icon();
+            update_tray_menu();
         }
     }
 
@@ -4238,6 +4381,7 @@ public:
         (void)window->minimize();
         window_minimized_.store(true);
         window_active_.store(false);
+        update_tray_menu();
         if (by_agent) {
             agent_hidden_window_.store(true);
         }
@@ -4252,6 +4396,7 @@ public:
         (void)window->request_activation();
         window_minimized_.store(false);
         agent_hidden_window_.store(false);
+        update_tray_menu();
         status = "待命";
         request_frame();
     }
@@ -11788,6 +11933,13 @@ private:
         if (tray_restore_requested_.exchange(false)) {
             restore_window_from_tray();
         }
+        if (tray_toggle_requested_.exchange(false)) {
+            if (window_minimized_.load()) {
+                restore_window_from_tray();
+            } else {
+                hide_window_to_tray(false);
+            }
+        }
         process_agent_window_action();
         sync_desktop_control_state();
         std::optional<PathPickerResult> picked_directory;
@@ -12449,6 +12601,7 @@ private:
     std::atomic<bool> window_active_{false};
     std::atomic<bool> agent_hidden_window_{false};
     std::atomic<bool> tray_restore_requested_{false};
+    std::atomic<bool> tray_toggle_requested_{false};
     std::atomic<bool> tray_exit_requested_{false};
     std::atomic<int> window_action_request_{
         static_cast<int>(AgentWindowAction::none)};

@@ -95,6 +95,26 @@ def window_node(nodes):
     )
 
 
+def tray_menu_labels(connection, service: str) -> list[str]:
+    reply = connection.call_sync(
+        service, "/Menu", "com.canonical.dbusmenu", "GetLayout",
+        GLib.Variant("(iias)", (0, 1, [])), None,
+        Gio.DBusCallFlags.NONE, 2000, None,
+    )
+    layout = reply.unpack()[1]
+    return [child[1].get("label") for child in layout[2]]
+
+
+def tray_sni_properties(connection, service: str) -> dict:
+    reply = connection.call_sync(
+        service, "/StatusNotifierItem",
+        "org.freedesktop.DBus.Properties", "GetAll",
+        GLib.Variant("(s)", ("org.kde.StatusNotifierItem",)),
+        None, Gio.DBusCallFlags.NONE, 2000, None,
+    )
+    return reply.unpack()[0]
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_jing_desktop.py <jing>", file=sys.stderr)
@@ -327,6 +347,32 @@ def main() -> int:
                     is False,
                     time.monotonic() + 8,
                 )
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline and not notifier_items:
+                    time.sleep(0.05)
+                if not notifier_items:
+                    raise RuntimeError("Jing did not register a tray item")
+                service = notifier_items[-1].split("/")[0]
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    properties = tray_sni_properties(connection, service)
+                    if (
+                        properties.get("IconName") == "libliui-jing"
+                        and properties.get("IconPixmap")
+                    ):
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise RuntimeError(
+                        "tray icon was not published as pixmap"
+                    )
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    if "显示窗口" in tray_menu_labels(connection, service):
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise RuntimeError("tray menu did not switch to 显示窗口")
                 agent.call(
                     "act",
                     {"node": "jing.window", "action": "restore_from_tray"},
@@ -341,6 +387,13 @@ def main() -> int:
                     is True,
                     time.monotonic() + 8,
                 )
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    if "隐藏到托盘" in tray_menu_labels(connection, service):
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise RuntimeError("tray menu did not switch to 隐藏到托盘")
                 agent.call(
                     "act",
                     {"node": "jing.desktop_control", "action": "invoke"},

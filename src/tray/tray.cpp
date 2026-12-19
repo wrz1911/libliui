@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <string>
 #include <thread>
@@ -23,6 +24,12 @@ struct TrayMenuItem {
     std::uint32_t flags = 0;
 };
 
+struct TrayPixmap {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::vector<std::uint8_t> data;
+};
+
 std::atomic<std::uint64_t> next_tray_number{1};
 
 std::string copy_string(const char *value, std::string fallback = {}) {
@@ -30,6 +37,77 @@ std::string copy_string(const char *value, std::string fallback = {}) {
         return fallback;
     }
     return value;
+}
+
+libliui_result copy_menu_items(const libliui_tray_menu_item *items,
+                               std::uint32_t item_count,
+                               std::vector<TrayMenuItem> &out) {
+    out.clear();
+    if (item_count > 0 && items == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        out.reserve(item_count);
+        for (std::uint32_t index = 0; index < item_count; ++index) {
+            const libliui_tray_menu_item &source = items[index];
+            if (source.struct_size < sizeof(libliui_tray_menu_item)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            if ((source.flags & LIBLIUI_TRAY_MENU_SEPARATOR) == 0 &&
+                (source.label == nullptr || source.label[0] == '\0')) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            TrayMenuItem item;
+            item.id = source.id;
+            item.label = copy_string(source.label);
+            item.flags = source.flags;
+            out.push_back(std::move(item));
+        }
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result copy_icon_pixmaps(const libliui_tray_pixmap *pixmaps,
+                                 std::uint32_t pixmap_count,
+                                 std::vector<TrayPixmap> &out) {
+    out.clear();
+    if (pixmap_count > 16 ||
+        (pixmap_count > 0 && pixmaps == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        out.reserve(pixmap_count);
+        for (std::uint32_t index = 0; index < pixmap_count; ++index) {
+            const libliui_tray_pixmap &source = pixmaps[index];
+            if (source.struct_size < sizeof(libliui_tray_pixmap) ||
+                source.width == 0 || source.height == 0 ||
+                source.width > 4096 || source.height > 4096 ||
+                source.data == nullptr) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const std::uint64_t bytes =
+                static_cast<std::uint64_t>(source.width) *
+                static_cast<std::uint64_t>(source.height) * 4u;
+            if (bytes > 64u * 1024u * 1024u) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            TrayPixmap pixmap;
+            pixmap.width = source.width;
+            pixmap.height = source.height;
+            pixmap.data.assign(source.data,
+                               source.data + static_cast<std::size_t>(bytes));
+            out.push_back(std::move(pixmap));
+        }
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+    return LIBLIUI_RESULT_OK;
 }
 
 std::uint32_t menu_id_for_index(std::size_t index) {
@@ -52,12 +130,35 @@ int append_empty_string_array(sd_bus_message *message) {
     return close_array(message);
 }
 
-int append_empty_icon_array(sd_bus_message *message) {
-    int result = open_array(message, "(iiay)");
+int append_icon_pixmaps(sd_bus_message *message,
+                        const std::vector<TrayPixmap> &pixmaps) {
+    int result = sd_bus_message_open_container(
+        message, 'a', "(iiay)");
     if (result < 0) {
         return result;
     }
-    return close_array(message);
+    for (const TrayPixmap &pixmap : pixmaps) {
+        result = sd_bus_message_open_container(
+            message, 'r', "iiay");
+        if (result < 0) {
+            return result;
+        }
+        result = sd_bus_message_append(
+            message, "ii", static_cast<int>(pixmap.width),
+            static_cast<int>(pixmap.height));
+        if (result >= 0) {
+            result = sd_bus_message_append_array(
+                message, 'y', pixmap.data.data(),
+                pixmap.data.size());
+        }
+        if (result >= 0) {
+            result = sd_bus_message_close_container(message);
+        }
+        if (result < 0) {
+            return result;
+        }
+    }
+    return sd_bus_message_close_container(message);
 }
 
 int append_string_variant(sd_bus_message *message, const char *key,
@@ -181,6 +282,14 @@ struct libliui_tray {
     sd_bus *bus = nullptr;
     std::thread worker;
     std::atomic<bool> closing{false};
+    std::mutex menu_mutex;
+    std::vector<TrayMenuItem> pending_items;
+    bool menu_update_pending = false;
+    std::uint32_t menu_revision = 1;
+    std::mutex icon_mutex;
+    std::vector<TrayPixmap> pixmaps;
+    std::vector<TrayPixmap> pending_pixmaps;
+    bool icon_update_pending = false;
 
     const TrayMenuItem *find_menu_item(std::uint32_t item_id) const {
         if (item_id == 0 || item_id > items.size()) {
@@ -189,12 +298,49 @@ struct libliui_tray {
         return &items[item_id - 1];
     }
 
+    void apply_pending_menu() {
+        std::vector<TrayMenuItem> next;
+        {
+            std::lock_guard lock(menu_mutex);
+            if (!menu_update_pending) {
+                return;
+            }
+            next = std::move(pending_items);
+            pending_items.clear();
+            menu_update_pending = false;
+        }
+        items = std::move(next);
+        ++menu_revision;
+        (void)sd_bus_emit_signal(
+            bus, "/Menu", "com.canonical.dbusmenu", "LayoutUpdated", "ui",
+            menu_revision, 0);
+    }
+
+    void apply_pending_icon() {
+        std::vector<TrayPixmap> next;
+        {
+            std::lock_guard lock(icon_mutex);
+            if (!icon_update_pending) {
+                return;
+            }
+            next = std::move(pending_pixmaps);
+            pending_pixmaps.clear();
+            icon_update_pending = false;
+        }
+        pixmaps = std::move(next);
+        (void)sd_bus_emit_signal(
+            bus, "/StatusNotifierItem", "org.kde.StatusNotifierItem",
+            "NewIcon", "");
+    }
+
     void run() {
         while (!closing.load()) {
             int result = sd_bus_process(bus, nullptr);
             if (result < 0) {
                 break;
             }
+            apply_pending_menu();
+            apply_pending_icon();
             if (result > 0) {
                 continue;
             }
@@ -252,8 +398,9 @@ int get_icon_theme_path(sd_bus *, const char *, const char *, const char *,
 }
 
 int get_icon_pixmap(sd_bus *, const char *, const char *, const char *,
-                    sd_bus_message *reply, void *, sd_bus_error *) {
-    return append_empty_icon_array(reply);
+                    sd_bus_message *reply, void *userdata, sd_bus_error *) {
+    auto *tray = static_cast<libliui_tray *>(userdata);
+    return append_icon_pixmaps(reply, tray->pixmaps);
 }
 
 int sni_activate(sd_bus_message *message, void *userdata,
@@ -427,7 +574,7 @@ int menu_get_layout(sd_bus_message *message, void *userdata,
     if (result < 0) {
         return result;
     }
-    result = sd_bus_message_append(reply, "u", 1u);
+    result = sd_bus_message_append(reply, "u", tray->menu_revision);
     if (result >= 0) {
         if (parent_id == 0) {
             result = append_root_layout(reply, tray, depth);
@@ -762,6 +909,7 @@ const sd_bus_vtable sni_vtable[] = {
                   SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("Scroll", "ib", "", sni_scroll,
                   SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_SIGNAL("NewIcon", "", 0),
     SD_BUS_VTABLE_END,
 };
 
@@ -784,6 +932,7 @@ const sd_bus_vtable menu_vtable[] = {
                   SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("AboutToShowGroup", "ai", "aiai",
                   menu_about_to_show_group, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_SIGNAL("LayoutUpdated", "ui", 0),
     SD_BUS_VTABLE_END,
 };
 
@@ -832,23 +981,10 @@ libliui_tray_create(const libliui_tray_options *options,
         tray->activate_userdata = options->activate_userdata;
         tray->menu = options->menu;
         tray->menu_userdata = options->menu_userdata;
-        tray->items.reserve(options->item_count);
-        for (std::uint32_t index = 0; index < options->item_count;
-             ++index) {
-            const libliui_tray_menu_item &source =
-                options->items[index];
-            if (source.struct_size < sizeof(libliui_tray_menu_item)) {
-                return LIBLIUI_RESULT_INVALID_ARGUMENT;
-            }
-            if ((source.flags & LIBLIUI_TRAY_MENU_SEPARATOR) == 0 &&
-                (source.label == nullptr || source.label[0] == '\0')) {
-                return LIBLIUI_RESULT_INVALID_ARGUMENT;
-            }
-            TrayMenuItem item;
-            item.id = source.id;
-            item.label = copy_string(source.label);
-            item.flags = source.flags;
-            tray->items.push_back(std::move(item));
+        const libliui_result menu_result = copy_menu_items(
+            options->items, options->item_count, tray->items);
+        if (menu_result != LIBLIUI_RESULT_OK) {
+            return menu_result;
         }
         const std::uint64_t number =
             next_tray_number.fetch_add(1);
@@ -893,6 +1029,48 @@ libliui_tray_create(const libliui_tray_options *options,
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+extern "C" libliui_result
+libliui_tray_set_menu(libliui_tray *tray,
+                      const libliui_tray_menu_item *items,
+                      std::uint32_t item_count) {
+    if (tray == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::vector<TrayMenuItem> next;
+    const libliui_result copied =
+        copy_menu_items(items, item_count, next);
+    if (copied != LIBLIUI_RESULT_OK) {
+        return copied;
+    }
+    {
+        std::lock_guard lock(tray->menu_mutex);
+        tray->pending_items = std::move(next);
+        tray->menu_update_pending = true;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_tray_set_icon_pixmaps(libliui_tray *tray,
+                              const libliui_tray_pixmap *pixmaps,
+                              std::uint32_t pixmap_count) {
+    if (tray == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::vector<TrayPixmap> next;
+    const libliui_result copied =
+        copy_icon_pixmaps(pixmaps, pixmap_count, next);
+    if (copied != LIBLIUI_RESULT_OK) {
+        return copied;
+    }
+    {
+        std::lock_guard lock(tray->icon_mutex);
+        tray->pending_pixmaps = std::move(next);
+        tray->icon_update_pending = true;
+    }
+    return LIBLIUI_RESULT_OK;
 }
 
 extern "C" void

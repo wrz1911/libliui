@@ -188,6 +188,16 @@
   `jing.approval.allow` / `jing.approval.deny` 按钮节点并保留 dialog
   `allow`/`deny` 与快捷键；新增控件只在当前页或审批期间存在，由
   `next_dynamic_nodes` 清理。
+- 桌面并入 Agency（B-493）：不再另设独立 desktop capability/session；
+  桌面捕获/输入复用 LAP 的 `observe`/`input`，与现有应用 World 来源作为
+  同一协议里的并行来源。`libliui_desktop` 只是实现 backend；Agency grant
+  与 portal 显式授权仍是两道独立门槛，不能互相替代。`DESKTOP.md` 不再把
+  “不并入 Agency”列为开放问题。数据面 source 选择形状仍在 P1/P2 定义。
+- 托盘（B-494）：景托盘使用内建 64/32/22 ARGB 像素图标（太阳/山景），
+  IconName 为 `libliui-jing`，SNI `IconPixmap` 必须非空；菜单随窗口
+  可见性在“隐藏到托盘/显示窗口”间动态切换。`libliui_tray_set_menu`
+  必须发 `LayoutUpdated`，`libliui_tray_set_icon_pixmaps` 发 `NewIcon`；
+  动态接口保持追加 ABI，不得破坏既有 create/items 调用。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

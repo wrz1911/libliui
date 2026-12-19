@@ -15,8 +15,10 @@
 - 授权粒度：连接级 allow/deny 之外，`session.hello` 已可按请求 capability
   裁剪（B-484）；运行期用户授权界面仍待；
 - 原生 Wayland 桌面捕获/输入：`libliui_desktop` 已落地首版 portal 权限
-  会话与景的“屏幕和键鼠控制”入口；见 [`DESKTOP.md`](DESKTOP.md)。捕获帧、
-  RemoteDesktop/EIS 输入数据面、公共 ABI 细节与 DMA-BUF 时间点仍待定；
+  会话与景的“屏幕和键鼠控制”入口；见 [`DESKTOP.md`](DESKTOP.md)。已确认
+  桌面捕获/输入复用 Agency `observe`/`input` 的并行来源，不另设 desktop
+  capability/session（B-493）；捕获帧、RemoteDesktop/EIS 数据面、source
+  选择形状与 DMA-BUF 时间点仍待定；
 - 托盘模式：`libliui_tray` 与景关闭到托盘已落地（B-488），首版用
   xdg-shell 最小化 + 激活恢复，不保证从任务栏彻底移除；若要彻底移除，
   需要后续评估窗口重建或合成器特定路径，见 [`TRAY.md`](TRAY.md)；

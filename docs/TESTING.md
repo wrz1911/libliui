@@ -2344,3 +2344,22 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   与 Enter/Esc；
 - 2026-12-19 实测全部 25 个 `jing.*` / `tray.*` 测试通过；文档链接
   50 文件/329 链接/0 missing。
+
+## 85. 托盘品牌图标与动态菜单（F-006/F-007，2026-12-19）
+
+```sh
+cmake --build build --target libliui_tray libliui_tray_test libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(tray\.|jing\.)' --output-on-failure
+```
+
+- `libliui_tray_set_menu` 在独立 mock watcher 测试中替换菜单，验证
+  `LayoutUpdated` 信号、新菜单 label（“隐藏窗口”/“新菜单项”）和新宿主
+  item id 回调；`tray.abi_symbols` / `tray.abi_headers` 覆盖新增 ABI；
+- `libliui_tray_set_icon_pixmaps` 发送 ARGB32 网络字节序像素并发出
+  `NewIcon`；`tray.sni` 仍通过；景实现内建 64/32/22 像素太阳/山景图标，
+  IconName 为 `libliui-jing`；
+- `jing.desktop_control` 验证 SNI `IconName=libliui-jing` 且 `IconPixmap`
+  非空；窗口隐藏/恢复时托盘菜单 label 在“显示窗口”和“隐藏到托盘”之间
+  切换；动态菜单通过 `libliui_tray_set_menu` 走 DBusMenu；
+- 2026-12-19 实测全部 `jing.*` / `tray.*` 测试通过；文档链接检查通过。

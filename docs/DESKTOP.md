@@ -30,21 +30,30 @@ Portal ScreenCast，输入走 RemoteDesktop，权限由用户在 portal 对话�
 - 捕获和输入使用**同一个 session 对象**。一次用户授权、一个生命周期、
   一个能力掩码、一个关闭/错误域；捕获 stream 与 EIS 区域的坐标关系也由
   同一个 session 维持。捕获-only、输入-only 只是 capability 掩码不同；
-- 模块独立于 `libliui_core`/`libliui_ui`/`libliui_agency`；P1 不进入现有
-  0.1.0 公共 ABI，也不自动把桌面控制暴露成 Agency capability。
+- 模块独立于 `libliui_core`/`libliui_ui`/`libliui_agency`，是可选实现
+  backend；**对 Agent 的协议能力并入 `libliui_agency`**：桌面捕获/输入
+  复用 LAP 的 `observe`/`input` 能力，与现有应用 World 观察/输入作为
+  同一协议里的并行来源，不另设独立 desktop capability 或 desktop
+  session，也不把 portal 授权自动变成 Agency grant；
 
 待确认：
 
 - 输入是否以 libei 作为客户端库（推荐），还是需要连 EI 协议也自行实现；
 - Agent-first API 的具体形状见 §8；
 - DMA-BUF 是否放到 P3，P1 只交付 CPU 可读帧；
-- `parent_window`/`xdg-foreign` 与 Agent 权限集成方式。
+- `parent_window`/`xdg-foreign` 支持方式。
 
 已落地的第一阶段：新增可选模块 `libliui_desktop`，通过 RemoteDesktop
 session 组合 ScreenCast source，完成 `CreateSession → SelectDevices →
 SelectSources → Start`，把授权状态暴露给景的“屏幕和键鼠控制”开关与
 World 节点；Agent 可通过 World 快照或内部工具读取开关状态。当前不消费
 PipeWire 帧，也不发送 EIS 输入事件。
+
+架构方向（已确认）：桌面观察和桌面输入不再是 Agency 之外的第二套
+Agent 协议。`observe`/`input` 的桌面来源与现有应用 World 来源在协议中
+平行，外部 Agent 不单独持有一个 desktop capability/session；portal
+授权、Agency grant 的 `observe`/`input` capability 仍是两道独立门槛。
+具体 source 选择参数与返回形状在 P1/P2 接入时按 LAP 兼容扩展。
 
 ## 2. 范围与非目标
 
@@ -401,6 +410,11 @@ RemoteDesktop.CreateSession
 在 P1/P2 数据面接入前，任何 Agent 都不得把这些授权能力当成可用的屏幕
 观察或输入能力。
 
+`libliui_desktop_*` 是宿主/backend 使用的低层接口；外部 Agent 的桌面
+观察/输入不另走一套 desktop 协议，而是复用 Agency `observe`/`input` 的
+桌面来源。这个分工保留用户授权的可审计边界，同时避免协议出现第二套
+会话与权限模型。
+
 ```c
 typedef enum libliui_desktop_capability {
     LIBLIUI_DESKTOP_CAPTURE = 1u << 0,
@@ -477,8 +491,10 @@ core 没有 `xdg-foreign` 导出路径，所以 P1 允许空字符串，将来�
    `ext-image-copy-capture` 自动 fallback；portal 不可用即返回明确错误；
 7. 捕获帧只交付调用方，不写入 World/日志/持久化存储，不用于训练或
    遥测；不实现截图/录屏文件产品；
-8. 若未来由 Agent 使用，必须新增独立、显式、可撤销的桌面权限，不能复用
-   当前 Agency 的 `observe`/`input`；
+8. 桌面捕获/输入通过 Agency 的 `observe`/`input` 能力暴露，与现有
+   应用 World 观察/输入平行；Agent 会话仍须具备对应 grant capability，
+   并额外取得显式、可撤销的 portal 桌面权限。portal 授权只作用于本次
+   桌面 source，不自动扩大为其他 World 或后台权限；
 9. 模块不把“用户点了分享”扩大为持久信任；关闭/退出时释放 PipeWire、
    EIS、D-Bus 对象和 fd。
 
@@ -504,11 +520,14 @@ core 没有 `xdg-foreign` 导出路径，所以 P1 允许空字符串，将来�
 开关、World 节点和内部 Agent 状态工具；mock portal 覆盖授权成功、取消、
 部分授权、portal 主动关闭；不消费 PipeWire 帧/不发送输入。
 
-**P1**：在现有权限会话上接入 PipeWire，交付 ScreenCast 帧观察；
-`observe/wait_frame` 取帧；默认 hidden cursor、无持久化。
+**P1**：在现有权限会话上接入 PipeWire，交付 ScreenCast 帧观察；经
+Agency `observe` 的桌面来源对齐现有观察语义（`wait_frame` 供宿主/backend
+使用），不另设独立 desktop capability/session；默认 hidden cursor、
+无持久化。
 
 **P2**：RemoteDesktop + `ConnectToEIS`/libei 输入（键盘/指针/touch）；
-只走 EIS 事件平面，不引入 D-Bus `Notify*`；EIS mock 测试；追加输入 API。
+经 Agency `input` 的桌面来源与现有输入语义平行；只走 EIS 事件平面，
+不引入 D-Bus `Notify*`；EIS mock 测试；追加实现 backend API。
 
 **P3**：组合 session（一次授权）、DMA-BUF/零拷贝（待定）、cursor
 metadata、持久化 token 的可选转发与真实 KWin 手动验收。
@@ -528,9 +547,6 @@ metadata、持久化 token 的可选转发与真实 KWin 手动验收。
 4. P1 捕获实验的公共 API 只含捕获；输入函数 P2 追加，是否接受？
 5. DMA-BUF 是否放到 P3（先做 CPU 可读帧），以及是否允许后续 core 增加
    `xdg-foreign` 句柄支持。
-6. Agent 的授权入口由宿主应用 UI 持有；是否确认未来不把桌面捕获/输入
-   复用为 Agency 的 `observe`/`input` 能力，而是另设独立 desktop
-   capability/session？
 
 ## 13. 来源
 
