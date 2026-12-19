@@ -3338,4 +3338,4 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
   开关；
 - 开关关闭时 hello 返回 `-32001 authorization denied`；开启后返回请求的
   observe/act capability；
-- 当前开关只影响新连接；关闭时已有 Session 不会被断开。
+- 再关闭开关时，已建立的 Agent 连接应被服务器断开（`disconnect_all`）。

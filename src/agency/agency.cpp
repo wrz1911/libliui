@@ -599,6 +599,7 @@ struct libliui_agency_server {
     void *authorize_userdata = nullptr;
     bool authorize_at_hello = false;
     std::atomic<bool> stop_requested{false};
+    std::atomic<bool> disconnect_all_requested{false};
     std::atomic<bool> serving{false};
     bool socket_bound = false;
     std::uint64_t next_session = 1;
@@ -961,6 +962,15 @@ namespace {
             return LIBLIUI_RESULT_OK;
         }
         auto &clients = server->clients;
+        if (server->disconnect_all_requested.exchange(false)) {
+            for (libliui_agency_server_client &client : clients) {
+                close_server_client(server, client);
+            }
+            clients.clear();
+            std::lock_guard lock(server->authorization_mutex);
+            server->authorizations.clear();
+            server->authorization_decisions.clear();
+        }
         const std::size_t old_client_count = clients.size();
 
         const auto process_line = [&](libliui_agency_server_client &client,
@@ -2538,6 +2548,18 @@ libliui_result libliui_agency_server_poll(libliui_agency_server *server,
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     return server_poll_once(server, timeout_ms);
+}
+
+libliui_result libliui_agency_server_disconnect_all(
+    libliui_agency_server *server) {
+    if (server == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    server->disconnect_all_requested.store(true);
+    if (server->wake_fd >= 0) {
+        wake_server(server->wake_fd);
+    }
+    return LIBLIUI_RESULT_OK;
 }
 
 libliui_result libliui_agency_server_next_authorization(

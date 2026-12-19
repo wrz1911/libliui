@@ -169,3 +169,11 @@ extern "C" libliui_result libliui_agency_host_decide_authorization(
     return libliui_agency_server_decide_authorization(
         host->server, request_id, decision, capabilities);
 }
+
+extern "C" libliui_result libliui_agency_host_disconnect_all(
+    libliui_agency_host *host) {
+    if (host == nullptr || host->server == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    return libliui_agency_server_disconnect_all(host->server);
+}

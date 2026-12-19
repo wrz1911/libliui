@@ -35,8 +35,8 @@
   `libliui_agency_server_next_authorization` / `decide_authorization` 与 Host
   包装提供跨线程异步决定，支持 allow/deny/缩减；`agency.authorize_hello`
   覆盖 poll/serve。Notepad 以 `--agent-protocol SOCKET` 和设置面板开关提供
-  最小运行期入口（B-559）；其余参考应用仍为开发期静态 grant，开关关闭时
-  已有 Session 不会断开；
+  最小运行期入口（B-559）；开关关闭时通过 `libliui_agency_host_disconnect_all`
+  断开已有 Session（B-560）；其余参考应用仍为开发期静态 grant；
 - 已加入验证：`agency.c_abi`、`agency.stdio`、`agency.unix`、`agency.server`
   （真实子进程多客户端、分片 NDJSON、共享 World、断连与 stop）、
   `agency.server_poll`（同测试以 poll 步进驱动）、`agency.abi_symbols`、

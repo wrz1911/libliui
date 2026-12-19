@@ -456,6 +456,15 @@ libliui_agency_server_decide_authorization(
     libliui_agency_server *server, uint64_t request_id,
     libliui_agency_authorization_decision decision,
     uint32_t capabilities);
+/*
+ * Request that all currently connected clients, including pending hello
+ * connections, be closed at the next poll/serve step. The listening socket
+ * remains open; new connections still go through the normal grant path.
+ * The request is atomic and safe to issue from another thread (it wakes a
+ * blocked serve()). Pending authorization requests are discarded.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_server_disconnect_all(libliui_agency_server *server);
 
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_server_create(libliui_agency_world *world,

@@ -1434,6 +1434,8 @@ int main(int argc, char **argv) {
                             {r.x + 16.0f, r.y + 48.0f, r.w - 104.0f,
                              24.0f},
                             "允许 Agent 协议接入", body);
+                        const bool was_on =
+                            state.agent_protocol_enabled;
                         bool protocol_on =
                             state.agent_protocol_available &&
                             state.agent_protocol_enabled;
@@ -1446,10 +1448,14 @@ int main(int argc, char **argv) {
                                 state.agent_protocol_enabled =
                                     protocol_on;
                                 changed = true;
+                                if (!protocol_on && was_on && agency) {
+                                    (void)libliui_agency_host_disconnect_all(
+                                        agency->host);
+                                }
                             }
                         }
                         panel.accessibility_description(
-                            "允许新的 Agent 会话接入 Notepad");
+                            "允许新的 Agent 会话接入 Notepad；关闭时会断开已有会话");
                         panel.label(
                             {r.x + 16.0f, r.y + 82.0f, r.w - 32.0f,
                              24.0f},
@@ -1460,7 +1466,7 @@ int main(int argc, char **argv) {
                         panel.label(
                             {r.x + 16.0f, r.y + 112.0f, r.w - 32.0f,
                              24.0f},
-                            "关闭后，新连接会被拒绝；已有会话不受影响。",
+                            "关闭后会拒绝新连接，并断开已有 Agent 会话。",
                             caption);
                     },
                     true, true);

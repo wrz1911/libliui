@@ -79,6 +79,9 @@ libliui_agency_host_decide_authorization(
     libliui_agency_host *host, uint64_t request_id,
     libliui_agency_authorization_decision decision,
     uint32_t capabilities);
+/* Forward to libliui_agency_server_disconnect_all() for the owned server. */
+LIBLIUI_AGENCY_HOST_API libliui_result
+libliui_agency_host_disconnect_all(libliui_agency_host *host);
 
 #ifdef __cplusplus
 }

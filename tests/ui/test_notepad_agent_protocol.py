@@ -66,10 +66,14 @@ def hello(sock: socket.socket) -> dict:
         },
     }
     sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
-    line = sock.makefile("r", encoding="utf-8", newline="\n").readline()
-    if not line:
-        raise RuntimeError("hello closed the connection")
-    return json.loads(line)
+    buffer = b""
+    sock.settimeout(5)
+    while b"\n" not in buffer:
+        chunk = sock.recv(4096)
+        if not chunk:
+            raise RuntimeError("hello closed the connection")
+        buffer += chunk
+    return json.loads(buffer.split(b"\n", 1)[0].decode("utf-8"))
 
 
 def main() -> int:
@@ -189,15 +193,41 @@ def main() -> int:
             allowed_sock = connect(socket_path, time.monotonic() + 5)
             try:
                 allowed = hello(allowed_sock)
+                result = allowed.get("result", {})
+                if result.get("capabilities") != ["observe", "act"]:
+                    print(
+                        f"switch-on hello did not return requested capabilities: {allowed}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                switch = wait_for(
+                    app,
+                    lambda node: "Agent" in (node.get_description() or "")
+                    and (node.get_role_name() or "")
+                    in ("toggle button", "switch", "check box"),
+                )
+                if switch is None or not switch.do_action(0):
+                    print(
+                        "Notepad Agent protocol switch-off action failed",
+                        file=sys.stderr,
+                    )
+                    return 1
+                try:
+                    closed = allowed_sock.recv(1)
+                except socket.timeout:
+                    print(
+                        "existing Agent session survived switch-off",
+                        file=sys.stderr,
+                    )
+                    return 1
+                if closed != b"":
+                    print(
+                        f"existing Agent session did not close cleanly: {closed!r}",
+                        file=sys.stderr,
+                    )
+                    return 1
             finally:
                 allowed_sock.close()
-            result = allowed.get("result", {})
-            if result.get("capabilities") != ["observe", "act"]:
-                print(
-                    f"switch-on hello did not return requested capabilities: {allowed}",
-                    file=sys.stderr,
-                )
-                return 1
             print("Notepad Agent protocol switch test passed")
             return 0
         finally:

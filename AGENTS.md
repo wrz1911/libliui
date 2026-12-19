@@ -801,5 +801,6 @@
 - hello 级运行期 Grant（B-558）：`AUTHORIZE_AT_HELLO` + `next_authorization`/
   `decide_authorization`（Host 有包装）；pending 连接不建 Session；Notepad 的
   `--agent-protocol SOCKET` + 设置“允许 Agent 协议接入”开关是最小真实入口
-  （B-559）。不要把 `server_desc.authorize` 的连接级预授权说成完整运行期用户
-  授权；开关目前只影响新连接，已有 Session 不撤销。
+  （B-559）；关闭开关会调用 `disconnect_all` 断开已有 Session（B-560）。
+  不要把 `server_desc.authorize` 的连接级预授权说成完整运行期用户授权；
+  当前授权层次见 `docs/AGENCY-PROTOCOL.md` §4.1。
