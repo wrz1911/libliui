@@ -9,6 +9,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "libliui/core/error.h"
+
 namespace libliui::agency {
 
     // Ordered JSON keeps snapshots stable across runs and easier to diff in tests.
@@ -82,7 +84,7 @@ namespace libliui::agency {
                                             std::string &error)>;
     using RenderHandler = std::function<bool(Json &result,
                                              std::string &error)>;
-    using DesktopObserveHandler = std::function<bool(
+    using DesktopObserveHandler = std::function<libliui_result(
         const Json &args, Json &result, std::string &error)>;
     using DesktopInputHandler = std::function<bool(
         const Json &event, std::string &error)>;
@@ -147,8 +149,8 @@ namespace libliui::agency {
                             Json &result, std::string &error);
         bool inject_input(const Json &event, std::string &error);
         bool render_snapshot(Json &result, std::string &error);
-        bool observe_desktop(const Json &args, Json &result,
-                             std::string &error);
+        libliui_result observe_desktop(const Json &args, Json &result,
+                                       std::string &error);
         bool input_desktop(const Json &event, std::string &error);
 
         void set_action_handler(ActionHandler handler) {

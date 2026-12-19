@@ -386,23 +386,25 @@ namespace libliui::agency {
         return true;
     }
 
-    bool World::observe_desktop(const Json &args, Json &result,
-                                std::string &error) {
+    libliui_result World::observe_desktop(const Json &args, Json &result,
+                                          std::string &error) {
         if (!desktop_observe_handler_) {
             error = "desktop observe provider is not attached to this world";
-            return false;
+            return LIBLIUI_RESULT_INVALID_STATE;
         }
-        if (!desktop_observe_handler_(args, result, error)) {
+        const libliui_result result_code =
+            desktop_observe_handler_(args, result, error);
+        if (result_code != LIBLIUI_RESULT_OK) {
             if (error.empty()) {
                 error = "desktop observe failed";
             }
-            return false;
+            return result_code;
         }
         if (!result.is_object()) {
             error = "desktop observe handler must return a JSON object";
-            return false;
+            return LIBLIUI_RESULT_INTERNAL;
         }
-        return true;
+        return LIBLIUI_RESULT_OK;
     }
 
     bool World::input_desktop(const Json &event, std::string &error) {

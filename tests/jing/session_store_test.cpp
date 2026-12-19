@@ -602,6 +602,10 @@ int main() {
                           "base64" &&
                           parsed_binary.contains("data_base64"),
                       "binary artifact JSON uses base64");
+                check(store.delete_artifact(saved->id),
+                      "delete binary media artifact");
+                check(!store.read_artifact(saved->id, 0, binary.size()),
+                      "deleted artifact is no longer readable");
             }
         }
         std::filesystem::remove_all(artifact_root, error);

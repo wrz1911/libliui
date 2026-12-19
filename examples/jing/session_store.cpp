@@ -3803,6 +3803,25 @@ SessionStore::read_artifact(std::string_view id,
     return data;
 }
 
+bool SessionStore::delete_artifact(std::string_view id) {
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    Statement remove(db_, "DELETE FROM artifacts WHERE id = ?");
+    if (!remove) {
+        return false;
+    }
+    remove.bind_text(1, id);
+    if (!remove.step_done() || sqlite3_changes(db_) == 0) {
+        return false;
+    }
+    std::error_code error;
+    std::filesystem::remove(root_ / "blobs" / std::string(id), error);
+    std::filesystem::remove(root_ / "archive" / "blobs" / std::string(id),
+                            error);
+    return true;
+}
+
 bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
                           std::string title, std::string text,
                           std::int64_t timestamp) {

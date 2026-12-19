@@ -336,7 +336,8 @@ add_library(libliui_agency_internal STATIC
     src/core/detail/agency/protocol.cpp)
 set_target_properties(libliui_agency_internal PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(libliui_agency_internal PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(libliui_agency_internal PUBLIC cxx_std_26)
 target_compile_options(libliui_agency_internal PRIVATE
     -Wno-missing-field-initializers

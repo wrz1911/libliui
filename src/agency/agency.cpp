@@ -1281,10 +1281,10 @@ libliui_result libliui_agency_world_set_desktop_observe_handler(
         } else {
             world->model.set_desktop_observe_handler(
                 [world](const Json &args, Json &result,
-                        std::string &error) -> bool {
+                        std::string &error) -> libliui_result {
                     if (world->desktop_observe_handler == nullptr) {
                         error = "no desktop observe handler";
-                        return false;
+                        return LIBLIUI_RESULT_INVALID_STATE;
                     }
                     const std::string args_text = args.dump();
                     char *json = nullptr;
@@ -1296,9 +1296,11 @@ libliui_result libliui_agency_world_set_desktop_observe_handler(
                         std::free(json);
                         error = "desktop observe handler failed: " +
                                 result_message(value);
-                        return false;
+                        return value;
                     }
-                    return accept_handler_result(json, result, error);
+                    return accept_handler_result(json, result, error)
+                               ? LIBLIUI_RESULT_OK
+                               : LIBLIUI_RESULT_INTERNAL;
                 });
         }
         return LIBLIUI_RESULT_OK;

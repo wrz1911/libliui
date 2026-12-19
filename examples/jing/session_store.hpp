@@ -360,6 +360,7 @@ public:
     [[nodiscard]] std::expected<std::string, std::string>
     read_artifact(std::string_view id, std::uint64_t offset = 0,
                   std::uint64_t max_bytes = 1048576) const;
+    bool delete_artifact(std::string_view id);
 
 private:
     SessionStore() = default;

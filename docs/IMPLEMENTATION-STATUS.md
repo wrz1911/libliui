@@ -363,6 +363,9 @@
 - 大帧传输（B-504）：`observe.desktop` auto 传输超过 2 MiB base64 的帧走
   artifact；Agency 超大响应返回 `-32002` 并保持连接；真实大帧 artifact
   读取待复验；
+- 第三轮验收（B-505）：大帧 artifact/分段读取已端到端通过；报告
+  `transports.artifact=true`；observe.desktop 参数错误映射 `-32602`；
+  景只保留最近 2 个 frame artifact 并清理旧 blob；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

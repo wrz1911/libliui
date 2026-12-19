@@ -218,9 +218,15 @@ namespace libliui::agency {
                 }
                 Json observation;
                 std::string failure;
-                if (!world_.observe_desktop(params, observation, failure)) {
+                const libliui_result observed = world_.observe_desktop(
+                    params, observation, failure);
+                if (observed != LIBLIUI_RESULT_OK) {
+                    const int code =
+                        observed == LIBLIUI_RESULT_INVALID_ARGUMENT
+                            ? -32602
+                            : -32001;
                     return has_id
-                               ? error(id, -32001, failure)
+                               ? error(id, code, failure)
                                : Json();
                 }
                 return has_id ? result(id, std::move(observation)) : Json();

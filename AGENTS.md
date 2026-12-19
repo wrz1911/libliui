@@ -235,8 +235,9 @@
   provider-neutral 的 media/transport/content part 和 `AgentSettings`
   的 `model_media`/`media_encoder` 边界；`observe.desktop` 新增 `media`
   描述但保留旧 `image_base64`，当前只接受 kind=video；能力报告
-  modalities/transports 明确 audio/artifact/dma_buf 仍未实现。不要引入
-  ChatGPT/OpenAI 专有格式，未来适配目标是 DeepSeek 原生多模态。
+  modalities/transports 明确 audio/dma_buf 仍未实现，artifact 已用于
+  大帧观察。不要引入 ChatGPT/OpenAI 专有格式，未来适配目标是 DeepSeek
+  原生多模态。
 - ScreenCast PipeWire 协商（B-503）：参考 WebRTC 的
   `shared_screencast_stream.cc` / `screencast_stream_utils.cc`：必须用
   `pw_stream_new(pw_core)` 建在 portal remote 连接上（不能用会另连默认
@@ -255,6 +256,11 @@
   （需要 command capability，单次建议 ≤1 MiB）。Agency server 输出超过
   4 MiB 时返回 `-32002 response exceeds server output limit` 而不是静默断连；
   输入超限仍断开。artifact 生命周期与压缩尚未实现。
+- 第三轮收尾（B-505）：能力报告 `transports.artifact=true`；
+  `observe.desktop` 的 provider `INVALID_ARGUMENT` 映射 `-32602`，其他
+  provider 失败仍 `-32001`；景的 frame artifact 只保留最近 2 帧，新增
+  `SessionStore::delete_artifact`（DB + hot/cold blob）清理更早帧；真实
+  `observe.desktop` 大帧/`artifact.read`/inline 拒绝已由第三轮报告验证。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

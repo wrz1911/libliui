@@ -567,13 +567,14 @@ int main() {
               no_desktop_observe["error"].value("code", 0) == -32001,
           "observe.desktop reports an unattached provider");
     world.set_desktop_observe_handler(
-        [](const Json &args, Json &result, std::string &) -> bool {
+        [](const Json &args, Json &result,
+           std::string &) -> libliui_result {
             result = Json{{"source", "desktop"},
                           {"seq", args.value("after_seq", 0ULL) + 1},
                           {"width", 320},
                           {"height", 200},
                           {"format", "bgra8"}};
-            return true;
+            return LIBLIUI_RESULT_OK;
         });
     Json observed_desktop = protocol.handle(Json{
         {"jsonrpc", "2.0"},
@@ -586,6 +587,19 @@ int main() {
                   "desktop" &&
               observed_desktop["result"].value("seq", 0ULL) == 42,
           "observe.desktop returns the desktop provider result");
+    world.set_desktop_observe_handler(
+        [](const Json &, Json &, std::string &error) -> libliui_result {
+            error = "invalid argument";
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        });
+    Json invalid_desktop = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 181},
+        {"method", "observe.desktop"},
+    });
+    check(invalid_desktop.contains("error") &&
+              invalid_desktop["error"].value("code", 0) == -32602,
+          "observe.desktop maps provider INVALID_ARGUMENT to -32602");
     bool desktop_input_called = false;
     world.set_desktop_input_handler(
         [&](const Json &event, std::string &) -> bool {

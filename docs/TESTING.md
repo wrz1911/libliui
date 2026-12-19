@@ -2510,3 +2510,22 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   并保持连接；`agency_server_fixture` 注册 5 MiB provider，两种 server
   测试都验证该错误后可继续请求；
 - 2026-12-19 实测 20 个相关测试通过；真实桌面大帧 artifact 读取仍需复验。
+
+## 95. 第三轮 artifact 收尾（B-505，2026-12-19）
+
+```sh
+cmake --build build --target libliui_agency libliui_agency_server_fixture libliui_agency_world_test libliui_jing libliui_jing_session_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(core\.agency_world$|agency\.server$|agency\.server_poll$|jing\.sessions$|jing\.desktop_control$|jing\.agency$|desktop\.)' \
+  --output-on-failure
+```
+
+- 第三轮真实报告确认：`observe.desktop` 大帧默认 artifact、`artifact.read`
+  分 15 段读回、像素与 Spectacle 截图逐像素一致、inline 大帧显式拒绝、
+  `-32002` 后连接保持；输入与状态无回归；
+- 能力报告 `transports.artifact=true`，与运行时一致；
+- provider 的 `INVALID_ARGUMENT` 在 `observe.desktop` 映射为 `-32602`；
+  `test_agency.cpp` 增加该映射断言；
+- `SessionStore::delete_artifact` 删除 DB 行与 hot/cold blob；景只保留最近
+  2 个 frame artifact；`jing.sessions` 覆盖删除与二进制往返；
+- 2026-12-19 实测 13 个相关测试通过。

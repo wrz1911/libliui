@@ -290,8 +290,8 @@ stream，不枚举其他节点。
   `reason`（以及适用的 sources/devices）；`pipewire_audio` 当前是未来
   音频源的保留项，available/implemented 均为 false；
 - `modalities`：当前 video=true、audio=false；
-- `transports`：cpu=true、dma_buf=false、artifact=false（保留未来原生
-  媒体传输）；
+- `transports`：cpu=true、artifact=true（大帧观察走 artifact）、
+  dma_buf=false；
 - `implementation`：当前已实现的 capture/input/audio/DMA；当前
   capture/input 为已实现、audio/DMA 为 false；运行期是否真的出帧或已有
   EIS 设备仍由 session 的 data-plane readiness 单独报告；

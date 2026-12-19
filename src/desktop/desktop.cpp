@@ -366,7 +366,7 @@ Json build_probe_report() {
     report["transports"] = {
         {"cpu", true},
         {"dma_buf", false},
-        {"artifact", false},
+        {"artifact", true},
     };
     report["portal"] = {
         {"available", portal_available},

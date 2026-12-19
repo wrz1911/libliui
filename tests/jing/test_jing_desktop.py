@@ -433,6 +433,10 @@ def main() -> int:
                         "dma_buf"
                     )
                     is not False
+                    or capability_report.get("transports", {}).get(
+                        "artifact"
+                    )
+                    is not True
                     or capability_report.get("cache", {}).get("hit")
                     is not True
                 ):
