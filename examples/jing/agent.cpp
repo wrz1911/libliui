@@ -5097,10 +5097,18 @@ bool Agent::run_turn_impl(std::string_view wish) {
             }
             const std::string result =
                 ensure_utf8(run_tool(name, arguments, call_id));
+            std::string model_result = result;
+            if (settings_.tool_result_preview) {
+                const std::string preview =
+                    settings_.tool_result_preview(name, result);
+                if (!preview.empty()) {
+                    model_result = preview;
+                }
+            }
             history_.push_back({
                 {"role", "tool"},
                 {"tool_call_id", call_id},
-                {"content", result},
+                {"content", model_result},
             });
             emit(AgentEventKind::tool_result,
                  name.empty() ? "tool" : name, result, {}, call_id);

@@ -585,6 +585,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-517 | 工具 schema 裁剪：`AgentSettings::tool_filter` 允许宿主按工具名过滤；景按当前消息、最近工具名（仅继续回合）、桌面授权状态裁剪桌面/备份/工具创建/进程/文件监控/shell 交互工具；未授权桌面只保留 `desktop_control_status`；系统提示明确隐藏工具不可假设可用 | r7 的 50 个工具声明约 30.9k 字符/次，重复工具 schema 超过历史正文；实测普通消息降到 23 工具/14,351 字符，备份消息 31 工具/19,436 字符，桌面消息在授权组存在时 29 工具/19,186 字符；仅裁剪 schema，不改变工具语义和调用结果；B-448 之后由用户明确放行的性能优化 |
 | B-518 | OCR 缓存：`observe.desktop` 对成功 OCR 结果按桌面会话 generation、原始帧内容 hash、原始尺寸和 `ocr_languages` 做本进程 8 条缓存；会话启动/关闭清空；命中时跳过 Tesseract 并在响应增加 `ocr_cache_hit=true`；不缓存失败结果 | 桌面观察/OCR 是 Agent 高频路径，2–5 秒/帧；真实隔离景验证同一静态画面首次 2.354 秒、第二次 0.046 秒且文本长度一致；缓存不改变 OCR 语义，也不是持久化记忆；B-511、B-517 与 §7.7 的本地优先方向 |
 | B-519 | 帧变更检测：`observe.desktop` 对原始 BGRA 帧计算 64 位内容 hash，返回 `frame_hash` 与相对本进程上一次成功观察的 `frame_changed`；会话启动/关闭重置；OCR 缓存复用同一个 hash | 让内部 Agent 和外部客户端在画面未变时复用已有 OCR/窗口结果，避免重复观察；真实隔离景静态画面验证 `frame_changed=true` 后第二次为 false，hash 一致；这是本地变更检测而非持久化 ID；B-518、§7.7 |
+| B-520 | 工具结果引用化：`AgentSettings.tool_result_preview` 允许宿主把大型工具结果替换为紧凑预览/引用；景对超过 8 KiB 的结果写入 `text/x-jing-tool-result` artifact，模型历史只保留 2000 字预览和 `artifact_id`，完整结果仍通过 tool_result 事件保存；artifact 写入失败回退原文 | 工具输出是 Agent 上下文中除 schema 外最大且增长最快的部分；用现有 `artifact_read` 可回读，不新增工具 schema；事件日志和 FTS 保留完整结果；代价是大型结果可能同时存在事件 blob 与引用 artifact，先以模型上下文收益为主；B-517、B-519、§7.7 |
 
 ## 3. 继承自 Lyren
 

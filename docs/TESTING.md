@@ -2737,3 +2737,23 @@ cmake --build build --target libliui_jing -j 4
   KWrite `keycombo ctrl+s` 仍落盘 23 字节；
 - 同时复验修复后的真实 KWrite `keycombo ctrl+s` 保存：23 字节内容正确；
 - 人工测试脚本在 `/tmp/jing-keycombo-test/`，不入 CI。
+
+## 108. 工具结果摘要与引用化（B-520，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^jing\.agent$' --output-on-failure
+```
+
+- `AgentSettings.tool_result_preview` 将模型历史中的大型工具结果替换为
+  `truncated`、`artifact_id`、`preview`、`full_chars` 和 tool 名的 JSON；
+  完整结果仍发送到 UI 的 tool_result 事件并进入会话日志；
+- 景的宿主只对超过 8 KiB 的结果写 `text/x-jing-tool-result` artifact；
+  写入失败时保留原始完整结果，不因引用化丢数据；
+- `jing.agent` 新增断言：preview 回调收到工具名和完整结果，模型只看到
+  preview/引用；
+- 2026-12-19 真实隔离景 + 本地 fake model：`fs_list` 产生 74,779 字符
+  结果，模型历史只收到 2,374 字符的 preview/引用；artifact 元数据为
+  `text/x-jing-tool-result`；完整 tool_result 事件仍保存（事件存储另外
+  生成 `text/plain` artifact，当前会保留一份重复的大结果，后续可再合并）。

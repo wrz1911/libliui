@@ -392,6 +392,8 @@
 - 帧变更检测（B-519）：`observe.desktop` 返回 `frame_hash` /
   `frame_changed`；真实静态画面重复观察第二次为 false；与 OCR 缓存共用
   原始帧 hash；
+- 工具结果引用化（B-520）：大型工具结果在模型历史中改为预览 + artifact
+  引用；完整结果仍进入会话事件；失败时回退原文；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

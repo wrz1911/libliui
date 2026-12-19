@@ -5090,6 +5090,36 @@ public:
         return true;
     }
 
+    std::string agent_tool_result_preview(std::string_view name,
+                                          std::string_view result) {
+        constexpr std::size_t preview_threshold = 8192;
+        constexpr std::size_t preview_chars = 2000;
+        if (!session_store || result.size() <= preview_threshold) {
+            return {};
+        }
+        const auto artifact = session_store->put_artifact(
+            result, "text/x-jing-tool-result");
+        if (!artifact) {
+            return {};
+        }
+        std::size_t cut =
+            std::min(preview_chars, result.size());
+        while (cut > 0 && cut < result.size() &&
+               (static_cast<unsigned char>(result[cut]) & 0xC0u) ==
+                   0x80u) {
+            --cut;
+        }
+        return nlohmann::json{
+            {"truncated", true},
+            {"tool", std::string(name)},
+            {"full_chars", result.size()},
+            {"artifact_id", artifact->id},
+            {"preview", std::string(result.substr(0, cut))},
+            {"note", "完整工具结果已保存为 artifact；需要时用 "
+                     "artifact_read(artifact_id) 读取。"},
+        }.dump();
+    }
+
     void start_account_login() {
         if (!account || account_busy_.load()) {
             return;
@@ -15145,6 +15175,10 @@ int main(int argc, char **argv) {
     };
     settings.tool_filter = [&app](std::string_view name) {
         return app.agent_tool_allowed(name);
+    };
+    settings.tool_result_preview =
+        [&app](std::string_view name, std::string_view result) {
+        return app.agent_tool_result_preview(name, result);
     };
     app.status =
         "模型 " + settings.model +

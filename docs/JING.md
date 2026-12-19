@@ -843,6 +843,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   对话不携带桌面、备份、进程和 shell 交互工具；桌面工具在屏幕与键鼠控制
   已授权且消息/历史相关时才出现；备份、工具创建、文件监控也按关键词或
   继续回合懒暴露。完整工具表仍按需保留，裁剪只减少请求中的 schema；
+- 大型工具结果（超过 8 KiB）在模型历史中改为紧凑预览 + artifact 引用：
+  完整结果仍作为工具结果事件写入会话日志，模型需要时用 `artifact_read`
+  读取；artifact 写入失败时回退完整结果；
 - `desktop_observe` 的 OCR 文本按原始帧内容 hash、尺寸和语言在本进程内
   缓存，命中时跳过 Tesseract，并在响应中返回 `ocr_cache_hit=true`；
 - `observe.desktop` 还返回原始帧 `frame_hash` 与相对上一次成功观察的

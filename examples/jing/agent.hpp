@@ -136,6 +136,11 @@ struct AgentSettings {
     // exposes every built-in tool; the host can omit irrelevant tool schemas
     // to keep model requests small.
     std::function<bool(std::string_view)> tool_filter;
+    // Optional hook for replacing a tool result in model history with a
+    // compact preview/reference. The full result is still emitted to the UI
+    // and session event log; an empty return keeps the original result.
+    std::function<std::string(std::string_view, std::string_view)>
+        tool_result_preview;
     // Reserved native multimodal boundary. A future DeepSeek adapter sets
     // model_media + media_encoder; the current text-only loop leaves these
     // empty and does not inject media into requests.

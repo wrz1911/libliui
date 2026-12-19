@@ -1916,5 +1916,44 @@ int main() {
               "tool_filter is called while building the request");
     }
 
+    {
+        int calls = 0;
+        jing::AgentSettings preview_settings = settings;
+        preview_settings.desktop_windows =
+            [](std::string_view) -> std::string {
+            return R"({"schema":1,"windows":[]})";
+        };
+        preview_settings.tool_result_preview =
+            [](std::string_view tool, std::string_view result)
+            -> std::string {
+            check(tool == "desktop_windows",
+                  "tool_result_preview receives the tool name");
+            check(result.find("\"windows\"") != std::string::npos,
+                  "tool_result_preview receives the full result");
+            return R"({"truncated":true,"artifact_id":"res-1","preview":"cut"})";
+        };
+        auto preview_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            if (calls == 1) {
+                return assistant_tool_response(
+                    "preview-1", "desktop_windows",
+                    nlohmann::json::object());
+            }
+            const std::string observation = tool_content(request);
+            check(observation.find("res-1") != std::string::npos,
+                  "preview replaces the tool result in model history");
+            return assistant_text_response("引用化完成。");
+        };
+        jing::Agent preview_agent(
+            preview_settings, preview_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(preview_agent.run_turn("检查结果引用"),
+              "tool result preview turn completes");
+        check(calls == 2,
+              "preview hook does not add model steps");
+    }
+
     return failures == 0 ? 0 : 1;
 }

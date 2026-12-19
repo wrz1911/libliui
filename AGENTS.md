@@ -317,6 +317,9 @@
 - 帧变更检测（B-519）：`observe.desktop` 返回 `frame_hash` 与
   `frame_changed`；真实静态画面第二次 `frame_changed=false`；Agent 应在
   未变化且 OCR 缓存命中时复用结果，不重复观察。
+- 工具结果引用化（B-520）：超过 8 KiB 的工具结果在模型历史中变成
+  2000 字预览 + `text/x-jing-tool-result` artifact 引用；完整结果仍在
+  tool_result 事件和 FTS；用现有 `artifact_read` 回读；不新增工具 schema。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
