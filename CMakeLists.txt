@@ -2075,11 +2075,15 @@ if(LIBLIUI_BUILD_JING)
         libliui_unix libliui_net libliui_desktop libliui_tray
         nlohmann_json::nlohmann_json SQLite::SQLite3
         PkgConfig::SYSTEMD PkgConfig::XKBCOMMON Threads::Threads)
+    find_package(PNG REQUIRED)
+    target_link_libraries(libliui_jing PRIVATE PNG::PNG)
     target_include_directories(libliui_jing PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_compile_options(libliui_jing PRIVATE
         -Wno-missing-field-initializers
-        -Wno-missing-designated-field-initializers)
+        -Wno-missing-designated-field-initializers
+        -Wno-c23-extensions
+        --embed-dir=${CMAKE_CURRENT_SOURCE_DIR}/assets)
     target_compile_definitions(libliui_jing PRIVATE
         JING_BACKUP_HELPER_PATH="${CMAKE_INSTALL_FULL_LIBEXECDIR}/libliui_jing_backup_helper")
     if(XXHASH_LIBRARY)
@@ -2088,6 +2092,21 @@ if(LIBLIUI_BUILD_JING)
         target_link_libraries(libliui_jing PRIVATE
             ${XXHASH_LIBRARY})
     endif()
+
+    add_executable(libliui_jing_icon
+        examples/jing-icon/main.cpp)
+    target_link_libraries(libliui_jing_icon PRIVATE
+        libliui_core libliui_desktop)
+    target_compile_options(libliui_jing_icon PRIVATE
+        -Wno-missing-field-initializers
+        -Wno-missing-designated-field-initializers)
+    foreach(jing_icon_size 16 22 24 32 48 64 96 128 256 512)
+        install(FILES
+            ${CMAKE_CURRENT_SOURCE_DIR}/assets/jing-icon/libliui-jing-${jing_icon_size}.png
+            DESTINATION
+                ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${jing_icon_size}x${jing_icon_size}/apps
+            RENAME libliui-jing.png)
+    endforeach()
 
     add_executable(libliui_jing_backup_helper
         examples/jing/backup_helper.cpp

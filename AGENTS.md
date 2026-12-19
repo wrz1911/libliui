@@ -376,11 +376,22 @@
   同一协议里的并行来源。`libliui_desktop` 只是实现 backend；Agency grant
   与 portal 显式授权仍是两道独立门槛，不能互相替代。`DESKTOP.md` 不再把
   “不并入 Agency”列为开放问题。数据面 source 选择形状仍在 P1/P2 定义。
-- 托盘（B-494）：景托盘使用内建 64/32/22 ARGB 像素图标（太阳/山景），
-  IconName 为 `libliui-jing`，SNI `IconPixmap` 必须非空；菜单随窗口
-  可见性在“隐藏到托盘/显示窗口”间动态切换。`libliui_tray_set_menu`
-  必须发 `LayoutUpdated`，`libliui_tray_set_icon_pixmaps` 发 `NewIcon`；
-  动态接口保持追加 ABI，不得破坏既有 create/items 调用。
+- 托盘（B-494）：景托盘 IconName 为 `libliui-jing`，SNI `IconPixmap`
+  必须非空；菜单随窗口可见性在“隐藏到托盘/显示窗口”间动态切换。
+  `libliui_tray_set_menu` 必须发 `LayoutUpdated`，
+  `libliui_tray_set_icon_pixmaps` 发 `NewIcon`；动态接口保持追加 ABI，
+  不得破坏既有 create/items 调用。64/32/22 像素回退现在解码 `#embed`
+  进二进制的 `assets/jing-icon/libliui-jing-{22,32,64}.png`（libpng 简化
+  API），与桌面/窗口图标共用同一套由 Canvas 生成的图。
+- 景的应用图标：`examples/jing-icon/main.cpp`（`libliui_jing_icon`）用
+  公开 Canvas API 在 Wayland 窗口帧里画“离卦之窗”图标；捕获帧是预乘
+  BGRA 叠在黑色清屏上，生成器按同一 `sd_rrect` 公式重算圆角窗底覆盖度恢复
+  alpha（当前窗口 present 清屏不透明，不能靠 destination_out 输出透明）。
+  `scripts/render-jing-icons.sh` 生成 `assets/jing-icon/libliui-jing-<N>.png`
+  （16/22/24/32/48/64/96/128/256/512），`scripts/install-jing-icon.sh` 安装
+  到用户 hicolor 主题；景窗口 `set_icon_name("libliui-jing")`，`jing.icon`
+  测试校验图标 PNG 的透明圆角、离卦配色/中虚缺口与坎水线。不要改回旧
+  太阳/山景临时图标，也不要移除 `Icon=libliui-jing` 的主题安装路径。
 - 托盘复验残余（B-495）：SNI 必须提供 ToolTip；首次用户隐藏到托盘发送
   一次 `org.freedesktop.Notifications.Notify`（Agent 自隐藏不发），桌面
   通知服务缺席时静默失败；Agent 回合进行中点击

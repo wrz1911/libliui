@@ -42,6 +42,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_scroll.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.scroll PROPERTIES TIMEOUT 30)
+    add_test(NAME jing.icon
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_icon.py
+            $<TARGET_FILE:libliui_jing_icon>)
+    set_tests_properties(jing.icon PROPERTIES TIMEOUT 30)
     add_test(NAME jing.goal
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_goal.py

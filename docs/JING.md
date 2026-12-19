@@ -185,6 +185,9 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 - `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
   `wish.submit` → 模型 tool call → `jing.approval` → `approval.allow` →
   真实 shell 执行 → 流式输出与结果回显 → 会话新建/恢复；
+- `jing.icon` 在 Wayland 会话中用 `libliui_jing_icon` 画 64 px 图标并校验
+  PNG 尺寸、圆角透明、离卦金色与“离中虚”缺口、底部坎水线颜色，覆盖公开
+  Canvas 绘图 → 窗口捕获 → PNG 导出链路；
 - `jing.scroll` 在 Wayland 会话中用本地流式假模型验证：思考流式期间
   点击滚动条轨道预读后，回答完成与条目重排不会把会话滚动拉回顶部；重新
   打开同一状态时窗口默认滚到会话底部；
@@ -640,6 +643,17 @@ session.fork_from / session.list
 
 - 默认使用 `ThemeKind::light`；
 - 窗口请求服务端装饰（`DecorationMode::server_side`），由合成器显示标题栏；
+  窗口以 `set_app_id("libliui-jing")` 与 `set_icon_name("libliui-jing")`
+  进入桌面，与 `.desktop` 的 `Icon=libliui-jing` 共用同一套图标；
+- 应用图标：`examples/jing-icon` 用公开 Canvas API 在真实 Wayland 窗口帧里
+  画“离卦之窗”图标（夜水色圆角窗形底、暖色火光径向晕、细窗框、离卦 ☲
+  火色渐变与柔光、底部坎水线），`Window::capture_next` 回读，
+  `libliui_desktop_encode_bgra8` 导出 `assets/jing-icon/libliui-jing-<N>.png`
+  （16/22/24/32/48/64/96/128/256/512）；`scripts/render-jing-icons.sh`
+  重新生成，`scripts/install-jing-icon.sh` 安装到
+  `$XDG_DATA_HOME/icons/hicolor/<N>x<N>/apps/libliui-jing.png`；
+  托盘的 64/32/22 `IconPixmap` 回退直接解码内嵌的同一套 PNG，桌面入口、
+  窗口图标与托盘不再依赖临时绘制的占位图；
 - 三栏占满整个窗口，不再使用外圈卡片和栏间空隙；栏间用 1px 细线隔离，
   标题区也用同一条水平细线与内容分开；
 - 左右栏宽度随窗口宽度按比例伸缩并带上下限；中间会话列最大 880px，

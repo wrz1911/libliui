@@ -424,10 +424,19 @@
   `observe`/`input` 并行来源，不另设 desktop capability/session；
   `libliui_desktop` 保留为低层实现 backend；Agency grant 与 portal 授权
   仍各自独立；
-- 托盘体验（B-494）：景托盘使用内建 64/32/22 像素图标（IconName
-  `libliui-jing`，SNI `IconPixmap` 非空）；菜单随窗口可见性动态切换
-  “隐藏到托盘/显示窗口”；`libliui_tray_set_menu`（LayoutUpdated）与
-  `libliui_tray_set_icon_pixmaps`（NewIcon）已追加；
+- 托盘体验（B-494）：景托盘的 64/32/22 `IconPixmap` 必须非空，IconName
+  为 `libliui-jing`；菜单随窗口可见性动态切换“隐藏到托盘/显示窗口”；
+  `libliui_tray_set_menu`（LayoutUpdated）与
+  `libliui_tray_set_icon_pixmaps`（NewIcon）已追加；托盘像素回退现直接解码
+  内嵌的 `assets/jing-icon/libliui-jing-{22,32,64}.png`（不再是临时的
+  太阳/山景占位图）；
+- 景的应用图标：`examples/jing-icon`（`libliui_jing_icon`）用公开 Canvas
+  API 画“离卦之窗”图标并经 `capture_next` + `libliui_desktop_encode_bgra8`
+  导出 16–512 的 `assets/jing-icon/libliui-jing-<N>.png`；
+  `scripts/render-jing-icons.sh` 重新生成、`scripts/install-jing-icon.sh`
+  安装到 `$XDG_DATA_HOME/icons/hicolor`（CMake install 同步安装）；景窗口
+  `set_icon_name("libliui-jing")`，与 `.desktop` 的 `Icon=libliui-jing`
+  共用；`jing.icon` 测试覆盖；
 - 托盘复验残余（B-495）：SNI `ToolTip`（景/点击恢复窗口）已提供；
   首次用户隐藏到托盘发送一次性 `org.freedesktop.Notifications.Notify`
   后台运行通知；Agent 回合进行中托盘退出改为“确认退出”二次确认；
@@ -811,8 +820,8 @@
   `wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
   `session.list`/`session.open`/`permission.set`/`model.set` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency`、
-  `jing.agency_remote` 与 `jing.scroll`，`jing.atspi` 通过真实 AT-SPI
-  客户端覆盖设置/页签；
+  `jing.agency_remote`、`jing.scroll` 与 `jing.icon`，`jing.atspi` 通过
+  真实 AT-SPI 客户端覆盖设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
