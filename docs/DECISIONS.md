@@ -606,6 +606,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-538 | unix 侧 base64 解码快路径：`src/unix/client.cpp` 预分配输出、直接写入并拒绝非末尾 padding；`src/unixd/main.cpp` 流式解码预分配并最终 resize；不改变合法数据的解码结果 | 远端 shell 的 stdout/stderr、fs 二进制和 artifact 响应都会走 base64 解码；B-537 的快路径覆盖到核心景后，补齐 unix 两端；B-537 |
 | B-539 | 全局 base64 共享：把预分配编码、严格解码和 base64url 编码迁到 `src/core/detail/core/base64.hpp`，统一 `libliui::base64`；景、unix/unixd、media oauth、agency-window-render 共用同一实现；删除 `examples/jing/base64.hpp`；测试增加 base64url 标准向量 | 多个独立 base64 实现已经导致 padding 修复需要重复拷贝；把通用实现沉淀到非 UI 底层，避免下一处再分叉；这是内部头文件，不新增公共 ABI；20 个相关测试通过；B-530、B-535、B-537、B-538 |
 | B-540 | artifact 删除保护：`delete_artifact` 在删除前检查热事件和归档事件的 `artifact_id` 引用；仍被事件引用的 blob 拒绝删除；补 session_store 断言 | B-532 让多个事件可共享同一文本 artifact，随后如果显式删除会破坏其余引用；保留旧的无引用删除语义，但拒绝删除被引用的 blob；常规图像 retention 仍可删除未被事件引用的帧；B-532 |
+| B-541 | base64 测试迁层：`tests/jing/base64_test.cpp` 移到 `tests/core/base64_test.cpp`，目标/测试名改为 `core.base64`；只保留一个共享实现的测试入口 | base64 实现已经属于 core detail，不再挂在景测试命名下；避免后续把全局工具的实现/测试边界混淆；B-539 |
 
 ## 3. 继承自 Lyren
 

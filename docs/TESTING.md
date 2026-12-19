@@ -3063,3 +3063,16 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 有引用时返回 false 并保留 blob，未引用时保持原删除行为；
 - session_store 测试断言：事件引用的 artifact 删除失败且仍可读取；
 - `jing.sessions`、`jing.agent` 通过。
+
+## 128. base64 测试迁到 core（B-541，2026-12-19）
+
+```sh
+cmake -S . -B build
+cmake --build build --target libliui_core_base64_test -j 4
+ctest --test-dir build -R '^core\.base64$' --output-on-failure
+```
+
+- `tests/jing/base64_test.cpp` 移到 `tests/core/base64_test.cpp`；
+- 目标改为 `libliui_core_base64_test`，测试名改为 `core.base64`；
+- 之前的 `jing.base64` 名称只保留在历史记录中，当前只使用 core 测试；
+- 标准 base64 编码/解码和 base64url 向量全部通过。

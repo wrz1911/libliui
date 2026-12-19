@@ -1999,14 +1999,6 @@ if(LIBLIUI_BUILD_JING)
     add_test(NAME jing.agent COMMAND libliui_jing_agent_test)
     set_tests_properties(jing.agent PROPERTIES TIMEOUT 30)
 
-    add_executable(libliui_jing_base64_test
-        tests/jing/base64_test.cpp)
-    target_include_directories(libliui_jing_base64_test PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
-    add_test(NAME jing.base64 COMMAND libliui_jing_base64_test)
-    set_tests_properties(jing.base64 PROPERTIES TIMEOUT 10)
-
     add_executable(libliui_jing
         examples/jing/main.cpp
         examples/jing/agent.cpp

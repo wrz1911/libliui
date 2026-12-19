@@ -5,6 +5,12 @@ set_tests_properties(core.c_abi PROPERTIES TIMEOUT 15)
 set_tests_properties(core.c_abi PROPERTIES ENVIRONMENT
     "WAYLAND_DISPLAY=libliui-unit-test-no-socket;XDG_RUNTIME_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 
+add_executable(libliui_core_base64_test base64_test.cpp)
+target_include_directories(libliui_core_base64_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+add_test(NAME core.base64 COMMAND libliui_core_base64_test)
+set_tests_properties(core.base64 PROPERTIES TIMEOUT 10)
+
 add_executable(libliui_core_cpp_test test_cpp_application.cpp
     test_text_layout.cpp test_color_pipeline.cpp)
 target_link_libraries(libliui_core_cpp_test PRIVATE libliui_core libliui_core_internal Threads::Threads)
