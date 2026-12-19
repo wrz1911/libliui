@@ -3884,3 +3884,17 @@ bash scripts/bench-window-canvas.sh
 - 逐帧 `capture_next` 会在本机引入约 323ms/帧的读回/呈现开销，已从基准中
   排除，不作为 GPU 成本口径；
 - `canvas_stencil_bench` 仍负责受控的 GPU path-mask 成本测量。
+
+
+## 180. shell/PTY 等待失败回归（B-613，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unix\.shell$' --output-on-failure
+```
+
+- `unix.shell` 临时把 `SIGCHLD` 设为忽略，分别运行 `shell_run("exit 7")`
+  和 `shell_run_pty("exit 7")`；
+- 修复前两者会被报告为成功（退出码 0），修复后返回
+  `LIBLIUI_RESULT_PLATFORM`；
+- 正常退出、超时、流式输出与 PTY 输入的既有覆盖保持通过；
+- 最终等待路径现在也重试 `EINTR`，不再把未知状态留作 0。

@@ -255,6 +255,9 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - 已有 socket 路径时先 connect 探测：能连上视为 live 并拒绝启动；只有
   `ECONNREFUSED`/`ENOENT` 的 stale socket 才 unlink，不再抢占正在运行的
   `libliui-unixd`；
+- `shell.run`/`shell_run_pty` 必须能回收自己的子进程；如果宿主把
+  `SIGCHLD` 设为忽略，或另有信号处理器抢先回收，`waitpid` 无法取得退出
+  状态时返回 `LIBLIUI_RESULT_PLATFORM`，不把未知状态伪造成退出码 0；
 - 远程网络暴露、多用户账号映射和特权 helper 属于后续独立网关工作。
 
 这些约定来自公开的 fd/信号继承语义：
@@ -280,6 +283,7 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - `shell.start`/`shell.poll`/`shell.input`/`shell.signal` 的 stdin 与信号；
 - 流式客户端取消与静默命令的进程组终止；
 - shell 真实输出、退出码、超时与逐段 stdout/stderr；
+- `SIGCHLD` 被忽略时 shell/PTY 返回等待失败，而不是假成功；
 - shell 子进程的 `/proc/<pid>/fd` 不含继承的 socket；客户端本地 shell
   子进程同样不留服务连接；
 - 在 live socket 上启动第二个 `libliui-unixd` 被拒绝，原服务继续可用；

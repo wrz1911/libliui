@@ -489,6 +489,19 @@ void kill_process_group(pid_t pid, int signal) {
     }
 }
 
+bool wait_for_child(pid_t pid, int *status) {
+    for (;;) {
+        const pid_t waited = ::waitpid(pid, status, 0);
+        if (waited == pid) {
+            return true;
+        }
+        if (waited < 0 && errno == EINTR) {
+            continue;
+        }
+        return false;
+    }
+}
+
 CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
                          libliui_unix_shell_stream_fn callback = nullptr,
                          void *userdata = nullptr,
@@ -618,7 +631,7 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
     if (!set_nonblocking(out_read.value) ||
         !set_nonblocking(err_read.value)) {
         kill_process_group(pid, SIGKILL);
-        (void)::waitpid(pid, nullptr, 0);
+        (void)wait_for_child(pid, nullptr);
         outcome.result = LIBLIUI_RESULT_PLATFORM;
         return outcome;
     }
@@ -633,6 +646,7 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
     bool out_open = true;
     bool err_open = true;
     bool reaped = false;
+    bool wait_failed = false;
     bool timed_out = false;
     bool stop_requested = false;
     bool cancel_started = false;
@@ -655,6 +669,7 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
                     now + std::chrono::milliseconds(500);
             } else if (waited < 0 && errno != EINTR) {
                 reaped = true;
+                wait_failed = true;
                 drain_deadline =
                     now + std::chrono::milliseconds(500);
             }
@@ -760,12 +775,16 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
     }
     if (!reaped) {
         kill_process_group(pid, SIGKILL);
-        (void)::waitpid(pid, &status, 0);
+        wait_failed = !wait_for_child(pid, &status);
         reaped = true;
     }
     close_if_open(out_read);
     close_if_open(err_read);
 
+    if (wait_failed) {
+        outcome.result = LIBLIUI_RESULT_PLATFORM;
+        return outcome;
+    }
     if (reaped) {
         if (WIFEXITED(status)) {
             outcome.value.exit_code = WEXITSTATUS(status);
@@ -907,7 +926,7 @@ CommandOutcome run_pty(std::string_view command, std::uint32_t timeout_ms,
     }
     if (!set_nonblocking(master.value)) {
         kill_process_group(pid, SIGKILL);
-        (void)::waitpid(pid, nullptr, 0);
+        (void)wait_for_child(pid, nullptr);
         outcome.result = LIBLIUI_RESULT_PLATFORM;
         return outcome;
     }
@@ -923,6 +942,7 @@ CommandOutcome run_pty(std::string_view command, std::uint32_t timeout_ms,
         std::chrono::milliseconds(requested_timeout);
     Capture capture;
     bool reaped = false;
+    bool wait_failed = false;
     bool master_open = true;
     bool timed_out = false;
     bool stop_requested = false;
@@ -981,6 +1001,7 @@ CommandOutcome run_pty(std::string_view command, std::uint32_t timeout_ms,
                     now + std::chrono::milliseconds(500);
             } else if (waited < 0 && errno != EINTR) {
                 reaped = true;
+                wait_failed = true;
                 drain_deadline =
                     now + std::chrono::milliseconds(500);
             }
@@ -1034,9 +1055,13 @@ CommandOutcome run_pty(std::string_view command, std::uint32_t timeout_ms,
     }
     if (!reaped) {
         kill_process_group(pid, SIGKILL);
-        (void)::waitpid(pid, &status, 0);
+        wait_failed = !wait_for_child(pid, &status);
     }
     close_master();
+    if (wait_failed) {
+        outcome.result = LIBLIUI_RESULT_PLATFORM;
+        return outcome;
+    }
     if (WIFEXITED(status)) {
         outcome.value.exit_code = WEXITSTATUS(status);
         outcome.value.term_signal = 0;

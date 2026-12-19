@@ -758,6 +758,8 @@
   C ABI/C++ `RemoteFile`/`RemoteDirectory` 封装；同时提供服务客户端 C ABI/C++ 封装；不依赖
   core/UI/Agent；声明式能力描述（LibreOffice/pandoc/ffmpeg/ripgrep/jq）按
   PATH 探测后进入环境提示词；不包含 PAM 密码协议；
+  shell/PTY 等待路径在 `waitpid` 失败（如宿主忽略 SIGCHLD）时返回平台错误，
+  不伪造退出码 0；
 - 可选 `libliui_unixd`：本地 UDS 能力服务，逐行 JSON 协议、SO_PEERCRED
   同 uid 认证、环境探测、shell 执行与流式输出、超时/退出码/输出转发、
   按连接隔离的远端文件/目录句柄（单次 8 MiB、系统错误携带 errno）；systemd user

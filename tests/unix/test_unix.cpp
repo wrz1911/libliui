@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fcntl.h>
 #include <fstream>
+#include <signal.h>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -215,6 +216,17 @@ int main() {
         }
     }
     {
+        struct sigaction ignore {};
+        ignore.sa_handler = SIG_IGN;
+        sigemptyset(&ignore.sa_mask);
+        struct sigaction previous {};
+        (void)::sigaction(SIGCHLD, &ignore, &previous);
+        const auto result = shell_run("exit 7");
+        (void)::sigaction(SIGCHLD, &previous, nullptr);
+        check(!result.has_value(),
+              "shell run reports wait failure when SIGCHLD is ignored");
+    }
+    {
         const auto started = std::chrono::steady_clock::now();
         const auto result = shell_run("sleep 5", 100);
         const auto elapsed = std::chrono::steady_clock::now() - started;
@@ -319,6 +331,17 @@ int main() {
             check(result->stderr_text.empty(),
                   "pty merges stderr into stdout");
         }
+    }
+    {
+        struct sigaction ignore {};
+        ignore.sa_handler = SIG_IGN;
+        sigemptyset(&ignore.sa_mask);
+        struct sigaction previous {};
+        (void)::sigaction(SIGCHLD, &ignore, &previous);
+        const auto result = shell_run_pty("exit 7", 5000);
+        (void)::sigaction(SIGCHLD, &previous, nullptr);
+        check(!result.has_value(),
+              "pty run reports wait failure when SIGCHLD is ignored");
     }
 
     char *text = nullptr;

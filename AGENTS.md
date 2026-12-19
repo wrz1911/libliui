@@ -142,6 +142,11 @@
   同步 mask 生成；帧间隔只能作调度参考。逐帧 `capture_next` 在本机即使
   0 条路径也约 323ms/帧，不能用作成本指标，已排除。未决：GPU timestamp /
   present timing 口径、路径掩码异步化是否值得。
+- shell/PTY 等待错误（B-613）：`run_shell`/`run_pty` 在 `waitpid` 失败
+  （如宿主忽略 `SIGCHLD` 导致 ECHILD）时不再把退出码留作 0，而是返回
+  `LIBLIUI_RESULT_PLATFORM`；最终等待路径也重试 EINTR 并检查失败。
+  `unix.shell` 增加 SIGCHLD 忽略下的 shell 与 PTY 回归。不要用未知退出
+  状态伪造成成功结果。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与
