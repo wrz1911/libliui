@@ -406,6 +406,7 @@
   `memory_status.database` 报告；
 - 工具描述压缩（B-526）：高频工具描述精简，核心 17 工具 schema
   9,232→8,537 字符；
+- 工具描述二次压缩（B-527）：核心 17 工具 schema 8,537→7,077 字符；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

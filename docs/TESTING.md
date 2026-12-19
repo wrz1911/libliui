@@ -2839,3 +2839,15 @@ cmake --build build --target libliui_jing -j 4
 - 真实隔离景 + fake model 测得核心 17 工具 schema：
   9,232→8,537 字符；
 - 该测量不包含未授权桌面组、历史工具组和备份工具组。
+
+## 114. 核心工具 schema 二次压缩（B-527，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+```
+
+- 进一步精简 fs/web/job/memory 核心工具的描述和参数说明；
+- 不删除工具、参数、必填项或约束；
+- 真实隔离景 + fake model 测得核心 17 工具 schema：
+  8,537→7,077 字符；
+- 该测量不包含未授权桌面组、历史工具组和备份工具组。

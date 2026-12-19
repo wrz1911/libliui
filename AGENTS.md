@@ -336,6 +336,8 @@
   `mmap_size=268435456`（256 MiB）；`memory_status.database` 报告实际值。
 - 工具描述压缩（B-526）：shell/桌面工具描述与参数说明压缩，核心 17
   工具 schema 9,232→8,537 字符；不减少参数或工具。
+- 工具描述二次压缩（B-527）：fs/web/job/memory 描述继续精简，核心
+  17 工具 schema 8,537→7,077 字符；工具/参数/约束不变。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

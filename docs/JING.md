@@ -861,7 +861,7 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - SQLite 热库连接显式使用 64 MiB `cache_size` + 256 MiB `mmap_size`，
   `memory_status.database` 报告实际 `sqlite_cache_bytes`/`sqlite_mmap_bytes`；
 - 高频工具的描述/参数说明保持精简；当前普通消息核心工具 schema 约
-  8.5k 字符（不含历史工具）；
+  7.1k 字符（不含历史工具）；
 - 文件写入/截断/同步工具的结果自带 `stat`（size/mtime/kind 等），
   shell 自带 exit_code，窗口激活检查 active 状态；这些本机结果可直接
   作为校验，不需要为确认再单独发起模型复验；
