@@ -581,6 +581,12 @@ int main() {
                           parsed_artifact.value("encoding", "") ==
                               "utf8",
                       "artifact JSON helper returns range metadata");
+                const auto referenced_id =
+                    store.entries().back().artifact_id;
+                check(!referenced_id.empty() &&
+                          !store.delete_artifact(referenced_id) &&
+                          store.read_artifact(referenced_id, 0, 64),
+                      "referenced artifact cannot be deleted");
             }
             {
                 const std::string duplicate_text =

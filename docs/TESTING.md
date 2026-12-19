@@ -3049,3 +3049,17 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - `tests/jing/base64_test.cpp` 更新到共享头，并增加 base64url 标准向量；
 - 20 个相关测试通过；`libliui_media_oauth` 在启用 media/net/oauth 的
   临时构建中成功编译，但未运行 oauth runtime 测试。
+
+## 127. 共享 artifact 删除保护（B-540，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_session_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(jing\.sessions$|jing\.agent$)' --output-on-failure
+```
+
+- `delete_artifact` 删除前查询 `events` 与 `archived_events` 的
+  `artifact_id` 引用；
+- 有引用时返回 false 并保留 blob，未引用时保持原删除行为；
+- session_store 测试断言：事件引用的 artifact 删除失败且仍可读取；
+- `jing.sessions`、`jing.agent` 通过。

@@ -430,6 +430,8 @@
   远端 shell 测试通过；
 - 全局 base64（B-539）：预分配编码/严格解码/base64url 统一到
   `src/core/detail/core/base64.hpp`，非 UI 层共用；删除 jing 私有头；
+- artifact 删除保护（B-540）：仍被热/归档事件引用的 artifact 拒绝删除，
+  避免共享文本 blob 被其他引用误删；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

@@ -3907,6 +3907,22 @@ bool SessionStore::delete_artifact(std::string_view id) {
     if (db_ == nullptr || id.empty()) {
         return false;
     }
+    {
+        Statement references(
+            db_,
+            "SELECT 1 FROM events WHERE artifact_id = ? "
+            "UNION ALL "
+            "SELECT 1 FROM archived_events WHERE artifact_id = ? "
+            "LIMIT 1");
+        if (!references) {
+            return false;
+        }
+        references.bind_text(1, id);
+        references.bind_text(2, id);
+        if (references.step_row()) {
+            return false;
+        }
+    }
     Statement remove(db_, "DELETE FROM artifacts WHERE id = ?");
     if (!remove) {
         return false;

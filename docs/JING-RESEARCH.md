@@ -1630,3 +1630,4 @@ B-537 用预分配解码替换 main/agent 的 base64 push_back 解码；
 1MiB 输入约 21.61→3.69ms。B-538 把 unix client/unixd 的解码也改为
 预分配并保持合法输入结果；B-539 最终把编码、解码和 base64url 沉淀到
 `src/core/detail/core/base64.hpp`，避免重复实现再次分叉。
+B-540 给 `delete_artifact` 加事件引用检查，避免共享文本 artifact 被误删。

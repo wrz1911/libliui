@@ -363,6 +363,8 @@
   `src/core/detail/core/base64.hpp`，统一 `libliui::base64`；景、
   unix/unixd、media oauth、agency-window-render 共用；1MiB 编码约
   6.95→2.69ms、解码约 21.61→3.69ms；`jing.base64` 覆盖标准/URL 向量。
+- 共享文本 artifact：`delete_artifact` 现在拒绝删除仍被热/归档事件引用的
+  blob（B-540）；不要绕过该检查直接删 blob。
 - PNG 预览（B-531）：缩小预览用 `PNG_IMAGE_FLAG_FAST`，完整尺寸保持默认
   压缩；2560x1440→1280x720 合成基准 89.95→36.83ms、字节 5,393→27,750；
   是速度/大小取舍，不能用于需要最小 PNG 的交付。
