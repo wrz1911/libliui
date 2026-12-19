@@ -42,7 +42,9 @@ int main(int argc, char **argv) {
     } else if (mode == "cancel") {
         expected = LIBLIUI_DESKTOP_SESSION_CANCELLED;
     } else if (mode == "partial") {
-        expected = LIBLIUI_DESKTOP_SESSION_ERROR;
+        expected = LIBLIUI_DESKTOP_SESSION_READY;
+        expected_granted = LIBLIUI_DESKTOP_CAPTURE |
+                           LIBLIUI_DESKTOP_INPUT_KEYBOARD;
     } else if (mode == "closed") {
         expected = LIBLIUI_DESKTOP_SESSION_CLOSED;
         wait_for_closed = true;
@@ -92,9 +94,17 @@ int main(int argc, char **argv) {
     const uint32_t granted =
         libliui_desktop_session_granted_capabilities(session);
     char error[512] = {};
+    char capture_error[512] = {};
+    char input_error[512] = {};
     (void)libliui_desktop_session_error(session, error, sizeof(error));
-    std::printf("mode=%s state=%u granted=0x%x error=%s transitions=%u/%u/%u/%u/%u\n",
+    (void)libliui_desktop_session_capture_error(
+        session, capture_error, sizeof(capture_error));
+    (void)libliui_desktop_session_input_error(
+        session, input_error, sizeof(input_error));
+    std::printf("mode=%s state=%u granted=0x%x error=%s capture_error=%s "
+                "input_error=%s transitions=%u/%u/%u/%u/%u\n",
                 mode.c_str(), static_cast<unsigned>(state), granted, error,
+                capture_error, input_error,
                 transitions.states[LIBLIUI_DESKTOP_SESSION_CLOSED].load(),
                 transitions.states[LIBLIUI_DESKTOP_SESSION_OPENING].load(),
                 transitions.states[LIBLIUI_DESKTOP_SESSION_READY].load(),

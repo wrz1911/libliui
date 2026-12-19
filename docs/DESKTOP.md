@@ -1,8 +1,9 @@
 # libliui_desktop：原生 Wayland 桌面捕获与输入控制（可选模块设计）
 
-状态：**初版实现进行中**。模块壳层使用 `libliui_desktop`，XDG portal
-权限会话与景入口已落地；捕获帧、输入数据面、DMA-BUF 和最终公共 ABI
-仍待后续增量。
+状态：**P1/P2 代码与 Agency 协议入口已落地**。`libliui_desktop` 已有
+XDG portal 权限会话、自动能力探测/缓存、PipeWire 捕获、EIS 输入与
+Agency `observe.desktop`/`input.desktop` 入口；真实 KWin/EIS 手动
+端到端验收和 DMA-BUF 仍待后续。
 
 目标是在 Linux/Wayland 下提供一个可选的、用户显式授权后才能工作的桌面
 捕获与输入控制模块。核心原则是 **portal-first**：屏幕内容走 XDG Desktop
@@ -438,10 +439,10 @@ pointer absolute/relative、button、scroll、keycode 与 touch 函数；运行�
 
 当前景的 Agent/World 状态会把“portal 授权”和“数据面就绪”分开：
 `enabled`/`authorization=granted` 只说明用户授予了权限；`data_plane`
-当前固定为 `unavailable`，`ready=false`，`capabilities` 为空，
-`authorized_capabilities` 才列出用户授权的 capture/pointer/keyboard。
-在 P1/P2 数据面接入前，任何 Agent 都不得把这些授权能力当成可用的屏幕
-观察或输入能力。
+是 `unavailable`/`partial`/`ready` 的运行期值，`capture_ready`/
+`input_ready`/`capabilities` 只反映当前真实可用的数据面；
+`authorized_capabilities` 列出用户授权的 capture/pointer/keyboard/touch。
+Agent 仍不得仅凭授权就把能力当成当前可用的屏幕观察或输入。
 
 `libliui_desktop_*` 是宿主/backend 使用的低层接口；外部 Agent 的桌面
 观察/输入不另走一套 desktop 协议，而是复用 Agency `observe`/`input` 的
@@ -548,7 +549,7 @@ core 没有 `xdg-foreign` 导出路径，所以 P1 允许空字符串，将来�
 
 **P0（已完成）**：调研、边界、Agent-first API 评审。
 
-**已落地第一切片**：`libliui_desktop` 壳层 + portal 权限会话
+**初版第一切片（历史）**：`libliui_desktop` 壳层 + portal 权限会话
 （RemoteDesktop + ScreenCast `SelectSources`）、景的“屏幕和键鼠控制”
 开关、World 节点和内部 Agent 状态工具；mock portal 覆盖授权成功、取消、
 部分授权、portal 主动关闭；不消费 PipeWire 帧/不发送输入。
@@ -564,8 +565,8 @@ Agency `observe` 的桌面来源对齐现有观察语义（`wait_frame` 供宿�
 无持久化。
 
 当前模块层已加入 PipeWire 捕获流与不可变 BGRA8 帧快照 API，Agency
-`observe.desktop` 已接入；真实 KWin portal 帧验收和 P1 的能力报告
-`implementation.capture=true` 仍在后续增量。
+`observe.desktop` 已接入，能力报告 `implementation.capture=true`；
+真实 KWin portal 帧验收仍待后续。
 
 **P2**：RemoteDesktop + `ConnectToEIS`/libei 输入（键盘/指针/touch）；
 经 Agency `input` 的桌面来源与现有输入语义平行；只走 EIS 事件平面，

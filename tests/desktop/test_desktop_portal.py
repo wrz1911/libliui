@@ -32,7 +32,7 @@ def main() -> int:
         print("usage: test_desktop_portal.py <test-binary> <mode>", file=sys.stderr)
         return 2
     test_binary, mode = sys.argv[1], sys.argv[2]
-    if mode not in ("success", "cancel", "partial", "closed"):
+    if mode not in ("success", "cancel", "partial", "closed", "fd"):
         print(f"unknown mode: {mode}", file=sys.stderr)
         return 2
 
@@ -70,6 +70,21 @@ def main() -> int:
         invocation,
     ):
         unpacked = parameters.unpack()
+        if method in ("OpenPipeWireRemote", "ConnectToEIS"):
+            if mode == "fd":
+                import os
+
+                fd = os.open("/dev/null", os.O_RDONLY)
+                fd_list = Gio.UnixFDList.new_from_array([fd])
+                invocation.return_value_with_unix_fd_list(
+                    GLib.Variant("(h)", (0,)), fd_list
+                )
+            else:
+                invocation.return_dbus_error(
+                    "org.freedesktop.DBus.Error.NotSupported",
+                    "mock captures no frames",
+                )
+            return
         if method in ("OpenPipeWireRemote", "ConnectToEIS"):
             invocation.return_dbus_error(
                 "org.freedesktop.DBus.Error.NotSupported",
@@ -165,8 +180,9 @@ def main() -> int:
         None,
     )
 
+    run_mode = "success" if mode == "fd" else mode
     process = subprocess.Popen(
-        [test_binary, mode],
+        [test_binary, run_mode],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -189,6 +205,14 @@ def main() -> int:
         print(output, end="")
     if error:
         print(error, end="", file=sys.stderr)
+    if mode == "fd" and (
+        "capture_error=" not in output
+        or "input_error=" not in output
+        or "无法复制 PipeWire remote fd" in output
+        or "无法复制 EIS fd" in output
+    ):
+        print("fd transfer did not reach capture/EIS setup", file=sys.stderr)
+        return 1
     return process.returncode if process.returncode is not None else 1
 
 

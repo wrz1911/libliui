@@ -118,6 +118,19 @@ libliui_desktop_session_data_plane_capabilities(
     const libliui_desktop_session *session);
 
 /*
+ * Last capture/EIS setup or runtime error. Copies a NUL-terminated message
+ * into buffer; returns OK even when the message is empty, INVALID_ARGUMENT
+ * for invalid arguments.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_capture_error(const libliui_desktop_session *session,
+                                      char *buffer, uint32_t buffer_size);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_input_error(const libliui_desktop_session *session,
+                                    char *buffer, uint32_t buffer_size);
+
+/*
  * Copies the last error message into buffer (NUL-terminated). Returns
  * LIBLIUI_RESULT_OK when copied, INVALID_ARGUMENT for an invalid buffer.
  */

@@ -99,7 +99,7 @@ struct libliui_desktop_session {
     std::uint64_t next_frame_seq = 1;
     std::atomic<bool> capture_started{false};
     std::atomic<bool> capture_ready{false};
-    std::mutex capture_mutex;
+    mutable std::mutex capture_mutex;
     std::string capture_error;
     pw_thread_loop *pw_loop = nullptr;
     pw_context *pw_context = nullptr;
@@ -1021,13 +1021,14 @@ InvokeResult open_pipewire_remote(libliui_desktop_session *session,
     }
     int fd = -1;
     result = sd_bus_message_read(reply, "h", &fd);
+    const int duplicate =
+        result >= 0 && fd >= 0 ? fcntl(fd, F_DUPFD_CLOEXEC, 3) : -1;
     sd_bus_message_unref(reply);
     sd_bus_error_free(&bus_error);
     if (result < 0 || fd < 0) {
         error = "OpenPipeWireRemote 未返回有效 fd";
         return InvokeResult::error;
     }
-    const int duplicate = fcntl(fd, F_DUPFD_CLOEXEC, 3);
     if (duplicate < 0) {
         error = "无法复制 PipeWire remote fd";
         return InvokeResult::error;
@@ -1072,13 +1073,14 @@ InvokeResult open_eis_remote(libliui_desktop_session *session,
     }
     int fd = -1;
     result = sd_bus_message_read(reply, "h", &fd);
+    const int duplicate =
+        result >= 0 && fd >= 0 ? fcntl(fd, F_DUPFD_CLOEXEC, 3) : -1;
     sd_bus_message_unref(reply);
     sd_bus_error_free(&bus_error);
     if (result < 0 || fd < 0) {
         error = "ConnectToEIS 未返回有效 fd";
         return InvokeResult::error;
     }
-    const int duplicate = fcntl(fd, F_DUPFD_CLOEXEC, 3);
     if (duplicate < 0) {
         error = "无法复制 EIS fd";
         return InvokeResult::error;
@@ -1349,12 +1351,13 @@ void bind_eis_capabilities(libliui_desktop_session *session,
     if (session == nullptr || seat == nullptr) {
         return;
     }
+    const std::uint32_t granted = session->granted.load();
     const bool pointer =
-        (session->requested & LIBLIUI_DESKTOP_INPUT_POINTER) != 0;
+        (granted & LIBLIUI_DESKTOP_INPUT_POINTER) != 0;
     const bool keyboard =
-        (session->requested & LIBLIUI_DESKTOP_INPUT_KEYBOARD) != 0;
+        (granted & LIBLIUI_DESKTOP_INPUT_KEYBOARD) != 0;
     const bool touch =
-        (session->requested & LIBLIUI_DESKTOP_INPUT_TOUCH) != 0;
+        (granted & LIBLIUI_DESKTOP_INPUT_TOUCH) != 0;
     const auto end = static_cast<enum ei_device_capability>(0);
     if (pointer) {
         if (keyboard && touch) {
@@ -1536,6 +1539,8 @@ void eis_handle_event(libliui_desktop_session *session,
         session->eis_active.store(false);
         session->eis_stop.store(true);
         session->input_ready_bits.store(0);
+        std::lock_guard lock(session->capture_mutex);
+        session->input_error = "EIS disconnected";
     }
 }
 
@@ -1839,16 +1844,14 @@ void worker_main(libliui_desktop_session *session) {
                 granted |= LIBLIUI_DESKTOP_INPUT_TOUCH;
             }
         }
-        if (granted != (session->requested & (LIBLIUI_DESKTOP_CAPTURE |
-                                              LIBLIUI_DESKTOP_INPUT_POINTER |
-                                              LIBLIUI_DESKTOP_INPUT_KEYBOARD |
-                                              LIBLIUI_DESKTOP_INPUT_TOUCH))) {
-            set_error(session, "用户未授予请求的全部屏幕/键鼠控制权限");
+        if (granted == 0) {
+            set_error(session, "用户未授予任何屏幕/键鼠控制权限");
             publish_state(session, LIBLIUI_DESKTOP_SESSION_ERROR);
             goto cleanup;
         }
         publish_state(session, LIBLIUI_DESKTOP_SESSION_READY, granted);
-        if (want_capture && results.has_streams &&
+        if ((granted & LIBLIUI_DESKTOP_CAPTURE) != 0 &&
+            results.has_streams &&
             !results.stream_nodes.empty()) {
             std::string capture_error;
             if (!start_capture(session, results.stream_nodes.front(),
@@ -1857,7 +1860,9 @@ void worker_main(libliui_desktop_session *session) {
                 session->capture_error = capture_error;
             }
         }
-        if (want_input) {
+        if ((granted & (LIBLIUI_DESKTOP_INPUT_POINTER |
+                        LIBLIUI_DESKTOP_INPUT_KEYBOARD |
+                        LIBLIUI_DESKTOP_INPUT_TOUCH)) != 0) {
             std::string input_error;
             if (!start_eis_input(session, input_error)) {
                 std::lock_guard lock(session->capture_mutex);
@@ -2017,6 +2022,36 @@ libliui_desktop_session_data_plane_capabilities(
         result |= LIBLIUI_DESKTOP_INPUT_TOUCH;
     }
     return result;
+}
+
+extern "C" libliui_result
+libliui_desktop_session_capture_error(
+    const libliui_desktop_session *session, char *buffer,
+    std::uint32_t buffer_size) {
+    if (session == nullptr || buffer == nullptr || buffer_size == 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::lock_guard lock(session->capture_mutex);
+    const std::size_t size = std::min<std::size_t>(
+        session->capture_error.size(), buffer_size - 1);
+    std::memcpy(buffer, session->capture_error.data(), size);
+    buffer[size] = '\0';
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_desktop_session_input_error(
+    const libliui_desktop_session *session, char *buffer,
+    std::uint32_t buffer_size) {
+    if (session == nullptr || buffer == nullptr || buffer_size == 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::lock_guard lock(session->capture_mutex);
+    const std::size_t size = std::min<std::size_t>(
+        session->input_error.size(), buffer_size - 1);
+    std::memcpy(buffer, session->input_error.data(), size);
+    buffer[size] = '\0';
+    return LIBLIUI_RESULT_OK;
 }
 
 extern "C" libliui_result

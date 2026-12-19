@@ -2238,7 +2238,7 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   granted_capabilities/error`，可选状态回调；
 - `desktop.portal_success/cancel/partial/closed` 在独立
   `dbus-run-session` 中由 Gio mock portal 驱动：成功 READY 且能力掩码为
-  `0x7`、用户取消 CANCELLED、部分授权 ERROR、portal Session.Closed 后
+  `0x7`、用户取消 CANCELLED、部分授权 READY 且只报告实际授予的子集、portal Session.Closed 后
   CLOSED；仍不消费 PipeWire 帧、不发送 EIS 输入；
 - `desktop.abi_symbols` / `desktop.abi_headers` 固定首版 C ABI；景底部
   “屏幕和键鼠控制”位于工具行最左，使用与相邻控件相同的普通按钮样式，

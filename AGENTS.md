@@ -225,6 +225,12 @@
 - P2 触摸（B-500）：`libliui_desktop_session_touch` 与景
   `input.desktop` touch 事件已支持 down/move/up/cancel；真实 EIS 验收
   仍未完成。
+- 数据面 fd 生命周期（B-501）：`sd_bus_message_read(..., "h")` 返回的
+  fd 由 reply 消息持有，必须先 `fcntl(F_DUPFD_CLOEXEC)` 再
+  `sd_bus_message_unref(reply)`；否则真实 `OpenPipeWireRemote`/
+  `ConnectToEIS` 的 fd 会先被关闭，后续 fcntl 必得 EBADF。部分授权
+  按实际授予能力进入 READY，只绑定/启动 granted 的子集；景请求 touch
+  能力并由 status 暴露 `capture_error`/`input_error`。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

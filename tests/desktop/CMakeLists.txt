@@ -7,7 +7,7 @@ target_compile_options(libliui_desktop_test PRIVATE
 find_program(DBUS_RUN_SESSION dbus-run-session)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(DBUS_RUN_SESSION AND Python3_Interpreter_FOUND)
-    foreach(mode success cancel partial closed)
+    foreach(mode success cancel partial closed fd)
         add_test(NAME desktop.portal_${mode}
             COMMAND ${DBUS_RUN_SESSION} --
                 ${Python3_EXECUTABLE}

@@ -812,7 +812,8 @@ nlohmann::json tools_description() {
         "control switch state and whether Jing's own window is hidden in "
         "the tray. Read-only. Returns {enabled, state, authorization, "
         "data_plane, ready, capabilities, authorized_capabilities, "
-        "capture_ready, input_ready, capabilities_report, window}. "
+        "capture_ready, input_ready, capture_error, input_error, "
+        "capabilities_report, window}. "
         "capabilities_report reports automatically probed and cached backend "
         "mechanisms (portal, KWin, PipeWire/EIS, future DMA), with "
         "available/implemented/reason and cache hit/age/ttl. Choose an "
@@ -3863,7 +3864,7 @@ std::string Agent::web_search(std::string_view arguments) {
 std::string Agent::desktop_control_status(std::string_view arguments) {
     (void)arguments;
     if (!settings_.desktop_control_status) {
-        return R"({"enabled":false,"state":"不可用","authorization":"inactive","data_plane":"unavailable","ready":false,"capabilities":[],"authorized_capabilities":[],"capture_ready":false,"input_ready":false,"capabilities_report":{},"window":"visible"})";
+        return R"({"enabled":false,"state":"不可用","authorization":"inactive","data_plane":"unavailable","ready":false,"capabilities":[],"authorized_capabilities":[],"capture_ready":false,"input_ready":false,"capture_error":"","input_error":"","capabilities_report":{},"window":"visible"})";
     }
     return settings_.desktop_control_status();
 }

@@ -566,6 +566,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-498 | Agency 桌面协议接入：新增 `observe.desktop` / `input.desktop`（分别需要 observe/input grant，不新增 desktop capability/session）；Agency World 可挂接 desktop observe/input provider，景的 provider 转发到 `libliui_desktop` 的帧与 EIS 输入；核心协议测试覆盖 provider 调用；能力报告 implementation 仍待真实验收后再翻转 | 按 B-493 将桌面数据面并入 LAP 的 observe/input 平行来源；先打通协议与宿主 provider，再在真实 KWin/EIS 验收后标记 implemented；B-493、B-497 |
 | B-499 | 桌面数据面运行期真值：`libliui_desktop_session_data_plane_capabilities` 独立报告 capture_ready/input_ready（首帧到达、EIS 设备 resume）；能力报告 implementation.flags 翻为 capture/input=true、DMA=false，portal 机制 implemented=true；景 `desktop_control_status` 的 data_plane/ready/capabilities/capture_ready/input_ready 改为实时值，不再固定 unavailable | 代码已实现 P1/P2 且已通过模块/协议测试，但授权成功不等于已有帧/输入设备；把“代码已实现”和“运行时就绪”拆成两个真值字段，Agent 才不会被授权的 enabled 误导；真实 KWin/EIS 手动验收仍作为后续验证，不伪造运行时 readiness；B-496、B-497、B-498 |
 | B-500 | P2 触摸输入补齐：`libliui_desktop_session_touch`（down/move/up/cancel，libei touch 对象生命周期、设备暂停/移除清理）与景 `input.desktop` 的 touch 事件处理；能力 readiness 包含 touch 设备 | P2 文档包含 touch capability；补齐后 pointer/keyboard/touch 的 EIS 输入 API 完整；真实 EIS 验收仍未进行 | B-497、B-498、B-499 |
+| B-501 | 修复真实数据面阻塞：`OpenPipeWireRemote`/`ConnectToEIS` 先复制 portal reply 中由消息持有的 fd，再释放 reply；新增 capture/input 错误查询 API 和景 status 的 `capture_error`/`input_error`；`desktop.portal_fd` 回归测试覆盖成功返回 fd；部分授权改为 READY 并只报告/启动实际授予能力；景请求 touch 能力；状态文档同步 | 复验报告 20261219-1335 发现 fd 在 `fcntl` 前被 reply 释放导致 EBADF，真实 P1/P2 全部不可用；错误不可见会掩盖故障；部分授权应按 docs/DESKTOP 的语义接受子集且不能静默伪装；B-497、B-499、B-500 |
 
 ## 3. 继承自 Lyren
 

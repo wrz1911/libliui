@@ -1705,7 +1705,8 @@ std::string build_system_prompt(const std::string &environment) {
         "未授权的能力；用户不需要选择后端。status 的 data_plane、"
         "capture_ready、input_ready 与 capabilities 表示当前运行期数据面"
         "是否真的就绪；为 unavailable/false 时不能声称已经能看屏幕或操作"
-        "键鼠。enabled/authorization=granted 只表示用户已授予 portal 权限。"
+        "键鼠；capture_error/input_error 给出数据面失败原因。"
+        "enabled/authorization=granted 只表示用户已授予 portal 权限。"
         "只有 enabled 为 true 后才能调用 desktop_hide_window。如果景窗口会"
         "遮挡目标任务，可先隐藏到系统托盘，完成屏幕操作或命令后调用 "
         "desktop_restore_window；回合结束时宿主也会自动恢复。没有必要时"
@@ -4316,7 +4317,7 @@ public:
         options.struct_size = sizeof(options);
         options.capabilities =
             LIBLIUI_DESKTOP_CAPTURE | LIBLIUI_DESKTOP_INPUT_POINTER |
-            LIBLIUI_DESKTOP_INPUT_KEYBOARD;
+            LIBLIUI_DESKTOP_INPUT_KEYBOARD | LIBLIUI_DESKTOP_INPUT_TOUCH;
         options.source_types = LIBLIUI_DESKTOP_SOURCE_MONITOR;
         options.cursor_mode = LIBLIUI_DESKTOP_CURSOR_HIDDEN;
         options.persist_mode = 0;
@@ -4730,6 +4731,26 @@ public:
                           LIBLIUI_DESKTOP_INPUT_TOUCH)) != 0;
         const bool capture_ready =
             (data_bits & LIBLIUI_DESKTOP_CAPTURE) != 0;
+        std::string capture_error;
+        std::string input_error;
+        {
+            std::lock_guard<std::recursive_mutex> lock(
+                desktop_session_mutex_);
+            if (desktop_session_ != nullptr) {
+                char buffer[256] = {};
+                if (libliui_desktop_session_capture_error(
+                        desktop_session_, buffer, sizeof(buffer)) ==
+                    LIBLIUI_RESULT_OK) {
+                    capture_error = buffer;
+                }
+                buffer[0] = '\0';
+                if (libliui_desktop_session_input_error(
+                        desktop_session_, buffer, sizeof(buffer)) ==
+                    LIBLIUI_RESULT_OK) {
+                    input_error = buffer;
+                }
+            }
+        }
         std::string data_plane = "unavailable";
         if (data_bits != 0) {
             data_plane =
@@ -4750,6 +4771,8 @@ public:
                                std::move(authorized_capabilities)},
                               {"capture_ready", capture_ready},
                               {"input_ready", input_ready},
+                              {"capture_error", capture_error},
+                              {"input_error", input_error},
                               {"capabilities_report",
                                std::move(capabilities_report)},
                               {"window", window_minimized_.load() ? "tray"

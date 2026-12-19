@@ -354,6 +354,9 @@
   能力报告 capture/input implemented 翻为 true，DMA 保持 false；
 - P2 触摸（B-500）：`libliui_desktop_session_touch` 与
   `input.desktop` touch down/move/up/cancel 已接入；真实 EIS 验收仍待；
+- 数据面 fd 生命周期（B-501）：修复 portal fd 在复制前被 reply 释放的
+  EBADF 阻塞；新增 capture/input 错误查询和景 status 错误字段；部分
+  授权按实际 granted 子集进入 READY；新增 `desktop.portal_fd` 回归；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
