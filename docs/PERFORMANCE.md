@@ -225,3 +225,37 @@ objects=2048  sync_median_ms=1.3890  sync_p95_ms=1.4403
 `frame_interval_median_ms` 只能作调度参考，不能拿它代替路径/GPU 绘制基准。
 真实窗口的路径填充 GPU 成本仍需时间戳查询、present timing 或单独受控的
 GPU 测量；现有 `canvas_stencil_bench` 和本基准都只覆盖各自的一侧。
+
+## LAP observe 的 JSON 快照（B-608）
+
+`tests/benchmark/agency_observe_bench.cpp` 用公开 C ABI 创建一个 headless
+World（一个 root + N 个扁平子节点），重复调用
+`libliui_agency_world_snapshot_json`，统计 JSON 构建/序列化时间和输出大小。
+它只覆盖 CPU 的 observe 路径，不包含 socket 传输、JSON-RPC 包装或客户端
+解析。
+
+运行：
+
+```sh
+cmake --preset bench-local
+cmake --build --preset bench-local --target libliui_agency_observe_bench
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024 50
+```
+
+2026-12-20，Release `bench-local`、绑定 CPU 2、预热 3 次、测量 50 次；
+同一二进制在前/后实现上的中位数（3 次重复运行稳定在个位数百分比内）：
+
+```text
+nodes  before_ms  after_ms  JSON bytes
+65       0.261     0.261       20,134
+257      1.062     1.029       80,183
+1025     4.769     4.258      321,264
+2049    10.712     8.451      646,128
+```
+
+根因是 `World::snapshot` 为每个节点调用的 `children_json` 又扫描全部节点，
+构造 children 的成本随节点数近似平方增长。现在每次快照先线性建立
+`parent -> children ids` 映射；删除该辅助方法后，输出顺序和字段不变。
+大节点的剩余时间主要是 `node_json` 与 JSON 序列化（1025 节点约 321KB），
+不是扫描 children；因此下一步若继续优化，应该测 `node_json`/序列化缓存与
+`time.control replay` 的重建路径，而不是继续改 children 查找。

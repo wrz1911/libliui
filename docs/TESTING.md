@@ -3799,3 +3799,18 @@ bash scripts/bench-canvas-agency.sh 0 16 64 256 1024 2048
 - 该基准不是 CTest：需要 Wayland/真实窗口，且数值依赖 GPU、合成器与机器；
 - `core.agency_world` 额外覆盖带索引后的 set_node、remove_node、移位节点
   查询与 no-op 更新。
+
+
+## 175. LAP observe JSON 快照基准（B-608，2026-12-20）
+
+```sh
+cmake --preset bench-local
+cmake --build --preset bench-local --target libliui_agency_observe_bench
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024 50
+```
+
+- `libliui_agency_observe_bench` 使用公开 C ABI，没有窗口/GPU；
+- 输出 observe snapshot 的中位数/p95 与 JSON 字节数；
+- 本轮同时把 `World::snapshot` 的 children 构造改为一次线性映射；输出字段与
+  顺序由 `core.agency_world` 回归覆盖；
+- 数值受机器和分配器影响，不是 CI 阈值。

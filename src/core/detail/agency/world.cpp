@@ -318,18 +318,6 @@ namespace {
         return out;
     }
 
-    Json World::children_json(std::string_view id,
-                              bool include_host_only) const {
-        Json out = Json::array();
-        for (const Node &node : nodes_) {
-            if (node.parent == id &&
-                (include_host_only || !node.host_only)) {
-                out.push_back(node.id);
-            }
-        }
-        return out;
-    }
-
     Json World::command_json(const Command &command) const {
         Json out = Json::object();
         out["name"] = command.name;
@@ -636,6 +624,17 @@ namespace {
     }
 
     Json World::snapshot(bool include_host_only) const {
+        // Build children once; previously every node scanned the full node
+        // list, making observe.snapshot quadratic in node count.
+        std::unordered_map<std::string, std::vector<std::string>> children;
+        children.reserve(nodes_.size());
+        for (const Node &node : nodes_) {
+            if (node.parent.empty() ||
+                (!include_host_only && node.host_only)) {
+                continue;
+            }
+            children[node.parent].push_back(node.id);
+        }
         Json nodes = Json::array();
         std::string window;
         std::string focus;
@@ -650,7 +649,14 @@ namespace {
                 focus = node.id;
             }
             Json out = node_json(node);
-            out["children"] = children_json(node.id, include_host_only);
+            Json child_ids = Json::array();
+            const auto found = children.find(node.id);
+            if (found != children.end()) {
+                for (const std::string &child : found->second) {
+                    child_ids.push_back(child);
+                }
+            }
+            out["children"] = std::move(child_ids);
             nodes.push_back(std::move(out));
         }
         Json out = Json::object();
@@ -732,6 +738,13 @@ namespace {
         }
 
         Json nodes_json = Json::array();
+        std::unordered_map<std::string, std::vector<std::string>> children;
+        children.reserve(nodes.size());
+        for (const Node &node : nodes) {
+            if (!node.parent.empty()) {
+                children[node.parent].push_back(node.id);
+            }
+        }
         std::string window;
         std::string focus;
         for (const Node &node : nodes) {
@@ -742,13 +755,14 @@ namespace {
                 focus = node.id;
             }
             Json out = node_json(node);
-            Json children = Json::array();
-            for (const Node &child : nodes) {
-                if (child.parent == node.id) {
-                    children.push_back(child.id);
+            Json child_ids = Json::array();
+            const auto found = children.find(node.id);
+            if (found != children.end()) {
+                for (const std::string &child : found->second) {
+                    child_ids.push_back(child);
                 }
             }
-            out["children"] = std::move(children);
+            out["children"] = std::move(child_ids);
             nodes_json.push_back(std::move(out));
         }
         Json out = Json::object();

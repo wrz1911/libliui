@@ -31,3 +31,10 @@ target_compile_options(libliui_canvas_agency_bench PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro)
+
+add_executable(libliui_agency_observe_bench agency_observe_bench.cpp)
+target_link_libraries(libliui_agency_observe_bench PRIVATE libliui_agency)
+target_compile_options(libliui_agency_observe_bench PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)

@@ -250,8 +250,9 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   资源；仍需要真实窗口帧基准来量化“缓存 vs 帧 arena”的差别；
 - Canvas P4 的真实窗口路径/GPU 成本基准仍缺；本轮的窗口基准只测 CPU sync
   和调度，不能代替 GPU 绘制成本；
-- `World::snapshot` 仍按节点逐个扫描全部节点构造 children；大量节点的 LAP
-  `observe.snapshot` 成本尚未测量，可能是下一个 LAP 成本热点；
+- `World::snapshot` 的 children 全表扫描已改为每次线性构建 parent 映射；
+  1025/2049 节点快照约 4.26/8.45 ms，剩余成本主要是 JSON 构建。`snapshot_at`
+  的 replay 仍逐事件线性查找节点，尚未做同等成本测量；
 - `lap run` 的 socket/log 临时文件和 PID 身份只做了基础保护；PID 在另一个
   LAP 应用间复用的极端情况仍需更完整的身份/状态文件；
 - 词表仍不是全部公开 API 的自动生成索引；本次补了运行入口、材质、纹理与

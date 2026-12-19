@@ -31,6 +31,9 @@
   `scripts/bench-canvas-agency.sh`；World 节点查找改为内部哈希索引，节点
   删除后维护移位索引。1024/2048 对象同步约 0.65/1.39 ms，无虚假 seq；
   该基准只测 CPU sync，不把 frame callback 间隔当作 GPU 绘制成本。
+- observe 快照基准（B-608）：新增 `libliui_agency_observe_bench`；`World::snapshot`
+  的 children 构造从逐节点全表扫描改为每次线性映射，1025/2049 节点从约
+  4.77/10.71 ms 降到 4.26/8.45 ms；剩余成本主要在 JSON 构建。
 - 可执行 recipe 示例位于 `examples/llm-recipes/main.cpp`；最小公开 starter
   位于 `examples/lap-starter/`（target `libliui_lap_starter`，`core.lap_starter`）；
   可选 debug sidecar 为 `scripts/lap debug --pid ...`；不新增核心 C ABI。

@@ -204,8 +204,6 @@ namespace libliui::agency {
 
     private:
         Json node_json(const Node &node) const;
-        Json children_json(std::string_view id,
-                           bool include_host_only = true) const;
         Json command_json(const Command &command) const;
 
         std::string app_name_;

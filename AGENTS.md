@@ -101,7 +101,14 @@
   `wl_surface.frame` 是合成器 pacing，不是 GPU 完成时间（Vulkan present
   timing / Wayland frame-pacing 示例），所以 frame interval 不能代替路径
   GPU 基准；路径 GPU 成本仍需时间戳/present timing 或受控测量。未决项：
-  路径/GPU 真实窗口基准、`World::snapshot` 的 children 全表扫描。
+  路径/GPU 真实窗口基准（children 已由 B-608 线性化）。
+- LAP observe 快照基准（B-608）：新增公开 ABI 的
+  `tests/benchmark/agency_observe_bench.cpp`；`World::snapshot` 把逐节点
+  扫描 children 改为每次一次 parent 映射。绑定 CPU 2、50 次迭代的中位数：
+  1025 节点 4.77→4.26 ms，2049 节点 10.71→8.45 ms；65/257 节点基本不变。
+  主要剩余成本是 JSON 构建/序列化（2049 节点约 646KB），不是 children
+  查找。下一步应测 `node_json`/缓存与 `snapshot_at` replay 的线性查找，
+  不要继续在同一条已线性化的路径上做微优化。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与
