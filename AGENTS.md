@@ -1018,6 +1018,40 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 景的会话并行（`main.cpp`/`session_store.*`）：`SessionTag { id;
+    atomic<Agent*> agent; atomic<bool> foreground; }` 定义在 `QueuedEvent`
+    之后；`AgentWorkerState { atomic<bool> finished; }` 取代原来的
+    `worker_finished_`（`worker_state_` 是 shared_ptr，`launch_worker` 每次
+    新建；线程 lambda 捕获 `worker_agent` 裸指针与 state）。`App` 有
+    `agent_factory`（`main()` 里 `app.configure_agent_factory(...)` 安装，
+    捕获 settings/account/shell_runner/&app，按 tag 构造 Agent，model/event/
+    approval/question 回调都用 `tag->id` 调 `enqueue_agent_for`/
+    `request_approval_for`/`request_question_for`；question 回调在
+    `!tag->foreground` 时直接 nullopt）、`agent_tag`、
+    `background_turns_`、`last_background_reply_`；`create_foreground_agent()`
+    每次新建 tag 并 `tag->agent.store(agent.get())`。`detach_current_turn()`
+    把 agent/worker/state/tag 移入 `BackgroundTurn`（`<memory>` 的
+    unique_ptr 存在 vector 里），置 `busy_=false` 清 live 状态；切会话失败时
+    `reattach_background_turn()` 移回。`open_conversation()`/`new_conversation()`
+    在 `busy_ && worker_.joinable()` 时先 detach 而不是拒绝；空闲切会话复用同一
+    Agent 并把 `agent_tag->id` 改成新会话 id。drain_events 最前面：queued
+    `session_id` 非空且 != `session_store->current_id()` 的事件走
+    background 分支（approval → 记“控制 · 后台审批”+ 置 approval_waiting_
+    false/notify；question → 记“控制 · 后台询问”+ 清 question_waiting_；
+    agent → `handle_background_event()`）。前台 worker 完成判断改为
+    `worker_state_ && worker_state_->finished.exchange(false) && worker_.joinable()`。
+    shutdown 先 cancel+stop_all_shells 再 join background_turns_ 并清空。
+    `SessionStore::append_to()` 直接用目标 session_id 插入 events/FTS/更新
+    sessions 计数并 `reload_sessions()`，不碰当前会话内存状态；
+    `save_agent_history_for()` 对当前会话退化为 set+save。注意
+    `session.open` agency 命令参数名是 `id` 不是 `session_id`（schema 校验
+    报 "missing required id"）；`jing.session` 节点的 `description` 是会话 id。
+    **`agent_tag->id` 必须在 `apply_session_settings()` 开头同步为
+    `session_store->current_id()`**：fork/fork_from/归档切换只调用
+    `set_history` + `apply_session_settings`，不经过 `open_conversation`；
+    漏掉会让整个前台回合的事件被当成后台会话事件（`turn_finished` 找不到
+    runner 被静默丢弃，自动 Git 备份与持久化都不发生，`jing.agency` 的
+    “automatic git backup missing” 就是这么炸的）。
   - 景的模型 fallback（`agent.cpp`/`main.cpp`）：`AgentSettings.fallback_models`
     （`std::vector<std::string>`，默认空）；`run_turn_impl` 在 step 循环外有
     `std::string active_model = settings_.model;`，request 的 `"model"`

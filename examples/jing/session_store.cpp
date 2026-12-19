@@ -4282,6 +4282,155 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
     return true;
 }
 
+bool SessionStore::append_to(std::string_view session_id,
+                              Entry::Channel channel, Entry::Kind kind,
+                              std::string title, std::string text,
+                              std::int64_t timestamp) {
+    if (session_id.empty()) {
+        return false;
+    }
+    if (session_id == current_id_) {
+        return append(channel, kind, std::move(title), std::move(text),
+                      timestamp);
+    }
+    // The target session must exist in the sessions table.
+    std::string target_title;
+    std::int64_t target_created = 0;
+    {
+        Statement select(
+            db_, "SELECT title FROM sessions WHERE id = ?");
+        if (!select) {
+            return false;
+        }
+        select.bind_text(1, session_id);
+        if (!select.step_row()) {
+            return false;
+        }
+        target_title = column_text(select.get(), 0);
+    }
+    (void)target_created;
+    const std::int64_t ts = timestamp > 0 ? timestamp : now_ms();
+    std::string stored_text = std::move(text);
+    if (kind == Entry::Kind::tool) {
+        stored_text = redact_sensitive(stored_text);
+    }
+    if (target_title == "新对话" && kind == Entry::Kind::user &&
+        !stored_text.empty()) {
+        target_title = session_title_from(stored_text);
+    }
+    std::string search_text = stored_text;
+    std::string artifact_id_text;
+    if (stored_text.size() > inline_text_limit &&
+        kind != Entry::Kind::process) {
+        auto artifact = put_artifact(stored_text);
+        if (artifact) {
+            artifact_id_text = artifact->id;
+            stored_text =
+                artifact_preview(stored_text, artifact->id);
+        } else {
+            stored_text =
+                artifact_omitted_preview(stored_text, artifact.error());
+            search_text = stored_text;
+        }
+    }
+    bool ok = false;
+    std::int64_t next_seq = 1;
+    {
+        Statement seq_statement(
+            db_,
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM events "
+            "WHERE session_id = ?");
+        if (!seq_statement) {
+            return false;
+        }
+        seq_statement.bind_text(1, session_id);
+        if (seq_statement.step_row()) {
+            next_seq = sqlite3_column_int64(seq_statement.get(), 0);
+        }
+    }
+    ok = [&]() -> bool {
+        if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+            return false;
+        }
+        Statement insert(
+            db_,
+            "INSERT INTO events(session_id, seq, ts, channel, kind, title, "
+            "text, artifact_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
+        if (!insert) {
+            return false;
+        }
+        insert.bind_text(1, session_id);
+        insert.bind_int64(2, next_seq);
+        insert.bind_int64(3, ts);
+        insert.bind_text(4, channel_name(channel));
+        insert.bind_text(5, kind_name(kind));
+        insert.bind_text(6, title);
+        insert.bind_text(7, stored_text);
+        insert.bind_text(8, artifact_id_text);
+        if (!insert.step_done()) {
+            return false;
+        }
+        const std::int64_t row_id = sqlite3_last_insert_rowid(db_);
+        Statement fts(
+            db_,
+            "INSERT INTO events_fts(rowid, title, text) VALUES(?, ?, ?)");
+        if (!fts) {
+            return false;
+        }
+        fts.bind_int64(1, row_id);
+        fts.bind_text(2, title);
+        fts.bind_text(3, search_text);
+        if (!fts.step_done()) {
+            return false;
+        }
+        Statement update(
+            db_,
+            "UPDATE sessions SET title = ?, updated_at = ?, "
+            "entry_count = entry_count + 1 WHERE id = ?");
+        if (!update) {
+            return false;
+        }
+        update.bind_text(1, target_title);
+        update.bind_int64(2, ts);
+        update.bind_text(3, session_id);
+        return update.step_done();
+    }();
+    if (!ok) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    if (!exec_sql(db_, "COMMIT;")) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    (void)reload_sessions();
+    return true;
+}
+
+bool SessionStore::save_agent_history_for(
+    std::string_view session_id, const nlohmann::json &history) {
+    if (session_id.empty() || !history.is_array()) {
+        return false;
+    }
+    if (session_id == current_id_) {
+        return set_agent_history(history) && save_agent_history();
+    }
+    try {
+        Statement statement(
+            db_,
+            "INSERT INTO session_state(session_id, history) VALUES(?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET history = excluded.history");
+        if (!statement) {
+            return false;
+        }
+        statement.bind_text(1, session_id);
+        statement.bind_text(2, history.dump());
+        return statement.step_done();
+    } catch (...) {
+        return false;
+    }
+}
+
 bool SessionStore::set_agent_history(nlohmann::json history) {
     if (!history.is_array()) {
         return false;

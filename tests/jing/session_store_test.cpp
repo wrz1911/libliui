@@ -1147,6 +1147,91 @@ int main() {
         std::filesystem::remove_all(branch_root, error);
     }
 
+
+    {
+        // append_to / save_agent_history_for: background session writes do
+        // not disturb the current session and are visible after switching.
+        std::error_code error;
+        const std::filesystem::path background_root =
+            std::filesystem::temp_directory_path() /
+            ("jing-session-background-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(background_root, error);
+        std::filesystem::create_directories(background_root, error);
+        auto opened = jing::SessionStore::open(background_root.string());
+        check(opened.has_value(), "open background store");
+        if (opened) {
+            jing::SessionStore &store = *opened;
+            check(store.create_new(), "create background session A");
+            const std::string session_a = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "甲会话的第一条消息"),
+                  "append to session A");
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::assistant, "景",
+                               "甲的回答"), "append answer to session A");
+            const std::size_t entries_a_before = store.entries().size();
+            check(store.create_new(), "create foreground session B");
+            const std::string session_b = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "乙会话的消息"), "append to session B");
+            const std::size_t entries_b_before = store.entries().size();
+
+            check(store.append_to(session_a, jing::Entry::Channel::system,
+                                   jing::Entry::Kind::tool, "shell",
+                                   "后台工具结果"),
+                  "append_to writes to the non-current session");
+            check(store.entries().size() == entries_b_before,
+                  "append_to does not touch the current session entries");
+            check(store.append_to("missing-session",
+                                   jing::Entry::Channel::system,
+                                   jing::Entry::Kind::process, "x", "y") ==
+                      false,
+                  "append_to rejects an unknown session");
+            check(store.append_to(session_b, jing::Entry::Channel::system,
+                                   jing::Entry::Kind::process, "后台",
+                                   "当前会话走普通 append"),
+                  "append_to on the current session succeeds");
+
+            nlohmann::json background_history = nlohmann::json::array(
+                {{{"role", "user"}, {"content", "甲的愿望"}},
+                 {{"role", "assistant"}, {"content", "甲的回答"}}});
+            check(store.save_agent_history_for(session_a,
+                                               background_history),
+                  "save_agent_history_for stores background history");
+            check(!store.agent_history().is_array() ||
+                      store.agent_history().size() != 2,
+                  "background history does not overwrite the current one");
+
+            check(store.switch_to(session_a), "switch back to session A");
+            const auto &entries = store.entries();
+            bool saw_background_tool = false;
+            for (const auto &entry : entries) {
+                if (entry.kind == jing::Entry::Kind::tool &&
+                    entry.text == "后台工具结果") {
+                    saw_background_tool = true;
+                }
+            }
+            check(saw_background_tool,
+                  "background append is visible after switching");
+            check(entries.size() == entries_a_before + 1,
+                  "session A has exactly one extra entry");
+            check(store.agent_history() == background_history,
+                  "background history is restored on switch");
+            const auto summary = std::find_if(
+                store.sessions().begin(), store.sessions().end(),
+                [&](const jing::SessionSummary &item) {
+                    return item.id == session_a;
+                });
+            check(summary != store.sessions().end() &&
+                      summary->entry_count == entries_a_before + 1,
+                  "sidebar summary entry count updates after append_to");
+        }
+        std::filesystem::remove_all(background_root, error);
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

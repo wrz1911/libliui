@@ -312,8 +312,19 @@ public:
     bool append(Entry::Channel channel, Entry::Kind kind,
                 std::string title, std::string text,
                 std::int64_t timestamp = 0);
+    // Append an entry to a session that is not the current one (background
+    // turns). Writes the events row + FTS + sessions counters for that
+    // session and refreshes the sidebar summaries; the current session's
+    // in-memory entries are untouched.
+    bool append_to(std::string_view session_id, Entry::Channel channel,
+                   Entry::Kind kind, std::string title, std::string text,
+                   std::int64_t timestamp = 0);
     bool set_agent_history(nlohmann::json history);
     bool save_agent_history();
+    // Save Agent history for an arbitrary session (end of a background
+    // turn); does not change the current session's history.
+    bool save_agent_history_for(std::string_view session_id,
+                                const nlohmann::json &history);
     bool checkpoint();
     [[nodiscard]] std::expected<void, std::string>
     snapshot(const std::filesystem::path &destination);

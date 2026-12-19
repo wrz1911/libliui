@@ -799,6 +799,24 @@ session.fork_from / session.list
   历史/缩小历史窗口并重试（第 N/M 次）”）。上下文重试不消耗普通重试的
   `model_retry_limit` 计数；`compaction_enabled=false` 或重试用尽时按普通
   错误处理。普通 HTTP 400（与上下文无关）不重试；
+- 会话并行（后台回合）：当前会话回合进行中时切到另一个会话或新建会话，
+  旧回合不再被拒绝，而是转为后台回合继续运行（`detach_current_turn()`：把
+  `agent`、`worker` 线程、`worker_state_` 与 `SessionTag` 一起移入
+  `background_turns_`，旧 tag 的 `foreground=false`，前台立即
+  `create_foreground_agent()` 为新会话创建一份新 Agent）。后台回合的事件按
+  `SessionTag::id` 路由：`drain_events` 比较 `queued.session_id` 与当前会话，
+  非当前会话的事件由 `handle_background_event()` 写进该会话的日志
+  （`SessionStore::append_to(session_id, …)`：assistant/tool_call/
+  tool_result/error/compaction/job_finished/turn_cancelled；turn_finished 时
+  `finish_background_turn()` 保存该会话 Agent 历史
+  `save_agent_history_for`、写“后台 · 完成”系统条目并 join 线程）。后台回合
+  不弹审批/询问：审批请求自动拒绝并在该会话记“控制 · 后台审批”，询问直接
+  跳过记“控制 · 后台询问”；窗口不在前台时完成后发桌面通知“后台会话已完成
+  回合”。侧栏 World 节点 `jing.session.<id>` 的 description 会追加
+  “ · 后台运行”。切回该会话会恢复保存的历史与事件；`jing.parallel` 在真实
+  窗口里验证：A 回合模型慢 3s 时 `jing.new_chat` 切换成功、侧栏显示“后台
+  运行”、B 愿望在 2.5s 内完成且 A 仍在后台、A 随后写入“甲的回答。”与
+  “后台 · 完成”、`session.open` 切回 A 后可见回答且两个会话历史都已保存；
 - 模型 fallback：`AgentSettings.fallback_models`（`JING_FALLBACK_MODELS`
   逗号分隔，去空去重）列出备用模型。一步的模型请求先在当前活跃模型上做
   上下文压缩重试与指数退避重试；仍失败且错误不是“已取消”时，按顺序切换

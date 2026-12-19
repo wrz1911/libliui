@@ -1785,6 +1785,25 @@ struct QueuedEvent {
     jing::AgentEvent agent;
     std::string command;
     jing::UserQuestion question;
+    // Session that produced / requested this event. Empty means "the
+    // current session" (legacy callers); background sessions carry their
+    // own session id so events keep landing in the right log even after the
+    // user switches the visible session.
+    std::string session_id;
+};
+
+// Per-Agent identity shared between the App and an Agent's callbacks.
+// `id` is the session the agent's turn belongs to; `foreground` is true
+// only while the agent is the visible session's agent (background agents
+// never open approval/question modals).
+struct SessionTag {
+    std::string id;
+    std::atomic<jing::Agent *> agent{nullptr};
+    std::atomic<bool> foreground{true};
+};
+
+struct AgentWorkerState {
+    std::atomic<bool> finished{false};
 };
 
 struct DocumentBuilder {
@@ -3116,6 +3135,12 @@ public:
     libliui_example::AgencyFrameSnapshot frame_snapshot;
 
     void apply_session_settings() {
+        // Every session switch/fork/archive path ends here; keep the
+        // foreground Agent's event tag on the visible session so its events
+        // are not mistaken for a background session's.
+        if (agent_tag && session_store) {
+            agent_tag->id = session_store->current_id();
+        }
         if (!agent || !session_store) {
             return;
         }
@@ -3930,12 +3955,22 @@ public:
     }
 
     bool new_conversation() {
-        if (busy_ || !session_store || !agent) {
-            status = busy_ ? "当前任务运行中，完成后再新建会话" : "会话存储不可用";
+        if (!session_store || !agent_factory) {
+            status = "会话存储不可用";
             request_frame();
             return false;
         }
-        if (session_store->has_current() &&
+        bool detached = false;
+        if (busy_ && worker_.joinable()) {
+            if (!detach_current_turn()) {
+                status = "当前任务运行中，无法新建会话";
+                request_frame();
+                return false;
+            }
+            detached = true;
+            status = "原会话在后台继续";
+        }
+        if (!detached && session_store->has_current() &&
             session_store->entries().empty() &&
             session_store->current_title() == "新对话") {
             input_clear_state();
@@ -3952,19 +3987,30 @@ public:
             set_input_focus(true);
             return true;
         }
-        if (worker_.joinable()) {
+        if (!detached && worker_.joinable()) {
             worker_.join();
         }
-        if (account_thread_.joinable()) {
+        if (detached && account_thread_.joinable()) {
             account_thread_.request_stop();
             account_thread_.join();
         }
-        persist_agent_history();
+        if (!detached) {
+            persist_agent_history();
+        }
         clear_published_messages();
         if (!session_store->create_new()) {
+            if (detached) {
+                (void)reattach_background_turn(
+                    session_store->current_id());
+            }
             status = "无法创建新会话";
             request_frame();
             return false;
+        }
+        if (detached || !agent) {
+            (void)create_foreground_agent();
+        } else if (agent_tag) {
+            agent_tag->id = session_store->current_id();
         }
         (void)agent->set_history(nlohmann::json::array());
         apply_session_settings();
@@ -4206,22 +4252,46 @@ public:
     }
 
     bool open_conversation(std::string_view id) {
-        if (busy_ || !session_store || !agent) {
-            status = busy_ ? "当前任务运行中，完成后再切换会话" : "会话存储不可用";
+        if (!session_store || !agent_factory) {
+            status = "会话存储不可用";
             request_frame();
             return false;
         }
         if (id.empty() || id == session_store->current_id()) {
             return false;
         }
-        if (worker_.joinable()) {
+        bool detached = false;
+        if (busy_ && worker_.joinable()) {
+            // Switching away keeps the running turn alive in the background
+            // (parallel sessions).
+            if (!detach_current_turn()) {
+                status = "当前任务运行中，无法切换会话";
+                request_frame();
+                return false;
+            }
+            detached = true;
+            status = "原会话在后台继续";
+        } else if (worker_.joinable()) {
             worker_.join();
         }
-        persist_agent_history();
+        if (!detached) {
+            persist_agent_history();
+        }
         if (!session_store->switch_to(id)) {
+            if (detached) {
+                (void)reattach_background_turn(
+                    session_store->current_id());
+            } else if (!agent) {
+                (void)create_foreground_agent();
+            }
             status = "无法打开会话";
             request_frame();
             return false;
+        }
+        if (detached || !agent) {
+            (void)create_foreground_agent();
+        } else if (agent_tag) {
+            agent_tag->id = session_store->current_id();
         }
         (void)agent->set_history(session_store->agent_history());
         apply_session_settings();
@@ -4258,11 +4328,6 @@ public:
 
     bool open_search_hit(std::size_t index) {
         if (!session_store || index >= search_hits_.size()) {
-            return false;
-        }
-        if (busy_) {
-            status = "当前任务运行中，完成后再打开搜索结果";
-            request_frame();
             return false;
         }
         const jing::SessionSearchHit hit = search_hits_[index];
@@ -4396,17 +4461,26 @@ public:
         return true;
     }
 
-    void enqueue_agent(jing::AgentEvent event) {
+    void enqueue_agent_for(const std::string &session_id,
+                           jing::AgentEvent event) {
         {
             std::lock_guard lock(queue_mutex_);
             events_.push_back(QueuedEvent{
                 .kind = QueuedEvent::Kind::agent,
-                .agent = std::move(event)});
+                .agent = std::move(event),
+                .session_id = session_id});
         }
         wake_ui();
     }
 
-    bool request_approval(std::string_view command) {
+    void enqueue_agent(jing::AgentEvent event) {
+        enqueue_agent_for(
+            session_store ? session_store->current_id() : std::string{},
+            std::move(event));
+    }
+
+    bool request_approval_for(const std::string &session_id,
+                              std::string_view command) {
         if (shutting_down_.load()) {
             return false;
         }
@@ -4422,7 +4496,8 @@ public:
             std::lock_guard lock(queue_mutex_);
             events_.push_back(QueuedEvent{
                 .kind = QueuedEvent::Kind::approval,
-                .command = std::string(command)});
+                .command = std::string(command),
+                .session_id = session_id});
         }
         wake_ui();
         std::unique_lock lock(approval_mutex_);
@@ -4438,6 +4513,12 @@ public:
                !(agent && agent->stop_requested());
     }
 
+    bool request_approval(std::string_view command) {
+        return request_approval_for(
+            session_store ? session_store->current_id() : std::string{},
+            command);
+    }
+
     void resolve_approval(bool allow) {
         {
             std::lock_guard lock(approval_mutex_);
@@ -4449,7 +4530,8 @@ public:
         request_frame();
     }
 
-    std::optional<jing::UserQuestionAnswer> request_question(
+    std::optional<jing::UserQuestionAnswer> request_question_for(
+        const std::string &session_id,
         const jing::UserQuestion &question) {
         if (shutting_down_.load()) {
             return std::nullopt;
@@ -4466,7 +4548,8 @@ public:
             std::lock_guard lock(queue_mutex_);
             events_.push_back(QueuedEvent{
                 .kind = QueuedEvent::Kind::question,
-                .question = question});
+                .question = question,
+                .session_id = session_id});
         }
         wake_ui();
         std::unique_lock lock(question_mutex_);
@@ -4487,6 +4570,13 @@ public:
         auto answer = question_answer_;
         question_waiting_ = false;
         return answer;
+    }
+
+    std::optional<jing::UserQuestionAnswer> request_question(
+        const jing::UserQuestion &question) {
+        return request_question_for(
+            session_store ? session_store->current_id() : std::string{},
+            question);
     }
 
     void resolve_question(bool skipped, std::size_t index) {
@@ -4891,11 +4981,14 @@ public:
         if (!agent) {
             return;
         }
-        worker_finished_.store(false);
+        auto state = std::make_shared<AgentWorkerState>();
+        worker_state_ = state;
         agent->set_account_token(account ? account->token() : "");
-        worker_ = std::thread([this, wish = std::move(wish)] {
+        jing::Agent *worker_agent = agent.get();
+        worker_ = std::thread([this, wish = std::move(wish),
+                               worker_agent, state] {
             try {
-                (void)agent->run_turn(wish);
+                (void)worker_agent->run_turn(wish);
             } catch (const std::exception &error) {
                 enqueue_agent(jing::AgentEvent{
                     .kind = jing::AgentEventKind::error,
@@ -4915,9 +5008,194 @@ public:
                     .title = "景",
                     .text = {}});
             }
-            worker_finished_.store(true);
+            state->finished.store(true);
             wake_ui();
         });
+    }
+
+    // ---- parallel sessions: background turns ---------------------------
+
+    struct BackgroundTurn {
+        std::string session_id;
+        std::unique_ptr<jing::Agent> agent;
+        std::thread worker;
+        std::shared_ptr<AgentWorkerState> state;
+        std::shared_ptr<SessionTag> tag;
+    };
+
+    bool create_foreground_agent() {
+        if (!agent_factory) {
+            return false;
+        }
+        auto tag = std::make_shared<SessionTag>();
+        tag->id = session_store ? session_store->current_id()
+                                : std::string{};
+        agent = agent_factory(tag);
+        if (!agent) {
+            return false;
+        }
+        tag->agent.store(agent.get());
+        agent_tag = tag;
+        return true;
+    }
+
+    // Move the running foreground turn into the background list so the
+    // user can switch to (or create) another session while it keeps
+    // running. Background events are routed by session id in drain_events.
+    bool detach_current_turn() {
+        if (!agent || !session_store || !worker_.joinable() || !busy_) {
+            return false;
+        }
+        auto turn = std::make_unique<BackgroundTurn>();
+        turn->session_id = session_store->current_id();
+        turn->agent = std::move(agent);
+        turn->worker = std::move(worker_);
+        turn->state = worker_state_;
+        worker_state_.reset();
+        if (agent_tag) {
+            agent_tag->foreground.store(false);
+        }
+        turn->tag = agent_tag;
+        agent_tag.reset();
+        background_turns_.push_back(std::move(turn));
+        busy_ = false;
+        turn_cancelled_ = false;
+        live_assistant_.clear();
+        live_conversation_entries_.clear();
+        turn_process_log_.clear();
+        turn_process_labels_.clear();
+        approval_command_.reset();
+        return true;
+    }
+
+    // Undo detach_current_turn() when the switch/new-session operation it
+    // was made for fails: the background turn becomes the foreground turn
+    // again (only valid while the user is still on that session).
+    bool reattach_background_turn(const std::string &session_id) {
+        if (agent || busy_) {
+            return false;
+        }
+        for (auto it = background_turns_.begin();
+             it != background_turns_.end(); ++it) {
+            if ((*it)->session_id != session_id) {
+                continue;
+            }
+            auto turn = std::move(*it);
+            background_turns_.erase(it);
+            agent = std::move(turn->agent);
+            worker_ = std::move(turn->worker);
+            worker_state_ = turn->state;
+            agent_tag = turn->tag;
+            if (agent_tag) {
+                agent_tag->foreground.store(true);
+            }
+            busy_ = true;
+            status = "景正在思考…";
+            world_dirty_ = true;
+            return true;
+        }
+        return false;
+    }
+
+    bool session_is_running_background(std::string_view session_id) const {
+        for (const auto &turn : background_turns_) {
+            if (turn->session_id == session_id) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void finish_background_turn(const std::string &session_id) {
+        for (auto it = background_turns_.begin();
+             it != background_turns_.end(); ++it) {
+            if ((*it)->session_id != session_id) {
+                continue;
+            }
+            BackgroundTurn *turn = it->get();
+            if (turn->worker.joinable()) {
+                turn->worker.join();
+            }
+            if (session_store && turn->agent) {
+                (void)session_store->save_agent_history_for(
+                    session_id, turn->agent->history());
+                (void)session_store->append_to(
+                    session_id, Entry::Channel::system,
+                    Entry::Kind::process, "后台 · 完成",
+                    "会话在后台完成了回合；切回该会话可查看结果。");
+            }
+            background_turns_.erase(it);
+            if (!last_background_reply_.empty()) {
+                if (window_unattended()) {
+                    notify_desktop("后台会话已完成回合",
+                                   last_background_reply_);
+                }
+                last_background_reply_.clear();
+            }
+            status = "后台会话已完成回合";
+            world_dirty_ = true;
+            return;
+        }
+    }
+
+    void handle_background_event(const std::string &session_id,
+                                 const jing::AgentEvent &event) {
+        if (!session_store) {
+            return;
+        }
+        const auto append = [&](Entry::Channel channel, Entry::Kind kind,
+                                std::string title, std::string text) {
+            (void)session_store->append_to(
+                session_id, channel, kind, std::move(title),
+                truncate_text(text, 8000));
+            world_dirty_ = true;
+        };
+        switch (event.kind) {
+            case jing::AgentEventKind::assistant_message:
+                append(Entry::Channel::conversation,
+                       Entry::Kind::assistant, "景", event.text);
+                last_background_reply_ = event.text;
+                break;
+            case jing::AgentEventKind::tool_call:
+                append(Entry::Channel::system, Entry::Kind::process,
+                       event.title, event.text);
+                break;
+            case jing::AgentEventKind::tool_result:
+                append(Entry::Channel::system, Entry::Kind::tool,
+                       event.title, event.text);
+                break;
+            case jing::AgentEventKind::error:
+                append(Entry::Channel::conversation,
+                       Entry::Kind::error, "注意", event.text);
+                if (window_unattended()) {
+                    notify_desktop("后台会话遇到错误", event.text, 2);
+                }
+                break;
+            case jing::AgentEventKind::compaction:
+                append(Entry::Channel::system, Entry::Kind::process,
+                       "上下文 · 压缩", event.text);
+                break;
+            case jing::AgentEventKind::job_finished:
+                append(Entry::Channel::system, Entry::Kind::tool,
+                       "shell · 后台完成", event.text);
+                if (window_unattended()) {
+                    notify_desktop("后台命令完成", event.text);
+                }
+                break;
+            case jing::AgentEventKind::turn_cancelled:
+                append(Entry::Channel::system, Entry::Kind::process,
+                       "控制 · 停止",
+                       event.text.empty()
+                           ? std::string("当前回合已停止")
+                           : event.text);
+                break;
+            case jing::AgentEventKind::turn_finished:
+                finish_background_turn(session_id);
+                break;
+            default:
+                break;
+        }
+        request_frame();
     }
 
     bool start_goal_round(const jing::Goal &goal) {
@@ -5121,6 +5399,18 @@ public:
             tray_ = nullptr;
             tray_available_.store(false);
         }
+        for (auto &turn : background_turns_) {
+            if (turn->agent) {
+                turn->agent->cancel();
+                turn->agent->stop_all_shells();
+            }
+        }
+        for (auto &turn : background_turns_) {
+            if (turn->worker.joinable()) {
+                turn->worker.join();
+            }
+        }
+        background_turns_.clear();
         if (agent) {
             agent->cancel();
         }
@@ -11292,6 +11582,16 @@ public:
         }
     }
 
+    // Installed by main(): builds a fresh Agent bound to a SessionTag
+    // (session id + foreground flag). Used for the visible session and for
+    // agents that keep running in the background after a session switch.
+    void configure_agent_factory(
+        std::function<std::unique_ptr<jing::Agent>(
+            std::shared_ptr<SessionTag>)> factory) {
+        agent_factory = std::move(factory);
+    }
+
+    bool has_agent_factory() const { return agent_factory != nullptr; }
 
 private:
     std::uint64_t append_entry(Entry::Channel channel, Entry::Kind kind,
@@ -13958,6 +14258,9 @@ private:
                     if (!summary.parent_id.empty()) {
                         description += " · 分支";
                     }
+                    if (session_is_running_background(summary.id)) {
+                        description += " · 后台运行";
+                    }
                     description += " · " +
                                    std::to_string(summary.entry_count) +
                                    " 条";
@@ -14908,6 +15211,42 @@ private:
             events.swap(events_);
         }
         for (QueuedEvent &queued : events) {
+            if (!queued.session_id.empty() && session_store &&
+                queued.session_id != session_store->current_id()) {
+                // Background session events never pop modals; they land in
+                // that session's log instead.
+                if (queued.kind == QueuedEvent::Kind::approval) {
+                    (void)session_store->append_to(
+                        queued.session_id, Entry::Channel::system,
+                        Entry::Kind::process, "控制 · 后台审批",
+                        "后台会话需要审批的命令已自动拒绝：" +
+                            queued.command);
+                    {
+                        std::lock_guard lock(approval_mutex_);
+                        approval_granted_ = false;
+                        approval_waiting_ = false;
+                    }
+                    approval_cv_.notify_all();
+                    world_dirty_ = true;
+                    continue;
+                }
+                if (queued.kind == QueuedEvent::Kind::question) {
+                    (void)session_store->append_to(
+                        queued.session_id, Entry::Channel::system,
+                        Entry::Kind::process, "控制 · 后台询问",
+                        "后台会话的询问已跳过：" + queued.question.question);
+                    {
+                        std::lock_guard lock(question_mutex_);
+                        question_waiting_ = false;
+                        question_answer_.reset();
+                    }
+                    question_cv_.notify_all();
+                    world_dirty_ = true;
+                    continue;
+                }
+                handle_background_event(queued.session_id, queued.agent);
+                continue;
+            }
             if (queued.kind == QueuedEvent::Kind::approval) {
                 bool approval_waiting = false;
                 {
@@ -15373,7 +15712,9 @@ private:
                 }
             }
         }
-        if (worker_finished_.exchange(false) && worker_.joinable()) {
+        if (worker_state_ &&
+            worker_state_->finished.exchange(false) &&
+            worker_.joinable()) {
             worker_.join();
             if (!maybe_fire_timer()) {
                 (void)maybe_continue_goal();
@@ -15542,7 +15883,13 @@ private:
     std::vector<jing::Agent::ShellJobInfo> jobs_snapshot_;
     std::optional<jing::Goal> goal_;
     std::thread worker_;
-    std::atomic<bool> worker_finished_{false};
+    std::shared_ptr<AgentWorkerState> worker_state_;
+    std::function<std::unique_ptr<jing::Agent>(
+        std::shared_ptr<SessionTag>)>
+        agent_factory;
+    std::shared_ptr<SessionTag> agent_tag;
+    std::vector<std::unique_ptr<BackgroundTurn>> background_turns_;
+    std::string last_background_reply_;
     std::jthread agency_pump_;
     std::jthread timer_pump_;
     std::mutex timer_pump_mutex_;
@@ -17316,52 +17663,67 @@ int main(int argc, char **argv) {
             }
         };
     }
-    app.agent = std::make_unique<jing::Agent>(
-        settings,
-        [settings, &app, account = app.account](
-            const nlohmann::json &request)
-            -> std::expected<nlohmann::json, std::string> {
-            if (app.shutting_down() ||
-                (app.agent && app.agent->stop_requested())) {
-                return std::unexpected(std::string("已取消"));
-            }
-            jing::AgentSettings current = settings;
-            if (account) {
-                current.account_token = account->token();
-            }
-            return jing::perform_openai_stream(
-                current, request,
-                [&app](jing::ModelDeltaKind kind,
-                       std::string_view text) {
-                    jing::AgentEvent event;
-                    if (kind == jing::ModelDeltaKind::reasoning) {
-                        event.kind = jing::AgentEventKind::reasoning_delta;
-                    } else if (kind == jing::ModelDeltaKind::content) {
-                        event.kind = jing::AgentEventKind::assistant_delta;
-                    } else {
-                        event.kind = jing::AgentEventKind::tool_call_delta;
-                    }
-                    event.title = "景";
-                    event.text = std::string(text);
-                    app.enqueue_agent(std::move(event));
-                },
-                [&app] {
-                    return app.shutting_down() ||
-                           (app.agent &&
-                            app.agent->stop_requested());
-                });
-        },
-        [&app](std::string_view command) {
-            return app.request_approval(command);
-        },
-        [&app](jing::AgentEvent event) {
-            app.enqueue_agent(std::move(event));
-        },
-        std::move(shell_runner),
-        [&app](const jing::UserQuestion &question)
-            -> std::optional<jing::UserQuestionAnswer> {
-            return app.request_question(question);
+    app.configure_agent_factory(
+        [settings, &app, account = app.account,
+         shell_runner = std::move(shell_runner)](
+            std::shared_ptr<SessionTag> tag)
+        -> std::unique_ptr<jing::Agent> {
+        return std::make_unique<jing::Agent>(
+            settings,
+            [settings, &app, account, tag](
+                const nlohmann::json &request)
+                -> std::expected<nlohmann::json, std::string> {
+                jing::Agent *tagged = tag->agent.load();
+                if (app.shutting_down() ||
+                    (tagged && tagged->stop_requested())) {
+                    return std::unexpected(std::string("已取消"));
+                }
+                jing::AgentSettings current = settings;
+                if (account) {
+                    current.account_token = account->token();
+                }
+                return jing::perform_openai_stream(
+                    current, request,
+                    [&app, tag](jing::ModelDeltaKind kind,
+                                std::string_view text) {
+                        jing::AgentEvent event;
+                        if (kind == jing::ModelDeltaKind::reasoning) {
+                            event.kind =
+                                jing::AgentEventKind::reasoning_delta;
+                        } else if (kind == jing::ModelDeltaKind::content) {
+                            event.kind =
+                                jing::AgentEventKind::assistant_delta;
+                        } else {
+                            event.kind =
+                                jing::AgentEventKind::tool_call_delta;
+                        }
+                        event.title = "景";
+                        event.text = std::string(text);
+                        app.enqueue_agent_for(tag->id,
+                                              std::move(event));
+                    },
+                    [&app, tag] {
+                        jing::Agent *tagged = tag->agent.load();
+                        return app.shutting_down() ||
+                               (tagged && tagged->stop_requested());
+                    });
+            },
+            [&app, tag](std::string_view command) {
+                return app.request_approval_for(tag->id, command);
+            },
+            [&app, tag](jing::AgentEvent event) {
+                app.enqueue_agent_for(tag->id, std::move(event));
+            },
+            shell_runner,
+            [&app, tag](const jing::UserQuestion &question)
+                -> std::optional<jing::UserQuestionAnswer> {
+                if (!tag->foreground.load()) {
+                    return std::nullopt;
+                }
+                return app.request_question_for(tag->id, question);
+            });
         });
+    (void)app.create_foreground_agent();
     (void)app.agent->set_history(app.session_store->agent_history());
     app.apply_session_settings();
     app.start_timer_pump();

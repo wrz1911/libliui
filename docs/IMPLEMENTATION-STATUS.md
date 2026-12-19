@@ -414,6 +414,13 @@
   `max_tool_calls_per_turn`（`JING_MAX_TOOL_CALLS`）、
   `turn_time_budget_ms`（`JING_TURN_BUDGET_MS`）、`turn_token_budget`
   （`JING_TURN_TOKEN_BUDGET`），默认 0 不限，`jing.agent` 各有用例；
+- 会话并行：回合进行中切换/新建会话会把旧回合转后台继续（独立 Agent +
+  worker + SessionTag），前台为新会话新建 Agent；后台事件经
+  `SessionStore::append_to()`/`save_agent_history_for()` 写入所属会话日志与
+  历史，后台回合不弹审批/询问（自动拒绝/跳过并记录），完成后写“后台 · 完成”
+  并在后台运行期间侧栏 `jing.session.<id>` description 标“ · 后台运行”；
+  `session_state` 单元测试覆盖 append_to/save_agent_history_for，
+  `jing.parallel` 在真实窗口里验证两个会话并发回合与切回恢复；
 - 模型 fallback：`AgentSettings.fallback_models` +
   `JING_FALLBACK_MODELS`（逗号分隔）；主模型重试耗尽且非“已取消”时按候选
   顺序切换备用模型，切换成功后在当前回合保持活跃，`model_retry` 事件说明
@@ -838,8 +845,8 @@
   `session.list`/`session.open`/`permission.set`/`model.set` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency`、
   `jing.agency_remote`、`jing.scroll`、`jing.icon`、`jing.instance`、
-  `jing.notify`、`jing.timer`、`jing.jobs_view` 与 `jing.fallback`，
-  `jing.atspi` 通过真实 AT-SPI 客户端覆盖设置/页签；
+  `jing.notify`、`jing.timer`、`jing.jobs_view`、`jing.fallback` 与
+  `jing.parallel`，`jing.atspi` 通过真实 AT-SPI 客户端覆盖设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
