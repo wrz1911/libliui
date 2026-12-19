@@ -232,6 +232,67 @@ def main() -> int:
             if large.poll() is None:
                 large.kill()
                 large.wait(timeout=5)
+
+        eintr_path = os.path.join(directory, "eintr.sock")
+        env = os.environ.copy()
+        env["LIBLIUI_AGENCY_UNIX_ACCEPT_SIGNAL_MS"] = "200"
+        eintr = subprocess.Popen(
+            [sys.argv[1], eintr_path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while not os.path.exists(eintr_path):
+                if eintr.poll() is not None:
+                    print("EINTR fixture exited early", file=sys.stderr)
+                    return 1
+                if time.monotonic() > deadline:
+                    print("timed out waiting for EINTR fixture",
+                          file=sys.stderr)
+                    return 1
+                time.sleep(0.02)
+            # The alarm fires while accept4 is blocked; without EINTR retry
+            # the fixture exits before this client connects.
+            time.sleep(0.35)
+            if eintr.poll() is not None:
+                print("interrupted accept killed the fixture",
+                      file=sys.stderr)
+                return 1
+            sock = connect_with_retry(eintr_path, time.monotonic() + 5)
+            try:
+                request = {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "session.hello",
+                    "params": {
+                        "protocol": "libliui-agency/0.1",
+                        "profile": "agent",
+                    },
+                }
+                sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+                stream = sock.makefile("r", encoding="utf-8", newline="\n")
+                try:
+                    response = json.loads(stream.readline())
+                finally:
+                    stream.close()
+                if response.get("error") or response.get("result", {}).get(
+                    "session"
+                ) != "unix-fixture":
+                    print(f"EINTR fixture hello failed: {response}",
+                          file=sys.stderr)
+                    return 1
+            finally:
+                sock.close()
+            if eintr.wait(timeout=5) != 0:
+                print("EINTR fixture exited with an error", file=sys.stderr)
+                return 1
+        finally:
+            if eintr.poll() is None:
+                eintr.kill()
+                eintr.wait(timeout=5)
     print("Agency Unix socket transport test passed")
     return 0
 

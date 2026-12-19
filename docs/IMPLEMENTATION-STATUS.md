@@ -790,6 +790,8 @@
   返回 `-32002` 并保持连接；
 - lap 客户端边界（B-623）：请求超 1 MiB 发送前拒绝，响应行读取限制
   4 MiB，错误为明确 `LapError`；
+- 本地 UDS EINTR 重试（B-624）：单客户端 Agency accept4 与各处本地 connect
+  不再因普通信号打断而失败；
 - 可选 `libliui_jing`（景）：libliui 当前持续维护、可验证的真实应用段与落地
   窗口；原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、

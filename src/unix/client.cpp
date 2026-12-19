@@ -442,8 +442,13 @@ libliui_unix_client_connect(const char *socket_path,
     if (fd < 0) {
         return LIBLIUI_RESULT_PLATFORM;
     }
-    if (::connect(fd, reinterpret_cast<const sockaddr *>(&address),
-                  sizeof(address)) != 0) {
+    int connected = 0;
+    do {
+        connected =
+            ::connect(fd, reinterpret_cast<const sockaddr *>(&address),
+                      sizeof(address));
+    } while (connected != 0 && errno == EINTR);
+    if (connected != 0) {
         (void)::close(fd);
         return LIBLIUI_RESULT_PLATFORM;
     }

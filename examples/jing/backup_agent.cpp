@@ -529,9 +529,12 @@ int helper_service_connect(uid_t uid) {
     std::memcpy(address.sun_path + 1, name.data(), name.size());
     const socklen_t length = static_cast<socklen_t>(
         offsetof(sockaddr_un, sun_path) + 1 + name.size());
-    if (::connect(fd,
-                  reinterpret_cast<const sockaddr *>(&address),
-                  length) != 0) {
+    int connected = 0;
+    do {
+        connected = ::connect(
+            fd, reinterpret_cast<const sockaddr *>(&address), length);
+    } while (connected != 0 && errno == EINTR);
+    if (connected != 0) {
         ::close(fd);
         return -1;
     }

@@ -1725,9 +1725,13 @@ int create_listener(const std::string &path) {
                          std::strerror(errno));
             return -1;
         }
-        const int connected =
-            ::connect(probe, reinterpret_cast<const sockaddr *>(&address),
-                      sizeof(address));
+        int connected = 0;
+        do {
+            connected =
+                ::connect(probe,
+                          reinterpret_cast<const sockaddr *>(&address),
+                          sizeof(address));
+        } while (connected != 0 && errno == EINTR);
         const int connect_error = errno;
         (void)::close(probe);
         if (connected == 0) {

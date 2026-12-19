@@ -1,8 +1,15 @@
 #include <cstdio>
+#include <cstdlib>
+#include <signal.h>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 
 #include "libliui/agency/agency.h"
+
+namespace {
+    void ignore_accept_signal(int) {}
+} // namespace
 
 int main(int argc, char **argv) {
     const bool large_output =
@@ -73,6 +80,19 @@ int main(int argc, char **argv) {
         LIBLIUI_RESULT_OK) {
         libliui_agency_world_destroy(world);
         return 1;
+    }
+    if (const char *value =
+            std::getenv("LIBLIUI_AGENCY_UNIX_ACCEPT_SIGNAL_MS")) {
+        char *end = nullptr;
+        const long milliseconds = std::strtol(value, &end, 10);
+        if (end != value && *end == '\0' && milliseconds > 0) {
+            struct sigaction action {};
+            action.sa_handler = &ignore_accept_signal;
+            sigemptyset(&action.sa_mask);
+            (void)::sigaction(SIGALRM, &action, nullptr);
+            (void)::ualarm(
+                static_cast<useconds_t>(milliseconds) * 1000u, 0);
+        }
     }
     const libliui_result served =
         libliui_agency_session_serve_unix(session, argv[1]);

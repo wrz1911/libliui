@@ -260,9 +260,13 @@ namespace {
             result = LIBLIUI_RESULT_PLATFORM;
             return false;
         }
-        const int connected =
-            ::connect(probe, reinterpret_cast<const struct sockaddr *>(&address),
-                      sizeof(address));
+        int connected = 0;
+        do {
+            connected = ::connect(
+                probe,
+                reinterpret_cast<const struct sockaddr *>(&address),
+                sizeof(address));
+        } while (connected != 0 && errno == EINTR);
         const int connect_errno = errno;
         ::close(probe);
         if (connected == 0) {
@@ -2335,8 +2339,14 @@ libliui_result libliui_agency_session_serve_unix(
         ::unlink(socket_path);
         return LIBLIUI_RESULT_PLATFORM;
     }
-    const int client_fd =
-        ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
+    int client_fd = -1;
+    for (;;) {
+        client_fd =
+            ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
+        if (client_fd >= 0 || errno != EINTR) {
+            break;
+        }
+    }
     if (client_fd < 0) {
         session->fail(std::string("accept: ") + std::strerror(errno));
         ::close(listen_fd);

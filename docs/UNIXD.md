@@ -285,6 +285,8 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
   slave 名称使用线程安全的 `ptsname_r`，避免多个并发 PTY 竞争静态缓冲；
   unixd PTY 子进程也清空信号屏蔽；`shell.start` 的 `timeout_ms: 0` 统一按
   默认值处理，行为与 `shell.run` 一致；
+- 本地 UDS 的阻塞 `connect` 在 `EINTR` 时重试；服务端阻塞 `accept4` 也在
+  `EINTR` 时继续等待，不被普通信号打断成服务错误；
 - 远程网络暴露、多用户账号映射和特权 helper 属于后续独立网关工作。
 
 这些约定来自公开的 fd/信号继承语义：

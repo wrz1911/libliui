@@ -4035,3 +4035,17 @@ ctest --test-dir build -R '^core\.lap_robustness$' --output-on-failure
 - fake stream 返回 4 MiB+ 的无换行响应时，必须抛出包含 `output limit`
   的错误，并确认传给 `readline` 的 size 为 `4 MiB + 1`；
 - 既有 lap render 重试、不透明 BGRA→PNG 与透明反预乘回归保持通过。
+
+
+## 191. 本地 UDS EINTR 重试（B-624，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^(agency\.unix|unixd\.protocol)$' --output-on-failure
+```
+
+- `agency.unix` 的 fixture 通过 `LIBLIUI_AGENCY_UNIX_ACCEPT_SIGNAL_MS=200`
+  安装不带 `SA_RESTART` 的 SIGALRM handler，并在 accept 阻塞期间触发；
+- 测试等待信号后确认 fixture 未退出，再连接并完成 `session.hello`；
+- 修复前 accept 返回 EINTR，fixture 以服务错误退出；
+- 本地 connect 的 EINTR 重试覆盖 unix client、Agency/unixd socket probe 与
+  景备份 helper；正常 Unix socket/ABI 测试保持通过。

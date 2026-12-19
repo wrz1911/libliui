@@ -189,6 +189,10 @@
   读取响应按 4 MiB 限制（`readline(size)`），超限给出包含 input/output
   limit 的 `LapError`；`core.lap_robustness` 用 fake socket/stream 覆盖两条
   路径，不把超限请求送进 `sendall`。
+- 本地 UDS EINTR 重试（B-624）：Agency 单客户端 `accept4`、`unixd`/Agency
+  的 live-socket probe connect、unix client connect 和景备份 helper connect
+  在 EINTR 时重试；`agency.unix` 用不带 SA_RESTART 的 SIGALRM 在 accept
+  阻塞期间触发信号，确认 fixture 仍接受连接。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与
