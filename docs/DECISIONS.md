@@ -607,6 +607,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-539 | 全局 base64 共享：把预分配编码、严格解码和 base64url 编码迁到 `src/core/detail/core/base64.hpp`，统一 `libliui::base64`；景、unix/unixd、media oauth、agency-window-render 共用同一实现；删除 `examples/jing/base64.hpp`；测试增加 base64url 标准向量 | 多个独立 base64 实现已经导致 padding 修复需要重复拷贝；把通用实现沉淀到非 UI 底层，避免下一处再分叉；这是内部头文件，不新增公共 ABI；20 个相关测试通过；B-530、B-535、B-537、B-538 |
 | B-540 | artifact 删除保护：`delete_artifact` 在删除前检查热事件和归档事件的 `artifact_id` 引用；仍被事件引用的 blob 拒绝删除；补 session_store 断言 | B-532 让多个事件可共享同一文本 artifact，随后如果显式删除会破坏其余引用；保留旧的无引用删除语义，但拒绝删除被引用的 blob；常规图像 retention 仍可删除未被事件引用的帧；B-532 |
 | B-541 | base64 测试迁层：`tests/jing/base64_test.cpp` 移到 `tests/core/base64_test.cpp`，目标/测试名改为 `core.base64`；只保留一个共享实现的测试入口 | base64 实现已经属于 core detail，不再挂在景测试命名下；避免后续把全局工具的实现/测试边界混淆；B-539 |
+| B-542 | image 像素变换 AVX2：PNG 解码的 premultiply 和编码的 unpremultiply 增加 AVX2 快路径，非 AVX2 保留标量回退；unpremultiply 的倒数表把 alpha=0/255 设为 65536，使标量/向量共用无分支公式 | 4096x4096 RGBA 独立微基准 premultiply 52.89→11.68ms、unpremultiply 40.02→27.20ms；PNG 编解码是图像模块热路径；不改变像素结果和公共 ABI；`image.c`/`image.cpp` 通过；B-528 |
 
 ## 3. 继承自 Lyren
 

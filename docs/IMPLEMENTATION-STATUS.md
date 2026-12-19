@@ -432,6 +432,8 @@
   `src/core/detail/core/base64.hpp`，非 UI 层共用；删除 jing 私有头；
 - artifact 删除保护（B-540）：仍被热/归档事件引用的 artifact 拒绝删除，
   避免共享文本 blob 被其他引用误删；
+- image 像素变换（B-542）：PNG 编解码 premultiply/unpremultiply 增加
+  AVX2 快路径，保留标量回退；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

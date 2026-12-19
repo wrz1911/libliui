@@ -365,6 +365,10 @@
   6.95→2.69ms、解码约 21.61→3.69ms；`core.base64` 覆盖标准/URL 向量。
 - 共享文本 artifact：`delete_artifact` 现在拒绝删除仍被热/归档事件引用的
   blob（B-540）；不要绕过该检查直接删 blob。
+- image 像素变换（B-542）：`src/image/image.cpp` 的 premultiply/
+  unpremultiply 有 AVX2 路径和标量回退；4096² RGBA 微基准
+  premultiply 52.89→11.68ms、unpremultiply 40.02→27.20ms；
+  alpha=0/255 用 65536 倒数保持无分支等价。
 - PNG 预览（B-531）：缩小预览用 `PNG_IMAGE_FLAG_FAST`，完整尺寸保持默认
   压缩；2560x1440→1280x720 合成基准 89.95→36.83ms、字节 5,393→27,750；
   是速度/大小取舍，不能用于需要最小 PNG 的交付。

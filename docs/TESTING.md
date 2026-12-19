@@ -3076,3 +3076,24 @@ ctest --test-dir build -R '^core\.base64$' --output-on-failure
 - 目标改为 `libliui_core_base64_test`，测试名改为 `core.base64`；
 - 之前的 `jing.base64` 名称只保留在历史记录中，当前只使用 core 测试；
 - 标准 base64 编码/解码和 base64url 向量全部通过。
+
+## 129. image 像素变换 AVX2（B-542，2026-12-19）
+
+```sh
+cmake -S . -B /tmp/libliui-image-build \
+  -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
+  -DLIBLIUI_BUILD_IMAGE=ON
+cmake --build /tmp/libliui-image-build \
+  --target libliui_image libliui_image_c_test libliui_image_cpp_test -j 4
+ctest --test-dir /tmp/libliui-image-build -R '^image\.(c|cpp)$' --output-on-failure
+```
+
+- `src/image/image.cpp` 的 premultiply/unpremultiply 增加 AVX2 快路径；
+- 4 像素一组处理；尾部保留标量；
+- unpremultiply 将 alpha=0/255 的倒数表项设为 65536，使无分支公式保持
+  原先 skip 语义；
+- 独立 4096x4096 RGBA 微基准：
+  - premultiply 52.89→11.68 ms；
+  - unpremultiply 40.02→27.20 ms；
+- `image.c`/`image.cpp` 通过；主构建当前 `LIBLIUI_BUILD_IMAGE=OFF`，
+  本次在临时 image 构建中验证。

@@ -1632,3 +1632,5 @@ B-537 用预分配解码替换 main/agent 的 base64 push_back 解码；
 `src/core/detail/core/base64.hpp`，避免重复实现再次分叉。
 B-540 给 `delete_artifact` 加事件引用检查，避免共享文本 artifact 被误删。
 B-541 把 base64 测试迁到 core，测试名改为 `core.base64`。
+B-542 给 image 模块的 premultiply/unpremultiply 增加 AVX2 快路径，
+保留标量回退并保持 alpha=0/255 语义。
