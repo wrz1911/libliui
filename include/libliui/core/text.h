@@ -5,6 +5,7 @@
 #include "libliui/core/canvas.h"
 #include "libliui/core/error.h"
 #include "libliui/core/export.h"
+#include "libliui/core/path.h"
 #include "libliui/core/text_layout.h"
 
 #ifdef __cplusplus
@@ -62,6 +63,20 @@ libliui_core_text_caret(const libliui_core_text *text,
                         libliui_core_canvas *canvas, uint32_t byte_offset,
                         uint32_t affinity,
                         libliui_core_text_caret_info *out_caret);
+
+/*
+ * Replaces out_path with the vector outline of the laid-out paragraph.
+ * (x, y) is the paragraph top-left, matching text_draw. Geometry is in the
+ * current logical/path-local coordinate space (the Canvas transform applies
+ * only when the Path is filled/stroked), uses non-zero fill rule, and includes
+ * glyph outlines only: decorations, shadows and color/bitmap glyphs are not
+ * represented. Text with a color/bitmap glyph returns UNSUPPORTED; on any
+ * failure out_path is left unchanged.
+ */
+LIBLIUI_API libliui_result
+libliui_core_text_outline(const libliui_core_text *text,
+                          libliui_core_canvas *canvas, float x, float y,
+                          libliui_core_path *out_path);
 
 /*
  * UAX #29 extended grapheme boundaries in UTF-8 byte offsets. Offsets are

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "libliui/core/canvas.hpp"
+#include "libliui/core/path.hpp"
 #include "libliui/core/text.h"
 #include "libliui/core/text_layout.hpp"
 
@@ -150,6 +151,21 @@ public:
     [[nodiscard]] std::expected<TextLayout, Error>
     draw(const Canvas &canvas, float x, float y) const {
         return draw_impl(canvas, x, y);
+    }
+
+    [[nodiscard]] std::expected<Path, Error>
+    outline(const Canvas &canvas, float x, float y) const {
+        auto path = Path::create();
+        if (!path) {
+            return std::unexpected(path.error());
+        }
+        const libliui_result result = libliui_core_text_outline(
+            handle_, canvas.native_handle(), x, y,
+            path->native_handle());
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return std::move(*path);
     }
 
     [[nodiscard]] std::expected<TextHit, Error>

@@ -3626,3 +3626,18 @@ ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.text_object|core\
 - `core.cpp_application` 覆盖 text-runs 测量接受装饰样式；
 - `core.canvas_wayland` 覆盖 C++ `Canvas::measure_text`/`draw_text` 的装饰
   样式映射；`core.abi_headers` 快照包含两个新宏，符号基线不变。
+
+
+## 163. Text outline Path（B-593，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|core\.abi_symbols|core\.abi_headers)$' --output-on-failure
+```
+
+- `libliui_core_text_outline` 与 C++ `Text::outline` 复用现有 layout/
+  shaping/fonts；成功时替换 Path，失败时保持原 Path；
+- `core.canvas_core_offscreen` 验证 “H” glyph 轮廓位于段落框内、bounds 非空、
+  填充后产生可见像素，以及 “O” 的内孔在 non-zero 填充下保持透明；
+  C++ `Text::outline` 在 `core.canvas_wayland` 中覆盖；
+- 公共头数量仍 124、共享 target 32；`core.abi_symbols` 新增该符号，
+  `core.abi_headers` 快照更新。

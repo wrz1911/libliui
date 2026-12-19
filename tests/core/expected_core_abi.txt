@@ -111,6 +111,7 @@ libliui_core_text_get_max_width
 libliui_core_text_get_utf8
 libliui_core_text_hit_test
 libliui_core_text_measure
+libliui_core_text_outline
 libliui_core_text_position
 libliui_core_text_selection
 libliui_core_text_caret

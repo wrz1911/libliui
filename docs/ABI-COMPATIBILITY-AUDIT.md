@@ -324,3 +324,15 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - `core.canvas_core_offscreen` 覆盖 legacy 文本与 Text 对象的
   underline/strikethrough/overline 像素；`core.text_object`/`core.path`
   与 `core.canvas_wayland` 覆盖 flags 接受与 C++ 映射。
+
+
+## 20. 冻结后兼容追加：Text outline Path（B-593）
+
+- `text.h` 追加 `libliui_core_text_outline`；函数以 `libliui_core_path *`
+  作为输出参数，依赖 `path.h` 的既有不透明类型；未修改既有函数、结构体
+  布局或枚举值，公共 C 头仍为 124、头快照 13 份、共享 target 32；
+- C++26 `Text::outline` 为源码级追加；输出 Path 成功时整体替换、失败时
+  保持原内容；颜色/位图字形返回 `LIBLIUI_RESULT_UNSUPPORTED`；
+- `core.abi_headers` / `core.abi_symbols` 快照更新；`core.canvas_core_offscreen`
+  覆盖轮廓几何范围、段落框内位置和可填充像素；`core.canvas_wayland` 覆盖
+  C++ `Text::outline`。

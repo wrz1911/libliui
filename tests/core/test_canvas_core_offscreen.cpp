@@ -2881,6 +2881,129 @@ int main() {
             }
         }
 
+        {
+            libliui_core_text_run outline_run{};
+            outline_run.struct_size = sizeof(outline_run);
+            outline_run.utf8 = "H";
+            outline_run.utf8_length = 1;
+            outline_run.style.struct_size = sizeof(outline_run.style);
+            outline_run.style.size = 64.0f;
+            outline_run.style.color =
+                libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            outline_run.tag = 10;
+            libliui_core_text *outline_text = nullptr;
+            check(libliui_core_text_create(&outline_run, 1, 200.0f,
+                                           &outline_text) ==
+                          LIBLIUI_RESULT_OK &&
+                      outline_text != nullptr,
+                  "text outline source can be created");
+            if (outline_text != nullptr) {
+                libliui_core_path *outline_path = nullptr;
+                check(libliui_core_path_create(&outline_path) ==
+                              LIBLIUI_RESULT_OK &&
+                          outline_path != nullptr,
+                      "text outline Path can be created");
+                if (outline_path != nullptr) {
+                    check(libliui_core_text_outline(
+                              outline_text, &helper, 40.0f, 40.0f,
+                              outline_path) == LIBLIUI_RESULT_OK,
+                          "Text outline replaces the Path geometry");
+                    libliui_rect outline_bounds{};
+                    libliui_core_text_layout outline_layout{};
+                    outline_layout.struct_size = sizeof(outline_layout);
+                    check(libliui_core_text_measure(
+                              outline_text, &helper, &outline_layout) ==
+                              LIBLIUI_RESULT_OK,
+                          "Text outline source measures");
+                    check(libliui_core_path_bounds(
+                              outline_path, &outline_bounds) ==
+                              LIBLIUI_RESULT_OK &&
+                              outline_bounds.width > 10.0f &&
+                              outline_bounds.height > 10.0f &&
+                              outline_bounds.x >= 40.0f &&
+                              outline_bounds.y >= 40.0f &&
+                              outline_bounds.x + outline_bounds.width <=
+                                  40.0f + outline_layout.width + 1.0f &&
+                              outline_bounds.y + outline_bounds.height <=
+                                  40.0f + outline_layout.height + 1.0f,
+                          "Text outline has glyph geometry inside the paragraph box");
+                    const auto outline_image =
+                        render([&](libliui_core_canvas &canvas) {
+                            check(libliui_core_canvas_fill_path(
+                                      &canvas, outline_path,
+                                      libliui_color{1.0f, 0.0f, 0.0f, 1.0f}) ==
+                                      LIBLIUI_RESULT_OK,
+                                  "Text outline can be filled as a Path");
+                        });
+                    const auto pixels = outline_image.pixels();
+                    int lit = 0;
+                    for (std::size_t i = 3; i < pixels.size(); i += 4) {
+                        if (pixels[i] > 0) {
+                            ++lit;
+                        }
+                    }
+                    check(lit > 100,
+                          "Text outline fill produces visible pixels");
+                    libliui_core_path_destroy(outline_path);
+                }
+                libliui_core_text_destroy(outline_text);
+            }
+        }
+
+        {
+            libliui_core_text_run hole_run{};
+            hole_run.struct_size = sizeof(hole_run);
+            hole_run.utf8 = "O";
+            hole_run.utf8_length = 1;
+            hole_run.style.struct_size = sizeof(hole_run.style);
+            hole_run.style.size = 64.0f;
+            hole_run.style.color =
+                libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            libliui_core_text *hole_text = nullptr;
+            libliui_core_path *hole_path = nullptr;
+            check(libliui_core_text_create(&hole_run, 1, 200.0f,
+                                           &hole_text) ==
+                          LIBLIUI_RESULT_OK &&
+                      hole_text != nullptr &&
+                      libliui_core_path_create(&hole_path) ==
+                          LIBLIUI_RESULT_OK &&
+                      hole_path != nullptr,
+                  "text outline counter fixture can be created");
+            if (hole_text != nullptr && hole_path != nullptr) {
+                check(libliui_core_text_outline(
+                          hole_text, &helper, 40.0f, 40.0f, hole_path) ==
+                          LIBLIUI_RESULT_OK,
+                      "text outline with a counter is emitted");
+                libliui_rect hole_bounds{};
+                check(libliui_core_path_bounds(hole_path, &hole_bounds) ==
+                              LIBLIUI_RESULT_OK &&
+                          hole_bounds.width > 10.0f &&
+                          hole_bounds.height > 10.0f,
+                      "text outline with a counter has bounds");
+                if (hole_bounds.width > 10.0f &&
+                    hole_bounds.height > 10.0f) {
+                    const auto hole_image =
+                        render([&](libliui_core_canvas &canvas) {
+                            check(libliui_core_canvas_fill_path(
+                                      &canvas, hole_path,
+                                      libliui_color{1.0f, 0.0f, 0.0f, 1.0f}) ==
+                                      LIBLIUI_RESULT_OK,
+                                  "text outline counter fill succeeds");
+                        });
+                    const auto hole_center = pixel_at(
+                        hole_image,
+                        static_cast<int>(std::lround(
+                            hole_bounds.x + hole_bounds.width * 0.5f)),
+                        static_cast<int>(std::lround(
+                            hole_bounds.y + hole_bounds.height * 0.5f)));
+                    check(hole_center.a < 20,
+                          "text outline preserves a non-zero fill counter");
+                }
+                libliui_core_path_destroy(hole_path);
+            }
+            libliui_core_text_destroy(hole_text);
+        }
+
         auto render_color = [&](libliui::gfx::OutputColorSpace space,
                                 libliui_color color,
                                 bool working_linear = false) {

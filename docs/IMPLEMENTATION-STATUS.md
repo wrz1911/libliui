@@ -194,8 +194,8 @@
   嵌套子层 Material filter；Layer 支持显式离屏颜色空间 SRGB/SCRGB_LINEAR/
   BT2100_PQ/DISPLAY_P3/LINEAR_BT2020（B-578）；新增离屏像素回归
   `core.canvas_core_offscreen`；Text v0（不可变 runs/max_width 对象、现有
-  text-runs 操作、bold/underline/strikethrough/overline 视觉装饰，B-592）
-  已实现；新增无 Canvas 的
+  text-runs 操作、bold/underline/strikethrough/overline 视觉装饰，B-592；
+  Text outline Path，B-593）已实现；新增无 Canvas 的
   `libliui_core_text_context_*` 离屏文本测量/命中/定位/选区上下文和
   `libliui_core_canvas_text_runs_caret` 等 caret 几何（bidi 亲和、软换行
   边界与行号）；

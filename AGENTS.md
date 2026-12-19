@@ -933,3 +933,9 @@
   strike=size*6/21、overline=ascent），不是逐字体装饰线表；研究口径见
   CSS Text Decoration 与 Android Skia 常量（ROADMAP §5）。无新增符号或
   公共头，头快照新增两个 flag 宏。
+- Text outline Path（B-593）：新增 `libliui_core_text_outline` 与 C++
+  `Text::outline`；复用现有 layout/shaping/fonts，通过 FreeType
+  `FT_Outline_Decompose` 取 glyph 轮廓并转为 path-local y-down；成功时替换
+  out_path（non-zero 填充规则），失败时保持原路径；只包含矢量 glyph，
+  颜色/位图字形返回 UNSUPPORTED，装饰/阴影不包含。新增 1 个 C 符号，
+  C 头数量不变；参考 FreeType outline 文档（ROADMAP §5）。

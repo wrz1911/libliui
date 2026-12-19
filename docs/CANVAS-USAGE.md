@@ -253,6 +253,32 @@ measure/hit-test/selection/caret，也不扩展布局高度。当前位置为近
 underline 在 baseline 下方 `0.45*descent`，strikethrough 在 baseline 上方
 `size*6/21`，overline 在 baseline 上方 `ascent`；没有逐字体装饰线表。
 
+### 4.6 文本轮廓 Path
+
+`Text::outline(canvas, x, y)` / `libliui_core_text_outline` 使用文本 shaping
+结果和字体轮廓生成一个 `Path`，可继续用任意 Paint、描边或 clip：
+
+```cpp
+auto text = libliui::core::Text::create(
+    "Hello", libliui::core::TextStyle{.size = 48.0f,
+                                      .color = {1.0f, 1.0f, 1.0f, 1.0f}},
+    320.0f);
+if (text) {
+    if (auto outline = text->outline(canvas, 20.0f, 40.0f)) {
+        libliui::core::fill_path_paint(
+            canvas, *outline,
+            libliui::core::Paint::solid({0.9f, 0.2f, 0.2f, 1.0f}));
+    }
+}
+```
+
+- `(x, y)` 是段落 top-left，和 `Text::draw` 相同；输出 Path 的几何坐标在
+  当前逻辑/path-local 空间，Canvas 变换在填充/描边 Path 时施加；
+- 输出 Path 的填充规则设为 non-zero；字形计数为零的空文本产生空 Path；
+- 只包含矢量 glyph 轮廓，不包含 underline/strikethrough/overline、阴影；
+  颜色字形或位图字形返回 `LIBLIUI_RESULT_UNSUPPORTED`；
+- 成功时替换 `out_path` 的几何，失败时 `out_path` 保持不变。
+
 ## 5. Paint flags
 
 C++ `Paint` 用类型化字段和 setter 表达 blend/filter：

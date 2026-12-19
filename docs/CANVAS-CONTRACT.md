@@ -48,7 +48,9 @@
   selection 委托现有 text-runs 内核。布局和 shaping 仍由调用时的 Canvas 字体/
   shaping 环境决定；当前尚未缓存字形或 BuiltLayout；run 视觉样式支持
   bold、underline、strikethrough、overline（B-592），装饰只影响绘制，不改变
-  布局、命中、选区或光标；
+  布局、命中、选区或光标；`libliui_core_text_outline` / `Text::outline`
+  可把布局后的字形轮廓替换写入 Path（B-593），只包含矢量 glyph，不含
+  装饰/阴影，颜色字形返回 UNSUPPORTED；
 - 路径描边：`libliui_core_canvas_stroke_path` / C++26 `stroke_path` 以及
   styled `stroke_path_style`；支持 butt/round/square cap、miter/round/bevel
   join、miter limit、虚线模式与 dash offset（B-586：`dashes`/`dash_count`/
@@ -290,7 +292,7 @@ Path 构成，不应变成互相独立的底层类别。
 - flatten/tessellation 的结果不被应用依赖为 ABI，但测量与命中必须与绘制
   一致。
 
-后续可以增加布尔运算、路径变形、文本轮廓等，但不能改变基础模型。
+后续可以增加布尔运算、路径变形等，但不能改变基础模型；文本轮廓已由 Text outline Path 提供。
 
 ## 5. 绘制：Paint
 
@@ -358,7 +360,12 @@ Layer 不是“控件容器”，也不引入树形布局语义。需要保留�
   近似值（underline 依据 descent，strikethrough 用 6/21 em，overline 依据
   ascent），没有逐字体装饰线表；装饰只影响绘制，不参与测量、命中、选区或
   光标；
-- 后续文本轮廓 Path、富文本 run、更多装饰/遮罩必须复用同一 shaping 与字体
+- 文本轮廓 Path 已提供（B-593）：`libliui_core_text_outline` / C++
+  `Text::outline` 复用同一 shaping/字体资源，把矢量 glyph 轮廓写入 Path；
+  路径设置为 non-zero 填充规则；颜色字形、位图字形、装饰与阴影不在轮廓内，
+  颜色/位图 glyph 返回 UNSUPPORTED。轮廓坐标与 draw 的段落 top-left 语义
+  一致，仍由 Canvas 变换在 Path 绘制时施加；
+- 后续 BuiltLayout 缓存、富文本/更多装饰/遮罩必须复用同一 shaping 与字体
   资源。
 
 ## 8. Material：可扩展 GPU 绘制

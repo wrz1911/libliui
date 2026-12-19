@@ -14,6 +14,7 @@
 #include "libliui/core/gradient.hpp"
 #include "libliui/core/layer.hpp"
 #include "libliui/core/path.hpp"
+#include "libliui/core/text.hpp"
 #include "libliui/core/window.hpp"
 
 namespace {
@@ -50,6 +51,7 @@ struct Results {
     bool texture_shadow = false;
     bool text_shadow = false;
     bool text_oversample = false;
+    bool text_outline = false;
     bool text_decorations = false;
     bool path_fill = false;
     bool path_stroke = false;
@@ -432,6 +434,16 @@ int main(int argc, char **argv) {
             results.descent = metrics->descent;
             results.line_height = metrics->line_height;
         }
+        if (auto outline_text = libliui::core::Text::create(
+                "H", TextStyle{.size = 48.0f, .color = color}, 200.0f)) {
+            if (auto outline = outline_text->outline(canvas, 20.0f, 20.0f)) {
+                if (auto outline_bounds = outline->bounds()) {
+                    results.text_outline =
+                        outline_bounds->width > 10.0f &&
+                        outline_bounds->height > 10.0f;
+                }
+            }
+        }
         TextStyle shadow_style{.size = 16.0f, .color = color};
         shadow_style.shadow = libliui::core::Shadow{
             .color = Color{0.0f, 0.0f, 0.0f, 0.5f},
@@ -517,6 +529,7 @@ int main(int argc, char **argv) {
     CHECK(results.texture_shadow);
     CHECK(results.text_shadow);
     CHECK(results.text_oversample);
+    CHECK(results.text_outline);
     CHECK(results.text_decorations);
     CHECK(results.path_fill);
     CHECK(results.path_stroke);

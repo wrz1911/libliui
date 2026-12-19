@@ -27,12 +27,12 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | 能力 | 现状 | 主要缺口 |
 |---|---|---|
 | Canvas 状态 | save/restore 覆盖变换、clip、全局 alpha；legacy draw* 经临时 Layer 跟随变换 | 没有全局 blend/Paint/文字样式状态；当前风格由每次调用给出 |
-| Path | 直线/二次/三次 Bézier/arcTo、rect/ellipse/circle/rounded_rect/arc 便捷构造、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边与便捷形状已补；布尔运算、路径变形、文本轮廓仍未提供 |
+| Path | 直线/二次/三次 Bézier/arcTo、rect/ellipse/circle/rounded_rect/arc 便捷构造、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边与便捷形状已补；布尔运算、路径变形仍未提供；文本轮廓由 Text outline Path 提供 |
 | Stroke | 宽度、butt/round/square cap、miter/round/bevel join、miter limit | 虚线/offset 已补；几何级描边仍在 CPU 展平后生成掩码 |
 | Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow；normal/add/multiply/screen + destination-over/out、source-atop、xor（B-591） | source-in/out、destination-in/atop、copy 等需清理源外目标的算子；重复 pattern 独立 transform；stop 插值仍按引擎预乘语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material | 无独立 layer tree；符合不引入布局/控件树的边界 |
 | Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 标志（B-590） | 重复图案已支持显式 tile 矩形 + Image wrap；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform、repeat-x/y |
-| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/underline/strikethrough/overline（B-592） | BuiltLayout 缓存、文本轮廓 Path、更多装饰/遮罩的复用与逐字体装饰线表 |
+| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/underline/strikethrough/overline（B-592）；Text outline Path（B-593） | BuiltLayout 缓存、更多装饰/遮罩复用与逐字体装饰线表、颜色/位图字形轮廓 |
 | Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | 无 ImGui 式任意用户 draw callback；以 Material/Layer 为受控扩展入口 |
 | World | Canvas 状态/对象与 Agency 投影 | 旧式立即 draw* 与 Agency 对象身份的自动关联尚未完成 |
 | 性能 | GPU fill mask、内容键缓存、LRU、微基准 | 真正新几何的掩码仍同步生成；缺真实窗口帧级基准 |
@@ -102,7 +102,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - 本轮未包含 per-corner 圆角、旋转椭圆参数或椭圆弧部分；可用
   `arc_to` 与 Canvas 变换组合，等真实需求再决定是否扩展签名。
 
-### P3：合成、图像与文字（图像 tile、第一批组合模式与文本装饰已完成，B-590/B-591/B-592；其余待做）
+### P3：合成、图像与文字（图像 tile、第一批组合模式、文本装饰与文本轮廓已完成，B-590/B-591/B-592/B-593；其余待做）
 
 - Image Paint 已通过 `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`（C++
   `Paint::set_image_tile()`）支持 tile：忽略 image 矩形裁剪，按 Image 的
@@ -119,8 +119,11 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - Text run 视觉样式已补齐 bold/underline/strikethrough/overline（B-592）；
   装饰线位置用近似度量（underline=descent*0.45、strike=size*6/21、
   overline=ascent），不影响测量/命中/选区/光标；
-- 尚未完成：Text 的 BuiltLayout 缓存、文本轮廓 Path、逐字体装饰线表、
-  装饰颜色/厚度等扩展；
+- Text 轮廓 Path 已新增（B-593）：`libliui_core_text_outline` / C++
+  `Text::outline` 复用 layout/shaping/fonts，输出 non-zero 填充规则的矢量
+  glyph 轮廓；颜色/位图字形返回 UNSUPPORTED，装饰/阴影不在轮廓内；
+- 尚未完成：Text 的 BuiltLayout 缓存、逐字体装饰线表、装饰颜色/厚度等扩展、
+  颜色/位图字形的轮廓替代路径；
 - 旧式 draw* 与 World/Agency 对象身份的关联，必须在所有者声明的范围内做，
   不推断私有状态。
 
@@ -157,4 +160,8 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   近似而非逐字体精确值）；
 - [Android Skia Canvas 装饰常量](https://android.googlesource.com/platform/frameworks/base.git/+/c57fc4787f5aadb129686e904b86d343c8ae3541/libs/hwui/Canvas.cpp#1)
   （strike-through 偏移使用 -6/21 em；B-592 的 strikethrough 位置采用同一
-  常见常量）。
+  常见常量）；
+- [FreeType Outline Processing](https://freetype.org/freetype2/docs/reference/ft2-outline_processing.html)
+  与 [FreeType Base Interface `FT_LOAD_NO_SCALE`](https://freetype.org/freetype2/docs/reference/ft2-base_interface.html#ft_load_no_scale)
+  （B-593 使用 FT_Outline_Decompose 读取 unscaled 矢量轮廓，并把 y-up 字体
+  坐标映射到 path-local y-down；颜色/位图字形没有可用的矢量轮廓）。

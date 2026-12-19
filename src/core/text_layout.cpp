@@ -17,6 +17,8 @@
 
 #include "core/utf8.hpp"
 #include "libliui/core/text_layout.h"
+#include "path_internal.hpp"
+#include "text_outline_internal.hpp"
 #include "text/bidi.hpp"
 #include "text/fonts.hpp"
 #include "text/grapheme.hpp"
@@ -734,7 +736,185 @@ libliui_result guarded(Fn &&fn) {
     }
 }
 
+struct GlyphOutlineContext {
+    libliui::geom::Path *path = nullptr;
+    double pen_x = 0.0;
+    double baseline = 0.0;
+    double scale = 1.0;
+    bool open = false;
+    bool failed = false;
+};
+
+libliui::geom::Point outline_point(const FT_Vector &vector,
+                                   const GlyphOutlineContext &context) {
+    return libliui::geom::Point{
+        context.pen_x + static_cast<double>(vector.x) * context.scale,
+        context.baseline - static_cast<double>(vector.y) * context.scale};
+}
+
+bool close_outline_contour(GlyphOutlineContext &context) {
+    if (!context.open) {
+        return true;
+    }
+    if (!context.path->close()) {
+        context.failed = true;
+        return false;
+    }
+    context.open = false;
+    return true;
+}
+
+int outline_move_to(const FT_Vector *to, void *user) {
+    auto &context = *static_cast<GlyphOutlineContext *>(user);
+    if (!close_outline_contour(context)) {
+        return 1;
+    }
+    const auto point = outline_point(*to, context);
+    if (!context.path->move_to(point.x, point.y)) {
+        context.failed = true;
+        return 1;
+    }
+    context.open = true;
+    return 0;
+}
+
+int outline_line_to(const FT_Vector *to, void *user) {
+    auto &context = *static_cast<GlyphOutlineContext *>(user);
+    if (!context.open) {
+        return 1;
+    }
+    const auto point = outline_point(*to, context);
+    if (!context.path->line_to(point.x, point.y)) {
+        context.failed = true;
+        return 1;
+    }
+    return 0;
+}
+
+int outline_conic_to(const FT_Vector *control, const FT_Vector *to,
+                     void *user) {
+    auto &context = *static_cast<GlyphOutlineContext *>(user);
+    if (!context.open) {
+        return 1;
+    }
+    const auto c = outline_point(*control, context);
+    const auto point = outline_point(*to, context);
+    if (!context.path->quad_to(c.x, c.y, point.x, point.y)) {
+        context.failed = true;
+        return 1;
+    }
+    return 0;
+}
+
+int outline_cubic_to(const FT_Vector *control1, const FT_Vector *control2,
+                     const FT_Vector *to, void *user) {
+    auto &context = *static_cast<GlyphOutlineContext *>(user);
+    if (!context.open) {
+        return 1;
+    }
+    const auto c1 = outline_point(*control1, context);
+    const auto c2 = outline_point(*control2, context);
+    const auto point = outline_point(*to, context);
+    if (!context.path->cubic_to(c1.x, c1.y, c2.x, c2.y, point.x,
+                                point.y)) {
+        context.failed = true;
+        return 1;
+    }
+    return 0;
+}
+
+bool append_glyph_outline(libliui::geom::Path &path,
+                          libliui::ui::Painter &painter,
+                          const Glyph &glyph, double pen_x, double baseline,
+                          float size, bool &unsupported) {
+    auto &face = painter.fonts().face(glyph.face);
+    if (face.color || face.ft == nullptr || face.upem <= 0.0f ||
+        FT_Load_Glyph(face.ft, glyph.gid,
+                      FT_LOAD_NO_SCALE | FT_LOAD_NO_BITMAP |
+                          FT_LOAD_NO_HINTING) != 0) {
+        unsupported = true;
+        return false;
+    }
+    const FT_GlyphSlot slot = face.ft->glyph;
+    if (slot == nullptr || slot->format != FT_GLYPH_FORMAT_OUTLINE) {
+        unsupported = true;
+        return false;
+    }
+    GlyphOutlineContext context;
+    context.path = &path;
+    context.pen_x = pen_x;
+    context.baseline = baseline;
+    context.scale = static_cast<double>(size) / face.upem;
+    FT_Outline_Funcs functions{};
+    functions.move_to = outline_move_to;
+    functions.line_to = outline_line_to;
+    functions.conic_to = outline_conic_to;
+    functions.cubic_to = outline_cubic_to;
+    if (FT_Outline_Decompose(&slot->outline, &functions, &context) != 0 ||
+        !close_outline_contour(context) || context.failed) {
+        if (!context.failed) {
+            unsupported = true;
+        }
+        return false;
+    }
+    return true;
+}
+
+bool append_layout_outline(libliui::geom::Path &path,
+                           libliui::ui::Painter &painter,
+                           const BuiltLayout &layout, float x, float y,
+                           bool &unsupported) {
+    for (const Line &line : layout.lines) {
+        const float baseline = y + line.top + line.ascent;
+        for (const Group &group : line.groups) {
+            const float size = group.shape_style.size;
+            const float group_x = x + group.x;
+            for (const Glyph &glyph : group.shaped.glyphs) {
+                if (!append_glyph_outline(
+                        path, painter, glyph,
+                        group_x + glyph.x * size, baseline, size,
+                        unsupported)) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace
+
+namespace libliui::core::detail {
+libliui_result outline_text_runs(libliui_core_canvas *canvas, float x, float y,
+                                 const libliui_core_text_run *runs,
+                                 std::uint32_t run_count, float max_width,
+                                 libliui_core_path *out_path) {
+    if (!valid_canvas(canvas) || out_path == nullptr ||
+        !std::isfinite(x) || !std::isfinite(y) ||
+        !std::isfinite(max_width) || max_width <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        ParsedRuns parsed;
+        if (!parse_runs(runs, run_count, parsed)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const BuiltLayout layout = build_layout(
+            *canvas->painter, parsed.text, parsed.spans, max_width,
+            parsed.fallback);
+        libliui::geom::Path outline;
+        outline.set_fill_rule(libliui::geom::FillRule::non_zero);
+        bool unsupported = false;
+        if (!append_layout_outline(outline, *canvas->painter, layout, x, y,
+                                   unsupported)) {
+            return unsupported ? LIBLIUI_RESULT_UNSUPPORTED
+                               : LIBLIUI_RESULT_INTERNAL;
+        }
+        out_path->path = std::move(outline);
+        return LIBLIUI_RESULT_OK;
+    });
+}
+} // namespace libliui::core::detail
 
 extern "C" libliui_result
 libliui_core_canvas_measure_text_runs(libliui_core_canvas *canvas,

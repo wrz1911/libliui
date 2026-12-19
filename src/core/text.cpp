@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "text/grapheme.hpp"
+#include "text_outline_internal.hpp"
 
 namespace {
 
@@ -232,6 +233,22 @@ libliui_core_text_caret(const libliui_core_text *text,
         return libliui_core_canvas_text_runs_caret(
             canvas, views.data(), static_cast<std::uint32_t>(views.size()),
             text->max_width, byte_offset, affinity, out_caret);
+    });
+}
+
+extern "C" libliui_result
+libliui_core_text_outline(const libliui_core_text *text,
+                          libliui_core_canvas *canvas, float x, float y,
+                          libliui_core_path *out_path) {
+    if (text == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        const auto views = make_views(text->runs);
+        return libliui::core::detail::outline_text_runs(
+            canvas, x, y, views.data(),
+            static_cast<std::uint32_t>(views.size()), text->max_width,
+            out_path);
     });
 }
 
