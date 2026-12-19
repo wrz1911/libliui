@@ -1018,6 +1018,38 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 景的流式文本层优化（`examples/jing/main.cpp`，2026-12-20）：
+    ① `refresh_live_conversation_entries()` 改为节流：`live_refresh_interval_ms
+    = 100`、`live_refresh_growth_bytes = 4096`；早退条件为 `live_refresh_ready_
+    && bytes == live_refresh_bytes_ && live_assistant_generation_ ==
+    live_refresh_generation_`；`first_text`（bytes 0→>0）、`shrank`、
+    `enough_growth`、`interval_elapsed` 任一成立才重建，否则 set
+    `live_refresh_due_unix_ms_`（0 表示无）并返回；重建完成清 due。成员
+    `live_assistant_generation_` 只在 `assistant_delta` 自增（live 回答到
+    32000 上限后 size 不再变）。`start_timer_pump` 循环里读 due：到期就
+    `application->post(&App::drain_task, this)` 并把 wait_ms 限到 ≤50ms，未到期
+    把 wait_ms 缩到 remaining+10。`!busy_` 时清空并重置 ready_/due。
+    ② `EntryViewCache::CachedDocument`：`document_for_slot(slot, entry)`
+    （`mutable std::map<std::size_t, CachedDocument> document_cache_`，容量
+    `document_cache_limit = 64`，用 `document_cache_clock_` 做 LRU 淘汰）缓存
+    `DocumentBuilder builder; std::vector<DocumentBlock> blocks;
+    DocumentDesc desc;` 以及 `measured_width/measured_height/has_measured`；
+    签名为 title/text FNV + id/timestamp/kind/channel/flags，槽位被复用时会
+    重建；`desc` 的 span 指向 `blocks`，`blocks[].runs` 指向 `builder.runs`
+    （vector move 保持数据指针，std::map 节点稳定），所以返回引用安全；
+    `measure_flow`/`position_flow` 改为非 const 并走缓存；`draw_entries_view`
+    的可见条目用 `cache.document_for_slot(index, entry).desc`；
+    `EntryViewCache::clear()` 清空缓存。**不要**把 `CachedDocument` 放进会
+    rehash 的容器（`std::unordered_map` 元素引用在 rehash 时稳定，但移动
+    `CachedDocument` 会移动 `blocks` 向量……其实 vector move 保数据指针也安全；
+    当前用 std::map 更直观）。
+    ③ `fold_process_display(text)`（`process_display_max_bytes = 8000`、
+    `max_lines = 80`、`head/tail_bytes = 3000`、`head/tail_lines = 24`）：
+    同时按行和字节开窗口（无换行的长行靠字节窗口），中间插入
+    `…… 已折叠 N 行 / M 字节思考文本；完整内容保存在会话记录中 ……`；
+    `add_entry_blocks` 对 `Entry::Kind::process` 先折叠再 `add_display_text`。
+    测试 `jing.process_fold` 用 400 行推理断言 `jing.chat` 的 numeric.max
+    有界（< 4000）且 `jing.message.*` 节点仍是全文。
   - UI 文本层性能（2026-12-20）：`src/core/detail/text/bidi.{hpp,cpp}`
     新增 `has_bidi_content()`（UTF-8 扫描：0x0590–0x08FF、0x200E/0x200F、
     0x202A–0x202E、0x2066–0x2069、0xFB1D–0xFDFF、0xFE70–0xFEFF、

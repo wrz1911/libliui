@@ -1003,6 +1003,12 @@
   视图（改为从旧 live 槽位 `invalidate` 尾部）；`CMakePresets.json` 新增
   `jing-release`（`build-jing-release`，Release）preset；详见
   `docs/PERFORMANCE.md` 的“UI 栈自下而上的排查”；
+- 景的流式回合文本层优化（2026-12-20）：live 思考/回答快照按 100ms /
+  增长 4096 字节 / 缩小即刷新（`refresh_live_conversation_entries`，推迟时
+  由 timer pump 唤醒）；`EntryViewCache` 按槽位记忆化文档
+  （`CachedDocument`，签名校验、64 条 LRU）供 `measure_flow`/`position_flow`/
+  绘制复用；`process` 条目超过 8000 字节或 80 行时折叠显示头尾各 24 行/3000
+  字节；流式回合主线程 CPU 见 `docs/PERFORMANCE.md`（Release 22–41% → 3–4%）；
 - 景的 shell 作业视图：右栏标题行“作业”按钮（运行中数量）+ 模态作业
   面板（id/状态/耗时/pid/tty/退出码/命令 + 每行“停止” + 关闭/Esc）；
   `Agent::shell_job_snapshot()`（含 started_unix_ms）与

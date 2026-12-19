@@ -423,3 +423,48 @@ nodes  updates  events   before_ms  after_ms
    2.15MB 的 process 文本每条都要分行测量）；
 4. 给 `DocumentFlow` 增加槽位插入/局部失效 API，绘制的命中不需要再重建
    文档。
+
+## 景的流式回合：live 节流、文档记忆化与 process 折叠（2026-12-20）
+
+接上节“后续优先级建议”的 ① ② ③，全部落在 `examples/jing/main.cpp`。
+
+### 改动
+
+1. **live 条目节流**（`App::refresh_live_conversation_entries`）：流式思考/回答
+   拼成 `live_conversation_entries_` 的节奏改为：同一份内容不重建；文本缩小
+   （flush/清空）、比上次快照增长 ≥ `live_refresh_growth_bytes`（4096）、
+   超过 `live_refresh_interval_ms`（100ms）、或回合首个文本出现时才重建；
+   被时间节流推迟时记 `live_refresh_due_unix_ms_`，由 `start_timer_pump`
+   的循环按到期时间唤醒（最长 50ms 后重投 `drain_task`），保证突发结束后
+   最后一次快照仍会显示。`assistant_delta` 增加 `live_assistant_generation_`
+   计数（live 回答到 32000 字节上限后会从头滚出，单看长度看不出新块）。
+2. **每槽位文档记忆化**（`EntryViewCache::CachedDocument`）：`document_for_slot`
+   按槽位缓存 `DocumentBuilder + blocks + DocumentBuilder::make 的 desc`，
+   用内容签名（entry id/timestamp/kind/channel/flag + title/text FNV 哈希）
+   校验；容量 64，按最近使用淘汰，`clear()`（会话/频道切换或条目回退）整体清空。
+   `measure_flow` 先查 `has_measured && measured_width == content_width` 直接
+   返回高度，`position_flow` 复用同一份 desc，`draw_entries_view` 绘制可见条目
+   也改用缓存的 desc（不再每帧重新 `DocumentBuilder` + 逐行 `std::string`）。
+3. **process 文本折叠显示**（`fold_process_display`/`add_entry_blocks`）：
+   `process`（思考过程）条目超过 8000 字节或 80 行时只显示头 24 行/3000 字节、
+   尾 24 行/3000 字节，中间一行 `…… 已折叠 N 行 / M 字节思考文本；完整内容
+   保存在会话记录中 ……`；单一超长行也按字节窗口截断（按行折叠对无换行的
+   流式文本无效）。会话库与 Agent 历史保存的仍是全文；`jing.message.*`
+   World 节点仍是全文。
+
+### 测量（`/tmp/turn_cpu_probe.py`：复制本机大会话库，假模型以 20ms 间隔流式
+### 输出共 ~96KB 思考文本 5 秒；每 1s 读主线程 CPU%）
+
+| 构建 | 改动前 | 改动后 |
+|---|---|---|
+| Release（`build-jing-release`，-O3 x86-64-v3） | 22 / 29 / 41 / 19 / 17 | **3 / 4 / 3 / 4 / 1** |
+| Debug（`build`） | 66 / 74 / 76 / 80 / 21 | 12 / 14 / 13 / 15 / 14 |
+
+大会话库副本 idle 主线程 CPU：Release 0%。
+
+### 验证
+
+- `ctest -R '^jing\.|^ui\.|^core\.text'`：62/62 通过，含 `jing.scroll`（流式
+  预览滚动与完成后稳定）、`jing.stream`（完整 process 文本入库）与新增
+  `jing.process_fold`（400 行推理 → `jing.chat` 高度有界、World 节点保留全文）；
+- `jing.agency`/`jing.agent` 等全部通过。

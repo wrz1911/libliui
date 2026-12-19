@@ -20,6 +20,7 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -1931,6 +1932,91 @@ struct EntryViewCache {
     bool compact_streams = false;
     bool last_update_reset = false;
 
+    // Per-slot document memo. Building the block list for an entry copies
+    // its text, splits it into lines and allocates one string per line;
+    // measuring, hit-testing and drawing used to rebuild it on every call,
+    // and the draw path rebuilt the visible entries' documents on every
+    // frame. Each slot keeps the built document (builder + blocks) plus the
+    // last measured height, keyed by a content signature so a slot reused
+    // for another entry (a live slot moving to a new index) rebuilds.
+    struct CachedDocument {
+        std::uint64_t signature = 0;
+        std::uint64_t last_used = 0;
+        DocumentBuilder builder;
+        std::vector<libliui::ui::DocumentBlock> blocks;
+        libliui::ui::DocumentDesc desc{};
+        float measured_width = 0.0f;
+        float measured_height = 0.0f;
+        bool has_measured = false;
+    };
+    mutable std::map<std::size_t, CachedDocument> document_cache_;
+    mutable std::uint64_t document_cache_clock_ = 0;
+    static constexpr std::size_t document_cache_limit = 64;
+
+    static std::uint64_t mix_document_hash(std::uint64_t seed,
+                                           std::string_view bytes) {
+        for (const char character : bytes) {
+            seed ^= static_cast<unsigned char>(character);
+            seed *= 1099511628211ull;
+        }
+        return seed;
+    }
+
+    [[nodiscard]] std::uint64_t document_signature(
+        const Entry &entry, bool continuation) const {
+        std::uint64_t signature = 1469598103934665603ull;
+        signature = mix_document_hash(signature, entry.title);
+        signature = mix_document_hash(signature, entry.text);
+        const std::uint64_t header =
+            (static_cast<std::uint64_t>(entry.id) << 8) ^
+            (static_cast<std::uint64_t>(entry.timestamp) << 24) ^
+            (static_cast<std::uint64_t>(static_cast<int>(entry.kind))
+             << 4) ^
+            static_cast<std::uint64_t>(static_cast<int>(entry.channel)) ^
+            (include_all_channels ? 1ull : 0ull) ^
+            (show_channel ? 2ull : 0ull) ^
+            (continuation ? 4ull : 0ull) ^
+            (entry.artifact_id.empty() ? 0ull : 8ull);
+        signature ^= header + 0x9e3779b97f4a7c15ull +
+                     (signature << 6) + (signature >> 2);
+        return signature;
+    }
+
+    CachedDocument &document_for_slot(std::size_t slot,
+                                      const Entry &entry) const {
+        const bool continuation = stream_continuation_at(slot);
+        const std::uint64_t signature =
+            document_signature(entry, continuation);
+        auto found = document_cache_.find(slot);
+        if (found != document_cache_.end() &&
+            found->second.signature == signature) {
+            found->second.last_used = ++document_cache_clock_;
+            return found->second;
+        }
+        CachedDocument cached;
+        cached.signature = signature;
+        cached.last_used = ++document_cache_clock_;
+        add_entry_blocks(cached.builder, entry,
+                         include_all_channels ? entry.channel
+                                              : entry_channel,
+                         show_channel, continuation);
+        cached.desc = cached.builder.make(cached.blocks);
+        if (found == document_cache_.end() &&
+            document_cache_.size() >= document_cache_limit) {
+            auto oldest = document_cache_.begin();
+            for (auto it = document_cache_.begin();
+                 it != document_cache_.end(); ++it) {
+                if (it->second.last_used < oldest->second.last_used) {
+                    oldest = it;
+                }
+            }
+            document_cache_.erase(oldest);
+        }
+        auto inserted =
+            document_cache_.insert_or_assign(slot, std::move(cached));
+        return inserted.first->second;
+    }
+
     static bool same_entry(const Entry &left, const Entry &right) {
         return left.kind == right.kind &&
                left.channel == right.channel &&
@@ -2009,44 +2095,39 @@ struct EntryViewCache {
     }
 
     [[nodiscard]] std::expected<float, libliui::ui::Error>
-    measure_flow(std::uint32_t slot, float content_width) const {
+    measure_flow(std::uint32_t slot, float content_width) {
         const Entry *entry = entry_for_slot(slot);
         if (tester == nullptr || entry == nullptr) {
             return std::unexpected(
                 libliui::ui::make_error(LIBLIUI_RESULT_INVALID_STATE));
         }
-        DocumentBuilder builder;
-        add_entry_blocks(
-            builder, *entry,
-            include_all_channels ? entry->channel : entry_channel,
-            show_channel, stream_continuation_at(slot));
-        std::vector<libliui::ui::DocumentBlock> blocks;
-        const auto document = builder.make(blocks);
-        const auto layout = tester->measure(document, content_width);
+        CachedDocument &document = document_for_slot(slot, *entry);
+        if (document.has_measured &&
+            document.measured_width == content_width) {
+            return document.measured_height;
+        }
+        const auto layout = tester->measure(document.desc, content_width);
         if (!layout) {
             return std::unexpected(layout.error());
         }
-        return std::max(1.0f, layout->height);
+        document.measured_width = content_width;
+        document.measured_height = std::max(1.0f, layout->height);
+        document.has_measured = true;
+        return document.measured_height;
     }
 
     [[nodiscard]] std::expected<libliui::ui::DocumentFlowHit,
                                 libliui::ui::Error>
     position_flow(std::uint32_t slot, float content_width, float x,
-                  float y) const {
+                  float y) {
         const Entry *entry = entry_for_slot(slot);
         if (tester == nullptr || entry == nullptr) {
             return std::unexpected(
                 libliui::ui::make_error(LIBLIUI_RESULT_INVALID_STATE));
         }
-        DocumentBuilder builder;
-        add_entry_blocks(
-            builder, *entry,
-            include_all_channels ? entry->channel : entry_channel,
-            show_channel, stream_continuation_at(slot));
-        std::vector<libliui::ui::DocumentBlock> blocks;
-        const auto document = builder.make(blocks);
+        CachedDocument &document = document_for_slot(slot, *entry);
         const auto position =
-            tester->position_at(document, content_width, x, y);
+            tester->position_at(document.desc, content_width, x, y);
         if (!position) {
             return std::unexpected(position.error());
         }
@@ -2063,6 +2144,8 @@ struct EntryViewCache {
         live_entries.clear();
         last_content_height = 0.0f;
         source = nullptr;
+        document_cache_.clear();
+        document_cache_clock_ = 0;
         if (flow) {
             (void)flow->clear();
         }
@@ -2661,6 +2744,102 @@ void add_shell_display_blocks(DocumentBuilder &builder,
     }
 }
 
+// Process (thinking) entries can be huge (a long reasoning run is often
+// hundreds of kilobytes across thousands of lines). Measuring and drawing
+// every line of them dominated the conversation view's frame cost, so large
+// process text is shown folded: a head and tail window around a marker with
+// the omitted line/byte counts. The full text stays in the session store.
+constexpr std::size_t process_display_max_bytes = 8000;
+constexpr std::size_t process_display_max_lines = 80;
+constexpr std::size_t process_display_head_bytes = 3000;
+constexpr std::size_t process_display_tail_bytes = 3000;
+constexpr std::size_t process_display_head_lines = 24;
+constexpr std::size_t process_display_tail_lines = 24;
+
+std::string fold_process_display(std::string_view text) {
+    std::size_t line_count = 1;
+    for (const char character : text) {
+        if (character == '\n') {
+            ++line_count;
+        }
+    }
+    if (text.size() <= process_display_max_bytes &&
+        line_count <= process_display_max_lines) {
+        return std::string(text);
+    }
+    // Head window: after process_display_head_lines lines, capped at
+    // process_display_head_bytes bytes (a single long line without newlines
+    // is cut by bytes so wrapping cannot explode the layout either).
+    std::size_t head_end = 0;
+    {
+        std::size_t lines = 0;
+        for (std::size_t index = 0; index < text.size(); ++index) {
+            if (text[index] == '\n') {
+                ++lines;
+                if (lines >= process_display_head_lines) {
+                    head_end = index + 1;
+                    break;
+                }
+            }
+        }
+        if (head_end == 0 || head_end > process_display_head_bytes) {
+            head_end = std::min(process_display_head_bytes, text.size());
+        }
+        while (head_end < text.size() &&
+               (static_cast<unsigned char>(text[head_end]) & 0xC0u) ==
+                   0x80u) {
+            ++head_end;
+        }
+    }
+    // Tail window: the last process_display_tail_lines lines, capped at
+    // process_display_tail_bytes bytes.
+    std::size_t tail_start = text.size();
+    {
+        std::size_t lines = 0;
+        for (std::size_t index = text.size(); index > 0; --index) {
+            if (text[index - 1] == '\n') {
+                ++lines;
+                if (lines > process_display_tail_lines) {
+                    tail_start = index;
+                    break;
+                }
+            }
+        }
+        if (tail_start == text.size() ||
+            text.size() - tail_start > process_display_tail_bytes) {
+            tail_start = text.size() > process_display_tail_bytes
+                             ? text.size() - process_display_tail_bytes
+                             : 0;
+        }
+        while (tail_start < text.size() &&
+               (static_cast<unsigned char>(text[tail_start]) & 0xC0u) ==
+                   0x80u) {
+            ++tail_start;
+        }
+        if (tail_start < head_end) {
+            tail_start = head_end;
+        }
+    }
+    const std::size_t omitted_bytes =
+        tail_start > head_end ? tail_start - head_end : 0;
+    std::size_t omitted_lines = 0;
+    for (std::size_t index = head_end; index < tail_start; ++index) {
+        if (text[index] == '\n') {
+            ++omitted_lines;
+        }
+    }
+    std::string folded;
+    folded.reserve(head_end + (text.size() - tail_start) + 128);
+    folded.append(text.substr(0, head_end));
+    if (folded.empty() || folded.back() != '\n') {
+        folded.push_back('\n');
+    }
+    folded += "…… 已折叠 " + std::to_string(omitted_lines) + " 行 / " +
+              std::to_string(omitted_bytes) +
+              " 字节思考文本；完整内容保存在会话记录中 ……\n";
+    folded.append(text.substr(tail_start));
+    return folded;
+}
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                       Entry::Channel channel, bool show_channel,
                       bool stream_continuation) {
@@ -2717,6 +2896,13 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         entry.kind == Entry::Kind::process
             ? ThemeColor::text_dim
             : ThemeColor::text;
+    if (entry.kind == Entry::Kind::process) {
+        const std::string folded = fold_process_display(entry.text);
+        add_display_text(builder, folded, TextRole::body, body_color,
+                         0.0f, code_blocks,
+                         stream_continuation ? 2.0f : 8.0f);
+        return;
+    }
     add_display_text(builder, entry.text, TextRole::body, body_color,
                      0.0f, code_blocks,
                      stream_continuation ? 2.0f : 8.0f);
@@ -3104,14 +3290,8 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
             const Entry &entry = *entry_ptr;
             const bool stream_continuation =
                 cache.stream_continuation_at(index);
-            DocumentBuilder entry_builder;
-            add_entry_blocks(
-                entry_builder, entry,
-                include_all_channels ? entry.channel : channel,
-                show_channel_prefix, stream_continuation);
-            std::vector<libliui::ui::DocumentBlock> entry_blocks;
             const libliui::ui::DocumentDesc entry_document =
-                entry_builder.make(entry_blocks);
+                cache.document_for_slot(index, entry).desc;
             const Rect entry_rect{
                 content_rect.x, content_rect.y + offset,
                 content_rect.width, entry_height};
@@ -5345,6 +5525,23 @@ public:
                             wait_ms =
                                 std::min<std::int64_t>(remaining, 1000);
                         }
+                    }
+                }
+                const std::int64_t live_due =
+                    live_refresh_due_unix_ms_.load(
+                        std::memory_order_relaxed);
+                if (live_due > 0) {
+                    const std::int64_t remaining =
+                        live_due - main_now_unix_ms();
+                    if (remaining <= 0) {
+                        if (application != nullptr) {
+                            (void)application->post(
+                                &App::drain_task, this);
+                        }
+                        wait_ms = std::min<std::int64_t>(wait_ms, 50);
+                    } else {
+                        wait_ms = std::min<std::int64_t>(
+                            wait_ms, remaining + 10);
                     }
                 }
                 std::unique_lock lock(timer_pump_mutex_);
@@ -11909,11 +12106,50 @@ private:
         return title;
     }
 
+    // The live snapshot (streaming thinking text + streaming answer) is what
+    // the conversation view measures and draws. Rebuilding it on every chunk
+    // re-measures the whole streaming text each time; instead refresh it at
+    // most every live_refresh_interval_ms, immediately when the text shrinks
+    // (flush/clear), grows by live_refresh_growth_bytes, or on the first text
+    // of a turn. A deferred refresh schedules one wake-up through the timer
+    // pump so the tail of a burst still lands on screen.
+    static constexpr std::int64_t live_refresh_interval_ms = 100;
+    static constexpr std::size_t live_refresh_growth_bytes = 4096;
+
     void refresh_live_conversation_entries() {
-        live_conversation_entries_.clear();
         if (!busy_) {
+            live_conversation_entries_.clear();
+            live_refresh_ready_ = false;
+            live_refresh_due_unix_ms_.store(0,
+                                            std::memory_order_relaxed);
             return;
         }
+        const std::size_t bytes =
+            turn_process_log_.size() + live_assistant_.size();
+        if (live_refresh_ready_ && bytes == live_refresh_bytes_ &&
+            live_assistant_generation_ == live_refresh_generation_) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        const bool first_text = live_refresh_bytes_ == 0 && bytes > 0;
+        const bool shrank = bytes < live_refresh_bytes_;
+        const bool enough_growth =
+            bytes >= live_refresh_bytes_ + live_refresh_growth_bytes;
+        const bool interval_elapsed =
+            !live_refresh_ready_ ||
+            now - live_refresh_at_ >=
+                std::chrono::milliseconds(live_refresh_interval_ms);
+        if (!first_text && !shrank && !enough_growth &&
+            !interval_elapsed) {
+            if (live_refresh_due_unix_ms_.load(
+                    std::memory_order_relaxed) == 0) {
+                live_refresh_due_unix_ms_.store(
+                    main_now_unix_ms() + live_refresh_interval_ms,
+                    std::memory_order_relaxed);
+            }
+            return;
+        }
+        live_conversation_entries_.clear();
         const std::string process_text =
             process_text_for_entry(turn_process_log_);
         if (!process_text.empty()) {
@@ -11932,6 +12168,12 @@ private:
             entry.text = live_assistant_;
             live_conversation_entries_.push_back(std::move(entry));
         }
+        live_refresh_ready_ = true;
+        live_refresh_bytes_ = bytes;
+        live_refresh_generation_ = live_assistant_generation_;
+        live_refresh_at_ = now;
+        live_refresh_due_unix_ms_.store(0,
+                                        std::memory_order_relaxed);
     }
 
     void flush_turn_process() {
@@ -15756,6 +15998,8 @@ private:
                     break;
                 case jing::AgentEventKind::assistant_delta:
                     append_live_text(live_assistant_, event.text, 32000);
+                    // The live answer rolls at its 32000-byte cap, so its size alone cannot tell a new chunk arrived.
+                    ++live_assistant_generation_;
                     if (conversation_follow_live_) {
                         conversation_scroll_to_bottom_ = true;
                     }
@@ -16382,6 +16626,12 @@ private:
     SettingsTab settings_tab_ = SettingsTab::account;
     std::vector<Entry> live_conversation_entries_;
     std::string live_assistant_;
+    std::uint64_t live_assistant_generation_ = 0;
+    std::uint64_t live_refresh_generation_ = 0;
+    std::size_t live_refresh_bytes_ = 0;
+    std::chrono::steady_clock::time_point live_refresh_at_{};
+    bool live_refresh_ready_ = false;
+    std::atomic<std::int64_t> live_refresh_due_unix_ms_{0};
     std::string last_assistant_reply_;
     std::string turn_process_log_;
     std::vector<std::string> turn_process_labels_;

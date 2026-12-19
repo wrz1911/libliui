@@ -42,6 +42,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_scroll.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.scroll PROPERTIES TIMEOUT 30)
+    add_test(NAME jing.process_fold
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_process_fold.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.process_fold PROPERTIES TIMEOUT 60)
     add_test(NAME jing.session_delete
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_session_delete.py
