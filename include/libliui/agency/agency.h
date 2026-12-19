@@ -469,6 +469,44 @@ libliui_agency_server_decide_authorization(
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_server_disconnect_all(libliui_agency_server *server);
 
+typedef enum libliui_agency_client_state {
+    LIBLIUI_AGENCY_CLIENT_STATE_PENDING = 1,
+    LIBLIUI_AGENCY_CLIENT_STATE_ACTIVE = 2
+} libliui_agency_client_state;
+
+/* A connected client snapshot. PENDING has not passed hello authorization;
+ * ACTIVE has a Session (profile/capabilities are filled after hello). */
+typedef struct libliui_agency_client_info {
+    uint32_t struct_size;
+    uint64_t client_id;
+    libliui_agency_peer peer;
+    uint32_t state;
+    char profile[8];
+    uint32_t capabilities;
+} libliui_agency_client_info;
+
+/*
+ * Returns a snapshot of currently connected clients (pending or active).
+ * The returned array is allocated by the library and must be released with
+ * libliui_agency_client_info_array_destroy(). Safe to call while the server is
+ * driven by poll() or serve(); the snapshot updates on the server thread.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_server_list_clients(
+    libliui_agency_server *server,
+    libliui_agency_client_info **out_clients, uint32_t *out_count);
+LIBLIUI_AGENCY_API void
+libliui_agency_client_info_array_destroy(
+    libliui_agency_client_info *clients);
+/*
+ * Request that one connected client be closed at the next poll/serve step.
+ * Returns INVALID_STATE if the client id is no longer listed. Thread-safe and
+ * wakes a blocked serve().
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_server_disconnect_client(libliui_agency_server *server,
+                                        uint64_t client_id);
+
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_server_create(libliui_agency_world *world,
                              const libliui_agency_server_desc *desc,

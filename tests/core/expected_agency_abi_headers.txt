@@ -16,6 +16,9 @@ header libliui/agency/agency.h
     LIBLIUI_AGENCY_CAPABILITY_COMMAND = 8
     LIBLIUI_AGENCY_CAPABILITY_TIME = 16
     LIBLIUI_AGENCY_CAPABILITY_RENDER = 32
+  enum libliui_agency_client_state underlying=unsigned int size=4 align=4
+    LIBLIUI_AGENCY_CLIENT_STATE_PENDING = 1
+    LIBLIUI_AGENCY_CLIENT_STATE_ACTIVE = 2
   enum libliui_agency_mode underlying=unsigned int size=4 align=4
     LIBLIUI_AGENCY_MODE_HEADLESS = 1
     LIBLIUI_AGENCY_MODE_LIVE = 2
@@ -43,6 +46,13 @@ header libliui/agency/agency.h
     field profile : char[8] @byte=28
     field requested_capabilities : uint32_t @byte=36
     field offered_capabilities : uint32_t @byte=40
+  struct libliui_agency_client_info size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field client_id : uint64_t @byte=8
+    field peer : libliui_agency_peer @byte=16
+    field state : uint32_t @byte=28
+    field profile : char[8] @byte=32
+    field capabilities : uint32_t @byte=40
   struct libliui_agency_command_desc size=40 align=8
     field struct_size : uint32_t @byte=0
     field name : const char * @byte=8
@@ -99,6 +109,8 @@ header libliui/agency/agency.h
   typedef libliui_agency_authorization_decision = enum libliui_agency_authorization_decision
   typedef libliui_agency_authorize_fn = libliui_result (*)(void *, const libliui_agency_peer *, const libliui_agency_grant *)
   typedef libliui_agency_capability = enum libliui_agency_capability
+  typedef libliui_agency_client_info = struct libliui_agency_client_info
+  typedef libliui_agency_client_state = enum libliui_agency_client_state
   typedef libliui_agency_command_desc = struct libliui_agency_command_desc
   typedef libliui_agency_command_fn = libliui_result (*)(void *, const char *, const char *)
   typedef libliui_agency_command_result_fn = libliui_result (*)(void *, const char *, const char *, char **)
@@ -120,10 +132,13 @@ header libliui/agency/agency.h
   typedef libliui_agency_world = struct libliui_agency_world
   typedef libliui_agency_world_desc = struct libliui_agency_world_desc
   function libliui_agency_authorization_destroy : void (libliui_agency_authorization *)
+  function libliui_agency_client_info_array_destroy : void (libliui_agency_client_info *)
   function libliui_agency_server_create : libliui_result (libliui_agency_world *, const libliui_agency_server_desc *, libliui_agency_server **)
   function libliui_agency_server_decide_authorization : libliui_result (libliui_agency_server *, uint64_t, libliui_agency_authorization_decision, uint32_t)
   function libliui_agency_server_destroy : void (libliui_agency_server *)
   function libliui_agency_server_disconnect_all : libliui_result (libliui_agency_server *)
+  function libliui_agency_server_disconnect_client : libliui_result (libliui_agency_server *, uint64_t)
+  function libliui_agency_server_list_clients : libliui_result (libliui_agency_server *, libliui_agency_client_info **, uint32_t *)
   function libliui_agency_server_next_authorization : libliui_result (libliui_agency_server *, libliui_agency_authorization **)
   function libliui_agency_server_poll : libliui_result (libliui_agency_server *, int)
   function libliui_agency_server_serve : libliui_result (libliui_agency_server *)

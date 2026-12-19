@@ -3341,5 +3341,7 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
 - 再关闭开关时，已建立的 Agent 连接应被服务器断开（`disconnect_all`）；
 - 设置面板节点标记为 host-only：Agent 的 `observe.snapshot` 不包含审批开关
   与说明文字，AT-SPI 仍能操作开关；
+- 设置面板显示当前连接（PID/profile/能力）；点击“断开”只断开该连接，
+  再关闭总开关会断开第二个连接；
 - 底层 `core.agency_world` 断言 host-only 节点在宿主快照中可见、Agent 快照
   被过滤、Agent `act` 被拒绝。

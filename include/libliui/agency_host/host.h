@@ -82,6 +82,14 @@ libliui_agency_host_decide_authorization(
 /* Forward to libliui_agency_server_disconnect_all() for the owned server. */
 LIBLIUI_AGENCY_HOST_API libliui_result
 libliui_agency_host_disconnect_all(libliui_agency_host *host);
+/* Forward the client snapshot/disconnect operations to the owned server. */
+LIBLIUI_AGENCY_HOST_API libliui_result
+libliui_agency_host_list_clients(
+    libliui_agency_host *host, libliui_agency_client_info **out_clients,
+    uint32_t *out_count);
+LIBLIUI_AGENCY_HOST_API libliui_result
+libliui_agency_host_disconnect_client(libliui_agency_host *host,
+                                      uint64_t client_id);
 
 #ifdef __cplusplus
 }

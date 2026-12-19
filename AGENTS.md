@@ -805,4 +805,5 @@
   不要把 `server_desc.authorize` 的连接级预授权说成完整运行期用户授权；
   当前授权层次见 `docs/AGENCY-PROTOCOL.md` §4.1。审批面板用 `HOST_ONLY`
   标记：Agent 的 snapshot/describe/act/event 过滤，AT-SPI 仍可见（B-561）；
-  拥有 `input` 的 Agent 仍可能按坐标点击，这是当前已知边界。
+  拥有 `input` 的 Agent 仍可能按坐标点击，这是当前已知边界。Notepad 设置
+  面板可列 pending/active 连接并逐个断开（B-562）。

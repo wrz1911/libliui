@@ -8,9 +8,12 @@
 #include <atomic>
 #include <exception>
 #include <iostream>
+#include <algorithm>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <new>
 #include <string>
 #include <string_view>
@@ -609,6 +612,10 @@ struct libliui_agency_server {
     std::map<std::uint64_t, PendingAuthorization> authorizations;
     std::map<std::uint64_t, PendingAuthorizationDecision>
         authorization_decisions;
+    std::mutex client_info_mutex;
+    std::vector<libliui_agency_client_info> client_infos;
+    std::mutex disconnect_mutex;
+    std::set<std::uint64_t> disconnect_requests;
     std::vector<libliui_agency_server_client> clients;
 };
 
@@ -630,6 +637,40 @@ namespace {
             libliui_agency_session_destroy(client.session);
             client.session = nullptr;
         }
+    }
+
+    void refresh_client_infos(libliui_agency_server *server) {
+        std::vector<libliui_agency_client_info> next;
+        next.reserve(server->clients.size());
+        for (const libliui_agency_server_client &client : server->clients) {
+            libliui_agency_client_info info{};
+            info.struct_size =
+                static_cast<std::uint32_t>(sizeof(info));
+            info.client_id = client.id;
+            info.peer = client.peer;
+            info.peer.struct_size =
+                static_cast<std::uint32_t>(sizeof(info.peer));
+            info.state =
+                client.session != nullptr
+                    ? LIBLIUI_AGENCY_CLIENT_STATE_ACTIVE
+                    : LIBLIUI_AGENCY_CLIENT_STATE_PENDING;
+            std::string profile;
+            if (client.session != nullptr) {
+                profile = client.session->protocol.profile();
+                info.capabilities =
+                    client.session->protocol.capabilities();
+            } else {
+                profile = client.pending_profile;
+                info.capabilities =
+                    client.pending_requested_capabilities;
+            }
+            std::memset(info.profile, 0, sizeof(info.profile));
+            std::strncpy(info.profile, profile.c_str(),
+                         sizeof(info.profile) - 1);
+            next.push_back(info);
+        }
+        std::lock_guard lock(server->client_info_mutex);
+        server->client_infos = std::move(next);
     }
 
     bool flush_server_client(libliui_agency_server_client &client) {
@@ -971,6 +1012,22 @@ namespace {
             server->authorizations.clear();
             server->authorization_decisions.clear();
         }
+        std::set<std::uint64_t> disconnect_requests;
+        {
+            std::lock_guard lock(server->disconnect_mutex);
+            disconnect_requests.swap(server->disconnect_requests);
+        }
+        if (!disconnect_requests.empty()) {
+            for (std::size_t i = 0; i < clients.size();) {
+                if (disconnect_requests.contains(clients[i].id)) {
+                    close_server_client(server, clients[i]);
+                    clients.erase(clients.begin() +
+                                  static_cast<std::ptrdiff_t>(i));
+                } else {
+                    ++i;
+                }
+            }
+        }
         const std::size_t old_client_count = clients.size();
 
         const auto process_line = [&](libliui_agency_server_client &client,
@@ -1169,6 +1226,11 @@ namespace {
                     libliui_agency_server_client client;
                     client.fd = fd;
                     client.id = client_id;
+                    client.peer.struct_size =
+                        static_cast<std::uint32_t>(
+                            sizeof(client.peer));
+                    client.peer.uid = credentials.uid;
+                    client.peer.pid = credentials.pid;
                     client.session = session;
                     clients.push_back(std::move(client));
                 } catch (...) {
@@ -1249,6 +1311,7 @@ namespace {
                 ++i;
             }
         }
+        refresh_client_infos(server);
         return LIBLIUI_RESULT_OK;
     }
 } // namespace
@@ -2558,6 +2621,66 @@ libliui_result libliui_agency_server_disconnect_all(
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     server->disconnect_all_requested.store(true);
+    if (server->wake_fd >= 0) {
+        wake_server(server->wake_fd);
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result libliui_agency_server_list_clients(
+    libliui_agency_server *server, libliui_agency_client_info **out_clients,
+    uint32_t *out_count) {
+    if (server == nullptr || out_clients == nullptr ||
+        out_count == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_clients = nullptr;
+    *out_count = 0;
+    std::lock_guard lock(server->client_info_mutex);
+    if (server->client_infos.empty()) {
+        return LIBLIUI_RESULT_OK;
+    }
+    const std::size_t count = server->client_infos.size();
+    if (count > std::numeric_limits<std::uint32_t>::max()) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+    auto *array = static_cast<libliui_agency_client_info *>(
+        std::malloc(count * sizeof(libliui_agency_client_info)));
+    if (array == nullptr) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    std::memcpy(array, server->client_infos.data(),
+                count * sizeof(libliui_agency_client_info));
+    *out_clients = array;
+    *out_count = static_cast<std::uint32_t>(count);
+    return LIBLIUI_RESULT_OK;
+}
+
+void libliui_agency_client_info_array_destroy(
+    libliui_agency_client_info *clients) {
+    std::free(clients);
+}
+
+libliui_result libliui_agency_server_disconnect_client(
+    libliui_agency_server *server, uint64_t client_id) {
+    if (server == nullptr || client_id == 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    {
+        std::lock_guard lock(server->client_info_mutex);
+        const bool found = std::ranges::any_of(
+            server->client_infos,
+            [client_id](const libliui_agency_client_info &info) {
+                return info.client_id == client_id;
+            });
+        if (!found) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+    }
+    {
+        std::lock_guard lock(server->disconnect_mutex);
+        server->disconnect_requests.insert(client_id);
+    }
     if (server->wake_fd >= 0) {
         wake_server(server->wake_fd);
     }

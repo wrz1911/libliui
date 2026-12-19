@@ -79,6 +79,7 @@ struct NotepadState {
     bool agent_protocol_available = false;
     bool agent_protocol_enabled = false;
     bool settings_panel_open = false;
+    std::vector<libliui_agency_client_info> agent_clients;
     bool shadow_panel_open = false;
     bool shadow_panel_dragging = false;
     float shadow_panel_x = 720.0f;
@@ -481,6 +482,29 @@ std::string count_text(std::string_view text) {
         1;
     return std::to_string(text.size()) + " 字节 · " +
            std::to_string(lines) + " 行";
+}
+
+std::string capability_summary(std::uint32_t capabilities) {
+    static constexpr std::array<std::pair<std::uint32_t, const char *>, 6>
+        names{{
+            {LIBLIUI_AGENCY_CAPABILITY_OBSERVE, "observe"},
+            {LIBLIUI_AGENCY_CAPABILITY_ACT, "act"},
+            {LIBLIUI_AGENCY_CAPABILITY_INPUT, "input"},
+            {LIBLIUI_AGENCY_CAPABILITY_COMMAND, "command"},
+            {LIBLIUI_AGENCY_CAPABILITY_TIME, "time"},
+            {LIBLIUI_AGENCY_CAPABILITY_RENDER, "render"},
+        }};
+    std::string out;
+    for (const auto &[bit, name] : names) {
+        if ((capabilities & bit) == 0) {
+            continue;
+        }
+        if (!out.empty()) {
+            out += "/";
+        }
+        out += name;
+    }
+    return out.empty() ? std::string("-") : out;
 }
 
 } // namespace
@@ -1398,7 +1422,12 @@ int main(int argc, char **argv) {
             }
 
             constexpr float settings_panel_w = 440.0f;
-            constexpr float settings_panel_h = 184.0f;
+            const std::size_t visible_clients = std::min<std::size_t>(
+                state.agent_clients.size(), 4);
+            const float settings_panel_h =
+                visible_clients == 0
+                    ? 200.0f
+                    : 170.0f + 32.0f * static_cast<float>(visible_clients);
             if (state.settings_panel_open) {
                 const float settings_x = std::clamp(
                     w - settings_panel_w - 16.0f, 8.0f,
@@ -1469,6 +1498,56 @@ int main(int argc, char **argv) {
                              24.0f},
                             "关闭后会拒绝新连接，并断开已有 Agent 会话。",
                             caption);
+                        panel.label(
+                            {r.x + 16.0f, r.y + 142.0f, r.w - 32.0f,
+                             20.0f},
+                            "当前 Agent 连接",
+                            caption);
+                        if (visible_clients == 0) {
+                            panel.label(
+                                {r.x + 16.0f, r.y + 168.0f,
+                                 r.w - 32.0f, 24.0f},
+                                "当前没有 Agent 连接",
+                                caption);
+                        }
+                        for (std::size_t i = 0; i < visible_clients; ++i) {
+                            const libliui_agency_client_info &client =
+                                state.agent_clients[i];
+                            const float row_y =
+                                r.y + 168.0f +
+                                32.0f * static_cast<float>(i);
+                            std::string status;
+                            if (client.state ==
+                                LIBLIUI_AGENCY_CLIENT_STATE_PENDING) {
+                                status = "待授权";
+                            } else if (client.profile[0] != 0) {
+                                status = client.profile;
+                            } else {
+                                status = "已连接";
+                            }
+                            const std::string summary =
+                                "PID " +
+                                std::to_string(client.peer.pid) +
+                                " · " + status + " · " +
+                                capability_summary(client.capabilities);
+                            panel.label(
+                                {r.x + 16.0f, row_y, r.w - 96.0f, 24.0f},
+                                summary, caption);
+                            const std::string disconnect_id =
+                                "notepad-agent-disconnect-" +
+                                std::to_string(client.client_id);
+                            if (panel.button(
+                                    panel.id(disconnect_id),
+                                    {r.right() - 72.0f, row_y,
+                                     56.0f, 22.0f},
+                                    "断开", ButtonKind::ghost)) {
+                                if (agency) {
+                                    (void)libliui_agency_host_disconnect_client(
+                                        agency->host, client.client_id);
+                                }
+                                changed = true;
+                            }
+                        }
                         panel.set_accessibility_host_only(false);
                     },
                     true, true);
@@ -1713,6 +1792,23 @@ int main(int argc, char **argv) {
                                           : 0u);
                                 libliui_agency_authorization_destroy(
                                     authorization);
+                            }
+                            if (state.settings_panel_open) {
+                                libliui_agency_client_info *clients = nullptr;
+                                std::uint32_t count = 0;
+                                if (libliui_agency_host_list_clients(
+                                        agency->host, &clients, &count) ==
+                                    LIBLIUI_RESULT_OK) {
+                                    state.agent_clients.clear();
+                                    if (count != 0 && clients != nullptr) {
+                                        state.agent_clients.assign(
+                                            clients, clients + count);
+                                    }
+                                    libliui_agency_client_info_array_destroy(
+                                        clients);
+                                } else {
+                                    state.agent_clients.clear();
+                                }
                             }
                             if (libliui_agency_world_time(current) !=
                                     time_before ||

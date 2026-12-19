@@ -177,3 +177,21 @@ extern "C" libliui_result libliui_agency_host_disconnect_all(
     }
     return libliui_agency_server_disconnect_all(host->server);
 }
+
+extern "C" libliui_result libliui_agency_host_list_clients(
+    libliui_agency_host *host, libliui_agency_client_info **out_clients,
+    uint32_t *out_count) {
+    if (host == nullptr || host->server == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    return libliui_agency_server_list_clients(host->server, out_clients,
+                                              out_count);
+}
+
+extern "C" libliui_result libliui_agency_host_disconnect_client(
+    libliui_agency_host *host, uint64_t client_id) {
+    if (host == nullptr || host->server == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    return libliui_agency_server_disconnect_client(host->server, client_id);
+}

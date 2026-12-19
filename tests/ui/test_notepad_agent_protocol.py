@@ -229,6 +229,54 @@ def main() -> int:
                             file=sys.stderr,
                         )
                         return 1
+                row = wait_for(
+                    app,
+                    lambda node: "PID " in (node.get_name() or "")
+                    and "observe" in (node.get_name() or ""),
+                )
+                if row is None:
+                    print(
+                        "Agent session missing from Notepad settings list",
+                        file=sys.stderr,
+                    )
+                    return 1
+                disconnect = wait_for(
+                    app,
+                    lambda node: (node.get_name() or "") == "断开"
+                    and node.get_role_name() == "button",
+                )
+                if disconnect is None or not disconnect.do_action(0):
+                    print(
+                        "Notepad per-client disconnect action failed",
+                        file=sys.stderr,
+                    )
+                    return 1
+                try:
+                    closed = allowed_sock.recv(1)
+                except socket.timeout:
+                    print(
+                        "individually disconnected Agent session stayed open",
+                        file=sys.stderr,
+                    )
+                    return 1
+                if closed != b"":
+                    print(
+                        f"individually disconnected session did not close cleanly: {closed!r}",
+                        file=sys.stderr,
+                    )
+                    return 1
+            finally:
+                allowed_sock.close()
+
+            second_sock = connect(socket_path, time.monotonic() + 5)
+            try:
+                second = hello(second_sock)
+                if second.get("result", {}).get("capabilities") != ["observe", "act"]:
+                    print(
+                        f"second switch-on hello failed: {second}",
+                        file=sys.stderr,
+                    )
+                    return 1
                 switch = wait_for(
                     app,
                     lambda node: "Agent" in (node.get_description() or "")
@@ -242,7 +290,7 @@ def main() -> int:
                     )
                     return 1
                 try:
-                    closed = allowed_sock.recv(1)
+                    closed = second_sock.recv(1)
                 except socket.timeout:
                     print(
                         "existing Agent session survived switch-off",
@@ -256,7 +304,7 @@ def main() -> int:
                     )
                     return 1
             finally:
-                allowed_sock.close()
+                second_sock.close()
             print("Notepad Agent protocol switch test passed")
             return 0
         finally:

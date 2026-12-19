@@ -27,7 +27,9 @@
   Notepad 已用 `--agent-protocol SOCKET` + 设置面板开关接入该流程（B-559）；
   开关关闭时通过 `disconnect_all` 断开已有 Session（B-560）；审批面板使用
   `LIBLIUI_AGENCY_NODE_HOST_ONLY` 标记，Agent Session 不可见也不可 act，AT-SPI
-  仍可见（B-561）；其余参考应用仍使用开发期静态 grant；
+  仍可见（B-561）；宿主可通过 `libliui_agency_server_list_clients` 查看
+  pending/active 连接，并通过 `disconnect_client` 断开单个连接（B-562）；
+  其余参考应用仍使用开发期静态 grant；
 - AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
   atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到 AT-SPI 投影；
   支持节点/角色/状态/文本/动作映射、AT DoAction -> World action、Value ->
@@ -142,6 +144,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   呈现给宿主；`libliui_agency_server_decide_authorization` 可跨线程提交决定，
   serve/poll 线程唤醒后应用。被允许的 capabilities 只能缩减请求集合；未决
   连接不会进入 World；拒绝会返回 `authorization denied`。Host 暴露同名包装；
+- `libliui_agency_server_list_clients` 返回已连接客户端快照（pending/active、
+  peer、profile、capabilities）；`disconnect_client` 按 client_id 在下次
+  poll/serve 断开单个客户端，`disconnect_all` 断开全部。三者均可跨线程提出；
+  Host 提供对应包装；快照在 server poll 线程更新（B-560/B-562）；
 - `libliui_agency_server_create/serve/stop/destroy`：多客户端 v0；同一 UID 的
   多个客户端各自获得独立 Session，共享同一个 World；`server_desc.grant` 为空
   时沿用开发期全权路径，非空时每个 Session 使用该 Grant；默认最多 8 个客户端
@@ -161,7 +167,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   `-32001 authorization denied`，并调用 `libliui_agency_host_disconnect_all`
   断开已有 Session（B-560）；开启时按 Agent 请求的能力自动批准。设置面板
   节点标记为 host-only（B-561）：AT-SPI 能看到并操作，Agent 的 snapshot /
-  describe / act / event 都过滤它们。`--agency SOCKET` 仍是开发期静态全权
+  describe / act / event 都过滤它们。设置面板还列出当前 pending/active 连接
+  （PID、profile、能力）并提供逐个“断开”，由 `list_clients` /
+  `disconnect_client` 驱动（B-562）。`--agency SOCKET` 仍是开发期静态全权
   路径，两者不能同时使用；
 - 真实宿主接入：Notepad 新增 `--agency SOCKET`，用 `server_poll(0)` 在 UI 线程
   驱动多客户端 server，每帧把 `Ui` 无障碍树同步进 World，World action 通过
