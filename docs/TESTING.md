@@ -2732,5 +2732,8 @@ cmake --build build --target libliui_jing -j 4
 - 2026-12-19 真实隔离景 + 真实 portal + 静态桌面：
   - 首次 OCR：2.354 秒，`ocr_cache_hit=false`，418 字符；
   - 第二次：0.046 秒，`ocr_cache_hit=true`，418 字符；
+- 同一轮复测帧变更（B-519）：首次 `frame_changed=true`、hash
+  `28ac612651200827`；第二次 `frame_changed=false`、hash 一致；真实
+  KWrite `keycombo ctrl+s` 仍落盘 23 字节；
 - 同时复验修复后的真实 KWrite `keycombo ctrl+s` 保存：23 字节内容正确；
 - 人工测试脚本在 `/tmp/jing-keycombo-test/`，不入 CI。

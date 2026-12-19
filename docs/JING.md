@@ -845,6 +845,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   继续回合懒暴露。完整工具表仍按需保留，裁剪只减少请求中的 schema；
 - `desktop_observe` 的 OCR 文本按原始帧内容 hash、尺寸和语言在本进程内
   缓存，命中时跳过 Tesseract，并在响应中返回 `ocr_cache_hit=true`；
+- `observe.desktop` 还返回原始帧 `frame_hash` 与相对上一次成功观察的
+  `frame_changed`，供内部 Agent/外部客户端复用不变画面；
 - 中文/英文全文检索使用 FTS5 `trigram`，短于 3 个字符的查询回退到 LIKE；
 - 检索 API 支持当前会话或指定会话过滤，默认留空时扫描全部会话；
 - SQLite 使用 WAL 和 `synchronous=FULL`；会话切换默认只加载最近 1000 条

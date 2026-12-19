@@ -1719,7 +1719,9 @@ std::string build_system_prompt(const std::string &environment) {
         "capture_ready/input_ready；点击窗口内容用 client_geometry 加逻辑坐标，"
         "物理帧换算用 device_pixel_ratio；文本优先 keycombo/text，中文 "
         "text 用 clipboard 模式（会覆盖用户剪贴板），真正的 IME 组合状态仍"
-        "由目标应用控制。\n\n"
+        "由目标应用控制。desktop_observe 的 frame_changed=false 表示与上次"
+        "观察的画面内容相同，ocr_cache_hit=true 表示 OCR 文本来自缓存；"
+        "这两种情况优先复用已有结果，不要为了确认而重复观察。\n\n"
         "工具清单会按当前任务和授权状态裁剪：桌面窗口/观察/输入工具只在"
         "屏幕和键鼠控制已授权时提供；未授权时使用 desktop_control_status "
         "说明当前状态并请用户打开开关。不要假设未出现在工具清单里的工具"
@@ -4322,6 +4324,8 @@ public:
         {
             std::lock_guard cache_lock(desktop_ocr_cache_mutex_);
             desktop_ocr_cache_.clear();
+            desktop_last_frame_hash_ = 0;
+            desktop_last_frame_hash_generation_ = 0;
         }
         if (desktop_session_ != nullptr) {
             libliui_desktop_session_close(desktop_session_);
@@ -4348,6 +4352,8 @@ public:
         {
             std::lock_guard cache_lock(desktop_ocr_cache_mutex_);
             desktop_ocr_cache_.clear();
+            desktop_last_frame_hash_ = 0;
+            desktop_last_frame_hash_generation_ = 0;
         }
         {
             char *capabilities = nullptr;
@@ -10931,6 +10937,25 @@ private:
         try {
             const std::size_t source_bytes =
                 static_cast<std::size_t>(info.stride) * info.height;
+            const auto frame_hash = [](const std::uint8_t *data,
+                                       std::size_t bytes) {
+                std::uint64_t hash = 14695981039346656037ULL;
+                for (std::size_t index = 0; index < bytes;
+                     index += 8) {
+                    std::uint64_t word = 0;
+                    const std::size_t count =
+                        std::min<std::size_t>(8, bytes - index);
+                    std::memcpy(&word, data + index, count);
+                    hash ^= word;
+                    hash *= 1099511628211ULL;
+                }
+                return hash;
+            };
+            const std::uint64_t content_hash =
+                frame_hash(pixels, source_bytes);
+            char hash_text[17] = {};
+            std::snprintf(hash_text, sizeof(hash_text), "%016llx",
+                          static_cast<unsigned long long>(content_hash));
             constexpr std::size_t inline_limit = 2u << 20;
             struct EncodedHolder {
                 libliui_desktop_encoded_image image{};
@@ -10949,6 +10974,18 @@ private:
             std::string media_kind = "video";
             std::string ocr_text;
             bool ocr_cache_hit = false;
+            bool frame_changed = false;
+            {
+                std::lock_guard cache_lock(
+                    app->desktop_ocr_cache_mutex_);
+                frame_changed =
+                    app->desktop_last_frame_hash_generation_ !=
+                        session_generation ||
+                    app->desktop_last_frame_hash_ != content_hash;
+                app->desktop_last_frame_hash_generation_ =
+                    session_generation;
+                app->desktop_last_frame_hash_ = content_hash;
+            }
             const bool encoded_request = encoding != "bgra8";
             if (encoded_request) {
                 libliui_desktop_encode_options options{};
@@ -10977,22 +11014,6 @@ private:
                 media_kind = "image";
             }
             if (ocr) {
-                const auto frame_hash = [](const std::uint8_t *data,
-                                           std::size_t bytes) {
-                    std::uint64_t hash = 14695981039346656037ULL;
-                    for (std::size_t index = 0; index < bytes;
-                         index += 8) {
-                        std::uint64_t word = 0;
-                        const std::size_t count =
-                            std::min<std::size_t>(8, bytes - index);
-                        std::memcpy(&word, data + index, count);
-                        hash ^= word;
-                        hash *= 1099511628211ULL;
-                    }
-                    return hash;
-                };
-                const std::uint64_t content_hash =
-                    frame_hash(pixels, source_bytes);
                 {
                     std::lock_guard cache_lock(
                         app->desktop_ocr_cache_mutex_);
@@ -11124,6 +11145,8 @@ private:
                 result["ocr_languages"] = ocr_languages;
                 result["ocr_cache_hit"] = ocr_cache_hit;
             }
+            result["frame_hash"] = hash_text;
+            result["frame_changed"] = frame_changed;
             const std::string text = result.dump();
             char *buffer =
                 static_cast<char *>(std::malloc(text.size() + 1));
@@ -13727,6 +13750,8 @@ private:
     std::atomic<std::uint64_t> desktop_session_generation_{0};
     std::mutex desktop_ocr_cache_mutex_;
     std::deque<DesktopOcrCacheEntry> desktop_ocr_cache_;
+    std::uint64_t desktop_last_frame_hash_ = 0;
+    std::uint64_t desktop_last_frame_hash_generation_ = 0;
     std::uint32_t last_desktop_state_ = 0;
     std::atomic<std::uint32_t> desktop_public_state_{
         LIBLIUI_DESKTOP_SESSION_CLOSED};

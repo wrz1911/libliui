@@ -497,7 +497,11 @@ INVALID_ARGUMENT），不是静默断连；`auto` 始终会自动改走 artifact
 没有识别到文字时 `ocr_text` 为空字符串。OCR 结果按会话 generation、
 原始帧内容 hash、原始尺寸和语言缓存（最近 8 条）；命中时响应增加
 `ocr_cache_hit=true`，不会再调用 Tesseract，也不会改变 `ocr_text`/语言的
-语义。缓存只在本进程内有效，桌面会话重启即失效。
+语义。缓存只在本进程内有效，桌面会话重启即失效。每个响应还增加
+`frame_hash`（原始 BGRA 帧内容的 16 位十六进制 hash）和
+`frame_changed`（相对本进程上一次成功 `observe.desktop` 的原始帧内容是否
+变化）；重复观察同一静态画面时第二次 `frame_changed=false`。这两个字段
+只用于本地复用/变更检测，不是持久化 ID。
 
 ### `input.desktop`
 

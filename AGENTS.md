@@ -314,6 +314,9 @@
   OCR 按 session generation + 原始帧内容 hash + 尺寸 + 语言缓存，命中
   `ocr_cache_hit=true`，真实静态画面 2.354s → 0.046s。隐藏工具只在
   任务/继续回合/授权匹配时出现，不能假设未列出工具可用。
+- 帧变更检测（B-519）：`observe.desktop` 返回 `frame_hash` 与
+  `frame_changed`；真实静态画面第二次 `frame_changed=false`；Agent 应在
+  未变化且 OCR 缓存命中时复用结果，不重复观察。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

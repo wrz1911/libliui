@@ -389,6 +389,9 @@
 - 本地优先优化（B-517/B-518）：内部 Agent 工具 schema 按任务/授权裁剪，
   实测普通消息 50→23 个工具，schema 30.9k→14.4k 字符；`observe.desktop`
   的 OCR 结果按原始帧内容 hash 缓存，真实静态画面 2.354s→0.046s；
+- 帧变更检测（B-519）：`observe.desktop` 返回 `frame_hash` /
+  `frame_changed`；真实静态画面重复观察第二次为 false；与 OCR 缓存共用
+  原始帧 hash；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

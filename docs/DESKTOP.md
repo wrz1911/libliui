@@ -314,7 +314,8 @@ implemented=true`。
 返回错误，不会伪造结果。`desktop_observe` 的默认参数针对当前文本
 Agent；未来 DeepSeek 原生多模态 adapter 可以重新把 artifact 变成
 真正的媒体输入。`desktop_observe` 的 OCR 结果还会按原始帧内容 hash、
-尺寸和语言做进程内缓存，命中时返回 `ocr_cache_hit=true`。
+尺寸和语言做进程内缓存，命中时返回 `ocr_cache_hit=true`；响应同时带
+`frame_hash` 和 `frame_changed`，后者相对上一次成功观察的原始帧内容。
 
 ## 4. 模块与构建边界
 

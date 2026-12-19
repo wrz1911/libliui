@@ -584,6 +584,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-516 | 键码映射与 EIS 批处理修复：字母/数字改用显式 QWERTY keycode 表（Linux KEY_A..KEY_Z/KEY_0..KEY_9 非连续偏移）；`desktop.keys` 覆盖多字母/数字；`eis_process_queue` 为同批事件保持严格递增时间戳并在事件间留 2ms | r7 报告唯一失败项是 `keycombo ctrl+s` 返回 accepted 但 KWrite 未保存；真实复测发现 ASCII text 映射也错：`KEY_A + offset` 把 `s` 发成 KEY_B、把文本发成乱码；修复后真实 KWrite `keycombo save test 123` 落盘成功。批量事件时间戳/节奏作为配套硬化；B-513、B-514 |
 | B-517 | 工具 schema 裁剪：`AgentSettings::tool_filter` 允许宿主按工具名过滤；景按当前消息、最近工具名（仅继续回合）、桌面授权状态裁剪桌面/备份/工具创建/进程/文件监控/shell 交互工具；未授权桌面只保留 `desktop_control_status`；系统提示明确隐藏工具不可假设可用 | r7 的 50 个工具声明约 30.9k 字符/次，重复工具 schema 超过历史正文；实测普通消息降到 23 工具/14,351 字符，备份消息 31 工具/19,436 字符，桌面消息在授权组存在时 29 工具/19,186 字符；仅裁剪 schema，不改变工具语义和调用结果；B-448 之后由用户明确放行的性能优化 |
 | B-518 | OCR 缓存：`observe.desktop` 对成功 OCR 结果按桌面会话 generation、原始帧内容 hash、原始尺寸和 `ocr_languages` 做本进程 8 条缓存；会话启动/关闭清空；命中时跳过 Tesseract 并在响应增加 `ocr_cache_hit=true`；不缓存失败结果 | 桌面观察/OCR 是 Agent 高频路径，2–5 秒/帧；真实隔离景验证同一静态画面首次 2.354 秒、第二次 0.046 秒且文本长度一致；缓存不改变 OCR 语义，也不是持久化记忆；B-511、B-517 与 §7.7 的本地优先方向 |
+| B-519 | 帧变更检测：`observe.desktop` 对原始 BGRA 帧计算 64 位内容 hash，返回 `frame_hash` 与相对本进程上一次成功观察的 `frame_changed`；会话启动/关闭重置；OCR 缓存复用同一个 hash | 让内部 Agent 和外部客户端在画面未变时复用已有 OCR/窗口结果，避免重复观察；真实隔离景静态画面验证 `frame_changed=true` 后第二次为 false，hash 一致；这是本地变更检测而非持久化 ID；B-518、§7.7 |
 
 ## 3. 继承自 Lyren
 
