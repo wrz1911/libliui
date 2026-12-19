@@ -99,6 +99,37 @@ CTest：`acceptance.agency_render`。无 Wayland 时普通运行会 SKIP。这�
 见 [`CANVAS-USAGE.md`](CANVAS-USAGE.md)。生成的验收程序保留在临时验收
 目录，没有作为产品示例提交，以免把一次 Agent 运行误当核心 API。
 
+## LLM-native 隔离验收记录（2026-12-19）
+
+在景（Jing）的 RPC 模式下，用 bubblewrap 隔离出一份公开材料切片，验证
+“自然语言 → 程序 → LAP 观察 → 自纠错”的一条真实路径：
+
+- Agent 使用景的本地 Agent；独立状态目录和独立 `/work`，没有 git 历史、
+  `AGENTS.md`、内部源码、测试或内部决策记录。可读材料只有 `llms.txt`、
+  LLM 语言层文档、Canvas/Agency 公开文档、公开头文件、`scripts/lap` 和
+  一个 LAP starter 脚手架；
+- 自然语言任务：在 960×600 窗口中绘制自定义风格界面——三色斜向渐变、
+  带阴影的圆角卡片、标题/两行正文/胶囊标签、由 8×8 像素图做 4×4 重复的
+  图案区、自绘圆角“运行”按钮，并发布 card（role=panel）和 run-button
+  （role=button）语义对象；
+- 结果：Agent 生成 642 行 C++ 程序，构建成功，`lap probe` 成功；真实帧为
+  1440×900 PNG；World 中有 `scene:object:card` 和
+  `scene:object:run-button`；Agent 自己用 PIL 检查了渐变、卡片阴影、
+  图案周期和文字像素；
+- 自纠错：Agent 先遇到 `Text::draw` 返回 `expected<TextLayout>` 的类型不匹配、
+  `frame_resources` 声明顺序和 5 个 designated-initializer 警告，读取编译器
+  错误后修正并重新构建；一次 shell 工具参数错误也自行改正，最终重新运行成功；
+- 明确范围：LAP host、CanvasAgency 和 render provider 接线由 starter 提供，
+  所以本次验证的是“选择词/写场景/发布语义对象 + LAP 观察/自纠错”，不是
+  “从零实现 LAP host”；starter 的 grant 只有 observe/render，Agent 声明了
+  press action，但没有 ACT 授权/action handler，动作链未验证。
+
+本次环境没有挂载仓库目录，也没有读取源码、测试、git 历史或内部文档；景的
+账号令牌在进程启动加载后从沙箱状态目录移除。生成的程序和截图留在临时验收
+目录，不作为产品示例提交。后续若要让验收覆盖“动作 → 状态变化 → 再观察”，
+需要在 starter 中开放 ACT/action handler，或用 `lap call act` 驱动一个真实
+可交互的应用。
+
 ## 当前边界
 
 - 固定验收场景证明公开 API 能组合出复杂场景并读回真实像素；受控
