@@ -137,6 +137,100 @@ def check_sigchld_ignored(daemon: str, directory: str) -> bool:
                 process.wait(timeout=5)
 
 
+def check_shutdown_cleans_sessions(
+    daemon: str, directory: str
+) -> bool:
+    """SIGTERM must stop running session children, even with a live owner."""
+    path = os.path.join(directory, "unixd-shutdown.sock")
+    process = None
+    sock = None
+    child_pid = 0
+    try:
+        process = subprocess.Popen(
+            [daemon, "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        sock = connect_with_retry(path, time.monotonic() + 5)
+        call(sock, {"op": "hello", "protocol": "libliui-unix/0.1"})
+        started = call(
+            sock,
+            {
+                "op": "shell.start",
+                "command": "sleep 60",
+                "timeout_ms": 60000,
+                "stdin": False,
+            },
+        )["result"]
+        job_id = started.get("job_id")
+        if not job_id:
+            print(f"shutdown shell.start failed: {started}",
+                  file=sys.stderr)
+            return False
+        for _ in range(50):
+            polled = call(
+                sock,
+                {
+                    "op": "shell.poll",
+                    "job_id": job_id,
+                    "wait_ms": 100,
+                    "max_events": 1000,
+                },
+            )["result"]
+            child_pid = int(polled.get("pid", 0))
+            if child_pid > 0:
+                break
+        if child_pid <= 0:
+            print("shutdown shell.start reported no pid", file=sys.stderr)
+            return False
+        # Keep sock open so owner-disconnect cleanup cannot hide an
+        # unhandled daemon shutdown.
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            print("unixd did not exit after SIGTERM", file=sys.stderr)
+            return False
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child_pid, 0)
+            except ProcessLookupError:
+                child_pid = 0
+                return True
+            except PermissionError:
+                child_pid = 0
+                return True
+            time.sleep(0.05)
+        print(
+            f"unixd shutdown left session pid {child_pid} running",
+            file=sys.stderr,
+        )
+        return False
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"shutdown regression failed: {error}", file=sys.stderr)
+        return False
+    finally:
+        if sock is not None:
+            sock.close()
+        if process is not None:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+        if child_pid > 0:
+            try:
+                os.kill(child_pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                pass
+
+
 def main() -> int:
     if len(sys.argv) not in (2, 3):
         print(
@@ -682,6 +776,10 @@ def main() -> int:
                     )
                     return 1
             if not check_sigchld_ignored(sys.argv[1], directory):
+                return 1
+            if not check_shutdown_cleans_sessions(
+                sys.argv[1], directory
+            ):
                 return 1
         finally:
             if sock is not None:

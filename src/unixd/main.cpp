@@ -59,6 +59,8 @@ constexpr std::size_t max_session_events = 256;
 constexpr std::size_t max_session_result_bytes = 4u * 1024u * 1024u;
 
 volatile std::sig_atomic_t stop_requested = 0;
+std::atomic<bool> shutting_down{false};
+std::atomic<std::size_t> live_sessions{0};
 
 void on_signal(int) { stop_requested = 1; }
 
@@ -196,6 +198,10 @@ struct ShellSession {
     int owner_fd = -1;
     std::string error;
     nlohmann::json result;
+
+    ~ShellSession() {
+        live_sessions.fetch_sub(1, std::memory_order_relaxed);
+    }
 };
 
 std::mutex sessions_mutex;
@@ -480,6 +486,10 @@ std::string run_result_json(libliui_unix_run_result &result) {
 }
 
 bool handle_session_start(int fd, const nlohmann::json &request) {
+    if (shutting_down.load()) {
+        return send_error(fd, "service is shutting down",
+                          LIBLIUI_RESULT_INVALID_STATE);
+    }
     if (!request.contains("command") ||
         !request["command"].is_string()) {
         return send_error(fd, "shell.start requires a string command",
@@ -532,6 +542,7 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
     }
     const bool open_stdin = !tty && request.value("stdin", true);
     auto session = std::make_shared<ShellSession>();
+    live_sessions.fetch_add(1, std::memory_order_relaxed);
     session->owner_fd = fd;
     int stdin_read = -1;
     int pty_master = -1;
@@ -563,10 +574,26 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
         session->input_fd = pipe_fds[1];
     }
     std::string id;
+    bool rejected_shutdown = false;
     {
         std::lock_guard lock(sessions_mutex);
-        id = "session-" + std::to_string(next_session_id++);
-        sessions[id] = session;
+        if (shutting_down.load()) {
+            rejected_shutdown = true;
+        } else {
+            id = "session-" + std::to_string(next_session_id++);
+            sessions[id] = session;
+        }
+    }
+    if (rejected_shutdown) {
+        if (session->input_fd >= 0) {
+            (void)::close(session->input_fd);
+            session->input_fd = -1;
+        }
+        if (stdin_read >= 0) {
+            (void)::close(stdin_read);
+        }
+        return send_error(fd, "service is shutting down",
+                          LIBLIUI_RESULT_INVALID_STATE);
     }
     if (tty) {
         std::thread([session, command, timeout_ms, pty_master,
@@ -863,6 +890,38 @@ void stop_sessions_owned_by(int fd) {
             session->stop = true;
         }
         session->cv.notify_all();
+    }
+}
+
+void shutdown_all_sessions() {
+    std::vector<std::shared_ptr<ShellSession>> sessions_to_stop;
+    {
+        std::lock_guard lock(sessions_mutex);
+        shutting_down.store(true);
+        sessions_to_stop.reserve(sessions.size());
+        for (const auto &[id, session] : sessions) {
+            (void)id;
+            if (session != nullptr) {
+                sessions_to_stop.push_back(session);
+            }
+        }
+        sessions.clear();
+    }
+    for (const auto &session : sessions_to_stop) {
+        {
+            std::lock_guard lock(session->mutex);
+            session->stop = true;
+        }
+        session->cv.notify_all();
+    }
+    sessions_to_stop.clear();
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (live_sessions.load(std::memory_order_relaxed) == 0) {
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
 }
 
@@ -1726,6 +1785,7 @@ int main(int argc, char **argv) {
         }
     }
     (void)::close(listen_fd);
+    shutdown_all_sessions();
     (void)::unlink(socket_path.c_str());
     return 0;
 }

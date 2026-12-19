@@ -780,6 +780,8 @@
   结果携带 `error` 时返回工具错误，不再把缺失 result 当作 `exit_code=-1`；
 - unixd session 连接生命周期（B-618）：owner 连接断开时停止并移除该
   session，防止孤儿命令；其他连接仍可控制活动 session；
+- unixd 服务退出停止会话（B-619）：关闭 listener 后停止所有 session 并
+  等待 worker 结束；SIGTERM 不会留下运行中的 shell 子进程；
 - 可选 `libliui_jing`（景）：libliui 当前持续维护、可验证的真实应用段与落地
   窗口；原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、

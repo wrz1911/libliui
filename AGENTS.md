@@ -169,6 +169,10 @@
   `shell.start` 的 owner fd；owner 连接断开时服务端停止并移除它的 session，
   子进程不成为孤儿。其他连接仍可输入/信号/轮询，避免破坏景的多连接控制；
   `unixd.protocol` 用独立连接启动 sleep、断开后检查 pid 消失。
+- unixd 服务退出停止会话（B-619）：SIGTERM/SIGINT 后关闭 listener，停止
+  所有 session 并等待活动 worker/session 结束；用 `live_sessions` 计数覆盖
+  已被 owner 清理移除但 worker 仍在的会话。`unixd.protocol` 保留 owner
+  连接时 SIGTERM daemon，确认 sleep 子进程不成为孤儿。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

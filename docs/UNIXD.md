@@ -116,6 +116,10 @@ session 属于发起 `shell.start` 的那条 UDS 连接：该连接断开时，�
 其他连接仍可按 `job_id` 使用 `shell.poll`/`shell.input`/`shell.signal`/
 `shell.stop`；景用独立控制连接输入和发送信号依赖这一点。
 
+unixd 收到 `SIGTERM`/`SIGINT` 退出时也会停止所有 session，并等待会话线程
+结束（最多 3 秒）；因此服务重启或 systemd 停止不会把运行中的 shell 命令组
+留成孤儿。
+
 `file.open` 的 `flags` 与 `libliui_unix_file_open_flags` 相同（READ=1、
 WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`file.read`
 按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64
@@ -308,6 +312,7 @@ PTY master 的创建即非阻塞和 `ptsname_r` 的可重入选择依据
 - 以 `SIGCHLD` ignored 启动的 unixd 中，PTY `shell.start` 终止并返回
   `shell wait failed`；
 - 发起 session 的连接断开后，该 session 的进程被停止且无法再被 poll；
+- SIGTERM 停止 unixd 时，运行中的 session 子进程必须随服务一起退出；
 - 流式客户端取消与静默命令的进程组终止；
 - shell 真实输出、退出码、超时与逐段 stdout/stderr；
 - `SIGCHLD` 被忽略时 shell/PTY 返回等待失败，而不是假成功；

@@ -3965,3 +3965,18 @@ ctest --test-dir build -R '^unixd\.protocol$' --output-on-failure
 - 5 秒内该 pid 必须消失，且主连接仍能继续 `environment` 请求；
 - 修复前该用例输出 `disconnected session owner left pid ... running`；
 - 其他连接对活跃 session 的 input/signal/poll 行为保持通过。
+
+
+## 186. unixd 退出停止会话（B-619，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.protocol$' --output-on-failure
+```
+
+- 测试用独立 daemon 启动 `sleep 60` session，取得 pid 后保持 owner 连接
+  打开，随后向 daemon 发送 SIGTERM 并等待退出；
+- 退出后 5 秒内该 pid 必须消失；保持 owner 连接是为了避免 owner 断开清理
+  掩盖服务退出路径；
+- 修复前手动复现 unixd 退出后 `sleep 60` 子进程仍存活；
+- 服务退出还会阻塞新 session 创建并等待 worker 收尾；owner 断开与其他
+  shutdown 竞态由 live_sessions 计数覆盖。
