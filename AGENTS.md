@@ -799,6 +799,7 @@
   清单只做源码接线检查，不能替代它。景的 render 用请求触发刷新，首次无缓存
   时返回可重试就绪错误（B-556）。
 - hello 级运行期 Grant（B-558）：`AUTHORIZE_AT_HELLO` + `next_authorization`/
-  `decide_authorization`（Host 有包装）；pending 连接不建 Session；审批 UI 和
-  参考应用接线仍未做，不要把 `server_desc.authorize` 的连接级预授权说成完整
-  运行期用户授权。
+  `decide_authorization`（Host 有包装）；pending 连接不建 Session；Notepad 的
+  `--agent-protocol SOCKET` + 设置“允许 Agent 协议接入”开关是最小真实入口
+  （B-559）。不要把 `server_desc.authorize` 的连接级预授权说成完整运行期用户
+  授权；开关目前只影响新连接，已有 Session 不撤销。

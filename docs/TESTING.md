@@ -3323,4 +3323,19 @@ ctest --test-dir build -R '^agency\.authorize_hello$' --output-on-failure
   - deny 返回 `-32001 authorization denied`；
   - pending 连接在决定前不会创建 Session；
 - 该测试走公共 C ABI：`next_authorization` / `decide_authorization` /
-  `authorization_destroy`；参考应用的审批 UI 尚未接线。
+  `authorization_destroy`；Notepad 的真实设置开关验收见 §142。
+
+## 142. Notepad 运行期 Agent 开关（B-559，2026-12-19）
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^ui_agency\.notepad_agent_protocol$' --output-on-failure
+```
+
+- `--agent-protocol SOCKET` 创建带 `AUTHORIZE_AT_HELLO` 的运行期 server；
+  `--agency SOCKET` 保持开发期静态授权，两者不能组合；
+- 通过真实 AT-SPI 点击“查看”→“设置...”，再点击“允许 Agent 协议接入”
+  开关；
+- 开关关闭时 hello 返回 `-32001 authorization denied`；开启后返回请求的
+  observe/act capability；
+- 当前开关只影响新连接；关闭时已有 Session 不会被断开。

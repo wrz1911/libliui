@@ -287,6 +287,12 @@ add_test(NAME ui_agency.notepad_atspi
         $<TARGET_FILE:libliui_notepad_demo>)
 set_tests_properties(ui_agency.notepad_atspi PROPERTIES TIMEOUT 30)
 
+add_test(NAME ui_agency.notepad_agent_protocol
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_notepad_agent_protocol.py
+        $<TARGET_FILE:libliui_notepad_demo>)
+set_tests_properties(ui_agency.notepad_agent_protocol PROPERTIES TIMEOUT 30)
+
 add_test(NAME ui_agency.preview_atspi
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/test_preview_atspi.py

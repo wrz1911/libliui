@@ -24,7 +24,8 @@
   宿主用 `libliui_agency_server_decide_authorization` 允许/拒绝/缩减能力；
   `libliui_agency_host_next_authorization` / `decide_authorization` 是对应
   Host 包装。`agency.authorize_hello` 覆盖 poll 与 serve 两种驱动；
-  用户可见的审批 UI 与参考应用接线尚未实现，参考应用仍使用开发期静态 grant；
+  Notepad 已用 `--agent-protocol SOCKET` + 设置面板开关接入该流程（B-559）；
+  其余参考应用仍使用开发期静态 grant；
 - AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
   atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到 AT-SPI 投影；
   支持节点/角色/状态/文本/动作映射、AT DoAction -> World action、Value ->
@@ -152,6 +153,12 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   role=layer、变换后的 bounds 和 value JSON（alpha/blur/blend/flags，未显式给出
   时）；Path 自动使用精确路径 bounds，Image 自动使用显式放置 bounds 或内在
   宽高；text/layer/path/image 最多设置一个；
+- Notepad 运行期 Agent 通道：`--agent-protocol SOCKET` 使用
+  `AUTHORIZE_AT_HELLO` 创建多客户端 server；设置面板提供“允许 Agent 协议
+  接入”开关（B-559）。开关关闭时 pending hello 自动返回
+  `-32001 authorization denied`；开启时按 Agent 请求的能力自动批准。开关
+  只影响新连接，已有 Session 不会因关闭而断开；`--agency SOCKET` 仍是开发期
+  静态全权路径，两者不能同时使用；
 - 真实宿主接入：Notepad 新增 `--agency SOCKET`，用 `server_poll(0)` 在 UI 线程
   驱动多客户端 server，每帧把 `Ui` 无障碍树同步进 World，World action 通过
   `libliui_ui_agency_dispatch_action_args` 回到 `Ui::request_activate` /
@@ -244,7 +251,8 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 - 开发实例：开发者拥有此世界，可以直接建立完整 Session。
 - 运行实例：由使用者授权后建立 Session；授权是 Session 建立时的行为，
   不是每个动作前的审批弹窗。新底层入口可在 `session.hello` 解析后把具体
-  profile/capability 请求交给宿主（见实现状态），但还需应用自己的审批 UI。
+  profile/capability 请求交给宿主（见实现状态）；Notepad 的
+  `--agent-protocol` 使用设置面板开关作为最小运行期入口。
 - 授权不通过协议内的“隐私问卷”完成，而由宿主（应用、操作系统或用户显式
   开关）决定。协议只携带结果：`capabilities`。
 - 公共 C ABI 用 `libliui_agency_grant` 在 Session 创建时给出 `profiles` 与
