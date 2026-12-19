@@ -352,6 +352,8 @@
 - 桌面运行期真值（B-499）：数据面 readiness API 与景 status 的
   `data_plane`/`capture_ready`/`input_ready`/`capabilities` 已实时化；
   能力报告 capture/input implemented 翻为 true，DMA 保持 false；
+- P2 触摸（B-500）：`libliui_desktop_session_touch` 与
+  `input.desktop` touch down/move/up/cancel 已接入；真实 EIS 验收仍待；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

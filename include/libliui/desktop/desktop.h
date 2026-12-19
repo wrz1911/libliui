@@ -47,6 +47,13 @@ typedef enum libliui_desktop_frame_format {
     LIBLIUI_DESKTOP_FRAME_BGRA8 = 1u
 } libliui_desktop_frame_format;
 
+typedef enum libliui_desktop_touch_phase {
+    LIBLIUI_DESKTOP_TOUCH_DOWN = 0,
+    LIBLIUI_DESKTOP_TOUCH_MOVE = 1,
+    LIBLIUI_DESKTOP_TOUCH_UP = 2,
+    LIBLIUI_DESKTOP_TOUCH_CANCEL = 3
+} libliui_desktop_touch_phase;
+
 typedef struct libliui_desktop_frame_info {
     uint32_t struct_size; /* sizeof(libliui_desktop_frame_info) */
     uint64_t seq;
@@ -170,6 +177,11 @@ libliui_desktop_session_pointer_scroll(libliui_desktop_session *session,
 LIBLIUI_DESKTOP_API libliui_result
 libliui_desktop_session_keycode(libliui_desktop_session *session,
                                 uint32_t keycode, int pressed);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_touch(libliui_desktop_session *session,
+                              uint32_t id, double x, double y,
+                              uint32_t phase);
 
 /*
  * Probe backend capabilities without opening a portal session or showing a

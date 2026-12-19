@@ -53,6 +53,7 @@ enum class DesktopInputKind {
     scroll,
     scroll_stop,
     keycode,
+    touch,
 };
 
 struct DesktopInputEvent {
@@ -62,6 +63,12 @@ struct DesktopInputEvent {
     double y = 0.0;
     std::uint32_t code = 0;
     bool pressed = false;
+    std::uint32_t touch_phase = 0;
+};
+
+struct DesktopTouch {
+    ei_touch *touch = nullptr;
+    ei_device *device = nullptr;
 };
 
 struct libliui_desktop_session {
@@ -114,6 +121,8 @@ struct libliui_desktop_session {
     std::vector<ei_device *> button_devices;
     std::vector<ei_device *> keyboard_devices;
     std::vector<ei_device *> scroll_devices;
+    std::vector<ei_device *> touch_devices;
+    std::unordered_map<std::uint32_t, DesktopTouch> touches;
     std::unordered_set<ei_device *> ready_devices;
     std::unordered_map<ei_device *, std::uint32_t> emulating_sequence;
     std::string input_error;
@@ -1401,8 +1410,18 @@ void remove_eis_device(libliui_desktop_session *session,
                        &session->pointer_absolute_devices,
                        &session->button_devices,
                        &session->keyboard_devices,
-                       &session->scroll_devices}) {
+                       &session->scroll_devices,
+                       &session->touch_devices}) {
         std::erase(*list, device);
+    }
+    for (auto it = session->touches.begin();
+         it != session->touches.end();) {
+        if (it->second.device == device) {
+            ei_touch_unref(it->second.touch);
+            it = session->touches.erase(it);
+        } else {
+            ++it;
+        }
     }
     session->ready_devices.erase(device);
     session->emulating_sequence.erase(device);
@@ -1470,6 +1489,9 @@ void eis_handle_event(libliui_desktop_session *session,
         if (ei_device_has_capability(device, EI_DEVICE_CAP_SCROLL)) {
             session->scroll_devices.push_back(device);
         }
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_TOUCH)) {
+            session->touch_devices.push_back(device);
+        }
         return;
     }
     if (type == EI_EVENT_DEVICE_RESUMED) {
@@ -1491,6 +1513,15 @@ void eis_handle_event(libliui_desktop_session *session,
         ei_device *device = ei_event_get_device(event);
         if (device != nullptr) {
             session->ready_devices.erase(device);
+            for (auto it = session->touches.begin();
+                 it != session->touches.end();) {
+                if (it->second.device == device) {
+                    ei_touch_unref(it->second.touch);
+                    it = session->touches.erase(it);
+                } else {
+                    ++it;
+                }
+            }
             ei_device_stop_emulating(device);
             update_eis_ready_bits(session);
         }
@@ -1558,6 +1589,45 @@ void eis_process_queue(libliui_desktop_session *session) {
             if (device != nullptr) {
                 ei_device_keyboard_key(
                     device, event.code, event.pressed);
+            }
+            break;
+        case DesktopInputKind::touch:
+            device = first_ready_device(
+                session, session->touch_devices);
+            if (device == nullptr) {
+                break;
+            }
+            if (event.touch_phase ==
+                LIBLIUI_DESKTOP_TOUCH_DOWN) {
+                if (session->touches.contains(event.code)) {
+                    break;
+                }
+                ei_touch *touch = ei_device_touch_new(device);
+                if (touch == nullptr) {
+                    break;
+                }
+                ei_touch_down(touch, event.x, event.y);
+                session->touches[event.code] = {touch, device};
+            } else {
+                const auto it = session->touches.find(event.code);
+                if (it == session->touches.end()) {
+                    break;
+                }
+                if (event.touch_phase ==
+                    LIBLIUI_DESKTOP_TOUCH_MOVE) {
+                    ei_touch_motion(it->second.touch, event.x,
+                                    event.y);
+                } else {
+                    if (event.touch_phase ==
+                        LIBLIUI_DESKTOP_TOUCH_CANCEL) {
+                        ei_touch_cancel(it->second.touch);
+                    } else {
+                        ei_touch_up(it->second.touch);
+                    }
+                    ei_touch_unref(it->second.touch);
+                    device = it->second.device;
+                    session->touches.erase(event.code);
+                }
             }
             break;
         }
@@ -1653,6 +1723,11 @@ void stop_eis_input(libliui_desktop_session *session) {
     session->button_devices.clear();
     session->keyboard_devices.clear();
     session->scroll_devices.clear();
+    session->touch_devices.clear();
+    for (auto &entry : session->touches) {
+        ei_touch_unref(entry.second.touch);
+    }
+    session->touches.clear();
     session->ready_devices.clear();
     session->emulating_sequence.clear();
     {
@@ -2183,5 +2258,22 @@ libliui_desktop_session_keycode(libliui_desktop_session *session,
     event.kind = DesktopInputKind::keycode;
     event.code = keycode;
     event.pressed = pressed != 0;
+    return enqueue_input(session, event);
+}
+
+extern "C" libliui_result
+libliui_desktop_session_touch(libliui_desktop_session *session,
+                              std::uint32_t id, double x, double y,
+                              std::uint32_t phase) {
+    if (phase > LIBLIUI_DESKTOP_TOUCH_CANCEL ||
+        !std::isfinite(x) || !std::isfinite(y)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    DesktopInputEvent event;
+    event.kind = DesktopInputKind::touch;
+    event.code = id;
+    event.x = x;
+    event.y = y;
+    event.touch_phase = phase;
     return enqueue_input(session, event);
 }

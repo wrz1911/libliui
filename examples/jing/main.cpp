@@ -10564,6 +10564,33 @@ private:
                 session, event["keycode"].get<std::uint32_t>(),
                 phase == "press" ? 1 : 0);
         }
+        if (type == "touch") {
+            if (!event.contains("id") ||
+                !event["id"].is_number_integer() ||
+                !event.contains("phase") ||
+                !event["phase"].is_string() ||
+                !event.contains("x") || !event.contains("y") ||
+                !event["x"].is_number() || !event["y"].is_number()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const std::string phase = event["phase"].get<std::string>();
+            std::uint32_t value = 0;
+            if (phase == "down") {
+                value = LIBLIUI_DESKTOP_TOUCH_DOWN;
+            } else if (phase == "move") {
+                value = LIBLIUI_DESKTOP_TOUCH_MOVE;
+            } else if (phase == "up") {
+                value = LIBLIUI_DESKTOP_TOUCH_UP;
+            } else if (phase == "cancel") {
+                value = LIBLIUI_DESKTOP_TOUCH_CANCEL;
+            } else {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            return libliui_desktop_session_touch(
+                session, event["id"].get<std::uint32_t>(),
+                event["x"].get<double>(), event["y"].get<double>(),
+                value);
+        }
         if (type != "pointer") {
             return LIBLIUI_RESULT_UNSUPPORTED;
         }

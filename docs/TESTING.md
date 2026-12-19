@@ -2442,3 +2442,18 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   dma_buf=false 且缓存命中；
 - 2026-12-19 实测 9 个 desktop/jing 相关测试通过；真实 KWin/EIS 手动验收
   仍是后续验证项。
+
+## 90. P2 触摸输入（B-500，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(desktop\.|jing\.desktop_control$|jing\.agency$)' --output-on-failure
+```
+
+- 新增 `libliui_desktop_session_touch(id,x,y,down/move/up/cancel)`；
+  libei touch 对象按 id 维护，设备暂停/移除和 session 关闭时释放；
+  readiness 包含 touch 设备；
+- 景 `input.desktop` 接受 `type=touch` 事件并转发到该 API；
+- desktop ABI 快照已更新；2026-12-19 实测 8 个 desktop/jing 相关测试
+  通过；真实 EIS 触摸注入验收仍待后续。

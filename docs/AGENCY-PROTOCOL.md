@@ -454,8 +454,9 @@ desktop capability/session，仍需 `observe` grant 和用户的 portal 显式
 
 `input` capability 的桌面来源。参数与 `input.inject` 一样使用 `event`
 对象，但 provider 把它交给 EIS/libei 桌面输入；当前支持 pointer
-move/press/release/scroll 与 key（evdev `keycode`）。它同样需要
-`input` grant 和 portal 授权，不另设 desktop capability。
+move/press/release/scroll、key（evdev `keycode`）与 touch
+down/move/up/cancel（id + x/y）。它同样需要 `input` grant 和 portal
+授权，不另设 desktop capability。
 
 ### 多 handler 路由
 

@@ -210,18 +210,21 @@
   不再每次开关重新探测，Agent 只选 available 且 implemented 的路径。
 - 桌面数据面模块层（B-497）：`libliui_desktop` 已有 PipeWire 捕获帧
   API（BGRA8 最新帧）和 libei/EIS 输入 API（pointer/button/scroll/
-  keycode）；Agency observe/input 桌面来源已由 B-498 接入，触摸与真实
+  keycode/touch）；Agency observe/input 桌面来源已由 B-498 接入，真实
   KWin/EIS 验收仍未完成；实现状态与运行期 readiness 以 B-499 为准。
 - Agency 桌面协议（B-498）：`observe.desktop` 和 `input.desktop` 是
   observe/input capability 的桌面来源，不是独立 desktop capability；
   World 通过 desktop observe/input provider 挂接（景转到 `libliui_desktop`
-  帧/EIS）；协议测试已覆盖，但 `implementation` 仍须等真实 KWin/EIS
-  验收后再翻 true。
+  帧/EIS）；协议测试已覆盖，`implementation` 已由 B-499 翻转；
+  真实 KWin/EIS 验收仍待。
 - 桌面运行期真值（B-499）：能力报告 implementation.capture/input=true
   只说明代码已实现；是否真的有帧/设备必须看
   `libliui_desktop_session_data_plane_capabilities` 与景 status 的
   `data_plane`/`capture_ready`/`input_ready`/`capabilities`，不能把
   portal 授权或 implemented 当成实时可用。
+- P2 触摸（B-500）：`libliui_desktop_session_touch` 与景
+  `input.desktop` touch 事件已支持 down/move/up/cancel；真实 EIS 验收
+  仍未完成。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

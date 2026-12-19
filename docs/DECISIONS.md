@@ -565,6 +565,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-497 | P1/P2 模块层落地：`libliui_desktop` 新增 PipeWire capture stream 与 BGRA8 最新帧 API（observe/wait_frame/frame_release）；RemoteDesktop ConnectToEIS + libei 输入 API（pointer absolute/relative、button、scroll、keycode）与事件线程；Agency observe/input 桌面来源、触摸、P1/P2 真实 KWin/EIS 验收尚待后续，能力报告 implementation 仍保持 false | 数据面要先在独立桌面模块落地再按 B-493 合并；不把未验收的路径报告成可用；P1/P2 合并完成后统一翻转报告与 Agent 状态 | B-496、B-493 |
 | B-498 | Agency 桌面协议接入：新增 `observe.desktop` / `input.desktop`（分别需要 observe/input grant，不新增 desktop capability/session）；Agency World 可挂接 desktop observe/input provider，景的 provider 转发到 `libliui_desktop` 的帧与 EIS 输入；核心协议测试覆盖 provider 调用；能力报告 implementation 仍待真实验收后再翻转 | 按 B-493 将桌面数据面并入 LAP 的 observe/input 平行来源；先打通协议与宿主 provider，再在真实 KWin/EIS 验收后标记 implemented；B-493、B-497 |
 | B-499 | 桌面数据面运行期真值：`libliui_desktop_session_data_plane_capabilities` 独立报告 capture_ready/input_ready（首帧到达、EIS 设备 resume）；能力报告 implementation.flags 翻为 capture/input=true、DMA=false，portal 机制 implemented=true；景 `desktop_control_status` 的 data_plane/ready/capabilities/capture_ready/input_ready 改为实时值，不再固定 unavailable | 代码已实现 P1/P2 且已通过模块/协议测试，但授权成功不等于已有帧/输入设备；把“代码已实现”和“运行时就绪”拆成两个真值字段，Agent 才不会被授权的 enabled 误导；真实 KWin/EIS 手动验收仍作为后续验证，不伪造运行时 readiness；B-496、B-497、B-498 |
+| B-500 | P2 触摸输入补齐：`libliui_desktop_session_touch`（down/move/up/cancel，libei touch 对象生命周期、设备暂停/移除清理）与景 `input.desktop` 的 touch 事件处理；能力 readiness 包含 touch 设备 | P2 文档包含 touch capability；补齐后 pointer/keyboard/touch 的 EIS 输入 API 完整；真实 EIS 验收仍未进行 | B-497、B-498、B-499 |
 
 ## 3. 继承自 Lyren
 
