@@ -3743,3 +3743,18 @@ ctest --test-dir build -R '^core\.lap_debug$' --output-on-failure
   Wayland 时 SKIP；
 - `lap debug` 是可选外部 sidecar，不新增应用链接依赖、核心 ABI 或协议；
   普通观察仍优先走 LAP。
+
+
+## 171. 持久 LAP 入口（B-602，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\\.lap_persistent$' --output-on-failure
+```
+
+- `core.lap_persistent` 启动 recipe 示例并验证 `scripts/lap run` 返回
+  PID/socket/capabilities、`lap session` 在一条连接内执行 `describe`、
+  `observe.snapshot` 和 capture 步骤、`lap capture` 生成真实 PNG；
+- `lap stop --pid-file` 结束同一个应用进程并删除 PID 文件；无 Wayland 时 SKIP；
+- 该入口只改变客户端生命周期：`lap session` 保持同一 LAP Session，
+  `lap call`/`capture` 每次新建 Session 但仍对同一个 World 操作；不新增协议方法
+  或核心 ABI。

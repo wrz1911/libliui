@@ -193,10 +193,29 @@ scripts/lap call observe.snapshot --socket /tmp/preview.sock --pretty
   验证视觉结果，应循环请求直到画面/`frame_changed` 变化，不能拿第一次响应
   就断定动作没生效；真实例子见
   [`AGENT-ACCEPTANCE.md`](AGENT-ACCEPTANCE.md) 的动作链验收；
-- `scripts/lap probe`/`call` 当前是单次连接；要在同一个应用进程里连续做
-  observe → act → observe，需要自己保持 socket/session（可以复用
-  `scripts/lap` 的 `LapClient`，或直接用公开 JSON-RPC）。这是当前入口的已知
-  缺口，后续应提供正式的持久会话命令。
+- 多步入口：`scripts/lap run --app ... --socket SOCKET --pid-file PID`
+  保留同一个应用进程/World；`scripts/lap session --socket SOCKET
+  --script steps.jsonl` 在**同一个 LAP Session** 中按顺序执行 JSONL 步骤，
+  步骤可以是 `{"method":"observe.snapshot"}` 或
+  `{"capture":"/path.png"}`；`scripts/lap call --socket SOCKET METHOD` 每次
+  新建 Session（仍操作同一个 World），`scripts/lap capture --socket ...`
+  用于单次截图，最后用 `scripts/lap stop --pid-file PID` 收尾。
+
+```sh
+scripts/lap run --app build/libliui_ui_preview_demo \
+    --socket /tmp/app.sock --pid-file /tmp/app.pid --pretty
+
+scripts/lap session --socket /tmp/app.sock <<'EOF'
+# node/action 必须从当前应用的 describe/snapshot 里选，不要猜。
+{"method":"observe.snapshot"}
+{"capture":"/tmp/before.png"}
+{"method":"act","params":{"node":"<node-id>","action":"<action>","args":{}}}
+{"method":"observe.snapshot"}
+{"capture":"/tmp/after.png"}
+EOF
+
+scripts/lap stop --pid-file /tmp/app.pid
+```
 
 ## 7.1 Recipe：LAP 不够时，做一次原生调试
 

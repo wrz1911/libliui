@@ -20,6 +20,18 @@
    `scripts/lap debug --pid PID [--socket SOCKET] --pretty` (process info +
    GDB all-thread backtrace; no new protocol or core ABI).
 
+## Multi-step LAP
+
+- `scripts/lap run --app APP --socket SOCKET --pid-file PID --pretty` keeps one
+  application/World alive across commands.
+- `scripts/lap session --socket SOCKET --script steps.jsonl` runs JSONL methods
+  in one LAP Session; a step can also be `{"capture":"/path.png"}`.
+- `scripts/lap call --socket SOCKET METHOD --params JSON` and
+  `scripts/lap capture --socket SOCKET --output PNG` open a new Session against
+  the same World.
+- `scripts/lap stop --pid-file PID` ends the run.
+- `scripts/lap probe` remains the one-shot describe/observe/capture entry.
+
 ## One World, two doors
 
 - `World` owns public semantic state and identity. Canvas and UI own their

@@ -311,6 +311,12 @@ if(Python3_Interpreter_FOUND)
             ${PROJECT_SOURCE_DIR}/scripts/lap
             $<TARGET_FILE:libliui_llm_recipes_demo>)
     set_tests_properties(core.lap_debug PROPERTIES TIMEOUT 75)
+    add_test(NAME core.lap_persistent
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_lap_persistent.py
+            ${PROJECT_SOURCE_DIR}/scripts/lap
+            $<TARGET_FILE:libliui_llm_recipes_demo>)
+    set_tests_properties(core.lap_persistent PROPERTIES TIMEOUT 90)
 else()
     message(STATUS "Python3 not found; core.abi_headers snapshot test disabled")
 endif()

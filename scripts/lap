@@ -22,6 +22,7 @@ import argparse
 import base64
 import json
 import os
+import signal
 import shutil
 import socket
 import struct
@@ -341,6 +342,336 @@ def close_session(
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+def process_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text(
+            encoding="utf-8", errors="replace"
+        ).split()[2]
+    except (OSError, IndexError):
+        return True
+    return state != "Z"
+
+
+def read_pid_file(path: str) -> int:
+    try:
+        text = Path(path).read_text(encoding="utf-8").strip()
+    except OSError as error:
+        raise LapError(f"cannot read PID file {path}: {error}") from error
+    if not text.isdigit():
+        raise LapError(f"invalid PID file: {path}")
+    return int(text)
+
+
+def log_tail(path: str, limit: int = 2000) -> str:
+    try:
+        text = Path(path).read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        return ""
+    return text[-limit:].strip()
+
+
+def launch_persistent_app(
+    app: str, app_args: list[str], socket_path: str, log_path: str
+) -> subprocess.Popen[str]:
+    Path(socket_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        log_file = open(log_path, "wb")
+    except OSError as error:
+        raise LapError(f"cannot open application log {log_path}: {error}") from error
+    try:
+        return subprocess.Popen(
+            [resolve_app(app), "--agency", socket_path, *app_args],
+            stdin=subprocess.DEVNULL,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            text=True,
+        )
+    except OSError as error:
+        raise LapError(f"cannot launch application: {error}") from error
+    finally:
+        log_file.close()
+
+
+def attach_client(
+    socket_path: str, timeout: float
+) -> tuple[LapClient, dict[str, Any]]:
+    sock = connect_with_retry(
+        socket_path, time.monotonic() + timeout, None
+    )
+    client = LapClient(sock, timeout)
+    try:
+        hello = client.call(
+            "session.hello",
+            {"protocol": PROTOCOL, "profile": "agent"},
+        )
+    except Exception:
+        client.close()
+        raise
+    if not isinstance(hello, dict):
+        client.close()
+        raise LapError("session.hello did not return an object")
+    return client, hello
+
+
+def command_run(args: argparse.Namespace) -> int:
+    if args.socket:
+        socket_path = str(Path(args.socket).resolve())
+    else:
+        tmpdir = tempfile.mkdtemp(prefix="libliui-lap-")
+        socket_path = os.path.join(tmpdir, "agency.sock")
+    if os.path.lexists(socket_path):
+        print(f"lap: socket path already exists: {socket_path}",
+              file=sys.stderr)
+        return 1
+    pid_file = args.pid_file or socket_path + ".pid"
+    log_path = args.log or socket_path + ".log"
+    Path(pid_file).parent.mkdir(parents=True, exist_ok=True)
+    process: subprocess.Popen[str] | None = None
+    client: LapClient | None = None
+    try:
+        process = launch_persistent_app(
+            args.app, args.app_args, socket_path, log_path
+        )
+        client, hello = attach_client(socket_path, args.timeout)
+        if process.poll() is not None:
+            raise LapError("application exited after its LAP handshake")
+    except LapError as error:
+        if client is not None:
+            client.close()
+        if process is not None:
+            terminate_process(process)
+        tail = log_tail(log_path)
+        message = str(error)
+        if tail:
+            message += "; application log:\n" + tail
+        print(f"lap: {message}", file=sys.stderr)
+        return 1
+    else:
+        client.close()
+        Path(pid_file).write_text(f"{process.pid}\n", encoding="utf-8")
+        print_json(
+            {
+                "pid": process.pid,
+                "socket": socket_path,
+                "pid_file": pid_file,
+                "log": log_path,
+                "protocol": hello.get("protocol", PROTOCOL),
+                "app": hello.get("app"),
+                "capabilities": hello.get("capabilities", []),
+            },
+            args.pretty,
+        )
+        return 0
+
+
+def command_stop(args: argparse.Namespace) -> int:
+    pid_file = args.pid_file
+    try:
+        pid = args.pid if args.pid is not None else read_pid_file(pid_file)
+        if pid <= 0:
+            raise LapError(f"invalid PID: {pid}")
+        if not process_alive(pid):
+            if pid_file:
+                try:
+                    Path(pid_file).unlink(missing_ok=True)
+                except OSError:
+                    pass
+            print_json(
+                {"pid": pid, "stopped": False, "already_exited": True},
+                args.pretty,
+            )
+            return 0
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except PermissionError as error:
+            raise LapError(f"cannot stop process {pid}: {error}") from error
+        deadline = time.monotonic() + args.timeout
+        while process_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        forced = False
+        if process_alive(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            forced = True
+        if pid_file:
+            try:
+                Path(pid_file).unlink(missing_ok=True)
+            except OSError:
+                pass
+        print_json(
+            {"pid": pid, "stopped": True, "forced": forced},
+            args.pretty,
+        )
+        return 0
+    except LapError as error:
+        print(f"lap: {error}", file=sys.stderr)
+        return 1
+
+
+def command_capture(args: argparse.Namespace) -> int:
+    client: LapClient | None = None
+    try:
+        client, hello = attach_client(args.socket, args.timeout)
+        capabilities = hello.get("capabilities", [])
+        if "render" not in capabilities and capabilities:
+            raise LapError("LAP session has no render capability")
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        render_result, data, width, height = render_snapshot(
+            client, time.monotonic() + args.timeout
+        )
+        if render_result.get("encoding") == "png":
+            Path(args.output).write_bytes(data)
+        else:
+            write_bgra_png(args.output, width, height, data)
+        print_json(
+            {
+                "protocol": hello.get("protocol", PROTOCOL),
+                "app": hello.get("app"),
+                "capabilities": capabilities,
+                "capture": {
+                    "path": args.output,
+                    "width": width,
+                    "height": height,
+                    "encoding": "png",
+                    "raw_bytes": len(data),
+                },
+            },
+            args.pretty,
+        )
+        return 0
+    except LapError as error:
+        print(f"lap: {error}", file=sys.stderr)
+        return 1
+    finally:
+        if client is not None:
+            client.close()
+
+
+def command_session(args: argparse.Namespace) -> int:
+    client: LapClient | None = None
+    source = None
+    had_error = False
+    try:
+        client, hello = attach_client(args.socket, args.timeout)
+        capabilities = hello.get("capabilities", [])
+        source = (
+            open(args.script, encoding="utf-8")
+            if args.script
+            else sys.stdin
+        )
+        index = 0
+        for raw in source:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            try:
+                step = json.loads(line)
+            except json.JSONDecodeError as error:
+                print_json(
+                    {"index": index, "error": f"invalid step JSON: {error}"},
+                    args.pretty,
+                )
+                had_error = True
+                index += 1
+                continue
+            if not isinstance(step, dict):
+                print_json(
+                    {"index": index, "error": "step must be a JSON object"},
+                    args.pretty,
+                )
+                had_error = True
+                index += 1
+                continue
+            if "method" not in step and isinstance(step.get("capture"), str):
+                try:
+                    if "render" not in capabilities and capabilities:
+                        raise LapError("LAP session has no render capability")
+                    capture_path = step["capture"]
+                    Path(capture_path).parent.mkdir(
+                        parents=True, exist_ok=True
+                    )
+                    render_result, data, width, height = render_snapshot(
+                        client, time.monotonic() + args.timeout
+                    )
+                    if render_result.get("encoding") == "png":
+                        Path(capture_path).write_bytes(data)
+                    else:
+                        write_bgra_png(capture_path, width, height, data)
+                    print_json(
+                        {
+                            "index": index,
+                            "capture": {
+                                "path": capture_path,
+                                "width": width,
+                                "height": height,
+                                "encoding": "png",
+                                "raw_bytes": len(data),
+                            },
+                        },
+                        args.pretty,
+                    )
+                except LapError as error:
+                    had_error = True
+                    print_json(
+                        {"index": index, "error": str(error)},
+                        args.pretty,
+                    )
+                index += 1
+                continue
+            if not isinstance(step.get("method"), str):
+                print_json(
+                    {"index": index, "error": "step requires string method"},
+                    args.pretty,
+                )
+                had_error = True
+                index += 1
+                continue
+            method = step["method"]
+            try:
+                result = client.call(method, step.get("params"))
+                print_json(
+                    {"index": index, "method": method, "result": result},
+                    args.pretty,
+                )
+            except JsonRpcError as error:
+                had_error = True
+                print_json(
+                    {
+                        "index": index,
+                        "method": method,
+                        "error": {
+                            "code": error.code,
+                            "message": str(error),
+                        },
+                    },
+                    args.pretty,
+                )
+            index += 1
+        return 1 if had_error else 0
+    except (LapError, OSError) as error:
+        print(f"lap: {error}", file=sys.stderr)
+        return 1
+    finally:
+        if source is not None and source is not sys.stdin:
+            source.close()
+        if client is not None:
+            client.close()
+
+
 def print_json(value: Any, pretty: bool) -> None:
     if pretty:
         print(json.dumps(value, ensure_ascii=False, indent=2))
@@ -563,6 +894,54 @@ def build_parser() -> argparse.ArgumentParser:
     debug.add_argument("--timeout", type=float, default=15.0)
     debug.add_argument("--pretty", action="store_true")
     debug.set_defaults(handler=command_debug)
+
+    run = subparsers.add_parser(
+        "run", help="launch a persistent application and return pid/socket"
+    )
+    run.add_argument("--app", required=True, help="application executable")
+    run.add_argument("--socket", help="LAP socket path (default: temporary)")
+    run.add_argument("--pid-file", help="write the application PID here")
+    run.add_argument("--log", help="application stdout/stderr log path")
+    run.add_argument("--timeout", type=float, default=15.0)
+    run.add_argument("--pretty", action="store_true")
+    run.add_argument(
+        "--app-arg",
+        action="append",
+        default=[],
+        help="extra argument passed to --app (repeatable)",
+    )
+    run.set_defaults(handler=command_run)
+
+    stop = subparsers.add_parser(
+        "stop", help="stop an application started by lap run"
+    )
+    stop_target = stop.add_mutually_exclusive_group(required=True)
+    stop_target.add_argument("--pid-file", help="PID file written by lap run")
+    stop_target.add_argument("--pid", type=int, help="running process id")
+    stop.add_argument("--timeout", type=float, default=5.0)
+    stop.add_argument("--pretty", action="store_true")
+    stop.set_defaults(handler=command_stop)
+
+    capture = subparsers.add_parser(
+        "capture", help="capture a frame from an already running LAP app"
+    )
+    capture.add_argument("--socket", required=True)
+    capture.add_argument("--output", required=True, metavar="PNG")
+    capture.add_argument("--timeout", type=float, default=15.0)
+    capture.add_argument("--pretty", action="store_true")
+    capture.set_defaults(handler=command_capture)
+
+    session = subparsers.add_parser(
+        "session",
+        help="run JSON-Lines methods/capture steps in one LAP Session",
+    )
+    session.add_argument("--socket", required=True)
+    session.add_argument(
+        "--script", help="JSONL file (default: stdin)"
+    )
+    session.add_argument("--timeout", type=float, default=15.0)
+    session.add_argument("--pretty", action="store_true")
+    session.set_defaults(handler=command_session)
     return parser
 
 

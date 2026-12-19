@@ -65,6 +65,10 @@
   `/proc` 基本信息并可调用 GDB `thread apply all bt`，输出结构化 JSON。它是
   外部可选脚本，不要求应用链接、不改核心 ABI/协议；GDB 缺失或 ptrace 被拒
   只记录错误，不影响 lap probe/call。
+- 持久 LAP 入口（B-602）：`lap run` 保留应用/World；`lap session` 在同一
+  LAP Session 中执行 JSONL 方法（可含 `{"capture":"path.png"}`）；`lap call`/
+  `capture` 每次新 Session 但操作同一 World；`lap stop` 收尾。用于多步
+  observe→act→observe，避免让 Agent 自己写 socket 客户端；不改变协议或核心 ABI。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与
@@ -992,5 +996,6 @@
   `docs/LLM-NATIVE.md`、`docs/LLM-LEXICON.md`、`docs/LLM-RECIPES.md`；
   LAP 仍是唯一观察/操作协议；可执行 recipe 示例
   `examples/llm-recipes/main.cpp` 与 `core.lap_recipe` 已落地；可选 debug
-  sidecar 已落为 `scripts/lap debug`。无新增核心 ABI；`core.lap_client` 用
-  真实应用验证客户端。
+  sidecar 已落为 `scripts/lap debug`；持久入口
+  `run/session/capture/stop` 由 B-602 补充。无新增核心 ABI；`core.lap_client`
+  用真实应用验证客户端。

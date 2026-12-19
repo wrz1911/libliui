@@ -19,6 +19,10 @@
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`
   验证 `libliui_llm_recipes_demo`，`core.lap_debug` 验证可选 debug sidecar。
+- 持久入口：`scripts/lap run` 启动并保留应用/World（PID/socket 文件）；
+  `lap session` 在同一条 LAP 连接中执行 JSONL 步骤（可含 `capture`），
+  `lap call`/`capture` 每次新建 Session 但操作同一 World，`lap stop` 收尾；
+  `core.lap_persistent` 覆盖 run/session/capture/stop。
 - 可执行 recipe 示例位于 `examples/llm-recipes/main.cpp`；可选 debug sidecar
   为 `scripts/lap debug --pid ...`；本批不新增核心 C ABI。
 

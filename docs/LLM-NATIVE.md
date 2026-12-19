@@ -104,11 +104,26 @@ scripts/lap call describe --app build/libliui_ui_preview_demo --pretty
 
 # 接入已经用 --agency SOCKET 启动的进程
 scripts/lap call observe.snapshot --socket /tmp/app.sock --pretty
+
+# 保留同一个应用/World，在同一 LAP Session 中执行多步
+scripts/lap run --app build/libliui_ui_preview_demo \
+    --socket /tmp/app.sock --pid-file /tmp/app.pid --pretty
+scripts/lap session --socket /tmp/app.sock <<'EOF'
+{"method":"describe"}
+{"method":"observe.snapshot"}
+{"capture":"/tmp/before.png"}
+EOF
+scripts/lap stop --pid-file /tmp/app.pid --pretty
 ```
 
 `lap probe` 的 JSON 顶层包含 `protocol`、`app`、`capabilities`、`describe`、
 `snapshot` 和（请求截图时的）`capture`。截图是把窗口捕获的预乘 BGRA8 解码
 为直通 alpha 后写出的 PNG；不依赖 Python 第三方库。
+
+`lap run` 让应用进程和 World 跨命令保留；`lap session` 在**同一条 LAP
+连接/Session** 中按 JSONL 顺序执行方法（包括 `{"capture":"path.png"}` 截图
+步骤）；`lap call`/`lap capture` 每次建立新 Session 但仍作用于同一个
+World。需要同一 Session 的授权、订阅或动作链时，用 `lap session`。
 
 ## 4. 新能力的 LLM-first 验收
 

@@ -30,8 +30,10 @@
 | 调用应用命令 | `command` | 参数必须符合 `describe` |
 | 读取大帧的 artifact | `blob.read` | 需 render 能力 |
 
-本地客户端：`scripts/lap probe`、`scripts/lap call`。它只做客户端连接，
-不改变 LAP 的服务端语义。
+本地客户端：`scripts/lap probe`、`call`、`run`、`session`、`capture`、`stop`。
+`run` 保留应用/World；`session` 在同一条 LAP 连接中执行 JSONL 方法（可含
+`{"capture":"path.png"}`）；`call`/`capture` 每次新建 Session 但仍操作同一个
+World。它只做客户端连接，不改变 LAP 的服务端语义。
 
 ## 2. Canvas：图像层的词
 
