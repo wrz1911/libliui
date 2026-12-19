@@ -2826,3 +2826,16 @@ cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
 - 2026-12-19 真实隔离景 + fake model 调用 `memory_status` 验证上述字段；
 - 本轮只调热库连接；归档 SQLite 连接未调；没有做跨缓存命中率的
   A/B 延迟测试，不声称性能倍数。
+
+## 113. 工具 schema 文本压缩（B-526，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+```
+
+- 压缩 shell、desktop_control_status、desktop_observe、desktop_input、
+  desktop_hide/restore 等工具的描述和参数说明；
+- 不删除工具、参数、字段或约束；
+- 真实隔离景 + fake model 测得核心 17 工具 schema：
+  9,232→8,537 字符；
+- 该测量不包含未授权桌面组、历史工具组和备份工具组。

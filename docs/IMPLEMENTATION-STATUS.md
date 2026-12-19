@@ -404,6 +404,8 @@
 - OCR 缓存预算（B-524）：8 条 + 1 MiB 双上限，度量 entries/bytes/limit；
 - SQLite L3（B-525）：热库配置 64 MiB page cache + 256 MiB mmap，并在
   `memory_status.database` 报告；
+- 工具描述压缩（B-526）：高频工具描述精简，核心 17 工具 schema
+  9,232→8,537 字符；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

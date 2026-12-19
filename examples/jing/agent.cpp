@@ -120,12 +120,9 @@ nlohmann::json tools_description() {
     nlohmann::json shell;
     shell["name"] = "shell";
     shell["description"] =
-        "Start a command with the current user's native shell and "
-        "observe it for a short time. If it is still running, the result "
-        "contains status: running and a job_id; you MUST continue with "
-        "shell_poll until it finishes, or use shell_stop if the output "
-        "shows it is going off track. The command uses shell -c semantics "
-        "and requires explicit user approval.";
+        "Run a shell -c command (approval required). Returns output; if "
+        "still running, returns a job_id and status:running. Continue "
+        "with shell_poll until finished, or shell_stop to stop.";
     shell["parameters"] = {
         {"type", "object"},
         {"properties",
@@ -135,13 +132,11 @@ nlohmann::json tools_description() {
           {"observe_ms",
            {{"type", "integer"},
             {"description",
-             "How long to wait before returning a running job; defaults "
-             "to the application setting."}}},
+             "Wait before returning a running job (default: app setting)."}}},
           {"stdin",
            {{"type", "boolean"},
             {"description",
-             "Keep stdin open so shell_input can feed the command. "
-             "Default false (stdin is /dev/null)."}}}}},
+             "Keep stdin open for shell_input; default false."}}}}},
         {"required", nlohmann::json::array({"command"})},
     };
 
@@ -814,37 +809,24 @@ nlohmann::json tools_description() {
         nlohmann::json::array({"backup_id"}));
     nlohmann::json desktop_control_status_tool = function_tool(
         "desktop_control_status",
-        "Read the current Wayland screen capture and pointer/keyboard "
-        "control switch state and whether Jing's own window is hidden in "
-        "the tray. Read-only. Returns {enabled, state, authorization, "
-        "data_plane, ready, capabilities, authorized_capabilities, "
-        "capture_ready, input_ready, capture_error, input_error, "
-        "capabilities_report, window}. "
-        "capabilities_report reports automatically probed and cached backend "
-        "mechanisms (portal, KWin, PipeWire/EIS, future DMA), with "
-        "available/implemented/reason and cache hit/age/ttl. Choose an "
-        "available and implemented mechanism from the report; do not assume "
-        "an unimplemented or unauthorized path. enabled/authorization=granted "
-        "is only the portal permission; data_plane/capture_ready/input_ready "
-        "report runtime readiness, so do not claim that you can see or "
-        "control the desktop unless they are ready.",
+        "Read-only desktop control status. Returns enabled/state/"
+        "authorization, capabilities_report (portal, KWin, PipeWire/EIS "
+        "mechanisms with available/implemented/reason), data_plane/"
+        "capture_ready/input_ready, capture_error/input_error, and window. "
+        "authorization=granted is only permission; do not claim you can "
+        "see or control the desktop unless capture_ready/input_ready.",
         nlohmann::json::object(),
         nlohmann::json::array());
     nlohmann::json desktop_hide_window_tool = function_tool(
         "desktop_hide_window",
-        "Hide Jing's own window to the system tray so it does not cover "
-        "the target of screen capture and desktop control. Requires "
-        "desktop_control_status to report enabled (portal authorization) "
-        "and a working tray; hiding the window does not imply capture/input "
-        "data-plane readiness. "
-        "Call desktop_restore_window after the screen interaction or "
-        "command completes; Jing also restores automatically at turn end.",
+        "Hide Jing's window to the tray so it does not cover the target. "
+        "Requires desktop control authorization and a working tray. Call "
+        "desktop_restore_window when done; Jing auto-restores at turn end.",
         nlohmann::json::object(),
         nlohmann::json::array());
     nlohmann::json desktop_restore_window_tool = function_tool(
         "desktop_restore_window",
-        "Restore Jing's own window from the system tray. Call this after "
-        "desktop_hide_window is no longer needed.",
+        "Restore Jing's window from the tray.",
         nlohmann::json::object(),
         nlohmann::json::array());
     nlohmann::json desktop_windows_tool = function_tool(
@@ -869,83 +851,77 @@ nlohmann::json tools_description() {
         nlohmann::json::array({"window_id"}));
     nlohmann::json desktop_observe_tool = function_tool(
         "desktop_observe",
-        "Capture the current desktop frame and return image metadata plus "
-        "OCR text by default. The image is stored as a JPEG artifact "
-        "(artifact_id/media); image bytes are intentionally not inserted "
-        "into the text model context. Requires desktop_control_status to "
-        "report capture_ready=true. Use max_width/max_height for a smaller "
-        "preview; OCR still runs on the full source frame. encoding may be "
-        "jpeg or png. timeout_ms=0 returns the latest frame.",
+        "Capture the current frame; default OCR. Returns ocr_text, "
+        "frame_hash/frame_changed, image media/artifact metadata (image "
+        "bytes are not in text context). Requires capture_ready. "
+        "timeout_ms=0 returns latest; after_seq waits for a newer frame.",
         {{"ocr",
           {{"type", "boolean"},
-           {"description", "Run Tesseract OCR on the source frame (default true)."}}},
+           {"description", "OCR source frame (default true)."}}},
          {"encoding",
           {{"type", "string"},
            {"enum", nlohmann::json::array({"jpeg", "png"})},
            {"description", "Preview encoding (default jpeg)."}}},
          {"max_width",
           {{"type", "integer"},
-           {"description", "Preview maximum width; 0 means no limit."}}},
+           {"description", "Preview max width; 0=limitless."}}},
          {"max_height",
           {{"type", "integer"},
-           {"description", "Preview maximum height; 0 means no limit."}}},
+           {"description", "Preview max height; 0=limitless."}}},
          {"timeout_ms",
           {{"type", "integer"},
-           {"description", "0 returns latest; otherwise wait up to this many milliseconds."}}},
+           {"description", "0 latest; else wait ms."}}},
          {"after_seq",
           {{"type", "integer"},
-           {"description", "Wait for a frame newer than this seq."}}}},
+           {"description", "Wait for frame seq > this."}}}},
         nlohmann::json::array());
     nlohmann::json desktop_input_tool = function_tool(
         "desktop_input",
-        "Send a desktop input event through the portal EIS/libei data "
-        "plane. Requires input_ready=true. Event types: key (key name or "
-        "keycode plus phase press/release), keycombo (combo like "
-        "'ctrl+shift+a'), text (text plus mode keyboard for ASCII or "
-        "clipboard for UTF-8 via Klipper), pointer (phase move/press/"
-        "release/relative_motion/scroll with x/y or relative_x/y and "
-        "button), touch (id, phase, x, y). Prefer high-level keycombo/text "
-        "when possible; text clipboard mode overwrites the user clipboard.",
+        "Send desktop input via EIS. Requires input_ready. Types: key "
+        "(name or keycode + phase), keycombo (e.g. ctrl+shift+a), text "
+        "(mode keyboard=ASCII or clipboard=UTF-8 via Klipper, overwrites "
+        "clipboard), pointer (x/y or relative + button/scroll), touch. "
+        "Prefer high-level keycombo/text.",
         {{"type",
           {{"type", "string"},
            {"enum", nlohmann::json::array(
                         {"key", "keycombo", "text", "pointer", "touch"})}}},
          {"phase",
           {{"type", "string"},
-           {"description", "press/release, down/move/up/cancel, or pointer phase."}}},
+           {"description", "key or pointer/touch phase."}}},
          {"key",
           {{"type", "string"},
-           {"description", "Key name such as enter, ctrl, or a."}}},
+           {"description", "Key name (enter, ctrl, a)."}}},
          {"keycode",
           {{"type", "integer"},
-           {"description", "Raw Linux evdev keycode."}}},
+           {"description", "Raw evdev keycode."}}},
          {"combo",
           {{"type", "string"},
-           {"description", "Key combination such as ctrl+shift+a."}}},
+           {"description", "Key combination."}}},
          {"text",
           {{"type", "string"},
            {"description", "Text to insert."}}},
          {"mode",
           {{"type", "string"},
            {"enum", nlohmann::json::array({"keyboard", "clipboard"})},
-           {"description", "Text input mode; keyboard is ASCII only."}}},
+           {"description", "keyboard=ASCII; clipboard=UTF-8."}}},
          {"x",
-          {{"type", "number"}, {"description", "Logical x coordinate."}}},
+          {{"type", "number"}, {"description", "Logical x."}}},
          {"y",
-          {{"type", "number"}, {"description", "Logical y coordinate."}}},
+          {{"type", "number"}, {"description", "Logical y."}}},
          {"relative_x",
-          {{"type", "number"}, {"description", "Relative pointer x delta."}}},
+          {{"type", "number"}, {"description", "Relative x."}}},
          {"relative_y",
-          {{"type", "number"}, {"description", "Relative pointer y delta."}}},
+          {{"type", "number"}, {"description", "Relative y."}}},
          {"scroll_x",
-          {{"type", "number"}, {"description", "Horizontal scroll delta."}}},
+          {{"type", "number"}, {"description", "Horizontal scroll."}}},
          {"scroll_y",
-          {{"type", "number"}, {"description", "Vertical scroll delta."}}},
+          {{"type", "number"}, {"description", "Vertical scroll."}}},
          {"button",
           {{"type", "string"},
-           {"description", "left/right/middle or evdev button code."}}},
+           {"description", "left/right/middle or evdev code."}}},
          {"id",
-          {{"type", "integer"}, {"description", "Touch contact id."}}}},
+          {{"type", "integer"}, {"description", "Touch id."}}}},
         nlohmann::json::array({"type"}));
 
     return nlohmann::json::array({
