@@ -10,19 +10,6 @@
   server/AT-SPI、时间推进与 UI 线程 tick（B-407/B-408）；B-464 已确认 Host
   不拥有应用事件循环、handler 安装或状态路由，应用侧状态/命令路由的进一步
   收敛仍待后续设计；
-- 授权粒度：连接级 allow/deny 之外，`session.hello` 已可按请求 capability
-  裁剪（B-484）；hello 级 pending 授权队列/`next_authorization`/
-  `decide_authorization` 已提供（B-558）；Notepad 用设置开关提供了最小运行期
-  入口（B-559），入口现在是三档颗粒度选择（B-565），关闭会断开已有 Session
-  （B-560），审批面板已做 host-only
-  过滤（B-561）；Notepad 设置面板列出活跃连接并可逐个断开（B-562），逐连接
-  审批与可缩减能力开关也已作为 demo 实现（B-563），并可用“记住设置”持久化
-  入口选择（B-564）。其余参考应用是否接线、是否做逐连接授权持久化，由应用
-  自己决定；不纳入框架标准。Host-only 只过滤 World 的 observe/act/event；
-  设置/审批面板打开时 Agent 的 `input.inject` 被忽略。更强的物理输入隔离
-  属于具体宿主的选择，框架不要求独立窗口、进程或 portal，也不为此定义统一
-  标准。Grant 是礼，礼依靠自觉；这些技术隔离不是把 Agent 当恶意对象的
-  前提，也不作为项目待办；
 - 原生 Wayland 桌面捕获/输入：`libliui_desktop` 已落地 portal 权限会话、
   PipeWire 帧捕获、PNG/JPEG 预览、OCR、KWin 窗口与 EIS 输入，并接入
   Agency `observe.desktop`/`input.desktop`；见 [`DESKTOP.md`](DESKTOP.md)。
@@ -85,8 +72,6 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
 
 以下事项涉及原则取舍、公共 ABI 或产品边界，当前不自动推进：
 
-- **运行期 Grant**：为一般应用建立用户可见的 Agent/AT 授权流程，而不只是
-  C ABI、开发期 grant 或 socket 权限；
 - **Time replay**：`time.control` 是否仍以 replay/确定性回放为 v0 目标；
   当前实现只有 pause/step/resume/set_rate；
 - **公共 ABI 增量**：Canvas 契约已有的 `arcTo`、Paint 的
@@ -95,8 +80,8 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
 - **公共 C++ API 一致性**：`Path` 构造失败不可观察、`Paint` blend/filter
   flags 只能手工按位打包、Layer 的部分 C++ 接口暴露 C 枚举/结构；若补充
   工厂或类型安全 helper，也属于公共 ABI/API 追加；
-- **自动投影 / 运行时覆盖**：当前由应用手工接线，B-551 只做静态清单检查；
-  是否增加自动投影或运行时快照对照，仍需设计决定；
+- **自动投影**：运行时覆盖验收已有（B-557）；目前 World 投影仍由应用手工
+  接线，是否增加自动投影仍需设计决定；
 - **原生多模态**：DeepSeek 视觉/视频/音频接入和 Agent Media adapter 的
   产品范围与验证方式；
 - **Agent 可学习性验收标准**：Fresh-Agent 验收是否作为发布门槛、允许的
