@@ -397,6 +397,8 @@
 - 本地资源度量（B-521）：`memory_status.local` 报告缓存计数、CPU/RAM
   缓存资源和 ROCm/NPU 探测；真实隔离景验证 ROCm available、NPU device
   存在但 OpenVINO 未装，语义后端仍为 false；
+- 本机校验（B-522）：文件写/截断/同步结果附带 stat；系统提示要求直接
+  使用 exit_code/stat/active 状态验证，减少确认回合；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

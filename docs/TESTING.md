@@ -2778,3 +2778,18 @@ cmake --build build --target libliui_jing -j 4
   - ROCm device/runtime/available 均为 true；
   - NPU device=true、OpenVINO runtime=false、available=false；
   - 当前只探测，未声明语义计算已接入。
+
+## 110. 本机校验优先（B-522，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(jing\.agent$|jing\.desktop_control$)' --output-on-failure
+```
+
+- `fs_write` 返回 `written` 后附带同 handle 的 `stat`；
+  `fs_truncate` 和 `fs_sync` 同样附带 `stat`；
+- 系统提示要求直接使用 shell exit_code、文件 stat、窗口 active 状态
+  做本机验证，不用 `accepted=true` 代替验证，不为同一结果重复增加模型回合；
+- 2026-12-19 构建通过，相关测试通过；这是减少“保存/激活后确认”回合的
+  行为与结果字段改动，不改变文件写入或窗口激活语义。

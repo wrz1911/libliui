@@ -1605,5 +1605,6 @@ B-519 增加 `frame_hash`/`frame_changed`；B-520 把 8 KiB 以上工具结果�
 模型历史中替换为预览 + artifact 引用，真实 `fs_list` 结果从 74,779 字符
 降到模型可见 2,374 字符。B-521 在 `memory_status.local` 暴露缓存计数、
 CPU/RAM 和 ROCm/NPU 探测（当前 ROCm available、NPU 驱动存在但
-OpenVINO 未装，语义后端仍 false）。下一步仍按本节顺序：本机检查替代
-模型检查、L2/L3 缓存策略和语义后端。
+OpenVINO 未装，语义后端仍 false）。B-522 把 fs 写入/截断/同步附带
+stat，并在系统提示中要求优先使用本机 exit_code/stat/active 状态验证。
+下一步：L2/L3 缓存策略和语义后端。

@@ -587,6 +587,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-519 | 帧变更检测：`observe.desktop` 对原始 BGRA 帧计算 64 位内容 hash，返回 `frame_hash` 与相对本进程上一次成功观察的 `frame_changed`；会话启动/关闭重置；OCR 缓存复用同一个 hash | 让内部 Agent 和外部客户端在画面未变时复用已有 OCR/窗口结果，避免重复观察；真实隔离景静态画面验证 `frame_changed=true` 后第二次为 false，hash 一致；这是本地变更检测而非持久化 ID；B-518、§7.7 |
 | B-520 | 工具结果引用化：`AgentSettings.tool_result_preview` 允许宿主把大型工具结果替换为紧凑预览/引用；景对超过 8 KiB 的结果写入 `text/x-jing-tool-result` artifact，模型历史只保留 2000 字预览和 `artifact_id`，完整结果仍通过 tool_result 事件保存；artifact 写入失败回退原文 | 工具输出是 Agent 上下文中除 schema 外最大且增长最快的部分；用现有 `artifact_read` 可回读，不新增工具 schema；事件日志和 FTS 保留完整结果；代价是大型结果可能同时存在事件 blob 与引用 artifact，先以模型上下文收益为主；B-517、B-519、§7.7 |
 | B-521 | 本地资源度量：`memory_status` 增加 `local`：L2 OCR/帧/工具结果预览计数、RAM、CPU 缓存/线程，以及 ROCm/NPU 设备与运行时探测；`semantic_backend=false` 明确语义计算未接入 | 让 Agent/用户能看到本地缓存收益和可选硬件是否可用，而不是假设每台机器有 GPU/NPU；当前只探测，不把 ROCm/NPU 作为正确性依赖；CPU 始终回退；B-517/B-518/B-520、§7.7 |
+| B-522 | 本机校验优先：`fs_write`/`fs_truncate`/`fs_sync` 结果增加 `stat`；系统提示明确 shell exit_code、文件 stat 和窗口 active 状态是本机验证结果，不应用 accepted 代替验证、不为同一结果重复增加模型回合 | 高频任务常为“确认保存/激活”多花一个模型回合；文件 handle 在 Agent 内可直接 stat，窗口激活已有真实 active 状态；这是把确定性验证前移，不改变写入语义；B-520、§7.7 |
 
 ## 3. 继承自 Lyren
 

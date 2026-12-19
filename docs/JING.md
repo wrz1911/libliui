@@ -854,6 +854,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   命中计数、RAM 总量/可用量、CPU 缓存层级与线程数，以及只读探测的
   ROCm/NPU 设备/运行时状态；这些字段只表示探测结果，`semantic_backend`
   当前为 false，语义计算仍未接入；
+- 文件写入/截断/同步工具的结果自带 `stat`（size/mtime/kind 等），
+  shell 自带 exit_code，窗口激活检查 active 状态；这些本机结果可直接
+  作为校验，不需要为确认再单独发起模型复验；
 - 中文/英文全文检索使用 FTS5 `trigram`，短于 3 个字符的查询回退到 LIKE；
 - 检索 API 支持当前会话或指定会话过滤，默认留空时扫描全部会话；
 - SQLite 使用 WAL 和 `synchronous=FULL`；会话切换默认只加载最近 1000 条

@@ -2959,6 +2959,9 @@ std::string Agent::fs_write(std::string_view arguments) {
     result["handle"] = handle;
     result["offset"] = offset;
     result["written"] = *written;
+    if (const auto info = found->second->stat()) {
+        result["stat"] = file_stat_json(*info);
+    }
     return result.dump();
 }
 
@@ -2992,6 +2995,9 @@ std::string Agent::fs_truncate(std::string_view arguments) {
     nlohmann::json result = nlohmann::json::object();
     result["handle"] = handle;
     result["length"] = parsed["length"];
+    if (const auto info = found->second->stat()) {
+        result["stat"] = file_stat_json(*info);
+    }
     return result.dump();
 }
 
@@ -3115,6 +3121,9 @@ std::string Agent::fs_sync(std::string_view arguments) {
     result["handle"] = handle;
     result["data_only"] = data_only;
     result["synced"] = true;
+    if (const auto info = found->second->stat()) {
+        result["stat"] = file_stat_json(*info);
+    }
     return result.dump();
 }
 

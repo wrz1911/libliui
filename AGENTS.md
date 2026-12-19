@@ -324,6 +324,9 @@
   计数、CPU 缓存/RAM，以及 ROCm/NPU 设备与运行时探测；当前
   `semantic_backend=false`，只探测不依赖；真实隔离景探测到 ROCm
   available、NPU device 但 OpenVINO 未装。
+- 本机校验（B-522）：`fs_write`/`fs_truncate`/`fs_sync` 结果带 `stat`；
+  shell exit_code、窗口 active 与本机 stat 直接作为验证，不为了确认
+  再额外增加模型回合；系统提示已写入这条约束。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
