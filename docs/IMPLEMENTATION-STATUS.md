@@ -345,6 +345,10 @@
 - 桌面数据面模块层（B-497）：`libliui_desktop` 已加入 PipeWire
   捕获最新帧 API 和 libei/EIS 输入 API；Agency observe/input 桌面来源
   与真实验收尚未完成，报告 implementation 仍为 false；
+- Agency 桌面协议接入（B-498）：新增 `observe.desktop` / `input.desktop`
+  与 World desktop provider 回调；景 provider 转发到 `libliui_desktop`
+  帧/EIS；核心协议测试通过，真实 KWin/EIS 验收与 `implementation` 翻转
+  仍待完成；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

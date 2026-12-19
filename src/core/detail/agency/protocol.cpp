@@ -12,8 +12,9 @@ namespace libliui::agency {
 
         Json method_list() {
             return Json::array({"session.hello", "describe",
-                                "observe.snapshot", "observe.subscribe", "act",
-                                "input.inject", "command", "time.control",
+                                "observe.snapshot", "observe.subscribe",
+                                "observe.desktop", "act", "input.inject",
+                                "input.desktop", "command", "time.control",
                                 "render.snapshot", "session.close"});
         }
 
@@ -211,6 +212,19 @@ namespace libliui::agency {
                                             {"seq", cursor_}})
                               : Json();
             }
+            if (method == "observe.desktop") {
+                if (!allowed(kCapabilityObserve)) {
+                    return has_id ? denied(id) : Json();
+                }
+                Json observation;
+                std::string failure;
+                if (!world_.observe_desktop(params, observation, failure)) {
+                    return has_id
+                               ? error(id, -32001, failure)
+                               : Json();
+                }
+                return has_id ? result(id, std::move(observation)) : Json();
+            }
             if (method == "act") {
                 if (!allowed(kCapabilityAct)) {
                     return has_id ? denied(id) : Json();
@@ -266,6 +280,23 @@ namespace libliui::agency {
                                             {"seq", world_.seq()},
                                             {"time", world_.time_ms()}})
                               : Json();
+            }
+            if (method == "input.desktop") {
+                if (!allowed(kCapabilityInput)) {
+                    return has_id ? denied(id) : Json();
+                }
+                if (!params.contains("event") ||
+                    !params["event"].is_object()) {
+                    return has_id ? error(id, -32602, "event is required")
+                                  : Json();
+                }
+                std::string failure;
+                if (!world_.input_desktop(params["event"], failure)) {
+                    return has_id
+                               ? error(id, -32001, failure)
+                               : Json();
+                }
+                return has_id ? result(id, Json{{"accepted", true}}) : Json();
             }
             if (method == "command") {
                 if (!allowed(kCapabilityCommand)) {

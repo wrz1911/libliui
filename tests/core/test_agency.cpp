@@ -558,6 +558,56 @@ int main() {
               bad_shape["error"].value("code", 0) == -32000,
           "render.snapshot validates the provider result shape");
 
+    Json no_desktop_observe = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 17},
+        {"method", "observe.desktop"},
+    });
+    check(no_desktop_observe.contains("error") &&
+              no_desktop_observe["error"].value("code", 0) == -32001,
+          "observe.desktop reports an unattached provider");
+    world.set_desktop_observe_handler(
+        [](const Json &args, Json &result, std::string &) -> bool {
+            result = Json{{"source", "desktop"},
+                          {"seq", args.value("after_seq", 0ULL) + 1},
+                          {"width", 320},
+                          {"height", 200},
+                          {"format", "bgra8"}};
+            return true;
+        });
+    Json observed_desktop = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 18},
+        {"method", "observe.desktop"},
+        {"params", Json{{"after_seq", 41}}},
+    });
+    check(observed_desktop.contains("result") &&
+              observed_desktop["result"].value("source", std::string()) ==
+                  "desktop" &&
+              observed_desktop["result"].value("seq", 0ULL) == 42,
+          "observe.desktop returns the desktop provider result");
+    bool desktop_input_called = false;
+    world.set_desktop_input_handler(
+        [&](const Json &event, std::string &) -> bool {
+            desktop_input_called =
+                event.value("type", std::string()) == "key" &&
+                event.value("keycode", 0u) == 30u;
+            return desktop_input_called;
+        });
+    Json desktop_input = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 19},
+        {"method", "input.desktop"},
+        {"params",
+         Json{{"event",
+               Json{{"type", "key"}, {"phase", "press"},
+                    {"keycode", 30}}}}},
+    });
+    check(desktop_input.contains("result") &&
+              desktop_input["result"].value("accepted", false) &&
+              desktop_input_called,
+          "input.desktop forwards the event to the desktop provider");
+
     if (failures != 0) {
         return 1;
     }

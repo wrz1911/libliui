@@ -212,6 +212,11 @@
   API（BGRA8 最新帧）和 libei/EIS 输入 API（pointer/button/scroll/
   keycode）；Agency observe/input 桌面来源、触摸与真实 KWin/EIS 验收
   未完成前，能力报告 implementation 必须保持 false。
+- Agency 桌面协议（B-498）：`observe.desktop` 和 `input.desktop` 是
+  observe/input capability 的桌面来源，不是独立 desktop capability；
+  World 通过 desktop observe/input provider 挂接（景转到 `libliui_desktop`
+  帧/EIS）；协议测试已覆盖，但 `implementation` 仍须等真实 KWin/EIS
+  验收后再翻 true。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

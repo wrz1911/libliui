@@ -116,6 +116,10 @@ typedef libliui_result (LIBLIUI_CALL *libliui_agency_command_result_fn)(
     char **out_result_json);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_render_fn)(
     void *userdata, char **out_json);
+typedef libliui_result (LIBLIUI_CALL *libliui_agency_desktop_observe_fn)(
+    void *userdata, const char *args_json, char **out_json);
+typedef libliui_result (LIBLIUI_CALL *libliui_agency_desktop_input_fn)(
+    void *userdata, const char *event_json);
 
 /*
  * A world is the application's semantic truth. Nodes are updated through
@@ -226,6 +230,23 @@ LIBLIUI_AGENCY_API libliui_result
 libliui_agency_world_set_render_handler(libliui_agency_world *world,
                                         libliui_agency_render_fn handler,
                                         void *userdata);
+
+/*
+ * Desktop sources are exposed through the observe/input capabilities as
+ * parallel protocol methods observe.desktop and input.desktop, not as a
+ * separate desktop capability or session. The observe handler returns a
+ * JSON object (for example a frame snapshot); the input handler accepts an
+ * event JSON object. Passing NULL detaches the provider.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_desktop_observe_handler(
+    libliui_agency_world *world, libliui_agency_desktop_observe_fn handler,
+    void *userdata);
+
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_desktop_input_handler(
+    libliui_agency_world *world, libliui_agency_desktop_input_fn handler,
+    void *userdata);
 
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_world_pause(libliui_agency_world *world);

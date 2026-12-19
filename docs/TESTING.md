@@ -2404,3 +2404,22 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   `jing.desktop_control` 全部通过；
 - 2026-12-19 实测 7 个 `desktop.*` / `jing.desktop_control` 测试通过；
   ABI header inventory 与文档链接检查通过。
+
+## 88. Agency 桌面 observe/input 来源（B-498，2026-12-19）
+
+```sh
+cmake --build build --target libliui_agency libliui_agency_world_test libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(agency\.|jing\.agency$|jing\.desktop_control$)$' --output-on-failure
+```
+
+- 协议新增 `observe.desktop` 与 `input.desktop`，分别使用 observe/input
+  capability；`test_agency.cpp` 验证 provider 挂接、无 provider 报错、
+  desktop observe 返回 provider 对象、desktop input 转发给 provider；
+- 景 World 挂接 desktop observe/input provider，转发到
+  `libliui_desktop` 的 latest-frame 和 EIS 输入；真实 portal/EIS 数据
+  面验收尚未进行；
+- ABI 追加 `libliui_agency_world_set_desktop_observe_handler` /
+  `libliui_agency_world_set_desktop_input_handler`，快照通过；
+- 2026-12-19 实测 13 个 agency/jing 相关测试通过；`implementation.capture`
+  与 `implementation.input` 尚未翻转。

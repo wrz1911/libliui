@@ -427,6 +427,36 @@ v0 事件字段：
   wl 窗口注入，走与真实输入相同的窗口回调；命令式语义仍应优先使用
   `act` / `command`。
 
+### `observe.desktop`
+
+`observe` capability 的桌面来源。宿主可挂接桌面 provider；当前景的
+provider 来自 `libliui_desktop` 的 PipeWire latest-frame。它不新增
+desktop capability/session，仍需 `observe` grant 和用户的 portal 显式
+授权。
+
+参数（可选）：
+
+```json
+{"after_seq": 42, "timeout_ms": 1000}
+```
+
+返回最新帧对象，至少包含：
+
+```json
+{"source":"desktop","seq":43,"width":1920,"height":1080,
+ "stride":7680,"format":"bgra8","image_base64":"..."}
+```
+
+`timeout_ms=0` 且 `after_seq=0` 时返回当前最新帧；否则按 after_seq 等待
+下一帧。没有桌面 provider、未授权或没有帧时返回错误，不能伪造空帧。
+
+### `input.desktop`
+
+`input` capability 的桌面来源。参数与 `input.inject` 一样使用 `event`
+对象，但 provider 把它交给 EIS/libei 桌面输入；当前支持 pointer
+move/press/release/scroll 与 key（evdev `keycode`）。它同样需要
+`input` grant 和 portal 授权，不另设 desktop capability。
+
 ### 多 handler 路由
 
 World 的 action/command/input 均可通过

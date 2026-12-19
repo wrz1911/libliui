@@ -386,6 +386,39 @@ namespace libliui::agency {
         return true;
     }
 
+    bool World::observe_desktop(const Json &args, Json &result,
+                                std::string &error) {
+        if (!desktop_observe_handler_) {
+            error = "desktop observe provider is not attached to this world";
+            return false;
+        }
+        if (!desktop_observe_handler_(args, result, error)) {
+            if (error.empty()) {
+                error = "desktop observe failed";
+            }
+            return false;
+        }
+        if (!result.is_object()) {
+            error = "desktop observe handler must return a JSON object";
+            return false;
+        }
+        return true;
+    }
+
+    bool World::input_desktop(const Json &event, std::string &error) {
+        if (!desktop_input_handler_) {
+            error = "desktop input provider is not attached to this world";
+            return false;
+        }
+        if (!desktop_input_handler_(event, error)) {
+            if (error.empty()) {
+                error = "desktop input rejected";
+            }
+            return false;
+        }
+        return true;
+    }
+
     bool World::inject_input(const Json &event, std::string &error) {
         if (!input_handler_) {
             error = "no input handler";

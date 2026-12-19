@@ -18,6 +18,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -3976,6 +3977,10 @@ public:
             world_, &App::world_action, this);
         (void)libliui_agency_world_set_input_handler(
             world_, &App::input_event, this);
+        (void)libliui_agency_world_set_desktop_observe_handler(
+            world_, &App::desktop_observe_result, this);
+        (void)libliui_agency_world_set_desktop_input_handler(
+            world_, &App::desktop_input_event, this);
         if (atspi_requested &&
             !libliui_agency_host_atspi_available(host_)) {
             std::fprintf(stderr, "atspi unavailable: libliui jing\n");
@@ -4127,6 +4132,8 @@ public:
             agent->cancel();
         }
         if (desktop_session_ != nullptr) {
+            std::lock_guard<std::recursive_mutex> lock(
+                desktop_session_mutex_);
             libliui_desktop_session_close(desktop_session_);
             desktop_session_ = nullptr;
         }
@@ -4265,6 +4272,8 @@ public:
     }
 
     void stop_desktop_control(bool update_status = true) {
+        std::lock_guard<std::recursive_mutex> lock(
+            desktop_session_mutex_);
         if (desktop_session_ != nullptr) {
             libliui_desktop_session_close(desktop_session_);
             desktop_session_ = nullptr;
@@ -4281,6 +4290,8 @@ public:
     }
 
     void start_desktop_control() {
+        std::lock_guard<std::recursive_mutex> lock(
+            desktop_session_mutex_);
         if (desktop_session_ != nullptr) {
             return;
         }
@@ -10359,6 +10370,221 @@ private:
         return LIBLIUI_RESULT_UNSUPPORTED;
     }
 
+    static libliui_result LIBLIUI_CALL desktop_observe_result(
+        void *userdata, const char *args_json, char **out_json) {
+        auto *app = static_cast<App *>(userdata);
+        if (app == nullptr || out_json == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        *out_json = nullptr;
+        std::uint64_t after_seq = 0;
+        std::int32_t timeout_ms = 0;
+        try {
+            if (args_json != nullptr && args_json[0] != '\0') {
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json);
+                if (!args.is_object()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                after_seq = args.value("after_seq", 0ULL);
+                const auto timeout = args.value(
+                    "timeout_ms", nlohmann::json(0));
+                if (!timeout.is_number_integer()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const long long value = timeout.get<long long>();
+                if (value < 0 || value > 60'000) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                timeout_ms = static_cast<std::int32_t>(value);
+            }
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        libliui_desktop_frame *frame = nullptr;
+        {
+            std::lock_guard<std::recursive_mutex> lock(
+                app->desktop_session_mutex_);
+            if (app->desktop_session_ == nullptr) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            libliui_result result = LIBLIUI_RESULT_OK;
+            if (after_seq == 0 && timeout_ms == 0) {
+                result = libliui_desktop_session_observe(
+                    app->desktop_session_, &frame);
+            } else {
+                result = libliui_desktop_session_wait_frame(
+                    app->desktop_session_, after_seq, timeout_ms,
+                    &frame);
+            }
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+        }
+        libliui_desktop_frame_info info{};
+        const libliui_result info_result =
+            libliui_desktop_frame_get_info(frame, &info);
+        const std::uint8_t *pixels =
+            libliui_desktop_frame_pixels(frame);
+        if (info_result != LIBLIUI_RESULT_OK || pixels == nullptr ||
+            info.stride == 0 || info.height == 0 ||
+            static_cast<std::uint64_t>(info.stride) * info.height >
+                std::numeric_limits<std::size_t>::max()) {
+            libliui_desktop_frame_release(frame);
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        try {
+            const std::size_t bytes =
+                static_cast<std::size_t>(info.stride) * info.height;
+            nlohmann::json result = {
+                {"source", "desktop"},
+                {"seq", info.seq},
+                {"stream_index", info.stream_index},
+                {"width", info.width},
+                {"height", info.height},
+                {"stride", info.stride},
+                {"format", "bgra8"},
+                {"timestamp_ns", info.timestamp_ns},
+                {"dropped", info.dropped},
+                {"image_base64",
+                 base64_encode_main(std::string_view(
+                     reinterpret_cast<const char *>(pixels), bytes))},
+            };
+            const std::string text = result.dump();
+            char *buffer =
+                static_cast<char *>(std::malloc(text.size() + 1));
+            libliui_desktop_frame_release(frame);
+            if (buffer == nullptr) {
+                return LIBLIUI_RESULT_OUT_OF_MEMORY;
+            }
+            std::memcpy(buffer, text.data(), text.size());
+            buffer[text.size()] = '\0';
+            *out_json = buffer;
+            return LIBLIUI_RESULT_OK;
+        } catch (...) {
+            libliui_desktop_frame_release(frame);
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+    }
+
+    static std::uint32_t desktop_button_code(const nlohmann::json &event) {
+        if (event.contains("button_code") &&
+            event["button_code"].is_number_integer()) {
+            return event["button_code"].get<std::uint32_t>();
+        }
+        const std::string button =
+            event.value("button", std::string("left"));
+        if (button == "left") {
+            return 272u;
+        }
+        if (button == "right") {
+            return 273u;
+        }
+        if (button == "middle") {
+            return 274u;
+        }
+        return 0u;
+    }
+
+    static libliui_result LIBLIUI_CALL desktop_input_event(
+        void *userdata, const char *event_json) {
+        auto *app = static_cast<App *>(userdata);
+        if (app == nullptr || event_json == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        nlohmann::json event;
+        try {
+            event = nlohmann::json::parse(event_json);
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (!event.is_object() || !event.contains("type") ||
+            !event["type"].is_string()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const std::string type = event["type"].get<std::string>();
+        std::lock_guard<std::recursive_mutex> lock(
+            app->desktop_session_mutex_);
+        if (app->desktop_session_ == nullptr) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        libliui_desktop_session *session = app->desktop_session_;
+        if (type == "key") {
+            if (!event.contains("keycode") ||
+                !event["keycode"].is_number_integer() ||
+                !event.contains("phase") ||
+                !event["phase"].is_string()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const std::string phase = event["phase"].get<std::string>();
+            if (phase != "press" && phase != "release") {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            return libliui_desktop_session_keycode(
+                session, event["keycode"].get<std::uint32_t>(),
+                phase == "press" ? 1 : 0);
+        }
+        if (type != "pointer") {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        const std::string phase =
+            event.value("phase", std::string("move"));
+        const bool has_xy =
+            event.contains("x") && event.contains("y");
+        const double x = event.value("x", 0.0);
+        const double y = event.value("y", 0.0);
+        if (!std::isfinite(x) || !std::isfinite(y)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const std::uint32_t stream =
+            event.value("stream", 0u);
+        if (phase == "move" || phase == "motion" || phase == "press" ||
+            phase == "release") {
+            if (has_xy) {
+                const libliui_result moved =
+                    libliui_desktop_session_pointer_motion_absolute(
+                        session, stream, x, y);
+                if (moved != LIBLIUI_RESULT_OK) {
+                    return moved;
+                }
+            }
+            if (phase == "press" || phase == "release") {
+                const std::uint32_t button =
+                    desktop_button_code(event);
+                if (button == 0) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                return libliui_desktop_session_pointer_button(
+                    session, button, phase == "press" ? 1 : 0);
+            }
+            return has_xy ? LIBLIUI_RESULT_OK
+                          : LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (phase == "relative_motion") {
+            const double rx = event.value(
+                "relative_x", event.value("x", 0.0));
+            const double ry = event.value(
+                "relative_y", event.value("y", 0.0));
+            if (!std::isfinite(rx) || !std::isfinite(ry)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            return libliui_desktop_session_pointer_motion_relative(
+                session, rx, ry);
+        }
+        if (phase == "scroll" || phase == "scroll_stop") {
+            const double dx = event.value(
+                "scroll_x", event.value("x", 0.0));
+            const double dy = event.value(
+                "scroll_y", event.value("y", 0.0));
+            if (!std::isfinite(dx) || !std::isfinite(dy)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            return libliui_desktop_session_pointer_scroll(
+                session, dx, dy, phase == "scroll_stop" ? 1 : 0);
+        }
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+
     static libliui_result LIBLIUI_CALL input_event(
         void *userdata, const char *event_json) {
         auto *app = static_cast<App *>(userdata);
@@ -12741,6 +12967,7 @@ private:
     std::thread worker_;
     std::jthread agency_pump_;
     libliui_desktop_session *desktop_session_ = nullptr;
+    mutable std::recursive_mutex desktop_session_mutex_;
     std::uint32_t last_desktop_state_ = 0;
     std::atomic<std::uint32_t> desktop_public_state_{
         LIBLIUI_DESKTOP_SESSION_CLOSED};

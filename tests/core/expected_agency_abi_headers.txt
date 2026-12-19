@@ -86,6 +86,8 @@ header libliui/agency/agency.h
   typedef libliui_agency_command_desc = struct libliui_agency_command_desc
   typedef libliui_agency_command_fn = libliui_result (*)(void *, const char *, const char *)
   typedef libliui_agency_command_result_fn = libliui_result (*)(void *, const char *, const char *, char **)
+  typedef libliui_agency_desktop_input_fn = libliui_result (*)(void *, const char *)
+  typedef libliui_agency_desktop_observe_fn = libliui_result (*)(void *, const char *, char **)
   typedef libliui_agency_grant = struct libliui_agency_grant
   typedef libliui_agency_input_fn = libliui_result (*)(void *, const char *)
   typedef libliui_agency_mode = enum libliui_agency_mode
@@ -136,6 +138,8 @@ header libliui/agency/agency.h
   function libliui_agency_world_seq : uint64_t (const libliui_agency_world *)
   function libliui_agency_world_set_action_handler : libliui_result (libliui_agency_world *, libliui_agency_action_fn, void *)
   function libliui_agency_world_set_command_handler : libliui_result (libliui_agency_world *, libliui_agency_command_fn, void *)
+  function libliui_agency_world_set_desktop_input_handler : libliui_result (libliui_agency_world *, libliui_agency_desktop_input_fn, void *)
+  function libliui_agency_world_set_desktop_observe_handler : libliui_result (libliui_agency_world *, libliui_agency_desktop_observe_fn, void *)
   function libliui_agency_world_set_input_handler : libliui_result (libliui_agency_world *, libliui_agency_input_fn, void *)
   function libliui_agency_world_set_node : libliui_result (libliui_agency_world *, const libliui_agency_node_desc *)
   function libliui_agency_world_set_rate : libliui_result (libliui_agency_world *, double)

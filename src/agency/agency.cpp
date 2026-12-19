@@ -307,10 +307,14 @@ struct libliui_agency_world {
     libliui_agency_command_fn command_handler = nullptr;
     libliui_agency_input_fn input_handler = nullptr;
     libliui_agency_render_fn render_handler = nullptr;
+    libliui_agency_desktop_observe_fn desktop_observe_handler = nullptr;
+    libliui_agency_desktop_input_fn desktop_input_handler = nullptr;
     void *action_userdata = nullptr;
     void *command_userdata = nullptr;
     void *input_userdata = nullptr;
     void *render_userdata = nullptr;
+    void *desktop_observe_userdata = nullptr;
+    void *desktop_input_userdata = nullptr;
     std::vector<ActionRoute> action_routes;
     std::vector<CommandRoute> command_routes;
     std::vector<InputRoute> input_routes;
@@ -1227,6 +1231,87 @@ libliui_result libliui_agency_world_set_render_handler(
                                 exception.what();
                         return false;
                     }
+                });
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::exception &exception) {
+        world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+libliui_result libliui_agency_world_set_desktop_observe_handler(
+    libliui_agency_world *world,
+    libliui_agency_desktop_observe_fn handler, void *userdata) {
+    if (world == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    world->desktop_observe_handler = handler;
+    world->desktop_observe_userdata = userdata;
+    try {
+        if (handler == nullptr) {
+            world->model.set_desktop_observe_handler(
+                libliui::agency::DesktopObserveHandler{});
+        } else {
+            world->model.set_desktop_observe_handler(
+                [world](const Json &args, Json &result,
+                        std::string &error) -> bool {
+                    if (world->desktop_observe_handler == nullptr) {
+                        error = "no desktop observe handler";
+                        return false;
+                    }
+                    const std::string args_text = args.dump();
+                    char *json = nullptr;
+                    const libliui_result value =
+                        world->desktop_observe_handler(
+                            world->desktop_observe_userdata,
+                            args_text.c_str(), &json);
+                    if (value != LIBLIUI_RESULT_OK) {
+                        std::free(json);
+                        error = "desktop observe handler failed: " +
+                                result_message(value);
+                        return false;
+                    }
+                    return accept_handler_result(json, result, error);
+                });
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::exception &exception) {
+        world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+libliui_result libliui_agency_world_set_desktop_input_handler(
+    libliui_agency_world *world,
+    libliui_agency_desktop_input_fn handler, void *userdata) {
+    if (world == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    world->desktop_input_handler = handler;
+    world->desktop_input_userdata = userdata;
+    try {
+        if (handler == nullptr) {
+            world->model.set_desktop_input_handler(
+                libliui::agency::DesktopInputHandler{});
+        } else {
+            world->model.set_desktop_input_handler(
+                [world](const Json &event, std::string &error) -> bool {
+                    if (world->desktop_input_handler == nullptr) {
+                        error = "no desktop input handler";
+                        return false;
+                    }
+                    const std::string event_text = event.dump();
+                    const libliui_result value =
+                        world->desktop_input_handler(
+                            world->desktop_input_userdata,
+                            event_text.c_str());
+                    if (value != LIBLIUI_RESULT_OK) {
+                        error = "desktop input handler failed: " +
+                                result_message(value);
+                        return false;
+                    }
+                    return true;
                 });
         }
         return LIBLIUI_RESULT_OK;

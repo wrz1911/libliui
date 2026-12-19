@@ -559,8 +559,8 @@ Agency `observe` 的桌面来源对齐现有观察语义（`wait_frame` 供宿�
 使用），不另设独立 desktop capability/session；默认 hidden cursor、
 无持久化。
 
-当前模块层已加入 PipeWire 捕获流与不可变 BGRA8 帧快照 API；Agency
-observe 桌面来源、真实 KWin portal 帧验收和 P1 的能力报告
+当前模块层已加入 PipeWire 捕获流与不可变 BGRA8 帧快照 API，Agency
+`observe.desktop` 已接入；真实 KWin portal 帧验收和 P1 的能力报告
 `implementation.capture=true` 仍在后续增量。
 
 **P2**：RemoteDesktop + `ConnectToEIS`/libei 输入（键盘/指针/touch）；
@@ -568,8 +568,8 @@ observe 桌面来源、真实 KWin portal 帧验收和 P1 的能力报告
 不引入 D-Bus `Notify*`；EIS mock 测试；追加实现 backend API。
 
 当前模块层已加入 `ConnectToEIS` + libei 输入线程与 pointer/keyboard/
-scroll 输入 API；Agency input 桌面来源、触摸和真实 EIS 验收仍在后续
-增量。
+scroll 输入 API，Agency `input.desktop` 已接入；触摸和真实 EIS 验收
+仍在后续增量。
 
 **P3**：组合 session（一次授权）、DMA-BUF/零拷贝（待定）、cursor
 metadata、持久化 token 的可选转发与真实 KWin 手动验收。
