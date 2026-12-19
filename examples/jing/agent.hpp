@@ -255,13 +255,7 @@ public:
     [[nodiscard]] const nlohmann::json &history() const noexcept {
         return history_;
     }
-    bool set_history(const nlohmann::json &history) {
-        if (!history.is_array()) {
-            return false;
-        }
-        history_ = history;
-        return true;
-    }
+    bool set_history(const nlohmann::json &history);
     void set_model(std::string model) {
         if (!model.empty()) {
             settings_.model = std::move(model);

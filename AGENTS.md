@@ -303,6 +303,10 @@
   默认 JPEG 1280x720、artifact、OCR，只把 OCR/媒体元数据交给文本模型，
   剥离 `image_base64`；工具仍须按 status readiness 使用，未来 DeepSeek
   多模态 adapter 再把 artifact 变媒体输入。
+- UTF-8 容错（B-515）：shell/tool 输出、事件文本、用户消息和
+  `set_history` 全部经 `ensure_utf8`；`context_history`/模型请求/摘要用
+  `dump(..., error_handler_t::replace)`。`tail -c` 截断多字节字符会产生
+  非法 UTF-8，不能让它进入 history 后使 `message.dump()` 抛 316。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

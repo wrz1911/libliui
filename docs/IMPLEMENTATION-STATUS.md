@@ -382,6 +382,8 @@
   剪贴板 UTF-8 插入已加入；真实 IME 组合状态仍未接管；
 - 内部 Agent 桌面工具（B-514）：窗口/激活/观察/输入工具已接入 Agent
   工具循环；观察默认 OCR + JPEG artifact，不把图像字节放进文本上下文；
+- UTF-8 容错（B-515）：工具/shell 输出和 Agent 历史在边界处清洗非法
+  UTF-8；修复 `tail -c` 截断导致 `context_history` 抛 316、回合停止的问题；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

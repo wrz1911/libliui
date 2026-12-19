@@ -2663,3 +2663,22 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   模型上下文；
 - 2026-12-19 实测 `jing.agent` 通过；真实内部 Agent 模型驱动 KWrite/中文
   的端到端仍需人工验证，不加入 CI。
+
+## 104. Agent UTF-8 工具输出容错（B-515，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^jing\.agent$' --output-on-failure
+```
+
+- 真实会话在 `tail -c 6000` 截断中文 Markdown 时得到首字节 `0xB9` 的
+  非法 UTF-8；该 shell 结果进入 Agent history 后，`context_history` 的
+  `message.dump()` 抛 `json.exception.type_error.316`，回合停止并可复现
+  于后续“继续”；
+- 修复：工具/shell 输出、事件文本、用户/排队消息和 `set_history` 清洗
+  UTF-8；上下文估算、摘要和模型请求使用 replace 错误处理；
+- `jing.agent` 新增 `printf '\\271'` 非法 shell 字节和脏 history 恢复
+  断言；
+- 2026-12-19 实测 `jing.agent` 通过；真实主景重启后的“继续”恢复仍需
+  人工确认。

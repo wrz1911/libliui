@@ -1758,6 +1758,47 @@ int main() {
     }
 
     {
+        int calls = 0;
+        jing::AgentSettings utf8_settings = settings;
+        utf8_settings.permission_mode = jing::PermissionMode::full_access;
+        utf8_settings.system_prompt = "invalid utf8 test";
+        auto utf8_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            if (calls == 1) {
+                return assistant_shell_response(
+                    "utf8-shell", "printf '\\271'");
+            }
+            const std::string observation = tool_content(request);
+            check(!observation.empty(),
+                  "invalid shell bytes are repaired into tool context");
+            return assistant_text_response("UTF-8 检查完成。");
+        };
+        jing::Agent utf8_agent(
+            utf8_settings, utf8_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(utf8_agent.run_turn("输出一个非法字节"),
+              "run_turn survives invalid UTF-8 tool output");
+        check(calls == 2,
+              "model receives a repaired tool result step");
+
+        nlohmann::json dirty = nlohmann::json::array({
+            {{"role", "tool"},
+             {"content", std::string(1, static_cast<char>(0xB9))}}});
+        check(utf8_agent.set_history(dirty),
+              "set_history accepts a history array");
+        std::string dumped;
+        try {
+            dumped = utf8_agent.history().dump();
+        } catch (...) {
+            check(false, "sanitized history can be dumped");
+        }
+        check(!dumped.empty(),
+              "sanitized history remains serializable");
+    }
+
+    {
         int desktop_calls = 0;
         int windows_calls = 0;
         int observe_calls = 0;

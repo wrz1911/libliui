@@ -40,16 +40,20 @@ namespace {
 
 constexpr std::size_t max_tool_output_chars = 24000;
 
+bool valid_utf8(std::string_view text);
+std::string ensure_utf8(std::string_view text);
+
 std::string truncate_text(std::string_view text, std::size_t limit) {
-    if (text.size() <= limit) {
-        return std::string(text);
+    const std::string safe = ensure_utf8(text);
+    if (safe.size() <= limit) {
+        return safe;
     }
     std::size_t cut = limit;
     while (cut > 0 &&
-           (static_cast<unsigned char>(text[cut]) & 0xC0u) == 0x80u) {
+           (static_cast<unsigned char>(safe[cut]) & 0xC0u) == 0x80u) {
         --cut;
     }
-    std::string result(text.substr(0, cut));
+    std::string result(safe.substr(0, cut));
     result += "\n[输出已截断]";
     return result;
 }
@@ -1136,6 +1140,48 @@ bool valid_utf8(std::string_view text) {
     return true;
 }
 
+std::string ensure_utf8(std::string_view text) {
+    if (valid_utf8(text)) {
+        return std::string(text);
+    }
+    try {
+        const std::string quoted = nlohmann::json(std::string(text))
+                                       .dump(-1, ' ', false,
+                                             nlohmann::json::
+                                                 error_handler_t::replace);
+        return nlohmann::json::parse(quoted).get<std::string>();
+    } catch (...) {
+        std::string fallback;
+        fallback.reserve(text.size());
+        for (const unsigned char character : text) {
+            fallback.push_back(character < 0x80u
+                                   ? static_cast<char>(character)
+                                   : '?');
+        }
+        return fallback;
+    }
+}
+
+void sanitize_json_strings(nlohmann::json &value) {
+    if (value.is_string()) {
+        value = ensure_utf8(value.get_ref<const std::string &>());
+    } else if (value.is_array()) {
+        for (auto &entry : value) {
+            sanitize_json_strings(entry);
+        }
+    } else if (value.is_object()) {
+        for (auto &[key, entry] : value.items()) {
+            (void)key;
+            sanitize_json_strings(entry);
+        }
+    }
+}
+
+std::string safe_dump(const nlohmann::json &value) {
+    return value.dump(-1, ' ', false,
+                      nlohmann::json::error_handler_t::replace);
+}
+
 const char *file_kind_name(std::uint32_t kind_value) {
     if (kind_value == LIBLIUI_UNIX_FILE_REGULAR) {
         return "regular";
@@ -1478,7 +1524,7 @@ build_model_request(const AgentSettings &settings,
     }
     std::string body;
     try {
-        body = request.dump();
+        body = safe_dump(request);
     } catch (const std::exception &error) {
         return std::unexpected(std::string("序列化模型请求失败: ") +
                                error.what());
@@ -2128,8 +2174,18 @@ void Agent::emit(AgentEventKind kind, std::string title,
         return;
     }
     std::lock_guard lock(event_mutex_);
-    event_(AgentEvent{kind, std::move(title), std::move(text),
+    event_(AgentEvent{kind, ensure_utf8(title), ensure_utf8(text),
                       std::move(history), std::move(call_id)});
+}
+
+bool Agent::set_history(const nlohmann::json &history) {
+    if (!history.is_array()) {
+        return false;
+    }
+    nlohmann::json sanitized = history;
+    sanitize_json_strings(sanitized);
+    history_ = std::move(sanitized);
+    return true;
 }
 
 void Agent::stop_all_shells() {
@@ -3487,7 +3543,7 @@ nlohmann::json Agent::context_history(bool &truncated) const {
     std::size_t used = 0;
     for (std::size_t index = history_.size(); index > 0; --index) {
         const auto &message = history_[index - 1];
-        const std::size_t estimate = message.dump().size() + 8;
+        const std::size_t estimate = safe_dump(message).size() + 8;
         if (start < history_.size() &&
             used + estimate > settings_.context_char_budget) {
             break;
@@ -3535,7 +3591,7 @@ bool Agent::compact_context() {
     std::size_t used = 0;
     for (std::size_t index = history_.size(); index > 0; --index) {
         const auto &message = history_[index - 1];
-        const std::size_t estimate = message.dump().size() + 8;
+        const std::size_t estimate = safe_dump(message).size() + 8;
         if (start < history_.size() &&
             used + estimate > keep_chars) {
             break;
@@ -3604,7 +3660,7 @@ bool Agent::compact_context() {
               {{"role", "user"},
                {"content",
                 "以下是较早的对话消息（JSON 数组）：\n" +
-                    earlier.dump()}}})},
+                    safe_dump(earlier)}}})},
         {"stream", true},
         {"stream_options", {{"include_usage", false}}},
         {"temperature", 0},
@@ -4861,6 +4917,7 @@ bool Agent::append_pending_messages() {
         return false;
     }
     for (std::string &message : messages) {
+        message = ensure_utf8(message);
         emit(AgentEventKind::queued_message, "你", message, history_);
         history_.push_back(
             {{"role", "user"}, {"content", std::move(message)}});
@@ -4879,7 +4936,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
         return false;
     }
     history_.push_back({{"role", "user"},
-                        {"content", std::string(wish)}});
+                        {"content", ensure_utf8(wish)}});
     for (std::size_t step = 0;
          settings_.max_steps == 0 ||
          step < settings_.max_steps;
@@ -5027,7 +5084,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 }
             }
             const std::string result =
-                run_tool(name, arguments, call_id);
+                ensure_utf8(run_tool(name, arguments, call_id));
             history_.push_back({
                 {"role", "tool"},
                 {"tool_call_id", call_id},
