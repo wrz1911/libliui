@@ -208,6 +208,33 @@ libliui::core::fill_path(canvas, shape, {1.0f, 1.0f, 1.0f, 1.0f});
 - `arc_to` 仍用于从当前点到角点的相切圆角；旋转椭圆可由 Canvas 变换或
   `arc_to` 组合实现。
 
+### 4.4 Image tile/重复图案
+
+Image Paint 默认只在 `x0,y0,x1,y1` 指定的 path-local 矩形内采样。设置
+`LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`（C++ `Paint::set_image_tile()`）后，
+忽略该矩形的裁剪，矩形外按 Image 自身的 wrap 采样：
+
+```cpp
+auto image = libliui::core::Image::create_ex(
+    canvas, width, height, pixels, pitch,
+    libliui::core::ImageFilter::linear,
+    libliui::core::ColorSpace::srgb,
+    libliui::core::PixelFormat::rgba8,
+    libliui::core::ImageWrap::repeat);
+auto paint = libliui::core::Paint::from_image(
+    *image, {0.0f, 0.0f, width, height});
+paint.set_image_tile();
+libliui::core::fill_path_paint(canvas, path, paint);
+```
+
+- `ImageWrap::repeat` / `mirror_repeat` 形成重复图案；`clamp_to_edge` 则把
+  边缘像素延伸到矩形外；
+- tile 的起点和逻辑尺寸由 Paint 的 image 矩形决定，并随 Canvas 变换；
+- 这不是 CanvasPattern 的隐式坐标空间原点锚定/不缩放规则；要模拟后者，可把
+  tile 矩形放在原点并使用图像像素尺寸；
+- C ABI 直接设置 `paint.flags |= LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`；旧
+  Texture 的采样器是 clamp，因此使用旧 Texture 时 tile 表现为边缘延伸。
+
 ## 5. Paint flags
 
 C++ `Paint` 用类型化字段和 setter 表达 blend/filter：
@@ -217,9 +244,9 @@ Paint paint = Paint::solid({1.0f, 1.0f, 1.0f, 1.0f});
 paint.set_blend(PaintBlend::add).set_filter(PaintFilter::blur);
 ```
 
-C ABI 的 `libliui_core_paint.flags` 仍是低 2 位 blend、bits 2..4 filter；
-`Paint::c_flags()` 生成同样的位模式。需要直接传 C 结构时，可按 C 头文件
-注释手算 flags。
+C ABI 的 `libliui_core_paint.flags` 低 2 位是 blend、bits 2..4 是 filter、
+bit 5 是 Image tile（`LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`）；`Paint::c_flags()`
+生成同样的位模式。需要直接传 C 结构时，可按 C 头文件注释手算 flags。
 
 颜色矩阵使用行主序 4×5 矩阵：
 

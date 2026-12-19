@@ -40,6 +40,9 @@
   预乘 RGBA8/RGBA16F 图像，支持 nearest/linear、clamp/repeat/mirror 与可选
   mipmap 链；`Paint` 末尾追加 `image_object` 字段并保留旧 `image` texture 字段；
   旧 struct_size 仍按 texture 路径工作，新 struct_size 优先使用 Image 对象；
+  `Paint.flags` bit 5（`LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`）使 Image Paint
+  忽略 image 矩形的裁剪，按 Image 的 wrap 模式在矩形外采样：repeat/mirror
+  形成重复图案，clamp 延伸边缘（B-590）；
 - Text v0：`libliui_core_text_*` / C++ `Text` 是不依赖 Canvas 的不可变段落对象，
   创建时复制 runs、样式、tag 与 max_width；measure/draw/hit_test/position/
   selection 委托现有 text-runs 内核。布局和 shaping 仍由调用时的 Canvas 字体/
@@ -292,7 +295,9 @@ Paint 是可复用、可组合的绘制属性：
 
 - 纯色；
 - 线性、径向、锥形渐变（通过 Gradient 资源支持任意数量 stop）；
-- 图片/纹理图案；
+- 图片/纹理图案；Image Paint 默认裁剪到 image 矩形，tile 标志改为按 Image
+  wrap 采样（B-590）；当前未实现 CanvasPattern 的隐式坐标空间原点锚定与
+  不缩放规则，tile 矩形由 Paint 的 path-local 矩形显式给出；
 - 混合模式；
 - 滤波/效果（阴影、模糊、颜色矩阵、发光等）；当前已实现 blur、color-matrix、
   shadow/glow；

@@ -138,7 +138,8 @@ namespace libliui::ui {
                         float origin_y, float inv_xx, float inv_xy,
                         float inv_yx, float inv_yy,
                         std::uint32_t blend_mode = 0,
-                        std::uint32_t image_color_space = 0);
+                        std::uint32_t image_color_space = 0,
+                        bool tile = false);
         // Composites an offscreen layer through a path mask. Both rects are
         // window logical coordinates; their intersection behavior is handled by
         // the shader's mask coverage and the layer primitive's coverage.

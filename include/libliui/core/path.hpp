@@ -244,6 +244,8 @@ struct Paint {
     const libliui_core_texture *image = nullptr;
     const libliui_core_image *image_object = nullptr;
     const libliui_core_material *material_object = nullptr;
+    // When true, image Paint samples outside its rect using Image wrap.
+    bool image_tile = false;
     // Optional multi-stop gradient resource for linear/radial/conic Paint values.
     // The Gradient must outlive every draw that uses this Paint.
     const Gradient *gradient_object = nullptr;
@@ -291,7 +293,13 @@ struct Paint {
 
     [[nodiscard]] constexpr std::uint32_t c_flags() const noexcept {
         return (static_cast<std::uint32_t>(blend) & 0x3u) |
-               ((static_cast<std::uint32_t>(filter) & 0x7u) << 2);
+               ((static_cast<std::uint32_t>(filter) & 0x7u) << 2) |
+               (image_tile ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE : 0u);
+    }
+
+    constexpr Paint &set_image_tile(bool enabled = true) noexcept {
+        image_tile = enabled;
+        return *this;
     }
 
     static Paint solid(Color color) {

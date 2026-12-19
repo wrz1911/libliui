@@ -172,6 +172,13 @@ int main() {
                   (LIBLIUI_CORE_PAINT_BLEND_ADD |
                    (LIBLIUI_CORE_PAINT_FILTER_GLOW << 2)),
           "typed Paint glow uses the 3-bit filter field");
+    check(!typed_paint.image_tile,
+          "typed Paint image tiling defaults off");
+    typed_paint.set_image_tile();
+    check(typed_paint.image_tile &&
+              (typed_paint.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE) != 0,
+          "typed Paint image tiling maps to the C flag bit");
 
     Path rounded;
     check(rounded.move_to(20.0f, 0.0f).has_value(),

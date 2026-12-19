@@ -78,6 +78,13 @@ typedef enum libliui_core_paint_kind {
 } libliui_core_paint_kind;
 
 /*
+ * Image Paint flag: ignore the image rect as a clip and sample outside it
+ * using the Image's wrap mode. Use Image wrap repeat/mirror for a repeating
+ * pattern; clamp extends the edge pixels. Only meaningful for image Paint.
+ */
+#define LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE (1u << 5)
+
+/*
  * Paint value shared by Canvas Core fills/strokes. Gradient endpoints,
  * radial centers/radii, and conic centers are in path-local logical
  * coordinates and are transformed with the current Canvas state; conic
@@ -86,9 +93,10 @@ typedef enum libliui_core_paint_kind {
  * may pass a smaller
  * struct_size for the features they use. flags low 2 bits select the blend mode
  * (libliui_core_paint_blend); bits 2..4 select the filter mode
- * (libliui_core_paint_filter); higher bits are reserved. filter_radius is the
- * Gaussian blur radius in logical pixels (filter == BLUR); older callers may
- * omit it and keep struct_size without filter_radius.
+ * (libliui_core_paint_filter); bit 5 selects image tiling for image Paint;
+ * other higher bits are reserved. filter_radius is the Gaussian blur radius in
+ * logical pixels (filter == BLUR); older callers may omit it and keep
+ * struct_size without filter_radius.
  */
 typedef struct libliui_core_paint {
     uint32_t struct_size;

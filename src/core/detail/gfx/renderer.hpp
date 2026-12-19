@@ -39,7 +39,8 @@ namespace libliui::gfx {
         flag_hgradient = 4,
         flag_shimmer = 8,
         flag_alpha_mask = 16,
-        flag_gradient_lut = 1u << 11
+        flag_gradient_lut = 1u << 11,
+        flag_image_tile = 1u << 12
     };
     constexpr uint32_t flag_blend_shift = 5;
     constexpr uint32_t flag_source_color_shift = 8;

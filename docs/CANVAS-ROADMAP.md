@@ -31,7 +31,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Stroke | 宽度、butt/round/square cap、miter/round/bevel join、miter limit | 虚线/offset 已补；几何级描边仍在 CPU 展平后生成掩码 |
 | Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow | 重复 pattern、更多混合模式；stop 插值仍按引擎预乘工作空间语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material | 无独立 layer tree；符合不引入布局/控件树的边界 |
-| Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样 | 图像源裁剪/重复图案仍主要由 Paint 矩形语义表达 |
+| Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 标志（B-590） | 重复图案已支持显式 tile 矩形 + Image wrap；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform、repeat-x/y |
 | Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret | BuiltLayout 缓存、文本轮廓 Path、更多装饰/遮罩的复用 |
 | Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | 无 ImGui 式任意用户 draw callback；以 Material/Layer 为受控扩展入口 |
 | World | Canvas 状态/对象与 Agency 投影 | 旧式立即 draw* 与 Agency 对象身份的自动关联尚未完成 |
@@ -102,9 +102,15 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - 本轮未包含 per-corner 圆角、旋转椭圆参数或椭圆弧部分；可用
   `arc_to` 与 Canvas 变换组合，等真实需求再决定是否扩展签名。
 
-### P3：合成、图像与文字
+### P3：合成、图像与文字（图像 tile 已完成，B-590；其余待做）
 
-- 图像 repetition/pattern 与更完整的 Canvas 合成模式；
+- Image Paint 已通过 `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`（C++
+  `Paint::set_image_tile()`）支持 tile：忽略 image 矩形裁剪，按 Image 的
+  wrap 模式在外部采样；repeat/mirror 形成重复图案，clamp 延伸边缘。tile
+  矩形仍由 Paint 的 path-local 矩形显式给出，尚不是 CanvasPattern 的隐式
+  坐标空间原点锚定/不缩放规则；
+- 尚未完成：更完整的 Canvas 合成/混合模式、CanvasPattern 式独立 transform
+  与 repeat-x/y；
 - Text 的 BuiltLayout 缓存、文本轮廓 Path、装饰/遮罩复用同一 shaping/字体资源；
 - 旧式 draw* 与 World/Agency 对象身份的关联，必须在所有者声明的范围内做，
   不推断私有状态。
@@ -126,6 +132,8 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   内建保证）；
 - [HTML Canvas 2D 规范：context/state/styles/paths/images/compositing 入口](https://html.spec.whatwg.org/multipage/canvas.html#2)
   （linear/radial/conic gradient、CanvasPattern、dash、text 等标准形状）；
+  B-590 的 tile 是显式 image 矩形 + Image wrap，不采用 CanvasPattern 的
+  坐标空间原点隐式锚定与不缩放规则；
 - [WHATWG Canvas 2D gradient 插值说明](https://html.spec.whatwg.org/multipage/canvas.html#8)
   （stop 之间在 context 颜色空间内插值；规范要求不预乘 alpha；确认 B-587 的
   预乘插值不是完整浏览器对齐，已列为后续事项）；

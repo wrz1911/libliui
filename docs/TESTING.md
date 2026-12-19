@@ -3578,3 +3578,18 @@ ctest --test-dir build -R '^(core\.path|core\.abi_symbols|core\.abi_headers)$' -
 - C ABI 测试覆盖五个新入口的成功路径和非法参数；
 - `core.abi_headers` / `core.abi_symbols` 快照已更新；无新增公共头或渲染
   类别，`core.abi_inventory` 计数不变。
+
+
+## 160. Image Paint tile 标志（B-590，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.path|core\.abi_headers|core\.abi_inventory)$' --output-on-failure
+```
+
+- `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE` 是 `paint.flags` bit 5；
+  C++ `Paint::set_image_tile()` 写入同一位；
+- `core.canvas_core_offscreen` 使用 nearest + repeat Image，验证默认 Image
+  Paint 在 image 矩形外透明、tile 后外部按 wrap 重复采样；
+- `core.path` 验证 `c_flags()` 的 blend/filter/tile 位组合；旧调用未设置
+  该位时行为不变；
+- `core.abi_headers` 快照包含新宏；无新增 C 符号或公共头。

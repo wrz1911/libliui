@@ -282,3 +282,15 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - `core.abi_headers` / `core.abi_symbols` 快照更新；`core.path` 覆盖
   rect/ellipse/circle/rounded_rect/arc 的 bounds、contains、连接/开放语义
   和非法参数；`core.abi_inventory` 仍通过。
+
+
+## 17. 冻结后兼容追加：Image Paint tile 标志（B-590）
+
+- `path.h` 新增宏 `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`（flags bit 5），
+  不增加符号，不改变 `libliui_core_paint` 的大小/布局；公共 C 头仍为 124、
+  头快照 13 份、共享 target 32；
+- C++26 增加 `Paint::image_tile` 与 `set_image_tile()`，属于源码级追加；
+  该位只对 Image Paint 有意义，旧调用未设置时行为不变；
+- `core.abi_headers` 快照更新（包含宏声明）；`core.canvas_core_offscreen`
+  覆盖 image 矩形外默认透明、tile 后按 repeat Image 采样，以及
+  `core.path` 的 `c_flags()` 位映射；`core.abi_symbols` 不变。

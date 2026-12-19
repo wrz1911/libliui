@@ -909,3 +909,11 @@
   幅值 clamp 到 2π，正值顺时针。C ABI 符号快照 +5，C 头数量不变。
   研究口径：WHATWG `roundRect` 明确新增闭合 subpath、半径按 CSS 规则缩放、
   负半径拒绝（链接见 `docs/CANVAS-ROADMAP.md` §5）。
+- Image Paint tile（B-590）：`path.h` 增加
+  `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE = 1u << 5`，C++ `Paint::image_tile` /
+  `set_image_tile()`；Image Paint 设置后忽略 image 矩形裁剪，按 Image wrap
+  采样：repeat/mirror 是重复图案，clamp 是边缘延伸。旧 Texture 采样器为
+  clamp，因此 tile 在旧 Texture 上表现为边缘延伸。tile 矩形由 Paint 的
+  path-local image 矩形显式给出，不等同 CanvasPattern 的坐标空间原点隐式
+  锚定/不缩放；不要宣称完整 CanvasPattern 兼容。无新增符号/公共头，头快照
+  增加宏。

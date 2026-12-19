@@ -538,10 +538,13 @@ void main() {
                               p.params.z * delta.x + p.params.w * delta.y);
         vec2 size = p.radii.zw - p.radii.xy;
         vec2 iuv = (local_pos - p.radii.xy) / size;
-        float inside = step(0.0, min(iuv.x, iuv.y)) *
-                       step(max(iuv.x, iuv.y), 1.0);
-        vec4 image = texture(textures[nonuniformEXT(p.info.w)],
-                             clamp(iuv, vec2(0.0), vec2(1.0)));
+        float inside = 1.0;
+        if ((p.info.z & FLAG_IMAGE_TILE) == 0u) {
+            inside = step(0.0, min(iuv.x, iuv.y)) *
+                     step(max(iuv.x, iuv.y), 1.0);
+            iuv = clamp(iuv, vec2(0.0), vec2(1.0));
+        }
+        vec4 image = texture(textures[nonuniformEXT(p.info.w)], iuv);
         const uint source_space =
             (p.info.z >> FLAG_SOURCE_COLOR_SPACE_SHIFT) & 7u;
         image = source_to_working_space(image, source_space);

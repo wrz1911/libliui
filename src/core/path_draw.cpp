@@ -34,6 +34,7 @@ namespace {
         const libliui_core_texture *image = nullptr;
         const libliui_core_image *image_object = nullptr;
         const libliui_core_material *material = nullptr;
+        bool image_tile = false;
         const libliui_core_gradient *gradient_object = nullptr;
         std::uint32_t blend = 0;
         std::uint32_t filter = 0;
@@ -58,6 +59,8 @@ namespace {
         }
         out.blend = paint->flags & 3u;
         out.filter = (paint->flags >> 2) & 7u;
+        out.image_tile =
+            (paint->flags & LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE) != 0u;
         out.conic = false;
         if (out.filter > LIBLIUI_CORE_PAINT_FILTER_GLOW) {
             return false;
@@ -454,7 +457,7 @@ namespace {
                 static_cast<float>(origin.x), static_cast<float>(origin.y),
                 static_cast<float>(inv_xx), static_cast<float>(inv_xy),
                 static_cast<float>(inv_yx), static_cast<float>(inv_yy),
-                paint.blend, image_color_space);
+                paint.blend, image_color_space, paint.image_tile);
         } else if (paint.gradient) {
             const libliui::geom::Point from = canvas->transform.apply(
                 libliui::geom::Point{paint.x0, paint.y0});

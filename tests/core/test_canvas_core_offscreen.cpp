@@ -2476,6 +2476,48 @@ int main() {
                       near(repeat_corner.r, 255) &&
                       repeat_corner.g < 20,
                   "Image wrap modes resolve both UV axes");
+
+            libliui_core_paint image_paint{};
+            image_paint.struct_size = sizeof(image_paint);
+            image_paint.kind = LIBLIUI_CORE_PAINT_IMAGE;
+            image_paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            image_paint.image_object = wrap_repeat;
+            image_paint.x0 = 0.0f;
+            image_paint.y0 = 0.0f;
+            image_paint.x1 = 2.0f;
+            image_paint.y1 = 2.0f;
+            const auto clipped_pattern =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &image_paint) ==
+                              LIBLIUI_RESULT_OK,
+                          "clipped Image Paint fill succeeds");
+                });
+            check(pixel_at(clipped_pattern, 20, 64).a < 20,
+                  "Image Paint clips outside its rect by default");
+
+            libliui_core_paint tiled_image = image_paint;
+            tiled_image.flags |= LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE;
+            const auto tiled_pattern =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &tiled_image) ==
+                              LIBLIUI_RESULT_OK,
+                          "tiled Image Paint fill succeeds");
+                });
+            const auto tile_red = pixel_at(tiled_pattern, 20, 64);
+            const auto tile_green = pixel_at(tiled_pattern, 21, 64);
+            const auto tile_blue = pixel_at(tiled_pattern, 20, 65);
+            const auto tile_white = pixel_at(tiled_pattern, 21, 65);
+            check(tile_red.a >= 250 && near(tile_red.r, 255) &&
+                      tile_red.g < 20 && tile_red.b < 20 &&
+                      tile_green.a >= 250 && near(tile_green.g, 255) &&
+                      tile_green.r < 20 && tile_green.b < 20 &&
+                      tile_blue.a >= 250 && near(tile_blue.b, 255) &&
+                      tile_blue.r < 20 && tile_blue.g < 20 &&
+                      tile_white.a >= 250 && near(tile_white.r, 255) &&
+                      near(tile_white.g, 255) && near(tile_white.b, 255),
+                  "tiled Image Paint repeats using Image wrap mode");
         }
         if (wrap_clamp != nullptr) {
             libliui_core_image_destroy(wrap_clamp);
