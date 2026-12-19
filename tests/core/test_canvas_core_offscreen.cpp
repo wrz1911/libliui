@@ -883,6 +883,74 @@ int main() {
                   additive_paint_pixel.a >= 250,
               "paint blend additive composites with destination");
 
+        const auto composite_paint = [&](std::uint32_t mode) {
+            auto paint = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
+            paint.flags =
+                (mode & 3u) |
+                ((mode & 4u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH : 0u);
+            return paint;
+        };
+        const auto composite_paint_image = [&](std::uint32_t mode,
+                                               bool red_background) {
+            const auto paint = composite_paint(mode);
+            return render([&](libliui_core_canvas &canvas) {
+                if (red_background) {
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                              libliui_color{1.0f, 0.0f, 0.0f, 1.0f},
+                              0.0f) == LIBLIUI_RESULT_OK,
+                          "composite paint background succeeds");
+                }
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &paint) == LIBLIUI_RESULT_OK,
+                      "composite paint fill succeeds");
+            });
+        };
+        const auto destination_over_pixel = pixel_at(
+            composite_paint_image(
+                LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OVER, true),
+            64, 64);
+        check(destination_over_pixel.a >= 250 &&
+                  near(destination_over_pixel.r, 255) &&
+                  destination_over_pixel.g < 20 &&
+                  destination_over_pixel.b < 20,
+              "destination-over paints behind the destination");
+        const auto destination_out_pixel = pixel_at(
+            composite_paint_image(
+                LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OUT, true),
+            64, 64);
+        check(destination_out_pixel.a < 20 &&
+                  destination_out_pixel.r < 20 &&
+                  destination_out_pixel.g < 20 &&
+                  destination_out_pixel.b < 20,
+              "destination-out clears destination alpha");
+        const auto source_atop_pixel = pixel_at(
+            composite_paint_image(LIBLIUI_CORE_PAINT_BLEND_SOURCE_ATOP,
+                                  false),
+            64, 64);
+        check(source_atop_pixel.a < 20,
+              "source-atop paints only where destination exists");
+        const auto source_atop_over_pixel = pixel_at(
+            composite_paint_image(LIBLIUI_CORE_PAINT_BLEND_SOURCE_ATOP,
+                                  true),
+            64, 64);
+        check(source_atop_over_pixel.a >= 250 &&
+                  near(source_atop_over_pixel.b, 255) &&
+                  source_atop_over_pixel.r < 20,
+              "source-atop paints source over opaque destination");
+        const auto xor_pixel = pixel_at(
+            composite_paint_image(LIBLIUI_CORE_PAINT_BLEND_XOR, false),
+            64, 64);
+        check(xor_pixel.a >= 250 && near(xor_pixel.b, 255) &&
+                  xor_pixel.r < 20,
+              "xor paints source outside destination");
+        const auto xor_over_pixel = pixel_at(
+            composite_paint_image(LIBLIUI_CORE_PAINT_BLEND_XOR, true),
+            64, 64);
+        check(xor_over_pixel.a < 20,
+              "xor clears overlapping opaque source and destination");
+
         const auto blur_paint = [&] {
             auto paint = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
             paint.flags =
@@ -1806,6 +1874,47 @@ int main() {
                       screen_pixel.a >= 250,
                   "screen layer blend screens source and destination");
             libliui_core_layer_destroy(screen_layer);
+        }
+
+        libliui_core_layer *destination_over_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &destination_over_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  destination_over_layer != nullptr,
+              "destination-over layer can be created");
+        if (destination_over_layer != nullptr) {
+            check(libliui_core_layer_set_blend(
+                      destination_over_layer,
+                      LIBLIUI_CORE_LAYER_BLEND_DESTINATION_OVER) ==
+                      LIBLIUI_RESULT_OK,
+                  "destination-over layer blend can be set");
+            const auto destination_over_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                              libliui_color{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f) ==
+                              LIBLIUI_RESULT_OK,
+                          "destination-over layer background can be drawn");
+                    check(libliui_core_canvas_begin_layer(
+                              &canvas, destination_over_layer) ==
+                              LIBLIUI_RESULT_OK,
+                          "destination-over layer can begin");
+                    const auto blue = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &blue) == LIBLIUI_RESULT_OK,
+                          "destination-over layer content can be drawn");
+                    check(libliui_core_canvas_end_layer(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "destination-over layer can end");
+                });
+            const auto destination_over_pixel =
+                pixel_at(destination_over_image, 64, 64);
+            check(near(destination_over_pixel.r, 255) &&
+                      destination_over_pixel.g < 20 &&
+                      destination_over_pixel.b < 20 &&
+                      destination_over_pixel.a >= 250,
+                  "destination-over layer paints behind destination");
+            libliui_core_layer_destroy(destination_over_layer);
         }
 
         libliui_core_path *blur_rect = make_rect(48.0f, 48.0f, 32.0f, 32.0f);

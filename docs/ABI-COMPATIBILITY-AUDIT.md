@@ -294,3 +294,19 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - `core.abi_headers` 快照更新（包含宏声明）；`core.canvas_core_offscreen`
   覆盖 image 矩形外默认透明、tile 后按 repeat Image 采样，以及
   `core.path` 的 `c_flags()` 位映射；`core.abi_symbols` 不变。
+
+
+## 18. 冻结后兼容追加：组合模式扩展（B-591）
+
+- `libliui_core_paint_blend` 与 `libliui_core_layer_blend` 末尾追加
+  `DESTINATION_OVER=4`、`DESTINATION_OUT=5`、`SOURCE_ATOP=6`、`XOR=7`；
+  既有枚举值和结构体布局不变；
+- `path.h` 新增宏 `LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH`（flags bit 6）；
+  Paint 模式 4..7 用低位 2 位加高位位编码，C++ `Paint::c_flags()` 生成，
+  `to_internal_paint` 解码；Layer 直接使用枚举值。无新增 C 符号或公共头，
+  公共 C 头仍为 124、头快照 13 份、共享 target 32；
+- C++26 `PaintBlend` / `LayerBlend` 追加同名值，`xor` 在 C++ 中命名为
+  `xor_mode`；`core.abi_headers` 快照更新；
+- `core.canvas_core_offscreen` 覆盖四种 Paint 组合模式和
+  destination-over Layer；`core.path` 覆盖高位 blend flag 编码；
+  `core.abi_symbols` 不变。

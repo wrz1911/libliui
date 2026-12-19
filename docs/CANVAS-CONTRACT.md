@@ -59,7 +59,8 @@
   局部坐标给出，按当前 transform 变成窗口 AABB 并复用该区域的子 Painter 原点；
   `layer_set_alpha` 为组透明度；`layer_set_mask` 绑定路径 alpha mask（begin 时坐标，
   复制几何）；`layer_set_blur` 在合成时施加 Gaussian blur（逻辑像素，9×9 2D 近似，
-  不改层内容）；`layer_set_blend` 支持 normal/additive/multiply/screen 混合模式
+  不改层内容）；`layer_set_blend` 支持 normal/additive/multiply/screen 以及
+  destination-over/destination-out/source-atop/xor 组合模式（B-591）
   （Renderer 按连续图元段切换混合 pipeline）；空层会触发清屏；父 Canvas 的 clip/alpha 在合成时生效，父 transform
   在层内继承并在 end 恢复；Layer 支持嵌套（Canvas 用 Layer 状态栈恢复父 painter/
   transform/clip）；Renderer 按每帧层结束的顺序执行 render-texture job 与
@@ -298,7 +299,8 @@ Paint 是可复用、可组合的绘制属性：
 - 图片/纹理图案；Image Paint 默认裁剪到 image 矩形，tile 标志改为按 Image
   wrap 采样（B-590）；当前未实现 CanvasPattern 的隐式坐标空间原点锚定与
   不缩放规则，tile 矩形由 Paint 的 path-local 矩形显式给出；
-- 混合模式；
+- 混合/组合模式：normal、additive、multiply、screen，以及 destination-over、
+  destination-out、source-atop、xor；
 - 滤波/效果（阴影、模糊、颜色矩阵、发光等）；当前已实现 blur、color-matrix、
   shadow/glow；
 - 由 Material 表达的自定义效果。
@@ -306,6 +308,11 @@ Paint 是可复用、可组合的绘制属性：
 渐变和滤波不得各有一套独立的坐标系；它们附着在 Canvas 当前状态上。
 阴影等低频派生效果可以有自己的缓存分辨率，但这必须是 Paint/Material 的
 策略，不是全局倍率。
+
+当前组合模式只包含可在单个图元 quad 内用固定混合管线正确表达、且源 alpha
+为 0 时保留目标的模式。source-in、source-out、destination-in、
+destination-atop、copy 等需要清理源区域外目标的算子仍不提供；它们需要额外
+的全画布临时层或状态化合成，不把逐图元固定混合冒充完整 Canvas 组合语义。
 
 当前多 stop 渐变与既有两色 Paint 渐变一致，在引擎工作空间内按预乘 alpha
 插值。Canvas 2D 规范要求 stop 颜色按不预乘 alpha 的 RGBA 插值；这是明确的

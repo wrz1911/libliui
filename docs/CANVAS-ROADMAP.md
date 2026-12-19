@@ -29,7 +29,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Canvas 状态 | save/restore 覆盖变换、clip、全局 alpha；legacy draw* 经临时 Layer 跟随变换 | 没有全局 blend/Paint/文字样式状态；当前风格由每次调用给出 |
 | Path | 直线/二次/三次 Bézier/arcTo、rect/ellipse/circle/rounded_rect/arc 便捷构造、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边与便捷形状已补；布尔运算、路径变形、文本轮廓仍未提供 |
 | Stroke | 宽度、butt/round/square cap、miter/round/bevel join、miter limit | 虚线/offset 已补；几何级描边仍在 CPU 展平后生成掩码 |
-| Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow | 重复 pattern、更多混合模式；stop 插值仍按引擎预乘工作空间语义 |
+| Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow；normal/add/multiply/screen + destination-over/out、source-atop、xor（B-591） | source-in/out、destination-in/atop、copy 等需清理源外目标的算子；重复 pattern 独立 transform；stop 插值仍按引擎预乘语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material | 无独立 layer tree；符合不引入布局/控件树的边界 |
 | Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 标志（B-590） | 重复图案已支持显式 tile 矩形 + Image wrap；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform、repeat-x/y |
 | Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret | BuiltLayout 缓存、文本轮廓 Path、更多装饰/遮罩的复用 |
@@ -102,15 +102,20 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - 本轮未包含 per-corner 圆角、旋转椭圆参数或椭圆弧部分；可用
   `arc_to` 与 Canvas 变换组合，等真实需求再决定是否扩展签名。
 
-### P3：合成、图像与文字（图像 tile 已完成，B-590；其余待做）
+### P3：合成、图像与文字（图像 tile 与第一批组合模式已完成，B-590/B-591；其余待做）
 
 - Image Paint 已通过 `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`（C++
   `Paint::set_image_tile()`）支持 tile：忽略 image 矩形裁剪，按 Image 的
   wrap 模式在外部采样；repeat/mirror 形成重复图案，clamp 延伸边缘。tile
   矩形仍由 Paint 的 path-local 矩形显式给出，尚不是 CanvasPattern 的隐式
   坐标空间原点锚定/不缩放规则；
-- 尚未完成：更完整的 Canvas 合成/混合模式、CanvasPattern 式独立 transform
-  与 repeat-x/y；
+- 组合模式已新增 destination-over、destination-out、source-atop、xor
+  （B-591）：它们可在单个图元 quad 内用固定混合管线正确表达，且源 alpha 为
+  0 时保留目标；Paint 的 4..7 模式通过 `paint.flags` bit 6 编码，C++
+  `PaintBlend::destination_over/destination_out/source_atop/xor_mode`；
+  Layer 使用相同 8 个值；
+- 尚未完成：source-in/source-out/destination-in/destination-atop/copy 等需要
+  清理源区域外目标的算子；CanvasPattern 式独立 transform 与 repeat-x/y；
 - Text 的 BuiltLayout 缓存、文本轮廓 Path、装饰/遮罩复用同一 shaping/字体资源；
 - 旧式 draw* 与 World/Agency 对象身份的关联，必须在所有者声明的范围内做，
   不推断私有状态。

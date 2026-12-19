@@ -53,11 +53,20 @@ typedef struct libliui_core_stroke_style {
     float dash_offset;
 } libliui_core_stroke_style;
 
+/*
+ * Paint blend/composite modes. Values 4..7 require the high blend flag
+ * LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH in libliui_core_paint.flags, encoded
+ * together with the low two bits; C++ Paint::c_flags() does this.
+ */
 typedef enum libliui_core_paint_blend {
     LIBLIUI_CORE_PAINT_BLEND_NORMAL = 0,
     LIBLIUI_CORE_PAINT_BLEND_ADD = 1,
     LIBLIUI_CORE_PAINT_BLEND_MULTIPLY = 2,
-    LIBLIUI_CORE_PAINT_BLEND_SCREEN = 3
+    LIBLIUI_CORE_PAINT_BLEND_SCREEN = 3,
+    LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OVER = 4,
+    LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OUT = 5,
+    LIBLIUI_CORE_PAINT_BLEND_SOURCE_ATOP = 6,
+    LIBLIUI_CORE_PAINT_BLEND_XOR = 7
 } libliui_core_paint_blend;
 
 typedef enum libliui_core_paint_filter {
@@ -85,6 +94,15 @@ typedef enum libliui_core_paint_kind {
 #define LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE (1u << 5)
 
 /*
+ * Paint blend modes 4..7 (destination-over, destination-out, source-atop,
+ * xor) need the high blend bit in paint.flags: set the low two bits to
+ * (mode & 3) and this flag when (mode & 4). C++ Paint::c_flags() encodes this
+ * automatically. The other paint flag bits (filter, image tile) may be OR-ed
+ * in independently.
+ */
+#define LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH (1u << 6)
+
+/*
  * Paint value shared by Canvas Core fills/strokes. Gradient endpoints,
  * radial centers/radii, and conic centers are in path-local logical
  * coordinates and are transformed with the current Canvas state; conic
@@ -94,9 +112,9 @@ typedef enum libliui_core_paint_kind {
  * struct_size for the features they use. flags low 2 bits select the blend mode
  * (libliui_core_paint_blend); bits 2..4 select the filter mode
  * (libliui_core_paint_filter); bit 5 selects image tiling for image Paint;
- * other higher bits are reserved. filter_radius is the Gaussian blur radius in
- * logical pixels (filter == BLUR); older callers may omit it and keep
- * struct_size without filter_radius.
+ * bit 6 extends the blend mode to values 4..7; other higher bits are reserved.
+ * filter_radius is the Gaussian blur radius in logical pixels (filter ==
+ * BLUR); older callers may omit it and keep struct_size without filter_radius.
  */
 typedef struct libliui_core_paint {
     uint32_t struct_size;

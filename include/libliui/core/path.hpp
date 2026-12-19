@@ -221,7 +221,11 @@ enum class PaintBlend : std::uint32_t {
     normal = LIBLIUI_CORE_PAINT_BLEND_NORMAL,
     add = LIBLIUI_CORE_PAINT_BLEND_ADD,
     multiply = LIBLIUI_CORE_PAINT_BLEND_MULTIPLY,
-    screen = LIBLIUI_CORE_PAINT_BLEND_SCREEN
+    screen = LIBLIUI_CORE_PAINT_BLEND_SCREEN,
+    destination_over = LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OVER,
+    destination_out = LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OUT,
+    source_atop = LIBLIUI_CORE_PAINT_BLEND_SOURCE_ATOP,
+    xor_mode = LIBLIUI_CORE_PAINT_BLEND_XOR
 };
 
 enum class PaintFilter : std::uint32_t {
@@ -292,7 +296,11 @@ struct Paint {
     }
 
     [[nodiscard]] constexpr std::uint32_t c_flags() const noexcept {
-        return (static_cast<std::uint32_t>(blend) & 0x3u) |
+        const std::uint32_t blend_bits =
+            static_cast<std::uint32_t>(blend);
+        return (blend_bits & 0x3u) |
+               ((blend_bits & 0x4u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH
+                                    : 0u) |
                ((static_cast<std::uint32_t>(filter) & 0x7u) << 2) |
                (image_tile ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE : 0u);
     }

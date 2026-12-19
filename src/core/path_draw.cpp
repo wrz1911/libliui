@@ -57,7 +57,11 @@ namespace {
         if (paint == nullptr || paint->struct_size < kPaintBaseSize) {
             return false;
         }
-        out.blend = paint->flags & 3u;
+        out.blend =
+            (paint->flags & 3u) |
+            ((paint->flags & LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH) != 0u
+                 ? 4u
+                 : 0u);
         out.filter = (paint->flags >> 2) & 7u;
         out.image_tile =
             (paint->flags & LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE) != 0u;

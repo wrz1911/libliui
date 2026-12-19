@@ -13,7 +13,11 @@ enum class LayerBlend : std::uint32_t {
     normal = LIBLIUI_CORE_LAYER_BLEND_NORMAL,
     add = LIBLIUI_CORE_LAYER_BLEND_ADD,
     multiply = LIBLIUI_CORE_LAYER_BLEND_MULTIPLY,
-    screen = LIBLIUI_CORE_LAYER_BLEND_SCREEN
+    screen = LIBLIUI_CORE_LAYER_BLEND_SCREEN,
+    destination_over = LIBLIUI_CORE_LAYER_BLEND_DESTINATION_OVER,
+    destination_out = LIBLIUI_CORE_LAYER_BLEND_DESTINATION_OUT,
+    source_atop = LIBLIUI_CORE_LAYER_BLEND_SOURCE_ATOP,
+    xor_mode = LIBLIUI_CORE_LAYER_BLEND_XOR
 };
 
 struct LayerState {

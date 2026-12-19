@@ -523,6 +523,10 @@ header libliui/core/layer.h
     LIBLIUI_CORE_LAYER_BLEND_ADD = 1
     LIBLIUI_CORE_LAYER_BLEND_MULTIPLY = 2
     LIBLIUI_CORE_LAYER_BLEND_SCREEN = 3
+    LIBLIUI_CORE_LAYER_BLEND_DESTINATION_OVER = 4
+    LIBLIUI_CORE_LAYER_BLEND_DESTINATION_OUT = 5
+    LIBLIUI_CORE_LAYER_BLEND_SOURCE_ATOP = 6
+    LIBLIUI_CORE_LAYER_BLEND_XOR = 7
   enum libliui_core_layer_state_flag underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_LAYER_STATE_HAS_MASK = 1
     LIBLIUI_CORE_LAYER_STATE_HAS_MATERIAL = 2
@@ -564,12 +568,17 @@ header libliui/core/material.h
   function libliui_core_material_set_uniform : libliui_result (libliui_core_material *, uint32_t, const float *)
   function libliui_core_material_set_uniform_buffer : libliui_result (libliui_core_material *, const float *, size_t)
 header libliui/core/path.h
+  macro LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH = (1u << 6)
   macro LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE = (1u << 5)
   enum libliui_core_paint_blend underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PAINT_BLEND_NORMAL = 0
     LIBLIUI_CORE_PAINT_BLEND_ADD = 1
     LIBLIUI_CORE_PAINT_BLEND_MULTIPLY = 2
     LIBLIUI_CORE_PAINT_BLEND_SCREEN = 3
+    LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OVER = 4
+    LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OUT = 5
+    LIBLIUI_CORE_PAINT_BLEND_SOURCE_ATOP = 6
+    LIBLIUI_CORE_PAINT_BLEND_XOR = 7
   enum libliui_core_paint_filter underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PAINT_FILTER_NONE = 0
     LIBLIUI_CORE_PAINT_FILTER_BLUR = 1

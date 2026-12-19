@@ -3593,3 +3593,20 @@ ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.path|core\.abi_he
 - `core.path` 验证 `c_flags()` 的 blend/filter/tile 位组合；旧调用未设置
   该位时行为不变；
 - `core.abi_headers` 快照包含新宏；无新增 C 符号或公共头。
+
+
+## 161. 组合模式扩展（B-591，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.path|core\.abi_headers)$' --output-on-failure
+```
+
+- `PaintBlend` / `LayerBlend` 追加 destination-over、destination-out、
+  source-atop、xor；`paint.flags` bit 6 是扩展 blend 位，C++ `c_flags()`
+  编码、`to_internal_paint` 解码；C++ `xor_mode` 避开关键字；
+- `core.canvas_core_offscreen` 用不透明红/蓝源目标覆盖：destination-over
+  保留目标、destination-out 清空目标、source-atop 在透明目标上不画、
+  source-atop 在红色目标上变蓝、xor 在透明目标上画源、在重叠处清空；
+- Layer 覆盖 destination-over 设置和合成；
+- `core.path` 覆盖高位 blend flag 的 `c_flags()` 编码；`core.abi_headers`
+  快照包含新枚举值和宏，公共符号基线不变。

@@ -917,3 +917,11 @@
   path-local image 矩形显式给出，不等同 CanvasPattern 的坐标空间原点隐式
   锚定/不缩放；不要宣称完整 CanvasPattern 兼容。无新增符号/公共头，头快照
   增加宏。
+- 组合模式（B-591）：`PaintBlend`/`LayerBlend` 追加 destination-over、
+  destination-out、source-atop、xor（4..7）；Paint flags bit 6 是 blend
+  高位，C++ `c_flags()` 编码、`to_internal_paint` 解码；C++ `xor` 因关键字
+  冲突叫 `xor_mode`。只实现单个图元 quad 内、源 alpha 为 0 时保留目标的
+  固定管线模式；source-in/out、destination-in/atop、copy 等会清理源外目标，
+  不能用逐图元固定混合正确表达，留待全画布层/状态化合成。研究口径：
+  Canvas Composite/Porter-Duff 公式与 Impeller 的预乘颜色内建 blend 说明
+  （链接见 `docs/CANVAS-ROADMAP.md` §5）。

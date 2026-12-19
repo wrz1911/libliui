@@ -540,6 +540,40 @@ namespace libliui::gfx {
                 blend.dstAlphaBlendFactor =
                     VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
                 break;
+            case 4: // destination-over
+                blend.srcColorBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+                blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                blend.srcAlphaBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+                blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+                break;
+            case 5: // destination-out
+                blend.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+                blend.dstColorBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+                blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+                blend.dstAlphaBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+                break;
+            case 6: // source-atop
+                blend.srcColorBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;
+                blend.dstColorBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+                blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;
+                blend.dstAlphaBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+                break;
+            case 7: // xor
+                blend.srcColorBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+                blend.dstColorBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+                blend.srcAlphaBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+                blend.dstAlphaBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+                break;
             default:
                 break;
         }
