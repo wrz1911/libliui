@@ -3714,11 +3714,12 @@ public:
         return true;
     }
 
-    void enqueue_agent(const jing::AgentEvent &event) {
+    void enqueue_agent(jing::AgentEvent event) {
         {
             std::lock_guard lock(queue_mutex_);
             events_.push_back(QueuedEvent{
-                .kind = QueuedEvent::Kind::agent, .agent = event});
+                .kind = QueuedEvent::Kind::agent,
+                .agent = std::move(event)});
         }
         wake_ui();
     }
@@ -15594,7 +15595,7 @@ int main(int argc, char **argv) {
                     }
                     event.title = "景";
                     event.text = std::string(text);
-                    app.enqueue_agent(event);
+                    app.enqueue_agent(std::move(event));
                 },
                 [&app] {
                     return app.shutting_down() ||
@@ -15605,8 +15606,8 @@ int main(int argc, char **argv) {
         [&app](std::string_view command) {
             return app.request_approval(command);
         },
-        [&app](const jing::AgentEvent &event) {
-            app.enqueue_agent(event);
+        [&app](jing::AgentEvent event) {
+            app.enqueue_agent(std::move(event));
         },
         std::move(shell_runner));
     (void)app.agent->set_history(app.session_store->agent_history());

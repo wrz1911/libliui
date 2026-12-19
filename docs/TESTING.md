@@ -2979,3 +2979,18 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   正确保留余 1/2 字节的 padding；
 - 预期是 B-530 同样的约 2.6 倍编码提升，但未单独重跑 1MiB 基准；
 - 6 个相关测试通过。
+
+## 123. Agent 事件移动语义（B-536，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(jing\.agent$|jing\.agency$|jing\.desktop_control$|jing\.sessions$|jing\.base64$)' --output-on-failure
+```
+
+- `EventFn` 由 `void(const AgentEvent&)` 改为 `void(AgentEvent)`；
+- 景 App 的事件回调和模型 delta 回调把事件 move 进 `QueuedEvent`；
+- `Agent::emit` 对已经过 `ensure_utf8` 的文本使用 `ensure_utf8_owned`，
+  有效 UTF-8 时不再复制；
+- 工具结果在历史写入后 move 进 tool_result 事件；
+- 5 个相关测试通过；本轮主要验证行为和编译，没有单独复制次数基准。

@@ -422,6 +422,8 @@
 - 静态工具目录（B-534）：内置工具 JSON 只构建一次，过滤后按需复制；
 - base64 剩余路径（B-535）：backup_agent 与 unix client 也改为快速
   预分配编码；
+- Agent 事件移动（B-536）：事件回调按值接收并 move 队列，工具结果
+  直接 move 进事件；减少大结果的多层字符串复制；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

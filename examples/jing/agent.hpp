@@ -181,7 +181,7 @@ struct AgentEvent {
 };
 
 using ApprovalFn = std::function<bool(std::string_view command)>;
-using EventFn = std::function<void(const AgentEvent &event)>;
+using EventFn = std::function<void(AgentEvent event)>;
 using ModelFn = std::function<std::expected<nlohmann::json, std::string>(
     const nlohmann::json &request)>;
 enum class ModelDeltaKind {

@@ -1088,6 +1088,13 @@ std::string ensure_utf8(std::string_view text) {
     }
 }
 
+std::string ensure_utf8_owned(std::string text) {
+    if (valid_utf8(text)) {
+        return text;
+    }
+    return ensure_utf8(text);
+}
+
 void sanitize_json_strings(nlohmann::json &value) {
     if (value.is_string()) {
         value = ensure_utf8(value.get_ref<const std::string &>());
@@ -2100,7 +2107,8 @@ void Agent::emit(AgentEventKind kind, std::string title,
         return;
     }
     std::lock_guard lock(event_mutex_);
-    event_(AgentEvent{kind, ensure_utf8(title), ensure_utf8(text),
+    event_(AgentEvent{kind, ensure_utf8(title),
+                      ensure_utf8_owned(std::move(text)),
                       std::move(history), std::move(call_id)});
 }
 
@@ -5031,7 +5039,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
             }
             const std::string result =
                 ensure_utf8(run_tool(name, arguments, call_id));
-            std::string model_result = result;
+            std::string model_result;
             if (settings_.tool_result_preview) {
                 const std::string preview =
                     settings_.tool_result_preview(name, result);
@@ -5039,13 +5047,17 @@ bool Agent::run_turn_impl(std::string_view wish) {
                     model_result = preview;
                 }
             }
+            if (model_result.empty()) {
+                model_result = result;
+            }
             history_.push_back({
                 {"role", "tool"},
                 {"tool_call_id", call_id},
-                {"content", model_result},
+                {"content", std::move(model_result)},
             });
             emit(AgentEventKind::tool_result,
-                 name.empty() ? "tool" : name, result, {}, call_id);
+                 name.empty() ? "tool" : name, std::move(result), {},
+                 call_id);
             if (stop_requested()) {
                 emit_turn_cancelled();
                 return false;
