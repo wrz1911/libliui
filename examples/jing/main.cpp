@@ -1929,6 +1929,7 @@ struct EntryViewCache {
     std::vector<std::size_t> indices;
     float last_content_height = 0.0f;
     std::vector<Entry> live_entries;
+    std::uint64_t live_generation = 0;
     bool compact_streams = false;
     bool last_update_reset = false;
 
@@ -2142,6 +2143,7 @@ struct EntryViewCache {
         processed = 0;
         indices.clear();
         live_entries.clear();
+        live_generation = 0;
         last_content_height = 0.0f;
         source = nullptr;
         document_cache_.clear();
@@ -2228,24 +2230,9 @@ struct EntryViewCache {
                 libliui::ui::DocumentHitTester *document_tester,
                 bool all_channels = false,
                 bool show_channel_prefix = false,
-                const std::vector<Entry> *new_live_entries = nullptr) {
-        std::vector<Entry> filtered_live;
-        if (new_live_entries != nullptr) {
-            filtered_live.reserve(new_live_entries->size());
-            for (const Entry &entry : *new_live_entries) {
-                if (all_channels || entry.channel == channel) {
-                    filtered_live.push_back(entry);
-                }
-            }
-        }
+                const std::vector<Entry> *new_live_entries = nullptr,
+                std::uint64_t new_live_generation = 0) {
         const std::size_t old_indices_count = indices.size();
-        const bool old_live_present = !live_entries.empty();
-        const bool new_live_present = !filtered_live.empty();
-        const bool live_count_changed =
-            live_entries.size() != filtered_live.size();
-        const bool live_content_changed =
-            !live_count_changed &&
-            !same_live_entries(live_entries, filtered_live);
         const bool store_entries_changed = entries.size() != processed;
         // Appending store entries (or changing the live tail) no longer
         // resets the whole view. A reset clears the flow and re-measured
@@ -2277,6 +2264,36 @@ struct EntryViewCache {
         } else {
             width = new_width;
         }
+        // When the caller passes the live snapshot's generation counter and
+        // it did not change since the last update, the live entries are
+        // identical: skip the vector copy and text comparison entirely (the
+        // streaming text is tens of kilobytes and this runs every frame).
+        const bool live_same =
+            !reset && new_live_entries != nullptr &&
+            new_live_generation != 0 &&
+            new_live_generation == live_generation;
+        std::vector<Entry> filtered_live;
+        bool old_live_present = false;
+        bool new_live_present = false;
+        bool live_count_changed = false;
+        bool live_content_changed = false;
+        if (!live_same) {
+            old_live_present = !live_entries.empty();
+            if (new_live_entries != nullptr) {
+                filtered_live.reserve(new_live_entries->size());
+                for (const Entry &entry : *new_live_entries) {
+                    if (all_channels || entry.channel == channel) {
+                        filtered_live.push_back(entry);
+                    }
+                }
+            }
+            new_live_present = !filtered_live.empty();
+            live_count_changed =
+                live_entries.size() != filtered_live.size();
+            live_content_changed =
+                !live_count_changed &&
+                !same_live_entries(live_entries, filtered_live);
+        }
         source = &entries;
         tester = document_tester;
         compact_streams =
@@ -2291,7 +2308,10 @@ struct EntryViewCache {
             }
             indices.push_back(index);
         }
-        live_entries = std::move(filtered_live);
+        if (!live_same) {
+            live_entries = std::move(filtered_live);
+            live_generation = new_live_generation;
+        }
         const std::uint32_t entry_count = static_cast<std::uint32_t>(
             indices.size() + live_entries.size());
         if (flow) {
@@ -3201,13 +3221,15 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                        float *scroll_target = nullptr,
                        bool include_all_channels = false,
                        bool show_channel_prefix = false,
-                       const std::vector<Entry> *live_entries = nullptr) {
+                       const std::vector<Entry> *live_entries = nullptr,
+                       std::uint64_t live_generation = 0) {
     const float content_width =
         std::max(1.0f, viewport.width - scrollbar_thickness);
     const float previous_scroll = scroll;
     cache.sync_view(scroll, viewport.height);
     cache.update(entries, channel, content_width, session_id, tester,
-                 include_all_channels, show_channel_prefix, live_entries);
+                 include_all_channels, show_channel_prefix, live_entries,
+                 live_generation);
     if (!scroll_to_bottom && cache.last_update_reset) {
         cache.sync_view(scroll, viewport.height);
     }
@@ -5169,8 +5191,7 @@ public:
         input_clear_state();
         model_menu_open_ = false;
         permission_menu_open_ = false;
-        live_assistant_.clear();
-        live_conversation_entries_.clear();
+        clear_live_stream_state();
         turn_process_log_.clear();
         turn_process_labels_.clear();
         busy_ = true;
@@ -5273,8 +5294,7 @@ public:
         background_turns_.push_back(std::move(turn));
         busy_ = false;
         turn_cancelled_ = false;
-        live_assistant_.clear();
-        live_conversation_entries_.clear();
+        clear_live_stream_state();
         turn_process_log_.clear();
         turn_process_labels_.clear();
         approval_command_.reset();
@@ -5417,8 +5437,7 @@ public:
         }
         model_menu_open_ = false;
         permission_menu_open_ = false;
-        live_assistant_.clear();
-        live_conversation_entries_.clear();
+        clear_live_stream_state();
         turn_process_log_.clear();
         turn_process_labels_.clear();
         busy_ = true;
@@ -5483,8 +5502,7 @@ public:
         }
         model_menu_open_ = false;
         permission_menu_open_ = false;
-        live_assistant_.clear();
-        live_conversation_entries_.clear();
+        clear_live_stream_state();
         turn_process_log_.clear();
         turn_process_labels_.clear();
         busy_ = true;
@@ -11601,7 +11619,8 @@ public:
                           conversation_scroll_to_bottom_,
                           current_session, &text_selection_,
                           &conversation_scroll_target_, false, false,
-                          &live_conversation_entries_);
+                          &live_conversation_entries_,
+                          live_entries_generation_);
 
         const Rect panel = input_panel_rect();
         (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
@@ -12118,8 +12137,13 @@ private:
 
     void refresh_live_conversation_entries() {
         if (!busy_) {
-            live_conversation_entries_.clear();
-            live_refresh_ready_ = false;
+            if (!live_conversation_entries_.empty() ||
+                live_refresh_ready_) {
+                live_conversation_entries_.clear();
+                live_refresh_ready_ = false;
+                live_refresh_bytes_ = 0;
+                ++live_entries_generation_;
+            }
             live_refresh_due_unix_ms_.store(0,
                                             std::memory_order_relaxed);
             return;
@@ -12172,8 +12196,20 @@ private:
         live_refresh_bytes_ = bytes;
         live_refresh_generation_ = live_assistant_generation_;
         live_refresh_at_ = now;
+        ++live_entries_generation_;
         live_refresh_due_unix_ms_.store(0,
                                         std::memory_order_relaxed);
+    }
+
+    // Clears the live stream text and the snapshot derived from it together
+    // so the view sees exactly one generation change.
+    void clear_live_stream_state() {
+        live_assistant_.clear();
+        live_conversation_entries_.clear();
+        ++live_assistant_generation_;
+        ++live_entries_generation_;
+        live_refresh_ready_ = false;
+        live_refresh_bytes_ = 0;
     }
 
     void flush_turn_process() {
@@ -16626,6 +16662,7 @@ private:
     SettingsTab settings_tab_ = SettingsTab::account;
     std::vector<Entry> live_conversation_entries_;
     std::string live_assistant_;
+    std::uint64_t live_entries_generation_ = 0;
     std::uint64_t live_assistant_generation_ = 0;
     std::uint64_t live_refresh_generation_ = 0;
     std::size_t live_refresh_bytes_ = 0;

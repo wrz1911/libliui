@@ -1018,6 +1018,27 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 第二轮 UI 文本性能（2026-12-20）：
+    ① `src/core/text_layout.cpp` 的 `cached_layout` 重写：`layout_cache_hash()`
+    （64 位 FNV：version/fonts().instance_id()/max_width/text 长度与字节/
+    fallback RunStyle/span_count/每个 span 的 begin/end/RunStyle）、
+    `same_layout_style()`/`same_layout_run_style()` 逐字段比较、
+    `LayoutCacheEntry{text,spans,fallback,max_width,fonts_id,stamp,
+    unique_ptr<BuiltLayout>}`、`std::unordered_map<uint64_t, vector<Entry>>`
+    桶 + `kLayoutCacheLimit = 1024` 全局 LRU（超限时扫描所有桶找最小 stamp
+    淘汰）、`entry_count` 计数。查找不复制文本；命中时 `entry.matches(...)`
+    做完整比较。**不要**退回 `std::string key` 序列化（那是每帧整文复制）。
+    注意返回引用只在当次 API 调用有效（其他代码禁止嵌套查缓存）。
+    ② `EntryViewCache` 增加 `live_generation` 成员与 `update(...,
+    new_live_generation = 0)`、`draw_entries_view(..., live_generation = 0)`；
+    App 有 `live_entries_generation_`，在 `refresh_live_conversation_entries`
+    重建/清空时 `++`，并新增 `clear_live_stream_state()`（清 live_assistant_/
+    live_conversation_entries_、++ 两个 generation、重置
+    live_refresh_ready_/bytes）替换四处直接 clear；`update()` 里 `live_same
+    = !reset && new_live_entries && new_live_generation != 0 &&
+    new_live_generation == live_generation`，相同则跳过 `filtered_live` 复制和
+    `same_live_entries` 比较；`clear()` 把 `live_generation = 0`。
+    会话视图调用处传 `live_entries_generation_`。
   - 景的流式文本层优化（`examples/jing/main.cpp`，2026-12-20）：
     ① `refresh_live_conversation_entries()` 改为节流：`live_refresh_interval_ms
     = 100`、`live_refresh_growth_bytes = 4096`；早退条件为 `live_refresh_ready_

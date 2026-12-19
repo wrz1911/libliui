@@ -468,3 +468,60 @@ nodes  updates  events   before_ms  after_ms
   预览滚动与完成后稳定）、`jing.stream`（完整 process 文本入库）与新增
   `jing.process_fold`（400 行推理 → `jing.chat` 高度有界、World 节点保留全文）；
 - `jing.agency`/`jing.agent` 等全部通过。
+
+## 第二轮排查：布局缓存重写与 live 快照代际（2026-12-20，景）
+
+第一轮之后再次采样：Release 实例（复制本机大会话库）在 5 秒流式回合中主线程
+CPU 2–4%，剩余开销主要落在每帧的可见文本绘制。继续往下挖，改了两处：
+
+### 1. `cached_layout` 重写（`src/core/text_layout.cpp`）
+
+原实现是 `thread_local std::vector` LRU，上限 **16 条**，每次查询先把
+`painter.fonts().instance_id()`、`max_width`、整段 `text`、fallback/span 样式
+序列化复制成一个新的 `std::string` 再线性比较。一个会话视图的块数（每行一个
+`DocumentBlock`，折叠后的 process 文本就有 ~49 块）远超 16，缓存基本每帧
+全 miss → 每帧重新走 `build_layout`（libunibreak 断行、bidi 快速扫描、逐
+group 的 shaping、glyph 向量复制）。
+
+改为：
+
+- `layout_cache_hash()`：对同样字段做 64 位 FNV 混合，**不复制文本**；
+- `std::unordered_map<uint64_t, std::vector<LayoutCacheEntry>>` 按哈希分桶，
+  `LayoutCacheEntry` 保留完整的 `text/spans/fallback/max_width/fonts_id` 做冲突
+  安全比较（`matches()`）；
+- 上限提升到 **1024 条**，用全局 `stamp_clock` 做 LRU，超限时扫描全桶淘汰最旧
+  条目（只在 miss 插入时发生）；
+- `Same layout style` 比较函数替掉原来的字节序列化。
+
+### 2. live 快照代际（`examples/jing/main.cpp`）
+
+`EntryViewCache::update` 每帧都会把 `live_conversation_entries_` 复制进
+`filtered_live`（流式思考文本 ~96KB）再 `same_live_entries()` 全文比较。
+新增 `live_entries_generation_`（App 每次重建/清空 live 快照递增）与
+`EntryViewCache::live_generation`：代际相同且非 reset 时**整段跳过复制和
+比较**；`update`/`draw_entries_view` 增加可选 `live_generation` 参数，四
+处 `live_assistant_.clear(); live_conversation_entries_.clear();` 合并为
+`clear_live_stream_state()`（同时递增 generation 并重置节流状态）。
+
+### 测量（同一 `/tmp/turn_cpu_probe.py` 场景）
+
+- Release、本机大会话库副本、5 秒流式回合：第一轮后 3/4/3/4/1% → 第二轮
+  **2/4/2/4/0%**（接近每 16ms 一次 present 的下限）；
+- 启动（Release、大会话库副本）：主线程总 CPU 0.34 s 后 idle（约 0.4 s 首帧）；
+- `ctest -R '^core\.text|^ui\.|^jing\.'` 63/63 通过。
+
+### 观察到但未做的方向
+
+1. **存储写放大 / checkpoint 膨胀**：本机状态库 95MB，其中
+   `user_checkpoints` 28 行占 26MB（单行最大 1.9MB）——每条用户消息都把
+   整个 Agent history（`json.dump`）写一份；`session_state` 1.9MB。
+   可以考虑只存增量/引用、压缩或只保留最近 N 个 checkpoint。
+2. **FTS trigram 索引 32MB**（事件原文 6.8MB）——可以考虑对 `events_fts`
+   做 optimize/重建，或只索引 conversation 文本。
+3. **每帧 `parse_runs` 的文本复制**：可见块的绘制仍经 `build_runs` →
+   `libliui_core_text_run` → `parse_runs` 复制到 `std::string`，再进
+   `cached_layout` 哈希；可以加单 run 直通路径。
+4. **World/agency 同步**：挂 `--agency`/AT-SPI 时 `sync_world()` 会重建
+   1274+ 个 `jing.message.*` 节点，属于可观的额外开销；无 agency 时不发生。
+5. 流式下每事件 `request_frame()` 导致 ~50 帧/秒的 Vulkan present；可在 live
+   节流命中时合并帧请求。

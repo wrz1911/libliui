@@ -1003,6 +1003,11 @@
   视图（改为从旧 live 槽位 `invalidate` 尾部）；`CMakePresets.json` 新增
   `jing-release`（`build-jing-release`，Release）preset；详见
   `docs/PERFORMANCE.md` 的“UI 栈自下而上的排查”；
+- 文本布局缓存重写（2026-12-20）：`cached_layout` 从 16 条线性 LRU +
+  每次复制整段文本作 key，改为 64 位哈希分桶 + 完整键比较（不复制文本）、
+  1024 条全局 LRU；`EntryViewCache` 增加 live 快照代际（`live_entries_generation_`），
+  `update()` 在代际未变时跳过每帧 ~100KB 的 live 复制与全文比较；
+  流式回合主线程 CPU 3–4% → 2–4%，详见 `docs/PERFORMANCE.md` 第二轮排查；
 - 景的流式回合文本层优化（2026-12-20）：live 思考/回答快照按 100ms /
   增长 4096 字节 / 缩小即刷新（`refresh_live_conversation_entries`，推迟时
   由 timer pump 唤醒）；`EntryViewCache` 按槽位记忆化文档

@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -486,99 +487,193 @@ BuiltLayout build_layout(libliui::ui::Painter &painter,
     return result;
 }
 
+std::uint64_t mix_layout_bytes(std::uint64_t hash, const void *data,
+                               std::size_t size) {
+    const auto *bytes = static_cast<const unsigned char *>(data);
+    for (std::size_t index = 0; index < size; ++index) {
+        hash ^= bytes[index];
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
 template <typename T>
-void append_layout_key(std::string &key, const T &value) {
-    key.append(reinterpret_cast<const char *>(&value), sizeof(value));
+std::uint64_t mix_layout_value(std::uint64_t hash, const T &value) {
+    return mix_layout_bytes(hash, &value, sizeof(value));
 }
 
-void append_layout_style(std::string &key, const TextStyle &style) {
-    append_layout_key(key, style.size);
-    append_layout_key(key, style.color.r);
-    append_layout_key(key, style.color.g);
-    append_layout_key(key, style.color.b);
-    append_layout_key(key, style.color.a);
-    append_layout_key(key, style.features);
-    append_layout_key(key, style.silhouette);
-    append_layout_key(key, style.face);
-    append_layout_key(key, style.shadow_color.r);
-    append_layout_key(key, style.shadow_color.g);
-    append_layout_key(key, style.shadow_color.b);
-    append_layout_key(key, style.shadow_color.a);
-    append_layout_key(key, style.shadow_offset_x);
-    append_layout_key(key, style.shadow_offset_y);
-    append_layout_key(key, style.shadow_blur);
+std::uint64_t mix_layout_style(std::uint64_t hash, const TextStyle &style) {
+    hash = mix_layout_value(hash, style.size);
+    hash = mix_layout_value(hash, style.color.r);
+    hash = mix_layout_value(hash, style.color.g);
+    hash = mix_layout_value(hash, style.color.b);
+    hash = mix_layout_value(hash, style.color.a);
+    hash = mix_layout_value(hash, style.features);
+    hash = mix_layout_value(hash, style.silhouette);
+    hash = mix_layout_value(hash, style.face);
+    hash = mix_layout_value(hash, style.shadow_color.r);
+    hash = mix_layout_value(hash, style.shadow_color.g);
+    hash = mix_layout_value(hash, style.shadow_color.b);
+    hash = mix_layout_value(hash, style.shadow_color.a);
+    hash = mix_layout_value(hash, style.shadow_offset_x);
+    hash = mix_layout_value(hash, style.shadow_offset_y);
+    hash = mix_layout_value(hash, style.shadow_blur);
+    return hash;
 }
 
-void append_layout_run_style(std::string &key, const RunStyle &style) {
-    append_layout_style(key, style.style);
-    append_layout_key(key, style.underline);
-    append_layout_key(key, style.strikethrough);
-    append_layout_key(key, style.overline);
-    append_layout_key(key, style.tag);
+std::uint64_t mix_layout_run_style(std::uint64_t hash, const RunStyle &style) {
+    hash = mix_layout_style(hash, style.style);
+    hash = mix_layout_value(hash, style.underline);
+    hash = mix_layout_value(hash, style.strikethrough);
+    hash = mix_layout_value(hash, style.overline);
+    hash = mix_layout_value(hash, style.tag);
+    return hash;
 }
 
-std::string make_layout_cache_key(
-    libliui::ui::Painter &painter, std::string_view text,
-    const std::vector<Span> &spans, float max_width,
-    const RunStyle &fallback) {
-    std::string key;
-    // Bump when layout semantics or the serialized key format change.
-    const std::uint32_t version = 1;
-    append_layout_key(key, version);
-    append_layout_key(key, painter.fonts().instance_id());
-    append_layout_key(key, max_width);
+bool same_layout_style(const TextStyle &a, const TextStyle &b) {
+    return a.size == b.size && a.color == b.color &&
+           a.features == b.features && a.silhouette == b.silhouette &&
+           a.face == b.face && a.shadow_color == b.shadow_color &&
+           a.shadow_offset_x == b.shadow_offset_x &&
+           a.shadow_offset_y == b.shadow_offset_y &&
+           a.shadow_blur == b.shadow_blur;
+}
+
+bool same_layout_run_style(const RunStyle &a, const RunStyle &b) {
+    return same_layout_style(a.style, b.style) &&
+           a.underline == b.underline &&
+           a.strikethrough == b.strikethrough &&
+           a.overline == b.overline && a.tag == b.tag;
+}
+
+std::uint64_t layout_cache_hash(libliui::ui::Painter &painter,
+                                std::string_view text,
+                                const std::vector<Span> &spans,
+                                float max_width, const RunStyle &fallback) {
+    // Bump when layout semantics or the hashed field set change.
+    const std::uint32_t version = 2;
+    std::uint64_t hash = 1469598103934665603ull;
+    hash = mix_layout_value(hash, version);
+    hash = mix_layout_value(hash, painter.fonts().instance_id());
+    hash = mix_layout_value(hash, max_width);
     const std::uint64_t text_size = text.size();
-    append_layout_key(key, text_size);
+    hash = mix_layout_value(hash, text_size);
     if (!text.empty()) {
-        key.append(text.data(), text.size());
+        hash = mix_layout_bytes(hash, text.data(), text.size());
     }
-    append_layout_run_style(key, fallback);
+    hash = mix_layout_run_style(hash, fallback);
     const std::uint64_t span_count = spans.size();
-    append_layout_key(key, span_count);
+    hash = mix_layout_value(hash, span_count);
     for (const Span &span : spans) {
-        append_layout_key(key, static_cast<std::uint64_t>(span.begin));
-        append_layout_key(key, static_cast<std::uint64_t>(span.end));
-        append_layout_run_style(key, span.style);
+        hash = mix_layout_value(hash, static_cast<std::uint64_t>(span.begin));
+        hash = mix_layout_value(hash, static_cast<std::uint64_t>(span.end));
+        hash = mix_layout_run_style(hash, span.style);
     }
-    return key;
+    return hash;
 }
 
 struct LayoutCacheEntry {
-    std::string key;
+    // The full key is kept alongside the hash bucket for collision-safe
+    // comparison; lookups never copy the text into a key string.
+    std::string text;
+    std::vector<Span> spans;
+    RunStyle fallback;
+    float max_width = 0.0f;
+    std::uint32_t fonts_id = 0;
+    std::uint64_t stamp = 0;
     std::unique_ptr<BuiltLayout> layout;
+
+    bool matches(std::string_view other_text,
+                 const std::vector<Span> &other_spans, float other_width,
+                 const RunStyle &other_fallback,
+                 std::uint32_t other_fonts) const {
+        if (fonts_id != other_fonts || max_width != other_width ||
+            text != other_text || spans.size() != other_spans.size() ||
+            !same_layout_run_style(fallback, other_fallback)) {
+            return false;
+        }
+        for (std::size_t index = 0; index < spans.size(); ++index) {
+            const Span &left = spans[index];
+            const Span &right = other_spans[index];
+            if (left.begin != right.begin || left.end != right.end ||
+                !same_layout_run_style(left.style, right.style)) {
+                return false;
+            }
+        }
+        return true;
+    }
 };
 
 // The returned reference is valid for the current API call; no text layout
-// function performs a nested lookup that could evict it.
+// function performs a nested lookup that could evict it. The cache is
+// thread-local and hash-keyed (no per-call key-string copy). One view's
+// blocks easily exceed the old 16-entry cap, which made every frame re-run
+// line breaking and shaping on all visible text.
 const BuiltLayout &cached_layout(libliui::ui::Painter &painter,
                                  std::string_view text,
                                  const std::vector<Span> &spans,
                                  float max_width,
                                  const RunStyle &fallback) {
-    constexpr std::size_t kLayoutCacheLimit = 16;
-    thread_local std::vector<LayoutCacheEntry> cache;
-    std::string key = make_layout_cache_key(
-        painter, text, spans, max_width, fallback);
-    for (std::size_t index = 0; index < cache.size(); ++index) {
-        if (cache[index].key != key) {
-            continue;
+    constexpr std::size_t kLayoutCacheLimit = 1024;
+    thread_local std::unordered_map<std::uint64_t,
+                                    std::vector<LayoutCacheEntry>>
+        cache;
+    thread_local std::size_t entry_count = 0;
+    thread_local std::uint64_t stamp_clock = 0;
+    const std::uint32_t fonts_id = painter.fonts().instance_id();
+    const std::uint64_t hash =
+        layout_cache_hash(painter, text, spans, max_width, fallback);
+    auto found = cache.find(hash);
+    if (found != cache.end()) {
+        for (LayoutCacheEntry &entry : found->second) {
+            if (!entry.matches(text, spans, max_width, fallback,
+                               fonts_id)) {
+                continue;
+            }
+            entry.stamp = ++stamp_clock;
+            return *entry.layout;
         }
-        const BuiltLayout *result = cache[index].layout.get();
-        if (index + 1 < cache.size()) {
-            LayoutCacheEntry entry = std::move(cache[index]);
-            cache.erase(cache.begin() +
-                        static_cast<std::ptrdiff_t>(index));
-            cache.push_back(std::move(entry));
-        }
-        return *result;
     }
     auto layout = std::make_unique<BuiltLayout>(
         build_layout(painter, text, spans, max_width, fallback));
     const BuiltLayout *result = layout.get();
-    if (cache.size() >= kLayoutCacheLimit) {
-        cache.erase(cache.begin());
+    if (entry_count >= kLayoutCacheLimit) {
+        // Evict the least recently used entry across all hash buckets.
+        std::uint64_t oldest_stamp =
+            std::numeric_limits<std::uint64_t>::max();
+        std::uint64_t oldest_hash = 0;
+        std::size_t oldest_index = 0;
+        for (const auto &[bucket_hash, bucket] : cache) {
+            for (std::size_t index = 0; index < bucket.size(); ++index) {
+                if (bucket[index].stamp < oldest_stamp) {
+                    oldest_stamp = bucket[index].stamp;
+                    oldest_hash = bucket_hash;
+                    oldest_index = index;
+                }
+            }
+        }
+        auto bucket = cache.find(oldest_hash);
+        if (bucket != cache.end() &&
+            oldest_index < bucket->second.size()) {
+            bucket->second.erase(
+                bucket->second.begin() +
+                static_cast<std::ptrdiff_t>(oldest_index));
+            --entry_count;
+            if (bucket->second.empty()) {
+                cache.erase(bucket);
+            }
+        }
     }
-    cache.push_back(LayoutCacheEntry{std::move(key), std::move(layout)});
+    LayoutCacheEntry entry;
+    entry.text.assign(text.data(), text.size());
+    entry.spans = spans;
+    entry.fallback = fallback;
+    entry.max_width = max_width;
+    entry.fonts_id = fonts_id;
+    entry.stamp = ++stamp_clock;
+    entry.layout = std::move(layout);
+    cache[hash].push_back(std::move(entry));
+    ++entry_count;
     return *result;
 }
 
