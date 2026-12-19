@@ -422,7 +422,7 @@
   [gpui-kit input state](https://github.com/longbridge/gpui-kit/blob/main/crates/base/src/input/base/state.rs)
   与
   [buiy editing-and-ime](https://github.com/intendednull/buiy/blob/main/docs/specs/2026-06-09-buiy-text-rendering-design/editing-and-ime.md)。
-- GPU stencil 与更细粒度授权属于后续可靠性和完备性工作；Paint blur、color-matrix、shadow、glow 已实现。
+- GPU stencil 路径填充已实现（B-580）；更细粒度授权属于后续可靠性和完备性工作。Paint blur、color-matrix、shadow、glow 已实现。
   设备丢失重建已实现（重建逻辑设备/交换链与内部缓存；恢复前的公开 GPU 句柄
   失效）。
 - **景（jing）项目**：实现愿望的原生 Agent 窗口，基于 `libliui_ui` 和可选的
@@ -850,3 +850,5 @@
   合成解码回工作空间；blur/masked 采样先解码；Material filter 要求 LINEAR_BT2020。
 - 自定义顶点 / UBO（B-579）：Material 的 custom vertex 读取 per-material
   UBO 并有下一 pass 生效回归；uniform buffer 参数验证与 64-float 上限有测试。
+- GPU stencil（B-580）：Path fill 使用 4x MSAA stencil-then-cover，CPU 掩码保留
+  回退；描边仍用 CPU 掩码。修改时注意 Vulkan NDC Y 方向与 mipmap 多级上传屏障。

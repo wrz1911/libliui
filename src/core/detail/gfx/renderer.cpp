@@ -29,6 +29,18 @@ namespace libliui::gfx {
     alignas(4) static const unsigned char color_matrix_spv[] = {
 #embed "color_matrix.frag.spv"
     };
+    alignas(4) static const unsigned char path_stencil_vert_spv[] = {
+#embed "path_stencil.vert.spv"
+    };
+    alignas(4) static const unsigned char path_stencil_frag_spv[] = {
+#embed "path_stencil.frag.spv"
+    };
+    alignas(4) static const unsigned char path_cover_vert_spv[] = {
+#embed "path_cover.vert.spv"
+    };
+    alignas(4) static const unsigned char path_cover_frag_spv[] = {
+#embed "path_cover.frag.spv"
+    };
 
     constexpr uint32_t max_textures = 1024;
     constexpr uint32_t max_materials = 256;
@@ -322,6 +334,18 @@ namespace libliui::gfx {
             }
         }
         material_programs_.clear();
+        if (path_cover_ != VK_NULL_HANDLE) {
+            vkDestroyPipeline(dev, path_cover_, nullptr);
+        }
+        if (path_stencil_nonzero_ != VK_NULL_HANDLE) {
+            vkDestroyPipeline(dev, path_stencil_nonzero_, nullptr);
+        }
+        if (path_stencil_even_ != VK_NULL_HANDLE) {
+            vkDestroyPipeline(dev, path_stencil_even_, nullptr);
+        }
+        if (path_mask_layout_ != VK_NULL_HANDLE) {
+            vkDestroyPipelineLayout(dev, path_mask_layout_, nullptr);
+        }
         vkDestroyPipelineLayout(dev, filter_layout_, nullptr);
         vkDestroyPipelineLayout(dev, layout_, nullptr);
         if (material_uniform_map_ != nullptr) {
@@ -398,6 +422,10 @@ namespace libliui::gfx {
         material_uniform_stride_ = 0;
         layout_ = VK_NULL_HANDLE;
         filter_layout_ = VK_NULL_HANDLE;
+        path_mask_layout_ = VK_NULL_HANDLE;
+        path_stencil_even_ = VK_NULL_HANDLE;
+        path_stencil_nonzero_ = VK_NULL_HANDLE;
+        path_cover_ = VK_NULL_HANDLE;
         nearest_ = VK_NULL_HANDLE;
         linear_ = VK_NULL_HANDLE;
         nearest_repeat_ = VK_NULL_HANDLE;
@@ -799,6 +827,421 @@ namespace libliui::gfx {
         return create_material(
             std::span<const std::uint8_t>(color_matrix_spv,
                                           sizeof color_matrix_spv));
+    }
+
+    bool Renderer::create_stencil_pipelines() {
+        if (path_cover_ != VK_NULL_HANDLE) {
+            return true;
+        }
+        VkDevice dev = ctx_.device;
+        auto make_module = [&](const unsigned char *code, std::size_t size,
+                               VkShaderModule *out) {
+            VkShaderModuleCreateInfo info{
+                .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                .codeSize = size,
+                .pCode = reinterpret_cast<const std::uint32_t *>(code)};
+            return vkCreateShaderModule(dev, &info, nullptr, out) ==
+                   VK_SUCCESS;
+        };
+        VkShaderModule stencil_vs = VK_NULL_HANDLE;
+        VkShaderModule stencil_fs = VK_NULL_HANDLE;
+        VkShaderModule cover_vs = VK_NULL_HANDLE;
+        VkShaderModule cover_fs = VK_NULL_HANDLE;
+        const auto cleanup_modules = [&] {
+            if (stencil_vs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, stencil_vs, nullptr);
+            if (stencil_fs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, stencil_fs, nullptr);
+            if (cover_vs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, cover_vs, nullptr);
+            if (cover_fs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, cover_fs, nullptr);
+        };
+        if (!make_module(path_stencil_vert_spv,
+                         sizeof path_stencil_vert_spv, &stencil_vs) ||
+            !make_module(path_stencil_frag_spv,
+                         sizeof path_stencil_frag_spv, &stencil_fs) ||
+            !make_module(path_cover_vert_spv, sizeof path_cover_vert_spv,
+                         &cover_vs) ||
+            !make_module(path_cover_frag_spv, sizeof path_cover_frag_spv,
+                         &cover_fs)) {
+            cleanup_modules();
+            return false;
+        }
+        if (path_mask_layout_ == VK_NULL_HANDLE) {
+            VkPipelineLayoutCreateInfo layout{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+            if (vkCreatePipelineLayout(dev, &layout, nullptr,
+                                       &path_mask_layout_) != VK_SUCCESS) {
+                cleanup_modules();
+                return false;
+            }
+        }
+        const auto make_pipeline = [&](VkPipeline *out, bool cover,
+                                       bool even_odd) {
+            const VkPipelineShaderStageCreateInfo stages[] = {
+                {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                 .stage = VK_SHADER_STAGE_VERTEX_BIT,
+                 .module = cover ? cover_vs : stencil_vs,
+                 .pName = "main"},
+                {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                 .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+                 .module = cover ? cover_fs : stencil_fs,
+                 .pName = "main"}};
+            const VkVertexInputBindingDescription binding{
+                0, 8, VK_VERTEX_INPUT_RATE_VERTEX};
+            const VkVertexInputAttributeDescription attribute{
+                0, 0, VK_FORMAT_R32G32_SFLOAT, 0};
+            VkPipelineVertexInputStateCreateInfo input{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+                .vertexBindingDescriptionCount = cover ? 0u : 1u,
+                .pVertexBindingDescriptions = cover ? nullptr : &binding,
+                .vertexAttributeDescriptionCount = cover ? 0u : 1u,
+                .pVertexAttributeDescriptions = cover ? nullptr : &attribute};
+            VkPipelineInputAssemblyStateCreateInfo assembly{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+                .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+            VkPipelineViewportStateCreateInfo viewport{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+                .viewportCount = 1,
+                .scissorCount = 1};
+            VkPipelineRasterizationStateCreateInfo raster{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+                .polygonMode = VK_POLYGON_MODE_FILL,
+                .cullMode = VK_CULL_MODE_NONE,
+                .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+                .lineWidth = 1.0f};
+            VkPipelineMultisampleStateCreateInfo multisample{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+                .rasterizationSamples = VK_SAMPLE_COUNT_4_BIT};
+            VkPipelineColorBlendAttachmentState color{
+                .blendEnable = VK_FALSE,
+                .colorWriteMask =
+                    cover ? 0xFu : 0u};
+            VkPipelineColorBlendStateCreateInfo blend{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+                .attachmentCount = 1,
+                .pAttachments = &color};
+            VkPipelineDepthStencilStateCreateInfo depth_stencil{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+                .depthCompareOp = VK_COMPARE_OP_ALWAYS,
+                .stencilTestEnable = VK_TRUE};
+            if (cover) {
+                const VkStencilOpState cover_state{
+                    VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP,
+                    VK_STENCIL_OP_KEEP,
+                    VK_COMPARE_OP_NOT_EQUAL, 0xFFu, 0u, 0u};
+                depth_stencil.front = cover_state;
+                depth_stencil.back = cover_state;
+            } else {
+                VkStencilOpState front{
+                    VK_STENCIL_OP_KEEP,
+                    even_odd ? VK_STENCIL_OP_INVERT
+                             : VK_STENCIL_OP_INCREMENT_AND_WRAP,
+                    VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS, 0xFFu,
+                    0xFFu, 0u};
+                VkStencilOpState back = front;
+                if (!even_odd) {
+                    back.passOp = VK_STENCIL_OP_DECREMENT_AND_WRAP;
+                }
+                depth_stencil.front = front;
+                depth_stencil.back = back;
+            }
+            const VkDynamicState dynamic_states[] = {
+                VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+            VkPipelineDynamicStateCreateInfo dynamic{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+                .dynamicStateCount = 2,
+                .pDynamicStates = dynamic_states};
+            const VkFormat color_format = VK_FORMAT_R8G8B8A8_UNORM;
+            VkPipelineRenderingCreateInfo rendering{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+                .colorAttachmentCount = 1,
+                .pColorAttachmentFormats = &color_format,
+                .depthAttachmentFormat = VK_FORMAT_UNDEFINED,
+                .stencilAttachmentFormat =
+                    VK_FORMAT_D24_UNORM_S8_UINT};
+            VkGraphicsPipelineCreateInfo info{
+                .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+                .pNext = &rendering,
+                .stageCount = 2,
+                .pStages = stages,
+                .pVertexInputState = &input,
+                .pInputAssemblyState = &assembly,
+                .pViewportState = &viewport,
+                .pRasterizationState = &raster,
+                .pMultisampleState = &multisample,
+                .pDepthStencilState = &depth_stencil,
+                .pColorBlendState = &blend,
+                .pDynamicState = &dynamic,
+                .layout = path_mask_layout_};
+            return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &info,
+                                             nullptr, out) == VK_SUCCESS;
+        };
+        const bool created =
+            make_pipeline(&path_stencil_even_, false, true) &&
+            make_pipeline(&path_stencil_nonzero_, false, false) &&
+            make_pipeline(&path_cover_, true, false);
+        cleanup_modules();
+        if (!created) {
+            if (path_cover_ != VK_NULL_HANDLE) {
+                vkDestroyPipeline(dev, path_cover_, nullptr);
+                path_cover_ = VK_NULL_HANDLE;
+            }
+            if (path_stencil_nonzero_ != VK_NULL_HANDLE) {
+                vkDestroyPipeline(dev, path_stencil_nonzero_, nullptr);
+                path_stencil_nonzero_ = VK_NULL_HANDLE;
+            }
+            if (path_stencil_even_ != VK_NULL_HANDLE) {
+                vkDestroyPipeline(dev, path_stencil_even_, nullptr);
+                path_stencil_even_ = VK_NULL_HANDLE;
+            }
+            if (path_mask_layout_ != VK_NULL_HANDLE) {
+                vkDestroyPipelineLayout(dev, path_mask_layout_, nullptr);
+                path_mask_layout_ = VK_NULL_HANDLE;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    std::optional<TextureId> Renderer::render_stencil_mask(
+        uint32_t width, uint32_t height, std::span<const float> vertices,
+        bool even_odd) {
+        if (width == 0 || height == 0 || vertices.empty() ||
+            vertices.size() % 6u != 0u ||
+            vertices.size() / 2u > UINT32_MAX) {
+            return std::nullopt;
+        }
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(ctx_.physical, &properties);
+        if ((properties.limits.framebufferColorSampleCounts &
+             VK_SAMPLE_COUNT_4_BIT) == 0 ||
+            (properties.limits.framebufferStencilSampleCounts &
+             VK_SAMPLE_COUNT_4_BIT) == 0) {
+            return std::nullopt;
+        }
+        if (!create_stencil_pipelines()) {
+            return std::nullopt;
+        }
+        VkDevice dev = ctx_.device;
+        TextureId output = 0;
+        bool output_created = false;
+        bool keep_output = false;
+        Texture msaa{};
+        VkImage stencil_image = VK_NULL_HANDLE;
+        VkImageView stencil_view = VK_NULL_HANDLE;
+        DeviceAlloc stencil_alloc{};
+        VkBuffer vertex_buffer = VK_NULL_HANDLE;
+        VkDeviceMemory vertex_memory = VK_NULL_HANDLE;
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        VkFence fence = VK_NULL_HANDLE;
+        auto cleanup = std::experimental::scope_exit([&] {
+            if (fence != VK_NULL_HANDLE) {
+                vkDestroyFence(dev, fence, nullptr);
+            }
+            if (cmd != VK_NULL_HANDLE) {
+                VkCommandBuffer pending = cmd;
+                vkFreeCommandBuffers(dev, pool_, 1, &pending);
+            }
+            if (vertex_buffer != VK_NULL_HANDLE) {
+                vkDestroyBuffer(dev, vertex_buffer, nullptr);
+            }
+            if (vertex_memory != VK_NULL_HANDLE) {
+                vkFreeMemory(dev, vertex_memory, nullptr);
+            }
+            if (stencil_view != VK_NULL_HANDLE) {
+                vkDestroyImageView(dev, stencil_view, nullptr);
+            }
+            if (stencil_image != VK_NULL_HANDLE) {
+                vkDestroyImage(dev, stencil_image, nullptr);
+            }
+            if (stencil_alloc.memory != VK_NULL_HANDLE) {
+                free_device(stencil_alloc);
+            }
+            if (msaa.image != VK_NULL_HANDLE) {
+                release_image(msaa);
+            }
+            if (output_created && !keep_output) {
+                destroy_texture(output);
+            }
+        });
+        try {
+            output = create_render_texture(width, height,
+                                           VK_FORMAT_R8G8B8A8_UNORM);
+            output_created = true;
+            msaa = create_image(width, height, VK_FORMAT_R8G8B8A8_UNORM,
+                                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 1,
+                                VK_SAMPLE_COUNT_4_BIT);
+            VkImageCreateInfo stencil_info{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                .imageType = VK_IMAGE_TYPE_2D,
+                .format = VK_FORMAT_D24_UNORM_S8_UINT,
+                .extent = {width, height, 1},
+                .mipLevels = 1,
+                .arrayLayers = 1,
+                .samples = VK_SAMPLE_COUNT_4_BIT,
+                .tiling = VK_IMAGE_TILING_OPTIMAL,
+                .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT};
+            if (vkCreateImage(dev, &stencil_info, nullptr, &stencil_image) !=
+                VK_SUCCESS) {
+                return std::nullopt;
+            }
+            VkMemoryRequirements requirements{};
+            vkGetImageMemoryRequirements(dev, stencil_image, &requirements);
+            stencil_alloc = alloc_device(requirements);
+            if (vkBindImageMemory(dev, stencil_image, stencil_alloc.memory,
+                                  stencil_alloc.offset) != VK_SUCCESS) {
+                return std::nullopt;
+            }
+            VkImageViewCreateInfo stencil_view_info{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                .image = stencil_image,
+                .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                .format = VK_FORMAT_D24_UNORM_S8_UINT,
+                .subresourceRange = {VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0,
+                                     1}};
+            if (vkCreateImageView(dev, &stencil_view_info, nullptr,
+                                  &stencil_view) != VK_SUCCESS) {
+                return std::nullopt;
+            }
+            std::tie(vertex_buffer, vertex_memory) = create_buffer(
+                vertices.size() * sizeof(float),
+                VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+            void *mapped = nullptr;
+            if (vkMapMemory(dev, vertex_memory, 0,
+                            vertices.size() * sizeof(float), 0, &mapped) !=
+                    VK_SUCCESS ||
+                mapped == nullptr) {
+                return std::nullopt;
+            }
+            std::memcpy(mapped, vertices.data(),
+                        vertices.size() * sizeof(float));
+            vkUnmapMemory(dev, vertex_memory);
+            VkCommandBufferAllocateInfo allocate{
+                .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+                .commandPool = pool_,
+                .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+                .commandBufferCount = 1};
+            if (vkAllocateCommandBuffers(dev, &allocate, &cmd) !=
+                VK_SUCCESS) {
+                cmd = VK_NULL_HANDLE;
+                return std::nullopt;
+            }
+            VkFenceCreateInfo fence_info{
+                .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+            if (vkCreateFence(dev, &fence_info, nullptr, &fence) !=
+                VK_SUCCESS) {
+                fence = VK_NULL_HANDLE;
+                return std::nullopt;
+            }
+            VkCommandBufferBeginInfo begin{
+                .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+                .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+            if (vkBeginCommandBuffer(cmd, &begin) != VK_SUCCESS) {
+                return std::nullopt;
+            }
+            Texture &out_texture = textures_[output];
+            image_barrier(cmd, msaa.image, VK_IMAGE_LAYOUT_UNDEFINED,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_NONE, 0,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+            image_barrier(cmd, out_texture.image,
+                          VK_IMAGE_LAYOUT_UNDEFINED,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_NONE, 0,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+            VkImageMemoryBarrier2 stencil_barrier{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
+                .srcAccessMask = 0,
+                .dstStageMask =
+                    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                .dstAccessMask =
+                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                .newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                .image = stencil_image,
+                .subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT |
+                                         VK_IMAGE_ASPECT_STENCIL_BIT,
+                                     0, 1, 0, 1}};
+            VkDependencyInfo dependency{
+                .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                .imageMemoryBarrierCount = 1,
+                .pImageMemoryBarriers = &stencil_barrier};
+            vkCmdPipelineBarrier2(cmd, &dependency);
+            VkClearValue clear_color{};
+            clear_color.color = {{1.0f, 1.0f, 1.0f, 0.0f}};
+            VkClearValue clear_stencil{};
+            clear_stencil.depthStencil = {1.0f, 0u};
+            VkRenderingAttachmentInfo color_attachment{
+                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                .imageView = msaa.view,
+                .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                .resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT,
+                .resolveImageView = out_texture.view,
+                .resolveImageLayout =
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                .clearValue = clear_color};
+            VkRenderingAttachmentInfo stencil_attachment{
+                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                .imageView = stencil_view,
+                .imageLayout =
+                    VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                .clearValue = clear_stencil};
+            VkRenderingInfo rendering{
+                .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                .renderArea = {{0, 0}, {width, height}},
+                .layerCount = 1,
+                .colorAttachmentCount = 1,
+                .pColorAttachments = &color_attachment,
+                .pStencilAttachment = &stencil_attachment};
+            vkCmdBeginRendering(cmd, &rendering);
+            VkViewport viewport{0.0f, 0.0f, static_cast<float>(width),
+                                static_cast<float>(height), 0.0f, 1.0f};
+            VkRect2D scissor{{0, 0}, {width, height}};
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              even_odd ? path_stencil_even_
+                                       : path_stencil_nonzero_);
+            const VkDeviceSize offset = 0;
+            vkCmdBindVertexBuffers(cmd, 0, 1, &vertex_buffer, &offset);
+            vkCmdDraw(cmd, static_cast<std::uint32_t>(vertices.size() / 2u),
+                      1, 0, 0);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              path_cover_);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+            vkCmdEndRendering(cmd);
+            image_barrier(cmd, out_texture.image,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                          VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                          VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            if (vkEndCommandBuffer(cmd) != VK_SUCCESS) {
+                return std::nullopt;
+            }
+            VkSubmitInfo submit{
+                .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+                .commandBufferCount = 1,
+                .pCommandBuffers = &cmd};
+            if (vkQueueSubmit(ctx_.queue, 1, &submit, fence) != VK_SUCCESS ||
+                vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX) !=
+                    VK_SUCCESS) {
+                return std::nullopt;
+            }
+            out_texture.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            keep_output = true;
+            return output;
+        } catch (...) {
+            return std::nullopt;
+        }
     }
 
     void Renderer::defer_destroy_material(MaterialId material_id) {
@@ -1793,7 +2236,7 @@ namespace libliui::gfx {
         }
     }
 
-    Renderer::Texture Renderer::create_image(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, uint32_t mip_levels) {
+    Renderer::Texture Renderer::create_image(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, uint32_t mip_levels, VkSampleCountFlagBits samples) {
         VkDevice dev = ctx_.device;
         Texture t{.format = format, .width = static_cast<uint16_t>(width), .height = static_cast<uint16_t>(height), .texel = static_cast<uint8_t>(texel_size(format)), .mip_levels = static_cast<uint8_t>(mip_levels)};
         VkImageCreateInfo ici{.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -1802,7 +2245,7 @@ namespace libliui::gfx {
                               .extent = {width, height, 1},
                               .mipLevels = mip_levels,
                               .arrayLayers = 1,
-                              .samples = VK_SAMPLE_COUNT_1_BIT,
+                              .samples = samples,
                               .tiling = VK_IMAGE_TILING_OPTIMAL,
                               .usage = usage};
         check(vkCreateImage(dev, &ici, nullptr, &t.image));
@@ -2056,7 +2499,8 @@ namespace libliui::gfx {
                                         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                                         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                                         .image = t.image,
-                                        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}});
+                                        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0,
+                                                            t.mip_levels, 0, 1}});
         }
         VkDependencyInfo pre_dep{
             .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = static_cast<uint32_t>(upload_barriers_.size()), .pImageMemoryBarriers = upload_barriers_.data()};

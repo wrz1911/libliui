@@ -19,9 +19,10 @@ namespace libliui::ui {
         double height = 0.0;
     };
 
-    // Renderer-owned cache of antialiased CPU coverage masks. The path object
-    // only supplies immutable geometry for the lookup; the cache owns every
-    // texture and retires them with the renderer/window lifetime.
+    // Renderer-owned cache of antialiased path coverage masks. Fill masks use
+    // GPU stencil-then-cover (4x MSAA) with a CPU fallback; stroke masks still
+    // use the CPU distance-field rasterizer. The path object only supplies
+    // immutable geometry; the cache owns every texture.
     class PathMaskCache {
     public:
         explicit PathMaskCache(gfx::Renderer &renderer);

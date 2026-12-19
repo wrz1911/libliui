@@ -156,8 +156,9 @@
   `core.canvas_core_offscreen` 覆盖节点、状态更新、对象 bounds/identity、
   action dispatch 与销毁清理；
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
-  C++26 `Path`；Path 填充和 styled 描边（butt/round/square caps，
-  miter/round/bevel joins）经缓存式 CPU 掩码接入现有 GPU 图像管线；Canvas
+  C++26 `Path`；Path 填充使用 GPU stencil-then-cover（4x MSAA，CPU 掩码回退），
+  styled 描边（butt/round/square caps，miter/round/bevel joins）保留缓存式 CPU
+  掩码接入 GPU 图像管线；Canvas
   `save/restore`、变换、clip、alpha 状态栈已实现，Path 绘制跟随状态；既有
   draw* 函数在非单位变换下经临时 Layer + 内置仿射 Material 统一跟随变换；
   `push_clip` 矩形也接入 Path clip 层并由 clip 类型栈匹配，单位变换仍走快路径；

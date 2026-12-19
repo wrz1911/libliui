@@ -15,8 +15,9 @@
 - 支持 `move_to / line_to / quad_to / cubic_to / close`、`clear`、填充规则设为
   `non-zero` / `even-odd`、精确曲线边界、按曲线展平容差做填充命中测试；
 - 路径填充：`libliui_core_canvas_fill_path` / C++26 `fill_path` 已接入窗口
-  Canvas；缓存式 CPU 覆盖率掩码（4x 垂直超采样 + 水平解析覆盖）作为图像
-  纹理经现有 GPU 管线合成，按 path/generation/fill-rule/scale/变换缓存；
+  Canvas；填充掩码使用 GPU stencil-then-cover（4x MSAA），失败时回退到
+  缓存式 CPU 覆盖率掩码（4x 垂直超采样 + 水平解析覆盖）；按
+  path/generation/fill-rule/scale/变换缓存；
 - Paint v0：`libliui_core_paint` / C++26 `Paint`，支持 solid、linear-gradient、
   radial-gradient 与 image；渐变端点/中心/半径与 image 矩形在 path-local 坐标，
   随 Canvas 变换；mask texture 提供覆盖率，shader 在同一 pass 中组合颜色与 mask
@@ -126,21 +127,20 @@
 - Paint 已支持 shadow/glow filter：`libliui_core_paint.shadow` 提供颜色、偏移、
   模糊半径；`Paint::set_shadow()`/`set_glow()` 走相同的类型化接口。内容先以
   color-matrix 变成阴影色轮廓，再经 Layer blur 合成到内容后方；glow 忽略偏移。
-- **尚未实现**：GPU stencil 填充，以及既有绘制函数的状态变换兼容和与 Agency
-  的对象身份关联。
+- **尚未实现**：既有绘制函数的状态变换兼容和与 Agency 的对象身份关联。
 
 Path 已支持 Canvas-2D 风格的 `arcTo` 圆角（`libliui_core_path_arc_to` /
 `Path::arc_to`）：它把角弧按不超过 90° 的椭圆弧段近似成三次 Bézier，保留
 lineTo 到切点、角弧、后续 lineTo 到终点的语义；负半径和非有限参数被拒绝。
-当前几何/命中是 CPU 内核；填充先用 CPU 覆盖率掩码接入现有 GPU 图像管线，
-缓存后复用；描边用局部几何并集（caps/joins 多边形）再复用填充栅格化。算法上保留原始曲线命令，
+当前几何/命中是 CPU 内核；填充使用 GPU stencil-then-cover（4x MSAA），
+无法使用时回退到 CPU 覆盖率掩码并缓存；描边用局部几何并集（caps/joins 多边形）
+再复用 CPU 掩码。算法上保留原始曲线命令，
 按需自适应展平；边界用曲线导数极值精确计算；填充命中与掩码都按 winding /
 even-odd 统计，因此支持多轮廓、孔和自交，不要求先做布尔运算。Canvas 状态栈的
 save/restore 语义对齐常见 2D Canvas：保存变换、clip 与 alpha；既有绘制函数
-已通过临时 Layer + 内置仿射 Material 与 Path/Paint 共享同一变换语义；仅 GPU
-stencil 路径尚未完成。CPU 掩码是正确、可缓存的 v0 渲染路径，
-不是最终性能上限；后续 GPU 路径不会走“对任意路径直接耳切”的路线（耳切要求
-简单多边形，任意自交/孔洞路径需要可靠预处理），优先评估 stencil-then-cover。
+已通过临时 Layer + 内置仿射 Material 与 Path/Paint 共享同一变换语义。
+GPU 路径使用 stencil-then-cover，不会走“对任意路径直接耳切”的路线（耳切要求
+简单多边形，任意自交/孔洞路径需要可靠预处理）；CPU 掩码保留为回退与描边路径。
 
 ## 1. 目标
 

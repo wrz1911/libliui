@@ -104,8 +104,8 @@ CTest：`acceptance.agency_render`。无 Wayland 时普通运行会 SKIP。这�
   `render.snapshot` 取回同一帧。参考应用现在也注册参数化 provider，
   大帧可经 `artifact`/`blob.read` 读取；可选 PNG 仅在启用 image 模块构建中
   可用，样例本身仍为 bgra8 base64。
-- 该验收场景尚未覆盖 Material Paint、自定义顶点/UBO、GPU stencil 与
+- 该验收场景尚未覆盖 Material Paint、自定义顶点/UBO 与
   Canvas 固定函数状态变换；其中 Material Paint、自定义顶点/UBO 已有独立
-  实现与测试（见 IMPLEMENTATION-STATUS），GPU stencil 尚未实现；现在是
+  实现与测试（见 IMPLEMENTATION-STATUS）；GPU stencil 已实现（B-580）；现在是
   “公开契约固定场景 + 外部 Agent 控制参数并触发捕获”，
   还不是任意新 Agent 自主生成完整程序。

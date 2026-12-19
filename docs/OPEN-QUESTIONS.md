@@ -35,7 +35,6 @@
   名义亮度验证（B-470）、默认 SDR 线性工作空间（B-471）与应用级重新
   栅格化策略（B-472）已完成；
 - 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；
-- GPU stencil。
 
 ## 2. 未来平台工作（不阻塞 Linux）
 
@@ -71,9 +70,6 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
 
 以下事项涉及原则取舍、公共 ABI 或产品边界，当前不自动推进：
 
-- **公共 ABI 增量**：`arcTo`、Paint color-matrix/shadow/glow、Image
-  wrap/mipmap 与 Layer 离屏颜色空间已落地（B-572、B-575–B-578）；GPU stencil
-  仍需新增公共 API；
 - **自动投影范围**：Ui accessibility 的自动投影已落地（B-574）；Canvas
   语义对象、Qimen/Jing 自定义 World 节点仍需应用声明，若要把这些也自动投影
   需要另立语义设计；

@@ -3471,3 +3471,14 @@ ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
 - 自定义 vertex shader 读取 Material UBO，按 UBO 值决定是否镜像 UV；
 - 同一 Material 更新 UBO 后，下一次 Layer filter pass 使用新值；
 - 覆盖 uniform buffer 的 null+count、超过 64 floats、非有限值与零长度清空。
+
+
+## 153. GPU stencil 路径填充（B-580，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
+```
+
+- 三角形填充由 GPU stencil-then-cover 生成 AA 掩码，边界外透明；
+- 相反 winding 的双轮廓 non-zero 填充保留孔洞；even-odd 同样保留；
+- CPU 覆盖率掩码作为 GPU 失败或描边路径的回退保留。

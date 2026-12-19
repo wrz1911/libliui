@@ -1006,6 +1006,55 @@ int main() {
               "triangle mask does not tint its bounding box");
         libliui_core_path_destroy(triangle);
 
+        libliui_core_path *holed = nullptr;
+        check(libliui_core_path_create(&holed) == LIBLIUI_RESULT_OK &&
+                  holed != nullptr &&
+                  libliui_core_path_move_to(holed, 20.0f, 20.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(holed, 100.0f, 20.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(holed, 100.0f, 100.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(holed, 20.0f, 100.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_close(holed) == LIBLIUI_RESULT_OK &&
+                  libliui_core_path_move_to(holed, 40.0f, 40.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(holed, 40.0f, 80.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(holed, 80.0f, 80.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(holed, 80.0f, 40.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_close(holed) == LIBLIUI_RESULT_OK,
+              "two opposite-winding contours can be constructed");
+        if (holed != nullptr) {
+            const auto holed_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, holed, &solid) == LIBLIUI_RESULT_OK,
+                      "two-contour stencil fill succeeds");
+            });
+            const auto hole = pixel_at(holed_image, 60, 60);
+            const auto ring = pixel_at(holed_image, 30, 60);
+            check(ring.a >= 250 && hole.a == 0,
+                  "GPU stencil nonzero fill keeps an opposite-winding hole");
+            check(libliui_core_path_set_fill_rule(
+                      holed, LIBLIUI_CORE_PATH_FILL_EVEN_ODD) ==
+                      LIBLIUI_RESULT_OK,
+                  "holed path can switch to even-odd");
+            const auto evenodd_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, holed, &solid) == LIBLIUI_RESULT_OK,
+                          "even-odd stencil fill succeeds");
+                });
+            const auto evenodd_hole = pixel_at(evenodd_image, 60, 60);
+            const auto evenodd_ring = pixel_at(evenodd_image, 30, 60);
+            check(evenodd_ring.a >= 250 && evenodd_hole.a == 0,
+                  "GPU stencil even-odd fill keeps the hole");
+            libliui_core_path_destroy(holed);
+        }
+
         const auto linear = linear_paint(1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
                                          1.0f, 1.0f, 16.0f, 64.0f, 112.0f,
                                          64.0f);

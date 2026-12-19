@@ -66,8 +66,7 @@ namespace libliui::geom {
         bool make_mask_bounds(const Prepared &prepared, double scale,
                               double logical_pad, double pad_pixels,
                               std::uint32_t &width, std::uint32_t &height,
-                              double &raw_x0, double &raw_y0,
-                              std::optional<Mask> &mask) {
+                              double &raw_x0, double &raw_y0) {
             if (!prepared.valid || scale <= 0.0 || !std::isfinite(scale) ||
                 !std::isfinite(logical_pad) || logical_pad < 0.0 ||
                 !std::isfinite(pad_pixels) || pad_pixels < 0.0) {
@@ -100,13 +99,6 @@ namespace libliui::geom {
                 static_cast<std::uint64_t>(width) * height > kMaxPixels) {
                 return false;
             }
-            mask.emplace();
-            mask->width = width;
-            mask->height = height;
-            mask->origin_x = raw_x0 / scale;
-            mask->origin_y = raw_y0 / scale;
-            mask->scale = scale;
-            mask->alpha.assign(static_cast<std::size_t>(width) * height, 0);
             return true;
         }
 
@@ -152,11 +144,17 @@ namespace libliui::geom {
         std::uint32_t height = 0;
         double raw_x0 = 0.0;
         double raw_y0 = 0.0;
-        std::optional<Mask> result;
         if (!make_mask_bounds(prepared, scale, 0.0, pad_pixels, width,
-                              height, raw_x0, raw_y0, result)) {
+                              height, raw_x0, raw_y0)) {
             return std::nullopt;
         }
+        Mask result;
+        result.width = width;
+        result.height = height;
+        result.origin_x = raw_x0 / scale;
+        result.origin_y = raw_y0 / scale;
+        result.scale = scale;
+        result.alpha.assign(static_cast<std::size_t>(width) * height, 0);
         const auto edges =
             fill_edges(prepared, scale, raw_x0, raw_y0);
         if (edges.empty()) {
@@ -243,7 +241,7 @@ namespace libliui::geom {
             for (std::uint32_t x = 0; x < width; ++x) {
                 const double coverage = std::clamp(
                     row[static_cast<std::size_t>(x)], 0.0, 1.0);
-                result->alpha[static_cast<std::size_t>(y) * width + x] =
+                result.alpha[static_cast<std::size_t>(y) * width + x] =
                     static_cast<std::uint8_t>(
                         std::lround(coverage * 255.0));
             }
@@ -276,6 +274,26 @@ namespace libliui::geom {
             return std::nullopt;
         }
         return rasterize_fill(outline, scale, transform, pad_pixels);
+    }
+
+    std::optional<FillGeometry> fill_geometry(
+        const Path &path, double scale, const Affine &transform,
+        double pad_pixels) {
+        if (!std::isfinite(scale) || scale <= 0.0) {
+            return std::nullopt;
+        }
+        Prepared prepared = prepare_transformed(path, scale, transform);
+        FillGeometry geometry;
+        if (!make_mask_bounds(prepared, scale, 0.0, pad_pixels,
+                              geometry.width, geometry.height,
+                              geometry.raw_x0, geometry.raw_y0)) {
+            return std::nullopt;
+        }
+        geometry.contours = std::move(prepared.contours);
+        geometry.origin_x = geometry.raw_x0 / scale;
+        geometry.origin_y = geometry.raw_y0 / scale;
+        geometry.scale = scale;
+        return geometry;
     }
 
 } // namespace libliui::geom

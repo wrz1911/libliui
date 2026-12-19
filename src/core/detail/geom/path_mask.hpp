@@ -35,6 +35,22 @@ namespace libliui::geom {
                                        const Affine &transform,
                                        double pad_pixels = 1.0);
 
+    // Transformed flattened contours and the exact mask bounds that
+    // rasterize_fill would use, without allocating or filling coverage.
+    struct FillGeometry {
+        std::vector<Contour> contours;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        double origin_x = 0.0;
+        double origin_y = 0.0;
+        double raw_x0 = 0.0;
+        double raw_y0 = 0.0;
+        double scale = 1.0;
+    };
+    std::optional<FillGeometry> fill_geometry(
+        const Path &path, double scale, const Affine &transform = {},
+        double pad_pixels = 1.0);
+
     /*
      * Distance-field stroke mask (v0: round joins and round caps). width is in
      * path-local logical units; the transform and scale convert it to device

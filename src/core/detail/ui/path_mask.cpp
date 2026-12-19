@@ -1,5 +1,6 @@
 #include "ui/path_mask.hpp"
 
+#include <array>
 #include <new>
 #include <tuple>
 #include <utility>
@@ -87,6 +88,72 @@ namespace libliui::ui {
         const auto found = entries_.find(key);
         if (found != entries_.end()) {
             return found->second.texture;
+        }
+        if (kind == Kind::fill) {
+            if (const auto geometry =
+                    geom::fill_geometry(path, scale, transform, 1.0);
+                geometry.has_value() && geometry->width != 0 &&
+                geometry->height != 0) {
+                std::vector<float> vertices;
+                const auto to_ndc =
+                    [&](double px, double py) {
+                        return std::array<float, 2>{
+                            static_cast<float>(
+                                px / static_cast<double>(geometry->width) *
+                                        2.0 -
+                                    1.0),
+                            static_cast<float>(
+                                py / static_cast<double>(
+                                         geometry->height) *
+                                        2.0 -
+                                    1.0)};
+                    };
+                const auto origin = to_ndc(-1.0, -1.0);
+                for (const geom::Contour &contour :
+                     geometry->contours) {
+                    if (contour.points.size() < 2) {
+                        continue;
+                    }
+                    for (std::size_t i = 0;
+                         i < contour.points.size(); ++i) {
+                        const geom::Point a = contour.points[i];
+                        const geom::Point b = contour.points[
+                            (i + 1) % contour.points.size()];
+                        const auto a_ndc = to_ndc(
+                            a.x * geometry->scale - geometry->raw_x0,
+                            a.y * geometry->scale - geometry->raw_y0);
+                        const auto b_ndc = to_ndc(
+                            b.x * geometry->scale - geometry->raw_x0,
+                            b.y * geometry->scale - geometry->raw_y0);
+                        vertices.insert(vertices.end(),
+                                        {origin[0], origin[1],
+                                         a_ndc[0], a_ndc[1],
+                                         b_ndc[0], b_ndc[1]});
+                    }
+                }
+                if (!vertices.empty()) {
+                    if (const auto texture =
+                            renderer_.render_stencil_mask(
+                                geometry->width, geometry->height,
+                                vertices,
+                                path.fill_rule() ==
+                                    geom::FillRule::even_odd);
+                        texture.has_value()) {
+                        PathMaskTexture result;
+                        result.texture = *texture;
+                        result.x = geometry->origin_x;
+                        result.y = geometry->origin_y;
+                        result.width = static_cast<double>(
+                                           geometry->width) /
+                                       scale;
+                        result.height = static_cast<double>(
+                                            geometry->height) /
+                                        scale;
+                        entries_.emplace(key, Entry{result});
+                        return result;
+                    }
+                }
+            }
         }
         const auto mask =
             kind == Kind::fill

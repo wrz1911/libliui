@@ -645,6 +645,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-577 | Paint shadow/glow：`libliui_core_paint` 追加 `libliui_shadow`，filter 位扩展为 bits 2..4；`PaintFilter::shadow/glow` 与 `set_shadow/set_glow`；shadow 以内容 alpha 经 color-matrix 染色后做 Layer blur，再叠回内容后方，glow 忽略偏移 | 复用已有 color-matrix 与 Layer blur 实现低风险阴影/发光；filter 字段扩展到 3 bit 容纳 5 种 filter；内容与效果在临时外层 Layer 中一次合成，保持 blend 语义；B-575 |
 | B-578 | Layer 显式离屏颜色空间：`libliui_core_layer_set_color_space` 与 `LayerState` 追加 `color_space`；EndLayer 按目标空间选择 working/输出编码，合成经 SourceColorSpace 解码；blur/masked 合成采样先解码到工作空间；Material filter 要求 LINEAR_BT2020 | 补齐契约中“离屏目标颜色空间显式给出”；复用 Renderer/Agency 既有颜色空间编码与 `source_to_working_space`；颜色空间与 Material 的交叉语义先保守拒绝，C++ Layer API 同步；B-471、B-469 |
 | B-579 | 自定义顶点 / UBO 一致性验证：新增 `material_vertex_ubo.vert` 测试 shader，验证 vertex stage 读取 per-material UBO 并改变 uv；验证 UBO 更新在下一次 pass 生效；覆盖 null+count、>64 floats、非有限值、零长度清空 | 自定义顶点与动态 UBO 是 Material 的独立公开能力，需要证明两者能共用同一材质槽和下一 pass 可见；这是验证与回归，不新增公共 ABI；B-576、B-577、B-578 |
+| B-580 | GPU stencil-then-cover 路径填充：Renderer 增加 4x MSAA stencil/cover 管线与 GPU 路径掩码生成；填充使用外部原点的边三角形、side-based stencil（nonzero/even-odd），`PathMaskCache` 优先 GPU 并保留 CPU 回退；新增孔洞/even-odd 回归 | 完成 Canvas 契约中的 GPU stencil 路径；CPU 几何/描边仍保留，GPU 结果可回退；实测需要修正 Vulkan NDC Y 方向与 mipmap 上传多级布局屏障；B-320、B-471、B-578 |
 
 ## 3. 继承自 Lyren
 

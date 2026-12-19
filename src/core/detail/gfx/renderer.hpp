@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -195,6 +196,13 @@ namespace libliui::gfx {
         // Built-in color-matrix filter material. The matrix is uploaded with
         // set_material_uniform_buffer as four row vectors followed by offset.
         MaterialId create_color_matrix_material();
+        // Stencil-then-cover coverage mask for a path. vertices is a triangle
+        // list in normalized clip coordinates (3 vertices per triangle, two
+        // floats each). The caller supplies triangles from an origin outside
+        // the path. Returns an RGBA8 texture with white RGB and coverage alpha.
+        std::optional<TextureId> render_stencil_mask(
+            uint32_t width, uint32_t height,
+            std::span<const float> vertices, bool even_odd);
         // Destroys a material after the jobs that reference it have executed.
         void defer_destroy_material(MaterialId material);
         bool set_material_texture(MaterialId material, std::uint32_t slot,
@@ -344,7 +352,8 @@ namespace libliui::gfx {
         DeviceAlloc alloc_device(const VkMemoryRequirements &req);
         void free_device(const DeviceAlloc &a);
         Texture create_image(uint32_t width, uint32_t height, VkFormat format,
-                             VkImageUsageFlags usage, uint32_t mip_levels = 1);
+                             VkImageUsageFlags usage, uint32_t mip_levels = 1,
+                             VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
         void release_image(const Texture &t);
         std::pair<VkBuffer, VkDeviceMemory> copy_to_host(
             VkCommandBuffer cmd, VkImage image, uint32_t width,
@@ -379,6 +388,7 @@ namespace libliui::gfx {
                                 bool working_linear);
         bool create_material_uniform(Material &material);
         void release_material_uniform(Material &material);
+        bool create_stencil_pipelines();
 
         Context &ctx_;
         VkCommandPool pool_ = VK_NULL_HANDLE;
@@ -411,6 +421,10 @@ namespace libliui::gfx {
         std::vector<TextureId> free_slots_;
         std::vector<TextureId> deferred_textures_;
         std::vector<MaterialId> deferred_materials_;
+        VkPipelineLayout path_mask_layout_ = VK_NULL_HANDLE;
+        VkPipeline path_stencil_even_ = VK_NULL_HANDLE;
+        VkPipeline path_stencil_nonzero_ = VK_NULL_HANDLE;
+        VkPipeline path_cover_ = VK_NULL_HANDLE;
         uint64_t texture_version_ = 0;
         std::vector<Copy> copies_;
         std::vector<RenderJob> jobs_;

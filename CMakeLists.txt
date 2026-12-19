@@ -327,7 +327,9 @@ add_wayland_protocols(libliui_core_internal_objects
     ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
 add_shaders(libliui_core_internal_objects
     shaders/ui.vert shaders/ui.frag shaders/material.vert
-    shaders/legacy_transform.frag shaders/color_matrix.frag)
+    shaders/legacy_transform.frag shaders/color_matrix.frag
+    shaders/path_stencil.vert shaders/path_stencil.frag
+    shaders/path_cover.vert shaders/path_cover.frag)
 
 # Internal Agency Core prototype. Public C ABI and transports wrap this model
 # once the World/Protocol semantics settle.
