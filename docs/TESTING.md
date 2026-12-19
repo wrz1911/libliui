@@ -3953,3 +3953,15 @@ ctest --test-dir build -R '^jing\.agency_remote$' --output-on-failure
   `unixd.protocol` 的等待失败与输出上限用例覆盖；
 - 景的 ShellRunner 现在显式传播该 error，并对缺少对象 `result` 的 finished
   响应报错；这条消费端路径本轮以代码审查修复，尚无独立故障注入用例。
+
+
+## 185. unixd session 所有者断开清理（B-618，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.protocol$' --output-on-failure
+```
+
+- 测试用一条独立连接启动 `sleep 60`，取得 `pid` 后关闭创建连接；
+- 5 秒内该 pid 必须消失，且主连接仍能继续 `environment` 请求；
+- 修复前该用例输出 `disconnected session owner left pid ... running`；
+- 其他连接对活跃 session 的 input/signal/poll 行为保持通过。

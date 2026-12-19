@@ -778,6 +778,8 @@
   `shell wait failed` 结束；SIGCHLD ignored 的 daemon 回归覆盖该路径；
 - 远端 shell.poll 错误传播（B-617）：景的远端 ShellRunner 在 finished
   结果携带 `error` 时返回工具错误，不再把缺失 result 当作 `exit_code=-1`；
+- unixd session 连接生命周期（B-618）：owner 连接断开时停止并移除该
+  session，防止孤儿命令；其他连接仍可控制活动 session；
 - 可选 `libliui_jing`（景）：libliui 当前持续维护、可验证的真实应用段与落地
   窗口；原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、

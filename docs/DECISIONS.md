@@ -672,6 +672,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-615 | unixd session 输出上限：`shell.output` 队列最多 256 个事件，队列满时设置 `session output queue exceeded` 并终止进程组；PTY 最终 stdout 捕获上限 4 MiB 并设置 `truncated`；`unixd.protocol` 增加普通与 PTY 的持续输出回归 | 用户目标要求 UNIX 服务可靠和资源有界；持久 session 的事件队列和 PTY `output` 在客户端不轮询/持续写入时可无限增长；上限只约束异常积压，正常小输出和轮询路径不变；不新增协议字段 |
 | B-616 | unixd 持久 PTY 等待失败：`run_pty_session` 的 WNOHANG waitpid 出现非 EINTR 错误（如 SIGCHLD 被忽略导致 ECHILD）时标记 `shell wait failed`、结束会话并从任务表清理；`unixd.protocol` 以 SIGCHLD ignored 启动第二个 unixd，覆盖 tty shell.start 返回等待错误 | 用户目标要求 UNIX 运行生命周期可靠；持久 PTY 路径此前忽略 waitpid 错误，可能无限循环并占住会话；与 B-613 对齐但不伪造退出码；不改变公开 ABI/协议 |
 | B-617 | 景的远端 shell.poll 错误传播：`finished` 响应带 `error` 时返回工具错误，不再把缺失的 `result` 解析为 `exit_code = -1` 的正常 run_result；`finished` 缺少对象 result 时同样报错 | 用户目标要求错误透明和运行生命周期可靠；unixd 的等待失败/输出上限会走 result.error，但景 ShellRunner 之前只读 result 字段，会把服务端错误吞掉；不改变服务端协议/公开 ABI |
+| B-618 | unixd session 连接生命周期：session 记录创建它的连接 fd；该连接断开时停止并移除该连接创建的 session，清理其子进程；其他连接在 owner 存活期间仍可用 job_id poll/input/signal/stop | 用户目标要求 UNIX 运行生命周期可靠；session 之前只有 poll 才回收，客户端断开后会留下无法再 poll 的孤儿任务和内存；按 owner 连接回收符合文件句柄的按连接隔离语义；保留跨连接控制以支持景现有实现 |
 
 ## 3. 继承自 Lyren
 

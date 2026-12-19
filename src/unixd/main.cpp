@@ -193,6 +193,7 @@ struct ShellSession {
     bool pty = false;
     int pid = 0;
     int input_fd = -1;
+    int owner_fd = -1;
     std::string error;
     nlohmann::json result;
 };
@@ -531,6 +532,7 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
     }
     const bool open_stdin = !tty && request.value("stdin", true);
     auto session = std::make_shared<ShellSession>();
+    session->owner_fd = fd;
     int stdin_read = -1;
     int pty_master = -1;
     std::string pty_slave;
@@ -840,6 +842,28 @@ bool handle_session_stop(int fd, const nlohmann::json &request) {
     response["ok"] = true;
     response["result"] = {{"stopping", true}};
     return send_line(fd, response);
+}
+
+void stop_sessions_owned_by(int fd) {
+    std::vector<std::shared_ptr<ShellSession>> owned;
+    {
+        std::lock_guard lock(sessions_mutex);
+        for (auto it = sessions.begin(); it != sessions.end();) {
+            if (it->second != nullptr && it->second->owner_fd == fd) {
+                owned.push_back(it->second);
+                it = sessions.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (const auto &session : owned) {
+        {
+            std::lock_guard lock(session->mutex);
+            session->stop = true;
+        }
+        session->cv.notify_all();
+    }
 }
 
 struct ShellStreamContext {
@@ -1528,6 +1552,7 @@ void serve_client(int fd) {
             }
         }
     }
+    stop_sessions_owned_by(fd);
     (void)::close(fd);
 }
 

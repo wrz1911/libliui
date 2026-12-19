@@ -165,6 +165,10 @@
   带 `error` 时返回工具错误，不再把缺失的 `result` 当成默认失败结果；
   `finished` 缺少对象 `result` 也直接报错。`jing.agency_remote` 回归通过；
   该消费端错误传播目前是代码审查修复，服务端错误形状由 `unixd.protocol` 覆盖。
+- unixd session 连接生命周期（B-618）：每个 session 记录发起
+  `shell.start` 的 owner fd；owner 连接断开时服务端停止并移除它的 session，
+  子进程不成为孤儿。其他连接仍可输入/信号/轮询，避免破坏景的多连接控制；
+  `unixd.protocol` 用独立连接启动 sleep、断开后检查 pid 消失。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

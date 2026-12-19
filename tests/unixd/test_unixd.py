@@ -399,6 +399,64 @@ def main() -> int:
                 print("shell.signal did not finish sleep", file=sys.stderr)
                 return 1
 
+            owner = connect_with_retry(path, time.monotonic() + 3)
+            call(owner, {"op": "hello", "protocol": "libliui-unix/0.1"})
+            owned_started = call(
+                owner,
+                {
+                    "op": "shell.start",
+                    "command": "sleep 60",
+                    "timeout_ms": 60000,
+                    "stdin": False,
+                },
+            )["result"]
+            owned_id = owned_started.get("job_id")
+            if not owned_id:
+                print(
+                    f"owner shell.start returned no job_id: "
+                    f"{owned_started}",
+                    file=sys.stderr,
+                )
+                owner.close()
+                return 1
+            owned_pid = 0
+            for _ in range(50):
+                polled = call(
+                    owner,
+                    {
+                        "op": "shell.poll",
+                        "job_id": owned_id,
+                        "wait_ms": 100,
+                        "max_events": 1000,
+                    },
+                )["result"]
+                owned_pid = int(polled.get("pid", 0))
+                if owned_pid > 0:
+                    break
+            owner.close()
+            if owned_pid <= 0:
+                print("owner shell.start reported no pid", file=sys.stderr)
+                return 1
+            deadline = time.monotonic() + 5
+            still_alive = True
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(owned_pid, 0)
+                except ProcessLookupError:
+                    still_alive = False
+                    break
+                except PermissionError:
+                    still_alive = False
+                    break
+                time.sleep(0.05)
+            if still_alive:
+                print(
+                    f"disconnected session owner left pid {owned_pid} running",
+                    file=sys.stderr,
+                )
+                return 1
+            call(sock, {"op": "environment"})
+
             tty_started = call(
                 sock,
                 {
