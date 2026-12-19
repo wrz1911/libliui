@@ -142,6 +142,14 @@
   identity。用户选择先在 HDR/宽色域窗口启用线性 BT.2020 路径、默认 SDR
   保持 sRGB；`docs/MAINTENANCE.md` 记录的 203 cd/m² 参考白作为线性
   BT.2020 工作空间的 1.0。彩色缓存/图层切换 color mode 时必须失效或重建。
+- Wayland 桌面捕获/输入调研（2026-12-19）：合法默认路径是 XDG Desktop
+  Portal ScreenCast + RemoteDesktop；同一 RemoteDesktop session 可组合
+  `ScreenCast.SelectSources`/`OpenPipeWireRemote`，`Start`/关闭仍走
+  RemoteDesktop；输入优先 `ConnectToEIS` + libei。不要把
+  `/dev/uinput`、合成器私有 fake-input、`wlr-screencopy` 或 staging
+  `ext-image-copy-capture` 当作默认或无授权回退；本机 KWin portal
+  版本与能力探测及可选模块设计见
+  [`DESKTOP-PORTAL.md`](docs/DESKTOP-PORTAL.md)。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
