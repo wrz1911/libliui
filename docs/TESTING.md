@@ -3672,3 +3672,19 @@ ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|co
   在 `core.canvas_wayland` 中检查 setter；
 - 新增 5 个 C enum 值进入 `core.abi_headers` 快照，符号基线/头数量/target
   数量保持不变。
+
+
+## 166. Paint 全量 Porter-Duff（B-596，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.path|core\.canvas_core_offscreen|core\.abi_symbols|core\.abi_headers|core\.abi_inventory)$' --output-on-failure
+```
+
+- Paint 的 source-in/source-out、destination-in/destination-atop、copy
+  通过 full-canvas Layer 的中心/角点像素：中心按固定 blend factor 合成，
+  角点在源 alpha 为 0 时清除背景；
+- C ABI `paint.flags` 的 low 位、HIGH、HIGH2 组合覆盖 8..12，未知 blend
+  值 13..15 返回 `INVALID_ARGUMENT`；
+- C++ `PaintBlend` 新名称与 `c_flags()` 编码在 `core.path` 覆盖；
+- 新增 5 个 C enum 值和 bit 7 宏进入 `core.abi_headers` 快照，符号基线/
+  头数量/target 数量保持不变。

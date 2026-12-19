@@ -949,8 +949,14 @@
 - 全画布 Porter-Duff（B-595）：`LayerBlend` 追加 source-in/source-out、
   destination-in/destination-atop、copy（8..12）；Renderer 用固定 Vulkan
   blend factor 实现，Layer 合成图元以 `info[2]` bit 13 表示 blend 高位；
-  Paint 仍只支持 0..7，因为逐图元无法清理源外目标。Layer 的这五种模式
+  当时 Paint 仍只支持 0..7（B-596 已补上 Paint 侧）；Layer 的这五种模式
   只在层合成区域生效；需要 Canvas 级语义时使用 full-content Layer。
   `layer_set_blend` 接受 0..12；新增 enum 值、更新 C 头快照，无新增符号。
   研究口径：W3C Compositing/Porter-Duff、Java AlphaComposite 系数与 Vulkan
   blend factor（ROADMAP §5）。
+- Paint 全量 Porter-Duff（B-596）：`PaintBlend` 追加 source-in/source-out、
+  destination-in/destination-atop、copy（8..12）；`paint.flags` bit 7 为第二
+  blend 高位（`LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2`），C++ `c_flags()` 编码、
+  `to_internal_paint` 解码 4 位并拒绝 >12。无 material 的 fill/stroke 在
+  8..12 时创建临时 full-canvas Layer 完成后合成；0..7 保持逐图元快路径。
+  材质/filter 路径复用 Layer blend。新增 C enum/宏值、更新头快照，无新增符号。

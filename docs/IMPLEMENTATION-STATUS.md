@@ -177,8 +177,9 @@
   （复用 `libliui_core_texture`，第二
   texture slot）；测试
   `core.path` 与真实 KWin/Wayland Canvas 测试；Paint 已支持
-  normal/additive/multiply/screen 以及 destination-over/destination-out/
-  source-atop/xor 组合模式与 Paint blur filter（v0），
+  normal/additive/multiply/screen、destination-over/destination-out/
+  source-atop/xor 以及 source-in/source-out/destination-in/destination-atop/
+  copy（B-596，Paint 自动全画布 Layer）组合模式与 Paint blur filter（v0），
   Paint color-matrix filter 已实现（B-575）；Paint shadow/glow filter 已实现
   （B-577）；完整 Material 仍未完成
   （Material v0 已支持 Layer 上的自定义 SPIR-V fragment

@@ -184,6 +184,27 @@ int main() {
               (typed_paint.c_flags() &
                LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH) != 0,
           "typed Paint extended blend modes set the high blend bit");
+    typed_paint.set_blend(libliui::core::PaintBlend::source_in);
+    check((typed_paint.c_flags() & 0x3u) == 0u &&
+              (typed_paint.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH) == 0 &&
+              (typed_paint.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2) != 0,
+          "typed Paint source-in sets the second high blend bit");
+    typed_paint.set_blend(libliui::core::PaintBlend::destination_atop);
+    check((typed_paint.c_flags() & 0x3u) == 3u &&
+              (typed_paint.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH) == 0 &&
+              (typed_paint.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2) != 0,
+          "typed Paint destination-atop encodes the low and second-high bits");
+    typed_paint.set_blend(libliui::core::PaintBlend::copy);
+    check((typed_paint.c_flags() & 0x3u) == 0u &&
+              (typed_paint.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH) != 0 &&
+              (typed_paint.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2) != 0,
+          "typed Paint copy encodes all three blend bits");
 
     Path rounded;
     check(rounded.move_to(20.0f, 0.0f).has_value(),

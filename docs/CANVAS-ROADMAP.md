@@ -29,7 +29,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Canvas 状态 | save/restore 覆盖变换、clip、全局 alpha；legacy draw* 经临时 Layer 跟随变换 | 没有全局 blend/Paint/文字样式状态；当前风格由每次调用给出 |
 | Path | 直线/二次/三次 Bézier/arcTo、rect/ellipse/circle/rounded_rect/arc 便捷构造、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边与便捷形状已补；布尔运算、路径变形仍未提供；文本轮廓由 Text outline Path 提供 |
 | Stroke | 宽度、butt/round/square cap、miter/round/bevel join、miter limit | 虚线/offset 已补；几何级描边仍在 CPU 展平后生成掩码 |
-| Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow；normal/add/multiply/screen + destination-over/out、source-atop、xor（B-591） | Paint 仍不支持 source-in/out、destination-in/atop、copy（已由 Layer 提供，B-595）；重复 pattern 独立 transform；stop 插值仍按引擎预乘语义 |
+| Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow；完整 Porter-Duff 13 模式（B-591、B-596；8..12 自动全画布 Layer） | 重复 pattern 独立 transform；stop 插值仍按引擎预乘语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material；blend 支持 source-in/out、destination-in/atop、copy（B-595） | 无独立 layer tree；符合不引入布局/控件树的边界；后五种只在层合成区域生效 |
 | Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 标志（B-590） | 重复图案已支持显式 tile 矩形 + Image wrap；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform、repeat-x/y |
 | Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/underline/strikethrough/overline（B-592）；Text outline Path（B-593）；BuiltLayout 缓存（B-594） | 更多装饰/遮罩复用与逐字体装饰线表、颜色/位图字形轮廓 |
@@ -102,7 +102,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - 本轮未包含 per-corner 圆角、旋转椭圆参数或椭圆弧部分；可用
   `arc_to` 与 Canvas 变换组合，等真实需求再决定是否扩展签名。
 
-### P3：合成、图像与文字（图像 tile、组合模式、文本装饰/轮廓与布局缓存已完成，B-590/B-591/B-592/B-593/B-594/B-595；其余待做）
+### P3：合成、图像与文字（图像 tile、完整组合模式、文本装饰/轮廓与布局缓存已完成，B-590/B-591/B-592/B-593/B-594/B-595/B-596；其余待做）
 
 - Image Paint 已通过 `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`（C++
   `Paint::set_image_tile()`）支持 tile：忽略 image 矩形裁剪，按 Image 的
@@ -117,7 +117,9 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - Layer 进一步支持 source-in/source-out/destination-in/destination-atop/copy
   （B-595）：Renderer 用对应 Porter-Duff 固定混合因子；这些模式只在层的合成
   区域生效，full-content Layer 才能覆盖整张 Canvas 的“清理源外目标”语义；
-  Paint 仍不支持这五种逐图元模式；
+- Paint 也支持全部 13 个模式（B-596）：Paint 的 8..12 自动通过临时全画布
+  Layer 合成，0..7 仍直接走逐图元固定混合；C ABI 用 `paint.flags` bit 7 作为
+  第二扩展 blend 位；
 - 尚未完成：CanvasPattern 式独立 transform 与 repeat-x/y；
 - Text run 视觉样式已补齐 bold/underline/strikethrough/overline（B-592）；
   装饰线位置用近似度量（underline=descent*0.45、strike=size*6/21、

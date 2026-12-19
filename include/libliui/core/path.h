@@ -55,8 +55,9 @@ typedef struct libliui_core_stroke_style {
 
 /*
  * Paint blend/composite modes. Values 4..7 require the high blend flag
- * LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH in libliui_core_paint.flags, encoded
- * together with the low two bits; C++ Paint::c_flags() does this.
+ * LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH; values 8..12 also require
+ * LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2. C++ Paint::c_flags() encodes all
+ * blend bits.
  */
 typedef enum libliui_core_paint_blend {
     LIBLIUI_CORE_PAINT_BLEND_NORMAL = 0,
@@ -66,7 +67,12 @@ typedef enum libliui_core_paint_blend {
     LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OVER = 4,
     LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OUT = 5,
     LIBLIUI_CORE_PAINT_BLEND_SOURCE_ATOP = 6,
-    LIBLIUI_CORE_PAINT_BLEND_XOR = 7
+    LIBLIUI_CORE_PAINT_BLEND_XOR = 7,
+    LIBLIUI_CORE_PAINT_BLEND_SOURCE_IN = 8,
+    LIBLIUI_CORE_PAINT_BLEND_SOURCE_OUT = 9,
+    LIBLIUI_CORE_PAINT_BLEND_DESTINATION_IN = 10,
+    LIBLIUI_CORE_PAINT_BLEND_DESTINATION_ATOP = 11,
+    LIBLIUI_CORE_PAINT_BLEND_COPY = 12
 } libliui_core_paint_blend;
 
 typedef enum libliui_core_paint_filter {
@@ -103,6 +109,15 @@ typedef enum libliui_core_paint_kind {
 #define LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH (1u << 6)
 
 /*
+ * Paint blend modes 8..12 (source-in, source-out, destination-in,
+ * destination-atop, copy). These modes clear or retain the destination
+ * outside the source shape, so the Canvas implementation performs them through
+ * a full-canvas Layer and applies the Porter-Duff operator at layer composite
+ * time. C++ Paint::c_flags() sets this bit when (mode & 8).
+ */
+#define LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2 (1u << 7)
+
+/*
  * Paint value shared by Canvas Core fills/strokes. Gradient endpoints,
  * radial centers/radii, and conic centers are in path-local logical
  * coordinates and are transformed with the current Canvas state; conic
@@ -112,7 +127,8 @@ typedef enum libliui_core_paint_kind {
  * struct_size for the features they use. flags low 2 bits select the blend mode
  * (libliui_core_paint_blend); bits 2..4 select the filter mode
  * (libliui_core_paint_filter); bit 5 selects image tiling for image Paint;
- * bit 6 extends the blend mode to values 4..7; other higher bits are reserved.
+ * bit 6 extends the blend mode to values 4..7; bit 7 extends it to values
+ * 8..12; other higher bits are reserved.
  * filter_radius is the Gaussian blur radius in logical pixels (filter ==
  * BLUR); older callers may omit it and keep struct_size without filter_radius.
  */

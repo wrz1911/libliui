@@ -887,7 +887,8 @@ int main() {
             auto paint = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
             paint.flags =
                 (mode & 3u) |
-                ((mode & 4u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH : 0u);
+                ((mode & 4u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH : 0u) |
+                ((mode & 8u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2 : 0u);
             return paint;
         };
         const auto composite_paint_image = [&](std::uint32_t mode,
@@ -950,6 +951,57 @@ int main() {
             64, 64);
         check(xor_over_pixel.a < 20,
               "xor clears overlapping opaque source and destination");
+
+        const auto check_paint_blend =
+            [&](std::uint32_t mode, libliui_color background,
+                int expected_r, int expected_g, int expected_b,
+                int expected_a, const char *description) {
+                const auto paint = composite_paint(mode);
+                const auto image = render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                              background, 0.0f) == LIBLIUI_RESULT_OK,
+                          "full-canvas Paint blend background succeeds");
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &paint) ==
+                              LIBLIUI_RESULT_OK,
+                          "full-canvas Paint blend fill succeeds");
+                });
+                const auto center = pixel_at(image, 64, 64);
+                const auto corner = pixel_at(image, 4, 4);
+                check(near(center.r, expected_r) &&
+                          near(center.g, expected_g) &&
+                          near(center.b, expected_b) &&
+                          near(center.a, expected_a) &&
+                          corner.a < 20,
+                      description);
+            };
+        const libliui_color paint_blend_background{1.0f, 0.0f, 0.0f,
+                                                   0.75f};
+        check_paint_blend(LIBLIUI_CORE_PAINT_BLEND_SOURCE_IN,
+                          paint_blend_background, 0, 0, 191, 191,
+                          "Paint source-in clears outside and scales by destination alpha");
+        check_paint_blend(LIBLIUI_CORE_PAINT_BLEND_SOURCE_OUT,
+                          paint_blend_background, 0, 0, 64, 64,
+                          "Paint source-out keeps source outside destination alpha");
+        check_paint_blend(LIBLIUI_CORE_PAINT_BLEND_DESTINATION_IN,
+                          paint_blend_background, 191, 0, 0, 191,
+                          "Paint destination-in keeps destination under source alpha");
+        check_paint_blend(LIBLIUI_CORE_PAINT_BLEND_DESTINATION_ATOP,
+                          paint_blend_background, 225, 0, 137, 255,
+                          "Paint destination-atop combines source and destination");
+        check_paint_blend(LIBLIUI_CORE_PAINT_BLEND_COPY,
+                          paint_blend_background, 0, 0, 255, 255,
+                          "Paint copy replaces the full canvas region");
+        auto invalid_composite_paint = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
+        invalid_composite_paint.flags =
+            1u | LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH |
+            LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2;
+        check(libliui_core_canvas_fill_path_paint(
+                  &helper, rect, &invalid_composite_paint) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "Paint rejects unknown blend values above copy");
 
         const auto blur_paint = [&] {
             auto paint = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);

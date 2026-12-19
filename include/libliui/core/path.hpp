@@ -225,7 +225,12 @@ enum class PaintBlend : std::uint32_t {
     destination_over = LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OVER,
     destination_out = LIBLIUI_CORE_PAINT_BLEND_DESTINATION_OUT,
     source_atop = LIBLIUI_CORE_PAINT_BLEND_SOURCE_ATOP,
-    xor_mode = LIBLIUI_CORE_PAINT_BLEND_XOR
+    xor_mode = LIBLIUI_CORE_PAINT_BLEND_XOR,
+    source_in = LIBLIUI_CORE_PAINT_BLEND_SOURCE_IN,
+    source_out = LIBLIUI_CORE_PAINT_BLEND_SOURCE_OUT,
+    destination_in = LIBLIUI_CORE_PAINT_BLEND_DESTINATION_IN,
+    destination_atop = LIBLIUI_CORE_PAINT_BLEND_DESTINATION_ATOP,
+    copy = LIBLIUI_CORE_PAINT_BLEND_COPY
 };
 
 enum class PaintFilter : std::uint32_t {
@@ -300,6 +305,8 @@ struct Paint {
             static_cast<std::uint32_t>(blend);
         return (blend_bits & 0x3u) |
                ((blend_bits & 0x4u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH
+                                    : 0u) |
+               ((blend_bits & 0x8u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2
                                     : 0u) |
                ((static_cast<std::uint32_t>(filter) & 0x7u) << 2) |
                (image_tile ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE : 0u);

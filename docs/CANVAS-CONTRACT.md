@@ -309,9 +309,11 @@ Paint 是可复用、可组合的绘制属性：
 - 图片/纹理图案；Image Paint 默认裁剪到 image 矩形，tile 标志改为按 Image
   wrap 采样（B-590）；当前未实现 CanvasPattern 的隐式坐标空间原点锚定与
   不缩放规则，tile 矩形由 Paint 的 path-local 矩形显式给出；
-- 混合/组合模式：normal、additive、multiply、screen，以及 destination-over、
-  destination-out、source-atop、xor；需要 source-in/out、destination-in/atop、
-  copy 等会清理源外目标的算子时使用全画布 Layer（B-595）；Paint 仍只支持前 8 种；
+- 混合/组合模式：normal、additive、multiply、screen、destination-over、
+  destination-out、source-atop、xor，以及 source-in/source-out、
+  destination-in/destination-atop、copy（B-595 的 Layer 模式，B-596 的 Paint
+  模式）；Paint 的 8..12 会自动用临时全画布 Layer 在合成时执行 Porter-Duff，
+  清理源外目标，0..7 仍走逐图元固定混合；
 - 滤波/效果（阴影、模糊、颜色矩阵、发光等）；当前已实现 blur、color-matrix、
   shadow/glow；
 - 由 Material 表达的自定义效果。
@@ -320,11 +322,10 @@ Paint 是可复用、可组合的绘制属性：
 阴影等低频派生效果可以有自己的缓存分辨率，但这必须是 Paint/Material 的
 策略，不是全局倍率。
 
-当前 Paint 组合模式只包含可在单个图元 quad 内用固定混合管线正确表达、
-且源 alpha 为 0 时保留目标的模式。source-in、source-out、destination-in、
-destination-atop、copy 由 Layer 模式提供（B-595），但只作用于 Layer 的合成
-区域；Paint 仍不提供这五种逐图元模式，不把逐图元固定混合冒充完整 Canvas
-组合语义。
+当前 Paint 组合模式覆盖完整 Porter-Duff：0..7 在单个图元 quad 内用固定
+混合管线表达；8..12 自动包一层临时全画布 Layer，再用固定 Layer blend factor
+完成清源外目标的语义（B-596）。Layer 的 8..12 只作用于其合成区域；不把逐
+图元固定混合冒充完整 Canvas 组合语义。
 
 当前多 stop 渐变与既有两色 Paint 渐变一致，在引擎工作空间内按预乘 alpha
 插值。Canvas 2D 规范要求 stop 颜色按不预乘 alpha 的 RGBA 插值；这是明确的

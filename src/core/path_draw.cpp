@@ -61,12 +61,18 @@ namespace {
             (paint->flags & 3u) |
             ((paint->flags & LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH) != 0u
                  ? 4u
+                 : 0u) |
+            ((paint->flags & LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2) != 0u
+                 ? 8u
                  : 0u);
         out.filter = (paint->flags >> 2) & 7u;
         out.image_tile =
             (paint->flags & LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE) != 0u;
         out.conic = false;
         if (out.filter > LIBLIUI_CORE_PAINT_FILTER_GLOW) {
+            return false;
+        }
+        if (out.blend > LIBLIUI_CORE_PAINT_BLEND_COPY) {
             return false;
         }
         if (out.filter == LIBLIUI_CORE_PAINT_FILTER_BLUR) {
@@ -530,11 +536,46 @@ namespace {
     }
 
     template <typename Draw>
+    libliui_result full_canvas_blend_impl(libliui_core_canvas *canvas,
+                                          std::uint32_t blend,
+                                          Draw &&draw) {
+        libliui_core_layer *layer = nullptr;
+        libliui_result result = libliui_core_layer_create(canvas, &layer);
+        if (result != LIBLIUI_RESULT_OK || layer == nullptr) {
+            return result == LIBLIUI_RESULT_OK ? LIBLIUI_RESULT_INVALID_STATE
+                                               : result;
+        }
+        result = libliui_core_layer_set_blend(
+            layer, static_cast<libliui_core_layer_blend>(blend));
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_canvas_begin_layer(canvas, layer);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = draw();
+            const libliui_result ended =
+                libliui_core_canvas_end_layer(canvas);
+            if (result == LIBLIUI_RESULT_OK) {
+                result = ended;
+            }
+        }
+        libliui_core_layer_destroy(layer);
+        return result;
+    }
+
+    template <typename Draw>
     libliui_result paint_filter_impl(libliui_core_canvas *canvas,
                                       const PaintData &paint,
                                       Draw &&draw) {
         if (paint.filter == LIBLIUI_CORE_PAINT_FILTER_NONE) {
-            return draw(paint);
+            if (paint.blend < 8) {
+                return draw(paint);
+            }
+            return full_canvas_blend_impl(
+                canvas, paint.blend, [&] {
+                    PaintData inner = paint;
+                    inner.blend = 0;
+                    return draw(inner);
+                });
         }
         if (paint.filter == LIBLIUI_CORE_PAINT_FILTER_SHADOW ||
             paint.filter == LIBLIUI_CORE_PAINT_FILTER_GLOW) {
@@ -712,6 +753,12 @@ namespace {
             return fill_material_impl(canvas, path, paint.material,
                                       paint.blend);
         }
+        if (paint.blend >= 8) {
+            return paint_filter_impl(
+                canvas, paint, [&](const PaintData &inner) {
+                    return fill_impl(canvas, path, inner);
+                });
+        }
         try {
             const auto mask = canvas->path_masks->get(
                 path->path, canvas->scale, canvas->transform);
@@ -762,6 +809,12 @@ namespace {
             } catch (...) {
                 return LIBLIUI_RESULT_INTERNAL;
             }
+        }
+        if (paint.blend >= 8) {
+            return paint_filter_impl(
+                canvas, paint, [&](const PaintData &inner) {
+                    return stroke_impl(canvas, path, inner, style);
+                });
         }
         try {
             const auto mask = canvas->path_masks->get_stroke(

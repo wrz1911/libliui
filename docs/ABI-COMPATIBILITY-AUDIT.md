@@ -352,3 +352,18 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - `core.abi_headers` 快照新增 5 个 enum 值，`core.abi_symbols` 不变；
   `core.canvas_core_offscreen` 覆盖 full-canvas Layer 五个模式的中心/角点
   像素，`core.canvas_wayland` 覆盖 C++ `LayerBlend` 名称与 setter。
+
+
+## 22. 冻结后兼容追加：Paint 全量 Porter-Duff（B-596）
+
+- `path.h` 的 `libliui_core_paint_blend` 在末尾追加 source-in/source-out、
+  destination-in/destination-atop、copy（8..12），并追加
+  `LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2`（bit 7）；既有 enum、`libliui_core_paint`
+  布局和位 0..6 语义不变；公共 C 头仍为 124、头快照 13 份、共享 target 32；
+- C++26 `PaintBlend` 与 `Paint::c_flags()` 同步；C ABI 解码使用 4 位 blend
+  并拒绝 >12；无新增符号；
+- Paint 8..12 在没有 material 时自动走临时 full-canvas Layer，0..7 继续走
+  逐图元固定混合；Layer 的 13 种模式仍只在层合成区域生效；
+- `core.abi_headers` 快照新增 enum/宏；`core.path` 覆盖 C++ flags 编码；
+  `core.canvas_core_offscreen` 覆盖五个 Paint 模式的中心/角点像素与未知
+  blend 值拒绝。

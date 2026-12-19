@@ -299,25 +299,27 @@ paint.set_blend(PaintBlend::add).set_filter(PaintFilter::blur);
 paint.set_blend(PaintBlend::destination_over);
 ```
 
-支持 normal、additive、multiply、screen，以及 destination-over、
-destination-out、source-atop、xor（C++ 枚举名为 `PaintBlend::xor_mode`，
-避免 C++ 关键字冲突）；它们使用固定混合管线，适用于单个图元 quad 内。
-`LayerBlend` 除这 8 个值外还支持 source-in/source-out/destination-in/
-destination-atop/copy（B-595），使用固定混合因子完成 Porter-Duff 组合；
-这些模式只在 Layer 的合成区域生效，若要得到 Canvas 级“清理源外目标”的
-语义，请用 `begin_layer` 的 full-content Layer。`PaintBlend` 仍不支持这 5 种；
-`libliui_core_paint.flags` 的布局和取值不变。
+支持 normal、additive、multiply、screen、destination-over、destination-out、
+source-atop、xor（C++ 枚举名为 `PaintBlend::xor_mode`，避免 C++ 关键字冲突），
+以及 source-in/source-out/destination-in/destination-atop/copy（B-596）。
+0..7 使用固定混合管线，适用于单个图元 quad 内；8..12 会自动创建临时
+full-canvas Layer，在层合成时用固定 blend factor 执行清理源外目标的
+Porter-Duff 语义。`LayerBlend` 也支持全部 13 个值（B-595），但只作用于
+Layer 的合成区域；需要 Canvas 级语义时优先直接用 Paint，或使用
+full-content Layer。
 
 C ABI 的 `libliui_core_paint.flags` 低 2 位是 blend 低两位、bits 2..4 是
 filter、bit 5 是 Image tile（`LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`）、bit 6
-是扩展 blend 位（`LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH`）。模式 4..7 的
-flags 编码为 `(mode & 3) | ((mode & 4) ? HIGH : 0)`；C++ `Paint::c_flags()`
-自动完成：
+是扩展 blend 位（`LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH`）、bit 7 是第二扩展
+blend 位（`LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2`）。模式 4..12 的 flags
+编码为 `(mode & 3) | ((mode & 4) ? HIGH : 0) | ((mode & 8) ? HIGH2 : 0)`；
+C++ `Paint::c_flags()` 自动完成：
 
 ```c
-uint32_t mode = LIBLIUI_CORE_PAINT_BLEND_XOR;
+uint32_t mode = LIBLIUI_CORE_PAINT_BLEND_COPY;
 paint.flags = (mode & 3u) |
-              ((mode & 4u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH : 0u);
+              ((mode & 4u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH : 0u) |
+              ((mode & 8u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2 : 0u);
 ```
 
 需要直接传 C 结构时，可按 C 头文件注释手算 flags。
