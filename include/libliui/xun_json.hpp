@@ -2046,6 +2046,173 @@ inline Value scene_schema_value() {
     return Value(std::move(schema));
 }
 
+inline Value result_schemas_value() {
+    auto list = [](std::initializer_list<std::string_view> names) {
+        Array array;
+        for (std::string_view name : names) {
+            array.push_back(Value(name));
+        }
+        return Value(std::move(array));
+    };
+    auto object_schema =
+        [&](std::initializer_list<std::string_view> required,
+            std::initializer_list<std::string_view> optional,
+            std::initializer_list<
+                std::pair<std::string_view, std::string_view>>
+                fields) {
+            Object entry;
+            entry.emplace("required", list(required));
+            entry.emplace("optional", list(optional));
+            Object type_map;
+            for (const auto &[field, type] : fields) {
+                type_map.emplace(std::string(field), Value(type));
+            }
+            entry.emplace("fields", Value(std::move(type_map)));
+            return Value(std::move(entry));
+        };
+    Object schema;
+    schema.emplace(
+        "Plan",
+        object_schema({"revision", "root", "diagnostics"}, {},
+                      {{"revision", "integer"}, {"root", "SolvedNode"},
+                       {"diagnostics", "Diagnostic[]"}}));
+    schema.emplace(
+        "SolvedNode",
+        object_schema(
+            {"id", "kind", "box", "content", "clip", "scroll_x",
+             "scroll_y", "scroll_extent_width", "scroll_extent_height",
+             "style"},
+            {"leaf", "text", "text_content", "text_display", "children"},
+            {{"id", "string"}, {"kind", "Kind"}, {"leaf", "string"},
+             {"box", "Box"}, {"content", "Box"}, {"clip", "boolean"},
+             {"scroll_x", "number"}, {"scroll_y", "number"},
+             {"scroll_extent_width", "number"},
+             {"scroll_extent_height", "number"},
+             {"style", "ResolvedStyle"}, {"text", "TextBlock"},
+             {"text_content", "string"}, {"text_display", "string"},
+             {"children", "SolvedNode[]"}}));
+    schema.emplace(
+        "Box",
+        object_schema({"x", "y", "width", "height"}, {},
+                      {{"x", "number"}, {"y", "number"},
+                       {"width", "number"}, {"height", "number"}}));
+    schema.emplace(
+        "TextBlock",
+        object_schema(
+            {"width", "height", "line_count", "wrap_width", "lines",
+             "truncated"},
+            {},
+            {{"width", "number"}, {"height", "number"},
+             {"line_count", "integer"}, {"wrap_width", "number"},
+             {"lines", "TextLineBox[]"}, {"truncated", "boolean"}}));
+    schema.emplace(
+        "TextLineBox",
+        object_schema(
+            {"x", "y", "width", "height", "baseline", "begin_byte",
+             "end_byte"},
+            {},
+            {{"x", "number"}, {"y", "number"}, {"width", "number"},
+             {"height", "number"}, {"baseline", "number"},
+             {"begin_byte", "integer"}, {"end_byte", "integer"}}));
+    schema.emplace(
+        "ResolvedStyle",
+        object_schema(
+            {"border_width", "opacity", "radius"},
+            {"text_role", "text_color", "text", "fill", "border"},
+            {{"text_role", "string"}, {"text_color", "string"},
+             {"text", "TextStyle"}, {"fill", "Rgba"},
+             {"border", "Rgba"}, {"border_width", "number"},
+             {"opacity", "number"}, {"radius", "number"}}));
+    schema.emplace(
+        "TextStyle",
+        object_schema(
+            {"size", "color", "bold", "underline", "strikethrough",
+             "overline", "shadow"},
+            {},
+            {{"size", "number"}, {"color", "Rgba"},
+             {"bold", "boolean"}, {"underline", "boolean"},
+             {"strikethrough", "boolean"}, {"overline", "boolean"},
+             {"shadow", "TextShadow"}}));
+    schema.emplace(
+        "TextShadow",
+        object_schema(
+            {"color", "offset_x", "offset_y", "blur"}, {},
+            {{"color", "Rgba"}, {"offset_x", "number"},
+             {"offset_y", "number"}, {"blur", "number"}}));
+    schema.emplace("Rgba",
+                   make_object(
+                       {{"description",
+                         Value("array [r,g,b,a] of numbers in 0..1")}}));
+    schema.emplace(
+        "Diagnostic",
+        object_schema(
+            {"severity", "code", "node", "message", "required",
+             "available"},
+            {"suggestions"},
+            {{"severity", "string"}, {"code", "string"},
+             {"node", "string"}, {"message", "string"},
+             {"required", "number"}, {"available", "number"},
+             {"suggestions", "string[]"}}));
+    schema.emplace(
+        "Validation",
+        object_schema({"ok", "diagnostics"}, {},
+                      {{"ok", "boolean"},
+                       {"diagnostics", "Diagnostic[]"}}));
+    schema.emplace(
+        "NodeInspection",
+        object_schema({"revision", "node", "diagnostics"}, {},
+                      {{"revision", "integer"},
+                       {"node", "SolvedNode"},
+                       {"diagnostics", "Diagnostic[]"}}));
+    schema.emplace(
+        "PlanDiff",
+        object_schema(
+            {"before_revision", "after_revision", "nodes",
+             "added_diagnostics", "removed_diagnostics"},
+            {},
+            {{"before_revision", "integer"},
+             {"after_revision", "integer"},
+             {"nodes", "NodeDelta[]"},
+             {"added_diagnostics", "Diagnostic[]"},
+             {"removed_diagnostics", "Diagnostic[]"}}));
+    schema.emplace(
+        "NodeDelta",
+        object_schema(
+            {"id"},
+            {"added", "removed", "kind_changed", "box_changed",
+             "style_changed", "text_changed", "before_box", "after_box"},
+            {{"id", "string"}, {"added", "boolean"},
+             {"removed", "boolean"}, {"kind_changed", "boolean"},
+             {"box_changed", "boolean"}, {"style_changed", "boolean"},
+             {"text_changed", "boolean"}, {"before_box", "Box"},
+             {"after_box", "Box"}}));
+    schema.emplace(
+        "Measurement",
+        object_schema(
+            {"box", "scroll_x", "scroll_y", "scroll_extent_width",
+             "scroll_extent_height", "diagnostics"},
+            {"text", "text_display"},
+            {{"box", "Box"}, {"text", "TextBlock"},
+             {"text_display", "string"}, {"scroll_x", "number"},
+             {"scroll_y", "number"},
+             {"scroll_extent_width", "number"},
+             {"scroll_extent_height", "number"},
+             {"diagnostics", "Diagnostic[]"}}));
+    schema.emplace(
+        "HitResult",
+        object_schema(
+            {"hit", "node"},
+            {"line", "begin_byte", "end_byte", "byte_offset"},
+            {{"hit", "boolean"}, {"node", "string"},
+             {"line", "integer"}, {"begin_byte", "integer"},
+             {"end_byte", "integer"}, {"byte_offset", "integer"}}));
+    schema.emplace(
+        "CaretGeometry",
+        object_schema({"rect", "line"}, {},
+                      {{"rect", "Box"}, {"line", "integer"}}));
+    return Value(std::move(schema));
+}
+
 inline Value catalog_value(const Catalog &catalog,
                            const Tokens *tokens = nullptr) {
     auto names = [](const auto &infos) {
@@ -2108,7 +2275,8 @@ inline Value catalog_value(const Catalog &catalog,
          {"tools", tool_catalog_value()},
          {"patch_ops", patch_ops_value()},
          {"patch_op_schema", patch_op_schema_value()},
-         {"scene_schema", scene_schema_value()}};
+         {"scene_schema", scene_schema_value()},
+         {"result_schemas", result_schemas_value()}};
     if (tokens != nullptr) {
         object.emplace(
             "space_values",

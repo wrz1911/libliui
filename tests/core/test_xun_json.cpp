@@ -230,6 +230,12 @@ int main() {
                    catalog_response.find("\"suggestions\"") !=
                        std::string::npos &&
                    catalog_response.find("give the parent axis") !=
+                       std::string::npos &&
+                   catalog_response.find("\"result_schemas\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"SolvedNode\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"HitResult\"") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
         return 1;

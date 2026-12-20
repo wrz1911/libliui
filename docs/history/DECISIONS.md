@@ -752,6 +752,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-689 | 巽为风 Scene schema：catalog 增加 scene_schema，静态描述 Scene/Node/Layout/Style/StateStyle/SizeSpec 的必填、可选和字段类型 | tools 自描述后，scene 参数仍是最大的“靠文档猜”区域；把输入结构放进同一次 catalog 查询，模型才能直接构造合法 Scene；不引入第二套 schema 校验器，解析仍由 scene_from_json 负责 |
 | B-690 | 巽为风 catalog 诊断建议：catalog diagnostics 增加 suggestions，与运行时 Diagnostic::suggestions 同源生成 | 诊断出现后再给建议虽然可修复，但模型预先生成请求时也可以用同一建议避免错误；复用现有 diagnostic_suggestions，不增加第二份修复策略 |
 | B-691 | 巽为风修复闭环测试：验证 unbounded_fill 的 suggestions 给出后，patch 根宽度并重新 solve 能清除诊断 | 建议如果只是文案就不能证明“可修复”；用一条自动化测试走完错误→建议→patch→重测，保持测试和文档同步；无运行时变化 |
+| B-692 | 巽为风结果 schema：catalog 增加 result_schemas，静态描述 Plan/SolvedNode/TextBlock/Diagnostic/PlanDiff/Measurement/HitResult/CaretGeometry 等输出结构 | 工具声明的 returns 只是类型名，模型仍然需要从实现反推字段；把结果结构变成可索引的 catalog 数据，便于稳定读取/生成/比较；不增加运行时校验或新协议 |
 
 ## 3. 继承自 Lyren
 

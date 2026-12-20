@@ -5150,3 +5150,18 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 - 读取 suggestions 后，用 `SetLayout` patch 根宽度为 Fixed 300；
 - 重新 solve 后 `unbounded_fill` 消失；
 - 证明 catalog/诊断建议不是不可执行的文案。
+
+
+## 258. 巽为风结果 schema（B-692，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- catalog 增加 `result_schemas`，覆盖 Plan、SolvedNode、Box、TextBlock、
+  TextLineBox、ResolvedStyle、TextStyle、TextShadow、Rgba、Diagnostic、
+  Validation、NodeInspection、PlanDiff、NodeDelta、Measurement、HitResult、
+  CaretGeometry；
+- `core.xun_json` 覆盖 result_schemas/SolvedNode/HitResult 输出；
+- catalog feature 42；无新增 limitation。
