@@ -2357,6 +2357,17 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   “目标主机 server”（独立状态目录/工作区），验证消息、审批、shell 执行与
   最终回答都发生在服务器、客户端镜像 `remote/box/jing.sqlite3` 同步且本地
   会话不被污染；
+  `jing.rpc_clients` 验证同一 server 两个 `--mode rpc --serve` 客户端
+  （第二个进程拿不到 rpc-server 锁，经 `<state>/rpc-server.sock` 中继接入，
+  `get_state.client` 为 `A`/`B`）：A 的慢回合运行中 B 的 prompt 被拒并
+  提示“客户端 A 正在工作中（会话已锁定）… 已排队”，B 的 session.new/
+  host.select/abort/approval 被拒、只读 session.list 仍可用；A 的
+  `turn_finished` 之后 B 的排队 prompt 自动运行并广播答案；B 的 `shutdown`
+  只让 B 退出、server 继续服务 A，A 退出后 server 结束；
+  `jing.remote_clients` 用两个 `--remote-session box` 窗口接同一个
+  `--mode rpc --serve` server：A 窗口提交慢回合，B 窗口提交的 wish 在 B
+  窗口显示锁定/排队提示，A 结束后 B 的排队回合运行，两个窗口都看到
+  `A慢回合完成` 与 `B排队完成`，server 状态库两个用户条目都只有一份；
 - 审批弹窗新增 `jing.approval.allow` / `jing.approval.deny` 按钮节点
   （role=button、actions=invoke）；`jing.agency` 通过 `jing.approval.allow`
   的 World invoke 允许命令，保留 `jing.approval` dialog 的 allow/deny

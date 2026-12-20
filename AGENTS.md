@@ -792,6 +792,25 @@
     `jing.host_add`；`jing.remote_hosts`/`jing.host_windows`/
     `jing.remote_session` 测试需先在 app_settings 写
     remote_connections_enabled=1。
+    **远程会话多客户端（2026-12-20 用户要求：server 与多客户端并存）**：
+    `run_rpc_mode` 增加 `serve` 参数与 `RpcServerHub`（客户端连接表 + 事件
+    队列）：主客户端 A 是 stdin/stdout，后续 `--serve` 进程拿不到
+    `jing-host-rpc-server.lock` 时走 `run_rpc_server_relay` 连
+    `<state>/rpc-server.sock`（bind 后 chmod 0600，accept 时 SO_PEERCRED
+    校验同 uid）做 stdin/stdout 中继成为 B/C…。`emit` 广播给所有客户端，
+    `response` 只回请求方（`current_client`）；审批请求只发持有会话锁的
+    客户端（`turn_owner_label`）。会话锁：`running` 期间其它客户端发
+    非只读命令（session.new/open/fork*、host.select、abort、approval 等）
+    被拒并回 `ok=false` + `error` 事件“客户端 X 正在工作中（会话已锁定）”；
+    `prompt` 不并发，进 `queued_prompts` 队列并回“已排队（第 N 位）”，
+    `turn_finished` 唤醒后按序写入会话并运行，广播 `queued_message`；窗口
+    客户端对 `queued_message` 去重（镜像最后条目已是同文本用户条目则跳过）；
+    远程窗口收到别的客户端驱动的回合事件时把 `busy_` 置忙（状态
+    “景正在思考（HOST）…”）以走排队路径。`get_state` 多了 `client` 与
+    `lock_owner`；`shutdown` 只移除该客户端，最后一个客户端离开才停回合、
+    关 listener（shutdown+close）并删 socket。测试：`jing.rpc_clients`
+    （两个 --mode rpc --serve 进程）与 `jing.remote_clients`（两个
+    --remote-session 窗口接同一 server）。
     **unixd 多客户端（2026-12-20）**：find_session 失败只发错误并返回 true
     （不再关闭整条连接）；poll 发送失败把 events 放回队首且 send 成功才
     erase（并校验 map 中是同一 shared_ptr）；finished 后 shell.input/

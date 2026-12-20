@@ -107,6 +107,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_rpc.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.rpc PROPERTIES TIMEOUT 30)
+    add_test(NAME jing.rpc_clients
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_rpc_clients.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.rpc_clients PROPERTIES TIMEOUT 90)
     if(TARGET libliui_unixd)
         add_test(NAME jing.remote_attribution
             COMMAND ${Python3_EXECUTABLE}
@@ -135,6 +140,11 @@ if(Python3_Interpreter_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_remote_session.py
                 $<TARGET_FILE:libliui_jing>)
         set_tests_properties(jing.remote_session PROPERTIES TIMEOUT 90)
+        add_test(NAME jing.remote_clients
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_remote_clients.py
+                $<TARGET_FILE:libliui_jing>)
+        set_tests_properties(jing.remote_clients PROPERTIES TIMEOUT 120)
     endif()
     if(TARGET libliui_jing_backup_helper)
         add_test(NAME jing.backup_helper

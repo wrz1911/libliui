@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Remote-session server with two clients: the second client is locked out
+while the first client's turn runs, and its prompt is queued until A's
+turn finishes.
+
+The server is `libliui_jing --mode rpc --serve` (its stdin/stdout is
+client A). A second `libliui_jing --mode rpc --serve` on the same state
+dir cannot take the rpc-server lock, so it connects to the first server's
+Unix socket (<state>/rpc-server.sock) and relays its stdin/stdout there as
+client B.
+
+Checks:
+  - both clients get their own get_state ("client": "A"/"B");
+  - while A's slow turn is running, B's prompt is rejected with the
+    "A 正在工作中（会话已锁定）… 已排队" message and B sees an error event;
+  - B's write commands (session.new, host.select, abort, approval) are
+    rejected while locked;
+  - after A's turn finishes, B's queued prompt runs on its own and B gets
+    the answer;
+  - a client's `shutdown` only leaves that client; the server keeps
+    serving the other one and exits when the last client is gone.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class ModelHandler(BaseHTTPRequestHandler):
+    lock = threading.Lock()
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length)
+        try:
+            request = json.loads(raw.decode("utf-8"))
+        except Exception:
+            request = {}
+        last_user = ""
+        for item in reversed(request.get("messages", [])):
+            if item.get("role") == "user":
+                last_user = str(item.get("content", ""))
+                break
+        if "slow-a" in last_user:
+            time.sleep(3.0)
+            message = {"role": "assistant", "content": "A慢回合完成"}
+        elif "from-b" in last_user:
+            message = {"role": "assistant", "content": "B排队完成"}
+        else:
+            message = {"role": "assistant", "content": "OK"}
+        body = json.dumps(
+            {"choices": [{"message": message}]}
+        ).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args) -> None:
+        return
+
+
+class Client:
+    def __init__(self, command: list[str], environment: dict[str, str]):
+        self.process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            env=environment,
+        )
+        assert self.process.stdin is not None
+        assert self.process.stdout is not None
+        self.incoming: queue.Queue[dict] = queue.Queue()
+        self.next_id = 1
+        threading.Thread(target=self._reader, daemon=True).start()
+
+    def _reader(self) -> None:
+        assert self.process.stdout is not None
+        for line in self.process.stdout:
+            try:
+                self.incoming.put(json.loads(line))
+            except Exception:
+                self.incoming.put({"raw": line})
+
+    def send(self, value: dict) -> int:
+        command_id = self.next_id
+        self.next_id += 1
+        value = dict(value)
+        value["id"] = command_id
+        assert self.process.stdin is not None
+        self.process.stdin.write(
+            json.dumps(value, ensure_ascii=False) + "\n")
+        self.process.stdin.flush()
+        return command_id
+
+    def wait_for(self, predicate, timeout: float = 20.0) -> dict:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                value = self.incoming.get(
+                    timeout=max(0.05, deadline - time.time()))
+            except queue.Empty:
+                break
+            if predicate(value):
+                return value
+        raise RuntimeError(
+            f"timeout waiting ({self.process.args[:3]})")
+
+    def response_for(self, command_id: int, timeout: float = 20.0) -> dict:
+        return self.wait_for(
+            lambda value: value.get("type") == "response"
+            and value.get("id") == command_id,
+            timeout,
+        )
+
+    def stop(self) -> None:
+        try:
+            self.process.terminate()
+            self.process.wait(timeout=3)
+        except Exception:
+            self.process.kill()
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: test_jing_rpc_clients.py <jing>", file=sys.stderr)
+        return 2
+    binary = os.path.abspath(sys.argv[1])
+    state = tempfile.TemporaryDirectory(prefix="libliui-rpc-clients-")
+    model = ThreadingHTTPServer(("127.0.0.1", 0), ModelHandler)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "JING_SEARCH_ENDPOINT": "http://127.0.0.1:1/unused",
+            "JING_ENDPOINT": (
+                f"http://127.0.0.1:{model.server_port}/chat/completions"
+            ),
+            "JING_API_KEY": "test-key",
+            "JING_MODEL": "fake-model",
+            "JING_STATE_DIR": state.name,
+            "JING_DESKTOP_NOTIFY": "0",
+            "JING_WORKSPACE": os.path.join(state.name, "workspace"),
+        }
+    )
+    client_a = Client([binary, "--mode", "rpc", "--serve"], environment)
+    client_b = None
+    try:
+        state_a = client_a.response_for(
+            client_a.send({"type": "get_state"}))
+        if not state_a.get("ok") or state_a["data"].get("client") != "A":
+            raise RuntimeError(f"client A get_state: {state_a!r}")
+
+        client_b = Client([binary, "--mode", "rpc", "--serve"], environment)
+        state_b = client_b.response_for(
+            client_b.send({"type": "get_state"}), timeout=25.0)
+        if not state_b.get("ok") or state_b["data"].get("client") != "B":
+            raise RuntimeError(f"client B get_state: {state_b!r}")
+
+        # A starts a slow turn; B's prompt is queued while A is locked in.
+        accepted = client_a.response_for(
+            client_a.send({"type": "prompt", "text": "slow-a"}))
+        if not accepted.get("ok") or not accepted["data"].get("accepted"):
+            raise RuntimeError(f"A prompt not accepted: {accepted!r}")
+
+        accepted_b = client_b.response_for(
+            client_b.send({"type": "prompt", "text": "from-b"}))
+        if accepted_b.get("ok"):
+            raise RuntimeError(
+                f"B prompt should be locked out: {accepted_b!r}")
+        error_text = str(accepted_b.get("error", ""))
+        if "客户端 A 正在工作中" not in error_text \
+                or "已排队" not in error_text:
+            raise RuntimeError(f"unexpected lock error: {accepted_b!r}")
+        event = client_b.wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "error")
+        if "会话已锁定" not in str(event.get("text", "")):
+            raise RuntimeError(f"unexpected lock event: {event!r}")
+
+        # B's write commands are refused while locked, reads still work.
+        for command in (
+            {"type": "session.new"},
+            {"type": "host.select", "name": "local"},
+            {"type": "abort"},
+            {"type": "approval", "allow": True},
+        ):
+            reply = client_b.response_for(client_b.send(command))
+            if reply.get("ok"):
+                raise RuntimeError(
+                    f"B {command['type']} should be refused: {reply!r}")
+            if "会话已锁定" not in str(reply.get("error", "")):
+                raise RuntimeError(f"unexpected refusal: {reply!r}")
+        listing = client_b.response_for(
+            client_b.send({"type": "session.list"}))
+        if not listing.get("ok"):
+            raise RuntimeError(f"B session.list failed: {listing!r}")
+
+        # A's turn finishes; B's queued prompt then runs and B gets the
+        # answer (broadcast reaches both clients).
+        done = client_a.wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished", timeout=30.0)
+        if not done:
+            raise RuntimeError("A turn_finished missing")
+        answer = client_b.wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "assistant_message"
+            and "B排队完成" in str(value.get("text", "")),
+            timeout=30.0,
+        )
+        if not answer:
+            raise RuntimeError("B queued answer missing")
+        state_a = client_a.response_for(
+            client_a.send({"type": "get_state"}))
+        if state_a["data"].get("busy"):
+            raise RuntimeError(f"server still busy: {state_a!r}")
+
+        # B says goodbye: only B leaves, the server keeps serving A.
+        goodbye = client_b.response_for(
+            client_b.send({"type": "shutdown"}))
+        if not goodbye.get("ok"):
+            raise RuntimeError(f"B shutdown failed: {goodbye!r}")
+        client_b.process.wait(timeout=10)
+        client_b = None
+        still = client_a.response_for(
+            client_a.send({"type": "get_state"}))
+        if not still.get("ok") or still["data"].get("client") != "A":
+            raise RuntimeError(f"server died after B left: {still!r}")
+
+        client_a.response_for(client_a.send({"type": "shutdown"}))
+        client_a.process.wait(timeout=15)
+    except Exception as error:
+        print(f"rpc clients test failed: {error}", file=sys.stderr)
+        for name, who in (("A", client_a), ("B", client_b)):
+            if who is None:
+                continue
+            try:
+                who.process.kill()
+                stderr = who.process.stderr.read() \
+                    if who.process.stderr else ""
+            except Exception:
+                stderr = ""
+            if stderr:
+                print(f"--- client {name} stderr ---\n{stderr}",
+                      file=sys.stderr)
+        return 1
+    finally:
+        for who in (client_a, client_b):
+            if who is not None:
+                who.stop()
+        model.shutdown()
+        model.server_close()
+        state.cleanup()
+    if client_a.process.returncode != 0:
+        print(f"server exited with {client_a.process.returncode}",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

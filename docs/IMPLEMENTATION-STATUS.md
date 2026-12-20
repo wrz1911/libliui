@@ -1135,7 +1135,17 @@
   注入同一条 Agent 事件处理路径；RPC 新增
   `session.entries {session_id?, after_seq?, limit?}`；
   `jing.remote_session` 与 `jing.host_windows` 覆盖；窗口模式无
-  `--unix-host` 时始终本机（`remote_host_default` 只影响 RPC）。恢复页签支持
+  `--unix-host` 时始终本机（`remote_host_default` 只影响 RPC）。
+  **多客户端会话锁（2026-12-20）**：`--serve` server 在
+  `<state>/rpc-server.sock` 接受同 uid 连接，拿不到 rpc-server 锁的新
+  `--serve` 进程自动中继接入成为 B/C…客户端；`RpcServerHub` 广播事件、
+  按请求方回响应；A 的回合运行时会话归 A 独占——其它客户端的写命令回
+  “客户端 A 正在工作中（会话已锁定）”错误并推 error 事件，`prompt` 进
+  `queued_prompts` 排队，A 的 `turn_finished` 后按序运行并广播
+  `queued_message`；审批只发持有锁的客户端；`get_state` 加 `client`/
+  `lock_owner`；客户端 `shutdown` 只离开自己，最后一个客户端走后才收尾。
+  `jing.rpc_clients`（RPC 级）与 `jing.remote_clients`（两个
+  --remote-session 窗口）覆盖。恢复页签支持
   只读差异比较、单文件/
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出
   （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。用户已确认重新安装

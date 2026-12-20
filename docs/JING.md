@@ -1681,6 +1681,38 @@ shell/`fs_*` 工具都在那台机器上），本机窗口是它的客户端：
 - RPC 新增 `session.entries {session_id?, after_seq?, limit?}`：返回该会话的
   entries（`seq/timestamp/channel/kind/title/text`），供客户端镜像历史。
 
+#### 多客户端：会话锁与排队
+
+一个远程会话 server 可以同时接多个客户端（同一台主机上多开几个
+`--remote-session HOST` 窗口，或另一个 ssh 连接）。第一个 `--serve` 进程占
+`jing-host-rpc-server.lock` 后在 `<state>/rpc-server.sock`（0600，校验
+`SO_PEERCRED` 同 uid）监听；后续 `--serve` 进程拿不到锁时不再报“已在运行”，
+而是连上这个 socket 做 stdin/stdout 中继，成为同一个 server 的新客户端。
+server 给客户端按连接顺序标号 `A`、`B`、`C`…（`get_state` 返回
+`client` 与 `lock_owner`）：
+
+- **会话锁**：客户端 A 的回合运行期间（`running`），会话归 A 独占。B 发来的
+  写操作（`session.new`/`session.open`/`session.fork*`、`host.select`、
+  `abort`、`approval` 等）一律被拒绝，响应 `ok=false`，
+  错误文本 `客户端 A 正在工作中（会话已锁定）`，并给 B 推一条 `error` 事件让
+  窗口显示；`get_state`、`session.list`、`session.entries`、`host.list`
+  等只读命令仍可用；
+- **排队**：B 的 `prompt` 不并发执行，也不丢弃——进入 server 的待运行队列，
+  响应 `ok=false` + 同样的“已排队（第 N 位）”错误与事件；等 A 的回合结束
+  （`turn_finished`）后 server 自动放行，按到达顺序把排队 prompt 写入会话并
+  启动回合，同时向所有客户端广播 `queued_message`（发送方窗口若已本地记录该
+  用户条目则去重，其他窗口把它显示为“你”的消息，因此双方都能看到对话内容）；
+- 同一客户端在自己回合运行中再发 `prompt` 仍是原来的 Agent 队列语义
+  （`accepted=true, queued=true`，下一步骤继续）；
+- 审批请求只发给当前持有会话锁的客户端（`turn_owner_label`）；事件
+  （delta/工具/`turn_finished` 等）广播给所有客户端；
+- 某个客户端发 `shutdown` 或连接断开，只移除该客户端；只要还有客户端在线
+  server 就继续工作，最后一个客户端离开后才停掉回合并退出（退出时清理
+  `rpc-server.sock`）；
+- 远程会话客户端窗口看到别的客户端驱动的回合事件时，也会把自身 `busy_`
+  置为忙碌并跟随显示（状态“景正在思考（HOST）…”），此时在本窗口输入会走
+  “已排队”路径并显示被锁定的提示。
+
 目标主机需要有模型凭据（DeepSeek 账号登录状态或 `JING_API_KEY` 等环境变量）
 与已安装的 `libliui_jing`；ssh 登录用户需要能免密（或用户自己的 ssh 配置/
 agent 可用），因为客户端用 `BatchMode` 风格的 `ssh -T` 直接 exec。
