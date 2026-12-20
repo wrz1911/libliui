@@ -1186,8 +1186,22 @@
     "ssh":"note","remote_socket":"/run/user/1000/libliui/unix.sock"}`。
     `SshTunnel::ensure` 会先 `create_directories` 转发 socket 的父目录，
     再 fork `ssh -N -o ExitOnForwardFailure=yes -o BatchMode=yes -L ...`。
-    注意 `remote_host_default` 仍为空（默认本机），切换用设置面板“主机”页 /
-    `--unix-host note` / RPC `host.select`。
+    本机 `app_settings.remote_host_default` 已固定为 `note`（重启后景默认经
+    ssh 隧道连 note 的 unixd）；切回本机用设置面板“主机”页 / `--unix-host local` /
+    RPC `host.select`。
+    2026-12-20 在 note 上完成的验证（两包 `pacman -U`，note 上补装了
+    `tesseract`（libliui 依赖）与 `gcc/pkgconf/cmake/ninja`（第三方编译验证））：
+    ① 第三方独立运行：`pkg-config --cflags --libs libliui_core` + gcc 与
+    `find_package(libliui)` + `libliui::core` 两条路径都能编译运行并打印
+    `libliui 0.1.0`；`libliui_jing --screenshot` 在 note 的 KDE Wayland 会话
+    （Intel ADL GT2，Vulkan）下出图。
+    ② 远程链接：`systemctl --user enable --now libliui-unixd`（socket
+    `/run/user/1000/libliui/unix.sock`）后，本机
+    `libliui_jing --mode rpc --unix-host note`（以及窗口模式默认 note）经
+    `ssh -N -L` 隧道连上，`get_state` 报 `exec_host_kind=remote`/`host=note`；
+    假模型触发一次 shell 后操作账本为 `shell remote note`，命令在 note 上执行
+    （`/etc/hostname` = note）。SshTunnel 现会在启动前 `unlink` 失效
+    socket、退出时删除本地转发 socket（`ssh -L` 不能覆盖已存在路径）。
   - 远端操作归因（2026-12-20）：
     ① unixd `hello`（src/unixd/main.cpp）：`read_first_line`、
     `normalize_hex_id`、`read_host_identity`（`/etc/machine-id` →
