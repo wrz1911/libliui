@@ -528,7 +528,7 @@ inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
      Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 15> feature_infos{{
+inline constexpr std::array<std::string_view, 16> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -544,11 +544,12 @@ inline constexpr std::array<std::string_view, 15> feature_infos{{
     "custom_leaf_callback",
     "grid_layout",
     "state_styles",
+    "json_scene_plan",
 }};
 
 inline constexpr std::array<std::string_view, 8> limitation_infos{{
     "no_role_registry",
-    "no_json_tool_surface",
+    "no_json_tool_dispatcher",
     "no_scroll_image",
     "no_clipping_radius_or_ellipsis",
     "no_incremental_layout",

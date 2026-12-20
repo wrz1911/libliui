@@ -375,6 +375,11 @@
   状态，无 `:hover`/绑定/注册表；`SetState` 加入 PatchOp。`core.xun` 覆盖
   hover 覆盖 text_color；catalog 增加 states 与 `state_styles` feature，
   limitation 改为 `no_role_registry`。
+- 巽为风 JSON 投影（B-660）：新增可选 `include/libliui/xun_json.hpp`，手写
+  无依赖 JSON 解析/序列化；支持 Scene JSON 输入，Catalog/Plan/Validation
+  JSON 输出；未知字段/枚举/类型严格报错；不新增 C ABI/World/LAP。公开头
+  计数 230；catalog feature 增 `json_scene_plan`、limitation 改为
+  `no_json_tool_dispatcher`；core.xun_json 覆盖解析、求值、输出、错误路径。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

@@ -17,22 +17,17 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、721 个 C 符号、229 个头文件），
+  文件自动生成（32 个共享库、721 个 C 符号、230 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
-- 巽为风 Style 引擎 Phase 1 prototype（B-647）：新增 header-only
-  `include/libliui/xun.hpp`，提供 `row`/`column`/`text`、Hug/Fixed、
-  weighted Fill、padding/gap、Role/Theme 样式解析、headless 文本测量与
-  结构化诊断；`core.xun` 覆盖 headless 布局、Fill 限制与文本溢出。B-648
-  补主轴 Fill，B-649 补公开行盒并接入 `TextBlock::lines`；JSON 工具、
-  patch/diff 和其他节点仍未实现；B-650 补 `draw_plan` 薄适配器
-  （只用公开 Canvas 原语），B-651 补 `catalog`/`inspect`/`validate`
-  （含文本对比度），B-652 补不可变 `patch`，B-653 补 `Plan` diff；
-  B-655 增加可选真实窗口示例 `libliui_xun_card_demo`；JSON 工具仍未实现；
-  B-656 增加 `Kind::custom` + `draw_plan` 叶子回调，B-657 增加 `Kind::overlay`；
-  B-658 增加 `Kind::grid`（固定列数、宽度等分/Hug 列宽），B-659 增加显式
-  `State`/`StateStyle`；不改变现有
-  ABI/World/LAP。
+- 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
+  `include/libliui/xun.hpp` 提供 row/column/text/custom/overlay/grid、Hug/
+  Fixed/weighted Fill（grid 子高度 Fill 暂不支持）、headless 文本测量与
+  行盒、Role/Theme + 显式 State/StateStyle、Catalog/inspect/validate、
+  不可变 patch、Plan diff、draw_plan 及 custom leaf 回调；可选 JSON 投影
+  在 `xun_json.hpp`（无外部依赖，当前无统一命令分发器）。真实窗口示例
+  `libliui_xun_card_demo` 已验证；尚未实现 app role registry、scroll/image、
+  clipping/radius/ellipsis、增量布局。不改变现有 ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`
   验证 `libliui_llm_recipes_demo`，`core.lap_debug` 验证可选 debug sidecar。

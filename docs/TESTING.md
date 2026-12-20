@@ -4288,7 +4288,7 @@ ctest --test-dir build -R '^core\.llm_api_index$' --output-on-failure
 ```
 
 - 索引由 `tests/**/expected_*_abi.txt` 与 `include/libliui/**/*.h{,pp}` 自动
-  生成，当前为 32 个共享库、721 个 C 符号、229 个公开头文件；
+  生成，当前为 32 个共享库、721 个 C 符号、230 个公开头文件；
 - `--check` 在 `docs/LLM-API-INDEX.md` 与基线不一致时失败；更新时运行
   `python3 tests/core/check_llm_api_index.py --write`；
 - 索引只列 C ABI 符号与头文件路径，不把自然语言词表与 API 全集混同；
@@ -4691,3 +4691,20 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 - 解析顺序：role base → node.style → 当前 state 的 StateStyle；
 - `core.xun` 覆盖 `action_primary + hover` 覆盖 `text_color=danger`；
 - `SetState` 已加入 patch；catalog 公布 states 与 `state_styles` feature。
+
+
+## 226. 巽为风 JSON 投影（B-660，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- 新增可选头 `include/libliui/xun_json.hpp`，无第三方 JSON 依赖；
+- `scene_from_json` 严格解析 Scene；未知字段、未知 kind/role/state、错误
+  类型和尾随数据返回 `Error`；
+- `scene_to_json`、`catalog_to_json`、`plan_to_json`、
+  `validation_to_json` 提供机器表示；
+- `core.xun_json` 覆盖 JSON Scene 解析、state_style 求值、Scene 输出/
+  round-trip、Catalog/Plan/Validation 输出与错误路径；
+- 尚无统一 `xun.*` JSON 命令分发器；公开头计数 230。

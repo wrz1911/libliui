@@ -1,0 +1,1592 @@
+#pragma once
+
+#include <charconv>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <initializer_list>
+#include <limits>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "libliui/xun.hpp"
+
+namespace libliui::xun::json {
+
+// Optional JSON projection for the headless Xun prototype. It has no
+// third-party dependency and no runtime/process of its own. The JSON schema is
+// a tool-friendly representation of the same Scene/Plan/Catalog values.
+
+struct Error {
+    std::size_t offset = 0;
+    std::string path;
+    std::string message;
+};
+
+namespace detail {
+
+struct Value;
+using Array = std::vector<Value>;
+using Object = std::map<std::string, Value>;
+
+struct Value {
+    using Storage =
+        std::variant<std::nullptr_t, bool, double, std::string, Array, Object>;
+    Storage data;
+
+    Value() : data(nullptr) {}
+    Value(std::nullptr_t) : data(nullptr) {}
+    Value(bool value) : data(value) {}
+    Value(double value) : data(value) {}
+    Value(std::string value) : data(std::move(value)) {}
+    Value(std::string_view value) : data(std::string(value)) {}
+    Value(const char *value) : data(std::string(value)) {}
+    Value(Array value) : data(std::move(value)) {}
+    Value(Object value) : data(std::move(value)) {}
+};
+
+inline Value make_object(
+    std::initializer_list<std::pair<std::string, Value>> items) {
+    Object object;
+    for (const auto &item : items) {
+        object.emplace(item.first, item.second);
+    }
+    return Value(std::move(object));
+}
+
+inline std::string_view kind_name(Kind kind) noexcept {
+    for (const KindInfo &info : kind_infos) {
+        if (info.kind == kind) {
+            return info.name;
+        }
+    }
+    return "unknown";
+}
+
+inline std::string_view role_name(Role role) noexcept {
+    for (const RoleInfo &info : role_infos) {
+        if (info.role == role) {
+            return info.name;
+        }
+    }
+    return "unknown";
+}
+
+inline std::string_view size_mode_name(SizeMode mode) noexcept {
+    for (const SizeModeInfo &info : size_mode_infos) {
+        if (info.mode == mode) {
+            return info.name;
+        }
+    }
+    return "unknown";
+}
+
+inline std::string_view state_name(State state) noexcept {
+    for (const StateInfo &info : state_infos) {
+        if (info.state == state) {
+            return info.name;
+        }
+    }
+    return "unknown";
+}
+
+inline std::string_view diagnostic_name(DiagnosticCode code) noexcept {
+    for (const DiagnosticInfo &info : diagnostic_infos) {
+        if (info.code == code) {
+            return info.name;
+        }
+    }
+    return "unknown";
+}
+
+inline std::string_view severity_name(Severity severity) noexcept {
+    return severity == Severity::error ? "error" : "warning";
+}
+
+inline std::string_view space_name(SpaceToken token) noexcept {
+    switch (token) {
+        case SpaceToken::none:
+            return "none";
+        case SpaceToken::xs:
+            return "xs";
+        case SpaceToken::sm:
+            return "sm";
+        case SpaceToken::md:
+            return "md";
+        case SpaceToken::lg:
+            return "lg";
+        case SpaceToken::xl:
+            return "xl";
+    }
+    return "none";
+}
+
+inline std::string_view theme_color_name(ui::ThemeColor color) noexcept {
+    switch (color) {
+        case ui::ThemeColor::bg:
+            return "bg";
+        case ui::ThemeColor::surface:
+            return "surface";
+        case ui::ThemeColor::elevated:
+            return "elevated";
+        case ui::ThemeColor::border:
+            return "border";
+        case ui::ThemeColor::text:
+            return "text";
+        case ui::ThemeColor::text_dim:
+            return "text_dim";
+        case ui::ThemeColor::accent:
+            return "accent";
+        case ui::ThemeColor::danger:
+            return "danger";
+        case ui::ThemeColor::hover:
+            return "hover";
+        case ui::ThemeColor::press:
+            return "press";
+        case ui::ThemeColor::shadow:
+            return "shadow";
+        case ui::ThemeColor::focus_ring:
+            return "focus_ring";
+        case ui::ThemeColor::on_accent:
+            return "on_accent";
+        case ui::ThemeColor::faint:
+            return "faint";
+        case ui::ThemeColor::line:
+            return "line";
+        case ui::ThemeColor::surface_edge:
+            return "surface_edge";
+        case ui::ThemeColor::fill:
+            return "fill";
+        case ui::ThemeColor::wood:
+            return "wood";
+        case ui::ThemeColor::fire:
+            return "fire";
+        case ui::ThemeColor::earth:
+            return "earth";
+        case ui::ThemeColor::metal:
+            return "metal";
+        case ui::ThemeColor::water:
+            return "water";
+    }
+    return "unknown";
+}
+
+inline std::string_view text_role_name(ui::TextRole role) noexcept {
+    switch (role) {
+        case ui::TextRole::numeral:
+            return "numeral";
+        case ui::TextRole::display:
+            return "display";
+        case ui::TextRole::title:
+            return "title";
+        case ui::TextRole::heading:
+            return "heading";
+        case ui::TextRole::lead:
+            return "lead";
+        case ui::TextRole::body:
+            return "body";
+        case ui::TextRole::label:
+            return "label";
+        case ui::TextRole::caption:
+            return "caption";
+        case ui::TextRole::micro:
+            return "micro";
+    }
+    return "unknown";
+}
+
+inline bool kind_from_name(std::string_view name, Kind &out) noexcept {
+    for (const KindInfo &info : kind_infos) {
+        if (info.name == name) {
+            out = info.kind;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool role_from_name(std::string_view name, Role &out) noexcept {
+    for (const RoleInfo &info : role_infos) {
+        if (info.name == name) {
+            out = info.role;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool state_from_name(std::string_view name, State &out) noexcept {
+    for (const StateInfo &info : state_infos) {
+        if (info.name == name) {
+            out = info.state;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool space_from_name(std::string_view name, SpaceToken &out) noexcept {
+    if (name == "none") {
+        out = SpaceToken::none;
+    } else if (name == "xs") {
+        out = SpaceToken::xs;
+    } else if (name == "sm") {
+        out = SpaceToken::sm;
+    } else if (name == "md") {
+        out = SpaceToken::md;
+    } else if (name == "lg") {
+        out = SpaceToken::lg;
+    } else if (name == "xl") {
+        out = SpaceToken::xl;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+inline bool theme_color_from_name(std::string_view name,
+                                  ui::ThemeColor &out) noexcept {
+    static constexpr std::pair<ui::ThemeColor, std::string_view> colors[] = {
+        {ui::ThemeColor::bg, "bg"},
+        {ui::ThemeColor::surface, "surface"},
+        {ui::ThemeColor::elevated, "elevated"},
+        {ui::ThemeColor::border, "border"},
+        {ui::ThemeColor::text, "text"},
+        {ui::ThemeColor::text_dim, "text_dim"},
+        {ui::ThemeColor::accent, "accent"},
+        {ui::ThemeColor::danger, "danger"},
+        {ui::ThemeColor::hover, "hover"},
+        {ui::ThemeColor::press, "press"},
+        {ui::ThemeColor::shadow, "shadow"},
+        {ui::ThemeColor::focus_ring, "focus_ring"},
+        {ui::ThemeColor::on_accent, "on_accent"},
+        {ui::ThemeColor::faint, "faint"},
+        {ui::ThemeColor::line, "line"},
+        {ui::ThemeColor::surface_edge, "surface_edge"},
+        {ui::ThemeColor::fill, "fill"},
+        {ui::ThemeColor::wood, "wood"},
+        {ui::ThemeColor::fire, "fire"},
+        {ui::ThemeColor::earth, "earth"},
+        {ui::ThemeColor::metal, "metal"},
+        {ui::ThemeColor::water, "water"},
+    };
+    for (const auto &[color, color_name] : colors) {
+        if (color_name == name) {
+            out = color;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool text_role_from_name(std::string_view name,
+                                ui::TextRole &out) noexcept {
+    static constexpr std::pair<ui::TextRole, std::string_view> roles[] = {
+        {ui::TextRole::numeral, "numeral"},
+        {ui::TextRole::display, "display"},
+        {ui::TextRole::title, "title"},
+        {ui::TextRole::heading, "heading"},
+        {ui::TextRole::lead, "lead"},
+        {ui::TextRole::body, "body"},
+        {ui::TextRole::label, "label"},
+        {ui::TextRole::caption, "caption"},
+        {ui::TextRole::micro, "micro"},
+    };
+    for (const auto &[role, role_text] : roles) {
+        if (role_text == name) {
+            out = role;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool fail(Error &error, std::string path, std::string message) {
+    if (error.message.empty()) {
+        error.offset = 0;
+        error.path = std::move(path);
+        error.message = std::move(message);
+    }
+    return false;
+}
+
+class Parser {
+public:
+    explicit Parser(std::string_view text) : text_(text) {}
+
+    std::expected<Value, Error> parse() {
+        skip();
+        if (pos_ == text_.size()) {
+            return std::unexpected(Error{pos_, "", "unexpected end of JSON"});
+        }
+        std::optional<Value> value = parse_value();
+        if (!value) {
+            return std::unexpected(error_.value_or(
+                Error{pos_, "", "invalid JSON"}));
+        }
+        skip();
+        if (pos_ != text_.size()) {
+            return std::unexpected(
+                Error{pos_, "", "trailing data after JSON value"});
+        }
+        return std::move(*value);
+    }
+
+private:
+    std::string_view text_;
+    std::size_t pos_ = 0;
+    std::optional<Error> error_;
+
+    std::optional<Value> fail(std::string message) {
+        error_ = Error{pos_, "", std::move(message)};
+        return std::nullopt;
+    }
+
+    void skip() noexcept {
+        while (pos_ < text_.size()) {
+            const char c = text_[pos_];
+            if (c != ' ' && c != '\n' && c != '\r' && c != '\t') {
+                break;
+            }
+            ++pos_;
+        }
+    }
+
+    static void append_utf8(std::string &out, std::uint32_t point) {
+        if (point <= 0x7f) {
+            out.push_back(static_cast<char>(point));
+        } else if (point <= 0x7ff) {
+            out.push_back(static_cast<char>(0xc0 | (point >> 6)));
+            out.push_back(static_cast<char>(0x80 | (point & 0x3f)));
+        } else if (point <= 0xffff) {
+            out.push_back(static_cast<char>(0xe0 | (point >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((point >> 6) & 0x3f)));
+            out.push_back(static_cast<char>(0x80 | (point & 0x3f)));
+        } else {
+            out.push_back(static_cast<char>(0xf0 | (point >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((point >> 12) & 0x3f)));
+            out.push_back(static_cast<char>(0x80 | ((point >> 6) & 0x3f)));
+            out.push_back(static_cast<char>(0x80 | (point & 0x3f)));
+        }
+    }
+
+    std::optional<std::uint32_t> hex4() {
+        if (pos_ + 4 > text_.size()) {
+            return std::nullopt;
+        }
+        std::uint32_t value = 0;
+        for (int index = 0; index < 4; ++index) {
+            const char c = text_[pos_ + static_cast<std::size_t>(index)];
+            value <<= 4;
+            if (c >= '0' && c <= '9') {
+                value |= static_cast<std::uint32_t>(c - '0');
+            } else if (c >= 'a' && c <= 'f') {
+                value |= static_cast<std::uint32_t>(c - 'a' + 10);
+            } else if (c >= 'A' && c <= 'F') {
+                value |= static_cast<std::uint32_t>(c - 'A' + 10);
+            } else {
+                return std::nullopt;
+            }
+        }
+        pos_ += 4;
+        return value;
+    }
+
+    std::optional<std::string> parse_string() {
+        if (pos_ >= text_.size() || text_[pos_] != '"') {
+            return std::nullopt;
+        }
+        ++pos_;
+        std::string out;
+        while (pos_ < text_.size()) {
+            const unsigned char c =
+                static_cast<unsigned char>(text_[pos_++]);
+            if (c == '"') {
+                return out;
+            }
+            if (c == '\\') {
+                if (pos_ >= text_.size()) {
+                    return std::nullopt;
+                }
+                const char escape = text_[pos_++];
+                switch (escape) {
+                    case '"':
+                        out.push_back('"');
+                        break;
+                    case '\\':
+                        out.push_back('\\');
+                        break;
+                    case '/':
+                        out.push_back('/');
+                        break;
+                    case 'b':
+                        out.push_back('\b');
+                        break;
+                    case 'f':
+                        out.push_back('\f');
+                        break;
+                    case 'n':
+                        out.push_back('\n');
+                        break;
+                    case 'r':
+                        out.push_back('\r');
+                        break;
+                    case 't':
+                        out.push_back('\t');
+                        break;
+                    case 'u': {
+                        const auto first = hex4();
+                        if (!first) {
+                            return std::nullopt;
+                        }
+                        std::uint32_t point = *first;
+                        if (point >= 0xd800 && point <= 0xdbff) {
+                            if (pos_ + 2 > text_.size() ||
+                                text_[pos_] != '\\' ||
+                                text_[pos_ + 1] != 'u') {
+                                return std::nullopt;
+                            }
+                            pos_ += 2;
+                            const auto second = hex4();
+                            if (!second || *second < 0xdc00 ||
+                                *second > 0xdfff) {
+                                return std::nullopt;
+                            }
+                            point = 0x10000 + ((point - 0xd800) << 10) +
+                                    (*second - 0xdc00);
+                        } else if (point >= 0xdc00 && point <= 0xdfff) {
+                            return std::nullopt;
+                        }
+                        append_utf8(out, point);
+                        break;
+                    }
+                    default:
+                        return std::nullopt;
+                }
+                continue;
+            }
+            if (c < 0x20) {
+                return std::nullopt;
+            }
+            out.push_back(static_cast<char>(c));
+        }
+        return std::nullopt;
+    }
+
+    std::optional<Value> parse_number() {
+        const std::size_t start = pos_;
+        if (text_[pos_] == '-') {
+            ++pos_;
+        }
+        if (pos_ >= text_.size()) {
+            return std::nullopt;
+        }
+        if (text_[pos_] == '0') {
+            ++pos_;
+        } else if (text_[pos_] >= '1' && text_[pos_] <= '9') {
+            while (pos_ < text_.size() && text_[pos_] >= '0' &&
+                   text_[pos_] <= '9') {
+                ++pos_;
+            }
+        } else {
+            return std::nullopt;
+        }
+        if (pos_ < text_.size() && text_[pos_] == '.') {
+            ++pos_;
+            if (pos_ >= text_.size() || text_[pos_] < '0' ||
+                text_[pos_] > '9') {
+                return std::nullopt;
+            }
+            while (pos_ < text_.size() && text_[pos_] >= '0' &&
+                   text_[pos_] <= '9') {
+                ++pos_;
+            }
+        }
+        if (pos_ < text_.size() &&
+            (text_[pos_] == 'e' || text_[pos_] == 'E')) {
+            ++pos_;
+            if (pos_ < text_.size() &&
+                (text_[pos_] == '+' || text_[pos_] == '-')) {
+                ++pos_;
+            }
+            if (pos_ >= text_.size() || text_[pos_] < '0' ||
+                text_[pos_] > '9') {
+                return std::nullopt;
+            }
+            while (pos_ < text_.size() && text_[pos_] >= '0' &&
+                   text_[pos_] <= '9') {
+                ++pos_;
+            }
+        }
+        double value = 0.0;
+        const char *begin = text_.data() + start;
+        const char *end = text_.data() + pos_;
+        const auto result =
+            std::from_chars(begin, end, value, std::chars_format::general);
+        if (result.ec != std::errc() || result.ptr != end ||
+            !std::isfinite(value)) {
+            return std::nullopt;
+        }
+        return Value(value);
+    }
+
+    std::optional<Value> parse_value() {
+        skip();
+        if (pos_ >= text_.size()) {
+            return fail("unexpected end of JSON");
+        }
+        const char c = text_[pos_];
+        if (c == '{') {
+            return parse_object();
+        }
+        if (c == '[') {
+            return parse_array();
+        }
+        if (c == '"') {
+            std::optional<std::string> string = parse_string();
+            if (!string) {
+                return fail("invalid JSON string");
+            }
+            return Value(std::move(*string));
+        }
+        if (c == '-' || (c >= '0' && c <= '9')) {
+            std::optional<Value> number = parse_number();
+            if (!number) {
+                return fail("invalid JSON number");
+            }
+            return number;
+        }
+        if (text_.substr(pos_, 4) == "true") {
+            pos_ += 4;
+            return Value(true);
+        }
+        if (text_.substr(pos_, 5) == "false") {
+            pos_ += 5;
+            return Value(false);
+        }
+        if (text_.substr(pos_, 4) == "null") {
+            pos_ += 4;
+            return Value(nullptr);
+        }
+        return fail("unexpected JSON token");
+    }
+
+    std::optional<Value> parse_array() {
+        ++pos_;
+        Array array;
+        skip();
+        if (pos_ < text_.size() && text_[pos_] == ']') {
+            ++pos_;
+            return Value(std::move(array));
+        }
+        while (true) {
+            std::optional<Value> value = parse_value();
+            if (!value) {
+                return std::nullopt;
+            }
+            array.push_back(std::move(*value));
+            skip();
+            if (pos_ >= text_.size()) {
+                return fail("unterminated JSON array");
+            }
+            if (text_[pos_] == ',') {
+                ++pos_;
+                continue;
+            }
+            if (text_[pos_] == ']') {
+                ++pos_;
+                return Value(std::move(array));
+            }
+            return fail("expected ',' or ']' in JSON array");
+        }
+    }
+
+    std::optional<Value> parse_object() {
+        ++pos_;
+        Object object;
+        skip();
+        if (pos_ < text_.size() && text_[pos_] == '}') {
+            ++pos_;
+            return Value(std::move(object));
+        }
+        while (true) {
+            skip();
+            std::optional<std::string> key = parse_string();
+            if (!key) {
+                return fail("expected JSON object key");
+            }
+            skip();
+            if (pos_ >= text_.size() || text_[pos_] != ':') {
+                return fail("expected ':' after JSON object key");
+            }
+            ++pos_;
+            std::optional<Value> value = parse_value();
+            if (!value) {
+                return std::nullopt;
+            }
+            if (!object.emplace(std::move(*key), std::move(*value)).second) {
+                return fail("duplicate JSON object key");
+            }
+            skip();
+            if (pos_ >= text_.size()) {
+                return fail("unterminated JSON object");
+            }
+            if (text_[pos_] == ',') {
+                ++pos_;
+                continue;
+            }
+            if (text_[pos_] == '}') {
+                ++pos_;
+                return Value(std::move(object));
+            }
+            return fail("expected ',' or '}' in JSON object");
+        }
+    }
+};
+
+inline void append_quoted(std::string &out, std::string_view value) {
+    static constexpr char hex[] = "0123456789abcdef";
+    out.push_back('"');
+    for (const unsigned char c : value) {
+        switch (c) {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\b':
+                out += "\\b";
+                break;
+            case '\f':
+                out += "\\f";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (c < 0x20) {
+                    out += "\\u00";
+                    out.push_back(hex[c >> 4]);
+                    out.push_back(hex[c & 0x0f]);
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+                break;
+        }
+    }
+    out.push_back('"');
+}
+
+inline void write_value(const Value &value, std::string &out) {
+    std::visit(
+        [&](const auto &item) {
+            using T = std::decay_t<decltype(item)>;
+            if constexpr (std::is_same_v<T, std::nullptr_t>) {
+                out += "null";
+            } else if constexpr (std::is_same_v<T, bool>) {
+                out += item ? "true" : "false";
+            } else if constexpr (std::is_same_v<T, double>) {
+                char buffer[64];
+                const auto result = std::to_chars(
+                    buffer, buffer + sizeof(buffer), item,
+                    std::chars_format::general);
+                if (result.ec == std::errc()) {
+                    out.append(buffer, result.ptr);
+                } else {
+                    out += "null";
+                }
+            } else if constexpr (std::is_same_v<T, std::string>) {
+                append_quoted(out, item);
+            } else if constexpr (std::is_same_v<T, Array>) {
+                out.push_back('[');
+                for (std::size_t index = 0; index < item.size(); ++index) {
+                    if (index != 0) {
+                        out.push_back(',');
+                    }
+                    write_value(item[index], out);
+                }
+                out.push_back(']');
+            } else if constexpr (std::is_same_v<T, Object>) {
+                out.push_back('{');
+                bool first = true;
+                for (const auto &[key, child] : item) {
+                    if (!first) {
+                        out.push_back(',');
+                    }
+                    first = false;
+                    append_quoted(out, key);
+                    out.push_back(':');
+                    write_value(child, out);
+                }
+                out.push_back('}');
+            }
+        },
+        value.data);
+}
+
+inline bool as_object(const Value &value, std::string_view path,
+                      const Object *&out, Error &error) {
+    if (const auto *object = std::get_if<Object>(&value.data)) {
+        out = object;
+        return true;
+    }
+    return fail(error, std::string(path), "expected a JSON object");
+}
+
+inline bool as_array(const Value &value, std::string_view path,
+                     const Array *&out, Error &error) {
+    if (const auto *array = std::get_if<Array>(&value.data)) {
+        out = array;
+        return true;
+    }
+    return fail(error, std::string(path), "expected a JSON array");
+}
+
+inline bool as_string(const Value &value, std::string_view path,
+                      std::string &out, Error &error) {
+    if (const auto *string = std::get_if<std::string>(&value.data)) {
+        out = *string;
+        return true;
+    }
+    return fail(error, std::string(path), "expected a JSON string");
+}
+
+inline bool as_number(const Value &value, std::string_view path, double &out,
+                      Error &error) {
+    if (const auto *number = std::get_if<double>(&value.data)) {
+        out = *number;
+        return true;
+    }
+    return fail(error, std::string(path), "expected a JSON number");
+}
+
+inline bool reject_unknown(const Object &object,
+                           std::initializer_list<std::string_view> allowed,
+                           std::string_view path, Error &error) {
+    for (const auto &[key, value] : object) {
+        (void)value;
+        bool known = false;
+        for (std::string_view name : allowed) {
+            if (name == key) {
+                known = true;
+                break;
+            }
+        }
+        if (!known) {
+            return fail(error, std::string(path) + "." + key,
+                        "unknown JSON field");
+        }
+    }
+    return true;
+}
+
+inline std::string field_path(std::string_view path, std::string_view key) {
+    std::string result(path);
+    result.push_back('.');
+    result.append(key);
+    return result;
+}
+
+inline const Value *member(const Object &object, std::string_view key) {
+    const auto found = object.find(std::string(key));
+    return found == object.end() ? nullptr : &found->second;
+}
+
+inline bool parse_length(const Value &value, std::string_view path,
+                         Length &out, Error &error) {
+    if (const auto *number = std::get_if<double>(&value.data)) {
+        if (!std::isfinite(*number)) {
+            return fail(error, std::string(path), "length must be finite");
+        }
+        out = Length::px(static_cast<float>(*number));
+        return true;
+    }
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error)) {
+        return false;
+    }
+    if (!reject_unknown(*object, {"token", "px"}, path, error)) {
+        return false;
+    }
+    const Value *token = member(*object, "token");
+    const Value *pixels = member(*object, "px");
+    if ((token == nullptr) == (pixels == nullptr)) {
+        return fail(error, std::string(path),
+                    "length needs exactly one of token or px");
+    }
+    if (token != nullptr) {
+        std::string name;
+        if (!as_string(*token, field_path(path, "token"), name, error)) {
+            return false;
+        }
+        SpaceToken parsed;
+        if (!space_from_name(name, parsed)) {
+            return fail(error, field_path(path, "token"),
+                        "unknown space token");
+        }
+        out = Length::space(parsed);
+        return true;
+    }
+    double number = 0.0;
+    if (!as_number(*pixels, field_path(path, "px"), number, error)) {
+        return false;
+    }
+    if (!std::isfinite(number)) {
+        return fail(error, field_path(path, "px"),
+                    "length must be finite");
+    }
+    out = Length::px(static_cast<float>(number));
+    return true;
+}
+
+inline bool parse_padding(const Value &value, std::string_view path,
+                          Insets &out, Error &error) {
+    if (const auto *object = std::get_if<Object>(&value.data)) {
+        bool per_side = object->contains("left") ||
+                        object->contains("top") ||
+                        object->contains("right") ||
+                        object->contains("bottom");
+        if (per_side) {
+            if (!reject_unknown(*object, {"left", "top", "right", "bottom"},
+                                path, error)) {
+                return false;
+            }
+            Insets insets;
+            const std::pair<std::string_view, Length *> sides[] = {
+                {"left", &insets.left},
+                {"top", &insets.top},
+                {"right", &insets.right},
+                {"bottom", &insets.bottom},
+            };
+            for (const auto &[name, target] : sides) {
+                if (const Value *side = member(*object, name)) {
+                    if (!parse_length(*side, field_path(path, name), *target,
+                                      error)) {
+                        return false;
+                    }
+                }
+            }
+            out = insets;
+            return true;
+        }
+    }
+    Length length;
+    if (!parse_length(value, path, length, error)) {
+        return false;
+    }
+    out = Insets::all(length);
+    return true;
+}
+
+inline bool parse_size_spec(const Value &value, std::string_view path,
+                            SizeSpec &out, Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error)) {
+        return false;
+    }
+    const Value *mode_value = member(*object, "mode");
+    if (mode_value == nullptr) {
+        return fail(error, std::string(path), "size spec needs mode");
+    }
+    std::string mode;
+    if (!as_string(*mode_value, field_path(path, "mode"), mode, error)) {
+        return false;
+    }
+    if (mode == "hug") {
+        if (!reject_unknown(*object, {"mode"}, path, error)) {
+            return false;
+        }
+        out = SizeSpec::hug();
+        return true;
+    }
+    if (mode == "fill") {
+        if (!reject_unknown(*object, {"mode", "weight"}, path, error)) {
+            return false;
+        }
+        double weight = 1.0;
+        if (const Value *value = member(*object, "weight")) {
+            if (!as_number(*value, field_path(path, "weight"), weight,
+                           error)) {
+                return false;
+            }
+        }
+        if (!std::isfinite(weight)) {
+            return fail(error, field_path(path, "weight"),
+                        "weight must be finite");
+        }
+        out = SizeSpec::fill(static_cast<float>(weight));
+        return true;
+    }
+    if (mode == "fixed") {
+        if (!reject_unknown(*object, {"mode", "value", "token"}, path,
+                            error)) {
+            return false;
+        }
+        const Value *value = member(*object, "value");
+        const Value *token = member(*object, "token");
+        if ((value == nullptr) == (token == nullptr)) {
+            return fail(error, std::string(path),
+                        "fixed size needs exactly one of value or token");
+        }
+        Length length;
+        if (value != nullptr) {
+            if (!parse_length(*value, field_path(path, "value"), length,
+                              error)) {
+                return false;
+            }
+        } else {
+            std::string name;
+            if (!as_string(*token, field_path(path, "token"), name, error)) {
+                return false;
+            }
+            SpaceToken parsed;
+            if (!space_from_name(name, parsed)) {
+                return fail(error, field_path(path, "token"),
+                            "unknown space token");
+            }
+            length = Length::space(parsed);
+        }
+        out = SizeSpec::fixed(length);
+        return true;
+    }
+    return fail(error, std::string(path), "unknown size mode");
+}
+
+inline bool parse_style(const Value &value, std::string_view path,
+                        Style &out, Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error)) {
+        return false;
+    }
+    if (!reject_unknown(*object,
+                        {"text_role", "text_color", "fill", "border",
+                         "border_width", "opacity"},
+                        path, error)) {
+        return false;
+    }
+    auto read_named = [&](std::string_view key, auto &target,
+                          auto parser) -> bool {
+        const Value *field = member(*object, key);
+        if (field == nullptr) {
+            return true;
+        }
+        std::string name;
+        if (!as_string(*field, field_path(path, key), name, error)) {
+            return false;
+        }
+        typename std::decay_t<decltype(target)>::value_type parsed;
+        if (!parser(name, parsed)) {
+            return fail(error, field_path(path, key),
+                        "unknown name in style");
+        }
+        target = parsed;
+        return true;
+    };
+    if (!read_named("text_role", out.text_role, text_role_from_name) ||
+        !read_named("text_color", out.text_color, theme_color_from_name) ||
+        !read_named("fill", out.fill, theme_color_from_name) ||
+        !read_named("border", out.border, theme_color_from_name)) {
+        return false;
+    }
+    auto read_number = [&](std::string_view key,
+                           std::optional<float> &target) -> bool {
+        const Value *field = member(*object, key);
+        if (field == nullptr) {
+            return true;
+        }
+        double number = 0.0;
+        if (!as_number(*field, field_path(path, key), number, error)) {
+            return false;
+        }
+        if (!std::isfinite(number)) {
+            return fail(error, field_path(path, key),
+                        "style number must be finite");
+        }
+        target = static_cast<float>(number);
+        return true;
+    };
+    return read_number("border_width", out.border_width) &&
+           read_number("opacity", out.opacity);
+}
+
+inline bool parse_state_style(const Value &value, std::string_view path,
+                              StateStyle &out, Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error)) {
+        return false;
+    }
+    for (const auto &[key, child] : *object) {
+        State state = State::none;
+        if (!state_from_name(key, state) || state == State::none) {
+            return fail(error, field_path(path, key),
+                        "unknown state name");
+        }
+        Style style;
+        if (!parse_style(child, field_path(path, key), style, error)) {
+            return false;
+        }
+        switch (state) {
+            case State::hover:
+                out.hover = style;
+                break;
+            case State::pressed:
+                out.pressed = style;
+                break;
+            case State::focused:
+                out.focused = style;
+                break;
+            case State::selected:
+                out.selected = style;
+                break;
+            case State::disabled:
+                out.disabled = style;
+                break;
+            case State::loading:
+                out.loading = style;
+                break;
+            case State::invalid:
+                out.invalid = style;
+                break;
+            case State::none:
+                break;
+        }
+    }
+    return true;
+}
+
+inline bool parse_layout(const Value &value, std::string_view path,
+                         Layout &out, Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error)) {
+        return false;
+    }
+    if (!reject_unknown(
+            *object,
+            {"width", "height", "padding", "gap", "columns"}, path, error)) {
+        return false;
+    }
+    if (const Value *width = member(*object, "width")) {
+        if (!parse_size_spec(*width, field_path(path, "width"),
+                             out.width, error)) {
+            return false;
+        }
+    }
+    if (const Value *height = member(*object, "height")) {
+        if (!parse_size_spec(*height, field_path(path, "height"),
+                             out.height, error)) {
+            return false;
+        }
+    }
+    if (const Value *padding = member(*object, "padding")) {
+        if (!parse_padding(*padding, field_path(path, "padding"),
+                           out.padding, error)) {
+            return false;
+        }
+    }
+    if (const Value *gap = member(*object, "gap")) {
+        if (!parse_length(*gap, field_path(path, "gap"), out.gap, error)) {
+            return false;
+        }
+    }
+    if (const Value *columns = member(*object, "columns")) {
+        double number = 0.0;
+        if (!as_number(*columns, field_path(path, "columns"), number,
+                       error)) {
+            return false;
+        }
+        if (!std::isfinite(number) || number < 0.0 ||
+            std::floor(number) != number ||
+            number > static_cast<double>(
+                         std::numeric_limits<std::size_t>::max())) {
+            return fail(error, field_path(path, "columns"),
+                        "columns must be a non-negative integer");
+        }
+        out.columns = static_cast<std::size_t>(number);
+    }
+    return true;
+}
+
+inline bool parse_node(const Value &value, std::string_view path, Node &out,
+                       Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error)) {
+        return false;
+    }
+    if (!reject_unknown(*object,
+                        {"id", "kind", "role", "state", "leaf", "text",
+                         "layout", "style", "state_style", "children"},
+                        path, error)) {
+        return false;
+    }
+    const Value *id = member(*object, "id");
+    const Value *kind = member(*object, "kind");
+    if (id == nullptr || kind == nullptr) {
+        return fail(error, std::string(path),
+                    "node needs id and kind");
+    }
+    if (!as_string(*id, field_path(path, "id"), out.id, error)) {
+        return false;
+    }
+    std::string kind_text;
+    if (!as_string(*kind, field_path(path, "kind"), kind_text, error)) {
+        return false;
+    }
+    if (!kind_from_name(kind_text, out.kind)) {
+        return fail(error, field_path(path, "kind"), "unknown kind");
+    }
+    if (const Value *role = member(*object, "role")) {
+        std::string role_text;
+        if (!as_string(*role, field_path(path, "role"), role_text, error)) {
+            return false;
+        }
+        if (!role_from_name(role_text, out.role)) {
+            return fail(error, field_path(path, "role"), "unknown role");
+        }
+    }
+    if (const Value *state = member(*object, "state")) {
+        std::string state_text;
+        if (!as_string(*state, field_path(path, "state"), state_text,
+                       error)) {
+            return false;
+        }
+        if (!state_from_name(state_text, out.state)) {
+            return fail(error, field_path(path, "state"),
+                        "unknown state");
+        }
+    }
+    if (const Value *leaf = member(*object, "leaf")) {
+        if (!as_string(*leaf, field_path(path, "leaf"), out.leaf, error)) {
+            return false;
+        }
+    }
+    if (const Value *text = member(*object, "text")) {
+        if (!as_string(*text, field_path(path, "text"), out.text, error)) {
+            return false;
+        }
+    }
+    if (const Value *layout = member(*object, "layout")) {
+        if (!parse_layout(*layout, field_path(path, "layout"),
+                          out.layout, error)) {
+            return false;
+        }
+    }
+    if (const Value *style = member(*object, "style")) {
+        if (!parse_style(*style, field_path(path, "style"), out.style,
+                         error)) {
+            return false;
+        }
+    }
+    if (const Value *states = member(*object, "state_style")) {
+        if (!parse_state_style(*states, field_path(path, "state_style"),
+                               out.state_style, error)) {
+            return false;
+        }
+    }
+    if (const Value *children = member(*object, "children")) {
+        const Array *array = nullptr;
+        if (!as_array(*children, field_path(path, "children"), array,
+                      error)) {
+            return false;
+        }
+        for (std::size_t index = 0; index < array->size(); ++index) {
+            Node child;
+            const std::string child_path =
+                field_path(path, "children") + "." +
+                std::to_string(index);
+            if (!parse_node((*array)[index], child_path, child, error)) {
+                return false;
+            }
+            out.children.push_back(std::move(child));
+        }
+    }
+    return true;
+}
+
+inline bool parse_scene(const Value &value, Scene &out, Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, "scene", object, error)) {
+        return false;
+    }
+    if (!reject_unknown(*object, {"revision", "root"}, "scene", error)) {
+        return false;
+    }
+    if (const Value *revision = member(*object, "revision")) {
+        double number = 0.0;
+        if (!as_number(*revision, "scene.revision", number, error)) {
+            return false;
+        }
+        if (!std::isfinite(number) || number < 0.0 ||
+            std::floor(number) != number ||
+            number > static_cast<double>(
+                         std::numeric_limits<std::uint64_t>::max())) {
+            return fail(error, "scene.revision",
+                        "revision must be a non-negative integer");
+        }
+        out.revision = static_cast<std::uint64_t>(number);
+    }
+    const Value *root = member(*object, "root");
+    if (root == nullptr) {
+        return fail(error, "scene", "scene needs root");
+    }
+    return parse_node(*root, "scene.root", out.root, error);
+}
+
+inline Value rgba_value(const core::Color &color) {
+    return Value(Array{Value(color.r), Value(color.g), Value(color.b),
+                       Value(color.a)});
+}
+
+inline Value box_value(const Box &box) {
+    return make_object({{"x", Value(box.x)},
+                        {"y", Value(box.y)},
+                        {"width", Value(box.width)},
+                        {"height", Value(box.height)}});
+}
+
+inline Value length_value(const Length &length) {
+    if (length.kind == Length::Kind::literal) {
+        return Value(length.value);
+    }
+    return make_object({{"token", Value(space_name(length.token))}});
+}
+
+inline Value padding_value(const Insets &padding) {
+    return make_object({{"left", length_value(padding.left)},
+                        {"top", length_value(padding.top)},
+                        {"right", length_value(padding.right)},
+                        {"bottom", length_value(padding.bottom)}});
+}
+
+inline Value size_spec_value(const SizeSpec &spec) {
+    switch (spec.mode) {
+        case SizeMode::hug:
+            return make_object({{"mode", Value("hug")}});
+        case SizeMode::fixed:
+            return make_object(
+                {{"mode", Value("fixed")}, {"value", length_value(spec.value)}});
+        case SizeMode::fill:
+            return make_object(
+                {{"mode", Value("fill")}, {"weight", Value(spec.weight)}});
+    }
+    return make_object({{"mode", Value("hug")}});
+}
+
+inline Value style_value(const Style &style) {
+    Object object;
+    if (style.text_role) {
+        object.emplace("text_role",
+                       Value(text_role_name(*style.text_role)));
+    }
+    if (style.text_color) {
+        object.emplace("text_color",
+                       Value(theme_color_name(*style.text_color)));
+    }
+    if (style.fill) {
+        object.emplace("fill", Value(theme_color_name(*style.fill)));
+    }
+    if (style.border) {
+        object.emplace("border", Value(theme_color_name(*style.border)));
+    }
+    if (style.border_width) {
+        object.emplace("border_width", Value(*style.border_width));
+    }
+    if (style.opacity) {
+        object.emplace("opacity", Value(*style.opacity));
+    }
+    return Value(std::move(object));
+}
+
+inline bool style_has_fields(const Style &style) noexcept {
+    return style.text_role.has_value() || style.text_color.has_value() ||
+           style.fill.has_value() || style.border.has_value() ||
+           style.border_width.has_value() || style.opacity.has_value();
+}
+
+inline Value state_style_value(const StateStyle &styles) {
+    Object object;
+    if (styles.hover) {
+        object.emplace("hover", style_value(*styles.hover));
+    }
+    if (styles.pressed) {
+        object.emplace("pressed", style_value(*styles.pressed));
+    }
+    if (styles.focused) {
+        object.emplace("focused", style_value(*styles.focused));
+    }
+    if (styles.selected) {
+        object.emplace("selected", style_value(*styles.selected));
+    }
+    if (styles.disabled) {
+        object.emplace("disabled", style_value(*styles.disabled));
+    }
+    if (styles.loading) {
+        object.emplace("loading", style_value(*styles.loading));
+    }
+    if (styles.invalid) {
+        object.emplace("invalid", style_value(*styles.invalid));
+    }
+    return Value(std::move(object));
+}
+
+inline bool state_style_has_fields(const StateStyle &styles) noexcept {
+    return styles.hover.has_value() || styles.pressed.has_value() ||
+           styles.focused.has_value() || styles.selected.has_value() ||
+           styles.disabled.has_value() || styles.loading.has_value() ||
+           styles.invalid.has_value();
+}
+
+inline Value layout_value(const Layout &layout) {
+    return make_object({{"width", size_spec_value(layout.width)},
+                        {"height", size_spec_value(layout.height)},
+                        {"padding", padding_value(layout.padding)},
+                        {"gap", length_value(layout.gap)},
+                        {"columns", Value(static_cast<double>(layout.columns))}});
+}
+
+inline Value node_value(const Node &node) {
+    Object object;
+    object.emplace("id", Value(node.id));
+    object.emplace("kind", Value(kind_name(node.kind)));
+    object.emplace("role", Value(role_name(node.role)));
+    object.emplace("state", Value(state_name(node.state)));
+    if (!node.leaf.empty()) {
+        object.emplace("leaf", Value(node.leaf));
+    }
+    if (!node.text.empty()) {
+        object.emplace("text", Value(node.text));
+    }
+    object.emplace("layout", layout_value(node.layout));
+    if (style_has_fields(node.style)) {
+        object.emplace("style", style_value(node.style));
+    }
+    if (state_style_has_fields(node.state_style)) {
+        object.emplace("state_style", state_style_value(node.state_style));
+    }
+    if (!node.children.empty()) {
+        Array children;
+        children.reserve(node.children.size());
+        for (const Node &child : node.children) {
+            children.push_back(node_value(child));
+        }
+        object.emplace("children", Value(std::move(children)));
+    }
+    return Value(std::move(object));
+}
+
+inline Value scene_value(const Scene &scene) {
+    return make_object({{"revision", Value(static_cast<double>(scene.revision))},
+                        {"root", node_value(scene.root)}});
+}
+
+inline Value text_style_value(const core::TextStyle &style) {
+    return make_object(
+        {{"size", Value(style.size)},
+         {"color", rgba_value(style.color)},
+         {"bold", Value(style.bold)},
+         {"underline", Value(style.underline)},
+         {"strikethrough", Value(style.strikethrough)},
+         {"overline", Value(style.overline)},
+         {"shadow",
+          make_object({{"color", rgba_value(style.shadow.color)},
+                       {"offset_x", Value(style.shadow.offset_x)},
+                       {"offset_y", Value(style.shadow.offset_y)},
+                       {"blur", Value(style.shadow.blur)}})}});
+}
+
+inline Value resolved_style_value(const ResolvedStyle &style) {
+    Object object;
+    if (style.text_role) {
+        object.emplace("text_role",
+                       Value(text_role_name(*style.text_role)));
+    }
+    if (style.text_color) {
+        object.emplace("text_color",
+                       Value(theme_color_name(*style.text_color)));
+    }
+    if (style.text) {
+        object.emplace("text", text_style_value(*style.text));
+    }
+    if (style.fill) {
+        object.emplace("fill", rgba_value(*style.fill));
+    }
+    if (style.border) {
+        object.emplace("border", rgba_value(*style.border));
+    }
+    object.emplace("border_width", Value(style.border_width));
+    object.emplace("opacity", Value(style.opacity));
+    return Value(std::move(object));
+}
+
+inline Value text_line_value(const TextLineBox &line) {
+    return make_object({{"x", Value(line.x)},
+                        {"y", Value(line.y)},
+                        {"width", Value(line.width)},
+                        {"height", Value(line.height)},
+                        {"baseline", Value(line.baseline)},
+                        {"begin_byte", Value(static_cast<double>(line.begin_byte))},
+                        {"end_byte", Value(static_cast<double>(line.end_byte))}});
+}
+
+inline Value text_block_value(const TextBlock &block) {
+    Array lines;
+    lines.reserve(block.lines.size());
+    for (const TextLineBox &line : block.lines) {
+        lines.push_back(text_line_value(line));
+    }
+    return make_object(
+        {{"width", Value(block.width)},
+         {"height", Value(block.height)},
+         {"line_count", Value(static_cast<double>(block.line_count))},
+         {"wrap_width", Value(block.wrap_width)},
+         {"lines", Value(std::move(lines))}});
+}
+
+inline Value diagnostic_value(const Diagnostic &diagnostic) {
+    return make_object(
+        {{"severity", Value(severity_name(diagnostic.severity))},
+         {"code", Value(diagnostic_name(diagnostic.code))},
+         {"node", Value(diagnostic.node)},
+         {"message", Value(diagnostic.message)},
+         {"required", Value(diagnostic.required)},
+         {"available", Value(diagnostic.available)}});
+}
+
+inline Value diagnostics_value(const std::vector<Diagnostic> &diagnostics) {
+    Array array;
+    array.reserve(diagnostics.size());
+    for (const Diagnostic &diagnostic : diagnostics) {
+        array.push_back(diagnostic_value(diagnostic));
+    }
+    return Value(std::move(array));
+}
+
+inline Value solved_node_value(const SolvedNode &node) {
+    Object object;
+    object.emplace("id", Value(node.id));
+    object.emplace("kind", Value(kind_name(node.kind)));
+    if (!node.leaf.empty()) {
+        object.emplace("leaf", Value(node.leaf));
+    }
+    object.emplace("box", box_value(node.box));
+    object.emplace("content", box_value(node.content));
+    object.emplace("style", resolved_style_value(node.style));
+    if (node.text) {
+        object.emplace("text", text_block_value(*node.text));
+    }
+    if (!node.text_content.empty()) {
+        object.emplace("text_content", Value(node.text_content));
+    }
+    if (!node.children.empty()) {
+        Array children;
+        children.reserve(node.children.size());
+        for (const SolvedNode &child : node.children) {
+            children.push_back(solved_node_value(child));
+        }
+        object.emplace("children", Value(std::move(children)));
+    }
+    return Value(std::move(object));
+}
+
+inline Value plan_value(const Plan &plan) {
+    return make_object(
+        {{"revision", Value(static_cast<double>(plan.revision))},
+         {"root", solved_node_value(plan.root)},
+         {"diagnostics", diagnostics_value(plan.diagnostics)}});
+}
+
+inline Value validation_value(const Validation &validation) {
+    return make_object(
+        {{"ok", Value(validation.ok())},
+         {"diagnostics", diagnostics_value(validation.diagnostics)}});
+}
+
+inline Value catalog_value(const Catalog &catalog) {
+    auto names = [](const auto &infos) {
+        Array array;
+        for (const auto &info : infos) {
+            array.push_back(Value(info.name));
+        }
+        return Value(std::move(array));
+    };
+    Array diagnostics;
+    for (const DiagnosticInfo &info : catalog.diagnostics) {
+        diagnostics.push_back(make_object(
+            {{"code", Value(info.name)},
+             {"default_severity", Value(severity_name(info.default_severity))}}));
+    }
+    Array features;
+    for (std::string_view feature : catalog.features) {
+        features.push_back(Value(feature));
+    }
+    Array limitations;
+    for (std::string_view limitation : catalog.limitations) {
+        limitations.push_back(Value(limitation));
+    }
+    return make_object(
+        {{"schema_version", Value(catalog.schema_version)},
+         {"solver_version", Value(catalog.solver_version)},
+         {"kinds", names(catalog.kinds)},
+         {"roles", names(catalog.roles)},
+         {"size_modes", names(catalog.size_modes)},
+         {"states", names(catalog.states)},
+         {"diagnostics", Value(std::move(diagnostics))},
+         {"features", Value(std::move(features))},
+         {"limitations", Value(std::move(limitations))}});
+}
+
+} // namespace detail
+
+[[nodiscard]] inline std::expected<Scene, Error>
+scene_from_json(std::string_view text) {
+    detail::Parser parser(text);
+    auto parsed = parser.parse();
+    if (!parsed) {
+        return std::unexpected(parsed.error());
+    }
+    Scene scene;
+    Error error;
+    if (!detail::parse_scene(*parsed, scene, error)) {
+        return std::unexpected(error);
+    }
+    return scene;
+}
+
+inline std::string scene_to_json(const Scene &scene) {
+    std::string output;
+    detail::write_value(detail::scene_value(scene), output);
+    return output;
+}
+
+inline std::string catalog_to_json(const Catalog &catalog) {
+    std::string output;
+    detail::write_value(detail::catalog_value(catalog), output);
+    return output;
+}
+
+inline std::string plan_to_json(const Plan &plan) {
+    std::string output;
+    detail::write_value(detail::plan_value(plan), output);
+    return output;
+}
+
+inline std::string validation_to_json(const Validation &validation) {
+    std::string output;
+    detail::write_value(detail::validation_value(validation), output);
+    return output;
+}
+
+} // namespace libliui::xun::json

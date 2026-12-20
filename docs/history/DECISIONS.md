@@ -720,6 +720,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-657 | 巽为风 overlay 容器：新增 `Kind::overlay`，子节点共享同一内容区并以内容原点叠放；Hug 取子节点最大值，Fixed/Fill 沿用约束；当前不做 per-child 对齐/偏移 | 布局组合仍缺“叠层”基础元素；overlay 是页面徽标/覆盖层的共同需求，也适用于将来 custom 叶子叠加；先做最小语义而不是引入定位/Z 轴系统；不改变 C ABI/World/LAP |
 | B-658 | 巽为风 grid 容器：新增 `Kind::grid`、`Layout::columns`，行主序排列，Fixed/Fill 宽度等分、Hug 宽度按列内子最大宽度；子宽度 Fill 可占满格子，子高度 Fill 暂不支持；新增 `grid_columns_invalid`/`fill_not_supported` 诊断 | 表单和卡片需要网格基础元素；实现最小可预测网格，不引入 CSS Grid 的模板/track/span 体系；高度 Fill/行拉伸明确列为未实现，避免静默错误；不改变 C ABI/World/LAP |
 | B-659 | 巽为风显式状态：新增 `State`（single-valued）与 `StateStyle` 的 typed override，及其 `Node::state`/`state_style` 与 `SetState` patch；状态覆盖在 role→node.style 后合并；catalog 公布 states | 样式需要 hover/focused/disabled 等状态词，但引擎不能变成 CSS `:hover`/绑定/全局状态注册表；把状态当作显式输入值，LLM 可查询和修改，保持纯求解器；不改变 C ABI/World/LAP |
+| B-660 | 巽为风 JSON 投影：新增可选 `xun_json.hpp`，无外部依赖地解析 Scene JSON，输出 Catalog/Plan/Validation JSON；未知字段/枚举/类型严格报错；`core.xun_json` 覆盖 JSON 输入、state 解析、输出和错误路径 | 用户目标强调纯 LLM 使用；C++ API 之外需要机器可读的 JSON 投影，但项目约定 nlohmann 不进入公共头文件，因此手写最小 JSON 层；仅值投影，不引入协议/进程/运行时；仍无统一命令分发器 |
 
 ## 3. 继承自 Lyren
 
