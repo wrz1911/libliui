@@ -727,6 +727,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-664 | 巽为风 overlay 对齐：`Layout::align_x/align_y` 增加 start/center/end，仅用于 overlay 子节点定位；catalog/JSON 同步 alignments | 目标要求可组合；overlay 若只能左上角叠放，徽标/居中遮罩/右下角提示都要手算坐标；增加最小对齐轴而不引入 CSS position/flex 的定位体系，row/column 交叉轴行为保持现状 |
 | B-665 | 巽为风 token 词表：`Catalog`/`catalog()` 增加 ThemeColor、TextRole、spacing token 名称，JSON catalog 同步；测试校验 22/9/6 个名称 | 目标要求纯 LLM 可查询；JSON/Style 使用颜色、文本 role 和 spacing 名称，但 catalog 此前未列出这些输入词；把它们放进 catalog 避免模型从文档猜词，不增加运行时/ABI/协议 |
 | B-666 | 巽为风 patch 覆盖面：新增 SetLayout、SetStateStyle、SetLeaf 及 JSON set_layout/set_state_style/set_leaf；测试覆盖 layout clip/align、state_style fill、leaf 联动修改 | 目标要求可修复；此前 patch 不能改后续新增的 layout/state_style/leaf 字段，导致作者值存在编辑盲区；补齐后 Scene 的主要作者字段都可通过稳定 id 原子修改，仍不引入运行时/注册表/协议 |
+| B-667 | 巽为风 Scene role recipes：新增 RoleRecipe（name/style/state_style）、Scene::roles、Node::role_name、unknown_role 诊断与 SetRoleName/set_role_name patch；JSON Scene roles 解析/输出 | 目标需要应用自定义 role，但明确要求“风”不持有全局状态；把 role recipe 放进 Scene 值，避免 Engine/Theme 全局 registry，保持纯求解与可序列化；缺失 role 明确诊断，不静默忽略；不改变 World/ABI/LAP |
 
 ## 3. 继承自 Lyren
 

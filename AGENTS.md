@@ -408,6 +408,12 @@
   PatchOp 及 JSON 对应 ops；`core.xun_json` 覆盖 layout clip/align、
   state_style fill、leaf 的联动 patch。保持所有作者字段可通过不可变 patch
   修复；仍无 app role registry。
+- 巽为风 Scene role recipes（B-667）：新增 RoleRecipe（name/style/
+  state_style）、Scene::roles、Node::role_name；role_name 解析在 role
+  base/recipe state 之后接 node.style/state_style，缺失报 `unknown_role`；
+  SetRoleName/json set_role_name 补齐 patch；JSON Scene roles 解析/输出。
+  `core.xun(_json)` 覆盖自定义 role 与 missing role；feature 增
+  `scene_role_recipes`，limitation 改为 `no_global_role_registry`。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

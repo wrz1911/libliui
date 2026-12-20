@@ -209,10 +209,17 @@ struct StateStyle {
     std::optional<Style> invalid;
 };
 
+struct RoleRecipe {
+    std::string name;
+    Style style;
+    StateStyle state_style;
+};
+
 struct Node {
     std::string id;
     Kind kind = Kind::column;
     Role role = Role::plain;
+    std::string role_name;
     State state = State::none;
     std::string leaf;
     Layout layout;
@@ -225,6 +232,7 @@ struct Node {
 struct Scene {
     std::uint64_t revision = 0;
     Node root;
+    std::vector<RoleRecipe> roles;
 };
 
 struct SetText {
@@ -235,6 +243,11 @@ struct SetText {
 struct SetRole {
     std::string id;
     Role role = Role::plain;
+};
+
+struct SetRoleName {
+    std::string id;
+    std::string role_name;
 };
 
 struct SetSize {
@@ -288,9 +301,10 @@ struct RemoveNode {
     std::string id;
 };
 
-using PatchOp = std::variant<SetText, SetRole, SetSize, SetPadding, SetGap,
-                             SetStyle, SetLayout, SetStateStyle, SetLeaf,
-                             SetState, InsertChild, RemoveNode>;
+using PatchOp = std::variant<SetText, SetRole, SetRoleName, SetSize,
+                             SetPadding, SetGap, SetStyle, SetLayout,
+                             SetStateStyle, SetLeaf, SetState, InsertChild,
+                             RemoveNode>;
 
 struct Viewport {
     float width = 0.0f;
@@ -358,6 +372,7 @@ enum class DiagnosticCode : std::uint8_t {
     custom_leaf_needs_size,
     grid_columns_invalid,
     fill_not_supported,
+    unknown_role,
 };
 
 struct Diagnostic {
@@ -620,7 +635,7 @@ inline constexpr std::array<AlignInfo, 3> align_infos{{
     {Align::end, "end"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 20> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -651,9 +666,10 @@ inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
      Severity::error},
     {DiagnosticCode::fill_not_supported, "fill_not_supported",
      Severity::warning},
+    {DiagnosticCode::unknown_role, "unknown_role", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 21> feature_infos{{
+inline constexpr std::array<std::string_view, 22> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -675,10 +691,11 @@ inline constexpr std::array<std::string_view, 21> feature_infos{{
     "clip_and_radius",
     "overlay_alignment",
     "token_catalog",
+    "scene_role_recipes",
 }};
 
 inline constexpr std::array<std::string_view, 6> limitation_infos{{
-    "no_role_registry",
+    "no_global_role_registry",
     "no_scroll_image",
     "no_ellipsis",
     "no_incremental_layout",
@@ -743,6 +760,7 @@ struct Env {
     FillPolicy fill_height = FillPolicy::unbounded;
     std::optional<float> forced_width;
     std::optional<float> forced_height;
+    std::span<const RoleRecipe> roles;
 };
 
 struct AxisResult {
@@ -924,8 +942,30 @@ inline Node *find_parent_mut(Node &node, std::string_view id) noexcept {
 
 inline ResolvedStyle resolve_style(const Node &node,
                                    const ui::Theme &theme,
-                                   std::vector<Diagnostic> &diagnostics) {
-    Style style = role_style(node.role);
+                                   std::vector<Diagnostic> &diagnostics,
+                                   std::span<const RoleRecipe> roles = {}) {
+    const RoleRecipe *recipe = nullptr;
+    if (!node.role_name.empty()) {
+        for (const RoleRecipe &candidate : roles) {
+            if (candidate.name == node.role_name) {
+                recipe = &candidate;
+                break;
+            }
+        }
+        if (recipe == nullptr) {
+            add_diagnostic(diagnostics, Severity::warning,
+                           DiagnosticCode::unknown_role, node,
+                           "role name is not defined in scene recipes");
+        }
+    }
+    Style style = recipe != nullptr ? recipe->style : role_style(node.role);
+    if (recipe != nullptr) {
+        if (const Style *variant =
+                state_style_for(recipe->state_style, node.state);
+            variant != nullptr) {
+            merge_style(style, *variant);
+        }
+    }
     merge_style(style, node.style);
     if (const Style *variant = state_style_for(node.state_style, node.state);
         variant != nullptr) {
@@ -1123,7 +1163,7 @@ inline Measure measure_text_node(
     const Tokens &tokens, libliui_core_text_context *text_context,
     std::vector<Diagnostic> &diagnostics) {
     Measure measured;
-    measured.style = resolve_style(node, theme, diagnostics);
+    measured.style = resolve_style(node, theme, diagnostics, env.roles);
     const float pad_left = tokens.resolve(node.layout.padding.left);
     const float pad_top = tokens.resolve(node.layout.padding.top);
     const float pad_right = tokens.resolve(node.layout.padding.right);
@@ -1171,7 +1211,7 @@ inline Measure measure_custom_node(
     const Node &node, const Env &env, const ui::Theme &theme,
     const Tokens &tokens, std::vector<Diagnostic> &diagnostics) {
     Measure measured;
-    measured.style = resolve_style(node, theme, diagnostics);
+    measured.style = resolve_style(node, theme, diagnostics, env.roles);
     const float pad_left = tokens.resolve(node.layout.padding.left);
     const float pad_top = tokens.resolve(node.layout.padding.top);
     const float pad_right = tokens.resolve(node.layout.padding.right);
@@ -1297,7 +1337,7 @@ inline Measure measure_container(
     const Tokens &tokens, libliui_core_text_context *text_context,
     std::vector<Diagnostic> &diagnostics) {
     Measure measured;
-    measured.style = resolve_style(node, theme, diagnostics);
+    measured.style = resolve_style(node, theme, diagnostics, env.roles);
     const float pad_left = tokens.resolve(node.layout.padding.left);
     const float pad_top = tokens.resolve(node.layout.padding.top);
     const float pad_right = tokens.resolve(node.layout.padding.right);
@@ -1326,6 +1366,7 @@ inline Measure measure_container(
     Env child_env;
     child_env.max_width = content_max_width;
     child_env.max_height = content_max_height;
+    child_env.roles = env.roles;
     child_env.fill_width =
         width.exact ? FillPolicy::allowed : FillPolicy::unbounded;
     child_env.fill_height =
@@ -2039,6 +2080,8 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
                         node->text = edit.text;
                     } else if constexpr (std::is_same_v<Edit, SetRole>) {
                         node->role = edit.role;
+                    } else if constexpr (std::is_same_v<Edit, SetRoleName>) {
+                        node->role_name = edit.role_name;
                     } else if constexpr (std::is_same_v<Edit, SetSize>) {
                         node->layout.width = edit.width;
                         node->layout.height = edit.height;
@@ -2225,6 +2268,7 @@ public:
             .max_height = viewport.height,
             .fill_width = detail::FillPolicy::allowed,
             .fill_height = detail::FillPolicy::allowed,
+            .roles = scene.roles,
         };
         const detail::Measure measured = detail::measure_node(
             scene.root, env, theme, tokens_, text_.get(),

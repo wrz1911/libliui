@@ -1209,7 +1209,8 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
             return false;
         }
         if (!role_from_name(role_text, out.role)) {
-            return fail(error, field_path(path, "role"), "unknown role");
+            out.role_name = role_text;
+            out.role = Role::plain;
         }
     }
     if (const Value *state = member(*object, "state")) {
@@ -1271,12 +1272,45 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
     return true;
 }
 
+inline bool parse_role_recipe(const Value &value, std::string_view path,
+                              RoleRecipe &out, Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error)) {
+        return false;
+    }
+    if (!reject_unknown(*object, {"name", "style", "state_style"}, path,
+                        error)) {
+        return false;
+    }
+    const Value *name = member(*object, "name");
+    if (name == nullptr) {
+        return fail(error, std::string(path), "role recipe needs name");
+    }
+    if (!as_string(*name, field_path(path, "name"), out.name, error)) {
+        return false;
+    }
+    if (const Value *style = member(*object, "style")) {
+        if (!parse_style(*style, field_path(path, "style"), out.style,
+                         error)) {
+            return false;
+        }
+    }
+    if (const Value *styles = member(*object, "state_style")) {
+        if (!parse_state_style(*styles, field_path(path, "state_style"),
+                               out.state_style, error)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 inline bool parse_scene(const Value &value, Scene &out, Error &error) {
     const Object *object = nullptr;
     if (!as_object(value, "scene", object, error)) {
         return false;
     }
-    if (!reject_unknown(*object, {"revision", "root"}, "scene", error)) {
+    if (!reject_unknown(*object, {"revision", "root", "roles"}, "scene",
+                        error)) {
         return false;
     }
     if (const Value *revision = member(*object, "revision")) {
@@ -1292,6 +1326,22 @@ inline bool parse_scene(const Value &value, Scene &out, Error &error) {
                         "revision must be a non-negative integer");
         }
         out.revision = static_cast<std::uint64_t>(number);
+    }
+    if (const Value *roles = member(*object, "roles")) {
+        const Array *array = nullptr;
+        if (!as_array(*roles, "scene.roles", array, error)) {
+            return false;
+        }
+        for (std::size_t index = 0; index < array->size(); ++index) {
+            RoleRecipe recipe;
+            if (!parse_role_recipe(
+                    (*array)[index],
+                    "scene.roles." + std::to_string(index), recipe,
+                    error)) {
+                return false;
+            }
+            out.roles.push_back(std::move(recipe));
+        }
     }
     const Value *root = member(*object, "root");
     if (root == nullptr) {
@@ -1422,7 +1472,9 @@ inline Value node_value(const Node &node) {
     Object object;
     object.emplace("id", Value(node.id));
     object.emplace("kind", Value(kind_name(node.kind)));
-    object.emplace("role", Value(role_name(node.role)));
+    object.emplace("role", Value(node.role_name.empty()
+                                    ? std::string(role_name(node.role))
+                                    : node.role_name));
     object.emplace("state", Value(state_name(node.state)));
     if (!node.leaf.empty()) {
         object.emplace("leaf", Value(node.leaf));
@@ -1448,9 +1500,30 @@ inline Value node_value(const Node &node) {
     return Value(std::move(object));
 }
 
+inline Value role_recipe_value(const RoleRecipe &recipe) {
+    Object object;
+    object.emplace("name", Value(recipe.name));
+    object.emplace("style", style_value(recipe.style));
+    if (state_style_has_fields(recipe.state_style)) {
+        object.emplace("state_style",
+                       state_style_value(recipe.state_style));
+    }
+    return Value(std::move(object));
+}
+
 inline Value scene_value(const Scene &scene) {
-    return make_object({{"revision", Value(static_cast<double>(scene.revision))},
-                        {"root", node_value(scene.root)}});
+    Object object;
+    object.emplace("revision", Value(static_cast<double>(scene.revision)));
+    object.emplace("root", node_value(scene.root));
+    if (!scene.roles.empty()) {
+        Array roles;
+        roles.reserve(scene.roles.size());
+        for (const RoleRecipe &recipe : scene.roles) {
+            roles.push_back(role_recipe_value(recipe));
+        }
+        object.emplace("roles", Value(std::move(roles)));
+    }
+    return Value(std::move(object));
 }
 
 inline Value text_style_value(const core::TextStyle &style) {
@@ -1733,6 +1806,19 @@ inline bool parse_patch_ops(const Value &value, std::string_view path,
                             "unknown role");
             }
             out.emplace_back(SetRole{std::move(id), role});
+        } else if (op == "set_role_name") {
+            if (!reject_unknown(*object, {"op", "id", "role_name"},
+                                item_path, error)) {
+                return false;
+            }
+            std::string id;
+            std::string role_name;
+            if (!require_string("id", id) ||
+                !require_string("role_name", role_name)) {
+                return false;
+            }
+            out.emplace_back(
+                SetRoleName{std::move(id), std::move(role_name)});
         } else if (op == "set_size") {
             if (!reject_unknown(*object, {"op", "id", "width", "height"},
                                 item_path, error)) {

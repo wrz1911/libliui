@@ -4797,3 +4797,20 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - `core.xun_json` 通过一次 patch 修改 root layout（clip/align_x）、title
   state_style 和 leaf，验证 Scene JSON 输出；
 - 作者字段 patch 盲区减少；app role registry 仍未实现。
+
+
+## 233. 巽为风 Scene role recipes（B-667，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Scene::roles` 定义 role recipe，节点用 `Node::role_name` 引用；缺失 recipe
+  产生 `unknown_role` warning；
+- resolve 顺序：role base/recipe state → node.style → node state_style；
+- JSON Scene `roles` 与自定义 `role` 字符串可解析/输出；patch 支持
+  `set_role_name`；
+- `core.xun` 覆盖 custom role 与 unknown role；`core.xun_json` 覆盖 Scene
+  roles JSON；feature 增 `scene_role_recipes`，limitation 改为
+  `no_global_role_registry`。

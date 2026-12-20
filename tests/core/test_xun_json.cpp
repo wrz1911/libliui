@@ -80,6 +80,27 @@ int main() {
                "state style resolves through JSON")) {
         return 1;
     }
+    const auto role_scene = libliui::xun::json::scene_from_json(
+        R"({"roles":[{"name":"app.title","style":{"text_role":"title","text_color":"danger"}},{"name":"app.box","style":{"fill":"surface"},"state_style":{"hover":{"fill":"accent"}}}],"root":{"id":"r","kind":"text","role":"app.title","text":"Role","layout":{"width":{"mode":"fixed","value":100}}}})");
+    if (!check(role_scene.has_value() && role_scene->roles.size() == 2 &&
+                   role_scene->root.role_name == "app.title",
+               "parse scene role recipes") ||
+        !check(role_scene.has_value() &&
+                   engine->solve(*theme, *role_scene,
+                                 Viewport{200.0f, 100.0f})
+                       .has_value(),
+               "solve scene role recipe")) {
+        return 1;
+    }
+    if (const auto role_plan = engine->solve(
+            *theme, *role_scene, Viewport{200.0f, 100.0f});
+        role_plan) {
+        if (!check(role_plan->root.style.text_color ==
+                       libliui::ui::ThemeColor::danger,
+                   "scene role recipe resolves style")) {
+            return 1;
+        }
+    }
 
     const std::string scene_text =
         libliui::xun::json::scene_to_json(*parsed_json);
@@ -175,7 +196,8 @@ int main() {
         R"(,"expected_revision":3,"ops":[)"
         R"({"op":"set_layout","id":"root","layout":{"width":{"mode":"fill"},"height":{"mode":"hug"},"padding":{"token":"lg"},"gap":{"token":"md"},"clip":true,"align_x":"center"}},)"
         R"({"op":"set_state_style","id":"title","state_style":{"hover":{"fill":"accent"}}},)"
-        R"({"op":"set_leaf","id":"title","leaf":"app.title"}]})";
+        R"({"op":"set_leaf","id":"title","leaf":"app.title"},)"
+        R"({"op":"set_role_name","id":"title","role_name":"app.title"}]})";
     const std::string layout_patch_response =
         libliui::xun::json::run_tool(*engine, *theme,
                                      layout_patch_request);
@@ -186,6 +208,8 @@ int main() {
                    layout_patch_response.find("\"align_x\":\"center\"") !=
                        std::string::npos &&
                    layout_patch_response.find("\"leaf\":\"app.title\"") !=
+                       std::string::npos &&
+                   layout_patch_response.find("\"role\":\"app.title\"") !=
                        std::string::npos,
                "xun.patch layout/state_style/leaf JSON ops")) {
         return 1;

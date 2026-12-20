@@ -719,6 +719,9 @@ xun.catalog
 - 显式 `State`（hover/pressed/focused/selected/disabled/loading/invalid）与
   `StateStyle`：节点只接受调用方给的单一状态；状态覆盖在 role→node.style
   之后按其对应字段合并，无 `:hover`、绑定或全局状态注册表；
+- `Scene` 可携带 `RoleRecipe`（name/style/state_style）；节点可用
+  `Node::role_name` 引用，缺失时产生 `unknown_role` diagnostic；解析顺序
+  为 role base/recipe state → node.style → node state_style；
 - 可选 JSON 投影 [xun_json.hpp](../include/libliui/xun_json.hpp)：无外部依赖
   解析 Scene、输出 Catalog/Plan/Validation JSON；未知字段/枚举严格报错；
   `run_tool` 提供 catalog/solve/inspect/validate/patch/diff 命令；
@@ -731,7 +734,7 @@ xun.catalog
   引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 
-**尚未实现**：应用自定义 role 注册、文本 ellipsis、
+**尚未实现**：全局 role registry、文本 ellipsis、
 scroll/image 节点、grid 高度 Fill/行拉伸、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 

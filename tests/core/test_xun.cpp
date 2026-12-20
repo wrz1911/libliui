@@ -137,8 +137,8 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 6 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 19 &&
-                   listed.features.size() == 21 &&
+                   listed.diagnostics.size() == 20 &&
+                   listed.features.size() == 22 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.colors.size() == 22 &&
@@ -630,6 +630,49 @@ int main() {
                    state_patched->root.children[0].state ==
                        State::disabled,
                "patch sets explicit state")) {
+        return 1;
+    }
+
+    Scene role_scene;
+    role_scene.root.id = "role-root";
+    role_scene.root.kind = Kind::column;
+    role_scene.root.layout.width = SizeSpec::fixed(Length::px(300.0f));
+    role_scene.root.layout.height = SizeSpec::hug();
+    role_scene.roles.push_back(RoleRecipe{
+        .name = "app.accent",
+        .style = Style{
+            .text_role = libliui::ui::TextRole::body,
+            .text_color = libliui::ui::ThemeColor::on_accent,
+            .fill = libliui::ui::ThemeColor::danger,
+        },
+    });
+    Node role_text;
+    role_text.id = "role-text";
+    role_text.kind = Kind::text;
+    role_text.role_name = "app.accent";
+    role_text.layout.width = SizeSpec::fill();
+    role_text.layout.height = SizeSpec::hug();
+    role_text.text = "role";
+    role_scene.root.children.push_back(role_text);
+    const auto role_plan =
+        engine->solve(*theme, role_scene, Viewport{300.0f, 200.0f});
+    if (!check(role_plan.has_value() && role_plan->diagnostics.empty() &&
+                   role_plan->root.children.size() == 1 &&
+                   role_plan->root.children[0].style.fill.has_value() &&
+                   role_plan->root.children[0].style.text_color ==
+                       libliui::ui::ThemeColor::on_accent,
+               "scene role recipe resolves custom node role")) {
+        return 1;
+    }
+    Node bad_role = role_text;
+    bad_role.id = "bad-role";
+    bad_role.role_name = "app.missing";
+    role_scene.root.children = {bad_role};
+    const auto bad_role_plan =
+        engine->solve(*theme, role_scene, Viewport{300.0f, 200.0f});
+    if (!check(bad_role_plan.has_value() &&
+                   has_code(*bad_role_plan, DiagnosticCode::unknown_role),
+               "unknown custom role is diagnosed")) {
         return 1;
     }
 
