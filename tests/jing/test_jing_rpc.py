@@ -32,9 +32,35 @@ class ModelHandler(BaseHTTPRequestHandler):
                 last_user = str(item.get("content", ""))
                 break
         with self.lock:
-            type(self).requests.append({})
+            type(self).requests.append(request)
             count = len(type(self).requests)
-        if "question-test" in last_user or "question-skip-test" in last_user:
+        if "big-output-test" in last_user:
+            messages = request.get("messages", [])
+            last = messages[-1] if messages else {}
+            if last.get("role") == "tool":
+                tool_text = str(last.get("content", ""))
+                if '"artifact_id"' in tool_text and '"preview_head"' in tool_text:
+                    message = {"role": "assistant", "content": "大输出已折叠"}
+                else:
+                    message = {"role": "assistant", "content": "UNFOLDED"}
+            else:
+                message = {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "rpc-big",
+                            "type": "function",
+                            "function": {
+                                "name": "shell",
+                                "arguments": json.dumps(
+                                    {"command": "seq 1 20000"}
+                                ),
+                            },
+                        }
+                    ],
+                }
+        elif "question-test" in last_user or "question-skip-test" in last_user:
             messages = request.get("messages", [])
             tool_text = (
                 str(messages[-1].get("content", ""))
@@ -445,6 +471,74 @@ def main() -> int:
             lambda value: value.get("type") == "event"
             and value.get("event") == "turn_finished"
         )
+        send({"id": 113, "type": "prompt", "text": "big-output-test"})
+        bigaccepted = response_for(113)
+        if not bigaccepted.get("ok") or not bigaccepted["data"].get("accepted"):
+            raise RuntimeError(f"big output prompt failed: {bigaccepted!r}")
+        big_folded = wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "assistant_message"
+            and str(value.get("text", "")) in ("大输出已折叠", "UNFOLDED")
+        )
+        if big_folded.get("text") != "大输出已折叠":
+            raise RuntimeError(
+                f"RPC large tool result was not folded: {big_folded!r}"
+            )
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished"
+        )
+        with ModelHandler.lock:
+            tools = ModelHandler.requests[0].get("tools", [])
+        tool_names = {
+            item.get("function", {}).get("name", "")
+            for item in tools
+        }
+        if "memory_note" not in tool_names or "fs_edit" not in tool_names \
+                or "session_search" not in tool_names:
+            raise RuntimeError(
+                f"RPC tool list misses always-on tools: {sorted(tool_names)!r}"
+            )
+        if any(name.startswith("desktop_") for name in tool_names):
+            raise RuntimeError(
+                "RPC mode must not expose desktop tools: "
+                f"{sorted(n for n in tool_names if n.startswith('desktop_'))!r}"
+            )
+        # session.entries pagination: has_more + next_after_seq drive the
+        # remote-session mirror (and old clients ignore the extra fields).
+        send({
+            "id": 114,
+            "type": "session.entries",
+            "session_id": session_id,
+            "after_seq": 0,
+            "limit": 2,
+        })
+        page_one = response_for(114)
+        if not page_one.get("ok"):
+            raise RuntimeError(f"session.entries page one failed: {page_one!r}")
+        data_one = page_one["data"]
+        if (
+            len(data_one.get("entries", [])) != 2
+            or not data_one.get("has_more")
+            or data_one.get("next_after_seq")
+            != data_one["entries"][-1]["seq"]
+        ):
+            raise RuntimeError(f"session.entries page one wrong: {data_one!r}")
+        send({
+            "id": 115,
+            "type": "session.entries",
+            "session_id": session_id,
+            "after_seq": data_one["next_after_seq"],
+            "limit": 2,
+        })
+        page_two = response_for(115)
+        data_two = page_two.get("data", {})
+        if (
+            not page_two.get("ok")
+            or len(data_two.get("entries", [])) != 2
+            or data_two["entries"][0]["seq"] <= data_one["next_after_seq"]
+        ):
+            raise RuntimeError(f"session.entries page two wrong: {data_two!r}")
         send({"id": 7, "type": "shutdown"})
         shutdown = response_for(7)
         if not shutdown.get("ok"):

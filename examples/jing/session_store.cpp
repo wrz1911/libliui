@@ -448,6 +448,10 @@ constexpr std::string_view history_magic_zlib = "JZ1";
 constexpr std::string_view history_magic_zstd = "JZ2";
 constexpr std::size_t history_uncompressed_limit =
     64u * 1024u * 1024u;
+// One checkpoint (compressed full Agent history) is stored per user
+// message; keep the newest ones so a long session does not grow
+// quadratically. fork_from_entry() on a pruned message fails cleanly.
+constexpr std::size_t max_user_checkpoints = 64;
 
 std::string compress_history(std::string_view json) {
     if (json.empty() || json.size() > history_uncompressed_limit) {
@@ -773,6 +777,7 @@ SessionStore::open(std::string_view root) {
 SessionStore::SessionStore(SessionStore &&other) noexcept
     : root_(std::move(other.root_)),
       sessions_dir_(std::move(other.sessions_dir_)),
+      mutex_(std::move(other.mutex_)),
       db_(std::exchange(other.db_, nullptr)),
       summaries_(std::move(other.summaries_)),
       entries_(std::move(other.entries_)),
@@ -800,6 +805,7 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
         }
         root_ = std::move(other.root_);
         sessions_dir_ = std::move(other.sessions_dir_);
+        mutex_ = std::move(other.mutex_);
         db_ = std::exchange(other.db_, nullptr);
         summaries_ = std::move(other.summaries_);
         entries_ = std::move(other.entries_);
@@ -831,6 +837,7 @@ SessionStore::~SessionStore() {
 }
 
 bool SessionStore::ensure_schema() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::string error;
     const char *schema = R"SQL(
         CREATE TABLE IF NOT EXISTS sessions(
@@ -1440,6 +1447,7 @@ bool SessionStore::ensure_schema() {
 }
 
 bool SessionStore::ensure_archive() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::error_code error;
     const std::filesystem::path archive_directory =
         root_ / "archive";
@@ -1584,6 +1592,7 @@ bool SessionStore::ensure_archive() {
 }
 
 bool SessionStore::reload_sessions() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     summaries_.clear();
     Statement statement(
         db_,
@@ -1612,6 +1621,7 @@ bool SessionStore::reload_sessions() {
 }
 
 void SessionStore::update_current_summary() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (current_id_.empty()) {
         return;
     }
@@ -1645,6 +1655,7 @@ void SessionStore::update_current_summary() {
 }
 
 bool SessionStore::create_new() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     current_id_ = new_session_id();
     current_title_ = "新对话";
     current_parent_id_.clear();
@@ -1684,6 +1695,7 @@ bool SessionStore::create_new() {
 }
 
 bool SessionStore::fork_current() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty()) {
         return false;
     }
@@ -1801,6 +1813,7 @@ bool SessionStore::fork_current() {
 
 bool SessionStore::save_user_checkpoint(
     std::uint64_t entry_seq, const nlohmann::json &history) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty() || !history.is_array()) {
         return false;
     }
@@ -1836,7 +1849,22 @@ bool SessionStore::save_user_checkpoint(
             statement.bind_text(3, json);
         }
         statement.bind_int64(4, now_ms());
-        return statement.step_done();
+        if (!statement.step_done()) {
+            return false;
+        }
+        Statement prune(
+            db_,
+            "DELETE FROM user_checkpoints WHERE session_id = ? AND "
+            "entry_seq NOT IN (SELECT entry_seq FROM user_checkpoints "
+            "WHERE session_id = ? ORDER BY entry_seq DESC LIMIT ?)");
+        if (prune) {
+            prune.bind_text(1, current_id_);
+            prune.bind_text(2, current_id_);
+            prune.bind_int64(
+                3, static_cast<std::int64_t>(max_user_checkpoints));
+            (void)prune.step_done();
+        }
+        return true;
     } catch (...) {
         return false;
     }
@@ -1877,6 +1905,7 @@ SessionStore::user_checkpoint(std::uint64_t entry_seq) const {
 
 bool SessionStore::fork_from_entry(std::uint64_t entry_seq,
                                    std::string &prefill) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty() || entry_seq == 0) {
         return false;
     }
@@ -2079,6 +2108,7 @@ SessionStore::session_tree_ids(std::string_view id) const {
 
 bool SessionStore::delete_session_tree(std::string_view id,
                                        std::size_t *deleted_sessions) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return false;
     }
@@ -2146,6 +2176,7 @@ bool SessionStore::delete_session_tree(std::string_view id,
 }
 
 bool SessionStore::maybe_optimize_search_index() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr) {
         return false;
     }
@@ -2191,6 +2222,7 @@ bool SessionStore::maybe_optimize_search_index() {
 }
 
 bool SessionStore::vacuum_would_reclaim() const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr) {
         return false;
     }
@@ -2219,6 +2251,7 @@ bool SessionStore::vacuum_would_reclaim() const {
 }
 
 bool SessionStore::compress_legacy_histories() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr) {
         return false;
     }
@@ -2336,6 +2369,7 @@ bool SessionStore::import_session(std::string_view id,
                                   std::string_view parent_id,
                                   bool archived, std::int64_t created_at,
                                   std::int64_t updated_at) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return false;
     }
@@ -2363,6 +2397,7 @@ bool SessionStore::import_session(std::string_view id,
 }
 
 bool SessionStore::set_archived(std::string_view id, bool archived) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return false;
     }
@@ -2406,6 +2441,7 @@ SessionStore::app_setting(std::string_view key) const {
 
 bool SessionStore::set_app_setting(std::string_view key,
                                    std::string_view value) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || key.empty()) {
         return false;
     }
@@ -2432,6 +2468,7 @@ bool SessionStore::begin_operation(std::string_view call_id,
                                    std::string_view cwd,
                                    std::uint64_t event_seq,
                                    const ExecHostInfo &exec_host) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty() || call_id.empty()) {
         return false;
     }
@@ -2492,6 +2529,7 @@ bool SessionStore::begin_operation(std::string_view call_id,
 bool SessionStore::finish_operation(std::string_view call_id,
                                     std::uint64_t result_seq,
                                     std::int32_t pid) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty() || call_id.empty()) {
         return false;
     }
@@ -2925,6 +2963,7 @@ bool SessionStore::add_backup(std::string_view kind,
                               std::string_view ref,
                               std::string_view message,
                               std::string_view session_id) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     return add_backup_record(kind, target, source, ref, message,
                              session_id)
         .has_value();
@@ -2972,6 +3011,7 @@ bool SessionStore::link_backup(std::string_view session_id,
                                std::string_view call_id,
                                std::uint64_t backup_id,
                                std::string_view role) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || call_id.empty() || backup_id == 0 ||
         role.empty()) {
         return false;
@@ -3023,6 +3063,7 @@ SessionStore::backup_links(std::string_view session_id,
 bool SessionStore::mark_backup_verified(
     std::uint64_t backup_id, bool ok,
     std::string_view detail) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || backup_id == 0) {
         return false;
     }
@@ -3045,6 +3086,7 @@ bool SessionStore::mark_backup_verified(
 
 bool SessionStore::mark_backup_deleted(
     std::uint64_t backup_id, std::string_view note) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || backup_id == 0) {
         return false;
     }
@@ -3068,6 +3110,7 @@ bool SessionStore::mark_backup_deleted(
 std::string SessionStore::create_job(
     std::string_view kind, std::string_view request,
     std::string_view session_id, std::string_view call_id) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || kind.empty()) {
         return {};
     }
@@ -3108,6 +3151,7 @@ std::string SessionStore::create_job(
 }
 
 bool SessionStore::start_job(std::string_view id) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return false;
     }
@@ -3130,6 +3174,7 @@ bool SessionStore::start_job(std::string_view id) {
 bool SessionStore::finish_job(
     std::string_view id, bool ok, std::string_view result,
     std::string_view error) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return false;
     }
@@ -3185,6 +3230,7 @@ SessionStore::job(std::string_view id) const {
 }
 
 void SessionStore::fail_interrupted_jobs() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr) {
         return;
     }
@@ -3245,6 +3291,7 @@ void SessionStore::fail_interrupted_jobs() {
 
 bool SessionStore::set_job_progress(
     std::string_view id, std::string_view progress) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return false;
     }
@@ -3261,6 +3308,7 @@ bool SessionStore::set_job_progress(
 }
 
 bool SessionStore::request_job_cancel(std::string_view id) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return false;
     }
@@ -3277,6 +3325,7 @@ bool SessionStore::request_job_cancel(std::string_view id) {
 
 bool SessionStore::finish_job_cancelled(
     std::string_view id, std::string_view error) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return false;
     }
@@ -3295,6 +3344,7 @@ bool SessionStore::finish_job_cancelled(
 }
 
 bool SessionStore::prune_finished_jobs(std::size_t keep) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr) {
         return false;
     }
@@ -3429,6 +3479,7 @@ SessionStore::backups_for_target(std::string_view target,
 bool SessionStore::repoint_backups(std::string_view kind,
                                    std::string_view old_target,
                                    std::string_view new_target) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || old_target.empty() ||
         new_target.empty()) {
         return false;
@@ -3607,6 +3658,7 @@ SessionStore::search_backups(std::string_view query,
 
 bool SessionStore::load_current(std::string_view id,
                                 std::size_t entry_window) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     Statement session(db_,
         "SELECT title, created_at, updated_at, parent_id, archived "
         "FROM sessions "
@@ -3736,6 +3788,7 @@ bool SessionStore::load_current(std::string_view id,
 
 bool SessionStore::switch_to(std::string_view id,
                              std::size_t entry_window) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (!thaw_archived_session(id)) {
         return false;
     }
@@ -3743,6 +3796,7 @@ bool SessionStore::switch_to(std::string_view id,
 }
 
 bool SessionStore::archive_one_session(std::string_view session_id) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || session_id.empty() ||
         session_id == current_id_) {
         return false;
@@ -3956,6 +4010,7 @@ bool SessionStore::archive_one_session(std::string_view session_id) {
 }
 
 bool SessionStore::thaw_archived_session(std::string_view session_id) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || session_id.empty()) {
         return false;
     }
@@ -4127,6 +4182,7 @@ bool SessionStore::thaw_archived_session(std::string_view session_id) {
 
 std::size_t SessionStore::archive_idle_sessions(
     std::time_t now, bool capacity_pressure) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || archive_in_progress_) {
         return 0;
     }
@@ -4213,6 +4269,7 @@ std::size_t SessionStore::archive_idle_sessions(
 
 bool SessionStore::set_model_settings(std::string model,
                                       std::string reasoning_effort) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty() ||
         model.empty() || reasoning_effort.empty()) {
         return false;
@@ -4243,6 +4300,7 @@ bool SessionStore::set_model_settings(std::string model,
 }
 
 bool SessionStore::set_permission_mode(std::string permission_mode) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty() ||
         permission_mode.empty()) {
         return false;
@@ -4276,6 +4334,7 @@ bool SessionStore::set_permission_mode(std::string permission_mode) {
 }
 
 bool SessionStore::set_prompt_tokens(std::uint64_t tokens) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty()) {
         return false;
     }
@@ -4314,6 +4373,7 @@ bool SessionStore::set_prompt_tokens(std::uint64_t tokens) {
 }
 
 std::string SessionStore::goal_setting() const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (!goal_mutex_) {
         return {};
     }
@@ -4322,6 +4382,7 @@ std::string SessionStore::goal_setting() const {
 }
 
 bool SessionStore::set_goal(std::string_view goal) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty()) {
         return false;
     }
@@ -4387,6 +4448,7 @@ SessionStore::add_memory_note(std::string_view text,
 }
 
 bool SessionStore::delete_memory_note(std::uint64_t id) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id == 0) {
         return false;
     }
@@ -4432,6 +4494,7 @@ SessionStore::list_memory_notes(std::size_t limit) const {
 std::vector<MemoryNote> SessionStore::search_memory_notes(
     std::string_view query, std::size_t limit, std::int64_t since_ms,
     std::int64_t until_ms) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<MemoryNote> notes;
     if (db_ == nullptr || query.empty()) {
         return notes;
@@ -4475,6 +4538,7 @@ std::vector<MemoryNote> SessionStore::search_memory_notes(
 
 std::vector<SessionTodoItem> SessionStore::session_todos(
     std::string_view session_id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<SessionTodoItem> todos;
     if (db_ == nullptr || session_id.empty()) {
         return todos;
@@ -4499,6 +4563,7 @@ std::vector<SessionTodoItem> SessionStore::session_todos(
 bool SessionStore::set_session_todos(
     std::string_view session_id,
     const std::vector<SessionTodoItem> &todos) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || session_id.empty()) {
         return false;
     }
@@ -4548,6 +4613,7 @@ bool SessionStore::set_session_todos(
 
 std::uint64_t SessionStore::limit_bytes(
     std::string_view key, std::uint64_t fallback) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     const auto value = app_setting(std::string(key));
     if (!value || value->empty()) {
         return fallback;
@@ -4563,6 +4629,7 @@ std::uint64_t SessionStore::limit_bytes(
 }
 
 std::uint64_t SessionStore::database_usage_bytes() const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::uint64_t total = 0;
     const std::string base = database_path().string();
     for (const char *suffix : {"", "-wal", "-shm"}) {
@@ -4577,6 +4644,7 @@ std::uint64_t SessionStore::database_usage_bytes() const {
 }
 
 std::uint64_t SessionStore::artifact_usage_bytes() const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr) {
         return 0;
     }
@@ -4591,6 +4659,7 @@ std::uint64_t SessionStore::artifact_usage_bytes() const {
 
 bool SessionStore::artifact_storage_available(
     std::size_t incoming, std::string &reason) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     const std::uint64_t database_limit = limit_bytes(
         "memory_db_limit_bytes", default_database_limit_bytes);
     const std::uint64_t artifact_limit = limit_bytes(
@@ -4614,6 +4683,7 @@ bool SessionStore::artifact_storage_available(
 }
 
 StorageStats SessionStore::storage_stats() const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     StorageStats stats;
     if (db_ == nullptr) {
         return stats;
@@ -4990,6 +5060,7 @@ SessionStore::read_artifact(std::string_view id,
 }
 
 bool SessionStore::delete_artifact(std::string_view id) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
         return false;
     }
@@ -5026,6 +5097,7 @@ bool SessionStore::delete_artifact(std::string_view id) {
 
 std::size_t SessionStore::retain_artifacts(std::string_view media_type,
                                           std::size_t keep) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     return retain_artifacts(std::vector<std::string_view>{media_type},
                             keep);
 }
@@ -5033,6 +5105,7 @@ std::size_t SessionStore::retain_artifacts(std::string_view media_type,
 std::size_t SessionStore::retain_artifacts(
     const std::vector<std::string_view> &media_types,
     std::size_t keep) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || media_types.empty()) {
         return 0;
     }
@@ -5070,6 +5143,7 @@ std::size_t SessionStore::retain_artifacts(
 bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
                           std::string title, std::string text,
                           std::int64_t timestamp) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (current_id_.empty()) {
         return false;
     }
@@ -5193,6 +5267,7 @@ bool SessionStore::append_to(std::string_view session_id,
                               Entry::Channel channel, Entry::Kind kind,
                               std::string title, std::string text,
                               std::int64_t timestamp) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (session_id.empty()) {
         return false;
     }
@@ -5318,12 +5393,33 @@ bool SessionStore::append_to(std::string_view session_id,
         exec_sql(db_, "ROLLBACK;");
         return false;
     }
-    (void)reload_sessions();
+    // Patch the cached summary in place: a background turn appends one
+    // event per tool call/result and a full reload_sessions() query per
+    // event is O(events * sessions).
+    if (auto found = std::find_if(
+            summaries_.begin(), summaries_.end(),
+            [&](const SessionSummary &summary) {
+                return summary.id == session_id;
+            });
+        found != summaries_.end()) {
+        found->title = target_title;
+        found->updated_at = ts;
+        found->entry_count += 1;
+    }
+    std::sort(summaries_.begin(), summaries_.end(),
+              [](const SessionSummary &left,
+                 const SessionSummary &right) {
+                  if (left.updated_at != right.updated_at) {
+                      return left.updated_at > right.updated_at;
+                  }
+                  return left.id > right.id;
+              });
     return true;
 }
 
 bool SessionStore::save_agent_history_for(
     std::string_view session_id, const nlohmann::json &history) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (session_id.empty() || !history.is_array()) {
         return false;
     }
@@ -5353,6 +5449,7 @@ bool SessionStore::save_agent_history_for(
 }
 
 bool SessionStore::set_agent_history(nlohmann::json history) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (!history.is_array()) {
         return false;
     }
@@ -5361,6 +5458,7 @@ bool SessionStore::set_agent_history(nlohmann::json history) {
 }
 
 bool SessionStore::save_agent_history() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (current_id_.empty()) {
         return false;
     }
@@ -5387,6 +5485,7 @@ bool SessionStore::save_agent_history() {
 }
 
 bool SessionStore::checkpoint() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr) {
         return false;
     }
@@ -5663,11 +5762,15 @@ SessionStore::search(std::string_view query,
 std::vector<Entry> SessionStore::read_entries(
     std::string_view session_id, std::uint64_t after_seq,
     std::size_t limit) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     std::vector<Entry> entries;
     if (db_ == nullptr || session_id.empty()) {
         return entries;
     }
-    limit = std::clamp<std::size_t>(limit == 0 ? 50 : limit, 1, 200);
+    // Agent::session_read() enforces the 1..200 tool budget; the RPC
+    // server and the remote-session mirror may request much larger
+    // windows (up to 10000) in paginated chunks.
+    limit = std::clamp<std::size_t>(limit == 0 ? 50 : limit, 1, 10000);
     Statement statement(
         db_,
         "SELECT seq, ts, channel, kind, title, text, artifact_id "
@@ -5867,6 +5970,7 @@ SessionStore::export_html(std::string_view session_id) const {
 }
 
 bool SessionStore::has_older_entries() const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty() || entries_.empty()) {
         return false;
     }
@@ -5883,6 +5987,7 @@ bool SessionStore::has_older_entries() const {
 }
 
 std::size_t SessionStore::load_previous_entries(std::size_t limit) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty() || entries_.empty()) {
         return 0;
     }
@@ -5922,6 +6027,7 @@ std::size_t SessionStore::load_previous_entries(std::size_t limit) {
 }
 
 bool SessionStore::migrate_legacy() {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     Statement count_statement(db_, "SELECT COUNT(*) FROM sessions");
     if (!count_statement || !count_statement.step_row()) {
         return false;

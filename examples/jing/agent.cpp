@@ -854,7 +854,7 @@ nlohmann::json build_tools_description() {
           {"wait_ms",
            {{"type", "integer"},
             {"description",
-             "Maximum time to wait for exit or output (default 500 ms, "
+             "Maximum time to wait for exit or output (default 5000 ms, "
              "max 300000)."}}}}},
         {"required", nlohmann::json::array({"job_id"})},
     };
@@ -981,7 +981,7 @@ nlohmann::json build_tools_description() {
            {"description", "Offset (default 0)."}}},
          {"length",
           {{"type", "integer"},
-           {"description", "Max bytes (default 65536, max 1M)."}}}},
+           {"description", "Max bytes (default 16384, max 1M)."}}}},
         nlohmann::json::array({"handle"}));
     nlohmann::json fs_write_tool = function_tool(
         "fs_write",
@@ -1033,7 +1033,7 @@ nlohmann::json build_tools_description() {
            {"description", "Directory path to list."}}},
          {"limit",
           {{"type", "integer"},
-           {"description", "Max entries (default 512, max 4096)."}}}},
+           {"description", "Max entries (default 128, max 4096)."}}}},
         nlohmann::json::array({"path"}));
     nlohmann::json fs_sync_tool = function_tool(
         "fs_sync",
@@ -1099,7 +1099,7 @@ nlohmann::json build_tools_description() {
         "this observes the current machine, not a remote unixd host.",
         {{"limit",
           {{"type", "integer"},
-           {"description", "Maximum processes (default 200)."}}}},
+           {"description", "Maximum processes (default 50)."}}}},
         nlohmann::json::array());
     nlohmann::json process_inspect_tool = function_tool(
         "process_inspect",
@@ -1224,7 +1224,7 @@ nlohmann::json build_tools_description() {
     nlohmann::json artifact_read_tool = function_tool(
         "artifact_read",
         "Read a byte range from an artifact by artifact_id; returns UTF-8 "
-        "data or base64 with offset/bytes. Defaults to 4096 bytes per call: "
+        "data or base64 with offset/bytes. Defaults to 8192 bytes per call: "
         "continue with offset = previous offset + bytes to page through "
         "large artifacts (max 16 MiB per call).",
         {{"artifact_id",
@@ -1439,7 +1439,7 @@ nlohmann::json build_tools_description() {
          {"max_bytes",
           {{"type", "integer"},
            {"description",
-            "Maximum bytes to read (default 65536, max 4194304)."}}}},
+            "Maximum bytes to read (default 8192, max 4194304)."}}}},
         nlohmann::json::array({"backup_id"}));
     nlohmann::json recovery_preview_tool = function_tool(
         "recovery_preview",
@@ -3925,7 +3925,7 @@ std::string Agent::fs_read(std::string_view arguments) {
         }
         offset = parsed["offset"].get<std::uint64_t>();
     }
-    std::uint32_t length = 65536;
+    std::uint32_t length = 16384;
     if (parsed.contains("length")) {
         if (!parsed["length"].is_number_integer()) {
             return "length 必须是整数";
@@ -4109,7 +4109,7 @@ std::string Agent::fs_list(std::string_view arguments) {
         !parsed["path"].is_string()) {
         return "fs_list 需要字符串参数 path";
     }
-    std::uint32_t limit = 512;
+    std::uint32_t limit = 128;
     if (parsed.contains("limit")) {
         if (!parsed["limit"].is_number_integer()) {
             return "limit 必须是整数";
@@ -4596,7 +4596,7 @@ std::string Agent::process_list(std::string_view arguments) {
     if (!parsed.is_object()) {
         return "process_list 参数必须是对象";
     }
-    std::size_t limit = 200;
+    std::size_t limit = 50;
     if (parsed.contains("limit")) {
         if (!parsed["limit"].is_number_integer()) {
             return "limit 必须是整数";
@@ -4892,7 +4892,8 @@ nlohmann::json Agent::context_history(bool &truncated,
     return result;
 }
 
-bool Agent::compact_context(std::size_t budget) {
+bool Agent::compact_context(std::size_t budget,
+                            const std::string &model) {
     if (!settings_.compaction_enabled ||
         budget == 0 ||
         history_.size() < 2) {
@@ -4965,7 +4966,7 @@ bool Agent::compact_context(std::size_t budget) {
         return false;
     }
     nlohmann::json request = {
-        {"model", settings_.model},
+        {"model", model.empty() ? settings_.model : model},
         {"messages",
          nlohmann::json::array(
              {{{"role", "system"},
@@ -5561,7 +5562,7 @@ std::string Agent::artifact_read(std::string_view arguments) {
         }
         offset = parsed["offset"].get<std::uint64_t>();
     }
-    std::uint64_t max_bytes = 4096;
+    std::uint64_t max_bytes = 8192;
     if (parsed.contains("max_bytes")) {
         if (!parsed["max_bytes"].is_number_integer() ||
             parsed["max_bytes"].get<std::int64_t>() < 0) {
@@ -5865,7 +5866,7 @@ std::string Agent::backup_inspect(std::string_view arguments) {
         }
         path = parsed["path"].get<std::string>();
     }
-    std::size_t max_bytes = 65536;
+    std::size_t max_bytes = 8192;
     if (parsed.contains("max_bytes")) {
         if (!parsed["max_bytes"].is_number_integer()) {
             return "max_bytes 必须是整数";
@@ -6717,6 +6718,9 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 char buffer[64] = {};
                 if (std::strftime(buffer, sizeof(buffer),
                                   "%Y-%m-%d %H:%M:%S %Z", &local) > 0) {
+                    static constexpr const char *weekdays[] = {
+                        "周日", "周一", "周二", "周三",
+                        "周四", "周五", "周六"};
                     state = "当前时间：";
                     state += buffer;
                     char zone[16] = {};
@@ -6725,6 +6729,10 @@ bool Agent::run_turn_impl(std::string_view wish) {
                         state += " (UTC";
                         state += zone;
                         state += ")";
+                    }
+                    if (local.tm_wday >= 0 && local.tm_wday < 7) {
+                        state += " ";
+                        state += weekdays[local.tm_wday];
                     }
                     state += "。";
                 }
@@ -6800,7 +6808,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
             last_prompt_tokens_ * 100 >=
                 settings_.context_window_tokens *
                     context_compaction_percent) {
-            if (compact_context(history_budget)) {
+            if (compact_context(history_budget, active_model)) {
                 last_prompt_tokens_ = 0;
             }
         }
@@ -6814,7 +6822,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 context_history(context_truncated, effective_budget);
             if (context_truncated && allow_compact &&
                 settings_.compaction_enabled) {
-                if (compact_context(effective_budget)) {
+                if (compact_context(effective_budget, active_model)) {
                     context = context_history(context_truncated,
                                               effective_budget);
                 }
@@ -6883,7 +6891,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
                         settings_.context_overflow_retry_limit) {
                     ++context_retries;
                     const bool compacted =
-                        compact_context(effective_budget);
+                        compact_context(effective_budget, active_model);
                     if (!compacted) {
                         effective_budget = std::max<std::size_t>(
                             effective_budget / 2, 512);

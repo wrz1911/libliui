@@ -457,6 +457,28 @@
     等待上限；`jing.memory`、`jing.sessions` 覆盖 notes/todos；`jing.rpc`
     验证 question_request 选择与跳过；`jing.remote_session` 验证远程会话
     询问往返；
+- 第二轮“以模型为使用者”修正（2026-12-20 晚）：
+  - 读取型有界工具豁免 8 KiB 折叠（`memory_service::tool_result_preview`，
+    GUI 与 RPC 共用；`fs_read`/`fs_list`/`fs_stat`/`artifact_read`/
+    `session_read`/`process_*`/`desktop_windows`/`backup_inspect` 等 32 个
+    工具），默认尺寸：fs_read 16384、fs_list 128、process_list 50、
+    backup_inspect 8192、artifact_read 8192；memory_note list 4000 字节截断；
+  - GUI 与 RPC 统一 `tool_result_preview` 与桌面工具过滤（RPC 隐藏全部
+    `desktop_*`）；
+  - `shell_poll_wait_ms` 默认 500→5000；`compact_context` 摘要用
+    `active_model`；动态时间行带星期；
+  - 远程会话 mirror 分页：`session_read_json` 输出 `has_more`/
+    `next_after_seq`，`read_entries` 上限 200→10000，mirror 首次拉取与
+    `mirror_remote_entries` 按 5000 条循环直到 has_more=false；
+  - `SessionStore` 内部递归互斥量（所有方法加锁；`current_id()` 等访问器
+    返回加锁拷贝；`sessions()`/`entries()` 为所属线程视图）；`append_to`
+    就地更新 summary；`user_checkpoints` 每会话保留最新 64 个；
+    `append_entry` 失败返回 0；后台事件不再截断 8000 字节；
+  - 测试：`jing.sessions`（has_more 翻页、检查点保留 64、notes/todos）、
+    `jing.memory`（tool_result_preview 有界豁免/头尾折叠/artifact 回读、
+    长笔记截断）、`jing.agent`（shell_poll_wait_ms 默认、fallback 后压缩用
+    active model）、`jing.rpc`（工具清单含常驻工具且无 desktop_*、
+    Big output 折叠、session.entries 翻页）；
 - 模型 fallback：`AgentSettings.fallback_models` +
   `JING_FALLBACK_MODELS`（逗号分隔）；主模型重试耗尽且非“已取消”时按候选
   顺序切换备用模型，切换成功后在当前回合保持活跃，`model_retry` 事件说明

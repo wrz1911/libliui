@@ -299,8 +299,10 @@ std::string session_read_json(const SessionStore &store,
                               std::size_t limit) {
     nlohmann::json result = nlohmann::json::object();
     nlohmann::json entries = nlohmann::json::array();
-    for (const Entry &entry :
-         store.read_entries(session_id, after_seq, limit)) {
+    std::uint64_t next_after_seq = after_seq;
+    const std::vector<Entry> batch =
+        store.read_entries(session_id, after_seq, limit);
+    for (const Entry &entry : batch) {
         nlohmann::json item = nlohmann::json::object();
         item["seq"] = entry.id;
         item["timestamp"] = entry.timestamp;
@@ -311,10 +313,18 @@ std::string session_read_json(const SessionStore &store,
         if (!entry.artifact_id.empty()) {
             item["artifact_id"] = entry.artifact_id;
         }
+        next_after_seq = entry.id;
         entries.push_back(std::move(item));
     }
+    // One extra indexed probe tells the caller whether another page
+    // follows (remote-session mirrors page until has_more is false).
+    const bool has_more =
+        !batch.empty() &&
+        !store.read_entries(session_id, next_after_seq, 1).empty();
     result["session_id"] = std::string(session_id);
     result["after_seq"] = after_seq;
+    result["has_more"] = has_more;
+    result["next_after_seq"] = next_after_seq;
     result["entries"] = std::move(entries);
     return dump_json(result);
 }

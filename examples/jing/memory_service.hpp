@@ -32,6 +32,22 @@ memory_search_json(const SessionStore &store, std::string_view query,
 memory_status_json(const SessionStore &store);
 
 /*
+ * Model-history folding for large tool results (shared by the GUI and the
+ * RPC server so both modes give the model the same view): results over
+ * 8 KiB are stored as a text artifact and replaced by a head+tail preview
+ * plus artifact_id. Bounded, parameter-controlled reads (fs_read, fs_list,
+ * artifact_read, session_read, searches, ...) are never folded.
+ */
+struct ToolResultPreview {
+    bool folded = false;
+    std::size_t kept_chars = 0;
+    std::string json;
+};
+[[nodiscard]] ToolResultPreview
+tool_result_preview(SessionStore &store, std::string_view name,
+                    std::string_view result);
+
+/*
  * Long-term note tool (memory_note): action=add stores text, action=list
  * returns saved notes, action=delete removes one by id. Notes are shared
  * across sessions and also matched by memory_search.

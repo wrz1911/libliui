@@ -578,6 +578,16 @@
   动态 system 状态消息（当前时间/上下文用量/待办清单）；新工具 fs_edit、
   memory_note（memory_notes 表）、todo_write/todo_read（session_todos 表）；
   可查看模式放行只读白名单；RPC/远程会话支持 ask_user_question。
+- 2026-12-20 晚第二轮：`tool_result_preview` 移到 memory_service 供 GUI/RPC
+  共用，有界读取工具全部豁免折叠（fs_read/fs_list/process_*/artifact_read 等
+  32 个），默认尺寸 fs_read 16384 / fs_list 128 / process_list 50 /
+  backup_inspect 8192 / artifact_read 8192，RPC 隐藏 desktop_*；
+  shell_poll_wait_ms 默认 5000；compact_context 用 active_model；时间行加
+  星期；session_read_json 输出 has_more/next_after_seq、read_entries 上限
+  10000、远程 mirror 分页；SessionStore 加内部递归互斥量（访问器返回拷贝，
+  sessions()/entries() 仅所属线程）；append_to 就地更新 summary；
+  user_checkpoints 每会话保留最新 64 个；append_entry 失败返回 0；后台事件
+  不再 8000 截断。
 - OCR 缓存预算（B-524）：8 条 + 1 MiB 文本上限，超限淘汰最旧；
   `memory_status.local.cache.l2.ocr` 报告 entries/bytes/limit/capacity/hits/misses。
 - SQLite L3（B-525）：热库 `cache_size=-65536`（64 MiB）、

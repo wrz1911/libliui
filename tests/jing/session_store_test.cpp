@@ -487,6 +487,24 @@ int main() {
         check(parsed_read.contains("entries") &&
                   parsed_read["entries"].size() == 4,
               "session read JSON helper returns events");
+        check(parsed_read.value("has_more", true) == false &&
+                  parsed_read.value("next_after_seq", 0) == 4,
+              "session read JSON ends without has_more");
+        const auto page_one = nlohmann::json::parse(
+            jing::session_read_json(store, first_id, 0, 2));
+        check(page_one["entries"].size() == 2 &&
+                  page_one.value("has_more", false) &&
+                  page_one.value("next_after_seq", 0) == 2,
+              "session read JSON pages with has_more");
+        const auto page_two = nlohmann::json::parse(
+            jing::session_read_json(
+                store, first_id,
+                page_one.value("next_after_seq", 0ULL), 2));
+        check(page_two["entries"].size() == 2 &&
+                  page_two.value("has_more", true) == false,
+              "session read JSON second page finishes");
+        check(store.read_entries(first_id, 0, 10000).size() == 4,
+              "read_entries accepts large page windows");
     }
 
     {
@@ -1201,6 +1219,45 @@ int main() {
                   "deleted memory note is gone");
             check(!store.delete_memory_note(999999),
                   "deleting an unknown note returns false");
+
+            // user_checkpoints retention: only the newest 64 per session
+            // are kept; older branch points fail cleanly.
+            check(store.create_new(), "create checkpoint retention session");
+            const std::string retention_session = store.current_id();
+            std::vector<std::uint64_t> seqs;
+            for (int index = 0; index < 70; ++index) {
+                check(store.append(
+                          jing::Entry::Channel::conversation,
+                          jing::Entry::Kind::user, "你",
+                          "checkpoint-" + std::to_string(index)),
+                      "append retention user message");
+                seqs.push_back(store.newest_entry_id());
+                check(store.save_user_checkpoint(
+                          seqs.back(),
+                          nlohmann::json::array(
+                              {{{"role", "user"},
+                                {"content", "checkpoint-" +
+                                                std::to_string(index)}}})),
+                      "save retention checkpoint");
+            }
+            check(!store.user_checkpoint(seqs.front()).has_value(),
+                  "oldest checkpoint is pruned beyond the retention cap");
+            check(store.user_checkpoint(seqs.back()).has_value(),
+                  "newest checkpoint survives retention");
+            int kept = 0;
+            for (const auto &seq : seqs) {
+                if (store.user_checkpoint(seq).has_value()) {
+                    ++kept;
+                }
+            }
+            check(kept == 64,
+                  "checkpoint retention keeps the newest 64 per session");
+            std::string ignored_retention;
+            check(!store.fork_from_entry(seqs.front(), ignored_retention),
+                  "fork from a pruned checkpoint fails cleanly");
+            check(store.fork_from_entry(seqs.back(), ignored_retention),
+                  "fork from a retained checkpoint still works");
+            (void)retention_session;
         }
         std::filesystem::remove_all(branch_root, error);
     }

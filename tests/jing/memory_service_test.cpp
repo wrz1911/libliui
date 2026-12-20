@@ -229,6 +229,69 @@ int main() {
         jing::operation_context_json(store, 999999, 5));
     check(!missing.value("ok", true),
           "unknown operation is rejected");
+    {
+        // Tool result preview: bounded parameter-controlled reads are never
+        // folded; large shell/tool outputs fold to head+tail + artifact.
+        std::string large(12000, 'x');
+        large.replace(0, 5, "HEAD-");
+        large.replace(large.size() - 5, 5, "-TAIL");
+        const auto small = jing::tool_result_preview(
+            store, "shell", "short output");
+        check(!small.folded && small.json.empty(),
+              "small tool results are not folded");
+        for (const char *tool :
+             {"fs_read", "fs_list", "artifact_read", "session_read",
+              "process_list", "memory_search", "backup_inspect",
+              "desktop_observe"}) {
+            const auto bounded =
+                jing::tool_result_preview(store, tool, large);
+            check(!bounded.folded,
+                  "bounded read tool results are never folded");
+        }
+        const auto folded =
+            jing::tool_result_preview(store, "shell", large);
+        check(folded.folded &&
+                  folded.kept_chars == 1200 + 800,
+              "large tool result folds to head+tail");
+        const auto parsed_folded = parse(folded.json);
+        check(parsed_folded.value("truncated", false) &&
+                  parsed_folded["preview_head"].get<std::string>().starts_with(
+                      "HEAD-") &&
+                  parsed_folded["preview_tail"].get<std::string>().ends_with(
+                      "-TAIL") &&
+                  parsed_folded.value("full_chars", 0) ==
+                      static_cast<int>(large.size()),
+              "folded preview keeps head and tail with full size");
+        const std::string artifact_id =
+            parsed_folded.value("artifact_id", "");
+        check(!artifact_id.empty(),
+              "folded preview references an artifact");
+        const auto read_back =
+            store.read_artifact(artifact_id, 0, 64u * 1024u);
+        check(read_back.has_value() && *read_back == large,
+              "folded artifact holds the complete result");
+    }
+    {
+        // memory_note list truncates long note text instead of dumping
+        // 64 KiB notes into the model context.
+        const std::string long_note(5000, 'n');
+        const std::string add_args =
+            nlohmann::json{{"action", "add"}, {"text", long_note}}.dump();
+        const auto added = parse(
+            jing::memory_note_json(store, add_args));
+        check(added.value("ok", false), "long memory note saved");
+        const auto listed = parse(
+            jing::memory_note_json(store, R"({"action":"list"})"));
+        const std::string listed_text =
+            listed["notes"][0].value("text", "");
+        check(listed_text.size() < long_note.size() &&
+                  listed_text.contains("已截断"),
+              "memory_note list truncates long note text");
+        const std::string delete_args =
+            std::string(R"({"action":"delete","id":)") +
+            std::to_string(added["id"].get<std::int64_t>()) + "}";
+        (void)parse(jing::memory_note_json(store, delete_args));
+    }
     const auto status = parse(jing::memory_status_json(store));
     check(status.value("ok", false) &&
               status.value("sessions", 0) > 0 &&

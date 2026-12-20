@@ -214,6 +214,11 @@ public:
     SessionStore &operator=(const SessionStore &) = delete;
     ~SessionStore();
 
+    // sessions()/entries() return references into in-memory state and are
+    // meant for the owning (UI) thread; every mutating method and every
+    // other accessor takes the store's internal recursive mutex, so worker
+    // threads (agent callbacks, backup jobs) can share one SessionStore
+    // safely. The short accessors below return locked copies.
     [[nodiscard]] const std::vector<SessionSummary> &
     sessions() const noexcept {
         return summaries_;
@@ -224,28 +229,35 @@ public:
     [[nodiscard]] const std::filesystem::path &root() const noexcept {
         return root_;
     }
-    [[nodiscard]] const std::string &current_id() const noexcept {
+    [[nodiscard]] std::string current_id() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return current_id_;
     }
-    [[nodiscard]] const std::string &current_title() const noexcept {
+    [[nodiscard]] std::string current_title() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return current_title_;
     }
-    [[nodiscard]] const nlohmann::json &agent_history() const noexcept {
+    [[nodiscard]] nlohmann::json agent_history() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return history_;
     }
-    [[nodiscard]] std::int64_t created_at() const noexcept {
+    [[nodiscard]] std::int64_t created_at() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return created_at_;
     }
-    [[nodiscard]] std::int64_t updated_at() const noexcept {
+    [[nodiscard]] std::int64_t updated_at() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return updated_at_;
     }
-    [[nodiscard]] bool has_current() const noexcept {
+    [[nodiscard]] bool has_current() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return !current_id_.empty();
     }
     [[nodiscard]] std::filesystem::path database_path() const {
         return root_ / "jing.sqlite3";
     }
-    [[nodiscard]] std::uint64_t newest_entry_id() const noexcept {
+    [[nodiscard]] std::uint64_t newest_entry_id() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return entries_.empty() ? 0 : entries_.back().id;
     }
 
@@ -408,16 +420,20 @@ public:
                  std::size_t limit = 50) const;
     [[nodiscard]] bool has_older_entries() const;
     std::size_t load_previous_entries(std::size_t limit = 500);
-    [[nodiscard]] const std::string &model_setting() const noexcept {
+    [[nodiscard]] std::string model_setting() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return model_;
     }
-    [[nodiscard]] const std::string &reasoning_effort_setting() const noexcept {
+    [[nodiscard]] std::string reasoning_effort_setting() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return reasoning_effort_;
     }
-    [[nodiscard]] const std::string &permission_mode_setting() const noexcept {
+    [[nodiscard]] std::string permission_mode_setting() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return permission_mode_;
     }
-    [[nodiscard]] std::uint64_t prompt_tokens_setting() const noexcept {
+    [[nodiscard]] std::uint64_t prompt_tokens_setting() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return prompt_tokens_;
     }
     bool set_model_settings(std::string model,
@@ -501,6 +517,10 @@ private:
 
     std::filesystem::path root_;
     std::filesystem::path sessions_dir_;
+    // Recursive: public methods hold it while calling other public helpers
+    // (append -> put_artifact, switch_to -> thaw_archived_session, ...).
+    std::shared_ptr<std::recursive_mutex> mutex_ =
+        std::make_shared<std::recursive_mutex>();
     sqlite3 *db_ = nullptr;
     std::vector<SessionSummary> summaries_;
     std::vector<Entry> entries_;

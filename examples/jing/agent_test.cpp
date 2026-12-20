@@ -118,6 +118,8 @@ int main() {
               "default shell timeout is unlimited");
         check(defaults.shell_observe_ms == 2000,
               "default shell observe window is 2s");
+        check(defaults.shell_poll_wait_ms == 5000,
+              "default shell_poll wait window is 5s");
     }
 
     std::vector<std::string> approved;
@@ -348,10 +350,13 @@ int main() {
         compact_settings.context_byte_budget = 500;
         compact_settings.compaction_keep_recent_bytes = 100;
         int summaries = 0;
+        std::string last_summary_model;
         compact_settings.summarize =
             [&](const nlohmann::json &request)
             -> std::expected<std::string, std::string> {
             ++summaries;
+            last_summary_model =
+                request.value("model", std::string());
             check(request.dump().find("较早的对话消息") !=
                       std::string::npos,
                   "compaction request contains earlier messages");
@@ -394,6 +399,8 @@ int main() {
         check(compact_agent.run_turn("新的愿望"),
               "compacting turn completes");
         check(summaries == 1, "compaction summarizes once");
+        check(last_summary_model == "fake-model",
+              "compaction uses the active model");
         check(compacted_request_seen,
               "compacted request carries the summary");
         bool saw_compaction = false;
@@ -403,6 +410,61 @@ int main() {
                 value.kind == jing::AgentEventKind::compaction;
         }
         check(saw_compaction, "agent emitted compaction event");
+    }
+
+    {
+        // Compaction after a fallback model took over uses that active
+        // (fallback) model, not the primary settings_.model.
+        jing::AgentSettings active_settings = settings;
+        active_settings.model = "primary-model";
+        active_settings.fallback_models = {"backup-model"};
+        active_settings.model_retry_limit = 0;
+        active_settings.context_byte_budget = 500;
+        active_settings.compaction_keep_recent_bytes = 100;
+        std::string summary_model;
+        active_settings.summarize =
+            [&](const nlohmann::json &request)
+            -> std::expected<std::string, std::string> {
+            summary_model = request.value("model", std::string());
+            return "切换后摘要";
+        };
+        int active_calls = 0;
+        std::vector<std::string> seen_models;
+        auto active_model_fn = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++active_calls;
+            const std::string model =
+                request.value("model", std::string());
+            if (model == "primary-model") {
+                return std::unexpected(std::string(
+                    "模型 API 返回 HTTP 503: unavailable"));
+            }
+            seen_models.push_back(model);
+            if (active_calls == 2) {
+                return std::unexpected(std::string(
+                    "模型 API 返回 HTTP 400: context_length_exceeded"));
+            }
+            return assistant_text_response("备用模型继续。");
+        };
+        jing::Agent active_agent(
+            active_settings, active_model_fn,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        nlohmann::json active_history = nlohmann::json::array();
+        for (int index = 0; index < 8; ++index) {
+            active_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(200, 'a')}});
+        }
+        check(active_agent.set_history(active_history),
+              "set history for fallback compaction");
+        check(active_agent.run_turn("备用模型压缩"),
+              "fallback compaction turn completes");
+        check(summary_model == "backup-model",
+              "compaction requests the active fallback model");
+        check(!seen_models.empty() &&
+                  seen_models.front() == "backup-model",
+              "fallback model stays sticky during compaction retry");
     }
 
     {

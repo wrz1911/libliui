@@ -986,7 +986,7 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 - 命令已经完成：直接返回结果；
 - 命令仍在运行：返回 `status: running` 和 `job_id`；
 - 模型用 `shell_poll` 继续等待：`poll_shell` 阻塞到作业结束或 `wait_ms`
-  到期（默认 500 ms，最大 300000 ms）才返回，期间累积的输出一次取走——
+  到期（默认 5000 ms，最大 300000 ms）才返回，期间累积的输出一次取走——
   不再有新输出就立刻返回，避免持续输出的命令变成每行一次模型往返；等待
   谓词包含停止请求，停止按钮/abort 会及时打断；或在命令偏离愿望时用
   `shell_stop` 立刻终止；
@@ -1145,7 +1145,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   之后跳过）。本机 95MB 库中 checkpoint 占 29MB → 6.7MB；
 - `user_checkpoints` 保存每条用户消息进入 Agent 历史前的快照；初始发送由
   界面/RPC 在启动回合前写入，排队消息由 Agent 的 `queued_message` 事件携带，
-  分支恢复只依赖 SQLite，不另建树状事件库；
+  分支恢复只依赖 SQLite，不另建树状事件库；每个会话只保留最新 64 个检查点
+  （`max_user_checkpoints`，写入新检查点后同一事务外裁剪更旧的），被裁剪
+  消息的 `fork_from_entry` 返回 false（界面提示“没有可用的分支快照”）；
   旧版本会话没有这些快照，仍可做完整分支，但不能从历史消息回退；
 - `sessions.archived` 是归档标记，不是删除；`SessionStore::set_archived()`
   只改标记，事件、Agent 历史、artifact 和 FTS 索引都保留。归档当前会话时
@@ -1174,22 +1176,36 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   session_search/session_read 检索”；超限时保留最近消息和完整工具调用对，
   并附加“较早消息已省略”的系统提示；完整历史仍在 SQLite/artifact 中；
 - 每一步模型请求在 system prompt 之后追加一条动态状态 system 消息：当前
-  本地时间（含时区）、上下文用量（仅当上次 usage 有效：prompt_tokens /
-  窗口 / 百分比，并提示 80% 会自动压缩）、以及当前会话待办清单（
-  非空时列出 `[ ]`/`[~]`/`[x]` 条目）；模型因此知道现在几点、离压缩线
-  多远、任务清单进行到哪一步；
+  本地时间（含时区与星期，如 `2026-12-20 19:27:22 CST (UTC+0800) 周日`）、
+  上下文用量（仅当上次 usage 有效：prompt_tokens / 窗口 / 百分比，并提示
+  80% 会自动压缩）、以及当前会话待办清单（非空时列出 `[ ]`/`[~]`/`[x]`
+  条目）；模型因此知道现在几点、离压缩线多远、任务清单进行到哪一步；
+- 上下文压缩摘要请求使用当前回合的活跃模型（`active_model`，即 fallback
+  接管后的那个），而不是固定用 `settings_.model`；
 - 内置工具 schema 常驻：不再按关键词裁剪（旧策略会让模型在用户没说出
-  “历史/备份/进程”等词时拿不到对应工具，与 system prompt 矛盾）；只有
-  `desktop_*`（除始终可用的 `desktop_control_status`）在桌面控制数据面
-  READY 时才提供，其余工具一律提供；
+  “历史/备份/进程”等词时拿不到对应工具，与 system prompt 矛盾）；GUI 中
+  只有 `desktop_*`（除始终可用的 `desktop_control_status`）在桌面控制
+  数据面 READY 时才提供，其余工具一律提供；RPC 模式没有桌面回调，统一
+  隐藏全部 `desktop_*`（`settings.tool_filter`）；两端工具清单一致；
 - 内置工具 JSON 目录首次构建后静态缓存；
 - 大型工具结果（超过 8 KiB）在模型历史中改为头尾预览 + artifact 引用
-  （`preview_head` 1200 / `preview_tail` 800 字符 + `artifact_id`）：完整
-  结果仍作为工具结果事件写入会话日志，模型需要时用 `artifact_read` 分段
-  读取；`artifact_read` 默认每次 4096 字节（上限 16 MiB），用
-  `offset = 上次 offset + bytes` 翻页；`artifact_read`/`session_read` 的
-  结果豁免折叠（否则读 artifact 会无限套娃）；artifact 写入失败时回退
-  完整结果；
+  （`preview_head` 1200 / `preview_tail` 800 字符 + `artifact_id`），实现
+  在 `memory_service` 的 `tool_result_preview()`，**GUI 与 RPC（含
+  `--headless` 服务端和远程会话 server）共用同一套折叠规则**；完整结果仍
+  作为工具结果事件写入会话日志，模型需要时用 `artifact_read` 分段读取；
+  **尺寸由参数控制的有界读取工具豁免折叠**：`artifact_read`、`session_read`、
+  `fs_read`、`fs_list`、`fs_stat`、`fs_*` 写操作、`process_*`、
+  `desktop_windows`/`desktop_observe`/`desktop_control_status`、
+  `backup_inspect`/`backup_status`/`backup_search`、`recovery_preview`、
+  `memory_status`/`memory_search`/`session_search`/`operation_search`/
+  `operation_context`、`journal_query`、`shell_jobs`、`list_timers`、
+  `todo_read`/`todo_write`、`memory_note`；只有 `shell`/`shell_poll`/工具
+  自定义输出等“行动型”大输出才折叠；
+- 默认读取尺寸收紧到适合模型上下文：`fs_read` 16384 字节、`fs_list` 128
+  条、`process_list` 50 个进程、`backup_inspect` 8192 字节、
+  `artifact_read` 8192 字节（上限 16 MiB，用 `offset = 上次 offset + bytes`
+  翻页）；`memory_note` list 每条笔记文本超过 4000 字节截断并标
+  `…[已截断]`；artifact 写入失败时回退完整结果；
 - 文本 artifact 按内容 hash 去重；大型工具结果的 preview 与完整事件
   共享同一 artifact/blob，不再重复存储；
 - `artifact_id` 有两种生命周期：事件表 `artifact_id` 是强引用，删除会被
@@ -1504,6 +1520,24 @@ web_search(queries[])                         # 联网搜索 1-5 个查询，合
 World: session.search / session.read / artifact.read /
        desktop.windows / desktop.activate_window
 ```
+
+`session_read_json()`（`session.entries` 的返回体）带 `has_more` 与
+`next_after_seq`：先读 `limit` 条，再多探测 1 条判断是否还有下一页。
+`SessionStore::read_entries()` 的上限是 10000（`Agent::session_read` 工具
+层仍限制 1..200）；远程会话窗口的 mirror 在首次拉取与打开未镜像会话时
+按 5000 条一页循环拉取直到 `has_more=false`（旧 server 没有 `has_more`
+时以“整页 5000 条”作为还有下一页的信号），不再被旧的 200 条钳制截断；
+`SessionStore` 内部持有一把递归互斥量（`mutex_`，随移动构造转移）：
+所有修改型方法和访问器都加锁，`current_id()`/`current_title()`/
+`agent_history()`/`newest_entry_id()`/`model_setting()` 等改为返回加锁
+拷贝，`sessions()`/`entries()` 仍返回内存引用（约定仅由所属 UI 线程读取，
+worker 线程走加锁方法），因此 GUI 的 worker 回调、`AsyncBackupJobs` 线程
+与 UI 线程可以共享同一个 `SessionStore`；`append_to()` 只就地更新缓存
+summary 并按 `updated_at`/`id` 重排，不再每条后台事件都 `reload_sessions()`
+做一次全表查询；后台会话事件同样把完整正文交给 `append()` 路径（超过
+16 KiB 走 artifact 预览），不再额外截断到 8000 字符；`append_entry()`
+写库失败时返回 0 而不是上一条的 id；`compact_context()` 的摘要请求使用
+当前活跃模型（fallback 接管后即 fallback 模型）；
 
 上下文被裁剪时，系统提示会告诉模型使用这些工具回查，而不是要求用户重述。
 跨会话长期记忆保存在 `memory_notes` 表（`memory_note`）：`action=add` 存一条

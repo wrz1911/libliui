@@ -364,9 +364,14 @@ std::string memory_note_json(SessionStore &store,
         }
         nlohmann::json notes = nlohmann::json::array();
         for (const auto &note : store.list_memory_notes(limit)) {
+            std::string text = note.text;
+            if (text.size() > 4000) {
+                text = truncate_utf8(std::move(text), 4000);
+                text += "…[已截断]";
+            }
             notes.push_back(nlohmann::json{
                 {"id", note.id},
-                {"text", note.text},
+                {"text", std::move(text)},
                 {"session_id", note.session_id},
                 {"created_at", note.created_at},
                 {"updated_at", note.updated_at}});
@@ -391,6 +396,67 @@ std::string memory_note_json(SessionStore &store,
                                         {"deleted", deleted}});
     }
     return error_json("action 必须是 add、list 或 delete");
+}
+
+ToolResultPreview tool_result_preview(SessionStore &store,
+                                      std::string_view name,
+                                      std::string_view result) {
+    constexpr std::size_t preview_threshold = 8192;
+    constexpr std::size_t head_chars = 1200;
+    constexpr std::size_t tail_chars = 800;
+    ToolResultPreview out;
+    if (result.size() <= preview_threshold) {
+        return out;
+    }
+    static constexpr std::string_view bounded_reads[] = {
+        "artifact_read", "session_read", "fs_read", "fs_list",
+        "fs_stat", "fs_open", "fs_write", "fs_edit", "fs_truncate",
+        "fs_sync", "fs_close", "process_list", "process_inspect",
+        "process_tree", "desktop_windows", "desktop_observe",
+        "desktop_control_status", "backup_inspect", "backup_status",
+        "backup_search", "recovery_preview", "memory_status",
+        "memory_search", "session_search", "operation_search",
+        "operation_context", "journal_query", "shell_jobs",
+        "list_timers", "todo_read", "todo_write", "memory_note",
+    };
+    for (const std::string_view bounded : bounded_reads) {
+        if (name == bounded) {
+            return out;
+        }
+    }
+    const auto artifact = store.put_artifact(result, "text/plain");
+    if (!artifact) {
+        return out;
+    }
+    std::size_t head_cut = std::min(head_chars, result.size());
+    while (head_cut > 0 && head_cut < result.size() &&
+           (static_cast<unsigned char>(result[head_cut]) & 0xC0u) ==
+               0x80u) {
+        --head_cut;
+    }
+    std::size_t tail_start = result.size() > tail_chars
+                                 ? result.size() - tail_chars
+                                 : 0;
+    while (tail_start < result.size() &&
+           (static_cast<unsigned char>(result[tail_start]) & 0xC0u) ==
+               0x80u) {
+        ++tail_start;
+    }
+    out.folded = true;
+    out.kept_chars = head_cut + (result.size() - tail_start);
+    out.json = dump_json(nlohmann::json{
+        {"truncated", true},
+        {"tool", std::string(name)},
+        {"full_chars", result.size()},
+        {"artifact_id", artifact->id},
+        {"preview_head", result.substr(0, head_cut)},
+        {"preview_tail", result.substr(tail_start)},
+        {"note",
+         "完整工具结果已保存为 artifact；需要时用 "
+         "artifact_read(artifact_id, offset, max_bytes) 分段读取"
+         "（默认每次 8192 字节）。"},
+    });
+    return out;
 }
 
 std::string memory_status_json(const SessionStore &store) {

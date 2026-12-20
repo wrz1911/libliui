@@ -2035,7 +2035,7 @@ std::string build_system_prompt(const std::string &environment) {
         "说明当前状态并请用户打开开关。不要假设未出现在工具清单里的工具"
         "可以调用；确有必要时先用已有工具确认能力和状态。\n\n"
         "若工具结果被折叠成带 artifact_id 的头尾预览（超过约 8 KB 时），"
-        "完整内容保存在 artifact；artifact_read 默认每次 4096 字节，用 "
+        "完整内容保存在 artifact；artifact_read 默认每次 8192 字节，用 "
         "offset = 上次 offset + bytes 继续读。\n\n"
         "本机可验证的结果先在本机验证：shell 看 exit_code 和输出，"
         "fs_write/fs_truncate/fs_sync 的结果已带 stat，窗口激活看 "
@@ -6660,9 +6660,11 @@ public:
         }
         const auto append = [&](Entry::Channel channel, Entry::Kind kind,
                                 std::string title, std::string text) {
+            // append_to() stores entries over 16 KiB as an artifact
+            // preview, same as the foreground path; do not truncate here.
             (void)session_store->append_to(
                 session_id, channel, kind, std::move(title),
-                truncate_text(text, 8000));
+                std::move(text));
             world_dirty_ = true;
         };
         switch (event.kind) {
@@ -7785,55 +7787,20 @@ public:
 
     std::string agent_tool_result_preview(std::string_view name,
                                           std::string_view result) {
-        constexpr std::size_t preview_threshold = 8192;
-        constexpr std::size_t head_chars = 1200;
-        constexpr std::size_t tail_chars = 800;
-        if (!session_store || result.size() <= preview_threshold) {
+        if (!session_store || result.size() <= 8192) {
             return {};
         }
-        // Recall tools page their own bounded ranges; folding them again
-        // (especially artifact_read) would nest previews forever.
-        if (name == "artifact_read" || name == "session_read") {
+        const jing::ToolResultPreview preview =
+            jing::tool_result_preview(*session_store, name, result);
+        if (!preview.folded) {
             return {};
         }
-        const auto artifact = session_store->put_artifact(
-            result, "text/plain");
-        if (!artifact) {
-            return {};
-        }
-        std::size_t head_cut = std::min(head_chars, result.size());
-        while (head_cut > 0 && head_cut < result.size() &&
-               (static_cast<unsigned char>(result[head_cut]) &
-                0xC0u) == 0x80u) {
-            --head_cut;
-        }
-        std::size_t tail_start = result.size() > tail_chars
-                                     ? result.size() - tail_chars
-                                     : 0;
-        while (tail_start < result.size() &&
-               (static_cast<unsigned char>(result[tail_start]) &
-                0xC0u) == 0x80u) {
-            ++tail_start;
-        }
-        const std::size_t kept =
-            head_cut + (result.size() - tail_start);
         tool_result_preview_count_.fetch_add(1);
-        if (result.size() > kept) {
+        if (result.size() > preview.kept_chars) {
             tool_result_preview_chars_saved_.fetch_add(
-                result.size() - kept);
+                result.size() - preview.kept_chars);
         }
-        return nlohmann::json{
-            {"truncated", true},
-            {"tool", std::string(name)},
-            {"full_chars", result.size()},
-            {"artifact_id", artifact->id},
-            {"preview_head", std::string(result.substr(0, head_cut))},
-            {"preview_tail",
-             std::string(result.substr(tail_start))},
-            {"note", "完整工具结果已保存为 artifact；需要时用 "
-                     "artifact_read(artifact_id, offset, max_bytes) "
-                     "分段读取（默认每次 4096 字节）。"},
-        }.dump();
+        return preview.json;
     }
 
     nlohmann::json agent_local_resource_status() {
@@ -13417,37 +13384,59 @@ public:
             session_id.empty()) {
             return false;
         }
-        nlohmann::json request = {{"type", "session.entries"},
-                                  {"session_id", session_id},
-                                  {"after_seq", 0},
-                                  {"limit", 5000}};
-        auto reply = remote_link_->request(request, 15000);
-        if (!reply || !reply->value("ok", false)) {
-            return false;
-        }
-        const auto &data = (*reply)["data"];
-        if (!data.contains("entries") || !data["entries"].is_array()) {
-            return false;
-        }
         const std::string current = session_store->current_id();
-        for (const auto &item : data["entries"]) {
-            const std::string channel =
-                json_string_field(item, "channel", "conversation");
-            const std::string kind =
-                json_string_field(item, "kind", "assistant");
-            const std::string title = json_string_field(item, "title");
-            const std::string text = json_string_field(item, "text");
-            const std::int64_t timestamp =
-                json_int_field(item, "timestamp");
-            if (session_id == current) {
-                (void)session_store->append(
-                    entry_channel_from_key(channel),
-                    entry_kind_from_key(kind), title, text, timestamp);
-            } else {
-                (void)session_store->append_to(
-                    session_id, entry_channel_from_key(channel),
-                    entry_kind_from_key(kind), title, text, timestamp);
+        std::uint64_t after_seq = 0;
+        for (;;) {
+            nlohmann::json request = {{"type", "session.entries"},
+                                      {"session_id", session_id},
+                                      {"after_seq", after_seq},
+                                      {"limit", 5000}};
+            auto reply = remote_link_->request(request, 15000);
+            if (!reply || !reply->value("ok", false)) {
+                return false;
             }
+            const auto &data = (*reply)["data"];
+            if (!data.contains("entries") ||
+                !data["entries"].is_array()) {
+                return false;
+            }
+            std::uint64_t last_seq = after_seq;
+            for (const auto &item : data["entries"]) {
+                const std::string channel =
+                    json_string_field(item, "channel", "conversation");
+                const std::string kind =
+                    json_string_field(item, "kind", "assistant");
+                const std::string title =
+                    json_string_field(item, "title");
+                const std::string text =
+                    json_string_field(item, "text");
+                const std::int64_t timestamp =
+                    json_int_field(item, "timestamp");
+                last_seq = std::max<std::uint64_t>(
+                    last_seq, static_cast<std::uint64_t>(
+                                  json_int_field(item, "seq")));
+                if (session_id == current) {
+                    (void)session_store->append(
+                        entry_channel_from_key(channel),
+                        entry_kind_from_key(kind), title, text,
+                        timestamp);
+                } else {
+                    (void)session_store->append_to(
+                        session_id, entry_channel_from_key(channel),
+                        entry_kind_from_key(kind), title, text,
+                        timestamp);
+                }
+            }
+            // has_more comes from session_read_json(); old servers lack
+            // it, so a full page is the fallback signal.
+            const bool has_more =
+                data.contains("has_more")
+                    ? data["has_more"].get<bool>()
+                    : data["entries"].size() >= 5000;
+            if (!has_more || last_seq <= after_seq) {
+                break;
+            }
+            after_seq = last_seq;
         }
         return true;
     }
@@ -13465,9 +13454,10 @@ private:
                                std::string title, std::string text) {
         std::uint64_t entry_id = 0;
         if (session_store) {
-            (void)session_store->append(channel, kind, std::move(title),
-                                        std::move(text));
-            entry_id = session_store->newest_entry_id();
+            if (session_store->append(channel, kind, std::move(title),
+                                      std::move(text))) {
+                entry_id = session_store->newest_entry_id();
+            }
         }
         trajectory_scroll_to_bottom_ = true;
         world_dirty_ = true;
@@ -16107,10 +16097,13 @@ private:
         session_node.parent = "jing.window";
         session_node.role = "label";
         session_node.name = "当前会话";
-        session_node.description =
-            session_store ? session_store->current_id().c_str() : "";
-        session_node.value =
-            session_store ? session_store->current_title().c_str() : "新对话";
+        const std::string session_id_text =
+            session_store ? session_store->current_id() : std::string{};
+        const std::string session_title_text =
+            session_store ? session_store->current_title()
+                          : std::string("新对话");
+        session_node.description = session_id_text.c_str();
+        session_node.value = session_title_text.c_str();
         const Rect sidebar_panel = sidebar_rect();
         session_node.bounds[0] = sidebar_panel.x;
         session_node.bounds[1] = sidebar_panel.y + 80.0;
@@ -19670,6 +19663,17 @@ int run_rpc_mode(jing::AgentSettings settings,
         std::lock_guard lock(store_mutex);
         return backup_jobs->cancel(job_id);
     };
+    // Same context rules as the window: desktop tools need a desktop
+    // session (RPC mode has none), and large tool results fold into a
+    // head+tail preview + artifact id. The store's own lock protects it.
+    settings.tool_filter = [](std::string_view name) {
+        return !name.starts_with("desktop_");
+    };
+    settings.tool_result_preview =
+        [&store](std::string_view name,
+                 std::string_view result) -> std::string {
+        return jing::tool_result_preview(store, name, result).json;
+    };
     settings.before_tool =
         [&](std::string_view tool, std::string_view arguments,
             std::string_view call_id) {
@@ -22070,26 +22074,43 @@ int main(int argc, char **argv) {
             }
         }
         if (!current.empty()) {
-            nlohmann::json request = {{"type", "session.entries"},
-                                      {"session_id", current},
-                                      {"after_seq", 0},
-                                      {"limit", 5000}};
-            auto entries = link->request(request, 20000);
-            if (entries && entries->value("ok", false)) {
-                const nlohmann::json &data = (*entries)["data"];
-                if (data.contains("entries") &&
-                    data["entries"].is_array()) {
-                    for (const auto &item : data["entries"]) {
-                        (void)mirror_store.append(
-                            entry_channel_from_key(json_string_field(
-                                item, "channel", "conversation")),
-                            entry_kind_from_key(json_string_field(
-                                item, "kind", "assistant")),
-                            json_string_field(item, "title"),
-                            json_string_field(item, "text"),
-                            json_int_field(item, "timestamp"));
-                    }
+            std::uint64_t after_seq = 0;
+            for (;;) {
+                nlohmann::json request = {{"type", "session.entries"},
+                                          {"session_id", current},
+                                          {"after_seq", after_seq},
+                                          {"limit", 5000}};
+                auto entries = link->request(request, 20000);
+                if (!entries || !entries->value("ok", false)) {
+                    break;
                 }
+                const nlohmann::json &data = (*entries)["data"];
+                if (!data.contains("entries") ||
+                    !data["entries"].is_array()) {
+                    break;
+                }
+                std::uint64_t last_seq = after_seq;
+                for (const auto &item : data["entries"]) {
+                    last_seq = std::max<std::uint64_t>(
+                        last_seq, static_cast<std::uint64_t>(
+                                      json_int_field(item, "seq")));
+                    (void)mirror_store.append(
+                        entry_channel_from_key(json_string_field(
+                            item, "channel", "conversation")),
+                        entry_kind_from_key(json_string_field(
+                            item, "kind", "assistant")),
+                        json_string_field(item, "title"),
+                        json_string_field(item, "text"),
+                        json_int_field(item, "timestamp"));
+                }
+                const bool has_more =
+                    data.contains("has_more")
+                        ? data["has_more"].get<bool>()
+                        : data["entries"].size() >= 5000;
+                if (!has_more || last_seq <= after_seq) {
+                    break;
+                }
+                after_seq = last_seq;
             }
         }
         app.session_store =
