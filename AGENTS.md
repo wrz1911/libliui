@@ -505,6 +505,12 @@
   可选 Tokens 参数，输出 space_values（none/xs/sm/md/lg/xl）；xun.catalog
   工具使用 engine.tokens() 自动附带。feature 增 token_values；
   `core.xun_json` 覆盖 space_values / lg:16。
+- 巽为风收尾回归（B-681）：Debug/Release 各 8 项相关 CTest 通过；
+  `libliui_xun_card_demo` 真实 Wayland 启停并截图；文档链接 123/822/0。
+  当前保留 limitation 及理由：no_global_role_registry（Scene roles 是
+  值，不走全局）、no_image（图像资源所有权归应用/Canvas，不用裸值节点
+  持有）、no_grid_fill_height_when_height_hug（无给定高度时的剩余空间
+  不可定义）。不改变 ABI/World/LAP。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

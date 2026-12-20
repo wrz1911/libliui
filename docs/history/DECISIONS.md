@@ -741,6 +741,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-678 | 巽为风精确文本命中：HitResult 增加 byte_offset，Engine::hit_test 用现有 headless text position 返回精确 UTF-8 偏移；自由 hit_test 保持纯 Plan 查询；JSON xun.hit 改用 Engine 版本 | 节点级命中只给可见行范围，文本选择/光标/命中的调用方仍需自己重跑 shaping；复用公开 text context 的位置查询，不新增文本布局实现；不改变 ABI/World/LAP |
 | B-679 | 巽为风文本 caret/selection：新增 CaretGeometry、Engine::text_caret/text_selection，复用公开 text context 的 caret/selection 回调返回绝对坐标；JSON 新增 xun.caret/xun.selection | 文本可查询闭环缺光标和选区几何，调用方仍需重跑 shaping；直接复用公开 headless text context，避免第二套文本布局；绝对坐标由节点 content 统一转换；不改变 ABI/World/LAP |
 | B-680 | 巽为风 catalog token 数值：catalog_value/catalog_to_json 接收可选 Tokens，输出 space_values；xun.catalog 使用 engine.tokens() 附带数值；静态 catalog 仍可只输出名称 | catalog 只列 spacing 名称，LLM 计划布局时仍不知道 Engine 的实际数值；把 Engine 拥有的值投影进 JSON，但不把 token 值写进全局静态 catalog；不改变 ABI/World/LAP |
+| B-681 | 巽为风收尾回归：Debug/Release 各 8 项匹配测试通过、真实窗口启动截图、文档链接检查通过；确认保留 global role registry/image/高度 Hug grid Fill 三个 limitation 并记录取舍 | 目标的基础文本、滚动、布局、查询与缓存闭环已覆盖；继续引入图像资源或全局 role registry 会改变所有权/全局状态边界，超出本轮“基础功能”范围；不改变 ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 

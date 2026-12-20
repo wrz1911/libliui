@@ -799,6 +799,19 @@ ctest --test-dir build -R \
 `no_grid_fill_height_when_height_hug`。这些不是当前 LLM 求解
 闭环的阻塞项，后续可在同一纯值边界上继续补。
 
+## 15.3 收尾回归（B-681，2026-12-21）
+
+- Debug/Release 各 8 项相关测试通过：`core.xun`、`core.xun_draw`、
+  `core.xun_json`、`core.cpp_application`、ABI 符号/头/清单、LLM API 索引；
+- `libliui_xun_card_demo` 在真实 Wayland 会话启动并截图确认可见；
+- 文档链接检查 123 个文件、822 个链接、0 缺失；
+- 当前 3 个 limitation 的处理决定：
+  - `no_global_role_registry`：保留；role recipe 是 Scene 值，不走全局注册；
+  - `no_image`：保留；图像资源所有权应由应用/Canvas 处理，不能用裸值节点
+    偷偷持有；
+  - `no_grid_fill_height_when_height_hug`：保留；没有给定高度时不存在可分配
+    的行剩余空间，继续报告 `fill_not_supported`。
+
 ## 16. 来源
 
 - [Design Tokens Format Module 2025.10](https://w3c.github.io/cg-reports/design-tokens/CG-FINAL-format-20251028/)：

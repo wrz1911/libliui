@@ -5005,3 +5005,19 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - `xun.catalog` 工具自动附带当前 Engine 的 spacing token 数值；
 - `core.xun_json` 覆盖 `space_values` 与默认 `lg=16`；
 - catalog feature 31；无新增 limitation。
+
+
+## 247. 巽为风收尾回归（B-681，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_draw_test \
+  libliui_xun_json_test libliui_xun_card_demo -j 4
+ctest --test-dir build -R \
+  '^(core\.xun(_draw|_json)?|core\.cpp_application|core\.abi_symbols|core\.abi_headers|core\.abi_inventory|core\.llm_api_index)$' \
+  --output-on-failure
+```
+
+- Debug/Release 各 8 项相关 CTest 通过；
+- 真实 Wayland 会话启动 `libliui_xun_card_demo` 并截图确认；
+- 文档链接检查 123 个文件、822 个链接、0 缺失；
+- 保留 `no_global_role_registry`、`no_image`、`no_grid_fill_height_when_height_hug`，理由见设计文档 15.3。
