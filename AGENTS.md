@@ -264,6 +264,15 @@
   清理已创建的 stdin/PTY 资源并返回 `cannot generate session id`。
   `unixd.protocol` 的会话上限测试校验两个 job_id 的格式和唯一性；同 uid
   知道 id 仍可访问的语义不变。
+- unixd 服务端发送总超时（B-639）：`send_line` 用单一 deadline +
+  `poll(POLLOUT)`（100ms 切片并检查 `shutting_down`）+ `send(MSG_DONTWAIT)`，
+  默认 5000ms，`LIBLIUI_UNIXD_SEND_TIMEOUT_MS` 覆盖 1–60000ms；慢客户端
+  停止读取时连接线程超时退出，不再无限阻塞在 send。测试用 2 MiB
+  `shell.run` 输出、4KiB 接收缓冲和 `/proc/<pid>/status` 线程数确认断开，
+  并验证其它连接仍可 hello。调研：
+  [POSIX SO_SNDTIMEO](https://pubs.opengroup.org/onlinepubs/9699919799.orig/functions/V2_chap02.html#9)
+  只约束单次 output operation，Linux 也按单次阻塞调用计算，因此没有用它
+  充当总超时。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

@@ -157,6 +157,14 @@ libliui_unix_client_reconnect(client);              /* 重新连接 + hello */
 `timeout_ms` 约束。`reconnect` 关闭旧连接并按客户端记录的 socket 路径重连、
 重做 `hello`；旧连接上的文件/目录句柄与 shell session 随连接断开失效。
 
+服务端响应发送也受总超时约束：`send_line` 使用单一 deadline，以
+`poll(POLLOUT)`（100ms 切片，期间检查 `shutting_down`）配合
+`send(MSG_DONTWAIT)` 分块写；客户端停止读取或写满缓冲区时在超时后关闭该
+连接，而不是让连接线程无限阻塞。默认 5000ms，可用
+`LIBLIUI_UNIXD_SEND_TIMEOUT_MS` 覆盖（1–60000ms）。这里不用
+`SO_SNDTIMEO`：POSIX/Linux 的该选项只限制单次阻塞写，不是整条响应的总
+超时。
+
 `file.open` 的 `flags` 与 `libliui_unix_file_open_flags` 相同（READ=1、
 WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`file.read`
 按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64
@@ -433,6 +441,9 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个受跟踪线�
 - 假 unixd 只完成 hello 后不读后续请求时，客户端发送 2 MiB
   `request_json`（200ms 超时）必须在 deadline 附近返回
   `PLATFORM`/`ETIMEDOUT`，不能等服务端 1.5 秒后关闭连接；
+- 客户端发送大 `shell.run` 后停止读取时，服务端在
+  `LIBLIUI_UNIXD_SEND_TIMEOUT_MS=100` 下退出该连接线程，不留下无限阻塞的
+  send；同 uid 的其它连接仍可正常 `hello`；
 - 非法 JSON、缺少 `op`、字段错误；
 - 同一用户第二个连接；
 - 服务停止和 socket 清理。

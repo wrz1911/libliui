@@ -923,6 +923,10 @@
   `getrandom` 128-bit token（`session-` + 32 位 hex），删除可预测的
   `next_session_id`；碰撞时重试，随机源失败返回
   `cannot generate session id`；同 uid 共享语义保留但不再可枚举。
+- unixd 服务端发送总超时（B-639）：`send_line` 使用单一 deadline +
+  `poll(POLLOUT)` + `send(MSG_DONTWAIT)`，默认 5000ms，
+  `LIBLIUI_UNIXD_SEND_TIMEOUT_MS` 可调 1–60000ms；慢客户端停止读取时
+  连接线程超时退出，避免永久占用连接槽位。
 - unix client 写超时（B-630）：`send_line` 使用 `client->timeout_ms`，
   以 `poll(POLLOUT)` + `send(MSG_DONTWAIT)` 限制大请求发送等待；发送阻塞
   与响应读取一样返回 `PLATFORM`/`ETIMEDOUT`；`test_unix_client` 以只回

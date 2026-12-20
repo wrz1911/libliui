@@ -63,6 +63,8 @@ constexpr std::size_t default_max_clients = 64;
 constexpr std::size_t max_clients_limit = 4096;
 constexpr std::size_t default_max_sessions = 256;
 constexpr std::size_t max_sessions_limit = 4096;
+constexpr std::uint64_t default_send_timeout_ms = 5000u;
+constexpr std::uint64_t max_send_timeout_ms = 60000u;
 
 volatile std::sig_atomic_t stop_requested = 0;
 std::atomic<bool> shutting_down{false};
@@ -71,6 +73,7 @@ std::atomic<std::size_t> live_clients{0};
 std::uint64_t session_ttl_ms = default_session_ttl_ms;
 std::size_t max_clients = default_max_clients;
 std::size_t max_sessions = default_max_sessions;
+std::uint64_t send_timeout_ms = default_send_timeout_ms;
 
 void on_signal(int) { stop_requested = 1; }
 
@@ -133,13 +136,46 @@ bool send_line(int fd, const nlohmann::json &value) {
         return false;
     }
     text.push_back('\n');
+    const auto deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(
+            static_cast<std::int64_t>(send_timeout_ms));
     std::size_t sent = 0;
     while (sent < text.size()) {
+        if (shutting_down.load()) {
+            return false;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            return false;
+        }
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - now)
+                .count();
+        pollfd writable{};
+        writable.fd = fd;
+        writable.events = POLLOUT;
+        const int ready = ::poll(
+            &writable, 1,
+            static_cast<int>(std::min<std::int64_t>(remaining, 100)));
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        if (ready == 0) {
+            continue;
+        }
+        if ((writable.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            return false;
+        }
         const ssize_t count =
             ::send(fd, text.data() + sent, text.size() - sent,
-                   MSG_NOSIGNAL);
+                   MSG_NOSIGNAL | MSG_DONTWAIT);
         if (count < 0) {
-            if (errno == EINTR) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
                 continue;
             }
             return false;
@@ -1995,6 +2031,27 @@ void configure_max_sessions() {
     max_sessions = static_cast<std::size_t>(parsed);
 }
 
+void configure_send_timeout() {
+    const char *value = std::getenv("LIBLIUI_UNIXD_SEND_TIMEOUT_MS");
+    if (value == nullptr || *value == '\0') {
+        return;
+    }
+    errno = 0;
+    char *end = nullptr;
+    const unsigned long long parsed =
+        std::strtoull(value, &end, 10);
+    if (value[0] == '-' || errno != 0 || end == value ||
+        *end != '\0' || parsed < 1 || parsed > max_send_timeout_ms) {
+        std::fprintf(
+            stderr,
+            "unixd: ignoring invalid "
+            "LIBLIUI_UNIXD_SEND_TIMEOUT_MS=%s (expected 1..%llu)\n",
+            value, static_cast<unsigned long long>(max_send_timeout_ms));
+        return;
+    }
+    send_timeout_ms = static_cast<std::uint64_t>(parsed);
+}
+
 int create_listener(const std::string &path) {
     const std::filesystem::path socket_path(path);
     const std::filesystem::path parent = socket_path.parent_path();
@@ -2115,6 +2172,7 @@ int main(int argc, char **argv) {
     configure_session_ttl();
     configure_max_clients();
     configure_max_sessions();
+    configure_send_timeout();
     install_signal_handlers();
     const int listen_fd = create_listener(socket_path);
     if (listen_fd < 0) {

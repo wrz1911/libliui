@@ -285,6 +285,8 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   读/写超时已由 `set_timeout_ms` 覆盖（B-630）；unixd 默认并发连接上限 64、session 上限 256
   （`LIBLIUI_UNIXD_MAX_CLIENTS` / `LIBLIUI_UNIXD_MAX_SESSIONS`，
   B-627/B-628）。客户端连接线程在服务退出时 shutdown+join（B-629）；
+  服务端 `send_line` 有总 deadline（B-639，默认 5s，
+  `LIBLIUI_UNIXD_SEND_TIMEOUT_MS`），慢客户端不再无限占用连接线程；
   session job_id 为随机 128-bit token（B-638），不能从序号枚举；每连接
   一线程、同 uid 获知 job_id 后仍可访问 session 仍是已知限制；
 - 公开 C ABI/头文件清单已由 `tests/core/check_llm_api_index.py` 自动生成

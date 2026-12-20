@@ -55,6 +55,18 @@ def raw_call(sock: socket.socket, request: dict) -> dict | None:
     return json.loads(line)
 
 
+def thread_count(pid: int) -> int | None:
+    try:
+        with open(f"/proc/{pid}/status", encoding="utf-8",
+                  errors="replace") as stream:
+            for line in stream:
+                if line.startswith("Threads:"):
+                    return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
 def call_stream(sock: socket.socket, request: dict) -> tuple[list[dict], dict]:
     sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
     stream = sock.makefile("r", encoding="utf-8", newline="\n")
@@ -460,6 +472,73 @@ def check_client_limit(daemon: str, directory: str) -> bool:
         return False
     finally:
         for sock in sockets:
+            try:
+                sock.close()
+            except OSError:
+                pass
+        if process is not None:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+def check_send_timeout(daemon: str, directory: str) -> bool:
+    """A client that stops reading must lose its connection after send timeout."""
+    path = os.path.join(directory, "unixd-send-timeout.sock")
+    env = os.environ.copy()
+    env["LIBLIUI_UNIXD_SEND_TIMEOUT_MS"] = "100"
+    process = None
+    sock = None
+    try:
+        process = subprocess.Popen(
+            [daemon, "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        sock = connect_with_retry(path, time.monotonic() + 5)
+        call(sock, {"op": "hello", "protocol": "libliui-unix/0.1"})
+        before = thread_count(process.pid)
+        if before is None or before < 2:
+            print(f"cannot observe unixd client thread: {before}",
+                  file=sys.stderr)
+            return False
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        sock.sendall(
+            (
+                json.dumps(
+                    {
+                        "op": "shell.run",
+                        "command": "head -c 2097152 /dev/zero",
+                        "timeout_ms": 5000,
+                    }
+                )
+                + "\n"
+            ).encode("utf-8")
+        )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            after = thread_count(process.pid)
+            if after is not None and after < before:
+                probe = connect_with_retry(path, time.monotonic() + 5)
+                call(probe, {"op": "hello",
+                             "protocol": "libliui-unix/0.1"})
+                probe.close()
+                return True
+            time.sleep(0.05)
+        print("unixd did not drop a client blocked on send",
+              file=sys.stderr)
+        return False
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"send-timeout regression failed: {error}", file=sys.stderr)
+        return False
+    finally:
+        if sock is not None:
             try:
                 sock.close()
             except OSError:
@@ -1149,6 +1228,8 @@ def main() -> int:
             ):
                 return 1
             if not check_client_limit(sys.argv[1], directory):
+                return 1
+            if not check_send_timeout(sys.argv[1], directory):
                 return 1
             if not check_session_limit(sys.argv[1], directory):
                 return 1

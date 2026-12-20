@@ -4359,3 +4359,20 @@ ctest --test-dir build -R '^unixd\.' --output-on-failure
   随机源失败时关闭 stdin/PTY 资源并返回 `cannot generate session id`；
 - 同 uid 其它连接只要知道 job_id 仍可 poll/input/signal；随机化只移除
   `session-N` 的序号可枚举性，不改变协议字段或 LAP/ABI。
+
+
+## 206. unixd 服务端发送总超时（B-639，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.' --output-on-failure
+```
+
+- `unixd.protocol` 以 `LIBLIUI_UNIXD_SEND_TIMEOUT_MS=100` 启动服务，客户端
+  发 2 MiB 输出的 `shell.run` 后停止读取（4KiB `SO_RCVBUF`）；
+- 通过 `/proc/<pid>/status` 的线程数确认阻塞的连接线程在 5 秒内退出，随后
+  另开连接完成 `hello`；
+- 实现用单一 deadline + `poll(POLLOUT)` + `send(MSG_DONTWAIT)`，默认
+  5000ms，`LIBLIUI_UNIXD_SEND_TIMEOUT_MS` 可设置 1–60000ms；超时或服务
+  退出时 `send_line` 返回 false，连接关闭；
+- 选用显式 deadline 而不是 `SO_SNDTIMEO`：后者只约束单次阻塞写，不能
+  约束整段响应的总耗时。
