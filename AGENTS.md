@@ -360,6 +360,10 @@
   回调负责画已有 button/card 等；无回调返回 `UNSUPPORTED`，不静默丢弃；
   `core.xun` 覆盖布局、名称校验，`core.xun_draw` 覆盖回调委托与未处理拒绝。
   仍无叶子注册表/JSON 面。
+- 巽为风 overlay 容器（B-657）：新增 `Kind::overlay`，子节点共享内容区并从
+  内容原点叠放；宽高在 Hug 时取子节点最大值，Fixed/Fill 按既有约束；当前
+  无 per-child 对齐/偏移。`core.xun` 覆盖两个子节点共享原点和 Fill 宽度；
+  catalog kinds 5、limitations 加 `no_overlay_alignment`。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

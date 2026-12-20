@@ -136,10 +136,10 @@ int main() {
     }
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
-                   listed.kinds.size() == 4 && listed.roles.size() == 7 &&
+                   listed.kinds.size() == 5 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 17 &&
                    listed.features.size() == 13 &&
-                   listed.limitations.size() == 6 &&
+                   listed.limitations.size() == 7 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -459,6 +459,49 @@ int main() {
                    has_code(*unnamed_plan,
                             DiagnosticCode::custom_leaf_missing_name),
                "custom leaf validates its name")) {
+        return 1;
+    }
+
+    Scene overlay_scene;
+    overlay_scene.root.id = "overlay-root";
+    overlay_scene.root.kind = Kind::column;
+    overlay_scene.root.layout.width = SizeSpec::fixed(Length::px(200.0f));
+    overlay_scene.root.layout.height = SizeSpec::hug();
+    Node overlay;
+    overlay.id = "stack";
+    overlay.kind = Kind::overlay;
+    overlay.layout.width = SizeSpec::fill();
+    overlay.layout.height = SizeSpec::hug();
+    Node overlay_base;
+    overlay_base.id = "base";
+    overlay_base.kind = Kind::text;
+    overlay_base.role = Role::body;
+    overlay_base.layout.width = SizeSpec::fill();
+    overlay_base.layout.height = SizeSpec::hug();
+    overlay_base.text = "base";
+    Node overlay_top;
+    overlay_top.id = "top";
+    overlay_top.kind = Kind::text;
+    overlay_top.role = Role::caption;
+    overlay_top.layout.width = SizeSpec::fill();
+    overlay_top.layout.height = SizeSpec::hug();
+    overlay_top.text = "top";
+    overlay.children.push_back(overlay_base);
+    overlay.children.push_back(overlay_top);
+    overlay_scene.root.children.push_back(overlay);
+    const auto overlay_plan =
+        engine->solve(*theme, overlay_scene, Viewport{200.0f, 200.0f});
+    if (!check(overlay_plan.has_value() &&
+                   overlay_plan->root.children.size() == 1 &&
+                   overlay_plan->root.children[0].children.size() == 2,
+               "solve overlay") ||
+        !check(near(overlay_plan->root.children[0].children[0].box.x, 0.0f) &&
+                   near(overlay_plan->root.children[0].children[0].box.y, 0.0f) &&
+                   near(overlay_plan->root.children[0].children[1].box.x, 0.0f) &&
+                   near(overlay_plan->root.children[0].children[1].box.y, 0.0f) &&
+                   near(overlay_plan->root.children[0].children[0].box.width,
+                        200.0f),
+               "overlay children share the content origin")) {
         return 1;
     }
 

@@ -154,6 +154,7 @@ enum class Kind : std::uint8_t {
     column,
     text,
     custom,
+    overlay,
 };
 
 enum class Role : std::uint8_t {
@@ -420,11 +421,12 @@ find_node(const SolvedNode &node, std::string_view id) noexcept {
     return nullptr;
 }
 
-inline constexpr std::array<KindInfo, 4> kind_infos{{
+inline constexpr std::array<KindInfo, 5> kind_infos{{
     {Kind::row, "row"},
     {Kind::column, "column"},
     {Kind::text, "text"},
     {Kind::custom, "custom"},
+    {Kind::overlay, "overlay"},
 }};
 
 inline constexpr std::array<RoleInfo, 7> role_infos{{
@@ -488,13 +490,14 @@ inline constexpr std::array<std::string_view, 13> feature_infos{{
     "custom_leaf_callback",
 }};
 
-inline constexpr std::array<std::string_view, 6> limitation_infos{{
+inline constexpr std::array<std::string_view, 7> limitation_infos{{
     "no_role_state_registry",
     "no_json_tool_surface",
-    "no_grid_overlay_scroll_image",
+    "no_grid_scroll_image",
     "no_clipping_radius_or_ellipsis",
     "no_incremental_layout",
     "no_custom_leaf_registry",
+    "no_overlay_alignment",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {
@@ -1190,6 +1193,23 @@ inline Measure measure_container(
                                content_max_height,
                                "row children exceed available height",
                                diagnostics);
+    } else if (node.kind == Kind::overlay) {
+        const float required_width = max_child_width(measured);
+        const float required_height = max_child_height(measured);
+        if (!width.exact) {
+            measured.width = required_width + pad_x;
+        }
+        if (!height.exact) {
+            measured.height = required_height + pad_y;
+        }
+        check_content_overflow(node, Severity::warning, required_width,
+                               content_max_width,
+                               "overlay children exceed available width",
+                               diagnostics);
+        check_content_overflow(node, Severity::warning, required_height,
+                               content_max_height,
+                               "overlay children exceed available height",
+                               diagnostics);
     } else {
         const float required_width = max_child_width(measured);
         if (!width.exact) {
@@ -1256,6 +1276,9 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
             child_box = Box{cursor_x, out.content.y, child.width,
                             child.height};
             cursor_x += child.width + measured.gap;
+        } else if (node.kind == Kind::overlay) {
+            child_box = Box{out.content.x, out.content.y, child.width,
+                            child.height};
         } else {
             child_box = Box{out.content.x, cursor_y, child.width,
                             child.height};

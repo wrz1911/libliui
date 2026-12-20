@@ -717,6 +717,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-654 | 巽为风命名与隐形原则：设计文档明确“风无处不在、通常不可见、木生火、火借风势”；后续不得因功能扩展把它变成可见框架、常驻服务、第二协议或第二真源；`draw_plan` 只作为按需薄适配器 | 用户解释命名意图：Headless、平时不可见、纯给 LLM 方便求解；这约束了后续架构边界，防止把求解器做成新的 UI 运行时或品牌化层；不改变现有 ABI/World/LAP |
 | B-655 | 巽为风真实窗口示例：新增 `examples/xun-card/main.cpp` / `libliui_xun_card_demo`，frame 内 solve 并用 `draw_plan` 画标题、正文、两列 Fill caption；在 Wayland 会话用 spectacle 截屏验证 | 目标要求接入真实 UI；内部 Painter 测试只证明 API 可调用，真实 Window 才能证明 Engine + public Canvas 的组合；示例是调用方，不是新运行时/新协议，也不改变引擎默认隐形与 headless 性质 |
 | B-656 | 巽为风 custom leaf：新增 `Kind::custom`、`Node::leaf`、`LeafDrawFn` 与 `draw_plan(..., leaf_draw)` 回调；custom 叶子用显式 Fixed/Fill 尺寸，缺少回调返回 `UNSUPPORTED`；新增名称/子节点/尺寸诊断 | 目标要求“融入任何缝隙”；已有 button/card/控件不应被重写成 Xun 节点树，由调用方回调在既有形态里绘制；仍保持 Scene 为值、引擎不持有注册表/运行时，缺少绘制处理时明确失败而非静默 |
+| B-657 | 巽为风 overlay 容器：新增 `Kind::overlay`，子节点共享同一内容区并以内容原点叠放；Hug 取子节点最大值，Fixed/Fill 沿用约束；当前不做 per-child 对齐/偏移 | 布局组合仍缺“叠层”基础元素；overlay 是页面徽标/覆盖层的共同需求，也适用于将来 custom 叶子叠加；先做最小语义而不是引入定位/Z 轴系统；不改变 C ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 

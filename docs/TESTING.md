@@ -4578,7 +4578,7 @@ cmake --build build --target libliui_xun_test -j 4
 ctest --test-dir build -R '^core\.xun$' --output-on-failure
 ```
 
-- `catalog()` 返回当前 kind（4）、role（7）、size mode（3）、诊断编码
+- `catalog()` 返回当前 kind（5）、role（7）、size mode（3）、诊断编码
   （17）、features 和 limitations；
 - `inspect(plan, id)` 返回节点副本、revision 与该节点诊断；未知 id 返回空；
 - `validate(plan, min_contrast=4.5f)` 复制布局诊断并追加 sRGB 文本对比度
@@ -4648,3 +4648,17 @@ ctest --test-dir build -R '^core\.xun(_draw)?$' --output-on-failure
   交给回调；没有回调时返回 `LIBLIUI_RESULT_UNSUPPORTED`；
 - `core.xun` 覆盖 custom 布局/名称校验；`core.xun_draw` 覆盖回调委托与
   缺少处理时的拒绝；不新增注册表/协议。
+
+
+## 223. 巽为风 overlay 容器（B-657，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `Kind::overlay` 子节点共享同一内容区并从内容原点叠放；
+- Hug 时 overlay 宽高取子节点最大值；Fixed/Fill 按既有约束；
+- `core.xun` 覆盖两个子节点 `box.x/y` 相同且 Fill 宽度 200；
+- 当前不做 per-child 对齐/偏移，catalog limitation 记录
+  `no_overlay_alignment`。
