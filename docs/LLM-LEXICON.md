@@ -111,10 +111,10 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 叠放子节点 | `Kind::overlay` | 子节点共享内容区并从内容原点开始；当前无 per-child 对齐/偏移 |
 | 网格排列 | `Kind::grid` + `Layout::columns` | 固定列数、`gap` 行列间距；宽度 Fixed/Fill 等分；子高度 Fill 暂不支持 |
 | 显式状态样式 | `Node::state` + `Node::state_style` | 单一逻辑状态；hover/pressed/focused/selected/disabled/loading/invalid；没有 `:hover`/绑定/注册表 |
-| 给 LLM 的 JSON 投影 | `xun_json.hpp`：`scene_from_json` / `scene_to_json` / `plan_to_json` / `catalog_to_json` | 无第三方依赖；未知字段严格报错；暂无统一命令分发器 |
+| 给 LLM 的 JSON 投影 | `xun_json.hpp`：`scene_from_json` / `plan_to_json` / `run_tool` | 无第三方依赖；未知字段严格报错；`run_tool` 分发 catalog/solve/inspect/validate/patch/diff |
 | 分配剩余空间 | `xun::SizeSpec::fill(weight)` | `row` 宽度 / `column` 高度；父轴必须有界 |
 
-当前是 Phase 1 prototype：未实现应用自定义 role 注册、JSON 命令分发、
+当前是 Phase 1 prototype：未实现应用自定义 role 注册、measure/hit 工具、
 裁剪策略、scroll/image 节点、overlay 对齐和 grid 行拉伸。
 
 ## 5. 单位、空间与生命周期

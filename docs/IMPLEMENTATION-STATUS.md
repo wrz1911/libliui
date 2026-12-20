@@ -25,7 +25,7 @@
   Fixed/weighted Fill（grid 子高度 Fill 暂不支持）、headless 文本测量与
   行盒、Role/Theme + 显式 State/StateStyle、Catalog/inspect/validate、
   不可变 patch、Plan diff、draw_plan 及 custom leaf 回调；可选 JSON 投影
-  在 `xun_json.hpp`（无外部依赖，当前无统一命令分发器）。真实窗口示例
+  及 `run_tool` 分发在 `xun_json.hpp`（无外部依赖）。真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未实现 app role registry、scroll/image、
   clipping/radius/ellipsis、增量布局。不改变现有 ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、

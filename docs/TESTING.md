@@ -4707,4 +4707,21 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
   `validation_to_json` 提供机器表示；
 - `core.xun_json` 覆盖 JSON Scene 解析、state_style 求值、Scene 输出/
   round-trip、Catalog/Plan/Validation 输出与错误路径；
-- 尚无统一 `xun.*` JSON 命令分发器；公开头计数 230。
+- B-661 随后加入 `run_tool` 分发器；公开头计数 230。
+
+
+## 227. 巽为风 JSON 工具分发（B-661，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- `run_tool(engine, theme, request_json)` 支持 `xun.catalog`、`xun.solve`、
+  `xun.inspect`、`xun.validate`、`xun.patch`、`xun.diff`；
+- 请求/响应都是 JSON；成功为 `ok/result`，失败为
+  `ok/error{offset,path,message}`；
+- `xun.patch.ops` 支持 set_text/set_role/set_size/set_padding/set_gap/
+  set_style/set_state/insert_child/remove_node；
+- `core.xun_json` 覆盖六种工具调用、patch 文本更新、diff 文本变化和未知工具
+  错误；无网络/进程/协议。

@@ -2,7 +2,8 @@
 
 > 可选头文件：[xun_json.hpp](../include/libliui/xun_json.hpp)。无第三方
 > 依赖、无新进程、无新协议；它只是同一份 Scene/Plan/Catalog 值的 JSON
-> 机器表示。尚未提供统一的 `xun.*` JSON 命令分发器。
+> 机器表示。统一 `xun.*` 命令分发器是头文件中的纯函数 `run_tool`，
+> 不是网络协议、进程或 LAP 方法。
 
 ## API
 
@@ -16,6 +17,9 @@ std::string scene_to_json(const Scene& scene);
 std::string catalog_to_json(const Catalog& catalog);
 std::string plan_to_json(const Plan& plan);
 std::string validation_to_json(const Validation& validation);
+
+std::string run_tool(const Engine& engine, const ui::Theme& theme,
+                     std::string_view request_json);
 
 }
 ```
@@ -81,3 +85,27 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 JSON 输出是紧凑 JSON；字段顺序由 `std::map` 保证确定。它不持有 World 或
 窗口状态，也不带 LAP 方法；若要在运行时提供给 agent，仍由应用通过自己的
 command/投影暴露。
+
+## `run_tool` 工具分发
+
+请求和响应都是 JSON；成功为 `{"ok":true,"result":...}`，失败为
+`{"ok":false,"error":{"offset":...,"path":"...","message":"..."}}`。
+
+支持：
+
+- `{"tool":"xun.catalog"}` → catalog；
+- `{"tool":"xun.solve","scene":...,"viewport":...}` → Plan；
+- `{"tool":"xun.inspect","scene":...,"viewport":...,"id":...}` → 单节点 +
+  诊断；
+- `{"tool":"xun.validate","scene":...,"viewport":...,"min_contrast":4.5}`
+  → 校验结果；
+- `{"tool":"xun.patch","scene":...,"expected_revision":...,"ops":[...]}`
+  → 新 Scene；
+- `{"tool":"xun.diff","before":...,"after":...,"viewport":...}` → PlanDiff；
+
+`xun.patch` 的 `ops` 使用 `op` 字段：
+`set_text`、`set_role`、`set_size`、`set_padding`、`set_gap`、`set_style`、
+`set_state`、`insert_child`、`remove_node`。它只操作值，不触达 World；
+主题由宿主传入 `run_tool`，不由请求字符串擅自创建主题资源。
+
+工具面仍是原型：没有 `measure`/`hit` 工具，也没有网络服务或自动 LAP 暴露。

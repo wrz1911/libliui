@@ -104,6 +104,85 @@ int main() {
         return 1;
     }
 
+    const std::string scene_json(text);
+    const std::string viewport_json =
+        R"({"width":360,"height":480})";
+    const std::string catalog_response = libliui::xun::json::run_tool(
+        *engine, *theme, R"({"tool":"xun.catalog"})");
+    if (!check(catalog_response.find("\"ok\":true") != std::string::npos &&
+                   catalog_response.find("\"schema_version\"") !=
+                       std::string::npos,
+               "xun.catalog JSON tool")) {
+        return 1;
+    }
+    const std::string solve_request =
+        R"({"tool":"xun.solve","scene":)" + scene_json +
+        R"(,"viewport":)" + viewport_json + "}";
+    const std::string solve_response =
+        libliui::xun::json::run_tool(*engine, *theme, solve_request);
+    if (!check(solve_response.find("\"ok\":true") != std::string::npos &&
+                   solve_response.find("\"diagnostics\"") !=
+                       std::string::npos,
+               "xun.solve JSON tool")) {
+        return 1;
+    }
+    const std::string validate_request =
+        R"({"tool":"xun.validate","scene":)" + scene_json +
+        R"(,"viewport":)" + viewport_json + "}";
+    const std::string validate_response =
+        libliui::xun::json::run_tool(*engine, *theme, validate_request);
+    if (!check(validate_response.find("\"ok\":true") != std::string::npos &&
+                   validate_response.find("\"diagnostics\"") !=
+                       std::string::npos,
+               "xun.validate JSON tool")) {
+        return 1;
+    }
+    const std::string inspect_request =
+        R"({"tool":"xun.inspect","scene":)" + scene_json +
+        R"(,"viewport":)" + viewport_json + R"(,"id":"title"})";
+    const std::string inspect_response =
+        libliui::xun::json::run_tool(*engine, *theme, inspect_request);
+    if (!check(inspect_response.find("\"ok\":true") != std::string::npos &&
+                   inspect_response.find("\"id\":\"title\"") !=
+                       std::string::npos,
+               "xun.inspect JSON tool")) {
+        return 1;
+    }
+    const std::string patch_request =
+        R"({"tool":"xun.patch","scene":)" + scene_json +
+        R"(,"expected_revision":3,"ops":[{"op":"set_text","id":"title","text":"Patched"}]})";
+    const std::string patch_response =
+        libliui::xun::json::run_tool(*engine, *theme, patch_request);
+    if (!check(patch_response.find("\"ok\":true") != std::string::npos &&
+                   patch_response.find("\"text\":\"Patched\"") !=
+                       std::string::npos &&
+                   patch_response.find("\"revision\":4") !=
+                       std::string::npos,
+               "xun.patch JSON tool")) {
+        return 1;
+    }
+    Scene after_scene = *parsed_json;
+    after_scene.root.children[0].text = "After";
+    const std::string diff_request =
+        R"({"tool":"xun.diff","before":)" + scene_json +
+        R"(,"after":)" +
+        libliui::xun::json::scene_to_json(after_scene) +
+        R"(,"viewport":)" + viewport_json + "}";
+    const std::string diff_response =
+        libliui::xun::json::run_tool(*engine, *theme, diff_request);
+    if (!check(diff_response.find("\"ok\":true") != std::string::npos &&
+                   diff_response.find("\"text_changed\":true") !=
+                       std::string::npos,
+               "xun.diff JSON tool")) {
+        return 1;
+    }
+    const std::string unknown_tool = libliui::xun::json::run_tool(
+        *engine, *theme, R"({"tool":"xun.unknown"})");
+    if (!check(unknown_tool.find("\"ok\":false") != std::string::npos,
+               "JSON tools reject unknown tool")) {
+        return 1;
+    }
+
     const auto bad = libliui::xun::json::scene_from_json("{");
     const auto unknown_kind = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"x","kind":"bogus"}})");

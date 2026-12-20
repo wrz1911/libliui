@@ -716,7 +716,7 @@ xun.catalog
   之后按其对应字段合并，无 `:hover`、绑定或全局状态注册表；
 - 可选 JSON 投影 [xun_json.hpp](../include/libliui/xun_json.hpp)：无外部依赖
   解析 Scene、输出 Catalog/Plan/Validation JSON；未知字段/枚举严格报错；
-  暂无统一 `xun.*` 命令分发器；
+  `run_tool` 提供 catalog/solve/inspect/validate/patch/diff 命令；
 - `draw_plan(canvas, plan)` 薄适配器：只调用公开 Canvas 的矩形填充、描边和
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
 - 可选真实窗口示例 `examples/xun-card/main.cpp`（target
@@ -724,7 +724,7 @@ xun.catalog
   引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 
-**尚未实现**：应用自定义 role 注册、JSON 命令分发/patch JSON、裁剪/圆角策略、
+**尚未实现**：应用自定义 role 注册、measure/hit 工具、裁剪/圆角策略、
 scroll/image 节点、overlay 对齐、grid 高度 Fill/行拉伸、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 

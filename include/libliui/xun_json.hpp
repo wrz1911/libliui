@@ -1548,6 +1548,503 @@ inline Value catalog_value(const Catalog &catalog) {
          {"limitations", Value(std::move(limitations))}});
 }
 
+inline Value inspection_value(const NodeInspection &inspection) {
+    return make_object(
+        {{"revision", Value(static_cast<double>(inspection.revision))},
+         {"node", solved_node_value(inspection.node)},
+         {"diagnostics", diagnostics_value(inspection.diagnostics)}});
+}
+
+inline Value node_delta_value(const NodeDelta &delta) {
+    Object object;
+    object.emplace("id", Value(delta.id));
+    if (delta.added) {
+        object.emplace("added", Value(true));
+    }
+    if (delta.removed) {
+        object.emplace("removed", Value(true));
+    }
+    if (delta.kind_changed) {
+        object.emplace("kind_changed", Value(true));
+    }
+    if (delta.box_changed) {
+        object.emplace("box_changed", Value(true));
+    }
+    if (delta.style_changed) {
+        object.emplace("style_changed", Value(true));
+    }
+    if (delta.text_changed) {
+        object.emplace("text_changed", Value(true));
+    }
+    if (delta.before_box) {
+        object.emplace("before_box", box_value(*delta.before_box));
+    }
+    if (delta.after_box) {
+        object.emplace("after_box", box_value(*delta.after_box));
+    }
+    return Value(std::move(object));
+}
+
+inline Value plan_diff_value(const PlanDiff &diff) {
+    Array nodes;
+    nodes.reserve(diff.nodes.size());
+    for (const NodeDelta &delta : diff.nodes) {
+        nodes.push_back(node_delta_value(delta));
+    }
+    return make_object(
+        {{"before_revision", Value(static_cast<double>(diff.before_revision))},
+         {"after_revision", Value(static_cast<double>(diff.after_revision))},
+         {"nodes", Value(std::move(nodes))},
+         {"added_diagnostics", diagnostics_value(diff.added_diagnostics)},
+         {"removed_diagnostics", diagnostics_value(diff.removed_diagnostics)}});
+}
+
+inline bool parse_patch_ops(const Value &value, std::string_view path,
+                            std::vector<PatchOp> &out, Error &error) {
+    const Array *array = nullptr;
+    if (!as_array(value, path, array, error)) {
+        return false;
+    }
+    for (std::size_t index = 0; index < array->size(); ++index) {
+        const std::string item_path =
+            std::string(path) + "." + std::to_string(index);
+        const Object *object = nullptr;
+        if (!as_object((*array)[index], item_path, object, error)) {
+            return false;
+        }
+        const Value *op_value = member(*object, "op");
+        if (op_value == nullptr) {
+            return fail(error, item_path, "patch operation needs op");
+        }
+        std::string op;
+        if (!as_string(*op_value, field_path(item_path, "op"), op, error)) {
+            return false;
+        }
+        auto require_string = [&](std::string_view key,
+                                  std::string &out) -> bool {
+            const Value *field = member(*object, key);
+            if (field == nullptr) {
+                return fail(error, field_path(item_path, key),
+                            "missing required field");
+            }
+            return as_string(*field, field_path(item_path, key), out,
+                             error);
+        };
+        if (op == "set_text") {
+            if (!reject_unknown(*object, {"op", "id", "text"}, item_path,
+                                error)) {
+                return false;
+            }
+            std::string id;
+            std::string text;
+            if (!require_string("id", id) ||
+                !require_string("text", text)) {
+                return false;
+            }
+            out.emplace_back(SetText{std::move(id), std::move(text)});
+        } else if (op == "set_role") {
+            if (!reject_unknown(*object, {"op", "id", "role"}, item_path,
+                                error)) {
+                return false;
+            }
+            std::string id;
+            std::string role_text;
+            if (!require_string("id", id) ||
+                !require_string("role", role_text)) {
+                return false;
+            }
+            Role role = Role::plain;
+            if (!role_from_name(role_text, role)) {
+                return fail(error, field_path(item_path, "role"),
+                            "unknown role");
+            }
+            out.emplace_back(SetRole{std::move(id), role});
+        } else if (op == "set_size") {
+            if (!reject_unknown(*object, {"op", "id", "width", "height"},
+                                item_path, error)) {
+                return false;
+            }
+            std::string id;
+            if (!require_string("id", id)) {
+                return false;
+            }
+            const Value *width_value = member(*object, "width");
+            const Value *height_value = member(*object, "height");
+            if (width_value == nullptr || height_value == nullptr) {
+                return fail(error, item_path,
+                            "set_size needs width and height");
+            }
+            SizeSpec width;
+            SizeSpec height;
+            if (!parse_size_spec(*width_value,
+                                 field_path(item_path, "width"), width,
+                                 error) ||
+                !parse_size_spec(*height_value,
+                                 field_path(item_path, "height"), height,
+                                 error)) {
+                return false;
+            }
+            out.emplace_back(SetSize{std::move(id), width, height});
+        } else if (op == "set_padding") {
+            if (!reject_unknown(*object, {"op", "id", "padding"},
+                                item_path, error)) {
+                return false;
+            }
+            std::string id;
+            Insets padding;
+            const Value *padding_value = member(*object, "padding");
+            if (!require_string("id", id) || padding_value == nullptr) {
+                return fail(error, item_path,
+                            "set_padding needs padding");
+            }
+            if (!parse_padding(*padding_value,
+                               field_path(item_path, "padding"), padding,
+                               error)) {
+                return false;
+            }
+            out.emplace_back(SetPadding{std::move(id), padding});
+        } else if (op == "set_gap") {
+            if (!reject_unknown(*object, {"op", "id", "gap"}, item_path,
+                                error)) {
+                return false;
+            }
+            std::string id;
+            Length gap;
+            const Value *gap_value = member(*object, "gap");
+            if (!require_string("id", id) || gap_value == nullptr) {
+                return fail(error, item_path, "set_gap needs gap");
+            }
+            if (!parse_length(*gap_value,
+                              field_path(item_path, "gap"), gap, error)) {
+                return false;
+            }
+            out.emplace_back(SetGap{std::move(id), gap});
+        } else if (op == "set_style") {
+            if (!reject_unknown(*object, {"op", "id", "style"}, item_path,
+                                error)) {
+                return false;
+            }
+            std::string id;
+            Style style;
+            const Value *style_value = member(*object, "style");
+            if (!require_string("id", id) || style_value == nullptr) {
+                return fail(error, item_path, "set_style needs style");
+            }
+            if (!parse_style(*style_value,
+                             field_path(item_path, "style"), style, error)) {
+                return false;
+            }
+            out.emplace_back(SetStyle{std::move(id), style});
+        } else if (op == "set_state") {
+            if (!reject_unknown(*object, {"op", "id", "state"}, item_path,
+                                error)) {
+                return false;
+            }
+            std::string id;
+            std::string state_text;
+            if (!require_string("id", id) ||
+                !require_string("state", state_text)) {
+                return false;
+            }
+            State state = State::none;
+            if (!state_from_name(state_text, state)) {
+                return fail(error, field_path(item_path, "state"),
+                            "unknown state");
+            }
+            out.emplace_back(SetState{std::move(id), state});
+        } else if (op == "insert_child") {
+            if (!reject_unknown(
+                    *object, {"op", "parent", "index", "node"}, item_path,
+                    error)) {
+                return false;
+            }
+            std::string parent;
+            if (!require_string("parent", parent)) {
+                return false;
+            }
+            double number = 0.0;
+            const Value *index_value = member(*object, "index");
+            const Value *node_value = member(*object, "node");
+            if (index_value == nullptr || node_value == nullptr) {
+                return fail(error, item_path,
+                            "insert_child needs index and node");
+            }
+            if (!as_number(*index_value,
+                           field_path(item_path, "index"), number, error)) {
+                return false;
+            }
+            if (!std::isfinite(number) || number < 0.0 ||
+                std::floor(number) != number ||
+                number > static_cast<double>(
+                             std::numeric_limits<std::size_t>::max())) {
+                return fail(error, field_path(item_path, "index"),
+                            "index must be a non-negative integer");
+            }
+            Node node;
+            const std::string node_path = field_path(item_path, "node");
+            if (!parse_node(*node_value, node_path, node,
+                            error)) {
+                return false;
+            }
+            out.emplace_back(InsertChild{
+                std::move(parent),
+                static_cast<std::size_t>(number),
+                std::move(node),
+            });
+        } else if (op == "remove_node") {
+            if (!reject_unknown(*object, {"op", "id"}, item_path,
+                                error)) {
+                return false;
+            }
+            std::string id;
+            if (!require_string("id", id)) {
+                return false;
+            }
+            out.emplace_back(RemoveNode{std::move(id)});
+        } else {
+            return fail(error, field_path(item_path, "op"),
+                        "unknown patch operation");
+        }
+    }
+    return true;
+}
+
+inline bool parse_viewport(const Value &value, std::string_view path,
+                           Viewport &out, Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error)) {
+        return false;
+    }
+    if (!reject_unknown(*object, {"width", "height"}, path, error)) {
+        return false;
+    }
+    const Value *width = member(*object, "width");
+    const Value *height = member(*object, "height");
+    if (width == nullptr || height == nullptr) {
+        return fail(error, std::string(path),
+                    "viewport needs width and height");
+    }
+    double width_number = 0.0;
+    double height_number = 0.0;
+    if (!as_number(*width, field_path(path, "width"), width_number, error) ||
+        !as_number(*height, field_path(path, "height"), height_number,
+                   error)) {
+        return false;
+    }
+    if (!std::isfinite(width_number) || !std::isfinite(height_number) ||
+        width_number <= 0.0 || height_number <= 0.0) {
+        return fail(error, std::string(path),
+                    "viewport dimensions must be finite and positive");
+    }
+    out.width = static_cast<float>(width_number);
+    out.height = static_cast<float>(height_number);
+    return true;
+}
+
+inline bool parse_optional_revision(const Object &object,
+                                    std::string_view path,
+                                    std::optional<std::uint64_t> &out,
+                                    Error &error) {
+    const Value *field = member(object, "expected_revision");
+    if (field == nullptr) {
+        return true;
+    }
+    double number = 0.0;
+    if (!as_number(*field, field_path(path, "expected_revision"), number,
+                   error)) {
+        return false;
+    }
+    if (!std::isfinite(number) || number < 0.0 ||
+        std::floor(number) != number ||
+        number > static_cast<double>(
+                     std::numeric_limits<std::uint64_t>::max())) {
+        return fail(error, field_path(path, "expected_revision"),
+                    "expected_revision must be a non-negative integer");
+    }
+    out = static_cast<std::uint64_t>(number);
+    return true;
+}
+
+inline std::expected<Value, Error>
+execute_tool(const Engine &engine, const ui::Theme &theme,
+             const Value &request_value) {
+    Error error;
+    const Object *request = nullptr;
+    if (!as_object(request_value, "request", request, error)) {
+        return std::unexpected(error);
+    }
+    const Value *tool_value = member(*request, "tool");
+    if (tool_value == nullptr) {
+        return std::unexpected(
+            Error{0, "request.tool", "request needs tool"});
+    }
+    std::string tool;
+    if (!as_string(*tool_value, "request.tool", tool, error)) {
+        return std::unexpected(error);
+    }
+    if (tool == "xun.catalog") {
+        if (!reject_unknown(*request, {"tool"}, "request", error)) {
+            return std::unexpected(error);
+        }
+        return catalog_value(catalog());
+    }
+    if (tool == "xun.solve" || tool == "xun.inspect" ||
+        tool == "xun.validate") {
+        std::initializer_list<std::string_view> allowed =
+            tool == "xun.solve"
+                ? std::initializer_list<std::string_view>{"tool", "scene",
+                                                          "viewport"}
+                : std::initializer_list<std::string_view>{
+                      "tool", "scene", "viewport", "id", "min_contrast"};
+        if (!reject_unknown(*request, allowed, "request", error)) {
+            return std::unexpected(error);
+        }
+        const Value *scene_field = member(*request, "scene");
+        const Value *viewport_value = member(*request, "viewport");
+        if (scene_field == nullptr || viewport_value == nullptr) {
+            return std::unexpected(
+                Error{0, "request", "request needs scene and viewport"});
+        }
+        Scene scene;
+        Viewport viewport;
+        if (!parse_scene(*scene_field, scene, error) ||
+            !parse_viewport(*viewport_value, "request.viewport", viewport,
+                            error)) {
+            return std::unexpected(error);
+        }
+        const auto plan = engine.solve(theme, scene, viewport);
+        if (!plan) {
+            return std::unexpected(Error{
+                0, "engine", std::string(plan.error().message)});
+        }
+        if (tool == "xun.solve") {
+            return plan_value(*plan);
+        }
+        if (tool == "xun.inspect") {
+            const Value *id_value = member(*request, "id");
+            if (id_value == nullptr) {
+                return std::unexpected(
+                    Error{0, "request.id", "inspect needs id"});
+            }
+            std::string id;
+            if (!as_string(*id_value, "request.id", id, error)) {
+                return std::unexpected(error);
+            }
+            const auto inspection = inspect(*plan, id);
+            if (!inspection) {
+                return std::unexpected(
+                    Error{0, "request.id", "node id not found"});
+            }
+            return inspection_value(*inspection);
+        }
+        double min_contrast = 4.5;
+        if (const Value *field = member(*request, "min_contrast")) {
+            if (!as_number(*field, "request.min_contrast", min_contrast,
+                           error)) {
+                return std::unexpected(error);
+            }
+        }
+        if (!std::isfinite(min_contrast) || min_contrast < 0.0) {
+            return std::unexpected(
+                Error{0, "request.min_contrast",
+                      "min_contrast must be finite and non-negative"});
+        }
+        return validation_value(
+            validate(*plan, static_cast<float>(min_contrast)));
+    }
+    if (tool == "xun.patch") {
+        if (!reject_unknown(*request,
+                            {"tool", "scene", "expected_revision", "ops"},
+                            "request", error)) {
+            return std::unexpected(error);
+        }
+        const Value *scene_field = member(*request, "scene");
+        const Value *ops_value = member(*request, "ops");
+        if (scene_field == nullptr || ops_value == nullptr) {
+            return std::unexpected(
+                Error{0, "request", "patch needs scene and ops"});
+        }
+        Scene scene;
+        if (!parse_scene(*scene_field, scene, error)) {
+            return std::unexpected(error);
+        }
+        std::vector<PatchOp> operations;
+        if (!parse_patch_ops(*ops_value, "request.ops", operations,
+                             error)) {
+            return std::unexpected(error);
+        }
+        std::optional<std::uint64_t> expected_revision;
+        if (!parse_optional_revision(*request, "request",
+                                     expected_revision, error)) {
+            return std::unexpected(error);
+        }
+        const auto patched = patch(scene, operations, expected_revision);
+        if (!patched) {
+            return std::unexpected(Error{
+                0,
+                patched.error().node.empty()
+                    ? "patch"
+                    : "patch." + patched.error().node,
+                patched.error().message});
+        }
+        return scene_value(*patched);
+    }
+    if (tool == "xun.diff") {
+        if (!reject_unknown(
+                *request, {"tool", "before", "after", "viewport"},
+                "request", error)) {
+            return std::unexpected(error);
+        }
+        const Value *before_value = member(*request, "before");
+        const Value *after_value = member(*request, "after");
+        const Value *viewport_value = member(*request, "viewport");
+        if (before_value == nullptr || after_value == nullptr ||
+            viewport_value == nullptr) {
+            return std::unexpected(
+                Error{0, "request",
+                      "diff needs before, after and viewport"});
+        }
+        Scene before_scene;
+        Scene after_scene;
+        Viewport viewport;
+        if (!parse_scene(*before_value, before_scene, error) ||
+            !parse_scene(*after_value, after_scene, error) ||
+            !parse_viewport(*viewport_value, "request.viewport", viewport,
+                            error)) {
+            return std::unexpected(error);
+        }
+        const auto before_plan =
+            engine.solve(theme, before_scene, viewport);
+        const auto after_plan = engine.solve(theme, after_scene, viewport);
+        if (!before_plan) {
+            return std::unexpected(Error{
+                0, "request.before",
+                std::string(before_plan.error().message)});
+        }
+        if (!after_plan) {
+            return std::unexpected(Error{
+                0, "request.after",
+                std::string(after_plan.error().message)});
+        }
+        return plan_diff_value(diff(*before_plan, *after_plan));
+    }
+    return std::unexpected(
+        Error{0, "request.tool", "unknown tool"});
+}
+
+inline Value error_response(const Error &error) {
+    return make_object(
+        {{"ok", Value(false)},
+         {"error", make_object(
+                       {{"offset", Value(static_cast<double>(error.offset))},
+                        {"path", Value(error.path)},
+                        {"message", Value(error.message)}})}});
+}
+
+inline Value ok_response(const Value &result) {
+    return make_object({{"ok", Value(true)}, {"result", result}});
+}
+
 } // namespace detail
 
 [[nodiscard]] inline std::expected<Scene, Error>
@@ -1586,6 +2083,37 @@ inline std::string plan_to_json(const Plan &plan) {
 inline std::string validation_to_json(const Validation &validation) {
     std::string output;
     detail::write_value(detail::validation_value(validation), output);
+    return output;
+}
+
+inline std::string inspection_to_json(const NodeInspection &inspection) {
+    std::string output;
+    detail::write_value(detail::inspection_value(inspection), output);
+    return output;
+}
+
+inline std::string diff_to_json(const PlanDiff &diff) {
+    std::string output;
+    detail::write_value(detail::plan_diff_value(diff), output);
+    return output;
+}
+
+inline std::string run_tool(const Engine &engine, const ui::Theme &theme,
+                            std::string_view request_json) {
+    detail::Parser parser(request_json);
+    auto parsed = parser.parse();
+    if (!parsed) {
+        std::string output;
+        detail::write_value(detail::error_response(parsed.error()), output);
+        return output;
+    }
+    const auto result = detail::execute_tool(engine, theme, *parsed);
+    std::string output;
+    if (!result) {
+        detail::write_value(detail::error_response(result.error()), output);
+        return output;
+    }
+    detail::write_value(detail::ok_response(*result), output);
     return output;
 }
 
