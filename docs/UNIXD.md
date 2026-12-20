@@ -36,6 +36,8 @@ loginctl enable-linger "$USER"   # 未登录时也保持可用
 unit 文件见
 [contrib/systemd/libliui-unixd.service](../contrib/systemd/libliui-unixd.service)。
 服务以用户身份运行，不需要 root；`shell.run` 的子进程也使用同一个 uid。
+单元不绑定 `graphical-session.target`（`WantedBy=default.target`）：没有
+桌面会话（未登录图形、注销桌面后）也能运行，不会被图形会话结束带走。
 
 ## 协议
 
