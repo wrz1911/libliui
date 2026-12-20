@@ -130,6 +130,19 @@ session，之后对旧 `job_id` 的 poll 返回 `unknown shell session`。可用
 变量 `LIBLIUI_UNIXD_SESSION_TTL_MS` 覆盖（毫秒；0 禁用过期），运行中的
 session 不受此 TTL 影响。
 
+客户端连接有可选的读超时与重连：
+
+```c
+libliui_unix_client_set_timeout_ms(client, 15000);  /* 0 = 无超时 */
+libliui_unix_client_reconnect(client);              /* 重新连接 + hello */
+```
+
+超时作用于 `request_json`/`environment`/文件目录句柄/`shell_run*` 的请求-响应
+等待（超时返回 `LIBLIUI_RESULT_PLATFORM` 且 `errno == ETIMEDOUT`）；流式命令
+仍由服务端的 `timeout_ms` 约束。`reconnect` 关闭旧连接并按客户端记录的
+socket 路径重连、重做 `hello`；旧连接上的文件/目录句柄与 shell session
+随连接断开失效。
+
 `file.open` 的 `flags` 与 `libliui_unix_file_open_flags` 相同（READ=1、
 WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`file.read`
 按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64

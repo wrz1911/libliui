@@ -6,7 +6,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +26,10 @@
 struct libliui_unix_client {
     int fd = -1;
     std::string buffer;
+    // Socket path the client was connected to; kept for reconnect.
+    std::string path;
+    // Read deadline for request/response waits, milliseconds (0 = none).
+    int timeout_ms = 0;
 };
 
 namespace {
@@ -67,7 +73,39 @@ bool send_line(int fd, const nlohmann::json &value) {
     return true;
 }
 
-bool read_line(int fd, std::string &buffer, std::string &line) {
+bool wait_readable(int fd,
+                   std::chrono::steady_clock::time_point deadline) {
+    for (;;) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            errno = ETIMEDOUT;
+            return false;
+        }
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - now)
+                .count();
+        pollfd descriptor{fd, POLLIN, 0};
+        const int polled = ::poll(
+            &descriptor, 1,
+            static_cast<int>(std::max<long long>(1, remaining)));
+        if (polled > 0) {
+            return true;
+        }
+        if (polled == 0) {
+            continue;
+        }
+        if (errno != EINTR) {
+            return false;
+        }
+    }
+}
+
+bool read_line(int fd, std::string &buffer, std::string &line,
+               int timeout_ms = 0) {
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(
+                              timeout_ms > 0 ? timeout_ms : 0);
     for (;;) {
         const std::size_t newline = buffer.find('\n');
         if (newline != std::string::npos) {
@@ -79,6 +117,9 @@ bool read_line(int fd, std::string &buffer, std::string &line) {
             return true;
         }
         if (buffer.size() >= max_frame_bytes) {
+            return false;
+        }
+        if (timeout_ms > 0 && !wait_readable(fd, deadline)) {
             return false;
         }
         char chunk[4096];
@@ -192,7 +233,8 @@ request(libliui_unix_client *client, const nlohmann::json &request_json) {
         return std::unexpected(LIBLIUI_RESULT_PLATFORM);
     }
     std::string line;
-    if (!read_line(client->fd, client->buffer, line)) {
+    if (!read_line(client->fd, client->buffer, line,
+                   client->timeout_ms)) {
         return std::unexpected(LIBLIUI_RESULT_PLATFORM);
     }
     nlohmann::json response;
@@ -217,7 +259,8 @@ request_detailed(libliui_unix_client *client,
         return std::unexpected(LIBLIUI_RESULT_PLATFORM);
     }
     std::string line;
-    if (!read_line(client->fd, client->buffer, line)) {
+    if (!read_line(client->fd, client->buffer, line,
+                   client->timeout_ms)) {
         remote_error = errno;
         return std::unexpected(LIBLIUI_RESULT_PLATFORM);
     }
@@ -422,17 +465,13 @@ libliui_result shell_stream_impl(
 
 } // namespace
 
-extern "C" libliui_result
-libliui_unix_client_connect(const char *socket_path,
-                            libliui_unix_client **out_client) {
-    if (socket_path == nullptr || *socket_path == '\0' ||
-        out_client == nullptr) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
-    }
-    *out_client = nullptr;
+namespace {
+
+libliui_result open_socket_connection(const std::string &path,
+                                      int &out_fd) {
+    out_fd = -1;
     sockaddr_un address{};
-    const std::string path(socket_path);
-    if (path.size() >= sizeof(address.sun_path)) {
+    if (path.empty() || path.size() >= sizeof(address.sun_path)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     address.sun_family = AF_UNIX;
@@ -452,12 +491,33 @@ libliui_unix_client_connect(const char *socket_path,
         (void)::close(fd);
         return LIBLIUI_RESULT_PLATFORM;
     }
+    out_fd = fd;
+    return LIBLIUI_RESULT_OK;
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_unix_client_connect(const char *socket_path,
+                            libliui_unix_client **out_client) {
+    if (socket_path == nullptr || *socket_path == '\0' ||
+        out_client == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_client = nullptr;
+    const std::string path(socket_path);
+    int fd = -1;
+    const libliui_result opened = open_socket_connection(path, fd);
+    if (opened != LIBLIUI_RESULT_OK) {
+        return opened;
+    }
     auto *client = new (std::nothrow) libliui_unix_client;
     if (client == nullptr) {
         (void)::close(fd);
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     }
     client->fd = fd;
+    client->path = path;
     nlohmann::json hello;
     hello["op"] = "hello";
     hello["protocol"] = std::string(protocol_name);
@@ -474,6 +534,55 @@ libliui_unix_client_connect(const char *socket_path,
         return LIBLIUI_RESULT_PLATFORM;
     }
     *out_client = client;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_unix_client_set_timeout_ms(libliui_unix_client *client,
+                                   uint32_t timeout_ms) {
+    if (client == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    client->timeout_ms =
+        static_cast<int>(std::min<std::uint32_t>(timeout_ms, 3600000u));
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_unix_client_reconnect(libliui_unix_client *client) {
+    if (client == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (client->path.empty()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (client->fd >= 0) {
+        (void)::close(client->fd);
+        client->fd = -1;
+    }
+    client->buffer.clear();
+    int fd = -1;
+    const libliui_result opened =
+        open_socket_connection(client->path, fd);
+    if (opened != LIBLIUI_RESULT_OK) {
+        return opened;
+    }
+    client->fd = fd;
+    nlohmann::json hello;
+    hello["op"] = "hello";
+    hello["protocol"] = std::string(protocol_name);
+    const auto response = request(client, hello);
+    if (!response) {
+        (void)::close(client->fd);
+        client->fd = -1;
+        return response.error();
+    }
+    if (!response->contains("protocol") ||
+        !(*response)["protocol"].is_string()) {
+        (void)::close(client->fd);
+        client->fd = -1;
+        return LIBLIUI_RESULT_PLATFORM;
+    }
     return LIBLIUI_RESULT_OK;
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cerrno>
 #include <cstdint>
 #include <expected>
 #include <functional>
@@ -241,6 +242,30 @@ public:
         return handle_;
     }
 
+    // Read deadline for request/response waits in milliseconds (0 = none).
+    [[nodiscard]] libliui_result
+    set_timeout_ms(std::uint32_t timeout_ms) const {
+        if (handle_ == nullptr) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        return libliui_unix_client_set_timeout_ms(handle_, timeout_ms);
+    }
+
+    // Re-opens the connection to the socket this client came from and
+    // repeats hello. Handles/sessions from the old connection are gone.
+    [[nodiscard]] std::expected<void, Error> reconnect() const {
+        if (handle_ == nullptr) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        const libliui_result result =
+            libliui_unix_client_reconnect(handle_);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return {};
+    }
+
     [[nodiscard]] std::expected<std::string, Error>
     environment() const {
         if (handle_ == nullptr) {
@@ -336,12 +361,18 @@ public:
         }
         char *result = nullptr;
         std::uint32_t length = 0;
+        errno = 0;
         const libliui_result code =
             libliui_unix_client_request_json(
                 handle_, request.data(),
                 static_cast<std::uint32_t>(request.size()), &result,
                 &length);
         if (code != LIBLIUI_RESULT_OK) {
+            if (code == LIBLIUI_RESULT_PLATFORM &&
+                errno == ETIMEDOUT) {
+                return std::unexpected(
+                    Error{code, "request timed out"});
+            }
             return std::unexpected(make_error(code));
         }
         std::string output;

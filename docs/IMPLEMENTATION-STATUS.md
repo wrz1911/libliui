@@ -1010,6 +1010,20 @@
   视图（改为从旧 live 槽位 `invalidate` 尾部）；`CMakePresets.json` 新增
   `jing-release`（`build-jing-release`，Release）preset；详见
   `docs/PERFORMANCE.md` 的“UI 栈自下而上的排查”；
+- 多主机 + 连接复用/超时/重连（2026-12-20）：`app_settings.remote_hosts`
+  （JSON 名单，`socket` + 可选 `ssh`/`remote_socket`）与 `remote_host_default`；
+  `--unix-host NAME`（`local` 强制本机）；启动与 `host.select` 在 socket 不可
+  达且配置了 ssh 时启动 `ssh -N -L socket:remote_socket target` 隧道（10 秒
+  就绪等待、退出时结束子进程）；RPC 新增 `host.list`/`host.add`/
+  `host.remove`/`host.default`/`host.select`（select 重建 Agent、更新
+  `exec_host`/system prompt/`file_provider`/`ShellRunner`，运行中拒绝），
+  `get_state` 返回 `host`/`exec_host_kind`；`libliui_unix_client` 新增
+  `set_timeout_ms`/`reconnect`（C ABI + `ServiceClient`，ABI 快照更新），
+  远端请求 15 秒超时（`errno=ETIMEDOUT` → `request timed out`）；远端
+  ShellRunner 的 `shell.input`/`shell.signal` 共用惰性重连的控制连接；
+  测试 `jing.remote_hosts`（端到端：本地→select 远端→select 本机→default
+  启动生效→ssh 隧道失败报错→remove）、`unixd.protocol`（客户端超时/重连
+  假服务器用例）、`unix.abi_symbols`/`unix.abi_headers`；
 - 远端操作归因 + RPC 远端接线（2026-12-20）：unixd `hello` 增加
   `host_id`/`host_id_source`/`hostname`/`boot_id` 与 `host.identity`
   能力；`operations`/`archived_operations` 增加 `exec_host_kind`（旧行

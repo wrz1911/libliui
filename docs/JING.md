@@ -645,7 +645,8 @@ World 还暴露界面上的可操作控件，节点 ID 与布局同步：
 ```
 
 远程客户端通过 SSH 登录系统账号（sshd/PAM），再把远端 UDS 转发到本机路径，
-然后让景使用该本地路径；服务端不保存密码、不开放明文 TCP。
+然后让景使用该本地路径；服务端不保存密码、不开放明文 TCP。`--unix-host NAME`
+选择命名主机（见下），`--unix-socket PATH` 仍可直接给 ad-hoc 路径。
 本地可用临时 sshd 做可复现验证：
 
 ```sh
@@ -1577,6 +1578,44 @@ versions/vN/      更新前的 manifest 和脚本
 `shell_poll`/`shell_stop` 控制。生成的内容可以继续调用系统工具，也可以
 使用景的原生文件、目录和 shell 句柄。工具包跨会话保留在本机，模型可以通过
 `tool_list` / `tool_inspect` 继续迭代。
+
+### 命名远端主机与 SSH 隧道
+
+`app_settings.remote_hosts` 保存命名主机（JSON 数组）：
+
+```json
+[{"name": "box", "socket": "/run/user/1000/box.sock",
+  "ssh": "user@host", "remote_socket": "/run/user/1000/libliui/unix.sock"}]
+```
+
+`socket` 是本地（或已转发）的 UDS 路径；`ssh`/`remote_socket` 可选——配置后，
+启动（或 `host.select`）时如果该 socket 还连不上，景会启动
+`ssh -N -o ExitOnForwardFailure=yes -o BatchMode=yes -L socket:remote_socket target`
+子进程并等待 socket 就绪（10 秒超时，失败时报告 ssh 退出码），退出时结束该
+子进程；socket 已可连接（用户自己转发或上一次隧道）则不再另起隧道。
+`app_settings.remote_host_default` 是默认主机名：既没有 `--unix-socket` 也
+没有 `--unix-host` 时生效；`--unix-host local` 强制本机。
+
+RPC 模式的主机命令（会话运行中拒绝 `host.select`）：
+
+```text
+host.list                              # 配置 + 当前/默认 + 执行主机归因
+host.add {name, socket, ssh?, remote_socket?}
+host.remove {name}
+host.default {name}                    # ""/"local" 清除默认
+host.select {name}                     # 立即切换（"local" 切回本机）
+```
+
+`host.select` 重连接目标主机（必要时启动 ssh 隧道）、取远端 environment/身份，
+更新 `exec_host`、系统提示词、`file_provider` 与 `ShellRunner`，并重建 Agent
+（保留历史与模型设置），因此同一会话里后续 shell/fs 工具与操作账本的
+`exec_host_*` 立即跟随新主机。窗口模式在启动时按同一规则解析主机（含默认
+主机与 ssh 隧道）；`get_state` 返回 `host` 与 `exec_host_kind`。
+
+`libliui_unix_client` 支持请求超时（`set_timeout_ms`，景对远端请求设 15 秒
+上限，超时返回 `PLATFORM` + `errno=ETIMEDOUT`，C++ 错误文本
+`request timed out`）和 `reconnect`；远端 shell 的 `shell.input`/`shell.signal`
+共用一条惰性重连的控制连接，不再每次调用都重新 connect/close。
 
 ## 13. JSONL/RPC 模式
 

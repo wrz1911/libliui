@@ -1123,6 +1123,47 @@
     链接 SQLite/ZLIB/ZSTD。测试：session_store_test 的 search-time 块
     （裸窗口/边界/关键词+窗口/仅 since/仅 until/空/倒置）、agent_test 的
     window block（parse 07:40→07:50:30 差 630000ms）。
+  - 多主机 / 连接容错（2026-12-20）：
+    ① `libliui_unix_client`（src/unix/client.cpp）：struct 增加 `path` 与
+    `timeout_ms`；`wait_readable(fd, deadline)`（poll 到 deadline，超时
+    `errno=ETIMEDOUT`）供 `read_line(fd, buffer, line, timeout_ms=0)` 使用；
+    `request`/`request_detailed` 传 `client->timeout_ms`；流式
+    `read_line_interruptible` 不走请求超时（由命令自身 timeout_ms 约束）。
+    新增 C ABI `libliui_unix_client_set_timeout_ms`（上限 3600000）与
+    `libliui_unix_client_reconnect`（用 `open_socket_connection` 重连 +
+    重做 hello）；**ABI 快照 tests/unix/expected_unix_abi.txt 与
+    expected_unix_abi_headers.txt（函数顺序按 clang 输出字母序：
+    reconnect 在 request_json 前）都要同步**。C++ `ServiceClient` 增加
+    `set_timeout_ms`/`reconnect`，`request_json` 在 `PLATFORM &&
+    errno==ETIMEDOUT` 时用自定义消息 "request timed out"。
+    ② 景里所有远端连接都 `set_timeout_ms(15000)`：main 启动连接、
+    file_provider 三处 connect、远端 ShellRunner 的 poll 连接与控制连接。
+    远端 ShellRunner 抽出 `RemoteControlLink`（mutex + `optional<ServiceClient>`
+    + `acquire()/drop()`）：`control.input`/`control.signal` 共用一条惰性重连
+    连接（失败即 drop，下次 acquire 重连），不再每次 connect/close。
+    ③ 多主机（examples/jing/main.cpp）：`RemoteHostConfig{name,socket,ssh,
+    remote_socket}`、`parse_remote_hosts`/`remote_hosts_to_json`
+    （app_settings `remote_hosts` JSON 数组）、`remote_host_default`；
+    `SshTunnel::ensure`（socket 已可连则跳过；否则 fork/execlp ssh -N -o
+    ExitOnForwardFailure=yes -o BatchMode=yes -L socket:remote_socket target，
+    10 秒轮询 connect 就绪、waitpid WNOHANG 检测 ssh 早退）。
+    main() 顺序：解析 `--unix-host` → InstanceLock → 主机解析（ad-hoc
+    `--unix-socket` 名为 "ad-hoc"；`--unix-host NAME` 或默认
+    `remote_host_default` 查名单，`local` 强制本机）→ 隧道 → 连接。
+    `ssh_tunnel` 声明在 main 作用域、RPC 里另有 `host_tunnel`。
+    ④ RPC `host.list/add/remove/default/select` 在 run_rpc_mode（参数
+    多了一个 `active_host`；内部 `current_shell` 可重赋值）。
+    `host.select`：运行中拒绝；`worker.join()` 后连接目标（connect+
+    environment+hello 取身份），更新 `settings.exec_host/system_prompt/
+    file_workspace_root/file_provider` 与 `current_shell`（空 = 本机），再
+    `agent = make_unique<Agent>(settings, model, approval, event,
+    current_shell)` 并 `set_history(store.agent_history())` +
+    `set_last_prompt_tokens(store.prompt_tokens_setting())`。`get_state`
+    加 `host`/`exec_host_kind`。
+    ⑤ 测试 `tests/jing/test_jing_remote_hosts.py`（CMake `jing.remote_hosts`，
+    需 libliui_unixd）覆盖 add/select/回 local/default 重启生效/未知 host
+    rc=2/ssh 隧道失败/remove；`tests/unixd/test_unix_client.cpp` 末尾的自建
+    fake UDS 服务器验证 200ms 超时（errno=ETIMEDOUT）与 reconnect 后请求。
   - 远端操作归因（2026-12-20）：
     ① unixd `hello`（src/unixd/main.cpp）：`read_first_line`、
     `normalize_hex_id`、`read_host_identity`（`/etc/machine-id` →

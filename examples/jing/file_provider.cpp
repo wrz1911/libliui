@@ -184,6 +184,8 @@ RemoteFileProvider::open(std::string_view path,
     if (!client) {
         return std::unexpected(remote_error(client.error()));
     }
+    // Bound a hung unixd instead of blocking the worker indefinitely.
+    (void)client->set_timeout_ms(15000);
     auto file = libliui::native::RemoteFile::open(*client, path, options);
     if (!file) {
         return std::unexpected(file.error());
@@ -199,6 +201,8 @@ RemoteFileProvider::list(std::string_view path,
     if (!client) {
         return std::unexpected(remote_error(client.error()));
     }
+    // Bound a hung unixd instead of blocking the worker indefinitely.
+    (void)client->set_timeout_ms(15000);
     auto directory = libliui::native::RemoteDirectory::open(*client, path);
     if (!directory) {
         return std::unexpected(directory.error());
@@ -230,6 +234,8 @@ RemoteFileProvider::canonical_path(std::string_view path) const {
     if (!client) {
         return std::unexpected(remote_error(client.error()));
     }
+    // Bound a hung unixd instead of blocking the worker indefinitely.
+    (void)client->set_timeout_ms(15000);
     nlohmann::json request;
     request["op"] = "file.canonical";
     request["path"] = std::string(path);

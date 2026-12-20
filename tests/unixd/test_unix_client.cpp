@@ -1,10 +1,13 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <thread>
 #include <unistd.h>
 
@@ -214,5 +217,141 @@ int main(int argc, char **argv) {
         return 1;
     }
     std::filesystem::remove_all(remote_directory, remote_error);
+
+    {
+        // Request timeout and reconnect against a fake, self-contained
+        // unixd socket: the first connection answers hello and then goes
+        // silent; the second (after reconnect) answers one request.
+        const std::filesystem::path fake_socket =
+            std::filesystem::temp_directory_path() /
+            ("libliui-unix-timeout-" +
+             std::to_string(static_cast<long long>(::getpid())) + ".sock");
+        std::error_code fake_error;
+        std::filesystem::remove(fake_socket, fake_error);
+        const int server_fd =
+            ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        sockaddr_un fake_address{};
+        fake_address.sun_family = AF_UNIX;
+        std::strncpy(fake_address.sun_path, fake_socket.c_str(),
+                     sizeof(fake_address.sun_path) - 1);
+        if (server_fd < 0 ||
+            ::bind(server_fd,
+                   reinterpret_cast<const sockaddr *>(&fake_address),
+                   sizeof(fake_address)) != 0 ||
+            ::listen(server_fd, 4) != 0) {
+            std::fprintf(stderr, "fake unixd socket setup failed\n");
+            return 1;
+        }
+        const auto read_one_line = [](int fd) {
+            std::string line;
+            char byte = 0;
+            while (::read(fd, &byte, 1) == 1) {
+                line.push_back(byte);
+                if (byte == '\n') {
+                    break;
+                }
+            }
+            return line;
+        };
+        const auto write_all = [](int fd, std::string_view text) {
+            std::size_t sent = 0;
+            while (sent < text.size()) {
+                const ssize_t written =
+                    ::write(fd, text.data() + sent, text.size() - sent);
+                if (written <= 0) {
+                    break;
+                }
+                sent += static_cast<std::size_t>(written);
+            }
+        };
+        const std::string hello_reply =
+            "{\"ok\":true,\"result\":{\"protocol\":"
+            "\"libliui-unix/0.1\"}}\n";
+        std::thread fake_server([&] {
+            int fd = ::accept(server_fd, nullptr, nullptr);
+            if (fd < 0) {
+                return;
+            }
+            (void)read_one_line(fd);  // hello
+            write_all(fd, hello_reply);
+            (void)read_one_line(fd);  // environment request
+            // Stay silent past the client's deadline, then drop the link.
+            std::this_thread::sleep_for(std::chrono::milliseconds(700));
+            (void)::close(fd);
+
+            int second = ::accept(server_fd, nullptr, nullptr);
+            if (second < 0) {
+                return;
+            }
+            (void)read_one_line(second);  // hello (reconnect)
+            write_all(second, hello_reply);
+            (void)read_one_line(second);  // environment request
+            write_all(second,
+                      "{\"ok\":true,\"result\":{\"text\":\"reconnected\"}}"
+                      "\n");
+            (void)::close(second);
+        });
+
+        libliui_unix_client *raw = nullptr;
+        const libliui_result connected =
+            libliui_unix_client_connect(fake_socket.c_str(), &raw);
+        if (connected != LIBLIUI_RESULT_OK || raw == nullptr) {
+            std::fprintf(stderr, "fake unixd connect failed\n");
+            return 1;
+        }
+        if (libliui_unix_client_set_timeout_ms(raw, 200) !=
+            LIBLIUI_RESULT_OK) {
+            std::fprintf(stderr, "set_timeout_ms failed\n");
+            return 1;
+        }
+        char *result_text = nullptr;
+        std::uint32_t result_length = 0;
+        const auto started = std::chrono::steady_clock::now();
+        const libliui_result timed_out =
+            libliui_unix_client_request_json(
+                raw, "{\"op\":\"environment\"}", 20, &result_text,
+                &result_length);
+        const auto elapsed = std::chrono::steady_clock::now() - started;
+        if (timed_out == LIBLIUI_RESULT_OK ||
+            elapsed > std::chrono::milliseconds(600) ||
+            errno != ETIMEDOUT) {
+            std::fprintf(stderr,
+                         "client request timeout missing (code=%d "
+                         "elapsed=%lldms errno=%d)\n",
+                         static_cast<int>(timed_out),
+                         static_cast<long long>(
+                             std::chrono::duration_cast<
+                                 std::chrono::milliseconds>(elapsed)
+                                 .count()),
+                         errno);
+            libliui_unix_client_destroy(raw);
+            fake_server.join();
+            return 1;
+        }
+        (void)libliui_unix_client_set_timeout_ms(raw, 2000);
+        if (libliui_unix_client_reconnect(raw) != LIBLIUI_RESULT_OK) {
+            std::fprintf(stderr, "reconnect failed\n");
+            libliui_unix_client_destroy(raw);
+            fake_server.join();
+            return 1;
+        }
+        const libliui_result reconnected =
+            libliui_unix_client_request_json(
+                raw, "{\"op\":\"environment\"}", 20, &result_text,
+                &result_length);
+        if (reconnected != LIBLIUI_RESULT_OK || result_text == nullptr ||
+            std::string_view(result_text, result_length)
+                    .find("reconnected") == std::string_view::npos) {
+            std::fprintf(stderr, "request after reconnect failed\n");
+            libliui_unix_client_destroy(raw);
+            fake_server.join();
+            return 1;
+        }
+        libliui_unix_text_destroy(result_text);
+        libliui_unix_client_destroy(raw);
+        fake_server.join();
+        (void)::close(server_fd);
+        std::filesystem::remove(fake_socket, fake_error);
+    }
     return 0;
 }

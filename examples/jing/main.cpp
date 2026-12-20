@@ -34,7 +34,9 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -16902,10 +16904,194 @@ std::string rpc_event_name(jing::AgentEventKind kind) {
     return "unknown";
 }
 
+// ---- remote host configuration ----------------------------------------
+
+// Named remote hosts live in app_settings.remote_hosts as a JSON array:
+// [{"name":"box","socket":"/run/user/1000/box.sock",
+//   "ssh":"user@host","remote_socket":"/run/user/1000/libliui/unix.sock"}]
+// socket is the local (or forwarded) UDS path; ssh/remote_socket are
+// optional and make jing spawn `ssh -N -L socket:remote_socket target`
+// when the socket is not already connectable. remote_host_default names
+// the host used when neither --unix-socket nor --unix-host is given.
+struct RemoteHostConfig {
+    std::string name;
+    std::string socket;
+    std::string ssh;
+    std::string remote_socket;
+};
+
+std::vector<RemoteHostConfig> parse_remote_hosts(std::string_view text) {
+    std::vector<RemoteHostConfig> hosts;
+    if (text.empty()) {
+        return hosts;
+    }
+    try {
+        const nlohmann::json parsed = nlohmann::json::parse(text);
+        if (!parsed.is_array()) {
+            return hosts;
+        }
+        for (const auto &item : parsed) {
+            if (!item.is_object()) {
+                continue;
+            }
+            RemoteHostConfig host;
+            host.name = item.value("name", std::string());
+            host.socket = item.value("socket", std::string());
+            host.ssh = item.value("ssh", std::string());
+            host.remote_socket =
+                item.value("remote_socket", std::string());
+            if (!host.name.empty() && !host.socket.empty()) {
+                hosts.push_back(std::move(host));
+            }
+        }
+    } catch (...) {
+    }
+    return hosts;
+}
+
+std::string remote_hosts_to_json(
+    const std::vector<RemoteHostConfig> &hosts) {
+    nlohmann::json array = nlohmann::json::array();
+    for (const RemoteHostConfig &host : hosts) {
+        nlohmann::json item{{"name", host.name}, {"socket", host.socket}};
+        if (!host.ssh.empty()) {
+            item["ssh"] = host.ssh;
+        }
+        if (!host.remote_socket.empty()) {
+            item["remote_socket"] = host.remote_socket;
+        }
+        array.push_back(std::move(item));
+    }
+    return array.dump();
+}
+
+// Spawns `ssh -N -L <socket>:<remote_socket> <target>` for a host entry
+// that carries an ssh target, waits until the forwarded socket accepts
+// connections, and kills the ssh child on destruction.
+class SshTunnel {
+public:
+    SshTunnel() = default;
+    ~SshTunnel() {
+        stop();
+    }
+    SshTunnel(const SshTunnel &) = delete;
+    SshTunnel &operator=(const SshTunnel &) = delete;
+
+    // Empty string on success (or when no tunnel is needed), otherwise an
+    // error message.
+    std::string ensure(const RemoteHostConfig &host) {
+        if (host.ssh.empty()) {
+            return {};
+        }
+        if (host.socket.empty() || host.remote_socket.empty()) {
+            return "host " + host.name +
+                   " 配置了 ssh，需要 socket 与 remote_socket";
+        }
+        // Already reachable (a user-managed forward or a previous tunnel).
+        if (probe(host.socket)) {
+            return {};
+        }
+        const pid_t pid = ::fork();
+        if (pid < 0) {
+            return "不能启动 ssh 隧道";
+        }
+        if (pid == 0) {
+            const std::string forward =
+                host.socket + ":" + host.remote_socket;
+            ::execlp("ssh", "ssh", "-N", "-o",
+                     "ExitOnForwardFailure=yes", "-o", "BatchMode=yes",
+                     "-L", forward.c_str(), host.ssh.c_str(),
+                     static_cast<char *>(nullptr));
+            ::_exit(127);
+        }
+        pid_ = pid;
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(10);
+        for (;;) {
+            int status = 0;
+            const pid_t reaped = ::waitpid(pid_, &status, WNOHANG);
+            if (reaped == pid_) {
+                pid_ = -1;
+                const int code =
+                    WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+                return "ssh 隧道退出（code " + std::to_string(code) +
+                       "）：" + host.ssh;
+            }
+            if (probe(host.socket)) {
+                return {};
+            }
+            if (std::chrono::steady_clock::now() >= deadline) {
+                stop();
+                return "ssh 隧道 10 秒内未就绪：" + host.socket;
+            }
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(100));
+        }
+    }
+
+    void stop() {
+        if (pid_ <= 0) {
+            return;
+        }
+        ::kill(pid_, SIGTERM);
+        int status = 0;
+        for (int attempt = 0; attempt < 50; ++attempt) {
+            if (::waitpid(pid_, &status, WNOHANG) == pid_) {
+                pid_ = -1;
+                return;
+            }
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(20));
+        }
+        ::kill(pid_, SIGKILL);
+        (void)::waitpid(pid_, &status, 0);
+        pid_ = -1;
+    }
+
+private:
+    static bool probe(const std::string &socket) {
+        auto connected =
+            libliui::native::ServiceClient::connect(socket);
+        return connected.has_value();
+    }
+
+    pid_t pid_ = -1;
+};
+
 // Remote ShellRunner: runs shell/shell_tty on a libliui-unixd behind
 // --unix-socket using the daemon's persistent session protocol
 // (shell.start/poll/input/signal/stop). Shared by the window app and
 // --mode rpc so both route the same tools to the same host.
+// Persistent control link for shell.input/shell.signal: the session's main
+// connection is busy inside the poll loop, so control calls use their own
+// connection, reused across calls and dropped on transport errors (the next
+// call reconnects lazily). Previously every input/signal opened and closed a
+// fresh connection.
+struct RemoteControlLink {
+    std::string socket;
+    std::mutex mutex;
+    std::optional<libliui::native::ServiceClient> client;
+
+    libliui::native::ServiceClient *acquire(std::string &error) {
+        if (client) {
+            return &*client;
+        }
+        auto connected =
+            libliui::native::ServiceClient::connect(socket);
+        if (!connected) {
+            error = std::string(connected.error().message);
+            return nullptr;
+        }
+        (void)connected->set_timeout_ms(15000);
+        client.emplace(std::move(*connected));
+        return &*client;
+    }
+
+    void drop() {
+        client.reset();
+    }
+};
+
 jing::ShellRunner make_remote_shell_runner(std::string unix_socket) {
     return [unix_socket = std::move(unix_socket)](
                const jing::ShellRequest &request,
@@ -16921,6 +17107,9 @@ jing::ShellRunner make_remote_shell_runner(std::string unix_socket) {
                 "unixd connect failed: " +
                 std::string(client.error().message));
         }
+        // shell.poll waits at most wait_ms (100 ms) on the daemon; a 15 s
+        // read deadline bounds a hung daemon instead of blocking forever.
+        (void)client->set_timeout_ms(15000);
         nlohmann::json start;
         start["op"] = "shell.start";
         start["command"] = request.command;
@@ -16944,45 +17133,49 @@ jing::ShellRunner make_remote_shell_runner(std::string unix_socket) {
         if (job_id.empty()) {
             return std::unexpected("unixd shell.start returned no job id");
         }
+        auto control_link = std::make_shared<RemoteControlLink>();
+        control_link->socket = unix_socket;
         control.input =
-            [unix_socket, job_id](
+            [control_link, job_id](
                 std::string_view data,
                 bool eof) -> std::expected<void, std::string> {
-            auto control_client =
-                libliui::native::ServiceClient::connect(unix_socket);
-            if (!control_client) {
-                return std::unexpected(
-                    std::string(control_client.error().message));
-            }
             nlohmann::json input;
             input["op"] = "shell.input";
             input["job_id"] = job_id;
             input["data_base64"] = base64_encode_main(data);
             input["eof"] = eof;
+            std::lock_guard lock(control_link->mutex);
+            std::string error;
+            auto *control_client = control_link->acquire(error);
+            if (control_client == nullptr) {
+                return std::unexpected(error);
+            }
             const auto response =
                 control_client->request_json(input.dump());
             if (!response) {
+                control_link->drop();
                 return std::unexpected(
                     std::string(response.error().message));
             }
             return {};
         };
         control.signal =
-            [unix_socket, job_id](
+            [control_link, job_id](
                 std::string_view signal) -> std::expected<void, std::string> {
-            auto control_client =
-                libliui::native::ServiceClient::connect(unix_socket);
-            if (!control_client) {
-                return std::unexpected(
-                    std::string(control_client.error().message));
-            }
             nlohmann::json request_json;
             request_json["op"] = "shell.signal";
             request_json["job_id"] = job_id;
             request_json["signal"] = std::string(signal);
+            std::lock_guard lock(control_link->mutex);
+            std::string error;
+            auto *control_client = control_link->acquire(error);
+            if (control_client == nullptr) {
+                return std::unexpected(error);
+            }
             const auto response =
                 control_client->request_json(request_json.dump());
             if (!response) {
+                control_link->drop();
                 return std::unexpected(
                     std::string(response.error().message));
             }
@@ -17123,7 +17316,8 @@ jing::ExecHostInfo resolve_exec_host(
 }
 
 int run_rpc_mode(jing::AgentSettings settings,
-                 jing::ShellRunner shell_runner) {
+                 jing::ShellRunner shell_runner,
+                 std::string active_host) {
     auto opened = jing::SessionStore::open(session_root());
     if (!opened) {
         std::fprintf(stderr, "session store failed: %s\n",
@@ -17363,6 +17557,7 @@ int run_rpc_mode(jing::AgentSettings settings,
 
     std::atomic<bool> running{false};
     std::atomic<bool> shutting_down{false};
+    SshTunnel host_tunnel;
     std::thread worker;
     std::mutex approval_mutex;
     std::condition_variable approval_cv;
@@ -17568,8 +17763,9 @@ int run_rpc_mode(jing::AgentSettings settings,
         settings.permission_mode =
             permission.value_or(base_permission);
     }
+    jing::ShellRunner current_shell = std::move(shell_runner);
     agent = std::make_unique<jing::Agent>(
-        settings, model, approval, event, shell_runner);
+        settings, model, approval, event, current_shell);
     (void)agent->set_history(store.agent_history());
     auto apply_session_settings = [&]() {
         std::string model_name = store.model_setting();
@@ -17760,7 +17956,9 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"reasoning_effort", settings.reasoning_effort},
                       {"permission_mode",
                        std::string(jing::permission_mode_key(
-                           settings.permission_mode))}});
+                           settings.permission_mode))},
+                      {"host", active_host},
+                      {"exec_host_kind", settings.exec_host.kind}});
             continue;
         }
         if (type == "session.list") {
@@ -17778,6 +17976,227 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             response(id, true, {{"sessions", sessions},
                                 {"current", store.current_id()}});
+            continue;
+        }
+        if (type == "host.list") {
+            std::lock_guard lock(store_mutex);
+            const auto hosts = parse_remote_hosts(
+                store.app_setting("remote_hosts").value_or(""));
+            nlohmann::json items = nlohmann::json::array();
+            for (const RemoteHostConfig &host : hosts) {
+                items.push_back({{"name", host.name},
+                                 {"socket", host.socket},
+                                 {"ssh", host.ssh},
+                                 {"remote_socket", host.remote_socket}});
+            }
+            response(id, true,
+                     {{"hosts", items},
+                      {"current", active_host},
+                      {"default", store.app_setting("remote_host_default")
+                                      .value_or("")},
+                      {"exec_host_kind", settings.exec_host.kind},
+                      {"exec_hostname", settings.exec_host.hostname}});
+            continue;
+        }
+        if (type == "host.add") {
+            std::lock_guard lock(store_mutex);
+            const std::string name =
+                command.value("name", std::string());
+            const std::string socket =
+                command.value("socket", std::string());
+            const std::string ssh =
+                command.value("ssh", std::string());
+            const std::string remote_socket =
+                command.value("remote_socket", std::string());
+            if (name.empty() || socket.empty() ||
+                name == "local" || name == "ad-hoc") {
+                response(id, false, nlohmann::json::object(),
+                         "host.add 需要非空 name（不能是 local/ad-hoc）与 socket");
+                continue;
+            }
+            auto hosts = parse_remote_hosts(
+                store.app_setting("remote_hosts").value_or(""));
+            bool replaced = false;
+            for (RemoteHostConfig &host : hosts) {
+                if (host.name == name) {
+                    host.socket = socket;
+                    host.ssh = ssh;
+                    host.remote_socket = remote_socket;
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) {
+                hosts.push_back(RemoteHostConfig{name, socket, ssh,
+                                                 remote_socket});
+            }
+            (void)store.set_app_setting("remote_hosts",
+                                        remote_hosts_to_json(hosts));
+            response(id, true, {{"name", name}, {"replaced", replaced}});
+            continue;
+        }
+        if (type == "host.remove") {
+            std::lock_guard lock(store_mutex);
+            const std::string name =
+                command.value("name", std::string());
+            auto hosts = parse_remote_hosts(
+                store.app_setting("remote_hosts").value_or(""));
+            const std::size_t before = hosts.size();
+            hosts.erase(
+                std::remove_if(hosts.begin(), hosts.end(),
+                               [&](const RemoteHostConfig &host) {
+                                   return host.name == name;
+                               }),
+                hosts.end());
+            if (hosts.size() == before) {
+                response(id, false, nlohmann::json::object(),
+                         "未知 host: " + name);
+                continue;
+            }
+            (void)store.set_app_setting("remote_hosts",
+                                        remote_hosts_to_json(hosts));
+            if (store.app_setting("remote_host_default").value_or("") ==
+                name) {
+                (void)store.set_app_setting("remote_host_default", "");
+            }
+            response(id, true, {{"removed", name}});
+            continue;
+        }
+        if (type == "host.default") {
+            std::lock_guard lock(store_mutex);
+            std::string name = command.value("name", std::string());
+            if (name == "local") {
+                name.clear();
+            }
+            if (!name.empty()) {
+                const auto hosts = parse_remote_hosts(
+                    store.app_setting("remote_hosts").value_or(""));
+                if (std::none_of(hosts.begin(), hosts.end(),
+                                 [&](const RemoteHostConfig &host) {
+                                     return host.name == name;
+                                 })) {
+                    response(id, false, nlohmann::json::object(),
+                             "未知 host: " + name);
+                    continue;
+                }
+            }
+            (void)store.set_app_setting("remote_host_default", name);
+            response(id, true, {{"default", name}});
+            continue;
+        }
+        if (type == "host.select") {
+            if (running.load()) {
+                response(id, false, nlohmann::json::object(),
+                         "当前回合仍在运行，不能切换主机");
+                continue;
+            }
+            if (worker.joinable()) {
+                worker.join();
+            }
+            std::string wanted = command.value("name", std::string());
+            if (wanted == "local") {
+                wanted.clear();
+            }
+            RemoteHostConfig target;
+            if (!wanted.empty()) {
+                const auto hosts = parse_remote_hosts(
+                    store.app_setting("remote_hosts").value_or(""));
+                const auto found = std::find_if(
+                    hosts.begin(), hosts.end(),
+                    [&](const RemoteHostConfig &host) {
+                        return host.name == wanted;
+                    });
+                if (found == hosts.end()) {
+                    response(id, false, nlohmann::json::object(),
+                             "未知 host: " + wanted);
+                    continue;
+                }
+                target = *found;
+                const std::string tunnel_error =
+                    host_tunnel.ensure(target);
+                if (!tunnel_error.empty()) {
+                    response(id, false, nlohmann::json::object(),
+                             tunnel_error);
+                    continue;
+                }
+            }
+            jing::ExecHostInfo host_info;
+            std::string host_environment;
+            if (!wanted.empty()) {
+                auto connected =
+                    libliui::native::ServiceClient::connect(target.socket);
+                if (!connected) {
+                    response(id, false, nlohmann::json::object(),
+                             "连接 " + target.name + " 失败：" +
+                                 std::string(connected.error().message));
+                    continue;
+                }
+                (void)connected->set_timeout_ms(15000);
+                auto remote_environment = connected->environment();
+                if (!remote_environment) {
+                    response(id, false, nlohmann::json::object(),
+                             "host environment 失败：" +
+                                 std::string(remote_environment.error()
+                                                 .message));
+                    continue;
+                }
+                host_environment = std::move(*remote_environment);
+                nlohmann::json hello{{"op", "hello"},
+                                     {"protocol", "libliui-unix/0.1"}};
+                auto hello_reply = connected->request_json(hello.dump());
+                host_info.kind = "remote";
+                if (hello_reply) {
+                    try {
+                        const nlohmann::json parsed =
+                            nlohmann::json::parse(*hello_reply);
+                        host_info.id =
+                            parsed.value("host_id", std::string());
+                        host_info.hostname =
+                            parsed.value("hostname", std::string());
+                        host_info.boot_id =
+                            parsed.value("boot_id", std::string());
+                    } catch (...) {
+                    }
+                }
+            } else {
+                host_environment = environment_text();
+                host_info.kind = "local";
+                host_info.id = jing::local_machine_id();
+                host_info.hostname = jing::local_hostname();
+                host_info.boot_id = jing::local_boot_id();
+            }
+            settings.exec_host = host_info;
+            settings.system_prompt =
+                build_system_prompt(host_environment);
+            if (!wanted.empty()) {
+                settings.file_workspace_root =
+                    std::filesystem::path(
+                        environment_cwd(host_environment));
+                settings.file_provider =
+                    std::make_shared<jing::RemoteFileProvider>(
+                        target.socket);
+                current_shell =
+                    make_remote_shell_runner(target.socket);
+            } else {
+                settings.file_workspace_root.reset();
+                settings.file_provider = nullptr;
+                current_shell = jing::ShellRunner{};
+            }
+            // Rebuild the Agent so the new provider/runner/prompt apply;
+            // the conversation history and model settings carry over.
+            {
+                std::lock_guard lock(store_mutex);
+                const nlohmann::json history = store.agent_history();
+                agent = std::make_unique<jing::Agent>(
+                    settings, model, approval, event, current_shell);
+                (void)agent->set_history(history);
+                agent->set_last_prompt_tokens(store.prompt_tokens_setting());
+            }
+            active_host = wanted;
+            response(id, true,
+                     {{"current", active_host},
+                      {"exec_host_kind", host_info.kind},
+                      {"exec_hostname", host_info.hostname}});
             continue;
         }
         if (type == "session.new" || type == "session.open" ||
@@ -17927,6 +18346,7 @@ int main(int argc, char **argv) {
     std::string mode;
     std::string agency_socket;
     std::string unix_socket;
+    std::string unix_host;
     std::string screenshot_path;
     std::optional<std::size_t> max_steps_override;
     bool atspi_requested = false;
@@ -17989,6 +18409,10 @@ int main(int argc, char **argv) {
             unix_socket = std::string(argv[++i]);
             continue;
         }
+        if (argument == "--unix-host" && i + 1 < argc) {
+            unix_host = std::string(argv[++i]);
+            continue;
+        }
         if (argument == "--screenshot" && i + 1 < argc) {
             screenshot_path = std::string(argv[++i]);
             continue;
@@ -18014,7 +18438,7 @@ int main(int argc, char **argv) {
                          "[--mode rpc] "
                          "[--agency SOCKET] [--atspi] "
                          "[--fullscreen] [--autostart] "
-                         "[--unix-socket PATH] "
+                         "[--unix-socket PATH] [--unix-host NAME] "
                          "[--screenshot PATH] [--max-steps N]\n",
                          argv[0]);
             return 0;
@@ -18034,6 +18458,58 @@ int main(int argc, char **argv) {
         return 3;
     }
 
+    // Remote host selection: --unix-socket PATH is an ad-hoc host,
+    // --unix-host NAME picks a configured host from
+    // app_settings.remote_hosts ("local" forces local), and otherwise the
+    // stored default (remote_host_default) applies. A host entry with an
+    // ssh target spawns an `ssh -N -L` tunnel when its socket is not up.
+    std::vector<RemoteHostConfig> remote_hosts;
+    std::string active_host_name;
+    std::optional<SshTunnel> ssh_tunnel;
+    {
+        const bool ad_hoc = !unix_socket.empty();
+        if (ad_hoc) {
+            active_host_name = "ad-hoc";
+        } else {
+            auto probe = jing::SessionStore::open(session_root());
+            if (!probe) {
+                std::fprintf(stderr, "session store failed: %s\n",
+                             probe.error().c_str());
+                return 1;
+            }
+            remote_hosts = parse_remote_hosts(
+                probe->app_setting("remote_hosts").value_or(""));
+            std::string wanted = unix_host;
+            if (wanted.empty()) {
+                wanted = probe->app_setting("remote_host_default")
+                             .value_or("");
+            }
+            if (!wanted.empty() && wanted != "local") {
+                const auto found = std::find_if(
+                    remote_hosts.begin(), remote_hosts.end(),
+                    [&](const RemoteHostConfig &host) {
+                        return host.name == wanted;
+                    });
+                if (found == remote_hosts.end()) {
+                    std::fprintf(stderr, "unknown unix host: %s\n",
+                                 wanted.c_str());
+                    return 2;
+                }
+                unix_socket = found->socket;
+                active_host_name = found->name;
+                ssh_tunnel.emplace();
+                const std::string tunnel_error =
+                    ssh_tunnel->ensure(*found);
+                if (!tunnel_error.empty()) {
+                    std::fprintf(stderr, "unix host %s: %s\n",
+                                 found->name.c_str(),
+                                 tunnel_error.c_str());
+                    return 1;
+                }
+            }
+        }
+    }
+
     std::optional<libliui::native::ServiceClient> unix_client;
     if (!unix_socket.empty()) {
         auto connected =
@@ -18045,6 +18521,9 @@ int main(int argc, char **argv) {
                          connected.error().message.data());
             return 1;
         }
+        // Bound every startup request (environment, hello) so a hung
+        // unixd cannot block startup forever.
+        (void)connected->set_timeout_ms(15000);
         unix_client.emplace(std::move(*connected));
     }
     std::string environment;
@@ -18206,7 +18685,8 @@ int main(int argc, char **argv) {
         if (!unix_socket.empty()) {
             rpc_shell = make_remote_shell_runner(unix_socket);
         }
-        return run_rpc_mode(settings, std::move(rpc_shell));
+        return run_rpc_mode(settings, std::move(rpc_shell),
+                            active_host_name);
     }
 
     auto application =

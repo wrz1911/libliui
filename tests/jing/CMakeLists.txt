@@ -114,6 +114,12 @@ if(Python3_Interpreter_FOUND)
                 $<TARGET_FILE:libliui_jing>
                 $<TARGET_FILE:libliui_unixd>)
         set_tests_properties(jing.remote_attribution PROPERTIES TIMEOUT 40)
+        add_test(NAME jing.remote_hosts
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_remote_hosts.py
+                $<TARGET_FILE:libliui_jing>
+                $<TARGET_FILE:libliui_unixd>)
+        set_tests_properties(jing.remote_hosts PROPERTIES TIMEOUT 90)
     endif()
     if(TARGET libliui_jing_backup_helper)
         add_test(NAME jing.backup_helper
