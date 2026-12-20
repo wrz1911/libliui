@@ -4328,3 +4328,19 @@ taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 2048
   1.1773/2.3812ms，剩余成本为 321KB/646KB JSON dump；
 - `core.agency_world` 的 raw/tree 快照在 `fresh.step(5.0)` 后仍一致，
   断言 time-only 更新不会留下旧时间或破坏节点树。
+
+
+## 204. World 快照时间字段增量序列化（B-637，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024 50 time
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 2048 50 time
+```
+
+- `snapshot_dump()` 完整序列化时保存顶层 `"time":` 字节区间，仅时间变化
+  时替换该区间，不重新 dump 整棵快照；
+- `time` 模式 1025/2049 节点中位数从 1.1773/2.3812ms 降到
+  0.0037/0.0081ms；`mutate` 节点变化仍约 3.02ms；
+- `core.agency_world` 连续执行 `fresh.step(5.0)` 与 `fresh.step(7.0)`，
+  raw/tree 快照字节保持一致且时间字段正确，覆盖时间文本长度变化。

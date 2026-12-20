@@ -434,6 +434,27 @@ time          2049     5.8951    2.3812
 剩余成本主要是 321KB/646KB JSON 的 `dump()` 与返回字符串；`node_json` 与
 children 不再因单纯时间推进而重建。节点变化路径仍走 `mutate` 缓存失效。
 
+## World 快照时间字段增量序列化（B-637）
+
+时间推进的树更新已经避免重建节点，但 `snapshot_dump()` 仍会重新 `dump()`
+整棵快照。现在完整序列化时记录顶层 `"time":` 字段的字节区间；同一
+`seq`/host_only 下只有时间变化时，只计算新的 `Json(time_ms_).dump()` 并替换
+该区间，保留其余 321KB/646KB 字符串。时间字段长度变化时同步更新区间；
+`seq`、host_only 或节点/命令变化仍完整重建，`snapshot_at` 不参与该缓存。
+
+同一 `agency_observe_bench` 的 `time` 模式（Release `bench-local`、绑定 CPU 2、
+50 次）：
+
+```text
+mode   nodes  before_ms  after_ms
+time   1025     1.1773    0.0037
+time   2049     2.3812    0.0081
+```
+
+现在时间-only 成本接近缓存字符串分配/拷贝；节点变化 `mutate` 仍约
+3.02ms（1025 节点）。raw/tree 快照在 `step(5.0)` 与 `step(7.0)` 后的字节
+一致性由 `core.agency_world` 覆盖。
+
 
 ## UI 栈自下而上的排查（2026-12-20，景）
 

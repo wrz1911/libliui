@@ -66,6 +66,10 @@
   变化时只更新缓存顶层 `time` 并复用节点/children/命令树；
   `agency_observe_bench` 的 `time` 模式 1025/2049 节点从约
   2.91/5.90 ms 降到 1.18/2.38 ms，`snapshot_dump` 仍需重新序列化。
+- World 快照时间字段增量序列化（B-637）：完整 dump 时记录顶层 `"time":`
+  字节区间，只推进时间时替换该区间而不重 dump 整树；`time` 模式
+  1025/2049 节点进一步降到约 0.0037/0.0081 ms，`mutate` 节点变化仍约
+  3.02 ms（1025 节点）。
 - 可执行 recipe 示例位于 `examples/llm-recipes/main.cpp`；最小公开 starter
   位于 `examples/lap-starter/`（target `libliui_lap_starter`，`core.lap_starter`）；
   可选 debug sidecar 为 `scripts/lap debug --pid ...`；不新增核心 C ABI。

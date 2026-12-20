@@ -232,6 +232,9 @@ namespace libliui::agency {
         mutable double snapshot_dump_time_ms_ = 0.0;
         mutable bool snapshot_dump_host_only_ = false;
         mutable bool snapshot_dump_valid_ = false;
+        mutable std::size_t snapshot_dump_time_begin_ = 0;
+        mutable std::size_t snapshot_dump_time_end_ = 0;
+        mutable bool snapshot_dump_time_span_valid_ = false;
         mutable std::unordered_map<std::string, Json> node_json_cache_;
         bool paused_ = true;
         double rate_ = 1.0;

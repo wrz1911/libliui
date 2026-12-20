@@ -710,14 +710,36 @@ namespace {
     const std::string &World::snapshot_dump(bool include_host_only) const {
         // Refreshes the cached tree first (no copy on a hit).
         (void)snapshot_cached(include_host_only);
-        if (!snapshot_dump_valid_ || snapshot_dump_seq_ != seq_ ||
-            snapshot_dump_time_ms_ != time_ms_ ||
-            snapshot_dump_host_only_ != include_host_only) {
-            snapshot_dump_cache_ = snapshot_cache_.dump();
-            snapshot_dump_seq_ = seq_;
-            snapshot_dump_time_ms_ = time_ms_;
-            snapshot_dump_host_only_ = include_host_only;
-            snapshot_dump_valid_ = true;
+        if (snapshot_dump_valid_ && snapshot_dump_seq_ == seq_ &&
+            snapshot_dump_host_only_ == include_host_only &&
+            snapshot_dump_time_span_valid_) {
+            if (snapshot_dump_time_ms_ != time_ms_) {
+                const std::string time = Json(time_ms_).dump();
+                snapshot_dump_cache_.replace(
+                    snapshot_dump_time_begin_,
+                    snapshot_dump_time_end_ - snapshot_dump_time_begin_,
+                    time);
+                snapshot_dump_time_end_ =
+                    snapshot_dump_time_begin_ + time.size();
+                snapshot_dump_time_ms_ = time_ms_;
+            }
+            return snapshot_dump_cache_;
+        }
+        snapshot_dump_cache_ = snapshot_cache_.dump();
+        snapshot_dump_seq_ = seq_;
+        snapshot_dump_time_ms_ = time_ms_;
+        snapshot_dump_host_only_ = include_host_only;
+        snapshot_dump_valid_ = true;
+        snapshot_dump_time_span_valid_ = false;
+        const std::size_t marker = snapshot_dump_cache_.find("\"time\":");
+        if (marker != std::string::npos) {
+            const std::size_t begin = marker + 7;
+            const std::size_t end = snapshot_dump_cache_.find(',', begin);
+            if (end != std::string::npos && end >= begin) {
+                snapshot_dump_time_begin_ = begin;
+                snapshot_dump_time_end_ = end;
+                snapshot_dump_time_span_valid_ = true;
+            }
         }
         return snapshot_dump_cache_;
     }

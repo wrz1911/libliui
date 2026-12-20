@@ -253,6 +253,11 @@
   `agency_observe_bench` 增 `time` 第三参数：1025/2049 节点仅推进时间
   从 2.9144/5.8951ms 降到 1.1773/2.3812ms；`mutate` 仍约 3.05ms。
   `core.agency_world` 新增 time-only raw/tree 快照一致性断言。
+- World 快照时间字段增量序列化（B-637）：`snapshot_dump` 完整 dump 时记录
+  顶层 `"time":` 字节区间，seq/host_only 不变且仅时间变化时只替换该区间，
+  不重 dump 整树；time 基准 1025/2049 节点再降到约 0.0037/0.0081ms，
+  `mutate` 节点变化仍约 3.02ms。`core.agency_world` 覆盖 step(5.0) 再到
+  step(7.0) 的 raw/tree 字节一致性与时间字段长度变化。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

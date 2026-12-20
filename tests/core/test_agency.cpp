@@ -995,6 +995,16 @@ int main() {
         check(raw_stepped == stepped_tree.dump() &&
                   near(stepped_tree["result"].value("time", 0.0), 5.0),
               "raw snapshot follows time-only changes");
+
+        fresh.step(7.0);
+        const Json stepped_again_tree = tree_protocol.handle(snapshot_request);
+        (void)raw_protocol.handle(snapshot_request);
+        const std::string raw_stepped_again =
+            raw_protocol.take_raw_response();
+        check(raw_stepped_again == stepped_again_tree.dump() &&
+                  near(stepped_again_tree["result"].value("time", 0.0),
+                       12.0),
+              "raw snapshot follows time-only time width changes");
     }
 
     if (failures != 0) {
