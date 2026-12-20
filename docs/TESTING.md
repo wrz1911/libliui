@@ -5165,3 +5165,15 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
   CaretGeometry；
 - `core.xun_json` 覆盖 result_schemas/SolvedNode/HitResult 输出；
 - catalog feature 42；无新增 limitation。
+
+
+## 259. 巽为风工具 envelope schema（B-693，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- catalog 增加 `tool_envelopes`：success、error、ToolError；
+- `core.xun_json` 覆盖 `tool_envelopes` 与 `ToolError`；
+- catalog feature 43；无新增 limitation。

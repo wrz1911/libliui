@@ -236,6 +236,10 @@ int main() {
                    catalog_response.find("\"SolvedNode\"") !=
                        std::string::npos &&
                    catalog_response.find("\"HitResult\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"tool_envelopes\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"ToolError\"") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
         return 1;

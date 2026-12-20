@@ -798,7 +798,7 @@ inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
     {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 42> feature_infos{{
+inline constexpr std::array<std::string_view, 43> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -841,6 +841,7 @@ inline constexpr std::array<std::string_view, 42> feature_infos{{
     "scene_schema",
     "diagnostic_catalog",
     "result_schemas",
+    "tool_envelope_schema",
 }};
 
 inline constexpr std::array<std::string_view, 3> limitation_infos{{

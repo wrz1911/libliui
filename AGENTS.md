@@ -555,6 +555,9 @@
   TextShadow/Rgba/Diagnostic/Validation/NodeInspection/PlanDiff/NodeDelta/
   Measurement/HitResult/CaretGeometry；feature 增 result_schemas；
   `core.xun_json` 覆盖 result_schemas/SolvedNode/HitResult。
+- 巽为风工具 envelope schema（B-693）：catalog 增加 tool_envelopes
+  （success/error/ToolError 的 required/optional/fields）；feature 增
+  tool_envelope_schema；`core.xun_json` 覆盖 tool_envelopes/ToolError。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

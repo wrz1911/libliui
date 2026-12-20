@@ -2213,6 +2213,51 @@ inline Value result_schemas_value() {
     return Value(std::move(schema));
 }
 
+inline Value tool_envelopes_value() {
+    auto list = [](std::initializer_list<std::string_view> names) {
+        Array array;
+        for (std::string_view name : names) {
+            array.push_back(Value(name));
+        }
+        return Value(std::move(array));
+    };
+    auto type_map = [](std::initializer_list<
+                       std::pair<std::string_view, std::string_view>>
+                           entries) {
+        Object object;
+        for (const auto &[field, type] : entries) {
+            object.emplace(std::string(field), Value(type));
+        }
+        return Value(std::move(object));
+    };
+    Object envelopes;
+    envelopes.emplace(
+        "success",
+        make_object(
+            {{"required", list({"ok", "result"})},
+             {"optional", list({})},
+             {"fields",
+              type_map({{"ok", "boolean"}, {"result", "any"}})}}));
+    envelopes.emplace(
+        "error",
+        make_object(
+            {{"required", list({"ok", "error"})},
+             {"optional", list({})},
+             {"fields",
+              type_map({{"ok", "boolean"}, {"error", "ToolError"}})}}));
+    envelopes.emplace(
+        "ToolError",
+        make_object(
+            {{"required", list({"offset", "path", "message"})},
+             {"optional", list({"code", "suggestions", "operation"})},
+             {"fields",
+              type_map({{"offset", "integer"}, {"path", "string"},
+                        {"message", "string"}, {"code", "string"},
+                        {"suggestions", "string[]"},
+                        {"operation", "integer"}})}}));
+    return Value(std::move(envelopes));
+}
+
 inline Value catalog_value(const Catalog &catalog,
                            const Tokens *tokens = nullptr) {
     auto names = [](const auto &infos) {
@@ -2276,7 +2321,8 @@ inline Value catalog_value(const Catalog &catalog,
          {"patch_ops", patch_ops_value()},
          {"patch_op_schema", patch_op_schema_value()},
          {"scene_schema", scene_schema_value()},
-         {"result_schemas", result_schemas_value()}};
+         {"result_schemas", result_schemas_value()},
+         {"tool_envelopes", tool_envelopes_value()}};
     if (tokens != nullptr) {
         object.emplace(
             "space_values",
