@@ -23,8 +23,9 @@
 - 巽为风 Style 引擎 Phase 1 prototype（B-647）：新增 header-only
   `include/libliui/xun.hpp`，提供 `row`/`column`/`text`、Hug/Fixed、跨轴
   Fill、padding/gap、Role/Theme 样式解析、headless 文本测量与结构化诊断；
-  `core.xun` 覆盖 headless 布局、Fill 限制与文本溢出。主轴 Fill、JSON
-  工具、patch/diff/inspect、绘制适配器和其他节点仍未实现；不改变现有
+  `core.xun` 覆盖 headless 布局、Fill 限制与文本溢出。B-648 已补 weighted
+  主轴 Fill（row 宽度 / column 高度按 weight 分配）；JSON 工具、
+  patch/diff/inspect、绘制适配器和其他节点仍未实现；不改变现有
   ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`

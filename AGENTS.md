@@ -308,11 +308,17 @@
   的 A2UI 闭合词汇/escape/机器读取证据；结论是闭合核心 + typed override +
   显式诊断，而不是 CSS/QML 或新协议；spacing/density 必须是 token 轴。
 - 巽为风 Phase 1 prototype（B-647）：新增 header-only
-  `include/libliui/xun.hpp`，实现 row/column/text、Hug/Fixed、跨轴 Fill、
+  `include/libliui/xun.hpp`，实现 row/column/text、Hug/Fixed、Fill（B-647
+  初版仅跨轴）、
   padding/gap、Role→Theme 样式解析、headless 文本测量、Plan/SolvedNode 与
-  诊断；`core.xun` 覆盖基础布局、unsupported_main_fill、unbounded_fill、
-  text_overflow。主轴 Fill、JSON 工具面、patch/diff/inspect、渲染适配器和
-  其他节点仍未实现；不改变现有 ABI/World/LAP。
+  诊断；`core.xun` 覆盖基础布局、unbounded_fill、text_overflow。JSON 工具面、
+  patch/diff/inspect、渲染适配器和其他节点仍未实现；不改变现有
+  ABI/World/LAP。
+- 巽为风主轴 Fill（B-648）：`row` 的宽度 Fill、`column` 的高度 Fill 现在
+  按 weight 分配剩余主轴空间，支持 `SizeSpec::fill(weight)`；fill 子节点先
+  按基础尺寸预留，再以最终主轴尺寸测量其内部，主轴 Fill 只在父轴有界时
+  生效，无界仍报 `unbounded_fill`。`core.xun` 增加 row 权重 1:2 与 column
+  高度 1:2 分配测试；仍不改变现有 ABI/World/LAP。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

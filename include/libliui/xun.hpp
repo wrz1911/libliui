@@ -28,8 +28,8 @@ namespace libliui::xun {
 //
 // Deliberate prototype limits:
 //   * kinds: row, column, text;
-//   * width/height: Hug, Fixed, and Fill only on the parent's cross axis;
-//   * main-axis Fill is reported as unsupported_main_fill for now;
+//   * width/height: Hug, Fixed, and weighted Fill in either axis when the
+//     parent axis is bounded;
 //   * no role/state recipes beyond the small Role enum below;
 //   * no paint adapter yet: the plan is a queryable layout result.
 
@@ -116,6 +116,7 @@ enum class SizeMode : std::uint8_t {
 struct SizeSpec {
     SizeMode mode = SizeMode::hug;
     Length value;
+    float weight = 1.0f;
 
     static constexpr SizeSpec hug() noexcept {
         return SizeSpec{SizeMode::hug, {}};
@@ -125,8 +126,11 @@ struct SizeSpec {
         return SizeSpec{SizeMode::fixed, value};
     }
 
-    static constexpr SizeSpec fill() noexcept {
-        return SizeSpec{SizeMode::fill, {}};
+    static constexpr SizeSpec fill(float weight = 1.0f) noexcept {
+        SizeSpec result;
+        result.mode = SizeMode::fill;
+        result.weight = weight;
+        return result;
     }
 };
 
@@ -214,7 +218,6 @@ enum class DiagnosticCode : std::uint8_t {
     empty_id,
     duplicate_id,
     text_has_children,
-    unsupported_main_fill,
     unbounded_fill,
     content_overflow,
     text_overflow,
@@ -274,7 +277,6 @@ struct ResolvedInsets {
 enum class FillPolicy : std::uint8_t {
     allowed,
     unbounded,
-    unsupported_main_axis,
 };
 
 struct Env {
@@ -282,6 +284,8 @@ struct Env {
     float max_height = 0.0f;
     FillPolicy fill_width = FillPolicy::unbounded;
     FillPolicy fill_height = FillPolicy::unbounded;
+    std::optional<float> forced_width;
+    std::optional<float> forced_height;
 };
 
 struct AxisResult {
@@ -444,7 +448,11 @@ inline ResolvedStyle resolve_style(const Node &node,
 }
 
 inline AxisResult resolve_axis(SizeSpec spec, const Tokens &tokens,
-                               float available, FillPolicy policy) noexcept {
+                               float available, FillPolicy policy,
+                               std::optional<float> forced = std::nullopt) noexcept {
+    if (forced) {
+        return AxisResult{*forced, true};
+    }
     switch (spec.mode) {
         case SizeMode::fixed:
             return AxisResult{tokens.resolve(spec.value), true};
@@ -457,6 +465,34 @@ inline AxisResult resolve_axis(SizeSpec spec, const Tokens &tokens,
             return AxisResult{0.0f, false};
     }
     return AxisResult{0.0f, false};
+}
+
+inline void report_width_fill_limit(const Node &node, const Env &env,
+                                    bool forced,
+                                    std::vector<Diagnostic> &diagnostics) {
+    if (forced) {
+        return;
+    }
+    if (node.layout.width.mode == SizeMode::fill &&
+        env.fill_width != FillPolicy::allowed) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::unbounded_fill, node,
+                       "Fill width requires a bounded parent");
+    }
+}
+
+inline void report_height_fill_limit(const Node &node, const Env &env,
+                                     bool forced,
+                                     std::vector<Diagnostic> &diagnostics) {
+    if (forced) {
+        return;
+    }
+    if (node.layout.height.mode == SizeMode::fill &&
+        env.fill_height != FillPolicy::allowed) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::unbounded_fill, node,
+                       "Fill height requires a bounded parent");
+    }
 }
 
 inline libliui_text_style public_text_style(const core::TextStyle &style) noexcept {
@@ -529,34 +565,14 @@ inline Measure measure_text_node(
     const float pad_y = pad_top + pad_bottom;
     const AxisResult width =
         resolve_axis(node.layout.width, tokens, env.max_width,
-                     env.fill_width);
+                     env.fill_width, env.forced_width);
     const AxisResult height =
         resolve_axis(node.layout.height, tokens, env.max_height,
-                     env.fill_height);
-    if (node.layout.width.mode == SizeMode::fill &&
-        env.fill_width != FillPolicy::allowed) {
-        add_diagnostic(
-            diagnostics, Severity::warning,
-            env.fill_width == FillPolicy::unsupported_main_axis
-                ? DiagnosticCode::unsupported_main_fill
-                : DiagnosticCode::unbounded_fill,
-            node,
-            env.fill_width == FillPolicy::unsupported_main_axis
-                ? "Fill is not supported on this main axis yet"
-                : "Fill width requires a bounded parent");
-    }
-    if (node.layout.height.mode == SizeMode::fill &&
-        env.fill_height != FillPolicy::allowed) {
-        add_diagnostic(
-            diagnostics, Severity::warning,
-            env.fill_height == FillPolicy::unsupported_main_axis
-                ? DiagnosticCode::unsupported_main_fill
-                : DiagnosticCode::unbounded_fill,
-            node,
-            env.fill_height == FillPolicy::unsupported_main_axis
-                ? "Fill is not supported on this main axis yet"
-                : "Fill height requires a bounded parent");
-    }
+                     env.fill_height, env.forced_height);
+    report_width_fill_limit(node, env, env.forced_width.has_value(),
+                            diagnostics);
+    report_height_fill_limit(node, env, env.forced_height.has_value(),
+                             diagnostics);
     const float max_text_width =
         width.exact ? content_extent(width.size, pad_x)
                     : content_extent(env.max_width, pad_x);
@@ -632,6 +648,43 @@ inline void check_content_overflow(const Node &node,
     }
 }
 
+inline void distribute_fill_sizes(std::vector<float> &sizes,
+                                  const std::vector<float> &weights,
+                                  const std::vector<std::uint8_t> &is_fill,
+                                  float remaining) {
+    std::vector<std::size_t> fill_indices;
+    double total_weight = 0.0;
+    for (std::size_t index = 0; index < sizes.size(); ++index) {
+        if (is_fill[index] != 0) {
+            fill_indices.push_back(index);
+            total_weight += std::max(0.0f, weights[index]);
+        }
+    }
+    if (fill_indices.empty()) {
+        return;
+    }
+    remaining = std::max(0.0f, remaining);
+    const double effective_total =
+        total_weight > 0.0 ? total_weight
+                           : static_cast<double>(fill_indices.size());
+    float allocated = 0.0f;
+    for (std::size_t at = 0; at < fill_indices.size(); ++at) {
+        const std::size_t index = fill_indices[at];
+        float share = 0.0f;
+        if (at + 1 == fill_indices.size()) {
+            share = std::max(0.0f, remaining - allocated);
+        } else {
+            const double weight =
+                total_weight > 0.0
+                    ? static_cast<double>(std::max(0.0f, weights[index]))
+                    : 1.0;
+            share = static_cast<float>(remaining * weight / effective_total);
+        }
+        sizes[index] = std::max(0.0f, share);
+        allocated += sizes[index];
+    }
+}
+
 inline Measure measure_container(
     const Node &node, const Env &env, const ui::Theme &theme,
     const Tokens &tokens, libliui_core_text_context *text_context,
@@ -649,34 +702,14 @@ inline Measure measure_container(
     measured.gap = tokens.resolve(node.layout.gap);
     const AxisResult width =
         resolve_axis(node.layout.width, tokens, env.max_width,
-                     env.fill_width);
+                     env.fill_width, env.forced_width);
     const AxisResult height =
         resolve_axis(node.layout.height, tokens, env.max_height,
-                     env.fill_height);
-    if (node.layout.width.mode == SizeMode::fill &&
-        env.fill_width != FillPolicy::allowed) {
-        add_diagnostic(
-            diagnostics, Severity::warning,
-            env.fill_width == FillPolicy::unsupported_main_axis
-                ? DiagnosticCode::unsupported_main_fill
-                : DiagnosticCode::unbounded_fill,
-            node,
-            env.fill_width == FillPolicy::unsupported_main_axis
-                ? "Fill is not supported on this main axis yet"
-                : "Fill width requires a bounded parent");
-    }
-    if (node.layout.height.mode == SizeMode::fill &&
-        env.fill_height != FillPolicy::allowed) {
-        add_diagnostic(
-            diagnostics, Severity::warning,
-            env.fill_height == FillPolicy::unsupported_main_axis
-                ? DiagnosticCode::unsupported_main_fill
-                : DiagnosticCode::unbounded_fill,
-            node,
-            env.fill_height == FillPolicy::unsupported_main_axis
-                ? "Fill is not supported on this main axis yet"
-                : "Fill height requires a bounded parent");
-    }
+                     env.fill_height, env.forced_height);
+    report_width_fill_limit(node, env, env.forced_width.has_value(),
+                            diagnostics);
+    report_height_fill_limit(node, env, env.forced_height.has_value(),
+                             diagnostics);
     const float content_max_width =
         content_extent(width.exact ? width.size : env.max_width, pad_x);
     const float content_max_height =
@@ -684,37 +717,112 @@ inline Measure measure_container(
     Env child_env;
     child_env.max_width = content_max_width;
     child_env.max_height = content_max_height;
-    if (node.kind == Kind::row) {
-        child_env.fill_width = FillPolicy::unsupported_main_axis;
-        child_env.fill_height =
-            height.exact ? FillPolicy::allowed : FillPolicy::unbounded;
+    child_env.fill_width =
+        width.exact ? FillPolicy::allowed : FillPolicy::unbounded;
+    child_env.fill_height =
+        height.exact ? FillPolicy::allowed : FillPolicy::unbounded;
+
+    const std::size_t count = node.children.size();
+    std::vector<Measure> children(count);
+    std::vector<float> weights(count, 0.0f);
+    std::vector<std::uint8_t> is_fill(count, 0);
+    const float gaps =
+        count > 1 ? measured.gap * static_cast<float>(count - 1) : 0.0f;
+
+    if (node.kind == Kind::row && width.exact) {
+        float non_fill_width = 0.0f;
+        bool has_fill = false;
+        for (std::size_t index = 0; index < count; ++index) {
+            const Node &child = node.children[index];
+            if (child.layout.width.mode == SizeMode::fill) {
+                is_fill[index] = 1;
+                weights[index] = child.layout.width.weight;
+                has_fill = true;
+            } else {
+                children[index] = measure_node(
+                    child, child_env, theme, tokens, text_context,
+                    diagnostics);
+                non_fill_width += children[index].width;
+            }
+        }
+        if (has_fill) {
+            std::vector<float> sizes(count, 0.0f);
+            for (std::size_t index = 0; index < count; ++index) {
+                if (is_fill[index] == 0) {
+                    sizes[index] = children[index].width;
+                }
+            }
+            distribute_fill_sizes(
+                sizes, weights, is_fill,
+                content_max_width - non_fill_width - gaps);
+            for (std::size_t index = 0; index < count; ++index) {
+                if (is_fill[index] == 0) {
+                    continue;
+                }
+                Env forced = child_env;
+                forced.forced_width = sizes[index];
+                children[index] = measure_node(
+                    node.children[index], forced, theme, tokens,
+                    text_context, diagnostics);
+            }
+        }
+    } else if (node.kind == Kind::column && height.exact) {
+        float non_fill_height = 0.0f;
+        bool has_fill = false;
+        for (std::size_t index = 0; index < count; ++index) {
+            const Node &child = node.children[index];
+            if (child.layout.height.mode == SizeMode::fill) {
+                is_fill[index] = 1;
+                weights[index] = child.layout.height.weight;
+                has_fill = true;
+            } else {
+                children[index] = measure_node(
+                    child, child_env, theme, tokens, text_context,
+                    diagnostics);
+                non_fill_height += children[index].height;
+            }
+        }
+        if (has_fill) {
+            std::vector<float> sizes(count, 0.0f);
+            for (std::size_t index = 0; index < count; ++index) {
+                if (is_fill[index] == 0) {
+                    sizes[index] = children[index].height;
+                }
+            }
+            distribute_fill_sizes(
+                sizes, weights, is_fill,
+                content_max_height - non_fill_height - gaps);
+            for (std::size_t index = 0; index < count; ++index) {
+                if (is_fill[index] == 0) {
+                    continue;
+                }
+                Env forced = child_env;
+                forced.forced_height = sizes[index];
+                children[index] = measure_node(
+                    node.children[index], forced, theme, tokens,
+                    text_context, diagnostics);
+            }
+        }
     } else {
-        child_env.fill_width =
-            width.exact ? FillPolicy::allowed : FillPolicy::unbounded;
-        child_env.fill_height = FillPolicy::unsupported_main_axis;
+        for (std::size_t index = 0; index < count; ++index) {
+            children[index] = measure_node(
+                node.children[index], child_env, theme, tokens,
+                text_context, diagnostics);
+        }
     }
-    measured.children.reserve(node.children.size());
-    for (const Node &child : node.children) {
-        measured.children.push_back(measure_node(
-            child, child_env, theme, tokens, text_context, diagnostics));
-    }
+    measured.children = std::move(children);
     measured.width = width.exact ? width.size : 0.0f;
     measured.height = height.exact ? height.size : 0.0f;
     if (node.kind == Kind::row) {
         const float required_width =
             sum_child_widths(measured, measured.gap);
-        if (width.exact) {
-            check_content_overflow(node, Severity::warning, required_width,
-                                   content_max_width,
-                                   "row children exceed available width",
-                                   diagnostics);
-        } else {
+        if (!width.exact) {
             measured.width = required_width + pad_x;
-            check_content_overflow(node, Severity::warning, required_width,
-                                   content_max_width,
-                                   "row children exceed available width",
-                                   diagnostics);
         }
+        check_content_overflow(node, Severity::warning, required_width,
+                               content_max_width,
+                               "row children exceed available width",
+                               diagnostics);
         const float required_height = max_child_height(measured);
         if (!height.exact) {
             measured.height = required_height + pad_y;

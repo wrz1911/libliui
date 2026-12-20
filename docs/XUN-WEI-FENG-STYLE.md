@@ -666,19 +666,18 @@ xun.catalog
 [xun.hpp](../include/libliui/xun.hpp)：
 
 - `row` / `column` / `text`；
-- `Hug` / `Fixed`，以及有界父级上的**跨轴 Fill**；
+- `Hug` / `Fixed`，以及在父级对应轴有界时的**加权 Fill**（主轴与跨轴）；
 - `padding` / `gap` 的 `SpaceToken` 或 literal；
 - `Role` 到 `Theme` 语义色/文本 role 的解析，支持节点显式 override；
 - 通过公开 headless `libliui_core_text_context` 做真实文本测量；
-- 结构化诊断：重复/空 id、文本子节点、主/跨轴 Fill 限制、内容/文本溢出、
-  样式解析失败等；
+- 结构化诊断：重复/空 id、文本子节点、无界 Fill、内容/文本溢出、样式解析
+  失败等；
 - C++ `Engine::create` / `Engine::solve` 与 `SolvedNode` 查询；
 - `core.xun` headless 测试。
 
-**尚未实现**：主轴 Fill 分布、role/state 注册与 catalog、JSON 工具面、
-patch/diff/inspect/validate 工具、绘制适配器、grid/overlay/scroll/image/
-custom 节点、增量布局。Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，
-也不强迫应用迁移。
+**尚未实现**：role/state 注册与 catalog、JSON 工具面、patch/diff/inspect/
+validate 工具、绘制适配器、grid/overlay/scroll/image/custom 节点、增量布局。
+Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 
 ## 16. 来源
 

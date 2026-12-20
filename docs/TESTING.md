@@ -4513,8 +4513,23 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
   context，`Engine::solve(theme, scene, viewport)` 返回
   `Plan{root, diagnostics}`；
 - `core.xun` 覆盖：column 卡片的 Fill 宽度/Hug 高度、padding/gap、角色到
-  Theme 文本样式解析、嵌套节点查询；row 主轴 Fill 报
-  `unsupported_main_fill`；Hug column 下的 Fill 报 `unbounded_fill`；固定
-  文本高度不足报 `text_overflow`；
-- 当前支持 `row`/`column`/`text`，Hug/Fixed 与有界跨轴 Fill；主轴 Fill、
-  JSON 工具面、patch/diff/inspect、绘制适配器与其他节点尚未实现。
+  Theme 文本样式解析、嵌套节点查询；Hug column 下的 Fill 报
+  `unbounded_fill`；固定文本高度不足报 `text_overflow`；B-647 初版的 row
+  主轴 Fill 限制已在 B-648 补齐（见 §215）；
+- B-647 初版支持 `row`/`column`/`text`、Hug/Fixed 与有界跨轴 Fill；
+  JSON 工具面、patch/diff/inspect、绘制适配器与其他节点仍尚未实现。
+
+
+## 215. 巽为风主轴 Fill 与权重（B-648，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `SizeSpec::fill(weight)` 支持权重；`row` 的宽度 Fill 与 `column` 的高度
+  Fill 现在在父级主轴有界时按 weight 分配剩余空间；
+- fill 子节点先以基础尺寸预留，再用最终主轴尺寸测量其内部文本/子节点；
+- `core.xun` 新增：row 两子宽度权重 1:2 → 100/200；column 两行高度权重
+  1:2 → 200/3 与 400/3；
+- 父级主轴无界时仍报 `unbounded_fill`，不会静默想当然分配。

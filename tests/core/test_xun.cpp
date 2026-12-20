@@ -107,8 +107,7 @@ int main() {
         return 1;
     }
 
-    // Width Fill in a row is main-axis Fill; the first prototype reports it
-    // instead of silently treating it as Hug.
+    // Width Fill in a row is distributed across the bounded main axis.
     Scene row_scene;
     row_scene.root.id = "row";
     row_scene.root.kind = Kind::row;
@@ -124,8 +123,81 @@ int main() {
     const auto row_plan =
         engine->solve(*theme, row_scene, Viewport{300.0f, 200.0f});
     if (!check(row_plan.has_value(), "solve row") ||
-        !check(has_code(*row_plan, DiagnosticCode::unsupported_main_fill),
-               "main-axis Fill is diagnosed")) {
+        !check(row_plan->diagnostics.empty(),
+               "main-axis Fill should not diagnose") ||
+        !check(row_plan->root.children.size() == 1 &&
+                   near(row_plan->root.children[0].box.width, 300.0f),
+               "row main-axis Fill consumes available width")) {
+        return 1;
+    }
+
+    // Weighted main-axis Fill is deterministic and preserves the remainder.
+    Scene weighted_row_scene;
+    weighted_row_scene.root.id = "weighted-row";
+    weighted_row_scene.root.kind = Kind::row;
+    weighted_row_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(300.0f));
+    weighted_row_scene.root.layout.height = SizeSpec::hug();
+    weighted_row_scene.root.layout.gap = Length::px(0.0f);
+    Node first;
+    first.id = "first";
+    first.kind = Kind::text;
+    first.role = Role::body;
+    first.layout.width = SizeSpec::fill(1.0f);
+    first.text = "one";
+    Node second;
+    second.id = "second";
+    second.kind = Kind::text;
+    second.role = Role::body;
+    second.layout.width = SizeSpec::fill(2.0f);
+    second.text = "two";
+    weighted_row_scene.root.children.push_back(first);
+    weighted_row_scene.root.children.push_back(second);
+    const auto weighted_plan =
+        engine->solve(*theme, weighted_row_scene, Viewport{300.0f, 200.0f});
+    if (!check(weighted_plan.has_value(), "solve weighted row") ||
+        !check(weighted_plan->root.children.size() == 2 &&
+                   near(weighted_plan->root.children[0].box.width, 100.0f) &&
+                   near(weighted_plan->root.children[1].box.width, 200.0f),
+               "weighted main-axis Fill distributes by weight")) {
+        return 1;
+    }
+
+    // Column main-axis (height) Fill uses the same distribution and forces
+    // the child's final height before measuring its internals.
+    Scene weighted_column_scene;
+    weighted_column_scene.root.id = "weighted-column";
+    weighted_column_scene.root.kind = Kind::column;
+    weighted_column_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(300.0f));
+    weighted_column_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(200.0f));
+    weighted_column_scene.root.layout.gap = Length::px(0.0f);
+    Node top;
+    top.id = "top";
+    top.kind = Kind::row;
+    top.layout.width = SizeSpec::fill();
+    top.layout.height = SizeSpec::fill(1.0f);
+    Node bottom;
+    bottom.id = "bottom";
+    bottom.kind = Kind::row;
+    bottom.layout.width = SizeSpec::fill();
+    bottom.layout.height = SizeSpec::fill(2.0f);
+    weighted_column_scene.root.children.push_back(top);
+    weighted_column_scene.root.children.push_back(bottom);
+    const auto weighted_column_plan =
+        engine->solve(*theme, weighted_column_scene,
+                      Viewport{300.0f, 200.0f});
+    if (!check(weighted_column_plan.has_value(),
+               "solve weighted column") ||
+        !check(weighted_column_plan->diagnostics.empty(),
+               "column main-axis Fill should not diagnose") ||
+        !check(weighted_column_plan->root.children.size() == 2 &&
+                   near(weighted_column_plan->root.children[0].box.height,
+                        200.0f / 3.0f) &&
+                   near(weighted_column_plan->root.children[1].box.height,
+                        400.0f / 3.0f),
+               "column main-axis Fill distributes height by weight")) {
         return 1;
     }
 
