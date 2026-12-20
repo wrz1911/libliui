@@ -446,6 +446,16 @@
   在滚动轴给子项无界约束
   <https://api.flutter.dev/flutter/widgets/SingleChildScrollView-class.html>。
   对应本项目：viewport 只裁剪内容区，滚动轴不因视口高度/宽度提前截断子项。
+- 巽为风 grid 行高 Fill（B-672）：grid 宽高都 exact 时，高度 Fill 子项按
+  所在行 fill 权重和参与剩余行高分配（先量非 Fill 行高，再分剩余，再强制
+  行高）；至少一轴 Hug 时仍 fill_not_supported。catalog feature 增
+  grid_fill_height，limitation 改 no_grid_fill_height_when_hug_axis；
+  `core.xun` 覆盖 200x120/2 列权重 1/3 行高 35/75。
+  调研：CSS Grid 的 fr 在非弹性 track 排完后分配剩余空间
+  <https://drafts.csswg.org/css-grid-1/#4>；MDN grid-auto-rows 的 flex 份额
+  <https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/grid-auto-rows>。
+  对应本项目：行高按行内 fill 权重和分配，避免 row-weight 语义与现有
+  weighted Fill 混用。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

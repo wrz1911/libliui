@@ -4881,3 +4881,17 @@ ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
   clamp、padding 裁剪；`core.xun_draw` 覆盖绘制；`core.xun_json` 覆盖
   JSON 解析与 Plan 输出；
 - catalog kinds 7、diagnostics 21、features 24、limitations 5。
+
+
+## 238. 巽为风 grid 行高 Fill（B-672，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- grid 宽高都 exact 时，非 Fill 子项先确定行高，剩余高度按行内 fill 权重和
+  分配；Fill 子项最后以 forced height 测量；
+- `core.xun` 验证 200x120、2 列、行权重 1/3 时行高为 35/75，且没有
+  `fill_not_supported`；至少一轴 Hug 时仍不支持；
+- catalog feature 25、limitations 5（`no_grid_fill_height_when_hug_axis`）。

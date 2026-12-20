@@ -731,7 +731,7 @@ inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
     {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 24> feature_infos{{
+inline constexpr std::array<std::string_view, 25> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -756,6 +756,7 @@ inline constexpr std::array<std::string_view, 24> feature_infos{{
     "scene_role_recipes",
     "text_ellipsis",
     "scroll_viewport",
+    "grid_fill_height",
 }};
 
 inline constexpr std::array<std::string_view, 5> limitation_infos{{
@@ -763,7 +764,7 @@ inline constexpr std::array<std::string_view, 5> limitation_infos{{
     "no_image",
     "no_incremental_layout",
     "no_custom_leaf_registry",
-    "no_grid_fill_height",
+    "no_grid_fill_height_when_hug_axis",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {
@@ -1668,10 +1669,63 @@ inline Measure measure_container(
         } else {
             grid_env.fill_width = FillPolicy::unbounded;
         }
+        const bool fill_rows = width.exact && height.exact;
+        const std::size_t row_count =
+            count == 0 ? 0 : (count + columns - 1) / columns;
+        std::vector<std::uint8_t> row_fill(row_count, 0);
+        std::vector<float> row_weights(row_count, 0.0f);
         for (std::size_t index = 0; index < count; ++index) {
-            children[index] = measure_node(
-                node.children[index], grid_env, theme, tokens,
-                text_context, diagnostics);
+            const Node &child = node.children[index];
+            const bool height_fill =
+                child.layout.height.mode == SizeMode::fill;
+            if (fill_rows && height_fill) {
+                const std::size_t row = index / columns;
+                row_fill[row] = 1;
+                row_weights[row] += child.layout.height.weight;
+            } else {
+                children[index] = measure_node(
+                    child, grid_env, theme, tokens, text_context,
+                    diagnostics);
+            }
+        }
+        if (fill_rows) {
+            std::vector<float> row_heights(row_count, 0.0f);
+            for (std::size_t index = 0; index < count; ++index) {
+                if (row_fill[index / columns] != 0 &&
+                    node.children[index].layout.height.mode ==
+                        SizeMode::fill) {
+                    continue;
+                }
+                row_heights[index / columns] =
+                    std::max(row_heights[index / columns],
+                             children[index].height);
+            }
+            const float row_gaps =
+                row_count > 1 ? measured.gap *
+                                    static_cast<float>(row_count - 1)
+                              : 0.0f;
+            float base_height = row_gaps;
+            for (float height : row_heights) {
+                base_height += height;
+            }
+            const float remaining =
+                std::max(0.0f, content_max_height - base_height);
+            std::vector<float> extra(row_count, 0.0f);
+            distribute_fill_sizes(extra, row_weights, row_fill, remaining);
+            for (std::size_t row = 0; row < row_count; ++row) {
+                row_heights[row] += extra[row];
+            }
+            for (std::size_t index = 0; index < count; ++index) {
+                if (node.children[index].layout.height.mode !=
+                    SizeMode::fill) {
+                    continue;
+                }
+                Env forced = grid_env;
+                forced.forced_height = row_heights[index / columns];
+                children[index] = measure_node(
+                    node.children[index], forced, theme, tokens,
+                    text_context, diagnostics);
+            }
         }
     } else {
         for (std::size_t index = 0; index < count; ++index) {

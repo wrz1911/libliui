@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 7 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 21 &&
-                   listed.features.size() == 24 &&
+                   listed.features.size() == 25 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -813,6 +813,56 @@ int main() {
                    hit_test(*clipped_scroll, 20.0f, 75.0f).node ==
                        "scroll-root",
                "scroll hit testing respects the scrollport")) {
+        return 1;
+    }
+
+    Scene grid_fill_scene;
+    grid_fill_scene.root.id = "grid-fill-root";
+    grid_fill_scene.root.kind = Kind::grid;
+    grid_fill_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    grid_fill_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(120.0f));
+    grid_fill_scene.root.layout.columns = 2;
+    grid_fill_scene.root.layout.gap = Length::px(10.0f);
+    Node grid_base_left;
+    grid_base_left.id = "grid-base-left";
+    grid_base_left.kind = Kind::text;
+    grid_base_left.role = Role::body;
+    grid_base_left.layout.width = SizeSpec::fill();
+    grid_base_left.layout.height =
+        SizeSpec::fixed(Length::px(20.0f));
+    grid_base_left.text = "a";
+    Node grid_fill_left = grid_base_left;
+    grid_fill_left.id = "grid-fill-left";
+    grid_fill_left.layout.height = SizeSpec::fill(1.0f);
+    grid_fill_left.text = "b";
+    Node grid_base_right = grid_base_left;
+    grid_base_right.id = "grid-base-right";
+    grid_base_right.layout.height =
+        SizeSpec::fixed(Length::px(30.0f));
+    grid_base_right.text = "c";
+    Node grid_fill_right = grid_fill_left;
+    grid_fill_right.id = "grid-fill-right";
+    grid_fill_right.layout.height = SizeSpec::fill(3.0f);
+    grid_fill_right.text = "d";
+    grid_fill_scene.root.children = {
+        grid_base_left, grid_fill_left, grid_base_right, grid_fill_right};
+    const auto grid_fill_plan =
+        engine->solve(*theme, grid_fill_scene, Viewport{200.0f, 120.0f});
+    if (!check(grid_fill_plan.has_value() &&
+                   grid_fill_plan->root.children.size() == 4 &&
+                   near(grid_fill_plan->root.children[0].box.height,
+                        20.0f) &&
+                   near(grid_fill_plan->root.children[1].box.height,
+                        35.0f) &&
+                   near(grid_fill_plan->root.children[2].box.height,
+                        30.0f) &&
+                   near(grid_fill_plan->root.children[3].box.height,
+                        75.0f) &&
+                   !has_code(*grid_fill_plan,
+                             DiagnosticCode::fill_not_supported),
+               "grid height Fill distributes row space")) {
         return 1;
     }
 
