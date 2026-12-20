@@ -122,6 +122,9 @@ package_libliui() {
         "$pkgdir/usr/share/applications/libliui-jing.desktop" \
         "$pkgdir/usr/share/libliui/jing" \
         "$pkgdir/usr/share/icons/hicolor"
+    rmdir --ignore-fail-on-non-empty \
+        "$pkgdir/usr/share/applications" \
+        "$pkgdir/usr/share/icons" 2>/dev/null || true
 
     install -Dm644 "$srcdir/libliui/contrib/systemd/libliui-unixd.service" \
         "$pkgdir/usr/lib/systemd/user/libliui-unixd.service"
