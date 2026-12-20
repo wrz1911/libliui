@@ -587,13 +587,25 @@
   shell_poll_wait_ms 默认 5000；compact_context 用 active_model；时间行加
   星期；session_read_json 输出 has_more/next_after_seq、read_entries 上限
   10000、远程 mirror 分页；SessionStore 加内部递归互斥量（访问器返回拷贝，
-  sessions()/entries() 仅所属线程）；append_to 就地更新 summary；
+  sessions_snapshot()/entries_snapshot() 提供 UI 共享只读快照）；append_to
+  就地更新 summary；
   user_checkpoints 每会话保留最新 64 个；append_entry 失败返回 0；后台事件
   不再 8000 截断。
 - 2026-12-20 晚第三轮：`sessions()`/`entries()` 返回加锁拷贝；`append()`
   返回新 seq（0 失败），GUI/RPC 改用返回值；RPC 删掉外部 `store_mutex`；
   `AgentSettings.store_artifact` + `shell_result_text` 在截断时把完整输出存
   artifact 并在结果头部附 artifact_id/full_stdout_bytes/full_stderr_bytes。
+- 2026-12-20 晚第四轮（性能）：`SessionStore` 新增
+  `sessions_snapshot()`/`entries_snapshot()`：写路径使缓存失效，读路径懒拷贝，
+  返回 `shared_ptr<const vector<...>>`；景 `draw()`/`sync_world()`/侧栏/
+  搜索与命中路径改用共享快照，不再每帧复制整份 entries/sessions，
+  `draw()` 的空会话判断改用 `newest_entry_id()==0`。
+  `EntryViewCache::document_signature()` 对存储条目用 id/timestamp/长度等
+  不可变标识、对 live 条目用 `live_generation`+live 槽位，只有无代际的
+  合成条目才回退全文哈希；旧实现每次 draw 都会对可见条目全文做 FNV。
+  `sidebar_session_items()` 的父索引改为 `unordered_map`（O(n)），App 按
+  sessions 快照缓存扁平列表。实测当前 Release 1000 条 entries 一次拷贝约
+  1ms，3.8MiB 全文 FNV 约 26ms；完整窗口 CPU 尚未在本轮回测。
 - OCR 缓存预算（B-524）：8 条 + 1 MiB 文本上限，超限淘汰最旧；
   `memory_status.local.cache.l2.ocr` 报告 entries/bytes/limit/capacity/hits/misses。
 - SQLite L3（B-525）：热库 `cache_size=-65536`（64 MiB）、

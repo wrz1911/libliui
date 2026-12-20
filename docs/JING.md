@@ -1536,7 +1536,9 @@ World: session.search / session.read / artifact.read /
 `SessionStore` 内部持有一把递归互斥量（`mutex_`，随移动构造转移）：
 所有方法和访问器都加锁，`current_id()`/`current_title()`/
 `agent_history()`/`newest_entry_id()`/`model_setting()` 等返回加锁拷贝，
-`sessions()`/`entries()` 也返回加锁拷贝（热点路径每帧取一次到局部变量），
+`sessions()`/`entries()` 也返回加锁拷贝；热点路径改用
+`sessions_snapshot()`/`entries_snapshot()` 的共享只读快照（写路径失效后
+懒拷贝，`draw()`/`sync_world()` 不再每帧复制整份会话），
 因此 GUI 的 worker 回调、`AsyncBackupJobs` 线程、RPC 的回合 worker 与
 UI/主循环线程可以共享同一个 `SessionStore`；`append()` 返回新事件在本会话
 内的 seq（失败返回 0），需要新 id 的调用方直接用它，不再 `append()` 后

@@ -755,3 +755,51 @@ snapshot 可用的 btrfs 子卷在进程生命周期内不会变 → `SessionSto
 - `shell · stdout` 事件粒度：库中 3396 条平均 757 字节/条（上限 8KB），
   每条一个事务 + FTS 插入；合并 chunk 能减 fsync/索引，但需要引入定时
   flush 语义，未做。
+
+## 第七轮：每帧快照、文档签名与侧栏索引（2026-12-20）
+
+### 发现
+
+- **每帧全量拷贝**：`SessionStore::sessions()`/`entries()` 在上一轮改为
+  加锁返回拷贝后，景 `draw()` 仍通过 `const auto &entries =
+  session_store->entries()` 绑定临时 vector，一次绘制会复制整份 entries
+  （一处空判断、一处绘制入口），另外复制一次 sessions；`sync_world()`
+  还有一组 entries/sessions 拷贝。临时 Release 微基准使用当前本机会话的
+  1000 条加载窗口（约 120 万字），一次 `entries()` 拷贝约 **1.0 ms**；
+  拷贝期间持有递归 mutex，会和 worker 写入竞争。
+- **文档签名全文哈希**：`EntryViewCache::document_for_slot()` 每次
+  measure/position/绘制访问都会调用 `document_signature()`，旧实现对
+  `entry.text` 逐字节 FNV。即使 `process` 显示已折叠到 8000 字节，签名仍
+  哈希原始全文。当前会话历史中存在 3.8M 字符的 process 条目；同算法
+  Release 微基准 3.8MiB 全文约 **26 ms**，162KiB 约 **1 ms**。
+- **侧栏树 O(n²)**：`sidebar_session_items()` 在每次构建时对每个会话线性
+  扫描父会话；它在主绘制、`sidebar_max_scroll()`（滚动动画每 16ms）和
+  指针命中路径都会被调用，会话/归档数量增长后会放大。
+
+### 改动
+
+- `SessionStore` 增加 `sessions_snapshot()` / `entries_snapshot()`：
+  返回 `shared_ptr<const vector<...>>`，写路径（reload/append/append_to/
+  load_current/load_older/create_new/set_archived）使缓存失效，下一次读取
+  懒拷贝；旧的返回拷贝访问器保留给非热路径/测试。
+- 景的 `draw()` 在帧首只取一次 entries/sessions 快照；`sync_world()`、
+  `sidebar_max_scroll()`、`sidebar_session_at()`、搜索命中、选区读取、
+  分支命中、RPC `session.list` 等改用快照；空会话判断改用
+  `newest_entry_id() == 0`。
+- `EntryViewCache::document_signature()` 对存储条目使用
+  id/timestamp/text-size/title-size 等不可变字段（槽位 reset/entry id
+  保证不误用），对 live 条目使用 `live_generation` + live 槽位，只有无法
+  取得代际的合成条目才回退全文哈希。
+- `sidebar_session_items()` 用 `unordered_map<id,index>` 查父会话；App
+  按 sessions 快照指针缓存扁平列表，`sidebar_max_scroll()` 和绘制/命中
+  共用同一结果。
+- `session_store_test` 增加快照复用、append/create_new 失效和旧快照不可变
+  断言。
+
+### 验证
+
+- `cmake --build build --target libliui_jing libliui_jing_session_test`
+  构建通过；
+- `ctest -R '^jing\.'` **46/46** 通过（含真实 Wayland 的 UI 测试）；
+- 本轮未重新跑整窗流式 CPU 探针；上面的 1ms/26ms 是同一环境下的临时
+  Release 微基准，不是完整帧耗时承诺。

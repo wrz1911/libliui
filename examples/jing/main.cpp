@@ -44,6 +44,7 @@
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -727,6 +728,11 @@ struct SidebarSessionItem {
 std::vector<SidebarSessionItem> sidebar_session_items(
     const std::vector<jing::SessionSummary> &sessions) {
     std::vector<SidebarSessionItem> items;
+    std::unordered_map<std::string_view, std::size_t> index_by_id;
+    index_by_id.reserve(sessions.size());
+    for (std::size_t index = 0; index < sessions.size(); ++index) {
+        index_by_id.emplace(sessions[index].id, index);
+    }
     const auto add_group = [&](bool archived, std::string_view label) {
         std::size_t count = 0;
         for (const jing::SessionSummary &summary : sessions) {
@@ -748,16 +754,12 @@ std::vector<SidebarSessionItem> sidebar_session_items(
             }
             std::size_t parent = sessions.size();
             if (!sessions[index].parent_id.empty()) {
-                for (std::size_t candidate = 0;
-                     candidate < sessions.size(); ++candidate) {
-                    if (candidate == index ||
-                        sessions[candidate].archived != archived ||
-                        sessions[candidate].id !=
-                            sessions[index].parent_id) {
-                        continue;
-                    }
-                    parent = candidate;
-                    break;
+                const auto found = index_by_id.find(
+                    sessions[index].parent_id);
+                if (found != index_by_id.end() &&
+                    found->second != index &&
+                    sessions[found->second].archived == archived) {
+                    parent = found->second;
                 }
             }
             if (parent == sessions.size()) {
@@ -2252,12 +2254,47 @@ struct EntryViewCache {
         return seed;
     }
 
+    static std::uint64_t mix_document_value(std::uint64_t seed,
+                                            std::uint64_t value) {
+        return seed ^ (value + 0x9e3779b97f4a7c15ull +
+                       (seed << 6) + (seed >> 2));
+    }
+
     [[nodiscard]] std::uint64_t document_signature(
-        const Entry &entry, bool continuation) const {
+        std::size_t slot, const Entry &entry,
+        bool continuation) const {
         std::uint64_t signature = 1469598103934665603ull;
-        signature = mix_document_hash(signature, entry.title);
-        signature = mix_document_hash(signature, entry.text);
-        const std::uint64_t header =
+        const bool live = slot >= indices.size();
+        if (live && live_generation != 0) {
+            signature = mix_document_value(
+                signature, live_generation);
+            signature = mix_document_value(
+                signature, slot - indices.size());
+            signature = mix_document_value(signature, entry.id);
+            signature = mix_document_value(
+                signature, entry.timestamp);
+            signature = mix_document_value(
+                signature, entry.text.size());
+            signature = mix_document_value(
+                signature, entry.title.size());
+        } else if (!live && entry.id != 0) {
+            // Stored entries are append-only and immutable after load. Their
+            // id identifies the content; the cheap sizes catch an unexpected
+            // same-id replacement without re-hashing the whole body.
+            signature = mix_document_value(signature, entry.id);
+            signature = mix_document_value(
+                signature, entry.timestamp);
+            signature = mix_document_value(
+                signature, entry.text.size());
+            signature = mix_document_value(
+                signature, entry.title.size());
+        } else {
+            // Live entries without a generation (or synthetic entries) are
+            // rare; keep the exact content signature as a safe fallback.
+            signature = mix_document_hash(signature, entry.title);
+            signature = mix_document_hash(signature, entry.text);
+        }
+        const std::uint64_t flags =
             (static_cast<std::uint64_t>(entry.id) << 8) ^
             (static_cast<std::uint64_t>(entry.timestamp) << 24) ^
             (static_cast<std::uint64_t>(static_cast<int>(entry.kind))
@@ -2267,8 +2304,7 @@ struct EntryViewCache {
             (show_channel ? 2ull : 0ull) ^
             (continuation ? 4ull : 0ull) ^
             (entry.artifact_id.empty() ? 0ull : 8ull);
-        signature ^= header + 0x9e3779b97f4a7c15ull +
-                     (signature << 6) + (signature >> 2);
+        signature = mix_document_value(signature, flags);
         return signature;
     }
 
@@ -2276,7 +2312,7 @@ struct EntryViewCache {
                                       const Entry &entry) const {
         const bool continuation = stream_continuation_at(slot);
         const std::uint64_t signature =
-            document_signature(entry, continuation);
+            document_signature(slot, entry, continuation);
         auto found = document_cache_.find(slot);
         if (found != document_cache_.end() &&
             found->second.signature == signature) {
@@ -4593,8 +4629,9 @@ public:
 
     std::string session_title_for(std::string_view id) const {
         if (session_store) {
+            const auto sessions = session_store->sessions_snapshot();
             for (const jing::SessionSummary &summary :
-                 session_store->sessions()) {
+                 *sessions) {
                 if (summary.id == id) {
                     return summary.title.empty() ? "新对话"
                                                  : summary.title;
@@ -4937,14 +4974,30 @@ public:
         if (!session_store) {
             return 0.0f;
         }
-        const auto items =
-            sidebar_session_items(session_store->sessions());
+        const auto sessions = session_store->sessions_snapshot();
+        const auto &items = cached_sidebar_session_items(sessions);
         float content = 0.0f;
         for (const SidebarSessionItem &item : items) {
             content += item.height;
         }
         return std::max(
             0.0f, content - sidebar_session_viewport().height + 8.0f);
+    }
+
+    const std::vector<SidebarSessionItem> &
+    cached_sidebar_session_items(
+        const std::shared_ptr<
+            const std::vector<jing::SessionSummary>> &sessions) const {
+        static const std::vector<SidebarSessionItem> empty;
+        if (!sessions) {
+            return empty;
+        }
+        if (sidebar_items_sessions_ != sessions) {
+            sidebar_items_sessions_ = sessions;
+            sidebar_items_cache_ =
+                sidebar_session_items(*sessions);
+        }
+        return sidebar_items_cache_;
     }
 
     double animation_time_seconds() const {
@@ -5341,7 +5394,7 @@ public:
             status = "原会话在后台继续";
         }
         if (!detached && session_store->has_current() &&
-            session_store->entries().empty() &&
+            session_store->newest_entry_id() == 0 &&
             session_store->current_title() == "新对话") {
             input_clear_state();
             conversation_scroll_ = 0.0f;
@@ -5411,7 +5464,7 @@ public:
             request_frame();
             return false;
         }
-        if (session_store->entries().empty()) {
+        if (session_store->newest_entry_id() == 0) {
             status = "当前会话还没有内容可分支";
             request_frame();
             return false;
@@ -5576,8 +5629,9 @@ public:
         }
         if (archived && id == current) {
             std::string next;
+            const auto sessions = session_store->sessions_snapshot();
             for (const jing::SessionSummary &summary :
-                 session_store->sessions()) {
+                 *sessions) {
                 if (!summary.archived && summary.id != id) {
                     next = summary.id;
                     break;
@@ -5730,9 +5784,9 @@ public:
         if (!session_store) {
             return false;
         }
-        const auto &entries = session_store->entries();
+        const auto entries = session_store->entries_snapshot();
         return std::any_of(
-            entries.begin(), entries.end(),
+            entries->begin(), entries->end(),
             [&](const Entry &entry) { return entry.id == seq; });
     }
 
@@ -10596,8 +10650,9 @@ public:
         }
         jing::SessionSummary found;
         bool found_session = false;
+        const auto sessions = session_store->sessions_snapshot();
         for (const jing::SessionSummary &summary :
-             session_store->sessions()) {
+             *sessions) {
             if (summary.id == id) {
                 found = summary;
                 found_session = true;
@@ -10652,8 +10707,10 @@ public:
                 worker_.join();
             }
             std::string next;
+            const auto sessions =
+                session_store->sessions_snapshot();
             for (const jing::SessionSummary &summary :
-                 session_store->sessions()) {
+                 *sessions) {
                 if (!summary.archived &&
                     std::find(tree.begin(), tree.end(), summary.id) ==
                         tree.end()) {
@@ -10718,8 +10775,8 @@ public:
         if (!matches) {
             return {};
         }
-        return selected_text_for(text_selection_,
-                                 session_store->entries());
+        const auto entries = session_store->entries_snapshot();
+        return selected_text_for(text_selection_, *entries);
     }
 
     libliui::ui::DocumentHitTester *document_hit_tester() {
@@ -10760,8 +10817,8 @@ public:
                        : (channel == Entry::Channel::conversation
                               ? conversation_scroll_
                               : system_scroll_);
-        const auto &entries = session_store->entries();
-        return cache.position_at(entries, x - viewport.x,
+        const auto entries = session_store->entries_snapshot();
+        return cache.position_at(*entries, x - viewport.x,
                                  y - viewport.y, scroll, viewport.height,
                                  point);
     }
@@ -10787,7 +10844,7 @@ public:
         const float scroll =
             trajectory ? trajectory_scroll_ : conversation_scroll_;
         const float local_y = y - viewport.y + scroll;
-        const auto &entries = session_store->entries();
+        const auto entries = session_store->entries_snapshot();
         for (std::size_t index = 0; index < cache.entry_count();
              ++index) {
             float offset = 0.0f;
@@ -10802,11 +10859,11 @@ public:
                 return 0;
             }
             const std::size_t entry_index = cache.indices[index];
-            if (entry_index >= entries.size() ||
-                entries[entry_index].kind != Entry::Kind::user) {
+            if (entry_index >= entries->size() ||
+                (*entries)[entry_index].kind != Entry::Kind::user) {
                 return 0;
             }
-            return entries[entry_index].id;
+            return (*entries)[entry_index].id;
         }
         return 0;
     }
@@ -11033,15 +11090,17 @@ public:
             !contains(sidebar_session_viewport(), x, y)) {
             return false;
         }
-        const auto items =
-            sidebar_session_items(session_store->sessions());
+        const auto session_snapshot =
+            session_store->sessions_snapshot();
+        const auto &items =
+            cached_sidebar_session_items(session_snapshot);
         float row_y = sidebar_session_viewport().y - sidebar_scroll_;
         for (const SidebarSessionItem &item : items) {
             if (y >= row_y && y < row_y + item.height) {
                 if (item.header) {
                     return false;
                 }
-                const auto &sessions = session_store->sessions();
+                const auto &sessions = *session_snapshot;
                 if (item.session_index >= sessions.size()) {
                     return false;
                 }
@@ -12461,6 +12520,16 @@ public:
         theme_ = &theme;
         refresh_goal();
         refresh_jobs_snapshot();
+        const std::vector<Entry> empty_entries;
+        const std::vector<jing::SessionSummary> empty_sessions;
+        const auto entries_snapshot =
+            session_store ? session_store->entries_snapshot() : nullptr;
+        const auto sessions_snapshot =
+            session_store ? session_store->sessions_snapshot() : nullptr;
+        const std::vector<Entry> &entries =
+            entries_snapshot ? *entries_snapshot : empty_entries;
+        const std::vector<jing::SessionSummary> &sessions =
+            sessions_snapshot ? *sessions_snapshot : empty_sessions;
         auto *document_tester = document_hit_tester();
         libliui::ui::Canvas canvas(base, theme);
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
@@ -12525,8 +12594,7 @@ public:
             fork_button.kind = libliui::ui::ButtonKind::secondary;
             fork_button.height = 26.0f;
             fork_button.state =
-                (busy_ || !session_store ||
-                 session_store->entries().empty())
+                (busy_ || !session_store || entries.empty())
                     ? libliui::ui::ButtonState::disabled
                     : libliui::ui::ButtonState::none;
             (void)libliui::ui::draw_button(
@@ -12594,14 +12662,12 @@ public:
                                      : ThemeColor::text_dim);
         }
 
-        const std::vector<jing::SessionSummary> empty_sessions;
-        const auto &sessions = session_store ? session_store->sessions()
-                                             : empty_sessions;
         const Rect session_view = sidebar_session_viewport();
         const bool searching = search_active();
-        const auto session_items =
-            searching ? std::vector<SidebarSessionItem>{}
-                      : sidebar_session_items(sessions);
+        const std::vector<SidebarSessionItem> empty_session_items;
+        const auto &session_items =
+            searching ? empty_session_items
+                      : cached_sidebar_session_items(sessions_snapshot);
         float session_content = 0.0f;
         if (searching) {
             session_content =
@@ -12792,10 +12858,7 @@ public:
                  230.0f, 24.0f},
                 status_desc);
         }
-        const std::vector<Entry> empty_entries;
         refresh_live_conversation_entries();
-        const std::vector<Entry> &entries =
-            session_store ? session_store->entries() : empty_entries;
         const std::string current_session =
             session_store ? session_store->current_id() : std::string{};
         if (goal_) {
@@ -13798,8 +13861,10 @@ private:
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
                 nlohmann::json sessions = nlohmann::json::array();
+                const auto session_snapshot =
+                    app->session_store->sessions_snapshot();
                 for (const jing::SessionSummary &summary :
-                     app->session_store->sessions()) {
+                     *session_snapshot) {
                     nlohmann::json item = nlohmann::json::object();
                     item["id"] = summary.id;
                     item["title"] = summary.title;
@@ -15719,6 +15784,16 @@ private:
         }
         world_dirty_ = false;
         refresh_jobs_snapshot();
+        const std::vector<jing::SessionSummary> empty_sessions;
+        const std::vector<Entry> empty_entries;
+        const auto sessions_snapshot =
+            session_store ? session_store->sessions_snapshot() : nullptr;
+        const auto entries_snapshot =
+            session_store ? session_store->entries_snapshot() : nullptr;
+        const std::vector<jing::SessionSummary> &session_summaries =
+            sessions_snapshot ? *sessions_snapshot : empty_sessions;
+        const std::vector<Entry> &entries =
+            entries_snapshot ? *entries_snapshot : empty_entries;
         const auto set_node = [&](const libliui_agency_node_desc &node) {
             (void)libliui_agency_world_set_node(world_, &node);
         };
@@ -16315,9 +16390,6 @@ private:
         }
 
         const Rect sidebar_view = sidebar_session_viewport();
-        const std::vector<jing::SessionSummary> empty_sessions;
-        const auto &session_summaries =
-            session_store ? session_store->sessions() : empty_sessions;
         if (!search_active()) {
             libliui_agency_node_desc sessions_node{};
             sessions_node.struct_size =
@@ -16332,7 +16404,8 @@ private:
             sessions_node.bounds[2] = sidebar_view.width;
             sessions_node.bounds[3] = sidebar_view.height;
             set_dynamic_node(sessions_node);
-            const auto items = sidebar_session_items(session_summaries);
+            const auto &items =
+                cached_sidebar_session_items(sessions_snapshot);
             float item_y = sidebar_view.y - sidebar_scroll_;
             for (const SidebarSessionItem &item : items) {
                 if (item.header) {
@@ -17371,9 +17444,6 @@ private:
 
         const Rect chat = conversation_viewport_rect();
         const Rect system = system_rect();
-        const std::vector<Entry> empty_entries;
-        const std::vector<Entry> &entries =
-            session_store ? session_store->entries() : empty_entries;
         while (published_entry_count_ < entries.size()) {
             const Entry &entry = entries[published_entry_count_++];
             const std::string id =
@@ -18555,6 +18625,10 @@ private:
     float conversation_scroll_ = 0.0f;
     float system_scroll_ = 0.0f;
     float sidebar_scroll_ = 0.0f;
+    mutable std::shared_ptr<
+        const std::vector<jing::SessionSummary>>
+        sidebar_items_sessions_;
+    mutable std::vector<SidebarSessionItem> sidebar_items_cache_;
     float conversation_scroll_target_ = 0.0f;
     float system_scroll_target_ = 0.0f;
     float sidebar_scroll_target_ = 0.0f;

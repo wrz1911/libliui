@@ -226,6 +226,28 @@ public:
         std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return entries_;
     }
+    // Immutable snapshots for hot readers. The snapshot is copied lazily
+    // after a write invalidates it; callers can hold the shared_ptr for a
+    // frame without holding the SessionStore lock or copying every frame.
+    [[nodiscard]] std::shared_ptr<const std::vector<SessionSummary>>
+    sessions_snapshot() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
+        if (!summaries_snapshot_) {
+            summaries_snapshot_ =
+                std::make_shared<const std::vector<SessionSummary>>(
+                    summaries_);
+        }
+        return summaries_snapshot_;
+    }
+    [[nodiscard]] std::shared_ptr<const std::vector<Entry>>
+    entries_snapshot() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
+        if (!entries_snapshot_) {
+            entries_snapshot_ =
+                std::make_shared<const std::vector<Entry>>(entries_);
+        }
+        return entries_snapshot_;
+    }
     [[nodiscard]] const std::filesystem::path &root() const noexcept {
         return root_;
     }
@@ -527,6 +549,10 @@ private:
     sqlite3 *db_ = nullptr;
     std::vector<SessionSummary> summaries_;
     std::vector<Entry> entries_;
+    mutable std::shared_ptr<const std::vector<SessionSummary>>
+        summaries_snapshot_;
+    mutable std::shared_ptr<const std::vector<Entry>>
+        entries_snapshot_;
     nlohmann::json history_ = nlohmann::json::array();
     std::string current_id_;
     std::string current_title_ = "新对话";

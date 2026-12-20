@@ -1171,6 +1171,19 @@ int main() {
                       store.current_id() == branch_id,
                   "assistant event cannot be a branch point");
 
+            const auto entries_before = store.entries_snapshot();
+            const auto entries_same = store.entries_snapshot();
+            check(entries_before && entries_before == entries_same,
+                  "entry snapshots are cached between reads");
+            check(entries_before->size() == 2,
+                  "entry snapshot contains the current session");
+            const auto sessions_before = store.sessions_snapshot();
+            const auto sessions_same = store.sessions_snapshot();
+            check(sessions_before && sessions_before == sessions_same,
+                  "session snapshots are cached between reads");
+            const std::size_t snapshot_session_count =
+                sessions_before->size();
+
             const std::string goal_session = store.current_id();
             const std::string goal_json =
                 R"({"id":"goal-test","objective":"持久化目标","status":"active","blocked_reason":"","round":1,"max_rounds":3,"revision":2,"created_at":1,"updated_at":2})";
@@ -1178,12 +1191,31 @@ int main() {
             check(store.goal_setting() == goal_json,
                   "goal round-trips in the current session");
             check(store.create_new(), "create a new session after goal");
+            const auto sessions_after = store.sessions_snapshot();
+            check(sessions_after != sessions_before &&
+                      sessions_after->size() ==
+                          snapshot_session_count + 1,
+                  "session snapshot is invalidated by create_new");
             check(store.goal_setting().empty(),
                   "new session starts without a goal");
             check(store.switch_to(goal_session),
                   "switch back to the goal session");
             check(store.goal_setting() == goal_json,
                   "goal is restored on session switch");
+            const auto entries_before_append =
+                store.entries_snapshot();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "快照测试"),
+                  "append for snapshot test");
+            const auto entries_after_append =
+                store.entries_snapshot();
+            check(entries_after_append != entries_before_append &&
+                      entries_after_append->size() ==
+                          entries_before_append->size() + 1,
+                  "entry snapshot is invalidated by append");
+            check(entries_before->size() == 2,
+                  "old entry snapshot remains immutable");
             store.set_goal({});
             check(store.goal_setting().empty(), "goal can be cleared");
 

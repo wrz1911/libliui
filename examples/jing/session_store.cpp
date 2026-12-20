@@ -781,6 +781,9 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
       db_(std::exchange(other.db_, nullptr)),
       summaries_(std::move(other.summaries_)),
       entries_(std::move(other.entries_)),
+      summaries_snapshot_(
+          std::move(other.summaries_snapshot_)),
+      entries_snapshot_(std::move(other.entries_snapshot_)),
       history_(std::move(other.history_)),
       current_id_(std::move(other.current_id_)),
       current_title_(std::move(other.current_title_)),
@@ -809,6 +812,10 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
         db_ = std::exchange(other.db_, nullptr);
         summaries_ = std::move(other.summaries_);
         entries_ = std::move(other.entries_);
+        summaries_snapshot_ =
+            std::move(other.summaries_snapshot_);
+        entries_snapshot_ =
+            std::move(other.entries_snapshot_);
         history_ = std::move(other.history_);
       current_id_ = std::move(other.current_id_);
       current_title_ = std::move(other.current_title_);
@@ -1594,6 +1601,7 @@ bool SessionStore::ensure_archive() {
 bool SessionStore::reload_sessions() {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     summaries_.clear();
+    summaries_snapshot_.reset();
     Statement statement(
         db_,
         "SELECT id, title, created_at, updated_at, entry_count, parent_id, "
@@ -1625,6 +1633,7 @@ void SessionStore::update_current_summary() {
     if (current_id_.empty()) {
         return;
     }
+    summaries_snapshot_.reset();
     auto found = std::find_if(
         summaries_.begin(), summaries_.end(),
         [&](const SessionSummary &summary) {
@@ -1663,6 +1672,7 @@ bool SessionStore::create_new() {
     created_at_ = now_ms();
     updated_at_ = created_at_;
     entries_.clear();
+    entries_snapshot_.reset();
     history_ = nlohmann::json::array();
     current_entry_count_ = 0;
     model_.clear();
@@ -2419,6 +2429,7 @@ bool SessionStore::set_archived(std::string_view id, bool archived) {
             summary.archived = archived;
         }
     }
+    summaries_snapshot_.reset();
     return true;
 }
 
@@ -3780,6 +3791,7 @@ bool SessionStore::load_current(std::string_view id,
     created_at_ = created;
     updated_at_ = updated;
     entries_ = std::move(entries);
+    entries_snapshot_.reset();
     history_ = std::move(history);
     current_entry_count_ = total_entries;
     next_entry_id_ = max_id + 1;
@@ -5259,6 +5271,7 @@ std::uint64_t SessionStore::append(Entry::Channel channel,
     next_entry_id_ = entry.id + 1;
     const std::uint64_t new_seq = entry.id;
     entries_.push_back(std::move(entry));
+    entries_snapshot_.reset();
     current_entry_count_++;
     updated_at_ = updated;
     update_current_summary();
@@ -5416,6 +5429,7 @@ bool SessionStore::append_to(std::string_view session_id,
                   }
                   return left.id > right.id;
               });
+    summaries_snapshot_.reset();
     return true;
 }
 
@@ -6025,6 +6039,7 @@ std::size_t SessionStore::load_previous_entries(std::size_t limit) {
     }
     std::reverse(older.begin(), older.end());
     entries_.insert(entries_.begin(), older.begin(), older.end());
+    entries_snapshot_.reset();
     return older.size();
 }
 

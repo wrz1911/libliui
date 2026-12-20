@@ -471,8 +471,9 @@
     `next_after_seq`，`read_entries` 上限 200→10000，mirror 首次拉取与
     `mirror_remote_entries` 按 5000 条循环直到 has_more=false；
   - `SessionStore` 内部递归互斥量（所有方法加锁；`current_id()` 等访问器
-    返回加锁拷贝；`sessions()`/`entries()` 为所属线程视图）；`append_to`
-    就地更新 summary；`user_checkpoints` 每会话保留最新 64 个；
+    返回加锁拷贝；`sessions()`/`entries()` 返回拷贝，
+    `sessions_snapshot()`/`entries_snapshot()` 提供 UI 共享只读快照）；
+    `append_to` 就地更新 summary；`user_checkpoints` 每会话保留最新 64 个；
     `append_entry` 失败返回 0；后台事件不再截断 8000 字节；
   - 测试：`jing.sessions`（has_more 翻页、检查点保留 64、notes/todos）、
     `jing.memory`（tool_result_preview 有界豁免/头尾折叠/artifact 回读、
@@ -484,6 +485,13 @@
     `append()` 返回新 seq（0 失败），GUI `append_entry` 与 RPC event 回调用
     返回值替代 `append()+newest_entry_id()`；RPC 模式删除外部 `store_mutex`
     （40 处 lock_guard + 4 个捕获）；修复删除会话处悬空的 SessionSummary 指针；
+  - 热路径快照：`SessionStore` 增加 `sessions_snapshot()`/
+    `entries_snapshot()`（写路径失效、懒拷贝 shared_ptr）；景 `draw()`/
+    `sync_world()`/侧栏/搜索命中/分支命中改用共享快照，`draw()` 不再每帧
+    复制整份 entries/sessions；`EntryViewCache` 文档签名对存储条目用
+    id/timestamp/长度、对 live 条目用 `live_generation`+live 槽位，避免每次
+    draw 全文 FNV；`sidebar_session_items()` 父索引改 `unordered_map` 并按
+    sessions 快照缓存；
   - shell 输出截断时完整输出存 artifact：`AgentSettings.store_artifact` 钩子
     （GUI/RPC 接线），`shell_result_text` 在 stdout/stderr 超过 24000 字符时
     把完整输出存为 `text/plain` artifact，结果头部附 `artifact_id:`、
