@@ -281,7 +281,9 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
 - `lap run` 的 PID 身份已补（B-626）：状态文件记录 `pid`、`/proc` starttime、
   socket/log，`lap stop` 在 PID 复用但 starttime 不符时拒绝停止；旧整数 PID
   文件仍兼容但只能退回命令行校验。自动创建的临时目录也记入状态文件，
-  `lap stop --cleanup-temp` 可删除；默认仍保留日志便于排错（B-633）；
+  `lap stop --cleanup-temp` 可删除；默认仍保留日志便于排错（B-633）。
+  `lap run` 启动失败时会在打印日志尾部后清理自动临时目录（B-642），
+  需要完整日志时传 `--log`；
 - UNIX 模块的 fd/信号卫生（B-610）已补：socket 不再进入 shell 子进程、
   stdin 原 fd 在子进程关闭、spawn 清空信号屏蔽并重置 `SIGPIPE`、unixd 不
   抢占 live socket；会话/传输生命周期又补了 owner 断开清理、daemon 退出

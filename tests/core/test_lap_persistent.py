@@ -97,6 +97,30 @@ def check_temp_cleanup(lap: str, app: str) -> bool:
                 )
 
 
+def check_failed_run_cleanup(lap: str) -> bool:
+    """A failed lap run removes its auto temp dir after printing diagnostics."""
+    with tempfile.TemporaryDirectory(prefix="libliui-lap-fail-") as directory:
+        env = os.environ.copy()
+        env["TMPDIR"] = directory
+        failed = subprocess.run(
+            [lap, "run", "--app", "/bin/false", "--timeout", "1"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if failed.returncode == 0:
+            print("lap run unexpectedly succeeded with /bin/false",
+                  file=sys.stderr)
+            return False
+        leftovers = list(Path(directory).glob("libliui-lap-*"))
+        if leftovers:
+            print(f"failed lap run left temporary directories: {leftovers}",
+                  file=sys.stderr)
+            return False
+        return True
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print("usage: test_lap_persistent.py <lap> <recipe-app>",
@@ -108,6 +132,8 @@ def main() -> int:
     lap = sys.argv[1]
     app = sys.argv[2]
     if not check_temp_cleanup(lap, app):
+        return 1
+    if not check_failed_run_cleanup(lap):
         return 1
     with tempfile.TemporaryDirectory(prefix="libliui-lap-run-") as directory:
         socket_path = os.path.join(directory, "app.sock")

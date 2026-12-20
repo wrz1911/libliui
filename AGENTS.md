@@ -285,6 +285,11 @@
   约 20.8→1.1ms（GPU 等待移出 callback，不可直接比较），帧间隔约
   23.2→9.6–11.2ms（调度观察）；仍非异步生成，GPU timestamp/present timing
   口径未决。
+- `lap run` 失败清理（B-642）：启动/握手/写状态失败后，在 stderr 打印日志
+  尾部，并仅在进程已退出或未能启动时删除自动创建的 `libliui-lap-*` 临时
+  目录；显式 `--socket`/`--log` 不变，需要完整日志时传 `--log`。
+  `core.lap_persistent` 用 `/bin/false` 验证失败返回且隔离 `TMPDIR` 下无遗留
+  自动目录。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

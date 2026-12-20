@@ -4413,3 +4413,20 @@ bash scripts/bench-canvas.sh 4
 - 真实窗口/离屏/公共 Canvas 的路径填充与像素回归通过；内部
   `canvas_stencil_bench` 改为 queue+flush 后仍测到 GPU 生成成本；
 - 掩码仍在 draw 前同步完成，没有引入后台线程或异步生成；公开 ABI 不变。
+
+
+## 209. lap run 失败清理自动临时目录（B-642，2026-12-20）
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+ctest --test-dir build -R '^core\.lap_persistent$' --output-on-failure
+```
+
+- `test_lap_persistent.py` 在隔离 `TMPDIR` 中运行
+  `lap run --app /bin/false --timeout 1`，断言非零返回且没有遗留
+  `libliui-lap-*` 自动目录；
+- `lap run` 失败路径先打印 application log 尾部，再删除自动目录；显式
+  `--socket`/`--log` 路径不受影响，需要完整日志时使用 `--log`；
+- 只在进程已退出或未启动时清理；既有成功路径仍由
+  `lap stop --cleanup-temp` 显式回收。

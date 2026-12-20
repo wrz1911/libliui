@@ -261,7 +261,8 @@ scripts/lap call observe.snapshot --socket /tmp/preview.sock --pretty
   新建 Session（仍操作同一个 World），`scripts/lap capture --socket ...`
   用于单次截图，最后用 `scripts/lap stop --pid-file PID` 收尾；未指定
   `--socket` 时可用 `lap stop --pid-file PID --cleanup-temp` 删除自动创建的
-  临时目录（默认保留日志）。
+  临时目录（成功停止默认保留日志）；`lap run` 启动失败会打印日志尾部并
+  清理自动目录，需要完整日志时显式传 `--log`。
 
 ```sh
 scripts/lap run --app build/libliui_ui_preview_demo \

@@ -25,7 +25,8 @@
   验证 `libliui_llm_recipes_demo`，`core.lap_debug` 验证可选 debug sidecar。
 - 持久入口：`scripts/lap run` 启动并保留应用/World（JSON PID 状态文件，
   含 starttime/socket/log/temp_dir；`lap stop` 校验进程身份后停止，
-  `--cleanup-temp` 删除自动创建的临时目录）；
+  `--cleanup-temp` 删除自动创建的临时目录；运行失败打印日志尾部后也清理
+  自动临时目录）；
   `lap session` 在同一条 LAP 连接中执行 JSONL 步骤（可含 `capture`），
   `lap call`/`capture` 每次新建 Session 但操作同一 World，`lap stop` 收尾；
   `core.lap_persistent` 覆盖 run/session/capture/stop。

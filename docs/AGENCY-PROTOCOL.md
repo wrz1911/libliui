@@ -100,7 +100,8 @@
 客户端生命周期，不增加协议方法或核心 ABI。`lap run` 的 PID 文件记录进程
 starttime；`lap stop` 会拒绝 PID 已被另一个进程复用的情况。
 未指定 `--socket` 时创建的临时目录由状态文件记录，`lap stop --cleanup-temp`
-可显式删除；默认保留日志。
+可显式删除；成功停止默认保留日志。`lap run` 启动失败并在 stderr 打印日志
+尾部后，会清理自动创建的临时目录；需要保留完整日志时显式传 `--log`。
 `lap debug --pid ...` 是可选 GDB sidecar，只作为 LAP 观察不足时的补充，
 不改变协议。
 

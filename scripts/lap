@@ -643,6 +643,10 @@ def command_run(args: argparse.Namespace) -> int:
         if tail:
             message += "; application log:\n" + tail
         print(f"lap: {message}", file=sys.stderr)
+        if temp_dir is not None and (
+            process is None or process.poll() is not None
+        ):
+            shutil.rmtree(temp_dir, ignore_errors=True)
         return 1
     else:
         client.close()
