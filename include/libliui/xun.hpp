@@ -590,6 +590,11 @@ struct HitResult {
     std::uint32_t end_byte = 0;
 };
 
+struct CaretGeometry {
+    Box rect;
+    std::uint32_t line = 0;
+};
+
 struct Validation {
     std::vector<Diagnostic> diagnostics;
 
@@ -791,7 +796,7 @@ inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
     {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 29> feature_infos{{
+inline constexpr std::array<std::string_view, 30> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -821,6 +826,7 @@ inline constexpr std::array<std::string_view, 29> feature_infos{{
     "custom_leaf_registry",
     "incremental_layout",
     "text_byte_hit",
+    "text_caret_selection",
 }};
 
 inline constexpr std::array<std::string_view, 3> limitation_infos{{
@@ -1415,6 +1421,36 @@ inline libliui_text_style public_text_style(const core::TextStyle &style) noexce
         (style.strikethrough ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH : 0u) |
         (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
     return result;
+}
+
+struct TextQuery {
+    libliui_core_text_run run{};
+    float wrap_width = 1.0f;
+};
+
+inline std::optional<TextQuery> text_query(const SolvedNode &node) {
+    if (!node.text || !node.style.text) {
+        return std::nullopt;
+    }
+    const std::string &text =
+        node.text_display.empty() ? node.text_content : node.text_display;
+    if (text.empty() ||
+        text.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return std::nullopt;
+    }
+    TextQuery query;
+    query.run.struct_size = sizeof(query.run);
+    query.run.utf8 = text.data();
+    query.run.utf8_length = static_cast<std::uint32_t>(text.size());
+    query.run.style = public_text_style(*node.style.text);
+    query.wrap_width = node.text->wrap_width;
+    if (!(query.wrap_width > 0.0f)) {
+        query.wrap_width = node.content.width;
+    }
+    if (!(query.wrap_width > 0.0f)) {
+        query.wrap_width = 1.0f;
+    }
+    return query;
 }
 
 inline std::optional<TextBlock> measure_text_value(
@@ -2949,39 +2985,91 @@ public:
             return result;
         }
         const SolvedNode *node = find_node(plan.root, result.node);
-        if (node == nullptr || !node->text || !node->style.text) {
+        if (node == nullptr) {
             return result;
         }
-        const std::string &text =
-            node->text_display.empty() ? node->text_content
-                                       : node->text_display;
-        if (text.empty() ||
-            text.size() > std::numeric_limits<std::uint32_t>::max()) {
+        const auto query = detail::text_query(*node);
+        if (!query) {
             return result;
-        }
-        libliui_core_text_run run{};
-        run.struct_size = sizeof(run);
-        run.utf8 = text.data();
-        run.utf8_length = static_cast<std::uint32_t>(text.size());
-        run.style = detail::public_text_style(*node->style.text);
-        float wrap_width = node->text->wrap_width;
-        if (!(wrap_width > 0.0f)) {
-            wrap_width = node->content.width;
-        }
-        if (!(wrap_width > 0.0f)) {
-            wrap_width = 1.0f;
         }
         bool hit = false;
         std::uint32_t byte_offset = 0;
         const libliui_result status =
             libliui_core_text_context_text_runs_position(
-                text_.get(), &run, 1, wrap_width,
+                text_.get(), &query->run, 1, query->wrap_width,
                 x - node->content.x, y - node->content.y, &hit,
                 &byte_offset);
         if (status == LIBLIUI_RESULT_OK && hit) {
             result.byte_offset = byte_offset;
         }
         return result;
+    }
+
+    [[nodiscard]] std::optional<CaretGeometry>
+    text_caret(const Plan &plan, std::string_view id,
+               std::uint32_t byte_offset,
+               bool affinity_next = true) const {
+        const SolvedNode *node = find_node(plan.root, id);
+        if (node == nullptr) {
+            return std::nullopt;
+        }
+        const auto query = detail::text_query(*node);
+        if (!query) {
+            return std::nullopt;
+        }
+        libliui_core_text_caret_info info{};
+        info.struct_size = sizeof(info);
+        const libliui_result status =
+            libliui_core_text_context_text_runs_caret(
+                text_.get(), &query->run, 1, query->wrap_width,
+                byte_offset,
+                affinity_next ? LIBLIUI_CORE_TEXT_AFFINITY_NEXT
+                              : LIBLIUI_CORE_TEXT_AFFINITY_PREVIOUS,
+                &info);
+        if (status != LIBLIUI_RESULT_OK) {
+            return std::nullopt;
+        }
+        return CaretGeometry{
+            .rect = Box{node->content.x + info.rect.x,
+                        node->content.y + info.rect.y,
+                        info.rect.width, info.rect.height},
+            .line = info.line,
+        };
+    }
+
+    [[nodiscard]] std::optional<std::vector<Box>>
+    text_selection(const Plan &plan, std::string_view id,
+                   std::uint32_t start_byte,
+                   std::uint32_t end_byte) const {
+        const SolvedNode *node = find_node(plan.root, id);
+        if (node == nullptr) {
+            return std::nullopt;
+        }
+        const auto query = detail::text_query(*node);
+        if (!query || start_byte > end_byte ||
+            end_byte > query->run.utf8_length) {
+            return std::nullopt;
+        }
+        std::vector<Box> rects;
+        const libliui_result status =
+            libliui_core_text_context_text_runs_selection(
+                text_.get(), &query->run, 1, query->wrap_width,
+                start_byte, end_byte,
+                [](void *userdata, libliui_rect rect) {
+                    auto *boxes =
+                        static_cast<std::vector<Box> *>(userdata);
+                    boxes->push_back(Box{rect.x, rect.y, rect.width,
+                                         rect.height});
+                },
+                &rects);
+        if (status != LIBLIUI_RESULT_OK) {
+            return std::nullopt;
+        }
+        for (Box &rect : rects) {
+            rect.x += node->content.x;
+            rect.y += node->content.y;
+        }
+        return rects;
     }
 
 private:

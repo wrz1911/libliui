@@ -319,6 +319,30 @@ int main() {
                "xun.hit JSON tool")) {
         return 1;
     }
+    const std::string caret_request =
+        R"({"tool":"xun.caret","scene":)" + scene_json +
+        R"(,"viewport":)" + viewport_json +
+        R"(,"id":"title","byte_offset":0})";
+    const std::string caret_response =
+        libliui::xun::json::run_tool(*engine, *theme, caret_request);
+    if (!check(caret_response.find("\"ok\":true") != std::string::npos &&
+                   caret_response.find("\"caret\"") != std::string::npos &&
+                   caret_response.find("\"rect\"") != std::string::npos,
+               "xun.caret JSON tool")) {
+        return 1;
+    }
+    const std::string selection_request =
+        R"({"tool":"xun.selection","scene":)" + scene_json +
+        R"(,"viewport":)" + viewport_json +
+        R"(,"id":"title","start_byte":0,"end_byte":2})";
+    const std::string selection_response =
+        libliui::xun::json::run_tool(*engine, *theme, selection_request);
+    if (!check(selection_response.find("\"ok\":true") != std::string::npos &&
+                   selection_response.find("\"rects\":[") !=
+                       std::string::npos,
+               "xun.selection JSON tool")) {
+        return 1;
+    }
 
     const auto bad = libliui::xun::json::scene_from_json("{");
     const auto unknown_kind = libliui::xun::json::scene_from_json(

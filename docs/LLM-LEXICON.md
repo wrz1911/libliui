@@ -117,6 +117,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 给 LLM 的 JSON 投影 | `xun_json.hpp`：`scene_from_json` / `plan_to_json` / `run_tool` | 无第三方依赖；未知字段严格报错；`run_tool` 分发 catalog/solve/inspect/validate/patch/diff |
 | 单节点测量 | `Engine::measure(theme, node, viewport)` | 返回 box、文本行盒和诊断；不创建 Window |
 | 点命中 | `hit_test(plan, x, y)` / `Engine::hit_test` | 返回最深层节点；文本节点附命中行、字节范围；Engine 版本附精确 `byte_offset` |
+| 文本光标/选区 | `Engine::text_caret` / `Engine::text_selection` | 返回绝对坐标 caret 与选区矩形；复用 headless text context |
 | 圆角/裁剪 | `Style::radius`、`Layout::clip` | radius 用于现有 fill/stroke；clip 使用公开 Canvas clip 栈，Plan 可查 |
 | 文本截断 | `Layout::max_lines` + `Layout::overflow` | `clip` 裁显示区；`ellipsis` 用候选前缀测量最后一行；原文本保留在 `text_content` |
 | 分配剩余空间 | `xun::SizeSpec::fill(weight)` | `row` 宽度 / `column` 高度；父轴必须有界 |

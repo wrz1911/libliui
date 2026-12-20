@@ -739,6 +739,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-676 | 巽为风 LayoutCache：调用方拥有 LayoutCache，Engine::solve 可选 cache 指针；用节点子树签名/Env/roles/theme-engine 身份做键，命中复用 Measure 并恢复诊断，测试覆盖整树、局部兄弟复用和诊断；默认不缓存 | 长会话需要避免每帧重测全部文本；参考 Compose TextMeasurer 的布局输入键与 Bevy 的 dirty 标记，第一版选择无全局状态、无后台失效、由调用方 clear 的子树缓存；缓存容量和失效策略仍由调用方负责；不改变 ABI/World/LAP |
 | B-677 | 巽为风 grid 宽度 Hug 行高 Fill：fill_rows 只需高度 exact；宽度 Hug 时用探测测量获得列宽，再分配/强制行高；高度 Hug 仍报告 fill_not_supported | 前一轮只支持宽高都 exact，导致“宽度随内容、高度固定”的网格仍无法用 Fill 行；宽度 Hug 只影响列宽探测，行高分配仍由高度 exact 保证可判定；不改变 ABI/World/LAP |
 | B-678 | 巽为风精确文本命中：HitResult 增加 byte_offset，Engine::hit_test 用现有 headless text position 返回精确 UTF-8 偏移；自由 hit_test 保持纯 Plan 查询；JSON xun.hit 改用 Engine 版本 | 节点级命中只给可见行范围，文本选择/光标/命中的调用方仍需自己重跑 shaping；复用公开 text context 的位置查询，不新增文本布局实现；不改变 ABI/World/LAP |
+| B-679 | 巽为风文本 caret/selection：新增 CaretGeometry、Engine::text_caret/text_selection，复用公开 text context 的 caret/selection 回调返回绝对坐标；JSON 新增 xun.caret/xun.selection | 文本可查询闭环缺光标和选区几何，调用方仍需重跑 shaping；直接复用公开 headless text context，避免第二套文本布局；绝对坐标由节点 content 统一转换；不改变 ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 

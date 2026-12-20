@@ -113,6 +113,10 @@ command/投影暴露。
 - `{"tool":"xun.measure","node":...,"viewport":...}` → 单节点 box/行盒/诊断；
 - `{"tool":"xun.hit","scene":...,"viewport":...,"x":20,"y":20}` → 命中节点
   及文本行范围、精确 `byte_offset`；
+- `{"tool":"xun.caret","scene":...,"viewport":...,"id":"title",
+  "byte_offset":0}` → caret 矩形与行号；
+- `{"tool":"xun.selection","scene":...,"viewport":...,"id":"title",
+  "start_byte":0,"end_byte":2}` → 选区矩形数组；
 
 `xun.patch` 的 `ops` 使用 `op` 字段：
 `set_text`、`set_role`、`set_size`、`set_padding`、`set_gap`、`set_style`、

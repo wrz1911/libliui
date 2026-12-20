@@ -4978,3 +4978,17 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - ellipsis 显示串走 `text_display`，clip 走 `text_content`；
 - `core.xun` 覆盖 title 的 byte_offset，`core.xun_json` 覆盖 xun.hit 输出；
 - catalog feature 增 `text_byte_hit`。
+
+
+## 245. 巽为风文本 caret/selection（B-679，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- 新增 `CaretGeometry` 与 `Engine::text_caret` / `text_selection`；
+- 复用 `libliui_core_text_context_text_runs_caret/selection`，返回节点内容区
+  绝对坐标；
+- JSON 工具新增 `xun.caret` / `xun.selection`；`core.xun(_json)` 覆盖输出；
+- catalog feature 30；无新增 limitation。

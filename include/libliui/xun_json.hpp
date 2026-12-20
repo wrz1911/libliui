@@ -2256,6 +2256,21 @@ inline Value hit_value(const HitResult &hit) {
     return Value(std::move(object));
 }
 
+inline Value caret_value(const CaretGeometry &caret) {
+    return make_object(
+        {{"rect", box_value(caret.rect)},
+         {"line", Value(static_cast<double>(caret.line))}});
+}
+
+inline Value selection_value(const std::vector<Box> &rects) {
+    Array array;
+    array.reserve(rects.size());
+    for (const Box &rect : rects) {
+        array.push_back(box_value(rect));
+    }
+    return Value(std::move(array));
+}
+
 inline std::expected<Value, Error>
 execute_tool(const Engine &engine, const ui::Theme &theme,
              const Value &request_value) {
@@ -2341,6 +2356,118 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
         }
         return hit_value(engine.hit_test(
             *plan, static_cast<float>(x), static_cast<float>(y)));
+    }
+    if (tool == "xun.caret") {
+        if (!reject_unknown(
+                *request,
+                {"tool", "scene", "viewport", "id", "byte_offset",
+                 "affinity"},
+                "request", error)) {
+            return std::unexpected(error);
+        }
+        const Value *scene_field = member(*request, "scene");
+        const Value *viewport_value = member(*request, "viewport");
+        const Value *id_value = member(*request, "id");
+        const Value *offset_value = member(*request, "byte_offset");
+        if (scene_field == nullptr || viewport_value == nullptr ||
+            id_value == nullptr || offset_value == nullptr) {
+            return std::unexpected(
+                Error{0, "request",
+                      "caret needs scene, viewport, id and byte_offset"});
+        }
+        Scene scene;
+        Viewport viewport;
+        std::string id;
+        double offset = 0.0;
+        if (!parse_scene(*scene_field, scene, error) ||
+            !parse_viewport(*viewport_value, "request.viewport", viewport,
+                            error) ||
+            !as_string(*id_value, "request.id", id, error) ||
+            !as_number(*offset_value, "request.byte_offset", offset,
+                       error)) {
+            return std::unexpected(error);
+        }
+        if (!std::isfinite(offset) || offset < 0.0 ||
+            std::floor(offset) != offset ||
+            offset > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                Error{0, "request", "byte_offset must be a non-negative integer"});
+        }
+        bool affinity_next = true;
+        if (const Value *affinity = member(*request, "affinity")) {
+            std::string name;
+            if (!as_string(*affinity, "request.affinity", name, error)) {
+                return std::unexpected(error);
+            }
+            if (name == "previous") {
+                affinity_next = false;
+            } else if (name != "next") {
+                return std::unexpected(
+                    Error{0, "request", "affinity must be next or previous"});
+            }
+        }
+        const auto plan = engine.solve(theme, scene, viewport);
+        if (!plan) {
+            return std::unexpected(Error{
+                0, "engine", std::string(plan.error().message)});
+        }
+        const auto caret = engine.text_caret(
+            *plan, id, static_cast<std::uint32_t>(offset), affinity_next);
+        return make_object(
+            {{"caret", caret ? caret_value(*caret) : Value(nullptr)}});
+    }
+    if (tool == "xun.selection") {
+        if (!reject_unknown(
+                *request,
+                {"tool", "scene", "viewport", "id", "start_byte",
+                 "end_byte"},
+                "request", error)) {
+            return std::unexpected(error);
+        }
+        const Value *scene_field = member(*request, "scene");
+        const Value *viewport_value = member(*request, "viewport");
+        const Value *id_value = member(*request, "id");
+        const Value *start_value = member(*request, "start_byte");
+        const Value *end_value = member(*request, "end_byte");
+        if (scene_field == nullptr || viewport_value == nullptr ||
+            id_value == nullptr || start_value == nullptr ||
+            end_value == nullptr) {
+            return std::unexpected(
+                Error{0, "request",
+                      "selection needs scene, viewport, id, start_byte and end_byte"});
+        }
+        Scene scene;
+        Viewport viewport;
+        std::string id;
+        double start = 0.0;
+        double end = 0.0;
+        if (!parse_scene(*scene_field, scene, error) ||
+            !parse_viewport(*viewport_value, "request.viewport", viewport,
+                            error) ||
+            !as_string(*id_value, "request.id", id, error) ||
+            !as_number(*start_value, "request.start_byte", start, error) ||
+            !as_number(*end_value, "request.end_byte", end, error)) {
+            return std::unexpected(error);
+        }
+        if (!std::isfinite(start) || start < 0.0 ||
+            std::floor(start) != start || !std::isfinite(end) ||
+            end < 0.0 || std::floor(end) != end ||
+            start > std::numeric_limits<std::uint32_t>::max() ||
+            end > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                Error{0, "request",
+                      "selection byte offsets must be non-negative integers"});
+        }
+        const auto plan = engine.solve(theme, scene, viewport);
+        if (!plan) {
+            return std::unexpected(Error{
+                0, "engine", std::string(plan.error().message)});
+        }
+        const auto rects = engine.text_selection(
+            *plan, id, static_cast<std::uint32_t>(start),
+            static_cast<std::uint32_t>(end));
+        return make_object(
+            {{"rects", rects ? selection_value(*rects) : Value(nullptr)}});
     }
     if (tool == "xun.solve" || tool == "xun.inspect" ||
         tool == "xun.validate") {

@@ -32,7 +32,8 @@
   完成当前范围验收，B-670 补文本 max_lines/ellipsis，B-671 补 scroll，
   B-672 补 grid 行高 Fill，B-673 补 row/column 对齐，B-674 补 leaf
   registry，B-675 补 patch set_roles，B-676 补 LayoutCache，B-677 放宽
-  grid 行高 Fill 到宽度 Hug，B-678 补精确文本字节命中；真实窗口示例
+  grid 行高 Fill 到宽度 Hug，B-678 补精确文本字节命中，B-679 补文本
+  caret/selection；真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry、image，以及高度 Hug 的 grid 行高 Fill。不改变
   现有 ABI/World/LAP。

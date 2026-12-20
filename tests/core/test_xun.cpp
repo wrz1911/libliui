@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 7 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 21 &&
-                   listed.features.size() == 29 &&
+                   listed.features.size() == 30 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -188,6 +188,15 @@ int main() {
                    engine_title_hit.byte_offset.has_value(),
                "Engine::hit_test reports a text byte offset") ||
         !check(!outside_hit.hit, "hit_test misses outside the plan")) {
+        return 1;
+    }
+    const auto caret =
+        engine->text_caret(plan, "title", 0, true);
+    const auto selection = engine->text_selection(plan, "title", 0, 2);
+    if (!check(caret.has_value() && caret->line == 0 &&
+                   caret->rect.width > 0.0f &&
+                   selection.has_value() && !selection->empty(),
+               "text caret/selection geometry")) {
         return 1;
     }
 
