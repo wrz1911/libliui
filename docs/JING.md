@@ -738,13 +738,22 @@ session.fork_from / session.list
 `abort` 中断当前回合并返回未消费的排队消息；取消后可以继续提交新 `prompt`。
 `settings.set` 是服务端 Agent 设置的写入口：至少带 `permission_mode`
 （`read_only`/`workspace_write`/`full_access`）、`model`、`reasoning_effort`
-之一，运行中拒绝；成功后写入当前会话的 `session_settings`、调用
+之一，运行中拒绝；成功后在一个事务里 upsert 当前会话的 `session_settings`
+（`SessionStore::set_session_settings(model, effort, permission)`）、调用
 `apply_session_settings()` 并立即 `broadcast_state()`，响应回带生效后的三项。
-远端会话窗口（含本机守护进程客户端）切换权限或模型时不再只改本地 mirror，
-而是发送 `settings.set`；窗口收到 `state` 里的 `permission_mode`/`model`/
-`reasoning_effort` 后同步到本地 agent 与 mirror store，因此 GUI 上选的“完全
-权限”就是服务端实际使用的权限（此前只写进 mirror DB，服务端仍是
-`workspace_write`，于是仍然不断弹审批）。
+远端会话窗口（含本机守护进程客户端）切换权限或模型时用
+`RemoteSessionLink::send_async` 发 `settings.set`（带请求 id，响应经事件
+回调回主循环），收到成功 response 或 `state` 回显后才更新本地 agent 与
+mirror store；服务端拒绝/连接断开时在状态栏提示，不再发出去就不管。因此
+GUI 上选的“完全权限”就是服务端实际使用的权限（此前只写进 mirror DB，服务端
+仍是 `workspace_write`，于是仍然不断弹审批）。
+
+新客户端接入时（`RpcClientEvent.connected`）服务端会把当前挂起的
+`approval_request` / `question_request` 重放给它；`get_state` 增加
+`approval_pending`、`approval_command`、`question_pending` 字段。持锁期间
+普通客户端仍不能写，但**待处理的审批/询问**允许任意同 uid 客户端回答
+（否则中途接入的窗口看到 modal 也点不动）；`answers_pending` 只覆盖这两类
+请求，其它写命令仍按原规则拒绝。
 `session.export` 返回 JSONL/HTML 路径。RPC 模式与窗口模式使用同一套
 `--unix-socket` 远端接线（见上文），不启动窗口或 Agency server。
 `session.open` 使用独立的 `session_id` 字段（避免与 RPC 请求 `id` 冲突），
@@ -1657,19 +1666,31 @@ boot_id/时间窗查询的 journal（仅本机操作；远端/`unknown` 操作�
 
 - `fs_open`：按 POSIX 标志打开文件并返回 `handle`；打开时只请求一次用户
   审批，之后同一 handle 上的操作不再重复询问；
+- 工具审批弹窗：命令超过 600 字节时按 UTF-8 边界截断并注明原始字节数；
+  除“允许执行/拒绝”外有“本回合全部允许”（键 `A`：本回合剩余审批
+  自动通过，回合开始/结束时复位）和“本会话记住”（本会话内相同命令不再
+  询问）；World 对应 `jing.approval.allow_turn`/`jing.approval.remember`
+  节点与 `approval.allow_turn`/`approval.remember` 命令；
 - `fs_edit`：对 UTF-8 文本做精确字符串替换：`old_string` 必须恰好匹配一次
   （除非 `replace_all=true`），匹配 0 次或多次（未开 replace_all）时文件
-  不改动并返回原因；经 `FileProvider` 读写（远程 unixd 工作区同样可用），
-  上限 16 MiB；工作区内免审批、工作区外走审批、`可查看` 拒绝；返回
-  `replaced`、`occurrences`、`line`（首次匹配的 1 基行号）、新字节数和
-  `atomic:true`。写回是原子替换（`FileProvider::replace`）：同目录临时文件
-  → 写入 → fsync → 保留原 `mode` → rename(2) 覆盖目标 → 对父目录 fsync；
-  失败时目标不变并清理临时文件，读者不会看到截断/半写文件。同一路径的
-  read-modify-write 在进程内按 `canonical_path` 加锁（`PathEditLock`，前台
-  会话、后台会话、并行工具调用共用）；替换前重新打开并核对 `size`/
-  `mtime_ms`，若文件在编辑期间被其他写入改动则拒绝并提示重新读取。远端
-  provider 通过 unixd 的 `file.rename`/`file.remove` 完成同样的
-  temp+fsync+rename（见 `UNIXD.md`）；
+  不改动并返回原因；先经 `canonical_path` 解析真实目标（`path` 是符号链接
+  时编辑指向的目标、保留链接本身），经 `FileProvider` 读写（远程 unixd
+  工作区同样可用），上限 16 MiB；工作区内免审批、工作区外走审批、`可查看`
+  拒绝；返回 `replaced`、`occurrences`、`line`（首次匹配的 1 基行号）、新
+  字节数、`atomic:true` 和 `context`（编辑行前后 ±2/±3 行、每行 160 字节
+  上限、总计 1 KiB 的有界上下文片段，模型不必再 `fs_read` 确认）。写回是
+  原子替换（`FileProvider::replace`）：同目录临时文件 → 写入 → fsync →
+  保留原 `mode` → rename(2) 覆盖目标 → 对父目录 fsync；失败时目标不变并
+  清理临时文件，读者不会看到截断/半写文件；`replace` 直接遇到符号链接时
+  解析后替换真实目标，悬空链接报错。同一路径的 read-modify-write 有两层
+  锁：进程内按 `canonical_path` 的 `PathEditLock`（前台会话、后台会话、并行
+  工具调用共用）和跨进程的 `FileProvider::lock_path`（本地 flock 锁文件
+  `<XDG_RUNTIME_DIR|/tmp>/libliui-jing-locks-<uid>/edit-<hash>.lock`，目录
+  0700 且校验属主；远程经 unixd `file.lock`/`file.unlock`，同机时与本地
+  共用锁目录）；替换前重新打开并核对 `size`/`mtime_ms`，若文件在编辑期间
+  被其他写入改动则拒绝并提示重新读取。远端 provider 通过 unixd 的
+  `file.rename`/`file.remove` 完成同样的 temp+fsync+rename（见
+  `UNIXD.md`）；
 - `fs_read`：`pread` 指定偏移和长度，大文件按范围读取，不把整文件复制到
   模型上下文；
 - `fs_write`：`pwrite` 指定偏移的字节，文本或 base64 字节都可以；
@@ -1841,7 +1862,9 @@ server 给客户端按连接顺序标号 `A`、`B`、`C`…（`get_state` 返回
   `{"type":"state","you":"B","busy":true,"lock_owner":"A","mine":false,
   "dropped":0,"queued":1,"session_id":…,"title":…,"host":…,"model":…,
   "reasoning_effort":…,"permission_mode":…}`（回合开始/结束、排队入队/
-  放行、会话切换/新建、主机切换、客户端接入/断开、设置修改），每个
+  放行、会话切换/新建、主机切换、客户端接入/断开、设置修改）；`get_state`
+  另带 `approval_pending`/`approval_command`/`question_pending`，新接入
+  客户端会收到挂起请求的重放，每个
   客户端单独带自己的 `you` 标签；`mine` 是 server 按 per-client 判断
   “当前持锁的是不是本连接”（用不可复用的连接 generation 而不是会被回收
   的 label），`dropped` 是该连接被丢掉的流式增量条数；`session` 推送

@@ -4345,6 +4345,42 @@ bool SessionStore::set_permission_mode(std::string permission_mode) {
     return true;
 }
 
+bool SessionStore::set_session_settings(std::string model,
+                                        std::string reasoning_effort,
+                                        std::string permission_mode) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || current_id_.empty() || model.empty() ||
+        reasoning_effort.empty() || permission_mode.empty()) {
+        return false;
+    }
+    try {
+        Statement statement(
+            db_,
+            "INSERT INTO session_settings(session_id, model, "
+            "reasoning_effort, permission_mode) VALUES(?, ?, ?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET "
+            "model = excluded.model, "
+            "reasoning_effort = excluded.reasoning_effort, "
+            "permission_mode = excluded.permission_mode");
+        if (!statement) {
+            return false;
+        }
+        statement.bind_text(1, current_id_);
+        statement.bind_text(2, model);
+        statement.bind_text(3, reasoning_effort);
+        statement.bind_text(4, permission_mode);
+        if (!statement.step_done()) {
+            return false;
+        }
+    } catch (...) {
+        return false;
+    }
+    model_ = std::move(model);
+    reasoning_effort_ = std::move(reasoning_effort);
+    permission_mode_ = std::move(permission_mode);
+    return true;
+}
+
 bool SessionStore::set_prompt_tokens(std::uint64_t tokens) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || current_id_.empty()) {

@@ -45,6 +45,14 @@ struct DirectoryListing {
     bool truncated = false;
 };
 
+// RAII cross-process lock on one canonical path, held while fs_edit's
+// read-modify-write runs. Local uses flock(2) on a per-user lock file;
+// Remote holds the equivalent lock inside libliui-unixd.
+class FileEditLock {
+public:
+    virtual ~FileEditLock() = default;
+};
+
 class FileProvider {
 public:
     virtual ~FileProvider() = default;
@@ -68,6 +76,13 @@ public:
     replace(std::string_view path, std::span<const std::uint8_t> data,
             std::uint32_t mode) const = 0;
 
+    // Cross-process exclusive lock keyed by the canonical path. Serializes
+    // read-modify-write edits between processes (GUI, headless daemon,
+    // another jing run) in addition to the in-process PathEditLock.
+    [[nodiscard]] virtual
+        std::expected<std::unique_ptr<FileEditLock>, FileError>
+        lock_path(std::string_view canonical_path) const = 0;
+
     [[nodiscard]] virtual bool supports_watch() const noexcept {
         return true;
     }
@@ -87,6 +102,9 @@ public:
     [[nodiscard]] std::expected<void, FileError>
     replace(std::string_view path, std::span<const std::uint8_t> data,
             std::uint32_t mode) const override;
+
+    [[nodiscard]] std::expected<std::unique_ptr<FileEditLock>, FileError>
+    lock_path(std::string_view canonical_path) const override;
 };
 
 class RemoteFileProvider final : public FileProvider {
@@ -106,6 +124,9 @@ public:
     [[nodiscard]] std::expected<void, FileError>
     replace(std::string_view path, std::span<const std::uint8_t> data,
             std::uint32_t mode) const override;
+
+    [[nodiscard]] std::expected<std::unique_ptr<FileEditLock>, FileError>
+    lock_path(std::string_view canonical_path) const override;
 
     [[nodiscard]] bool supports_watch() const noexcept override {
         return false;

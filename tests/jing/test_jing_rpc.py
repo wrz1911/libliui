@@ -250,6 +250,16 @@ def main() -> int:
         approval = wait_for(lambda value: value.get("type") == "approval_request")
         if "printf rpc-shell" not in approval.get("command", ""):
             raise RuntimeError(f"unexpected approval command: {approval!r}")
+        send({"id": 21, "type": "get_state"})
+        pending_state = response_for(21)
+        if (not pending_state.get("ok")
+                or not pending_state["data"].get("approval_pending")
+                or "printf rpc-shell" not in
+                str(pending_state["data"].get("approval_command", ""))
+                or pending_state["data"].get("question_pending") is not False):
+            raise RuntimeError(
+                f"get_state pending approval fields wrong: {pending_state!r}"
+            )
         send({"id": 3, "type": "approval", "allow": True})
         approval_response = response_for(3)
         if not approval_response.get("ok"):

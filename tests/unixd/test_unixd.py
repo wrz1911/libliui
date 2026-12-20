@@ -840,6 +840,25 @@ def main() -> int:
                 )
                 return 1
 
+            # Unknown flag bits (and flags=0) are rejected instead of being
+            # silently ignored.
+            for bad_flags in (0, 1 << 4, 1 | (1 << 20)):
+                bad_open = raw_call(
+                    sock,
+                    {
+                        "op": "file.open",
+                        "path": canonical_target,
+                        "flags": bad_flags,
+                    },
+                )
+                if bad_open is None or bad_open.get("ok") is not False:
+                    print(
+                        f"file.open accepted unknown flags {bad_flags}: "
+                        f"{bad_open}",
+                        file=sys.stderr,
+                    )
+                    return 1
+
             # file.rename / file.remove: staging temp file -> chmod -> atomic
             # rename over the target, and idempotent cleanup on ENOENT.
             rename_from = os.path.join(directory, "rename-from")

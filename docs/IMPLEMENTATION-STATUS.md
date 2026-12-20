@@ -601,6 +601,37 @@
     无临时文件残留、并发修改拒绝、两线程并发编辑不丢更新；
     `jing.remote_fs_edit` 覆盖经 unixd RemoteFileProvider 的原子编辑；
     `unixd.protocol` 覆盖 file.rename/file.remove 与打开句柄上限；
+- 2026-12-21 Agent 可用性第二轮（高/中优先级全部完成）：
+  - 跨进程 fs_edit 锁：`FileProvider::lock_path`（本地 flock 锁文件目录
+    `$XDG_RUNTIME_DIR/libliui-jing-locks` 或 `/tmp/libliui-jing-locks-<uid>`，
+    0700 校验属主；远程经 unixd 新 op `file.lock`/`file.unlock`，每连接上限
+    64 锁）；fs_edit 先 `canonical_path` 解析真实目标（符号链接编辑目标而
+    保留链接），再 `PathEditLock` + 跨进程锁；`replace` 直接遇 symlink 时
+    解析后替换目标、悬空链接报错；
+  - unixd `file.open` 拒绝 `flags=0` 与未知 flag 位（不再静默忽略）；
+  - `EntryViewCache::source` 改为持有 `shared_ptr<const vector<Entry>>`
+    快照（不再保存裸指针，消除写路径 reset 快照后的悬空窗口）；
+  - 远端设置等待响应：`RemoteSessionLink::send_async`（async id、response
+    经事件回调回主循环）；GUI 切权限/模型收到成功 response 或 state 回显后
+    才更新，失败在状态栏提示；`apply_remote_agent_settings` 统一 state/
+    response 同步；`SessionStore::set_session_settings` 单事务 upsert 三项
+    设置，本地 `select_permission_mode` 与 RPC `settings.set` 均使用它；
+  - 新客户端接入重放挂起 `approval_request`/`question_request`
+    （`RpcClientEvent.connected`），`get_state` 增加 `approval_pending`/
+    `approval_command`/`question_pending`；待处理审批/询问允许任意同 uid
+    客户端回答（`answers_pending`），其它锁定期间写命令仍拒绝；
+  - 审批弹窗新增“本回合全部允许”（A 键，回合开始/结束复位）与“本会话
+    记住”（同命令不再询问），命令 >600 字节按 UTF-8 边界截断显示并注明
+    原始字节数；World/命令新增 `jing.approval.allow_turn`/
+    `jing.approval.remember`、`approval.allow_turn`/`approval.remember`；
+  - `fs_edit` 结果增加有界 `context`（编辑行前后 ±2/±3 行，行 160 字节、
+    总计 1 KiB 上限）；
+  - 测试：`jing.agent`（symlink 保留、跨进程 flock 等待、context 片段）、
+    `unixd.protocol`（非法 flags、file.lock 经 remote_fs_edit 覆盖）、
+    `jing.rpc`（get_state pending 字段）、新增 `jing.rpc_pending_replay`
+    （新客户端重放挂起审批、get_state 字段、非持锁客户端回答）、
+    `jing.remote_fs_edit`（经 unixd 锁路径原子编辑）、`jing.agency`
+    （新按钮/命令）；jing.*+unixd.*+unix.* 53/53 通过；
 - 模型 fallback：`AgentSettings.fallback_models` +
   `JING_FALLBACK_MODELS`（逗号分隔）；主模型重试耗尽且非“已取消”时按候选
   顺序切换备用模型，切换成功后在当前回合保持活跃，`model_retry` 事件说明

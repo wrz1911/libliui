@@ -117,6 +117,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_rpc_clients.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.rpc_clients PROPERTIES TIMEOUT 90)
+    add_test(NAME jing.rpc_pending_replay
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_rpc_pending.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.rpc_pending_replay PROPERTIES TIMEOUT 90)
     add_test(NAME jing.slow_client
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_slow_client.py

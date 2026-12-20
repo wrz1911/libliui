@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -166,6 +167,10 @@ public:
     replace(std::string_view path, std::span<const std::uint8_t> data,
             std::uint32_t mode) const override {
         return local_.replace(path, data, mode);
+    }
+    std::expected<std::unique_ptr<jing::FileEditLock>, jing::FileError>
+    lock_path(std::string_view canonical_path) const override {
+        return local_.lock_path(canonical_path);
     }
 
 private:
@@ -4068,6 +4073,8 @@ int main() {
                           observation.find("\"line\":2") !=
                               std::string::npos,
                       "fs_edit replaces the unique match");
+                check(observation.find("2 | BETA") != std::string::npos,
+                      "fs_edit returns a context snippet around the edit");
                 nlohmann::json args{{"path", edit_file.string()},
                                     {"old_string", "zzz"},
                                     {"new_string", "x"}};
@@ -4297,6 +4304,102 @@ int main() {
                                       std::istreambuf_iterator<char>());
             check(content == "LEFT\nRIGHT\n",
                   "concurrent fs_edit serialized on the path and kept both edits");
+        }
+
+        // fs_edit through a symlink edits the target and keeps the link.
+        {
+            const std::filesystem::path real_target = edit_dir / "real.txt";
+            const std::filesystem::path link_path = edit_dir / "link.txt";
+            {
+                std::ofstream out(real_target);
+                out << "symlink-old\n";
+            }
+            std::error_code link_error;
+            std::filesystem::create_symlink(real_target, link_path,
+                                            link_error);
+            check(!link_error, "create symlink for fs_edit test");
+            int link_calls = 0;
+            auto link_model = [&](const nlohmann::json &request)
+                -> std::expected<nlohmann::json, std::string> {
+                ++link_calls;
+                (void)request;
+                if (link_calls == 1) {
+                    nlohmann::json args{{"path", link_path.string()},
+                                        {"old_string", "symlink-old"},
+                                        {"new_string", "symlink-new"}};
+                    return assistant_tool_response("link-1", "fs_edit",
+                                                   args);
+                }
+                return assistant_text_response("链接编辑完成。");
+            };
+            jing::Agent link_agent(
+                edit_settings, link_model,
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            check(link_agent.run_turn("编辑符号链接"),
+                  "fs_edit symlink turn completes");
+            check(link_calls == 2, "fs_edit symlink sequence completed");
+            check(std::filesystem::is_symlink(link_path),
+                  "fs_edit keeps the symlink instead of replacing it");
+            std::ifstream in(real_target);
+            const std::string content((std::istreambuf_iterator<char>(in)),
+                                      std::istreambuf_iterator<char>());
+            check(content == "symlink-new\n",
+                  "fs_edit through a symlink edited the target file");
+        }
+
+        // The cross-process flock on the canonical path actually blocks
+        // another process: a forked child holds it, the parent's lock_path
+        // must wait until the child releases.
+        {
+            const std::filesystem::path lock_target =
+                edit_dir / "lock-target.txt";
+            {
+                std::ofstream out(lock_target);
+                out << "lock\n";
+            }
+            std::error_code canon_error;
+            const std::string canonical =
+                std::filesystem::weakly_canonical(lock_target, canon_error)
+                    .string();
+            check(!canon_error, "canonicalize lock target");
+            int pipe_fds[2] = {-1, -1};
+            check(::pipe(pipe_fds) == 0, "pipe for cross-process lock test");
+            const pid_t child = ::fork();
+            if (child == 0) {
+                (void)::close(pipe_fds[0]);
+                jing::LocalFileProvider provider;
+                auto held = provider.lock_path(canonical);
+                const char acquired = held ? '1' : '0';
+                (void)::write(pipe_fds[1], &acquired, 1);
+                if (held) {
+                    ::usleep(600 * 1000);
+                    held->reset();
+                }
+                ::_exit(held ? 0 : 2);
+            }
+            check(child > 0, "fork for cross-process lock test");
+            if (child > 0) {
+                (void)::close(pipe_fds[1]);
+                char acquired = 0;
+                const ssize_t got =
+                    ::read(pipe_fds[0], &acquired, 1);
+                (void)::close(pipe_fds[0]);
+                check(got == 1 && acquired == '1',
+                      "child process took the path lock");
+                const auto begin = std::chrono::steady_clock::now();
+                jing::LocalFileProvider provider;
+                auto acquired_lock = provider.lock_path(canonical);
+                const auto elapsed = std::chrono::steady_clock::now() - begin;
+                check(acquired_lock.has_value(),
+                      "parent acquires the path lock after the child");
+                check(elapsed >= std::chrono::milliseconds(350),
+                      "path lock waits for the other process to release");
+                int status = 0;
+                (void)::waitpid(child, &status, 0);
+                check(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                      "lock-holding child exited cleanly");
+            }
         }
 
         std::filesystem::remove_all(edit_dir, edit_error);

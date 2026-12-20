@@ -866,6 +866,38 @@ Rect approval_deny_rect() {
                 panel.y + panel.height - 58.0f, 88.0f, 40.0f};
 }
 
+Rect approval_allow_turn_rect() {
+    const Rect panel = approval_panel_rect();
+    return Rect{panel.x + panel.width - 340.0f,
+                panel.y + panel.height - 58.0f, 120.0f, 40.0f};
+}
+
+Rect approval_remember_rect() {
+    const Rect panel = approval_panel_rect();
+    return Rect{panel.x + panel.width - 452.0f,
+                panel.y + panel.height - 58.0f, 104.0f, 40.0f};
+}
+
+// The approval dialog has a fixed height; very long shell commands must not
+// push the buttons out of view. Show a bounded UTF-8-safe prefix plus the
+// original byte count.
+std::string approval_command_preview(std::string_view command,
+                                     std::size_t max_bytes = 600) {
+    if (command.size() <= max_bytes) {
+        return std::string(command);
+    }
+    std::size_t cut = max_bytes;
+    while (cut > 0 &&
+           (static_cast<unsigned char>(command[cut]) & 0xC0u) == 0x80u) {
+        --cut;
+    }
+    std::string preview(command.substr(0, cut));
+    preview += "\n…（命令已截断显示，共 ";
+    preview += std::to_string(command.size());
+    preview += " 字节）";
+    return preview;
+}
+
 float question_row_height(const jing::UserQuestion &question) {
     const bool has_description = std::any_of(
         question.options.begin(), question.options.end(),
@@ -2141,7 +2173,10 @@ bool is_shell_stream_entry(const Entry &entry) {
 struct EntryViewCache {
     std::optional<libliui::ui::DocumentFlow> flow;
     libliui::ui::DocumentHitTester *tester = nullptr;
-    const std::vector<Entry> *source = nullptr;
+    // Keeps the store snapshot alive while slots reference entries in it:
+    // a raw pointer dangled once entries()/entries_snapshot() returned and
+    // the write path reset the snapshot before the next draw/update.
+    std::shared_ptr<const std::vector<Entry>> source;
     std::string session_id;
     float width = 0.0f;
     bool include_all_channels = false;
@@ -2409,13 +2444,14 @@ struct EntryViewCache {
         }
     }
 
-    void ensure_visible(const libliui::ui::Canvas &canvas,
-                        const std::vector<Entry> &entries) {
+    void ensure_visible(
+        const libliui::ui::Canvas &canvas,
+        const std::shared_ptr<const std::vector<Entry>> &entries) {
         (void)canvas;
-        if (!flow || entry_count() == 0) {
+        if (!flow || entry_count() == 0 || !entries) {
             return;
         }
-        source = &entries;
+        source = entries;
         (void)flow->ensure_visible();
     }
 
@@ -2448,13 +2484,14 @@ struct EntryViewCache {
         return metrics ? metrics->scroll : fallback;
     }
 
-    void ensure_all(const libliui::ui::Canvas &canvas,
-                    const std::vector<Entry> &entries) {
+    void ensure_all(
+        const libliui::ui::Canvas &canvas,
+        const std::shared_ptr<const std::vector<Entry>> &entries) {
         (void)canvas;
-        if (!flow || entry_count() == 0) {
+        if (!flow || entry_count() == 0 || !entries) {
             return;
         }
-        source = &entries;
+        source = entries;
         (void)flow->measure_all();
     }
 
@@ -2466,21 +2503,22 @@ struct EntryViewCache {
         return metrics && metrics->stale_count != 0;
     }
 
-    bool advance_background(const libliui::ui::Canvas &canvas,
-                            const std::vector<Entry> &entries,
-                            std::chrono::milliseconds budget) {
+    bool advance_background(
+        const libliui::ui::Canvas &canvas,
+        const std::shared_ptr<const std::vector<Entry>> &entries,
+        std::chrono::milliseconds budget) {
         (void)canvas;
-        if (!flow || entry_count() == 0) {
+        if (!flow || entry_count() == 0 || !entries) {
             return false;
         }
-        source = &entries;
+        source = entries;
         const auto pending = flow->advance_background(
             static_cast<std::uint32_t>(
                 std::max<std::int64_t>(0, budget.count())));
         return pending ? *pending : has_pending();
     }
 
-    void update(const std::vector<Entry> &entries,
+    void update(const std::shared_ptr<const std::vector<Entry>> &entries,
                 Entry::Channel channel, float new_width,
                 std::string_view new_session_id,
                 libliui::ui::DocumentHitTester *document_tester,
@@ -2488,8 +2526,13 @@ struct EntryViewCache {
                 bool show_channel_prefix = false,
                 const std::vector<Entry> *new_live_entries = nullptr,
                 std::uint64_t new_live_generation = 0) {
+        static const std::shared_ptr<const std::vector<Entry>> empty_snapshot =
+            std::make_shared<const std::vector<Entry>>();
+        const std::shared_ptr<const std::vector<Entry>> &source_snapshot =
+            entries ? entries : empty_snapshot;
+        const std::vector<Entry> &store_entries = *source_snapshot;
         const std::size_t old_indices_count = indices.size();
-        const bool store_entries_changed = entries.size() != processed;
+        const bool store_entries_changed = store_entries.size() != processed;
         // Appending store entries (or changing the live tail) no longer
         // resets the whole view. A reset clears the flow and re-measured
         // every entry synchronously, which during a streaming turn means
@@ -2501,7 +2544,7 @@ struct EntryViewCache {
             include_all_channels != all_channels ||
             show_channel != show_channel_prefix ||
             entry_channel != channel ||
-            entries.size() < processed;
+            store_entries.size() < processed;
         last_update_reset = reset;
         bool width_changed = false;
         if (!reset && flow && !indices.empty()) {
@@ -2550,14 +2593,15 @@ struct EntryViewCache {
                 !live_count_changed &&
                 !same_live_entries(live_entries, filtered_live);
         }
-        source = &entries;
+        source = source_snapshot;
         tester = document_tester;
         compact_streams =
             channel == Entry::Channel::system && !all_channels &&
             !show_channel_prefix;
-        for (std::size_t index = processed; index < entries.size();
+        for (std::size_t index = processed;
+             index < store_entries.size();
              ++index) {
-            const Entry &entry = entries[index];
+            const Entry &entry = store_entries[index];
             if (!include_all_channels &&
                 entry.channel != entry_channel) {
                 continue;
@@ -2593,7 +2637,7 @@ struct EntryViewCache {
                                                old_indices_count));
             }
         }
-        processed = entries.size();
+        processed = store_entries.size();
     }
 
     [[nodiscard]] std::size_t entry_count() const {
@@ -2645,13 +2689,14 @@ struct EntryViewCache {
         return low == 0 ? 0 : low - 1;
     }
 
-    bool position_at(const std::vector<Entry> &entries, float x, float y,
-                     float scroll, float viewport_height,
-                     TextPoint &point) {
-        if (!flow || entry_count() == 0) {
+    bool position_at(
+        const std::shared_ptr<const std::vector<Entry>> &entries,
+        float x, float y, float scroll, float viewport_height,
+        TextPoint &point) {
+        if (!flow || entry_count() == 0 || !entries) {
             return false;
         }
-        source = &entries;
+        source = entries;
         sync_view(scroll, viewport_height);
         const auto position = flow->position_at(x, y);
         if (!position || !position->hit ||
@@ -3466,8 +3511,9 @@ std::string file_tool_label(std::string_view name) {
     return {};
 }
 
-void draw_entries_view(libliui::ui::Canvas &canvas,
-                       const std::vector<Entry> &entries,
+void draw_entries_view(
+                       libliui::ui::Canvas &canvas,
+                       const std::shared_ptr<const std::vector<Entry>> &entries,
                        EntryViewCache &cache,
                        libliui::ui::DocumentHitTester *tester,
                        Entry::Channel channel, Rect viewport,
@@ -3932,6 +3978,27 @@ public:
         return value;
     }
 
+    // Fire-and-forget request whose `response` is forwarded to the event
+    // callback (instead of blocking the UI thread). Returns the request id,
+    // or 0 when the link is not writable.
+    long long send_async(nlohmann::json command) {
+        if (write_fd_ < 0) {
+            return 0;
+        }
+        const long long id = ++request_id_;
+        command["id"] = id;
+        {
+            std::lock_guard lock(pending_mutex_);
+            async_ids_.insert(id);
+        }
+        if (!send(command)) {
+            std::lock_guard lock(pending_mutex_);
+            async_ids_.erase(id);
+            return 0;
+        }
+        return id;
+    }
+
 private:
     void reader_loop() {
         FILE *stream = ::fdopen(read_fd_, "r");
@@ -3959,6 +4026,7 @@ private:
             }
             const std::string type = value.value("type", "");
             if (type == "response") {
+                bool forward = false;
                 {
                     std::lock_guard lock(pending_mutex_);
                     const auto id_it = value.find("id");
@@ -3966,8 +4034,18 @@ private:
                         id_it->is_number_integer()) {
                         const long long response_id =
                             id_it->get<long long>();
-                        responses_[response_id] = std::move(value);
+                        if (async_ids_.erase(response_id) > 0) {
+                            forward = true;
+                        } else {
+                            responses_[response_id] = std::move(value);
+                        }
                     }
+                }
+                if (forward) {
+                    if (callback_) {
+                        callback_(std::move(value));
+                    }
+                    continue;
                 }
                 pending_cv_.notify_all();
                 continue;
@@ -4007,6 +4085,7 @@ private:
     std::mutex pending_mutex_;
     std::condition_variable pending_cv_;
     std::map<long long, nlohmann::json> responses_;
+    std::set<long long> async_ids_;
     long long request_id_ = 0;
 };
 
@@ -5771,16 +5850,18 @@ public:
         }
     }
 
-    void resolve_search_jump(libliui::ui::Canvas &canvas,
-                             const std::vector<Entry> &entries) {
-        if (search_jump_seq_ == 0) {
+    void resolve_search_jump(
+        libliui::ui::Canvas &canvas,
+        const std::shared_ptr<const std::vector<Entry>> &entries_snapshot) {
+        if (search_jump_seq_ == 0 || !entries_snapshot) {
             return;
         }
+        const std::vector<Entry> &entries = *entries_snapshot;
         const bool system =
             search_jump_channel_ == Entry::Channel::system;
         EntryViewCache &cache =
             system ? system_view_cache_ : conversation_view_cache_;
-        cache.ensure_all(canvas, entries);
+        cache.ensure_all(canvas, entries_snapshot);
         for (std::size_t index = 0; index < cache.indices.size();
              ++index) {
             const std::size_t entry_index = cache.indices[index];
@@ -5865,11 +5946,17 @@ public:
             return false;
         }
         jing::Agent *tagged = tag->agent.load();
+        const std::string command_text(command);
         auto request = std::make_shared<ApprovalRequestState>();
         request->session_id = tag->id;
-        request->command = std::string(command);
+        request->command = command_text;
         {
             std::lock_guard lock(approval_mutex_);
+            if (turn_allow_all_approvals_ ||
+                trusted_approval_commands_.find(command_text) !=
+                    trusted_approval_commands_.end()) {
+                return true;
+            }
             if (shutting_down_.load() ||
                 (tagged && tagged->stop_requested()) ||
                 approval_active_) {
@@ -5900,11 +5987,25 @@ public:
         return allowed;
     }
 
-    void resolve_approval(bool allow) {
+    void reset_turn_approvals() {
+        std::lock_guard lock(approval_mutex_);
+        turn_allow_all_approvals_ = false;
+    }
+
+    // `for_turn`: also auto-approve every remaining approval request in this
+    // turn; `remember`: remember this exact command for this session.
+    void resolve_approval(bool allow, bool for_turn = false,
+                          bool remember = false) {
         if (remote_session_mode() && remote_approval_pending_) {
             remote_approval_pending_ = false;
             {
                 std::lock_guard lock(approval_mutex_);
+                if (allow && for_turn) {
+                    turn_allow_all_approvals_ = true;
+                }
+                if (allow && remember && approval_command_) {
+                    trusted_approval_commands_.insert(*approval_command_);
+                }
                 if (approval_active_) {
                     approval_active_->decided = true;
                     approval_active_->granted = allow;
@@ -5919,6 +6020,12 @@ public:
         }
         {
             std::lock_guard lock(approval_mutex_);
+            if (allow && for_turn) {
+                turn_allow_all_approvals_ = true;
+            }
+            if (allow && remember && approval_command_) {
+                trusted_approval_commands_.insert(*approval_command_);
+            }
             if (approval_active_) {
                 approval_active_->decided = true;
                 approval_active_->granted = allow;
@@ -6226,6 +6333,24 @@ public:
                 .struct_size =
                     static_cast<std::uint32_t>(
                         sizeof(libliui_agency_command_desc)),
+                .name = "approval.allow_turn",
+                .description =
+                    "Allow the pending command and every later approval in this turn",
+                .arguments_json = kNoArgs,
+                .example_json = kNoArgs},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "approval.remember",
+                .description =
+                    "Allow the pending command and remember it for this session",
+                .arguments_json = kNoArgs,
+                .example_json = kNoArgs},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
                 .name = "session.new",
                 .description = "Create a new conversation session",
                 .arguments_json = kNoArgs,
@@ -6444,6 +6569,7 @@ public:
         if (!agent) {
             return;
         }
+        reset_turn_approvals();
         auto state = std::make_shared<AgentWorkerState>();
         worker_state_ = state;
         agent->set_account_token(account ? account->token() : "");
@@ -9472,12 +9598,22 @@ public:
             return;
         }
         if (remote_session_mode()) {
-            // 远端会话的 Agent 在服务端：设置必须发给服务端并持久化，
-            // 本地 mirror 只跟随服务端回传的 state。
-            send_remote_command({{"type", "settings.set"},
-                                 {"model", model},
-                                 {"reasoning_effort", effort}});
+            // 远端会话的 Agent 在服务端：设置发给服务端，等 response 或
+            // state 回显再更新本地显示（不再发出去就不管）。
             model_menu_open_ = false;
+            const long long request_id =
+                remote_link_ && !remote_link_closed_
+                    ? remote_link_->send_async(
+                          {{"type", "settings.set"},
+                           {"model", model},
+                           {"reasoning_effort", effort}})
+                    : 0;
+            if (request_id == 0) {
+                status = "远端会话连接已断开，无法修改设置";
+            } else {
+                remote_settings_request_id_ = request_id;
+                status = "正在切换模型设置…";
+            }
             request_frame();
             return;
         }
@@ -9499,17 +9635,25 @@ public:
         }
         const std::string key(jing::permission_mode_key(mode));
         if (remote_session_mode()) {
-            // 之前在远端会话里只改了本地 mirror/本地 agent，服务端仍按
-            // workspace_write 逐个弹审批；现在把权限变更发给服务端。
-            send_remote_command({{"type", "settings.set"},
-                                 {"permission_mode", key}});
+            // 权限属于服务端 Agent：发给服务端，等 response/state 回显。
             permission_menu_open_ = false;
+            const long long request_id =
+                remote_link_ && !remote_link_closed_
+                    ? remote_link_->send_async(
+                          {{"type", "settings.set"},
+                           {"permission_mode", key}})
+                    : 0;
+            if (request_id == 0) {
+                status = "远端会话连接已断开，无法修改权限";
+            } else {
+                remote_settings_request_id_ = request_id;
+                status = "正在切换权限…";
+            }
             request_frame();
             return;
         }
-        if (!session_store->set_model_settings(agent->model(),
-                                               agent->reasoning_effort()) ||
-            !session_store->set_permission_mode(key)) {
+        if (!session_store->set_session_settings(
+                agent->model(), agent->reasoning_effort(), key)) {
             status = "无法保存权限设置";
             request_frame();
             return;
@@ -10703,7 +10847,7 @@ public:
                               ? conversation_scroll_
                               : system_scroll_);
         const auto entries = session_store->entries_snapshot();
-        return cache.position_at(*entries, x - viewport.x,
+        return cache.position_at(entries, x - viewport.x,
                                  y - viewport.y, scroll, viewport.height,
                                  point);
     }
@@ -11144,6 +11288,12 @@ public:
                 event.button == PointerButton::left) {
                 if (contains(approval_allow_rect(), event.x, event.y)) {
                     resolve_approval(true);
+                } else if (contains(approval_allow_turn_rect(), event.x,
+                                    event.y)) {
+                    resolve_approval(true, true);
+                } else if (contains(approval_remember_rect(), event.x,
+                                    event.y)) {
+                    resolve_approval(true, false, true);
                 } else if (contains(approval_deny_rect(), event.x,
                                     event.y)) {
                     resolve_approval(false);
@@ -11950,6 +12100,10 @@ public:
                 (event.keysym == XKB_KEY_Return ||
                  event.keysym == XKB_KEY_KP_Enter)) {
                 resolve_approval(true);
+            } else if (!event.repeat &&
+                       (event.keysym == XKB_KEY_a ||
+                        event.keysym == XKB_KEY_A)) {
+                resolve_approval(true, true);
             } else if (event.keysym == XKB_KEY_Escape) {
                 resolve_approval(false);
             }
@@ -12400,16 +12554,17 @@ public:
         theme_ = &theme;
         refresh_goal();
         refresh_jobs_snapshot();
-        const std::vector<Entry> empty_entries;
+        static const auto empty_entries_snapshot =
+            std::make_shared<const std::vector<Entry>>();
         const std::vector<jing::SessionSummary> empty_sessions;
         const auto entries_snapshot =
-            session_store ? session_store->entries_snapshot() : nullptr;
+            session_store ? session_store->entries_snapshot()
+                          : empty_entries_snapshot;
         const auto sessions_snapshot =
             session_store ? session_store->sessions_snapshot() : nullptr;
-        const std::vector<Entry> &entries =
-            entries_snapshot ? *entries_snapshot : empty_entries;
         const std::vector<jing::SessionSummary> &sessions =
             sessions_snapshot ? *sessions_snapshot : empty_sessions;
+        const std::vector<Entry> &entries = *entries_snapshot;
         auto *document_tester = document_hit_tester();
         libliui::ui::Canvas canvas(base, theme);
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
@@ -12791,7 +12946,7 @@ public:
             (void)libliui::ui::draw_button(
                 canvas, goal_clear_rect(), clear);
         }
-        draw_entries_view(canvas, entries, conversation_view_cache_,
+        draw_entries_view(canvas, entries_snapshot, conversation_view_cache_,
                           document_tester,
                           Entry::Channel::conversation,
                           conversation_viewport_rect(),
@@ -12959,7 +13114,7 @@ public:
                  20.0f},
                 live);
         }
-        draw_entries_view(canvas, entries, system_view_cache_,
+        draw_entries_view(canvas, entries_snapshot, system_view_cache_,
                           document_tester,
                           Entry::Channel::system,
                           system_rect(),
@@ -12967,7 +13122,7 @@ public:
                           system_scroll_, system_scroll_to_bottom_,
                           current_session, &text_selection_,
                           &system_scroll_target_);
-        resolve_search_jump(canvas, entries);
+        resolve_search_jump(canvas, entries_snapshot);
 
         if (delete_session_pending_) {
             (void)canvas.base().fill_rect(
@@ -13030,8 +13185,10 @@ public:
                 dialog.x + 24.0f, dialog.y + 74.0f,
                 "景想要在当前机器上执行下面的系统操作：",
                 TextRole::body, ThemeColor::text_dim);
+            const std::string command_preview =
+                approval_command_preview(*approval_command_);
             DocumentBuilder command_builder;
-            command_builder.add(*approval_command_, TextRole::body,
+            command_builder.add(command_preview, TextRole::body,
                                 ThemeColor::text);
             std::vector<libliui::ui::DocumentBlock> command_blocks;
             const libliui::ui::DocumentDesc command_document =
@@ -13041,6 +13198,18 @@ public:
                 Rect{dialog.x + 24.0f, dialog.y + 92.0f,
                      dialog.width - 48.0f, 106.0f},
                 command_document);
+            libliui::ui::ButtonDesc remember;
+            remember.label = "本会话记住";
+            remember.kind = libliui::ui::ButtonKind::secondary;
+            remember.height = 40.0f;
+            (void)libliui::ui::draw_button(
+                canvas, approval_remember_rect(), remember);
+            libliui::ui::ButtonDesc allow_turn;
+            allow_turn.label = "本回合全部允许";
+            allow_turn.kind = libliui::ui::ButtonKind::secondary;
+            allow_turn.height = 40.0f;
+            (void)libliui::ui::draw_button(
+                canvas, approval_allow_turn_rect(), allow_turn);
             libliui::ui::ButtonDesc allow;
             allow.label = "允许执行";
             allow.kind = libliui::ui::ButtonKind::primary;
@@ -13055,8 +13224,8 @@ public:
                 canvas, approval_deny_rect(), deny);
             (void)canvas.draw_text(
                 dialog.x + 24.0f, dialog.y + dialog.height - 18.0f,
-                "Enter 允许执行 · Esc 拒绝", TextRole::caption,
-                ThemeColor::text_dim);
+                "Enter 允许执行 · A 本回合全部允许 · Esc 拒绝",
+                TextRole::caption, ThemeColor::text_dim);
         }
         if (pending_question_) {
             const jing::UserQuestion &question = *pending_question_;
@@ -13275,6 +13444,56 @@ public:
             remote_events_.push_back(std::move(value));
         }
         wake_ui();
+    }
+
+    // Server settings (model/reasoning_effort/permission_mode) are the only
+    // source of truth for a remote session: mirror them into the local agent
+    // (display, buttons) and the mirror store.
+    void apply_remote_agent_settings(const nlohmann::json &value) {
+        if (value.contains("permission_mode") &&
+            value["permission_mode"].is_string()) {
+            const auto mode = jing::parse_permission_mode(
+                value["permission_mode"].get<std::string>());
+            if (mode) {
+                if (agent && agent->permission_mode() != *mode) {
+                    agent->set_permission_mode(*mode);
+                }
+                if (session_store) {
+                    const std::string key(jing::permission_mode_key(*mode));
+                    if (session_store->permission_mode_setting() != key) {
+                        (void)session_store->set_permission_mode(key);
+                    }
+                }
+            }
+        }
+        if (agent && value.contains("model") &&
+            value["model"].is_string()) {
+            const std::string model = value["model"].get<std::string>();
+            if (!model.empty() && agent->model() != model) {
+                agent->set_model(model);
+            }
+        }
+        if (agent && value.contains("reasoning_effort") &&
+            value["reasoning_effort"].is_string()) {
+            const std::string effort =
+                value["reasoning_effort"].get<std::string>();
+            if (!effort.empty() && agent->reasoning_effort() != effort) {
+                agent->set_reasoning_effort(effort);
+            }
+        }
+        if (session_store && value.contains("model") &&
+            value["model"].is_string() &&
+            value.contains("reasoning_effort") &&
+            value["reasoning_effort"].is_string()) {
+            const std::string model = value["model"].get<std::string>();
+            const std::string effort =
+                value["reasoning_effort"].get<std::string>();
+            if (!model.empty() && !effort.empty() &&
+                (session_store->model_setting() != model ||
+                 session_store->reasoning_effort_setting() != effort)) {
+                (void)session_store->set_model_settings(model, effort);
+            }
+        }
     }
 
     void send_remote_command(const nlohmann::json &command) {
@@ -13658,16 +13877,24 @@ private:
                 }
                 result["aborting"] = true;
             } else if (std::strcmp(name, "approval.allow") == 0 ||
-                       std::strcmp(name, "approval.deny") == 0) {
+                       std::strcmp(name, "approval.deny") == 0 ||
+                       std::strcmp(name, "approval.allow_turn") == 0 ||
+                       std::strcmp(name, "approval.remember") == 0) {
                 if (!app->approval_command_) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
                 const bool allow =
-                    std::strcmp(name, "approval.allow") == 0;
-                app->resolve_approval(allow);
+                    std::strcmp(name, "approval.deny") != 0;
+                const bool for_turn =
+                    std::strcmp(name, "approval.allow_turn") == 0;
+                const bool remember =
+                    std::strcmp(name, "approval.remember") == 0;
+                app->resolve_approval(allow, for_turn, remember);
                 app->sync_world();
                 result["resolved"] = true;
                 result["allowed"] = allow;
+                result["for_turn"] = for_turn;
+                result["remember"] = remember;
             } else if (std::strcmp(name, "permission.set") == 0) {
                 if (app->busy_ || !app->agent || !app->session_store) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -14072,12 +14299,18 @@ private:
                 return finish();
             }
             if (node_view == "jing.approval.allow" ||
+                node_view == "jing.approval.allow_turn" ||
+                node_view == "jing.approval.remember" ||
                 node_view == "jing.approval.deny") {
                 if (!app->approval_command_) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
-                app->resolve_approval(
-                    node_view == "jing.approval.allow");
+                const bool allow = node_view != "jing.approval.deny";
+                const bool for_turn =
+                    node_view == "jing.approval.allow_turn";
+                const bool remember =
+                    node_view == "jing.approval.remember";
+                app->resolve_approval(allow, for_turn, remember);
                 return finish();
             }
             if (node_view == "jing.question.skip") {
@@ -14570,11 +14803,16 @@ private:
         }
         if (std::strcmp(node, "jing.approval") == 0 &&
             (std::strcmp(action, "allow") == 0 ||
-             std::strcmp(action, "deny") == 0)) {
+             std::strcmp(action, "deny") == 0 ||
+             std::strcmp(action, "allow_turn") == 0 ||
+             std::strcmp(action, "remember") == 0)) {
             if (!app->approval_command_) {
                 return LIBLIUI_RESULT_INVALID_STATE;
             }
-            app->resolve_approval(std::strcmp(action, "allow") == 0);
+            const bool allow = std::strcmp(action, "deny") != 0;
+            const bool for_turn = std::strcmp(action, "allow_turn") == 0;
+            const bool remember = std::strcmp(action, "remember") == 0;
+            app->resolve_approval(allow, for_turn, remember);
             app->sync_world();
             return LIBLIUI_RESULT_OK;
         }
@@ -16103,7 +16341,8 @@ private:
         search_node.anchor = search_edit_ ? search_edit_->anchor() : 0;
         set_node(search_node);
 
-        static const char *approval_actions[] = {"allow", "deny"};
+        static const char *approval_actions[] = {
+            "allow", "deny", "allow_turn", "remember"};
         libliui_agency_node_desc approval_node{};
         approval_node.struct_size =
             static_cast<std::uint32_t>(sizeof(approval_node));
@@ -16121,7 +16360,7 @@ private:
         approval_node.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
         if (approval_command_) {
             approval_node.actions = approval_actions;
-            approval_node.action_count = 2;
+            approval_node.action_count = 4;
         }
         set_node(approval_node);
         if (approval_command_) {
@@ -16145,6 +16384,14 @@ private:
                     button.action_count = 1;
                     set_dynamic_node(button);
                 };
+            add_approval_button(
+                "jing.approval.remember", approval_remember_rect(),
+                "本会话记住",
+                "允许当前命令并在本会话记住该命令");
+            add_approval_button(
+                "jing.approval.allow_turn", approval_allow_turn_rect(),
+                "本回合全部允许",
+                "允许当前命令以及本回合之后的所有审批请求");
             add_approval_button(
                 "jing.approval.allow", approval_allow_rect(),
                 "允许执行", "允许执行当前等待确认的系统操作");
@@ -17519,10 +17766,25 @@ private:
                 }
                 const std::string type = value.value("type", "");
                 if (type == "approval_request") {
+                    const std::string remote_command =
+                        json_string_field(value, "command");
+                    bool auto_allow = false;
+                    {
+                        std::lock_guard lock(approval_mutex_);
+                        auto_allow =
+                            turn_allow_all_approvals_ ||
+                            trusted_approval_commands_.find(
+                                remote_command) !=
+                                trusted_approval_commands_.end();
+                    }
+                    if (auto_allow) {
+                        send_remote_command(
+                            {{"type", "approval"}, {"allow", true}});
+                        continue;
+                    }
                     auto request = std::make_shared<ApprovalRequestState>();
                     request->session_id = current;
-                    request->command =
-                        json_string_field(value, "command");
+                    request->command = remote_command;
                     {
                         std::lock_guard lock(approval_mutex_);
                         approval_active_ = request;
@@ -17602,6 +17864,7 @@ private:
                     if (busy) {
                         if (!busy_) {
                             turn_cancelled_ = false;
+                            reset_turn_approvals();
                         }
                         busy_ = true;
                         if (!mine) {
@@ -17620,6 +17883,7 @@ private:
                     } else if (busy_) {
                         busy_ = false;
                         turn_cancelled_ = false;
+                        reset_turn_approvals();
                         status = "待命";
                     }
                     if (!busy_ && !remote_pending_session_.empty()) {
@@ -17632,60 +17896,7 @@ private:
                     // model/reasoning_effort/permission_mode 同步到本地
                     // 显示与 mirror store（用户刚发的 settings.set 也会
                     // 经这里回显）。
-                    if (value.contains("permission_mode") &&
-                        value["permission_mode"].is_string()) {
-                        const auto mode = jing::parse_permission_mode(
-                            value["permission_mode"].get<std::string>());
-                        if (mode) {
-                            if (agent &&
-                                agent->permission_mode() != *mode) {
-                                agent->set_permission_mode(*mode);
-                            }
-                            if (session_store) {
-                                const std::string key(
-                                    jing::permission_mode_key(*mode));
-                                if (session_store
-                                        ->permission_mode_setting() !=
-                                    key) {
-                                    (void)session_store->set_permission_mode(
-                                        key);
-                                }
-                            }
-                        }
-                    }
-                    if (agent && value.contains("model") &&
-                        value["model"].is_string()) {
-                        const std::string model =
-                            value["model"].get<std::string>();
-                        if (!model.empty() && agent->model() != model) {
-                            agent->set_model(model);
-                        }
-                    }
-                    if (agent && value.contains("reasoning_effort") &&
-                        value["reasoning_effort"].is_string()) {
-                        const std::string effort =
-                            value["reasoning_effort"].get<std::string>();
-                        if (!effort.empty() &&
-                            agent->reasoning_effort() != effort) {
-                            agent->set_reasoning_effort(effort);
-                        }
-                    }
-                    if (session_store && value.contains("model") &&
-                        value["model"].is_string() &&
-                        value.contains("reasoning_effort") &&
-                        value["reasoning_effort"].is_string()) {
-                        const std::string model =
-                            value["model"].get<std::string>();
-                        const std::string effort =
-                            value["reasoning_effort"].get<std::string>();
-                        if (!model.empty() && !effort.empty() &&
-                            (session_store->model_setting() != model ||
-                             session_store->reasoning_effort_setting() !=
-                                 effort)) {
-                            (void)session_store->set_model_settings(
-                                model, effort);
-                        }
-                    }
+                    apply_remote_agent_settings(value);
                     world_dirty_ = true;
                     request_frame();
                     continue;
@@ -17743,6 +17954,28 @@ private:
                     conversation_scroll_to_bottom_ = true;
                     world_dirty_ = true;
                     request_frame();
+                    continue;
+                }
+                if (type == "response") {
+                    const long long response_id =
+                        json_int_field(value, "id");
+                    if (remote_settings_request_id_ != 0 &&
+                        response_id == remote_settings_request_id_) {
+                        remote_settings_request_id_ = 0;
+                        if (json_bool_field(value, "ok")) {
+                            if (value.contains("data") &&
+                                value["data"].is_object()) {
+                                apply_remote_agent_settings(value["data"]);
+                            }
+                            status = "服务端设置已生效";
+                        } else {
+                            status = "服务端拒绝设置：" +
+                                     json_string_field(value, "error",
+                                                       "未知错误");
+                        }
+                        world_dirty_ = true;
+                        request_frame();
+                    }
                     continue;
                 }
                 if (type != "event") {
@@ -18281,6 +18514,7 @@ private:
                     break;
                 case jing::AgentEventKind::turn_finished:
                 {
+                    reset_turn_approvals();
                     const bool cancelled = turn_cancelled_;
                     const bool unattended = window_unattended();
                     const std::string reply =
@@ -18588,6 +18822,11 @@ private:
     bool conversation_follow_live_ = false;
     bool system_scroll_to_bottom_ = false;
     std::optional<std::string> approval_command_;
+    // Approval options chosen from the modal: approve everything left in this
+    // turn, or remember exact commands for this session (both guarded by
+    // approval_mutex_).
+    bool turn_allow_all_approvals_ = false;
+    std::set<std::string> trusted_approval_commands_;
     std::optional<jing::UserQuestion> pending_question_;
     bool jobs_panel_open_ = false;
     std::vector<jing::Agent::ShellJobInfo> jobs_snapshot_;
@@ -18712,6 +18951,9 @@ private:
     std::deque<nlohmann::json> remote_events_;
     bool remote_approval_pending_ = false;
     bool remote_question_pending_ = false;
+    // request id of the in-flight `settings.set` sent to the server, 0 when
+    // none; its response/state echo updates the displayed settings.
+    long long remote_settings_request_id_ = 0;
     std::vector<RemoteHostConfig> remote_hosts_cache_;
     std::vector<Entry> live_conversation_entries_;
     std::string live_assistant_;
@@ -19374,6 +19616,9 @@ int run_rpc_mode(jing::AgentSettings settings,
         bool closed = false;
         bool wake = false;
         bool damaged = false;
+        // A newly accepted client: replay any pending approval/question
+        // request so a window that joined mid-turn still gets the modal.
+        bool connected = false;
         // A job to run on the main loop thread (used by background threads
         // such as host.select / session.export to post their completion).
         std::function<void()> task;
@@ -19765,6 +20010,7 @@ int run_rpc_mode(jing::AgentSettings settings,
     bool question_answered = false;
     bool question_skipped = false;
     std::string question_selected;
+    nlohmann::json question_request_json = nlohmann::json::object();
     auto delta_callback =
         [&](jing::ModelDeltaKind kind, std::string_view text) {
             std::string event = "assistant_delta";
@@ -19870,6 +20116,10 @@ int run_rpc_mode(jing::AgentSettings settings,
               {"question", value.question},
               {"options", std::move(options)}}}};
         {
+            std::lock_guard lock(question_mutex);
+            question_request_json = request;
+        }
+        {
             std::shared_ptr<RpcClientConn> owner;
             {
                 const std::uint64_t owner_generation =
@@ -19893,6 +20143,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         if (shutting_down.load() ||
             (agent && agent->stop_requested())) {
             question_pending = false;
+            question_request_json = nlohmann::json::object();
             return std::nullopt;
         }
         question_cv.wait(lock, [&] {
@@ -19900,6 +20151,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                    (agent && agent->stop_requested());
         });
         question_pending = false;
+        question_request_json = nlohmann::json::object();
         if (shutting_down.load() ||
             (agent && agent->stop_requested()) || question_skipped) {
             return std::nullopt;
@@ -20481,6 +20733,10 @@ int run_rpc_mode(jing::AgentSettings settings,
                 spawn_client_writer(conn);
                 {
                     std::lock_guard lock(hub->mutex);
+                    RpcClientEvent connected;
+                    connected.connected = true;
+                    connected.client = conn;
+                    hub->events.push_back(std::move(connected));
                     RpcClientEvent wake;
                     wake.wake = true;
                     hub->events.push_back(std::move(wake));
@@ -20674,6 +20930,37 @@ int run_rpc_mode(jing::AgentSettings settings,
             item.task();
             continue;
         }
+        if (item.connected && item.client &&
+            item.client->alive.load()) {
+            std::string pending_command;
+            bool has_approval = false;
+            {
+                std::lock_guard lock(approval_mutex);
+                has_approval = approval_pending;
+                if (has_approval) {
+                    pending_command = approval_command;
+                }
+            }
+            if (has_approval) {
+                emit_to(item.client,
+                        {{"type", "approval_request"},
+                         {"command", pending_command}});
+            }
+            nlohmann::json pending_question;
+            bool has_question = false;
+            {
+                std::lock_guard lock(question_mutex);
+                if (question_pending &&
+                    question_request_json.is_object()) {
+                    pending_question = question_request_json;
+                    has_question = true;
+                }
+            }
+            if (has_question) {
+                emit_to(item.client, pending_question);
+            }
+            continue;
+        }
         if (item.wake) {
             // 回合结束：把被锁定时排队的其它客户端 prompt 依次放行
             while (!running.load() && !queued_prompts.empty()) {
@@ -20774,8 +21061,25 @@ int run_rpc_mode(jing::AgentSettings settings,
         const std::string owner_now = owner_snapshot();
         const std::uint64_t owner_generation_now =
             owner_generation_snapshot();
+        bool pending_approval_waiting = false;
+        {
+            std::lock_guard lock(approval_mutex);
+            pending_approval_waiting = approval_pending;
+        }
+        bool pending_question_waiting = false;
+        {
+            std::lock_guard lock(question_mutex);
+            pending_question_waiting = question_pending;
+        }
+        // A client that joined mid-turn received the replayed modal; let it
+        // answer a pending approval/question even if it is not the lock
+        // owner. Other writes from locked-out clients stay rejected.
+        const bool answers_pending =
+            (type == "approval" && pending_approval_waiting) ||
+            (type == "question" && pending_question_waiting);
         if (running.load() && owner_generation_now != 0 &&
             requester_generation != owner_generation_now &&
+            !answers_pending &&
             type != "prompt" &&
             type != "shutdown" && type != "get_state" &&
             type != "session.list" && type != "session.entries" &&
@@ -20973,6 +21277,20 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == "get_state") {
+            bool state_approval_pending = false;
+            std::string state_approval_command;
+            {
+                std::lock_guard lock(approval_mutex);
+                state_approval_pending = approval_pending;
+                if (state_approval_pending) {
+                    state_approval_command = approval_command;
+                }
+            }
+            bool state_question_pending = false;
+            {
+                std::lock_guard lock(question_mutex);
+                state_question_pending = question_pending;
+            }
             response(id, true,
                      {{"session_id", store.current_id()},
                       {"title", store.current_title()},
@@ -20991,6 +21309,9 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"permission_mode",
                        std::string(jing::permission_mode_key(
                            settings.permission_mode))},
+                      {"approval_pending", state_approval_pending},
+                      {"approval_command", state_approval_command},
+                      {"question_pending", state_question_pending},
                       {"host", active_host},
                       {"exec_host_kind", settings.exec_host.kind}});
             continue;
@@ -21058,16 +21379,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                          "reasoning_effort");
                 continue;
             }
-            bool ok = true;
-            if (model_changed) {
-                ok = store.set_model_settings(next_model, next_effort) &&
-                     ok;
-            }
-            if (permission_changed) {
-                ok = store.set_permission_mode(std::string(
-                         jing::permission_mode_key(next_permission))) &&
-                     ok;
-            }
+            (void)model_changed;
+            (void)permission_changed;
+            const bool ok = store.set_session_settings(
+                next_model, next_effort,
+                std::string(jing::permission_mode_key(next_permission)));
             if (!ok) {
                 response(id, false, nlohmann::json::object(),
                          "无法保存设置");

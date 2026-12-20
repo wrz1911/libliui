@@ -5341,3 +5341,27 @@ git diff --check
 - “相容性” = 人类与 LLM 依据公开材料可编译、可运行、可测试的公共契约
   相容性，不是旧二进制永久可用；
 - 不改代码、ABI、World 或 LAP；历史冻结记录保留在 `docs/history/`。
+
+## 271. 审批按钮、挂起重放、跨进程 fs_edit 锁（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing libliui_unixd libliui_jing_agent_test -j 4
+ctest --test-dir build -R \
+  '^(jing\.(agent|rpc|rpc_pending_replay|remote_fs_edit|agency)|unixd\.protocol)$' \
+  --output-on-failure
+```
+
+- `jing.agent`：fs_edit 结果含 `context` 且含 `2 | BETA`；经符号链接编辑时
+  链接保留、目标内容更新；fork 的子进程持 `lock_path` 时父进程锁等待
+  （≥350ms）且子进程正常退出；并发/原子替换/mode 保留用例保持通过；
+- `jing.rpc`：等待审批时 `get_state` 返回 `approval_pending=true`、
+  `approval_command` 为待审批命令、`question_pending=false`；
+- `jing.rpc_pending_replay`：A 发起回合并停 pending approval；B 中途经
+  `rpc-server.sock` 接入，先收到服务端重放的 `approval_request`，
+  `get_state` 显示 pending 字段；B（非持锁者）发 `approval allow` 成功，
+  A/B 都收到 `turn_finished`，之后 `approval_pending=false`；
+- `unixd.protocol`：`file.open` 对 flags=0、未知位（1<<4、1|1<<20）返回
+  错误；`jing.remote_fs_edit` 经 unixd 的 `file.lock`/`file.unlock` 路径
+  完成原子编辑（mode 0750、无临时文件）；
+- `jing.agency`：manifest 命令含 `approval.allow_turn`、
+  `approval.remember`，World 含对应 `jing.approval.*` 按钮节点。

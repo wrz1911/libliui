@@ -3835,6 +3835,60 @@ private:
     std::shared_ptr<std::mutex> mutex_;
 };
 
+// Small bounded snippet around the edited line so the model can confirm
+// the change without another fs_read round trip.
+std::string edit_context_snippet(std::string_view text,
+                                 std::size_t one_based_line) {
+    std::vector<std::string_view> lines;
+    std::size_t start = 0;
+    for (;;) {
+        const std::size_t end = text.find('\n', start);
+        if (end == std::string_view::npos) {
+            lines.push_back(text.substr(start));
+            break;
+        }
+        lines.push_back(text.substr(start, end - start));
+        start = end + 1;
+    }
+    constexpr std::size_t before_lines = 2;
+    constexpr std::size_t after_lines = 3;
+    constexpr std::size_t max_line_bytes = 160;
+    constexpr std::size_t max_total_bytes = 1024;
+    const std::size_t first =
+        one_based_line > before_lines ? one_based_line - before_lines : 1;
+    std::size_t last = one_based_line + after_lines;
+    if (last > lines.size()) {
+        last = lines.size();
+    }
+    std::string snippet;
+    for (std::size_t number = first;
+         number <= last && number <= lines.size(); ++number) {
+        std::string_view line = lines[number - 1];
+        bool clipped = false;
+        if (line.size() > max_line_bytes) {
+            std::size_t cut = max_line_bytes;
+            while (cut > 0 &&
+                   (static_cast<unsigned char>(line[cut]) & 0xC0u) == 0x80u) {
+                --cut;
+            }
+            line = line.substr(0, cut);
+            clipped = true;
+        }
+        std::string row =
+            std::to_string(number) + " | " + std::string(line);
+        if (clipped) {
+            row += "…";
+        }
+        row += "\n";
+        if (snippet.size() + row.size() > max_total_bytes) {
+            snippet += "…（上下文已截断）\n";
+            break;
+        }
+        snippet += row;
+    }
+    return snippet;
+}
+
 } // namespace
 
 std::string Agent::fs_edit(std::string_view arguments) {
@@ -3889,20 +3943,25 @@ std::string Agent::fs_edit(std::string_view arguments) {
     if (!file_provider_) {
         return "文件提供者不可用";
     }
-    // Same-file edits inside this process are serialized on the canonical
-    // path; the read-modify-write below is a critical section.
-    std::string lock_key = path;
+    // Resolve the real target first: if `path` is a symlink we must edit
+    // the pointed-to file (and keep the link), not replace the link.
+    std::string effective_path = path;
     if (const auto canonical = file_provider_->canonical_path(path);
         canonical) {
-        lock_key = *canonical;
+        effective_path = *canonical;
     }
-    PathEditLock edit_lock(lock_key);
+    PathEditLock edit_lock(effective_path);
+    auto cross_process_lock = file_provider_->lock_path(effective_path);
+    if (!cross_process_lock) {
+        return "无法获取文件编辑锁: " +
+               cross_process_lock.error().message;
+    }
     std::string content;
     FileStat before{};
     {
         libliui::native::FileOpenOptions options;
         options.read = true;
-        auto file = file_provider_->open(path, options);
+        auto file = file_provider_->open(effective_path, options);
         if (!file) {
             return "文件打开失败: " + file.error().message;
         }
@@ -3974,7 +4033,7 @@ std::string Agent::fs_edit(std::string_view arguments) {
     {
         libliui::native::FileOpenOptions options;
         options.read = true;
-        auto check = file_provider_->open(path, options);
+        auto check = file_provider_->open(effective_path, options);
         if (!check) {
             return "文件在编辑期间被删除或无法打开，未写入";
         }
@@ -3988,7 +4047,7 @@ std::string Agent::fs_edit(std::string_view arguments) {
         reinterpret_cast<const std::uint8_t *>(edited.data()),
         edited.size());
     const auto replaced =
-        file_provider_->replace(path, bytes, before.mode);
+        file_provider_->replace(effective_path, bytes, before.mode);
     if (!replaced) {
         return "文件写入失败: " + replaced.error().message;
     }
@@ -4002,8 +4061,10 @@ std::string Agent::fs_edit(std::string_view arguments) {
                            '\n'));
     result["bytes"] = edited.size();
     result["atomic"] = true;
+    result["context"] =
+        edit_context_snippet(edited, result["line"].get<std::size_t>());
     if (auto check = file_provider_->open(
-            path, libliui::native::FileOpenOptions{})) {
+            effective_path, libliui::native::FileOpenOptions{})) {
         if (const auto info = (*check)->stat(); info) {
             result["stat"] = file_stat_json(*info);
         }

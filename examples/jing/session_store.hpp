@@ -464,6 +464,11 @@ public:
     bool set_model_settings(std::string model,
                             std::string reasoning_effort);
     bool set_permission_mode(std::string permission_mode);
+    // One upsert for all three session settings (model + effort +
+    // permission): no half-applied state if a caller changes them together.
+    bool set_session_settings(std::string model,
+                              std::string reasoning_effort,
+                              std::string permission_mode);
     bool set_prompt_tokens(std::uint64_t tokens);
     [[nodiscard]] std::string goal_setting() const;
     bool set_goal(std::string_view goal);

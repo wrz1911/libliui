@@ -32,6 +32,7 @@
 #include <signal.h>
 #include <string>
 #include <string_view>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -60,6 +61,7 @@ constexpr std::size_t max_remote_file_io = 8u * 1024u * 1024u;
 constexpr std::size_t default_max_open_files = 256;
 constexpr std::size_t max_open_files_limit = 4096;
 constexpr std::size_t max_remote_open_directories = 64;
+constexpr std::size_t max_remote_locks = 64;
 constexpr std::uint32_t default_timeout_ms = 30000;
 constexpr std::size_t max_session_events = 256;
 constexpr std::size_t max_session_result_bytes = 4u * 1024u * 1024u;
@@ -1408,6 +1410,7 @@ bool valid_remote_base64(std::string_view input) {
 struct RemoteFileSet {
     std::unordered_map<std::uint64_t, libliui_unix_file *> files;
     std::unordered_map<std::uint64_t, libliui_unix_directory *> directories;
+    std::unordered_map<std::uint64_t, int> locks;
     std::uint64_t next_handle = 1;
 
     ~RemoteFileSet() {
@@ -1419,16 +1422,59 @@ struct RemoteFileSet {
             (void)id;
             (void)libliui_unix_directory_close(directory);
         }
+        for (auto &[id, fd] : locks) {
+            (void)id;
+            if (fd >= 0) {
+                (void)::flock(fd, LOCK_UN);
+                (void)::close(fd);
+            }
+        }
     }
 };
+
+std::string unixd_lock_key_hex(std::string_view key) {
+    std::uint64_t hash = 1469598103934665603ull;
+    for (const unsigned char character : key) {
+        hash ^= character;
+        hash *= 1099511628211ull;
+    }
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%016llx",
+                  static_cast<unsigned long long>(hash));
+    return buffer;
+}
+
+std::string unixd_lock_directory() {
+    const char *runtime = std::getenv("XDG_RUNTIME_DIR");
+    std::string directory;
+    if (runtime != nullptr && *runtime != '\0') {
+        directory = std::string(runtime) + "/libliui-jing-locks";
+    } else {
+        directory = "/tmp/libliui-jing-locks-" +
+                    std::to_string(static_cast<long long>(::geteuid()));
+    }
+    if (::mkdir(directory.c_str(), 0700) != 0 && errno != EEXIST) {
+        return {};
+    }
+    struct stat info {};
+    if (::lstat(directory.c_str(), &info) != 0 ||
+        !S_ISDIR(info.st_mode) || info.st_uid != ::geteuid()) {
+        return {};
+    }
+    return directory;
+}
 
 bool handle_file_open(int fd, RemoteFileSet &state,
                       const nlohmann::json &request) {
     std::string path;
     std::uint64_t flags = 0;
+    constexpr std::uint64_t known_file_flags =
+        LIBLIUI_UNIX_FILE_READ | LIBLIUI_UNIX_FILE_WRITE |
+        LIBLIUI_UNIX_FILE_CREATE | LIBLIUI_UNIX_FILE_TRUNCATE;
     if (!remote_path(request, path) ||
         !remote_u64(request, "flags", flags) ||
-        flags > std::numeric_limits<std::uint32_t>::max()) {
+        flags > std::numeric_limits<std::uint32_t>::max() ||
+        (flags & ~known_file_flags) != 0 || flags == 0) {
         return send_error(fd, "file.open requires path and integer flags",
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
@@ -1763,6 +1809,78 @@ bool handle_file_remove(int fd, const nlohmann::json &request) {
     return send_result(fd, nlohmann::json::object());
 }
 
+bool handle_file_lock(int fd, RemoteFileSet &state,
+                       const nlohmann::json &request) {
+    std::string path;
+    if (!remote_path(request, path)) {
+        return send_error(fd, "file.lock requires path",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    if (state.locks.size() >= max_remote_locks) {
+        return send_error(fd, "too many open file locks",
+                          LIBLIUI_RESULT_INVALID_STATE);
+    }
+    std::string key = path;
+    try {
+        std::filesystem::path resolved(path);
+        if (resolved.is_relative()) {
+            resolved = std::filesystem::absolute(resolved);
+        }
+        resolved = std::filesystem::weakly_canonical(resolved);
+        key = resolved.string();
+    } catch (...) {
+    }
+    const std::string directory = unixd_lock_directory();
+    if (directory.empty()) {
+        return send_file_error(fd, "file.lock failed",
+                               LIBLIUI_RESULT_PLATFORM, EACCES);
+    }
+    const std::string lock_path =
+        directory + "/edit-" + unixd_lock_key_hex(key) + ".lock";
+    const int lock_fd =
+        ::open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (lock_fd < 0) {
+        return send_file_error(fd, "file.lock failed",
+                               LIBLIUI_RESULT_PLATFORM, errno);
+    }
+    for (;;) {
+        if (::flock(lock_fd, LOCK_EX) == 0) {
+            break;
+        }
+        if (errno == EINTR) {
+            continue;
+        }
+        const int error = errno;
+        (void)::close(lock_fd);
+        return send_file_error(fd, "file.lock failed",
+                               LIBLIUI_RESULT_PLATFORM, error);
+    }
+    const std::uint64_t handle = state.next_handle++;
+    state.locks.emplace(handle, lock_fd);
+    return send_result(fd, nlohmann::json{{"handle", handle}});
+}
+
+bool handle_file_unlock(int fd, RemoteFileSet &state,
+                        const nlohmann::json &request) {
+    std::uint64_t handle = 0;
+    if (!remote_u64(request, "handle", handle)) {
+        return send_error(fd, "file.unlock requires handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto found = state.locks.find(handle);
+    if (found == state.locks.end()) {
+        return send_error(fd, "unknown file lock handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const int lock_fd = found->second;
+    state.locks.erase(found);
+    if (lock_fd >= 0) {
+        (void)::flock(lock_fd, LOCK_UN);
+        (void)::close(lock_fd);
+    }
+    return send_result(fd, nlohmann::json::object());
+}
+
 bool handle_file_canonical(int fd, const nlohmann::json &request) {
     std::string path;
     if (!remote_path(request, path)) {
@@ -1898,7 +2016,7 @@ bool handle_hello(int fd, const nlohmann::json &request) {
              "shell.signal", "shell.stop", "file.open", "file.read",
              "file.write", "file.truncate", "file.stat", "file.sync",
              "file.close", "file.canonical", "file.rename", "file.remove",
-             "directory.open",
+             "file.lock", "file.unlock", "directory.open",
              "directory.next",
              "directory.close"});
     response["result"] = std::move(value);
@@ -1969,6 +2087,12 @@ bool handle_request(int fd, RemoteFileSet &files,
     }
     if (op == "file.remove") {
         return handle_file_remove(fd, request);
+    }
+    if (op == "file.lock") {
+        return handle_file_lock(fd, files, request);
+    }
+    if (op == "file.unlock") {
+        return handle_file_unlock(fd, files, request);
     }
     if (op == "directory.open") {
         return handle_directory_open(fd, files, request);

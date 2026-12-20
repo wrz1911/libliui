@@ -1046,6 +1046,20 @@
     字段已删除，`input_select_line_at`/Home/End/垂直移动改用
     `position_at`/`caret_rect`；长词按公共 UAX 断行保持单行，输入框用
     `input_scroll_x_` 横向滚动跟随光标。
+- 2026-12-21 第七轮（Agent 可用性 高/中）：`FileProvider::lock_path`
+  跨进程 flock（锁目录 `$XDG_RUNTIME_DIR/libliui-jing-locks` 或
+  `/tmp/libliui-jing-locks-<uid>`，0700 校验属主；远程经 unixd
+  `file.lock`/`file.unlock`）；fs_edit 先 canonical 解析（symlink 编辑目标
+  保留链接）再双锁（PathEditLock + 跨进程）；`replace` 遇 symlink 跟随、
+  悬空报错；结果带 `context`（±2/±3 行、行 160B、总 1 KiB）。unixd
+  `file.open` 拒绝 0/未知 flags。`EntryViewCache::source` 改持
+  `shared_ptr<const vector<Entry>>`。远端设置：`RemoteSessionLink::send_async`
+  + response/state 回显后才更新（失败提示），`SessionStore::set_session_settings`
+  单事务 upsert。RPC：新客户端接入重放挂起 approval/question、
+  `get_state` 加 `approval_pending`/`approval_command`/`question_pending`、
+  待处理审批/询问允许任意同 uid 客户端回答。审批弹窗加“本回合全部允许”
+  （A 键）/“本会话记住”、命令预览截断（600B）。`docs/JING.md`、
+  `UNIXD.md`、`TESTING.md` 同步。
 - 2026-12-21 第六轮（Agent 可用性）：远端会话（GUI 客户端连
   `--serve --headless` 或本机守护进程）的权限/模型设置必须经 RPC
   `settings.set` 落到服务端并写 `session_settings`；`broadcast_state` 带

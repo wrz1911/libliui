@@ -876,6 +876,8 @@ def main() -> int:
             if not {
                 "wish.submit",
                 "approval.allow",
+                "approval.allow_turn",
+                "approval.remember",
                 "approval.deny",
             } <= command_names:
                 print(f"Jing commands missing: {manifest}", file=sys.stderr)
@@ -921,6 +923,18 @@ def main() -> int:
                 )
                 and any(
                     node.get("id") == "jing.approval.deny"
+                    and node.get("role") == "button"
+                    and "invoke" in node.get("actions", [])
+                    for node in value
+                )
+                and any(
+                    node.get("id") == "jing.approval.allow_turn"
+                    and node.get("role") == "button"
+                    and "invoke" in node.get("actions", [])
+                    for node in value
+                )
+                and any(
+                    node.get("id") == "jing.approval.remember"
                     and node.get("role") == "button"
                     and "invoke" in node.get("actions", [])
                     for node in value

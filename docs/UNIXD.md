@@ -63,6 +63,8 @@ unit 文件见
 {"op":"file.canonical","path":"/home/user/../user/project.txt"}
 {"op":"file.rename","from":"/home/user/project.txt.jing-tmp-1-0","to":"/home/user/project.txt","mode":420}
 {"op":"file.remove","path":"/home/user/project.txt.jing-tmp-1-0"}
+{"op":"file.lock","path":"/home/user/project.txt"}
+{"op":"file.unlock","handle":3}
 {"op":"directory.open","path":"/home/user"}
 {"op":"directory.next","handle":2}
 {"op":"directory.close","handle":2}
@@ -149,7 +151,7 @@ session 不受此 TTL 影响。
 可覆盖（1–4096）。超限的 `file.open` 返回 `too many open file handles`
 （`INVALID_STATE`）；`file.close` 或连接断开后槽位立即释放。目录句柄每
 连接上限 64 个（`too many open directory handles`），避免单个客户端耗尽
-unixd 的 fd。
+unixd 的 fd；文件锁每连接上限 64 个。
 
 客户端连接有可选的读/写超时与重连：
 
@@ -174,7 +176,9 @@ libliui_unix_client_reconnect(client);              /* 重新连接 + hello */
 超时。
 
 `file.open` 的 `flags` 与 `libliui_unix_file_open_flags` 相同（READ=1、
-WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`file.read`
+WRITE=2、CREATE=4、TRUNCATE=8）；`flags=0`、未知位（`flags & ~15`）或只设
+CREATE/TRUNCATE 而无写权限都返回 `INVALID_ARGUMENT`，不再静默忽略脏位。
+成功返回连接内唯一的 `handle`。`file.read`
 按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64
 数据并返回 `written`。单次读写的载荷上限为 8 MiB，超过上限返回
 `INVALID_ARGUMENT`。`file.stat` 返回 kind/mode/uid/gid/size/mtime_ms。
@@ -182,6 +186,11 @@ WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`
 `chmod(from, mode)`，再 `rename(2)` 覆盖目标并对目标父目录 `fsync`，供
 `FileProvider::replace` 做原子替换（临时文件写在目标同目录，因此仍在同一
 文件系统）；`file.remove` 删除路径，`ENOENT` 视为成功（清理临时文件幂等）。
+`file.lock` 对 canonical 路径的哈希锁文件加 `flock(LOCK_EX)` 并返回连接内
+`handle`，`file.unlock` 释放；锁目录与本地 `FileProvider::lock_path` 相同
+（`$XDG_RUNTIME_DIR/libliui-jing-locks`，无则
+`/tmp/libliui-jing-locks-<uid>`，0700 且校验属主），用于 `fs_edit` 的跨进程
+串行化；每连接最多 64 个锁（`too many open file locks`），连接关闭时释放。
 目录使用 `directory.open`/`directory.next`/`directory.close`，`next` 返回
 base64 名称和 kind，`done: true` 表示结束。文件与目录句柄都按连接隔离；
 连接关闭时服务端释放该连接的全部句柄。文件/目录操作的系统错误响应还会
