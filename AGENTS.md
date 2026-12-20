@@ -570,6 +570,14 @@
 - 历史工具懒加载（B-523）：普通消息核心降到 17 工具/9,232 字符；
   备份消息 25 工具/14,317 字符；`artifact_read` 和 `memory_status` 仍核心，
   历史/记忆/日志工具按当前消息或继续回合的最近使用暴露。
+- 2026-12-20 工具可用性修正（取代 B-523 的关键词懒加载）：内置工具 schema
+  常驻（只有 desktop_* 除 desktop_control_status 按数据面 READY 裁剪）；
+  大结果预览改头尾 1200/800 字符 + artifact_read 默认 4096 字节分页
+  （artifact_read/session_read 豁免折叠）；observe_ms 默认 2000、各 wait_ms
+  上限 300000、job_poll 加 wait_ms、shell_poll 等完成/超时、输出头尾截断；
+  动态 system 状态消息（当前时间/上下文用量/待办清单）；新工具 fs_edit、
+  memory_note（memory_notes 表）、todo_write/todo_read（session_todos 表）；
+  可查看模式放行只读白名单；RPC/远程会话支持 ask_user_question。
 - OCR 缓存预算（B-524）：8 条 + 1 MiB 文本上限，超限淘汰最旧；
   `memory_status.local.cache.l2.ocr` 报告 entries/bytes/limit/capacity/hits/misses。
 - SQLite L3（B-525）：热库 `cache_size=-65536`（64 MiB）、

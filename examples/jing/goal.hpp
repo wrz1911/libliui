@@ -28,5 +28,9 @@ bool write_goal(SessionStore &store, const Goal &goal);
 [[nodiscard]] std::string goal_tool_call(
     SessionStore &store, std::string_view name, std::string_view arguments);
 [[nodiscard]] std::string goal_continuation_prompt(const Goal &goal);
+// Per-session todo list tools (todo_write replaces the list, todo_read
+// returns it) backed by SessionStore::session_todos.
+[[nodiscard]] std::string todo_tool_call(
+    SessionStore &store, std::string_view name, std::string_view arguments);
 
 } // namespace jing

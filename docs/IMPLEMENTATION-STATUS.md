@@ -427,6 +427,36 @@
   `jing.parallel` 在真实窗口里验证并发回合、切回 reattach（停止按钮出现、
   无“后台 · 完成”、历史保留）、`jing.background_modal` 验证挂起审批在切换
   时被拒绝且后台审批不干扰前台模态框；
+- 工具可用性/上下文可见性（以模型为使用者的修正）：
+  - 内置工具 schema 常驻，不再按关键词裁剪（此前 GUI 的
+    `agent_tool_allowed` 会按最后一条用户消息是否含关键词隐藏
+    `session_search`/`backup_*`/`process_*`/`shell_tty` 等工具，与 system
+    prompt 矛盾）；只保留桌面工具按数据面 READY 裁剪（
+    `desktop_control_status` 始终可用）；
+  - 大结果预览改为头尾两段（`preview_head` 1200 / `preview_tail` 800 字符
+    + artifact_id）；`artifact_read`/`session_read` 豁免折叠，
+    `artifact_read` 默认每次 4096 字节（上限 16 MiB）；
+  - 等待上限：`observe_ms` 默认 400→2000、`observe_ms`/`shell_poll` 的
+    `wait_ms`/`fs_watch_poll` 的 `wait_ms` 上限 5000→300000，`job_poll`
+    新增 `wait_ms`（100 ms 轮询直到离开 queued/running 或到期）；
+    `shell_poll` 改为等待到作业结束或 wait_ms 到期（不再首个输出字节即
+    返回），停止请求可打断等待；shell 输出截断改为头 2/3 + 尾 1/3
+    （`[中间 N 字节已省略]`）；
+  - 动态上下文：每一步追加一条 system 状态消息（当前本地时间+时区、
+    上次 prompt_tokens/窗口/百分比用量、当前会话待办清单）；压缩摘要头
+    注明“已压缩较早的 N 条消息；可用 session_search/session_read 检索”；
+  - 新工具：`fs_edit`（UTF-8 精确字符串替换，唯一匹配/replace_all，
+    FileProvider 读写，工作区内免审批）、`memory_note`（
+    `memory_notes` 表，add/list/delete，进 `memory_search.notes`）、
+    `todo_write`/`todo_read`（`session_todos` 表，每会话有序清单）；
+  - `可查看` 模式现在放行只读命令白名单（与工作区模式免审批同一分类器），
+    其余 shell 命令仍拒绝；RPC（含 `--headless`）与远程会话支持
+    `ask_user_question`：服务端 `question_request`、客户端 `question`
+    （`skipped`/`selected`），远程客户端窗口用现有询问模态框；
+  - 测试：`jing.agent` 覆盖新工具/动态状态/头尾截断/只读白名单/job_poll
+    等待上限；`jing.memory`、`jing.sessions` 覆盖 notes/todos；`jing.rpc`
+    验证 question_request 选择与跳过；`jing.remote_session` 验证远程会话
+    询问往返；
 - 模型 fallback：`AgentSettings.fallback_models` +
   `JING_FALLBACK_MODELS`（逗号分隔）；主模型重试耗尽且非“已取消”时按候选
   顺序切换备用模型，切换成功后在当前回合保持活跃，`model_retry` 事件说明

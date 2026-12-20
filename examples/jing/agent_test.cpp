@@ -116,6 +116,8 @@ int main() {
               "default context window is 1M tokens");
         check(defaults.shell_timeout_ms == 0,
               "default shell timeout is unlimited");
+        check(defaults.shell_observe_ms == 2000,
+              "default shell observe window is 2s");
     }
 
     std::vector<std::string> approved;
@@ -316,8 +318,13 @@ int main() {
             -> std::expected<nlohmann::json, std::string> {
             const auto &messages = request.at("messages");
             bounded_request_seen = true;
-            check(messages.size() < 4,
+            check(messages.size() < 5,
                   "model context is bounded by the char budget");
+            for (const auto &message : messages) {
+                check(message.value("content", "").find(
+                          std::string(100, 'h')) == std::string::npos,
+                      "bounded context drops old history messages");
+            }
             check(!messages.empty() &&
                       messages.back().value("role", "") == "user" &&
                       messages.back().value("content", "") ==
@@ -354,10 +361,18 @@ int main() {
         auto compact_model = [&](const nlohmann::json &request)
             -> std::expected<nlohmann::json, std::string> {
             for (const auto &message : request.at("messages")) {
+                const std::string content =
+                    message.value("content", "");
                 if (message.value("role", "") == "system" &&
-                    message.value("content", "").find(
-                        "【较早对话摘要】") != std::string::npos) {
+                    content.find("【较早对话摘要】") !=
+                        std::string::npos) {
                     compacted_request_seen = true;
+                    check(content.find("已压缩较早的") !=
+                              std::string::npos &&
+                              content.find("session_search") !=
+                                  std::string::npos,
+                          "compaction summary names compressed count "
+                          "and recall tools");
                 }
             }
             return assistant_text_response("摘要后继续");
@@ -1983,8 +1998,10 @@ int main() {
             }
             return assistant_text_response("信号已发送。");
         };
+        jing::AgentSettings signal_settings = settings;
+        signal_settings.shell_observe_ms = 50;
         jing::Agent signaled(
-            settings, signal_model,
+            signal_settings, signal_model,
             [](std::string_view) { return true; },
             [](const jing::AgentEvent &) {});
         const auto started = std::chrono::steady_clock::now();
@@ -3559,6 +3576,381 @@ int main() {
               "cancelled primary fails the turn");
         check(cancel_calls == 1,
               "cancelled request does not fall back to another model");
+    }
+
+
+    {
+        // Live state system message: current time, context usage and the
+        // session todo list are visible to the model every step.
+        jing::AgentSettings state_settings = settings;
+        state_settings.context_window_tokens = 1000;
+        state_settings.todo_tool =
+            [](std::string_view name, std::string_view)
+                -> std::string {
+            if (name == "todo_read") {
+                return R"({"ok":true,"todos":[{"content":"写测试","status":"in_progress"},{"content":"收尾","status":"completed"}]})";
+            }
+            return R"({"ok":false,"error":"unexpected"})";
+        };
+        bool state_seen = false;
+        auto state_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            bool saw_time = false;
+            bool saw_usage = false;
+            bool saw_todo = false;
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") != "system") {
+                    continue;
+                }
+                const std::string content =
+                    message.value("content", "");
+                if (content.find("当前时间：") != std::string::npos) {
+                    saw_time = true;
+                }
+                if (content.find("上下文用量：") != std::string::npos) {
+                    saw_usage = true;
+                }
+                if (content.find("当前会话待办清单：") !=
+                        std::string::npos &&
+                    content.find("[~] 写测试") != std::string::npos &&
+                    content.find("[x] 收尾") != std::string::npos) {
+                    saw_todo = true;
+                }
+            }
+            state_seen = saw_time && saw_usage && saw_todo;
+            return assistant_text_response("状态可见。");
+        };
+        jing::Agent state_agent(
+            state_settings, state_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        state_agent.set_last_prompt_tokens(500);
+        check(state_agent.run_turn("检查上下文状态"),
+              "state context turn completes");
+        check(state_seen,
+              "request carries time, context usage and todo state");
+    }
+
+    {
+        // memory_note / todo_write / todo_read dispatch to the host
+        // callbacks; values reach the model as tool results.
+        jing::AgentSettings note_settings = settings;
+        std::string note_seen;
+        std::vector<std::string> todo_calls;
+        note_settings.memory_note_tool =
+            [&](std::string_view name, std::string_view arguments)
+                -> std::string {
+            note_seen = std::string(name) + ":" + std::string(arguments);
+            return R"({"ok":true,"id":7})";
+        };
+        note_settings.todo_tool =
+            [&](std::string_view name, std::string_view)
+                -> std::string {
+            todo_calls.emplace_back(name);
+            if (name == "todo_read") {
+                return R"({"ok":true,"todos":[]})";
+            }
+            return R"({"ok":true,"count":1,"todos":[{"content":"步骤一","status":"pending"}]})";
+        };
+        int note_calls = 0;
+        auto note_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++note_calls;
+            const std::string observation = tool_content(request);
+            if (note_calls == 1) {
+                nlohmann::json args{{"action", "add"},
+                                    {"text", "用中文回答"}};
+                return assistant_tool_response("note-add", "memory_note",
+                                               args);
+            }
+            if (note_calls == 2) {
+                check(observation.find("\"id\":7") != std::string::npos,
+                      "memory_note returns the host result");
+                nlohmann::json args{
+                    {"todos", nlohmann::json::array(
+                                  {{{"content", "步骤一"},
+                                    {"status", "pending"}}})}};
+                return assistant_tool_response("todo-w", "todo_write",
+                                               args);
+            }
+            check(observation.find("\"count\":1") != std::string::npos,
+                  "todo_write returns the saved list");
+            return assistant_text_response("记忆与待办完成。");
+        };
+        jing::Agent note_agent(
+            note_settings, note_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(note_agent.run_turn("记下偏好并建待办"),
+              "memory_note/todo turn completes");
+        check(note_seen == "memory_note:{\"action\":\"add\",\"text\":\"用中文回答\"}",
+              "memory_note callback receives name and arguments");
+        bool saw_todo_write = false;
+        bool saw_todo_read = false;
+        for (const std::string &name : todo_calls) {
+            saw_todo_write = saw_todo_write || name == "todo_write";
+            saw_todo_read = saw_todo_read || name == "todo_read";
+        }
+        check(saw_todo_write && saw_todo_read,
+              "todo_write dispatches and todo_read polls state");
+    }
+
+    {
+        // job_poll wait_ms blocks until the job leaves queued/running.
+        jing::AgentSettings poll_settings = settings;
+        int poll_server_calls = 0;
+        poll_settings.job_poll =
+            [&](std::string_view) -> std::string {
+            ++poll_server_calls;
+            if (poll_server_calls < 3) {
+                return R"({"ok":true,"job":{"id":"job-1","status":"running"}})";
+            }
+            return R"({"ok":true,"job":{"id":"job-1","status":"succeeded"}})";
+        };
+        int poll_tool_calls = 0;
+        auto poll_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++poll_tool_calls;
+            if (poll_tool_calls == 1) {
+                nlohmann::json args{{"job_id", "job-1"},
+                                    {"wait_ms", 2000}};
+                return assistant_tool_response("slow-job", "job_poll",
+                                               args);
+            }
+            check(tool_content(request).find("succeeded") !=
+                      std::string::npos,
+                  "job_poll wait_ms blocks until the job finishes");
+            return assistant_text_response("等待完成。");
+        };
+        jing::Agent poll_agent(
+            poll_settings, poll_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(poll_agent.run_turn("等待备份任务"),
+              "job_poll wait turn completes");
+        check(poll_server_calls >= 3,
+              "job_poll wait polls until the job leaves running");
+    }
+
+    {
+        // shell observe_ms over the 300000 ms cap is rejected.
+        int limit_calls = 0;
+        auto limit_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++limit_calls;
+            if (limit_calls == 1) {
+                nlohmann::json args{{"command", "true"},
+                                    {"observe_ms", 300001}};
+                return assistant_tool_response("limit-observe", "shell",
+                                               args);
+            }
+            check(tool_content(request).find("超出范围") !=
+                      std::string::npos,
+                  "observe_ms over the 300000 ms cap is rejected");
+            return assistant_text_response("边界检查完成。");
+        };
+        jing::Agent limit_agent(
+            settings, limit_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(limit_agent.run_turn("超限观察时间"),
+              "observe_ms cap turn completes");
+        check(limit_calls == 2, "observe_ms cap sequence completed");
+    }
+
+    {
+        // Large shell output keeps the head and the tail instead of
+        // dropping the tail.
+        jing::AgentSettings trunc_settings = settings;
+        trunc_settings.shell_observe_ms = 3000;
+        int trunc_calls = 0;
+        auto trunc_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++trunc_calls;
+            if (trunc_calls == 1) {
+                return assistant_shell_response("trunc",
+                                                "seq 1 30000");
+            }
+            const std::string observation = tool_content(request);
+            check(observation.find("[中间 ") != std::string::npos,
+                  "large shell output is elided in the middle");
+            check(observation.find("1\n") != std::string::npos &&
+                      observation.find("30000") != std::string::npos,
+                  "large shell output keeps both head and tail");
+            return assistant_text_response("截断检查完成。");
+        };
+        jing::Agent trunc_agent(
+            trunc_settings, trunc_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(trunc_agent.run_turn("输出很多行"),
+              "large output turn completes");
+        check(trunc_calls == 2, "large output sequence completed");
+    }
+
+    {
+        // read_only ("可查看") allows the conservative read-only
+        // allowlist and denies everything else without prompting.
+        jing::AgentSettings ro_settings = settings;
+        ro_settings.permission_mode = jing::PermissionMode::read_only;
+        ro_settings.shell_observe_ms = 3000;
+        ro_settings.workspace_root =
+            std::filesystem::temp_directory_path();
+        int ro_calls = 0;
+        int ro_approvals = 0;
+        auto ro_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++ro_calls;
+            const std::string observation = tool_content(request);
+            if (ro_calls == 1) {
+                return assistant_shell_response("ro-ls", "ls -la");
+            }
+            if (ro_calls == 2) {
+                check(observation.find("exit_code:") !=
+                              std::string::npos &&
+                          observation.find("可查看") ==
+                              std::string::npos,
+                      "read-only mode runs allowlisted read-only "
+                      "commands");
+                nlohmann::json args;
+                args["command"] = "touch /tmp/jing-ro-denied";
+                return assistant_tool_response("ro-touch", "shell",
+                                               args);
+            }
+            if (ro_calls == 3) {
+                check(observation.find("可查看") != std::string::npos,
+                      "read-only mode denies mutating shell commands");
+                return assistant_shell_response("ro-pipe", "ls | sh");
+            }
+            check(observation.find("可查看") != std::string::npos,
+                  "read-only mode denies non-allowlisted pipelines");
+            return assistant_text_response("只读白名单检查完成。");
+        };
+        jing::Agent ro_agent(
+            ro_settings, ro_model,
+            [&](std::string_view) {
+                ++ro_approvals;
+                return true;
+            },
+            [](const jing::AgentEvent &) {});
+        check(ro_agent.run_turn("检查只读白名单"),
+              "read-only allowlist turn completes");
+        check(ro_calls == 4 && ro_approvals == 0,
+              "read-only allowlist never asks for approval");
+    }
+
+    {
+        // fs_edit: exact unique replacement, missing/ambiguous errors,
+        // replace_all, and read-only denial.
+        const std::filesystem::path edit_dir =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-edit-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::error_code edit_error;
+        std::filesystem::remove_all(edit_dir, edit_error);
+        std::filesystem::create_directories(edit_dir, edit_error);
+        const std::filesystem::path edit_file =
+            edit_dir / "sample.txt";
+        {
+            std::ofstream out(edit_file);
+            out << "alpha\nbeta\ngamma\n";
+        }
+        jing::AgentSettings edit_settings = settings;
+        edit_settings.permission_mode =
+            jing::PermissionMode::workspace_write;
+        edit_settings.workspace_root = edit_dir;
+        int edit_calls = 0;
+        auto edit_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++edit_calls;
+            const std::string observation = tool_content(request);
+            if (edit_calls == 1) {
+                nlohmann::json args{{"path", edit_file.string()},
+                                    {"old_string", "beta"},
+                                    {"new_string", "BETA"}};
+                return assistant_tool_response("edit-1", "fs_edit",
+                                               args);
+            }
+            if (edit_calls == 2) {
+                check(observation.find("\"replaced\":1") !=
+                              std::string::npos &&
+                          observation.find("\"line\":2") !=
+                              std::string::npos,
+                      "fs_edit replaces the unique match");
+                nlohmann::json args{{"path", edit_file.string()},
+                                    {"old_string", "zzz"},
+                                    {"new_string", "x"}};
+                return assistant_tool_response("edit-2", "fs_edit",
+                                               args);
+            }
+            if (edit_calls == 3) {
+                check(observation.find("未找到") != std::string::npos,
+                      "fs_edit reports a missing old_string");
+                nlohmann::json args{{"path", edit_file.string()},
+                                    {"old_string", "a"},
+                                    {"new_string", "A"}};
+                return assistant_tool_response("edit-3", "fs_edit",
+                                               args);
+            }
+            if (edit_calls == 4) {
+                check(observation.find("出现") != std::string::npos,
+                      "fs_edit rejects an ambiguous match without "
+                      "replace_all");
+                nlohmann::json args{{"path", edit_file.string()},
+                                    {"old_string", "a"},
+                                    {"new_string", "A"},
+                                    {"replace_all", true}};
+                return assistant_tool_response("edit-4", "fs_edit",
+                                               args);
+            }
+            check(observation.find("\"replaced\":4") !=
+                      std::string::npos,
+                  "fs_edit replace_all reports every replacement");
+            return assistant_text_response("编辑完成。");
+        };
+        jing::Agent edit_agent(
+            edit_settings, edit_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(edit_agent.run_turn("编辑文件"),
+              "fs_edit turn completes");
+        check(edit_calls == 5, "fs_edit sequence completed");
+        {
+            std::ifstream in(edit_file);
+            const std::string content(
+                (std::istreambuf_iterator<char>(in)),
+                std::istreambuf_iterator<char>());
+            check(content == "AlphA\nBETA\ngAmmA\n",
+                  "fs_edit writes exact replacements");
+        }
+        int ro_edit_calls = 0;
+        jing::AgentSettings ro_edit_settings = edit_settings;
+        ro_edit_settings.permission_mode =
+            jing::PermissionMode::read_only;
+        auto ro_edit_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++ro_edit_calls;
+            if (ro_edit_calls == 1) {
+                nlohmann::json args{{"path", edit_file.string()},
+                                    {"old_string", "AlphA"},
+                                    {"new_string", "x"}};
+                return assistant_tool_response("ro-edit", "fs_edit",
+                                               args);
+            }
+            check(tool_content(request).find("可查看") !=
+                      std::string::npos,
+                  "read-only mode denies fs_edit");
+            return assistant_text_response("只读拒绝编辑。");
+        };
+        jing::Agent ro_edit_agent(
+            ro_edit_settings, ro_edit_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(ro_edit_agent.run_turn("尝试只读编辑"),
+              "read-only fs_edit turn completes");
+        check(ro_edit_calls == 2,
+              "read-only fs_edit sequence completed");
+        std::filesystem::remove_all(edit_dir, edit_error);
     }
 
     return failures == 0 ? 0 : 1;

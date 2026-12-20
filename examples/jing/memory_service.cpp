@@ -287,20 +287,110 @@ std::string memory_search_json(const SessionStore &store,
         backups.push_back(backup_json(backup));
     }
     (void)backup_has_more;
+    nlohmann::json notes = nlohmann::json::array();
+    if (!query.empty()) {
+        for (const auto &note : store.search_memory_notes(
+                 query, capped, since_ms, until_ms)) {
+            notes.push_back(nlohmann::json{
+                {"ref", "note:" + std::to_string(note.id)},
+                {"id", note.id},
+                {"text", truncate_utf8(note.text, 400)},
+                {"session_id", note.session_id},
+                {"created_at", note.created_at},
+            });
+        }
+    }
     const std::size_t event_count = events.size();
     const std::size_t operation_count = operations.size();
     const std::size_t backup_hits = backups.size();
+    const std::size_t note_count = notes.size();
     return dump_json(nlohmann::json{
         {"ok", true},
         {"query", query},
         {"events", std::move(events)},
         {"operations", std::move(operations)},
         {"backups", std::move(backups)},
+        {"notes", std::move(notes)},
         {"counts",
          {{"events", event_count},
           {"operations", operation_count},
-          {"backups", backup_hits}}},
+          {"backups", backup_hits},
+          {"notes", note_count}}},
     });
+}
+
+std::string memory_note_json(SessionStore &store,
+                             std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = arguments.empty() ? nlohmann::json::object()
+                                   : nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return error_json(std::string("无效的 memory_note 参数: ") +
+                          error.what());
+    }
+    if (!parsed.is_object()) {
+        return error_json("memory_note 参数必须是对象");
+    }
+    const std::string action = parsed.value("action", std::string{});
+    if (action == "add") {
+        if (!parsed.contains("text") || !parsed["text"].is_string() ||
+            parsed["text"].get<std::string>().empty()) {
+            return error_json("action=add 需要非空字符串 text");
+        }
+        const std::string text = parsed["text"].get<std::string>();
+        if (text.size() > 64u * 1024u) {
+            return error_json("text 过长（最多 64 KiB）");
+        }
+        const auto id =
+            store.add_memory_note(text, store.current_id());
+        if (!id) {
+            return error_json("不能保存记忆");
+        }
+        return dump_json(nlohmann::json{
+            {"ok", true}, {"action", "add"}, {"id", *id}});
+    }
+    if (action == "list") {
+        std::size_t limit = 50;
+        if (parsed.contains("limit")) {
+            if (!parsed["limit"].is_number_integer()) {
+                return error_json("limit 必须是整数");
+            }
+            const auto value = parsed["limit"].get<std::int64_t>();
+            if (value < 1 || value > 200) {
+                return error_json("limit 必须在 1..200 之间");
+            }
+            limit = static_cast<std::size_t>(value);
+        }
+        nlohmann::json notes = nlohmann::json::array();
+        for (const auto &note : store.list_memory_notes(limit)) {
+            notes.push_back(nlohmann::json{
+                {"id", note.id},
+                {"text", note.text},
+                {"session_id", note.session_id},
+                {"created_at", note.created_at},
+                {"updated_at", note.updated_at}});
+        }
+        return dump_json(nlohmann::json{
+            {"ok", true}, {"action", "list"}, {"notes", std::move(notes)}});
+    }
+    if (action == "delete") {
+        if (!parsed.contains("id") ||
+            !parsed["id"].is_number_integer()) {
+            return error_json("action=delete 需要整数 id");
+        }
+        const auto id = parsed["id"].get<std::int64_t>();
+        if (id <= 0) {
+            return error_json("id 必须是正整数");
+        }
+        const bool deleted =
+            store.delete_memory_note(static_cast<std::uint64_t>(id));
+        return dump_json(nlohmann::json{{"ok", true},
+                                        {"action", "delete"},
+                                        {"id", id},
+                                        {"deleted", deleted}});
+    }
+    return error_json("action 必须是 add、list 或 delete");
 }
 
 std::string memory_status_json(const SessionStore &store) {

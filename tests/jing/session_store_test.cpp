@@ -1164,6 +1164,43 @@ int main() {
                   "goal is restored on session switch");
             store.set_goal({});
             check(store.goal_setting().empty(), "goal can be cleared");
+
+            const std::vector<jing::SessionTodoItem> todos{
+                {"步骤一", "pending"}, {"步骤二", "in_progress"}};
+            check(store.set_session_todos(goal_session, todos),
+                  "session todos can be stored");
+            const auto loaded_todos = store.session_todos(goal_session);
+            check(loaded_todos.size() == 2 &&
+                      loaded_todos[0].content == "步骤一" &&
+                      loaded_todos[1].status == "in_progress",
+                  "session todos round-trip in order");
+            check(store.session_todos("missing-session").empty(),
+                  "unknown session has no todos");
+            check(store.set_session_todos(goal_session, {}),
+                  "session todos can be cleared");
+            check(store.session_todos(goal_session).empty(),
+                  "cleared todo list is empty");
+
+            const auto note_id = store.add_memory_note(
+                "用户偏好中文回答", goal_session);
+            check(note_id.has_value(), "memory note can be added");
+            const auto notes = store.list_memory_notes();
+            check(!notes.empty() &&
+                      notes.front().text == "用户偏好中文回答",
+                  "memory note round-trips");
+            const auto matched =
+                store.search_memory_notes("中文", 10);
+            check(matched.size() == 1 &&
+                      matched.front().id == *note_id,
+                  "memory notes are substring-searchable");
+            check(store.search_memory_notes("不存在", 10).empty(),
+                  "memory note search misses cleanly");
+            check(store.delete_memory_note(*note_id),
+                  "memory note can be deleted");
+            check(store.list_memory_notes().empty(),
+                  "deleted memory note is gone");
+            check(!store.delete_memory_note(999999),
+                  "deleting an unknown note returns false");
         }
         std::filesystem::remove_all(branch_root, error);
     }

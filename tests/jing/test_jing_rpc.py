@@ -34,7 +34,46 @@ class ModelHandler(BaseHTTPRequestHandler):
         with self.lock:
             type(self).requests.append({})
             count = len(type(self).requests)
-        if "abort-test" in last_user:
+        if "question-test" in last_user or "question-skip-test" in last_user:
+            messages = request.get("messages", [])
+            tool_text = (
+                str(messages[-1].get("content", ""))
+                if messages and messages[-1].get("role") == "tool"
+                else ""
+            )
+            if not tool_text:
+                message = {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "rpc-question",
+                            "type": "function",
+                            "function": {
+                                "name": "ask_user_question",
+                                "arguments": json.dumps(
+                                    {
+                                        "header": "选择分支",
+                                        "question": "先走哪条路？",
+                                        "options": [
+                                            {"label": "选项甲"},
+                                            {"label": "选项乙"},
+                                        ],
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                            },
+                        }
+                    ],
+                }
+            else:
+                prefix = (
+                    "跳过了"
+                    if "question-skip-test" in last_user
+                    else "选择结果："
+                )
+                message = {"role": "assistant", "content": prefix + tool_text}
+        elif "abort-test" in last_user:
             message = {
                 "role": "assistant",
                 "content": "",
@@ -341,6 +380,71 @@ def main() -> int:
                 f"RPC operation is not attributed to the local host: {operation!r}"
             )
 
+        send({"id": 109, "type": "prompt", "text": "question-test"})
+        qaccepted = response_for(109)
+        if not qaccepted.get("ok") or not qaccepted["data"].get("accepted"):
+            raise RuntimeError(f"question prompt failed: {qaccepted!r}")
+        question_request = wait_for(
+            lambda value: value.get("type") == "question_request"
+        )
+        question = question_request.get("question", {})
+        if (
+            question.get("question") != "先走哪条路？"
+            or [item.get("label") for item in question.get("options", [])]
+            != ["选项甲", "选项乙"]
+        ):
+            raise RuntimeError(
+                f"unexpected question_request: {question_request!r}"
+            )
+        send(
+            {
+                "id": 110,
+                "type": "question",
+                "skipped": False,
+                "selected": "选项乙",
+            }
+        )
+        qresolved = response_for(110)
+        if (
+            not qresolved.get("ok")
+            or qresolved["data"].get("selected") != "选项乙"
+        ):
+            raise RuntimeError(f"question resolve failed: {qresolved!r}")
+        qanswered = wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "assistant_message"
+            and str(value.get("text", "")).startswith("选择结果")
+        )
+        if "选项乙" not in qanswered.get("text", ""):
+            raise RuntimeError(
+                f"question selection did not reach the model: {qanswered!r}"
+            )
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished"
+        )
+        send({"id": 111, "type": "prompt", "text": "question-skip-test"})
+        qaccepted2 = response_for(111)
+        if not qaccepted2.get("ok") or not qaccepted2["data"].get("accepted"):
+            raise RuntimeError(f"skip prompt failed: {qaccepted2!r}")
+        wait_for(lambda value: value.get("type") == "question_request")
+        send({"id": 112, "type": "question", "skipped": True})
+        qresolved2 = response_for(112)
+        if not qresolved2.get("ok") or not qresolved2["data"].get("skipped"):
+            raise RuntimeError(f"question skip failed: {qresolved2!r}")
+        qskipped = wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "assistant_message"
+            and str(value.get("text", "")).startswith("跳过了")
+        )
+        if "skipped" not in qskipped.get("text", ""):
+            raise RuntimeError(
+                f"skipped question did not reach the model: {qskipped!r}"
+            )
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished"
+        )
         send({"id": 7, "type": "shutdown"})
         shutdown = response_for(7)
         if not shutdown.get("ok"):

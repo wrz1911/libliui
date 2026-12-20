@@ -578,7 +578,8 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 发送按钮左侧还有权限按钮，按当前会话保存：
 
 - `可查看`：文件和会话只读；`fs_open` 只接受读模式，写文件、修改工具和
-  shell 都被拒绝，不弹审批；
+  `fs_edit` 都被拒绝；shell 只放行同一套只读检查白名单里的命令（不弹
+  审批），其余命令拒绝；
 - `工作区内修改`：工作区默认为 `$HOME/jing`（尚未存在时启动时创建，
   `JING_WORKSPACE` 可覆盖）；`fs_open` 读操作直接
   放行，工作区内文件写入直接放行，工作区外写入仍弹审批；shell 命令仍由
@@ -715,7 +716,8 @@ stdin/stdout JSONL：
 ```text
 {"id":1,"type":"prompt","text":"..."}
 {"id":2,"type":"approval","allow":true}
-{"id":3,"type":"get_state"}
+{"id":3,"type":"question","skipped":false,"selected":"选项甲"}
+{"id":4,"type":"get_state"}
 {"id":4,"type":"session.new"} / session.open / session.fork /
 session.fork_from / session.list
 {"id":5,"type":"session.export"}
@@ -724,7 +726,11 @@ session.fork_from / session.list
 ```
 
 事件输出为 `{"type":"event","event":"assistant_message","title":"景",
-"text":"..."}`，审批请求是 `{"type":"approval_request","command":"..."}`；
+"text":"..."}`，审批请求是 `{"type":"approval_request","command":"..."}`，
+询问请求是 `{"type":"question_request","question":{"header":...,"question":...,
+"options":[{"label":...,"description":...}]}}`（客户端用 `{"type":"question",
+"skipped":bool,"selected":"..."}` 回答，`skipped:true` 表示跳过）；RPC
+（含 `--headless` 服务端）和远程会话客户端都支持 `ask_user_question`。
 命令响应使用 `type=response`、`id`、`ok`、`data`/`error`。运行中输入新
 `prompt` 会排队；`get_state` 报告当前会话、模型、权限和 busy 状态；
 `abort` 中断当前回合并返回未消费的排队消息；取消后可以继续提交新 `prompt`。
@@ -975,12 +981,17 @@ Agent 工具 `ask_user_question` 用于真正的分支决策：一次调用包�
 ### Agent 的实时控制
 
 shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，最多观察一小段
-时间：
+时间（`observe_ms` 默认 2000 ms，最大 300000）：
 
 - 命令已经完成：直接返回结果；
 - 命令仍在运行：返回 `status: running` 和 `job_id`；
-- 模型用 `shell_poll` 继续读取新输出直到完成，或在命令偏离愿望时用
+- 模型用 `shell_poll` 继续等待：`poll_shell` 阻塞到作业结束或 `wait_ms`
+  到期（默认 500 ms，最大 300000 ms）才返回，期间累积的输出一次取走——
+  不再有新输出就立刻返回，避免持续输出的命令变成每行一次模型往返；等待
+  谓词包含停止请求，停止按钮/abort 会及时打断；或在命令偏离愿望时用
   `shell_stop` 立刻终止；
+- 工具结果超过 `max_tool_output_chars`（24000 字符）时保留头尾（
+  约 2/3 头 + 1/3 尾，中间标 `[中间 N 字节已省略]`），不再丢弃尾部日志；
 - 默认没有总超时；`shell`/`shell_tty` 可用 `timeout_ms` 给单条命令设墙钟
   上限（毫秒，省略或 0 为不限时；到期后进程组 SIGTERM→SIGKILL）。Agent 层
   把 0（不限时）映射为 `libliui_unix`/unixd 可接受的最大超时值（底层 0 仍
@@ -1109,9 +1120,16 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   result/error、session/call_id 与时间；进程重启会把未完成的 queued/running
   标为 failed（不自动恢复执行）；启动清理只处理 owner_boot_id 不同、或
   owner_pid 已退出/启动时刻不匹配的任务，owner 仍在运行的同 boot 实例
-  任务保留；Agent 用 `job_poll` 查询；jobs 另有 `progress`（JSON 阶段）、
-  `cancel_requested` 与 `cancelled` 终结状态；只保留最近 2000 条 finished
-  job，queued/running 不清理；
+  任务保留；Agent 用 `job_poll` 查询（`wait_ms` 可阻塞到任务离开
+  queued/running 或到期，最大 300000 ms，长备份一次调用即可）；jobs 另有
+  `progress`（JSON 阶段）、`cancel_requested` 与 `cancelled` 终结状态；
+  只保留最近 2000 条 finished job，queued/running 不清理；
+- `memory_notes` 表保存跨会话长期记忆（`memory_note` 工具 add/list/delete，
+  文本最长 64 KiB）；`memory_search` 结果含 `notes` 命中（ref 形如
+  `note:<id>`），支持在各自时间窗内按子串匹配；
+- `session_todos` 表保存每个会话的有序待办清单（`todo_write` 覆盖提交
+  content + status: pending/in_progress/completed，最多 100 项；`todo_read`
+  读回）；删除会话时一并清理；每一步的动态状态消息展示当前清单；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、
@@ -1149,24 +1167,29 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   因此检索和 snippet 不只覆盖预览；
 - Agent 以 `context_byte_budget` 限制模型请求上下文：默认 0 表示从
   `context_window_tokens` 自动推导（80% × 3 字节/token，扣除 system prompt
-  与裁剪后的工具 schema 字节），显式非 0 时直接作为历史字节预算；主触发点
+  与工具 schema 字节），显式非 0 时直接作为历史字节预算；主触发点
   仍是 `usage.prompt_tokens` 达到窗口 80%（上次值随会话保存，恢复后首轮即可
   预检）做摘要压缩（保留最近 `compaction_keep_recent_bytes`，默认 400,000
-  字节）；超限时保留最近消息和完整工具调用对，并附加“较早消息已省略”的
-  系统提示；完整历史仍在 SQLite/artifact 中；
-- 内部 Agent 每次模型请求会按当前任务/授权状态裁剪工具 schema：例如普通
-  对话不携带桌面、备份、进程和 shell 交互工具；桌面工具在屏幕与键鼠控制
-  已授权且消息/历史相关时才出现；备份、工具创建、文件监控也按关键词或
-  继续回合懒暴露。完整工具表仍按需保留，裁剪只减少请求中的 schema；
-- 历史/记忆/日志工具（session_search/session_read/operation_search/
-  journal_query/memory_search/operation_context）也按当前消息或继续回合
-  懒加载；`artifact_read`、`memory_status` 留在核心工具中；
-- 工具组策略按当前历史状态缓存，同一次模型请求不会对每个工具重复扫描
-  历史关键词和最近工具；
-- 内置工具 JSON 目录首次构建后静态缓存，请求只复制当前允许的工具；
-- 大型工具结果（超过 8 KiB）在模型历史中改为紧凑预览 + artifact 引用：
-  完整结果仍作为工具结果事件写入会话日志，模型需要时用 `artifact_read`
-  读取；artifact 写入失败时回退完整结果；
+  字节）；摘要头写明“已压缩较早的 N 条消息；完整事件记录可用
+  session_search/session_read 检索”；超限时保留最近消息和完整工具调用对，
+  并附加“较早消息已省略”的系统提示；完整历史仍在 SQLite/artifact 中；
+- 每一步模型请求在 system prompt 之后追加一条动态状态 system 消息：当前
+  本地时间（含时区）、上下文用量（仅当上次 usage 有效：prompt_tokens /
+  窗口 / 百分比，并提示 80% 会自动压缩）、以及当前会话待办清单（
+  非空时列出 `[ ]`/`[~]`/`[x]` 条目）；模型因此知道现在几点、离压缩线
+  多远、任务清单进行到哪一步；
+- 内置工具 schema 常驻：不再按关键词裁剪（旧策略会让模型在用户没说出
+  “历史/备份/进程”等词时拿不到对应工具，与 system prompt 矛盾）；只有
+  `desktop_*`（除始终可用的 `desktop_control_status`）在桌面控制数据面
+  READY 时才提供，其余工具一律提供；
+- 内置工具 JSON 目录首次构建后静态缓存；
+- 大型工具结果（超过 8 KiB）在模型历史中改为头尾预览 + artifact 引用
+  （`preview_head` 1200 / `preview_tail` 800 字符 + `artifact_id`）：完整
+  结果仍作为工具结果事件写入会话日志，模型需要时用 `artifact_read` 分段
+  读取；`artifact_read` 默认每次 4096 字节（上限 16 MiB），用
+  `offset = 上次 offset + bytes` 翻页；`artifact_read`/`session_read` 的
+  结果豁免折叠（否则读 artifact 会无限套娃）；artifact 写入失败时回退
+  完整结果；
 - 文本 artifact 按内容 hash 去重；大型工具结果的 preview 与完整事件
   共享同一 artifact/blob，不再重复存储；
 - `artifact_id` 有两种生命周期：事件表 `artifact_id` 是强引用，删除会被
@@ -1466,8 +1489,13 @@ recovery_preview(backup_id, limit?)            # 只读比较 Git/btrfs 备份
 recovery_apply(backup_id, paths?, all?)        # 恢复选中或全部文件
 backup_run(kind)                              # 创建 git/btrfs/state 备份
 backup_verify(backup_id)                      # 检查备份健康并记录验证时间
-job_poll(job_id)                              # 查询异步任务状态/阶段进度
+job_poll(job_id, wait_ms?)                    # 查询异步任务状态（可阻塞等待）；
+                                              # wait_ms 最大 300000
 job_cancel(job_id)                            # 排队立即取消；运行中安全阶段停止
+memory_note(action, text?, id?, limit?)       # 长期记忆 add/list/delete
+todo_write(todos[]) / todo_read()             # 会话待办清单（覆盖式）
+fs_edit(path, old_string, new_string, replace_all?)
+                                              # 文本精确字符串替换
 backup_drill(backup_id)                       # 临时目录真实恢复演练（异步）
 journal_query(since?, until?, scope?, boot?, unit?, comm?, pid?,
               priority?, query?, limit?)       # 按需查询 systemd journal
@@ -1478,6 +1506,12 @@ World: session.search / session.read / artifact.read /
 ```
 
 上下文被裁剪时，系统提示会告诉模型使用这些工具回查，而不是要求用户重述。
+跨会话长期记忆保存在 `memory_notes` 表（`memory_note`）：`action=add` 存一条
+文本，`list` 按 id 倒序列出，`delete` 按 id 删除；同样会在 `memory_search`
+的 `notes` 字段里返回（ref `note:<id>`）。每个会话的待办清单存在
+`session_todos` 表（`todo_write` 覆盖提交完整列表，`todo_read` 读回），
+每一步的动态系统状态消息会显示当前清单。修改文本文件优先用 `fs_edit`（见
+下一节），无需整文件重写或 `sed -i`。
 这与 SQLite FTS5 和 artifact 存储使用同一份数据，不另建一套历史副本。
 
 `operation_search` 返回命令/工具、workspace/cwd、Unix 毫秒时间、`boot_id`、
@@ -1561,11 +1595,16 @@ boot_id/时间窗查询的 journal（仅本机操作；远端/`unknown` 操作�
 
 ## 11. 原生文件句柄
 
-景不实现传统的整文件 `read_file` / `edit_file` / `write_file` 工具。Agent
-直接使用原生文件描述符：
+景不实现传统的整文件 `read_file` / `write_file` 工具（`fs_edit` 只做
+精确字符串替换，不重写未改动的部分）。Agent 直接使用原生文件描述符：
 
 - `fs_open`：按 POSIX 标志打开文件并返回 `handle`；打开时只请求一次用户
   审批，之后同一 handle 上的操作不再重复询问；
+- `fs_edit`：对 UTF-8 文本做精确字符串替换：`old_string` 必须恰好匹配一次
+  （除非 `replace_all=true`），匹配 0 次或多次（未开 replace_all）时文件
+  不改动并返回原因；经 `FileProvider` 读写（远程 unixd 工作区同样可用），
+  上限 16 MiB；工作区内免审批、工作区外走审批、`可查看` 拒绝；返回
+  `replaced`、`occurrences`、`line`（首次匹配的 1 基行号）与新字节数；
 - `fs_read`：`pread` 指定偏移和长度，大文件按范围读取，不把整文件复制到
   模型上下文；
 - `fs_write`：`pwrite` 指定偏移的字节，文本或 base64 字节都可以；
@@ -1590,6 +1629,7 @@ World 消息投影。
 - 等待文件事件使用 `fs_watch`/`fs_watch_poll`/`fs_watch_close`。inotify
   不是递归的：`recursive: true` 会补上现有子目录，并在新目录创建/移入时
   立即补 watch 和扫描；队列溢出返回 `overflow: true`，此时应重新扫描。
+  `fs_watch_poll` 的 `wait_ms` 最大 300000，等待按 200 ms 分片检查停止请求。
 - 查看本机进程使用 `process_list`/`process_inspect`/`process_tree` 读取
   `/proc`；shell 的运行中结果会带 `pid`，便于和进程观测对应。
 - 不为每个系统命令再造包装工具，系统命令的生态就是能力库。

@@ -678,6 +678,34 @@ std::string truncate_text(std::string_view text, std::size_t limit) {
     return result;
 }
 
+// Keep the head and the tail: command output (build logs, test failures,
+// stack traces) usually matters at both ends, not in the middle.
+std::string truncate_head_tail(std::string_view text, std::size_t limit) {
+    const std::string safe = ensure_utf8(text);
+    if (safe.size() <= limit) {
+        return safe;
+    }
+    const std::size_t head = limit * 2 / 3;
+    const std::size_t tail = limit > head ? limit - head : 0;
+    std::size_t head_cut = head;
+    while (head_cut > 0 &&
+           (static_cast<unsigned char>(safe[head_cut]) & 0xC0u) == 0x80u) {
+        --head_cut;
+    }
+    std::size_t tail_start = safe.size() - tail;
+    while (tail_start < safe.size() &&
+           (static_cast<unsigned char>(safe[tail_start]) & 0xC0u) ==
+               0x80u) {
+        ++tail_start;
+    }
+    std::string result(safe.substr(0, head_cut));
+    result += "\n[中间 ";
+    result += std::to_string(tail_start - head_cut);
+    result += " 字节已省略]\n";
+    result += safe.substr(tail_start);
+    return result;
+}
+
 std::string shell_result_text(
     const libliui::native::RunResult &result,
     std::int32_t pid = 0) {
@@ -697,9 +725,9 @@ std::string shell_result_text(
     text += "\ntruncated: ";
     text += result.truncated ? "true" : "false";
     text += "\nstdout:\n";
-    text += truncate_text(result.stdout_text, max_tool_output_chars);
+    text += truncate_head_tail(result.stdout_text, max_tool_output_chars);
     text += "\nstderr:\n";
-    text += truncate_text(result.stderr_text, max_tool_output_chars);
+    text += truncate_head_tail(result.stderr_text, max_tool_output_chars);
     return text;
 }
 
@@ -764,7 +792,8 @@ nlohmann::json build_tools_description() {
           {"observe_ms",
            {{"type", "integer"},
             {"description",
-             "Wait before returning a running job (default: app setting)."}}},
+             "Wait before returning a running job (default 2000 ms, max "
+             "300000)."}}},
           {"timeout_ms",
            {{"type", "integer"},
             {"description",
@@ -811,10 +840,11 @@ nlohmann::json build_tools_description() {
     nlohmann::json poll;
     poll["name"] = "shell_poll";
     poll["description"] =
-        "Poll a running shell job for new stdout/stderr and status; "
-        "pending output is bounded (newest bytes kept) and the result "
-        "reports stdout_dropped_bytes/stderr_dropped_bytes when older "
-        "output was discarded; returns final output on exit.";
+        "Poll a running shell job: waits up to wait_ms for the job to "
+        "finish (or the wait to expire) and returns its new stdout/stderr "
+        "and status; pending output is bounded (newest bytes kept) and the "
+        "result reports stdout_dropped_bytes/stderr_dropped_bytes when "
+        "older output was discarded; returns final output on exit.";
     poll["parameters"] = {
         {"type", "object"},
         {"properties",
@@ -824,7 +854,8 @@ nlohmann::json build_tools_description() {
           {"wait_ms",
            {{"type", "integer"},
             {"description",
-             "Maximum time to wait for new output or exit."}}}}},
+             "Maximum time to wait for exit or output (default 500 ms, "
+             "max 300000)."}}}}},
         {"required", nlohmann::json::array({"job_id"})},
     };
 
@@ -915,6 +946,29 @@ nlohmann::json build_tools_description() {
           {{"type", "boolean"},
            {"description", "Truncate on open; needs write."}}}},
         nlohmann::json::array({"path"}));
+    nlohmann::json fs_edit_tool = function_tool(
+        "fs_edit",
+        "Edit a UTF-8 text file by exact string replacement. old_string "
+        "must match exactly once unless replace_all=true; otherwise the "
+        "edit fails and nothing is written. Inside the workspace it runs "
+        "without approval in workspace_write mode (outside still asks; "
+        "read-only mode denies). Returns the replaced count, 1-based line "
+        "number and the new size. Prefer this over rewriting whole files.",
+        {{"path",
+          {{"type", "string"},
+           {"description", "File path to edit."}}},
+         {"old_string",
+          {{"type", "string"},
+           {"description",
+            "Exact text to replace; must be unique unless replace_all."}}},
+         {"new_string",
+          {{"type", "string"},
+           {"description", "Replacement text (may be empty)."}}},
+         {"replace_all",
+          {{"type", "boolean"},
+           {"description",
+            "Replace every occurrence (default false)."}}}},
+        nlohmann::json::array({"path", "old_string", "new_string"}));
     nlohmann::json fs_read_tool = function_tool(
         "fs_read",
         "Read bytes from a handle (pread); returns offset, bytes, eof, and "
@@ -1019,7 +1073,8 @@ nlohmann::json build_tools_description() {
            {"description", "Watch id returned by fs_watch."}}},
          {"wait_ms",
           {{"type", "integer"},
-           {"description", "Wait up to this many ms (default 250)."}}},
+           {"description",
+            "Wait up to this many ms (default 250, max 300000)."}}},
          {"max_events",
           {{"type", "integer"},
            {"description", "Maximum events to return (default 100)."}}}},
@@ -1169,7 +1224,9 @@ nlohmann::json build_tools_description() {
     nlohmann::json artifact_read_tool = function_tool(
         "artifact_read",
         "Read a byte range from an artifact by artifact_id; returns UTF-8 "
-        "data or base64 with offset/bytes.",
+        "data or base64 with offset/bytes. Defaults to 4096 bytes per call: "
+        "continue with offset = previous offset + bytes to page through "
+        "large artifacts (max 16 MiB per call).",
         {{"artifact_id",
           {{"type", "string"},
            {"description", "Artifact id."}}},
@@ -1178,7 +1235,8 @@ nlohmann::json build_tools_description() {
            {"description", "Offset (default 0)."}}},
          {"max_bytes",
           {{"type", "integer"},
-           {"description", "Maximum bytes (default 1048576)."}}}},
+           {"description",
+            "Maximum bytes (default 4096, max 16 MiB)."}}}},
         nlohmann::json::array({"artifact_id"}));
     nlohmann::json operation_search_tool = function_tool(
         "operation_search",
@@ -1263,6 +1321,54 @@ nlohmann::json build_tools_description() {
          {"limit",
           {{"type", "integer"},
            {"description", "Maximum entries (default 20, max 200)."}}}},
+        nlohmann::json::array());
+    nlohmann::json memory_note_tool = function_tool(
+        "memory_note",
+        "Persistent notes shared across sessions (long-term memory). "
+        "action=add stores text, action=list shows saved notes with ids, "
+        "action=delete removes one by id. Notes also appear in "
+        "memory_search results. Use for durable preferences or decisions "
+        "that should outlive a single session.",
+        {{"action",
+          {{"type", "string"},
+           {"enum", nlohmann::json::array({"add", "list", "delete"})}}},
+         {"text",
+          {{"type", "string"},
+           {"description", "Note text for action=add."}}},
+         {"id",
+          {{"type", "integer"},
+           {"description", "Note id for action=delete."}}},
+         {"limit",
+          {{"type", "integer"},
+           {"description",
+            "Maximum notes for action=list (default 50, max 200)."}}}},
+        nlohmann::json::array({"action"}));
+    nlohmann::json todo_write_tool = function_tool(
+        "todo_write",
+        "Replace this session's todo list with an ordered checklist. Each "
+        "entry has content and status (pending, in_progress, completed). "
+        "Use it to track multi-step work; the current list is shown in "
+        "your context each step. Send the complete list on every call.",
+        {{"todos",
+          {{"type", "array"},
+           {"description", "The full ordered checklist."},
+           {"items",
+            {{"type", "object"},
+             {"properties",
+              {{"content",
+                {{"type", "string"},
+                 {"description", "Task description."}}},
+               {"status",
+                {{"type", "string"},
+                 {"enum", nlohmann::json::array(
+                              {"pending", "in_progress",
+                               "completed"})}}}}},
+             {"required", nlohmann::json::array({"content"})}}}}}},
+        nlohmann::json::array({"todos"}));
+    nlohmann::json todo_read_tool = function_tool(
+        "todo_read",
+        "Read this session's current todo list.",
+        nlohmann::json::object(),
         nlohmann::json::array());
     nlohmann::json web_search_tool = function_tool(
         "web_search",
@@ -1387,9 +1493,11 @@ nlohmann::json build_tools_description() {
         nlohmann::json::array({"kind"}));
     nlohmann::json memory_search_tool = function_tool(
         "memory_search",
-        "Unified read-only recall over local session events, operations "
-        "and backup references. Returns compact hits with stable refs "
-        "such as event:<session>:<seq>, operation:<id>, backup:<id>. "
+        "Unified read-only recall over local session events, operations, "
+        "backup references and long-term notes. Returns compact hits "
+        "with stable refs such as event:<session>:<seq>, operation:<id>, "
+        "backup:<id>, note:<id> (notes are matched by substring in their "
+        "text). "
         "Optional since/until restrict all categories to a time window; "
         "with a window and no query it lists what happened then. Use "
         "operation_context, session_read or backup_inspect to expand a "
@@ -1445,12 +1553,18 @@ nlohmann::json build_tools_description() {
     nlohmann::json job_poll_tool = function_tool(
         "job_poll",
         "Poll a background backup/recovery/verification job by job_id; "
-        "returns status, progress, result, error and timestamps.",
+        "returns status, progress, result, error and timestamps. With "
+        "wait_ms the call blocks until the job leaves queued/running or "
+        "the wait expires, so long backups need one call instead of many.",
         {{"job_id",
           {{"type", "string"},
            {"description",
             "Job id returned by backup_run, recovery_apply or "
-            "backup_verify."}}}},
+            "backup_verify."}}},
+         {"wait_ms",
+          {{"type", "integer"},
+           {"description",
+            "Optional block time in milliseconds (max 300000)."}}}},
         nlohmann::json::array({"job_id"}));
     nlohmann::json job_cancel_tool = function_tool(
         "job_cancel",
@@ -1628,6 +1742,7 @@ nlohmann::json build_tools_description() {
         {{"type", "function"}, {"function", signal}},
         std::move(jobs_tool),
         std::move(fs_open_tool),
+        std::move(fs_edit_tool),
         std::move(fs_read_tool),
         std::move(fs_write_tool),
         std::move(fs_truncate_tool),
@@ -1672,6 +1787,9 @@ nlohmann::json build_tools_description() {
         std::move(desktop_observe_tool),
         std::move(desktop_input_tool),
         std::move(web_search_tool),
+        std::move(memory_note_tool),
+        std::move(todo_write_tool),
+        std::move(todo_read_tool),
         std::move(ask_user_tool),
     });
 }
@@ -2945,7 +3063,7 @@ std::string Agent::run_shell(std::string_view arguments) {
             return "observe_ms 必须是整数";
         }
         const auto value = parsed["observe_ms"].get<std::int64_t>();
-        if (value < 0 || value > 5000) {
+        if (value < 0 || value > 300000) {
             return "observe_ms 超出范围";
         }
         observe_ms = static_cast<std::uint32_t>(value);
@@ -3005,14 +3123,18 @@ std::string Agent::run_shell(std::string_view arguments) {
     const std::uint32_t effective_timeout_ms =
         timeout_ms == 0 ? std::numeric_limits<std::uint32_t>::max()
                         : timeout_ms;
+    const bool readonly_auto =
+        settings_.readonly_shell_auto_approve &&
+        shell_command_read_only(command);
     if (settings_.permission_mode == PermissionMode::read_only) {
-        return "当前权限为“可查看”，不能执行 shell 命令。";
-    }
-    if (settings_.permission_mode == PermissionMode::workspace_write &&
-        approval_) {
-        const bool readonly_auto =
-            settings_.readonly_shell_auto_approve &&
-            shell_command_read_only(command);
+        // 可查看 mode still allows the conservative read-only allowlist;
+        // everything else is denied without prompting.
+        if (!readonly_auto) {
+            return "当前权限为“可查看”，只能执行只读检查命令。";
+        }
+    } else if (settings_.permission_mode ==
+                   PermissionMode::workspace_write &&
+               approval_) {
         if (!readonly_auto && !approval_(command)) {
             return "用户拒绝执行此命令。";
         }
@@ -3254,7 +3376,7 @@ std::string Agent::poll_shell(std::string_view arguments) {
             return "wait_ms 必须是整数";
         }
         const auto value = parsed["wait_ms"].get<std::int64_t>();
-        if (value < 0 || value > 5000) {
+        if (value < 0 || value > 300000) {
             return "wait_ms 超出范围";
         }
         wait_ms = static_cast<std::uint32_t>(value);
@@ -3265,10 +3387,13 @@ std::string Agent::poll_shell(std::string_view arguments) {
         return "未知 job_id: " + job_id;
     }
     std::unique_lock lock(job->mutex);
+    // Wait for completion or the whole wait window: returning on the first
+    // pending byte turns a chatty long-running command into one model
+    // round-trip per line. Output accumulated meanwhile is drained below.
     job->cv.wait_for(
         lock, std::chrono::milliseconds(wait_ms), [&] {
-            return job->finished || !job->pending_stdout.empty() ||
-                   !job->pending_stderr.empty();
+            return job->finished || stop_requested() ||
+                   job->stop_requested;
         });
     if (job->finished) {
         auto result = job->result;
@@ -3623,6 +3748,164 @@ std::string Agent::fs_open(std::string_view arguments) {
     return result.dump();
 }
 
+std::string Agent::fs_edit(std::string_view arguments) {
+    if (settings_.permission_mode == PermissionMode::read_only) {
+        return "当前权限为“可查看”，不能修改文件。";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_edit 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("path") ||
+        !parsed["path"].is_string() ||
+        !parsed.contains("old_string") ||
+        !parsed["old_string"].is_string() ||
+        !parsed.contains("new_string") ||
+        !parsed["new_string"].is_string()) {
+        return "fs_edit 需要字符串参数 path、old_string、new_string";
+    }
+    const std::string path = parsed["path"].get<std::string>();
+    const std::string old_string =
+        parsed["old_string"].get<std::string>();
+    const std::string new_string =
+        parsed["new_string"].get<std::string>();
+    if (old_string.empty()) {
+        return "old_string 不能为空";
+    }
+    bool replace_all = false;
+    if (parsed.contains("replace_all")) {
+        if (!parsed["replace_all"].is_boolean()) {
+            return "replace_all 必须是布尔值";
+        }
+        replace_all = parsed["replace_all"].get<bool>();
+    }
+    if (settings_.check_write_path) {
+        const std::string denied = settings_.check_write_path(path);
+        if (!denied.empty()) {
+            return denied;
+        }
+    }
+    if (settings_.permission_mode == PermissionMode::workspace_write &&
+        !within_workspace(path)) {
+        const std::string action = "fs_edit " + path;
+        if (!approval_ || !approval_(action)) {
+            return "工作区外修改需要审批，当前未获允许。";
+        }
+    }
+    if (stop_requested()) {
+        return "操作已取消。";
+    }
+    std::string content;
+    {
+        libliui::native::FileOpenOptions options;
+        options.read = true;
+        auto file = file_provider_->open(path, options);
+        if (!file) {
+            return "文件打开失败: " + file.error().message;
+        }
+        constexpr std::size_t max_edit_bytes = 16u * 1024u * 1024u;
+        std::uint64_t offset = 0;
+        for (;;) {
+            const auto chunk = (*file)->read(offset, 1u << 20);
+            if (!chunk) {
+                return "文件读取失败: " + chunk.error().message;
+            }
+            content.append(chunk->data);
+            offset += chunk->data.size();
+            if (content.size() > max_edit_bytes) {
+                return "文件过大：fs_edit 只支持 16 MiB 以内的文本文件";
+            }
+            if (chunk->eof || chunk->data.empty()) {
+                break;
+            }
+        }
+    }
+    std::size_t first = std::string::npos;
+    std::size_t count = 0;
+    for (std::size_t search = 0;;) {
+        const std::size_t found = content.find(old_string, search);
+        if (found == std::string::npos) {
+            break;
+        }
+        if (count == 0) {
+            first = found;
+        }
+        ++count;
+        search = found + old_string.size();
+    }
+    if (count == 0) {
+        return "未找到 old_string，文件未修改";
+    }
+    if (count > 1 && !replace_all) {
+        return "old_string 出现 " + std::to_string(count) +
+               " 次，文件未修改；请提供更多上下文使其唯一，或设置 "
+               "replace_all=true";
+    }
+    std::string edited;
+    edited.reserve(content.size() +
+                   (replace_all ? count : 1) * new_string.size());
+    if (replace_all) {
+        std::size_t search = 0;
+        for (;;) {
+            const std::size_t found = content.find(old_string, search);
+            if (found == std::string::npos) {
+                edited.append(content, search, std::string::npos);
+                break;
+            }
+            edited.append(content, search, found - search);
+            edited.append(new_string);
+            search = found + old_string.size();
+        }
+    } else {
+        edited.append(content, 0, first);
+        edited.append(new_string);
+        edited.append(content, first + old_string.size(),
+                      std::string::npos);
+    }
+    libliui::native::FileOpenOptions write_options;
+    write_options.read = false;
+    write_options.write = true;
+    write_options.truncate = true;
+    auto out = file_provider_->open(path, write_options);
+    if (!out) {
+        return "文件打开失败: " + out.error().message;
+    }
+    const auto bytes = std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t *>(edited.data()),
+        edited.size());
+    std::size_t written = 0;
+    while (written < edited.size()) {
+        const auto step = (*out)->write(written, bytes.subspan(written));
+        if (!step) {
+            return "文件写入失败: " + step.error().message;
+        }
+        if (*step == 0) {
+            return "文件写入失败: 写入 0 字节";
+        }
+        written += *step;
+    }
+    if (const auto truncated = (*out)->truncate(edited.size());
+        !truncated) {
+        return "文件截断失败: " + truncated.error().message;
+    }
+    const auto info = (*out)->stat();
+    nlohmann::json result = nlohmann::json::object();
+    result["path"] = path;
+    result["replaced"] = replace_all ? count : 1;
+    result["occurrences"] = count;
+    result["line"] =
+        1 + static_cast<std::size_t>(
+                std::count(content.begin(), content.begin() + first,
+                           '\n'));
+    result["bytes"] = edited.size();
+    if (info) {
+        result["stat"] = file_stat_json(*info);
+    }
+    return result.dump();
+}
+
 std::string Agent::fs_read(std::string_view arguments) {
     nlohmann::json parsed;
     try {
@@ -3969,7 +4252,7 @@ std::string Agent::fs_watch_poll(std::string_view arguments) {
             return "wait_ms 必须是整数";
         }
         const auto value = parsed["wait_ms"].get<std::int64_t>();
-        if (value < 0 || value > 5000) {
+        if (value < 0 || value > 300000) {
             return "wait_ms 超出范围";
         }
         wait_ms = static_cast<std::uint32_t>(value);
@@ -3996,9 +4279,34 @@ std::string Agent::fs_watch_poll(std::string_view arguments) {
     descriptor.fd = watch->fd;
     descriptor.events = POLLIN;
     int ready = 0;
-    do {
-        ready = ::poll(&descriptor, 1, static_cast<int>(wait_ms));
-    } while (ready < 0 && errno == EINTR);
+    const auto watch_deadline = std::chrono::steady_clock::now() +
+                                std::chrono::milliseconds(wait_ms);
+    for (;;) {
+        const auto now = std::chrono::steady_clock::now();
+        auto remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                watch_deadline - now)
+                .count();
+        if (remaining < 0) {
+            remaining = 0;
+        }
+        const int slice = static_cast<int>(
+            std::min<std::int64_t>(remaining, 200));
+        ready = ::poll(&descriptor, 1, slice);
+        if (ready < 0 && errno == EINTR) {
+            continue;
+        }
+        if (ready != 0) {
+            break;
+        }
+        if (std::chrono::steady_clock::now() >= watch_deadline) {
+            ready = 0;
+            break;
+        }
+        if (stop_requested()) {
+            break;
+        }
+    }
     if (ready < 0) {
         return std::string("poll failed: ") + std::strerror(errno);
     }
@@ -4710,7 +5018,12 @@ bool Agent::compact_context(std::size_t budget) {
     nlohmann::json compacted = nlohmann::json::array();
     compacted.push_back(
         {{"role", "system"},
-         {"content", "【较早对话摘要】\n" + *summary}});
+         {"content",
+          "【较早对话摘要】\n（已压缩较早的 " +
+              std::to_string(start) +
+              " 条消息；完整事件记录在本机会话存储中，可用 "
+              "session_search/session_read 检索）\n" +
+              *summary}});
     for (std::size_t index = start; index < history_.size(); ++index) {
         compacted.push_back(history_[index]);
     }
@@ -5248,7 +5561,7 @@ std::string Agent::artifact_read(std::string_view arguments) {
         }
         offset = parsed["offset"].get<std::uint64_t>();
     }
-    std::uint64_t max_bytes = 1048576;
+    std::uint64_t max_bytes = 4096;
     if (parsed.contains("max_bytes")) {
         if (!parsed["max_bytes"].is_number_integer() ||
             parsed["max_bytes"].get<std::int64_t>() < 0) {
@@ -5743,7 +6056,47 @@ std::string Agent::job_poll(std::string_view arguments) {
     if (job_id.empty()) {
         return "job_id 不能为空";
     }
-    return settings_.job_poll(job_id);
+    std::uint32_t wait_ms = 0;
+    if (parsed.contains("wait_ms")) {
+        if (!parsed["wait_ms"].is_number_integer()) {
+            return "wait_ms 必须是整数";
+        }
+        const auto value = parsed["wait_ms"].get<std::int64_t>();
+        if (value < 0 || value > 300000) {
+            return "wait_ms 超出范围";
+        }
+        wait_ms = static_cast<std::uint32_t>(value);
+    }
+    if (wait_ms == 0) {
+        return settings_.job_poll(job_id);
+    }
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(wait_ms);
+    for (;;) {
+        std::string result = settings_.job_poll(job_id);
+        bool still_running = false;
+        try {
+            const nlohmann::json status = nlohmann::json::parse(result);
+            if (status.is_object() && status.value("ok", false) &&
+                status.contains("job") && status["job"].is_object()) {
+                const std::string kind =
+                    status["job"].value("status", "");
+                still_running =
+                    kind == "queued" || kind == "running";
+            }
+        } catch (...) {
+        }
+        if (!still_running || stop_requested() ||
+            std::chrono::steady_clock::now() >= deadline) {
+            return result;
+        }
+        const auto step = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(100);
+        while (std::chrono::steady_clock::now() < step &&
+               !stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
 }
 
 std::string Agent::job_cancel(std::string_view arguments) {
@@ -5767,6 +6120,27 @@ std::string Agent::job_cancel(std::string_view arguments) {
         return "job_id 不能为空";
     }
     return settings_.job_cancel(job_id);
+}
+
+std::string Agent::memory_note(std::string_view arguments) {
+    if (!settings_.memory_note_tool) {
+        return "长期记忆存储未配置";
+    }
+    return settings_.memory_note_tool("memory_note", arguments);
+}
+
+std::string Agent::todo_write(std::string_view arguments) {
+    if (!settings_.todo_tool) {
+        return "待办清单未配置";
+    }
+    return settings_.todo_tool("todo_write", arguments);
+}
+
+std::string Agent::todo_read(std::string_view arguments) {
+    if (!settings_.todo_tool) {
+        return "待办清单未配置";
+    }
+    return settings_.todo_tool("todo_read", arguments);
 }
 
 std::string Agent::memory_search(std::string_view arguments) {
@@ -5907,6 +6281,9 @@ std::string Agent::run_tool(std::string_view name,
     if (name == "fs_open") {
         return fs_open(arguments);
     }
+    if (name == "fs_edit") {
+        return fs_edit(arguments);
+    }
     if (name == "fs_read") {
         return fs_read(arguments);
     }
@@ -6023,6 +6400,15 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "job_cancel") {
         return job_cancel(arguments);
+    }
+    if (name == "memory_note") {
+        return memory_note(arguments);
+    }
+    if (name == "todo_write") {
+        return todo_write(arguments);
+    }
+    if (name == "todo_read") {
+        return todo_read(arguments);
     }
     if (name == "web_search") {
         return web_search(arguments);
@@ -6316,6 +6702,82 @@ bool Agent::run_turn_impl(std::string_view wish) {
                     }
                 }
             } catch (...) {
+            }
+        }
+        {
+            // One compact live-state message: current local time (for
+            // timers/time-window queries), context usage (so the model can
+            // see how close compaction is), and the session todo list.
+            std::string state;
+            const std::time_t now_time =
+                std::chrono::system_clock::to_time_t(
+                    std::chrono::system_clock::now());
+            std::tm local{};
+            if (::localtime_r(&now_time, &local) != nullptr) {
+                char buffer[64] = {};
+                if (std::strftime(buffer, sizeof(buffer),
+                                  "%Y-%m-%d %H:%M:%S %Z", &local) > 0) {
+                    state = "当前时间：";
+                    state += buffer;
+                    char zone[16] = {};
+                    if (std::strftime(zone, sizeof(zone), "%z",
+                                      &local) > 0) {
+                        state += " (UTC";
+                        state += zone;
+                        state += ")";
+                    }
+                    state += "。";
+                }
+            }
+            if (last_prompt_tokens_ > 0 &&
+                settings_.context_window_tokens > 0) {
+                const std::uint64_t window =
+                    settings_.context_window_tokens;
+                const std::uint64_t percent =
+                    last_prompt_tokens_ * 100 / window;
+                if (!state.empty()) {
+                    state += "\n";
+                }
+                state += "上下文用量：上次请求 prompt_tokens=" +
+                         std::to_string(last_prompt_tokens_) + " / 窗口 " +
+                         std::to_string(window) + "（" +
+                         std::to_string(percent) + "%）；达到 " +
+                         std::to_string(context_compaction_percent) +
+                         "% 会自动压缩较早历史，完整事件可用 "
+                         "session_search/session_read 检索。";
+            }
+            if (settings_.todo_tool) {
+                try {
+                    const nlohmann::json todo_state =
+                        nlohmann::json::parse(
+                            settings_.todo_tool("todo_read", "{}"));
+                    if (todo_state.value("ok", false) &&
+                        todo_state.contains("todos") &&
+                        todo_state["todos"].is_array() &&
+                        !todo_state["todos"].empty()) {
+                        if (!state.empty()) {
+                            state += "\n";
+                        }
+                        state += "当前会话待办清单：";
+                        for (const auto &item : todo_state["todos"]) {
+                            if (!item.is_object()) {
+                                continue;
+                            }
+                            const std::string status =
+                                item.value("status", "pending");
+                            state += "\n- ";
+                            state += status == "completed"   ? "[x] "
+                                     : status == "in_progress" ? "[~] "
+                                                               : "[ ] ";
+                            state += item.value("content", "");
+                        }
+                    }
+                } catch (...) {
+                }
+            }
+            if (!state.empty()) {
+                messages.push_back(
+                    {{"role", "system"}, {"content", std::move(state)}});
             }
         }
         const std::size_t fixed_bytes =

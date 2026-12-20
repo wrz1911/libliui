@@ -82,6 +82,80 @@ bool write_goal(SessionStore &store, const Goal &goal) {
     return store.set_goal(goal_to_json(goal));
 }
 
+std::string todo_tool_call(SessionStore &store, std::string_view name,
+                          std::string_view arguments) {
+    const auto error = [](std::string_view message) {
+        return nlohmann::json{{"ok", false},
+                              {"error", std::string(message)}}
+            .dump();
+    };
+    if (name == "todo_read") {
+        nlohmann::json todos = nlohmann::json::array();
+        for (const auto &item : store.session_todos(store.current_id())) {
+            todos.push_back(nlohmann::json{{"content", item.content},
+                                           {"status", item.status}});
+        }
+        return nlohmann::json{{"ok", true}, {"todos", std::move(todos)}}
+            .dump();
+    }
+    if (name != "todo_write") {
+        return error("未知的待办工具");
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = arguments.empty() ? nlohmann::json::object()
+                                   : nlohmann::json::parse(arguments);
+    } catch (const std::exception &exception) {
+        return error(std::string("无效的 todo_write 参数: ") +
+                     exception.what());
+    }
+    if (!parsed.is_object() || !parsed.contains("todos") ||
+        !parsed["todos"].is_array()) {
+        return error("todo_write 需要数组参数 todos");
+    }
+    if (parsed["todos"].size() > 100) {
+        return error("todos 最多 100 项");
+    }
+    std::vector<SessionTodoItem> items;
+    items.reserve(parsed["todos"].size());
+    for (const auto &entry : parsed["todos"]) {
+        if (!entry.is_object() || !entry.contains("content") ||
+            !entry["content"].is_string()) {
+            return error("每个 todo 都需要字符串 content");
+        }
+        SessionTodoItem item;
+        item.content = entry["content"].get<std::string>();
+        if (item.content.empty()) {
+            return error("todo content 不能为空");
+        }
+        if (item.content.size() > 2000) {
+            return error("todo content 过长（最多 2000 字节）");
+        }
+        item.status = entry.value("status", std::string("pending"));
+        if (item.status != "pending" &&
+            item.status != "in_progress" &&
+            item.status != "completed") {
+            return error(
+                "status 必须是 pending、in_progress 或 completed");
+        }
+        items.push_back(std::move(item));
+    }
+    const std::string session_id = store.current_id();
+    if (session_id.empty() ||
+        !store.set_session_todos(session_id, items)) {
+        return error("不能保存待办清单");
+    }
+    nlohmann::json todos = nlohmann::json::array();
+    for (const auto &item : items) {
+        todos.push_back(nlohmann::json{{"content", item.content},
+                                       {"status", item.status}});
+    }
+    return nlohmann::json{{"ok", true},
+                          {"count", items.size()},
+                          {"todos", std::move(todos)}}
+        .dump();
+}
+
 std::string goal_tool_call(
     SessionStore &store, std::string_view name,
     std::string_view arguments) {

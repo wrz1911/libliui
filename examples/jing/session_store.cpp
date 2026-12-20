@@ -970,6 +970,21 @@ bool SessionStore::ensure_schema() {
         );
         CREATE INDEX IF NOT EXISTS jobs_status_time
             ON jobs(status, created_at);
+        CREATE TABLE IF NOT EXISTS memory_notes(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            text TEXT NOT NULL,
+            session_id TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS session_todos(
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY(session_id, position)
+        );
         CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
             title,
             text,
@@ -2106,6 +2121,9 @@ bool SessionStore::delete_session_tree(std::string_view id,
                  session_id) &&
              run_delete(
                  "DELETE FROM session_settings WHERE session_id = ?",
+                 session_id) &&
+             run_delete(
+                 "DELETE FROM session_todos WHERE session_id = ?",
                  session_id) &&
              run_delete("DELETE FROM sessions WHERE id = ?", session_id);
         if (!ok) {
@@ -4339,6 +4357,191 @@ bool SessionStore::set_goal(std::string_view goal) {
     if (goal_mutex_) {
         std::lock_guard lock(*goal_mutex_);
         goal_ = std::string(goal);
+    }
+    return true;
+}
+
+std::optional<std::uint64_t>
+SessionStore::add_memory_note(std::string_view text,
+                              std::string_view session_id) {
+    if (db_ == nullptr || text.empty()) {
+        return std::nullopt;
+    }
+    const std::int64_t now = now_ms();
+    Statement statement(
+        db_,
+        "INSERT INTO memory_notes(text, session_id, created_at, "
+        "updated_at) VALUES(?, ?, ?, ?)");
+    if (!statement) {
+        return std::nullopt;
+    }
+    statement.bind_text(1, text);
+    statement.bind_text(2, session_id);
+    statement.bind_int64(3, now);
+    statement.bind_int64(4, now);
+    if (!statement.step_done()) {
+        return std::nullopt;
+    }
+    return static_cast<std::uint64_t>(
+        sqlite3_last_insert_rowid(db_));
+}
+
+bool SessionStore::delete_memory_note(std::uint64_t id) {
+    if (db_ == nullptr || id == 0) {
+        return false;
+    }
+    Statement statement(db_, "DELETE FROM memory_notes WHERE id = ?");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_int64(1, static_cast<std::int64_t>(id));
+    if (!statement.step_done()) {
+        return false;
+    }
+    return sqlite3_changes(db_) > 0;
+}
+
+std::vector<MemoryNote>
+SessionStore::list_memory_notes(std::size_t limit) const {
+    std::vector<MemoryNote> notes;
+    if (db_ == nullptr) {
+        return notes;
+    }
+    limit = std::clamp<std::size_t>(limit == 0 ? 100 : limit, 1, 500);
+    Statement statement(
+        db_,
+        "SELECT id, text, session_id, created_at, updated_at "
+        "FROM memory_notes ORDER BY id DESC LIMIT ?");
+    if (!statement) {
+        return notes;
+    }
+    statement.bind_int64(1, static_cast<std::int64_t>(limit));
+    while (statement.step_row()) {
+        MemoryNote note;
+        note.id = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 0));
+        note.text = column_text(statement.get(), 1);
+        note.session_id = column_text(statement.get(), 2);
+        note.created_at = sqlite3_column_int64(statement.get(), 3);
+        note.updated_at = sqlite3_column_int64(statement.get(), 4);
+        notes.push_back(std::move(note));
+    }
+    return notes;
+}
+
+std::vector<MemoryNote> SessionStore::search_memory_notes(
+    std::string_view query, std::size_t limit, std::int64_t since_ms,
+    std::int64_t until_ms) const {
+    std::vector<MemoryNote> notes;
+    if (db_ == nullptr || query.empty()) {
+        return notes;
+    }
+    limit = std::clamp<std::size_t>(limit == 0 ? 20 : limit, 1, 100);
+    std::string sql =
+        "SELECT id, text, session_id, created_at, updated_at "
+        "FROM memory_notes WHERE instr(text, ?) > 0";
+    if (since_ms > 0) {
+        sql += " AND created_at >= ?";
+    }
+    if (until_ms > 0) {
+        sql += " AND created_at <= ?";
+    }
+    sql += " ORDER BY id DESC LIMIT ?";
+    Statement statement(db_, sql.c_str());
+    if (!statement) {
+        return notes;
+    }
+    int index = 1;
+    statement.bind_text(index++, query);
+    if (since_ms > 0) {
+        statement.bind_int64(index++, since_ms);
+    }
+    if (until_ms > 0) {
+        statement.bind_int64(index++, until_ms);
+    }
+    statement.bind_int64(index, static_cast<std::int64_t>(limit));
+    while (statement.step_row()) {
+        MemoryNote note;
+        note.id = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 0));
+        note.text = column_text(statement.get(), 1);
+        note.session_id = column_text(statement.get(), 2);
+        note.created_at = sqlite3_column_int64(statement.get(), 3);
+        note.updated_at = sqlite3_column_int64(statement.get(), 4);
+        notes.push_back(std::move(note));
+    }
+    return notes;
+}
+
+std::vector<SessionTodoItem> SessionStore::session_todos(
+    std::string_view session_id) const {
+    std::vector<SessionTodoItem> todos;
+    if (db_ == nullptr || session_id.empty()) {
+        return todos;
+    }
+    Statement statement(
+        db_,
+        "SELECT content, status FROM session_todos "
+        "WHERE session_id = ? ORDER BY position");
+    if (!statement) {
+        return todos;
+    }
+    statement.bind_text(1, session_id);
+    while (statement.step_row()) {
+        SessionTodoItem item;
+        item.content = column_text(statement.get(), 0);
+        item.status = column_text(statement.get(), 1);
+        todos.push_back(std::move(item));
+    }
+    return todos;
+}
+
+bool SessionStore::set_session_todos(
+    std::string_view session_id,
+    const std::vector<SessionTodoItem> &todos) {
+    if (db_ == nullptr || session_id.empty()) {
+        return false;
+    }
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        return false;
+    }
+    bool ok = [&]() -> bool {
+        Statement remove(
+            db_, "DELETE FROM session_todos WHERE session_id = ?");
+        if (!remove) {
+            return false;
+        }
+        remove.bind_text(1, session_id);
+        if (!remove.step_done()) {
+            return false;
+        }
+        const std::int64_t now = now_ms();
+        for (std::size_t index = 0; index < todos.size(); ++index) {
+            Statement insert(
+                db_,
+                "INSERT INTO session_todos(session_id, position, "
+                "content, status, updated_at) VALUES(?, ?, ?, ?, ?)");
+            if (!insert) {
+                return false;
+            }
+            insert.bind_text(1, session_id);
+            insert.bind_int64(2, static_cast<std::int64_t>(index));
+            insert.bind_text(3, todos[index].content);
+            insert.bind_text(4, todos[index].status);
+            insert.bind_int64(5, now);
+            if (!insert.step_done()) {
+                return false;
+            }
+        }
+        return true;
+    }();
+    if (!ok) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    if (!exec_sql(db_, "COMMIT;")) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
     }
     return true;
 }

@@ -47,14 +47,52 @@ class ModelHandler(BaseHTTPRequestHandler):
             request = json.loads(raw.decode("utf-8"))
         except Exception:
             request = {}
+        messages = request.get("messages", [])
         tool_text = "\n".join(
             str(item.get("content", ""))
-            for item in request.get("messages", [])
+            for item in messages
             if item.get("role") == "tool"
         )
+        last_user = ""
+        for item in reversed(messages):
+            if item.get("role") == "user":
+                last_user = str(item.get("content", ""))
+                break
         with self.lock:
             type(self).count += 1
-        if "remote-session-ok" in tool_text:
+        if "远程询问测试" in last_user:
+            if messages and messages[-1].get("role") == "tool":
+                message = {
+                    "role": "assistant",
+                    "content": "远端询问完成："
+                    + str(messages[-1].get("content", "")),
+                }
+            else:
+                message = {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-remote-question",
+                            "type": "function",
+                            "function": {
+                                "name": "ask_user_question",
+                                "arguments": json.dumps(
+                                    {
+                                        "header": "远端选择",
+                                        "question": "选哪个？",
+                                        "options": [
+                                            {"label": "甲方案"},
+                                            {"label": "乙方案"},
+                                        ],
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                            },
+                        }
+                    ],
+                }
+        elif "remote-session-ok" in tool_text:
             message = {"role": "assistant", "content": "远端会话完成"}
         else:
             message = {
@@ -229,6 +267,45 @@ def main() -> int:
             if not mirror_sessions or not mirror_events:
                 print(f"client mirror incomplete: {mirror_sessions} "
                       f"{mirror_events}", file=sys.stderr)
+                return 1
+
+            # ask_user_question over the remote session: the server-side
+            # agent asks, the client window shows the modal, the selected
+            # option travels back as a question response.
+            response = agent.call(
+                "command",
+                {"name": "wish.submit", "args": {"text": "远程询问测试"}},
+            )
+            if not response.get("result", {}).get("result", {}).get(
+                    "submitted"):
+                print(f"question wish.submit failed: {response}",
+                      file=sys.stderr)
+                return 1
+            wait_for(
+                agent.snapshot,
+                lambda v: any(n.get("id") == "jing.question"
+                              for n in v)
+                and any(n.get("id") == "jing.question.option.1"
+                        for n in v),
+                time.monotonic() + 15, "remote question dialog")
+            agent.call(
+                "act",
+                {"node": "jing.question.option.1", "action": "invoke"},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda v: any(
+                    str(n.get("id", "")).startswith("jing.message.")
+                    and "远端询问完成" in str(n.get("value", ""))
+                    for n in v),
+                time.monotonic() + 20, "remote question answer shown")
+            mirror_answer = query(
+                mirror_db,
+                "SELECT text FROM events WHERE text LIKE "
+                "'%远端询问完成%'")
+            if not mirror_answer or "乙方案" not in mirror_answer[-1][0]:
+                print(f"remote question selection missing from mirror: "
+                      f"{mirror_answer}", file=sys.stderr)
                 return 1
         finally:
             if agent is not None:

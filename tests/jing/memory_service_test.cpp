@@ -183,6 +183,48 @@ int main() {
                       "call-memory",
               "operation context accepts precomputed journal");
     }
+    {
+        // Long-term memory notes: add / list / search / delete.
+        const auto added = parse(jing::memory_note_json(
+            store, R"({"action":"add","text":"用户偏好中文回答"})"));
+        check(added.value("ok", false) && added.contains("id"),
+              "memory_note add stores a note");
+        const auto listed = parse(
+            jing::memory_note_json(store, R"({"action":"list"})"));
+        check(listed.value("ok", false) &&
+                  listed["notes"].size() == 1 &&
+                  listed["notes"][0].value("text", "") ==
+                      "用户偏好中文回答",
+              "memory_note list returns saved notes");
+        const auto searched = parse(jing::memory_search_json(
+            store, "中文回答", 10));
+        check(searched.value("ok", false) &&
+                  searched["notes"].size() == 1 &&
+                  searched["counts"].value("notes", 0) == 1 &&
+                  searched["notes"][0].value("ref", "") ==
+                      "note:" +
+                          std::to_string(
+                              added["id"].get<std::int64_t>()),
+              "memory_search includes matching notes");
+        const std::string delete_args =
+            std::string(R"({"action":"delete","id":)") +
+            std::to_string(added["id"].get<std::int64_t>()) + "}";
+        const auto deleted =
+            parse(jing::memory_note_json(store, delete_args));
+        check(deleted.value("ok", false) &&
+                  deleted.value("deleted", false),
+              "memory_note delete removes the note");
+        const auto empty_list = parse(
+            jing::memory_note_json(store, R"({"action":"list"})"));
+        check(empty_list.value("ok", false) &&
+                  empty_list["notes"].empty(),
+              "deleted note disappears from list");
+        const auto bad_action = parse(jing::memory_note_json(
+            store, R"({"action":"explode"})"));
+        check(!bad_action.value("ok", true) &&
+                  bad_action.contains("error"),
+              "memory_note rejects unknown actions");
+    }
     const auto missing = parse(
         jing::operation_context_json(store, 999999, 5));
     check(!missing.value("ok", true),

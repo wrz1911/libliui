@@ -79,7 +79,7 @@ struct AgentSettings {
     // stay alive and are controlled with shell_poll/shell_stop. Tools can
     // override per call with timeout_ms.
     std::uint32_t shell_timeout_ms = 0;
-    std::uint32_t shell_observe_ms = 400;
+    std::uint32_t shell_observe_ms = 2000;
     std::uint32_t shell_poll_wait_ms = 500;
     std::string tools_dir;
     // 0 derives the history budget from context_window_tokens
@@ -140,6 +140,13 @@ struct AgentSettings {
         backup_run;
     std::function<std::string(std::string_view, std::string_view)>
         goal_tool;
+    // Persistent notes shared across sessions (memory_note tool: actions
+    // add/list/delete) and the per-session todo list (todo_write /
+    // todo_read). Both take the tool name and its raw JSON arguments.
+    std::function<std::string(std::string_view, std::string_view)>
+        memory_note_tool;
+    std::function<std::string(std::string_view, std::string_view)>
+        todo_tool;
     std::function<std::string(std::uint64_t, std::string_view)>
         backup_verify;
     std::function<std::string(std::uint64_t, std::string_view)>
@@ -472,6 +479,7 @@ private:
     [[nodiscard]] std::string shell_signal(std::string_view arguments);
     [[nodiscard]] std::string list_shell_jobs(std::string_view arguments);
     [[nodiscard]] std::string fs_open(std::string_view arguments);
+    [[nodiscard]] std::string fs_edit(std::string_view arguments);
     [[nodiscard]] std::string fs_read(std::string_view arguments);
     [[nodiscard]] std::string fs_write(std::string_view arguments);
     [[nodiscard]] std::string fs_truncate(std::string_view arguments);
@@ -515,6 +523,9 @@ private:
     [[nodiscard]] std::string operation_context(std::string_view arguments);
     [[nodiscard]] std::string job_poll(std::string_view arguments);
     [[nodiscard]] std::string job_cancel(std::string_view arguments);
+    [[nodiscard]] std::string memory_note(std::string_view arguments);
+    [[nodiscard]] std::string todo_write(std::string_view arguments);
+    [[nodiscard]] std::string todo_read(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
     [[nodiscard]] std::string ask_user_question(
         std::string_view arguments);

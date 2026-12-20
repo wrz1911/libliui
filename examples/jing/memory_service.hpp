@@ -32,6 +32,14 @@ memory_search_json(const SessionStore &store, std::string_view query,
 memory_status_json(const SessionStore &store);
 
 /*
+ * Long-term note tool (memory_note): action=add stores text, action=list
+ * returns saved notes, action=delete removes one by id. Notes are shared
+ * across sessions and also matched by memory_search.
+ */
+[[nodiscard]] std::string
+memory_note_json(SessionStore &store, std::string_view arguments);
+
+/*
  * Assemble one operation, its nearby session events, linked backups and
  * the systemd journal window around its execution. Journal text is
  * external, untrusted data.

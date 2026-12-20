@@ -63,6 +63,21 @@ struct SessionSearchHit {
     double score = 0.0;
 };
 
+// Long-term memory note shared across sessions (memory_note tool).
+struct MemoryNote {
+    std::uint64_t id = 0;
+    std::string text;
+    std::string session_id;
+    std::int64_t created_at = 0;
+    std::int64_t updated_at = 0;
+};
+
+// One item of a session's todo list (todo_write / todo_read).
+struct SessionTodoItem {
+    std::string content;
+    std::string status = "pending";
+};
+
 struct StorageStats {
     std::uint64_t database_bytes = 0;
     std::uint64_t wal_bytes = 0;
@@ -411,6 +426,23 @@ public:
     bool set_prompt_tokens(std::uint64_t tokens);
     [[nodiscard]] std::string goal_setting() const;
     bool set_goal(std::string_view goal);
+    // Long-term notes (memory_note tool) and the per-session todo list
+    // (todo_write / todo_read).
+    [[nodiscard]] std::optional<std::uint64_t>
+    add_memory_note(std::string_view text,
+                    std::string_view session_id = {});
+    [[nodiscard]] bool delete_memory_note(std::uint64_t id);
+    [[nodiscard]] std::vector<MemoryNote>
+    list_memory_notes(std::size_t limit = 100) const;
+    [[nodiscard]] std::vector<MemoryNote>
+    search_memory_notes(std::string_view query, std::size_t limit = 20,
+                        std::int64_t since_ms = 0,
+                        std::int64_t until_ms = 0) const;
+    [[nodiscard]] std::vector<SessionTodoItem>
+    session_todos(std::string_view session_id) const;
+    [[nodiscard]] bool
+    set_session_todos(std::string_view session_id,
+                      const std::vector<SessionTodoItem> &todos);
 
     [[nodiscard]] std::expected<ArtifactInfo, std::string>
     put_artifact(std::string_view data,
