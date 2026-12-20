@@ -757,6 +757,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-694 | 巽为风 schema 一致性测试：用内部 JSON Parser 读取真实 catalog/plan 输出，校验 result_schemas 的 required/optional 与实际字段集合一致 | 静态 schema 一旦和实现漂移，模型会按错误索引构造/解析；测试不增加运行时校验器，只锁住 Plan/SolvedNode 的声明与输出；保持确定性契约 |
 | B-695 | 巽为风输入/包装 schema 一致性：继续用真实 Scene、成功响应、错误响应验证 scene_schema 与 tool_envelopes 字段集合 | 只校验结果结构还不足以保护构造请求和解析外层 wrapper；把输入与 envelope 也锁在同一套测试上；不增加运行时 schema 校验器 |
 | B-696 | 巽为风工具错误码索引：ToolError 增加 code_values，合并工具级错误与 diagnostic codes | 只声明 code 为 string 还不能枚举可能取值；把错误码集合纳入同一 catalog，便于模型穷举与分支处理；不改变错误生成逻辑 |
+| B-697 | 巽为风 catalog 自检：测试校验 tool fields/required/optional/types 一致、required 与 optional 不重叠、patch_ops 与 patch_op_schema 名称一致 | 自描述数据本身也需要防漂移；多个静态表重复维护时，测试是最低成本的守护，不引入运行时 catalog 校验开销 |
 
 ## 3. 继承自 Lyren
 

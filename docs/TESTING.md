@@ -5217,3 +5217,16 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
   `unknown_tool` 与所有 diagnostic codes；
 - `core.xun_json` 覆盖 `code_values` 与 `missing_tool` 输出；
 - catalog feature 44；无新增 limitation。
+
+
+## 263. 巽为风 catalog 自检（B-697，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- 每个 tool：`fields == required ∪ optional`、`types` 键集合等于 `fields`、
+  `required`/`optional` 不相交；
+- `patch_ops` 名称集合等于 `patch_op_schema` 键集合；
+- 无新增 feature/limitation。

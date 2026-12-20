@@ -567,6 +567,9 @@
 - 巽为风工具错误码索引（B-696）：tool_envelopes.ToolError 增加
   code_values（missing_tool、unknown_tool + 全部 diagnostic codes）；
   feature 增 tool_error_codes；`core.xun_json` 覆盖 code_values 输出。
+- 巽为风 catalog 自检（B-697）：`core.xun_json` 校验工具 fields ==
+  required∪optional、types 键 == fields、required/optional 不重叠、
+  patch_ops 名称集合 == patch_op_schema 键；无运行时变化。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

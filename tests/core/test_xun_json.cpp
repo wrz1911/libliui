@@ -334,6 +334,50 @@ int main() {
                "scene_schema/tool_envelopes match actual shapes")) {
         return 1;
     }
+    const auto &tools_array =
+        std::get<JsonArray>(catalog_object.at("tools").data);
+    for (const JsonValue &tool_value : tools_array) {
+        const auto &tool = std::get<JsonObject>(tool_value.data);
+        const auto required = string_set(tool.at("required"));
+        const auto optional = string_set(tool.at("optional"));
+        const auto fields = string_set(tool.at("fields"));
+        const auto &types = std::get<JsonObject>(tool.at("types").data);
+        std::set<std::string> type_fields;
+        for (const auto &[field, type] : types) {
+            (void)type;
+            type_fields.insert(field);
+        }
+        std::set<std::string> union_fields = required;
+        union_fields.insert(optional.begin(), optional.end());
+        bool disjoint = true;
+        for (const std::string &field : required) {
+            if (optional.find(field) != optional.end()) {
+                disjoint = false;
+            }
+        }
+        if (!check(disjoint && union_fields == fields &&
+                       type_fields == fields,
+                   "tool schema fields/required/optional/types agree")) {
+            return 1;
+        }
+    }
+    const auto &patch_ops =
+        std::get<JsonArray>(catalog_object.at("patch_ops").data);
+    const auto &patch_schema =
+        std::get<JsonObject>(catalog_object.at("patch_op_schema").data);
+    std::set<std::string> patch_names;
+    for (const JsonValue &op : patch_ops) {
+        patch_names.insert(std::get<std::string>(op.data));
+    }
+    std::set<std::string> schema_names;
+    for (const auto &[name, schema] : patch_schema) {
+        (void)schema;
+        schema_names.insert(name);
+    }
+    if (!check(patch_names == schema_names,
+               "patch_ops and patch_op_schema agree")) {
+        return 1;
+    }
     const std::string solve_request =
         R"({"tool":"xun.solve","scene":)" + scene_json +
         R"(,"viewport":)" + viewport_json + "}";
