@@ -141,9 +141,11 @@ namespace libliui::gfx {
             vkGetPhysicalDeviceQueueFamilyProperties(
                 ctx_.physical, &family_count, families.data());
         }
-        if (timestamp_period_ > 0.0f &&
+        timestamp_supported_ =
+            timestamp_period_ > 0.0f &&
             ctx_.queue_family < families.size() &&
-            families[ctx_.queue_family].timestampValidBits != 0) {
+            families[ctx_.queue_family].timestampValidBits != 0;
+        if (timestamp_supported_) {
             VkQueryPoolCreateInfo query_info{
                 .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
                 .queryType = VK_QUERY_TYPE_TIMESTAMP,
@@ -406,7 +408,9 @@ namespace libliui::gfx {
             stencil_query_pool_ = VK_NULL_HANDLE;
         }
         timestamp_period_ = 0.0f;
+        timestamp_supported_ = false;
         last_stencil_gpu_ms_.reset();
+        last_draw_gpu_ms_.reset();
         vkDestroyCommandPool(dev, pool_, nullptr);
     }
 
@@ -1848,6 +1852,9 @@ namespace libliui::gfx {
 
     void Renderer::release_slot(const Target::Slot &s) {
         VkDevice dev = ctx_.device;
+        if (s.query_pool != VK_NULL_HANDLE) {
+            vkDestroyQueryPool(dev, s.query_pool, nullptr);
+        }
         vkFreeCommandBuffers(dev, pool_, 1, &s.cmd);
         vkDestroyFence(dev, s.fence, nullptr);
         vkDestroySemaphore(dev, s.acquired, nullptr);
@@ -2254,12 +2261,41 @@ namespace libliui::gfx {
         auto &s = t.slots[slot_index];
         t.slot ^= 1;
         check(vkWaitForFences(dev, 1, &s.fence, VK_TRUE, UINT64_MAX));
+        if (s.query_pending) {
+            if (s.query_pool != VK_NULL_HANDLE &&
+                timestamp_period_ > 0.0f) {
+                std::uint64_t stamps[2]{};
+                if (vkGetQueryPoolResults(
+                        dev, s.query_pool, 0, 2, sizeof(stamps), stamps,
+                        sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT) ==
+                        VK_SUCCESS &&
+                    stamps[1] >= stamps[0]) {
+                    last_draw_gpu_ms_ =
+                        static_cast<double>(stamps[1] - stamps[0]) *
+                        static_cast<double>(timestamp_period_) / 1000000.0;
+                }
+            }
+            s.query_pending = false;
+        }
         s.serial = 0;
         poll_completed();
         if (!flush_stencil_masks()) {
             throw std::runtime_error(
                 "renderer: stencil mask flush failed");
         }
+        if (gpu_timing_enabled_ && timestamp_supported_ &&
+            s.query_pool == VK_NULL_HANDLE) {
+            VkQueryPoolCreateInfo query_info{
+                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .queryType = VK_QUERY_TYPE_TIMESTAMP,
+                .queryCount = 2};
+            if (vkCreateQueryPool(dev, &query_info, nullptr,
+                                  &s.query_pool) != VK_SUCCESS) {
+                s.query_pool = VK_NULL_HANDLE;
+            }
+        }
+        const bool measure_draw =
+            gpu_timing_enabled_ && s.query_pool != VK_NULL_HANDLE;
 
         uint32_t index = 0;
         for (int attempt = 0;; ++attempt) {
@@ -2309,6 +2345,11 @@ namespace libliui::gfx {
         vkResetCommandBuffer(cmd, 0);
         VkCommandBufferBeginInfo bi{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
         vkBeginCommandBuffer(cmd, &bi);
+        if (measure_draw) {
+            vkCmdResetQueryPool(cmd, s.query_pool, 0, 2);
+            vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                                s.query_pool, 0);
+        }
         bool uploaded = !copies_.empty();
         if (linear_frame != no_linear_frame) {
             Texture &frame = textures_[linear_frame];
@@ -2353,6 +2394,10 @@ namespace libliui::gfx {
             image_barrier(cmd, t.images[index], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                           VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, 0);
         }
+        if (measure_draw) {
+            vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                                s.query_pool, 1);
+        }
         vkEndCommandBuffer(cmd);
 
         VkSemaphoreSubmitInfo wait{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = s.acquired, .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT};
@@ -2367,6 +2412,7 @@ namespace libliui::gfx {
                          .pSignalSemaphoreInfos = &signal};
         check(vkQueueSubmit2(ctx_.queue, 1, &si, s.fence));
         s.serial = ++submitted_;
+        s.query_pending = measure_draw;
         if (uploaded) {
             // The staging chunks now belong to this submission; recycle moderately sized chunks once the GPU finishes.
             if (submitted_ == completed_) {

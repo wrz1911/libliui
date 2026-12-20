@@ -19,6 +19,7 @@
 #include "libliui/core/canvas.hpp"
 #include "libliui/core/path.hpp"
 #include "libliui/core/window.hpp"
+#include "internal.hpp"
 
 namespace {
 
@@ -114,7 +115,10 @@ int main(int argc, char **argv) {
     }
 
     std::optional<libliui::core::Window> window;
+    libliui::gfx::Renderer *renderer = nullptr;
     std::vector<double> record_ms;
+    std::vector<double> gpu_ms;
+    std::vector<double> gpu_stencil_ms;
     std::vector<double> frame_interval_ms;
     constexpr std::size_t warmup_frames = 5;
     const std::size_t total_frames =
@@ -127,6 +131,17 @@ int main(int argc, char **argv) {
     callbacks.frame = [&](libliui::core::Canvas &canvas) {
         if (failed || frame_index >= total_frames) {
             return;
+        }
+        if (renderer != nullptr &&
+            frame_index >= warmup_frames + 3) {
+            if (const auto gpu = renderer->last_draw_gpu_ms();
+                gpu.has_value()) {
+                gpu_ms.push_back(*gpu);
+            }
+            if (const auto stencil = renderer->last_stencil_gpu_ms();
+                stencil.has_value()) {
+                gpu_stencil_ms.push_back(*stencil);
+            }
         }
         const Clock::time_point start = Clock::now();
         if (previous_start && frame_index >= warmup_frames) {
@@ -181,6 +196,12 @@ int main(int argc, char **argv) {
         return 1;
     }
     window.emplace(std::move(*created));
+    if (window && window->native_handle() != nullptr &&
+        window->native_handle()->app != nullptr &&
+        window->native_handle()->app->wayland) {
+        renderer = &window->native_handle()->app->wayland->renderer;
+        renderer->set_gpu_timing_enabled(true);
+    }
 
     std::jthread watchdog([&](std::stop_token stop) {
         const auto deadline = Clock::now() + std::chrono::seconds(60);
@@ -212,5 +233,14 @@ int main(int argc, char **argv) {
         std::string(mode).c_str(), path_count, frame_count, warmup_frames,
         percentile(record_ms, 0.5), percentile(record_ms, 0.95),
         percentile(frame_interval_ms, 0.5));
+    if (!gpu_ms.empty()) {
+        std::printf(
+            "window canvas gpu: mode=%-8s paths=%-3d draw_samples=%zu "
+            "draw_gpu_median_ms=%.4f stencil_samples=%zu "
+            "stencil_gpu_median_ms=%.4f\n",
+            std::string(mode).c_str(), path_count, gpu_ms.size(),
+            percentile(gpu_ms, 0.5), gpu_stencil_ms.size(),
+            percentile(gpu_stencil_ms, 0.5));
+    }
     return 0;
 }

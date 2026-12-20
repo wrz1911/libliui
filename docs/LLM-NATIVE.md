@@ -268,9 +268,11 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   直接比较；帧间隔约 9.6–11.2ms（原约 23.2ms，仍只是调度观察）。掩码仍
   不是异步生成；B-643 增加默认关闭的 Vulkan timestamp query：512 条新掩码
   GPU 中位约 0.222ms，CPU（含展平、资源、提交/等待）约 0.993ms；它只测
-  掩码 batch，不是完整帧或 present timing。逐帧 `capture_next` 读回在本机
-  约 323ms/帧（0 条路径也
-  如此），不能作为成本指标，已排除；
+  掩码 batch，不是完整帧或 present timing。B-644 又给窗口主 draw 加
+  per-slot timestamp：`new` 64 条路径的 mask batch GPU 约 1.80–1.98ms、
+  主 draw GPU 约 2.02–2.25ms（两次提交，分项不是单次完整帧）；present
+  timing 仍缺。逐帧 `capture_next` 读回在本机约 323ms/帧（0 条路径也如此），
+  不能作为成本指标，已排除；
 - `World::snapshot` 的 children 全表扫描已改为每次线性构建 parent 映射；
   公开 `snapshot_json` 已复用 `snapshot_dump` 缓存（B-631）：未变化时
   1025/2049 节点重复快照约 0.004/0.007 ms；每次失效重建约 4.05/8.06 ms，

@@ -48,7 +48,10 @@ target_compile_options(libliui_agency_replay_bench PRIVATE
 
 add_executable(libliui_window_canvas_bench window_canvas_bench.cpp)
 target_link_libraries(libliui_window_canvas_bench PRIVATE
-    libliui_core Threads::Threads)
+    libliui_core libliui_core_internal Threads::Threads)
+target_include_directories(libliui_window_canvas_bench PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
 target_compile_options(libliui_window_canvas_bench PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers

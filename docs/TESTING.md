@@ -4448,3 +4448,19 @@ bash scripts/bench-canvas.sh 4
   0.067/0.102/0.222/0.684ms，CPU 约 0.290/0.386/0.993/3.186ms/iter；
   两者口径不同，GPU 列不含展平、资源创建、提交/等待或窗口呈现；
 - 该测量只覆盖掩码 batch，不是完整帧 GPU 成本，也不是 present timing。
+
+
+## 211. 真实窗口主 draw 与掩码 GPU 分项（B-644，2026-12-20）
+
+```sh
+bash scripts/bench-window-canvas.sh
+```
+
+- `window_canvas_bench` 通过内部 renderer 的 `last_draw_gpu_ms()` /
+  `last_stencil_gpu_ms()` 收集预热后的 27 个样本（读回滞后旧帧）；
+- 每个窗口 slot 的 query pool 在 `draw()` 主命令缓冲写 TOP/BOTTOM 时间戳，
+  槽位下次复用并等待旧 fence 后读取；`query_pending` 防止重读；
+- 本机 Release `bench-local`、64 条路径、30 帧：new 模式掩码 batch GPU 约
+  1.80–1.98ms、主 draw GPU 约 2.02–2.25ms；reuse 主 draw 约 1.87ms；
+- 这是两次 queue submission 的分项，不是单次完整帧 GPU；present timing、
+  合成器呈现完成与 `capture_next` 仍不在口径内。

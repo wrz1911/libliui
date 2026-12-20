@@ -110,6 +110,8 @@ namespace libliui::gfx {
             VkCommandBuffer cmd = VK_NULL_HANDLE;
             VkFence fence = VK_NULL_HANDLE;
             VkSemaphore acquired = VK_NULL_HANDLE;
+            VkQueryPool query_pool = VK_NULL_HANDLE;
+            bool query_pending = false;
             VkBuffer prims = VK_NULL_HANDLE;
             VkDeviceMemory prims_mem = VK_NULL_HANDLE;
             void *prims_map = nullptr;
@@ -230,6 +232,9 @@ namespace libliui::gfx {
         }
         std::optional<double> last_stencil_gpu_ms() const {
             return last_stencil_gpu_ms_;
+        }
+        std::optional<double> last_draw_gpu_ms() const {
+            return last_draw_gpu_ms_;
         }
         // Destroys a material after the jobs that reference it have executed.
         void defer_destroy_material(MaterialId material);
@@ -479,8 +484,10 @@ namespace libliui::gfx {
         VkPipeline path_cover_ = VK_NULL_HANDLE;
         VkQueryPool stencil_query_pool_ = VK_NULL_HANDLE;
         float timestamp_period_ = 0.0f;
+        bool timestamp_supported_ = false;
         bool gpu_timing_enabled_ = false;
         std::optional<double> last_stencil_gpu_ms_;
+        std::optional<double> last_draw_gpu_ms_;
         uint64_t texture_version_ = 0;
         std::vector<Copy> copies_;
         std::vector<RenderJob> jobs_;

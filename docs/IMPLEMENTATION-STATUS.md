@@ -48,6 +48,11 @@
   TOP/BOTTOM 时间戳，等待后读取设备时间。`canvas_stencil_bench` 对
   128/256/512/1024 路径测得 GPU 中位约 0.067/0.102/0.222/0.684ms
   （scale=4）；只覆盖掩码 batch，不是完整帧或 present timing。
+- 真实窗口 GPU 分项（B-644）：每窗口 slot 可选 query pool，主 draw 命令
+  缓冲写 TOP/BOTTOM，槽位复用时读取 `last_draw_gpu_ms()`；
+  `window_canvas_bench` 分开输出 mask batch 和主 draw。new 64 条路径：
+  mask 约 1.80–1.98ms、主 draw 约 2.02–2.25ms（两次提交，非单次完整帧）；
+  reuse 主 draw 约 1.87ms；present timing 未测。
 - 真实窗口静态资源基准（B-635）：新增
   `tests/benchmark/window_resource_bench.cpp` 与
   `scripts/bench-window-resources.sh`；8 面板、92x64 Image：Gradient

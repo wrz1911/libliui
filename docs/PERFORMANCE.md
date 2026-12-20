@@ -318,6 +318,27 @@ CPU 列包含几何展平、临时资源创建、提交/等待和输出纹理创
 timing。所有路径仍都是同步完成；这个测量只补齐“掩码 GPU 时间”口径，不等于
 完整帧 GPU 成本或 present timing。
 
+## 真实窗口主 draw 与掩码的 GPU 时间（B-644）
+
+`Renderer` 的每个窗口 slot 现在可选创建自己的 timestamp query pool，
+`draw()` 在主命令缓冲写 `TOP_OF_PIPE`/`BOTTOM_OF_PIPE` 两个时间戳，槽位下次
+复用并等待旧 fence 后读取为 `last_draw_gpu_ms()`。`window_canvas_bench`
+通过内部 renderer 读取 `last_draw_gpu_ms()` 与 `last_stencil_gpu_ms()`，把
+主 draw 和掩码 batch 分开报告（采集滞后旧帧，脚本只取预热后的 27 个样本）。
+
+Release `bench-local`、绑定 CPU 2、64 条路径、960x600、30 帧：
+
+```text
+mode   draw_gpu_median_ms   stencil_gpu_median_ms
+reuse          1.8730                0（无新掩码）
+new            2.0872                1.8635     （另两次 draw/stencil：2.2522/1.9835、2.0168/1.8045）
+```
+
+主 draw 与掩码 batch 是两次 queue submission，这里给出分项而不是单次
+“完整帧 GPU”时间；new 模式可把两项约 3.9–4.2ms 当作该场景的 GPU 组成
+参考，但不能把它当成一次测量。`vkQueuePresentKHR` 的呈现完成、合成器
+present timing 和 `capture_next` 读回仍不在口径内。
+
 ## LAP observe 的 JSON 快照（B-608）
 
 `tests/benchmark/agency_observe_bench.cpp` 用公开 C ABI 创建一个 headless
