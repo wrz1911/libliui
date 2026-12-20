@@ -136,12 +136,13 @@ int main() {
     }
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
-                   listed.kinds.size() == 6 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 20 &&
-                   listed.features.size() == 23 &&
+                   listed.kinds.size() == 7 && listed.roles.size() == 7 &&
+                   listed.diagnostics.size() == 21 &&
+                   listed.features.size() == 24 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
+                   listed.scroll_axes.size() == 2 &&
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
@@ -725,6 +726,93 @@ int main() {
                    clipped_plan->root.children[0].text->truncated &&
                    clipped_plan->root.children[0].text_display.empty(),
                "max_lines without ellipsis clips content")) {
+        return 1;
+    }
+
+    Scene scroll_scene;
+    scroll_scene.root.id = "scroll-root";
+    scroll_scene.root.kind = Kind::scroll;
+    scroll_scene.root.layout.width = SizeSpec::fixed(Length::px(120.0f));
+    scroll_scene.root.layout.height = SizeSpec::fixed(Length::px(80.0f));
+    scroll_scene.root.layout.scroll_axis = ScrollAxis::vertical;
+    scroll_scene.root.layout.scroll_y = 20.0f;
+    scroll_scene.root.layout.gap = Length::px(10.0f);
+    Node scroll_a;
+    scroll_a.id = "scroll-a";
+    scroll_a.kind = Kind::text;
+    scroll_a.role = Role::body;
+    scroll_a.layout.width = SizeSpec::fill();
+    scroll_a.layout.height = SizeSpec::fixed(Length::px(50.0f));
+    scroll_a.text = "top";
+    Node scroll_b = scroll_a;
+    scroll_b.id = "scroll-b";
+    scroll_b.text = "bottom";
+    scroll_scene.root.children = {scroll_a, scroll_b};
+    const auto scroll_plan =
+        engine->solve(*theme, scroll_scene, Viewport{120.0f, 80.0f});
+    if (!check(scroll_plan.has_value() &&
+                   scroll_plan->root.clip &&
+                   near(scroll_plan->root.scroll_y, 20.0f) &&
+                   near(scroll_plan->root.scroll_extent_height, 110.0f) &&
+                   scroll_plan->root.children.size() == 2 &&
+                   near(scroll_plan->root.children[0].box.y, -20.0f) &&
+                   near(scroll_plan->root.children[1].box.y, 40.0f),
+               "vertical scroll offsets children and reports extent")) {
+        return 1;
+    }
+    scroll_scene.root.layout.scroll_y = 100.0f;
+    const auto clamped_scroll =
+        engine->solve(*theme, scroll_scene, Viewport{120.0f, 80.0f});
+    if (!check(clamped_scroll.has_value() &&
+                   near(clamped_scroll->root.scroll_y, 30.0f) &&
+                   has_code(*clamped_scroll,
+                            DiagnosticCode::scroll_clamped),
+               "scroll offset is clamped and diagnosed")) {
+        return 1;
+    }
+
+    Scene horizontal_scene;
+    horizontal_scene.root.id = "horizontal-root";
+    horizontal_scene.root.kind = Kind::scroll;
+    horizontal_scene.root.layout.width = SizeSpec::fixed(Length::px(100.0f));
+    horizontal_scene.root.layout.height = SizeSpec::fixed(Length::px(50.0f));
+    horizontal_scene.root.layout.scroll_axis = ScrollAxis::horizontal;
+    horizontal_scene.root.layout.scroll_x = 20.0f;
+    horizontal_scene.root.layout.gap = Length::px(10.0f);
+    Node horizontal_a;
+    horizontal_a.id = "horizontal-a";
+    horizontal_a.kind = Kind::text;
+    horizontal_a.role = Role::body;
+    horizontal_a.layout.width = SizeSpec::fixed(Length::px(60.0f));
+    horizontal_a.layout.height = SizeSpec::fill();
+    horizontal_a.text = "one";
+    Node horizontal_b = horizontal_a;
+    horizontal_b.id = "horizontal-b";
+    horizontal_b.text = "two";
+    horizontal_scene.root.children = {horizontal_a, horizontal_b};
+    const auto horizontal_plan =
+        engine->solve(*theme, horizontal_scene, Viewport{100.0f, 50.0f});
+    if (!check(horizontal_plan.has_value() &&
+                   horizontal_plan->root.children.size() == 2 &&
+                   near(horizontal_plan->root.scroll_extent_width, 130.0f) &&
+                   near(horizontal_plan->root.children[0].box.x, -20.0f) &&
+                   near(horizontal_plan->root.children[1].box.x, 50.0f),
+               "horizontal scroll offsets children and reports extent")) {
+        return 1;
+    }
+
+    Scene clipped_scroll_scene = scroll_scene;
+    clipped_scroll_scene.root.layout.scroll_y = 20.0f;
+    clipped_scroll_scene.root.layout.padding =
+        Insets::all(Length::px(10.0f));
+    const auto clipped_scroll = engine->solve(
+        *theme, clipped_scroll_scene, Viewport{120.0f, 80.0f});
+    if (!check(clipped_scroll.has_value() &&
+                   hit_test(*clipped_scroll, 20.0f, 5.0f).node ==
+                       "scroll-root" &&
+                   hit_test(*clipped_scroll, 20.0f, 75.0f).node ==
+                       "scroll-root",
+               "scroll hit testing respects the scrollport")) {
         return 1;
     }
 

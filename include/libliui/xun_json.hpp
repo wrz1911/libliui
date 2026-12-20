@@ -106,6 +106,15 @@ inline std::string_view overflow_name(TextOverflow overflow) noexcept {
     return "clip";
 }
 
+inline std::string_view scroll_axis_name(ScrollAxis axis) noexcept {
+    for (const ScrollAxisInfo &info : scroll_axis_infos) {
+        if (info.axis == axis) {
+            return info.name;
+        }
+    }
+    return "vertical";
+}
+
 inline std::string_view state_name(State state) noexcept {
     for (const StateInfo &info : state_infos) {
         if (info.state == state) {
@@ -265,6 +274,17 @@ inline bool overflow_from_name(std::string_view name,
     for (const TextOverflowInfo &info : overflow_infos) {
         if (info.name == name) {
             out = info.overflow;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool scroll_axis_from_name(std::string_view name,
+                                  ScrollAxis &out) noexcept {
+    for (const ScrollAxisInfo &info : scroll_axis_infos) {
+        if (info.name == name) {
+            out = info.axis;
             return true;
         }
     }
@@ -1126,7 +1146,8 @@ inline bool parse_layout(const Value &value, std::string_view path,
     if (!reject_unknown(
             *object,
             {"width", "height", "padding", "gap", "columns", "clip",
-             "align_x", "align_y", "max_lines", "overflow"},
+             "align_x", "align_y", "max_lines", "overflow",
+             "scroll_axis", "scroll_x", "scroll_y"},
             path, error)) {
         return false;
     }
@@ -1217,6 +1238,37 @@ inline bool parse_layout(const Value &value, std::string_view path,
             return fail(error, field_path(path, "overflow"),
                         "unknown text overflow");
         }
+    }
+    if (const Value *axis = member(*object, "scroll_axis")) {
+        std::string name;
+        if (!as_string(*axis, field_path(path, "scroll_axis"), name,
+                       error)) {
+            return false;
+        }
+        if (!scroll_axis_from_name(name, out.scroll_axis)) {
+            return fail(error, field_path(path, "scroll_axis"),
+                        "unknown scroll axis");
+        }
+    }
+    auto read_scroll = [&](std::string_view key, float &target) -> bool {
+        const Value *field = member(*object, key);
+        if (field == nullptr) {
+            return true;
+        }
+        double number = 0.0;
+        if (!as_number(*field, field_path(path, key), number, error)) {
+            return false;
+        }
+        if (!std::isfinite(number)) {
+            return fail(error, field_path(path, key),
+                        "scroll offset must be finite");
+        }
+        target = static_cast<float>(number);
+        return true;
+    };
+    if (!read_scroll("scroll_x", out.scroll_x) ||
+        !read_scroll("scroll_y", out.scroll_y)) {
+        return false;
     }
     return true;
 }
@@ -1515,7 +1567,11 @@ inline Value layout_value(const Layout &layout) {
                         {"max_lines",
                          Value(static_cast<double>(layout.max_lines))},
                         {"overflow",
-                         Value(overflow_name(layout.overflow))}});
+                         Value(overflow_name(layout.overflow))},
+                        {"scroll_axis",
+                         Value(scroll_axis_name(layout.scroll_axis))},
+                        {"scroll_x", Value(layout.scroll_x)},
+                        {"scroll_y", Value(layout.scroll_y)}});
 }
 
 inline Value node_value(const Node &node) {
@@ -1670,6 +1726,12 @@ inline Value solved_node_value(const SolvedNode &node) {
     object.emplace("box", box_value(node.box));
     object.emplace("content", box_value(node.content));
     object.emplace("clip", Value(node.clip));
+    object.emplace("scroll_x", Value(node.scroll_x));
+    object.emplace("scroll_y", Value(node.scroll_y));
+    object.emplace("scroll_extent_width",
+                   Value(node.scroll_extent_width));
+    object.emplace("scroll_extent_height",
+                   Value(node.scroll_extent_height));
     object.emplace("style", resolved_style_value(node.style));
     if (node.text) {
         object.emplace("text", text_block_value(*node.text));
@@ -1741,6 +1803,7 @@ inline Value catalog_value(const Catalog &catalog) {
          {"size_modes", names(catalog.size_modes)},
          {"alignments", names(catalog.alignments)},
          {"overflows", names(catalog.overflows)},
+         {"scroll_axes", names(catalog.scroll_axes)},
          {"states", names(catalog.states)},
          {"colors", strings(catalog.colors)},
          {"text_roles", strings(catalog.text_roles)},
@@ -2136,6 +2199,12 @@ inline Value measurement_value(const Measurement &measurement) {
     if (!measurement.text_display.empty()) {
         object.emplace("text_display", Value(measurement.text_display));
     }
+    object.emplace("scroll_x", Value(measurement.scroll_x));
+    object.emplace("scroll_y", Value(measurement.scroll_y));
+    object.emplace("scroll_extent_width",
+                   Value(measurement.scroll_extent_width));
+    object.emplace("scroll_extent_height",
+                   Value(measurement.scroll_extent_height));
     object.emplace("diagnostics",
                    diagnostics_value(measurement.diagnostics));
     return Value(std::move(object));

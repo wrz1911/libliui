@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -12,6 +13,10 @@ bool check(bool value, const char *message) {
         std::fprintf(stderr, "xun json test: %s\n", message);
     }
     return value;
+}
+
+bool near(float left, float right, float epsilon = 0.01f) {
+    return std::abs(left - right) <= epsilon;
 }
 
 } // namespace
@@ -126,6 +131,29 @@ int main() {
             return 1;
         }
     }
+    const auto scroll_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"scroll","kind":"scroll","layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":50},"scroll_axis":"horizontal","scroll_x":20,"gap":10},"children":[{"id":"a","kind":"text","role":"body","text":"one","layout":{"width":{"mode":"fixed","value":60},"height":{"mode":"fill"}}},{"id":"b","kind":"text","role":"body","text":"two","layout":{"width":{"mode":"fixed","value":60},"height":{"mode":"fill"}}}]}})");
+    if (!check(scroll_scene.has_value() &&
+                   scroll_scene->root.layout.scroll_axis ==
+                       ScrollAxis::horizontal &&
+                   near(scroll_scene->root.layout.scroll_x, 20.0f),
+               "parse scroll layout")) {
+        return 1;
+    }
+    if (scroll_scene) {
+        const auto scroll_plan = engine->solve(
+            *theme, *scroll_scene, Viewport{100.0f, 50.0f});
+        if (!check(scroll_plan.has_value() &&
+                       scroll_plan->root.clip &&
+                       near(scroll_plan->root.scroll_x, 20.0f) &&
+                       near(scroll_plan->root.scroll_extent_width, 130.0f) &&
+                       libliui::xun::json::plan_to_json(*scroll_plan).find(
+                           "\"scroll_extent_width\":130") !=
+                           std::string::npos,
+                   "plan JSON reports scroll viewport")) {
+            return 1;
+        }
+    }
 
     const std::string scene_text =
         libliui::xun::json::scene_to_json(*parsed_json);
@@ -142,7 +170,8 @@ int main() {
                    catalog_text.find("\"states\"") != std::string::npos &&
                    catalog_text.find("\"colors\"") != std::string::npos &&
                    catalog_text.find("\"text_roles\"") != std::string::npos &&
-                   catalog_text.find("\"overflows\"") != std::string::npos,
+                   catalog_text.find("\"overflows\"") != std::string::npos &&
+                   catalog_text.find("\"scroll_axes\"") != std::string::npos,
                "catalog JSON output")) {
         return 1;
     }

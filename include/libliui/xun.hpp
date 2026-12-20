@@ -133,6 +133,11 @@ enum class TextOverflow : std::uint8_t {
     ellipsis,
 };
 
+enum class ScrollAxis : std::uint8_t {
+    vertical,
+    horizontal,
+};
+
 struct SizeSpec {
     SizeMode mode = SizeMode::hug;
     Length value;
@@ -165,6 +170,9 @@ struct Layout {
     Align align_y = Align::start;
     std::size_t max_lines = 0;
     TextOverflow overflow = TextOverflow::clip;
+    ScrollAxis scroll_axis = ScrollAxis::vertical;
+    float scroll_x = 0.0f;
+    float scroll_y = 0.0f;
 };
 
 enum class Kind : std::uint8_t {
@@ -174,6 +182,7 @@ enum class Kind : std::uint8_t {
     custom,
     overlay,
     grid,
+    scroll,
 };
 
 enum class Role : std::uint8_t {
@@ -382,6 +391,7 @@ enum class DiagnosticCode : std::uint8_t {
     grid_columns_invalid,
     fill_not_supported,
     unknown_role,
+    scroll_clamped,
 };
 
 struct Diagnostic {
@@ -400,6 +410,10 @@ struct SolvedNode {
     Box box;
     Box content;
     bool clip = false;
+    float scroll_x = 0.0f;
+    float scroll_y = 0.0f;
+    float scroll_extent_width = 0.0f;
+    float scroll_extent_height = 0.0f;
     std::optional<TextBlock> text;
     std::string text_content;
     std::string text_display;
@@ -441,6 +455,11 @@ struct TextOverflowInfo {
     std::string_view name;
 };
 
+struct ScrollAxisInfo {
+    ScrollAxis axis;
+    std::string_view name;
+};
+
 inline constexpr std::array<std::string_view, 22> color_names{{
     "bg", "surface", "elevated", "border", "text", "text_dim",
     "accent", "danger", "hover", "press", "shadow", "focus_ring",
@@ -476,6 +495,7 @@ struct Catalog {
     std::span<const SizeModeInfo> size_modes;
     std::span<const AlignInfo> alignments;
     std::span<const TextOverflowInfo> overflows;
+    std::span<const ScrollAxisInfo> scroll_axes;
     std::span<const StateInfo> states;
     std::span<const std::string_view> colors;
     std::span<const std::string_view> text_roles;
@@ -495,6 +515,10 @@ struct Measurement {
     Box box;
     std::optional<TextBlock> text;
     std::string text_display;
+    float scroll_x = 0.0f;
+    float scroll_y = 0.0f;
+    float scroll_extent_width = 0.0f;
+    float scroll_extent_height = 0.0f;
     std::vector<Diagnostic> diagnostics;
 };
 
@@ -570,8 +594,17 @@ inline const SolvedNode *hit_test_node(const SolvedNode &node, float x,
         y >= node.box.y + node.box.height) {
         return nullptr;
     }
+    const bool children_visible =
+        !node.clip ||
+        (node.content.width > 0.0f && node.content.height > 0.0f &&
+         x >= node.content.x && y >= node.content.y &&
+         x < node.content.x + node.content.width &&
+         y < node.content.y + node.content.height);
     for (auto child = node.children.rbegin();
          child != node.children.rend(); ++child) {
+        if (!children_visible) {
+            break;
+        }
         if (const SolvedNode *found = hit_test_node(*child, x, y);
             found != nullptr) {
             return found;
@@ -610,13 +643,14 @@ inline const SolvedNode *hit_test_node(const SolvedNode &node, float x,
     return result;
 }
 
-inline constexpr std::array<KindInfo, 6> kind_infos{{
+inline constexpr std::array<KindInfo, 7> kind_infos{{
     {Kind::row, "row"},
     {Kind::column, "column"},
     {Kind::text, "text"},
     {Kind::custom, "custom"},
     {Kind::overlay, "overlay"},
     {Kind::grid, "grid"},
+    {Kind::scroll, "scroll"},
 }};
 
 inline constexpr std::array<RoleInfo, 7> role_infos{{
@@ -657,7 +691,12 @@ inline constexpr std::array<TextOverflowInfo, 2> overflow_infos{{
     {TextOverflow::ellipsis, "ellipsis"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 20> diagnostic_infos{{
+inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
+    {ScrollAxis::vertical, "vertical"},
+    {ScrollAxis::horizontal, "horizontal"},
+}};
+
+inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -689,9 +728,10 @@ inline constexpr std::array<DiagnosticInfo, 20> diagnostic_infos{{
     {DiagnosticCode::fill_not_supported, "fill_not_supported",
      Severity::warning},
     {DiagnosticCode::unknown_role, "unknown_role", Severity::warning},
+    {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 23> feature_infos{{
+inline constexpr std::array<std::string_view, 24> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -715,11 +755,12 @@ inline constexpr std::array<std::string_view, 23> feature_infos{{
     "token_catalog",
     "scene_role_recipes",
     "text_ellipsis",
+    "scroll_viewport",
 }};
 
 inline constexpr std::array<std::string_view, 5> limitation_infos{{
     "no_global_role_registry",
-    "no_scroll_image",
+    "no_image",
     "no_incremental_layout",
     "no_custom_leaf_registry",
     "no_grid_fill_height",
@@ -734,6 +775,7 @@ inline constexpr std::array<std::string_view, 5> limitation_infos{{
         .size_modes = size_mode_infos,
         .alignments = align_infos,
         .overflows = overflow_infos,
+        .scroll_axes = scroll_axis_infos,
         .states = state_infos,
         .colors = color_names,
         .text_roles = text_role_names,
@@ -802,6 +844,10 @@ struct Measure {
     std::optional<TextBlock> text;
     std::string text_display;
     bool text_clip = false;
+    float scroll_x = 0.0f;
+    float scroll_y = 0.0f;
+    float scroll_extent_width = 0.0f;
+    float scroll_extent_height = 0.0f;
     std::vector<Measure> children;
 };
 
@@ -1506,6 +1552,17 @@ inline Measure measure_container(
         width.exact ? FillPolicy::allowed : FillPolicy::unbounded;
     child_env.fill_height =
         height.exact ? FillPolicy::allowed : FillPolicy::unbounded;
+    if (node.kind == Kind::scroll) {
+        const float unbounded =
+            std::numeric_limits<float>::max() / 4.0f;
+        if (node.layout.scroll_axis == ScrollAxis::vertical) {
+            child_env.max_height = unbounded;
+            child_env.fill_height = FillPolicy::unsupported;
+        } else {
+            child_env.max_width = unbounded;
+            child_env.fill_width = FillPolicy::unsupported;
+        }
+    }
 
     const std::size_t count = node.children.size();
     std::vector<Measure> children(count);
@@ -1726,6 +1783,47 @@ inline Measure measure_container(
                                content_max_height,
                                "grid rows exceed available height",
                                diagnostics);
+    } else if (node.kind == Kind::scroll) {
+        const bool vertical =
+            node.layout.scroll_axis == ScrollAxis::vertical;
+        const float required_width =
+            vertical ? max_child_width(measured)
+                     : sum_child_widths(measured, measured.gap);
+        const float required_height =
+            vertical ? sum_child_heights(measured, measured.gap)
+                     : max_child_height(measured);
+        if (!width.exact) {
+            measured.width = required_width + pad_x;
+        }
+        if (!height.exact) {
+            measured.height = required_height + pad_y;
+        }
+        const float viewport_width =
+            std::max(0.0f, measured.width - pad_x);
+        const float viewport_height =
+            std::max(0.0f, measured.height - pad_y);
+        measured.scroll_extent_width =
+            std::max(required_width, viewport_width);
+        measured.scroll_extent_height =
+            std::max(required_height, viewport_height);
+        const float max_scroll_x = std::max(
+            0.0f, measured.scroll_extent_width - viewport_width);
+        const float max_scroll_y = std::max(
+            0.0f, measured.scroll_extent_height - viewport_height);
+        const auto clamp_axis = [&](float requested, float maximum,
+                                    float &out) {
+            const bool valid = std::isfinite(requested);
+            if (!valid || requested < 0.0f || requested > maximum) {
+                add_diagnostic(
+                    diagnostics, Severity::warning,
+                    DiagnosticCode::scroll_clamped, node,
+                    "scroll offset clamped to content range",
+                    valid ? requested : 0.0f, maximum);
+            }
+            out = std::clamp(valid ? requested : 0.0f, 0.0f, maximum);
+        };
+        clamp_axis(node.layout.scroll_x, max_scroll_x, measured.scroll_x);
+        clamp_axis(node.layout.scroll_y, max_scroll_y, measured.scroll_y);
     } else {
         const float required_width = max_child_width(measured);
         if (!width.exact) {
@@ -1782,7 +1880,12 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.kind = node.kind;
     out.leaf = node.leaf;
     out.box = box;
-    out.clip = node.layout.clip || measured.text_clip;
+    out.clip = node.layout.clip || measured.text_clip ||
+               node.kind == Kind::scroll;
+    out.scroll_x = measured.scroll_x;
+    out.scroll_y = measured.scroll_y;
+    out.scroll_extent_width = measured.scroll_extent_width;
+    out.scroll_extent_height = measured.scroll_extent_height;
     out.style = measured.style;
     out.text = measured.text;
     out.text_content = node.text;
@@ -1862,6 +1965,18 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
                 cell_y += row_height + measured.gap;
             }
             child_box = Box{cell_x, cell_y, child.width, child.height};
+        } else if (node.kind == Kind::scroll) {
+            if (node.layout.scroll_axis == ScrollAxis::vertical) {
+                child_box = Box{out.content.x - out.scroll_x,
+                                cursor_y - out.scroll_y, child.width,
+                                child.height};
+                cursor_y += child.height + measured.gap;
+            } else {
+                child_box = Box{cursor_x - out.scroll_x,
+                                out.content.y - out.scroll_y, child.width,
+                                child.height};
+                cursor_x += child.width + measured.gap;
+            }
         } else {
             child_box = Box{out.content.x, cursor_y, child.width,
                             child.height};
@@ -2430,6 +2545,10 @@ public:
             .box = plan->root.box,
             .text = plan->root.text,
             .text_display = plan->root.text_display,
+            .scroll_x = plan->root.scroll_x,
+            .scroll_y = plan->root.scroll_y,
+            .scroll_extent_width = plan->root.scroll_extent_width,
+            .scroll_extent_height = plan->root.scroll_extent_height,
             .diagnostics = std::move(plan->diagnostics),
         };
     }

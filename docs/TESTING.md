@@ -4864,3 +4864,20 @@ ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
   `truncated` 可查；
 - `core.xun` 覆盖两种模式，`core.xun_draw` 覆盖绘制结果，`core.xun_json`
   覆盖 JSON 输入/输出；catalog 增 `text_ellipsis`、移除 `no_ellipsis`。
+
+
+## 237. 巽为风滚动视口（B-671，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test \
+  libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
+```
+
+- 新增 `Kind::scroll`、`ScrollAxis`、`scroll_x`/`scroll_y`；
+- 垂直/水平滚动轴按无界测量子项，Plan 输出 scroll extent 与 clamp 后的
+  偏移；越界产生 `scroll_clamped` warning；
+- 绘制与 `hit_test` 都在内容区 clip 内；`core.xun` 覆盖垂直/水平、
+  clamp、padding 裁剪；`core.xun_draw` 覆盖绘制；`core.xun_json` 覆盖
+  JSON 解析与 Plan 输出；
+- catalog kinds 7、diagnostics 21、features 24、limitations 5。

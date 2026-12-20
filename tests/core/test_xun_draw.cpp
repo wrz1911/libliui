@@ -135,6 +135,29 @@ int main() {
         return 1;
     }
 
+    Scene scroll_scene;
+    scroll_scene.root.id = "scroll-draw";
+    scroll_scene.root.kind = Kind::scroll;
+    scroll_scene.root.layout.width = SizeSpec::fixed(Length::px(100.0f));
+    scroll_scene.root.layout.height = SizeSpec::fixed(Length::px(50.0f));
+    scroll_scene.root.layout.scroll_y = 10.0f;
+    Node scroll_item;
+    scroll_item.id = "scroll-item";
+    scroll_item.kind = Kind::text;
+    scroll_item.role = Role::body;
+    scroll_item.layout.width = SizeSpec::fill();
+    scroll_item.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    scroll_item.text = "scroll";
+    scroll_scene.root.children = {scroll_item, scroll_item};
+    scroll_scene.root.children[1].id = "scroll-item-2";
+    const auto scroll_plan =
+        engine->solve(*theme, scroll_scene, Viewport{100.0f, 50.0f});
+    if (!check(scroll_plan.has_value() &&
+                   draw_plan(&canvas, *scroll_plan).has_value(),
+               "draw_plan clips a scroll viewport")) {
+        return 1;
+    }
+
     std::printf("xun draw adapter test passed\n");
     return 0;
 }

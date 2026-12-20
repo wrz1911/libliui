@@ -717,6 +717,10 @@ xun.catalog
   Fixed/Fill 时等分单元格，宽度 Hug 时按列内子节点最大宽度；子节点宽度
   Fill 可占满单元格；子节点高度 Fill 暂不支持（`fill_not_supported`），
   高度 Hug/Fixed 可正常求值；
+- `Kind::scroll`：`scroll_axis` 为 vertical/horizontal 的视口；滚动轴子节点
+  按无界约束测量，`scroll_x`/`scroll_y` 显式偏移并按内容范围 clamp；Plan
+  输出 `scroll_extent_width/height` 与 clamp 后的偏移，绘制和 hit-test 都在
+  内容区 clip 内；
 - 显式 `State`（hover/pressed/focused/selected/disabled/loading/invalid）与
   `StateStyle`：节点只接受调用方给的单一状态；状态覆盖在 role→node.style
   之后按其对应字段合并，无 `:hover`、绑定或全局状态注册表；
@@ -740,7 +744,7 @@ xun.catalog
 - `core.xun` headless 测试。
 
 **尚未实现**：全局 role registry、
-scroll/image 节点、grid 高度 Fill/行拉伸、增量布局。
+image 节点、grid 高度 Fill/行拉伸、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 
 ## 15.2 验收记录（B-669，2026-12-21）
@@ -778,7 +782,7 @@ ctest --test-dir build -R \
 - 真实 UI：draw_plan 与 custom leaf 回调，真实窗口示例通过。
 
 仍然明确的未覆盖面（catalog limitations）：`no_global_role_registry`、
-`no_scroll_image`、`no_incremental_layout`、
+`no_image`、`no_incremental_layout`、
 `no_custom_leaf_registry`、`no_grid_fill_height`。这些不是当前 LLM 求解
 闭环的阻塞项，后续可在同一纯值边界上继续补。
 

@@ -435,6 +435,17 @@
   可见行数 ellipsize <https://docs.gtk.org/Pango/method.Layout.set_height.html>。
   对应本项目：不把截断和省略号做成两次独立布局，避免行盒、命中和绘制
   不一致。
+- 巽为风滚动视口（B-671）：新增 Kind::scroll、ScrollAxis
+  vertical/horizontal、scroll_x/scroll_y；滚动轴无界测量、交叉轴保留有界，
+  偏移按 scroll_extent_* clamp 并产生 scroll_clamped warning；Plan/JSON
+  输出偏移与 extents，draw_plan 与 hit_test 在内容区 clip 内。catalog
+  kinds 7、diagnostics 21、features 24、limitations 5（no_scroll_image 改
+  no_image）。
+  调研：CSS Overflow 3 的 scrollable overflow/scrollport 以 padding box 为
+  视口 <https://www.w3.org/TR/css-overflow-3/>；Flutter SingleChildScrollView
+  在滚动轴给子项无界约束
+  <https://api.flutter.dev/flutter/widgets/SingleChildScrollView-class.html>。
+  对应本项目：viewport 只裁剪内容区，滚动轴不因视口高度/宽度提前截断子项。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
