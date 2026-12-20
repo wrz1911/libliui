@@ -1874,6 +1874,71 @@ inline Value patch_ops_value() {
     return Value(std::move(ops));
 }
 
+inline Value patch_op_schema_value() {
+    auto list = [](std::initializer_list<std::string_view> names) {
+        Array array;
+        for (std::string_view name : names) {
+            array.push_back(Value(name));
+        }
+        return Value(std::move(array));
+    };
+    auto type_map = [](std::initializer_list<
+                       std::pair<std::string_view, std::string_view>>
+                           entries) {
+        Object object;
+        for (const auto &[field, type] : entries) {
+            object.emplace(std::string(field), Value(type));
+        }
+        return Value(std::move(object));
+    };
+    Object schema;
+    auto add = [&](std::string_view op,
+                   std::initializer_list<std::string_view> required,
+                   std::initializer_list<
+                       std::pair<std::string_view, std::string_view>>
+                       types) {
+        Object entry;
+        entry.emplace("required", list(required));
+        entry.emplace("types", type_map(types));
+        schema.emplace(std::string(op), Value(std::move(entry)));
+    };
+    add("set_text", {"op", "id", "text"},
+        {{"op", "string"}, {"id", "string"}, {"text", "string"}});
+    add("set_role", {"op", "id", "role"},
+        {{"op", "string"}, {"id", "string"}, {"role", "string"}});
+    add("set_role_name", {"op", "id", "role_name"},
+        {{"op", "string"}, {"id", "string"},
+         {"role_name", "string"}});
+    add("set_size", {"op", "id", "width", "height"},
+        {{"op", "string"}, {"id", "string"}, {"width", "object"},
+         {"height", "object"}});
+    add("set_padding", {"op", "id", "padding"},
+        {{"op", "string"}, {"id", "string"},
+         {"padding", "object|number"}});
+    add("set_gap", {"op", "id", "gap"},
+        {{"op", "string"}, {"id", "string"},
+         {"gap", "number|object"}});
+    add("set_style", {"op", "id", "style"},
+        {{"op", "string"}, {"id", "string"}, {"style", "object"}});
+    add("set_layout", {"op", "id", "layout"},
+        {{"op", "string"}, {"id", "string"}, {"layout", "object"}});
+    add("set_state_style", {"op", "id", "state_style"},
+        {{"op", "string"}, {"id", "string"},
+         {"state_style", "object"}});
+    add("set_leaf", {"op", "id", "leaf"},
+        {{"op", "string"}, {"id", "string"}, {"leaf", "string"}});
+    add("set_state", {"op", "id", "state"},
+        {{"op", "string"}, {"id", "string"}, {"state", "string"}});
+    add("insert_child", {"op", "parent", "index", "node"},
+        {{"op", "string"}, {"parent", "string"}, {"index", "integer"},
+         {"node", "object"}});
+    add("remove_node", {"op", "id"},
+        {{"op", "string"}, {"id", "string"}});
+    add("set_roles", {"op", "roles"},
+        {{"op", "string"}, {"roles", "array"}});
+    return Value(std::move(schema));
+}
+
 inline Value catalog_value(const Catalog &catalog,
                            const Tokens *tokens = nullptr) {
     auto names = [](const auto &infos) {
@@ -1921,7 +1986,8 @@ inline Value catalog_value(const Catalog &catalog,
          {"features", Value(std::move(features))},
          {"limitations", Value(std::move(limitations))},
          {"tools", tool_catalog_value()},
-         {"patch_ops", patch_ops_value()}};
+         {"patch_ops", patch_ops_value()},
+         {"patch_op_schema", patch_op_schema_value()}};
     if (tokens != nullptr) {
         object.emplace(
             "space_values",

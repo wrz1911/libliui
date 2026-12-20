@@ -35,7 +35,8 @@
   grid 行高 Fill 到宽度 Hug，B-678 补精确文本字节命中，B-679 补文本
   caret/selection，B-680 补 catalog token 数值，B-681 完成收尾回归；
   B-682 补工具自描述与严格参数，B-683 补诊断 repair suggestions 和
-  patch_ops 目录，B-684 补工具 required/optional/types；真实窗口示例
+  patch_ops 目录，B-684 补工具 required/optional/types，B-685 补
+  patch_op_schema；真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry、image，以及高度 Hug 的 grid 行高 Fill。不改变
   现有 ABI/World/LAP。

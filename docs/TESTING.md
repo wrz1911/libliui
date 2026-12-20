@@ -5060,3 +5060,16 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - 10 个工具的必填/可选字段与 JSON 类型均有静态描述；
 - `core.xun_json` 覆盖 required/types 与 min_contrast:number 输出；
 - catalog feature 35；无新增 limitation。
+
+
+## 251. 巽为风 patch op schema（B-685，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- catalog 新增 `patch_op_schema`，14 个 patch op 均列 required/types；
+- `patch_ops` 名称表保留，二者并存；
+- `core.xun_json` 覆盖 `patch_op_schema` 与 `insert_child` 输出；
+- catalog feature 36；无新增 limitation。

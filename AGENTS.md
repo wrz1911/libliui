@@ -523,6 +523,10 @@
 - 巽为风工具 schema（B-684）：catalog tools 每个工具增加 required/
   optional/types（保留 fields 并集）；覆盖 10 个工具；feature 增
   tool_schema；`core.xun_json` 覆盖 required/types/min_contrast:number。
+- 巽为风 patch op schema（B-685）：catalog 增加 patch_op_schema，14 个 op
+  各有 required/types（含 set_size/set_padding/set_gap/set_roles/
+  insert_child）；feature 增 patch_op_schema；`core.xun_json` 覆盖
+  patch_op_schema 与 insert_child 输出。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

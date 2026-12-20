@@ -745,6 +745,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-682 | 巽为风工具自描述：catalog JSON 增加 tools 名/摘要/字段；按工具收紧 allowed fields（inspect 拒绝 min_contrast，validate 拒绝 id）；测试覆盖 tools 与 foreign parameter | LLM 需要从一次 catalog 调用知道自己能调什么、每个工具收哪些字段；共享宽松字段会让错误请求静默成功，难以修复；只改 JSON 分发，不增加协议或运行时 |
 | B-683 | 巽为风诊断修复建议：Diagnostic 增加 suggestions，按 code 填入可执行动作；JSON 输出建议；catalog 增加 patch_ops 清单 | “错误可修复”不能只给 code/message；把建议和 patch op 列表放进同一次查询，模型才能根据失败原因直接改 JSON；不引入自动修复或运行时 |
 | B-684 | 巽为风工具 schema：tools 每个条目增加 required/optional/types，保留 fields 并集；覆盖 10 个工具及类型 | 只列字段名不能告诉模型哪些必填、哪些可选、字段是什么 JSON 类型；在静态 catalog JSON 中补 schema，不引入运行时反射或代码生成；不改变分发语义 |
+| B-685 | 巽为风 patch op schema：catalog 增加 patch_op_schema（14 个 op 的 required/types），与 patch_ops 名称表并存 | 工具调用知道参数 schema 后，patch op 仍有同样的字段/类型盲区；把 op 结构也放进 catalog，模型可从失败建议直接构造合法 op；不引入校验器第二真源，仍由 parse_patch_ops 严格校验 |
 
 ## 3. 继承自 Lyren
 

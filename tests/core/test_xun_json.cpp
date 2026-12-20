@@ -214,6 +214,10 @@ int main() {
                    catalog_response.find("\"types\"") !=
                        std::string::npos &&
                    catalog_response.find("\"min_contrast\":\"number\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"patch_op_schema\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"insert_child\"") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
         return 1;

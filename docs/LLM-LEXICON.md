@@ -114,7 +114,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 滚动视口 | `Kind::scroll` + `scroll_axis` / `scroll_x` / `scroll_y` | 滚动轴无界测量；内容区 clip；偏移 clamp 并报告 `scroll_extent_*` |
 | 显式状态样式 | `Node::state` + `Node::state_style` | 单一逻辑状态；hover/pressed/focused/selected/disabled/loading/invalid；没有 `:hover`/绑定/注册表 |
 | 自定义 role | `Scene::roles` + `Node::role_name` | role recipe 是 Scene 值；缺失产生 `unknown_role`；引擎不持有全局 registry |
-| 给 LLM 的 JSON 投影 | `xun_json.hpp`：`scene_from_json` / `plan_to_json` / `run_tool` | 无第三方依赖；未知字段严格报错；catalog 自描述 tools/fields/required/optional/types/patch_ops；诊断带 suggestions |
+| 给 LLM 的 JSON 投影 | `xun_json.hpp`：`scene_from_json` / `plan_to_json` / `run_tool` | 无第三方依赖；未知字段严格报错；catalog 自描述 tools/fields/required/optional/types/patch_ops/patch_op_schema；诊断带 suggestions |
 | 单节点测量 | `Engine::measure(theme, node, viewport)` | 返回 box、文本行盒和诊断；不创建 Window |
 | 点命中 | `hit_test(plan, x, y)` / `Engine::hit_test` | 返回最深层节点；文本节点附命中行、字节范围；Engine 版本附精确 `byte_offset` |
 | 文本光标/选区 | `Engine::text_caret` / `Engine::text_selection` | 返回绝对坐标 caret 与选区矩形；复用 headless text context |
