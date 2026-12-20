@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -370,6 +371,31 @@ struct Validation {
     }
 };
 
+struct NodeDelta {
+    std::string id;
+    bool added = false;
+    bool removed = false;
+    bool kind_changed = false;
+    bool box_changed = false;
+    bool style_changed = false;
+    bool text_changed = false;
+    std::optional<Box> before_box;
+    std::optional<Box> after_box;
+};
+
+struct PlanDiff {
+    std::uint64_t before_revision = 0;
+    std::uint64_t after_revision = 0;
+    std::vector<NodeDelta> nodes;
+    std::vector<Diagnostic> added_diagnostics;
+    std::vector<Diagnostic> removed_diagnostics;
+
+    [[nodiscard]] bool empty() const noexcept {
+        return nodes.empty() && added_diagnostics.empty() &&
+               removed_diagnostics.empty();
+    }
+};
+
 [[nodiscard]] inline const SolvedNode *
 find_node(const SolvedNode &node, std::string_view id) noexcept {
     if (std::string_view(node.id) == id) {
@@ -429,7 +455,7 @@ inline constexpr std::array<DiagnosticInfo, 14> diagnostic_infos{{
      Severity::error},
 }};
 
-inline constexpr std::array<std::string_view, 11> feature_infos{{
+inline constexpr std::array<std::string_view, 12> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -441,15 +467,15 @@ inline constexpr std::array<std::string_view, 11> feature_infos{{
     "revision",
     "headless_text_context",
     "immutable_patch",
+    "plan_diff",
 }};
 
-inline constexpr std::array<std::string_view, 6> limitation_infos{{
+inline constexpr std::array<std::string_view, 5> limitation_infos{{
     "no_role_state_registry",
     "no_json_tool_surface",
     "no_grid_overlay_scroll_image_custom",
     "no_clipping_radius_or_ellipsis",
     "no_incremental_layout",
-    "no_diff",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {
@@ -1299,6 +1325,104 @@ inline void validate_contrast(const SolvedNode &node,
     }
 }
 
+inline bool same_float(float left, float right) noexcept {
+    return std::abs(left - right) <= 1e-5f;
+}
+
+inline bool same_color(const core::Color &left,
+                       const core::Color &right) noexcept {
+    return same_float(left.r, right.r) && same_float(left.g, right.g) &&
+           same_float(left.b, right.b) && same_float(left.a, right.a);
+}
+
+inline bool same_text_style(const core::TextStyle &left,
+                            const core::TextStyle &right) noexcept {
+    return same_float(left.size, right.size) &&
+           same_color(left.color, right.color) &&
+           left.bold == right.bold && left.underline == right.underline &&
+           left.strikethrough == right.strikethrough &&
+           left.overline == right.overline &&
+           same_color(left.shadow.color, right.shadow.color) &&
+           same_float(left.shadow.offset_x, right.shadow.offset_x) &&
+           same_float(left.shadow.offset_y, right.shadow.offset_y) &&
+           same_float(left.shadow.blur, right.shadow.blur);
+}
+
+inline bool same_resolved_style(const ResolvedStyle &left,
+                                const ResolvedStyle &right) noexcept {
+    return left.text_role == right.text_role &&
+           left.text_color == right.text_color &&
+           ((!left.text && !right.text) ||
+            (left.text && right.text &&
+             same_text_style(*left.text, *right.text))) &&
+           ((!left.fill && !right.fill) ||
+            (left.fill && right.fill &&
+             same_color(*left.fill, *right.fill))) &&
+           ((!left.border && !right.border) ||
+            (left.border && right.border &&
+             same_color(*left.border, *right.border))) &&
+           same_float(left.border_width, right.border_width) &&
+           same_float(left.opacity, right.opacity);
+}
+
+inline bool same_box(const Box &left, const Box &right) noexcept {
+    return same_float(left.x, right.x) && same_float(left.y, right.y) &&
+           same_float(left.width, right.width) &&
+           same_float(left.height, right.height);
+}
+
+inline bool same_text_block(const TextBlock &left,
+                            const TextBlock &right) noexcept {
+    if (!same_float(left.width, right.width) ||
+        !same_float(left.height, right.height) ||
+        left.line_count != right.line_count ||
+        !same_float(left.wrap_width, right.wrap_width) ||
+        left.lines.size() != right.lines.size()) {
+        return false;
+    }
+    for (std::size_t index = 0; index < left.lines.size(); ++index) {
+        const TextLineBox &a = left.lines[index];
+        const TextLineBox &b = right.lines[index];
+        if (!same_float(a.x, b.x) || !same_float(a.y, b.y) ||
+            !same_float(a.width, b.width) ||
+            !same_float(a.height, b.height) ||
+            !same_float(a.baseline, b.baseline) ||
+            a.begin_byte != b.begin_byte || a.end_byte != b.end_byte) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool same_diagnostic(const Diagnostic &left,
+                            const Diagnostic &right) noexcept {
+    return left.severity == right.severity && left.code == right.code &&
+           left.node == right.node && left.message == right.message &&
+           same_float(left.required, right.required) &&
+           same_float(left.available, right.available);
+}
+
+inline void collect_plan_nodes(
+    const SolvedNode &node,
+    std::unordered_map<std::string, const SolvedNode *> &index,
+    std::vector<std::string> &order) {
+    index.emplace(node.id, &node);
+    order.push_back(node.id);
+    for (const SolvedNode &child : node.children) {
+        collect_plan_nodes(child, index, order);
+    }
+}
+
+inline bool diagnostic_present(const std::vector<Diagnostic> &diagnostics,
+                               const Diagnostic &candidate) {
+    for (const Diagnostic &diagnostic : diagnostics) {
+        if (same_diagnostic(diagnostic, candidate)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace detail
 
 [[nodiscard]] inline std::expected<Scene, Diagnostic>
@@ -1414,6 +1538,78 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
         }
     }
     ++result.revision;
+    return result;
+}
+
+[[nodiscard]] inline PlanDiff diff(const Plan &before, const Plan &after) {
+    PlanDiff result;
+    result.before_revision = before.revision;
+    result.after_revision = after.revision;
+    std::unordered_map<std::string, const SolvedNode *> before_index;
+    std::unordered_map<std::string, const SolvedNode *> after_index;
+    std::vector<std::string> before_order;
+    std::vector<std::string> after_order;
+    detail::collect_plan_nodes(before.root, before_index, before_order);
+    detail::collect_plan_nodes(after.root, after_index, after_order);
+    for (const std::string &id : before_order) {
+        const auto before_it = before_index.find(id);
+        const auto after_it = after_index.find(id);
+        if (before_it == before_index.end()) {
+            continue;
+        }
+        NodeDelta delta;
+        delta.id = id;
+        delta.before_box = before_it->second->box;
+        if (after_it == after_index.end()) {
+            delta.removed = true;
+            result.nodes.push_back(std::move(delta));
+            continue;
+        }
+        const SolvedNode &old_node = *before_it->second;
+        const SolvedNode &new_node = *after_it->second;
+        delta.after_box = new_node.box;
+        delta.kind_changed = old_node.kind != new_node.kind;
+        delta.box_changed =
+            !detail::same_box(old_node.box, new_node.box) ||
+            !detail::same_box(old_node.content, new_node.content);
+        delta.style_changed =
+            !detail::same_resolved_style(old_node.style, new_node.style);
+        const bool old_has_text = old_node.text.has_value();
+        const bool new_has_text = new_node.text.has_value();
+        delta.text_changed =
+            old_node.text_content != new_node.text_content ||
+            old_has_text != new_has_text ||
+            (old_has_text && new_has_text &&
+             !detail::same_text_block(*old_node.text, *new_node.text));
+        if (delta.kind_changed || delta.box_changed ||
+            delta.style_changed || delta.text_changed) {
+            result.nodes.push_back(std::move(delta));
+        }
+    }
+    for (const std::string &id : after_order) {
+        if (before_index.find(id) != before_index.end()) {
+            continue;
+        }
+        const auto after_it = after_index.find(id);
+        if (after_it == after_index.end()) {
+            continue;
+        }
+        NodeDelta delta;
+        delta.id = id;
+        delta.added = true;
+        delta.after_box = after_it->second->box;
+        result.nodes.push_back(std::move(delta));
+    }
+    for (const Diagnostic &diagnostic : after.diagnostics) {
+        if (!detail::diagnostic_present(before.diagnostics, diagnostic)) {
+            result.added_diagnostics.push_back(diagnostic);
+        }
+    }
+    for (const Diagnostic &diagnostic : before.diagnostics) {
+        if (!detail::diagnostic_present(after.diagnostics, diagnostic)) {
+            result.removed_diagnostics.push_back(diagnostic);
+        }
+    }
     return result;
 }
 

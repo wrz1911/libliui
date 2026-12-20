@@ -38,6 +38,16 @@ bool has_code(const std::vector<libliui::xun::Diagnostic> &diagnostics,
     return false;
 }
 
+const libliui::xun::NodeDelta *
+find_delta(const libliui::xun::PlanDiff &diff, std::string_view id) {
+    for (const auto &delta : diff.nodes) {
+        if (delta.id == id) {
+            return &delta;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 int main() {
@@ -128,8 +138,8 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 3 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 14 &&
-                   listed.features.size() == 11 &&
-                   listed.limitations.size() == 6 &&
+                   listed.features.size() == 12 &&
+                   listed.limitations.size() == 5 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -175,6 +185,17 @@ int main() {
                "patched scene solves with the new text")) {
         return 1;
     }
+    const PlanDiff changed = diff(plan, *patched_plan);
+    const NodeDelta *title_delta = find_delta(changed, "title");
+    if (!check(changed.before_revision == 7 &&
+                   changed.after_revision == 8 &&
+                   !changed.empty() && title_delta != nullptr &&
+                   title_delta->text_changed && !title_delta->added &&
+                   !title_delta->removed,
+               "diff reports changed text and revisions") ||
+        !check(diff(plan, plan).empty(), "diff of identical plans is empty")) {
+        return 1;
+    }
 
     std::vector<PatchOp> structural_ops;
     Node inserted;
@@ -190,6 +211,14 @@ int main() {
                    inserted_scene->root.children.size() == 3 &&
                    inserted_scene->root.children[1].id == "inserted",
                "patch inserts a child at an index")) {
+        return 1;
+    }
+    const auto inserted_plan =
+        engine->solve(*theme, *inserted_scene, Viewport{360.0f, 480.0f});
+    if (!check(inserted_plan.has_value(), "solve inserted scene") ||
+        !check(find_delta(diff(plan, *inserted_plan), "inserted") !=
+                   nullptr,
+               "diff reports an added node")) {
         return 1;
     }
     std::vector<PatchOp> remove_ops;
@@ -215,6 +244,18 @@ int main() {
                    invalid.error().code ==
                        DiagnosticCode::patch_target_invalid,
                "patch rejects an invalid target")) {
+        return 1;
+    }
+    Plan with_diagnostic = plan;
+    with_diagnostic.diagnostics.push_back(Diagnostic{
+        .severity = Severity::warning,
+        .code = DiagnosticCode::content_overflow,
+        .node = "title",
+        .message = "synthetic diagnostic",
+    });
+    if (!check(diff(plan, with_diagnostic).added_diagnostics.size() == 1 &&
+                   diff(plan, with_diagnostic).removed_diagnostics.empty(),
+               "diff reports added diagnostics")) {
         return 1;
     }
 

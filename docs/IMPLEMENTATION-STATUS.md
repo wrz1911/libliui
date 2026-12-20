@@ -27,8 +27,8 @@
   补主轴 Fill，B-649 补公开行盒并接入 `TextBlock::lines`；JSON 工具、
   patch/diff 和其他节点仍未实现；B-650 补 `draw_plan` 薄适配器
   （只用公开 Canvas 原语），B-651 补 `catalog`/`inspect`/`validate`
-  （含文本对比度），B-652 补不可变 `patch`；JSON 工具与 diff 仍未实现；
-  不改变现有
+  （含文本对比度），B-652 补不可变 `patch`，B-653 补 `Plan` diff；
+  JSON 工具仍未实现；不改变现有
   ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`

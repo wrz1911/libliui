@@ -4601,3 +4601,18 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
   空 id）不产生部分修改并返回结构化 `Diagnostic`；
 - `core.xun` 覆盖 set_text、按索引 insert、remove、revision 失配与
   `SetText` 指向容器等非法目标。
+
+
+## 220. 巽为风 Plan diff（B-653，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `diff(before, after)` 返回 `before_revision`/`after_revision`、`nodes`、
+  `added_diagnostics`、`removed_diagnostics`；
+- 节点按稳定 id 比较；报告 added/removed、kind_changed、box_changed、
+  style_changed、text_changed（含 text_content 与文本行盒）；
+- `core.xun` 覆盖 patch 后 title 文本变化、相同 Plan 的 diff 为空、插入节点
+  产生 added、合成诊断产生 added_diagnostics。

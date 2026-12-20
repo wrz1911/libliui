@@ -342,6 +342,11 @@
   `expected_revision` 失配、节点缺失、目标非法、索引越界返回结构化诊断，
   失败不产生部分修改；成功后 revision+1 并校验 id/文本子节点。`core.xun`
   覆盖 set_text、insert/remove、revision 失配与非法目标；JSON/diff 仍待后续。
+- 巽为风 Plan diff（B-653）：新增 `NodeDelta`/`PlanDiff` 与
+  `xun::diff(before, after)`，按稳定 id 报告节点增删、kind/box/style/text
+  变化及新增/消失诊断；本仓库同时将 `plan_diff` 加入 catalog features 并移除
+  `no_diff` limitation。`core.xun` 覆盖文本变化、相同 Plan、插入节点和诊断
+  增删；不改变 C ABI/World/LAP。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
