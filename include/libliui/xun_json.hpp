@@ -774,6 +774,15 @@ inline bool as_number(const Value &value, std::string_view path, double &out,
     return fail(error, std::string(path), "expected a JSON number");
 }
 
+inline bool as_bool(const Value &value, std::string_view path, bool &out,
+                    Error &error) {
+    if (const auto *boolean = std::get_if<bool>(&value.data)) {
+        out = *boolean;
+        return true;
+    }
+    return fail(error, std::string(path), "expected a JSON boolean");
+}
+
 inline bool reject_unknown(const Object &object,
                            std::initializer_list<std::string_view> allowed,
                            std::string_view path, Error &error) {
@@ -974,7 +983,7 @@ inline bool parse_style(const Value &value, std::string_view path,
     }
     if (!reject_unknown(*object,
                         {"text_role", "text_color", "fill", "border",
-                         "border_width", "opacity"},
+                         "border_width", "opacity", "radius"},
                         path, error)) {
         return false;
     }
@@ -1020,7 +1029,8 @@ inline bool parse_style(const Value &value, std::string_view path,
         return true;
     };
     return read_number("border_width", out.border_width) &&
-           read_number("opacity", out.opacity);
+           read_number("opacity", out.opacity) &&
+           read_number("radius", out.radius);
 }
 
 inline bool parse_state_style(const Value &value, std::string_view path,
@@ -1076,7 +1086,8 @@ inline bool parse_layout(const Value &value, std::string_view path,
     }
     if (!reject_unknown(
             *object,
-            {"width", "height", "padding", "gap", "columns"}, path, error)) {
+            {"width", "height", "padding", "gap", "columns", "clip"}, path,
+            error)) {
         return false;
     }
     if (const Value *width = member(*object, "width")) {
@@ -1116,6 +1127,11 @@ inline bool parse_layout(const Value &value, std::string_view path,
                         "columns must be a non-negative integer");
         }
         out.columns = static_cast<std::size_t>(number);
+    }
+    if (const Value *clip = member(*object, "clip")) {
+        if (!as_bool(*clip, field_path(path, "clip"), out.clip, error)) {
+            return false;
+        }
     }
     return true;
 }
@@ -1307,6 +1323,9 @@ inline Value style_value(const Style &style) {
     if (style.opacity) {
         object.emplace("opacity", Value(*style.opacity));
     }
+    if (style.radius) {
+        object.emplace("radius", Value(*style.radius));
+    }
     return Value(std::move(object));
 }
 
@@ -1354,7 +1373,8 @@ inline Value layout_value(const Layout &layout) {
                         {"height", size_spec_value(layout.height)},
                         {"padding", padding_value(layout.padding)},
                         {"gap", length_value(layout.gap)},
-                        {"columns", Value(static_cast<double>(layout.columns))}});
+                        {"columns", Value(static_cast<double>(layout.columns))},
+                        {"clip", Value(layout.clip)}});
 }
 
 inline Value node_value(const Node &node) {
@@ -1428,6 +1448,7 @@ inline Value resolved_style_value(const ResolvedStyle &style) {
     }
     object.emplace("border_width", Value(style.border_width));
     object.emplace("opacity", Value(style.opacity));
+    object.emplace("radius", Value(style.radius));
     return Value(std::move(object));
 }
 
@@ -1483,6 +1504,7 @@ inline Value solved_node_value(const SolvedNode &node) {
     }
     object.emplace("box", box_value(node.box));
     object.emplace("content", box_value(node.content));
+    object.emplace("clip", Value(node.clip));
     object.emplace("style", resolved_style_value(node.style));
     if (node.text) {
         object.emplace("text", text_block_value(*node.text));

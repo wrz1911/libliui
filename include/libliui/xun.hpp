@@ -148,6 +148,7 @@ struct Layout {
     Insets padding;
     Length gap;
     std::size_t columns = 1;
+    bool clip = false;
 };
 
 enum class Kind : std::uint8_t {
@@ -187,6 +188,7 @@ struct Style {
     std::optional<ui::ThemeColor> border;
     std::optional<float> border_width;
     std::optional<float> opacity;
+    std::optional<float> radius;
 };
 
 struct StateStyle {
@@ -304,6 +306,7 @@ struct ResolvedStyle {
     std::optional<core::Color> border;
     float border_width = 0.0f;
     float opacity = 1.0f;
+    float radius = 0.0f;
 };
 
 enum class Severity : std::uint8_t {
@@ -348,6 +351,7 @@ struct SolvedNode {
     std::string leaf;
     Box box;
     Box content;
+    bool clip = false;
     std::optional<TextBlock> text;
     std::string text_content;
     ResolvedStyle style;
@@ -594,7 +598,7 @@ inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
      Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 18> feature_infos{{
+inline constexpr std::array<std::string_view, 19> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -613,12 +617,13 @@ inline constexpr std::array<std::string_view, 18> feature_infos{{
     "json_scene_plan",
     "json_tool_dispatcher",
     "measure_hit_tools",
+    "clip_and_radius",
 }};
 
 inline constexpr std::array<std::string_view, 7> limitation_infos{{
     "no_role_registry",
     "no_scroll_image",
-    "no_clipping_radius_or_ellipsis",
+    "no_ellipsis",
     "no_incremental_layout",
     "no_custom_leaf_registry",
     "no_overlay_alignment",
@@ -754,6 +759,9 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     if (override.opacity) {
         style.opacity = override.opacity;
     }
+    if (override.radius) {
+        style.radius = override.radius;
+    }
 }
 
 inline const Style *state_style_for(const StateStyle &styles,
@@ -876,6 +884,7 @@ inline ResolvedStyle resolve_style(const Node &node,
     result.text_color = style.text_color;
     result.border_width = style.border_width.value_or(0.0f);
     result.opacity = style.opacity.value_or(1.0f);
+    result.radius = style.radius.value_or(0.0f);
     if (style.text_role && style.text_color) {
         const auto text =
             ui::text_style(theme, *style.text_role, *style.text_color);
@@ -1524,6 +1533,7 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.kind = node.kind;
     out.leaf = node.leaf;
     out.box = box;
+    out.clip = node.layout.clip;
     out.style = measured.style;
     out.text = measured.text;
     out.text_content = node.text;
@@ -1626,10 +1636,11 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     const bool has_box = node.box.width > 0.0f && node.box.height > 0.0f;
+    const float radius = std::max(0.0f, node.style.radius);
     if (has_box && node.style.fill) {
         const libliui_result result = libliui_core_canvas_fill_rect(
             canvas, draw_rect(node.box),
-            draw_color(*node.style.fill, node.style.opacity), 0.0f);
+            draw_color(*node.style.fill, node.style.opacity), radius);
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
@@ -1637,56 +1648,79 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
     if (has_box && node.style.border && node.style.border_width > 0.0f) {
         const libliui_result result = libliui_core_canvas_stroke_rect(
             canvas, draw_rect(node.box),
-            draw_color(*node.style.border, node.style.opacity), 0.0f,
+            draw_color(*node.style.border, node.style.opacity), radius,
             node.style.border_width);
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
     }
-    if (node.text && !node.text_content.empty() && node.style.text) {
-        if (node.text_content.size() >
-            std::numeric_limits<std::uint32_t>::max()) {
-            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    const auto draw_content = [&]() -> libliui_result {
+        if (node.text && !node.text_content.empty() && node.style.text) {
+            if (node.text_content.size() >
+                std::numeric_limits<std::uint32_t>::max()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            core::TextStyle text_style = *node.style.text;
+            text_style.color.a =
+                std::clamp(text_style.color.a * node.style.opacity, 0.0f,
+                           1.0f);
+            libliui_core_text_run run{};
+            run.struct_size = sizeof(run);
+            run.utf8 = node.text_content.data();
+            run.utf8_length =
+                static_cast<std::uint32_t>(node.text_content.size());
+            run.style = public_text_style(text_style);
+            float wrap_width = node.text->wrap_width;
+            if (!(wrap_width > 0.0f)) {
+                wrap_width = node.content.width;
+            }
+            if (!(wrap_width > 0.0f)) {
+                wrap_width = 1.0f;
+            }
+            libliui_core_text_layout measured{};
+            measured.struct_size = sizeof(measured);
+            const libliui_result result =
+                libliui_core_canvas_draw_text_runs(
+                    canvas, node.content.x, node.content.y, &run, 1,
+                    wrap_width, &measured);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
         }
-        core::TextStyle text_style = *node.style.text;
-        text_style.color.a =
-            std::clamp(text_style.color.a * node.style.opacity, 0.0f, 1.0f);
-        libliui_core_text_run run{};
-        run.struct_size = sizeof(run);
-        run.utf8 = node.text_content.data();
-        run.utf8_length =
-            static_cast<std::uint32_t>(node.text_content.size());
-        run.style = public_text_style(text_style);
-        float wrap_width = node.text->wrap_width;
-        if (!(wrap_width > 0.0f)) {
-            wrap_width = node.content.width;
+        if (node.kind == Kind::custom) {
+            if (!leaf_draw) {
+                return LIBLIUI_RESULT_UNSUPPORTED;
+            }
+            return leaf_draw(canvas, node);
         }
-        if (!(wrap_width > 0.0f)) {
-            wrap_width = 1.0f;
+        for (const SolvedNode &child : node.children) {
+            const libliui_result result =
+                draw_solved_node(canvas, child, leaf_draw);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
         }
-        libliui_core_text_layout measured{};
-        measured.struct_size = sizeof(measured);
-        const libliui_result result = libliui_core_canvas_draw_text_runs(
-            canvas, node.content.x, node.content.y, &run, 1, wrap_width,
-            &measured);
-        if (result != LIBLIUI_RESULT_OK) {
-            return result;
-        }
-    }
-    if (node.kind == Kind::custom) {
-        if (!leaf_draw) {
-            return LIBLIUI_RESULT_UNSUPPORTED;
-        }
-        return leaf_draw(canvas, node);
-    }
-    for (const SolvedNode &child : node.children) {
+        return LIBLIUI_RESULT_OK;
+    };
+    const bool clipped = node.clip && node.content.width > 0.0f &&
+                         node.content.height > 0.0f;
+    if (clipped) {
         const libliui_result result =
-            draw_solved_node(canvas, child, leaf_draw);
+            libliui_core_canvas_push_clip(canvas,
+                                          draw_rect(node.content));
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
     }
-    return LIBLIUI_RESULT_OK;
+    libliui_result content_result = draw_content();
+    if (clipped) {
+        const libliui_result pop_result =
+            libliui_core_canvas_pop_clip(canvas);
+        if (content_result == LIBLIUI_RESULT_OK) {
+            content_result = pop_result;
+        }
+    }
+    return content_result;
 }
 
 inline float linear_channel(float value) noexcept {
@@ -1777,7 +1811,8 @@ inline bool same_resolved_style(const ResolvedStyle &left,
             (left.border && right.border &&
              same_color(*left.border, *right.border))) &&
            same_float(left.border_width, right.border_width) &&
-           same_float(left.opacity, right.opacity);
+           same_float(left.opacity, right.opacity) &&
+           same_float(left.radius, right.radius);
 }
 
 inline bool same_box(const Box &left, const Box &right) noexcept {

@@ -722,12 +722,14 @@ xun.catalog
   `run_tool` 提供 catalog/solve/inspect/validate/patch/diff 命令；
 - `draw_plan(canvas, plan)` 薄适配器：只调用公开 Canvas 的矩形填充、描边和
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
+- `Style::radius` 走现有圆角 fill/stroke；`Layout::clip` 在内容区通过公开
+  Canvas `push_clip`/`pop_clip` 显式裁剪（Plan 的 `SolvedNode.clip` 可查）；
 - 可选真实窗口示例 `examples/xun-card/main.cpp`（target
   `libliui_xun_card_demo`）：在真实 Wayland frame 回调中 solve 并 draw；
   引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 
-**尚未实现**：应用自定义 role 注册、裁剪/圆角策略、
+**尚未实现**：应用自定义 role 注册、文本 ellipsis、
 scroll/image 节点、overlay 对齐、grid 高度 Fill/行拉伸、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 

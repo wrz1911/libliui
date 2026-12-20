@@ -391,6 +391,11 @@
   end_byte；JSON 工具新增 `xun.measure`/`xun.hit`。`core.xun` 覆盖单文本
   measure、命中/外部 miss；`core.xun_json` 覆盖 JSON 工具。catalog feature
   增 `measure_hit_tools`、移除 `no_measure_hit_tools` limitation。
+- 巽为风 radius/clip（B-663）：`Style::radius` 解析到 `ResolvedStyle` 并用于
+  Canvas fill/stroke；`Layout::clip` 进入 `SolvedNode::clip`/Plan JSON，
+  draw_plan 用公开 push_clip/pop_clip 裁剪内容区；JSON 同步 radius/clip；
+  `core.xun(_draw|_json)` 覆盖。catalog feature 增 `clip_and_radius`、
+  limitation 改为 `no_ellipsis`。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

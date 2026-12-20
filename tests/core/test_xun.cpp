@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 6 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 19 &&
-                   listed.features.size() == 18 &&
+                   listed.features.size() == 19 &&
                    listed.states.size() == 8 &&
                    listed.limitations.size() == 7 &&
                    !listed.features.empty() &&
@@ -485,6 +485,8 @@ int main() {
     Node overlay;
     overlay.id = "stack";
     overlay.kind = Kind::overlay;
+    overlay.layout.clip = true;
+    overlay.style.radius = 6.0f;
     overlay.layout.width = SizeSpec::fill();
     overlay.layout.height = SizeSpec::hug();
     Node overlay_base;
@@ -516,7 +518,10 @@ int main() {
                    near(overlay_plan->root.children[0].children[1].box.y, 0.0f) &&
                    near(overlay_plan->root.children[0].children[0].box.width,
                         200.0f),
-               "overlay children share the content origin")) {
+               "overlay children share the content origin") ||
+        !check(overlay_plan->root.children[0].clip &&
+                   near(overlay_plan->root.children[0].style.radius, 6.0f),
+               "overlay keeps clip and radius")) {
         return 1;
     }
 

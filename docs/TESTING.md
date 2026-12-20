@@ -4741,3 +4741,19 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - JSON 工具新增 `xun.measure`/`xun.hit`；`core.xun` 覆盖 20,20 命中 title 与
   root 外 miss，`core.xun_json` 覆盖两个工具；
 - catalog feature 18、limitations 7。
+
+
+## 229. 巽为风 radius/clip（B-663，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
+```
+
+- `Style::radius` 经 resolve 进入 `ResolvedStyle`，draw_plan 传给公开
+  fill_rect/stroke_rect；
+- `Layout::clip` 进入 `SolvedNode::clip`；draw_plan 在内容区
+  push_clip/pop_clip，并保证 pop 错误回传；
+- `core.xun` 覆盖 overlay 的 clip/radius；`core.xun_draw` 在 root clip 下
+  仍生成 prims；`core.xun_json` 覆盖 radius/clip round-trip；
+- catalog feature 19、limitations 7；文本 ellipsis 仍缺。

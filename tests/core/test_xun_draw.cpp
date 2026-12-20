@@ -33,6 +33,7 @@ int main() {
     scene.root.id = "root";
     scene.root.kind = Kind::column;
     scene.root.role = Role::panel;
+    scene.root.layout.clip = true;
     scene.root.layout.width = SizeSpec::fill();
     scene.root.layout.height = SizeSpec::hug();
     scene.root.layout.padding =
