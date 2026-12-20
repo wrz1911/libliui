@@ -1143,9 +1143,15 @@
   “客户端 A 正在工作中（会话已锁定）”错误并推 error 事件，`prompt` 进
   `queued_prompts` 排队，A 的 `turn_finished` 后按序运行并广播
   `queued_message`；审批只发持有锁的客户端；`get_state` 加 `client`/
-  `lock_owner`；客户端 `shutdown` 只离开自己，最后一个客户端走后才收尾。
-  `jing.rpc_clients`（RPC 级）与 `jing.remote_clients`（两个
-  --remote-session 窗口）覆盖。恢复页签支持
+  `lock_owner`/`queued`；客户端 `shutdown` 只离开自己，最后一个客户端
+  走后才收尾（持锁客户端断开时其排队项移除、待处理审批按拒绝收尾）。
+  **状态/会话流式同步**：server 在状态变化时向每个客户端推 `state`
+  （`you/busy/lock_owner/queued/session_id/title/host`），在会话操作/
+  回合结束等时推 `session`（会话列表 + current + title）；窗口客户端
+  据此更新 `busy_`/状态文本、镜像会话列表并在空闲时跟随远端当前会话切换。
+  `jing.rpc_clients`（RPC 级，断言 state/session 流与空闲 session.new
+  同步）与 `jing.remote_clients`（两个 --remote-session 窗口，断言
+  锁定状态、B 新建会话 A 跟随切换）覆盖。恢复页签支持
   只读差异比较、单文件/
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出
   （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。用户已确认重新安装

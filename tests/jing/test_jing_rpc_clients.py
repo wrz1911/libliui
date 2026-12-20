@@ -174,6 +174,14 @@ def main() -> int:
             client_a.send({"type": "prompt", "text": "slow-a"}))
         if not accepted.get("ok") or not accepted["data"].get("accepted"):
             raise RuntimeError(f"A prompt not accepted: {accepted!r}")
+        # State streams to every client: B sees A holding the lock.
+        locked_state = client_b.wait_for(
+            lambda value: value.get("type") == "state"
+            and value.get("busy") is True
+            and value.get("lock_owner") == "A"
+            and value.get("you") == "B")
+        if locked_state.get("queued") != 0:
+            raise RuntimeError(f"unexpected initial queue: {locked_state!r}")
 
         accepted_b = client_b.response_for(
             client_b.send({"type": "prompt", "text": "from-b"}))
@@ -189,6 +197,13 @@ def main() -> int:
             and value.get("event") == "error")
         if "会话已锁定" not in str(event.get("text", "")):
             raise RuntimeError(f"unexpected lock event: {event!r}")
+        queued_state = client_a.wait_for(
+            lambda value: value.get("type") == "state"
+            and value.get("you") == "A"
+            and value.get("queued") == 1
+            and value.get("lock_owner") == "A")
+        if not queued_state:
+            raise RuntimeError("queued state broadcast missing")
 
         # B's write commands are refused while locked, reads still work.
         for command in (
@@ -227,6 +242,38 @@ def main() -> int:
             client_a.send({"type": "get_state"}))
         if state_a["data"].get("busy"):
             raise RuntimeError(f"server still busy: {state_a!r}")
+        idle_state = client_b.wait_for(
+            lambda value: value.get("type") == "state"
+            and value.get("you") == "B"
+            and value.get("busy") is False)
+        if not idle_state:
+            raise RuntimeError("idle state broadcast missing")
+
+        # With the server idle, B creates a session; the new session
+        # snapshot streams to the other client too.
+        created = client_b.response_for(
+            client_b.send({"type": "session.new"}))
+        if not created.get("ok"):
+            raise RuntimeError(f"B session.new failed: {created!r}")
+        new_session = created["data"].get("id")
+        if not new_session:
+            raise RuntimeError(f"session.new returned no id: {created!r}")
+        pushed = client_a.wait_for(
+            lambda value: value.get("type") == "session"
+            and value.get("current") == new_session)
+        if not pushed or not any(
+                item.get("id") == new_session
+                for item in pushed.get("sessions", [])):
+            raise RuntimeError(f"session broadcast incomplete: {pushed!r}")
+        state_after = client_b.wait_for(
+            lambda value: value.get("type") == "state"
+            and value.get("session_id") == new_session)
+        if not state_after:
+            raise RuntimeError("state did not follow session switch")
+        state_a = client_a.response_for(
+            client_a.send({"type": "get_state"}))
+        if state_a["data"].get("session_id") != new_session:
+            raise RuntimeError(f"session switch not global: {state_a!r}")
 
         # B says goodbye: only B leaves, the server keeps serving A.
         goodbye = client_b.response_for(

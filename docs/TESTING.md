@@ -2362,12 +2362,19 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   `get_state.client` 为 `A`/`B`）：A 的慢回合运行中 B 的 prompt 被拒并
   提示“客户端 A 正在工作中（会话已锁定）… 已排队”，B 的 session.new/
   host.select/abort/approval 被拒、只读 session.list 仍可用；A 的
-  `turn_finished` 之后 B 的排队 prompt 自动运行并广播答案；B 的 `shutdown`
+  `turn_finished` 之后 B 的排队 prompt 自动运行并广播答案；还断言 B 收到
+  `state` 推送（`you=B, busy=true, lock_owner=A`，队列数 1）、空闲后 B
+  `session.new` 的 `session`/`state` 推送同步到 A 且 `get_state.session_id`
+  全局一致；B 的 `shutdown`
   只让 B 退出、server 继续服务 A，A 退出后 server 结束；
   `jing.remote_clients` 用两个 `--remote-session box` 窗口接同一个
   `--mode rpc --serve` server：A 窗口提交慢回合，B 窗口提交的 wish 在 B
-  窗口显示锁定/排队提示，A 结束后 B 的排队回合运行，两个窗口都看到
-  `A慢回合完成` 与 `B排队完成`，server 状态库两个用户条目都只有一份；
+  窗口显示锁定/排队提示（`jing.status` 含“会话已锁定”），A 结束后 B 的
+  排队回合运行，两个窗口都看到
+  `A慢回合完成` 与 `B排队完成`；随后 B 通过 `session.new` 新建会话，
+  A 窗口跟随切换（`jing.session` 变为“新对话”），B 在新会话提交
+  `after-new` 后两个窗口都看到回答，server 状态库两个用户条目各一份且
+  新会话已持久化；
 - 审批弹窗新增 `jing.approval.allow` / `jing.approval.deny` 按钮节点
   （role=button、actions=invoke）；`jing.agency` 通过 `jing.approval.allow`
   的 World invoke 允许命令，保留 `jing.approval` dialog 的 allow/deny

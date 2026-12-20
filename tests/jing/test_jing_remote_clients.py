@@ -147,6 +147,16 @@ class Window:
                 for n in v),
             time.monotonic() + timeout, f"{self.name} text {text}")
 
+    def wait_status(self, text: str, timeout: float = 20.0) -> None:
+        assert self.agent is not None
+        wait_for(
+            self.agent.snapshot,
+            lambda v: any(
+                n.get("id") == "jing.status"
+                and text in str(n.get("value", ""))
+                for n in v),
+            time.monotonic() + timeout, f"{self.name} status {text}")
+
     def close(self) -> None:
         if self.agent is not None:
             try:
@@ -203,16 +213,39 @@ def main() -> int:
             time.sleep(1.2)
             window_b.submit("from-b")
             window_b.wait_text("客户端 A 正在工作中", timeout=20.0)
+            window_b.wait_status("会话已锁定", timeout=20.0)
             window_a.wait_text("A慢回合完成", timeout=30.0)
             window_b.wait_text("B排队完成", timeout=30.0)
             window_a.wait_text("B排队完成", timeout=10.0)
+
+            # Idle now: B creates a new session; the session snapshot
+            # streams to A as well and A follows the switch.
+            created = window_b.agent.call(
+                "command", {"name": "session.new", "args": {}})
+            new_session = (created.get("result", {})
+                           .get("result", {}).get("id", ""))
+            if not new_session:
+                raise RuntimeError(f"session.new failed: {created}")
+            wait_for(
+                window_a.agent.snapshot,
+                lambda v: any(
+                    n.get("id") == "jing.session"
+                    and "新对话" in str(n.get("value", ""))
+                    for n in v),
+                time.monotonic() + 20.0, "window A session switch")
+            window_b.submit("after-new")
+            window_b.wait_text("OK", timeout=20.0)
+            window_a.wait_text("OK", timeout=20.0)
+
             server_db = os.path.join(server_state, "jing.sqlite3")
             rows = query(
                 server_db,
                 "SELECT text FROM events WHERE text IN "
-                "('slow-a', 'from-b', 'A慢回合完成', 'B排队完成')")
+                "('slow-a', 'from-b', 'A慢回合完成', 'B排队完成', "
+                "'after-new')")
             texts = {row[0] for row in rows}
-            expected = {"slow-a", "from-b", "A慢回合完成", "B排队完成"}
+            expected = {"slow-a", "from-b", "A慢回合完成", "B排队完成",
+                        "after-new"}
             if texts != expected:
                 raise RuntimeError(f"server events missing: {texts}")
             users = query(
@@ -221,6 +254,10 @@ def main() -> int:
                 "text IN ('slow-a', 'from-b')")
             if users != [(2,)]:
                 raise RuntimeError(f"unexpected user event count: {users}")
+            sessions = query(
+                server_db, "SELECT COUNT(*) FROM sessions WHERE archived = 0")
+            if sessions[0][0] < 2:
+                raise RuntimeError(f"new session not persisted: {sessions}")
         except Exception as error:
             print(f"remote clients test failed: {error}", file=sys.stderr)
             for window in (window_a, window_b):

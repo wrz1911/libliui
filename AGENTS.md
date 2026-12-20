@@ -808,9 +808,21 @@
     远程窗口收到别的客户端驱动的回合事件时把 `busy_` 置忙（状态
     “景正在思考（HOST）…”）以走排队路径。`get_state` 多了 `client` 与
     `lock_owner`；`shutdown` 只移除该客户端，最后一个客户端离开才停回合、
-    关 listener（shutdown+close）并删 socket。测试：`jing.rpc_clients`
-    （两个 --mode rpc --serve 进程）与 `jing.remote_clients`（两个
-    --remote-session 窗口接同一 server）。
+    关 listener（shutdown+close）并删 socket。状态/会话信息流式广播：
+    `broadcast_state` 向每个客户端发 `{"type":"state","you":…,"busy":…,
+    "lock_owner":…,"queued":N,"session_id":…,"title":…,"host":…}`（回合
+    起止、排队/放行、会话/主机切换、客户端接入/断开、持锁客户端断开且
+    审批按拒绝处理）；`broadcast_sessions` 发 `{"type":"session",
+    "sessions":[…],"current":…,"title":…}`（会话操作后、wake 后）；
+    `session.list` 复用 `session_snapshot_json`；`get_state` 加 `queued`。
+    窗口端 `drain_events` 处理 `state`/`session`：更新 `busy_`/状态文本
+    （持锁“景正在思考（HOST）…”，被锁“客户端 X 正在工作中（会话已锁定）”）、
+    `remote_client_label_`、镜像会话列表（import_session）并在空闲时
+    `switch_to` 跟随远端当前会话（按需 `mirror_remote_entries`）。
+    测试：`jing.rpc_clients`（两个 --mode rpc --serve 进程，断言 state/
+    session 广播与空闲 session.new 同步）与 `jing.remote_clients`（两个
+    --remote-session 窗口接同一 server，断言锁定状态文本、B 新建会话后
+    A 跟随切换并显示后续回答）。
     **unixd 多客户端（2026-12-20）**：find_session 失败只发错误并返回 true
     （不再关闭整条连接）；poll 发送失败把 events 放回队首且 send 成功才
     erase（并校验 map 中是同一 shared_ptr）；finished 后 shell.input/

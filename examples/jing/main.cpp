@@ -17482,6 +17482,100 @@ private:
                     events.push_back(std::move(queued));
                     continue;
                 }
+                if (type == "state") {
+                    const std::string you =
+                        json_string_field(value, "you");
+                    if (!you.empty()) {
+                        remote_client_label_ = you;
+                    }
+                    const bool busy = json_bool_field(value, "busy");
+                    const std::string owner =
+                        json_string_field(value, "lock_owner");
+                    const std::int64_t queued =
+                        json_int_field(value, "queued");
+                    const bool mine =
+                        !owner.empty() && owner == remote_client_label_;
+                    if (busy) {
+                        if (!busy_) {
+                            turn_cancelled_ = false;
+                        }
+                        busy_ = true;
+                        if (!mine) {
+                            status = "客户端 " + owner +
+                                     " 正在工作中（会话已锁定）";
+                            if (queued > 0) {
+                                status += "，排队 " +
+                                          std::to_string(queued) +
+                                          " 位";
+                            }
+                            status += "…";
+                        } else {
+                            status = "景正在思考（" + remote_host_ +
+                                     "）…";
+                        }
+                    } else if (busy_) {
+                        busy_ = false;
+                        turn_cancelled_ = false;
+                        status = "待命";
+                    }
+                    world_dirty_ = true;
+                    request_frame();
+                    continue;
+                }
+                if (type == "session") {
+                    if (session_store &&
+                        value.contains("sessions") &&
+                        value["sessions"].is_array()) {
+                        for (const auto &item : value["sessions"]) {
+                            const std::string sid =
+                                json_string_field(item, "id");
+                            if (sid.empty()) {
+                                continue;
+                            }
+                            const std::int64_t updated =
+                                json_int_field(item, "updated_at");
+                            (void)session_store->import_session(
+                                sid,
+                                json_string_field(item, "title"),
+                                json_string_field(item, "parent_id"),
+                                json_bool_field(item, "archived"),
+                                updated, updated);
+                        }
+                    }
+                    const std::string next_current =
+                        json_string_field(value, "current");
+                    if (!next_current.empty() && session_store &&
+                        next_current != session_store->current_id()) {
+                        if (session_store
+                                ->read_entries(next_current, 0, 1)
+                                .empty()) {
+                            (void)mirror_remote_entries(next_current);
+                        }
+                        if (!busy_ &&
+                            session_store->switch_to(next_current)) {
+                            model_menu_open_ = false;
+                            permission_menu_open_ = false;
+                            clear_published_messages();
+                            input_clear_state();
+                            approval_command_.reset();
+                            conversation_scroll_ = 0.0f;
+                            conversation_scroll_to_bottom_ = true;
+                            system_scroll_ = 0.0f;
+                            sidebar_scroll_ = 0.0f;
+                            trajectory_scroll_ = 0.0f;
+                            trajectory_scroll_to_bottom_ = false;
+                            settle_scroll_animation();
+                            conversation_follow_live_ = false;
+                            context_usage_valid_ = false;
+                            context_tokens_ = 0;
+                            context_window_tokens_ = 0;
+                            status = "远端会话已切换";
+                        }
+                    }
+                    world_dirty_ = true;
+                    request_frame();
+                    continue;
+                }
                 if (type != "event") {
                     continue;
                 }
@@ -17939,6 +18033,14 @@ private:
                                  Entry::Kind::error, "注意",
                                  event.text);
                     conversation_scroll_to_bottom_ = true;
+                    if (remote_session_mode() &&
+                        event.text.find("会话已锁定") !=
+                            std::string::npos) {
+                        // 被其它客户端锁定只是状态提示，不是故障：状态保持
+                        // state 推送里的“客户端 X 正在工作中（会话已锁定）…”，
+                        // 不被“出错”覆盖。
+                        break;
+                    }
                     status = "出错";
                     if (window_unattended()) {
                         notify_desktop("景遇到错误", event.text, 2);
@@ -18389,6 +18491,7 @@ private:
     bool remote_session_ = false;
     bool remote_enabled_cache_ = false;
     std::string remote_host_;
+    std::string remote_client_label_;
     std::shared_ptr<RemoteSessionLink> remote_link_;
     std::mutex remote_events_mutex_;
     std::deque<nlohmann::json> remote_events_;
@@ -19571,6 +19674,57 @@ int run_rpc_mode(jing::AgentSettings settings,
         std::string text;
     };
     std::deque<QueuedPrompt> queued_prompts;
+    auto session_snapshot_json = [&]() -> nlohmann::json {
+        std::lock_guard lock(store_mutex);
+        nlohmann::json sessions = nlohmann::json::array();
+        for (const auto &summary : store.sessions()) {
+            sessions.push_back({
+                {"id", summary.id},
+                {"title", summary.title},
+                {"parent_id", summary.parent_id},
+                {"archived", summary.archived},
+                {"entry_count", summary.entry_count},
+                {"updated_at", summary.updated_at},
+            });
+        }
+        return {{"sessions", sessions},
+                {"current", store.current_id()},
+                {"title", store.current_title()}};
+    };
+    auto broadcast_sessions = [&]() {
+        nlohmann::json payload = session_snapshot_json();
+        payload["type"] = "session";
+        emit(payload);
+    };
+    auto broadcast_state = [&]() {
+        nlohmann::json payload;
+        {
+            std::lock_guard lock(store_mutex);
+            payload = {
+                {"type", "state"},
+                {"busy", running.load()},
+                {"lock_owner", running.load() ? turn_owner_label
+                                              : std::string()},
+                {"queued", queued_prompts.size()},
+                {"session_id", store.current_id()},
+                {"title", store.current_title()},
+                {"host", active_host},
+            };
+        }
+        std::vector<std::shared_ptr<RpcClientConn>> snapshot;
+        {
+            std::lock_guard lock(hub->mutex);
+            snapshot = hub->clients;
+        }
+        for (const auto &client : snapshot) {
+            if (!client) {
+                continue;
+            }
+            nlohmann::json per = payload;
+            per["you"] = client->label;
+            emit_to(client, per);
+        }
+    };
     auto spawn_turn_worker = [&](const std::string &text) {
         worker = std::thread([&, text] {
             try {
@@ -19702,10 +19856,24 @@ int run_rpc_mode(jing::AgentSettings settings,
                     hub->clients.push_back(conn);
                 }
                 spawn_client_reader(conn);
+                {
+                    std::lock_guard lock(hub->mutex);
+                    RpcClientEvent wake;
+                    wake.wake = true;
+                    hub->events.push_back(std::move(wake));
+                }
+                hub->cv.notify_all();
             }
         }).detach();
     }
     spawn_client_reader(primary_client);
+    {
+        std::lock_guard lock(hub->mutex);
+        RpcClientEvent wake;
+        wake.wake = true;
+        hub->events.push_back(std::move(wake));
+    }
+    hub->cv.notify_all();
 
     for (;;) {
         RpcClientEvent item;
@@ -19756,6 +19924,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                 spawn_turn_worker(next.text);
                 break;
             }
+            broadcast_state();
+            broadcast_sessions();
             continue;
         }
         if (item.closed) {
@@ -19780,9 +19950,28 @@ int run_rpc_mode(jing::AgentSettings settings,
                 }
                 item.client->write_fd = -1;
             }
+            queued_prompts.erase(
+                std::remove_if(queued_prompts.begin(),
+                               queued_prompts.end(),
+                               [&](const QueuedPrompt &queued) {
+                                   return !queued.client ||
+                                          !queued.client->alive.load();
+                               }),
+                queued_prompts.end());
+            if (item.client && item.client->label == turn_owner_label) {
+                // 持锁客户端断开时不要让正在等待的审批永远悬着：
+                // 按拒绝处理，让回合自己收尾。
+                std::lock_guard lock(approval_mutex);
+                if (approval_pending) {
+                    approval_decided = true;
+                    approval_granted = false;
+                }
+                approval_cv.notify_all();
+            }
             if (!any_left) {
                 break;
             }
+            broadcast_state();
             continue;
         }
         current_client = item.client;
@@ -19858,6 +20047,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                     emit_to(current_client,
                             {{"type", "event"}, {"event", "error"},
                              {"title", "景"}, {"text", message}});
+                    broadcast_state();
                     continue;
                 }
                 if (!agent->enqueue_message(text)) {
@@ -19894,6 +20084,8 @@ int run_rpc_mode(jing::AgentSettings settings,
             turn_owner_label = requester_label;
             running.store(true);
             response(id, true, {{"accepted", true}});
+            broadcast_state();
+            broadcast_sessions();
             spawn_turn_worker(text);
             continue;
         }
@@ -19944,6 +20136,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"client", requester_label},
                       {"lock_owner", running.load() ? turn_owner_label
                                                    : std::string()},
+                      {"queued", queued_prompts.size()},
                       {"model", settings.model},
                       {"reasoning_effort", settings.reasoning_effort},
                       {"permission_mode",
@@ -19954,20 +20147,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == "session.list") {
-            std::lock_guard lock(store_mutex);
-            nlohmann::json sessions = nlohmann::json::array();
-            for (const auto &summary : store.sessions()) {
-                sessions.push_back({
-                    {"id", summary.id},
-                    {"title", summary.title},
-                    {"parent_id", summary.parent_id},
-                    {"archived", summary.archived},
-                    {"entry_count", summary.entry_count},
-                    {"updated_at", summary.updated_at},
-                });
-            }
-            response(id, true, {{"sessions", sessions},
-                                {"current", store.current_id()}});
+            response(id, true, session_snapshot_json());
             continue;
         }
         if (type == "session.entries") {
@@ -20230,6 +20410,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                      {{"current", active_host},
                       {"exec_host_kind", host_info.kind},
                       {"exec_hostname", host_info.hostname}});
+            broadcast_state();
             continue;
         }
         if (type == "session.new" || type == "session.open" ||
@@ -20300,6 +20481,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                 data["prefill"] = prefill;
             }
             response(id, true, std::move(data));
+            broadcast_sessions();
+            broadcast_state();
             continue;
         }
         if (type == "session.export") {
