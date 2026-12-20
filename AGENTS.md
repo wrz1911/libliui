@@ -222,7 +222,7 @@
   同一 benchmark：未变 1025/2049 节点重复快照从约 4.26/8.45ms 降到
   0.0039/0.0071ms；新增 `mutate` 模式每次改 node-0 强制失效仍约
   4.05/8.06ms，说明剩余成本在 `node_json`/dump；基准用法
-  `agency_observe_bench [nodes] [iterations] [mutate]`。
+  `agency_observe_bench [nodes] [iterations] [mutate|time]`。
 - World 节点 JSON 缓存（B-632）：World 按 node id 缓存 `node_json`；
   `set_node` 只失效被改节点，`remove_node` 删除缓存，`snapshot_at` 仍走直接
   重建；`snapshot_cached()` 用缓存节点复制后拼 children。`mutate` 基准每次
@@ -247,6 +247,12 @@
   30 帧：Gradient 复用/重建约 0.0049/0.0768ms，Image 复用/重建约
   0.0062/0.0168ms。当前小资源重建低于每帧新路径几何的约 20.8ms；结论是
   静态缓存仍有必要但不是主导成本，更大图片/mipmap/每形状资源需另测。
+- World 快照时间推进缓存（B-636）：`snapshot_cached` 在
+  `seq`/host_only 不变、只有 `time_ms` 变化时只更新缓存顶层 `time`，
+  复用节点/children/命令树；`snapshot_dump` 仍按时间失效重建。
+  `agency_observe_bench` 增 `time` 第三参数：1025/2049 节点仅推进时间
+  从 2.9144/5.8951ms 降到 1.1773/2.3812ms；`mutate` 仍约 3.05ms。
+  `core.agency_world` 新增 time-only raw/tree 快照一致性断言。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

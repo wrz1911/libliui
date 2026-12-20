@@ -354,7 +354,7 @@ mutate（每次改变 node-0）     2049    8.0640    8.3349   646133
 
 这里的 `unchanged` 是完整缓存命中后的字符串分配/拷贝成本；`mutate` 每次
 改变一个节点名称以强制失效，仍主要花在 `node_json` 与 JSON `dump()` 上，
-不是本轮的优化对象。基准命令支持第三个参数 `mutate`：
+不是本轮的优化对象。基准命令支持第三个参数 `mutate` 或 `time`：
 
 ```sh
 taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024 50 mutate
@@ -414,6 +414,25 @@ taskset -c 2 build-bench-local/tests/benchmark/libliui_window_resource_bench ima
 gradient-reuse/recreate、image-reuse/recreate），与上表同量级；紧跟构建后
 的首次运行曾观察到 gradient-recreate 0.25ms、image-recreate 0.084ms 的
 上探，说明 GPU 上传/调度有波动。这里只按量级判断，不作为阈值。
+
+## World 快照时间推进缓存（B-636）
+
+`World::snapshot_cached()` 的键原来包含 `time_ms`：live World 每帧推进时间
+时，即使节点与命令没有变化，也会重建整棵 `seq/time/mode/nodes/commands`
+树。现在若 `seq` 与 `include_host_only` 未变，只更新缓存顶层的 `time` 字段
+并复用节点/children/命令树；`snapshot_dump` 仍会因时间变化重新序列化。
+
+`agency_observe_bench` 新增第三参数 `time`，每次测量前推进 1ms（不变量节点、
+不改变 seq），Release `bench-local`、绑定 CPU 2、50 次：
+
+```text
+mode          nodes  before_ms  after_ms
+time          1025     2.9144    1.1773
+time          2049     5.8951    2.3812
+```
+
+剩余成本主要是 321KB/646KB JSON 的 `dump()` 与返回字符串；`node_json` 与
+children 不再因单纯时间推进而重建。节点变化路径仍走 `mutate` 缓存失效。
 
 
 ## UI 栈自下而上的排查（2026-12-20，景）

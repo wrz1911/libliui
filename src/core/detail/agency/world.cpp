@@ -637,8 +637,11 @@ namespace {
 
     const Json &World::snapshot_cached(bool include_host_only) const {
         if (snapshot_cache_valid_ && snapshot_cache_seq_ == seq_ &&
-            snapshot_cache_time_ms_ == time_ms_ &&
             snapshot_cache_host_only_ == include_host_only) {
+            if (snapshot_cache_time_ms_ != time_ms_) {
+                snapshot_cache_["time"] = time_ms_;
+                snapshot_cache_time_ms_ = time_ms_;
+            }
             return snapshot_cache_;
         }
         // Build children once; previously every node scanned the full node

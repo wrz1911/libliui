@@ -268,7 +268,8 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   1025/2049 节点重复快照约 0.004/0.007 ms；每次失效重建约 4.05/8.06 ms，
   已为当前节点增加按 id 的 `node_json` 缓存（B-632）：只修改一个节点时
   1025/2049 节点重建约 3.03/6.09 ms，剩余成本是节点复制、children 拼接与
-  JSON 序列化。
+  JSON 序列化。仅时间推进（节点/seq 不变）时只更新缓存顶层 `time`
+  （B-636），1025/2049 节点约 1.18/2.38 ms，剩余成本为整树 dump。
   `snapshot_at` 回放也已为 node/command 建立局部索引；1025 节点、2000/8000
   次更新的 replay 约 6.08/9.93 ms，剩余成本是事件 payload 解析与 JSON；
 - `lap run` 的 PID 身份已补（B-626）：状态文件记录 `pid`、`/proc` starttime、

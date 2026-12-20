@@ -987,6 +987,14 @@ int main() {
         check(raw_changed == changed_tree.dump() &&
                   raw_changed.find("\"second\"") != std::string::npos,
               "raw snapshot text follows world changes");
+
+        fresh.step(5.0);
+        const Json stepped_tree = tree_protocol.handle(snapshot_request);
+        (void)raw_protocol.handle(snapshot_request);
+        const std::string raw_stepped = raw_protocol.take_raw_response();
+        check(raw_stepped == stepped_tree.dump() &&
+                  near(stepped_tree["result"].value("time", 0.0), 5.0),
+              "raw snapshot follows time-only changes");
     }
 
     if (failures != 0) {

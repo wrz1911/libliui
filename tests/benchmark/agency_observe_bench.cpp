@@ -46,14 +46,15 @@ int main(int argc, char **argv) {
     if (argc > 2) {
         iterations = std::atoi(argv[2]);
     }
-    const bool mutate =
-        argc > 3 && std::strcmp(argv[3], "mutate") == 0;
+    const std::string_view mode = argc > 3 ? argv[3] : "";
+    const bool mutate = mode == "mutate";
+    const bool step_time = mode == "time";
     if (node_count < 0 || node_count > 4096 || iterations <= 0 ||
-        (argc > 3 && !mutate) || argc > 4 ||
+        (argc > 3 && !mutate && !step_time) || argc > 4 ||
         (mutate && node_count == 0)) {
         std::fprintf(
             stderr,
-            "usage: %s [nodes 0..4096] [iterations] [mutate]\n"
+            "usage: %s [nodes 0..4096] [iterations] [mutate|time]\n"
             "       mutate requires nodes >= 1\n",
             argv[0]);
         return 2;
@@ -135,6 +136,14 @@ int main(int argc, char **argv) {
                 libliui_agency_world_destroy(world);
                 return 1;
             }
+        } else if (step_time) {
+            if (libliui_agency_world_step(world, 1.0) !=
+                LIBLIUI_RESULT_OK) {
+                std::fprintf(stderr,
+                             "benchmark: time step failed\n");
+                libliui_agency_world_destroy(world);
+                return 1;
+            }
         }
         char *json = nullptr;
         const Clock::time_point start = Clock::now();
@@ -154,7 +163,8 @@ int main(int argc, char **argv) {
     std::printf(
         "agency observe snapshot%s: nodes=%-4d iterations=%-3d "
         "median_ms=%.4f p95_ms=%.4f bytes=%zu\n",
-        mutate ? " (mutate)" : "", node_count + 1, iterations,
+        mutate ? " (mutate)" : (step_time ? " (time)" : ""),
+        node_count + 1, iterations,
         percentile(snapshot_ms, 0.5),
         percentile(snapshot_ms, 0.95), bytes);
     libliui_agency_world_destroy(world);

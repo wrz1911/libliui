@@ -4312,3 +4312,19 @@ bash scripts/bench-window-resources.sh
   首轮曾出现 0.25/0.084ms 上探，按量级判断，不作为阈值；
 - 该基准只测 frame callback 内创建/绘制 CPU 时间；不是 GPU timestamp，
   也不覆盖更大图片、mipmap 或每形状独立资源。
+
+
+## 203. World 快照时间推进缓存（B-636，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024 50 time
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 2048 50 time
+```
+
+- 仅推进 World 时间、不修改节点/seq 时，`snapshot_cached()` 只更新顶层
+  `time`，不重建节点/children/命令树；`snapshot_dump` 仍按时间失效；
+- `time` 模式 1025/2049 节点中位数从约 2.9144/5.8951ms 降到
+  1.1773/2.3812ms，剩余成本为 321KB/646KB JSON dump；
+- `core.agency_world` 的 raw/tree 快照在 `fresh.step(5.0)` 后仍一致，
+  断言 time-only 更新不会留下旧时间或破坏节点树。

@@ -62,6 +62,10 @@
   `node_json`（set_node 精确失效、remove_node 删除、snapshot_at 不复用）；
   `mutate` 每次仅改一个节点时 1025/2049 节点重建约 3.03/6.09 ms，剩余成本
   是节点复制、children 拼接与整树 dump。
+- World 快照时间推进缓存（B-636）：`seq`/host_only 不变而仅 `time_ms`
+  变化时只更新缓存顶层 `time` 并复用节点/children/命令树；
+  `agency_observe_bench` 的 `time` 模式 1025/2049 节点从约
+  2.91/5.90 ms 降到 1.18/2.38 ms，`snapshot_dump` 仍需重新序列化。
 - 可执行 recipe 示例位于 `examples/llm-recipes/main.cpp`；最小公开 starter
   位于 `examples/lap-starter/`（target `libliui_lap_starter`，`core.lap_starter`）；
   可选 debug sidecar 为 `scripts/lap debug --pid ...`；不新增核心 C ABI。
