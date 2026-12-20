@@ -992,6 +992,12 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
   `shell_stop` 立刻终止；
 - 工具结果超过 `max_tool_output_chars`（24000 字符）时保留头尾（
   约 2/3 头 + 1/3 尾，中间标 `[中间 N 字节已省略]`），不再丢弃尾部日志；
+  宿主提供 `AgentSettings.store_artifact` 钩子时（GUI 与 RPC 都已接线），
+  被截断的 stdout/stderr 的**完整输出**（exit_code/timed_out/truncated +
+  完整 stdout/stderr）会额外存成 `text/plain` artifact，结果头部附
+  `artifact_id: <id>`、`full_stdout_bytes:`、`full_stderr_bytes:` 与
+  `note:` 提示，模型可用 `artifact_read(artifact_id, offset, max_bytes)`
+  分段翻完整日志；没有钩子时只做头尾截断；
 - 默认没有总超时；`shell`/`shell_tty` 可用 `timeout_ms` 给单条命令设墙钟
   上限（毫秒，省略或 0 为不限时；到期后进程组 SIGTERM→SIGKILL）。Agent 层
   把 0（不限时）映射为 `libliui_unix`/unixd 可接受的最大超时值（底层 0 仍
@@ -1528,11 +1534,14 @@ World: session.search / session.read / artifact.read /
 按 5000 条一页循环拉取直到 `has_more=false`（旧 server 没有 `has_more`
 时以“整页 5000 条”作为还有下一页的信号），不再被旧的 200 条钳制截断；
 `SessionStore` 内部持有一把递归互斥量（`mutex_`，随移动构造转移）：
-所有修改型方法和访问器都加锁，`current_id()`/`current_title()`/
-`agent_history()`/`newest_entry_id()`/`model_setting()` 等改为返回加锁
-拷贝，`sessions()`/`entries()` 仍返回内存引用（约定仅由所属 UI 线程读取，
-worker 线程走加锁方法），因此 GUI 的 worker 回调、`AsyncBackupJobs` 线程
-与 UI 线程可以共享同一个 `SessionStore`；`append_to()` 只就地更新缓存
+所有方法和访问器都加锁，`current_id()`/`current_title()`/
+`agent_history()`/`newest_entry_id()`/`model_setting()` 等返回加锁拷贝，
+`sessions()`/`entries()` 也返回加锁拷贝（热点路径每帧取一次到局部变量），
+因此 GUI 的 worker 回调、`AsyncBackupJobs` 线程、RPC 的回合 worker 与
+UI/主循环线程可以共享同一个 `SessionStore`；`append()` 返回新事件在本会话
+内的 seq（失败返回 0），需要新 id 的调用方直接用它，不再 `append()` 后
+再 `newest_entry_id()`（那样会与并发 append 竞争）；RPC 模式因此去掉了
+外部 `store_mutex`（40 处 lock_guard）；`append_to()` 只就地更新缓存
 summary 并按 `updated_at`/`id` 重排，不再每条后台事件都 `reload_sessions()`
 做一次全表查询；后台会话事件同样把完整正文交给 `append()` 路径（超过
 16 KiB 走 artifact 预览），不再额外截断到 8000 字符；`append_entry()`

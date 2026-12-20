@@ -3822,9 +3822,19 @@ int main() {
 
     {
         // Large shell output keeps the head and the tail instead of
-        // dropping the tail.
+        // dropping the tail; with a store_artifact hook the complete
+        // output is saved as an artifact and referenced by id.
         jing::AgentSettings trunc_settings = settings;
         trunc_settings.shell_observe_ms = 3000;
+        std::string stored_text;
+        std::string stored_media_type;
+        trunc_settings.store_artifact =
+            [&](std::string_view text, std::string_view media_type)
+                -> std::string {
+            stored_text = std::string(text);
+            stored_media_type = std::string(media_type);
+            return "art-shell-full-1";
+        };
         int trunc_calls = 0;
         auto trunc_model = [&](const nlohmann::json &request)
             -> std::expected<nlohmann::json, std::string> {
@@ -3839,6 +3849,14 @@ int main() {
             check(observation.find("1\n") != std::string::npos &&
                       observation.find("30000") != std::string::npos,
                   "large shell output keeps both head and tail");
+            check(observation.find("artifact_id: art-shell-full-1") !=
+                      std::string::npos,
+                  "truncated shell output references the full artifact");
+            check(observation.find("full_stdout_bytes:") !=
+                      std::string::npos &&
+                      observation.find("artifact_read") !=
+                          std::string::npos,
+                  "truncated shell output explains the artifact");
             return assistant_text_response("截断检查完成。");
         };
         jing::Agent trunc_agent(
@@ -3848,6 +3866,38 @@ int main() {
         check(trunc_agent.run_turn("输出很多行"),
               "large output turn completes");
         check(trunc_calls == 2, "large output sequence completed");
+        check(stored_media_type == "text/plain" &&
+                  stored_text.size() > 60000 &&
+                  stored_text.find("exit_code: 0") != std::string::npos &&
+                  stored_text.find("29999") != std::string::npos,
+              "store_artifact receives the complete shell output");
+    }
+
+    {
+        // Without a store_artifact hook the truncated output has no
+        // artifact reference.
+        jing::AgentSettings plain_settings = settings;
+        plain_settings.shell_observe_ms = 3000;
+        int plain_calls = 0;
+        auto plain_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++plain_calls;
+            if (plain_calls == 1) {
+                return assistant_shell_response("plain",
+                                                "seq 1 30000");
+            }
+            const std::string observation = tool_content(request);
+            check(observation.find("artifact_id:") == std::string::npos,
+                  "no artifact reference without a store_artifact hook");
+            return assistant_text_response("无 artifact。");
+        };
+        jing::Agent plain_agent(
+            plain_settings, plain_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(plain_agent.run_turn("输出很多行无钩子"),
+              "plain truncated output turn completes");
+        check(plain_calls == 2, "plain output sequence completed");
     }
 
     {

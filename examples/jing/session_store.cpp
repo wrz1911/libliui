@@ -5140,12 +5140,13 @@ std::size_t SessionStore::retain_artifacts(
     return removed;
 }
 
-bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
-                          std::string title, std::string text,
-                          std::int64_t timestamp) {
+std::uint64_t SessionStore::append(Entry::Channel channel,
+                                   Entry::Kind kind, std::string title,
+                                   std::string text,
+                                   std::int64_t timestamp) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (current_id_.empty()) {
-        return false;
+        return 0;
     }
     Entry entry;
     // entry.id (the session-local seq) is allocated inside the write
@@ -5249,18 +5250,19 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
     }();
     if (!ok) {
         exec_sql(db_, "ROLLBACK;");
-        return false;
+        return 0;
     }
     if (!exec_sql(db_, "COMMIT;")) {
         exec_sql(db_, "ROLLBACK;");
-        return false;
+        return 0;
     }
     next_entry_id_ = entry.id + 1;
+    const std::uint64_t new_seq = entry.id;
     entries_.push_back(std::move(entry));
     current_entry_count_++;
     updated_at_ = updated;
     update_current_summary();
-    return true;
+    return new_seq;
 }
 
 bool SessionStore::append_to(std::string_view session_id,
@@ -5273,7 +5275,7 @@ bool SessionStore::append_to(std::string_view session_id,
     }
     if (session_id == current_id_) {
         return append(channel, kind, std::move(title), std::move(text),
-                      timestamp);
+                      timestamp) != 0;
     }
     // The target session must exist in the sessions table.
     std::string target_title;

@@ -1041,12 +1041,13 @@ int main() {
                   "fork title carries the branch marker");
             check(store.prompt_tokens_setting() == 900,
                   "fork copies the last prompt tokens");
+            const auto fork_sessions = store.sessions();
             const auto branch_summary = std::find_if(
-                store.sessions().begin(), store.sessions().end(),
+                fork_sessions.begin(), fork_sessions.end(),
                 [&](const jing::SessionSummary &summary) {
                     return summary.id == store.current_id();
                 });
-            check(branch_summary != store.sessions().end() &&
+            check(branch_summary != fork_sessions.end() &&
                       branch_summary->parent_id == source_id,
                   "fork records the parent session");
             check(store.model_setting() == "deepseek-v4-pro" &&
@@ -1056,12 +1057,13 @@ int main() {
             const std::string branch_id = store.current_id();
             check(store.set_archived(branch_id, true),
                   "archive a session");
+            const auto archived_sessions = store.sessions();
             const auto archived_summary = std::find_if(
-                store.sessions().begin(), store.sessions().end(),
+                archived_sessions.begin(), archived_sessions.end(),
                 [&](const jing::SessionSummary &summary) {
                     return summary.id == branch_id;
                 });
-            check(archived_summary != store.sessions().end() &&
+            check(archived_summary != archived_sessions.end() &&
                       archived_summary->archived,
                   "archive flag is reported");
             check(store.read_entries(branch_id, 0, 100).size() ==
@@ -1069,12 +1071,13 @@ int main() {
                   "archiving preserves session events");
             check(store.set_archived(branch_id, false),
                   "unarchive a session");
+            const auto restored_sessions = store.sessions();
             const auto restored_summary = std::find_if(
-                store.sessions().begin(), store.sessions().end(),
+                restored_sessions.begin(), restored_sessions.end(),
                 [&](const jing::SessionSummary &summary) {
                     return summary.id == branch_id;
                 });
-            check(restored_summary != store.sessions().end() &&
+            check(restored_summary != restored_sessions.end() &&
                       !restored_summary->archived,
                   "unarchive updates the session list");
             check(store.switch_to(source_id) &&
@@ -1153,12 +1156,13 @@ int main() {
                   "message fork restores the pre-message Agent history");
             check(store.user_checkpoint(first_seq).has_value(),
                   "message fork copies earlier checkpoints");
+            const auto message_sessions = store.sessions();
             const auto branch_summary = std::find_if(
-                store.sessions().begin(), store.sessions().end(),
+                message_sessions.begin(), message_sessions.end(),
                 [&](const jing::SessionSummary &summary) {
                     return summary.id == store.current_id();
                 });
-            check(branch_summary != store.sessions().end() &&
+            check(branch_summary != message_sessions.end() &&
                       branch_summary->parent_id == source_id,
                   "message fork records parent session");
             std::string ignored;
@@ -1335,12 +1339,13 @@ int main() {
                   "session A has exactly one extra entry");
             check(store.agent_history() == background_history,
                   "background history is restored on switch");
+            const auto background_sessions = store.sessions();
             const auto summary = std::find_if(
-                store.sessions().begin(), store.sessions().end(),
+                background_sessions.begin(), background_sessions.end(),
                 [&](const jing::SessionSummary &item) {
                     return item.id == session_a;
                 });
-            check(summary != store.sessions().end() &&
+            check(summary != background_sessions.end() &&
                       summary->entry_count == entries_a_before + 1,
                   "sidebar summary entry count updates after append_to");
         }

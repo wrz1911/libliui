@@ -479,6 +479,17 @@
     长笔记截断）、`jing.agent`（shell_poll_wait_ms 默认、fallback 后压缩用
     active model）、`jing.rpc`（工具清单含常驻工具且无 desktop_*、
     Big output 折叠、session.entries 翻页）；
+- 第三轮收尾（2026-12-20 晚）：
+  - `SessionStore::sessions()`/`entries()` 返回加锁拷贝（不再暴露内存引用）；
+    `append()` 返回新 seq（0 失败），GUI `append_entry` 与 RPC event 回调用
+    返回值替代 `append()+newest_entry_id()`；RPC 模式删除外部 `store_mutex`
+    （40 处 lock_guard + 4 个捕获）；修复删除会话处悬空的 SessionSummary 指针；
+  - shell 输出截断时完整输出存 artifact：`AgentSettings.store_artifact` 钩子
+    （GUI/RPC 接线），`shell_result_text` 在 stdout/stderr 超过 24000 字符时
+    把完整输出存为 `text/plain` artifact，结果头部附 `artifact_id:`、
+    `full_stdout_bytes:`、`full_stderr_bytes:` 与 `note:`；system prompt 同步；
+  - 测试：`jing.agent` 验证 store_artifact 收到完整输出与 artifact_id 引用、
+    无钩子时无引用；`jing.sessions`/`jing.memory`/`jing.rpc` 适配拷贝返回；
 - 模型 fallback：`AgentSettings.fallback_models` +
   `JING_FALLBACK_MODELS`（逗号分隔）；主模型重试耗尽且非“已取消”时按候选
   顺序切换备用模型，切换成功后在当前回合保持活跃，`model_retry` 事件说明

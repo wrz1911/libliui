@@ -588,6 +588,10 @@
   sessions()/entries() 仅所属线程）；append_to 就地更新 summary；
   user_checkpoints 每会话保留最新 64 个；append_entry 失败返回 0；后台事件
   不再 8000 截断。
+- 2026-12-20 晚第三轮：`sessions()`/`entries()` 返回加锁拷贝；`append()`
+  返回新 seq（0 失败），GUI/RPC 改用返回值；RPC 删掉外部 `store_mutex`；
+  `AgentSettings.store_artifact` + `shell_result_text` 在截断时把完整输出存
+  artifact 并在结果头部附 artifact_id/full_stdout_bytes/full_stderr_bytes。
 - OCR 缓存预算（B-524）：8 条 + 1 MiB 文本上限，超限淘汰最旧；
   `memory_status.local.cache.l2.ocr` 报告 entries/bytes/limit/capacity/hits/misses。
 - SQLite L3（B-525）：热库 `cache_size=-65536`（64 MiB）、

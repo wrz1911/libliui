@@ -179,6 +179,12 @@ struct AgentSettings {
     // and session event log; an empty return keeps the original result.
     std::function<std::string(std::string_view, std::string_view)>
         tool_result_preview;
+    // Optional: persist a text blob as an artifact and return its id
+    // (empty when storing failed/unavailable). When shell stdout/stderr is
+    // truncated to its head+tail, the complete output is saved through this
+    // so the result can point at it with artifact_id.
+    std::function<std::string(std::string_view, std::string_view)>
+        store_artifact;
     // Reserved native multimodal boundary. A future DeepSeek adapter sets
     // model_media + media_encoder; the current text-only loop leaves these
     // empty and does not inject media into requests.

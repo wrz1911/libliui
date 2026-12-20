@@ -708,7 +708,33 @@ std::string truncate_head_tail(std::string_view text, std::size_t limit) {
 
 std::string shell_result_text(
     const libliui::native::RunResult &result,
-    std::int32_t pid = 0) {
+    std::int32_t pid = 0,
+    const std::function<std::string(std::string_view, std::string_view)>
+        &store_artifact = {}) {
+    const bool stdout_truncated =
+        result.stdout_text.size() > max_tool_output_chars;
+    const bool stderr_truncated =
+        result.stderr_text.size() > max_tool_output_chars;
+    std::string artifact_id;
+    if (store_artifact && (stdout_truncated || stderr_truncated)) {
+        std::string full;
+        full.reserve(result.stdout_text.size() +
+                     result.stderr_text.size() + 128);
+        full += "exit_code: " + std::to_string(result.exit_code) + "\n";
+        full += "timed_out: ";
+        full += result.timed_out ? "true" : "false";
+        full += "\ntruncated: ";
+        full += result.truncated ? "true" : "false";
+        full += "\nstdout:\n";
+        full += result.stdout_text;
+        full += "\nstderr:\n";
+        full += result.stderr_text;
+        try {
+            artifact_id = store_artifact(full, "text/plain");
+        } catch (...) {
+            artifact_id.clear();
+        }
+    }
     std::string text;
     text += "exit_code: ";
     text += std::to_string(result.exit_code);
@@ -724,6 +750,18 @@ std::string shell_result_text(
     text += result.timed_out ? "true" : "false";
     text += "\ntruncated: ";
     text += result.truncated ? "true" : "false";
+    if (!artifact_id.empty()) {
+        text += "\nartifact_id: ";
+        text += artifact_id;
+        text += "\nfull_stdout_bytes: ";
+        text += std::to_string(result.stdout_text.size());
+        text += "\nfull_stderr_bytes: ";
+        text += std::to_string(result.stderr_text.size());
+        text += "\nnote: stdout/stderr 超出 " +
+                std::to_string(max_tool_output_chars) +
+                " 字符，已只保留头尾；完整输出已保存为 artifact，用 "
+                "artifact_read(artifact_id, offset, max_bytes) 分段读取。";
+    }
     text += "\nstdout:\n";
     text += truncate_head_tail(result.stdout_text, max_tool_output_chars);
     text += "\nstderr:\n";
@@ -3341,7 +3379,8 @@ std::string Agent::run_shell(std::string_view arguments) {
         if (!result) {
             return "shell 执行失败: " + result.error();
         }
-        return shell_result_text(*result, pid);
+        return shell_result_text(*result, pid,
+                                 settings_.store_artifact);
     }
     std::string out = std::move(job->pending_stdout);
     job->pending_stdout.clear();
@@ -3408,7 +3447,8 @@ std::string Agent::poll_shell(std::string_view arguments) {
             return "shell 执行失败: " + result.error();
         }
         return std::string(stopped ? "cancelled: true\n" : "") +
-               shell_result_text(*result, pid);
+               shell_result_text(*result, pid,
+                                 settings_.store_artifact);
     }
     std::string out = std::move(job->pending_stdout);
     job->pending_stdout.clear();
@@ -3464,7 +3504,7 @@ std::string Agent::stop_shell(std::string_view arguments) {
         return "shell 执行失败: " + result.error();
     }
     return std::string("cancelled: true\n") +
-           shell_result_text(*result, pid);
+           shell_result_text(*result, pid, settings_.store_artifact);
 }
 
 std::string Agent::shell_input(std::string_view arguments) {

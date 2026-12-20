@@ -214,16 +214,16 @@ public:
     SessionStore &operator=(const SessionStore &) = delete;
     ~SessionStore();
 
-    // sessions()/entries() return references into in-memory state and are
-    // meant for the owning (UI) thread; every mutating method and every
-    // other accessor takes the store's internal recursive mutex, so worker
-    // threads (agent callbacks, backup jobs) can share one SessionStore
-    // safely. The short accessors below return locked copies.
-    [[nodiscard]] const std::vector<SessionSummary> &
-    sessions() const noexcept {
+    // Every accessor takes the store's internal recursive mutex, so worker
+    // threads (agent callbacks, backup jobs) and the UI thread can share
+    // one SessionStore safely. sessions()/entries() return locked copies;
+    // hot paths should fetch them once per frame into a local.
+    [[nodiscard]] std::vector<SessionSummary> sessions() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return summaries_;
     }
-    [[nodiscard]] const std::vector<Entry> &entries() const noexcept {
+    [[nodiscard]] std::vector<Entry> entries() const {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
         return entries_;
     }
     [[nodiscard]] const std::filesystem::path &root() const noexcept {
@@ -380,9 +380,12 @@ public:
                    bool &has_more, std::int64_t since_ms = 0,
                    std::int64_t until_ms = 0) const;
     bool switch_to(std::string_view id, std::size_t entry_window = 1000);
-    bool append(Entry::Channel channel, Entry::Kind kind,
-                std::string title, std::string text,
-                std::int64_t timestamp = 0);
+    // Returns the new entry's session-local seq (0 on failure). Callers
+    // that need the id must use this return value instead of append() +
+    // newest_entry_id(), which could race with a concurrent append.
+    std::uint64_t append(Entry::Channel channel, Entry::Kind kind,
+                         std::string title, std::string text,
+                         std::int64_t timestamp = 0);
     // Append an entry to a session that is not the current one (background
     // turns). Writes the events row + FTS + sessions counters for that
     // session and refreshes the sidebar summaries; the current session's

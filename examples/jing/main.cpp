@@ -1931,7 +1931,10 @@ std::string build_system_prompt(const std::string &environment) {
         "shell_input 写入或 eof，用 shell_signal 发送 INT/TERM/KILL 等信号；"
         "需要终端语义、合并 stdout/stderr 或真实 PTY 时用 shell_tty，"
         "再用 shell_input/shell_poll/shell_signal/shell_stop 控制；"
-        "远端 unixd provider 通过持久 session 支持 stdin、信号与 PTY。\n\n"
+        "远端 unixd provider 通过持久 session 支持 stdin、信号与 PTY。"
+        "shell 的 stdout/stderr 超过 24000 字符时只保留头尾，完成结果会附 "
+        "artifact_id 与 full_stdout_bytes/full_stderr_bytes，完整输出可用 "
+        "artifact_read(artifact_id, offset, max_bytes) 分段读取。\n\n"
         "文件操作直接使用原生文件描述符工具：fs_open 取得 handle 并在打开时"
         "请求一次用户审批，fs_read/fs_write 用显式字节偏移读写，fs_truncate "
         "调整长度，fs_stat 查看 fstat，fs_sync 落盘，fs_list 做高频目录遍历，"
@@ -10591,30 +10594,32 @@ public:
             request_frame();
             return false;
         }
-        const jing::SessionSummary *found = nullptr;
+        jing::SessionSummary found;
+        bool found_session = false;
         for (const jing::SessionSummary &summary :
              session_store->sessions()) {
             if (summary.id == id) {
-                found = &summary;
+                found = summary;
+                found_session = true;
                 break;
             }
         }
-        if (found == nullptr) {
+        if (!found_session) {
             status = "会话不存在";
             request_frame();
             return false;
         }
-        if (!found->archived) {
+        if (!found.archived) {
             status = "只能删除已归档会话";
             request_frame();
             return false;
         }
         DeleteSessionConfirmation pending;
-        pending.id = found->id;
-        pending.title = found->title.empty() ? std::string("新对话")
-                                             : found->title;
+        pending.id = found.id;
+        pending.title = found.title.empty() ? std::string("新对话")
+                                            : found.title;
         pending.tree_count =
-            session_store->session_tree_ids(found->id).size();
+            session_store->session_tree_ids(found.id).size();
         delete_session_pending_ = std::move(pending);
         session_context_menu_open_ = false;
         model_menu_open_ = false;
@@ -13454,10 +13459,9 @@ private:
                                std::string title, std::string text) {
         std::uint64_t entry_id = 0;
         if (session_store) {
-            if (session_store->append(channel, kind, std::move(title),
-                                      std::move(text))) {
-                entry_id = session_store->newest_entry_id();
-            }
+            entry_id = session_store->append(channel, kind,
+                                             std::move(title),
+                                             std::move(text));
         }
         trajectory_scroll_to_bottom_ = true;
         world_dirty_ = true;
@@ -19527,36 +19531,34 @@ int run_rpc_mode(jing::AgentSettings settings,
             return make_backup_agent_config(
                 store, settings.workspace_root);
         });
-    std::mutex store_mutex;
+    // The SessionStore carries its own recursive mutex for every method, so
+    // worker threads (turn worker, backup jobs) and the main loop can share
+    // `store` without an external lock.
     settings.goal_tool =
-        [&store, &store_mutex](std::string_view name,
+        [&store](std::string_view name,
                                std::string_view arguments)
             -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::goal_tool_call(store, name, arguments);
     };
     settings.memory_note_tool =
-        [&store, &store_mutex](std::string_view name,
+        [&store](std::string_view name,
                                std::string_view arguments)
             -> std::string {
-        std::lock_guard lock(store_mutex);
         if (name == "memory_note") {
             return jing::memory_note_json(store, arguments);
         }
         return R"({"ok":false,"error":"未知工具"})";
     };
     settings.todo_tool =
-        [&store, &store_mutex](std::string_view name,
+        [&store](std::string_view name,
                                std::string_view arguments)
             -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::todo_tool_call(store, name, arguments);
     };
     settings.search_sessions =
         [&](std::string_view query, std::string_view session_id,
             std::size_t limit, std::int64_t since_ms,
             std::int64_t until_ms) -> std::string {
-        std::lock_guard lock(store_mutex);
         std::optional<std::string_view> scope;
         if (!session_id.empty()) {
             scope = session_id;
@@ -19567,14 +19569,12 @@ int run_rpc_mode(jing::AgentSettings settings,
     settings.read_session =
         [&](std::string_view session_id, std::uint64_t after_seq,
             std::size_t limit) -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::session_read_json(store, session_id, after_seq,
                                       limit);
     };
     settings.read_artifact =
         [&](std::string_view artifact_id, std::uint64_t offset,
             std::uint64_t max_bytes) -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::artifact_read_json(store, artifact_id, offset,
                                         max_bytes);
     };
@@ -19582,35 +19582,30 @@ int run_rpc_mode(jing::AgentSettings settings,
         [&](std::string_view query, std::string_view workspace,
             std::int64_t since_ms, std::int64_t until_ms,
             std::size_t limit) -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::operation_search_json(
             store, query, workspace, since_ms, until_ms, limit);
     };
     settings.backup_status =
         [&](std::size_t limit) -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::backup_status_json(
             store,
             make_backup_agent_config(store,
                                      settings.workspace_root),
             limit);
     };
-    settings.memory_status = [&store, &store_mutex]() -> std::string {
-        std::lock_guard lock(store_mutex);
+    settings.memory_status = [&store]() -> std::string {
         return jing::memory_status_json(store);
     };
     settings.backup_search =
         [&](std::string_view query, std::string_view kind,
             std::uint64_t before_id,
             std::size_t limit) -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::backup_search_json(
             store, query, kind, before_id, limit);
     };
     settings.backup_inspect =
         [&](std::uint64_t backup_id, std::string_view path,
             std::size_t max_bytes) -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::backup_inspect_json(
             store,
             make_backup_agent_config(store,
@@ -19620,7 +19615,6 @@ int run_rpc_mode(jing::AgentSettings settings,
     settings.recovery_preview =
         [&](std::uint64_t backup_id,
             std::size_t limit) -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::recovery_preview_json(
             store,
             make_backup_agent_config(store,
@@ -19631,36 +19625,30 @@ int run_rpc_mode(jing::AgentSettings settings,
         [&](std::uint64_t backup_id,
             const std::vector<std::string> &paths,
             bool all, std::string_view call_id) -> std::string {
-        std::lock_guard lock(store_mutex);
         return backup_jobs->submit_recovery(
             backup_id, paths, all, call_id);
     };
     settings.backup_run =
         [&](std::string_view kind,
             std::string_view call_id) -> std::string {
-        std::lock_guard lock(store_mutex);
         return backup_jobs->submit_backup(kind, call_id);
     };
     settings.backup_verify =
         [&](std::uint64_t backup_id,
             std::string_view call_id) -> std::string {
-        std::lock_guard lock(store_mutex);
         return backup_jobs->submit_verify(backup_id, call_id);
     };
     settings.backup_drill =
         [&](std::uint64_t backup_id,
             std::string_view call_id) -> std::string {
-        std::lock_guard lock(store_mutex);
         return backup_jobs->submit_drill(backup_id, call_id);
     };
     settings.job_poll =
         [&](std::string_view job_id) -> std::string {
-        std::lock_guard lock(store_mutex);
         return backup_jobs->poll(job_id);
     };
     settings.job_cancel =
         [&](std::string_view job_id) -> std::string {
-        std::lock_guard lock(store_mutex);
         return backup_jobs->cancel(job_id);
     };
     // Same context rules as the window: desktop tools need a desktop
@@ -19674,10 +19662,15 @@ int run_rpc_mode(jing::AgentSettings settings,
                  std::string_view result) -> std::string {
         return jing::tool_result_preview(store, name, result).json;
     };
+    settings.store_artifact =
+        [&store](std::string_view text,
+                 std::string_view media_type) -> std::string {
+        const auto stored = store.put_artifact(text, media_type);
+        return stored ? stored->id : std::string{};
+    };
     settings.before_tool =
         [&](std::string_view tool, std::string_view arguments,
             std::string_view call_id) {
-        std::lock_guard lock(store_mutex);
         (void)jing::operation_checkpoint_json(
             store,
             make_backup_agent_config(store,
@@ -19686,7 +19679,6 @@ int run_rpc_mode(jing::AgentSettings settings,
     };
     settings.check_shell_command =
         [&](std::string_view command) -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::backup_guard_shell_command(
             make_backup_agent_config(store,
                                      settings.workspace_root),
@@ -19694,7 +19686,6 @@ int run_rpc_mode(jing::AgentSettings settings,
     };
     settings.check_write_path =
         [&](std::string_view path) -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::backup_guard_write_path(
             make_backup_agent_config(store,
                                      settings.workspace_root),
@@ -19703,7 +19694,6 @@ int run_rpc_mode(jing::AgentSettings settings,
     settings.memory_search =
         [&](std::string_view query, std::size_t limit,
             std::int64_t since_ms, std::int64_t until_ms) -> std::string {
-        std::lock_guard lock(store_mutex);
         return jing::memory_search_json(store, query, limit, since_ms,
                                         until_ms);
     };
@@ -19712,17 +19702,14 @@ int run_rpc_mode(jing::AgentSettings settings,
             std::size_t journal_limit) -> std::string {
         std::optional<jing::Operation> operation;
         {
-            std::lock_guard lock(store_mutex);
             operation = store.operation_by_id(operation_id);
         }
         if (!operation) {
-            std::lock_guard lock(store_mutex);
             return jing::operation_context_json(
                 store, operation_id, journal_limit);
         }
         const std::string journal =
             jing::operation_journal_json(*operation, journal_limit);
-        std::lock_guard lock(store_mutex);
         return jing::operation_context_json(
             store, operation_id, journal_limit, journal);
     };
@@ -19910,18 +19897,18 @@ int run_rpc_mode(jing::AgentSettings settings,
     };
     auto event = [&](const jing::AgentEvent &value) {
         {
-            std::lock_guard lock(store_mutex);
             switch (value.kind) {
                 case jing::AgentEventKind::assistant_message:
                     (void)store.append(jing::Entry::Channel::conversation,
                                        jing::Entry::Kind::assistant,
                                        "景", value.text);
                     break;
-                case jing::AgentEventKind::tool_call:
-                    if (store.append(jing::Entry::Channel::system,
+                case jing::AgentEventKind::tool_call: {
+                    const std::uint64_t entry_seq =
+                        store.append(jing::Entry::Channel::system,
                                      jing::Entry::Kind::tool,
-                                     value.title, value.text) &&
-                        !value.call_id.empty()) {
+                                     value.title, value.text);
+                    if (entry_seq != 0 && !value.call_id.empty()) {
                         std::error_code cwd_error;
                         const auto cwd =
                             std::filesystem::current_path(cwd_error);
@@ -19931,21 +19918,23 @@ int run_rpc_mode(jing::AgentSettings settings,
                             value.text,
                             settings.workspace_root.string(),
                             cwd_error ? std::string{} : cwd.string(),
-                            store.newest_entry_id(),
-                            settings.exec_host);
+                            entry_seq, settings.exec_host);
                     }
                     break;
-                case jing::AgentEventKind::tool_result:
-                    if (store.append(jing::Entry::Channel::system,
+                }
+                case jing::AgentEventKind::tool_result: {
+                    const std::uint64_t entry_seq =
+                        store.append(jing::Entry::Channel::system,
                                      jing::Entry::Kind::tool,
                                      value.title + " · 结果",
-                                     value.text) &&
-                        !value.call_id.empty()) {
+                                     value.text);
+                    if (entry_seq != 0 && !value.call_id.empty()) {
                         (void)store.finish_operation(
-                            value.call_id, store.newest_entry_id(),
+                            value.call_id, entry_seq,
                             operation_pid_from_text(value.text));
                     }
                     break;
+                }
                 case jing::AgentEventKind::tool_output:
                     (void)store.append(jing::Entry::Channel::system,
                                        jing::Entry::Kind::tool,
@@ -19954,16 +19943,17 @@ int run_rpc_mode(jing::AgentSettings settings,
                                            : "shell · stdout",
                                        value.text);
                     break;
-                case jing::AgentEventKind::queued_message:
-                    (void)store.append(jing::Entry::Channel::conversation,
-                                       jing::Entry::Kind::user, "你",
-                                       value.text);
-                    if (value.history.is_array() &&
-                        store.newest_entry_id() != 0) {
+                case jing::AgentEventKind::queued_message: {
+                    const std::uint64_t entry_seq =
+                        store.append(jing::Entry::Channel::conversation,
+                                     jing::Entry::Kind::user, "你",
+                                     value.text);
+                    if (value.history.is_array() && entry_seq != 0) {
                         (void)store.save_user_checkpoint(
-                            store.newest_entry_id(), value.history);
+                            entry_seq, value.history);
                     }
                     break;
+                }
                 case jing::AgentEventKind::turn_cancelled:
                     (void)store.append(jing::Entry::Channel::system,
                                        jing::Entry::Kind::process,
@@ -20032,7 +20022,6 @@ int run_rpc_mode(jing::AgentSettings settings,
         emit(event_payload);
     };
     {
-        std::lock_guard lock(store_mutex);
         std::string model_name = store.model_setting();
         if (model_name.empty()) {
             model_name = base_model;
@@ -20110,7 +20099,6 @@ int run_rpc_mode(jing::AgentSettings settings,
         if (worker.joinable()) {
             worker.join();
         }
-        std::lock_guard lock(store_mutex);
         (void)store.save_agent_history();
     };
     struct QueuedPrompt {
@@ -20122,7 +20110,6 @@ int run_rpc_mode(jing::AgentSettings settings,
     };
     std::deque<QueuedPrompt> queued_prompts;
     auto session_snapshot_json = [&]() -> nlohmann::json {
-        std::lock_guard lock(store_mutex);
         nlohmann::json sessions = nlohmann::json::array();
         for (const auto &summary : store.sessions()) {
             sessions.push_back({
@@ -20147,7 +20134,6 @@ int run_rpc_mode(jing::AgentSettings settings,
         const bool is_running = running.load();
         nlohmann::json payload;
         {
-            std::lock_guard lock(store_mutex);
             payload = {
                 {"type", "state"},
                 {"busy", is_running},
@@ -20678,24 +20664,15 @@ int run_rpc_mode(jing::AgentSettings settings,
                 if (worker.joinable()) {
                     worker.join();
                 }
-                bool appended = false;
-                {
-                    std::lock_guard lock(store_mutex);
-                    appended = store.append(
-                        jing::Entry::Channel::conversation,
-                        jing::Entry::Kind::user, "你", next.text);
-                    if (appended) {
-                        const std::uint64_t entry_id =
-                            store.newest_entry_id();
-                        if (entry_id != 0) {
-                            (void)store.save_user_checkpoint(
-                                entry_id, agent->history());
-                        }
-                    }
-                }
-                if (!appended) {
+                const std::uint64_t entry_id =
+                    store.append(jing::Entry::Channel::conversation,
+                                 jing::Entry::Kind::user, "你",
+                                 next.text);
+                if (entry_id == 0) {
                     continue;
                 }
+                (void)store.save_user_checkpoint(entry_id,
+                                                 agent->history());
                 if (account) {
                     agent->set_account_token(account->token());
                 }
@@ -20877,20 +20854,16 @@ int run_rpc_mode(jing::AgentSettings settings,
                 worker.join();
             }
             {
-                std::lock_guard lock(store_mutex);
-                if (!store.append(jing::Entry::Channel::conversation,
-                                  jing::Entry::Kind::user, "你",
-                                  text)) {
+                const std::uint64_t entry_id =
+                    store.append(jing::Entry::Channel::conversation,
+                                 jing::Entry::Kind::user, "你", text);
+                if (entry_id == 0) {
                     response(id, false, nlohmann::json::object(),
                              "无法写入用户消息");
                     continue;
                 }
-                const std::uint64_t entry_id =
-                    store.newest_entry_id();
-                if (entry_id != 0) {
-                    (void)store.save_user_checkpoint(
-                        entry_id, agent->history());
-                }
+                (void)store.save_user_checkpoint(entry_id,
+                                                 agent->history());
             }
             if (account) {
                 agent->set_account_token(account->token());
@@ -20979,7 +20952,6 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == "get_state") {
-            std::lock_guard lock(store_mutex);
             response(id, true,
                      {{"session_id", store.current_id()},
                       {"title", store.current_title()},
@@ -21025,7 +20997,6 @@ int run_rpc_mode(jing::AgentSettings settings,
                 std::string error;
                 nlohmann::json data;
                 {
-                    std::lock_guard lock(store_mutex);
                     const std::string target =
                         wanted.empty() ? store.current_id() : wanted;
                     try {
@@ -21058,7 +21029,6 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == "host.list") {
-            std::lock_guard lock(store_mutex);
             const auto hosts = parse_remote_hosts(
                 store.app_setting("remote_hosts").value_or(""));
             nlohmann::json items = nlohmann::json::array();
@@ -21081,7 +21051,6 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == "host.add") {
-            std::lock_guard lock(store_mutex);
             const std::string name =
                 command.value("name", std::string());
             const std::string socket =
@@ -21118,7 +21087,6 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == "host.remove") {
-            std::lock_guard lock(store_mutex);
             const std::string name =
                 command.value("name", std::string());
             auto hosts = parse_remote_hosts(
@@ -21145,7 +21113,6 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == "host.default") {
-            std::lock_guard lock(store_mutex);
             std::string name = command.value("name", std::string());
             if (name == "local") {
                 name.clear();
@@ -21204,7 +21171,6 @@ int run_rpc_mode(jing::AgentSettings settings,
                     bool remote_enabled = false;
                     std::vector<RemoteHostConfig> hosts;
                     {
-                        std::lock_guard lock(store_mutex);
                         remote_enabled =
                             store.app_setting("remote_connections_enabled")
                                 .value_or("") == "1";
@@ -21308,7 +21274,6 @@ int run_rpc_mode(jing::AgentSettings settings,
                     // apply; the conversation history and model settings
                     // carry over.
                     {
-                        std::lock_guard lock(store_mutex);
                         const nlohmann::json history =
                             store.agent_history();
                         agent = std::make_unique<jing::Agent>(
@@ -21370,7 +21335,6 @@ int run_rpc_mode(jing::AgentSettings settings,
             bool ok = false;
             std::string prefill;
             {
-                std::lock_guard lock(store_mutex);
                 if (type == "session.new") {
                     ok = store.create_new();
                 } else if (type == "session.fork") {
@@ -21419,7 +21383,6 @@ int run_rpc_mode(jing::AgentSettings settings,
                 std::string html_text;
                 std::string current;
                 {
-                    std::lock_guard lock(store_mutex);
                     current = store.current_id();
                     const auto jsonl = store.export_jsonl(current);
                     const auto html = store.export_html(current);
@@ -22465,6 +22428,16 @@ int main(int argc, char **argv) {
     settings.tool_result_preview =
         [&app](std::string_view name, std::string_view result) {
         return app.agent_tool_result_preview(name, result);
+    };
+    settings.store_artifact =
+        [&app](std::string_view text,
+               std::string_view media_type) -> std::string {
+        if (!app.session_store) {
+            return {};
+        }
+        const auto stored =
+            app.session_store->put_artifact(text, media_type);
+        return stored ? stored->id : std::string{};
     };
     app.status =
         "模型 " + settings.model +
