@@ -351,6 +351,10 @@
   变化及新增/消失诊断；本仓库同时将 `plan_diff` 加入 catalog features 并移除
   `no_diff` limitation。`core.xun` 覆盖文本变化、相同 Plan、插入节点和诊断
   增删；不改变 C ABI/World/LAP。
+- 巽为风真实窗口示例（B-655）：新增 `examples/xun-card/main.cpp` 与
+  target `libliui_xun_card_demo`，在真实 Wayland frame 回调里
+  `Engine::solve` + `draw_plan`；在会话中用 spectacle 截屏验证标题/正文/
+  两列 caption。该示例只是调用方，引擎仍默认隐形、headless、无新运行时。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

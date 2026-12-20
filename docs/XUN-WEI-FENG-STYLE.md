@@ -704,6 +704,9 @@ xun.catalog
   style/text 变化及新增/消失的诊断；
 - `draw_plan(canvas, plan)` 薄适配器：只调用公开 Canvas 的矩形填充、描边和
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
+- 可选真实窗口示例 `examples/xun-card/main.cpp`（target
+  `libliui_xun_card_demo`）：在真实 Wayland frame 回调中 solve 并 draw；
+  引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 
 **尚未实现**：role/state 注册、JSON 工具面、裁剪/圆角策略、

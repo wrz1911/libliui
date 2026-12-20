@@ -1933,6 +1933,15 @@ target_link_libraries(libliui_wayland_text_cpp_demo PRIVATE libliui_core Threads
 add_executable(libliui_ui_public_demo examples/ui-public/main.cpp)
 target_link_libraries(libliui_ui_public_demo PRIVATE
     libliui_ui libliui_core Threads::Threads)
+
+add_executable(libliui_xun_card_demo examples/xun-card/main.cpp)
+target_link_libraries(libliui_xun_card_demo PRIVATE
+    libliui_ui libliui_core Threads::Threads)
+target_compile_options(libliui_xun_card_demo PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+
 add_executable(libliui_ui_gallery examples/ui-gallery/main.cpp)
 target_link_libraries(libliui_ui_gallery PRIVATE
     libliui_ui libliui_core Threads::Threads)

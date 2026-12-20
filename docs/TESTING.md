@@ -4616,3 +4616,20 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
   style_changed、text_changed（含 text_content 与文本行盒）；
 - `core.xun` 覆盖 patch 后 title 文本变化、相同 Plan 的 diff 为空、插入节点
   产生 added、合成诊断产生 added_diagnostics。
+
+
+## 221. 巽为风真实窗口示例（B-655，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_card_demo -j 4
+env XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+  build/libliui_xun_card_demo
+```
+
+- `examples/xun-card` 在真实 Wayland frame 回调中调用
+  `Engine::solve(theme, scene, canvas_size)`，再调用
+  `xun::draw_plan(canvas.native_handle(), plan)`；
+- 真实会话中 startup 日志正常；用 `spectacle` 截屏确认标题、正文与
+  `LIGHT` / `INVISIBLE / EVERYWHERE` 两列 caption 可见；
+- 示例没有 LAP/World 绑定，也不把引擎变成常驻服务；它是调用方演示。

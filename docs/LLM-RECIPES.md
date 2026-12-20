@@ -118,6 +118,21 @@ if (const auto size = libliui::ui::measure_card(ui, card)) {
 同源记录见
 [`examples/ui-preview/main.cpp`](../examples/ui-preview/main.cpp)。
 
+### 3.1 Prototype recipe：巽为风 headless solve → 真实窗口
+
+```cpp
+const auto plan = engine.solve(*theme, scene,
+                               {size->width, size->height});
+if (plan) {
+    (void)libliui::xun::draw_plan(canvas.native_handle(), *plan);
+}
+```
+
+这是可选 prototype：`Engine` 只在调用时存在，`solve` 不需要窗口/GPU；
+`draw_plan` 只是把 Plan 映射到公开 Canvas，不建立第二渲染路径。完整真实
+窗口例子是 [`examples/xun-card/main.cpp`](../examples/xun-card/main.cpp)
+（target `libliui_xun_card_demo`）。
+
 ## 4. Recipe：多 stop 渐变背景
 
 ```cpp

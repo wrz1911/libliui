@@ -715,6 +715,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-652 | 巽为风不可变 patch：新增类型化 `PatchOp` 与 `patch(scene, ops, expected_revision)`；支持文本/role/尺寸/padding/gap/style 修改及按索引插入、删除子节点；revision 失配、节点缺失、非法目标、索引越界返回结构化诊断，失败原子回退；`core.xun` 覆盖 set_text、insert/remove、revision 失配、非法目标 | 用户目标要求可修复、可组合；整棵重建对 LLM 不友好，按稳定 id 的不可变编辑提供可回滚的修改面，同时保持 Scene 作为值、失败不产生部分修改；不新增 C ABI/World/LAP，JSON/diff 留待后续 |
 | B-653 | 巽为风 Plan diff：新增 `NodeDelta`/`PlanDiff` 与 `xun::diff`，按稳定 id 比较节点增删、kind/box/style/text 变化和诊断增删；catalog 增 `plan_diff` feature、移除 `no_diff` limitation | 用户目标要求可查询、可修复；patch 之后需要知道实际变化，整体重看 Plan 不利于 LLM 自纠错；diff 只比较派生 Plan，不改变 Scene 真源，也不新增协议/ABI |
 | B-654 | 巽为风命名与隐形原则：设计文档明确“风无处不在、通常不可见、木生火、火借风势”；后续不得因功能扩展把它变成可见框架、常驻服务、第二协议或第二真源；`draw_plan` 只作为按需薄适配器 | 用户解释命名意图：Headless、平时不可见、纯给 LLM 方便求解；这约束了后续架构边界，防止把求解器做成新的 UI 运行时或品牌化层；不改变现有 ABI/World/LAP |
+| B-655 | 巽为风真实窗口示例：新增 `examples/xun-card/main.cpp` / `libliui_xun_card_demo`，frame 内 solve 并用 `draw_plan` 画标题、正文、两列 Fill caption；在 Wayland 会话用 spectacle 截屏验证 | 目标要求接入真实 UI；内部 Painter 测试只证明 API 可调用，真实 Window 才能证明 Engine + public Canvas 的组合；示例是调用方，不是新运行时/新协议，也不改变引擎默认隐形与 headless 性质 |
 
 ## 3. 继承自 Lyren
 
