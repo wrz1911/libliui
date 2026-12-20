@@ -307,6 +307,10 @@
   [agent-native prior art](https://raw.githubusercontent.com/gkoreli/nisli/ea43f23ad8f1f831f31b1edac8a133466889a53f/docs/research/nextgen/PRIOR-ART/04-AGENT-NATIVE-AND-GENERATIVE-UI.md)
   的 A2UI 闭合词汇/escape/机器读取证据；结论是闭合核心 + typed override +
   显式诊断，而不是 CSS/QML 或新协议；spacing/density 必须是 token 轴。
+- 命名原则：巽为风取“风无处不在、通常不可见，木生火、火借风势”之意，是
+  headless、纯值、可选、无强制运行时的求解层；不能因为加功能而变成可见
+  框架、常驻服务、第二协议或第二个真源。Canvas/Existing widgets/应用是木
+  与火，风只提供求解与诊断，不抢用户可见层；`draw_plan` 也只在调用时出现。
 - 巽为风 Phase 1 prototype（B-647）：新增 header-only
   `include/libliui/xun.hpp`，实现 row/column/text、Hug/Fixed、Fill（B-647
   初版仅跨轴）、

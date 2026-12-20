@@ -3,13 +3,31 @@
 > 状态：设计草案（experimental）+ Phase 1 prototype；尚不构成稳定 ABI、
 > 已承诺 API 或新的 LAP 协议。Phase 1 实现见
 > [include/libliui/xun.hpp](../include/libliui/xun.hpp)，仍有意保留的切口
-> 见下文“实现现状”。名字只作为项目代号，不引入额外语义。
+> 见下文“实现现状”。名字同时是项目代号和实现约束（见下文“为什么叫巽为风”）。
 >
 > 相关文档：[LLM-NATIVE.md](LLM-NATIVE.md)、[THEMING.md](THEMING.md)、
 > [PUBLIC-UI-CONTRACT.md](PUBLIC-UI-CONTRACT.md)、
 > [layout.hpp](../include/libliui/ui/layout.hpp)、
 > [text_layout.hpp](../include/libliui/ui/text_layout.hpp)、
 > [document_flow.hpp](../include/libliui/ui/document_flow.hpp)。
+
+## 为什么叫巽为风
+
+巽为风：风无处不在，却通常看不见；木生火，火要借风势。这个引擎也应当如此：
+它不是用户能看到的界面层，也不是必须常驻的运行时；它不持有窗口、不持有
+World、不创建后台服务、不要求注册。它只是一套 headless、纯值、可选的求解
+能力，嵌在任何入口、任何帧、任何测试里。调用时，它把 Scene、主题和显式
+状态求解成布局、样式、行盒和诊断，让 Canvas/UI/应用把界面立起来；不调用
+时，它不存在。
+
+- **风看不见**：默认没有可见 UI、没有独立进程、没有第二协议、没有隐藏真源；
+- **风无处不在**：任何语言、模块、测试或工具只要能传 Scene 值就能接入；
+- **风助火势**：只负责求解和诊断，不替真实 UI/应用决定语义；
+- **木生火**：现有 Canvas、控件、Document 和应用代码是木；巽为风不重写它们，
+  只让它们更容易被 LLM 点着。
+
+因此“巽为风”不是品牌化前缀，而是实现约束：隐形、轻、headless、无状态、
+可注入、可退出。
 
 ## 0. 一句话
 

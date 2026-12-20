@@ -714,6 +714,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-651 | 巽为风自检层：新增 `Catalog`/`catalog()`、`NodeInspection`/`inspect()`、`Validation`/`validate()`，以及 `contrast_low` 诊断（sRGB 相对亮度、默认 4.5）；`core.xun` 覆盖 catalog 词表、inspect 命中/未命中、低对比度场景 | 用户目标要求可查询、可修复；LLM 需要先知道可用词汇，再看单节点与诊断，并能做至少一项独立规则检查；对比度只做 sRGB 近似，透明背景/半透明文字不做判断，避免假精确；不新增 C ABI/World/LAP |
 | B-652 | 巽为风不可变 patch：新增类型化 `PatchOp` 与 `patch(scene, ops, expected_revision)`；支持文本/role/尺寸/padding/gap/style 修改及按索引插入、删除子节点；revision 失配、节点缺失、非法目标、索引越界返回结构化诊断，失败原子回退；`core.xun` 覆盖 set_text、insert/remove、revision 失配、非法目标 | 用户目标要求可修复、可组合；整棵重建对 LLM 不友好，按稳定 id 的不可变编辑提供可回滚的修改面，同时保持 Scene 作为值、失败不产生部分修改；不新增 C ABI/World/LAP，JSON/diff 留待后续 |
 | B-653 | 巽为风 Plan diff：新增 `NodeDelta`/`PlanDiff` 与 `xun::diff`，按稳定 id 比较节点增删、kind/box/style/text 变化和诊断增删；catalog 增 `plan_diff` feature、移除 `no_diff` limitation | 用户目标要求可查询、可修复；patch 之后需要知道实际变化，整体重看 Plan 不利于 LLM 自纠错；diff 只比较派生 Plan，不改变 Scene 真源，也不新增协议/ABI |
+| B-654 | 巽为风命名与隐形原则：设计文档明确“风无处不在、通常不可见、木生火、火借风势”；后续不得因功能扩展把它变成可见框架、常驻服务、第二协议或第二真源；`draw_plan` 只作为按需薄适配器 | 用户解释命名意图：Headless、平时不可见、纯给 LLM 方便求解；这约束了后续架构边界，防止把求解器做成新的 UI 运行时或品牌化层；不改变现有 ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 
