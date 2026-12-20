@@ -1766,7 +1766,8 @@ inline Value validation_value(const Validation &validation) {
          {"diagnostics", diagnostics_value(validation.diagnostics)}});
 }
 
-inline Value catalog_value(const Catalog &catalog) {
+inline Value catalog_value(const Catalog &catalog,
+                           const Tokens *tokens = nullptr) {
     auto names = [](const auto &infos) {
         Array array;
         for (const auto &info : infos) {
@@ -1795,8 +1796,8 @@ inline Value catalog_value(const Catalog &catalog) {
     for (std::string_view limitation : catalog.limitations) {
         limitations.push_back(Value(limitation));
     }
-    return make_object(
-        {{"schema_version", Value(catalog.schema_version)},
+    Object object{
+        {"schema_version", Value(catalog.schema_version)},
          {"solver_version", Value(catalog.solver_version)},
          {"kinds", names(catalog.kinds)},
          {"roles", names(catalog.roles)},
@@ -1810,7 +1811,20 @@ inline Value catalog_value(const Catalog &catalog) {
          {"space_tokens", strings(catalog.space_tokens)},
          {"diagnostics", Value(std::move(diagnostics))},
          {"features", Value(std::move(features))},
-         {"limitations", Value(std::move(limitations))}});
+         {"limitations", Value(std::move(limitations))}};
+    if (tokens != nullptr) {
+        object.emplace(
+            "space_values",
+            make_object({
+                {"none", Value(0.0)},
+                {"xs", Value(tokens->space_xs)},
+                {"sm", Value(tokens->space_sm)},
+                {"md", Value(tokens->space_md)},
+                {"lg", Value(tokens->space_lg)},
+                {"xl", Value(tokens->space_xl)},
+            }));
+    }
+    return Value(std::move(object));
 }
 
 inline Value inspection_value(const NodeInspection &inspection) {
@@ -2292,7 +2306,7 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
         if (!reject_unknown(*request, {"tool"}, "request", error)) {
             return std::unexpected(error);
         }
-        return catalog_value(catalog());
+        return catalog_value(catalog(), &engine.tokens());
     }
     if (tool == "xun.measure") {
         if (!reject_unknown(*request, {"tool", "node", "viewport"},
@@ -2649,9 +2663,10 @@ inline std::string scene_to_json(const Scene &scene) {
     return output;
 }
 
-inline std::string catalog_to_json(const Catalog &catalog) {
+inline std::string catalog_to_json(const Catalog &catalog,
+                                   const Tokens *tokens = nullptr) {
     std::string output;
-    detail::write_value(detail::catalog_value(catalog), output);
+    detail::write_value(detail::catalog_value(catalog, tokens), output);
     return output;
 }
 

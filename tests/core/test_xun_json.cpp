@@ -164,14 +164,18 @@ int main() {
         return 1;
     }
     const std::string catalog_text =
-        libliui::xun::json::catalog_to_json(catalog());
+        libliui::xun::json::catalog_to_json(catalog(),
+                                            &engine->tokens());
     if (!check(catalog_text.find("\"schema_version\":\"xun-0.1\"") !=
                    std::string::npos &&
                    catalog_text.find("\"states\"") != std::string::npos &&
                    catalog_text.find("\"colors\"") != std::string::npos &&
                    catalog_text.find("\"text_roles\"") != std::string::npos &&
                    catalog_text.find("\"overflows\"") != std::string::npos &&
-                   catalog_text.find("\"scroll_axes\"") != std::string::npos,
+                   catalog_text.find("\"scroll_axes\"") != std::string::npos &&
+                   catalog_text.find("\"space_values\"") !=
+                       std::string::npos &&
+                   catalog_text.find("\"lg\":16") != std::string::npos,
                "catalog JSON output")) {
         return 1;
     }
@@ -196,6 +200,8 @@ int main() {
         *engine, *theme, R"({"tool":"xun.catalog"})");
     if (!check(catalog_response.find("\"ok\":true") != std::string::npos &&
                    catalog_response.find("\"schema_version\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"space_values\"") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
         return 1;

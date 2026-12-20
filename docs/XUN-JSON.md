@@ -83,8 +83,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 ## 输出
 
 - `catalog_to_json`：版本、kinds/roles/size_modes/alignments/overflows/
-  scroll_axes/states、
-  colors/text_roles/space_tokens、诊断编码、features、limitations；
+  scroll_axes/states、colors/text_roles/space_tokens、可选 `space_values`、
+  诊断编码、features、limitations；
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围）和
   diagnostics；

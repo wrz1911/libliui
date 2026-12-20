@@ -4992,3 +4992,16 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
   绝对坐标；
 - JSON 工具新增 `xun.caret` / `xun.selection`；`core.xun(_json)` 覆盖输出；
 - catalog feature 30；无新增 limitation。
+
+
+## 246. 巽为风 catalog token 数值（B-680，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- `catalog_value`/`catalog_to_json` 增加可选 `Tokens*`，输出 `space_values`；
+- `xun.catalog` 工具自动附带当前 Engine 的 spacing token 数值；
+- `core.xun_json` 覆盖 `space_values` 与默认 `lg=16`；
+- catalog feature 31；无新增 limitation。

@@ -697,6 +697,8 @@ xun.catalog
 - C++ `Engine::create` / `Engine::solve` 与 `SolvedNode` 查询；
 - `catalog()` 公布当前 kind/role/size/diagnostic 编码、features 与 limitations；
   B-665 又公开 22 个 ThemeColor、9 个 TextRole、6 个 spacing token 名称；
+  B-680 允许 `catalog_to_json`/`xun.catalog` 附带 Engine 的 spacing token
+  数值；
   `inspect(plan, id)` 返回节点副本和该节点诊断；`validate(plan, min_contrast)`
   复制布局诊断并追加 sRGB 文本对比度检查（`contrast_low`）；
 - `Engine::measure(theme, node, viewport)` 返回单节点 box/文本/诊断；

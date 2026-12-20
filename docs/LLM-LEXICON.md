@@ -100,7 +100,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 用户可能说 | 规范入口 | 关键语义 |
 |---|---|---|
 | 按角色/约束排一个界面 | `xun::Scene`、`xun::Engine::solve(theme, scene, viewport)` | 值树 → `Plan`；无 Window/GPU/World/LAP 依赖 |
-| 查支持的词表 | `xun::catalog()` | kind/role/size mode/state/align/color/text-role/spacing/诊断编码、features、limitations |
+| 查支持的词表 | `xun::catalog()` / `catalog_to_json(..., &engine.tokens())` | kind/role/size mode/state/align/color/text-role/spacing/诊断编码、features、limitations；JSON 可带 space_values |
 | 看一个节点 | `xun::inspect(plan, id)` | 返回节点副本和该节点诊断；未知 id 为空 |
 | 校验布局 | `xun::validate(plan, min_contrast=4.5f)` | 现有诊断 + sRGB 文本对比度；`ok()` 只看 error |
 | 原子修改场景 | `xun::patch(scene, ops, expected_revision)` | 按 id 改文本/role/尺寸/padding/gap/style/layout/state_style/leaf/state 或整体替换 Scene roles；失败不产生部分修改 |

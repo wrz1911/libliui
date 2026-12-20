@@ -501,6 +501,10 @@
   text_runs_caret/selection 返回绝对坐标；JSON 工具新增 xun.caret /
   xun.selection。feature 增 text_caret_selection；`core.xun(_json)` 覆盖
   title 光标/选区与工具输出；无新文本实现。
+- 巽为风 catalog token 数值（B-680）：catalog_value/catalog_to_json 增加
+  可选 Tokens 参数，输出 space_values（none/xs/sm/md/lg/xl）；xun.catalog
+  工具使用 engine.tokens() 自动附带。feature 增 token_values；
+  `core.xun_json` 覆盖 space_values / lg:16。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
