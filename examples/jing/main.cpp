@@ -17064,6 +17064,11 @@ public:
                 std::filesystem::create_directories(parent, dir_error);
             }
         }
+        // A previous tunnel's socket file can outlive its ssh process; ssh
+        // refuses to bind over an existing path, so remove the stale node
+        // (the probe above already proved nothing is listening).
+        (void)::unlink(host.socket.c_str());
+        socket_path_ = host.socket;
         const pid_t pid = ::fork();
         if (pid < 0) {
             return "不能启动 ssh 隧道";
@@ -17111,17 +17116,24 @@ public:
         for (int attempt = 0; attempt < 50; ++attempt) {
             if (::waitpid(pid_, &status, WNOHANG) == pid_) {
                 pid_ = -1;
-                return;
+                break;
             }
             std::this_thread::sleep_for(
                 std::chrono::milliseconds(20));
         }
-        ::kill(pid_, SIGKILL);
-        (void)::waitpid(pid_, &status, 0);
-        pid_ = -1;
+        if (pid_ > 0) {
+            ::kill(pid_, SIGKILL);
+            (void)::waitpid(pid_, &status, 0);
+            pid_ = -1;
+        }
+        if (!socket_path_.empty()) {
+            (void)::unlink(socket_path_.c_str());
+            socket_path_.clear();
+        }
     }
 
 private:
+    std::string socket_path_;
     static bool probe(const std::string &socket) {
         auto connected =
             libliui::native::ServiceClient::connect(socket);

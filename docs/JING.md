@@ -1604,7 +1604,10 @@ versions/vN/      更新前的 manifest 和脚本
 启动（或 `host.select`）时如果该 socket 还连不上，景会启动
 `ssh -N -o ExitOnForwardFailure=yes -o BatchMode=yes -L socket:remote_socket target`
 子进程并等待 socket 就绪（10 秒超时，失败时报告 ssh 退出码），退出时结束该
-子进程；socket 已可连接（用户自己转发或上一次隧道）则不再另起隧道。
+子进程并删除本地转发 socket；socket 已可连接（用户自己转发或上一次隧道）则
+不再另起隧道。启动隧道前会先创建 `socket` 的父目录（如
+`$XDG_RUNTIME_DIR/libliui`），并删除上次隧道留下的失效 socket 节点
+（`ssh -L` 不会覆盖已存在的路径）。
 `app_settings.remote_host_default` 是默认主机名：既没有 `--unix-socket` 也
 没有 `--unix-host` 时生效；`--unix-host local` 强制本机。
 
