@@ -4936,3 +4936,18 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - `core.xun` 验证未知 role 用 set_roles 补上 recipe 后可求解；
 - `core.xun_json` 验证一次 patch 中 set_roles 输出到 Scene JSON；
 - 无新增 catalog feature/limitation。
+
+
+## 242. 巽为风 LayoutCache（B-676，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `LayoutCache` 由调用方拥有，保存 `Measure` 和诊断切片；`solve` 默认
+  不接受 cache，显式传 `&cache` 才启用；
+- 键包含节点子树签名、Env 约束、Scene roles、theme/engine 指针；命中
+  跳过重测并恢复诊断，兄弟未变时可局部复用；
+- `core.xun` 覆盖整树命中、修改一个子项后的兄弟复用、缓存诊断恢复；
+- catalog feature 28、limitations 3。

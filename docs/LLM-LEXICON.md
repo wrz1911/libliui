@@ -120,6 +120,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 圆角/裁剪 | `Style::radius`、`Layout::clip` | radius 用于现有 fill/stroke；clip 使用公开 Canvas clip 栈，Plan 可查 |
 | 文本截断 | `Layout::max_lines` + `Layout::overflow` | `clip` 裁显示区；`ellipsis` 用候选前缀测量最后一行；原文本保留在 `text_content` |
 | 分配剩余空间 | `xun::SizeSpec::fill(weight)` | `row` 宽度 / `column` 高度；父轴必须有界 |
+| 增量布局 | `xun::LayoutCache` + `Engine::solve(..., &cache)` | 调用方持有；节点子树签名 + 环境 + roles/theme 身份；命中时复用测量和诊断 |
 
 当前是 Phase 1 prototype：未实现全局 role registry、image 节点和 grid Hug 轴的
 行高 Fill。

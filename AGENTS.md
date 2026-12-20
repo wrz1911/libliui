@@ -474,6 +474,18 @@
   set_roles，整体替换 Scene::roles；`core.xun` 验证未知 role 被替换后求解
   成功，`core.xun_json` 验证一次 patch 输出 roles；保持作者字段整体
   可修复。无新增 catalog feature/limitation。
+- 巽为风 LayoutCache（B-676）：新增调用方拥有的 LayoutCache（Measure +
+  diagnostics 条目、hits/misses、clear/size）；Engine::solve 末尾可选
+  cache 指针，键包含节点子树签名、Env 约束、Scene roles、theme/engine
+  指针；命中时复用测量并恢复诊断，默认不缓存。feature 增
+  incremental_layout、移除 no_incremental_layout；`core.xun` 覆盖整树
+  命中、兄弟节点局部复用与缓存诊断。
+  调研：Compose TextMeasurer 的缓存键覆盖 text/style/constraints 等布局
+  输入并采用容量上限
+  <https://android.googlesource.com/platform/frameworks/support/+/abc86caf5de56f11d79f55da393fb11501ab36f4/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/TextMeasurer.kt>；
+  Bevy 增量 UI layout 用 dirty flags 标记输入变化
+  <https://github.com/bevyengine/bevy/pull/25653>。对应本项目：当前用
+  子树签名而非 dirty flag，缓存容量由调用方 clear 控制，保持无全局状态。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

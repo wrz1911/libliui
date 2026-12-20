@@ -109,7 +109,8 @@ Painter/Canvas 画。**引擎不解析自然语言，不执行表达式，不持
 - 不成为强制控件库或强制视觉主题；不要求所有 UI 都迁移进来；
 - 不做通用约束求解器、任意锚点图、完整 CSS Grid/Flexbox 兼容；
 - 不新增 LAP 方法/传输，不把布局树写回 World；
-- 不要求每帧全量 solve；也不在第一版承诺增量布局的所有细节。
+- 不要求每帧全量 solve；提供调用方拥有的 `LayoutCache`，按节点子树签名
+  和环境约束复用未变化子树，不承诺完整 dirty-tree/UI 级增量。
 
 ## 4. 已有工作的结论
 
@@ -749,7 +750,7 @@ xun.catalog
 - `core.xun` headless 测试。
 
 **尚未实现**：全局 role registry、
-image 节点、增量布局。
+image 节点。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 
 ## 15.2 验收记录（B-669，2026-12-21）
@@ -782,12 +783,14 @@ ctest --test-dir build -R \
   catalog token 词表；
 - 文本：headless text context、行盒/baseline/字节范围、max_lines/ellipsis；
 - 查询与修复：solve/measure/inspect/validate/patch/diff/hit；
+- 增量：可选 `LayoutCache`（子树签名 + 环境 + role recipe + theme/engine
+  身份），命中时跳过重测并恢复诊断；
 - 机器工具：JSON Scene 输入、Catalog/Plan/Validation 输出、`run_tool`
   分发 catalog/solve/inspect/validate/patch/diff/measure/hit；
 - 真实 UI：draw_plan 与 custom leaf 回调，真实窗口示例通过。
 
 仍然明确的未覆盖面（catalog limitations）：`no_global_role_registry`、
-`no_image`、`no_incremental_layout`、
+`no_image`、
 `no_grid_fill_height_when_hug_axis`。这些不是当前 LLM 求解
 闭环的阻塞项，后续可在同一纯值边界上继续补。
 

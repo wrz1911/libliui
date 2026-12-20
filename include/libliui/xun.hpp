@@ -790,7 +790,7 @@ inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
     {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 27> feature_infos{{
+inline constexpr std::array<std::string_view, 28> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -818,12 +818,12 @@ inline constexpr std::array<std::string_view, 27> feature_infos{{
     "grid_fill_height",
     "container_alignment",
     "custom_leaf_registry",
+    "incremental_layout",
 }};
 
-inline constexpr std::array<std::string_view, 4> limitation_infos{{
+inline constexpr std::array<std::string_view, 3> limitation_infos{{
     "no_global_role_registry",
     "no_image",
-    "no_incremental_layout",
     "no_grid_fill_height_when_hug_axis",
 }};
 
@@ -879,6 +879,8 @@ enum class FillPolicy : std::uint8_t {
     unsupported,
 };
 
+struct LayoutCache;
+
 struct Env {
     float max_width = 0.0f;
     float max_height = 0.0f;
@@ -887,6 +889,8 @@ struct Env {
     std::optional<float> forced_width;
     std::optional<float> forced_height;
     std::span<const RoleRecipe> roles;
+    LayoutCache *cache = nullptr;
+    std::string_view cache_namespace;
 };
 
 struct AxisResult {
@@ -911,6 +915,192 @@ struct Measure {
     float scroll_extent_height = 0.0f;
     std::vector<Measure> children;
 };
+
+struct LayoutCacheEntry {
+    Measure measure;
+    std::vector<Diagnostic> diagnostics;
+};
+
+struct LayoutCache {
+    std::unordered_map<std::string, LayoutCacheEntry> entries;
+    std::size_t hits = 0;
+    std::size_t misses = 0;
+
+    [[nodiscard]] std::size_t size() const noexcept {
+        return entries.size();
+    }
+
+    void clear() noexcept {
+        entries.clear();
+        hits = 0;
+        misses = 0;
+    }
+};
+
+template <typename T>
+inline void cache_append(std::string &out, const T &value) {
+    out.append(reinterpret_cast<const char *>(&value), sizeof(value));
+}
+
+inline void cache_append_text(std::string &out, std::string_view text) {
+    const auto size = static_cast<std::uint64_t>(text.size());
+    cache_append(out, size);
+    out.append(text);
+}
+
+template <typename T, typename Fn>
+inline void cache_append_optional(std::string &out,
+                                  const std::optional<T> &value, Fn fn) {
+    out.push_back(value ? '1' : '0');
+    if (value) {
+        fn(out, *value);
+    }
+}
+
+inline void cache_append_length(std::string &out, const Length &length) {
+    cache_append(out, length.kind);
+    cache_append(out, length.value);
+    cache_append(out, length.token);
+}
+
+inline void cache_append_size_spec(std::string &out, const SizeSpec &spec) {
+    cache_append(out, spec.mode);
+    cache_append_length(out, spec.value);
+    cache_append(out, spec.weight);
+}
+
+inline void cache_append_padding(std::string &out, const Insets &padding) {
+    cache_append_length(out, padding.left);
+    cache_append_length(out, padding.top);
+    cache_append_length(out, padding.right);
+    cache_append_length(out, padding.bottom);
+}
+
+inline void cache_append_style(std::string &out, const Style &style) {
+    cache_append_optional(out, style.text_role,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+    cache_append_optional(out, style.text_color,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+    cache_append_optional(out, style.fill,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+    cache_append_optional(out, style.border,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+    cache_append_optional(out, style.border_width,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+    cache_append_optional(out, style.opacity,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+    cache_append_optional(out, style.radius,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+}
+
+inline void cache_append_state_style(std::string &out,
+                                      const StateStyle &style) {
+    cache_append_optional(out, style.hover,
+                          cache_append_style);
+    cache_append_optional(out, style.pressed,
+                          cache_append_style);
+    cache_append_optional(out, style.focused,
+                          cache_append_style);
+    cache_append_optional(out, style.selected,
+                          cache_append_style);
+    cache_append_optional(out, style.disabled,
+                          cache_append_style);
+    cache_append_optional(out, style.loading,
+                          cache_append_style);
+    cache_append_optional(out, style.invalid,
+                          cache_append_style);
+}
+
+inline void cache_append_layout(std::string &out, const Layout &layout) {
+    cache_append_size_spec(out, layout.width);
+    cache_append_size_spec(out, layout.height);
+    cache_append_padding(out, layout.padding);
+    cache_append_length(out, layout.gap);
+    cache_append(out, layout.columns);
+    cache_append(out, layout.clip);
+    cache_append(out, layout.align_x);
+    cache_append(out, layout.align_y);
+    cache_append(out, layout.max_lines);
+    cache_append(out, layout.overflow);
+    cache_append(out, layout.scroll_axis);
+    cache_append(out, layout.scroll_x);
+    cache_append(out, layout.scroll_y);
+}
+
+inline void cache_append_node(std::string &out, const Node &node) {
+    cache_append_text(out, node.id);
+    cache_append(out, node.kind);
+    cache_append(out, node.role);
+    cache_append_text(out, node.role_name);
+    cache_append(out, node.state);
+    cache_append_text(out, node.leaf);
+    cache_append_text(out, node.text);
+    cache_append_layout(out, node.layout);
+    cache_append_style(out, node.style);
+    cache_append_state_style(out, node.state_style);
+    const auto child_count =
+        static_cast<std::uint64_t>(node.children.size());
+    cache_append(out, child_count);
+    for (const Node &child : node.children) {
+        cache_append_node(out, child);
+    }
+}
+
+inline void cache_append_role_recipe(std::string &out,
+                                     const RoleRecipe &recipe) {
+    cache_append_text(out, recipe.name);
+    cache_append_style(out, recipe.style);
+    cache_append_state_style(out, recipe.state_style);
+}
+
+inline void cache_append_env(std::string &out, const Env &env) {
+    cache_append(out, env.max_width);
+    cache_append(out, env.max_height);
+    cache_append(out, env.fill_width);
+    cache_append(out, env.fill_height);
+    cache_append_optional(out, env.forced_width,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+    cache_append_optional(out, env.forced_height,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+}
+
+inline void cache_append_namespace(std::string &out, const void *engine,
+                                   const void *theme,
+                                   std::span<const RoleRecipe> roles) {
+    cache_append(out, engine);
+    cache_append(out, theme);
+    const auto role_count = static_cast<std::uint64_t>(roles.size());
+    cache_append(out, role_count);
+    for (const RoleRecipe &recipe : roles) {
+        cache_append_role_recipe(out, recipe);
+    }
+}
+
+inline std::string cache_key(const Env &env, const Node &node) {
+    std::string key;
+    key.append(env.cache_namespace);
+    cache_append_node(key, node);
+    cache_append_env(key, env);
+    return key;
+}
 
 inline Style role_style(Role role) noexcept {
     Style style;
@@ -1613,6 +1803,8 @@ inline Measure measure_container(
         width.exact ? FillPolicy::allowed : FillPolicy::unbounded;
     child_env.fill_height =
         height.exact ? FillPolicy::allowed : FillPolicy::unbounded;
+    child_env.cache = env.cache;
+    child_env.cache_namespace = env.cache_namespace;
     if (node.kind == Kind::scroll) {
         const float unbounded =
             std::numeric_limits<float>::max() / 4.0f;
@@ -1964,15 +2156,41 @@ inline Measure measure_node(const Node &node, const Env &env,
                             const ui::Theme &theme, const Tokens &tokens,
                             libliui_core_text_context *text_context,
                             std::vector<Diagnostic> &diagnostics) {
-    if (node.kind == Kind::text) {
-        return measure_text_node(node, env, theme, tokens, text_context,
+    const auto compute = [&]() -> Measure {
+        if (node.kind == Kind::text) {
+            return measure_text_node(node, env, theme, tokens,
+                                     text_context, diagnostics);
+        }
+        if (node.kind == Kind::custom) {
+            return measure_custom_node(node, env, theme, tokens,
+                                       diagnostics);
+        }
+        return measure_container(node, env, theme, tokens, text_context,
                                  diagnostics);
+    };
+    if (env.cache == nullptr) {
+        return compute();
     }
-    if (node.kind == Kind::custom) {
-        return measure_custom_node(node, env, theme, tokens, diagnostics);
+    LayoutCache &cache = *env.cache;
+    const std::string key = cache_key(env, node);
+    if (const auto found = cache.entries.find(key);
+        found != cache.entries.end()) {
+        ++cache.hits;
+        diagnostics.insert(diagnostics.end(),
+                           found->second.diagnostics.begin(),
+                           found->second.diagnostics.end());
+        return found->second.measure;
     }
-    return measure_container(node, env, theme, tokens, text_context,
-                             diagnostics);
+    ++cache.misses;
+    const std::size_t diagnostic_start = diagnostics.size();
+    Measure measured = compute();
+    std::vector<Diagnostic> captured(diagnostics.begin() +
+                                         static_cast<std::ptrdiff_t>(
+                                             diagnostic_start),
+                                     diagnostics.end());
+    cache.entries.insert_or_assign(
+        key, LayoutCacheEntry{measured, std::move(captured)});
+    return measured;
 }
 
 inline float align_offset(Align align, float available,
@@ -2386,6 +2604,8 @@ inline bool diagnostic_present(const std::vector<Diagnostic> &diagnostics,
 
 } // namespace detail
 
+using LayoutCache = detail::LayoutCache;
+
 [[nodiscard]] inline std::expected<Scene, Diagnostic>
 patch(const Scene &scene, std::span<const PatchOp> operations,
       std::optional<std::uint64_t> expected_revision = std::nullopt) {
@@ -2659,7 +2879,7 @@ public:
 
     [[nodiscard]] std::expected<Plan, ui::Error>
     solve(const ui::Theme &theme, const Scene &scene,
-          Viewport viewport) const {
+          Viewport viewport, LayoutCache *cache = nullptr) const {
         if (!(viewport.width > 0.0f) || !(viewport.height > 0.0f) ||
             !std::isfinite(viewport.width) ||
             !std::isfinite(viewport.height)) {
@@ -2670,12 +2890,19 @@ public:
         plan.revision = scene.revision;
         std::unordered_set<std::string> ids;
         detail::validate_node(scene.root, ids, plan.diagnostics);
+        std::string cache_namespace;
+        if (cache != nullptr) {
+            detail::cache_append_namespace(cache_namespace, this, &theme,
+                                           scene.roles);
+        }
         detail::Env env{
             .max_width = viewport.width,
             .max_height = viewport.height,
             .fill_width = detail::FillPolicy::allowed,
             .fill_height = detail::FillPolicy::allowed,
             .roles = scene.roles,
+            .cache = cache,
+            .cache_namespace = cache_namespace,
         };
         const detail::Measure measured = detail::measure_node(
             scene.root, env, theme, tokens_, text_.get(),

@@ -736,6 +736,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-673 | 巽为风 row/column 对齐：复用 align_x/align_y；row 的 x 为主轴组、y 为交叉轴，column 的 y 为主轴组、x 为交叉轴；只支持 start/center/end，偏移 clamp 到非负；overlay 语义不变 | 布局基础需要行列主/交叉轴对齐，而不是把底层 grid/overlay 当唯一手段；参考 CSS Flexbox 的主轴 justify/交叉轴 align 概念，但不增加第二套字段或 space-between；不改变 ABI/World/LAP |
 | B-674 | 巽为风 LeafRegistry：增加调用方拥有的 leaf 名到 LeafDrawFn 的注册表与 draw_plan 重载，保留 callback 形式 | 应用逐步接入现有控件时，每次 draw_plan 手写 switch/callback 会把 leaf 分派散落在调用点；把分派收进值的 registry，但不引入全局注册、资源所有权或代码生成；不改变 ABI/World/LAP |
 | B-675 | 巽为风 patch set_roles：增加 SetRoles 与 JSON set_roles，整体替换 Scene::roles；测试验证未知 role 替换后求解与 JSON 输出 | Scene role recipes 是场景作者字段，此前 patch 不能编辑，导致“可修复”只覆盖节点；选择整体替换以保持纯值和原子性，不做局部 role 增量 patch；不改变 ABI/World/LAP |
+| B-676 | 巽为风 LayoutCache：调用方拥有 LayoutCache，Engine::solve 可选 cache 指针；用节点子树签名/Env/roles/theme-engine 身份做键，命中复用 Measure 并恢复诊断，测试覆盖整树、局部兄弟复用和诊断；默认不缓存 | 长会话需要避免每帧重测全部文本；参考 Compose TextMeasurer 的布局输入键与 Bevy 的 dirty 标记，第一版选择无全局状态、无后台失效、由调用方 clear 的子树缓存；缓存容量和失效策略仍由调用方负责；不改变 ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 

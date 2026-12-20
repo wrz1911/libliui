@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 7 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 21 &&
-                   listed.features.size() == 27 &&
+                   listed.features.size() == 28 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -146,7 +146,7 @@ int main() {
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 4 &&
+                   listed.limitations.size() == 3 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -701,6 +701,73 @@ int main() {
                    patched_role_plan->root.children[0].style.text_color ==
                        libliui::ui::ThemeColor::danger,
                "patched role recipe resolves")) {
+        return 1;
+    }
+
+    Scene cache_scene;
+    cache_scene.root.id = "cache-root";
+    cache_scene.root.kind = Kind::column;
+    cache_scene.root.layout.width = SizeSpec::fixed(Length::px(300.0f));
+    cache_scene.root.layout.height = SizeSpec::hug();
+    cache_scene.root.layout.gap = Length::px(8.0f);
+    Node cache_a;
+    cache_a.id = "cache-a";
+    cache_a.kind = Kind::text;
+    cache_a.role = Role::body;
+    cache_a.layout.width = SizeSpec::fill();
+    cache_a.text = "one";
+    Node cache_b = cache_a;
+    cache_b.id = "cache-b";
+    cache_b.text = "two";
+    cache_scene.root.children = {cache_a, cache_b};
+    LayoutCache cache;
+    const auto cache_first = engine->solve(
+        *theme, cache_scene, Viewport{300.0f, 200.0f}, &cache);
+    const std::size_t hits_after_first = cache.hits;
+    const auto cache_second = engine->solve(
+        *theme, cache_scene, Viewport{300.0f, 200.0f}, &cache);
+    if (!check(cache_first.has_value() && cache_second.has_value() &&
+                   cache.misses >= 3 && cache.hits > hits_after_first,
+               "LayoutCache reuses unchanged root")) {
+        return 1;
+    }
+    const std::size_t hits_before_change = cache.hits;
+    const std::size_t misses_before_change = cache.misses;
+    cache_scene.root.children[1].text = "changed";
+    const auto cache_third = engine->solve(
+        *theme, cache_scene, Viewport{300.0f, 200.0f}, &cache);
+    if (!check(cache_third.has_value() &&
+                   cache.hits > hits_before_change &&
+                   cache.misses > misses_before_change,
+               "LayoutCache reuses unchanged sibling")) {
+        return 1;
+    }
+
+    Scene warning_scene;
+    warning_scene.root.id = "warning-root";
+    warning_scene.root.kind = Kind::column;
+    warning_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(300.0f));
+    warning_scene.root.layout.height = SizeSpec::hug();
+    Node warning_child;
+    warning_child.id = "warning-child";
+    warning_child.kind = Kind::text;
+    warning_child.role = Role::body;
+    warning_child.layout.width = SizeSpec::fill();
+    warning_child.layout.height = SizeSpec::fill();
+    warning_child.text = "warning";
+    warning_scene.root.children = {warning_child};
+    LayoutCache warning_cache;
+    const auto warning_first = engine->solve(
+        *theme, warning_scene, Viewport{300.0f, 200.0f}, &warning_cache);
+    const auto warning_second = engine->solve(
+        *theme, warning_scene, Viewport{300.0f, 200.0f}, &warning_cache);
+    if (!check(warning_first.has_value() && warning_second.has_value() &&
+                   has_code(*warning_first,
+                            DiagnosticCode::unbounded_fill) &&
+                   warning_first->diagnostics.size() ==
+                       warning_second->diagnostics.size(),
+               "LayoutCache preserves cached diagnostics")) {
         return 1;
     }
 
