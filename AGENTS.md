@@ -573,6 +573,15 @@
 - 巽为风 role recipe 校验（B-698）：solve/patch 增加 validate_roles，
   空名产生 empty_role_recipe_name、重名产生 duplicate_role_recipe
   warning；新增诊断码及 suggestions；`core.xun` 覆盖两条诊断。
+- 巽为风 image 节点（B-699）：新增 Kind::image、Node::image/
+  SolvedNode::image、ImageRegistry（应用拥有纹理）与 DrawResources；
+  image 尺寸必须 Fixed 或有界 Fill，solve 不访问 GPU；缺失 image 名/
+  子项/尺寸产生诊断；JSON/schema/catalog 同步；feature 增 image_node，
+  移除 no_image limitation。调研：Figma ADR 以 registry 引用图片资源
+  <https://github.com/DirectedEdges/specs/blob/66779dd8bf7bc299c1d8dfa21fa0cb60f75730d6/adr/063-image-content.md>；
+  Dear ImGui 用应用持有的 texture id 交给渲染器，不替应用管理纹理
+  <https://skia.googlesource.com/external/github.com/ocornut/imgui/+show/a2a3d80f0460287b4ebb09491eb8b2e46b1e6a7c/docs/FAQ.md>。
+  对应本项目：节点只存资源名和尺寸，纹理所有权留在应用 registry。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

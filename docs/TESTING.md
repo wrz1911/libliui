@@ -5242,3 +5242,20 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 - Scene::roles 中空名产生 `empty_role_recipe_name`；
 - 重名产生 `duplicate_role_recipe` warning，附带 suggestions；
 - `core.xun` 覆盖两条诊断；catalog diagnostics 23、features 45。
+
+
+## 265. 巽为风 image 节点（B-699，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test \
+  libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
+```
+
+- `Kind::image` + `Node::image` 引用资源名，必须 Fixed 或有界 Fill 尺寸；
+- `ImageRegistry` 由应用持有，`DrawResources` 组合 image 与 custom leaf
+  registry；缺少纹理返回 `UNSUPPORTED`；
+- `core.xun` 覆盖 image 资源名/box 与空名诊断；`core.xun_json` 覆盖解析/
+  输出/求解；`core.xun_draw` 覆盖缺失纹理与 null texture 拒绝；
+- catalog kinds 8、diagnostics 26、features 46、limitations 2（移除
+  `no_image`）。

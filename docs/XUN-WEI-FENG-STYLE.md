@@ -732,6 +732,9 @@ xun.catalog
   按无界约束测量，`scroll_x`/`scroll_y` 显式偏移并按内容范围 clamp；Plan
   输出 `scroll_extent_width/height` 与 clamp 后的偏移，绘制和 hit-test 都在
   内容区 clip 内；
+- `Kind::image`：节点只保存 `image` 资源名和显式/有界尺寸，headless solve
+  不需要 GPU；`ImageRegistry` 由应用拥有，`DrawResources` 把 image 与
+  custom leaf registry 一起交给 `draw_plan`；缺少纹理返回 `UNSUPPORTED`；
 - 显式 `State`（hover/pressed/focused/selected/disabled/loading/invalid）与
   `StateStyle`：节点只接受调用方给的单一状态；状态覆盖在 role→node.style
   之后按其对应字段合并，无 `:hover`、绑定或全局状态注册表；
@@ -767,8 +770,7 @@ xun.catalog
   引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 
-**尚未实现**：全局 role registry、
-image 节点。
+**尚未实现**：全局 role registry。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 
 ## 15.2 验收记录（B-669，2026-12-21）
@@ -808,7 +810,6 @@ ctest --test-dir build -R \
 - 真实 UI：draw_plan 与 custom leaf 回调，真实窗口示例通过。
 
 仍然明确的未覆盖面（catalog limitations）：`no_global_role_registry`、
-`no_image`、
 `no_grid_fill_height_when_height_hug`。这些不是当前 LLM 求解
 闭环的阻塞项，后续可在同一纯值边界上继续补。
 
@@ -820,8 +821,8 @@ ctest --test-dir build -R \
 - 文档链接检查 123 个文件、822 个链接、0 缺失；
 - 当前 3 个 limitation 的处理决定：
   - `no_global_role_registry`：保留；role recipe 是 Scene 值，不走全局注册；
-  - `no_image`：保留；图像资源所有权应由应用/Canvas 处理，不能用裸值节点
-    偷偷持有；
+  - image 资源：B-699 已补；节点只存资源名，纹理所有权仍归应用的
+    `ImageRegistry`；
   - `no_grid_fill_height_when_height_hug`：保留；没有给定高度时不存在可分配
     的行剩余空间，继续报告 `fill_not_supported`。
 

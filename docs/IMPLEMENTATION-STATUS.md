@@ -24,7 +24,8 @@
   `include/libliui/xun.hpp` 提供 row/column/text/custom/overlay/grid、Hug/
   Fixed/weighted Fill（grid 子高度 Fill 暂不支持）、headless 文本测量与
   行盒、Role/Theme + 显式 State/StateStyle、Catalog/inspect/validate、
-  不可变 patch、Plan diff、draw_plan、custom leaf 回调/registry；可选 JSON 投影
+  不可变 patch、Plan diff、draw_plan、custom leaf 回调/registry、image
+  资源节点；可选 JSON 投影
   及 `run_tool` 分发在 `xun_json.hpp`（无外部依赖）；B-662 补 measure/hit，
   B-663 补 radius/clip，B-664 补 overlay 对齐，B-665 补 token 词表。
   B-666 补 patch 的 layout/state_style/leaf，B-667 补 Scene role recipes，
@@ -41,9 +42,10 @@
   scene_schema，B-690 补 catalog 诊断建议，B-691 补修复闭环测试；
   B-692 补 result schemas，B-693 补 tool envelopes，B-694 补 schema
   一致性测试，B-695 扩展到输入/包装 schema，B-696 补 ToolError 错误码表；
-  B-697 补 catalog 自检，B-698 补 role recipe 唯一性校验；真实窗口示例
+  B-697 补 catalog 自检，B-698 补 role recipe 唯一性校验，B-699 补 image
+  节点；真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
-  实现 global role registry、image，以及高度 Hug 的 grid 行高 Fill。不改变
+  实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变
   现有 ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`

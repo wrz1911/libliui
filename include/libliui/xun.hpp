@@ -187,6 +187,7 @@ enum class Kind : std::uint8_t {
     overlay,
     grid,
     scroll,
+    image,
 };
 
 enum class Role : std::uint8_t {
@@ -241,6 +242,7 @@ struct Node {
     Kind kind = Kind::column;
     Role role = Role::plain;
     std::string role_name;
+    std::string image;
     State state = State::none;
     std::string leaf;
     Layout layout;
@@ -402,6 +404,9 @@ enum class DiagnosticCode : std::uint8_t {
     scroll_clamped,
     empty_role_recipe_name,
     duplicate_role_recipe,
+    image_needs_size,
+    image_missing_name,
+    image_has_children,
 };
 
 struct Diagnostic {
@@ -419,6 +424,7 @@ struct SolvedNode {
     std::string id;
     Kind kind = Kind::column;
     std::string leaf;
+    std::string image;
     Box box;
     Box content;
     bool clip = false;
@@ -491,6 +497,69 @@ public:
 
 private:
     std::unordered_map<std::string, LeafDrawFn> leaves_;
+};
+
+class ImageRegistry {
+public:
+    [[nodiscard]] bool add(std::string name,
+                           const libliui_core_texture *texture) {
+        if (name.empty() || texture == nullptr) {
+            return false;
+        }
+        images_.insert_or_assign(std::move(name), texture);
+        return true;
+    }
+
+    bool remove(std::string_view name) {
+        return images_.erase(std::string(name)) != 0;
+    }
+
+    [[nodiscard]] bool contains(std::string_view name) const {
+        if (name.empty()) {
+            return false;
+        }
+        return images_.find(std::string(name)) != images_.end();
+    }
+
+    [[nodiscard]] const libliui_core_texture *
+    find(std::string_view name) const {
+        if (name.empty()) {
+            return nullptr;
+        }
+        const auto found = images_.find(std::string(name));
+        return found == images_.end() ? nullptr : found->second;
+    }
+
+    [[nodiscard]] libliui_result draw(libliui_core_canvas *canvas,
+                                      const SolvedNode &node) const {
+        if (canvas == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const libliui_core_texture *texture = find(node.image);
+        if (texture == nullptr) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        return libliui_core_canvas_draw_texture(
+            canvas, texture,
+            libliui_rect{node.box.x, node.box.y, node.box.width,
+                         node.box.height},
+            libliui_color{1.0f, 1.0f, 1.0f, node.style.opacity},
+            std::max(0.0f, node.style.radius), 0.0f);
+    }
+
+    [[nodiscard]] std::size_t size() const noexcept {
+        return images_.size();
+    }
+
+    void clear() noexcept { images_.clear(); }
+
+private:
+    std::unordered_map<std::string, const libliui_core_texture *> images_;
+};
+
+struct DrawResources {
+    ImageRegistry images;
+    LeafRegistry leaves;
 };
 
 struct KindInfo {
@@ -712,7 +781,7 @@ inline const SolvedNode *hit_test_node(const SolvedNode &node, float x,
     return result;
 }
 
-inline constexpr std::array<KindInfo, 7> kind_infos{{
+inline constexpr std::array<KindInfo, 8> kind_infos{{
     {Kind::row, "row"},
     {Kind::column, "column"},
     {Kind::text, "text"},
@@ -720,6 +789,7 @@ inline constexpr std::array<KindInfo, 7> kind_infos{{
     {Kind::overlay, "overlay"},
     {Kind::grid, "grid"},
     {Kind::scroll, "scroll"},
+    {Kind::image, "image"},
 }};
 
 inline constexpr std::array<RoleInfo, 7> role_infos{{
@@ -765,7 +835,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 23> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 26> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -802,9 +872,15 @@ inline constexpr std::array<DiagnosticInfo, 23> diagnostic_infos{{
      Severity::warning},
     {DiagnosticCode::duplicate_role_recipe, "duplicate_role_recipe",
      Severity::warning},
+    {DiagnosticCode::image_needs_size, "image_needs_size",
+     Severity::warning},
+    {DiagnosticCode::image_missing_name, "image_missing_name",
+     Severity::error},
+    {DiagnosticCode::image_has_children, "image_has_children",
+     Severity::error},
 }};
 
-inline constexpr std::array<std::string_view, 45> feature_infos{{
+inline constexpr std::array<std::string_view, 46> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -850,11 +926,11 @@ inline constexpr std::array<std::string_view, 45> feature_infos{{
     "tool_envelope_schema",
     "tool_error_codes",
     "role_recipe_validation",
+    "image_node",
 }};
 
-inline constexpr std::array<std::string_view, 3> limitation_infos{{
+inline constexpr std::array<std::string_view, 2> limitation_infos{{
     "no_global_role_registry",
-    "no_image",
     "no_grid_fill_height_when_height_hug",
 }};
 
@@ -1267,6 +1343,12 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"give every role recipe a non-empty name"};
         case DiagnosticCode::duplicate_role_recipe:
             return {"rename duplicate role recipes so names are unique"};
+        case DiagnosticCode::image_needs_size:
+            return {"set Fixed width/height or bound the parent"};
+        case DiagnosticCode::image_missing_name:
+            return {"set Node::image to a registered image name"};
+        case DiagnosticCode::image_has_children:
+            return {"remove children or use a container kind"};
     }
     return {};
 }
@@ -1314,6 +1396,18 @@ inline void validate_node(const Node &node,
             add_diagnostic(diagnostics, Severity::error,
                            DiagnosticCode::custom_leaf_has_children, node,
                            "custom leaf cannot have children");
+        }
+    }
+    if (node.kind == Kind::image) {
+        if (node.image.empty()) {
+            add_diagnostic(diagnostics, Severity::error,
+                           DiagnosticCode::image_missing_name, node,
+                           "image name is empty");
+        }
+        if (!node.children.empty()) {
+            add_diagnostic(diagnostics, Severity::error,
+                           DiagnosticCode::image_has_children, node,
+                           "image node cannot have children");
         }
     }
     for (const Node &child : node.children) {
@@ -1819,6 +1913,42 @@ inline Measure measure_custom_node(
     return measured;
 }
 
+inline Measure measure_image_node(
+    const Node &node, const Env &env, const ui::Theme &theme,
+    const Tokens &tokens, std::vector<Diagnostic> &diagnostics) {
+    Measure measured;
+    measured.style = resolve_style(node, theme, diagnostics, env.roles);
+    const float pad_left = tokens.resolve(node.layout.padding.left);
+    const float pad_top = tokens.resolve(node.layout.padding.top);
+    const float pad_right = tokens.resolve(node.layout.padding.right);
+    const float pad_bottom = tokens.resolve(node.layout.padding.bottom);
+    measured.padding = ResolvedInsets{pad_left, pad_top, pad_right,
+                                      pad_bottom};
+    const float pad_x = pad_left + pad_right;
+    const float pad_y = pad_top + pad_bottom;
+    const AxisResult width =
+        resolve_axis(node.layout.width, tokens, env.max_width,
+                     env.fill_width, env.forced_width);
+    const AxisResult height =
+        resolve_axis(node.layout.height, tokens, env.max_height,
+                     env.fill_height, env.forced_height);
+    measured.width_exact = width.exact;
+    measured.height_exact = height.exact;
+    report_width_fill_limit(node, env, env.forced_width.has_value(),
+                            diagnostics);
+    report_height_fill_limit(node, env, env.forced_height.has_value(),
+                             diagnostics);
+    if (!width.exact || !height.exact) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::image_needs_size, node,
+                       "image node needs a fixed or bounded Fill size",
+                       env.max_width, width.size);
+    }
+    measured.width = width.exact ? width.size : pad_x;
+    measured.height = height.exact ? height.size : pad_y;
+    return measured;
+}
+
 inline float max_child_width(const Measure &measured) noexcept {
     float result = 0.0f;
     for (const Measure &child : measured.children) {
@@ -2315,6 +2445,10 @@ inline Measure measure_node(const Node &node, const Env &env,
             return measure_custom_node(node, env, theme, tokens,
                                        diagnostics);
         }
+        if (node.kind == Kind::image) {
+            return measure_image_node(node, env, theme, tokens,
+                                      diagnostics);
+        }
         return measure_container(node, env, theme, tokens, text_context,
                                  diagnostics);
     };
@@ -2361,6 +2495,7 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.id = node.id;
     out.kind = node.kind;
     out.leaf = node.leaf;
+    out.image = node.image;
     out.box = box;
     out.clip = node.layout.clip || measured.text_clip ||
                node.kind == Kind::scroll;
@@ -2509,7 +2644,8 @@ inline libliui_rect draw_rect(const Box &box) noexcept {
 
 inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
                                        const SolvedNode &node,
-                                       const LeafDrawFn &leaf_draw) {
+                                       const LeafDrawFn &leaf_draw,
+                                       const ImageRegistry *images = nullptr) {
     if (canvas == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -2572,9 +2708,15 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
             }
             return leaf_draw(canvas, node);
         }
+        if (node.kind == Kind::image) {
+            if (images == nullptr) {
+                return LIBLIUI_RESULT_UNSUPPORTED;
+            }
+            return images->draw(canvas, node);
+        }
         for (const SolvedNode &child : node.children) {
             const libliui_result result =
-                draw_solved_node(canvas, child, leaf_draw);
+                draw_solved_node(canvas, child, leaf_draw, images);
             if (result != LIBLIUI_RESULT_OK) {
                 return result;
             }
@@ -3007,6 +3149,25 @@ draw_plan(libliui_core_canvas *canvas, const Plan &plan,
         return leaves.draw(target, node);
     };
     return draw_plan(canvas, plan, leaf_draw);
+}
+
+[[nodiscard]] inline std::expected<void, ui::Error>
+draw_plan(libliui_core_canvas *canvas, const Plan &plan,
+          const DrawResources &resources) {
+    if (canvas == nullptr) {
+        return std::unexpected(
+            ui::make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    const LeafDrawFn leaf_draw = [&resources](libliui_core_canvas *target,
+                                              const SolvedNode &node) {
+        return resources.leaves.draw(target, node);
+    };
+    const libliui_result result = detail::draw_solved_node(
+        canvas, plan.root, leaf_draw, &resources.images);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(ui::make_error(result));
+    }
+    return {};
 }
 
 class Engine {

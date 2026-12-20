@@ -136,9 +136,9 @@ int main() {
     }
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
-                   listed.kinds.size() == 7 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 23 &&
-                   listed.features.size() == 45 &&
+                   listed.kinds.size() == 8 && listed.roles.size() == 7 &&
+                   listed.diagnostics.size() == 26 &&
+                   listed.features.size() == 46 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -146,7 +146,7 @@ int main() {
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 3 &&
+                   listed.limitations.size() == 2 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -536,6 +536,43 @@ int main() {
                    has_code(*unnamed_plan,
                             DiagnosticCode::custom_leaf_missing_name),
                "custom leaf validates its name")) {
+        return 1;
+    }
+
+    Scene image_scene;
+    image_scene.root.id = "image-root";
+    image_scene.root.kind = Kind::column;
+    image_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    image_scene.root.layout.height = SizeSpec::hug();
+    Node image_child;
+    image_child.id = "image-child";
+    image_child.kind = Kind::image;
+    image_child.image = "hero";
+    image_child.layout.width = SizeSpec::fixed(Length::px(80.0f));
+    image_child.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    image_scene.root.children = {image_child};
+    const auto image_plan =
+        engine->solve(*theme, image_scene, Viewport{200.0f, 200.0f});
+    if (!check(image_plan.has_value() && image_plan->diagnostics.empty() &&
+                   image_plan->root.children.size() == 1 &&
+                   image_plan->root.children[0].kind == Kind::image &&
+                   image_plan->root.children[0].image == "hero" &&
+                   near(image_plan->root.children[0].box.width, 80.0f) &&
+                   near(image_plan->root.children[0].box.height, 40.0f),
+               "image node keeps its resource name and box")) {
+        return 1;
+    }
+    Node unnamed_image = image_child;
+    unnamed_image.id = "unnamed-image";
+    unnamed_image.image.clear();
+    image_scene.root.children = {unnamed_image};
+    const auto unnamed_image_plan =
+        engine->solve(*theme, image_scene, Viewport{200.0f, 200.0f});
+    if (!check(unnamed_image_plan.has_value() &&
+                   has_code(*unnamed_image_plan,
+                            DiagnosticCode::image_missing_name),
+               "image validates its resource name")) {
         return 1;
     }
 

@@ -149,6 +149,21 @@ int main() {
             return 1;
         }
     }
+    const auto image_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"image-root","kind":"image","image":"hero","layout":{"width":{"mode":"fixed","value":80},"height":{"mode":"fixed","value":40}}}})");
+    if (!check(image_scene.has_value() &&
+                   image_scene->root.kind == Kind::image &&
+                   image_scene->root.image == "hero" &&
+                   libliui::xun::json::scene_to_json(*image_scene).find(
+                       "\"image\":\"hero\"") != std::string::npos,
+               "parse/serialize image node") ||
+        !check(image_scene.has_value() &&
+                   engine->solve(*theme, *image_scene,
+                                 Viewport{200.0f, 100.0f})
+                       .has_value(),
+               "solve image node")) {
+        return 1;
+    }
     const auto limited_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"limit","kind":"text","role":"body","text":"This is a long enough sentence to need truncation when the width is narrow","layout":{"width":{"mode":"fixed","value":120},"height":{"mode":"hug"},"max_lines":1,"overflow":"ellipsis"}}})");
     if (!check(limited_scene.has_value() &&

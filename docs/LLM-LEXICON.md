@@ -112,6 +112,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 行列对齐 | `Kind::row`/`Kind::column` + `align_x`/`align_y` | row: x 主轴组、y 交叉轴；column: y 主轴组、x 交叉轴；start/center/end |
 | 网格排列 | `Kind::grid` + `Layout::columns` | 固定列数、`gap` 行列间距；宽度 Fixed/Fill 等分；高度 exact 时行高 Fill 按行权重分配（宽度可 Hug） |
 | 滚动视口 | `Kind::scroll` + `scroll_axis` / `scroll_x` / `scroll_y` | 滚动轴无界测量；内容区 clip；偏移 clamp 并报告 `scroll_extent_*` |
+| 图像节点 | `Kind::image` + `Node::image` + `ImageRegistry` | image 是资源名，尺寸由布局给定；纹理由应用拥有，缺失返回 UNSUPPORTED |
 | 显式状态样式 | `Node::state` + `Node::state_style` | 单一逻辑状态；hover/pressed/focused/selected/disabled/loading/invalid；没有 `:hover`/绑定/注册表 |
 | 自定义 role | `Scene::roles` + `Node::role_name` | role recipe 是 Scene 值；缺失产生 `unknown_role`；引擎不持有全局 registry |
 | 给 LLM 的 JSON 投影 | `xun_json.hpp`：`scene_from_json` / `plan_to_json` / `run_tool` | 无第三方依赖；未知字段严格报错；catalog 自描述 tools/scene_schema/result_schemas/tool_envelopes（含错误码）/patch_ops 及 diagnostic suggestions |
@@ -123,8 +124,8 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 分配剩余空间 | `xun::SizeSpec::fill(weight)` | `row` 宽度 / `column` 高度；父轴必须有界 |
 | 增量布局 | `xun::LayoutCache` + `Engine::solve(..., &cache)` | 调用方持有；节点子树签名 + 环境 + roles/theme 身份；命中时复用测量和诊断 |
 
-当前是 Phase 1 prototype：未实现全局 role registry、image 节点和 grid
-高度 Hug 的行高 Fill。
+当前是 Phase 1 prototype：未实现全局 role registry 和 grid 高度 Hug 的
+行高 Fill。
 
 ## 5. 单位、空间与生命周期
 

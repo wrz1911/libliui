@@ -1283,8 +1283,9 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
         return false;
     }
     if (!reject_unknown(*object,
-                        {"id", "kind", "role", "state", "leaf", "text",
-                         "layout", "style", "state_style", "children"},
+                        {"id", "kind", "role", "state", "leaf", "image",
+                         "text", "layout", "style", "state_style",
+                         "children"},
                         path, error)) {
         return false;
     }
@@ -1327,6 +1328,12 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
     }
     if (const Value *leaf = member(*object, "leaf")) {
         if (!as_string(*leaf, field_path(path, "leaf"), out.leaf, error)) {
+            return false;
+        }
+    }
+    if (const Value *image = member(*object, "image")) {
+        if (!as_string(*image, field_path(path, "image"), out.image,
+                       error)) {
             return false;
         }
     }
@@ -1588,6 +1595,9 @@ inline Value node_value(const Node &node) {
     if (!node.leaf.empty()) {
         object.emplace("leaf", Value(node.leaf));
     }
+    if (!node.image.empty()) {
+        object.emplace("image", Value(node.image));
+    }
     if (!node.text.empty()) {
         object.emplace("text", Value(node.text));
     }
@@ -1735,6 +1745,9 @@ inline Value solved_node_value(const SolvedNode &node) {
     object.emplace("kind", Value(kind_name(node.kind)));
     if (!node.leaf.empty()) {
         object.emplace("leaf", Value(node.leaf));
+    }
+    if (!node.image.empty()) {
+        object.emplace("image", Value(node.image));
     }
     object.emplace("box", box_value(node.box));
     object.emplace("content", box_value(node.content));
@@ -1993,10 +2006,11 @@ inline Value scene_schema_value() {
         "Node",
         object_schema(
             {"id", "kind"},
-            {"role", "state", "leaf", "text", "layout", "style",
+            {"role", "state", "leaf", "image", "text", "layout", "style",
              "state_style", "children"},
             {{"id", "string"}, {"kind", "Kind"}, {"role", "string"},
-             {"state", "State"}, {"leaf", "string"}, {"text", "string"},
+             {"state", "State"}, {"leaf", "string"},
+             {"image", "string"}, {"text", "string"},
              {"layout", "Layout"}, {"style", "Style"},
              {"state_style", "StateStyle"}, {"children", "Node[]"}}));
     schema.emplace(
@@ -2082,8 +2096,10 @@ inline Value result_schemas_value() {
             {"id", "kind", "box", "content", "clip", "scroll_x",
              "scroll_y", "scroll_extent_width", "scroll_extent_height",
              "style"},
-            {"leaf", "text", "text_content", "text_display", "children"},
+            {"leaf", "image", "text", "text_content", "text_display",
+             "children"},
             {{"id", "string"}, {"kind", "Kind"}, {"leaf", "string"},
+             {"image", "string"},
              {"box", "Box"}, {"content", "Box"}, {"clip", "boolean"},
              {"scroll_x", "number"}, {"scroll_y", "number"},
              {"scroll_extent_width", "number"},

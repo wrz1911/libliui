@@ -164,6 +164,29 @@ int main() {
         return 1;
     }
 
+    Scene image_scene;
+    image_scene.root.id = "image-draw";
+    image_scene.root.kind = Kind::image;
+    image_scene.root.image = "hero";
+    image_scene.root.layout.width = SizeSpec::fixed(Length::px(80.0f));
+    image_scene.root.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    const auto image_plan =
+        engine->solve(*theme, image_scene, Viewport{80.0f, 40.0f});
+    if (!check(image_plan.has_value(), "solve image node")) {
+        return 1;
+    }
+    DrawResources resources;
+    const auto missing_image_draw =
+        draw_plan(&canvas, *image_plan, resources);
+    if (!check(!missing_image_draw.has_value() &&
+                   missing_image_draw.error().code ==
+                       LIBLIUI_RESULT_UNSUPPORTED,
+               "image node without texture is unsupported") ||
+        !check(!resources.images.add("hero", nullptr),
+               "ImageRegistry rejects a null texture")) {
+        return 1;
+    }
+
     Scene scroll_scene;
     scroll_scene.root.id = "scroll-draw";
     scroll_scene.root.kind = Kind::scroll;
