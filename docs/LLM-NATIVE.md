@@ -233,6 +233,7 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
 ## 7. 当前入口
 
 - 词表：[LLM-LEXICON.md](LLM-LEXICON.md)
+- 公开 C ABI/头文件清单：[LLM-API-INDEX.md](LLM-API-INDEX.md)
 - 可执行 recipe 索引：[LLM-RECIPES.md](LLM-RECIPES.md)
 - 最小 LAP starter：[examples/lap-starter/README.md](../examples/lap-starter/README.md)
 - 顶层压缩入口：[llms.txt](../llms.txt)
@@ -282,7 +283,9 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   （`LIBLIUI_UNIXD_MAX_CLIENTS` / `LIBLIUI_UNIXD_MAX_SESSIONS`，
   B-627/B-628）。客户端连接线程在服务退出时 shutdown+join（B-629）；每连接
   一线程、同 uid 可猜 `session-N` 仍为已知限制；
-- 词表仍不是全部公开 API 的自动生成索引；本次补了运行入口、材质、纹理与
-  错误/成本词，长尾入口仍可能漏检。
+- 公开 C ABI/头文件清单已由 `tests/core/check_llm_api_index.py` 自动生成
+  `docs/LLM-API-INDEX.md`（B-634），CTest 防止漂移：32 个共享库、719 个
+  C 符号、228 个公开头文件。它只解决入口可发现性；自然语言词表仍是人工
+  维护，长尾语义映射仍需按需补齐。
 
 这些是下一轮地基层的输入，不应靠新增渲染功能来掩盖。

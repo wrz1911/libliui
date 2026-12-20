@@ -234,7 +234,13 @@
   在停止成功或发现进程已退出时移除该目录（校验 /tmp 父目录和
   `libliui-lap-` 前缀，拒绝符号链接/非目录），默认保留日志。输出增加
   `temp_removed` 字段；`core.lap_persistent` 用自动临时目录跑 call/describe
-  并验证 `--cleanup-temp` 删除整个目录。
+ 并验证 `--cleanup-temp` 删除整个目录。
+- 公开 API 索引（B-634）：新增自动生成器
+  `tests/core/check_llm_api_index.py`，从 `tests/**/expected_*_abi.txt` 和
+  `include/libliui/**/*.h{,pp}` 生成 `docs/LLM-API-INDEX.md`（32 个共享库、
+  719 个 C 符号、228 个头文件）；`core.llm_api_index` 检查文档与基线一致。
+  索引明确是 C ABI/头文件清单、不是自然语言词表；LLM-LEXICON/README/
+  LLM-NATIVE/llms.txt 已加入口链接。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

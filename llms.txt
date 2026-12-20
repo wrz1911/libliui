@@ -12,7 +12,9 @@
 ## Start here
 
 1. Read `docs/LLM-NATIVE.md` for the design principle and acceptance checklist.
-2. Use `docs/LLM-LEXICON.md` for canonical Chinese/English/API vocabulary.
+2. Use `docs/LLM-LEXICON.md` for canonical Chinese/English/API vocabulary;
+   `docs/LLM-API-INDEX.md` is the generated list of all public C ABI symbols
+   and public headers.
 3. Copy or adapt a minimum program from `docs/LLM-RECIPES.md`; the smallest
    LAP scaffold is `examples/lap-starter/README.md` (target
    `libliui_lap_starter`).

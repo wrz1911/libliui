@@ -4278,3 +4278,18 @@ ctest --test-dir build -R '^core\.lap_(persistent|robustness)$' --output-on-fail
 - 断言 stop 输出 `temp_removed: true` 且整个 `libliui-lap-*` 目录消失；
 - 默认 `lap stop` 仍保留日志；显式清理只接受 `tempfile.gettempdir()` 下
   `libliui-lap-` 前缀的普通目录，拒绝符号链接与非目录。
+
+
+## 201. 公开 API 索引（B-634，2026-12-20）
+
+```sh
+python3 tests/core/check_llm_api_index.py --check
+ctest --test-dir build -R '^core\.llm_api_index$' --output-on-failure
+```
+
+- 索引由 `tests/**/expected_*_abi.txt` 与 `include/libliui/**/*.h{,pp}` 自动
+  生成，当前为 32 个共享库、719 个 C 符号、228 个公开头文件；
+- `--check` 在 `docs/LLM-API-INDEX.md` 与基线不一致时失败；更新时运行
+  `python3 tests/core/check_llm_api_index.py --write`；
+- 索引只列 C ABI 符号与头文件路径，不把自然语言词表与 API 全集混同；
+  语义入口仍由 `docs/LLM-LEXICON.md` 和各契约文档负责。

@@ -293,6 +293,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_inventory.py
             --root ${PROJECT_SOURCE_DIR})
     set_tests_properties(core.abi_inventory PROPERTIES TIMEOUT 10)
+    add_test(NAME core.llm_api_index
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/check_llm_api_index.py
+            --root ${PROJECT_SOURCE_DIR} --check)
+    set_tests_properties(core.llm_api_index PROPERTIES TIMEOUT 10)
     add_test(NAME core.lap_client
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_lap_client.py

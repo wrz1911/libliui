@@ -16,6 +16,10 @@
   `docs/LLM-LEXICON.md`（规范词表）、`docs/LLM-RECIPES.md`（可执行 recipe
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
+- 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
+  文件自动生成（32 个共享库、719 个 C 符号、228 个头文件），
+  `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
+  语言词表。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`
   验证 `libliui_llm_recipes_demo`，`core.lap_debug` 验证可选 debug sidecar。
