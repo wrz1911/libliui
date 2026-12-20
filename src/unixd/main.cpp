@@ -58,11 +58,15 @@ constexpr std::uint32_t default_timeout_ms = 30000;
 constexpr std::size_t max_session_events = 256;
 constexpr std::size_t max_session_result_bytes = 4u * 1024u * 1024u;
 constexpr std::uint64_t default_session_ttl_ms = 5u * 60u * 1000u;
+constexpr std::size_t default_max_clients = 64;
+constexpr std::size_t max_clients_limit = 4096;
 
 volatile std::sig_atomic_t stop_requested = 0;
 std::atomic<bool> shutting_down{false};
 std::atomic<std::size_t> live_sessions{0};
+std::atomic<std::size_t> live_clients{0};
 std::uint64_t session_ttl_ms = default_session_ttl_ms;
+std::size_t max_clients = default_max_clients;
 
 void on_signal(int) { stop_requested = 1; }
 
@@ -204,6 +208,16 @@ struct ShellSession {
 
     ~ShellSession() {
         live_sessions.fetch_sub(1, std::memory_order_relaxed);
+    }
+};
+
+struct LiveClientGuard {
+    LiveClientGuard() = default;
+    LiveClientGuard(const LiveClientGuard &) = delete;
+    LiveClientGuard &operator=(const LiveClientGuard &) = delete;
+
+    ~LiveClientGuard() {
+        live_clients.fetch_sub(1, std::memory_order_relaxed);
     }
 };
 
@@ -1836,6 +1850,27 @@ void configure_session_ttl() {
     session_ttl_ms = static_cast<std::uint64_t>(parsed);
 }
 
+void configure_max_clients() {
+    const char *value = std::getenv("LIBLIUI_UNIXD_MAX_CLIENTS");
+    if (value == nullptr || *value == '\0') {
+        return;
+    }
+    errno = 0;
+    char *end = nullptr;
+    const unsigned long long parsed =
+        std::strtoull(value, &end, 10);
+    if (value[0] == '-' || errno != 0 || end == value ||
+        *end != '\0' || parsed < 1 || parsed > max_clients_limit) {
+        std::fprintf(
+            stderr,
+            "unixd: ignoring invalid "
+            "LIBLIUI_UNIXD_MAX_CLIENTS=%s (expected 1..%zu)\n",
+            value, max_clients_limit);
+        return;
+    }
+    max_clients = static_cast<std::size_t>(parsed);
+}
+
 int create_listener(const std::string &path) {
     const std::filesystem::path socket_path(path);
     const std::filesystem::path parent = socket_path.parent_path();
@@ -1954,6 +1989,7 @@ int main(int argc, char **argv) {
         socket_path = default_socket_path();
     }
     configure_session_ttl();
+    configure_max_clients();
     install_signal_handlers();
     const int listen_fd = create_listener(socket_path);
     if (listen_fd < 0) {
@@ -1984,9 +2020,22 @@ int main(int argc, char **argv) {
             }
             break;
         }
+        const std::size_t active =
+            live_clients.fetch_add(1, std::memory_order_relaxed);
+        if (active >= max_clients) {
+            live_clients.fetch_sub(1, std::memory_order_relaxed);
+            (void)send_error(client, "too many unixd clients",
+                             LIBLIUI_RESULT_PLATFORM);
+            (void)::close(client);
+            continue;
+        }
         try {
-            std::thread([client] { serve_client(client); }).detach();
+            std::thread([client] {
+                LiveClientGuard guard;
+                serve_client(client);
+            }).detach();
         } catch (...) {
+            live_clients.fetch_sub(1, std::memory_order_relaxed);
             (void)::close(client);
         }
     }

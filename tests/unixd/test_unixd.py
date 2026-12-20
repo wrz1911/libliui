@@ -40,6 +40,19 @@ def call(sock: socket.socket, request: dict) -> dict:
     return response
 
 
+def raw_call(sock: socket.socket, request: dict) -> dict | None:
+    """Send one request and return the response, or None if the peer closed."""
+    sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+    stream = sock.makefile("r", encoding="utf-8", newline="\n")
+    try:
+        line = stream.readline()
+    finally:
+        stream.close()
+    if not line:
+        return None
+    return json.loads(line)
+
+
 def call_stream(sock: socket.socket, request: dict) -> tuple[list[dict], dict]:
     sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
     stream = sock.makefile("r", encoding="utf-8", newline="\n")
@@ -292,6 +305,77 @@ def check_finished_session_ttl(
     finally:
         if sock is not None:
             sock.close()
+        if process is not None:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                process.wait(timeout=5)
+
+
+def check_client_limit(daemon: str, directory: str) -> bool:
+    """Reject connections beyond the configured live-client limit."""
+    path = os.path.join(directory, "unixd-clients.sock")
+    env = os.environ.copy()
+    env["LIBLIUI_UNIXD_MAX_CLIENTS"] = "2"
+    process = None
+    sockets: list[socket.socket] = []
+    try:
+        process = subprocess.Popen(
+            [daemon, "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        for _ in range(2):
+            sock = connect_with_retry(path, time.monotonic() + 5)
+            call(sock, {"op": "hello", "protocol": "libliui-unix/0.1"})
+            sockets.append(sock)
+        third = connect_with_retry(path, time.monotonic() + 5)
+        sockets.append(third)
+        response = raw_call(
+            third, {"op": "hello", "protocol": "libliui-unix/0.1"}
+        )
+        if (
+            response is None
+            or response.get("ok") is not False
+            or "too many unixd clients" not in str(response.get("error", ""))
+        ):
+            print(
+                f"client limit did not reject the extra connection: {response}",
+                file=sys.stderr,
+            )
+            return False
+        sockets[0].close()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            candidate = connect_with_retry(
+                path, time.monotonic() + 5
+            )
+            response = raw_call(
+                candidate,
+                {"op": "hello", "protocol": "libliui-unix/0.1"},
+            )
+            if response is not None and response.get("ok") is True:
+                sockets[0] = candidate
+                return True
+            candidate.close()
+            time.sleep(0.05)
+        print("closing a client did not free the connection slot",
+              file=sys.stderr)
+        return False
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"client limit regression failed: {error}", file=sys.stderr)
+        return False
+    finally:
+        for sock in sockets:
+            try:
+                sock.close()
+            except OSError:
+                pass
         if process is not None:
             if process.poll() is None:
                 process.terminate()
@@ -872,6 +956,8 @@ def main() -> int:
             if not check_finished_session_ttl(
                 sys.argv[1], directory
             ):
+                return 1
+            if not check_client_limit(sys.argv[1], directory):
                 return 1
         finally:
             if sock is not None:

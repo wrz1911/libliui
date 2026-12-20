@@ -687,6 +687,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-624 | 本地 UDS EINTR 重试：`agency` 单客户端 `accept4`、Agency/unixd 的 live-socket probe `connect`、`libliui_unix` client connect 和景备份 helper connect 在 EINTR 时重试；`agency.unix` 用 SIGALRM（无 SA_RESTART）在 accept 阻塞时触发信号 | 用户目标要求 UNIX 可靠性与 LAP 运行生命周期；阻塞 accept/connect 被普通信号打断会被误报成服务失败或启动失败；重试是标准 POSIX 语义；不改变协议/ABI |
 | B-625 | Material 句柄延迟释放：公开 `libliui_core_material_destroy` 不再等待 idle，而是把材质交给 renderer 的公开退役队列；在帧提交完成后按 GPU 完成序号释放 uniform slot，共享 pipeline 缓存保持 renderer 所有；Layer 保存 MaterialId，复用 Layer 前必须清除/替换材质；内部临时材质仍在提交末尾释放。离屏瞬态 Material 测试在旧实现下像素失败，修复后通过 | 用户目标要求资源生命周期可靠；旧实现会在当前帧提交前 null 掉 pending material job，导致滤镜被静默丢弃；隐藏的 wait_idle 也阻塞调用方；与 Gradient/Image/Texture/Layer 的延迟释放语义对齐，但不改公开 ABI/视觉结果 |
 | B-626 | LAP PID 身份：`lap run` 原子写入 JSON 状态文件（version/pid/`/proc` starttime/socket/log），`lap stop --pid-file` 在发信号前核对 starttime，PID 被其他 LAP 应用复用时拒绝停止；旧整数 PID 文件兼容但只能退回命令行校验；`process_alive` 和状态解析按最后一个 `)` 切分 `/proc/<pid>/stat` 字段 | 用户目标要求 LAP 运行生命周期可靠；此前仅凭 PID 和命令行含 `--agency` 判断，PID 复用会误杀另一个 LAP 应用；starttime 是 Linux 下稳定的进程身份，不改变 LAP 协议、公开 ABI 或正常停止路径；socket/log 临时文件和 unixd accept 线程 join 仍待处理 |
+| B-627 | unixd 并发连接上限：主线程为每个 accepted 连接占用 `live_clients` 槽位，默认最多 64 个活动连接，`LIBLIUI_UNIXD_MAX_CLIENTS` 可覆盖（1..4096）；超限连接收到 `too many unixd clients` 后关闭；连接线程退出通过 `LiveClientGuard` 立即回收槽位。`unixd.protocol` 以上限 2 验证第三连接被拒绝、关闭一个连接后新连接可重新通过 hello | 用户目标要求 UNIX 服务可靠、资源有界；unixd 此前每连接一个 detached 线程且文档明示无连接数上限，同一 uid 进程可用空闲连接耗尽线程/句柄；连接上限是服务边界，不改变协议、会话共享语义、公开 ABI 或正常客户端路径；每连接一线程和 accept 线程 join 仍是已知限制 |
 
 ## 3. 继承自 Lyren
 

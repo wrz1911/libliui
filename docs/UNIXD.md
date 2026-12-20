@@ -132,6 +132,11 @@ session，之后对旧 `job_id` 的 poll 返回 `unknown shell session`。可用
 变量 `LIBLIUI_UNIXD_SESSION_TTL_MS` 覆盖（毫秒；0 禁用过期），运行中的
 session 不受此 TTL 影响。
 
+并发客户端连接默认最多 64 条；`LIBLIUI_UNIXD_MAX_CLIENTS` 可覆盖（1–4096）。
+超限连接会先收到 `too many unixd clients` 错误响应，然后被关闭；连接正常
+关闭后槽位立即回收。该上限只约束连接线程/连接数，不改变同 uid 的会话共享
+语义。
+
 客户端连接有可选的读超时与重连：
 
 ```c
@@ -370,7 +375,8 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个 detached 线�
 - 锁顺序：`sessions_mutex` 与 `session->mutex` 不嵌套反向获取（`stop`/
   `shutdown` 先在 `sessions_mutex` 下收集再释放后锁 session）；条件变量等待
   都带谓词并释放锁；
-- 已知限制：每连接一个线程、无连接数上限；同 uid 任意本地进程可猜测
+- 已知限制：每连接一个线程，默认并发连接上限 64（可用
+  `LIBLIUI_UNIXD_MAX_CLIENTS` 调整）；同 uid 任意本地进程可猜测
   `session-N` 访问别人的 session（跨用户隔离需要独立网关/session token，
   属于后续工作）。
 
@@ -403,6 +409,8 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个 detached 线�
 - shell 子进程的 `/proc/<pid>/fd` 不含继承的 socket；客户端本地 shell
   子进程同样不留服务连接；
 - 在 live socket 上启动第二个 `libliui-unixd` 被拒绝，原服务继续可用；
+- `LIBLIUI_UNIXD_MAX_CLIENTS=2` 时第三个连接收到 `too many unixd clients`，
+  关闭一个已有连接后新连接可重新通过 `hello`；
 - 非法 JSON、缺少 `op`、字段错误；
 - 同一用户第二个连接；
 - 服务停止和 socket 清理。

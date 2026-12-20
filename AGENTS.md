@@ -194,6 +194,11 @@
   退回命令行检查。`process_alive`/状态文件解析改为最后 `)` 后切分字段，
   不把 comm 中的空格当字段边界。`core.lap_robustness` 覆盖 starttime 不匹配
   时的拒绝且不误杀进程，`core.lap_persistent` 覆盖状态文件字段。
+- unixd 并发连接上限（B-627）：主线程接收后先占用 `live_clients` 槽位，
+  默认最多 64 个活动连接，`LIBLIUI_UNIXD_MAX_CLIENTS` 可覆盖（1..4096）；
+  超限连接收到 `too many unixd clients` 错误后关闭，正常断开通过
+  `LiveClientGuard` 立即释放槽位。`unixd.protocol` 以 2 连接上限验证拒绝与
+  断开后重新接纳；每连接一线程及 accept 线程退出回收仍保留为已知限制。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

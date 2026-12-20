@@ -4172,3 +4172,16 @@ ctest --test-dir build -R '^core\.lap_(robustness|persistent)$' --output-on-fail
 - 旧整数 PID 文件仍被读取，但只能退回命令行 `--agency` 校验；新 state 文件
   用临时文件 + `os.replace` 写入；
 - 不改变 LAP 协议或公开 ABI，不改变正常运行路径的停止行为。
+
+
+## 194. unixd 并发连接上限（B-627，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.' --output-on-failure
+```
+
+- 测试用 `LIBLIUI_UNIXD_MAX_CLIENTS=2` 启动独立 unixd，两个连接完成 hello
+  后保持打开；
+- 第三个连接必须收到 `too many unixd clients` 错误响应并被关闭；
+- 关闭一个已有连接后重新连接必须再次通过 hello，证明槽位按连接退出回收；
+- 连接上限只约束活动客户端线程，不改变 shell session TTL、共享与停止语义。
