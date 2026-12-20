@@ -533,12 +533,11 @@
   `dump(..., error_handler_t::replace)`。`tail -c` 截断多字节字符会产生
   非法 UTF-8，不能让它进入 history 后使 `message.dump()` 抛 316。
 - 键码映射（B-516）：Linux 字母/数字 keycode **不是** `KEY_A + offset` / `KEY_0 + offset`；必须用显式表。此前 `keycombo ctrl+s` 实际发的是 ctrl+B，ASCII text 也会乱码；EIS 同批事件加严格递增时间戳与 2ms 节奏。真实 KWrite keycombo 保存已通过。
-- 本地优先优化（B-517/B-518，用户 2026-12-19 放行）：内部 Agent 用
-  `tool_filter` 按任务/授权裁剪 schema；普通消息 23 工具/14,351 字符，
-  备份消息 31 工具/19,436 字符（基线 50/30,921）；`observe.desktop`
-  OCR 按 session generation + 原始帧内容 hash + 尺寸 + 语言缓存，命中
-  `ocr_cache_hit=true`，真实静态画面 2.354s → 0.046s。隐藏工具只在
-  任务/继续回合/授权匹配时出现，不能假设未列出工具可用。
+- 本地优先优化（B-517/B-518，用户 2026-12-19 放行）：B-517 的工具
+  schema 按任务/授权裁剪已被 2026-12-20 工具常驻策略取代（见下文
+  “工具可用性修正”）；`observe.desktop` OCR 按 session generation +
+  原始帧内容 hash + 尺寸 + 语言缓存，命中 `ocr_cache_hit=true`，真实静态
+  画面 2.354s → 0.046s。
 - 帧变更检测（B-519）：`observe.desktop` 返回 `frame_hash` 与
   `frame_changed`；真实静态画面第二次 `frame_changed=false`；Agent 应在
   未变化且 OCR 缓存命中时复用结果，不重复观察。
@@ -548,10 +547,11 @@
 - 文本 artifact 去重（B-532）：`put_artifact` 对 `text/*` 用 128 位内容
   hash 复用已有 blob/ID；工具结果 preview 与完整事件共用同一 artifact；
   真实 fs_list 大结果从 2 个 artifact 降为 1 个。
-- 工具策略缓存（B-533）：工具过滤按 history 大小/数据指针和桌面授权
-  状态缓存组策略；一次模型请求只扫描一次历史，不再 50 个工具各扫一遍。
-- 静态工具目录（B-534）：50 个内置工具 JSON 首次构建后静态缓存；
-  每步只复制通过过滤的工具，不再重建/深拷贝整个目录。
+- 工具策略缓存（B-533，历史，已随 2026-12-20 工具可用性修正删除）：
+  旧版按 history 大小/数据指针和桌面授权状态缓存组策略；当前
+  `agent_tool_allowed()` 只按数据面 READY 过滤 `desktop_*`，不再扫描历史。
+- 静态工具目录（B-534）：内置工具 JSON 首次构建后静态缓存；每步只复制
+  通过过滤的工具，不再重建/深拷贝整个目录。
 - base64 剩余路径（B-535）：backup_agent 复用共享快路径，unix
   client 预分配直接写入；padding 语义不变。
 - Agent 事件移动（B-536）：`EventFn` 按值接收事件，App 队列 move；
@@ -567,10 +567,12 @@
 - 本机校验（B-522）：`fs_write`/`fs_truncate`/`fs_sync` 结果带 `stat`；
   shell exit_code、窗口 active 与本机 stat 直接作为验证，不为了确认
   再额外增加模型回合；系统提示已写入这条约束。
-- 历史工具懒加载（B-523）：普通消息核心降到 17 工具/9,232 字符；
-  备份消息 25 工具/14,317 字符；`artifact_read` 和 `memory_status` 仍核心，
-  历史/记忆/日志工具按当前消息或继续回合的最近使用暴露。
-- 2026-12-20 工具可用性修正（取代 B-523 的关键词懒加载）：内置工具 schema
+- 历史工具懒加载（B-523，历史，已被 2026-12-20 工具可用性修正取代）：
+  普通消息核心降到 17 工具/9,232 字符；备份消息 25 工具/14,317 字符；
+  `artifact_read` 和 `memory_status` 仍核心，历史/记忆/日志工具按当前
+  消息或继续回合的最近使用暴露。
+- 2026-12-20 工具可用性修正（取代 B-517/B-523 的工具组/关键词裁剪与
+  B-533 的策略缓存）：内置工具 schema
   常驻（只有 desktop_* 除 desktop_control_status 按数据面 READY 裁剪）；
   大结果预览改头尾 1200/800 字符 + artifact_read 默认 4096 字节分页
   （artifact_read/session_read 豁免折叠）；observe_ms 默认 2000、各 wait_ms
@@ -596,10 +598,11 @@
   `memory_status.local.cache.l2.ocr` 报告 entries/bytes/limit/capacity/hits/misses。
 - SQLite L3（B-525）：热库 `cache_size=-65536`（64 MiB）、
   `mmap_size=268435456`（256 MiB）；`memory_status.database` 报告实际值。
-- 工具描述压缩（B-526）：shell/桌面工具描述与参数说明压缩，核心 17
-  工具 schema 9,232→8,537 字符；不减少参数或工具。
-- 工具描述二次压缩（B-527）：fs/web/job/memory 描述继续精简，核心
-  17 工具 schema 8,537→7,077 字符；工具/参数/约束不变。
+- 工具描述压缩（B-526，历史指标按当时裁剪后的 17 工具测得；描述压缩保留）：
+  shell/桌面工具描述与参数说明压缩，核心 17 工具 schema 9,232→8,537 字符；
+  不减少参数或工具。
+- 工具描述二次压缩（B-527，历史指标同上）：fs/web/job/memory 描述继续
+  精简，核心 17 工具 schema 8,537→7,077 字符；工具/参数/约束不变。
 - 帧 hash 加速（B-528）：`frame_hash` 在 libxxhash 可用时用
   `XXH3_64bits`，否则 FNV-1a；真实 14.7MB 微基准 FNV 15.045ms vs
   XXH3 0.205ms；只用于本地 OCR/变化缓存，不是持久化 ID。
