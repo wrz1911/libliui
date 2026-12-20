@@ -4483,3 +4483,19 @@ bash scripts/bench-window-canvas.sh
 - 该值从 present feedback 请求（`vkQueueSubmit2` 之后、`vkQueuePresentKHR`
   之前）到 compositor `presented`，不含更早的 frame callback/GPU draw；
   不是 GPU timestamp，也不能与主 draw/mask GPU 时间直接拼成单次完整帧。
+
+
+## 213. 内部缓存与 Layer 纹理延迟回收（B-646，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^(core\.canvas_wayland|core\.canvas_core_offscreen|ui\.graphics|acceptance\.canvas_public)$' --output-on-failure
+bash scripts/bench-window-canvas.sh
+```
+
+- `PathMaskCache` 析构与满缓存淘汰改为 `defer_destroy_texture`；
+  `Layer::begin_layer` 尺寸变化和 `end_layer` 滤镜纹理尺寸变化同样延迟
+  到 draw 末尾回收，避免本帧已记录的 prims/jobs 引用被立即释放或复用的
+  texture id；
+- 真实窗口/离屏/公共 Canvas 路径回归通过；基准仍正常输出 GPU 与 present
+  分项，说明延迟回收没有引入缺失或崩溃；
+- 该改动不改变 texture 内容、绘制顺序、公开 ABI 或 LAP/World。

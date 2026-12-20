@@ -296,7 +296,9 @@ namespace {
             if (layer->texture == 0 || layer->pixel_width != pixel_width ||
                 layer->pixel_height != pixel_height) {
                 if (layer->texture != 0) {
-                    layer->renderer->destroy_texture(layer->texture);
+                    // Earlier compositing prims may still reference the
+                    // previous layer texture in this frame.
+                    layer->renderer->defer_destroy_texture(layer->texture);
                 }
                 layer->texture = layer->renderer->create_render_texture(
                     pixel_width, pixel_height);
@@ -440,7 +442,7 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
         } else if (layer->material_id != 0 &&
                    (layer->filter_width != layer->pixel_width ||
                     layer->filter_height != layer->pixel_height)) {
-            layer->renderer->destroy_texture(layer->filter_texture);
+            layer->renderer->defer_destroy_texture(layer->filter_texture);
             layer->filter_texture = layer->renderer->create_render_texture(
                 layer->pixel_width, layer->pixel_height);
             layer->filter_width = layer->pixel_width;

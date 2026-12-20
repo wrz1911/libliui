@@ -31,7 +31,7 @@ namespace libliui::ui {
     PathMaskCache::~PathMaskCache() {
         for (auto &[key, entry] : entries_) {
             (void)key;
-            renderer_.destroy_texture(entry.texture.texture);
+            renderer_.defer_destroy_texture(entry.texture.texture);
         }
     }
 
@@ -55,7 +55,9 @@ namespace libliui::ui {
                 oldest = it;
             }
         }
-        renderer_.destroy_texture(oldest->second.texture.texture);
+        // A frame may already hold prims that sample this mask; keep the
+        // texture until the current draw has been submitted.
+        renderer_.defer_destroy_texture(oldest->second.texture.texture);
         entries_.erase(oldest);
     }
 

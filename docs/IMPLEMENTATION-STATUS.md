@@ -48,6 +48,9 @@
   TOP/BOTTOM 时间戳，等待后读取设备时间。`canvas_stencil_bench` 对
   128/256/512/1024 路径测得 GPU 中位约 0.067/0.102/0.222/0.684ms
   （scale=4）；只覆盖掩码 batch，不是完整帧或 present timing。
+- 内部缓存/Layer 纹理延迟回收（B-646）：`PathMaskCache` 析构/淘汰与
+  `Layer` 尺寸/滤镜纹理替换改为 `defer_destroy_texture`，确保本帧已记录的
+  prims/jobs 不因纹理 id 立即复用而失真；相关 Canvas 回归通过。
 - 真实窗口 GPU 分项（B-644）：每窗口 slot 可选 query pool，主 draw 命令
   缓冲写 TOP/BOTTOM，槽位复用时读取 `last_draw_gpu_ms()`；
   `window_canvas_bench` 分开输出 mask batch 和主 draw。new 64 条路径：
