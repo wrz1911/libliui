@@ -304,6 +304,10 @@ namespace libliui::gfx {
         retired_materials_.clear();
         deferred_materials_.clear();
         deferred_public_materials_.clear();
+        for (auto &pending : pending_stencil_masks_) {
+            release_pending_stencil(pending);
+        }
+        pending_stencil_masks_.clear();
         for (const auto &t : textures_) {
             release_image(t);
         }
@@ -414,6 +418,7 @@ namespace libliui::gfx {
         legacy_transform_material_ = 0;
         capture_ = {};
         capture_target_ = nullptr;
+        pending_stencil_masks_.clear();
         pool_ = VK_NULL_HANDLE;
         set_layout_ = VK_NULL_HANDLE;
         material_set_layout_ = VK_NULL_HANDLE;
@@ -1074,6 +1079,8 @@ namespace libliui::gfx {
         return true;
     }
 
+    // Internal synchronous variant retained for diagnostics; production
+    // PathMaskCache uses queue_stencil_mask() + flush_stencil_masks().
     std::optional<TextureId> Renderer::render_stencil_mask(
         uint32_t width, uint32_t height, std::span<const float> vertices,
         bool even_odd) {
@@ -1315,6 +1322,298 @@ namespace libliui::gfx {
         } catch (...) {
             return std::nullopt;
         }
+    }
+
+    void Renderer::release_pending_stencil(
+        PendingStencilMask &pending) noexcept {
+        VkDevice dev = ctx_.device;
+        if (pending.vertex_buffer != VK_NULL_HANDLE) {
+            vkDestroyBuffer(dev, pending.vertex_buffer, nullptr);
+        }
+        if (pending.vertex_memory != VK_NULL_HANDLE) {
+            vkFreeMemory(dev, pending.vertex_memory, nullptr);
+        }
+        if (pending.stencil_view != VK_NULL_HANDLE) {
+            vkDestroyImageView(dev, pending.stencil_view, nullptr);
+        }
+        if (pending.stencil_image != VK_NULL_HANDLE) {
+            vkDestroyImage(dev, pending.stencil_image, nullptr);
+        }
+        if (pending.stencil_alloc.memory != VK_NULL_HANDLE) {
+            free_device(pending.stencil_alloc);
+        }
+        if (pending.msaa.image != VK_NULL_HANDLE) {
+            release_image(pending.msaa);
+        }
+        pending = PendingStencilMask{};
+    }
+
+    std::optional<TextureId> Renderer::queue_stencil_mask(
+        uint32_t width, uint32_t height, std::span<const float> vertices,
+        bool even_odd) {
+        if (width == 0 || height == 0 || vertices.empty() ||
+            vertices.size() % 6u != 0u ||
+            vertices.size() / 2u > UINT32_MAX) {
+            return std::nullopt;
+        }
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(ctx_.physical, &properties);
+        if ((properties.limits.framebufferColorSampleCounts &
+             VK_SAMPLE_COUNT_4_BIT) == 0 ||
+            (properties.limits.framebufferStencilSampleCounts &
+             VK_SAMPLE_COUNT_4_BIT) == 0) {
+            return std::nullopt;
+        }
+        if (!create_stencil_pipelines()) {
+            return std::nullopt;
+        }
+        VkDevice dev = ctx_.device;
+        PendingStencilMask pending{};
+        pending.width = width;
+        pending.height = height;
+        pending.vertex_count =
+            static_cast<std::uint32_t>(vertices.size() / 2u);
+        pending.even_odd = even_odd;
+        auto fail_pending = [&]() -> std::optional<TextureId> {
+            const TextureId output = pending.output;
+            release_pending_stencil(pending);
+            if (output != 0) {
+                destroy_texture(output);
+            }
+            return std::nullopt;
+        };
+        try {
+            pending.output = create_render_texture(
+                width, height, VK_FORMAT_R8G8B8A8_UNORM);
+            pending.msaa = create_image(
+                width, height, VK_FORMAT_R8G8B8A8_UNORM,
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 1,
+                VK_SAMPLE_COUNT_4_BIT);
+            VkImageCreateInfo stencil_info{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                .imageType = VK_IMAGE_TYPE_2D,
+                .format = VK_FORMAT_D24_UNORM_S8_UINT,
+                .extent = {width, height, 1},
+                .mipLevels = 1,
+                .arrayLayers = 1,
+                .samples = VK_SAMPLE_COUNT_4_BIT,
+                .tiling = VK_IMAGE_TILING_OPTIMAL,
+                .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT};
+            if (vkCreateImage(dev, &stencil_info, nullptr,
+                              &pending.stencil_image) != VK_SUCCESS) {
+                pending.stencil_image = VK_NULL_HANDLE;
+                return fail_pending();
+            }
+            VkMemoryRequirements requirements{};
+            vkGetImageMemoryRequirements(dev, pending.stencil_image,
+                                         &requirements);
+            pending.stencil_alloc = alloc_device(requirements);
+            if (vkBindImageMemory(dev, pending.stencil_image,
+                                  pending.stencil_alloc.memory,
+                                  pending.stencil_alloc.offset) !=
+                VK_SUCCESS) {
+                return fail_pending();
+            }
+            VkImageViewCreateInfo stencil_view_info{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                .image = pending.stencil_image,
+                .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                .format = VK_FORMAT_D24_UNORM_S8_UINT,
+                .subresourceRange = {VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0,
+                                     1}};
+            if (vkCreateImageView(dev, &stencil_view_info, nullptr,
+                                  &pending.stencil_view) != VK_SUCCESS) {
+                pending.stencil_view = VK_NULL_HANDLE;
+                return fail_pending();
+            }
+            std::tie(pending.vertex_buffer, pending.vertex_memory) =
+                create_buffer(vertices.size() * sizeof(float),
+                              VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+            void *mapped = nullptr;
+            if (vkMapMemory(dev, pending.vertex_memory, 0,
+                            vertices.size() * sizeof(float), 0,
+                            &mapped) != VK_SUCCESS ||
+                mapped == nullptr) {
+                return fail_pending();
+            }
+            std::memcpy(mapped, vertices.data(),
+                        vertices.size() * sizeof(float));
+            vkUnmapMemory(dev, pending.vertex_memory);
+        } catch (...) {
+            return fail_pending();
+        }
+        try {
+            pending_stencil_masks_.push_back(pending);
+        } catch (...) {
+            return fail_pending();
+        }
+        const TextureId output = pending.output;
+        pending = PendingStencilMask{};
+        return output;
+    }
+
+    bool Renderer::flush_stencil_masks() {
+        if (pending_stencil_masks_.empty()) {
+            return true;
+        }
+        VkDevice dev = ctx_.device;
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        VkFence fence = VK_NULL_HANDLE;
+        auto cleanup_batch = std::experimental::scope_exit([&] {
+            if (fence != VK_NULL_HANDLE) {
+                vkDestroyFence(dev, fence, nullptr);
+            }
+            if (cmd != VK_NULL_HANDLE) {
+                VkCommandBuffer pending = cmd;
+                vkFreeCommandBuffers(dev, pool_, 1, &pending);
+            }
+        });
+        auto fail = [&]() -> bool {
+            for (auto &pending : pending_stencil_masks_) {
+                release_pending_stencil(pending);
+            }
+            pending_stencil_masks_.clear();
+            log::error("renderer: stencil mask flush failed");
+            return false;
+        };
+        VkCommandBufferAllocateInfo allocate{
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            .commandPool = pool_,
+            .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+            .commandBufferCount = 1};
+        if (vkAllocateCommandBuffers(dev, &allocate, &cmd) != VK_SUCCESS) {
+            cmd = VK_NULL_HANDLE;
+            return fail();
+        }
+        VkFenceCreateInfo fence_info{
+            .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (vkCreateFence(dev, &fence_info, nullptr, &fence) !=
+            VK_SUCCESS) {
+            fence = VK_NULL_HANDLE;
+            return fail();
+        }
+        VkCommandBufferBeginInfo begin{
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+        if (vkBeginCommandBuffer(cmd, &begin) != VK_SUCCESS) {
+            return fail();
+        }
+        for (PendingStencilMask &pending : pending_stencil_masks_) {
+            Texture &out_texture = textures_[pending.output];
+            image_barrier(cmd, pending.msaa.image,
+                          VK_IMAGE_LAYOUT_UNDEFINED,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_NONE, 0,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+            image_barrier(cmd, out_texture.image,
+                          VK_IMAGE_LAYOUT_UNDEFINED,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_NONE, 0,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+            VkImageMemoryBarrier2 stencil_barrier{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
+                .srcAccessMask = 0,
+                .dstStageMask =
+                    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                .dstAccessMask =
+                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                .newLayout =
+                    VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                .image = pending.stencil_image,
+                .subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT |
+                                         VK_IMAGE_ASPECT_STENCIL_BIT,
+                                     0, 1, 0, 1}};
+            VkDependencyInfo dependency{
+                .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                .imageMemoryBarrierCount = 1,
+                .pImageMemoryBarriers = &stencil_barrier};
+            vkCmdPipelineBarrier2(cmd, &dependency);
+            VkClearValue clear_color{};
+            clear_color.color = {{1.0f, 1.0f, 1.0f, 0.0f}};
+            VkClearValue clear_stencil{};
+            clear_stencil.depthStencil = {1.0f, 0u};
+            VkRenderingAttachmentInfo color_attachment{
+                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                .imageView = pending.msaa.view,
+                .imageLayout =
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                .resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT,
+                .resolveImageView = out_texture.view,
+                .resolveImageLayout =
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                .clearValue = clear_color};
+            VkRenderingAttachmentInfo stencil_attachment{
+                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                .imageView = pending.stencil_view,
+                .imageLayout =
+                    VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                .clearValue = clear_stencil};
+            VkRenderingInfo rendering{
+                .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                .renderArea = {{0, 0},
+                               {pending.width, pending.height}},
+                .layerCount = 1,
+                .colorAttachmentCount = 1,
+                .pColorAttachments = &color_attachment,
+                .pStencilAttachment = &stencil_attachment};
+            vkCmdBeginRendering(cmd, &rendering);
+            VkViewport viewport{
+                0.0f, 0.0f, static_cast<float>(pending.width),
+                static_cast<float>(pending.height), 0.0f, 1.0f};
+            VkRect2D scissor{
+                {0, 0}, {pending.width, pending.height}};
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            vkCmdBindPipeline(
+                cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                pending.even_odd ? path_stencil_even_
+                                 : path_stencil_nonzero_);
+            const VkDeviceSize offset = 0;
+            vkCmdBindVertexBuffers(cmd, 0, 1,
+                                   &pending.vertex_buffer, &offset);
+            vkCmdDraw(cmd, pending.vertex_count, 1, 0, 0);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              path_cover_);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+            vkCmdEndRendering(cmd);
+            image_barrier(
+                cmd, out_texture.image,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        }
+        if (vkEndCommandBuffer(cmd) != VK_SUCCESS) {
+            return fail();
+        }
+        VkSubmitInfo submit{
+            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+            .commandBufferCount = 1,
+            .pCommandBuffers = &cmd};
+        if (vkQueueSubmit(ctx_.queue, 1, &submit, fence) != VK_SUCCESS ||
+            vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX) !=
+                VK_SUCCESS) {
+            return fail();
+        }
+        for (PendingStencilMask &pending : pending_stencil_masks_) {
+            textures_[pending.output].layout =
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            release_pending_stencil(pending);
+        }
+        pending_stencil_masks_.clear();
+        return true;
     }
 
     void Renderer::defer_destroy_material(MaterialId material_id) {
@@ -1902,6 +2201,10 @@ namespace libliui::gfx {
         check(vkWaitForFences(dev, 1, &s.fence, VK_TRUE, UINT64_MAX));
         s.serial = 0;
         poll_completed();
+        if (!flush_stencil_masks()) {
+            throw std::runtime_error(
+                "renderer: stencil mask flush failed");
+        }
 
         uint32_t index = 0;
         for (int attempt = 0;; ++attempt) {
@@ -2150,6 +2453,9 @@ namespace libliui::gfx {
         bool working_linear,
         const std::array<float, 4> &clear) {
         if (!width || !height) {
+            return {};
+        }
+        if (!flush_stencil_masks()) {
             return {};
         }
         working_linear_ = working_linear;
@@ -2618,6 +2924,15 @@ namespace libliui::gfx {
 
     void Renderer::destroy_texture(TextureId id) {
         Texture t = textures_[id];
+        for (auto it = pending_stencil_masks_.begin();
+             it != pending_stencil_masks_.end();) {
+            if (it->output == id) {
+                release_pending_stencil(*it);
+                it = pending_stencil_masks_.erase(it);
+            } else {
+                ++it;
+            }
+        }
         discard_uploads(id);
         std::erase_if(jobs_, [id](const RenderJob &job) {
             if (job.material_pass) {

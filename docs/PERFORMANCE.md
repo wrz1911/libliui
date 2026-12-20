@@ -266,6 +266,33 @@ new            20.8228         35.3004           23.1689
 不提供 capture-synchronized 数值；真实 GPU path cost 仍由
 `canvas_stencil_bench` 的受控微基准补充，逐帧 capture 口径不纳入。
 
+## 真实窗口路径掩码批量提交（B-641）
+
+B-612 的 64 条新几何路径约为 20.8ms，主要来自每个新 `PathMask` 内一次
+`vkQueueSubmit` + `vkWaitForFences`。现在 `Renderer::queue_stencil_mask()`
+只创建输出纹理和临时资源并排队，`flush_stencil_masks()` 在
+`Renderer::draw` / `render_offscreen_color` 开头把所有 pending mask 录进
+一个 command buffer，提交一次、等待一次；`PathMaskCache` 的生产路径改为
+queue + flush。旧同步 `render_stencil_mask` 保留给内部诊断，不在生产路径。
+
+同一真实窗口基准（Release `bench-local`、绑定 CPU 2、RADV Intel ARL、
+960x600、5 帧预热 + 30 帧、64 条路径）：
+
+```text
+mode  record_median_ms (3 runs)       interval_median_ms (3 runs)
+new   1.1030 / 1.1708 / 1.1605        9.6206 / 9.8939 / 11.2070
+```
+
+B-612 原始值：`record=20.8228ms`、`interval=23.1689ms`。这里不能把
+20.8→1.1ms 当作同一口径的 CPU 降幅：掩码 GPU 等待已经移出 frame
+callback，`record_median_ms` 不再包含它；帧间隔也仍只能是调度观察，不是
+GPU timestamp。结构上的变化是每帧/每次 draw 一次等待，而非每个掩码一次
+等待；掩码本身的 GPU 工作仍在 draw 开始前完成，生产路径仍不是异步生成。
+
+内部 `libliui_canvas_stencil_bench` 也改为 `queue + flush`，避免只测入队；
+本机 scale=4 下 512/1024 新路径约 0.953/3.170 ms/iter（只作趋势参考，
+与历史环境数值不做直接跨版本比较）。
+
 ## LAP observe 的 JSON 快照（B-608）
 
 `tests/benchmark/agency_observe_bench.cpp` 用公开 C ABI 创建一个 headless

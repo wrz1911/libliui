@@ -206,13 +206,23 @@ namespace libliui::gfx {
         // Built-in color-matrix filter material. The matrix is uploaded with
         // set_material_uniform_buffer as four row vectors followed by offset.
         MaterialId create_color_matrix_material();
-        // Stencil-then-cover coverage mask for a path. vertices is a triangle
+        // Synchronous stencil-then-cover coverage mask for a path, kept for
+        // diagnostics. vertices is a triangle
         // list in normalized clip coordinates (3 vertices per triangle, two
         // floats each). The caller supplies triangles from an origin outside
         // the path. Returns an RGBA8 texture with white RGB and coverage alpha.
         std::optional<TextureId> render_stencil_mask(
             uint32_t width, uint32_t height,
             std::span<const float> vertices, bool even_odd);
+        // Queues a stencil-mask pass for the next draw/offscreen submission.
+        // The returned RGBA8 texture has white RGB and coverage alpha once
+        // flush_stencil_masks() has run.
+        std::optional<TextureId> queue_stencil_mask(
+            uint32_t width, uint32_t height,
+            std::span<const float> vertices, bool even_odd);
+        // Submits all queued stencil-mask passes in one queue submission and
+        // waits once. Must run before the main draw reads those textures.
+        bool flush_stencil_masks();
         // Destroys a material after the jobs that reference it have executed.
         void defer_destroy_material(MaterialId material);
         // Defers a public material handle until its frame completion; the
@@ -355,6 +365,20 @@ namespace libliui::gfx {
             uint64_t serial;
             MaterialId id;
         };
+        struct PendingStencilMask {
+            TextureId output = 0;
+            uint32_t width = 0;
+            uint32_t height = 0;
+            uint32_t vertex_count = 0;
+            bool even_odd = false;
+            Texture msaa{};
+            VkImage stencil_image = VK_NULL_HANDLE;
+            VkImageView stencil_view = VK_NULL_HANDLE;
+            DeviceAlloc stencil_alloc{};
+            VkBuffer vertex_buffer = VK_NULL_HANDLE;
+            VkDeviceMemory vertex_memory = VK_NULL_HANDLE;
+        };
+        void release_pending_stencil(PendingStencilMask &pending) noexcept;
 
         void recreate(Target &t);
         void initialize();
@@ -455,6 +479,7 @@ namespace libliui::gfx {
         std::vector<RetiredStaging> retired_staging_;
         std::vector<RetiredTexture> retired_textures_;
         std::vector<RetiredMaterial> retired_materials_;
+        std::vector<PendingStencilMask> pending_stencil_masks_;
         uint64_t submitted_ = 0, completed_ = 0;
         std::move_only_function<void(uint8_t *, uint32_t, uint32_t)> capture_;
         const Target *capture_target_ = nullptr;

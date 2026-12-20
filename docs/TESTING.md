@@ -4394,3 +4394,22 @@ ctest --test-dir build -R '^ui\.graphics$' --output-on-failure
   若 `Atlas::clear` 立即销毁并复用旧纹理，测试会失败；
 - 当前实现为新 sheet 创建新纹理并 `defer_destroy_texture(old)`，旧纹理在
   draw 末尾回收，因此本帧已记录的 glyph prims 保持有效。
+
+
+## 208. 路径掩码批量提交（B-641，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^(core\.canvas_wayland|core\.canvas_core_offscreen|ui\.canvas_cpp|ui\.graphics|acceptance\.canvas_public)$' --output-on-failure
+bash scripts/bench-window-canvas.sh
+bash scripts/bench-canvas.sh 4
+```
+
+- `PathMaskCache` 的新掩码调用 `Renderer::queue_stencil_mask`，在
+  `Renderer::draw` / `render_offscreen_color` 开头由 `flush_stencil_masks`
+  一次提交、一次等待；
+- 真实窗口 `new 64 30` 的 callback 记录中位数约 1.1ms、帧间隔约 9.6–11.2ms；
+  callback 记录不再包含掩码 GPU 等待，不能与 B-612 的 20.8ms 直接比较；
+  帧间隔原约 23.2ms，仍只是调度观察，不是 GPU timestamp；
+- 真实窗口/离屏/公共 Canvas 的路径填充与像素回归通过；内部
+  `canvas_stencil_bench` 改为 queue+flush 后仍测到 GPU 生成成本；
+- 掩码仍在 draw 前同步完成，没有引入后台线程或异步生成；公开 ABI 不变。

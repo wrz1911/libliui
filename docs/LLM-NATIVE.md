@@ -263,8 +263,11 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   每帧新路径几何的约 20.8ms；更大图片/更多资源仍需另测；
 - Canvas P4 的真实窗口路径基准已补（B-612）：64 条路径复用/每帧重建同几何
   约 0.034/0.057ms，每帧新几何约 20.8ms；它测的是 frame callback 记录成本，
-  不是完整 GPU timestamp。逐帧 `capture_next` 读回在本机约 323ms/帧（0 条
-  路径也如此），不能作为成本指标，已排除；
+  不是完整 GPU timestamp。B-641 把新掩码改为 draw 开头批量提交/等待：
+  64 条新几何的 callback 记录约 1.1ms，但 GPU 等待已移出 callback，故不能
+  直接比较；帧间隔约 9.6–11.2ms（原约 23.2ms，仍只是调度观察）。掩码仍
+  不是异步生成；逐帧 `capture_next` 读回在本机约 323ms/帧（0 条路径也
+  如此），不能作为成本指标，已排除；
 - `World::snapshot` 的 children 全表扫描已改为每次线性构建 parent 映射；
   公开 `snapshot_json` 已复用 `snapshot_dump` 缓存（B-631）：未变化时
   1025/2049 节点重复快照约 0.004/0.007 ms；每次失效重建约 4.05/8.06 ms，

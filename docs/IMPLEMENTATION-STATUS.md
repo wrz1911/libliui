@@ -37,6 +37,11 @@
   `scripts/bench-window-canvas.sh`；reuse/recreate 同几何的路径记录约
   0.03–0.06ms，64 条每帧新几何约 20.8ms（5 帧预热 + 30 帧）；逐帧
   capture/readback 在本机约 323ms/帧，明确不纳入成本口径。
+- 路径掩码批量提交（B-641）：`PathMaskCache` 通过 `queue_stencil_mask` 预建
+  资源并排队，`Renderer::draw`/`render_offscreen_color` 开头由
+  `flush_stencil_masks` 一次提交/等待全部 pending mask；64 条新几何的
+  callback 记录约 1.1ms、帧间隔约 9.6–11.2ms（原约 23.2ms，仅调度观察）。
+  仍是 draw 前同步完成，不是异步生成；无 ABI 变化。
 - 真实窗口静态资源基准（B-635）：新增
   `tests/benchmark/window_resource_bench.cpp` 与
   `scripts/bench-window-resources.sh`；8 面板、92x64 Image：Gradient

@@ -84,9 +84,9 @@ namespace {
         // stencil/cover path used by PathMaskCache.
         const std::vector<float> vertices{
             -1.0f, 1.0f, 1.0f, 1.0f, 0.0f, -1.0f};
-        const auto texture =
-            renderer.render_stencil_mask(32, 32, vertices, false);
-        if (!texture.has_value()) {
+        const auto texture = renderer.queue_stencil_mask(
+            32, 32, vertices, false);
+        if (!texture.has_value() || !renderer.flush_stencil_masks()) {
             fail("GPU stencil mask rendering unavailable");
         }
         renderer.destroy_texture(*texture);
@@ -136,6 +136,9 @@ int main(int argc, char **argv) {
         if (!masks.get(*cached, 1.0).has_value()) {
             fail("cache warm-up failed");
         }
+        if (!renderer.flush_stencil_masks()) {
+            fail("cache warm-up flush failed");
+        }
         measure("fill.cache_hit_512", 1000,
                 [&](int) {
                     if (!masks.get(*cached, 1.0).has_value()) {
@@ -150,6 +153,9 @@ int main(int argc, char **argv) {
                 fail("cache fill failed");
             }
         }
+        if (!renderer.flush_stencil_masks()) {
+            fail("cache fill flush failed");
+        }
 
         const auto measure_new_paths =
             [&](const char *name, int iterations,
@@ -161,6 +167,9 @@ int main(int argc, char **argv) {
                                    1.0)
                              .has_value()) {
                         fail("GPU fill mask generation failed");
+                    }
+                    if (!renderer.flush_stencil_masks()) {
+                        fail("GPU fill mask flush failed");
                     }
                 });
             };
@@ -174,6 +183,9 @@ int main(int argc, char **argv) {
         const auto recreated_seed = make_polygon(512.0, segments, 8000.0);
         if (!masks.get(*recreated_seed, 1.0).has_value()) {
             fail("recreated-path warm-up failed");
+        }
+        if (!renderer.flush_stencil_masks()) {
+            fail("recreated-path warm-up flush failed");
         }
         measure("fill.recreated_path_hit_512", 1000,
                 [&](int) {

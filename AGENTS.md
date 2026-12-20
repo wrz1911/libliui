@@ -278,13 +278,21 @@
   已记录的 glyph prims 仍引用旧纹理，旧纹理到 draw 结束时才回收。
   `ui.graphics` 用首帧早期 glyph prim 的纹理 ID 对比清空后纹理，覆盖
   1024→2048 增长与 2048 满 sheet 两条路径，确认旧 ID 不被复用。
+- 路径掩码批量提交（B-641）：`queue_stencil_mask` 预建输出/临时资源并排队，
+  `flush_stencil_masks` 在 `draw`/`render_offscreen_color` 开头把所有 pending
+  mask 录进一个 command buffer、提交并等待一次；`PathMaskCache` 改走该路径，
+  同步 `render_stencil_mask` 仅保留诊断。真实窗口 64 条新几何 callback 记录
+  约 20.8→1.1ms（GPU 等待移出 callback，不可直接比较），帧间隔约
+  23.2→9.6–11.2ms（调度观察）；仍非异步生成，GPU timestamp/present timing
+  口径未决。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate
   同几何约 0.034/0.057ms，每帧新几何约 20.8ms。真实窗口路径成本明显落在
   同步 mask 生成；帧间隔只能作调度参考。逐帧 `capture_next` 在本机即使
-  0 条路径也约 323ms/帧，不能用作成本指标，已排除。未决：GPU timestamp /
-  present timing 口径、路径掩码异步化是否值得。
+  0 条路径也约 323ms/帧，不能用作成本指标，已排除。B-641 已改为帧内
+  批量提交，但仍是 draw 前一次同步等待，不是异步生成；未决：GPU
+  timestamp / present timing 口径。
 - shell/PTY 等待错误（B-613）：`run_shell`/`run_pty` 在 `waitpid` 失败
   （如宿主忽略 `SIGCHLD` 导致 ECHILD）时不再把退出码留作 0，而是返回
   `LIBLIUI_RESULT_PLATFORM`；最终等待路径也重试 EINTR 并检查失败。

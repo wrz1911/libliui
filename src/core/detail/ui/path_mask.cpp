@@ -144,7 +144,7 @@ namespace libliui::ui {
                 }
                 if (!vertices.empty()) {
                     if (const auto texture =
-                            renderer_.render_stencil_mask(
+                            renderer_.queue_stencil_mask(
                                 geometry->width, geometry->height,
                                 vertices,
                                 path.fill_rule() ==
