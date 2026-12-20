@@ -5230,3 +5230,15 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
   `required`/`optional` 不相交；
 - `patch_ops` 名称集合等于 `patch_op_schema` 键集合；
 - 无新增 feature/limitation。
+
+
+## 264. 巽为风 role recipe 校验（B-698，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- Scene::roles 中空名产生 `empty_role_recipe_name`；
+- 重名产生 `duplicate_role_recipe` warning，附带 suggestions；
+- `core.xun` 覆盖两条诊断；catalog diagnostics 23、features 45。

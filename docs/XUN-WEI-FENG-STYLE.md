@@ -737,7 +737,9 @@ xun.catalog
   之后按其对应字段合并，无 `:hover`、绑定或全局状态注册表；
 - `Scene` 可携带 `RoleRecipe`（name/style/state_style）；节点可用
   `Node::role_name` 引用，缺失时产生 `unknown_role` diagnostic；解析顺序
-  为 role base/recipe state → node.style → node state_style；
+  为 role base/recipe state → node.style → node state_style；B-698 起重复
+  或空的 recipe 名会产生 `duplicate_role_recipe`/
+  `empty_role_recipe_name` warning；
 - 文本节点支持 `Layout::max_lines` + `Layout::overflow`（`clip`/`ellipsis`）；
   省略号通过“候选前缀 + …”重新测量、二分选择最后可见行，原文本保留在
   `text_content`，显示替代串在 `text_display`；

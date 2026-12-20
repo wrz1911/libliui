@@ -137,8 +137,8 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 7 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 21 &&
-                   listed.features.size() == 44 &&
+                   listed.diagnostics.size() == 23 &&
+                   listed.features.size() == 45 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -757,6 +757,27 @@ int main() {
                    patched_role_plan->root.children[0].style.text_color ==
                        libliui::ui::ThemeColor::danger,
                "patched role recipe resolves")) {
+        return 1;
+    }
+    Scene role_validation_scene;
+    role_validation_scene.root.id = "role-validation-root";
+    role_validation_scene.root.kind = Kind::column;
+    role_validation_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    role_validation_scene.root.layout.height = SizeSpec::hug();
+    role_validation_scene.roles.push_back(
+        RoleRecipe{.name = "duplicate"});
+    role_validation_scene.roles.push_back(
+        RoleRecipe{.name = "duplicate"});
+    role_validation_scene.roles.push_back(RoleRecipe{});
+    const auto role_validation_plan = engine->solve(
+        *theme, role_validation_scene, Viewport{100.0f, 100.0f});
+    if (!check(role_validation_plan.has_value() &&
+                   has_code(*role_validation_plan,
+                            DiagnosticCode::duplicate_role_recipe) &&
+                   has_code(*role_validation_plan,
+                            DiagnosticCode::empty_role_recipe_name),
+               "role recipe names are validated")) {
         return 1;
     }
 

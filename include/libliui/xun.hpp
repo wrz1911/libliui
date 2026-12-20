@@ -400,6 +400,8 @@ enum class DiagnosticCode : std::uint8_t {
     fill_not_supported,
     unknown_role,
     scroll_clamped,
+    empty_role_recipe_name,
+    duplicate_role_recipe,
 };
 
 struct Diagnostic {
@@ -763,7 +765,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 23> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -796,9 +798,13 @@ inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
      Severity::warning},
     {DiagnosticCode::unknown_role, "unknown_role", Severity::warning},
     {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
+    {DiagnosticCode::empty_role_recipe_name, "empty_role_recipe_name",
+     Severity::warning},
+    {DiagnosticCode::duplicate_role_recipe, "duplicate_role_recipe",
+     Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 44> feature_infos{{
+inline constexpr std::array<std::string_view, 45> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -843,6 +849,7 @@ inline constexpr std::array<std::string_view, 44> feature_infos{{
     "result_schemas",
     "tool_envelope_schema",
     "tool_error_codes",
+    "role_recipe_validation",
 }};
 
 inline constexpr std::array<std::string_view, 3> limitation_infos{{
@@ -1256,6 +1263,10 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"add a Scene role recipe or use a built-in role"};
         case DiagnosticCode::scroll_clamped:
             return {"reduce scroll offsets or enlarge the content"};
+        case DiagnosticCode::empty_role_recipe_name:
+            return {"give every role recipe a non-empty name"};
+        case DiagnosticCode::duplicate_role_recipe:
+            return {"rename duplicate role recipes so names are unique"};
     }
     return {};
 }
@@ -1307,6 +1318,35 @@ inline void validate_node(const Node &node,
     }
     for (const Node &child : node.children) {
         validate_node(child, ids, diagnostics);
+    }
+}
+
+inline void validate_roles(const std::vector<RoleRecipe> &roles,
+                           std::vector<Diagnostic> &diagnostics) {
+    std::unordered_set<std::string> names;
+    for (std::size_t index = 0; index < roles.size(); ++index) {
+        const RoleRecipe &recipe = roles[index];
+        const std::string label =
+            "roles[" + std::to_string(index) + "]";
+        if (recipe.name.empty()) {
+            diagnostics.push_back(Diagnostic{
+                .severity = Severity::warning,
+                .code = DiagnosticCode::empty_role_recipe_name,
+                .node = label,
+                .message = "role recipe name is empty",
+                .suggestions = diagnostic_suggestions(
+                    DiagnosticCode::empty_role_recipe_name),
+            });
+        } else if (!names.emplace(recipe.name).second) {
+            diagnostics.push_back(Diagnostic{
+                .severity = Severity::warning,
+                .code = DiagnosticCode::duplicate_role_recipe,
+                .node = label,
+                .message = "duplicate role recipe name",
+                .suggestions = diagnostic_suggestions(
+                    DiagnosticCode::duplicate_role_recipe),
+            });
+        }
     }
 }
 
@@ -2846,6 +2886,7 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
     std::vector<Diagnostic> errors;
     std::unordered_set<std::string> ids;
     detail::validate_node(result.root, ids, errors);
+    detail::validate_roles(result.roles, errors);
     for (const Diagnostic &diagnostic : errors) {
         if (diagnostic.severity == Severity::error) {
             return std::unexpected(diagnostic);
@@ -3010,6 +3051,7 @@ public:
         plan.revision = scene.revision;
         std::unordered_set<std::string> ids;
         detail::validate_node(scene.root, ids, plan.diagnostics);
+        detail::validate_roles(scene.roles, plan.diagnostics);
         std::string cache_namespace;
         if (cache != nullptr) {
             detail::cache_append_namespace(cache_namespace, this, &theme,

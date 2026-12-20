@@ -570,6 +570,9 @@
 - 巽为风 catalog 自检（B-697）：`core.xun_json` 校验工具 fields ==
   required∪optional、types 键 == fields、required/optional 不重叠、
   patch_ops 名称集合 == patch_op_schema 键；无运行时变化。
+- 巽为风 role recipe 校验（B-698）：solve/patch 增加 validate_roles，
+  空名产生 empty_role_recipe_name、重名产生 duplicate_role_recipe
+  warning；新增诊断码及 suggestions；`core.xun` 覆盖两条诊断。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

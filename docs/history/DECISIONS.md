@@ -758,6 +758,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-695 | 巽为风输入/包装 schema 一致性：继续用真实 Scene、成功响应、错误响应验证 scene_schema 与 tool_envelopes 字段集合 | 只校验结果结构还不足以保护构造请求和解析外层 wrapper；把输入与 envelope 也锁在同一套测试上；不增加运行时 schema 校验器 |
 | B-696 | 巽为风工具错误码索引：ToolError 增加 code_values，合并工具级错误与 diagnostic codes | 只声明 code 为 string 还不能枚举可能取值；把错误码集合纳入同一 catalog，便于模型穷举与分支处理；不改变错误生成逻辑 |
 | B-697 | 巽为风 catalog 自检：测试校验 tool fields/required/optional/types 一致、required 与 optional 不重叠、patch_ops 与 patch_op_schema 名称一致 | 自描述数据本身也需要防漂移；多个静态表重复维护时，测试是最低成本的守护，不引入运行时 catalog 校验开销 |
+| B-698 | 巽为风 role recipe 校验：新增 empty_role_recipe_name/duplicate_role_recipe 诊断，solve 与 patch 都校验 Scene::roles，并给建议 | 空名/重名 recipe 会让角色解析依赖输入顺序或静默不可用，违反确定性；在求解前给出可修复警告，不改变“首项匹配”的兼容行为 |
 
 ## 3. 继承自 Lyren
 
