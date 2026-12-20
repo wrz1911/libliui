@@ -1398,6 +1398,16 @@ int main() {
                 }
                 sqlite3_finalize(statement);
                 statement = nullptr;
+                check(sqlite3_prepare_v2(
+                          db,
+                          "SELECT value FROM app_settings "
+                          "WHERE key = 'fts_optimize_events'",
+                          -1, &statement, nullptr) == SQLITE_OK &&
+                          statement != nullptr &&
+                          sqlite3_step(statement) == SQLITE_ROW,
+                      "fts optimize marker recorded on open");
+                sqlite3_finalize(statement);
+                statement = nullptr;
                 // Simulate a legacy row (plain JSON text) + no marker.
                 const std::string legacy_json = big_history.dump();
                 check(sqlite3_prepare_v2(

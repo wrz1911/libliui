@@ -624,6 +624,11 @@ namespace {
     }
 
     Json World::snapshot(bool include_host_only) const {
+        if (snapshot_cache_valid_ && snapshot_cache_seq_ == seq_ &&
+            snapshot_cache_time_ms_ == time_ms_ &&
+            snapshot_cache_host_only_ == include_host_only) {
+            return snapshot_cache_;
+        }
         // Build children once; previously every node scanned the full node
         // list, making observe.snapshot quadratic in node count.
         std::unordered_map<std::string, std::vector<std::string>> children;
@@ -675,6 +680,11 @@ namespace {
             command_list.push_back(command_json(command));
         }
         out["commands"] = std::move(command_list);
+        snapshot_cache_ = out;
+        snapshot_cache_seq_ = seq_;
+        snapshot_cache_time_ms_ = time_ms_;
+        snapshot_cache_host_only_ = include_host_only;
+        snapshot_cache_valid_ = true;
         return out;
     }
 

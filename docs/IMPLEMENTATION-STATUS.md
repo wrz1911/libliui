@@ -1003,6 +1003,14 @@
   视图（改为从旧 live 槽位 `invalidate` 尾部）；`CMakePresets.json` 新增
   `jing-release`（`build-jing-release`，Release）preset；详见
   `docs/PERFORMANCE.md` 的“UI 栈自下而上的排查”；
+- FTS5 索引合并、流式帧合并、单 run 免复制、agency snapshot 缓存
+  （2026-12-20）：`SessionStore::maybe_optimize_search_index()` 每新增 2000
+  条事件做一次 `optimize`+VACUUM（`app_settings.fts_optimize_events` 标记），
+  本机库 75.4MB → 64.0MB；`drain_events` 对纯 delta 批次且 live 未到刷新点
+  时不请求帧（改由 `live_refresh_due_unix_ms_` 定时泵唤醒）；
+  `parse_runs` 单 run 借用字节不复制；`World::snapshot` 按
+  `(seq, time_ms, include_host_only)` 缓存；详见 `docs/PERFORMANCE.md`
+  第四轮；
 - 历史 JSON 压缩（2026-12-20）：`user_checkpoints.history` 与
   `session_state.history` 以 zlib 压缩 BLOB（magic `JZ1`）存储，读取兼容旧
   明文 JSON；首次打开做一次性迁移（`app_settings.history_compression=1`，

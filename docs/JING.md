@@ -1055,6 +1055,10 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、
   恢复该消息之前的 Agent 历史、保留已有用户消息检查点，并把原消息文本返回
   给调用方作为输入；`session.fork_from` 命令和右键消息菜单走同一路径；
+- FTS5 搜索索引每新增 2000 条事件会合并一次（`INSERT INTO
+  events_fts(events_fts) VALUES('optimize')` + VACUUM，
+  `app_settings.fts_optimize_events` 记录上次合并时的事件数），避免
+  trigram 段无限增长（本机 43MB → 33.7MB）；
 - `user_checkpoints`（以及 `session_state.history`）保存的 Agent 历史 JSON
   以 zlib 压缩 BLOB（magic `JZ1`）存储，读取兼容旧的明文 JSON 行；首次打开
   时一次性把长旧行压缩并 VACUUM（`app_settings.history_compression=1` 标记，

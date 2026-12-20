@@ -1018,6 +1018,35 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 第四轮性能（2026-12-20）：
+    ① FTS 合并 `SessionStore::maybe_optimize_search_index()`（session_store.cpp）：
+    `SELECT COUNT(*) FROM events` 对比 `app_setting("fts_optimize_events")`，
+    差值 ≥2000（或标记缺失且 ≥2000）时
+    `INSERT INTO events_fts(events_fts) VALUES('optimize')` +
+    `INSERT INTO operations_fts(operations_fts) VALUES('optimize')` +
+    set_app_setting + `wal_checkpoint(TRUNCATE)` + `VACUUM`；在
+    `SessionStore::open`（compress_legacy_histories 之后）和
+    `archive_idle_sessions`（整理末尾、原有 VACUUM 之前）调用。
+    ② 流式帧合并（main.cpp）：`live_snapshot_changed()` /
+    `live_refresh_due_now()` 两个谓词（后者：bytes==0 或缩短或增长≥4KB 或
+    !live_refresh_ready_ 或间隔到）；`drain_events` 开头
+    `bool delta_only_batch = !events.empty()`，遍历事件时若任一个不是
+    `AgentEventKind::reasoning_delta/assistant_delta` 置 false；末尾
+    `if (!delta_only_batch || live_refresh_due_now()) request_frame(); else
+    若 live_refresh_due_unix_ms_==0 则置 now+interval`。**改这段时别破坏
+    “第一个字立即出帧”**（bytes==0 → due_now 为 true）。
+    ③ `parse_runs`（src/core/text_layout.cpp）：`ParsedRuns::text` 现为
+    `std::string_view`；`parse_runs(runs, count, parsed, scratch)` 在
+    `run_count==1` 时直接借用 run.utf8 的字节（不复制），多 run 拼到
+    thread_local `parse_runs_scratch()`；调用点 7 处都传 scratch。
+    **不要保存 parsed.text 跨调用**。
+    ④ Agency `World::snapshot`（src/core/detail/agency/world.hpp/.cpp）：
+    mutable 缓存 `snapshot_cache_` + `snapshot_cache_seq_/time_ms_/
+    host_only_/valid_`，命中条件 `valid && seq_==cache_seq &&
+    time_ms_==cache_time && host_only==cache_host_only`；`seq_` 在
+    emit_event 递增（节点与命令变更都会发事件），time_ms_ 由 advance/step
+    改变故必须入键。`Protocol::result` 仍按值复制（1MB snapshot 的 dump
+    在 allocate_json，未优化）。
   - 历史 JSON 压缩（`examples/jing/session_store.cpp`，2026-12-20）：
     `compress_history(json)`（zlib `compress2` + 前置 magic `JZ1`）/
     `decompress_history(stored)`（无 magic 视为旧明文 JSON 原样返回）/

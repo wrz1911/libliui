@@ -880,16 +880,39 @@ bool valid_affinity(std::uint32_t affinity) noexcept {
 }
 
 struct ParsedRuns {
-    std::string text;
+    // borrows the single run's bytes (or the scratch buffer for multi-run
+    // input); valid until the next parse_runs call on the same thread.
+    std::string_view text;
     std::vector<Span> spans;
     RunStyle fallback;
 };
 
+// One document block is nearly always a single run. Borrowing its bytes
+// directly avoids a std::string allocation + copy of the whole line for
+// every measure/hit-test/draw call; multiple runs are concatenated into a
+// reusable thread-local scratch buffer.
 bool parse_runs(const libliui_core_text_run *runs, std::uint32_t run_count,
-                ParsedRuns &parsed) {
+                ParsedRuns &parsed, std::string &scratch) {
     if (runs == nullptr || run_count == 0) {
         return false;
     }
+    parsed.spans.clear();
+    if (run_count == 1) {
+        const libliui_core_text_run &run = runs[0];
+        if (run.struct_size < sizeof(run) || !valid_style(run.style) ||
+            (run.utf8_length != 0 && run.utf8 == nullptr)) {
+            return false;
+        }
+        parsed.fallback = make_style(run);
+        parsed.text = std::string_view();
+        if (run.utf8_length != 0) {
+            parsed.text = std::string_view(run.utf8, run.utf8_length);
+            parsed.spans.push_back(
+                Span{0, parsed.text.size(), make_style(run)});
+        }
+        return true;
+    }
+    scratch.clear();
     for (std::uint32_t i = 0; i < run_count; ++i) {
         const libliui_core_text_run &run = runs[i];
         if (run.struct_size < sizeof(run) || !valid_style(run.style) ||
@@ -902,16 +925,22 @@ bool parse_runs(const libliui_core_text_run *runs, std::uint32_t run_count,
         if (run.utf8_length == 0) {
             continue;
         }
-        if (parsed.text.size() >
+        if (scratch.size() >
             std::numeric_limits<std::uint32_t>::max() - run.utf8_length) {
             return false;
         }
-        const std::size_t begin = parsed.text.size();
-        parsed.text.append(run.utf8, run.utf8_length);
+        const std::size_t begin = scratch.size();
+        scratch.append(run.utf8, run.utf8_length);
         parsed.spans.push_back(
-            Span{begin, parsed.text.size(), make_style(run)});
+            Span{begin, scratch.size(), make_style(run)});
     }
+    parsed.text = scratch;
     return true;
+}
+
+std::string &parse_runs_scratch() {
+    thread_local std::string scratch;
+    return scratch;
 }
 
 bool valid_canvas(libliui_core_canvas *canvas) noexcept {
@@ -1100,7 +1129,7 @@ libliui_result outline_text_runs(libliui_core_canvas *canvas, float x, float y,
     }
     return guarded([&] {
         ParsedRuns parsed;
-        if (!parse_runs(runs, run_count, parsed)) {
+        if (!parse_runs(runs, run_count, parsed, parse_runs_scratch())) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         const BuiltLayout &layout = cached_layout(
@@ -1132,7 +1161,7 @@ libliui_core_canvas_measure_text_runs(libliui_core_canvas *canvas,
     }
     return guarded([&] {
         ParsedRuns parsed;
-        if (!parse_runs(runs, run_count, parsed)) {
+        if (!parse_runs(runs, run_count, parsed, parse_runs_scratch())) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         const BuiltLayout &layout = cached_layout(
@@ -1159,7 +1188,7 @@ libliui_core_canvas_draw_text_runs(libliui_core_canvas *canvas, float x,
     }
     return guarded([&] {
         ParsedRuns parsed;
-        if (!parse_runs(runs, run_count, parsed)) {
+        if (!parse_runs(runs, run_count, parsed, parse_runs_scratch())) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         const BuiltLayout &layout = cached_layout(
@@ -1262,7 +1291,7 @@ libliui_core_canvas_hit_test_text_runs(libliui_core_canvas *canvas,
     }
     return guarded([&] {
         ParsedRuns parsed;
-        if (!parse_runs(runs, run_count, parsed)) {
+        if (!parse_runs(runs, run_count, parsed, parse_runs_scratch())) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         const BuiltLayout &layout = cached_layout(
@@ -1344,7 +1373,7 @@ libliui_core_canvas_text_runs_position(libliui_core_canvas *canvas,
     }
     return guarded([&] {
         ParsedRuns parsed;
-        if (!parse_runs(runs, run_count, parsed)) {
+        if (!parse_runs(runs, run_count, parsed, parse_runs_scratch())) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         const BuiltLayout &layout = cached_layout(
@@ -1405,7 +1434,7 @@ libliui_core_canvas_text_runs_selection(
     }
     return guarded([&] {
         ParsedRuns parsed;
-        if (!parse_runs(runs, run_count, parsed) ||
+        if (!parse_runs(runs, run_count, parsed, parse_runs_scratch()) ||
             start_byte > end_byte || end_byte > parsed.text.size()) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
@@ -1455,7 +1484,7 @@ libliui_core_canvas_text_runs_caret(
     }
     return guarded([&] {
         ParsedRuns parsed;
-        if (!parse_runs(runs, run_count, parsed)) {
+        if (!parse_runs(runs, run_count, parsed, parse_runs_scratch())) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         const BuiltLayout &layout = cached_layout(

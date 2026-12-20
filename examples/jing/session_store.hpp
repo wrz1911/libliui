@@ -406,6 +406,11 @@ private:
     // One-time migration: zlib-compress legacy plain-text history values in
     // user_checkpoints / session_state (marked in app_settings).
     bool compress_legacy_histories();
+    // FTS5 keeps one b-tree segment per flush; after thousands of appended
+    // events the index is ~40% larger than needed. Merging (optimize) and
+    // vacuuuming every fts_optimize_event_delta events keeps the database
+    // file close to its real content size.
+    bool maybe_optimize_search_index();
     bool ensure_archive();
     bool archive_one_session(std::string_view session_id);
     bool thaw_archived_session(std::string_view session_id);

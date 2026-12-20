@@ -12135,6 +12135,34 @@ private:
     static constexpr std::int64_t live_refresh_interval_ms = 100;
     static constexpr std::size_t live_refresh_growth_bytes = 4096;
 
+    // True when the live snapshot differs from what the view last saw.
+    bool live_snapshot_changed() const {
+        if (!busy_) {
+            return !live_conversation_entries_.empty() ||
+                   live_refresh_ready_;
+        }
+        const std::size_t bytes =
+            turn_process_log_.size() + live_assistant_.size();
+        if (live_refresh_ready_ && bytes == live_refresh_bytes_ &&
+            live_assistant_generation_ == live_refresh_generation_) {
+            return false;
+        }
+        return true;
+    }
+
+    // True when a changed live snapshot must be rebuilt right now rather
+    // than waiting for the refresh interval to elapse.
+    bool live_refresh_due_now() const {
+        const std::size_t bytes =
+            turn_process_log_.size() + live_assistant_.size();
+        const auto now = std::chrono::steady_clock::now();
+        return live_refresh_bytes_ == 0 || bytes < live_refresh_bytes_ ||
+               bytes >= live_refresh_bytes_ + live_refresh_growth_bytes ||
+               !live_refresh_ready_ ||
+               now - live_refresh_at_ >=
+                   std::chrono::milliseconds(live_refresh_interval_ms);
+    }
+
     void refresh_live_conversation_entries() {
         if (!busy_) {
             if (!live_conversation_entries_.empty() ||
@@ -12148,23 +12176,13 @@ private:
                                             std::memory_order_relaxed);
             return;
         }
-        const std::size_t bytes =
-            turn_process_log_.size() + live_assistant_.size();
-        if (live_refresh_ready_ && bytes == live_refresh_bytes_ &&
-            live_assistant_generation_ == live_refresh_generation_) {
+        if (!live_snapshot_changed()) {
             return;
         }
+        const std::size_t bytes =
+            turn_process_log_.size() + live_assistant_.size();
         const auto now = std::chrono::steady_clock::now();
-        const bool first_text = live_refresh_bytes_ == 0 && bytes > 0;
-        const bool shrank = bytes < live_refresh_bytes_;
-        const bool enough_growth =
-            bytes >= live_refresh_bytes_ + live_refresh_growth_bytes;
-        const bool interval_elapsed =
-            !live_refresh_ready_ ||
-            now - live_refresh_at_ >=
-                std::chrono::milliseconds(live_refresh_interval_ms);
-        if (!first_text && !shrank && !enough_growth &&
-            !interval_elapsed) {
+        if (!live_refresh_due_now()) {
             if (live_refresh_due_unix_ms_.load(
                     std::memory_order_relaxed) == 0) {
                 live_refresh_due_unix_ms_.store(
@@ -15878,7 +15896,22 @@ private:
             std::lock_guard lock(queue_mutex_);
             events.swap(events_);
         }
+        // A batch of only streaming deltas does not request a frame unless
+        // the live snapshot is actually rebuilt in this pass: the deltas
+        // just accumulate text, the visible snapshot refreshes at most
+        // every live_refresh_interval_ms (see refresh_live_conversation_
+        // entries), and any deferred refresh is woken by the timer pump.
+        // Without this, every streamed chunk scheduled a full render.
+        bool delta_only_batch = !events.empty();
         for (QueuedEvent &queued : events) {
+            if (delta_only_batch &&
+                (queued.kind != QueuedEvent::Kind::agent ||
+                 (queued.agent.kind !=
+                      jing::AgentEventKind::reasoning_delta &&
+                  queued.agent.kind !=
+                      jing::AgentEventKind::assistant_delta))) {
+                delta_only_batch = false;
+            }
             if (!queued.session_id.empty() && session_store &&
                 queued.session_id != session_store->current_id()) {
                 // Background session events never pop modals; they land in
@@ -16393,7 +16426,14 @@ private:
         if (!busy_ && !worker_.joinable() && !shutting_down() && agent) {
             (void)maybe_fire_timer();
         }
-        request_frame();
+        if (!delta_only_batch || live_refresh_due_now()) {
+            request_frame();
+        } else if (live_refresh_due_unix_ms_.load(
+                       std::memory_order_relaxed) == 0) {
+            live_refresh_due_unix_ms_.store(
+                main_now_unix_ms() + live_refresh_interval_ms,
+                std::memory_order_relaxed);
+        }
     }
 
     void request_frame() {

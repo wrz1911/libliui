@@ -563,3 +563,73 @@ group 的 shaping、glyph 向量复制）。
 `user_checkpoint` 往返一致、`session_state` 也是 blob、把行改写回 legacy
 text 并清掉 marker 后重新打开仍能解码并自动迁移回 blob。
 `ctest -R '^jing\.|^ui\.|^core\.text'` 63/63 通过。
+
+## 第四轮：FTS 合并、流式帧合并、单 run 免复制、snapshot 缓存（2026-12-20，景）
+
+### 1. FTS5 搜索索合并（`examples/jing/session_store.cpp`）
+
+`events_fts_data`（trigram）在 1.1 万条事件后占 43MB（是原文的 6 倍），因为
+FTS5 每次 flush 追加一个 b-tree 段而不合并。新增
+`maybe_optimize_search_index()`：`app_settings.fts_optimize_events` 记录上次
+合并时的事件数，差值不足 2000 时直接返回；否则执行
+`INSERT INTO events_fts(events_fts) VALUES('optimize')`（以及
+`operations_fts` 同理）、写回标记、`wal_checkpoint(TRUNCATE)` + `VACUUM`。
+在 `SessionStore::open`（压缩迁移之后）与 `archive_idle_sessions`（回合结束
+的整理）里各调用一次。
+
+实测（本机库副本）：`events_fts` 43MB → 33.7MB，整库 75.4MB → **64.0MB**，
+一次性约 1.1s；之后启动 ~0.42s（`--mode rpc`，多次测量 0.24–0.45s）。
+
+### 2. 流式帧合并（`examples/jing/main.cpp`）
+
+`drain_events()` 末尾无条件 `request_frame()`，而流式期间每个 chunk 都触发
+一次 `drain_events`，导致每 ~10–20ms 渲染一帧——但 live 快照按 100ms 节流，
+绝大多数帧画的是完全相同的内容。把 live 刷新判定抽成
+`live_snapshot_changed()` / `live_refresh_due_now()` 两个谓词：
+
+- `drain_events` 记录本批事件是否只有 `reasoning_delta`/`assistant_delta`；
+- 只有 delta、且 `live_refresh_due_now()` 为 false 时**不请求帧**，改为把
+  `live_refresh_due_unix_ms_` 置为 now+100ms，由定时器泵到点再唤醒
+  `drain_events`（空批 → 走默认的 `request_frame()` → `draw()` 里
+  `refresh_live_conversation_entries()` 生效）；
+- 有第一个字（`live_refresh_bytes_ == 0`）、缩短、增长 ≥4KB 或间隔已到，
+  仍然立即出帧。
+
+流式回合主线程 CPU（Release，大状态库副本）：2–4% → **1–5%**（每 1s 采样，
+多数在 1–2%），且渲染次数随流式速率下降。
+
+### 3. `parse_runs` 单 run 免复制（`src/core/text_layout.cpp`）
+
+每个可见文档块绘制/测量/命中测试都会走 `parse_runs`：原先总是把各 run 的
+字节 `append` 进 `ParsedRuns::text`（`std::string` 分配 + 整行复制）。文档块
+几乎总是单 run，改为：
+
+- `ParsedRuns::text` 变成 `std::string_view`；
+- `run_count == 1` 时直接借用 `run.utf8` 的字节，只在 `spans` 里放一个 span；
+- 多 run 时拼接进 `thread_local std::string`（`parse_runs_scratch()`），
+  仍复用容量；
+- `parse_runs` 增加 `std::string &scratch` 参数，7 个调用点传入
+  `parse_runs_scratch()`。
+
+注意：`ParsedRuns::text` 只在当次 API 调用内有效（借用 run 的字节或
+thread-local scratch），不要跨调用保存。
+
+### 4. Agency world snapshot 按 (seq, time) 缓存
+（`src/core/detail/agency/world.hpp/.cpp`）
+
+`observe.snapshot` 每次请求都重建 1000+ 个节点的 JSON（本机会话 1019 节点、
+1.06MB，最大单个 `jing.message.*` 113KB 的 shell 输出）。`sync_world()` 本身
+已经是增量的（`published_entry_count_` 只发布新条目，`clear_published_messages()`
+只在切会话时重置），真正的开销是每次 snapshot 的 JSON 构造。`World` 新增
+mutable 缓存 `snapshot_cache_`，键为 `(seq_, time_ms_, include_host_only)`，
+命中时直接返回缓存副本；`seq_` 在每次 emit_event 递增（所有节点/命令变更都
+会发事件）。
+
+实测（`--agency` + 5Hz `observe.snapshot` 轮询，流式回合）：主线程 CPU 4–7%
+（缓存前 4–9%）；剩余主要是 1MB JSON 的 dump 与 IPC（在 `allocate_json`
+和传输层，未改）。无 agency 时该项为零开销。
+
+### 测试
+
+`ctest -R '^jing\.|^agency\.|^ui\.|^core\.text'` **74/74 通过**；
+`session_store_test` 新增 `fts_optimize_events` 标记写入断言。

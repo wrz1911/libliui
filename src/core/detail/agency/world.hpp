@@ -211,6 +211,16 @@ namespace libliui::agency {
         bool headless_ = true;
         std::uint64_t seq_ = 0;
         double time_ms_ = 0.0;
+        // observe.snapshot is polled repeatedly while nothing changes (a
+        // 1 MB JSON snapshot with a thousand full-text log nodes). The
+        // serialized snapshot only depends on the mutation sequence, the
+        // world clock, and whether host-only nodes are included, so it is
+        // rebuilt only when one of those changes.
+        mutable Json snapshot_cache_;
+        mutable std::uint64_t snapshot_cache_seq_ = 0;
+        mutable double snapshot_cache_time_ms_ = 0.0;
+        mutable bool snapshot_cache_host_only_ = false;
+        mutable bool snapshot_cache_valid_ = false;
         bool paused_ = true;
         double rate_ = 1.0;
         std::vector<Node> nodes_;

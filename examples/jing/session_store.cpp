@@ -674,7 +674,8 @@ SessionStore::open(std::string_view root) {
         !exec_sql(store.db_, sqlite_cache_pragma, &sql_error) ||
         !exec_sql(store.db_, sqlite_mmap_pragma, &sql_error) ||
         !store.ensure_schema() || !store.ensure_archive() ||
-        !store.migrate_legacy() || !store.compress_legacy_histories()) {
+        !store.migrate_legacy() || !store.compress_legacy_histories() ||
+        !store.maybe_optimize_search_index()) {
         return std::unexpected("会话数据库初始化失败: " +
                                (sql_error.empty() ? "schema/migration error"
                                                   : sql_error));
@@ -1942,6 +1943,51 @@ bool SessionStore::delete_session_tree(std::string_view id,
     if (deleted_sessions != nullptr) {
         *deleted_sessions = tree.size();
     }
+    return true;
+}
+
+bool SessionStore::maybe_optimize_search_index() {
+    if (db_ == nullptr) {
+        return false;
+    }
+    constexpr std::int64_t optimize_event_delta = 2000;
+    std::int64_t count = 0;
+    {
+        Statement statement(db_, "SELECT COUNT(*) FROM events");
+        if (!statement || !statement.step_row()) {
+            return false;
+        }
+        count = sqlite3_column_int64(statement.get(), 0);
+    }
+    std::int64_t last = -1;
+    if (const auto marker = app_setting("fts_optimize_events")) {
+        try {
+            last = std::stoll(*marker);
+        } catch (...) {
+            last = -1;
+        }
+    }
+    if (last >= 0 && count - last < optimize_event_delta) {
+        return true;
+    }
+    if (last < 0 && count < optimize_event_delta) {
+        // Small database: nothing worth merging yet.
+        (void)set_app_setting("fts_optimize_events", std::to_string(count));
+        return true;
+    }
+    std::string sql_error;
+    if (!exec_sql(db_,
+                  "INSERT INTO events_fts(events_fts) VALUES('optimize');",
+                  &sql_error)) {
+        return false;
+    }
+    (void)exec_sql(db_,
+                   "INSERT INTO operations_fts(operations_fts) "
+                   "VALUES('optimize');",
+                   &sql_error);
+    (void)set_app_setting("fts_optimize_events", std::to_string(count));
+    (void)exec_sql(db_, "PRAGMA wal_checkpoint(TRUNCATE);", &sql_error);
+    (void)exec_sql(db_, "VACUUM;", &sql_error);
     return true;
 }
 
@@ -3821,6 +3867,7 @@ std::size_t SessionStore::archive_idle_sessions(
         }
     }
     archive_in_progress_ = false;
+    (void)maybe_optimize_search_index();
     if (archived > 0) {
         std::string sql_error;
         (void)exec_sql(db_, "PRAGMA wal_checkpoint(TRUNCATE);",
