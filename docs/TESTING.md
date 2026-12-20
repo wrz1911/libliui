@@ -4579,9 +4579,25 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 ```
 
 - `catalog()` 返回当前 kind（3）、role（7）、size mode（3）、诊断编码
-  （10）、features 和 limitations；
+  （14）、features 和 limitations；
 - `inspect(plan, id)` 返回节点副本、revision 与该节点诊断；未知 id 返回空；
 - `validate(plan, min_contrast=4.5f)` 复制布局诊断并追加 sRGB 文本对比度
   检查；透明填充/半透明文字不判断，避免假精确；
 - `core.xun` 覆盖正常卡片的 inspect/validate，以及低对比度文本产生
   `contrast_low`。
+
+
+## 219. 巽为风不可变 patch（B-652，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `PatchOp` 支持 `SetText`/`SetRole`/`SetSize`/`SetPadding`/`SetGap`/
+  `SetStyle`/`InsertChild`/`RemoveNode`；
+- `patch(scene, ops, expected_revision)` 返回新 Scene；成功后 revision+1，
+  原 Scene 不变；失败（revision 失配、节点缺失、非法目标、索引越界、重复/
+  空 id）不产生部分修改并返回结构化 `Diagnostic`；
+- `core.xun` 覆盖 set_text、按索引 insert、remove、revision 失配与
+  `SetText` 指向容器等非法目标。

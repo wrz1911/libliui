@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <limits>
@@ -11,8 +12,10 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "libliui/core/canvas.hpp"
@@ -184,6 +187,50 @@ struct Scene {
     Node root;
 };
 
+struct SetText {
+    std::string id;
+    std::string text;
+};
+
+struct SetRole {
+    std::string id;
+    Role role = Role::plain;
+};
+
+struct SetSize {
+    std::string id;
+    SizeSpec width;
+    SizeSpec height;
+};
+
+struct SetPadding {
+    std::string id;
+    Insets padding;
+};
+
+struct SetGap {
+    std::string id;
+    Length gap;
+};
+
+struct SetStyle {
+    std::string id;
+    Style style;
+};
+
+struct InsertChild {
+    std::string parent;
+    std::size_t index = 0;
+    Node node;
+};
+
+struct RemoveNode {
+    std::string id;
+};
+
+using PatchOp = std::variant<SetText, SetRole, SetSize, SetPadding, SetGap,
+                             SetStyle, InsertChild, RemoveNode>;
+
 struct Viewport {
     float width = 0.0f;
     float height = 0.0f;
@@ -240,6 +287,10 @@ enum class DiagnosticCode : std::uint8_t {
     text_style_failed,
     color_resolve_failed,
     contrast_low,
+    revision_mismatch,
+    node_not_found,
+    patch_target_invalid,
+    index_out_of_range,
 };
 
 struct Diagnostic {
@@ -355,7 +406,7 @@ inline constexpr std::array<SizeModeInfo, 3> size_mode_infos{{
     {SizeMode::fill, "fill"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 10> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 14> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -369,9 +420,16 @@ inline constexpr std::array<DiagnosticInfo, 10> diagnostic_infos{{
     {DiagnosticCode::color_resolve_failed, "color_resolve_failed",
      Severity::warning},
     {DiagnosticCode::contrast_low, "contrast_low", Severity::warning},
+    {DiagnosticCode::revision_mismatch, "revision_mismatch",
+     Severity::error},
+    {DiagnosticCode::node_not_found, "node_not_found", Severity::error},
+    {DiagnosticCode::patch_target_invalid, "patch_target_invalid",
+     Severity::error},
+    {DiagnosticCode::index_out_of_range, "index_out_of_range",
+     Severity::error},
 }};
 
-inline constexpr std::array<std::string_view, 10> feature_infos{{
+inline constexpr std::array<std::string_view, 11> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -382,14 +440,16 @@ inline constexpr std::array<std::string_view, 10> feature_infos{{
     "stable_ids",
     "revision",
     "headless_text_context",
+    "immutable_patch",
 }};
 
-inline constexpr std::array<std::string_view, 5> limitation_infos{{
+inline constexpr std::array<std::string_view, 6> limitation_infos{{
     "no_role_state_registry",
     "no_json_tool_surface",
     "no_grid_overlay_scroll_image_custom",
     "no_clipping_radius_or_ellipsis",
     "no_incremental_layout",
+    "no_diff",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {
@@ -533,6 +593,32 @@ inline void validate_node(const Node &node,
     for (const Node &child : node.children) {
         validate_node(child, ids, diagnostics);
     }
+}
+
+inline Node *find_node_mut(Node &node, std::string_view id) noexcept {
+    if (std::string_view(node.id) == id) {
+        return &node;
+    }
+    for (Node &child : node.children) {
+        if (Node *found = find_node_mut(child, id); found != nullptr) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+inline Node *find_parent_mut(Node &node, std::string_view id) noexcept {
+    for (Node &child : node.children) {
+        if (std::string_view(child.id) == id) {
+            return &node;
+        }
+    }
+    for (Node &child : node.children) {
+        if (Node *found = find_parent_mut(child, id); found != nullptr) {
+            return found;
+        }
+    }
+    return nullptr;
 }
 
 inline ResolvedStyle resolve_style(const Node &node,
@@ -1214,6 +1300,122 @@ inline void validate_contrast(const SolvedNode &node,
 }
 
 } // namespace detail
+
+[[nodiscard]] inline std::expected<Scene, Diagnostic>
+patch(const Scene &scene, std::span<const PatchOp> operations,
+      std::optional<std::uint64_t> expected_revision = std::nullopt) {
+    if (expected_revision && *expected_revision != scene.revision) {
+        return std::unexpected(Diagnostic{
+            .severity = Severity::error,
+            .code = DiagnosticCode::revision_mismatch,
+            .node = {},
+            .message = "scene revision does not match expected_revision",
+        });
+    }
+    Scene result = scene;
+    const auto error = [](DiagnosticCode code, std::string_view node,
+                          std::string message) {
+        return std::optional<Diagnostic>{Diagnostic{
+            .severity = Severity::error,
+            .code = code,
+            .node = std::string(node),
+            .message = std::move(message),
+        }};
+    };
+    for (const PatchOp &operation : operations) {
+        const std::optional<Diagnostic> failure = std::visit(
+            [&](const auto &edit) -> std::optional<Diagnostic> {
+                using Edit = std::decay_t<decltype(edit)>;
+                if constexpr (std::is_same_v<Edit, InsertChild>) {
+                    Node *parent =
+                        detail::find_node_mut(result.root, edit.parent);
+                    if (parent == nullptr) {
+                        return error(DiagnosticCode::node_not_found,
+                                     edit.parent, "parent id not found");
+                    }
+                    if (parent->kind == Kind::text) {
+                        return error(DiagnosticCode::patch_target_invalid,
+                                     edit.parent,
+                                     "cannot insert a child into a text node");
+                    }
+                    if (edit.index > parent->children.size()) {
+                        return error(DiagnosticCode::index_out_of_range,
+                                     edit.parent,
+                                     "insert index is out of range");
+                    }
+                    parent->children.insert(
+                        parent->children.begin() +
+                            static_cast<std::ptrdiff_t>(edit.index),
+                        edit.node);
+                    return std::nullopt;
+                } else if constexpr (std::is_same_v<Edit, RemoveNode>) {
+                    if (edit.id == result.root.id) {
+                        return error(DiagnosticCode::patch_target_invalid,
+                                     edit.id, "cannot remove the root node");
+                    }
+                    Node *parent =
+                        detail::find_parent_mut(result.root, edit.id);
+                    if (parent == nullptr) {
+                        return error(DiagnosticCode::node_not_found,
+                                     edit.id, "node id not found");
+                    }
+                    for (auto it = parent->children.begin();
+                         it != parent->children.end(); ++it) {
+                        if (it->id == edit.id) {
+                            parent->children.erase(it);
+                            return std::nullopt;
+                        }
+                    }
+                    return error(DiagnosticCode::node_not_found, edit.id,
+                                 "node id not found");
+                } else {
+                    Node *node =
+                        detail::find_node_mut(result.root, edit.id);
+                    if (node == nullptr) {
+                        return error(DiagnosticCode::node_not_found,
+                                     edit.id, "node id not found");
+                    }
+                    if constexpr (std::is_same_v<Edit, SetText>) {
+                        if (node->kind != Kind::text) {
+                            return error(
+                                DiagnosticCode::patch_target_invalid, edit.id,
+                                "SetText target is not a text node");
+                        }
+                        node->text = edit.text;
+                    } else if constexpr (std::is_same_v<Edit, SetRole>) {
+                        node->role = edit.role;
+                    } else if constexpr (std::is_same_v<Edit, SetSize>) {
+                        node->layout.width = edit.width;
+                        node->layout.height = edit.height;
+                    } else if constexpr (std::is_same_v<Edit, SetPadding>) {
+                        node->layout.padding = edit.padding;
+                    } else if constexpr (std::is_same_v<Edit, SetGap>) {
+                        node->layout.gap = edit.gap;
+                    } else if constexpr (std::is_same_v<Edit, SetStyle>) {
+                        node->style = edit.style;
+                    } else {
+                        return error(DiagnosticCode::patch_target_invalid,
+                                     edit.id, "unsupported patch operation");
+                    }
+                    return std::nullopt;
+                }
+            },
+            operation);
+        if (failure) {
+            return std::unexpected(*failure);
+        }
+    }
+    std::vector<Diagnostic> errors;
+    std::unordered_set<std::string> ids;
+    detail::validate_node(result.root, ids, errors);
+    for (const Diagnostic &diagnostic : errors) {
+        if (diagnostic.severity == Severity::error) {
+            return std::unexpected(diagnostic);
+        }
+    }
+    ++result.revision;
+    return result;
+}
 
 [[nodiscard]] inline Validation
 validate(const Plan &plan, float min_contrast = 4.5f) {

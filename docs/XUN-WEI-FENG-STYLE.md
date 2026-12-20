@@ -678,11 +678,15 @@ xun.catalog
 - `catalog()` 公布当前 kind/role/size/diagnostic 编码、features 与 limitations；
   `inspect(plan, id)` 返回节点副本和该节点诊断；`validate(plan, min_contrast)`
   复制布局诊断并追加 sRGB 文本对比度检查（`contrast_low`）；
+- `patch(scene, ops, expected_revision)` 是不可变场景的原子编辑：按稳定 id
+  执行 `SetText`/`SetRole`/`SetSize`/`SetPadding`/`SetGap`/`SetStyle`、
+  `InsertChild`/`RemoveNode`；失败返回结构化诊断，不产生部分修改，成功后
+  revision+1；
 - `draw_plan(canvas, plan)` 薄适配器：只调用公开 Canvas 的矩形填充、描边和
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
 - `core.xun` headless 测试。
 
-**尚未实现**：role/state 注册、JSON 工具面、patch/diff、裁剪/圆角策略、
+**尚未实现**：role/state 注册、JSON 工具面、diff、裁剪/圆角策略、
 grid/overlay/scroll/image/custom 节点、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 

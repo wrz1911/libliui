@@ -127,7 +127,9 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 3 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 10 &&
+                   listed.diagnostics.size() == 14 &&
+                   listed.features.size() == 11 &&
+                   listed.limitations.size() == 6 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -150,6 +152,69 @@ int main() {
     const Validation validation = validate(plan);
     if (!check(validation.ok() && validation.diagnostics.empty(),
                "validate accepts the readable panel card")) {
+        return 1;
+    }
+
+    std::vector<PatchOp> patch_ops;
+    patch_ops.emplace_back(SetText{"title", "Ship"});
+    const auto patched =
+        patch(scene, patch_ops, scene.revision);
+    if (!check(patched.has_value(), "patch set_text") ||
+        !check(patched->revision == scene.revision + 1,
+               "patch increments revision") ||
+        !check(scene.root.children[0].text == "Deploy",
+               "patch keeps the input scene immutable") ||
+        !check(patched->root.children[0].text == "Ship",
+               "patch changes the targeted text")) {
+        return 1;
+    }
+    const auto patched_plan =
+        engine->solve(*theme, *patched, Viewport{360.0f, 480.0f});
+    if (!check(patched_plan.has_value() &&
+                   patched_plan->root.children[0].text_content == "Ship",
+               "patched scene solves with the new text")) {
+        return 1;
+    }
+
+    std::vector<PatchOp> structural_ops;
+    Node inserted;
+    inserted.id = "inserted";
+    inserted.kind = Kind::text;
+    inserted.role = Role::caption;
+    inserted.layout.width = SizeSpec::fill();
+    inserted.text = "inserted";
+    structural_ops.emplace_back(
+        InsertChild{"root", 1, inserted});
+    const auto inserted_scene = patch(scene, structural_ops, 7);
+    if (!check(inserted_scene.has_value() &&
+                   inserted_scene->root.children.size() == 3 &&
+                   inserted_scene->root.children[1].id == "inserted",
+               "patch inserts a child at an index")) {
+        return 1;
+    }
+    std::vector<PatchOp> remove_ops;
+    remove_ops.emplace_back(RemoveNode{"inserted"});
+    const auto removed_scene =
+        patch(*inserted_scene, remove_ops, inserted_scene->revision);
+    if (!check(removed_scene.has_value() &&
+                   removed_scene->root.children.size() == 2 &&
+                   removed_scene->root.children[0].id == "title" &&
+                   removed_scene->root.children[1].id == "body",
+               "patch removes a child")) {
+        return 1;
+    }
+
+    const auto stale = patch(scene, patch_ops, 99);
+    std::vector<PatchOp> invalid_ops;
+    invalid_ops.emplace_back(SetText{"root", "not a text node"});
+    const auto invalid = patch(scene, invalid_ops);
+    if (!check(!stale.has_value() &&
+                   stale.error().code == DiagnosticCode::revision_mismatch,
+               "patch rejects a stale revision") ||
+        !check(!invalid.has_value() &&
+                   invalid.error().code ==
+                       DiagnosticCode::patch_target_invalid,
+               "patch rejects an invalid target")) {
         return 1;
     }
 

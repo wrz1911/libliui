@@ -712,6 +712,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-649 | 文本行盒公开原语：新增 `libliui_core_text_line`/`libliui_core_text_line_fn`、Canvas 与 headless text context 的 `text_runs_lines` 回调查询、C++ `core::text_lines`；巽为风 `TextBlock::lines` 接入；`core.xun`/`core.cpp_application` 覆盖 Canvas/context 行盒与硬/软换行边界 | 巽为风 inspect/裁剪/命中需要行盒，但此前公开文本接口只有 width/height/line_count；行盒属于真实缺失的基础原语，直接补在核心而不是在引擎里用 caret 反推；只做只读查询、无新协议/运行时，ABI 追加 2 个 C 符号并同步快照 |
 | B-650 | 巽为风绘制适配器：新增 `xun::draw_plan(libliui_core_canvas*, const Plan&)`，以公开 `fill_rect`/`stroke_rect`/`draw_text_runs` 画 fill/border/text/children；`SolvedNode::text_content` 与 `TextBlock::wrap_width` 保存重绘所需信息；新增 `core.xun_draw` 测试 | 用户目标要求巽为风接入真实 UI；Plan 已有 box/风格/行盒但缺少绘制入口；适配器只是一层薄映射，不复制 renderer、不引入新协议，也不处理裁剪/圆角策略；不改变 C ABI/World/LAP |
 | B-651 | 巽为风自检层：新增 `Catalog`/`catalog()`、`NodeInspection`/`inspect()`、`Validation`/`validate()`，以及 `contrast_low` 诊断（sRGB 相对亮度、默认 4.5）；`core.xun` 覆盖 catalog 词表、inspect 命中/未命中、低对比度场景 | 用户目标要求可查询、可修复；LLM 需要先知道可用词汇，再看单节点与诊断，并能做至少一项独立规则检查；对比度只做 sRGB 近似，透明背景/半透明文字不做判断，避免假精确；不新增 C ABI/World/LAP |
+| B-652 | 巽为风不可变 patch：新增类型化 `PatchOp` 与 `patch(scene, ops, expected_revision)`；支持文本/role/尺寸/padding/gap/style 修改及按索引插入、删除子节点；revision 失配、节点缺失、非法目标、索引越界返回结构化诊断，失败原子回退；`core.xun` 覆盖 set_text、insert/remove、revision 失配、非法目标 | 用户目标要求可修复、可组合；整棵重建对 LLM 不友好，按稳定 id 的不可变编辑提供可回滚的修改面，同时保持 Scene 作为值、失败不产生部分修改；不新增 C ABI/World/LAP，JSON/diff 留待后续 |
 
 ## 3. 继承自 Lyren
 
