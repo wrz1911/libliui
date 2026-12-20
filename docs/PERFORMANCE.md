@@ -360,6 +360,26 @@ mutate（每次改变 node-0）     2049    8.0640    8.3349   646133
 taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024 50 mutate
 ```
 
+## World 节点 JSON 缓存（B-632）
+
+快照失效后 `snapshot_cached()` 仍会重建整棵 JSON 树；其中每个节点的
+`node_json`（字符串、bounds、state、actions、extensions 等）是最固定的
+部分。现在 World 在内部按 node id 缓存 `node_json` 结果：`set_node` 只使
+被改节点的缓存失效，`remove_node` 删除对应项，`snapshot_at` 的历史重建
+仍直接调用 `node_json`，避免误用当前节点缓存。
+
+`mutate` 基准每次只改一个节点，因此能直接看到该缓存的收益（Release
+`bench-local`、绑定 CPU 2、50 次）：
+
+```text
+nodes  before_ms  after_ms
+1025     4.0494    3.0300
+2049     8.0640    6.0942
+```
+
+剩余时间仍是复制全部节点 JSON、拼 children 与整树 `dump()`；缓存只在
+World 内保存一份当前节点 JSON，随节点增删同步，不改变公开 ABI。
+
 
 ## UI 栈自下而上的排查（2026-12-20，景）
 

@@ -223,6 +223,12 @@
   0.0039/0.0071ms；新增 `mutate` 模式每次改 node-0 强制失效仍约
   4.05/8.06ms，说明剩余成本在 `node_json`/dump；基准用法
   `agency_observe_bench [nodes] [iterations] [mutate]`。
+- World 节点 JSON 缓存（B-632）：World 按 node id 缓存 `node_json`；
+  `set_node` 只失效被改节点，`remove_node` 删除缓存，`snapshot_at` 仍走直接
+  重建；`snapshot_cached()` 用缓存节点复制后拼 children。`mutate` 基准每次
+  只改 node-0：1025/2049 节点重建从 4.0494/8.0640ms 降到
+  3.0300/6.0942ms；剩余成本是复制节点、拼 children 与整树 dump。缓存是
+  World 内部状态，不改变 ABI/输出字段。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

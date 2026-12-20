@@ -208,6 +208,7 @@ namespace libliui::agency {
 
     private:
         Json node_json(const Node &node) const;
+        const Json &node_json_cached(const Node &node) const;
         Json command_json(const Command &command) const;
         const Json &snapshot_cached(bool include_host_only) const;
 
@@ -231,6 +232,7 @@ namespace libliui::agency {
         mutable double snapshot_dump_time_ms_ = 0.0;
         mutable bool snapshot_dump_host_only_ = false;
         mutable bool snapshot_dump_valid_ = false;
+        mutable std::unordered_map<std::string, Json> node_json_cache_;
         bool paused_ = true;
         double rate_ = 1.0;
         std::vector<Node> nodes_;

@@ -4250,3 +4250,16 @@ ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
 - 公开 C ABI、LAP raw snapshot 和 AT-SPI 输出字段/顺序由
   `core.agency_world`、`ui.accessibility` 与 ABI 测试继续覆盖；
 - 数值是 Release `bench-local` 绑定 CPU 2 的本机趋势，不是 CI 门槛。
+
+
+## 199. World 节点 JSON 缓存（B-632，2026-12-20）
+
+```sh
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024 50 mutate
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 2048 50 mutate
+ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
+```
+
+- `mutate` 每轮只改变 `node-0`，覆盖 `set_node` 只失效单个节点 JSON 的路径；
+- 1025/2049 节点重建中位数从 4.0494/8.0640ms 降到 3.0300/6.0942ms；
+- `core.agency_world` 的 raw/tree 快照一致性与修改后快照断言继续通过。

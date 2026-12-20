@@ -48,6 +48,10 @@
   改用 `World::snapshot_dump()`（返回字节不变）；未变 1025/2049 节点重复
   快照从约 4.26/8.45 ms 降到 0.0039/0.0071 ms；`mutate` 模式强制失效时
   仍约 4.05/8.06 ms，剩余成本是 `node_json`/dump。
+- World 节点 JSON 缓存（B-632）：`snapshot_cached()` 按 node id 复用
+  `node_json`（set_node 精确失效、remove_node 删除、snapshot_at 不复用）；
+  `mutate` 每次仅改一个节点时 1025/2049 节点重建约 3.03/6.09 ms，剩余成本
+  是节点复制、children 拼接与整树 dump。
 - 可执行 recipe 示例位于 `examples/llm-recipes/main.cpp`；最小公开 starter
   位于 `examples/lap-starter/`（target `libliui_lap_starter`，`core.lap_starter`）；
   可选 debug sidecar 为 `scripts/lap debug --pid ...`；不新增核心 C ABI。

@@ -318,6 +318,15 @@ namespace {
         return out;
     }
 
+    const Json &World::node_json_cached(const Node &node) const {
+        const auto found = node_json_cache_.find(node.id);
+        if (found != node_json_cache_.end()) {
+            return found->second;
+        }
+        return node_json_cache_.emplace(node.id, node_json(node))
+            .first->second;
+    }
+
     Json World::command_json(const Command &command) const {
         Json out = Json::object();
         out["name"] = command.name;
@@ -343,6 +352,7 @@ namespace {
                 nodes_.pop_back();
                 throw;
             }
+            node_json_cache_.erase(nodes_.back().id);
             if (emit) {
                 emit_event("node.added", nodes_.back().id,
                            {{"node", node_json(nodes_.back())}});
@@ -355,6 +365,7 @@ namespace {
         }
         const bool emit = !node.host_only;
         existing = std::move(node);
+        node_json_cache_.erase(existing.id);
         if (emit) {
             emit_event("node.changed", existing.id,
                        {{"node", node_json(existing)}});
@@ -371,6 +382,7 @@ namespace {
         const Node &existing = nodes_[index];
         const std::string removed_id = existing.id;
         const bool emit = !existing.host_only;
+        node_json_cache_.erase(removed_id);
         nodes_.erase(nodes_.begin() + static_cast<std::ptrdiff_t>(index));
         node_index_.erase(found);
         for (std::size_t shifted = index; shifted < nodes_.size(); ++shifted) {
@@ -653,7 +665,7 @@ namespace {
             if (focus.empty() && node.focused) {
                 focus = node.id;
             }
-            Json out = node_json(node);
+            Json out = node_json_cached(node);
             Json child_ids = Json::array();
             const auto found = children.find(node.id);
             if (found != children.end()) {
