@@ -767,6 +767,8 @@ xun.catalog
 - 可选真实窗口示例 `examples/xun-card/main.cpp`（target
   `libliui_xun_card_demo`）：在真实 Wayland frame 回调中 solve 并 draw；
   B-668 起同时展示 Scene role recipe、grid、custom leaf 回调和 radius；
+  B-701 起用程序生成的 texture 演示 `Kind::image` + `ImageRegistry` +
+  `DrawResources`；
   引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 
@@ -791,7 +793,8 @@ ctest --test-dir build -R \
 - Debug 与 Release 的 8 项相关测试全部通过（`core.xun`、`core.xun_draw`、
   `core.xun_json`、`core.cpp_application`、ABI 符号/头/清单、LLM API 索引）；
 - `libliui_xun_card_demo` 在真实 Wayland 会话启动，`spectacle` 截屏确认
-  Scene role recipe、grid、custom leaf accent pill、radius 与文本可见；
+  Scene role recipe、grid、custom leaf accent pill、radius、image 渐变
+  资源块与文本可见（B-701）；
 - 文档链接检查 123 个文件、822 个链接、0 缺失；核心 C ABI 无新增符号
   （仍为 32 共享库、721 符号、230 公开头）。
 
@@ -819,7 +822,7 @@ ctest --test-dir build -R \
   `core.xun_json`、`core.cpp_application`、ABI 符号/头/清单、LLM API 索引；
 - `libliui_xun_card_demo` 在真实 Wayland 会话启动并截图确认可见；
 - 文档链接检查 123 个文件、822 个链接、0 缺失；
-- 当前 3 个 limitation 的处理决定：
+- 当前 2 个 limitation 的处理决定：
   - `no_global_role_registry`：保留；role recipe 是 Scene 值，不走全局注册；
   - image 资源：B-699 已补；节点只存资源名，纹理所有权仍归应用的
     `ImageRegistry`；

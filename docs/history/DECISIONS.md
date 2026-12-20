@@ -761,6 +761,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-698 | 巽为风 role recipe 校验：新增 empty_role_recipe_name/duplicate_role_recipe 诊断，solve 与 patch 都校验 Scene::roles，并给建议 | 空名/重名 recipe 会让角色解析依赖输入顺序或静默不可用，违反确定性；在求解前给出可修复警告，不改变“首项匹配”的兼容行为 |
 | B-699 | 巽为风 image 节点：新增 Kind::image、Node::image 资源名、ImageRegistry（应用持有纹理）、DrawResources；image 需要明确尺寸，solve 不访问 GPU；JSON/schema/catalog/诊断同步 | 目前只有 custom leaf 能借 callbacks 画图，无法把图像资源名作为稳定可索引的值；参考 Figma registry/ImGui texture-id 的所有权边界，节点只引用资源名，纹理由应用 registry 持有并与 custom leaves 一起交给 draw_plan；不改变 ABI/World/LAP |
 | B-700 | 巽为风 image schema 一致性：用 image Scene/Plan 的真实输出验证 scene_schema.Node 与 result_schemas.SolvedNode 的 image 字段声明 | image 字段同时出现在 Node/SolvedNode/JSON/schema，最容易出现一侧新增一侧漏声明；把新增字段纳入已有 schema 一致性样本，不增加运行时校验 |
+| B-701 | 巽为风 card demo 接入 image：首帧用 Canvas::create_texture 生成 64x32 纹理，ImageRegistry 注册 card.artwork，DrawResources 同时带 badge leaf callback，Scene 增加 image banner | 单元测试只能证明 image API 可调用；用真实 Wayland 窗口验证 texture 生命周期、registry 查找、DrawResources 组合和实际可见性；demo 只演示调用方，不改变引擎/ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 

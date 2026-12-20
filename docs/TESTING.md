@@ -5272,3 +5272,19 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - 验证 `scene_schema.Node` 与 `result_schemas.SolvedNode` 接受 image 字段且
   无未声明字段；
 - 无新增 feature/limitation。
+
+
+## 267. 巽为风 card demo 接入 image（B-701，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_card_demo -j 4
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+  ./build/libliui_xun_card_demo
+```
+
+- demo 在首帧用公开 `Canvas::create_texture` 生成 64x32 渐变测试纹理；
+- `ImageRegistry` 注册 `card.artwork`，`DrawResources` 同时携带 badge 的
+  custom leaf callback；
+- Scene root 增加 `Kind::image` 的 88px 高 banner；真实 Wayland 会话用
+  `spectacle` 截屏确认 image、标题、body、grid 与 badge 可见。

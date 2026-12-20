@@ -585,6 +585,11 @@
 - 巽为风 image schema 一致性（B-700）：`core.xun_json` 对 image Scene/
   Plan 继续对照 scene_schema.Node 与 result_schemas.SolvedNode，验证新增
   image 字段无缺失/无未声明；无运行时变化。
+- 巽为风 card demo image 接入（B-701）：`examples/xun-card` 首帧用
+  `Canvas::create_texture` 生成 64x32 纹理，注册到 `ImageRegistry` 的
+  `card.artwork`；`DrawResources` 同时携带 badge leaf callback；Scene 增加
+  Fill 宽/Fixed 88 高的 image banner，Window 高 340；真实 Wayland +
+  `spectacle` 截图确认 image 可见。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
