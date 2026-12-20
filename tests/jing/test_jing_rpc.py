@@ -121,6 +121,28 @@ class ModelHandler(BaseHTTPRequestHandler):
             message = {"role": "assistant", "content": "slow done"}
         elif "RPC after abort" in last_user:
             message = {"role": "assistant", "content": "RPC recovered"}
+        elif "full-access-test" in last_user:
+            messages = request.get("messages", [])
+            last = messages[-1] if messages else {}
+            if last.get("role") == "tool":
+                message = {"role": "assistant", "content": "完全权限通过"}
+            else:
+                message = {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "rpc-full-access",
+                            "type": "function",
+                            "function": {
+                                "name": "shell",
+                                "arguments": json.dumps(
+                                    {"command": "printf full-access-ok"}
+                                ),
+                            },
+                        }
+                    ],
+                }
         elif count == 1:
             message = {
                 "role": "assistant",
@@ -181,6 +203,7 @@ def main() -> int:
     )
     assert process.stdin is not None and process.stdout is not None
     incoming: queue.Queue[dict] = queue.Queue()
+    seen: list[dict] = []
 
     def reader() -> None:
         for line in process.stdout:
@@ -202,6 +225,7 @@ def main() -> int:
                 value = incoming.get(timeout=max(0.05, deadline - time.time()))
             except queue.Empty:
                 break
+            seen.append(value)
             if predicate(value):
                 return value
         raise RuntimeError("timeout waiting for RPC output")
@@ -539,6 +563,76 @@ def main() -> int:
             or data_two["entries"][0]["seq"] <= data_one["next_after_seq"]
         ):
             raise RuntimeError(f"session.entries page two wrong: {data_two!r}")
+        # settings.set: the headless server owns the Agent settings for
+        # remote-session GUIs. Permission/model changes sent from the GUI
+        # must persist on the server, show up in get_state/state broadcasts,
+        # and full_access must run shell tools without approval prompts.
+        send({"id": 116, "type": "settings.set",
+              "permission_mode": "full_access"})
+        updated = response_for(116)
+        if (not updated.get("ok")
+                or updated["data"].get("permission_mode") != "full_access"):
+            raise RuntimeError(f"settings.set permission failed: {updated!r}")
+        send({"id": 117, "type": "get_state"})
+        state_after = response_for(117)
+        if state_after["data"].get("permission_mode") != "full_access":
+            raise RuntimeError(f"get_state missed full_access: {state_after!r}")
+        # A state broadcast must carry the new permission too (it may have
+        # arrived just before the response, so look at everything seen).
+        if not any(
+            item.get("type") == "state"
+            and item.get("permission_mode") == "full_access"
+            for item in seen
+        ):
+            raise RuntimeError("state broadcast missed permission_mode")
+        send({"id": 118, "type": "settings.set", "permission_mode": "bogus"})
+        invalid = response_for(118)
+        if invalid.get("ok"):
+            raise RuntimeError(f"invalid permission_mode accepted: {invalid!r}")
+        send({"id": 119, "type": "settings.set", "model": "deepseek-flash",
+              "reasoning_effort": "low"})
+        model_updated = response_for(119)
+        if (not model_updated.get("ok")
+                or model_updated["data"].get("reasoning_effort") != "low"):
+            raise RuntimeError(f"settings.set model failed: {model_updated!r}")
+        send({"id": 120, "type": "prompt", "text": "full-access-test"})
+        full_accepted = response_for(120)
+        if not full_accepted.get("ok") or not full_accepted["data"].get("accepted"):
+            raise RuntimeError(f"full access prompt failed: {full_accepted!r}")
+        saw_approval = False
+        saw_answer = False
+        deadline = time.time() + 15.0
+        while time.time() < deadline:
+            value = wait_for(lambda item: True,
+                             timeout=max(0.1, deadline - time.time()))
+            if value.get("type") == "approval_request":
+                saw_approval = True
+                break
+            if (value.get("type") == "event"
+                    and value.get("event") == "assistant_message"
+                    and value.get("text") == "完全权限通过"):
+                saw_answer = True
+                break
+        if saw_approval or not saw_answer:
+            raise RuntimeError(
+                "full_access still asked for approval or did not answer: "
+                f"approval={saw_approval} answer={saw_answer}"
+            )
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished"
+        )
+        # The state DB persisted the per-session setting.
+        state_db = os.path.join(state.name, "jing.sqlite3")
+        db = sqlite3.connect("file:" + state_db + "?mode=ro", uri=True)
+        row = db.execute(
+            "SELECT permission_mode, reasoning_effort FROM session_settings "
+            "WHERE session_id = ?",
+            (state_after["data"]["session_id"],),
+        ).fetchone()
+        db.close()
+        if row != ("full_access", "low"):
+            raise RuntimeError(f"session_settings not persisted: {row!r}")
         send({"id": 7, "type": "shutdown"})
         shutdown = response_for(7)
         if not shutdown.get("ok"):

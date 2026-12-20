@@ -486,6 +486,74 @@ def check_client_limit(daemon: str, directory: str) -> bool:
                     process.wait(timeout=5)
 
 
+def check_open_file_limit(daemon: str, directory: str) -> bool:
+    """Reject extra file handles beyond LIBLIUI_UNIXD_MAX_OPEN_FILES."""
+    path = os.path.join(directory, "unixd-files.sock")
+    env = os.environ.copy()
+    env["LIBLIUI_UNIXD_MAX_OPEN_FILES"] = "2"
+    process = None
+    sock = None
+    try:
+        process = subprocess.Popen(
+            [daemon, "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        sock = connect_with_retry(path, time.monotonic() + 5)
+        call(sock, {"op": "hello", "protocol": "libliui-unix/0.1"})
+        sample = os.path.join(directory, "open-limit-sample")
+        with open(sample, "w", encoding="utf-8") as handle:
+            handle.write("x")
+        handles = []
+        for _ in range(2):
+            handles.append(
+                call(sock, {"op": "file.open", "path": sample, "flags": 1})[
+                    "result"
+                ]["handle"]
+            )
+        rejected = raw_call(
+            sock, {"op": "file.open", "path": sample, "flags": 1}
+        )
+        if (
+            rejected is None
+            or rejected.get("ok") is not False
+            or "too many open file handles"
+            not in str(rejected.get("error", ""))
+        ):
+            print(
+                f"open file limit did not reject extra handle: {rejected}",
+                file=sys.stderr,
+            )
+            return False
+        call(sock, {"op": "file.close", "handle": handles[0]})
+        replacement = raw_call(
+            sock, {"op": "file.open", "path": sample, "flags": 1}
+        )
+        if replacement is None or not replacement.get("ok"):
+            print(
+                f"closing a handle did not free the slot: {replacement}",
+                file=sys.stderr,
+            )
+            return False
+        return True
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"open file limit check failed: {error}", file=sys.stderr)
+        return False
+    finally:
+        if sock is not None:
+            sock.close()
+        if process is not None:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
 def check_send_timeout(daemon: str, directory: str) -> bool:
     """A client that stops reading must lose its connection after send timeout."""
     path = os.path.join(directory, "unixd-send-timeout.sock")
@@ -681,6 +749,8 @@ def main() -> int:
                 "shell.run" not in hello.get("capabilities", [])
                 or "file.open" not in hello.get("capabilities", [])
                 or "file.canonical" not in hello.get("capabilities", [])
+                or "file.rename" not in hello.get("capabilities", [])
+                or "file.remove" not in hello.get("capabilities", [])
                 or "directory.open" not in hello.get("capabilities", [])
             ):
                 print(f"capabilities missing: {hello}", file=sys.stderr)
@@ -766,6 +836,64 @@ def main() -> int:
             if canonical != os.path.realpath(canonical_target):
                 print(
                     f"file.canonical wrong: {canonical}",
+                    file=sys.stderr,
+                )
+                return 1
+
+            # file.rename / file.remove: staging temp file -> chmod -> atomic
+            # rename over the target, and idempotent cleanup on ENOENT.
+            rename_from = os.path.join(directory, "rename-from")
+            rename_to = os.path.join(directory, "rename-to")
+            with open(rename_from, "w", encoding="utf-8") as handle:
+                handle.write("staged")
+            os.chmod(rename_from, 0o600)
+            rename_response = raw_call(
+                sock,
+                {
+                    "op": "file.rename",
+                    "from": rename_from,
+                    "to": rename_to,
+                    "mode": 0o640,
+                },
+            )
+            if (
+                rename_response is None
+                or not rename_response.get("ok")
+                or os.path.exists(rename_from)
+                or not os.path.exists(rename_to)
+                or stat.S_IMODE(os.stat(rename_to).st_mode) != 0o640
+                or open(rename_to, encoding="utf-8").read() != "staged"
+            ):
+                print(
+                    f"file.rename wrong: {rename_response}",
+                    file=sys.stderr,
+                )
+                return 1
+            remove_response = raw_call(
+                sock,
+                {"op": "file.remove", "path": rename_to},
+            )
+            if (
+                remove_response is None
+                or not remove_response.get("ok")
+                or os.path.exists(rename_to)
+            ):
+                print(
+                    f"file.remove wrong: {remove_response}",
+                    file=sys.stderr,
+                )
+                return 1
+            missing_remove = raw_call(
+                sock,
+                {"op": "file.remove", "path": rename_to},
+            )
+            if (
+                missing_remove is None
+                or not missing_remove.get("ok")
+            ):
+                print(
+                    f"file.remove ENOENT should be idempotent: "
+                    f"{missing_remove}",
                     file=sys.stderr,
                 )
                 return 1
@@ -1228,6 +1356,8 @@ def main() -> int:
             ):
                 return 1
             if not check_client_limit(sys.argv[1], directory):
+                return 1
+            if not check_open_file_limit(sys.argv[1], directory):
                 return 1
             if not check_send_timeout(sys.argv[1], directory):
                 return 1

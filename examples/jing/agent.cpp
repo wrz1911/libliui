@@ -21,6 +21,8 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <optional>
 #include <poll.h>
 #include <sstream>
@@ -3788,6 +3790,53 @@ std::string Agent::fs_open(std::string_view arguments) {
     return result.dump();
 }
 
+namespace {
+
+// Serializes read-modify-write edits of one file across Agent instances in
+// this process (foreground + background sessions, parallel tool runs). The
+// key is the provider's canonical path. Cross-process safety comes from the
+// atomic rename replace plus the mtime/size change check in fs_edit.
+class PathEditLock {
+public:
+    explicit PathEditLock(std::string key) : key_(std::move(key)) {
+        std::lock_guard lock(map_mutex());
+        auto &slot = locks()[key_];
+        if (!slot) {
+            slot = std::make_shared<std::mutex>();
+        }
+        mutex_ = slot;
+        mutex_->lock();
+    }
+    PathEditLock(const PathEditLock &) = delete;
+    PathEditLock &operator=(const PathEditLock &) = delete;
+    ~PathEditLock() {
+        mutex_->unlock();
+        std::lock_guard lock(map_mutex());
+        const auto found = locks().find(key_);
+        if (found != locks().end() && found->second.use_count() == 1) {
+            locks().erase(found);
+        }
+    }
+
+private:
+    static std::mutex &map_mutex() {
+        static std::mutex value;
+        return value;
+    }
+    static std::unordered_map<std::string,
+                              std::shared_ptr<std::mutex>> &
+    locks() {
+        static std::unordered_map<std::string,
+                                  std::shared_ptr<std::mutex>>
+            value;
+        return value;
+    }
+    std::string key_;
+    std::shared_ptr<std::mutex> mutex_;
+};
+
+} // namespace
+
 std::string Agent::fs_edit(std::string_view arguments) {
     if (settings_.permission_mode == PermissionMode::read_only) {
         return "当前权限为“可查看”，不能修改文件。";
@@ -3837,13 +3886,28 @@ std::string Agent::fs_edit(std::string_view arguments) {
     if (stop_requested()) {
         return "操作已取消。";
     }
+    if (!file_provider_) {
+        return "文件提供者不可用";
+    }
+    // Same-file edits inside this process are serialized on the canonical
+    // path; the read-modify-write below is a critical section.
+    std::string lock_key = path;
+    if (const auto canonical = file_provider_->canonical_path(path);
+        canonical) {
+        lock_key = *canonical;
+    }
+    PathEditLock edit_lock(lock_key);
     std::string content;
+    FileStat before{};
     {
         libliui::native::FileOpenOptions options;
         options.read = true;
         auto file = file_provider_->open(path, options);
         if (!file) {
             return "文件打开失败: " + file.error().message;
+        }
+        if (const auto info = (*file)->stat(); info) {
+            before = *info;
         }
         constexpr std::size_t max_edit_bytes = 16u * 1024u * 1024u;
         std::uint64_t offset = 0;
@@ -3904,33 +3968,30 @@ std::string Agent::fs_edit(std::string_view arguments) {
         edited.append(content, first + old_string.size(),
                       std::string::npos);
     }
-    libliui::native::FileOpenOptions write_options;
-    write_options.read = false;
-    write_options.write = true;
-    write_options.truncate = true;
-    auto out = file_provider_->open(path, write_options);
-    if (!out) {
-        return "文件打开失败: " + out.error().message;
+    // Refuse to overwrite a concurrent writer: if the file changed between
+    // our read and the replace, ask the model to re-read instead of
+    // silently clobbering the other write.
+    {
+        libliui::native::FileOpenOptions options;
+        options.read = true;
+        auto check = file_provider_->open(path, options);
+        if (!check) {
+            return "文件在编辑期间被删除或无法打开，未写入";
+        }
+        const auto info = (*check)->stat();
+        if (!info || info->size != before.size ||
+            info->mtime_ms != before.mtime_ms) {
+            return "文件在编辑期间被其他写入修改，未写入；请重新读取后再编辑";
+        }
     }
     const auto bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t *>(edited.data()),
         edited.size());
-    std::size_t written = 0;
-    while (written < edited.size()) {
-        const auto step = (*out)->write(written, bytes.subspan(written));
-        if (!step) {
-            return "文件写入失败: " + step.error().message;
-        }
-        if (*step == 0) {
-            return "文件写入失败: 写入 0 字节";
-        }
-        written += *step;
+    const auto replaced =
+        file_provider_->replace(path, bytes, before.mode);
+    if (!replaced) {
+        return "文件写入失败: " + replaced.error().message;
     }
-    if (const auto truncated = (*out)->truncate(edited.size());
-        !truncated) {
-        return "文件截断失败: " + truncated.error().message;
-    }
-    const auto info = (*out)->stat();
     nlohmann::json result = nlohmann::json::object();
     result["path"] = path;
     result["replaced"] = replace_all ? count : 1;
@@ -3940,8 +4001,12 @@ std::string Agent::fs_edit(std::string_view arguments) {
                 std::count(content.begin(), content.begin() + first,
                            '\n'));
     result["bytes"] = edited.size();
-    if (info) {
-        result["stat"] = file_stat_json(*info);
+    result["atomic"] = true;
+    if (auto check = file_provider_->open(
+            path, libliui::native::FileOpenOptions{})) {
+        if (const auto info = (*check)->stat(); info) {
+            result["stat"] = file_stat_json(*info);
+        }
     }
     return result.dump();
 }

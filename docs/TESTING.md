@@ -5288,3 +5288,39 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
   custom leaf callback；
 - Scene root 增加 `Kind::image` 的 88px 高 banner；真实 Wayland 会话用
   `spectacle` 截屏确认 image、标题、body、grid 与 badge 可见。
+
+
+## 268. 远端会话设置同步与 full_access 免审批（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R '^jing\.rpc$' --output-on-failure
+```
+
+- `jing.rpc` 在 RPC 模式下发送 `settings.set`（`permission_mode=full_access`），
+  响应与 `get_state` 都返回 `full_access`，`state` 广播带 `permission_mode`；
+- 非法 `permission_mode` 被拒绝；`model`/`reasoning_effort` 同时可设；
+- 切到 full_access 后，假模型请求 `shell` 工具时不再出现
+  `approval_request`，直接执行并返回回答；
+- `session_settings` 表按当前 session_id 持久化 `permission_mode` 与
+  `reasoning_effort`。
+
+
+## 269. fs_edit 原子替换、路径锁与 unixd rename/remove（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing_agent_test libliui_unixd -j 4
+ctest --test-dir build -R '^(jing\.agent|jing\.remote_fs_edit|unixd\.protocol)$' --output-on-failure
+```
+
+- `jing.agent`：fs_edit 结果带 `atomic:true`；保留原文件 `mode`（0755）；
+  目录中没有 `.jing-tmp-*` 残留；通过包装 FileProvider 在读到 EOF 后追加
+  内容模拟并发写入，fs_edit 必须拒绝且不改动对方内容；两个线程各自用
+  Agent 并发编辑同一文件，锁按 canonical path 串行化，两个修改都保留；
+- `jing.remote_fs_edit`：`--mode rpc --unix-socket` 经 unixd
+  RemoteFileProvider 做 fs_edit，验证 `atomic:true`、内容、mode（0750）、
+  无临时文件残留；
+- `unixd.protocol`：`file.rename`（`from`/`to`/可选 `mode`，chmod 后覆盖
+  目标）、`file.remove`（`ENOENT` 幂等）以及 `LIBLIUI_UNIXD_MAX_OPEN_FILES=2`
+  时第三个 `file.open` 返回 `too many open file handles`，关闭一个句柄后
+  可再次打开。

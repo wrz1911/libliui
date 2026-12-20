@@ -9471,6 +9471,16 @@ public:
         if (busy_ || !agent || !session_store) {
             return;
         }
+        if (remote_session_mode()) {
+            // 远端会话的 Agent 在服务端：设置必须发给服务端并持久化，
+            // 本地 mirror 只跟随服务端回传的 state。
+            send_remote_command({{"type", "settings.set"},
+                                 {"model", model},
+                                 {"reasoning_effort", effort}});
+            model_menu_open_ = false;
+            request_frame();
+            return;
+        }
         if (!session_store->set_model_settings(model, effort)) {
             status = "无法保存模型设置";
             request_frame();
@@ -9488,6 +9498,15 @@ public:
             return;
         }
         const std::string key(jing::permission_mode_key(mode));
+        if (remote_session_mode()) {
+            // 之前在远端会话里只改了本地 mirror/本地 agent，服务端仍按
+            // workspace_write 逐个弹审批；现在把权限变更发给服务端。
+            send_remote_command({{"type", "settings.set"},
+                                 {"permission_mode", key}});
+            permission_menu_open_ = false;
+            request_frame();
+            return;
+        }
         if (!session_store->set_model_settings(agent->model(),
                                                agent->reasoning_effort()) ||
             !session_store->set_permission_mode(key)) {
@@ -17609,6 +17628,64 @@ private:
                         remote_pending_session_.clear();
                         (void)apply_remote_session_switch(pending);
                     }
+                    // 服务端设置是远端会话的唯一真源：把 state 里的
+                    // model/reasoning_effort/permission_mode 同步到本地
+                    // 显示与 mirror store（用户刚发的 settings.set 也会
+                    // 经这里回显）。
+                    if (value.contains("permission_mode") &&
+                        value["permission_mode"].is_string()) {
+                        const auto mode = jing::parse_permission_mode(
+                            value["permission_mode"].get<std::string>());
+                        if (mode) {
+                            if (agent &&
+                                agent->permission_mode() != *mode) {
+                                agent->set_permission_mode(*mode);
+                            }
+                            if (session_store) {
+                                const std::string key(
+                                    jing::permission_mode_key(*mode));
+                                if (session_store
+                                        ->permission_mode_setting() !=
+                                    key) {
+                                    (void)session_store->set_permission_mode(
+                                        key);
+                                }
+                            }
+                        }
+                    }
+                    if (agent && value.contains("model") &&
+                        value["model"].is_string()) {
+                        const std::string model =
+                            value["model"].get<std::string>();
+                        if (!model.empty() && agent->model() != model) {
+                            agent->set_model(model);
+                        }
+                    }
+                    if (agent && value.contains("reasoning_effort") &&
+                        value["reasoning_effort"].is_string()) {
+                        const std::string effort =
+                            value["reasoning_effort"].get<std::string>();
+                        if (!effort.empty() &&
+                            agent->reasoning_effort() != effort) {
+                            agent->set_reasoning_effort(effort);
+                        }
+                    }
+                    if (session_store && value.contains("model") &&
+                        value["model"].is_string() &&
+                        value.contains("reasoning_effort") &&
+                        value["reasoning_effort"].is_string()) {
+                        const std::string model =
+                            value["model"].get<std::string>();
+                        const std::string effort =
+                            value["reasoning_effort"].get<std::string>();
+                        if (!model.empty() && !effort.empty() &&
+                            (session_store->model_setting() != model ||
+                             session_store->reasoning_effort_setting() !=
+                                 effort)) {
+                            (void)session_store->set_model_settings(
+                                model, effort);
+                        }
+                    }
                     world_dirty_ = true;
                     request_frame();
                     continue;
@@ -20080,6 +20157,13 @@ int run_rpc_mode(jing::AgentSettings settings,
                 {"session_id", store.current_id()},
                 {"title", store.current_title()},
                 {"host", active_host},
+                // 会话设置属于服务端 Agent：GUI 客户端据此显示/同步，
+                // 不再只改本地 mirror 而让服务端继续按旧权限审批。
+                {"model", settings.model},
+                {"reasoning_effort", settings.reasoning_effort},
+                {"permission_mode",
+                 std::string(jing::permission_mode_key(
+                     settings.permission_mode))},
             };
         }
         const std::uint64_t owner_generation =
@@ -20909,6 +20993,94 @@ int run_rpc_mode(jing::AgentSettings settings,
                            settings.permission_mode))},
                       {"host", active_host},
                       {"exec_host_kind", settings.exec_host.kind}});
+            continue;
+        }
+        if (type == "settings.set") {
+            if (running.load()) {
+                response(id, false, nlohmann::json::object(),
+                         "当前任务运行中，完成后再修改设置");
+                continue;
+            }
+            std::string next_model = settings.model;
+            std::string next_effort = settings.reasoning_effort;
+            jing::PermissionMode next_permission =
+                settings.permission_mode;
+            bool changed = false;
+            bool model_changed = false;
+            if (command.contains("model")) {
+                if (!command["model"].is_string() ||
+                    command["model"].get<std::string>().empty() ||
+                    command["model"].get<std::string>().size() > 128) {
+                    response(id, false, nlohmann::json::object(),
+                             "model 必须是非空字符串（最多 128 字节）");
+                    continue;
+                }
+                next_model = command["model"].get<std::string>();
+                changed = true;
+                model_changed = true;
+            }
+            if (command.contains("reasoning_effort")) {
+                if (!command["reasoning_effort"].is_string() ||
+                    command["reasoning_effort"].get<std::string>().empty() ||
+                    command["reasoning_effort"].get<std::string>().size() >
+                        64) {
+                    response(id, false, nlohmann::json::object(),
+                             "reasoning_effort 必须是非空字符串（最多 64 字节）");
+                    continue;
+                }
+                next_effort =
+                    command["reasoning_effort"].get<std::string>();
+                changed = true;
+                model_changed = true;
+            }
+            bool permission_changed = false;
+            if (command.contains("permission_mode")) {
+                if (!command["permission_mode"].is_string()) {
+                    response(id, false, nlohmann::json::object(),
+                             "permission_mode 必须是字符串");
+                    continue;
+                }
+                const auto parsed = jing::parse_permission_mode(
+                    command["permission_mode"].get<std::string>());
+                if (!parsed) {
+                    response(id, false, nlohmann::json::object(),
+                             "未知权限模式（read_only/workspace_write/"
+                             "full_access）");
+                    continue;
+                }
+                next_permission = *parsed;
+                changed = true;
+                permission_changed = true;
+            }
+            if (!changed) {
+                response(id, false, nlohmann::json::object(),
+                         "settings.set 需要 permission_mode、model 或 "
+                         "reasoning_effort");
+                continue;
+            }
+            bool ok = true;
+            if (model_changed) {
+                ok = store.set_model_settings(next_model, next_effort) &&
+                     ok;
+            }
+            if (permission_changed) {
+                ok = store.set_permission_mode(std::string(
+                         jing::permission_mode_key(next_permission))) &&
+                     ok;
+            }
+            if (!ok) {
+                response(id, false, nlohmann::json::object(),
+                         "无法保存设置");
+                continue;
+            }
+            apply_session_settings();
+            broadcast_state();
+            response(id, true,
+                     {{"model", settings.model},
+                      {"reasoning_effort", settings.reasoning_effort},
+                      {"permission_mode",
+                       std::string(jing::permission_mode_key(
+                           settings.permission_mode))}});
             continue;
         }
         if (type == "session.list") {

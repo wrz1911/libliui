@@ -723,6 +723,8 @@ session.fork_from / session.list
 {"id":5,"type":"session.export"}
 {"id":6,"type":"abort"}
 {"id":7,"type":"shutdown"}
+{"id":8,"type":"settings.set","permission_mode":"full_access"}
+{"id":9,"type":"settings.set","model":"deepseek-flash","reasoning_effort":"high"}
 ```
 
 事件输出为 `{"type":"event","event":"assistant_message","title":"景",
@@ -734,6 +736,15 @@ session.fork_from / session.list
 命令响应使用 `type=response`、`id`、`ok`、`data`/`error`。运行中输入新
 `prompt` 会排队；`get_state` 报告当前会话、模型、权限和 busy 状态；
 `abort` 中断当前回合并返回未消费的排队消息；取消后可以继续提交新 `prompt`。
+`settings.set` 是服务端 Agent 设置的写入口：至少带 `permission_mode`
+（`read_only`/`workspace_write`/`full_access`）、`model`、`reasoning_effort`
+之一，运行中拒绝；成功后写入当前会话的 `session_settings`、调用
+`apply_session_settings()` 并立即 `broadcast_state()`，响应回带生效后的三项。
+远端会话窗口（含本机守护进程客户端）切换权限或模型时不再只改本地 mirror，
+而是发送 `settings.set`；窗口收到 `state` 里的 `permission_mode`/`model`/
+`reasoning_effort` 后同步到本地 agent 与 mirror store，因此 GUI 上选的“完全
+权限”就是服务端实际使用的权限（此前只写进 mirror DB，服务端仍是
+`workspace_write`，于是仍然不断弹审批）。
 `session.export` 返回 JSONL/HTML 路径。RPC 模式与窗口模式使用同一套
 `--unix-socket` 远端接线（见上文），不启动窗口或 Agency server。
 `session.open` 使用独立的 `session_id` 字段（避免与 RPC 请求 `id` 冲突），
@@ -1650,7 +1661,15 @@ boot_id/时间窗查询的 journal（仅本机操作；远端/`unknown` 操作�
   （除非 `replace_all=true`），匹配 0 次或多次（未开 replace_all）时文件
   不改动并返回原因；经 `FileProvider` 读写（远程 unixd 工作区同样可用），
   上限 16 MiB；工作区内免审批、工作区外走审批、`可查看` 拒绝；返回
-  `replaced`、`occurrences`、`line`（首次匹配的 1 基行号）与新字节数；
+  `replaced`、`occurrences`、`line`（首次匹配的 1 基行号）、新字节数和
+  `atomic:true`。写回是原子替换（`FileProvider::replace`）：同目录临时文件
+  → 写入 → fsync → 保留原 `mode` → rename(2) 覆盖目标 → 对父目录 fsync；
+  失败时目标不变并清理临时文件，读者不会看到截断/半写文件。同一路径的
+  read-modify-write 在进程内按 `canonical_path` 加锁（`PathEditLock`，前台
+  会话、后台会话、并行工具调用共用）；替换前重新打开并核对 `size`/
+  `mtime_ms`，若文件在编辑期间被其他写入改动则拒绝并提示重新读取。远端
+  provider 通过 unixd 的 `file.rename`/`file.remove` 完成同样的
+  temp+fsync+rename（见 `UNIXD.md`）；
 - `fs_read`：`pread` 指定偏移和长度，大文件按范围读取，不把整文件复制到
   模型上下文；
 - `fs_write`：`pwrite` 指定偏移的字节，文本或 base64 字节都可以；
@@ -1820,8 +1839,9 @@ server 给客户端按连接顺序标号 `A`、`B`、`C`…（`get_state` 返回
   （delta/工具/`turn_finished` 等）广播给所有客户端；
 - **状态/会话信息流式下发**：server 在状态变化时向每个客户端推送
   `{"type":"state","you":"B","busy":true,"lock_owner":"A","mine":false,
-  "dropped":0,"queued":1,"session_id":…,"title":…,"host":…}`（回合开始/
-  结束、排队入队/放行、会话切换/新建、主机切换、客户端接入/断开），每个
+  "dropped":0,"queued":1,"session_id":…,"title":…,"host":…,"model":…,
+  "reasoning_effort":…,"permission_mode":…}`（回合开始/结束、排队入队/
+  放行、会话切换/新建、主机切换、客户端接入/断开、设置修改），每个
   客户端单独带自己的 `you` 标签；`mine` 是 server 按 per-client 判断
   “当前持锁的是不是本连接”（用不可复用的连接 generation 而不是会被回收
   的 label），`dropped` 是该连接被丢掉的流式增量条数；`session` 推送

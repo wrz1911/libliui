@@ -59,6 +59,15 @@ public:
     [[nodiscard]] virtual std::expected<std::string, FileError>
     canonical_path(std::string_view path) const = 0;
 
+    // Atomically replace the file at `path`: write the new content into a
+    // sibling temporary file, fsync it, optionally chmod it to `mode`
+    // (st_mode bits, 0 keeps the default) and rename it over the target.
+    // Readers never observe a truncated or partially written file; on
+    // failure the target is unchanged and the temporary file is removed.
+    [[nodiscard]] virtual std::expected<void, FileError>
+    replace(std::string_view path, std::span<const std::uint8_t> data,
+            std::uint32_t mode) const = 0;
+
     [[nodiscard]] virtual bool supports_watch() const noexcept {
         return true;
     }
@@ -74,6 +83,10 @@ public:
 
     [[nodiscard]] std::expected<std::string, FileError>
     canonical_path(std::string_view path) const override;
+
+    [[nodiscard]] std::expected<void, FileError>
+    replace(std::string_view path, std::span<const std::uint8_t> data,
+            std::uint32_t mode) const override;
 };
 
 class RemoteFileProvider final : public FileProvider {
@@ -89,6 +102,10 @@ public:
 
     [[nodiscard]] std::expected<std::string, FileError>
     canonical_path(std::string_view path) const override;
+
+    [[nodiscard]] std::expected<void, FileError>
+    replace(std::string_view path, std::span<const std::uint8_t> data,
+            std::uint32_t mode) const override;
 
     [[nodiscard]] bool supports_watch() const noexcept override {
         return false;

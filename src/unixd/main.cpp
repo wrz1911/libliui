@@ -55,6 +55,11 @@ namespace {
 constexpr std::string_view protocol_name = "libliui-unix/0.1";
 constexpr std::size_t max_frame_bytes = 16u * 1024u * 1024u;
 constexpr std::size_t max_remote_file_io = 8u * 1024u * 1024u;
+// Per-connection open handles: an untrusted/buggy client must not be able to
+// exhaust unixd's file descriptor limit through one socket.
+constexpr std::size_t default_max_open_files = 256;
+constexpr std::size_t max_open_files_limit = 4096;
+constexpr std::size_t max_remote_open_directories = 64;
 constexpr std::uint32_t default_timeout_ms = 30000;
 constexpr std::size_t max_session_events = 256;
 constexpr std::size_t max_session_result_bytes = 4u * 1024u * 1024u;
@@ -73,6 +78,7 @@ std::atomic<std::size_t> live_clients{0};
 std::uint64_t session_ttl_ms = default_session_ttl_ms;
 std::size_t max_clients = default_max_clients;
 std::size_t max_sessions = default_max_sessions;
+std::size_t max_open_files = default_max_open_files;
 std::uint64_t send_timeout_ms = default_send_timeout_ms;
 
 void on_signal(int) { stop_requested = 1; }
@@ -1361,6 +1367,16 @@ bool remote_path(const nlohmann::json &request, std::string &out) {
            out.find('\0') == std::string::npos;
 }
 
+bool remote_path_field(const nlohmann::json &request, const char *name,
+                       std::string &out) {
+    if (!request.contains(name) || !request[name].is_string()) {
+        return false;
+    }
+    out = request[name].get<std::string>();
+    return !out.empty() &&
+           out.find('\0') == std::string::npos;
+}
+
 bool valid_remote_base64(std::string_view input) {
     if (input.empty()) {
         return true;
@@ -1415,6 +1431,10 @@ bool handle_file_open(int fd, RemoteFileSet &state,
         flags > std::numeric_limits<std::uint32_t>::max()) {
         return send_error(fd, "file.open requires path and integer flags",
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    if (state.files.size() >= max_open_files) {
+        return send_error(fd, "too many open file handles",
+                          LIBLIUI_RESULT_INVALID_STATE);
     }
     libliui_unix_file *raw = nullptr;
     const libliui_result opened = libliui_unix_file_open(
@@ -1608,6 +1628,10 @@ bool handle_directory_open(int fd, RemoteFileSet &state,
         return send_error(fd, "directory.open requires path",
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
+    if (state.directories.size() >= max_remote_open_directories) {
+        return send_error(fd, "too many open directory handles",
+                          LIBLIUI_RESULT_INVALID_STATE);
+    }
     libliui_unix_directory *raw = nullptr;
     const libliui_result opened = libliui_unix_directory_open(
         path.data(), static_cast<std::uint32_t>(path.size()), &raw);
@@ -1676,6 +1700,65 @@ bool handle_directory_close(int fd, RemoteFileSet &state,
     const int error = errno;
     if (code != LIBLIUI_RESULT_OK) {
         return send_file_error(fd, "directory.close failed", code, error);
+    }
+    return send_result(fd, nlohmann::json::object());
+}
+
+// Atomic replacement building block for editors: rename(2) the staged
+// temporary file over the target, optionally chmod'ing it first so the
+// target keeps its mode. Same filesystem only (callers stage a sibling).
+bool handle_file_rename(int fd, const nlohmann::json &request) {
+    std::string from;
+    std::string to;
+    if (!remote_path_field(request, "from", from) ||
+        !remote_path_field(request, "to", to)) {
+        return send_error(fd, "file.rename requires from and to",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::uint64_t mode = 0;
+    if (request.contains("mode")) {
+        if (!remote_u64(request, "mode", mode) || mode > 07777u) {
+            return send_error(fd, "file.rename mode must be 0..07777",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        if (mode != 0 &&
+            ::chmod(from.c_str(), static_cast<mode_t>(mode)) != 0) {
+            const int error = errno;
+            return send_file_error(fd, "file.rename chmod failed",
+                                   LIBLIUI_RESULT_PLATFORM, error);
+        }
+    }
+    if (::rename(from.c_str(), to.c_str()) != 0) {
+        const int error = errno;
+        return send_file_error(fd, "file.rename failed",
+                               LIBLIUI_RESULT_PLATFORM, error);
+    }
+    const std::size_t slash = to.find_last_of('/');
+    const std::string directory =
+        slash == std::string::npos
+            ? std::string(".")
+            : (slash == 0 ? std::string("/") : to.substr(0, slash));
+    const int dir_fd =
+        ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir_fd >= 0) {
+        (void)::fsync(dir_fd);
+        (void)::close(dir_fd);
+    }
+    return send_result(fd, nlohmann::json::object());
+}
+
+// Removes a staged file; ENOENT is treated as success so cleanup after a
+// failed rename is idempotent.
+bool handle_file_remove(int fd, const nlohmann::json &request) {
+    std::string path;
+    if (!remote_path(request, path)) {
+        return send_error(fd, "file.remove requires path",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    if (::unlink(path.c_str()) != 0 && errno != ENOENT) {
+        const int error = errno;
+        return send_file_error(fd, "file.remove failed",
+                               LIBLIUI_RESULT_PLATFORM, error);
     }
     return send_result(fd, nlohmann::json::object());
 }
@@ -1814,7 +1897,8 @@ bool handle_hello(int fd, const nlohmann::json &request) {
              "shell.start", "shell.poll", "shell.input",
              "shell.signal", "shell.stop", "file.open", "file.read",
              "file.write", "file.truncate", "file.stat", "file.sync",
-             "file.close", "file.canonical", "directory.open",
+             "file.close", "file.canonical", "file.rename", "file.remove",
+             "directory.open",
              "directory.next",
              "directory.close"});
     response["result"] = std::move(value);
@@ -1879,6 +1963,12 @@ bool handle_request(int fd, RemoteFileSet &files,
     }
     if (op == "file.canonical") {
         return handle_file_canonical(fd, request);
+    }
+    if (op == "file.rename") {
+        return handle_file_rename(fd, request);
+    }
+    if (op == "file.remove") {
+        return handle_file_remove(fd, request);
     }
     if (op == "directory.open") {
         return handle_directory_open(fd, files, request);
@@ -2031,6 +2121,27 @@ void configure_max_sessions() {
     max_sessions = static_cast<std::size_t>(parsed);
 }
 
+void configure_max_open_files() {
+    const char *value = std::getenv("LIBLIUI_UNIXD_MAX_OPEN_FILES");
+    if (value == nullptr || *value == '\0') {
+        return;
+    }
+    errno = 0;
+    char *end = nullptr;
+    const unsigned long long parsed =
+        std::strtoull(value, &end, 10);
+    if (value[0] == '-' || errno != 0 || end == value ||
+        *end != '\0' || parsed < 1 || parsed > max_open_files_limit) {
+        std::fprintf(
+            stderr,
+            "unixd: ignoring invalid "
+            "LIBLIUI_UNIXD_MAX_OPEN_FILES=%s (expected 1..%zu)\n",
+            value, max_open_files_limit);
+        return;
+    }
+    max_open_files = static_cast<std::size_t>(parsed);
+}
+
 void configure_send_timeout() {
     const char *value = std::getenv("LIBLIUI_UNIXD_SEND_TIMEOUT_MS");
     if (value == nullptr || *value == '\0') {
@@ -2172,6 +2283,7 @@ int main(int argc, char **argv) {
     configure_session_ttl();
     configure_max_clients();
     configure_max_sessions();
+    configure_max_open_files();
     configure_send_timeout();
     install_signal_handlers();
     const int listen_fd = create_listener(socket_path);

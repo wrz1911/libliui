@@ -1035,6 +1035,16 @@
     字段已删除，`input_select_line_at`/Home/End/垂直移动改用
     `position_at`/`caret_rect`；长词按公共 UAX 断行保持单行，输入框用
     `input_scroll_x_` 横向滚动跟随光标。
+- 2026-12-21 第六轮（Agent 可用性）：远端会话（GUI 客户端连
+  `--serve --headless` 或本机守护进程）的权限/模型设置必须经 RPC
+  `settings.set` 落到服务端并写 `session_settings`；`broadcast_state` 带
+  model/reasoning_effort/permission_mode，GUI remote `state` 处理同步本地
+  agent 与 mirror store。`fs_edit` 改为原子替换（`FileProvider::replace`：
+  同目录临时文件+fsync+保留 mode+rename+父目录 fsync）并按 canonical path
+  加 `PathEditLock` 串行化，替换前核 size/mtime_ms 拒绝并发修改；远端经
+  unixd `file.rename`（可选 chmod）/`file.remove`。unixd 新增每连接打开
+  文件上限（默认 256，`LIBLIUI_UNIXD_MAX_OPEN_FILES`，1–4096）与目录
+  上限 64。
 - OCR 缓存预算（B-524）：8 条 + 1 MiB 文本上限，超限淘汰最旧；
   `memory_status.local.cache.l2.ocr` 报告 entries/bytes/limit/capacity/hits/misses。
 - SQLite L3（B-525）：热库 `cache_size=-65536`（64 MiB）、

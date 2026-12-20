@@ -579,6 +579,27 @@
     `full_stdout_bytes:`、`full_stderr_bytes:` 与 `note:`；system prompt 同步；
   - 测试：`jing.agent` 验证 store_artifact 收到完整输出与 artifact_id 引用、
     无钩子时无引用；`jing.sessions`/`jing.memory`/`jing.rpc` 适配拷贝返回；
+- 2026-12-21 Agent 可用性（note 纯服务端 / fs_edit 原子性）：
+  - 远端会话设置回传：RPC 新增 `settings.set`（`permission_mode`/`model`/
+    `reasoning_effort`，运行中拒绝；写入 `session_settings` 后
+    `apply_session_settings()` + `broadcast_state()`）；`broadcast_state`
+    带上 model/reasoning_effort/permission_mode；GUI `select_permission_mode`/
+    `select_model_settings` 在 remote_session 模式改发 `settings.set`，
+    remote `state` 处理把三项同步回本地 agent 与 mirror store。修复 note
+    纯服务端模式下 GUI 选“完全权限”只写 mirror DB（服务端仍
+    workspace_write）导致不断弹审批的问题；`jing.rpc` 覆盖 settings.set
+    生效/拒绝非法值/state 广播/DB 持久化/full_access 不再弹审批；
+  - `FileProvider::replace` 原子替换：本地临时文件+fsync+fchmod(mode)+
+    rename+父目录 fsync；远端（unixd）走临时句柄写+sync+新 op
+    `file.rename`（可选 chmod）/`file.remove`；unixd 另加每连接打开文件
+    上限（默认 256，`LIBLIUI_UNIXD_MAX_OPEN_FILES` 覆盖，1–4096）与目录
+    上限 64；
+  - `fs_edit` 改为 read-modify-write 临界区：按 `canonical_path` 的进程内
+    `PathEditLock` 串行化并发编辑，替换前重开核对 size/mtime_ms，文件在
+    编辑期间被改则拒绝；结果增加 `atomic:true`；`jing.agent` 覆盖模式保留、
+    无临时文件残留、并发修改拒绝、两线程并发编辑不丢更新；
+    `jing.remote_fs_edit` 覆盖经 unixd RemoteFileProvider 的原子编辑；
+    `unixd.protocol` 覆盖 file.rename/file.remove 与打开句柄上限；
 - 模型 fallback：`AgentSettings.fallback_models` +
   `JING_FALLBACK_MODELS`（逗号分隔）；主模型重试耗尽且非“已取消”时按候选
   顺序切换备用模型，切换成功后在当前回合保持活跃，`model_retry` 事件说明

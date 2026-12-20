@@ -1,6 +1,7 @@
 #include "agent.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -8,8 +9,10 @@
 #include <fcntl.h>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -93,6 +96,82 @@ nlohmann::json assistant_tool_response(std::string id, std::string name,
         nlohmann::json::array({nlohmann::json{{"message", message}}});
     return response;
 }
+
+// Wraps a read handle and, once its first read reaches EOF, appends
+// "external" to the file to simulate another writer racing with fs_edit.
+class MutatingReadHandle final : public jing::FileHandle {
+public:
+    MutatingReadHandle(std::unique_ptr<jing::FileHandle> inner,
+                       std::string target)
+        : inner_(std::move(inner)), target_(std::move(target)) {}
+
+    std::expected<jing::FileReadResult, jing::FileError>
+    read(std::uint64_t offset, std::uint32_t capacity) const override {
+        auto result = inner_->read(offset, capacity);
+        if (result && result->eof && !mutated_.exchange(true)) {
+            std::ofstream out(target_, std::ios::app);
+            out << "external";
+        }
+        return result;
+    }
+    std::expected<std::uint32_t, jing::FileError>
+    write(std::uint64_t offset,
+          std::span<const std::uint8_t> bytes) const override {
+        return inner_->write(offset, bytes);
+    }
+    std::expected<void, jing::FileError>
+    truncate(std::uint64_t length) const override {
+        return inner_->truncate(length);
+    }
+    std::expected<jing::FileStat, jing::FileError> stat() const override {
+        return inner_->stat();
+    }
+    std::expected<void, jing::FileError> sync(bool data_only) const override {
+        return inner_->sync(data_only);
+    }
+
+private:
+    std::unique_ptr<jing::FileHandle> inner_;
+    std::string target_;
+    mutable std::atomic<bool> mutated_{false};
+};
+
+class MutatingFileProvider final : public jing::FileProvider {
+public:
+    explicit MutatingFileProvider(std::string target)
+        : target_(std::move(target)) {}
+
+    std::expected<std::unique_ptr<jing::FileHandle>, jing::FileError>
+    open(std::string_view path, jing::FileOpenOptions options) const override {
+        auto inner = local_.open(path, options);
+        if (!inner) {
+            return inner;
+        }
+        if (options.read && !options.write && path == target_) {
+            return std::unique_ptr<jing::FileHandle>(
+                std::make_unique<MutatingReadHandle>(std::move(*inner),
+                                                     target_));
+        }
+        return inner;
+    }
+    std::expected<jing::DirectoryListing, jing::FileError>
+    list(std::string_view path, std::uint32_t limit) const override {
+        return local_.list(path, limit);
+    }
+    std::expected<std::string, jing::FileError>
+    canonical_path(std::string_view path) const override {
+        return local_.canonical_path(path);
+    }
+    std::expected<void, jing::FileError>
+    replace(std::string_view path, std::span<const std::uint8_t> data,
+            std::uint32_t mode) const override {
+        return local_.replace(path, data, mode);
+    }
+
+private:
+    jing::LocalFileProvider local_;
+    std::string target_;
+};
 
 } // namespace
 
@@ -4062,6 +4141,164 @@ int main() {
               "read-only fs_edit turn completes");
         check(ro_edit_calls == 2,
               "read-only fs_edit sequence completed");
+
+        // fs_edit atomic replace: the file mode is preserved, the result
+        // says atomic, and no temporary sibling files are left behind.
+        {
+            std::filesystem::permissions(
+                edit_file,
+                std::filesystem::perms::owner_read |
+                    std::filesystem::perms::owner_write |
+                    std::filesystem::perms::owner_exec,
+                std::filesystem::perm_options::replace);
+            struct stat mode_before {};
+            check(::stat(edit_file.c_str(), &mode_before) == 0,
+                  "stat fs_edit file before atomic edit");
+            int atomic_calls = 0;
+            auto atomic_model = [&](const nlohmann::json &request)
+                -> std::expected<nlohmann::json, std::string> {
+                ++atomic_calls;
+                if (atomic_calls == 1) {
+                    nlohmann::json args{{"path", edit_file.string()},
+                                        {"old_string", "AlphA"},
+                                        {"new_string", "Alpha"}};
+                    return assistant_tool_response("atomic-1", "fs_edit",
+                                                   args);
+                }
+                const std::string observation = tool_content(request);
+                check(observation.find("\"atomic\":true") !=
+                          std::string::npos,
+                      "fs_edit reports atomic replace");
+                check(observation.find("\"replaced\":1") !=
+                          std::string::npos,
+                      "fs_edit atomic replace count");
+                return assistant_text_response("原子替换完成。");
+            };
+            jing::Agent atomic_agent(
+                edit_settings, atomic_model,
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            check(atomic_agent.run_turn("原子编辑"),
+                  "fs_edit atomic turn completes");
+            check(atomic_calls == 2, "fs_edit atomic sequence completed");
+            struct stat mode_after {};
+            check(::stat(edit_file.c_str(), &mode_after) == 0,
+                  "stat fs_edit file after atomic edit");
+            check((mode_after.st_mode & 07777) ==
+                          (mode_before.st_mode & 07777) &&
+                      (mode_after.st_mode & 0111) != 0,
+                  "fs_edit atomic replace preserves the file mode");
+            bool leftover_temp = false;
+            for (const auto &entry :
+                 std::filesystem::directory_iterator(edit_dir)) {
+                if (entry.path().filename().string().find(
+                        ".jing-tmp-") != std::string::npos) {
+                    leftover_temp = true;
+                }
+            }
+            check(!leftover_temp,
+                  "fs_edit atomic replace leaves no temporary files");
+            {
+                std::ifstream in(edit_file);
+                const std::string content(
+                    (std::istreambuf_iterator<char>(in)),
+                    std::istreambuf_iterator<char>());
+                check(content == "Alpha\nBETA\ngAmmA\n",
+                      "fs_edit atomic replace wrote the new content");
+            }
+        }
+
+        // fs_edit refuses to overwrite a file that changed between its read
+        // and the replace.
+        {
+            const std::filesystem::path changed_file =
+                edit_dir / "changed.txt";
+            {
+                std::ofstream out(changed_file);
+                out << "one\ntwo\n";
+            }
+            auto provider = std::make_shared<MutatingFileProvider>(
+                changed_file.string());
+            jing::AgentSettings changed_settings = edit_settings;
+            changed_settings.file_provider = provider;
+            int changed_calls = 0;
+            auto changed_model = [&](const nlohmann::json &request)
+                -> std::expected<nlohmann::json, std::string> {
+                ++changed_calls;
+                if (changed_calls == 1) {
+                    nlohmann::json args{{"path", changed_file.string()},
+                                        {"old_string", "two"},
+                                        {"new_string", "TWO"}};
+                    return assistant_tool_response("changed-1", "fs_edit",
+                                                   args);
+                }
+                check(tool_content(request).find("被其他写入修改") !=
+                          std::string::npos,
+                      "fs_edit detects a concurrent modification");
+                return assistant_text_response("并发修改已拒绝。");
+            };
+            jing::Agent changed_agent(
+                changed_settings, changed_model,
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            check(changed_agent.run_turn("并发修改"),
+                  "fs_edit changed-file turn completes");
+            check(changed_calls == 2,
+                  "fs_edit changed-file sequence completed");
+            std::ifstream in(changed_file);
+            const std::string content((std::istreambuf_iterator<char>(in)),
+                                      std::istreambuf_iterator<char>());
+            check(content == "one\ntwo\nexternal",
+                  "fs_edit kept the concurrent writer's content");
+        }
+
+        // Two Agents editing one file in parallel in this process serialize
+        // on the canonical path; neither edit is lost.
+        {
+            const std::filesystem::path concurrent_file =
+                edit_dir / "concurrent.txt";
+            {
+                std::ofstream out(concurrent_file);
+                out << "left\nright\n";
+            }
+            std::atomic<int> finished{0};
+            auto edit_once = [&](std::string old_text,
+                                 std::string new_text) {
+                int calls = 0;
+                auto model = [&](const nlohmann::json &request)
+                    -> std::expected<nlohmann::json, std::string> {
+                    ++calls;
+                    (void)request;
+                    if (calls == 1) {
+                        nlohmann::json args{
+                            {"path", concurrent_file.string()},
+                            {"old_string", old_text},
+                            {"new_string", new_text}};
+                        return assistant_tool_response("conc", "fs_edit",
+                                                       args);
+                    }
+                    return assistant_text_response("完成");
+                };
+                jing::Agent agent(
+                    edit_settings, model,
+                    [](std::string_view) { return true; },
+                    [](const jing::AgentEvent &) {});
+                (void)agent.run_turn("并发编辑");
+                finished.fetch_add(1);
+            };
+            std::thread first(edit_once, "left", "LEFT");
+            std::thread second(edit_once, "right", "RIGHT");
+            first.join();
+            second.join();
+            check(finished.load() == 2,
+                  "concurrent fs_edit agents both finished");
+            std::ifstream in(concurrent_file);
+            const std::string content((std::istreambuf_iterator<char>(in)),
+                                      std::istreambuf_iterator<char>());
+            check(content == "LEFT\nRIGHT\n",
+                  "concurrent fs_edit serialized on the path and kept both edits");
+        }
+
         std::filesystem::remove_all(edit_dir, edit_error);
     }
 

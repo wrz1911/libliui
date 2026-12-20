@@ -61,6 +61,8 @@ unit 文件见
 {"op":"file.sync","handle":1,"data_only":true}
 {"op":"file.close","handle":1}
 {"op":"file.canonical","path":"/home/user/../user/project.txt"}
+{"op":"file.rename","from":"/home/user/project.txt.jing-tmp-1-0","to":"/home/user/project.txt","mode":420}
+{"op":"file.remove","path":"/home/user/project.txt.jing-tmp-1-0"}
 {"op":"directory.open","path":"/home/user"}
 {"op":"directory.next","handle":2}
 {"op":"directory.close","handle":2}
@@ -143,6 +145,12 @@ session 不受此 TTL 影响。
 超限的 `shell.start` 返回 `too many unixd sessions`。创建 session 的连接断开
 时，其 session 被停止并从表移除，槽位随之释放。
 
+单连接同时打开的文件句柄默认最多 256 个；`LIBLIUI_UNIXD_MAX_OPEN_FILES`
+可覆盖（1–4096）。超限的 `file.open` 返回 `too many open file handles`
+（`INVALID_STATE`）；`file.close` 或连接断开后槽位立即释放。目录句柄每
+连接上限 64 个（`too many open directory handles`），避免单个客户端耗尽
+unixd 的 fd。
+
 客户端连接有可选的读/写超时与重连：
 
 ```c
@@ -170,6 +178,10 @@ WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`
 按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64
 数据并返回 `written`。单次读写的载荷上限为 8 MiB，超过上限返回
 `INVALID_ARGUMENT`。`file.stat` 返回 kind/mode/uid/gid/size/mtime_ms。
+`file.rename` 接收 `from`、`to` 和可选 `mode`（0–07777）：给了 `mode` 先
+`chmod(from, mode)`，再 `rename(2)` 覆盖目标并对目标父目录 `fsync`，供
+`FileProvider::replace` 做原子替换（临时文件写在目标同目录，因此仍在同一
+文件系统）；`file.remove` 删除路径，`ENOENT` 视为成功（清理临时文件幂等）。
 目录使用 `directory.open`/`directory.next`/`directory.close`，`next` 返回
 base64 名称和 kind，`done: true` 表示结束。文件与目录句柄都按连接隔离；
 连接关闭时服务端释放该连接的全部句柄。文件/目录操作的系统错误响应还会
