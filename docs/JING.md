@@ -1646,9 +1646,13 @@ host.select {name}                     # 立即切换（"local" 切回本机）
 shell/`fs_*` 工具都在那台机器上），本机窗口是它的客户端：
 
 - 启动：`libliui_jing --remote-session HOST` 执行
-  `ssh -T HOST libliui_jing --mode rpc`（`JING_REMOTE_SSH`/`JING_REMOTE_COMMAND`
-  可替换 ssh 程序/远端命令，用于测试或非标准环境）；设置面板“主机”页点击
-  主机就是启动这个窗口；
+  `ssh -T HOST libliui_jing --mode rpc --serve`（`JING_REMOTE_SSH`/
+  `JING_REMOTE_COMMAND` 可替换 ssh 程序/远端命令，用于测试或非标准环境）；
+  设置面板“主机”页点击主机就是启动这个窗口；
+- `--serve` 表示这个 RPC 进程是远程会话 server：它不占本地窗口的
+  `jing.lock` 而用自己的 `jing-host-rpc-server.lock`，因此可以和目标主机上
+  正在运行的景窗口共享同一状态目录与会话（同一套 sessions）；没有 `--serve`
+  的 `--mode rpc` 仍按单实例规则占 `jing.lock`；
 - 客户端把服务器的 `session.list` 与会话条目镜像到本地
   `<state>/remote/<host>/jing.sqlite3`，现有窗口 UI 直接显示；本地自己的
   `sessions` 不包含远端会话；

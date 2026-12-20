@@ -764,9 +764,13 @@
     `session.new`，远端 `event`/`approval_request` 在 `drain_events` 转成
     QueuedEvent 复用现有事件处理；窗口标题 `景 · HOST · 实现愿望的窗口`，
     `jing.window` description “实现愿望的窗口 · 远程会话 HOST”。RPC 新增
-    `session.entries`。`jing.remote_session` + `jing.host_windows` 覆盖；
+    `session.entries`。`--serve`（RPC 会话 server 专用）用
+    `jing-host-rpc-server.lock` 而非 `jing.lock`，可与目标主机上的景窗口共用
+    状态目录/会话。`jing.remote_session` + `jing.host_windows` 覆盖；
     `--unix-host` 工具转发与每主机实例锁 `instance_lock_path` 仍保留，
-    `remote_host_default` 只影响 RPC。
+    `remote_host_default` 只影响 RPC。2026-12-20 真实 note 验证：note 上跑着
+    本地景（会话 hi~）时本机 `--remote-session note` 打开“远程会话 note”窗口，
+    镜像出 note 的会话列表与 3 条消息，hosts.current 为“note · 远程会话”。
     备份/工作区目录使用 kdialog（或 zenity）原生目录选择器；
     工作区切换会 chdir、更新 Agent 的 workspace_root，并在 backup_source
     仍指向旧工作区时同步更新；Git 备份目录存 `app_settings.git_backup_path`，
