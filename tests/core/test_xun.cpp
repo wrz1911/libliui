@@ -138,9 +138,10 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 6 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 19 &&
-                   listed.features.size() == 19 &&
+                   listed.features.size() == 20 &&
                    listed.states.size() == 8 &&
-                   listed.limitations.size() == 7 &&
+                   listed.alignments.size() == 3 &&
+                   listed.limitations.size() == 6 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -522,6 +523,31 @@ int main() {
         !check(overlay_plan->root.children[0].clip &&
                    near(overlay_plan->root.children[0].style.radius, 6.0f),
                "overlay keeps clip and radius")) {
+        return 1;
+    }
+
+    Scene alignment_scene;
+    alignment_scene.root.id = "align-root";
+    alignment_scene.root.kind = Kind::overlay;
+    alignment_scene.root.layout.width = SizeSpec::fill();
+    alignment_scene.root.layout.height = SizeSpec::fill();
+    alignment_scene.root.layout.align_x = Align::center;
+    alignment_scene.root.layout.align_y = Align::end;
+    Node badge;
+    badge.id = "badge";
+    badge.kind = Kind::text;
+    badge.role = Role::caption;
+    badge.layout.width = SizeSpec::fixed(Length::px(80.0f));
+    badge.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    badge.text = "badge";
+    alignment_scene.root.children.push_back(badge);
+    const auto alignment_plan = engine->solve(
+        *theme, alignment_scene, Viewport{200.0f, 100.0f});
+    if (!check(alignment_plan.has_value() &&
+                   alignment_plan->root.children.size() == 1 &&
+                   near(alignment_plan->root.children[0].box.x, 60.0f) &&
+                   near(alignment_plan->root.children[0].box.y, 60.0f),
+               "overlay alignment centers/sends children within content")) {
         return 1;
     }
 

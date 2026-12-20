@@ -72,7 +72,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
   `opacity`、`radius`；颜色/文本 role 使用公开枚举名。
 - `StateStyle`：`hover/pressed/focused/selected/disabled/loading/invalid`
   到 `Style` 的映射。
-- `Layout`：`width`、`height`、`padding`、`gap`、`columns`、`clip`。
+- `Layout`：`width`、`height`、`padding`、`gap`、`columns`、`clip`、
+  `align_x`、`align_y`。
 
 ## 输出
 

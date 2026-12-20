@@ -4757,3 +4757,16 @@ ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
 - `core.xun` 覆盖 overlay 的 clip/radius；`core.xun_draw` 在 root clip 下
   仍生成 prims；`core.xun_json` 覆盖 radius/clip round-trip；
 - catalog feature 19、limitations 7；文本 ellipsis 仍缺。
+
+
+## 230. 巽为风 overlay 对齐（B-664，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Layout::align_x/align_y` 支持 start/center/end，目前仅 overlay 使用；
+- `core.xun` 验证 200x100 内容区内 80x40 子节点 center/end → x=60/y=60；
+- `core.xun_json` 验证 `align_x` round-trip；
+- catalog feature 20、limitations 6；移除 `no_overlay_alignment`。

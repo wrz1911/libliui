@@ -709,7 +709,8 @@ xun.catalog
   Fixed/Fill 尺寸，`draw_plan(canvas, plan, leaf_draw)` 把实际绘制委托给
   调用方回调，未提供回调时返回 `UNSUPPORTED`，不静默丢弃；
 - `Kind::overlay`：所有子节点共享同一内容区并从内容原点开始叠放；尺寸由
-  子节点最大值（Hug）或自身 Fixed/Fill 决定；当前没有 per-child 对齐/偏移；
+  子节点最大值（Hug）或自身 Fixed/Fill 决定；`align_x`/`align_y` 支持
+  start/center/end；
 - `Kind::grid`：按固定 `Layout::columns` 和 `gap` 行主序排列；宽度为
   Fixed/Fill 时等分单元格，宽度 Hug 时按列内子节点最大宽度；子节点宽度
   Fill 可占满单元格；子节点高度 Fill 暂不支持（`fill_not_supported`），
@@ -730,7 +731,7 @@ xun.catalog
 - `core.xun` headless 测试。
 
 **尚未实现**：应用自定义 role 注册、文本 ellipsis、
-scroll/image 节点、overlay 对齐、grid 高度 Fill/行拉伸、增量布局。
+scroll/image 节点、grid 高度 Fill/行拉伸、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 
 ## 16. 来源

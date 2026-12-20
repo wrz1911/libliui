@@ -88,6 +88,15 @@ inline std::string_view size_mode_name(SizeMode mode) noexcept {
     return "unknown";
 }
 
+inline std::string_view align_name(Align align) noexcept {
+    for (const AlignInfo &info : align_infos) {
+        if (info.align == align) {
+            return info.name;
+        }
+    }
+    return "start";
+}
+
 inline std::string_view state_name(State state) noexcept {
     for (const StateInfo &info : state_infos) {
         if (info.state == state) {
@@ -226,6 +235,16 @@ inline bool state_from_name(std::string_view name, State &out) noexcept {
     for (const StateInfo &info : state_infos) {
         if (info.name == name) {
             out = info.state;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool align_from_name(std::string_view name, Align &out) noexcept {
+    for (const AlignInfo &info : align_infos) {
+        if (info.name == name) {
+            out = info.align;
             return true;
         }
     }
@@ -1086,8 +1105,9 @@ inline bool parse_layout(const Value &value, std::string_view path,
     }
     if (!reject_unknown(
             *object,
-            {"width", "height", "padding", "gap", "columns", "clip"}, path,
-            error)) {
+            {"width", "height", "padding", "gap", "columns", "clip",
+             "align_x", "align_y"},
+            path, error)) {
         return false;
     }
     if (const Value *width = member(*object, "width")) {
@@ -1132,6 +1152,25 @@ inline bool parse_layout(const Value &value, std::string_view path,
         if (!as_bool(*clip, field_path(path, "clip"), out.clip, error)) {
             return false;
         }
+    }
+    auto read_align = [&](std::string_view key, Align &target) -> bool {
+        const Value *field = member(*object, key);
+        if (field == nullptr) {
+            return true;
+        }
+        std::string name;
+        if (!as_string(*field, field_path(path, key), name, error)) {
+            return false;
+        }
+        if (!align_from_name(name, target)) {
+            return fail(error, field_path(path, key),
+                        "unknown alignment");
+        }
+        return true;
+    };
+    if (!read_align("align_x", out.align_x) ||
+        !read_align("align_y", out.align_y)) {
+        return false;
     }
     return true;
 }
@@ -1374,7 +1413,9 @@ inline Value layout_value(const Layout &layout) {
                         {"padding", padding_value(layout.padding)},
                         {"gap", length_value(layout.gap)},
                         {"columns", Value(static_cast<double>(layout.columns))},
-                        {"clip", Value(layout.clip)}});
+                        {"clip", Value(layout.clip)},
+                        {"align_x", Value(align_name(layout.align_x))},
+                        {"align_y", Value(align_name(layout.align_y))}});
 }
 
 inline Value node_value(const Node &node) {
@@ -1564,6 +1605,7 @@ inline Value catalog_value(const Catalog &catalog) {
          {"kinds", names(catalog.kinds)},
          {"roles", names(catalog.roles)},
          {"size_modes", names(catalog.size_modes)},
+         {"alignments", names(catalog.alignments)},
          {"states", names(catalog.states)},
          {"diagnostics", Value(std::move(diagnostics))},
          {"features", Value(std::move(features))},

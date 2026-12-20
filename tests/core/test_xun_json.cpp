@@ -42,7 +42,8 @@ int main() {
                 "layout": {
                     "width": {"mode": "fill"},
                     "height": {"mode": "hug"},
-                    "clip": true
+                    "clip": true,
+                    "align_x": "center"
                 },
                 "style": {"radius": 4}
             }]
@@ -56,6 +57,8 @@ int main() {
                    parsed_json->root.children[0].state == State::hover &&
                    parsed_json->root.children[0].state_style.hover.has_value() &&
                    parsed_json->root.children[0].layout.clip &&
+                   parsed_json->root.children[0].layout.align_x ==
+                       Align::center &&
                    parsed_json->root.children[0].style.radius.has_value() &&
                    parsed_json->root.layout.padding.left.token ==
                        SpaceToken::lg,

@@ -396,6 +396,10 @@
   draw_plan 用公开 push_clip/pop_clip 裁剪内容区；JSON 同步 radius/clip；
   `core.xun(_draw|_json)` 覆盖。catalog feature 增 `clip_and_radius`、
   limitation 改为 `no_ellipsis`。
+- 巽为风 overlay 对齐（B-664）：`Layout::align_x/align_y`（start/center/end）
+  仅对 overlay 生效；catalog 增 `alignments`；JSON 同步；`core.xun` 覆盖
+  root overlay 中 80x40 子节点在 200x100 内容区 x=60/y=60；limitation 移除
+  `no_overlay_alignment`，feature 增 `overlay_alignment`。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

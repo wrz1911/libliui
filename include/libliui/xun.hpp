@@ -121,6 +121,12 @@ enum class SizeMode : std::uint8_t {
     fill,
 };
 
+enum class Align : std::uint8_t {
+    start,
+    center,
+    end,
+};
+
 struct SizeSpec {
     SizeMode mode = SizeMode::hug;
     Length value;
@@ -149,6 +155,8 @@ struct Layout {
     Length gap;
     std::size_t columns = 1;
     bool clip = false;
+    Align align_x = Align::start;
+    Align align_y = Align::start;
 };
 
 enum class Kind : std::uint8_t {
@@ -382,6 +390,11 @@ struct SizeModeInfo {
     std::string_view name;
 };
 
+struct AlignInfo {
+    Align align;
+    std::string_view name;
+};
+
 struct StateInfo {
     State state;
     std::string_view name;
@@ -399,6 +412,7 @@ struct Catalog {
     std::span<const KindInfo> kinds;
     std::span<const RoleInfo> roles;
     std::span<const SizeModeInfo> size_modes;
+    std::span<const AlignInfo> alignments;
     std::span<const StateInfo> states;
     std::span<const DiagnosticInfo> diagnostics;
     std::span<const std::string_view> features;
@@ -565,6 +579,12 @@ inline constexpr std::array<StateInfo, 8> state_infos{{
     {State::invalid, "invalid"},
 }};
 
+inline constexpr std::array<AlignInfo, 3> align_infos{{
+    {Align::start, "start"},
+    {Align::center, "center"},
+    {Align::end, "end"},
+}};
+
 inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
@@ -598,7 +618,7 @@ inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
      Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 19> feature_infos{{
+inline constexpr std::array<std::string_view, 20> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -618,15 +638,15 @@ inline constexpr std::array<std::string_view, 19> feature_infos{{
     "json_tool_dispatcher",
     "measure_hit_tools",
     "clip_and_radius",
+    "overlay_alignment",
 }};
 
-inline constexpr std::array<std::string_view, 7> limitation_infos{{
+inline constexpr std::array<std::string_view, 6> limitation_infos{{
     "no_role_registry",
     "no_scroll_image",
     "no_ellipsis",
     "no_incremental_layout",
     "no_custom_leaf_registry",
-    "no_overlay_alignment",
     "no_grid_fill_height",
 }};
 
@@ -637,6 +657,7 @@ inline constexpr std::array<std::string_view, 7> limitation_infos{{
         .kinds = kind_infos,
         .roles = role_infos,
         .size_modes = size_mode_infos,
+        .alignments = align_infos,
         .states = state_infos,
         .diagnostics = diagnostic_infos,
         .features = feature_infos,
@@ -1527,6 +1548,19 @@ inline Measure measure_node(const Node &node, const Env &env,
                              diagnostics);
 }
 
+inline float align_offset(Align align, float available,
+                          float child) noexcept {
+    switch (align) {
+        case Align::start:
+            return 0.0f;
+        case Align::center:
+            return (available - child) * 0.5f;
+        case Align::end:
+            return available - child;
+    }
+    return 0.0f;
+}
+
 inline void place_node(const Node &node, const Measure &measured, Box box,
                        SolvedNode &out) {
     out.id = node.id;
@@ -1558,8 +1592,16 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
                             child.height};
             cursor_x += child.width + measured.gap;
         } else if (node.kind == Kind::overlay) {
-            child_box = Box{out.content.x, out.content.y, child.width,
-                            child.height};
+            child_box = Box{
+                out.content.x +
+                    align_offset(node.layout.align_x, out.content.width,
+                                 child.width),
+                out.content.y +
+                    align_offset(node.layout.align_y, out.content.height,
+                                 child.height),
+                child.width,
+                child.height,
+            };
         } else if (node.kind == Kind::grid) {
             const std::size_t columns =
                 std::max<std::size_t>(1, node.layout.columns);
