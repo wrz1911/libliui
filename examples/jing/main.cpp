@@ -12155,7 +12155,8 @@ private:
             event.call_id, event.title,
             operation_command_from_arguments(event.text), event.text,
             workspace, cwd_error ? std::string{} : cwd.string(),
-            entry_seq);
+            entry_seq,
+            agent ? agent->exec_host() : jing::ExecHostInfo{});
     }
 
     void record_operation_end(const jing::AgentEvent &event,
@@ -16901,7 +16902,228 @@ std::string rpc_event_name(jing::AgentEventKind kind) {
     return "unknown";
 }
 
-int run_rpc_mode(jing::AgentSettings settings) {
+// Remote ShellRunner: runs shell/shell_tty on a libliui-unixd behind
+// --unix-socket using the daemon's persistent session protocol
+// (shell.start/poll/input/signal/stop). Shared by the window app and
+// --mode rpc so both route the same tools to the same host.
+jing::ShellRunner make_remote_shell_runner(std::string unix_socket) {
+    return [unix_socket = std::move(unix_socket)](
+               const jing::ShellRequest &request,
+               jing::ShellStream stream,
+               jing::ShellContinue continue_run,
+               jing::ShellControl &control)
+        -> std::expected<libliui::native::RunResult, std::string> {
+
+        auto client =
+            libliui::native::ServiceClient::connect(unix_socket);
+        if (!client) {
+            return std::unexpected(
+                "unixd connect failed: " +
+                std::string(client.error().message));
+        }
+        nlohmann::json start;
+        start["op"] = "shell.start";
+        start["command"] = request.command;
+        start["timeout_ms"] = request.timeout_ms;
+        start["stdin"] = request.stdin;
+        start["tty"] = request.tty;
+        start["rows"] = request.rows;
+        start["cols"] = request.cols;
+        const auto started = client->request_json(start.dump());
+        if (!started) {
+            return std::unexpected(
+                "unixd shell.start failed: " +
+                std::string(started.error().message));
+        }
+        std::string job_id;
+        try {
+            job_id = nlohmann::json::parse(*started)
+                         .value("job_id", "");
+        } catch (...) {
+        }
+        if (job_id.empty()) {
+            return std::unexpected("unixd shell.start returned no job id");
+        }
+        control.input =
+            [unix_socket, job_id](
+                std::string_view data,
+                bool eof) -> std::expected<void, std::string> {
+            auto control_client =
+                libliui::native::ServiceClient::connect(unix_socket);
+            if (!control_client) {
+                return std::unexpected(
+                    std::string(control_client.error().message));
+            }
+            nlohmann::json input;
+            input["op"] = "shell.input";
+            input["job_id"] = job_id;
+            input["data_base64"] = base64_encode_main(data);
+            input["eof"] = eof;
+            const auto response =
+                control_client->request_json(input.dump());
+            if (!response) {
+                return std::unexpected(
+                    std::string(response.error().message));
+            }
+            return {};
+        };
+        control.signal =
+            [unix_socket, job_id](
+                std::string_view signal) -> std::expected<void, std::string> {
+            auto control_client =
+                libliui::native::ServiceClient::connect(unix_socket);
+            if (!control_client) {
+                return std::unexpected(
+                    std::string(control_client.error().message));
+            }
+            nlohmann::json request_json;
+            request_json["op"] = "shell.signal";
+            request_json["job_id"] = job_id;
+            request_json["signal"] = std::string(signal);
+            const auto response =
+                control_client->request_json(request_json.dump());
+            if (!response) {
+                return std::unexpected(
+                    std::string(response.error().message));
+            }
+            return {};
+        };
+        bool stop_sent = false;
+        bool pid_reported = false;
+        for (;;) {
+            if (!continue_run() && !stop_sent) {
+                nlohmann::json stop;
+                stop["op"] = "shell.stop";
+                stop["job_id"] = job_id;
+                (void)client->request_json(stop.dump());
+                stop_sent = true;
+            }
+            nlohmann::json poll;
+            poll["op"] = "shell.poll";
+            poll["job_id"] = job_id;
+            poll["wait_ms"] = 100;
+            poll["max_events"] = 100;
+            const auto polled = client->request_json(poll.dump());
+            if (!polled) {
+                return std::unexpected(
+                    "unixd shell.poll failed: " +
+                    std::string(polled.error().message));
+            }
+            nlohmann::json response;
+            try {
+                response = nlohmann::json::parse(*polled);
+            } catch (...) {
+                return std::unexpected("unixd shell.poll returned invalid JSON");
+            }
+            // shell.poll reports the remote process-group pid; hand it
+            // back to the Agent job so shell_jobs and the operation ledger
+            // record the pid of the host that actually ran the command.
+            if (!pid_reported && response.contains("pid") &&
+                response["pid"].is_number_integer()) {
+                const auto remote_pid =
+                    response["pid"].get<std::int64_t>();
+                if (remote_pid > 0) {
+                    pid_reported = true;
+                    if (control.started) {
+                        control.started(
+                            static_cast<std::int32_t>(remote_pid));
+                    }
+                }
+            }
+            for (const auto &event :
+                 response.value("events",
+                                nlohmann::json::array())) {
+                if (!event.is_object() ||
+                    event.value("event", "") != "shell.output") {
+                    continue;
+                }
+                const auto data = base64_decode_main(
+                    event.value("data_base64", ""));
+                if (!data) {
+                    return std::unexpected(
+                        "unixd shell.output has invalid base64");
+                }
+                if (!data->empty() &&
+                    !stream(event.value("stream", "stdout") == "stderr",
+                            *data)) {
+                    if (!stop_sent) {
+                        nlohmann::json stop;
+                        stop["op"] = "shell.stop";
+                        stop["job_id"] = job_id;
+                        (void)client->request_json(stop.dump());
+                        stop_sent = true;
+                    }
+                }
+            }
+            if (response.contains("error") &&
+                response["error"].is_string() &&
+                !response["error"].get<std::string>().empty()) {
+                return std::unexpected(
+                    "unixd shell.poll error: " +
+                    response["error"].get<std::string>());
+            }
+            if (!response.value("finished", false)) {
+                continue;
+            }
+            if (!response.contains("result") ||
+                !response["result"].is_object()) {
+                return std::unexpected(
+                    "unixd shell.poll finished without a result");
+            }
+            libliui::native::RunResult result;
+            const auto final =
+                response["result"];
+            result.exit_code = final.value("exit_code", -1);
+            result.term_signal = final.value("term_signal", 0);
+            result.timed_out = final.value("timed_out", false);
+            result.truncated = final.value("truncated", false);
+            const auto stdout = base64_decode_main(
+                final.value("stdout_base64", ""));
+            const auto stderr = base64_decode_main(
+                final.value("stderr_base64", ""));
+            if (!stdout || !stderr) {
+                return std::unexpected(
+                    "unixd shell result has invalid base64");
+            }
+            result.stdout_text = *stdout;
+            result.stderr_text = *stderr;
+            return result;
+        }
+    };
+}
+
+// Identity of the host executing shell/fs: this machine by default, or the
+// unixd behind --unix-socket (its hello carries host_id/hostname/boot_id).
+jing::ExecHostInfo resolve_exec_host(
+    const std::optional<libliui::native::ServiceClient> &unix_client) {
+    jing::ExecHostInfo host;
+    host.kind = "local";
+    host.id = jing::local_machine_id();
+    host.hostname = jing::local_hostname();
+    host.boot_id = jing::local_boot_id();
+    if (!unix_client) {
+        return host;
+    }
+    host.kind = "remote";
+    nlohmann::json hello;
+    hello["op"] = "hello";
+    hello["protocol"] = "libliui-unix/0.1";
+    const auto response = unix_client->request_json(hello.dump());
+    if (!response) {
+        return host;
+    }
+    try {
+        const nlohmann::json parsed = nlohmann::json::parse(*response);
+        host.id = parsed.value("host_id", std::string());
+        host.hostname = parsed.value("hostname", std::string());
+        host.boot_id = parsed.value("boot_id", std::string());
+    } catch (...) {
+    }
+    return host;
+}
+
+int run_rpc_mode(jing::AgentSettings settings,
+                 jing::ShellRunner shell_runner) {
     auto opened = jing::SessionStore::open(session_root());
     if (!opened) {
         std::fprintf(stderr, "session store failed: %s\n",
@@ -17229,7 +17451,8 @@ int run_rpc_mode(jing::AgentSettings settings) {
                             value.text,
                             settings.workspace_root.string(),
                             cwd_error ? std::string{} : cwd.string(),
-                            store.newest_entry_id());
+                            store.newest_entry_id(),
+                            settings.exec_host);
                     }
                     break;
                 case jing::AgentEventKind::tool_result:
@@ -17346,7 +17569,7 @@ int run_rpc_mode(jing::AgentSettings settings) {
             permission.value_or(base_permission);
     }
     agent = std::make_unique<jing::Agent>(
-        settings, model, approval, event);
+        settings, model, approval, event, shell_runner);
     (void)agent->set_history(store.agent_history());
     auto apply_session_settings = [&]() {
         std::string model_name = store.model_setting();
@@ -17825,7 +18048,7 @@ int main(int argc, char **argv) {
         unix_client.emplace(std::move(*connected));
     }
     std::string environment;
-    if (unix_client && mode != "rpc") {
+    if (unix_client) {
         auto remote_environment = unix_client->environment();
         if (!remote_environment) {
             std::fprintf(stderr, "unixd environment failed: %.*s\n",
@@ -17976,8 +18199,14 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Execution-host attribution: who runs shell/fs for this process.
+    settings.exec_host = resolve_exec_host(unix_client);
     if (mode == "rpc") {
-        return run_rpc_mode(settings);
+        jing::ShellRunner rpc_shell;
+        if (!unix_socket.empty()) {
+            rpc_shell = make_remote_shell_runner(unix_socket);
+        }
+        return run_rpc_mode(settings, std::move(rpc_shell));
     }
 
     auto application =
@@ -18330,175 +18559,9 @@ int main(int argc, char **argv) {
                                          : " · API key"));
     jing::ShellRunner shell_runner;
     if (!unix_socket.empty()) {
-        shell_runner =
-            [unix_socket](
-                const jing::ShellRequest &request,
-                jing::ShellStream stream,
-                jing::ShellContinue continue_run,
-                jing::ShellControl &control)
-            -> std::expected<libliui::native::RunResult,
-                             std::string> {
-            auto client =
-                libliui::native::ServiceClient::connect(unix_socket);
-            if (!client) {
-                return std::unexpected(
-                    "unixd connect failed: " +
-                    std::string(client.error().message));
-            }
-            nlohmann::json start;
-            start["op"] = "shell.start";
-            start["command"] = request.command;
-            start["timeout_ms"] = request.timeout_ms;
-            start["stdin"] = request.stdin;
-            start["tty"] = request.tty;
-            start["rows"] = request.rows;
-            start["cols"] = request.cols;
-            const auto started = client->request_json(start.dump());
-            if (!started) {
-                return std::unexpected(
-                    "unixd shell.start failed: " +
-                    std::string(started.error().message));
-            }
-            std::string job_id;
-            try {
-                job_id = nlohmann::json::parse(*started)
-                             .value("job_id", "");
-            } catch (...) {
-            }
-            if (job_id.empty()) {
-                return std::unexpected("unixd shell.start returned no job id");
-            }
-            control.input =
-                [unix_socket, job_id](
-                    std::string_view data,
-                    bool eof) -> std::expected<void, std::string> {
-                auto control_client =
-                    libliui::native::ServiceClient::connect(unix_socket);
-                if (!control_client) {
-                    return std::unexpected(
-                        std::string(control_client.error().message));
-                }
-                nlohmann::json input;
-                input["op"] = "shell.input";
-                input["job_id"] = job_id;
-                input["data_base64"] = base64_encode_main(data);
-                input["eof"] = eof;
-                const auto response =
-                    control_client->request_json(input.dump());
-                if (!response) {
-                    return std::unexpected(
-                        std::string(response.error().message));
-                }
-                return {};
-            };
-            control.signal =
-                [unix_socket, job_id](
-                    std::string_view signal) -> std::expected<void, std::string> {
-                auto control_client =
-                    libliui::native::ServiceClient::connect(unix_socket);
-                if (!control_client) {
-                    return std::unexpected(
-                        std::string(control_client.error().message));
-                }
-                nlohmann::json request_json;
-                request_json["op"] = "shell.signal";
-                request_json["job_id"] = job_id;
-                request_json["signal"] = std::string(signal);
-                const auto response =
-                    control_client->request_json(request_json.dump());
-                if (!response) {
-                    return std::unexpected(
-                        std::string(response.error().message));
-                }
-                return {};
-            };
-            bool stop_sent = false;
-            for (;;) {
-                if (!continue_run() && !stop_sent) {
-                    nlohmann::json stop;
-                    stop["op"] = "shell.stop";
-                    stop["job_id"] = job_id;
-                    (void)client->request_json(stop.dump());
-                    stop_sent = true;
-                }
-                nlohmann::json poll;
-                poll["op"] = "shell.poll";
-                poll["job_id"] = job_id;
-                poll["wait_ms"] = 100;
-                poll["max_events"] = 100;
-                const auto polled = client->request_json(poll.dump());
-                if (!polled) {
-                    return std::unexpected(
-                        "unixd shell.poll failed: " +
-                        std::string(polled.error().message));
-                }
-                nlohmann::json response;
-                try {
-                    response = nlohmann::json::parse(*polled);
-                } catch (...) {
-                    return std::unexpected("unixd shell.poll returned invalid JSON");
-                }
-                for (const auto &event :
-                     response.value("events",
-                                    nlohmann::json::array())) {
-                    if (!event.is_object() ||
-                        event.value("event", "") != "shell.output") {
-                        continue;
-                    }
-                    const auto data = base64_decode_main(
-                        event.value("data_base64", ""));
-                    if (!data) {
-                        return std::unexpected(
-                            "unixd shell.output has invalid base64");
-                    }
-                    if (!data->empty() &&
-                        !stream(event.value("stream", "stdout") == "stderr",
-                                *data)) {
-                        if (!stop_sent) {
-                            nlohmann::json stop;
-                            stop["op"] = "shell.stop";
-                            stop["job_id"] = job_id;
-                            (void)client->request_json(stop.dump());
-                            stop_sent = true;
-                        }
-                    }
-                }
-                if (response.contains("error") &&
-                    response["error"].is_string() &&
-                    !response["error"].get<std::string>().empty()) {
-                    return std::unexpected(
-                        "unixd shell.poll error: " +
-                        response["error"].get<std::string>());
-                }
-                if (!response.value("finished", false)) {
-                    continue;
-                }
-                if (!response.contains("result") ||
-                    !response["result"].is_object()) {
-                    return std::unexpected(
-                        "unixd shell.poll finished without a result");
-                }
-                libliui::native::RunResult result;
-                const auto final =
-                    response["result"];
-                result.exit_code = final.value("exit_code", -1);
-                result.term_signal = final.value("term_signal", 0);
-                result.timed_out = final.value("timed_out", false);
-                result.truncated = final.value("truncated", false);
-                const auto stdout = base64_decode_main(
-                    final.value("stdout_base64", ""));
-                const auto stderr = base64_decode_main(
-                    final.value("stderr_base64", ""));
-                if (!stdout || !stderr) {
-                    return std::unexpected(
-                        "unixd shell result has invalid base64");
-                }
-                result.stdout_text = *stdout;
-                result.stderr_text = *stderr;
-                return result;
-            }
-        };
+        shell_runner = make_remote_shell_runner(unix_socket);
     }
+
     app.configure_agent_factory(
         [settings, &app, account = app.account,
          shell_runner = std::move(shell_runner)](

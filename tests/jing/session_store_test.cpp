@@ -796,10 +796,16 @@ int main() {
                                jing::Entry::Kind::user, "small",
                                small),
                   "append small cold archive entry");
+            jing::ExecHostInfo cold_host;
+            cold_host.kind = "remote";
+            cold_host.id = "coldhostid";
+            cold_host.hostname = "cold-host";
+            cold_host.boot_id = "coldbootid";
             check(store.begin_operation(
                       "call-cold", "shell", "printf cold-archive",
                       R"({"command":"printf cold-archive"})",
-                      "/home/test/cold", "/home/test/cold", 9),
+                      "/home/test/cold", "/home/test/cold", 9,
+                      cold_host),
                   "begin cold archive operation");
             check(store.finish_operation("call-cold", 11, 4321),
                   "finish cold archive operation");
@@ -862,6 +868,12 @@ int main() {
             check(operations.size() == 1 &&
                       operations[0].call_id == "call-cold",
                   "operation search includes archived operations");
+            check(!operations.empty() &&
+                      operations[0].exec_host_kind == "remote" &&
+                      operations[0].exec_host_id == "coldhostid" &&
+                      operations[0].exec_hostname == "cold-host" &&
+                      operations[0].exec_boot_id == "coldbootid",
+                  "archived operations keep execution host attribution");
             if (!operations.empty()) {
                 const auto operation =
                     store.operation_by_id(operations[0].id);
@@ -878,6 +890,14 @@ int main() {
             check(store.current_id() == archive_session &&
                       store.storage_stats().archived_sessions == 0,
                   "thaw restores session rows to hot storage");
+            {
+                const auto thawed = store.latest_operation(archive_session);
+                check(thawed && thawed->call_id == "call-cold" &&
+                          thawed->exec_host_kind == "remote" &&
+                          thawed->exec_host_id == "coldhostid" &&
+                          thawed->exec_boot_id == "coldbootid",
+                      "thaw preserves execution host attribution");
+            }
             check(store.agent_history().size() == 1 &&
                       store.user_checkpoint(2).has_value(),
                   "thaw restores session state and checkpoints");
@@ -1582,6 +1602,146 @@ int main() {
             const auto inverted = store->search("", std::nullopt, 20,
                                                 base + 5000, base + 1000);
             check(inverted.empty(), "inverted window returns nothing");
+        }
+        std::filesystem::remove_all(dir, error);
+    }
+
+    {
+        // Execution-host attribution: default (local) operations record the
+        // local machine-id/boot id; an explicit remote ExecHostInfo is
+        // stored verbatim. A pre-attribution database gains the columns via
+        // ALTER and old rows read back as "unknown".
+        const std::filesystem::path dir = root / "exec-host";
+        std::filesystem::remove_all(dir, error);
+        std::filesystem::create_directories(dir, error);
+        auto store = jing::SessionStore::open(dir.string());
+        check(store.has_value(), "open exec-host store");
+        if (store) {
+            check(store->create_new(), "create exec-host session");
+            check(store->append(jing::Entry::Channel::conversation,
+                                jing::Entry::Kind::user, "你",
+                                "exec host message"),
+                  "append exec-host message");
+            check(store->begin_operation(
+                      "call-local", "shell", "ls", "{}", "/w", "/w", 1),
+                  "begin default local operation");
+            const auto local = store->operation("call-local");
+            check(local.has_value() && local->exec_host_kind == "local" &&
+                      local->exec_host_id == jing::local_machine_id() &&
+                      !local->exec_host_id.empty() &&
+                      local->exec_hostname == jing::local_hostname() &&
+                      local->exec_boot_id == jing::local_boot_id(),
+                  "local operation records local host identity");
+            jing::ExecHostInfo remote;
+            remote.kind = "remote";
+            remote.id = "abc123";
+            remote.hostname = "remote-box";
+            remote.boot_id = "def456";
+            check(store->begin_operation(
+                      "call-remote", "shell", "uptime", "{}", "/w", "/w",
+                      2, remote),
+                  "begin remote operation");
+            const auto remote_op = store->operation("call-remote");
+            check(remote_op.has_value() &&
+                      remote_op->exec_host_kind == "remote" &&
+                      remote_op->exec_host_id == "abc123" &&
+                      remote_op->exec_hostname == "remote-box" &&
+                      remote_op->exec_boot_id == "def456",
+                  "remote operation records remote host identity");
+            const auto searched = store->search_operations(
+                "uptime", "/w", 0, 0, 10);
+            check(searched.size() == 1 &&
+                      searched[0].exec_host_kind == "remote" &&
+                      searched[0].exec_host_id == "abc123",
+                  "operation search returns execution host fields");
+        }
+        std::filesystem::remove_all(dir, error);
+    }
+
+    {
+        // Pre-attribution database: operations table without the exec_host
+        // columns. Opening the store adds them; existing rows are
+        // "unknown" and do not claim a host.
+        const std::filesystem::path dir = root / "exec-host-legacy";
+        std::filesystem::remove_all(dir, error);
+        std::filesystem::create_directories(dir, error);
+        const std::string db_path = (dir / "jing.sqlite3").string();
+        sqlite3 *db = nullptr;
+        check(sqlite3_open_v2(db_path.c_str(), &db,
+                              SQLITE_OPEN_READWRITE |
+                                  SQLITE_OPEN_CREATE,
+                              nullptr) == SQLITE_OK,
+              "open legacy operations db");
+        if (db != nullptr) {
+            check(sqlite3_exec(
+                      db,
+                      "CREATE TABLE operations("
+                      "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                      "session_id TEXT NOT NULL, call_id TEXT NOT NULL, "
+                      "tool TEXT NOT NULL, command TEXT NOT NULL DEFAULT '', "
+                      "args TEXT NOT NULL DEFAULT '', "
+                      "workspace_root TEXT NOT NULL DEFAULT '', "
+                      "cwd TEXT NOT NULL DEFAULT '', "
+                      "started_at INTEGER NOT NULL, finished_at INTEGER, "
+                      "event_seq INTEGER NOT NULL DEFAULT 0, "
+                      "result_seq INTEGER, boot_id TEXT NOT NULL DEFAULT '', "
+                      "pid INTEGER, UNIQUE(session_id, call_id)); "
+                      "INSERT INTO operations(session_id, call_id, tool, "
+                      "command, started_at, boot_id, pid) VALUES("
+                      "'legacy-session', 'call-old', 'shell', 'ls', 1, "
+                      "'oldboot', 42);",
+                      nullptr, nullptr, nullptr) == SQLITE_OK,
+                  "seed legacy operations table");
+            sqlite3_close(db);
+        }
+        auto legacy = jing::SessionStore::open(dir.string());
+        check(legacy.has_value(), "open legacy store with migration");
+        if (legacy) {
+            sqlite3 *check_db = nullptr;
+            if (sqlite3_open_v2(db_path.c_str(), &check_db,
+                                SQLITE_OPEN_READONLY, nullptr) ==
+                SQLITE_OK) {
+                sqlite3_stmt *statement = nullptr;
+                bool has_kind = false;
+                if (sqlite3_prepare_v2(check_db,
+                                       "PRAGMA table_info(operations)", -1,
+                                       &statement, nullptr) == SQLITE_OK) {
+                    while (sqlite3_step(statement) == SQLITE_ROW) {
+                        const unsigned char *name =
+                            sqlite3_column_text(statement, 1);
+                        if (name != nullptr &&
+                            std::string(
+                                reinterpret_cast<const char *>(name)) ==
+                                "exec_host_kind") {
+                            has_kind = true;
+                        }
+                    }
+                    sqlite3_finalize(statement);
+                }
+                check(has_kind,
+                      "migration adds exec_host columns to operations");
+                const unsigned char *kind = nullptr;
+                if (sqlite3_prepare_v2(check_db,
+                                       "SELECT exec_host_kind, exec_boot_id "
+                                       "FROM operations WHERE call_id = "
+                                       "'call-old'",
+                                       -1, &statement, nullptr) ==
+                    SQLITE_OK) {
+                    if (sqlite3_step(statement) == SQLITE_ROW) {
+                        kind = sqlite3_column_text(statement, 0);
+                        if (kind != nullptr &&
+                            std::string(reinterpret_cast<const char *>(
+                                kind)) == "unknown") {
+                            check(true, "legacy operation is unattributed");
+                        } else {
+                            check(false,
+                                  "legacy operation is unattributed");
+                        }
+                    }
+                    sqlite3_finalize(statement);
+                }
+                sqlite3_close(check_db);
+            }
         }
         std::filesystem::remove_all(dir, error);
     }

@@ -317,7 +317,8 @@ def main() -> int:
         )
         try:
             operation = database.execute(
-                "SELECT tool, command, workspace_root, result_seq "
+                "SELECT tool, command, workspace_root, result_seq, "
+                "exec_host_kind, exec_host_id, pid "
                 "FROM operations WHERE command = 'printf rpc-shell' "
                 "ORDER BY id DESC LIMIT 1"
             ).fetchone()
@@ -330,6 +331,15 @@ def main() -> int:
             or not operation[3]
         ):
             raise RuntimeError(f"RPC operation ledger missing: {operation!r}")
+        if (
+            operation[4] != "local"
+            or not operation[5]
+            or not operation[6]
+            or operation[6] <= 0
+        ):
+            raise RuntimeError(
+                f"RPC operation is not attributed to the local host: {operation!r}"
+            )
 
         send({"id": 7, "type": "shutdown"})
         shutdown = response_for(7)

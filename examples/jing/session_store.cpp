@@ -221,6 +221,7 @@ std::string read_boot_id() {
     return normalized;
 }
 
+
 std::optional<std::uint64_t> process_start_ticks(pid_t pid) {
     if (pid <= 0) {
         return std::nullopt;
@@ -672,6 +673,43 @@ std::string escape_html(std::string_view text) {
 
 } // namespace
 
+std::string local_machine_id() {
+    const char *paths[] = {"/etc/machine-id", "/var/lib/dbus/machine-id"};
+    for (const char *path : paths) {
+        std::ifstream input(path);
+        std::string value;
+        if (!std::getline(input, value)) {
+            continue;
+        }
+        std::string normalized;
+        normalized.reserve(value.size());
+        for (const char character : value) {
+            if (character == '-' || character == ' ' ||
+                character == '\t') {
+                continue;
+            }
+            normalized.push_back(static_cast<char>(std::tolower(
+                static_cast<unsigned char>(character))));
+        }
+        if (!normalized.empty()) {
+            return normalized;
+        }
+    }
+    return {};
+}
+
+std::string local_boot_id() {
+    return read_boot_id();
+}
+
+std::string local_hostname() {
+    char name[256] = {};
+    if (::gethostname(name, sizeof(name) - 1) == 0) {
+        return name;
+    }
+    return {};
+}
+
 std::expected<SessionStore, std::string>
 SessionStore::open(std::string_view root) {
     SessionStore store;
@@ -857,6 +895,10 @@ bool SessionStore::ensure_schema() {
             result_seq INTEGER,
             boot_id TEXT NOT NULL DEFAULT '',
             pid INTEGER,
+            exec_host_kind TEXT NOT NULL DEFAULT 'unknown',
+            exec_host_id TEXT NOT NULL DEFAULT '',
+            exec_hostname TEXT NOT NULL DEFAULT '',
+            exec_boot_id TEXT NOT NULL DEFAULT '',
             UNIQUE(session_id, call_id)
         );
         CREATE INDEX IF NOT EXISTS operations_session_time
@@ -1277,6 +1319,57 @@ bool SessionStore::ensure_schema() {
             return false;
         }
     }
+    {
+        Statement operation_columns(db_, "PRAGMA table_info(operations)");
+        if (!operation_columns) {
+            return false;
+        }
+        bool has_kind = false;
+        bool has_id = false;
+        bool has_hostname = false;
+        bool has_boot = false;
+        while (operation_columns.step_row()) {
+            const std::string name =
+                column_text(operation_columns.get(), 1);
+            if (name == "exec_host_kind") {
+                has_kind = true;
+            } else if (name == "exec_host_id") {
+                has_id = true;
+            } else if (name == "exec_hostname") {
+                has_hostname = true;
+            } else if (name == "exec_boot_id") {
+                has_boot = true;
+            }
+        }
+        if (!has_kind &&
+            !exec_sql(db_,
+                      "ALTER TABLE operations ADD COLUMN exec_host_kind "
+                      "TEXT NOT NULL DEFAULT 'unknown';",
+                      &error)) {
+            return false;
+        }
+        if (!has_id &&
+            !exec_sql(db_,
+                      "ALTER TABLE operations ADD COLUMN exec_host_id "
+                      "TEXT NOT NULL DEFAULT '';",
+                      &error)) {
+            return false;
+        }
+        if (!has_hostname &&
+            !exec_sql(db_,
+                      "ALTER TABLE operations ADD COLUMN exec_hostname "
+                      "TEXT NOT NULL DEFAULT '';",
+                      &error)) {
+            return false;
+        }
+        if (!has_boot &&
+            !exec_sql(db_,
+                      "ALTER TABLE operations ADD COLUMN exec_boot_id "
+                      "TEXT NOT NULL DEFAULT '';",
+                      &error)) {
+            return false;
+        }
+    }
     std::int64_t operations = 0;
     std::int64_t indexed = 0;
     {
@@ -1381,7 +1474,11 @@ bool SessionStore::ensure_archive() {
             event_seq INTEGER NOT NULL DEFAULT 0,
             result_seq INTEGER,
             boot_id TEXT NOT NULL DEFAULT '',
-            pid INTEGER
+            pid INTEGER,
+            exec_host_kind TEXT NOT NULL DEFAULT 'unknown',
+            exec_host_id TEXT NOT NULL DEFAULT '',
+            exec_hostname TEXT NOT NULL DEFAULT '',
+            exec_boot_id TEXT NOT NULL DEFAULT ''
         );
         CREATE INDEX IF NOT EXISTS archived_operations_session_time
             ON archived_operations(session_id, started_at);
@@ -1410,6 +1507,37 @@ bool SessionStore::ensure_archive() {
     if (!exec_sql(raw, schema, &sql_error)) {
         sqlite3_close(raw);
         return false;
+    }
+    // Upgrade archive databases created before execution-host attribution:
+    // CREATE TABLE IF NOT EXISTS does not add missing columns.
+    {
+        bool has_kind = false;
+        sqlite3_stmt *columns = nullptr;
+        if (sqlite3_prepare_v2(raw, "PRAGMA table_info(archived_operations)",
+                               -1, &columns, nullptr) == SQLITE_OK) {
+            while (sqlite3_step(columns) == SQLITE_ROW) {
+                const unsigned char *name =
+                    sqlite3_column_text(columns, 1);
+                if (name != nullptr &&
+                    std::strcmp(reinterpret_cast<const char *>(name),
+                                "exec_host_kind") == 0) {
+                    has_kind = true;
+                }
+            }
+            sqlite3_finalize(columns);
+        }
+        if (!has_kind) {
+            (void)exec_sql(raw,
+                           "ALTER TABLE archived_operations ADD COLUMN "
+                           "exec_host_kind TEXT NOT NULL DEFAULT 'unknown';"
+                           "ALTER TABLE archived_operations ADD COLUMN "
+                           "exec_host_id TEXT NOT NULL DEFAULT '';"
+                           "ALTER TABLE archived_operations ADD COLUMN "
+                           "exec_hostname TEXT NOT NULL DEFAULT '';"
+                           "ALTER TABLE archived_operations ADD COLUMN "
+                           "exec_boot_id TEXT NOT NULL DEFAULT '';",
+                           &sql_error);
+        }
     }
     sqlite3_close(raw);
     std::string escaped;
@@ -2239,22 +2367,45 @@ bool SessionStore::begin_operation(std::string_view call_id,
                                    std::string_view args,
                                    std::string_view workspace_root,
                                    std::string_view cwd,
-                                   std::uint64_t event_seq) {
+                                   std::uint64_t event_seq,
+                                   const ExecHostInfo &exec_host) {
     if (db_ == nullptr || current_id_.empty() || call_id.empty()) {
         return false;
+    }
+    const std::string kind =
+        exec_host.kind.empty() ? "local" : exec_host.kind;
+    const std::string boot =
+        exec_host.boot_id.empty() ? read_boot_id() : exec_host.boot_id;
+    // Default (local) callers may leave id/hostname empty; fill them from
+    // this machine so every ledger row carries a host identity.
+    std::string host_id = exec_host.id;
+    std::string host_name = exec_host.hostname;
+    if (kind == "local") {
+        if (host_id.empty()) {
+            host_id = local_machine_id();
+        }
+        if (host_name.empty()) {
+            host_name = local_hostname();
+        }
     }
     Statement statement(
         db_,
         "INSERT INTO operations(session_id, call_id, tool, command, "
         "args, workspace_root, cwd, started_at, event_seq, boot_id, "
-        "pid) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL) "
+        "pid, exec_host_kind, exec_host_id, exec_hostname, "
+        "exec_boot_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, "
+        "?, ?, ?, ?) "
         "ON CONFLICT(session_id, call_id) DO UPDATE SET "
         "tool = excluded.tool, command = excluded.command, "
         "args = excluded.args, workspace_root = excluded.workspace_root, "
         "cwd = excluded.cwd, started_at = excluded.started_at, "
         "finished_at = NULL, result_seq = NULL, "
         "event_seq = excluded.event_seq, "
-        "boot_id = excluded.boot_id, pid = NULL");
+        "boot_id = excluded.boot_id, pid = NULL, "
+        "exec_host_kind = excluded.exec_host_kind, "
+        "exec_host_id = excluded.exec_host_id, "
+        "exec_hostname = excluded.exec_hostname, "
+        "exec_boot_id = excluded.exec_boot_id");
     if (!statement) {
         return false;
     }
@@ -2267,7 +2418,11 @@ bool SessionStore::begin_operation(std::string_view call_id,
     statement.bind_text(7, cwd);
     statement.bind_int64(8, now_ms());
     statement.bind_int64(9, static_cast<std::int64_t>(event_seq));
-    statement.bind_text(10, read_boot_id());
+    statement.bind_text(10, boot);
+    statement.bind_text(11, kind);
+    statement.bind_text(12, host_id);
+    statement.bind_text(13, host_name);
+    statement.bind_text(14, boot);
     return statement.step_done();
 }
 
@@ -2303,16 +2458,19 @@ SessionStore::operation(std::string_view call_id) const {
         db_,
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid "
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id "
         "FROM ("
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM operations "
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM operations "
         "WHERE session_id = ? AND call_id = ? "
         "UNION ALL "
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM archived_operations "
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM archived_operations "
         "WHERE session_id = ? AND call_id = ?"
         ") LIMIT 1");
     if (!statement) {
@@ -2344,6 +2502,10 @@ SessionStore::operation(std::string_view call_id) const {
     result.boot_id = column_text(statement.get(), 12);
     result.pid = static_cast<std::int32_t>(
         sqlite3_column_int64(statement.get(), 13));
+    result.exec_host_kind = column_text(statement.get(), 14);
+    result.exec_host_id = column_text(statement.get(), 15);
+    result.exec_hostname = column_text(statement.get(), 16);
+    result.exec_boot_id = column_text(statement.get(), 17);
     return result;
 }
 
@@ -2356,14 +2518,17 @@ SessionStore::operation_by_id(std::uint64_t id) const {
         db_,
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM ("
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM ("
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM operations WHERE id = ? "
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM operations WHERE id = ? "
         "UNION ALL "
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM archived_operations "
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM archived_operations "
         "WHERE id = ?"
         ") LIMIT 1");
     if (!statement) {
@@ -2393,6 +2558,10 @@ SessionStore::operation_by_id(std::uint64_t id) const {
     result.boot_id = column_text(statement.get(), 12);
     result.pid = static_cast<std::int32_t>(
         sqlite3_column_int64(statement.get(), 13));
+    result.exec_host_kind = column_text(statement.get(), 14);
+    result.exec_host_id = column_text(statement.get(), 15);
+    result.exec_hostname = column_text(statement.get(), 16);
+    result.exec_boot_id = column_text(statement.get(), 17);
     return result;
 }
 
@@ -2406,15 +2575,18 @@ SessionStore::latest_operation(std::string_view session_id,
         db_,
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM ("
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM ("
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM operations "
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM operations "
         "WHERE session_id = ? AND (? = 0 OR event_seq <= ?) "
         "UNION ALL "
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM archived_operations "
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM archived_operations "
         "WHERE session_id = ? AND (? = 0 OR event_seq <= ?)"
         ") "
         "ORDER BY event_seq DESC, id DESC LIMIT 1");
@@ -2449,6 +2621,10 @@ SessionStore::latest_operation(std::string_view session_id,
     result.boot_id = column_text(statement.get(), 12);
     result.pid = static_cast<std::int32_t>(
         sqlite3_column_int64(statement.get(), 13));
+    result.exec_host_kind = column_text(statement.get(), 14);
+    result.exec_host_id = column_text(statement.get(), 15);
+    result.exec_hostname = column_text(statement.get(), 16);
+    result.exec_boot_id = column_text(statement.get(), 17);
     return result;
 }
 
@@ -2487,7 +2663,8 @@ SessionStore::operations_in_current_turn(
         db_,
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM operations "
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM operations "
         "WHERE session_id = ? AND event_seq > ? AND event_seq <= ? "
         "ORDER BY event_seq ASC, id ASC");
     if (!statement) {
@@ -2520,6 +2697,10 @@ SessionStore::operations_in_current_turn(
         operation.boot_id = column_text(statement.get(), 12);
         operation.pid = static_cast<std::int32_t>(
             sqlite3_column_int64(statement.get(), 13));
+        operation.exec_host_kind = column_text(statement.get(), 14);
+        operation.exec_host_id = column_text(statement.get(), 15);
+        operation.exec_hostname = column_text(statement.get(), 16);
+        operation.exec_boot_id = column_text(statement.get(), 17);
         results.push_back(std::move(operation));
     }
     return results;
@@ -2565,7 +2746,9 @@ SessionStore::search_operations(std::string_view query,
             ".workspace_root, " + table + ".cwd, " + table +
             ".started_at, " + table + ".finished_at, " + table +
             ".event_seq, " + table + ".result_seq, " + table +
-            ".boot_id, " + table + ".pid FROM " + table;
+            ".boot_id, " + table + ".pid, " + table +
+            ".exec_host_kind, " + table + ".exec_host_id, " + table +
+            ".exec_hostname, " + table + ".exec_boot_id FROM " + table;
         if (use_fts) {
             part += " JOIN " + fts + " ON " + fts +
                     ".rowid = " + table + ".id";
@@ -2608,7 +2791,8 @@ SessionStore::search_operations(std::string_view query,
     std::string sql =
         "SELECT id, session_id, call_id, tool, command, args, "
         "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM (" +
+        "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM (" +
         branch("operations", "operations_fts") + " UNION ALL " +
         branch("archived_operations", "archived_operations_fts") +
         ") ORDER BY started_at DESC, id DESC LIMIT ?";
@@ -2663,6 +2847,10 @@ SessionStore::search_operations(std::string_view query,
         operation.boot_id = column_text(statement.get(), 12);
         operation.pid = static_cast<std::int32_t>(
             sqlite3_column_int64(statement.get(), 13));
+        operation.exec_host_kind = column_text(statement.get(), 14);
+        operation.exec_host_id = column_text(statement.get(), 15);
+        operation.exec_hostname = column_text(statement.get(), 16);
+        operation.exec_boot_id = column_text(statement.get(), 17);
         results.push_back(std::move(operation));
     }
     return results;
@@ -3563,10 +3751,12 @@ bool SessionStore::archive_one_session(std::string_view session_id) {
             "INSERT INTO archived_operations("
             "id, session_id, call_id, tool, command, args, "
             "workspace_root, cwd, started_at, finished_at, event_seq, "
-            "result_seq, boot_id, pid) "
+            "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+            "exec_hostname, exec_boot_id) "
             "SELECT id, session_id, call_id, tool, command, args, "
             "workspace_root, cwd, started_at, finished_at, event_seq, "
-            "result_seq, boot_id, pid FROM operations "
+            "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM operations "
             "WHERE session_id = ?");
         if (!operations) {
             return false;
@@ -3774,10 +3964,12 @@ bool SessionStore::thaw_archived_session(std::string_view session_id) {
             "INSERT INTO operations("
             "id, session_id, call_id, tool, command, args, "
             "workspace_root, cwd, started_at, finished_at, event_seq, "
-            "result_seq, boot_id, pid) "
+            "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+            "exec_hostname, exec_boot_id) "
             "SELECT id, session_id, call_id, tool, command, args, "
             "workspace_root, cwd, started_at, finished_at, event_seq, "
-            "result_seq, boot_id, pid FROM archived_operations "
+            "result_seq, boot_id, pid, exec_host_kind, exec_host_id, "
+        "exec_hostname, exec_boot_id FROM archived_operations "
             "WHERE session_id = ?");
         if (!operations) {
             return false;

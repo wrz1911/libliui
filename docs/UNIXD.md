@@ -76,7 +76,12 @@ unit 文件见
 {"ok":false,"error":"...","code":5}
 ```
 
-`hello` 返回 `protocol`、服务进程 `uid`/`pid` 和当前能力；`environment` 返回
+`hello` 返回 `protocol`、服务进程 `uid`/`pid`、当前能力，以及主机身份字段
+`host_id`（`/etc/machine-id`，缺失时 `/var/lib/dbus/machine-id`，再退回
+hostname）、`host_id_source`（`machine-id` / `hostname` / `unknown`）、
+`hostname` 与 `boot_id`（去连字符小写）；能力列表含 `host.identity`。
+这些字段是执行主机归因线索，不是认证机制（认证仍是 `SO_PEERCRED` /
+sshd / PAM）。`environment` 返回
 模型提示词用的环境文本；`shell.run` 直接调用 `libliui_unix_shell_run`，
 `stdout`/`stderr` 用 base64 传回，避免 shell 输出中的任意字节破坏 JSON。
 `timeout_ms` 为 0 时使用库默认值。
@@ -225,7 +230,13 @@ libliui_unix_client_directory_close(client, handle);
 景在未指定 `--unix-socket` 时使用本地 `fs_*` 句柄；指定后 `fs_*` 改用
 上述远端 provider，远端文件工作区根取 unixd 进程 cwd（环境文本的
 `cwd:`）。`fs_watch` 仍在远端模式下返回 unsupported，`process_*` 仍只
-观测本机；本机工作区继续用于本地备份和状态。
+观测本机；本机工作区继续用于本地备份和状态。窗口模式与 `--mode rpc`
+都按这条路径接线。
+
+景会把执行主机写进操作账本：`--unix-socket` 时用 `hello` 的
+`host_id`/`hostname`/`boot_id` 填 `operations.exec_host_*`（kind 为
+`remote`），并把 `shell.poll` 的远端 `pid` 写回 Agent job 与账本的 `pid`；
+远端/未知归因的操作在 `operation_context` 里不查本机 journal。
 
 有状态 session 的原始操作通过：
 

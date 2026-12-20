@@ -124,6 +124,42 @@ int main() {
             jing::operation_context_json(store, operation->id, 5));
         check(context.value("ok", false),
               "operation context returns ok");
+        check(context["operation"].value("exec_host_kind", "") ==
+                  "local" &&
+                  context["operation"].value("exec_host_id", "") ==
+                      jing::local_machine_id() &&
+                  context["operation"].value("exec_boot_id", "") ==
+                      jing::local_boot_id(),
+              "operation records local execution host attribution");
+        check(context["journal"].value("available", false),
+              "local operation journal is available");
+        {
+            // A remote operation must not fall back to the local journal:
+            // its journal lives on the host that executed it.
+            jing::Operation remote = *operation;
+            remote.exec_host_kind = "remote";
+            remote.exec_host_id = "deadbeefdeadbeefdeadbeefdeadbeef";
+            remote.exec_hostname = "remote-host";
+            remote.exec_boot_id = "0123456789abcdef0123456789abcdef";
+            const auto remote_journal =
+                parse(jing::operation_journal_json(remote, 5));
+            check(remote_journal.contains("available") &&
+                      !remote_journal["available"].get<bool>() &&
+                      remote_journal.contains("reason") &&
+                      remote_journal.value("exec_hostname", "") ==
+                          "remote-host",
+                  "remote operation journal fails closed");
+            jing::Operation unknown = *operation;
+            unknown.exec_host_kind = "unknown";
+            unknown.exec_host_id.clear();
+            unknown.exec_hostname.clear();
+            unknown.exec_boot_id.clear();
+            const auto unknown_journal =
+                parse(jing::operation_journal_json(unknown, 5));
+            check(unknown_journal.contains("available") &&
+                      !unknown_journal["available"].get<bool>(),
+                  "unattributed operation journal fails closed");
+        }
         check(context["operation"].value("call_id", "") ==
                   "call-memory",
               "operation context includes operation");

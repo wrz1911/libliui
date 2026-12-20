@@ -23,6 +23,7 @@
 #include "libliui/unix/unix.hpp"
 #include "agent_media.hpp"
 #include "file_provider.hpp"
+#include "session_store.hpp"
 #include "tool_store.hpp"
 
 namespace jing {
@@ -176,6 +177,10 @@ struct AgentSettings {
     // empty and does not inject media into requests.
     AgentModelMediaSupport model_media;
     AgentMediaEncoder media_encoder;
+    // Execution host recorded into operations.exec_host_* for every tool
+    // call. main() sets it to this machine by default and to unixd's
+    // identity when --unix-socket routes shell/fs to a daemon.
+    ExecHostInfo exec_host;
     std::uint32_t http_timeout_ms = 120000;
     // Retry policy for failed model requests: HTTP 408/409/425/429/5xx
     // and transport failures (timeouts, resets) are retried
@@ -273,6 +278,10 @@ struct ShellControl {
         input;
     std::function<std::expected<void, std::string>(std::string_view signal)>
         signal;
+    // Optional: reports the child pid once known. Remote unixd sessions
+    // only reveal the pid on the first shell.poll, so the runner calls this
+    // to fill job->pid (which otherwise comes from the local spawn).
+    std::function<void(std::int32_t pid)> started;
 };
 
 struct ShellRequest {
@@ -403,6 +412,10 @@ public:
     [[nodiscard]] const std::filesystem::path &
     workspace_root() const noexcept {
         return settings_.workspace_root;
+    }
+
+    [[nodiscard]] const ExecHostInfo &exec_host() const noexcept {
+        return settings_.exec_host;
     }
 
     // Lightweight snapshot of a shell job for the UI job view and the

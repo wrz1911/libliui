@@ -1325,6 +1325,15 @@ exec_pid             local/remote pid
 
 本轮没有改动上述运行时代码；第 1–4 步留待实现。
 
+> 2026-12-20 更新：第 1–4 步已实现——unixd `hello` 增加
+> `host_id`/`host_id_source`/`hostname`/`boot_id` 与 `host.identity` 能力；
+> 景的远端 ShellRunner 把 `shell.poll` 的 `pid` 经 `ShellControl.started`
+> 写回 job 与账本；`operations`/`archived_operations` 增加
+> `exec_host_kind`/`exec_host_id`/`exec_hostname`/`exec_boot_id`（旧行
+> `unknown`）；`operation_context` 对远端/unknown 操作 fail-closed
+> （`journal.available=false` + 原因）；`--mode rpc` 也接入了远端
+> shell/environment。
+
 ---
 
 ## 6. 法律、用户知情与安全边界研究

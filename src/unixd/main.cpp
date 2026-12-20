@@ -1495,6 +1495,78 @@ bool handle_file_canonical(int fd, const nlohmann::json &request) {
     }
 }
 
+std::string read_first_line(const char *path) {
+    std::FILE *file = std::fopen(path, "r");
+    if (file == nullptr) {
+        return {};
+    }
+    char buffer[256] = {};
+    const bool read = std::fgets(buffer, sizeof(buffer), file) != nullptr;
+    (void)std::fclose(file);
+    if (!read) {
+        return {};
+    }
+    std::string value(buffer);
+    while (!value.empty() &&
+           (value.back() == '\n' || value.back() == '\r' ||
+            value.back() == ' ' || value.back() == '\t')) {
+        value.pop_back();
+    }
+    return value;
+}
+
+// machine-id / boot_id are UUID-like strings; drop dashes and lowercase so
+// two hosts compare their ids the same way regardless of formatting.
+std::string normalize_hex_id(std::string_view value) {
+    std::string out;
+    out.reserve(value.size());
+    for (const char character : value) {
+        if (character == '-' || character == ' ' ||
+            character == '\t') {
+            continue;
+        }
+        out.push_back(static_cast<char>(
+            std::tolower(static_cast<unsigned char>(character))));
+    }
+    return out;
+}
+
+struct HostIdentity {
+    std::string host_id;
+    std::string host_id_source;
+    std::string hostname;
+    std::string boot_id;
+};
+
+HostIdentity read_host_identity() {
+    HostIdentity identity;
+    identity.host_id = normalize_hex_id(
+        read_first_line("/etc/machine-id"));
+    if (!identity.host_id.empty()) {
+        identity.host_id_source = "machine-id";
+    } else {
+        identity.host_id = normalize_hex_id(
+            read_first_line("/var/lib/dbus/machine-id"));
+        if (!identity.host_id.empty()) {
+            identity.host_id_source = "machine-id";
+        }
+    }
+    char name[256] = {};
+    if (::gethostname(name, sizeof(name) - 1) == 0) {
+        identity.hostname = name;
+    }
+    if (identity.host_id.empty() && !identity.hostname.empty()) {
+        identity.host_id = normalize_hex_id(identity.hostname);
+        identity.host_id_source = "hostname";
+    }
+    if (identity.host_id.empty()) {
+        identity.host_id_source = "unknown";
+    }
+    identity.boot_id = normalize_hex_id(
+        read_first_line("/proc/sys/kernel/random/boot_id"));
+    return identity;
+}
+
 bool handle_hello(int fd, const nlohmann::json &request) {
     if (request.contains("protocol")) {
         if (!request["protocol"].is_string() ||
@@ -1510,9 +1582,19 @@ bool handle_hello(int fd, const nlohmann::json &request) {
     value["protocol"] = std::string(protocol_name);
     value["uid"] = static_cast<std::int64_t>(::geteuid());
     value["pid"] = static_cast<std::int64_t>(::getpid());
+    // Host identity for operation attribution: the client records which
+    // machine/boot executed an operation so remote journal lookups never
+    // fall back to the local journal by accident. These are attribution
+    // hints, not an authentication mechanism (SO_PEERCRED/sshd/PAM do that).
+    const HostIdentity identity = read_host_identity();
+    value["host_id"] = identity.host_id;
+    value["host_id_source"] = identity.host_id_source;
+    value["hostname"] = identity.hostname;
+    value["boot_id"] = identity.boot_id;
     value["capabilities"] =
         nlohmann::json::array(
-            {"environment", "shell.run", "shell.run.stream",
+            {"environment", "host.identity", "shell.run",
+             "shell.run.stream",
              "shell.start", "shell.poll", "shell.input",
              "shell.signal", "shell.stop", "file.open", "file.read",
              "file.write", "file.truncate", "file.stat", "file.sync",

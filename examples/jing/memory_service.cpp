@@ -99,6 +99,10 @@ nlohmann::json operation_json(const Operation &operation) {
              : nlohmann::json(nullptr)},
         {"boot_id", operation.boot_id},
         {"pid", operation.pid},
+        {"exec_host_kind", operation.exec_host_kind},
+        {"exec_host_id", operation.exec_host_id},
+        {"exec_hostname", operation.exec_hostname},
+        {"exec_boot_id", operation.exec_boot_id},
     };
 }
 
@@ -182,6 +186,31 @@ nlohmann::json operation_context_journal_json(
     const Operation &operation, std::size_t journal_limit) {
     const std::size_t capped =
         std::clamp<std::size_t>(journal_limit, 1, 100);
+    // Only query the local journal when the operation ran on this host.
+    // A remote unixd operation's journal lives on that machine; falling
+    // back to the local journal (as older builds did via boot_id) would
+    // attribute unrelated local entries to it. Rows written before
+    // execution-host attribution existed are "unknown" and fail closed too.
+    // A remote host whose machine-id equals ours (localhost unixd) counts
+    // as local because it shares our journal.
+    const std::string local_id = local_machine_id();
+    const bool same_host =
+        operation.exec_host_kind == "local" ||
+        (!operation.exec_host_id.empty() && !local_id.empty() &&
+         operation.exec_host_id == local_id);
+    if (!same_host) {
+        nlohmann::json unavailable = nlohmann::json::object();
+        unavailable["available"] = false;
+        unavailable["reason"] =
+            operation.exec_host_kind == "remote"
+                ? "该操作在远端主机执行，本机 journal 不包含其日志（未接入远端 journal）"
+                : "该操作没有执行主机归因（旧数据），不能安全地关联本机 journal";
+        unavailable["exec_host_kind"] = operation.exec_host_kind;
+        unavailable["exec_host_id"] = operation.exec_host_id;
+        unavailable["exec_hostname"] = operation.exec_hostname;
+        unavailable["exec_boot_id"] = operation.exec_boot_id;
+        return unavailable;
+    }
     JournalQuery query;
     query.scope = "all";
     query.boot = operation.boot_id.empty()
@@ -202,13 +231,17 @@ nlohmann::json operation_context_journal_json(
     auto queried = query_journal(query);
     if (queried) {
         try {
-            return nlohmann::json::parse(
+            nlohmann::json parsed = nlohmann::json::parse(
                 journal_result_json(*queried));
+            parsed["available"] = true;
+            return parsed;
         } catch (const std::exception &error) {
-            return nlohmann::json{{"error", error.what()}};
+            return nlohmann::json{{"available", false},
+                                  {"error", error.what()}};
         }
     }
-    return nlohmann::json{{"error", queried.error()}};
+    return nlohmann::json{{"available", false},
+                          {"error", queried.error()}};
 }
 
 } // namespace

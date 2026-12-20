@@ -104,7 +104,32 @@ struct Operation {
     std::uint64_t result_seq = 0;
     std::string boot_id;
     std::int32_t pid = 0;
+    // Execution host attribution (who ran this operation): "local",
+    // "remote" or "unknown" for rows written before attribution existed.
+    // exec_host_id is that host's machine-id (hostname fallback) and
+    // exec_boot_id its kernel boot id; boot_id above stays the historical
+    // field and must not be used to query a journal across hosts.
+    std::string exec_host_kind = "unknown";
+    std::string exec_host_id;
+    std::string exec_hostname;
+    std::string exec_boot_id;
 };
+
+// Execution host passed to SessionStore::begin_operation. The default is
+// this machine; main() fills a remote identity from unixd's hello when
+// --unix-socket routes shell/fs to a daemon.
+struct ExecHostInfo {
+    std::string kind = "local";  // "local" | "remote" | "unknown"
+    std::string id;
+    std::string hostname;
+    std::string boot_id;
+};
+
+// Normalized (dash-less lowercase) local machine-id / kernel boot id, and
+// the local hostname (attribution hints only, not authentication).
+[[nodiscard]] std::string local_machine_id();
+[[nodiscard]] std::string local_boot_id();
+[[nodiscard]] std::string local_hostname();
 
 struct BackupInfo {
     std::uint64_t id = 0;
@@ -236,7 +261,8 @@ public:
                          std::string_view args,
                          std::string_view workspace_root,
                          std::string_view cwd,
-                         std::uint64_t event_seq);
+                         std::uint64_t event_seq,
+                         const ExecHostInfo &exec_host = ExecHostInfo{});
     bool finish_operation(std::string_view call_id,
                           std::uint64_t result_seq,
                           std::int32_t pid = 0);

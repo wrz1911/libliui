@@ -2976,6 +2976,13 @@ std::string Agent::run_shell(std::string_view arguments) {
         jobs_[job->id] = job;
     }
     job->control = std::make_shared<ShellControl>();
+    job->control->started = [job](std::int32_t pid) {
+        if (pid <= 0) {
+            return;
+        }
+        std::lock_guard lock(job->mutex);
+        job->pid = pid;
+    };
     job->worker = std::jthread(
         [this, raw = job.get(), stdin_read, tty,
          control = job->control, use_stdin, tty_rows, tty_cols,

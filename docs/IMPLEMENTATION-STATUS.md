@@ -1010,6 +1010,21 @@
   视图（改为从旧 live 槽位 `invalidate` 尾部）；`CMakePresets.json` 新增
   `jing-release`（`build-jing-release`，Release）preset；详见
   `docs/PERFORMANCE.md` 的“UI 栈自下而上的排查”；
+- 远端操作归因 + RPC 远端接线（2026-12-20）：unixd `hello` 增加
+  `host_id`/`host_id_source`/`hostname`/`boot_id` 与 `host.identity`
+  能力；`operations`/`archived_operations` 增加 `exec_host_kind`（旧行
+  `unknown`）/`exec_host_id`/`exec_hostname`/`exec_boot_id`（PRAGMA 迁移）；
+  `begin_operation` 接收 `ExecHostInfo`（默认 local 自动补本机 machine-id
+  /hostname/boot id），`operation_json`/`operation_search` 输出新字段；
+  `operation_context`/`operation_journal_json` 对远端或 unknown 操作
+  fail-closed（`journal.available=false` + reason）；远端 ShellRunner 通过
+  `ShellControl.started` 回写 `shell.poll` 的远端 pid 到 job 与账本；
+  `--mode rpc` 接入 `--unix-socket`（抽出的 `make_remote_shell_runner`
+  共用、RPC 也取远端 environment），RPC 的 begin_operation 传
+  `settings.exec_host`；测试 `jing.remote_attribution`（新增 RPC+unixd
+  端到端）、`jing.rpc`（local 归因 + pid）、`jing.sessions`（列读写、
+  archive/thaw 保留、旧表迁移）、`jing.memory`（journal fail-closed）、
+  `unixd.protocol`（hello 身份字段）；
 - 历史压缩 zstd + storage 探测缓存（2026-12-20）：
   `compress_history` 改用 `ZSTD_compress(level 3)`（magic `JZ2`），
   `decompress_history` 兼容 `JZ1`（zlib）与明文；688KB history 压缩

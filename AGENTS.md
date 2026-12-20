@@ -1123,6 +1123,50 @@
     链接 SQLite/ZLIB/ZSTD。测试：session_store_test 的 search-time 块
     （裸窗口/边界/关键词+窗口/仅 since/仅 until/空/倒置）、agent_test 的
     window block（parse 07:40→07:50:30 差 630000ms）。
+  - 远端操作归因（2026-12-20）：
+    ① unixd `hello`（src/unixd/main.cpp）：`read_first_line`、
+    `normalize_hex_id`、`read_host_identity`（`/etc/machine-id` →
+    `/var/lib/dbus/machine-id` → hostname；`gethostname`；
+    `/proc/sys/kernel/random/boot_id`）→ `value["host_id"]`、
+    `["host_id_source"]`、`["hostname"]`、`["boot_id"]`，capabilities 加
+    `host.identity`。是归因线索，不是认证。
+    ② operations schema：`exec_host_kind TEXT NOT NULL DEFAULT 'unknown'`、
+    `exec_host_id`、`exec_hostname`、`exec_boot_id`（默认 ''）加在
+    `operations` 与 `archived_operations` 的建表 SQL；`ensure_schema` 用
+    `PRAGMA table_info(operations)` + ALTER 迁移旧库；`ensure_archive` 用
+    sqlite3_prepare 直接查 `archived_operations`，缺 `exec_host_kind` 时
+    一次 exec_sql 四个 ALTER。**所有 operations 的 SELECT 列表（13 处
+    `"result_seq, boot_id, pid ` 片段 + `branch()` 的 table 限定列表）与
+    两处 `INSERT INTO archived/operations ... SELECT`（列清单用
+    `"result_seq, boot_id, pid) "` 片段）都含新列，新增列时不要漏掉这些
+    字符串替换点；`result.*`/`operation.*` 读取在 pid 之后是 14..17**。
+    ③ `ExecHostInfo{kind="local", id, hostname, boot_id}`（session_store.hpp）；
+    `begin_operation(..., const ExecHostInfo &exec_host = ExecHostInfo{})`：
+    kind 空→local，boot 空→`read_boot_id()`，local 且 id/hostname 空→
+    `local_machine_id()`/`local_hostname()`（这两个 + `local_boot_id()` 是
+    session_store.hpp 导出的函数，**定义必须在匿名 namespace 外**）。
+    `AgentSettings::exec_host`；`Agent::exec_host()`；agent.hpp include
+    `session_store.hpp`。main() 在 rpc 分支前 `settings.exec_host =
+    resolve_exec_host(unix_client)`（unixd 时 kind=remote + hello 字段）。
+    App `record_operation_start` 传 `agent->exec_host()`；RPC 事件循环的
+    `begin_operation` 传 `settings.exec_host`。
+    ④ `operation_context_journal_json`（memory_service.cpp）fail-closed：
+    仅 `exec_host_kind=="local"` 或 `exec_host_id==local_machine_id()`
+    （非空）查本机 journal，否则返回 `{available:false, reason,
+    exec_host_kind, exec_host_id, exec_hostname, exec_boot_id}`；可用时
+    journal json 加 `available:true`。`operation_json` 输出四个新字段。
+    ⑤ 远端 pid：`ShellControl::started`（agent.hpp）；agent.cpp 在
+    `job->control` 创建后设置 `started` → `job->pid`；
+    `make_remote_shell_runner` 在 `shell.poll` 响应首次带 pid 时回调
+    `control.started`（`pid_reported` 标志）。
+    ⑥ main.cpp：远端 ShellRunner 抽成 `make_remote_shell_runner(std::string)`
+    （放在 `run_rpc_mode` 前）；`run_rpc_mode(settings, ShellRunner)`；
+    `std::string environment` 取远端不再排除 rpc；`mode=="rpc"` 分支建
+    rpc_shell 并传入。测试：`tests/jing/test_jing_remote_attribution.py`
+    （CMake `jing.remote_attribution`，TARGET libliui_unixd 时注册）、
+    `jing.rpc` 检查 local 归因与 pid、`jing.sessions` 的 exec-host /
+    legacy 迁移 / cold-archive 保留、`jing.memory` 的 fail-closed、
+    `unixd.protocol` 的 hello 字段。
   - 第六轮性能（2026-12-20）：
     ① 历史压缩改 zstd：`compress_history` 用 `ZSTD_compressBound` +
     `ZSTD_compress(dst, bound, src, size, 3)`，前缀 magic `"JZ2"`

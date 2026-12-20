@@ -1029,9 +1029,16 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
   tool_result 事件序号，另有 `boot_id` 与解析出的 `pid`；Agent 通过
   `operation_search` 跨本地会话检索（大 args 会被截断），尚无独立操作
-  回忆 UI；远端 unixd 的 `shell.poll` 已返回远端 pid，但景当前尚未把
-  它写回 Agent job，也未记录执行 host，因此远端操作的 pid 可能为空、
-  boot_id 是本机值（见 [`JING-RESEARCH.md`](history/JING-RESEARCH.md) §5）。
+  回忆 UI。执行主机归因记录在 `exec_host_kind`（`local` / `remote` /
+  `unknown`，旧行为 `unknown`）、`exec_host_id`（machine-id 或 hostname
+  回退）、`exec_hostname` 与 `exec_boot_id` 列；`--unix-socket` 时从
+  unixd `hello` 的 `host_id`/`hostname`/`boot_id` 取值，远端
+  `shell.poll` 返回的 pid 也会写回 Agent job 与账本（`pid` 现在是执行
+  主机的进程组 id）。本机操作默认 `local` 并填本机 machine-id/boot id。
+  `operation_context` 只在操作属于本机（`local`，或 host_id 等于本机
+  machine-id，例如 localhost unixd）时查询本机 journal；远端或
+  `unknown` 操作返回 `journal.available=false` 与原因，不再用本机 boot_id
+  误归因（见 [`JING-RESEARCH.md`](history/JING-RESEARCH.md) §5）。
   `operations_fts` 使用 FTS5 trigram 索引 tool/command/args/workspace/
   cwd/call_id，与 operations 由触发器同步；存量 operation 在 schema
   迁移时重建索引；
@@ -1420,8 +1427,9 @@ World: session.search / session.read / artifact.read /
 上下文被裁剪时，系统提示会告诉模型使用这些工具回查，而不是要求用户重述。
 这与 SQLite FTS5 和 artifact 存储使用同一份数据，不另建一套历史副本。
 
-`operation_search` 返回命令/工具、workspace/cwd、Unix 毫秒时间、`boot_id`
-和 `pid`，按时间倒序；`journal_query` 使用原生 `sd-journal` 按需读取
+`operation_search` 返回命令/工具、workspace/cwd、Unix 毫秒时间、`boot_id`、
+`pid` 以及 `exec_host_kind`/`exec_host_id`/`exec_hostname`/`exec_boot_id`，
+按时间倒序；`journal_query` 使用原生 `sd-journal` 按需读取
 systemd journal，不把日志复制进 SQLite。它支持相对时间（如 `-15m`）、
 Unix 秒/毫秒、ISO 本地时间、`now`、`@0`，按 boot/current、unit、PID、
 comm、priority 过滤并按消息子串过滤；省略 since/until 时默认只查最近
@@ -1490,7 +1498,9 @@ backup:<backup_id>
 `ref_value`（实际提交/快照名）。
 `operation_context` 会返回操作本身、邻近事件、通过 `backup_links` 显式
 关联的 created/restored/pre_restore/checkpoint/turn_backup 备份，以及按
-boot_id/时间窗查询的 journal；UI 在回合开始时记录用户消息的 event seq，
+boot_id/时间窗查询的 journal（仅本机操作；远端/`unknown` 操作返回
+`available=false` 而不是拿本机 journal 顶替）；UI 在回合开始时记录用户
+消息的 event seq，
 自动 Git/btrfs/状态备份把 `turn_start_seq` 随 outcome 传下并挂到
 `(turn_start_seq, turn_anchor_seq]` 内的全部 operation；旧会话、无显式
 起点时退回最后一条 user 事件，再退回锚点前最后一个 operation。journal
@@ -1578,4 +1588,6 @@ JSONL 命令，stdout 写入 JSONL 事件、响应和审批请求；它复用 Ag
 保存 Agent 历史。`abort` 中断当前回合并返回未消费的排队消息，`turn_cancelled`
 记录中止；`session.fork`/`session.fork_from`/`session.export` 与窗口模式共用
 同一套存储实现。
-当前 RPC 的 shell 与 fs_* 使用本机能力，不转发到 `--unix-socket` 远端。
+RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` 时
+`shell`/`shell_tty` 走远端 session、`fs_*` 走远端文件 provider、系统提示词
+取远端 `environment`，并且 `operations` 记录远端执行主机归因。

@@ -338,6 +338,23 @@ def main() -> int:
             if hello.get("uid") != os.getuid():
                 print(f"unexpected uid: {hello}", file=sys.stderr)
                 return 1
+            if "host.identity" not in hello.get("capabilities", []):
+                print(f"host.identity capability missing: {hello}",
+                      file=sys.stderr)
+                return 1
+            if (
+                not isinstance(hello.get("host_id"), str)
+                or not isinstance(hello.get("hostname"), str)
+                or not isinstance(hello.get("boot_id"), str)
+                or hello.get("host_id_source")
+                not in ("machine-id", "hostname", "unknown")
+            ):
+                print(f"hello host identity fields missing: {hello}",
+                      file=sys.stderr)
+                return 1
+            if hello.get("host_id") and "-" in hello["host_id"]:
+                print(f"host_id not normalized: {hello}", file=sys.stderr)
+                return 1
             mode = stat.S_IMODE(os.stat(path).st_mode)
             if mode != 0o600:
                 print(f"unexpected socket mode: {oct(mode)}", file=sys.stderr)
