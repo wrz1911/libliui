@@ -1954,6 +1954,98 @@ inline Value patch_op_schema_value() {
     return Value(std::move(schema));
 }
 
+inline Value scene_schema_value() {
+    auto list = [](std::initializer_list<std::string_view> names) {
+        Array array;
+        for (std::string_view name : names) {
+            array.push_back(Value(name));
+        }
+        return Value(std::move(array));
+    };
+    auto object_schema =
+        [&](std::initializer_list<std::string_view> required,
+            std::initializer_list<std::string_view> optional,
+            std::initializer_list<
+                std::pair<std::string_view, std::string_view>>
+                fields) {
+            Object entry;
+            entry.emplace("required", list(required));
+            entry.emplace("optional", list(optional));
+            Object type_map;
+            for (const auto &[field, type] : fields) {
+                type_map.emplace(std::string(field), Value(type));
+            }
+            entry.emplace("fields", Value(std::move(type_map)));
+            return Value(std::move(entry));
+        };
+    Object schema;
+    schema.emplace(
+        "Scene",
+        object_schema({"root"}, {"revision", "roles"},
+                      {{"revision", "integer"}, {"root", "Node"},
+                       {"roles", "RoleRecipe[]"}}));
+    schema.emplace(
+        "RoleRecipe",
+        object_schema({"name"}, {"style", "state_style"},
+                      {{"name", "string"}, {"style", "Style"},
+                       {"state_style", "StateStyle"}}));
+    schema.emplace(
+        "Node",
+        object_schema(
+            {"id", "kind"},
+            {"role", "state", "leaf", "text", "layout", "style",
+             "state_style", "children"},
+            {{"id", "string"}, {"kind", "Kind"}, {"role", "string"},
+             {"state", "State"}, {"leaf", "string"}, {"text", "string"},
+             {"layout", "Layout"}, {"style", "Style"},
+             {"state_style", "StateStyle"}, {"children", "Node[]"}}));
+    schema.emplace(
+        "Layout",
+        object_schema(
+            {}, {"width", "height", "padding", "gap", "columns", "clip",
+                 "align_x", "align_y", "max_lines", "overflow",
+                 "scroll_axis", "scroll_x", "scroll_y"},
+            {{"width", "SizeSpec"}, {"height", "SizeSpec"},
+             {"padding", "Length or Insets"}, {"gap", "Length"},
+             {"columns", "integer"}, {"clip", "boolean"},
+             {"align_x", "Align"}, {"align_y", "Align"},
+             {"max_lines", "integer"}, {"overflow", "Overflow"},
+             {"scroll_axis", "ScrollAxis"},
+             {"scroll_x", "number"}, {"scroll_y", "number"}}));
+    schema.emplace("Style",
+                   object_schema(
+                       {},
+                       {"text_role", "text_color", "fill", "border",
+                        "border_width", "opacity", "radius"},
+                       {{"text_role", "string"},
+                        {"text_color", "string"}, {"fill", "string"},
+                        {"border", "string"},
+                        {"border_width", "number"},
+                        {"opacity", "number"}, {"radius", "number"}}));
+    schema.emplace(
+        "StateStyle",
+        object_schema({}, {"hover", "pressed", "focused", "selected",
+                           "disabled", "loading", "invalid"},
+                      {{"hover", "Style"}, {"pressed", "Style"},
+                       {"focused", "Style"}, {"selected", "Style"},
+                       {"disabled", "Style"}, {"loading", "Style"},
+                       {"invalid", "Style"}}));
+    schema.emplace(
+        "SizeSpec",
+        object_schema({"mode"}, {"value", "weight"},
+                      {{"mode", "SizeMode"}, {"value", "Length"},
+                       {"weight", "number"}}));
+    schema.emplace("Length",
+                   make_object(
+                       {{"description",
+                         Value("number or {token: SpaceToken} or {px: number}")}}));
+    schema.emplace("Insets",
+                   make_object(
+                       {{"description",
+                         Value("Length, number, or {left,top,right,bottom}")}}));
+    return Value(std::move(schema));
+}
+
 inline Value catalog_value(const Catalog &catalog,
                            const Tokens *tokens = nullptr) {
     auto names = [](const auto &infos) {
@@ -2002,7 +2094,8 @@ inline Value catalog_value(const Catalog &catalog,
          {"limitations", Value(std::move(limitations))},
          {"tools", tool_catalog_value()},
          {"patch_ops", patch_ops_value()},
-         {"patch_op_schema", patch_op_schema_value()}};
+         {"patch_op_schema", patch_op_schema_value()},
+         {"scene_schema", scene_schema_value()}};
     if (tokens != nullptr) {
         object.emplace(
             "space_values",

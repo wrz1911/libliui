@@ -222,6 +222,10 @@ int main() {
                    catalog_response.find("\"returns\":\"Plan\"") !=
                        std::string::npos &&
                    catalog_response.find("\"returns\":\"Scene\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"scene_schema\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"SizeSpec\"") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
         return 1;

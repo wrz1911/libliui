@@ -5112,3 +5112,16 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - 未知工具、缺失工具、inspect 缺节点分别返回 `unknown_tool`、
   `missing_tool`、`node_not_found` 并带 suggestions；
 - catalog feature 39；无新增 limitation。
+
+
+## 255. 巽为风 scene schema（B-689，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- catalog 输出 `scene_schema`，包含 Scene/Node/RoleRecipe/Layout/Style/
+  StateStyle/SizeSpec 及 required/optional/fields；
+- `core.xun_json` 覆盖 `scene_schema` 与 `SizeSpec` 输出；
+- catalog feature 40；无新增 limitation。
