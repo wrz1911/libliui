@@ -515,6 +515,11 @@
   个工具的名字/摘要/字段）；xun.inspect 只收 scene/viewport/id，
   xun.validate 只收 scene/viewport/min_contrast，拒绝额外字段。feature 增
   tool_catalog；`core.xun_json` 覆盖 tools 与 foreign parameter 错误。
+- 巽为风诊断修复建议（B-683）：Diagnostic 增加 suggestions，add_diagnostic/
+  contrast/patch 错误按 DiagnosticCode 填入；JSON diagnostics 输出
+  suggestions；catalog 另列 patch_ops（14 个 op）。feature 增
+  diagnostic_suggestions、patch_op_catalog；`core.xun(_json)` 覆盖
+  unbounded_fill/contrast 建议与 patch_ops 输出。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

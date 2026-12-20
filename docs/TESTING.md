@@ -5034,3 +5034,16 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - 每个工具只接受自己的字段：inspect 拒绝 min_contrast，validate 拒绝 id；
 - `core.xun_json` 覆盖 tools 输出与 foreign parameter 返回 `ok:false`；
 - catalog feature 32；无新增 limitation。
+
+
+## 249. 巽为风诊断建议与 patch_ops 目录（B-683，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Diagnostic::suggestions` 由 code 生成并在 JSON 输出；
+- `xun.validate` 的高对比度阈值会触发 `contrast_low` 及 suggestions；
+- `xun.catalog` 输出 14 个 `patch_ops`；
+- catalog feature 34；无新增 limitation。

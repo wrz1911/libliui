@@ -409,6 +409,7 @@ struct Diagnostic {
     std::string message;
     float required = 0.0f;
     float available = 0.0f;
+    std::vector<std::string> suggestions;
 };
 
 struct SolvedNode {
@@ -796,7 +797,7 @@ inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
     {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 32> feature_infos{{
+inline constexpr std::array<std::string_view, 34> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -829,6 +830,8 @@ inline constexpr std::array<std::string_view, 32> feature_infos{{
     "text_caret_selection",
     "token_values",
     "tool_catalog",
+    "diagnostic_suggestions",
+    "patch_op_catalog",
 }};
 
 inline constexpr std::array<std::string_view, 3> limitation_infos{{
@@ -1197,6 +1200,55 @@ inline const Style *state_style_for(const StateStyle &styles,
     return nullptr;
 }
 
+inline std::vector<std::string>
+diagnostic_suggestions(DiagnosticCode code) {
+    switch (code) {
+        case DiagnosticCode::empty_id:
+            return {"set a stable non-empty id"};
+        case DiagnosticCode::duplicate_id:
+            return {"give each node a unique id"};
+        case DiagnosticCode::text_has_children:
+            return {"remove text children or use a container kind"};
+        case DiagnosticCode::unbounded_fill:
+            return {"give the parent axis an exact size or use Hug"};
+        case DiagnosticCode::content_overflow:
+            return {"increase the container, reduce children, or use scroll"};
+        case DiagnosticCode::text_overflow:
+            return {"increase height, reduce text, or set max_lines/overflow"};
+        case DiagnosticCode::text_measure_failed:
+            return {"check the headless text context"};
+        case DiagnosticCode::text_style_failed:
+            return {"check text role and color tokens"};
+        case DiagnosticCode::color_resolve_failed:
+            return {"check the theme color name"};
+        case DiagnosticCode::contrast_low:
+            return {"raise contrast or choose a different text/fill color"};
+        case DiagnosticCode::revision_mismatch:
+            return {"use the current revision or omit expected_revision"};
+        case DiagnosticCode::node_not_found:
+            return {"check the id or inspect the scene"};
+        case DiagnosticCode::patch_target_invalid:
+            return {"check the node kind and parent for this patch op"};
+        case DiagnosticCode::index_out_of_range:
+            return {"use an index from 0 to children.size()"};
+        case DiagnosticCode::custom_leaf_missing_name:
+            return {"set Node::leaf to a registered leaf name"};
+        case DiagnosticCode::custom_leaf_has_children:
+            return {"remove children or use a container kind"};
+        case DiagnosticCode::custom_leaf_needs_size:
+            return {"set Fixed width/height or bound the parent"};
+        case DiagnosticCode::grid_columns_invalid:
+            return {"set Layout::columns to at least 1"};
+        case DiagnosticCode::fill_not_supported:
+            return {"use Fixed/Hug or give the parent/grid axis an exact size"};
+        case DiagnosticCode::unknown_role:
+            return {"add a Scene role recipe or use a built-in role"};
+        case DiagnosticCode::scroll_clamped:
+            return {"reduce scroll offsets or enlarge the content"};
+    }
+    return {};
+}
+
 inline void add_diagnostic(std::vector<Diagnostic> &diagnostics,
                            Severity severity, DiagnosticCode code,
                            const Node &node, std::string message,
@@ -1209,6 +1261,7 @@ inline void add_diagnostic(std::vector<Diagnostic> &diagnostics,
         .message = std::move(message),
         .required = required,
         .available = available,
+        .suggestions = diagnostic_suggestions(code),
     });
 }
 
@@ -2540,6 +2593,8 @@ inline void validate_contrast(const SolvedNode &node,
                 .message = "text contrast below the requested threshold",
                 .required = min_contrast,
                 .available = ratio,
+                .suggestions =
+                    diagnostic_suggestions(DiagnosticCode::contrast_low),
             });
         }
     }
@@ -2661,6 +2716,9 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
             .code = DiagnosticCode::revision_mismatch,
             .node = {},
             .message = "scene revision does not match expected_revision",
+            .suggestions =
+                detail::diagnostic_suggestions(
+                    DiagnosticCode::revision_mismatch),
         });
     }
     Scene result = scene;
@@ -2671,6 +2729,7 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
             .code = code,
             .node = std::string(node),
             .message = std::move(message),
+            .suggestions = detail::diagnostic_suggestions(code),
         }};
     };
     for (const PatchOp &operation : operations) {

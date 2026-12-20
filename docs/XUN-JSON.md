@@ -84,11 +84,12 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 
 - `catalog_to_json`：版本、kinds/roles/size_modes/alignments/overflows/
   scroll_axes/states、colors/text_roles/space_tokens、可选 `space_values`、
-  诊断编码、features、limitations、`tools`（工具名/摘要/字段）；
+  诊断编码、features、limitations、`tools`（工具名/摘要/字段）、`patch_ops`；
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围）和
   diagnostics；
 - `validation_to_json`：`ok` 与诊断数组。
+- diagnostics 可带 `suggestions`，用于给出下一步修复动作。
 
 JSON 输出是紧凑 JSON；字段顺序由 `std::map` 保证确定。它不持有 World 或
 窗口状态，也不带 LAP 方法；若要在运行时提供给 agent，仍由应用通过自己的

@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 7 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 21 &&
-                   listed.features.size() == 32 &&
+                   listed.features.size() == 34 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -406,6 +406,17 @@ int main() {
     if (!check(hug_plan.has_value(), "solve hug") ||
         !check(has_code(*hug_plan, DiagnosticCode::unbounded_fill),
                "unbounded Fill is diagnosed")) {
+        return 1;
+    }
+    bool fill_suggestion = false;
+    for (const Diagnostic &diagnostic : hug_plan->diagnostics) {
+        if (diagnostic.code == DiagnosticCode::unbounded_fill &&
+            !diagnostic.suggestions.empty()) {
+            fill_suggestion = true;
+        }
+    }
+    if (!check(fill_suggestion,
+               "unbounded Fill carries a repair suggestion")) {
         return 1;
     }
 

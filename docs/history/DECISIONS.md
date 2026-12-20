@@ -743,6 +743,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-680 | 巽为风 catalog token 数值：catalog_value/catalog_to_json 接收可选 Tokens，输出 space_values；xun.catalog 使用 engine.tokens() 附带数值；静态 catalog 仍可只输出名称 | catalog 只列 spacing 名称，LLM 计划布局时仍不知道 Engine 的实际数值；把 Engine 拥有的值投影进 JSON，但不把 token 值写进全局静态 catalog；不改变 ABI/World/LAP |
 | B-681 | 巽为风收尾回归：Debug/Release 各 8 项匹配测试通过、真实窗口启动截图、文档链接检查通过；确认保留 global role registry/image/高度 Hug grid Fill 三个 limitation 并记录取舍 | 目标的基础文本、滚动、布局、查询与缓存闭环已覆盖；继续引入图像资源或全局 role registry 会改变所有权/全局状态边界，超出本轮“基础功能”范围；不改变 ABI/World/LAP |
 | B-682 | 巽为风工具自描述：catalog JSON 增加 tools 名/摘要/字段；按工具收紧 allowed fields（inspect 拒绝 min_contrast，validate 拒绝 id）；测试覆盖 tools 与 foreign parameter | LLM 需要从一次 catalog 调用知道自己能调什么、每个工具收哪些字段；共享宽松字段会让错误请求静默成功，难以修复；只改 JSON 分发，不增加协议或运行时 |
+| B-683 | 巽为风诊断修复建议：Diagnostic 增加 suggestions，按 code 填入可执行动作；JSON 输出建议；catalog 增加 patch_ops 清单 | “错误可修复”不能只给 code/message；把建议和 patch op 列表放进同一次查询，模型才能根据失败原因直接改 JSON；不引入自动修复或运行时 |
 
 ## 3. 继承自 Lyren
 

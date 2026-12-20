@@ -204,6 +204,10 @@ int main() {
                    catalog_response.find("\"space_values\"") !=
                        std::string::npos &&
                    catalog_response.find("\"tools\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"patch_ops\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"set_roles\"") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
         return 1;
@@ -228,6 +232,18 @@ int main() {
                    validate_response.find("\"diagnostics\"") !=
                        std::string::npos,
                "xun.validate JSON tool")) {
+        return 1;
+    }
+    const std::string contrast_request =
+        R"({"tool":"xun.validate","scene":)" + scene_json +
+        R"(,"viewport":)" + viewport_json +
+        R"(,"min_contrast":21})";
+    const std::string contrast_response =
+        libliui::xun::json::run_tool(*engine, *theme, contrast_request);
+    if (!check(contrast_response.find("\"ok\":true") != std::string::npos &&
+                   contrast_response.find("\"suggestions\"") !=
+                       std::string::npos,
+               "validate diagnostics carry repair suggestions")) {
         return 1;
     }
     const std::string inspect_request =

@@ -1698,13 +1698,23 @@ inline Value text_block_value(const TextBlock &block) {
 }
 
 inline Value diagnostic_value(const Diagnostic &diagnostic) {
-    return make_object(
-        {{"severity", Value(severity_name(diagnostic.severity))},
-         {"code", Value(diagnostic_name(diagnostic.code))},
-         {"node", Value(diagnostic.node)},
-         {"message", Value(diagnostic.message)},
-         {"required", Value(diagnostic.required)},
-         {"available", Value(diagnostic.available)}});
+    Object object{
+        {"severity", Value(severity_name(diagnostic.severity))},
+        {"code", Value(diagnostic_name(diagnostic.code))},
+        {"node", Value(diagnostic.node)},
+        {"message", Value(diagnostic.message)},
+        {"required", Value(diagnostic.required)},
+        {"available", Value(diagnostic.available)},
+    };
+    if (!diagnostic.suggestions.empty()) {
+        Array suggestions;
+        suggestions.reserve(diagnostic.suggestions.size());
+        for (const std::string &suggestion : diagnostic.suggestions) {
+            suggestions.push_back(Value(suggestion));
+        }
+        object.emplace("suggestions", Value(std::move(suggestions)));
+    }
+    return Value(std::move(object));
 }
 
 inline Value diagnostics_value(const std::vector<Diagnostic> &diagnostics) {
@@ -1821,6 +1831,18 @@ inline Value tool_catalog_value() {
     return Value(std::move(tools));
 }
 
+inline Value patch_ops_value() {
+    Array ops;
+    for (std::string_view op :
+         {"set_text", "set_role", "set_role_name", "set_size",
+          "set_padding", "set_gap", "set_style", "set_layout",
+          "set_state_style", "set_leaf", "set_state", "insert_child",
+          "remove_node", "set_roles"}) {
+        ops.push_back(Value(op));
+    }
+    return Value(std::move(ops));
+}
+
 inline Value catalog_value(const Catalog &catalog,
                            const Tokens *tokens = nullptr) {
     auto names = [](const auto &infos) {
@@ -1867,7 +1889,8 @@ inline Value catalog_value(const Catalog &catalog,
          {"diagnostics", Value(std::move(diagnostics))},
          {"features", Value(std::move(features))},
          {"limitations", Value(std::move(limitations))},
-         {"tools", tool_catalog_value()}};
+         {"tools", tool_catalog_value()},
+         {"patch_ops", patch_ops_value()}};
     if (tokens != nullptr) {
         object.emplace(
             "space_values",
