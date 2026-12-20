@@ -5,6 +5,25 @@
 - GitHub 远端为 `wrz1911/libliui`（`origin`，分支 `main`）。用户授权
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。
+- **环境与角色（2026-12-20 用户指定，长期约定）**：
+  - **本机**（此处，`~/jing/libliui`，Arch + KDE Wayland）是**开发机**：
+    改代码、Debug/Release 构建、GUI/Wayland 测试、`packaging/arch/makepkg`
+    打包含在内都在这里做。
+  - **`ssh note`**（192.168.1.3，用户 wrz，免密）是**真实用户平台**：
+    Arch + KDE Plasma/Wayland，用来按**正常的 PKGBUILD 打包 → `pacman -U`
+    安装 → 运行验证**（`packaging/arch` 的 `libliui` + `libliui-jing` 两个包，
+    就地 `makepkg` 后安装；服务器常驻的无头 RPC 服务端也部署在这里，见
+    “无界面服务端”）。**打包只保留项目里的 Arch PKGBUILD**
+    （`packaging/arch/`），当前不提供其他发行版的打包配置，不要新增
+    deb/rpm/Flatpak/容器镜像等打包文件。
+  - **`ssh libliui-ci`**（192.168.1.1:2222，root，路由器上的 Arch Linux
+    容器，4 核 8 GiB，无 `/dev/dri`、无 Wayland 显示会话；`~/.ssh/config`
+    有别名，免密可用，能访问 GitHub 与 Arch 镜像）是 **CI 容器**：以后与
+    GitHub Actions（`.github/workflows/ci.yml` → `scripts/ci.sh` 预设矩阵 +
+    文档链接/World 覆盖检查 + `scripts/install_smoke.sh` + ASan 预设）**一样
+    跑测试**。容器里没有 Wayland/GPU，`jing.*` GUI 测试脚本会打印
+    `SKIP: no Wayland session` 并返回 0（by design）；纯 C++ 单元测试
+    （core/ui/agency/canvas/net/icons/…）照常跑，是提交前回归的基线。
 - 源码位置（2026-12-20 迁移）：`libliui` 源码与 `libqimen`、`daojiayinpan`、
   `yinpanqimen-qt`、`tyme4cpp` 同在 `~/jing/`（工作区 btrfs 子卷，也是景的
   默认工作区与 Git 备份范围），不再位于 `~/Src/`；`~/Src/` 只留其他无关项目。

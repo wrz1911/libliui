@@ -2,6 +2,22 @@
 
 > 状态：测试计划实施中。当前已实现 `libliui_core` 的基础测试，见第 7 节。
 
+## 0. 环境角色（2026-12-20 用户约定）
+
+- **开发机**（本机，`~/jing/libliui`，Arch + KDE Wayland）：改代码、
+  Debug/Release 构建、Wayland/GUI 测试，以及 `packaging/arch/makepkg` 打包。
+- **真实用户平台 `note`**（`ssh note`，192.168.1.3，wrz，Arch + KDE
+  Plasma/Wayland）：用项目里的 PKGBUILD 正常 `makepkg` 打包、`pacman -U`
+  安装后运行验证；无头 RPC 服务端（`libliui-jing-rpc.service`）也部署在
+  这里。打包只保留 `packaging/arch/`（Arch），暂不提供其他发行版配置。
+- **CI 容器 `libliui-ci`**（`ssh libliui-ci`，路由器上的 Arch 容器，root，
+  4 核 8 GiB，无 `/dev/dri` 与 Wayland 会话）：与 GitHub Actions
+  （`.github/workflows/ci.yml` → `scripts/ci.sh` 预设矩阵 + 文档链接/World
+  覆盖检查、`scripts/install_smoke.sh`、ASan 预设）一样跑测试。容器里没有
+  Wayland 会话，`jing.*` GUI 测试会 `SKIP: no Wayland session`（返回 0），
+  纯 C++ 单元测试照常执行。仓库源码可从 GitHub 直接 clone 进容器
+  （容器能访问 github.com 与 Arch 镜像）。
+
 ## 1. 基线
 
 - Linux 唯一支持目标与硬基线：Clang 23+、C++26、systemd、Wayland、Vulkan；
