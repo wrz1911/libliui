@@ -48,14 +48,19 @@ constexpr std::size_t fallback_context_byte_budget = 3000000;
 
 
 bool readonly_program_allowlisted(std::string_view program) {
+    // Only programs that are read-only for *every* argument form belong
+    // here: this allowlist lets workspace_write skip the approval prompt
+    // for inspection commands, so a tool with a write or exec mode
+    // (sed's e/w commands, uniq's output operand, xxd/tree output files,
+    // ...) must stay out of it.
     static constexpr std::string_view programs[] = {
         "ls", "stat", "file", "pwd", "whoami", "id", "uname",
         "hostname", "date", "uptime", "df", "du", "free", "wc",
         "head", "tail", "cat", "nl", "basename", "dirname",
         "realpath", "readlink", "grep", "rg", "strings", "od",
-        "hexdump", "xxd", "md5sum", "sha1sum", "sha256sum",
-        "sha512sum", "b2sum", "cmp", "diff", "tree", "sort",
-        "uniq", "cut", "tr", "seq", "sed", "find", "git",
+        "hexdump", "md5sum", "sha1sum", "sha256sum",
+        "sha512sum", "b2sum", "cmp", "diff", "sort",
+        "cut", "tr", "seq", "find", "git",
         "journalctl", "ss", "lsof", "which", "whereis", "type", "ps",
     };
     return std::find(std::begin(programs), std::end(programs),
@@ -88,24 +93,75 @@ bool readonly_simple_command(const std::vector<std::string> &words) {
         }
         return false;
     };
+    // A short-option cluster (e.g. "-o", "-tK") containing `letter`;
+    // long options ("--...") are not inspected here.
+    const auto short_option_has = [&](char letter) {
+        for (std::size_t index = 1; index < words.size(); ++index) {
+            const std::string &word = words[index];
+            if (word.size() > 1 && word[0] == '-' &&
+                word[1] != '-' &&
+                word.find(letter) != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    };
     if (program == "sort") {
-        if (has_word("-o") || has_prefix("--output") ||
+        // -o FILE (also glued as -oFILE) writes its output to FILE;
+        // --compress-program runs an arbitrary program.
+        if (has_word("-o") || short_option_has('o') ||
+            has_prefix("--output") ||
             has_prefix("--compress-program")) {
             return false;
         }
         return true;
     }
-    if (program == "sed") {
+    if (program == "date") {
+        // -s/--set changes the system clock.
+        if (has_word("-s") || short_option_has('s') ||
+            has_prefix("--set")) {
+            return false;
+        }
+        return true;
+    }
+    if (program == "hostname") {
+        // A positional operand sets the hostname; -F/--file reads it from
+        // a file.
         for (std::size_t index = 1; index < words.size(); ++index) {
             const std::string &word = words[index];
-            if (word == "--in-place" ||
-                word.starts_with("--in-place=")) {
+            if (!word.starts_with('-') || word == "-F" ||
+                word == "--file" || word.starts_with("--file=")) {
                 return false;
             }
-            if (word.size() > 1 && word[0] == '-' &&
-                word.find('i') != std::string::npos &&
-                !word.starts_with("--")) {
-                return false;
+        }
+        return true;
+    }
+    if (program == "file") {
+        // -C/--compile writes a compiled magic database.
+        if (has_word("-C") || short_option_has('C') ||
+            has_prefix("--compile")) {
+            return false;
+        }
+        return true;
+    }
+    if (program == "ss") {
+        // -K/--kill terminates sockets.
+        if (has_word("-K") || short_option_has('K') ||
+            has_prefix("--kill")) {
+            return false;
+        }
+        return true;
+    }
+    if (program == "journalctl") {
+        // Maintenance modes rewrite the journal or its key state.
+        static constexpr std::string_view mutating[] = {
+            "--vacuum", "--rotate", "--flush", "--sync",
+            "--setup-keys", "--update-catalog", "--relinquish-var"};
+        for (std::size_t index = 1; index < words.size(); ++index) {
+            for (const std::string_view prefix : mutating) {
+                if (words[index].starts_with(prefix)) {
+                    return false;
+                }
             }
         }
         return true;
@@ -134,7 +190,8 @@ bool readonly_simple_command(const std::vector<std::string> &words) {
         std::size_t index = 1;
         while (index < words.size() && words[index].starts_with('-')) {
             const std::string &word = words[index];
-            if (word == "-c") {
+            if (word == "-c" || word == "-p" ||
+                word == "--paginate") {
                 return false;
             }
             if (word.starts_with("--output")) {
@@ -151,10 +208,31 @@ bool readonly_simple_command(const std::vector<std::string> &words) {
         }
         const std::string &sub = words[index];
         if (sub == "branch" || sub == "tag") {
+            static constexpr std::string_view mutating[] = {
+                "--delete", "--move", "--copy", "--force",
+                "--edit-description", "--set-upstream-to",
+                "--unset-upstream", "--create-reflog"};
             for (std::size_t next = index + 1; next < words.size();
                  ++next) {
-                if (!words[next].starts_with('-')) {
+                const std::string &word = words[next];
+                if (!word.starts_with('-')) {
                     return false;
+                }
+                for (const std::string_view prefix : mutating) {
+                    if (word == prefix ||
+                        (word.size() > prefix.size() &&
+                         word.starts_with(prefix) &&
+                         word[prefix.size()] == '=')) {
+                        return false;
+                    }
+                }
+                if (word.size() > 1 && word[1] != '-') {
+                    for (const char flag : {'d', 'D', 'm', 'M', 'c', 'C',
+                                            'f', 'u'}) {
+                        if (word.find(flag) != std::string::npos) {
+                            return false;
+                        }
+                    }
                 }
             }
             return true;
@@ -181,8 +259,9 @@ bool readonly_simple_command(const std::vector<std::string> &words) {
         }
         for (std::size_t next = index + 1; next < words.size();
              ++next) {
-            if (words[next] == "--output" ||
-                words[next].starts_with("--output=")) {
+            const std::string &word = words[next];
+            if (word == "--output" || word.starts_with("--output=") ||
+                word == "--ext-diff" || word == "--textconv") {
                 return false;
             }
         }

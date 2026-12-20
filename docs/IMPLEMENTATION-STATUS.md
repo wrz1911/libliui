@@ -417,10 +417,16 @@
 - 会话并行：回合进行中切换/新建会话会把旧回合转后台继续（独立 Agent +
   worker + SessionTag），前台为新会话新建 Agent；后台事件经
   `SessionStore::append_to()`/`save_agent_history_for()` 写入所属会话日志与
-  历史，后台回合不弹审批/询问（自动拒绝/跳过并记录），完成后写“后台 · 完成”
-  并在后台运行期间侧栏 `jing.session.<id>` description 标“ · 后台运行”；
-  `session_state` 单元测试覆盖 append_to/save_agent_history_for，
-  `jing.parallel` 在真实窗口里验证两个会话并发回合与切回恢复；
+  历史，后台回合不弹审批/询问（工厂回调直接拒绝/跳过，不碰 UI；每个审批/
+  询问请求自带 `ApprovalRequestState`/`QuestionRequestState`，前台模态框
+  与后台请求互不唤醒），切走会话时挂起的审批/询问按拒绝/跳过结束；完成后
+  写“后台 · 完成”并在后台运行期间侧栏 `jing.session.<id>` description 标
+  “ · 后台运行”；切回仍在后台运行的会话（`open_conversation()`）改为
+  `reattach_background_turn()` 把后台 Agent 接回前台而不是再建一个前台
+  Agent；`session_state` 单元测试覆盖 append_to/save_agent_history_for，
+  `jing.parallel` 在真实窗口里验证并发回合、切回 reattach（停止按钮出现、
+  无“后台 · 完成”、历史保留）、`jing.background_modal` 验证挂起审批在切换
+  时被拒绝且后台审批不干扰前台模态框；
 - 模型 fallback：`AgentSettings.fallback_models` +
   `JING_FALLBACK_MODELS`（逗号分隔）；主模型重试耗尽且非“已取消”时按候选
   顺序切换备用模型，切换成功后在当前回合保持活跃，`model_retry` 事件说明
@@ -846,7 +852,8 @@
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency`、
   `jing.agency_remote`、`jing.scroll`、`jing.icon`、`jing.instance`、
   `jing.notify`、`jing.timer`、`jing.jobs_view`、`jing.fallback` 与
-  `jing.parallel` 与 `jing.session_delete`，`jing.atspi` 通过真实 AT-SPI
+  `jing.parallel`、`jing.background_modal` 与 `jing.session_delete`，
+  `jing.atspi` 通过真实 AT-SPI
   客户端覆盖设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件

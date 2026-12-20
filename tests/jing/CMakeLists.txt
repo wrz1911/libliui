@@ -57,6 +57,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_parallel.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.parallel PROPERTIES TIMEOUT 60)
+    add_test(NAME jing.background_modal
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_background_modal.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.background_modal PROPERTIES TIMEOUT 60)
     add_test(NAME jing.fallback
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_fallback.py

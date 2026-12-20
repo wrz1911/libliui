@@ -584,18 +584,27 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
   放行，工作区内文件写入直接放行，工作区外写入仍弹审批；shell 命令仍由
   用户确认（任意 shell 命令无法在无沙箱环境中保证不越过工作区），但保守的
   只读检查命令白名单**免审批**：`Agent::shell_command_read_only()` 只接受
-  白名单程序（`ls`/`cat`/`head`/`tail`/`wc`/`stat`/`file`/`pwd`/`id`/
-  `uname`/`df`/`du`/`free`/`grep`/`rg`/`strings`/`od`/`hexdump`/`xxd`/
-  `md5sum`/`sha256sum` 等校验和/`cmp`/`diff`/`tree`/`sort`/`uniq`/`cut`/
-  `tr`/`seq`/`sed`（拒绝 `-i`）/`find`（拒绝 `-delete`/`-exec*`/`-ok*`/
-  `-fprint*`）/`git`（只读子命令 `status`/`log`/`show`/`diff`/`rev-parse`/
-  `ls-files`/`describe`/`blame`/`cat-file`/`shortlog`/`name-rev`，以及仅
-  列表形式的 `branch`/`tag`/`remote`–v，拒绝 `-c` 与 `--output`）/`ps`/
-  `ss`/`lsof`/`journalctl`/`which`/`whereis`/`type`），允许 `|`、`&&`、`||`、
-  `;` 串联；任何重定向（`>`/`<`）、命令替换（`$(...)`/反引号）、后台 `&`、
-  子 shell `( )`/`{ }`、带路径的程序名与 `awk`/`echo`/`printf`/`curl` 等都
-  不在白名单内，仍走审批；`AgentSettings.readonly_shell_auto_approve`
-  （默认 true）可整体关闭该免审批；`jing.agent` 覆盖分类器与免审批行为；
+  对任何参数形式都只读的白名单程序：`ls`/`stat`/`file`/`pwd`/`id`/`uname`/
+  `df`/`du`/`free`/`wc`/`head`/`tail`/`cat`/`nl`/`basename`/`dirname`/
+  `realpath`/`readlink`/`grep`/`rg`/`strings`/`od`/`hexdump`/`md5sum`/
+  `sha256sum` 等校验和/`cmp`/`diff`/`cut`/`tr`/`seq`/`ps`/`lsof`/`which`/
+  `whereis`/`type`，带写/执行模式的参数在分类器里被拒绝：`sort`（`-o`、
+  `-oFILE`、`--output*`、`--compress-program`）、`find`（`-delete`/
+  `-exec*`/`-ok*`/`-fprint*`）、`git`（只读子命令 `status`/`log`/`show`/
+  `diff`/`rev-parse`/`ls-files`/`describe`/`blame`/`cat-file`/`shortlog`/
+  `name-rev`，以及仅列表形式的 `branch`/`tag`/`remote -v`；拒绝 `-c`/
+  `-p`/`--paginate`/`--output*`/`--ext-diff`/`--textconv`，`branch`/`tag`
+  的删除、改名、设上游等改写短/长选项）、`file`（`-C`/`--compile`）、
+  `date`（`-s`/`--set`）、`hostname`（任何位置参数与 `-F`/`--file`）、`rg`
+  （`--pre`/`--hostname-bin`）、`ss`（`-K`/`--kill`）、`journalctl`
+  （`--vacuum*`/`--rotate`/`--flush`/`--sync`/`--setup-keys` 等维护参数）。
+  `sed`/`uniq`/`xxd`/`tree` 已移出白名单：`sed` 的 `e`/`w` 命令能执行任意
+  命令或写文件，`uniq in out`/`xxd in out`/`tree -o out` 的“只读”外表下
+  都能写文件。允许 `|`、`&&`、`||`、`;` 串联；任何重定向（`>`/`<`）、命令
+  替换（`$(...)`/反引号）、后台 `&`、子 shell `( )`/`{ }`、带路径的程序名
+  与 `awk`/`echo`/`printf`/`curl` 等都不在白名单内，仍走审批；
+  `AgentSettings.readonly_shell_auto_approve`（默认 true）可整体关闭该免
+  审批；`jing.agent` 覆盖分类器与免审批行为（含上述反例）；
 - `完全权限`：文件读写与 shell 命令都不再弹审批。
 
 权限设置写入 `session_settings.permission_mode`，切换会话时恢复。
@@ -849,13 +858,28 @@ session.fork_from / session.list
   tool_result/error/compaction/job_finished/turn_cancelled；turn_finished 时
   `finish_background_turn()` 保存该会话 Agent 历史
   `save_agent_history_for`、写“后台 · 完成”系统条目并 join 线程）。后台回合
-  不弹审批/询问：审批请求自动拒绝并在该会话记“控制 · 后台审批”，询问直接
-  跳过记“控制 · 后台询问”；窗口不在前台时完成后发桌面通知“后台会话已完成
-  回合”。侧栏 World 节点 `jing.session.<id>` 的 description 会追加
-  “ · 后台运行”。切回该会话会恢复保存的历史与事件；`jing.parallel` 在真实
-  窗口里验证：A 回合模型慢 3s 时 `jing.new_chat` 切换成功、侧栏显示“后台
-  运行”、B 愿望在 2.5s 内完成且 A 仍在后台、A 随后写入“甲的回答。”与
-  “后台 · 完成”、`session.open` 切回 A 后可见回答且两个会话历史都已保存；
+  不弹审批/询问：每个审批/询问请求自带状态对象（`ApprovalRequestState` /
+  `QuestionRequestState`，经 `QueuedEvent` 传给 UI），等待的 worker 只认
+  自己那个请求的 `decided`/`answered` 标志（或 shutdown/stop），所以后台
+  回合不会唤醒、也不会被前台模态框的按钮命中。工厂里给后台 tag 的审批/
+  询问回调直接返回拒绝/跳过（不经过 UI）；若兜底进入队列，`drain_events`
+  自动拒绝并在该会话记“控制 · 后台审批”/“控制 · 后台询问”。切走会话
+  （`detach_current_turn()`）时挂起的审批按拒绝、询问按跳过结束，后台
+  worker 不会卡在条件变量上；窗口不在前台时完成后发桌面通知“后台会话已
+  完成回合”。侧栏 World 节点 `jing.session.<id>` 的 description 会追加
+  “ · 后台运行”。切回仍在后台运行的会话（`open_conversation()` 里
+  `session_is_running_background()` 命中）不是新建前台 Agent，而是
+  `reattach_background_turn()` 把后台 Agent 连同 worker/tag 接回前台
+  （`foreground=true`、`busy_=true`，history 与设置保持它自己的，不再从
+  存储读旧快照覆盖），完成时走前台 `turn_finished` 而不写“后台 · 完成”。
+  `jing.parallel` 在真实窗口里验证：A 回合模型慢 4s 时 `jing.new_chat`
+  切换成功、侧栏显示“后台运行”、B 愿望在 2.5s 内完成且 A 仍在后台、
+  `session.open` 在 A 仍在跑时切回 → 出现停止按钮（已 reattach）、A 随后
+  以“甲的回答。”完成且没有“后台 · 完成”、侧栏不再显示“后台运行”、A 的
+  追问请求里带着上一轮回答（历史没有被覆盖）；`jing.background_modal`
+  验证：A 等审批时切新会话 → 模态框消失且命令被自动拒绝、A 后台继续；
+  B 的审批模态框显示期间 A 后台的第二个需要审批的命令被自动拒绝但不影响
+  B 的模态框，点“允许”后 B 的命令真的执行；
 - 模型 fallback：`AgentSettings.fallback_models`（`JING_FALLBACK_MODELS`
   逗号分隔，去空去重）列出备用模型。一步的模型请求先在当前活跃模型上做
   上下文压缩重试与指数退避重试；仍失败且错误不是“已取消”时，按顺序切换

@@ -2047,6 +2047,24 @@ std::string build_system_prompt(const std::string &environment) {
     return prompt;
 }
 
+// One pending approval / question request. Each request owns its state
+// so a background turn can never resolve (or be resolved by) the visible
+// session's modal: a waiting worker only wakes on its own request's flag,
+// on shutdown, or when its agent is stopped.
+struct ApprovalRequestState {
+    std::string session_id;
+    std::string command;
+    bool decided = false;
+    bool granted = false;
+};
+
+struct QuestionRequestState {
+    std::string session_id;
+    jing::UserQuestion question;
+    bool answered = false;
+    jing::UserQuestionAnswer answer;
+};
+
 struct QueuedEvent {
     enum class Kind {
         agent,
@@ -2063,6 +2081,8 @@ struct QueuedEvent {
     // own session id so events keep landing in the right log even after the
     // user switches the visible session.
     std::string session_id;
+    std::shared_ptr<ApprovalRequestState> approval_request;
+    std::shared_ptr<QuestionRequestState> question_request;
 };
 
 // Per-Agent identity shared between the App and an Agent's callbacks.
@@ -5650,13 +5670,23 @@ public:
             request_frame();
             return false;
         }
-        if (detached || !agent) {
-            (void)create_foreground_agent();
-        } else if (agent_tag) {
-            agent_tag->id = session_store->current_id();
+        bool reattached = false;
+        if (session_is_running_background(session_store->current_id())) {
+            // 目标会话还有回合在后台跑：把它的 agent 接回前台，而不是再给
+            // 它建一个空 history 的前台 agent（否则同一会话有两个 agent，
+            // 后台 turn 的完成事件也会被当成前台事件处理）。
+            reattached = reattach_background_turn(
+                session_store->current_id());
         }
-        (void)agent->set_history(session_store->agent_history());
-        apply_session_settings();
+        if (!reattached) {
+            if (detached || !agent) {
+                (void)create_foreground_agent();
+            } else if (agent_tag) {
+                agent_tag->id = session_store->current_id();
+            }
+            (void)agent->set_history(session_store->agent_history());
+            apply_session_settings();
+        }
         model_menu_open_ = false;
         permission_menu_open_ = false;
         clear_published_messages();
@@ -5673,7 +5703,9 @@ public:
         context_usage_valid_ = false;
         context_tokens_ = 0;
         context_window_tokens_ = 0;
-        status = "已打开会话";
+        if (!reattached) {
+            status = "已打开会话";
+        }
         set_input_focus(true);
         return true;
     }
@@ -5841,44 +5873,49 @@ public:
             std::move(event));
     }
 
-    bool request_approval_for(const std::string &session_id,
+    // `tag->foreground` is checked twice: in the agent factory's approval
+    // lambda (a background turn never reaches the UI) and again here.
+    // Each request carries its own state object, so a stale modal or a
+    // background request can never wake or resolve another request.
+    bool request_approval_for(const std::shared_ptr<SessionTag> &tag,
                               std::string_view command) {
-        if (shutting_down_.load()) {
+        if (!tag || shutting_down_.load() || !tag->foreground.load()) {
             return false;
         }
+        jing::Agent *tagged = tag->agent.load();
+        auto request = std::make_shared<ApprovalRequestState>();
+        request->session_id = tag->id;
+        request->command = std::string(command);
         {
             std::lock_guard lock(approval_mutex_);
-            if (agent && agent->stop_requested()) {
+            if (shutting_down_.load() ||
+                (tagged && tagged->stop_requested()) ||
+                approval_active_) {
                 return false;
             }
-            approval_waiting_ = true;
-            approval_granted_ = false;
+            approval_active_ = request;
         }
         {
             std::lock_guard lock(queue_mutex_);
             events_.push_back(QueuedEvent{
                 .kind = QueuedEvent::Kind::approval,
-                .command = std::string(command),
-                .session_id = session_id});
+                .command = request->command,
+                .session_id = request->session_id,
+                .approval_request = request});
         }
         wake_ui();
         std::unique_lock lock(approval_mutex_);
-        if (agent && agent->stop_requested()) {
-            approval_waiting_ = false;
-            return false;
-        }
         approval_cv_.wait(lock, [&] {
-            return !approval_waiting_ || shutting_down_.load() ||
-                   (agent && agent->stop_requested());
+            return request->decided || shutting_down_.load() ||
+                   (tagged && tagged->stop_requested());
         });
-        return approval_granted_ && !shutting_down_.load() &&
-               !(agent && agent->stop_requested());
-    }
-
-    bool request_approval(std::string_view command) {
-        return request_approval_for(
-            session_store ? session_store->current_id() : std::string{},
-            command);
+        const bool allowed = request->decided && request->granted &&
+                             !shutting_down_.load() &&
+                             !(tagged && tagged->stop_requested());
+        if (approval_active_ == request) {
+            approval_active_.reset();
+        }
+        return allowed;
     }
 
     void resolve_approval(bool allow) {
@@ -5886,8 +5923,11 @@ public:
             remote_approval_pending_ = false;
             {
                 std::lock_guard lock(approval_mutex_);
-                approval_granted_ = allow;
-                approval_waiting_ = false;
+                if (approval_active_) {
+                    approval_active_->decided = true;
+                    approval_active_->granted = allow;
+                    approval_active_.reset();
+                }
             }
             approval_command_.reset();
             send_remote_command(
@@ -5897,8 +5937,11 @@ public:
         }
         {
             std::lock_guard lock(approval_mutex_);
-            approval_granted_ = allow;
-            approval_waiting_ = false;
+            if (approval_active_) {
+                approval_active_->decided = true;
+                approval_active_->granted = allow;
+                approval_active_.reset();
+            }
         }
         approval_command_.reset();
         approval_cv_.notify_all();
@@ -5906,52 +5949,46 @@ public:
     }
 
     std::optional<jing::UserQuestionAnswer> request_question_for(
-        const std::string &session_id,
+        const std::shared_ptr<SessionTag> &tag,
         const jing::UserQuestion &question) {
-        if (shutting_down_.load()) {
+        if (!tag || shutting_down_.load() || !tag->foreground.load()) {
             return std::nullopt;
         }
+        jing::Agent *tagged = tag->agent.load();
+        auto request = std::make_shared<QuestionRequestState>();
+        request->session_id = tag->id;
+        request->question = question;
         {
             std::lock_guard lock(question_mutex_);
-            if (agent && agent->stop_requested()) {
+            if (shutting_down_.load() ||
+                (tagged && tagged->stop_requested()) ||
+                question_active_) {
                 return std::nullopt;
             }
-            question_waiting_ = true;
-            question_answer_.reset();
+            question_active_ = request;
         }
         {
             std::lock_guard lock(queue_mutex_);
             events_.push_back(QueuedEvent{
                 .kind = QueuedEvent::Kind::question,
                 .question = question,
-                .session_id = session_id});
+                .session_id = request->session_id,
+                .question_request = request});
         }
         wake_ui();
         std::unique_lock lock(question_mutex_);
-        if (agent && agent->stop_requested()) {
-            question_waiting_ = false;
-            return std::nullopt;
-        }
         question_cv_.wait(lock, [&] {
-            return !question_waiting_ || shutting_down_.load() ||
-                   (agent && agent->stop_requested());
+            return request->answered || shutting_down_.load() ||
+                   (tagged && tagged->stop_requested());
         });
+        if (question_active_ == request) {
+            question_active_.reset();
+        }
         if (shutting_down_.load() ||
-            (agent && agent->stop_requested())) {
-            question_waiting_ = false;
-            question_answer_.reset();
+            (tagged && tagged->stop_requested())) {
             return std::nullopt;
         }
-        auto answer = question_answer_;
-        question_waiting_ = false;
-        return answer;
-    }
-
-    std::optional<jing::UserQuestionAnswer> request_question(
-        const jing::UserQuestion &question) {
-        return request_question_for(
-            session_store ? session_store->current_id() : std::string{},
-            question);
+        return request->answer;
     }
 
     void resolve_question(bool skipped, std::size_t index) {
@@ -5969,8 +6006,11 @@ public:
         }
         {
             std::lock_guard lock(question_mutex_);
-            question_answer_ = std::move(answer);
-            question_waiting_ = false;
+            if (question_displayed_) {
+                question_displayed_->answer = std::move(answer);
+                question_displayed_->answered = true;
+                question_displayed_.reset();
+            }
         }
         pending_question_.reset();
         question_cv_.notify_all();
@@ -5981,8 +6021,16 @@ public:
     void cancel_question() {
         {
             std::lock_guard lock(question_mutex_);
-            question_waiting_ = false;
-            question_answer_.reset();
+            if (question_active_) {
+                question_active_->answer = jing::UserQuestionAnswer{};
+                question_active_->answer.skipped = true;
+                question_active_->answered = true;
+                question_active_.reset();
+            }
+            if (question_displayed_) {
+                question_displayed_->answered = true;
+                question_displayed_.reset();
+            }
         }
         pending_question_.reset();
         question_cv_.notify_all();
@@ -6472,20 +6520,42 @@ public:
         turn_process_log_.clear();
         turn_process_labels_.clear();
         approval_command_.reset();
+        // 被 detach 的回合可能正卡在审批/询问的等待上：按拒绝/跳过结束，
+        // 否则它会永远停在条件变量上（后台 turn 不弹模态框）。
+        {
+            std::lock_guard lock(approval_mutex_);
+            if (approval_active_) {
+                approval_active_->decided = true;
+                approval_active_->granted = false;
+                approval_active_.reset();
+            }
+        }
+        approval_cv_.notify_all();
+        cancel_question();
         return true;
     }
 
     // Undo detach_current_turn() when the switch/new-session operation it
     // was made for fails: the background turn becomes the foreground turn
-    // again (only valid while the user is still on that session).
+    // again (only valid while the user is still on that session). Also
+    // used when opening a session whose turn is still running in the
+    // background: an idle foreground agent (if any) is dropped first.
     bool reattach_background_turn(const std::string &session_id) {
-        if (agent || busy_) {
+        if (busy_) {
             return false;
         }
         for (auto it = background_turns_.begin();
              it != background_turns_.end(); ++it) {
             if ((*it)->session_id != session_id) {
                 continue;
+            }
+            if (agent) {
+                if (worker_.joinable()) {
+                    worker_.join();
+                }
+                agent.reset();
+                agent_tag.reset();
+                worker_state_.reset();
             }
             auto turn = std::move(*it);
             background_turns_.erase(it);
@@ -6780,14 +6850,22 @@ public:
         window_action_cv_.notify_all();
         {
             std::lock_guard lock(approval_mutex_);
-            approval_waiting_ = false;
-            approval_granted_ = false;
+            if (approval_active_) {
+                approval_active_->decided = true;
+                approval_active_->granted = false;
+                approval_active_.reset();
+            }
         }
         approval_cv_.notify_all();
         {
             std::lock_guard lock(question_mutex_);
-            question_waiting_ = false;
-            question_answer_.reset();
+            if (question_active_) {
+                question_active_->answer = jing::UserQuestionAnswer{};
+                question_active_->answer.skipped = true;
+                question_active_->answered = true;
+                question_active_.reset();
+            }
+            question_displayed_.reset();
         }
         pending_question_.reset();
         question_cv_.notify_all();
@@ -17624,16 +17702,20 @@ private:
                 }
                 const std::string type = value.value("type", "");
                 if (type == "approval_request") {
+                    auto request = std::make_shared<ApprovalRequestState>();
+                    request->session_id = current;
+                    request->command =
+                        json_string_field(value, "command");
                     {
                         std::lock_guard lock(approval_mutex_);
-                        approval_waiting_ = true;
-                        approval_granted_ = false;
+                        approval_active_ = request;
                     }
                     remote_approval_pending_ = true;
                     QueuedEvent queued;
                     queued.kind = QueuedEvent::Kind::approval;
-                    queued.command = json_string_field(value, "command");
+                    queued.command = request->command;
                     queued.session_id = current;
+                    queued.approval_request = request;
                     events.push_back(std::move(queued));
                     continue;
                 }
@@ -17823,10 +17905,14 @@ private:
                         Entry::Kind::process, "控制 · 后台审批",
                         "后台会话需要审批的命令已自动拒绝：" +
                             queued.command);
-                    {
+                    if (queued.approval_request) {
                         std::lock_guard lock(approval_mutex_);
-                        approval_granted_ = false;
-                        approval_waiting_ = false;
+                        queued.approval_request->decided = true;
+                        queued.approval_request->granted = false;
+                        if (approval_active_ ==
+                            queued.approval_request) {
+                            approval_active_.reset();
+                        }
                     }
                     approval_cv_.notify_all();
                     world_dirty_ = true;
@@ -17837,10 +17923,16 @@ private:
                         queued.session_id, Entry::Channel::system,
                         Entry::Kind::process, "控制 · 后台询问",
                         "后台会话的询问已跳过：" + queued.question.question);
-                    {
+                    if (queued.question_request) {
                         std::lock_guard lock(question_mutex_);
-                        question_waiting_ = false;
-                        question_answer_.reset();
+                        queued.question_request->answer =
+                            jing::UserQuestionAnswer{};
+                        queued.question_request->answer.skipped = true;
+                        queued.question_request->answered = true;
+                        if (question_active_ ==
+                            queued.question_request) {
+                            question_active_.reset();
+                        }
                     }
                     question_cv_.notify_all();
                     world_dirty_ = true;
@@ -17850,13 +17942,27 @@ private:
                 continue;
             }
             if (queued.kind == QueuedEvent::Kind::approval) {
-                bool approval_waiting = false;
+                bool active = false;
                 {
                     std::lock_guard lock(approval_mutex_);
-                    approval_waiting = approval_waiting_;
+                    active = queued.approval_request &&
+                             approval_active_ ==
+                                 queued.approval_request &&
+                             !queued.approval_request->decided;
                 }
-                if (!approval_waiting ||
+                if (!active ||
                     (agent && agent->stop_requested())) {
+                    // 请求已解决/已取消：确保等待方被唤醒并得到拒绝。
+                    if (queued.approval_request) {
+                        std::lock_guard lock(approval_mutex_);
+                        queued.approval_request->decided = true;
+                        queued.approval_request->granted = false;
+                        if (approval_active_ ==
+                            queued.approval_request) {
+                            approval_active_.reset();
+                        }
+                    }
+                    approval_cv_.notify_all();
                     continue;
                 }
                 if (search_focused_) {
@@ -17873,14 +17979,29 @@ private:
                 continue;
             }
             if (queued.kind == QueuedEvent::Kind::question) {
-                bool question_waiting = false;
+                bool active = false;
                 {
                     std::lock_guard lock(question_mutex_);
-                    question_waiting = question_waiting_;
+                    active = queued.question_request &&
+                             question_active_ ==
+                                 queued.question_request &&
+                             !queued.question_request->answered;
                 }
-                if (!question_waiting ||
+                if (!active ||
                     (agent && agent->stop_requested()) ||
                     shutting_down_.load()) {
+                    if (queued.question_request) {
+                        std::lock_guard lock(question_mutex_);
+                        queued.question_request->answer =
+                            jing::UserQuestionAnswer{};
+                        queued.question_request->answer.skipped = true;
+                        queued.question_request->answered = true;
+                        if (question_active_ ==
+                            queued.question_request) {
+                            question_active_.reset();
+                        }
+                    }
+                    question_cv_.notify_all();
                     continue;
                 }
                 if (search_focused_) {
@@ -17891,6 +18012,7 @@ private:
                 session_context_menu_open_ = false;
                 account_panel_open_ = false;
                 host_input_focused_ = false;
+                question_displayed_ = queued.question_request;
                 pending_question_ = std::move(queued.question);
                 status = "等待你的选择";
                 set_input_focus(false);
@@ -18724,12 +18846,12 @@ private:
     std::deque<QueuedEvent> events_;
     std::mutex approval_mutex_;
     std::condition_variable approval_cv_;
-    bool approval_waiting_ = false;
-    bool approval_granted_ = false;
+    std::shared_ptr<ApprovalRequestState> approval_active_;
     std::mutex question_mutex_;
     std::condition_variable question_cv_;
-    bool question_waiting_ = false;
-    std::optional<jing::UserQuestionAnswer> question_answer_;
+    std::shared_ptr<QuestionRequestState> question_active_;
+    // UI-thread only: the request currently shown as the question modal.
+    std::shared_ptr<QuestionRequestState> question_displayed_;
     std::atomic_bool shutting_down_{false};
 };
 
@@ -22335,7 +22457,11 @@ int main(int argc, char **argv) {
                     });
             },
             [&app, tag](std::string_view command) {
-                return app.request_approval_for(tag->id, command);
+                // 后台会话不弹审批：直接拒绝（不碰任何共享状态）。
+                if (!tag->foreground.load()) {
+                    return false;
+                }
+                return app.request_approval_for(tag, command);
             },
             [&app, tag](jing::AgentEvent event) {
                 app.enqueue_agent_for(tag->id, std::move(event));
@@ -22346,7 +22472,7 @@ int main(int argc, char **argv) {
                 if (!tag->foreground.load()) {
                     return std::nullopt;
                 }
-                return app.request_question_for(tag->id, question);
+                return app.request_question_for(tag, question);
             });
         });
     (void)app.create_foreground_agent();

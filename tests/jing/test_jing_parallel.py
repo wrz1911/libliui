@@ -36,9 +36,11 @@ class Handler(BaseHTTPRequestHandler):
         text = json.dumps(request.get("messages", []), ensure_ascii=False)
         with self.lock:
             type(self).requests.append(text)
-        if "甲愿望" in text:
+        if "甲追问" in text:
+            answer = "甲后续。"
+        elif "甲愿望" in text:
             # Slow first turn: keeps session A busy while the user moves on.
-            time.sleep(3.0)
+            time.sleep(4.0)
             answer = "甲的回答。"
         else:
             answer = "乙的回答。"
@@ -213,25 +215,9 @@ def main() -> int:
             "session A still running after B answered",
         )
 
-        # A's background turn finishes and records its events + history.
-        wait_until(
-            lambda: any(
-                kind == "assistant" and text == "甲的回答。"
-                for kind, _title, text in session_events(db_path, session_a)
-            ),
-            time.monotonic() + 10,
-            "session A answers in the background",
-        )
-        wait_until(
-            lambda: any(
-                title == "后台 · 完成"
-                for _kind, title, _text in session_events(db_path, session_a)
-            ),
-            time.monotonic() + 8,
-            "session A background completion notice",
-        )
-
-        # Switch back to A and confirm the answer is visible there.
+        # Switch back to A while its turn is still running: the
+        # background agent is reattached to the foreground (busy stop
+        # button visible, no second agent for the same session).
         agent.call(
             "command",
             {"name": "session.open", "args": {"id": session_a}},
@@ -242,17 +228,85 @@ def main() -> int:
                 node.get("id") == "jing.session"
                 and node.get("description") == session_a
                 for node in value
+            )
+            and any(node.get("id") == "jing.stop" for node in value),
+            time.monotonic() + 8,
+            "session A reattached as the running foreground turn",
+        )
+
+        # A's turn finishes in the foreground: answer recorded, stop
+        # button gone, and no "后台 · 完成" notice (it was not a
+        # background completion).
+        wait_until(
+            lambda: any(
+                kind == "assistant" and text == "甲的回答。"
+                for kind, _title, text in session_events(db_path, session_a)
+            ),
+            time.monotonic() + 10,
+            "session A answers after reattach",
+        )
+        helpers.wait_for(
+            agent.snapshot,
+            lambda value: not any(
+                node.get("id") == "jing.stop" for node in value
             ),
             time.monotonic() + 8,
-            "session A is current again",
+            "session A turn finished",
         )
         events_a = session_events(db_path, session_a)
-        if not any(
-            kind == "assistant" and text == "甲的回答。"
-            for kind, _title, text in events_a
+        if any(
+            title == "后台 · 完成" for _kind, title, _text in events_a
         ):
-            print(f"session A events missing answer: {events_a!r}",
+            print(
+                "reattached turn must not log a background completion: "
+                f"{events_a!r}",
+                file=sys.stderr,
+            )
+            return 1
+        # The sidebar no longer marks A as running in the background (the
+        # reattached turn must have been removed from background_turns_).
+        nodes = agent.snapshot()
+        if any(
+            node.get("id") == "jing.session." + session_a
+            and "后台运行" in str(node.get("description", ""))
+            for node in nodes
+        ):
+            print("session A still marked as running in the background",
                   file=sys.stderr)
+            return 1
+        # A follow-up wish in A carries the reattached agent's history
+        # (the previous answer must reach the model).
+        response = agent.call(
+            "command", {"name": "wish.submit", "args": {"text": "甲追问"}}
+        )
+        if not response.get("result", {}).get("result", {}).get(
+            "submitted"
+        ):
+            print(f"follow-up wish.submit failed: {response}",
+                  file=sys.stderr)
+            return 1
+        wait_until(
+            lambda: any(
+                kind == "assistant" and text == "甲后续。"
+                for kind, _title, text in session_events(db_path, session_a)
+            ),
+            time.monotonic() + 8,
+            "session A follow-up answered",
+        )
+        with Handler.lock:
+            follow_up = [
+                text
+                for text in Handler.requests
+                if "甲追问" in text
+            ]
+        if not follow_up or not any(
+            "甲的回答。" in text for text in follow_up
+        ):
+            print(
+                "follow-up request lost the previous answer from history: "
+                f"{follow_up!r}",
+                file=sys.stderr,
+            )
             return 1
     finally:
         if agent is not None:
