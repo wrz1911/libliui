@@ -4156,3 +4156,19 @@ ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
   renderer 布局变化后重编译；重编译后均通过；
 - 内部 filter 材质仍在提交末尾释放，公开 Material 只按 GPU 完成序号退役，
   不改变像素输出或公开 ABI。
+
+
+## 193. LAP PID 身份状态文件（B-626，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^core\.lap_(robustness|persistent)$' --output-on-failure
+```
+
+- `lap run` 写 JSON 状态文件，至少包含 `pid`、`start_time_ticks`、`socket` 和
+  `log`；`core.lap_persistent` 检查这些字段并继续验证 session/capture/stop；
+- `core.lap_robustness` 启动一个带 `--agency` 参数的替身进程，写入一个
+  starttime 不匹配的状态文件，`lap stop` 必须拒绝并报身份不匹配，替身进程
+  必须保持存活；
+- 旧整数 PID 文件仍被读取，但只能退回命令行 `--agency` 校验；新 state 文件
+  用临时文件 + `os.replace` 写入；
+- 不改变 LAP 协议或公开 ABI，不改变正常运行路径的停止行为。

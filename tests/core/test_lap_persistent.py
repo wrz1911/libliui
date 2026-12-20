@@ -45,6 +45,21 @@ def main() -> int:
         if not os.path.exists(pid_file):
             print("lap run did not write a PID file", file=sys.stderr)
             return 1
+        try:
+            pid_state = json.loads(Path(pid_file).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            print(f"lap run wrote an unreadable PID state: {error}",
+                  file=sys.stderr)
+            return 1
+        if (
+            not isinstance(pid_state, dict)
+            or pid_state.get("pid") != launched.get("pid")
+            or not isinstance(pid_state.get("start_time_ticks"), int)
+            or pid_state.get("socket") != socket_path
+        ):
+            print(f"lap run wrote incomplete PID state: {pid_state}",
+                  file=sys.stderr)
+            return 1
         stopped = False
         try:
             session_input = "\n".join([

@@ -265,15 +265,16 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   1025/2049 节点快照约 4.26/8.45 ms，剩余成本主要是 JSON 构建。
   `snapshot_at` 回放也已为 node/command 建立局部索引；1025 节点、2000/8000
   次更新的 replay 约 6.08/9.93 ms，剩余成本是事件 payload 解析与 JSON；
-- `lap run` 的 socket/log 临时文件和 PID 身份只做了基础保护；PID 在另一个
-  LAP 应用间复用的极端情况仍需更完整的身份/状态文件；
+- `lap run` 的 PID 身份已补（B-626）：状态文件记录 `pid`、`/proc` starttime、
+  socket/log，`lap stop` 在 PID 复用但 starttime 不符时拒绝停止；旧整数 PID
+  文件仍兼容但只能退回命令行校验。socket/log 临时文件仍只做基础清理；
 - UNIX 模块的 fd/信号卫生（B-610）已补：socket 不再进入 shell 子进程、
   stdin 原 fd 在子进程关闭、spawn 清空信号屏蔽并重置 `SIGPIPE`、unixd 不
   抢占 live socket；会话/传输生命周期又补了 owner 断开清理、daemon 退出
   停止会话、finished session TTL、单客户端及 lap 客户端输入/输出边界、
-  本地 connect/accept 的 EINTR 重试（B-614..B-624）。仍未解决：unix client
-  单次请求无超时、unixd accept 线程退出时未显式 join（session worker 由
-  live_sessions 等待）；
+  本地 connect/accept 的 EINTR 重试（B-614..B-624）。unix client 的请求超时
+  已由 `set_timeout_ms` 覆盖；仍未解决：unixd accept 线程退出时未显式 join
+  （session worker 由 live_sessions 等待）；
 - 词表仍不是全部公开 API 的自动生成索引；本次补了运行入口、材质、纹理与
   错误/成本词，长尾入口仍可能漏检。
 

@@ -172,10 +172,10 @@
   live 拒绝启动，仅 stale 才 unlink。`unixd.protocol` 覆盖子进程无继承 socket
   和 live socket 拒绝；`unix.shell` 保持原覆盖。fish 自身忽略 SIGPIPE，
   不能作为信号继承的可靠测试载体（相关代码经审查修复，不伪造自动化覆盖）。
-  本轮未解决：unix client 的单次请求无超时、unixd 线程 detach 后的关机回收、
-  OAuth 只在媒体预设跑了 `media.oauth` 回归（未做 fd 继承专项测试）。调研来源见
-  `docs/UNIXD.md` 安全边界（POSIX posix_spawn、accept4 CLOEXEC、SIGPIPE
-  继承案例）。
+  后续已补 unix client 的 `set_timeout_ms` 请求超时；仍未解决 unixd 线程
+  detach 后的关机回收、OAuth 只在媒体预设跑了 `media.oauth` 回归（未做 fd
+  继承专项测试）。调研来源见 `docs/UNIXD.md` 安全边界（POSIX posix_spawn、
+  accept4 CLOEXEC、SIGPIPE 继承案例）。
 - 资源 GPU 销毁延迟（B-611）：`Gradient`、`Image`、旧式 `Texture` 和 `Layer`
   的句柄销毁时改走 `Renderer::defer_destroy_texture`，在帧提交/读回后统一
   释放；修复了离屏瞬态 Gradient 触发的 `VK_ERROR_DEVICE_LOST`。CPU 句柄
@@ -187,6 +187,13 @@
   销毁；uniform slot 按提交完成序号延迟释放，pipeline 仍由 renderer 缓存。
   `Layer` 保存 MaterialId，复用 Layer 前必须清除/替换材质。离屏瞬态
   Material 测试在旧实现下失败，修复后通过。
+- LAP PID 身份（B-626）：`lap run` 写 JSON 状态文件（version/pid/
+  start_time_ticks/socket/log，临时文件 + `os.replace` 原子替换）；
+  `lap stop --pid-file` 在发信号前校验 `/proc/<pid>/stat` 的 starttime 与记录
+  一致，PID 被另一个 LAP 应用复用时拒绝停止；旧整数 PID 文件仍兼容但只能
+  退回命令行检查。`process_alive`/状态文件解析改为最后 `)` 后切分字段，
+  不把 comm 中的空格当字段边界。`core.lap_robustness` 覆盖 starttime 不匹配
+  时的拒绝且不误杀进程，`core.lap_persistent` 覆盖状态文件字段。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

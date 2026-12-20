@@ -6,8 +6,12 @@ from __future__ import annotations
 import base64
 import importlib.machinery
 import importlib.util
+import json
+import os
 import struct
+import subprocess
 import sys
+import tempfile
 import time
 import zlib
 from pathlib import Path
@@ -106,7 +110,6 @@ def main() -> int:
         0, 0, 0, 0,            # transparent
         1, 2, 3, 255,
     ])
-    import tempfile
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory) / "frame.png"
         lap.write_bgra_png(str(target), 2, 2, bgra)
@@ -191,6 +194,63 @@ def main() -> int:
     ):
         print("LAP response readline was not bounded", file=sys.stderr)
         return 1
+
+    # A PID file must identify the original process, not just a reused PID
+    # whose command line happens to contain --agency.
+    with tempfile.TemporaryDirectory() as directory:
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)", "--agency"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            start_time = lap.process_start_time(child.pid)
+            if start_time is None:
+                print("cannot read dummy process start time", file=sys.stderr)
+                return 1
+            state_path = Path(directory) / "app.pid"
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "version": lap.PID_STATE_VERSION,
+                        "pid": child.pid,
+                        "start_time_ticks": start_time + 1,
+                        "socket": os.path.join(directory, "app.sock"),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            stopped = subprocess.run(
+                [
+                    sys.executable,
+                    str(Path(sys.argv[1]).resolve()),
+                    "stop",
+                    "--pid-file",
+                    str(state_path),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if stopped.returncode == 0:
+                print("lap stop accepted a reused PID", file=sys.stderr)
+                return 1
+            if "does not match" not in stopped.stderr:
+                print(
+                    f"lap stop identity error is unclear: {stopped.stderr}",
+                    file=sys.stderr,
+                )
+                return 1
+            if child.poll() is not None:
+                print("lap stop killed the wrong process", file=sys.stderr)
+                return 1
+        finally:
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
     return 0
 
 
