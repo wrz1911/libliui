@@ -1074,6 +1074,37 @@
     emit_event 递增（节点与命令变更都会发事件），time_ms_ 由 advance/step
     改变故必须入键。`Protocol::result` 仍按值复制（1MB snapshot 的 dump
     在 allocate_json，未优化）。
+  - session_search 时间窗（2026-12-20）：
+    `SessionStore::search(query, session_id, limit, since_ms=0, until_ms=0)`
+    （session_store.hpp/cpp）：`since_ms/until_ms` 为 Unix epoch 毫秒、0=开
+    放边界；`since>until` 返回空；**query 为空且无时间窗返回空**（保持原语
+    义）；query 为空但有时间窗时走独立 SQL：从 events/archived_events 选
+    `ts >= ? AND ts <= ?`（session_id 可选），`ORDER BY ts DESC, seq DESC
+    LIMIT ?` 后在内存 `std::reverse` 成旧→新（“最近 N 条时间线”）。带
+    query 时 FTS/LIKE 两路都加 `time_clause`（别名 `e` 的 `AND e.ts >= ?`
+    / `<= ?`）——绑定顺序：FTS 路为 match, [session], [since], [until],
+    match, [session], [since], [until], limit；LIKE 路为 pattern, pattern,
+    [session], [since], [until], pattern, pattern, [session], [since],
+    [until], limit（改 SQL 时别打乱顺序）。schema 加
+    `CREATE INDEX IF NOT EXISTS events_ts ON events(ts)` 与
+    `archived_events_ts`（ensure_schema/ensure_archive 的 SQL 里）。
+    `parse_session_time(string_view, end_of_range)` 在 session_recall.hpp/
+    cpp，返回 `expected<int64_t,string>` 毫秒，支持 now、@秒、相对
+    （-30m/-2h/-1d/-1w，纯 `-15` 为秒）、纯数字（≥12 位毫秒，否则秒）、
+    `YYYY-MM-DD[ HH:MM[:SS]]`（T 也行；date-only 且 end_of_range 补到
+    23:59:59，本地 mktime）。`session_search_json` 多两个参数（默认 0），
+    输出在 >0 时含 since_ms/until_ms。Agent `session_search` 工具把
+    since/until 接受为字符串（parse_session_time）或整数毫秒；query 可省
+    略但 query 为空且无时间窗时报错；schema required 变空数组并加 since/
+    until 描述。World `session.search` 同步（since/until 也接受 string 或
+    整数毫秒，kSearchArgs 去掉 required）。`settings.search_sessions`
+    签名变成 5 参 `(query, session_id, limit, since_ms, until_ms)`——
+    main.cpp 两处 lambda、agent_test 的 stub 都要对；
+    `libliui_jing_agent_test` 因 agent.cpp include session_recall.hpp 而加
+    了 session_recall.cpp/session_store.cpp/storage_capabilities.cpp 源并
+    链接 SQLite/ZLIB/ZSTD。测试：session_store_test 的 search-time 块
+    （裸窗口/边界/关键词+窗口/仅 since/仅 until/空/倒置）、agent_test 的
+    window block（parse 07:40→07:50:30 差 630000ms）。
   - 第六轮性能（2026-12-20）：
     ① 历史压缩改 zstd：`compress_history` 用 `ZSTD_compressBound` +
     `ZSTD_compress(dst, bound, src, size, 3)`，前缀 magic `"JZ2"`

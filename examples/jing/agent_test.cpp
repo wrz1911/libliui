@@ -1158,7 +1158,10 @@ int main() {
         std::string artifact_id;
         recall_settings.search_sessions =
             [&](std::string_view query, std::string_view session_id,
-                std::size_t limit) -> std::string {
+                std::size_t limit, std::int64_t since_ms,
+                std::int64_t until_ms) -> std::string {
+            (void)since_ms;
+            (void)until_ms;
             searched_query = std::string(query);
             searched_scope = std::string(session_id);
             return R"({"hits":[{"session_id":"sess-1","seq":4,"limit":)" +
@@ -1229,6 +1232,51 @@ int main() {
         check(recall_agent.run_turn("回忆以前"),
               "recall tools turn completes");
         check(recall_calls == 4, "recall tool sequence completed");
+    }
+
+    {
+        // session_search with a time window: since/until are parsed into
+        // epoch milliseconds (relative and date forms), and a bare window
+        // (empty query) is forwarded too.
+        jing::AgentSettings window_settings = settings;
+        std::string window_query;
+        std::int64_t window_since = -1;
+        std::int64_t window_until = -1;
+        window_settings.search_sessions =
+            [&](std::string_view query, std::string_view session_id,
+                std::size_t limit, std::int64_t since_ms,
+                std::int64_t until_ms) -> std::string {
+            (void)session_id;
+            (void)limit;
+            window_query = std::string(query);
+            window_since = since_ms;
+            window_until = until_ms;
+            return R"({"hits":[{"session_id":"s","seq":1}]})";
+        };
+        int window_calls = 0;
+        auto window_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++window_calls;
+            if (window_calls == 1) {
+                nlohmann::json arguments;
+                arguments["query"] = "启动";
+                arguments["since"] = "2026-12-20 07:40";
+                arguments["until"] = "2026-12-20 07:50:30";
+                return assistant_tool_response(
+                    "call-window-1", "session_search", arguments);
+            }
+            return assistant_text_response("时间窗搜索完成。");
+        };
+        jing::Agent window_agent(
+            window_settings, window_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(window_agent.run_turn("搜索时间窗"),
+              "session_search time window turn completes");
+        check(window_query == "启动" && window_since > 0 &&
+                  window_until > window_since &&
+                  window_until - window_since == 630000,
+              "session_search parses since/until date strings");
     }
 
     {

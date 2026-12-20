@@ -111,7 +111,7 @@ struct AgentSettings {
         const nlohmann::json &)>
         summarize;
     std::function<std::string(std::string_view, std::string_view,
-                              std::size_t)>
+                              std::size_t, std::int64_t, std::int64_t)>
         search_sessions;
     std::function<std::string(std::string_view, std::uint64_t, std::size_t)>
         read_session;

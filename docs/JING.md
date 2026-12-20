@@ -1383,7 +1383,12 @@ artifact 文件位于 `archive/blobs/<id>`。热库仍保留 `sessions` 行，�
 景的 Agent 可以按需回忆历史：
 
 ```text
-session_search(query, session_id?, limit?)    # 默认搜索全部本地会话
+session_search(query?, session_id?, since?, until?, limit?)
+                                              # 默认搜索全部本地会话；
+                                              # since/until 时间窗（-30m、now、
+                                              # YYYY-MM-DD HH:MM[:SS] 本地时间、
+                                              # Unix 秒/毫秒），query 为空时按
+                                              # 时间窗列出事件（旧→新）
 session_read(session_id, after_seq?, limit?)  # 按 seq 读取事件窗口
 artifact_read(artifact_id, offset?, max_bytes?) # 读取大内容范围
 operation_search(query?, workspace?, since_ms?, until_ms?, limit?)

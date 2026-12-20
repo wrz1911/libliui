@@ -342,10 +342,14 @@ public:
                                 std::string>
     automatic_snapshot(std::size_t keep = 7);
 
+    // FTS/LIKE search over events; since_ms/until_ms (Unix epoch ms, 0 =
+    // open end) restrict to a time window. With an empty query and a time
+    // window it lists the events that happened in it, oldest first.
     [[nodiscard]] std::vector<SessionSearchHit>
     search(std::string_view query,
            std::optional<std::string_view> session_id = std::nullopt,
-           std::size_t limit = 20) const;
+           std::size_t limit = 20, std::int64_t since_ms = 0,
+           std::int64_t until_ms = 0) const;
     [[nodiscard]] std::expected<std::string, std::string>
     export_jsonl(std::string_view session_id) const;
     [[nodiscard]] std::expected<std::string, std::string>

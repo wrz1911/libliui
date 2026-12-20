@@ -909,7 +909,11 @@
   分支会话首轮预检；测试 `jing.sessions`、`jing.storage`；
 - 景的会话检索：Agent 工具 `session_search`/`session_read`/`artifact_read`
   和 World 命令 `session.search`/`session.read`/`artifact.read`，复用同一
-  SQLite FTS5/artifact 数据；测试 `jing.agent`、`jing.agency`；
+  SQLite FTS5/artifact 数据；`session_search`/`session.search` 支持
+  `since`/`until` 时间窗（`-30m`/`now`/`YYYY-MM-DD HH:MM[:SS]`/Unix 秒或
+  毫秒，`parse_session_time`），query 可省略——只给时间窗时按时间列出该窗口
+  的事件（旧→新，`events_ts` 索引）；测试 `jing.agent`、`jing.agency`、
+  `jing.sessions`；
 - 景的会话搜索界面：左侧 FTS 搜索框、当前/全部范围切换、结果列表、Enter/
   点击结果打开会话，并按命中频道滚动到主聊天或控制流；`jing.search` World
   节点暴露查询和结果数量，

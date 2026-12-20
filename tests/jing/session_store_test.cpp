@@ -1522,6 +1522,70 @@ int main() {
         std::filesystem::remove_all(dir, error);
     }
 
+    {
+        // Time-window search: since_ms/until_ms restrict hits, and an empty
+        // query with a window lists the events that happened in it,
+        // oldest-first.
+        const std::filesystem::path dir = root / "search-time";
+        std::filesystem::remove_all(dir, error);
+        std::filesystem::create_directories(dir, error);
+        auto store = jing::SessionStore::open(dir.string());
+        check(store.has_value(), "open time search store");
+        if (store) {
+            check(store->create_new(), "create time search session");
+            const std::int64_t base = 1700000000000;
+            check(store->append(jing::Entry::Channel::conversation,
+                                jing::Entry::Kind::user, "你",
+                                "早上第一条消息", base + 1000),
+                  "append early event");
+            check(store->append(jing::Entry::Channel::conversation,
+                                jing::Entry::Kind::assistant, "景",
+                                "中午第二条消息", base + 5000),
+                  "append middle event");
+            check(store->append(jing::Entry::Channel::conversation,
+                                jing::Entry::Kind::assistant, "景",
+                                "晚上第三条消息", base + 9000),
+                  "append late event");
+            const auto list = store->search("", std::nullopt, 20,
+                                            base + 2000, base + 10000);
+            check(list.size() == 2 && list[0].timestamp == base + 5000 &&
+                      list[1].timestamp == base + 9000,
+                  "bare time window lists events oldest-first");
+            const auto bounded = store->search("", std::nullopt, 20,
+                                               base, base + 6000);
+            check(bounded.size() == 2 &&
+                      bounded[0].timestamp == base + 1000 &&
+                      bounded[1].timestamp == base + 5000,
+                  "bare time window respects the until bound");
+            const auto match = store->search("第二条", std::nullopt, 20,
+                                             base + 4000, base + 6000);
+            check(match.size() == 1 &&
+                      match[0].timestamp == base + 5000,
+                  "FTS search honours the time window");
+            const auto outside = store->search("第二条", std::nullopt, 20,
+                                               base + 6000, base + 7000);
+            check(outside.empty(),
+                  "FTS search excludes hits outside the window");
+            const auto until_only = store->search("", std::nullopt, 20, 0,
+                                                  base + 2000);
+            check(until_only.size() == 1 &&
+                      until_only[0].timestamp == base + 1000,
+                  "open since bound works");
+            const auto since_only = store->search("", std::nullopt, 20,
+                                                  base + 8000, 0);
+            check(since_only.size() == 1 &&
+                      since_only[0].timestamp == base + 9000,
+                  "open until bound works");
+            const auto none = store->search("", std::nullopt, 20, 0, 0);
+            check(none.empty(),
+                  "no query and no window returns nothing");
+            const auto inverted = store->search("", std::nullopt, 20,
+                                                base + 5000, base + 1000);
+            check(inverted.empty(), "inverted window returns nothing");
+        }
+        std::filesystem::remove_all(dir, error);
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

@@ -3,8 +3,12 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <string>
 #include <string_view>
 
@@ -94,17 +98,172 @@ std::string kind_name(Entry::Kind kind) {
     return "assistant";
 }
 
+std::string_view trim_view(std::string_view value) {
+    while (!value.empty() &&
+           std::isspace(static_cast<unsigned char>(value.front()))) {
+        value.remove_prefix(1);
+    }
+    while (!value.empty() &&
+           std::isspace(static_cast<unsigned char>(value.back()))) {
+        value.remove_suffix(1);
+    }
+    return value;
+}
+
+std::int64_t now_unix_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
 } // namespace
+
+std::expected<std::int64_t, std::string>
+parse_session_time(std::string_view input, bool end_of_range) {
+    const std::string_view value = trim_view(input);
+    if (value.empty()) {
+        return std::unexpected("时间不能为空");
+    }
+    if (value == "now") {
+        return now_unix_ms();
+    }
+    if (value.front() == '@') {
+        unsigned long long seconds = 0;
+        const std::string_view digits = value.substr(1);
+        const auto [end, error] = std::from_chars(
+            digits.data(), digits.data() + digits.size(), seconds);
+        if (error != std::errc() ||
+            end != digits.data() + digits.size()) {
+            return std::unexpected("无效的 Unix 秒时间");
+        }
+        return static_cast<std::int64_t>(seconds) * 1000;
+    }
+    bool relative = false;
+    bool plus = false;
+    std::size_t digit_begin = 0;
+    if (value.front() == '-' || value.front() == '+') {
+        plus = value.front() == '+';
+        digit_begin = 1;
+    }
+    std::size_t digit_end = digit_begin;
+    while (digit_end < value.size() &&
+           std::isdigit(
+               static_cast<unsigned char>(value[digit_end]))) {
+        ++digit_end;
+    }
+    if (digit_end > digit_begin) {
+        if (digit_end == value.size()) {
+            relative = digit_begin > 0;
+        } else if (digit_end + 1 == value.size() &&
+                   (value.back() == 's' || value.back() == 'm' ||
+                    value.back() == 'h' || value.back() == 'd' ||
+                    value.back() == 'w')) {
+            relative = true;
+        }
+    }
+    if (relative) {
+        unsigned long long amount = 0;
+        const auto [end, error] = std::from_chars(
+            value.data() + digit_begin, value.data() + digit_end,
+            amount);
+        if (error != std::errc() ||
+            end != value.data() + digit_end) {
+            return std::unexpected("无效的相对时间");
+        }
+        unsigned long long multiplier = 1000;
+        if (digit_end < value.size()) {
+            switch (value.back()) {
+                case 's':
+                    multiplier = 1000;
+                    break;
+                case 'm':
+                    multiplier = 60 * 1000;
+                    break;
+                case 'h':
+                    multiplier = 3600 * 1000;
+                    break;
+                case 'd':
+                    multiplier = 86400 * 1000;
+                    break;
+                case 'w':
+                    multiplier = 604800 * 1000;
+                    break;
+                default:
+                    break;
+            }
+        }
+        const std::int64_t delta =
+            static_cast<std::int64_t>(amount * multiplier);
+        const std::int64_t now = now_unix_ms();
+        return plus ? now + delta : now - delta;
+    }
+    bool all_digits = !value.empty();
+    for (const char character : value) {
+        if (!std::isdigit(
+                static_cast<unsigned char>(character))) {
+            all_digits = false;
+            break;
+        }
+    }
+    if (all_digits) {
+        unsigned long long number = 0;
+        const auto [end, error] = std::from_chars(
+            value.data(), value.data() + value.size(), number);
+        if (error != std::errc() ||
+            end != value.data() + value.size()) {
+            return std::unexpected("无效的 Unix 时间");
+        }
+        // 12+ digits are milliseconds; shorter values are Unix seconds.
+        if (value.size() >= 12) {
+            return static_cast<std::int64_t>(number);
+        }
+        return static_cast<std::int64_t>(number) * 1000;
+    }
+    std::string text(value);
+    std::replace(text.begin(), text.end(), 'T', ' ');
+    const bool has_time = text.find(':') != std::string::npos;
+    const bool has_seconds =
+        std::count(text.begin(), text.end(), ':') >= 2;
+    std::tm timestamp{};
+    const char *format = has_time
+                             ? (has_seconds ? "%Y-%m-%d %H:%M:%S"
+                                            : "%Y-%m-%d %H:%M")
+                             : "%Y-%m-%d";
+    char *parsed_end = ::strptime(text.c_str(), format, &timestamp);
+    if (parsed_end == nullptr) {
+        return std::unexpected(
+            "无效的时间；支持 -15m、now、Unix 秒/毫秒或 YYYY-MM-DD HH:MM:SS");
+    }
+    while (*parsed_end != '\0' &&
+           std::isspace(static_cast<unsigned char>(*parsed_end))) {
+        ++parsed_end;
+    }
+    if (*parsed_end != '\0') {
+        return std::unexpected("时间尾部有多余内容");
+    }
+    if (!has_time && end_of_range) {
+        timestamp.tm_hour = 23;
+        timestamp.tm_min = 59;
+        timestamp.tm_sec = 59;
+    }
+    timestamp.tm_isdst = -1;
+    const std::time_t seconds = ::mktime(&timestamp);
+    if (seconds == static_cast<std::time_t>(-1)) {
+        return std::unexpected("不能转换时间");
+    }
+    return static_cast<std::int64_t>(seconds) * 1000;
+}
 
 std::string session_search_json(const SessionStore &store,
                                 std::string_view query,
                                 std::optional<std::string_view> session_id,
-                                std::size_t limit) {
+                                std::size_t limit, std::int64_t since_ms,
+                                std::int64_t until_ms) {
     nlohmann::json result = nlohmann::json::object();
     nlohmann::json hits = nlohmann::json::array();
     try {
         for (const SessionSearchHit &hit :
-             store.search(query, session_id, limit)) {
+             store.search(query, session_id, limit, since_ms, until_ms)) {
             nlohmann::json item = nlohmann::json::object();
             item["session_id"] = hit.session_id;
             item["seq"] = hit.seq;
@@ -123,6 +282,12 @@ std::string session_search_json(const SessionStore &store,
     result["query"] = std::string(query);
     if (session_id && !session_id->empty()) {
         result["session_id"] = std::string(*session_id);
+    }
+    if (since_ms > 0) {
+        result["since_ms"] = since_ms;
+    }
+    if (until_ms > 0) {
+        result["until_ms"] = until_ms;
     }
     result["hits"] = std::move(hits);
     return dump_json(result);

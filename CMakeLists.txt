@@ -2044,9 +2044,13 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/agent.cpp
         examples/jing/file_provider.cpp
         examples/jing/journal_query.cpp
+        examples/jing/session_recall.cpp
+        examples/jing/session_store.cpp
+        examples/jing/storage_capabilities.cpp
         examples/jing/tool_store.cpp)
     target_link_libraries(libliui_jing_agent_test PRIVATE
         libliui_unix libliui_net nlohmann_json::nlohmann_json
+        SQLite::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         PkgConfig::SYSTEMD Threads::Threads)
     target_include_directories(libliui_jing_agent_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)

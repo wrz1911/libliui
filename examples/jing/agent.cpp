@@ -1,6 +1,7 @@
 #include "agent.hpp"
 #include "core/base64.hpp"
 #include "journal_query.hpp"
+#include "session_recall.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1043,18 +1044,35 @@ nlohmann::json build_tools_description() {
         "session_search",
         "Search the local SQLite session log with FTS5 (Chinese trigram and "
         "English). Leave session_id empty to search all local sessions, or "
-        "pass a session id to narrow the scope. Results are compact hits with "
-        "seq and snippet; use session_read/artifact_read to expand.",
+        "pass a session id to narrow the scope. Optional since/until restrict "
+        "the search to a time window; with a time window and no query it "
+        "lists the events that happened then, oldest first. Results are "
+        "compact hits with seq and snippet; use session_read/artifact_read "
+        "to expand.",
         {{"query",
           {{"type", "string"},
-           {"description", "Search text (at least 3 chars uses FTS5)."}}},
+           {"description",
+            "Search text (at least 3 chars uses FTS5). Optional when "
+            "since/until are given: an empty query lists the window."}}},
          {"session_id",
           {{"type", "string"},
            {"description", "Optional session id to restrict the search."}}},
+         {"since",
+          {{"type", "string"},
+           {"description",
+            "Start of the time window: relative (-30m, -2h, -1d, -1w), "
+            "now, YYYY-MM-DD[ HH:MM[:SS]] local time, or Unix seconds/ms."}}},
+         {"until",
+          {{"type", "string"},
+           {"description",
+            "End of the time window; same formats as since. A date-only "
+            "until covers the whole day."}}},
          {"limit",
           {{"type", "integer"},
-           {"description", "Maximum hits (default 20)."}}}},
-        nlohmann::json::array({"query"}));
+           {"description",
+            "Maximum hits (default 20; for a bare time window the latest "
+            "20 events in it, returned oldest first)."}}}},
+        nlohmann::json::array());
     nlohmann::json session_read_tool = function_tool(
         "session_read",
         "Read a bounded range of events from a session log by seq. Use after "
@@ -4797,9 +4815,15 @@ std::string Agent::session_search(std::string_view arguments) {
     } catch (const std::exception &error) {
         return std::string("无效的 session_search 参数: ") + error.what();
     }
-    if (!parsed.is_object() || !parsed.contains("query") ||
-        !parsed["query"].is_string()) {
-        return "session_search 需要字符串参数 query";
+    if (!parsed.is_object()) {
+        return "session_search 需要 JSON object 参数";
+    }
+    std::string query;
+    if (parsed.contains("query")) {
+        if (!parsed["query"].is_string()) {
+            return "query 必须是字符串";
+        }
+        query = parsed["query"].get<std::string>();
     }
     std::string session_id;
     if (parsed.contains("session_id")) {
@@ -4807,6 +4831,47 @@ std::string Agent::session_search(std::string_view arguments) {
             return "session_id 必须是字符串";
         }
         session_id = parsed["session_id"].get<std::string>();
+    }
+    // since/until accept the human formats of parse_session_time or a raw
+    // Unix-epoch-milliseconds integer.
+    const auto read_time = [&](const char *name, bool end_of_range,
+                               std::int64_t &out) -> std::string {
+        if (!parsed.contains(name)) {
+            return {};
+        }
+        const nlohmann::json &value = parsed[name];
+        if (value.is_number_integer()) {
+            const auto number = value.get<std::int64_t>();
+            if (number < 0) {
+                return std::string(name) + " 必须是非负时间";
+            }
+            out = number;
+            return {};
+        }
+        if (!value.is_string()) {
+            return std::string(name) + " 必须是时间字符串或毫秒整数";
+        }
+        const auto parsed_time = jing::parse_session_time(
+            value.get<std::string>(), end_of_range);
+        if (!parsed_time) {
+            return std::string(name) + ": " + parsed_time.error();
+        }
+        out = *parsed_time;
+        return {};
+    };
+    std::int64_t since_ms = 0;
+    std::int64_t until_ms = 0;
+    if (auto error = read_time("since", false, since_ms); !error.empty()) {
+        return error;
+    }
+    if (auto error = read_time("until", true, until_ms); !error.empty()) {
+        return error;
+    }
+    if (since_ms > 0 && until_ms > 0 && since_ms > until_ms) {
+        return "since 不能晚于 until";
+    }
+    if (query.empty() && since_ms == 0 && until_ms == 0) {
+        return "session_search 需要 query，或给出 since/until 时间范围";
     }
     std::size_t limit = 20;
     if (parsed.contains("limit")) {
@@ -4819,8 +4884,8 @@ std::string Agent::session_search(std::string_view arguments) {
         }
         limit = static_cast<std::size_t>(value);
     }
-    return settings_.search_sessions(
-        parsed["query"].get<std::string>(), session_id, limit);
+    return settings_.search_sessions(query, session_id, limit, since_ms,
+                                     until_ms);
 }
 
 std::string Agent::ask_user_question(std::string_view arguments) {

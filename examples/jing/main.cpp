@@ -5038,7 +5038,9 @@ public:
         static constexpr char kSearchArgs[] =
             "{\"type\":\"object\",\"properties\":{\"query\":"
             "{\"type\":\"string\"},\"session_id\":{\"type\":\"string\"},"
-            "\"limit\":{\"type\":\"integer\"}},\"required\":[\"query\"]}";
+            "\"since\":{\"type\":\"string\"},"
+            "\"until\":{\"type\":\"string\"},"
+            "\"limit\":{\"type\":\"integer\"}}}";
         static constexpr char kReadArgs[] =
             "{\"type\":\"object\",\"properties\":{\"session_id\":"
             "{\"type\":\"string\"},\"after_seq\":{\"type\":\"integer\"},"
@@ -12537,9 +12539,15 @@ private:
                     nlohmann::json::parse(args_json != nullptr
                                               ? args_json
                                               : "{}");
-                if (!args.is_object() || !args.contains("query") ||
-                    !args["query"].is_string()) {
+                if (!args.is_object()) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                std::string query;
+                if (args.contains("query")) {
+                    if (!args["query"].is_string()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    query = args["query"].get<std::string>();
                 }
                 std::optional<std::string_view> scope;
                 if (args.contains("session_id")) {
@@ -12551,6 +12559,43 @@ private:
                     if (!value.empty()) {
                         scope = value;
                     }
+                }
+                std::int64_t since_ms = 0;
+                std::int64_t until_ms = 0;
+                const auto read_world_time =
+                    [&](const char *name_key, bool end_of_range,
+                        std::int64_t &out) -> bool {
+                    if (!args.contains(name_key)) {
+                        return true;
+                    }
+                    const nlohmann::json &value = args[name_key];
+                    if (value.is_number_integer()) {
+                        const auto number = value.get<std::int64_t>();
+                        if (number < 0) {
+                            return false;
+                        }
+                        out = number;
+                        return true;
+                    }
+                    if (!value.is_string()) {
+                        return false;
+                    }
+                    const auto parsed_time = jing::parse_session_time(
+                        value.get<std::string>(), end_of_range);
+                    if (!parsed_time) {
+                        return false;
+                    }
+                    out = *parsed_time;
+                    return true;
+                };
+                if (!read_world_time("since", false, since_ms) ||
+                    !read_world_time("until", true, until_ms) ||
+                    (since_ms > 0 && until_ms > 0 &&
+                     since_ms > until_ms)) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (query.empty() && since_ms == 0 && until_ms == 0) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
                 std::size_t limit = 20;
                 if (args.contains("limit")) {
@@ -12564,9 +12609,9 @@ private:
                     limit = static_cast<std::size_t>(value);
                 }
                 result = nlohmann::json::parse(
-                    jing::session_search_json(
-                        *app->session_store,
-                        args["query"].get<std::string>(), scope, limit));
+                    jing::session_search_json(*app->session_store, query,
+                                              scope, limit, since_ms,
+                                              until_ms));
             } else if (std::strcmp(name, "session.read") == 0) {
                 if (!app->session_store) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -16932,13 +16977,15 @@ int run_rpc_mode(jing::AgentSettings settings) {
     };
     settings.search_sessions =
         [&](std::string_view query, std::string_view session_id,
-            std::size_t limit) -> std::string {
+            std::size_t limit, std::int64_t since_ms,
+            std::int64_t until_ms) -> std::string {
         std::lock_guard lock(store_mutex);
         std::optional<std::string_view> scope;
         if (!session_id.empty()) {
             scope = session_id;
         }
-        return jing::session_search_json(store, query, scope, limit);
+        return jing::session_search_json(store, query, scope, limit,
+                                         since_ms, until_ms);
     };
     settings.read_session =
         [&](std::string_view session_id, std::uint64_t after_seq,
@@ -18000,7 +18047,8 @@ int main(int argc, char **argv) {
         });
     settings.search_sessions =
         [&app](std::string_view query, std::string_view session_id,
-               std::size_t limit) -> std::string {
+               std::size_t limit, std::int64_t since_ms,
+               std::int64_t until_ms) -> std::string {
         if (!app.session_store) {
             return R"({"error":"session store unavailable"})";
         }
@@ -18009,7 +18057,8 @@ int main(int argc, char **argv) {
             scope = session_id;
         }
         return jing::session_search_json(*app.session_store, query,
-                                         scope, limit);
+                                         scope, limit, since_ms,
+                                         until_ms);
     };
     settings.read_session =
         [&app](std::string_view session_id, std::uint64_t after_seq,

@@ -18,6 +18,7 @@
 #include <fcntl.h>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -803,6 +804,7 @@ bool SessionStore::ensure_schema() {
         );
         CREATE INDEX IF NOT EXISTS events_session_seq
             ON events(session_id, seq);
+        CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
         CREATE TABLE IF NOT EXISTS session_state(
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
             history TEXT NOT NULL
@@ -1358,6 +1360,8 @@ bool SessionStore::ensure_archive() {
         );
         CREATE INDEX IF NOT EXISTS archived_events_session_seq
             ON archived_events(session_id, seq);
+        CREATE INDEX IF NOT EXISTS archived_events_ts
+            ON archived_events(ts);
         CREATE VIRTUAL TABLE IF NOT EXISTS archived_events_fts USING fts5(
             title,
             text,
@@ -4981,13 +4985,20 @@ SessionStore::automatic_snapshot(std::size_t keep) {
 std::vector<SessionSearchHit>
 SessionStore::search(std::string_view query,
                      std::optional<std::string_view> session_id,
-                     std::size_t limit) const {
+                     std::size_t limit, std::int64_t since_ms,
+                     std::int64_t until_ms) const {
     std::vector<SessionSearchHit> hits;
     if (db_ == nullptr) {
         return hits;
     }
     const std::string text = trim_copy(query);
-    if (text.empty()) {
+    const bool has_since = since_ms > 0;
+    const bool has_until = until_ms > 0;
+    const bool time_filtered = has_since || has_until;
+    if (text.empty() && !time_filtered) {
+        return hits;
+    }
+    if (has_since && has_until && since_ms > until_ms) {
         return hits;
     }
     limit = std::clamp<std::size_t>(limit == 0 ? 20 : limit, 1, 100);
@@ -5006,6 +5017,60 @@ SessionStore::search(std::string_view query,
             hits.push_back(std::move(hit));
         }
     };
+    const bool scoped = session_id && !session_id->empty();
+    const std::string time_clause =
+        std::string(has_since ? " AND e.ts >= ?" : "") +
+        (has_until ? " AND e.ts <= ?" : "");
+    const auto bind_time = [&](Statement &statement, int &index) {
+        if (has_since) {
+            statement.bind_int64(index++, since_ms);
+        }
+        if (has_until) {
+            statement.bind_int64(index++, until_ms);
+        }
+    };
+    if (text.empty()) {
+        // A bare time window lists the events that happened in it. Take the
+        // latest `limit` entries (so "the last 10 minutes" returns the tail
+        // of the window) and hand them back oldest first as a timeline.
+        const std::int64_t low = has_since ? since_ms : 0;
+        const std::int64_t high =
+            has_until ? until_ms : std::numeric_limits<std::int64_t>::max();
+        std::string sql =
+            "SELECT session_id, seq, ts, channel, kind, title, snippet, "
+            "0.0 FROM ("
+            "SELECT session_id, seq, ts, channel, kind, title, "
+            "substr(text, 1, 240) AS snippet FROM events "
+            "WHERE ts >= ? AND ts <= ?";
+        if (scoped) {
+            sql += " AND session_id = ?";
+        }
+        sql += " UNION ALL SELECT session_id, seq, ts, channel, kind, "
+               "title, substr(text, 1, 240) FROM archived_events "
+               "WHERE ts >= ? AND ts <= ?";
+        if (scoped) {
+            sql += " AND session_id = ?";
+        }
+        sql += ") ORDER BY ts DESC, seq DESC LIMIT ?";
+        Statement statement(db_, sql.c_str());
+        if (statement) {
+            statement.bind_int64(1, low);
+            statement.bind_int64(2, high);
+            int bind = 3;
+            if (scoped) {
+                statement.bind_text(bind++, *session_id);
+            }
+            statement.bind_int64(bind++, low);
+            statement.bind_int64(bind++, high);
+            if (scoped) {
+                statement.bind_text(bind++, *session_id);
+            }
+            statement.bind_int64(bind, static_cast<std::int64_t>(limit));
+            collect(statement);
+        }
+        std::reverse(hits.begin(), hits.end());
+        return hits;
+    }
     const bool use_fts = utf8_codepoints(text) >= 3;
     if (use_fts) {
         std::string sql =
@@ -5019,9 +5084,10 @@ SessionStore::search(std::string_view query,
             "FROM events_fts JOIN events e "
             "ON e.id = events_fts.rowid "
             "WHERE events_fts MATCH ?";
-        if (session_id && !session_id->empty()) {
+        if (scoped) {
             sql += " AND e.session_id = ?";
         }
+        sql += time_clause;
         sql += " UNION ALL SELECT e.session_id, e.seq, e.ts, "
                "e.channel, e.kind, e.title, "
                "snippet(archived_events_fts, 1, '[', ']', '…', 12), "
@@ -5029,24 +5095,26 @@ SessionStore::search(std::string_view query,
                "FROM archived_events_fts JOIN archived_events e "
                "ON e.id = archived_events_fts.rowid "
                "WHERE archived_events_fts MATCH ?";
-        if (session_id && !session_id->empty()) {
+        if (scoped) {
             sql += " AND e.session_id = ?";
         }
+        sql += time_clause;
         sql += ") ORDER BY score, ts DESC, seq DESC LIMIT ?";
         Statement statement(db_, sql.c_str());
         if (statement) {
             const std::string match = "\"" + escape_fts(text) + "\"";
             statement.bind_text(1, match);
             int bind = 2;
-            if (session_id && !session_id->empty()) {
+            if (scoped) {
                 statement.bind_text(bind++, *session_id);
             }
+            bind_time(statement, bind);
             statement.bind_text(bind++, match);
-            if (session_id && !session_id->empty()) {
+            if (scoped) {
                 statement.bind_text(bind++, *session_id);
             }
-            statement.bind_int64(
-                bind, static_cast<std::int64_t>(limit));
+            bind_time(statement, bind);
+            statement.bind_int64(bind, static_cast<std::int64_t>(limit));
             collect(statement);
         }
     }
@@ -5057,35 +5125,57 @@ SessionStore::search(std::string_view query,
             "SELECT session_id, seq, ts, channel, kind, title, "
             "substr(text, 1, 240) AS snippet FROM events "
             "WHERE (title LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\')";
-        if (session_id && !session_id->empty()) {
+        if (scoped) {
             sql += " AND session_id = ?";
+        }
+        if (has_since) {
+            sql += " AND ts >= ?";
+        }
+        if (has_until) {
+            sql += " AND ts <= ?";
         }
         sql += " UNION ALL SELECT session_id, seq, ts, channel, "
                "kind, title, substr(text, 1, 240) "
                "FROM archived_events "
                "WHERE (title LIKE ? ESCAPE '\\' OR "
                "text LIKE ? ESCAPE '\\')";
-        if (session_id && !session_id->empty()) {
+        if (scoped) {
             sql += " AND session_id = ?";
+        }
+        if (has_since) {
+            sql += " AND ts >= ?";
+        }
+        if (has_until) {
+            sql += " AND ts <= ?";
         }
         sql += ") ORDER BY ts DESC, seq DESC LIMIT ?";
         Statement statement(db_, sql.c_str());
         if (statement) {
-            const std::string pattern =
-                "%" + escape_like(text) + "%";
+            const std::string pattern = "%" + escape_like(text) + "%";
             statement.bind_text(1, pattern);
             statement.bind_text(2, pattern);
             int bind = 3;
-            if (session_id && !session_id->empty()) {
+            if (scoped) {
                 statement.bind_text(bind++, *session_id);
+            }
+            if (has_since) {
+                statement.bind_int64(bind++, since_ms);
+            }
+            if (has_until) {
+                statement.bind_int64(bind++, until_ms);
             }
             statement.bind_text(bind++, pattern);
             statement.bind_text(bind++, pattern);
-            if (session_id && !session_id->empty()) {
+            if (scoped) {
                 statement.bind_text(bind++, *session_id);
             }
-            statement.bind_int64(
-                bind, static_cast<std::int64_t>(limit));
+            if (has_since) {
+                statement.bind_int64(bind++, since_ms);
+            }
+            if (has_until) {
+                statement.bind_int64(bind++, until_ms);
+            }
+            statement.bind_int64(bind, static_cast<std::int64_t>(limit));
             collect(statement);
         }
     }
