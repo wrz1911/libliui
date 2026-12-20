@@ -824,7 +824,7 @@ inline constexpr std::array<std::string_view, 28> feature_infos{{
 inline constexpr std::array<std::string_view, 3> limitation_infos{{
     "no_global_role_registry",
     "no_image",
-    "no_grid_fill_height_when_hug_axis",
+    "no_grid_fill_height_when_height_hug",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {
@@ -1921,7 +1921,7 @@ inline Measure measure_container(
         } else {
             grid_env.fill_width = FillPolicy::unbounded;
         }
-        const bool fill_rows = width.exact && height.exact;
+        const bool fill_rows = height.exact;
         const std::size_t row_count =
             count == 0 ? 0 : (count + columns - 1) / columns;
         std::vector<std::uint8_t> row_fill(row_count, 0);
@@ -1934,6 +1934,12 @@ inline Measure measure_container(
                 const std::size_t row = index / columns;
                 row_fill[row] = 1;
                 row_weights[row] += child.layout.height.weight;
+                if (!width.exact) {
+                    std::vector<Diagnostic> ignored;
+                    children[index] = measure_node(
+                        child, grid_env, theme, tokens, text_context,
+                        ignored);
+                }
             } else {
                 children[index] = measure_node(
                     child, grid_env, theme, tokens, text_context,

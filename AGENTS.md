@@ -486,6 +486,11 @@
   Bevy 增量 UI layout 用 dirty flags 标记输入变化
   <https://github.com/bevyengine/bevy/pull/25653>。对应本项目：当前用
   子树签名而非 dirty flag，缓存容量由调用方 clear 控制，保持无全局状态。
+- 巽为风 grid 宽度 Hug 行高 Fill（B-677）：fill_rows 条件由宽高都 exact
+  放宽为 height.exact；宽度 Hug 时先用无界宽度/fill_height unsupported
+  探测 fill-height 子项列宽，再按行权重分配并强制行高；高度 Hug 仍不支持。
+  catalog limitation 改 no_grid_fill_height_when_height_hug；
+  `core.xun` 覆盖 width Hug 时行高 35/75、根宽 120。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

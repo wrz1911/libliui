@@ -4951,3 +4951,16 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
   跳过重测并恢复诊断，兄弟未变时可局部复用；
 - `core.xun` 覆盖整树命中、修改一个子项后的兄弟复用、缓存诊断恢复；
 - catalog feature 28、limitations 3。
+
+
+## 243. 巽为风 grid 宽度 Hug 行高 Fill（B-677，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- grid 高度 exact 时支持行高 Fill，不再要求宽度 exact；
+- 宽度 Hug 时先探测列宽，再分配剩余行高并强制 Fill 子项高度；
+- `core.xun` 覆盖 width Hug 时根宽 120、行高 35/75；高度 Hug 仍不支持；
+- limitation 改为 `no_grid_fill_height_when_height_hug`。

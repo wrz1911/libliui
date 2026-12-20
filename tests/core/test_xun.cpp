@@ -959,6 +959,49 @@ int main() {
         return 1;
     }
 
+    Scene grid_hug_fill_scene;
+    grid_hug_fill_scene.root.id = "grid-hug-fill-root";
+    grid_hug_fill_scene.root.kind = Kind::grid;
+    grid_hug_fill_scene.root.layout.width = SizeSpec::hug();
+    grid_hug_fill_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(120.0f));
+    grid_hug_fill_scene.root.layout.columns = 2;
+    grid_hug_fill_scene.root.layout.gap = Length::px(10.0f);
+    Node grid_hug_a;
+    grid_hug_a.id = "grid-hug-a";
+    grid_hug_a.kind = Kind::text;
+    grid_hug_a.role = Role::body;
+    grid_hug_a.layout.width = SizeSpec::fixed(Length::px(50.0f));
+    grid_hug_a.layout.height = SizeSpec::fixed(Length::px(20.0f));
+    grid_hug_a.text = "a";
+    Node grid_hug_b = grid_hug_a;
+    grid_hug_b.id = "grid-hug-b";
+    grid_hug_b.layout.width = SizeSpec::fixed(Length::px(60.0f));
+    grid_hug_b.layout.height = SizeSpec::fill(1.0f);
+    grid_hug_b.text = "b";
+    Node grid_hug_c = grid_hug_a;
+    grid_hug_c.id = "grid-hug-c";
+    grid_hug_c.layout.height = SizeSpec::fixed(Length::px(30.0f));
+    grid_hug_c.text = "c";
+    Node grid_hug_d = grid_hug_b;
+    grid_hug_d.id = "grid-hug-d";
+    grid_hug_d.layout.height = SizeSpec::fill(3.0f);
+    grid_hug_d.text = "d";
+    grid_hug_fill_scene.root.children = {
+        grid_hug_a, grid_hug_b, grid_hug_c, grid_hug_d};
+    const auto grid_hug_plan = engine->solve(
+        *theme, grid_hug_fill_scene, Viewport{200.0f, 200.0f});
+    if (!check(grid_hug_plan.has_value() &&
+                   near(grid_hug_plan->root.box.width, 120.0f) &&
+                   grid_hug_plan->root.children.size() == 4 &&
+                   near(grid_hug_plan->root.children[1].box.height,
+                        35.0f) &&
+                   near(grid_hug_plan->root.children[3].box.height,
+                        75.0f),
+               "grid width Hug still distributes Fill rows")) {
+        return 1;
+    }
+
     Scene aligned_row_scene;
     aligned_row_scene.root.id = "aligned-row";
     aligned_row_scene.root.kind = Kind::row;
