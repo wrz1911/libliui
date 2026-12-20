@@ -507,6 +507,12 @@ cmake --build --preset jing-release -j 8
 `scripts/install-jing-desktop.sh` 会自动优先指向 `build-jing-release/libliui_jing`。
 `dev`/`jing` 是 Debug 构建，只用于开发与测试，界面文本重排会慢一个量级。
 
+Arch 打包：`packaging/arch/PKGBUILD` 是 split PKGBUILD，从仓库提交状态
+同时构建 `libliui`（共享库、头文件、CMake/pkg-config 元数据、
+`libliui_unixd` 与用户单元）和 `libliui-jing`（`libliui_jing`、备份 helper、
+桌面入口和图标）。产物在 `packaging/arch/`，用 `makepkg` 构建、`pacman -U`
+安装；构建/运行时依赖清单见 `packaging/arch/README.md`。
+
 当前要求 `LIBLIUI_BUILD_NET=ON`、`LIBLIUI_BUILD_UNIX=ON`、
 `LIBLIUI_BUILD_DESKTOP=ON`、`LIBLIUI_BUILD_TRAY=ON`、`LIBLIUI_BUILD_JING=ON`。
 
@@ -634,7 +640,8 @@ World 还暴露界面上的可操作控件，节点 ID 与布局同步：
   `jing.permission.<mode>`、`jing.model_option.<model>`、
   `jing.effort_option.<effort>` 用 `invoke` 选择模式；
 - `jing.settings_panel`（role `dialog`）和
-  `jing.settings.tab.<account|workspace|backup|snapshots|recovery|state>`
+  `jing.settings.tab.<account|workspace|hosts|backup|recovery>` 与
+  `jing.settings.hosts.item.<index>`
   只在设置面板打开时出现；面板本身提供 `close` action，页签提供 `invoke`；
 - 新增命令 `permission.set`（`mode`）与 `model.set`（`model`、`effort`），
   便于外部 Agent 直接设置而不依赖菜单打开状态；
@@ -696,8 +703,8 @@ session.fork_from / session.list
 命令响应使用 `type=response`、`id`、`ok`、`data`/`error`。运行中输入新
 `prompt` 会排队；`get_state` 报告当前会话、模型、权限和 busy 状态；
 `abort` 中断当前回合并返回未消费的排队消息；取消后可以继续提交新 `prompt`。
-`session.export` 返回 JSONL/HTML 路径。RPC 模式当前使用本机 shell，不接入
-`--unix-socket` 的远端 ShellRunner，也不启动窗口或 Agency server。
+`session.export` 返回 JSONL/HTML 路径。RPC 模式与窗口模式使用同一套
+`--unix-socket` 远端接线（见上文），不启动窗口或 Agency server。
 `session.open` 使用独立的 `session_id` 字段（避免与 RPC 请求 `id` 冲突），
 `session.fork_from` 使用 `entry_seq` 字段。
 

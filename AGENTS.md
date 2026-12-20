@@ -742,6 +742,11 @@
     路径存 `app_settings.workspace_root`，`JING_WORKSPACE` 可覆盖；默认备份
     范围 `app_settings.backup_source` 初始化为同一路径；完全权限跳过
     shell/文件写入审批。
+    Arch 打包在 `packaging/arch/PKGBUILD`（split：`libliui` + `libliui-jing`，同一次
+    CMake 构建，`LIBLIUI_BUILD_{NET,UNIX,UNIXD,DESKTOP,TRAY,JING}=ON`，`BUILD_TESTING=OFF`，
+    `CMAKE_INSTALL_LIBEXECDIR=lib/libliui-jing`）；`source` 克隆仓库自身 `main` 提交，
+    所以改完代码要先提交再 `makepkg`。依赖清单与验证方法见 `packaging/arch/README.md`；
+    `contrib/systemd/libliui-unixd.service` 的 ExecStart 是 `/usr/bin/libliui_unixd`。
     设置面板含账号/工作区/主机/备份/恢复页签（原备份/快照/状态合并成“备份”一页两列：
     左列 Git + 状态备份，右列 btrfs 快照；World 节点 id 沿用 `jing.settings.backup.*`、
     `jing.settings.snapshots.*`、`jing.settings.state.*`）；“主机”页列表 index 0 = 本机，

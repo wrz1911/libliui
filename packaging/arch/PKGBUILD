@@ -1,0 +1,169 @@
+# Maintainer: wrz <wrz@users.noreply.github.com>
+# In-repository Arch packaging for libliui and the Jing application.
+#
+#   cd packaging/arch
+#   makepkg                # builds both packages from the local git checkout
+#   makepkg -i             # ... and installs them (not done here by default)
+#
+# The source entry clones the checkout this directory lives in, so the
+# PKGBUILD always builds the committed state of the current repository.
+# makepkg writes sources, build trees and the resulting packages into this
+# directory (see .gitignore).
+
+pkgbase=libliui
+pkgname=('libliui' 'libliui-jing')
+pkgver=0.1.0
+pkgrel=1
+arch=('x86_64')
+url='https://github.com/wrz1911/libliui'
+license=('MIT')
+makedepends=(
+    # toolchain / build system
+    'clang>=23'
+    'lld'
+    'cmake>=4'
+    'ninja'
+    'pkgconf'
+    'shaderc'            # glslc
+    # libliui core / ui
+    'systemd-libs>=262'
+    'icu'
+    'nlohmann-json'
+    'wayland'            # wayland-client + wayland-scanner
+    'wayland-protocols'
+    'libxkbcommon'
+    'freetype2'
+    'harfbuzz'
+    'libunibreak'
+    'fribidi'
+    'fontconfig'
+    'vulkan-icd-loader'
+    'vulkan-headers'
+    # optional modules enabled below
+    'curl'               # libliui_net
+    'libarchive'         # libliui_desktop
+    'libei'              # libliui_desktop
+    'pipewire'           # libliui_desktop (libpipewire-0.3)
+    'libpng'             # libliui_desktop + jing
+    'libjpeg-turbo'      # libliui_desktop (turbojpeg)
+    'tesseract'          # libliui_desktop (OCR)
+    # jing
+    'sqlite'
+    'zlib'
+    'zstd'
+    'xxhash'
+)
+source=("libliui::git+file://$(cd "$startdir/../.." && pwd)#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd libliui
+    printf '%s' 0.1.0
+}
+
+build() {
+    cd "$srcdir"
+    cmake -S libliui -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=None \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_INSTALL_LIBDIR=lib \
+        -DCMAKE_INSTALL_LIBEXECDIR=lib/libliui-jing \
+        -DCMAKE_C_COMPILER=clang \
+        -DCMAKE_CXX_COMPILER=clang++ \
+        -DBUILD_TESTING=OFF \
+        -DLIBLIUI_BUILD_NET=ON \
+        -DLIBLIUI_BUILD_UNIX=ON \
+        -DLIBLIUI_BUILD_UNIXD=ON \
+        -DLIBLIUI_BUILD_DESKTOP=ON \
+        -DLIBLIUI_BUILD_TRAY=ON \
+        -DLIBLIUI_BUILD_JING=ON
+    cmake --build build
+}
+
+_install_common() {
+    DESTDIR="$pkgdir" cmake --install build
+}
+
+package_libliui() {
+    pkgdesc='libliui native Vulkan/Wayland GUI framework (C ABI 0.1, experimental)'
+    depends=(
+        'systemd-libs>=262'
+        'icu'
+        'wayland'
+        'libxkbcommon'
+        'freetype2'
+        'harfbuzz'
+        'libunibreak'
+        'fribidi'
+        'fontconfig'
+        'vulkan-icd-loader'
+        'libarchive'
+        'curl'
+        'libei'
+        'pipewire'
+        'libpng'
+        'libjpeg-turbo'
+        'tesseract'
+        'gcc-libs'
+    )
+    optdepends=(
+        'vulkan-intel: Vulkan driver for Intel GPUs'
+        'vulkan-radeon: Vulkan driver for AMD GPUs'
+        'vulkan-nouveau: Vulkan driver for NVIDIA GPUs (nouveau)'
+        'noto-fonts: UI text fallback fonts'
+    )
+
+    _install_common
+
+    # The application pieces belong to libliui-jing.
+    rm -rf \
+        "$pkgdir/usr/bin/libliui_jing" \
+        "$pkgdir/usr/lib/libliui-jing" \
+        "$pkgdir/usr/share/applications/libliui-jing.desktop" \
+        "$pkgdir/usr/share/libliui/jing" \
+        "$pkgdir/usr/share/icons/hicolor"
+
+    install -Dm644 "$srcdir/libliui/contrib/systemd/libliui-unixd.service" \
+        "$pkgdir/usr/lib/systemd/user/libliui-unixd.service"
+    install -Dm644 "$srcdir/libliui/LICENSE" \
+        "$pkgdir/usr/share/licenses/libliui/LICENSE"
+}
+
+package_libliui-jing() {
+    pkgdesc='景 · 实现愿望的窗口 (native Jing Agent application)'
+    depends=(
+        "libliui=$pkgver-$pkgrel"
+        'systemd-libs>=262'
+        'libxkbcommon'
+        'libpng'
+        'sqlite'
+        'zstd'
+        'zlib'
+        'xxhash'
+        'gcc-libs'
+    )
+    optdepends=(
+        'git: Git backup history'
+        'openssh: remote hosts (ssh -L tunnel) and remote unixd'
+        'btrfs-progs: btrfs subvolume checks and snapshots'
+        'polkit: pkexec authorization for the root snapshot helper'
+        'kdialog: native directory picker in settings'
+        'zenity: native directory picker fallback (when kdialog is absent)'
+        'xdg-utils: open the DeepSeek login page in a browser'
+        'glib2: gio browser fallback for the DeepSeek login page'
+    )
+
+    _install_common
+
+    # Everything else belongs to the libliui library package.
+    rm -rf \
+        "$pkgdir/usr/bin/libliui_unixd" \
+        "$pkgdir/usr/include" \
+        "$pkgdir/usr/lib/cmake" \
+        "$pkgdir/usr/lib/pkgconfig" \
+        "$pkgdir/usr/lib/liblibliui_"* \
+        "$pkgdir/usr/share/libliui/unix"
+
+    install -Dm644 "$srcdir/libliui/LICENSE" \
+        "$pkgdir/usr/share/licenses/libliui-jing/LICENSE"
+}

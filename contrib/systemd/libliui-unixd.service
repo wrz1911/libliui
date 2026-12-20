@@ -6,7 +6,7 @@ PartOf=graphical-session.target
 [Service]
 Type=simple
 RuntimeDirectory=libliui
-ExecStart=/usr/bin/libliui-unixd --socket %t/libliui/unix.sock
+ExecStart=/usr/bin/libliui_unixd --socket %t/libliui/unix.sock
 Restart=on-failure
 RestartSec=2
 NoNewPrivileges=yes
