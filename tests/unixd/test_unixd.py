@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shlex
 import signal
 import socket
 import stat
@@ -241,6 +242,92 @@ def check_shutdown_cleans_sessions(
             except ProcessLookupError:
                 pass
             except PermissionError:
+                pass
+
+
+def check_shutdown_cancels_run(
+    daemon: str, directory: str
+) -> bool:
+    """SIGTERM must cancel a synchronous shell.run before joining clients."""
+    path = os.path.join(directory, "unixd-shutdown-run.sock")
+    pid_path = os.path.join(directory, "unixd-run.pid")
+    process = None
+    sock = None
+    child_pid = 0
+    try:
+        process = subprocess.Popen(
+            [daemon, "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        sock = connect_with_retry(path, time.monotonic() + 5)
+        call(sock, {"op": "hello", "protocol": "libliui-unix/0.1"})
+        command = "/bin/sh -c " + shlex.quote(
+            f"echo $$ > {shlex.quote(pid_path)}; exec sleep 60"
+        )
+        sock.sendall(
+            (
+                json.dumps(
+                    {
+                        "op": "shell.run",
+                        "command": command,
+                        "timeout_ms": 60000,
+                    }
+                )
+                + "\n"
+            ).encode("utf-8")
+        )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                with open(pid_path, encoding="utf-8") as stream:
+                    child_pid = int(stream.read().strip())
+            except (OSError, ValueError):
+                time.sleep(0.05)
+                continue
+            break
+        if child_pid <= 0:
+            print("shutdown shell.run did not report a pid", file=sys.stderr)
+            return False
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            print("unixd did not cancel shell.run on SIGTERM",
+                  file=sys.stderr)
+            return False
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child_pid, 0)
+            except (ProcessLookupError, PermissionError):
+                child_pid = 0
+                return True
+            time.sleep(0.05)
+        print(
+            f"unixd shutdown left shell.run pid {child_pid} running",
+            file=sys.stderr,
+        )
+        return False
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"shutdown run regression failed: {error}", file=sys.stderr)
+        return False
+    finally:
+        if sock is not None:
+            sock.close()
+        if process is not None:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+        if child_pid > 0:
+            try:
+                os.kill(child_pid, signal.SIGKILL)
+            except OSError:
                 pass
 
 
@@ -1042,6 +1129,10 @@ def main() -> int:
             if not check_sigchld_ignored(sys.argv[1], directory):
                 return 1
             if not check_shutdown_cleans_sessions(
+                sys.argv[1], directory
+            ):
+                return 1
+            if not check_shutdown_cancels_run(
                 sys.argv[1], directory
             ):
                 return 1

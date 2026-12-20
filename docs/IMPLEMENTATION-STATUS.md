@@ -889,6 +889,10 @@
 - unixd 并发会话上限（B-628）：`sessions` 表默认最多 256 项，
   `LIBLIUI_UNIXD_MAX_SESSIONS` 可覆盖（1–4096）；超限 `shell.start` 返回
   `too many unixd sessions`，owner 断开释放该连接创建的会话槽位；
+- unixd 客户端线程回收（B-629）：连接线程纳入 `ClientThread` 列表并在
+  主循环/退出时 join；退出时先 shutdown 活动客户端 fd 再 join，避免阻塞
+  send；同步 `shell.run` 使用 `continue_fn` 在服务退出或 peer 断开时取消
+  命令组；`read_line` 以 poll 检查 `shutting_down`；
 - UNIX fd/信号卫生（B-610）：listener/client/accepted socket 与 OAuth
   loopback 使用 `SOCK_CLOEXEC`；shell runner 关闭传入 stdin fd、清空子进程
   信号屏蔽并重置 `SIGPIPE` 默认；unixd 先探测 live socket 再决定是否清理

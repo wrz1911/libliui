@@ -123,9 +123,10 @@ session 属于发起 `shell.start` 的那条 UDS 连接：该连接断开时，�
 其他连接仍可按 `job_id` 使用 `shell.poll`/`shell.input`/`shell.signal`/
 `shell.stop`；景用独立控制连接输入和发送信号依赖这一点。
 
-unixd 收到 `SIGTERM`/`SIGINT` 退出时也会停止所有 session，并等待会话线程
-结束（最多 3 秒）；因此服务重启或 systemd 停止不会把运行中的 shell 命令组
-留成孤儿。
+unixd 收到 `SIGTERM`/`SIGINT` 退出时关闭 listener，停止所有 session 并等待
+会话线程结束（最多 3 秒），然后 `shutdown` 全部活动客户端 socket 并显式
+join 客户端线程；因此服务重启或 systemd 停止不会把运行中的 shell 命令组
+留成孤儿，也不会在仍有连接线程时直接退出。
 
 已结束但无人 `shell.poll` 的 session 默认保留 5 分钟；超过后主循环清理该
 session，之后对旧 `job_id` 的 poll 返回 `unknown shell session`。可用环境
@@ -340,13 +341,14 @@ PTY master 的创建即非阻塞和 `ptsname_r` 的可重入选择依据
 
 ## 多客户端并发与同步
 
-unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个 detached 线程串行处理
+unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个受跟踪线程串行处理
 该连接上的 JSONL 请求（同一连接按请求顺序逐个响应，响应只由该连接线程写，
 不会交叉）。共享状态只有：`sessions` map（`sessions_mutex` 保护）、每个
 `ShellSession` 的 `mutex`/条件变量/事件队列、`live_sessions` 原子计数和
-`shutting_down`；文件/目录句柄表（`RemoteFileSet`）按连接私有。session 由
-`shell.start` 创建，`owner_fd` 记录创建连接；session 对象由 `shared_ptr`
-保活，map 删除后 worker/正在 poll 的连接仍能安全访问。
+`shutting_down`；客户端线程列表由主线程维护，文件/目录句柄表
+（`RemoteFileSet`）按连接私有。session 由 `shell.start` 创建，`owner_fd`
+记录创建连接；session 对象由 `shared_ptr` 保活，map 删除后 worker/正在 poll
+的连接仍能安全访问。
 
 同步约定与异常处理（2026-12-20 复查并修复了几处旧行为）：
 
@@ -380,6 +382,10 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个 detached 线�
 - 锁顺序：`sessions_mutex` 与 `session->mutex` 不嵌套反向获取（`stop`/
   `shutdown` 先在 `sessions_mutex` 下收集再释放后锁 session）；条件变量等待
   都带谓词并释放锁；
+- 客户端线程生命周期：主循环定期 join 已结束连接；服务退出时先对活动客户端
+  fd 做 `shutdown`，再 join 全部连接线程。读循环每 100ms poll 检查
+  `shutting_down`；同步 `shell.run` 在服务退出或 peer 断开时通过
+  `continue_fn` 终止进程组；
 - 已知限制：每连接一个线程，默认并发连接上限 64、session 上限 256（分别
   可用 `LIBLIUI_UNIXD_MAX_CLIENTS` / `LIBLIUI_UNIXD_MAX_SESSIONS` 调整）；
   同 uid 任意本地进程可猜测 `session-N` 访问别人的 session（跨用户隔离需要
@@ -403,6 +409,8 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个 detached 线�
   `shell wait failed`；
 - 发起 session 的连接断开后，该 session 的进程被停止且无法再被 poll；
 - SIGTERM 停止 unixd 时，运行中的 session 子进程必须随服务一起退出；
+- SIGTERM 期间仍有空闲客户端和同步 `shell.run sleep 60` 时，服务必须快速
+  退出并取消该命令的子进程，而不是等待 60 秒超时；
 - 已完成但不再被 poll 的 session 在 TTL 后被清理，运行中 session 仍可被
   poll/input/signal；
 - `unixd.multiclient`：另一连接可向 owner 的 session 输入；已结束未回收

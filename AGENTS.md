@@ -172,9 +172,9 @@
   live 拒绝启动，仅 stale 才 unlink。`unixd.protocol` 覆盖子进程无继承 socket
   和 live socket 拒绝；`unix.shell` 保持原覆盖。fish 自身忽略 SIGPIPE，
   不能作为信号继承的可靠测试载体（相关代码经审查修复，不伪造自动化覆盖）。
-  后续已补 unix client 的 `set_timeout_ms` 请求超时；仍未解决 unixd 线程
-  detach 后的关机回收、OAuth 只在媒体预设跑了 `media.oauth` 回归（未做 fd
-  继承专项测试）。调研来源见 `docs/UNIXD.md` 安全边界（POSIX posix_spawn、
+  后续已补 unix client 的 `set_timeout_ms` 请求超时和 unixd 客户端线程的
+  shutdown+join（B-629）；OAuth 只在媒体预设跑了 `media.oauth` 回归（未做
+  fd 继承专项测试）。调研来源见 `docs/UNIXD.md` 安全边界（POSIX posix_spawn、
   accept4 CLOEXEC、SIGPIPE 继承案例）。
 - 资源 GPU 销毁延迟（B-611）：`Gradient`、`Image`、旧式 `Texture` 和 `Layer`
   的句柄销毁时改走 `Renderer::defer_destroy_texture`，在帧提交/读回后统一
@@ -198,12 +198,18 @@
   默认最多 64 个活动连接，`LIBLIUI_UNIXD_MAX_CLIENTS` 可覆盖（1..4096）；
   超限连接收到 `too many unixd clients` 错误后关闭，正常断开通过
   `LiveClientGuard` 立即释放槽位。`unixd.protocol` 以 2 连接上限验证拒绝与
-  断开后重新接纳；每连接一线程及 accept 线程退出回收仍保留为已知限制。
+  断开后重新接纳；客户端线程回收由 B-629 补齐，每连接一线程仍为已知限制。
 - unixd 并发会话上限（B-628）：`shell.start` 在 `sessions_mutex` 下检查并
   插入，默认最多 256 个 session，`LIBLIUI_UNIXD_MAX_SESSIONS` 可覆盖
   （1..4096）；超限返回 `too many unixd sessions`，关闭 owner 连接会停止并
   移除该连接的 session 从而释放槽位。`unixd.protocol` 以 2 个 `sleep 30`
   会话验证拒绝与 owner 断开后重新创建；session map 计数包含未 poll 的结束项。
+- unixd 客户端线程回收（B-629）：连接线程由 detached 改为 `ClientThread`
+  跟踪，主循环 join 已结束线程；服务退出时 `shutdown` 全部活动客户端 fd
+  后显式 join。`read_line` 改为 100ms poll 并检查 `shutting_down`；同步
+  `shell.run` 改走 `stream_ex` + `continue_fn`，在服务退出或 peer 断开时
+  终止进程组，所以 SIGTERM 不会被长同步命令拖住。`unixd.protocol` 验证
+  SIGTERM 期间 `shell.run sleep 60` 的客户端线程完成 join 且子进程消失。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

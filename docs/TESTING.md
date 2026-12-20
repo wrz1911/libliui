@@ -4200,3 +4200,19 @@ ctest --test-dir build -R '^unixd\.' --output-on-failure
   该连接的 session 槽位；
 - 上限计数包含尚未 poll 的 finished session；协议字段、跨连接会话共享与
   会话 TTL 语义不变。
+
+
+## 196. unixd 客户端线程回收（B-629，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.' --output-on-failure
+```
+
+- `check_shutdown_cleans_sessions` 保留打开的 owner 连接后发 SIGTERM，覆盖
+  空闲客户端线程的 shutdown+join 路径；
+- `check_shutdown_cancels_run` 发送同步 `shell.run sleep 60`，通过
+  `/bin/sh -c 'echo $$ > file; exec sleep 60'` 记录 PID，再发 SIGTERM：
+  daemon 必须在 10 秒内退出，PID 对应的进程必须消失；
+- 同步 `shell.run` 现在和流式路径共用 `continue_fn`，服务退出或客户端断开
+  时终止命令进程组；正常 shell.run/stream 回归保持通过；
+- 不改变协议字段或公开 ABI。

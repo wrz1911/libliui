@@ -78,10 +78,14 @@ enum class ReadStatus {
     eof,
     too_large,
     error,
+    stopped,
 };
 
 ReadStatus read_line(int fd, std::string &buffer, std::string &line) {
     for (;;) {
+        if (shutting_down.load(std::memory_order_relaxed)) {
+            return ReadStatus::stopped;
+        }
         const std::size_t newline = buffer.find('\n');
         if (newline != std::string::npos) {
             line.assign(buffer.data(), newline);
@@ -93,6 +97,17 @@ ReadStatus read_line(int fd, std::string &buffer, std::string &line) {
         }
         if (buffer.size() >= max_frame_bytes) {
             return ReadStatus::too_large;
+        }
+        pollfd descriptor{fd, POLLIN, 0};
+        const int ready = ::poll(&descriptor, 1, 100);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return ReadStatus::error;
+        }
+        if (ready == 0) {
+            continue;
         }
         std::array<char, 4096> chunk{};
         const ssize_t count = ::recv(fd, chunk.data(), chunk.size(), 0);
@@ -223,6 +238,44 @@ struct LiveClientGuard {
         live_clients.fetch_sub(1, std::memory_order_relaxed);
     }
 };
+
+struct ClientThread {
+    std::thread thread;
+    std::atomic<bool> finished{false};
+    std::mutex fd_mutex;
+    int fd = -1;
+    bool fd_closed = false;
+};
+
+void reap_finished_clients(
+    std::vector<std::unique_ptr<ClientThread>> &clients) {
+    for (auto it = clients.begin(); it != clients.end();) {
+        if ((*it)->finished.load(std::memory_order_acquire)) {
+            if ((*it)->thread.joinable()) {
+                (*it)->thread.join();
+            }
+            it = clients.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void shutdown_client_threads(
+    std::vector<std::unique_ptr<ClientThread>> &clients) {
+    for (auto &client : clients) {
+        std::lock_guard lock(client->fd_mutex);
+        if (!client->fd_closed && client->fd >= 0) {
+            (void)::shutdown(client->fd, SHUT_RDWR);
+        }
+    }
+    for (auto &client : clients) {
+        if (client->thread.joinable()) {
+            client->thread.join();
+        }
+    }
+    clients.clear();
+}
 
 std::mutex sessions_mutex;
 std::map<std::string, std::shared_ptr<ShellSession>> sessions;
@@ -1094,6 +1147,7 @@ bool peer_closed(int fd) {
 bool LIBLIUI_CALL send_shell_stream_continue(void *userdata) {
     auto *context = static_cast<ShellStreamContext *>(userdata);
     return context != nullptr && context->ok &&
+           !shutting_down.load(std::memory_order_relaxed) &&
            !peer_closed(context->fd);
 }
 
@@ -1136,10 +1190,11 @@ bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
                   timeout_ms, &send_shell_stream_chunk, &context,
                   &send_shell_stream_continue, &context,
                   &result)
-            : libliui_unix_shell_run(
+            : libliui_unix_shell_run_stream_ex(
                   command.data(),
                   static_cast<std::uint32_t>(command.size()),
-                  timeout_ms, &result);
+                  timeout_ms, nullptr, nullptr,
+                  &send_shell_stream_continue, &context, &result);
     if (code != LIBLIUI_RESULT_OK) {
         return send_error(fd, libliui_unix_result_message(code), code);
     }
@@ -1771,7 +1826,6 @@ void serve_client(int fd) {
         credentials.uid != ::geteuid()) {
         (void)send_error(fd, "peer uid is not allowed",
                          LIBLIUI_RESULT_UNSUPPORTED);
-        (void)::close(fd);
         return;
     }
     std::string buffer;
@@ -1779,7 +1833,8 @@ void serve_client(int fd) {
     RemoteFileSet files;
     for (;;) {
         const ReadStatus status = read_line(fd, buffer, line);
-        if (status == ReadStatus::eof) {
+        if (status == ReadStatus::eof ||
+            status == ReadStatus::stopped) {
             break;
         }
         if (status == ReadStatus::too_large) {
@@ -1812,7 +1867,6 @@ void serve_client(int fd) {
         }
     }
     stop_sessions_owned_by(fd);
-    (void)::close(fd);
 }
 
 void install_signal_handlers() {
@@ -2029,7 +2083,9 @@ int main(int argc, char **argv) {
     }
     std::fprintf(stderr, "libliui-unixd listening on %s\n",
                  socket_path.c_str());
+    std::vector<std::unique_ptr<ClientThread>> client_threads;
     while (stop_requested == 0) {
+        reap_finished_clients(client_threads);
         sweep_finished_sessions();
         struct pollfd poll_fd {};
         poll_fd.fd = listen_fd;
@@ -2061,18 +2117,49 @@ int main(int argc, char **argv) {
             (void)::close(client);
             continue;
         }
+        std::unique_ptr<ClientThread> worker;
         try {
-            std::thread([client] {
-                LiveClientGuard guard;
-                serve_client(client);
-            }).detach();
+            worker = std::make_unique<ClientThread>();
+            worker->fd = client;
         } catch (...) {
+            live_clients.fetch_sub(1, std::memory_order_relaxed);
+            (void)::close(client);
+            continue;
+        }
+        ClientThread *entry = worker.get();
+        try {
+            client_threads.push_back(std::move(worker));
+        } catch (...) {
+            live_clients.fetch_sub(1, std::memory_order_relaxed);
+            (void)::close(client);
+            continue;
+        }
+        try {
+            entry->thread = std::thread([entry] {
+                LiveClientGuard guard;
+                try {
+                    serve_client(entry->fd);
+                } catch (...) {
+                }
+                {
+                    std::lock_guard lock(entry->fd_mutex);
+                    entry->fd_closed = true;
+                    if (entry->fd >= 0) {
+                        (void)::close(entry->fd);
+                        entry->fd = -1;
+                    }
+                }
+                entry->finished.store(true, std::memory_order_release);
+            });
+        } catch (...) {
+            client_threads.pop_back();
             live_clients.fetch_sub(1, std::memory_order_relaxed);
             (void)::close(client);
         }
     }
     (void)::close(listen_fd);
     shutdown_all_sessions();
+    shutdown_client_threads(client_threads);
     (void)::unlink(socket_path.c_str());
     return 0;
 }
