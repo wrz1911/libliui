@@ -241,6 +241,12 @@
   719 个 C 符号、228 个头文件）；`core.llm_api_index` 检查文档与基线一致。
   索引明确是 C ABI/头文件清单、不是自然语言词表；LLM-LEXICON/README/
   LLM-NATIVE/llms.txt 已加入口链接。
+- 真实窗口静态资源基准（B-635）：新增
+  `tests/benchmark/window_resource_bench.cpp` 与
+  `scripts/bench-window-resources.sh`；8 个面板、92x64 Image、5 帧预热 +
+  30 帧：Gradient 复用/重建约 0.0049/0.0768ms，Image 复用/重建约
+  0.0062/0.0168ms。当前小资源重建低于每帧新路径几何的约 20.8ms；结论是
+  静态缓存仍有必要但不是主导成本，更大图片/mipmap/每形状资源需另测。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

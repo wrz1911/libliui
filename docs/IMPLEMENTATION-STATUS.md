@@ -37,6 +37,11 @@
   `scripts/bench-window-canvas.sh`；reuse/recreate 同几何的路径记录约
   0.03–0.06ms，64 条每帧新几何约 20.8ms（5 帧预热 + 30 帧）；逐帧
   capture/readback 在本机约 323ms/帧，明确不纳入成本口径。
+- 真实窗口静态资源基准（B-635）：新增
+  `tests/benchmark/window_resource_bench.cpp` 与
+  `scripts/bench-window-resources.sh`；8 面板、92x64 Image：Gradient
+  复用/重建约 0.0049/0.0768ms，Image 复用/重建约 0.0062/0.0168ms；低于
+  每帧新路径几何的约 20.8ms，静态缓存不是当前主导成本。
 - 真实窗口同步基准（B-607）：新增
   `tests/benchmark/canvas_agency_bench.cpp` 与
   `scripts/bench-canvas-agency.sh`；World 节点查找改为内部哈希索引，节点

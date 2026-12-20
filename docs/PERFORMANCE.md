@@ -380,6 +380,41 @@ nodes  before_ms  after_ms
 剩余时间仍是复制全部节点 JSON、拼 children 与整树 `dump()`；缓存只在
 World 内保存一份当前节点 JSON，随节点增删同步，不改变公开 ABI。
 
+## 真实窗口静态资源重建（B-635）
+
+`tests/benchmark/window_resource_bench.cpp` 在真实 Wayland 960x600 窗口中
+画 8 个圆角面板，比较 `Gradient`/`Image` 跨帧复用与每帧重建。每个模式
+只记录 frame callback 内资源创建与绘制的 CPU 时间；预热 5 帧，不把帧
+间隔当作 GPU 成本。
+
+2026-12-20，Release `bench-local`、绑定 CPU 2、每次 30 帧：
+
+```text
+mode                 panels  median_ms  p95_ms
+gradient-reuse            8     0.0049  0.0241
+gradient-recreate         8     0.0768  0.1042
+image-reuse               8     0.0062  0.0324
+image-recreate            8     0.0168  0.0719
+```
+
+运行：
+
+```sh
+bash scripts/bench-window-resources.sh
+# 或：
+taskset -c 2 build-bench-local/tests/benchmark/libliui_window_resource_bench image-recreate 8 30
+```
+
+8 面板、92x64 图片、无 mipmap 的负载下，每帧重建比复用多约 0.072ms
+（Gradient）和 0.011ms（Image）；它们远小于“64 条路径每帧新几何”的
+约 20.8ms。结论是：静态资源跨帧缓存仍有必要，但当前不是主导成本；更大
+图片、mipmap、更多资源或每形状单独创建需要另测，不能外推。
+
+重复 3 次的同规模结果中位数约为 0.0054/0.0775/0.0079/0.0186ms（依次为
+gradient-reuse/recreate、image-reuse/recreate），与上表同量级；紧跟构建后
+的首次运行曾观察到 gradient-recreate 0.25ms、image-recreate 0.084ms 的
+上探，说明 GPU 上传/调度有波动。这里只按量级判断，不作为阈值。
+
 
 ## UI 栈自下而上的排查（2026-12-20，景）
 

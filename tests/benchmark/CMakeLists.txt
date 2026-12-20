@@ -53,3 +53,11 @@ target_compile_options(libliui_window_canvas_bench PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro)
+
+add_executable(libliui_window_resource_bench window_resource_bench.cpp)
+target_link_libraries(libliui_window_resource_bench PRIVATE
+    libliui_core Threads::Threads)
+target_compile_options(libliui_window_resource_bench PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)

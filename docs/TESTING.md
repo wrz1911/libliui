@@ -4293,3 +4293,22 @@ ctest --test-dir build -R '^core\.llm_api_index$' --output-on-failure
   `python3 tests/core/check_llm_api_index.py --write`；
 - 索引只列 C ABI 符号与头文件路径，不把自然语言词表与 API 全集混同；
   语义入口仍由 `docs/LLM-LEXICON.md` 和各契约文档负责。
+
+
+## 202. 真实窗口静态资源基准（B-635，2026-12-20）
+
+```sh
+bash scripts/bench-window-resources.sh
+```
+
+- `libliui_window_resource_bench` 在真实 Wayland 窗口中画 8 个圆角面板，
+  比较 `gradient-reuse`/`gradient-recreate` 与 `image-reuse`/`image-recreate`；
+- 默认 8 面板、30 帧、5 帧预热，可用
+  `LIBLIUI_WINDOW_BENCH_PANELS` / `LIBLIUI_WINDOW_BENCH_FRAMES` 调整；
+- 本机 Release `bench-local` 结果：Gradient 复用/重建约
+  0.0049/0.0768ms，Image 复用/重建约 0.0062/0.0168ms；与每帧新路径几何
+  约 20.8ms 相比，小静态资源重建不是主导成本；
+- 重复 3 次同规模结果中位数约 0.0054/0.0775/0.0079/0.0186ms；紧跟构建的
+  首轮曾出现 0.25/0.084ms 上探，按量级判断，不作为阈值；
+- 该基准只测 frame callback 内创建/绘制 CPU 时间；不是 GPU timestamp，
+  也不覆盖更大图片、mipmap 或每形状独立资源。
