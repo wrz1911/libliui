@@ -531,6 +531,10 @@
   xun.patch 语义失败携带 diagnostic code/suggestions；error_response
   输出它们；feature 增 tool_error_context；`core.xun_json` 覆盖
   revision_mismatch error code/suggestions。
+- 巽为风 patch operation 定位（B-687）：Diagnostic 增加
+  optional<size_t> operation_index；patch 失败填入 0-based 索引；JSON
+  Error 增加 operation，path 改为 patch.ops[i]<node>。feature 增
+  patch_error_location；`core.xun(_json)` 覆盖多 op 失败索引与路径。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

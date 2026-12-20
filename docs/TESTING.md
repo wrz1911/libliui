@@ -5086,3 +5086,16 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
   `"code":"revision_mismatch"` 与 `suggestions`；
 - offset/path/message 字段保持原样；解析错误仍沿用原有格式；
 - catalog feature 37；无新增 limitation。
+
+
+## 253. 巽为风 patch operation 定位（B-687，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- 多 op patch 的第二个 op 失败时，C++ Diagnostic 带 operation_index=1；
+- JSON 错误带 `"operation":1` 与 `path: "patch.ops[1].missing"`；
+- 原 offset/path/message/code/suggestions 字段保持；
+- catalog feature 38；无新增 limitation。

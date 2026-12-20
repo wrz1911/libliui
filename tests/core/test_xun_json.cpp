@@ -312,6 +312,24 @@ int main() {
                "JSON tool errors carry diagnostic context")) {
         return 1;
     }
+    const std::string patch_ops_error_request =
+        R"({"tool":"xun.patch","scene":)" + scene_json +
+        R"(,"expected_revision":3,"ops":[)"
+        R"({"op":"set_text","id":"title","text":"ok"},)"
+        R"({"op":"set_text","id":"missing","text":"no"}]})";
+    const std::string patch_ops_error_response =
+        libliui::xun::json::run_tool(*engine, *theme,
+                                     patch_ops_error_request);
+    if (!check(patch_ops_error_response.find("\"ok\":false") !=
+                   std::string::npos &&
+                   patch_ops_error_response.find("\"operation\":1") !=
+                       std::string::npos &&
+                   patch_ops_error_response.find(
+                       "\"path\":\"patch.ops[1].missing\"") !=
+                       std::string::npos,
+               "patch errors identify the failing operation")) {
+        return 1;
+    }
     const std::string layout_patch_request =
         R"({"tool":"xun.patch","scene":)" + scene_json +
         R"(,"expected_revision":3,"ops":[)"

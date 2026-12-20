@@ -30,6 +30,7 @@ struct Error {
     std::string message;
     std::string code;
     std::vector<std::string> suggestions;
+    std::optional<std::size_t> operation;
 };
 
 namespace detail {
@@ -2761,6 +2762,14 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
             failure.path = patched.error().node.empty()
                                ? "patch"
                                : "patch." + patched.error().node;
+            failure.operation = patched.error().operation_index;
+            if (failure.operation) {
+                failure.path = "patch.ops[" +
+                               std::to_string(*failure.operation) + "]" +
+                               (patched.error().node.empty()
+                                    ? std::string{}
+                                    : "." + patched.error().node);
+            }
             failure.message = patched.error().message;
             failure.code =
                 std::string(diagnostic_name(patched.error().code));
@@ -2826,6 +2835,10 @@ inline Value error_response(const Error &error) {
             suggestions.push_back(Value(suggestion));
         }
         object.emplace("suggestions", Value(std::move(suggestions)));
+    }
+    if (error.operation) {
+        object.emplace("operation",
+                       Value(static_cast<double>(*error.operation)));
     }
     return make_object(
         {{"ok", Value(false)}, {"error", Value(std::move(object))}});

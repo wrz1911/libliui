@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 7 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 21 &&
-                   listed.features.size() == 37 &&
+                   listed.features.size() == 38 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -279,6 +279,18 @@ int main() {
                    invalid.error().code ==
                        DiagnosticCode::patch_target_invalid,
                "patch rejects an invalid target")) {
+        return 1;
+    }
+    std::vector<PatchOp> partial_ops;
+    partial_ops.emplace_back(SetText{"title", "ok"});
+    partial_ops.emplace_back(SetText{"missing", "no"});
+    const auto partial = patch(scene, partial_ops);
+    if (!check(!partial.has_value() &&
+                   partial.error().operation_index.has_value() &&
+                   *partial.error().operation_index == 1 &&
+                   partial.error().code ==
+                       DiagnosticCode::node_not_found,
+               "patch reports the failing operation index")) {
         return 1;
     }
     Plan with_diagnostic = plan;

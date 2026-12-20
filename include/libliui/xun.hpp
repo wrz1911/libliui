@@ -410,6 +410,7 @@ struct Diagnostic {
     float required = 0.0f;
     float available = 0.0f;
     std::vector<std::string> suggestions;
+    std::optional<std::size_t> operation_index;
 };
 
 struct SolvedNode {
@@ -797,7 +798,7 @@ inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
     {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 37> feature_infos{{
+inline constexpr std::array<std::string_view, 38> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -835,6 +836,7 @@ inline constexpr std::array<std::string_view, 37> feature_infos{{
     "tool_schema",
     "patch_op_schema",
     "tool_error_context",
+    "patch_error_location",
 }};
 
 inline constexpr std::array<std::string_view, 3> limitation_infos{{
@@ -2735,7 +2737,9 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
             .suggestions = detail::diagnostic_suggestions(code),
         }};
     };
-    for (const PatchOp &operation : operations) {
+    for (std::size_t operation_index = 0;
+         operation_index < operations.size(); ++operation_index) {
+        const PatchOp &operation = operations[operation_index];
         const std::optional<Diagnostic> failure = std::visit(
             [&](const auto &edit) -> std::optional<Diagnostic> {
                 using Edit = std::decay_t<decltype(edit)>;
@@ -2828,7 +2832,9 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
             },
             operation);
         if (failure) {
-            return std::unexpected(*failure);
+            Diagnostic diagnostic = *failure;
+            diagnostic.operation_index = operation_index;
+            return std::unexpected(std::move(diagnostic));
         }
     }
     std::vector<Diagnostic> errors;
