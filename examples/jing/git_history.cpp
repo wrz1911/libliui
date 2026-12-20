@@ -141,44 +141,40 @@ RepositoryState inspect_repository(
         return state;
     }
     state.exists = true;
-    auto count =
-        run_process(git_command(repository,
-                                {"rev-list", "--count", "HEAD"}));
-    if (!count || count->exit_code != 0) {
+    // One `git rev-list --timestamp HEAD` yields every commit as
+    // "<unix-time> <sha>", newest first: the line count is the commit count
+    // and the last line is the oldest commit. This replaces the former
+    // `--count` + `--timestamp` pair (two process spawns per startup).
+    auto listing = run_process(git_command(
+        repository, {"rev-list", "--timestamp", "HEAD"}));
+    if (!listing || listing->exit_code != 0) {
         return state;
     }
-    const std::string_view count_text = count->output;
-    std::string_view trimmed = count_text;
-    while (!trimmed.empty() &&
-           (trimmed.back() == '\n' || trimmed.back() == '\r' ||
-            trimmed.back() == ' ')) {
-        trimmed.remove_suffix(1);
-    }
-    const auto [end, parse_error] = std::from_chars(
-        trimmed.data(), trimmed.data() + trimmed.size(),
-        state.commit_count);
-    if (parse_error != std::errc() ||
-        end == trimmed.data() ||
-        end != trimmed.data() + trimmed.size() ||
-        state.commit_count <= 0) {
-        state.commit_count = 0;
-        return state;
-    }
-    auto timestamps =
-        run_process(git_command(repository,
-                                {"rev-list", "--timestamp", "HEAD"}));
-    if (!timestamps || timestamps->exit_code != 0) {
-        return state;
-    }
-    std::string_view text = timestamps->output;
+    std::string_view text = listing->output;
     while (!text.empty() &&
            (text.back() == '\n' || text.back() == '\r')) {
         text.remove_suffix(1);
     }
-    const auto newline = text.rfind('\n');
-    const std::string_view last =
-        newline == std::string_view::npos ? text
-                                          : text.substr(newline + 1);
+    if (text.empty()) {
+        return state;
+    }
+    long long count = 0;
+    std::string_view last;
+    for (std::size_t begin = 0; begin <= text.size();) {
+        const auto newline = text.find('\n', begin);
+        last = newline == std::string_view::npos
+                   ? text.substr(begin)
+                   : text.substr(begin, newline - begin);
+        ++count;
+        if (newline == std::string_view::npos) {
+            break;
+        }
+        begin = newline + 1;
+    }
+    if (count <= 0) {
+        return state;
+    }
+    state.commit_count = count;
     if (!parse_timestamp_line(last, state.oldest)) {
         state.oldest = 0;
     }

@@ -1018,6 +1018,33 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 第五轮性能（2026-12-20）：
+    ① Agency snapshot 预序列化：world.hpp 的 `snapshot_cached()` 返回内部
+    缓存 Json 的 const 引用（`snapshot()` 仍按值返回），`snapshot_dump()`
+    按 (seq_, time_ms_, include_host_only) 缓存 `snapshot_cache_.dump()`；
+    Protocol 新增 `raw_snapshot_enabled_`/`raw_response_`/
+    `enable_raw_snapshot()`/`take_raw_response()`：`handle()` 开头清空
+    raw_response_，observe.snapshot 且 has_id 且启用 raw 时拼
+    `{"jsonrpc":"2.0","id":<id.dump()>,"result":<snapshot_dump>}` 存入并
+    返回 Json()（null）。**字段顺序必须与 `Protocol::result()` 的
+    ordered_json 插入顺序一致**（jsonrpc, id, result）；tests/core/
+    test_agency.cpp 有逐字节等值断言。`libliui_agency_session` 构造函数
+    调用 enable_raw_snapshot()（核心测试直接建 Protocol 默认关闭）；
+    agency.cpp `libliui_agency_session_handle_json` 先检查
+    `take_raw_response()`，`allocate_text()` 是新的底层分配函数，
+    `allocate_json` 也走它。
+    ② `world_message_preview()`（examples/jing/main.cpp，在
+    process_text_for_entry 后）：>16384 字节的 entry 给头/尾各 7168 字节
+    （UTF-8 边界 + 优先换行）中间加 `……[景：World 预览省略 N 字节；完整内容见
+    会话记录 entry <id>]……`，help_text 写原文/省略字节与 entry id，
+    sync_world 的 message.value 用它。`jing.process_fold` 测试依赖首尾行
+    都在预览里。**docs/JING.md 的 process 折叠条目已同步改写**。
+    ③ `inspect_repository()`（git_history.cpp）只用一次
+    `git rev-list --timestamp HEAD`（行数=count，最后一行=oldest），不要
+    再加回 `--count`。
+    ④ `SessionStore::vacuum_would_reclaim()`：`PRAGMA page_count` /
+    `PRAGMA freelist_count`，free*4>=pages 或 free*4096>=4MB 才 VACUUM；
+    `archive_idle_sessions()` 的 VACUUM 由它把关（wal_checkpoint 仍每次）。
   - 第四轮性能（2026-12-20）：
     ① FTS 合并 `SessionStore::maybe_optimize_search_index()`（session_store.cpp）：
     `SELECT COUNT(*) FROM events` 对比 `app_setting("fts_optimize_events")`，

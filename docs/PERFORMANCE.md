@@ -450,7 +450,7 @@ nodes  updates  events   before_ms  after_ms
    尾 24 行/3000 字节，中间一行 `…… 已折叠 N 行 / M 字节思考文本；完整内容
    保存在会话记录中 ……`；单一超长行也按字节窗口截断（按行折叠对无换行的
    流式文本无效）。会话库与 Agent 历史保存的仍是全文；`jing.message.*`
-   World 节点仍是全文。
+   World 节点当时仍是全文（第五轮起改为 16KB 头尾预览，见下）。
 
 ### 测量（`/tmp/turn_cpu_probe.py`：复制本机大会话库，假模型以 20ms 间隔流式
 ### 输出共 ~96KB 思考文本 5 秒；每 1s 读主线程 CPU%）
@@ -633,3 +633,71 @@ mutable 缓存 `snapshot_cache_`，键为 `(seq_, time_ms_, include_host_only)`�
 
 `ctest -R '^jing\.|^agency\.|^ui\.|^core\.text'` **74/74 通过**；
 `session_store_test` 新增 `fts_optimize_events` 标记写入断言。
+
+## 第五轮：snapshot 预序列化、World 预览截断、启动 git 合并、按需 VACUUM（2026-12-20，景）
+
+### 1. `observe.snapshot` 预序列化快路径（`src/core/detail/agency/*`, `src/agency/agency.cpp`）
+
+第四轮把 snapshot 的 **Json 树**按 `(seq, time_ms, include_host_only)` 缓存了，
+但每次 `observe.snapshot` 仍要：`snapshot()` 按值返回（深拷贝 1MB 树）→
+`Protocol::result` 再包一层 → `allocate_json` 里 `dump()`（重新序列化 1MB）→
+malloc + memcpy。现在：
+
+- `World::snapshot_cached()` 返回缓存 Json 的 **const 引用**（无拷贝）；
+  `snapshot()` 仍按值返回（保持原 API）。
+- 新增 `World::snapshot_dump(include_host_only)`：以 `snapshot_cached()` 的
+  `(seq, time_ms, host_only)` 为键缓存 `snapshot_cache_.dump()` 的结果。
+- `Protocol` 新增 `enable_raw_snapshot()`（C ABI session 构造时开启）：
+  `observe.snapshot` 带 id 时直接拼好
+  `{"jsonrpc":"2.0","id":<id>,"result":<snapshot_dump>}` 放进
+  `raw_response_`，`handle()` 返回 null；`take_raw_response()` 取走。
+  其他方法、通知路径、默认未启用 raw 的 `Protocol`（核心测试）行为不变。
+- `agency.cpp` 的 `libliui_agency_session_handle_json` 优先用
+  `take_raw_response()`；新增 `allocate_text()` 让 `allocate_json` 也走它。
+
+实测（`/tmp/snap_size_probe.py`，本机会话 1019 节点）：握手后单次
+`observe.snapshot` 往返 **93.9ms → 78.2ms**；5Hz 轮询下的主线程 CPU
+4–7% → 4–6%（剩余主要在 1MB 文本的 socket 写出与客户端解析，宿主端只剩
+malloc+memcpy）。`tests/core/test_agency.cpp` 增加等价性断言：raw 文本与
+树路径 `dump()` 逐字节相同、world 变化后内容跟着变。
+
+### 2. `jing.message.*` World 节点头尾预览（`examples/jing/main.cpp`）
+
+`sync_world()` 把每条 entry 全文设为节点 `value`：当前会话 1000 条中 96 条
+> 8KB（最大 113KB shell 输出），`observe.snapshot` 因此 1.06MB。现在
+`world_message_preview()`：超过 **16KB** 的 entry 发布头 7KB + 尾 7KB，
+中间 `……[景：World 预览省略 N 字节；完整内容见会话记录 entry <id>]……\n`，
+`help_text` 写明原文/省略字节数与 entry id（UTF-8 边界 + 优先行边界）。
+完整文本仍在会话记录与 Agent 历史；`jing.process_fold` 测试断言的
+首尾行（第000行推理/第399行推理）都在预览中。
+
+实测：snapshot **1,057,685 → 982,586 字节**；最大节点 **113KB → 20.6KB**。
+余下体积主要是每节点固定字段（1019 节点 × ~350B JSON 骨架），要再降需精简
+协议字段，未做。
+
+### 3. 启动时 git 调用合并（`examples/jing/git_history.cpp`）
+
+`inspect_repository()` 原来 `git rev-list --count HEAD` +
+`git rev-list --timestamp HEAD` 两次 spawn。`--timestamp HEAD` 的输出每行
+`<unix-time> <sha>`，行数就是 commit 数、最后一行是最旧 commit：合并为
+一次调用（输出体积不变，少一次进程创建）。
+
+### 4. 归档后的 VACUUM 按空闲页比例触发（`examples/jing/session_store.cpp`）
+
+`archive_idle_sessions()` 只要 `archived > 0` 就整库 `VACUUM`。新增
+`vacuum_would_reclaim()`：`PRAGMA page_count` 与 `PRAGMA freelist_count`，
+空闲页 ≥25% 或 ≥4MB 才 VACUUM（`wal_checkpoint(TRUNCATE)` 仍每次做）。
+归档一个大会话会留下大部分空闲页，仍会触发。
+
+### 测量汇总
+
+| 项目 | 前 | 后 |
+|---|---|---|
+| `observe.snapshot` 单次往返 | 93.9 ms | **78.2 ms** |
+| snapshot 字节 | 1,057,685 | 982,586 |
+| 最大单节点 | 113 KB | 20.6 KB |
+| agency 5Hz 轮询 主线程 CPU | 4–7% | 4–6% |
+| 启动主线程 CPU（大库副本） | 0.34–0.67 s | 0.28 s（0.4s 后 idle） |
+| `--mode rpc` 启动 | 0.24–0.45 s | 0.21–0.41 s（负载噪声内） |
+
+`ctest -R '^jing\.|^agency\.|^ui\.|^core\.text|^core\.agency'` **75/75 通过**。

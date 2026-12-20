@@ -940,6 +940,55 @@ int main() {
               "indexed removals leave the expected snapshot size");
     }
 
+
+    {
+        // Pre-serialized observe.snapshot fast path: the raw JSON-RPC text
+        // must equal the tree-based response exactly, follow world changes,
+        // and leave other methods untouched.
+        World fresh(WorldDesc{.app_name = "raw-snapshot",
+                              .app_version = "0.1",
+                              .headless = true});
+        Node node;
+        node.id = "raw-node";
+        node.role = "label";
+        node.name = "Raw";
+        node.value = "first";
+        check(fresh.set_node(node), "raw snapshot world setup");
+        const Json hello_request = Json{
+            {"jsonrpc", "2.0"},
+            {"id", 90},
+            {"method", "session.hello"},
+            {"params", Json{{"protocol", "libliui-agency/0.1"},
+                            {"profile", "agent"}}}};
+        const Json snapshot_request = Json{{"jsonrpc", "2.0"},
+                                           {"id", 91},
+                                           {"method", "observe.snapshot"}};
+        Protocol tree_protocol(fresh);
+        (void)tree_protocol.handle(hello_request);
+        const Json expected_tree = tree_protocol.handle(snapshot_request);
+        check(!expected_tree.is_null() && expected_tree.contains("result"),
+              "tree snapshot responds");
+
+        Protocol raw_protocol(fresh);
+        raw_protocol.enable_raw_snapshot();
+        (void)raw_protocol.handle(hello_request);
+        const Json raw_handle = raw_protocol.handle(snapshot_request);
+        const std::string raw = raw_protocol.take_raw_response();
+        check(raw_handle.is_null() && !raw.empty(),
+              "raw snapshot returns pre-serialized text");
+        check(raw == expected_tree.dump(),
+              "raw snapshot text matches the tree-based response");
+
+        node.value = "second";
+        check(fresh.set_node(node), "raw snapshot world change");
+        const Json changed_tree = tree_protocol.handle(snapshot_request);
+        (void)raw_protocol.handle(snapshot_request);
+        const std::string raw_changed = raw_protocol.take_raw_response();
+        check(raw_changed == changed_tree.dump() &&
+                  raw_changed.find("\"second\"") != std::string::npos,
+              "raw snapshot text follows world changes");
+    }
+
     if (failures != 0) {
         return 1;
     }

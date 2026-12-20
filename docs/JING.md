@@ -881,7 +881,10 @@ session.fork_from / session.list
 - `process`（思考过程）条目超过 8000 字节或 80 行时在界面上折叠显示：保留
   头 24 行/3000 字节与尾 24 行/3000 字节，中间显示 `…… 已折叠 N 行 / M 字节
   思考文本；完整内容保存在会话记录中 ……`（单一超长行按字节窗口截断）；会话
-  存储、Agent 历史与 `jing.message.*` World 节点仍是全文；
+  存储与 Agent 历史仍是全文；`jing.message.*` World 节点对超过 16KB 的条目
+  发布头 7KB + 尾 7KB 预览，中间一行 `……[景：World 预览省略 N 字节；完整内容
+  见会话记录 entry <id>]……`，并设 `help_text` 注明原文/省略字节数与 entry id
+  （完整内容在会话记录中，用 entry id 检索）；
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板；
   显示层会清理 ANSI/回车/制表符，把 shell 退出码、pid、job、信号和超时等
   折叠为摘要行，stdout/stderr 分区显示，工具结果中的 JSON 做缩进；连续同标题
@@ -1373,7 +1376,9 @@ artifact 文件位于 `archive/blobs/<id>`。热库仍保留 `sessions` 行，�
 
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以
-`jing.message.*` 的 `role=log` 节点投影，因此外部 Agent 也可以观察系统流。
+`jing.message.*` 的 `role=log` 节点投影，因此外部 Agent 也可以观察系统流
+（超过 16KB 的条目 `value` 为头尾预览，完整文本用节点 id 中的 entry id 查会话
+记录）。
 
 景的 Agent 可以按需回忆历史：
 

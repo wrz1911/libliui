@@ -196,6 +196,10 @@ namespace libliui::agency {
         void step(double ms);
 
         Json snapshot(bool include_host_only = true) const;
+        // Serialized snapshot(include_host_only), cached alongside the JSON
+        // tree: transports write it directly into the JSON-RPC envelope
+        // instead of copying and dumping ~1 MB on every poll.
+        const std::string &snapshot_dump(bool include_host_only = true) const;
         // Reconstruct the public World state at an event sequence from the
         // event journal. Host-only nodes are absent because their events are
         // not journaled. This is read-only: the live World is not rewound.
@@ -205,6 +209,7 @@ namespace libliui::agency {
     private:
         Json node_json(const Node &node) const;
         Json command_json(const Command &command) const;
+        const Json &snapshot_cached(bool include_host_only) const;
 
         std::string app_name_;
         std::string app_version_;
@@ -221,6 +226,11 @@ namespace libliui::agency {
         mutable double snapshot_cache_time_ms_ = 0.0;
         mutable bool snapshot_cache_host_only_ = false;
         mutable bool snapshot_cache_valid_ = false;
+        mutable std::string snapshot_dump_cache_;
+        mutable std::uint64_t snapshot_dump_seq_ = 0;
+        mutable double snapshot_dump_time_ms_ = 0.0;
+        mutable bool snapshot_dump_host_only_ = false;
+        mutable bool snapshot_dump_valid_ = false;
         bool paused_ = true;
         double rate_ = 1.0;
         std::vector<Node> nodes_;

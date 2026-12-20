@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <exception>
 #include <string>
+#include <utility>
 
 #include "core/base64.hpp"
 
@@ -94,7 +95,12 @@ namespace libliui::agency {
         return error(id, -32001, "capability not granted");
     }
 
+    std::string Protocol::take_raw_response() {
+        return std::exchange(raw_response_, std::string());
+    }
+
     Json Protocol::handle(const Json &request) {
+        raw_response_.clear();
         if (!request.is_object()) {
             return error(Json(), -32600, "invalid request");
         }
@@ -202,6 +208,18 @@ namespace libliui::agency {
             if (method == "observe.snapshot") {
                 if (!allowed(kCapabilityObserve)) {
                     return has_id ? denied(id) : Json();
+                }
+                if (has_id && raw_snapshot_enabled_) {
+                    const std::string &snapshot = world_.snapshot_dump(false);
+                    std::string raw;
+                    raw.reserve(snapshot.size() + 48);
+                    raw += "{\"jsonrpc\":\"2.0\",\"id\":";
+                    raw += id.dump();
+                    raw += ",\"result\":";
+                    raw += snapshot;
+                    raw += '}';
+                    raw_response_ = std::move(raw);
+                    return Json();
                 }
                 return has_id ? result(id, world_.snapshot(false)) : Json();
             }

@@ -411,6 +411,9 @@ private:
     // vacuuuming every fts_optimize_event_delta events keeps the database
     // file close to its real content size.
     bool maybe_optimize_search_index();
+    // True when enough free pages exist for a VACUUM to be worth its full
+    // file rewrite.
+    [[nodiscard]] bool vacuum_would_reclaim() const;
     bool ensure_archive();
     bool archive_one_session(std::string_view session_id);
     bool thaw_archived_session(std::string_view session_id);

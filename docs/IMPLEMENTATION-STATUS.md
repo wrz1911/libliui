@@ -1003,6 +1003,15 @@
   视图（改为从旧 live 槽位 `invalidate` 尾部）；`CMakePresets.json` 新增
   `jing-release`（`build-jing-release`，Release）preset；详见
   `docs/PERFORMANCE.md` 的“UI 栈自下而上的排查”；
+- snapshot 预序列化、World 预览截断、启动 git 合并、按需 VACUUM
+  （2026-12-20）：`World::snapshot_cached()` 返回 const 引用、
+  `World::snapshot_dump()` 缓存序列化文本；`Protocol::enable_raw_snapshot()`
+  让 observe.snapshot 走 `raw_response_`（`take_raw_response()`/`allocate_text`），
+  单次往返 93.9ms → 78.2ms；`jing.message.*` 超过 16KB 给头尾 7KB 预览 +
+  entry id（snapshot 1.06MB → 0.98MB，最大节点 113KB → 20.6KB）；
+  `inspect_repository()` 合并为一次 `git rev-list --timestamp HEAD`；
+  `archive_idle_sessions()` 用 `vacuum_would_reclaim()`（freelist ≥25% 或
+  ≥4MB）按需 VACUUM；详见 `docs/PERFORMANCE.md` 第五轮；
 - FTS5 索引合并、流式帧合并、单 run 免复制、agency snapshot 缓存
   （2026-12-20）：`SessionStore::maybe_optimize_search_index()` 每新增 2000
   条事件做一次 `optimize`+VACUUM（`app_settings.fts_optimize_events` 标记），

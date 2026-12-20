@@ -68,18 +68,25 @@ namespace {
         }
     }
 
+    libliui_result allocate_text(std::string_view text, char **out,
+                                 std::string &error) {
+        char *buffer = static_cast<char *>(std::malloc(text.size() + 1));
+        if (buffer == nullptr) {
+            error = "out of memory";
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        if (!text.empty()) {
+            std::memcpy(buffer, text.data(), text.size());
+        }
+        buffer[text.size()] = '\0';
+        *out = buffer;
+        return LIBLIUI_RESULT_OK;
+    }
+
     libliui_result allocate_json(const Json &value, char **out,
                                  std::string &error) {
         try {
-            const std::string text = value.dump();
-            char *buffer = static_cast<char *>(std::malloc(text.size() + 1));
-            if (buffer == nullptr) {
-                error = "out of memory";
-                return LIBLIUI_RESULT_OUT_OF_MEMORY;
-            }
-            std::memcpy(buffer, text.c_str(), text.size() + 1);
-            *out = buffer;
-            return LIBLIUI_RESULT_OK;
+            return allocate_text(value.dump(), out, error);
         } catch (const std::exception &exception) {
             error = exception.what();
             return LIBLIUI_RESULT_INTERNAL;
@@ -513,7 +520,9 @@ struct libliui_agency_session {
 
     libliui_agency_session(libliui_agency_world &world, std::string id,
                            libliui::agency::Grant grant = {})
-    : protocol(world.model, std::move(id), grant) {}
+    : protocol(world.model, std::move(id), grant) {
+        protocol.enable_raw_snapshot();
+    }
 
     void fail(std::string message) {
         last_error = std::move(message);
@@ -2213,7 +2222,15 @@ libliui_result libliui_agency_session_handle_json(
     }
     try {
         const Json response = session->protocol.handle(request);
-        if (!response.is_null() &&
+        const std::string raw = session->protocol.take_raw_response();
+        if (!raw.empty()) {
+            const libliui_result allocated =
+                allocate_text(raw, response_json, error);
+            if (allocated != LIBLIUI_RESULT_OK) {
+                session->fail(error);
+                return allocated;
+            }
+        } else if (!response.is_null() &&
             !(response.is_object() && response.empty())) {
             const libliui_result allocated =
                 allocate_json(response, response_json, error);

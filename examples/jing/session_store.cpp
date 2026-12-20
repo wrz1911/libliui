@@ -1991,6 +1991,34 @@ bool SessionStore::maybe_optimize_search_index() {
     return true;
 }
 
+bool SessionStore::vacuum_would_reclaim() const {
+    if (db_ == nullptr) {
+        return false;
+    }
+    long long pages = 0;
+    long long free_pages = 0;
+    {
+        Statement statement(db_, "PRAGMA page_count");
+        if (!statement || !statement.step_row()) {
+            return true;
+        }
+        pages = sqlite3_column_int64(statement.get(), 0);
+    }
+    {
+        Statement statement(db_, "PRAGMA freelist_count");
+        if (!statement || !statement.step_row()) {
+            return true;
+        }
+        free_pages = sqlite3_column_int64(statement.get(), 0);
+    }
+    if (pages <= 0) {
+        return false;
+    }
+    // Reclaim when at least 25% of the file is free pages or when more than
+    // 4 MB is free (page size is fixed at 4096 by the schema pragmas).
+    return free_pages * 4 >= pages || free_pages * 4096 >= 4 * 1024 * 1024;
+}
+
 bool SessionStore::compress_legacy_histories() {
     if (db_ == nullptr) {
         return false;
@@ -3869,10 +3897,15 @@ std::size_t SessionStore::archive_idle_sessions(
     archive_in_progress_ = false;
     (void)maybe_optimize_search_index();
     if (archived > 0) {
+        // The WAL checkpoint is cheap; VACUUM rewrites the whole file, so
+        // only run it when archiving actually left a meaningful fraction of
+        // free pages (a large archived session leaves most pages free).
         std::string sql_error;
         (void)exec_sql(db_, "PRAGMA wal_checkpoint(TRUNCATE);",
                        &sql_error);
-        (void)exec_sql(db_, "VACUUM;", &sql_error);
+        if (vacuum_would_reclaim()) {
+            (void)exec_sql(db_, "VACUUM;", &sql_error);
+        }
     }
     return archived;
 }

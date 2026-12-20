@@ -1339,6 +1339,63 @@ std::string process_text_for_entry(std::string_view text) {
     return trim_copy(text);
 }
 
+// observe.snapshot may ship the whole current session (thousands of nodes).
+// Long entries (shell output, thinking text) are published as a head+tail
+// preview instead of the full text; the omitted byte count and the session
+// entry id are in the value marker and help_text. The full text stays in the
+// session record and agent history. Keep docs/JING.md in sync.
+constexpr std::size_t kWorldMessageValueLimit = 16384;
+constexpr std::size_t kWorldMessagePreviewPart = 7168;
+
+std::string world_message_preview(const Entry &entry, std::string &help) {
+    if (entry.text.size() <= kWorldMessageValueLimit) {
+        return entry.text;
+    }
+    std::size_t head_end = kWorldMessagePreviewPart;
+    while (head_end > 0 &&
+           (static_cast<unsigned char>(entry.text[head_end]) & 0xC0u) ==
+               0x80u) {
+        --head_end;
+    }
+    const std::size_t newline = entry.text.rfind('\n', head_end);
+    if (newline != std::string::npos &&
+        newline >= kWorldMessagePreviewPart / 2) {
+        head_end = newline + 1;
+    }
+    std::size_t tail_begin =
+        entry.text.size() - kWorldMessagePreviewPart;
+    while (tail_begin < entry.text.size() &&
+           (static_cast<unsigned char>(entry.text[tail_begin]) & 0xC0u) ==
+               0x80u) {
+        ++tail_begin;
+    }
+    const std::size_t tail_newline = entry.text.find('\n', tail_begin);
+    if (tail_newline != std::string::npos &&
+        tail_newline + 1 <=
+            entry.text.size() - kWorldMessagePreviewPart / 2) {
+        tail_begin = tail_newline + 1;
+    }
+    if (tail_begin <= head_end) {
+        return entry.text;
+    }
+    const std::size_t omitted = tail_begin - head_end;
+    std::string preview;
+    preview.reserve(head_end + (entry.text.size() - tail_begin) + 128);
+    preview.append(entry.text, 0, head_end);
+    if (!preview.empty() && preview.back() != '\n') {
+        preview.push_back('\n');
+    }
+    preview += "……[景：World 预览省略 " + std::to_string(omitted) +
+               " 字节；完整内容见会话记录 entry " +
+               std::to_string(entry.id) + "]……\n";
+    preview.append(entry.text, tail_begin, std::string::npos);
+    help = "World 节点为头尾预览：原文 " +
+           std::to_string(entry.text.size()) + " 字节，省略 " +
+           std::to_string(omitted) + " 字节；完整内容在会话记录 entry " +
+           std::to_string(entry.id);
+    return preview;
+}
+
 std::string env_or(const char *name) {
     const char *value = std::getenv(name);
     return value != nullptr ? std::string(value) : std::string();
@@ -15776,7 +15833,13 @@ private:
                 entry.channel == Entry::Channel::system
                     ? "景的系统调用或 shell 输出"
                     : "景的对话消息";
-            message.value = entry.text.c_str();
+            std::string preview_help;
+            const std::string preview =
+                world_message_preview(entry, preview_help);
+            message.value = preview.c_str();
+            if (!preview_help.empty()) {
+                message.help_text = preview_help.c_str();
+            }
             const Rect bounds =
                 entry.channel == Entry::Channel::system ? system : chat;
             message.bounds[0] = bounds.x;

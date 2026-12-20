@@ -46,6 +46,16 @@ namespace libliui::agency {
         // transport to write after the current response.
         std::vector<Json> take_notifications();
 
+        // Transports that can write pre-serialized JSON text enable this.
+        // observe.snapshot then puts the complete JSON-RPC response text
+        // into take_raw_response() (and handle() returns a null Json) so the
+        // 1 MB snapshot does not have to be copied as a tree and re-dumped
+        // on every poll.
+        void enable_raw_snapshot() {
+            raw_snapshot_enabled_ = true;
+        }
+        std::string take_raw_response();
+
         bool subscribed() const {
             return subscribed_;
         }
@@ -76,6 +86,8 @@ namespace libliui::agency {
         bool initialized_ = false;
         bool subscribed_ = false;
         bool closed_ = false;
+        bool raw_snapshot_enabled_ = false;
+        std::string raw_response_;
     };
 
 } // namespace libliui::agency

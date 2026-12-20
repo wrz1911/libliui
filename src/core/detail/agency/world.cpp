@@ -623,7 +623,7 @@ namespace {
         }
     }
 
-    Json World::snapshot(bool include_host_only) const {
+    const Json &World::snapshot_cached(bool include_host_only) const {
         if (snapshot_cache_valid_ && snapshot_cache_seq_ == seq_ &&
             snapshot_cache_time_ms_ == time_ms_ &&
             snapshot_cache_host_only_ == include_host_only) {
@@ -680,12 +680,31 @@ namespace {
             command_list.push_back(command_json(command));
         }
         out["commands"] = std::move(command_list);
-        snapshot_cache_ = out;
+        snapshot_cache_ = std::move(out);
         snapshot_cache_seq_ = seq_;
         snapshot_cache_time_ms_ = time_ms_;
         snapshot_cache_host_only_ = include_host_only;
         snapshot_cache_valid_ = true;
-        return out;
+        return snapshot_cache_;
+    }
+
+    Json World::snapshot(bool include_host_only) const {
+        return snapshot_cached(include_host_only);
+    }
+
+    const std::string &World::snapshot_dump(bool include_host_only) const {
+        // Refreshes the cached tree first (no copy on a hit).
+        (void)snapshot_cached(include_host_only);
+        if (!snapshot_dump_valid_ || snapshot_dump_seq_ != seq_ ||
+            snapshot_dump_time_ms_ != time_ms_ ||
+            snapshot_dump_host_only_ != include_host_only) {
+            snapshot_dump_cache_ = snapshot_cache_.dump();
+            snapshot_dump_seq_ = seq_;
+            snapshot_dump_time_ms_ = time_ms_;
+            snapshot_dump_host_only_ = include_host_only;
+            snapshot_dump_valid_ = true;
+        }
+        return snapshot_dump_cache_;
     }
 
     Json World::snapshot_at(std::uint64_t target_seq) const {
