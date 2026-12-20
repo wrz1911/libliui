@@ -29,9 +29,9 @@
   B-663 补 radius/clip，B-664 补 overlay 对齐，B-665 补 token 词表。
   B-666 补 patch 的 layout/state_style/leaf，B-667 补 Scene role recipes，
   B-668 升级真实窗口示例（role recipe/grid/custom leaf/radius），B-669
-  完成当前范围验收；真实窗口示例
+  完成当前范围验收，B-670 补文本 max_lines/ellipsis；真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
-  实现 global role registry、scroll/image、文本 ellipsis、增量布局。不改变
+  实现 global role registry、scroll/image、增量布局。不改变
   现有 ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`

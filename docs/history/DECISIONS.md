@@ -730,6 +730,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-667 | 巽为风 Scene role recipes：新增 RoleRecipe（name/style/state_style）、Scene::roles、Node::role_name、unknown_role 诊断与 SetRoleName/set_role_name patch；JSON Scene roles 解析/输出 | 目标需要应用自定义 role，但明确要求“风”不持有全局状态；把 role recipe 放进 Scene 值，避免 Engine/Theme 全局 registry，保持纯求解与可序列化；缺失 role 明确诊断，不静默忽略；不改变 World/ABI/LAP |
 | B-668 | 巽为风真实窗口验收升级：`examples/xun-card` 展示 Scene role recipe、grid 两列 caption、custom leaf accent pill 与 radius；真实 Wayland 会话启动并截图验证 | 目标要求接入真实 UI 并形成闭环；此前示例只演示 column/text，无法证明 role recipe、grid、custom leaf 和 radius 在真实窗口组合可用；示例仍是调用方，不引入常驻/协议/ABI 变化 |
 | B-669 | 巽为风 Phase 1 验收：Debug/Release 8 项相关 CTest 全通过，真实窗口示例与截图验证，文档链接检查通过；记录剩余 6 个 limitation；将当前长期目标标记完成 | 目标要求达到可被 LLM 稳定使用并接入真实 UI 的完成标准；当前已具备值模型、文本行盒、查询/诊断/修复/JSON 工具与真实 Canvas 闭环；未覆盖项显式列为 catalog limitations，非当前闭环阻塞；不改变 ABI/World/LAP，不把实验性 header 固化为稳定 ABI |
+| B-670 | 巽为风文本截断：Layout 增加 max_lines/overflow（clip/ellipsis）；clip 截断行盒并裁剪显示区，ellipsis 通过候选前缀+…重新测量、二分选择最后可见行；保留 text_content，记录 text_display/TextBlock.truncated；JSON/catalog 同步 | Agent UI 与基础文本流需要明确的行数限制，不能只靠裁切整块；调研 CSS line-clamp 与 Pango 后采用“先限行、再在最后可见行放省略号”的一致模型；原文本不回写，避免把显示策略污染作者输入；不改变 ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 

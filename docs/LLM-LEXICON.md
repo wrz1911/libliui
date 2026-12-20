@@ -116,9 +116,10 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 单节点测量 | `Engine::measure(theme, node, viewport)` | 返回 box、文本行盒和诊断；不创建 Window |
 | 点命中 | `hit_test(plan, x, y)` | 返回最深层节点；文本节点附命中行与字节范围 |
 | 圆角/裁剪 | `Style::radius`、`Layout::clip` | radius 用于现有 fill/stroke；clip 使用公开 Canvas clip 栈，Plan 可查 |
+| 文本截断 | `Layout::max_lines` + `Layout::overflow` | `clip` 裁显示区；`ellipsis` 用候选前缀测量最后一行；原文本保留在 `text_content` |
 | 分配剩余空间 | `xun::SizeSpec::fill(weight)` | `row` 宽度 / `column` 高度；父轴必须有界 |
 
-当前是 Phase 1 prototype：未实现全局 role registry、文本 ellipsis、
+当前是 Phase 1 prototype：未实现全局 role registry、
 scroll/image 节点和 grid 行拉伸。
 
 ## 5. 单位、空间与生命周期

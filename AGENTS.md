@@ -425,6 +425,16 @@
   no_incremental_layout、no_custom_leaf_registry、no_grid_fill_height。
   当前长期目标按此验收范围完成，引擎仍是实验性 header-only，不改变
   ABI/World/LAP。
+- 巽为风文本截断（B-670）：Layout 增加 max_lines/overflow；overflow=clip
+  时截断行盒并置 text_clip（draw 走 Canvas clip），overflow=ellipsis 时用
+  “候选前缀 + …”重测并二分选择最后可见行，原文本保留 text_content，
+  显示替代串为 text_display/TextBlock.truncated；JSON 输出 truncated/
+  text_display，catalog 增 text_ellipsis 并移除 no_ellipsis。
+  调研：CSS Overflow 4 line-clamp 先限制行数、省略号附着最后可见行
+  <https://drafts.csswg.org/css-overflow-4/>；Pango Layout.set_height 按
+  可见行数 ellipsize <https://docs.gtk.org/Pango/method.Layout.set_height.html>。
+  对应本项目：不把截断和省略号做成两次独立布局，避免行盒、命中和绘制
+  不一致。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

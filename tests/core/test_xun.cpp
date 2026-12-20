@@ -138,13 +138,14 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 6 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 20 &&
-                   listed.features.size() == 22 &&
+                   listed.features.size() == 23 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
+                   listed.overflows.size() == 2 &&
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 6 &&
+                   listed.limitations.size() == 5 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -673,6 +674,57 @@ int main() {
     if (!check(bad_role_plan.has_value() &&
                    has_code(*bad_role_plan, DiagnosticCode::unknown_role),
                "unknown custom role is diagnosed")) {
+        return 1;
+    }
+
+    Scene limit_scene;
+    limit_scene.root.id = "limit-root";
+    limit_scene.root.kind = Kind::column;
+    limit_scene.root.layout.width = SizeSpec::fixed(Length::px(120.0f));
+    limit_scene.root.layout.height = SizeSpec::hug();
+    Node limit_text;
+    limit_text.id = "limit-text";
+    limit_text.kind = Kind::text;
+    limit_text.role = Role::body;
+    limit_text.layout.width = SizeSpec::fill();
+    limit_text.layout.height = SizeSpec::hug();
+    limit_text.layout.max_lines = 1;
+    limit_text.layout.overflow = TextOverflow::ellipsis;
+    limit_text.text =
+        "A very long line that should wrap into several lines for the "
+        "ellipsis test";
+    limit_scene.root.children.push_back(limit_text);
+    const auto ellipsis_plan =
+        engine->solve(*theme, limit_scene, Viewport{120.0f, 200.0f});
+    if (!check(ellipsis_plan.has_value() &&
+                   ellipsis_plan->root.children.size() == 1 &&
+                   ellipsis_plan->root.children[0].text.has_value() &&
+                   ellipsis_plan->root.children[0].text->lines.size() == 1 &&
+                   ellipsis_plan->root.children[0].text->truncated &&
+                   ellipsis_plan->root.children[0].text_display.size() >= 3 &&
+                   ellipsis_plan->root.children[0]
+                           .text_display.substr(
+                               ellipsis_plan->root.children[0]
+                                       .text_display.size() -
+                                   3) == "\xE2\x80\xA6" &&
+                   ellipsis_plan->root.children[0].text_content ==
+                       limit_text.text,
+               "max_lines/ellipsis fit display within one line")) {
+        return 1;
+    }
+    Node clipped_text = limit_text;
+    clipped_text.layout.overflow = TextOverflow::clip;
+    limit_scene.root.children = {clipped_text};
+    const auto clipped_plan =
+        engine->solve(*theme, limit_scene, Viewport{120.0f, 200.0f});
+    if (!check(clipped_plan.has_value() &&
+                   clipped_plan->root.children.size() == 1 &&
+                   clipped_plan->root.children[0].clip &&
+                   clipped_plan->root.children[0].text &&
+                   clipped_plan->root.children[0].text->lines.size() == 1 &&
+                   clipped_plan->root.children[0].text->truncated &&
+                   clipped_plan->root.children[0].text_display.empty(),
+               "max_lines without ellipsis clips content")) {
         return 1;
     }
 

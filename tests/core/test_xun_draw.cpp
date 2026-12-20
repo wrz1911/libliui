@@ -54,7 +54,11 @@ int main() {
     body.role = Role::body;
     body.layout.width = SizeSpec::fill();
     body.layout.height = SizeSpec::hug();
-    body.text = "The new build will be published to the stable channel.";
+    body.layout.max_lines = 1;
+    body.layout.overflow = TextOverflow::ellipsis;
+    body.text =
+        "The new build will be published to the stable channel and the "
+        "release notes will be updated for every platform.";
 
     scene.root.children.push_back(title);
     scene.root.children.push_back(body);
@@ -70,7 +74,10 @@ int main() {
         !check(plan.root.children.size() == 2 &&
                    plan.root.children[0].text_content == "Deploy" &&
                    plan.root.children[0].text.has_value() &&
-                   plan.root.children[0].text->wrap_width > 0.0f,
+                   plan.root.children[0].text->wrap_width > 0.0f &&
+                   plan.root.children[1].text.has_value() &&
+                   plan.root.children[1].text->truncated &&
+                   !plan.root.children[1].text_display.empty(),
                "text source and wrap width are preserved")) {
         return 1;
     }

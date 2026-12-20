@@ -4847,3 +4847,20 @@ ctest --test-dir build -R \
 - 文档链接检查通过；核心 C ABI 无新增符号；
 - 剩余 limitation 已写入 catalog：无全局 role registry、无 scroll/image、
   无 ellipsis、无增量布局、无 custom leaf registry、grid 高度 Fill 未支持。
+
+
+## 236. 巽为风文本截断/省略号（B-670，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_draw_test \
+  libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
+```
+
+- `Layout::max_lines` + `overflow: clip|ellipsis`；
+- `ellipsis` 用候选前缀 + `…` 重新测量并二分选择，末行省略号由显示串承载；
+  `clip` 截断行盒并把 `SolvedNode.clip` 置真；
+- 原文本仍保存在 `text_content`；显示替代串在 `text_display`，行盒
+  `truncated` 可查；
+- `core.xun` 覆盖两种模式，`core.xun_draw` 覆盖绘制结果，`core.xun_json`
+  覆盖 JSON 输入/输出；catalog 增 `text_ellipsis`、移除 `no_ellipsis`。

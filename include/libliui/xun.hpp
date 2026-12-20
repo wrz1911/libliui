@@ -22,6 +22,7 @@
 
 #include "libliui/core/canvas.hpp"
 #include "libliui/core/text_layout.h"
+#include "libliui/core/text.hpp"
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/error.hpp"
 #include "libliui/ui/theme.hpp"
@@ -127,6 +128,11 @@ enum class Align : std::uint8_t {
     end,
 };
 
+enum class TextOverflow : std::uint8_t {
+    clip,
+    ellipsis,
+};
+
 struct SizeSpec {
     SizeMode mode = SizeMode::hug;
     Length value;
@@ -157,6 +163,8 @@ struct Layout {
     bool clip = false;
     Align align_x = Align::start;
     Align align_y = Align::start;
+    std::size_t max_lines = 0;
+    TextOverflow overflow = TextOverflow::clip;
 };
 
 enum class Kind : std::uint8_t {
@@ -334,6 +342,7 @@ struct TextBlock {
     std::uint32_t line_count = 0;
     float wrap_width = 0.0f;
     std::vector<TextLineBox> lines;
+    bool truncated = false;
 };
 
 struct ResolvedStyle {
@@ -393,6 +402,7 @@ struct SolvedNode {
     bool clip = false;
     std::optional<TextBlock> text;
     std::string text_content;
+    std::string text_display;
     ResolvedStyle style;
     std::vector<SolvedNode> children;
 };
@@ -423,6 +433,11 @@ struct SizeModeInfo {
 
 struct AlignInfo {
     Align align;
+    std::string_view name;
+};
+
+struct TextOverflowInfo {
+    TextOverflow overflow;
     std::string_view name;
 };
 
@@ -460,6 +475,7 @@ struct Catalog {
     std::span<const RoleInfo> roles;
     std::span<const SizeModeInfo> size_modes;
     std::span<const AlignInfo> alignments;
+    std::span<const TextOverflowInfo> overflows;
     std::span<const StateInfo> states;
     std::span<const std::string_view> colors;
     std::span<const std::string_view> text_roles;
@@ -478,6 +494,7 @@ struct NodeInspection {
 struct Measurement {
     Box box;
     std::optional<TextBlock> text;
+    std::string text_display;
     std::vector<Diagnostic> diagnostics;
 };
 
@@ -635,6 +652,11 @@ inline constexpr std::array<AlignInfo, 3> align_infos{{
     {Align::end, "end"},
 }};
 
+inline constexpr std::array<TextOverflowInfo, 2> overflow_infos{{
+    {TextOverflow::clip, "clip"},
+    {TextOverflow::ellipsis, "ellipsis"},
+}};
+
 inline constexpr std::array<DiagnosticInfo, 20> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
@@ -669,7 +691,7 @@ inline constexpr std::array<DiagnosticInfo, 20> diagnostic_infos{{
     {DiagnosticCode::unknown_role, "unknown_role", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 22> feature_infos{{
+inline constexpr std::array<std::string_view, 23> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -692,12 +714,12 @@ inline constexpr std::array<std::string_view, 22> feature_infos{{
     "overlay_alignment",
     "token_catalog",
     "scene_role_recipes",
+    "text_ellipsis",
 }};
 
-inline constexpr std::array<std::string_view, 6> limitation_infos{{
+inline constexpr std::array<std::string_view, 5> limitation_infos{{
     "no_global_role_registry",
     "no_scroll_image",
-    "no_ellipsis",
     "no_incremental_layout",
     "no_custom_leaf_registry",
     "no_grid_fill_height",
@@ -711,6 +733,7 @@ inline constexpr std::array<std::string_view, 6> limitation_infos{{
         .roles = role_infos,
         .size_modes = size_mode_infos,
         .alignments = align_infos,
+        .overflows = overflow_infos,
         .states = state_infos,
         .colors = color_names,
         .text_roles = text_role_names,
@@ -777,6 +800,8 @@ struct Measure {
     float gap = 0.0f;
     ResolvedStyle style;
     std::optional<TextBlock> text;
+    std::string text_display;
+    bool text_clip = false;
     std::vector<Measure> children;
 };
 
@@ -1093,12 +1118,18 @@ inline libliui_text_style public_text_style(const core::TextStyle &style) noexce
     return result;
 }
 
-inline std::optional<TextBlock> measure_text(
-    const Node &node, const core::TextStyle &style, float max_width,
-    libliui_core_text_context *context,
+inline std::optional<TextBlock> measure_text_value(
+    const Node &node, std::string_view text, const core::TextStyle &style,
+    float max_width, libliui_core_text_context *context,
     std::vector<Diagnostic> &diagnostics) {
-    if (node.text.empty()) {
+    if (text.empty()) {
         return TextBlock{0.0f, 0.0f, 0u};
+    }
+    if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::text_measure_failed, node,
+                       "text exceeds the public byte limit");
+        return std::nullopt;
     }
     if (context == nullptr) {
         add_diagnostic(diagnostics, Severity::warning,
@@ -1108,8 +1139,8 @@ inline std::optional<TextBlock> measure_text(
     }
     libliui_core_text_run run{};
     run.struct_size = sizeof(run);
-    run.utf8 = node.text.data();
-    run.utf8_length = static_cast<std::uint32_t>(node.text.size());
+    run.utf8 = text.data();
+    run.utf8_length = static_cast<std::uint32_t>(text.size());
     run.style = public_text_style(style);
     libliui_core_text_layout layout{};
     layout.struct_size = sizeof(layout);
@@ -1147,6 +1178,108 @@ inline std::optional<TextBlock> measure_text(
         block.lines.clear();
     }
     return block;
+}
+
+inline std::optional<TextBlock> measure_text(
+    const Node &node, const core::TextStyle &style, float max_width,
+    libliui_core_text_context *context,
+    std::vector<Diagnostic> &diagnostics) {
+    return measure_text_value(node, node.text, style, max_width, context,
+                              diagnostics);
+}
+
+inline void clip_text_block(TextBlock &block, std::size_t max_lines) {
+    if (max_lines == 0 || block.lines.size() <= max_lines) {
+        return;
+    }
+    block.lines.resize(max_lines);
+    block.line_count = static_cast<std::uint32_t>(max_lines);
+    if (!block.lines.empty()) {
+        const TextLineBox &last = block.lines.back();
+        block.height = last.y + last.height;
+    }
+    block.truncated = true;
+}
+
+inline void apply_text_limit(const Node &node,
+                             const core::TextStyle &style, float max_width,
+                             libliui_core_text_context *context,
+                             Measure &measured) {
+    if (!measured.text || node.layout.max_lines == 0 ||
+        measured.text->lines.size() <= node.layout.max_lines) {
+        return;
+    }
+    const std::size_t max_lines = node.layout.max_lines;
+    const auto clip_original = [&]() {
+        clip_text_block(*measured.text, max_lines);
+        measured.text_clip = true;
+    };
+    if (node.layout.overflow != TextOverflow::ellipsis ||
+        node.text.size() >
+            std::numeric_limits<std::uint32_t>::max()) {
+        clip_original();
+        return;
+    }
+
+    std::vector<std::uint32_t> offsets;
+    offsets.push_back(0);
+    std::uint32_t offset = 0;
+    bool valid = true;
+    while (offset < node.text.size()) {
+        const auto next = core::grapheme_next(node.text, offset);
+        if (!next || *next <= offset ||
+            *next > node.text.size()) {
+            valid = false;
+            break;
+        }
+        offset = *next;
+        offsets.push_back(offset);
+    }
+    if (!valid || offsets.back() != node.text.size()) {
+        clip_original();
+        return;
+    }
+
+    constexpr std::string_view ellipsis = "\xE2\x80\xA6";
+    const auto candidate_for = [&](std::size_t count) {
+        std::string candidate;
+        candidate.reserve(offsets[count] + ellipsis.size());
+        candidate.append(node.text, 0, offsets[count]);
+        candidate.append(ellipsis);
+        return candidate;
+    };
+    const auto measure_candidate = [&](std::size_t count) {
+        std::vector<Diagnostic> ignored;
+        return measure_text_value(node, candidate_for(count), style,
+                                  max_width, context, ignored);
+    };
+    const auto fits = [&](std::size_t count) {
+        const auto block = measure_candidate(count);
+        return block && block->line_count <= max_lines;
+    };
+    if (!fits(0)) {
+        clip_original();
+        return;
+    }
+    std::size_t low = 0;
+    std::size_t high = offsets.size() - 1;
+    while (low < high) {
+        const std::size_t mid = low + (high - low + 1) / 2;
+        if (fits(mid)) {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    auto block = measure_candidate(low);
+    if (!block) {
+        clip_original();
+        return;
+    }
+    block->truncated = true;
+    measured.text = std::move(block);
+    measured.text_display = candidate_for(low);
+    measured.text_clip = false;
 }
 
 inline Measure measure_node(const Node &node, const Env &env,
@@ -1192,6 +1325,8 @@ inline Measure measure_text_node(
         measured.style.text ? *measured.style.text : fallback;
     measured.text = measure_text(node, style, max_text_width,
                                  text_context, diagnostics);
+    apply_text_limit(node, style, max_text_width, text_context,
+                     measured);
     const float text_width =
         measured.text ? measured.text->width : 0.0f;
     const float text_height =
@@ -1647,10 +1782,11 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.kind = node.kind;
     out.leaf = node.leaf;
     out.box = box;
-    out.clip = node.layout.clip;
+    out.clip = node.layout.clip || measured.text_clip;
     out.style = measured.style;
     out.text = measured.text;
     out.text_content = node.text;
+    out.text_display = measured.text_display;
     out.content = Box{
         box.x + measured.padding.left,
         box.y + measured.padding.top,
@@ -1777,8 +1913,10 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
         }
     }
     const auto draw_content = [&]() -> libliui_result {
-        if (node.text && !node.text_content.empty() && node.style.text) {
-            if (node.text_content.size() >
+        const std::string &text =
+            node.text_display.empty() ? node.text_content : node.text_display;
+        if (node.text && !text.empty() && node.style.text) {
+            if (text.size() >
                 std::numeric_limits<std::uint32_t>::max()) {
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
@@ -1788,9 +1926,8 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
                            1.0f);
             libliui_core_text_run run{};
             run.struct_size = sizeof(run);
-            run.utf8 = node.text_content.data();
-            run.utf8_length =
-                static_cast<std::uint32_t>(node.text_content.size());
+            run.utf8 = text.data();
+            run.utf8_length = static_cast<std::uint32_t>(text.size());
             run.style = public_text_style(text_style);
             float wrap_width = node.text->wrap_width;
             if (!(wrap_width > 0.0f)) {
@@ -2160,6 +2297,7 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
         const bool new_has_text = new_node.text.has_value();
         delta.text_changed =
             old_node.text_content != new_node.text_content ||
+            old_node.text_display != new_node.text_display ||
             old_has_text != new_has_text ||
             (old_has_text && new_has_text &&
              !detail::same_text_block(*old_node.text, *new_node.text));
@@ -2291,6 +2429,7 @@ public:
         return Measurement{
             .box = plan->root.box,
             .text = plan->root.text,
+            .text_display = plan->root.text_display,
             .diagnostics = std::move(plan->diagnostics),
         };
     }

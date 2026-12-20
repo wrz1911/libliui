@@ -723,6 +723,9 @@ xun.catalog
 - `Scene` 可携带 `RoleRecipe`（name/style/state_style）；节点可用
   `Node::role_name` 引用，缺失时产生 `unknown_role` diagnostic；解析顺序
   为 role base/recipe state → node.style → node state_style；
+- 文本节点支持 `Layout::max_lines` + `Layout::overflow`（`clip`/`ellipsis`）；
+  省略号通过“候选前缀 + …”重新测量、二分选择最后可见行，原文本保留在
+  `text_content`，显示替代串在 `text_display`；
 - 可选 JSON 投影 [xun_json.hpp](../include/libliui/xun_json.hpp)：无外部依赖
   解析 Scene、输出 Catalog/Plan/Validation JSON；未知字段/枚举严格报错；
   `run_tool` 提供 catalog/solve/inspect/validate/patch/diff 命令；
@@ -736,7 +739,7 @@ xun.catalog
   引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 
-**尚未实现**：全局 role registry、文本 ellipsis、
+**尚未实现**：全局 role registry、
 scroll/image 节点、grid 高度 Fill/行拉伸、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 
@@ -768,14 +771,14 @@ ctest --test-dir build -R \
   padding/gap、radius/clip、align；
 - 样式：Theme token、Role/Scene role recipes、state/state_style、
   catalog token 词表；
-- 文本：headless text context、行盒/baseline/字节范围；
+- 文本：headless text context、行盒/baseline/字节范围、max_lines/ellipsis；
 - 查询与修复：solve/measure/inspect/validate/patch/diff/hit；
 - 机器工具：JSON Scene 输入、Catalog/Plan/Validation 输出、`run_tool`
   分发 catalog/solve/inspect/validate/patch/diff/measure/hit；
 - 真实 UI：draw_plan 与 custom leaf 回调，真实窗口示例通过。
 
 仍然明确的未覆盖面（catalog limitations）：`no_global_role_registry`、
-`no_scroll_image`、`no_ellipsis`、`no_incremental_layout`、
+`no_scroll_image`、`no_incremental_layout`、
 `no_custom_leaf_registry`、`no_grid_fill_height`。这些不是当前 LLM 求解
 闭环的阻塞项，后续可在同一纯值边界上继续补。
 

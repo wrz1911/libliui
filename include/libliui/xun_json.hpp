@@ -97,6 +97,15 @@ inline std::string_view align_name(Align align) noexcept {
     return "start";
 }
 
+inline std::string_view overflow_name(TextOverflow overflow) noexcept {
+    for (const TextOverflowInfo &info : overflow_infos) {
+        if (info.overflow == overflow) {
+            return info.name;
+        }
+    }
+    return "clip";
+}
+
 inline std::string_view state_name(State state) noexcept {
     for (const StateInfo &info : state_infos) {
         if (info.state == state) {
@@ -245,6 +254,17 @@ inline bool align_from_name(std::string_view name, Align &out) noexcept {
     for (const AlignInfo &info : align_infos) {
         if (info.name == name) {
             out = info.align;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool overflow_from_name(std::string_view name,
+                               TextOverflow &out) noexcept {
+    for (const TextOverflowInfo &info : overflow_infos) {
+        if (info.name == name) {
+            out = info.overflow;
             return true;
         }
     }
@@ -1106,7 +1126,7 @@ inline bool parse_layout(const Value &value, std::string_view path,
     if (!reject_unknown(
             *object,
             {"width", "height", "padding", "gap", "columns", "clip",
-             "align_x", "align_y"},
+             "align_x", "align_y", "max_lines", "overflow"},
             path, error)) {
         return false;
     }
@@ -1171,6 +1191,32 @@ inline bool parse_layout(const Value &value, std::string_view path,
     if (!read_align("align_x", out.align_x) ||
         !read_align("align_y", out.align_y)) {
         return false;
+    }
+    if (const Value *max_lines = member(*object, "max_lines")) {
+        double number = 0.0;
+        if (!as_number(*max_lines, field_path(path, "max_lines"), number,
+                       error)) {
+            return false;
+        }
+        if (!std::isfinite(number) || number < 0.0 ||
+            std::floor(number) != number ||
+            number > static_cast<double>(
+                         std::numeric_limits<std::size_t>::max())) {
+            return fail(error, field_path(path, "max_lines"),
+                        "max_lines must be a non-negative integer");
+        }
+        out.max_lines = static_cast<std::size_t>(number);
+    }
+    if (const Value *overflow = member(*object, "overflow")) {
+        std::string name;
+        if (!as_string(*overflow, field_path(path, "overflow"), name,
+                       error)) {
+            return false;
+        }
+        if (!overflow_from_name(name, out.overflow)) {
+            return fail(error, field_path(path, "overflow"),
+                        "unknown text overflow");
+        }
     }
     return true;
 }
@@ -1465,7 +1511,11 @@ inline Value layout_value(const Layout &layout) {
                         {"columns", Value(static_cast<double>(layout.columns))},
                         {"clip", Value(layout.clip)},
                         {"align_x", Value(align_name(layout.align_x))},
-                        {"align_y", Value(align_name(layout.align_y))}});
+                        {"align_y", Value(align_name(layout.align_y))},
+                        {"max_lines",
+                         Value(static_cast<double>(layout.max_lines))},
+                        {"overflow",
+                         Value(overflow_name(layout.overflow))}});
 }
 
 inline Value node_value(const Node &node) {
@@ -1587,7 +1637,8 @@ inline Value text_block_value(const TextBlock &block) {
          {"height", Value(block.height)},
          {"line_count", Value(static_cast<double>(block.line_count))},
          {"wrap_width", Value(block.wrap_width)},
-         {"lines", Value(std::move(lines))}});
+         {"lines", Value(std::move(lines))},
+         {"truncated", Value(block.truncated)}});
 }
 
 inline Value diagnostic_value(const Diagnostic &diagnostic) {
@@ -1625,6 +1676,9 @@ inline Value solved_node_value(const SolvedNode &node) {
     }
     if (!node.text_content.empty()) {
         object.emplace("text_content", Value(node.text_content));
+    }
+    if (!node.text_display.empty()) {
+        object.emplace("text_display", Value(node.text_display));
     }
     if (!node.children.empty()) {
         Array children;
@@ -1686,6 +1740,7 @@ inline Value catalog_value(const Catalog &catalog) {
          {"roles", names(catalog.roles)},
          {"size_modes", names(catalog.size_modes)},
          {"alignments", names(catalog.alignments)},
+         {"overflows", names(catalog.overflows)},
          {"states", names(catalog.states)},
          {"colors", strings(catalog.colors)},
          {"text_roles", strings(catalog.text_roles)},
@@ -2077,6 +2132,9 @@ inline Value measurement_value(const Measurement &measurement) {
     object.emplace("box", box_value(measurement.box));
     if (measurement.text) {
         object.emplace("text", text_block_value(*measurement.text));
+    }
+    if (!measurement.text_display.empty()) {
+        object.emplace("text_display", Value(measurement.text_display));
     }
     object.emplace("diagnostics",
                    diagnostics_value(measurement.diagnostics));

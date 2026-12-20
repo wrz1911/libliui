@@ -101,6 +101,31 @@ int main() {
             return 1;
         }
     }
+    const auto limited_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"limit","kind":"text","role":"body","text":"This is a long enough sentence to need truncation when the width is narrow","layout":{"width":{"mode":"fixed","value":120},"height":{"mode":"hug"},"max_lines":1,"overflow":"ellipsis"}}})");
+    if (!check(limited_scene.has_value() &&
+                   limited_scene->root.layout.max_lines == 1 &&
+                   limited_scene->root.layout.overflow ==
+                       TextOverflow::ellipsis,
+               "parse max_lines and ellipsis")) {
+        return 1;
+    }
+    if (limited_scene) {
+        const auto limited_plan = engine->solve(
+            *theme, *limited_scene, Viewport{200.0f, 100.0f});
+        if (!check(limited_plan.has_value() &&
+                       limited_plan->root.text.has_value() &&
+                       limited_plan->root.text->lines.size() == 1 &&
+                       limited_plan->root.text->truncated &&
+                       !limited_plan->root.text_display.empty() &&
+                       libliui::xun::json::plan_to_json(*limited_plan).find(
+                           "\"truncated\":true") != std::string::npos &&
+                       libliui::xun::json::plan_to_json(*limited_plan).find(
+                           "\"text_display\"") != std::string::npos,
+                   "plan JSON reports truncated display text")) {
+            return 1;
+        }
+    }
 
     const std::string scene_text =
         libliui::xun::json::scene_to_json(*parsed_json);
@@ -116,7 +141,8 @@ int main() {
                    std::string::npos &&
                    catalog_text.find("\"states\"") != std::string::npos &&
                    catalog_text.find("\"colors\"") != std::string::npos &&
-                   catalog_text.find("\"text_roles\"") != std::string::npos,
+                   catalog_text.find("\"text_roles\"") != std::string::npos &&
+                   catalog_text.find("\"overflows\"") != std::string::npos,
                "catalog JSON output")) {
         return 1;
     }
