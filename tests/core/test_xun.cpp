@@ -431,6 +431,25 @@ int main() {
                "unbounded Fill carries a repair suggestion")) {
         return 1;
     }
+    Layout repaired_root = hug_scene.root.layout;
+    repaired_root.width = SizeSpec::fixed(Length::px(300.0f));
+    std::vector<PatchOp> repair_ops;
+    repair_ops.emplace_back(
+        SetLayout{"hug", repaired_root});
+    const auto repaired_scene =
+        patch(hug_scene, repair_ops, hug_scene.revision);
+    if (!check(repaired_scene.has_value(),
+               "suggested parent-axis repair applies")) {
+        return 1;
+    }
+    const auto repaired_plan =
+        engine->solve(*theme, *repaired_scene, Viewport{300.0f, 200.0f});
+    if (!check(repaired_plan.has_value() &&
+                   !has_code(*repaired_plan,
+                             DiagnosticCode::unbounded_fill),
+               "suggested parent-axis repair clears unbounded Fill")) {
+        return 1;
+    }
 
     // A fixed-height text node reports measured overflow instead of shrinking
     // or dropping the content.

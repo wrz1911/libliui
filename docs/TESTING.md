@@ -5137,3 +5137,16 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - catalog diagnostics 条目带静态 `suggestions`；
 - `core.xun_json` 覆盖 catalog suggestions 与 `give the parent axis` 文案；
 - catalog feature 41；无新增 limitation。
+
+
+## 257. 巽为风修复闭环测试（B-691，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- 初始 Hug column + width Fill 子项：`unbounded_fill` 诊断带 suggestions；
+- 读取 suggestions 后，用 `SetLayout` patch 根宽度为 Fixed 300；
+- 重新 solve 后 `unbounded_fill` 消失；
+- 证明 catalog/诊断建议不是不可执行的文案。

@@ -547,6 +547,9 @@
   suggestions（由 diagnostic_suggestions 生成）；feature 增
   diagnostic_catalog；`core.xun_json` 覆盖 suggestions 与 unbounded_fill
   文案。
+- 巽为风修复闭环测试（B-691）：`core.xun` 覆盖 unbounded_fill → 读取
+  suggestions → patch 修改根宽度 → 重新 solve 后诊断消失；验证建议可执行，
+  不是纯文案；无新增 feature/limitation。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
