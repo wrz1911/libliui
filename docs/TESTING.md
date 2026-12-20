@@ -4895,3 +4895,18 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 - `core.xun` 验证 200x120、2 列、行权重 1/3 时行高为 35/75，且没有
   `fill_not_supported`；至少一轴 Hug 时仍不支持；
 - catalog feature 25、limitations 5（`no_grid_fill_height_when_hug_axis`）。
+
+
+## 239. 巽为风 row/column 对齐（B-673，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `align_x`/`align_y` 扩展为 row/column 的主轴组/交叉轴子项对齐，overlay
+  语义保持不变；
+- `core.xun` 验证 row 200x100 中 40x20/50x30 子项 end/end 落到
+  (100,80)/(150,70)，column center/center 落到 (80,20)/(75,50)；
+- 只实现 start/center/end，不含 space-between；catalog feature 增
+  `container_alignment`。

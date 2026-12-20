@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 7 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 21 &&
-                   listed.features.size() == 25 &&
+                   listed.features.size() == 26 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -863,6 +863,86 @@ int main() {
                    !has_code(*grid_fill_plan,
                              DiagnosticCode::fill_not_supported),
                "grid height Fill distributes row space")) {
+        return 1;
+    }
+
+    Scene aligned_row_scene;
+    aligned_row_scene.root.id = "aligned-row";
+    aligned_row_scene.root.kind = Kind::row;
+    aligned_row_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    aligned_row_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(100.0f));
+    aligned_row_scene.root.layout.gap = Length::px(10.0f);
+    aligned_row_scene.root.layout.align_x = Align::end;
+    aligned_row_scene.root.layout.align_y = Align::end;
+    Node aligned_row_first;
+    aligned_row_first.id = "aligned-row-first";
+    aligned_row_first.kind = Kind::custom;
+    aligned_row_first.leaf = "test";
+    aligned_row_first.layout.width =
+        SizeSpec::fixed(Length::px(40.0f));
+    aligned_row_first.layout.height =
+        SizeSpec::fixed(Length::px(20.0f));
+    Node aligned_row_second = aligned_row_first;
+    aligned_row_second.id = "aligned-row-second";
+    aligned_row_second.layout.width =
+        SizeSpec::fixed(Length::px(50.0f));
+    aligned_row_second.layout.height =
+        SizeSpec::fixed(Length::px(30.0f));
+    aligned_row_scene.root.children = {aligned_row_first,
+                                       aligned_row_second};
+    const auto aligned_row_plan = engine->solve(
+        *theme, aligned_row_scene, Viewport{200.0f, 100.0f});
+    if (!check(aligned_row_plan.has_value() &&
+                   aligned_row_plan->root.children.size() == 2 &&
+                   near(aligned_row_plan->root.children[0].box.x, 100.0f) &&
+                   near(aligned_row_plan->root.children[0].box.y, 80.0f) &&
+                   near(aligned_row_plan->root.children[1].box.x, 150.0f) &&
+                   near(aligned_row_plan->root.children[1].box.y, 70.0f),
+               "row main/cross alignment")) {
+        return 1;
+    }
+
+    Scene aligned_column_scene;
+    aligned_column_scene.root.id = "aligned-column";
+    aligned_column_scene.root.kind = Kind::column;
+    aligned_column_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    aligned_column_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(100.0f));
+    aligned_column_scene.root.layout.gap = Length::px(10.0f);
+    aligned_column_scene.root.layout.align_x = Align::center;
+    aligned_column_scene.root.layout.align_y = Align::center;
+    Node aligned_column_first;
+    aligned_column_first.id = "aligned-column-first";
+    aligned_column_first.kind = Kind::custom;
+    aligned_column_first.leaf = "test";
+    aligned_column_first.layout.width =
+        SizeSpec::fixed(Length::px(40.0f));
+    aligned_column_first.layout.height =
+        SizeSpec::fixed(Length::px(20.0f));
+    Node aligned_column_second = aligned_column_first;
+    aligned_column_second.id = "aligned-column-second";
+    aligned_column_second.layout.width =
+        SizeSpec::fixed(Length::px(50.0f));
+    aligned_column_second.layout.height =
+        SizeSpec::fixed(Length::px(30.0f));
+    aligned_column_scene.root.children = {aligned_column_first,
+                                          aligned_column_second};
+    const auto aligned_column_plan = engine->solve(
+        *theme, aligned_column_scene, Viewport{200.0f, 100.0f});
+    if (!check(aligned_column_plan.has_value() &&
+                   aligned_column_plan->root.children.size() == 2 &&
+                   near(aligned_column_plan->root.children[0].box.x,
+                        80.0f) &&
+                   near(aligned_column_plan->root.children[0].box.y,
+                        20.0f) &&
+                   near(aligned_column_plan->root.children[1].box.x,
+                        75.0f) &&
+                   near(aligned_column_plan->root.children[1].box.y,
+                        50.0f),
+               "column main/cross alignment")) {
         return 1;
     }
 

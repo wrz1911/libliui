@@ -713,6 +713,9 @@ xun.catalog
 - `Kind::overlay`：所有子节点共享同一内容区并从内容原点开始叠放；尺寸由
   子节点最大值（Hug）或自身 Fixed/Fill 决定；`align_x`/`align_y` 支持
   start/center/end；
+- `row`/`column` 也使用同一对齐字段：row 的 `align_x` 是主轴组对齐、
+  `align_y` 是交叉轴子项对齐；column 的 `align_y` 是主轴组对齐、`align_x`
+  是交叉轴子项对齐；只做 start/center/end，不含 space-between；
 - `Kind::grid`：按固定 `Layout::columns` 和 `gap` 行主序排列；宽度为
   Fixed/Fill 时等分单元格，宽度 Hug 时按列内子节点最大宽度；子节点宽度
   Fill 可占满单元格；grid 宽高都 exact 时，子节点高度 Fill 按所在行

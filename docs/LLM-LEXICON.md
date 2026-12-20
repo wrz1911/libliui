@@ -109,6 +109,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 把求解结果画出来 | `xun::draw_plan(canvas, plan)` | 只调用公开 Canvas 原语，不另建渲染路径 |
 | 嵌入现有控件 | `Kind::custom` + `Node::leaf` + `draw_plan(..., leaf_draw)` | 显式尺寸；回调负责画 button/card 等已有控件，缺少回调时返回 UNSUPPORTED |
 | 叠放子节点 | `Kind::overlay` + `align_x`/`align_y` | 子节点共享内容区；start/center/end 对齐 |
+| 行列对齐 | `Kind::row`/`Kind::column` + `align_x`/`align_y` | row: x 主轴组、y 交叉轴；column: y 主轴组、x 交叉轴；start/center/end |
 | 网格排列 | `Kind::grid` + `Layout::columns` | 固定列数、`gap` 行列间距；宽度 Fixed/Fill 等分；宽高都 exact 时行高 Fill 按行权重分配 |
 | 滚动视口 | `Kind::scroll` + `scroll_axis` / `scroll_x` / `scroll_y` | 滚动轴无界测量；内容区 clip；偏移 clamp 并报告 `scroll_extent_*` |
 | 显式状态样式 | `Node::state` + `Node::state_style` | 单一逻辑状态；hover/pressed/focused/selected/disabled/loading/invalid；没有 `:hover`/绑定/注册表 |

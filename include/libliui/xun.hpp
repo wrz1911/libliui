@@ -731,7 +731,7 @@ inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
     {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 25> feature_infos{{
+inline constexpr std::array<std::string_view, 26> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -757,6 +757,7 @@ inline constexpr std::array<std::string_view, 25> feature_infos{{
     "text_ellipsis",
     "scroll_viewport",
     "grid_fill_height",
+    "container_alignment",
 }};
 
 inline constexpr std::array<std::string_view, 5> limitation_infos{{
@@ -1921,9 +1922,9 @@ inline float align_offset(Align align, float available,
         case Align::start:
             return 0.0f;
         case Align::center:
-            return (available - child) * 0.5f;
+            return std::max(0.0f, (available - child) * 0.5f);
         case Align::end:
-            return available - child;
+            return std::max(0.0f, available - child);
     }
     return 0.0f;
 }
@@ -1956,13 +1957,30 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.children.reserve(measured.children.size());
     float cursor_x = out.content.x;
     float cursor_y = out.content.y;
+    if (node.kind == Kind::row) {
+        const float row_width =
+            sum_child_widths(measured, measured.gap);
+        cursor_x += align_offset(node.layout.align_x,
+                                 out.content.width, row_width);
+    } else if (node.kind == Kind::column) {
+        const float column_height =
+            sum_child_heights(measured, measured.gap);
+        cursor_y += align_offset(node.layout.align_y,
+                                 out.content.height, column_height);
+    }
     for (std::size_t index = 0; index < measured.children.size();
          ++index) {
         const Measure &child = measured.children[index];
         Box child_box;
         if (node.kind == Kind::row) {
-            child_box = Box{cursor_x, out.content.y, child.width,
-                            child.height};
+            child_box = Box{
+                cursor_x,
+                out.content.y +
+                    align_offset(node.layout.align_y,
+                                 out.content.height, child.height),
+                child.width,
+                child.height,
+            };
             cursor_x += child.width + measured.gap;
         } else if (node.kind == Kind::overlay) {
             child_box = Box{
@@ -2032,8 +2050,14 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
                 cursor_x += child.width + measured.gap;
             }
         } else {
-            child_box = Box{out.content.x, cursor_y, child.width,
-                            child.height};
+            child_box = Box{
+                out.content.x +
+                    align_offset(node.layout.align_x,
+                                 out.content.width, child.width),
+                cursor_y,
+                child.width,
+                child.height,
+            };
             cursor_y += child.height + measured.gap;
         }
         SolvedNode solved;

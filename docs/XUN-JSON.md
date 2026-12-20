@@ -77,6 +77,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `Layout`：`width`、`height`、`padding`、`gap`、`columns`、`clip`、
   `align_x`、`align_y`、`max_lines`、`overflow`（`clip`/`ellipsis`）、
   `scroll_axis`（`vertical`/`horizontal`）、`scroll_x`、`scroll_y`。
+  `align_x`/`align_y` 在 overlay 是子项双向对齐；在 row/column 分别对应
+  主轴组/交叉轴子项。
 
 ## 输出
 

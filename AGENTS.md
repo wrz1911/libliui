@@ -397,7 +397,7 @@
   `core.xun(_draw|_json)` 覆盖。catalog feature 增 `clip_and_radius`、
   limitation 改为 `no_ellipsis`。
 - 巽为风 overlay 对齐（B-664）：`Layout::align_x/align_y`（start/center/end）
-  仅对 overlay 生效；catalog 增 `alignments`；JSON 同步；`core.xun` 覆盖
+  初始仅对 overlay 生效（B-673 扩展到 row/column）；catalog 增 `alignments`；JSON 同步；`core.xun` 覆盖
   root overlay 中 80x40 子节点在 200x100 内容区 x=60/y=60；limitation 移除
   `no_overlay_alignment`，feature 增 `overlay_alignment`。
 - 巽为风 token 词表（B-665）：`Catalog`/`catalog()` 增加 22 个 ThemeColor、
@@ -456,6 +456,14 @@
   <https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/grid-auto-rows>。
   对应本项目：行高按行内 fill 权重和分配，避免 row-weight 语义与现有
   weighted Fill 混用。
+- 巽为风 row/column 对齐（B-673）：复用 align_x/align_y；row 用 x 主轴
+  组对齐、y 交叉轴子项，column 用 y 主轴组、x 交叉轴；overlay 继续双向；
+  只做 start/center/end 且偏移 clamp 到非负。feature 增
+  container_alignment；`core.xun` 覆盖 row 200x100 中 40x20/50x30 子项
+  end/end -> (100,80)/(150,70)，column center/center -> (80,20)/(75,50)。
+  调研：CSS Flexbox 将主轴 justify 与交叉轴 align 分开
+  <https://drafts.csswg.org/css-flexbox-2/#6>；对应本项目不引入新的
+  justify/align 两套字段，row/column 按轴向映射现有字段。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
