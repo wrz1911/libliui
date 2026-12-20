@@ -223,6 +223,14 @@ namespace libliui::gfx {
         // Submits all queued stencil-mask passes in one queue submission and
         // waits once. Must run before the main draw reads those textures.
         bool flush_stencil_masks();
+        // Optional internal diagnostic: timestamp the queued mask batch.
+        // Disabled by default; no effect on rendering when off.
+        void set_gpu_timing_enabled(bool enabled) noexcept {
+            gpu_timing_enabled_ = enabled;
+        }
+        std::optional<double> last_stencil_gpu_ms() const {
+            return last_stencil_gpu_ms_;
+        }
         // Destroys a material after the jobs that reference it have executed.
         void defer_destroy_material(MaterialId material);
         // Defers a public material handle until its frame completion; the
@@ -469,6 +477,10 @@ namespace libliui::gfx {
         VkPipeline path_stencil_even_ = VK_NULL_HANDLE;
         VkPipeline path_stencil_nonzero_ = VK_NULL_HANDLE;
         VkPipeline path_cover_ = VK_NULL_HANDLE;
+        VkQueryPool stencil_query_pool_ = VK_NULL_HANDLE;
+        float timestamp_period_ = 0.0f;
+        bool gpu_timing_enabled_ = false;
+        std::optional<double> last_stencil_gpu_ms_;
         uint64_t texture_version_ = 0;
         std::vector<Copy> copies_;
         std::vector<RenderJob> jobs_;

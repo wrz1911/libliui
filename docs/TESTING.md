@@ -4430,3 +4430,21 @@ ctest --test-dir build -R '^core\.lap_persistent$' --output-on-failure
   `--socket`/`--log` 路径不受影响，需要完整日志时使用 `--log`；
 - 只在进程已退出或未启动时清理；既有成功路径仍由
   `lap stop --cleanup-temp` 显式回收。
+
+
+## 210. 路径掩码 GPU timestamp（B-643，2026-12-20）
+
+```sh
+bash scripts/bench-canvas.sh 4
+```
+
+- `canvas_stencil_bench` 调用 `renderer.set_gpu_timing_enabled(true)`；
+  `flush_stencil_masks` 在同一 command buffer 内写 `TOP_OF_PIPE` /
+  `BOTTOM_OF_PIPE` 时间戳，等待 fence 后通过 `vkGetQueryPoolResults` 读取
+  `last_stencil_gpu_ms()`；
+- 默认关闭；设备队列 `timestampValidBits == 0`、`timestampPeriod == 0` 或
+  query pool 创建失败时没有 GPU 样本，基准不打印 GPU 行；
+- 本机 scale=4 一次运行：128/256/512/1024 新路径 GPU 中位
+  0.067/0.102/0.222/0.684ms，CPU 约 0.290/0.386/0.993/3.186ms/iter；
+  两者口径不同，GPU 列不含展平、资源创建、提交/等待或窗口呈现；
+- 该测量只覆盖掩码 batch，不是完整帧 GPU 成本，也不是 present timing。

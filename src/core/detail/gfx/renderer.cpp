@@ -130,6 +130,29 @@ namespace libliui::gfx {
         VkCommandPoolCreateInfo pci{
             .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = ctx_.queue_family};
         check(vkCreateCommandPool(dev, &pci, nullptr, &pool_));
+        VkPhysicalDeviceProperties timestamp_properties{};
+        vkGetPhysicalDeviceProperties(ctx_.physical, &timestamp_properties);
+        timestamp_period_ = timestamp_properties.limits.timestampPeriod;
+        uint32_t family_count = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(ctx_.physical, &family_count,
+                                                 nullptr);
+        std::vector<VkQueueFamilyProperties> families(family_count);
+        if (family_count != 0) {
+            vkGetPhysicalDeviceQueueFamilyProperties(
+                ctx_.physical, &family_count, families.data());
+        }
+        if (timestamp_period_ > 0.0f &&
+            ctx_.queue_family < families.size() &&
+            families[ctx_.queue_family].timestampValidBits != 0) {
+            VkQueryPoolCreateInfo query_info{
+                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .queryType = VK_QUERY_TYPE_TIMESTAMP,
+                .queryCount = 2};
+            if (vkCreateQueryPool(dev, &query_info, nullptr,
+                                  &stencil_query_pool_) != VK_SUCCESS) {
+                stencil_query_pool_ = VK_NULL_HANDLE;
+            }
+        }
 
         const auto create_sampler = [&](VkFilter filter,
                                         VkSamplerAddressMode address,
@@ -378,6 +401,12 @@ namespace libliui::gfx {
         vkDestroySampler(dev, linear_repeat_, nullptr);
         vkDestroySampler(dev, nearest_mirror_, nullptr);
         vkDestroySampler(dev, linear_mirror_, nullptr);
+        if (stencil_query_pool_ != VK_NULL_HANDLE) {
+            vkDestroyQueryPool(dev, stencil_query_pool_, nullptr);
+            stencil_query_pool_ = VK_NULL_HANDLE;
+        }
+        timestamp_period_ = 0.0f;
+        last_stencil_gpu_ms_.reset();
         vkDestroyCommandPool(dev, pool_, nullptr);
     }
 
@@ -1453,10 +1482,14 @@ namespace libliui::gfx {
     }
 
     bool Renderer::flush_stencil_masks() {
+        last_stencil_gpu_ms_.reset();
         if (pending_stencil_masks_.empty()) {
             return true;
         }
         VkDevice dev = ctx_.device;
+        const bool measure_gpu =
+            gpu_timing_enabled_ && stencil_query_pool_ != VK_NULL_HANDLE &&
+            timestamp_period_ > 0.0f;
         VkCommandBuffer cmd = VK_NULL_HANDLE;
         VkFence fence = VK_NULL_HANDLE;
         auto cleanup_batch = std::experimental::scope_exit([&] {
@@ -1497,6 +1530,11 @@ namespace libliui::gfx {
             .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
         if (vkBeginCommandBuffer(cmd, &begin) != VK_SUCCESS) {
             return fail();
+        }
+        if (measure_gpu) {
+            vkCmdResetQueryPool(cmd, stencil_query_pool_, 0, 2);
+            vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                                stencil_query_pool_, 0);
         }
         for (PendingStencilMask &pending : pending_stencil_masks_) {
             Texture &out_texture = textures_[pending.output];
@@ -1595,6 +1633,10 @@ namespace libliui::gfx {
                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         }
+        if (measure_gpu) {
+            vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                                stencil_query_pool_, 1);
+        }
         if (vkEndCommandBuffer(cmd) != VK_SUCCESS) {
             return fail();
         }
@@ -1606,6 +1648,19 @@ namespace libliui::gfx {
             vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX) !=
                 VK_SUCCESS) {
             return fail();
+        }
+        if (measure_gpu) {
+            std::uint64_t stamps[2]{};
+            if (vkGetQueryPoolResults(
+                    dev, stencil_query_pool_, 0, 2, sizeof(stamps), stamps,
+                    sizeof(std::uint64_t),
+                    VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) ==
+                    VK_SUCCESS &&
+                stamps[1] >= stamps[0]) {
+                last_stencil_gpu_ms_ =
+                    static_cast<double>(stamps[1] - stamps[0]) *
+                    static_cast<double>(timestamp_period_) / 1000000.0;
+            }
         }
         for (PendingStencilMask &pending : pending_stencil_masks_) {
             textures_[pending.output].layout =

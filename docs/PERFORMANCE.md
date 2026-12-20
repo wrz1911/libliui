@@ -293,6 +293,31 @@ GPU timestamp。结构上的变化是每帧/每次 draw 一次等待，而非每
 本机 scale=4 下 512/1024 新路径约 0.953/3.170 ms/iter（只作趋势参考，
 与历史环境数值不做直接跨版本比较）。
 
+## 路径掩码 GPU timestamp（B-643）
+
+`Renderer` 现在可选用 Vulkan timestamp query 测批量掩码的 GPU 时间：
+`set_gpu_timing_enabled(true)` 后在 `flush_stencil_masks()` 的同一个
+command buffer 内写 `TOP_OF_PIPE`/`BOTTOM_OF_PIPE` 两个时间戳，等待 fence
+后读取 `vkGetQueryPoolResults()`；`last_stencil_gpu_ms()` 返回该批次的
+设备时间。默认关闭，不写时间戳、不改变绘制；没有 timestamp 支持的队列
+或查询池创建失败时返回空。
+
+`libliui_canvas_stencil_bench` 输出 GPU 中位数（Release `bench-local`、
+绑定 CPU 2、RADV Intel ARL、scale=4、一次运行）：
+
+```text
+metric                   CPU ms/iter   GPU median ms
+fill.gpu_new_path_128       0.290          0.067
+fill.gpu_new_path_256       0.386          0.102
+fill.gpu_new_path_512       0.993          0.222
+fill.gpu_new_path_1024      3.186          0.684
+```
+
+CPU 列包含几何展平、临时资源创建、提交/等待和输出纹理创建；GPU 列只包含
+该 batch 的命令执行区间，不含 Python/JSON、LAP、窗口呈现或逐帧 present
+timing。所有路径仍都是同步完成；这个测量只补齐“掩码 GPU 时间”口径，不等于
+完整帧 GPU 成本或 present timing。
+
 ## LAP observe 的 JSON 快照（B-608）
 
 `tests/benchmark/agency_observe_bench.cpp` 用公开 C ABI 创建一个 headless

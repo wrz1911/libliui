@@ -2,6 +2,7 @@
 // cache hits, new mask generation, and the CPU fallback for comparison.
 // This is an internal benchmark; it does not add public API or ABI.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -111,6 +112,7 @@ int main(int argc, char **argv) {
         libliui::wl::Display display(loop);
         libliui::gfx::Context gpu(display.display);
         libliui::gfx::Renderer renderer(gpu);
+        renderer.set_gpu_timing_enabled(true);
         require_gpu_stencil(renderer);
         libliui::ui::PathMaskCache masks{renderer};
 
@@ -161,6 +163,7 @@ int main(int argc, char **argv) {
             [&](const char *name, int iterations,
                 const std::vector<std::unique_ptr<libliui::geom::Path>>
                     &paths) {
+                std::vector<double> gpu_ms;
                 measure(name, iterations, [&](int index) {
                     masks.begin_frame();
                     if (!masks.get(*paths[static_cast<std::size_t>(index)],
@@ -171,7 +174,19 @@ int main(int argc, char **argv) {
                     if (!renderer.flush_stencil_masks()) {
                         fail("GPU fill mask flush failed");
                     }
+                    if (const auto measured =
+                            renderer.last_stencil_gpu_ms();
+                        measured.has_value()) {
+                        gpu_ms.push_back(*measured);
+                    }
                 });
+                if (!gpu_ms.empty()) {
+                    std::sort(gpu_ms.begin(), gpu_ms.end());
+                    const double median =
+                        gpu_ms[gpu_ms.size() / 2];
+                    std::printf("%-36s gpu_samples=%-4zu gpu_median_ms=%.3f\n",
+                                name, gpu_ms.size(), median);
+                }
             };
         measure_new_paths("fill.gpu_new_path_128", 64, paths_128);
         measure_new_paths("fill.gpu_new_path_256", 64, paths_256);

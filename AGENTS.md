@@ -283,13 +283,18 @@
   mask 录进一个 command buffer、提交并等待一次；`PathMaskCache` 改走该路径，
   同步 `render_stencil_mask` 仅保留诊断。真实窗口 64 条新几何 callback 记录
   约 20.8→1.1ms（GPU 等待移出 callback，不可直接比较），帧间隔约
-  23.2→9.6–11.2ms（调度观察）；仍非异步生成，GPU timestamp/present timing
-  口径未决。
+  23.2→9.6–11.2ms（调度观察）；仍非异步生成。
 - `lap run` 失败清理（B-642）：启动/握手/写状态失败后，在 stderr 打印日志
   尾部，并仅在进程已退出或未能启动时删除自动创建的 `libliui-lap-*` 临时
   目录；显式 `--socket`/`--log` 不变，需要完整日志时传 `--log`。
   `core.lap_persistent` 用 `/bin/false` 验证失败返回且隔离 `TMPDIR` 下无遗留
   自动目录。
+- 路径掩码 GPU timestamp（B-643）：`Renderer` 可选创建 timestamp query
+  pool，`flush_stencil_masks` 在 batch command buffer 写 TOP/BOTTOM 两个
+  时间戳，等待后 `vkGetQueryPoolResults`；`set_gpu_timing_enabled` 默认
+  关闭，`last_stencil_gpu_ms()` 只有在开启且支持时返回。`canvas_stencil_bench`
+  输出 GPU 中位数约 0.067/0.102/0.222/0.684ms（128/256/512/1024 路径，
+  scale=4）；只测掩码 batch，不是完整帧或 present timing。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

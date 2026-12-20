@@ -43,6 +43,11 @@
   `flush_stencil_masks` 一次提交/等待全部 pending mask；64 条新几何的
   callback 记录约 1.1ms、帧间隔约 9.6–11.2ms（原约 23.2ms，仅调度观察）。
   仍是 draw 前同步完成，不是异步生成；无 ABI 变化。
+- 路径掩码 GPU timestamp（B-643）：`Renderer` 可选 timestamp query
+  pool，默认关闭；`flush_stencil_masks` 在 batch command buffer 写
+  TOP/BOTTOM 时间戳，等待后读取设备时间。`canvas_stencil_bench` 对
+  128/256/512/1024 路径测得 GPU 中位约 0.067/0.102/0.222/0.684ms
+  （scale=4）；只覆盖掩码 batch，不是完整帧或 present timing。
 - 真实窗口静态资源基准（B-635）：新增
   `tests/benchmark/window_resource_bench.cpp` 与
   `scripts/bench-window-resources.sh`；8 面板、92x64 Image：Gradient
