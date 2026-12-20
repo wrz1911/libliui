@@ -33,6 +33,10 @@
 - **历史位置**：路线图、长期清单、UI 调研、阶段决策、ABI 冻结审计、调研
   附录、UI 基础记录和逐轮记录统一归档在
   `docs/history/`。当前架构文档只描述当前结构；需要历史背景时查归档。
+- **桌面入口与 Release 构建**：作者桌面入口（`~/.local/share/applications/libliui-jing.desktop`）指向
+  `build-jing-release/libliui_jing`（`jing-release` preset，Release），不是 `build/` 的 debug 二进制。
+  改完景的源码后除了 `ninja -C build`，还要 `ninja -C build-jing-release libliui_jing`，
+  否则作者重启拿到的仍是旧程序（`scripts/install-jing-desktop.sh` 安装入口并优先指 release）。
 - **文档口径**：景的当前行为、数据与法律边界以 `docs/JING.md` 为准；
   当前实现与测试证据以 `docs/IMPLEMENTATION-STATUS.md` 为准；调研、对比和
   阶段结论统一见 `docs/history/JING-RESEARCH.md`；历史决策见 `docs/history/DECISIONS.md`。
