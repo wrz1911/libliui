@@ -754,6 +754,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-691 | 巽为风修复闭环测试：验证 unbounded_fill 的 suggestions 给出后，patch 根宽度并重新 solve 能清除诊断 | 建议如果只是文案就不能证明“可修复”；用一条自动化测试走完错误→建议→patch→重测，保持测试和文档同步；无运行时变化 |
 | B-692 | 巽为风结果 schema：catalog 增加 result_schemas，静态描述 Plan/SolvedNode/TextBlock/Diagnostic/PlanDiff/Measurement/HitResult/CaretGeometry 等输出结构 | 工具声明的 returns 只是类型名，模型仍然需要从实现反推字段；把结果结构变成可索引的 catalog 数据，便于稳定读取/生成/比较；不增加运行时校验或新协议 |
 | B-693 | 巽为风工具 envelope schema：catalog 增加 tool_envelopes，描述 success/error 与 ToolError 的字段/可选项 | 工具结果的 ok/result/error 包装同样属于确定性契约，若不进 catalog，模型仍需假定结构；把已有响应形状显式化，不增加新包装语义 |
+| B-694 | 巽为风 schema 一致性测试：用内部 JSON Parser 读取真实 catalog/plan 输出，校验 result_schemas 的 required/optional 与实际字段集合一致 | 静态 schema 一旦和实现漂移，模型会按错误索引构造/解析；测试不增加运行时校验器，只锁住 Plan/SolvedNode 的声明与输出；保持确定性契约 |
 
 ## 3. 继承自 Lyren
 

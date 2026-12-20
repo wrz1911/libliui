@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <string>
 
 #include "libliui/ui/theme.hpp"
@@ -17,6 +18,48 @@ bool check(bool value, const char *message) {
 
 bool near(float left, float right, float epsilon = 0.01f) {
     return std::abs(left - right) <= epsilon;
+}
+
+using JsonValue = libliui::xun::json::detail::Value;
+using JsonArray = libliui::xun::json::detail::Array;
+using JsonObject = libliui::xun::json::detail::Object;
+
+std::optional<JsonValue> parse_json(std::string_view text) {
+    libliui::xun::json::detail::Parser parser(text);
+    auto parsed = parser.parse();
+    if (!parsed) {
+        return std::nullopt;
+    }
+    return std::move(*parsed);
+}
+
+std::set<std::string> string_set(const JsonValue &value) {
+    std::set<std::string> result;
+    const auto &array = std::get<JsonArray>(value.data);
+    for (const JsonValue &item : array) {
+        result.insert(std::get<std::string>(item.data));
+    }
+    return result;
+}
+
+bool matches_schema(const JsonValue &schema, const JsonObject &actual) {
+    const auto &object = std::get<JsonObject>(schema.data);
+    const auto required = string_set(object.at("required"));
+    const auto optional = string_set(object.at("optional"));
+    std::set<std::string> allowed = required;
+    allowed.insert(optional.begin(), optional.end());
+    for (const auto &[key, value] : actual) {
+        (void)value;
+        if (allowed.find(key) == allowed.end()) {
+            return false;
+        }
+    }
+    for (const std::string &key : required) {
+        if (actual.find(key) == actual.end()) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -242,6 +285,27 @@ int main() {
                    catalog_response.find("\"ToolError\"") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
+        return 1;
+    }
+    const auto parsed_catalog = parse_json(catalog_response);
+    const auto parsed_plan =
+        parse_json(libliui::xun::json::plan_to_json(*plan));
+    if (!check(parsed_catalog.has_value() && parsed_plan.has_value(),
+               "schema self-check parses JSON")) {
+        return 1;
+    }
+    const auto &catalog_object =
+        std::get<JsonObject>(
+            std::get<JsonObject>(parsed_catalog->data).at("result").data);
+    const auto &result_schemas = std::get<JsonObject>(
+        catalog_object.at("result_schemas").data);
+    const auto &plan_object = std::get<JsonObject>(parsed_plan->data);
+    const auto &root_object =
+        std::get<JsonObject>(plan_object.at("root").data);
+    if (!check(matches_schema(result_schemas.at("Plan"), plan_object) &&
+                   matches_schema(result_schemas.at("SolvedNode"),
+                                  root_object),
+               "result_schemas match actual Plan/SolvedNode keys")) {
         return 1;
     }
     const std::string solve_request =

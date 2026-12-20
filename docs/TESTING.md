@@ -5177,3 +5177,16 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - catalog 增加 `tool_envelopes`：success、error、ToolError；
 - `core.xun_json` 覆盖 `tool_envelopes` 与 `ToolError`；
 - catalog feature 43；无新增 limitation。
+
+
+## 260. 巽为风 schema 一致性测试（B-694，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- 测试解析真实 catalog 响应与 Plan JSON；
+- 对照 `result_schemas` 的 required/optional 检查 Plan 与 SolvedNode
+  字段集合，既不允许缺失必需字段，也不允许未声明字段；
+- 无新增 feature/limitation；防止静态 schema 与实现漂移。
