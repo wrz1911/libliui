@@ -731,6 +731,7 @@ xun.catalog
   Canvas `push_clip`/`pop_clip` 显式裁剪（Plan 的 `SolvedNode.clip` 可查）；
 - 可选真实窗口示例 `examples/xun-card/main.cpp`（target
   `libliui_xun_card_demo`）：在真实 Wayland frame 回调中 solve 并 draw；
+  B-668 起同时展示 Scene role recipe、grid、custom leaf 回调和 radius；
   引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 

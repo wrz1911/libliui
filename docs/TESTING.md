@@ -4814,3 +4814,19 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - `core.xun` 覆盖 custom role 与 unknown role；`core.xun_json` 覆盖 Scene
   roles JSON；feature 增 `scene_role_recipes`，limitation 改为
   `no_global_role_registry`。
+
+
+## 234. 巽为风真实窗口验收升级（B-668，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_card_demo -j 4
+env XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+  build/libliui_xun_card_demo
+```
+
+- 示例场景使用 Scene role recipe `app.title`、grid（2 列 caption）、
+  custom leaf `app.badge`（回调绘制 accent pill）和 panel radius；
+- 真实会话启动日志正常；`spectacle` 截图确认 title/body/两列 caption/
+  圆角 pill 可见；
+- 示例不引入 LAP/World 绑定，引擎默认隐形/headless。

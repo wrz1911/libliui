@@ -414,6 +414,10 @@
   SetRoleName/json set_role_name 补齐 patch；JSON Scene roles 解析/输出。
   `core.xun(_json)` 覆盖自定义 role 与 missing role；feature 增
   `scene_role_recipes`，limitation 改为 `no_global_role_registry`。
+- 巽为风真实窗口验收升级（B-668）：`examples/xun-card` 使用 Scene role
+  recipe、grid（2 列 caption）、custom leaf 回调（accent pill）与 radius；
+  在真实 Wayland 会话运行并用 spectacle 截屏验证。示例仍只是调用方，
+  引擎默认隐形/headless。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
