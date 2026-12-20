@@ -138,7 +138,8 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 6 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 19 &&
-                   listed.features.size() == 14 &&
+                   listed.features.size() == 15 &&
+                   listed.states.size() == 8 &&
                    listed.limitations.size() == 8 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
@@ -543,6 +544,44 @@ int main() {
                    grid_plan->root.children[0].children[2].box.y >
                        grid_plan->root.children[0].children[0].box.y,
                "grid places cells by column and row")) {
+        return 1;
+    }
+
+    Scene state_scene;
+    state_scene.root.id = "state-root";
+    state_scene.root.kind = Kind::column;
+    state_scene.root.layout.width = SizeSpec::fixed(Length::px(300.0f));
+    state_scene.root.layout.height = SizeSpec::hug();
+    Node state_text;
+    state_text.id = "state-text";
+    state_text.kind = Kind::text;
+    state_text.role = Role::action_primary;
+    state_text.state = State::hover;
+    state_text.state_style.hover = Style{
+        .text_color = libliui::ui::ThemeColor::danger,
+    };
+    state_text.layout.width = SizeSpec::fill();
+    state_text.layout.height = SizeSpec::hug();
+    state_text.text = "Hover";
+    state_scene.root.children.push_back(state_text);
+    const auto state_plan =
+        engine->solve(*theme, state_scene, Viewport{300.0f, 200.0f});
+    if (!check(state_plan.has_value() &&
+                   state_plan->root.children.size() == 1 &&
+                   state_plan->root.children[0].style.text_color ==
+                       libliui::ui::ThemeColor::danger &&
+                   state_plan->root.children[0].style.fill.has_value(),
+               "state style overrides the base role style")) {
+        return 1;
+    }
+    std::vector<PatchOp> state_ops;
+    state_ops.emplace_back(SetState{"state-text", State::disabled});
+    const auto state_patched =
+        patch(state_scene, state_ops, state_scene.revision);
+    if (!check(state_patched.has_value() &&
+                   state_patched->root.children[0].state ==
+                       State::disabled,
+               "patch sets explicit state")) {
         return 1;
     }
 

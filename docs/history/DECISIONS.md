@@ -719,6 +719,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-656 | 巽为风 custom leaf：新增 `Kind::custom`、`Node::leaf`、`LeafDrawFn` 与 `draw_plan(..., leaf_draw)` 回调；custom 叶子用显式 Fixed/Fill 尺寸，缺少回调返回 `UNSUPPORTED`；新增名称/子节点/尺寸诊断 | 目标要求“融入任何缝隙”；已有 button/card/控件不应被重写成 Xun 节点树，由调用方回调在既有形态里绘制；仍保持 Scene 为值、引擎不持有注册表/运行时，缺少绘制处理时明确失败而非静默 |
 | B-657 | 巽为风 overlay 容器：新增 `Kind::overlay`，子节点共享同一内容区并以内容原点叠放；Hug 取子节点最大值，Fixed/Fill 沿用约束；当前不做 per-child 对齐/偏移 | 布局组合仍缺“叠层”基础元素；overlay 是页面徽标/覆盖层的共同需求，也适用于将来 custom 叶子叠加；先做最小语义而不是引入定位/Z 轴系统；不改变 C ABI/World/LAP |
 | B-658 | 巽为风 grid 容器：新增 `Kind::grid`、`Layout::columns`，行主序排列，Fixed/Fill 宽度等分、Hug 宽度按列内子最大宽度；子宽度 Fill 可占满格子，子高度 Fill 暂不支持；新增 `grid_columns_invalid`/`fill_not_supported` 诊断 | 表单和卡片需要网格基础元素；实现最小可预测网格，不引入 CSS Grid 的模板/track/span 体系；高度 Fill/行拉伸明确列为未实现，避免静默错误；不改变 C ABI/World/LAP |
+| B-659 | 巽为风显式状态：新增 `State`（single-valued）与 `StateStyle` 的 typed override，及其 `Node::state`/`state_style` 与 `SetState` patch；状态覆盖在 role→node.style 后合并；catalog 公布 states | 样式需要 hover/focused/disabled 等状态词，但引擎不能变成 CSS `:hover`/绑定/全局状态注册表；把状态当作显式输入值，LLM 可查询和修改，保持纯求解器；不改变 C ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 

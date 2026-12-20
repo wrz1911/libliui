@@ -169,6 +169,17 @@ enum class Role : std::uint8_t {
     action_secondary,
 };
 
+enum class State : std::uint8_t {
+    none,
+    hover,
+    pressed,
+    focused,
+    selected,
+    disabled,
+    loading,
+    invalid,
+};
+
 struct Style {
     std::optional<ui::TextRole> text_role;
     std::optional<ui::ThemeColor> text_color;
@@ -178,13 +189,25 @@ struct Style {
     std::optional<float> opacity;
 };
 
+struct StateStyle {
+    std::optional<Style> hover;
+    std::optional<Style> pressed;
+    std::optional<Style> focused;
+    std::optional<Style> selected;
+    std::optional<Style> disabled;
+    std::optional<Style> loading;
+    std::optional<Style> invalid;
+};
+
 struct Node {
     std::string id;
     Kind kind = Kind::column;
     Role role = Role::plain;
+    State state = State::none;
     std::string leaf;
     Layout layout;
     Style style;
+    StateStyle state_style;
     std::string text;
     std::vector<Node> children;
 };
@@ -225,6 +248,11 @@ struct SetStyle {
     Style style;
 };
 
+struct SetState {
+    std::string id;
+    State state = State::none;
+};
+
 struct InsertChild {
     std::string parent;
     std::size_t index = 0;
@@ -236,7 +264,7 @@ struct RemoveNode {
 };
 
 using PatchOp = std::variant<SetText, SetRole, SetSize, SetPadding, SetGap,
-                             SetStyle, InsertChild, RemoveNode>;
+                             SetStyle, SetState, InsertChild, RemoveNode>;
 
 struct Viewport {
     float width = 0.0f;
@@ -350,6 +378,11 @@ struct SizeModeInfo {
     std::string_view name;
 };
 
+struct StateInfo {
+    State state;
+    std::string_view name;
+};
+
 struct DiagnosticInfo {
     DiagnosticCode code;
     std::string_view name;
@@ -362,6 +395,7 @@ struct Catalog {
     std::span<const KindInfo> kinds;
     std::span<const RoleInfo> roles;
     std::span<const SizeModeInfo> size_modes;
+    std::span<const StateInfo> states;
     std::span<const DiagnosticInfo> diagnostics;
     std::span<const std::string_view> features;
     std::span<const std::string_view> limitations;
@@ -450,6 +484,17 @@ inline constexpr std::array<SizeModeInfo, 3> size_mode_infos{{
     {SizeMode::fill, "fill"},
 }};
 
+inline constexpr std::array<StateInfo, 8> state_infos{{
+    {State::none, "none"},
+    {State::hover, "hover"},
+    {State::pressed, "pressed"},
+    {State::focused, "focused"},
+    {State::selected, "selected"},
+    {State::disabled, "disabled"},
+    {State::loading, "loading"},
+    {State::invalid, "invalid"},
+}};
+
 inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
@@ -483,7 +528,7 @@ inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
      Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 14> feature_infos{{
+inline constexpr std::array<std::string_view, 15> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -498,10 +543,11 @@ inline constexpr std::array<std::string_view, 14> feature_infos{{
     "plan_diff",
     "custom_leaf_callback",
     "grid_layout",
+    "state_styles",
 }};
 
 inline constexpr std::array<std::string_view, 8> limitation_infos{{
-    "no_role_state_registry",
+    "no_role_registry",
     "no_json_tool_surface",
     "no_scroll_image",
     "no_clipping_radius_or_ellipsis",
@@ -518,6 +564,7 @@ inline constexpr std::array<std::string_view, 8> limitation_infos{{
         .kinds = kind_infos,
         .roles = role_infos,
         .size_modes = size_mode_infos,
+        .states = state_infos,
         .diagnostics = diagnostic_infos,
         .features = feature_infos,
         .limitations = limitation_infos,
@@ -620,6 +667,50 @@ inline Style role_style(Role role) noexcept {
     return style;
 }
 
+inline void merge_style(Style &style, const Style &override) noexcept {
+    if (override.text_role) {
+        style.text_role = override.text_role;
+    }
+    if (override.text_color) {
+        style.text_color = override.text_color;
+    }
+    if (override.fill) {
+        style.fill = override.fill;
+    }
+    if (override.border) {
+        style.border = override.border;
+    }
+    if (override.border_width) {
+        style.border_width = override.border_width;
+    }
+    if (override.opacity) {
+        style.opacity = override.opacity;
+    }
+}
+
+inline const Style *state_style_for(const StateStyle &styles,
+                                    State state) noexcept {
+    switch (state) {
+        case State::none:
+            return nullptr;
+        case State::hover:
+            return styles.hover ? &*styles.hover : nullptr;
+        case State::pressed:
+            return styles.pressed ? &*styles.pressed : nullptr;
+        case State::focused:
+            return styles.focused ? &*styles.focused : nullptr;
+        case State::selected:
+            return styles.selected ? &*styles.selected : nullptr;
+        case State::disabled:
+            return styles.disabled ? &*styles.disabled : nullptr;
+        case State::loading:
+            return styles.loading ? &*styles.loading : nullptr;
+        case State::invalid:
+            return styles.invalid ? &*styles.invalid : nullptr;
+    }
+    return nullptr;
+}
+
 inline void add_diagnostic(std::vector<Diagnostic> &diagnostics,
                            Severity severity, DiagnosticCode code,
                            const Node &node, std::string message,
@@ -699,23 +790,10 @@ inline ResolvedStyle resolve_style(const Node &node,
                                    const ui::Theme &theme,
                                    std::vector<Diagnostic> &diagnostics) {
     Style style = role_style(node.role);
-    if (node.style.text_role) {
-        style.text_role = node.style.text_role;
-    }
-    if (node.style.text_color) {
-        style.text_color = node.style.text_color;
-    }
-    if (node.style.fill) {
-        style.fill = node.style.fill;
-    }
-    if (node.style.border) {
-        style.border = node.style.border;
-    }
-    if (node.style.border_width) {
-        style.border_width = node.style.border_width;
-    }
-    if (node.style.opacity) {
-        style.opacity = node.style.opacity;
+    merge_style(style, node.style);
+    if (const Style *variant = state_style_for(node.state_style, node.state);
+        variant != nullptr) {
+        merge_style(style, *variant);
     }
     if (node.kind == Kind::text) {
         if (!style.text_role) {
@@ -1786,6 +1864,8 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
                         node->layout.gap = edit.gap;
                     } else if constexpr (std::is_same_v<Edit, SetStyle>) {
                         node->style = edit.style;
+                    } else if constexpr (std::is_same_v<Edit, SetState>) {
+                        node->state = edit.state;
                     } else {
                         return error(DiagnosticCode::patch_target_invalid,
                                      edit.id, "unsupported patch operation");

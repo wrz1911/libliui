@@ -711,6 +711,9 @@ xun.catalog
   Fixed/Fill 时等分单元格，宽度 Hug 时按列内子节点最大宽度；子节点宽度
   Fill 可占满单元格；子节点高度 Fill 暂不支持（`fill_not_supported`），
   高度 Hug/Fixed 可正常求值；
+- 显式 `State`（hover/pressed/focused/selected/disabled/loading/invalid）与
+  `StateStyle`：节点只接受调用方给的单一状态；状态覆盖在 role→node.style
+  之后按其对应字段合并，无 `:hover`、绑定或全局状态注册表；
 - `draw_plan(canvas, plan)` 薄适配器：只调用公开 Canvas 的矩形填充、描边和
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
 - 可选真实窗口示例 `examples/xun-card/main.cpp`（target
@@ -718,7 +721,7 @@ xun.catalog
   引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 
-**尚未实现**：role/state 注册、JSON 工具面、裁剪/圆角策略、
+**尚未实现**：应用自定义 role 注册、JSON 工具面、裁剪/圆角策略、
 scroll/image 节点、overlay 对齐、grid 高度 Fill/行拉伸、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 

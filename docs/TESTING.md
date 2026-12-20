@@ -4677,3 +4677,17 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
   `fill_not_supported`；
 - `core.xun` 覆盖 2 列 4 个文本子节点：单元格宽度 146、第二列 x=154、
   第二行 y 大于第一行；catalog 计数更新。
+
+
+## 225. 巽为风显式状态（B-659，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `Node::state` 是单一显式状态（none/hover/pressed/focused/selected/
+  disabled/loading/invalid）；`state_style` 给各状态提供 typed `Style` 覆盖；
+- 解析顺序：role base → node.style → 当前 state 的 StateStyle；
+- `core.xun` 覆盖 `action_primary + hover` 覆盖 `text_color=danger`；
+- `SetState` 已加入 patch；catalog 公布 states 与 `state_styles` feature。
