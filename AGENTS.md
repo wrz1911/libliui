@@ -667,8 +667,8 @@
     root helper 必须白名单 operation、校验路径与调用者 UID，不能暴露任意
     root shell；删除快照要用户主动确认。参考 kernel.org btrfs 邮件列表
     “using snapshot for backup: best practise?” 与 ArchWiki Security。
-    设置面板有“快照”页签：快照源/是否子卷/helper 可用性、初始化工作区
-    子卷、创建只读快照、自动快照开关、快照列表与两次点击确认删除。
+    设置面板“备份”页右列是 btrfs 快照区：快照源/是否子卷/helper 可用性、
+    初始化工作区子卷、创建只读快照、自动快照开关、快照列表与两次点击确认删除。
     `backup_helper.cpp` 编成 `libliui_jing_backup_helper`，默认安装到
     `${CMAKE_INSTALL_FULL_LIBEXECDIR}/libliui_jing_backup_helper`（当前
     `/usr/local/libexec/`，`JING_BACKUP_HELPER` 可覆盖）；应用只调用
@@ -738,7 +738,11 @@
     路径存 `app_settings.workspace_root`，`JING_WORKSPACE` 可覆盖；默认备份
     范围 `app_settings.backup_source` 初始化为同一路径；完全权限跳过
     shell/文件写入审批。
-    设置面板含账号/工作区/备份/快照/恢复/状态页签，使用 kdialog（或 zenity）原生目录选择器；
+    设置面板含账号/工作区/主机/备份/恢复页签（原备份/快照/状态合并成“备份”一页两列：
+    左列 Git + 状态备份，右列 btrfs 快照；World 节点 id 沿用 `jing.settings.backup.*`、
+    `jing.settings.snapshots.*`、`jing.settings.state.*`）；“主机”页列表 index 0 = 本机，
+    默认本机；选择经 `App::select_host` → main 安装的 `host_switch_` 重建前台 Agent
+    并写 `remote_host_default`。备份/工作区目录使用 kdialog（或 zenity）原生目录选择器；
     工作区切换会 chdir、更新 Agent 的 workspace_root，并在 backup_source
     仍指向旧工作区时同步更新；Git 备份目录存 `app_settings.git_backup_path`，
     自动 Git 备份开关存 `git_backup_enabled`。备份页签可手动/每轮结束自动

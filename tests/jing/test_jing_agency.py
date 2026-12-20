@@ -486,6 +486,45 @@ def main() -> int:
             )
             agent.call(
                 "act",
+                {"node": "jing.settings.tab.hosts", "action": "invoke"},
+            )
+            hosts_nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.settings.hosts.item.0"
+                    for node in value
+                )
+                and any(
+                    node.get("id") == "jing.settings.hosts.current"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "hosts tab World controls",
+            )
+            hosts_current = next(
+                node
+                for node in hosts_nodes
+                if node.get("id") == "jing.settings.hosts.current"
+            )
+            if daemon is None:
+                # Without --unix-socket the default execution host is 本机.
+                local_item = next(
+                    node
+                    for node in hosts_nodes
+                    if node.get("id") == "jing.settings.hosts.item.0"
+                )
+                if (
+                    local_item.get("state", {}).get("selected") is not True
+                    or "本机" not in hosts_current.get("value", "")
+                ):
+                    print(
+                        "hosts tab should default to 本机: "
+                        f"{hosts_current} {local_item}",
+                        file=sys.stderr,
+                    )
+                    return 1
+            agent.call(
+                "act",
                 {
                     "node": "jing.settings.tab.backup",
                     "action": "invoke",
@@ -551,9 +590,10 @@ def main() -> int:
                 "backup auto switch restore",
             )
             for tab_key, node_id in (
-                ("snapshots", "jing.settings.snapshots.create"),
+                ("hosts", "jing.settings.hosts.item.0"),
+                ("backup", "jing.settings.snapshots.create"),
+                ("backup", "jing.settings.state.root"),
                 ("recovery", "jing.settings.recovery.hint"),
-                ("state", "jing.settings.state.root"),
             ):
                 agent.call(
                     "act",

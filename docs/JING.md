@@ -545,11 +545,13 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 
 也可以在界面内使用公开的 DeepSeek 账号登录，不需要手工填写 API key：
 
-- 左侧栏底部“设置”打开设置面板，含“账号 / 工作区 / 备份 / 快照 / 恢复 / 状态”
-  六个页签；账号页签管理 DeepSeek 登录，工作区/备份页签使用系统原生目录
-  选择器指定 `workspace_root` 与 `git_backup_path`；备份页签还可开关自动
-  Git 备份、Git 历史轮换和立即执行一次 Git 备份；恢复页签用于只读比较和
-  用户主动恢复；
+- 左侧栏底部“设置”打开设置面板，含“账号 / 工作区 / 主机 / 备份 / 恢复”
+  五个页签；账号页签管理 DeepSeek 登录，工作区/备份页签使用系统原生目录
+  选择器指定 `workspace_root` 与 `git_backup_path`；“备份”页把三类备份
+  归置到一页（左列 Git 备份 + 状态备份，右列 btrfs 快照），提供自动 Git
+  备份、Git 历史轮换、立即备份、快照初始化/创建/自动快照/列表删除、状态
+  备份/自动保留及其说明；“主机”页选择执行主机，默认本机；“恢复”页签用于
+  只读比较和用户主动恢复；
 - “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
 - 登录回调写入本地 `deepseek-account.json`（0600）；
 - 登录后模型请求使用 `x-dsh-auth-token`，并附带客户端身份头；
@@ -587,7 +589,9 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 工作区路径保存在 `app_settings.workspace_root`，默认备份范围
 `app_settings.backup_source` 初始化为同一路径；启动时会切换进程工作目录到
 工作区。设置面板可以直接切换工作区（同时更新被显式设为同一路径的备份范围）
-和选择 Git 备份目录；自动 Git 备份、btrfs 快照管理与恢复页签已接入。
+和选择 Git 备份目录；自动 Git 备份、btrfs 快照管理与恢复页已接入；“主机”
+页签默认本机，选择远端主机后 shell/`fs_*` 与系统提示词切到该主机并重建
+Agent（保留历史与模型设置），选择同时写入 `app_settings.remote_host_default`。
 
 外部 Agent 控制：
 
@@ -1173,7 +1177,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 
 ### 工作区 btrfs 快照 helper
 
-设置面板的“快照”页签显示快照源、是否为 btrfs 子卷、快照数量和快照列表，
+设置面板“备份”页右列的 btrfs 快照区显示快照源、是否为 btrfs 子卷、快照
+数量和快照列表，
 并提供“初始化工作区子卷 / 创建 btrfs 快照 / 自动快照 / 删除”入口。默认
 工作区 `~/jing` 初始是普通目录；btrfs 快照要求源是子卷，且快照不包含嵌套
 子卷，所以先在空工作区上执行一次“初始化工作区子卷”（只允许空目录，不移动
@@ -1318,7 +1323,7 @@ kind/ref、选中路径（或 `all`）、开始/结束时间；它不写会话�
 
 ### 选择性状态备份
 
-“状态”页签用于备份景自己的状态，默认只纳入：
+“备份”页左列的状态备份区用于备份景自己的状态，默认只纳入：
 
 - `jing.sqlite3`：通过 SQLite online backup API 生成一致副本，不复制运行中
   的 WAL/SHM 文件；
@@ -1610,7 +1615,9 @@ host.select {name}                     # 立即切换（"local" 切回本机）
 更新 `exec_host`、系统提示词、`file_provider` 与 `ShellRunner`，并重建 Agent
 （保留历史与模型设置），因此同一会话里后续 shell/fs 工具与操作账本的
 `exec_host_*` 立即跟随新主机。窗口模式在启动时按同一规则解析主机（含默认
-主机与 ssh 隧道）；`get_state` 返回 `host` 与 `exec_host_kind`。
+主机与 ssh 隧道），设置面板“主机”页签可随时切换（切换写入
+`remote_host_default`，切换时重建前台 Agent 并保留会话历史/模型设置，
+回合运行中拒绝切换）；`get_state` 返回 `host` 与 `exec_host_kind`。
 
 `libliui_unix_client` 支持请求超时（`set_timeout_ms`，景对远端请求设 15 秒
 上限，超时返回 `PLATFORM` + `errno=ETIMEDOUT`，C++ 错误文本

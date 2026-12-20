@@ -439,7 +439,7 @@
   `capabilities=[]`，`authorized_capabilities` 单列授权能力；景窗口
   `value/active` 随隐藏、focus、configure 激活同步，真实任务栏激活可恢复
   “显示/活跃”；搜索结果 UI/World 描述按命中频道写“聊天/控制流 · 事件 N”；
-- World 可操作性补齐（B-492）：设置面板六个页签都会发布当前页的字段、
+- World 可操作性补齐（B-492）：设置面板各页签都会发布当前页的字段、
   按钮、开关、复选框和列表项（含值、checked、disabled、bounds、动作）；
   目录选择、Git 备份、btrfs 快照/删除确认、恢复、状态备份均走 World
   action；审批弹窗增加 `jing.approval.allow`/`jing.approval.deny` 两个可
@@ -1102,16 +1102,21 @@
   find/sed -n 等，拒绝重定向、命令替换、sed -i、find -exec/-delete、
   git --output 等）免审批，`readonly_shell_auto_approve` 可关闭；完全权限
   不弹审批；模式随会话持久化；
-- 设置面板：账号/工作区/备份/快照/恢复/状态六个页签；原生目录选择器修改工作区与 Git
-  备份目录，工作区切换现行更新 cwd/Agent/设置；备份页签可开关自动 Git
-  备份与立即备份（外部裸仓、标准 git、无变化不提交），`backups` 记录引用；
-  快照页签支持初始化工作区子卷、创建/自动快照、列表与确认删除（root
-  helper + pkexec/Polkit/PAM 认证）；恢复页签支持只读差异比较、单文件/
+- 设置面板：账号/工作区/主机/备份/恢复五个页签；原生目录选择器修改工作区与 Git
+  备份目录，工作区切换现行更新 cwd/Agent/设置；“备份”页合并原备份/快照/
+  状态三页为一页两列（左列 Git 备份 + 状态备份，右列 btrfs 快照），可开关
+  自动 Git 备份、历史轮换、立即备份（外部裸仓、标准 git、无变化不提交，
+  `backups` 记录引用），初始化工作区子卷、创建/自动快照、列表与确认删除
+  （root helper + pkexec/Polkit/PAM 认证），以及状态备份与自动保留；
+  “主机”页用 World 节点 `jing.settings.hosts.item.<index>` 在全宽列表中
+  选择执行主机（index 0 = 本机，默认选中本机），切换经 `App::select_host`
+  重建前台 Agent（保留历史/模型设置），并把选择写入
+  `remote_host_default`；恢复页签支持只读差异比较、单文件/
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出
   （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。用户已确认重新安装
   helper 并实测真实 Polkit 启动，也观察到 btrfs 手动快照记录；真实
   root/Polkit 删除和系统级自动恢复仍未在自动测试中覆盖；
-- 选择性状态备份：状态页签选择状态备份目录并立即备份；SQLite online
+- 选择性状态备份：备份页的状态备份区选择状态备份目录并立即备份；SQLite online
   backup API 复制 jing.sqlite3，只复制 blobs/、tools/，排除账号凭据、
   exports/、snapshots/ 与未知文件；写 README 并记 backups kind=state；
   `jing.state_backup` 和 `jing.recovery_ui` 验收；
