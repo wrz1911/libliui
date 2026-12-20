@@ -89,7 +89,7 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
   `scene_schema`（Scene/Node/RoleRecipe/Layout/Style/StateStyle/SizeSpec 等）；
   `result_schemas`（Plan/SolvedNode/TextBlock/Diagnostic/Validation/PlanDiff/
   Measurement/HitResult 等）；
-  `tool_envelopes`（success/error 与 ToolError 字段）；
+  `tool_envelopes`（success/error 与 ToolError 字段、可能错误码）；
   diagnostics 条目可带 `suggestions`；
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围）和

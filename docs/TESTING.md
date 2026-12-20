@@ -5204,3 +5204,16 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - 验证成功响应命中的 `tool_envelopes.success`；
 - 验证错误响应及其 `error` 对象命中的 `tool_envelopes.error`/`ToolError`；
 - 无新增 feature/limitation。
+
+
+## 262. 巽为风工具错误码索引（B-696，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- `tool_envelopes.ToolError.code_values` 包含 `missing_tool`、
+  `unknown_tool` 与所有 diagnostic codes；
+- `core.xun_json` 覆盖 `code_values` 与 `missing_tool` 输出；
+- catalog feature 44；无新增 limitation。

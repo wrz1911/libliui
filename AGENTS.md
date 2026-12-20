@@ -564,6 +564,9 @@
 - 巽为风输入/包装 schema 一致性（B-695）：同一测试继续解析真实 Scene
   JSON 与成功/错误响应，验证 scene_schema.Scene/Node、tool_envelopes.
   success/error 与 ToolError 字段集合一致；无运行时变化。
+- 巽为风工具错误码索引（B-696）：tool_envelopes.ToolError 增加
+  code_values（missing_tool、unknown_tool + 全部 diagnostic codes）；
+  feature 增 tool_error_codes；`core.xun_json` 覆盖 code_values 输出。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
