@@ -147,6 +147,7 @@ struct Layout {
     SizeSpec height;
     Insets padding;
     Length gap;
+    std::size_t columns = 1;
 };
 
 enum class Kind : std::uint8_t {
@@ -155,6 +156,7 @@ enum class Kind : std::uint8_t {
     text,
     custom,
     overlay,
+    grid,
 };
 
 enum class Role : std::uint8_t {
@@ -299,6 +301,8 @@ enum class DiagnosticCode : std::uint8_t {
     custom_leaf_missing_name,
     custom_leaf_has_children,
     custom_leaf_needs_size,
+    grid_columns_invalid,
+    fill_not_supported,
 };
 
 struct Diagnostic {
@@ -421,12 +425,13 @@ find_node(const SolvedNode &node, std::string_view id) noexcept {
     return nullptr;
 }
 
-inline constexpr std::array<KindInfo, 5> kind_infos{{
+inline constexpr std::array<KindInfo, 6> kind_infos{{
     {Kind::row, "row"},
     {Kind::column, "column"},
     {Kind::text, "text"},
     {Kind::custom, "custom"},
     {Kind::overlay, "overlay"},
+    {Kind::grid, "grid"},
 }};
 
 inline constexpr std::array<RoleInfo, 7> role_infos{{
@@ -445,7 +450,7 @@ inline constexpr std::array<SizeModeInfo, 3> size_mode_infos{{
     {SizeMode::fill, "fill"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 17> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -472,9 +477,13 @@ inline constexpr std::array<DiagnosticInfo, 17> diagnostic_infos{{
      Severity::error},
     {DiagnosticCode::custom_leaf_needs_size, "custom_leaf_needs_size",
      Severity::warning},
+    {DiagnosticCode::grid_columns_invalid, "grid_columns_invalid",
+     Severity::error},
+    {DiagnosticCode::fill_not_supported, "fill_not_supported",
+     Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 13> feature_infos{{
+inline constexpr std::array<std::string_view, 14> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -488,16 +497,18 @@ inline constexpr std::array<std::string_view, 13> feature_infos{{
     "immutable_patch",
     "plan_diff",
     "custom_leaf_callback",
+    "grid_layout",
 }};
 
-inline constexpr std::array<std::string_view, 7> limitation_infos{{
+inline constexpr std::array<std::string_view, 8> limitation_infos{{
     "no_role_state_registry",
     "no_json_tool_surface",
-    "no_grid_scroll_image",
+    "no_scroll_image",
     "no_clipping_radius_or_ellipsis",
     "no_incremental_layout",
     "no_custom_leaf_registry",
     "no_overlay_alignment",
+    "no_grid_fill_height",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {
@@ -542,6 +553,7 @@ struct ResolvedInsets {
 enum class FillPolicy : std::uint8_t {
     allowed,
     unbounded,
+    unsupported,
 };
 
 struct Env {
@@ -561,6 +573,8 @@ struct AxisResult {
 struct Measure {
     float width = 0.0f;
     float height = 0.0f;
+    bool width_exact = false;
+    bool height_exact = false;
     ResolvedInsets padding;
     float gap = 0.0f;
     ResolvedStyle style;
@@ -778,9 +792,15 @@ inline void report_width_fill_limit(const Node &node, const Env &env,
     }
     if (node.layout.width.mode == SizeMode::fill &&
         env.fill_width != FillPolicy::allowed) {
-        add_diagnostic(diagnostics, Severity::warning,
-                       DiagnosticCode::unbounded_fill, node,
-                       "Fill width requires a bounded parent");
+        add_diagnostic(
+            diagnostics, Severity::warning,
+            env.fill_width == FillPolicy::unsupported
+                ? DiagnosticCode::fill_not_supported
+                : DiagnosticCode::unbounded_fill,
+            node,
+            env.fill_width == FillPolicy::unsupported
+                ? "Fill width is not supported in this layout context"
+                : "Fill width requires a bounded parent");
     }
 }
 
@@ -792,9 +812,15 @@ inline void report_height_fill_limit(const Node &node, const Env &env,
     }
     if (node.layout.height.mode == SizeMode::fill &&
         env.fill_height != FillPolicy::allowed) {
-        add_diagnostic(diagnostics, Severity::warning,
-                       DiagnosticCode::unbounded_fill, node,
-                       "Fill height requires a bounded parent");
+        add_diagnostic(
+            diagnostics, Severity::warning,
+            env.fill_height == FillPolicy::unsupported
+                ? DiagnosticCode::fill_not_supported
+                : DiagnosticCode::unbounded_fill,
+            node,
+            env.fill_height == FillPolicy::unsupported
+                ? "Fill height is not supported in this layout context"
+                : "Fill height requires a bounded parent");
     }
 }
 
@@ -897,6 +923,8 @@ inline Measure measure_text_node(
     const AxisResult height =
         resolve_axis(node.layout.height, tokens, env.max_height,
                      env.fill_height, env.forced_height);
+    measured.width_exact = width.exact;
+    measured.height_exact = height.exact;
     report_width_fill_limit(node, env, env.forced_width.has_value(),
                             diagnostics);
     report_height_fill_limit(node, env, env.forced_height.has_value(),
@@ -943,6 +971,8 @@ inline Measure measure_custom_node(
     const AxisResult height =
         resolve_axis(node.layout.height, tokens, env.max_height,
                      env.fill_height, env.forced_height);
+    measured.width_exact = width.exact;
+    measured.height_exact = height.exact;
     report_width_fill_limit(node, env, env.forced_width.has_value(),
                             diagnostics);
     report_height_fill_limit(node, env, env.forced_height.has_value(),
@@ -1068,6 +1098,8 @@ inline Measure measure_container(
     const AxisResult height =
         resolve_axis(node.layout.height, tokens, env.max_height,
                      env.fill_height, env.forced_height);
+    measured.width_exact = width.exact;
+    measured.height_exact = height.exact;
     report_width_fill_limit(node, env, env.forced_width.has_value(),
                             diagnostics);
     report_height_fill_limit(node, env, env.forced_height.has_value(),
@@ -1165,6 +1197,34 @@ inline Measure measure_container(
                     text_context, diagnostics);
             }
         }
+    } else if (node.kind == Kind::grid) {
+        if (node.layout.columns == 0) {
+            add_diagnostic(diagnostics, Severity::error,
+                           DiagnosticCode::grid_columns_invalid, node,
+                           "grid columns must be greater than zero");
+        }
+        const std::size_t columns =
+            std::max<std::size_t>(1, node.layout.columns);
+        Env grid_env = child_env;
+        grid_env.fill_height = FillPolicy::unsupported;
+        if (width.exact) {
+            const float gaps =
+                columns > 1 ? measured.gap *
+                                  static_cast<float>(columns - 1)
+                            : 0.0f;
+            grid_env.max_width =
+                std::max(0.0f,
+                         (content_max_width - gaps) /
+                             static_cast<float>(columns));
+            grid_env.fill_width = FillPolicy::allowed;
+        } else {
+            grid_env.fill_width = FillPolicy::unbounded;
+        }
+        for (std::size_t index = 0; index < count; ++index) {
+            children[index] = measure_node(
+                node.children[index], grid_env, theme, tokens,
+                text_context, diagnostics);
+        }
     } else {
         for (std::size_t index = 0; index < count; ++index) {
             children[index] = measure_node(
@@ -1209,6 +1269,71 @@ inline Measure measure_container(
         check_content_overflow(node, Severity::warning, required_height,
                                content_max_height,
                                "overlay children exceed available height",
+                               diagnostics);
+    } else if (node.kind == Kind::grid) {
+        const std::size_t columns =
+            std::max<std::size_t>(1, node.layout.columns);
+        std::vector<float> column_widths(columns, 0.0f);
+        if (width.exact) {
+            const float column_gaps =
+                columns > 1 ? measured.gap *
+                                  static_cast<float>(columns - 1)
+                            : 0.0f;
+            const float cell_width =
+                std::max(0.0f,
+                         (content_max_width - column_gaps) /
+                             static_cast<float>(columns));
+            for (float &column_width : column_widths) {
+                column_width = cell_width;
+            }
+        } else {
+            for (std::size_t index = 0; index < measured.children.size();
+                 ++index) {
+                const std::size_t column = index % columns;
+                column_widths[column] =
+                    std::max(column_widths[column],
+                             measured.children[index].width);
+            }
+        }
+        float required_width = 0.0f;
+        for (std::size_t column = 0; column < columns; ++column) {
+            if (column != 0) {
+                required_width += measured.gap;
+            }
+            required_width += column_widths[column];
+        }
+        if (!width.exact) {
+            measured.width = required_width + pad_x;
+        }
+        check_content_overflow(node, Severity::warning, required_width,
+                               content_max_width,
+                               "grid columns exceed available width",
+                               diagnostics);
+        const std::size_t row_count =
+            measured.children.empty()
+                ? 0
+                : (measured.children.size() + columns - 1) / columns;
+        std::vector<float> row_heights(row_count, 0.0f);
+        for (std::size_t index = 0; index < measured.children.size();
+             ++index) {
+            const std::size_t row = index / columns;
+            row_heights[row] =
+                std::max(row_heights[row],
+                         measured.children[index].height);
+        }
+        float required_height = 0.0f;
+        for (std::size_t row = 0; row < row_count; ++row) {
+            if (row != 0) {
+                required_height += measured.gap;
+            }
+            required_height += row_heights[row];
+        }
+        if (!height.exact) {
+            measured.height = required_height + pad_y;
+        }
+        check_content_overflow(node, Severity::warning, required_height,
+                               content_max_height,
+                               "grid rows exceed available height",
                                diagnostics);
     } else {
         const float required_width = max_child_width(measured);
@@ -1279,6 +1404,50 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
         } else if (node.kind == Kind::overlay) {
             child_box = Box{out.content.x, out.content.y, child.width,
                             child.height};
+        } else if (node.kind == Kind::grid) {
+            const std::size_t columns =
+                std::max<std::size_t>(1, node.layout.columns);
+            const std::size_t column = index % columns;
+            const std::size_t row = index / columns;
+            float cell_x = out.content.x;
+            if (measured.width_exact) {
+                const float column_gaps =
+                    columns > 1 ? measured.gap *
+                                      static_cast<float>(columns - 1)
+                                : 0.0f;
+                const float cell_width =
+                    std::max(0.0f,
+                             (out.content.width - column_gaps) /
+                                 static_cast<float>(columns));
+                cell_x += static_cast<float>(column) *
+                          (cell_width + measured.gap);
+            } else {
+                for (std::size_t current = 0; current < column;
+                     ++current) {
+                    float column_width = 0.0f;
+                    for (std::size_t at = current;
+                         at < measured.children.size();
+                         at += columns) {
+                        column_width =
+                            std::max(column_width,
+                                     measured.children[at].width);
+                    }
+                    cell_x += column_width + measured.gap;
+                }
+            }
+            float cell_y = out.content.y;
+            for (std::size_t current = 0; current < row; ++current) {
+                float row_height = 0.0f;
+                for (std::size_t at = current * columns;
+                     at < std::min(measured.children.size(),
+                                   (current + 1) * columns);
+                     ++at) {
+                    row_height =
+                        std::max(row_height, measured.children[at].height);
+                }
+                cell_y += row_height + measured.gap;
+            }
+            child_box = Box{cell_x, cell_y, child.width, child.height};
         } else {
             child_box = Box{out.content.x, cursor_y, child.width,
                             child.height};

@@ -136,10 +136,10 @@ int main() {
     }
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
-                   listed.kinds.size() == 5 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 17 &&
-                   listed.features.size() == 13 &&
-                   listed.limitations.size() == 7 &&
+                   listed.kinds.size() == 6 && listed.roles.size() == 7 &&
+                   listed.diagnostics.size() == 19 &&
+                   listed.features.size() == 14 &&
+                   listed.limitations.size() == 8 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -502,6 +502,47 @@ int main() {
                    near(overlay_plan->root.children[0].children[0].box.width,
                         200.0f),
                "overlay children share the content origin")) {
+        return 1;
+    }
+
+    Scene grid_scene;
+    grid_scene.root.id = "grid-root";
+    grid_scene.root.kind = Kind::column;
+    grid_scene.root.layout.width = SizeSpec::fixed(Length::px(300.0f));
+    grid_scene.root.layout.height = SizeSpec::hug();
+    Node grid;
+    grid.id = "grid";
+    grid.kind = Kind::grid;
+    grid.layout.width = SizeSpec::fill();
+    grid.layout.height = SizeSpec::hug();
+    grid.layout.gap = Length::px(8.0f);
+    grid.layout.columns = 2;
+    const char *grid_text[] = {"one", "two", "three", "four"};
+    for (int index = 0; index < 4; ++index) {
+        Node cell;
+        cell.id = std::string("cell-") + std::to_string(index);
+        cell.kind = Kind::text;
+        cell.role = Role::body;
+        cell.layout.width = SizeSpec::fill();
+        cell.layout.height = SizeSpec::hug();
+        cell.text = grid_text[index];
+        grid.children.push_back(cell);
+    }
+    grid_scene.root.children.push_back(grid);
+    const auto grid_plan =
+        engine->solve(*theme, grid_scene, Viewport{300.0f, 200.0f});
+    if (!check(grid_plan.has_value() && grid_plan->diagnostics.empty(),
+               "solve grid") ||
+        !check(grid_plan->root.children.size() == 1 &&
+                   grid_plan->root.children[0].children.size() == 4,
+               "grid has four cells") ||
+        !check(near(grid_plan->root.children[0].children[0].box.width,
+                    146.0f) &&
+                   near(grid_plan->root.children[0].children[1].box.x,
+                        154.0f) &&
+                   grid_plan->root.children[0].children[2].box.y >
+                       grid_plan->root.children[0].children[0].box.y,
+               "grid places cells by column and row")) {
         return 1;
     }
 

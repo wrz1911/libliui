@@ -4578,8 +4578,8 @@ cmake --build build --target libliui_xun_test -j 4
 ctest --test-dir build -R '^core\.xun$' --output-on-failure
 ```
 
-- `catalog()` 返回当前 kind（5）、role（7）、size mode（3）、诊断编码
-  （17）、features 和 limitations；
+- `catalog()` 返回当前 kind（6）、role（7）、size mode（3）、诊断编码
+  （19）、features 和 limitations；
 - `inspect(plan, id)` 返回节点副本、revision 与该节点诊断；未知 id 返回空；
 - `validate(plan, min_contrast=4.5f)` 复制布局诊断并追加 sRGB 文本对比度
   检查；透明填充/半透明文字不判断，避免假精确；
@@ -4662,3 +4662,18 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 - `core.xun` 覆盖两个子节点 `box.x/y` 相同且 Fill 宽度 200；
 - 当前不做 per-child 对齐/偏移，catalog limitation 记录
   `no_overlay_alignment`。
+
+
+## 224. 巽为风 grid 容器（B-658，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `Kind::grid` + `Layout::columns`：固定列数、`gap` 行列间距、行主序；
+- 宽度 Fixed/Fill 时等分单元格；宽度 Hug 时按列内子节点最大宽度；
+- 子节点宽度 Fill 可占满单元格；子节点高度 Fill 暂报
+  `fill_not_supported`；
+- `core.xun` 覆盖 2 列 4 个文本子节点：单元格宽度 146、第二列 x=154、
+  第二行 y 大于第一行；catalog 计数更新。

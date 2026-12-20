@@ -30,7 +30,7 @@
   （含文本对比度），B-652 补不可变 `patch`，B-653 补 `Plan` diff；
   B-655 增加可选真实窗口示例 `libliui_xun_card_demo`；JSON 工具仍未实现；
   B-656 增加 `Kind::custom` + `draw_plan` 叶子回调，B-657 增加 `Kind::overlay`；
-  不改变现有
+  B-658 增加 `Kind::grid`（固定列数、宽度等分/Hug 列宽）；不改变现有
   ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`
