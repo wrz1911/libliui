@@ -556,7 +556,8 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
   选择器指定 `workspace_root` 与 `git_backup_path`；“备份”页把三类备份
   归置到一页（左列 Git 备份 + 状态备份，右列 btrfs 快照），提供自动 Git
   备份、Git 历史轮换、立即备份、快照初始化/创建/自动快照/列表删除、状态
-  备份/自动保留及其说明；“主机”页选择执行主机，默认本机；“恢复”页签用于
+  备份/自动保留及其说明；“主机”页为每个执行主机打开独立景窗口（标题栏
+  显示主机名，本机窗口始终走本机）；“恢复”页签用于
   只读比较和用户主动恢复；
 - “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
 - 登录回调写入本地 `deepseek-account.json`（0600）；
@@ -596,8 +597,11 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 `app_settings.backup_source` 初始化为同一路径；启动时会切换进程工作目录到
 工作区。设置面板可以直接切换工作区（同时更新被显式设为同一路径的备份范围）
 和选择 Git 备份目录；自动 Git 备份、btrfs 快照管理与恢复页已接入；“主机”
-页签默认本机，选择远端主机后 shell/`fs_*` 与系统提示词切到该主机并重建
-Agent（保留历史与模型设置），选择同时写入 `app_settings.remote_host_default`。
+页签列出本机与已配置远端主机：本机窗口始终以本机为执行主机，点击其他主机
+会启动一个独立的景进程/窗口（`--unix-host NAME`）连到该主机，窗口标题栏
+显示主机名（`景 · NAME · 实现愿望的窗口`），两边可同时使用。每个执行主机
+有各自的实例锁（本机 `jing.lock`、主机 `jing-host-<name>.lock`），状态目录
+（会话、设置、账号凭据）共享；该窗口已打开时再次点击会在状态栏提示已在运行。
 
 外部 Agent 控制：
 
@@ -1608,8 +1612,10 @@ versions/vN/      更新前的 manifest 和脚本
 不再另起隧道。启动隧道前会先创建 `socket` 的父目录（如
 `$XDG_RUNTIME_DIR/libliui`），并删除上次隧道留下的失效 socket 节点
 （`ssh -L` 不会覆盖已存在的路径）。
-`app_settings.remote_host_default` 是默认主机名：既没有 `--unix-socket` 也
-没有 `--unix-host` 时生效；`--unix-host local` 强制本机。
+`app_settings.remote_host_default` 只影响 `--mode rpc`：RPC 没有
+`--unix-socket`/`--unix-host` 时用它选主机。窗口模式默认始终本机，
+除非命令行给出 `--unix-host NAME`（设置面板“主机”页正是这样启动新窗口的）；
+`--unix-host local` 强制本机。
 
 RPC 模式的主机命令（会话运行中拒绝 `host.select`）：
 
@@ -1624,10 +1630,12 @@ host.select {name}                     # 立即切换（"local" 切回本机）
 `host.select` 重连接目标主机（必要时启动 ssh 隧道）、取远端 environment/身份，
 更新 `exec_host`、系统提示词、`file_provider` 与 `ShellRunner`，并重建 Agent
 （保留历史与模型设置），因此同一会话里后续 shell/fs 工具与操作账本的
-`exec_host_*` 立即跟随新主机。窗口模式在启动时按同一规则解析主机（含默认
-主机与 ssh 隧道），设置面板“主机”页签可随时切换（切换写入
-`remote_host_default`，切换时重建前台 Agent 并保留会话历史/模型设置，
-回合运行中拒绝切换）；`get_state` 返回 `host` 与 `exec_host_kind`。
+`exec_host_*` 立即跟随新主机。窗口模式在启动时按 `--unix-host`（含 ssh
+隧道）解析主机，一个窗口只服务一个主机，不在窗口内切换；设置面板“主机”页
+点击某主机时用 `fork`/`exec` 启动另一个 `libliui_jing --unix-host NAME`
+（双 fork 脱离父进程），新窗口写自己的实例锁并以该主机名作为窗口标题；
+`jing.window` 的 description 带“执行主机 NAME”，`get_state` 返回 `host`
+与 `exec_host_kind`。
 
 `libliui_unix_client` 支持请求超时（`set_timeout_ms`，景对远端请求设 15 秒
 上限，超时返回 `PLATFORM` + `errno=ETIMEDOUT`，C++ 错误文本

@@ -749,9 +749,16 @@
     `contrib/systemd/libliui-unixd.service` 的 ExecStart 是 `/usr/bin/libliui_unixd`。
     设置面板含账号/工作区/主机/备份/恢复页签（原备份/快照/状态合并成“备份”一页两列：
     左列 Git + 状态备份，右列 btrfs 快照；World 节点 id 沿用 `jing.settings.backup.*`、
-    `jing.settings.snapshots.*`、`jing.settings.state.*`）；“主机”页列表 index 0 = 本机，
-    默认本机；选择经 `App::select_host` → main 安装的 `host_switch_` 重建前台 Agent
-    并写 `remote_host_default`。备份/工作区目录使用 kdialog（或 zenity）原生目录选择器；
+    `jing.settings.snapshots.*`、`jing.settings.state.*`）。**“主机”页多窗口模型
+    （2026-12-20 用户纠偏）**：本机窗口始终走本机，点击其他主机用
+    `App::open_host_window` → `spawn_host_window`（双 fork + `--unix-host NAME`）
+    打开独立景窗口，标题 `景 · NAME · 实现愿望的窗口`；每主机一个实例锁
+    `instance_lock_path`（本机 `jing.lock`，主机 `jing-host-<sanitized>.lock`，
+    `host_window_running` 用 flock 探测已在运行），状态目录共享；不再有
+    `select_host`/`host_switch_`/`WindowHostRuntime`，窗口模式无 `--unix-host`
+    时忽略 `remote_host_default`（只影响 `--mode rpc`）。`jing.window`
+    description 带“执行主机 NAME”，`jing.host_windows` 测试覆盖。
+    备份/工作区目录使用 kdialog（或 zenity）原生目录选择器；
     工作区切换会 chdir、更新 Agent 的 workspace_root，并在 backup_source
     仍指向旧工作区时同步更新；Git 备份目录存 `app_settings.git_backup_path`，
     自动 Git 备份开关存 `git_backup_enabled`。备份页签可手动/每轮结束自动
@@ -1186,9 +1193,9 @@
     "ssh":"note","remote_socket":"/run/user/1000/libliui/unix.sock"}`。
     `SshTunnel::ensure` 会先 `create_directories` 转发 socket 的父目录，
     再 fork `ssh -N -o ExitOnForwardFailure=yes -o BatchMode=yes -L ...`。
-    本机 `app_settings.remote_host_default` 已固定为 `note`（重启后景默认经
-    ssh 隧道连 note 的 unixd）；切回本机用设置面板“主机”页 / `--unix-host local` /
-    RPC `host.select`。
+    本机 `app_settings.remote_host_default` 已清除（窗口默认本机；该键只影响
+    RPC）；在景设置“主机”页点 note 会打开一个“执行主机 note”的独立窗口
+    （标题 `景 · note · 实现愿望的窗口`），本地窗口保持本机。
     2026-12-20 在 note 上完成的验证（两包 `pacman -U`，note 上补装了
     `tesseract`（libliui 依赖）与 `gcc/pkgconf/cmake/ninja`（第三方编译验证））：
     ① 第三方独立运行：`pkg-config --cflags --libs libliui_core` + gcc 与
@@ -1197,7 +1204,7 @@
     （Intel ADL GT2，Vulkan）下出图。
     ② 远程链接：`systemctl --user enable --now libliui-unixd`（socket
     `/run/user/1000/libliui/unix.sock`）后，本机
-    `libliui_jing --mode rpc --unix-host note`（以及窗口模式默认 note）经
+    `libliui_jing --mode rpc --unix-host note`（以及窗口模式 `--unix-host note`）经
     `ssh -N -L` 隧道连上，`get_state` 报 `exec_host_kind=remote`/`host=note`；
     假模型触发一次 shell 后操作账本为 `shell remote note`，命令在 note 上执行
     （`/etc/hostname` = note）。SshTunnel 现会在启动前 `unlink` 失效

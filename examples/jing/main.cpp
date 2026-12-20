@@ -1540,11 +1540,101 @@ struct InstanceLock {
     }
 };
 
+std::string sanitize_host_tag(std::string_view name) {
+    std::string tag;
+    for (const char c : name) {
+        const bool safe = (c >= 'a' && c <= 'z') ||
+                          (c >= 'A' && c <= 'Z') ||
+                          (c >= '0' && c <= '9') || c == '-' ||
+                          c == '_' || c == '.';
+        tag += safe ? c : '_';
+    }
+    if (tag.empty()) {
+        tag = "host";
+    }
+    return tag;
+}
+
+// Each execution host is its own Jing process with its own instance lock:
+// the local window uses jing.lock, a host window uses
+// jing-host-<name>.lock. The state directory (sessions, settings) stays
+// shared so both windows see the same conversations and credentials.
+std::string instance_lock_path(const std::string &state_root,
+                               std::string_view host) {
+    if (host.empty()) {
+        return state_root + "/jing.lock";
+    }
+    return state_root + "/jing-host-" +
+           sanitize_host_tag(host) + ".lock";
+}
+
+// True when another Jing process already holds the lock for this host.
+bool host_window_running(const std::string &state_root,
+                         std::string_view host) {
+    const std::string path = instance_lock_path(state_root, host);
+    const int fd = ::open(path.c_str(),
+                          O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) {
+        return false;
+    }
+    const bool locked = ::flock(fd, LOCK_EX | LOCK_NB) != 0 &&
+                        (errno == EWOULDBLOCK || errno == EAGAIN);
+    if (!locked) {
+        (void)::flock(fd, LOCK_UN);
+    }
+    (void)::close(fd);
+    return locked;
+}
+
+// Launches a detached copy of this executable bound to another execution
+// host: `--unix-host NAME` for a configured host, `--unix-host local` for
+// the local window. Double-fork so the parent reaps the intermediate child
+// immediately and the window is re-parented to init.
+bool spawn_host_window(const std::string &host, std::string &error) {
+    std::string exe = "/proc/self/exe";
+    {
+        std::error_code link_error;
+        const auto target =
+            std::filesystem::read_symlink("/proc/self/exe", link_error);
+        if (!link_error && !target.empty()) {
+            exe = target.string();
+        }
+    }
+    const pid_t first = ::fork();
+    if (first < 0) {
+        error = std::string("fork 失败：") + std::strerror(errno);
+        return false;
+    }
+    if (first == 0) {
+        (void)::setsid();
+        const pid_t second = ::fork();
+        if (second < 0) {
+            ::_exit(127);
+        }
+        if (second > 0) {
+            ::_exit(0);
+        }
+        const std::string host_arg = host.empty() ? "local" : host;
+        ::execl(exe.c_str(), "libliui_jing", "--unix-host",
+                host_arg.c_str(), static_cast<char *>(nullptr));
+        ::_exit(127);
+    }
+    int child_status = 0;
+    while (::waitpid(first, &child_status, 0) < 0 &&
+           errno == EINTR) {
+    }
+    if (!WIFEXITED(child_status) || WEXITSTATUS(child_status) != 0) {
+        error = "子进程未能启动";
+        return false;
+    }
+    return true;
+}
+
 bool acquire_instance_lock(const std::string &state_root,
-                           InstanceLock &lock) {
+                           std::string_view host, InstanceLock &lock) {
     std::error_code error;
     std::filesystem::create_directories(state_root, error);
-    const std::string path = state_root + "/jing.lock";
+    const std::string path = instance_lock_path(state_root, host);
     const int fd = ::open(path.c_str(),
                           O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (fd < 0) {
@@ -1556,9 +1646,17 @@ bool acquire_instance_lock(const std::string &state_root,
         const int error_code = errno;
         (void)::close(fd);
         if (error_code == EWOULDBLOCK || error_code == EAGAIN) {
-            std::fprintf(stderr,
-                         "景已在运行：状态目录 %s 已被另一个景实例锁定\n",
-                         state_root.c_str());
+            if (host.empty()) {
+                std::fprintf(
+                    stderr,
+                    "景已在运行：状态目录 %s 已被另一个景实例锁定\n",
+                    state_root.c_str());
+            } else {
+                std::fprintf(stderr,
+                             "景（主机 %.*s）已在运行\n",
+                             static_cast<int>(host.size()),
+                             host.data());
+            }
         } else {
             std::fprintf(stderr, "cannot lock %s: %s\n", path.c_str(),
                          std::strerror(error_code));
@@ -3567,56 +3665,45 @@ public:
             session_store->app_setting("remote_hosts").value_or(""));
     }
 
-    // Switches the foreground Agent to another execution host. The
-    // callback installed by main() swaps the file provider, shell runner
-    // and system prompt; afterwards the Agent is rebuilt from the factory
-    // so the new host takes effect for the next turn.
-    bool select_host(std::string name) {
+    // Opens another Jing window bound to `name` ("" = local machine).
+    // Each host runs as its own process with its own instance lock, so the
+    // local window keeps the local channel while a remote window serves
+    // the selected host; its title bar shows the host name.
+    bool open_host_window(const std::string &name) {
         if (name == active_host_name_) {
+            status = name.empty() ? std::string("当前窗口已连接本机")
+                                  : "当前窗口已连接主机 " + name;
+            request_frame();
             return true;
         }
-        if (busy_) {
-            status = "当前回合运行中，不能切换主机";
-            request_frame();
-            return false;
-        }
-        if (agent) {
-            for (const auto &job : agent->shell_job_snapshot()) {
-                if (!job.finished) {
-                    status =
-                        "仍有运行中的 shell 作业，结束后再切换主机";
-                    request_frame();
-                    return false;
-                }
+        if (!name.empty()) {
+            const auto hosts = configured_hosts();
+            const bool known = std::any_of(
+                hosts.begin(), hosts.end(),
+                [&](const RemoteHostConfig &host) {
+                    return host.name == name;
+                });
+            if (!known) {
+                status = "未知主机：" + name;
+                request_frame();
+                return false;
             }
         }
-        if (!host_switch_) {
-            status = "主机切换不可用";
+        if (host_window_running(session_root(), name)) {
+            status = name.empty()
+                         ? std::string("本机窗口已在运行")
+                         : "主机 " + name + " 的窗口已在运行";
             request_frame();
-            return false;
-        }
-        if (worker_.joinable()) {
-            worker_.join();
+            return true;
         }
         std::string error;
-        if (!host_switch_(name, error)) {
-            status = "切换主机失败：" + error;
+        if (!spawn_host_window(name, error)) {
+            status = "打开窗口失败：" + error;
             request_frame();
             return false;
         }
-        active_host_name_ = name;
-        if (!create_foreground_agent()) {
-            status = "切换主机后重建 Agent 失败";
-            request_frame();
-            return false;
-        }
-        if (session_store) {
-            (void)agent->set_history(session_store->agent_history());
-        }
-        apply_session_settings();
-        status = name.empty() ? std::string("已切换到本机")
-                              : "已切换到主机 " + name;
-        world_dirty_ = true;
+        status = name.empty() ? std::string("已打开本机窗口")
+                              : "已打开主机 " + name + " 的窗口";
         request_frame();
         return true;
     }
@@ -9314,10 +9401,6 @@ public:
                         selected ? libliui::ui::ButtonKind::primary
                                  : libliui::ui::ButtonKind::secondary;
                     row.height = 36.0f;
-                    if (busy_) {
-                        row.state =
-                            libliui::ui::ButtonState::disabled;
-                    }
                     (void)libliui::ui::draw_button(
                         canvas,
                         host_row_rect(static_cast<int>(index)),
@@ -9325,11 +9408,11 @@ public:
                 }
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 384.0f,
-                    "主机决定 shell 与 fs_* 工具在哪台机器执行；本机是默认值。",
+                    "本机窗口始终走本机；点击其他主机在独立景窗口中打开该通道，窗口标题显示主机名。",
                     TextRole::caption, ThemeColor::text_dim);
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 406.0f,
-                    "切换会重建 Agent（保留对话与模型设置）；带 ssh 的主机在 socket 不可达时自动建立隧道。",
+                    "每个主机各自一个景窗口与实例锁，可同时运行；带 ssh 的主机自动建立隧道。",
                     TextRole::caption, ThemeColor::text_dim);
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 428.0f,
@@ -10362,8 +10445,7 @@ public:
                             }
                         }
                     } else if (!switched_tab &&
-                               settings_tab_ == SettingsTab::hosts &&
-                               !busy_) {
+                               settings_tab_ == SettingsTab::hosts) {
                         const auto hosts = configured_hosts();
                         const std::size_t visible =
                             std::min<std::size_t>(hosts.size() + 1, 5);
@@ -10375,7 +10457,7 @@ public:
                                     event.x, event.y)) {
                                 continue;
                             }
-                            (void)select_host(
+                            (void)open_host_window(
                                 index == 0
                                     ? std::string{}
                                     : hosts[index - 1].name);
@@ -12196,14 +12278,10 @@ public:
     // Installed by main(): builds a fresh Agent bound to a SessionTag
     // (session id + foreground flag). Used for the visible session and for
     // agents that keep running in the background after a session switch.
-    // Installs the host-switch callback used by the settings "主机" tab
-    // and records which host is active ("" = local).
-    void configure_host_switch(
-        std::string active_host,
-        std::function<bool(const std::string &, std::string &)>
-            callback) {
+    // Records which execution host this window serves ("" = local);
+    // shown in the settings "主机" tab and used by open_host_window.
+    void configure_host(std::string active_host) {
         active_host_name_ = std::move(active_host);
-        host_switch_ = std::move(callback);
     }
 
     void configure_agent_factory(
@@ -14385,17 +14463,14 @@ private:
         if (const auto index = parse_index_suffix(
                 node, "jing.settings.hosts.item.");
             index.has_value()) {
-            if (busy_) {
-                return false;
-            }
             const auto hosts = configured_hosts();
             if (*index == 0) {
-                return select_host(std::string{});
+                return open_host_window(std::string{});
             }
             if (*index - 1 >= hosts.size()) {
                 return false;
             }
-            return select_host(hosts[*index - 1].name);
+            return open_host_window(hosts[*index - 1].name);
         }
         return false;
     }
@@ -14426,7 +14501,11 @@ private:
         window_node.id = "jing.window";
         window_node.role = "window";
         window_node.name = "景";
-        window_node.description = "实现愿望的窗口";
+        window_description_ =
+            active_host_name_.empty()
+                ? std::string("实现愿望的窗口")
+                : "实现愿望的窗口 · 执行主机 " + active_host_name_;
+        window_node.description = window_description_.c_str();
         window_node.value =
             window_minimized_.load() ? "托盘" : "显示";
         window_node.bounds[0] = 0.0;
@@ -15596,12 +15675,12 @@ private:
                         id,
                         host_row_rect(static_cast<int>(index)),
                         "button", label,
-                        selected ? "当前执行主机" : "切换到此主机",
+                        selected ? "当前窗口的主机" : "在新窗口打开该主机",
                         value,
                         LIBLIUI_AGENCY_NODE_FOCUSABLE |
                             (selected ? LIBLIUI_AGENCY_NODE_SELECTED
                                       : 0u),
-                        busy_, invoke_actions, 1);
+                        false, invoke_actions, 1);
                 }
                 add_settings_label(
                     "jing.settings.hosts.hint",
@@ -16933,8 +17012,7 @@ private:
     // "" means the local machine; otherwise the name of a host entry in
     // app_settings.remote_hosts that shell / fs_* run against.
     std::string active_host_name_;
-    std::function<bool(const std::string &name, std::string &error)>
-        host_switch_;
+    std::string window_description_;
     std::vector<Entry> live_conversation_entries_;
     std::string live_assistant_;
     std::uint64_t live_entries_generation_ = 0;
@@ -18422,18 +18500,6 @@ int run_rpc_mode(jing::AgentSettings settings,
 
 } // namespace
 
-// Mutable execution-host state shared between the settings "主机" tab
-// and the Agent factory: switching hosts swaps the file provider, shell
-// runner and system prompt, then rebuilds the foreground Agent.
-struct WindowHostRuntime {
-    std::mutex mutex;
-    jing::ExecHostInfo exec_host;
-    std::shared_ptr<jing::FileProvider> file_provider;
-    std::optional<std::filesystem::path> file_workspace_root;
-    std::string system_prompt;
-    jing::ShellRunner shell_runner;
-};
-
 int main(int argc, char **argv) {
     std::signal(SIGPIPE, SIG_IGN);
     unsigned quit_after_ms = 0;
@@ -18551,16 +18617,15 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    InstanceLock instance_lock;
-    if (!acquire_instance_lock(session_root(), instance_lock)) {
-        return 3;
-    }
-
-    // Remote host selection: --unix-socket PATH is an ad-hoc host,
+    // Remote host selection: --unix-socket PATH is an ad-hoc host and
     // --unix-host NAME picks a configured host from
-    // app_settings.remote_hosts ("local" forces local), and otherwise the
-    // stored default (remote_host_default) applies. A host entry with an
-    // ssh target spawns an `ssh -N -L` tunnel when its socket is not up.
+    // app_settings.remote_hosts ("local" forces local). The window mode
+    // always serves the local machine unless a host is named on the
+    // command line: selecting a host in the settings "主机" tab opens a
+    // separate Jing window (`--unix-host NAME`) so the local window keeps
+    // the local channel. remote_host_default only applies to --mode rpc.
+    // A host entry with an ssh target spawns an `ssh -N -L` tunnel when
+    // its socket is not up.
     std::vector<RemoteHostConfig> remote_hosts;
     std::string active_host_name;
     std::optional<SshTunnel> ssh_tunnel;
@@ -18578,7 +18643,7 @@ int main(int argc, char **argv) {
             remote_hosts = parse_remote_hosts(
                 probe->app_setting("remote_hosts").value_or(""));
             std::string wanted = unix_host;
-            if (wanted.empty()) {
+            if (wanted.empty() && mode == "rpc") {
                 wanted = probe->app_setting("remote_host_default")
                              .value_or("");
             }
@@ -18606,6 +18671,14 @@ int main(int argc, char **argv) {
                 }
             }
         }
+    }
+
+    // One instance lock per execution host: a local window and a note
+    // window can run side by side against the same state directory.
+    InstanceLock instance_lock;
+    if (!acquire_instance_lock(session_root(), active_host_name,
+                               instance_lock)) {
+        return 3;
     }
 
     std::optional<libliui::native::ServiceClient> unix_client;
@@ -19140,123 +19213,13 @@ int main(int argc, char **argv) {
         shell_runner = make_remote_shell_runner(unix_socket);
     }
 
-    auto host_runtime = std::make_shared<WindowHostRuntime>();
-    host_runtime->exec_host = settings.exec_host;
-    host_runtime->file_provider = settings.file_provider;
-    host_runtime->file_workspace_root = settings.file_workspace_root;
-    host_runtime->system_prompt = settings.system_prompt;
-    host_runtime->shell_runner = shell_runner;
-
-    // Settings "主机" tab: switch shell / fs_* to another configured host
-    // (empty name = local). Keeps an ssh tunnel alive for the lifetime of
-    // the window so a switched host stays reachable.
-    std::optional<SshTunnel> window_tunnel;
-    app.configure_host_switch(
-        active_host_name,
-        [&app, settings, host_runtime, &window_tunnel](
-            const std::string &name, std::string &error) -> bool {
-        jing::ExecHostInfo host_info;
-        std::string host_environment;
-        std::shared_ptr<jing::FileProvider> file_provider;
-        std::optional<std::filesystem::path> file_workspace_root;
-        jing::ShellRunner runner;
-        if (name.empty()) {
-            host_environment = environment_text();
-            host_info.kind = "local";
-            host_info.id = jing::local_machine_id();
-            host_info.hostname = jing::local_hostname();
-            host_info.boot_id = jing::local_boot_id();
-        } else {
-            const auto hosts = app.session_store
-                                   ? parse_remote_hosts(
-                                         app.session_store
-                                             ->app_setting(
-                                                 "remote_hosts")
-                                             .value_or(""))
-                                   : std::vector<RemoteHostConfig>{};
-            const auto found = std::find_if(
-                hosts.begin(), hosts.end(),
-                [&](const RemoteHostConfig &host) {
-                    return host.name == name;
-                });
-            if (found == hosts.end()) {
-                error = "未知 host: " + name;
-                return false;
-            }
-            if (!window_tunnel) {
-                window_tunnel.emplace();
-            }
-            const std::string tunnel_error =
-                window_tunnel->ensure(*found);
-            if (!tunnel_error.empty()) {
-                error = tunnel_error;
-                return false;
-            }
-            auto connected =
-                libliui::native::ServiceClient::connect(found->socket);
-            if (!connected) {
-                error = "连接 " + found->name + " 失败：" +
-                        std::string(connected.error().message);
-                return false;
-            }
-            (void)connected->set_timeout_ms(15000);
-            auto remote_environment = connected->environment();
-            if (!remote_environment) {
-                error = "host environment 失败：" +
-                        std::string(
-                            remote_environment.error().message);
-                return false;
-            }
-            host_environment = std::move(*remote_environment);
-            std::optional<libliui::native::ServiceClient> client(
-                std::move(*connected));
-            host_info = resolve_exec_host(client);
-            file_provider =
-                std::make_shared<jing::RemoteFileProvider>(
-                    found->socket);
-            file_workspace_root =
-                std::filesystem::path(environment_cwd(host_environment));
-            runner = make_remote_shell_runner(found->socket);
-        }
-        jing::AgentSettings draft = settings;
-        draft.system_prompt = build_system_prompt(host_environment);
-        draft.file_provider = file_provider;
-        draft.file_workspace_root = file_workspace_root;
-        if (app.session_store) {
-            append_workspace_guidance(draft, *app.session_store);
-        }
-        {
-            std::lock_guard lock(host_runtime->mutex);
-            host_runtime->exec_host = host_info;
-            host_runtime->file_provider = file_provider;
-            host_runtime->file_workspace_root = file_workspace_root;
-            host_runtime->system_prompt = draft.system_prompt;
-            host_runtime->shell_runner = runner;
-        }
-        if (app.session_store) {
-            (void)app.session_store->set_app_setting(
-                "remote_host_default", name);
-        }
-        return true;
-        });
-
+    app.configure_host(active_host_name);
     app.configure_agent_factory(
-        [settings, &app, account = app.account, host_runtime](
+        [settings, &app, account = app.account, shell_runner](
             std::shared_ptr<SessionTag> tag)
         -> std::unique_ptr<jing::Agent> {
-        jing::AgentSettings host_settings = settings;
-        jing::ShellRunner host_shell;
-        {
-            std::lock_guard lock(host_runtime->mutex);
-            host_settings.exec_host = host_runtime->exec_host;
-            host_settings.file_provider = host_runtime->file_provider;
-            host_settings.file_workspace_root =
-                host_runtime->file_workspace_root;
-            host_settings.system_prompt = host_runtime->system_prompt;
-            host_shell = host_runtime->shell_runner;
-        }
         return std::make_unique<jing::Agent>(
-            host_settings,
+            settings,
             [settings, &app, account, tag](
                 const nlohmann::json &request)
                 -> std::expected<nlohmann::json, std::string> {
@@ -19301,7 +19264,7 @@ int main(int argc, char **argv) {
             [&app, tag](jing::AgentEvent event) {
                 app.enqueue_agent_for(tag->id, std::move(event));
             },
-            host_shell,
+            shell_runner,
             [&app, tag](const jing::UserQuestion &question)
                 -> std::optional<jing::UserQuestionAnswer> {
                 if (!tag->foreground.load()) {
@@ -19372,12 +19335,16 @@ int main(int argc, char **argv) {
                 app.notify_window_state(state);
             },
     };
+    const std::string window_title =
+        active_host_name.empty()
+            ? std::string("景 · 实现愿望的窗口")
+            : "景 · " + active_host_name + " · 实现愿望的窗口";
     auto created = libliui::core::Window::create(
         *application,
         libliui::core::Window::Options{
             .width = static_cast<std::uint32_t>(window_width),
             .height = static_cast<std::uint32_t>(window_height),
-            .title = "景 · 实现愿望的窗口",
+            .title = window_title,
         },
         std::move(callbacks));
     if (!created) {

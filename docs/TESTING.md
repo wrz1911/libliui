@@ -2342,7 +2342,10 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   文件复选、恢复选中/全部、返回、导出离线包）；
 - `jing.agency` 现在实际切换工作区/主机/备份/恢复页签并断言控件节点存在
   （本机模式断言“本机”行默认选中）；还通过 World invoke 切换“自动 Git
-  备份”再恢复，验证 World action 链路；
+  备份”再恢复，验证 World action 链路；`jing.host_windows` 验证主机窗口：
+  直接 `--unix-host box` 的窗口 World description/选中行、在本地窗口点
+  `jing.settings.hosts.item.1` 启动 `--unix-host box` 新进程并持有独立锁
+  `jing-host-box.lock`、本机窗口仍是本机、再次点击提示已在运行；
 - 审批弹窗新增 `jing.approval.allow` / `jing.approval.deny` 按钮节点
   （role=button、actions=invoke）；`jing.agency` 通过 `jing.approval.allow`
   的 World invoke 允许命令，保留 `jing.approval` dialog 的 allow/deny

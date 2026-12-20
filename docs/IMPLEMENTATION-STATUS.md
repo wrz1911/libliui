@@ -1108,10 +1108,15 @@
   自动 Git 备份、历史轮换、立即备份（外部裸仓、标准 git、无变化不提交，
   `backups` 记录引用），初始化工作区子卷、创建/自动快照、列表与确认删除
   （root helper + pkexec/Polkit/PAM 认证），以及状态备份与自动保留；
-  “主机”页用 World 节点 `jing.settings.hosts.item.<index>` 在全宽列表中
-  选择执行主机（index 0 = 本机，默认选中本机），切换经 `App::select_host`
-  重建前台 Agent（保留历史/模型设置），并把选择写入
-  `remote_host_default`；恢复页签支持只读差异比较、单文件/
+  “主机”页用 World 节点 `jing.settings.hosts.item.<index>` 列出本机与
+  远端主机（index 0 = 本机，当前窗口的主机带 selected）；窗口模式下点击
+  某主机不再改当前窗口，而是 `spawn_host_window` 启动独立
+  `libliui_jing --unix-host NAME` 进程（与本地窗口同时运行）：每个执行主机
+  一个实例锁（`jing.lock` / `jing-host-<name>.lock`），标题栏
+  `景 · NAME · 实现愿望的窗口`，`jing.window` description 带“执行主机 NAME”，
+  窗口模式无 `--unix-host` 时始终本机（`remote_host_default` 只影响 RPC）。
+  `jing.host_windows` 验证直接宿主窗口的 World、点击后新进程/独立锁、本机
+  窗口保持本机与再次点击“已在运行”；恢复页签支持只读差异比较、单文件/
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出
   （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。用户已确认重新安装
   helper 并实测真实 Polkit 启动，也观察到 btrfs 手动快照记录；真实
