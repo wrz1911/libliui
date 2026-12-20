@@ -208,6 +208,12 @@ int main() {
                    catalog_response.find("\"patch_ops\"") !=
                        std::string::npos &&
                    catalog_response.find("\"set_roles\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"required\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"types\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"min_contrast\":\"number\"") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
         return 1;

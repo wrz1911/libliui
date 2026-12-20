@@ -746,7 +746,7 @@ xun.catalog
   `run_tool` 提供 catalog/solve/inspect/validate/patch/diff/measure/hit/
   caret/selection 命令；B-682 起 `xun.catalog` 自描述 tools/fields，且
   每个工具只接受自己的参数；B-683 起 diagnostics 携带 repair suggestions，
-  catalog 另列 patch_ops；
+  catalog 另列 patch_ops；B-684 起 tools 同时给出 required/optional/types；
 - `draw_plan(canvas, plan)` 薄适配器：只调用公开 Canvas 的矩形填充、描边和
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
 - `Style::radius` 走现有圆角 fill/stroke；`Layout::clip` 在内容区通过公开

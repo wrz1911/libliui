@@ -5047,3 +5047,16 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - `xun.validate` 的高对比度阈值会触发 `contrast_low` 及 suggestions；
 - `xun.catalog` 输出 14 个 `patch_ops`；
 - catalog feature 34；无新增 limitation。
+
+
+## 250. 巽为风工具 schema（B-684，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- catalog tools 每个条目保留 fields 并集，增加 required/optional/types；
+- 10 个工具的必填/可选字段与 JSON 类型均有静态描述；
+- `core.xun_json` 覆盖 required/types 与 min_contrast:number 输出；
+- catalog feature 35；无新增 limitation。

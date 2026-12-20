@@ -1777,57 +1777,88 @@ inline Value validation_value(const Validation &validation) {
 }
 
 inline Value tool_catalog_value() {
-    auto fields = [](std::initializer_list<std::string_view> names) {
+    auto list = [](std::initializer_list<std::string_view> names) {
         Array array;
         for (std::string_view name : names) {
             array.push_back(Value(name));
         }
         return Value(std::move(array));
     };
+    auto type_map = [](std::initializer_list<
+                       std::pair<std::string_view, std::string_view>>
+                           entries) {
+        Object object;
+        for (const auto &[field, type] : entries) {
+            object.emplace(std::string(field), Value(type));
+        }
+        return Value(std::move(object));
+    };
     Array tools;
-    tools.push_back(make_object(
-        {{"tool", Value("xun.catalog")},
-         {"summary", Value("catalog, token names/values, features and tools")},
-         {"fields", fields({"tool"})}}));
-    tools.push_back(make_object(
-        {{"tool", Value("xun.solve")},
-         {"summary", Value("solve a Scene into a Plan")},
-         {"fields", fields({"tool", "scene", "viewport"})}}));
-    tools.push_back(make_object(
-        {{"tool", Value("xun.inspect")},
-         {"summary", Value("inspect one solved node by stable id")},
-         {"fields", fields({"tool", "scene", "viewport", "id"})}}));
-    tools.push_back(make_object(
-        {{"tool", Value("xun.validate")},
-         {"summary", Value("validate layout diagnostics and text contrast")},
-         {"fields", fields({"tool", "scene", "viewport", "min_contrast"})}}));
-    tools.push_back(make_object(
-        {{"tool", Value("xun.patch")},
-         {"summary", Value("apply atomic patch ops to a Scene")},
-         {"fields", fields({"tool", "scene", "expected_revision", "ops"})}}));
-    tools.push_back(make_object(
-        {{"tool", Value("xun.diff")},
-         {"summary", Value("solve before/after and diff the Plans")},
-         {"fields", fields({"tool", "before", "after", "viewport"})}}));
-    tools.push_back(make_object(
-        {{"tool", Value("xun.measure")},
-         {"summary", Value("measure one Node")},
-         {"fields", fields({"tool", "node", "viewport"})}}));
-    tools.push_back(make_object(
-        {{"tool", Value("xun.hit")},
-         {"summary", Value("hit-test a point against a solved Scene")},
-         {"fields", fields({"tool", "scene", "viewport", "x", "y"})}}));
-    tools.push_back(make_object(
-        {{"tool", Value("xun.caret")},
-         {"summary", Value("text caret geometry by byte offset")},
-         {"fields",
-          fields({"tool", "scene", "viewport", "id", "byte_offset",
-                  "affinity"})}}));
-    tools.push_back(make_object(
-        {{"tool", Value("xun.selection")},
-         {"summary", Value("text selection rectangles by byte range")},
-         {"fields", fields({"tool", "scene", "viewport", "id",
-                            "start_byte", "end_byte"})}}));
+    auto push = [&](std::string_view name, std::string_view summary,
+                    std::initializer_list<std::string_view> required,
+                    std::initializer_list<std::string_view> optional,
+                    std::initializer_list<
+                        std::pair<std::string_view, std::string_view>>
+                        types) {
+        Array fields;
+        for (std::string_view field : required) {
+            fields.push_back(Value(field));
+        }
+        for (std::string_view field : optional) {
+            fields.push_back(Value(field));
+        }
+        Object object;
+        object.emplace("tool", Value(name));
+        object.emplace("summary", Value(summary));
+        object.emplace("fields", Value(std::move(fields)));
+        object.emplace("required", list(required));
+        object.emplace("optional", list(optional));
+        object.emplace("types", type_map(types));
+        tools.push_back(Value(std::move(object)));
+    };
+    push("xun.catalog",
+         "catalog, token names/values, features and tools",
+         {"tool"}, {}, {{"tool", "string"}});
+    push("xun.solve", "solve a Scene into a Plan",
+         {"tool", "scene", "viewport"}, {},
+         {{"tool", "string"}, {"scene", "object"},
+          {"viewport", "object"}});
+    push("xun.inspect", "inspect one solved node by stable id",
+         {"tool", "scene", "viewport", "id"}, {},
+         {{"tool", "string"}, {"scene", "object"},
+          {"viewport", "object"}, {"id", "string"}});
+    push("xun.validate", "validate layout diagnostics and text contrast",
+         {"tool", "scene", "viewport"}, {"min_contrast"},
+         {{"tool", "string"}, {"scene", "object"},
+          {"viewport", "object"}, {"min_contrast", "number"}});
+    push("xun.patch", "apply atomic patch ops to a Scene",
+         {"tool", "scene", "ops"}, {"expected_revision"},
+         {{"tool", "string"}, {"scene", "object"},
+          {"expected_revision", "integer"}, {"ops", "array"}});
+    push("xun.diff", "solve before/after and diff the Plans",
+         {"tool", "before", "after", "viewport"}, {},
+         {{"tool", "string"}, {"before", "object"}, {"after", "object"},
+          {"viewport", "object"}});
+    push("xun.measure", "measure one Node",
+         {"tool", "node", "viewport"}, {},
+         {{"tool", "string"}, {"node", "object"},
+          {"viewport", "object"}});
+    push("xun.hit", "hit-test a point against a solved Scene",
+         {"tool", "scene", "viewport", "x", "y"}, {},
+         {{"tool", "string"}, {"scene", "object"},
+          {"viewport", "object"}, {"x", "number"}, {"y", "number"}});
+    push("xun.caret", "text caret geometry by byte offset",
+         {"tool", "scene", "viewport", "id", "byte_offset"},
+         {"affinity"},
+         {{"tool", "string"}, {"scene", "object"},
+          {"viewport", "object"}, {"id", "string"},
+          {"byte_offset", "integer"}, {"affinity", "string"}});
+    push("xun.selection", "text selection rectangles by byte range",
+         {"tool", "scene", "viewport", "id", "start_byte", "end_byte"},
+         {},
+         {{"tool", "string"}, {"scene", "object"},
+          {"viewport", "object"}, {"id", "string"},
+          {"start_byte", "integer"}, {"end_byte", "integer"}});
     return Value(std::move(tools));
 }
 
