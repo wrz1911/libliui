@@ -93,6 +93,20 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 如果需要图标、自定义高度、complete parts 或自己的绘制逻辑，下降到 Canvas
 原语和描述符；不要把 recipe 变成强制控件树。
 
+### 4.1 巽为风 Style 引擎（prototype，可选）
+
+巽为风是纯 LLM 的 headless 样式/布局求解器；不强制任何作品使用。
+
+| 用户可能说 | 规范入口 | 关键语义 |
+|---|---|---|
+| 按角色/约束排一个界面 | `xun::Scene`、`xun::Engine::solve(theme, scene, viewport)` | 值树 → `Plan`；无 Window/GPU/World/LAP 依赖 |
+| 查布局、文本行盒和诊断 | `xun::Plan`、`SolvedNode`、`TextBlock::lines`、`find_node` | 稳定 id；行盒/基线来自同一份布局 |
+| 把求解结果画出来 | `xun::draw_plan(canvas, plan)` | 只调用公开 Canvas 原语，不另建渲染路径 |
+| 分配剩余空间 | `xun::SizeSpec::fill(weight)` | `row` 宽度 / `column` 高度；父轴必须有界 |
+
+当前是 Phase 1 prototype：未实现 role/state 注册、catalog/inspect/validate
+工具、裁剪策略和 grid/overlay/scroll/image/custom 节点。
+
 ## 5. 单位、空间与生命周期
 
 - **Canvas 逻辑坐标**：`Canvas` 绘制调用使用的窗口内容坐标；窗口捕获的

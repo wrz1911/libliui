@@ -4553,3 +4553,19 @@ ctest --test-dir build -R '^(core\.cpp_application|core\.xun|core\.abi_)' --outp
   `line_count` 一致；
 - `core.abi_symbols`、`core.abi_headers`、`core.abi_inventory` 与
   `core.llm_api_index` 需随 2 个新增 C 符号（719→721）更新。
+
+
+## 217. 巽为风绘制适配器（B-650，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_draw_test libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun(_draw)?$' --output-on-failure
+```
+
+- `draw_plan(canvas, plan)` 只调用公开 Canvas：`fill_rect`、`stroke_rect`、
+  `draw_text_runs`；按节点顺序画 fill/border/text/children；
+- `SolvedNode::text_content` 保存原始文本，`TextBlock::wrap_width` 保存折行
+  宽度，保证重绘时使用同一布局输入；
+- `core.xun_draw` 使用内部 Painter/Canvas 验证适配器成功并产生 Canvas prims；
+  `draw_plan(nullptr, plan)` 返回错误；
+- 当前不做裁剪、圆角、文本 ellipsis 或 layer 合成；这些属于后续策略。

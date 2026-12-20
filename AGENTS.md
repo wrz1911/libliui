@@ -327,6 +327,11 @@
   断言行盒与测得的行数一致，`core.cpp_application` 校验 Canvas/context 行盒和
   硬/软换行边界。新增 2 个 core C 符号（719→721），ABI 符号/头快照与
   LLM-API-INDEX 同步；不改变 World/LAP。
+- 巽为风绘制适配器（B-650）：新增 `xun::draw_plan(canvas, plan)`，只调用
+  公开 Canvas 的 fill_rect/stroke_rect/draw_text_runs，不新建渲染路径；
+  `SolvedNode::text_content` 与 `TextBlock::wrap_width` 保存重绘文本所需的
+  原文和折行宽度。`core.xun_draw` 用内部 Painter/Canvas 验证适配器返回成功
+  且产生 Canvas prims；不改变 C ABI/World/LAP。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

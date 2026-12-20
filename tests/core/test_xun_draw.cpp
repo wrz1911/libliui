@@ -1,0 +1,98 @@
+#include <cstdio>
+
+#include "internal.hpp"
+#include "libliui/xun.hpp"
+#include "text/fonts.hpp"
+#include "text/shaper.hpp"
+#include "ui/painter.hpp"
+
+namespace {
+
+bool check(bool value, const char *message) {
+    if (!value) {
+        std::fprintf(stderr, "xun draw test: %s\n", message);
+    }
+    return value;
+}
+
+} // namespace
+
+int main() {
+    using namespace libliui::xun;
+
+    auto theme = libliui::ui::Theme::create(libliui::ui::ThemeKind::dark);
+    if (!check(theme.has_value(), "theme creation")) {
+        return 1;
+    }
+    auto engine = Engine::create();
+    if (!check(engine.has_value(), "engine creation")) {
+        return 1;
+    }
+
+    Scene scene;
+    scene.root.id = "root";
+    scene.root.kind = Kind::column;
+    scene.root.role = Role::panel;
+    scene.root.layout.width = SizeSpec::fill();
+    scene.root.layout.height = SizeSpec::hug();
+    scene.root.layout.padding =
+        Insets::all(Length::space(SpaceToken::lg));
+    scene.root.layout.gap = Length::space(SpaceToken::md);
+
+    Node title;
+    title.id = "title";
+    title.kind = Kind::text;
+    title.role = Role::title;
+    title.layout.width = SizeSpec::fill();
+    title.layout.height = SizeSpec::hug();
+    title.text = "Deploy";
+
+    Node body;
+    body.id = "body";
+    body.kind = Kind::text;
+    body.role = Role::body;
+    body.layout.width = SizeSpec::fill();
+    body.layout.height = SizeSpec::hug();
+    body.text = "The new build will be published to the stable channel.";
+
+    scene.root.children.push_back(title);
+    scene.root.children.push_back(body);
+
+    const auto solved =
+        engine->solve(*theme, scene, Viewport{360.0f, 480.0f});
+    if (!check(solved.has_value(), "solve card")) {
+        return 1;
+    }
+    const Plan &plan = *solved;
+    if (!check(plan.root.text_content.empty(),
+               "container has no text source") ||
+        !check(plan.root.children.size() == 2 &&
+                   plan.root.children[0].text_content == "Deploy" &&
+                   plan.root.children[0].text.has_value() &&
+                   plan.root.children[0].text->wrap_width > 0.0f,
+               "text source and wrap width are preserved")) {
+        return 1;
+    }
+
+    libliui::text::Fonts fonts;
+    libliui::text::Shaper shaper(fonts);
+    libliui::ui::Painter painter{shaper, fonts};
+    libliui_core_canvas canvas{};
+    canvas.painter = &painter;
+    canvas.width = 360.0f;
+    canvas.height = 480.0f;
+    canvas.scale = 1.0f;
+    canvas.active = true;
+
+    if (!check(draw_plan(&canvas, plan).has_value(),
+               "draw_plan accepts an active Canvas") ||
+        !check(!painter.prims().empty(),
+               "draw_plan emits Canvas primitives") ||
+        !check(!draw_plan(nullptr, plan).has_value(),
+               "draw_plan rejects a null Canvas")) {
+        return 1;
+    }
+
+    std::printf("xun draw adapter test passed\n");
+    return 0;
+}

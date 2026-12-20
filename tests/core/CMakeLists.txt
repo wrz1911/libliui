@@ -119,6 +119,19 @@ target_compile_options(libliui_xun_test PRIVATE
 add_test(NAME core.xun COMMAND libliui_xun_test)
 set_tests_properties(core.xun PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_xun_draw_test test_xun_draw.cpp)
+target_link_libraries(libliui_xun_draw_test PRIVATE
+    libliui_core libliui_core_internal libliui_ui)
+target_include_directories(libliui_xun_draw_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+target_compile_options(libliui_xun_draw_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME core.xun_draw COMMAND libliui_xun_draw_test)
+set_tests_properties(core.xun_draw PROPERTIES TIMEOUT 30)
+
 add_executable(libliui_core_text_object_test test_text_object.cpp)
 target_link_libraries(libliui_core_text_object_test PRIVATE libliui_core)
 add_test(NAME core.text_object COMMAND libliui_core_text_object_test)

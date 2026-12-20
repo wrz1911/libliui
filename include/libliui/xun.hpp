@@ -31,7 +31,8 @@ namespace libliui::xun {
 //   * width/height: Hug, Fixed, and weighted Fill in either axis when the
 //     parent axis is bounded;
 //   * no role/state recipes beyond the small Role enum below;
-//   * no paint adapter yet: the plan is a queryable layout result.
+//   * draw_plan() is a thin adapter over the public Canvas primitives; it does
+//     not replace the renderer and currently has no clipping/radius policy.
 
 enum class SpaceToken : std::uint8_t {
     none,
@@ -207,6 +208,7 @@ struct TextBlock {
     float width = 0.0f;
     float height = 0.0f;
     std::uint32_t line_count = 0;
+    float wrap_width = 0.0f;
     std::vector<TextLineBox> lines;
 };
 
@@ -252,6 +254,7 @@ struct SolvedNode {
     Box box;
     Box content;
     std::optional<TextBlock> text;
+    std::string text_content;
     ResolvedStyle style;
     std::vector<SolvedNode> children;
 };
@@ -548,7 +551,8 @@ inline std::optional<TextBlock> measure_text(
                        "headless text measurement failed");
         return std::nullopt;
     }
-    TextBlock block{layout.width, layout.height, layout.line_count, {}};
+    TextBlock block{layout.width, layout.height, layout.line_count,
+                    std::max(0.0f, max_width), {}};
     const libliui_result line_result =
         libliui_core_text_context_text_runs_lines(
             context, &run, 1, std::max(0.0f, max_width),
@@ -907,6 +911,7 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.box = box;
     out.style = measured.style;
     out.text = measured.text;
+    out.text_content = node.text;
     out.content = Box{
         box.x + measured.padding.left,
         box.y + measured.padding.top,
@@ -938,7 +943,97 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     }
 }
 
+inline libliui_color draw_color(const core::Color &color,
+                                float opacity) noexcept {
+    return libliui_color{
+        color.r,
+        color.g,
+        color.b,
+        std::clamp(color.a * opacity, 0.0f, 1.0f),
+    };
+}
+
+inline libliui_rect draw_rect(const Box &box) noexcept {
+    return libliui_rect{box.x, box.y, box.width, box.height};
+}
+
+inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
+                                       const SolvedNode &node) {
+    if (canvas == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const bool has_box = node.box.width > 0.0f && node.box.height > 0.0f;
+    if (has_box && node.style.fill) {
+        const libliui_result result = libliui_core_canvas_fill_rect(
+            canvas, draw_rect(node.box),
+            draw_color(*node.style.fill, node.style.opacity), 0.0f);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+    if (has_box && node.style.border && node.style.border_width > 0.0f) {
+        const libliui_result result = libliui_core_canvas_stroke_rect(
+            canvas, draw_rect(node.box),
+            draw_color(*node.style.border, node.style.opacity), 0.0f,
+            node.style.border_width);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+    if (node.text && !node.text_content.empty() && node.style.text) {
+        if (node.text_content.size() >
+            std::numeric_limits<std::uint32_t>::max()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        core::TextStyle text_style = *node.style.text;
+        text_style.color.a =
+            std::clamp(text_style.color.a * node.style.opacity, 0.0f, 1.0f);
+        libliui_core_text_run run{};
+        run.struct_size = sizeof(run);
+        run.utf8 = node.text_content.data();
+        run.utf8_length =
+            static_cast<std::uint32_t>(node.text_content.size());
+        run.style = public_text_style(text_style);
+        float wrap_width = node.text->wrap_width;
+        if (!(wrap_width > 0.0f)) {
+            wrap_width = node.content.width;
+        }
+        if (!(wrap_width > 0.0f)) {
+            wrap_width = 1.0f;
+        }
+        libliui_core_text_layout measured{};
+        measured.struct_size = sizeof(measured);
+        const libliui_result result = libliui_core_canvas_draw_text_runs(
+            canvas, node.content.x, node.content.y, &run, 1, wrap_width,
+            &measured);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+    for (const SolvedNode &child : node.children) {
+        const libliui_result result = draw_solved_node(canvas, child);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
 } // namespace detail
+
+[[nodiscard]] inline std::expected<void, ui::Error>
+draw_plan(libliui_core_canvas *canvas, const Plan &plan) {
+    if (canvas == nullptr) {
+        return std::unexpected(
+            ui::make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    const libliui_result result =
+        detail::draw_solved_node(canvas, plan.root);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(ui::make_error(result));
+    }
+    return {};
+}
 
 class Engine {
 public:
