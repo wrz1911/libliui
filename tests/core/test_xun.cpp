@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <string>
 
+#include "libliui/core/text_layout.hpp"
 #include "libliui/xun.hpp"
 
 namespace {
@@ -90,6 +91,13 @@ int main() {
     const SolvedNode &solved_body = plan.root.children[1];
     if (!check(solved_title.style.text.has_value(),
                "title resolves a text style") ||
+        !check(solved_title.text.has_value() &&
+                   solved_title.text->line_count > 0 &&
+                   solved_title.text->lines.size() ==
+                       solved_title.text->line_count &&
+                   solved_title.text->lines.front().height > 0.0f &&
+                   solved_title.text->lines.front().baseline > 0.0f,
+               "title exposes headless line boxes") ||
         !check(near(solved_title.box.x, 16.0f),
                "title starts at root padding") ||
         !check(near(solved_title.box.width, 328.0f),

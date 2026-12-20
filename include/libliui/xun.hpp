@@ -193,10 +193,21 @@ struct Box {
     float height = 0.0f;
 };
 
+struct TextLineBox {
+    float x = 0.0f;
+    float y = 0.0f;
+    float width = 0.0f;
+    float height = 0.0f;
+    float baseline = 0.0f;
+    std::uint32_t begin_byte = 0;
+    std::uint32_t end_byte = 0;
+};
+
 struct TextBlock {
     float width = 0.0f;
     float height = 0.0f;
     std::uint32_t line_count = 0;
+    std::vector<TextLineBox> lines;
 };
 
 struct ResolvedStyle {
@@ -537,7 +548,31 @@ inline std::optional<TextBlock> measure_text(
                        "headless text measurement failed");
         return std::nullopt;
     }
-    return TextBlock{layout.width, layout.height, layout.line_count};
+    TextBlock block{layout.width, layout.height, layout.line_count, {}};
+    const libliui_result line_result =
+        libliui_core_text_context_text_runs_lines(
+            context, &run, 1, std::max(0.0f, max_width),
+            [](void *userdata, const libliui_core_text_line *line) {
+                auto *lines = static_cast<std::vector<TextLineBox> *>(
+                    userdata);
+                lines->push_back(TextLineBox{
+                    line->rect.x,
+                    line->rect.y,
+                    line->rect.width,
+                    line->rect.height,
+                    line->baseline,
+                    line->begin_byte,
+                    line->end_byte,
+                });
+            },
+            &block.lines);
+    if (line_result != LIBLIUI_RESULT_OK) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::text_measure_failed, node,
+                       "headless text line geometry failed");
+        block.lines.clear();
+    }
+    return block;
 }
 
 inline Measure measure_node(const Node &node, const Env &env,

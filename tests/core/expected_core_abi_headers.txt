@@ -713,6 +713,12 @@ header libliui/core/text_layout.h
     field width : float @byte=4
     field height : float @byte=8
     field line_count : uint32_t @byte=12
+  struct libliui_core_text_line size=32 align=4
+    field struct_size : uint32_t @byte=0
+    field rect : libliui_rect @byte=4
+    field baseline : float @byte=20
+    field begin_byte : uint32_t @byte=24
+    field end_byte : uint32_t @byte=28
   struct libliui_core_text_run size=56 align=8
     field struct_size : uint32_t @byte=0
     field utf8 : const char * @byte=8
@@ -723,12 +729,15 @@ header libliui/core/text_layout.h
   typedef libliui_core_text_caret_info = struct libliui_core_text_caret_info
   typedef libliui_core_text_context = struct libliui_core_text_context
   typedef libliui_core_text_layout = struct libliui_core_text_layout
+  typedef libliui_core_text_line = struct libliui_core_text_line
+  typedef libliui_core_text_line_fn = void (*)(void *, const libliui_core_text_line *)
   typedef libliui_core_text_rect_fn = void (*)(void *, libliui_rect)
   typedef libliui_core_text_run = struct libliui_core_text_run
   function libliui_core_canvas_draw_text_runs : libliui_result (libliui_core_canvas *, float, float, const libliui_core_text_run *, uint32_t, float, libliui_core_text_layout *)
   function libliui_core_canvas_hit_test_text_runs : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
   function libliui_core_canvas_measure_text_runs : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, libliui_core_text_layout *)
   function libliui_core_canvas_text_runs_caret : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, uint32_t, uint32_t, libliui_core_text_caret_info *)
+  function libliui_core_canvas_text_runs_lines : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, libliui_core_text_line_fn, void *)
   function libliui_core_canvas_text_runs_position : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
   function libliui_core_canvas_text_runs_selection : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, uint32_t, uint32_t, libliui_core_text_rect_fn, void *)
   function libliui_core_text_context_create : libliui_result (libliui_core_text_context **)
@@ -736,6 +745,7 @@ header libliui/core/text_layout.h
   function libliui_core_text_context_hit_test : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
   function libliui_core_text_context_measure : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, libliui_core_text_layout *)
   function libliui_core_text_context_text_runs_caret : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, uint32_t, uint32_t, libliui_core_text_caret_info *)
+  function libliui_core_text_context_text_runs_lines : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, libliui_core_text_line_fn, void *)
   function libliui_core_text_context_text_runs_position : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
   function libliui_core_text_context_text_runs_selection : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, uint32_t, uint32_t, libliui_core_text_rect_fn, void *)
 header libliui/core/version.h

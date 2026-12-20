@@ -958,6 +958,27 @@ bool write_layout(const BuiltLayout &layout,
     return true;
 }
 
+bool emit_lines(const BuiltLayout &layout,
+                libliui_core_text_line_fn on_line, void *userdata) {
+    if (on_line == nullptr) {
+        return false;
+    }
+    for (const Line &line : layout.lines) {
+        if (line.begin > std::numeric_limits<std::uint32_t>::max() ||
+            line.end > std::numeric_limits<std::uint32_t>::max()) {
+            return false;
+        }
+        libliui_core_text_line output{};
+        output.struct_size = sizeof(output);
+        output.rect = libliui_rect{0.0f, line.top, line.width, line.height};
+        output.baseline = line.top + line.ascent;
+        output.begin_byte = static_cast<std::uint32_t>(line.begin);
+        output.end_byte = static_cast<std::uint32_t>(line.end);
+        on_line(userdata, &output);
+    }
+    return true;
+}
+
 template <typename Fn>
 libliui_result guarded(Fn &&fn) {
     try {
@@ -1168,6 +1189,30 @@ libliui_core_canvas_measure_text_runs(libliui_core_canvas *canvas,
             *canvas->painter, parsed.text, parsed.spans, max_width,
             parsed.fallback);
         if (!write_layout(layout, out_layout)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+extern "C" libliui_result
+libliui_core_canvas_text_runs_lines(
+    libliui_core_canvas *canvas, const libliui_core_text_run *runs,
+    std::uint32_t run_count, float max_width,
+    libliui_core_text_line_fn on_line, void *userdata) {
+    if (!valid_canvas(canvas) || on_line == nullptr ||
+        !std::isfinite(max_width) || max_width <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        ParsedRuns parsed;
+        if (!parse_runs(runs, run_count, parsed, parse_runs_scratch())) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const BuiltLayout &layout = cached_layout(
+            *canvas->painter, parsed.text, parsed.spans, max_width,
+            parsed.fallback);
+        if (!emit_lines(layout, on_line, userdata)) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         return LIBLIUI_RESULT_OK;

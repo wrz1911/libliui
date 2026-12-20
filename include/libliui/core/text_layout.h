@@ -32,6 +32,24 @@ typedef struct libliui_core_text_layout {
     uint32_t line_count;
 } libliui_core_text_layout;
 
+/*
+ * One wrapped line box relative to the paragraph's top-left. rect.x is 0;
+ * rect.y/height are the line box, baseline is an absolute y offset from the
+ * paragraph top, and begin_byte/end_byte are a half-open range in the
+ * concatenated UTF-8 runs. A hard '\n' is not part of the preceding range.
+ * The struct is emitted by libliui_core_text_line_fn.
+ */
+typedef struct libliui_core_text_line {
+    uint32_t struct_size; /* sizeof(libliui_core_text_line) */
+    libliui_rect rect;
+    float baseline;
+    uint32_t begin_byte;
+    uint32_t end_byte;
+} libliui_core_text_line;
+
+typedef void (LIBLIUI_CALL *libliui_core_text_line_fn)(
+    void *userdata, const libliui_core_text_line *line);
+
 typedef enum libliui_core_text_affinity {
     LIBLIUI_CORE_TEXT_AFFINITY_NEXT = 0,
     LIBLIUI_CORE_TEXT_AFFINITY_PREVIOUS = 1
@@ -64,6 +82,18 @@ libliui_core_canvas_measure_text_runs(libliui_core_canvas *canvas,
                                       const libliui_core_text_run *runs,
                                       uint32_t run_count, float max_width,
                                       libliui_core_text_layout *out_layout);
+
+/*
+ * Emits each wrapped line box in visual order. on_line is required and may be
+ * called once per line; the pointer is valid only during the callback.
+ * max_width follows the same rules as measure_text_runs. Line ranges exclude
+ * hard newlines; an empty paragraph emits one zero-width line.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_text_runs_lines(
+    libliui_core_canvas *canvas, const libliui_core_text_run *runs,
+    uint32_t run_count, float max_width,
+    libliui_core_text_line_fn on_line, void *userdata);
 
 /*
  * Draws the paragraph with its top-left at (x, y), clipped by the current
@@ -142,6 +172,11 @@ libliui_core_text_context_measure(libliui_core_text_context *context,
                                   const libliui_core_text_run *runs,
                                   uint32_t run_count, float max_width,
                                   libliui_core_text_layout *out_layout);
+LIBLIUI_API libliui_result
+libliui_core_text_context_text_runs_lines(
+    libliui_core_text_context *context, const libliui_core_text_run *runs,
+    uint32_t run_count, float max_width,
+    libliui_core_text_line_fn on_line, void *userdata);
 LIBLIUI_API libliui_result
 libliui_core_text_context_hit_test(libliui_core_text_context *context,
                                    const libliui_core_text_run *runs,

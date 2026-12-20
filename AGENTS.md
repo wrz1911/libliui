@@ -319,6 +319,14 @@
   按基础尺寸预留，再以最终主轴尺寸测量其内部，主轴 Fill 只在父轴有界时
   生效，无界仍报 `unbounded_fill`。`core.xun` 增加 row 权重 1:2 与 column
   高度 1:2 分配测试；仍不改变现有 ABI/World/LAP。
+- 文本行盒公开 C ABI（B-649）：新增 `libliui_core_text_line`、
+  `libliui_core_text_line_fn`、`libliui_core_canvas_text_runs_lines`、
+  `libliui_core_text_context_text_runs_lines` 和 C++ `core::text_lines`；
+  返回视觉顺序的 rect、绝对 baseline、UTF-8 半开字节范围；硬换行不计入前行
+  范围，空段落也有一行。巽为风 `TextBlock::lines` 直接保存行盒；`core.xun`
+  断言行盒与测得的行数一致，`core.cpp_application` 校验 Canvas/context 行盒和
+  硬/软换行边界。新增 2 个 core C 符号（719→721），ABI 符号/头快照与
+  LLM-API-INDEX 同步；不改变 World/LAP。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

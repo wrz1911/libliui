@@ -4288,7 +4288,7 @@ ctest --test-dir build -R '^core\.llm_api_index$' --output-on-failure
 ```
 
 - 索引由 `tests/**/expected_*_abi.txt` 与 `include/libliui/**/*.h{,pp}` 自动
-  生成，当前为 32 个共享库、719 个 C 符号、228 个公开头文件；
+  生成，当前为 32 个共享库、721 个 C 符号、229 个公开头文件；
 - `--check` 在 `docs/LLM-API-INDEX.md` 与基线不一致时失败；更新时运行
   `python3 tests/core/check_llm_api_index.py --write`；
 - 索引只列 C ABI 符号与头文件路径，不把自然语言词表与 API 全集混同；
@@ -4533,3 +4533,23 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 - `core.xun` 新增：row 两子宽度权重 1:2 → 100/200；column 两行高度权重
   1:2 → 200/3 与 400/3；
 - 父级主轴无界时仍报 `unbounded_fill`，不会静默想当然分配。
+
+
+## 216. 公开文本行盒（B-649，2026-12-21）
+
+```sh
+cmake --build build --target libliui_core_cpp_test libliui_xun_test -j 4
+ctest --test-dir build -R '^(core\.cpp_application|core\.xun|core\.abi_)' --output-on-failure
+```
+
+- 新增公开 C ABI：`libliui_core_text_line`（rect、绝对 baseline、UTF-8 半开
+  字节范围）、`libliui_core_text_line_fn`、
+  `libliui_core_canvas_text_runs_lines`、
+  `libliui_core_text_context_text_runs_lines`；C++ 封装 `core::text_lines`；
+- 行按视觉顺序回调，硬换行 `\n` 不计入前一行范围，空段落也有一行；行指针
+  只在回调期间有效；
+- `core.cpp_application` 校验 Canvas/headless context 行盒、硬换行边界、软换行
+  范围相接、baseline 与行高；`core.xun` 校验 `TextBlock::lines` 与
+  `line_count` 一致；
+- `core.abi_symbols`、`core.abi_headers`、`core.abi_inventory` 与
+  `core.llm_api_index` 需随 2 个新增 C 符号（719→721）更新。

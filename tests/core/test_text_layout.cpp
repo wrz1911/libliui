@@ -47,8 +47,18 @@ struct RectCollector {
     std::vector<libliui_rect> rects;
 };
 
+struct LineCollector {
+    std::vector<libliui_core_text_line> lines;
+};
+
 void collect_rect(void *userdata, libliui_rect rect) {
     static_cast<RectCollector *>(userdata)->rects.push_back(rect);
+}
+
+void collect_line(void *userdata, const libliui_core_text_line *line) {
+    if (line != nullptr) {
+        static_cast<LineCollector *>(userdata)->lines.push_back(*line);
+    }
 }
 
 } // namespace
@@ -128,6 +138,20 @@ int text_layout_failures() {
           "measure wrapped");
     check(wrapped_layout.line_count > 1, "long text wraps");
     check(wrapped_layout.height > layout.height, "wrapped is taller");
+    LineCollector wrapped_lines;
+    check(libliui_core_canvas_text_runs_lines(
+              &canvas, wrapped, 1, 60.0f, collect_line, &wrapped_lines) ==
+              LIBLIUI_RESULT_OK &&
+              wrapped_lines.lines.size() == wrapped_layout.line_count,
+          "wrapped line boxes match the measured line count");
+    if (wrapped_lines.lines.size() > 1) {
+        check(wrapped_lines.lines[0].begin_byte == 0 &&
+                  wrapped_lines.lines[0].end_byte ==
+                      wrapped_lines.lines[1].begin_byte &&
+                  wrapped_lines.lines[1].rect.y >
+                      wrapped_lines.lines[0].rect.y,
+              "soft wrap ranges meet and line boxes stack");
+    }
 
     std::string long_single_style;
     for (int i = 0; i < 120; ++i) {
@@ -178,6 +202,32 @@ int text_layout_failures() {
               LIBLIUI_RESULT_OK,
           "measure hard break");
     check(hard_layout.line_count == 2, "explicit newline creates a line");
+    LineCollector hard_lines;
+    check(libliui_core_canvas_text_runs_lines(
+              &canvas, hard_break, 1, 400.0f, collect_line, &hard_lines) ==
+              LIBLIUI_RESULT_OK &&
+              hard_lines.lines.size() == 2,
+          "canvas line boxes are emitted");
+    if (hard_lines.lines.size() == 2) {
+        const libliui_core_text_line &first = hard_lines.lines[0];
+        const libliui_core_text_line &second = hard_lines.lines[1];
+        check(first.struct_size == sizeof(first) &&
+                  first.rect.x == 0.0f && first.rect.y == 0.0f &&
+                  first.rect.width > 0.0f && first.rect.height > 0.0f &&
+                  first.baseline > first.rect.y &&
+                  first.baseline <= first.rect.y + first.rect.height,
+              "first line box and baseline");
+        check(first.begin_byte == 0 && first.end_byte == 5,
+              "hard newline is excluded from the preceding line range");
+        check(second.begin_byte == 6 && second.end_byte == 12 &&
+                  second.rect.y > first.rect.y &&
+                  second.rect.height > 0.0f,
+              "second line follows the hard newline");
+    }
+    check(libliui_core_canvas_text_runs_lines(
+              &canvas, hard_break, 1, 400.0f, nullptr, &hard_lines) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "line callback is required");
 
     const char *hello = "Hello";
     libliui_core_text_run regular_run[] = {
@@ -376,6 +426,20 @@ int text_layout_failures() {
                   context_layout.height == layout.height &&
                   context_layout.width == layout.width,
               "context measure matches canvas");
+        LineCollector context_lines;
+        check(libliui_core_text_context_text_runs_lines(
+                  context, simple, 2, 400.0f, collect_line,
+                  &context_lines) == LIBLIUI_RESULT_OK &&
+                  context_lines.lines.size() == layout.line_count,
+              "context line boxes match the measured line count");
+        check(libliui_core_text_context_text_runs_lines(
+                  context, simple, 2, 400.0f, nullptr,
+                  &context_lines) == LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "context line callback is required");
+        check(libliui_core_text_context_text_runs_lines(
+                  nullptr, simple, 2, 400.0f, collect_line,
+                  &context_lines) == LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "context line boxes reject a null context");
         check(libliui_core_text_context_hit_test(
                   context, mixed, 2, 400.0f, 1.0f, layout.height * 0.5f,
                   &hit, &tag) == LIBLIUI_RESULT_OK &&

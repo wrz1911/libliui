@@ -709,6 +709,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-646 | 内部缓存/Layer 纹理延迟回收：`PathMaskCache` 析构/满缓存淘汰、`Layer::begin_layer` 与 `end_layer` 滤镜纹理尺寸替换改用 `defer_destroy_texture`；`core.canvas_wayland`、`core.canvas_core_offscreen`、`ui.graphics`、`acceptance.canvas_public` 与真实窗口基准回归通过 | 用户目标要求资源生命周期可靠；这些内部替换可能在帧内发生，而本帧 prims/jobs 仍引用旧 texture id，立即销毁会释放或复用 id 导致采样到错误内容；延迟到 draw 末保持本帧引用有效，不改变 texture 内容/绘制顺序/公开 ABI；PathMaskCache 析构的 defer 由 renderer 释放时统一清理 |
 | B-647 | 巽为风 Style 引擎 Phase 1 prototype：新增单头文件 `include/libliui/xun.hpp`，实现 `row`/`column`/`text`、Hug/Fixed/有界跨轴 Fill、padding/gap token、Role→Theme 样式解析、headless 文本测量、Plan/SolvedNode 与结构化诊断；`core.xun` 覆盖基础卡片布局、unsupported_main_fill、unbounded_fill、text_overflow | 用户要求按已批准设计开始施工，并强调“风要轻便、融入缝隙”：先做无 Window/GPU/World/LAP 依赖的纯求解器原型，不新增运行时或协议；主轴 Fill、JSON 工具面、patch/diff/inspect、绘制适配器和其他节点明确留待下一阶段；不改变现有 ABI/World/LAP |
 | B-648 | 巽为风主轴 Fill：`row` 宽度 Fill 与 `column` 高度 Fill 按 weight 分配剩余主轴空间，支持 `SizeSpec::fill(weight)`；fill 子节点先按基础尺寸预留，再以最终主轴尺寸测量内部；`core.xun` 增加 1:2 权重测试 | 用户要求长期补齐缺失原语；主轴 Fill 是最直接的布局原语缺口，补齐后与跨轴 Fill 一致；无界父级仍必须报 `unbounded_fill`，不静默分配；不改现有 ABI/World/LAP |
+| B-649 | 文本行盒公开原语：新增 `libliui_core_text_line`/`libliui_core_text_line_fn`、Canvas 与 headless text context 的 `text_runs_lines` 回调查询、C++ `core::text_lines`；巽为风 `TextBlock::lines` 接入；`core.xun`/`core.cpp_application` 覆盖 Canvas/context 行盒与硬/软换行边界 | 巽为风 inspect/裁剪/命中需要行盒，但此前公开文本接口只有 width/height/line_count；行盒属于真实缺失的基础原语，直接补在核心而不是在引擎里用 caret 反推；只做只读查询、无新协议/运行时，ABI 追加 2 个 C 符号并同步快照 |
 
 ## 3. 继承自 Lyren
 

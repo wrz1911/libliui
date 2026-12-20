@@ -670,6 +670,8 @@ xun.catalog
 - `padding` / `gap` 的 `SpaceToken` 或 literal；
 - `Role` 到 `Theme` 语义色/文本 role 的解析，支持节点显式 override；
 - 通过公开 headless `libliui_core_text_context` 做真实文本测量；
+- 通过新增的公开行盒查询取得每行 rect、baseline 与 UTF-8 字节范围，
+  `TextBlock::lines` 直接保存；硬换行不计入前行范围；
 - 结构化诊断：重复/空 id、文本子节点、无界 Fill、内容/文本溢出、样式解析
   失败等；
 - C++ `Engine::create` / `Engine::solve` 与 `SolvedNode` 查询；

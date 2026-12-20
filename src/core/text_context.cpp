@@ -61,6 +61,18 @@ libliui_core_text_context_measure(libliui_core_text_context *context,
 }
 
 extern "C" libliui_result
+libliui_core_text_context_text_runs_lines(
+    libliui_core_text_context *context, const libliui_core_text_run *runs,
+    std::uint32_t run_count, float max_width,
+    libliui_core_text_line_fn on_line, void *userdata) {
+    if (context == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return libliui_core_canvas_text_runs_lines(
+        &context->canvas, runs, run_count, max_width, on_line, userdata);
+}
+
+extern "C" libliui_result
 libliui_core_text_context_hit_test(libliui_core_text_context *context,
                                    const libliui_core_text_run *runs,
                                    std::uint32_t run_count, float max_width,

@@ -24,6 +24,13 @@ struct TextLayout {
     std::uint32_t line_count = 0;
 };
 
+struct TextLine {
+    core::Rect rect;
+    float baseline = 0.0f;
+    std::uint32_t begin_byte = 0;
+    std::uint32_t end_byte = 0;
+};
+
 enum class TextAffinity : std::uint32_t {
     next = LIBLIUI_CORE_TEXT_AFFINITY_NEXT,
     previous = LIBLIUI_CORE_TEXT_AFFINITY_PREVIOUS,
@@ -204,6 +211,34 @@ text_selection_rects(const Canvas &canvas, std::span<const TextRun> runs,
         return std::unexpected(make_error(result));
     }
     return rects;
+}
+
+inline std::expected<std::vector<TextLine>, Error>
+text_lines(const Canvas &canvas, std::span<const TextRun> runs,
+           float max_width) {
+    auto public_runs = detail::public_text_runs(runs);
+    if (!public_runs) {
+        return std::unexpected(public_runs.error());
+    }
+    std::vector<TextLine> lines;
+    const libliui_result result = libliui_core_canvas_text_runs_lines(
+        canvas.native_handle(), public_runs->data(),
+        static_cast<std::uint32_t>(public_runs->size()), max_width,
+        [](void *userdata, const libliui_core_text_line *line) {
+            static_cast<std::vector<TextLine> *>(userdata)->push_back(
+                TextLine{
+                    core::Rect{line->rect.x, line->rect.y,
+                               line->rect.width, line->rect.height},
+                    line->baseline,
+                    line->begin_byte,
+                    line->end_byte,
+                });
+        },
+        &lines);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return lines;
 }
 
 } // namespace libliui::core

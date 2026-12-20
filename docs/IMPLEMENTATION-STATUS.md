@@ -17,14 +17,14 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、719 个 C 符号、229 个头文件），
+  文件自动生成（32 个共享库、721 个 C 符号、229 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647）：新增 header-only
-  `include/libliui/xun.hpp`，提供 `row`/`column`/`text`、Hug/Fixed、跨轴
-  Fill、padding/gap、Role/Theme 样式解析、headless 文本测量与结构化诊断；
-  `core.xun` 覆盖 headless 布局、Fill 限制与文本溢出。B-648 已补 weighted
-  主轴 Fill（row 宽度 / column 高度按 weight 分配）；JSON 工具、
+  `include/libliui/xun.hpp`，提供 `row`/`column`/`text`、Hug/Fixed、
+  weighted Fill、padding/gap、Role/Theme 样式解析、headless 文本测量与
+  结构化诊断；`core.xun` 覆盖 headless 布局、Fill 限制与文本溢出。B-648
+  补主轴 Fill，B-649 补公开行盒并接入 `TextBlock::lines`；JSON 工具、
   patch/diff/inspect、绘制适配器和其他节点仍未实现；不改变现有
   ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
@@ -300,7 +300,9 @@
   Text outline Path，B-593；内部 BuiltLayout 缓存，B-594）已实现；新增无 Canvas 的
   `libliui_core_text_context_*` 离屏文本测量/命中/定位/选区上下文和
   `libliui_core_canvas_text_runs_caret` 等 caret 几何（bidi 亲和、软换行
-  边界与行号）；
+  边界与行号）；B-649 补齐 `libliui_core_canvas_text_runs_lines` 与
+  `libliui_core_text_context_text_runs_lines`，按视觉顺序回调每行 rect、
+  baseline 和 UTF-8 字节范围（公开 `libliui_core_text_line` / C++ `TextLine`）；
   `libliui_core_text_grapheme_next/prev/floor/ceil` 提供公共 UAX #29
   字素边界；
   Vulkan 错误模型已改为异常路径：`gfx::check` 抛 `VulkanError`，设备丢失抛

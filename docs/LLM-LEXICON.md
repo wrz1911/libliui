@@ -75,6 +75,7 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 | 测量 | `Text::measure(canvas)` | 需要活动 Canvas；布局缓存按 Fonts 实例和完整输入复用 |
 | 画文字 | `Text::draw(canvas, x, y)` | `(x, y)` 是段落 top-left |
 | 命中/位置/选区/光标 | `hit_test`/`position_at`/`selection_rects`/`caret` | 使用同一布局和 shaping |
+| 行盒/基线 | `libliui_core_canvas_text_runs_lines`、`libliui_core_text_context_text_runs_lines`、C++ `core::text_lines` | 每行 rect、baseline、UTF-8 字节范围；硬换行不属于前行范围，空段落也有一行 |
 | 把文字变成形状 | `Text::outline(canvas, x, y)` | 矢量 glyph 轮廓；颜色/位图字形返回 UNSUPPORTED |
 
 ## 4. UI：比 Canvas 更高一层的词
