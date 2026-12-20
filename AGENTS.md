@@ -527,6 +527,10 @@
   各有 required/types（含 set_size/set_padding/set_gap/set_roles/
   insert_child）；feature 增 patch_op_schema；`core.xun_json` 覆盖
   patch_op_schema 与 insert_child 输出。
+- 巽为风工具错误上下文（B-686）：json::Error 增加 code/suggestions；
+  xun.patch 语义失败携带 diagnostic code/suggestions；error_response
+  输出它们；feature 增 tool_error_context；`core.xun_json` 覆盖
+  revision_mismatch error code/suggestions。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

@@ -28,6 +28,8 @@ struct Error {
     std::size_t offset = 0;
     std::string path;
     std::string message;
+    std::string code;
+    std::vector<std::string> suggestions;
 };
 
 namespace detail {
@@ -2754,12 +2756,16 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
         }
         const auto patched = patch(scene, operations, expected_revision);
         if (!patched) {
-            return std::unexpected(Error{
-                0,
-                patched.error().node.empty()
-                    ? "patch"
-                    : "patch." + patched.error().node,
-                patched.error().message});
+            Error failure;
+            failure.offset = 0;
+            failure.path = patched.error().node.empty()
+                               ? "patch"
+                               : "patch." + patched.error().node;
+            failure.message = patched.error().message;
+            failure.code =
+                std::string(diagnostic_name(patched.error().code));
+            failure.suggestions = patched.error().suggestions;
+            return std::unexpected(std::move(failure));
         }
         return scene_value(*patched);
     }
@@ -2807,12 +2813,22 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
 }
 
 inline Value error_response(const Error &error) {
+    Object object;
+    object.emplace("offset", Value(static_cast<double>(error.offset)));
+    object.emplace("path", Value(error.path));
+    object.emplace("message", Value(error.message));
+    if (!error.code.empty()) {
+        object.emplace("code", Value(error.code));
+    }
+    if (!error.suggestions.empty()) {
+        Array suggestions;
+        for (const std::string &suggestion : error.suggestions) {
+            suggestions.push_back(Value(suggestion));
+        }
+        object.emplace("suggestions", Value(std::move(suggestions)));
+    }
     return make_object(
-        {{"ok", Value(false)},
-         {"error", make_object(
-                       {{"offset", Value(static_cast<double>(error.offset))},
-                        {"path", Value(error.path)},
-                        {"message", Value(error.message)}})}});
+        {{"ok", Value(false)}, {"error", Value(std::move(object))}});
 }
 
 inline Value ok_response(const Value &result) {

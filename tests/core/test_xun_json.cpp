@@ -297,6 +297,21 @@ int main() {
                "xun.patch JSON tool")) {
         return 1;
     }
+    const std::string patch_error_request =
+        R"({"tool":"xun.patch","scene":)" + scene_json +
+        R"(,"expected_revision":999,"ops":[]})";
+    const std::string patch_error_response =
+        libliui::xun::json::run_tool(*engine, *theme,
+                                     patch_error_request);
+    if (!check(patch_error_response.find("\"ok\":false") !=
+                   std::string::npos &&
+                   patch_error_response.find("\"code\":\"revision_mismatch\"") !=
+                       std::string::npos &&
+                   patch_error_response.find("\"suggestions\"") !=
+                       std::string::npos,
+               "JSON tool errors carry diagnostic context")) {
+        return 1;
+    }
     const std::string layout_patch_request =
         R"({"tool":"xun.patch","scene":)" + scene_json +
         R"(,"expected_revision":3,"ops":[)"

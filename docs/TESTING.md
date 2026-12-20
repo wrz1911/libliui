@@ -5073,3 +5073,16 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - `patch_ops` 名称表保留，二者并存；
 - `core.xun_json` 覆盖 `patch_op_schema` 与 `insert_child` 输出；
 - catalog feature 36；无新增 limitation。
+
+
+## 252. 巽为风工具错误上下文（B-686，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- `xun.patch` 的 `revision_mismatch` 错误响应带
+  `"code":"revision_mismatch"` 与 `suggestions`；
+- offset/path/message 字段保持原样；解析错误仍沿用原有格式；
+- catalog feature 37；无新增 limitation。

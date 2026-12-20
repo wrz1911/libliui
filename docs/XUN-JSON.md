@@ -100,6 +100,7 @@ command/投影暴露。
 
 请求和响应都是 JSON；成功为 `{"ok":true,"result":...}`，失败为
 `{"ok":false,"error":{"offset":...,"path":"...","message":"..."}}`。
+语义错误可额外带 `code` 与 `suggestions`，便于模型直接修复。
 
 支持：
 
