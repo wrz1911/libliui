@@ -1,6 +1,7 @@
 # 巽为风（Xun Wei Feng）Style 引擎设计草案
 
-> 状态：设计草案（experimental）+ Phase 1 prototype；尚不构成稳定 ABI、
+> 状态：设计草案（experimental）+ Phase 1 prototype（当前范围已验收）；
+> 尚不构成稳定 ABI、
 > 已承诺 API 或新的 LAP 协议。Phase 1 实现见
 > [include/libliui/xun.hpp](../include/libliui/xun.hpp)，仍有意保留的切口
 > 见下文“实现现状”。名字同时是项目代号和实现约束（见下文“为什么叫巽为风”）。
@@ -738,6 +739,45 @@ xun.catalog
 **尚未实现**：全局 role registry、文本 ellipsis、
 scroll/image 节点、grid 高度 Fill/行拉伸、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
+
+## 15.2 验收记录（B-669，2026-12-21）
+
+当前长期目标的验收范围已完成：巽为风可作为 LLM 的纯值、headless 样式/布局
+求解层使用，并能通过现有 Canvas 接入真实窗口。
+
+验证命令：
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_draw_test \
+  libliui_xun_json_test libliui_xun_card_demo -j 4
+ctest --test-dir build -R \
+  '^(core\.xun(_draw|_json)?|core\.cpp_application|core\.abi_symbols|core\.abi_headers|core\.abi_inventory|core\.llm_api_index)$' \
+  --output-on-failure
+```
+
+- Debug 与 Release 的 8 项相关测试全部通过（`core.xun`、`core.xun_draw`、
+  `core.xun_json`、`core.cpp_application`、ABI 符号/头/清单、LLM API 索引）；
+- `libliui_xun_card_demo` 在真实 Wayland 会话启动，`spectacle` 截屏确认
+  Scene role recipe、grid、custom leaf accent pill、radius 与文本可见；
+- 文档链接检查 123 个文件、822 个链接、0 缺失；核心 C ABI 无新增符号
+  （仍为 32 共享库、721 符号、230 公开头）。
+
+已具备的闭环：
+
+- 值模型：Scene/Node、grid/overlay/custom/text、Hug/Fixed/weighted Fill、
+  padding/gap、radius/clip、align；
+- 样式：Theme token、Role/Scene role recipes、state/state_style、
+  catalog token 词表；
+- 文本：headless text context、行盒/baseline/字节范围；
+- 查询与修复：solve/measure/inspect/validate/patch/diff/hit；
+- 机器工具：JSON Scene 输入、Catalog/Plan/Validation 输出、`run_tool`
+  分发 catalog/solve/inspect/validate/patch/diff/measure/hit；
+- 真实 UI：draw_plan 与 custom leaf 回调，真实窗口示例通过。
+
+仍然明确的未覆盖面（catalog limitations）：`no_global_role_registry`、
+`no_scroll_image`、`no_ellipsis`、`no_incremental_layout`、
+`no_custom_leaf_registry`、`no_grid_fill_height`。这些不是当前 LLM 求解
+闭环的阻塞项，后续可在同一纯值边界上继续补。
 
 ## 16. 来源
 

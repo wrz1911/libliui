@@ -4830,3 +4830,20 @@ env XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
 - 真实会话启动日志正常；`spectacle` 截图确认 title/body/两列 caption/
   圆角 pill 可见；
 - 示例不引入 LAP/World 绑定，引擎默认隐形/headless。
+
+
+## 235. 巽为风 Phase 1 验收（B-669，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_draw_test \
+  libliui_xun_json_test libliui_xun_card_demo -j 4
+ctest --test-dir build -R \
+  '^(core\.xun(_draw|_json)?|core\.cpp_application|core\.abi_symbols|core\.abi_headers|core\.abi_inventory|core\.llm_api_index)$' \
+  --output-on-failure
+```
+
+- Debug/Release 8 项相关 CTest 全通过；
+- 真实窗口示例 `libliui_xun_card_demo` 启动并截图验证；
+- 文档链接检查通过；核心 C ABI 无新增符号；
+- 剩余 limitation 已写入 catalog：无全局 role registry、无 scroll/image、
+  无 ellipsis、无增量布局、无 custom leaf registry、grid 高度 Fill 未支持。

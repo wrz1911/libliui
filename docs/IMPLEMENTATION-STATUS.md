@@ -28,7 +28,8 @@
   及 `run_tool` 分发在 `xun_json.hpp`（无外部依赖）；B-662 补 measure/hit，
   B-663 补 radius/clip，B-664 补 overlay 对齐，B-665 补 token 词表。
   B-666 补 patch 的 layout/state_style/leaf，B-667 补 Scene role recipes，
-  B-668 升级真实窗口示例（role recipe/grid/custom leaf/radius）；真实窗口示例
+  B-668 升级真实窗口示例（role recipe/grid/custom leaf/radius），B-669
+  完成当前范围验收；真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry、scroll/image、文本 ellipsis、增量布局。不改变
   现有 ABI/World/LAP。

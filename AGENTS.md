@@ -418,6 +418,13 @@
   recipe、grid（2 列 caption）、custom leaf 回调（accent pill）与 radius；
   在真实 Wayland 会话运行并用 spectacle 截屏验证。示例仍只是调用方，
   引擎默认隐形/headless。
+- 巽为风 Phase 1 验收（B-669）：Debug/Release 8 项相关 CTest 通过
+  （core.xun/xun_draw/xun_json/cpp_application/ABI 符号/头/清单/LLM API
+  索引）；真实窗口示例截图验证；文档链接 123/822/0。明确剩余 limitation：
+  no_global_role_registry、no_scroll_image、no_ellipsis、
+  no_incremental_layout、no_custom_leaf_registry、no_grid_fill_height。
+  当前长期目标按此验收范围完成，引擎仍是实验性 header-only，不改变
+  ABI/World/LAP。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
