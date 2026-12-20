@@ -252,7 +252,8 @@ int main() {
         R"({"op":"set_layout","id":"root","layout":{"width":{"mode":"fill"},"height":{"mode":"hug"},"padding":{"token":"lg"},"gap":{"token":"md"},"clip":true,"align_x":"center"}},)"
         R"({"op":"set_state_style","id":"title","state_style":{"hover":{"fill":"accent"}}},)"
         R"({"op":"set_leaf","id":"title","leaf":"app.title"},)"
-        R"({"op":"set_role_name","id":"title","role_name":"app.title"}]})";
+        R"({"op":"set_role_name","id":"title","role_name":"app.title"},)"
+        R"({"op":"set_roles","roles":[{"name":"app.title","style":{"text_color":"danger"}}]}]})";
     const std::string layout_patch_response =
         libliui::xun::json::run_tool(*engine, *theme,
                                      layout_patch_request);
@@ -265,7 +266,11 @@ int main() {
                    layout_patch_response.find("\"leaf\":\"app.title\"") !=
                        std::string::npos &&
                    layout_patch_response.find("\"role\":\"app.title\"") !=
-                       std::string::npos,
+                       std::string::npos &&
+                   layout_patch_response.find("\"roles\"") !=
+                       std::string::npos &&
+                   layout_patch_response.find(
+                       "\"name\":\"app.title\"") != std::string::npos,
                "xun.patch layout/state_style/leaf JSON ops")) {
         return 1;
     }

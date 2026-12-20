@@ -117,7 +117,7 @@ command/投影暴露。
 `xun.patch` 的 `ops` 使用 `op` 字段：
 `set_text`、`set_role`、`set_size`、`set_padding`、`set_gap`、`set_style`、
 `set_role_name`、`set_layout`、`set_state_style`、`set_leaf`、`set_state`、
-`insert_child`、`remove_node`。它只操作值，不触达 World；
+`insert_child`、`remove_node`、`set_roles`。它只操作值，不触达 World；
 主题由宿主传入 `run_tool`，不由请求字符串擅自创建主题资源。
 
 工具面仍是原型：没有网络服务或自动 LAP 暴露。

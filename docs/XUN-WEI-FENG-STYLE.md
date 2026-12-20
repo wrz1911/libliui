@@ -703,8 +703,9 @@ xun.catalog
   字节范围；
 - `patch(scene, ops, expected_revision)` 是不可变场景的原子编辑：按稳定 id
   执行 `SetText`/`SetRole`/`SetSize`/`SetPadding`/`SetGap`/`SetStyle`/
-  `SetLayout`/`SetStateStyle`/`SetLeaf`/`SetState`、`InsertChild`/
-  `RemoveNode`；失败返回结构化诊断，不产生部分修改，成功后 revision+1；
+  `SetLayout`/`SetStateStyle`/`SetLeaf`/`SetRoles`/`SetState`、
+  `InsertChild`/`RemoveNode`；失败返回结构化诊断，不产生部分修改，
+  成功后 revision+1；
 - `diff(before, after)` 按稳定 id 比较两个 Plan，报告节点增删、kind/box/
   style/text 变化及新增/消失的诊断；
 - `Kind::custom` 叶子：`Node::leaf` 保存调用方定义的叶子名；布局要求显式

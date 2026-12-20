@@ -307,6 +307,10 @@ struct SetLeaf {
     std::string leaf;
 };
 
+struct SetRoles {
+    std::vector<RoleRecipe> roles;
+};
+
 struct SetState {
     std::string id;
     State state = State::none;
@@ -324,8 +328,8 @@ struct RemoveNode {
 
 using PatchOp = std::variant<SetText, SetRole, SetRoleName, SetSize,
                              SetPadding, SetGap, SetStyle, SetLayout,
-                             SetStateStyle, SetLeaf, SetState, InsertChild,
-                             RemoveNode>;
+                             SetStateStyle, SetLeaf, SetRoles, SetState,
+                             InsertChild, RemoveNode>;
 
 struct Viewport {
     float width = 0.0f;
@@ -2407,7 +2411,10 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
         const std::optional<Diagnostic> failure = std::visit(
             [&](const auto &edit) -> std::optional<Diagnostic> {
                 using Edit = std::decay_t<decltype(edit)>;
-                if constexpr (std::is_same_v<Edit, InsertChild>) {
+                if constexpr (std::is_same_v<Edit, SetRoles>) {
+                    result.roles = edit.roles;
+                    return std::nullopt;
+                } else if constexpr (std::is_same_v<Edit, InsertChild>) {
                     Node *parent =
                         detail::find_node_mut(result.root, edit.parent);
                     if (parent == nullptr) {

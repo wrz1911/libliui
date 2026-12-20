@@ -677,6 +677,32 @@ int main() {
                "unknown custom role is diagnosed")) {
         return 1;
     }
+    std::vector<PatchOp> role_ops;
+    role_ops.emplace_back(SetRoles{std::vector<RoleRecipe>{
+        RoleRecipe{
+            .name = "app.missing",
+            .style = Style{
+                .text_color = libliui::ui::ThemeColor::danger,
+            },
+        },
+    }});
+    const auto patched_role_scene =
+        patch(role_scene, role_ops, role_scene.revision);
+    if (!check(patched_role_scene.has_value() &&
+                   patched_role_scene->roles.size() == 1 &&
+                   patched_role_scene->roles[0].name == "app.missing",
+               "patch replaces scene role recipes")) {
+        return 1;
+    }
+    const auto patched_role_plan = engine->solve(
+        *theme, *patched_role_scene, Viewport{300.0f, 200.0f});
+    if (!check(patched_role_plan.has_value() &&
+                   patched_role_plan->root.children.size() == 1 &&
+                   patched_role_plan->root.children[0].style.text_color ==
+                       libliui::ui::ThemeColor::danger,
+               "patched role recipe resolves")) {
+        return 1;
+    }
 
     Scene limit_scene;
     limit_scene.root.id = "limit-root";

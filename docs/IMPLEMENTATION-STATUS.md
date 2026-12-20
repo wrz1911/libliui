@@ -31,7 +31,7 @@
   B-668 升级真实窗口示例（role recipe/grid/custom leaf/radius），B-669
   完成当前范围验收，B-670 补文本 max_lines/ellipsis，B-671 补 scroll，
   B-672 补 grid 行高 Fill，B-673 补 row/column 对齐，B-674 补 leaf
-  registry；真实窗口示例
+  registry，B-675 补 patch set_roles；真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry、image、增量布局，以及 Hug 轴的 grid 行高
   Fill。不改变

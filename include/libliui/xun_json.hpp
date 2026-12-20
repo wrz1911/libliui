@@ -2060,6 +2060,34 @@ inline bool parse_patch_ops(const Value &value, std::string_view path,
                 return false;
             }
             out.emplace_back(SetLeaf{std::move(id), std::move(leaf)});
+        } else if (op == "set_roles") {
+            if (!reject_unknown(*object, {"op", "roles"}, item_path,
+                                error)) {
+                return false;
+            }
+            const Value *roles_value = member(*object, "roles");
+            if (roles_value == nullptr) {
+                return fail(error, item_path, "set_roles needs roles");
+            }
+            const Array *roles_array = nullptr;
+            if (!as_array(*roles_value, field_path(item_path, "roles"),
+                          roles_array, error)) {
+                return false;
+            }
+            std::vector<RoleRecipe> roles;
+            for (std::size_t index = 0; index < roles_array->size();
+                 ++index) {
+                RoleRecipe recipe;
+                if (!parse_role_recipe(
+                        (*roles_array)[index],
+                        field_path(item_path, "roles") + "." +
+                            std::to_string(index),
+                        recipe, error)) {
+                    return false;
+                }
+                roles.push_back(std::move(recipe));
+            }
+            out.emplace_back(SetRoles{std::move(roles)});
         } else if (op == "set_state") {
             if (!reject_unknown(*object, {"op", "id", "state"}, item_path,
                                 error)) {

@@ -470,6 +470,10 @@
   `core.xun_draw` 覆盖注册/命中/缺失/移除；catalog 增
   custom_leaf_registry、移除 no_custom_leaf_registry。文件头注释同步当前
   能力与限制。
+- 巽为风 patch set_roles（B-675）：新增 SetRoles PatchOp 与 JSON
+  set_roles，整体替换 Scene::roles；`core.xun` 验证未知 role 被替换后求解
+  成功，`core.xun_json` 验证一次 patch 输出 roles；保持作者字段整体
+  可修复。无新增 catalog feature/limitation。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

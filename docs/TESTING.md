@@ -4923,3 +4923,16 @@ ctest --test-dir build -R '^core\.xun_draw$' --output-on-failure
   `size`/`clear`；`draw_plan` 增加 registry 重载，原 callback 形式保留；
 - `core.xun_draw` 覆盖登记、命中、缺失 leaf 返回 `UNSUPPORTED`、移除；
 - catalog feature 27、limitations 4（移除 `no_custom_leaf_registry`）。
+
+
+## 241. 巽为风 patch set_roles（B-675，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- 新增 `SetRoles` 与 JSON `set_roles`，整体替换 `Scene::roles`；
+- `core.xun` 验证未知 role 用 set_roles 补上 recipe 后可求解；
+- `core.xun_json` 验证一次 patch 中 set_roles 输出到 Scene JSON；
+- 无新增 catalog feature/limitation。
