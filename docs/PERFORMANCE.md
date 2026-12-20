@@ -332,6 +332,34 @@ nodes  updates  events   before_ms  after_ms
 时这一成本仍会增长。下一步若要继续，应测事件 payload 解析和快照 JSON 缓存，
 而不是重复优化已经索引化的查找。
 
+## World 快照公开 C ABI 复用序列化缓存（B-631）
+
+`libliui_agency_world_snapshot_json` 之前直接调用按值返回的
+`World::snapshot()`，再对整棵 JSON 树做 `dump()`；即使 World 自上次以来
+没有任何变化，也会重新深拷贝 321KB/646KB 的树。现在改用内部已有的
+`snapshot_dump()` 缓存，返回字节不变，LAP raw snapshot、公开 C ABI 和
+AT-SPI 共用同一条预序列化路径。
+
+使用 `libliui_agency_observe_bench`（Release `bench-local`、绑定 CPU 2、3 次
+预热、50 次，2026-12-20）：
+
+```text
+mode                         nodes  median_ms  p95_ms  JSON bytes
+unchanged（优化前）           1025    4.2605    4.2793   321264
+unchanged（缓存命中）         1025    0.0039    0.0039   321264
+mutate（每次改变 node-0）     1025    4.0494    4.1683   321269
+unchanged（缓存命中）         2049    0.0071    0.0071   646128
+mutate（每次改变 node-0）     2049    8.0640    8.3349   646133
+```
+
+这里的 `unchanged` 是完整缓存命中后的字符串分配/拷贝成本；`mutate` 每次
+改变一个节点名称以强制失效，仍主要花在 `node_json` 与 JSON `dump()` 上，
+不是本轮的优化对象。基准命令支持第三个参数 `mutate`：
+
+```sh
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024 50 mutate
+```
+
 
 ## UI 栈自下而上的排查（2026-12-20，景）
 

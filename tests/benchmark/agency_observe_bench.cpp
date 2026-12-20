@@ -46,9 +46,16 @@ int main(int argc, char **argv) {
     if (argc > 2) {
         iterations = std::atoi(argv[2]);
     }
-    if (node_count < 0 || node_count > 4096 || iterations <= 0) {
-        std::fprintf(stderr, "usage: %s [nodes 0..4096] [iterations]\n",
-                     argv[0]);
+    const bool mutate =
+        argc > 3 && std::strcmp(argv[3], "mutate") == 0;
+    if (node_count < 0 || node_count > 4096 || iterations <= 0 ||
+        (argc > 3 && !mutate) || argc > 4 ||
+        (mutate && node_count == 0)) {
+        std::fprintf(
+            stderr,
+            "usage: %s [nodes 0..4096] [iterations] [mutate]\n"
+            "       mutate requires nodes >= 1\n",
+            argv[0]);
         return 2;
     }
 
@@ -111,6 +118,24 @@ int main(int argc, char **argv) {
         libliui_agency_string_free(json);
     }
     for (int iteration = 0; iteration < iterations; ++iteration) {
+        if (mutate) {
+            const std::string name =
+                "Changing " + std::to_string(iteration);
+            libliui_agency_node_desc node{};
+            node.struct_size = sizeof(node);
+            node.id = "node-0";
+            node.parent = "root";
+            node.role = "button";
+            node.name = name.c_str();
+            node.bounds[2] = 20.0;
+            node.bounds[3] = 16.0;
+            if (!set_node(world, node)) {
+                std::fprintf(stderr,
+                             "benchmark: node mutation failed\n");
+                libliui_agency_world_destroy(world);
+                return 1;
+            }
+        }
         char *json = nullptr;
         const Clock::time_point start = Clock::now();
         const libliui_result result =
@@ -127,9 +152,10 @@ int main(int argc, char **argv) {
     }
 
     std::printf(
-        "agency observe snapshot: nodes=%-4d iterations=%-3d "
+        "agency observe snapshot%s: nodes=%-4d iterations=%-3d "
         "median_ms=%.4f p95_ms=%.4f bytes=%zu\n",
-        node_count + 1, iterations, percentile(snapshot_ms, 0.5),
+        mutate ? " (mutate)" : "", node_count + 1, iterations,
+        percentile(snapshot_ms, 0.5),
         percentile(snapshot_ms, 0.95), bytes);
     libliui_agency_world_destroy(world);
     return 0;

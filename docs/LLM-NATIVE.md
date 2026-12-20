@@ -262,7 +262,9 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   不是完整 GPU timestamp。逐帧 `capture_next` 读回在本机约 323ms/帧（0 条
   路径也如此），不能作为成本指标，已排除；
 - `World::snapshot` 的 children 全表扫描已改为每次线性构建 parent 映射；
-  1025/2049 节点快照约 4.26/8.45 ms，剩余成本主要是 JSON 构建。
+  公开 `snapshot_json` 已复用 `snapshot_dump` 缓存（B-631）：未变化时
+  1025/2049 节点重复快照约 0.004/0.007 ms；每次失效重建约 4.05/8.06 ms，
+  剩余成本主要是 `node_json` 与 JSON 构建/序列化。
   `snapshot_at` 回放也已为 node/command 建立局部索引；1025 节点、2000/8000
   次更新的 replay 约 6.08/9.93 ms，剩余成本是事件 payload 解析与 JSON；
 - `lap run` 的 PID 身份已补（B-626）：状态文件记录 `pid`、`/proc` starttime、

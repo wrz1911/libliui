@@ -216,6 +216,13 @@
   `request`/`request_detailed`/`request_streaming` 全部传入该 timeout。
   假 unixd 只回 hello 后不读 2 MiB `request_json`，200ms 超时必须在
   deadline 附近失败，不能等服务端关闭；不改变 C ABI。
+- World 快照 C ABI 缓存复用（B-631）：`libliui_agency_world_snapshot_json`
+  改走 `World::snapshot_dump()`，不再每次 `snapshot()` 深拷贝 JSON 后
+  `dump()`；返回字节不变，LAP/AT-SPI/公开 C ABI 共用预序列化缓存。
+  同一 benchmark：未变 1025/2049 节点重复快照从约 4.26/8.45ms 降到
+  0.0039/0.0071ms；新增 `mutate` 模式每次改 node-0 强制失效仍约
+  4.05/8.06ms，说明剩余成本在 `node_json`/dump；基准用法
+  `agency_observe_bench [nodes] [iterations] [mutate]`。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

@@ -2117,8 +2117,9 @@ libliui_result libliui_agency_world_snapshot_json(libliui_agency_world *world,
     *out_json = nullptr;
     try {
         std::string error;
+        const std::string &snapshot = world->model.snapshot_dump();
         const libliui_result result =
-            allocate_json(world->model.snapshot(), out_json, error);
+            allocate_text(snapshot, out_json, error);
         if (result != LIBLIUI_RESULT_OK) {
             world->fail(result, error);
         }

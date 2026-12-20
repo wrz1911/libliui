@@ -44,6 +44,10 @@
   的事件回放改为节点/命令局部索引，删除后维护移位索引。1025 节点、
   2000/8000 次更新的 replay 约从 7.19/10.82 ms 降到 6.08/9.93 ms；
   剩余成本主要是事件 payload 解析和 JSON 构建。
+- World 快照 C ABI 缓存复用（B-631）：`libliui_agency_world_snapshot_json`
+  改用 `World::snapshot_dump()`（返回字节不变）；未变 1025/2049 节点重复
+  快照从约 4.26/8.45 ms 降到 0.0039/0.0071 ms；`mutate` 模式强制失效时
+  仍约 4.05/8.06 ms，剩余成本是 `node_json`/dump。
 - 可执行 recipe 示例位于 `examples/llm-recipes/main.cpp`；最小公开 starter
   位于 `examples/lap-starter/`（target `libliui_lap_starter`，`core.lap_starter`）；
   可选 debug sidecar 为 `scripts/lap debug --pid ...`；不新增核心 C ABI。

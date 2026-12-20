@@ -4230,3 +4230,23 @@ ctest --test-dir build -R '^unixd\.' --output-on-failure
   后关闭连接；
 - 原有的读取超时/重连、`set_timeout_ms`、`request_json` 和流式调用回归保持
   通过；不改变公共 C ABI。
+
+
+## 198. World 快照 C ABI 缓存复用（B-631，2026-12-20）
+
+```sh
+cmake --build --preset bench-local --target libliui_agency_observe_bench
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024 50
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024 50 mutate
+ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
+```
+
+- `libliui_agency_world_snapshot_json` 改走 `World::snapshot_dump()`；
+  未变 1025/2049 节点重复快照（3 次预热、50 次测量）约
+  **0.0039/0.0071 ms**，JSON 字节数仍为 321264/646128；
+- 第三个参数 `mutate` 在每次测量前修改 `node-0` 名称强制失效，1025/2049
+  节点约 **4.0494/8.0640 ms**，证明成本仍来自 `node_json` 与 JSON dump，
+  不能把缓存命中数字当作重建成本；
+- 公开 C ABI、LAP raw snapshot 和 AT-SPI 输出字段/顺序由
+  `core.agency_world`、`ui.accessibility` 与 ABI 测试继续覆盖；
+- 数值是 Release `bench-local` 绑定 CPU 2 的本机趋势，不是 CI 门槛。
