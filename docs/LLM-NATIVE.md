@@ -273,9 +273,10 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   抢占 live socket；会话/传输生命周期又补了 owner 断开清理、daemon 退出
   停止会话、finished session TTL、单客户端及 lap 客户端输入/输出边界、
   本地 connect/accept 的 EINTR 重试（B-614..B-624）。unix client 的请求超时
-  已由 `set_timeout_ms` 覆盖；unixd 活动连接默认上限 64
-  （`LIBLIUI_UNIXD_MAX_CLIENTS`，B-627）。仍未解决：unixd accept 线程
-  退出时未显式 join（session worker 由 live_sessions 等待）；
+  已由 `set_timeout_ms` 覆盖；unixd 默认并发连接上限 64、session 上限 256
+  （`LIBLIUI_UNIXD_MAX_CLIENTS` / `LIBLIUI_UNIXD_MAX_SESSIONS`，
+  B-627/B-628）。仍未解决：unixd accept 线程退出时未显式 join（session
+  worker 由 live_sessions 等待）；
 - 词表仍不是全部公开 API 的自动生成索引；本次补了运行入口、材质、纹理与
   错误/成本词，长尾入口仍可能漏检。
 

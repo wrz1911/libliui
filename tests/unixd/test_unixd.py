@@ -386,6 +386,98 @@ def check_client_limit(daemon: str, directory: str) -> bool:
                     process.wait(timeout=5)
 
 
+def check_session_limit(daemon: str, directory: str) -> bool:
+    """Refuse shell.start when the configured session cap is reached."""
+    path = os.path.join(directory, "unixd-sessions.sock")
+    env = os.environ.copy()
+    env["LIBLIUI_UNIXD_MAX_SESSIONS"] = "2"
+    process = None
+    owner = None
+    try:
+        process = subprocess.Popen(
+            [daemon, "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        owner = connect_with_retry(path, time.monotonic() + 5)
+        call(owner, {"op": "hello", "protocol": "libliui-unix/0.1"})
+        for _ in range(2):
+            started = call(
+                owner,
+                {
+                    "op": "shell.start",
+                    "command": "sleep 30",
+                    "timeout_ms": 30000,
+                    "stdin": False,
+                },
+            )["result"]
+            if not started.get("job_id"):
+                print(f"session cap setup failed: {started}", file=sys.stderr)
+                return False
+        response = raw_call(
+            owner,
+            {
+                "op": "shell.start",
+                "command": "true",
+                "timeout_ms": 5000,
+                "stdin": False,
+            },
+        )
+        if (
+            response is None
+            or response.get("ok") is not False
+            or "too many unixd sessions" not in str(response.get("error", ""))
+        ):
+            print(
+                f"session limit did not reject the extra session: {response}",
+                file=sys.stderr,
+            )
+            return False
+        owner.close()
+        owner = None
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            candidate = connect_with_retry(
+                path, time.monotonic() + 5
+            )
+            call(candidate, {"op": "hello", "protocol": "libliui-unix/0.1"})
+            response = raw_call(
+                candidate,
+                {
+                    "op": "shell.start",
+                    "command": "true",
+                    "timeout_ms": 5000,
+                    "stdin": False,
+                },
+            )
+            candidate.close()
+            if response is not None and response.get("ok") is True:
+                return True
+            time.sleep(0.05)
+        print("closing the session owner did not free a slot",
+              file=sys.stderr)
+        return False
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"session limit regression failed: {error}", file=sys.stderr)
+        return False
+    finally:
+        if owner is not None:
+            try:
+                owner.close()
+            except OSError:
+                pass
+        if process is not None:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
 def main() -> int:
     if len(sys.argv) not in (2, 3):
         print(
@@ -958,6 +1050,8 @@ def main() -> int:
             ):
                 return 1
             if not check_client_limit(sys.argv[1], directory):
+                return 1
+            if not check_session_limit(sys.argv[1], directory):
                 return 1
         finally:
             if sock is not None:

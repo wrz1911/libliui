@@ -60,6 +60,8 @@ constexpr std::size_t max_session_result_bytes = 4u * 1024u * 1024u;
 constexpr std::uint64_t default_session_ttl_ms = 5u * 60u * 1000u;
 constexpr std::size_t default_max_clients = 64;
 constexpr std::size_t max_clients_limit = 4096;
+constexpr std::size_t default_max_sessions = 256;
+constexpr std::size_t max_sessions_limit = 4096;
 
 volatile std::sig_atomic_t stop_requested = 0;
 std::atomic<bool> shutting_down{false};
@@ -67,6 +69,7 @@ std::atomic<std::size_t> live_sessions{0};
 std::atomic<std::size_t> live_clients{0};
 std::uint64_t session_ttl_ms = default_session_ttl_ms;
 std::size_t max_clients = default_max_clients;
+std::size_t max_sessions = default_max_sessions;
 
 void on_signal(int) { stop_requested = 1; }
 
@@ -594,16 +597,19 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
     }
     std::string id;
     bool rejected_shutdown = false;
+    bool rejected_limit = false;
     {
         std::lock_guard lock(sessions_mutex);
         if (shutting_down.load()) {
             rejected_shutdown = true;
+        } else if (sessions.size() >= max_sessions) {
+            rejected_limit = true;
         } else {
             id = "session-" + std::to_string(next_session_id++);
             sessions[id] = session;
         }
     }
-    if (rejected_shutdown) {
+    if (rejected_shutdown || rejected_limit) {
         if (session->input_fd >= 0) {
             (void)::close(session->input_fd);
             session->input_fd = -1;
@@ -611,8 +617,12 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
         if (stdin_read >= 0) {
             (void)::close(stdin_read);
         }
-        return send_error(fd, "service is shutting down",
-                          LIBLIUI_RESULT_INVALID_STATE);
+        if (rejected_shutdown) {
+            return send_error(fd, "service is shutting down",
+                              LIBLIUI_RESULT_INVALID_STATE);
+        }
+        return send_error(fd, "too many unixd sessions",
+                          LIBLIUI_RESULT_PLATFORM);
     }
     if (tty) {
         std::thread([session, command, timeout_ms, pty_master,
@@ -1871,6 +1881,27 @@ void configure_max_clients() {
     max_clients = static_cast<std::size_t>(parsed);
 }
 
+void configure_max_sessions() {
+    const char *value = std::getenv("LIBLIUI_UNIXD_MAX_SESSIONS");
+    if (value == nullptr || *value == '\0') {
+        return;
+    }
+    errno = 0;
+    char *end = nullptr;
+    const unsigned long long parsed =
+        std::strtoull(value, &end, 10);
+    if (value[0] == '-' || errno != 0 || end == value ||
+        *end != '\0' || parsed < 1 || parsed > max_sessions_limit) {
+        std::fprintf(
+            stderr,
+            "unixd: ignoring invalid "
+            "LIBLIUI_UNIXD_MAX_SESSIONS=%s (expected 1..%zu)\n",
+            value, max_sessions_limit);
+        return;
+    }
+    max_sessions = static_cast<std::size_t>(parsed);
+}
+
 int create_listener(const std::string &path) {
     const std::filesystem::path socket_path(path);
     const std::filesystem::path parent = socket_path.parent_path();
@@ -1990,6 +2021,7 @@ int main(int argc, char **argv) {
     }
     configure_session_ttl();
     configure_max_clients();
+    configure_max_sessions();
     install_signal_handlers();
     const int listen_fd = create_listener(socket_path);
     if (listen_fd < 0) {

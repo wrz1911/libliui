@@ -199,6 +199,11 @@
   超限连接收到 `too many unixd clients` 错误后关闭，正常断开通过
   `LiveClientGuard` 立即释放槽位。`unixd.protocol` 以 2 连接上限验证拒绝与
   断开后重新接纳；每连接一线程及 accept 线程退出回收仍保留为已知限制。
+- unixd 并发会话上限（B-628）：`shell.start` 在 `sessions_mutex` 下检查并
+  插入，默认最多 256 个 session，`LIBLIUI_UNIXD_MAX_SESSIONS` 可覆盖
+  （1..4096）；超限返回 `too many unixd sessions`，关闭 owner 连接会停止并
+  移除该连接的 session 从而释放槽位。`unixd.protocol` 以 2 个 `sleep 30`
+  会话验证拒绝与 owner 断开后重新创建；session map 计数包含未 poll 的结束项。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

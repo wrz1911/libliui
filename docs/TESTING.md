@@ -4185,3 +4185,18 @@ ctest --test-dir build -R '^unixd\.' --output-on-failure
 - 第三个连接必须收到 `too many unixd clients` 错误响应并被关闭；
 - 关闭一个已有连接后重新连接必须再次通过 hello，证明槽位按连接退出回收；
 - 连接上限只约束活动客户端线程，不改变 shell session TTL、共享与停止语义。
+
+
+## 195. unixd 并发会话上限（B-628，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.' --output-on-failure
+```
+
+- 测试用 `LIBLIUI_UNIXD_MAX_SESSIONS=2` 启动独立 unixd，一个 owner 连接
+  连续启动两个 `sleep 30` 会话；
+- 第三个 `shell.start` 必须收到 `too many unixd sessions` 错误响应；
+- 关闭 owner 连接后，新连接必须能重新创建 session，证明 owner 断开时释放
+  该连接的 session 槽位；
+- 上限计数包含尚未 poll 的 finished session；协议字段、跨连接会话共享与
+  会话 TTL 语义不变。
