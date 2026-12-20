@@ -1122,3 +1122,25 @@ API，因此采用作者决定：0.1 仅作实验性基线，测试与 sanitizer
   `input.inject` 接入触摸，景与奇门仍未接入触摸。行为测试见 core 输入
   Wayland 测试和 `ui_agency.notepad`/`ui_agency.preview`；
 - 新增符号进入 core 符号/头快照，公共 C 头数量与共享 target 数量不变。
+
+## 36. 文本 MONO 样式与文档块级样式（0.1.0 实验性阶段追加）
+
+- `libliui_text_style.flags` 追加 `LIBLIUI_TEXT_STYLE_MONO`（bit 4）：选择
+  配置的等宽字体面（text engine 的 `mono` feature，用于代码、日志、对齐
+  列）；未知 flag 位仍返回 INVALID_ARGUMENT，旧调用方传 0 行为不变；
+  `libliui_ui_document_run` 新增别名 `LIBLIUI_UI_DOCUMENT_RUN_MONO`；
+- `libliui_ui_document_block` 追加 `style`、`pad_x`、`pad_y`（结构 32→48
+  字节，`struct_size` 版本化；只覆盖原有 32 字节的旧块仍接受并按
+  style=0、pad=0 处理）：`LIBLIUI_UI_DOCUMENT_BLOCK_CODE`（主题 fill 底色
+  + 1px line 描边 + 6px 圆角，文本按 pad_x/pad_y 四边内缩）、`QUOTE`（3px
+  左侧竖条，文本右移 pad_x + 3 + 9，pad_y 上下内缩）、`RULE`（1px 水平
+  细线，run_count 必须为 0）；未知 style 位、负 pad、RULE 带 runs 返回
+  INVALID_ARGUMENT；
+- `measure`/`draw`/`position_at`/`link_at`/`draw_selection` 与离屏
+  `DocumentHitTester` 使用同一套内缩与高度计算；无样式块的数值与行为不变
+  （向上兼容旧调用方）；
+- `ui::DocumentBuilder` 追加 `add_runs`、`add_owned_runs`、`add_empty_block`
+  与段落 style/pad 字段，`ui::DocumentBlock` 追加 style/pad_x/pad_y，
+  `ui::DocumentRun` 追加 `mono`（均为源码级 C++ 封装，不新增 C 符号）；
+- 新增 `ui.canvas_cpp` 文档块样式用例与 `jing.markdown` 测试；UI/core ABI
+  头快照（结构大小、宏）已同步。

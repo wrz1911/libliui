@@ -5342,6 +5342,28 @@ git diff --check
   相容性，不是旧二进制永久可用；
 - 不改代码、ABI、World 或 LAP；历史冻结记录保留在 `docs/history/`。
 
+## 272. 文档块级样式与 Markdown 渲染（2026-12-21）
+
+```sh
+cmake --build build --target libliui_ui_canvas_test libliui_jing_markdown_test libliui_jing -j 4
+ctest --test-dir build -R '^(ui\.canvas_cpp|jing\.markdown|ui\.abi_headers|core\.abi_headers)$' --output-on-failure
+```
+
+- `ui.canvas_cpp`（test_document.cpp）：CODE 块高度 +2*pad_y、宽度含两侧
+  pad_x；QUOTE 块高度 +2*pad_y；RULE 高度 = spacing + 1px；CODE 内边距内
+  position_at 不命中、文本区内命中；32 字节旧块（无 style 字段）仍可
+  measure；未知 style 位与 RULE 带 runs 返回 INVALID_ARGUMENT；带样式的
+  draw 与 draw_selection 成功；
+- `jing.markdown`（tests/jing/markdown_test.cpp）：标题级别→
+  title/heading/lead 且 bold；行内 bold/mono/link 与标记剥离；围栏代码块
+  语言标签 + CODE 样式 + 保留行/去围栏；列表 bullet/编号/嵌套缩进；引用
+  QUOTE + 暗色文本；RULE 空块；GFM 表头/行；未闭合围栏到结尾、未匹配
+  `*` 保持字面；
+- 真实窗口：`--agency` 提愿 + 假模型返回 Markdown，`render.snapshot` 抓帧
+  OCR 可见 标题、列表、引用、表格、代码块、链接文本，帧内存在 CODE 底色
+  与描边颜色。
+
+
 ## 271. 审批按钮、挂起重放、跨进程 fs_edit 锁（2026-12-21）
 
 ```sh

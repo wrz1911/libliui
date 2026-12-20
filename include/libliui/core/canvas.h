@@ -81,6 +81,8 @@ typedef struct libliui_core_matrix {
 #define LIBLIUI_TEXT_STYLE_UNDERLINE (1u << 1)
 #define LIBLIUI_TEXT_STYLE_STRIKETHROUGH (1u << 2)
 #define LIBLIUI_TEXT_STYLE_OVERLINE (1u << 3)
+/* Use the configured monospace face (code, logs, aligned columns). */
+#define LIBLIUI_TEXT_STYLE_MONO (1u << 4)
 
 /*
  * Optional soft shadow. color.a is the density, offset is in logical pixels,

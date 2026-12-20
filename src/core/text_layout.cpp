@@ -84,7 +84,8 @@ struct BuiltLayout {
 
 constexpr std::uint32_t known_style_flags =
     LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE |
-    LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE;
+    LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE |
+    LIBLIUI_TEXT_STYLE_MONO;
 
 bool valid_color(libliui_color color) noexcept {
     return std::isfinite(color.r) && std::isfinite(color.g) &&
@@ -103,9 +104,13 @@ RunStyle make_style(const libliui_core_text_run &run) {
     result.style.size = run.style.size;
     result.style.color = Color{run.style.color.r, run.style.color.g,
                                run.style.color.b, run.style.color.a};
-    result.style.features = (run.style.flags & LIBLIUI_TEXT_STYLE_BOLD) != 0
-                                ? libliui::text::semibold
-                                : 0;
+    result.style.features = 0;
+    if ((run.style.flags & LIBLIUI_TEXT_STYLE_BOLD) != 0) {
+        result.style.features |= libliui::text::semibold;
+    }
+    if ((run.style.flags & LIBLIUI_TEXT_STYLE_MONO) != 0) {
+        result.style.features |= libliui::text::mono;
+    }
     result.style.face = libliui::text::no_face;
     result.underline = (run.style.flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0;
     result.strikethrough =

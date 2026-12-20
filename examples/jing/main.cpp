@@ -65,6 +65,7 @@
 #include "git_history.hpp"
 #include "goal.hpp"
 #include "job_service.hpp"
+#include "markdown.hpp"
 #include "memory_service.hpp"
 #include "recovery.hpp"
 #include "retention.hpp"
@@ -3224,6 +3225,14 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                          stream_continuation ? 2.0f : 8.0f);
         return;
     }
+    if (entry.kind == Entry::Kind::assistant && !entry.text.empty()) {
+        // Model answers are Markdown: render headings, lists, code blocks,
+        // quotes, rules, tables and inline bold/code/links.
+        const std::string cleaned = display_clean_text(entry.text);
+        jing::markdown::render(builder, cleaned, 0.0f,
+                               stream_continuation ? 2.0f : 8.0f);
+        return;
+    }
     add_display_text(builder, entry.text, TextRole::body, body_color,
                      0.0f, code_blocks,
                      stream_continuation ? 2.0f : 8.0f);
@@ -3274,8 +3283,13 @@ document_selection_for_entry(const TextSelection &selection,
     }
     const std::size_t last_block = builder.paragraph_count() - 1;
     const auto block_length = [&](std::size_t block) {
-        return static_cast<std::uint32_t>(
-            builder.runs()[builder.paragraphs()[block].run].text.size());
+        const DocumentBuilder::Paragraph &paragraph =
+            builder.paragraphs()[block];
+        std::size_t total = 0;
+        for (std::size_t index = 0; index < paragraph.run_count; ++index) {
+            total += builder.runs()[paragraph.run + index].text.size();
+        }
+        return static_cast<std::uint32_t>(total);
     };
     const auto clamp_byte = [&](std::size_t block,
                                 std::uint32_t byte) {
@@ -3324,8 +3338,11 @@ std::string extract_document_selection(
          block <= selection.end_block; ++block) {
         const DocumentBuilder::Paragraph &paragraph =
             builder.paragraphs()[block];
-        const std::string_view line =
-            builder.runs()[paragraph.run].text;
+        std::string joined;
+        for (std::size_t index = 0; index < paragraph.run_count; ++index) {
+            joined.append(builder.runs()[paragraph.run + index].text);
+        }
+        const std::string_view line = joined;
         const std::size_t from =
             block == selection.start_block
                 ? std::min<std::size_t>(selection.start_byte,

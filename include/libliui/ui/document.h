@@ -13,6 +13,19 @@ extern "C" {
 
 #define LIBLIUI_UI_DOCUMENT_RUN_BOLD LIBLIUI_TEXT_STYLE_BOLD
 #define LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE LIBLIUI_TEXT_STYLE_UNDERLINE
+#define LIBLIUI_UI_DOCUMENT_RUN_MONO LIBLIUI_TEXT_STYLE_MONO
+
+/*
+ * Optional block-level style bits (libliui_ui_document_block::style):
+ *   CODE  - boxed code block: theme fill background, hairline border and
+ *           rounded corners; text is inset by pad_x/pad_y on all sides.
+ *   QUOTE - quote block: a 3px bar at the block indent; text is shifted by
+ *           pad_x + bar + gap and inset by pad_y top/bottom.
+ *   RULE  - horizontal hairline separator; run_count must be 0.
+ */
+#define LIBLIUI_UI_DOCUMENT_BLOCK_CODE (1u << 0)
+#define LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE (1u << 1)
+#define LIBLIUI_UI_DOCUMENT_BLOCK_RULE (1u << 2)
 
 /*
  * Draw-only read-only document model: blocks are laid out vertically; runs in
@@ -38,6 +51,13 @@ typedef struct libliui_ui_document_block {
     float spacing_before;
     float spacing_after;
     float indent;
+    /*
+     * Optional style fields. A 32-byte block (struct_size covering only the
+     * fields above) is still accepted and behaves as style=0, pad=0.
+     */
+    uint32_t style; /* LIBLIUI_UI_DOCUMENT_BLOCK_* */
+    float pad_x;    /* horizontal inset for CODE/QUOTE */
+    float pad_y;    /* vertical inset for CODE/QUOTE */
 } libliui_ui_document_block;
 
 typedef struct libliui_ui_document_desc {

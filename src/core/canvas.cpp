@@ -46,7 +46,8 @@ bool valid_shadow(const libliui_shadow *shadow) noexcept {
 bool valid_text_style(const libliui_text_style *style) noexcept {
     constexpr std::uint32_t known_flags =
         LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE |
-        LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE;
+        LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE |
+        LIBLIUI_TEXT_STYLE_MONO;
     return style != nullptr && style->struct_size >= sizeof(*style) &&
            (style->flags & ~known_flags) == 0 &&
            std::isfinite(style->size) && style->size > 0.0f &&
@@ -54,9 +55,14 @@ bool valid_text_style(const libliui_text_style *style) noexcept {
 }
 
 std::uint8_t text_features(std::uint32_t flags) noexcept {
-    return (flags & LIBLIUI_TEXT_STYLE_BOLD) != 0
-               ? libliui::text::semibold
-               : 0;
+    std::uint8_t features = 0;
+    if ((flags & LIBLIUI_TEXT_STYLE_BOLD) != 0) {
+        features |= libliui::text::semibold;
+    }
+    if ((flags & LIBLIUI_TEXT_STYLE_MONO) != 0) {
+        features |= libliui::text::mono;
+    }
+    return features;
 }
 
 libliui::ui::TextStyle make_text_style(const libliui_text_style *style,

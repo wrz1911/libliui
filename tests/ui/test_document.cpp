@@ -1,5 +1,6 @@
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -640,6 +641,170 @@ int document_table_failures() {
                   LIBLIUI_RESULT_OK &&
                   !hit,
               "table neighbor top edge");
+    }
+
+    {
+        // Block styles: CODE gets pad_x/pad_y and a box, QUOTE shifts the
+        // text by bar+gap, RULE is a 1px hairline with no runs.
+        libliui_ui_document_run text_run = run(
+            "styled block", LIBLIUI_UI_TEXT_BODY, LIBLIUI_UI_THEME_COLOR_TEXT);
+        libliui_ui_document_block plain{};
+        plain.struct_size = sizeof(plain);
+        plain.runs = &text_run;
+        plain.run_count = 1;
+        plain.spacing_before = 4.0f;
+        plain.spacing_after = 6.0f;
+        libliui_ui_document_block code = plain;
+        code.style = LIBLIUI_UI_DOCUMENT_BLOCK_CODE;
+        code.pad_x = 10.0f;
+        code.pad_y = 6.0f;
+        libliui_ui_document_block quote = plain;
+        quote.style = LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE;
+        quote.pad_x = 2.0f;
+        quote.pad_y = 3.0f;
+        libliui_ui_document_block rule{};
+        rule.struct_size = sizeof(rule);
+        rule.spacing_before = 4.0f;
+        rule.spacing_after = 6.0f;
+        rule.style = LIBLIUI_UI_DOCUMENT_BLOCK_RULE;
+        libliui_ui_document_block blocks[] = {plain, code, quote, rule};
+        libliui_ui_document_desc desc{};
+        desc.struct_size = sizeof(desc);
+        desc.blocks = blocks;
+        desc.block_count = 4;
+
+        libliui_ui_document_layout styled_layout{};
+        styled_layout.struct_size = sizeof(styled_layout);
+        check(libliui_ui_document_measure(&canvas, &desc, 400.0f,
+                                          &styled_layout) ==
+                  LIBLIUI_RESULT_OK,
+              "styled document measure");
+
+        libliui_ui_document_desc single{};
+        single.struct_size = sizeof(single);
+        single.blocks = &plain;
+        single.block_count = 1;
+        libliui_ui_document_layout plain_layout{};
+        plain_layout.struct_size = sizeof(plain_layout);
+        libliui_ui_document_desc code_only{};
+        code_only.struct_size = sizeof(code_only);
+        code_only.blocks = &code;
+        code_only.block_count = 1;
+        libliui_ui_document_layout code_layout{};
+        code_layout.struct_size = sizeof(code_layout);
+        check(libliui_ui_document_measure(&canvas, &single, 400.0f,
+                                          &plain_layout) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_ui_document_measure(&canvas, &code_only, 400.0f,
+                                              &code_layout) ==
+                      LIBLIUI_RESULT_OK,
+              "plain and code block measure");
+        check(std::fabs(code_layout.height -
+                        (plain_layout.height + 12.0f)) < 0.01f,
+              "CODE block adds pad_y above and below its text");
+        check(code_layout.width >= plain_layout.width + 20.0f - 0.01f,
+              "CODE block reports pad_x on both sides");
+        libliui_ui_document_layout quote_only{};
+        quote_only.struct_size = sizeof(quote_only);
+        libliui_ui_document_desc quote_desc{};
+        quote_desc.struct_size = sizeof(quote_desc);
+        quote_desc.blocks = &quote;
+        quote_desc.block_count = 1;
+        check(libliui_ui_document_measure(&canvas, &quote_desc, 400.0f,
+                                          &quote_only) ==
+                  LIBLIUI_RESULT_OK,
+              "quote block measure");
+        check(std::fabs(quote_only.height -
+                        (plain_layout.height + 6.0f)) < 0.01f,
+              "QUOTE block adds pad_y and keeps the bar inside the block");
+
+        // Line-to-line geometry: the rule is exactly spacing + 1px.
+        libliui_ui_document_desc rule_desc{};
+        rule_desc.struct_size = sizeof(rule_desc);
+        rule_desc.blocks = &rule;
+        rule_desc.block_count = 1;
+        libliui_ui_document_layout rule_layout{};
+        rule_layout.struct_size = sizeof(rule_layout);
+        check(libliui_ui_document_measure(&canvas, &rule_desc, 400.0f,
+                                          &rule_layout) ==
+                      LIBLIUI_RESULT_OK &&
+                  std::fabs(rule_layout.height - 11.0f) < 0.01f,
+              "RULE block is spacing plus a 1px hairline");
+
+        // Hit testing inside the CODE padding misses; inside the text hits.
+        libliui_ui_document_desc code_and_rule{};
+        libliui_ui_document_block code_pair[] = {code, rule};
+        code_and_rule.struct_size = sizeof(code_and_rule);
+        code_and_rule.blocks = code_pair;
+        code_and_rule.block_count = 2;
+        libliui_ui_document_position pos{};
+        pos.struct_size = sizeof(pos);
+        check(libliui_ui_document_position_at(
+                  &canvas, &code_and_rule, 400.0f, 3.0f, 4.0f + 2.0f,
+                  &pos) == LIBLIUI_RESULT_OK &&
+                  !pos.hit,
+              "position inside CODE padding misses");
+        pos.hit = false;
+        check(libliui_ui_document_position_at(
+                  &canvas, &code_only, 400.0f, 10.0f + 1.0f + 2.0f,
+                  code_layout.height * 0.5f, &pos) == LIBLIUI_RESULT_OK &&
+                  pos.hit && pos.block == 0,
+              "position inside CODE text hits");
+        // An old 32-byte block (no style fields) is still accepted.
+        libliui_ui_document_block legacy{};
+        legacy.struct_size =
+            static_cast<std::uint32_t>(offsetof(
+                libliui_ui_document_block, style));
+        legacy.runs = &text_run;
+        legacy.run_count = 1;
+        libliui_ui_document_desc legacy_desc{};
+        legacy_desc.struct_size = sizeof(legacy_desc);
+        legacy_desc.blocks = &legacy;
+        legacy_desc.block_count = 1;
+        libliui_ui_document_layout legacy_layout{};
+        legacy_layout.struct_size = sizeof(legacy_layout);
+        check(libliui_ui_document_measure(&canvas, &legacy_desc, 400.0f,
+                                          &legacy_layout) ==
+                  LIBLIUI_RESULT_OK,
+              "32-byte legacy block without style fields still measures");
+        // Unknown style bits and RULE with runs are rejected.
+        libliui_ui_document_block invalid = plain;
+        invalid.style = 1u << 20;
+        libliui_ui_document_desc invalid_desc{};
+        invalid_desc.struct_size = sizeof(invalid_desc);
+        invalid_desc.blocks = &invalid;
+        invalid_desc.block_count = 1;
+        libliui_ui_document_layout invalid_layout{};
+        invalid_layout.struct_size = sizeof(invalid_layout);
+        check(libliui_ui_document_measure(&canvas, &invalid_desc, 400.0f,
+                                          &invalid_layout) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "unknown block style bits are rejected");
+        libliui_ui_document_block rule_with_runs = plain;
+        rule_with_runs.style = LIBLIUI_UI_DOCUMENT_BLOCK_RULE;
+        invalid_desc.blocks = &rule_with_runs;
+        check(libliui_ui_document_measure(&canvas, &invalid_desc, 400.0f,
+                                          &invalid_layout) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "RULE block with text runs is rejected");
+        // Drawing the styled document (and a selection over it) succeeds.
+        check(libliui_ui_document_draw(
+                  &canvas, &desc,
+                  libliui_rect{0.0f, 0.0f, 400.0f,
+                               styled_layout.height}) == LIBLIUI_RESULT_OK,
+              "styled document draw");
+        libliui_ui_document_selection selection{};
+        selection.struct_size = sizeof(selection);
+        selection.start_block = 1;
+        selection.start_byte = 0;
+        selection.end_block = 1;
+        selection.end_byte = 4;
+        check(libliui_ui_document_draw_selection(
+                  &canvas, &desc,
+                  libliui_rect{0.0f, 0.0f, 400.0f,
+                               styled_layout.height},
+                  &selection) == LIBLIUI_RESULT_OK,
+              "styled document selection draw");
     }
 
     libliui_ui_theme_destroy(theme);

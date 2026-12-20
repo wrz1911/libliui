@@ -568,15 +568,22 @@ header libliui/ui/dialog.h
   function libliui_ui_dialog_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_dialog_desc *, libliui_rect)
   function libliui_ui_dialog_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_dialog_desc *, float *, float *)
 header libliui/ui/document.h
+  macro LIBLIUI_UI_DOCUMENT_BLOCK_CODE = (1u << 0)
+  macro LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE = (1u << 1)
+  macro LIBLIUI_UI_DOCUMENT_BLOCK_RULE = (1u << 2)
   macro LIBLIUI_UI_DOCUMENT_RUN_BOLD = LIBLIUI_TEXT_STYLE_BOLD
+  macro LIBLIUI_UI_DOCUMENT_RUN_MONO = LIBLIUI_TEXT_STYLE_MONO
   macro LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE = LIBLIUI_TEXT_STYLE_UNDERLINE
-  struct libliui_ui_document_block size=32 align=8
+  struct libliui_ui_document_block size=48 align=8
     field struct_size : uint32_t @byte=0
     field runs : const libliui_ui_document_run * @byte=8
     field run_count : uint32_t @byte=16
     field spacing_before : float @byte=20
     field spacing_after : float @byte=24
     field indent : float @byte=28
+    field style : uint32_t @byte=32
+    field pad_x : float @byte=36
+    field pad_y : float @byte=40
   struct libliui_ui_document_desc size=24 align=8
     field struct_size : uint32_t @byte=0
     field blocks : const libliui_ui_document_block * @byte=8

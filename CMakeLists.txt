@@ -2247,6 +2247,14 @@ if(LIBLIUI_BUILD_JING)
     add_test(NAME jing.retention COMMAND libliui_jing_retention_test)
     set_tests_properties(jing.retention PROPERTIES TIMEOUT 20)
 
+    add_executable(libliui_jing_markdown_test
+        tests/jing/markdown_test.cpp)
+    target_include_directories(libliui_jing_markdown_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    target_link_libraries(libliui_jing_markdown_test PRIVATE libliui_ui libliui_core)
+    add_test(NAME jing.markdown COMMAND libliui_jing_markdown_test)
+    set_tests_properties(jing.markdown PROPERTIES TIMEOUT 20)
+
     add_executable(libliui_jing_job_test
         tests/jing/job_service_test.cpp
         examples/jing/backup.cpp

@@ -1046,6 +1046,14 @@
     字段已删除，`input_select_line_at`/Home/End/垂直移动改用
     `position_at`/`caret_rect`；长词按公共 UAX 断行保持单行，输入框用
     `input_scroll_x_` 横向滚动跟随光标。
+- 2026-12-21 第八轮（聊天窗口格式化 1/2）：核心文本加
+  `LIBLIUI_TEXT_STYLE_MONO`（bit 4 → text::mono feature）；
+  `libliui_ui_document_block` 追加 style/pad_x/pad_y（32→48，struct_size
+  版本化，旧块兼容）：`LIBLIUI_UI_DOCUMENT_BLOCK_CODE/QUOTE/RULE`；
+  `DocumentRun` 加 `MONO`；`ui::DocumentBuilder` 加 `add_runs`/
+  `add_owned_runs`/`add_empty_block`；景新增 `examples/jing/markdown.hpp`
+  轻量 Markdown 渲染（标题/代码块/引用/列表/分隔线/表格/行内粗体、代码、
+  链接），assistant 条目走它；ABI 头快照同步，新增 `jing.markdown` 测试。
 - 2026-12-21 第七轮（Agent 可用性 高/中）：`FileProvider::lock_path`
   跨进程 flock（锁目录 `$XDG_RUNTIME_DIR/libliui-jing-locks` 或
   `/tmp/libliui-jing-locks-<uid>`，0700 校验属主；远程经 unixd

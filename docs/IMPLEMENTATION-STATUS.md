@@ -632,6 +632,23 @@
     （新客户端重放挂起审批、get_state 字段、非持锁客户端回答）、
     `jing.remote_fs_edit`（经 unixd 锁路径原子编辑）、`jing.agency`
     （新按钮/命令）；jing.*+unixd.*+unix.* 53/53 通过；
+- 2026-12-21 聊天窗口格式化（第一阶段：文档块样式 + Markdown）：
+  - 核心文本新增 `LIBLIUI_TEXT_STYLE_MONO`（bit 4，映射 text engine 的
+    `mono` feature；canvas/text_layout/text 的 known flags 同步）；
+  - `libliui_ui_document_block` 追加 `style`/`pad_x`/`pad_y`（struct_size
+    版本化，旧 32 字节块仍接受）：`CODE`（fill 底色 + line 描边 + 6px
+    圆角 + pad 内缩）、`QUOTE`（3px 竖条 + 文本右移）、`RULE`（1px 细线，
+    run_count 0）；measure/draw/position_at/link_at/draw_selection 与
+    DocumentHitTester 统一内缩/高度计算；`DocumentRun` 新增 `MONO` 别名；
+  - `ui::DocumentBuilder` 新增 `add_runs`/`add_owned_runs`/`add_empty_block`
+    与段落 style/pad；`DocumentBlock` 增加 style/pad_x/pad_y，
+    `DocumentRun` 增加 mono；景的选择/复制路径按多 run 段落拼接文本；
+  - 新增 `examples/jing/markdown.hpp`：轻量 Markdown → DocumentBuilder
+    （ATX 标题、围栏代码块+语言标签、引用、列表、分隔线、GFM 表格、行内
+    粗体/代码/链接）；景的 assistant 条目改走它渲染；
+  - 测试：`ui.canvas_cpp`（document 块样式 measure/position/legacy/
+    invalid/draw/selection）、新增 `jing.markdown`；ABI 头快照（ui/core）
+    已更新；实测窗口截图 OCR 可见标题/列表/引用/表格/代码块/链接；
 - 模型 fallback：`AgentSettings.fallback_models` +
   `JING_FALLBACK_MODELS`（逗号分隔）；主模型重试耗尽且非“已取消”时按候选
   顺序切换备用模型，切换成功后在当前回合保持活跃，`model_retry` 事件说明

@@ -24,6 +24,7 @@ struct DocumentRun {
     ThemeColor color = ThemeColor::text;
     bool bold = false;
     bool underline = false;
+    bool mono = false;
     std::string_view link;
 };
 
@@ -32,6 +33,9 @@ struct DocumentBlock {
     float spacing_before = 0.0f;
     float spacing_after = 0.0f;
     float indent = 0.0f;
+    std::uint32_t style = 0; /* LIBLIUI_UI_DOCUMENT_BLOCK_* */
+    float pad_x = 0.0f;
+    float pad_y = 0.0f;
 };
 
 struct DocumentDesc {
@@ -74,14 +78,19 @@ class DocumentBuilder {
 public:
     struct Paragraph {
         std::size_t run = 0;
+        std::size_t run_count = 1;
         float spacing_before = 0.0f;
         float spacing_after = 0.0f;
         float indent = 0.0f;
+        std::uint32_t style = 0; /* LIBLIUI_UI_DOCUMENT_BLOCK_* */
+        float pad_x = 0.0f;
+        float pad_y = 0.0f;
     };
 
     void add(std::string_view text, TextRole role, ThemeColor color,
              float before = 0.0f, float after = 0.0f,
-             float indent = 0.0f) {
+             float indent = 0.0f, std::uint32_t style = 0,
+             float pad_x = 0.0f, float pad_y = 0.0f) {
         std::size_t start = 0;
         for (;;) {
             const std::size_t end = text.find('\n', start);
@@ -94,8 +103,9 @@ public:
             run.role = role;
             run.color = color;
             runs_.push_back(run);
-            paragraphs_.push_back(
-                Paragraph{runs_.size() - 1, before, after, indent});
+            paragraphs_.push_back(Paragraph{runs_.size() - 1, 1, before,
+                                            after, indent, style, pad_x,
+                                            pad_y});
             before = 0.0f;
             if (end == std::string_view::npos) {
                 break;
@@ -106,9 +116,66 @@ public:
 
     void add_owned(std::string text, TextRole role, ThemeColor color,
                    float before = 0.0f, float after = 0.0f,
-                   float indent = 0.0f) {
+                   float indent = 0.0f, std::uint32_t style = 0,
+                   float pad_x = 0.0f, float pad_y = 0.0f) {
         owned_text_.push_back(std::move(text));
-        add(owned_text_.back(), role, color, before, after, indent);
+        add(owned_text_.back(), role, color, before, after, indent, style,
+            pad_x, pad_y);
+    }
+
+    // One paragraph made of several styled runs (bold spans, inline code,
+    // links ...). The run text is borrowed and must outlive the descriptor.
+    void add_runs(std::vector<DocumentRun> runs, float before = 0.0f,
+                  float after = 0.0f, float indent = 0.0f,
+                  std::uint32_t style = 0, float pad_x = 0.0f,
+                  float pad_y = 0.0f) {
+        if (runs.empty()) {
+            return;
+        }
+        const std::size_t first = runs_.size();
+        const std::size_t count = runs.size();
+        runs_.insert(runs_.end(), runs.begin(), runs.end());
+        paragraphs_.push_back(Paragraph{first, count, before, after,
+                                        indent, style, pad_x, pad_y});
+    }
+
+    // Same as add_runs(), but every run's text (and link) is copied into the
+    // builder-owned storage first, so callers may pass views into temporaries.
+    void add_owned_runs(std::vector<DocumentRun> runs,
+                        float before = 0.0f, float after = 0.0f,
+                        float indent = 0.0f, std::uint32_t style = 0,
+                        float pad_x = 0.0f, float pad_y = 0.0f) {
+        std::vector<DocumentRun> owned;
+        owned.reserve(runs.size());
+        for (DocumentRun &run : runs) {
+            if (run.text.empty() && run.link.empty()) {
+                continue;
+            }
+            if (!run.text.empty()) {
+                owned_text_.push_back(std::string(run.text));
+                run.text = owned_text_.back();
+            }
+            if (!run.link.empty()) {
+                owned_text_.push_back(std::string(run.link));
+                run.link = owned_text_.back();
+            }
+            owned.push_back(run);
+        }
+        if (owned.empty()) {
+            return;
+        }
+        const std::size_t first = runs_.size();
+        const std::size_t count = owned.size();
+        runs_.insert(runs_.end(), owned.begin(), owned.end());
+        paragraphs_.push_back(Paragraph{first, count, before, after,
+                                        indent, style, pad_x, pad_y});
+    }
+
+    // A block without text runs, e.g. LIBLIUI_UI_DOCUMENT_BLOCK_RULE.
+    void add_empty_block(std::uint32_t style, float before = 0.0f,
+                         float after = 0.0f, float indent = 0.0f) {
+        paragraphs_.push_back(Paragraph{runs_.size(), 0, before, after,
+                                        indent, style, 0.0f, 0.0f});
     }
 
     [[nodiscard]] DocumentDesc make(
@@ -117,11 +184,17 @@ public:
         blocks.reserve(paragraphs_.size());
         for (const Paragraph &paragraph : paragraphs_) {
             blocks.push_back(DocumentBlock{
-                .runs = std::span<const DocumentRun>(
-                    runs_.data() + paragraph.run, 1),
+                .runs = paragraph.run_count == 0
+                            ? std::span<const DocumentRun>{}
+                            : std::span<const DocumentRun>(
+                                  runs_.data() + paragraph.run,
+                                  paragraph.run_count),
                 .spacing_before = paragraph.spacing_before,
                 .spacing_after = paragraph.spacing_after,
                 .indent = paragraph.indent,
+                .style = paragraph.style,
+                .pad_x = paragraph.pad_x,
+                .pad_y = paragraph.pad_y,
             });
         }
         return DocumentDesc{.blocks = blocks};
@@ -199,7 +272,8 @@ make_document_view(const DocumentDesc &desc) {
             public_run.color = static_cast<std::uint32_t>(run.color);
             public_run.flags =
                 (run.bold ? LIBLIUI_UI_DOCUMENT_RUN_BOLD : 0u) |
-                (run.underline ? LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE : 0u);
+                (run.underline ? LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE : 0u) |
+                (run.mono ? LIBLIUI_UI_DOCUMENT_RUN_MONO : 0u);
             public_run.link = run.link.empty() ? nullptr : run.link.data();
             public_run.link_length =
                 static_cast<std::uint32_t>(run.link.size());
@@ -214,6 +288,9 @@ make_document_view(const DocumentDesc &desc) {
         public_block.spacing_before = block.spacing_before;
         public_block.spacing_after = block.spacing_after;
         public_block.indent = block.indent;
+        public_block.style = block.style;
+        public_block.pad_x = block.pad_x;
+        public_block.pad_y = block.pad_y;
         view.blocks.push_back(public_block);
     }
     return view;

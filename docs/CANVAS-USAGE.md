@@ -292,7 +292,9 @@ auto text = libliui::core::Text::create("decorated", style, 320.0f);
 C ABI 使用 `LIBLIUI_TEXT_STYLE_STRIKETHROUGH` 和
 `LIBLIUI_TEXT_STYLE_OVERLINE`，与已有的 `LIBLIUI_TEXT_STYLE_BOLD`、
 `LIBLIUI_TEXT_STYLE_UNDERLINE` 组合。装饰线属于视觉样式：不改变
-measure/hit-test/selection/caret，也不扩展布局高度。渲染位置优先使用 glyph
+measure/hit-test/selection/caret，也不扩展布局高度。`LIBLIUI_TEXT_STYLE_MONO`
+（bit 4）选择配置的等宽字体面（代码、日志、对齐列），只改变字形选择，
+不改变字号与布局接口，可与上面的装饰位组合。渲染位置优先使用 glyph
 字体的度量：underline 取 FreeType `underline_position/thickness`，strikethrough
 取 HarfBuzz OS/2 strikeout offset/size，overline 取字体 ascender；字体缺少对应
 度量时回退到 `0.45*descent`、`size*6/21`、`ascent`。

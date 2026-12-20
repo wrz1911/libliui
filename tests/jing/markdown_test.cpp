@@ -1,0 +1,200 @@
+#include "markdown.hpp"
+
+#include <cstdio>
+#include <string>
+#include <string_view>
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const char *message) {
+    if (!condition) {
+        ++failures;
+        std::fprintf(stderr, "FAIL markdown: %s\n", message);
+    }
+}
+
+std::string paragraph_text(
+    const libliui::ui::DocumentBuilder &builder, std::size_t block) {
+    const auto &paragraph = builder.paragraphs()[block];
+    std::string text;
+    for (std::size_t i = 0; i < paragraph.run_count; ++i) {
+        text.append(builder.runs()[paragraph.run + i].text);
+    }
+    return text;
+}
+
+} // namespace
+
+int main() {
+    using libliui::ui::DocumentBuilder;
+    using libliui::ui::TextRole;
+    using libliui::ui::ThemeColor;
+
+    {
+        // Headings map to title/heading/lead roles and are bold.
+        DocumentBuilder builder;
+        jing::markdown::render(builder, "# One\n\n## Two\n\n### Three\n",
+                               0.0f, 8.0f);
+        check(builder.paragraph_count() == 3, "three heading blocks");
+        const auto &p0 = builder.paragraphs()[0];
+        check(p0.run_count == 1 && builder.runs()[p0.run].role == TextRole::title &&
+                  builder.runs()[p0.run].bold &&
+                  builder.runs()[p0.run].text == "One",
+              "h1 is a bold title");
+        const auto &p1 = builder.paragraphs()[1];
+        check(builder.runs()[p1.run].role == TextRole::heading &&
+                  builder.runs()[p1.run].text == "Two",
+              "h2 is a heading");
+        const auto &p2 = builder.paragraphs()[2];
+        check(builder.runs()[p2.run].role == TextRole::lead &&
+                  builder.runs()[p2.run].text == "Three",
+              "h3 is a lead");
+    }
+
+    {
+        // Inline bold, code and links become styled runs.
+        DocumentBuilder builder;
+        jing::markdown::render(
+            builder,
+            "Hello **bold** and `code` and [link](https://example.test).\n",
+            0.0f, 8.0f);
+        check(builder.paragraph_count() == 1, "inline paragraph block");
+        const auto &paragraph = builder.paragraphs()[0];
+        const auto &runs = builder.runs();
+        bool saw_bold = false;
+        bool saw_code = false;
+        bool saw_link = false;
+        std::string text;
+        for (std::size_t i = 0; i < paragraph.run_count; ++i) {
+            const auto &run = runs[paragraph.run + i];
+            text.append(run.text);
+            if (run.text == "bold" && run.bold) {
+                saw_bold = true;
+            }
+            if (run.text == "code" && run.mono) {
+                saw_code = true;
+            }
+            if (run.text == "link" && run.underline &&
+                run.link == "https://example.test" &&
+                run.color == ThemeColor::accent) {
+                saw_link = true;
+            }
+        }
+        check(saw_bold && saw_code && saw_link,
+              "inline bold/code/link runs are styled");
+        check(text == "Hello bold and code and link.",
+              "inline markers are stripped from the text");
+    }
+
+    {
+        // Fenced code block: language label + CODE-styled mono block.
+        DocumentBuilder builder;
+        jing::markdown::render(
+            builder, "before\n\n```cpp\nint x = 1;\nint y = 2;\n```\n\nafter\n",
+            0.0f, 8.0f);
+        check(builder.paragraph_count() == 4,
+              "paragraph, label, code, paragraph");
+        const auto &label = builder.paragraphs()[1];
+        check(paragraph_text(builder, 1) == "cpp" &&
+                  builder.runs()[label.run].role == TextRole::caption &&
+                  builder.runs()[label.run].color == ThemeColor::text_dim,
+              "code fence language becomes a caption label");
+        const auto &code = builder.paragraphs()[2];
+        check(code.style == LIBLIUI_UI_DOCUMENT_BLOCK_CODE &&
+                  code.pad_x > 0.0f && code.pad_y > 0.0f,
+              "code block carries the CODE style and padding");
+        check(paragraph_text(builder, 2) == "int x = 1;\nint y = 2;" &&
+                  builder.runs()[code.run].mono &&
+                  builder.runs()[code.run].text.find("```") ==
+                      std::string_view::npos,
+              "code block keeps lines and drops the fence lines");
+    }
+
+    {
+        // Lists: bullet and ordered prefixes, indentation by nesting.
+        DocumentBuilder builder;
+        jing::markdown::render(builder,
+                               "- alpha\n- beta\n  - nested\n\n1. one\n2. two\n",
+                               0.0f, 8.0f);
+        check(builder.paragraph_count() == 5, "five list items");
+        check(paragraph_text(builder, 0) == "• alpha",
+              "bullet item gets a bullet prefix");
+        check(paragraph_text(builder, 2) == "• nested" &&
+                  builder.paragraphs()[2].indent >
+                      builder.paragraphs()[0].indent,
+              "nested bullet is indented further");
+        check(paragraph_text(builder, 3) == "1. one" &&
+                  paragraph_text(builder, 4) == "2. two",
+              "ordered list keeps its numbers");
+    }
+
+    {
+        // Blockquote: QUOTE style, dim text, markers stripped.
+        DocumentBuilder builder;
+        jing::markdown::render(builder, "> quoted **text**\n> second\n",
+                               0.0f, 8.0f);
+        check(builder.paragraph_count() == 1, "quote is one block");
+        const auto &quote = builder.paragraphs()[0];
+        check(quote.style == LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE &&
+                  quote.pad_y > 0.0f,
+              "quote uses the QUOTE style");
+        check(paragraph_text(builder, 0) == "quoted text\nsecond",
+              "quote text keeps lines without '>'");
+        check(builder.runs()[quote.run].color == ThemeColor::text_dim,
+              "quote text is dim");
+    }
+
+    {
+        // Horizontal rule: empty RULE block.
+        DocumentBuilder builder;
+        jing::markdown::render(builder, "above\n\n---\n\nbelow\n", 0.0f, 8.0f);
+        check(builder.paragraph_count() == 3, "paragraph, rule, paragraph");
+        const auto &rule = builder.paragraphs()[1];
+        check(rule.run_count == 0 &&
+                  rule.style == LIBLIUI_UI_DOCUMENT_BLOCK_RULE,
+              "rule is an empty RULE block");
+    }
+
+    {
+        // GFM table: header bold mono, body mono, separator dropped.
+        DocumentBuilder builder;
+        jing::markdown::render(
+            builder,
+            "| name | value |\n|------|-------|\n| a    | 1     |\n| b    | 2     |\n",
+            0.0f, 8.0f);
+        check(builder.paragraph_count() == 2, "table header + rows");
+        const auto &header = builder.paragraphs()[0];
+        check(builder.runs()[header.run].mono &&
+                  builder.runs()[header.run].bold &&
+                  paragraph_text(builder, 0) == "name  │  value",
+              "table header is bold mono cells");
+        const auto &rows = builder.paragraphs()[1];
+        check(rows.style == LIBLIUI_UI_DOCUMENT_BLOCK_CODE &&
+                  builder.runs()[rows.run].mono &&
+                  paragraph_text(builder, 1) == "a  │  1\nb  │  2",
+              "table rows are mono cells without the separator");
+    }
+
+    {
+        // Unmatched markers stay literal; plain paragraphs join lines.
+        DocumentBuilder builder;
+        jing::markdown::render(builder, "first line\nsecond * star\n\n```\nunclosed\n",
+                               0.0f, 8.0f);
+        check(builder.paragraph_count() == 2, "paragraph plus unclosed code");
+        check(paragraph_text(builder, 0) == "first line\nsecond * star",
+              "unmatched star stays literal and soft lines keep newlines");
+        check(builder.paragraphs()[1].style ==
+                      LIBLIUI_UI_DOCUMENT_BLOCK_CODE &&
+                  paragraph_text(builder, 1) == "unclosed",
+              "unclosed fence runs to the end of the text");
+    }
+
+    if (failures != 0) {
+        std::fprintf(stderr, "%d markdown checks failed\n", failures);
+        return 1;
+    }
+    std::printf("markdown tests passed\n");
+    return 0;
+}
