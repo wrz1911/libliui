@@ -4783,3 +4783,17 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - catalog JSON 同步 `colors`/`text_roles`/`space_tokens`；
 - `core.xun` 校验数量，`core.xun_json` 校验 JSON 字段；feature 增
   `token_catalog`。
+
+
+## 232. 巽为风 patch 覆盖面（B-666，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- 新增 `SetLayout`/`SetStateStyle`/`SetLeaf` 与 JSON `set_layout`/
+  `set_state_style`/`set_leaf`；
+- `core.xun_json` 通过一次 patch 修改 root layout（clip/align_x）、title
+  state_style 和 leaf，验证 Scene JSON 输出；
+- 作者字段 patch 盲区减少；app role registry 仍未实现。

@@ -404,6 +404,10 @@
   9 个 TextRole、6 个 spacing token 名称；catalog JSON 同步输出。`core.xun`
   校验计数，`core.xun_json` 校验 colors/text_roles；feature 增
   `token_catalog`。
+- 巽为风 patch 覆盖面（B-666）：新增 SetLayout/SetStateStyle/SetLeaf
+  PatchOp 及 JSON 对应 ops；`core.xun_json` 覆盖 layout clip/align、
+  state_style fill、leaf 的联动 patch。保持所有作者字段可通过不可变 patch
+  修复；仍无 app role registry。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

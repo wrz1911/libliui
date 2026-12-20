@@ -726,6 +726,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-663 | 巽为风圆角与裁剪：`Style::radius` 走现有 Canvas fill/stroke 圆角；`Layout::clip` 进入 Plan，`draw_plan` 用公开 push_clip/pop_clip 裁剪节点内容区；JSON 投影同步字段 | 用户目标要求可组合且能落真实 UI；圆角/裁剪是视觉基础元素，但应复用 Canvas 既有能力而不是另建渲染路径；只裁内容区，draw order、World/ABI/LAP 不变；文本 ellipsis 仍留作限制 |
 | B-664 | 巽为风 overlay 对齐：`Layout::align_x/align_y` 增加 start/center/end，仅用于 overlay 子节点定位；catalog/JSON 同步 alignments | 目标要求可组合；overlay 若只能左上角叠放，徽标/居中遮罩/右下角提示都要手算坐标；增加最小对齐轴而不引入 CSS position/flex 的定位体系，row/column 交叉轴行为保持现状 |
 | B-665 | 巽为风 token 词表：`Catalog`/`catalog()` 增加 ThemeColor、TextRole、spacing token 名称，JSON catalog 同步；测试校验 22/9/6 个名称 | 目标要求纯 LLM 可查询；JSON/Style 使用颜色、文本 role 和 spacing 名称，但 catalog 此前未列出这些输入词；把它们放进 catalog 避免模型从文档猜词，不增加运行时/ABI/协议 |
+| B-666 | 巽为风 patch 覆盖面：新增 SetLayout、SetStateStyle、SetLeaf 及 JSON set_layout/set_state_style/set_leaf；测试覆盖 layout clip/align、state_style fill、leaf 联动修改 | 目标要求可修复；此前 patch 不能改后续新增的 layout/state_style/leaf 字段，导致作者值存在编辑盲区；补齐后 Scene 的主要作者字段都可通过稳定 id 原子修改，仍不引入运行时/注册表/协议 |
 
 ## 3. 继承自 Lyren
 

@@ -170,6 +170,26 @@ int main() {
                "xun.patch JSON tool")) {
         return 1;
     }
+    const std::string layout_patch_request =
+        R"({"tool":"xun.patch","scene":)" + scene_json +
+        R"(,"expected_revision":3,"ops":[)"
+        R"({"op":"set_layout","id":"root","layout":{"width":{"mode":"fill"},"height":{"mode":"hug"},"padding":{"token":"lg"},"gap":{"token":"md"},"clip":true,"align_x":"center"}},)"
+        R"({"op":"set_state_style","id":"title","state_style":{"hover":{"fill":"accent"}}},)"
+        R"({"op":"set_leaf","id":"title","leaf":"app.title"}]})";
+    const std::string layout_patch_response =
+        libliui::xun::json::run_tool(*engine, *theme,
+                                     layout_patch_request);
+    if (!check(layout_patch_response.find("\"ok\":true") !=
+                   std::string::npos &&
+                   layout_patch_response.find("\"clip\":true") !=
+                       std::string::npos &&
+                   layout_patch_response.find("\"align_x\":\"center\"") !=
+                       std::string::npos &&
+                   layout_patch_response.find("\"leaf\":\"app.title\"") !=
+                       std::string::npos,
+               "xun.patch layout/state_style/leaf JSON ops")) {
+        return 1;
+    }
     Scene after_scene = *parsed_json;
     after_scene.root.children[0].text = "After";
     const std::string diff_request =

@@ -1809,6 +1809,53 @@ inline bool parse_patch_ops(const Value &value, std::string_view path,
                 return false;
             }
             out.emplace_back(SetStyle{std::move(id), style});
+        } else if (op == "set_layout") {
+            if (!reject_unknown(*object, {"op", "id", "layout"}, item_path,
+                                error)) {
+                return false;
+            }
+            std::string id;
+            Layout layout;
+            const Value *layout_value = member(*object, "layout");
+            if (!require_string("id", id) || layout_value == nullptr) {
+                return fail(error, item_path, "set_layout needs layout");
+            }
+            if (!parse_layout(*layout_value,
+                              field_path(item_path, "layout"), layout,
+                              error)) {
+                return false;
+            }
+            out.emplace_back(SetLayout{std::move(id), layout});
+        } else if (op == "set_state_style") {
+            if (!reject_unknown(*object, {"op", "id", "state_style"},
+                                item_path, error)) {
+                return false;
+            }
+            std::string id;
+            StateStyle state_style;
+            const Value *styles_value = member(*object, "state_style");
+            if (!require_string("id", id) || styles_value == nullptr) {
+                return fail(error, item_path,
+                            "set_state_style needs state_style");
+            }
+            if (!parse_state_style(*styles_value,
+                                   field_path(item_path, "state_style"),
+                                   state_style, error)) {
+                return false;
+            }
+            out.emplace_back(
+                SetStateStyle{std::move(id), state_style});
+        } else if (op == "set_leaf") {
+            if (!reject_unknown(*object, {"op", "id", "leaf"}, item_path,
+                                error)) {
+                return false;
+            }
+            std::string id;
+            std::string leaf;
+            if (!require_string("id", id) || !require_string("leaf", leaf)) {
+                return false;
+            }
+            out.emplace_back(SetLeaf{std::move(id), std::move(leaf)});
         } else if (op == "set_state") {
             if (!reject_unknown(*object, {"op", "id", "state"}, item_path,
                                 error)) {

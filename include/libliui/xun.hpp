@@ -258,6 +258,21 @@ struct SetStyle {
     Style style;
 };
 
+struct SetLayout {
+    std::string id;
+    Layout layout;
+};
+
+struct SetStateStyle {
+    std::string id;
+    StateStyle state_style;
+};
+
+struct SetLeaf {
+    std::string id;
+    std::string leaf;
+};
+
 struct SetState {
     std::string id;
     State state = State::none;
@@ -274,7 +289,8 @@ struct RemoveNode {
 };
 
 using PatchOp = std::variant<SetText, SetRole, SetSize, SetPadding, SetGap,
-                             SetStyle, SetState, InsertChild, RemoveNode>;
+                             SetStyle, SetLayout, SetStateStyle, SetLeaf,
+                             SetState, InsertChild, RemoveNode>;
 
 struct Viewport {
     float width = 0.0f;
@@ -2032,6 +2048,12 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
                         node->layout.gap = edit.gap;
                     } else if constexpr (std::is_same_v<Edit, SetStyle>) {
                         node->style = edit.style;
+                    } else if constexpr (std::is_same_v<Edit, SetLayout>) {
+                        node->layout = edit.layout;
+                    } else if constexpr (std::is_same_v<Edit, SetStateStyle>) {
+                        node->state_style = edit.state_style;
+                    } else if constexpr (std::is_same_v<Edit, SetLeaf>) {
+                        node->leaf = edit.leaf;
                     } else if constexpr (std::is_same_v<Edit, SetState>) {
                         node->state = edit.state;
                     } else {
