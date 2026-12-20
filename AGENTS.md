@@ -258,6 +258,12 @@
   不重 dump 整树；time 基准 1025/2049 节点再降到约 0.0037/0.0081ms，
   `mutate` 节点变化仍约 3.02ms。`core.agency_world` 覆盖 step(5.0) 再到
   step(7.0) 的 raw/tree 字节一致性与时间字段长度变化。
+- unixd 随机 job_id（B-638）：`shell.start` 的 `job_id` 改为
+  `getrandom(16 bytes)` 的 `session-` + 32 位小写十六进制 token，删除
+  `next_session_id` 单调计数器，插入时检查 map 碰撞并重试；随机源失败时
+  清理已创建的 stdin/PTY 资源并返回 `cannot generate session id`。
+  `unixd.protocol` 的会话上限测试校验两个 job_id 的格式和唯一性；同 uid
+  知道 id 仍可访问的语义不变。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

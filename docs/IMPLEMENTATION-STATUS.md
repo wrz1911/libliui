@@ -919,6 +919,10 @@
   主循环/退出时 join；退出时先 shutdown 活动客户端 fd 再 join，避免阻塞
   send；同步 `shell.run` 使用 `continue_fn` 在服务退出或 peer 断开时取消
   命令组；`read_line` 以 poll 检查 `shutting_down`；
+- unixd 随机 job_id（B-638）：`shell.start` 的 `job_id` 改为
+  `getrandom` 128-bit token（`session-` + 32 位 hex），删除可预测的
+  `next_session_id`；碰撞时重试，随机源失败返回
+  `cannot generate session id`；同 uid 共享语义保留但不再可枚举。
 - unix client 写超时（B-630）：`send_line` 使用 `client->timeout_ms`，
   以 `poll(POLLOUT)` + `send(MSG_DONTWAIT)` 限制大请求发送等待；发送阻塞
   与响应读取一样返回 `PLATFORM`/`ETIMEDOUT`；`test_unix_client` 以只回

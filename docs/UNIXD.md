@@ -49,10 +49,10 @@ unit 文件见
 {"op":"shell.run","command":"printf hello","timeout_ms":30000}
 {"op":"shell.run.stream","command":"printf hello","timeout_ms":30000}
 {"op":"shell.start","command":"cat","timeout_ms":30000,"stdin":true}
-{"op":"shell.poll","job_id":"session-1","wait_ms":250}
-{"op":"shell.input","job_id":"session-1","data_base64":"aGkK","eof":true}
-{"op":"shell.signal","job_id":"session-1","signal":"TERM"}
-{"op":"shell.stop","job_id":"session-1"}
+{"op":"shell.poll","job_id":"session-0123456789abcdef0123456789abcdef","wait_ms":250}
+{"op":"shell.input","job_id":"session-0123456789abcdef0123456789abcdef","data_base64":"aGkK","eof":true}
+{"op":"shell.signal","job_id":"session-0123456789abcdef0123456789abcdef","signal":"TERM"}
+{"op":"shell.stop","job_id":"session-0123456789abcdef0123456789abcdef"}
 {"op":"file.open","path":"/home/user/project.txt","flags":15}
 {"op":"file.read","handle":1,"offset":0,"capacity":65536}
 {"op":"file.write","handle":1,"offset":0,"data_base64":"aGk="}
@@ -357,8 +357,9 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个受跟踪线�
   exceeded`、置 `stop` 并终止命令，避免不轮询的客户端拖爆内存；
 - 同一 uid 的其它连接可以按 `job_id` 访问 session（设计允许：景的
   `shell.input`/`shell.signal` 用独立的惰性重连控制连接，`shell.start`/
-  `shell.poll`/`shell.stop` 用主连接）；这依赖同 uid 的信任模型，job 号
-  `session-N` 可预测，没有 per-session token；
+  `shell.poll`/`shell.stop` 用主连接）；job_id 是随机 128-bit token
+  （`session-` + 32 位小写十六进制），不可从序号枚举；知道 id 的同 uid
+  进程仍可访问，没有额外的 ACL/认证；
 - 多个连接同时 `shell.poll` 同一个 session 时，事件从共享队列 `pop`，
   每个事件只会被一个 poller 取走；首次看到 `finished` 且队列已空的 poll
   负责从 map 删除 session，之后的 poll 返回 `unknown shell session`；
@@ -389,8 +390,8 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个受跟踪线�
   `continue_fn` 终止进程组；
 - 已知限制：每连接一个线程，默认并发连接上限 64、session 上限 256（分别
   可用 `LIBLIUI_UNIXD_MAX_CLIENTS` / `LIBLIUI_UNIXD_MAX_SESSIONS` 调整）；
-  同 uid 任意本地进程可猜测 `session-N` 访问别人的 session（跨用户隔离需要
-  独立网关/session token，属于后续工作）。
+  同 uid 若获得或泄露了随机 job_id 仍可控制对应 session，没有独立 ACL/
+  认证（跨用户隔离需要独立网关/session token，属于后续工作）。
 
 ## 当前验收
 
@@ -427,6 +428,8 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个受跟踪线�
   关闭一个已有连接后新连接可重新通过 `hello`；
 - `LIBLIUI_UNIXD_MAX_SESSIONS=2` 时第三次 `shell.start` 收到
   `too many unixd sessions`，owner 连接断开后新连接可重新创建 session；
+- 连续两个 `shell.start` 返回的 job_id 都是 `session-` 加 32 位小写
+  十六进制随机 token，且互不相同，不再从 `session-N` 序号推断；
 - 假 unixd 只完成 hello 后不读后续请求时，客户端发送 2 MiB
   `request_json`（200ms 超时）必须在 deadline 附近返回
   `PLATFORM`/`ETIMEDOUT`，不能等服务端 1.5 秒后关闭连接；

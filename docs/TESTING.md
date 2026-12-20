@@ -4344,3 +4344,18 @@ taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 2048
   0.0037/0.0081ms；`mutate` 节点变化仍约 3.02ms；
 - `core.agency_world` 连续执行 `fresh.step(5.0)` 与 `fresh.step(7.0)`，
   raw/tree 快照字节保持一致且时间字段正确，覆盖时间文本长度变化。
+
+
+## 205. unixd 随机 job_id（B-638，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.' --output-on-failure
+```
+
+- `shell.start` 返回的 job_id 必须是 `session-` 加 32 位小写十六进制
+  token；`unixd.protocol` 的并发会话上限测试启动两个会话并断言格式与
+  唯一性；
+- 实现用 `getrandom(2)` 生成 16 字节随机值，按 session 表做碰撞重试；
+  随机源失败时关闭 stdin/PTY 资源并返回 `cannot generate session id`；
+- 同 uid 其它连接只要知道 job_id 仍可 poll/input/signal；随机化只移除
+  `session-N` 的序号可枚举性，不改变协议字段或 LAP/ABI。

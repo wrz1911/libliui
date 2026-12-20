@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shlex
 import signal
 import socket
@@ -490,6 +491,7 @@ def check_session_limit(daemon: str, directory: str) -> bool:
         )
         owner = connect_with_retry(path, time.monotonic() + 5)
         call(owner, {"op": "hello", "protocol": "libliui-unix/0.1"})
+        job_ids: list[str] = []
         for _ in range(2):
             started = call(
                 owner,
@@ -500,9 +502,15 @@ def check_session_limit(daemon: str, directory: str) -> bool:
                     "stdin": False,
                 },
             )["result"]
-            if not started.get("job_id"):
+            job_id = started.get("job_id")
+            if (
+                not isinstance(job_id, str)
+                or re.fullmatch(r"session-[0-9a-f]{32}", job_id) is None
+                or job_id in job_ids
+            ):
                 print(f"session cap setup failed: {started}", file=sys.stderr)
                 return False
+            job_ids.append(job_id)
         response = raw_call(
             owner,
             {

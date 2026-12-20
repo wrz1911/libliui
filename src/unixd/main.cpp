@@ -36,6 +36,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/ioctl.h>
+#include <sys/random.h>
 #include <sys/wait.h>
 #include <sys/un.h>
 #include <termios.h>
@@ -239,6 +240,33 @@ struct LiveClientGuard {
     }
 };
 
+bool make_session_id(std::string &out) {
+    std::array<unsigned char, 16> bytes{};
+    std::size_t filled = 0;
+    while (filled < bytes.size()) {
+        const ssize_t count =
+            ::getrandom(bytes.data() + filled, bytes.size() - filled, 0);
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        if (count == 0) {
+            return false;
+        }
+        filled += static_cast<std::size_t>(count);
+    }
+    static constexpr char digits[] = "0123456789abcdef";
+    out = "session-";
+    out.reserve(out.size() + bytes.size() * 2);
+    for (const unsigned char byte : bytes) {
+        out.push_back(digits[byte >> 4]);
+        out.push_back(digits[byte & 0x0f]);
+    }
+    return true;
+}
+
 struct ClientThread {
     std::thread thread;
     std::atomic<bool> finished{false};
@@ -279,7 +307,6 @@ void shutdown_client_threads(
 
 std::mutex sessions_mutex;
 std::map<std::string, std::shared_ptr<ShellSession>> sessions;
-std::uint64_t next_session_id = 1;
 
 bool queue_session_event(ShellSession &session, nlohmann::json event) {
     bool queued = true;
@@ -651,6 +678,7 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
     std::string id;
     bool rejected_shutdown = false;
     bool rejected_limit = false;
+    bool rejected_random = false;
     {
         std::lock_guard lock(sessions_mutex);
         if (shutting_down.load()) {
@@ -658,11 +686,18 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
         } else if (sessions.size() >= max_sessions) {
             rejected_limit = true;
         } else {
-            id = "session-" + std::to_string(next_session_id++);
-            sessions[id] = session;
+            for (;;) {
+                if (!make_session_id(id)) {
+                    rejected_random = true;
+                    break;
+                }
+                if (sessions.emplace(id, session).second) {
+                    break;
+                }
+            }
         }
     }
-    if (rejected_shutdown || rejected_limit) {
+    if (rejected_shutdown || rejected_limit || rejected_random) {
         if (session->input_fd >= 0) {
             (void)::close(session->input_fd);
             session->input_fd = -1;
@@ -674,7 +709,11 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
             return send_error(fd, "service is shutting down",
                               LIBLIUI_RESULT_INVALID_STATE);
         }
-        return send_error(fd, "too many unixd sessions",
+        if (rejected_limit) {
+            return send_error(fd, "too many unixd sessions",
+                              LIBLIUI_RESULT_PLATFORM);
+        }
+        return send_error(fd, "cannot generate session id",
                           LIBLIUI_RESULT_PLATFORM);
     }
     if (tty) {
