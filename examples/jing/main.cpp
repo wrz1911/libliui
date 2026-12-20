@@ -3672,7 +3672,7 @@ public:
         argv.push_back(host);
         std::string remote_command = env_or("JING_REMOTE_COMMAND");
         if (remote_command.empty()) {
-            remote_command = "libliui_jing --mode rpc";
+            remote_command = "libliui_jing --mode rpc --serve";
         }
         {
             std::size_t start = 0;
@@ -19120,6 +19120,7 @@ int main(int argc, char **argv) {
     std::string unix_socket;
     std::string unix_host;
     std::string remote_session_host;
+    bool serve_requested = false;
     std::string screenshot_path;
     std::optional<std::size_t> max_steps_override;
     bool atspi_requested = false;
@@ -19190,6 +19191,10 @@ int main(int argc, char **argv) {
             remote_session_host = std::string(argv[++i]);
             continue;
         }
+        if (argument == "--serve") {
+            serve_requested = true;
+            continue;
+        }
         if (argument == "--screenshot" && i + 1 < argc) {
             screenshot_path = std::string(argv[++i]);
             continue;
@@ -19216,7 +19221,7 @@ int main(int argc, char **argv) {
                          "[--agency SOCKET] [--atspi] "
                          "[--fullscreen] [--autostart] "
                          "[--unix-socket PATH] [--unix-host NAME] "
-                         "[--remote-session HOST] "
+                         "[--remote-session HOST] [--serve] "
                          "[--screenshot PATH] [--max-steps N]\n",
                          argv[0]);
             return 0;
@@ -19294,9 +19299,15 @@ int main(int argc, char **argv) {
 
     // One instance lock per execution host: a local window and a note
     // window can run side by side against the same state directory.
+    // --serve marks this process as a remote session server: it shares the
+    // state dir with a local Jing window (same sessions) and takes its own
+    // lock so the window's single-instance lock does not block it.
     InstanceLock instance_lock;
-    if (!acquire_instance_lock(session_root(), active_host_name,
-                               instance_lock)) {
+    if (!acquire_instance_lock(
+            session_root(),
+            serve_requested ? std::string_view("rpc-server")
+                            : std::string_view(active_host_name),
+            instance_lock)) {
         return 3;
     }
 
