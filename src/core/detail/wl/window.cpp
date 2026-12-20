@@ -5,6 +5,7 @@
 #include "wl/window.hpp"
 
 #include <algorithm>
+#include <ctime>
 #include <cerrno>
 #include <cstring>
 #include <cstdlib>
@@ -125,6 +126,12 @@ namespace libliui::wl {
     }
 
     Window::~Window() {
+        for (auto &pending : presentation_feedback_) {
+            if (pending.feedback != nullptr) {
+                wp_presentation_feedback_destroy(pending.feedback);
+            }
+        }
+        presentation_feedback_.clear();
         clear_pointer_constraint();
         clear_pending_color();
         if (color_surface_ != nullptr) {
@@ -704,7 +711,85 @@ namespace libliui::wl {
             int b = margin_ ? resize_border_ : 0;
             set_input_region(margin_ - b, margin_ - b, width_ + 2 * b, height_ + 2 * b);
         }
+        request_presentation_feedback();
         request_frame();
+    }
+
+    void Window::request_presentation_feedback() {
+        if (display_.presentation == nullptr) {
+            return;
+        }
+        auto *feedback = wp_presentation_feedback(
+            display_.presentation, surface_);
+        if (feedback == nullptr) {
+            return;
+        }
+        static const wp_presentation_feedback_listener listener{
+            .sync_output =
+                [](void *, struct wp_presentation_feedback *, wl_output *) {},
+            .presented =
+                [](void *data, struct wp_presentation_feedback *feedback,
+                   uint32_t tv_sec_hi, uint32_t tv_sec_lo,
+                   uint32_t tv_nsec, uint32_t, uint32_t, uint32_t,
+                   uint32_t) {
+                    static_cast<Window *>(data)
+                        ->on_presentation_presented(
+                            feedback, tv_sec_hi, tv_sec_lo, tv_nsec);
+                },
+            .discarded =
+                [](void *data, struct wp_presentation_feedback *feedback) {
+                    static_cast<Window *>(data)
+                        ->on_presentation_discarded(feedback);
+                },
+        };
+        timespec now{};
+        double submitted_ms = -1.0;
+        if (clock_gettime(display_.presentation_clock_id, &now) == 0) {
+            submitted_ms =
+                static_cast<double>(now.tv_sec) * 1000.0 +
+                static_cast<double>(now.tv_nsec) / 1000000.0;
+        }
+        wp_presentation_feedback_add_listener(feedback, &listener, this);
+        try {
+            presentation_feedback_.push_back({feedback, submitted_ms});
+        } catch (...) {
+            wp_presentation_feedback_destroy(feedback);
+            throw;
+        }
+    }
+
+    void Window::on_presentation_presented(
+        struct wp_presentation_feedback *feedback, uint32_t tv_sec_hi,
+        uint32_t tv_sec_lo, uint32_t tv_nsec) {
+        const std::uint64_t seconds =
+            (static_cast<std::uint64_t>(tv_sec_hi) << 32) | tv_sec_lo;
+        const double presented_ms =
+            static_cast<double>(seconds) * 1000.0 +
+            static_cast<double>(tv_nsec) / 1000000.0;
+        for (auto it = presentation_feedback_.begin();
+             it != presentation_feedback_.end(); ++it) {
+            if (it->feedback == feedback) {
+                if (it->submitted_ms >= 0.0) {
+                    last_present_latency_ms_ =
+                        presented_ms - it->submitted_ms;
+                }
+                presentation_feedback_.erase(it);
+                break;
+            }
+        }
+        wp_presentation_feedback_destroy(feedback);
+    }
+
+    void Window::on_presentation_discarded(
+        struct wp_presentation_feedback *feedback) {
+        for (auto it = presentation_feedback_.begin();
+             it != presentation_feedback_.end(); ++it) {
+            if (it->feedback == feedback) {
+                presentation_feedback_.erase(it);
+                break;
+            }
+        }
+        wp_presentation_feedback_destroy(feedback);
     }
 
 } // namespace libliui::wl

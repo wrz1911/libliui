@@ -270,8 +270,10 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   GPU 中位约 0.222ms，CPU（含展平、资源、提交/等待）约 0.993ms；它只测
   掩码 batch，不是完整帧或 present timing。B-644 又给窗口主 draw 加
   per-slot timestamp：`new` 64 条路径的 mask batch GPU 约 1.80–1.98ms、
-  主 draw GPU 约 2.02–2.25ms（两次提交，分项不是单次完整帧）；present
-  timing 仍缺。逐帧 `capture_next` 读回在本机约 323ms/帧（0 条路径也如此），
+  主 draw GPU 约 2.02–2.25ms（两次提交，分项不是单次完整帧）；B-645 绑定
+  `wp_presentation`，真实窗口 present 延迟约 7.7–9.0ms（请求 feedback 到
+  compositor presented，不是 GPU 时间）。逐帧 `capture_next` 读回在本机
+  约 323ms/帧（0 条路径也如此），
   不能作为成本指标，已排除；
 - `World::snapshot` 的 children 全表扫描已改为每次线性构建 parent 映射；
   公开 `snapshot_json` 已复用 `snapshot_dump` 缓存（B-631）：未变化时

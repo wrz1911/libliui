@@ -52,7 +52,11 @@
   缓冲写 TOP/BOTTOM，槽位复用时读取 `last_draw_gpu_ms()`；
   `window_canvas_bench` 分开输出 mask batch 和主 draw。new 64 条路径：
   mask 约 1.80–1.98ms、主 draw 约 2.02–2.25ms（两次提交，非单次完整帧）；
-  reuse 主 draw 约 1.87ms；present timing 未测。
+  reuse 主 draw 约 1.87ms。
+- 真实窗口 present timing（B-645）：绑定 Wayland `wp_presentation`，在
+  `prepare_present` 提交前请求 feedback，`presented` 时间减去请求时间；
+  reuse/new 中位约 8.95–8.99 / 7.71–7.92ms（请求 feedback 到 compositor
+  presented；不是 GPU 时间，不含更早 draw/回调）。
 - 真实窗口静态资源基准（B-635）：新增
   `tests/benchmark/window_resource_bench.cpp` 与
   `scripts/bench-window-resources.sh`；8 面板、92x64 Image：Gradient

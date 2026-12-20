@@ -8,6 +8,7 @@
 #include <optional>
 #include <utility>
 #include <string>
+#include <vector>
 
 #include "wl/surface.hpp"
 
@@ -186,6 +187,12 @@ namespace libliui::wl {
 
         // Must run right before the frame is presented (the present commits the surface).
         void prepare_present();
+        // Internal diagnostic: time from presentation feedback request to the
+        // compositor's presented event. Empty when wp_presentation is absent
+        // or no feedback has been delivered yet.
+        std::optional<double> last_present_latency_ms() const {
+            return last_present_latency_ms_;
+        }
 
         void on_pointer(const PointerEvent &e) override {
             cb_.pointer(e);
@@ -244,6 +251,16 @@ namespace libliui::wl {
         }
 
     private:
+        struct PendingPresentation {
+            struct wp_presentation_feedback *feedback = nullptr;
+            double submitted_ms = -1.0;
+        };
+        void request_presentation_feedback();
+        void on_presentation_presented(
+            struct wp_presentation_feedback *feedback, uint32_t tv_sec_hi,
+            uint32_t tv_sec_lo, uint32_t tv_nsec);
+        void on_presentation_discarded(
+            struct wp_presentation_feedback *feedback);
         void on_scale_changed() override;
         void on_frame_done() override;
         void update_margin();
@@ -265,6 +282,8 @@ namespace libliui::wl {
         zwp_confined_pointer_v1 *confined_pointer_ = nullptr;
         wp_color_management_surface_v1 *color_surface_ = nullptr;
         wp_image_description_v1 *pending_color_description_ = nullptr;
+        std::vector<PendingPresentation> presentation_feedback_;
+        std::optional<double> last_present_latency_ms_;
         ColorMode pending_color_mode_ = ColorMode::default_mode;
         ColorMode color_mode_ = ColorMode::default_mode;
 

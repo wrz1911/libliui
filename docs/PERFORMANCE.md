@@ -336,8 +336,32 @@ new            2.0872                1.8635     （另两次 draw/stencil：2.25
 
 主 draw 与掩码 batch 是两次 queue submission，这里给出分项而不是单次
 “完整帧 GPU”时间；new 模式可把两项约 3.9–4.2ms 当作该场景的 GPU 组成
-参考，但不能把它当成一次测量。`vkQueuePresentKHR` 的呈现完成、合成器
-present timing 和 `capture_next` 读回仍不在口径内。
+参考，但不能把它当成一次测量。`vkQueuePresentKHR` 的呈现完成与
+`capture_next` 读回不在本分项口径内；合成器 present timing 见 B-645。
+
+## 真实窗口 present timing（B-645）
+
+Wayland `wp_presentation` 已绑定为内部诊断：`prepare_present` 在提交前创建
+`wp_presentation_feedback`，用 `wp_presentation.clock_id` 指定的时钟记录
+请求时间；收到 `presented` 事件后计算
+`present_timestamp - request_timestamp`，`last_present_latency_ms()` 返回
+最近一次延迟。`discarded` 和 Window 析构会销毁未完成的 feedback。
+
+`window_canvas_bench` 在预热后收集 27 个 present 样本（Release
+`bench-local`、绑定 CPU 2、64 条路径、30 帧、两次运行）：
+
+```text
+mode   present_latency_median_ms
+reuse          8.9466 / 8.9933
+new            7.7091 / 7.9227
+```
+
+这个值从**请求 present feedback（`vkQueueSubmit2` 之后、`vkQueuePresentKHR`
+之前）到 compositor 报告 `presented`**，包含 present 排队、合成等待和
+呈现完成；不包含更早的 frame callback/GPU draw，也不是 GPU timestamp。
+合成器不支持 `wp_presentation` 时没有样本。它补上了 present timing 的
+可重复测量口径，但不能与主 draw 或 mask batch GPU 时间直接拼接成单次
+完整帧。
 
 ## LAP observe 的 JSON 快照（B-608）
 

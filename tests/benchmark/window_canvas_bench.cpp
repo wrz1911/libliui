@@ -116,9 +116,11 @@ int main(int argc, char **argv) {
 
     std::optional<libliui::core::Window> window;
     libliui::gfx::Renderer *renderer = nullptr;
+    libliui::wl::Window *native_window = nullptr;
     std::vector<double> record_ms;
     std::vector<double> gpu_ms;
     std::vector<double> gpu_stencil_ms;
+    std::vector<double> present_ms;
     std::vector<double> frame_interval_ms;
     constexpr std::size_t warmup_frames = 5;
     const std::size_t total_frames =
@@ -141,6 +143,13 @@ int main(int argc, char **argv) {
             if (const auto stencil = renderer->last_stencil_gpu_ms();
                 stencil.has_value()) {
                 gpu_stencil_ms.push_back(*stencil);
+            }
+            if (native_window != nullptr) {
+                if (const auto present =
+                        native_window->last_present_latency_ms();
+                    present.has_value()) {
+                    present_ms.push_back(*present);
+                }
             }
         }
         const Clock::time_point start = Clock::now();
@@ -201,6 +210,7 @@ int main(int argc, char **argv) {
         window->native_handle()->app->wayland) {
         renderer = &window->native_handle()->app->wayland->renderer;
         renderer->set_gpu_timing_enabled(true);
+        native_window = window->native_handle()->native.get();
     }
 
     std::jthread watchdog([&](std::stop_token stop) {
@@ -241,6 +251,13 @@ int main(int argc, char **argv) {
             std::string(mode).c_str(), path_count, gpu_ms.size(),
             percentile(gpu_ms, 0.5), gpu_stencil_ms.size(),
             percentile(gpu_stencil_ms, 0.5));
+    }
+    if (!present_ms.empty()) {
+        std::printf(
+            "window canvas present: mode=%-8s paths=%-3d samples=%zu "
+            "present_latency_median_ms=%.4f\n",
+            std::string(mode).c_str(), path_count, present_ms.size(),
+            percentile(present_ms, 0.5));
     }
     return 0;
 }

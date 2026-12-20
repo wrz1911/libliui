@@ -312,6 +312,7 @@ target_link_libraries(libliui_core_internal_objects
 
 add_wayland_protocols(libliui_core_internal_objects
     ${WP_DIR}/stable/xdg-shell/xdg-shell.xml
+    ${WP_DIR}/stable/presentation-time/presentation-time.xml
     ${WP_DIR}/stable/viewporter/viewporter.xml
     ${WP_DIR}/stable/tablet/tablet-v2.xml
     ${WP_DIR}/staging/cursor-shape/cursor-shape-v1.xml

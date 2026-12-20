@@ -4,6 +4,7 @@
 
 #pragma once
 #include <cstdint>
+#include <ctime>
 #include <functional>
 #include <memory>
 #include <string>
@@ -53,6 +54,8 @@ namespace libliui::wl {
         wl_seat *seat = nullptr;
         wp_viewporter *viewporter = nullptr;
         wp_fractional_scale_manager_v1 *fractional_scale = nullptr;
+        wp_presentation *presentation = nullptr;
+        int presentation_clock_id = CLOCK_MONOTONIC;
         wp_cursor_shape_manager_v1 *cursor_shape = nullptr;
         wp_color_manager_v1 *color_manager = nullptr;
         uint32_t color_features = 0;

@@ -300,7 +300,12 @@
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
   new 64 条路径 30 帧：mask GPU 约 1.80–1.98ms、主 draw GPU 约
   2.02–2.25ms（两次提交，分项不是单次完整帧）；reuse 主 draw 约 1.87ms。
-  present timing/合成器完成仍不在口径内。
+  主 draw 分项不含掩码 batch。
+- 真实窗口 present timing（B-645）：绑定 Wayland `wp_presentation`，在
+  `prepare_present` 提交前请求 feedback，用 `clock_id` 时钟算
+  `present_timestamp - request_timestamp`；`discarded`/Window 析构销毁
+  pending feedback。真实窗口 reuse/new 中位约 8.95–8.99 / 7.71–7.92ms
+  （请求 feedback 到 compositor presented，不是 GPU 时间）；无协议时无样本。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate
@@ -308,7 +313,7 @@
   同步 mask 生成；帧间隔只能作调度参考。逐帧 `capture_next` 在本机即使
   0 条路径也约 323ms/帧，不能用作成本指标，已排除。B-641 已改为帧内
   批量提交，但仍是 draw 前一次同步等待，不是异步生成；GPU timestamp 已由
-  B-643/B-644 覆盖 mask batch 与主 draw 分项，present timing 未决。
+  B-643/B-644 覆盖 mask batch 与主 draw 分项，present timing 由 B-645 覆盖。
 - shell/PTY 等待错误（B-613）：`run_shell`/`run_pty` 在 `waitpid` 失败
   （如宿主忽略 `SIGCHLD` 导致 ECHILD）时不再把退出码留作 0，而是返回
   `LIBLIUI_RESULT_PLATFORM`；最终等待路径也重试 EINTR 并检查失败。

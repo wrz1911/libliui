@@ -10,6 +10,7 @@
 #include "color-management-v1-client.h"
 #include "fractional-scale-v1-client.h"
 #include "pointer-constraints-unstable-v1-client.h"
+#include "presentation-time-client.h"
 #include "primary-selection-unstable-v1-client.h"
 #include "relative-pointer-unstable-v1-client.h"
 #include "tablet-v2-client.h"

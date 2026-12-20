@@ -4462,5 +4462,24 @@ bash scripts/bench-window-canvas.sh
   槽位下次复用并等待旧 fence 后读取；`query_pending` 防止重读；
 - 本机 Release `bench-local`、64 条路径、30 帧：new 模式掩码 batch GPU 约
   1.80–1.98ms、主 draw GPU 约 2.02–2.25ms；reuse 主 draw 约 1.87ms；
-- 这是两次 queue submission 的分项，不是单次完整帧 GPU；present timing、
-  合成器呈现完成与 `capture_next` 仍不在口径内。
+- 这是两次 queue submission 的分项，不是单次完整帧 GPU；present timing
+  见 B-645，`capture_next` 仍不在口径内。
+
+
+## 212. 真实窗口 present timing（B-645，2026-12-20）
+
+```sh
+bash scripts/bench-window-canvas.sh
+```
+
+- 绑定 Wayland `wp_presentation`；`prepare_present` 在提交前创建
+  `wp_presentation_feedback`，用 `wp_presentation.clock_id` 记录的时钟值
+  保存请求时间；`presented` 事件到达后以 `present_time - request_time`
+  写入 `last_present_latency_ms()`；
+- `discarded` 与 Window 析构销毁未完成 feedback；合成器不提供
+  `wp_presentation` 时基准不输出 present 行；
+- 本机两次 Release `bench-local` 运行、64 条路径、30 帧：reuse 中位约
+  8.9466/8.9933ms，new 约 7.7091/7.9227ms（27 个样本）；
+- 该值从 present feedback 请求（`vkQueueSubmit2` 之后、`vkQueuePresentKHR`
+  之前）到 compositor `presented`，不含更早的 frame callback/GPU draw；
+  不是 GPU timestamp，也不能与主 draw/mask GPU 时间直接拼成单次完整帧。
