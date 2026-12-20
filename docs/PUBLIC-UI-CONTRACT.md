@@ -15,6 +15,9 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   以及 Splitter、List、DocumentTable、DateTimePicker、Scrollbar、ScrollArea、
   Menu、文本/文档位置与选择等无状态几何/命中结果。hovered/focused/pressed/
   checked 等状态仍由调用方传入；
+- `ui::DocumentBuilder`（C++26 便捷器，不新增 C ABI 符号）把多行文本拆成
+  单 run 的 `DocumentBlock` 并生成 `DocumentDesc`；`add` 借用文本，
+  `add_owned` 保留副本，builder 与 blocks 必须在 descriptor 使用期间存活；
 - **显式有状态控制器**：调用方持有对象并决定何时调用；它们不打开窗口：
   - `ui::TextEdit` 管理文本、grapheme 选区、撤销/重做、IME preedit 和按键
     文本回退，不包含视觉布局、主题、滚动或全局键位映射（B-419）；

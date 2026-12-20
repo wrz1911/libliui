@@ -346,7 +346,8 @@
 - B2 应用级重新栅格化（B-472）：注册/替换/注销图标推进内部版本，
   `Atlas::icon` 检测版本后清除图标缓存并重新栅格化；字形/图标/路径 mask
   仍按物理尺寸缓存，scale 变化自然重建。景在 `Theme` 对象变化时清空
-  `EntryViewCache`、`DocumentHitTester` 和输入布局；文档化应用自有栅格
+  `EntryViewCache`、`DocumentHitTester`，输入 `TextLayout` 在下次访问时
+  按主题重建；文档化应用自有栅格
   缓存需按物理 scale/主题/资源版本失效。景没有保留渲染条目的纹理缓存；
   不新增公共 ABI。
 - HDR 色彩调研：[Wayland color-management protocol](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/color-management/color-management-v1.xml)
@@ -606,6 +607,19 @@
   `sidebar_session_items()` 的父索引改为 `unordered_map`（O(n)），App 按
   sessions 快照缓存扁平列表。实测当前 Release 1000 条 entries 一次拷贝约
   1ms，3.8MiB 全文 FNV 约 26ms；完整窗口 CPU 尚未在本轮回测。
+- 2026-12-20 晚第五轮（UI 下沉）：
+  - `ui::DocumentBuilder` 从景提升到公共 `libliui/ui/document.hpp`
+    （`add`/`add_owned`/`make`/`clear`/`paragraphs`/`runs`）；景的
+    `EntryViewCache`、展示文档以及命令/询问文档改用它；纯 C++ 公共头
+    便捷器，不新增 C ABI 符号。
+  - 景输入框改用公共 `ui::TextLayout`：折行、caret、selection rects、
+    `position_at` 和 preedit 映射都由 UI 负责；删除景的 `InputLayoutLine`/
+    `InputPrefixPosition`、逐码点 `Canvas.measure_text` 折行和前缀宽度表。
+    景只保留滚动、键位映射、绘制和样式；文本绘制使用公共 core
+    `draw_text_runs`，候选窗 caret rect 来自 `TextLayout`。`input_layout_`
+    字段已删除，`input_select_line_at`/Home/End/垂直移动改用
+    `position_at`/`caret_rect`；长词按公共 UAX 断行保持单行，输入框用
+    `input_scroll_x_` 横向滚动跟随光标。
 - OCR 缓存预算（B-524）：8 条 + 1 MiB 文本上限，超限淘汰最旧；
   `memory_status.local.cache.l2.ocr` 报告 entries/bytes/limit/capacity/hits/misses。
 - SQLite L3（B-525）：热库 `cache_size=-65536`（64 MiB）、
@@ -677,8 +691,9 @@
   多行插入；`apply_text_input` 按 delete→commit→preedit 顺序并最多产生一次
   撤销快照。`libliui_core_text_grapheme_next/prev/floor/ceil` 暴露公共
   UAX #29 边界，供公共 UI 和外部调用方使用。控制器不包含布局、键位映射或
-  window/theme 依赖；景的多行输入框已改用该控制器，景仍保留换行布局、
-  滚动和键位映射。
+  window/theme 依赖；景的多行输入框已改用该控制器，折行/caret/selection/
+  position 几何改用 `ui::TextLayout`，景保留滚动、键位映射、绘制样式与
+  焦点策略。
 - IME/撤销设计的参考：preedit 不是文档内容也不进入 undo；一次 IME commit
   及其前面的 fallback 删除应作为一个事务。参考
   [gpui-kit input state](https://github.com/longbridge/gpui-kit/blob/main/crates/base/src/input/base/state.rs)
@@ -1146,7 +1161,8 @@
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。
     文本、选区、撤销、IME preedit 与按键回退由公共 `libliui::ui::TextEdit`
-    维护；`examples/jing/main.cpp` 只维护换行布局、滚动和键位映射。
+    维护，折行、caret、selection 与 position 几何由公共 `ui::TextLayout`
+    维护；`examples/jing/main.cpp` 只维护滚动、键位映射、绘制样式与焦点策略。
     `set_text_input` 按折行/滚动/preedit 计算真实光标矩形并同步
     surrounding/cursor/anchor，搜索框也按自身光标位置发送，不能退回整个
     输入框作为候选窗锚点。
@@ -1164,7 +1180,7 @@
     重新暴露页签。事件标题仍保留 `MM-DD HH:MM:SS`（`Entry::timestamp`，fork
     保留原时间）。
   - 景应用层显示（2026-12-20 已落地一部分）：聊天与系统 IO 都走
-    `add_entry_blocks` → `DocumentBuilder`，按 Channel 过滤，不改数据库
+    `add_entry_blocks` → `ui::DocumentBuilder`，按 Channel 过滤，不改数据库
     schema、不抹掉 Entry 原文。已实现显示层清理 ANSI/回车/制表符，shell
     结果的 exit/pid/job/信号/超时摘要与 stdout/stderr 分区，工具结果 JSON
     缩进，以及按 Kind 区分标题/正文颜色与代码块缩进。推理/工具过程/流式
@@ -1584,7 +1600,7 @@
     ② `EntryViewCache::CachedDocument`：`document_for_slot(slot, entry)`
     （`mutable std::map<std::size_t, CachedDocument> document_cache_`，容量
     `document_cache_limit = 64`，用 `document_cache_clock_` 做 LRU 淘汰）缓存
-    `DocumentBuilder builder; std::vector<DocumentBlock> blocks;
+    `ui::DocumentBuilder builder; std::vector<DocumentBlock> blocks;
     DocumentDesc desc;` 以及 `measured_width/measured_height/has_measured`；
     签名为 title/text FNV + id/timestamp/kind/channel/flags，槽位被复用时会
     重建；`desc` 的 span 指向 `blocks`，`blocks[].runs` 指向 `builder.runs`

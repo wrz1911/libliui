@@ -1,9 +1,12 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <expected>
 #include <limits>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -57,6 +60,101 @@ struct DocumentSelection {
     std::uint32_t start_byte = 0;
     std::uint32_t end_block = 0;
     std::uint32_t end_byte = 0;
+};
+
+/*
+ * Small builder for public DocumentDesc values. add() borrows caller text for
+ * as long as the builder or a made descriptor uses it; add_owned() keeps a
+ * copy for dynamically generated text. make() returns spans into this builder
+ * and the supplied blocks vector: both must stay alive and unmodified while
+ * the descriptor is used. Lines are split on '\n'; each line becomes its own
+ * single-run block.
+ */
+class DocumentBuilder {
+public:
+    struct Paragraph {
+        std::size_t run = 0;
+        float spacing_before = 0.0f;
+        float spacing_after = 0.0f;
+        float indent = 0.0f;
+    };
+
+    void add(std::string_view text, TextRole role, ThemeColor color,
+             float before = 0.0f, float after = 0.0f,
+             float indent = 0.0f) {
+        std::size_t start = 0;
+        for (;;) {
+            const std::size_t end = text.find('\n', start);
+            const std::string_view line =
+                text.substr(start, end == std::string_view::npos
+                                       ? std::string_view::npos
+                                       : end - start);
+            DocumentRun run;
+            run.text = line;
+            run.role = role;
+            run.color = color;
+            runs_.push_back(run);
+            paragraphs_.push_back(
+                Paragraph{runs_.size() - 1, before, after, indent});
+            before = 0.0f;
+            if (end == std::string_view::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+    }
+
+    void add_owned(std::string text, TextRole role, ThemeColor color,
+                   float before = 0.0f, float after = 0.0f,
+                   float indent = 0.0f) {
+        owned_text_.push_back(std::move(text));
+        add(owned_text_.back(), role, color, before, after, indent);
+    }
+
+    [[nodiscard]] DocumentDesc make(
+        std::vector<DocumentBlock> &blocks) const {
+        blocks.clear();
+        blocks.reserve(paragraphs_.size());
+        for (const Paragraph &paragraph : paragraphs_) {
+            blocks.push_back(DocumentBlock{
+                .runs = std::span<const DocumentRun>(
+                    runs_.data() + paragraph.run, 1),
+                .spacing_before = paragraph.spacing_before,
+                .spacing_after = paragraph.spacing_after,
+                .indent = paragraph.indent,
+            });
+        }
+        return DocumentDesc{.blocks = blocks};
+    }
+
+    void clear() noexcept {
+        runs_.clear();
+        paragraphs_.clear();
+        owned_text_.clear();
+    }
+
+    [[nodiscard]] bool empty() const noexcept {
+        return paragraphs_.empty();
+    }
+
+    [[nodiscard]] std::size_t paragraph_count() const noexcept {
+        return paragraphs_.size();
+    }
+
+    [[nodiscard]] const std::vector<Paragraph> &
+    paragraphs() const noexcept {
+        return paragraphs_;
+    }
+
+    [[nodiscard]] const std::vector<DocumentRun> &
+    runs() const noexcept {
+        return runs_;
+    }
+
+private:
+    std::vector<DocumentRun> runs_;
+    std::vector<Paragraph> paragraphs_;
+    std::deque<std::string> owned_text_;
 };
 
 namespace detail {

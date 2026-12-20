@@ -77,6 +77,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/color.hpp"
 #include "libliui/core/input.hpp"
+#include "libliui/core/text_layout.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/desktop/desktop.h"
 #include "libliui/tray/tray.h"
@@ -90,6 +91,7 @@
 #include "libliui/ui/scrollbar.hpp"
 #include "libliui/ui/text_edit.hpp"
 #include "libliui/ui/text_field.hpp"
+#include "libliui/ui/text_layout.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/unix/unix.hpp"
 
@@ -113,6 +115,7 @@ using libliui::ui::ScrollbarDesc;
 using libliui::ui::ScrollbarOrientation;
 using libliui::ui::ScrollbarPart;
 using libliui::ui::TextEdit;
+using libliui::ui::DocumentBuilder;
 
 using Entry = jing::Entry;
 
@@ -190,17 +193,6 @@ constexpr std::uint32_t key_mod_alt = 4u;
 constexpr std::uint32_t key_mod_super = 8u;
 constexpr float scrollbar_thickness = 12.0f;
 constexpr std::chrono::milliseconds layout_background_budget{2};
-
-struct InputPrefixPosition {
-    std::size_t offset = 0;
-    float width = 0.0f;
-};
-
-struct InputLayoutLine {
-    std::size_t start = 0;
-    std::size_t end = 0;
-    std::vector<InputPrefixPosition> prefixes;
-};
 
 enum class ScrollDragTarget {
     none,
@@ -2117,67 +2109,6 @@ struct AgentWorkerState {
     std::atomic<bool> finished{false};
 };
 
-struct DocumentBuilder {
-    struct Paragraph {
-        std::size_t run = 0;
-        float spacing_before = 0.0f;
-        float spacing_after = 0.0f;
-        float indent = 0.0f;
-    };
-
-    std::vector<libliui::ui::DocumentRun> runs;
-    std::vector<Paragraph> paragraphs;
-    std::deque<std::string> owned_text;
-
-    void add(std::string_view text, TextRole role, ThemeColor color,
-             float before = 0.0f, float after = 0.0f,
-             float indent = 0.0f) {
-        std::size_t start = 0;
-        for (;;) {
-            const std::size_t end = text.find('\n', start);
-            const std::string_view line =
-                text.substr(start, end == std::string_view::npos
-                                       ? std::string_view::npos
-                                       : end - start);
-            libliui::ui::DocumentRun run;
-            run.text = line;
-            run.role = role;
-            run.color = color;
-            runs.push_back(run);
-            paragraphs.push_back(
-                Paragraph{runs.size() - 1, before, after, indent});
-            before = 0.0f;
-            if (end == std::string_view::npos) {
-                break;
-            }
-            start = end + 1;
-        }
-    }
-
-    void add_owned(std::string text, TextRole role, ThemeColor color,
-                   float before = 0.0f, float after = 0.0f,
-                   float indent = 0.0f) {
-        owned_text.push_back(std::move(text));
-        add(owned_text.back(), role, color, before, after, indent);
-    }
-
-    libliui::ui::DocumentDesc make(
-        std::vector<libliui::ui::DocumentBlock> &blocks) const {
-        blocks.clear();
-        blocks.reserve(paragraphs.size());
-        for (const Paragraph &paragraph : paragraphs) {
-            blocks.push_back(libliui::ui::DocumentBlock{
-                .runs = std::span<const libliui::ui::DocumentRun>(
-                    runs.data() + paragraph.run, 1),
-                .spacing_before = paragraph.spacing_before,
-                .spacing_after = paragraph.spacing_after,
-                .indent = paragraph.indent,
-            });
-        }
-        return libliui::ui::DocumentDesc{.blocks = blocks};
-    }
-};
-
 std::string entry_time_label(std::int64_t milliseconds) {
     if (milliseconds <= 0) {
         return {};
@@ -3293,13 +3224,13 @@ document_selection_for_entry(const TextSelection &selection,
     DocumentBuilder builder;
     add_entry_blocks(builder, entry, all_channels ? entry.channel : channel,
                      show_channel, stream_continuation);
-    if (builder.paragraphs.empty()) {
+    if (builder.empty()) {
         return std::nullopt;
     }
-    const std::size_t last_block = builder.paragraphs.size() - 1;
+    const std::size_t last_block = builder.paragraph_count() - 1;
     const auto block_length = [&](std::size_t block) {
         return static_cast<std::uint32_t>(
-            builder.runs[builder.paragraphs[block].run].text.size());
+            builder.runs()[builder.paragraphs()[block].run].text.size());
     };
     const auto clamp_byte = [&](std::size_t block,
                                 std::uint32_t byte) {
@@ -3341,14 +3272,15 @@ std::string extract_document_selection(
     const libliui::ui::DocumentSelection &selection) {
     std::string text;
     if (selection.start_block > selection.end_block ||
-        selection.end_block >= builder.paragraphs.size()) {
+        selection.end_block >= builder.paragraph_count()) {
         return text;
     }
     for (std::uint32_t block = selection.start_block;
          block <= selection.end_block; ++block) {
         const DocumentBuilder::Paragraph &paragraph =
-            builder.paragraphs[block];
-        const std::string_view line = builder.runs[paragraph.run].text;
+            builder.paragraphs()[block];
+        const std::string_view line =
+            builder.runs()[paragraph.run].text;
         const std::size_t from =
             block == selection.start_block
                 ? std::min<std::size_t>(selection.start_byte,
@@ -4574,8 +4506,8 @@ public:
             (void)input_edit_->set_text(std::string_view{});
         }
         input_scroll_line_ = 0;
+        input_scroll_x_ = 0.0f;
         input_dragging_ = false;
-        input_layout_.clear();
     }
 
     void reset_appearance_caches() {
@@ -4587,7 +4519,6 @@ public:
         system_view_cache_.clear();
         trajectory_view_cache_.clear();
         hit_tester_.reset();
-        input_layout_.clear();
     }
 
     std::string_view search_text() const {
@@ -4679,14 +4610,12 @@ public:
     void input_undo() {
         if (input_edit_) {
             (void)input_edit_->undo();
-            input_layout_.clear();
         }
     }
 
     void input_redo() {
         if (input_edit_) {
             (void)input_edit_->redo();
-            input_layout_.clear();
         }
     }
 
@@ -4704,7 +4633,6 @@ public:
             return;
         }
         (void)input_edit_->insert_text(text);
-        input_layout_.clear();
     }
 
     void input_insert_key_text(std::string_view text) {
@@ -4712,13 +4640,11 @@ public:
             return;
         }
         (void)input_edit_->insert_key_text(text);
-        input_layout_.clear();
     }
 
     void input_discard_key_fallback(std::string_view composition) {
         if (input_edit_) {
             (void)input_edit_->discard_key_fallback(composition);
-            input_layout_.clear();
         }
     }
 
@@ -4727,21 +4653,18 @@ public:
             return false;
         }
         const auto erased = input_edit_->erase_selection();
-        input_layout_.clear();
         return erased && *erased;
     }
 
     void input_delete_backward() {
         if (input_edit_) {
             (void)input_edit_->delete_backward();
-            input_layout_.clear();
         }
     }
 
     void input_delete_forward() {
         if (input_edit_) {
             (void)input_edit_->delete_forward();
-            input_layout_.clear();
         }
     }
 
@@ -4751,143 +4674,134 @@ public:
         }
     }
 
-    std::vector<InputLayoutLine> input_layout_lines(
-        const libliui::ui::Canvas &canvas, std::string_view text,
-        float max_width) const {
-        std::vector<InputLayoutLine> lines;
-        const auto add_line = [&](std::size_t start, std::size_t end) {
-            InputLayoutLine line;
-            line.start = start;
-            line.end = end;
-            line.prefixes = measure_input_prefixes(
-                canvas, text.substr(start, end - start));
-            lines.push_back(std::move(line));
-        };
-        max_width = std::max(1.0f, max_width);
-        std::size_t position = 0;
-        for (;;) {
-            const std::size_t line_start = position;
-            std::size_t end = position;
-            float width = 0.0f;
-            while (end < text.size() && text[end] != '\n') {
-                const std::size_t next = next_codepoint(text, end);
-                const auto measured = canvas.measure_text(
-                    text.substr(end, next - end), TextRole::label,
-                    ThemeColor::text);
-                const float character_width =
-                    measured ? *measured : 0.0f;
-                if (width > 0.0f &&
-                    width + character_width > max_width) {
-                    break;
-                }
-                width += character_width;
-                end = next;
-            }
-            add_line(line_start, end);
-            if (end < text.size() && text[end] == '\n') {
-                position = end + 1;
-                if (position == text.size()) {
-                    add_line(position, position);
-                    break;
-                }
-            } else if (end == text.size()) {
-                break;
-            } else {
-                position = end;
-            }
+    libliui::ui::TextLayout *input_text_layout() const {
+        if (theme_ == nullptr) {
+            return nullptr;
         }
-        if (lines.empty()) {
-            add_line(0, 0);
+        if (!input_text_layout_engine_ ||
+            input_text_layout_theme_ != theme_) {
+            input_text_layout_engine_.reset();
+            input_text_layout_theme_ = nullptr;
+            auto created = libliui::ui::TextLayout::create(*theme_);
+            if (!created) {
+                return nullptr;
+            }
+            input_text_layout_engine_.emplace(std::move(*created));
+            input_text_layout_theme_ = theme_;
         }
-        return lines;
+        return &*input_text_layout_engine_;
     }
 
-    static std::size_t input_line_for_offset(
-        const std::vector<InputLayoutLine> &lines, std::size_t offset) {
-        if (lines.empty()) {
-            return 0;
-        }
-        for (std::size_t index = 0; index < lines.size(); ++index) {
-            if (offset < lines[index].end) {
-                return index;
-            }
-            if (offset == lines[index].end) {
-                if (index + 1 < lines.size() &&
-                    lines[index + 1].start == offset) {
-                    return index + 1;
-                }
-                return index;
-            }
-        }
-        return lines.size() - 1;
+    float input_layout_width() const {
+        return std::max(1.0f, input_field_rect().width - 28.0f);
     }
 
-    static std::size_t input_offset_for_line_x(
-        const InputLayoutLine &line, float x) {
-        if (line.prefixes.empty()) {
-            return line.start;
+    std::pair<std::size_t, std::size_t>
+    input_line_bounds(std::size_t offset) {
+        auto *layout = input_text_layout();
+        if (!layout || !input_edit_) {
+            return {offset, offset};
         }
-        std::size_t best = line.prefixes.front().offset;
-        float best_distance =
-            std::abs(line.prefixes.front().width - x);
-        for (const InputPrefixPosition &position : line.prefixes) {
-            const float distance = std::abs(position.width - x);
-            if (distance < best_distance) {
-                best_distance = distance;
-                best = position.offset;
-            }
+        offset = std::min(offset, input_text().size());
+        if (input_edit_->cursor() != offset) {
+            (void)input_edit_->set_selection(offset, offset);
         }
-        return line.start + best;
+        const float width = input_layout_width();
+        const auto caret =
+            layout->caret_rect(*input_edit_, TextRole::label, width);
+        if (!caret) {
+            return {offset, offset};
+        }
+        const auto metrics =
+            layout->measure(*input_edit_, TextRole::label, width);
+        const float end_x =
+            std::max(width, metrics ? metrics->width : 0.0f) + 1.0f;
+        const float y = caret->y + caret->height * 0.5f;
+        const auto start_position = layout->position_at(
+            *input_edit_, TextRole::label, width, 0.0f, y);
+        const auto end_position = layout->position_at(
+            *input_edit_, TextRole::label, width, end_x, y);
+        const std::size_t start =
+            start_position && start_position->hit
+                ? start_position->byte_offset
+                : offset;
+        const std::size_t end =
+            end_position && end_position->hit
+                ? end_position->byte_offset
+                : offset;
+        return {std::min(start, end), std::max(start, end)};
     }
 
     std::size_t input_offset_from_point(float x, float y) const {
-        if (input_text().empty() || input_layout_.empty()) {
+        auto *layout = input_text_layout();
+        if (!layout || !input_edit_ || input_text().empty()) {
+            return 0;
+        }
+        const float width = input_layout_width();
+        const auto metrics =
+            layout->measure(*input_edit_, TextRole::label, width);
+        if (!metrics) {
             return 0;
         }
         const Rect field = input_field_rect();
+        const float top = field.y + 10.0f;
         const float line_height =
             input_line_height_ > 0.0f ? input_line_height_ : 22.0f;
-        const int raw_line = static_cast<int>(
-            (y - (field.y + 10.0f)) / line_height);
-        int line_index = raw_line +
-                         static_cast<int>(input_scroll_line_);
-        line_index = std::clamp(
-            line_index, 0, static_cast<int>(input_layout_.size()) - 1);
-        return input_offset_for_line_x(
-            input_layout_[static_cast<std::size_t>(line_index)],
-            x - (field.x + 14.0f));
+        float local_x = x - (field.x + 14.0f) + input_scroll_x_;
+        float local_y = y - top +
+                        static_cast<float>(input_scroll_line_) *
+                            line_height;
+        const float content_width =
+            std::max(width, metrics->width);
+        local_x = std::clamp(local_x, 0.0f,
+                             std::max(0.0f, content_width - 0.01f));
+        local_y = std::clamp(
+            local_y, 0.0f,
+            std::max(0.0f, metrics->height - 0.01f));
+        const auto position = layout->position_at(
+            *input_edit_, TextRole::label, width, local_x, local_y);
+        if (position && position->hit) {
+            return position->byte_offset;
+        }
+        return local_y > 0.0f ? input_text().size() : 0;
     }
 
     void input_move_vertical(int delta, bool extend) {
-        if (input_layout_.empty() || !input_edit_) {
+        auto *layout = input_text_layout();
+        if (!layout || !input_edit_) {
             return;
         }
-        const std::size_t cursor = input_edit_->cursor();
-        const std::size_t current_line =
-            input_line_for_offset(input_layout_, cursor);
-        const InputLayoutLine &line = input_layout_[current_line];
-        const float x = prefix_width(
-            line.prefixes,
-            cursor - std::min(cursor, line.start));
-        int target = static_cast<int>(current_line) + delta;
-        target = std::clamp(
-            target, 0, static_cast<int>(input_layout_.size()) - 1);
-        const std::size_t offset = input_offset_for_line_x(
-            input_layout_[static_cast<std::size_t>(target)], x);
-        input_set_cursor(offset, extend);
+        const float width = input_layout_width();
+        const auto caret =
+            layout->caret_rect(*input_edit_, TextRole::label, width);
+        if (!caret) {
+            return;
+        }
+        const float line_height =
+            input_line_height_ > 0.0f ? input_line_height_ : caret->height;
+        const float y = caret->y +
+                        (delta < 0 ? -line_height : line_height) +
+                        caret->height * 0.5f;
+        const auto position = layout->position_at(
+            *input_edit_, TextRole::label, width, caret->x, y);
+        if (position && position->hit) {
+            input_set_cursor(position->byte_offset, extend);
+        } else if (delta < 0) {
+            input_set_cursor(0, extend);
+        } else {
+            input_set_cursor(input_text().size(), extend);
+        }
     }
 
     void input_delete_word_backward() {
         if (input_edit_) {
             (void)input_edit_->delete_backward(true);
-            input_layout_.clear();
         }
     }
 
     void input_delete_word_forward() {
         if (input_edit_) {
             (void)input_edit_->delete_forward(true);
-            input_layout_.clear();
         }
     }
 
@@ -4898,13 +4812,11 @@ public:
     }
 
     void input_select_line_at(std::size_t offset) {
-        if (input_layout_.empty() || !input_edit_) {
+        if (!input_edit_) {
             return;
         }
-        const std::size_t index =
-            input_line_for_offset(input_layout_, offset);
-        (void)input_edit_->set_selection(input_layout_[index].start,
-                                         input_layout_[index].end);
+        const auto [start, end] = input_line_bounds(offset);
+        (void)input_edit_->set_selection(start, end);
     }
 
     Rect conversation_viewport_rect() const {
@@ -9610,103 +9522,56 @@ public:
         return std::string(effort);
     }
 
-    std::vector<InputPrefixPosition> measure_input_prefixes(
-        const libliui::ui::Canvas &canvas,
-        std::string_view text) const {
-        std::vector<InputPrefixPosition> positions;
-        positions.push_back({0, 0.0f});
-        float width = 0.0f;
-        for (std::size_t position = 0; position < text.size();) {
-            const std::size_t next = next_codepoint(text, position);
-            const auto measured = canvas.measure_text(
-                text.substr(position, next - position),
-                TextRole::label, ThemeColor::text);
-            width += measured ? *measured : 0.0f;
-            positions.push_back({next, width});
-            position = next;
-        }
-        return positions;
-    }
-
-    static float prefix_width(
-        const std::vector<InputPrefixPosition> &positions,
-        std::size_t offset) {
-        float width = 0.0f;
-        for (const InputPrefixPosition &position : positions) {
-            if (position.offset > offset) {
-                break;
-            }
-            width = position.width;
-        }
-        return width;
-    }
-
     void draw_input_editor(libliui::ui::Canvas &canvas,
                            const Theme &theme, const Rect &field) {
         (void)canvas.fill(field, 20.0f, ThemeColor::fill);
         if (input_focused_) {
             (void)canvas.stroke(field, 20.0f, 1.0f, ThemeColor::accent);
         }
-        const std::string_view preedit =
-            input_edit_ ? input_edit_->preedit() : std::string_view{};
-        const std::size_t cursor =
-            input_edit_ ? input_edit_->cursor() : 0;
-        const std::size_t anchor =
-            input_edit_ ? input_edit_->anchor() : 0;
-        const std::int32_t preedit_cursor =
-            input_edit_ ? input_edit_->preedit_cursor() : -1;
-        std::string display(input_text());
-        if (!preedit.empty()) {
-            display.insert(cursor, preedit);
+        auto *layout = input_text_layout();
+        if (!layout || !input_edit_) {
+            return;
         }
-        const float inner_left = field.x + 14.0f;
-        const float inner_width =
-            std::max(1.0f, field.width - 28.0f);
-        const float text_top = field.y + 10.0f;
+        const std::string_view preedit = input_edit_->preedit();
+        const std::size_t cursor = input_edit_->cursor();
         const auto text_style = canvas.text_style(
             TextRole::label, ThemeColor::text);
         if (!text_style) {
             return;
         }
-        const auto metrics = canvas.base().text_metrics(*text_style);
+        const auto font_metrics =
+            canvas.base().text_metrics(*text_style);
         const float line_height =
-            metrics && metrics->line_height > 0.0f
-                ? metrics->line_height
+            font_metrics && font_metrics->line_height > 0.0f
+                ? font_metrics->line_height
                 : 22.0f;
-        const float ascent = metrics ? metrics->ascent : 0.0f;
+        const float ascent =
+            font_metrics ? font_metrics->ascent : 0.0f;
         input_line_height_ = line_height;
         input_visible_lines_ = std::max<std::size_t>(
             1, static_cast<std::size_t>(
                    std::max(1.0f, field.height - 20.0f) /
                    line_height));
-        const auto display_lines =
-            input_layout_lines(canvas, display, inner_width);
-        input_layout_ =
-            input_layout_lines(canvas, input_text(), inner_width);
-        const auto map_to_display = [&](std::size_t position) {
-            return position <= cursor
-                       ? position
-                       : position + preedit.size();
-        };
-        const std::size_t display_anchor =
-            map_to_display(anchor);
-        std::size_t display_cursor = cursor;
-        if (!preedit.empty()) {
-            const std::size_t preedit_position =
-                preedit_cursor >= 0
-                    ? std::min(preedit.size(),
-                               static_cast<std::size_t>(
-                                   preedit_cursor))
-                    : preedit.size();
-            display_cursor += preedit_position;
+        const float inner_left = field.x + 14.0f;
+        const float inner_width =
+            std::max(1.0f, field.width - 28.0f);
+        const float text_top = field.y + 10.0f;
+        const auto layout_metrics =
+            layout->measure(*input_edit_, TextRole::label, inner_width);
+        const std::size_t line_count =
+            layout_metrics ? layout_metrics->line_count : 0;
+        const auto caret =
+            layout->caret_rect(*input_edit_, TextRole::label, inner_width);
+        std::size_t caret_line = 0;
+        if (caret && line_count > 0) {
+            caret_line = std::min(
+                line_count - 1,
+                static_cast<std::size_t>(
+                    std::max(0.0f, caret->y) / line_height + 0.5f));
         }
-        const auto [selection_begin, selection_end] =
-            std::minmax(display_anchor, display_cursor);
-        const std::size_t caret_line =
-            input_line_for_offset(display_lines, display_cursor);
         const std::size_t max_scroll =
-            display_lines.size() > input_visible_lines_
-                ? display_lines.size() - input_visible_lines_
+            line_count > input_visible_lines_
+                ? line_count - input_visible_lines_
                 : 0;
         if (input_focused_) {
             if (caret_line < input_scroll_line_) {
@@ -9719,6 +9584,24 @@ public:
         }
         input_scroll_line_ =
             std::min(input_scroll_line_, max_scroll);
+        const float content_width =
+            layout_metrics ? layout_metrics->width : 0.0f;
+        const float max_scroll_x =
+            std::max(0.0f, content_width - inner_width);
+        if (input_focused_ && caret) {
+            if (caret->x < input_scroll_x_) {
+                input_scroll_x_ = caret->x;
+            } else if (caret->x + 2.0f >
+                       input_scroll_x_ + inner_width) {
+                input_scroll_x_ =
+                    caret->x + 2.0f - inner_width;
+            }
+        }
+        input_scroll_x_ =
+            std::clamp(input_scroll_x_, 0.0f, max_scroll_x);
+        const float scroll_x = input_scroll_x_;
+        const float scroll_y =
+            static_cast<float>(input_scroll_line_) * line_height;
         (void)canvas.base().push_clip(
             Rect{field.x + 1.0f, field.y + 1.0f, field.width - 2.0f,
                  field.height - 2.0f});
@@ -9731,66 +9614,49 @@ public:
                     *placeholder_style);
             }
         }
-        const std::size_t first_line = input_scroll_line_;
-        const std::size_t last_line = std::min(
-            display_lines.size(), first_line + input_visible_lines_);
-        for (std::size_t index = first_line; index < last_line;
-             ++index) {
-            const InputLayoutLine &line = display_lines[index];
-            const float line_y =
-                text_top +
-                static_cast<float>(index - first_line) * line_height;
-            if (input_focused_ &&
-                selection_begin != selection_end) {
-                const std::size_t begin =
-                    std::max(selection_begin, line.start);
-                const std::size_t end =
-                    std::min(selection_end, line.end);
-                if (begin < end) {
-                    const auto accent =
-                        theme.color(ThemeColor::accent);
-                    if (accent) {
-                        const float x1 = inner_left +
-                            prefix_width(line.prefixes,
-                                         begin - line.start);
-                        const float x2 = inner_left +
-                            prefix_width(line.prefixes,
-                                         end - line.start);
-                        libliui::core::Color selection = *accent;
-                        selection.a = 0.25f;
+        if (input_focused_ && input_edit_->has_selection()) {
+            const auto rects = layout->selection_rects(
+                *input_edit_, TextRole::label, inner_width);
+            if (rects) {
+                const auto accent = theme.color(ThemeColor::accent);
+                if (accent) {
+                    libliui::core::Color selection = *accent;
+                    selection.a = 0.25f;
+                    for (const libliui::core::Rect &rect : *rects) {
                         (void)canvas.base().fill_rect(
-                            Rect{x1, line_y + 2.0f, x2 - x1,
-                                 line_height - 4.0f},
+                            Rect{inner_left - scroll_x + rect.x,
+                                 text_top - scroll_y + rect.y,
+                                 rect.width, rect.height},
                             selection, 0.0f);
                     }
                 }
             }
-            if (line.end > line.start) {
-                (void)canvas.base().draw_text(
-                    inner_left, line_y + ascent,
-                    display.substr(line.start,
-                                   line.end - line.start),
-                    *text_style);
-            }
         }
-        if (input_focused_ && !display_lines.empty()) {
-            const InputLayoutLine &line =
-                display_lines[std::min(caret_line,
-                                       display_lines.size() - 1)];
+        std::string display(input_text());
+        if (!preedit.empty()) {
+            display.insert(cursor, preedit);
+        }
+        if (!display.empty()) {
+            libliui::core::TextRun run;
+            run.text = display;
+            run.style = *text_style;
+            const std::span<const libliui::core::TextRun> runs(
+                &run, 1);
+            (void)libliui::core::draw_text_runs(
+                canvas.base(), inner_left - scroll_x,
+                text_top - scroll_y,
+                runs, inner_width);
+        }
+        if (input_focused_ && caret) {
             const float caret_x =
-                inner_left +
-                prefix_width(line.prefixes,
-                             display_cursor - line.start);
-            const float caret_y =
-                text_top +
-                static_cast<float>(caret_line - first_line) *
-                    line_height;
+                inner_left - scroll_x + caret->x;
+            const float caret_y = text_top - scroll_y + caret->y;
             input_caret_rect_ =
                 Rect{caret_x, caret_y, 2.0f,
-                     std::max(1.0f, line_height)};
+                     std::max(1.0f, caret->height)};
             (void)canvas.fill(
                 Rect{caret_x, caret_y + 2.0f, 2.0f,
-                     std::max(1.0f, line_height - 4.0f)},
+                     std::max(1.0f, caret->height - 4.0f)},
                 1.0f, ThemeColor::accent);
         }
         (void)canvas.base().pop_clip();
@@ -11051,7 +10917,6 @@ public:
                         }
                         if (index == 2) {
                             (void)input_erase_selection();
-                            input_layout_.clear();
                         }
                         status = index == 2 ? "已剪切" : "已复制";
                     }
@@ -12309,22 +12174,20 @@ public:
                                         input_text(),
                                         input_edit_->cursor());
                 } else if (event.keysym == XKB_KEY_Home) {
-                    if (ctrl || input_layout_.empty()) {
+                    if (ctrl) {
                         target = 0;
                     } else {
-                        const std::size_t line =
-                            input_line_for_offset(input_layout_,
-                                                  input_edit_->cursor());
-                        target = input_layout_[line].start;
+                        const auto bounds = input_line_bounds(
+                            input_edit_->cursor());
+                        target = bounds.first;
                     }
                 } else {
-                    if (ctrl || input_layout_.empty()) {
+                    if (ctrl) {
                         target = input_text().size();
                     } else {
-                        const std::size_t line =
-                            input_line_for_offset(input_layout_,
-                                                  input_edit_->cursor());
-                        target = input_layout_[line].end;
+                        const auto bounds = input_line_bounds(
+                            input_edit_->cursor());
+                        target = bounds.second;
                     }
                 }
                 input_set_cursor(target, shift);
@@ -12390,7 +12253,6 @@ public:
                                 begin, end - begin));
                     }
                     (void)input_erase_selection();
-                    input_layout_.clear();
                     request_frame();
                 }
                 return;
@@ -12462,7 +12324,6 @@ public:
         }
         if (input_edit_) {
             (void)input_edit_->apply_text_input(event);
-            input_layout_.clear();
         }
         request_frame();
     }
@@ -14625,7 +14486,6 @@ private:
                             static_cast<std::size_t>(caret),
                             app->input_edit_->text().size()));
                 }
-                app->input_layout_.clear();
                 app->input_dragging_ = false;
                 app->request_frame();
                 app->sync_world();
@@ -18604,9 +18464,12 @@ private:
     float touch_y_ = 0.0f;
     std::uint32_t input_modifiers_ = 0;
     std::size_t input_scroll_line_ = 0;
+    float input_scroll_x_ = 0.0f;
     std::size_t input_visible_lines_ = 1;
     float input_line_height_ = 22.0f;
-    std::vector<InputLayoutLine> input_layout_;
+    mutable std::optional<libliui::ui::TextLayout>
+        input_text_layout_engine_;
+    mutable const Theme *input_text_layout_theme_ = nullptr;
     Rect input_caret_rect_{};
     Rect search_caret_rect_{};
     bool input_focused_ = false;

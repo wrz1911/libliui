@@ -1,10 +1,12 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <string_view>
 
 #include "internal.hpp"
 #include "libliui/ui/document.h"
+#include "libliui/ui/document.hpp"
 #include "libliui/ui/document_table.h"
 #include "libliui/ui/accessibility.h"
 #include "libliui/ui/accessibility.hpp"
@@ -222,6 +224,36 @@ int document_failures() {
                   invalid_tester == nullptr,
               "offscreen tester rejects null theme");
         libliui_ui_document_hit_tester_destroy(tester);
+    }
+
+    {
+        libliui::ui::DocumentBuilder builder;
+        builder.add("alpha\nbeta", libliui::ui::TextRole::body,
+                    libliui::ui::ThemeColor::text, 1.0f, 2.0f);
+        builder.add_owned(std::string("gamma"),
+                          libliui::ui::TextRole::label,
+                          libliui::ui::ThemeColor::text_dim);
+        std::vector<libliui::ui::DocumentBlock> blocks;
+        const libliui::ui::DocumentDesc desc = builder.make(blocks);
+        check(desc.blocks.size() == 3 && blocks.size() == 3 &&
+                  builder.paragraph_count() == 3 &&
+                  builder.runs().size() == 3,
+              "document builder splits lines and makes blocks");
+        check(builder.paragraphs()[0].run == 0 &&
+                  builder.paragraphs()[0].spacing_before == 1.0f &&
+                  builder.paragraphs()[0].spacing_after == 2.0f,
+              "document builder preserves paragraph spacing");
+        check(builder.runs()[0].text == "alpha" &&
+                  builder.runs()[1].text == "beta" &&
+                  builder.runs()[2].text == "gamma",
+              "document builder keeps line texts");
+        check(desc.blocks[2].runs.size() == 1 &&
+                  desc.blocks[2].runs[0].text == "gamma",
+              "document builder descriptor refers to created runs");
+        builder.clear();
+        check(builder.empty() && builder.paragraph_count() == 0 &&
+                  builder.runs().empty(),
+              "document builder clears all state");
     }
 
     libliui_ui_theme_destroy(theme);

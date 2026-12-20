@@ -335,8 +335,9 @@
   工作空间混合，UI 图形回归基线更新（B-471）；
 - 应用级重新栅格化：图标注册表维护内部版本，`Atlas::icon` 在版本变化时
   清除图标缓存并重新栅格化；字形/图标按物理尺寸缓存，scale 变化自然重建；
-  景检测 `Theme` 对象变化时清理布局缓存、命中测试器与输入布局，并文档化
-  应用自有栅格缓存必须包含物理 scale/主题/资源版本（B-472）；
+  景检测 `Theme` 对象变化时清理布局缓存和命中测试器，输入 `TextLayout`
+  在下次访问时按主题重建，并文档化应用自有栅格缓存必须包含物理
+  scale/主题/资源版本（B-472）；
 - 远端 unixd 文件句柄 provider：`libliui-unixd` 增加 `file.open/read/write/
   truncate/stat/sync/close` 与 `directory.open/next/close`，句柄按连接隔离；
   `libliui_unix` 增加对应 `libliui_unix_client_file_*`/
@@ -733,11 +734,15 @@
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；
-  景的输入框与搜索框已迁移（搜索框为单行），滚动/键位仍在应用层；
+  景的输入框与搜索框已迁移（搜索框为单行），输入框折行/caret/selection/
+  position 改用 `ui::TextLayout`；滚动/键位/绘制样式仍在应用层；
 - 公开 UI 多行文本离屏布局：`libliui_ui_text_layout_*` 与 C++26
   `ui::TextLayout`，借用主题、读取 `ui::TextEdit` 的文本/选区/IME preedit，
   提供 measure、caret、selection rects、position_at；支持 bidi 亲和并与
   核心文本布局共用字形/换行语义；不绘制、不保存滚动或焦点状态；
+- 公开 UI 文档构建便捷器：`ui::DocumentBuilder` 提供 `add`/`add_owned`/
+  `make`/`clear` 和只读 paragraph/run 访问；按 `\n` 拆成单 run 块，供
+  `DocumentDesc` 使用；纯 C++ 头文件工具，不新增 C ABI；景的文档构建已迁移；
 - 公开 UI Button 子集：`libliui_ui_button_measure`/`draw` 与 C++26
   `measure_button`/`draw_button`，支持 primary/secondary/ghost、状态与图标；
 - 公开 UI Toggle 子集：`libliui_ui_toggle_measure`/`draw` 与 C++26

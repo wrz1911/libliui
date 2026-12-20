@@ -791,10 +791,11 @@ session.fork_from / session.list
   Ctrl+方向键按词移动、Backspace/Delete、Ctrl+Backspace/Delete 按词删除、
   Ctrl+Z/Y 与 Ctrl+Shift+Z 撤销/重做、Ctrl+A/C/V/X、鼠标点击定位、
   拖动选择、双击选词、三击选行；右键输入框弹出撤销/重做/剪切/复制/
-  粘贴/全选菜单；输入框支持 IME 预编辑与滚轮纵向滚动；文本、选区、撤销/
-  重做、IME preedit 与按键回退由公共 `ui::TextEdit` 维护，换行布局、滚动
-  与键位映射由景维护；搜索框同样使用单行 `ui::TextEdit` 维护文本、选区和
-  IME 状态；
+  粘贴/全选菜单；输入框支持 IME 预编辑、滚轮纵向滚动和超长无断行机会
+  文本的横向滚动；文本、选区、撤销/重做、IME preedit 与按键回退由公共
+  `ui::TextEdit` 维护，多行折行、caret、selection 和 position 几何由公共
+  `ui::TextLayout` 维护；景只保留滚动、键位映射、绘制样式与焦点策略；
+  搜索框同样使用单行 `ui::TextEdit` 维护文本、选区和 IME 状态；
 - 英文/输入法关闭状态使用按键文本输入；中文输入法预编辑和提交会接管
   同一段文本，并撤回按键回退文本，避免拼音重复进入输入框；
 - 输入法候选窗锚点跟随文本光标：按自动折行、纵向滚动和 preedit 光标计算
