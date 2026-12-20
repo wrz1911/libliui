@@ -24,7 +24,8 @@ namespace libliui::text {
 
     // Glyphs and icons, shelf-packed: coverage in an R8 sheet, colour emoji in a premultiplied BGRA sheet made when the
     // first one is drawn. When a sheet is full it grows once (R8 1024² → 2048², BGRA 512² → 1024²), after that that
-    // sheet is cleared; reset() tells the frame builder to start the frame again. Sampled linearly: entries drawn at
+    // sheet is replaced; the old texture is retired at the end of the draw so glyph prims already recorded in the
+    // frame remain valid. reset() still tells the frame builder a sheet was replaced. Sampled linearly: entries drawn at
     // their own size land on texel centres and stay exact, scaled ones (Painter::set_zoom) are filtered.
     class Atlas {
     public:

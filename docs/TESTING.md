@@ -4376,3 +4376,21 @@ ctest --test-dir build -R '^unixd\.' --output-on-failure
   退出时 `send_line` 返回 false，连接关闭；
 - 选用显式 deadline 而不是 `SO_SNDTIMEO`：后者只约束单次阻塞写，不能
   约束整段响应的总耗时。
+
+
+## 207. 文本图集 sheet 纹理退休（B-640，2026-12-20）
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+ctest --test-dir build -R '^ui\.graphics$' --output-on-failure
+```
+
+- `test_graphic_regression` 在正式图形回归前构造独立 Atlas/Painter，先画一个
+  早期 glyph 并记录其 `Prim.info[1]` 纹理 ID；
+- 通过 `Atlas::glyph` 填满 1024 sheet，触发增长到 2048；再填满 2048 sheet，
+  覆盖满尺寸清空路径；
+- 两条路径都断言清空后的当前图集纹理 ID 不同于早期 glyph prim 引用的 ID；
+  若 `Atlas::clear` 立即销毁并复用旧纹理，测试会失败；
+- 当前实现为新 sheet 创建新纹理并 `defer_destroy_texture(old)`，旧纹理在
+  draw 末尾回收，因此本帧已记录的 glyph prims 保持有效。

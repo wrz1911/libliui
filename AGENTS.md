@@ -273,6 +273,11 @@
   [POSIX SO_SNDTIMEO](https://pubs.opengroup.org/onlinepubs/9699919799.orig/functions/V2_chap02.html#9)
   只约束单次 output operation，Linux 也按单次阻塞调用计算，因此没有用它
   充当总超时。
+- 文本图集纹理退休（B-640）：`Atlas::clear` 在 sheet 增长或满尺寸清空时
+  创建新纹理并 `defer_destroy_texture` 旧 sheet，不再立即销毁/复用；同一帧
+  已记录的 glyph prims 仍引用旧纹理，旧纹理到 draw 结束时才回收。
+  `ui.graphics` 用首帧早期 glyph prim 的纹理 ID 对比清空后纹理，覆盖
+  1024→2048 增长与 2048 满 sheet 两条路径，确认旧 ID 不被复用。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

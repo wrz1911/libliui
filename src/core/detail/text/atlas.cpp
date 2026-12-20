@@ -95,12 +95,16 @@ namespace libliui::text {
 
     void Atlas::clear(Sheet &full) {
         if (full.size < full.max) {
-            renderer_.destroy_texture(full.texture);
             full.size = full.max;
             full.inv_size = 1.f / static_cast<float>(full.size);
-            full.texture = renderer_.create_texture(full.size, full.size, full.format, true);
-        } else {
-            renderer_.discard_uploads(full.texture);
+        }
+        // Glyph prims already recorded this frame still reference the
+        // previous sheet; retire it after the draw instead of reusing it.
+        const gfx::TextureId previous = full.texture;
+        full.texture = renderer_.create_texture(
+            full.size, full.size, full.format, true);
+        if (previous != 0) {
+            renderer_.defer_destroy_texture(previous);
         }
         full.shelves.clear();
         full.next_y = 0;

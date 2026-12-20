@@ -1011,6 +1011,10 @@
   通过 renderer 延迟到帧边界释放；离屏瞬态 Gradient 曾可复现
   `VK_ERROR_DEVICE_LOST`，现与瞬态 Image/Texture、真实窗口瞬态 Gradient
   回归一起通过；B-625 起 Material 也延迟释放；
+- 文本图集 sheet 替换（B-640）：`Atlas::clear` 增长或清空满 sheet 时旧纹理
+  延迟到 draw 末回收，新纹理使用不同 ID；已记录在本帧的 glyph prims 不再
+  因图集清空而引用已释放/被复用的纹理；`ui.graphics` 覆盖增长与满 sheet
+  两条路径。
 - 文件事件：`fs_watch`/`fs_watch_poll`/`fs_watch_close`/`fs_watch_list`
   基于 Linux inotify，支持 recursive、事件队列缓冲与 overflow 标记；
   watch 跨回合（及目标续轮）保持打开，只在 `fs_watch_close` 或 Agent 析构

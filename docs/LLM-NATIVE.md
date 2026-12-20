@@ -255,7 +255,9 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
 - 资源生命周期陷阱已补内核级修复（B-611）：Gradient/Image/Texture/Layer 的
   GPU texture 销毁延迟到帧边界，临时资源可在最后一次绘制后丢弃；CPU 句柄
   销毁后仍不可再用。B-625 起 Material 句柄也可在最后一次绘制后丢弃，uniform
-  slot 在 GPU 提交完成后释放；仍在复用的 Layer 必须先清除/替换材质。LLM
+  slot 在 GPU 提交完成后释放；仍在复用的 Layer 必须先清除/替换材质。
+  文本图集清空/替换 sheet 时旧纹理也会延迟到帧末，本帧已记录的 glyph
+  prims 不再引用被释放或复用的纹理（B-640）。LLM
   生成程序仍可能每帧重建静态渐变/图片。B-635 真实窗口基准（8 面板、
   92x64 图片）测得每帧重建约 0.077/0.017ms，复用约 0.005/0.006ms，低于
   每帧新路径几何的约 20.8ms；更大图片/更多资源仍需另测；

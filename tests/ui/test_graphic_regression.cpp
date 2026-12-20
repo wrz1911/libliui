@@ -192,6 +192,73 @@ bool write_ppm(const libliui::gfx::Readback &readback, const std::string &path) 
     return static_cast<bool>(out);
 }
 
+bool check_atlas_clear_retires_texture(libliui::gfx::Renderer &renderer,
+                                       libliui::text::Fonts &fonts,
+                                       libliui::text::Shaper &shaper) {
+    libliui::text::Atlas atlas{renderer, fonts};
+    libliui::ui::Painter painter{atlas, shaper, fonts};
+    std::vector<libliui::gfx::Prim> prims;
+    atlas.begin_frame();
+    painter.capture(prims, 1.0f, [](libliui::ui::Painter &p) {
+        p.text(4.0f, 24.0f, "A",
+               libliui::ui::TextStyle{.size = 24.0f,
+                                      .color = {1.0f, 1.0f, 1.0f, 1.0f}});
+    });
+    std::uint32_t early_texture = 0;
+    for (const auto &prim : prims) {
+        if (prim.info[0] ==
+            static_cast<std::uint32_t>(libliui::gfx::Kind::glyph)) {
+            early_texture = prim.info[1];
+            break;
+        }
+    }
+    if (early_texture == 0 || early_texture != atlas.texture()) {
+        std::fprintf(stderr,
+                     "atlas clear test did not capture a glyph prim\n");
+        return false;
+    }
+    bool cleared = false;
+    for (std::uint32_t size = 8; size <= 96 && !cleared; ++size) {
+        for (std::uint32_t gid = 1; gid <= 512; ++gid) {
+            (void)atlas.glyph(0, gid, static_cast<float>(size), 0);
+            if (atlas.reset()) {
+                cleared = true;
+                break;
+            }
+        }
+    }
+    if (!cleared) {
+        std::fprintf(stderr, "atlas clear test did not fill a sheet\n");
+        return false;
+    }
+    if (atlas.texture() == early_texture) {
+        std::fprintf(stderr,
+                     "atlas clear reused the sheet texture while glyph "
+                     "prims were still referenced\n");
+        return false;
+    }
+    const std::uint32_t after_first_clear = atlas.texture();
+    atlas.begin_frame();
+    bool cleared_at_max = false;
+    for (std::uint32_t gid = 1; gid <= 1024 && !cleared_at_max; ++gid) {
+        (void)atlas.glyph(0, gid, 256.0f, 0);
+        if (atlas.reset()) {
+            cleared_at_max = true;
+        }
+    }
+    if (!cleared_at_max) {
+        std::fprintf(stderr,
+                     "atlas clear test did not fill the max sheet\n");
+        return false;
+    }
+    if (atlas.texture() == after_first_clear) {
+        std::fprintf(stderr,
+                     "atlas clear reused the max-size sheet texture\n");
+        return false;
+    }
+    return true;
+}
+
 void render_scene(libliui::ui::Painter &p) {
     using namespace libliui::ui;
     const Theme dark = Theme::dark_theme();
@@ -306,6 +373,9 @@ int main(int argc, char **argv) {
         libliui::text::Shaper shaper{fonts};
         libliui::text::Atlas atlas{renderer, fonts};
         libliui::ui::Painter painter{atlas, shaper, fonts};
+        if (!check_atlas_clear_retires_texture(renderer, fonts, shaper)) {
+            return 1;
+        }
         const auto readback = painter.render_offscreen(
             renderer, image_width, image_height, 1.0f, [](libliui::ui::Painter &p) {
                 render_scene(p);
