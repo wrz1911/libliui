@@ -1798,6 +1798,7 @@ inline Value tool_catalog_value() {
     };
     Array tools;
     auto push = [&](std::string_view name, std::string_view summary,
+                    std::string_view returns,
                     std::initializer_list<std::string_view> required,
                     std::initializer_list<std::string_view> optional,
                     std::initializer_list<
@@ -1813,6 +1814,7 @@ inline Value tool_catalog_value() {
         Object object;
         object.emplace("tool", Value(name));
         object.emplace("summary", Value(summary));
+        object.emplace("returns", Value(returns));
         object.emplace("fields", Value(std::move(fields)));
         object.emplace("required", list(required));
         object.emplace("optional", list(optional));
@@ -1821,42 +1823,52 @@ inline Value tool_catalog_value() {
     };
     push("xun.catalog",
          "catalog, token names/values, features and tools",
+         "catalog",
          {"tool"}, {}, {{"tool", "string"}});
     push("xun.solve", "solve a Scene into a Plan",
+         "Plan",
          {"tool", "scene", "viewport"}, {},
          {{"tool", "string"}, {"scene", "object"},
           {"viewport", "object"}});
     push("xun.inspect", "inspect one solved node by stable id",
+         "NodeInspection",
          {"tool", "scene", "viewport", "id"}, {},
          {{"tool", "string"}, {"scene", "object"},
           {"viewport", "object"}, {"id", "string"}});
     push("xun.validate", "validate layout diagnostics and text contrast",
+         "Validation",
          {"tool", "scene", "viewport"}, {"min_contrast"},
          {{"tool", "string"}, {"scene", "object"},
           {"viewport", "object"}, {"min_contrast", "number"}});
     push("xun.patch", "apply atomic patch ops to a Scene",
+         "Scene",
          {"tool", "scene", "ops"}, {"expected_revision"},
          {{"tool", "string"}, {"scene", "object"},
           {"expected_revision", "integer"}, {"ops", "array"}});
     push("xun.diff", "solve before/after and diff the Plans",
+         "PlanDiff",
          {"tool", "before", "after", "viewport"}, {},
          {{"tool", "string"}, {"before", "object"}, {"after", "object"},
           {"viewport", "object"}});
     push("xun.measure", "measure one Node",
+         "Measurement",
          {"tool", "node", "viewport"}, {},
          {{"tool", "string"}, {"node", "object"},
           {"viewport", "object"}});
     push("xun.hit", "hit-test a point against a solved Scene",
+         "HitResult",
          {"tool", "scene", "viewport", "x", "y"}, {},
          {{"tool", "string"}, {"scene", "object"},
           {"viewport", "object"}, {"x", "number"}, {"y", "number"}});
     push("xun.caret", "text caret geometry by byte offset",
+         "CaretGeometry or null",
          {"tool", "scene", "viewport", "id", "byte_offset"},
          {"affinity"},
          {{"tool", "string"}, {"scene", "object"},
           {"viewport", "object"}, {"id", "string"},
           {"byte_offset", "integer"}, {"affinity", "string"}});
     push("xun.selection", "text selection rectangles by byte range",
+         "Box array or null",
          {"tool", "scene", "viewport", "id", "start_byte", "end_byte"},
          {},
          {{"tool", "string"}, {"scene", "object"},
@@ -2474,8 +2486,10 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
     }
     const Value *tool_value = member(*request, "tool");
     if (tool_value == nullptr) {
-        return std::unexpected(
-            Error{0, "request.tool", "request needs tool"});
+        Error failure{0, "request.tool", "request needs tool"};
+        failure.code = "missing_tool";
+        failure.suggestions = {"call xun.catalog to list supported tools"};
+        return std::unexpected(std::move(failure));
     }
     std::string tool;
     if (!as_string(*tool_value, "request.tool", tool, error)) {
@@ -2709,8 +2723,12 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
             }
             const auto inspection = inspect(*plan, id);
             if (!inspection) {
-                return std::unexpected(
-                    Error{0, "request.id", "node id not found"});
+                Error failure{0, "request.id", "node id not found"};
+                failure.code = "node_not_found";
+                failure.suggestions =
+                    libliui::xun::detail::diagnostic_suggestions(
+                        DiagnosticCode::node_not_found);
+                return std::unexpected(std::move(failure));
             }
             return inspection_value(*inspection);
         }
@@ -2817,8 +2835,10 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
         }
         return plan_diff_value(diff(*before_plan, *after_plan));
     }
-    return std::unexpected(
-        Error{0, "request.tool", "unknown tool"});
+    Error failure{0, "request.tool", "unknown tool"};
+    failure.code = "unknown_tool";
+    failure.suggestions = {"call xun.catalog to list supported tools"};
+    return std::unexpected(std::move(failure));
 }
 
 inline Value error_response(const Error &error) {

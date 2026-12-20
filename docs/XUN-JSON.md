@@ -85,7 +85,7 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `catalog_to_json`：版本、kinds/roles/size_modes/alignments/overflows/
   scroll_axes/states、colors/text_roles/space_tokens、可选 `space_values`、
   诊断编码、features、limitations、`tools`（工具名/摘要/字段、required/
-  optional/types）、`patch_ops`、`patch_op_schema`（每个 op 的 required/types）；
+  optional/types/returns）、`patch_ops`、`patch_op_schema`（每个 op 的 required/types）；
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围）和
   diagnostics；
@@ -101,6 +101,8 @@ command/投影暴露。
 请求和响应都是 JSON；成功为 `{"ok":true,"result":...}`，失败为
 `{"ok":false,"error":{"offset":...,"path":"...","message":"..."}}`。
 语义错误可额外带 `code` 与 `suggestions`，便于模型直接修复。
+缺失工具是 `missing_tool`，未知工具是 `unknown_tool`，inspect 缺节点是
+`node_not_found`；三者都带 suggestions。
 多 op patch 的语义错误还带 `operation`（0-based）和
 `path: "patch.ops[i]<node>"`，可直接定位失败操作。
 

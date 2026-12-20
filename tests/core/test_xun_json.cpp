@@ -218,6 +218,10 @@ int main() {
                    catalog_response.find("\"patch_op_schema\"") !=
                        std::string::npos &&
                    catalog_response.find("\"insert_child\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"returns\":\"Plan\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"returns\":\"Scene\"") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
         return 1;
@@ -375,8 +379,35 @@ int main() {
     }
     const std::string unknown_tool = libliui::xun::json::run_tool(
         *engine, *theme, R"({"tool":"xun.unknown"})");
-    if (!check(unknown_tool.find("\"ok\":false") != std::string::npos,
+    if (!check(unknown_tool.find("\"ok\":false") != std::string::npos &&
+                   unknown_tool.find("\"code\":\"unknown_tool\"") !=
+                       std::string::npos &&
+                   unknown_tool.find("\"suggestions\"") !=
+                       std::string::npos,
                "JSON tools reject unknown tool")) {
+        return 1;
+    }
+    const std::string missing_tool = libliui::xun::json::run_tool(
+        *engine, *theme, R"({})");
+    if (!check(missing_tool.find("\"ok\":false") != std::string::npos &&
+                   missing_tool.find("\"code\":\"missing_tool\"") !=
+                       std::string::npos,
+               "JSON tools require a tool field")) {
+        return 1;
+    }
+    const std::string inspect_missing =
+        R"({"tool":"xun.inspect","scene":)" + scene_json +
+        R"(,"viewport":)" + viewport_json + R"(,"id":"missing"})";
+    const std::string inspect_missing_response =
+        libliui::xun::json::run_tool(*engine, *theme, inspect_missing);
+    if (!check(inspect_missing_response.find("\"ok\":false") !=
+                   std::string::npos &&
+                   inspect_missing_response.find(
+                       "\"code\":\"node_not_found\"") !=
+                       std::string::npos &&
+                   inspect_missing_response.find("\"suggestions\"") !=
+                       std::string::npos,
+               "xun.inspect errors carry node context")) {
         return 1;
     }
     const std::string measure_response = libliui::xun::json::run_tool(

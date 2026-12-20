@@ -535,6 +535,10 @@
   optional<size_t> operation_index；patch 失败填入 0-based 索引；JSON
   Error 增加 operation，path 改为 patch.ops[i]<node>。feature 增
   patch_error_location；`core.xun(_json)` 覆盖多 op 失败索引与路径。
+- 巽为风工具 returns/错误上下文（B-688）：catalog tools 每条增加 returns；
+  missing_tool/unknown_tool/inspect node_not_found 错误带 code 与
+  suggestions；feature 增 tool_returns；`core.xun_json` 覆盖 returns 与
+  三类错误上下文。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

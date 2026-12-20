@@ -5099,3 +5099,16 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - JSON 错误带 `"operation":1` 与 `path: "patch.ops[1].missing"`；
 - 原 offset/path/message/code/suggestions 字段保持；
 - catalog feature 38；无新增 limitation。
+
+
+## 254. 巽为风工具 returns 与错误上下文（B-688，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- catalog tools 每条声明 `returns`（Plan/Scene/NodeInspection/…）；
+- 未知工具、缺失工具、inspect 缺节点分别返回 `unknown_tool`、
+  `missing_tool`、`node_not_found` 并带 suggestions；
+- catalog feature 39；无新增 limitation。

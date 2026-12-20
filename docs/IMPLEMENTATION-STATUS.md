@@ -37,7 +37,7 @@
   B-682 补工具自描述与严格参数，B-683 补诊断 repair suggestions 和
   patch_ops 目录，B-684 补工具 required/optional/types，B-685 补
   patch_op_schema，B-686 补工具错误 code/suggestions，B-687 补 patch
-  operation 定位；真实窗口示例
+  operation 定位，B-688 补工具 returns 与常见错误上下文；真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry、image，以及高度 Hug 的 grid 行高 Fill。不改变
   现有 ABI/World/LAP。

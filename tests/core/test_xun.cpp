@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 7 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 21 &&
-                   listed.features.size() == 38 &&
+                   listed.features.size() == 39 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
