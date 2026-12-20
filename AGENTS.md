@@ -1074,6 +1074,24 @@
     emit_event 递增（节点与命令变更都会发事件），time_ms_ 由 advance/step
     改变故必须入键。`Protocol::result` 仍按值复制（1MB snapshot 的 dump
     在 allocate_json，未优化）。
+  - 第六轮性能（2026-12-20）：
+    ① 历史压缩改 zstd：`compress_history` 用 `ZSTD_compressBound` +
+    `ZSTD_compress(dst, bound, src, size, 3)`，前缀 magic `"JZ2"`
+    （`history_magic_zstd`）；`decompress_history` 先看 `JZ2`
+    （`ZSTD_getFrameContentSize` → `ZSTD_decompress`，限制
+    `history_uncompressed_limit` 64MB），再看 `JZ1`（`history_magic_zlib`
+    → `decompress_zlib_history` 旧 zlib inflate），否则按明文 JSON 返回。
+    CMake 在 `LIBLIUI_BUILD_JING` 块加
+    `pkg_check_modules(ZSTD REQUIRED IMPORTED_TARGET libzstd)`，7 个链接
+    session_store.cpp 的目标 `SQLite::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD`
+    （zlib 仍需保留用于读 JZ1）。测试里 JZ1 fixture 直接用 compress2 构造
+    `JZ1` 前缀 blob 写入两表后重开验证。
+    ② `SessionStore::snapshot_supported_cache_`（`std::optional<bool>`，在
+    hpp 成员 `archive_in_progress_` 后）：`automatic_snapshot()` 开头若
+    cache 且 false 直接返回空；否则 `detect_storage_capabilities(root_)` 后
+    存 `snapshot_supported`。move ctor / move assign 都要带上该成员。
+    ③ 未做：archive_idle_sessions 每回合两次的 COUNT(*)；history 保存异步化；
+    shell stdout chunk 合并。
   - 历史 JSON 压缩（`examples/jing/session_store.cpp`，2026-12-20）：
     `compress_history(json)`（zlib `compress2` + 前置 magic `JZ1`）/
     `decompress_history(stored)`（无 magic 视为旧明文 JSON 原样返回）/

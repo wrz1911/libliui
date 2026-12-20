@@ -701,3 +701,57 @@ malloc+memcpy）。`tests/core/test_agency.cpp` 增加等价性断言：raw 文�
 | `--mode rpc` 启动 | 0.24–0.45 s | 0.21–0.41 s（负载噪声内） |
 
 `ctest -R '^jing\.|^agency\.|^ui\.|^core\.text|^core\.agency'` **75/75 通过**。
+
+## 第六轮：历史压缩换 zstd、storage 探测缓存（2026-12-20，景）
+
+### 1. 历史压缩 zlib → zstd（`examples/jing/session_store.cpp`）
+
+上一轮把历史 JSON 改成 zlib 压缩后，本轮用 `/tmp/hist_bench.cpp` 实测
+（688 KB 的 `session_state.history`，Release -O3）：
+
+| 阶段 | zlib 默认级 | zstd level 3 | 备注 |
+|---|---|---|---|
+| parse | 15.1 ms（首）/ 4.2 ms（热） | — | nlohmann |
+| dump | 14.8 ms（首）/ 2.7 ms（热） | — | nlohmann |
+| compress | **38.7 ms**（首）/ 5.5 ms（热） | ~1–2 ms | 142 KB vs ~150 KB |
+
+`save_user_checkpoint` 在**每条用户消息发送时**（`send_wish`，UI 线程、
+`launch_worker` 之前）都会 dump+压缩整个 history；`save_agent_history`
+每回合结束再压一次。zlib 默认级那 38ms 就是用户按回车后到开始请求的可感
+延迟之一。
+
+- `compress_history` 改用 `ZSTD_compress(..., level 3)`，magic `JZ2`；
+- `decompress_history` 按 magic 分派：`JZ2` → `ZSTD_decompress`（
+  `ZSTD_getFrameContentSize`，限制 64MB），`JZ1` → 旧的
+  `decompress_zlib_history`（zlib inflate，兼容已经写成 JZ1 的旧行），
+  其它 → 明文 JSON；
+- CMake：`pkg_check_modules(ZSTD REQUIRED IMPORTED_TARGET libzstd)`，7 个
+  链接 `session_store.cpp` 的目标在 `ZLIB::ZLIB` 后加 `PkgConfig::ZSTD`。
+- `session_store_test` 增加 JZ1（zlib 数据，手写 compress2 + magic）兼容用例。
+
+实测（Release + 本机状态库副本）：
+- `prompt → accepted`（append + checkpoint）：29–31 ms（首次 142ms 含
+  warm-up）；
+- 回合结束 `stop → turn_finished`：49.2 ms → **30 ms**（多次 29.7–31.0）。
+
+### 2. `automatic_snapshot` 的 storage 探测缓存
+（`examples/jing/session_store.cpp/.hpp`）
+
+每回合结束 `automatic_snapshot(7)` 都先 `detect_storage_capabilities(root_)`
+（`/tmp/cap_time.cpp` 实测 ~5 ms/次：`probe_reflink` 建/删两个探测文件 +
+对非子卷目录 spawn `btrfs subvolume show` 子进程）。状态目录是否为
+snapshot 可用的 btrfs 子卷在进程生命周期内不会变 → `SessionStore` 新增
+`snapshot_supported_cache_`（并在 move ctor/assign 里传递），第一次探测后
+缓存 `snapshot_supported`，为 false 时后续直接返回空快照。
+
+### 未做（记录）
+
+- `archive_idle_sessions()` 每回合被调用两次（正常 + 容量压力），两次都会
+  触发 `maybe_optimize_search_index()` 的 `SELECT COUNT(*) FROM events`
+  （~0.5 ms）与 `wal_checkpoint(TRUNCATE)`；量级小，未改。
+- 回合结束 30ms 里仍有 nlohmann `dump`（2.7ms 热/15ms 冷，分配 700KB）
+  与 SQLite WAL fsync，可以进一步做「history 保存异步化」，但涉及
+  SessionStore 跨线程安全，未动。
+- `shell · stdout` 事件粒度：库中 3396 条平均 757 字节/条（上限 8KB），
+  每条一个事务 + FTS 插入；合并 chunk 能减 fsync/索引，但需要引入定时
+  flush 语义，未做。

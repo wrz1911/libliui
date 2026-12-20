@@ -1063,7 +1063,7 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `app_settings.fts_optimize_events` 记录上次合并时的事件数），避免
   trigram 段无限增长（本机 43MB → 33.7MB）；
 - `user_checkpoints`（以及 `session_state.history`）保存的 Agent 历史 JSON
-  以 zlib 压缩 BLOB（magic `JZ1`）存储，读取兼容旧的明文 JSON 行；首次打开
+  以 zstd 压缩 BLOB（magic `JZ2`；旧版 zlib `JZ1` 与明文 JSON 行仍可读）存储；首次打开
   时一次性把长旧行压缩并 VACUUM（`app_settings.history_compression=1` 标记，
   之后跳过）。本机 95MB 库中 checkpoint 占 29MB → 6.7MB；
 - `user_checkpoints` 保存每条用户消息进入 Agent 历史前的快照；初始发送由

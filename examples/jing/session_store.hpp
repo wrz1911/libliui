@@ -451,6 +451,11 @@ private:
     std::shared_ptr<std::mutex> goal_mutex_ =
         std::make_shared<std::mutex>();
     bool archive_in_progress_ = false;
+    // automatic_snapshot() runs after every turn; detect_storage_capabilities
+    // spawns `btrfs subvolume show` and creates two probe files (~5 ms).
+    // Whether the state directory is a snapshot-capable btrfs subvolume does
+    // not change while the process runs, so the answer is cached.
+    std::optional<bool> snapshot_supported_cache_;
 };
 
 } // namespace jing

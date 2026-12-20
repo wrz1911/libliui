@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include <sqlite3.h>
+#include <zlib.h>
 
 #include "session_store.hpp"
 #include "session_recall.hpp"
@@ -1454,6 +1455,68 @@ int main() {
                       "legacy text checkpoint still decodes and migrates");
                 check(store->agent_history() == big_history,
                       "legacy text session_state still decodes");
+            }
+        }
+        {
+            // JZ1 (zlib) compressed rows written by builds before the zstd
+            // switch must keep decoding; new writes use JZ2.
+            const std::string json = big_history.dump();
+            uLongf bound = compressBound(static_cast<uLong>(json.size()));
+            std::string jz1(3 + bound, '\0');
+            jz1[0] = 'J';
+            jz1[1] = 'Z';
+            jz1[2] = '1';
+            check(compress2(reinterpret_cast<Bytef *>(jz1.data() + 3),
+                            &bound,
+                            reinterpret_cast<const Bytef *>(json.data()),
+                            static_cast<uLong>(json.size()), 6) == Z_OK,
+                  "compress legacy JZ1 fixture");
+            jz1.resize(3 + bound);
+            sqlite3 *db = nullptr;
+            check(sqlite3_open_v2(db_path.c_str(), &db,
+                                  SQLITE_OPEN_READWRITE, nullptr) ==
+                      SQLITE_OK,
+                  "open db for JZ1 fixture");
+            if (db != nullptr) {
+                sqlite3_stmt *statement = nullptr;
+                check(sqlite3_prepare_v2(
+                          db, "UPDATE user_checkpoints SET history = ?",
+                          -1, &statement, nullptr) == SQLITE_OK,
+                      "prepare JZ1 checkpoint rewrite");
+                if (statement != nullptr) {
+                    sqlite3_bind_blob(statement, 1, jz1.data(),
+                                      static_cast<int>(jz1.size()),
+                                      SQLITE_TRANSIENT);
+                    check(sqlite3_step(statement) == SQLITE_DONE,
+                          "write JZ1 checkpoint fixture");
+                }
+                sqlite3_finalize(statement);
+                statement = nullptr;
+                check(sqlite3_prepare_v2(
+                          db, "UPDATE session_state SET history = ?", -1,
+                          &statement, nullptr) == SQLITE_OK,
+                      "prepare JZ1 state rewrite");
+                if (statement != nullptr) {
+                    sqlite3_bind_blob(statement, 1, jz1.data(),
+                                      static_cast<int>(jz1.size()),
+                                      SQLITE_TRANSIENT);
+                    (void)sqlite3_step(statement);
+                }
+                sqlite3_finalize(statement);
+                sqlite3_close(db);
+            }
+        }
+        {
+            auto store = jing::SessionStore::open(dir.string());
+            check(store.has_value(), "reopen store for JZ1 fixture");
+            if (store) {
+                check(store->switch_to(session_id),
+                      "switch to JZ1 session after reopen");
+                const auto restored = store->user_checkpoint(seq);
+                check(restored.has_value() && *restored == big_history,
+                      "legacy JZ1 zlib checkpoint still decodes");
+                check(store->agent_history() == big_history,
+                      "legacy JZ1 session_state still decodes");
             }
         }
         std::filesystem::remove_all(dir, error);

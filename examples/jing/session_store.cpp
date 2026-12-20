@@ -29,6 +29,7 @@
 
 #include <sqlite3.h>
 #include <zlib.h>
+#include <zstd.h>
 
 namespace jing {
 namespace {
@@ -437,43 +438,37 @@ std::string history_blob(sqlite3_stmt *statement, int column) {
                        static_cast<std::size_t>(size));
 }
 
-constexpr std::string_view history_compression_magic = "JZ1";
+// JZ1: zlib (older builds). JZ2: zstd, ~20x faster to write at a similar
+// ratio (a 688 KB history JSON: zlib default 38 ms, zstd level 3 ~2 ms), and
+// the history is compressed on every user message (checkpoint) and every
+// turn end.
+constexpr std::string_view history_magic_zlib = "JZ1";
+constexpr std::string_view history_magic_zstd = "JZ2";
+constexpr std::size_t history_uncompressed_limit =
+    64u * 1024u * 1024u;
 
 std::string compress_history(std::string_view json) {
-    if (json.empty() || json.size() > 64u * 1024u * 1024u) {
+    if (json.empty() || json.size() > history_uncompressed_limit) {
         return {};
     }
-    uLongf bound = compressBound(static_cast<uLong>(json.size()));
-    std::string out(history_compression_magic.size() + bound, '\0');
-    out.replace(0, history_compression_magic.size(),
-                history_compression_magic);
-    uLongf length = bound;
-    const int result = compress2(
-        reinterpret_cast<Bytef *>(out.data() +
-                                  history_compression_magic.size()),
-        &length,
-        reinterpret_cast<const Bytef *>(json.data()),
-        static_cast<uLong>(json.size()), Z_DEFAULT_COMPRESSION);
-    if (result != Z_OK) {
+    const std::size_t bound = ZSTD_compressBound(json.size());
+    std::string out(history_magic_zstd.size() + bound, '\0');
+    out.replace(0, history_magic_zstd.size(), history_magic_zstd);
+    const std::size_t written = ZSTD_compress(
+        out.data() + history_magic_zstd.size(), bound, json.data(),
+        json.size(), 3);
+    if (ZSTD_isError(written)) {
         return {};
     }
-    out.resize(history_compression_magic.size() + length);
+    out.resize(history_magic_zstd.size() + written);
     return out;
 }
 
-std::optional<std::string> decompress_history(std::string_view stored) {
-    if (stored.size() < history_compression_magic.size() ||
-        stored.substr(0, history_compression_magic.size()) !=
-            history_compression_magic) {
-        // Legacy plain JSON text.
-        return std::string(stored);
-    }
+std::optional<std::string> decompress_zlib_history(std::string_view body) {
     z_stream stream{};
     stream.next_in = reinterpret_cast<Bytef *>(
-        const_cast<char *>(stored.data() +
-                           history_compression_magic.size()));
-    stream.avail_in = static_cast<uInt>(stored.size() -
-                                        history_compression_magic.size());
+        const_cast<char *>(body.data()));
+    stream.avail_in = static_cast<uInt>(body.size());
     if (inflateInit(&stream) != Z_OK) {
         return std::nullopt;
     }
@@ -489,9 +484,47 @@ std::optional<std::string> decompress_history(std::string_view stored) {
             return std::nullopt;
         }
         out.append(chunk, sizeof(chunk) - stream.avail_out);
+        if (out.size() > history_uncompressed_limit) {
+            inflateEnd(&stream);
+            return std::nullopt;
+        }
     }
     inflateEnd(&stream);
     return out;
+}
+
+std::optional<std::string> decompress_history(std::string_view stored) {
+    if (stored.size() >= history_magic_zstd.size() &&
+        stored.substr(0, history_magic_zstd.size()) ==
+            history_magic_zstd) {
+        const char *source =
+            stored.data() + history_magic_zstd.size();
+        const std::size_t source_size =
+            stored.size() - history_magic_zstd.size();
+        const unsigned long long size =
+            ZSTD_getFrameContentSize(source, source_size);
+        if (size == ZSTD_CONTENTSIZE_ERROR ||
+            size == ZSTD_CONTENTSIZE_UNKNOWN ||
+            size > history_uncompressed_limit) {
+            return std::nullopt;
+        }
+        std::string out(static_cast<std::size_t>(size), '\0');
+        const std::size_t got = ZSTD_decompress(
+            out.data(), out.size(), source, source_size);
+        if (ZSTD_isError(got)) {
+            return std::nullopt;
+        }
+        out.resize(got);
+        return out;
+    }
+    if (stored.size() >= history_magic_zlib.size() &&
+        stored.substr(0, history_magic_zlib.size()) ==
+            history_magic_zlib) {
+        return decompress_zlib_history(
+            stored.substr(history_magic_zlib.size()));
+    }
+    // Legacy plain JSON text.
+    return std::string(stored);
 }
 
 std::string escape_like(std::string_view input) {
@@ -704,7 +737,8 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
       permission_mode_(std::move(other.permission_mode_)),
       goal_(std::move(other.goal_)),
       goal_mutex_(std::move(other.goal_mutex_)),
-      archive_in_progress_(other.archive_in_progress_) {}
+      archive_in_progress_(other.archive_in_progress_),
+      snapshot_supported_cache_(other.snapshot_supported_cache_) {}
 
 SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
     if (this != &other) {
@@ -731,6 +765,7 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
         goal_ = std::move(other.goal_);
         goal_mutex_ = std::move(other.goal_mutex_);
         archive_in_progress_ = other.archive_in_progress_;
+        snapshot_supported_cache_ = other.snapshot_supported_cache_;
     }
     return *this;
 }
@@ -4888,10 +4923,14 @@ SessionStore::snapshot(const std::filesystem::path &destination) {
 
 std::expected<std::optional<std::filesystem::path>, std::string>
 SessionStore::automatic_snapshot(std::size_t keep) {
+    if (snapshot_supported_cache_ && !*snapshot_supported_cache_) {
+        return std::optional<std::filesystem::path>{};
+    }
     auto capabilities = detect_storage_capabilities(root_);
     if (!capabilities) {
         return std::unexpected(capabilities.error());
     }
+    snapshot_supported_cache_ = capabilities->snapshot_supported;
     if (!capabilities->snapshot_supported) {
         return std::optional<std::filesystem::path>{};
     }

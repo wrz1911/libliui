@@ -1003,6 +1003,12 @@
   视图（改为从旧 live 槽位 `invalidate` 尾部）；`CMakePresets.json` 新增
   `jing-release`（`build-jing-release`，Release）preset；详见
   `docs/PERFORMANCE.md` 的“UI 栈自下而上的排查”；
+- 历史压缩 zstd + storage 探测缓存（2026-12-20）：
+  `compress_history` 改用 `ZSTD_compress(level 3)`（magic `JZ2`），
+  `decompress_history` 兼容 `JZ1`（zlib）与明文；688KB history 压缩
+  38.7ms → ~1–2ms；回合结束 49.2ms → 30ms，prompt→accepted 29–31ms；
+  `SessionStore::automatic_snapshot` 缓存 `snapshot_supported`（探测 ~5ms/
+  回合，含 `btrfs subvolume show` 子进程）；详见 `docs/PERFORMANCE.md` 第六轮；
 - snapshot 预序列化、World 预览截断、启动 git 合并、按需 VACUUM
   （2026-12-20）：`World::snapshot_cached()` 返回 const 引用、
   `World::snapshot_dump()` 缓存序列化文本；`Protocol::enable_raw_snapshot()`
