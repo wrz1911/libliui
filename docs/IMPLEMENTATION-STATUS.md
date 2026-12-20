@@ -1165,7 +1165,22 @@
   主循环不卡；accept/reader/writer 线程可 join（reader 用 wake pipe 唤醒），
   `turn_owner_label` 加 mutex（worker 线程读），`shutdown` 不再跨线程
   shutdown/close fd（writer 独占关闭），客户端编号回收复用。文档注明
-  0600 + SO_PEERCRED 同 uid 即全权。恢复页签支持
+  0600 + SO_PEERCRED 同 uid 即全权。
+  **第三轮加固（2026-12-20）**：窗口 `remote_link_closed_` 真正生效
+  （`send_wish`/`cancel_current_turn`/`new_conversation`/`open_conversation`/
+  `mirror_remote_entries` 拒绝，`send_remote_command` 失败标断开，断线后
+  输入不改本地状态）；`RemoteSessionLink::send` 改 poll(POLLOUT, 5s) +
+  ≤4096 分块写（不阻塞窗口主线程），写失败与 reader EOF 共用一次性
+  `report_link_closed`；`shutdown` 排空用 1.5s 短超时（`write_timeout_ms`
+  每连接可调，不再 join 卡主循环 30s）；`hub->events` 上限 4096 条；
+  `session.entries` 后台线程化（post 回主循环回复）；`emit`/`enqueue_line`
+  共享 `shared_ptr<const std::string>` 编码缓冲；锁 owner 用不可复用
+  `generation` 身份（`RpcClientConn::generation`、`hub->next_generation`），
+  `state` 新增 per-client `mine`；`dropped` 暴露到 `state`；排队加 per-client
+  8 条配额（`kMaxQueuedPromptsPerClient`，回“该客户端排队已满”）；prompt
+  去重改 `client_msg_id`（窗口 `remote_inflight_msg_ids_`/`remote_msg_seq_`，
+  server `queued_message` 两条路径回带 id，`QueuedPrompt` 记录 id）。
+  `jing.rpc_clients`/`jing.remote_clients` 已补相应断言。恢复页签支持
   只读差异比较、单文件/
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出
   （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。用户已确认重新安装

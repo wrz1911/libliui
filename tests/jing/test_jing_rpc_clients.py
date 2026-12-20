@@ -11,16 +11,21 @@ client B.
 
 Checks:
   - both clients get their own get_state ("client": "A"/"B");
+  - state pushes carry per-client identity: `you`, `mine` (generation-based
+    lock ownership), `dropped`;
   - while A's slow turn is running, B's prompt is rejected with the
     "A 正在工作中（会话已锁定）… 已排队" message and B sees an error event;
+  - the prompt's `client_msg_id` comes back on the broadcast
+    `queued_message` event (both for the immediate and the queued path);
   - B's write commands (session.new, host.select, abort, approval) are
     rejected while locked;
   - after A's turn finishes, B's queued prompt runs on its own and B gets
     the answer;
   - protocol limits: a 2 MiB prompt is rejected ("prompt 文本过长"), the
-    queue cap (32) rejects the 33rd queued prompt ("排队已满"), and a
-    single line over 4 MiB without a newline disconnects that raw client
-    (without affecting the others);
+    per-client queue cap (8) rejects that client's 9th queued prompt
+    ("该客户端排队已满"), the global cap (32 across clients) rejects the
+    33rd ("排队已满"), and a single line over 4 MiB without a newline
+    disconnects that raw client (without affecting the others);
   - a client's `shutdown` only leaves that client; the server keeps
     serving the other one; the freed client id is reused (new client is
     "B" again, not "C");
@@ -170,6 +175,7 @@ def main() -> int:
     )
     client_a = Client([binary, "--mode", "rpc", "--serve"], environment)
     client_b = None
+    extra_clients: list[Client] = []
     try:
         state_a = client_a.response_for(
             client_a.send({"type": "get_state"}))
@@ -184,17 +190,33 @@ def main() -> int:
 
         # A starts a slow turn; B's prompt is queued while A is locked in.
         accepted = client_a.response_for(
-            client_a.send({"type": "prompt", "text": "slow-a"}))
+            client_a.send({"type": "prompt", "text": "slow-a",
+                           "client_msg_id": "m-a-first"}))
         if not accepted.get("ok") or not accepted["data"].get("accepted"):
             raise RuntimeError(f"A prompt not accepted: {accepted!r}")
+        # The immediate prompt path broadcasts queued_message with the
+        # sender's client_msg_id so the sender's window can dedupe by id.
+        announced = client_b.wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "queued_message"
+            and value.get("client_msg_id") == "m-a-first")
+        if not announced:
+            raise RuntimeError("client_msg_id missing on queued_message")
         # State streams to every client: B sees A holding the lock.
         locked_state = client_b.wait_for(
             lambda value: value.get("type") == "state"
             and value.get("busy") is True
             and value.get("lock_owner") == "A"
-            and value.get("you") == "B")
+            and value.get("you") == "B"
+            and value.get("mine") is False
+            and value.get("dropped") == 0)
         if locked_state.get("queued") != 0:
             raise RuntimeError(f"unexpected initial queue: {locked_state!r}")
+        client_a.wait_for(
+            lambda value: value.get("type") == "state"
+            and value.get("you") == "A"
+            and value.get("busy") is True
+            and value.get("mine") is True)
 
         accepted_b = client_b.response_for(
             client_b.send({"type": "prompt", "text": "from-b"}))
@@ -297,7 +319,17 @@ def main() -> int:
                 long_reply.get("error", "")):
             raise RuntimeError(f"long prompt not rejected: {long_reply!r}")
 
-        # 排队上限：A 跑慢回合时 B 连续排队，第 33 条被拒“排队已满”。
+        # 排队上限：per-client 8 条（第 9 条拒）+ 全局 32 条（第 33 条拒）。
+        # 先把 C/D/E/F 连上（在慢回合开始前启动进程，避免启动耗时把 3 秒
+        # 的慢回合耗尽）。
+        for name in ("C", "D", "E", "F"):
+            extra = Client([binary, "--mode", "rpc", "--serve"], environment)
+            extra_clients.append(extra)
+            state_extra = extra.response_for(
+                extra.send({"type": "get_state"}), timeout=25.0)
+            if state_extra["data"].get("client") != name:
+                raise RuntimeError(
+                    f"expected client {name}: {state_extra!r}")
         accepted = client_a.response_for(
             client_a.send({"type": "prompt", "text": "slow-a"}))
         if not accepted.get("ok") or not accepted["data"].get("accepted"):
@@ -307,24 +339,53 @@ def main() -> int:
             and value.get("you") == "B"
             and value.get("lock_owner") == "A"
             and value.get("busy") is True)
-        for index in range(32):
-            reply = client_b.response_for(
-                client_b.send({"type": "prompt", "text": "from-b"}))
+        for index in range(8):
+            command = {"type": "prompt", "text": "from-b"}
+            if index == 0:
+                command["client_msg_id"] = "m-b-1"
+            reply = client_b.response_for(client_b.send(command))
             if reply.get("ok") or "已排队" not in str(
                     reply.get("error", "")):
                 raise RuntimeError(
                     f"queued prompt {index} unexpected: {reply!r}")
-        full = client_b.response_for(
+        over = client_b.response_for(
             client_b.send({"type": "prompt", "text": "from-b"}))
+        if over.get("ok") or "该客户端排队已满" not in str(
+                over.get("error", "")):
+            raise RuntimeError(
+                f"per-client queue cap not enforced: {over!r}")
+        for extra in extra_clients[:3]:
+            for _ in range(8):
+                reply = extra.response_for(
+                    extra.send({"type": "prompt", "text": "from-b"}))
+                if reply.get("ok") or "已排队" not in str(
+                        reply.get("error", "")):
+                    raise RuntimeError(
+                        f"extra queued prompt unexpected: {reply!r}")
+        full = extra_clients[3].response_for(
+            extra_clients[3].send({"type": "prompt", "text": "from-b"}))
         if full.get("ok") or "排队已满" not in str(
                 full.get("error", "")):
-            raise RuntimeError(f"queue cap not enforced: {full!r}")
-        # 让 A 的慢回合跑完、B 的 32 条排队 prompt 依次执行完。
+            raise RuntimeError(f"global queue cap not enforced: {full!r}")
+        # 放掉 C/D/E/F：它们排队的项随断线移除，只留下 B 的 8 条。
+        for extra in extra_clients:
+            extra.response_for(extra.send({"type": "shutdown"}))
+            extra.process.wait(timeout=10)
+        extra_clients = []
+        # B 第一条排队带 client_msg_id，放行广播应回带同一个 id。
+        released = client_b.wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "queued_message"
+            and value.get("client_msg_id") == "m-b-1",
+            timeout=30.0)
+        if not released:
+            raise RuntimeError("queued client_msg_id missing on release")
+        # 让 A 的慢回合跑完、B 的 8 条排队 prompt 依次执行完。
         client_b.wait_for(
             lambda value: value.get("type") == "state"
             and value.get("busy") is False
             and value.get("queued") == 0,
-            timeout=90.0)
+            timeout=120.0)
 
         # 单行超长（> 4 MiB 且一直没有换行）：server 断开这条连接而不是
         # 无限缓冲。
@@ -398,7 +459,8 @@ def main() -> int:
             lambda value: value.get("type") == "state"
             and value.get("you") == "B"
             and value.get("lock_owner") == "B"
-            and value.get("busy") is True)
+            and value.get("busy") is True
+            and value.get("mine") is True)
         if not handed:
             raise RuntimeError("lock handoff state missing")
         aborted = client_b.response_for(client_b.send({"type": "abort"}))
@@ -428,7 +490,7 @@ def main() -> int:
                       file=sys.stderr)
         return 1
     finally:
-        for who in (client_a, client_b):
+        for who in [client_a, client_b, *extra_clients]:
             if who is not None:
                 who.stop()
         model.shutdown()

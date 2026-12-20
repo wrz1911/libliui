@@ -19,7 +19,10 @@ Checks:
     already appended them (inflight dedupe);
   - both windows follow a session created from B (streamed `session`);
   - killing the server makes both windows report the lost link
-    ("远端会话连接已断开").
+    ("远端会话连接已断开");
+  - after the link is gone, submitting a wish is refused (status
+    "远端会话连接已断开，无法发送") and the prompt never lands in the
+    mirror.
 """
 
 from __future__ import annotations
@@ -305,6 +308,18 @@ def main() -> int:
                     pass
             window_b.wait_status("远端会话连接已断开", timeout=15.0)
             window_a.wait_status("远端会话连接已断开", timeout=15.0)
+            # 断线之后窗口拒绝发送：wish.submit 不会本地追加用户条目，
+            # 状态保持“远端会话连接已断开，无法发送”。
+            window_b.submit("after-dead")
+            window_b.wait_status("远端会话连接已断开，无法发送",
+                                 timeout=10.0)
+            mirror_db = os.path.join(window_b.state, "remote", "box",
+                                     "jing.sqlite3")
+            if query(mirror_db,
+                     "SELECT COUNT(*) FROM events "
+                     "WHERE text = 'after-dead'") != [(0,)]:
+                raise RuntimeError(
+                    "wish was appended locally after link closed")
         except Exception as error:
             print(f"remote clients test failed: {error}", file=sys.stderr)
             for window in (window_a, window_b):

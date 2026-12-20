@@ -862,6 +862,33 @@
     关 stdin 锁转交 B + abort）；`jing.remote_clients` 扩充（镜像库
     slow-a/from-b 各 1 条、A 镜像有 from-b；杀 server 子进程后两窗口
     status“远端会话连接已断开”）。
+    **第三轮（2026-12-20）**：`RemoteSessionLink::send` 改
+    `poll(POLLOUT, kSendTimeoutMs=5000)` + ≤4096 分块写（pipe 未设
+    O_NONBLOCK，避免子进程 stdin 变非阻塞），失败调 `report_link_closed()`
+    （`closed_reported_` atomic 只通知一次；reader EOF 同样调用）；
+    `App::send_remote_command` 失败置 `remote_link_closed_=true`，窗口入口
+    （`send_wish` 开头、`cancel_current_turn`、`new_conversation`、
+    `open_conversation`、`mirror_remote_entries`）检查它并拒绝，状态文本
+    “远端会话连接已断开[，无法发送]”；`state` 用 per-client `mine`（server
+    按 `RpcClientConn::generation` 计算；generation 由 `hub->next_generation`
+    单调分配、永不复用，owner 用 `turn_owner_generation` + label 显示，
+    `set_owner(generation,label)`/`owner_generation_snapshot()`，审批按
+    generation 找 owner），`dropped` 也在 `state` 里；`prompt` 支持
+    `client_msg_id`：`QueuedPrompt.client_msg_id`、直接执行与 wake 放行两条
+    `queued_message` 广播都回带 id；窗口 `remote_inflight_msg_ids_` +
+    `remote_msg_seq_`（"m<N>"），`drain_events` 收到 `queued_message` 先按
+    id 命中则跳过（删掉 switch 里的文本去重）；`session.entries` 也走
+    `spawn_background` + `post_to_main_loop`；`hub->events` 上限
+    `kMaxHubEvents=4096`（reader push 前检查，超限按 overflow 断开）；
+    `enqueue_line`/`emit` 用 `std::shared_ptr<const std::string>` 共享编码
+    行，`RpcClientConn::write_queue` 改为 shared_ptr 队列；`write_timeout_ms`
+    每连接可调，`retire_client(drain_writes=true)` 设
+    `kClientDrainTimeoutMs=1500`；排队 per-client 配额
+    `kMaxQueuedPromptsPerClient=8`（回“该客户端排队已满”），全局仍 32。
+    测试：`jing.rpc_clients` 扩到 C/D/E/F 六客户端排队（per-client 8、
+    global 32）、`mine`/`dropped`/`client_msg_id` 断言；`jing.remote_clients`
+    加断线后 `wish.submit` 被拒（状态“远端会话连接已断开，无法发送”，
+    镜像无 after-dead 条目）。
     **unixd 多客户端（2026-12-20）**：find_session 失败只发错误并返回 true
     （不再关闭整条连接）；poll 发送失败把 events 放回队首且 send 成功才
     erase（并校验 map 中是同一 shared_ptr）；finished 后 shell.input/

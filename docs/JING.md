@@ -1707,16 +1707,18 @@ server 给客户端按连接顺序标号 `A`、`B`、`C`…（`get_state` 返回
 - 审批请求只发给当前持有会话锁的客户端（`turn_owner_label`）；事件
   （delta/工具/`turn_finished` 等）广播给所有客户端；
 - **状态/会话信息流式下发**：server 在状态变化时向每个客户端推送
-  `{"type":"state","you":"B","busy":true,"lock_owner":"A","queued":1,
-  "session_id":…,"title":…,"host":…}`（回合开始/结束、排队入队/放行、
-  会话切换/新建、主机切换、客户端接入/断开），每个客户端单独带自己的
-  `you` 标签；`session` 推送 `{"type":"session","sessions":[…],
-  "current":…,"title":…}`（每次会话新建/切换/分叉、回合结束或排队消息
-  写入后）。客户端窗口据此更新 `busy_`/状态文本（持锁时“景正在思考
-  （HOST）…”，被锁定时“客户端 A 正在工作中（会话已锁定）…”）、镜像
-  会话列表，并在空闲时跟随远端当前会话切换；客户端只是订阅状态与会话
-  信息，不能抢 A 的锁；被锁定的 `error` 事件只写入会话条目，不把状态
-  文本覆盖成“出错”（保持锁定提示）；
+  `{"type":"state","you":"B","busy":true,"lock_owner":"A","mine":false,
+  "dropped":0,"queued":1,"session_id":…,"title":…,"host":…}`（回合开始/
+  结束、排队入队/放行、会话切换/新建、主机切换、客户端接入/断开），每个
+  客户端单独带自己的 `you` 标签；`mine` 是 server 按 per-client 判断
+  “当前持锁的是不是本连接”（用不可复用的连接 generation 而不是会被回收
+  的 label），`dropped` 是该连接被丢掉的流式增量条数；`session` 推送
+  `{"type":"session","sessions":[…],"current":…,"title":…}`（每次会话
+  新建/切换/分叉、回合结束或排队消息写入后）。客户端窗口据此更新
+  `busy_`/状态文本（持锁时“景正在思考（HOST）…”，被锁定时“客户端 A
+  正在工作中（会话已锁定）…”）、镜像会话列表，并在空闲时跟随远端当前
+  会话切换；客户端只是订阅状态与会话信息，不能抢 A 的锁；被锁定的
+  `error` 事件只写入会话条目，不把状态文本覆盖成“出错”（保持锁定提示）；
 - 某个客户端发 `shutdown` 或连接断开，只移除该客户端；只要还有客户端在线
   server 就继续工作，最后一个客户端离开后才停掉回合并退出（退出时清理
   `rpc-server.sock`）；它在队列中的 prompt 被移除；
@@ -1724,7 +1726,8 @@ server 给客户端按连接顺序标号 `A`、`B`、`C`…（`get_state` 返回
   活跃客户端（先到先得，`state.lock_owner` 随之更新并推一条 `error` 事件
   “客户端 A 已断开，会话锁已转交给你（可发 abort 停止当前回合）”），挂着
   的审批请求会重发给新持锁者，新持锁者可以 `abort`/`approval` 终止或推进
-  这个回合；没有客户端剩下时 server 停掉回合并退出；
+  这个回合；没有客户端剩下时 server 停掉回合并退出；持锁身份用不可复用的
+  连接 generation 记录（客户端 id/label 断开后回收复用，不会继承旧锁）；
 - **每客户端有界写队列**：每个客户端有独立 writer 线程与有界队列
   （8 MiB / 4096 条），生产者（主循环、回合 worker、广播）只入队、从不
   直接写 socket；队列满时先丢可丢的流式增量（`assistant_delta`/
@@ -1733,20 +1736,29 @@ server 给客户端按连接顺序标号 `A`、`B`、`C`…（`get_state` 返回
   （不影响其它客户端与主循环）。一个停止读取的客户端（僵死的 ssh 连接）只会
   卡住它自己的 writer；
 - **协议上限**：单条 JSONL 行 4 MiB（客户端单行不带换行超过上限即断开该
-  连接）、`prompt` 文本 1 MiB（超出回“prompt 文本过长”）、排队队列 32 条
-  （超出回“排队已满”）；
-- **客户端去重与跟随**：进入队列的 `queued_message` 带发送窗口的 inflight
-  文本匹配（窗口本地已经记过这条用户消息就不再重复追加）；直接执行的
-  `prompt` 也向所有客户端广播 `queued_message`，所以别的窗口也能看到这条
-  用户消息（发起窗口按 inflight 去重）。`session` 推送到达时如果窗口还在
-  `busy_`（`state busy=false` 还没到），记住它并在空闲时补切；
+  连接）、`prompt` 文本 1 MiB（超出回“prompt 文本过长”）、全局排队 32 条
+  （超出回“排队已满”）、每客户端排队 8 条（超出回“该客户端排队已满”）；
+  server 的事件队列 `hub->events` 上限 4096 条（主循环处理不过来 + 客户端
+  狂发命令时断开该连接）；`shutdown` 的排空写队列用 1.5 秒短超时（不把
+  主循环 join 卡 30 秒）；
+- **客户端去重与跟随**：`prompt` 可带 `client_msg_id`，server 广播的
+  `queued_message`（直接执行与排队放行两条路径）回带同一个 id；窗口本地
+  已经记过这条用户消息就按 id 跳过（不再依赖文本匹配），别的窗口/客户端
+  的消息照常显示成“你”的条目。`session` 推送到达时如果窗口还在 `busy_`
+  （`state busy=false` 还没到），记住它并在空闲时补切；
 - **连接断开通知**：server 退出或 ssh 中断时，客户端 `RemoteSessionLink`
-  向窗口推一条 `link_closed`：窗口清掉忙碌状态、状态栏显示“远端会话连接
-  已断开”并写入一条错误条目（不自动重连，重开窗口即可）；
-- **后台任务**：`host.select`（ssh 隧道、environment/hello 探测）与
-  `session.export`（导出 + 写盘）在后台线程执行，完成后把收尾工作 post 回
-  主循环再应用/回复，主循环期间照常响应其它客户端的命令；同一时间只允许
-  一个 `host.select`；客户端编号在断开后回收复用（重连拿回 `B`/`C`）。
+  向窗口推一条 `link_closed`（reader EOF 与 `send` 写失败共用，只通知
+  一次）：窗口清掉忙碌状态、状态栏显示“远端会话连接已断开”并写入一条错误
+  条目（不自动重连，重开窗口即可）；此后窗口拒绝发送/切换/停止等操作
+  （`send_wish`/`cancel_current_turn`/`new_conversation`/`open_conversation`
+  检查 `remote_link_closed_`，状态显示“远端会话连接已断开，无法发送”），
+  `send_remote_command` 写失败也会把窗口标为断开；`RemoteSessionLink::send`
+  用 `poll(POLLOUT, 5s)` + ≤4096 字节分块写，僵死的 ssh 不会阻塞窗口主线程；
+- **后台任务**：`host.select`（ssh 隧道、environment/hello 探测）、
+  `session.export`（导出 + 写盘）与 `session.entries`（读条目 + 解析 JSON）
+  在后台线程执行，完成后把收尾工作 post 回主循环再应用/回复，主循环期间
+  照常响应其它客户端的命令；同一时间只允许一个 `host.select`；客户端编号
+  在断开后回收复用（重连拿回 `B`/`C`）。
 - 远程会话客户端窗口看到别的客户端驱动的回合事件时，也会把自身 `busy_`
   置为忙碌并跟随显示（状态“景正在思考（HOST）…”），此时在本窗口输入会走
   “已排队”路径并显示被锁定的提示。

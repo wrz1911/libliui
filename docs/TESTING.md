@@ -2365,8 +2365,13 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   `turn_finished` 之后 B 的排队 prompt 自动运行并广播答案；还断言 B 收到
   `state` 推送（`you=B, busy=true, lock_owner=A`，队列数 1）、空闲后 B
   `session.new` 的 `session`/`state` 推送同步到 A 且 `get_state.session_id`
-  全局一致；协议上限：2 MiB prompt 回“prompt 文本过长”、32 条排队后第 33
-  条回“排队已满”、raw 客户端发 5 MiB 无换行单行被断开且 A 仍正常；B 的
+  全局一致；`state` 断言 per-client 的 `mine`（A 持锁时 A true / B false，
+  锁转交后 B true）与 `dropped`；`client_msg_id` 断言（直接 prompt 与排队
+  放行的 `queued_message` 都回带同一个 id）；协议上限：2 MiB prompt 回
+  “prompt 文本过长”；per-client 排队 8 条后第 9 条回“该客户端排队已满”，
+  临时接入 C/D/E/F 客户端一起排队到全局 32 条后第 33 条回“排队已满”，
+  C/D/E/F 退出后它们的排队项被移除；raw 客户端发 5 MiB 无换行单行被断开
+  且 A 仍正常；B 的
   `shutdown` 只让 B 退出、server 继续服务 A；新接入的客户端复用空闲编号
   仍是 `B`；随后 A 发慢回合、关闭 A 的 stdin（持锁客户端断线）→ 新 B 收到
   “会话锁已转交给你”的 `error` 事件与 `state.lock_owner=B`，B 的 `abort`
@@ -2385,7 +2390,8 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   A 窗口跟随切换（`jing.session` 变为“新对话”），B 在新会话提交
   `after-new` 后两个窗口都看到回答，server 状态库两个用户条目各一份且
   新会话已持久化；最后杀掉 server 子进程，两个窗口的状态都变成
-  “远端会话连接已断开”（`link_closed`）；
+  “远端会话连接已断开”（`link_closed`）；断线后 B 窗口再提交 wish 被拒绝：
+  状态“远端会话连接已断开，无法发送”，镜像库没有 `after-dead` 条目；
 - 审批弹窗新增 `jing.approval.allow` / `jing.approval.deny` 按钮节点
   （role=button、actions=invoke）；`jing.agency` 通过 `jing.approval.allow`
   的 World invoke 允许命令，保留 `jing.approval` dialog 的 allow/deny
