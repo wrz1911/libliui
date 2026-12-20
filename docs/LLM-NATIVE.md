@@ -240,6 +240,8 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
 - LAP 契约：[AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md)
 - LAP 本地客户端：[scripts/lap](../scripts/lap)
 - 公开 Canvas 入口：[CANVAS-USAGE.md](CANVAS-USAGE.md)
+- 样式/排版求解器设计草案：[XUN-WEI-FENG-STYLE.md](XUN-WEI-FENG-STYLE.md)
+  （巽为风；尚未实现，不是当前公开 API）。
 - 公开 UI 边界：[PUBLIC-UI-CONTRACT.md](PUBLIC-UI-CONTRACT.md)
 - 新 Agent 验收：[AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)
 

@@ -300,6 +300,13 @@
   尺寸替换改用 `defer_destroy_texture`，避免本帧已记录的 prims/jobs 引用
   被立即释放或复用的 texture id；`core.canvas_wayland`/offscreen/graphics
   回归通过。
+- 设计调研：巽为风 Style 引擎（未实现，草案见
+  `docs/XUN-WEI-FENG-STYLE.md`）。取
+  [W3C Design Tokens](https://w3c.github.io/cg-reports/design-tokens/CG-FINAL-format-20251028/)
+  的类型/别名/循环检测思想；
+  [agent-native prior art](https://raw.githubusercontent.com/gkoreli/nisli/ea43f23ad8f1f831f31b1edac8a133466889a53f/docs/research/nextgen/PRIOR-ART/04-AGENT-NATIVE-AND-GENERATIVE-UI.md)
+  的 A2UI 闭合词汇/escape/机器读取证据；结论是闭合核心 + typed override +
+  显式诊断，而不是 CSS/QML 或新协议；spacing/density 必须是 token 轴。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
