@@ -5259,3 +5259,16 @@ ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
   输出/求解；`core.xun_draw` 覆盖缺失纹理与 null texture 拒绝；
 - catalog kinds 8、diagnostics 26、features 46、limitations 2（移除
   `no_image`）。
+
+
+## 266. 巽为风 image schema 一致性（B-700，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- 解析 image Scene/Plan 的真实 JSON；
+- 验证 `scene_schema.Node` 与 `result_schemas.SolvedNode` 接受 image 字段且
+  无未声明字段；
+- 无新增 feature/limitation。

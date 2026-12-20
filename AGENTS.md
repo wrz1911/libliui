@@ -582,6 +582,9 @@
   Dear ImGui 用应用持有的 texture id 交给渲染器，不替应用管理纹理
   <https://skia.googlesource.com/external/github.com/ocornut/imgui/+show/a2a3d80f0460287b4ebb09491eb8b2e46b1e6a7c/docs/FAQ.md>。
   对应本项目：节点只存资源名和尺寸，纹理所有权留在应用 registry。
+- 巽为风 image schema 一致性（B-700）：`core.xun_json` 对 image Scene/
+  Plan 继续对照 scene_schema.Node 与 result_schemas.SolvedNode，验证新增
+  image 字段无缺失/无未声明；无运行时变化。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

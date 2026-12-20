@@ -349,6 +349,36 @@ int main() {
                "scene_schema/tool_envelopes match actual shapes")) {
         return 1;
     }
+    if (image_scene) {
+        const auto image_input_json =
+            parse_json(libliui::xun::json::scene_to_json(*image_scene));
+        const auto image_plan = engine->solve(
+            *theme, *image_scene, Viewport{200.0f, 100.0f});
+        const auto image_plan_json = image_plan
+            ? parse_json(libliui::xun::json::plan_to_json(*image_plan))
+            : std::optional<JsonValue>{};
+        if (!check(image_input_json.has_value() &&
+                       image_plan_json.has_value(),
+                   "image schema self-check parses JSON")) {
+            return 1;
+        }
+        const auto &image_scene_object =
+            std::get<JsonObject>(image_input_json->data);
+        const auto &image_root_object =
+            std::get<JsonObject>(image_scene_object.at("root").data);
+        const auto &image_plan_object =
+            std::get<JsonObject>(image_plan_json->data);
+        if (!check(
+                matches_schema(scene_schema.at("Node"),
+                               image_root_object) &&
+                    matches_schema(
+                        result_schemas.at("SolvedNode"),
+                        std::get<JsonObject>(
+                            image_plan_object.at("root").data)),
+                "image fields match scene/solved schemas")) {
+            return 1;
+        }
+    }
     const auto &tools_array =
         std::get<JsonArray>(catalog_object.at("tools").data);
     for (const JsonValue &tool_value : tools_array) {
