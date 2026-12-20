@@ -167,6 +167,8 @@ package_libliui-jing() {
         "$pkgdir/usr/lib/liblibliui_"* \
         "$pkgdir/usr/share/libliui/unix"
 
+    install -Dm644 "$srcdir/libliui/contrib/systemd/libliui-jing-rpc.service" \
+        "$pkgdir/usr/lib/systemd/user/libliui-jing-rpc.service"
     install -Dm644 "$srcdir/libliui/LICENSE" \
         "$pkgdir/usr/share/licenses/libliui-jing/LICENSE"
 }

@@ -33,6 +33,8 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -19208,7 +19210,18 @@ int run_rpc_server_relay(const std::string &socket_path) {
 
 int run_rpc_mode(jing::AgentSettings settings,
                  jing::ShellRunner shell_runner,
-                 std::string active_host, bool serve) {
+                 std::string active_host, bool serve, bool headless) {
+    // 服务端模式优雅处理 SIGTERM/SIGINT（systemctl stop / Ctrl+C）：必须在
+    // 创建任何线程（accept/reader/writer/worker）之前就在主线程屏蔽这两个
+    // 信号，子线程才会继承屏蔽字；由后面的 sigwait 线程接收，主循环走统一
+    // 清理（停回合、关 listener、删 rpc-server.sock）。
+    sigset_t rpc_signal_set;
+    sigemptyset(&rpc_signal_set);
+    sigaddset(&rpc_signal_set, SIGTERM);
+    sigaddset(&rpc_signal_set, SIGINT);
+    if (serve) {
+        (void)::pthread_sigmask(SIG_BLOCK, &rpc_signal_set, nullptr);
+    }
     auto opened = jing::SessionStore::open(session_root());
     if (!opened) {
         std::fprintf(stderr, "session store failed: %s\n",
@@ -19310,23 +19323,30 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         return "C" + std::to_string(id);
     };
-    auto primary_client = std::make_shared<RpcClientConn>();
-    primary_client->read_fd = STDIN_FILENO;
-    primary_client->write_fd = STDOUT_FILENO;
-    primary_client->id = 1;
-    primary_client->label = "A";
-    primary_client->generation = 1;
-    {
-        int wake[2] = {-1, -1};
-        if (::pipe2(wake, O_CLOEXEC | O_NONBLOCK) == 0) {
-            primary_client->wake_read_fd = wake[0];
-            primary_client->wake_write_fd = wake[1];
+    // --headless：不把 stdin/stdout 当作客户端 A，只从 rpc-server.sock 接
+    // 入客户端（给无界面守护进程用：systemd 里没有可用的 stdio 对端，
+    // 而且没有客户端时 server 要继续等待，不能因为 stdin EOF 就退出）。
+    std::shared_ptr<RpcClientConn> primary_client;
+    std::shared_ptr<RpcClientConn> current_client;
+    if (!headless) {
+        primary_client = std::make_shared<RpcClientConn>();
+        primary_client->read_fd = STDIN_FILENO;
+        primary_client->write_fd = STDOUT_FILENO;
+        primary_client->id = 1;
+        primary_client->label = "A";
+        primary_client->generation = 1;
+        {
+            int wake[2] = {-1, -1};
+            if (::pipe2(wake, O_CLOEXEC | O_NONBLOCK) == 0) {
+                primary_client->wake_read_fd = wake[0];
+                primary_client->wake_write_fd = wake[1];
+            }
         }
+        hub->clients.push_back(primary_client);
+        hub->next_id = 2;
+        hub->next_generation = 2;
+        current_client = primary_client;
     }
-    hub->clients.push_back(primary_client);
-    hub->next_id = 2;
-    hub->next_generation = 2;
-    std::shared_ptr<RpcClientConn> current_client = primary_client;
     auto encode_line = [](const nlohmann::json &value) {
         return value.dump(-1, ' ', false,
                           nlohmann::json::error_handler_t::replace) +
@@ -20302,8 +20322,10 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
         });
     }
-    spawn_client_reader(primary_client);
-    spawn_client_writer(primary_client);
+    if (primary_client) {
+        spawn_client_reader(primary_client);
+        spawn_client_writer(primary_client);
+    }
     {
         std::lock_guard lock(hub->mutex);
         RpcClientEvent wake;
@@ -20311,6 +20333,24 @@ int run_rpc_mode(jing::AgentSettings settings,
         hub->events.push_back(std::move(wake));
     }
     hub->cv.notify_all();
+
+    // sigwait 线程接收已屏蔽的 SIGTERM/SIGINT，把唤醒事件投进 hub
+    // 事件队列；主循环看到 terminate_requested 后 break 去走统一清理。
+    std::atomic<bool> terminate_requested{false};
+    std::thread signal_thread;
+    if (serve) {
+        signal_thread = std::thread([&]() {
+            int signal_number = 0;
+            if (::sigwait(&rpc_signal_set, &signal_number) == 0) {
+                terminate_requested.store(true);
+                {
+                    std::lock_guard lock(hub->mutex);
+                    hub->events.push_back(RpcClientEvent{});
+                }
+                hub->cv.notify_all();
+            }
+        });
+    }
 
     auto any_client_left = [&]() {
         std::lock_guard lock(hub->mutex);
@@ -20460,6 +20500,9 @@ int run_rpc_mode(jing::AgentSettings settings,
             item = std::move(hub->events.front());
             hub->events.pop_front();
         }
+        if (terminate_requested.load()) {
+            break;
+        }
         if (item.task) {
             item.task();
             continue;
@@ -20523,7 +20566,18 @@ int run_rpc_mode(jing::AgentSettings settings,
             retire_client(item.client, /*drain_writes=*/false);
             drop_queue_for_dead_clients();
             if (!any_client_left()) {
-                break;
+                if (!headless) {
+                    break;
+                }
+                // headless 守护进程：客户端都走了也继续当服务器。没人能
+                // 审批/停止的回合先停掉，清空会话锁，等新客户端接入。
+                if (running.load()) {
+                    stop_worker();
+                    running.store(false);
+                    set_owner(0, std::string());
+                }
+                broadcast_state();
+                continue;
             }
             if (was_owner && running.load()) {
                 hand_off_lock(left_label);
@@ -21230,6 +21284,16 @@ int run_rpc_mode(jing::AgentSettings settings,
                 broadcast_state();
                 continue;
             }
+            if (headless) {
+                // 守护进程不因为最后一个客户端说再见而退出。
+                if (running.load()) {
+                    stop_worker();
+                    running.store(false);
+                    set_owner(0, std::string());
+                }
+                broadcast_state();
+                continue;
+            }
             shutting_down.store(true);
             {
                 std::lock_guard lock(approval_mutex);
@@ -21279,6 +21343,12 @@ int run_rpc_mode(jing::AgentSettings settings,
     if (!listen_path.empty()) {
         (void)::unlink(listen_path.c_str());
     }
+    if (signal_thread.joinable()) {
+        // sigwait 线程在等信号：给它发一个 SIGTERM（已屏蔽，由 sigwait
+        // 接收）让它返回并退出。
+        (void)::pthread_kill(signal_thread.native_handle(), SIGTERM);
+        signal_thread.join();
+    }
     {
         std::lock_guard lock(approval_mutex);
         if (approval_pending) {
@@ -21306,6 +21376,7 @@ int main(int argc, char **argv) {
     std::string unix_host;
     std::string remote_session_host;
     bool serve_requested = false;
+    bool headless_requested = false;
     std::string screenshot_path;
     std::optional<std::size_t> max_steps_override;
     bool atspi_requested = false;
@@ -21380,6 +21451,10 @@ int main(int argc, char **argv) {
             serve_requested = true;
             continue;
         }
+        if (argument == "--headless") {
+            headless_requested = true;
+            continue;
+        }
         if (argument == "--screenshot" && i + 1 < argc) {
             screenshot_path = std::string(argv[++i]);
             continue;
@@ -21406,7 +21481,7 @@ int main(int argc, char **argv) {
                          "[--agency SOCKET] [--atspi] "
                          "[--fullscreen] [--autostart] "
                          "[--unix-socket PATH] [--unix-host NAME] "
-                         "[--remote-session HOST] [--serve] "
+                         "[--remote-session HOST] [--serve] [--headless] "
                          "[--screenshot PATH] [--max-steps N]\n",
                          argv[0]);
             return 0;
@@ -21418,6 +21493,11 @@ int main(int argc, char **argv) {
 
     if (!mode.empty() && mode != "rpc") {
         std::fprintf(stderr, "unsupported mode: %s\n", mode.c_str());
+        return 2;
+    }
+    if (headless_requested && !(mode == "rpc" && serve_requested)) {
+        std::fprintf(stderr,
+                     "--headless 只能与 --mode rpc --serve 一起使用\n");
         return 2;
     }
 
@@ -21519,8 +21599,8 @@ int main(int argc, char **argv) {
             session_root(),
             serve_requested ? std::string_view("rpc-server")
                             : std::string_view(active_host_name),
-            instance_lock, serve_server)) {
-        if (serve_server) {
+            instance_lock, serve_server && !headless_requested)) {
+        if (serve_server && !headless_requested) {
             // 已有远程会话 server 在运行：把这条 ssh 通道接到它的 Unix
             // socket，作为第二个客户端共享同一个 server。
             return run_rpc_server_relay(session_root() +
@@ -21705,7 +21785,8 @@ int main(int argc, char **argv) {
             rpc_shell = make_remote_shell_runner(unix_socket);
         }
         return run_rpc_mode(settings, std::move(rpc_shell),
-                            active_host_name, serve_requested);
+                            active_host_name, serve_requested,
+                            headless_requested);
     }
 
     auto application =

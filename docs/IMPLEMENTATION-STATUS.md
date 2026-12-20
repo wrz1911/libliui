@@ -1180,7 +1180,20 @@
   8 条配额（`kMaxQueuedPromptsPerClient`，回“该客户端排队已满”）；prompt
   去重改 `client_msg_id`（窗口 `remote_inflight_msg_ids_`/`remote_msg_seq_`，
   server `queued_message` 两条路径回带 id，`QueuedPrompt` 记录 id）。
-  `jing.rpc_clients`/`jing.remote_clients` 已补相应断言。恢复页签支持
+  `jing.rpc_clients`/`jing.remote_clients` 已补相应断言。
+  **无界面服务端（--headless，2026-12-20）**：`libliui_jing --mode rpc
+  --serve --headless` 不创建 stdin/stdout 客户端 A、仅从 `rpc-server.sock`
+  接客户端；没有客户端时继续等待（closed 分支 headless 不 break，且若回合
+  还在跑就 `stop_worker()` + `running=false` + `set_owner(0,"")` 再等），
+  客户端 `shutdown` 在 headless 下只移除自己（不退出守护进程）；`--headless`
+  只能配 `--mode rpc --serve`（否则 rc 2），`--serve --headless` 拿不到
+  `rpc-server` 锁时不走 relay 而是报错 rc 3；`--serve` 进程在创建任何线程
+  之前 `pthread_sigmask` 屏蔽 SIGTERM/SIGINT，sigwait 线程置
+  `terminate_requested` 并唤醒主循环，统一清理后退出 0（`systemctl stop`
+  干净收尾，删 `rpc-server.sock`）；新增 `contrib/systemd/libliui-jing-rpc.service`
+  用户单元（`libliui-jing` 包安装到 `/usr/lib/systemd/user/`，ExecStart 即
+  `--mode rpc --serve --headless`）。新增测试 `jing.rpc_headless`。
+  恢复页签支持
   只读差异比较、单文件/
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出
   （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。用户已确认重新安装

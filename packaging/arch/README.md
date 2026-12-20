@@ -5,7 +5,7 @@
 | 包 | 内容 |
 |---|---|
 | `libliui` | 共享库（core/ui/agency/agency_atspi/agency_host/ui_agency/canvas_agency/net/unix/desktop/tray）、头文件、CMake/pkg-config 元数据、`libliui_unixd`、`/usr/share/libliui/unix/capabilities`、`libliui-unixd.service`（用户单元） |
-| `libliui-jing` | `libliui_jing`、`/usr/lib/libliui-jing/libliui_jing_backup_helper`、桌面入口、自启动入口、图标 |
+| `libliui-jing` | `libliui_jing`、`/usr/lib/libliui-jing/libliui_jing_backup_helper`、桌面入口、自启动入口、图标、`libliui-jing-rpc.service`（用户单元，`--mode rpc --serve --headless`） |
 
 两个包都在同一个构建目录里编译（`LIBLIUI_BUILD_NET/UNIX/UNIXD/DESKTOP/TRAY/JING=ON`），
 安装树按文件路径拆分。
@@ -30,10 +30,12 @@ sudo pacman -U libliui-0.1.0-1-x86_64.pkg.tar.zst \
 因此改完代码后要先提交再跑 `makepkg`。`makepkg` 产出的 `src/`、`pkg/`、
 `build/` 和 `.pkg.tar.zst` 都被 `packaging/arch/.gitignore` 排除。
 
-可选 `systemd` 用户单元（远端 unixd）：
+可选 `systemd` 用户单元（远端 unixd，以及无界面远程会话 RPC 服务端）：
 
 ```sh
 systemctl --user enable --now libliui-unixd
+# 无界面远程会话 server（不打开景窗口也能被 --remote-session 接入）
+systemctl --user enable --now libliui-jing-rpc
 ```
 
 ## 依赖清点（本机条件，2026-12-20）

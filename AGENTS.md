@@ -889,6 +889,29 @@
     global 32）、`mine`/`dropped`/`client_msg_id` 断言；`jing.remote_clients`
     加断线后 `wish.submit` 被拒（状态“远端会话连接已断开，无法发送”，
     镜像无 after-dead 条目）。
+    **无界面服务端（2026-12-20）**：`--headless`（仅 `--mode rpc --serve`
+    允许，其他组合 rc 2）让 `run_rpc_mode(..., serve, headless)` 不创建
+    stdin/stdout 的 `primary_client`（不 spawn 其 reader/writer，`next_id`/
+    `next_generation` 从 1 开始，首个 socket 客户端就是 `A`）；`closed`
+    分支在 `!any_client_left()` 时 headless 不 break：若 `running` 就
+    `stop_worker(); running=false; set_owner(0,{})`（没人能审批/停止的
+    回合停掉），`broadcast_state()` 后继续等；`shutdown` 分支 headless 也
+    同样（最后一个客户端说再见不退出守护进程）；`main` 的锁逻辑：
+    `acquire_instance_lock(..., quiet = serve_server && !headless_requested)`，
+    锁失败时只有 `serve_server && !headless_requested` 才走
+    `run_rpc_server_relay`，headless 直接 rc 3。`--serve` 进程在
+    `run_rpc_mode` 最开头（任何线程创建前）`pthread_sigmask(SIG_BLOCK)`
+    SIGTERM/SIGINT，并在 primary spawn 后起 `signal_thread` 做 `sigwait`，
+    收到信号置 `terminate_requested=true` 并向 hub push 空 `RpcClientEvent`
+    唤醒主循环；主循环 pop 后检查 `terminate_requested` 则 break 走现有
+    清理；清理阶段用 `pthread_kill(signal_thread, SIGTERM)` 让 sigwait
+    返回并 join。新增 `contrib/systemd/libliui-jing-rpc.service`（用户单元，
+    ExecStart `/usr/bin/libliui_jing --mode rpc --serve --headless`），
+    PKGBUILD `package_libliui-jing` 安装到 `/usr/lib/systemd/user/`。
+    测试 `jing.rpc_headless`：stdin=/dev/null + 去掉 WAYLAND_DISPLAY，
+    无客户端存活、socket 客户端 A、`--mode rpc --serve` 子进程中继成 B、
+    客户端 shutdown 不杀守护进程、id 复用回 A、prompt 往返、唯一客户端
+    中途断开停回合并清锁、SIGTERM 退出 0 且删 socket。
     **unixd 多客户端（2026-12-20）**：find_session 失败只发错误并返回 true
     （不再关闭整条连接）；poll 发送失败把 events 放回队首且 send 成功才
     erase（并校验 map 中是同一 shared_ptr）；finished 后 shell.input/

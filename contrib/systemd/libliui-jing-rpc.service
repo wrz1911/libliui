@@ -1,0 +1,13 @@
+[Unit]
+Description=libliui Jing remote-session RPC server (headless)
+Documentation=https://github.com/wrz1911/libliui/blob/main/docs/JING.md
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/libliui_jing --mode rpc --serve --headless
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -2380,6 +2380,15 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   `rpc-server.sock` 后不读任何字节，A 让模型回 4 MiB 的
   `assistant_message`，A 自己仍能收到完整消息、`get_state` 在 3 秒内返回、
   再发一个 prompt 也完成；关掉慢客户端后 A `shutdown`，server 正常退出；
+  `jing.rpc_headless` 验证无界面守护进程
+  `--mode rpc --serve --headless`：stdin 为 /dev/null 且环境去掉
+  `WAYLAND_DISPLAY`，无客户端时进程保持存活、socket 出现；socket 客户端 1
+  是 `A`，ssh 风格的 `--mode rpc --serve` 子进程拿不到锁→中继接入为 `B`
+  并正常 `get_state`，它 `shutdown` 后守护进程还在、`A` 仍是 `A`；`A`
+  `shutdown` 后守护进程仍存活且新客户端复用编号又是 `A`；prompt 往返
+  （假模型回 `OK`）；只有唯一客户端时中途断开 → 失去主人的回合被停掉
+  （`busy=false`、`lock_owner=""`）、守护进程继续接新客户端并发 prompt；
+  SIGTERM 后进程退出码 0 且 `rpc-server.sock` 被删除；
   `jing.remote_clients` 用两个 `--remote-session box` 窗口接同一个
   `--mode rpc --serve` server：A 窗口提交慢回合，B 窗口提交的 wish 在 B
   窗口显示锁定/排队提示（`jing.status` 含“会话已锁定”），A 结束后 B 的

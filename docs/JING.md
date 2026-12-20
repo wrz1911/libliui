@@ -1667,7 +1667,9 @@ shell/`fs_*` 工具都在那台机器上），本机窗口是它的客户端：
 - `--serve` 表示这个 RPC 进程是远程会话 server：它不占本地窗口的
   `jing.lock` 而用自己的 `jing-host-rpc-server.lock`，因此可以和目标主机上
   正在运行的景窗口共享同一状态目录与会话（同一套 sessions）；没有 `--serve`
-  的 `--mode rpc` 仍按单实例规则占 `jing.lock`；
+  的 `--mode rpc` 仍按单实例规则占 `jing.lock`；`--headless`（只允许与
+  `--mode rpc --serve` 一起用）让 server 不把 stdin/stdout 当客户端、没有
+  客户端也继续等待，见下“无界面服务端（--headless，systemd 用户单元）”；
 - 客户端把服务器的 `session.list` 与会话条目镜像到本地
   `<state>/remote/<host>/jing.sqlite3`，现有窗口 UI 直接显示；本地自己的
   `sessions` 不包含远端会话；
@@ -1766,6 +1768,40 @@ server 给客户端按连接顺序标号 `A`、`B`、`C`…（`get_state` 返回
 `rpc-server.sock` 权限是 0600 且 accept 时校验 `SO_PEERCRED` 同 uid：同一
 系统用户下的其它进程也能连接并驱动会话（同 uid 视为同一用户的全权），
 需要更强隔离时应在不同的 Unix 用户下运行 server。
+
+#### 无界面服务端（--headless，systemd 用户单元）
+
+`libliui_jing --mode rpc --serve --headless` 是无人值守的远程会话 server：
+
+- 不把 stdin/stdout 当客户端：`--headless` 只允许与 `--mode rpc --serve`
+  一起用（否则 rc 2），不创建 stdin/stdout 客户端 `A`，stdin 是 /dev/null、
+  systemd 里也能跑；客户端全部通过 `rpc-server.sock` 接入，没有客户端时
+  继续等待（不再因为 stdin EOF 退出）；编号从 `A` 开始分配（第一个连上的
+  客户端是 `A`，第二个 `B`……）；
+- 仍然是同一个 `jing-host-rpc-server.lock` + `<state>/rpc-server.sock`
+  （0600、SO_PEERCRED 同 uid）：`libliui_jing --remote-session HOST` 经 ssh
+  执行的 `libliui_jing --mode rpc --serve` 拿不到锁时会自动中继到这个守护
+  进程（成为普通客户端），所以远端窗口/多客户端/会话锁/排队/`state` 推送
+  等行为与之前完全一致；再次直接启动 `--serve --headless` 会因为锁被占用
+  而报“已在运行”（rc 3），不会中继；
+- 不需要 GUI / Wayland：`--mode rpc` 在创建 libliui Application 之前就
+  返回，环境里没有 `WAYLAND_DISPLAY` 也能跑，景窗口不用打开；同一状态目录
+  的本地景窗口（`jing.lock`）与守护进程（`jing-host-rpc-server.lock`）可以
+  并存（共享会话/设置/DeepSeek 凭据，与 `--serve` 共享状态目录的规则一致）；
+- 客户端全部断开时若还有回合在跑：已没人能审批/停止它，守护进程会把这个
+  回合停掉（取消并保存历史）、清空会话锁（`lock_owner` 为空），然后继续等
+  新客户端；单个客户端 `shutdown` 只移除它自己，不退出守护进程（`--serve`
+  不带 `--headless` 时仍是最后一个客户端离开就退出）；
+- SIGTERM/SIGINT 优雅退出：`--serve` 进程在创建任何线程之前就屏蔽这两个
+  信号（子线程继承屏蔽字），由 sigwait 线程转成主循环的终止请求，走统一
+  清理（停回合、关 listener、join 线程、删除 `rpc-server.sock`），所以
+  `systemctl stop` 是干净收尾（退出码 0）；
+- 用户单元 `contrib/systemd/libliui-jing-rpc.service`（`libliui-jing` 包
+  安装到 `/usr/lib/systemd/user/libliui-jing-rpc.service`），
+  `ExecStart=/usr/bin/libliui_jing --mode rpc --serve --headless`：
+  `systemctl --user enable --now libliui-jing-rpc.service` 即可让本机/
+  目标机在没有景窗口的情况下持续当远程会话服务端；
+  `journalctl --user -u libliui-jing-rpc` 看日志。
 
 目标主机需要有模型凭据（DeepSeek 账号登录状态或 `JING_API_KEY` 等环境变量）
 与已安装的 `libliui_jing`；ssh 登录用户需要能免密（或用户自己的 ssh 配置/
