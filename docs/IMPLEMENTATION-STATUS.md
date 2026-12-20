@@ -44,7 +44,8 @@
   一致性测试，B-695 扩展到输入/包装 schema，B-696 补 ToolError 错误码表；
   B-697 补 catalog 自检，B-698 补 role recipe 唯一性校验，B-699 补 image
   节点，B-700 补 image schema 一致性，B-701 让 card demo 使用
-  ImageRegistry 绘制 image；真实窗口示例
+  ImageRegistry 绘制 image，B-702 统一 ABI 方法论与公共契约相容性口径；
+  真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变
   现有 ABI/World/LAP。
@@ -354,7 +355,7 @@
 | macOS | 无限期延后；当前 libstdc++/GNU C++26 基线与 macOS libc++ 生态不一致 |
 | 公共层 | `libliui_core`（库层）与 `libliui_ui`（UI 层） |
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
-| ABI | 实验性 C ABI + C++26 封装；句柄和版本化选项（0.1.0 不冻结） |
+| ABI | 实验性 C ABI + C++26 封装；采用 ABI 方法论（快照/验证/索引/差异），不设冻结目标 |
 | ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`unix.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`、`media.providers.abi_*`、`media.net.abi_*`、`media.accounts.abi_*`、`media.accounts_keyring.abi_*`、`media.oauth.abi_*`、`media.oauth_accounts.abi_*`、`media.lyrics.abi_*`、`media.playlist.abi_*`、`media.cover.abi_*`、`media.library.abi_*`、`media.metadata.abi_*`） |
 | 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
@@ -1915,7 +1916,7 @@ Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实�
 `245b566`，后续文档合并会继续更新本文与 [`JING-RESEARCH.md`](history/JING-RESEARCH.md)。
 
 Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力。
-公共 ABI/API 当前为实验性：作者（wrz）于 2026-12-20 推翻 v0.1 ABI 冻结，
-并认定过早冻结是错误决策；0.1.0 不是兼容承诺，只有作者确认真正“完美”后
-才考虑冻结。旧的维护目标清单见实验性 [`MAINTENANCE.md`](MAINTENANCE.md)；
+公共 ABI/API 当前为实验性：采用 ABI 方法论（快照、验证、索引、差异），
+不设冻结目标；0.1.0 不是兼容承诺。这里的相容性指人与 LLM 从公开材料出发的
+公共契约相容性。旧的维护目标清单见实验性 [`MAINTENANCE.md`](MAINTENANCE.md)；
 ABI 快照、ASan/UBSan 与全预设回归仍保留为测试门禁。

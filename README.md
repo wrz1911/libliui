@@ -5,7 +5,7 @@
 
 **硬基线：** Arch Linux rolling · Wayland · systemd · Vulkan · C++26/libstdc++ · x86-64-v3<br>
 **平台边界：** Linux 是当前唯一支持目标；Windows 仅保留评估，macOS 无限期延后。见「平台：硬基线，不是兼容性产品」。
-**阶段：** Canvas 功能推进（A-33，2026-12）；公共 ABI/API 为**实验性**——作者（wrz）于 2026-12-20 明确推翻 v0.1 ABI 冻结决定并认定其为错误决策，0.1.0 不是兼容承诺，只有作者确认接口真正“完美”后才考虑冻结。旧的冻结审计与决策归档在 `docs/history/`，维护目标清单保留为实验性（[MAINTENANCE.md](docs/MAINTENANCE.md)）。不做 Qt/GTK 式控件或布局库；ImGui 只在即时绘制/设计层面构成参照；Canvas 继续补齐路径、绘制、合成、文字与 GPU 材质能力并优化性能。
+**阶段：** Canvas 功能推进（A-33，2026-12）；公共 ABI/API 为**实验性**，采用 [ABI 方法论](docs/ABI-POLICY.md)（快照、验证、索引、差异）维护公共边界，**不把冻结作为目标**。0.1.0 是实验性基线，不是兼容承诺；接口仍可调整，但变化必须同步公共头、ABI 快照、索引、契约、示例、测试与迁移记录。这里的“ABI 相容性”指人与 LLM 依据公开材料能够编译、运行、测试的**公共契约相容性**，不是旧二进制永远可用。旧的冻结审计与决策归档在 `docs/history/`，维护目标清单保留为实验性（[MAINTENANCE.md](docs/MAINTENANCE.md)）。不做 Qt/GTK 式控件或布局库；ImGui 只在即时绘制/设计层面构成参照；Canvas 继续补齐路径、绘制、合成、文字与 GPU 材质能力并优化性能。
 
 > **使用前须知：** 景是本地机器记忆工具，不是保密或合规产品。它会把对话、
 > 命令、文件内容、操作记录、快照、备份和冷归档留在本机，默认不加密；部分
@@ -45,6 +45,18 @@ Wayland/Vulkan/systemd 把它压进原生桌面。那次探索留下了三件事
 > **LLM 入口：** 先读 [llms.txt](llms.txt)、[LLM-native 原则](docs/LLM-NATIVE.md)、[词表](docs/LLM-LEXICON.md)、[公开 API 索引](docs/LLM-API-INDEX.md) 和 [recipe 索引](docs/LLM-RECIPES.md)。LAP 是观察/操作协议，`scripts/lap` 是它的本地客户端；不要把 `scripts/lap` 当成第二套协议。
 >
 > 统一的是 LAP、World 语义和原则，不是美术风格；UI 控件与快速入口是 demo/reference，不规定每个作品的形。
+
+## ABI：可观察，不冻结
+
+libliui 的公共边界用 ABI 方法论维护：公共头、符号、结构字段和安装入口有
+快照；C11/C++26 编译、共享/静态链接、安装消费者 smoke 与 sanitizer 有验证；
+`llms.txt`、[LLM-API-INDEX](docs/LLM-API-INDEX.md)、契约和词表有索引；有意
+改变时留下 diff、迁移和决策记录。冻结是作者可以另行选择的版本政策，不是
+现阶段的终点。
+
+这里说的 ABI 相容性，首先是人和 LLM 依据公开材料能够编译、运行、测试的
+**公共契约相容性**；它不是旧二进制永不变化的保证。0.1.0 是实验性基线，
+不是兼容承诺。详见 [ABI-POLICY](docs/ABI-POLICY.md)。
 
 ## 离为火，坎为水
 
@@ -236,7 +248,7 @@ macOS 不进入当前范围，无限期延后，也不设时间表。
 
 ## 当前状态
 
-libliui 的 Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力。公共 ABI/API 处于实验阶段：作者（wrz）已于 2026-12-20 推翻 v0.1 ABI 冻结，认定此前过早冻结是错误决策；当前没有其他应用依赖 0.1 API，只有作者确认接口真正“完美”后才考虑冻结。架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
+libliui 的 Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力。公共 ABI/API 处于实验阶段：采用 ABI 方法论而非冻结承诺；当前没有其他应用依赖 0.1 API，接口仍可调整，但快照、验证、索引和差异检查必须同步。架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
 
 - 公共机制层是 `libliui_core` 与 `libliui_ui`；World 由独立语义内核 `libliui_agency` 提供。
 - `libliui_agency_host` 是可选的组合根，拥有 World、可选 server 与 AT-SPI，并提供单一的 UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已使用。

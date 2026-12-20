@@ -4,9 +4,9 @@
 > 控制面已可运行。景不是 libliui 核心的一部分；它是建立在 `libliui_ui` 与
 > 可选 `libliui_unix` 之上的原生应用。更重要的是，景是 libliui 目前持续维护、
 > 可验证的真实应用段，是离火照出的第一块真实投影，不是 demo 或第二条产品线。
-> libliui 的 Canvas 进入功能推进阶段（A-33）；公共 ABI/API 为实验性，旧的
-> v0.1 ABI 冻结与稳定维护前提已由作者于 2026-12-20 推翻。景自身仍以持续
-> 维护、可验证的真实应用段为定位；ABI/阶段边界以 README 与 ABI-POLICY 为准。
+> libliui 的 Canvas 进入功能推进阶段（A-33）；公共 ABI/API 为实验性，采用
+> ABI 方法论，不设冻结目标。景自身仍以持续维护、可验证的真实应用段为定位；
+> ABI/阶段边界以 README 与 ABI-POLICY 为准。
 
 > 当前实现状态见 [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)；
 > 历史调研与同类对照见 [`JING-RESEARCH.md`](history/JING-RESEARCH.md)。

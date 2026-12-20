@@ -4,8 +4,9 @@
 > [Principles](PRINCIPLES.md)、[Canvas Contract](CANVAS-CONTRACT.md)、
 > [Canvas Usage](CANVAS-USAGE.md) 与 [Agency Protocol](AGENCY-PROTOCOL.md)；
 > 本文只规定“怎样让 LLM 把 libliui 用得自然”，不新增第二套运行时或协议。
-> 公共 ABI/API 当前是实验性（作者 wrz，2026-12-20 推翻 v0.1 ABI 冻结并认定
-> 其错误）；0.1.0 不构成冻结承诺，测试与 sanitizer 方法仍保留。
+> 公共 ABI/API 当前是实验性，采用 ABI 方法论（快照、验证、索引、差异），
+> 不设冻结目标；0.1.0 不构成兼容承诺，测试与 sanitizer 方法仍保留。这里的
+> 相容性指人与 LLM 依据公开材料可编译、可运行、可测试的公共契约相容性。
 
 ## 1. 目标
 

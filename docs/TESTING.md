@@ -5324,3 +5324,20 @@ ctest --test-dir build -R '^(jing\.agent|jing\.remote_fs_edit|unixd\.protocol)$'
   目标）、`file.remove`（`ENOENT` 幂等）以及 `LIBLIUI_UNIXD_MAX_OPEN_FILES=2`
   时第三个 `file.open` 返回 `too many open file handles`，关闭一个句柄后
   可再次打开。
+
+
+## 270. ABI 方法论口径整理（B-702，文档，2026-12-21）
+
+```sh
+python3 scripts/check_docs_links.py
+git diff --check
+```
+
+- 统一 README、PRINCIPLES、ABI-POLICY、API-STYLE、DEVELOPMENT、
+  ARCHITECTURE、PUBLIC-UI-CONTRACT、MAINTENANCE、LLM 入口/词表、JING、
+  DESKTOP、THEMING、CANVAS-CONTRACT、XUN、IMPLEMENTATION-STATUS 与
+  AGENTS 的 ABI 口径；
+- ABI 方法论 = 快照、验证、索引、差异；不设冻结目标；
+- “相容性” = 人类与 LLM 依据公开材料可编译、可运行、可测试的公共契约
+  相容性，不是旧二进制永久可用；
+- 不改代码、ABI、World 或 LAP；历史冻结记录保留在 `docs/history/`。

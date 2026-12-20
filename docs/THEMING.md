@@ -100,8 +100,8 @@ disabled）、成功/警告色、scrim 和 shadow 等派生 token，在实现时
 
 - 主题对象使用不透明句柄；
 - 颜色值类型和 token 枚举有固定宽度表示；
-- 内置 Light/Dark 的标识作为当前实验性 ABI 的一部分；冻结后应在 ABI
-  major 内保持稳定；
+- 内置 Light/Dark 的标识作为当前实验性 ABI 的一部分；若未来宣布版本
+  承诺，应在 ABI major 内保持稳定；
 - 不通过修改已有主题结构体布局来增加新 token；
 - 主题的视觉取值可以在版本中优化，但必须记录，不能悄悄改变 Light/Dark 的语义。
 

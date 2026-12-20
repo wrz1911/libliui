@@ -3,11 +3,11 @@
 > 2026-12-19. libliui is a native Linux (Wayland/Vulkan, C++26) Canvas, World,
 > Agency and UI foundation. This file is a compact entry for an LLM that needs
 > to draw or build a program. Long-form contracts remain authoritative.
-> Public ABI/API is experimental (author: wrz, 2026-12-20): the old v0.1 ABI
-> freeze and stable-maintenance premise were explicitly overturned; 0.1.0 is
-> not a compatibility promise. ABI freeze is reconsidered only when the author
-> judges the interface truly ready. Keep ABI snapshot, install-smoke and
-> ASan/UBSan tests intact.
+> Public ABI/API is experimental (author: wrz, 2026-12-21): ABI is maintained
+> with methodology (snapshots, compile checks, indexes, diffs), not a freeze
+> target; 0.1.0 is not a compatibility promise. Compatibility here means
+> humans and LLMs can compile, run and test from public materials. Keep ABI
+> snapshot, install-smoke and ASan/UBSan tests intact.
 
 ## Start here
 
@@ -91,6 +91,10 @@
   built ahead of time.
 - Window captures are premultiplied BGRA8 at physical pixels; LAP
   `render.snapshot` can return BGRA8 or PNG depending on the host.
+- Public ABI/API are experimental: use ABI methodology (snapshots, compile
+  checks, indexes, diffs), not an ABI freeze. "Compatibility" here means
+  humans and LLMs can compile, run and test from public materials; it is not
+  a promise that old binaries keep working unchanged.
 
 ## Do not assume
 

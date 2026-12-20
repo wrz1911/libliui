@@ -54,10 +54,12 @@
   路径、绘制、合成、文字与 GPU 材质能力并优化性能。公共 ABI/API 现为
   **实验性**：作者（wrz）于 2026-12-20 明确推翻 B-465 的 v0.1 ABI 冻结并
   认定其为错误决策，也推翻 B-448/B-449 中把稳定维护建立在 ABI 冻结前提上
-  的部分。当前没有其他应用依赖 0.1 API；0.1.0 不构成兼容承诺，只有作者
-  确认接口真正“完美”后才考虑冻结。旧的稳定维护/冻结材料为实验性或历史
-  记录（`docs/MAINTENANCE.md`、`docs/history/`）；功能范围仍按作者目标，
-  不要借 ABI 实验性自行扩大模块功能。
+  的部分。当前采用 ABI 方法论（快照、验证、索引、差异），不设冻结目标；
+  当前没有其他应用依赖 0.1 API；0.1.0 不构成兼容承诺。这里的“相容性”是
+  人与 LLM 依据公开材料可编译、可运行、可测试的公共契约相容性，不是旧二进制
+  永久可用。旧的稳定维护/冻结材料为实验性或历史记录
+  （`docs/MAINTENANCE.md`、`docs/history/`）；功能范围仍按作者目标，不要借
+  ABI 实验性自行扩大模块功能。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
@@ -91,15 +93,17 @@
   仍可能接近全量重排；后台完成前后台剩余条目的总高/滚动条是旧高度估算。
   发布/日常使用优先考虑 Release 构建。
 - 阶段与边界（A-33 + 2026-12-20 ABI 实验性决定）：Canvas 按 A-33 继续补齐
-  功能与性能；公共 ABI/API 未冻结，0.1.0 是实验性基线。实验期允许必要的
-  不兼容调整，但必须同步头文件、ABI 符号/头快照、契约、示例、测试和文档；
-  不要用旧的冻结声明阻止设计修正，也不要借机自行扩大非 Canvas 模块功能。
+  功能与性能；公共 ABI/API 采用方法论维护，不设冻结目标，0.1.0 是实验性
+  基线。实验期允许必要的不兼容调整，但必须同步头文件、ABI 符号/头快照、索引、
+  契约、示例、测试和文档；不要用旧的冻结声明阻止设计修正，也不要借机自行
+  扩大非 Canvas 模块功能。
   不要做 Qt/GTK 式控件/布局库，也不要把 ImGui 当依赖或复刻对象。
 - LLM-native 语言层（B-599）：把 LLM 当作一等使用者；LAP（Agency Protocol）
   是统一观察/操作入口，`scripts/lap` 只是本地客户端，不是第二协议。
   `llms.txt`、`docs/LLM-NATIVE.md`、`docs/LLM-LEXICON.md`、
   `docs/LLM-RECIPES.md` 是入口；新增能力按 LLM-first checklist（可说、正交、
-  可组合、可观察、可纠错、明确 ABI 状态（当前实验性，冻结后守兼容性））。
+  可组合、可观察、可纠错、明确 ABI 状态（当前实验性；以快照/编译/索引呈现，
+  不设冻结目标））。
   不在库里做自然语言解析器，不把 recipe
   做成不可拆的控件树，不把 debug 模块塞进稳定核心 ABI。
 - 统一与自由（B-600）：LAP、World 语义、身份/时间/授权、ABI 与可验证原则统一；
@@ -590,6 +594,12 @@
   `card.artwork`；`DrawResources` 同时携带 badge leaf callback；Scene 增加
   Fill 宽/Fixed 88 高的 image banner，Window 高 340；真实 Wayland +
   `spectacle` 截图确认 image 可见。
+- ABI 方法论口径整理（B-702，文档）：明确 ABI 是快照/验证/索引/差异的
+  方法论，不把冻结作为目标；“ABI 相容性”统一为人类+LLM 从公开材料出发的
+  公共契约相容性（可编译/运行/测试），不是旧二进制永久可用。README、
+  PRINCIPLES、ABI-POLICY、API-STYLE、DEVELOPMENT、ARCHITECTURE、
+  PUBLIC-UI-CONTRACT、MAINTENANCE、LLM 入口/词表与 AGENTS 同步；历史
+  冻结记录保留在 docs/history，不改代码。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
@@ -683,9 +693,9 @@
   core/ui 时必须保持通用，不为景夹带专属逻辑，也不借维护顺手新增功能。
   见 `docs/DEVELOPMENT.md`。
 - 公共 C ABI、头文件路径和模块命名目前是实验性边界，不把 0.1.0 当作冻结
-  承诺；实验期允许必要的不兼容调整，但必须同步更新 ABI 符号/头快照、契约、
-  示例、测试和文档。ABI 快照、全预设回归、安装消费者 smoke 与 ASan/UBSan
-  方法继续保留为测试门禁，不因取消冻结而删减。
+  或兼容承诺；采用 ABI 方法论，允许必要的不兼容调整，但必须同步更新 ABI
+  符号/头快照、索引、契约、示例、测试和文档。ABI 快照、全预设回归、安装
+  消费者 smoke 与 ASan/UBSan 方法继续保留为测试门禁，不因取消冻结而删减。
 - MCP 边界（B-582）：不实现 MCP server；Agent/AT 通过 World/Agency 的公开协议
   进入。MCP 客户端（让 Agent 使用外部 MCP 工具，作为手和脚）以后再做，当前不实现，
   也不为它预留协议或 ABI；不要让 MCP server 成为第二套语义入口。
@@ -716,8 +726,9 @@
   工具）。
 - ABI 实验性（2026-12-20，作者 wrz）：明确推翻 B-465 的 v0.1 ABI 冻结及
   B-448/B-449 中把稳定维护建立在 ABI 冻结前提上的部分，并认定过早冻结是
-  错误决策；当前没有其他应用依赖 0.1 API，0.1.0 不是兼容承诺，只有作者
-  确认接口真正“完美”后才考虑冻结。研究依据：[SemVer 2.0.0](https://semver.org/)
+  错误决策；当前没有其他应用依赖 0.1 API，0.1.0 不是兼容承诺。当前采用
+  ABI 方法论（快照、验证、索引、差异），不设冻结目标；研究依据：
+  [SemVer 2.0.0](https://semver.org/)
   （0.y.z 允许随时变化）、[Rust RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html)
   （1.0 才是稳定性承诺起点）、[Gabby ADR 0009](https://github.com/undreamt-oss/GabbyAI/blob/1ba6fa439124b430ab6fca115341cb728722adbd/docs/architecture/adr/0009-pre-1-0-extension-api-policy.md)
   （过早承诺兼容会冻结不完整接口）。ASan/UBSan、ABI 快照、安装 smoke 与

@@ -4,8 +4,9 @@
 `libliui_core` / `libliui_ui`、可选 World 内核 `libliui_agency`、World
 投影模块与 `libliui_agency_host` 组合根组成；Agent、AT-SPI、Canvas 与 UI 共享
 同一个 World。Canvas 当前处于功能推进阶段（A-33）。公共 ABI/API 现为
-**实验性**：作者（wrz）于 2026-12-20 明确推翻 v0.1 ABI 冻结决定并认定其
-为错误决策；0.1.0 不构成兼容承诺，只有作者确认接口真正“完美”后才考虑冻结。
+**实验性**：采用方法论（快照、验证、索引、差异）维护公共边界，不设冻结
+目标；0.1.0 不构成兼容承诺，变化必须同步公共头、ABI 快照、索引、契约、
+示例、测试与迁移记录。
 景（jing）是
 libliui 当前持续维护、可验证的真实应用段，也是
 离火烧出的第一块真实投影；它不是框架核心的一部分。
@@ -43,8 +44,8 @@ libliui 当前持续维护、可验证的真实应用段，也是
 
 - [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)：**实验性**公开 UI 测量、
   绘制、有状态控制器、事件分发实现与无障碍边界；
-- [`ABI-POLICY.md`](ABI-POLICY.md)：**实验性**公共 ABI 策略；v0.1 ABI 不冻结，
-  旧冻结审计已归档；
+- [`ABI-POLICY.md`](ABI-POLICY.md)：**实验性**公共 ABI 策略；保留快照、验证、
+  索引、差异等 ABI 方法论，不冻结；旧冻结审计已归档；
 - [`API-STYLE.md`](API-STYLE.md)：**实验性**调用风格草案；
 - [`PLATFORMS.md`](PLATFORMS.md)：Linux 硬基线、Wayland/systemd/Vulkan/C++26，
   Windows 仅评估，macOS 无限期延后；
@@ -63,7 +64,7 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`TESTING.md`](TESTING.md)、[`CI.md`](CI.md)、[`PERFORMANCE.md`](PERFORMANCE.md)：
   验证、回归门禁与性能基线；
 - [`MAINTENANCE.md`](MAINTENANCE.md)：**实验性**旧维护目标清单（B-449）；
-  作者已推翻其 ABI 冻结前提，仅供复核；
+  其 ABI 冻结前提已撤销，仅供复核；
 - [`AGENT-ACCEPTANCE.md`](AGENT-ACCEPTANCE.md)：只读公开契约的 Canvas/UI
   验收场景与真实帧检查；
 - [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发流程；
