@@ -117,6 +117,7 @@ using libliui::ui::ScrollbarOrientation;
 using libliui::ui::ScrollbarPart;
 using libliui::ui::TextEdit;
 using libliui::ui::DocumentBuilder;
+using libliui::ui::DocumentRun;
 
 using Entry = jing::Entry;
 
@@ -2160,9 +2161,22 @@ std::string entry_time_label(std::int64_t milliseconds) {
     return buffer;
 }
 
+// Presentation state that changes how an entry's document is built:
+// process entries fold to one summary line unless expanded, and artifact
+// previews can expand to their full text. Owned by App; the cache reads it
+// while building documents.
+struct EntryRenderContext {
+    const std::set<std::uint64_t> *expanded_process = nullptr;
+    const std::set<std::uint64_t> *expanded_artifact = nullptr;
+    const std::map<std::uint64_t, std::string> *artifact_texts = nullptr;
+};
+
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                       Entry::Channel channel, bool show_channel = false,
-                      bool stream_continuation = false);
+                      bool stream_continuation = false,
+                      bool tool_result_continuation = false,
+                      const EntryRenderContext *context = nullptr,
+                      bool live = false);
 
 bool is_shell_stream_entry(const Entry &entry) {
     return entry.kind == Entry::Kind::tool &&
@@ -2174,6 +2188,7 @@ bool is_shell_stream_entry(const Entry &entry) {
 struct EntryViewCache {
     std::optional<libliui::ui::DocumentFlow> flow;
     libliui::ui::DocumentHitTester *tester = nullptr;
+    const EntryRenderContext *render_context = nullptr;
     // Keeps the store snapshot alive while slots reference entries in it:
     // a raw pointer dangled once entries()/entries_snapshot() returned and
     // the write path reset the snapshot before the next draw/update.
@@ -2227,9 +2242,28 @@ struct EntryViewCache {
                        (seed << 6) + (seed >> 2));
     }
 
+    [[nodiscard]] bool process_expanded(const Entry &entry,
+                                        bool live) const {
+        if (live) {
+            return true;
+        }
+        return entry.kind == Entry::Kind::process &&
+               entry.channel == Entry::Channel::conversation &&
+               render_context != nullptr &&
+               render_context->expanded_process != nullptr &&
+               render_context->expanded_process->contains(entry.id);
+    }
+
+    [[nodiscard]] bool artifact_expanded(const Entry &entry) const {
+        return !entry.artifact_id.empty() &&
+               render_context != nullptr &&
+               render_context->expanded_artifact != nullptr &&
+               render_context->expanded_artifact->contains(entry.id);
+    }
+
     [[nodiscard]] std::uint64_t document_signature(
-        std::size_t slot, const Entry &entry,
-        bool continuation) const {
+        std::size_t slot, const Entry &entry, bool continuation,
+        bool tool_continuation) const {
         std::uint64_t signature = 1469598103934665603ull;
         const bool live = slot >= indices.size();
         if (live && live_generation != 0) {
@@ -2270,7 +2304,10 @@ struct EntryViewCache {
             (include_all_channels ? 1ull : 0ull) ^
             (show_channel ? 2ull : 0ull) ^
             (continuation ? 4ull : 0ull) ^
-            (entry.artifact_id.empty() ? 0ull : 8ull);
+            (entry.artifact_id.empty() ? 0ull : 8ull) ^
+            (process_expanded(entry, live) ? 16ull : 0ull) ^
+            (artifact_expanded(entry) ? 32ull : 0ull) ^
+            (tool_continuation ? 64ull : 0ull);
         signature = mix_document_value(signature, flags);
         return signature;
     }
@@ -2278,8 +2315,10 @@ struct EntryViewCache {
     CachedDocument &document_for_slot(std::size_t slot,
                                       const Entry &entry) const {
         const bool continuation = stream_continuation_at(slot);
+        const bool tool_continuation = tool_result_continuation_at(slot);
         const std::uint64_t signature =
-            document_signature(slot, entry, continuation);
+            document_signature(slot, entry, continuation,
+                               tool_continuation);
         auto found = document_cache_.find(slot);
         if (found != document_cache_.end() &&
             found->second.signature == signature) {
@@ -2292,7 +2331,8 @@ struct EntryViewCache {
         add_entry_blocks(cached.builder, entry,
                          include_all_channels ? entry.channel
                                               : entry_channel,
-                         show_channel, continuation);
+                         show_channel, continuation, tool_continuation,
+                         render_context, slot >= indices.size());
         cached.desc = cached.builder.make(cached.blocks);
         if (found == document_cache_.end() &&
             document_cache_.size() >= document_cache_limit) {
@@ -2387,6 +2427,48 @@ struct EntryViewCache {
                previous->title == current->title;
     }
 
+    // A tool result that belongs to the preceding tool call in the same
+    // channel renders with a small "↳" header instead of a full one.
+    [[nodiscard]] bool tool_result_continuation_at(
+        std::size_t slot) const {
+        if (include_all_channels || show_channel ||
+            entry_channel != Entry::Channel::system ||
+            source == nullptr || slot >= indices.size()) {
+            return false;
+        }
+        const std::size_t index = indices[slot];
+        if (index >= source->size()) {
+            return false;
+        }
+        const Entry &entry = (*source)[index];
+        if (entry.kind != Entry::Kind::tool ||
+            entry.channel != Entry::Channel::system) {
+            return false;
+        }
+        const bool result_title =
+            entry.title == "询问 · 回答" ||
+            (entry.title.size() > 6 &&
+             entry.title.ends_with("结果"));
+        if (!result_title) {
+            return false;
+        }
+        for (std::size_t previous = slot; previous-- > 0;) {
+            const std::size_t previous_index = indices[previous];
+            if (previous_index >= source->size()) {
+                continue;
+            }
+            const Entry &candidate = (*source)[previous_index];
+            if (candidate.channel != Entry::Channel::system) {
+                continue;
+            }
+            if (is_shell_stream_entry(candidate)) {
+                continue;
+            }
+            return candidate.kind == Entry::Kind::tool;
+        }
+        return false;
+    }
+
     [[nodiscard]] std::expected<float, libliui::ui::Error>
     measure_flow(std::uint32_t slot, float content_width) {
         const Entry *entry = entry_for_slot(slot);
@@ -2442,6 +2524,20 @@ struct EntryViewCache {
         document_cache_clock_ = 0;
         if (flow) {
             (void)flow->clear();
+        }
+    }
+
+    // Rebuild every slot after presentation state changed (process fold or
+    // artifact expansion toggled): drop cached documents and ask the flow to
+    // re-measure all slots.
+    void invalidate_documents() {
+        document_cache_.clear();
+        if (flow) {
+            const std::uint32_t count =
+                static_cast<std::uint32_t>(entry_count());
+            if (count > 0) {
+                (void)flow->invalidate(0, count);
+            }
         }
     }
 
@@ -2973,6 +3069,10 @@ void add_display_text(DocumentBuilder &builder, std::string_view text,
     }
 }
 
+bool looks_like_unified_diff(std::string_view text);
+void add_diff_text(DocumentBuilder &builder, std::string_view text,
+                   float indent, float after);
+
 void add_shell_display_blocks(DocumentBuilder &builder,
                               const ShellDisplay &display) {
     std::string meta;
@@ -3048,14 +3148,22 @@ void add_shell_display_blocks(DocumentBuilder &builder,
     if (!display.stdout_text.empty()) {
         builder.add("stdout", TextRole::caption, ThemeColor::text_dim,
                     2.0f, 0.0f, 8.0f);
-        add_display_text(builder, display.stdout_text, TextRole::body,
-                         ThemeColor::text, 8.0f, false, 6.0f);
+        if (looks_like_unified_diff(display.stdout_text)) {
+            add_diff_text(builder, display.stdout_text, 8.0f, 6.0f);
+        } else {
+            add_display_text(builder, display.stdout_text, TextRole::body,
+                             ThemeColor::text, 8.0f, false, 6.0f);
+        }
     }
     if (!display.stderr_text.empty()) {
         builder.add("stderr", TextRole::caption, ThemeColor::danger,
                     2.0f, 0.0f, 8.0f);
-        add_display_text(builder, display.stderr_text, TextRole::body,
-                         ThemeColor::text, 8.0f, false, 6.0f);
+        if (looks_like_unified_diff(display.stderr_text)) {
+            add_diff_text(builder, display.stderr_text, 8.0f, 6.0f);
+        } else {
+            add_display_text(builder, display.stderr_text, TextRole::body,
+                             ThemeColor::text, 8.0f, false, 6.0f);
+        }
     }
     if (!display.hint.empty() &&
         (display.status == "running" ||
@@ -3063,6 +3171,77 @@ void add_shell_display_blocks(DocumentBuilder &builder,
         builder.add("可用 shell_poll 继续观察，或用 shell_stop 停止。",
                     TextRole::caption, ThemeColor::text_dim,
                     2.0f, 8.0f, 8.0f);
+    }
+}
+
+// Unified-diff detection for shell output: colored verbatim instead of
+// plain text. Only the common git/`diff -u` markers are recognized.
+bool looks_like_unified_diff(std::string_view text) {
+    if (text.find("diff --git ") != std::string_view::npos) {
+        return true;
+    }
+    const bool has_header =
+        text.find("\n+++ ") != std::string_view::npos ||
+        text.starts_with("+++ ");
+    const bool has_hunk =
+        text.find("\n@@ ") != std::string_view::npos ||
+        text.starts_with("@@ ");
+    return has_header && has_hunk;
+}
+
+void add_diff_text(DocumentBuilder &builder, std::string_view text,
+                   float indent, float after) {
+    const std::string cleaned = display_clean_text(text);
+    std::size_t content_size = cleaned.size();
+    while (content_size > 0 && cleaned[content_size - 1] == '\n') {
+        --content_size;
+    }
+    if (content_size == 0) {
+        return;
+    }
+    const std::string_view content(cleaned.data(), content_size);
+    std::size_t start = 0;
+    while (start <= content.size()) {
+        const std::size_t end = content.find('\n', start);
+        const std::string_view line =
+            end == std::string_view::npos
+                ? content.substr(start)
+                : content.substr(start, end - start);
+        const bool last = end == std::string_view::npos;
+        TextRole role = TextRole::body;
+        ThemeColor color = ThemeColor::text;
+        if (line.starts_with("+++") || line.starts_with("---") ||
+            line.starts_with("diff --git") ||
+            line.starts_with("index ") ||
+            line.starts_with("new file") ||
+            line.starts_with("deleted file") ||
+            line.starts_with("similarity index") ||
+            line.starts_with("rename ") ||
+            line.starts_with("old mode") ||
+            line.starts_with("new mode")) {
+            role = TextRole::caption;
+            color = ThemeColor::text_dim;
+        } else if (line.starts_with("@@")) {
+            role = TextRole::label;
+            color = ThemeColor::water;
+        } else if (line.starts_with("+")) {
+            color = ThemeColor::wood;
+        } else if (line.starts_with("-")) {
+            color = ThemeColor::danger;
+        }
+        std::vector<DocumentRun> runs;
+        DocumentRun run;
+        run.text = line;
+        run.role = role;
+        run.color = color;
+        run.mono = true;
+        runs.push_back(run);
+        builder.add_owned_runs(std::move(runs), 0.0f, last ? after : 0.0f,
+                               indent);
+        if (last) {
+            break;
+        }
+        start = end + 1;
     }
 }
 
@@ -3078,34 +3257,40 @@ constexpr std::size_t process_display_tail_bytes = 3000;
 constexpr std::size_t process_display_head_lines = 24;
 constexpr std::size_t process_display_tail_lines = 24;
 
-std::string fold_process_display(std::string_view text) {
+std::string fold_process_display(
+    std::string_view text,
+    std::size_t max_bytes = process_display_max_bytes,
+    std::size_t max_lines = process_display_max_lines,
+    std::size_t head_bytes = process_display_head_bytes,
+    std::size_t tail_bytes = process_display_tail_bytes,
+    std::size_t head_lines = process_display_head_lines,
+    std::size_t tail_lines = process_display_tail_lines) {
     std::size_t line_count = 1;
     for (const char character : text) {
         if (character == '\n') {
             ++line_count;
         }
     }
-    if (text.size() <= process_display_max_bytes &&
-        line_count <= process_display_max_lines) {
+    if (text.size() <= max_bytes && line_count <= max_lines) {
         return std::string(text);
     }
-    // Head window: after process_display_head_lines lines, capped at
-    // process_display_head_bytes bytes (a single long line without newlines
-    // is cut by bytes so wrapping cannot explode the layout either).
+    // Head window: after head_lines lines, capped at head_bytes bytes (a
+    // single long line without newlines is cut by bytes so wrapping cannot
+    // explode the layout either).
     std::size_t head_end = 0;
     {
         std::size_t lines = 0;
         for (std::size_t index = 0; index < text.size(); ++index) {
             if (text[index] == '\n') {
                 ++lines;
-                if (lines >= process_display_head_lines) {
+                if (lines >= head_lines) {
                     head_end = index + 1;
                     break;
                 }
             }
         }
-        if (head_end == 0 || head_end > process_display_head_bytes) {
-            head_end = std::min(process_display_head_bytes, text.size());
+        if (head_end == 0 || head_end > head_bytes) {
+            head_end = std::min(head_bytes, text.size());
         }
         while (head_end < text.size() &&
                (static_cast<unsigned char>(text[head_end]) & 0xC0u) ==
@@ -3113,24 +3298,23 @@ std::string fold_process_display(std::string_view text) {
             ++head_end;
         }
     }
-    // Tail window: the last process_display_tail_lines lines, capped at
-    // process_display_tail_bytes bytes.
+    // Tail window: the last tail_lines lines, capped at tail_bytes bytes.
     std::size_t tail_start = text.size();
     {
         std::size_t lines = 0;
         for (std::size_t index = text.size(); index > 0; --index) {
             if (text[index - 1] == '\n') {
                 ++lines;
-                if (lines > process_display_tail_lines) {
+                if (lines > tail_lines) {
                     tail_start = index;
                     break;
                 }
             }
         }
         if (tail_start == text.size() ||
-            text.size() - tail_start > process_display_tail_bytes) {
-            tail_start = text.size() > process_display_tail_bytes
-                             ? text.size() - process_display_tail_bytes
+            text.size() - tail_start > tail_bytes) {
+            tail_start = text.size() > tail_bytes
+                             ? text.size() - tail_bytes
                              : 0;
         }
         while (tail_start < text.size() &&
@@ -3158,13 +3342,107 @@ std::string fold_process_display(std::string_view text) {
     }
     folded += "…… 已折叠 " + std::to_string(omitted_lines) + " 行 / " +
               std::to_string(omitted_bytes) +
-              " 字节思考文本；完整内容保存在会话记录中 ……\n";
+              " 字节；完整内容保存在会话记录中 ……\n";
     folded.append(text.substr(tail_start));
     return folded;
 }
+
+std::size_t text_line_count(std::string_view text) {
+    std::size_t lines = 1;
+    for (const char character : text) {
+        if (character == '\n') {
+            ++lines;
+        }
+    }
+    return lines;
+}
+
+// SessionStore stores long entry text as a head preview followed by
+// "\n…[artifact <id>]"; the GUI shows the preview and an expand footer, so
+// the raw marker line is stripped from the visible text.
+std::string strip_artifact_preview(std::string_view text,
+                                   std::string_view artifact_id) {
+    if (artifact_id.empty()) {
+        return std::string(text);
+    }
+    std::string marker = "\n…[artifact ";
+    marker += artifact_id;
+    marker += "]";
+    if (text.size() >= marker.size() && text.ends_with(marker)) {
+        return std::string(text.substr(0, text.size() - marker.size()));
+    }
+    return std::string(text);
+}
+
+// Expanded process text: reasoning lines stay dim body text, "[工具] ..." lines
+// are label-colored and "[结果] ..." lines are indented captions, so each
+// call and its result read as one group.
+void add_process_blocks(DocumentBuilder &builder, std::string_view text,
+                        float after) {
+    const std::string cleaned = display_clean_text(text);
+    std::size_t start = 0;
+    while (start <= cleaned.size()) {
+        const std::size_t end = cleaned.find('\n', start);
+        const std::string_view line =
+            end == std::string::npos
+                ? std::string_view(cleaned).substr(start)
+                : std::string_view(cleaned).substr(start, end - start);
+        const bool last = end == std::string::npos;
+        std::vector<DocumentRun> runs;
+        DocumentRun run;
+        run.text = line;
+        float before = 0.0f;
+        float indent = 0.0f;
+        if (line.starts_with("[工具] ")) {
+            run.role = TextRole::label;
+            run.color = ThemeColor::text;
+            before = 6.0f;
+        } else if (line.starts_with("[结果] ")) {
+            run.role = TextRole::caption;
+            run.color = ThemeColor::text_dim;
+            indent = 14.0f;
+        } else {
+            run.role = TextRole::body;
+            run.color = ThemeColor::text_dim;
+            if (!line.empty()) {
+                before = 1.0f;
+            }
+        }
+        runs.push_back(run);
+        builder.add_owned_runs(std::move(runs), before,
+                               last ? after : (line.empty() ? 5.0f : 1.0f),
+                               indent);
+        if (last) {
+            break;
+        }
+        start = end + 1;
+    }
+}
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                       Entry::Channel channel, bool show_channel,
-                      bool stream_continuation) {
+                      bool stream_continuation,
+                      bool tool_result_continuation,
+                      const EntryRenderContext *context, bool live) {
+    const bool process_entry = entry.kind == Entry::Kind::process &&
+                               channel == Entry::Channel::conversation;
+    const bool process_is_expanded =
+        process_entry &&
+        (live || (context != nullptr &&
+                  context->expanded_process != nullptr &&
+                  context->expanded_process->contains(entry.id)));
+    const bool has_artifact = !entry.artifact_id.empty();
+    const bool artifact_is_expanded =
+        has_artifact && context != nullptr &&
+        context->expanded_artifact != nullptr &&
+        context->expanded_artifact->contains(entry.id);
+    const std::string *full_artifact = nullptr;
+    if (artifact_is_expanded && context->artifact_texts != nullptr) {
+        const auto found = context->artifact_texts->find(entry.id);
+        if (found != context->artifact_texts->end()) {
+            full_artifact = &found->second;
+        }
+    }
+
     ThemeColor title_color = ThemeColor::text_dim;
     if (entry.kind == Entry::Kind::error) {
         title_color = ThemeColor::danger;
@@ -3179,7 +3457,51 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
     } else {
         title_color = ThemeColor::accent;
     }
-    if (!stream_continuation) {
+
+    // Process entries (reasoning + the tool steps of one model step) fold
+    // to a single summary line by default; clicking toggles the full trace.
+    if (process_entry && !stream_continuation) {
+        const std::string title =
+            entry.title.empty() ? std::string("思考过程") : entry.title;
+        std::vector<DocumentRun> runs;
+        DocumentRun head;
+        head.role = TextRole::label;
+        head.color = ThemeColor::text_dim;
+        std::string head_text;
+        head_text += process_is_expanded ? "▾ " : "▸ ";
+        head_text += title;
+        if (process_is_expanded) {
+            head_text += "（点击收起）";
+        } else {
+            head_text += " · " + std::to_string(text_line_count(entry.text)) +
+                         " 行（点击展开）";
+        }
+        head.text = head_text;
+        runs.push_back(head);
+        if (entry.timestamp > 0) {
+            const std::string time_text =
+                " · " + std::string(entry_time_label(entry.timestamp));
+            DocumentRun time;
+            time.text = time_text;
+            time.role = TextRole::caption;
+            time.color = ThemeColor::faint;
+            runs.push_back(time);
+        }
+        builder.add_owned_runs(std::move(runs), 12.0f,
+                               process_is_expanded ? 4.0f : 8.0f);
+        if (!process_is_expanded) {
+            return;
+        }
+        const std::string folded = fold_process_display(
+            entry.text, 64000, 800, 24000, 24000, 300, 300);
+        add_process_blocks(builder, folded, 8.0f);
+        return;
+    }
+
+    if (tool_result_continuation) {
+        builder.add_owned("↳ " + entry.title, TextRole::caption,
+                          ThemeColor::text_dim, 4.0f, 1.0f, 12.0f);
+    } else if (!stream_continuation) {
         std::string title;
         if (show_channel) {
             title += channel == Entry::Channel::system ? "[控制流] "
@@ -3195,17 +3517,55 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         builder.add_owned(std::move(title), TextRole::label, title_color,
                           12.0f, 2.0f);
     }
+
+    const auto append_artifact_footer = [&]() {
+        if (!has_artifact) {
+            return;
+        }
+        std::vector<DocumentRun> runs;
+        DocumentRun toggle;
+        toggle.text = artifact_is_expanded ? "▾ 收起全文" : "▸ 展开全文";
+        toggle.role = TextRole::label;
+        toggle.color = ThemeColor::accent;
+        runs.push_back(toggle);
+        const std::string note_text = " · 附件 " + entry.artifact_id;
+        DocumentRun note;
+        note.text = note_text;
+        note.role = TextRole::caption;
+        note.color = ThemeColor::faint;
+        runs.push_back(note);
+        builder.add_owned_runs(std::move(runs), 4.0f, 8.0f);
+    };
+
+    std::string expanded_body;
+    std::string preview_body;
+    std::string_view body_text = entry.text;
+    if (has_artifact) {
+        if (full_artifact != nullptr) {
+            expanded_body = fold_process_display(*full_artifact, 200000,
+                                                 2000, 100000, 100000,
+                                                 1000, 1000);
+            body_text = expanded_body;
+        } else {
+            preview_body =
+                strip_artifact_preview(entry.text, entry.artifact_id);
+            body_text = preview_body;
+        }
+    }
+
     if (const auto shell = parse_shell_display(entry)) {
         add_shell_display_blocks(builder, *shell);
+        append_artifact_footer();
         return;
     }
     const bool stream_chunk =
         entry.title == "shell · stdout" ||
         entry.title == "shell · stderr";
     if (entry.kind == Entry::Kind::tool && !stream_chunk) {
-        if (const auto pretty = display_pretty_json(entry.text)) {
+        if (const auto pretty = display_pretty_json(body_text)) {
             add_display_text(builder, *pretty, TextRole::body,
                              ThemeColor::text, 0.0f, false);
+            append_artifact_footer();
             return;
         }
     }
@@ -3214,28 +3574,20 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         entry.kind == Entry::Kind::assistant ||
         entry.kind == Entry::Kind::process ||
         entry.kind == Entry::Kind::error;
-    const ThemeColor body_color =
-        entry.kind == Entry::Kind::process
-            ? ThemeColor::text_dim
-            : ThemeColor::text;
-    if (entry.kind == Entry::Kind::process) {
-        const std::string folded = fold_process_display(entry.text);
-        add_display_text(builder, folded, TextRole::body, body_color,
-                         0.0f, code_blocks,
-                         stream_continuation ? 2.0f : 8.0f);
-        return;
-    }
-    if (entry.kind == Entry::Kind::assistant && !entry.text.empty()) {
+    const ThemeColor body_color = ThemeColor::text;
+    if (entry.kind == Entry::Kind::assistant && !body_text.empty()) {
         // Model answers are Markdown: render headings, lists, code blocks,
         // quotes, rules, tables and inline bold/code/links.
-        const std::string cleaned = display_clean_text(entry.text);
+        const std::string cleaned = display_clean_text(body_text);
         jing::markdown::render(builder, cleaned, 0.0f,
                                stream_continuation ? 2.0f : 8.0f);
+        append_artifact_footer();
         return;
     }
-    add_display_text(builder, entry.text, TextRole::body, body_color,
+    add_display_text(builder, body_text, TextRole::body, body_color,
                      0.0f, code_blocks,
                      stream_continuation ? 2.0f : 8.0f);
+    append_artifact_footer();
 }
 
 bool text_point_before(const TextPoint &left, const TextPoint &right) {
@@ -3255,7 +3607,10 @@ document_selection_for_entry(const TextSelection &selection,
                              const Entry &entry,
                              bool all_channels = false,
                              bool show_channel = false,
-                             bool stream_continuation = false) {
+                             bool stream_continuation = false,
+                             bool tool_result_continuation = false,
+                             const EntryRenderContext *context = nullptr,
+                             bool live = false) {
     if (!selection.active) {
         return std::nullopt;
     }
@@ -3277,7 +3632,8 @@ document_selection_for_entry(const TextSelection &selection,
     }
     DocumentBuilder builder;
     add_entry_blocks(builder, entry, all_channels ? entry.channel : channel,
-                     show_channel, stream_continuation);
+                     show_channel, stream_continuation,
+                     tool_result_continuation, context, live);
     if (builder.empty()) {
         return std::nullopt;
     }
@@ -3383,8 +3739,38 @@ bool stream_continuation_in_entries(const std::vector<Entry> &entries,
     return false;
 }
 
+bool tool_result_continuation_in_entries(
+    const std::vector<Entry> &entries, std::size_t index,
+    Entry::Channel channel, bool all_channels, bool show_channel) {
+    if (all_channels || show_channel ||
+        channel != Entry::Channel::system || index >= entries.size()) {
+        return false;
+    }
+    const Entry &entry = entries[index];
+    if (entry.kind != Entry::Kind::tool || entry.channel != channel) {
+        return false;
+    }
+    const bool result_title =
+        entry.title == "询问 · 回答" ||
+        (entry.title.size() > 6 && entry.title.ends_with("结果"));
+    if (!result_title) {
+        return false;
+    }
+    for (std::size_t previous = index; previous-- > 0;) {
+        if (entries[previous].channel != channel) {
+            continue;
+        }
+        if (is_shell_stream_entry(entries[previous])) {
+            continue;
+        }
+        return entries[previous].kind == Entry::Kind::tool;
+    }
+    return false;
+}
+
 std::string selected_text_for(const TextSelection &selection,
-                              const std::vector<Entry> &entries) {
+                              const std::vector<Entry> &entries,
+                              const EntryRenderContext *context) {
     if (!selection.active || entries.empty()) {
         return {};
     }
@@ -3407,17 +3793,21 @@ std::string selected_text_for(const TextSelection &selection,
         const bool stream_continuation = stream_continuation_in_entries(
             entries, index, selection.channel, selection.all_channels,
             selection.all_channels);
+        const bool tool_continuation =
+            tool_result_continuation_in_entries(
+                entries, index, selection.channel,
+                selection.all_channels, selection.all_channels);
         const auto range = document_selection_for_entry(
             selection, index, selection.channel, entries[index],
             selection.all_channels, selection.all_channels,
-            stream_continuation);
+            stream_continuation, tool_continuation, context, false);
         if (!range) {
             continue;
         }
         DocumentBuilder builder;
         add_entry_blocks(builder, entries[index],
-                         selection.channel, false,
-                         stream_continuation);
+                         selection.channel, false, stream_continuation,
+                         tool_continuation, context, false);
         const std::string part =
             extract_document_selection(builder, *range);
         if (part.empty()) {
@@ -3632,6 +4022,8 @@ void draw_entries_view(
             const Entry &entry = *entry_ptr;
             const bool stream_continuation =
                 cache.stream_continuation_at(index);
+            const bool tool_continuation =
+                cache.tool_result_continuation_at(index);
             const libliui::ui::DocumentDesc entry_document =
                 cache.document_for_slot(index, entry).desc;
             const Rect entry_rect{
@@ -3644,7 +4036,8 @@ void draw_entries_view(
                     ? document_selection_for_entry(
                           *selection, *source_index, channel,
                           entry, include_all_channels,
-                          show_channel_prefix, stream_continuation)
+                          show_channel_prefix, stream_continuation,
+                          tool_continuation, cache.render_context, false)
                     : std::nullopt;
             if (entry_selection) {
                 (void)libliui::ui::draw_document_selection(
@@ -4176,6 +4569,9 @@ public:
         if (auto created = TextEdit::create(false)) {
             host_edit_.emplace(std::move(*created));
         }
+        conversation_view_cache_.render_context = &entry_render_context_;
+        system_view_cache_.render_context = &entry_render_context_;
+        trajectory_view_cache_.render_context = &entry_render_context_;
     }
     App(const App &) = delete;
     App &operator=(const App &) = delete;
@@ -10822,7 +11218,8 @@ public:
             return {};
         }
         const auto entries = session_store->entries_snapshot();
-        return selected_text_for(text_selection_, *entries);
+        return selected_text_for(text_selection_, *entries,
+                                 &entry_render_context_);
     }
 
     libliui::ui::DocumentHitTester *document_hit_tester() {
@@ -10914,6 +11311,88 @@ public:
         return 0;
     }
 
+    // Clicking a collapsed process summary expands it (and its header
+    // collapses it again); clicking an "展开全文/收起全文" artifact footer
+    // toggles the full text. Returns true when the click was consumed.
+    bool toggle_entry_at(const PointerEvent &event,
+                         Entry::Channel channel) {
+        if (!session_store) {
+            return false;
+        }
+        const Rect viewport =
+            channel == Entry::Channel::conversation
+                ? conversation_viewport_rect()
+                : system_rect();
+        if (!contains(viewport, event.x, event.y)) {
+            return false;
+        }
+        TextPoint point;
+        if (!text_position_at(channel, event.x, event.y, point, false)) {
+            return false;
+        }
+        const auto entries = session_store->entries_snapshot();
+        if (!entries || point.entry >= entries->size()) {
+            return false;
+        }
+        EntryViewCache &cache =
+            channel == Entry::Channel::conversation
+                ? conversation_view_cache_
+                : system_view_cache_;
+        const Entry &entry = (*entries)[point.entry];
+        if (channel == Entry::Channel::conversation &&
+            entry.kind == Entry::Kind::process) {
+            const bool expanded =
+                expanded_process_entries_.contains(entry.id);
+            if (expanded && point.block != 0) {
+                return false;
+            }
+            if (expanded) {
+                expanded_process_entries_.erase(entry.id);
+                status = "已收起思考过程";
+            } else {
+                expanded_process_entries_.insert(entry.id);
+                status = "已展开思考过程";
+            }
+            cache.invalidate_documents();
+            world_dirty_ = true;
+            request_frame();
+            return true;
+        }
+        if (entry.artifact_id.empty()) {
+            return false;
+        }
+        DocumentBuilder probe;
+        add_entry_blocks(probe, entry, channel, false, false, false,
+                         &entry_render_context_, false);
+        const std::size_t last_block =
+            probe.empty() ? 0 : probe.paragraph_count() - 1;
+        if (point.block != last_block) {
+            return false;
+        }
+        if (expanded_artifact_entries_.contains(entry.id)) {
+            expanded_artifact_entries_.erase(entry.id);
+            status = "已收起附件全文";
+        } else {
+            if (artifact_text_cache_.find(entry.id) ==
+                artifact_text_cache_.end()) {
+                const auto read = session_store->read_artifact(
+                    entry.artifact_id, 0, 4u * 1024u * 1024u);
+                if (!read) {
+                    status = "无法读取附件: " + read.error();
+                    request_frame();
+                    return true;
+                }
+                artifact_text_cache_[entry.id] = *read;
+            }
+            expanded_artifact_entries_.insert(entry.id);
+            status = "已展开附件全文";
+        }
+        cache.invalidate_documents();
+        world_dirty_ = true;
+        request_frame();
+        return true;
+    }
+
     bool handle_text_selection_press(const PointerEvent &event) {
         const bool in_conversation =
             contains(conversation_viewport_rect(), event.x, event.y);
@@ -10975,6 +11454,11 @@ public:
         text_selection_dragging_ = false;
     }
 
+    int text_context_copy_entry_index() const {
+        return 1 +
+               (text_context_menu_branch_entry_ != 0 ? 1 : 0);
+    }
+
     int text_context_menu_count() const {
         if (text_context_menu_target_ ==
             TextContextMenuTarget::input) {
@@ -10984,7 +11468,8 @@ public:
             TextContextMenuTarget::none) {
             return 0;
         }
-        return text_context_menu_branch_entry_ != 0 ? 2 : 1;
+        return 1 + (text_context_menu_branch_entry_ != 0 ? 1 : 0) +
+               (text_context_menu_entry_id_ != 0 ? 1 : 0);
     }
 
     std::string text_context_menu_label(int index) const {
@@ -10993,6 +11478,10 @@ public:
             if (index == 1 &&
                 text_context_menu_branch_entry_ != 0) {
                 return "从此消息分支";
+            }
+            if (text_context_menu_entry_id_ != 0 &&
+                index == text_context_copy_entry_index()) {
+                return "复制此条";
             }
             return "复制";
         }
@@ -11008,11 +11497,16 @@ public:
     bool text_context_menu_enabled(int index) const {
         if (text_context_menu_target_ !=
             TextContextMenuTarget::input) {
-            if (index == 1) {
+            if (index == 1 &&
+                text_context_menu_branch_entry_ != 0) {
                 return !busy_ && session_store &&
                        session_store->user_checkpoint(
                            text_context_menu_branch_entry_)
                            .has_value();
+            }
+            if (text_context_menu_entry_id_ != 0 &&
+                index == text_context_copy_entry_index()) {
+                return true;
             }
             return !selected_text_for_target(
                         text_context_menu_target_)
@@ -11117,6 +11611,9 @@ public:
             std::string prefill;
             (void)fork_conversation_from_entry(
                 text_context_menu_branch_entry_, prefill);
+        } else if (text_context_menu_entry_id_ != 0 &&
+                   index == text_context_copy_entry_index()) {
+            (void)copy_context_entry();
         } else if (index == 0 && window != nullptr) {
             const std::string text =
                 selected_text_for_target(
@@ -11127,6 +11624,70 @@ public:
             }
         }
         request_frame();
+    }
+
+    // Copies the whole entry under the context-menu cursor (expanding an
+    // artifact preview to its full text when the session store has it).
+    bool copy_context_entry() {
+        if (!session_store || window == nullptr ||
+            text_context_menu_entry_id_ == 0) {
+            return false;
+        }
+        const auto entries = session_store->entries_snapshot();
+        if (!entries) {
+            return false;
+        }
+        const Entry *found = nullptr;
+        for (const Entry &entry : *entries) {
+            if (entry.id == text_context_menu_entry_id_) {
+                found = &entry;
+                break;
+            }
+        }
+        if (found == nullptr) {
+            return false;
+        }
+        std::string text;
+        if (!found->artifact_id.empty()) {
+            const auto read = session_store->read_artifact(
+                found->artifact_id, 0, 4u * 1024u * 1024u);
+            if (read) {
+                text = *read;
+            }
+        }
+        if (text.empty()) {
+            text = strip_artifact_preview(found->text, found->artifact_id);
+        }
+        if (text.empty()) {
+            return false;
+        }
+        (void)window->copy_text(text);
+        status = "已复制此条";
+        return true;
+    }
+
+    // Entry id at a point in the conversation/system/trajectory document,
+    // or 0 when the point is not on a stored entry.
+    std::uint64_t entry_id_at_point(TextContextMenuTarget target,
+                                    float x, float y) {
+        if (!session_store) {
+            return 0;
+        }
+        const Entry::Channel channel =
+            target == TextContextMenuTarget::system
+                ? Entry::Channel::system
+                : Entry::Channel::conversation;
+        const bool all_channels =
+            target == TextContextMenuTarget::trajectory;
+        TextPoint point;
+        if (!text_position_at(channel, x, y, point, all_channels)) {
+            return 0;
+        }
+        const auto entries = session_store->entries_snapshot();
+        if (!entries || point.entry >= entries->size()) {
+            return 0;
+        }
+        return (*entries)[point.entry].id;
     }
 
     bool sidebar_session_at(float x, float y, std::string &id,
@@ -11769,6 +12330,7 @@ public:
                 text_context_menu_target_ =
                     TextContextMenuTarget::none;
                 text_context_menu_branch_entry_ = 0;
+                text_context_menu_entry_id_ = 0;
                 model_menu_open_ = false;
                 permission_menu_open_ = false;
             } else if (contains(input_field_rect(), event.x,
@@ -11783,6 +12345,7 @@ public:
                 text_context_menu_target_ =
                     TextContextMenuTarget::input;
                 text_context_menu_branch_entry_ = 0;
+                text_context_menu_entry_id_ = 0;
                 text_context_menu_x_ = event.x;
                 text_context_menu_y_ = event.y;
             } else if (contains(conversation_viewport_rect(),
@@ -11795,6 +12358,8 @@ public:
                 text_context_menu_branch_entry_ =
                     branchable_entry_at(text_context_menu_target_,
                                         event.x, event.y);
+                text_context_menu_entry_id_ = entry_id_at_point(
+                    text_context_menu_target_, event.x, event.y);
                 text_context_menu_x_ = event.x;
                 text_context_menu_y_ = event.y;
                 if (input_focused_) {
@@ -11805,6 +12370,8 @@ public:
                 text_context_menu_target_ =
                     TextContextMenuTarget::system;
                 text_context_menu_branch_entry_ = 0;
+                text_context_menu_entry_id_ = entry_id_at_point(
+                    TextContextMenuTarget::system, event.x, event.y);
                 text_context_menu_x_ = event.x;
                 text_context_menu_y_ = event.y;
                 if (input_focused_) {
@@ -11815,6 +12382,7 @@ public:
                 text_context_menu_target_ =
                     TextContextMenuTarget::none;
                 text_context_menu_branch_entry_ = 0;
+                text_context_menu_entry_id_ = 0;
             }
             request_frame();
             return;
@@ -11961,6 +12529,13 @@ public:
             set_search_focus(false);
         }
         if (begin_scroll_drag(event.x, event.y)) {
+            return;
+        }
+        if (event.type == PointerEventType::press &&
+            event.button == PointerButton::left &&
+            center_tab_ != CenterTab::trajectory &&
+            (toggle_entry_at(event, Entry::Channel::conversation) ||
+             toggle_entry_at(event, Entry::Channel::system))) {
             return;
         }
         if (handle_text_selection_press(event)) {
@@ -12963,6 +13538,10 @@ public:
             (void)libliui::ui::draw_button(
                 canvas, goal_clear_rect(), clear);
         }
+        const float conversation_height_before =
+            conversation_view_cache_.last_content_height;
+        const float system_height_before =
+            system_view_cache_.last_content_height;
         draw_entries_view(canvas, entries_snapshot, conversation_view_cache_,
                           document_tester,
                           Entry::Channel::conversation,
@@ -13139,6 +13718,15 @@ public:
                           system_scroll_, system_scroll_to_bottom_,
                           current_session, &text_selection_,
                           &system_scroll_target_);
+        if (conversation_view_cache_.last_content_height !=
+                conversation_height_before ||
+            system_view_cache_.last_content_height !=
+                system_height_before) {
+            // The layout height changed during this frame (background
+            // measure or fold/expand toggle finished); republish the World
+            // scroll metrics even though no input event set world_dirty_.
+            world_dirty_ = true;
+        }
         resolve_search_jump(canvas, entries_snapshot);
 
         if (delete_session_pending_) {
@@ -18835,6 +19423,14 @@ private:
     EntryViewCache conversation_view_cache_;
     EntryViewCache system_view_cache_;
     EntryViewCache trajectory_view_cache_;
+    // Conversation presentation state: process entries collapse to a summary
+    // line by default and artifact previews expand on click.
+    std::set<std::uint64_t> expanded_process_entries_;
+    std::set<std::uint64_t> expanded_artifact_entries_;
+    std::map<std::uint64_t, std::string> artifact_text_cache_;
+    EntryRenderContext entry_render_context_{
+        &expanded_process_entries_, &expanded_artifact_entries_,
+        &artifact_text_cache_};
     bool conversation_scroll_to_bottom_ = true;
     bool conversation_follow_live_ = false;
     bool system_scroll_to_bottom_ = false;
@@ -19003,6 +19599,7 @@ private:
     float text_context_menu_x_ = 0.0f;
     float text_context_menu_y_ = 0.0f;
     std::uint64_t text_context_menu_branch_entry_ = 0;
+    std::uint64_t text_context_menu_entry_id_ = 0;
     TextSelection text_selection_;
     bool text_selection_dragging_ = false;
     std::unique_ptr<DocumentHitTester> hit_tester_;

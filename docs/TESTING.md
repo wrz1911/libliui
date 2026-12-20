@@ -5387,3 +5387,24 @@ ctest --test-dir build -R \
   完成原子编辑（mode 0750、无临时文件）；
 - `jing.agency`：manifest 命令含 `approval.allow_turn`、
   `approval.remember`，World 含对应 `jing.approval.*` 按钮节点。
+
+## 273. 思考过程折叠、附件展开、工具成组与 diff 着色（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\.(render|process_fold|scroll)$" --output-on-failure
+```
+
+- `jing.render`（tests/jing/test_jing_render.py）：真实窗口 `--agency` +
+  假模型先 reasoning + `shell` 调用输出 unified diff（经 `approval.allow`），
+  再返回超过 16 KiB 的长回答；验证 `jing.message.*` 里思考过程条目保留
+  `[工具]`/`[结果]` 全文、助手条目变为 artifact 预览；默认会话被折叠成
+  摘要行（滚动高度很小）；点击思考过程摘要 → 状态“已展开思考过程”且内容
+  高度增长，点击标题行 → “已收起思考过程”恢复；滚到底部点击“展开全文” →
+  “已展开附件全文”且内容高度增至全文；
+- `jing.process_fold`：400 行推理完成后会话不再撑出滚动高度（折叠为摘要行），
+  World 节点仍保留完整推理文本；
+- `jing.scroll`：流式长回答在流结束后保持用户滚动位置（改为 content 流生成
+  可滚动长回答，配合折叠后的会话布局）；
+- 布局高度在一帧内变化（后台测量或折叠/展开）后会把 `world_dirty_` 置真，
+  World 的 `jing.chat` 滚动范围在无新输入事件时也会刷新。

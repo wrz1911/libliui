@@ -35,7 +35,7 @@ class Handler(BaseHTTPRequestHandler):
                     "choices": [
                         {
                             "delta": {
-                                "reasoning_content": f"第{i:03d}段推理，"
+                                "content": f"第{i:03d}段回答，"
                                 + "长内容" * 12
                                 + "\n"
                             }

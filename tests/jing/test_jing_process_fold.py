@@ -125,17 +125,20 @@ def main() -> int:
         nodes = agent.snapshot()
         chat = next(node for node in nodes if node.get("id") == "jing.chat")
         maximum = chat["numeric"]["max"]
-        # 400 lines unfolded would be roughly 400 * ~20px = 8000px of content;
-        # the folded display keeps ~49 lines (24 head + marker + 24 tail).
+        # 400 lines unfolded would be roughly 400 * ~20px = 8000px of
+        # content. Process entries now collapse to one summary line by
+        # default, so the whole conversation fits the viewport.
         if maximum > 4000.0:
             print(
                 f"process text is not folded: chat max={maximum}",
                 file=sys.stderr,
             )
             return 1
-        if maximum < 200.0:
-            print(f"conversation view is unexpectedly short: {maximum}",
-                  file=sys.stderr)
+        if maximum > 400.0:
+            print(
+                f"process entry did not collapse to a summary: max={maximum}",
+                file=sys.stderr,
+            )
             return 1
         message_nodes = [
             node
