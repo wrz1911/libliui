@@ -823,6 +823,45 @@
     session 广播与空闲 session.new 同步）与 `jing.remote_clients`（两个
     --remote-session 窗口接同一 server，断言锁定状态文本、B 新建会话后
     A 跟随切换并显示后续回答）。
+    **架构加固（2026-12-20 第二轮，全修）**：`RpcClientConn` 每客户端有界
+    写队列（`kMaxClientQueueBytes=8MiB` / `kMaxClientQueueLines=4096`）+
+    `spawn_client_writer` 线程（fd O_NONBLOCK + poll 30s；
+    `is_droppable_payload` 只允许丢 assistant/reasoning/tool_call 的 delta；
+    关键消息队列溢出或写超时 → `report_client_closed(damaged)`）；`emit`/
+    `emit_to` 只 `enqueue_line`，不再有 `output_mutex`；`retire_client(conn,
+    drain_writes)` 统一收尾（移出列表、回收 id 到 `hub->free_ids`、wake pipe
+    叫醒 reader（`RpcClientConn.wake_read_fd/wake_write_fd`，reader poll
+    read_fd+wake）、join reader/writer、fd 由 writer/retire 关闭）；
+    `spawn_client_reader` 先 poll 再 read 并容忍 EAGAIN（fd 与 writer 共享
+    被设成非阻塞），单行上限 `kMaxRpcLineBytes=4MiB` 超限 `overflow` →
+    断开；`report_client_closed` 用 `close_reported.exchange` 去重；
+    `turn_owner_label` 加 `owner_mutex`（`owner_snapshot`/`set_owner`），
+    审批请求在 worker 线程里按快照找 owner；持锁客户端断线/退出 →
+    `hand_off_lock`（转给下一个活跃客户端 + error 事件“会话锁已转交给你”+
+    重发 `approval_request`）；accept 线程改为 joinable 并 join、监听
+    socket 用 `shutdown+close` 唤醒；客户端 id 复用（accept 时先取
+    `free_ids` 最小）；`response` 拆出 `respond_to(client,...)`；
+    `RpcClientEvent.task`（`post_to_main_loop`）+ `spawn_background` 后台
+    线程池（`background_threads`，退出前 join）：`host.select`（隧道+
+    environment/hello 在后台，`host_select_in_progress` 防并发，完成后
+    post 回来应用 settings/重建 Agent/respond/broadcast_state）与
+    `session.export`（导出+写盘后台，post 回 respond_to）异步化；
+    协议上限：`kMaxQueuedPrompts=32`（回“排队已满”）、`kMaxPromptBytes=
+    1MiB`（回“prompt 文本过长”）；直接 prompt 路径也 `emit`
+    `queued_message`（其他窗口同步显示用户消息）；窗口端
+    `remote_inflight_prompts_`（非 busy 路径本地 append 时记录，≤64）、
+    `queued_message` 命中 inflight 跳过，`remote_pending_session_`
+    （`session` 推送时 busy_ 则记下，`state busy=false` 后
+    `apply_remote_session_switch`），`link_closed`（RemoteSessionLink
+    reader_loop EOF 且非 stopping 时回调）→ `remote_link_closed_`、
+    busy_=false、状态“远端会话连接已断开”+错误条目；`request()` 等待
+    谓词加 `read_fd_ < 0`；relay 重试 300×50ms。测试：新增
+    `jing.slow_client`（test_jing_slow_client.py，不读客户端不阻塞
+    server，4MiB assistant_message + get_state<3s）；`jing.rpc_clients`
+    扩充（2MiB prompt 拒绝、32 排队满、5MiB 单行断开、id 复用回 B、A
+    关 stdin 锁转交 B + abort）；`jing.remote_clients` 扩充（镜像库
+    slow-a/from-b 各 1 条、A 镜像有 from-b；杀 server 子进程后两窗口
+    status“远端会话连接已断开”）。
     **unixd 多客户端（2026-12-20）**：find_session 失败只发错误并返回 true
     （不再关闭整条连接）；poll 发送失败把 events 放回队首且 send 成功才
     erase（并校验 map 中是同一 shared_ptr）；finished 后 shell.input/

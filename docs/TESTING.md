@@ -2365,16 +2365,27 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   `turn_finished` 之后 B 的排队 prompt 自动运行并广播答案；还断言 B 收到
   `state` 推送（`you=B, busy=true, lock_owner=A`，队列数 1）、空闲后 B
   `session.new` 的 `session`/`state` 推送同步到 A 且 `get_state.session_id`
-  全局一致；B 的 `shutdown`
-  只让 B 退出、server 继续服务 A，A 退出后 server 结束；
+  全局一致；协议上限：2 MiB prompt 回“prompt 文本过长”、32 条排队后第 33
+  条回“排队已满”、raw 客户端发 5 MiB 无换行单行被断开且 A 仍正常；B 的
+  `shutdown` 只让 B 退出、server 继续服务 A；新接入的客户端复用空闲编号
+  仍是 `B`；随后 A 发慢回合、关闭 A 的 stdin（持锁客户端断线）→ 新 B 收到
+  “会话锁已转交给你”的 `error` 事件与 `state.lock_owner=B`，B 的 `abort`
+  成功停掉失去主人的回合，最后 B 退出后 server 结束；
+  `jing.slow_client` 验证不读数据的客户端不阻塞 server：raw socket 连上
+  `rpc-server.sock` 后不读任何字节，A 让模型回 4 MiB 的
+  `assistant_message`，A 自己仍能收到完整消息、`get_state` 在 3 秒内返回、
+  再发一个 prompt 也完成；关掉慢客户端后 A `shutdown`，server 正常退出；
   `jing.remote_clients` 用两个 `--remote-session box` 窗口接同一个
   `--mode rpc --serve` server：A 窗口提交慢回合，B 窗口提交的 wish 在 B
   窗口显示锁定/排队提示（`jing.status` 含“会话已锁定”），A 结束后 B 的
   排队回合运行，两个窗口都看到
-  `A慢回合完成` 与 `B排队完成`；随后 B 通过 `session.new` 新建会话，
+  `A慢回合完成` 与 `B排队完成`；镜像库去重断言（A 的 mirror `slow-a` 只有
+  1 条、B 的 mirror `from-b` 只有 1 条、A 的 mirror 也显示 B 的 `from-b`）；
+  随后 B 通过 `session.new` 新建会话，
   A 窗口跟随切换（`jing.session` 变为“新对话”），B 在新会话提交
   `after-new` 后两个窗口都看到回答，server 状态库两个用户条目各一份且
-  新会话已持久化；
+  新会话已持久化；最后杀掉 server 子进程，两个窗口的状态都变成
+  “远端会话连接已断开”（`link_closed`）；
 - 审批弹窗新增 `jing.approval.allow` / `jing.approval.deny` 按钮节点
   （role=button、actions=invoke）；`jing.agency` 通过 `jing.approval.allow`
   的 World invoke 允许命令，保留 `jing.approval` dialog 的 allow/deny

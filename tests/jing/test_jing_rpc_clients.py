@@ -17,8 +17,17 @@ Checks:
     rejected while locked;
   - after A's turn finishes, B's queued prompt runs on its own and B gets
     the answer;
+  - protocol limits: a 2 MiB prompt is rejected ("prompt 文本过长"), the
+    queue cap (32) rejects the 33rd queued prompt ("排队已满"), and a
+    single line over 4 MiB without a newline disconnects that raw client
+    (without affecting the others);
   - a client's `shutdown` only leaves that client; the server keeps
-    serving the other one and exits when the last client is gone.
+    serving the other one; the freed client id is reused (new client is
+    "B" again, not "C");
+  - when the lock holder disconnects (A closes stdin), the session lock is
+    handed off to the remaining client: B gets an error event saying the
+    lock was transferred, state says lock_owner=B, and B's abort stops the
+    orphaned turn; the server then exits when the last client leaves.
 """
 
 from __future__ import annotations
@@ -26,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import socket
 import subprocess
 import sys
 import tempfile
@@ -49,7 +59,10 @@ class ModelHandler(BaseHTTPRequestHandler):
             if item.get("role") == "user":
                 last_user = str(item.get("content", ""))
                 break
-        if "slow-a" in last_user:
+        if "slow-handoff" in last_user:
+            time.sleep(5.0)
+            message = {"role": "assistant", "content": "handoff done"}
+        elif "slow-a" in last_user:
             time.sleep(3.0)
             message = {"role": "assistant", "content": "A慢回合完成"}
         elif "from-b" in last_user:
@@ -275,6 +288,74 @@ def main() -> int:
         if state_a["data"].get("session_id") != new_session:
             raise RuntimeError(f"session switch not global: {state_a!r}")
 
+        # prompt 文本上限（1 MiB）：太长直接拒绝。
+        long_reply = client_b.response_for(
+            client_b.send({"type": "prompt",
+                           "text": "x" * (2 * 1024 * 1024)}),
+            timeout=25.0)
+        if long_reply.get("ok") or "prompt 文本过长" not in str(
+                long_reply.get("error", "")):
+            raise RuntimeError(f"long prompt not rejected: {long_reply!r}")
+
+        # 排队上限：A 跑慢回合时 B 连续排队，第 33 条被拒“排队已满”。
+        accepted = client_a.response_for(
+            client_a.send({"type": "prompt", "text": "slow-a"}))
+        if not accepted.get("ok") or not accepted["data"].get("accepted"):
+            raise RuntimeError(f"A slow prompt not accepted: {accepted!r}")
+        client_b.wait_for(
+            lambda value: value.get("type") == "state"
+            and value.get("you") == "B"
+            and value.get("lock_owner") == "A"
+            and value.get("busy") is True)
+        for index in range(32):
+            reply = client_b.response_for(
+                client_b.send({"type": "prompt", "text": "from-b"}))
+            if reply.get("ok") or "已排队" not in str(
+                    reply.get("error", "")):
+                raise RuntimeError(
+                    f"queued prompt {index} unexpected: {reply!r}")
+        full = client_b.response_for(
+            client_b.send({"type": "prompt", "text": "from-b"}))
+        if full.get("ok") or "排队已满" not in str(
+                full.get("error", "")):
+            raise RuntimeError(f"queue cap not enforced: {full!r}")
+        # 让 A 的慢回合跑完、B 的 32 条排队 prompt 依次执行完。
+        client_b.wait_for(
+            lambda value: value.get("type") == "state"
+            and value.get("busy") is False
+            and value.get("queued") == 0,
+            timeout=90.0)
+
+        # 单行超长（> 4 MiB 且一直没有换行）：server 断开这条连接而不是
+        # 无限缓冲。
+        raw = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        raw.connect(os.path.join(state.name, "rpc-server.sock"))
+        try:
+            raw.sendall(b"x" * (5 * 1024 * 1024))
+        except OSError:
+            pass
+        raw.settimeout(8.0)
+        closed = False
+        deadline = time.time() + 8.0
+        while time.time() < deadline:
+            try:
+                chunk = raw.recv(65536)
+            except socket.timeout:
+                break
+            except OSError:
+                closed = True
+                break
+            if chunk == b"":
+                closed = True
+                break
+        raw.close()
+        if not closed:
+            raise RuntimeError("oversized line client not disconnected")
+        after = client_a.response_for(client_a.send({"type": "get_state"}))
+        if not after.get("ok"):
+            raise RuntimeError(
+                f"server broken after oversized line: {after!r}")
+
         # B says goodbye: only B leaves, the server keeps serving A.
         goodbye = client_b.response_for(
             client_b.send({"type": "shutdown"}))
@@ -287,7 +368,49 @@ def main() -> int:
         if not still.get("ok") or still["data"].get("client") != "A":
             raise RuntimeError(f"server died after B left: {still!r}")
 
-        client_a.response_for(client_a.send({"type": "shutdown"}))
+        # 新客户端接入：空闲编号被复用，标签重新是 B 而不是 C。
+        client_b = Client([binary, "--mode", "rpc", "--serve"], environment)
+        state_b2 = client_b.response_for(
+            client_b.send({"type": "get_state"}), timeout=25.0)
+        if not state_b2.get("ok") or state_b2["data"].get("client") != "B":
+            raise RuntimeError(
+                f"client id not reused: {state_b2!r}")
+
+        # 持锁客户端（A）断线：会话锁转交给剩下的客户端 B。
+        accepted = client_a.response_for(
+            client_a.send({"type": "prompt", "text": "slow-handoff"}))
+        if not accepted.get("ok") or not accepted["data"].get("accepted"):
+            raise RuntimeError(
+                f"handoff prompt not accepted: {accepted!r}")
+        client_b.wait_for(
+            lambda value: value.get("type") == "state"
+            and value.get("busy") is True
+            and value.get("lock_owner") == "A")
+        client_a.process.stdin.close()
+        notice = client_b.wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "error"
+            and "会话锁已转交给你" in str(value.get("text", "")),
+            timeout=20.0)
+        if not notice:
+            raise RuntimeError("lock handoff notice missing")
+        handed = client_b.wait_for(
+            lambda value: value.get("type") == "state"
+            and value.get("you") == "B"
+            and value.get("lock_owner") == "B"
+            and value.get("busy") is True)
+        if not handed:
+            raise RuntimeError("lock handoff state missing")
+        aborted = client_b.response_for(client_b.send({"type": "abort"}))
+        if not aborted.get("ok"):
+            raise RuntimeError(f"abort after handoff failed: {aborted!r}")
+        client_b.wait_for(
+            lambda value: value.get("type") == "state"
+            and value.get("busy") is False,
+            timeout=30.0)
+        client_b.response_for(client_b.send({"type": "shutdown"}))
+        client_b.process.wait(timeout=10)
+        client_b = None
         client_a.process.wait(timeout=15)
     except Exception as error:
         print(f"rpc clients test failed: {error}", file=sys.stderr)

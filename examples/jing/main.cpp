@@ -3862,8 +3862,8 @@ public:
         std::unique_lock lock(pending_mutex_);
         const bool ready = pending_cv_.wait_for(
             lock, std::chrono::milliseconds(timeout_ms),
-            [&] { return responses_.contains(id); });
-        if (!ready) {
+            [&] { return responses_.contains(id) || read_fd_ < 0; });
+        if (!ready || !responses_.contains(id)) {
             return std::nullopt;
         }
         nlohmann::json value = std::move(responses_[id]);
@@ -3918,6 +3918,13 @@ private:
         ::free(buffer);
         ::fclose(stream);
         read_fd_ = -1;
+        pending_cv_.notify_all();
+        if (!stopping_.load() && callback_) {
+            // server 退出或 ssh 断开：让窗口知道连接已经没了（不是正常
+            // stop() 关闭）。窗口据此清掉忙碌状态并显示断开提示。
+            nlohmann::json closed = {{"type", "link_closed"}};
+            callback_(std::move(closed));
+        }
     }
 
     pid_t pid_ = -1;
@@ -6277,6 +6284,13 @@ public:
         if (remote_session_mode()) {
             status = "景正在思考（" + remote_host_ + "）…";
             request_frame();
+            // 本地已经记了这条用户消息：server 广播 queued_message 时按
+            // 文本命中它并跳过，避免重复条目。
+            remote_inflight_prompts_.push_back(wish);
+            if (remote_inflight_prompts_.size() > 64) {
+                remote_inflight_prompts_.erase(
+                    remote_inflight_prompts_.begin());
+            }
             send_remote_command(
                 {{"type", "prompt"}, {"text", wish}});
             return;
@@ -13311,6 +13325,41 @@ public:
         }
     }
 
+    // Switches the window to the session the server says is current (from
+    // a streamed `session` payload), loading its entries on demand.
+    bool apply_remote_session_switch(const std::string &next_current) {
+        if (!session_store || next_current.empty() ||
+            next_current == session_store->current_id()) {
+            return false;
+        }
+        if (session_store->read_entries(next_current, 0, 1).empty()) {
+            if (!mirror_remote_entries(next_current)) {
+                return false;
+            }
+        }
+        if (!session_store->switch_to(next_current)) {
+            return false;
+        }
+        model_menu_open_ = false;
+        permission_menu_open_ = false;
+        clear_published_messages();
+        input_clear_state();
+        approval_command_.reset();
+        conversation_scroll_ = 0.0f;
+        conversation_scroll_to_bottom_ = true;
+        system_scroll_ = 0.0f;
+        sidebar_scroll_ = 0.0f;
+        trajectory_scroll_ = 0.0f;
+        trajectory_scroll_to_bottom_ = false;
+        settle_scroll_animation();
+        conversation_follow_live_ = false;
+        context_usage_valid_ = false;
+        context_tokens_ = 0;
+        context_window_tokens_ = 0;
+        status = "远端会话已切换";
+        return true;
+    }
+
     // Pulls a session's entries from the server into the mirror store (used
     // when the user opens a conversation the mirror has not loaded yet).
     bool mirror_remote_entries(const std::string &session_id) {
@@ -17518,6 +17567,12 @@ private:
                         turn_cancelled_ = false;
                         status = "待命";
                     }
+                    if (!busy_ && !remote_pending_session_.empty()) {
+                        const std::string pending =
+                            remote_pending_session_;
+                        remote_pending_session_.clear();
+                        (void)apply_remote_session_switch(pending);
+                    }
                     world_dirty_ = true;
                     request_frame();
                     continue;
@@ -17546,32 +17601,33 @@ private:
                         json_string_field(value, "current");
                     if (!next_current.empty() && session_store &&
                         next_current != session_store->current_id()) {
-                        if (session_store
-                                ->read_entries(next_current, 0, 1)
-                                .empty()) {
-                            (void)mirror_remote_entries(next_current);
-                        }
-                        if (!busy_ &&
-                            session_store->switch_to(next_current)) {
-                            model_menu_open_ = false;
-                            permission_menu_open_ = false;
-                            clear_published_messages();
-                            input_clear_state();
-                            approval_command_.reset();
-                            conversation_scroll_ = 0.0f;
-                            conversation_scroll_to_bottom_ = true;
-                            system_scroll_ = 0.0f;
-                            sidebar_scroll_ = 0.0f;
-                            trajectory_scroll_ = 0.0f;
-                            trajectory_scroll_to_bottom_ = false;
-                            settle_scroll_animation();
-                            conversation_follow_live_ = false;
-                            context_usage_valid_ = false;
-                            context_tokens_ = 0;
-                            context_window_tokens_ = 0;
-                            status = "远端会话已切换";
+                        if (busy_) {
+                            // 本地还认为有回合在跑（state busy=false 还没
+                            // 到）：先记下来，空闲后再切。
+                            remote_pending_session_ = next_current;
+                        } else {
+                            (void)apply_remote_session_switch(
+                                next_current);
                         }
                     }
+                    world_dirty_ = true;
+                    request_frame();
+                    continue;
+                }
+                if (type == "link_closed") {
+                    remote_link_closed_ = true;
+                    remote_pending_session_.clear();
+                    remote_inflight_prompts_.clear();
+                    if (busy_) {
+                        busy_ = false;
+                        turn_cancelled_ = false;
+                    }
+                    status = "远端会话连接已断开";
+                    append_entry(
+                        Entry::Channel::conversation,
+                        Entry::Kind::error, "注意",
+                        "远端会话连接已断开（server 退出或 ssh 中断）");
+                    conversation_scroll_to_bottom_ = true;
                     world_dirty_ = true;
                     request_frame();
                     continue;
@@ -17813,15 +17869,15 @@ private:
                     break;
                 case jing::AgentEventKind::queued_message:
                 {
-                    // 远程会话：被锁定排队的 prompt 发送时窗口已本地记录过
-                    // 用户条目，server 放行时广播的 queued_message 不再重复。
-                    if (remote_session_mode() && session_store &&
-                        !session_store->entries().empty()) {
-                        const Entry &last = session_store->entries().back();
-                        if (last.channel == Entry::Channel::conversation &&
-                            last.kind == Entry::Kind::user &&
-                            last.title == "你" &&
-                            last.text == event.text) {
+                    // 远程会话：本窗口发送时已本地记录过用户条目的 prompt
+                    // 命中 inflight，server 广播的 queued_message 不再重复；
+                    // 其它窗口/其它客户端的消息照常追加成“你”的条目。
+                    if (remote_session_mode()) {
+                        const auto inflight = std::find(
+                            remote_inflight_prompts_.begin(),
+                            remote_inflight_prompts_.end(), event.text);
+                        if (inflight != remote_inflight_prompts_.end()) {
+                            remote_inflight_prompts_.erase(inflight);
                             request_frame();
                             break;
                         }
@@ -18492,6 +18548,14 @@ private:
     bool remote_enabled_cache_ = false;
     std::string remote_host_;
     std::string remote_client_label_;
+    // Prompts this window already appended locally (non-busy send): the
+    // server's queued_message broadcast for the same text is skipped so the
+    // user entry is not shown twice.
+    std::vector<std::string> remote_inflight_prompts_;
+    // Session the server switched to while this window still had a local
+    // turn marked busy; applied as soon as the window is idle again.
+    std::string remote_pending_session_;
+    bool remote_link_closed_ = false;
     std::shared_ptr<RemoteSessionLink> remote_link_;
     std::mutex remote_events_mutex_;
     std::deque<nlohmann::json> remote_events_;
@@ -18967,7 +19031,7 @@ jing::ExecHostInfo resolve_exec_host(
 // stdin/stdout 中继，从而共享同一个 server 并作为新的客户端接入。
 int run_rpc_server_relay(const std::string &socket_path) {
     int fd = -1;
-    for (int attempt = 0; attempt < 100 && fd < 0; ++attempt) {
+    for (int attempt = 0; attempt < 300 && fd < 0; ++attempt) {
         const int candidate =
             ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
         if (candidate < 0) {
@@ -18991,7 +19055,8 @@ int run_rpc_server_relay(const std::string &socket_path) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     if (fd < 0) {
-        std::fprintf(stderr, "rpc relay connect %s failed\n",
+        std::fprintf(stderr,
+                     "rpc relay connect %s failed (server not reachable)\n",
                      socket_path.c_str());
         return 3;
     }
@@ -19103,24 +19168,52 @@ int run_rpc_mode(jing::AgentSettings settings,
     // 远程会话 server 可以同时被多个客户端连接：启动它的 ssh 通道是客户端
     // "A"（stdin/stdout），后续 `--serve` 进程经 rpc-server.sock 中继进来成为
     // "B"、"C"…。事件广播给所有客户端，响应只发给发起请求的客户端。
+    //
+    // 每个客户端各有自己的有界写队列和一个 writer 线程：生产者（主循环、
+    // 回合 worker）只入队、绝不直接写 socket，所以一个不再读取的客户端
+    // （僵死的 ssh 连接等）只会堵住它自己的 writer，写端 30 秒无进展即
+    // 判死清理，server 与其它客户端不受影响。
+    constexpr std::size_t kMaxClientQueueBytes = 8u * 1024u * 1024u;
+    constexpr std::size_t kMaxClientQueueLines = 4096;
+    constexpr int kClientWriteTimeoutMs = 30000;
+    constexpr std::size_t kMaxRpcLineBytes = 4u * 1024u * 1024u;
+    constexpr std::size_t kMaxQueuedPrompts = 32;
+    constexpr std::size_t kMaxPromptBytes = 1024u * 1024u;
     struct RpcClientConn {
         int read_fd = -1;
         int write_fd = -1;
         int id = 0;
         std::string label;
         std::atomic<bool> alive{true};
+        std::mutex write_mutex;
+        std::condition_variable write_cv;
+        std::deque<std::string> write_queue;
+        std::size_t queued_bytes = 0;
+        bool writer_closing = false;
+        std::atomic<bool> close_reported{false};
+        std::atomic<bool> damaged{false};
+        std::atomic<std::uint64_t> dropped{0};
+        int wake_read_fd = -1;
+        int wake_write_fd = -1;
+        std::thread reader_thread;
+        std::thread writer_thread;
     };
     struct RpcClientEvent {
         std::shared_ptr<RpcClientConn> client;
         std::string line;
         bool closed = false;
         bool wake = false;
+        bool damaged = false;
+        // A job to run on the main loop thread (used by background threads
+        // such as host.select / session.export to post their completion).
+        std::function<void()> task;
     };
     struct RpcServerHub {
         std::mutex mutex;
         std::condition_variable cv;
         std::deque<RpcClientEvent> events;
         std::vector<std::shared_ptr<RpcClientConn>> clients;
+        std::vector<int> free_ids;
         int next_id = 1;
     };
     auto hub = std::make_shared<RpcServerHub>();
@@ -19135,61 +19228,109 @@ int run_rpc_mode(jing::AgentSettings settings,
     primary_client->write_fd = STDOUT_FILENO;
     primary_client->id = 1;
     primary_client->label = "A";
+    {
+        int wake[2] = {-1, -1};
+        if (::pipe2(wake, O_CLOEXEC | O_NONBLOCK) == 0) {
+            primary_client->wake_read_fd = wake[0];
+            primary_client->wake_write_fd = wake[1];
+        }
+    }
     hub->clients.push_back(primary_client);
     hub->next_id = 2;
     std::shared_ptr<RpcClientConn> current_client = primary_client;
-    std::mutex output_mutex;
-    auto write_all_fd = [](int fd, const std::string &text) -> bool {
-        std::size_t offset = 0;
-        while (offset < text.size()) {
-            const ssize_t n = ::write(fd, text.data() + offset,
-                                      text.size() - offset);
-            if (n > 0) {
-                offset += static_cast<std::size_t>(n);
-                continue;
-            }
-            if (n < 0 && errno == EINTR) {
-                continue;
-            }
-            return false;
-        }
-        return true;
-    };
     auto encode_line = [](const nlohmann::json &value) {
         return value.dump(-1, ' ', false,
                           nlohmann::json::error_handler_t::replace) +
                "\n";
+    };
+    auto is_droppable_payload = [](const nlohmann::json &value) {
+        if (value.value("type", std::string()) != "event") {
+            return false;
+        }
+        const std::string name = value.value("event", std::string());
+        return name == "assistant_delta" || name == "reasoning_delta" ||
+               name == "tool_call_delta";
+    };
+    auto report_client_closed =
+        [hub](const std::shared_ptr<RpcClientConn> &conn, bool damaged) {
+            if (!conn) {
+                return;
+            }
+            if (damaged) {
+                conn->damaged.store(true);
+            }
+            if (conn->close_reported.exchange(true)) {
+                return;
+            }
+            conn->alive.store(false);
+            {
+                std::lock_guard lock(hub->mutex);
+                RpcClientEvent closed;
+                closed.client = conn;
+                closed.closed = true;
+                closed.damaged = damaged;
+                hub->events.push_back(std::move(closed));
+            }
+            hub->cv.notify_all();
+        };
+    auto enqueue_line = [report_client_closed](
+                            const std::shared_ptr<RpcClientConn> &conn,
+                            std::string line, bool droppable) {
+        if (!conn || !conn->alive.load()) {
+            return;
+        }
+        bool overflow = false;
+        {
+            std::lock_guard lock(conn->write_mutex);
+            if (conn->writer_closing) {
+                return;
+            }
+            if (conn->queued_bytes + line.size() > kMaxClientQueueBytes ||
+                conn->write_queue.size() >= kMaxClientQueueLines) {
+                if (droppable) {
+                    conn->dropped.fetch_add(1);
+                    return;
+                }
+                overflow = true;
+            } else {
+                conn->queued_bytes += line.size();
+                conn->write_queue.push_back(std::move(line));
+            }
+        }
+        if (overflow) {
+            // 关键消息（response/state/approval/非 delta 事件）也放不下：
+            // 这个客户端已经落后到无法追回，判死并走正常清理流程。
+            report_client_closed(conn, true);
+            return;
+        }
+        conn->write_cv.notify_one();
     };
     auto emit_to = [&](const std::shared_ptr<RpcClientConn> &client,
                        const nlohmann::json &value) {
         if (!client) {
             return;
         }
-        const std::string line = encode_line(value);
-        std::lock_guard lock(output_mutex);
-        if (!client->alive.load() || client->write_fd < 0) {
-            return;
-        }
-        (void)write_all_fd(client->write_fd, line);
+        enqueue_line(client, encode_line(value),
+                     is_droppable_payload(value));
     };
     auto emit = [&](const nlohmann::json &value) {
         const std::string line = encode_line(value);
+        const bool droppable = is_droppable_payload(value);
         std::vector<std::shared_ptr<RpcClientConn>> snapshot;
         {
             std::lock_guard lock(hub->mutex);
             snapshot = hub->clients;
         }
-        std::lock_guard lock(output_mutex);
         for (const auto &client : snapshot) {
-            if (client && client->alive.load() &&
-                client->write_fd >= 0) {
-                (void)write_all_fd(client->write_fd, line);
+            if (client) {
+                enqueue_line(client, line, droppable);
             }
         }
     };
-    auto response = [&](const nlohmann::json &id, bool ok,
-                        nlohmann::json data = nlohmann::json::object(),
-                        std::string error = {}) {
+    auto respond_to = [&](const std::shared_ptr<RpcClientConn> &client,
+                          const nlohmann::json &id, bool ok,
+                          nlohmann::json data = nlohmann::json::object(),
+                          std::string error = {}) {
         nlohmann::json value = {
             {"type", "response"},
             {"id", id},
@@ -19200,11 +19341,17 @@ int run_rpc_mode(jing::AgentSettings settings,
         } else {
             value["error"] = std::move(error);
         }
-        if (current_client) {
-            emit_to(current_client, value);
+        if (client) {
+            emit_to(client, value);
         } else {
             emit(value);
         }
+    };
+    auto response = [&](const nlohmann::json &id, bool ok,
+                        nlohmann::json data = nlohmann::json::object(),
+                        std::string error = {}) {
+        respond_to(current_client, id, ok, std::move(data),
+                   std::move(error));
     };
     auto backup_jobs = std::make_unique<jing::AsyncBackupJobs>(
         store, [&settings, &store]() -> jing::BackupAgentConfig {
@@ -19385,8 +19532,19 @@ int run_rpc_mode(jing::AgentSettings settings,
 
     std::atomic<bool> running{false};
     std::atomic<bool> shutting_down{false};
-    // 会话锁：正在运行回合的客户端标签（"A"/"B"…）；空闲时为空
+    // 会话锁：正在运行回合的客户端标签（"A"/"B"…）；空闲时为空。
+    // 回合 worker 线程（审批请求路由）和主循环（锁检查/转交）都会碰它，
+    // 用 mutex 保护；owner_mutex 只包着这一小段字符串读写。
+    std::mutex owner_mutex;
     std::string turn_owner_label;
+    auto owner_snapshot = [&]() -> std::string {
+        std::lock_guard lock(owner_mutex);
+        return turn_owner_label;
+    };
+    auto set_owner = [&](std::string label) {
+        std::lock_guard lock(owner_mutex);
+        turn_owner_label = std::move(label);
+    };
     SshTunnel host_tunnel;
     std::thread worker;
     std::mutex approval_mutex;
@@ -19438,9 +19596,10 @@ int run_rpc_mode(jing::AgentSettings settings,
         {
             std::shared_ptr<RpcClientConn> owner;
             {
+                const std::string owner_label = owner_snapshot();
                 std::lock_guard lock(hub->mutex);
                 for (const auto &client : hub->clients) {
-                    if (client && client->label == turn_owner_label) {
+                    if (client && client->label == owner_label) {
                         owner = client;
                         break;
                     }
@@ -19703,7 +19862,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             payload = {
                 {"type", "state"},
                 {"busy", running.load()},
-                {"lock_owner", running.load() ? turn_owner_label
+                {"lock_owner", running.load() ? owner_snapshot()
                                               : std::string()},
                 {"queued", queued_prompts.size()},
                 {"session_id", store.current_id()},
@@ -19751,51 +19910,174 @@ int run_rpc_mode(jing::AgentSettings settings,
             hub->cv.notify_all();
         });
     };
-    auto spawn_client_reader = [hub](std::shared_ptr<RpcClientConn> conn) {
-        std::thread([hub, conn]() {
-            std::string buffer;
-            char chunk[8192];
-            for (;;) {
-                const ssize_t n =
-                    ::read(conn->read_fd, chunk, sizeof(chunk));
-                if (n > 0) {
-                    buffer.append(chunk, static_cast<std::size_t>(n));
-                    std::size_t position = 0;
-                    while ((position = buffer.find('\n')) !=
-                           std::string::npos) {
-                        std::string line =
-                            buffer.substr(0, position);
-                        buffer.erase(0, position + 1);
-                        if (!line.empty() && line.back() == '\r') {
-                            line.pop_back();
+    auto spawn_client_reader = [hub, report_client_closed](
+                                   std::shared_ptr<RpcClientConn> conn) {
+        conn->reader_thread =
+            std::thread([hub, conn, report_client_closed]() {
+                std::string buffer;
+                char chunk[8192];
+                bool overflow = false;
+                for (;;) {
+                    // The fd may be non-blocking (shared with the writer):
+                    // wait for readability first and tolerate EAGAIN instead
+                    // of mistaking it for a closed connection. The wake pipe
+                    // lets retire_client stop a reader blocked on stdin/a
+                    // pipe (close()/shutdown() cannot interrupt poll()).
+                    pollfd pfds[2] = {{conn->read_fd, POLLIN, 0},
+                                      {conn->wake_read_fd, POLLIN, 0}};
+                    const int ready = ::poll(pfds, 2, -1);
+                    if (ready < 0) {
+                        if (errno == EINTR) {
+                            continue;
                         }
-                        {
-                            std::lock_guard lock(hub->mutex);
-                            hub->events.push_back(RpcClientEvent{
-                                conn, std::move(line), false, false});
-                        }
-                        hub->cv.notify_all();
+                        break;
                     }
-                    continue;
+                    if (pfds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
+                        break;
+                    }
+                    if (pfds[0].revents & (POLLERR | POLLNVAL)) {
+                        break;
+                    }
+                    if (!(pfds[0].revents & (POLLIN | POLLHUP))) {
+                        continue;
+                    }
+                    const ssize_t n =
+                        ::read(conn->read_fd, chunk, sizeof(chunk));
+                    if (n > 0) {
+                        buffer.append(chunk, static_cast<std::size_t>(n));
+                        std::size_t position = 0;
+                        while ((position = buffer.find('\n')) !=
+                               std::string::npos) {
+                            if (position > kMaxRpcLineBytes) {
+                                overflow = true;
+                                break;
+                            }
+                            std::string line =
+                                buffer.substr(0, position);
+                            buffer.erase(0, position + 1);
+                            if (!line.empty() && line.back() == '\r') {
+                                line.pop_back();
+                            }
+                            {
+                                std::lock_guard lock(hub->mutex);
+                                hub->events.push_back(RpcClientEvent{
+                                    conn, std::move(line), false, false,
+                                    false});
+                            }
+                            hub->cv.notify_all();
+                        }
+                        if (overflow) {
+                            break;
+                        }
+                        if (buffer.size() > kMaxRpcLineBytes) {
+                            // 一行没有换行就超限：直接断开该客户端，避免
+                            // 无界缓冲撑爆 server。
+                            overflow = true;
+                            break;
+                        }
+                        continue;
+                    }
+                    if (n < 0 && (errno == EINTR || errno == EAGAIN ||
+                                  errno == EWOULDBLOCK)) {
+                        continue;
+                    }
+                    break;
                 }
-                if (n < 0 && errno == EINTR) {
-                    continue;
+                if (!overflow && !buffer.empty()) {
+                    {
+                        std::lock_guard lock(hub->mutex);
+                        hub->events.push_back(RpcClientEvent{
+                            conn, std::move(buffer), false, false,
+                            false});
+                    }
+                    hub->cv.notify_all();
                 }
-                break;
-            }
-            if (!buffer.empty()) {
-                std::lock_guard lock(hub->mutex);
-                hub->events.push_back(RpcClientEvent{
-                    conn, std::move(buffer), false, false});
-                hub->cv.notify_all();
-            }
-            {
-                std::lock_guard lock(hub->mutex);
-                hub->events.push_back(RpcClientEvent{
-                    conn, std::string(), true, false});
-            }
-            hub->cv.notify_all();
-        }).detach();
+                report_client_closed(conn, overflow);
+            });
+    };
+    auto spawn_client_writer = [report_client_closed](
+                                   std::shared_ptr<RpcClientConn> conn) {
+        conn->writer_thread =
+            std::thread([report_client_closed, conn]() {
+                const int fd = conn->write_fd;
+                if (fd >= 0) {
+                    const int flags = ::fcntl(fd, F_GETFL, 0);
+                    if (flags >= 0) {
+                        // Non-blocking so a full socket buffer turns into
+                        // EAGAIN (poll + timeout) instead of a blocking
+                        // write that could never be interrupted.
+                        (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+                    }
+                }
+                const auto write_line = [](int target,
+                                           const std::string &text) -> bool {
+                    std::size_t offset = 0;
+                    while (offset < text.size()) {
+                        pollfd pfd{};
+                        pfd.fd = target;
+                        pfd.events = POLLOUT;
+                        const int ready =
+                            ::poll(&pfd, 1, kClientWriteTimeoutMs);
+                        if (ready == 0) {
+                            return false;
+                        }
+                        if (ready < 0) {
+                            if (errno == EINTR) {
+                                continue;
+                            }
+                            return false;
+                        }
+                        if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                            return false;
+                        }
+                        const ssize_t n =
+                            ::write(target, text.data() + offset,
+                                    text.size() - offset);
+                        if (n > 0) {
+                            offset += static_cast<std::size_t>(n);
+                            continue;
+                        }
+                        if (n < 0 && (errno == EINTR || errno == EAGAIN ||
+                                      errno == EWOULDBLOCK)) {
+                            continue;
+                        }
+                        return false;
+                    }
+                    return true;
+                };
+                bool failed = false;
+                for (;;) {
+                    std::string line;
+                    {
+                        std::unique_lock lock(conn->write_mutex);
+                        conn->write_cv.wait(lock, [&] {
+                            return conn->writer_closing ||
+                                   !conn->write_queue.empty();
+                        });
+                        if (conn->write_queue.empty() &&
+                            conn->writer_closing) {
+                            break;
+                        }
+                        line = std::move(conn->write_queue.front());
+                        conn->write_queue.pop_front();
+                        conn->queued_bytes -= line.size();
+                    }
+                    if (line.empty()) {
+                        continue;
+                    }
+                    if (!write_line(conn->write_fd, line)) {
+                        failed = true;
+                        break;
+                    }
+                }
+                if (failed) {
+                    const int failed_fd = conn->write_fd;
+                    if (failed_fd > STDERR_FILENO) {
+                        (void)::shutdown(failed_fd, SHUT_RDWR);
+                    }
+                    report_client_closed(conn, true);
+                }
+            });
     };
 
     int listen_fd = -1;
@@ -19826,9 +20108,11 @@ int run_rpc_mode(jing::AgentSettings settings,
             listen_path.clear();
         }
     }
+    std::thread accept_thread;
     if (listen_fd >= 0) {
-        std::thread([hub, listen_fd, label_for_client,
-                     spawn_client_reader]() {
+        accept_thread = std::thread([hub, listen_fd, label_for_client,
+                                     spawn_client_reader,
+                                     spawn_client_writer]() {
             for (;;) {
                 const int fd =
                     ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
@@ -19850,12 +20134,31 @@ int run_rpc_mode(jing::AgentSettings settings,
                 conn->read_fd = fd;
                 conn->write_fd = fd;
                 {
+                    int wake[2] = {-1, -1};
+                    if (::pipe2(wake, O_CLOEXEC | O_NONBLOCK) == 0) {
+                        conn->wake_read_fd = wake[0];
+                        conn->wake_write_fd = wake[1];
+                    }
+                }
+                {
                     std::lock_guard lock(hub->mutex);
-                    conn->id = hub->next_id++;
-                    conn->label = label_for_client(conn->id);
+                    // 复用已离开客户端的编号，避免重连次数多了标签一路
+                    // 涨到 C27；没有空闲编号时才取下一个。
+                    int new_id = 0;
+                    if (!hub->free_ids.empty()) {
+                        const auto smallest = std::min_element(
+                            hub->free_ids.begin(), hub->free_ids.end());
+                        new_id = *smallest;
+                        hub->free_ids.erase(smallest);
+                    } else {
+                        new_id = hub->next_id++;
+                    }
+                    conn->id = new_id;
+                    conn->label = label_for_client(new_id);
                     hub->clients.push_back(conn);
                 }
                 spawn_client_reader(conn);
+                spawn_client_writer(conn);
                 {
                     std::lock_guard lock(hub->mutex);
                     RpcClientEvent wake;
@@ -19864,9 +20167,10 @@ int run_rpc_mode(jing::AgentSettings settings,
                 }
                 hub->cv.notify_all();
             }
-        }).detach();
+        });
     }
     spawn_client_reader(primary_client);
+    spawn_client_writer(primary_client);
     {
         std::lock_guard lock(hub->mutex);
         RpcClientEvent wake;
@@ -19875,6 +20179,141 @@ int run_rpc_mode(jing::AgentSettings settings,
     }
     hub->cv.notify_all();
 
+    auto any_client_left = [&]() {
+        std::lock_guard lock(hub->mutex);
+        return !hub->clients.empty();
+    };
+    auto drop_queue_for_dead_clients = [&]() {
+        queued_prompts.erase(
+            std::remove_if(queued_prompts.begin(), queued_prompts.end(),
+                           [&](const QueuedPrompt &queued) {
+                               return !queued.client ||
+                                      !queued.client->alive.load();
+                           }),
+            queued_prompts.end());
+    };
+    // 终结一个客户端：移出列表、回收编号、叫醒并 join 它的 reader/writer
+    // 线程、关闭 fd（primary 的 stdin/stdout 不关）。drain_writes=true 时
+    // 先让 writer 把队列里已有的内容（如 shutdown 的响应）写完。
+    auto retire_client = [&](const std::shared_ptr<RpcClientConn> &conn,
+                             bool drain_writes) {
+        if (!conn) {
+            return;
+        }
+        conn->alive.store(false);
+        conn->close_reported.store(true);
+        {
+            std::lock_guard lock(hub->mutex);
+            auto &list = hub->clients;
+            list.erase(std::remove(list.begin(), list.end(), conn),
+                       list.end());
+            if (conn->id > 0 &&
+                std::find(hub->free_ids.begin(), hub->free_ids.end(),
+                          conn->id) == hub->free_ids.end()) {
+                hub->free_ids.push_back(conn->id);
+            }
+        }
+        if (conn->wake_write_fd >= 0) {
+            const char byte = 'w';
+            (void)::write(conn->wake_write_fd, &byte, 1);
+        }
+        if (!drain_writes && conn != primary_client &&
+            conn->write_fd > STDERR_FILENO) {
+            // 叫醒可能阻塞在 poll 里的 writer；对端已经没了，队列丢弃。
+            (void)::shutdown(conn->write_fd, SHUT_RDWR);
+        }
+        {
+            std::lock_guard lock(conn->write_mutex);
+            if (!drain_writes) {
+                conn->write_queue.clear();
+                conn->queued_bytes = 0;
+            }
+            conn->writer_closing = true;
+        }
+        conn->write_cv.notify_all();
+        if (conn->reader_thread.joinable() &&
+            conn->reader_thread.get_id() != std::this_thread::get_id()) {
+            conn->reader_thread.join();
+        }
+        if (conn->writer_thread.joinable() &&
+            conn->writer_thread.get_id() != std::this_thread::get_id()) {
+            conn->writer_thread.join();
+        }
+        if (conn->wake_read_fd >= 0) {
+            (void)::close(conn->wake_read_fd);
+            conn->wake_read_fd = -1;
+        }
+        if (conn->wake_write_fd >= 0) {
+            (void)::close(conn->wake_write_fd);
+            conn->wake_write_fd = -1;
+        }
+        if (conn != primary_client) {
+            if (conn->write_fd > STDERR_FILENO) {
+                (void)::close(conn->write_fd);
+            }
+            conn->write_fd = -1;
+            conn->read_fd = -1;
+        }
+    };
+    // 持锁客户端断开/退出后把会话锁转交给下一个活跃客户端（先到先得），
+    // 并把挂着的审批请求重发给它；否则回合可能卡在没人能停的状态。
+    auto hand_off_lock = [&](const std::string &left_label) {
+        std::shared_ptr<RpcClientConn> successor;
+        {
+            std::lock_guard lock(hub->mutex);
+            for (const auto &client : hub->clients) {
+                if (client && client->alive.load()) {
+                    successor = client;
+                    break;
+                }
+            }
+        }
+        if (!successor) {
+            return;
+        }
+        set_owner(successor->label);
+        emit_to(successor,
+                {{"type", "event"},
+                 {"event", "error"},
+                 {"title", "景"},
+                 {"text", "客户端 " + left_label +
+                              " 已断开，会话锁已转交给你"
+                              "（可发 abort 停止当前回合）"}});
+        bool pending = false;
+        std::string pending_command;
+        {
+            std::lock_guard lock(approval_mutex);
+            pending = approval_pending;
+            pending_command = approval_command;
+        }
+        if (pending) {
+            emit_to(successor,
+                    {{"type", "approval_request"},
+                     {"command", pending_command}});
+        }
+    };
+
+    // 后台线程（host.select 的 ssh 隧道/环境探测、session.export 的导出
+    // 写盘）不阻塞主循环；完成后把收尾工作 post 回主循环线程执行。
+    std::mutex background_mutex;
+    std::vector<std::thread> background_threads;
+    auto spawn_background = [&](std::function<void()> work) {
+        std::lock_guard lock(background_mutex);
+        background_threads.emplace_back([work = std::move(work)]() mutable {
+            work();
+        });
+    };
+    auto post_to_main_loop = [&](std::function<void()> task) {
+        {
+            std::lock_guard lock(hub->mutex);
+            RpcClientEvent item;
+            item.task = std::move(task);
+            hub->events.push_back(std::move(item));
+        }
+        hub->cv.notify_all();
+    };
+    bool host_select_in_progress = false;
+
     for (;;) {
         RpcClientEvent item;
         {
@@ -19882,6 +20321,10 @@ int run_rpc_mode(jing::AgentSettings settings,
             hub->cv.wait(lock, [&] { return !hub->events.empty(); });
             item = std::move(hub->events.front());
             hub->events.pop_front();
+        }
+        if (item.task) {
+            item.task();
+            continue;
         }
         if (item.wake) {
             // 回合结束：把被锁定时排队的其它客户端 prompt 依次放行
@@ -19915,7 +20358,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                 if (account) {
                     agent->set_account_token(account->token());
                 }
-                turn_owner_label = next.label;
+                set_owner(next.label);
                 running.store(true);
                 emit({{"type", "event"},
                       {"event", "queued_message"},
@@ -19929,47 +20372,17 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (item.closed) {
-            bool any_left = false;
-            {
-                std::lock_guard lock(hub->mutex);
-                if (item.client) {
-                    item.client->alive.store(false);
-                }
-                auto &list = hub->clients;
-                list.erase(std::remove(list.begin(), list.end(),
-                                       item.client),
-                           list.end());
-                any_left = !list.empty();
-            }
-            if (item.client && item.client != primary_client) {
-                // 关闭写端必须和 emit 的写入互斥：避免写线程往已关闭
-                // （甚至被复用）的 fd 上写。
-                std::lock_guard lock(output_mutex);
-                if (item.client->write_fd > STDERR_FILENO) {
-                    (void)::close(item.client->write_fd);
-                }
-                item.client->write_fd = -1;
-            }
-            queued_prompts.erase(
-                std::remove_if(queued_prompts.begin(),
-                               queued_prompts.end(),
-                               [&](const QueuedPrompt &queued) {
-                                   return !queued.client ||
-                                          !queued.client->alive.load();
-                               }),
-                queued_prompts.end());
-            if (item.client && item.client->label == turn_owner_label) {
-                // 持锁客户端断开时不要让正在等待的审批永远悬着：
-                // 按拒绝处理，让回合自己收尾。
-                std::lock_guard lock(approval_mutex);
-                if (approval_pending) {
-                    approval_decided = true;
-                    approval_granted = false;
-                }
-                approval_cv.notify_all();
-            }
-            if (!any_left) {
+            const std::string left_label =
+                item.client ? item.client->label : std::string();
+            const bool was_owner = item.client && !left_label.empty() &&
+                                   left_label == owner_snapshot();
+            retire_client(item.client, /*drain_writes=*/false);
+            drop_queue_for_dead_clients();
+            if (!any_client_left()) {
                 break;
+            }
+            if (was_owner && running.load()) {
+                hand_off_lock(left_label);
             }
             broadcast_state();
             continue;
@@ -20000,15 +20413,15 @@ int run_rpc_mode(jing::AgentSettings settings,
         const std::string type = command.value("type", "");
         const std::string requester_label =
             current_client ? current_client->label : std::string();
-        if (running.load() && !turn_owner_label.empty() &&
-            requester_label != turn_owner_label && type != "prompt" &&
+        const std::string owner_now = owner_snapshot();
+        if (running.load() && !owner_now.empty() &&
+            requester_label != owner_now && type != "prompt" &&
             type != "shutdown" && type != "get_state" &&
             type != "session.list" && type != "session.entries" &&
             type != "host.list") {
             // 会话被客户端 A 锁定：其它客户端的写操作一律拒绝
             const std::string message =
-                "客户端 " + turn_owner_label +
-                " 正在工作中（会话已锁定）";
+                "客户端 " + owner_now + " 正在工作中（会话已锁定）";
             response(id, false, nlohmann::json::object(), message);
             emit_to(current_client,
                     {{"type", "event"}, {"event", "error"},
@@ -20029,17 +20442,34 @@ int run_rpc_mode(jing::AgentSettings settings,
                          "prompt 不能为空");
                 continue;
             }
+            if (text.size() > kMaxPromptBytes) {
+                response(id, false, nlohmann::json::object(),
+                         "prompt 文本过长（最多 1 MiB）");
+                continue;
+            }
             if (running.load() || !queued_prompts.empty()) {
                 if (!running.load() ||
-                    (!turn_owner_label.empty() &&
-                     requester_label != turn_owner_label)) {
+                    (!owner_now.empty() &&
+                     requester_label != owner_now)) {
+                    if (queued_prompts.size() >= kMaxQueuedPrompts) {
+                        const std::string message =
+                            "排队已满（最多 " +
+                            std::to_string(kMaxQueuedPrompts) +
+                            " 条），等当前回合和排队结束后再试";
+                        response(id, false, nlohmann::json::object(),
+                                 message);
+                        emit_to(current_client,
+                                {{"type", "event"}, {"event", "error"},
+                                 {"title", "景"}, {"text", message}});
+                        continue;
+                    }
                     // 会话被 A 锁定：B 的 prompt 不并发执行，排队等 A 的回合结束
                     queued_prompts.push_back(
                         QueuedPrompt{current_client, requester_label,
                                      text});
                     const std::string owner =
-                        turn_owner_label.empty() ? std::string("其他客户端")
-                                                 : "客户端 " + turn_owner_label;
+                        owner_now.empty() ? std::string("其他客户端")
+                                          : "客户端 " + owner_now;
                     const std::string message =
                         owner + " 正在工作中（会话已锁定），已排队（第 " +
                         std::to_string(queued_prompts.size()) + " 位）";
@@ -20081,9 +20511,15 @@ int run_rpc_mode(jing::AgentSettings settings,
             if (account) {
                 agent->set_account_token(account->token());
             }
-            turn_owner_label = requester_label;
+            set_owner(requester_label);
             running.store(true);
             response(id, true, {{"accepted", true}});
+            // 让所有客户端看到这条用户消息（发起方窗口靠 inflight 去重，
+            // 其它窗口把它显示成“你”的条目）。
+            emit({{"type", "event"},
+                  {"event", "queued_message"},
+                  {"title", "景"},
+                  {"text", text}});
             broadcast_state();
             broadcast_sessions();
             spawn_turn_worker(text);
@@ -20134,8 +20570,9 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"title", store.current_title()},
                       {"busy", running.load()},
                       {"client", requester_label},
-                      {"lock_owner", running.load() ? turn_owner_label
-                                                   : std::string()},
+                      {"lock_owner", running.load()
+                                         ? owner_snapshot()
+                                         : std::string()},
                       {"queued", queued_prompts.size()},
                       {"model", settings.model},
                       {"reasoning_effort", settings.reasoning_effort},
@@ -20296,6 +20733,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                          "当前回合仍在运行，不能切换主机");
                 continue;
             }
+            if (host_select_in_progress) {
+                response(id, false, nlohmann::json::object(),
+                         "主机切换正在进行中");
+                continue;
+            }
             if (worker.joinable()) {
                 worker.join();
             }
@@ -20303,114 +20745,148 @@ int run_rpc_mode(jing::AgentSettings settings,
             if (wanted == "local") {
                 wanted.clear();
             }
-            RemoteHostConfig target;
-            if (!wanted.empty()) {
-                if (store.app_setting("remote_connections_enabled")
-                        .value_or("") != "1") {
-                    response(id, false, nlohmann::json::object(),
-                             "允许远程连接已关闭（设置 → 主机 → 允许远程连接）");
-                    continue;
-                }
-                const auto hosts = parse_remote_hosts(
-                    store.app_setting("remote_hosts").value_or(""));
-                const auto found = std::find_if(
-                    hosts.begin(), hosts.end(),
-                    [&](const RemoteHostConfig &host) {
-                        return host.name == wanted;
+            // ssh 隧道 + environment/hello 探测可能耗时数秒：放到后台线程，
+            // 主循环在此期间照常处理其它客户端的命令；完成后 post 回来
+            // 重建 Agent 并回复。
+            host_select_in_progress = true;
+            const auto host_client = current_client;
+            const nlohmann::json host_reply_id = id;
+            spawn_background([&, host_client, host_reply_id, wanted]() {
+                auto fail_reply = [&](std::string message) {
+                    post_to_main_loop([&, host_client, host_reply_id,
+                                       message = std::move(message)]() {
+                        host_select_in_progress = false;
+                        respond_to(host_client, host_reply_id, false,
+                                   nlohmann::json::object(), message);
                     });
-                if (found == hosts.end()) {
-                    response(id, false, nlohmann::json::object(),
-                             "未知 host: " + wanted);
-                    continue;
-                }
-                target = *found;
-                const std::string tunnel_error =
-                    host_tunnel.ensure(target);
-                if (!tunnel_error.empty()) {
-                    response(id, false, nlohmann::json::object(),
-                             tunnel_error);
-                    continue;
-                }
-            }
-            jing::ExecHostInfo host_info;
-            std::string host_environment;
-            if (!wanted.empty()) {
-                auto connected =
-                    libliui::native::ServiceClient::connect(target.socket);
-                if (!connected) {
-                    response(id, false, nlohmann::json::object(),
-                             "连接 " + target.name + " 失败：" +
-                                 std::string(connected.error().message));
-                    continue;
-                }
-                (void)connected->set_timeout_ms(15000);
-                auto remote_environment = connected->environment();
-                if (!remote_environment) {
-                    response(id, false, nlohmann::json::object(),
-                             "host environment 失败：" +
-                                 std::string(remote_environment.error()
-                                                 .message));
-                    continue;
-                }
-                host_environment = std::move(*remote_environment);
-                nlohmann::json hello{{"op", "hello"},
-                                     {"protocol", "libliui-unix/0.1"}};
-                auto hello_reply = connected->request_json(hello.dump());
-                host_info.kind = "remote";
-                if (hello_reply) {
-                    try {
-                        const nlohmann::json parsed =
-                            nlohmann::json::parse(*hello_reply);
-                        host_info.id =
-                            parsed.value("host_id", std::string());
-                        host_info.hostname =
-                            parsed.value("hostname", std::string());
-                        host_info.boot_id =
-                            parsed.value("boot_id", std::string());
-                    } catch (...) {
+                };
+                RemoteHostConfig target;
+                if (!wanted.empty()) {
+                    bool remote_enabled = false;
+                    std::vector<RemoteHostConfig> hosts;
+                    {
+                        std::lock_guard lock(store_mutex);
+                        remote_enabled =
+                            store.app_setting("remote_connections_enabled")
+                                .value_or("") == "1";
+                        hosts = parse_remote_hosts(
+                            store.app_setting("remote_hosts")
+                                .value_or(""));
+                    }
+                    if (!remote_enabled) {
+                        fail_reply(
+                            "允许远程连接已关闭（设置 → 主机 → 允许远程连接）");
+                        return;
+                    }
+                    const auto found = std::find_if(
+                        hosts.begin(), hosts.end(),
+                        [&](const RemoteHostConfig &host) {
+                            return host.name == wanted;
+                        });
+                    if (found == hosts.end()) {
+                        fail_reply("未知 host: " + wanted);
+                        return;
+                    }
+                    target = *found;
+                    const std::string tunnel_error =
+                        host_tunnel.ensure(target);
+                    if (!tunnel_error.empty()) {
+                        fail_reply(tunnel_error);
+                        return;
                     }
                 }
-            } else {
-                host_environment = environment_text();
-                host_info.kind = "local";
-                host_info.id = jing::local_machine_id();
-                host_info.hostname = jing::local_hostname();
-                host_info.boot_id = jing::local_boot_id();
-            }
-            settings.exec_host = host_info;
-            settings.system_prompt =
-                build_system_prompt(host_environment);
-            if (!wanted.empty()) {
-                settings.file_workspace_root =
-                    std::filesystem::path(
-                        environment_cwd(host_environment));
-                settings.file_provider =
-                    std::make_shared<jing::RemoteFileProvider>(
-                        target.socket);
-                current_shell =
-                    make_remote_shell_runner(target.socket);
-            } else {
-                settings.file_workspace_root.reset();
-                settings.file_provider = nullptr;
-                current_shell = jing::ShellRunner{};
-            }
-            append_workspace_guidance(settings, store);
-            // Rebuild the Agent so the new provider/runner/prompt apply;
-            // the conversation history and model settings carry over.
-            {
-                std::lock_guard lock(store_mutex);
-                const nlohmann::json history = store.agent_history();
-                agent = std::make_unique<jing::Agent>(
-                    settings, model, approval, event, current_shell);
-                (void)agent->set_history(history);
-                agent->set_last_prompt_tokens(store.prompt_tokens_setting());
-            }
-            active_host = wanted;
-            response(id, true,
-                     {{"current", active_host},
-                      {"exec_host_kind", host_info.kind},
-                      {"exec_hostname", host_info.hostname}});
-            broadcast_state();
+                jing::ExecHostInfo host_info;
+                std::string host_environment;
+                if (!wanted.empty()) {
+                    auto connected =
+                        libliui::native::ServiceClient::connect(
+                            target.socket);
+                    if (!connected) {
+                        fail_reply(
+                            "连接 " + target.name + " 失败：" +
+                            std::string(connected.error().message));
+                        return;
+                    }
+                    (void)connected->set_timeout_ms(15000);
+                    auto remote_environment = connected->environment();
+                    if (!remote_environment) {
+                        fail_reply(
+                            "host environment 失败：" +
+                            std::string(remote_environment.error()
+                                            .message));
+                        return;
+                    }
+                    host_environment = std::move(*remote_environment);
+                    nlohmann::json hello{{"op", "hello"},
+                                         {"protocol", "libliui-unix/0.1"}};
+                    auto hello_reply =
+                        connected->request_json(hello.dump());
+                    host_info.kind = "remote";
+                    if (hello_reply) {
+                        try {
+                            const nlohmann::json parsed =
+                                nlohmann::json::parse(*hello_reply);
+                            host_info.id =
+                                parsed.value("host_id", std::string());
+                            host_info.hostname =
+                                parsed.value("hostname", std::string());
+                            host_info.boot_id =
+                                parsed.value("boot_id", std::string());
+                        } catch (...) {
+                        }
+                    }
+                } else {
+                    host_environment = environment_text();
+                    host_info.kind = "local";
+                    host_info.id = jing::local_machine_id();
+                    host_info.hostname = jing::local_hostname();
+                    host_info.boot_id = jing::local_boot_id();
+                }
+                post_to_main_loop([&, host_client, host_reply_id, wanted,
+                                   target, host_info,
+                                   host_environment = std::move(
+                                       host_environment)]() {
+                    host_select_in_progress = false;
+                    settings.exec_host = host_info;
+                    settings.system_prompt =
+                        build_system_prompt(host_environment);
+                    if (!wanted.empty()) {
+                        settings.file_workspace_root =
+                            std::filesystem::path(
+                                environment_cwd(host_environment));
+                        settings.file_provider =
+                            std::make_shared<jing::RemoteFileProvider>(
+                                target.socket);
+                        current_shell =
+                            make_remote_shell_runner(target.socket);
+                    } else {
+                        settings.file_workspace_root.reset();
+                        settings.file_provider = nullptr;
+                        current_shell = jing::ShellRunner{};
+                    }
+                    append_workspace_guidance(settings, store);
+                    // Rebuild the Agent so the new provider/runner/prompt
+                    // apply; the conversation history and model settings
+                    // carry over.
+                    {
+                        std::lock_guard lock(store_mutex);
+                        const nlohmann::json history =
+                            store.agent_history();
+                        agent = std::make_unique<jing::Agent>(
+                            settings, model, approval, event,
+                            current_shell);
+                        (void)agent->set_history(history);
+                        agent->set_last_prompt_tokens(
+                            store.prompt_tokens_setting());
+                    }
+                    active_host = wanted;
+                    respond_to(host_client, host_reply_id, true,
+                               {{"current", active_host},
+                                {"exec_host_kind", host_info.kind},
+                                {"exec_hostname", host_info.hostname}});
+                    broadcast_state();
+                });
+            });
             continue;
         }
         if (type == "session.new" || type == "session.open" ||
@@ -20486,61 +20962,73 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == "session.export") {
-            std::string jsonl_text;
-            std::string html_text;
-            std::string current;
-            {
-                std::lock_guard lock(store_mutex);
-                current = store.current_id();
-                const auto jsonl = store.export_jsonl(current);
-                const auto html = store.export_html(current);
-                if (!jsonl || !html) {
-                    response(id, false, nlohmann::json::object(),
-                             jsonl ? html.error() : jsonl.error());
-                    continue;
+            // 会话导出 + 写盘放到后台线程：大会话导出时其它客户端
+            // 的命令照常响应。
+            const auto export_client = current_client;
+            const nlohmann::json export_reply_id = id;
+            spawn_background([&, export_client, export_reply_id]() {
+                auto finish = [&](bool ok, nlohmann::json data,
+                                  std::string error) {
+                    post_to_main_loop([&, export_client, export_reply_id, ok,
+                                       data = std::move(data),
+                                       error = std::move(error)]() {
+                        respond_to(export_client, export_reply_id, ok,
+                                   std::move(data), std::move(error));
+                    });
+                };
+                std::string jsonl_text;
+                std::string html_text;
+                std::string current;
+                {
+                    std::lock_guard lock(store_mutex);
+                    current = store.current_id();
+                    const auto jsonl = store.export_jsonl(current);
+                    const auto html = store.export_html(current);
+                    if (!jsonl || !html) {
+                        finish(false, nlohmann::json::object(),
+                               jsonl ? html.error() : jsonl.error());
+                        return;
+                    }
+                    jsonl_text = *jsonl;
+                    html_text = *html;
                 }
-                jsonl_text = *jsonl;
-                html_text = *html;
-            }
-            const std::filesystem::path directory =
-                store.root() / "exports";
-            std::error_code error;
-            std::filesystem::create_directories(directory, error);
-            const std::filesystem::path jsonl_path =
-                directory / (current + ".jsonl");
-            const std::filesystem::path html_path =
-                directory / (current + ".html");
-            if (error || !write_export(jsonl_text, jsonl_path) ||
-                !write_export(html_text, html_path)) {
-                response(id, false, nlohmann::json::object(),
-                         "写入导出文件失败");
-                continue;
-            }
-            response(id, true, {{"jsonl", jsonl_path.string()},
-                                {"html", html_path.string()}});
+                const std::filesystem::path directory =
+                    store.root() / "exports";
+                std::error_code error;
+                std::filesystem::create_directories(directory, error);
+                const std::filesystem::path jsonl_path =
+                    directory / (current + ".jsonl");
+                const std::filesystem::path html_path =
+                    directory / (current + ".html");
+                if (error || !write_export(jsonl_text, jsonl_path) ||
+                    !write_export(html_text, html_path)) {
+                    finish(false, nlohmann::json::object(),
+                           "写入导出文件失败");
+                    return;
+                }
+                finish(true, {{"jsonl", jsonl_path.string()},
+                              {"html", html_path.string()}},
+                       {});
+            });
             continue;
         }
         if (type == "shutdown") {
             response(id, true, {{"shutting_down", true}});
-            // 一个客户端说再见：只断开它自己；其他客户端都走了才停 server
-            bool others_left = false;
-            {
-                std::lock_guard lock(hub->mutex);
-                if (current_client) {
-                    current_client->alive.store(false);
+            // 一个客户端说再见：让它自己的响应写完后只断开它自己；
+            // 其他客户端都走了才停 server。
+            const std::shared_ptr<RpcClientConn> leaving = current_client;
+            const std::string left_label =
+                leaving ? leaving->label : std::string();
+            const bool was_owner = leaving && !left_label.empty() &&
+                                   left_label == owner_snapshot();
+            current_client = primary_client;
+            retire_client(leaving, /*drain_writes=*/true);
+            drop_queue_for_dead_clients();
+            if (any_client_left()) {
+                if (was_owner && running.load()) {
+                    hand_off_lock(left_label);
                 }
-                auto &list = hub->clients;
-                list.erase(std::remove(list.begin(), list.end(),
-                                       current_client),
-                           list.end());
-                others_left = !list.empty();
-            }
-            if (current_client &&
-                current_client->write_fd > STDERR_FILENO) {
-                (void)::shutdown(current_client->write_fd, SHUT_RDWR);
-            }
-            if (others_left) {
-                current_client = primary_client;
+                broadcast_state();
                 continue;
             }
             shutting_down.store(true);
@@ -20559,8 +21047,33 @@ int run_rpc_mode(jing::AgentSettings settings,
                  "未知 RPC 命令: " + type);
     }
     shutting_down.store(true);
+    {
+        std::vector<std::thread> pending;
+        {
+            std::lock_guard lock(background_mutex);
+            pending.swap(background_threads);
+        }
+        for (auto &thread : pending) {
+            if (thread.joinable()) {
+                thread.join();
+            }
+        }
+    }
+    {
+        std::vector<std::shared_ptr<RpcClientConn>> leftovers;
+        {
+            std::lock_guard lock(hub->mutex);
+            leftovers = hub->clients;
+        }
+        for (const auto &client : leftovers) {
+            retire_client(client, /*drain_writes=*/false);
+        }
+    }
     if (listen_fd >= 0) {
         (void)::shutdown(listen_fd, SHUT_RDWR);
+        if (accept_thread.joinable()) {
+            accept_thread.join();
+        }
         (void)::close(listen_fd);
         listen_fd = -1;
     }

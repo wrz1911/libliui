@@ -14,13 +14,19 @@ Checks:
     shown in window B;
   - after A's turn finishes, B's queued prompt runs on the server and both
     windows show B's answer and A's answer;
-  - the server state DB holds both user messages and both answers.
+  - the server state DB holds both user messages and both answers, and the
+    client mirrors do not duplicate the user entries whose own window had
+    already appended them (inflight dedupe);
+  - both windows follow a session created from B (streamed `session`);
+  - killing the server makes both windows report the lost link
+    ("远端会话连接已断开").
 """
 
 from __future__ import annotations
 
 import json
 import os
+import signal
 import sqlite3
 import stat
 import subprocess
@@ -258,6 +264,47 @@ def main() -> int:
                 server_db, "SELECT COUNT(*) FROM sessions WHERE archived = 0")
             if sessions[0][0] < 2:
                 raise RuntimeError(f"new session not persisted: {sessions}")
+
+            def mirror_count(window, text: str) -> int:
+                db = os.path.join(window.state, "remote", "box",
+                                  "jing.sqlite3")
+                return query(
+                    db, "SELECT COUNT(*) FROM events WHERE text = '" +
+                    text + "'")[0][0]
+
+            if mirror_count(window_a, "slow-a") != 1:
+                raise RuntimeError(
+                    "A mirror duplicated slow-a: "
+                    f"{mirror_count(window_a, 'slow-a')}")
+            if mirror_count(window_b, "from-b") != 1:
+                raise RuntimeError(
+                    "B mirror duplicated from-b: "
+                    f"{mirror_count(window_b, 'from-b')}")
+            if mirror_count(window_a, "from-b") != 1:
+                raise RuntimeError(
+                    "A mirror did not show B's message: "
+                    f"{mirror_count(window_a, 'from-b')}")
+
+            # 杀死远端 server：两个窗口都应感知 link 断开。
+            try:
+                with open(
+                    f"/proc/{window_a.process.pid}/task/"
+                    f"{window_a.process.pid}/children",
+                    encoding="utf-8",
+                ) as handle:
+                    server_children = [
+                        int(token) for token in handle.read().split()]
+            except OSError:
+                server_children = []
+            if not server_children:
+                raise RuntimeError("server child pid not found")
+            for pid in server_children:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            window_b.wait_status("远端会话连接已断开", timeout=15.0)
+            window_a.wait_status("远端会话连接已断开", timeout=15.0)
         except Exception as error:
             print(f"remote clients test failed: {error}", file=sys.stderr)
             for window in (window_a, window_b):

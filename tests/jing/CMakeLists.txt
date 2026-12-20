@@ -112,6 +112,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_rpc_clients.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.rpc_clients PROPERTIES TIMEOUT 90)
+    add_test(NAME jing.slow_client
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_slow_client.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.slow_client PROPERTIES TIMEOUT 120)
     if(TARGET libliui_unixd)
         add_test(NAME jing.remote_attribution
             COMMAND ${Python3_EXECUTABLE}

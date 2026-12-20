@@ -1151,7 +1151,21 @@
   据此更新 `busy_`/状态文本、镜像会话列表并在空闲时跟随远端当前会话切换。
   `jing.rpc_clients`（RPC 级，断言 state/session 流与空闲 session.new
   同步）与 `jing.remote_clients`（两个 --remote-session 窗口，断言
-  锁定状态、B 新建会话 A 跟随切换）覆盖。恢复页签支持
+  锁定状态、B 新建会话 A 跟随切换）覆盖。
+  **健壮性加固（2026-12-20 第二轮）**：每客户端有界写队列（8 MiB/4096 条）
+  + 独立 writer 线程（非阻塞 write + poll 30s 超时；delta 可丢，关键消息
+  放不下/写超时判死），`jing.slow_client` 覆盖“不读客户端不阻塞 server”；
+  持锁客户端断线/退出把会话锁转交给下一个活跃客户端并重发待处理审批，
+  `jing.rpc_clients` 覆盖；协议上限：单行 4 MiB（超限断开该连接）、
+  prompt 1 MiB、排队 32 条；远程窗口 `link_closed` 显示“远端会话连接已
+  断开”+错误条目，`jing.remote_clients` 覆盖；`session` 推送在窗口 busy
+  时记 pending 空闲后补切；客户端 inflight 文本去重（直接 prompt 也广播
+  queued_message 同步所有窗口），`jing.remote_clients` 镜像库断言；
+  `host.select`/`session.export` 后台线程（完成后 post 回主循环响应），
+  主循环不卡；accept/reader/writer 线程可 join（reader 用 wake pipe 唤醒），
+  `turn_owner_label` 加 mutex（worker 线程读），`shutdown` 不再跨线程
+  shutdown/close fd（writer 独占关闭），客户端编号回收复用。文档注明
+  0600 + SO_PEERCRED 同 uid 即全权。恢复页签支持
   只读差异比较、单文件/
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出
   （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。用户已确认重新安装
