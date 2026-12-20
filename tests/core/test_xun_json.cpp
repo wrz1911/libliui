@@ -93,7 +93,9 @@ int main() {
         libliui::xun::json::catalog_to_json(catalog());
     if (!check(catalog_text.find("\"schema_version\":\"xun-0.1\"") !=
                    std::string::npos &&
-                   catalog_text.find("\"states\"") != std::string::npos,
+                   catalog_text.find("\"states\"") != std::string::npos &&
+                   catalog_text.find("\"colors\"") != std::string::npos &&
+                   catalog_text.find("\"text_roles\"") != std::string::npos,
                "catalog JSON output")) {
         return 1;
     }

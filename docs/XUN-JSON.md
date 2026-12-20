@@ -77,8 +77,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 
 ## 输出
 
-- `catalog_to_json`：版本、kinds/roles/size_modes/states、诊断编码、
-  features、limitations；
+- `catalog_to_json`：版本、kinds/roles/size_modes/alignments/states、
+  colors/text_roles/space_tokens、诊断编码、features、limitations；
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content）和 diagnostics；
 - `validation_to_json`：`ok` 与诊断数组。

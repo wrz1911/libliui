@@ -4770,3 +4770,16 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - `core.xun` 验证 200x100 内容区内 80x40 子节点 center/end → x=60/y=60；
 - `core.xun_json` 验证 `align_x` round-trip；
 - catalog feature 20、limitations 6；移除 `no_overlay_alignment`。
+
+
+## 231. 巽为风 token 词表（B-665，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `catalog()` 额外列出 22 个 ThemeColor、9 个 TextRole、6 个 spacing token；
+- catalog JSON 同步 `colors`/`text_roles`/`space_tokens`；
+- `core.xun` 校验数量，`core.xun_json` 校验 JSON 字段；feature 增
+  `token_catalog`。

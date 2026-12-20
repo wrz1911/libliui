@@ -395,6 +395,22 @@ struct AlignInfo {
     std::string_view name;
 };
 
+inline constexpr std::array<std::string_view, 22> color_names{{
+    "bg", "surface", "elevated", "border", "text", "text_dim",
+    "accent", "danger", "hover", "press", "shadow", "focus_ring",
+    "on_accent", "faint", "line", "surface_edge", "fill", "wood",
+    "fire", "earth", "metal", "water",
+}};
+
+inline constexpr std::array<std::string_view, 9> text_role_names{{
+    "numeral", "display", "title", "heading", "lead",
+    "body", "label", "caption", "micro",
+}};
+
+inline constexpr std::array<std::string_view, 6> space_token_names{{
+    "none", "xs", "sm", "md", "lg", "xl",
+}};
+
 struct StateInfo {
     State state;
     std::string_view name;
@@ -414,6 +430,9 @@ struct Catalog {
     std::span<const SizeModeInfo> size_modes;
     std::span<const AlignInfo> alignments;
     std::span<const StateInfo> states;
+    std::span<const std::string_view> colors;
+    std::span<const std::string_view> text_roles;
+    std::span<const std::string_view> space_tokens;
     std::span<const DiagnosticInfo> diagnostics;
     std::span<const std::string_view> features;
     std::span<const std::string_view> limitations;
@@ -618,7 +637,7 @@ inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
      Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 20> feature_infos{{
+inline constexpr std::array<std::string_view, 21> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -639,6 +658,7 @@ inline constexpr std::array<std::string_view, 20> feature_infos{{
     "measure_hit_tools",
     "clip_and_radius",
     "overlay_alignment",
+    "token_catalog",
 }};
 
 inline constexpr std::array<std::string_view, 6> limitation_infos{{
@@ -659,6 +679,9 @@ inline constexpr std::array<std::string_view, 6> limitation_infos{{
         .size_modes = size_mode_infos,
         .alignments = align_infos,
         .states = state_infos,
+        .colors = color_names,
+        .text_roles = text_role_names,
+        .space_tokens = space_token_names,
         .diagnostics = diagnostic_infos,
         .features = feature_infos,
         .limitations = limitation_infos,

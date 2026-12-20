@@ -138,9 +138,12 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 6 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 19 &&
-                   listed.features.size() == 20 &&
+                   listed.features.size() == 21 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
+                   listed.colors.size() == 22 &&
+                   listed.text_roles.size() == 9 &&
+                   listed.space_tokens.size() == 6 &&
                    listed.limitations.size() == 6 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),

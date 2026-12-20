@@ -1585,6 +1585,13 @@ inline Value catalog_value(const Catalog &catalog) {
         }
         return Value(std::move(array));
     };
+    auto strings = [](std::span<const std::string_view> values) {
+        Array array;
+        for (std::string_view value : values) {
+            array.push_back(Value(value));
+        }
+        return Value(std::move(array));
+    };
     Array diagnostics;
     for (const DiagnosticInfo &info : catalog.diagnostics) {
         diagnostics.push_back(make_object(
@@ -1607,6 +1614,9 @@ inline Value catalog_value(const Catalog &catalog) {
          {"size_modes", names(catalog.size_modes)},
          {"alignments", names(catalog.alignments)},
          {"states", names(catalog.states)},
+         {"colors", strings(catalog.colors)},
+         {"text_roles", strings(catalog.text_roles)},
+         {"space_tokens", strings(catalog.space_tokens)},
          {"diagnostics", Value(std::move(diagnostics))},
          {"features", Value(std::move(features))},
          {"limitations", Value(std::move(limitations))}});

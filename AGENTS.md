@@ -400,6 +400,10 @@
   仅对 overlay 生效；catalog 增 `alignments`；JSON 同步；`core.xun` 覆盖
   root overlay 中 80x40 子节点在 200x100 内容区 x=60/y=60；limitation 移除
   `no_overlay_alignment`，feature 增 `overlay_alignment`。
+- 巽为风 token 词表（B-665）：`Catalog`/`catalog()` 增加 22 个 ThemeColor、
+  9 个 TextRole、6 个 spacing token 名称；catalog JSON 同步输出。`core.xun`
+  校验计数，`core.xun_json` 校验 colors/text_roles；feature 增
+  `token_catalog`。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
