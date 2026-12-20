@@ -1177,6 +1177,17 @@
     需 libliui_unixd）覆盖 add/select/回 local/default 重启生效/未知 host
     rc=2/ssh 隧道失败/remove；`tests/unixd/test_unix_client.cpp` 末尾的自建
     fake UDS 服务器验证 200ms 超时（errno=ETIMEDOUT）与 reconnect 后请求。
+  - 远程验证主机（2026-12-20，用户指定）：固定主机名 `note`，地址
+    192.168.1.3，用户 wrz（密码由用户口述；本机 `~/.ssh/config` 有 `Host note`
+    别名，公钥已装入 note 的 `~/.ssh/authorized_keys`，`ssh note` 免密可用）。
+    note 是全新安装的 Arch + KDE Plasma/Wayland（12 核、15 GiB），用于验证
+    第三方独立运行与远程链接；本机 app_settings.remote_hosts 已写入
+    `{"name":"note","socket":"/run/user/1000/libliui/note.sock",
+    "ssh":"note","remote_socket":"/run/user/1000/libliui/unix.sock"}`。
+    `SshTunnel::ensure` 会先 `create_directories` 转发 socket 的父目录，
+    再 fork `ssh -N -o ExitOnForwardFailure=yes -o BatchMode=yes -L ...`。
+    注意 `remote_host_default` 仍为空（默认本机），切换用设置面板“主机”页 /
+    `--unix-host note` / RPC `host.select`。
   - 远端操作归因（2026-12-20）：
     ① unixd `hello`（src/unixd/main.cpp）：`read_first_line`、
     `normalize_hex_id`、`read_host_identity`（`/etc/machine-id` →
