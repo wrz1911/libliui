@@ -5190,3 +5190,17 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
 - 对照 `result_schemas` 的 required/optional 检查 Plan 与 SolvedNode
   字段集合，既不允许缺失必需字段，也不允许未声明字段；
 - 无新增 feature/limitation；防止静态 schema 与实现漂移。
+
+
+## 261. 巽为风输入/包装 schema 一致性（B-695，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- 解析真实 Scene JSON 后，验证 `scene_schema.Scene`/`Node` 的 required/
+  optional 与实际字段一致；
+- 验证成功响应命中的 `tool_envelopes.success`；
+- 验证错误响应及其 `error` 对象命中的 `tool_envelopes.error`/`ToolError`；
+- 无新增 feature/limitation。

@@ -308,6 +308,28 @@ int main() {
                "result_schemas match actual Plan/SolvedNode keys")) {
         return 1;
     }
+    const auto parsed_input_scene = parse_json(scene_json);
+    if (!check(parsed_input_scene.has_value(),
+               "schema self-check parses Scene JSON")) {
+        return 1;
+    }
+    const auto &scene_schema =
+        std::get<JsonObject>(catalog_object.at("scene_schema").data);
+    const auto &scene_input =
+        std::get<JsonObject>(parsed_input_scene->data);
+    const auto &scene_root_input =
+        std::get<JsonObject>(scene_input.at("root").data);
+    const auto &tool_envelopes =
+        std::get<JsonObject>(catalog_object.at("tool_envelopes").data);
+    if (!check(matches_schema(scene_schema.at("Scene"), scene_input) &&
+                   matches_schema(scene_schema.at("Node"),
+                                  scene_root_input) &&
+                   matches_schema(
+                       tool_envelopes.at("success"),
+                       std::get<JsonObject>(parsed_catalog->data)),
+               "scene_schema/tool_envelopes match actual shapes")) {
+        return 1;
+    }
     const std::string solve_request =
         R"({"tool":"xun.solve","scene":)" + scene_json +
         R"(,"viewport":)" + viewport_json + "}";
@@ -467,6 +489,20 @@ int main() {
                    unknown_tool.find("\"suggestions\"") !=
                        std::string::npos,
                "JSON tools reject unknown tool")) {
+        return 1;
+    }
+    const auto parsed_error = parse_json(unknown_tool);
+    if (!check(parsed_error.has_value() &&
+                   matches_schema(
+                       tool_envelopes.at("error"),
+                       std::get<JsonObject>(parsed_error->data)) &&
+                   matches_schema(
+                       tool_envelopes.at("ToolError"),
+                       std::get<JsonObject>(
+                           std::get<JsonObject>(parsed_error->data)
+                               .at("error")
+                               .data)),
+               "tool_envelopes match actual error shape")) {
         return 1;
     }
     const std::string missing_tool = libliui::xun::json::run_tool(
