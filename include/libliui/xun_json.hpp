@@ -1766,6 +1766,61 @@ inline Value validation_value(const Validation &validation) {
          {"diagnostics", diagnostics_value(validation.diagnostics)}});
 }
 
+inline Value tool_catalog_value() {
+    auto fields = [](std::initializer_list<std::string_view> names) {
+        Array array;
+        for (std::string_view name : names) {
+            array.push_back(Value(name));
+        }
+        return Value(std::move(array));
+    };
+    Array tools;
+    tools.push_back(make_object(
+        {{"tool", Value("xun.catalog")},
+         {"summary", Value("catalog, token names/values, features and tools")},
+         {"fields", fields({"tool"})}}));
+    tools.push_back(make_object(
+        {{"tool", Value("xun.solve")},
+         {"summary", Value("solve a Scene into a Plan")},
+         {"fields", fields({"tool", "scene", "viewport"})}}));
+    tools.push_back(make_object(
+        {{"tool", Value("xun.inspect")},
+         {"summary", Value("inspect one solved node by stable id")},
+         {"fields", fields({"tool", "scene", "viewport", "id"})}}));
+    tools.push_back(make_object(
+        {{"tool", Value("xun.validate")},
+         {"summary", Value("validate layout diagnostics and text contrast")},
+         {"fields", fields({"tool", "scene", "viewport", "min_contrast"})}}));
+    tools.push_back(make_object(
+        {{"tool", Value("xun.patch")},
+         {"summary", Value("apply atomic patch ops to a Scene")},
+         {"fields", fields({"tool", "scene", "expected_revision", "ops"})}}));
+    tools.push_back(make_object(
+        {{"tool", Value("xun.diff")},
+         {"summary", Value("solve before/after and diff the Plans")},
+         {"fields", fields({"tool", "before", "after", "viewport"})}}));
+    tools.push_back(make_object(
+        {{"tool", Value("xun.measure")},
+         {"summary", Value("measure one Node")},
+         {"fields", fields({"tool", "node", "viewport"})}}));
+    tools.push_back(make_object(
+        {{"tool", Value("xun.hit")},
+         {"summary", Value("hit-test a point against a solved Scene")},
+         {"fields", fields({"tool", "scene", "viewport", "x", "y"})}}));
+    tools.push_back(make_object(
+        {{"tool", Value("xun.caret")},
+         {"summary", Value("text caret geometry by byte offset")},
+         {"fields",
+          fields({"tool", "scene", "viewport", "id", "byte_offset",
+                  "affinity"})}}));
+    tools.push_back(make_object(
+        {{"tool", Value("xun.selection")},
+         {"summary", Value("text selection rectangles by byte range")},
+         {"fields", fields({"tool", "scene", "viewport", "id",
+                            "start_byte", "end_byte"})}}));
+    return Value(std::move(tools));
+}
+
 inline Value catalog_value(const Catalog &catalog,
                            const Tokens *tokens = nullptr) {
     auto names = [](const auto &infos) {
@@ -1811,7 +1866,8 @@ inline Value catalog_value(const Catalog &catalog,
          {"space_tokens", strings(catalog.space_tokens)},
          {"diagnostics", Value(std::move(diagnostics))},
          {"features", Value(std::move(features))},
-         {"limitations", Value(std::move(limitations))}};
+         {"limitations", Value(std::move(limitations))},
+         {"tools", tool_catalog_value()}};
     if (tokens != nullptr) {
         object.emplace(
             "space_values",
@@ -2489,8 +2545,11 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
             tool == "xun.solve"
                 ? std::initializer_list<std::string_view>{"tool", "scene",
                                                           "viewport"}
-                : std::initializer_list<std::string_view>{
-                      "tool", "scene", "viewport", "id", "min_contrast"};
+                : tool == "xun.inspect"
+                      ? std::initializer_list<std::string_view>{
+                            "tool", "scene", "viewport", "id"}
+                      : std::initializer_list<std::string_view>{
+                            "tool", "scene", "viewport", "min_contrast"};
         if (!reject_unknown(*request, allowed, "request", error)) {
             return std::unexpected(error);
         }

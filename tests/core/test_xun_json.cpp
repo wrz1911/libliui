@@ -202,6 +202,8 @@ int main() {
                    catalog_response.find("\"schema_version\"") !=
                        std::string::npos &&
                    catalog_response.find("\"space_values\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"tools\"") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
         return 1;
@@ -237,6 +239,23 @@ int main() {
                    inspect_response.find("\"id\":\"title\"") !=
                        std::string::npos,
                "xun.inspect JSON tool")) {
+        return 1;
+    }
+    const std::string inspect_extra =
+        R"({"tool":"xun.inspect","scene":)" + scene_json +
+        R"(,"viewport":)" + viewport_json +
+        R"(,"id":"title","min_contrast":4.5})";
+    const std::string validate_extra =
+        R"({"tool":"xun.validate","scene":)" + scene_json +
+        R"(,"viewport":)" + viewport_json +
+        R"(,"id":"title"})";
+    if (!check(libliui::xun::json::run_tool(*engine, *theme, inspect_extra)
+                       .find("\"ok\":false") != std::string::npos &&
+                   libliui::xun::json::run_tool(*engine, *theme,
+                                                validate_extra)
+                           .find("\"ok\":false") !=
+                       std::string::npos,
+               "JSON tools reject foreign parameters")) {
         return 1;
     }
     const std::string patch_request =

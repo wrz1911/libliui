@@ -511,6 +511,10 @@
   值，不走全局）、no_image（图像资源所有权归应用/Canvas，不用裸值节点
   持有）、no_grid_fill_height_when_height_hug（无给定高度时的剩余空间
   不可定义）。不改变 ABI/World/LAP。
+- 巽为风工具自描述（B-682）：catalog JSON 增加 tools（xun.catalog 等 10
+  个工具的名字/摘要/字段）；xun.inspect 只收 scene/viewport/id，
+  xun.validate 只收 scene/viewport/min_contrast，拒绝额外字段。feature 增
+  tool_catalog；`core.xun_json` 覆盖 tools 与 foreign parameter 错误。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

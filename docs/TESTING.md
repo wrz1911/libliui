@@ -5021,3 +5021,16 @@ ctest --test-dir build -R \
 - 真实 Wayland 会话启动 `libliui_xun_card_demo` 并截图确认；
 - 文档链接检查 123 个文件、822 个链接、0 缺失；
 - 保留 `no_global_role_registry`、`no_image`、`no_grid_fill_height_when_height_hug`，理由见设计文档 15.3。
+
+
+## 248. 巽为风工具自描述与严格参数（B-682，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- catalog JSON 输出 `tools` 数组（10 个工具，各有 tool/summary/fields）；
+- 每个工具只接受自己的字段：inspect 拒绝 min_contrast，validate 拒绝 id；
+- `core.xun_json` 覆盖 tools 输出与 foreign parameter 返回 `ok:false`；
+- catalog feature 32；无新增 limitation。

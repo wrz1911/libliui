@@ -84,7 +84,7 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 
 - `catalog_to_json`：版本、kinds/roles/size_modes/alignments/overflows/
   scroll_axes/states、colors/text_roles/space_tokens、可选 `space_values`、
-  诊断编码、features、limitations；
+  诊断编码、features、limitations、`tools`（工具名/摘要/字段）；
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围）和
   diagnostics；
@@ -101,7 +101,7 @@ command/投影暴露。
 
 支持：
 
-- `{"tool":"xun.catalog"}` → catalog；
+- `{"tool":"xun.catalog"}` → catalog（含工具名/摘要/字段，可自描述）；
 - `{"tool":"xun.solve","scene":...,"viewport":...}` → Plan；
 - `{"tool":"xun.inspect","scene":...,"viewport":...,"id":...}` → 单节点 +
   诊断；
@@ -125,3 +125,4 @@ command/投影暴露。
 主题由宿主传入 `run_tool`，不由请求字符串擅自创建主题资源。
 
 工具面仍是原型：没有网络服务或自动 LAP 暴露。
+每个工具只接受自己的字段；多余字段返回 `ok:false`，不会静默忽略。
