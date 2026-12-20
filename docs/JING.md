@@ -556,9 +556,14 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
   选择器指定 `workspace_root` 与 `git_backup_path`；“备份”页把三类备份
   归置到一页（左列 Git 备份 + 状态备份，右列 btrfs 快照），提供自动 Git
   备份、Git 历史轮换、立即备份、快照初始化/创建/自动快照/列表删除、状态
-  备份/自动保留及其说明；“主机”页列出本机与已配置主机，点击主机打开该
-  主机的远程会话客户端窗口（server/client，标题栏显示主机名；本机窗口
-  始终走本机）；“恢复”页签用于
+  备份/自动保留及其说明；“主机”页有“允许远程连接：开/关”开关
+  （`app_settings.remote_connections_enabled`，默认关）：关闭时不启动
+  ssh 转发也不打开远程窗口，只用本机；下方“新建远程连接”输入目标 IP 或
+  `user@host`，回车/点“添加主机”后后台 ssh 探测远端 hostname/runtime/uid，
+  把主机加入列表（名字用探测到的 hostname 如 `note`，ssh 目标用
+  `user@ip`；探测失败时用输入主机名）；主机列表行点击打开该主机的
+  `--remote-session NAME` 远程会话窗口（server/client，标题栏显示主机名；
+  本机窗口始终走本机），行尾“删除”需二次确认；“恢复”页签用于
   只读比较和用户主动恢复；
 - “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
 - 登录回调写入本地 `deepseek-account.json`（0600）；
@@ -598,10 +603,17 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 `app_settings.backup_source` 初始化为同一路径；启动时会切换进程工作目录到
 工作区。设置面板可以直接切换工作区（同时更新被显式设为同一路径的备份范围）
 和选择 Git 备份目录；自动 Git 备份、btrfs 快照管理与恢复页已接入；“主机”
-页签列出本机与已配置远端主机：本机窗口始终走本机会话，点击其他主机会启动
-一个独立的景客户端窗口（`--remote-session NAME`）连到该主机上的景会话服务
-（见“远程会话（server/client）”），标题栏为 `景 · NAME · 实现愿望的窗口`。
-该主机窗口已打开时再次点击会在状态栏提示已在运行。
+页签列出本机与已配置远端主机：本机窗口始终走本机会话；“允许远程连接”
+开关（`app_settings.remote_connections_enabled`，默认关）是远程通道的总
+开关，关闭时 `--remote-session`、`--unix-host`/ssh 隧道与 RPC
+`host.select` 都拒绝建立远程连接。开关打开后，用“新建远程连接”填目标 IP
+（或 `user@host`），景用 `ssh -o BatchMode=yes -o ConnectTimeout=4` 探测
+远端 hostname/`$XDG_RUNTIME_DIR`/uid 并写入 `app_settings.remote_hosts`
+（名字 = 远端 hostname，ssh = `user@ip`）；点击列表主机启动独立客户端窗口
+（`--remote-session NAME`，ssh 目标取该条目 `ssh` 字段，空则用名字本身）
+连到该主机上的景会话服务（见“远程会话（server/client）”），标题栏为
+`景 · NAME · 实现愿望的窗口`。该主机窗口已打开时再次点击会在状态栏提示
+已在运行。
 
 外部 Agent 控制：
 
@@ -1646,9 +1658,12 @@ host.select {name}                     # 立即切换（"local" 切回本机）
 shell/`fs_*` 工具都在那台机器上），本机窗口是它的客户端：
 
 - 启动：`libliui_jing --remote-session HOST` 执行
-  `ssh -T HOST libliui_jing --mode rpc --serve`（`JING_REMOTE_SSH`/
+  `ssh -T TARGET libliui_jing --mode rpc --serve`（`TARGET` 是主机列表中
+  `HOST` 的 `ssh` 字段，空则用 `HOST` 本身；`JING_REMOTE_SSH`/
   `JING_REMOTE_COMMAND` 可替换 ssh 程序/远端命令，用于测试或非标准环境）；
-  设置面板“主机”页点击主机就是启动这个窗口；
+  设置面板“主机”页点击主机就是启动这个窗口；必须先在“主机”页打开
+  “允许远程连接”开关（`app_settings.remote_connections_enabled=1`），否则
+  拒绝启动（rc 2）；
 - `--serve` 表示这个 RPC 进程是远程会话 server：它不占本地窗口的
   `jing.lock` 而用自己的 `jing-host-rpc-server.lock`，因此可以和目标主机上
   正在运行的景窗口共享同一状态目录与会话（同一套 sessions）；没有 `--serve`

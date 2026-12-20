@@ -1024,6 +1024,12 @@
   测试 `jing.remote_hosts`（端到端：本地→select 远端→select 本机→default
   启动生效→ssh 隧道失败报错→remove）、`unixd.protocol`（客户端超时/重连
   假服务器用例）、`unix.abi_symbols`/`unix.abi_headers`；
+- unixd 多客户端同步（2026-12-20）：`unixd.multiclient` 覆盖跨连接
+  input、已结束 session 的 input/signal 返回 `already finished`、陈旧
+  job 号只返回错误不关闭连接、owner 断开后 session 停止移除且其它连接
+  可用；修复 poll 发送失败重排事件且成功后才删 session、`find_session`
+  失败不再拆整条连接、`shell.input` 的 EAGAIN 用 `poll(POLLOUT)` 等最多
+  5 秒并完整写入、finished 后 input/signal 返回 INVALID_STATE；
 - 远端操作归因 + RPC 远端接线（2026-12-20）：unixd `hello` 增加
   `host_id`/`host_id_source`/`hostname`/`boot_id` 与 `host.identity`
   能力；`operations`/`archived_operations` 增加 `exec_host_kind`（旧行
@@ -1109,7 +1115,14 @@
   `backups` 记录引用），初始化工作区子卷、创建/自动快照、列表与确认删除
   （root helper + pkexec/Polkit/PAM 认证），以及状态备份与自动保留；
   “主机”页用 World 节点 `jing.settings.hosts.item.<index>` 列出本机与
-  远端主机（index 0 = 本机，当前窗口的主机带 selected）；点击某主机用
+  远端主机（index 0 = 本机，当前窗口的主机带 selected）；另有
+  `jing.settings.hosts.remote_toggle`（允许远程连接，app_settings
+  `remote_connections_enabled`，默认关：关闭时 `--remote-session`/
+  `--unix-host` ssh 隧道/RPC `host.select` 与窗口打开远程主机都被拒绝）、
+  `jing.settings.hosts.input`（text_field，`focus`/`set_text`）、
+  `jing.settings.hosts.add`（后台 ssh 探测远端 hostname/runtime/uid 后写入
+  `remote_hosts`，JING_REMOTE_SSH 可替换 ssh 程序）和
+  `jing.settings.hosts.delete.<index>`（二次确认）；点击某主机用
   `spawn_host_window` 启动独立 `libliui_jing --remote-session NAME` 客户端
   窗口（与本地窗口同时运行，本地窗口保持本机，每主机实例锁
   `jing-host-<name>.lock`）。**远程会话（server/client，2026-12-20 用户

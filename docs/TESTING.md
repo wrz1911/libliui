@@ -2346,6 +2346,13 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   `--remote-session box` 窗口的 World description/选中行、在本地窗口点
   `jing.settings.hosts.item.1` 启动 `--remote-session box` 新客户端进程并
   持有独立锁 `jing-host-box.lock`、本机窗口仍是本机、再次点击提示已在运行；
+  `jing.host_add` 验证“主机”页开关与新建表单：开关默认关、World toggle
+  置开并持久化、`jing.settings.hosts.input` `set_text` 输入 IP、添加后
+  后台 ssh 探测（JING_REMOTE_SSH 包装输出 hostname/runtime/uid）生成
+  `fakebox` 条目（ssh=user@ip、remote_socket=/run/user/2000/...）、二次
+  点击删除；`jing.remote_hosts` 断言开关默认关时 host.select 被拒绝；
+  `unixd.multiclient` 验证跨连接 input、finished session 错误、陈旧 id
+  不断连与 owner 断开清理；
   `jing.remote_session` 用 JING_REMOTE_SSH 包装脚本把 `--mode rpc` 当作
   “目标主机 server”（独立状态目录/工作区），验证消息、审批、shell 执行与
   最终回答都发生在服务器、客户端镜像 `remote/box/jing.sqlite3` 同步且本地

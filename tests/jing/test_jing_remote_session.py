@@ -130,6 +130,23 @@ def main() -> int:
             "JING_MODEL": "fake-model",
             "JING_REMOTE_SSH": wrapper,
         })
+        # The remote-session client window needs the "允许远程连接" switch.
+        subprocess.run(
+            [binary, "--mode", "rpc"],
+            input='{"id":1,"type":"shutdown"}\n',
+            env=environment, capture_output=True, text=True, timeout=30)
+        database = sqlite3.connect(
+            os.path.join(client_state, "jing.sqlite3"), timeout=5)
+        try:
+            database.execute(
+                "INSERT INTO app_settings(key, value, updated_at) "
+                "VALUES('remote_connections_enabled', '1', ?) "
+                "ON CONFLICT(key) DO UPDATE SET "
+                "value = excluded.value, updated_at = excluded.updated_at",
+                (int(time.time() * 1000),))
+            database.commit()
+        finally:
+            database.close()
         process = subprocess.Popen(
             [binary, "--remote-session", "box", "--agency", socket_path,
              "--quit-after-ms", "60000"],

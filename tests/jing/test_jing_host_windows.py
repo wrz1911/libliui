@@ -82,12 +82,19 @@ def main() -> int:
             os.path.join(client_state, "jing.sqlite3"), timeout=5)
         try:
             hosts = [{"name": "box", "socket": "/run/user/1000/none.sock"}]
+            now_ms = int(time.time() * 1000)
             database.execute(
                 "INSERT INTO app_settings(key, value, updated_at) "
                 "VALUES('remote_hosts', ?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET "
                 "value = excluded.value, updated_at = excluded.updated_at",
-                (json.dumps(hosts), int(time.time() * 1000)))
+                (json.dumps(hosts), now_ms))
+            database.execute(
+                "INSERT INTO app_settings(key, value, updated_at) "
+                "VALUES('remote_connections_enabled', '1', ?) "
+                "ON CONFLICT(key) DO UPDATE SET "
+                "value = excluded.value, updated_at = excluded.updated_at",
+                (now_ms,))
             database.commit()
         finally:
             database.close()
@@ -166,12 +173,19 @@ def main() -> int:
                 os.path.join(client_state, "jing.sqlite3"), timeout=5)
             try:
                 hosts = [{"name": "box", "socket": "/run/user/1000/none.sock"}]
+                now_ms = int(time.time() * 1000)
                 database.execute(
                     "INSERT INTO app_settings(key, value, updated_at) "
                     "VALUES('remote_hosts', ?, ?) "
                     "ON CONFLICT(key) DO UPDATE SET "
                     "value = excluded.value, updated_at = excluded.updated_at",
-                    (json.dumps(hosts), int(time.time() * 1000)))
+                    (json.dumps(hosts), now_ms))
+                database.execute(
+                    "INSERT INTO app_settings(key, value, updated_at) "
+                    "VALUES('remote_connections_enabled', '1', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET "
+                    "value = excluded.value, updated_at = excluded.updated_at",
+                    (now_ms,))
                 database.commit()
             finally:
                 database.close()

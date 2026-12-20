@@ -671,7 +671,9 @@ bool handle_session_poll(int fd, const nlohmann::json &request) {
     bool ok = false;
     auto session = find_session(request, fd, ok);
     if (!ok) {
-        return false;
+        // find_session already sent the error; a bad/stale job_id must not
+        // tear down a healthy multi-client connection.
+        return true;
     }
     std::uint32_t wait_ms = 250;
     if (request.contains("wait_ms")) {
@@ -717,18 +719,20 @@ bool handle_session_poll(int fd, const nlohmann::json &request) {
             remove = session->events.empty();
         }
     }
-    if (remove) {
-        std::lock_guard lock(sessions_mutex);
-        if (request.contains("job_id")) {
-            sessions.erase(request["job_id"].get<std::string>());
-        }
-    }
     nlohmann::json response;
     response["ok"] = true;
     nlohmann::json result;
-    if (request.contains("job_id")) {
-        result["job_id"] = request["job_id"];
+    const std::string job_id =
+        request.contains("job_id") && request["job_id"].is_string()
+            ? request["job_id"].get<std::string>()
+            : std::string();
+    if (!job_id.empty()) {
+        result["job_id"] = job_id;
     }
+    // Keep a copy of the drained events until the response reaches the
+    // peer: with several clients polling the same session the events were
+    // moved out of the shared queue, and a failed send must not lose them.
+    nlohmann::json redeliver = events;
     result["events"] = std::move(events);
     result["finished"] = finished;
     if (pid > 0) {
@@ -742,14 +746,34 @@ bool handle_session_poll(int fd, const nlohmann::json &request) {
         }
     }
     response["result"] = std::move(result);
-    return send_line(fd, response);
+    if (!send_line(fd, response)) {
+        if (!redeliver.empty()) {
+            std::lock_guard lock(session->mutex);
+            for (auto it = redeliver.rbegin();
+                 it != redeliver.rend(); ++it) {
+                session->events.push_front(std::move(*it));
+            }
+        }
+        session->cv.notify_all();
+        return false;
+    }
+    if (remove && !job_id.empty()) {
+        std::lock_guard lock(sessions_mutex);
+        const auto found = sessions.find(job_id);
+        if (found != sessions.end() && found->second == session) {
+            sessions.erase(found);
+        }
+    }
+    return true;
 }
 
 bool handle_session_input(int fd, const nlohmann::json &request) {
     bool ok = false;
     auto session = find_session(request, fd, ok);
     if (!ok) {
-        return false;
+        // find_session already sent the error; a bad/stale job_id must not
+        // tear down a healthy multi-client connection.
+        return true;
     }
     if (!request.contains("data_base64") ||
         !request["data_base64"].is_string()) {
@@ -765,10 +789,20 @@ bool handle_session_input(int fd, const nlohmann::json &request) {
     std::size_t written = 0;
     {
         std::lock_guard lock(session->mutex);
+        if (session->finished) {
+            return send_error(fd, "shell session already finished",
+                              LIBLIUI_RESULT_INVALID_STATE);
+        }
         if (session->input_fd < 0) {
             return send_error(fd, "shell session has no stdin",
                               LIBLIUI_RESULT_INVALID_STATE);
         }
+        // The stdin pipe / PTY master is non-blocking; a large write can
+        // hit EAGAIN while the child is reading slowly.  Do not report a
+        // short write as success (the caller only sends one request):
+        // wait for writability up to a bounded deadline instead.
+        const auto write_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (written < text.size()) {
             const ssize_t count = ::write(
                 session->input_fd, text.data() + written,
@@ -778,10 +812,28 @@ bool handle_session_input(int fd, const nlohmann::json &request) {
                     continue;
                 }
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    break;
+                    if (std::chrono::steady_clock::now() >=
+                        write_deadline) {
+                        return send_error(
+                            fd, "shell.input write timed out",
+                            LIBLIUI_RESULT_PLATFORM);
+                    }
+                    struct pollfd writable {
+                        session->input_fd, POLLOUT, 0
+                    };
+                    const int ready = ::poll(&writable, 1, 50);
+                    if (ready < 0 && errno != EINTR) {
+                        return send_error(
+                            fd, "shell.input write failed",
+                            LIBLIUI_RESULT_PLATFORM);
+                    }
+                    continue;
                 }
                 return send_error(fd, "shell.input write failed",
                                   LIBLIUI_RESULT_PLATFORM);
+            }
+            if (count == 0) {
+                break;
             }
             written += static_cast<std::size_t>(count);
         }
@@ -828,7 +880,9 @@ bool handle_session_signal(int fd, const nlohmann::json &request) {
     bool ok = false;
     auto session = find_session(request, fd, ok);
     if (!ok) {
-        return false;
+        // find_session already sent the error; a bad/stale job_id must not
+        // tear down a healthy multi-client connection.
+        return true;
     }
     if (!request.contains("signal") ||
         !request["signal"].is_string()) {
@@ -842,9 +896,15 @@ bool handle_session_signal(int fd, const nlohmann::json &request) {
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     int pid = 0;
+    bool finished = false;
     {
         std::lock_guard lock(session->mutex);
+        finished = session->finished;
         pid = session->pid;
+    }
+    if (finished) {
+        return send_error(fd, "shell session already finished",
+                          LIBLIUI_RESULT_INVALID_STATE);
     }
     if (pid <= 0) {
         return send_error(fd, "shell session has no pid",
@@ -864,7 +924,9 @@ bool handle_session_stop(int fd, const nlohmann::json &request) {
     bool ok = false;
     auto session = find_session(request, fd, ok);
     if (!ok) {
-        return false;
+        // find_session already sent the error; a bad/stale job_id must not
+        // tear down a healthy multi-client connection.
+        return true;
     }
     {
         std::lock_guard lock(session->mutex);

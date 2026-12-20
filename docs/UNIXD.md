@@ -326,6 +326,52 @@ PTY master 的创建即非阻塞和 `ptsname_r` 的可重入选择依据
 [ptsname(3)](https://man7.org/linux/man-pages/man3/ptsname.3.html)：
 `ptsname` 返回静态缓冲，不适合并发 PTY 创建。
 
+## 多客户端并发与同步
+
+unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个 detached 线程串行处理
+该连接上的 JSONL 请求（同一连接按请求顺序逐个响应，响应只由该连接线程写，
+不会交叉）。共享状态只有：`sessions` map（`sessions_mutex` 保护）、每个
+`ShellSession` 的 `mutex`/条件变量/事件队列、`live_sessions` 原子计数和
+`shutting_down`；文件/目录句柄表（`RemoteFileSet`）按连接私有。session 由
+`shell.start` 创建，`owner_fd` 记录创建连接；session 对象由 `shared_ptr`
+保活，map 删除后 worker/正在 poll 的连接仍能安全访问。
+
+同步约定与异常处理（2026-12-20 复查并修复了几处旧行为）：
+
+- 会话事件队列上限 256 个 chunk；队列满时记录 `session output queue
+  exceeded`、置 `stop` 并终止命令，避免不轮询的客户端拖爆内存；
+- 同一 uid 的其它连接可以按 `job_id` 访问 session（设计允许：景的
+  `shell.input`/`shell.signal` 用独立的惰性重连控制连接，`shell.start`/
+  `shell.poll`/`shell.stop` 用主连接）；这依赖同 uid 的信任模型，job 号
+  `session-N` 可预测，没有 per-session token；
+- 多个连接同时 `shell.poll` 同一个 session 时，事件从共享队列 `pop`，
+  每个事件只会被一个 poller 取走；首次看到 `finished` 且队列已空的 poll
+  负责从 map 删除 session，之后的 poll 返回 `unknown shell session`；
+  并发 poller 可能各拿到一次最终结果；
+- **发送失败不丢事件**：poll 先把事件从队列取出并构造响应，`send_line`
+  成功后才删除 session；发送失败时把取出的事件按原顺序放回队首并唤醒
+  等待者（旧实现先弹出、发送失败即丢）；
+- **过期 job 号不再拆连接**：`find_session` 失败（未知/已回收 session）
+  只返回错误响应并保持该连接上的其它 session/文件句柄；旧实现从
+  `handle_session_poll/input/signal/stop` 返回 false，会让 `serve_client`
+  结束循环并关闭整条连接；
+- **owner 断开**：`stop_sessions_owned_by(fd)` 停止并移除该连接创建的
+  session；其它连接对旧 `job_id` 的 poll 得到 `unknown shell session`
+  而不是阻塞；owner_fd 在 `close(fd)` 之前处理，所以 fd 号被新连接复用
+  时 map 里已无旧 session；
+- **已结束 session 的 input/signal** 返回 `INVALID_STATE`
+  （`shell session already finished`），不写已关闭 fd、不向可能已回收的
+  pid/pgid 发信号；
+- **shell.input 部分写**：stdin 管道/PTY master 非阻塞，遇 `EAGAIN` 时用
+  `poll(POLLOUT)` 等最多 5 秒继续写完整数据并报告实际 `written`，不再把
+  部分写入当成功（调用方一次请求不会重试，旧实现会静默截断输入）；
+- 锁顺序：`sessions_mutex` 与 `session->mutex` 不嵌套反向获取（`stop`/
+  `shutdown` 先在 `sessions_mutex` 下收集再释放后锁 session）；条件变量等待
+  都带谓词并释放锁；
+- 已知限制：每连接一个线程、无连接数上限；同 uid 任意本地进程可猜测
+  `session-N` 访问别人的 session（跨用户隔离需要独立网关/session token，
+  属于后续工作）。
+
 ## 当前验收
 
 `unixd.protocol` 覆盖：
@@ -346,6 +392,9 @@ PTY master 的创建即非阻塞和 `ptsname_r` 的可重入选择依据
 - SIGTERM 停止 unixd 时，运行中的 session 子进程必须随服务一起退出；
 - 已完成但不再被 poll 的 session 在 TTL 后被清理，运行中 session 仍可被
   poll/input/signal；
+- `unixd.multiclient`：另一连接可向 owner 的 session 输入；已结束未回收
+  session 的 input/signal 返回 `already finished`；陈旧 job 号只返回错误
+  不关闭连接；owner 断开后 session 停止并移除、其它连接继续可用；
 - 流式客户端取消与静默命令的进程组终止；
 - shell 真实输出、退出码、超时与逐段 stdout/stderr；
 - `SIGCHLD` 被忽略时 shell/PTY 返回等待失败，而不是假成功；

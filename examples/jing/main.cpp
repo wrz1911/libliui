@@ -34,6 +34,7 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <pwd.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -592,13 +593,37 @@ Rect snapshot_delete_rect(int index) {
                 88.0f, 30.0f};
 }
 
-// Hosts tab: one full-width row per host, row 0 is 本机.
+// Hosts tab: switch / new-connection form / host rows (row 0 is 本机,
+// remote rows carry their own connect + delete buttons).
+Rect host_toggle_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 158.0f, 190.0f, 32.0f};
+}
+
+Rect host_input_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 222.0f, 380.0f, 34.0f};
+}
+
+Rect host_add_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 416.0f, panel.y + 222.0f, 150.0f, 34.0f};
+}
+
 Rect host_row_rect(int index) {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + 24.0f,
-                panel.y + 176.0f +
-                    static_cast<float>(index) * 40.0f,
-                panel.width - 48.0f, 36.0f};
+                panel.y + 308.0f +
+                    static_cast<float>(index) * 38.0f,
+                380.0f, 34.0f};
+}
+
+Rect host_delete_rect(int row) {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 416.0f,
+                panel.y + 308.0f +
+                    static_cast<float>(row) * 38.0f,
+                100.0f, 34.0f};
 }
 
 Rect recovery_backup_row_rect(int index) {
@@ -1584,6 +1609,26 @@ bool host_window_running(const std::string &state_root,
     }
     (void)::close(fd);
     return locked;
+}
+
+std::string local_runtime_dir() {
+    const char *value = std::getenv("XDG_RUNTIME_DIR");
+    if (value != nullptr && *value != '\0') {
+        return value;
+    }
+    return "/run/user/" + std::to_string(::geteuid());
+}
+
+std::string current_user_name() {
+    if (const char *value = std::getenv("USER");
+        value != nullptr && *value != '\0') {
+        return value;
+    }
+    if (const struct passwd *entry = ::getpwuid(::geteuid());
+        entry != nullptr && entry->pw_name != nullptr) {
+        return entry->pw_name;
+    }
+    return {};
 }
 
 // Launches a detached copy of this executable bound to another execution
@@ -3575,7 +3620,8 @@ std::vector<RemoteHostConfig> parse_remote_hosts(std::string_view text) {
             host.ssh = item.value("ssh", std::string());
             host.remote_socket =
                 item.value("remote_socket", std::string());
-            if (!host.name.empty() && !host.socket.empty()) {
+            if (!host.name.empty() &&
+                (!host.socket.empty() || !host.ssh.empty())) {
                 hosts.push_back(std::move(host));
             }
         }
@@ -3600,6 +3646,26 @@ std::string remote_hosts_to_json(
     return array.dump();
 }
 
+
+// Remote session windows address a configured host by its list name, but
+// ssh needs the entry's `ssh` target when it is set (e.g. user@192.168.1.3
+// for a host discovered from an IP); entries without ssh fall back to the
+// name itself (an ssh alias).
+std::string resolve_ssh_target(std::string_view hosts_json,
+                               const std::string &name) {
+    for (const RemoteHostConfig &host : parse_remote_hosts(hosts_json)) {
+        if (host.name == name && !host.ssh.empty()) {
+            return host.ssh;
+        }
+    }
+    return name;
+}
+
+struct RemoteHostProbeOutcome {
+    RemoteHostConfig host;
+    std::string note;
+    std::string error;
+};
 
 // Null-tolerant accessors for JSON coming from the remote session server
 // (session.list/session.entries use null for absent parent_id etc.).
@@ -3927,6 +3993,9 @@ public:
         if (auto created = TextEdit::create(false)) {
             search_edit_.emplace(std::move(*created));
         }
+        if (auto created = TextEdit::create(false)) {
+            host_edit_.emplace(std::move(*created));
+        }
     }
     App(const App &) = delete;
     App &operator=(const App &) = delete;
@@ -3991,6 +4060,258 @@ public:
             session_store->app_setting("remote_hosts").value_or(""));
     }
 
+    bool remote_connections_enabled() const {
+        if (remote_session_) {
+            return remote_enabled_cache_;
+        }
+        if (!session_store) {
+            return false;
+        }
+        return session_store->app_setting("remote_connections_enabled")
+                   .value_or("") == "1";
+    }
+
+    void toggle_remote_connections_enabled() {
+        if (remote_session_ || !session_store) {
+            return;
+        }
+        const bool next = !remote_connections_enabled();
+        (void)session_store->set_app_setting(
+            "remote_connections_enabled", next ? "1" : "0");
+        status = next ? std::string("允许远程连接：开")
+                      : std::string("允许远程连接：关");
+        world_dirty_ = true;
+        request_frame();
+    }
+
+    std::string host_input_text() const {
+        if (!host_edit_) {
+            return {};
+        }
+        return std::string(host_edit_->text());
+    }
+
+    // Settings "主机" tab: turns the typed target (IP, hostname or
+    // user@host) into a configured host. A background ssh probe reads the
+    // remote hostname / runtime dir so the list entry carries a proper
+    // name (e.g. note) and remote socket; without ssh access the input
+    // host part is used as the name.
+    bool start_add_remote_host() {
+        if (remote_session_) {
+            status = "远程会话窗口不能修改主机列表";
+            request_frame();
+            return false;
+        }
+        if (!remote_connections_enabled()) {
+            status = "允许远程连接已关闭：先打开“允许远程连接”";
+            request_frame();
+            return false;
+        }
+        if (host_probe_busy_.load()) {
+            return false;
+        }
+        std::string input = host_input_text();
+        while (!input.empty() &&
+               (input.front() == ' ' || input.front() == '\t')) {
+            input.erase(input.begin());
+        }
+        while (!input.empty() &&
+               (input.back() == ' ' || input.back() == '\t')) {
+            input.pop_back();
+        }
+        if (input.empty()) {
+            status = "请输入目标 IP 或 user@host";
+            request_frame();
+            return false;
+        }
+        if (input.size() > 200) {
+            status = "目标过长";
+            request_frame();
+            return false;
+        }
+        for (const char c : input) {
+            const unsigned char u = static_cast<unsigned char>(c);
+            const bool ok = std::isalnum(u) != 0 || c == '.' ||
+                            c == '-' || c == '_' || c == '@' ||
+                            c == ':';
+            if (!ok) {
+                status = "目标只允许 IP、主机名或 user@host";
+                request_frame();
+                return false;
+            }
+        }
+        std::string ssh_target;
+        std::string host_part;
+        const std::size_t at = input.rfind('@');
+        if (at != std::string::npos) {
+            ssh_target = input;
+            host_part = input.substr(at + 1);
+        } else {
+            bool ip_like =
+                input.find(':') != std::string::npos;
+            if (!ip_like) {
+                ip_like = !input.empty();
+                for (const char c : input) {
+                    if (!std::isdigit(
+                            static_cast<unsigned char>(c)) &&
+                        c != '.') {
+                        ip_like = false;
+                        break;
+                    }
+                }
+            }
+            host_part = input;
+            if (ip_like) {
+                const std::string user = current_user_name();
+                ssh_target = user.empty() ? input : user + "@" + input;
+            } else {
+                ssh_target = input;
+            }
+        }
+        if (host_part.empty() || ssh_target.empty()) {
+            status = "目标格式无效";
+            request_frame();
+            return false;
+        }
+        if (host_part.front() == '[' && host_part.back() == ']') {
+            host_part = host_part.substr(1, host_part.size() - 2);
+        }
+        const std::string name_hint = sanitize_host_tag(host_part);
+        if (host_probe_thread_.joinable()) {
+            host_probe_thread_.join();
+        }
+        host_probe_busy_.store(true);
+        host_probe_note_ = "正在探测 " + ssh_target + " …";
+        status = host_probe_note_;
+        request_frame();
+        host_probe_thread_ = std::thread([this, ssh_target, name_hint]() {
+            RemoteHostProbeOutcome outcome;
+            std::string output;
+            const std::string ssh_program =
+                env_or("JING_REMOTE_SSH").empty()
+                    ? std::string("ssh")
+                    : env_or("JING_REMOTE_SSH");
+            const std::string command =
+                ssh_program +
+                " -o BatchMode=yes -o ConnectTimeout=4 "
+                "-o StrictHostKeyChecking=accept-new " +
+                ssh_target +
+                " 'hostname 2>/dev/null || uname -n; printf "
+                "\"\\n\"; printf \"%s\" \"${XDG_RUNTIME_DIR:-}\"; "
+                "printf \"\\n\"; id -u' 2>/dev/null";
+            FILE *pipe = ::popen(command.c_str(), "r");
+            int rc = -1;
+            if (pipe != nullptr) {
+                char buffer[512];
+                while (output.size() < 4096 &&
+                       std::fgets(buffer, sizeof(buffer), pipe) !=
+                           nullptr) {
+                    output += buffer;
+                }
+                rc = ::pclose(pipe);
+            }
+            std::vector<std::string> lines;
+            {
+                std::size_t start = 0;
+                while (start <= output.size() && lines.size() < 4) {
+                    const std::size_t newline = output.find('\n', start);
+                    lines.push_back(output.substr(
+                        start, newline == std::string::npos
+                                   ? std::string::npos
+                                   : newline - start));
+                    if (newline == std::string::npos) {
+                        break;
+                    }
+                    start = newline + 1;
+                }
+            }
+            const auto trimmed = [](std::string text) {
+                while (!text.empty() &&
+                       (text.front() == ' ' || text.front() == '\t' ||
+                        text.front() == '\r')) {
+                    text.erase(text.begin());
+                }
+                while (!text.empty() &&
+                       (text.back() == ' ' || text.back() == '\t' ||
+                        text.back() == '\r')) {
+                    text.pop_back();
+                }
+                return text;
+            };
+            std::string hostname =
+                lines.size() > 0 ? trimmed(lines[0]) : std::string();
+            const std::string runtime =
+                lines.size() > 1 ? trimmed(lines[1]) : std::string();
+            const std::string uid =
+                lines.size() > 2 ? trimmed(lines[2]) : std::string();
+            std::string name = name_hint;
+            if (rc == 0 && !hostname.empty()) {
+                const std::string cleaned =
+                    sanitize_host_tag(hostname);
+                if (!cleaned.empty() && cleaned != "local" &&
+                    cleaned != "ad-hoc" && cleaned != "rpc-server") {
+                    name = cleaned;
+                }
+            }
+            std::string remote_socket;
+            if (rc == 0 && !runtime.empty() && runtime.front() == '/') {
+                remote_socket = runtime + "/libliui/unix.sock";
+            } else if (rc == 0 && !uid.empty() &&
+                       std::all_of(uid.begin(), uid.end(),
+                                   [](unsigned char c) {
+                                       return std::isdigit(c) != 0;
+                                   })) {
+                remote_socket =
+                    "/run/user/" + uid + "/libliui/unix.sock";
+            } else {
+                remote_socket = "/run/user/1000/libliui/unix.sock";
+            }
+            outcome.host.name = name;
+            outcome.host.ssh = ssh_target;
+            outcome.host.socket = local_runtime_dir() + "/libliui/" +
+                                  sanitize_host_tag(name) + ".sock";
+            outcome.host.remote_socket = remote_socket;
+            outcome.note =
+                rc == 0
+                    ? "已探测主机 " + name + " · 点击列表连接"
+                    : "未能通过 ssh 探测远程主机（按 " + name +
+                          " 加入列表）";
+            {
+                std::lock_guard lock(host_probe_mutex_);
+                host_probe_outcome_ = std::move(outcome);
+            }
+            host_probe_busy_.store(false);
+            wake_ui();
+        });
+        return true;
+    }
+
+    bool delete_remote_host(const std::string &name) {
+        if (remote_session_ || !session_store || name.empty()) {
+            return false;
+        }
+        if (host_delete_pending_ != name) {
+            host_delete_pending_ = name;
+            status = "再次点击确认删除主机: " + name;
+            request_frame();
+            return true;
+        }
+        auto hosts = configured_hosts();
+        hosts.erase(
+            std::remove_if(hosts.begin(), hosts.end(),
+                           [&](const RemoteHostConfig &host) {
+                               return host.name == name;
+                           }),
+            hosts.end());
+        (void)session_store->set_app_setting(
+            "remote_hosts", remote_hosts_to_json(hosts));
+        host_delete_pending_.clear();
+        status = "已删除主机 " + name;
+        world_dirty_ = true;
+        request_frame();
+        return true;
+    }
+
     // Opens another Jing window bound to `name` ("" = local machine).
     // Each host runs as its own process with its own instance lock, so the
     // local window keeps the local channel while a remote window serves
@@ -4003,6 +4324,12 @@ public:
             return true;
         }
         if (!name.empty()) {
+            if (!remote_connections_enabled()) {
+                status =
+                    "允许远程连接已关闭：先在设置 → 主机打开“允许远程连接”";
+                request_frame();
+                return false;
+            }
             const auto hosts = configured_hosts();
             const bool known = std::any_of(
                 hosts.begin(), hosts.end(),
@@ -6385,6 +6712,9 @@ public:
         if (state_backup_thread_.joinable()) {
             state_backup_thread_.request_stop();
             state_backup_thread_.join();
+        }
+        if (host_probe_thread_.joinable()) {
+            host_probe_thread_.join();
         }
         if (tray_notification_thread_.joinable()) {
             tray_notification_thread_.request_stop();
@@ -9799,6 +10129,7 @@ public:
             }
             case SettingsTab::hosts: {
                 const auto hosts = configured_hosts();
+                const bool enabled = remote_connections_enabled();
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 122.0f, "执行主机",
                     TextRole::label, ThemeColor::text_dim);
@@ -9807,7 +10138,7 @@ public:
                         ? std::string("本机")
                         : active_host_name_;
                 if (remote_session_) {
-                    current += " · 远程会话（server/client）";
+                    current += " · 远程会话";
                 } else if (agent) {
                     const auto &host = agent->exec_host();
                     if (!host.hostname.empty()) {
@@ -9820,16 +10151,108 @@ public:
                     panel.x + 24.0f, panel.y + 146.0f,
                     truncate_text(current, 78), TextRole::caption,
                     ThemeColor::text_dim);
+                libliui::ui::ButtonDesc toggle;
+                toggle.label =
+                    std::string("允许远程连接：") +
+                    (enabled ? "开" : "关");
+                toggle.kind = enabled
+                                  ? libliui::ui::ButtonKind::primary
+                                  : libliui::ui::ButtonKind::secondary;
+                toggle.height = 32.0f;
+                if (remote_session_) {
+                    toggle.state = libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, host_toggle_rect(), toggle);
+                (void)canvas.draw_text(
+                    panel.x + 230.0f, panel.y + 179.0f,
+                    "关闭时不建立 ssh 转发或远程窗口",
+                    TextRole::caption, ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 210.0f,
+                    remote_session_
+                        ? "远程会话窗口只读本地主机列表"
+                        : "新建远程连接 · 目标 IP 或 user@host",
+                    TextRole::caption, ThemeColor::text_dim);
+                {
+                    std::string shown = host_input_text();
+                    const std::string_view preedit =
+                        host_edit_ ? host_edit_->preedit()
+                                   : std::string_view{};
+                    const std::size_t cursor =
+                        host_edit_ ? host_edit_->cursor() : 0;
+                    if (!preedit.empty()) {
+                        shown.insert(std::min(cursor, shown.size()),
+                                     preedit);
+                    }
+                    libliui::ui::TextFieldDesc desc;
+                    desc.value = shown;
+                    desc.placeholder =
+                        "例如 192.168.1.3 或 wrz@192.168.1.3";
+                    desc.state =
+                        host_input_focused_
+                            ? libliui::ui::TextFieldState::focused
+                            : libliui::ui::TextFieldState::none;
+                    desc.height = 34.0f;
+                    const Rect field = host_input_rect();
+                    (void)libliui::ui::draw_text_field(canvas, field,
+                                                        desc);
+                    if (host_input_focused_) {
+                        const std::string_view before =
+                            std::string_view(shown).substr(
+                                0, std::min(cursor + preedit.size(),
+                                            shown.size()));
+                        const auto width = canvas.measure_text(
+                            before, TextRole::label,
+                            ThemeColor::text);
+                        const float caret_x = std::min(
+                            field.x + 12.0f +
+                                (width ? *width : 0.0f),
+                            field.x + field.width - 4.0f);
+                        (void)canvas.fill(
+                            Rect{caret_x, field.y + 8.0f, 2.0f,
+                                 field.height - 16.0f},
+                            0.0f, ThemeColor::accent);
+                    }
+                }
+                libliui::ui::ButtonDesc add;
+                add.label = host_probe_busy_.load() ? "正在探测…"
+                                                    : "添加主机";
+                add.kind = libliui::ui::ButtonKind::primary;
+                add.height = 34.0f;
+                if (host_probe_busy_.load() || !enabled ||
+                    remote_session_) {
+                    add.state = libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, host_add_rect(), add);
+                std::string note = host_probe_note_;
+                if (note.empty()) {
+                    note = enabled
+                               ? "填入目标后回车或点“添加主机”；添加后在列表中点击主机打开远程窗口。"
+                               : "允许远程连接已关闭：打开开关后才能新建/连接远程主机。";
+                }
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 276.0f,
+                    truncate_text(note, 78), TextRole::caption,
+                    ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 294.0f,
+                    "主机列表 · " +
+                        std::to_string(hosts.size() + 1),
+                    TextRole::label, ThemeColor::text_dim);
                 const std::size_t visible =
-                    std::min<std::size_t>(hosts.size() + 1, 5);
+                    std::min<std::size_t>(hosts.size() + 1, 4);
                 for (std::size_t index = 0; index < visible;
                      ++index) {
                     const std::string label =
                         index == 0
                             ? std::string("本机")
-                            : hosts[index - 1].name + "  ·  " +
-                                  truncate_text(
-                                      hosts[index - 1].socket, 30);
+                            : hosts[index - 1].name +
+                                  (hosts[index - 1].ssh.empty()
+                                       ? std::string()
+                                       : "  ·  " +
+                                             hosts[index - 1].ssh);
                     const bool selected =
                         index == 0
                             ? active_host_name_.empty()
@@ -9840,23 +10263,36 @@ public:
                     row.kind =
                         selected ? libliui::ui::ButtonKind::primary
                                  : libliui::ui::ButtonKind::secondary;
-                    row.height = 36.0f;
+                    row.height = 34.0f;
                     (void)libliui::ui::draw_button(
                         canvas,
                         host_row_rect(static_cast<int>(index)),
                         row);
+                    if (index > 0 && !remote_session_) {
+                        const bool pending =
+                            host_delete_pending_ ==
+                            hosts[index - 1].name;
+                        libliui::ui::ButtonDesc remove;
+                        remove.label = pending ? "确认删除" : "删除";
+                        remove.kind =
+                            pending
+                                ? libliui::ui::ButtonKind::danger
+                                : libliui::ui::ButtonKind::secondary;
+                        remove.height = 34.0f;
+                        (void)libliui::ui::draw_button(
+                            canvas,
+                            host_delete_rect(
+                                static_cast<int>(index)),
+                            remove);
+                    }
                 }
                 (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 384.0f,
-                    "本机窗口走本机会话；点击其他主机打开该主机的远程会话窗口（server/client）。",
+                    panel.x + 24.0f, panel.y + 466.0f,
+                    "本机窗口始终本机；远程窗口是独立进程，标题栏显示主机名。",
                     TextRole::caption, ThemeColor::text_dim);
                 (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 406.0f,
-                    "远端会话在目标主机上运行并保存；本窗口只是它的客户端（ssh 连接）。",
-                    TextRole::caption, ThemeColor::text_dim);
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 428.0f,
-                    "配置远端主机：RPC 模式 host.add {name, socket, ssh?, remote_socket?}。",
+                    panel.x + 24.0f, panel.y + 486.0f,
+                    "远程窗口经 ssh 连到目标机运行（--remote-session）；每个主机一个实例锁。",
                     TextRole::caption, ThemeColor::text_dim);
                 break;
             }
@@ -10755,6 +11191,7 @@ public:
                 event.button == PointerButton::left) {
                 if (contains(account_close_rect(), event.x, event.y)) {
                     account_panel_open_ = false;
+                    host_input_focused_ = false;
                     snapshot_delete_pending_.clear();
                 } else if (contains(account_panel_rect(), event.x,
                                     event.y)) {
@@ -10779,6 +11216,8 @@ public:
                     }
                     if (switched_tab) {
                         snapshot_delete_pending_.clear();
+                        host_input_focused_ = false;
+                        host_delete_pending_.clear();
                     }
                     if (!switched_tab &&
                         settings_tab_ == SettingsTab::account &&
@@ -10887,21 +11326,47 @@ public:
                     } else if (!switched_tab &&
                                settings_tab_ == SettingsTab::hosts) {
                         const auto hosts = configured_hosts();
-                        const std::size_t visible =
-                            std::min<std::size_t>(hosts.size() + 1, 5);
-                        for (std::size_t index = 0; index < visible;
-                             ++index) {
-                            if (!contains(
-                                    host_row_rect(
-                                        static_cast<int>(index)),
-                                    event.x, event.y)) {
-                                continue;
+                        if (contains(host_toggle_rect(), event.x, event.y)) {
+                            if (!remote_session_) {
+                                toggle_remote_connections_enabled();
                             }
-                            (void)open_host_window(
-                                index == 0
-                                    ? std::string{}
-                                    : hosts[index - 1].name);
-                            break;
+                        } else if (contains(host_input_rect(), event.x,
+                                            event.y)) {
+                            if (!remote_session_) {
+                                host_input_focused_ = true;
+                                set_input_focus(false);
+                                request_frame();
+                            }
+                        } else if (contains(host_add_rect(), event.x,
+                                            event.y)) {
+                            if (!remote_session_ &&
+                                !host_probe_busy_.load()) {
+                                (void)start_add_remote_host();
+                            }
+                        } else {
+                            const std::size_t visible =
+                                std::min<std::size_t>(hosts.size() + 1, 4);
+                            for (std::size_t index = 0; index < visible;
+                                 ++index) {
+                                if (index > 0 && !remote_session_ &&
+                                    contains(host_delete_rect(
+                                                 static_cast<int>(index)),
+                                             event.x, event.y)) {
+                                    (void)delete_remote_host(
+                                        hosts[index - 1].name);
+                                    break;
+                                }
+                                if (!contains(host_row_rect(
+                                                  static_cast<int>(index)),
+                                              event.x, event.y)) {
+                                    continue;
+                                }
+                                (void)open_host_window(
+                                    index == 0
+                                        ? std::string{}
+                                        : hosts[index - 1].name);
+                                break;
+                            }
                         }
                     } else if (!switched_tab &&
                                settings_tab_ ==
@@ -10972,6 +11437,7 @@ public:
                 } else if (!contains(account_panel_rect(), event.x,
                                      event.y)) {
                     account_panel_open_ = false;
+                    host_input_focused_ = false;
                     snapshot_delete_pending_.clear();
                 }
                 request_frame();
@@ -11512,8 +11978,48 @@ public:
             request_frame();
             return;
         }
+        if (account_panel_open_ && settings_tab_ == SettingsTab::hosts &&
+            host_input_focused_) {
+            if (event.keysym == XKB_KEY_Escape) {
+                host_input_focused_ = false;
+                request_frame();
+                return;
+            }
+            if (event.keysym == XKB_KEY_Return ||
+                event.keysym == XKB_KEY_KP_Enter) {
+                if (!event.repeat) {
+                    (void)start_add_remote_host();
+                }
+                return;
+            }
+            if (event.keysym == XKB_KEY_BackSpace) {
+                if (host_edit_) {
+                    (void)host_edit_->delete_backward();
+                }
+                request_frame();
+                return;
+            }
+            if (event.keysym == XKB_KEY_Delete) {
+                if (host_edit_) {
+                    (void)host_edit_->delete_forward();
+                }
+                request_frame();
+                return;
+            }
+            const bool modifier = (event.mods &
+                                   (key_mod_ctrl | key_mod_alt |
+                                    key_mod_super)) != 0;
+            if (!modifier && !event.text.empty()) {
+                if (host_edit_) {
+                    (void)host_edit_->insert_text(event.text);
+                }
+                request_frame();
+            }
+            return;
+        }
         if (account_panel_open_ && event.keysym == XKB_KEY_Escape) {
             account_panel_open_ = false;
+            host_input_focused_ = false;
             request_frame();
             return;
         }
@@ -11838,6 +12344,17 @@ public:
             request_frame();
             return;
         }
+        if (account_panel_open_ && settings_tab_ == SettingsTab::hosts &&
+            host_input_focused_) {
+            if (remote_session_) {
+                return;
+            }
+            if (host_edit_) {
+                (void)host_edit_->apply_text_input(event);
+            }
+            request_frame();
+            return;
+        }
         if (!input_focused_) {
             return;
         }
@@ -11853,6 +12370,24 @@ public:
     }
 
     void handle_paste(std::string_view text) {
+        if (account_panel_open_ &&
+            settings_tab_ == SettingsTab::hosts &&
+            host_input_focused_) {
+            if (!remote_session_ && host_edit_) {
+                std::string filtered;
+                for (const char c : text) {
+                    if (c != '\n' && c != '\r' && c != '\t' &&
+                        c != ' ') {
+                        filtered += c;
+                    }
+                }
+                if (!filtered.empty()) {
+                    (void)host_edit_->insert_text(filtered);
+                }
+                request_frame();
+            }
+            return;
+        }
         if (search_focused_) {
             if (account_panel_open_ || model_menu_open_ ||
                 permission_menu_open_) {
@@ -12740,6 +13275,9 @@ public:
         if (auto probe = jing::SessionStore::open(session_root())) {
             remote_hosts_cache_ = parse_remote_hosts(
                 probe->app_setting("remote_hosts").value_or(""));
+            remote_enabled_cache_ =
+                probe->app_setting("remote_connections_enabled")
+                    .value_or("") == "1";
         }
     }
 
@@ -13778,6 +14316,7 @@ private:
         if (node_view == "jing.settings_panel" &&
             action_view == "close") {
             app->account_panel_open_ = false;
+            app->host_input_focused_ = false;
             return finish();
         }
         if (std::strcmp(node, "jing.wish") == 0 &&
@@ -13836,6 +14375,46 @@ private:
             app->set_search_focus(true);
             app->sync_world();
             return LIBLIUI_RESULT_OK;
+        }
+        if (std::strcmp(node, "jing.settings.hosts.input") == 0 &&
+            std::strcmp(action, "focus") == 0) {
+            if (app->remote_session_) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            app->host_input_focused_ = true;
+            app->set_input_focus(false);
+            app->request_frame();
+            app->sync_world();
+            return LIBLIUI_RESULT_OK;
+        }
+        if (std::strcmp(node, "jing.settings.hosts.input") == 0 &&
+            std::strcmp(action, "set_text") == 0) {
+            if (app->remote_session_) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            try {
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("text") ||
+                    !args["text"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (app->host_edit_) {
+                    (void)app->host_edit_->clear_preedit();
+                    (void)app->host_edit_->set_text(
+                        args["text"].get<std::string>());
+                    const std::size_t end =
+                        app->host_edit_->text().size();
+                    (void)app->host_edit_->set_selection(end, end);
+                }
+                app->request_frame();
+                app->sync_world();
+                return LIBLIUI_RESULT_OK;
+            } catch (...) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
         }
         if (std::strcmp(node, "jing.wish") == 0 &&
             std::strcmp(action, "focus") == 0) {
@@ -14767,6 +15346,7 @@ private:
         }
         if (node == "jing.settings.close") {
             account_panel_open_ = false;
+            host_input_focused_ = false;
             snapshot_delete_pending_.clear();
             return true;
         }
@@ -14974,6 +15554,29 @@ private:
             }
             toggle_state_retention();
             return true;
+        }
+        if (node == "jing.settings.hosts.remote_toggle") {
+            if (remote_session_ || !session_store) {
+                return false;
+            }
+            toggle_remote_connections_enabled();
+            return true;
+        }
+        if (node == "jing.settings.hosts.add") {
+            if (remote_session_ || host_probe_busy_.load() ||
+                !remote_connections_enabled()) {
+                return false;
+            }
+            return start_add_remote_host();
+        }
+        if (const auto index = parse_index_suffix(
+                node, "jing.settings.hosts.delete.");
+            index.has_value()) {
+            const auto hosts = configured_hosts();
+            if (remote_session_ || *index >= hosts.size()) {
+                return false;
+            }
+            return delete_remote_host(hosts[*index].name);
         }
         if (const auto index = parse_index_suffix(
                 node, "jing.settings.hosts.item.");
@@ -16158,6 +16761,7 @@ private:
             }
             case SettingsTab::hosts: {
                 const auto hosts = configured_hosts();
+                const bool enabled = remote_connections_enabled();
                 std::string current =
                     active_host_name_.empty()
                         ? std::string("本机")
@@ -16175,8 +16779,59 @@ private:
                     settings_column_rect(24.0f, 134.0f, 560.0f),
                     "执行主机", "当前 shell 与文件工具的执行主机",
                     current);
+                add_settings_switch(
+                    "jing.settings.hosts.remote_toggle",
+                    host_toggle_rect(), "允许远程连接",
+                    "打开后才建立 ssh 转发与远程会话窗口",
+                    enabled ? "开" : "关", enabled, remote_session_);
+                {
+                    const std::string input_text(host_input_text());
+                    libliui_agency_node_desc input_node{};
+                    input_node.struct_size =
+                        static_cast<std::uint32_t>(sizeof(input_node));
+                    input_node.id = "jing.settings.hosts.input";
+                    input_node.parent = "jing.settings_panel";
+                    input_node.role = "text_field";
+                    input_node.name = "远程连接目标";
+                    input_node.description = "目标 IP 或 user@host";
+                    input_node.value = input_text.c_str();
+                    const Rect input_bounds = host_input_rect();
+                    input_node.bounds[0] = input_bounds.x;
+                    input_node.bounds[1] = input_bounds.y;
+                    input_node.bounds[2] = input_bounds.width;
+                    input_node.bounds[3] = input_bounds.height;
+                    input_node.flags =
+                        LIBLIUI_AGENCY_NODE_HAS_TEXT |
+                        LIBLIUI_AGENCY_NODE_EDITABLE |
+                        LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                        (host_input_focused_
+                             ? LIBLIUI_AGENCY_NODE_FOCUSED
+                             : 0u) |
+                        ((!enabled || remote_session_)
+                             ? LIBLIUI_AGENCY_NODE_DISABLED
+                             : 0u);
+                    static const char *host_input_actions[] = {
+                        "focus", "set_text"};
+                    input_node.actions = host_input_actions;
+                    input_node.action_count = 2;
+                    input_node.caret =
+                        host_edit_ ? host_edit_->cursor() : 0;
+                    input_node.anchor =
+                        host_edit_ ? host_edit_->anchor() : 0;
+                    set_dynamic_node(input_node);
+                }
+                add_settings_button(
+                    "jing.settings.hosts.add", host_add_rect(),
+                    "添加主机", "探测目标并加入主机列表", {},
+                    host_probe_busy_.load() || !enabled ||
+                        remote_session_);
+                add_settings_label(
+                    "jing.settings.hosts.note",
+                    settings_column_rect(24.0f, 262.0f, 560.0f),
+                    "远程连接提示", "新建远程连接提示",
+                    host_probe_note_);
                 const std::size_t visible =
-                    std::min<std::size_t>(hosts.size() + 1, 5);
+                    std::min<std::size_t>(hosts.size() + 1, 4);
                 for (std::size_t index = 0; index < visible;
                      ++index) {
                     const std::string id =
@@ -16191,24 +16846,43 @@ private:
                             : hosts[index - 1].name ==
                                   active_host_name_;
                     const std::string value =
-                        index == 0 ? std::string("本机")
-                                   : hosts[index - 1].socket;
+                        index == 0
+                            ? std::string("本机")
+                            : (!hosts[index - 1].ssh.empty()
+                                   ? hosts[index - 1].ssh
+                                   : hosts[index - 1].socket);
                     add_settings_node(
                         id,
                         host_row_rect(static_cast<int>(index)),
                         "button", label,
-                        selected ? "当前窗口的主机" : "在新窗口打开该主机",
+                        selected ? "当前窗口的主机"
+                                 : "在新窗口打开该主机",
                         value,
                         LIBLIUI_AGENCY_NODE_FOCUSABLE |
                             (selected ? LIBLIUI_AGENCY_NODE_SELECTED
                                       : 0u),
                         false, invoke_actions, 1);
+                    if (index > 0 && !remote_session_) {
+                        const bool pending =
+                            host_delete_pending_ ==
+                            hosts[index - 1].name;
+                        add_settings_button(
+                            "jing.settings.hosts.delete." +
+                                std::to_string(index - 1),
+                            host_delete_rect(
+                                static_cast<int>(index)),
+                            pending ? "确认删除" : "删除",
+                            "删除该主机（需二次确认）",
+                            hosts[index - 1].name, false);
+                    }
                 }
                 add_settings_label(
                     "jing.settings.hosts.hint",
-                    settings_column_rect(24.0f, 384.0f, 560.0f),
+                    settings_column_rect(24.0f, 458.0f, 560.0f),
                     "主机说明", "主机切换说明",
-                    "默认本机；RPC 模式用 host.add 配置远端主机。");
+                    enabled
+                        ? "本机始终本机；点击远程主机在独立窗口打开远程会话。"
+                        : "允许远程连接已关闭：只使用本机；打开开关后可连接远程主机。");
                 break;
             }
             case SettingsTab::backup: {
@@ -16666,6 +17340,45 @@ private:
         }
         process_agent_window_action();
         sync_desktop_control_state();
+        {
+            std::optional<RemoteHostProbeOutcome> probe;
+            {
+                std::lock_guard lock(host_probe_mutex_);
+                if (host_probe_outcome_) {
+                    probe = std::move(*host_probe_outcome_);
+                    host_probe_outcome_.reset();
+                }
+            }
+            if (probe) {
+                if (!probe->error.empty()) {
+                    host_probe_note_ = probe->error;
+                    status = probe->error;
+                } else if (session_store && !remote_session_) {
+                    auto hosts = configured_hosts();
+                    bool replaced = false;
+                    for (RemoteHostConfig &host : hosts) {
+                        if (host.name == probe->host.name) {
+                            host = probe->host;
+                            replaced = true;
+                            break;
+                        }
+                    }
+                    if (!replaced) {
+                        hosts.push_back(probe->host);
+                    }
+                    (void)session_store->set_app_setting(
+                        "remote_hosts", remote_hosts_to_json(hosts));
+                    host_probe_note_ = probe->note;
+                    status = probe->note;
+                    host_delete_pending_.clear();
+                    if (host_edit_) {
+                        (void)host_edit_->set_text(std::string_view{});
+                    }
+                    world_dirty_ = true;
+                }
+                request_frame();
+            }
+        }
         std::optional<PathPickerResult> picked_directory;
         {
             std::lock_guard lock(path_picker_mutex_);
@@ -16865,6 +17578,7 @@ private:
                 permission_menu_open_ = false;
                 session_context_menu_open_ = false;
                 account_panel_open_ = false;
+                host_input_focused_ = false;
                 pending_question_ = std::move(queued.question);
                 status = "等待你的选择";
                 set_input_focus(false);
@@ -17347,6 +18061,24 @@ private:
                 state.anchor = static_cast<std::int32_t>(
                     search_edit_->anchor());
             }
+        } else if (host_input_focused_) {
+            state.enabled = true;
+            const Rect field = host_input_rect();
+            state.x = static_cast<std::int32_t>(
+                std::lround(field.x + 12.0f));
+            state.y = static_cast<std::int32_t>(
+                std::lround(field.y + 8.0f));
+            state.w = 2;
+            state.h = std::max(
+                1, static_cast<std::int32_t>(
+                       std::lround(field.height - 16.0f)));
+            state.surrounding = host_input_text();
+            if (host_edit_) {
+                state.cursor = static_cast<std::int32_t>(
+                    host_edit_->cursor());
+                state.anchor = static_cast<std::int32_t>(
+                    host_edit_->anchor());
+            }
         } else if (input_focused_) {
             state.enabled = true;
             Rect caret = input_caret_rect_;
@@ -17381,6 +18113,12 @@ private:
                 (void)search_edit_->clear_preedit();
             }
         }
+        if (focused && host_input_focused_) {
+            host_input_focused_ = false;
+            if (host_edit_) {
+                (void)host_edit_->clear_preedit();
+            }
+        }
         input_focused_ = focused;
         if (!focused) {
             if (input_edit_) {
@@ -17401,6 +18139,12 @@ private:
             if (input_edit_) {
                 (void)input_edit_->clear_preedit();
             }
+            if (host_input_focused_) {
+                host_input_focused_ = false;
+                if (host_edit_) {
+                    (void)host_edit_->clear_preedit();
+                }
+            }
             input_dragging_ = false;
             search_focused_ = true;
             sync_text_input_state();
@@ -17417,6 +18161,14 @@ private:
 
     std::optional<TextEdit> input_edit_;
     std::optional<TextEdit> search_edit_;
+    std::optional<TextEdit> host_edit_;
+    bool host_input_focused_ = false;
+    std::atomic_bool host_probe_busy_{false};
+    std::mutex host_probe_mutex_;
+    std::optional<RemoteHostProbeOutcome> host_probe_outcome_;
+    std::string host_probe_note_;
+    std::thread host_probe_thread_;
+    std::string host_delete_pending_;
     bool input_dragging_ = false;
     bool touch_active_ = false;
     std::uint32_t touch_id_ = 0;
@@ -17584,6 +18336,7 @@ private:
     // `libliui_jing --mode rpc` server on another host; session_store is a
     // local mirror of that server's sessions and agent is unused.
     bool remote_session_ = false;
+    bool remote_enabled_cache_ = false;
     std::string remote_host_;
     std::shared_ptr<RemoteSessionLink> remote_link_;
     std::mutex remote_events_mutex_;
@@ -18765,6 +19518,9 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"current", active_host},
                       {"default", store.app_setting("remote_host_default")
                                       .value_or("")},
+                      {"remote_connections_enabled",
+                       store.app_setting("remote_connections_enabled")
+                               .value_or("") == "1"},
                       {"exec_host_kind", settings.exec_host.kind},
                       {"exec_hostname", settings.exec_host.hostname}});
             continue;
@@ -18870,6 +19626,12 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             RemoteHostConfig target;
             if (!wanted.empty()) {
+                if (store.app_setting("remote_connections_enabled")
+                        .value_or("") != "1") {
+                    response(id, false, nlohmann::json::object(),
+                             "允许远程连接已关闭（设置 → 主机 → 允许远程连接）");
+                    continue;
+                }
                 const auto hosts = parse_remote_hosts(
                     store.app_setting("remote_hosts").value_or(""));
                 const auto found = std::find_if(
@@ -19247,11 +20009,29 @@ int main(int argc, char **argv) {
     // its socket is not up.
     std::vector<RemoteHostConfig> remote_hosts;
     std::string active_host_name;
+    std::string remote_ssh_target;
     std::optional<SshTunnel> ssh_tunnel;
     if (!remote_session_host.empty()) {
         // Remote session client: the server on the target host owns the
         // sessions; this window only mirrors/drives them, so no unixd
-        // connection or ssh tunnel is needed here.
+        // connection or ssh tunnel is needed here. "允许远程连接" gates the
+        // whole remote path: with the switch off no ssh is started.
+        auto probe = jing::SessionStore::open(session_root());
+        if (!probe) {
+            std::fprintf(stderr, "session store failed: %s\n",
+                         probe.error().c_str());
+            return 1;
+        }
+        if (probe->app_setting("remote_connections_enabled")
+                .value_or("") != "1") {
+            std::fprintf(stderr,
+                         "remote connections disabled: 允许远程连接已关闭"
+                         "（设置 → 主机）\n");
+            return 2;
+        }
+        remote_ssh_target = resolve_ssh_target(
+            probe->app_setting("remote_hosts").value_or(""),
+            remote_session_host);
         active_host_name = remote_session_host;
     } else {
         const bool ad_hoc = !unix_socket.empty();
@@ -19280,6 +20060,14 @@ int main(int argc, char **argv) {
                 if (found == remote_hosts.end()) {
                     std::fprintf(stderr, "unknown unix host: %s\n",
                                  wanted.c_str());
+                    return 2;
+                }
+                if (probe->app_setting("remote_connections_enabled")
+                        .value_or("") != "1") {
+                    std::fprintf(
+                        stderr,
+                        "remote connections disabled: 允许远程连接已关闭"
+                        "（设置 → 主机）\n");
                     return 2;
                 }
                 unix_socket = found->socket;
@@ -19512,7 +20300,7 @@ int main(int argc, char **argv) {
             app.enqueue_remote_event(std::move(value));
         });
         std::string link_error;
-        if (!link->start(remote_session_host, link_error)) {
+        if (!link->start(remote_ssh_target, link_error)) {
             std::fprintf(stderr, "remote session %s: %s\n",
                          remote_session_host.c_str(),
                          link_error.c_str());

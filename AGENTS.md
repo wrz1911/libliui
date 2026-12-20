@@ -771,6 +771,33 @@
     `remote_host_default` 只影响 RPC。2026-12-20 真实 note 验证：note 上跑着
     本地景（会话 hi~）时本机 `--remote-session note` 打开“远程会话 note”窗口，
     镜像出 note 的会话列表与 3 条消息，hosts.current 为“note · 远程会话”。
+    **远程连接开关与新建流程（2026-12-20 用户要求）**：app_settings
+    `remote_connections_enabled`（默认关）；`App::remote_connections_enabled`
+    / `toggle_remote_connections_enabled`，World 节点
+    `jing.settings.hosts.remote_toggle`；关时 `--remote-session`、main 的
+    `--unix-host`/default host（rc 2）、RPC `host.select`（host.list 带
+    remote_connections_enabled）和 `App::open_host_window` 都拒绝远程主机。
+    主机页新增输入框 `host_edit_`（TextEdit，`jing.settings.hosts.input`
+    role text_field，actions focus/set_text，handle_key/apply_text_input/
+    paste 单独焦点，不依赖 composer focus）、`jing.settings.hosts.add`
+    按钮和 `start_add_remote_host()`：后台 std::thread `popen ssh -o
+    BatchMode=yes -o ConnectTimeout=4 -o StrictHostKeyChecking=accept-new
+    (JING_REMOTE_SSH 可换) 'hostname; XDG_RUNTIME_DIR; id -u'` → drain_events
+    消费 `host_probe_outcome_` 写入 remote_hosts（name=远端 hostname、ssh=
+    user@ip 或输入、remote_socket=/run/user/<uid>/libliui/unix.sock、socket=
+    local_runtime_dir()/libliui/<name>.sock）；输入 IP 自动补当前用户名，
+    ssh 目标由 `resolve_ssh_target(hosts_json,name)` 在 --remote-session 启动
+    时解析（同时给 RemoteSessionLink ssh -T 用）。主机行带删除按钮
+    `jing.settings.hosts.delete.<i>`（二次确认）。新增测试
+    `jing.host_add`；`jing.remote_hosts`/`jing.host_windows`/
+    `jing.remote_session` 测试需先在 app_settings 写
+    remote_connections_enabled=1。
+    **unixd 多客户端（2026-12-20）**：find_session 失败只发错误并返回 true
+    （不再关闭整条连接）；poll 发送失败把 events 放回队首且 send 成功才
+    erase（并校验 map 中是同一 shared_ptr）；finished 后 shell.input/
+    shell.signal 返回 INVALID_STATE；shell.input 遇 EAGAIN 用
+    poll(POLLOUT) 等最多 5s 写全；新增 tests/unixd/test_unixd_multiclient.py
+    （CMake unixd.multiclient）与 docs/UNIXD.md“多客户端并发与同步”。
     备份/工作区目录使用 kdialog（或 zenity）原生目录选择器；
     工作区切换会 chdir、更新 Agent 的 workspace_root，并在 backup_source
     仍指向旧工作区时同步更新；Git 备份目录存 `app_settings.git_backup_path`，

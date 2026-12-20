@@ -225,6 +225,27 @@ def main() -> int:
         if not listed.get("ok") or listed["data"]["hosts"]:
             print(f"unexpected initial hosts: {listed}", file=sys.stderr)
             return 1
+        if listed["data"].get("remote_connections_enabled") is not False:
+            print(f"remote connections should default off: {listed}",
+                  file=sys.stderr)
+            return 1
+        # Remote hosts require the settings switch "允许远程连接".
+        disabled = rpc.call({"type": "host.select", "name": "box"})
+        if disabled.get("ok"):
+            print(f"host.select worked with switch off: {disabled}",
+                  file=sys.stderr)
+            return 1
+        database = sqlite3.connect(db_path, timeout=5)
+        try:
+            database.execute(
+                "INSERT INTO app_settings(key, value, updated_at) "
+                "VALUES('remote_connections_enabled', '1', ?) "
+                "ON CONFLICT(key) DO UPDATE SET "
+                "value = excluded.value, updated_at = excluded.updated_at",
+                (int(time.time() * 1000),))
+            database.commit()
+        finally:
+            database.close()
         state_now = rpc.call({"type": "get_state"})
         if state_now["data"].get("host") != "" or \
                 state_now["data"].get("exec_host_kind") != "local":

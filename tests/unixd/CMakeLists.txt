@@ -8,4 +8,9 @@ if(Python3_Interpreter_FOUND)
             $<TARGET_FILE:libliui_unixd>
             $<TARGET_FILE:libliui_unix_client_test>)
     set_tests_properties(unixd.protocol PROPERTIES TIMEOUT 30)
+    add_test(NAME unixd.multiclient
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_unixd_multiclient.py
+            $<TARGET_FILE:libliui_unixd>)
+    set_tests_properties(unixd.multiclient PROPERTIES TIMEOUT 60)
 endif()

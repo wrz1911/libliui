@@ -125,6 +125,11 @@ if(Python3_Interpreter_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_host_windows.py
                 $<TARGET_FILE:libliui_jing>)
         set_tests_properties(jing.host_windows PROPERTIES TIMEOUT 90)
+        add_test(NAME jing.host_add
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_host_add.py
+                $<TARGET_FILE:libliui_jing>)
+        set_tests_properties(jing.host_add PROPERTIES TIMEOUT 90)
         add_test(NAME jing.remote_session
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_remote_session.py
