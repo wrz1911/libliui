@@ -113,4 +113,5 @@
 - Canvas contract and usage: `docs/CANVAS-CONTRACT.md`, `docs/CANVAS-USAGE.md`
 - Canvas roadmap: `docs/CANVAS-ROADMAP.md`
 - Public UI boundary: `docs/PUBLIC-UI-CONTRACT.md`
+- Style engine prototype: `docs/XUN-WEI-FENG-STYLE.md`, `include/libliui/xun.hpp`
 - Decision records: `docs/history/DECISIONS.md`

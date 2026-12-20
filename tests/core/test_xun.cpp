@@ -1,0 +1,180 @@
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include "libliui/xun.hpp"
+
+namespace {
+
+bool near(float left, float right, float epsilon = 0.01f) {
+    return std::abs(left - right) <= epsilon;
+}
+
+bool check(bool value, const char *message) {
+    if (!value) {
+        std::fprintf(stderr, "xun test: %s\n", message);
+    }
+    return value;
+}
+
+bool has_code(const libliui::xun::Plan &plan,
+              libliui::xun::DiagnosticCode code) {
+    for (const auto &diagnostic : plan.diagnostics) {
+        if (diagnostic.code == code) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+int main() {
+    using namespace libliui::xun;
+
+    auto theme = libliui::ui::Theme::create(libliui::ui::ThemeKind::dark);
+    if (!check(theme.has_value(), "theme creation")) {
+        return 1;
+    }
+    auto engine = Engine::create();
+    if (!check(engine.has_value(), "engine creation")) {
+        return 1;
+    }
+
+    Scene scene;
+    scene.revision = 7;
+    scene.root.id = "root";
+    scene.root.kind = Kind::column;
+    scene.root.role = Role::panel;
+    scene.root.layout.width = SizeSpec::fill();
+    scene.root.layout.height = SizeSpec::hug();
+    scene.root.layout.padding =
+        Insets::all(Length::space(SpaceToken::lg));
+    scene.root.layout.gap = Length::space(SpaceToken::md);
+
+    Node title;
+    title.id = "title";
+    title.kind = Kind::text;
+    title.role = Role::title;
+    title.layout.width = SizeSpec::fill();
+    title.layout.height = SizeSpec::hug();
+    title.text = "Deploy";
+
+    Node body;
+    body.id = "body";
+    body.kind = Kind::text;
+    body.role = Role::body;
+    body.layout.width = SizeSpec::fill();
+    body.layout.height = SizeSpec::hug();
+    body.text = "The new build will be published to the stable channel.";
+
+    scene.root.children.push_back(title);
+    scene.root.children.push_back(body);
+
+    const auto solved = engine->solve(*theme, scene, Viewport{360.0f, 480.0f});
+    if (!check(solved.has_value(), "solve card")) {
+        return 1;
+    }
+    const Plan &plan = *solved;
+    if (!check(plan.diagnostics.empty(),
+               "card should not produce diagnostics") ||
+        !check(near(plan.root.box.width, 360.0f),
+               "root fills viewport width") ||
+        !check(plan.root.children.size() == 2,
+               "root has two children") ||
+        !check(plan.root.style.fill.has_value(),
+               "panel role resolves fill token")) {
+        return 1;
+    }
+    const SolvedNode &solved_title = plan.root.children[0];
+    const SolvedNode &solved_body = plan.root.children[1];
+    if (!check(solved_title.style.text.has_value(),
+               "title resolves a text style") ||
+        !check(near(solved_title.box.x, 16.0f),
+               "title starts at root padding") ||
+        !check(near(solved_title.box.width, 328.0f),
+               "title fills available width") ||
+        !check(near(solved_body.box.y,
+                    solved_title.box.y + solved_title.box.height + 12.0f),
+               "body follows title with gap") ||
+        !check(near(plan.root.box.height,
+                    solved_title.box.height + solved_body.box.height + 44.0f),
+               "root height hugs content and padding")) {
+        return 1;
+    }
+    if (!check(find_node(plan.root, "body") == &solved_body,
+               "find_node finds nested id")) {
+        return 1;
+    }
+
+    // Width Fill in a row is main-axis Fill; the first prototype reports it
+    // instead of silently treating it as Hug.
+    Scene row_scene;
+    row_scene.root.id = "row";
+    row_scene.root.kind = Kind::row;
+    row_scene.root.layout.width = SizeSpec::fixed(Length::px(300.0f));
+    row_scene.root.layout.height = SizeSpec::hug();
+    Node row_child;
+    row_child.id = "row-child";
+    row_child.kind = Kind::text;
+    row_child.role = Role::body;
+    row_child.layout.width = SizeSpec::fill();
+    row_child.text = "child";
+    row_scene.root.children.push_back(row_child);
+    const auto row_plan =
+        engine->solve(*theme, row_scene, Viewport{300.0f, 200.0f});
+    if (!check(row_plan.has_value(), "solve row") ||
+        !check(has_code(*row_plan, DiagnosticCode::unsupported_main_fill),
+               "main-axis Fill is diagnosed")) {
+        return 1;
+    }
+
+    // Width Fill under a Hug column has no bounded parent cross size.
+    Scene hug_scene;
+    hug_scene.root.id = "hug";
+    hug_scene.root.kind = Kind::column;
+    hug_scene.root.layout.width = SizeSpec::hug();
+    hug_scene.root.layout.height = SizeSpec::hug();
+    Node hug_child;
+    hug_child.id = "hug-child";
+    hug_child.kind = Kind::text;
+    hug_child.role = Role::body;
+    hug_child.layout.width = SizeSpec::fill();
+    hug_child.text = "child";
+    hug_scene.root.children.push_back(hug_child);
+    const auto hug_plan =
+        engine->solve(*theme, hug_scene, Viewport{300.0f, 200.0f});
+    if (!check(hug_plan.has_value(), "solve hug") ||
+        !check(has_code(*hug_plan, DiagnosticCode::unbounded_fill),
+               "unbounded Fill is diagnosed")) {
+        return 1;
+    }
+
+    // A fixed-height text node reports measured overflow instead of shrinking
+    // or dropping the content.
+    Scene overflow_scene;
+    overflow_scene.root.id = "overflow-root";
+    overflow_scene.root.kind = Kind::column;
+    overflow_scene.root.layout.width = SizeSpec::fixed(Length::px(300.0f));
+    overflow_scene.root.layout.height = SizeSpec::fixed(Length::px(60.0f));
+    Node long_text;
+    long_text.id = "long-text";
+    long_text.kind = Kind::text;
+    long_text.role = Role::body;
+    long_text.layout.width = SizeSpec::fill();
+    long_text.layout.height = SizeSpec::fixed(Length::px(10.0f));
+    long_text.text =
+        "The new build will be published to the stable channel and the "
+        "release notes will be updated for every platform.";
+    overflow_scene.root.children.push_back(long_text);
+    const auto overflow_plan =
+        engine->solve(*theme, overflow_scene, Viewport{300.0f, 200.0f});
+    if (!check(overflow_plan.has_value(), "solve overflow") ||
+        !check(has_code(*overflow_plan, DiagnosticCode::text_overflow),
+               "text overflow is diagnosed")) {
+        return 1;
+    }
+
+    std::printf("xun headless layout test passed\n");
+    return 0;
+}

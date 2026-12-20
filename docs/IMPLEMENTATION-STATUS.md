@@ -17,9 +17,15 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、719 个 C 符号、228 个头文件），
+  文件自动生成（32 个共享库、719 个 C 符号、229 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
+- 巽为风 Style 引擎 Phase 1 prototype（B-647）：新增 header-only
+  `include/libliui/xun.hpp`，提供 `row`/`column`/`text`、Hug/Fixed、跨轴
+  Fill、padding/gap、Role/Theme 样式解析、headless 文本测量与结构化诊断；
+  `core.xun` 覆盖 headless 布局、Fill 限制与文本溢出。主轴 Fill、JSON
+  工具、patch/diff/inspect、绘制适配器和其他节点仍未实现；不改变现有
+  ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`
   验证 `libliui_llm_recipes_demo`，`core.lap_debug` 验证可选 debug sidecar。

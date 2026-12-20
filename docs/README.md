@@ -50,7 +50,8 @@ libliui 当前持续维护、可验证的真实应用段，也是
   Windows 仅评估，macOS 无限期延后；
 - [`THEMING.md`](THEMING.md)：主题 token；
 - [`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md)：**实验性设计草案**；
-  纯 LLM 使用的样式与排版求解器“巽为风”，尚未实现；
+  纯 LLM 使用的样式与排版求解器“巽为风”；Phase 1 prototype 见
+  [xun.hpp](../include/libliui/xun.hpp)；
 - [`INPUT-STATE.md`](INPUT-STATE.md)：输入、焦点、IME 与覆盖层状态；
 - [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述、输出编码、线性工作空间与纹理颜色空间；
 - [`DESKTOP.md`](DESKTOP.md)：原生 Wayland 桌面捕获与输入控制可选模块（portal、PipeWire 捕获、OCR、KWin 窗口与 EIS 输入已落地；DMA-BUF/音频仍待后续）；

@@ -1,0 +1,874 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <expected>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "libliui/core/canvas.hpp"
+#include "libliui/core/text_layout.h"
+#include "libliui/ui/canvas.hpp"
+#include "libliui/ui/error.hpp"
+#include "libliui/ui/theme.hpp"
+
+namespace libliui::xun {
+
+// Phase-1 prototype of the 巽为风 Style engine. It is header-only and has no
+// Window, GPU, World or LAP dependency. The author provides a value tree;
+// solve() measures text with the public headless text context and returns a
+// deterministic layout snapshot plus diagnostics.
+//
+// Deliberate prototype limits:
+//   * kinds: row, column, text;
+//   * width/height: Hug, Fixed, and Fill only on the parent's cross axis;
+//   * main-axis Fill is reported as unsupported_main_fill for now;
+//   * no role/state recipes beyond the small Role enum below;
+//   * no paint adapter yet: the plan is a queryable layout result.
+
+enum class SpaceToken : std::uint8_t {
+    none,
+    xs,
+    sm,
+    md,
+    lg,
+    xl,
+};
+
+struct Length {
+    enum class Kind : std::uint8_t {
+        literal,
+        token,
+    };
+
+    Kind kind = Kind::literal;
+    float value = 0.0f;
+    SpaceToken token = SpaceToken::none;
+
+    static constexpr Length px(float value) noexcept {
+        Length result;
+        result.kind = Kind::literal;
+        result.value = value;
+        return result;
+    }
+
+    static constexpr Length space(SpaceToken token) noexcept {
+        Length result;
+        result.kind = Kind::token;
+        result.token = token;
+        return result;
+    }
+};
+
+struct Tokens {
+    float space_xs = 4.0f;
+    float space_sm = 8.0f;
+    float space_md = 12.0f;
+    float space_lg = 16.0f;
+    float space_xl = 24.0f;
+
+    [[nodiscard]] float resolve(Length length) const noexcept {
+        if (length.kind == Length::Kind::literal) {
+            return length.value;
+        }
+        switch (length.token) {
+            case SpaceToken::none:
+                return 0.0f;
+            case SpaceToken::xs:
+                return space_xs;
+            case SpaceToken::sm:
+                return space_sm;
+            case SpaceToken::md:
+                return space_md;
+            case SpaceToken::lg:
+                return space_lg;
+            case SpaceToken::xl:
+                return space_xl;
+        }
+        return 0.0f;
+    }
+};
+
+struct Insets {
+    Length left;
+    Length top;
+    Length right;
+    Length bottom;
+
+    static constexpr Insets all(Length value) noexcept {
+        return Insets{value, value, value, value};
+    }
+};
+
+enum class SizeMode : std::uint8_t {
+    hug,
+    fixed,
+    fill,
+};
+
+struct SizeSpec {
+    SizeMode mode = SizeMode::hug;
+    Length value;
+
+    static constexpr SizeSpec hug() noexcept {
+        return SizeSpec{SizeMode::hug, {}};
+    }
+
+    static constexpr SizeSpec fixed(Length value) noexcept {
+        return SizeSpec{SizeMode::fixed, value};
+    }
+
+    static constexpr SizeSpec fill() noexcept {
+        return SizeSpec{SizeMode::fill, {}};
+    }
+};
+
+struct Layout {
+    SizeSpec width;
+    SizeSpec height;
+    Insets padding;
+    Length gap;
+};
+
+enum class Kind : std::uint8_t {
+    row,
+    column,
+    text,
+};
+
+enum class Role : std::uint8_t {
+    plain,
+    panel,
+    title,
+    body,
+    caption,
+    action_primary,
+    action_secondary,
+};
+
+struct Style {
+    std::optional<ui::TextRole> text_role;
+    std::optional<ui::ThemeColor> text_color;
+    std::optional<ui::ThemeColor> fill;
+    std::optional<ui::ThemeColor> border;
+    std::optional<float> border_width;
+    std::optional<float> opacity;
+};
+
+struct Node {
+    std::string id;
+    Kind kind = Kind::column;
+    Role role = Role::plain;
+    Layout layout;
+    Style style;
+    std::string text;
+    std::vector<Node> children;
+};
+
+struct Scene {
+    std::uint64_t revision = 0;
+    Node root;
+};
+
+struct Viewport {
+    float width = 0.0f;
+    float height = 0.0f;
+};
+
+struct Box {
+    float x = 0.0f;
+    float y = 0.0f;
+    float width = 0.0f;
+    float height = 0.0f;
+};
+
+struct TextBlock {
+    float width = 0.0f;
+    float height = 0.0f;
+    std::uint32_t line_count = 0;
+};
+
+struct ResolvedStyle {
+    std::optional<ui::TextRole> text_role;
+    std::optional<ui::ThemeColor> text_color;
+    std::optional<core::TextStyle> text;
+    std::optional<core::Color> fill;
+    std::optional<core::Color> border;
+    float border_width = 0.0f;
+    float opacity = 1.0f;
+};
+
+enum class Severity : std::uint8_t {
+    warning,
+    error,
+};
+
+enum class DiagnosticCode : std::uint8_t {
+    empty_id,
+    duplicate_id,
+    text_has_children,
+    unsupported_main_fill,
+    unbounded_fill,
+    content_overflow,
+    text_overflow,
+    text_measure_failed,
+    text_style_failed,
+    color_resolve_failed,
+};
+
+struct Diagnostic {
+    Severity severity = Severity::warning;
+    DiagnosticCode code = DiagnosticCode::content_overflow;
+    std::string node;
+    std::string message;
+    float required = 0.0f;
+    float available = 0.0f;
+};
+
+struct SolvedNode {
+    std::string id;
+    Kind kind = Kind::column;
+    Box box;
+    Box content;
+    std::optional<TextBlock> text;
+    ResolvedStyle style;
+    std::vector<SolvedNode> children;
+};
+
+struct Plan {
+    std::uint64_t revision = 0;
+    SolvedNode root;
+    std::vector<Diagnostic> diagnostics;
+};
+
+[[nodiscard]] inline const SolvedNode *
+find_node(const SolvedNode &node, std::string_view id) noexcept {
+    if (std::string_view(node.id) == id) {
+        return &node;
+    }
+    for (const SolvedNode &child : node.children) {
+        if (const SolvedNode *found = find_node(child, id);
+            found != nullptr) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+namespace detail {
+
+struct ResolvedInsets {
+    float left = 0.0f;
+    float top = 0.0f;
+    float right = 0.0f;
+    float bottom = 0.0f;
+};
+
+enum class FillPolicy : std::uint8_t {
+    allowed,
+    unbounded,
+    unsupported_main_axis,
+};
+
+struct Env {
+    float max_width = 0.0f;
+    float max_height = 0.0f;
+    FillPolicy fill_width = FillPolicy::unbounded;
+    FillPolicy fill_height = FillPolicy::unbounded;
+};
+
+struct AxisResult {
+    float size = 0.0f;
+    bool exact = false;
+};
+
+struct Measure {
+    float width = 0.0f;
+    float height = 0.0f;
+    ResolvedInsets padding;
+    float gap = 0.0f;
+    ResolvedStyle style;
+    std::optional<TextBlock> text;
+    std::vector<Measure> children;
+};
+
+inline Style role_style(Role role) noexcept {
+    Style style;
+    switch (role) {
+        case Role::plain:
+            break;
+        case Role::panel:
+            style.fill = ui::ThemeColor::surface;
+            style.border = ui::ThemeColor::border;
+            style.border_width = 1.0f;
+            break;
+        case Role::title:
+            style.text_role = ui::TextRole::title;
+            style.text_color = ui::ThemeColor::text;
+            break;
+        case Role::body:
+            style.text_role = ui::TextRole::body;
+            style.text_color = ui::ThemeColor::text;
+            break;
+        case Role::caption:
+            style.text_role = ui::TextRole::caption;
+            style.text_color = ui::ThemeColor::text_dim;
+            break;
+        case Role::action_primary:
+            style.fill = ui::ThemeColor::accent;
+            style.text_role = ui::TextRole::label;
+            style.text_color = ui::ThemeColor::on_accent;
+            break;
+        case Role::action_secondary:
+            style.fill = ui::ThemeColor::surface;
+            style.border = ui::ThemeColor::border;
+            style.border_width = 1.0f;
+            style.text_role = ui::TextRole::label;
+            style.text_color = ui::ThemeColor::text;
+            break;
+    }
+    return style;
+}
+
+inline void add_diagnostic(std::vector<Diagnostic> &diagnostics,
+                           Severity severity, DiagnosticCode code,
+                           const Node &node, std::string message,
+                           float required = 0.0f,
+                           float available = 0.0f) {
+    diagnostics.push_back(Diagnostic{
+        .severity = severity,
+        .code = code,
+        .node = node.id,
+        .message = std::move(message),
+        .required = required,
+        .available = available,
+    });
+}
+
+inline void validate_node(const Node &node,
+                          std::unordered_set<std::string> &ids,
+                          std::vector<Diagnostic> &diagnostics) {
+    if (node.id.empty()) {
+        add_diagnostic(diagnostics, Severity::error,
+                       DiagnosticCode::empty_id, node,
+                       "node id is empty");
+    } else if (!ids.emplace(node.id).second) {
+        add_diagnostic(diagnostics, Severity::error,
+                       DiagnosticCode::duplicate_id, node,
+                       "duplicate node id");
+    }
+    if (node.kind == Kind::text && !node.children.empty()) {
+        add_diagnostic(diagnostics, Severity::error,
+                       DiagnosticCode::text_has_children, node,
+                       "text node cannot have children");
+    }
+    for (const Node &child : node.children) {
+        validate_node(child, ids, diagnostics);
+    }
+}
+
+inline ResolvedStyle resolve_style(const Node &node,
+                                   const ui::Theme &theme,
+                                   std::vector<Diagnostic> &diagnostics) {
+    Style style = role_style(node.role);
+    if (node.style.text_role) {
+        style.text_role = node.style.text_role;
+    }
+    if (node.style.text_color) {
+        style.text_color = node.style.text_color;
+    }
+    if (node.style.fill) {
+        style.fill = node.style.fill;
+    }
+    if (node.style.border) {
+        style.border = node.style.border;
+    }
+    if (node.style.border_width) {
+        style.border_width = node.style.border_width;
+    }
+    if (node.style.opacity) {
+        style.opacity = node.style.opacity;
+    }
+    if (node.kind == Kind::text) {
+        if (!style.text_role) {
+            style.text_role = ui::TextRole::body;
+        }
+        if (!style.text_color) {
+            style.text_color = ui::ThemeColor::text;
+        }
+    }
+    ResolvedStyle result;
+    result.text_role = style.text_role;
+    result.text_color = style.text_color;
+    result.border_width = style.border_width.value_or(0.0f);
+    result.opacity = style.opacity.value_or(1.0f);
+    if (style.text_role && style.text_color) {
+        const auto text =
+            ui::text_style(theme, *style.text_role, *style.text_color);
+        if (text) {
+            result.text = *text;
+        } else {
+            add_diagnostic(diagnostics, Severity::warning,
+                           DiagnosticCode::text_style_failed, node,
+                           "text role/color failed to resolve");
+        }
+    }
+    if (style.fill) {
+        const auto color = theme.color(*style.fill);
+        if (color) {
+            result.fill = *color;
+        } else {
+            add_diagnostic(diagnostics, Severity::warning,
+                           DiagnosticCode::color_resolve_failed, node,
+                           "fill color failed to resolve");
+        }
+    }
+    if (style.border) {
+        const auto color = theme.color(*style.border);
+        if (color) {
+            result.border = *color;
+        } else {
+            add_diagnostic(diagnostics, Severity::warning,
+                           DiagnosticCode::color_resolve_failed, node,
+                           "border color failed to resolve");
+        }
+    }
+    return result;
+}
+
+inline AxisResult resolve_axis(SizeSpec spec, const Tokens &tokens,
+                               float available, FillPolicy policy) noexcept {
+    switch (spec.mode) {
+        case SizeMode::fixed:
+            return AxisResult{tokens.resolve(spec.value), true};
+        case SizeMode::fill:
+            if (policy == FillPolicy::allowed) {
+                return AxisResult{available, true};
+            }
+            return AxisResult{0.0f, false};
+        case SizeMode::hug:
+            return AxisResult{0.0f, false};
+    }
+    return AxisResult{0.0f, false};
+}
+
+inline libliui_text_style public_text_style(const core::TextStyle &style) noexcept {
+    libliui_text_style result{};
+    result.struct_size = sizeof(result);
+    result.size = style.size;
+    result.color = libliui_color{style.color.r, style.color.g,
+                                 style.color.b, style.color.a};
+    result.flags =
+        (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
+        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
+        (style.strikethrough ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH : 0u) |
+        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
+    return result;
+}
+
+inline std::optional<TextBlock> measure_text(
+    const Node &node, const core::TextStyle &style, float max_width,
+    libliui_core_text_context *context,
+    std::vector<Diagnostic> &diagnostics) {
+    if (node.text.empty()) {
+        return TextBlock{0.0f, 0.0f, 0u};
+    }
+    if (context == nullptr) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::text_measure_failed, node,
+                       "text context is unavailable");
+        return std::nullopt;
+    }
+    libliui_core_text_run run{};
+    run.struct_size = sizeof(run);
+    run.utf8 = node.text.data();
+    run.utf8_length = static_cast<std::uint32_t>(node.text.size());
+    run.style = public_text_style(style);
+    libliui_core_text_layout layout{};
+    layout.struct_size = sizeof(layout);
+    const libliui_result result = libliui_core_text_context_measure(
+        context, &run, 1, std::max(0.0f, max_width), &layout);
+    if (result != LIBLIUI_RESULT_OK) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::text_measure_failed, node,
+                       "headless text measurement failed");
+        return std::nullopt;
+    }
+    return TextBlock{layout.width, layout.height, layout.line_count};
+}
+
+inline Measure measure_node(const Node &node, const Env &env,
+                            const ui::Theme &theme, const Tokens &tokens,
+                            libliui_core_text_context *text_context,
+                            std::vector<Diagnostic> &diagnostics);
+
+inline float content_extent(float size, float padding) noexcept {
+    return std::max(0.0f, size - padding);
+}
+
+inline Measure measure_text_node(
+    const Node &node, const Env &env, const ui::Theme &theme,
+    const Tokens &tokens, libliui_core_text_context *text_context,
+    std::vector<Diagnostic> &diagnostics) {
+    Measure measured;
+    measured.style = resolve_style(node, theme, diagnostics);
+    const float pad_left = tokens.resolve(node.layout.padding.left);
+    const float pad_top = tokens.resolve(node.layout.padding.top);
+    const float pad_right = tokens.resolve(node.layout.padding.right);
+    const float pad_bottom = tokens.resolve(node.layout.padding.bottom);
+    measured.padding = ResolvedInsets{pad_left, pad_top, pad_right,
+                                      pad_bottom};
+    const float pad_x = pad_left + pad_right;
+    const float pad_y = pad_top + pad_bottom;
+    const AxisResult width =
+        resolve_axis(node.layout.width, tokens, env.max_width,
+                     env.fill_width);
+    const AxisResult height =
+        resolve_axis(node.layout.height, tokens, env.max_height,
+                     env.fill_height);
+    if (node.layout.width.mode == SizeMode::fill &&
+        env.fill_width != FillPolicy::allowed) {
+        add_diagnostic(
+            diagnostics, Severity::warning,
+            env.fill_width == FillPolicy::unsupported_main_axis
+                ? DiagnosticCode::unsupported_main_fill
+                : DiagnosticCode::unbounded_fill,
+            node,
+            env.fill_width == FillPolicy::unsupported_main_axis
+                ? "Fill is not supported on this main axis yet"
+                : "Fill width requires a bounded parent");
+    }
+    if (node.layout.height.mode == SizeMode::fill &&
+        env.fill_height != FillPolicy::allowed) {
+        add_diagnostic(
+            diagnostics, Severity::warning,
+            env.fill_height == FillPolicy::unsupported_main_axis
+                ? DiagnosticCode::unsupported_main_fill
+                : DiagnosticCode::unbounded_fill,
+            node,
+            env.fill_height == FillPolicy::unsupported_main_axis
+                ? "Fill is not supported on this main axis yet"
+                : "Fill height requires a bounded parent");
+    }
+    const float max_text_width =
+        width.exact ? content_extent(width.size, pad_x)
+                    : content_extent(env.max_width, pad_x);
+    const core::TextStyle fallback{};
+    const core::TextStyle &style =
+        measured.style.text ? *measured.style.text : fallback;
+    measured.text = measure_text(node, style, max_text_width,
+                                 text_context, diagnostics);
+    const float text_width =
+        measured.text ? measured.text->width : 0.0f;
+    const float text_height =
+        measured.text ? measured.text->height : 0.0f;
+    measured.width = width.exact ? width.size : text_width + pad_x;
+    measured.height = height.exact ? height.size : text_height + pad_y;
+    if (height.exact && text_height + pad_y > height.size + 0.01f) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::text_overflow, node,
+                       "text exceeds its fixed height",
+                       text_height + pad_y, height.size);
+    }
+    return measured;
+}
+
+inline float max_child_width(const Measure &measured) noexcept {
+    float result = 0.0f;
+    for (const Measure &child : measured.children) {
+        result = std::max(result, child.width);
+    }
+    return result;
+}
+
+inline float max_child_height(const Measure &measured) noexcept {
+    float result = 0.0f;
+    for (const Measure &child : measured.children) {
+        result = std::max(result, child.height);
+    }
+    return result;
+}
+
+inline float sum_child_widths(const Measure &measured,
+                              float gap) noexcept {
+    float result = 0.0f;
+    for (std::size_t index = 0; index < measured.children.size(); ++index) {
+        if (index != 0) {
+            result += gap;
+        }
+        result += measured.children[index].width;
+    }
+    return result;
+}
+
+inline float sum_child_heights(const Measure &measured,
+                               float gap) noexcept {
+    float result = 0.0f;
+    for (std::size_t index = 0; index < measured.children.size(); ++index) {
+        if (index != 0) {
+            result += gap;
+        }
+        result += measured.children[index].height;
+    }
+    return result;
+}
+
+inline void check_content_overflow(const Node &node,
+                                    Severity severity,
+                                    float required, float available,
+                                    const char *message,
+                                    std::vector<Diagnostic> &diagnostics) {
+    if (required > available + 0.01f) {
+        add_diagnostic(diagnostics, severity,
+                       DiagnosticCode::content_overflow, node, message,
+                       required, available);
+    }
+}
+
+inline Measure measure_container(
+    const Node &node, const Env &env, const ui::Theme &theme,
+    const Tokens &tokens, libliui_core_text_context *text_context,
+    std::vector<Diagnostic> &diagnostics) {
+    Measure measured;
+    measured.style = resolve_style(node, theme, diagnostics);
+    const float pad_left = tokens.resolve(node.layout.padding.left);
+    const float pad_top = tokens.resolve(node.layout.padding.top);
+    const float pad_right = tokens.resolve(node.layout.padding.right);
+    const float pad_bottom = tokens.resolve(node.layout.padding.bottom);
+    measured.padding = ResolvedInsets{pad_left, pad_top, pad_right,
+                                      pad_bottom};
+    const float pad_x = pad_left + pad_right;
+    const float pad_y = pad_top + pad_bottom;
+    measured.gap = tokens.resolve(node.layout.gap);
+    const AxisResult width =
+        resolve_axis(node.layout.width, tokens, env.max_width,
+                     env.fill_width);
+    const AxisResult height =
+        resolve_axis(node.layout.height, tokens, env.max_height,
+                     env.fill_height);
+    if (node.layout.width.mode == SizeMode::fill &&
+        env.fill_width != FillPolicy::allowed) {
+        add_diagnostic(
+            diagnostics, Severity::warning,
+            env.fill_width == FillPolicy::unsupported_main_axis
+                ? DiagnosticCode::unsupported_main_fill
+                : DiagnosticCode::unbounded_fill,
+            node,
+            env.fill_width == FillPolicy::unsupported_main_axis
+                ? "Fill is not supported on this main axis yet"
+                : "Fill width requires a bounded parent");
+    }
+    if (node.layout.height.mode == SizeMode::fill &&
+        env.fill_height != FillPolicy::allowed) {
+        add_diagnostic(
+            diagnostics, Severity::warning,
+            env.fill_height == FillPolicy::unsupported_main_axis
+                ? DiagnosticCode::unsupported_main_fill
+                : DiagnosticCode::unbounded_fill,
+            node,
+            env.fill_height == FillPolicy::unsupported_main_axis
+                ? "Fill is not supported on this main axis yet"
+                : "Fill height requires a bounded parent");
+    }
+    const float content_max_width =
+        content_extent(width.exact ? width.size : env.max_width, pad_x);
+    const float content_max_height =
+        content_extent(height.exact ? height.size : env.max_height, pad_y);
+    Env child_env;
+    child_env.max_width = content_max_width;
+    child_env.max_height = content_max_height;
+    if (node.kind == Kind::row) {
+        child_env.fill_width = FillPolicy::unsupported_main_axis;
+        child_env.fill_height =
+            height.exact ? FillPolicy::allowed : FillPolicy::unbounded;
+    } else {
+        child_env.fill_width =
+            width.exact ? FillPolicy::allowed : FillPolicy::unbounded;
+        child_env.fill_height = FillPolicy::unsupported_main_axis;
+    }
+    measured.children.reserve(node.children.size());
+    for (const Node &child : node.children) {
+        measured.children.push_back(measure_node(
+            child, child_env, theme, tokens, text_context, diagnostics));
+    }
+    measured.width = width.exact ? width.size : 0.0f;
+    measured.height = height.exact ? height.size : 0.0f;
+    if (node.kind == Kind::row) {
+        const float required_width =
+            sum_child_widths(measured, measured.gap);
+        if (width.exact) {
+            check_content_overflow(node, Severity::warning, required_width,
+                                   content_max_width,
+                                   "row children exceed available width",
+                                   diagnostics);
+        } else {
+            measured.width = required_width + pad_x;
+            check_content_overflow(node, Severity::warning, required_width,
+                                   content_max_width,
+                                   "row children exceed available width",
+                                   diagnostics);
+        }
+        const float required_height = max_child_height(measured);
+        if (!height.exact) {
+            measured.height = required_height + pad_y;
+        }
+        check_content_overflow(node, Severity::warning, required_height,
+                               content_max_height,
+                               "row children exceed available height",
+                               diagnostics);
+    } else {
+        const float required_width = max_child_width(measured);
+        if (!width.exact) {
+            measured.width = required_width + pad_x;
+        }
+        check_content_overflow(node, Severity::warning, required_width,
+                               content_max_width,
+                               "column children exceed available width",
+                               diagnostics);
+        const float required_height =
+            sum_child_heights(measured, measured.gap);
+        if (!height.exact) {
+            measured.height = required_height + pad_y;
+        }
+        check_content_overflow(node, Severity::warning, required_height,
+                               content_max_height,
+                               "column children exceed available height",
+                               diagnostics);
+    }
+    return measured;
+}
+
+inline Measure measure_node(const Node &node, const Env &env,
+                            const ui::Theme &theme, const Tokens &tokens,
+                            libliui_core_text_context *text_context,
+                            std::vector<Diagnostic> &diagnostics) {
+    if (node.kind == Kind::text) {
+        return measure_text_node(node, env, theme, tokens, text_context,
+                                 diagnostics);
+    }
+    return measure_container(node, env, theme, tokens, text_context,
+                             diagnostics);
+}
+
+inline void place_node(const Node &node, const Measure &measured, Box box,
+                       SolvedNode &out) {
+    out.id = node.id;
+    out.kind = node.kind;
+    out.box = box;
+    out.style = measured.style;
+    out.text = measured.text;
+    out.content = Box{
+        box.x + measured.padding.left,
+        box.y + measured.padding.top,
+        std::max(0.0f, box.width - measured.padding.left -
+                           measured.padding.right),
+        std::max(0.0f, box.height - measured.padding.top -
+                           measured.padding.bottom),
+    };
+    out.children.clear();
+    out.children.reserve(measured.children.size());
+    float cursor_x = out.content.x;
+    float cursor_y = out.content.y;
+    for (std::size_t index = 0; index < measured.children.size();
+         ++index) {
+        const Measure &child = measured.children[index];
+        Box child_box;
+        if (node.kind == Kind::row) {
+            child_box = Box{cursor_x, out.content.y, child.width,
+                            child.height};
+            cursor_x += child.width + measured.gap;
+        } else {
+            child_box = Box{out.content.x, cursor_y, child.width,
+                            child.height};
+            cursor_y += child.height + measured.gap;
+        }
+        SolvedNode solved;
+        place_node(node.children[index], child, child_box, solved);
+        out.children.push_back(std::move(solved));
+    }
+}
+
+} // namespace detail
+
+class Engine {
+public:
+    [[nodiscard]] static std::expected<Engine, ui::Error>
+    create(Tokens tokens = {}) {
+        libliui_core_text_context *context = nullptr;
+        const libliui_result result =
+            libliui_core_text_context_create(&context);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(ui::make_error(result));
+        }
+        if (context == nullptr) {
+            return std::unexpected(
+                ui::make_error(LIBLIUI_RESULT_OUT_OF_MEMORY));
+        }
+        Engine engine;
+        engine.text_.reset(context);
+        engine.tokens_ = tokens;
+        return engine;
+    }
+
+    Engine(Engine &&) noexcept = default;
+    Engine &operator=(Engine &&) noexcept = default;
+    Engine(const Engine &) = delete;
+    Engine &operator=(const Engine &) = delete;
+
+    [[nodiscard]] const Tokens &tokens() const noexcept {
+        return tokens_;
+    }
+
+    [[nodiscard]] std::expected<Plan, ui::Error>
+    solve(const ui::Theme &theme, const Scene &scene,
+          Viewport viewport) const {
+        if (!(viewport.width > 0.0f) || !(viewport.height > 0.0f) ||
+            !std::isfinite(viewport.width) ||
+            !std::isfinite(viewport.height)) {
+            return std::unexpected(
+                ui::make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        Plan plan;
+        plan.revision = scene.revision;
+        std::unordered_set<std::string> ids;
+        detail::validate_node(scene.root, ids, plan.diagnostics);
+        detail::Env env{
+            .max_width = viewport.width,
+            .max_height = viewport.height,
+            .fill_width = detail::FillPolicy::allowed,
+            .fill_height = detail::FillPolicy::allowed,
+        };
+        const detail::Measure measured = detail::measure_node(
+            scene.root, env, theme, tokens_, text_.get(),
+            plan.diagnostics);
+        detail::place_node(scene.root, measured,
+                           Box{0.0f, 0.0f, measured.width, measured.height},
+                           plan.root);
+        return plan;
+    }
+
+private:
+    struct TextContextDeleter {
+        void operator()(libliui_core_text_context *context) const noexcept {
+            if (context != nullptr) {
+                libliui_core_text_context_destroy(context);
+            }
+        }
+    };
+
+    using TextContext = std::unique_ptr<libliui_core_text_context,
+                                        TextContextDeleter>;
+
+    Engine() = default;
+    TextContext text_;
+    Tokens tokens_;
+};
+
+} // namespace libliui::xun

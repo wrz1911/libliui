@@ -4499,3 +4499,22 @@ bash scripts/bench-window-canvas.sh
 - 真实窗口/离屏/公共 Canvas 路径回归通过；基准仍正常输出 GPU 与 present
   分项，说明延迟回收没有引入缺失或崩溃；
 - 该改动不改变 texture 内容、绘制顺序、公开 ABI 或 LAP/World。
+
+
+## 214. 巽为风 Style 引擎 Phase 1 prototype（B-647，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- [xun.hpp](../include/libliui/xun.hpp) 是 header-only 的纯求解器，不创建
+  Window、GPU、World 或 LAP；`Engine::create()` 只创建公开 headless text
+  context，`Engine::solve(theme, scene, viewport)` 返回
+  `Plan{root, diagnostics}`；
+- `core.xun` 覆盖：column 卡片的 Fill 宽度/Hug 高度、padding/gap、角色到
+  Theme 文本样式解析、嵌套节点查询；row 主轴 Fill 报
+  `unsupported_main_fill`；Hug column 下的 Fill 报 `unbounded_fill`；固定
+  文本高度不足报 `text_overflow`；
+- 当前支持 `row`/`column`/`text`，Hug/Fixed 与有界跨轴 Fill；主轴 Fill、
+  JSON 工具面、patch/diff/inspect、绘制适配器与其他节点尚未实现。

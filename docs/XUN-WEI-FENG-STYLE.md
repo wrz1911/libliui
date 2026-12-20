@@ -1,7 +1,9 @@
 # 巽为风（Xun Wei Feng）Style 引擎设计草案
 
-> 状态：设计草案（experimental），尚未实现；不构成公开 ABI、已承诺 API 或
-> 新的 LAP 协议。名字只作为项目代号，不引入额外语义。
+> 状态：设计草案（experimental）+ Phase 1 prototype；尚不构成稳定 ABI、
+> 已承诺 API 或新的 LAP 协议。Phase 1 实现见
+> [include/libliui/xun.hpp](../include/libliui/xun.hpp)，仍有意保留的切口
+> 见下文“实现现状”。名字只作为项目代号，不引入额外语义。
 >
 > 相关文档：[LLM-NATIVE.md](LLM-NATIVE.md)、[THEMING.md](THEMING.md)、
 > [PUBLIC-UI-CONTRACT.md](PUBLIC-UI-CONTRACT.md)、
@@ -657,6 +659,26 @@ xun.catalog
    进 World。
 9. 是否自动“snap”错误 token 到最近合法值？建议默认 fail + suggestions，
    不静默替换；需要单独政策与基准决定 snap。
+
+## 15.1 实现现状（Phase 1 prototype）
+
+当前已开工的最小切片是单头文件、无窗口/GPU/World/LAP 依赖的
+[xun.hpp](../include/libliui/xun.hpp)：
+
+- `row` / `column` / `text`；
+- `Hug` / `Fixed`，以及有界父级上的**跨轴 Fill**；
+- `padding` / `gap` 的 `SpaceToken` 或 literal；
+- `Role` 到 `Theme` 语义色/文本 role 的解析，支持节点显式 override；
+- 通过公开 headless `libliui_core_text_context` 做真实文本测量；
+- 结构化诊断：重复/空 id、文本子节点、主/跨轴 Fill 限制、内容/文本溢出、
+  样式解析失败等；
+- C++ `Engine::create` / `Engine::solve` 与 `SolvedNode` 查询；
+- `core.xun` headless 测试。
+
+**尚未实现**：主轴 Fill 分布、role/state 注册与 catalog、JSON 工具面、
+patch/diff/inspect/validate 工具、绘制适配器、grid/overlay/scroll/image/
+custom 节点、增量布局。Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，
+也不强迫应用迁移。
 
 ## 16. 来源
 
