@@ -1349,6 +1349,8 @@ int main() {
         std::string run_call_id;
         std::string memory_query;
         std::size_t memory_limit = 0;
+        std::int64_t memory_since = -1;
+        std::int64_t memory_until = -1;
         std::uint64_t context_id = 0;
         std::size_t context_journal_limit = 0;
         std::uint64_t verify_id = 0;
@@ -1398,10 +1400,12 @@ int main() {
             return R"({"ok":true})";
         };
         backup_settings.memory_search =
-            [&](std::string_view query,
-                std::size_t limit) -> std::string {
+            [&](std::string_view query, std::size_t limit,
+                std::int64_t since_ms, std::int64_t until_ms) -> std::string {
             memory_query = std::string(query);
             memory_limit = limit;
+            memory_since = since_ms;
+            memory_until = until_ms;
             return R"({"ok":true,"events":[],"operations":[],"backups":[]})";
         };
         backup_settings.operation_context =
@@ -1491,7 +1495,9 @@ int main() {
                 return assistant_tool_response(
                     "call-memory-search", "memory_search",
                     nlohmann::json{{"query", "printf"},
-                                   {"limit", 9}});
+                                   {"limit", 9},
+                                   {"since", "2026-12-20 07:40"},
+                                   {"until", "2026-12-20 07:50"}});
             }
             if (backup_calls == 7) {
                 return assistant_tool_response(
@@ -1561,6 +1567,8 @@ int main() {
                   run_call_id == "call-backup-run" &&
                   memory_query == "printf" &&
                   memory_limit == 9 &&
+                  memory_since > 0 && memory_until > memory_since &&
+                  memory_until - memory_since == 600000 &&
                   context_id == 11 &&
                   context_journal_limit == 6 &&
                   verify_id == 77 &&

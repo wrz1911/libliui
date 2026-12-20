@@ -1311,18 +1311,30 @@ nlohmann::json build_tools_description() {
         "Unified read-only recall over local session events, operations "
         "and backup references. Returns compact hits with stable refs "
         "such as event:<session>:<seq>, operation:<id>, backup:<id>. "
-        "Use operation_context, session_read or backup_inspect to "
-        "expand a hit. For system logs use operation_context or "
-        "journal_query.",
+        "Optional since/until restrict all categories to a time window; "
+        "with a window and no query it lists what happened then. Use "
+        "operation_context, session_read or backup_inspect to expand a "
+        "hit. For system logs use operation_context or journal_query.",
         {{"query",
           {{"type", "string"},
            {"description",
-            "Non-empty case-insensitive search query."}}},
+            "Case-insensitive search query. Optional when since/until "
+            "are given."}}},
+         {"since",
+          {{"type", "string"},
+           {"description",
+            "Start of the time window: relative (-30m, -2h, -1d, -1w), "
+            "now, YYYY-MM-DD[ HH:MM[:SS]] local time, or Unix seconds/ms."}}},
+         {"until",
+          {{"type", "string"},
+           {"description",
+            "End of the time window; same formats as since. A date-only "
+            "until covers the whole day."}}},
          {"limit",
           {{"type", "integer"},
            {"description",
             "Maximum hits per category (default 20, max 100)."}}}},
-        nlohmann::json::array({"query"}));
+        nlohmann::json::array());
     nlohmann::json operation_context_tool = function_tool(
         "operation_context",
         "Assemble a full recall view for one operation: the operation, "
@@ -5682,14 +5694,56 @@ std::string Agent::memory_search(std::string_view arguments) {
         return std::string("无效的 memory_search 参数: ") +
                error.what();
     }
-    if (!parsed.is_object() || !parsed.contains("query") ||
-        !parsed["query"].is_string()) {
-        return "memory_search 需要字符串参数 query";
+    if (!parsed.is_object()) {
+        return "memory_search 需要 JSON object 参数";
     }
-    const std::string query =
-        parsed["query"].get<std::string>();
-    if (query.empty()) {
-        return "query 不能为空";
+    std::string query;
+    if (parsed.contains("query")) {
+        if (!parsed["query"].is_string()) {
+            return "query 必须是字符串";
+        }
+        query = parsed["query"].get<std::string>();
+    }
+    // since/until accept the same human formats as session_search or a raw
+    // Unix-epoch-milliseconds integer.
+    const auto read_time = [&](const char *name, bool end_of_range,
+                               std::int64_t &out) -> std::string {
+        if (!parsed.contains(name)) {
+            return {};
+        }
+        const nlohmann::json &value = parsed[name];
+        if (value.is_number_integer()) {
+            const auto number = value.get<std::int64_t>();
+            if (number < 0) {
+                return std::string(name) + " 必须是非负时间";
+            }
+            out = number;
+            return {};
+        }
+        if (!value.is_string()) {
+            return std::string(name) + " 必须是时间字符串或毫秒整数";
+        }
+        const auto parsed_time = jing::parse_session_time(
+            value.get<std::string>(), end_of_range);
+        if (!parsed_time) {
+            return std::string(name) + ": " + parsed_time.error();
+        }
+        out = *parsed_time;
+        return {};
+    };
+    std::int64_t since_ms = 0;
+    std::int64_t until_ms = 0;
+    if (auto error = read_time("since", false, since_ms); !error.empty()) {
+        return error;
+    }
+    if (auto error = read_time("until", true, until_ms); !error.empty()) {
+        return error;
+    }
+    if (since_ms > 0 && until_ms > 0 && since_ms > until_ms) {
+        return "since 不能晚于 until";
+    }
+    if (query.empty() && since_ms == 0 && until_ms == 0) {
+        return "memory_search 需要 query，或给出 since/until 时间范围";
     }
     std::size_t limit = 20;
     if (parsed.contains("limit")) {
@@ -5702,7 +5756,7 @@ std::string Agent::memory_search(std::string_view arguments) {
         }
         limit = static_cast<std::size_t>(value);
     }
-    return settings_.memory_search(query, limit);
+    return settings_.memory_search(query, limit, since_ms, until_ms);
 }
 
 std::string Agent::operation_context(std::string_view arguments) {

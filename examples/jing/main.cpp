@@ -17113,10 +17113,11 @@ int run_rpc_mode(jing::AgentSettings settings) {
             path);
     };
     settings.memory_search =
-        [&](std::string_view query,
-            std::size_t limit) -> std::string {
+        [&](std::string_view query, std::size_t limit,
+            std::int64_t since_ms, std::int64_t until_ms) -> std::string {
         std::lock_guard lock(store_mutex);
-        return jing::memory_search_json(store, query, limit);
+        return jing::memory_search_json(store, query, limit, since_ms,
+                                        until_ms);
     };
     settings.operation_context =
         [&](std::uint64_t operation_id,
@@ -18263,13 +18264,13 @@ int main(int argc, char **argv) {
             path);
     };
     settings.memory_search =
-        [&app](std::string_view query,
-               std::size_t limit) -> std::string {
+        [&app](std::string_view query, std::size_t limit,
+               std::int64_t since_ms, std::int64_t until_ms) -> std::string {
         if (!app.session_store) {
             return R"({"error":"session store unavailable"})";
         }
         return jing::memory_search_json(
-            *app.session_store, query, limit);
+            *app.session_store, query, limit, since_ms, until_ms);
     };
     settings.operation_context =
         [&app](std::uint64_t operation_id,

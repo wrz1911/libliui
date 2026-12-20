@@ -143,7 +143,8 @@ struct AgentSettings {
         backup_verify;
     std::function<std::string(std::uint64_t, std::string_view)>
         backup_drill;
-    std::function<std::string(std::string_view, std::size_t)>
+    std::function<std::string(std::string_view, std::size_t,
+                              std::int64_t, std::int64_t)>
         memory_search;
     std::function<std::string(std::uint64_t, std::size_t)>
         operation_context;

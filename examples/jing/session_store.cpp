@@ -3282,7 +3282,8 @@ SessionStore::search_backups(std::string_view query,
                              std::string_view kind,
                              std::uint64_t before_id,
                              std::size_t limit,
-                             bool &has_more) const {
+                             bool &has_more, std::int64_t since_ms,
+                             std::int64_t until_ms) const {
     has_more = false;
     std::vector<BackupInfo> results;
     if (db_ == nullptr) {
@@ -3297,6 +3298,8 @@ SessionStore::search_backups(std::string_view query,
         "verification, deleted_at, deletion_note FROM backups "
         "WHERE (? = '' OR kind = ?) "
         "AND (? = 0 OR id < ?) "
+        "AND (? = 0 OR created_at >= ?) "
+        "AND (? = 0 OR created_at <= ?) "
         "AND (? = '' OR instr(lower(kind || char(10) || ref || "
         "char(10) || source || char(10) || target || char(10) || "
         "message || char(10) || session_id || char(10) || origin), "
@@ -3312,6 +3315,10 @@ SessionStore::search_backups(std::string_view query,
                          static_cast<std::int64_t>(before_id));
     statement.bind_int64(index++,
                          static_cast<std::int64_t>(before_id));
+    statement.bind_int64(index++, since_ms);
+    statement.bind_int64(index++, since_ms);
+    statement.bind_int64(index++, until_ms);
+    statement.bind_int64(index++, until_ms);
     statement.bind_text(index++, query);
     statement.bind_text(index++, query);
     statement.bind_int64(

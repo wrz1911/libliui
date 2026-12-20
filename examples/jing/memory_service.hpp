@@ -14,11 +14,14 @@ struct Operation;
  * Unified read-only recall over session events, structured operations and
  * backup references. Returns compact hits with stable refs; detailed
  * content is available through session_read, operation_context and
- * backup_inspect.
+ * backup_inspect. since_ms/until_ms (Unix epoch ms, 0 = open end) restrict
+ * all three categories to the window; with an empty query and a window the
+ * events/operations/backups in it are listed.
  */
 [[nodiscard]] std::string
 memory_search_json(const SessionStore &store, std::string_view query,
-                   std::size_t limit = 20);
+                   std::size_t limit = 20, std::int64_t since_ms = 0,
+                   std::int64_t until_ms = 0);
 
 /*
  * Read-only hot-storage accounting: database/event/operation/artifact sizes,

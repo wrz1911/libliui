@@ -95,6 +95,31 @@ int main() {
                        .empty(),
               "backup has unambiguous reference fields");
 
+        // Time window: a window before the fixtures excludes every category;
+        // a bare window (empty query) lists events, operations and backups.
+        const auto future = parse(jing::memory_search_json(
+            store, "printf", 10, 4102444800000LL, 0));
+        check(future.value("ok", false) &&
+                  future["events"].empty() &&
+                  future["operations"].empty() &&
+                  future["backups"].empty(),
+              "memory_search time window excludes old hits");
+        const auto windowed = parse(jing::memory_search_json(
+            store, "", 10, 0, 4102444800000LL));
+        check(windowed.value("ok", false) &&
+                  !windowed["events"].empty() &&
+                  !windowed["operations"].empty() &&
+                  !windowed["backups"].empty(),
+              "memory_search bare window lists all categories");
+        const auto inverted = parse(jing::memory_search_json(
+            store, "printf", 10, 4102444800000LL, 1));
+        check(inverted.contains("error"),
+              "memory_search rejects an inverted window");
+        const auto empty = parse(
+            jing::memory_search_json(store, "", 10));
+        check(empty.contains("error"),
+              "memory_search still requires a query without a window");
+
         const auto context = parse(
             jing::operation_context_json(store, operation->id, 5));
         check(context.value("ok", false),

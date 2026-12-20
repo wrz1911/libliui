@@ -315,9 +315,11 @@ public:
     [[nodiscard]] std::vector<BackupInfo>
     recent_backups(std::size_t limit = 32) const;
     [[nodiscard]] std::vector<BackupInfo>
+    // created_at (Unix ms) restricts to a time window; 0 = open end.
     search_backups(std::string_view query, std::string_view kind,
                    std::uint64_t before_id, std::size_t limit,
-                   bool &has_more) const;
+                   bool &has_more, std::int64_t since_ms = 0,
+                   std::int64_t until_ms = 0) const;
     bool switch_to(std::string_view id, std::size_t entry_window = 1000);
     bool append(Entry::Channel channel, Entry::Kind kind,
                 std::string title, std::string text,

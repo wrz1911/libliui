@@ -215,15 +215,19 @@ nlohmann::json operation_context_journal_json(
 
 std::string memory_search_json(const SessionStore &store,
                                std::string_view query,
-                               std::size_t limit) {
-    if (query.empty()) {
+                               std::size_t limit, std::int64_t since_ms,
+                               std::int64_t until_ms) {
+    if (query.empty() && since_ms == 0 && until_ms == 0) {
         return error_json("query 不能为空");
+    }
+    if (since_ms > 0 && until_ms > 0 && since_ms > until_ms) {
+        return error_json("since 不能晚于 until");
     }
     const std::size_t capped =
         std::clamp<std::size_t>(limit, 1, 100);
     nlohmann::json events = nlohmann::json::array();
-    for (const auto &hit :
-         store.search(query, std::nullopt, capped)) {
+    for (const auto &hit : store.search(query, std::nullopt, capped,
+                                        since_ms, until_ms)) {
         events.push_back(nlohmann::json{
             {"ref", "event:" + hit.session_id + ":" +
                         std::to_string(hit.seq)},
@@ -238,14 +242,15 @@ std::string memory_search_json(const SessionStore &store,
         });
     }
     nlohmann::json operations = nlohmann::json::array();
-    for (const auto &operation :
-         store.search_operations(query, "", 0, 0, capped)) {
+    for (const auto &operation : store.search_operations(
+             query, "", since_ms, until_ms, capped)) {
         operations.push_back(operation_json(operation));
     }
     nlohmann::json backups = nlohmann::json::array();
     bool backup_has_more = false;
     for (const auto &backup : store.search_backups(
-             query, "", 0, capped, backup_has_more)) {
+             query, "", 0, capped, backup_has_more, since_ms,
+             until_ms)) {
         backups.push_back(backup_json(backup));
     }
     (void)backup_has_more;

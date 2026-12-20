@@ -1393,7 +1393,9 @@ session_read(session_id, after_seq?, limit?)  # 按 seq 读取事件窗口
 artifact_read(artifact_id, offset?, max_bytes?) # 读取大内容范围
 operation_search(query?, workspace?, since_ms?, until_ms?, limit?)
                                               # 结构化操作账本
-memory_search(query, limit?)                   # 会话/操作/备份统一检索
+memory_search(query?, since?, until?, limit?)    # 会话/操作/备份统一检索；
+                                              # since/until 同 session_search，
+                                              # query 为空时按时间窗列出三类
 memory_status()                                # 容量/降级 + 本地缓存/CPU/RAM/加速器探测
 operation_context(operation_id, journal_limit?)
                                               # 操作+事件+备份+journal
@@ -1480,7 +1482,9 @@ operation:<operation_id>
 backup:<backup_id>
 ```
 
-`memory_search` 同时查会话 FTS、operations_fts 和 backups；返回的这些引用
+`memory_search` 同时查会话 FTS（`events.ts`）、operations_fts
+（`started_at`）和 backups（`created_at`），`since`/`until` 时间窗对三类同时
+生效；返回的这些引用
 可交给 `session_read`、`operation_context`、`backup_inspect` 展开。备份对象
 保留 `ref` 兼容字段，同时提供无歧义的 `stable_ref`（`backup:<id>`）和
 `ref_value`（实际提交/快照名）。

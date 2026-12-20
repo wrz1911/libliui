@@ -1074,6 +1074,24 @@
     emit_event 递增（节点与命令变更都会发事件），time_ms_ 由 advance/step
     改变故必须入键。`Protocol::result` 仍按值复制（1MB snapshot 的 dump
     在 allocate_json，未优化）。
+  - memory_search 时间窗（2026-12-20）：
+    `memory_search_json(store, query, limit=20, since_ms=0, until_ms=0)`
+    （memory_service.hpp/cpp）：events → `store.search(query, nullopt,
+    capped, since_ms, until_ms)`；operations →
+    `store.search_operations(query, "", since_ms, until_ms, capped)`；
+    backups → `search_backups(query, "", 0, capped, has_more, since_ms,
+    until_ms)`。空 query 且无时间窗仍 `error_json("query 不能为空")`；
+    since>until → error_json；空 query + 时间窗允许（列三类）。
+    `SessionStore::search_backups` 加两个 **尾部默认参数** `since_ms=0,
+    until_ms=0`（bind 顺序：kind,kind,before,before,since,since,until,
+    until,query,query,limit；SQL 的 `(? = 0 OR created_at >= ?)` /
+    `<= ?` 插在 before_id 条件之后）。`settings.memory_search` 签名变
+    4 参 `(query, limit, since_ms, until_ms)`（agent.hpp、main.cpp 两处
+    lambda、agent_test stub）。Agent `memory_search` 解析 with
+    `jing::parse_session_time`（同 session_search 的 read_time lambda）、
+    query 变可选、schema required 空 + since/until 字段。测试：
+    memory_service_test 加 future 窗全空/裸窗三类命中/倒置报错/空无窗
+    报错；agent_test 检查 since/until 转发（07:40→07:50 = 600000ms）。
   - session_search 时间窗（2026-12-20）：
     `SessionStore::search(query, session_id, limit, since_ms=0, until_ms=0)`
     （session_store.hpp/cpp）：`since_ms/until_ms` 为 Unix epoch 毫秒、0=开
