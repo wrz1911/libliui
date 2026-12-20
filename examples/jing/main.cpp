@@ -10151,10 +10151,14 @@ public:
                     panel.x + 24.0f, panel.y + 146.0f,
                     truncate_text(current, 78), TextRole::caption,
                     ThemeColor::text_dim);
-                libliui::ui::ButtonDesc toggle;
-                toggle.label =
+                // ButtonDesc::label is a string_view: keep the text in a
+                // local string that outlives draw_button (a temporary
+                // std::string here left a dangling view -> garbled text).
+                const std::string toggle_label =
                     std::string("允许远程连接：") +
                     (enabled ? "开" : "关");
+                libliui::ui::ButtonDesc toggle;
+                toggle.label = toggle_label;
                 toggle.kind = enabled
                                   ? libliui::ui::ButtonKind::primary
                                   : libliui::ui::ButtonKind::secondary;
@@ -12938,11 +12942,15 @@ public:
                     ++running_jobs;
                 }
             }
-            libliui::ui::ButtonDesc jobs_button;
-            jobs_button.label =
+            // Same string_view lifetime rule as above: without a named
+            // local string the label pointed at a destroyed temporary and
+            // rendered as tofu boxes.
+            const std::string jobs_label =
                 running_jobs > 0
                     ? "作业 " + std::to_string(running_jobs)
                     : std::string("作业");
+            libliui::ui::ButtonDesc jobs_button;
+            jobs_button.label = jobs_label;
             jobs_button.kind = libliui::ui::ButtonKind::secondary;
             jobs_button.state =
                 (jobs_snapshot_.empty() && !jobs_panel_open_)
@@ -18038,6 +18046,9 @@ private:
             return;
         }
         libliui::core::TextInputState state;
+        // host_input_text() returns a std::string by value; keep it alive
+        // until after set_text_input() reads state.surrounding.
+        std::string host_surrounding;
         if (search_focused_) {
             state.enabled = true;
             Rect caret = search_caret_rect_;
@@ -18072,7 +18083,8 @@ private:
             state.h = std::max(
                 1, static_cast<std::int32_t>(
                        std::lround(field.height - 16.0f)));
-            state.surrounding = host_input_text();
+            host_surrounding = host_input_text();
+            state.surrounding = host_surrounding;
             if (host_edit_) {
                 state.cursor = static_cast<std::int32_t>(
                     host_edit_->cursor());
