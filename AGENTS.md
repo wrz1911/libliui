@@ -464,6 +464,12 @@
   调研：CSS Flexbox 将主轴 justify 与交叉轴 align 分开
   <https://drafts.csswg.org/css-flexbox-2/#6>；对应本项目不引入新的
   justify/align 两套字段，row/column 按轴向映射现有字段。
+- 巽为风 LeafRegistry（B-674）：新增调用方拥有的 LeafRegistry，按 leaf 名
+  保存 LeafDrawFn（add/remove/contains/find/draw/size/clear）；draw_plan
+  增加 registry 重载，保留原 callback 形式。无全局注册表、不持 World；
+  `core.xun_draw` 覆盖注册/命中/缺失/移除；catalog 增
+  custom_leaf_registry、移除 no_custom_leaf_registry。文件头注释同步当前
+  能力与限制。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

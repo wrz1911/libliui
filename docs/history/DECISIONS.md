@@ -734,6 +734,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-671 | 巽为风滚动视口：新增 Kind::scroll、ScrollAxis、scroll_x/y；滚动轴无界测量、交叉轴有界，偏移 clamp 并警告，Plan/JSON 记录 scroll_extent 与有效偏移；draw/hit 共享内容区 clip | 基础长内容需要视口而不是只能无限撑高；参考 CSS scrollport 与 Flutter 滚动轴无界约束，避免把视口高度当内容高度；偏移仍由调用方显式传入，无内部滚动状态/事件系统；不改变 ABI/World/LAP |
 | B-672 | 巽为风 grid 行高 Fill：grid 宽高都 exact 时先测非 Fill 行高，再按行内 fill 权重和分配剩余高度，最后强制测量 Fill 子项；至少一轴 Hug 仍报告 fill_not_supported；catalog/catalog JSON 同步 | 现有 grid 把高度 Fill 一律拒绝，导致带固定页脚的等分网格无法表达；参考 CSS Grid fr 的“非弹性先定、剩余按份额”模型；限 exact 两轴保持可判定，不引入无限约束下的循环求解；不改变 ABI/World/LAP |
 | B-673 | 巽为风 row/column 对齐：复用 align_x/align_y；row 的 x 为主轴组、y 为交叉轴，column 的 y 为主轴组、x 为交叉轴；只支持 start/center/end，偏移 clamp 到非负；overlay 语义不变 | 布局基础需要行列主/交叉轴对齐，而不是把底层 grid/overlay 当唯一手段；参考 CSS Flexbox 的主轴 justify/交叉轴 align 概念，但不增加第二套字段或 space-between；不改变 ABI/World/LAP |
+| B-674 | 巽为风 LeafRegistry：增加调用方拥有的 leaf 名到 LeafDrawFn 的注册表与 draw_plan 重载，保留 callback 形式 | 应用逐步接入现有控件时，每次 draw_plan 手写 switch/callback 会把 leaf 分派散落在调用点；把分派收进值的 registry，但不引入全局注册、资源所有权或代码生成；不改变 ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 

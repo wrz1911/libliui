@@ -709,7 +709,8 @@ xun.catalog
   style/text 变化及新增/消失的诊断；
 - `Kind::custom` 叶子：`Node::leaf` 保存调用方定义的叶子名；布局要求显式
   Fixed/Fill 尺寸，`draw_plan(canvas, plan, leaf_draw)` 把实际绘制委托给
-  调用方回调，未提供回调时返回 `UNSUPPORTED`，不静默丢弃；
+  调用方回调；也可用调用方拥有的 `LeafRegistry` 按 leaf 名登记回调；
+  未提供回调时返回 `UNSUPPORTED`，不静默丢弃；
 - `Kind::overlay`：所有子节点共享同一内容区并从内容原点开始叠放；尺寸由
   子节点最大值（Hug）或自身 Fixed/Fill 决定；`align_x`/`align_y` 支持
   start/center/end；
@@ -786,7 +787,7 @@ ctest --test-dir build -R \
 
 仍然明确的未覆盖面（catalog limitations）：`no_global_role_registry`、
 `no_image`、`no_incremental_layout`、
-`no_custom_leaf_registry`、`no_grid_fill_height_when_hug_axis`。这些不是当前 LLM 求解
+`no_grid_fill_height_when_hug_axis`。这些不是当前 LLM 求解
 闭环的阻塞项，后续可在同一纯值边界上继续补。
 
 ## 16. 来源

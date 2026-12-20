@@ -4910,3 +4910,16 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
   (100,80)/(150,70)，column center/center 落到 (80,20)/(75,50)；
 - 只实现 start/center/end，不含 space-between；catalog feature 增
   `container_alignment`。
+
+
+## 240. 巽为风 LeafRegistry（B-674，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun_draw$' --output-on-failure
+```
+
+- 新增调用方拥有的 `LeafRegistry`：`add`/`remove`/`contains`/`find`/`draw`/
+  `size`/`clear`；`draw_plan` 增加 registry 重载，原 callback 形式保留；
+- `core.xun_draw` 覆盖登记、命中、缺失 leaf 返回 `UNSUPPORTED`、移除；
+- catalog feature 27、limitations 4（移除 `no_custom_leaf_registry`）。

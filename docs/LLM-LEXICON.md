@@ -107,7 +107,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 比较两个 Plan | `xun::diff(before, after)` | 按 id 报告节点增删、kind/box/style/text 变化和诊断增删 |
 | 查布局、文本行盒和诊断 | `xun::Plan`、`SolvedNode`、`TextBlock::lines`、`find_node` | 稳定 id；行盒/基线来自同一份布局 |
 | 把求解结果画出来 | `xun::draw_plan(canvas, plan)` | 只调用公开 Canvas 原语，不另建渲染路径 |
-| 嵌入现有控件 | `Kind::custom` + `Node::leaf` + `draw_plan(..., leaf_draw)` | 显式尺寸；回调负责画 button/card 等已有控件，缺少回调时返回 UNSUPPORTED |
+| 嵌入现有控件 | `Kind::custom` + `Node::leaf` + `LeafRegistry` / `draw_plan(..., leaf_draw)` | 显式尺寸；registry 或 callback 负责画 button/card；未登记/缺回调返回 UNSUPPORTED |
 | 叠放子节点 | `Kind::overlay` + `align_x`/`align_y` | 子节点共享内容区；start/center/end 对齐 |
 | 行列对齐 | `Kind::row`/`Kind::column` + `align_x`/`align_y` | row: x 主轴组、y 交叉轴；column: y 主轴组、x 交叉轴；start/center/end |
 | 网格排列 | `Kind::grid` + `Layout::columns` | 固定列数、`gap` 行列间距；宽度 Fixed/Fill 等分；宽高都 exact 时行高 Fill 按行权重分配 |

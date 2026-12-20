@@ -34,13 +34,17 @@ namespace libliui::xun {
 // solve() measures text with the public headless text context and returns a
 // deterministic layout snapshot plus diagnostics.
 //
-// Deliberate prototype limits:
-//   * kinds: row, column, text;
-//   * width/height: Hug, Fixed, and weighted Fill in either axis when the
-//     parent axis is bounded;
-//   * no role/state recipes beyond the small Role enum below;
-//   * draw_plan() is a thin adapter over the public Canvas primitives; it does
-//     not replace the renderer and currently has no clipping/radius policy.
+// Current scope:
+//   * kinds: row, column, text, custom, overlay, grid, scroll;
+//   * width/height: Hug, Fixed, and weighted Fill when the parent axis is
+//     bounded; grid row heights and scroll viewports have explicit policies;
+//   * explicit roles, scene role recipes, states, radius/clip, text
+//     max_lines/overflow, and custom leaf callbacks/registry;
+//   * draw_plan() is a thin adapter over the public Canvas primitives; it
+//     does not replace the renderer or own resources;
+//   * still no global role registry, image resource node, or incremental
+//     layout; all state is caller-owned and the optional JSON projection
+//     lives in xun_json.hpp.
 
 enum class SpaceToken : std::uint8_t {
     none,
@@ -430,6 +434,57 @@ struct Plan {
 using LeafDrawFn = std::function<libliui_result(
     libliui_core_canvas *canvas, const SolvedNode &node)>;
 
+class LeafRegistry {
+public:
+    [[nodiscard]] bool add(std::string name, LeafDrawFn draw) {
+        if (name.empty() || !draw) {
+            return false;
+        }
+        leaves_.insert_or_assign(std::move(name), std::move(draw));
+        return true;
+    }
+
+    bool remove(std::string_view name) {
+        return leaves_.erase(std::string(name)) != 0;
+    }
+
+    [[nodiscard]] bool contains(std::string_view name) const {
+        if (name.empty()) {
+            return false;
+        }
+        return leaves_.find(std::string(name)) != leaves_.end();
+    }
+
+    [[nodiscard]] const LeafDrawFn *find(std::string_view name) const {
+        if (name.empty()) {
+            return nullptr;
+        }
+        const auto found = leaves_.find(std::string(name));
+        return found == leaves_.end() ? nullptr : &found->second;
+    }
+
+    [[nodiscard]] libliui_result draw(libliui_core_canvas *canvas,
+                                      const SolvedNode &node) const {
+        if (canvas == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const LeafDrawFn *draw_fn = find(node.leaf);
+        if (draw_fn == nullptr) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        return (*draw_fn)(canvas, node);
+    }
+
+    [[nodiscard]] std::size_t size() const noexcept {
+        return leaves_.size();
+    }
+
+    void clear() noexcept { leaves_.clear(); }
+
+private:
+    std::unordered_map<std::string, LeafDrawFn> leaves_;
+};
+
 struct KindInfo {
     Kind kind;
     std::string_view name;
@@ -731,7 +786,7 @@ inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
     {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 26> feature_infos{{
+inline constexpr std::array<std::string_view, 27> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -758,13 +813,13 @@ inline constexpr std::array<std::string_view, 26> feature_infos{{
     "scroll_viewport",
     "grid_fill_height",
     "container_alignment",
+    "custom_leaf_registry",
 }};
 
-inline constexpr std::array<std::string_view, 5> limitation_infos{{
+inline constexpr std::array<std::string_view, 4> limitation_infos{{
     "no_global_role_registry",
     "no_image",
     "no_incremental_layout",
-    "no_custom_leaf_registry",
     "no_grid_fill_height_when_hug_axis",
 }};
 
@@ -2550,6 +2605,20 @@ draw_plan(libliui_core_canvas *canvas, const Plan &plan,
         return std::unexpected(ui::make_error(result));
     }
     return {};
+}
+
+[[nodiscard]] inline std::expected<void, ui::Error>
+draw_plan(libliui_core_canvas *canvas, const Plan &plan,
+          const LeafRegistry &leaves) {
+    if (canvas == nullptr) {
+        return std::unexpected(
+            ui::make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    const LeafDrawFn leaf_draw = [&leaves](libliui_core_canvas *target,
+                                           const SolvedNode &node) {
+        return leaves.draw(target, node);
+    };
+    return draw_plan(canvas, plan, leaf_draw);
 }
 
 class Engine {

@@ -135,6 +135,35 @@ int main() {
         return 1;
     }
 
+    LeafRegistry registry;
+    bool registry_called = false;
+    if (!check(registry.add(
+                   "app.button",
+                   [&](libliui_core_canvas *, const SolvedNode &node) {
+                       registry_called = node.leaf == "app.button";
+                       return LIBLIUI_RESULT_OK;
+                   }) &&
+                   registry.contains("app.button") &&
+                   registry.find("app.button") != nullptr &&
+                   registry.size() == 1,
+               "LeafRegistry stores named callbacks")) {
+        return 1;
+    }
+    const auto registry_draw = draw_plan(&canvas, *leaf_plan, registry);
+    LeafRegistry empty_registry;
+    const auto missing_registry_draw =
+        draw_plan(&canvas, *leaf_plan, empty_registry);
+    if (!check(registry_draw.has_value() && registry_called,
+               "draw_plan accepts a LeafRegistry") ||
+        !check(!missing_registry_draw.has_value() &&
+                   missing_registry_draw.error().code ==
+                       LIBLIUI_RESULT_UNSUPPORTED,
+               "LeafRegistry rejects an unregistered leaf") ||
+        !check(registry.remove("app.button") && registry.size() == 0,
+               "LeafRegistry removes named callbacks")) {
+        return 1;
+    }
+
     Scene scroll_scene;
     scroll_scene.root.id = "scroll-draw";
     scroll_scene.root.kind = Kind::scroll;
