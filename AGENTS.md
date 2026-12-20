@@ -912,6 +912,30 @@
     无客户端存活、socket 客户端 A、`--mode rpc --serve` 子进程中继成 B、
     客户端 shutdown 不杀守护进程、id 复用回 A、prompt 往返、唯一客户端
     中途断开停回合并清锁、SIGTERM 退出 0 且删 socket。
+    **第四轮（2026-12-20）**：`SessionStore::append` 不再 `entry.id =
+    next_entry_id_` 开头，入口设 `entry.id = 0`，在 `BEGIN IMMEDIATE` 后
+    `SELECT COALESCE(MAX(seq),0)+1 FROM events WHERE session_id=?` 赋给
+    `entry.id`（0 视为失败），提交后 `next_entry_id_ = entry.id + 1` 再
+    `entries_.push_back`；`append_to` 的同一查询从事务外挪进事务内（失败
+    返回 false）。`RemoteSessionLink::start(host,error)` 改为构建 ssh argv
+    后调 `spawn(argv,error)`（原 fork/pipe 体）；新增 `start_local(error)`
+    （读 `/proc/self/exe` 真实路径，argv = {exe,"--mode","rpc","--serve"}）；
+    `App::configure_remote_session(host, link, bool local_daemon=false)` 存
+    `remote_local_daemon_`，`sync_world` description 本机服务端特判
+    `实现愿望的窗口 · 本机服务端`，两处主机页 current 在
+    `remote_local_daemon_` 时不追加 ` · 远程会话`；main() 在 remote host
+    selection 之后、instance lock 之前检测 `local_daemon_client`（条件：
+    remote_session_host 空、unix_socket 空、unix_host 为空或 "local"、
+    非 serve_requested、mode != "rpc"、`host_window_running(session_root(),
+    "rpc-server")`），命中则 `remote_session_host = "本机服务端"`、
+    `active_host_name = ...`；`lock_host` 在 local_daemon_client 时为空
+    （仍取 `jing.lock`）；remote session setup 块用 `link->start_local`
+    且 mirror root 用 `remote_mirror_root("local-daemon")`；调用
+    `configure_remote_session(remote_session_host, link, local_daemon_client)`。
+    units：rpc service 加 `RestartPreventExitStatus=3`，unixd service 删
+    `After=/PartOf=graphical-session.target`。CMake 新增 `jing.shared_state`
+    (`test_jing_shared_state.py`) 与 `jing.local_daemon_client`
+    (`test_jing_local_daemon_client.py`)。
     **unixd 多客户端（2026-12-20）**：find_session 失败只发错误并返回 true
     （不再关闭整条连接）；poll 发送失败把 events 放回队首且 send 成功才
     erase（并校验 map 中是同一 shared_ptr）；finished 后 shell.input/

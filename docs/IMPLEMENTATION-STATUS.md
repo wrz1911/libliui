@@ -1193,6 +1193,27 @@
   干净收尾，删 `rpc-server.sock`）；新增 `contrib/systemd/libliui-jing-rpc.service`
   用户单元（`libliui-jing` 包安装到 `/usr/lib/systemd/user/`，ExecStart 即
   `--mode rpc --serve --headless`）。新增测试 `jing.rpc_headless`。
+  **第四轮（2026-12-20）**：`SessionStore::append` / `append_to` 在
+  `BEGIN IMMEDIATE` 事务内 `SELECT COALESCE(MAX(seq),0)+1 FROM events WHERE
+  session_id=?` 分配事件 seq（不再用内存 `next_entry_id_`；提交后同步
+  `next_entry_id_ = entry.id+1`），同状态目录多写入者不再撞
+  `UNIQUE(session_id, seq)`；`RemoteSessionLink::start` 拆出 `spawn(argv)`，
+  新增 `start_local()`（跑 `/proc/self/exe --mode rpc --serve` 中继进本机
+  `rpc-server.sock`）；main() 在普通本地窗口（无 `--remote-session`/
+  `--unix-host`/ad-hoc/`--serve`，`mode != rpc`）检测
+  `host_window_running(session_root(), "rpc-server")` 为真时置
+  `local_daemon_client`，把 `remote_session_host` 设为“本机服务端”走远程
+  会话窗口路径（`configure_remote_session(host, link, true)`，`App::
+  remote_local_daemon_`：description `实现愿望的窗口 · 本机服务端`、主机页
+  显示“本机服务端”不追加“远程会话”、镜像目录 `remote/local-daemon`），
+  实例锁仍用 `jing.lock`（`lock_host` 空）；`contrib/systemd/
+  libliui-jing-rpc.service` 加 `RestartPreventExitStatus=3`；
+  `contrib/systemd/libliui-unixd.service` 去掉 `After=/PartOf=
+  graphical-session.target`；文档补 `loginctl enable-linger`、升级后
+  `daemon-reload` + `restart`、GUI 开着时用 `--mode rpc --serve`。新增测试
+  `jing.shared_state`（daemon+本机 `--mode rpc` 交替写同会话，seq 连续）
+  与 `jing.local_daemon_client`（同状态目录守护+普通窗口：description
+  本机服务端、镜像 `remote/local-daemon`、wish 经守护完成、关窗后守护还在）。
   恢复页签支持
   只读差异比较、单文件/
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出

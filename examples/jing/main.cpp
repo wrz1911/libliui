@@ -3731,13 +3731,6 @@ public:
         if (pid_ > 0) {
             return true;
         }
-        int to_child[2] = {-1, -1};
-        int from_child[2] = {-1, -1};
-        if (::pipe2(to_child, O_CLOEXEC) != 0 ||
-            ::pipe2(from_child, O_CLOEXEC) != 0) {
-            error = std::string("pipe 失败：") + std::strerror(errno);
-            return false;
-        }
         std::vector<std::string> argv;
         const std::string ssh_program = env_or("JING_REMOTE_SSH").empty()
                                             ? std::string("ssh")
@@ -3767,6 +3760,40 @@ public:
                 start = space + 1;
             }
         }
+        return spawn(argv, error);
+    }
+
+    // Local RPC daemon client: instead of `ssh -T HOST libliui_jing --mode
+    // rpc --serve` run our own executable with `--mode rpc --serve`. The
+    // daemon already holds the rpc-server lock, so the child becomes a
+    // relay into <state>/rpc-server.sock (run_rpc_server_relay) and speaks
+    // the same JSONL protocol over its stdin/stdout.
+    bool start_local(std::string &error) {
+        if (pid_ > 0) {
+            return true;
+        }
+        std::string exe = "/proc/self/exe";
+        {
+            std::error_code link_error;
+            const auto target =
+                std::filesystem::read_symlink("/proc/self/exe", link_error);
+            if (!link_error && !target.empty()) {
+                exe = target.string();
+            }
+        }
+        std::vector<std::string> argv = {exe, "--mode", "rpc", "--serve"};
+        return spawn(argv, error);
+    }
+
+    bool spawn(const std::vector<std::string> &argv,
+               std::string &error) {
+        int to_child[2] = {-1, -1};
+        int from_child[2] = {-1, -1};
+        if (::pipe2(to_child, O_CLOEXEC) != 0 ||
+            ::pipe2(from_child, O_CLOEXEC) != 0) {
+            error = std::string("pipe 失败：") + std::strerror(errno);
+            return false;
+        }
         const pid_t pid = ::fork();
         if (pid < 0) {
             error = std::string("fork 失败：") + std::strerror(errno);
@@ -3785,8 +3812,8 @@ public:
             (void)::close(from_child[1]);
             std::vector<char *> raw;
             raw.reserve(argv.size() + 1);
-            for (std::string &item : argv) {
-                raw.push_back(item.data());
+            for (const std::string &item : argv) {
+                raw.push_back(const_cast<char *>(item.c_str()));
             }
             raw.push_back(nullptr);
             ::execvp(raw[0], raw.data());
@@ -10223,7 +10250,9 @@ public:
                         ? std::string("本机")
                         : active_host_name_;
                 if (remote_session_) {
-                    current += " · 远程会话";
+                    if (!remote_local_daemon_) {
+                        current += " · 远程会话";
+                    }
                 } else if (agent) {
                     const auto &host = agent->exec_host();
                     if (!host.hostname.empty()) {
@@ -13355,8 +13384,10 @@ public:
     bool remote_session_mode() const { return remote_session_; }
 
     void configure_remote_session(std::string host,
-                                  std::shared_ptr<RemoteSessionLink> link) {
+                                  std::shared_ptr<RemoteSessionLink> link,
+                                  bool local_daemon = false) {
         remote_session_ = true;
+        remote_local_daemon_ = local_daemon;
         remote_host_ = std::move(host);
         remote_link_ = std::move(link);
         if (remote_link_) {
@@ -15754,7 +15785,9 @@ private:
         window_node.id = "jing.window";
         window_node.role = "window";
         window_node.name = "景";
-        if (remote_session_) {
+        if (remote_session_ && remote_local_daemon_) {
+            window_description_ = "实现愿望的窗口 · 本机服务端";
+        } else if (remote_session_) {
             window_description_ =
                 "实现愿望的窗口 · 远程会话 " + remote_host_;
         } else if (!active_host_name_.empty()) {
@@ -16902,7 +16935,9 @@ private:
                         ? std::string("本机")
                         : active_host_name_;
                 if (remote_session_) {
-                    current += " · 远程会话";
+                    if (!remote_local_daemon_) {
+                        current += " · 远程会话";
+                    }
                 } else if (agent) {
                     const auto &host = agent->exec_host();
                     if (!host.hostname.empty()) {
@@ -18625,6 +18660,7 @@ private:
     // `libliui_jing --mode rpc` server on another host; session_store is a
     // local mirror of that server's sessions and agent is unused.
     bool remote_session_ = false;
+    bool remote_local_daemon_ = false;
     bool remote_enabled_cache_ = false;
     std::string remote_host_;
     std::string remote_client_label_;
@@ -21588,6 +21624,23 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Local RPC daemon client: when this machine runs the headless RPC
+    // server (libliui-jing-rpc.service / `--mode rpc --serve --headless`),
+    // a plain local window attaches to it as a client (same path as
+    // --remote-session, over the local rpc-server.sock through a relay
+    // child). The daemon is then the only writer of the session store, and
+    // its session lock / queue / streamed state apply to this window too.
+    // Without a running daemon the window keeps writing the store itself.
+    bool local_daemon_client = false;
+    if (remote_session_host.empty() && unix_socket.empty() &&
+        (unix_host.empty() || unix_host == "local") &&
+        !serve_requested && mode != "rpc" &&
+        host_window_running(session_root(), "rpc-server")) {
+        local_daemon_client = true;
+        remote_session_host = "本机服务端";
+        active_host_name = remote_session_host;
+    }
+
     // One instance lock per execution host: a local window and a note
     // window can run side by side against the same state directory.
     // --serve marks this process as a remote session server: it shares the
@@ -21595,11 +21648,15 @@ int main(int argc, char **argv) {
     // lock so the window's single-instance lock does not block it.
     const bool serve_server = serve_requested && mode == "rpc";
     InstanceLock instance_lock;
-    if (!acquire_instance_lock(
-            session_root(),
-            serve_requested ? std::string_view("rpc-server")
-                            : std::string_view(active_host_name),
-            instance_lock, serve_server && !headless_requested)) {
+    const std::string_view lock_host =
+        serve_requested
+            ? std::string_view("rpc-server")
+            : (local_daemon_client
+                   ? std::string_view()
+                   : std::string_view(active_host_name));
+    if (!acquire_instance_lock(session_root(), lock_host,
+                               instance_lock,
+                               serve_server && !headless_requested)) {
         if (serve_server && !headless_requested) {
             // 已有远程会话 server 在运行：把这条 ssh 通道接到它的 Unix
             // socket，作为第二个客户端共享同一个 server。
@@ -21811,8 +21868,13 @@ int main(int argc, char **argv) {
             app.enqueue_remote_event(std::move(value));
         });
         std::string link_error;
-        if (!link->start(remote_ssh_target, link_error)) {
-            std::fprintf(stderr, "remote session %s: %s\n",
+        const bool link_started =
+            local_daemon_client
+                ? link->start_local(link_error)
+                : link->start(remote_ssh_target, link_error);
+        if (!link_started) {
+            std::fprintf(stderr, "%s session %s: %s\n",
+                         local_daemon_client ? "local daemon" : "remote",
                          remote_session_host.c_str(),
                          link_error.c_str());
             return 1;
@@ -21826,8 +21888,9 @@ int main(int argc, char **argv) {
             return 1;
         }
         const nlohmann::json list_data = (*list_reply)["data"];
-        const std::string mirror_root =
-            remote_mirror_root(remote_session_host);
+        const std::string mirror_root = remote_mirror_root(
+            local_daemon_client ? std::string("local-daemon")
+                                : remote_session_host);
         std::error_code mirror_error;
         std::filesystem::remove_all(mirror_root, mirror_error);
         auto mirror = jing::SessionStore::open(mirror_root);
@@ -21885,7 +21948,8 @@ int main(int argc, char **argv) {
         }
         app.session_store =
             std::make_unique<jing::SessionStore>(std::move(mirror_store));
-        app.configure_remote_session(remote_session_host, link);
+        app.configure_remote_session(remote_session_host, link,
+                                     local_daemon_client);
     } else {
     auto store = jing::SessionStore::open(session_root());
     if (!store) {

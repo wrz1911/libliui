@@ -1,7 +1,9 @@
 [Unit]
 Description=libliui local UNIX capability service
-After=graphical-session.target
-PartOf=graphical-session.target
+# No graphical-session.target binding: the service only needs the user
+# runtime dir and the capability files, so it also runs headless (no
+# Plasma/Wayland session) and is not stopped when the desktop session
+# ends. WantedBy=default.target starts it with the user manager.
 
 [Service]
 Type=simple

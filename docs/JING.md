@@ -1788,6 +1788,21 @@ server 给客户端按连接顺序标号 `A`、`B`、`C`…（`get_state` 返回
   返回，环境里没有 `WAYLAND_DISPLAY` 也能跑，景窗口不用打开；同一状态目录
   的本地景窗口（`jing.lock`）与守护进程（`jing-host-rpc-server.lock`）可以
   并存（共享会话/设置/DeepSeek 凭据，与 `--serve` 共享状态目录的规则一致）；
+- **本机窗口自动当守护进程的客户端（单一写入者）**：普通本地窗口（没有
+  `--remote-session`/`--unix-host`）启动时若检测到 `rpc-server` 锁被占用
+  （即本机守护进程在跑），不再自己直写状态目录，而是和远程会话走同一条
+  客户端路径：启动 `/proc/self/exe --mode rpc --serve` 子进程（拿不到锁→
+  自动中继进 `rpc-server.sock`）当 transport，窗口镜像显示守护进程的会话，
+  标题 `景 · 本机服务端 · 实现愿望的窗口`、`jing.window` description
+  `实现愿望的窗口 · 本机服务端`，镜像库在 `<state>/remote/local-daemon/`；
+  消息/审批/停止/新建/切换都经守护进程，会话锁/排队/`state` 推送对它同样
+  生效。没有守护进程时窗口仍是本地直写（原行为）；守护进程之后才启动的话，
+  已开着的直写窗口要在重启窗口后才切到客户端模式（避免两个写入者）。
+- 同一状态目录同时有两个**直写**者（例如守护进程 + 一个 `--mode rpc`
+  进程，或两个 `--mode rpc` 进程）也安全：`SessionStore::append`/
+  `append_to` 在 `BEGIN IMMEDIATE` 事务内用 `MAX(seq)+1` 分配事件序号，
+  不会因为各自内存里的 `next_entry_id_` 过期而撞 `UNIQUE(session_id, seq)`
+  丢条目（`agent` 历史仍是后写覆盖先写，所以仍推荐单一写入者）；
 - 客户端全部断开时若还有回合在跑：已没人能审批/停止它，守护进程会把这个
   回合停掉（取消并保存历史）、清空会话锁（`lock_owner` 为空），然后继续等
   新客户端；单个客户端 `shutdown` 只移除它自己，不退出守护进程（`--serve`
@@ -1798,10 +1813,32 @@ server 给客户端按连接顺序标号 `A`、`B`、`C`…（`get_state` 返回
   `systemctl stop` 是干净收尾（退出码 0）；
 - 用户单元 `contrib/systemd/libliui-jing-rpc.service`（`libliui-jing` 包
   安装到 `/usr/lib/systemd/user/libliui-jing-rpc.service`），
-  `ExecStart=/usr/bin/libliui_jing --mode rpc --serve --headless`：
-  `systemctl --user enable --now libliui-jing-rpc.service` 即可让本机/
-  目标机在没有景窗口的情况下持续当远程会话服务端；
-  `journalctl --user -u libliui-jing-rpc` 看日志。
+  `ExecStart=/usr/bin/libliui_jing --mode rpc --serve --headless`，
+  `RestartPreventExitStatus=3`（锁被另一个进程占着时退出码 3 不循环重启）：
+  部署/开机自启需要两步——
+
+  ```sh
+  loginctl enable-linger "$USER"                       # 开机未登录也启动用户实例
+  systemctl --user enable --now libliui-jing-rpc.service
+  ```
+
+  没有 `enable-linger` 时，用户 systemd 实例只在登录（桌面/ssh 会话）后
+  才运行：重启机器后没人登录就不会启动守护进程，注销时用户实例退出也会把
+  服务一起停掉。`journalctl --user -u libliui-jing-rpc` 看日志。**包升级后**
+  已在跑的守护进程还是旧二进制：`pacman -U` 之后执行
+
+  ```sh
+  systemctl --user daemon-reload        # unit 文件变了才有提示，一并做无妨
+  systemctl --user restart libliui-jing-rpc.service
+  ```
+
+  （`libliui-unixd.service` 不再绑定 `graphical-session.target`，同样
+  `WantedBy=default.target` 在无桌面/注销后继续可用。）
+- 本机直接跑 `--mode rpc` 脚本时：若本地景窗口正开着（占用 `jing.lock`），
+  不带 `--serve` 的 `libliui_jing --mode rpc` 会以 rc 3 退出（单实例锁），
+  此时改用 `libliui_jing --mode rpc --serve`（拿不到 rpc-server 锁→自动
+  中继进守护进程）或直接当本地客户端；没有景窗口/守护进程时 `--mode rpc`
+  正常直写。
 
 目标主机需要有模型凭据（DeepSeek 账号登录状态或 `JING_API_KEY` 等环境变量）
 与已安装的 `libliui_jing`；ssh 登录用户需要能免密（或用户自己的 ssh 配置/

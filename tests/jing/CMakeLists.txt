@@ -122,6 +122,16 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_rpc_headless.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.rpc_headless PROPERTIES TIMEOUT 120)
+    add_test(NAME jing.shared_state
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_shared_state.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.shared_state PROPERTIES TIMEOUT 120)
+    add_test(NAME jing.local_daemon_client
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_local_daemon_client.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.local_daemon_client PROPERTIES TIMEOUT 150)
     if(TARGET libliui_unixd)
         add_test(NAME jing.remote_attribution
             COMMAND ${Python3_EXECUTABLE}

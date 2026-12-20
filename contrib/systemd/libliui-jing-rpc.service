@@ -8,6 +8,10 @@ Type=simple
 ExecStart=/usr/bin/libliui_jing --mode rpc --serve --headless
 Restart=on-failure
 RestartSec=2
+# Exit code 3 means another process already holds the rpc-server lock
+# (e.g. a manually started `--mode rpc --serve --headless`); do not
+# restart-loop on that.
+RestartPreventExitStatus=3
 
 [Install]
 WantedBy=default.target

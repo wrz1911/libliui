@@ -33,10 +33,20 @@ sudo pacman -U libliui-0.1.0-1-x86_64.pkg.tar.zst \
 可选 `systemd` 用户单元（远端 unixd，以及无界面远程会话 RPC 服务端）：
 
 ```sh
+loginctl enable-linger "$USER"     # 开机未登录也启动用户 systemd 实例
 systemctl --user enable --now libliui-unixd
 # 无界面远程会话 server（不打开景窗口也能被 --remote-session 接入）
 systemctl --user enable --now libliui-jing-rpc
+# 包升级后重启在跑的守护进程（unit 有变时先 daemon-reload）
+systemctl --user daemon-reload
+systemctl --user restart libliui-jing-rpc
 ```
+
+没有 `enable-linger` 时用户实例只在登录后才启动：重启机器后没人登录就
+不会起来，注销也会把服务停掉。`libliui-jing-rpc.service` 带
+`RestartPreventExitStatus=3`（另一个进程已占 rpc-server 锁时退出码 3，
+不循环重启）；`libliui-unixd.service` 不绑定 graphical-session.target，
+无桌面时也可用。
 
 ## 依赖清点（本机条件，2026-12-20）
 

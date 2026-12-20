@@ -2389,6 +2389,18 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   （假模型回 `OK`）；只有唯一客户端时中途断开 → 失去主人的回合被停掉
   （`busy=false`、`lock_owner=""`）、守护进程继续接新客户端并发 prompt；
   SIGTERM 后进程退出码 0 且 `rpc-server.sock` 被删除；
+  `jing.shared_state` 验证同状态目录双写入者：headless 守护进程 + 同目录
+  `--mode rpc` 进程（拿 `jing.lock`）交替在同一会话各发 3 次 prompt，
+  双方都被接受并跑完回合，最后该会话 `events.seq` 是连续的 1..N 且两边
+  6 条用户消息与 6 条回答都在（`SessionStore::append/append_to` 事务内
+  `MAX(seq)+1` 分配序号）；
+  `jing.local_daemon_client` 验证本机窗口自动当守护进程客户端：同状态目录
+  起 `--mode rpc --serve --headless` 后开普通窗口（无 `--remote-session`），
+  `jing.window` description 含“本机服务端”、镜像库
+  `<state>/remote/local-daemon/jing.sqlite3` 存在；窗口 `wish.submit` 的
+  用户消息、审批、shell 命令（workspace 里生成 `local-daemon.txt`）与
+  最终回答都落在守护进程的库/工作区，镜像也有回答；关掉窗口后守护进程
+  仍在（socket 还在）；
   `jing.remote_clients` 用两个 `--remote-session box` 窗口接同一个
   `--mode rpc --serve` server：A 窗口提交慢回合，B 窗口提交的 wish 在 B
   窗口显示锁定/排队提示（`jing.status` 含“会话已锁定”），A 结束后 B 的

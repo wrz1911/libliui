@@ -4857,7 +4857,12 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
         return false;
     }
     Entry entry;
-    entry.id = next_entry_id_;
+    // entry.id (the session-local seq) is allocated inside the write
+    // transaction below: two processes sharing one state dir (headless RPC
+    // daemon + a GUI/CLI process, or two CLI processes) each cache their own
+    // next_entry_id_ in memory, so a cached value can collide with rows the
+    // other writer already inserted and UNIQUE(session_id, seq) would fail.
+    entry.id = 0;
     entry.channel = channel;
     entry.kind = kind;
     entry.timestamp = timestamp > 0 ? timestamp : now_ms();
@@ -4889,6 +4894,24 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
     const bool ok = [&]() -> bool {
         if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
             return false;
+        }
+        {
+            Statement seq_statement(
+                db_,
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM events "
+                "WHERE session_id = ?");
+            if (!seq_statement) {
+                return false;
+            }
+            seq_statement.bind_text(1, current_id_);
+            if (!seq_statement.step_row()) {
+                return false;
+            }
+            entry.id = static_cast<std::uint64_t>(
+                sqlite3_column_int64(seq_statement.get(), 0));
+            if (entry.id == 0) {
+                return false;
+            }
         }
         Statement insert(
             db_,
@@ -4941,9 +4964,9 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
         exec_sql(db_, "ROLLBACK;");
         return false;
     }
+    next_entry_id_ = entry.id + 1;
     entries_.push_back(std::move(entry));
     current_entry_count_++;
-    next_entry_id_++;
     updated_at_ = updated;
     update_current_summary();
     return true;
@@ -5001,23 +5024,31 @@ bool SessionStore::append_to(std::string_view session_id,
         }
     }
     bool ok = false;
-    std::int64_t next_seq = 1;
-    {
-        Statement seq_statement(
-            db_,
-            "SELECT COALESCE(MAX(seq), 0) + 1 FROM events "
-            "WHERE session_id = ?");
-        if (!seq_statement) {
-            return false;
-        }
-        seq_statement.bind_text(1, session_id);
-        if (seq_statement.step_row()) {
-            next_seq = sqlite3_column_int64(seq_statement.get(), 0);
-        }
-    }
     ok = [&]() -> bool {
         if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
             return false;
+        }
+        // Allocate the seq inside the write transaction (same reason as in
+        // append(): writers in other processes may have inserted rows since
+        // this process last looked).
+        std::int64_t next_seq = 1;
+        {
+            Statement seq_statement(
+                db_,
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM events "
+                "WHERE session_id = ?");
+            if (!seq_statement) {
+                return false;
+            }
+            seq_statement.bind_text(1, session_id);
+            if (!seq_statement.step_row()) {
+                return false;
+            }
+            next_seq =
+                sqlite3_column_int64(seq_statement.get(), 0);
+            if (next_seq <= 0) {
+                return false;
+            }
         }
         Statement insert(
             db_,
