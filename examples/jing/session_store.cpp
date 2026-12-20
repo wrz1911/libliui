@@ -2299,6 +2299,37 @@ bool SessionStore::compress_legacy_histories() {
     return true;
 }
 
+bool SessionStore::import_session(std::string_view id,
+                                  std::string_view title,
+                                  std::string_view parent_id,
+                                  bool archived, std::int64_t created_at,
+                                  std::int64_t updated_at) {
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "INSERT INTO sessions(id, title, created_at, updated_at, "
+        "entry_count, parent_id, archived) VALUES(?, ?, ?, ?, 0, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET title = excluded.title, "
+        "updated_at = excluded.updated_at, archived = excluded.archived");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, id);
+    statement.bind_text(2, title.empty() ? std::string_view("新对话")
+                                         : title);
+    statement.bind_int64(3, created_at);
+    statement.bind_int64(4, updated_at);
+    statement.bind_text(5, parent_id);
+    statement.bind_int64(6, archived ? 1 : 0);
+    if (!statement.step_done()) {
+        return false;
+    }
+    reload_sessions();
+    return true;
+}
+
 bool SessionStore::set_archived(std::string_view id, bool archived) {
     if (db_ == nullptr || id.empty()) {
         return false;

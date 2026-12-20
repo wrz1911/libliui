@@ -556,8 +556,9 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
   选择器指定 `workspace_root` 与 `git_backup_path`；“备份”页把三类备份
   归置到一页（左列 Git 备份 + 状态备份，右列 btrfs 快照），提供自动 Git
   备份、Git 历史轮换、立即备份、快照初始化/创建/自动快照/列表删除、状态
-  备份/自动保留及其说明；“主机”页为每个执行主机打开独立景窗口（标题栏
-  显示主机名，本机窗口始终走本机）；“恢复”页签用于
+  备份/自动保留及其说明；“主机”页列出本机与已配置主机，点击主机打开该
+  主机的远程会话客户端窗口（server/client，标题栏显示主机名；本机窗口
+  始终走本机）；“恢复”页签用于
   只读比较和用户主动恢复；
 - “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
 - 登录回调写入本地 `deepseek-account.json`（0600）；
@@ -597,11 +598,10 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 `app_settings.backup_source` 初始化为同一路径；启动时会切换进程工作目录到
 工作区。设置面板可以直接切换工作区（同时更新被显式设为同一路径的备份范围）
 和选择 Git 备份目录；自动 Git 备份、btrfs 快照管理与恢复页已接入；“主机”
-页签列出本机与已配置远端主机：本机窗口始终以本机为执行主机，点击其他主机
-会启动一个独立的景进程/窗口（`--unix-host NAME`）连到该主机，窗口标题栏
-显示主机名（`景 · NAME · 实现愿望的窗口`），两边可同时使用。每个执行主机
-有各自的实例锁（本机 `jing.lock`、主机 `jing-host-<name>.lock`），状态目录
-（会话、设置、账号凭据）共享；该窗口已打开时再次点击会在状态栏提示已在运行。
+页签列出本机与已配置远端主机：本机窗口始终走本机会话，点击其他主机会启动
+一个独立的景客户端窗口（`--remote-session NAME`）连到该主机上的景会话服务
+（见“远程会话（server/client）”），标题栏为 `景 · NAME · 实现愿望的窗口`。
+该主机窗口已打开时再次点击会在状态栏提示已在运行。
 
 外部 Agent 控制：
 
@@ -1630,17 +1630,44 @@ host.select {name}                     # 立即切换（"local" 切回本机）
 `host.select` 重连接目标主机（必要时启动 ssh 隧道）、取远端 environment/身份，
 更新 `exec_host`、系统提示词、`file_provider` 与 `ShellRunner`，并重建 Agent
 （保留历史与模型设置），因此同一会话里后续 shell/fs 工具与操作账本的
-`exec_host_*` 立即跟随新主机。窗口模式在启动时按 `--unix-host`（含 ssh
-隧道）解析主机，一个窗口只服务一个主机，不在窗口内切换；设置面板“主机”页
-点击某主机时用 `fork`/`exec` 启动另一个 `libliui_jing --unix-host NAME`
-（双 fork 脱离父进程），新窗口写自己的实例锁并以该主机名作为窗口标题；
-`jing.window` 的 description 带“执行主机 NAME”，`get_state` 返回 `host`
-与 `exec_host_kind`。
+`exec_host_*` 立即跟随新主机。窗口模式在启动时按 `--unix-host`（含 ssh 隧道）解析工具执行主机；远程
+会话则用 `--remote-session HOST`（见“远程会话（server/client）”）。
+`get_state` 返回 `host` 与 `exec_host_kind`。
 
 `libliui_unix_client` 支持请求超时（`set_timeout_ms`，景对远端请求设 15 秒
 上限，超时返回 `PLATFORM` + `errno=ETIMEDOUT`，C++ 错误文本
 `request timed out`）和 `reconnect`；远端 shell 的 `shell.input`/`shell.signal`
 共用一条惰性重连的控制连接，不再每次调用都重新 connect/close。
+
+### 远程会话（server/client）
+
+远程主机模式是 server/client：**会话在目标主机上**。目标主机运行
+`libliui_jing --mode rpc`（使用它自己的状态目录：会话历史、模型调用、
+shell/`fs_*` 工具都在那台机器上），本机窗口是它的客户端：
+
+- 启动：`libliui_jing --remote-session HOST` 执行
+  `ssh -T HOST libliui_jing --mode rpc`（`JING_REMOTE_SSH`/`JING_REMOTE_COMMAND`
+  可替换 ssh 程序/远端命令，用于测试或非标准环境）；设置面板“主机”页点击
+  主机就是启动这个窗口；
+- 客户端把服务器的 `session.list` 与会话条目镜像到本地
+  `<state>/remote/<host>/jing.sqlite3`，现有窗口 UI 直接显示；本地自己的
+  `sessions` 不包含远端会话；
+- 发送消息 → `prompt`，停止 → `abort`，审批 → `approval`，新建/切换会话 →
+  `session.new`/`session.open`；服务器推来的 `event`（含 `assistant_delta`、
+  `assistant_message`、`tool_call`/`tool_result`、`usage`、`turn_finished` 等）
+  转成同一条 Agent 事件路径显示；
+- 窗口标题 `景 · HOST · 实现愿望的窗口`，`jing.window` 的 description 为
+  `实现愿望的窗口 · 远程会话 HOST`；设置“主机”页选中该主机并显示
+  “HOST · 远程会话”；
+- RPC 新增 `session.entries {session_id?, after_seq?, limit?}`：返回该会话的
+  entries（`seq/timestamp/channel/kind/title/text`），供客户端镜像历史。
+
+目标主机需要有模型凭据（DeepSeek 账号登录状态或 `JING_API_KEY` 等环境变量）
+与已安装的 `libliui_jing`；ssh 登录用户需要能免密（或用户自己的 ssh 配置/
+agent 可用），因为客户端用 `BatchMode` 风格的 `ssh -T` 直接 exec。
+
+窗口模式仍保留 `--unix-host NAME`（工具转发，会话在本机）用于特殊场景；远程
+主机验证推荐用上面的远程会话。
 
 ## 13. JSONL/RPC 模式
 

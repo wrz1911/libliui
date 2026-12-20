@@ -242,6 +242,12 @@ public:
     [[nodiscard]] std::optional<nlohmann::json>
     user_checkpoint(std::uint64_t entry_seq) const;
     bool set_archived(std::string_view id, bool archived);
+    // Creates (or refreshes the title/updated_at/archived of) a session row
+    // with an explicit id. Used by the remote-session client to mirror the
+    // session list of the server it is attached to.
+    bool import_session(std::string_view id, std::string_view title,
+                        std::string_view parent_id, bool archived,
+                        std::int64_t created_at, std::int64_t updated_at);
     // Delete a session and all its descendant branches from the main
     // database (sessions, events + events_fts, session_state,
     // user_checkpoints, session_settings, operations). Cold-archive rows

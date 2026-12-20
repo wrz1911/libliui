@@ -1109,14 +1109,21 @@
   `backups` 记录引用），初始化工作区子卷、创建/自动快照、列表与确认删除
   （root helper + pkexec/Polkit/PAM 认证），以及状态备份与自动保留；
   “主机”页用 World 节点 `jing.settings.hosts.item.<index>` 列出本机与
-  远端主机（index 0 = 本机，当前窗口的主机带 selected）；窗口模式下点击
-  某主机不再改当前窗口，而是 `spawn_host_window` 启动独立
-  `libliui_jing --unix-host NAME` 进程（与本地窗口同时运行）：每个执行主机
-  一个实例锁（`jing.lock` / `jing-host-<name>.lock`），标题栏
-  `景 · NAME · 实现愿望的窗口`，`jing.window` description 带“执行主机 NAME”，
-  窗口模式无 `--unix-host` 时始终本机（`remote_host_default` 只影响 RPC）。
-  `jing.host_windows` 验证直接宿主窗口的 World、点击后新进程/独立锁、本机
-  窗口保持本机与再次点击“已在运行”；恢复页签支持只读差异比较、单文件/
+  远端主机（index 0 = 本机，当前窗口的主机带 selected）；点击某主机用
+  `spawn_host_window` 启动独立 `libliui_jing --remote-session NAME` 客户端
+  窗口（与本地窗口同时运行，本地窗口保持本机，每主机实例锁
+  `jing-host-<name>.lock`）。**远程会话（server/client，2026-12-20 用户
+  纠偏）**：`--remote-session HOST` 经 `ssh -T HOST libliui_jing --mode rpc`
+  连接目标主机上的会话服务（目标机持有 SessionStore/Agent/模型/工具），本机
+  只是客户端：启动时拉 `session.list` 与当前会话条目到镜像库
+  `<state>/remote/<HOST>/jing.sqlite3`（`SessionStore::import_session`），
+  发送/停止/审批/新建/切换分别发 `prompt`/`abort`/`approval`/`session.new`/
+  `session.open`，服务器事件（含 delta/tool_call/tool_result/turn_finished）
+  注入同一条 Agent 事件处理路径；RPC 新增
+  `session.entries {session_id?, after_seq?, limit?}`；
+  `jing.remote_session` 与 `jing.host_windows` 覆盖；窗口模式无
+  `--unix-host` 时始终本机（`remote_host_default` 只影响 RPC）。恢复页签支持
+  只读差异比较、单文件/
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出
   （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。用户已确认重新安装
   helper 并实测真实 Polkit 启动，也观察到 btrfs 手动快照记录；真实

@@ -1614,9 +1614,13 @@ bool spawn_host_window(const std::string &host, std::string &error) {
         if (second > 0) {
             ::_exit(0);
         }
-        const std::string host_arg = host.empty() ? "local" : host;
-        ::execl(exe.c_str(), "libliui_jing", "--unix-host",
-                host_arg.c_str(), static_cast<char *>(nullptr));
+        if (host.empty()) {
+            ::execl(exe.c_str(), "libliui_jing", "--unix-host", "local",
+                    static_cast<char *>(nullptr));
+        } else {
+            ::execl(exe.c_str(), "libliui_jing", "--remote-session",
+                    host.c_str(), static_cast<char *>(nullptr));
+        }
         ::_exit(127);
     }
     int child_status = 0;
@@ -3597,6 +3601,323 @@ std::string remote_hosts_to_json(
 }
 
 
+// Null-tolerant accessors for JSON coming from the remote session server
+// (session.list/session.entries use null for absent parent_id etc.).
+std::string json_string_field(const nlohmann::json &object, const char *key,
+                              std::string_view fallback = {}) {
+    if (!object.is_object() || !object.contains(key) ||
+        !object[key].is_string()) {
+        return std::string(fallback);
+    }
+    return object[key].get<std::string>();
+}
+
+std::int64_t json_int_field(const nlohmann::json &object, const char *key,
+                            std::int64_t fallback = 0) {
+    if (!object.is_object() || !object.contains(key) ||
+        !object[key].is_number_integer()) {
+        return fallback;
+    }
+    return object[key].get<std::int64_t>();
+}
+
+bool json_bool_field(const nlohmann::json &object, const char *key,
+                     bool fallback = false) {
+    if (!object.is_object() || !object.contains(key) ||
+        !object[key].is_boolean()) {
+        return fallback;
+    }
+    return object[key].get<bool>();
+}
+
+// ---- remote session client link ----------------------------------------
+//
+// Remote host mode is server/client: the target host runs
+// `libliui_jing --mode rpc` (its own state dir, sessions, model calls and
+// shell/fs tools); this local process is the client that shows and drives
+// those sessions over the JSONL protocol on the child's stdin/stdout. The
+// transport is `ssh [-T] HOST libliui_jing --mode rpc` (JING_REMOTE_SSH and
+// JING_REMOTE_COMMAND override the ssh program / remote command for tests
+// and unusual setups).
+class RemoteSessionLink {
+public:
+    using EventCallback = std::function<void(nlohmann::json)>;
+
+    RemoteSessionLink() = default;
+    RemoteSessionLink(const RemoteSessionLink &) = delete;
+    RemoteSessionLink &operator=(const RemoteSessionLink &) = delete;
+    ~RemoteSessionLink() { stop(); }
+
+    void set_event_callback(EventCallback callback) {
+        callback_ = std::move(callback);
+    }
+
+    bool start(const std::string &host, std::string &error) {
+        if (pid_ > 0) {
+            return true;
+        }
+        int to_child[2] = {-1, -1};
+        int from_child[2] = {-1, -1};
+        if (::pipe2(to_child, O_CLOEXEC) != 0 ||
+            ::pipe2(from_child, O_CLOEXEC) != 0) {
+            error = std::string("pipe 失败：") + std::strerror(errno);
+            return false;
+        }
+        std::vector<std::string> argv;
+        const std::string ssh_program = env_or("JING_REMOTE_SSH").empty()
+                                            ? std::string("ssh")
+                                            : env_or("JING_REMOTE_SSH");
+        argv.push_back(ssh_program);
+        argv.push_back("-T");
+        argv.push_back(host);
+        std::string remote_command = env_or("JING_REMOTE_COMMAND");
+        if (remote_command.empty()) {
+            remote_command = "libliui_jing --mode rpc";
+        }
+        {
+            std::size_t start = 0;
+            while (start <= remote_command.size()) {
+                const std::size_t space =
+                    remote_command.find(' ', start);
+                const std::string token = remote_command.substr(
+                    start, space == std::string::npos
+                               ? std::string::npos
+                               : space - start);
+                if (!token.empty()) {
+                    argv.push_back(token);
+                }
+                if (space == std::string::npos) {
+                    break;
+                }
+                start = space + 1;
+            }
+        }
+        const pid_t pid = ::fork();
+        if (pid < 0) {
+            error = std::string("fork 失败：") + std::strerror(errno);
+            (void)::close(to_child[0]);
+            (void)::close(to_child[1]);
+            (void)::close(from_child[0]);
+            (void)::close(from_child[1]);
+            return false;
+        }
+        if (pid == 0) {
+            (void)::dup2(to_child[0], STDIN_FILENO);
+            (void)::dup2(from_child[1], STDOUT_FILENO);
+            (void)::close(to_child[0]);
+            (void)::close(to_child[1]);
+            (void)::close(from_child[0]);
+            (void)::close(from_child[1]);
+            std::vector<char *> raw;
+            raw.reserve(argv.size() + 1);
+            for (std::string &item : argv) {
+                raw.push_back(item.data());
+            }
+            raw.push_back(nullptr);
+            ::execvp(raw[0], raw.data());
+            ::_exit(127);
+        }
+        (void)::close(to_child[0]);
+        (void)::close(from_child[1]);
+        pid_ = pid;
+        write_fd_ = to_child[1];
+        read_fd_ = from_child[0];
+        stopping_.store(false);
+        reader_ = std::thread([this] { reader_loop(); });
+        return true;
+    }
+
+    void stop() {
+        if (pid_ <= 0) {
+            return;
+        }
+        stopping_.store(true);
+        if (write_fd_ >= 0) {
+            (void)::close(write_fd_);
+            write_fd_ = -1;
+        }
+        if (pid_ > 0) {
+            ::kill(pid_, SIGTERM);
+        }
+        if (reader_.joinable()) {
+            reader_.join();
+        }
+        if (read_fd_ >= 0) {
+            (void)::close(read_fd_);
+            read_fd_ = -1;
+        }
+        int status = 0;
+        (void)::waitpid(pid_, &status, 0);
+        pid_ = -1;
+        pending_cv_.notify_all();
+    }
+
+    bool send(const nlohmann::json &command) {
+        if (write_fd_ < 0) {
+            return false;
+        }
+        const std::string line = command.dump(
+            -1, ' ', false,
+            nlohmann::json::error_handler_t::replace) + "\n";
+        std::lock_guard lock(write_mutex_);
+        std::size_t written = 0;
+        while (written < line.size()) {
+            const ssize_t n = ::write(write_fd_, line.data() + written,
+                                      line.size() - written);
+            if (n <= 0) {
+                if (n < 0 && errno == EINTR) {
+                    continue;
+                }
+                return false;
+            }
+            written += static_cast<std::size_t>(n);
+        }
+        return true;
+    }
+
+    // Blocking request/response for startup seeding and session commands.
+    std::optional<nlohmann::json> request(nlohmann::json command,
+                                          int timeout_ms = 15000) {
+        if (write_fd_ < 0) {
+            return std::nullopt;
+        }
+        const long long id = ++request_id_;
+        command["id"] = id;
+        if (!send(command)) {
+            return std::nullopt;
+        }
+        std::unique_lock lock(pending_mutex_);
+        const bool ready = pending_cv_.wait_for(
+            lock, std::chrono::milliseconds(timeout_ms),
+            [&] { return responses_.contains(id); });
+        if (!ready) {
+            return std::nullopt;
+        }
+        nlohmann::json value = std::move(responses_[id]);
+        responses_.erase(id);
+        return value;
+    }
+
+private:
+    void reader_loop() {
+        FILE *stream = ::fdopen(read_fd_, "r");
+        if (stream == nullptr) {
+            return;
+        }
+        char *buffer = nullptr;
+        std::size_t capacity = 0;
+        ssize_t length = 0;
+        while ((length = ::getline(&buffer, &capacity, stream)) > 0) {
+            if (length > 0 && buffer[length - 1] == '\n') {
+                buffer[--length] = '\0';
+            }
+            if (length == 0) {
+                continue;
+            }
+            nlohmann::json value;
+            try {
+                value = nlohmann::json::parse(buffer, buffer + length);
+            } catch (...) {
+                continue;
+            }
+            if (!value.is_object()) {
+                continue;
+            }
+            const std::string type = value.value("type", "");
+            if (type == "response") {
+                {
+                    std::lock_guard lock(pending_mutex_);
+                    const auto id_it = value.find("id");
+                    if (id_it != value.end() &&
+                        id_it->is_number_integer()) {
+                        const long long response_id =
+                            id_it->get<long long>();
+                        responses_[response_id] = std::move(value);
+                    }
+                }
+                pending_cv_.notify_all();
+                continue;
+            }
+            if (callback_) {
+                callback_(std::move(value));
+            }
+        }
+        ::free(buffer);
+        ::fclose(stream);
+        read_fd_ = -1;
+    }
+
+    pid_t pid_ = -1;
+    int write_fd_ = -1;
+    int read_fd_ = -1;
+    std::thread reader_;
+    EventCallback callback_;
+    std::atomic<bool> stopping_{false};
+    std::mutex write_mutex_;
+    std::mutex pending_mutex_;
+    std::condition_variable pending_cv_;
+    std::map<long long, nlohmann::json> responses_;
+    long long request_id_ = 0;
+};
+
+bool agent_event_kind_from_rpc_name(std::string_view name,
+                                    jing::AgentEventKind &out) {
+    using Kind = jing::AgentEventKind;
+    static constexpr std::pair<std::string_view, Kind> kNames[] = {
+        {"assistant_message", Kind::assistant_message},
+        {"assistant_delta", Kind::assistant_delta},
+        {"reasoning_delta", Kind::reasoning_delta},
+        {"tool_call_delta", Kind::tool_call_delta},
+        {"usage", Kind::usage},
+        {"compaction", Kind::compaction},
+        {"model_started", Kind::model_started},
+        {"model_retry", Kind::model_retry},
+        {"tool_call", Kind::tool_call},
+        {"tool_output", Kind::tool_output},
+        {"tool_result", Kind::tool_result},
+        {"queued_message", Kind::queued_message},
+        {"turn_cancelled", Kind::turn_cancelled},
+        {"job_finished", Kind::job_finished},
+        {"error", Kind::error},
+        {"turn_finished", Kind::turn_finished},
+    };
+    for (const auto &[key, kind] : kNames) {
+        if (key == name) {
+            out = kind;
+            return true;
+        }
+    }
+    return false;
+}
+
+jing::Entry::Channel entry_channel_from_key(std::string_view key) {
+    return key == "system" ? jing::Entry::Channel::system
+                           : jing::Entry::Channel::conversation;
+}
+
+jing::Entry::Kind entry_kind_from_key(std::string_view key) {
+    if (key == "user") {
+        return jing::Entry::Kind::user;
+    }
+    if (key == "process") {
+        return jing::Entry::Kind::process;
+    }
+    if (key == "tool") {
+        return jing::Entry::Kind::tool;
+    }
+    if (key == "error") {
+        return jing::Entry::Kind::error;
+    }
+    return jing::Entry::Kind::assistant;
+}
+
+// Mirror state root for a remote session client: sessions/entries of the
+// server are mirrored into their own SQLite store so the existing window UI
+// can display them without touching the local sessions.
+std::string remote_mirror_root(const std::string &host) {
+    return session_root() + "/remote/" + sanitize_host_tag(host);
+}
+
 class App {
 public:
     App() {
@@ -3658,6 +3979,11 @@ public:
     }
 
     std::vector<RemoteHostConfig> configured_hosts() const {
+        if (remote_session_) {
+            // The mirror store has no app settings; the host list lives in
+            // the local state dir and was cached when the client started.
+            return remote_hosts_cache_;
+        }
         if (!session_store) {
             return {};
         }
@@ -4503,6 +4829,59 @@ public:
             request_frame();
             return false;
         }
+        if (remote_session_mode()) {
+            if (busy_) {
+                status = "远端回合运行中，完成后再新建会话";
+                request_frame();
+                return false;
+            }
+            auto reply =
+                remote_link_->request({{"type", "session.new"}}, 15000);
+            if (!reply || !reply->value("ok", false)) {
+                status = "远端无法新建会话";
+                request_frame();
+                return false;
+            }
+            const std::string next =
+                json_string_field((*reply)["data"], "id");
+            if (next.empty()) {
+                status = "远端未返回会话 id";
+                request_frame();
+                return false;
+            }
+            const std::int64_t now =
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch())
+                    .count();
+            (void)session_store->import_session(next, "新对话", "",
+                                                false, now, now);
+            if (!session_store->switch_to(next)) {
+                status = "无法切换到新会话";
+                request_frame();
+                return false;
+            }
+            if (agent_tag) {
+                agent_tag->id = session_store->current_id();
+            }
+            clear_published_messages();
+            input_clear_state();
+            model_menu_open_ = false;
+            permission_menu_open_ = false;
+            conversation_scroll_ = 0.0f;
+            conversation_scroll_to_bottom_ = true;
+            system_scroll_ = 0.0f;
+            sidebar_scroll_ = 0.0f;
+            trajectory_scroll_ = 0.0f;
+            settle_scroll_animation();
+            conversation_follow_live_ = false;
+            context_usage_valid_ = false;
+            context_tokens_ = 0;
+            context_window_tokens_ = 0;
+            status = "新对话（" + remote_host_ + "）";
+            set_input_focus(true);
+            request_frame();
+            return true;
+        }
         bool detached = false;
         if (busy_ && worker_.joinable()) {
             if (!detach_current_turn()) {
@@ -4803,6 +5182,29 @@ public:
         if (id.empty() || id == session_store->current_id()) {
             return false;
         }
+        if (remote_session_mode()) {
+            if (busy_) {
+                status = "远端回合运行中，完成后再切换会话";
+                request_frame();
+                return false;
+            }
+            const std::string wanted(id);
+            if (session_store->read_entries(wanted, 0, 1).empty()) {
+                if (!mirror_remote_entries(wanted)) {
+                    status = "无法读取远端会话";
+                    request_frame();
+                    return false;
+                }
+            }
+            auto reply = remote_link_->request(
+                {{"type", "session.open"}, {"session_id", wanted}},
+                15000);
+            if (!reply || !reply->value("ok", false)) {
+                status = "远端无法打开会话";
+                request_frame();
+                return false;
+            }
+        }
         bool detached = false;
         if (busy_ && worker_.joinable()) {
             // Switching away keeps the running turn alive in the background
@@ -5063,6 +5465,19 @@ public:
     }
 
     void resolve_approval(bool allow) {
+        if (remote_session_mode() && remote_approval_pending_) {
+            remote_approval_pending_ = false;
+            {
+                std::lock_guard lock(approval_mutex_);
+                approval_granted_ = allow;
+                approval_waiting_ = false;
+            }
+            approval_command_.reset();
+            send_remote_command(
+                {{"type", "approval"}, {"allow", allow}});
+            request_frame();
+            return;
+        }
         {
             std::lock_guard lock(approval_mutex_);
             approval_granted_ = allow;
@@ -5487,6 +5902,14 @@ public:
             return;
         }
         if (busy_) {
+            if (remote_session_mode()) {
+                input_clear_state();
+                send_remote_command(
+                    {{"type", "prompt"}, {"text", wish}});
+                status = "已排队，远端当前回合下一步骤继续";
+                request_frame();
+                return;
+            }
             if (!agent->enqueue_message(wish)) {
                 return;
             }
@@ -5517,6 +5940,13 @@ public:
                 entry_id, agent->history());
         }
         conversation_scroll_to_bottom_ = true;
+        if (remote_session_mode()) {
+            status = "景正在思考（" + remote_host_ + "）…";
+            request_frame();
+            send_remote_command(
+                {{"type", "prompt"}, {"text", wish}});
+            return;
+        }
         request_frame();
         launch_worker(std::move(wish));
     }
@@ -5886,7 +6316,11 @@ public:
             return false;
         }
         pause_goal_for_stop();
-        agent->request_abort();
+        if (remote_session_mode()) {
+            send_remote_command({{"type", "abort"}});
+        } else {
+            agent->request_abort();
+        }
         resolve_approval(false);
         cancel_question();
         status = "正在停止当前回合…";
@@ -5895,6 +6329,10 @@ public:
     }
 
     void shutdown() {
+        if (remote_link_ && !shutting_down_.exchange(true)) {
+            (void)remote_link_->send({{"type", "shutdown"}});
+            remote_link_->stop();
+        }
         shutting_down_.store(true);
         window_action_request_.store(
             static_cast<int>(AgentWindowAction::none));
@@ -9368,7 +9806,9 @@ public:
                     active_host_name_.empty()
                         ? std::string("本机")
                         : active_host_name_;
-                if (agent) {
+                if (remote_session_) {
+                    current += " · 远程会话（server/client）";
+                } else if (agent) {
                     const auto &host = agent->exec_host();
                     if (!host.hostname.empty()) {
                         current += " · " + host.hostname;
@@ -9408,11 +9848,11 @@ public:
                 }
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 384.0f,
-                    "本机窗口始终走本机；点击其他主机在独立景窗口中打开该通道，窗口标题显示主机名。",
+                    "本机窗口走本机会话；点击其他主机打开该主机的远程会话窗口（server/client）。",
                     TextRole::caption, ThemeColor::text_dim);
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 406.0f,
-                    "每个主机各自一个景窗口与实例锁，可同时运行；带 ssh 的主机自动建立隧道。",
+                    "远端会话在目标主机上运行并保存；本窗口只是它的客户端（ssh 连接）。",
                     TextRole::caption, ThemeColor::text_dim);
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 428.0f,
@@ -12284,6 +12724,81 @@ public:
         active_host_name_ = std::move(active_host);
     }
 
+    bool remote_session_mode() const { return remote_session_; }
+
+    void configure_remote_session(std::string host,
+                                  std::shared_ptr<RemoteSessionLink> link) {
+        remote_session_ = true;
+        remote_host_ = std::move(host);
+        remote_link_ = std::move(link);
+        if (remote_link_) {
+            remote_link_->set_event_callback(
+                [this](nlohmann::json value) {
+                    enqueue_remote_event(std::move(value));
+                });
+        }
+        if (auto probe = jing::SessionStore::open(session_root())) {
+            remote_hosts_cache_ = parse_remote_hosts(
+                probe->app_setting("remote_hosts").value_or(""));
+        }
+    }
+
+    void enqueue_remote_event(nlohmann::json value) {
+        {
+            std::lock_guard lock(remote_events_mutex_);
+            remote_events_.push_back(std::move(value));
+        }
+        wake_ui();
+    }
+
+    void send_remote_command(const nlohmann::json &command) {
+        if (remote_link_ && !remote_link_->send(command)) {
+            status = "远端会话连接已断开";
+            request_frame();
+        }
+    }
+
+    // Pulls a session's entries from the server into the mirror store (used
+    // when the user opens a conversation the mirror has not loaded yet).
+    bool mirror_remote_entries(const std::string &session_id) {
+        if (!remote_link_ || !session_store || session_id.empty()) {
+            return false;
+        }
+        nlohmann::json request = {{"type", "session.entries"},
+                                  {"session_id", session_id},
+                                  {"after_seq", 0},
+                                  {"limit", 5000}};
+        auto reply = remote_link_->request(request, 15000);
+        if (!reply || !reply->value("ok", false)) {
+            return false;
+        }
+        const auto &data = (*reply)["data"];
+        if (!data.contains("entries") || !data["entries"].is_array()) {
+            return false;
+        }
+        const std::string current = session_store->current_id();
+        for (const auto &item : data["entries"]) {
+            const std::string channel =
+                json_string_field(item, "channel", "conversation");
+            const std::string kind =
+                json_string_field(item, "kind", "assistant");
+            const std::string title = json_string_field(item, "title");
+            const std::string text = json_string_field(item, "text");
+            const std::int64_t timestamp =
+                json_int_field(item, "timestamp");
+            if (session_id == current) {
+                (void)session_store->append(
+                    entry_channel_from_key(channel),
+                    entry_kind_from_key(kind), title, text, timestamp);
+            } else {
+                (void)session_store->append_to(
+                    session_id, entry_channel_from_key(channel),
+                    entry_kind_from_key(kind), title, text, timestamp);
+            }
+        }
+        return true;
+    }
+
     void configure_agent_factory(
         std::function<std::unique_ptr<jing::Agent>(
             std::shared_ptr<SessionTag>)> factory) {
@@ -14501,10 +15016,15 @@ private:
         window_node.id = "jing.window";
         window_node.role = "window";
         window_node.name = "景";
-        window_description_ =
-            active_host_name_.empty()
-                ? std::string("实现愿望的窗口")
-                : "实现愿望的窗口 · 执行主机 " + active_host_name_;
+        if (remote_session_) {
+            window_description_ =
+                "实现愿望的窗口 · 远程会话 " + remote_host_;
+        } else if (!active_host_name_.empty()) {
+            window_description_ =
+                "实现愿望的窗口 · 执行主机 " + active_host_name_;
+        } else {
+            window_description_ = "实现愿望的窗口";
+        }
         window_node.description = window_description_.c_str();
         window_node.value =
             window_minimized_.load() ? "托盘" : "显示";
@@ -15642,7 +16162,9 @@ private:
                     active_host_name_.empty()
                         ? std::string("本机")
                         : active_host_name_;
-                if (agent) {
+                if (remote_session_) {
+                    current += " · 远程会话";
+                } else if (agent) {
                     const auto &host = agent->exec_host();
                     if (!host.hostname.empty()) {
                         current += " · " + host.hostname;
@@ -16204,6 +16726,51 @@ private:
         {
             std::lock_guard lock(queue_mutex_);
             events.swap(events_);
+        }
+        if (remote_session_mode()) {
+            std::deque<nlohmann::json> remote_events;
+            {
+                std::lock_guard lock(remote_events_mutex_);
+                remote_events.swap(remote_events_);
+            }
+            const std::string current =
+                session_store ? session_store->current_id() : std::string{};
+            for (const auto &value : remote_events) {
+                if (!value.is_object()) {
+                    continue;
+                }
+                const std::string type = value.value("type", "");
+                if (type == "approval_request") {
+                    {
+                        std::lock_guard lock(approval_mutex_);
+                        approval_waiting_ = true;
+                        approval_granted_ = false;
+                    }
+                    remote_approval_pending_ = true;
+                    QueuedEvent queued;
+                    queued.kind = QueuedEvent::Kind::approval;
+                    queued.command = json_string_field(value, "command");
+                    queued.session_id = current;
+                    events.push_back(std::move(queued));
+                    continue;
+                }
+                if (type != "event") {
+                    continue;
+                }
+                const std::string name = json_string_field(value, "event");
+                jing::AgentEvent event;
+                if (!agent_event_kind_from_rpc_name(name, event.kind)) {
+                    continue;
+                }
+                event.title = json_string_field(value, "title", "景");
+                event.text = json_string_field(value, "text");
+                event.call_id = json_string_field(value, "call_id");
+                QueuedEvent queued;
+                queued.kind = QueuedEvent::Kind::agent;
+                queued.agent = std::move(event);
+                queued.session_id = current;
+                events.push_back(std::move(queued));
+            }
         }
         // A batch of only streaming deltas does not request a frame unless
         // the live snapshot is actually rebuilt in this pass: the deltas
@@ -17013,6 +17580,16 @@ private:
     // app_settings.remote_hosts that shell / fs_* run against.
     std::string active_host_name_;
     std::string window_description_;
+    // Remote session client mode: the window is a client of a
+    // `libliui_jing --mode rpc` server on another host; session_store is a
+    // local mirror of that server's sessions and agent is unused.
+    bool remote_session_ = false;
+    std::string remote_host_;
+    std::shared_ptr<RemoteSessionLink> remote_link_;
+    std::mutex remote_events_mutex_;
+    std::deque<nlohmann::json> remote_events_;
+    bool remote_approval_pending_ = false;
+    std::vector<RemoteHostConfig> remote_hosts_cache_;
     std::vector<Entry> live_conversation_entries_;
     std::string live_assistant_;
     std::uint64_t live_entries_generation_ = 0;
@@ -18141,6 +18718,37 @@ int run_rpc_mode(jing::AgentSettings settings,
                                 {"current", store.current_id()}});
             continue;
         }
+        if (type == "session.entries") {
+            std::lock_guard lock(store_mutex);
+            std::string wanted =
+                command.value("session_id", std::string());
+            if (wanted.empty()) {
+                wanted = store.current_id();
+            }
+            const std::uint64_t after_seq = command.value(
+                "after_seq", static_cast<std::uint64_t>(0));
+            std::size_t limit = command.value(
+                "limit", static_cast<std::size_t>(2000));
+            if (limit == 0 || limit > 10000) {
+                limit = 2000;
+            }
+            nlohmann::json data;
+            try {
+                data = nlohmann::json::parse(jing::session_read_json(
+                    store, wanted, after_seq, limit));
+            } catch (...) {
+                response(id, false, nlohmann::json::object(),
+                         "读取会话条目失败");
+                continue;
+            }
+            if (data.is_object() && data.contains("error")) {
+                response(id, false, nlohmann::json::object(),
+                         data.value("error", std::string("读取失败")));
+                continue;
+            }
+            response(id, true, std::move(data));
+            continue;
+        }
         if (type == "host.list") {
             std::lock_guard lock(store_mutex);
             const auto hosts = parse_remote_hosts(
@@ -18511,6 +19119,7 @@ int main(int argc, char **argv) {
     std::string agency_socket;
     std::string unix_socket;
     std::string unix_host;
+    std::string remote_session_host;
     std::string screenshot_path;
     std::optional<std::size_t> max_steps_override;
     bool atspi_requested = false;
@@ -18577,6 +19186,10 @@ int main(int argc, char **argv) {
             unix_host = std::string(argv[++i]);
             continue;
         }
+        if (argument == "--remote-session" && i + 1 < argc) {
+            remote_session_host = std::string(argv[++i]);
+            continue;
+        }
         if (argument == "--screenshot" && i + 1 < argc) {
             screenshot_path = std::string(argv[++i]);
             continue;
@@ -18603,6 +19216,7 @@ int main(int argc, char **argv) {
                          "[--agency SOCKET] [--atspi] "
                          "[--fullscreen] [--autostart] "
                          "[--unix-socket PATH] [--unix-host NAME] "
+                         "[--remote-session HOST] "
                          "[--screenshot PATH] [--max-steps N]\n",
                          argv[0]);
             return 0;
@@ -18629,7 +19243,12 @@ int main(int argc, char **argv) {
     std::vector<RemoteHostConfig> remote_hosts;
     std::string active_host_name;
     std::optional<SshTunnel> ssh_tunnel;
-    {
+    if (!remote_session_host.empty()) {
+        // Remote session client: the server on the target host owns the
+        // sessions; this window only mirrors/drives them, so no unixd
+        // connection or ssh tunnel is needed here.
+        active_host_name = remote_session_host;
+    } else {
         const bool ad_hoc = !unix_socket.empty();
         if (ad_hoc) {
             active_host_name = "ad-hoc";
@@ -18876,6 +19495,88 @@ int main(int argc, char **argv) {
     App app;
     app.application = &*application;
     app.theme_ = &*theme;
+    if (!remote_session_host.empty()) {
+        auto link = std::make_shared<RemoteSessionLink>();
+        link->set_event_callback([&app](nlohmann::json value) {
+            app.enqueue_remote_event(std::move(value));
+        });
+        std::string link_error;
+        if (!link->start(remote_session_host, link_error)) {
+            std::fprintf(stderr, "remote session %s: %s\n",
+                         remote_session_host.c_str(),
+                         link_error.c_str());
+            return 1;
+        }
+        auto list_reply =
+            link->request({{"type", "session.list"}}, 20000);
+        if (!list_reply || !list_reply->value("ok", false)) {
+            std::fprintf(stderr,
+                         "remote session %s: session.list failed\n",
+                         remote_session_host.c_str());
+            return 1;
+        }
+        const nlohmann::json list_data = (*list_reply)["data"];
+        const std::string mirror_root =
+            remote_mirror_root(remote_session_host);
+        std::error_code mirror_error;
+        std::filesystem::remove_all(mirror_root, mirror_error);
+        auto mirror = jing::SessionStore::open(mirror_root);
+        if (!mirror) {
+            std::fprintf(stderr, "session mirror failed: %s\n",
+                         mirror.error().c_str());
+            return 1;
+        }
+        jing::SessionStore mirror_store = std::move(*mirror);
+        if (list_data.contains("sessions") &&
+            list_data["sessions"].is_array()) {
+            for (const auto &item : list_data["sessions"]) {
+                const std::string id = json_string_field(item, "id");
+                if (id.empty()) {
+                    continue;
+                }
+                const std::int64_t updated =
+                    json_int_field(item, "updated_at");
+                (void)mirror_store.import_session(
+                    id, json_string_field(item, "title"),
+                    json_string_field(item, "parent_id"),
+                    json_bool_field(item, "archived"), updated, updated);
+            }
+        }
+        std::string current = json_string_field(list_data, "current");
+        if (current.empty() || !mirror_store.switch_to(current)) {
+            const auto sessions = mirror_store.sessions();
+            if (!sessions.empty()) {
+                current = sessions.front().id;
+                (void)mirror_store.switch_to(current);
+            }
+        }
+        if (!current.empty()) {
+            nlohmann::json request = {{"type", "session.entries"},
+                                      {"session_id", current},
+                                      {"after_seq", 0},
+                                      {"limit", 5000}};
+            auto entries = link->request(request, 20000);
+            if (entries && entries->value("ok", false)) {
+                const nlohmann::json &data = (*entries)["data"];
+                if (data.contains("entries") &&
+                    data["entries"].is_array()) {
+                    for (const auto &item : data["entries"]) {
+                        (void)mirror_store.append(
+                            entry_channel_from_key(json_string_field(
+                                item, "channel", "conversation")),
+                            entry_kind_from_key(json_string_field(
+                                item, "kind", "assistant")),
+                            json_string_field(item, "title"),
+                            json_string_field(item, "text"),
+                            json_int_field(item, "timestamp"));
+                    }
+                }
+            }
+        }
+        app.session_store =
+            std::make_unique<jing::SessionStore>(std::move(mirror_store));
+        app.configure_remote_session(remote_session_host, link);
+    } else {
     auto store = jing::SessionStore::open(session_root());
     if (!store) {
         std::fprintf(stderr, "session store failed: %s\n",
@@ -18896,6 +19597,7 @@ int main(int argc, char **argv) {
         2);
     app.session_store =
         std::make_unique<jing::SessionStore>(std::move(initial_store));
+    }
     {
         std::string workspace_error;
         if (!apply_workspace_root(settings, *app.session_store,

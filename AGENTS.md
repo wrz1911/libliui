@@ -749,15 +749,24 @@
     `contrib/systemd/libliui-unixd.service` 的 ExecStart 是 `/usr/bin/libliui_unixd`。
     设置面板含账号/工作区/主机/备份/恢复页签（原备份/快照/状态合并成“备份”一页两列：
     左列 Git + 状态备份，右列 btrfs 快照；World 节点 id 沿用 `jing.settings.backup.*`、
-    `jing.settings.snapshots.*`、`jing.settings.state.*`）。**“主机”页多窗口模型
-    （2026-12-20 用户纠偏）**：本机窗口始终走本机，点击其他主机用
-    `App::open_host_window` → `spawn_host_window`（双 fork + `--unix-host NAME`）
-    打开独立景窗口，标题 `景 · NAME · 实现愿望的窗口`；每主机一个实例锁
-    `instance_lock_path`（本机 `jing.lock`，主机 `jing-host-<sanitized>.lock`，
-    `host_window_running` 用 flock 探测已在运行），状态目录共享；不再有
-    `select_host`/`host_switch_`/`WindowHostRuntime`，窗口模式无 `--unix-host`
-    时忽略 `remote_host_default`（只影响 `--mode rpc`）。`jing.window`
-    description 带“执行主机 NAME”，`jing.host_windows` 测试覆盖。
+    `jing.settings.snapshots.*`、`jing.settings.state.*`）。**远程主机 = 远程会话
+    server/client（2026-12-20 用户纠偏，取代“每主机一个工具转发窗口”）**：
+    点击主机行 → `App::open_host_window` → `spawn_host_window` 双 fork
+    `libliui_jing --remote-session NAME`；`--remote-session HOST` 窗口用
+    `RemoteSessionLink` 执行 `ssh -T HOST libliui_jing --mode rpc`
+    （`JING_REMOTE_SSH`/`JING_REMOTE_COMMAND` 测试覆盖），目标主机的 server
+    持有会话/模型/工具；客户端把 `session.list` 与 `session.entries` 镜像到
+    `<state>/remote/<HOST>/jing.sqlite3`（`SessionStore::import_session`
+    新增），`session_store` 指向镜像库（`configured_hosts()` 在 remote 模式
+    读启动时缓存的 `remote_hosts_cache_`），`send_wish`/`resolve_approval`/
+    `cancel_current_turn`/`open_conversation`/`new_conversation` 走
+    `RemoteSessionLink` 的 `prompt`/`approval`/`abort`/`session.open`/
+    `session.new`，远端 `event`/`approval_request` 在 `drain_events` 转成
+    QueuedEvent 复用现有事件处理；窗口标题 `景 · HOST · 实现愿望的窗口`，
+    `jing.window` description “实现愿望的窗口 · 远程会话 HOST”。RPC 新增
+    `session.entries`。`jing.remote_session` + `jing.host_windows` 覆盖；
+    `--unix-host` 工具转发与每主机实例锁 `instance_lock_path` 仍保留，
+    `remote_host_default` 只影响 RPC。
     备份/工作区目录使用 kdialog（或 zenity）原生目录选择器；
     工作区切换会 chdir、更新 Agent 的 workspace_root，并在 backup_source
     仍指向旧工作区时同步更新；Git 备份目录存 `app_settings.git_backup_path`，
