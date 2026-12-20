@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -152,6 +153,7 @@ enum class Kind : std::uint8_t {
     row,
     column,
     text,
+    custom,
 };
 
 enum class Role : std::uint8_t {
@@ -177,6 +179,7 @@ struct Node {
     std::string id;
     Kind kind = Kind::column;
     Role role = Role::plain;
+    std::string leaf;
     Layout layout;
     Style style;
     std::string text;
@@ -292,6 +295,9 @@ enum class DiagnosticCode : std::uint8_t {
     node_not_found,
     patch_target_invalid,
     index_out_of_range,
+    custom_leaf_missing_name,
+    custom_leaf_has_children,
+    custom_leaf_needs_size,
 };
 
 struct Diagnostic {
@@ -306,6 +312,7 @@ struct Diagnostic {
 struct SolvedNode {
     std::string id;
     Kind kind = Kind::column;
+    std::string leaf;
     Box box;
     Box content;
     std::optional<TextBlock> text;
@@ -319,6 +326,9 @@ struct Plan {
     SolvedNode root;
     std::vector<Diagnostic> diagnostics;
 };
+
+using LeafDrawFn = std::function<libliui_result(
+    libliui_core_canvas *canvas, const SolvedNode &node)>;
 
 struct KindInfo {
     Kind kind;
@@ -410,10 +420,11 @@ find_node(const SolvedNode &node, std::string_view id) noexcept {
     return nullptr;
 }
 
-inline constexpr std::array<KindInfo, 3> kind_infos{{
+inline constexpr std::array<KindInfo, 4> kind_infos{{
     {Kind::row, "row"},
     {Kind::column, "column"},
     {Kind::text, "text"},
+    {Kind::custom, "custom"},
 }};
 
 inline constexpr std::array<RoleInfo, 7> role_infos{{
@@ -432,7 +443,7 @@ inline constexpr std::array<SizeModeInfo, 3> size_mode_infos{{
     {SizeMode::fill, "fill"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 14> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 17> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -453,9 +464,15 @@ inline constexpr std::array<DiagnosticInfo, 14> diagnostic_infos{{
      Severity::error},
     {DiagnosticCode::index_out_of_range, "index_out_of_range",
      Severity::error},
+    {DiagnosticCode::custom_leaf_missing_name, "custom_leaf_missing_name",
+     Severity::error},
+    {DiagnosticCode::custom_leaf_has_children, "custom_leaf_has_children",
+     Severity::error},
+    {DiagnosticCode::custom_leaf_needs_size, "custom_leaf_needs_size",
+     Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 12> feature_infos{{
+inline constexpr std::array<std::string_view, 13> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -468,14 +485,16 @@ inline constexpr std::array<std::string_view, 12> feature_infos{{
     "headless_text_context",
     "immutable_patch",
     "plan_diff",
+    "custom_leaf_callback",
 }};
 
-inline constexpr std::array<std::string_view, 5> limitation_infos{{
+inline constexpr std::array<std::string_view, 6> limitation_infos{{
     "no_role_state_registry",
     "no_json_tool_surface",
-    "no_grid_overlay_scroll_image_custom",
+    "no_grid_overlay_scroll_image",
     "no_clipping_radius_or_ellipsis",
     "no_incremental_layout",
+    "no_custom_leaf_registry",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {
@@ -615,6 +634,18 @@ inline void validate_node(const Node &node,
         add_diagnostic(diagnostics, Severity::error,
                        DiagnosticCode::text_has_children, node,
                        "text node cannot have children");
+    }
+    if (node.kind == Kind::custom) {
+        if (node.leaf.empty()) {
+            add_diagnostic(diagnostics, Severity::error,
+                           DiagnosticCode::custom_leaf_missing_name, node,
+                           "custom leaf name is empty");
+        }
+        if (!node.children.empty()) {
+            add_diagnostic(diagnostics, Severity::error,
+                           DiagnosticCode::custom_leaf_has_children, node,
+                           "custom leaf cannot have children");
+        }
     }
     for (const Node &child : node.children) {
         validate_node(child, ids, diagnostics);
@@ -890,6 +921,40 @@ inline Measure measure_text_node(
     return measured;
 }
 
+inline Measure measure_custom_node(
+    const Node &node, const Env &env, const ui::Theme &theme,
+    const Tokens &tokens, std::vector<Diagnostic> &diagnostics) {
+    Measure measured;
+    measured.style = resolve_style(node, theme, diagnostics);
+    const float pad_left = tokens.resolve(node.layout.padding.left);
+    const float pad_top = tokens.resolve(node.layout.padding.top);
+    const float pad_right = tokens.resolve(node.layout.padding.right);
+    const float pad_bottom = tokens.resolve(node.layout.padding.bottom);
+    measured.padding = ResolvedInsets{pad_left, pad_top, pad_right,
+                                      pad_bottom};
+    const float pad_x = pad_left + pad_right;
+    const float pad_y = pad_top + pad_bottom;
+    const AxisResult width =
+        resolve_axis(node.layout.width, tokens, env.max_width,
+                     env.fill_width, env.forced_width);
+    const AxisResult height =
+        resolve_axis(node.layout.height, tokens, env.max_height,
+                     env.fill_height, env.forced_height);
+    report_width_fill_limit(node, env, env.forced_width.has_value(),
+                            diagnostics);
+    report_height_fill_limit(node, env, env.forced_height.has_value(),
+                             diagnostics);
+    if (!width.exact || !height.exact) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::custom_leaf_needs_size, node,
+                       "custom leaf needs a fixed or bounded Fill size",
+                       env.max_width, width.size);
+    }
+    measured.width = width.exact ? width.size : pad_x;
+    measured.height = height.exact ? height.size : pad_y;
+    return measured;
+}
+
 inline float max_child_width(const Measure &measured) noexcept {
     float result = 0.0f;
     for (const Measure &child : measured.children) {
@@ -1155,6 +1220,9 @@ inline Measure measure_node(const Node &node, const Env &env,
         return measure_text_node(node, env, theme, tokens, text_context,
                                  diagnostics);
     }
+    if (node.kind == Kind::custom) {
+        return measure_custom_node(node, env, theme, tokens, diagnostics);
+    }
     return measure_container(node, env, theme, tokens, text_context,
                              diagnostics);
 }
@@ -1163,6 +1231,7 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
                        SolvedNode &out) {
     out.id = node.id;
     out.kind = node.kind;
+    out.leaf = node.leaf;
     out.box = box;
     out.style = measured.style;
     out.text = measured.text;
@@ -1213,7 +1282,8 @@ inline libliui_rect draw_rect(const Box &box) noexcept {
 }
 
 inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
-                                       const SolvedNode &node) {
+                                       const SolvedNode &node,
+                                       const LeafDrawFn &leaf_draw) {
     if (canvas == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -1265,8 +1335,15 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
             return result;
         }
     }
+    if (node.kind == Kind::custom) {
+        if (!leaf_draw) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        return leaf_draw(canvas, node);
+    }
     for (const SolvedNode &child : node.children) {
-        const libliui_result result = draw_solved_node(canvas, child);
+        const libliui_result result =
+            draw_solved_node(canvas, child, leaf_draw);
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
@@ -1625,13 +1702,14 @@ validate(const Plan &plan, float min_contrast = 4.5f) {
 }
 
 [[nodiscard]] inline std::expected<void, ui::Error>
-draw_plan(libliui_core_canvas *canvas, const Plan &plan) {
+draw_plan(libliui_core_canvas *canvas, const Plan &plan,
+          const LeafDrawFn &leaf_draw = LeafDrawFn{}) {
     if (canvas == nullptr) {
         return std::unexpected(
             ui::make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
     }
     const libliui_result result =
-        detail::draw_solved_node(canvas, plan.root);
+        detail::draw_solved_node(canvas, plan.root, leaf_draw);
     if (result != LIBLIUI_RESULT_OK) {
         return std::unexpected(ui::make_error(result));
     }

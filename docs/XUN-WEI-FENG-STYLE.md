@@ -702,6 +702,9 @@ xun.catalog
   revision+1；
 - `diff(before, after)` 按稳定 id 比较两个 Plan，报告节点增删、kind/box/
   style/text 变化及新增/消失的诊断；
+- `Kind::custom` 叶子：`Node::leaf` 保存调用方定义的叶子名；布局要求显式
+  Fixed/Fill 尺寸，`draw_plan(canvas, plan, leaf_draw)` 把实际绘制委托给
+  调用方回调，未提供回调时返回 `UNSUPPORTED`，不静默丢弃；
 - `draw_plan(canvas, plan)` 薄适配器：只调用公开 Canvas 的矩形填充、描边和
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
 - 可选真实窗口示例 `examples/xun-card/main.cpp`（target
@@ -710,7 +713,7 @@ xun.catalog
 - `core.xun` headless 测试。
 
 **尚未实现**：role/state 注册、JSON 工具面、裁剪/圆角策略、
-grid/overlay/scroll/image/custom 节点、增量布局。
+grid/overlay/scroll/image 节点、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 
 ## 16. 来源

@@ -355,6 +355,11 @@
   target `libliui_xun_card_demo`，在真实 Wayland frame 回调里
   `Engine::solve` + `draw_plan`；在会话中用 spectacle 截屏验证标题/正文/
   两列 caption。该示例只是调用方，引擎仍默认隐形、headless、无新运行时。
+- 巽为风 custom leaf（B-656）：新增 `Kind::custom`、`Node::leaf` 与
+  `draw_plan` 的 `LeafDrawFn` 参数；custom 叶子要求显式 Fixed/Fill 尺寸，
+  回调负责画已有 button/card 等；无回调返回 `UNSUPPORTED`，不静默丢弃；
+  `core.xun` 覆盖布局、名称校验，`core.xun_draw` 覆盖回调委托与未处理拒绝。
+  仍无叶子注册表/JSON 面。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

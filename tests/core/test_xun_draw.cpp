@@ -93,6 +93,40 @@ int main() {
         return 1;
     }
 
+    Scene leaf_scene;
+    leaf_scene.root.id = "leaf-root";
+    leaf_scene.root.kind = Kind::column;
+    leaf_scene.root.layout.width = SizeSpec::fixed(Length::px(200.0f));
+    leaf_scene.root.layout.height = SizeSpec::hug();
+    Node leaf;
+    leaf.id = "leaf";
+    leaf.kind = Kind::custom;
+    leaf.leaf = "app.button";
+    leaf.layout.width = SizeSpec::fixed(Length::px(80.0f));
+    leaf.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    leaf_scene.root.children.push_back(leaf);
+    const auto leaf_plan =
+        engine->solve(*theme, leaf_scene, Viewport{200.0f, 200.0f});
+    if (!check(leaf_plan.has_value(), "solve custom leaf")) {
+        return 1;
+    }
+    bool leaf_called = false;
+    const auto leaf_draw = draw_plan(
+        &canvas, *leaf_plan,
+        [&](libliui_core_canvas *, const SolvedNode &node) {
+            leaf_called = node.leaf == "app.button";
+            return LIBLIUI_RESULT_OK;
+        });
+    const auto missing_draw = draw_plan(&canvas, *leaf_plan);
+    if (!check(leaf_draw.has_value() && leaf_called,
+               "draw_plan delegates custom leaves") ||
+        !check(!missing_draw.has_value() &&
+                   missing_draw.error().code ==
+                       LIBLIUI_RESULT_UNSUPPORTED,
+               "draw_plan refuses an unhandled custom leaf")) {
+        return 1;
+    }
+
     std::printf("xun draw adapter test passed\n");
     return 0;
 }

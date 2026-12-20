@@ -136,10 +136,10 @@ int main() {
     }
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
-                   listed.kinds.size() == 3 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 14 &&
-                   listed.features.size() == 12 &&
-                   listed.limitations.size() == 5 &&
+                   listed.kinds.size() == 4 && listed.roles.size() == 7 &&
+                   listed.diagnostics.size() == 17 &&
+                   listed.features.size() == 13 &&
+                   listed.limitations.size() == 6 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -422,6 +422,43 @@ int main() {
         !check(has_code(validate(*low_contrast_plan).diagnostics,
                         DiagnosticCode::contrast_low),
                "validate reports low text contrast")) {
+        return 1;
+    }
+
+    Scene leaf_scene;
+    leaf_scene.root.id = "leaf-root";
+    leaf_scene.root.kind = Kind::column;
+    leaf_scene.root.layout.width = SizeSpec::fixed(Length::px(200.0f));
+    leaf_scene.root.layout.height = SizeSpec::hug();
+    Node custom_leaf;
+    custom_leaf.id = "leaf";
+    custom_leaf.kind = Kind::custom;
+    custom_leaf.leaf = "app.button";
+    custom_leaf.layout.width = SizeSpec::fixed(Length::px(80.0f));
+    custom_leaf.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    leaf_scene.root.children.push_back(custom_leaf);
+    const auto leaf_plan =
+        engine->solve(*theme, leaf_scene, Viewport{200.0f, 200.0f});
+    if (!check(leaf_plan.has_value() && leaf_plan->diagnostics.empty(),
+               "solve custom leaf") ||
+        !check(leaf_plan->root.children.size() == 1 &&
+                   leaf_plan->root.children[0].kind == Kind::custom &&
+                   leaf_plan->root.children[0].leaf == "app.button" &&
+                   near(leaf_plan->root.children[0].box.width, 80.0f) &&
+                   near(leaf_plan->root.children[0].box.height, 40.0f),
+               "custom leaf keeps its id, name and box")) {
+        return 1;
+    }
+    Node unnamed_leaf = custom_leaf;
+    unnamed_leaf.id = "unnamed";
+    unnamed_leaf.leaf.clear();
+    leaf_scene.root.children = {unnamed_leaf};
+    const auto unnamed_plan =
+        engine->solve(*theme, leaf_scene, Viewport{200.0f, 200.0f});
+    if (!check(unnamed_plan.has_value() &&
+                   has_code(*unnamed_plan,
+                            DiagnosticCode::custom_leaf_missing_name),
+               "custom leaf validates its name")) {
         return 1;
     }
 

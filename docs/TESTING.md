@@ -4578,8 +4578,8 @@ cmake --build build --target libliui_xun_test -j 4
 ctest --test-dir build -R '^core\.xun$' --output-on-failure
 ```
 
-- `catalog()` 返回当前 kind（3）、role（7）、size mode（3）、诊断编码
-  （14）、features 和 limitations；
+- `catalog()` 返回当前 kind（4）、role（7）、size mode（3）、诊断编码
+  （17）、features 和 limitations；
 - `inspect(plan, id)` 返回节点副本、revision 与该节点诊断；未知 id 返回空；
 - `validate(plan, min_contrast=4.5f)` 复制布局诊断并追加 sRGB 文本对比度
   检查；透明填充/半透明文字不判断，避免假精确；
@@ -4633,3 +4633,18 @@ env XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
 - 真实会话中 startup 日志正常；用 `spectacle` 截屏确认标题、正文与
   `LIGHT` / `INVISIBLE / EVERYWHERE` 两列 caption 可见；
 - 示例没有 LAP/World 绑定，也不把引擎变成常驻服务；它是调用方演示。
+
+
+## 222. 巽为风 custom leaf（B-656，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun(_draw)?$' --output-on-failure
+```
+
+- `Kind::custom` 叶子通过 `Node::leaf` 命名；必须给 Fixed 或父轴有界的 Fill
+  尺寸，Hug 会产生 `custom_leaf_needs_size` warning；
+- `draw_plan(canvas, plan, leaf_draw)` 在画完 fill/border 后把 custom 节点
+  交给回调；没有回调时返回 `LIBLIUI_RESULT_UNSUPPORTED`；
+- `core.xun` 覆盖 custom 布局/名称校验；`core.xun_draw` 覆盖回调委托与
+  缺少处理时的拒绝；不新增注册表/协议。
