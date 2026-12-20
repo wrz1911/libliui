@@ -226,6 +226,10 @@ int main() {
                    catalog_response.find("\"scene_schema\"") !=
                        std::string::npos &&
                    catalog_response.find("\"SizeSpec\"") !=
+                       std::string::npos &&
+                   catalog_response.find("\"suggestions\"") !=
+                       std::string::npos &&
+                   catalog_response.find("give the parent axis") !=
                        std::string::npos,
                "xun.catalog JSON tool")) {
         return 1;

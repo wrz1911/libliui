@@ -5125,3 +5125,15 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
   StateStyle/SizeSpec 及 required/optional/fields；
 - `core.xun_json` 覆盖 `scene_schema` 与 `SizeSpec` 输出；
 - catalog feature 40；无新增 limitation。
+
+
+## 256. 巽为风 catalog 诊断建议（B-690，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
+```
+
+- catalog diagnostics 条目带静态 `suggestions`；
+- `core.xun_json` 覆盖 catalog suggestions 与 `give the parent axis` 文案；
+- catalog feature 41；无新增 limitation。

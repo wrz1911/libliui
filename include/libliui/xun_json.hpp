@@ -2064,9 +2064,22 @@ inline Value catalog_value(const Catalog &catalog,
     };
     Array diagnostics;
     for (const DiagnosticInfo &info : catalog.diagnostics) {
-        diagnostics.push_back(make_object(
-            {{"code", Value(info.name)},
-             {"default_severity", Value(severity_name(info.default_severity))}}));
+        Object diagnostic;
+        diagnostic.emplace("code", Value(info.name));
+        diagnostic.emplace(
+            "default_severity",
+            Value(severity_name(info.default_severity)));
+        const auto suggestions =
+            libliui::xun::detail::diagnostic_suggestions(info.code);
+        if (!suggestions.empty()) {
+            Array suggestion_values;
+            for (const std::string &suggestion : suggestions) {
+                suggestion_values.push_back(Value(suggestion));
+            }
+            diagnostic.emplace("suggestions",
+                               Value(std::move(suggestion_values)));
+        }
+        diagnostics.push_back(Value(std::move(diagnostic)));
     }
     Array features;
     for (std::string_view feature : catalog.features) {

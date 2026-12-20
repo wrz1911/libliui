@@ -750,6 +750,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-687 | 巽为风 patch operation 定位：Diagnostic 增加可选 operation_index，patch 失败填入 0-based 索引；JSON 错误带 operation 与 patch.ops[i] 路径 | 多 op patch 只给 node id 会让模型不知道第几个操作；原子 patch 已按序执行，记录索引只是增强诊断定位，不改失败不产生部分修改的语义 |
 | B-688 | 巽为风工具 returns 与错误上下文：tools 增加 returns；missing_tool/unknown_tool/inspect node_not_found 错误填充 code/suggestions | 模型知道参数 schema 后还需要知道返回类型和常见失败原因；只补 JSON 元数据与错误字段，不改变分发/校验语义 |
 | B-689 | 巽为风 Scene schema：catalog 增加 scene_schema，静态描述 Scene/Node/Layout/Style/StateStyle/SizeSpec 的必填、可选和字段类型 | tools 自描述后，scene 参数仍是最大的“靠文档猜”区域；把输入结构放进同一次 catalog 查询，模型才能直接构造合法 Scene；不引入第二套 schema 校验器，解析仍由 scene_from_json 负责 |
+| B-690 | 巽为风 catalog 诊断建议：catalog diagnostics 增加 suggestions，与运行时 Diagnostic::suggestions 同源生成 | 诊断出现后再给建议虽然可修复，但模型预先生成请求时也可以用同一建议避免错误；复用现有 diagnostic_suggestions，不增加第二份修复策略 |
 
 ## 3. 继承自 Lyren
 

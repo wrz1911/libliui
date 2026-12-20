@@ -751,7 +751,8 @@ xun.catalog
   B-686 起工具失败响应可带诊断 code/suggestions；B-687 起 patch 语义错误
   带 0-based operation 索引和 `patch.ops[i]` 路径；B-688 起 tools 还声明
   returns，未知/缺失工具与 inspect 缺节点也带 code/suggestions；B-689 起
-  catalog 另含 scene_schema（Scene/Node/Layout/Style/…）；
+  catalog 另含 scene_schema（Scene/Node/Layout/Style/…）；B-690 起 catalog
+  diagnostics 也带 repair suggestions；
 - `draw_plan(canvas, plan)` 薄适配器：只调用公开 Canvas 的矩形填充、描边和
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
 - `Style::radius` 走现有圆角 fill/stroke；`Layout::clip` 在内容区通过公开

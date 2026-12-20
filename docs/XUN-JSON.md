@@ -87,6 +87,7 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
   诊断编码、features、limitations、`tools`（工具名/摘要/字段、required/
   optional/types/returns）、`patch_ops`、`patch_op_schema`（每个 op 的 required/types）；
   `scene_schema`（Scene/Node/RoleRecipe/Layout/Style/StateStyle/SizeSpec 等）；
+  diagnostics 条目可带 `suggestions`；
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围）和
   diagnostics；

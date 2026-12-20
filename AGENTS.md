@@ -543,6 +543,10 @@
   Scene/RoleRecipe/Node/Layout/Style/StateStyle/SizeSpec 的 required/
   optional/fields 类型；Length/Insets 用说明对象；feature 增
   scene_schema；`core.xun_json` 覆盖 scene_schema/SizeSpec。
+- 巽为风 catalog 诊断建议（B-690）：catalog diagnostics 条目增加静态
+  suggestions（由 diagnostic_suggestions 生成）；feature 增
+  diagnostic_catalog；`core.xun_json` 覆盖 suggestions 与 unbounded_fill
+  文案。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
