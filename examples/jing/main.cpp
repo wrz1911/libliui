@@ -17054,6 +17054,16 @@ public:
         if (probe(host.socket)) {
             return {};
         }
+        // ssh -L fails if the forward socket's directory is missing (e.g.
+        // $XDG_RUNTIME_DIR/libliui on a fresh boot); create it first.
+        {
+            std::error_code dir_error;
+            const auto parent =
+                std::filesystem::path(host.socket).parent_path();
+            if (!parent.empty()) {
+                std::filesystem::create_directories(parent, dir_error);
+            }
+        }
         const pid_t pid = ::fork();
         if (pid < 0) {
             return "不能启动 ssh 隧道";
