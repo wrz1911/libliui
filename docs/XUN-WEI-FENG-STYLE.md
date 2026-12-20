@@ -675,12 +675,15 @@ xun.catalog
 - 结构化诊断：重复/空 id、文本子节点、无界 Fill、内容/文本溢出、样式解析
   失败等；
 - C++ `Engine::create` / `Engine::solve` 与 `SolvedNode` 查询；
+- `catalog()` 公布当前 kind/role/size/diagnostic 编码、features 与 limitations；
+  `inspect(plan, id)` 返回节点副本和该节点诊断；`validate(plan, min_contrast)`
+  复制布局诊断并追加 sRGB 文本对比度检查（`contrast_low`）；
 - `draw_plan(canvas, plan)` 薄适配器：只调用公开 Canvas 的矩形填充、描边和
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
 - `core.xun` headless 测试。
 
-**尚未实现**：role/state 注册与 catalog、JSON 工具面、patch/diff/inspect/
-validate 工具、裁剪/圆角策略、grid/overlay/scroll/image/custom 节点、增量布局。
+**尚未实现**：role/state 注册、JSON 工具面、patch/diff、裁剪/圆角策略、
+grid/overlay/scroll/image/custom 节点、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 
 ## 16. 来源

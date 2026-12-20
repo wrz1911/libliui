@@ -28,6 +28,16 @@ bool has_code(const libliui::xun::Plan &plan,
     return false;
 }
 
+bool has_code(const std::vector<libliui::xun::Diagnostic> &diagnostics,
+              libliui::xun::DiagnosticCode code) {
+    for (const auto &diagnostic : diagnostics) {
+        if (diagnostic.code == code) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 int main() {
@@ -112,6 +122,34 @@ int main() {
     }
     if (!check(find_node(plan.root, "body") == &solved_body,
                "find_node finds nested id")) {
+        return 1;
+    }
+    const Catalog listed = catalog();
+    if (!check(listed.schema_version == "xun-0.1" &&
+                   listed.kinds.size() == 3 && listed.roles.size() == 7 &&
+                   listed.diagnostics.size() == 10 &&
+                   !listed.features.empty() &&
+                   !listed.limitations.empty(),
+               "catalog lists the current vocabulary") ||
+        !check(!catalog().kinds.empty(),
+               "catalog is repeatable")) {
+        return 1;
+    }
+    const auto inspected = inspect(plan, "title");
+    if (!check(inspected.has_value() &&
+                   inspected->revision == 7 &&
+                   inspected->node.id == "title" &&
+                   inspected->node.text.has_value() &&
+                   !inspected->node.text->lines.empty() &&
+                   inspected->diagnostics.empty(),
+               "inspect returns node boxes, text lines and diagnostics") ||
+        !check(!inspect(plan, "missing").has_value(),
+               "inspect misses unknown ids")) {
+        return 1;
+    }
+    const Validation validation = validate(plan);
+    if (!check(validation.ok() && validation.diagnostics.empty(),
+               "validate accepts the readable panel card")) {
         return 1;
     }
 
@@ -252,6 +290,32 @@ int main() {
     if (!check(overflow_plan.has_value(), "solve overflow") ||
         !check(has_code(*overflow_plan, DiagnosticCode::text_overflow),
                "text overflow is diagnosed")) {
+        return 1;
+    }
+
+    Scene low_contrast_scene;
+    low_contrast_scene.root.id = "contrast-root";
+    low_contrast_scene.root.kind = Kind::column;
+    low_contrast_scene.root.role = Role::panel;
+    low_contrast_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(300.0f));
+    low_contrast_scene.root.layout.height = SizeSpec::hug();
+    Node low_contrast_text;
+    low_contrast_text.id = "low-contrast";
+    low_contrast_text.kind = Kind::text;
+    low_contrast_text.role = Role::body;
+    low_contrast_text.layout.width = SizeSpec::fill();
+    low_contrast_text.layout.height = SizeSpec::hug();
+    low_contrast_text.style.text_color = libliui::ui::ThemeColor::surface;
+    low_contrast_text.text = "low contrast";
+    low_contrast_scene.root.children.push_back(low_contrast_text);
+    const auto low_contrast_plan =
+        engine->solve(*theme, low_contrast_scene,
+                      Viewport{300.0f, 200.0f});
+    if (!check(low_contrast_plan.has_value(), "solve low contrast") ||
+        !check(has_code(validate(*low_contrast_plan).diagnostics,
+                        DiagnosticCode::contrast_low),
+               "validate reports low text contrast")) {
         return 1;
     }
 

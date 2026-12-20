@@ -25,8 +25,9 @@
   weighted Fill、padding/gap、Role/Theme 样式解析、headless 文本测量与
   结构化诊断；`core.xun` 覆盖 headless 布局、Fill 限制与文本溢出。B-648
   补主轴 Fill，B-649 补公开行盒并接入 `TextBlock::lines`；JSON 工具、
-  patch/diff/inspect 和其他节点仍未实现；B-650 补 `draw_plan` 薄适配器
-  （只用公开 Canvas 原语），不改变现有
+  patch/diff 和其他节点仍未实现；B-650 补 `draw_plan` 薄适配器
+  （只用公开 Canvas 原语），B-651 补 `catalog`/`inspect`/`validate`
+  （含文本对比度）；不改变现有
   ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`

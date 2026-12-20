@@ -4569,3 +4569,19 @@ ctest --test-dir build -R '^core\.xun(_draw)?$' --output-on-failure
 - `core.xun_draw` 使用内部 Painter/Canvas 验证适配器成功并产生 Canvas prims；
   `draw_plan(nullptr, plan)` 返回错误；
 - 当前不做裁剪、圆角、文本 ellipsis 或 layer 合成；这些属于后续策略。
+
+
+## 218. 巽为风 catalog/inspect/validate（B-651，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `catalog()` 返回当前 kind（3）、role（7）、size mode（3）、诊断编码
+  （10）、features 和 limitations；
+- `inspect(plan, id)` 返回节点副本、revision 与该节点诊断；未知 id 返回空；
+- `validate(plan, min_contrast=4.5f)` 复制布局诊断并追加 sRGB 文本对比度
+  检查；透明填充/半透明文字不判断，避免假精确；
+- `core.xun` 覆盖正常卡片的 inspect/validate，以及低对比度文本产生
+  `contrast_low`。

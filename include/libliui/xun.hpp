@@ -1,12 +1,14 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <expected>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -237,6 +239,7 @@ enum class DiagnosticCode : std::uint8_t {
     text_measure_failed,
     text_style_failed,
     color_resolve_failed,
+    contrast_low,
 };
 
 struct Diagnostic {
@@ -265,6 +268,57 @@ struct Plan {
     std::vector<Diagnostic> diagnostics;
 };
 
+struct KindInfo {
+    Kind kind;
+    std::string_view name;
+};
+
+struct RoleInfo {
+    Role role;
+    std::string_view name;
+};
+
+struct SizeModeInfo {
+    SizeMode mode;
+    std::string_view name;
+};
+
+struct DiagnosticInfo {
+    DiagnosticCode code;
+    std::string_view name;
+    Severity default_severity;
+};
+
+struct Catalog {
+    std::string_view schema_version;
+    std::string_view solver_version;
+    std::span<const KindInfo> kinds;
+    std::span<const RoleInfo> roles;
+    std::span<const SizeModeInfo> size_modes;
+    std::span<const DiagnosticInfo> diagnostics;
+    std::span<const std::string_view> features;
+    std::span<const std::string_view> limitations;
+};
+
+struct NodeInspection {
+    std::uint64_t revision = 0;
+    SolvedNode node;
+    std::vector<Diagnostic> diagnostics;
+};
+
+struct Validation {
+    std::vector<Diagnostic> diagnostics;
+
+    [[nodiscard]] bool ok() const noexcept {
+        for (const Diagnostic &diagnostic : diagnostics) {
+            if (diagnostic.severity == Severity::error) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
+
 [[nodiscard]] inline const SolvedNode *
 find_node(const SolvedNode &node, std::string_view id) noexcept {
     if (std::string_view(node.id) == id) {
@@ -277,6 +331,95 @@ find_node(const SolvedNode &node, std::string_view id) noexcept {
         }
     }
     return nullptr;
+}
+
+inline constexpr std::array<KindInfo, 3> kind_infos{{
+    {Kind::row, "row"},
+    {Kind::column, "column"},
+    {Kind::text, "text"},
+}};
+
+inline constexpr std::array<RoleInfo, 7> role_infos{{
+    {Role::plain, "plain"},
+    {Role::panel, "panel"},
+    {Role::title, "title"},
+    {Role::body, "body"},
+    {Role::caption, "caption"},
+    {Role::action_primary, "action_primary"},
+    {Role::action_secondary, "action_secondary"},
+}};
+
+inline constexpr std::array<SizeModeInfo, 3> size_mode_infos{{
+    {SizeMode::hug, "hug"},
+    {SizeMode::fixed, "fixed"},
+    {SizeMode::fill, "fill"},
+}};
+
+inline constexpr std::array<DiagnosticInfo, 10> diagnostic_infos{{
+    {DiagnosticCode::empty_id, "empty_id", Severity::error},
+    {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
+    {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
+    {DiagnosticCode::unbounded_fill, "unbounded_fill", Severity::warning},
+    {DiagnosticCode::content_overflow, "content_overflow", Severity::warning},
+    {DiagnosticCode::text_overflow, "text_overflow", Severity::warning},
+    {DiagnosticCode::text_measure_failed, "text_measure_failed",
+     Severity::warning},
+    {DiagnosticCode::text_style_failed, "text_style_failed",
+     Severity::warning},
+    {DiagnosticCode::color_resolve_failed, "color_resolve_failed",
+     Severity::warning},
+    {DiagnosticCode::contrast_low, "contrast_low", Severity::warning},
+}};
+
+inline constexpr std::array<std::string_view, 10> feature_infos{{
+    "headless_solve",
+    "line_boxes",
+    "weighted_fill",
+    "role_styles",
+    "explicit_overrides",
+    "paint_adapter",
+    "contrast_validation",
+    "stable_ids",
+    "revision",
+    "headless_text_context",
+}};
+
+inline constexpr std::array<std::string_view, 5> limitation_infos{{
+    "no_role_state_registry",
+    "no_json_tool_surface",
+    "no_grid_overlay_scroll_image_custom",
+    "no_clipping_radius_or_ellipsis",
+    "no_incremental_layout",
+}};
+
+[[nodiscard]] inline Catalog catalog() noexcept {
+    return Catalog{
+        .schema_version = "xun-0.1",
+        .solver_version = "xun-0.1",
+        .kinds = kind_infos,
+        .roles = role_infos,
+        .size_modes = size_mode_infos,
+        .diagnostics = diagnostic_infos,
+        .features = feature_infos,
+        .limitations = limitation_infos,
+    };
+}
+
+[[nodiscard]] inline std::optional<NodeInspection>
+inspect(const Plan &plan, std::string_view id) {
+    const SolvedNode *node = find_node(plan.root, id);
+    if (node == nullptr) {
+        return std::nullopt;
+    }
+    NodeInspection result;
+    result.revision = plan.revision;
+    result.node = *node;
+    for (const Diagnostic &diagnostic : plan.diagnostics) {
+        if (diagnostic.node == id) {
+            result.diagnostics.push_back(diagnostic);
+        }
+    }
+    return result;
 }
 
 namespace detail {
@@ -1019,7 +1162,69 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
     return LIBLIUI_RESULT_OK;
 }
 
+inline float linear_channel(float value) noexcept {
+    value = std::clamp(value, 0.0f, 1.0f);
+    return value <= 0.04045f
+               ? value / 12.92f
+               : std::pow((value + 0.055f) / 1.055f, 2.4f);
+}
+
+inline float relative_luminance(const core::Color &color) noexcept {
+    return 0.2126f * linear_channel(color.r) +
+           0.7152f * linear_channel(color.g) +
+           0.0722f * linear_channel(color.b);
+}
+
+inline float contrast_ratio(const core::Color &left,
+                            const core::Color &right) noexcept {
+    const float a = relative_luminance(left);
+    const float b = relative_luminance(right);
+    const float lighter = std::max(a, b);
+    const float darker = std::min(a, b);
+    return (lighter + 0.05f) / (darker + 0.05f);
+}
+
+inline void validate_contrast(const SolvedNode &node,
+                              std::optional<core::Color> background,
+                              float min_contrast,
+                              std::vector<Diagnostic> &diagnostics) {
+    std::optional<core::Color> effective_background = background;
+    if (node.style.fill && node.style.fill->a >= 0.999f) {
+        effective_background = *node.style.fill;
+    }
+    if (node.text && node.style.text &&
+        effective_background && node.style.text->color.a >= 0.999f) {
+        const float ratio =
+            contrast_ratio(node.style.text->color, *effective_background);
+        if (ratio + 0.005f < min_contrast) {
+            diagnostics.push_back(Diagnostic{
+                .severity = Severity::warning,
+                .code = DiagnosticCode::contrast_low,
+                .node = node.id,
+                .message = "text contrast below the requested threshold",
+                .required = min_contrast,
+                .available = ratio,
+            });
+        }
+    }
+    for (const SolvedNode &child : node.children) {
+        validate_contrast(child, effective_background, min_contrast,
+                          diagnostics);
+    }
+}
+
 } // namespace detail
+
+[[nodiscard]] inline Validation
+validate(const Plan &plan, float min_contrast = 4.5f) {
+    Validation result;
+    result.diagnostics = plan.diagnostics;
+    if (std::isfinite(min_contrast) && min_contrast > 0.0f) {
+        detail::validate_contrast(plan.root, std::nullopt, min_contrast,
+                                  result.diagnostics);
+    }
+    return result;
+}
 
 [[nodiscard]] inline std::expected<void, ui::Error>
 draw_plan(libliui_core_canvas *canvas, const Plan &plan) {

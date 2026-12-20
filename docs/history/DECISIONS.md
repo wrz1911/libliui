@@ -711,6 +711,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-648 | 巽为风主轴 Fill：`row` 宽度 Fill 与 `column` 高度 Fill 按 weight 分配剩余主轴空间，支持 `SizeSpec::fill(weight)`；fill 子节点先按基础尺寸预留，再以最终主轴尺寸测量内部；`core.xun` 增加 1:2 权重测试 | 用户要求长期补齐缺失原语；主轴 Fill 是最直接的布局原语缺口，补齐后与跨轴 Fill 一致；无界父级仍必须报 `unbounded_fill`，不静默分配；不改现有 ABI/World/LAP |
 | B-649 | 文本行盒公开原语：新增 `libliui_core_text_line`/`libliui_core_text_line_fn`、Canvas 与 headless text context 的 `text_runs_lines` 回调查询、C++ `core::text_lines`；巽为风 `TextBlock::lines` 接入；`core.xun`/`core.cpp_application` 覆盖 Canvas/context 行盒与硬/软换行边界 | 巽为风 inspect/裁剪/命中需要行盒，但此前公开文本接口只有 width/height/line_count；行盒属于真实缺失的基础原语，直接补在核心而不是在引擎里用 caret 反推；只做只读查询、无新协议/运行时，ABI 追加 2 个 C 符号并同步快照 |
 | B-650 | 巽为风绘制适配器：新增 `xun::draw_plan(libliui_core_canvas*, const Plan&)`，以公开 `fill_rect`/`stroke_rect`/`draw_text_runs` 画 fill/border/text/children；`SolvedNode::text_content` 与 `TextBlock::wrap_width` 保存重绘所需信息；新增 `core.xun_draw` 测试 | 用户目标要求巽为风接入真实 UI；Plan 已有 box/风格/行盒但缺少绘制入口；适配器只是一层薄映射，不复制 renderer、不引入新协议，也不处理裁剪/圆角策略；不改变 C ABI/World/LAP |
+| B-651 | 巽为风自检层：新增 `Catalog`/`catalog()`、`NodeInspection`/`inspect()`、`Validation`/`validate()`，以及 `contrast_low` 诊断（sRGB 相对亮度、默认 4.5）；`core.xun` 覆盖 catalog 词表、inspect 命中/未命中、低对比度场景 | 用户目标要求可查询、可修复；LLM 需要先知道可用词汇，再看单节点与诊断，并能做至少一项独立规则检查；对比度只做 sRGB 近似，透明背景/半透明文字不做判断，避免假精确；不新增 C ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 

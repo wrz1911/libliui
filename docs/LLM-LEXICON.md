@@ -100,12 +100,15 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 用户可能说 | 规范入口 | 关键语义 |
 |---|---|---|
 | 按角色/约束排一个界面 | `xun::Scene`、`xun::Engine::solve(theme, scene, viewport)` | 值树 → `Plan`；无 Window/GPU/World/LAP 依赖 |
+| 查支持的词表 | `xun::catalog()` | kind/role/size mode/诊断编码、features、当前 limitations |
+| 看一个节点 | `xun::inspect(plan, id)` | 返回节点副本和该节点诊断；未知 id 为空 |
+| 校验布局 | `xun::validate(plan, min_contrast=4.5f)` | 现有诊断 + sRGB 文本对比度；`ok()` 只看 error |
 | 查布局、文本行盒和诊断 | `xun::Plan`、`SolvedNode`、`TextBlock::lines`、`find_node` | 稳定 id；行盒/基线来自同一份布局 |
 | 把求解结果画出来 | `xun::draw_plan(canvas, plan)` | 只调用公开 Canvas 原语，不另建渲染路径 |
 | 分配剩余空间 | `xun::SizeSpec::fill(weight)` | `row` 宽度 / `column` 高度；父轴必须有界 |
 
-当前是 Phase 1 prototype：未实现 role/state 注册、catalog/inspect/validate
-工具、裁剪策略和 grid/overlay/scroll/image/custom 节点。
+当前是 Phase 1 prototype：未实现 role/state 注册、JSON/patch/diff 工具面、
+裁剪策略和 grid/overlay/scroll/image/custom 节点。
 
 ## 5. 单位、空间与生命周期
 

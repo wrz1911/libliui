@@ -332,6 +332,11 @@
   `SolvedNode::text_content` 与 `TextBlock::wrap_width` 保存重绘文本所需的
   原文和折行宽度。`core.xun_draw` 用内部 Painter/Canvas 验证适配器返回成功
   且产生 Canvas prims；不改变 C ABI/World/LAP。
+- 巽为风自检层（B-651）：新增 `xun::catalog()`（kind/role/size/diagnostic
+  编码、features、limitations）、`xun::inspect(plan, id)`（节点副本 +
+  该节点诊断）、`xun::validate(plan, min_contrast)`（复制布局诊断并追加
+  sRGB 文本对比度 `contrast_low`）；`core.xun` 覆盖 catalog、inspect 命中/
+  未命中与低对比度校验。不新增 C ABI/World/LAP；JSON/patch/diff 仍待后续。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
