@@ -386,6 +386,11 @@
   set_state/insert_child/remove_node；`core.xun_json` 覆盖六种工具、patch/
   diff 和未知工具错误。无网络/进程/协议；catalog feature 增
   `json_tool_dispatcher`，limitation 改为 `no_measure_hit_tools`。
+- 巽为风 measure/hit（B-662）：新增 `Measurement`/`Engine::measure` 与
+  `HitResult`/`hit_test`；hit 返回最深层节点，文本节点附 line/begin_byte/
+  end_byte；JSON 工具新增 `xun.measure`/`xun.hit`。`core.xun` 覆盖单文本
+  measure、命中/外部 miss；`core.xun_json` 覆盖 JSON 工具。catalog feature
+  增 `measure_hit_tools`、移除 `no_measure_hit_tools` limitation。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

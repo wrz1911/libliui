@@ -138,9 +138,9 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 6 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 19 &&
-                   listed.features.size() == 17 &&
+                   listed.features.size() == 18 &&
                    listed.states.size() == 8 &&
-                   listed.limitations.size() == 8 &&
+                   listed.limitations.size() == 7 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -163,6 +163,20 @@ int main() {
     const Validation validation = validate(plan);
     if (!check(validation.ok() && validation.diagnostics.empty(),
                "validate accepts the readable panel card")) {
+        return 1;
+    }
+    const auto measured =
+        engine->measure(*theme, title, Viewport{328.0f, 480.0f});
+    const HitResult title_hit = hit_test(plan, 20.0f, 20.0f);
+    const HitResult outside_hit =
+        hit_test(plan, 0.0f, plan.root.box.height + 10.0f);
+    if (!check(measured.has_value() &&
+                   near(measured->box.width, 328.0f) &&
+                   measured->text.has_value(),
+               "measure a single text node") ||
+        !check(title_hit.hit && title_hit.node == "title",
+               "hit_test finds the deepest text node") ||
+        !check(!outside_hit.hit, "hit_test misses outside the plan")) {
         return 1;
     }
 

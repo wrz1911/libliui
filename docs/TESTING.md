@@ -4725,3 +4725,19 @@ ctest --test-dir build -R '^core\.xun_json$' --output-on-failure
   set_style/set_state/insert_child/remove_node；
 - `core.xun_json` 覆盖六种工具调用、patch 文本更新、diff 文本变化和未知工具
   错误；无网络/进程/协议。
+
+
+## 228. 巽为风 measure/hit（B-662，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Engine::measure(theme, node, viewport)` 复用单节点 solve，返回 box、行盒与
+  诊断；
+- `hit_test(plan, x, y)` 返回最深层盒子命中；文本节点额外给 line 和
+  begin_byte/end_byte；
+- JSON 工具新增 `xun.measure`/`xun.hit`；`core.xun` 覆盖 20,20 命中 title 与
+  root 外 miss，`core.xun_json` 覆盖两个工具；
+- catalog feature 18、limitations 7。

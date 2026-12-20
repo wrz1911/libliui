@@ -722,6 +722,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-659 | 巽为风显式状态：新增 `State`（single-valued）与 `StateStyle` 的 typed override，及其 `Node::state`/`state_style` 与 `SetState` patch；状态覆盖在 role→node.style 后合并；catalog 公布 states | 样式需要 hover/focused/disabled 等状态词，但引擎不能变成 CSS `:hover`/绑定/全局状态注册表；把状态当作显式输入值，LLM 可查询和修改，保持纯求解器；不改变 C ABI/World/LAP |
 | B-660 | 巽为风 JSON 投影：新增可选 `xun_json.hpp`，无外部依赖地解析 Scene JSON，输出 Catalog/Plan/Validation JSON；未知字段/枚举/类型严格报错；`core.xun_json` 覆盖 JSON 输入、state 解析、输出和错误路径 | 用户目标强调纯 LLM 使用；C++ API 之外需要机器可读的 JSON 投影，但项目约定 nlohmann 不进入公共头文件，因此手写最小 JSON 层；仅值投影，不引入协议/进程/运行时；仍无统一命令分发器 |
 | B-661 | 巽为风 JSON 工具分发：`xun_json.hpp` 增加 `run_tool(engine, theme, request)`，支持 catalog/solve/inspect/validate/patch/diff；JSON 成功/错误响应；patch ops 覆盖现有 PatchOp；`core.xun_json` 覆盖六种工具与错误路径 | 用户目标强调纯 LLM 使用与可修复；把手写 JSON 投影接成可调用的工具闭环，但仍是宿主可调用的纯函数，不新增网络/进程/协议；主题由宿主传入，工具不擅自创建资源 |
+| B-662 | 巽为风 measure/hit：新增 `Measurement`/`Engine::measure` 与 `HitResult`/`hit_test`；`xun.measure`/`xun.hit` JSON 工具；文本节点命中附行盒与 UTF-8 行范围 | 用户目标包含可查询；此前只能看整棵树，不能直接测单节点或让 agent 点选节点；measure 复用 solve 单节点路径、hit 只走 Plan 的盒与行盒，不引入独立布局/输入系统；不改变 ABI/World/LAP |
 
 ## 3. 继承自 Lyren
 

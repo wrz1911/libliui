@@ -407,6 +407,20 @@ struct NodeInspection {
     std::vector<Diagnostic> diagnostics;
 };
 
+struct Measurement {
+    Box box;
+    std::optional<TextBlock> text;
+    std::vector<Diagnostic> diagnostics;
+};
+
+struct HitResult {
+    bool hit = false;
+    std::string node;
+    std::optional<std::uint32_t> line;
+    std::uint32_t begin_byte = 0;
+    std::uint32_t end_byte = 0;
+};
+
 struct Validation {
     std::vector<Diagnostic> diagnostics;
 
@@ -457,6 +471,58 @@ find_node(const SolvedNode &node, std::string_view id) noexcept {
         }
     }
     return nullptr;
+}
+
+namespace detail {
+
+inline const SolvedNode *hit_test_node(const SolvedNode &node, float x,
+                                       float y) noexcept {
+    if (!(node.box.width > 0.0f && node.box.height > 0.0f)) {
+        return nullptr;
+    }
+    if (x < node.box.x || y < node.box.y ||
+        x >= node.box.x + node.box.width ||
+        y >= node.box.y + node.box.height) {
+        return nullptr;
+    }
+    for (auto child = node.children.rbegin();
+         child != node.children.rend(); ++child) {
+        if (const SolvedNode *found = hit_test_node(*child, x, y);
+            found != nullptr) {
+            return found;
+        }
+    }
+    return &node;
+}
+
+} // namespace detail
+
+[[nodiscard]] inline HitResult hit_test(const Plan &plan, float x,
+                                        float y) {
+    HitResult result;
+    const SolvedNode *node = detail::hit_test_node(plan.root, x, y);
+    if (node == nullptr) {
+        return result;
+    }
+    result.hit = true;
+    result.node = node->id;
+    if (node->text) {
+        const float local_x = x - node->content.x;
+        const float local_y = y - node->content.y;
+        for (std::size_t index = 0; index < node->text->lines.size();
+             ++index) {
+            const TextLineBox &line = node->text->lines[index];
+            if (local_x >= line.x && local_y >= line.y &&
+                local_x < line.x + line.width &&
+                local_y < line.y + line.height) {
+                result.line = static_cast<std::uint32_t>(index);
+                result.begin_byte = line.begin_byte;
+                result.end_byte = line.end_byte;
+                break;
+            }
+        }
+    }
+    return result;
 }
 
 inline constexpr std::array<KindInfo, 6> kind_infos{{
@@ -528,7 +594,7 @@ inline constexpr std::array<DiagnosticInfo, 19> diagnostic_infos{{
      Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 17> feature_infos{{
+inline constexpr std::array<std::string_view, 18> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -546,11 +612,11 @@ inline constexpr std::array<std::string_view, 17> feature_infos{{
     "state_styles",
     "json_scene_plan",
     "json_tool_dispatcher",
+    "measure_hit_tools",
 }};
 
-inline constexpr std::array<std::string_view, 8> limitation_infos{{
+inline constexpr std::array<std::string_view, 7> limitation_infos{{
     "no_role_registry",
-    "no_measure_hit_tools",
     "no_scroll_image",
     "no_clipping_radius_or_ellipsis",
     "no_incremental_layout",
@@ -2045,6 +2111,22 @@ public:
                            Box{0.0f, 0.0f, measured.width, measured.height},
                            plan.root);
         return plan;
+    }
+
+    [[nodiscard]] std::expected<Measurement, ui::Error>
+    measure(const ui::Theme &theme, const Node &node,
+            Viewport viewport) const {
+        Scene scene;
+        scene.root = node;
+        auto plan = solve(theme, scene, viewport);
+        if (!plan) {
+            return std::unexpected(plan.error());
+        }
+        return Measurement{
+            .box = plan->root.box,
+            .text = plan->root.text,
+            .diagnostics = std::move(plan->diagnostics),
+        };
     }
 
 private:

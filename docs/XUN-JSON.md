@@ -102,10 +102,13 @@ command/投影暴露。
 - `{"tool":"xun.patch","scene":...,"expected_revision":...,"ops":[...]}`
   → 新 Scene；
 - `{"tool":"xun.diff","before":...,"after":...,"viewport":...}` → PlanDiff；
+- `{"tool":"xun.measure","node":...,"viewport":...}` → 单节点 box/行盒/诊断；
+- `{"tool":"xun.hit","scene":...,"viewport":...,"x":20,"y":20}` → 命中节点
+  及文本行范围；
 
 `xun.patch` 的 `ops` 使用 `op` 字段：
 `set_text`、`set_role`、`set_size`、`set_padding`、`set_gap`、`set_style`、
 `set_state`、`insert_child`、`remove_node`。它只操作值，不触达 World；
 主题由宿主传入 `run_tool`，不由请求字符串擅自创建主题资源。
 
-工具面仍是原型：没有 `measure`/`hit` 工具，也没有网络服务或自动 LAP 暴露。
+工具面仍是原型：没有网络服务或自动 LAP 暴露。

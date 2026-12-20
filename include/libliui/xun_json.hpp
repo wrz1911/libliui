@@ -1865,6 +1865,31 @@ inline bool parse_optional_revision(const Object &object,
     return true;
 }
 
+inline Value measurement_value(const Measurement &measurement) {
+    Object object;
+    object.emplace("box", box_value(measurement.box));
+    if (measurement.text) {
+        object.emplace("text", text_block_value(*measurement.text));
+    }
+    object.emplace("diagnostics",
+                   diagnostics_value(measurement.diagnostics));
+    return Value(std::move(object));
+}
+
+inline Value hit_value(const HitResult &hit) {
+    Object object;
+    object.emplace("hit", Value(hit.hit));
+    object.emplace("node", Value(hit.node));
+    if (hit.line) {
+        object.emplace("line", Value(static_cast<double>(*hit.line)));
+        object.emplace("begin_byte",
+                       Value(static_cast<double>(hit.begin_byte)));
+        object.emplace("end_byte",
+                       Value(static_cast<double>(hit.end_byte)));
+    }
+    return Value(std::move(object));
+}
+
 inline std::expected<Value, Error>
 execute_tool(const Engine &engine, const ui::Theme &theme,
              const Value &request_value) {
@@ -1887,6 +1912,69 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
             return std::unexpected(error);
         }
         return catalog_value(catalog());
+    }
+    if (tool == "xun.measure") {
+        if (!reject_unknown(*request, {"tool", "node", "viewport"},
+                            "request", error)) {
+            return std::unexpected(error);
+        }
+        const Value *node_value = member(*request, "node");
+        const Value *viewport_value = member(*request, "viewport");
+        if (node_value == nullptr || viewport_value == nullptr) {
+            return std::unexpected(
+                Error{0, "request", "measure needs node and viewport"});
+        }
+        Node node;
+        Viewport viewport;
+        if (!parse_node(*node_value, "request.node", node, error) ||
+            !parse_viewport(*viewport_value, "request.viewport", viewport,
+                            error)) {
+            return std::unexpected(error);
+        }
+        const auto measurement = engine.measure(theme, node, viewport);
+        if (!measurement) {
+            return std::unexpected(Error{
+                0, "engine", std::string(measurement.error().message)});
+        }
+        return measurement_value(*measurement);
+    }
+    if (tool == "xun.hit") {
+        if (!reject_unknown(
+                *request, {"tool", "scene", "viewport", "x", "y"},
+                "request", error)) {
+            return std::unexpected(error);
+        }
+        const Value *scene_field = member(*request, "scene");
+        const Value *viewport_value = member(*request, "viewport");
+        const Value *x_value = member(*request, "x");
+        const Value *y_value = member(*request, "y");
+        if (scene_field == nullptr || viewport_value == nullptr ||
+            x_value == nullptr || y_value == nullptr) {
+            return std::unexpected(
+                Error{0, "request", "hit needs scene, viewport, x and y"});
+        }
+        Scene scene;
+        Viewport viewport;
+        double x = 0.0;
+        double y = 0.0;
+        if (!parse_scene(*scene_field, scene, error) ||
+            !parse_viewport(*viewport_value, "request.viewport", viewport,
+                            error) ||
+            !as_number(*x_value, "request.x", x, error) ||
+            !as_number(*y_value, "request.y", y, error)) {
+            return std::unexpected(error);
+        }
+        if (!std::isfinite(x) || !std::isfinite(y)) {
+            return std::unexpected(
+                Error{0, "request", "hit coordinates must be finite"});
+        }
+        const auto plan = engine.solve(theme, scene, viewport);
+        if (!plan) {
+            return std::unexpected(Error{
+                0, "engine", std::string(plan.error().message)});
+        }
+        return hit_value(
+            hit_test(*plan, static_cast<float>(x), static_cast<float>(y)));
     }
     if (tool == "xun.solve" || tool == "xun.inspect" ||
         tool == "xun.validate") {

@@ -182,6 +182,28 @@ int main() {
                "JSON tools reject unknown tool")) {
         return 1;
     }
+    const std::string measure_response = libliui::xun::json::run_tool(
+        *engine, *theme,
+        R"({"tool":"xun.measure","node":{"id":"m","kind":"text","role":"title","text":"Hello","layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"hug"}}},"viewport":{"width":300,"height":200}})");
+    if (!check(measure_response.find("\"ok\":true") != std::string::npos &&
+                   measure_response.find("\"box\"") != std::string::npos &&
+                   measure_response.find("\"text\"") != std::string::npos,
+               "xun.measure JSON tool")) {
+        return 1;
+    }
+    const std::string hit_request =
+        R"({"tool":"xun.hit","scene":)" + scene_json +
+        R"(,"viewport":)" + viewport_json +
+        R"(,"x":20,"y":20})";
+    const std::string hit_response =
+        libliui::xun::json::run_tool(*engine, *theme, hit_request);
+    if (!check(hit_response.find("\"ok\":true") != std::string::npos &&
+                   hit_response.find("\"hit\":true") != std::string::npos &&
+                   hit_response.find("\"node\":\"title\"") !=
+                       std::string::npos,
+               "xun.hit JSON tool")) {
+        return 1;
+    }
 
     const auto bad = libliui::xun::json::scene_from_json("{");
     const auto unknown_kind = libliui::xun::json::scene_from_json(

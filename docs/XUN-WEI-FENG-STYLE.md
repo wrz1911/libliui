@@ -696,6 +696,9 @@ xun.catalog
 - `catalog()` 公布当前 kind/role/size/diagnostic 编码、features 与 limitations；
   `inspect(plan, id)` 返回节点副本和该节点诊断；`validate(plan, min_contrast)`
   复制布局诊断并追加 sRGB 文本对比度检查（`contrast_low`）；
+- `Engine::measure(theme, node, viewport)` 返回单节点 box/文本/诊断；
+  `hit_test(plan, x, y)` 返回最深层命中节点及文本节点内的行范围和 UTF-8
+  字节范围；
 - `patch(scene, ops, expected_revision)` 是不可变场景的原子编辑：按稳定 id
   执行 `SetText`/`SetRole`/`SetSize`/`SetPadding`/`SetGap`/`SetStyle`、
   `InsertChild`/`RemoveNode`；失败返回结构化诊断，不产生部分修改，成功后
@@ -724,7 +727,7 @@ xun.catalog
   引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 
-**尚未实现**：应用自定义 role 注册、measure/hit 工具、裁剪/圆角策略、
+**尚未实现**：应用自定义 role 注册、裁剪/圆角策略、
 scroll/image 节点、overlay 对齐、grid 高度 Fill/行拉伸、增量布局。
 Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
 
