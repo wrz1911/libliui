@@ -4263,3 +4263,18 @@ ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
 - `mutate` 每轮只改变 `node-0`，覆盖 `set_node` 只失效单个节点 JSON 的路径；
 - 1025/2049 节点重建中位数从 4.0494/8.0640ms 降到 3.0300/6.0942ms；
 - `core.agency_world` 的 raw/tree 快照一致性与修改后快照断言继续通过。
+
+
+## 200. LAP 自动临时目录清理（B-633，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^core\.lap_(persistent|robustness)$' --output-on-failure
+```
+
+- `core.lap_persistent` 在 `TMPDIR` 指向测试目录的环境中运行
+  `lap run --app ...`（不指定 `--socket`），检查输出的 `temp_dir` 存在；
+- 通过该临时 socket 执行 `lap call describe`，再用
+  `lap stop --pid-file ... --cleanup-temp` 停止；
+- 断言 stop 输出 `temp_removed: true` 且整个 `libliui-lap-*` 目录消失；
+- 默认 `lap stop` 仍保留日志；显式清理只接受 `tempfile.gettempdir()` 下
+  `libliui-lap-` 前缀的普通目录，拒绝符号链接与非目录。

@@ -465,6 +465,35 @@ def write_pid_state(path: str, state: dict[str, Any]) -> None:
         raise LapError(f"cannot write PID state file {path}: {error}") from error
 
 
+def cleanup_temp_dir(path: str) -> None:
+    root = Path(tempfile.gettempdir()).resolve()
+    candidate = Path(path)
+    try:
+        resolved = candidate.resolve(strict=False)
+    except OSError as error:
+        raise LapError(
+            f"cannot resolve temporary directory {path}: {error}"
+        ) from error
+    if (
+        candidate.is_symlink()
+        or resolved.parent != root
+        or not resolved.name.startswith("libliui-lap-")
+    ):
+        raise LapError(
+            f"refusing to remove non-LAP temporary directory: {path}"
+        )
+    if not resolved.exists():
+        return
+    if not resolved.is_dir():
+        raise LapError(f"temporary path is not a directory: {path}")
+    try:
+        shutil.rmtree(resolved)
+    except OSError as error:
+        raise LapError(
+            f"cannot remove temporary directory {path}: {error}"
+        ) from error
+
+
 def verify_process_identity(pid: int, state: dict[str, Any]) -> None:
     recorded = state.get("start_time_ticks")
     if recorded is None:
@@ -563,11 +592,12 @@ def attach_client(
 
 
 def command_run(args: argparse.Namespace) -> int:
+    temp_dir: str | None = None
     if args.socket:
         socket_path = str(Path(args.socket).resolve())
     else:
-        tmpdir = tempfile.mkdtemp(prefix="libliui-lap-")
-        socket_path = os.path.join(tmpdir, "agency.sock")
+        temp_dir = tempfile.mkdtemp(prefix="libliui-lap-")
+        socket_path = os.path.join(temp_dir, "agency.sock")
     if os.path.lexists(socket_path):
         if not Path(socket_path).is_socket() or socket_is_live(socket_path):
             print(f"lap: socket path is already in use: {socket_path}",
@@ -597,6 +627,8 @@ def command_run(args: argparse.Namespace) -> int:
             "socket": socket_path,
             "log": log_path,
         }
+        if temp_dir is not None:
+            state["temp_dir"] = temp_dir
         start_time = process_start_time(process.pid)
         if start_time is not None:
             state["start_time_ticks"] = start_time
@@ -620,6 +652,7 @@ def command_run(args: argparse.Namespace) -> int:
                 "socket": socket_path,
                 "pid_file": pid_file,
                 "log": log_path,
+                **({"temp_dir": temp_dir} if temp_dir is not None else {}),
                 "protocol": hello.get("protocol", PROTOCOL),
                 "app": hello.get("app"),
                 "capabilities": hello.get("capabilities", []),
@@ -646,8 +679,21 @@ def command_stop(args: argparse.Namespace) -> int:
                     Path(pid_file).unlink(missing_ok=True)
                 except OSError:
                     pass
+            temp_removed = False
+            if (
+                args.cleanup_temp
+                and state is not None
+                and isinstance(state.get("temp_dir"), str)
+            ):
+                cleanup_temp_dir(state["temp_dir"])
+                temp_removed = True
             print_json(
-                {"pid": pid, "stopped": False, "already_exited": True},
+                {
+                    "pid": pid,
+                    "stopped": False,
+                    "already_exited": True,
+                    "temp_removed": temp_removed,
+                },
                 args.pretty,
             )
             return 0
@@ -679,8 +725,21 @@ def command_stop(args: argparse.Namespace) -> int:
                 Path(pid_file).unlink(missing_ok=True)
             except OSError:
                 pass
+        temp_removed = False
+        if (
+            args.cleanup_temp
+            and state is not None
+            and isinstance(state.get("temp_dir"), str)
+        ):
+            cleanup_temp_dir(state["temp_dir"])
+            temp_removed = True
         print_json(
-            {"pid": pid, "stopped": True, "forced": forced},
+            {
+                "pid": pid,
+                "stopped": True,
+                "forced": forced,
+                "temp_removed": temp_removed,
+            },
             args.pretty,
         )
         return 0
@@ -1085,6 +1144,11 @@ def build_parser() -> argparse.ArgumentParser:
     stop_target = stop.add_mutually_exclusive_group(required=True)
     stop_target.add_argument("--pid-file", help="PID file written by lap run")
     stop_target.add_argument("--pid", type=int, help="running process id")
+    stop.add_argument(
+        "--cleanup-temp",
+        action="store_true",
+        help="remove the temporary directory recorded by lap run",
+    )
     stop.add_argument("--timeout", type=float, default=5.0)
     stop.add_argument("--pretty", action="store_true")
     stop.set_defaults(handler=command_stop)

@@ -12,6 +12,91 @@ import time
 from pathlib import Path
 
 
+def check_temp_cleanup(lap: str, app: str) -> bool:
+    """lap stop --cleanup-temp removes the auto temp dir created by lap run."""
+    with tempfile.TemporaryDirectory(prefix="libliui-lap-clean-") as directory:
+        env = os.environ.copy()
+        env["TMPDIR"] = directory
+        run = subprocess.run(
+            [lap, "run", "--app", app, "--timeout", "20"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=40,
+        )
+        if run.returncode != 0:
+            print(run.stderr, file=sys.stderr)
+            print("lap run with automatic temp dir failed", file=sys.stderr)
+            return False
+        try:
+            launched = json.loads(run.stdout)
+        except json.JSONDecodeError as error:
+            print(f"lap run returned invalid JSON: {error}", file=sys.stderr)
+            return False
+        temp_dir = launched.get("temp_dir")
+        pid_file = launched.get("pid_file")
+        socket_path = launched.get("socket")
+        if (
+            not isinstance(temp_dir, str)
+            or not Path(temp_dir).is_dir()
+            or not isinstance(pid_file, str)
+            or not isinstance(socket_path, str)
+        ):
+            print(f"lap run did not report an automatic temp dir: {launched}",
+                  file=sys.stderr)
+            return False
+        try:
+            called = subprocess.run(
+                [lap, "call", "describe", "--socket", socket_path],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if called.returncode != 0:
+                print(called.stderr, file=sys.stderr)
+                print("lap call through automatic temp dir failed",
+                      file=sys.stderr)
+                return False
+            stop = subprocess.run(
+                [
+                    lap,
+                    "stop",
+                    "--pid-file",
+                    pid_file,
+                    "--cleanup-temp",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if stop.returncode != 0:
+                print(stop.stderr, file=sys.stderr)
+                print("lap stop --cleanup-temp failed", file=sys.stderr)
+                return False
+            try:
+                stopped = json.loads(stop.stdout)
+            except json.JSONDecodeError as error:
+                print(f"lap stop returned invalid JSON: {error}",
+                      file=sys.stderr)
+                return False
+            if not stopped.get("temp_removed") or Path(temp_dir).exists():
+                print(f"lap stop left the temp dir behind: {stopped}",
+                      file=sys.stderr)
+                return False
+            return True
+        finally:
+            if Path(pid_file).exists():
+                subprocess.run(
+                    [lap, "stop", "--pid-file", pid_file],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print("usage: test_lap_persistent.py <lap> <recipe-app>",
@@ -22,6 +107,8 @@ def main() -> int:
         return 0
     lap = sys.argv[1]
     app = sys.argv[2]
+    if not check_temp_cleanup(lap, app):
+        return 1
     with tempfile.TemporaryDirectory(prefix="libliui-lap-run-") as directory:
         socket_path = os.path.join(directory, "app.sock")
         pid_file = os.path.join(directory, "app.pid")

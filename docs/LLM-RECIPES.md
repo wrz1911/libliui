@@ -259,7 +259,9 @@ scripts/lap call observe.snapshot --socket /tmp/preview.sock --pretty
   步骤可以是 `{"method":"observe.snapshot"}` 或
   `{"capture":"/path.png"}`；`scripts/lap call --socket SOCKET METHOD` 每次
   新建 Session（仍操作同一个 World），`scripts/lap capture --socket ...`
-  用于单次截图，最后用 `scripts/lap stop --pid-file PID` 收尾。
+  用于单次截图，最后用 `scripts/lap stop --pid-file PID` 收尾；未指定
+  `--socket` 时可用 `lap stop --pid-file PID --cleanup-temp` 删除自动创建的
+  临时目录（默认保留日志）。
 
 ```sh
 scripts/lap run --app build/libliui_ui_preview_demo \

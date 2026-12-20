@@ -271,7 +271,8 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   次更新的 replay 约 6.08/9.93 ms，剩余成本是事件 payload 解析与 JSON；
 - `lap run` 的 PID 身份已补（B-626）：状态文件记录 `pid`、`/proc` starttime、
   socket/log，`lap stop` 在 PID 复用但 starttime 不符时拒绝停止；旧整数 PID
-  文件仍兼容但只能退回命令行校验。socket/log 临时文件仍只做基础清理；
+  文件仍兼容但只能退回命令行校验。自动创建的临时目录也记入状态文件，
+  `lap stop --cleanup-temp` 可删除；默认仍保留日志便于排错（B-633）；
 - UNIX 模块的 fd/信号卫生（B-610）已补：socket 不再进入 shell 子进程、
   stdin 原 fd 在子进程关闭、spawn 清空信号屏蔽并重置 `SIGPIPE`、unixd 不
   抢占 live socket；会话/传输生命周期又补了 owner 断开清理、daemon 退出

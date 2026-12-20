@@ -229,6 +229,12 @@
   只改 node-0：1025/2049 节点重建从 4.0494/8.0640ms 降到
   3.0300/6.0942ms；剩余成本是复制节点、拼 children 与整树 dump。缓存是
   World 内部状态，不改变 ABI/输出字段。
+- LAP 临时目录清理（B-633）：`lap run` 未指定 `--socket` 时把自动创建的
+  `temp_dir` 写入 PID 状态文件并在输出中返回；`lap stop --cleanup-temp`
+  在停止成功或发现进程已退出时移除该目录（校验 /tmp 父目录和
+  `libliui-lap-` 前缀，拒绝符号链接/非目录），默认保留日志。输出增加
+  `temp_removed` 字段；`core.lap_persistent` 用自动临时目录跑 call/describe
+  并验证 `--cleanup-temp` 删除整个目录。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate
