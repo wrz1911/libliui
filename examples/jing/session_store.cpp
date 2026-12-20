@@ -695,7 +695,21 @@ std::string local_machine_id() {
             return normalized;
         }
     }
-    return {};
+    // Containers/sandboxes may have no /etc/machine-id at all (the Arch CI
+    // container does not). Fall back to the normalized hostname, matching
+    // unixd read_host_identity()'s machine-id -> hostname fallback, so
+    // operation attribution still records a non-empty local host id.
+    std::string hostname = local_hostname();
+    std::string normalized;
+    normalized.reserve(hostname.size());
+    for (const char character : hostname) {
+        if (character == '-' || character == ' ' || character == '\t') {
+            continue;
+        }
+        normalized.push_back(static_cast<char>(std::tolower(
+            static_cast<unsigned char>(character))));
+    }
+    return normalized;
 }
 
 std::string local_boot_id() {

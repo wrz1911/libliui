@@ -24,6 +24,19 @@
     跑测试**。容器里没有 Wayland/GPU，`jing.*` GUI 测试脚本会打印
     `SKIP: no Wayland session` 并返回 0（by design）；纯 C++ 单元测试
     （core/ui/agency/canvas/net/icons/…）照常跑，是提交前回归的基线。
+    2026-12-20 在容器补齐了 jing 预设所需依赖并验证全过：
+    `pacman -S --needed nlohmann-json tesseract tesseract-data-eng rsync
+    dbus python-gobject`（tesseract-data-eng 为 `desktop.ocr`、rsync 为
+    `jing.backup_agent` 的 drill、python-gobject 为 portal/tray/
+    jing.desktop_control 的 gi 导入、dbus 提供 dbus-run-session；nlohmann-json
+    为编译依赖）。容器无 `/etc/machine-id` → `jing.sessions`/`jing.rpc` 曾因
+    `local_machine_id()` 为空失败；代码已加 hostname fallback（与 unixd
+    `read_host_identity()` 一致）。容器 source 拷贝：`git archive HEAD |
+    ssh libliui-ci 'tar -x -C /root/libliui-ci'`（容器内 git clone github
+    很慢/会卡），然后 `cmake --preset jing && cmake --build --preset jing
+    -j 4 && ctest --preset jing`（150 tests 全过，ctest 约 1 分钟，4 核首次
+    编译十几分钟）。`.github/workflows/ci.yml` 依赖列表已同步补上
+    `tesseract tesseract-data-eng rsync dbus python-gobject`。
 - 源码位置（2026-12-20 迁移）：`libliui` 源码与 `libqimen`、`daojiayinpan`、
   `yinpanqimen-qt`、`tyme4cpp` 同在 `~/jing/`（工作区 btrfs 子卷，也是景的
   默认工作区与 Git 备份范围），不再位于 `~/Src/`；`~/Src/` 只留其他无关项目。
