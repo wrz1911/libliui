@@ -4216,3 +4216,17 @@ ctest --test-dir build -R '^unixd\.' --output-on-failure
 - 同步 `shell.run` 现在和流式路径共用 `continue_fn`，服务退出或客户端断开
   时终止命令进程组；正常 shell.run/stream 回归保持通过；
 - 不改变协议字段或公开 ABI。
+
+
+## 197. unix 客户端发送超时（B-630，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.' --output-on-failure
+```
+
+- 假服务端完成 `hello` 后不读取后续请求，并把接收缓冲压小；
+- 客户端设置 200ms 超时后发送 2 MiB `request_json`，必须在 900ms 内返回
+  `LIBLIUI_RESULT_PLATFORM` 且 `errno == ETIMEDOUT`，不能等假服务端 1.5 秒
+  后关闭连接；
+- 原有的读取超时/重连、`set_timeout_ms`、`request_json` 和流式调用回归保持
+  通过；不改变公共 C ABI。

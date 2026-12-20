@@ -192,11 +192,13 @@ libliui_unix_client_request_json(libliui_unix_client *client,
                                  uint32_t *out_length);
 
 /*
- * Read deadline in milliseconds for request/response waits on this client
- * (0 disables the deadline, the default). Applies to request_json,
+ * Read/write deadline in milliseconds for request/response waits on this
+ * client (0 disables the deadline, the default). Applies to request_json,
  * environment, file/directory calls and shell_run/shell_run_stream_ex;
  * streamed commands are still bounded by their own timeout_ms on the daemon.
- * On expiry the call returns LIBLIUI_RESULT_PLATFORM with errno == ETIMEDOUT.
+ * The deadline covers each request send and response wait; a blocked send
+ * returns LIBLIUI_RESULT_PLATFORM with errno == ETIMEDOUT just like a blocked
+ * read. The connection may be unusable after a partially sent request.
  */
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_client_set_timeout_ms(libliui_unix_client *client,

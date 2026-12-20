@@ -272,8 +272,8 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   stdin 原 fd 在子进程关闭、spawn 清空信号屏蔽并重置 `SIGPIPE`、unixd 不
   抢占 live socket；会话/传输生命周期又补了 owner 断开清理、daemon 退出
   停止会话、finished session TTL、单客户端及 lap 客户端输入/输出边界、
-  本地 connect/accept 的 EINTR 重试（B-614..B-624）。unix client 的请求超时
-  已由 `set_timeout_ms` 覆盖；unixd 默认并发连接上限 64、session 上限 256
+  本地 connect/accept 的 EINTR 重试（B-614..B-624）。unix client 的请求
+  读/写超时已由 `set_timeout_ms` 覆盖（B-630）；unixd 默认并发连接上限 64、session 上限 256
   （`LIBLIUI_UNIXD_MAX_CLIENTS` / `LIBLIUI_UNIXD_MAX_SESSIONS`，
   B-627/B-628）。客户端连接线程在服务退出时 shutdown+join（B-629）；每连接
   一线程、同 uid 可猜 `session-N` 仍为已知限制；

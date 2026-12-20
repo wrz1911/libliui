@@ -46,7 +46,36 @@ std::string base64_encode(std::string_view input) {
     return libliui::base64::encode(input);
 }
 
-bool send_line(int fd, const nlohmann::json &value) {
+bool wait_writable(int fd,
+                   std::chrono::steady_clock::time_point deadline) {
+    for (;;) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            errno = ETIMEDOUT;
+            return false;
+        }
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - now)
+                .count();
+        pollfd descriptor{fd, POLLOUT, 0};
+        const int polled = ::poll(
+            &descriptor, 1,
+            static_cast<int>(std::max<long long>(1, remaining)));
+        if (polled > 0) {
+            return true;
+        }
+        if (polled == 0) {
+            continue;
+        }
+        if (errno != EINTR) {
+            return false;
+        }
+    }
+}
+
+bool send_line(int fd, const nlohmann::json &value,
+               int timeout_ms = 0) {
     std::string text;
     try {
         text = value.dump();
@@ -54,13 +83,24 @@ bool send_line(int fd, const nlohmann::json &value) {
         return false;
     }
     text.push_back('\n');
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(
+                              timeout_ms > 0 ? timeout_ms : 0);
     std::size_t sent = 0;
     while (sent < text.size()) {
+        if (timeout_ms > 0 && !wait_writable(fd, deadline)) {
+            return false;
+        }
         const ssize_t count =
             ::send(fd, text.data() + sent, text.size() - sent,
-                   MSG_NOSIGNAL);
+                   MSG_NOSIGNAL |
+                       (timeout_ms > 0 ? MSG_DONTWAIT : 0));
         if (count < 0) {
             if (errno == EINTR) {
+                continue;
+            }
+            if (timeout_ms > 0 &&
+                (errno == EAGAIN || errno == EWOULDBLOCK)) {
                 continue;
             }
             return false;
@@ -229,7 +269,7 @@ request(libliui_unix_client *client, const nlohmann::json &request_json) {
     if (client == nullptr || client->fd < 0) {
         return std::unexpected(LIBLIUI_RESULT_INVALID_STATE);
     }
-    if (!send_line(client->fd, request_json)) {
+    if (!send_line(client->fd, request_json, client->timeout_ms)) {
         return std::unexpected(LIBLIUI_RESULT_PLATFORM);
     }
     std::string line;
@@ -254,7 +294,7 @@ request_detailed(libliui_unix_client *client,
     if (client == nullptr || client->fd < 0) {
         return std::unexpected(LIBLIUI_RESULT_INVALID_STATE);
     }
-    if (!send_line(client->fd, request_json)) {
+    if (!send_line(client->fd, request_json, client->timeout_ms)) {
         remote_error = errno;
         return std::unexpected(LIBLIUI_RESULT_PLATFORM);
     }
@@ -303,7 +343,7 @@ request_streaming(libliui_unix_client *client,
     if (client == nullptr || client->fd < 0) {
         return std::unexpected(LIBLIUI_RESULT_INVALID_STATE);
     }
-    if (!send_line(client->fd, request_json)) {
+    if (!send_line(client->fd, request_json, client->timeout_ms)) {
         return std::unexpected(LIBLIUI_RESULT_PLATFORM);
     }
     for (;;) {

@@ -353,5 +353,128 @@ int main(int argc, char **argv) {
         (void)::close(server_fd);
         std::filesystem::remove(fake_socket, fake_error);
     }
+
+    {
+        // A client request that fills the socket must honor the same deadline
+        // as a stalled response read instead of blocking until the server
+        // closes the connection.
+        const std::filesystem::path fake_socket =
+            std::filesystem::temp_directory_path() /
+            ("libliui-unix-send-timeout-" +
+             std::to_string(static_cast<long long>(::getpid())) + ".sock");
+        std::error_code fake_error;
+        std::filesystem::remove(fake_socket, fake_error);
+        const int server_fd =
+            ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        sockaddr_un fake_address{};
+        fake_address.sun_family = AF_UNIX;
+        std::strncpy(fake_address.sun_path, fake_socket.c_str(),
+                     sizeof(fake_address.sun_path) - 1);
+        if (server_fd < 0 ||
+            ::bind(server_fd,
+                   reinterpret_cast<const sockaddr *>(&fake_address),
+                   sizeof(fake_address)) != 0 ||
+            ::listen(server_fd, 4) != 0) {
+            std::fprintf(stderr,
+                         "send-timeout fake socket setup failed\n");
+            return 1;
+        }
+        const auto read_one_line = [](int fd) {
+            std::string line;
+            char byte = 0;
+            while (::read(fd, &byte, 1) == 1) {
+                line.push_back(byte);
+                if (byte == '\n') {
+                    break;
+                }
+            }
+            return line;
+        };
+        const auto write_all = [](int fd, std::string_view text) {
+            std::size_t sent = 0;
+            while (sent < text.size()) {
+                const ssize_t written =
+                    ::write(fd, text.data() + sent, text.size() - sent);
+                if (written <= 0) {
+                    break;
+                }
+                sent += static_cast<std::size_t>(written);
+            }
+        };
+        std::thread fake_server([&] {
+            int fd = ::accept(server_fd, nullptr, nullptr);
+            if (fd < 0) {
+                return;
+            }
+            int receive_buffer = 8192;
+            (void)::setsockopt(fd, SOL_SOCKET, SO_RCVBUF,
+                               &receive_buffer, sizeof(receive_buffer));
+            (void)read_one_line(fd);  // hello
+            write_all(
+                fd,
+                "{\"ok\":true,\"result\":{\"protocol\":"
+                "\"libliui-unix/0.1\"}}\n");
+            // Do not read the next request until the client deadline has
+            // passed; the send must fail on its own wait.
+            std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+            (void)::close(fd);
+        });
+
+        libliui_unix_client *raw = nullptr;
+        const libliui_result connected =
+            libliui_unix_client_connect(fake_socket.c_str(), &raw);
+        if (connected != LIBLIUI_RESULT_OK || raw == nullptr) {
+            std::fprintf(stderr,
+                         "send-timeout fake unixd connect failed\n");
+            fake_server.join();
+            (void)::close(server_fd);
+            std::filesystem::remove(fake_socket, fake_error);
+            return 1;
+        }
+        if (libliui_unix_client_set_timeout_ms(raw, 200) !=
+            LIBLIUI_RESULT_OK) {
+            std::fprintf(stderr,
+                         "send-timeout set_timeout_ms failed\n");
+            libliui_unix_client_destroy(raw);
+            fake_server.join();
+            (void)::close(server_fd);
+            std::filesystem::remove(fake_socket, fake_error);
+            return 1;
+        }
+        std::string request = "{\"op\":\"file.write\",\"data\":\"";
+        request.append(2 * 1024 * 1024, 'x');
+        request += "\"}";
+        char *result_text = nullptr;
+        std::uint32_t result_length = 0;
+        const auto started = std::chrono::steady_clock::now();
+        const libliui_result timed_out =
+            libliui_unix_client_request_json(
+                raw, request.data(),
+                static_cast<std::uint32_t>(request.size()),
+                &result_text, &result_length);
+        const auto elapsed = std::chrono::steady_clock::now() - started;
+        const bool failed_as_expected =
+            timed_out != LIBLIUI_RESULT_OK && errno == ETIMEDOUT &&
+            elapsed < std::chrono::milliseconds(900);
+        if (!failed_as_expected) {
+            std::fprintf(
+                stderr,
+                "client write timeout missing (code=%d elapsed=%lldms "
+                "errno=%d)\n",
+                static_cast<int>(timed_out),
+                static_cast<long long>(
+                    std::chrono::duration_cast<
+                        std::chrono::milliseconds>(elapsed)
+                        .count()),
+                errno);
+        }
+        libliui_unix_client_destroy(raw);
+        fake_server.join();
+        (void)::close(server_fd);
+        std::filesystem::remove(fake_socket, fake_error);
+        if (!failed_as_expected) {
+            return 1;
+        }
+    }
     return 0;
 }

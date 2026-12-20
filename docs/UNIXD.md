@@ -143,18 +143,19 @@ session 不受此 TTL 影响。
 超限的 `shell.start` 返回 `too many unixd sessions`。创建 session 的连接断开
 时，其 session 被停止并从表移除，槽位随之释放。
 
-客户端连接有可选的读超时与重连：
+客户端连接有可选的读/写超时与重连：
 
 ```c
 libliui_unix_client_set_timeout_ms(client, 15000);  /* 0 = 无超时 */
 libliui_unix_client_reconnect(client);              /* 重新连接 + hello */
 ```
 
-超时作用于 `request_json`/`environment`/文件目录句柄/`shell_run*` 的请求-响应
-等待（超时返回 `LIBLIUI_RESULT_PLATFORM` 且 `errno == ETIMEDOUT`）；流式命令
-仍由服务端的 `timeout_ms` 约束。`reconnect` 关闭旧连接并按客户端记录的
-socket 路径重连、重做 `hello`；旧连接上的文件/目录句柄与 shell session
-随连接断开失效。
+超时作用于 `request_json`/`environment`/文件目录句柄/`shell_run*` 的请求
+发送与响应读取等待；发送大请求遇到服务端不读时用 `poll(POLLOUT)` 与
+`send(MSG_DONTWAIT)` 守住同一个 deadline（超时返回
+`LIBLIUI_RESULT_PLATFORM` 且 `errno == ETIMEDOUT`）；流式命令仍由服务端的
+`timeout_ms` 约束。`reconnect` 关闭旧连接并按客户端记录的 socket 路径重连、
+重做 `hello`；旧连接上的文件/目录句柄与 shell session 随连接断开失效。
 
 `file.open` 的 `flags` 与 `libliui_unix_file_open_flags` 相同（READ=1、
 WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`file.read`
@@ -426,6 +427,9 @@ unixd 用主线程 `poll`/`accept4` 接连接，每个连接一个受跟踪线�
   关闭一个已有连接后新连接可重新通过 `hello`；
 - `LIBLIUI_UNIXD_MAX_SESSIONS=2` 时第三次 `shell.start` 收到
   `too many unixd sessions`，owner 连接断开后新连接可重新创建 session；
+- 假 unixd 只完成 hello 后不读后续请求时，客户端发送 2 MiB
+  `request_json`（200ms 超时）必须在 deadline 附近返回
+  `PLATFORM`/`ETIMEDOUT`，不能等服务端 1.5 秒后关闭连接；
 - 非法 JSON、缺少 `op`、字段错误；
 - 同一用户第二个连接；
 - 服务停止和 socket 清理。

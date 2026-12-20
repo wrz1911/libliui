@@ -210,6 +210,12 @@
   `shell.run` 改走 `stream_ex` + `continue_fn`，在服务退出或 peer 断开时
   终止进程组，所以 SIGTERM 不会被长同步命令拖住。`unixd.protocol` 验证
   SIGTERM 期间 `shell.run sleep 60` 的客户端线程完成 join 且子进程消失。
+- unix client 写超时（B-630）：`send_line` 接受 `client->timeout_ms`，
+  发送大请求时用 `poll(POLLOUT)` + `send(MSG_DONTWAIT)` 等待同一 deadline；
+  发送阻塞与响应读取一样返回 `LIBLIUI_RESULT_PLATFORM`/`ETIMEDOUT`，
+  `request`/`request_detailed`/`request_streaming` 全部传入该 timeout。
+  假 unixd 只回 hello 后不读 2 MiB `request_json`，200ms 超时必须在
+  deadline 附近失败，不能等服务端关闭；不改变 C ABI。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate
@@ -1441,6 +1447,8 @@
     `errno=ETIMEDOUT`）供 `read_line(fd, buffer, line, timeout_ms=0)` 使用；
     `request`/`request_detailed` 传 `client->timeout_ms`；流式
     `read_line_interruptible` 不走请求超时（由命令自身 timeout_ms 约束）。
+    后续 B-630 把 `send_line` 也纳入同一 timeout：发送阻塞用
+    `poll(POLLOUT)` + `send(MSG_DONTWAIT)` 限时，超时同样置 ETIMEDOUT。
     新增 C ABI `libliui_unix_client_set_timeout_ms`（上限 3600000）与
     `libliui_unix_client_reconnect`（用 `open_socket_connection` 重连 +
     重做 hello）；**ABI 快照 tests/unix/expected_unix_abi.txt 与
