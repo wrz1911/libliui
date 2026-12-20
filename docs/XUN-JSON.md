@@ -112,7 +112,7 @@ command/投影暴露。
 - `{"tool":"xun.diff","before":...,"after":...,"viewport":...}` → PlanDiff；
 - `{"tool":"xun.measure","node":...,"viewport":...}` → 单节点 box/行盒/诊断；
 - `{"tool":"xun.hit","scene":...,"viewport":...,"x":20,"y":20}` → 命中节点
-  及文本行范围；
+  及文本行范围、精确 `byte_offset`；
 
 `xun.patch` 的 `ops` 使用 `op` 字段：
 `set_text`、`set_role`、`set_size`、`set_padding`、`set_gap`、`set_style`、

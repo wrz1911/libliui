@@ -313,6 +313,8 @@ int main() {
     if (!check(hit_response.find("\"ok\":true") != std::string::npos &&
                    hit_response.find("\"hit\":true") != std::string::npos &&
                    hit_response.find("\"node\":\"title\"") !=
+                       std::string::npos &&
+                   hit_response.find("\"byte_offset\"") !=
                        std::string::npos,
                "xun.hit JSON tool")) {
         return 1;

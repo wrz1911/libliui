@@ -4964,3 +4964,17 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 - 宽度 Hug 时先探测列宽，再分配剩余行高并强制 Fill 子项高度；
 - `core.xun` 覆盖 width Hug 时根宽 120、行高 35/75；高度 Hug 仍不支持；
 - limitation 改为 `no_grid_fill_height_when_height_hug`。
+
+
+## 244. 巽为风精确文本命中（B-678，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `HitResult` 增加 `byte_offset`；`Engine::hit_test` 在节点命中后调用
+  `libliui_core_text_context_text_runs_position` 返回精确偏移；
+- ellipsis 显示串走 `text_display`，clip 走 `text_content`；
+- `core.xun` 覆盖 title 的 byte_offset，`core.xun_json` 覆盖 xun.hit 输出；
+- catalog feature 增 `text_byte_hit`。

@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 7 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 21 &&
-                   listed.features.size() == 28 &&
+                   listed.features.size() == 29 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -174,6 +174,8 @@ int main() {
     const auto measured =
         engine->measure(*theme, title, Viewport{328.0f, 480.0f});
     const HitResult title_hit = hit_test(plan, 20.0f, 20.0f);
+    const HitResult engine_title_hit =
+        engine->hit_test(plan, 20.0f, 20.0f);
     const HitResult outside_hit =
         hit_test(plan, 0.0f, plan.root.box.height + 10.0f);
     if (!check(measured.has_value() &&
@@ -182,6 +184,9 @@ int main() {
                "measure a single text node") ||
         !check(title_hit.hit && title_hit.node == "title",
                "hit_test finds the deepest text node") ||
+        !check(engine_title_hit.hit && engine_title_hit.node == "title" &&
+                   engine_title_hit.byte_offset.has_value(),
+               "Engine::hit_test reports a text byte offset") ||
         !check(!outside_hit.hit, "hit_test misses outside the plan")) {
         return 1;
     }

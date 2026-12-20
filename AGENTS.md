@@ -491,6 +491,11 @@
   探测 fill-height 子项列宽，再按行权重分配并强制行高；高度 Hug 仍不支持。
   catalog limitation 改 no_grid_fill_height_when_height_hug；
   `core.xun` 覆盖 width Hug 时行高 35/75、根宽 120。
+- 巽为风精确文本命中（B-678）：HitResult 增加 byte_offset；Engine::hit_test
+  在自由 hit_test 之后用 headless text context 的 text_runs_position 计算
+  精确 UTF-8 字节偏移；ellipsis 用 text_display，clip 用 text_content；
+  JSON xun.hit 改用 Engine::hit_test。feature 增 text_byte_hit；测试覆盖
+  title 20,20 的 byte_offset 与 JSON 输出。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

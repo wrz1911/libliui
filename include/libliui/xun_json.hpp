@@ -2249,6 +2249,10 @@ inline Value hit_value(const HitResult &hit) {
         object.emplace("end_byte",
                        Value(static_cast<double>(hit.end_byte)));
     }
+    if (hit.byte_offset) {
+        object.emplace("byte_offset",
+                       Value(static_cast<double>(*hit.byte_offset)));
+    }
     return Value(std::move(object));
 }
 
@@ -2335,8 +2339,8 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
             return std::unexpected(Error{
                 0, "engine", std::string(plan.error().message)});
         }
-        return hit_value(
-            hit_test(*plan, static_cast<float>(x), static_cast<float>(y)));
+        return hit_value(engine.hit_test(
+            *plan, static_cast<float>(x), static_cast<float>(y)));
     }
     if (tool == "xun.solve" || tool == "xun.inspect" ||
         tool == "xun.validate") {

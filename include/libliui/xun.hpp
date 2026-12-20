@@ -585,6 +585,7 @@ struct HitResult {
     bool hit = false;
     std::string node;
     std::optional<std::uint32_t> line;
+    std::optional<std::uint32_t> byte_offset;
     std::uint32_t begin_byte = 0;
     std::uint32_t end_byte = 0;
 };
@@ -790,7 +791,7 @@ inline constexpr std::array<DiagnosticInfo, 21> diagnostic_infos{{
     {DiagnosticCode::scroll_clamped, "scroll_clamped", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 28> feature_infos{{
+inline constexpr std::array<std::string_view, 29> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -819,6 +820,7 @@ inline constexpr std::array<std::string_view, 28> feature_infos{{
     "container_alignment",
     "custom_leaf_registry",
     "incremental_layout",
+    "text_byte_hit",
 }};
 
 inline constexpr std::array<std::string_view, 3> limitation_infos{{
@@ -2938,6 +2940,48 @@ public:
             .scroll_extent_height = plan->root.scroll_extent_height,
             .diagnostics = std::move(plan->diagnostics),
         };
+    }
+
+    [[nodiscard]] HitResult hit_test(const Plan &plan, float x,
+                                     float y) const {
+        HitResult result = libliui::xun::hit_test(plan, x, y);
+        if (!result.hit) {
+            return result;
+        }
+        const SolvedNode *node = find_node(plan.root, result.node);
+        if (node == nullptr || !node->text || !node->style.text) {
+            return result;
+        }
+        const std::string &text =
+            node->text_display.empty() ? node->text_content
+                                       : node->text_display;
+        if (text.empty() ||
+            text.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return result;
+        }
+        libliui_core_text_run run{};
+        run.struct_size = sizeof(run);
+        run.utf8 = text.data();
+        run.utf8_length = static_cast<std::uint32_t>(text.size());
+        run.style = detail::public_text_style(*node->style.text);
+        float wrap_width = node->text->wrap_width;
+        if (!(wrap_width > 0.0f)) {
+            wrap_width = node->content.width;
+        }
+        if (!(wrap_width > 0.0f)) {
+            wrap_width = 1.0f;
+        }
+        bool hit = false;
+        std::uint32_t byte_offset = 0;
+        const libliui_result status =
+            libliui_core_text_context_text_runs_position(
+                text_.get(), &run, 1, wrap_width,
+                x - node->content.x, y - node->content.y, &hit,
+                &byte_offset);
+        if (status == LIBLIUI_RESULT_OK && hit) {
+            result.byte_offset = byte_offset;
+        }
+        return result;
     }
 
 private:

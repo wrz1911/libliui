@@ -701,7 +701,8 @@ xun.catalog
   复制布局诊断并追加 sRGB 文本对比度检查（`contrast_low`）；
 - `Engine::measure(theme, node, viewport)` 返回单节点 box/文本/诊断；
   `hit_test(plan, x, y)` 返回最深层命中节点及文本节点内的行范围和 UTF-8
-  字节范围；
+  字节范围；`Engine::hit_test` 额外通过 headless text context 返回精确
+  `byte_offset`；
 - `patch(scene, ops, expected_revision)` 是不可变场景的原子编辑：按稳定 id
   执行 `SetText`/`SetRole`/`SetSize`/`SetPadding`/`SetGap`/`SetStyle`/
   `SetLayout`/`SetStateStyle`/`SetLeaf`/`SetRoles`/`SetState`、
