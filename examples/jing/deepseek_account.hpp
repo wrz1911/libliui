@@ -5,6 +5,7 @@
 #include <mutex>
 #include <stop_token>
 #include <string>
+#include <string_view>
 
 namespace jing {
 
@@ -37,5 +38,10 @@ private:
     std::string contact_;
     std::string issuer_;
 };
+
+// Opens a URL with the desktop's default handler (xdg-open, falling back to
+// "gio open"). Blocks until the launcher exits; GUI callers should run it on
+// a worker thread.
+bool open_external_url(std::string_view url);
 
 } // namespace jing

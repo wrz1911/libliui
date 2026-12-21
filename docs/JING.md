@@ -815,7 +815,10 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   “已复制此条”；聊天和控制流的文档链接由离屏 `DocumentHitTester::link_at`
   命中后分派：`jing-copy-code:<n>` 复制该条目第 n 个围栏代码块（按
   `markdown::code_blocks()` 的渲染顺序解析），`jing-copy-entry:<id>` 复制
-  整条消息；
+  整条消息；`http://`、`https://`、`mailto:` 链接点击后由
+  `jing::open_external_url()` 在后台线程用桌面默认程序打开（`xdg-open`，
+  失败回退 `gio open`），状态栏显示“正在打开链接…”，不阻塞界面；其它未知
+  scheme 的链接不处理；
 - 聊天与控制流的事件标题统一为「标题 + 尾部弱化时间戳」：标题用 label
   样式（用户 accent、景 text、工具/过程/系统 text_dim、错误 danger），
   本地时区 `MM-DD HH:MM:SS` 时间戳移到标题末尾、改成 faint 小号说明文字

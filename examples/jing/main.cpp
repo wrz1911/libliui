@@ -11849,6 +11849,19 @@ public:
             }
             return true;
         }
+        // http/https/mailto links open in the desktop's default handler on a
+        // worker thread (xdg-open / gio open can take a moment to return).
+        if (target.starts_with("http://") ||
+            target.starts_with("https://") ||
+            target.starts_with("mailto:")) {
+            const std::string url(target);
+            std::thread([url]() {
+                (void)jing::open_external_url(url);
+            }).detach();
+            status = "正在打开链接…";
+            request_frame();
+            return true;
+        }
         return false;
     }
 

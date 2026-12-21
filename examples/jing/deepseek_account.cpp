@@ -592,6 +592,8 @@ bool write_private_file(const std::filesystem::path &path,
 
 } // namespace
 
+bool open_external_url(std::string_view url) { return open_browser(url); }
+
 DeepSeekAccount::DeepSeekAccount(std::filesystem::path state_root)
     : state_root_(std::move(state_root)),
       account_file_(state_root_ / "deepseek-account.json"),

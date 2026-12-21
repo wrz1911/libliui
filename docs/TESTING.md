@@ -5442,3 +5442,18 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   消息末尾增加 `复制本条` 链接；`toggle_entry_at` 改为按 block 文本识别
   “展开全文/收起全文”，避免复制页脚影响附件展开点击；
 - 全部 `jing.*` 测试通过。
+
+## 276. 聊天链接点击打开浏览器（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `activate_document_link` 在复制链接之后处理 `http://`/`https://`/`mailto:`
+  链接：复制 URL 后在 detached `std::thread` 调用 `jing::open_external_url`
+  （`deepseek_account.cpp` 的 `open_browser` 移出匿名命名空间并导出声明，
+  `xdg-open` 失败回退 `gio open`）；状态栏立即显示“正在打开链接…”，
+  UI 线程不等待启动器退出；
+- 未知 scheme 返回未命中，继续走原有的文本选择/折叠点击路径；
+- 全部 `jing.*` 测试通过。
