@@ -55,6 +55,7 @@
   B-711 补 Style::text_scale 字号缩放；
   B-712 优化 LAP 透明窗口截图 PNG 编码；
   B-713 补 Layout::shrink_text 文本自动缩小；
+  B-714 给参考 render provider 增加 frame_generation 与宿主契约说明；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

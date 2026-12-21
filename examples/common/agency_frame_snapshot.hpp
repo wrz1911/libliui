@@ -84,6 +84,10 @@ public:
                    static_cast<std::size_t>(width_) * height_ * 4u;
     }
 
+    std::uint64_t frame_generation() const noexcept {
+        return frame_generation_;
+    }
+
     void set_frame(const std::uint8_t *pixels, std::uint32_t width,
                    std::uint32_t height) {
         if (pixels == nullptr || width == 0 || height == 0) {
@@ -94,6 +98,7 @@ public:
         bgra_.assign(pixels, pixels + bytes);
         width_ = width;
         height_ = height;
+        ++frame_generation_;
     }
 
 private:
@@ -220,6 +225,7 @@ private:
              ((bytes.size() + 2u) / 3u) * 4u > (2u << 20));
         nlohmann::json result{{"width", width_}, {"height", height_}};
         result["encoding"] = format;
+        result["frame_generation"] = frame_generation_;
         if (artifact) {
             char *id = nullptr;
             const libliui_result stored = libliui_agency_world_put_blob(
@@ -253,6 +259,7 @@ private:
     bool wanted_ = false;
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
+    std::uint64_t frame_generation_ = 0;
     std::vector<std::uint8_t> bgra_;
 };
 

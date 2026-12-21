@@ -5840,3 +5840,19 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - `core.xun` 覆盖固定 1px 高文本缩到 min 0.25、解析字号变为基线的 25%；
   `core.xun_json` 覆盖 shrink_text/min_text_scale 解析与输出；feature 增
   text_shrink（55），复用 text_scale_invalid（28）。
+
+
+## 300. LAP 捕获代次与宿主契约（B-714，2026-12-21）
+
+```sh
+cmake --build build --target libliui_agency_frame_snapshot_test -j 4
+ctest --test-dir build -R '^core\.agency_frame_snapshot$' --output-on-failure
+```
+
+- 参考 `AgencyFrameSnapshot::frame_generation()` 从 0 开始，每次被接受的
+  `set_frame` 递增，非法像素/零尺寸不递增；`render.snapshot` 结果附带该代次；
+- 新增 `core.agency_frame_snapshot` 覆盖三组断言；同步 AGENCY-PROTOCOL
+  的动作后同步、`time.control` 与缓存帧宿主契约；不改 LAP 协议方法或 ABI。
+- 验收：用第 88fa232 之后的 libliui 头重建 yinpanqimen 后，
+  `yinpanqimen --selftest --quit-after-ms 25000` 的 70 帧全部通过；
+  `scripts/lap_smoke.py` 30 项 PASS（含 2244×1434 截图）。

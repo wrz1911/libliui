@@ -205,6 +205,20 @@ target_compile_options(libliui_agency_world_test PRIVATE
 add_test(NAME core.agency_world COMMAND libliui_agency_world_test)
 set_tests_properties(core.agency_world PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_agency_frame_snapshot_test
+    test_agency_frame_snapshot.cpp)
+target_link_libraries(libliui_agency_frame_snapshot_test PRIVATE
+    libliui_agency nlohmann_json::nlohmann_json)
+target_include_directories(libliui_agency_frame_snapshot_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/examples/common)
+target_compile_options(libliui_agency_frame_snapshot_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME core.agency_frame_snapshot
+    COMMAND libliui_agency_frame_snapshot_test)
+set_tests_properties(core.agency_frame_snapshot PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_core_window_state_test test_window_state.cpp)
 target_link_libraries(libliui_core_window_state_test PRIVATE libliui_core libliui_core_internal)
 target_include_directories(libliui_core_window_state_test PRIVATE

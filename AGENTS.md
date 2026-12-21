@@ -640,6 +640,10 @@
 - 巽为风文本自动缩小（B-713）：Layout 增加 shrink_text/min_text_scale；
   高度确定时按 5% 步进缩小字号直到文本块不超过内容高度；复用
   text_scale_invalid；JSON/schema/cache 同步；feature 增 text_shrink（55）。
+- LAP 可见性（B-714）：参考 AgencyFrameSnapshot 增加 frame_generation，
+  每次接受 set_frame 递增并随 render.snapshot 返回；新增
+  core.agency_frame_snapshot 测试；AGENCY-PROTOCOL 明确动作后 World 同步、
+  time.control 只驱动 World 时间、缓存帧的宿主契约。不改 LAP 协议。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

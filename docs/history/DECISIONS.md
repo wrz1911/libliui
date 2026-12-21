@@ -774,6 +774,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-711 | 巽为风字号缩放：Style 增加 text_scale，缩放解析后的 TextRole 字号；非正/非有限产生 text_scale_invalid warning | yinpanqimen 在紧凑布局里只能手动改字号或直接溢出；显式缩放提供确定、可缓存的字号档位，不引入按容器自动 shrink-to-fit 的测量搜索；JSON/schema/cache 同步 |
 | B-712 | LAP 截图编码：`scripts/lap` 对透明窗口整行快速交换 BGRA→RGBA，只对透明边带做反预乘；保留不透明/全透明快速路径 | yinpanqimen 的 CSD 窗口带透明边距，原逐像素 Python 反预乘使 2244×1434 的 PNG 编码约 3.5s；用 alpha 连续区间避免整帧 Python 循环，不改变 LAP 协议、输出 PNG 语义或依赖 |
 | B-713 | 巽为风文本自动缩小：Layout 增加 shrink_text/min_text_scale，按 5% 步进在 1.0..min 间选择第一个不超过内容高度的文本块 | yinpanqimen 的紧凑布局会因固定字号溢出；显式 text_scale 需要应用自己计算档位，自动缩小把这一步放进文本求解；只作用于高度有界的单文本节点，避免引入通用约束求解器 |
+| B-714 | LAP 可见性：参考 AgencyFrameSnapshot 记录 frame_generation（每次 set_frame 递增）并随 render.snapshot 返回；AGENCY-PROTOCOL 明确动作后同步、time.control 与缓存帧宿主契约 | yinpanqimen 反馈动作后的新帧不可判断且 time.control 不驱动独立墙钟动画；这些是宿主集成责任，框架能做的是给稳定可比较的捕获代次并把契约写清楚；不新增协议方法或 ABI |
 
 ## 3. 继承自 Lyren
 

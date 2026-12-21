@@ -489,6 +489,12 @@ v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.change
 专用旁路”。动作结果包含应用后的新 `seq`；失败返回 JSON-RPC 错误或应用级
 `action_failed`。
 
+宿主契约：action handler 返回前应把改变的公共语义同步进 World；响应里的
+`seq` 是 handler 返回后的 World 序号。`act` 成功只说明 handler 没有报错，
+不代表界面已完成重绘或视觉上已变化；Agent 应再用 `observe.snapshot` /
+`render.snapshot` 校验效果。`time.control` 只驱动 World 时间，使用独立墙钟
+的动画/计时器不会被暂停；宿主应把应用时间源接到 World 时间。
+
 ### `input.inject`
 
 原生输入注入，走与真实输入相同的仲裁与事件路径：
@@ -756,6 +762,11 @@ Provider 失败、无 JSON、非法 JSON 或非对象结果同样返回 `-32000`
 `-32000` 的 message 是错误分类的一部分：只有明确的 `not ready; retry request`
 才适合定时重试；未挂接 provider、handler 失败或返回非法 JSON 等是永久错误，
 应修复或放弃，不应盲目重试到超时。
+
+参考 provider 的结果附带 `frame_generation`：每接受一次
+`AgencyFrameSnapshot::set_frame` 递增；客户端比较相邻响应的 generation
+可以判断是否拿到了新捕获帧。它只是捕获代次，不是“请求瞬间帧”的承诺；
+需要动作后的视觉变化时仍应观察并使用新代次。
 
 ### `blob.read`
 
