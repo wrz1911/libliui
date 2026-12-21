@@ -215,6 +215,7 @@ enum class State : std::uint8_t {
 struct Style {
     std::optional<ui::TextRole> text_role;
     std::optional<ui::ThemeColor> text_color;
+    std::optional<Align> text_align;
     std::optional<ui::ThemeColor> fill;
     std::optional<ui::ThemeColor> border;
     std::optional<float> border_width;
@@ -370,6 +371,7 @@ struct ResolvedStyle {
     std::optional<ui::TextRole> text_role;
     std::optional<ui::ThemeColor> text_color;
     std::optional<core::TextStyle> text;
+    Align text_align = Align::start;
     std::optional<core::Color> fill;
     std::optional<core::Color> border;
     float border_width = 0.0f;
@@ -913,7 +915,7 @@ inline constexpr std::array<DiagnosticInfo, 26> diagnostic_infos{{
      Severity::error},
 }};
 
-inline constexpr std::array<std::string_view, 49> feature_infos{{
+inline constexpr std::array<std::string_view, 50> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -963,6 +965,7 @@ inline constexpr std::array<std::string_view, 49> feature_infos{{
     "hit_transparent",
     "draw_report",
     "hit_chain",
+    "text_align",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1290,6 +1293,9 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     if (override.text_color) {
         style.text_color = override.text_color;
     }
+    if (override.text_align) {
+        style.text_align = override.text_align;
+    }
     if (override.fill) {
         style.fill = override.fill;
     }
@@ -1548,6 +1554,7 @@ inline ResolvedStyle resolve_style(const Node &node,
     ResolvedStyle result;
     result.text_role = style.text_role;
     result.text_color = style.text_color;
+    result.text_align = style.text_align.value_or(Align::start);
     result.border_width = style.border_width.value_or(0.0f);
     result.opacity = style.opacity.value_or(1.0f);
     result.radius = style.radius.value_or(0.0f);
@@ -2552,6 +2559,15 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
         std::max(0.0f, box.height - measured.padding.top -
                            measured.padding.bottom),
     };
+    if (node.kind == Kind::text && measured.text &&
+        measured.style.text_align != Align::start) {
+        const float text_width = measured.text->width;
+        if (text_width > 0.0f && text_width <= out.content.width) {
+            out.content.x += align_offset(
+                measured.style.text_align, out.content.width, text_width);
+            out.content.width = text_width;
+        }
+    }
     out.children.clear();
     out.children.reserve(measured.children.size());
     float cursor_x = out.content.x;

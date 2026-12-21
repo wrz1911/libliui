@@ -48,6 +48,7 @@
   B-703 补 hit_transparent 命中透明；
   B-704 补 leaf 绘制错误隔离与 DrawReport；
   B-705 补 HitResult 命中链；
+  B-706 补 Style::text_align 文本对齐；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

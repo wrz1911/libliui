@@ -612,6 +612,9 @@
   hit_transparent 节点不进入链；JSON xun.hit 输出 chain；`core.xun`
   覆盖普通/透明遮挡链，`core.xun_json` 覆盖 hit 输出；feature 增
   hit_chain（49）。
+- 巽为风文本对齐（B-706）：Style/ResolvedStyle 增加 text_align
+  （start/center/end）；文本 content 盒按对齐收窄，绘制/hit/caret/
+  selection 同坐标；JSON/scene_schema 同步；feature 增 text_align（50）。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

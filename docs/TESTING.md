@@ -5728,3 +5728,17 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
   在链中；
 - `core.xun` 覆盖普通遮挡与透明遮挡后的链；`core.xun_json` 覆盖 `xun.hit`
   输出 chain；feature 增 hit_chain（49）。
+
+
+## 292. 巽为风文本块对齐（B-706，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- Style 增加 `text_align`（start/center/end）；`ResolvedStyle` 输出；
+  JSON `Style` 解析/输出与 scene_schema 同步；
+- 文本块内容盒按对齐位置收窄，绘制、hit、caret、selection 共用该坐标；
+- `core.xun` 覆盖 center/end 内容盒与命中 line，`core.xun_json` 覆盖解析/
+  输出；feature 增 text_align（50）。

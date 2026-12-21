@@ -1044,7 +1044,7 @@ inline bool parse_style(const Value &value, std::string_view path,
         return false;
     }
     if (!reject_unknown(*object,
-                        {"text_role", "text_color", "fill", "border",
+                        {"text_role", "text_color", "text_align", "fill", "border",
                          "border_width", "opacity", "radius"},
                         path, error)) {
         return false;
@@ -1069,6 +1069,7 @@ inline bool parse_style(const Value &value, std::string_view path,
     };
     if (!read_named("text_role", out.text_role, text_role_from_name) ||
         !read_named("text_color", out.text_color, theme_color_from_name) ||
+        !read_named("text_align", out.text_align, align_from_name) ||
         !read_named("fill", out.fill, theme_color_from_name) ||
         !read_named("border", out.border, theme_color_from_name)) {
         return false;
@@ -1516,6 +1517,10 @@ inline Value style_value(const Style &style) {
         object.emplace("text_color",
                        Value(theme_color_name(*style.text_color)));
     }
+    if (style.text_align) {
+        object.emplace("text_align",
+                       Value(align_name(*style.text_align)));
+    }
     if (style.fill) {
         object.emplace("fill", Value(theme_color_name(*style.fill)));
     }
@@ -1536,8 +1541,10 @@ inline Value style_value(const Style &style) {
 
 inline bool style_has_fields(const Style &style) noexcept {
     return style.text_role.has_value() || style.text_color.has_value() ||
-           style.fill.has_value() || style.border.has_value() ||
-           style.border_width.has_value() || style.opacity.has_value();
+           style.text_align.has_value() || style.fill.has_value() ||
+           style.border.has_value() ||
+           style.border_width.has_value() || style.opacity.has_value() ||
+           style.radius.has_value();
 }
 
 inline Value state_style_value(const StateStyle &styles) {
@@ -1684,6 +1691,7 @@ inline Value resolved_style_value(const ResolvedStyle &style) {
     if (style.text) {
         object.emplace("text", text_style_value(*style.text));
     }
+    object.emplace("text_align", Value(align_name(style.text_align)));
     if (style.fill) {
         object.emplace("fill", rgba_value(*style.fill));
     }
@@ -2044,10 +2052,11 @@ inline Value scene_schema_value() {
     schema.emplace("Style",
                    object_schema(
                        {},
-                       {"text_role", "text_color", "fill", "border",
+                       {"text_role", "text_color", "text_align", "fill", "border",
                         "border_width", "opacity", "radius"},
                        {{"text_role", "string"},
-                        {"text_color", "string"}, {"fill", "string"},
+                        {"text_color", "string"},
+                        {"text_align", "Align"}, {"fill", "string"},
                         {"border", "string"},
                         {"border_width", "number"},
                         {"opacity", "number"}, {"radius", "number"}}));
@@ -2149,10 +2158,11 @@ inline Value result_schemas_value() {
     schema.emplace(
         "ResolvedStyle",
         object_schema(
-            {"border_width", "opacity", "radius"},
+            {"text_align", "border_width", "opacity", "radius"},
             {"text_role", "text_color", "text", "fill", "border"},
             {{"text_role", "string"}, {"text_color", "string"},
              {"text", "TextStyle"}, {"fill", "Rgba"},
+             {"text_align", "Align"},
              {"border", "Rgba"}, {"border_width", "number"},
              {"opacity", "number"}, {"radius", "number"}}));
     schema.emplace(

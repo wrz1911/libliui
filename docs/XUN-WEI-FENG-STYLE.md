@@ -749,6 +749,9 @@ xun.catalog
 - 文本节点支持 `Layout::max_lines` + `Layout::overflow`（`clip`/`ellipsis`）；
   省略号通过“候选前缀 + …”重新测量、二分选择最后可见行，原文本保留在
   `text_content`，显示替代串在 `text_display`；
+- B-706 起 `Style::text_align`（start/center/end）作用于文本块内容盒：布局
+  把文本块移入对齐位置并收窄 `SolvedNode.content`，绘制、hit、caret 和
+  selection 共用同一坐标；当前是块级对齐，多行文本的各行仍从左端起排；
 - 可选 JSON 投影 [xun_json.hpp](../include/libliui/xun_json.hpp)：无外部依赖
   解析 Scene、输出 Catalog/Plan/Validation JSON；未知字段/枚举严格报错；
   `run_tool` 提供 catalog/solve/inspect/validate/patch/diff/measure/hit/

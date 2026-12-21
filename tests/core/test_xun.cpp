@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 26 &&
-                   listed.features.size() == 49 &&
+                   listed.features.size() == 50 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -235,6 +235,51 @@ int main() {
                    transparent_hit->chain ==
                        std::vector<std::string>{"hit-target", "hit-root"},
                "hit_transparent skips a covering node")) {
+        return 1;
+    }
+    Scene align_scene;
+    align_scene.root.id = "align-root";
+    align_scene.root.kind = Kind::column;
+    align_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    align_scene.root.layout.height = SizeSpec::hug();
+    Node center_text;
+    center_text.id = "center-text";
+    center_text.kind = Kind::text;
+    center_text.role = Role::body;
+    center_text.text = "M";
+    center_text.style.text_align = Align::center;
+    center_text.layout.width = SizeSpec::fixed(Length::px(200.0f));
+    center_text.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    Node end_text = center_text;
+    end_text.id = "end-text";
+    end_text.style.text_align = Align::end;
+    align_scene.root.children = {center_text, end_text};
+    const auto align_plan =
+        engine->solve(*theme, align_scene, Viewport{200.0f, 100.0f});
+    if (!check(align_plan.has_value() &&
+                   align_plan->root.children.size() == 2,
+               "solve aligned text")) {
+        return 1;
+    }
+    const SolvedNode &center_node = align_plan->root.children[0];
+    const SolvedNode &end_node = align_plan->root.children[1];
+    const HitResult centered_hit = hit_test(
+        *align_plan, center_node.content.x + 1.0f,
+        center_node.content.y +
+            (center_node.text && !center_node.text->lines.empty()
+                 ? center_node.text->lines[0].y +
+                       center_node.text->lines[0].height * 0.5f
+                 : 0.0f));
+    if (!check(center_node.style.text_align == Align::center &&
+                   end_node.style.text_align == Align::end &&
+                   center_node.content.x > center_node.box.x &&
+                   center_node.content.width < center_node.box.width &&
+                   near(end_node.content.x + end_node.content.width,
+                        end_node.box.x + end_node.box.width) &&
+                   centered_hit.node == "center-text" &&
+                   centered_hit.line.has_value(),
+               "text alignment adjusts text content and hit geometry")) {
         return 1;
     }
     const auto caret =

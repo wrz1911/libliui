@@ -71,7 +71,7 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `Length`：数字（逻辑像素）或 `{"token":"lg"}` / `{"px":16}`。
 - `padding`：整体数值/长度，或 `left/top/right/bottom` 对象。
 - `Style`：`text_role`、`text_color`、`fill`、`border`、`border_width`、
-  `opacity`、`radius`；颜色/文本 role 使用公开枚举名。
+  `text_align`、`opacity`、`radius`；颜色/文本 role 使用公开枚举名。
 - `StateStyle`：`hover/pressed/focused/selected/disabled/loading/invalid`
   到 `Style` 的映射。
 - `Layout`：`width`、`height`、`padding`、`gap`、`columns`、`clip`、
@@ -94,6 +94,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围、
   可选 image 资源名、可选 hit_transparent）和 diagnostics；
+- `resolved style` 输出 `text_align`（默认 start）；`xun.validate`/`plan_to_json`
+  与 hit/caret/selection 使用同一内容盒。
 - `xun.hit` 的 `HitResult` 含 `node` 与可选 `chain`（深层→祖先→根）；文本
   命中另带行范围和 byte_offset。
 - `validation_to_json`：`ok` 与诊断数组。
