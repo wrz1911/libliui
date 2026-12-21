@@ -5687,3 +5687,17 @@ ctest --test-dir build -R '^(core\.abi_symbols|core\.abi_headers|core\.llm_api_i
 - 2026-12-21 实测：`core.window_state` 与 core ABI 测试通过；yinpanqimen 的帧
   探针里阴影边距区像素 alpha 随距离衰减（`-6px` 处 34、`-14px` 处 8、`-27px`
   处 1），圆角外 alpha 为 0。
+
+
+## 289. 巽为风 hit_transparent 命中透明（B-703，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- 新增 `Node::hit_transparent` / `SolvedNode::hit_transparent`；节点及其子树
+  不参与 `hit_test`，不影响布局和绘制；
+- JSON 解析/输出与 scene_schema/result_schemas 同步；
+- `core.xun` 覆盖有/无 hit_transparent 的遮挡节点，`core.xun_json` 覆盖解析/
+  输出；feature 增 hit_transparent（47）。

@@ -64,8 +64,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `Scene`：`revision`（可选非负整数）、`root`。
 - `Scene::roles`：`name` + `style` + 可选 `state_style` 的数组；节点可用
   `role` 字符串引用自定义 role，未命中时求解产生 `unknown_role`。
-- `Node`：`id`、`kind`、`role`、`state`、`leaf`、`image`、`text`、`layout`、
-  `style`、`state_style`、`children`。
+- `Node`：`id`、`kind`、`role`、`state`、`leaf`、`image`、`hit_transparent`、
+  `text`、`layout`、`style`、`state_style`、`children`。
 - `SizeSpec`：`{"mode":"hug"}`、`{"mode":"fixed","value":16}` /
   `{"mode":"fixed","token":"lg"}`、`{"mode":"fill","weight":1}`。
 - `Length`：数字（逻辑像素）或 `{"token":"lg"}` / `{"px":16}`。
@@ -93,7 +93,7 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
   diagnostics 条目可带 `suggestions`；
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围、
-  可选 image 资源名）和 diagnostics；
+  可选 image 资源名、可选 hit_transparent）和 diagnostics；
 - `validation_to_json`：`ok` 与诊断数组。
 - diagnostics 可带 `suggestions`，用于给出下一步修复动作。
 

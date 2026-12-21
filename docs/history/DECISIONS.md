@@ -763,6 +763,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-700 | 巽为风 image schema 一致性：用 image Scene/Plan 的真实输出验证 scene_schema.Node 与 result_schemas.SolvedNode 的 image 字段声明 | image 字段同时出现在 Node/SolvedNode/JSON/schema，最容易出现一侧新增一侧漏声明；把新增字段纳入已有 schema 一致性样本，不增加运行时校验 |
 | B-701 | 巽为风 card demo 接入 image：首帧用 Canvas::create_texture 生成 64x32 纹理，ImageRegistry 注册 card.artwork，DrawResources 同时带 badge leaf callback，Scene 增加 image banner | 单元测试只能证明 image API 可调用；用真实 Wayland 窗口验证 texture 生命周期、registry 查找、DrawResources 组合和实际可见性；demo 只演示调用方，不改变引擎/ABI/World/LAP |
 | B-702 | ABI 方法论口径整理：ABI 是快照/验证/索引/差异的方法论，不把冻结作为目标；“ABI 相容性”统一为人类+LLM 从公开材料出发的公共契约相容性，不指旧二进制永久可用 | 之前文档仍把冻结写成未来终点，且把公共契约相容性与二进制兼容承诺混在一起；这次只整理文档，保留历史冻结记录，不改代码与 ABI/World/LAP |
+| B-703 | 巽为风 hit_transparent：Node/SolvedNode 增加 hit_transparent，hit_test 跳过该节点及子树，不影响布局/绘制；JSON/schema/词表同步 | yinpanqimen 的盘外 marks leaf 覆盖全盘，导致宫位与宫内符号只能按几何反推命中；把“不参与命中”变成节点显式语义，避免应用继续维护几何映射；不改 ABI、World、LAP |
 
 ## 3. 继承自 Lyren
 

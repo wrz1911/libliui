@@ -600,6 +600,10 @@
   PRINCIPLES、ABI-POLICY、API-STYLE、DEVELOPMENT、ARCHITECTURE、
   PUBLIC-UI-CONTRACT、MAINTENANCE、LLM 入口/词表与 AGENTS 同步；历史
   冻结记录保留在 docs/history，不改代码。
+- 巽为风 hit_transparent（B-703）：Node/SolvedNode 增加 hit_transparent；
+  hit_test 跳过该节点及子树（不影响布局/绘制）；JSON 解析/输出、
+  scene_schema/result_schemas 与 LLM 词表同步；feature 增 hit_transparent；
+  `core.xun(_json)` 覆盖遮挡节点与序列化。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

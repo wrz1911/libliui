@@ -35,16 +35,16 @@ namespace libliui::xun {
 // deterministic layout snapshot plus diagnostics.
 //
 // Current scope:
-//   * kinds: row, column, text, custom, overlay, grid, scroll;
+//   * kinds: row, column, text, custom, overlay, grid, scroll, image;
 //   * width/height: Hug, Fixed, and weighted Fill when the parent axis is
 //     bounded; grid row heights and scroll viewports have explicit policies;
 //   * explicit roles, scene role recipes, states, radius/clip, text
-//     max_lines/overflow, and custom leaf callbacks/registry;
+//     max_lines/overflow, custom leaf callbacks/registry, image resources,
+//     hit_transparent, and the optional LayoutCache;
 //   * draw_plan() is a thin adapter over the public Canvas primitives; it
 //     does not replace the renderer or own resources;
-//   * still no global role registry, image resource node, or incremental
-//     layout; all state is caller-owned and the optional JSON projection
-//     lives in xun_json.hpp.
+//   * still no global role registry; all state is caller-owned and the
+//     optional JSON projection lives in xun_json.hpp.
 
 enum class SpaceToken : std::uint8_t {
     none,
@@ -243,6 +243,7 @@ struct Node {
     Role role = Role::plain;
     std::string role_name;
     std::string image;
+    bool hit_transparent = false;
     State state = State::none;
     std::string leaf;
     Layout layout;
@@ -425,6 +426,7 @@ struct SolvedNode {
     Kind kind = Kind::column;
     std::string leaf;
     std::string image;
+    bool hit_transparent = false;
     Box box;
     Box content;
     bool clip = false;
@@ -724,6 +726,9 @@ namespace detail {
 
 inline const SolvedNode *hit_test_node(const SolvedNode &node, float x,
                                        float y) noexcept {
+    if (node.hit_transparent) {
+        return nullptr;
+    }
     if (!(node.box.width > 0.0f && node.box.height > 0.0f)) {
         return nullptr;
     }
@@ -880,7 +885,7 @@ inline constexpr std::array<DiagnosticInfo, 26> diagnostic_infos{{
      Severity::error},
 }};
 
-inline constexpr std::array<std::string_view, 46> feature_infos{{
+inline constexpr std::array<std::string_view, 47> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -927,6 +932,7 @@ inline constexpr std::array<std::string_view, 46> feature_infos{{
     "tool_error_codes",
     "role_recipe_validation",
     "image_node",
+    "hit_transparent",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -2496,6 +2502,7 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.kind = node.kind;
     out.leaf = node.leaf;
     out.image = node.image;
+    out.hit_transparent = node.hit_transparent;
     out.box = box;
     out.clip = node.layout.clip || measured.text_clip ||
                node.kind == Kind::scroll;

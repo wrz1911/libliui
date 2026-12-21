@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 26 &&
-                   listed.features.size() == 46 &&
+                   listed.features.size() == 47 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -188,6 +188,41 @@ int main() {
                    engine_title_hit.byte_offset.has_value(),
                "Engine::hit_test reports a text byte offset") ||
         !check(!outside_hit.hit, "hit_test misses outside the plan")) {
+        return 1;
+    }
+    Scene hit_scene;
+    hit_scene.root.id = "hit-root";
+    hit_scene.root.kind = Kind::overlay;
+    hit_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    hit_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(100.0f));
+    Node hit_target;
+    hit_target.id = "hit-target";
+    hit_target.kind = Kind::text;
+    hit_target.role = Role::body;
+    hit_target.text = "hit";
+    hit_target.layout.width = SizeSpec::fixed(Length::px(100.0f));
+    hit_target.layout.height = SizeSpec::fixed(Length::px(100.0f));
+    Node hit_cover;
+    hit_cover.id = "hit-cover";
+    hit_cover.kind = Kind::column;
+    hit_cover.layout.width = SizeSpec::fixed(Length::px(100.0f));
+    hit_cover.layout.height = SizeSpec::fixed(Length::px(100.0f));
+    hit_scene.root.children = {hit_target, hit_cover};
+    const auto solid_hit_plan =
+        engine->solve(*theme, hit_scene, Viewport{100.0f, 100.0f});
+    hit_cover.hit_transparent = true;
+    hit_scene.root.children = {hit_target, hit_cover};
+    const auto transparent_hit_plan =
+        engine->solve(*theme, hit_scene, Viewport{100.0f, 100.0f});
+    if (!check(solid_hit_plan.has_value() &&
+                   hit_test(*solid_hit_plan, 50.0f, 50.0f).node ==
+                       "hit-cover" &&
+                   transparent_hit_plan.has_value() &&
+                   hit_test(*transparent_hit_plan, 50.0f, 50.0f).node ==
+                       "hit-target",
+               "hit_transparent skips a covering node")) {
         return 1;
     }
     const auto caret =

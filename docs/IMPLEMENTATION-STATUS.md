@@ -45,6 +45,7 @@
   B-697 补 catalog 自检，B-698 补 role recipe 唯一性校验，B-699 补 image
   节点，B-700 补 image schema 一致性，B-701 让 card demo 使用
   ImageRegistry 绘制 image，B-702 统一 ABI 方法论与公共契约相容性口径；
+  B-703 补 hit_transparent 命中透明；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

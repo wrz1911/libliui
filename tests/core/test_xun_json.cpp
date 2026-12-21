@@ -164,6 +164,18 @@ int main() {
                "solve image node")) {
         return 1;
     }
+    const auto hit_transparent_scene =
+        libliui::xun::json::scene_from_json(
+            R"({"root":{"id":"hit-root","kind":"overlay","hit_transparent":true,"layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":100}}}})");
+    if (!check(hit_transparent_scene.has_value() &&
+                   hit_transparent_scene->root.hit_transparent &&
+                   libliui::xun::json::scene_to_json(
+                       *hit_transparent_scene)
+                           .find("\"hit_transparent\":true") !=
+                       std::string::npos,
+               "parse/serialize hit_transparent")) {
+        return 1;
+    }
     const auto limited_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"limit","kind":"text","role":"body","text":"This is a long enough sentence to need truncation when the width is narrow","layout":{"width":{"mode":"fixed","value":120},"height":{"mode":"hug"},"max_lines":1,"overflow":"ellipsis"}}})");
     if (!check(limited_scene.has_value() &&
