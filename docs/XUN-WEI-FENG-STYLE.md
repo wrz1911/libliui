@@ -796,6 +796,9 @@ xun.catalog
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
 - B-723 起 custom leaf 的尺寸诊断会指明明宽 / 高 / 两轴未定界，不再给出
   容易误读的同值数字；
+- B-730 起 `Scene::animations` 保存命名 `ui::AnimatedValue` 通道；
+  `Style::opacity_channel` 与 `ColorMix::amount_channel` 引用通道，solve 时读取；
+  缺失报 `animation_channel_missing` 并回退到字面量。通道由宿主推进，不是自动时钟；
 - B-729 起 `Kind::ui` 的 `ui="button"` 可用 `libliui_core_text_context_canvas` 构造
   临时 `ui::Canvas` 调用 `ui::measure_button`：未定尺寸的轴自动测量；其他
   UI 控件仍需显式尺寸；

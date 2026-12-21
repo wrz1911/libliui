@@ -264,6 +264,18 @@ int main() {
                "parse/serialize ui control nodes")) {
         return 1;
     }
+    const auto channel_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"channel-root","kind":"text","role":"body","text":"A","style":{"opacity_channel":"fade","text_mix":{"from":"text","to":"accent","amount_channel":"mix"}},"layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":40}}}})");
+    if (!check(channel_scene.has_value() &&
+                   channel_scene->root.style.opacity_channel == "fade" &&
+                   channel_scene->root.style.text_mix &&
+                   channel_scene->root.style.text_mix->amount_channel == "mix" &&
+                   libliui::xun::json::scene_to_json(*channel_scene)
+                           .find("\"amount_channel\":\"mix\"") !=
+                       std::string::npos,
+               "parse/serialize animation channel references")) {
+        return 1;
+    }
     const auto shrink_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"shrink-root","kind":"text","role":"body","text":"A","layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":1},"shrink_text":true,"min_text_scale":0.25}}})");
     if (!check(shrink_scene.has_value() &&

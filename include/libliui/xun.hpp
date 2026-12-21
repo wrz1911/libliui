@@ -26,6 +26,7 @@
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/error.hpp"
+#include "libliui/ui/motion.hpp"
 #include "libliui/ui/theme.hpp"
 
 namespace libliui::xun {
@@ -221,6 +222,7 @@ struct ColorMix {
     ui::ThemeColor from = ui::ThemeColor::text;
     ui::ThemeColor to = ui::ThemeColor::text;
     float amount = 0.0f;
+    std::optional<std::string> amount_channel;
 };
 
 enum class FontFamily : std::uint8_t {
@@ -245,6 +247,7 @@ struct Style {
     std::optional<std::string> custom_text_color;
     std::optional<std::string> custom_fill;
     std::optional<std::string> custom_border;
+    std::optional<std::string> opacity_channel;
 };
 
 struct StateStyle {
@@ -292,6 +295,7 @@ struct Scene {
     std::uint64_t revision = 0;
     Node root;
     std::vector<RoleRecipe> roles;
+    std::unordered_map<std::string, ui::AnimatedValue> animations;
 };
 
 struct SetText {
@@ -460,6 +464,7 @@ enum class DiagnosticCode : std::uint8_t {
     ui_missing_name,
     ui_has_children,
     ui_needs_size,
+    animation_channel_missing,
 };
 
 struct Diagnostic {
@@ -984,7 +989,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 33> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 34> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -1037,9 +1042,11 @@ inline constexpr std::array<DiagnosticInfo, 33> diagnostic_infos{{
     {DiagnosticCode::ui_missing_name, "ui_missing_name", Severity::error},
     {DiagnosticCode::ui_has_children, "ui_has_children", Severity::error},
     {DiagnosticCode::ui_needs_size, "ui_needs_size", Severity::warning},
+    {DiagnosticCode::animation_channel_missing,
+     "animation_channel_missing", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 59> feature_infos{{
+inline constexpr std::array<std::string_view, 60> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -1099,6 +1106,7 @@ inline constexpr std::array<std::string_view, 59> feature_infos{{
     "font_family",
     "theme_custom_color",
     "ui_node",
+    "scene_animation_channel",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1168,6 +1176,8 @@ struct Env {
     std::optional<float> forced_width;
     std::optional<float> forced_height;
     std::span<const RoleRecipe> roles;
+    const std::unordered_map<std::string, ui::AnimatedValue> *animations =
+        nullptr;
     LayoutCache *cache = nullptr;
     std::string_view cache_namespace;
 };
@@ -1311,11 +1321,20 @@ inline void cache_append_style(std::string &out, const Style &style) {
                           [](auto &target, const auto &value) {
                               cache_append_text(target, value);
                           });
+    cache_append_optional(out, style.opacity_channel,
+                          [](auto &target, const auto &value) {
+                              cache_append_text(target, value);
+                          });
     const auto append_mix = [&out](std::optional<ColorMix> mix) {
         cache_append_optional(out, mix, [](auto &target, const auto &value) {
             cache_append(target, value.from);
             cache_append(target, value.to);
             cache_append(target, value.amount);
+            cache_append_optional(
+                target, value.amount_channel,
+                [](auto &target2, const auto &text) {
+                    cache_append_text(target2, text);
+                });
         });
     };
     append_mix(style.text_mix);
@@ -1532,6 +1551,9 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     if (override.custom_border) {
         style.custom_border = override.custom_border;
     }
+    if (override.opacity_channel) {
+        style.opacity_channel = override.opacity_channel;
+    }
 }
 
 inline std::string node_text(const Node &node) {
@@ -1642,6 +1664,8 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"remove children or use a container kind"};
         case DiagnosticCode::ui_needs_size:
             return {"set Fixed width/height or bound the parent"};
+        case DiagnosticCode::animation_channel_missing:
+            return {"add the named channel to Scene::animations"};
     }
     return {};
 }
@@ -1808,9 +1832,25 @@ inline core::Color mix_color(const core::Color &from, const core::Color &to,
 
 inline std::optional<core::Color> resolve_color_mix(
     const Node &node, const ColorMix &mix, const ui::Theme &theme,
+    const std::unordered_map<std::string, ui::AnimatedValue> *animations,
     std::vector<Diagnostic> &diagnostics) {
-    if (!std::isfinite(mix.amount) || mix.amount < 0.0f ||
-        mix.amount > 1.0f) {
+    float amount = mix.amount;
+    if (mix.amount_channel) {
+        bool found = false;
+        if (animations != nullptr) {
+            if (const auto it = animations->find(*mix.amount_channel);
+                it != animations->end()) {
+                amount = static_cast<float>(it->second.value());
+                found = true;
+            }
+        }
+        if (!found) {
+            add_diagnostic(diagnostics, Severity::warning,
+                           DiagnosticCode::animation_channel_missing, node,
+                           "color mix amount channel is not defined");
+        }
+    }
+    if (!std::isfinite(amount) || amount < 0.0f || amount > 1.0f) {
         add_diagnostic(diagnostics, Severity::warning,
                        DiagnosticCode::color_mix_invalid, node,
                        "color mix amount must be in [0, 1]");
@@ -1824,7 +1864,7 @@ inline std::optional<core::Color> resolve_color_mix(
                        "color mix endpoint failed to resolve");
         return std::nullopt;
     }
-    return mix_color(*from, *to, mix.amount);
+    return mix_color(*from, *to, amount);
 }
 
 inline std::optional<core::Color> resolve_custom_color(
@@ -1842,7 +1882,10 @@ inline std::optional<core::Color> resolve_custom_color(
 inline ResolvedStyle resolve_style(const Node &node,
                                    const ui::Theme &theme,
                                    std::vector<Diagnostic> &diagnostics,
-                                   std::span<const RoleRecipe> roles = {}) {
+                                   std::span<const RoleRecipe> roles = {},
+                                   const std::unordered_map<
+                                       std::string, ui::AnimatedValue> *
+                                       animations = nullptr) {
     const RoleRecipe *recipe = nullptr;
     if (!node.role_name.empty()) {
         for (const RoleRecipe &candidate : roles) {
@@ -1885,6 +1928,23 @@ inline ResolvedStyle resolve_style(const Node &node,
     result.text_align = style.text_align.value_or(Align::start);
     result.border_width = style.border_width.value_or(0.0f);
     result.opacity = style.opacity.value_or(1.0f);
+    if (style.opacity_channel) {
+        if (animations != nullptr) {
+            if (const auto it = animations->find(*style.opacity_channel);
+                it != animations->end()) {
+                result.opacity =
+                    static_cast<float>(it->second.value());
+            } else {
+                add_diagnostic(diagnostics, Severity::warning,
+                               DiagnosticCode::animation_channel_missing,
+                               node, "opacity animation channel is not defined");
+            }
+        } else {
+            add_diagnostic(diagnostics, Severity::warning,
+                           DiagnosticCode::animation_channel_missing, node,
+                           "opacity animation channel is not defined");
+        }
+    }
     result.radius = style.radius.value_or(0.0f);
     if (style.text_role && style.text_color) {
         const auto text =
@@ -1911,7 +1971,7 @@ inline ResolvedStyle resolve_style(const Node &node,
     }
     if (style.text_mix && result.text) {
         if (const auto mixed =
-                resolve_color_mix(node, *style.text_mix, theme,
+                resolve_color_mix(node, *style.text_mix, theme, animations,
                                   diagnostics)) {
             result.text->color = *mixed;
         }
@@ -1936,7 +1996,7 @@ inline ResolvedStyle resolve_style(const Node &node,
     }
     if (!fill_resolved && style.fill_mix) {
         if (const auto mixed =
-                resolve_color_mix(node, *style.fill_mix, theme,
+                resolve_color_mix(node, *style.fill_mix, theme, animations,
                                   diagnostics)) {
             result.fill = *mixed;
             fill_resolved = true;
@@ -1962,7 +2022,7 @@ inline ResolvedStyle resolve_style(const Node &node,
     }
     if (!border_resolved && style.border_mix) {
         if (const auto mixed =
-                resolve_color_mix(node, *style.border_mix, theme,
+                resolve_color_mix(node, *style.border_mix, theme, animations,
                                   diagnostics)) {
             result.border = *mixed;
             border_resolved = true;
@@ -2504,7 +2564,8 @@ inline Measure measure_text_node(
     const Tokens &tokens, libliui_core_text_context *text_context,
     std::vector<Diagnostic> &diagnostics) {
     Measure measured;
-    measured.style = resolve_style(node, theme, diagnostics, env.roles);
+    measured.style = resolve_style(node, theme, diagnostics, env.roles,
+                                   env.animations);
     const float pad_left = tokens.resolve(node.layout.padding.left);
     const float pad_top = tokens.resolve(node.layout.padding.top);
     const float pad_right = tokens.resolve(node.layout.padding.right);
@@ -2659,7 +2720,8 @@ inline Measure measure_custom_node(
     const Node &node, const Env &env, const ui::Theme &theme,
     const Tokens &tokens, std::vector<Diagnostic> &diagnostics) {
     Measure measured;
-    measured.style = resolve_style(node, theme, diagnostics, env.roles);
+    measured.style = resolve_style(node, theme, diagnostics, env.roles,
+                                   env.animations);
     const float pad_left = tokens.resolve(node.layout.padding.left);
     const float pad_top = tokens.resolve(node.layout.padding.top);
     const float pad_right = tokens.resolve(node.layout.padding.right);
@@ -2731,7 +2793,8 @@ inline Measure measure_ui_node(
     const Tokens &tokens, libliui_core_text_context *text_context,
     std::vector<Diagnostic> &diagnostics) {
     Measure measured;
-    measured.style = resolve_style(node, theme, diagnostics, env.roles);
+    measured.style = resolve_style(node, theme, diagnostics, env.roles,
+                                   env.animations);
     const float pad_left = tokens.resolve(node.layout.padding.left);
     const float pad_top = tokens.resolve(node.layout.padding.top);
     const float pad_right = tokens.resolve(node.layout.padding.right);
@@ -2806,7 +2869,8 @@ inline Measure measure_image_node(
     const Node &node, const Env &env, const ui::Theme &theme,
     const Tokens &tokens, std::vector<Diagnostic> &diagnostics) {
     Measure measured;
-    measured.style = resolve_style(node, theme, diagnostics, env.roles);
+    measured.style = resolve_style(node, theme, diagnostics, env.roles,
+                                   env.animations);
     const float pad_left = tokens.resolve(node.layout.padding.left);
     const float pad_top = tokens.resolve(node.layout.padding.top);
     const float pad_right = tokens.resolve(node.layout.padding.right);
@@ -2949,7 +3013,8 @@ inline Measure measure_container(
     const Tokens &tokens, libliui_core_text_context *text_context,
     std::vector<Diagnostic> &diagnostics) {
     Measure measured;
-    measured.style = resolve_style(node, theme, diagnostics, env.roles);
+    measured.style = resolve_style(node, theme, diagnostics, env.roles,
+                                   env.animations);
     const float pad_left = tokens.resolve(node.layout.padding.left);
     const float pad_top = tokens.resolve(node.layout.padding.top);
     const float pad_right = tokens.resolve(node.layout.padding.right);
@@ -2980,6 +3045,7 @@ inline Measure measure_container(
     child_env.max_width = content_max_width;
     child_env.max_height = content_max_height;
     child_env.roles = env.roles;
+    child_env.animations = env.animations;
     child_env.fill_width =
         width.exact ? FillPolicy::allowed : FillPolicy::unbounded;
     child_env.fill_height =
@@ -4331,6 +4397,7 @@ public:
             .fill_width = detail::FillPolicy::allowed,
             .fill_height = detail::FillPolicy::allowed,
             .roles = scene.roles,
+            .animations = &scene.animations,
             .cache = cache,
             .cache_namespace = cache_namespace,
         };

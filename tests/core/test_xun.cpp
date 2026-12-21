@@ -137,8 +137,8 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 9 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 33 &&
-                   listed.features.size() == 59 &&
+                   listed.diagnostics.size() == 34 &&
+                   listed.features.size() == 60 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -562,6 +562,46 @@ int main() {
                    has_code(*missing_color_plan,
                             DiagnosticCode::custom_color_missing),
                "missing custom theme color is diagnosed")) {
+        return 1;
+    }
+    Scene channel_scene;
+    channel_scene.root.id = "channel-root";
+    channel_scene.root.kind = Kind::text;
+    channel_scene.root.role = Role::body;
+    channel_scene.root.text = "A";
+    channel_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    channel_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(40.0f));
+    ColorMix channel_mix;
+    channel_mix.from = libliui::ui::ThemeColor::text;
+    channel_mix.to = libliui::ui::ThemeColor::accent;
+    channel_mix.amount_channel = "mix";
+    channel_scene.root.style.text_mix = channel_mix;
+    channel_scene.root.style.opacity_channel = "fade";
+    channel_scene.animations["mix"].snap(0.5);
+    channel_scene.animations["fade"].snap(0.25);
+    const auto channel_plan =
+        engine->solve(*theme, channel_scene, Viewport{100.0f, 100.0f});
+    const auto channel_from = theme->color(libliui::ui::ThemeColor::text);
+    const auto channel_to = theme->color(libliui::ui::ThemeColor::accent);
+    if (!check(channel_plan.has_value() &&
+                   channel_plan->diagnostics.empty() &&
+                   channel_plan->root.style.text.has_value() &&
+                   channel_from && channel_to &&
+                   near(channel_plan->root.style.text->color.r,
+                        (channel_from->r + channel_to->r) * 0.5f) &&
+                   near(channel_plan->root.style.opacity, 0.25f),
+               "scene animation channels drive mix amount and opacity")) {
+        return 1;
+    }
+    channel_scene.animations.erase("mix");
+    const auto missing_channel_plan =
+        engine->solve(*theme, channel_scene, Viewport{100.0f, 100.0f});
+    if (!check(missing_channel_plan.has_value() &&
+                   has_code(*missing_channel_plan,
+                            DiagnosticCode::animation_channel_missing),
+               "missing scene animation channel is diagnosed")) {
         return 1;
     }
     Scene aspect_scene;

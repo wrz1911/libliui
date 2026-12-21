@@ -1066,7 +1066,8 @@ inline bool parse_color_mix(const Value &value, std::string_view path,
     if (!as_object(value, path, object, error)) {
         return false;
     }
-    if (!reject_unknown(*object, {"from", "to", "amount"}, path, error)) {
+    if (!reject_unknown(*object, {"from", "to", "amount", "amount_channel"},
+                       path, error)) {
         return false;
     }
     const auto read_endpoint = [&](std::string_view key, ui::ThemeColor &target) {
@@ -1090,19 +1091,34 @@ inline bool parse_color_mix(const Value &value, std::string_view path,
         return false;
     }
     const Value *amount = member(*object, "amount");
-    if (amount == nullptr) {
+    const Value *channel = member(*object, "amount_channel");
+    if (channel != nullptr) {
+        std::string name;
+        if (!as_string(*channel, field_path(path, "amount_channel"), name,
+                       error)) {
+            return false;
+        }
+        if (name.empty()) {
+            return fail(error, field_path(path, "amount_channel"),
+                        "amount channel name must be non-empty");
+        }
+        out.amount_channel = std::move(name);
+    }
+    if (amount == nullptr && channel == nullptr) {
         return fail(error, field_path(path, "amount"),
                     "color mix needs amount");
     }
-    double number = 0.0;
-    if (!as_number(*amount, field_path(path, "amount"), number, error)) {
-        return false;
+    if (amount != nullptr) {
+        double number = 0.0;
+        if (!as_number(*amount, field_path(path, "amount"), number, error)) {
+            return false;
+        }
+        if (!std::isfinite(number)) {
+            return fail(error, field_path(path, "amount"),
+                        "color mix amount must be finite");
+        }
+        out.amount = static_cast<float>(number);
     }
-    if (!std::isfinite(number)) {
-        return fail(error, field_path(path, "amount"),
-                    "color mix amount must be finite");
-    }
-    out.amount = static_cast<float>(number);
     return true;
 }
 
@@ -1118,7 +1134,7 @@ inline bool parse_style(const Value &value, std::string_view path,
                          "border_width", "opacity", "radius",
                          "text_mix", "fill_mix", "border_mix",
                          "font_family", "custom_text_color", "custom_fill",
-                         "custom_border"},
+                         "custom_border", "opacity_channel"},
                         path, error)) {
         return false;
     }
@@ -1185,7 +1201,8 @@ inline bool parse_style(const Value &value, std::string_view path,
     };
     if (!read_custom("custom_text_color", out.custom_text_color) ||
         !read_custom("custom_fill", out.custom_fill) ||
-        !read_custom("custom_border", out.custom_border)) {
+        !read_custom("custom_border", out.custom_border) ||
+        !read_custom("opacity_channel", out.opacity_channel)) {
         return false;
     }
     auto read_number = [&](std::string_view key,
@@ -1727,10 +1744,13 @@ inline Value size_spec_value(const SizeSpec &spec) {
 }
 
 inline Value color_mix_value(const ColorMix &mix) {
-    return make_object(
-        {{"from", Value(theme_color_name(mix.from))},
-         {"to", Value(theme_color_name(mix.to))},
-         {"amount", Value(mix.amount)}});
+    Object object{{"from", Value(theme_color_name(mix.from))},
+                  {"to", Value(theme_color_name(mix.to))},
+                  {"amount", Value(mix.amount)}};
+    if (mix.amount_channel) {
+        object.emplace("amount_channel", Value(*mix.amount_channel));
+    }
+    return Value(std::move(object));
 }
 
 inline Value style_value(const Style &style) {
@@ -1778,6 +1798,9 @@ inline Value style_value(const Style &style) {
     if (style.custom_border) {
         object.emplace("custom_border", Value(*style.custom_border));
     }
+    if (style.opacity_channel) {
+        object.emplace("opacity_channel", Value(*style.opacity_channel));
+    }
     if (style.text_mix) {
         object.emplace("text_mix", color_mix_value(*style.text_mix));
     }
@@ -1801,7 +1824,8 @@ inline bool style_has_fields(const Style &style) noexcept {
            style.font_family.has_value() ||
            style.custom_text_color.has_value() ||
            style.custom_fill.has_value() ||
-           style.custom_border.has_value();
+           style.custom_border.has_value() ||
+           style.opacity_channel.has_value();
 }
 
 inline Value state_style_value(const StateStyle &styles) {
@@ -2397,7 +2421,7 @@ inline Value scene_schema_value() {
                         "border_width", "opacity", "radius",
                         "text_mix", "fill_mix", "border_mix",
                         "font_family", "custom_text_color", "custom_fill",
-                        "custom_border"},
+                        "custom_border", "opacity_channel"},
                        {{"text_role", "string"},
                         {"text_color", "string"},
                         {"text_align", "Align"}, {"fill", "string"},
@@ -2411,7 +2435,8 @@ inline Value scene_schema_value() {
                         {"font_family", "FontFamily"},
                         {"custom_text_color", "string"},
                         {"custom_fill", "string"},
-                        {"custom_border", "string"}}));
+                        {"custom_border", "string"},
+                        {"opacity_channel", "string"}}));
     schema.emplace(
         "FontFamily",
         make_object(
@@ -2420,9 +2445,9 @@ inline Value scene_schema_value() {
     schema.emplace(
         "ColorMix",
         object_schema(
-            {"from", "to", "amount"}, {},
+            {"from", "to"}, {"amount", "amount_channel"},
             {{"from", "string"}, {"to", "string"},
-             {"amount", "number"}}));
+             {"amount", "number"}, {"amount_channel", "string"}}));
     schema.emplace(
         "StateStyle",
         object_schema({}, {"hover", "pressed", "focused", "selected",

@@ -6091,3 +6091,19 @@ ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
   `ui::measure_button`，吸收 hug 轴尺寸；未知/其他控件仍报 `ui_needs_size`；
 - `core.xun` 覆盖 Hug 宽 + Fixed 高按钮自动测量；应用历史按钮宽度改 Hug，
   selftest/lap_smoke/截图通过。
+
+
+## 316. Scene 动画值通道（B-730，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Scene::animations` 保存命名 `ui::AnimatedValue`；
+- `Style::opacity_channel` 与 `ColorMix::amount_channel` 在 solve 时读取值，
+  缺失报 `animation_channel_missing`（34）并回退字面量；
+- `core.xun` 覆盖 opacity 与 mix 通道驱动，`core.xun_json` 覆盖通道字段往返；
+- catalog features 60（scene_animation_channel）；cache/merge 包含通道名；
+- yinpanqimen 的 board.fade 与 nav.select.* 由 Scene 通道驱动，selftest/lap
+  smoke/截图为 0 diagnostics。

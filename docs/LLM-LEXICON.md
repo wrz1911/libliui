@@ -97,6 +97,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 使用自定义主题色 | `Style::custom_text_color` / `custom_fill` / `custom_border` | 引用 Theme 的命名自定义色；custom > mix > 固定 token |
 | 派生自定义主题 | `Theme::with_color` / `with_metric` / `with_custom_color` | 复制内置主题并覆盖颜色/度量/命名自定义色，返回新句柄 |
 | 主题文件 | `apply_theme_text` / `load_theme_file` / `theme_to_text` | 逐行覆盖颜色、度量、`custom.<name>`；错误带行号 |
+| Scene 动画通道 | `Scene::animations[name]` + `Style::opacity_channel` / `ColorMix::amount_channel` | 宿主推进 `ui::AnimatedValue`；solve 时按名字读取；缺失回退并诊断 |
 | 动画曲线、弹簧与节奏常量的纯值原语 | `libliui::ui::Bezier`、`Spring`、`AnimatedValue`、`ease`（header-only） | 不持有全局状态；`AnimatedValue` 保存 target/当前值，宿主每帧 `advance(dt)`，Scene/leaf 只读 `value()` |
 
 如果需要图标、自定义高度、complete parts 或自己的绘制逻辑，下降到 Canvas
