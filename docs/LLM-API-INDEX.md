@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、728 个 C 符号、232 个公开头文件。
+共 32 个共享库、733 个 C 符号、233 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -847,14 +847,19 @@ libliui_ui_text_layout_destroy
 libliui_ui_text_layout_measure
 libliui_ui_text_layout_position_at
 libliui_ui_text_layout_selection
+libliui_ui_theme_clone
 libliui_ui_theme_color
 libliui_ui_theme_create
+libliui_ui_theme_custom_color
+libliui_ui_theme_custom_color_count
+libliui_ui_theme_custom_color_name
 libliui_ui_theme_destroy
 libliui_ui_theme_high_contrast
 libliui_ui_theme_is_dark
 libliui_ui_theme_is_high_contrast
 libliui_ui_theme_metric
 libliui_ui_theme_with_color
+libliui_ui_theme_with_custom_color
 libliui_ui_theme_with_metric
 libliui_ui_timeline_draw
 libliui_ui_timeline_measure
@@ -1179,6 +1184,7 @@ include/libliui/ui/text_layout.h
 include/libliui/ui/text_layout.hpp
 include/libliui/ui/theme.h
 include/libliui/ui/theme.hpp
+include/libliui/ui/theme_file.hpp
 include/libliui/ui/timeline.h
 include/libliui/ui/timeline.hpp
 include/libliui/ui/toast.h

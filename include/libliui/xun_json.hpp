@@ -1117,7 +1117,8 @@ inline bool parse_style(const Value &value, std::string_view path,
                          "fill", "border",
                          "border_width", "opacity", "radius",
                          "text_mix", "fill_mix", "border_mix",
-                         "font_family"},
+                         "font_family", "custom_text_color", "custom_fill",
+                         "custom_border"},
                         path, error)) {
         return false;
     }
@@ -1163,6 +1164,28 @@ inline bool parse_style(const Value &value, std::string_view path,
     if (!read_mix("text_mix", out.text_mix) ||
         !read_mix("fill_mix", out.fill_mix) ||
         !read_mix("border_mix", out.border_mix)) {
+        return false;
+    }
+    const auto read_custom = [&](std::string_view key,
+                                 std::optional<std::string> &target) -> bool {
+        const Value *field = member(*object, key);
+        if (field == nullptr) {
+            return true;
+        }
+        std::string name;
+        if (!as_string(*field, field_path(path, key), name, error)) {
+            return false;
+        }
+        if (name.empty()) {
+            return fail(error, field_path(path, key),
+                        "custom color name must be non-empty");
+        }
+        target = std::move(name);
+        return true;
+    };
+    if (!read_custom("custom_text_color", out.custom_text_color) ||
+        !read_custom("custom_fill", out.custom_fill) ||
+        !read_custom("custom_border", out.custom_border)) {
         return false;
     }
     auto read_number = [&](std::string_view key,
@@ -1741,6 +1764,15 @@ inline Value style_value(const Style &style) {
         object.emplace("font_family",
                        Value(font_family_name(*style.font_family)));
     }
+    if (style.custom_text_color) {
+        object.emplace("custom_text_color", Value(*style.custom_text_color));
+    }
+    if (style.custom_fill) {
+        object.emplace("custom_fill", Value(*style.custom_fill));
+    }
+    if (style.custom_border) {
+        object.emplace("custom_border", Value(*style.custom_border));
+    }
     if (style.text_mix) {
         object.emplace("text_mix", color_mix_value(*style.text_mix));
     }
@@ -1761,7 +1793,10 @@ inline bool style_has_fields(const Style &style) noexcept {
            style.border_width.has_value() || style.opacity.has_value() ||
            style.radius.has_value() || style.text_mix.has_value() ||
            style.fill_mix.has_value() || style.border_mix.has_value() ||
-           style.font_family.has_value();
+           style.font_family.has_value() ||
+           style.custom_text_color.has_value() ||
+           style.custom_fill.has_value() ||
+           style.custom_border.has_value();
 }
 
 inline Value state_style_value(const StateStyle &styles) {
@@ -2350,7 +2385,8 @@ inline Value scene_schema_value() {
                         "fill", "border",
                         "border_width", "opacity", "radius",
                         "text_mix", "fill_mix", "border_mix",
-                        "font_family"},
+                        "font_family", "custom_text_color", "custom_fill",
+                        "custom_border"},
                        {{"text_role", "string"},
                         {"text_color", "string"},
                         {"text_align", "Align"}, {"fill", "string"},
@@ -2361,7 +2397,10 @@ inline Value scene_schema_value() {
                         {"text_mix", "ColorMix"},
                         {"fill_mix", "ColorMix"},
                         {"border_mix", "ColorMix"},
-                        {"font_family", "FontFamily"}}));
+                        {"font_family", "FontFamily"},
+                        {"custom_text_color", "string"},
+                        {"custom_fill", "string"},
+                        {"custom_border", "string"}}));
     schema.emplace(
         "FontFamily",
         make_object(

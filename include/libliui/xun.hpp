@@ -240,6 +240,9 @@ struct Style {
     std::optional<ColorMix> fill_mix;
     std::optional<ColorMix> border_mix;
     std::optional<FontFamily> font_family;
+    std::optional<std::string> custom_text_color;
+    std::optional<std::string> custom_fill;
+    std::optional<std::string> custom_border;
 };
 
 struct StateStyle {
@@ -450,6 +453,7 @@ enum class DiagnosticCode : std::uint8_t {
     aspect_invalid,
     text_scale_invalid,
     color_mix_invalid,
+    custom_color_missing,
 };
 
 struct Diagnostic {
@@ -913,7 +917,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 29> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 30> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -961,9 +965,11 @@ inline constexpr std::array<DiagnosticInfo, 29> diagnostic_infos{{
      Severity::warning},
     {DiagnosticCode::color_mix_invalid, "color_mix_invalid",
      Severity::warning},
+    {DiagnosticCode::custom_color_missing, "custom_color_missing",
+     Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 57> feature_infos{{
+inline constexpr std::array<std::string_view, 58> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -1021,6 +1027,7 @@ inline constexpr std::array<std::string_view, 57> feature_infos{{
     "text_shrink",
     "color_mix",
     "font_family",
+    "theme_custom_color",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1220,6 +1227,18 @@ inline void cache_append_style(std::string &out, const Style &style) {
     cache_append_optional(out, style.font_family,
                           [](auto &target, auto value) {
                               cache_append(target, value);
+                          });
+    cache_append_optional(out, style.custom_text_color,
+                          [](auto &target, const auto &value) {
+                              cache_append_text(target, value);
+                          });
+    cache_append_optional(out, style.custom_fill,
+                          [](auto &target, const auto &value) {
+                              cache_append_text(target, value);
+                          });
+    cache_append_optional(out, style.custom_border,
+                          [](auto &target, const auto &value) {
+                              cache_append_text(target, value);
                           });
     const auto append_mix = [&out](std::optional<ColorMix> mix) {
         cache_append_optional(out, mix, [](auto &target, const auto &value) {
@@ -1432,6 +1451,15 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     if (override.font_family) {
         style.font_family = override.font_family;
     }
+    if (override.custom_text_color) {
+        style.custom_text_color = override.custom_text_color;
+    }
+    if (override.custom_fill) {
+        style.custom_fill = override.custom_fill;
+    }
+    if (override.custom_border) {
+        style.custom_border = override.custom_border;
+    }
 }
 
 inline std::string node_text(const Node &node) {
@@ -1534,6 +1562,8 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"set Style::text_scale to a positive finite number"};
         case DiagnosticCode::color_mix_invalid:
             return {"set ColorMix::amount to a finite value in [0, 1]"};
+        case DiagnosticCode::custom_color_missing:
+            return {"add the named custom color with Theme::with_custom_color"};
     }
     return {};
 }
@@ -1707,6 +1737,18 @@ inline std::optional<core::Color> resolve_color_mix(
     return mix_color(*from, *to, mix.amount);
 }
 
+inline std::optional<core::Color> resolve_custom_color(
+    const Node &node, const std::string &name, const ui::Theme &theme,
+    std::vector<Diagnostic> &diagnostics) {
+    if (const auto color = theme.custom_color(name)) {
+        return color;
+    }
+    add_diagnostic(diagnostics, Severity::warning,
+                   DiagnosticCode::custom_color_missing, node,
+                   "custom color token is not defined in the theme");
+    return std::nullopt;
+}
+
 inline ResolvedStyle resolve_style(const Node &node,
                                    const ui::Theme &theme,
                                    std::vector<Diagnostic> &diagnostics,
@@ -1788,16 +1830,29 @@ inline ResolvedStyle resolve_style(const Node &node,
         result.text->alternate =
             *style.font_family == FontFamily::alternate;
     }
-    bool fill_from_mix = false;
-    if (style.fill_mix) {
+    if (result.text && style.custom_text_color) {
+        if (const auto color = resolve_custom_color(
+                node, *style.custom_text_color, theme, diagnostics)) {
+            result.text->color = *color;
+        }
+    }
+    bool fill_resolved = false;
+    if (style.custom_fill) {
+        if (const auto color = resolve_custom_color(
+                node, *style.custom_fill, theme, diagnostics)) {
+            result.fill = *color;
+            fill_resolved = true;
+        }
+    }
+    if (!fill_resolved && style.fill_mix) {
         if (const auto mixed =
                 resolve_color_mix(node, *style.fill_mix, theme,
                                   diagnostics)) {
             result.fill = *mixed;
-            fill_from_mix = true;
+            fill_resolved = true;
         }
     }
-    if (!fill_from_mix && style.fill) {
+    if (!fill_resolved && style.fill) {
         const auto color = theme.color(*style.fill);
         if (color) {
             result.fill = *color;
@@ -1807,16 +1862,23 @@ inline ResolvedStyle resolve_style(const Node &node,
                            "fill color failed to resolve");
         }
     }
-    bool border_from_mix = false;
-    if (style.border_mix) {
+    bool border_resolved = false;
+    if (style.custom_border) {
+        if (const auto color = resolve_custom_color(
+                node, *style.custom_border, theme, diagnostics)) {
+            result.border = *color;
+            border_resolved = true;
+        }
+    }
+    if (!border_resolved && style.border_mix) {
         if (const auto mixed =
                 resolve_color_mix(node, *style.border_mix, theme,
                                   diagnostics)) {
             result.border = *mixed;
-            border_from_mix = true;
+            border_resolved = true;
         }
     }
-    if (!border_from_mix && style.border) {
+    if (!border_resolved && style.border) {
         const auto color = theme.color(*style.border);
         if (color) {
             result.border = *color;

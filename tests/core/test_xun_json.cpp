@@ -243,6 +243,18 @@ int main() {
                "parse/serialize alternate font family")) {
         return 1;
     }
+    const auto custom_color_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"custom-color-root","kind":"text","role":"body","text":"A","style":{"custom_text_color":"brand","custom_fill":"brand"},"layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":40}}}})");
+    if (!check(custom_color_scene.has_value() &&
+                   custom_color_scene->root.style.custom_text_color ==
+                       "brand" &&
+                   custom_color_scene->root.style.custom_fill == "brand" &&
+                   libliui::xun::json::scene_to_json(*custom_color_scene)
+                           .find("\"custom_text_color\":\"brand\"") !=
+                       std::string::npos,
+               "parse/serialize custom theme color fields")) {
+        return 1;
+    }
     const auto shrink_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"shrink-root","kind":"text","role":"body","text":"A","layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":1},"shrink_text":true,"min_text_scale":0.25}}})");
     if (!check(shrink_scene.has_value() &&

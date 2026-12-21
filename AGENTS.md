@@ -679,6 +679,12 @@
 - custom leaf 诊断（B-723）：`custom_leaf_needs_size` 在消息中指明明宽/高/两轴
   未定界，数值改用该轴的值；`core.xun` 覆盖固定宽 + Hug 高；复核
   `xun.hpp` 头注释，当前范围已包含 image/LayoutCache/rich runs/layout_exempt。
+- 主题自定义色/文件（B-727）：Theme 保存命名自定义色（with_custom_color/
+  custom_color/custom_color_names/clone，C API 同步）；xun Style 增加
+  custom_text_color/custom_fill/custom_border，custom > mix > token，缺失报
+  custom_color_missing（30），feature 增 theme_custom_color（58）；
+  `libliui/ui/theme_file.hpp` 提供 apply_theme_text/load_theme_file/theme_to_text，
+  逐行覆盖颜色/度量/`custom.<name>`，错误带行号；ABI/头快照/API 索引同步。
 - 动画值通道（B-726）：`ui::AnimatedValue` 保存 Spring、target 与 value()，
   `set_target`/`advance(dt,response,bounce)`/`settled()`；宿主拥有帧泵，
   Scene/leaf 只读值；不引入全局状态或引擎自动时钟；`ui.core_state` 覆盖；

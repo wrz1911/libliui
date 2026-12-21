@@ -2,7 +2,12 @@
 
 #include <cstdint>
 #include <expected>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "libliui/core/canvas.hpp"
 #include "libliui/ui/error.hpp"
@@ -103,6 +108,19 @@ public:
         return Theme(handle);
     }
 
+    std::expected<Theme, Error> clone() const {
+        libliui_ui_theme *handle = nullptr;
+        const libliui_result result =
+            libliui_ui_theme_clone(handle_, &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        if (handle == nullptr) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_OUT_OF_MEMORY));
+        }
+        return Theme(handle);
+    }
+
     std::expected<Theme, Error> with_color(ThemeColor token,
                                             core::Color color) const {
         libliui_ui_theme *handle = nullptr;
@@ -162,6 +180,61 @@ public:
             return std::unexpected(make_error(result));
         }
         return value;
+    }
+
+    std::expected<Theme, Error>
+    with_custom_color(std::string_view name, core::Color color) const {
+        if (name.empty() ||
+            name.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_ui_theme *handle = nullptr;
+        const libliui_color value{color.r, color.g, color.b, color.a};
+        const libliui_result result = libliui_ui_theme_with_custom_color(
+            handle_, name.data(), static_cast<std::uint32_t>(name.size()),
+            value, &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        if (handle == nullptr) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_OUT_OF_MEMORY));
+        }
+        return Theme(handle);
+    }
+
+    [[nodiscard]] std::optional<core::Color>
+    custom_color(std::string_view name) const {
+        if (name.empty() ||
+            name.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::nullopt;
+        }
+        libliui_color color{};
+        if (libliui_ui_theme_custom_color(
+                handle_, name.data(),
+                static_cast<std::uint32_t>(name.size()),
+                &color) != LIBLIUI_RESULT_OK) {
+            return std::nullopt;
+        }
+        return core::Color{color.r, color.g, color.b, color.a};
+    }
+
+    [[nodiscard]] std::vector<std::string> custom_color_names() const {
+        std::vector<std::string> names;
+        const std::uint32_t count =
+            libliui_ui_theme_custom_color_count(handle_);
+        names.reserve(count);
+        for (std::uint32_t index = 0; index < count; ++index) {
+            const char *name = nullptr;
+            std::uint32_t length = 0;
+            if (libliui_ui_theme_custom_color_name(
+                    handle_, index, &name, &length) == LIBLIUI_RESULT_OK &&
+                name != nullptr) {
+                names.emplace_back(name, length);
+            }
+        }
+        return names;
     }
 
     libliui_ui_theme *native_handle() const noexcept {

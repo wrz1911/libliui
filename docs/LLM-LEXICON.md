@@ -94,7 +94,9 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 使用主题颜色和字体角色 | `Theme`、`ThemeColor`、`TextRole` |
 | 选择字体族（窗口 / 测量一致） | `Application::set_fonts` + `xun::Engine::create_with_fonts`（同一个 `libliui_core_font_desc`） | 五族可选（latin/cjk/numeric/lyrics/alternate）；窗口创建前设置；未设置沿用默认 |
 | 按节点切换字体族 | `Style::font_family`（`default`/`alternate`） | 只影响该节点文本；alternate 族为空时回退默认链 |
-| 派生自定义主题 | `Theme::with_color` / `with_metric` | 复制内置主题并覆盖任意颜色或度量 token，返回新句柄 |
+| 使用自定义主题色 | `Style::custom_text_color` / `custom_fill` / `custom_border` | 引用 Theme 的命名自定义色；custom > mix > 固定 token |
+| 派生自定义主题 | `Theme::with_color` / `with_metric` / `with_custom_color` | 复制内置主题并覆盖颜色/度量/命名自定义色，返回新句柄 |
+| 主题文件 | `apply_theme_text` / `load_theme_file` / `theme_to_text` | 逐行覆盖颜色、度量、`custom.<name>`；错误带行号 |
 | 动画曲线、弹簧与节奏常量的纯值原语 | `libliui::ui::Bezier`、`Spring`、`AnimatedValue`、`ease`（header-only） | 不持有全局状态；`AnimatedValue` 保存 target/当前值，宿主每帧 `advance(dt)`，Scene/leaf 只读 `value()` |
 
 如果需要图标、自定义高度、complete parts 或自己的绘制逻辑，下降到 Canvas

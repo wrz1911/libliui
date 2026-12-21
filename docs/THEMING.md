@@ -105,6 +105,25 @@ disabled）、成功/警告色、scrim 和 shadow 等派生 token，在实现时
 - 主题文件格式、主题编辑器、主题市场不进入核心；
 - 播放器模块可以在其自身范围内提供额外配色，但不能迫使 GUI 核心内置多套主题。
 
+### 4.1 自定义颜色 token 与主题文件
+
+B-727 起 Theme 还可保存命名自定义色（`Theme::with_custom_color` /
+`libliui_ui_theme_with_custom_color`），并提供 `Theme::clone`。xun
+`Style` 的 `custom_text_color` / `custom_fill` / `custom_border` 可引用这些
+名字，优先级为 custom > ColorMix > 固定 token。
+
+主题文件是 `libliui/ui/theme_file.hpp` 的逐行覆盖格式：
+
+```ini
+accent = #ff7a1a
+radius = 12
+custom.brand = #ff7a1a
+```
+
+`apply_theme_text` / `load_theme_file` 从已有 Theme 派生新值，`theme_to_text`
+写回全部颜色、度量和自定义色；错误包含行号。主题文件只是覆盖输入，不新增
+固定语义 token，也不引入全局注册表。详见 [THEME-FILE](THEME-FILE.md)。
+
 ## 5. ABI 规则
 
 - 主题对象使用不透明句柄；

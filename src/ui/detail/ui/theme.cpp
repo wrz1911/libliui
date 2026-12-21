@@ -161,6 +161,14 @@ Theme Theme::mix(const Theme &other, float k) const {
     theme.dark = k < 0.5f ? dark : other.dark;
     theme.high_contrast = k < 0.5f ? high_contrast : other.high_contrast;
     theme.contrast_boost = std::lerp(contrast_boost, other.contrast_boost, k);
+    for (const auto &[name, color] : other.custom_colors) {
+        if (auto it = theme.custom_colors.find(name);
+            it != theme.custom_colors.end()) {
+            it->second = it->second.mix(color, k);
+        } else {
+            theme.custom_colors.emplace(name, color);
+        }
+    }
     return theme;
 }
 

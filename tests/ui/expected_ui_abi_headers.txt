@@ -1608,14 +1608,19 @@ header libliui/ui/theme.h
   typedef libliui_ui_theme_color_token = enum libliui_ui_theme_color_token
   typedef libliui_ui_theme_kind = enum libliui_ui_theme_kind
   typedef libliui_ui_theme_metric_token = enum libliui_ui_theme_metric_token
+  function libliui_ui_theme_clone : libliui_result (const libliui_ui_theme *, libliui_ui_theme **)
   function libliui_ui_theme_color : libliui_result (const libliui_ui_theme *, uint32_t, libliui_color *)
   function libliui_ui_theme_create : libliui_result (uint32_t, libliui_ui_theme **)
+  function libliui_ui_theme_custom_color : libliui_result (const libliui_ui_theme *, const char *, uint32_t, libliui_color *)
+  function libliui_ui_theme_custom_color_count : uint32_t (const libliui_ui_theme *)
+  function libliui_ui_theme_custom_color_name : libliui_result (const libliui_ui_theme *, uint32_t, const char **, uint32_t *)
   function libliui_ui_theme_destroy : void (libliui_ui_theme *)
   function libliui_ui_theme_high_contrast : libliui_result (const libliui_ui_theme *, libliui_ui_theme **)
   function libliui_ui_theme_is_dark : _Bool (const libliui_ui_theme *)
   function libliui_ui_theme_is_high_contrast : _Bool (const libliui_ui_theme *)
   function libliui_ui_theme_metric : libliui_result (const libliui_ui_theme *, uint32_t, float *)
   function libliui_ui_theme_with_color : libliui_result (const libliui_ui_theme *, uint32_t, libliui_color, libliui_ui_theme **)
+  function libliui_ui_theme_with_custom_color : libliui_result (const libliui_ui_theme *, const char *, uint32_t, libliui_color, libliui_ui_theme **)
   function libliui_ui_theme_with_metric : libliui_result (const libliui_ui_theme *, uint32_t, float, libliui_ui_theme **)
 header libliui/ui/timeline.h
   enum libliui_ui_timeline_item_flag underlying=unsigned int size=4 align=4

@@ -69,6 +69,10 @@ LIBLIUI_UI_API libliui_result
 libliui_ui_theme_high_contrast(const libliui_ui_theme *theme,
                                libliui_ui_theme **out_theme);
 
+LIBLIUI_UI_API libliui_result
+libliui_ui_theme_clone(const libliui_ui_theme *theme,
+                       libliui_ui_theme **out_theme);
+
 /*
  * Returns a new immutable theme with one color token replaced. All public
  * color tokens are accepted; derived tokens get an explicit value until a
@@ -86,6 +90,30 @@ LIBLIUI_UI_API libliui_result
 libliui_ui_theme_with_metric(const libliui_ui_theme *theme,
                              uint32_t token, float value,
                              libliui_ui_theme **out_theme);
+
+/*
+ * Named custom color tokens live beside the 22 fixed semantic tokens. Names
+ * are non-empty opaque bytes; they are preserved as given. Returns a new
+ * immutable theme; with_custom_color replaces an existing name.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_theme_with_custom_color(const libliui_ui_theme *theme,
+                                   const char *name, uint32_t name_length,
+                                   libliui_color color,
+                                   libliui_ui_theme **out_theme);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_theme_custom_color(const libliui_ui_theme *theme,
+                              const char *name, uint32_t name_length,
+                              libliui_color *out_color);
+
+LIBLIUI_UI_API uint32_t
+libliui_ui_theme_custom_color_count(const libliui_ui_theme *theme);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_theme_custom_color_name(const libliui_ui_theme *theme,
+                                   uint32_t index, const char **name,
+                                   uint32_t *length);
 
 LIBLIUI_UI_API void libliui_ui_theme_destroy(libliui_ui_theme *theme);
 

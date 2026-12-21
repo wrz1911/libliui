@@ -146,6 +146,41 @@ int main(void) {
               &null_contrast) == LIBLIUI_RESULT_INVALID_ARGUMENT,
           "negative metric is rejected");
     libliui_ui_theme_destroy(custom_metric);
+    libliui_ui_theme *custom_color = NULL;
+    const libliui_color brand = {0.25f, 0.5f, 0.75f, 1.0f};
+    check(libliui_ui_theme_with_custom_color(
+              dark, "brand", 5, brand, &custom_color) == LIBLIUI_RESULT_OK,
+          "custom color theme");
+    libliui_color actual_brand = {0};
+    check(libliui_ui_theme_custom_color(
+              custom_color, "brand", 5, &actual_brand) == LIBLIUI_RESULT_OK &&
+              actual_brand.r == brand.r && actual_brand.g == brand.g &&
+              actual_brand.b == brand.b,
+          "custom color is readable");
+    check(libliui_ui_theme_custom_color_count(custom_color) == 1,
+          "custom color count");
+    const char *custom_name = NULL;
+    uint32_t custom_name_length = 0;
+    check(libliui_ui_theme_custom_color_name(
+              custom_color, 0, &custom_name, &custom_name_length) ==
+              LIBLIUI_RESULT_OK &&
+              custom_name_length == 5 &&
+              custom_name != NULL && custom_name[0] == 'b',
+          "custom color name is enumerated");
+    check(libliui_ui_theme_custom_color(
+              dark, "brand", 5, &actual_brand) ==
+              LIBLIUI_RESULT_UNSUPPORTED,
+          "source theme does not gain the custom color");
+    libliui_ui_theme *cloned = NULL;
+    check(libliui_ui_theme_clone(custom_color, &cloned) ==
+              LIBLIUI_RESULT_OK &&
+              libliui_ui_theme_custom_color(
+                  cloned, "brand", 5, &actual_brand) ==
+                  LIBLIUI_RESULT_OK &&
+              actual_brand.b == brand.b,
+          "theme clone keeps custom colors");
+    libliui_ui_theme_destroy(cloned);
+    libliui_ui_theme_destroy(custom_color);
     libliui_ui_theme_destroy(custom);
 
     libliui_ui_theme_destroy(contrast);

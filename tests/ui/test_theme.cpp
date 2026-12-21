@@ -1,6 +1,7 @@
 #include <cstdio>
 
 #include "libliui/ui/theme.hpp"
+#include "libliui/ui/theme_file.hpp"
 
 namespace {
 
@@ -62,6 +63,30 @@ int main() {
               "custom metric theme");
         check(!dark->with_metric(ThemeMetric::radius, -1.0f).has_value(),
               "negative metric is rejected");
+    }
+    auto custom_color = dark->with_custom_color(
+        "brand", libliui::core::Color{0.25f, 0.5f, 0.75f, 1.0f});
+    check(custom_color.has_value() &&
+              custom_color->custom_color("brand") &&
+              custom_color->custom_color("brand")->b == 0.75f &&
+              !dark->custom_color("brand"),
+          "custom color token");
+    if (custom_color) {
+        const std::string serialized = theme_to_text(*custom_color);
+        check(serialized.find("custom.brand=#4080bf") != std::string::npos,
+              "theme serialization keeps custom colors");
+        auto loaded = apply_theme_text(
+            *dark, "accent = #112233\nradius = 12\ncustom.brand = #010203\n");
+        check(loaded.has_value() && loaded->color(ThemeColor::accent) &&
+                  loaded->color(ThemeColor::accent)->r < 0.1f &&
+                  loaded->metric(ThemeMetric::radius) &&
+                  *loaded->metric(ThemeMetric::radius) == 12.0f &&
+                  loaded->custom_color("brand") &&
+                  loaded->custom_color("brand")->r < 0.01f,
+              "theme text overrides colors, metrics and custom tokens");
+        auto invalid = apply_theme_text(*dark, "unknown=1\n");
+        check(!invalid.has_value() && invalid.error().line == 1,
+              "theme text reports line of unknown key");
     }
 
     auto contrast = dark->high_contrast();

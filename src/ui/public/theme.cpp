@@ -2,7 +2,11 @@
 
 #include <cmath>
 #include <cstdint>
+#include <iterator>
+#include <limits>
 #include <new>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include "ui/theme.hpp"
@@ -196,6 +200,22 @@ libliui_ui_theme_high_contrast(const libliui_ui_theme *theme,
 }
 
 extern "C" libliui_result
+libliui_ui_theme_clone(const libliui_ui_theme *theme,
+                       libliui_ui_theme **out_theme) {
+    if (out_theme == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_theme = nullptr;
+    if (theme == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (!make_handle(theme->theme, out_theme)) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
 libliui_ui_theme_with_color(const libliui_ui_theme *theme,
                             std::uint32_t token, libliui_color color,
                             libliui_ui_theme **out_theme) {
@@ -237,6 +257,76 @@ libliui_ui_theme_with_metric(const libliui_ui_theme *theme,
     if (!make_handle(std::move(copy), out_theme)) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_theme_with_custom_color(const libliui_ui_theme *theme,
+                                   const char *name, std::uint32_t name_length,
+                                   libliui_color color,
+                                   libliui_ui_theme **out_theme) {
+    if (out_theme == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_theme = nullptr;
+    if (theme == nullptr || name == nullptr || name_length == 0 ||
+        !valid_public_color(color)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui::ui::Theme copy = theme->theme;
+    copy.custom_colors.insert_or_assign(
+        std::string(name, name_length),
+        libliui::ui::Color{color.r, color.g, color.b, color.a});
+    if (!make_handle(std::move(copy), out_theme)) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_theme_custom_color(const libliui_ui_theme *theme,
+                              const char *name, std::uint32_t name_length,
+                              libliui_color *out_color) {
+    if (theme == nullptr || name == nullptr || name_length == 0 ||
+        out_color == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const auto found = theme->theme.custom_colors.find(
+        std::string(name, name_length));
+    if (found == theme->theme.custom_colors.end()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    *out_color = public_color(found->second);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" std::uint32_t
+libliui_ui_theme_custom_color_count(const libliui_ui_theme *theme) {
+    if (theme == nullptr) {
+        return 0;
+    }
+    const std::size_t size = theme->theme.custom_colors.size();
+    return size > std::numeric_limits<std::uint32_t>::max()
+               ? std::numeric_limits<std::uint32_t>::max()
+               : static_cast<std::uint32_t>(size);
+}
+
+extern "C" libliui_result
+libliui_ui_theme_custom_color_name(const libliui_ui_theme *theme,
+                                   std::uint32_t index, const char **name,
+                                   std::uint32_t *length) {
+    if (theme == nullptr || name == nullptr || length == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *name = nullptr;
+    *length = 0;
+    if (index >= theme->theme.custom_colors.size()) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    auto it = theme->theme.custom_colors.begin();
+    std::advance(it, index);
+    *name = it->first.c_str();
+    *length = static_cast<std::uint32_t>(it->first.size());
     return LIBLIUI_RESULT_OK;
 }
 

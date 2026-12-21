@@ -137,8 +137,8 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 29 &&
-                   listed.features.size() == 57 &&
+                   listed.diagnostics.size() == 30 &&
+                   listed.features.size() == 58 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -521,6 +521,47 @@ int main() {
                    alternate_plan->root.style.text.has_value() &&
                    alternate_plan->root.style.text->alternate,
                "alternate font family reaches resolved text style")) {
+        return 1;
+    }
+    auto custom_theme = theme->with_custom_color(
+        "brand", libliui::core::Color{0.10f, 0.20f, 0.30f, 1.0f});
+    Scene custom_color_scene;
+    custom_color_scene.root.id = "custom-color-root";
+    custom_color_scene.root.kind = Kind::text;
+    custom_color_scene.root.role = Role::body;
+    custom_color_scene.root.text = "A";
+    custom_color_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    custom_color_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(40.0f));
+    custom_color_scene.root.style.custom_text_color = "brand";
+    custom_color_scene.root.style.custom_fill = "brand";
+    const auto custom_color_plan = custom_theme
+        ? engine->solve(*custom_theme, custom_color_scene,
+                        Viewport{100.0f, 100.0f})
+        : std::expected<Plan, libliui::ui::Error>{
+              std::unexpected(
+                  libliui::ui::make_error(LIBLIUI_RESULT_INTERNAL))};
+    if (!check(custom_theme.has_value() && custom_color_plan.has_value() &&
+                   custom_color_plan->diagnostics.empty() &&
+                   custom_color_plan->root.style.text.has_value() &&
+                   near(custom_color_plan->root.style.text->color.r, 0.10f) &&
+                   custom_color_plan->root.style.fill.has_value() &&
+                   near(custom_color_plan->root.style.fill->b, 0.30f),
+               "custom theme color reaches xun text and fill")) {
+        return 1;
+    }
+    custom_color_scene.root.style.custom_text_color = "missing";
+    const auto missing_color_plan = custom_theme
+        ? engine->solve(*custom_theme, custom_color_scene,
+                        Viewport{100.0f, 100.0f})
+        : std::expected<Plan, libliui::ui::Error>{
+              std::unexpected(
+                  libliui::ui::make_error(LIBLIUI_RESULT_INTERNAL))};
+    if (!check(missing_color_plan.has_value() &&
+                   has_code(*missing_color_plan,
+                            DiagnosticCode::custom_color_missing),
+               "missing custom theme color is diagnosed")) {
         return 1;
     }
     Scene aspect_scene;

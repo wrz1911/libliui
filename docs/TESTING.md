@@ -6043,3 +6043,20 @@ ctest --test-dir build -R '^ui\.core_state$' --output-on-failure
 - yinpanqimen 的 `NavAnim`/`NodeAnim` 改用 `motion::AnimatedValue`，
   默认 `--selftest` PASS（70 帧）、`lap_smoke.py` 30 项 PASS；
 - X-14 仍为部分修：值通道已有，Scene 仍由宿主逐帧重建。
+
+
+## 313. Theme 自定义 token 与主题文件（B-727，2026-12-21）
+
+```sh
+cmake --build build --target libliui_ui_theme_c_test libliui_ui_theme_test libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^(ui\.theme_c|ui\.theme_cpp|ui\.abi_symbols|ui\.abi_headers|core\.xun(_json)?)$' --output-on-failure
+```
+
+- Theme 增加命名自定义色：with_custom_color / custom_color / count / name /
+  clone；C/C++ 测试覆盖读取、枚举、clone 与源主题不变；
+- `theme_file.hpp` 的 apply_theme_text / theme_to_text 覆盖颜色、度量、
+  `custom.<name>` 和未知 key 行号；xun 覆盖 custom text/fill 与缺失诊断；
+- xun Style JSON/schema/cache/diff 同步；feature 增 theme_custom_color（58），
+  diagnostics 增 custom_color_missing（30）；UI ABI 符号/头快照与 API 索引同步；
+- yinpanqimen `--brand` 走 custom 色，选择宫边框和导航指示条使用；
+  `--theme-file` 可加载覆盖；默认 selftest PASS（70 帧），lap_smoke 30 项 PASS。

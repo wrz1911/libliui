@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "ui/types.hpp"
@@ -81,6 +83,7 @@ struct Theme {
     std::optional<Color> surface_edge_override;
     std::optional<Color> fill_override;
     std::optional<Color> on_accent_override;
+    std::map<std::string, Color> custom_colors;
 
     float fs(float base14) const {
         return base14 * font_size * (1.0f / 14.0f);
