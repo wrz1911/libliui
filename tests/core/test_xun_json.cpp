@@ -276,6 +276,17 @@ int main() {
                "parse/serialize animation channel references")) {
         return 1;
     }
+    const auto scroll_channel_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"scroll-root","kind":"scroll","layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":100},"scroll_axis":"vertical","scroll_y_channel":"scroll.y"}}})");
+    if (!check(scroll_channel_scene.has_value() &&
+                   scroll_channel_scene->root.layout.scroll_y_channel ==
+                       "scroll.y" &&
+                   libliui::xun::json::scene_to_json(*scroll_channel_scene)
+                           .find("\"scroll_y_channel\":\"scroll.y\"") !=
+                       std::string::npos,
+               "parse/serialize scroll animation channel")) {
+        return 1;
+    }
     const auto shrink_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"shrink-root","kind":"text","role":"body","text":"A","layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":1},"shrink_text":true,"min_text_scale":0.25}}})");
     if (!check(shrink_scene.has_value() &&

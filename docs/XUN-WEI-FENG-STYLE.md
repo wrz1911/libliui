@@ -802,6 +802,8 @@ xun.catalog
 - B-731 起 `ui::AnimatedValue` 自带 `response`/`bounce`，可 `advance(dt)`；
   `Scene::advance(dt)` 统一推进全部通道；
 - B-732 起 `Kind::ui` 的 `ui="chip"` 可用 `ui::measure_chip` 自动测量 hug 轴；
+- B-734 起 `Layout::scroll_x_channel` / `scroll_y_channel` 读取 Scene 动画通道，
+  在测量阶段 clamp 后写入 Plan；
 - B-729 起 `Kind::ui` 的 `ui="button"` 可用 `libliui_core_text_context_canvas` 构造
   临时 `ui::Canvas` 调用 `ui::measure_button`：未定尺寸的轴自动测量；其他
   UI 控件仍需显式尺寸；

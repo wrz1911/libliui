@@ -1284,7 +1284,8 @@ inline bool parse_layout(const Value &value, std::string_view path,
             {"width", "height", "aspect", "shrink_text", "min_text_scale",
              "padding", "gap", "columns", "clip",
              "align_x", "align_y", "max_lines", "overflow",
-             "scroll_axis", "scroll_x", "scroll_y"},
+             "scroll_axis", "scroll_x", "scroll_y",
+             "scroll_x_channel", "scroll_y_channel"},
             path, error)) {
         return false;
     }
@@ -1435,6 +1436,27 @@ inline bool parse_layout(const Value &value, std::string_view path,
     };
     if (!read_scroll("scroll_x", out.scroll_x) ||
         !read_scroll("scroll_y", out.scroll_y)) {
+        return false;
+    }
+    auto read_channel = [&](std::string_view key,
+                            std::optional<std::string> &target) -> bool {
+        const Value *field = member(*object, key);
+        if (field == nullptr) {
+            return true;
+        }
+        std::string name;
+        if (!as_string(*field, field_path(path, key), name, error)) {
+            return false;
+        }
+        if (name.empty()) {
+            return fail(error, field_path(path, key),
+                        "scroll channel name must be non-empty");
+        }
+        target = std::move(name);
+        return true;
+    };
+    if (!read_channel("scroll_x_channel", out.scroll_x_channel) ||
+        !read_channel("scroll_y_channel", out.scroll_y_channel)) {
         return false;
     }
     return true;
@@ -1886,6 +1908,12 @@ inline Value layout_value(const Layout &layout) {
                    Value(scroll_axis_name(layout.scroll_axis)));
     object.emplace("scroll_x", Value(layout.scroll_x));
     object.emplace("scroll_y", Value(layout.scroll_y));
+    if (layout.scroll_x_channel) {
+        object.emplace("scroll_x_channel", Value(*layout.scroll_x_channel));
+    }
+    if (layout.scroll_y_channel) {
+        object.emplace("scroll_y_channel", Value(*layout.scroll_y_channel));
+    }
     return Value(std::move(object));
 }
 
@@ -2403,7 +2431,8 @@ inline Value scene_schema_value() {
             {}, {"width", "height", "aspect", "shrink_text",
                  "min_text_scale", "padding", "gap", "columns", "clip",
                  "align_x", "align_y", "max_lines", "overflow",
-                 "scroll_axis", "scroll_x", "scroll_y"},
+                 "scroll_axis", "scroll_x", "scroll_y",
+                 "scroll_x_channel", "scroll_y_channel"},
             {{"width", "SizeSpec"}, {"height", "SizeSpec"},
              {"aspect", "number"}, {"shrink_text", "boolean"},
              {"min_text_scale", "number"},
@@ -2412,7 +2441,9 @@ inline Value scene_schema_value() {
              {"align_x", "Align"}, {"align_y", "Align"},
              {"max_lines", "integer"}, {"overflow", "Overflow"},
              {"scroll_axis", "ScrollAxis"},
-             {"scroll_x", "number"}, {"scroll_y", "number"}}));
+             {"scroll_x", "number"}, {"scroll_y", "number"},
+             {"scroll_x_channel", "string"},
+             {"scroll_y_channel", "string"}}));
     schema.emplace("Style",
                    object_schema(
                        {},

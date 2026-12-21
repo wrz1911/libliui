@@ -683,6 +683,8 @@
   `Style::opacity_channel`、`ColorMix::amount_channel` 在 solve 时按名读取，缺失
   报 `animation_channel_missing`（34）并回退；feature 增 scene_animation_channel
   （60）；JSON/schema/cache/merge 同步；宿主仍推进值/重建 Scene，不是自动时钟。
+- Scroll 动画通道（B-734）：`Layout::scroll_x_channel` / `scroll_y_channel`；
+  测量时按 Scene 通道取值并 clamp；JSON/schema/cache 同步；应用 side.scroll 使用。
 - 多套命名主题（B-733）：`ThemeSet` 保存命名 Theme，提供 set/remove/find/clone/
   names/standard；standard 含 contrast/dark/light；C++ only、无全局注册表；
   应用 `--theme contrast` 与标准 ThemeSet。

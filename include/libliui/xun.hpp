@@ -184,6 +184,8 @@ struct Layout {
     ScrollAxis scroll_axis = ScrollAxis::vertical;
     float scroll_x = 0.0f;
     float scroll_y = 0.0f;
+    std::optional<std::string> scroll_x_channel;
+    std::optional<std::string> scroll_y_channel;
 };
 
 enum class Kind : std::uint8_t {
@@ -1391,6 +1393,14 @@ inline void cache_append_layout(std::string &out, const Layout &layout) {
     cache_append(out, layout.scroll_axis);
     cache_append(out, layout.scroll_x);
     cache_append(out, layout.scroll_y);
+    cache_append_optional(out, layout.scroll_x_channel,
+                          [](auto &target, const auto &text) {
+                              cache_append_text(target, text);
+                          });
+    cache_append_optional(out, layout.scroll_y_channel,
+                          [](auto &target, const auto &text) {
+                              cache_append_text(target, text);
+                          });
 }
 
 inline void cache_append_node(std::string &out, const Node &node) {
@@ -3060,6 +3070,26 @@ inline void distribute_fill_sizes(std::vector<float> &sizes,
     }
 }
 
+inline float resolve_animation_float(
+    const Node &node, const std::optional<std::string> &channel,
+    float fallback, std::string_view what,
+    const std::unordered_map<std::string, ui::AnimatedValue> *animations,
+    std::vector<Diagnostic> &diagnostics) {
+    if (!channel) {
+        return fallback;
+    }
+    if (animations != nullptr) {
+        if (const auto it = animations->find(*channel);
+            it != animations->end()) {
+            return static_cast<float>(it->second.value());
+        }
+    }
+    add_diagnostic(diagnostics, Severity::warning,
+                   DiagnosticCode::animation_channel_missing, node,
+                   std::string(what) + " animation channel is not defined");
+    return fallback;
+}
+
 inline Measure measure_container(
     const Node &node, const Env &env, const ui::Theme &theme,
     const Tokens &tokens, libliui_core_text_context *text_context,
@@ -3454,8 +3484,16 @@ inline Measure measure_container(
             }
             out = std::clamp(valid ? requested : 0.0f, 0.0f, maximum);
         };
-        clamp_axis(node.layout.scroll_x, max_scroll_x, measured.scroll_x);
-        clamp_axis(node.layout.scroll_y, max_scroll_y, measured.scroll_y);
+        clamp_axis(resolve_animation_float(
+                       node, node.layout.scroll_x_channel,
+                       node.layout.scroll_x, "scroll x", env.animations,
+                       diagnostics),
+                   max_scroll_x, measured.scroll_x);
+        clamp_axis(resolve_animation_float(
+                       node, node.layout.scroll_y_channel,
+                       node.layout.scroll_y, "scroll y", env.animations,
+                       diagnostics),
+                   max_scroll_y, measured.scroll_y);
     } else {
         const float required_width = max_child_width(measured);
         if (!width.exact) {

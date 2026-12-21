@@ -617,6 +617,28 @@ int main() {
                "Scene::advance advances named channels automatically")) {
         return 1;
     }
+    Scene scroll_channel_scene;
+    scroll_channel_scene.root.id = "scroll-channel-root";
+    scroll_channel_scene.root.kind = Kind::scroll;
+    scroll_channel_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    scroll_channel_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(100.0f));
+    scroll_channel_scene.root.layout.scroll_axis = ScrollAxis::vertical;
+    scroll_channel_scene.root.layout.scroll_y_channel = "scroll.y";
+    Node tall;
+    tall.id = "scroll-tall";
+    tall.layout.height = SizeSpec::fixed(Length::px(200.0f));
+    scroll_channel_scene.root.children = {tall};
+    scroll_channel_scene.animations["scroll.y"].snap(50.0);
+    const auto scroll_channel_plan =
+        engine->solve(*theme, scroll_channel_scene, Viewport{100.0f, 100.0f});
+    if (!check(scroll_channel_plan.has_value() &&
+                   scroll_channel_plan->diagnostics.empty() &&
+                   near(scroll_channel_plan->root.scroll_y, 50.0f),
+               "scroll channel resolves a Scene animation value")) {
+        return 1;
+    }
     Scene aspect_scene;
     aspect_scene.root.id = "aspect-root";
     aspect_scene.root.kind = Kind::column;

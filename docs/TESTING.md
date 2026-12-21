@@ -6191,3 +6191,16 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   20 万字节历史触发分段摘要（`summaries > 1`）且请求含摘要；tool 结果
   瘦身（有省略提示且最新 tool 保留且不超 4 条完整）；全部 `jing.*` 50 项
   通过；Release `libliui_jing` 重建成功。
+
+
+## 320. Scroll 动画通道（B-734，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Layout::scroll_x_channel` / `scroll_y_channel` 从 Scene 动画通道取值，
+  scroll 测量后 clamp；缺失报 `animation_channel_missing`；
+- `core.xun` 覆盖 200 高内容、100 高视口、通道值 50 的 scroll_y；
+- `core.xun_json` 覆盖字段往返；应用 side.scroll 使用通道。
