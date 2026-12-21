@@ -53,6 +53,7 @@
   B-709 补文本 span 分段着色；
   B-710 补 Layout::aspect 宽高比约束；
   B-711 补 Style::text_scale 字号缩放；
+  B-712 优化 LAP 透明窗口截图 PNG 编码；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

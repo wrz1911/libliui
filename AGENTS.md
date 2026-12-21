@@ -634,6 +634,9 @@
   字号；非正/非有限报告 text_scale_invalid（28）；JSON/schema/cache 同步；
   `core.xun(_json)` 覆盖 0.5 字号与 0 值诊断；feature 增 text_scale（54）；
   不自动按容器 shrink-to-fit。
+- LAP 截图编码（B-712）：`scripts/lap write_bgra_png` 对透明窗口整行快速
+  交换通道，只对透明边带做反预乘；保持不透明/全透明快速路径。新增 3×1
+  连续与不连续 alpha 回归；合成 2244×1434 约 2.03s→0.43s。不改变协议。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

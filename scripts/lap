@@ -198,28 +198,41 @@ def write_bgra_png(path: str, width: int, height: int, bgra: bytes) -> None:
     stride = width * 4
     view = memoryview(bgra)
     opaque_row = b"\xff" * width
+    transparent_row = b"\x00" * width
     for y in range(height):
         row = view[y * stride:(y + 1) * stride]
-        # Most UI captures are opaque; swapping channels with slices avoids a
-        # per-pixel Python loop, which dominates large frame conversion.
-        if bytes(row[3::4]) == opaque_row:
-            rgba = bytearray(stride)
-            rgba[0::4] = row[2::4]
-            rgba[1::4] = row[1::4]
-            rgba[2::4] = row[0::4]
-            rgba[3::4] = row[3::4]
-            rows.append(0)
-            rows.extend(rgba)
-            continue
+        alpha = bytes(row[3::4])
+        rgba = bytearray(stride)
+        rgba[0::4] = row[2::4]
+        rgba[1::4] = row[1::4]
+        rgba[2::4] = row[0::4]
+        rgba[3::4] = row[3::4]
+        # Most UI captures are opaque, and transparent windows have a large
+        # opaque center with transparent margins/shadow. Fast-swap the whole
+        # row, then unpremultiply only the non-opaque ranges.
+        if alpha != opaque_row and alpha != transparent_row:
+            first = alpha.find(b"\xff")
+            last = alpha.rfind(b"\xff")
+            if first != -1 and alpha.count(b"\xff") == last - first + 1:
+                ranges = (range(0, first), range(last + 1, width))
+            else:
+                ranges = (range(0, width),)
+            for span in ranges:
+                for x in span:
+                    offset = x * 4
+                    a = alpha[x]
+                    if a == 0 or a == 255:
+                        continue
+                    red = rgba[offset]
+                    green = rgba[offset + 1]
+                    blue = rgba[offset + 2]
+                    rgba[offset] = min(255, (red * 255 + a // 2) // a)
+                    rgba[offset + 1] = min(
+                        255, (green * 255 + a // 2) // a)
+                    rgba[offset + 2] = min(
+                        255, (blue * 255 + a // 2) // a)
         rows.append(0)
-        for x in range(width):
-            offset = x * 4
-            blue, green, red, alpha = row[offset:offset + 4]
-            if alpha != 0:
-                red = min(255, (red * 255 + alpha // 2) // alpha)
-                green = min(255, (green * 255 + alpha // 2) // alpha)
-                blue = min(255, (blue * 255 + alpha // 2) // alpha)
-            rows.extend((red, green, blue, alpha))
+        rows.extend(rgba)
     png = (
         b"\x89PNG\r\n\x1a\n"
         + png_chunk(

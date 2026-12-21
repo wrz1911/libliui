@@ -5811,3 +5811,18 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - `core.xun` 覆盖 0.5 后解析字号减半与 0 值诊断，`core.xun_json` 覆盖
   解析/输出；feature 增 text_scale（54），diagnostics 增
   text_scale_invalid（28）。
+
+
+## 298. LAP 截图编码在透明窗口上避免逐像素（B-712，2026-12-21）
+
+```sh
+python3 tests/core/test_lap_robustness.py scripts/lap
+ctest --test-dir build -R '^core\.lap_(robustness|client)$' --output-on-failure
+```
+
+- `write_bgra_png` 保留整行不透明快速路径；透明窗口先快速交换整行通道，
+  只对透明边带/非连续 alpha 区间做反预乘；
+- 新增 3×1 的“透明-不透明-透明”和“不透明-半透明-不透明”回归，确保结果与
+  旧逐像素算法字节一致；
+- 合成 2244×1434（28px 透明边距 + 圆角阴影）本机约 2.03s → 0.43s；输出仍
+  为同一 PNG 尺寸/字节；不改变 LAP 协议或认证。

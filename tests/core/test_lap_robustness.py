@@ -133,6 +133,33 @@ def main() -> int:
         print("transparent pixel changed", file=sys.stderr)
         return 1
 
+    # Opaque middle with transparent sides must use the segmented fast path.
+    with tempfile.TemporaryDirectory() as directory:
+        target = Path(directory) / "middle.png"
+        lap.write_bgra_png(
+            str(target), 3, 1,
+            bytes([10, 20, 30, 0, 20, 40, 60, 255, 30, 60, 90, 0]))
+        png = target.read_bytes()
+    _, _, middle_pixels = decode_png_rgba(png)
+    if bytes(middle_pixels) != bytes([
+            30, 20, 10, 0, 60, 40, 20, 255, 90, 60, 30, 0]):
+        print("segmented opaque row conversion is wrong", file=sys.stderr)
+        return 1
+
+    # Opaque pixels separated by a translucent hole exercise the fallback.
+    with tempfile.TemporaryDirectory() as directory:
+        target = Path(directory) / "hole.png"
+        lap.write_bgra_png(
+            str(target), 3, 1,
+            bytes([10, 20, 30, 255, 20, 40, 60, 128, 30, 60, 90, 255]))
+        png = target.read_bytes()
+    _, _, hole_pixels = decode_png_rgba(png)
+    expected_hole = [min(255, (c * 255 + 64) // 128)
+                     for c in (60, 40, 20)]
+    if bytes(hole_pixels[4:8]) != bytes(expected_hole + [128]):
+        print("non-contiguous alpha fallback is wrong", file=sys.stderr)
+        return 1
+
     class FakeStream:
         def __init__(self, line: str = "") -> None:
             self.line = line
