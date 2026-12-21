@@ -425,6 +425,39 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return 1
+            # The four composer toolbar buttons must never overlap: at the
+            # default 1180px window the desktop-control toggle used to run
+            # 26px into the permission button.
+            toolbar_nodes = [
+                next(
+                    node
+                    for node in nodes
+                    if node.get("id") == node_id
+                )
+                for node_id in (
+                    "jing.desktop_control",
+                    "jing.permission",
+                    "jing.model",
+                    "jing.send",
+                )
+            ]
+            for index, left in enumerate(toolbar_nodes):
+                for right in toolbar_nodes[index + 1:]:
+                    lb = left["bounds"]
+                    rb = right["bounds"]
+                    if (
+                        lb[0] < rb[0] + rb[2]
+                        and rb[0] < lb[0] + lb[2]
+                        and lb[1] < rb[1] + rb[3]
+                        and rb[1] < lb[1] + lb[3]
+                    ):
+                        print(
+                            "composer toolbar buttons collide: "
+                            f"{left.get('id')}={lb} vs "
+                            f"{right.get('id')}={rb}",
+                            file=sys.stderr,
+                        )
+                        return 1
             session_items = [
                 node
                 for node in nodes

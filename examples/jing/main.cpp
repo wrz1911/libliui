@@ -185,9 +185,16 @@ Rect right_rect() {
     return Rect{window_width - width, 0.0f, width, window_height};
 }
 
-constexpr float composer_height = 164.0f;
+constexpr float composer_height_compact = 164.0f;
+constexpr float composer_height_wrapped = 204.0f;
 constexpr float composer_bottom_margin = 28.0f;
 constexpr float composer_toolbar_height = 34.0f;
+constexpr float composer_toolbar_gap = 8.0f;
+constexpr float composer_toolbar_padding = 12.0f;
+constexpr float desktop_control_button_min_width = 132.0f;
+constexpr float permission_settings_button_min_width = 118.0f;
+constexpr float model_settings_button_min_width = 184.0f;
+constexpr float send_button_min_width = 64.0f;
 constexpr float goal_strip_height = 52.0f;
 constexpr std::uint32_t key_mod_shift = 1u;
 constexpr std::uint32_t key_mod_ctrl = 2u;
@@ -368,14 +375,43 @@ ScrollDragGeometry vertical_scroll_drag_geometry(Rect viewport,
     return geometry;
 }
 
+float composer_panel_width() {
+    const Rect center = center_rect();
+    return std::max(
+        320.0f, std::min(center.width - 16.0f, 912.0f));
+}
+
+float composer_inner_width() {
+    return std::max(
+        0.0f,
+        composer_panel_width() - 2.0f * composer_toolbar_padding);
+}
+
+// The four toolbar buttons fit on one row as long as the panel keeps at
+// least their minimum widths; narrower windows move the desktop-control
+// toggle to a short row above the rest instead of letting the buttons
+// collide (the default 1180px window used to overlap by 26px).
+bool composer_toolbar_wraps() {
+    return composer_inner_width() <
+           desktop_control_button_min_width +
+               permission_settings_button_min_width +
+               model_settings_button_min_width +
+               send_button_min_width + 3.0f * composer_toolbar_gap;
+}
+
+float composer_height() {
+    return composer_toolbar_wraps() ? composer_height_wrapped
+                                    : composer_height_compact;
+}
+
 Rect input_panel_rect() {
     const Rect center = center_rect();
-    const float width = std::max(
-        320.0f, std::min(center.width - 16.0f, 912.0f));
+    const float width = composer_panel_width();
+    const float height = composer_height();
     return Rect{center.x + (center.width - width) * 0.5f,
-                center.y + center.height - composer_height -
+                center.y + center.height - height -
                     composer_bottom_margin,
-                width, composer_height};
+                width, height};
 }
 
 Rect conversation_rect() {
@@ -394,12 +430,84 @@ Rect input_field_rect() {
                 panel.width - 24.0f, 100.0f};
 }
 
-Rect send_button_rect() {
+struct ComposerToolbarRects {
+    Rect desktop_control;
+    Rect permission;
+    Rect model;
+    Rect send;
+};
+
+ComposerToolbarRects composer_toolbar_rects() {
     const Rect panel = input_panel_rect();
-    return Rect{panel.x + panel.width - 12.0f - 80.0f,
-                panel.y + composer_height - 12.0f -
-                    composer_toolbar_height,
-                80.0f, composer_toolbar_height};
+    const float inner_left = panel.x + composer_toolbar_padding;
+    const float inner_width =
+        std::max(0.0f,
+                 panel.width - 2.0f * composer_toolbar_padding);
+    const float inner_right = inner_left + inner_width;
+    const float bottom_y = panel.y + panel.height - 12.0f -
+                           composer_toolbar_height;
+    constexpr float gap = composer_toolbar_gap;
+    float send_width = 80.0f;
+    float model_width = 200.0f;
+    float permission_width = 130.0f;
+    float desktop_width = 200.0f;
+    const auto shrink = [](float &width, float minimum,
+                           float &deficit) {
+        if (deficit <= 0.0f) {
+            return;
+        }
+        const float cut =
+            std::min(deficit, std::max(0.0f, width - minimum));
+        width -= cut;
+        deficit -= cut;
+    };
+    ComposerToolbarRects rects{};
+    if (composer_toolbar_wraps()) {
+        float deficit = permission_width + model_width + send_width +
+                        2.0f * gap - inner_width;
+        shrink(model_width, model_settings_button_min_width, deficit);
+        shrink(permission_width, permission_settings_button_min_width,
+               deficit);
+        shrink(send_width, send_button_min_width, deficit);
+        const float top_y =
+            bottom_y - composer_toolbar_height - 6.0f;
+        rects.desktop_control =
+            Rect{inner_left, top_y,
+                 std::min(desktop_width, inner_width),
+                 composer_toolbar_height};
+        rects.permission =
+            Rect{inner_left, bottom_y, permission_width,
+                 composer_toolbar_height};
+        rects.send = Rect{inner_right - send_width, bottom_y, send_width,
+                          composer_toolbar_height};
+        rects.model = Rect{rects.send.x - gap - model_width, bottom_y,
+                           model_width, composer_toolbar_height};
+    } else {
+        float deficit = desktop_width + permission_width + model_width +
+                            send_width + 3.0f * gap - inner_width;
+        shrink(desktop_width, desktop_control_button_min_width, deficit);
+        shrink(permission_width, permission_settings_button_min_width,
+               deficit);
+        shrink(model_width, model_settings_button_min_width, deficit);
+        shrink(send_width, send_button_min_width, deficit);
+        rects.send = Rect{inner_right - send_width, bottom_y, send_width,
+                          composer_toolbar_height};
+        rects.model = Rect{rects.send.x - gap - model_width, bottom_y,
+                           model_width, composer_toolbar_height};
+        rects.permission =
+            Rect{rects.model.x - gap - permission_width, bottom_y,
+                 permission_width, composer_toolbar_height};
+        rects.desktop_control =
+            Rect{inner_left, bottom_y,
+                 std::max(0.0f,
+                          rects.permission.x - gap - inner_left),
+                 composer_toolbar_height};
+    }
+    return rects;
+}
+
+Rect send_button_rect() {
+    return composer_toolbar_rects().send;
 }
 
 constexpr std::array<std::string_view, 2> kDeepSeekModels{
@@ -418,29 +526,15 @@ constexpr std::array<std::string_view, 5> kSettingsTabLabels{
     "账号", "工作区", "主机", "备份", "恢复"};
 
 Rect desktop_control_button_rect() {
-    const Rect panel = input_panel_rect();
-    return Rect{panel.x + 12.0f,
-                panel.y + composer_height - 12.0f -
-                    composer_toolbar_height,
-                200.0f, composer_toolbar_height};
+    return composer_toolbar_rects().desktop_control;
 }
 
 Rect model_settings_button_rect() {
-    const Rect panel = input_panel_rect();
-    const Rect send = send_button_rect();
-    return Rect{send.x - 8.0f - 200.0f,
-                panel.y + composer_height - 12.0f -
-                    composer_toolbar_height,
-                200.0f, composer_toolbar_height};
+    return composer_toolbar_rects().model;
 }
 
 Rect permission_settings_button_rect() {
-    const Rect model = model_settings_button_rect();
-    const Rect panel = input_panel_rect();
-    return Rect{model.x - 8.0f - 130.0f,
-                panel.y + composer_height - 12.0f -
-                    composer_toolbar_height,
-                130.0f, composer_toolbar_height};
+    return composer_toolbar_rects().permission;
 }
 
 Rect model_menu_rect() {

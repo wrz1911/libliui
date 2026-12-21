@@ -5622,3 +5622,18 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   目标条目；图片缩略图解码缺 blob 时同样异步拉取，成功后失效解码/纹理缓存
   重绘；请求去重（inflight 集合）；失败在状态栏提示；
 - 全部 `jing.*` 测试通过。
+
+## 286. 底部工具栏按钮碰撞修复（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\.(agency|jobs|desktop_control)$" --output-on-failure
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `composer_toolbar_rects()` 统一计算四个工具按钮：发送/模型/权限从右向左
+  固定间距 8px 排布，桌面控制按钮取剩余宽度（200 起步，最小 132，随后
+  依次压缩权限/模型/发送）；默认 1180px 窗口下桌面控制 240..406、权限
+  414..544、模型 552..752、发送 760..840，无重叠；
+- 内宽不足（< 522px）时工具栏折两行，输入卡高度 164→204；
+- `jing.agency` 新增断言：四个按钮候选矩形两两不相交。
