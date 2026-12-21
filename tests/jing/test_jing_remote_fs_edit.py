@@ -33,7 +33,11 @@ class ModelHandler(BaseHTTPRequestHandler):
         except Exception:
             request = {}
         messages = request.get("messages", [])
-        last = messages[-1] if messages else {}
+        last = {}
+        for item in reversed(messages):
+            if item.get("role") != "system":
+                last = item
+                break
         last_user = ""
         for item in reversed(messages):
             if item.get("role") == "user":

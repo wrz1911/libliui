@@ -6831,6 +6831,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
         nlohmann::json messages = nlohmann::json::array();
         messages.push_back({{"role", "system"},
                             {"content", settings_.system_prompt}});
+        nlohmann::json trailing_messages = nlohmann::json::array();
         if (settings_.goal_tool) {
             try {
                 const nlohmann::json state = nlohmann::json::parse(
@@ -6863,7 +6864,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
                             "\n完成时调用 update_goal(action=\"complete\")；"
                             "无法推进时调用 update_goal(action=\"blocked\", "
                             "blocked_reason=\"...\")。";
-                        messages.push_back(
+                        trailing_messages.push_back(
                             {{"role", "system"},
                              {"content", std::move(content)}});
                     }
@@ -6875,6 +6876,9 @@ bool Agent::run_turn_impl(std::string_view wish) {
             // One compact live-state message: current local time (for
             // timers/time-window queries), context usage (so the model can
             // see how close compaction is), and the session todo list.
+            // It is appended after the history, not before it: the state
+            // changes every step and would otherwise invalidate the model's
+            // prefix cache for the entire history.
             std::string state;
             const std::time_t now_time =
                 std::chrono::system_clock::to_time_t(
@@ -6950,12 +6954,14 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 }
             }
             if (!state.empty()) {
-                messages.push_back(
+                trailing_messages.push_back(
                     {{"role", "system"}, {"content", std::move(state)}});
             }
         }
         const std::size_t fixed_bytes =
-            safe_dump(messages).size() + safe_dump(tools).size() + 1024;
+            safe_dump(messages).size() +
+            safe_dump(trailing_messages).size() +
+            safe_dump(tools).size() + 1024;
         std::size_t history_budget = settings_.context_byte_budget;
         if (history_budget == 0) {
             if (settings_.context_window_tokens > 0) {
@@ -6978,8 +6984,10 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 last_prompt_tokens_ = 0;
             }
         }
-        // System-prefix messages (system prompt + goal state) stay fixed
-        // across context rebuilds; only the history window changes.
+        // Only the static system prompt is part of the stable request
+        // prefix. Goal and live-state messages are appended after the
+        // history so their per-step changes do not invalidate the model's
+        // prefix cache.
         const nlohmann::json base_messages = messages;
         std::size_t effective_budget = history_budget;
         const auto rebuild_messages = [&](bool allow_compact) {
@@ -7003,6 +7011,9 @@ bool Agent::run_turn_impl(std::string_view wish) {
                       "session_read 和 artifact_read 按需检索。"}});
             }
             for (const auto &message : context) {
+                rebuilt.push_back(message);
+            }
+            for (const auto &message : trailing_messages) {
                 rebuilt.push_back(message);
             }
             return rebuilt;

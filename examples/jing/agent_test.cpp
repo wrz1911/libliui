@@ -31,14 +31,26 @@ void check(bool condition, const char *message) {
 
 std::string tool_content(const nlohmann::json &request) {
     const auto &messages = request.at("messages");
-    if (!messages.is_array() || messages.empty()) {
+    if (!messages.is_array()) {
         return {};
     }
-    const auto &last = messages.back();
-    if (!last.is_object() || last.value("role", "") != "tool") {
-        return {};
+    // Runtime state (time, context usage, todos, goal) is appended after
+    // the history to keep the model prefix cache stable. Skip those
+    // trailing system messages to find the actual last history message.
+    for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
+        if (!it->is_object()) {
+            return {};
+        }
+        const std::string role = it->value("role", "");
+        if (role == "system") {
+            continue;
+        }
+        if (role != "tool") {
+            return {};
+        }
+        return it->value("content", "");
     }
-    return last.value("content", "");
+    return {};
 }
 
 nlohmann::json assistant_text_response(std::string text) {
@@ -411,10 +423,14 @@ int main() {
                           std::string(100, 'h')) == std::string::npos,
                       "bounded context drops old history messages");
             }
-            check(!messages.empty() &&
-                      messages.back().value("role", "") == "user" &&
-                      messages.back().value("content", "") ==
-                          "最新愿望",
+            bool newest_wish = false;
+            for (const auto &message : messages) {
+                if (message.value("role", "") == "user" &&
+                    message.value("content", "") == "最新愿望") {
+                    newest_wish = true;
+                }
+            }
+            check(newest_wish,
                   "bounded context keeps the newest user wish");
             return assistant_text_response("上下文已裁剪。");
         };
@@ -3726,8 +3742,10 @@ int main() {
 
 
     {
-        // Live state system message: current time, context usage and the
-        // session todo list are visible to the model every step.
+        // Goal state and live state messages: current time, context usage,
+        // the session todo list and the active goal are visible to the
+        // model every step, but stay after the history so their per-step
+        // changes do not invalidate the model's prefix cache.
         jing::AgentSettings state_settings = settings;
         state_settings.context_window_tokens = 1000;
         state_settings.todo_tool =
@@ -3738,20 +3756,44 @@ int main() {
             }
             return R"({"ok":false,"error":"unexpected"})";
         };
+        state_settings.goal_tool =
+            [](std::string_view name, std::string_view)
+                -> std::string {
+            if (name == "get_goal") {
+                return R"({"ok":true,"goal":{"objective":"保持缓存前缀稳定","status":"active","round":2,"max_rounds":5,"revision":1}})";
+            }
+            return R"({"ok":true})";
+        };
         bool state_seen = false;
+        bool state_after_history = false;
+        bool live_state_last = false;
         auto state_model = [&](const nlohmann::json &request)
             -> std::expected<nlohmann::json, std::string> {
             bool saw_time = false;
             bool saw_usage = false;
             bool saw_todo = false;
-            for (const auto &message : request.at("messages")) {
-                if (message.value("role", "") != "system") {
-                    continue;
-                }
+            bool saw_goal = false;
+            bool has_history = false;
+            std::size_t last_history = 0;
+            std::size_t first_state = request.at("messages").size();
+            for (std::size_t index = 0;
+                 index < request.at("messages").size(); ++index) {
+                const auto &message = request.at("messages")[index];
                 const std::string content =
                     message.value("content", "");
+                if (message.value("role", "") != "system") {
+                    has_history = true;
+                    last_history = index;
+                    continue;
+                }
+                if (content.find("当前会话目标（工具状态）：") !=
+                    std::string::npos) {
+                    saw_goal = true;
+                    first_state = std::min(first_state, index);
+                }
                 if (content.find("当前时间：") != std::string::npos) {
                     saw_time = true;
+                    first_state = std::min(first_state, index);
                 }
                 if (content.find("上下文用量：") != std::string::npos) {
                     saw_usage = true;
@@ -3763,7 +3805,16 @@ int main() {
                     saw_todo = true;
                 }
             }
-            state_seen = saw_time && saw_usage && saw_todo;
+            state_seen = saw_time && saw_usage && saw_todo && saw_goal;
+            state_after_history =
+                has_history && first_state > last_history;
+            const auto &last = request.at("messages").back();
+            const std::string last_content = last.value("content", "");
+            live_state_last = last.value("role", "") == "system" &&
+                              last_content.find("当前时间：") !=
+                                  std::string::npos &&
+                              last_content.find("上下文用量：") !=
+                                  std::string::npos;
             return assistant_text_response("状态可见。");
         };
         jing::Agent state_agent(
@@ -3774,7 +3825,11 @@ int main() {
         check(state_agent.run_turn("检查上下文状态"),
               "state context turn completes");
         check(state_seen,
-              "request carries time, context usage and todo state");
+              "request carries time, context usage, todo and goal state");
+        check(state_after_history,
+              "goal and live state messages follow the history");
+        check(live_state_last,
+              "live state is the last message in the request");
     }
 
     {

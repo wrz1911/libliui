@@ -1100,7 +1100,8 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
 - 目标保存在 `session_settings.goal` JSON 中，字段包括 objective、status
   （active/paused/completed/blocked）、round、max_rounds、revision 和
   blocked_reason；
-- 每个模型请求都会附带当前目标上下文；`active` 目标在回合结束后自动进入
+- 每个模型请求都会在历史消息之后附带当前目标上下文（与动态状态一起；
+  不进入请求前缀）；`active` 目标在回合结束后自动进入
   下一轮，直到完成、阻塞、暂停或达到轮次上限；轮次耗尽时目标转为
   `blocked`，可在界面恢复或让模型调整上限；
 - 中间栏目标条带提供暂停/继续/清除；用户停止当前回合会把 active 目标
@@ -1267,7 +1268,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `note:<id>`），支持在各自时间窗内按子串匹配；
 - `session_todos` 表保存每个会话的有序待办清单（`todo_write` 覆盖提交
   content + status: pending/in_progress/completed，最多 100 项；`todo_read`
-  读回）；删除会话时一并清理；每一步的动态状态消息展示当前清单；
+  读回）；删除会话时一并清理；每一步的动态状态消息（位于历史之后）展示
+  当前清单；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、
@@ -1313,11 +1315,14 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   字节）；摘要头写明“已压缩较早的 N 条消息；完整事件记录可用
   session_search/session_read 检索”；超限时保留最近消息和完整工具调用对，
   并附加“较早消息已省略”的系统提示；完整历史仍在 SQLite/artifact 中；
-- 每一步模型请求在 system prompt 之后追加一条动态状态 system 消息：当前
-  本地时间（含时区与星期，如 `2026-12-20 19:27:22 CST (UTC+0800) 周日`）、
-  上下文用量（仅当上次 usage 有效：prompt_tokens / 窗口 / 百分比，并提示
-  80% 会自动压缩）、以及当前会话待办清单（非空时列出 `[ ]`/`[~]`/`[x]`
-  条目）；模型因此知道现在几点、离压缩线多远、任务清单进行到哪一步；
+- 每一步模型请求在历史消息之后追加一条动态状态 system 消息（不进入
+  `history_`）：当前本地时间（含时区与星期，如
+  `2026-12-20 19:27:22 CST (UTC+0800) 周日`）、上下文用量（仅当上次 usage
+  有效：prompt_tokens / 窗口 / 百分比，并提示 80% 会自动压缩）、以及当前
+  会话待办清单（非空时列出 `[ ]`/`[~]`/`[x]` 条目）；活跃目标的状态消息
+  同样位于历史之后。模型因此仍知道现在几点、离压缩线多远、任务清单进行到
+  哪一步，而 system prompt、工具 schema 与历史保持稳定前缀，多步工具调用时
+  可命中 DeepSeek 的上下文前缀缓存（动态尾部不会把整段历史踢出缓存）；
 - 上下文压缩摘要请求使用当前回合的活跃模型（`active_model`，即 fallback
   接管后的那个），而不是固定用 `settings_.model`；
 - 内置工具 schema 常驻：不再按关键词裁剪（旧策略会让模型在用户没说出

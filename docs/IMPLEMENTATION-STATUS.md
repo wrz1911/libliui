@@ -555,9 +555,10 @@
     `shell_poll` 改为等待到作业结束或 wait_ms 到期（不再首个输出字节即
     返回），停止请求可打断等待；shell 输出截断改为头 2/3 + 尾 1/3
     （`[中间 N 字节已省略]`）；
-  - 动态上下文：每一步追加一条 system 状态消息（当前本地时间+时区、
-    上次 prompt_tokens/窗口/百分比用量、当前会话待办清单）；压缩摘要头
-    注明“已压缩较早的 N 条消息；可用 session_search/session_read 检索”；
+  - 动态上下文：每一步在历史之后追加一条 system 状态消息（当前本地时间+
+    时区、上次 prompt_tokens/窗口/百分比用量、当前会话待办清单；目标状态
+    同样位于历史之后，不进入请求前缀/历史；B-734）；压缩摘要头注明
+    “已压缩较早的 N 条消息；可用 session_search/session_read 检索”；
   - 新工具：`fs_edit`（UTF-8 精确字符串替换，唯一匹配/replace_all，
     FileProvider 读写，工作区内免审批）、`memory_note`（
     `memory_notes` 表，add/list/delete，进 `memory_search.notes`）、
@@ -567,7 +568,8 @@
     `ask_user_question`：服务端 `question_request`、客户端 `question`
     （`skipped`/`selected`），远程客户端窗口用现有询问模态框；
   - 测试：`jing.agent` 覆盖新工具/动态状态/头尾截断/只读白名单/job_poll
-    等待上限；`jing.memory`、`jing.sessions` 覆盖 notes/todos；`jing.rpc`
+    等待上限；B-734 后断言目标/动态状态位于历史之后、live state 为最后
+    一条；`jing.memory`、`jing.sessions` 覆盖 notes/todos；`jing.rpc`
     验证 question_request 选择与跳过；`jing.remote_session` 验证远程会话
     询问往返；
 - 第二轮“以模型为使用者”修正（2026-12-20 晚）：

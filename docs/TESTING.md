@@ -6143,3 +6143,23 @@ ctest --test-dir build -R '^ui\.theme_cpp$' --output-on-failure
 - `ThemeSet::standard()` 提供 contrast/dark/light；names 按字典序；
 - `set` / `remove` / `find` / `clone` 覆盖命名主题读写与缺失错误；
 - empty name 被拒绝；无全局注册表；应用 `--theme contrast` 采用。
+
+
+## 320. 模型请求前缀缓存：动态状态尾置（B-734，2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing libliui_unixd libliui_jing_agent_test -j 4
+ctest --test-dir build -R '^(jing\.agent|jing\.agency|jing\.rpc|jing\.rpc_pending_replay|jing\.remote_fs_edit|jing\.remote_session)$' --output-on-failure
+ctest --test-dir build -R '^jing\.' --output-on-failure -j 4
+ninja -C build-jing-release libliui_jing
+```
+
+- 目标状态与动态 live-state（当前时间/上下文用量/待办）system 消息从历史
+  之前移到历史之后，live state 保持最后一条；两者不进入 `history_` 和请求
+  前缀，避免每步变化让 DeepSeek 前缀缓存中的整段历史失效；
+- `jing.agent` 断言目标/动态状态消息位于历史之后且 live state 为最后一条；
+  C++ 测试 helper 与 RPC/远程假模型忽略尾部 system 状态，按最后一条非
+  system 历史消息判断用户消息或工具结果；
+- 2026-12-21 本机 6 个相关测试全部通过，完整 `jing.*` 50/50 通过；Debug
+  构建与 Release `libliui_jing` 重建成功。运行中景的真实 API 缓存命中率
+  复测需重启后观测。

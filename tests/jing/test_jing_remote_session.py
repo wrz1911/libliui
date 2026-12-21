@@ -61,11 +61,16 @@ class ModelHandler(BaseHTTPRequestHandler):
         with self.lock:
             type(self).count += 1
         if "远程询问测试" in last_user:
-            if messages and messages[-1].get("role") == "tool":
+            last = {}
+            for item in reversed(messages):
+                if item.get("role") != "system":
+                    last = item
+                    break
+            if last.get("role") == "tool":
                 message = {
                     "role": "assistant",
                     "content": "远端询问完成："
-                    + str(messages[-1].get("content", "")),
+                    + str(last.get("content", "")),
                 }
             else:
                 message = {

@@ -1837,6 +1837,11 @@
     按指数退避重试 `model_retry_limit`（默认 2）次、起始
     `model_retry_backoff_ms`（默认 800ms），每次发出 `model_retry` 事件；
     HTTP 400/401/403 等不重试；`jing.agent` 测试覆盖。
+  - 模型请求前缀缓存（B-734）：目标状态与动态 live-state（当前时间/
+    上下文用量/待办）system 消息在历史消息之后追加，不进入 `history_` 或
+    请求前缀；它们每步变化，放在历史前会让整段历史无法命中 DeepSeek
+    前缀缓存。`jing.agent` 断言目标/动态状态位于历史之后且 live state 为
+    最后一条；RPC/远程假模型按“最后一条非 system 历史消息”判断工具结果。
   - 景的 shell 作业（P0 改进）：`AgentSettings.shell_timeout_ms` 默认 0 =
     无总超时；`shell`/`shell_tty` 的 `timeout_ms` 参数可按次设上限（0 或
     省略 = 不限时），Agent 层把 0 映射为 `UINT32_MAX` 传给

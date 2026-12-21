@@ -34,9 +34,17 @@ class ModelHandler(BaseHTTPRequestHandler):
         with self.lock:
             type(self).requests.append(request)
             count = len(type(self).requests)
+        def last_history_message(messages: list[dict]) -> dict:
+            # Runtime state (time/usage/todos/goal) is sent as trailing
+            # system messages after the history; ignore only those.
+            for item in reversed(messages):
+                if item.get("role") != "system":
+                    return item
+            return {}
+
         if "big-output-test" in last_user:
             messages = request.get("messages", [])
-            last = messages[-1] if messages else {}
+            last = last_history_message(messages)
             if last.get("role") == "tool":
                 tool_text = str(last.get("content", ""))
                 if '"artifact_id"' in tool_text and '"preview_head"' in tool_text:
@@ -62,9 +70,10 @@ class ModelHandler(BaseHTTPRequestHandler):
                 }
         elif "question-test" in last_user or "question-skip-test" in last_user:
             messages = request.get("messages", [])
+            last = last_history_message(messages)
             tool_text = (
-                str(messages[-1].get("content", ""))
-                if messages and messages[-1].get("role") == "tool"
+                str(last.get("content", ""))
+                if last.get("role") == "tool"
                 else ""
             )
             if not tool_text:
@@ -123,7 +132,7 @@ class ModelHandler(BaseHTTPRequestHandler):
             message = {"role": "assistant", "content": "RPC recovered"}
         elif "full-access-test" in last_user:
             messages = request.get("messages", [])
-            last = messages[-1] if messages else {}
+            last = last_history_message(messages)
             if last.get("role") == "tool":
                 message = {"role": "assistant", "content": "完全权限通过"}
             else:

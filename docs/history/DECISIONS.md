@@ -781,6 +781,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-718 | rich runs 边界：省略号生成 `text_display_spans`；shrink_text 逐 span 缩放样式并保留 role；移除 `rich_runs_ellipsis_or_shrink_fallback` limitation | B-717 的剩余边界是省略号和自动缩小会丢样式；把显示结果也保存为 span 根数据，并让 shrink 在 run 组上迭代，保持纯值文本布局；不新增 ABI/World/LAP |
 | B-719 | Style ColorMix：`text_mix` / `fill_mix` / `border_mix` 在 from/to 主题色间线性 sRGB 插值；amount ∈ [0,1]；越界产生 `color_mix_invalid`；mix 优先于对应 token | yinpanqimen 的导航文字靠两层文本 + opacity 近似颜色过渡，且 Style 表达不了颜色插值；增加显式颜色混合值，宿主仍按帧写入 amount，不引入自动动画引擎或全局状态 |
 | B-720 | Theme 全 token 覆盖：内部 Theme 增加派生颜色 override；`with_color` 支持全部 22 色；新增 `with_metric` 覆盖 10 个度量 token；颜色 [0,1] 有限，度量有限非负 | B-716 只允许基础色，派生 token 仍不可写且 metric 无入口；让自定义主题覆盖完整 token 集合，同时保持不可变值句柄和内置 Light/Dark 不变；不引入主题文件格式 |
+| B-734 | 模型请求前缀缓存：目标状态与动态 live-state（当前时间/上下文用量/待办）system 消息从历史之前移到历史之后，live state 保持最后一条；不进入 history_/请求前缀 | 多步工具循环中动态消息每步变化，放在历史前会让整段历史无法命中 DeepSeek 前缀缓存；运行库实测缓存命中仅 1–2%，每次请求只命中约 11K 固定头部；测试更新 C++ 与 RPC/远程假模型 helper 忽略尾部 system 状态 |
 | B-733 | 多套命名主题：ThemeSet 保存命名 Theme，set/find/clone/names/standard；standard 提供 contrast/dark/light；应用 --theme contrast | 单个 Theme 句柄不能携带多套命名主题；用调用方拥有的 C++ 值集合和 standard 构造解决，不引入全局注册表或主题文件新语法 |
 | B-732 | UI chip 自动测量：`ui="chip"` 用临时 `ui::Canvas` 调 `ui::measure_chip`，未定轴吸收测量值；应用存盘按钮改 UI chip | 只有 button 自动测量，常见 chip 仍需显式尺寸；沿用 B-729 的文本上下文画布桥接，不改纯值与 headless |
 | B-731 | 动画默认推进：AnimatedValue 保存 response/bounce，提供 advance(dt)；Scene::advance(dt) 统一推进通道 | X-14 需要更简单的 Scene 侧推进；值通道仍是纯值，推进动作留给宿主，不引入时钟、线程或全局状态 |
