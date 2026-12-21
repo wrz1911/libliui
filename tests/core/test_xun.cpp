@@ -1032,6 +1032,21 @@ int main() {
                "ui node keeps its control name and box")) {
         return 1;
     }
+    Node hug_ui = ui_node;
+    hug_ui.id = "ui-hug-button";
+    hug_ui.layout.width = SizeSpec::hug();
+    hug_ui.layout.height = SizeSpec::fixed(Length::px(28.0f));
+    ui_scene.root.children = {hug_ui};
+    const auto hug_ui_plan =
+        engine->solve(*theme, ui_scene, Viewport{200.0f, 200.0f});
+    if (!check(hug_ui_plan.has_value() &&
+                   hug_ui_plan->diagnostics.empty() &&
+                   hug_ui_plan->root.children.size() == 1 &&
+                   hug_ui_plan->root.children[0].box.width > 0.0f &&
+                   near(hug_ui_plan->root.children[0].box.height, 28.0f),
+               "ui button measures hug width from ui::measure_button")) {
+        return 1;
+    }
     Node unnamed_ui = ui_node;
     unnamed_ui.id = "ui-unnamed";
     unnamed_ui.ui.clear();

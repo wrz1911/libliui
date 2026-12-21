@@ -6076,3 +6076,18 @@ ctest --test-dir build -R '^core\.xun(_json|_draw)?$' --output-on-failure
 - catalog：kinds 9、diagnostics 33（ui_missing_name/ui_has_children/
   ui_needs_size）、features 59（ui_node）；
 - yinpanqimen 历史 chip 改用 `Kind::ui` + UI button；selftest/lap_smoke 通过。
+
+
+## 315. UI button 自动测量（B-729，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
+```
+
+- 公开 `libliui_core_text_context_canvas` / 文本上下文画布；核心 ABI 符号/头快照
+  与 API 索引同步；
+- `Kind::ui` 的 `ui="button"` 在宽或高未定时通过临时 `ui::Canvas` 调用
+  `ui::measure_button`，吸收 hug 轴尺寸；未知/其他控件仍报 `ui_needs_size`；
+- `core.xun` 覆盖 Hug 宽 + Fixed 高按钮自动测量；应用历史按钮宽度改 Hug，
+  selftest/lap_smoke/截图通过。

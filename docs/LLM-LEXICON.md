@@ -117,7 +117,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 查布局、文本行盒和诊断 | `xun::Plan`、`SolvedNode`、`TextBlock::lines`、`find_node` | 稳定 id；行盒/基线来自同一份布局 |
 | 把求解结果画出来 | `xun::draw_plan(canvas, plan)` | 只调用公开 Canvas 原语，不另建渲染路径 |
 | 嵌入现有控件 | `Kind::custom` + `Node::leaf` + `LeafRegistry` / `draw_plan(..., leaf_draw)` | 显式尺寸；回调可用 `Canvas::from_native` + `ui::Canvas` 调用 ui 控件绘制；未登记/缺回调返回 UNSUPPORTED |
-| UI 控件节点 | `Kind::ui` + `Node::ui` + `UiRegistry` | 显式尺寸；节点拥有 id/box/命中/World；回调收到 theme-aware `ui::Canvas`；未登记返回 UNSUPPORTED |
+| UI 控件节点 | `Kind::ui` + `Node::ui` + `UiRegistry` | 节点拥有 id/box/命中/World；`button` 可自动测量 hug 轴，其他控件需显式尺寸；回调收到 theme-aware `ui::Canvas` |
 | leaf 绘制错误 | `DrawReport` + `draw_plan(..., &report)` | leaf 失败只跳过该节点；报告节点 id、结果码和消息；无报告时仍返回首个错误 |
 | 不参与布局的浮层/背景 | `Node::layout_exempt` | 不占父级流、gap、溢出预算；父级定尺寸后按父内容盒测量，仍保留 child 顺序 |
 | 叠放子节点 | `Kind::overlay` + `align_x`/`align_y` | 子节点共享内容区；start/center/end 对齐 |

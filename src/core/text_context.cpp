@@ -73,6 +73,11 @@ libliui_core_text_context_destroy(libliui_core_text_context *context) {
     delete context;
 }
 
+extern "C" libliui_core_canvas *
+libliui_core_text_context_canvas(libliui_core_text_context *context) {
+    return context != nullptr ? &context->canvas : nullptr;
+}
+
 extern "C" libliui_result
 libliui_core_text_context_measure(libliui_core_text_context *context,
                                   const libliui_core_text_run *runs,

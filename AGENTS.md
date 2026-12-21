@@ -679,6 +679,9 @@
 - custom leaf 诊断（B-723）：`custom_leaf_needs_size` 在消息中指明明宽/高/两轴
   未定界，数值改用该轴的值；`core.xun` 覆盖固定宽 + Hug 高；复核
   `xun.hpp` 头注释，当前范围已包含 image/LayoutCache/rich runs/layout_exempt。
+- UI 按钮自动测量（B-729）：新增 `libliui_core_text_context_canvas`（帧内/文本上下文
+  所有，测量用）；`Kind::ui` 的 `ui="button"` 在宽/高未定时用临时 `ui::Canvas`
+  调 `ui::measure_button`；应用历史按钮宽度改 Hug；其他 UI 控件仍需显式尺寸。
 - UI 控件节点（B-728）：新增 `Kind::ui`、`Node::ui`、`UiRegistry` 与
   `DrawResources::ui`；回调收到 theme-aware `ui::Canvas`，节点有显式尺寸、
   id/box/命中/World 投影；register/ui_not found 返回 UNSUPPORTED；feature 增

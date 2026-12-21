@@ -23,6 +23,7 @@
 #include "libliui/core/canvas.hpp"
 #include "libliui/core/text_layout.h"
 #include "libliui/core/text.hpp"
+#include "libliui/ui/button.hpp"
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/error.hpp"
 #include "libliui/ui/theme.hpp"
@@ -2706,9 +2707,29 @@ inline Measure measure_custom_node(
     return measured;
 }
 
+inline ui::ButtonState ui_button_state(State state) noexcept {
+    switch (state) {
+        case State::hover:
+            return ui::ButtonState::hovered;
+        case State::pressed:
+            return ui::ButtonState::pressed;
+        case State::focused:
+            return ui::ButtonState::focused;
+        case State::disabled:
+            return ui::ButtonState::disabled;
+        case State::none:
+        case State::selected:
+        case State::loading:
+        case State::invalid:
+            return ui::ButtonState::none;
+    }
+    return ui::ButtonState::none;
+}
+
 inline Measure measure_ui_node(
     const Node &node, const Env &env, const ui::Theme &theme,
-    const Tokens &tokens, std::vector<Diagnostic> &diagnostics) {
+    const Tokens &tokens, libliui_core_text_context *text_context,
+    std::vector<Diagnostic> &diagnostics) {
     Measure measured;
     measured.style = resolve_style(node, theme, diagnostics, env.roles);
     const float pad_left = tokens.resolve(node.layout.padding.left);
@@ -2726,6 +2747,29 @@ inline Measure measure_ui_node(
         resolve_axis(node.layout.height, tokens, env.max_height,
                      env.fill_height, env.forced_height);
     apply_aspect(node, width, height, diagnostics);
+    if (node.ui == "button" && text_context != nullptr &&
+        (!width.exact || !height.exact)) {
+        if (libliui_core_canvas *raw =
+                libliui_core_text_context_canvas(text_context)) {
+            core::Canvas base = core::Canvas::from_native(raw);
+            const ui::Canvas view{base, theme};
+            const std::string label = node_text(node);
+            ui::ButtonDesc desc{
+                .label = label,
+                .kind = ui::ButtonKind::secondary,
+                .state = ui_button_state(node.state),
+                .height = height.exact ? height.size : 0.0f,
+            };
+            if (const auto size = ui::measure_button(view, desc)) {
+                if (!width.exact) {
+                    width = AxisResult{size->width, true};
+                }
+                if (!height.exact) {
+                    height = AxisResult{size->height, true};
+                }
+            }
+        }
+    }
     measured.width_exact = width.exact;
     measured.height_exact = height.exact;
     report_width_fill_limit(node, env, env.forced_width.has_value(),
@@ -3353,7 +3397,8 @@ inline Measure measure_node(const Node &node, const Env &env,
                                       diagnostics);
         }
         if (node.kind == Kind::ui) {
-            return measure_ui_node(node, env, theme, tokens, diagnostics);
+            return measure_ui_node(node, env, theme, tokens, text_context,
+                                   diagnostics);
         }
         return measure_container(node, env, theme, tokens, text_context,
                                  diagnostics);

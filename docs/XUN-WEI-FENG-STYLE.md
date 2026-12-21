@@ -796,6 +796,9 @@ xun.catalog
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
 - B-723 起 custom leaf 的尺寸诊断会指明明宽 / 高 / 两轴未定界，不再给出
   容易误读的同值数字；
+- B-729 起 `Kind::ui` 的 `ui="button"` 可用 `libliui_core_text_context_canvas` 构造
+  临时 `ui::Canvas` 调用 `ui::measure_button`：未定尺寸的轴自动测量；其他
+  UI 控件仍需显式尺寸；
 - B-728 起新增 `Kind::ui`：`Node::ui` 指向 `UiRegistry` 中注册的 ui 控件；
   节点拥有 id、显式尺寸、命中与 World 投影，绘制回调收到 theme-aware
   `ui::Canvas`；`DrawResources::ui` 携带注册表，注册表由调用方拥有；
