@@ -6107,3 +6107,15 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - catalog features 60（scene_animation_channel）；cache/merge 包含通道名；
 - yinpanqimen 的 board.fade 与 nav.select.* 由 Scene 通道驱动，selftest/lap
   smoke/截图为 0 diagnostics。
+
+## 317. 动画默认推进（B-731，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\\.xun$' --output-on-failure
+```
+
+- `ui::AnimatedValue` 增加 `response`/`bounce` 字段与单参 `advance(dt)`；
+- `Scene::advance(dt)` 遍历 `Scene::animations` 全部通道；
+- `core.xun` 覆盖 `Scene::advance` 推进与收敛；feature 增
+  scene_animation_advance（61）；宿主仍决定调用时机，不引入自动时钟。

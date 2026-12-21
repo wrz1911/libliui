@@ -799,6 +799,8 @@ xun.catalog
 - B-730 起 `Scene::animations` 保存命名 `ui::AnimatedValue` 通道；
   `Style::opacity_channel` 与 `ColorMix::amount_channel` 引用通道，solve 时读取；
   缺失报 `animation_channel_missing` 并回退到字面量。通道由宿主推进，不是自动时钟；
+- B-731 起 `ui::AnimatedValue` 自带 `response`/`bounce`，可 `advance(dt)`；
+  `Scene::advance(dt)` 统一推进全部通道；
 - B-729 起 `Kind::ui` 的 `ui="button"` 可用 `libliui_core_text_context_canvas` 构造
   临时 `ui::Canvas` 调用 `ui::measure_button`：未定尺寸的轴自动测量；其他
   UI 控件仍需显式尺寸；

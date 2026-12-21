@@ -296,6 +296,12 @@ struct Scene {
     Node root;
     std::vector<RoleRecipe> roles;
     std::unordered_map<std::string, ui::AnimatedValue> animations;
+
+    void advance(double dt) {
+        for (auto &entry : animations) {
+            entry.second.advance(dt);
+        }
+    }
 };
 
 struct SetText {
@@ -1046,7 +1052,7 @@ inline constexpr std::array<DiagnosticInfo, 34> diagnostic_infos{{
      "animation_channel_missing", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 60> feature_infos{{
+inline constexpr std::array<std::string_view, 61> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -1107,6 +1113,7 @@ inline constexpr std::array<std::string_view, 60> feature_infos{{
     "theme_custom_color",
     "ui_node",
     "scene_animation_channel",
+    "scene_animation_advance",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{

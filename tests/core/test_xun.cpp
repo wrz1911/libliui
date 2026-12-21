@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 9 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 34 &&
-                   listed.features.size() == 60 &&
+                   listed.features.size() == 61 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -602,6 +602,19 @@ int main() {
                    has_code(*missing_channel_plan,
                             DiagnosticCode::animation_channel_missing),
                "missing scene animation channel is diagnosed")) {
+        return 1;
+    }
+    Scene auto_scene;
+    auto &auto_channel = auto_scene.animations["pulse"];
+    auto_channel.response = 0.2;
+    auto_channel.snap(0.0);
+    auto_channel.set_target(1.0);
+    auto_scene.advance(0.1);
+    const double after_one = auto_channel.value();
+    auto_scene.advance(2.0);
+    if (!check(after_one > 0.0 && after_one < 1.0 &&
+                   near(auto_channel.value(), 1.0),
+               "Scene::advance advances named channels automatically")) {
         return 1;
     }
     Scene aspect_scene;

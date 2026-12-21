@@ -113,11 +113,14 @@ struct Spring {
 };
 
 // Host-owned target/value channel. Set the target when state changes, then
-// call advance(dt, ...) once per frame; Scene generators and leaf callbacks
-// can read value() without carrying separate progress state.
+// call advance(dt) (using stored response/bounce) or advance(dt, response,
+// bounce) once per frame; Scene generators and leaf callbacks can read value()
+// without carrying separate progress state.
 struct AnimatedValue {
     Spring spring;
     double target = 0.0;
+    double response = 0.22;
+    double bounce = 0.0;
 
     inline void snap(double value) noexcept {
         target = value;
@@ -132,6 +135,10 @@ struct AnimatedValue {
     }
 
     inline void advance(double dt, double response, double bounce = 0.0) {
+        spring.advance(target, dt, response, bounce);
+    }
+
+    inline void advance(double dt) {
         spring.advance(target, dt, response, bounce);
     }
 
