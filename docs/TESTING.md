@@ -5488,3 +5488,18 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   文档缓存，状态栏“已展开完整输出”/“已收起完整输出”；
 - `EntryViewCache::document_signature` 增加 shell 展开位（128）；
 - 全部 `jing.*` 测试通过。
+
+## 279. 流式思考与正文视觉区分（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `add_entry_blocks` 对 live process 条目走独立分支：accent 小字
+  `✳ 正在思考 · <标签>` 标题 + 单块 QUOTE 样式（dim body、左竖条、缩进
+  12px），超过 64 KB/800 行用 `fold_process_display` 折并注明“；完整内容
+  会写入回合记录”；
+- live assistant 条目在标题后加 accent 小字 `正在回答…`；
+- 全部 `jing.*` 测试通过（`jing.stream`/`jing.scroll`/`jing.process_fold`/
+  `jing.render` 均不受影响）。

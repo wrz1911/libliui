@@ -3627,6 +3627,35 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         title_color = ThemeColor::accent;
     }
 
+    // Streaming thinking is drawn as its own quote-styled block with an
+    // accent header so it reads clearly apart from the streaming answer
+    // below it; the stored process entry folds to a summary line instead.
+    if (process_entry && live && !stream_continuation) {
+        std::string header = "✳ 正在思考";
+        constexpr std::string_view process_prefix = "思考过程 · ";
+        if (entry.title.starts_with(process_prefix)) {
+            header += " · ";
+            header += entry.title.substr(process_prefix.size());
+        }
+        DocumentRun head_run;
+        head_run.text = header;
+        head_run.role = TextRole::caption;
+        head_run.color = ThemeColor::accent;
+        builder.add_owned_runs(std::vector<DocumentRun>{std::move(head_run)},
+                               12.0f, 2.0f);
+        const std::string folded = fold_process_display(
+            entry.text, 64000, 800, 24000, 24000, 300, 300,
+            "；完整内容会写入回合记录");
+        DocumentRun body_run;
+        body_run.text = folded;
+        body_run.role = TextRole::body;
+        body_run.color = ThemeColor::text_dim;
+        builder.add_owned_runs(std::vector<DocumentRun>{std::move(body_run)},
+                               0.0f, 8.0f, 12.0f,
+                               LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE, 2.0f, 4.0f);
+        return;
+    }
+
     // Process entries (reasoning + the tool steps of one model step) fold
     // to a single summary line by default; clicking toggles the full trace.
     if (process_entry && !stream_continuation) {
@@ -3690,6 +3719,13 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         title_run.role = TextRole::label;
         title_run.color = title_color;
         runs.push_back(title_run);
+        if (live && entry.kind == Entry::Kind::assistant) {
+            DocumentRun streaming;
+            streaming.text = "  正在回答…";
+            streaming.role = TextRole::caption;
+            streaming.color = ThemeColor::accent;
+            runs.push_back(streaming);
+        }
         if (!entry.artifact_id.empty()) {
             DocumentRun attachment;
             attachment.text = " · 附件";
