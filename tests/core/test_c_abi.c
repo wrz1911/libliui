@@ -150,6 +150,9 @@ int main(void) {
     CHECK(libliui_core_window_set_shadow(NULL, 0, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_min_size(NULL, 0, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_size(NULL, 320, 240) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_resize(
+              NULL, LIBLIUI_CORE_WINDOW_RESIZE_EDGE_LEFT) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_minimize(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_toggle_maximize(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_fullscreen(NULL, false) == LIBLIUI_RESULT_INVALID_ARGUMENT);

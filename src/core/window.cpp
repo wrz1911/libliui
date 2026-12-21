@@ -1422,6 +1422,27 @@ extern "C" libliui_result libliui_core_window_move(libliui_core_window *window) 
 }
 
 extern "C" libliui_result
+libliui_core_window_resize(libliui_core_window *window, std::uint32_t edges) {
+    if (window == nullptr || edges == 0 ||
+        (edges & ~static_cast<std::uint32_t>(
+                      LIBLIUI_CORE_WINDOW_RESIZE_EDGE_TOP |
+                      LIBLIUI_CORE_WINDOW_RESIZE_EDGE_BOTTOM |
+                      LIBLIUI_CORE_WINDOW_RESIZE_EDGE_LEFT |
+                      LIBLIUI_CORE_WINDOW_RESIZE_EDGE_RIGHT)) != 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    window->native->resize(edges);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
 libliui_core_window_show_menu(libliui_core_window *window, int32_t x, int32_t y) {
     if (window == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;

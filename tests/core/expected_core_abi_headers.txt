@@ -812,6 +812,12 @@ header libliui/core/window.h
   enum libliui_core_decoration_mode underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_DECORATION_CLIENT_SIDE = 0
     LIBLIUI_CORE_DECORATION_SERVER_SIDE = 1
+  enum libliui_core_window_resize_edge underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_WINDOW_RESIZE_EDGE_NONE = 0
+    LIBLIUI_CORE_WINDOW_RESIZE_EDGE_TOP = 1
+    LIBLIUI_CORE_WINDOW_RESIZE_EDGE_BOTTOM = 2
+    LIBLIUI_CORE_WINDOW_RESIZE_EDGE_LEFT = 4
+    LIBLIUI_CORE_WINDOW_RESIZE_EDGE_RIGHT = 8
   enum libliui_core_window_state_flag underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_WINDOW_STATE_MAXIMIZED = 1
     LIBLIUI_CORE_WINDOW_STATE_FULLSCREEN = 2
@@ -896,6 +902,7 @@ header libliui/core/window.h
   typedef libliui_core_window_paste_fn = void (*)(libliui_core_window *, const libliui_core_paste_event *, void *)
   typedef libliui_core_window_pointer_constraint_fn = void (*)(libliui_core_window *, const libliui_core_pointer_constraint_event *, void *)
   typedef libliui_core_window_pointer_fn = void (*)(libliui_core_window *, const libliui_core_pointer_event *, void *)
+  typedef libliui_core_window_resize_edge = enum libliui_core_window_resize_edge
   typedef libliui_core_window_state = struct libliui_core_window_state
   typedef libliui_core_window_state_flag = enum libliui_core_window_state_flag
   typedef libliui_core_window_state_fn = void (*)(libliui_core_window *, const libliui_core_window_state *, void *)
@@ -919,6 +926,7 @@ header libliui/core/window.h
   function libliui_core_window_request_frame : libliui_result (libliui_core_window *)
   function libliui_core_window_request_paste_text : libliui_result (libliui_core_window *)
   function libliui_core_window_request_paste_text_primary : libliui_result (libliui_core_window *)
+  function libliui_core_window_resize : libliui_result (libliui_core_window *, uint32_t)
   function libliui_core_window_set_app_id : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_set_color_description : libliui_result (libliui_core_window *, const libliui_core_color_description *)
   function libliui_core_window_set_color_icc : libliui_result (libliui_core_window *, const void *, uint32_t)

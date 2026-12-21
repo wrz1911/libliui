@@ -398,6 +398,10 @@ public:
         return to_expected(libliui_core_window_move(handle_));
     }
 
+    [[nodiscard]] std::expected<void, Error> resize(std::uint32_t edges) const {
+        return to_expected(libliui_core_window_resize(handle_, edges));
+    }
+
     [[nodiscard]] std::expected<void, Error>
     show_menu(std::int32_t x, std::int32_t y) const {
         return to_expected(libliui_core_window_show_menu(handle_, x, y));

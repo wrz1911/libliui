@@ -412,7 +412,8 @@
 - Window：`create/destroy/request_frame/set_title/set_app_id/set_icon_name/set_icon_pixels/request_activation`；
   `get_state`、状态回调
   （configure/scale）、`set_min_size`、`set_size`、最小化、最大化、全屏；
-  `set_decoration_mode`、`set_shadow`、`move`、`show_menu`（内容坐标）、
+  `set_decoration_mode`、`set_shadow`、`move`、`resize`（交互式窗口缩放，edge 位掩码）、
+  `show_menu`（内容坐标）、
   `set_transparent`（帧清屏透明，默认不透明）；
   maximize/fullscreen 恢复与 tiled 状态有 KWin 行为测试；
   带帧回调和关闭回调；

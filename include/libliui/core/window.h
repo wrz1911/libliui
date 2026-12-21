@@ -387,6 +387,26 @@ LIBLIUI_API libliui_result libliui_core_window_toggle_maximize(libliui_core_wind
  */
 LIBLIUI_API libliui_result libliui_core_window_move(libliui_core_window *window);
 
+/* Resize-edge bit mask accepted by libliui_core_window_resize. */
+typedef enum libliui_core_window_resize_edge {
+    LIBLIUI_CORE_WINDOW_RESIZE_EDGE_NONE = 0,
+    LIBLIUI_CORE_WINDOW_RESIZE_EDGE_TOP = 1u << 0,
+    LIBLIUI_CORE_WINDOW_RESIZE_EDGE_BOTTOM = 1u << 1,
+    LIBLIUI_CORE_WINDOW_RESIZE_EDGE_LEFT = 1u << 2,
+    LIBLIUI_CORE_WINDOW_RESIZE_EDGE_RIGHT = 1u << 3
+} libliui_core_window_resize_edge;
+
+/*
+ * Starts an interactive resize (xdg_toplevel.resize) with the latest input
+ * serial. edges is a non-zero mask of LIBLIUI_CORE_WINDOW_RESIZE_EDGE_*
+ * values (edge bits may be combined for a corner). Call it from a pointer
+ * press handler so the compositor has a valid serial; the compositor then
+ * drives continuous configure events until the drag ends. Must run on the
+ * application's event-loop thread.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_resize(libliui_core_window *window, uint32_t edges);
+
 /*
  * Shows the compositor window menu at window content coordinates (x, y),
  * in logical pixels. Must run on the application's event-loop thread.
