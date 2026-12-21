@@ -1010,7 +1010,12 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   输出保持纯文本；
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板；
   显示层会清理 ANSI/回车/制表符，把 shell 退出码、pid、job、信号和超时等
-  折叠为摘要行，stdout/stderr 分区显示，工具结果中的 JSON 做缩进并按 token
+  折叠为摘要行，stdout/stderr 分区显示；输出超过 40 行或 4000 字节时默认按头
+  12 行/2200 字节 + `…… 已折叠 N 行 / M 字节；点击展开完整输出 ……` + 尾
+  12 行/2200 字节折叠，底部显示 `▸ 展开完整输出` 链接（点击后切换为
+  `▾ 收起完整输出` 并显示全文；`jing-toggle-shell:<id>`，状态栏提示）；流式的
+  `shell · stdout`/`shell · stderr` 条目同样按此折叠；超过 16 KiB 的整条结果
+  仍走 artifact 预览、由附件页脚展开完整记录；工具结果中的 JSON 做缩进并按 token
   着色（键 accent、字符串值 wood、数字 water、`true`/`false` fire、`null`
   暗色、标点与缩进 text_dim，全部等宽字体）；连续同标题
   的 stdout/stderr chunk 在显示层沿用首个标题与时间；原始事件文本与 SQLite

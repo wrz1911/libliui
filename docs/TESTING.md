@@ -5470,3 +5470,21 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   wood、数字 water、true/false fire、null text_dim、标点与空白 text_dim；
   缩进与换行结构保持 `dump(2)` 的逐行段落；
 - 全部 `jing.*` 测试通过。
+
+## 278. 长 shell 输出默认折叠头尾与点击展开（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `fold_process_display` 增加尾部说明参数（默认仍为“；完整内容保存在会话
+  记录中”）；`add_shell_display_blocks` 增加 `expanded` 参数，未展开时对
+  stdout/stderr 用 4000 字节/40 行阈值做头 12 行/2200 字节 + 尾 12 行/
+  2200 字节折叠，标记“；点击展开完整输出”；
+- `parse_shell_display` 与 `shell · stdout`/`shell · stderr` 流条目在超阈值
+  时追加 `▸ 展开完整输出` / `▾ 收起完整输出` 链接
+  （`jing-toggle-shell:<id>`）；点击切换 `expanded_shell_entries_` 并失效
+  文档缓存，状态栏“已展开完整输出”/“已收起完整输出”；
+- `EntryViewCache::document_signature` 增加 shell 展开位（128）；
+- 全部 `jing.*` 测试通过。

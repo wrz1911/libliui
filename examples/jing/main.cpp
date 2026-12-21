@@ -2168,6 +2168,7 @@ std::string entry_time_label(std::int64_t milliseconds) {
 struct EntryRenderContext {
     const std::set<std::uint64_t> *expanded_process = nullptr;
     const std::set<std::uint64_t> *expanded_artifact = nullptr;
+    const std::set<std::uint64_t> *expanded_shell = nullptr;
     const std::map<std::uint64_t, std::string> *artifact_texts = nullptr;
 };
 
@@ -2261,6 +2262,16 @@ struct EntryViewCache {
                render_context->expanded_artifact->contains(entry.id);
     }
 
+    [[nodiscard]] bool shell_expanded(const Entry &entry,
+                                      bool live) const {
+        if (live) {
+            return false;
+        }
+        return render_context != nullptr &&
+               render_context->expanded_shell != nullptr &&
+               render_context->expanded_shell->contains(entry.id);
+    }
+
     [[nodiscard]] std::uint64_t document_signature(
         std::size_t slot, const Entry &entry, bool continuation,
         bool tool_continuation) const {
@@ -2307,7 +2318,8 @@ struct EntryViewCache {
             (entry.artifact_id.empty() ? 0ull : 8ull) ^
             (process_expanded(entry, live) ? 16ull : 0ull) ^
             (artifact_expanded(entry) ? 32ull : 0ull) ^
-            (tool_continuation ? 64ull : 0ull);
+            (tool_continuation ? 64ull : 0ull) ^
+            (shell_expanded(entry, live) ? 128ull : 0ull);
         signature = mix_document_value(signature, flags);
         return signature;
     }
@@ -3073,8 +3085,24 @@ bool looks_like_unified_diff(std::string_view text);
 void add_diff_text(DocumentBuilder &builder, std::string_view text,
                    float indent, float after);
 
+std::string fold_process_display(
+    std::string_view text, std::size_t max_bytes, std::size_t max_lines,
+    std::size_t head_bytes, std::size_t tail_bytes,
+    std::size_t head_lines, std::size_t tail_lines,
+    std::string_view note);
+
+// Shell stdout/stderr larger than this is shown folded (head + tail) by
+// default; the footer link toggles the full text.
+constexpr std::size_t shell_display_max_bytes = 4000;
+constexpr std::size_t shell_display_max_lines = 40;
+constexpr std::size_t shell_display_head_bytes = 2200;
+constexpr std::size_t shell_display_tail_bytes = 2200;
+constexpr std::size_t shell_display_head_lines = 12;
+constexpr std::size_t shell_display_tail_lines = 12;
+
 void add_shell_display_blocks(DocumentBuilder &builder,
-                              const ShellDisplay &display) {
+                              const ShellDisplay &display,
+                              bool expanded = false) {
     std::string meta;
     const auto append_meta = [&](std::string value) {
         if (!meta.empty()) {
@@ -3145,23 +3173,35 @@ void add_shell_display_blocks(DocumentBuilder &builder,
         builder.add_owned(std::move(meta), TextRole::label, meta_color,
                           0.0f, 2.0f);
     }
+    const auto fold_output = [&](const std::string &text) {
+        if (expanded) {
+            return text;
+        }
+        return fold_process_display(
+            text, shell_display_max_bytes, shell_display_max_lines,
+            shell_display_head_bytes, shell_display_tail_bytes,
+            shell_display_head_lines, shell_display_tail_lines,
+            "；点击展开完整输出");
+    };
     if (!display.stdout_text.empty()) {
+        const std::string stdout_text = fold_output(display.stdout_text);
         builder.add("stdout", TextRole::caption, ThemeColor::text_dim,
                     2.0f, 0.0f, 8.0f);
-        if (looks_like_unified_diff(display.stdout_text)) {
-            add_diff_text(builder, display.stdout_text, 8.0f, 6.0f);
+        if (looks_like_unified_diff(stdout_text)) {
+            add_diff_text(builder, stdout_text, 8.0f, 6.0f);
         } else {
-            add_display_text(builder, display.stdout_text, TextRole::body,
+            add_display_text(builder, stdout_text, TextRole::body,
                              ThemeColor::text, 8.0f, false, 6.0f);
         }
     }
     if (!display.stderr_text.empty()) {
+        const std::string stderr_text = fold_output(display.stderr_text);
         builder.add("stderr", TextRole::caption, ThemeColor::danger,
                     2.0f, 0.0f, 8.0f);
-        if (looks_like_unified_diff(display.stderr_text)) {
-            add_diff_text(builder, display.stderr_text, 8.0f, 6.0f);
+        if (looks_like_unified_diff(stderr_text)) {
+            add_diff_text(builder, stderr_text, 8.0f, 6.0f);
         } else {
-            add_display_text(builder, display.stderr_text, TextRole::body,
+            add_display_text(builder, stderr_text, TextRole::body,
                              ThemeColor::text, 8.0f, false, 6.0f);
         }
     }
@@ -3392,7 +3432,8 @@ std::string fold_process_display(
     std::size_t head_bytes = process_display_head_bytes,
     std::size_t tail_bytes = process_display_tail_bytes,
     std::size_t head_lines = process_display_head_lines,
-    std::size_t tail_lines = process_display_tail_lines) {
+    std::size_t tail_lines = process_display_tail_lines,
+    std::string_view note = "；完整内容保存在会话记录中") {
     std::size_t line_count = 1;
     for (const char character : text) {
         if (character == '\n') {
@@ -3469,8 +3510,8 @@ std::string fold_process_display(
         folded.push_back('\n');
     }
     folded += "…… 已折叠 " + std::to_string(omitted_lines) + " 行 / " +
-              std::to_string(omitted_bytes) +
-              " 字节；完整内容保存在会话记录中 ……\n";
+              std::to_string(omitted_bytes) + " 字节" +
+              std::string(note) + " ……\n";
     folded.append(text.substr(tail_start));
     return folded;
 }
@@ -3690,6 +3731,24 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
 
     // User and assistant messages carry a small "复制本条" link footer; the
     // click handler resolves "jing-copy-entry:<id>" to the entry text.
+    // Footer link for shell output that is folded by default; the link
+    // "jing-toggle-shell:<id>" toggles expanded_shell_entries_.
+    const auto append_shell_toggle = [&](bool expanded) {
+        if (live || entry.id == 0) {
+            return;
+        }
+        const std::string link =
+            "jing-toggle-shell:" + std::to_string(entry.id);
+        DocumentRun run;
+        run.text = expanded ? "▾ 收起完整输出" : "▸ 展开完整输出";
+        run.role = TextRole::label;
+        run.color = ThemeColor::accent;
+        run.underline = true;
+        run.link = link;
+        builder.add_owned_runs(std::vector<DocumentRun>{std::move(run)},
+                               4.0f, 8.0f);
+    };
+
     const auto append_copy_footer = [&]() {
         if (live || entry.id == 0 ||
             channel != Entry::Channel::conversation ||
@@ -3726,7 +3785,21 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
     }
 
     if (const auto shell = parse_shell_display(entry)) {
-        add_shell_display_blocks(builder, *shell);
+        const bool shell_is_expanded =
+            !live && context != nullptr &&
+            context->expanded_shell != nullptr &&
+            context->expanded_shell->contains(entry.id);
+        const bool long_output =
+            shell->stdout_text.size() > shell_display_max_bytes ||
+            text_line_count(shell->stdout_text) >
+                shell_display_max_lines ||
+            shell->stderr_text.size() > shell_display_max_bytes ||
+            text_line_count(shell->stderr_text) >
+                shell_display_max_lines;
+        add_shell_display_blocks(builder, *shell, shell_is_expanded);
+        if (long_output) {
+            append_shell_toggle(shell_is_expanded);
+        }
         append_artifact_footer();
         return;
     }
@@ -3756,9 +3829,31 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         append_copy_footer();
         return;
     }
+    std::string folded_stream;
+    bool stream_long = false;
+    bool stream_is_expanded = false;
+    if (stream_chunk && entry.id != 0 && !live) {
+        stream_long = body_text.size() > shell_display_max_bytes ||
+                      text_line_count(body_text) >
+                          shell_display_max_lines;
+        stream_is_expanded =
+            context != nullptr && context->expanded_shell != nullptr &&
+            context->expanded_shell->contains(entry.id);
+        if (stream_long && !stream_is_expanded) {
+            folded_stream = fold_process_display(
+                body_text, shell_display_max_bytes,
+                shell_display_max_lines, shell_display_head_bytes,
+                shell_display_tail_bytes, shell_display_head_lines,
+                shell_display_tail_lines, "；点击展开完整输出");
+            body_text = folded_stream;
+        }
+    }
     add_display_text(builder, body_text, TextRole::body, body_color,
                      0.0f, code_blocks,
                      stream_continuation ? 2.0f : 8.0f);
+    if (stream_long) {
+        append_shell_toggle(stream_is_expanded);
+    }
     append_artifact_footer();
     append_copy_footer();
 }
@@ -11976,6 +12071,35 @@ public:
             }
             return true;
         }
+        constexpr std::string_view shell_prefix = "jing-toggle-shell:";
+        if (target.starts_with(shell_prefix)) {
+            std::uint64_t entry_id = 0;
+            const std::string_view digits =
+                target.substr(shell_prefix.size());
+            bool valid = !digits.empty();
+            for (const char c : digits) {
+                if (c < '0' || c > '9') {
+                    valid = false;
+                    break;
+                }
+                entry_id = entry_id * 10 +
+                           static_cast<std::uint64_t>(c - '0');
+            }
+            if (valid && entry_id != 0) {
+                if (expanded_shell_entries_.contains(entry_id)) {
+                    expanded_shell_entries_.erase(entry_id);
+                    status = "已收起完整输出";
+                } else {
+                    expanded_shell_entries_.insert(entry_id);
+                    status = "已展开完整输出";
+                }
+                conversation_view_cache_.invalidate_documents();
+                system_view_cache_.invalidate_documents();
+                world_dirty_ = true;
+                request_frame();
+            }
+            return true;
+        }
         // http/https/mailto links open in the desktop's default handler on a
         // worker thread (xdg-open / gio open can take a moment to return).
         if (target.starts_with("http://") ||
@@ -19759,10 +19883,11 @@ private:
     // line by default and artifact previews expand on click.
     std::set<std::uint64_t> expanded_process_entries_;
     std::set<std::uint64_t> expanded_artifact_entries_;
+    std::set<std::uint64_t> expanded_shell_entries_;
     std::map<std::uint64_t, std::string> artifact_text_cache_;
     EntryRenderContext entry_render_context_{
         &expanded_process_entries_, &expanded_artifact_entries_,
-        &artifact_text_cache_};
+        &expanded_shell_entries_, &artifact_text_cache_};
     bool conversation_scroll_to_bottom_ = true;
     bool conversation_follow_live_ = false;
     bool system_scroll_to_bottom_ = false;
