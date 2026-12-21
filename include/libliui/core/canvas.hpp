@@ -64,6 +64,7 @@ struct TextStyle {
     bool underline = false;
     bool strikethrough = false;
     bool overline = false;
+    bool alternate = false;
     Shadow shadow;
 };
 
@@ -487,7 +488,8 @@ public:
                         (style.strikethrough
                              ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
                              : 0u) |
-                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
+                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u) |
+                        (style.alternate ? LIBLIUI_TEXT_STYLE_ALTERNATE : 0u);
         c_style.size = style.size;
         c_style.color = libliui_color{style.color.r, style.color.g, style.color.b, style.color.a};
         if (style.shadow.color.a > 0.0f) {
@@ -515,7 +517,8 @@ public:
                         (style.strikethrough
                              ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
                              : 0u) |
-                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
+                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u) |
+                        (style.alternate ? LIBLIUI_TEXT_STYLE_ALTERNATE : 0u);
         c_style.size = style.size;
         c_style.color = libliui_color{style.color.r, style.color.g, style.color.b, style.color.a};
         float width = 0.0f;
@@ -543,7 +546,8 @@ public:
                         (style.strikethrough
                              ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
                              : 0u) |
-                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
+                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u) |
+                        (style.alternate ? LIBLIUI_TEXT_STYLE_ALTERNATE : 0u);
         c_style.size = style.size;
         c_style.color =
             libliui_color{style.color.r, style.color.g, style.color.b,

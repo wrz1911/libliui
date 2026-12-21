@@ -679,6 +679,10 @@
 - custom leaf 诊断（B-723）：`custom_leaf_needs_size` 在消息中指明明宽/高/两轴
   未定界，数值改用该轴的值；`core.xun` 覆盖固定宽 + Hug 高；复核
   `xun.hpp` 头注释，当前范围已包含 image/LayoutCache/rich runs/layout_exempt。
+- alternate 字体族（B-725）：`libliui_core_font_desc` 追加 alternate；旧
+  struct_size 仍兼容；`LIBLIUI_TEXT_STYLE_ALTERNATE` / `core::TextStyle::alternate`；
+  xun Style 增 `font_family`（default/alternate），JSON/schema/cache/diff 同步，
+  feature 增 font_family（57）；应用 `--font-alt` 只切盘面角色。
 - grid 填充语义（B-724）：`Kind::grid` 的 `Style::fill` 画在内容盒，
   不包含 padding；其他容器的 fill 仍覆盖整 box；`core.xun_draw` 覆盖
   10px padding 的 grid 只填 180×100；应用盘面视觉复核。

@@ -221,6 +221,11 @@ struct ColorMix {
     float amount = 0.0f;
 };
 
+enum class FontFamily : std::uint8_t {
+    default_family,
+    alternate,
+};
+
 struct Style {
     std::optional<ui::TextRole> text_role;
     std::optional<ui::ThemeColor> text_color;
@@ -234,6 +239,7 @@ struct Style {
     std::optional<ColorMix> text_mix;
     std::optional<ColorMix> fill_mix;
     std::optional<ColorMix> border_mix;
+    std::optional<FontFamily> font_family;
 };
 
 struct StateStyle {
@@ -406,6 +412,7 @@ struct ResolvedStyle {
     float opacity = 1.0f;
     float radius = 0.0f;
     float text_scale = 1.0f;
+    std::optional<FontFamily> font_family;
 };
 
 enum class Severity : std::uint8_t {
@@ -956,7 +963,7 @@ inline constexpr std::array<DiagnosticInfo, 29> diagnostic_infos{{
      Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 56> feature_infos{{
+inline constexpr std::array<std::string_view, 57> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -1013,6 +1020,7 @@ inline constexpr std::array<std::string_view, 56> feature_infos{{
     "text_scale",
     "text_shrink",
     "color_mix",
+    "font_family",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1206,6 +1214,10 @@ inline void cache_append_style(std::string &out, const Style &style) {
                               cache_append(target, value);
                           });
     cache_append_optional(out, style.radius,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+    cache_append_optional(out, style.font_family,
                           [](auto &target, auto value) {
                               cache_append(target, value);
                           });
@@ -1416,6 +1428,9 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     }
     if (override.border_mix) {
         style.border_mix = override.border_mix;
+    }
+    if (override.font_family) {
+        style.font_family = override.font_family;
     }
 }
 
@@ -1734,6 +1749,7 @@ inline ResolvedStyle resolve_style(const Node &node,
     ResolvedStyle result;
     result.text_role = style.text_role;
     result.text_color = style.text_color;
+    result.font_family = style.font_family;
     result.text_align = style.text_align.value_or(Align::start);
     result.border_width = style.border_width.value_or(0.0f);
     result.opacity = style.opacity.value_or(1.0f);
@@ -1767,6 +1783,10 @@ inline ResolvedStyle resolve_style(const Node &node,
                                   diagnostics)) {
             result.text->color = *mixed;
         }
+    }
+    if (result.text && style.font_family) {
+        result.text->alternate =
+            *style.font_family == FontFamily::alternate;
     }
     bool fill_from_mix = false;
     if (style.fill_mix) {
@@ -1843,6 +1863,7 @@ inline std::vector<SolvedTextSpan> resolve_text_spans(
                                "span text color failed to resolve");
             }
         }
+        style.alternate = base.text ? base.text->alternate : false;
         result.push_back(SolvedTextSpan{
             .text = span.text,
             .color = style.color,
@@ -1923,7 +1944,8 @@ inline libliui_text_style public_text_style(const core::TextStyle &style) noexce
         (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
         (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
         (style.strikethrough ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH : 0u) |
-        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
+        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u) |
+        (style.alternate ? LIBLIUI_TEXT_STYLE_ALTERNATE : 0u);
     return result;
 }
 
@@ -3605,6 +3627,7 @@ inline bool same_text_style(const core::TextStyle &left,
            left.bold == right.bold && left.underline == right.underline &&
            left.strikethrough == right.strikethrough &&
            left.overline == right.overline &&
+           left.alternate == right.alternate &&
            same_color(left.shadow.color, right.shadow.color) &&
            same_float(left.shadow.offset_x, right.shadow.offset_x) &&
            same_float(left.shadow.offset_y, right.shadow.offset_y) &&
@@ -3615,6 +3638,7 @@ inline bool same_resolved_style(const ResolvedStyle &left,
                                 const ResolvedStyle &right) noexcept {
     return left.text_role == right.text_role &&
            left.text_color == right.text_color &&
+           left.font_family == right.font_family &&
            left.text_align == right.text_align &&
            same_float(left.text_scale, right.text_scale) &&
            ((!left.text && !right.text) ||

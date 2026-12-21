@@ -92,7 +92,8 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 画一个卡片 | `measure_card` + `draw_card` |
 | 画标签/进度/开关/选中等 | `draw_label`、`draw_progress`、`draw_toggle`、`draw_checkbox`、`draw_chip` 等 |
 | 使用主题颜色和字体角色 | `Theme`、`ThemeColor`、`TextRole` |
-| 选择字体族（窗口 / 测量一致） | `Application::set_fonts` + `xun::Engine::create_with_fonts`（同一个 `libliui_core_font_desc`） | 四族可选（latin/cjk/numeric/lyrics）；窗口创建前设置；未设置沿用默认 |
+| 选择字体族（窗口 / 测量一致） | `Application::set_fonts` + `xun::Engine::create_with_fonts`（同一个 `libliui_core_font_desc`） | 五族可选（latin/cjk/numeric/lyrics/alternate）；窗口创建前设置；未设置沿用默认 |
+| 按节点切换字体族 | `Style::font_family`（`default`/`alternate`） | 只影响该节点文本；alternate 族为空时回退默认链 |
 | 派生自定义主题 | `Theme::with_color` / `with_metric` | 复制内置主题并覆盖任意颜色或度量 token，返回新句柄 |
 | 动画曲线、弹簧与节奏常量的纯值原语 | `libliui::ui::Bezier`、`Spring`、`ease`（header-only） | 不持有全局状态；应用仍拥有帧泵与节点值的写入时机 |
 

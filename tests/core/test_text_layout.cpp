@@ -495,6 +495,20 @@ int text_layout_failures() {
               &bad_font_desc, &font_context) ==
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "font descriptor size is validated");
+    libliui_core_font_desc alternate_font_desc{};
+    alternate_font_desc.struct_size = sizeof(alternate_font_desc);
+    const char alternate[] = "MiSans";
+    alternate_font_desc.alternate = alternate;
+    alternate_font_desc.alternate_length =
+        static_cast<std::uint32_t>(sizeof(alternate) - 1);
+    check(libliui_core_text_context_create_with_fonts(
+              &alternate_font_desc, &font_context) ==
+              LIBLIUI_RESULT_OK &&
+              font_context != nullptr,
+          "create context with an alternate family");
+    if (font_context != nullptr) {
+        libliui_core_text_context_destroy(font_context);
+    }
 
     libliui_core_text *stored = nullptr;
     check(libliui_core_text_create(simple, 2, 400.0f, &stored) ==

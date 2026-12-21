@@ -9,7 +9,7 @@
 namespace libliui::text {
 
     struct FontSpec {
-        std::string latin, cjk, numeric, lyrics;
+        std::string latin, cjk, numeric, lyrics, alternate;
         bool operator==(const FontSpec &) const = default;
     };
 
@@ -20,7 +20,8 @@ namespace libliui::text {
         medium = 2,
         semibold = 4,
         mono = 8, // dedicated face for clocks and countdowns
-        lyrics = 16
+        lyrics = 16,
+        alternate = 32
     };
 
 } // namespace libliui::text

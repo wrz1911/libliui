@@ -36,6 +36,7 @@ header libliui/core/application.h
   function libliui_core_application_set_fonts : libliui_result (libliui_core_application *, const libliui_core_font_desc *)
   function libliui_core_application_stop : libliui_result (libliui_core_application *)
 header libliui/core/canvas.h
+  macro LIBLIUI_TEXT_STYLE_ALTERNATE = (1u << 5)
   macro LIBLIUI_TEXT_STYLE_BOLD = (1u << 0)
   macro LIBLIUI_TEXT_STYLE_MONO = (1u << 4)
   macro LIBLIUI_TEXT_STYLE_OVERLINE = (1u << 3)
@@ -259,7 +260,7 @@ header libliui/core/error.h
   typedef libliui_result = enum libliui_result
   function libliui_core_result_message : const char *(uint32_t)
 header libliui/core/font.h
-  struct libliui_core_font_desc size=72 align=8
+  struct libliui_core_font_desc size=88 align=8
     field struct_size : uint32_t @byte=0
     field latin : const char * @byte=8
     field latin_length : uint32_t @byte=16
@@ -269,6 +270,8 @@ header libliui/core/font.h
     field numeric_length : uint32_t @byte=48
     field lyrics : const char * @byte=56
     field lyrics_length : uint32_t @byte=64
+    field alternate : const char * @byte=72
+    field alternate_length : uint32_t @byte=80
   typedef libliui_core_font_desc = struct libliui_core_font_desc
 header libliui/core/gradient.h
   struct libliui_core_gradient incomplete

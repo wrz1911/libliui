@@ -21,6 +21,8 @@ typedef struct libliui_core_font_desc {
     uint32_t numeric_length;
     const char *lyrics;
     uint32_t lyrics_length;
+    const char *alternate;
+    uint32_t alternate_length;
 } libliui_core_font_desc;
 
 #ifdef __cplusplus

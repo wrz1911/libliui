@@ -212,7 +212,7 @@ namespace libliui::text {
         {
             std::lock_guard lock(fc_mutex);
             FcConfig *cfg = FcInitLoadConfigAndFonts();
-            const auto latin_fam = libliui::trim(spec.latin), cjk_fam = libliui::trim(spec.cjk), numeric_fam = libliui::trim(spec.numeric), lyrics_fam = libliui::trim(spec.lyrics);
+            const auto latin_fam = libliui::trim(spec.latin), cjk_fam = libliui::trim(spec.cjk), numeric_fam = libliui::trim(spec.numeric), lyrics_fam = libliui::trim(spec.lyrics), alternate_fam = libliui::trim(spec.alternate);
 
             StringHashMap<int> face_by_key;
             std::string key_buf;
@@ -293,6 +293,9 @@ namespace libliui::text {
                 if (!lyrics_fam.empty()) {
                     lyrics_[w] = match_one(lyrics_fam, is_generic(lyrics_fam) ? "zh-cn" : nullptr, wt);
                 }
+                if (!alternate_fam.empty()) {
+                    alternate_[w] = match_one(alternate_fam, is_generic(alternate_fam) ? "zh-cn" : nullptr, wt);
+                }
             }
 
             color_ = match_one("emoji", nullptr, 0, true);
@@ -308,7 +311,7 @@ namespace libliui::text {
             if (chains_[w].empty()) {
                 chains_[w] = chains_[0];
             }
-            for (auto *slot : {&latin_, &cjk_, &numeric_, &mono_, &lyrics_}) {
+            for (auto *slot : {&latin_, &cjk_, &numeric_, &mono_, &lyrics_, &alternate_}) {
                 if ((*slot)[w] < 0) {
                     (*slot)[w] = (*slot)[0];
                 }
@@ -464,6 +467,9 @@ namespace libliui::text {
         };
         if (emoji && covers(color_)) {
             return store(static_cast<uint16_t>(color_));
+        }
+        if ((features & alternate) && alternate_[w] >= 0 && covers(alternate_[w])) {
+            return store(static_cast<uint16_t>(alternate_[w]));
         }
         if ((features & mono) && covers(mono_[w])) {
             return store(static_cast<uint16_t>(mono_[w]));

@@ -47,7 +47,7 @@ bool valid_text_style(const libliui_text_style *style) noexcept {
     constexpr std::uint32_t known_flags =
         LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE |
         LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE |
-        LIBLIUI_TEXT_STYLE_MONO;
+        LIBLIUI_TEXT_STYLE_MONO | LIBLIUI_TEXT_STYLE_ALTERNATE;
     return style != nullptr && style->struct_size >= sizeof(*style) &&
            (style->flags & ~known_flags) == 0 &&
            std::isfinite(style->size) && style->size > 0.0f &&
@@ -61,6 +61,9 @@ std::uint8_t text_features(std::uint32_t flags) noexcept {
     }
     if ((flags & LIBLIUI_TEXT_STYLE_MONO) != 0) {
         features |= libliui::text::mono;
+    }
+    if ((flags & LIBLIUI_TEXT_STYLE_ALTERNATE) != 0) {
+        features |= libliui::text::alternate;
     }
     return features;
 }

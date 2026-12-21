@@ -66,6 +66,7 @@
   B-722 增加字体族公开入口（application/window 与 headless text context）；
   B-723 修正 custom leaf 无界尺寸诊断并复核 xun 头注释；
   B-724 让 grid 的 style.fill 只覆盖内容盒（不含 padding）；
+  B-725 增加 alternate 字体族与按节点 `Style::font_family`；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

@@ -2,7 +2,7 @@
 
 ## 1. 公开类型与函数
 
-`include/libliui/core/font.h` 定义每族可选的字体族名：
+`include/libliui/core/font.h` 定义每族可选的字体族名（含 `alternate`）：
 
 ```c
 typedef struct libliui_core_font_desc {
@@ -15,13 +15,16 @@ typedef struct libliui_core_font_desc {
     uint32_t numeric_length;
     const char *lyrics;
     uint32_t lyrics_length;
+    const char *alternate;
+    uint32_t alternate_length;
 } libliui_core_font_desc;
 ```
 
 - 空字段（`NULL`/长度 0）沿用内置默认；
 - 字符串只在调用期间读取，库内部复制；
 - `struct_size` 必须为 `sizeof(libliui_core_font_desc)` 或更大；
-- 名字交给 Fontconfig 解析；未知家族按 Fontconfig 回退，不产生结构化错误。
+- 名字交给 Fontconfig 解析；未知家族按 Fontconfig 回退，不产生结构化错误；
+- B-725 追加 `alternate` 字段；旧 `struct_size` 仍被接受，旧调用方不传该字段时等同空。
 
 入口：
 
@@ -30,6 +33,7 @@ typedef struct libliui_core_font_desc {
 | Wayland 应用（窗口与 ui 文本） | `libliui_core_application_set_fonts` / `Application::set_fonts` |
 | headless 文本上下文 | `libliui_core_text_context_create_with_fonts` |
 | 巽为风求解器 | `xun::Engine::create_with_fonts` |
+| 按节点切换字体族 | `Style::font_family`（`default`/`alternate`） |
 
 ## 2. 使用顺序
 
@@ -46,7 +50,7 @@ typedef struct libliui_core_font_desc {
 
 - 只有字体族名，不是字体文件、字重轴或每节点 face；
 - `TextRole` 仍是 9 档字号，`bold`/mono 仍由现有样式决定；
-- xun 没有按节点指定字体的字段；一个 Engine/Window 共用一组四族配置；
+- xun 的 `Style::font_family` 可按节点在默认族和 alternate 族之间选择；一个 Engine/Window 仍共用一组五族配置，不能按节点使用任意字体名；
 - 默认值未改变：不设置时为原有 Noto Sans / Fontconfig 回退。
 
 ## 4. 验证
@@ -59,3 +63,14 @@ ctest --test-dir build -R '^(core\.cpp_application|core\.abi_symbols|core\.abi_h
 - `core.xun_draw` 与 `core.abi_*` 覆盖 Engine 创建路径和新增符号；
 - yinpanqimen 的 `--font-cjk` 使用同一个 descriptor 设置窗口 + Engine；
   截图确认中文字体变为 Noto Serif CJK SC，默认字体路径仍为 Noto Sans。
+
+
+## 5. 按节点 alternate（B-725）
+
+- `TextStyle::alternate` / `LIBLIUI_TEXT_STYLE_ALTERNATE` 选择 alternate 族；
+  C++ `core::TextStyle` 和 xun `SolvedTextSpan`/`TextQuery` 同样保留该标志；
+- `Style::font_family` 接受 `default` / `alternate`；JSON/schema/LayoutCache/
+  diff 同步；xun catalog 新增 feature `font_family`（57）；
+- alternate 族只影响带该标志的文本；没有配置 alternate 时按默认链回退；
+- yinpanqimen 用 `--font-alt FAM` 配置，并把 `ypq.palace.*` 的盘面角色设为
+  alternate；默认视觉不变。

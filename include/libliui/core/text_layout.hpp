@@ -62,6 +62,9 @@ inline libliui_text_style public_text_style(const TextStyle &style) {
                         ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
                         : 0u) |
                    (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
+    if (style.alternate) {
+        result.flags |= LIBLIUI_TEXT_STYLE_ALTERNATE;
+    }
     result.size = style.size;
     result.color =
         libliui_color{style.color.r, style.color.g, style.color.b,

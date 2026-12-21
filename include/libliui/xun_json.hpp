@@ -283,6 +283,29 @@ inline bool overflow_from_name(std::string_view name,
     return false;
 }
 
+inline std::string_view font_family_name(FontFamily family) noexcept {
+    switch (family) {
+        case FontFamily::default_family:
+            return "default";
+        case FontFamily::alternate:
+            return "alternate";
+    }
+    return "default";
+}
+
+inline bool font_family_from_name(std::string_view name,
+                                  FontFamily &out) noexcept {
+    if (name == "default") {
+        out = FontFamily::default_family;
+        return true;
+    }
+    if (name == "alternate") {
+        out = FontFamily::alternate;
+        return true;
+    }
+    return false;
+}
+
 inline bool scroll_axis_from_name(std::string_view name,
                                   ScrollAxis &out) noexcept {
     for (const ScrollAxisInfo &info : scroll_axis_infos) {
@@ -1093,7 +1116,8 @@ inline bool parse_style(const Value &value, std::string_view path,
                         {"text_role", "text_color", "text_align", "text_scale",
                          "fill", "border",
                          "border_width", "opacity", "radius",
-                         "text_mix", "fill_mix", "border_mix"},
+                         "text_mix", "fill_mix", "border_mix",
+                         "font_family"},
                         path, error)) {
         return false;
     }
@@ -1118,6 +1142,7 @@ inline bool parse_style(const Value &value, std::string_view path,
     if (!read_named("text_role", out.text_role, text_role_from_name) ||
         !read_named("text_color", out.text_color, theme_color_from_name) ||
         !read_named("text_align", out.text_align, align_from_name) ||
+        !read_named("font_family", out.font_family, font_family_from_name) ||
         !read_named("fill", out.fill, theme_color_from_name) ||
         !read_named("border", out.border, theme_color_from_name)) {
         return false;
@@ -1712,6 +1737,10 @@ inline Value style_value(const Style &style) {
     if (style.radius) {
         object.emplace("radius", Value(*style.radius));
     }
+    if (style.font_family) {
+        object.emplace("font_family",
+                       Value(font_family_name(*style.font_family)));
+    }
     if (style.text_mix) {
         object.emplace("text_mix", color_mix_value(*style.text_mix));
     }
@@ -1731,7 +1760,8 @@ inline bool style_has_fields(const Style &style) noexcept {
            style.border.has_value() ||
            style.border_width.has_value() || style.opacity.has_value() ||
            style.radius.has_value() || style.text_mix.has_value() ||
-           style.fill_mix.has_value() || style.border_mix.has_value();
+           style.fill_mix.has_value() || style.border_mix.has_value() ||
+           style.font_family.has_value();
 }
 
 inline Value state_style_value(const StateStyle &styles) {
@@ -1889,6 +1919,7 @@ inline Value text_style_value(const core::TextStyle &style) {
          {"underline", Value(style.underline)},
          {"strikethrough", Value(style.strikethrough)},
          {"overline", Value(style.overline)},
+         {"alternate", Value(style.alternate)},
          {"shadow",
           make_object({{"color", rgba_value(style.shadow.color)},
                        {"offset_x", Value(style.shadow.offset_x)},
@@ -1905,6 +1936,10 @@ inline Value resolved_style_value(const ResolvedStyle &style) {
     if (style.text_color) {
         object.emplace("text_color",
                        Value(theme_color_name(*style.text_color)));
+    }
+    if (style.font_family) {
+        object.emplace("font_family",
+                       Value(font_family_name(*style.font_family)));
     }
     if (style.text) {
         object.emplace("text", text_style_value(*style.text));
@@ -2314,7 +2349,8 @@ inline Value scene_schema_value() {
                        {"text_role", "text_color", "text_align", "text_scale",
                         "fill", "border",
                         "border_width", "opacity", "radius",
-                        "text_mix", "fill_mix", "border_mix"},
+                        "text_mix", "fill_mix", "border_mix",
+                        "font_family"},
                        {{"text_role", "string"},
                         {"text_color", "string"},
                         {"text_align", "Align"}, {"fill", "string"},
@@ -2324,7 +2360,13 @@ inline Value scene_schema_value() {
                         {"opacity", "number"}, {"radius", "number"},
                         {"text_mix", "ColorMix"},
                         {"fill_mix", "ColorMix"},
-                        {"border_mix", "ColorMix"}}));
+                        {"border_mix", "ColorMix"},
+                        {"font_family", "FontFamily"}}));
+    schema.emplace(
+        "FontFamily",
+        make_object(
+            {{"description",
+              Value("\"default\" (built-in family) or \"alternate\"")}}));
     schema.emplace(
         "ColorMix",
         object_schema(
@@ -2439,8 +2481,9 @@ inline Value result_schemas_value() {
         "ResolvedStyle",
         object_schema(
             {"text_align", "border_width", "opacity", "radius"},
-            {"text_role", "text_color", "text", "fill", "border"},
+            {"text_role", "text_color", "font_family", "text", "fill", "border"},
             {{"text_role", "string"}, {"text_color", "string"},
+             {"font_family", "FontFamily"},
              {"text", "TextStyle"}, {"fill", "Rgba"},
              {"text_align", "Align"},
              {"border", "Rgba"}, {"border_width", "number"},
@@ -2449,11 +2492,12 @@ inline Value result_schemas_value() {
         "TextStyle",
         object_schema(
             {"size", "color", "bold", "underline", "strikethrough",
-             "overline", "shadow"},
+             "overline", "alternate", "shadow"},
             {},
             {{"size", "number"}, {"color", "Rgba"},
              {"bold", "boolean"}, {"underline", "boolean"},
              {"strikethrough", "boolean"}, {"overline", "boolean"},
+             {"alternate", "boolean"},
              {"shadow", "TextShadow"}}));
     schema.emplace(
         "TextShadow",

@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 29 &&
-                   listed.features.size() == 56 &&
+                   listed.features.size() == 57 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -500,6 +500,27 @@ int main() {
                    has_code(*bad_mix_plan,
                             DiagnosticCode::color_mix_invalid),
                "invalid color mix amount is diagnosed")) {
+        return 1;
+    }
+    Scene alternate_scene;
+    alternate_scene.root.id = "alternate-root";
+    alternate_scene.root.kind = Kind::text;
+    alternate_scene.root.role = Role::body;
+    alternate_scene.root.text = "A";
+    alternate_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    alternate_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(40.0f));
+    alternate_scene.root.style.font_family = FontFamily::alternate;
+    const auto alternate_plan = engine->solve(
+        *theme, alternate_scene, Viewport{100.0f, 100.0f});
+    if (!check(alternate_plan.has_value() &&
+                   alternate_plan->diagnostics.empty() &&
+                   alternate_plan->root.style.font_family ==
+                       FontFamily::alternate &&
+                   alternate_plan->root.style.text.has_value() &&
+                   alternate_plan->root.style.text->alternate,
+               "alternate font family reaches resolved text style")) {
         return 1;
     }
     Scene aspect_scene;

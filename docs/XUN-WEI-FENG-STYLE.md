@@ -764,6 +764,8 @@ xun.catalog
   测量、行盒、绘制、hit、caret 和选区使用同一组 runs；`text_scale` 仍按基础
   span 的比例作用于各 run；B-718 起省略号显示与 `shrink_text` 也保留逐
   span 样式，不再回退基础样式；
+- B-725 起 `Style::font_family` 可为 `default` 或 `alternate`：alternate 使用
+  公开字体描述中的 alternate 族，只有带该标志的文本切换；
 - B-719 起 `Style` 增加 `ColorMix` 颜色插值：`text_mix` / `fill_mix` /
   `border_mix` 各自给出 `{from, to, amount}`，解析为线性 sRGB 插值后的
   实际颜色；amount 必须是有限值且位于 `[0,1]`，否则

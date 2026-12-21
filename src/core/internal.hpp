@@ -66,7 +66,7 @@ inline bool font_spec_from_desc(const libliui_core_font_desc *desc,
         out = {};
         return true;
     }
-    if (desc->struct_size < sizeof(*desc)) {
+    if (desc->struct_size < offsetof(libliui_core_font_desc, alternate)) {
         return false;
     }
     const auto read = [](const char *text, std::uint32_t length,
@@ -77,10 +77,20 @@ inline bool font_spec_from_desc(const libliui_core_font_desc *desc,
         target.assign(text != nullptr ? text : "", text != nullptr ? length : 0);
         return true;
     };
-    return read(desc->latin, desc->latin_length, out.latin) &&
-           read(desc->cjk, desc->cjk_length, out.cjk) &&
-           read(desc->numeric, desc->numeric_length, out.numeric) &&
-           read(desc->lyrics, desc->lyrics_length, out.lyrics);
+    if (!read(desc->latin, desc->latin_length, out.latin) ||
+        !read(desc->cjk, desc->cjk_length, out.cjk) ||
+        !read(desc->numeric, desc->numeric_length, out.numeric) ||
+        !read(desc->lyrics, desc->lyrics_length, out.lyrics)) {
+        return false;
+    }
+    out.alternate.clear();
+    constexpr std::size_t alternate_end =
+        offsetof(libliui_core_font_desc, alternate) +
+        sizeof(desc->alternate) + sizeof(desc->alternate_length);
+    if (desc->struct_size >= alternate_end) {
+        return read(desc->alternate, desc->alternate_length, out.alternate);
+    }
+    return true;
 }
 
 struct libliui_core_canvas {

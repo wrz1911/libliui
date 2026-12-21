@@ -6010,3 +6010,21 @@ ctest --test-dir build -R '^core\.xun_draw$' --output-on-failure
   rect 为 `(10,10,180,100)`；
 - yinpanqimen 重建后 `--selftest` PASS（70 帧）、`lap_smoke.py` 30 项 PASS，
   截图确认盘面仍正常。
+
+
+## 311. alternate 字体族与按节点 font_family（B-725，2026-12-21）
+
+```sh
+cmake --build build --target libliui_core_cpp_test libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^(core\.xun(_json)?|core\.cpp_application|core\.abi_headers)$' --output-on-failure
+```
+
+- `FontSpec`/`Fonts` 增加 alternate 族与 feature 位；公开 font desc 追加
+  alternate 字段，旧 struct_size 仍接受；
+- `core::TextStyle::alternate` 映射到 `LIBLIUI_TEXT_STYLE_ALTERNATE`，text/
+  text_layout/canvas 三条路径均接受；
+- xun `Style::font_family` 解析/输出，ResolvedStyle 输出 font_family 和
+  TextStyle alternate；feature 增 font_family（57）；
+- `core.xun` 覆盖 alternate 解析到 text 样式，JSON 覆盖 font_family 往返；
+- yinpanqimen `--font-alt "Noto Serif CJK SC"` 只让盘面角色切衬线，
+  selftest PASS（70 帧），默认字体路径不变。

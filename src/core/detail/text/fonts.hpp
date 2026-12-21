@@ -94,7 +94,7 @@ namespace libliui::text {
         std::vector<Face> faces_;                           // every face once; stable indices for shaper/atlas caches
         std::uint64_t instance_id_ = next_instance_id();
         std::array<std::vector<uint16_t>, weights> chains_; // full fallback order per weight
-        std::array<int, weights> latin_{-1, -1, -1}, cjk_{-1, -1, -1}, numeric_{-1, -1, -1}, mono_{-1, -1, -1}, lyrics_{-1, -1, -1};
+        std::array<int, weights> latin_{-1, -1, -1}, cjk_{-1, -1, -1}, numeric_{-1, -1, -1}, mono_{-1, -1, -1}, lyrics_{-1, -1, -1}, alternate_{-1, -1, -1};
         int color_ = -1; // the colour emoji face
         uint64_t use_clock_ = 0;
         mutable std::array<uint64_t, 1024> lookup_cache_{}; // direct-mapped (cp, weight, flags) -> face index
