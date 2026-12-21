@@ -242,6 +242,7 @@ struct Style {
     std::optional<ui::ThemeColor> border;
     std::optional<float> border_width;
     std::optional<float> opacity;
+    std::optional<float> scale;
     std::optional<float> radius;
     std::optional<ColorMix> text_mix;
     std::optional<ColorMix> fill_mix;
@@ -251,6 +252,7 @@ struct Style {
     std::optional<std::string> custom_fill;
     std::optional<std::string> custom_border;
     std::optional<std::string> opacity_channel;
+    std::optional<std::string> scale_channel;
 };
 
 struct StateStyle {
@@ -429,6 +431,7 @@ struct ResolvedStyle {
     std::optional<core::Color> border;
     float border_width = 0.0f;
     float opacity = 1.0f;
+    float scale = 1.0f;
     float radius = 0.0f;
     float text_scale = 1.0f;
     std::optional<FontFamily> font_family;
@@ -474,6 +477,7 @@ enum class DiagnosticCode : std::uint8_t {
     ui_has_children,
     ui_needs_size,
     animation_channel_missing,
+    scale_invalid,
 };
 
 struct Diagnostic {
@@ -998,7 +1002,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 34> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 35> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -1053,9 +1057,10 @@ inline constexpr std::array<DiagnosticInfo, 34> diagnostic_infos{{
     {DiagnosticCode::ui_needs_size, "ui_needs_size", Severity::warning},
     {DiagnosticCode::animation_channel_missing,
      "animation_channel_missing", Severity::warning},
+    {DiagnosticCode::scale_invalid, "scale_invalid", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 61> feature_infos{{
+inline constexpr std::array<std::string_view, 62> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -1117,6 +1122,7 @@ inline constexpr std::array<std::string_view, 61> feature_infos{{
     "ui_node",
     "scene_animation_channel",
     "scene_animation_advance",
+    "node_scale",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1311,6 +1317,10 @@ inline void cache_append_style(std::string &out, const Style &style) {
                           [](auto &target, auto value) {
                               cache_append(target, value);
                           });
+    cache_append_optional(out, style.scale,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
     cache_append_optional(out, style.radius,
                           [](auto &target, auto value) {
                               cache_append(target, value);
@@ -1332,6 +1342,10 @@ inline void cache_append_style(std::string &out, const Style &style) {
                               cache_append_text(target, value);
                           });
     cache_append_optional(out, style.opacity_channel,
+                          [](auto &target, const auto &value) {
+                              cache_append_text(target, value);
+                          });
+    cache_append_optional(out, style.scale_channel,
                           [](auto &target, const auto &value) {
                               cache_append_text(target, value);
                           });
@@ -1545,6 +1559,9 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     if (override.opacity) {
         style.opacity = override.opacity;
     }
+    if (override.scale) {
+        style.scale = override.scale;
+    }
     if (override.radius) {
         style.radius = override.radius;
     }
@@ -1571,6 +1588,9 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     }
     if (override.opacity_channel) {
         style.opacity_channel = override.opacity_channel;
+    }
+    if (override.scale_channel) {
+        style.scale_channel = override.scale_channel;
     }
 }
 
@@ -1684,6 +1704,8 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"set Fixed width/height or bound the parent"};
         case DiagnosticCode::animation_channel_missing:
             return {"add the named channel to Scene::animations"};
+        case DiagnosticCode::scale_invalid:
+            return {"set Style::scale to a positive finite number"};
     }
     return {};
 }
@@ -1962,6 +1984,29 @@ inline ResolvedStyle resolve_style(const Node &node,
                            DiagnosticCode::animation_channel_missing, node,
                            "opacity animation channel is not defined");
         }
+    }
+    result.scale = style.scale.value_or(1.0f);
+    if (style.scale_channel) {
+        if (animations != nullptr) {
+            if (const auto it = animations->find(*style.scale_channel);
+                it != animations->end()) {
+                result.scale = static_cast<float>(it->second.value());
+            } else {
+                add_diagnostic(diagnostics, Severity::warning,
+                               DiagnosticCode::animation_channel_missing,
+                               node, "scale animation channel is not defined");
+            }
+        } else {
+            add_diagnostic(diagnostics, Severity::warning,
+                           DiagnosticCode::animation_channel_missing, node,
+                           "scale animation channel is not defined");
+        }
+    }
+    if (!std::isfinite(result.scale) || result.scale <= 0.0f) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::scale_invalid, node,
+                       "scale must be positive and finite");
+        result.scale = 1.0f;
     }
     result.radius = style.radius.value_or(0.0f);
     if (style.text_role && style.text_color) {
@@ -3798,6 +3843,40 @@ inline libliui_result isolate_draw_failure(const SolvedNode &node,
     return LIBLIUI_RESULT_OK;
 }
 
+class CanvasScaleGuard {
+public:
+    CanvasScaleGuard(libliui_core_canvas *canvas, const SolvedNode &node)
+    : canvas_(canvas) {
+        const float scale = node.style.scale;
+        if (!(scale > 0.0f) || std::abs(scale - 1.0f) <= 0.0001f ||
+            node.box.width <= 0.0f || node.box.height <= 0.0f) {
+            return;
+        }
+        if (libliui_core_canvas_save(canvas_) != LIBLIUI_RESULT_OK) {
+            return;
+        }
+        active_ = true;
+        const float cx = node.box.x + node.box.width * 0.5f;
+        const float cy = node.box.y + node.box.height * 0.5f;
+        (void)libliui_core_canvas_translate(canvas_, cx, cy);
+        (void)libliui_core_canvas_scale(canvas_, scale, scale);
+        (void)libliui_core_canvas_translate(canvas_, -cx, -cy);
+    }
+
+    CanvasScaleGuard(const CanvasScaleGuard &) = delete;
+    CanvasScaleGuard &operator=(const CanvasScaleGuard &) = delete;
+
+    ~CanvasScaleGuard() {
+        if (active_) {
+            (void)libliui_core_canvas_restore(canvas_);
+        }
+    }
+
+private:
+    libliui_core_canvas *canvas_ = nullptr;
+    bool active_ = false;
+};
+
 inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
                                        const SolvedNode &node,
                                        const LeafDrawFn &leaf_draw,
@@ -3807,6 +3886,7 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
     if (canvas == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    CanvasScaleGuard scale_guard(canvas, node);
     if (node.kind == Kind::ui) {
         if (ui == nullptr) {
             return LIBLIUI_RESULT_UNSUPPORTED;

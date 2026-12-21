@@ -137,8 +137,8 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 9 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 34 &&
-                   listed.features.size() == 61 &&
+                   listed.diagnostics.size() == 35 &&
+                   listed.features.size() == 62 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -637,6 +637,36 @@ int main() {
                    scroll_channel_plan->diagnostics.empty() &&
                    near(scroll_channel_plan->root.scroll_y, 50.0f),
                "scroll channel resolves a Scene animation value")) {
+        return 1;
+    }
+    Scene node_scale_scene;
+    node_scale_scene.root.id = "node-scale-root";
+    node_scale_scene.root.kind = Kind::text;
+    node_scale_scene.root.role = Role::body;
+    node_scale_scene.root.text = "A";
+    node_scale_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    node_scale_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(40.0f));
+    node_scale_scene.root.style.scale = 0.5f;
+    node_scale_scene.root.style.scale_channel = "press.scale";
+    node_scale_scene.animations["press.scale"].snap(0.75);
+    const auto node_scale_plan =
+        engine->solve(*theme, node_scale_scene, Viewport{100.0f, 100.0f});
+    if (!check(node_scale_plan.has_value() &&
+                   node_scale_plan->diagnostics.empty() &&
+                   near(node_scale_plan->root.style.scale, 0.75f),
+               "scale animation channel drives resolved scale")) {
+        return 1;
+    }
+    node_scale_scene.animations["press.scale"].snap(0.0);
+    const auto bad_node_scale_plan =
+        engine->solve(*theme, node_scale_scene, Viewport{100.0f, 100.0f});
+    if (!check(bad_node_scale_plan.has_value() &&
+                   has_code(*bad_node_scale_plan,
+                            DiagnosticCode::scale_invalid) &&
+                   near(bad_node_scale_plan->root.style.scale, 1.0f),
+               "invalid scale falls back to 1 and warns")) {
         return 1;
     }
     Scene aspect_scene;

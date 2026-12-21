@@ -201,6 +201,31 @@ int main() {
                "draw_plan refuses an unhandled custom leaf")) {
         return 1;
     }
+    Scene scale_scene;
+    scale_scene.root.id = "scale-root";
+    scale_scene.root.kind = Kind::custom;
+    scale_scene.root.leaf = "app.scale";
+    scale_scene.root.layout.width = SizeSpec::fixed(Length::px(80.0f));
+    scale_scene.root.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    scale_scene.root.style.scale = 0.5f;
+    const auto scale_plan =
+        engine->solve(*theme, scale_scene, Viewport{200.0f, 200.0f});
+    bool scaled_draw = false;
+    const auto scale_draw = draw_plan(
+        &canvas, *scale_plan,
+        [&](libliui_core_canvas *target, const SolvedNode &) {
+            libliui_core_matrix matrix{};
+            if (libliui_core_canvas_get_transform(target, &matrix) ==
+                LIBLIUI_RESULT_OK) {
+                scaled_draw = std::abs(matrix.xx - 0.5f) < 0.001f &&
+                              std::abs(matrix.yy - 0.5f) < 0.001f;
+            }
+            return LIBLIUI_RESULT_OK;
+        });
+    if (!check(scale_plan.has_value() && scale_draw.has_value() && scaled_draw,
+               "scaled node draws through a scaled canvas")) {
+        return 1;
+    }
 
     LeafRegistry registry;
     bool registry_called = false;

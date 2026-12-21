@@ -1132,9 +1132,10 @@ inline bool parse_style(const Value &value, std::string_view path,
                         {"text_role", "text_color", "text_align", "text_scale",
                          "fill", "border",
                          "border_width", "opacity", "radius",
+                         "scale",
                          "text_mix", "fill_mix", "border_mix",
                          "font_family", "custom_text_color", "custom_fill",
-                         "custom_border", "opacity_channel"},
+                         "custom_border", "opacity_channel", "scale_channel"},
                         path, error)) {
         return false;
     }
@@ -1202,7 +1203,8 @@ inline bool parse_style(const Value &value, std::string_view path,
     if (!read_custom("custom_text_color", out.custom_text_color) ||
         !read_custom("custom_fill", out.custom_fill) ||
         !read_custom("custom_border", out.custom_border) ||
-        !read_custom("opacity_channel", out.opacity_channel)) {
+        !read_custom("opacity_channel", out.opacity_channel) ||
+        !read_custom("scale_channel", out.scale_channel)) {
         return false;
     }
     auto read_number = [&](std::string_view key,
@@ -1224,6 +1226,7 @@ inline bool parse_style(const Value &value, std::string_view path,
     };
     return read_number("border_width", out.border_width) &&
            read_number("opacity", out.opacity) &&
+           read_number("scale", out.scale) &&
            read_number("radius", out.radius) &&
            read_number("text_scale", out.text_scale);
 }
@@ -1804,6 +1807,9 @@ inline Value style_value(const Style &style) {
     if (style.opacity) {
         object.emplace("opacity", Value(*style.opacity));
     }
+    if (style.scale) {
+        object.emplace("scale", Value(*style.scale));
+    }
     if (style.radius) {
         object.emplace("radius", Value(*style.radius));
     }
@@ -1823,6 +1829,9 @@ inline Value style_value(const Style &style) {
     if (style.opacity_channel) {
         object.emplace("opacity_channel", Value(*style.opacity_channel));
     }
+    if (style.scale_channel) {
+        object.emplace("scale_channel", Value(*style.scale_channel));
+    }
     if (style.text_mix) {
         object.emplace("text_mix", color_mix_value(*style.text_mix));
     }
@@ -1841,13 +1850,15 @@ inline bool style_has_fields(const Style &style) noexcept {
            style.fill.has_value() ||
            style.border.has_value() ||
            style.border_width.has_value() || style.opacity.has_value() ||
+           style.scale.has_value() ||
            style.radius.has_value() || style.text_mix.has_value() ||
            style.fill_mix.has_value() || style.border_mix.has_value() ||
            style.font_family.has_value() ||
            style.custom_text_color.has_value() ||
            style.custom_fill.has_value() ||
            style.custom_border.has_value() ||
-           style.opacity_channel.has_value();
+           style.opacity_channel.has_value() ||
+           style.scale_channel.has_value();
 }
 
 inline Value state_style_value(const StateStyle &styles) {
@@ -2048,6 +2059,7 @@ inline Value resolved_style_value(const ResolvedStyle &style) {
     }
     object.emplace("border_width", Value(style.border_width));
     object.emplace("opacity", Value(style.opacity));
+    object.emplace("scale", Value(style.scale));
     object.emplace("radius", Value(style.radius));
     return Value(std::move(object));
 }
@@ -2449,17 +2461,18 @@ inline Value scene_schema_value() {
                        {},
                        {"text_role", "text_color", "text_align", "text_scale",
                         "fill", "border",
-                        "border_width", "opacity", "radius",
+                        "border_width", "opacity", "scale", "radius",
                         "text_mix", "fill_mix", "border_mix",
                         "font_family", "custom_text_color", "custom_fill",
-                        "custom_border", "opacity_channel"},
+                        "custom_border", "opacity_channel", "scale_channel"},
                        {{"text_role", "string"},
                         {"text_color", "string"},
                         {"text_align", "Align"}, {"fill", "string"},
                         {"text_scale", "number"},
                         {"border", "string"},
                         {"border_width", "number"},
-                        {"opacity", "number"}, {"radius", "number"},
+                        {"opacity", "number"}, {"scale", "number"},
+                        {"radius", "number"},
                         {"text_mix", "ColorMix"},
                         {"fill_mix", "ColorMix"},
                         {"border_mix", "ColorMix"},
@@ -2467,7 +2480,8 @@ inline Value scene_schema_value() {
                         {"custom_text_color", "string"},
                         {"custom_fill", "string"},
                         {"custom_border", "string"},
-                        {"opacity_channel", "string"}}));
+                        {"opacity_channel", "string"},
+                        {"scale_channel", "string"}}));
     schema.emplace(
         "FontFamily",
         make_object(
@@ -2586,14 +2600,15 @@ inline Value result_schemas_value() {
     schema.emplace(
         "ResolvedStyle",
         object_schema(
-            {"text_align", "border_width", "opacity", "radius"},
+            {"text_align", "border_width", "opacity", "scale", "radius"},
             {"text_role", "text_color", "font_family", "text", "fill", "border"},
             {{"text_role", "string"}, {"text_color", "string"},
              {"font_family", "FontFamily"},
              {"text", "TextStyle"}, {"fill", "Rgba"},
              {"text_align", "Align"},
              {"border", "Rgba"}, {"border_width", "number"},
-             {"opacity", "number"}, {"radius", "number"}}));
+             {"opacity", "number"}, {"scale", "number"},
+             {"radius", "number"}}));
     schema.emplace(
         "TextStyle",
         object_schema(

@@ -69,8 +69,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
   `layout_exempt`、`text`、`spans`、`layout`、`style`、`state_style`、
   `children`。`spans` 是 `{text, text_color?, text_role?}` 数组；span 可独立
   指定颜色和 TextRole，按 run 参与测量、绘制、hit、caret 与选区。
-- `Style::opacity_channel`、`ColorMix::amount_channel` 与 `Layout` 的
-  `scroll_x_channel`/`scroll_y_channel` 是 Scene 通道名；只有
+- `Style::opacity_channel`、`Style::scale_channel`、`ColorMix::amount_channel` 与
+  `Layout` 的 `scroll_x_channel`/`scroll_y_channel` 是 Scene 通道名；只有
   `Scene::animations` 提供对应 `ui::AnimatedValue` 时生效，缺失产生
   `animation_channel_missing` 并回退到字面量。
 - `SizeSpec`：`{"mode":"hug"}`、`{"mode":"fixed","value":16}` /

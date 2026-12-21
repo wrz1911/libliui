@@ -94,6 +94,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 使用主题颜色和字体角色 | `Theme`、`ThemeColor`、`TextRole` |
 | 选择字体族（窗口 / 测量一致） | `Application::set_fonts` + `xun::Engine::create_with_fonts`（同一个 `libliui_core_font_desc`） | 五族可选（latin/cjk/numeric/lyrics/alternate）；窗口创建前设置；未设置沿用默认 |
 | 按节点切换字体族 | `Style::font_family`（`default`/`alternate`） | 只影响该节点文本；alternate 族为空时回退默认链 |
+| 节点级缩放 | `Style::scale` / `scale_channel` | 绘制围绕 box 中心缩放；布局、命中与 World 不变；回退 1 并报 scale_invalid |
 | 使用自定义主题色 | `Style::custom_text_color` / `custom_fill` / `custom_border` | 引用 Theme 的命名自定义色；custom > mix > 固定 token |
 | 派生自定义主题 | `Theme::with_color` / `with_metric` / `with_custom_color` | 复制内置主题并覆盖颜色/度量/命名自定义色，返回新句柄 |
 | 多套命名主题 | `ThemeSet`（`set` / `find` / `clone` / `names` / `standard`） | 调用方拥有的命名主题集合；内置 contrast/dark/light；无全局注册表 |

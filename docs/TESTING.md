@@ -6204,3 +6204,16 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
   scroll 测量后 clamp；缺失报 `animation_channel_missing`；
 - `core.xun` 覆盖 200 高内容、100 高视口、通道值 50 的 scroll_y；
 - `core.xun_json` 覆盖字段往返；应用 side.scroll 使用通道。
+
+
+## 321. 节点级缩放（B-735，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun(_json|_draw)?$' --output-on-failure
+```
+
+- `Style::scale` / `scale_channel` 解析；无效值报 `scale_invalid` 并回退 1；
+- `core.xun` 覆盖通道驱动与无效值；`core.xun_json` 覆盖字段往返；
+- `core.xun_draw` 用 Canvas transform 断言缩放后的矩阵；
+- feature 增 node_scale（62），diagnostics 35；应用按压缩放使用。
