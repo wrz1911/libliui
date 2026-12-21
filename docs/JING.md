@@ -931,7 +931,17 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   （`detach_current_turn()`）时挂起的审批按拒绝、询问按跳过结束，后台
   worker 不会卡在条件变量上；窗口不在前台时完成后发桌面通知“后台会话已
   完成回合”。侧栏 World 节点 `jing.session.<id>` 的 description 会追加
-  “ · 后台运行”。切回仍在后台运行的会话（`open_conversation()` 里
+  “ · 后台运行”。后台回合在聊天区底部显示后台任务条：
+  `conversation_viewport_rect()` 预留 `background_tasks_strip_height()` 高度，
+  每行显示 accent 圆点、`后台 · <会话标题> · <已运行秒数>s · <当前活动>`
+  （活动随 reasoning_delta/assistant_delta/model_started/compaction/
+  model_retry/tool_call/tool_result/assistant_message 更新，最多 3 行，多余
+  显示“另有 N 个”）和右侧“切回”，点击行调用 `open_conversation()`；
+  World 暴露 `jing.background` 组节点和 `jing.background.<session_id>` 按钮
+  （description `后台运行 · <活动>`，invoke 切回）；后台回合完成且当前会话
+  不是它时，当前聊天流追加一条 `Kind::meta` 提示“后台会话「标题」已完成
+  回合 · 点击上方后台条切回查看”。切回仍在后台运行的会话
+  （`open_conversation()` 里
   `session_is_running_background()` 命中）不是新建前台 Agent，而是
   `reattach_background_turn()` 把后台 Agent 连同 worker/tag 接回前台
   （`foreground=true`、`busy_=true`，history 与设置保持它自己的，不再从

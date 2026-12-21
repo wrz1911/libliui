@@ -5581,3 +5581,21 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   completion 300），断言“回合统计”World 节点包含 `模型 fake-model`、
   `缓存命中 1.5K (75%)`、`耗时 `、`输出 300 tokens`；
 - 全部 `jing.*` 测试通过。
+
+## 284. 后台并行任务在聊天中的呈现（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\.parallel$" --output-on-failure
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `BackgroundTurn` 记录 title、started_at、activity；`handle_background_event`
+  按事件类型更新 activity（思考/回答/模型请求/压缩/重试/工具调用/处理结果/已回复）；
+- 聊天区底部新增后台任务条（最多 3 行，预留视口高度，行显示标题、运行秒数、
+  活动与“切回”，点击 `open_conversation`）；World 暴露 `jing.background` 与
+  `jing.background.<session_id>`（invoke 切回）；
+- 后台回合完成且不是当前会话时，在当前聊天流追加 `Kind::meta` 提示行；
+- `jing.parallel` 断言 `jing.background` / `jing.background.<A>` 节点存在并通过
+  `act invoke` 切回 A；
+- 全部 `jing.*` 测试通过。

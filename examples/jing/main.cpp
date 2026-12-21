@@ -6021,6 +6021,92 @@ public:
         (void)input_edit_->set_selection(start, end);
     }
 
+    std::size_t background_task_row_count() const {
+        return std::min<std::size_t>(background_turns_.size(), 3);
+    }
+
+    float background_tasks_strip_height() const {
+        const std::size_t rows = background_task_row_count();
+        return rows == 0
+                   ? 0.0f
+                   : 30.0f * static_cast<float>(rows) + 4.0f;
+    }
+
+    Rect background_tasks_strip_rect() const {
+        const float height = background_tasks_strip_height();
+        if (height <= 0.0f) {
+            return {};
+        }
+        const Rect base = conversation_rect();
+        return Rect{base.x, base.y + base.height - height, base.width,
+                    height};
+    }
+
+    Rect background_task_row_rect(std::size_t index) const {
+        const Rect strip = background_tasks_strip_rect();
+        return Rect{strip.x,
+                    strip.y + 30.0f * static_cast<float>(index),
+                    strip.width, 28.0f};
+    }
+
+    bool activate_background_task_row(float x, float y) {
+        const std::size_t rows = background_task_row_count();
+        for (std::size_t index = 0; index < rows; ++index) {
+            if (contains(background_task_row_rect(index), x, y)) {
+                const std::string id =
+                    background_turns_[index]->session_id;
+                (void)open_conversation(id);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void draw_background_tasks_strip(libliui::ui::Canvas &canvas) {
+        const std::size_t rows = background_task_row_count();
+        if (rows == 0) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        for (std::size_t index = 0; index < rows; ++index) {
+            const BackgroundTurn &turn = *background_turns_[index];
+            const Rect row = background_task_row_rect(index);
+            (void)canvas.fill(row, 8.0f, ThemeColor::fill);
+            (void)canvas.stroke(row, 8.0f, 1.0f, ThemeColor::line);
+            (void)canvas.fill(
+                Rect{row.x + 10.0f, row.y + 10.0f, 8.0f, 8.0f},
+                4.0f, ThemeColor::accent);
+            const std::int64_t elapsed =
+                std::chrono::duration_cast<std::chrono::seconds>(
+                    now - turn.started_at)
+                    .count();
+            const std::string title =
+                turn.title.empty() ? session_title_for(turn.session_id)
+                                   : turn.title;
+            std::string label = "后台 · " + title + " · " +
+                                std::to_string(std::max<std::int64_t>(
+                                    0, elapsed)) +
+                                "s";
+            if (!turn.activity.empty()) {
+                label += " · " + turn.activity;
+            }
+            if (index + 1 == rows &&
+                background_turns_.size() > rows) {
+                label += " · 另有 " +
+                         std::to_string(background_turns_.size() -
+                                        rows) +
+                         " 个";
+            }
+            (void)canvas.draw_text(
+                row.x + 26.0f, row.y + 19.0f,
+                ellipsize_utf8(label, 56), TextRole::label,
+                ThemeColor::text);
+            (void)canvas.draw_text(
+                row.x + row.width - 68.0f, row.y + 19.0f, "切回",
+                TextRole::caption, ThemeColor::accent);
+        }
+    }
+
     Rect conversation_viewport_rect() const {
         Rect viewport = conversation_rect();
         if (goal_) {
@@ -6028,6 +6114,12 @@ public:
             viewport.y += reserved;
             viewport.height =
                 std::max(80.0f, viewport.height - reserved);
+        }
+        const float background_height = background_tasks_strip_height();
+        if (background_height > 0.0f) {
+            viewport.height = std::max(
+                80.0f,
+                viewport.height - background_height - 8.0f);
         }
         return viewport;
     }
@@ -7920,6 +8012,9 @@ public:
 
     struct BackgroundTurn {
         std::string session_id;
+        std::string title;
+        std::chrono::steady_clock::time_point started_at{};
+        std::string activity;
         std::unique_ptr<jing::Agent> agent;
         std::thread worker;
         std::shared_ptr<AgentWorkerState> state;
@@ -7951,6 +8046,9 @@ public:
         }
         auto turn = std::make_unique<BackgroundTurn>();
         turn->session_id = session_store->current_id();
+        turn->title = session_store->current_title();
+        turn->started_at = std::chrono::steady_clock::now();
+        turn->activity = "正在思考…";
         turn->agent = std::move(agent);
         turn->worker = std::move(worker_);
         turn->state = worker_state_;
@@ -8037,6 +8135,9 @@ public:
                 continue;
             }
             BackgroundTurn *turn = it->get();
+            const std::string finished_title =
+                turn->title.empty() ? session_title_for(session_id)
+                                    : turn->title;
             if (turn->worker.joinable()) {
                 turn->worker.join();
             }
@@ -8049,6 +8150,17 @@ public:
                     "会话在后台完成了回合；切回该会话可查看结果。");
             }
             background_turns_.erase(it);
+            if (session_store && session_store->has_current() &&
+                session_id != session_store->current_id()) {
+                append_entry(
+                    Entry::Channel::conversation, Entry::Kind::meta,
+                    "后台完成",
+                    "后台会话「" + ellipsize_utf8(finished_title, 24) +
+                        "」已完成回合 · 点击上方后台条切回查看");
+                if (conversation_follow_live_) {
+                    conversation_scroll_to_bottom_ = true;
+                }
+            }
             if (!last_background_reply_.empty()) {
                 if (window_unattended()) {
                     notify_desktop("后台会话已完成回合",
@@ -8058,6 +8170,7 @@ public:
             }
             status = "后台会话已完成回合";
             world_dirty_ = true;
+            request_frame();
             return;
         }
     }
@@ -8076,19 +8189,61 @@ public:
                 std::move(text));
             world_dirty_ = true;
         };
+        for (auto &turn : background_turns_) {
+            if (turn->session_id != session_id) {
+                continue;
+            }
+            switch (event.kind) {
+                case jing::AgentEventKind::reasoning_delta:
+                    turn->activity = "正在思考…";
+                    break;
+                case jing::AgentEventKind::assistant_delta:
+                    turn->activity = "正在回答…";
+                    break;
+                case jing::AgentEventKind::model_started:
+                    turn->activity = "正在请求模型…";
+                    break;
+                case jing::AgentEventKind::compaction:
+                    turn->activity = "压缩上下文…";
+                    break;
+                case jing::AgentEventKind::model_retry:
+                    turn->activity = "模型重试…";
+                    break;
+                default:
+                    break;
+            }
+            break;
+        }
         switch (event.kind) {
             case jing::AgentEventKind::assistant_message:
                 append(Entry::Channel::conversation,
                        Entry::Kind::assistant, "景", event.text);
                 last_background_reply_ = event.text;
+                for (auto &turn : background_turns_) {
+                    if (turn->session_id == session_id) {
+                        turn->activity = "已回复";
+                    }
+                }
                 break;
             case jing::AgentEventKind::tool_call:
                 append(Entry::Channel::system, Entry::Kind::process,
                        event.title, event.text);
+                for (auto &turn : background_turns_) {
+                    if (turn->session_id == session_id) {
+                        turn->activity =
+                            "调用工具 · " +
+                            tool_step_label(event.title, event.text);
+                    }
+                }
                 break;
             case jing::AgentEventKind::tool_result:
                 append(Entry::Channel::system, Entry::Kind::tool,
                        event.title, event.text);
+                for (auto &turn : background_turns_) {
+                    if (turn->session_id == session_id) {
+                        turn->activity = "处理工具结果…";
+                    }
+                }
                 break;
             case jing::AgentEventKind::error:
                 append(Entry::Channel::conversation,
@@ -13019,6 +13174,11 @@ public:
             }
             return;
         }
+        if (event.type == PointerEventType::press &&
+            event.button == PointerButton::left &&
+            activate_background_task_row(event.x, event.y)) {
+            return;
+        }
         if (goal_ && !account_panel_open_ && !model_menu_open_ &&
             !permission_menu_open_) {
             if (event.type == PointerEventType::press &&
@@ -14770,6 +14930,7 @@ public:
                           &live_conversation_entries_,
                           live_entries_generation_,
                           &App::draw_entry_image_overlay, this);
+        draw_background_tasks_strip(canvas);
 
         const Rect panel = input_panel_rect();
         (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
@@ -16151,6 +16312,15 @@ private:
         if (action_view == "invoke") {
             if (node_view == "jing.new_chat") {
                 if (!app->new_conversation()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view.starts_with("jing.background.")) {
+                const std::string id(
+                    node_view.substr(std::string_view("jing.background.")
+                                         .size()));
+                if (id.empty() || !app->open_conversation(id)) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
                 return finish();
@@ -18529,6 +18699,54 @@ private:
             }
         }
 
+        if (!background_turns_.empty()) {
+            const Rect strip = background_tasks_strip_rect();
+            libliui_agency_node_desc group{};
+            group.struct_size =
+                static_cast<std::uint32_t>(sizeof(group));
+            group.id = "jing.background";
+            group.parent = "jing.window";
+            group.role = "group";
+            group.name = "后台任务";
+            const std::string group_desc =
+                std::to_string(background_turns_.size()) +
+                " 个后台会话正在运行";
+            group.description = group_desc.c_str();
+            group.bounds[0] = strip.x;
+            group.bounds[1] = strip.y;
+            group.bounds[2] = strip.width;
+            group.bounds[3] = strip.height;
+            set_dynamic_node(group);
+            const std::size_t rows = background_task_row_count();
+            for (std::size_t index = 0; index < rows; ++index) {
+                const BackgroundTurn &turn = *background_turns_[index];
+                const std::string title =
+                    turn.title.empty()
+                        ? session_title_for(turn.session_id)
+                        : turn.title;
+                const std::string node_id =
+                    "jing.background." + turn.session_id;
+                std::string description = "后台运行 · " + turn.activity;
+                const Rect row = background_task_row_rect(index);
+                libliui_agency_node_desc item{};
+                item.struct_size =
+                    static_cast<std::uint32_t>(sizeof(item));
+                item.id = node_id.c_str();
+                item.parent = "jing.background";
+                item.role = "button";
+                item.name = title.c_str();
+                item.description = description.c_str();
+                item.value = turn.session_id.c_str();
+                item.bounds[0] = row.x;
+                item.bounds[1] = row.y;
+                item.bounds[2] = row.width;
+                item.bounds[3] = row.height;
+                item.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                item.actions = invoke_actions;
+                item.action_count = 1;
+                set_dynamic_node(item);
+            }
+        }
         if (session_context_menu_open_) {
             libliui_agency_node_desc menu{};
             menu.struct_size =

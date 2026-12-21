@@ -214,13 +214,28 @@ def main() -> int:
             time.monotonic() + 2,
             "session A still running after B answered",
         )
+        # The chat pane shows a background-task strip with one row per
+        # background session; clicking the row (act invoke) switches back.
+        helpers.wait_for(
+            agent.snapshot,
+            lambda value: any(
+                node.get("id") == "jing.background" for node in value
+            )
+            and any(
+                node.get("id") == "jing.background." + session_a
+                and "后台运行" in str(node.get("description", ""))
+                for node in value
+            ),
+            time.monotonic() + 4,
+            "background task strip lists session A",
+        )
 
         # Switch back to A while its turn is still running: the
         # background agent is reattached to the foreground (busy stop
         # button visible, no second agent for the same session).
         agent.call(
-            "command",
-            {"name": "session.open", "args": {"id": session_a}},
+            "act",
+            {"node": "jing.background." + session_a, "action": "invoke"},
         )
         helpers.wait_for(
             agent.snapshot,
