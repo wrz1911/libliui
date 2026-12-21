@@ -1149,7 +1149,7 @@ inline bool parse_layout(const Value &value, std::string_view path,
     }
     if (!reject_unknown(
             *object,
-            {"width", "height", "padding", "gap", "columns", "clip",
+            {"width", "height", "aspect", "padding", "gap", "columns", "clip",
              "align_x", "align_y", "max_lines", "overflow",
              "scroll_axis", "scroll_x", "scroll_y"},
             path, error)) {
@@ -1166,6 +1166,18 @@ inline bool parse_layout(const Value &value, std::string_view path,
                              out.height, error)) {
             return false;
         }
+    }
+    if (const Value *aspect = member(*object, "aspect")) {
+        double number = 0.0;
+        if (!as_number(*aspect, field_path(path, "aspect"), number,
+                       error)) {
+            return false;
+        }
+        if (!std::isfinite(number)) {
+            return fail(error, field_path(path, "aspect"),
+                        "aspect must be finite");
+        }
+        out.aspect = static_cast<float>(number);
     }
     if (const Value *padding = member(*object, "padding")) {
         if (!parse_padding(*padding, field_path(path, "padding"),
@@ -1635,22 +1647,27 @@ inline bool state_style_has_fields(const StateStyle &styles) noexcept {
 }
 
 inline Value layout_value(const Layout &layout) {
-    return make_object({{"width", size_spec_value(layout.width)},
-                        {"height", size_spec_value(layout.height)},
-                        {"padding", padding_value(layout.padding)},
-                        {"gap", length_value(layout.gap)},
-                        {"columns", Value(static_cast<double>(layout.columns))},
-                        {"clip", Value(layout.clip)},
-                        {"align_x", Value(align_name(layout.align_x))},
-                        {"align_y", Value(align_name(layout.align_y))},
-                        {"max_lines",
-                         Value(static_cast<double>(layout.max_lines))},
-                        {"overflow",
-                         Value(overflow_name(layout.overflow))},
-                        {"scroll_axis",
-                         Value(scroll_axis_name(layout.scroll_axis))},
-                        {"scroll_x", Value(layout.scroll_x)},
-                        {"scroll_y", Value(layout.scroll_y)}});
+    Object object;
+    object.emplace("width", size_spec_value(layout.width));
+    object.emplace("height", size_spec_value(layout.height));
+    if (layout.aspect) {
+        object.emplace("aspect", Value(*layout.aspect));
+    }
+    object.emplace("padding", padding_value(layout.padding));
+    object.emplace("gap", length_value(layout.gap));
+    object.emplace("columns",
+                   Value(static_cast<double>(layout.columns)));
+    object.emplace("clip", Value(layout.clip));
+    object.emplace("align_x", Value(align_name(layout.align_x)));
+    object.emplace("align_y", Value(align_name(layout.align_y)));
+    object.emplace("max_lines",
+                   Value(static_cast<double>(layout.max_lines)));
+    object.emplace("overflow", Value(overflow_name(layout.overflow)));
+    object.emplace("scroll_axis",
+                   Value(scroll_axis_name(layout.scroll_axis)));
+    object.emplace("scroll_x", Value(layout.scroll_x));
+    object.emplace("scroll_y", Value(layout.scroll_y));
+    return Value(std::move(object));
 }
 
 inline Value node_value(const Node &node) {
@@ -2128,10 +2145,11 @@ inline Value scene_schema_value() {
     schema.emplace(
         "Layout",
         object_schema(
-            {}, {"width", "height", "padding", "gap", "columns", "clip",
+            {}, {"width", "height", "aspect", "padding", "gap", "columns", "clip",
                  "align_x", "align_y", "max_lines", "overflow",
                  "scroll_axis", "scroll_x", "scroll_y"},
             {{"width", "SizeSpec"}, {"height", "SizeSpec"},
+             {"aspect", "number"},
              {"padding", "Length or Insets"}, {"gap", "Length"},
              {"columns", "integer"}, {"clip", "boolean"},
              {"align_x", "Align"}, {"align_y", "Align"},

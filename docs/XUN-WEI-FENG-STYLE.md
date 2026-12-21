@@ -755,6 +755,9 @@ xun.catalog
 - B-709 起 `Node::spans` 支持同一文本节点内按 span 着色：span 只覆盖
   `text_color`，不改变字体/字号/排版的文本几何，测量、hit、caret 和选区
   仍使用整段文本；省略号显示模式目前回退为整段基础色，不保留 span 颜色；
+- B-710 起 `Layout::aspect` 在只有一条轴有确定尺寸时推导另一条轴：width
+  明确则 height=width/aspect，height 明确则 width=height*aspect；两轴都
+  明确时不改动，非正/非有限 aspect 产生 `aspect_invalid` warning；
 - 可选 JSON 投影 [xun_json.hpp](../include/libliui/xun_json.hpp)：无外部依赖
   解析 Scene、输出 Catalog/Plan/Validation JSON；未知字段/枚举严格报错；
   `run_tool` 提供 catalog/solve/inspect/validate/patch/diff/measure/hit/

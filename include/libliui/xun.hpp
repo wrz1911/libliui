@@ -167,6 +167,7 @@ struct SizeSpec {
 struct Layout {
     SizeSpec width;
     SizeSpec height;
+    std::optional<float> aspect;
     Insets padding;
     Length gap;
     std::size_t columns = 1;
@@ -423,6 +424,7 @@ enum class DiagnosticCode : std::uint8_t {
     image_needs_size,
     image_missing_name,
     image_has_children,
+    aspect_invalid,
 };
 
 struct Diagnostic {
@@ -884,7 +886,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 26> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 27> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -927,9 +929,10 @@ inline constexpr std::array<DiagnosticInfo, 26> diagnostic_infos{{
      Severity::error},
     {DiagnosticCode::image_has_children, "image_has_children",
      Severity::error},
+    {DiagnosticCode::aspect_invalid, "aspect_invalid", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 52> feature_infos{{
+inline constexpr std::array<std::string_view, 53> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -982,6 +985,7 @@ inline constexpr std::array<std::string_view, 52> feature_infos{{
     "text_align",
     "layout_exempt",
     "rich_runs",
+    "aspect_ratio",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1196,6 +1200,10 @@ inline void cache_append_state_style(std::string &out,
 inline void cache_append_layout(std::string &out, const Layout &layout) {
     cache_append_size_spec(out, layout.width);
     cache_append_size_spec(out, layout.height);
+    cache_append_optional(out, layout.aspect,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
     cache_append_padding(out, layout.padding);
     cache_append_length(out, layout.gap);
     cache_append(out, layout.columns);
@@ -1442,6 +1450,8 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"set Node::image to a registered image name"};
         case DiagnosticCode::image_has_children:
             return {"remove children or use a container kind"};
+        case DiagnosticCode::aspect_invalid:
+            return {"set Layout::aspect to a positive finite number"};
     }
     return {};
 }
@@ -1460,6 +1470,26 @@ inline void add_diagnostic(std::vector<Diagnostic> &diagnostics,
         .available = available,
         .suggestions = diagnostic_suggestions(code),
     });
+}
+
+inline void apply_aspect(const Node &node, AxisResult &width,
+                         AxisResult &height,
+                         std::vector<Diagnostic> &diagnostics) {
+    if (!node.layout.aspect) {
+        return;
+    }
+    const float aspect = *node.layout.aspect;
+    if (!std::isfinite(aspect) || aspect <= 0.0f) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::aspect_invalid, node,
+                       "aspect must be positive and finite");
+        return;
+    }
+    if (width.exact && !height.exact) {
+        height = AxisResult{width.size / aspect, true};
+    } else if (height.exact && !width.exact) {
+        width = AxisResult{height.size * aspect, true};
+    }
 }
 
 inline void validate_node(const Node &node,
@@ -1933,12 +1963,13 @@ inline Measure measure_text_node(
                                       pad_bottom};
     const float pad_x = pad_left + pad_right;
     const float pad_y = pad_top + pad_bottom;
-    const AxisResult width =
+    AxisResult width =
         resolve_axis(node.layout.width, tokens, env.max_width,
                      env.fill_width, env.forced_width);
-    const AxisResult height =
+    AxisResult height =
         resolve_axis(node.layout.height, tokens, env.max_height,
                      env.fill_height, env.forced_height);
+    apply_aspect(node, width, height, diagnostics);
     measured.width_exact = width.exact;
     measured.height_exact = height.exact;
     report_width_fill_limit(node, env, env.forced_width.has_value(),
@@ -2003,12 +2034,13 @@ inline Measure measure_custom_node(
                                       pad_bottom};
     const float pad_x = pad_left + pad_right;
     const float pad_y = pad_top + pad_bottom;
-    const AxisResult width =
+    AxisResult width =
         resolve_axis(node.layout.width, tokens, env.max_width,
                      env.fill_width, env.forced_width);
-    const AxisResult height =
+    AxisResult height =
         resolve_axis(node.layout.height, tokens, env.max_height,
                      env.fill_height, env.forced_height);
+    apply_aspect(node, width, height, diagnostics);
     measured.width_exact = width.exact;
     measured.height_exact = height.exact;
     report_width_fill_limit(node, env, env.forced_width.has_value(),
@@ -2039,12 +2071,13 @@ inline Measure measure_image_node(
                                       pad_bottom};
     const float pad_x = pad_left + pad_right;
     const float pad_y = pad_top + pad_bottom;
-    const AxisResult width =
+    AxisResult width =
         resolve_axis(node.layout.width, tokens, env.max_width,
                      env.fill_width, env.forced_width);
-    const AxisResult height =
+    AxisResult height =
         resolve_axis(node.layout.height, tokens, env.max_height,
                      env.fill_height, env.forced_height);
+    apply_aspect(node, width, height, diagnostics);
     measured.width_exact = width.exact;
     measured.height_exact = height.exact;
     report_width_fill_limit(node, env, env.forced_width.has_value(),
@@ -2182,12 +2215,13 @@ inline Measure measure_container(
     const float pad_x = pad_left + pad_right;
     const float pad_y = pad_top + pad_bottom;
     measured.gap = tokens.resolve(node.layout.gap);
-    const AxisResult width =
+    AxisResult width =
         resolve_axis(node.layout.width, tokens, env.max_width,
                      env.fill_width, env.forced_width);
-    const AxisResult height =
+    AxisResult height =
         resolve_axis(node.layout.height, tokens, env.max_height,
                      env.fill_height, env.forced_height);
+    apply_aspect(node, width, height, diagnostics);
     measured.width_exact = width.exact;
     measured.height_exact = height.exact;
     report_width_fill_limit(node, env, env.forced_width.has_value(),

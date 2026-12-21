@@ -200,6 +200,17 @@ int main() {
                "parse/serialize layout_exempt")) {
         return 1;
     }
+    const auto aspect_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"aspect-root","kind":"grid","layout":{"width":{"mode":"fill"},"height":{"mode":"hug"},"aspect":1.5,"columns":3}}})");
+    if (!check(aspect_scene.has_value() &&
+                   aspect_scene->root.layout.aspect.has_value() &&
+                   near(*aspect_scene->root.layout.aspect, 1.5f) &&
+                   libliui::xun::json::scene_to_json(*aspect_scene)
+                           .find("\"aspect\":1.5") !=
+                       std::string::npos,
+               "parse/serialize layout aspect")) {
+        return 1;
+    }
     const auto span_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"span-root","kind":"text","role":"body","spans":[{"text":"A","text_color":"danger"},{"text":"B","text_color":"accent"}],"layout":{"width":{"mode":"fixed","value":200},"height":{"mode":"fixed","value":40}}}})");
     if (!check(span_scene.has_value() &&

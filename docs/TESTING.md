@@ -5783,3 +5783,17 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
   result_schemas 同步；`SetText` 清除 spans；
 - `core.xun` 覆盖 spans 文本拼接与颜色，`core.xun_json` 覆盖解析/输出；
   feature 增 rich_runs（52）。
+
+
+## 296. 巽为风 Layout::aspect 宽高比（B-710，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Layout::aspect` 在 width 明确时推导 height，在 height 明确时推导 width；
+  两轴都明确时不改动；非正/非有限触发 `aspect_invalid` warning；
+- `core.xun` 覆盖 Hug column 内 Fill grid aspect=1 推导为 300×300，以及
+  aspect=0 的诊断；`core.xun_json` 覆盖解析/输出；feature 增 aspect_ratio
+  （53），diagnostics 增 aspect_invalid（27）。

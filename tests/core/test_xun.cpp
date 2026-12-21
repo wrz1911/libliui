@@ -137,8 +137,8 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 26 &&
-                   listed.features.size() == 52 &&
+                   listed.diagnostics.size() == 27 &&
+                   listed.features.size() == 53 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -341,6 +341,38 @@ int main() {
                    span_plan->root.children[0].text_spans[0].text == "A" &&
                    span_plan->root.children[0].text_spans[1].text == "B",
                "rich text spans keep colors and content")) {
+        return 1;
+    }
+    Scene aspect_scene;
+    aspect_scene.root.id = "aspect-root";
+    aspect_scene.root.kind = Kind::column;
+    aspect_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(300.0f));
+    aspect_scene.root.layout.height = SizeSpec::hug();
+    Node aspect_grid;
+    aspect_grid.id = "aspect-grid";
+    aspect_grid.kind = Kind::grid;
+    aspect_grid.layout.width = SizeSpec::fill();
+    aspect_grid.layout.height = SizeSpec::hug();
+    aspect_grid.layout.aspect = 1.0f;
+    aspect_grid.layout.columns = 3;
+    aspect_scene.root.children = {aspect_grid};
+    const auto aspect_plan =
+        engine->solve(*theme, aspect_scene, Viewport{300.0f, 400.0f});
+    if (!check(aspect_plan.has_value() && aspect_plan->diagnostics.empty() &&
+                   near(aspect_plan->root.box.height, 300.0f) &&
+                   near(aspect_plan->root.children[0].box.width, 300.0f) &&
+                   near(aspect_plan->root.children[0].box.height, 300.0f),
+               "aspect derives the missing axis")) {
+        return 1;
+    }
+    aspect_scene.root.children[0].layout.aspect = 0.0f;
+    const auto bad_aspect_plan =
+        engine->solve(*theme, aspect_scene, Viewport{300.0f, 400.0f});
+    if (!check(bad_aspect_plan.has_value() &&
+                   has_code(*bad_aspect_plan,
+                            DiagnosticCode::aspect_invalid),
+               "invalid aspect is diagnosed")) {
         return 1;
     }
     const auto caret =

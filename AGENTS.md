@@ -626,6 +626,10 @@
   SolvedNode 输出 text_spans（解析颜色）；颜色不改文本几何，measure/
   hit/caret/selection 仍按整段；JSON/schema/cache/diff 同步，SetText 清空
   spans；feature 增 rich_runs（52）。省略号模式回退整段基础色。
+- 巽为风 aspect（B-710）：Layout 增加 aspect；一轴明确时推导另一轴，
+  两轴固定不改；非正/非有限报告 aspect_invalid（27）；JSON/schema/
+  LayoutCache keys 同步；`core.xun` 覆盖 grid 300×300 与无效 aspect；
+  feature 增 aspect_ratio（53）。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

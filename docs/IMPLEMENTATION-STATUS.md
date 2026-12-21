@@ -51,6 +51,7 @@
   B-706 补 Style::text_align 文本对齐；
   B-708 补 Node::layout_exempt 浮层/背景布局；
   B-709 补文本 span 分段着色；
+  B-710 补 Layout::aspect 宽高比约束；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变
