@@ -65,7 +65,7 @@
 #include "git_history.hpp"
 #include "goal.hpp"
 #include "job_service.hpp"
-#include "markdown.hpp"
+#include "libliui/ui/markdown.hpp"
 #include "memory_service.hpp"
 #include "recovery.hpp"
 #include "retention.hpp"
@@ -118,6 +118,17 @@ using libliui::ui::ScrollbarPart;
 using libliui::ui::TextEdit;
 using libliui::ui::DocumentBuilder;
 using libliui::ui::DocumentRun;
+
+libliui::ui::markdown::Options jing_markdown_options(float indent,
+                                                     float after) {
+    libliui::ui::markdown::Options options;
+    options.indent = indent;
+    options.after = after;
+    options.code_copy_link = [](std::size_t index) {
+        return std::string("jing-copy-code:") + std::to_string(index);
+    };
+    return options;
+}
 
 using Entry = jing::Entry;
 
@@ -4456,8 +4467,9 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         // Model answers are Markdown: render headings, lists, code blocks,
         // quotes, rules, tables and inline bold/code/links.
         const std::string cleaned = display_clean_text(body_text);
-        jing::markdown::render(builder, cleaned, 0.0f,
-                               stream_continuation ? 2.0f : 8.0f);
+        libliui::ui::markdown::render(
+            builder, cleaned,
+            jing_markdown_options(0.0f, stream_continuation ? 2.0f : 8.0f));
         append_artifact_footer();
         append_copy_footer();
         append_image_thumb();
@@ -13134,7 +13146,7 @@ public:
             }
             const std::string cleaned = display_clean_text(body);
             const std::vector<std::string> blocks =
-                jing::markdown::code_blocks(cleaned);
+                libliui::ui::markdown::code_blocks(cleaned);
             if (block_index < blocks.size() && !blocks[block_index].empty()) {
                 (void)window->copy_text(blocks[block_index]);
                 status = "已复制代码";

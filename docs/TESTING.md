@@ -6270,3 +6270,6 @@ ctest --test-dir build -R '^jing\.markdown$' --output-on-failure
   行内粗体/代码/链接；不支持斜体（文档模型无 italic）、HTML、引用式链接与转义；
 - `jing.markdown` 同时覆盖公共 API（无应用专用链接）与自定义 `code_copy_link`；
   Jing 真实窗口构建通过。
+- B-743：Jing 的 `examples/jing/main.cpp` 直接 include `libliui/ui/markdown.hpp` 并使用
+  本地 `jing_markdown_options()` 注入 `jing-copy-code:`；删除旧
+  `examples/jing/markdown.hpp`，测试 target 不再把 examples/jing 加进 include path。

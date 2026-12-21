@@ -1,5 +1,3 @@
-#include "markdown.hpp"
-
 #include "libliui/ui/markdown.hpp"
 
 #include <cstdio>
@@ -9,6 +7,18 @@
 namespace {
 
 int failures = 0;
+
+void jing_render(libliui::ui::DocumentBuilder &builder,
+                 std::string_view text, float indent = 0.0f,
+                 float after = 8.0f) {
+    libliui::ui::markdown::Options options;
+    options.indent = indent;
+    options.after = after;
+    options.code_copy_link = [](std::size_t index) {
+        return std::string("jing-copy-code:") + std::to_string(index);
+    };
+    libliui::ui::markdown::render(builder, text, options);
+}
 
 void check(bool condition, const char *message) {
     if (!condition) {
@@ -37,7 +47,7 @@ int main() {
     {
         // Headings map to title/heading/lead roles and are bold.
         DocumentBuilder builder;
-        jing::markdown::render(builder, "# One\n\n## Two\n\n### Three\n",
+        jing_render(builder, "# One\n\n## Two\n\n### Three\n",
                                0.0f, 8.0f);
         check(builder.paragraph_count() == 3, "three heading blocks");
         const auto &p0 = builder.paragraphs()[0];
@@ -58,7 +68,7 @@ int main() {
     {
         // Inline bold, code and links become styled runs.
         DocumentBuilder builder;
-        jing::markdown::render(
+        jing_render(
             builder,
             "Hello **bold** and `code` and [link](https://example.test).\n",
             0.0f, 8.0f);
@@ -93,7 +103,7 @@ int main() {
     {
         // Fenced code block: language label + CODE-styled mono block.
         DocumentBuilder builder;
-        jing::markdown::render(
+        jing_render(
             builder, "before\n\n```cpp\nint x = 1;\nint y = 2;\n```\n\nafter\n",
             0.0f, 8.0f);
         check(builder.paragraph_count() == 4,
@@ -121,7 +131,7 @@ int main() {
     {
         // Lists: bullet and ordered prefixes, indentation by nesting.
         DocumentBuilder builder;
-        jing::markdown::render(builder,
+        jing_render(builder,
                                "- alpha\n- beta\n  - nested\n\n1. one\n2. two\n",
                                0.0f, 8.0f);
         check(builder.paragraph_count() == 5, "five list items");
@@ -139,7 +149,7 @@ int main() {
     {
         // Blockquote: QUOTE style, dim text, markers stripped.
         DocumentBuilder builder;
-        jing::markdown::render(builder, "> quoted **text**\n> second\n",
+        jing_render(builder, "> quoted **text**\n> second\n",
                                0.0f, 8.0f);
         check(builder.paragraph_count() == 1, "quote is one block");
         const auto &quote = builder.paragraphs()[0];
@@ -155,7 +165,7 @@ int main() {
     {
         // Horizontal rule: empty RULE block.
         DocumentBuilder builder;
-        jing::markdown::render(builder, "above\n\n---\n\nbelow\n", 0.0f, 8.0f);
+        jing_render(builder, "above\n\n---\n\nbelow\n", 0.0f, 8.0f);
         check(builder.paragraph_count() == 3, "paragraph, rule, paragraph");
         const auto &rule = builder.paragraphs()[1];
         check(rule.run_count == 0 &&
@@ -166,7 +176,7 @@ int main() {
     {
         // GFM table: header bold mono, body mono, separator dropped.
         DocumentBuilder builder;
-        jing::markdown::render(
+        jing_render(
             builder,
             "| name | value |\n|------|-------|\n| a    | 1     |\n| b    | 2     |\n",
             0.0f, 8.0f);
@@ -186,7 +196,7 @@ int main() {
     {
         // Unmatched markers stay literal; plain paragraphs join lines.
         DocumentBuilder builder;
-        jing::markdown::render(builder, "first line\nsecond * star\n\n```\nunclosed\n",
+        jing_render(builder, "first line\nsecond * star\n\n```\nunclosed\n",
                                0.0f, 8.0f);
         check(builder.paragraph_count() == 3,
               "paragraph, copy label and unclosed code");
@@ -209,7 +219,7 @@ int main() {
         const std::string text =
             "intro\n\n```sh\necho a\n```\n\n```cpp\nint b;\n```\n";
         const std::vector<std::string> blocks =
-            jing::markdown::code_blocks(text);
+            libliui::ui::markdown::code_blocks(text);
         check(blocks.size() == 2 && blocks[0] == "echo a" &&
                   blocks[1] == "int b;",
               "code_blocks returns fenced blocks in render order");
