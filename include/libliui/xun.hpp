@@ -246,6 +246,7 @@ struct Node {
     std::string role_name;
     std::string image;
     bool hit_transparent = false;
+    bool layout_exempt = false;
     State state = State::none;
     std::string leaf;
     Layout layout;
@@ -430,6 +431,7 @@ struct SolvedNode {
     std::string leaf;
     std::string image;
     bool hit_transparent = false;
+    bool layout_exempt = false;
     Box box;
     Box content;
     bool clip = false;
@@ -915,7 +917,7 @@ inline constexpr std::array<DiagnosticInfo, 26> diagnostic_infos{{
      Severity::error},
 }};
 
-inline constexpr std::array<std::string_view, 50> feature_infos{{
+inline constexpr std::array<std::string_view, 51> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -966,6 +968,7 @@ inline constexpr std::array<std::string_view, 50> feature_infos{{
     "draw_report",
     "hit_chain",
     "text_align",
+    "layout_exempt",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1060,6 +1063,7 @@ struct Measure {
     float scroll_extent_width = 0.0f;
     float scroll_extent_height = 0.0f;
     std::vector<Measure> children;
+    bool layout_exempt = false;
 };
 
 struct LayoutCacheEntry {
@@ -1198,6 +1202,9 @@ inline void cache_append_node(std::string &out, const Node &node) {
     cache_append_text(out, node.role_name);
     cache_append(out, node.state);
     cache_append_text(out, node.leaf);
+    cache_append_text(out, node.image);
+    cache_append(out, node.hit_transparent);
+    cache_append(out, node.layout_exempt);
     cache_append_text(out, node.text);
     cache_append_layout(out, node.layout);
     cache_append_style(out, node.style);
@@ -1999,6 +2006,9 @@ inline Measure measure_image_node(
 inline float max_child_width(const Measure &measured) noexcept {
     float result = 0.0f;
     for (const Measure &child : measured.children) {
+        if (child.layout_exempt) {
+            continue;
+        }
         result = std::max(result, child.width);
     }
     return result;
@@ -2007,6 +2017,9 @@ inline float max_child_width(const Measure &measured) noexcept {
 inline float max_child_height(const Measure &measured) noexcept {
     float result = 0.0f;
     for (const Measure &child : measured.children) {
+        if (child.layout_exempt) {
+            continue;
+        }
         result = std::max(result, child.height);
     }
     return result;
@@ -2015,11 +2028,16 @@ inline float max_child_height(const Measure &measured) noexcept {
 inline float sum_child_widths(const Measure &measured,
                               float gap) noexcept {
     float result = 0.0f;
-    for (std::size_t index = 0; index < measured.children.size(); ++index) {
-        if (index != 0) {
+    bool first = true;
+    for (const Measure &child : measured.children) {
+        if (child.layout_exempt) {
+            continue;
+        }
+        if (!first) {
             result += gap;
         }
-        result += measured.children[index].width;
+        first = false;
+        result += child.width;
     }
     return result;
 }
@@ -2027,11 +2045,16 @@ inline float sum_child_widths(const Measure &measured,
 inline float sum_child_heights(const Measure &measured,
                                float gap) noexcept {
     float result = 0.0f;
-    for (std::size_t index = 0; index < measured.children.size(); ++index) {
-        if (index != 0) {
+    bool first = true;
+    for (const Measure &child : measured.children) {
+        if (child.layout_exempt) {
+            continue;
+        }
+        if (!first) {
             result += gap;
         }
-        result += measured.children[index].height;
+        first = false;
+        result += child.height;
     }
     return result;
 }
@@ -2140,15 +2163,27 @@ inline Measure measure_container(
 
     const std::size_t count = node.children.size();
     std::vector<Measure> children(count);
+    std::vector<std::size_t> flow_indices;
+    flow_indices.reserve(count);
+    for (std::size_t index = 0; index < count; ++index) {
+        children[index].layout_exempt =
+            node.children[index].layout_exempt;
+        if (!node.children[index].layout_exempt) {
+            flow_indices.push_back(index);
+        }
+    }
+    const std::size_t flow_count = flow_indices.size();
     std::vector<float> weights(count, 0.0f);
     std::vector<std::uint8_t> is_fill(count, 0);
     const float gaps =
-        count > 1 ? measured.gap * static_cast<float>(count - 1) : 0.0f;
+        flow_count > 1
+            ? measured.gap * static_cast<float>(flow_count - 1)
+            : 0.0f;
 
     if (node.kind == Kind::row && width.exact) {
         float non_fill_width = 0.0f;
         bool has_fill = false;
-        for (std::size_t index = 0; index < count; ++index) {
+        for (std::size_t index : flow_indices) {
             const Node &child = node.children[index];
             if (child.layout.width.mode == SizeMode::fill) {
                 is_fill[index] = 1;
@@ -2163,7 +2198,7 @@ inline Measure measure_container(
         }
         if (has_fill) {
             std::vector<float> sizes(count, 0.0f);
-            for (std::size_t index = 0; index < count; ++index) {
+            for (std::size_t index : flow_indices) {
                 if (is_fill[index] == 0) {
                     sizes[index] = children[index].width;
                 }
@@ -2171,7 +2206,7 @@ inline Measure measure_container(
             distribute_fill_sizes(
                 sizes, weights, is_fill,
                 content_max_width - non_fill_width - gaps);
-            for (std::size_t index = 0; index < count; ++index) {
+            for (std::size_t index : flow_indices) {
                 if (is_fill[index] == 0) {
                     continue;
                 }
@@ -2185,7 +2220,7 @@ inline Measure measure_container(
     } else if (node.kind == Kind::column && height.exact) {
         float non_fill_height = 0.0f;
         bool has_fill = false;
-        for (std::size_t index = 0; index < count; ++index) {
+        for (std::size_t index : flow_indices) {
             const Node &child = node.children[index];
             if (child.layout.height.mode == SizeMode::fill) {
                 is_fill[index] = 1;
@@ -2200,7 +2235,7 @@ inline Measure measure_container(
         }
         if (has_fill) {
             std::vector<float> sizes(count, 0.0f);
-            for (std::size_t index = 0; index < count; ++index) {
+            for (std::size_t index : flow_indices) {
                 if (is_fill[index] == 0) {
                     sizes[index] = children[index].height;
                 }
@@ -2208,7 +2243,7 @@ inline Measure measure_container(
             distribute_fill_sizes(
                 sizes, weights, is_fill,
                 content_max_height - non_fill_height - gaps);
-            for (std::size_t index = 0; index < count; ++index) {
+            for (std::size_t index : flow_indices) {
                 if (is_fill[index] == 0) {
                     continue;
                 }
@@ -2243,16 +2278,18 @@ inline Measure measure_container(
             grid_env.fill_width = FillPolicy::unbounded;
         }
         const bool fill_rows = height.exact;
+        const std::size_t grid_count = flow_count;
         const std::size_t row_count =
-            count == 0 ? 0 : (count + columns - 1) / columns;
+            grid_count == 0 ? 0 : (grid_count + columns - 1) / columns;
         std::vector<std::uint8_t> row_fill(row_count, 0);
         std::vector<float> row_weights(row_count, 0.0f);
-        for (std::size_t index = 0; index < count; ++index) {
+        for (std::size_t position = 0; position < grid_count; ++position) {
+            const std::size_t index = flow_indices[position];
             const Node &child = node.children[index];
             const bool height_fill =
                 child.layout.height.mode == SizeMode::fill;
             if (fill_rows && height_fill) {
-                const std::size_t row = index / columns;
+                const std::size_t row = position / columns;
                 row_fill[row] = 1;
                 row_weights[row] += child.layout.height.weight;
                 if (!width.exact) {
@@ -2269,14 +2306,16 @@ inline Measure measure_container(
         }
         if (fill_rows) {
             std::vector<float> row_heights(row_count, 0.0f);
-            for (std::size_t index = 0; index < count; ++index) {
-                if (row_fill[index / columns] != 0 &&
+            for (std::size_t position = 0; position < grid_count;
+                 ++position) {
+                const std::size_t index = flow_indices[position];
+                if (row_fill[position / columns] != 0 &&
                     node.children[index].layout.height.mode ==
                         SizeMode::fill) {
                     continue;
                 }
-                row_heights[index / columns] =
-                    std::max(row_heights[index / columns],
+                row_heights[position / columns] =
+                    std::max(row_heights[position / columns],
                              children[index].height);
             }
             const float row_gaps =
@@ -2294,20 +2333,22 @@ inline Measure measure_container(
             for (std::size_t row = 0; row < row_count; ++row) {
                 row_heights[row] += extra[row];
             }
-            for (std::size_t index = 0; index < count; ++index) {
+            for (std::size_t position = 0; position < grid_count;
+                 ++position) {
+                const std::size_t index = flow_indices[position];
                 if (node.children[index].layout.height.mode !=
                     SizeMode::fill) {
                     continue;
                 }
                 Env forced = grid_env;
-                forced.forced_height = row_heights[index / columns];
+                forced.forced_height = row_heights[position / columns];
                 children[index] = measure_node(
                     node.children[index], forced, theme, tokens,
                     text_context, diagnostics);
             }
         }
     } else {
-        for (std::size_t index = 0; index < count; ++index) {
+        for (std::size_t index : flow_indices) {
             children[index] = measure_node(
                 node.children[index], child_env, theme, tokens,
                 text_context, diagnostics);
@@ -2354,6 +2395,7 @@ inline Measure measure_container(
     } else if (node.kind == Kind::grid) {
         const std::size_t columns =
             std::max<std::size_t>(1, node.layout.columns);
+        const std::size_t grid_count = flow_indices.size();
         std::vector<float> column_widths(columns, 0.0f);
         if (width.exact) {
             const float column_gaps =
@@ -2368,9 +2410,10 @@ inline Measure measure_container(
                 column_width = cell_width;
             }
         } else {
-            for (std::size_t index = 0; index < measured.children.size();
-                 ++index) {
-                const std::size_t column = index % columns;
+            for (std::size_t position = 0; position < grid_count;
+                 ++position) {
+                const std::size_t index = flow_indices[position];
+                const std::size_t column = position % columns;
                 column_widths[column] =
                     std::max(column_widths[column],
                              measured.children[index].width);
@@ -2391,13 +2434,14 @@ inline Measure measure_container(
                                "grid columns exceed available width",
                                diagnostics);
         const std::size_t row_count =
-            measured.children.empty()
+            grid_count == 0
                 ? 0
-                : (measured.children.size() + columns - 1) / columns;
+                : (grid_count + columns - 1) / columns;
         std::vector<float> row_heights(row_count, 0.0f);
-        for (std::size_t index = 0; index < measured.children.size();
-             ++index) {
-            const std::size_t row = index / columns;
+        for (std::size_t position = 0; position < grid_count;
+             ++position) {
+            const std::size_t index = flow_indices[position];
+            const std::size_t row = position / columns;
             row_heights[row] =
                 std::max(row_heights[row],
                          measured.children[index].height);
@@ -2476,6 +2520,25 @@ inline Measure measure_container(
                                "column children exceed available height",
                                diagnostics);
     }
+    const float final_content_width =
+        std::max(0.0f, measured.width - pad_x);
+    const float final_content_height =
+        std::max(0.0f, measured.height - pad_y);
+    Env exempt_env = child_env;
+    exempt_env.max_width = final_content_width;
+    exempt_env.max_height = final_content_height;
+    exempt_env.fill_width = FillPolicy::allowed;
+    exempt_env.fill_height = FillPolicy::allowed;
+    exempt_env.forced_width.reset();
+    exempt_env.forced_height.reset();
+    for (std::size_t index = 0; index < count; ++index) {
+        if (!node.children[index].layout_exempt) {
+            continue;
+        }
+        measured.children[index] = measure_node(
+            node.children[index], exempt_env, theme, tokens,
+            text_context, diagnostics);
+    }
     return measured;
 }
 
@@ -2499,8 +2562,12 @@ inline Measure measure_node(const Node &node, const Env &env,
         return measure_container(node, env, theme, tokens, text_context,
                                  diagnostics);
     };
+    const auto finish = [&](Measure measured) {
+        measured.layout_exempt = node.layout_exempt;
+        return measured;
+    };
     if (env.cache == nullptr) {
-        return compute();
+        return finish(compute());
     }
     LayoutCache &cache = *env.cache;
     const std::string key = cache_key(env, node);
@@ -2514,7 +2581,7 @@ inline Measure measure_node(const Node &node, const Env &env,
     }
     ++cache.misses;
     const std::size_t diagnostic_start = diagnostics.size();
-    Measure measured = compute();
+    Measure measured = finish(compute());
     std::vector<Diagnostic> captured(diagnostics.begin() +
                                          static_cast<std::ptrdiff_t>(
                                              diagnostic_start),
@@ -2544,6 +2611,7 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.leaf = node.leaf;
     out.image = node.image;
     out.hit_transparent = node.hit_transparent;
+    out.layout_exempt = node.layout_exempt;
     out.box = box;
     out.clip = node.layout.clip || measured.text_clip ||
                node.kind == Kind::scroll;
@@ -2587,11 +2655,23 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
         cursor_y += align_offset(node.layout.align_y,
                                  out.content.height, column_height);
     }
+    std::vector<std::size_t> flow_indices;
+    flow_indices.reserve(measured.children.size());
+    for (std::size_t index = 0; index < measured.children.size();
+         ++index) {
+        if (!measured.children[index].layout_exempt) {
+            flow_indices.push_back(index);
+        }
+    }
+    std::size_t grid_position = 0;
     for (std::size_t index = 0; index < measured.children.size();
          ++index) {
         const Measure &child = measured.children[index];
         Box child_box;
-        if (node.kind == Kind::row) {
+        if (child.layout_exempt) {
+            child_box = Box{out.content.x, out.content.y, child.width,
+                            child.height};
+        } else if (node.kind == Kind::row) {
             child_box = Box{
                 cursor_x,
                 out.content.y +
@@ -2615,8 +2695,8 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
         } else if (node.kind == Kind::grid) {
             const std::size_t columns =
                 std::max<std::size_t>(1, node.layout.columns);
-            const std::size_t column = index % columns;
-            const std::size_t row = index / columns;
+            const std::size_t column = grid_position % columns;
+            const std::size_t row = grid_position / columns;
             float cell_x = out.content.x;
             if (measured.width_exact) {
                 const float column_gaps =
@@ -2634,11 +2714,12 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
                      ++current) {
                     float column_width = 0.0f;
                     for (std::size_t at = current;
-                         at < measured.children.size();
+                         at < flow_indices.size();
                          at += columns) {
                         column_width =
                             std::max(column_width,
-                                     measured.children[at].width);
+                                     measured.children[flow_indices[at]]
+                                         .width);
                     }
                     cell_x += column_width + measured.gap;
                 }
@@ -2647,15 +2728,18 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
             for (std::size_t current = 0; current < row; ++current) {
                 float row_height = 0.0f;
                 for (std::size_t at = current * columns;
-                     at < std::min(measured.children.size(),
+                     at < std::min(flow_indices.size(),
                                    (current + 1) * columns);
                      ++at) {
                     row_height =
-                        std::max(row_height, measured.children[at].height);
+                        std::max(row_height,
+                                 measured.children[flow_indices[at]]
+                                     .height);
                 }
                 cell_y += row_height + measured.gap;
             }
             child_box = Box{cell_x, cell_y, child.width, child.height};
+            ++grid_position;
         } else if (node.kind == Kind::scroll) {
             if (node.layout.scroll_axis == ScrollAxis::vertical) {
                 child_box = Box{out.content.x - out.scroll_x,

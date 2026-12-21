@@ -5754,3 +5754,17 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 - `cache_append_style` 补入 `text_align`，避免同一缓存中旧对齐结果复用；
 - `core.xun` 在同一 LayoutCache 下改 `text_align`，断言 content 坐标随新样式
   改变且缓存未返回旧测量。
+
+
+## 294. 巽为风 layout_exempt 浮层/背景（B-708，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Node::layout_exempt` 不参与父级 flow/gap/溢出；父级定尺寸后按父内容盒测量
+  与放置，原 child 顺序保留；
+- `core.xun` 在 Hug column 中放正常 text + Fill overlay exempt，断言根高只由
+  正常子节点决定、exempt 拿父内容尺寸；`core.xun_json` 覆盖解析/输出；
+  feature 增 layout_exempt（50→51）。

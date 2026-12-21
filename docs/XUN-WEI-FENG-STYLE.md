@@ -770,6 +770,10 @@ xun.catalog
   text-runs 绘制，按节点顺序画 fill/border/text/children；不使用第二渲染路径；
 - B-704 起 custom/image leaf 绘制失败只影响该节点，并可在 `DrawReport` 中
   查到失败节点、结果码和消息；兄弟与后续子树继续绘制，不再一错全停；
+- B-708 起 `Node::layout_exempt` 让节点不参与父级流式布局：不占 row/column/
+  grid/scroll 的流、gap 或溢出预算；父级最终尺寸确定后再按父内容盒测量并
+  放置，原 child 顺序保留，所以 popup 可画在内容之上、背景可画在内容之下；
+  适合浮层与卡片背景，不再需要宿主单独建 Scene；
 - `Style::radius` 走现有圆角 fill/stroke；`Layout::clip` 在内容区通过公开
   Canvas `push_clip`/`pop_clip` 显式裁剪（Plan 的 `SolvedNode.clip` 可查）；
 - 可选真实窗口示例 `examples/xun-card/main.cpp`（target

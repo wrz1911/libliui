@@ -768,6 +768,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-705 | 巽为风 HitResult 命中链：hit_test 返回最深层节点与 chain（深层→祖先→根），hit_transparent 不进入链 | 应用需要从命中节点找到可交互祖先，而不是解析 id 或按几何反推；链由现有遍历自然产生，不增加第二棵命中树 |
 | B-706 | 巽为风文本块对齐：Style 增加 text_align，content 盒按文本块对齐位置收窄，绘制/hit/caret/selection 共用；ResolvedStyle/JSON/schema 同步 | yinpanqimen 中居中标题、宫内左中右都要额外包等宽 column，是全项目最高频的容器绕路；在内容盒层做块级对齐可一次消除这些包装，并保持命中几何一致；多行暂不做逐行对齐 |
 | B-707 | 巽为风对齐缓存键：`cache_append_style` 加入 text_align，LayoutCache 的键覆盖新增样式字段 | B-706 新字段必须进入已有缓存签名，否则同一 Scene 改对齐会复用旧测量；测试用同一缓存切换 center，确认 content 坐标更新；只修缓存键，不改变布局语义 |
+| B-708 | 巽为风 layout_exempt：Node/SolvedNode 增加 layout_exempt，不参与父级 flow/gap/溢出，父级尺寸确定后按父内容盒测量和放置，保留 child 顺序 | yinpanqimen 的术语弹层必须另建 Scene，卡片/浮层又把装饰和内容绑死；把“脱离布局的层”作为纯值节点后，popup 与背景都能留在同一棵 Scene，且 draw/hit 仍按原顺序；没有新运行时或第二协议 |
 
 ## 3. 继承自 Lyren
 

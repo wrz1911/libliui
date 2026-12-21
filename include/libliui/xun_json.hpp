@@ -1285,7 +1285,8 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
     }
     if (!reject_unknown(*object,
                         {"id", "kind", "role", "state", "leaf", "image",
-                         "hit_transparent", "text", "layout", "style",
+                         "hit_transparent", "layout_exempt", "text",
+                         "layout", "style",
                          "state_style", "children"},
                         path, error)) {
         return false;
@@ -1343,6 +1344,14 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
         if (!as_bool(*hit_transparent,
                      field_path(path, "hit_transparent"),
                      out.hit_transparent, error)) {
+            return false;
+        }
+    }
+    if (const Value *layout_exempt =
+            member(*object, "layout_exempt")) {
+        if (!as_bool(*layout_exempt,
+                     field_path(path, "layout_exempt"),
+                     out.layout_exempt, error)) {
             return false;
         }
     }
@@ -1616,6 +1625,9 @@ inline Value node_value(const Node &node) {
     if (node.hit_transparent) {
         object.emplace("hit_transparent", Value(true));
     }
+    if (node.layout_exempt) {
+        object.emplace("layout_exempt", Value(true));
+    }
     if (!node.text.empty()) {
         object.emplace("text", Value(node.text));
     }
@@ -1770,6 +1782,9 @@ inline Value solved_node_value(const SolvedNode &node) {
     }
     if (node.hit_transparent) {
         object.emplace("hit_transparent", Value(true));
+    }
+    if (node.layout_exempt) {
+        object.emplace("layout_exempt", Value(true));
     }
     object.emplace("box", box_value(node.box));
     object.emplace("content", box_value(node.content));
@@ -2029,13 +2044,15 @@ inline Value scene_schema_value() {
         object_schema(
             {"id", "kind"},
             {"role", "state", "leaf", "image", "text", "layout", "style",
-             "state_style", "hit_transparent", "children"},
+             "state_style", "hit_transparent", "layout_exempt",
+             "children"},
             {{"id", "string"}, {"kind", "Kind"}, {"role", "string"},
              {"state", "State"}, {"leaf", "string"},
              {"image", "string"}, {"text", "string"},
              {"layout", "Layout"}, {"style", "Style"},
              {"state_style", "StateStyle"},
-             {"hit_transparent", "boolean"}, {"children", "Node[]"}}));
+             {"hit_transparent", "boolean"},
+             {"layout_exempt", "boolean"}, {"children", "Node[]"}}));
     schema.emplace(
         "Layout",
         object_schema(
@@ -2121,10 +2138,11 @@ inline Value result_schemas_value() {
              "scroll_y", "scroll_extent_width", "scroll_extent_height",
              "style"},
             {"leaf", "image", "hit_transparent", "text", "text_content",
-             "text_display", "children"},
+             "text_display", "layout_exempt", "children"},
             {{"id", "string"}, {"kind", "Kind"}, {"leaf", "string"},
              {"image", "string"},
              {"hit_transparent", "boolean"},
+             {"layout_exempt", "boolean"},
              {"box", "Box"}, {"content", "Box"}, {"clip", "boolean"},
              {"scroll_x", "number"}, {"scroll_y", "number"},
              {"scroll_extent_width", "number"},

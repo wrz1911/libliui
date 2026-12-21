@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 26 &&
-                   listed.features.size() == 50 &&
+                   listed.features.size() == 51 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -280,6 +280,37 @@ int main() {
                    centered_hit.node == "center-text" &&
                    centered_hit.line.has_value(),
                "text alignment adjusts text content and hit geometry")) {
+        return 1;
+    }
+    Scene exempt_scene;
+    exempt_scene.root.id = "exempt-root";
+    exempt_scene.root.kind = Kind::column;
+    exempt_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    exempt_scene.root.layout.height = SizeSpec::hug();
+    Node exempt_content;
+    exempt_content.id = "exempt-content";
+    exempt_content.kind = Kind::text;
+    exempt_content.role = Role::body;
+    exempt_content.text = "content";
+    exempt_content.layout.width = SizeSpec::fill();
+    exempt_content.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    Node exempt_popup;
+    exempt_popup.id = "exempt-popup";
+    exempt_popup.kind = Kind::overlay;
+    exempt_popup.layout_exempt = true;
+    exempt_popup.layout.width = SizeSpec::fill();
+    exempt_popup.layout.height = SizeSpec::fill();
+    exempt_scene.root.children = {exempt_content, exempt_popup};
+    const auto exempt_plan =
+        engine->solve(*theme, exempt_scene, Viewport{200.0f, 100.0f});
+    if (!check(exempt_plan.has_value() && exempt_plan->diagnostics.empty() &&
+                   exempt_plan->root.children.size() == 2 &&
+                   near(exempt_plan->root.box.height, 40.0f) &&
+                   exempt_plan->root.children[1].layout_exempt &&
+                   near(exempt_plan->root.children[1].box.width, 200.0f) &&
+                   near(exempt_plan->root.children[1].box.height, 40.0f),
+               "layout_exempt child does not consume parent flow")) {
         return 1;
     }
     const auto caret =

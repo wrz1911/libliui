@@ -65,7 +65,7 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `Scene::roles`：`name` + `style` + 可选 `state_style` 的数组；节点可用
   `role` 字符串引用自定义 role，未命中时求解产生 `unknown_role`。
 - `Node`：`id`、`kind`、`role`、`state`、`leaf`、`image`、`hit_transparent`、
-  `text`、`layout`、`style`、`state_style`、`children`。
+  `layout_exempt`、`text`、`layout`、`style`、`state_style`、`children`。
 - `SizeSpec`：`{"mode":"hug"}`、`{"mode":"fixed","value":16}` /
   `{"mode":"fixed","token":"lg"}`、`{"mode":"fill","weight":1}`。
 - `Length`：数字（逻辑像素）或 `{"token":"lg"}` / `{"px":16}`。
@@ -94,6 +94,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围、
   可选 image 资源名、可选 hit_transparent）和 diagnostics；
+- `layout_exempt` 节点仍在 SolvedNode 树中原 child 顺序出现，但按父内容盒
+  定位；`SolvedNode` 输出该标记，schema 同步。
 - `resolved style` 输出 `text_align`（默认 start）；`xun.validate`/`plan_to_json`
   与 hit/caret/selection 使用同一内容盒。
 - `xun.hit` 的 `HitResult` 含 `node` 与可选 `chain`（深层→祖先→根）；文本

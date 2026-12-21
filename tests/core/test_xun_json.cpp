@@ -188,6 +188,18 @@ int main() {
                "parse/serialize text_align")) {
         return 1;
     }
+    const auto layout_exempt_scene =
+        libliui::xun::json::scene_from_json(
+            R"({"root":{"id":"exempt","kind":"overlay","layout_exempt":true,"layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":100}}}})");
+    if (!check(layout_exempt_scene.has_value() &&
+                   layout_exempt_scene->root.layout_exempt &&
+                   libliui::xun::json::scene_to_json(
+                       *layout_exempt_scene)
+                           .find("\"layout_exempt\":true") !=
+                       std::string::npos,
+               "parse/serialize layout_exempt")) {
+        return 1;
+    }
     const auto limited_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"limit","kind":"text","role":"body","text":"This is a long enough sentence to need truncation when the width is narrow","layout":{"width":{"mode":"fixed","value":120},"height":{"mode":"hug"},"max_lines":1,"overflow":"ellipsis"}}})");
     if (!check(limited_scene.has_value() &&
