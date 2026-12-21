@@ -948,6 +948,17 @@ int main() {
                "LayoutCache reuses unchanged sibling")) {
         return 1;
     }
+    cache_scene.root.children[0].style.text_align = Align::center;
+    const auto cache_aligned = engine->solve(
+        *theme, cache_scene, Viewport{300.0f, 200.0f}, &cache);
+    if (!check(cache_aligned.has_value() &&
+                   cache_aligned->root.children[0].style.text_align ==
+                       Align::center &&
+                   cache_aligned->root.children[0].content.x >
+                       cache_first->root.children[0].content.x,
+               "LayoutCache keys include text_align")) {
+        return 1;
+    }
 
     Scene warning_scene;
     warning_scene.root.id = "warning-root";

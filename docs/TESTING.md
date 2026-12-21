@@ -5742,3 +5742,15 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - 文本块内容盒按对齐位置收窄，绘制、hit、caret、selection 共用该坐标；
 - `core.xun` 覆盖 center/end 内容盒与命中 line，`core.xun_json` 覆盖解析/
   输出；feature 增 text_align（50）。
+
+
+## 293. 巽为风 LayoutCache 覆盖 text_align（B-707，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `cache_append_style` 补入 `text_align`，避免同一缓存中旧对齐结果复用；
+- `core.xun` 在同一 LayoutCache 下改 `text_align`，断言 content 坐标随新样式
+  改变且缓存未返回旧测量。

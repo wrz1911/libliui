@@ -1131,6 +1131,10 @@ inline void cache_append_style(std::string &out, const Style &style) {
                           [](auto &target, auto value) {
                               cache_append(target, value);
                           });
+    cache_append_optional(out, style.text_align,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
     cache_append_optional(out, style.fill,
                           [](auto &target, auto value) {
                               cache_append(target, value);

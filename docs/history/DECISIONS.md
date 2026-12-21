@@ -767,6 +767,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-704 | 巽为风 leaf 绘制错误隔离：新增 DrawIssue/DrawReport；custom/image leaf 失败只跳过该节点，兄弟与后续子树继续绘制，报告节点/结果/消息 | yinpanqimen 中一个装饰 leaf 的非 OK 返回会让整棵 Scene 停止绘制；绘制错误不应升级为整棵树失败，但必须留下可查证据，因此引入调用方持有的报告；无 report 的旧重载保留错误返回 |
 | B-705 | 巽为风 HitResult 命中链：hit_test 返回最深层节点与 chain（深层→祖先→根），hit_transparent 不进入链 | 应用需要从命中节点找到可交互祖先，而不是解析 id 或按几何反推；链由现有遍历自然产生，不增加第二棵命中树 |
 | B-706 | 巽为风文本块对齐：Style 增加 text_align，content 盒按文本块对齐位置收窄，绘制/hit/caret/selection 共用；ResolvedStyle/JSON/schema 同步 | yinpanqimen 中居中标题、宫内左中右都要额外包等宽 column，是全项目最高频的容器绕路；在内容盒层做块级对齐可一次消除这些包装，并保持命中几何一致；多行暂不做逐行对齐 |
+| B-707 | 巽为风对齐缓存键：`cache_append_style` 加入 text_align，LayoutCache 的键覆盖新增样式字段 | B-706 新字段必须进入已有缓存签名，否则同一 Scene 改对齐会复用旧测量；测试用同一缓存切换 center，确认 content 坐标更新；只修缓存键，不改变布局语义 |
 
 ## 3. 继承自 Lyren
 
