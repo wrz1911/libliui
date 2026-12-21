@@ -81,6 +81,7 @@
   B-737 增加节点级缩放（Style::scale/scale_channel）；
   B-738 增加运行时字体切换（Application::set_fonts 下一帧生效，Fonts/Atlas/Shaper 原位重建）；
   B-739 增加系统字体族枚举公共 API（`libliui_core_list_system_fonts` / `core::list_system_fonts`）；
+  B-740 修复 LayoutCache 键不含动画通道值导致 ResolvedStyle 陈旧；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

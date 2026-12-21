@@ -6219,3 +6219,18 @@ ctest --test-dir build -R '^core\.xun(_json|_draw)?$' --output-on-failure
 - `core.xun` 覆盖通道驱动与无效值；`core.xun_json` 覆盖字段往返；
 - `core.xun_draw` 用 Canvas transform 断言缩放后的矩阵；
 - feature 增 node_scale（62），diagnostics 35；应用按压缩放使用。
+
+
+## 324. LayoutCache 缓存键纳入动画通道值（B-740，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun(_json|_draw)?$' --output-on-failure
+```
+
+- `LayoutCache` 键补齐节点 / 状态样式 / role recipe 引用的 `opacity_channel`、
+  `scale_channel`、`*_mix.amount_channel` 与 `Layout::scroll_*_channel` 当前值；
+  同时把 `env.animations` 是否为空的标志写入环境键；
+- `core.xun` 新增回归：同一 Scene、同一缓存，只改 `animations["cache.fade"]`，
+  第二次 solve 的 `ResolvedStyle.opacity` 必须跟随当前通道值；
+- 修复真实启动盘面发灰：Scene 不重建只推进动画时不再复用旧 `ResolvedStyle`。

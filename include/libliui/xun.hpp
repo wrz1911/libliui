@@ -1417,6 +1417,77 @@ inline void cache_append_layout(std::string &out, const Layout &layout) {
                           });
 }
 
+inline void cache_append_animation_channel(
+    std::string &out, const Env &env,
+    const std::optional<std::string> &channel) {
+    if (!channel) {
+        return;
+    }
+    cache_append_text(out, *channel);
+    if (env.animations == nullptr) {
+        out.push_back('0');
+        return;
+    }
+    const auto found = env.animations->find(*channel);
+    out.push_back(found == env.animations->end() ? '0' : '1');
+    if (found != env.animations->end()) {
+        cache_append(out, static_cast<float>(found->second.value()));
+    }
+}
+
+inline void cache_append_style_channels(std::string &out, const Env &env,
+                                        const Style &style) {
+    cache_append_animation_channel(out, env, style.opacity_channel);
+    cache_append_animation_channel(out, env, style.scale_channel);
+    const auto mix_channels = [&out, &env](const std::optional<ColorMix> &mix) {
+        if (mix) {
+            cache_append_animation_channel(out, env, mix->amount_channel);
+        }
+    };
+    mix_channels(style.text_mix);
+    mix_channels(style.fill_mix);
+    mix_channels(style.border_mix);
+}
+
+inline void cache_append_state_channels(std::string &out, const Env &env,
+                                        const StateStyle &state) {
+    const auto one = [&out, &env](const std::optional<Style> &style) {
+        if (style) {
+            cache_append_style_channels(out, env, *style);
+        }
+    };
+    one(state.hover);
+    one(state.pressed);
+    one(state.focused);
+    one(state.selected);
+    one(state.disabled);
+    one(state.loading);
+    one(state.invalid);
+}
+
+inline void cache_append_layout_channels(std::string &out, const Env &env,
+                                         const Layout &layout) {
+    cache_append_animation_channel(out, env, layout.scroll_x_channel);
+    cache_append_animation_channel(out, env, layout.scroll_y_channel);
+}
+
+inline void cache_append_node_channels(std::string &out, const Env &env,
+                                       const Node &node) {
+    cache_append_style_channels(out, env, node.style);
+    cache_append_state_channels(out, env, node.state_style);
+    cache_append_layout_channels(out, env, node.layout);
+    for (const Node &child : node.children) {
+        cache_append_node_channels(out, env, child);
+    }
+}
+
+inline void cache_append_role_channels(std::string &out, const Env &env) {
+    for (const RoleRecipe &recipe : env.roles) {
+        cache_append_style_channels(out, env, recipe.style);
+        cache_append_state_channels(out, env, recipe.state_style);
+    }
+}
+
 inline void cache_append_node(std::string &out, const Node &node) {
     cache_append_text(out, node.id);
     cache_append(out, node.kind);
@@ -1462,6 +1533,7 @@ inline void cache_append_role_recipe(std::string &out,
 }
 
 inline void cache_append_env(std::string &out, const Env &env) {
+    out.push_back(env.animations == nullptr ? '0' : '1');
     cache_append(out, env.max_width);
     cache_append(out, env.max_height);
     cache_append(out, env.fill_width);
@@ -1492,6 +1564,10 @@ inline std::string cache_key(const Env &env, const Node &node) {
     std::string key;
     key.append(env.cache_namespace);
     cache_append_node(key, node);
+    // 动画通道值不在 Style 静态字段里；只把节点/角色实际引用的通道当前值
+    // 纳入 key，避免 Scene 不重建、只推进 animations 时命中旧 ResolvedStyle。
+    cache_append_role_channels(key, env);
+    cache_append_node_channels(key, env, node);
     cache_append_env(key, env);
     return key;
 }

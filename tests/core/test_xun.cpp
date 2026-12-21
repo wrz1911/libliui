@@ -1526,6 +1526,32 @@ int main() {
         return 1;
     }
 
+    Scene cache_animation_scene;
+    cache_animation_scene.root.id = "cache-animation-root";
+    cache_animation_scene.root.kind = Kind::text;
+    cache_animation_scene.root.role = Role::body;
+    cache_animation_scene.root.text = "A";
+    cache_animation_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    cache_animation_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(40.0f));
+    cache_animation_scene.root.style.opacity_channel = "cache.fade";
+    cache_animation_scene.animations["cache.fade"].snap(0.25);
+    LayoutCache animation_cache;
+    const auto animation_first = engine->solve(
+        *theme, cache_animation_scene, Viewport{100.0f, 100.0f},
+        &animation_cache);
+    cache_animation_scene.animations["cache.fade"].snap(0.75);
+    const auto animation_second = engine->solve(
+        *theme, cache_animation_scene, Viewport{100.0f, 100.0f},
+        &animation_cache);
+    if (!check(animation_first.has_value() && animation_second.has_value() &&
+                   near(animation_first->root.style.opacity, 0.25f) &&
+                   near(animation_second->root.style.opacity, 0.75f),
+               "LayoutCache keys include animation channel values")) {
+        return 1;
+    }
+
     Scene warning_scene;
     warning_scene.root.id = "warning-root";
     warning_scene.root.kind = Kind::column;
