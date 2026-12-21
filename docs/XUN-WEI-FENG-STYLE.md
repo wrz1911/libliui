@@ -734,6 +734,8 @@ xun.catalog
   Fill 可占满单元格；grid 高度 exact 时，子节点高度 Fill 按所在行
   fill 权重和分配剩余行高（宽度 Hug 时先探测列宽）；高度 Hug 时仍触发
   `fill_not_supported`；
+- B-724 起 grid 的 `Style::fill` 只覆盖内容盒，不包含 grid padding；其他
+  容器（card / column 等）仍覆盖整 box；
 - `Kind::scroll`：`scroll_axis` 为 vertical/horizontal 的视口；滚动轴子节点
   按无界约束测量，`scroll_x`/`scroll_y` 显式偏移并按内容范围 clamp；Plan
   输出 `scroll_extent_width/height` 与 clamp 后的偏移，绘制和 hit-test 都在

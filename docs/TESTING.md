@@ -5995,3 +5995,18 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 - `core.xun` 覆盖新的 height 消息；不改变布局尺寸策略或诊断码；
 - 复核 `xun.hpp` 头注释：当前范围已列出 image、LayoutCache、rich runs、
   layout_exempt、custom leaf；无实现漂移。
+
+
+## 310. grid style.fill 使用内容盒（B-724，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun_draw$' --output-on-failure
+```
+
+- `Kind::grid` 的 `Style::fill` 改为覆盖 `node.content`，不再覆盖 padding；
+  其他容器继续覆盖整 box；
+- `core.xun_draw` 覆盖 200×120、padding 10 的 grid，命中的 fill prim
+  rect 为 `(10,10,180,100)`；
+- yinpanqimen 重建后 `--selftest` PASS（70 帧）、`lap_smoke.py` 30 项 PASS，
+  截图确认盘面仍正常。

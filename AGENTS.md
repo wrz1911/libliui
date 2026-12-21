@@ -679,6 +679,9 @@
 - custom leaf 诊断（B-723）：`custom_leaf_needs_size` 在消息中指明明宽/高/两轴
   未定界，数值改用该轴的值；`core.xun` 覆盖固定宽 + Hug 高；复核
   `xun.hpp` 头注释，当前范围已包含 image/LayoutCache/rich runs/layout_exempt。
+- grid 填充语义（B-724）：`Kind::grid` 的 `Style::fill` 画在内容盒，
+  不包含 padding；其他容器的 fill 仍覆盖整 box；`core.xun_draw` 覆盖
+  10px padding 的 grid 只填 180×100；应用盘面视觉复核。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

@@ -107,6 +107,40 @@ int main() {
                "draw_plan rejects a null Canvas")) {
         return 1;
     }
+    Scene grid_scene;
+    grid_scene.root.id = "grid-fill";
+    grid_scene.root.kind = Kind::grid;
+    grid_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    grid_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(120.0f));
+    grid_scene.root.layout.columns = 1;
+    grid_scene.root.layout.padding =
+        Insets::all(Length::px(10.0f));
+    grid_scene.root.style.fill = libliui::ui::ThemeColor::line;
+    const auto grid_plan =
+        engine->solve(*theme, grid_scene, Viewport{200.0f, 200.0f});
+    libliui::ui::Painter grid_painter{shaper, fonts};
+    libliui_core_canvas grid_canvas{};
+    grid_canvas.painter = &grid_painter;
+    grid_canvas.width = 200.0f;
+    grid_canvas.height = 200.0f;
+    grid_canvas.scale = 1.0f;
+    grid_canvas.active = true;
+    grid_painter.begin(1.0f, 0.0f, 0.0f);
+    const std::size_t grid_prim_start = grid_painter.prims().size();
+    if (!check(grid_plan.has_value() &&
+                   draw_plan(&grid_canvas, *grid_plan).has_value() &&
+                   grid_painter.prims().size() > grid_prim_start,
+               "grid style fill emits one primitive")) {
+        return 1;
+    }
+    const auto &grid_fill = grid_painter.prims()[grid_prim_start].rect;
+    if (!check(grid_fill[0] == 10.0f && grid_fill[1] == 10.0f &&
+                   grid_fill[2] == 180.0f && grid_fill[3] == 100.0f,
+               "grid fill covers the content box, not its padding")) {
+        return 1;
+    }
 
     Scene leaf_scene;
     leaf_scene.root.id = "leaf-root";

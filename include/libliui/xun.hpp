@@ -3379,11 +3379,17 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
     const bool has_box = node.box.width > 0.0f && node.box.height > 0.0f;
     const float radius = std::max(0.0f, node.style.radius);
     if (has_box && node.style.fill) {
-        const libliui_result result = libliui_core_canvas_fill_rect(
-            canvas, draw_rect(node.box),
-            draw_color(*node.style.fill, node.style.opacity), radius);
-        if (result != LIBLIUI_RESULT_OK) {
-            return result;
+        // A grid's fill is the cell/gap area, not its padding band. Other
+        // containers keep the box fill so card backgrounds include padding.
+        const Box fill_box =
+            node.kind == Kind::grid ? node.content : node.box;
+        if (fill_box.width > 0.0f && fill_box.height > 0.0f) {
+            const libliui_result result = libliui_core_canvas_fill_rect(
+                canvas, draw_rect(fill_box),
+                draw_color(*node.style.fill, node.style.opacity), radius);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
         }
     }
     if (has_box && node.style.border && node.style.border_width > 0.0f) {
