@@ -42,7 +42,8 @@ namespace libliui::xun {
 //     max_lines/overflow, custom leaf callbacks/registry, image resources,
 //     hit_transparent, and the optional LayoutCache;
 //   * draw_plan() is a thin adapter over the public Canvas primitives; it
-//     does not replace the renderer or own resources;
+//     does not replace the renderer or own resources; leaf draw failures are
+//     isolated and can be collected in a DrawReport;
 //   * still no global role registry; all state is caller-owned and the
 //     optional JSON projection lives in xun_json.hpp.
 
@@ -564,6 +565,18 @@ struct DrawResources {
     LeafRegistry leaves;
 };
 
+struct DrawIssue {
+    std::string node;
+    libliui_result result = LIBLIUI_RESULT_INTERNAL;
+    std::string message;
+};
+
+struct DrawReport {
+    std::vector<DrawIssue> issues;
+
+    [[nodiscard]] bool ok() const noexcept { return issues.empty(); }
+};
+
 struct KindInfo {
     Kind kind;
     std::string_view name;
@@ -885,7 +898,7 @@ inline constexpr std::array<DiagnosticInfo, 26> diagnostic_infos{{
      Severity::error},
 }};
 
-inline constexpr std::array<std::string_view, 47> feature_infos{{
+inline constexpr std::array<std::string_view, 48> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -933,6 +946,7 @@ inline constexpr std::array<std::string_view, 47> feature_infos{{
     "role_recipe_validation",
     "image_node",
     "hit_transparent",
+    "draw_report",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -2649,10 +2663,26 @@ inline libliui_rect draw_rect(const Box &box) noexcept {
     return libliui_rect{box.x, box.y, box.width, box.height};
 }
 
+inline libliui_result isolate_draw_failure(const SolvedNode &node,
+                                           libliui_result result,
+                                           DrawReport *report) {
+    if (report == nullptr) {
+        return result;
+    }
+    report->issues.push_back(DrawIssue{
+        .node = node.id,
+        .result = result,
+        .message = libliui_core_result_message(
+            static_cast<std::uint32_t>(result)),
+    });
+    return LIBLIUI_RESULT_OK;
+}
+
 inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
                                        const SolvedNode &node,
                                        const LeafDrawFn &leaf_draw,
-                                       const ImageRegistry *images = nullptr) {
+                                       const ImageRegistry *images = nullptr,
+                                       DrawReport *report = nullptr) {
     if (canvas == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -2711,24 +2741,42 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
         }
         if (node.kind == Kind::custom) {
             if (!leaf_draw) {
-                return LIBLIUI_RESULT_UNSUPPORTED;
+                return isolate_draw_failure(
+                    node, LIBLIUI_RESULT_UNSUPPORTED, report);
             }
-            return leaf_draw(canvas, node);
+            const libliui_result result = leaf_draw(canvas, node);
+            return result == LIBLIUI_RESULT_OK
+                       ? result
+                       : isolate_draw_failure(node, result, report);
         }
         if (node.kind == Kind::image) {
             if (images == nullptr) {
-                return LIBLIUI_RESULT_UNSUPPORTED;
+                return isolate_draw_failure(
+                    node, LIBLIUI_RESULT_UNSUPPORTED, report);
             }
-            return images->draw(canvas, node);
+            const libliui_result result = images->draw(canvas, node);
+            return result == LIBLIUI_RESULT_OK
+                       ? result
+                       : isolate_draw_failure(node, result, report);
         }
+        libliui_result first_error = LIBLIUI_RESULT_OK;
         for (const SolvedNode &child : node.children) {
             const libliui_result result =
-                draw_solved_node(canvas, child, leaf_draw, images);
+                draw_solved_node(canvas, child, leaf_draw, images, report);
             if (result != LIBLIUI_RESULT_OK) {
-                return result;
+                if (report != nullptr) {
+                    report->issues.push_back(DrawIssue{
+                        .node = child.id,
+                        .result = result,
+                        .message = libliui_core_result_message(
+                            static_cast<std::uint32_t>(result)),
+                    });
+                } else if (first_error == LIBLIUI_RESULT_OK) {
+                    first_error = result;
+                }
             }
         }
-        return LIBLIUI_RESULT_OK;
+        return first_error;
     };
     const bool clipped = node.clip && node.content.width > 0.0f &&
                          node.content.height > 0.0f;
@@ -3131,13 +3179,15 @@ validate(const Plan &plan, float min_contrast = 4.5f) {
 
 [[nodiscard]] inline std::expected<void, ui::Error>
 draw_plan(libliui_core_canvas *canvas, const Plan &plan,
-          const LeafDrawFn &leaf_draw = LeafDrawFn{}) {
+          const LeafDrawFn &leaf_draw = LeafDrawFn{},
+          DrawReport *report = nullptr) {
     if (canvas == nullptr) {
         return std::unexpected(
             ui::make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
     }
     const libliui_result result =
-        detail::draw_solved_node(canvas, plan.root, leaf_draw);
+        detail::draw_solved_node(canvas, plan.root, leaf_draw, nullptr,
+                                 report);
     if (result != LIBLIUI_RESULT_OK) {
         return std::unexpected(ui::make_error(result));
     }
@@ -3146,7 +3196,7 @@ draw_plan(libliui_core_canvas *canvas, const Plan &plan,
 
 [[nodiscard]] inline std::expected<void, ui::Error>
 draw_plan(libliui_core_canvas *canvas, const Plan &plan,
-          const LeafRegistry &leaves) {
+          const LeafRegistry &leaves, DrawReport *report = nullptr) {
     if (canvas == nullptr) {
         return std::unexpected(
             ui::make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
@@ -3155,12 +3205,12 @@ draw_plan(libliui_core_canvas *canvas, const Plan &plan,
                                            const SolvedNode &node) {
         return leaves.draw(target, node);
     };
-    return draw_plan(canvas, plan, leaf_draw);
+    return draw_plan(canvas, plan, leaf_draw, report);
 }
 
 [[nodiscard]] inline std::expected<void, ui::Error>
 draw_plan(libliui_core_canvas *canvas, const Plan &plan,
-          const DrawResources &resources) {
+          const DrawResources &resources, DrawReport *report = nullptr) {
     if (canvas == nullptr) {
         return std::unexpected(
             ui::make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
@@ -3170,7 +3220,7 @@ draw_plan(libliui_core_canvas *canvas, const Plan &plan,
         return resources.leaves.draw(target, node);
     };
     const libliui_result result = detail::draw_solved_node(
-        canvas, plan.root, leaf_draw, &resources.images);
+        canvas, plan.root, leaf_draw, &resources.images, report);
     if (result != LIBLIUI_RESULT_OK) {
         return std::unexpected(ui::make_error(result));
     }

@@ -164,6 +164,51 @@ int main() {
         return 1;
     }
 
+    Scene isolation_scene;
+    isolation_scene.root.id = "isolation-root";
+    isolation_scene.root.kind = Kind::column;
+    isolation_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    isolation_scene.root.layout.height = SizeSpec::hug();
+    Node bad_leaf;
+    bad_leaf.id = "bad-leaf";
+    bad_leaf.kind = Kind::custom;
+    bad_leaf.leaf = "app.missing";
+    bad_leaf.layout.width = SizeSpec::fixed(Length::px(80.0f));
+    bad_leaf.layout.height = SizeSpec::fixed(Length::px(20.0f));
+    Node good_leaf;
+    good_leaf.id = "good-leaf";
+    good_leaf.kind = Kind::custom;
+    good_leaf.leaf = "app.ok";
+    good_leaf.layout.width = SizeSpec::fixed(Length::px(80.0f));
+    good_leaf.layout.height = SizeSpec::fixed(Length::px(20.0f));
+    isolation_scene.root.children = {bad_leaf, good_leaf};
+    const auto isolation_plan = engine->solve(
+        *theme, isolation_scene, Viewport{200.0f, 200.0f});
+    if (!check(isolation_plan.has_value(), "solve isolation scene")) {
+        return 1;
+    }
+    LeafRegistry isolation_registry;
+    bool isolation_good_called = false;
+    (void)isolation_registry.add(
+        "app.ok", [&](libliui_core_canvas *, const libliui::xun::SolvedNode &) {
+            isolation_good_called = true;
+            return LIBLIUI_RESULT_OK;
+        });
+    DrawReport draw_report;
+    const auto isolated_draw =
+        draw_plan(&canvas, *isolation_plan, isolation_registry,
+                  &draw_report);
+    if (!check(isolated_draw.has_value() &&
+                   isolation_good_called &&
+                   draw_report.issues.size() == 1 &&
+                   draw_report.issues[0].node == "bad-leaf" &&
+                   draw_report.issues[0].result ==
+                       LIBLIUI_RESULT_UNSUPPORTED,
+               "leaf draw failure is isolated and reported")) {
+        return 1;
+    }
+
     Scene image_scene;
     image_scene.root.id = "image-draw";
     image_scene.root.kind = Kind::image;

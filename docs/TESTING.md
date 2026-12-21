@@ -5701,3 +5701,17 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - JSON 解析/输出与 scene_schema/result_schemas 同步；
 - `core.xun` 覆盖有/无 hit_transparent 的遮挡节点，`core.xun_json` 覆盖解析/
   输出；feature 增 hit_transparent（47）。
+
+
+## 290. 巽为风 leaf 绘制错误隔离（B-704，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun_draw$' --output-on-failure
+```
+
+- 新增 `DrawIssue`/`DrawReport`；custom/image leaf 失败只跳过该节点，兄弟与
+  后续子树继续绘制；
+- 报告节点 id、结果码和消息；无 report 的旧重载仍返回首个错误；
+- `core.xun_draw` 覆盖一个未注册 leaf + 一个正常 leaf，断言后者仍被绘制、
+  report 只记录失败节点；feature 增 draw_report（48）。
