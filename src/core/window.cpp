@@ -780,6 +780,15 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
     }
 
     WaylandState &state = *app->wayland;
+    if (app->pending_fonts) {
+        const auto fonts = std::move(*app->pending_fonts);
+        app->pending_fonts.reset();
+        if (!state.reconfigure_fonts(fonts)) {
+            app->faulted.store(true, std::memory_order_release);
+            app->loop->quit();
+            return;
+        }
+    }
     window->dirty = false;
 
     try {

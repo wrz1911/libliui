@@ -61,6 +61,9 @@ namespace libliui::text {
 
         // Resolves the family's fallback chains for each weight with fontconfig, then shuts fontconfig down.
         explicit Fonts(const FontSpec &spec = {});
+        // Rebuilds faces/fallback chains in place (used for live font switching).
+        // Callers must invalidate Shaper/Atlas caches after this returns.
+        void reconfigure(const FontSpec &spec);
         std::uint64_t instance_id() const {
             return instance_id_;
         }
@@ -88,6 +91,7 @@ namespace libliui::text {
 
         void open(Face &f);
         void close(Face &f);
+        void initialize(const FontSpec &spec);
         FT_Library ft_ = nullptr;
         static std::uint64_t next_instance_id();
         StringHashMap<MappedFile> mappings_;

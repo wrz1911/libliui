@@ -38,10 +38,12 @@ libliui_core_application_create(const libliui_core_application_desc *desc,
                                 libliui_core_application **out);
 
 /*
- * Replaces the application's font-family selection before any window exists.
- * Passing NULL restores the built-in defaults. On a headless application this
- * returns LIBLIUI_RESULT_UNSUPPORTED. Rebuilding the Wayland font state
- * invalidates any text layout caches held by callers.
+ * Replaces the application's font-family selection. Passing NULL restores the
+ * built-in defaults. Before the event loop starts the change is immediate; if
+ * the application is already running (with or without windows) the font state
+ * is rebuilt on the next window frame, so callers must request a frame and
+ * invalidate any text layout caches they own. On a headless application this
+ * returns LIBLIUI_RESULT_UNSUPPORTED.
  */
 LIBLIUI_API libliui_result
 libliui_core_application_set_fonts(libliui_core_application *app,

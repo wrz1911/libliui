@@ -209,6 +209,30 @@ namespace libliui::text {
 
     Fonts::Fonts(const FontSpec &spec) {
         FT_Init_FreeType(&ft_);
+        initialize(spec);
+    }
+
+    void Fonts::reconfigure(const FontSpec &spec) {
+        for (auto &face : faces_) {
+            close(face);
+        }
+        faces_.clear();
+        mappings_.clear();
+        chains_ = {};
+        latin_.fill(-1);
+        cjk_.fill(-1);
+        numeric_.fill(-1);
+        mono_.fill(-1);
+        lyrics_.fill(-1);
+        alternate_.fill(-1);
+        lookup_cache_.fill(0);
+        color_ = -1;
+        use_clock_ = 0;
+        instance_id_ = next_instance_id();
+        initialize(spec);
+    }
+
+    void Fonts::initialize(const FontSpec &spec) {
         {
             std::lock_guard lock(fc_mutex);
             FcConfig *cfg = FcInitLoadConfigAndFonts();

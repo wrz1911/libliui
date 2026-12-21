@@ -28,6 +28,23 @@ bool WaylandState::recover_gpu() {
     }
 }
 
+bool WaylandState::reconfigure_fonts(
+    const libliui::text::FontSpec &font_spec) {
+    try {
+        fonts.reconfigure(font_spec);
+        shaper.clear_cache();
+        atlas.reset_after_device_loss();
+        return true;
+    } catch (const std::exception &error) {
+        libliui::log::error("live font reconfigure failed: {}",
+                            error.what());
+        return false;
+    } catch (...) {
+        libliui::log::error("live font reconfigure failed");
+        return false;
+    }
+}
+
 extern "C" libliui_result
 libliui_core_application_create(const libliui_core_application_desc *desc,
                                 libliui_core_application **out) {
@@ -69,8 +86,7 @@ libliui_core_application_set_fonts(libliui_core_application *app,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     if (app->owner != std::this_thread::get_id() ||
-        app->started.load(std::memory_order_acquire) ||
-        !app->windows.empty()) {
+        app->finished.load(std::memory_order_acquire)) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     if (app->wayland == nullptr) {
@@ -79,6 +95,14 @@ libliui_core_application_set_fonts(libliui_core_application *app,
     libliui::text::FontSpec spec;
     if (!font_spec_from_desc(fonts, spec)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (app->started.load(std::memory_order_acquire) ||
+        !app->windows.empty()) {
+        // Live switch: keep the display/GPU surfaces alive and rebuild the
+        // font faces/caches on the next window frame. The caller must request
+        // a frame; xun measurement contexts are updated separately.
+        app->pending_fonts = std::move(spec);
+        return LIBLIUI_RESULT_OK;
     }
     try {
         // Display's destructor clears the loop's single Wayland poll hook, so

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -58,6 +59,10 @@ struct WaylandState {
     // Rebuilds the Vulkan device and internal GPU caches after a device-loss
     // event. Public GPU handles created before recovery become stale.
     bool recover_gpu();
+
+    // Rebuilds font faces/fallback chains and invalidates text caches in place.
+    // The display/GPU/window surfaces stay alive; callers redraw afterwards.
+    bool reconfigure_fonts(const libliui::text::FontSpec &font_spec);
 };
 
 inline bool font_spec_from_desc(const libliui_core_font_desc *desc,
@@ -235,4 +240,6 @@ struct libliui_core_application {
     std::atomic<bool> stop_requested{false};
     std::atomic<bool> faulted{false};
     std::unique_ptr<OutputColorQuery> output_color_query;
+    // set_fonts() called after the loop/windows started; applied at next frame.
+    std::optional<libliui::text::FontSpec> pending_fonts;
 };

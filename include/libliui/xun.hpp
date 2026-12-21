@@ -4533,6 +4533,25 @@ public:
         return engine;
     }
 
+    // Replaces the measurement text context after a live Application::set_fonts().
+    // Callers must invalidate any LayoutCache they pass to solve().
+    [[nodiscard]] std::expected<void, ui::Error>
+    set_fonts(const libliui_core_font_desc *fonts) {
+        libliui_core_text_context *context = nullptr;
+        const libliui_result result = fonts != nullptr
+            ? libliui_core_text_context_create_with_fonts(fonts, &context)
+            : libliui_core_text_context_create(&context);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(ui::make_error(result));
+        }
+        if (context == nullptr) {
+            return std::unexpected(
+                ui::make_error(LIBLIUI_RESULT_OUT_OF_MEMORY));
+        }
+        text_.reset(context);
+        return {};
+    }
+
     Engine(Engine &&) noexcept = default;
     Engine &operator=(Engine &&) noexcept = default;
     Engine(const Engine &) = delete;

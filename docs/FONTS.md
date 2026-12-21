@@ -38,13 +38,15 @@ typedef struct libliui_core_font_desc {
 ## 2. 使用顺序
 
 1. 创建 application；
-2. 在创建任何窗口、启动事件循环之前调用 `set_fonts`；
+2. 创建任何窗口、启动事件循环之前调用 `set_fonts` 会立即重建 Wayland 字体状态；
 3. headless 侧用同一个 descriptor 创建 `xun::Engine`，保证测量和绘制使用同一组字体；
 4. 之后不要沿用旧 `LayoutCache`（换字体实例会使缓存失效）。
 
-`set_fonts` 会重建 Wayland 字体状态（包括窗口的 Fonts/Shaper/Atlas 依赖），
-因此不能在已有窗口或正在运行时调用；headless 应用返回
-`LIBLIUI_RESULT_UNSUPPORTED`。传 `NULL` 恢复内置默认。
+事件循环启动后也可以调用 `set_fonts`：它把新的字体描述交给下一帧，在窗口帧
+开头原地重建 Fonts、清空 Shaper 缓存并重置 Atlas 纹理，不重建窗口/GPU 表面。
+调用方必须请求一帧，并同步更新自己持有的测量引擎（`xun::Engine::set_fonts`）
+和 `LayoutCache`。headless 应用仍返回 `LIBLIUI_RESULT_UNSUPPORTED`。传 `NULL`
+恢复内置默认。
 
 ## 3. 边界
 
@@ -59,7 +61,8 @@ typedef struct libliui_core_font_desc {
 ctest --test-dir build -R '^(core\.cpp_application|core\.abi_symbols|core\.abi_headers|core\.llm_api_index)$' --output-on-failure
 ```
 
-- `core.cpp_application` 验证 headless 应用拒绝 `set_fonts`；
+- `core.cpp_application` 验证 headless 应用拒绝 `set_fonts`；`core.text_layout`
+  覆盖 `Fonts::reconfigure` + `Shaper::clear_cache` 的实例与缓存刷新；
 - `core.xun_draw` 与 `core.abi_*` 覆盖 Engine 创建路径和新增符号；
 - yinpanqimen 的 `--font-cjk` 使用同一个 descriptor 设置窗口 + Engine；
   截图确认中文字体变为 Noto Serif CJK SC，默认字体路径仍为 Noto Sans。

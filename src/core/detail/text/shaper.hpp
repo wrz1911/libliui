@@ -47,6 +47,8 @@ namespace libliui::text {
                               uint16_t override_face, bool rtl);
         void begin_frame(Surface surface);
         void release_surface(Surface surface);
+        // Drops all shaped-text results after a Fonts::reconfigure().
+        void clear_cache();
 
     private:
         struct Entry {

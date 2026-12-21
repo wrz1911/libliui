@@ -21,6 +21,14 @@ namespace libliui::text {
         hb_buffer_destroy(buf_);
     }
 
+    void Shaper::clear_cache() {
+        cache_.clear();
+        glyphs_ = 0;
+        next_sweep_ = glyph_budget;
+        frame_ = {};
+        surface_ = 0;
+    }
+
     // Characters that should stay in the surrounding run whatever font covers them: spaces, joiners, variation
     // selectors, combining marks, the keycap and emoji tags.
     static bool joins_run(char32_t cp) {

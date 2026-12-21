@@ -77,6 +77,7 @@
   B-733 增加 ThemeSet 多套命名主题；
   B-734 增加 Scroll 偏移的 Scene 动画通道；
   B-735 增加节点级缩放（Style::scale/scale_channel）；
+  B-736 增加运行时字体切换（Application::set_fonts 下一帧生效，Fonts/Atlas/Shaper 原位重建）；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

@@ -528,5 +528,21 @@ int text_layout_failures() {
         libliui_core_text_destroy(stored);
     }
 
+    // Live font switching: same Fonts address, fresh instance id and caches.
+    libliui::text::Fonts live_fonts;
+    const std::uint64_t stale_instance = live_fonts.instance_id();
+    libliui::text::Shaper live_shaper{live_fonts};
+    const auto &before_shape = live_shaper.shape("字体切换", 0,
+                                                  libliui::text::no_face);
+    check(!before_shape.glyphs.empty(), "shape before live reconfigure");
+    live_fonts.reconfigure(
+        libliui::text::FontSpec{.latin = "Noto Sans"});
+    live_shaper.clear_cache();
+    const auto &after_shape = live_shaper.shape("字体切换", 0,
+                                                 libliui::text::no_face);
+    check(live_fonts.instance_id() != stale_instance &&
+              !after_shape.glyphs.empty(),
+          "live reconfigure refreshes fonts and text cache");
+
     return failures;
 }
