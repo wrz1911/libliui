@@ -1027,6 +1027,14 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   暗色、标点与缩进 text_dim，全部等宽字体）；连续同标题
   的 stdout/stderr chunk 在显示层沿用首个标题与时间；原始事件文本与 SQLite
   内容不变。
+- 多模态内联：工具结果 JSON 带图像 artifact 时（`desktop_observe` 的
+  `artifact_id`/`width`/`height`/`media.mime`/`media.artifact.media_type`，
+  支持 `image/bgra8` 原始 BGRA 与 `image/png`）在条目末尾追加
+  `图片 W×H · <media_type> · 附件 <id>` 说明行和一个 QUOTE 样式占位块
+  （`pad_y=70`，约 140px 高）；绘制时在该区域叠加解码后的缩略图（等比缩放、
+  最高 132px、圆角 6px，宽度不超过条目宽度 −32px），解码结果与
+  `core::Texture` 各按 artifact id 缓存最近 8 张；解码失败或远端镜像没有
+  blob 时只保留说明行；`SessionStore::artifact_info(id)` 查询媒体类型；
 - 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
   只测量新增条目，不再每帧为整段会话重建文档；尾部临时流式条目通过
   `DocumentFlow::invalidate` 局部重算，不重排整段历史。

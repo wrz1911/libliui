@@ -5519,3 +5519,22 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   片段改成 `metal` 色 + 下划线（不设 bold，避免字宽变化影响缓存高度），
   保留原 role/mono/link；无 run 的 RULE 块与空段落原样保留；
 - 全部 `jing.*` 测试通过。
+
+## 281. 多模态截图/图片内联显示（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `SessionStore::artifact_info(id)` 返回 artifacts 行的 id/size/media_type/
+  created_at；
+- `lookup_image_thumb()` 解析工具结果 JSON（desktop_observe 的 artifact_id、
+  width/height、media.artifact.media_type / media.mime / format），识别
+  image/bgra8（需 stride）与 image/png，按 session+entry 缓存查找结果；
+- `add_entry_blocks` 在条目末尾追加 `图片 W×H · 类型 · 附件 id` 说明行与
+  QUOTE 样式占位块（pad_y=70，caption 单行 + 140px 预留）；`draw_entries_view`
+  新增 overlay 回调，按 caption 实测行高定位占位区并叠加缩略图：libpng
+  png_image 解码 PNG 或 BGRA→RGBA 转换，等比缩放到最高 132px、圆角 6px，
+  解码与纹理各缓存 8 张，纹理失效时移除缓存重试；
+- 全部 `jing.*` 测试通过。

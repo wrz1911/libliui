@@ -507,6 +507,8 @@ public:
     [[nodiscard]] std::expected<std::string, std::string>
     read_artifact(std::string_view id, std::uint64_t offset = 0,
                   std::uint64_t max_bytes = 1048576) const;
+    [[nodiscard]] std::optional<ArtifactInfo>
+    artifact_info(std::string_view id) const;
     bool delete_artifact(std::string_view id);
     std::size_t retain_artifacts(std::string_view media_type,
                                  std::size_t keep);

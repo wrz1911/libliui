@@ -2165,6 +2165,16 @@ std::string entry_time_label(std::int64_t milliseconds) {
 // process entries fold to one summary line unless expanded, and artifact
 // previews can expand to their full text. Owned by App; the cache reads it
 // while building documents.
+// Inline image preview metadata for tool results that reference an image
+// artifact (desktop_observe screenshots and future media tools).
+struct ImageThumbInfo {
+    std::string artifact_id;
+    std::string media_type; // image/bgra8 or image/png
+    int width = 0;
+    int height = 0;
+    int stride = 0;
+};
+
 struct EntryRenderContext {
     const std::set<std::uint64_t> *expanded_process = nullptr;
     const std::set<std::uint64_t> *expanded_artifact = nullptr;
@@ -2173,7 +2183,134 @@ struct EntryRenderContext {
     // Active sidebar search text; matching substrings in entry text are
     // recolored (metal) when the document is built.
     const std::string *search_query = nullptr;
+    // Inline image thumbnails (desktop_observe screenshots ...).
+    const jing::SessionStore *image_store = nullptr;
+    std::map<std::string, std::optional<ImageThumbInfo>> *image_cache =
+        nullptr;
+    const std::string *session_id = nullptr;
 };
+
+// Resolves a tool entry's JSON result to an inline image thumbnail: the
+// desktop_observe result carries artifact_id/width/height/media info and the
+// artifact blob is either raw BGRA8 or PNG. Unsupported formats and ordinary
+// text entries return nullopt. Results are cached per session + entry id.
+inline std::optional<ImageThumbInfo> lookup_image_thumb(
+    const Entry &entry, const EntryRenderContext *context) {
+    if (context == nullptr || context->image_store == nullptr ||
+        context->image_cache == nullptr || context->session_id == nullptr ||
+        entry.id == 0 || entry.kind != Entry::Kind::tool ||
+        entry.text.empty() || entry.text.front() != '{') {
+        return std::nullopt;
+    }
+    std::string key = *context->session_id;
+    key.push_back(':');
+    key += std::to_string(entry.id);
+    auto &cache = *context->image_cache;
+    const auto found = cache.find(key);
+    if (found != cache.end()) {
+        return found->second;
+    }
+    std::optional<ImageThumbInfo> result;
+    try {
+        const nlohmann::json parsed = nlohmann::json::parse(entry.text);
+        if (parsed.is_object()) {
+            std::string artifact_id;
+            if (parsed.contains("artifact_id") &&
+                parsed["artifact_id"].is_string()) {
+                artifact_id = parsed["artifact_id"].get<std::string>();
+            }
+            std::string media_type;
+            int width = 0;
+            int height = 0;
+            int stride = 0;
+            if (parsed.contains("media") && parsed["media"].is_object()) {
+                const auto &media = parsed["media"];
+                if (media.contains("artifact") &&
+                    media["artifact"].is_object()) {
+                    const auto &artifact = media["artifact"];
+                    if (artifact_id.empty() &&
+                        artifact.contains("id") &&
+                        artifact["id"].is_string()) {
+                        artifact_id = artifact["id"].get<std::string>();
+                    }
+                    if (artifact.contains("media_type") &&
+                        artifact["media_type"].is_string()) {
+                        media_type =
+                            artifact["media_type"].get<std::string>();
+                    }
+                }
+                if (media.contains("mime") && media["mime"].is_string()) {
+                    const std::string mime =
+                        media["mime"].get<std::string>();
+                    if (media_type.empty() || mime == "image/png") {
+                        media_type = mime;
+                    }
+                }
+                if (media.contains("width") &&
+                    media["width"].is_number_integer()) {
+                    width = media["width"].get<int>();
+                }
+                if (media.contains("height") &&
+                    media["height"].is_number_integer()) {
+                    height = media["height"].get<int>();
+                }
+                if (media.contains("stride") &&
+                    media["stride"].is_number_integer()) {
+                    stride = media["stride"].get<int>();
+                }
+            }
+            if (parsed.contains("width") &&
+                parsed["width"].is_number_integer()) {
+                width = parsed["width"].get<int>();
+            }
+            if (parsed.contains("height") &&
+                parsed["height"].is_number_integer()) {
+                height = parsed["height"].get<int>();
+            }
+            if (parsed.contains("stride") &&
+                parsed["stride"].is_number_integer()) {
+                stride = parsed["stride"].get<int>();
+            }
+            if (media_type.empty() && parsed.contains("format") &&
+                parsed["format"].is_string()) {
+                const std::string format =
+                    parsed["format"].get<std::string>();
+                if (format == "bgra8") {
+                    media_type = "image/bgra8";
+                } else if (format == "png") {
+                    media_type = "image/png";
+                }
+            }
+            if (media_type.empty() && !artifact_id.empty()) {
+                const auto info =
+                    context->image_store->artifact_info(artifact_id);
+                if (info) {
+                    media_type = info->media_type;
+                }
+            }
+            if (!artifact_id.empty() && width > 0 && height > 0 &&
+                (media_type == "image/bgra8" ||
+                 media_type == "image/png")) {
+                if (media_type == "image/bgra8" && stride <= 0) {
+                    stride = width * 4;
+                }
+                ImageThumbInfo info;
+                info.artifact_id = std::move(artifact_id);
+                info.media_type = media_type;
+                info.width = width;
+                info.height = height;
+                info.stride = stride;
+                result = std::move(info);
+            }
+        }
+    } catch (...) {
+    }
+    if (cache.size() >= 512) {
+        cache.clear();
+    }
+    cache.emplace(std::move(key), result);
+    return result;
+}
 
 // Case-insensitive (ASCII) substring search for search-term highlighting.
 inline std::size_t find_ci(std::string_view haystack, std::string_view needle,
@@ -2357,6 +2494,7 @@ struct EntryViewCache {
         float measured_width = 0.0f;
         float measured_height = 0.0f;
         bool has_measured = false;
+        std::optional<ImageThumbInfo> image_thumb;
     };
     mutable std::map<std::size_t, CachedDocument> document_cache_;
     mutable std::uint64_t document_cache_clock_ = 0;
@@ -2491,6 +2629,7 @@ struct EntryViewCache {
             highlight_document_builder(cached.builder,
                                        *render_context->search_query);
         }
+        cached.image_thumb = lookup_image_thumb(entry, render_context);
         cached.desc = cached.builder.make(cached.blocks);
         if (found == document_cache_.end() &&
             document_cache_.size() >= document_cache_limit) {
@@ -3950,6 +4089,32 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                                4.0f, 8.0f);
     };
 
+    // Inline screenshot preview: caption line plus a QUOTE-styled spacer
+    // block (pad_y=70) that reserves ~140px of thumbnail height at the end
+    // of the entry; the draw loop overlays the decoded image on top of it.
+    const auto append_image_thumb = [&]() {
+        if (live) {
+            return;
+        }
+        const auto thumb = lookup_image_thumb(entry, context);
+        if (!thumb) {
+            return;
+        }
+        std::string caption = "图片 " + std::to_string(thumb->width) + "×" +
+                              std::to_string(thumb->height) + " · " +
+                              thumb->media_type + " · 附件 " +
+                              thumb->artifact_id;
+        builder.add_owned(std::move(caption), TextRole::caption,
+                          ThemeColor::text_dim, 6.0f, 2.0f);
+        DocumentRun spacer;
+        spacer.text = " ";
+        spacer.role = TextRole::caption;
+        spacer.color = ThemeColor::faint;
+        builder.add_owned_runs(std::vector<DocumentRun>{std::move(spacer)},
+                               4.0f, 8.0f, 0.0f,
+                               LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE, 0.0f, 70.0f);
+    };
+
     std::string expanded_body;
     std::string preview_body;
     std::string_view body_text = entry.text;
@@ -3983,6 +4148,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
             append_shell_toggle(shell_is_expanded);
         }
         append_artifact_footer();
+        append_image_thumb();
         return;
     }
     const bool stream_chunk =
@@ -3992,6 +4158,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         if (const auto pretty = display_pretty_json(body_text)) {
             add_json_text(builder, *pretty, 0.0f, 8.0f);
             append_artifact_footer();
+            append_image_thumb();
             return;
         }
     }
@@ -4009,6 +4176,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                                stream_continuation ? 2.0f : 8.0f);
         append_artifact_footer();
         append_copy_footer();
+        append_image_thumb();
         return;
     }
     std::string folded_stream;
@@ -4038,6 +4206,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
     }
     append_artifact_footer();
     append_copy_footer();
+    append_image_thumb();
 }
 
 bool text_point_before(const TextPoint &left, const TextPoint &right) {
@@ -4382,7 +4551,12 @@ void draw_entries_view(
                        bool include_all_channels = false,
                        bool show_channel_prefix = false,
                        const std::vector<Entry> *live_entries = nullptr,
-                       std::uint64_t live_generation = 0) {
+                       std::uint64_t live_generation = 0,
+                       void (*entry_overlay)(
+                           void *, libliui::ui::Canvas &, const Rect &,
+                           const EntryViewCache::CachedDocument &,
+                           float) = nullptr,
+                       void *overlay_userdata = nullptr) {
     const float content_width =
         std::max(1.0f, viewport.width - scrollbar_thickness);
     const float previous_scroll = scroll;
@@ -4446,6 +4620,18 @@ void draw_entries_view(
     area.height = viewport.height;
     area.content = [&](libliui::ui::Canvas &content_canvas,
                        Rect content_rect) {
+        float caption_line_height = 17.0f;
+        if (entry_overlay != nullptr && tester != nullptr) {
+            DocumentBuilder sample;
+            sample.add("图片", TextRole::caption, ThemeColor::faint);
+            std::vector<libliui::ui::DocumentBlock> sample_blocks;
+            const libliui::ui::DocumentDesc sample_desc =
+                sample.make(sample_blocks);
+            if (const auto layout =
+                    tester->measure(sample_desc, content_width)) {
+                caption_line_height = std::max(1.0f, layout->height);
+            }
+        }
         if (no_entries) {
             (void)libliui::ui::draw_document(
                 content_canvas,
@@ -4474,8 +4660,10 @@ void draw_entries_view(
                 cache.stream_continuation_at(index);
             const bool tool_continuation =
                 cache.tool_result_continuation_at(index);
+            const EntryViewCache::CachedDocument &cached_document =
+                cache.document_for_slot(index, entry);
             const libliui::ui::DocumentDesc entry_document =
-                cache.document_for_slot(index, entry).desc;
+                cached_document.desc;
             const Rect entry_rect{
                 content_rect.x, content_rect.y + offset,
                 content_rect.width, entry_height};
@@ -4496,6 +4684,12 @@ void draw_entries_view(
             } else {
                 (void)libliui::ui::draw_document(
                     content_canvas, entry_rect, entry_document);
+            }
+            if (entry_overlay != nullptr &&
+                cached_document.image_thumb) {
+                entry_overlay(overlay_userdata, content_canvas,
+                              entry_rect, cached_document,
+                              caption_line_height);
             }
             ++index;
         }
@@ -13779,6 +13973,9 @@ public:
         window_height = size->height;
         search_highlight_query_ =
             trim_copy(search_text());
+        entry_render_context_.image_store = session_store.get();
+        current_session_id_cache_ =
+            session_store ? session_store->current_id() : std::string();
         if (cache_theme_ != &theme) {
             cache_theme_ = &theme;
             reset_appearance_caches();
@@ -14192,7 +14389,8 @@ public:
                           current_session, &text_selection_,
                           &conversation_scroll_target_, false, false,
                           &live_conversation_entries_,
-                          live_entries_generation_);
+                          live_entries_generation_,
+                          &App::draw_entry_image_overlay, this);
 
         const Rect panel = input_panel_rect();
         (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
@@ -14357,7 +14555,8 @@ public:
                           "系统调用、shell 命令和输入输出会显示在这里。",
                           system_scroll_, system_scroll_to_bottom_,
                           current_session, &text_selection_,
-                          &system_scroll_target_);
+                          &system_scroll_target_, false, false, nullptr,
+                          0, &App::draw_entry_image_overlay, this);
         if (conversation_view_cache_.last_content_height !=
                 conversation_height_before ||
             system_view_cache_.last_content_height !=
@@ -20070,10 +20269,174 @@ private:
     std::set<std::uint64_t> expanded_shell_entries_;
     std::map<std::uint64_t, std::string> artifact_text_cache_;
     std::string search_highlight_query_;
+    std::string current_session_id_cache_;
     EntryRenderContext entry_render_context_{
         &expanded_process_entries_, &expanded_artifact_entries_,
         &expanded_shell_entries_, &artifact_text_cache_,
-        &search_highlight_query_};
+        &search_highlight_query_, nullptr, &image_thumb_cache_,
+        &current_session_id_cache_};
+
+    struct DecodedImage {
+        bool failed = false;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::vector<std::uint8_t> pixels;
+    };
+    std::map<std::string, std::optional<ImageThumbInfo>> image_thumb_cache_;
+    std::map<std::string, DecodedImage> decoded_image_cache_;
+    std::map<std::string, libliui::core::Texture> image_texture_cache_;
+
+    DecodedImage *decoded_image_for(const ImageThumbInfo &info) {
+        const auto found = decoded_image_cache_.find(info.artifact_id);
+        if (found != decoded_image_cache_.end()) {
+            return found->second.failed ? nullptr : &found->second;
+        }
+        DecodedImage image;
+        if (!session_store) {
+            image.failed = true;
+        } else {
+            const auto bytes = session_store->read_artifact(
+                info.artifact_id, 0, 32u * 1024u * 1024u);
+            if (!bytes || bytes->empty()) {
+                image.failed = true;
+            } else if (info.media_type == "image/png") {
+                png_image png{};
+                png.version = PNG_IMAGE_VERSION;
+                if (png_image_begin_read_from_memory(
+                        &png, bytes->data(), bytes->size())) {
+                    png.format = PNG_FORMAT_RGBA;
+                    image.width = png.width;
+                    image.height = png.height;
+                    image.pixels.resize(PNG_IMAGE_SIZE(png));
+                    if (!png_image_finish_read(
+                            &png, nullptr, image.pixels.data(), 0,
+                            nullptr)) {
+                        image.failed = true;
+                        image.pixels.clear();
+                    }
+                    png_image_free(&png);
+                } else {
+                    image.failed = true;
+                }
+            } else if (info.media_type == "image/bgra8" &&
+                       info.width > 0 && info.height > 0 &&
+                       info.stride >= info.width * 4 &&
+                       bytes->size() >=
+                           static_cast<std::size_t>(info.stride) *
+                               static_cast<std::size_t>(info.height)) {
+                image.width = static_cast<std::uint32_t>(info.width);
+                image.height = static_cast<std::uint32_t>(info.height);
+                image.pixels.resize(
+                    static_cast<std::size_t>(image.width) *
+                    image.height * 4u);
+                for (int y = 0; y < info.height; ++y) {
+                    const auto *src =
+                        reinterpret_cast<const std::uint8_t *>(
+                            bytes->data() +
+                            static_cast<std::size_t>(y) *
+                                static_cast<std::size_t>(info.stride));
+                    auto *dst =
+                        image.pixels.data() +
+                        static_cast<std::size_t>(y) * image.width * 4u;
+                    for (int x = 0; x < info.width; ++x) {
+                        dst[0] = src[2];
+                        dst[1] = src[1];
+                        dst[2] = src[0];
+                        dst[3] = 255;
+                        src += 4;
+                        dst += 4;
+                    }
+                }
+            } else {
+                image.failed = true;
+            }
+        }
+        if (decoded_image_cache_.size() >= 8) {
+            const std::string oldest =
+                decoded_image_cache_.begin()->first;
+            decoded_image_cache_.erase(decoded_image_cache_.begin());
+            image_texture_cache_.erase(oldest);
+        }
+        auto inserted = decoded_image_cache_.emplace(
+            info.artifact_id, std::move(image));
+        return inserted.first->second.failed
+                   ? nullptr
+                   : &inserted.first->second;
+    }
+
+    libliui::core::Texture *texture_for(libliui::core::Canvas &base,
+                                        const ImageThumbInfo &info,
+                                        const DecodedImage &image) {
+        const auto found =
+            image_texture_cache_.find(info.artifact_id);
+        if (found != image_texture_cache_.end()) {
+            return &found->second;
+        }
+        auto created = base.create_texture(image.width, image.height,
+                                           image.pixels, 0);
+        if (!created) {
+            return nullptr;
+        }
+        auto inserted = image_texture_cache_.emplace(
+            info.artifact_id, std::move(*created));
+        return &inserted.first->second;
+    }
+
+    static void draw_entry_image_overlay(
+        void *userdata, libliui::ui::Canvas &canvas,
+        const Rect &entry_rect,
+        const EntryViewCache::CachedDocument &document,
+        float caption_line_height) {
+        auto *app = static_cast<App *>(userdata);
+        if (app == nullptr || !document.image_thumb) {
+            return;
+        }
+        const ImageThumbInfo &info = *document.image_thumb;
+        const DecodedImage *image = app->decoded_image_for(info);
+        if (image == nullptr || image->width == 0 ||
+            image->height == 0) {
+            return;
+        }
+        libliui::core::Canvas &base = canvas.base();
+        libliui::core::Texture *texture =
+            app->texture_for(base, info, *image);
+        if (texture == nullptr) {
+            return;
+        }
+        constexpr float thumb_pad_y = 70.0f;
+        constexpr float spacing_after = 8.0f;
+        const float reserved =
+            caption_line_height + 2.0f * thumb_pad_y;
+        const float area_left = entry_rect.x + 16.0f;
+        const float area_width =
+            std::max(16.0f, entry_rect.width - 32.0f);
+        const float area_top = entry_rect.y + entry_rect.height -
+                               spacing_after - reserved + 4.0f;
+        const float area_height =
+            std::max(16.0f, reserved - 8.0f);
+        float draw_height = std::min(area_height, 132.0f);
+        float draw_width =
+            draw_height * static_cast<float>(image->width) /
+            static_cast<float>(image->height);
+        if (draw_width > area_width) {
+            draw_width = area_width;
+            draw_height =
+                draw_width * static_cast<float>(image->height) /
+                static_cast<float>(image->width);
+        }
+        const Rect rect{
+            area_left + (area_width - draw_width) * 0.5f,
+            area_top + (area_height - draw_height) * 0.5f,
+            draw_width, draw_height};
+        (void)canvas.fill(rect, 6.0f, ThemeColor::fill);
+        const auto drawn = base.draw_texture(
+            rect, *texture,
+            libliui::core::Color{1.0f, 1.0f, 1.0f, 1.0f}, 6.0f,
+            0.0f);
+        if (!drawn) {
+            app->image_texture_cache_.erase(info.artifact_id);
+        }
+    }
     bool conversation_scroll_to_bottom_ = true;
     bool conversation_follow_live_ = false;
     bool system_scroll_to_bottom_ = false;

@@ -5107,6 +5107,32 @@ SessionStore::read_artifact(std::string_view id,
     return data;
 }
 
+std::optional<ArtifactInfo> SessionStore::artifact_info(
+    std::string_view id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || id.empty()) {
+        return std::nullopt;
+    }
+    Statement lookup(
+        db_,
+        "SELECT id, size, media_type, created_at FROM artifacts "
+        "WHERE id = ?");
+    if (!lookup) {
+        return std::nullopt;
+    }
+    lookup.bind_text(1, id);
+    if (!lookup.step_row()) {
+        return std::nullopt;
+    }
+    ArtifactInfo info;
+    info.id = column_text(lookup.get(), 0);
+    info.size = static_cast<std::uint64_t>(
+        sqlite3_column_int64(lookup.get(), 1));
+    info.media_type = column_text(lookup.get(), 2);
+    info.created_at = sqlite3_column_int64(lookup.get(), 3);
+    return info;
+}
+
 bool SessionStore::delete_artifact(std::string_view id) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {
