@@ -168,6 +168,8 @@ struct Layout {
     SizeSpec width;
     SizeSpec height;
     std::optional<float> aspect;
+    bool shrink_text = false;
+    std::optional<float> min_text_scale;
     Insets padding;
     Length gap;
     std::size_t columns = 1;
@@ -936,7 +938,7 @@ inline constexpr std::array<DiagnosticInfo, 28> diagnostic_infos{{
      Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 54> feature_infos{{
+inline constexpr std::array<std::string_view, 55> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -991,6 +993,7 @@ inline constexpr std::array<std::string_view, 54> feature_infos{{
     "rich_runs",
     "aspect_ratio",
     "text_scale",
+    "text_shrink",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1210,6 +1213,11 @@ inline void cache_append_layout(std::string &out, const Layout &layout) {
     cache_append_size_spec(out, layout.width);
     cache_append_size_spec(out, layout.height);
     cache_append_optional(out, layout.aspect,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+    cache_append(out, layout.shrink_text);
+    cache_append_optional(out, layout.min_text_scale,
                           [](auto &target, auto value) {
                               cache_append(target, value);
                           });
@@ -2005,11 +2013,55 @@ inline Measure measure_text_node(
         width.exact ? content_extent(width.size, pad_x)
                     : content_extent(env.max_width, pad_x);
     const core::TextStyle fallback{};
-    const core::TextStyle &style =
+    core::TextStyle style =
         measured.style.text ? *measured.style.text : fallback;
     const std::string text = node_text(node);
-    measured.text = measure_text_value(node, text, style, max_text_width,
-                                       text_context, diagnostics);
+    if (node.layout.shrink_text && height.exact &&
+        measured.style.text) {
+        float min_scale = node.layout.min_text_scale.value_or(0.5f);
+        if (!std::isfinite(min_scale) || min_scale <= 0.0f ||
+            min_scale > 1.0f) {
+            add_diagnostic(
+                diagnostics, Severity::warning,
+                DiagnosticCode::text_scale_invalid, node,
+                "min_text_scale must be in (0, 1]");
+            min_scale = 0.5f;
+        }
+        const float available_height =
+            std::max(0.0f, height.size - pad_y);
+        const core::TextStyle base_style = style;
+        bool selected = false;
+        for (float scale = 1.0f;;) {
+            core::TextStyle candidate = base_style;
+            candidate.size = base_style.size * scale;
+            std::vector<Diagnostic> ignored;
+            auto block = measure_text_value(
+                node, text, candidate, max_text_width, text_context,
+                ignored);
+            if (block) {
+                style = candidate;
+                measured.style.text = candidate;
+                measured.text = std::move(block);
+                if (measured.text->height <= available_height + 0.01f) {
+                    selected = true;
+                    break;
+                }
+            }
+            if (scale <= min_scale + 0.0001f) {
+                break;
+            }
+            scale = std::max(min_scale, scale - 0.05f);
+        }
+        if (!selected && !measured.text) {
+            measured.text = measure_text_value(
+                node, text, style, max_text_width, text_context,
+                diagnostics);
+        }
+    } else {
+        measured.text = measure_text_value(
+            node, text, style, max_text_width, text_context,
+            diagnostics);
+    }
     if (!node.spans.empty()) {
         measured.text_spans.reserve(node.spans.size());
         for (const TextSpan &span : node.spans) {

@@ -222,6 +222,18 @@ int main() {
                "parse/serialize text_scale")) {
         return 1;
     }
+    const auto shrink_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"shrink-root","kind":"text","role":"body","text":"A","layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":1},"shrink_text":true,"min_text_scale":0.25}}})");
+    if (!check(shrink_scene.has_value() &&
+                   shrink_scene->root.layout.shrink_text &&
+                   shrink_scene->root.layout.min_text_scale.has_value() &&
+                   near(*shrink_scene->root.layout.min_text_scale, 0.25f) &&
+                   libliui::xun::json::scene_to_json(*shrink_scene)
+                           .find("\"shrink_text\":true") !=
+                       std::string::npos,
+               "parse/serialize text shrink layout")) {
+        return 1;
+    }
     const auto span_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"span-root","kind":"text","role":"body","spans":[{"text":"A","text_color":"danger"},{"text":"B","text_color":"accent"}],"layout":{"width":{"mode":"fixed","value":200},"height":{"mode":"fixed","value":40}}}})");
     if (!check(span_scene.has_value() &&

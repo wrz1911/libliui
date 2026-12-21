@@ -5826,3 +5826,17 @@ ctest --test-dir build -R '^core\.lap_(robustness|client)$' --output-on-failure
   旧逐像素算法字节一致；
 - 合成 2244×1434（28px 透明边距 + 圆角阴影）本机约 2.03s → 0.43s；输出仍
   为同一 PNG 尺寸/字节；不改变 LAP 协议或认证。
+
+
+## 299. 巽为风文本自动缩小（B-713，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Layout::shrink_text` 只在高度确定时生效；从 1.0 按 5% 步进试到
+  `min_text_scale`（默认 0.5），选择第一个不超过内容高度的文本块；
+- `core.xun` 覆盖固定 1px 高文本缩到 min 0.25、解析字号变为基线的 25%；
+  `core.xun_json` 覆盖 shrink_text/min_text_scale 解析与输出；feature 增
+  text_shrink（55），复用 text_scale_invalid（28）。

@@ -760,6 +760,9 @@ xun.catalog
   明确时不改动，非正/非有限 aspect 产生 `aspect_invalid` warning；
 - B-711 起 `Style::text_scale` 缩放解析后的字号；非正/非有限报告
   `text_scale_invalid` warning。它是显式缩放，不自动按容器做 shrink-to-fit；
+- B-713 起 `Layout::shrink_text` 在高度确定时按 5% 步进尝试缩小字号，
+  直到文本块不超过内容高度；`min_text_scale` 可设下限（默认 0.5）；它是
+  文本专用的单节点 shrink-to-fit，不改变布局树其他节点；
 - 可选 JSON 投影 [xun_json.hpp](../include/libliui/xun_json.hpp)：无外部依赖
   解析 Scene、输出 Catalog/Plan/Validation JSON；未知字段/枚举严格报错；
   `run_tool` 提供 catalog/solve/inspect/validate/patch/diff/measure/hit/

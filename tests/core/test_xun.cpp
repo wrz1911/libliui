@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 28 &&
-                   listed.features.size() == 54 &&
+                   listed.features.size() == 55 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -410,6 +410,33 @@ int main() {
                    has_code(*bad_scale_plan,
                             DiagnosticCode::text_scale_invalid),
                "invalid text_scale is diagnosed")) {
+        return 1;
+    }
+    Scene shrink_scene;
+    shrink_scene.root.id = "shrink-root";
+    shrink_scene.root.kind = Kind::text;
+    shrink_scene.root.role = Role::body;
+    shrink_scene.root.text = "A";
+    shrink_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    shrink_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(20.0f));
+    const auto shrink_base_plan =
+        engine->solve(*theme, shrink_scene, Viewport{100.0f, 100.0f});
+    shrink_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(1.0f));
+    shrink_scene.root.layout.shrink_text = true;
+    shrink_scene.root.layout.min_text_scale = 0.25f;
+    const auto shrink_plan =
+        engine->solve(*theme, shrink_scene, Viewport{100.0f, 100.0f});
+    if (!check(shrink_base_plan.has_value() && shrink_plan.has_value() &&
+                   shrink_base_plan->root.style.text.has_value() &&
+                   shrink_plan->root.style.text.has_value() &&
+                   shrink_plan->root.style.text->size <
+                       shrink_base_plan->root.style.text->size &&
+                   near(shrink_plan->root.style.text->size,
+                        shrink_base_plan->root.style.text->size * 0.25f),
+               "shrink_text scales text down when height is bounded")) {
         return 1;
     }
     const auto caret =

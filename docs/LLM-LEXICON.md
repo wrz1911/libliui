@@ -130,6 +130,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 同节点多色文字 | `Node::spans`（`text` + 可选 `text_color`） | 只改颜色，不改排版几何；当前省略号模式下回退整段基础色 |
 | 宽高比 | `Layout::aspect` | 一轴明确时推导另一轴；两轴固定则不改；无效值报告 `aspect_invalid` |
 | 字号缩放 | `Style::text_scale` | 缩放解析后的 TextRole 字号；无效值报告 `text_scale_invalid`；不自动按容器收缩 |
+| 文本自动缩小 | `Layout::shrink_text` + `min_text_scale` | 高度确定时按 5% 步进缩小字号，直到文本高度不超过内容盒；下限受控 |
 | 分配剩余空间 | `xun::SizeSpec::fill(weight)` | `row` 宽度 / `column` 高度；父轴必须有界 |
 | 增量布局 | `xun::LayoutCache` + `Engine::solve(..., &cache)` | 调用方持有；节点子树签名 + 环境 + roles/theme 身份；命中时复用测量和诊断 |
 

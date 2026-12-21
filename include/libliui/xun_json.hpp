@@ -1151,7 +1151,8 @@ inline bool parse_layout(const Value &value, std::string_view path,
     }
     if (!reject_unknown(
             *object,
-            {"width", "height", "aspect", "padding", "gap", "columns", "clip",
+            {"width", "height", "aspect", "shrink_text", "min_text_scale",
+             "padding", "gap", "columns", "clip",
              "align_x", "align_y", "max_lines", "overflow",
              "scroll_axis", "scroll_x", "scroll_y"},
             path, error)) {
@@ -1180,6 +1181,24 @@ inline bool parse_layout(const Value &value, std::string_view path,
                         "aspect must be finite");
         }
         out.aspect = static_cast<float>(number);
+    }
+    if (const Value *shrink_text = member(*object, "shrink_text")) {
+        if (!as_bool(*shrink_text, field_path(path, "shrink_text"),
+                     out.shrink_text, error)) {
+            return false;
+        }
+    }
+    if (const Value *min_scale = member(*object, "min_text_scale")) {
+        double number = 0.0;
+        if (!as_number(*min_scale, field_path(path, "min_text_scale"),
+                       number, error)) {
+            return false;
+        }
+        if (!std::isfinite(number)) {
+            return fail(error, field_path(path, "min_text_scale"),
+                        "min_text_scale must be finite");
+        }
+        out.min_text_scale = static_cast<float>(number);
     }
     if (const Value *padding = member(*object, "padding")) {
         if (!parse_padding(*padding, field_path(path, "padding"),
@@ -1658,6 +1677,10 @@ inline Value layout_value(const Layout &layout) {
     object.emplace("height", size_spec_value(layout.height));
     if (layout.aspect) {
         object.emplace("aspect", Value(*layout.aspect));
+    }
+    object.emplace("shrink_text", Value(layout.shrink_text));
+    if (layout.min_text_scale) {
+        object.emplace("min_text_scale", Value(*layout.min_text_scale));
     }
     object.emplace("padding", padding_value(layout.padding));
     object.emplace("gap", length_value(layout.gap));
@@ -2151,11 +2174,13 @@ inline Value scene_schema_value() {
     schema.emplace(
         "Layout",
         object_schema(
-            {}, {"width", "height", "aspect", "padding", "gap", "columns", "clip",
+            {}, {"width", "height", "aspect", "shrink_text",
+                 "min_text_scale", "padding", "gap", "columns", "clip",
                  "align_x", "align_y", "max_lines", "overflow",
                  "scroll_axis", "scroll_x", "scroll_y"},
             {{"width", "SizeSpec"}, {"height", "SizeSpec"},
-             {"aspect", "number"},
+             {"aspect", "number"}, {"shrink_text", "boolean"},
+             {"min_text_scale", "number"},
              {"padding", "Length or Insets"}, {"gap", "Length"},
              {"columns", "integer"}, {"clip", "boolean"},
              {"align_x", "Align"}, {"align_y", "Align"},

@@ -773,6 +773,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-710 | 巽为风 aspect：Layout 增加 aspect，一轴明确时推导另一轴；两轴固定不改；非正/非有限产生 aspect_invalid warning | yinpanqimen 的九宫要正方形却只能由 viewport/布局预算间接控制；宽高比是确定性的布局约束，优先支持“一个轴已确定”的常见场景，不引入任意约束求解器；JSON/LayoutCache/catalog 全链路同步 |
 | B-711 | 巽为风字号缩放：Style 增加 text_scale，缩放解析后的 TextRole 字号；非正/非有限产生 text_scale_invalid warning | yinpanqimen 在紧凑布局里只能手动改字号或直接溢出；显式缩放提供确定、可缓存的字号档位，不引入按容器自动 shrink-to-fit 的测量搜索；JSON/schema/cache 同步 |
 | B-712 | LAP 截图编码：`scripts/lap` 对透明窗口整行快速交换 BGRA→RGBA，只对透明边带做反预乘；保留不透明/全透明快速路径 | yinpanqimen 的 CSD 窗口带透明边距，原逐像素 Python 反预乘使 2244×1434 的 PNG 编码约 3.5s；用 alpha 连续区间避免整帧 Python 循环，不改变 LAP 协议、输出 PNG 语义或依赖 |
+| B-713 | 巽为风文本自动缩小：Layout 增加 shrink_text/min_text_scale，按 5% 步进在 1.0..min 间选择第一个不超过内容高度的文本块 | yinpanqimen 的紧凑布局会因固定字号溢出；显式 text_scale 需要应用自己计算档位，自动缩小把这一步放进文本求解；只作用于高度有界的单文本节点，避免引入通用约束求解器 |
 
 ## 3. 继承自 Lyren
 

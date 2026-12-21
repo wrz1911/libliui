@@ -637,6 +637,9 @@
 - LAP 截图编码（B-712）：`scripts/lap write_bgra_png` 对透明窗口整行快速
   交换通道，只对透明边带做反预乘；保持不透明/全透明快速路径。新增 3×1
   连续与不连续 alpha 回归；合成 2244×1434 约 2.03s→0.43s。不改变协议。
+- 巽为风文本自动缩小（B-713）：Layout 增加 shrink_text/min_text_scale；
+  高度确定时按 5% 步进缩小字号直到文本块不超过内容高度；复用
+  text_scale_invalid；JSON/schema/cache 同步；feature 增 text_shrink（55）。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
