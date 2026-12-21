@@ -136,9 +136,9 @@ int main() {
     }
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
-                   listed.kinds.size() == 8 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 30 &&
-                   listed.features.size() == 58 &&
+                   listed.kinds.size() == 9 && listed.roles.size() == 7 &&
+                   listed.diagnostics.size() == 33 &&
+                   listed.features.size() == 59 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -1008,6 +1008,43 @@ int main() {
                    height_only_plan->diagnostics[0].message.find("height") !=
                        std::string::npos,
                "custom leaf diagnostic names the unbounded height axis")) {
+        return 1;
+    }
+    Scene ui_scene;
+    ui_scene.root.id = "ui-root";
+    ui_scene.root.kind = Kind::column;
+    ui_scene.root.layout.width = SizeSpec::fixed(Length::px(200.0f));
+    ui_scene.root.layout.height = SizeSpec::hug();
+    Node ui_node;
+    ui_node.id = "ui-button";
+    ui_node.kind = Kind::ui;
+    ui_node.ui = "button";
+    ui_node.layout.width = SizeSpec::fixed(Length::px(80.0f));
+    ui_node.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    ui_scene.root.children = {ui_node};
+    const auto ui_plan =
+        engine->solve(*theme, ui_scene, Viewport{200.0f, 200.0f});
+    if (!check(ui_plan.has_value() && ui_plan->diagnostics.empty() &&
+                   ui_plan->root.children.size() == 1 &&
+                   ui_plan->root.children[0].kind == Kind::ui &&
+                   ui_plan->root.children[0].ui == "button" &&
+                   near(ui_plan->root.children[0].box.width, 80.0f),
+               "ui node keeps its control name and box")) {
+        return 1;
+    }
+    Node unnamed_ui = ui_node;
+    unnamed_ui.id = "ui-unnamed";
+    unnamed_ui.ui.clear();
+    unnamed_ui.layout.height = SizeSpec::hug();
+    ui_scene.root.children = {unnamed_ui};
+    const auto unnamed_ui_plan =
+        engine->solve(*theme, ui_scene, Viewport{200.0f, 200.0f});
+    if (!check(unnamed_ui_plan.has_value() &&
+                   has_code(*unnamed_ui_plan,
+                            DiagnosticCode::ui_missing_name) &&
+                   has_code(*unnamed_ui_plan,
+                            DiagnosticCode::ui_needs_size),
+               "ui node validates name and size")) {
         return 1;
     }
     Node unnamed_leaf = custom_leaf;

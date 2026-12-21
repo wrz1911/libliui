@@ -255,6 +255,15 @@ int main() {
                "parse/serialize custom theme color fields")) {
         return 1;
     }
+    const auto ui_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"ui-root","kind":"ui","ui":"button","layout":{"width":{"mode":"fixed","value":80},"height":{"mode":"fixed","value":40}}}})");
+    if (!check(ui_scene.has_value() && ui_scene->root.ui == "button" &&
+                   libliui::xun::json::scene_to_json(*ui_scene)
+                           .find("\"ui\":\"button\"") !=
+                       std::string::npos,
+               "parse/serialize ui control nodes")) {
+        return 1;
+    }
     const auto shrink_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"shrink-root","kind":"text","role":"body","text":"A","layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":1},"shrink_text":true,"min_text_scale":0.25}}})");
     if (!check(shrink_scene.has_value() &&

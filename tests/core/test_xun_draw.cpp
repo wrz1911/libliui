@@ -141,6 +141,32 @@ int main() {
                "grid fill covers the content box, not its padding")) {
         return 1;
     }
+    Scene ui_scene;
+    ui_scene.root.id = "ui-root";
+    ui_scene.root.kind = Kind::ui;
+    ui_scene.root.ui = "button";
+    ui_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(80.0f));
+    ui_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(40.0f));
+    const auto ui_plan =
+        engine->solve(*theme, ui_scene, Viewport{200.0f, 200.0f});
+    DrawResources ui_resources;
+    ui_resources.ui.set_theme(&*theme);
+    bool ui_called = false;
+    (void)ui_resources.ui.add(
+        "button",
+        [&ui_called](libliui::ui::Canvas &, const SolvedNode &node) {
+            ui_called = node.ui == "button";
+            return LIBLIUI_RESULT_OK;
+        });
+    if (!check(ui_plan.has_value() &&
+                   draw_plan(&grid_canvas, *ui_plan, ui_resources)
+                       .has_value() &&
+                   ui_called,
+               "ui nodes draw through UiRegistry")) {
+        return 1;
+    }
 
     Scene leaf_scene;
     leaf_scene.root.id = "leaf-root";

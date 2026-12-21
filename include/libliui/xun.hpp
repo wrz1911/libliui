@@ -192,6 +192,7 @@ enum class Kind : std::uint8_t {
     grid,
     scroll,
     image,
+    ui,
 };
 
 enum class Role : std::uint8_t {
@@ -273,6 +274,7 @@ struct Node {
     Role role = Role::plain;
     std::string role_name;
     std::string image;
+    std::string ui;
     bool hit_transparent = false;
     bool layout_exempt = false;
     State state = State::none;
@@ -454,6 +456,9 @@ enum class DiagnosticCode : std::uint8_t {
     text_scale_invalid,
     color_mix_invalid,
     custom_color_missing,
+    ui_missing_name,
+    ui_has_children,
+    ui_needs_size,
 };
 
 struct Diagnostic {
@@ -472,6 +477,7 @@ struct SolvedNode {
     Kind kind = Kind::column;
     std::string leaf;
     std::string image;
+    std::string ui;
     bool hit_transparent = false;
     bool layout_exempt = false;
     Box box;
@@ -550,6 +556,64 @@ private:
     std::unordered_map<std::string, LeafDrawFn> leaves_;
 };
 
+using UiDrawFn = std::function<libliui_result(
+    ui::Canvas &canvas, const SolvedNode &node)>;
+
+/*
+ * Caller-owned UI control registry. Unlike LeafRegistry, callbacks receive a
+ * theme-aware ui::Canvas; the registry stores the Theme pointer and creates
+ * the frame-local view. The caller must keep the Theme alive while drawing.
+ */
+class UiRegistry {
+public:
+    void set_theme(const ui::Theme *theme) noexcept {
+        theme_ = theme;
+    }
+
+    [[nodiscard]] bool add(std::string name, UiDrawFn draw) {
+        if (name.empty() || !draw) {
+            return false;
+        }
+        ui_.insert_or_assign(std::move(name), std::move(draw));
+        return true;
+    }
+
+    bool remove(std::string_view name) {
+        return ui_.erase(std::string(name)) != 0;
+    }
+
+    [[nodiscard]] bool contains(std::string_view name) const {
+        return !name.empty() && ui_.find(std::string(name)) != ui_.end();
+    }
+
+    [[nodiscard]] libliui_result draw(libliui_core_canvas *canvas,
+                                      const SolvedNode &node) const {
+        if (canvas == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (theme_ == nullptr) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        const auto found = ui_.find(node.ui);
+        if (found == ui_.end()) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        core::Canvas base = core::Canvas::from_native(canvas);
+        ui::Canvas view{base, *theme_};
+        return found->second(view, node);
+    }
+
+    [[nodiscard]] std::size_t size() const noexcept {
+        return ui_.size();
+    }
+
+    void clear() noexcept { ui_.clear(); }
+
+private:
+    const ui::Theme *theme_ = nullptr;
+    std::unordered_map<std::string, UiDrawFn> ui_;
+};
+
 class ImageRegistry {
 public:
     [[nodiscard]] bool add(std::string name,
@@ -611,6 +675,7 @@ private:
 struct DrawResources {
     ImageRegistry images;
     LeafRegistry leaves;
+    UiRegistry ui;
 };
 
 struct DrawIssue {
@@ -863,7 +928,7 @@ inline const SolvedNode *hit_test_node(
     return result;
 }
 
-inline constexpr std::array<KindInfo, 8> kind_infos{{
+inline constexpr std::array<KindInfo, 9> kind_infos{{
     {Kind::row, "row"},
     {Kind::column, "column"},
     {Kind::text, "text"},
@@ -872,6 +937,7 @@ inline constexpr std::array<KindInfo, 8> kind_infos{{
     {Kind::grid, "grid"},
     {Kind::scroll, "scroll"},
     {Kind::image, "image"},
+    {Kind::ui, "ui"},
 }};
 
 inline constexpr std::array<RoleInfo, 7> role_infos{{
@@ -917,7 +983,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 30> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 33> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -967,9 +1033,12 @@ inline constexpr std::array<DiagnosticInfo, 30> diagnostic_infos{{
      Severity::warning},
     {DiagnosticCode::custom_color_missing, "custom_color_missing",
      Severity::warning},
+    {DiagnosticCode::ui_missing_name, "ui_missing_name", Severity::error},
+    {DiagnosticCode::ui_has_children, "ui_has_children", Severity::error},
+    {DiagnosticCode::ui_needs_size, "ui_needs_size", Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 58> feature_infos{{
+inline constexpr std::array<std::string_view, 59> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -1028,6 +1097,7 @@ inline constexpr std::array<std::string_view, 58> feature_infos{{
     "color_mix",
     "font_family",
     "theme_custom_color",
+    "ui_node",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1303,6 +1373,7 @@ inline void cache_append_node(std::string &out, const Node &node) {
     cache_append(out, node.state);
     cache_append_text(out, node.leaf);
     cache_append_text(out, node.image);
+    cache_append_text(out, node.ui);
     cache_append(out, node.hit_transparent);
     cache_append(out, node.layout_exempt);
     cache_append_text(out, node.text);
@@ -1564,6 +1635,12 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"set ColorMix::amount to a finite value in [0, 1]"};
         case DiagnosticCode::custom_color_missing:
             return {"add the named custom color with Theme::with_custom_color"};
+        case DiagnosticCode::ui_missing_name:
+            return {"set Node::ui to a registered UI control name"};
+        case DiagnosticCode::ui_has_children:
+            return {"remove children or use a container kind"};
+        case DiagnosticCode::ui_needs_size:
+            return {"set Fixed width/height or bound the parent"};
     }
     return {};
 }
@@ -1643,6 +1720,18 @@ inline void validate_node(const Node &node,
             add_diagnostic(diagnostics, Severity::error,
                            DiagnosticCode::image_has_children, node,
                            "image node cannot have children");
+        }
+    }
+    if (node.kind == Kind::ui) {
+        if (node.ui.empty()) {
+            add_diagnostic(diagnostics, Severity::error,
+                           DiagnosticCode::ui_missing_name, node,
+                           "ui control name is empty");
+        }
+        if (!node.children.empty()) {
+            add_diagnostic(diagnostics, Severity::error,
+                           DiagnosticCode::ui_has_children, node,
+                           "ui node cannot have children");
         }
     }
     for (const Node &child : node.children) {
@@ -2617,6 +2706,58 @@ inline Measure measure_custom_node(
     return measured;
 }
 
+inline Measure measure_ui_node(
+    const Node &node, const Env &env, const ui::Theme &theme,
+    const Tokens &tokens, std::vector<Diagnostic> &diagnostics) {
+    Measure measured;
+    measured.style = resolve_style(node, theme, diagnostics, env.roles);
+    const float pad_left = tokens.resolve(node.layout.padding.left);
+    const float pad_top = tokens.resolve(node.layout.padding.top);
+    const float pad_right = tokens.resolve(node.layout.padding.right);
+    const float pad_bottom = tokens.resolve(node.layout.padding.bottom);
+    measured.padding = ResolvedInsets{pad_left, pad_top, pad_right,
+                                      pad_bottom};
+    const float pad_x = pad_left + pad_right;
+    const float pad_y = pad_top + pad_bottom;
+    AxisResult width =
+        resolve_axis(node.layout.width, tokens, env.max_width,
+                     env.fill_width, env.forced_width);
+    AxisResult height =
+        resolve_axis(node.layout.height, tokens, env.max_height,
+                     env.fill_height, env.forced_height);
+    apply_aspect(node, width, height, diagnostics);
+    measured.width_exact = width.exact;
+    measured.height_exact = height.exact;
+    report_width_fill_limit(node, env, env.forced_width.has_value(),
+                            diagnostics);
+    report_height_fill_limit(node, env, env.forced_height.has_value(),
+                             diagnostics);
+    if (!width.exact || !height.exact) {
+        std::string message;
+        float required = 0.0f;
+        float available = 0.0f;
+        if (!width.exact && !height.exact) {
+            message = "ui node width and height are not bounded";
+            required = width.size;
+            available = env.max_width;
+        } else if (!width.exact) {
+            message = "ui node width is not bounded by a fixed or Fill parent";
+            required = width.size;
+            available = env.max_width;
+        } else {
+            message = "ui node height is not bounded by a fixed or Fill parent";
+            required = height.size;
+            available = env.max_height;
+        }
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::ui_needs_size, node,
+                       std::move(message), required, available);
+    }
+    measured.width = width.exact ? width.size : pad_x;
+    measured.height = height.exact ? height.size : pad_y;
+    return measured;
+}
+
 inline Measure measure_image_node(
     const Node &node, const Env &env, const ui::Theme &theme,
     const Tokens &tokens, std::vector<Diagnostic> &diagnostics) {
@@ -3211,6 +3352,9 @@ inline Measure measure_node(const Node &node, const Env &env,
             return measure_image_node(node, env, theme, tokens,
                                       diagnostics);
         }
+        if (node.kind == Kind::ui) {
+            return measure_ui_node(node, env, theme, tokens, diagnostics);
+        }
         return measure_container(node, env, theme, tokens, text_context,
                                  diagnostics);
     };
@@ -3262,6 +3406,7 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.kind = node.kind;
     out.leaf = node.leaf;
     out.image = node.image;
+    out.ui = node.ui;
     out.hit_transparent = node.hit_transparent;
     out.layout_exempt = node.layout_exempt;
     out.box = box;
@@ -3456,9 +3601,16 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
                                        const SolvedNode &node,
                                        const LeafDrawFn &leaf_draw,
                                        const ImageRegistry *images = nullptr,
-                                       DrawReport *report = nullptr) {
+                                       DrawReport *report = nullptr,
+                                       const UiRegistry *ui = nullptr) {
     if (canvas == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (node.kind == Kind::ui) {
+        if (ui == nullptr) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        return ui->draw(canvas, node);
     }
     const bool has_box = node.box.width > 0.0f && node.box.height > 0.0f;
     const float radius = std::max(0.0f, node.style.radius);
@@ -3582,7 +3734,7 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
         libliui_result first_error = LIBLIUI_RESULT_OK;
         for (const SolvedNode &child : node.children) {
             const libliui_result result =
-                draw_solved_node(canvas, child, leaf_draw, images, report);
+                draw_solved_node(canvas, child, leaf_draw, images, report, ui);
             if (result != LIBLIUI_RESULT_OK) {
                 if (report != nullptr) {
                     report->issues.push_back(DrawIssue{
@@ -4065,7 +4217,8 @@ draw_plan(libliui_core_canvas *canvas, const Plan &plan,
         return resources.leaves.draw(target, node);
     };
     const libliui_result result = detail::draw_solved_node(
-        canvas, plan.root, leaf_draw, &resources.images, report);
+        canvas, plan.root, leaf_draw, &resources.images, report,
+        &resources.ui);
     if (result != LIBLIUI_RESULT_OK) {
         return std::unexpected(ui::make_error(result));
     }

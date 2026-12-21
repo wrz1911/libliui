@@ -64,7 +64,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `Scene`：`revision`（可选非负整数）、`root`。
 - `Scene::roles`：`name` + `style` + 可选 `state_style` 的数组；节点可用
   `role` 字符串引用自定义 role，未命中时求解产生 `unknown_role`。
-- `Node`：`id`、`kind`、`role`、`state`、`leaf`、`image`、`hit_transparent`、
+- `Node`：`id`、`kind`（含 `ui`）、`role`、`state`、`leaf`、`image`、`ui`、
+  `hit_transparent`、
   `layout_exempt`、`text`、`spans`、`layout`、`style`、`state_style`、
   `children`。`spans` 是 `{text, text_color?, text_role?}` 数组；span 可独立
   指定颜色和 TextRole，按 run 参与测量、绘制、hit、caret 与选区。

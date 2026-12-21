@@ -69,6 +69,7 @@
   B-725 增加 alternate 字体族与按节点 `Style::font_family`；
   B-726 增加公开 `ui::AnimatedValue` 目标/值通道；
   B-727 增加 Theme 自定义颜色、clone 与逐行主题文件；
+  B-728 增加 `Kind::ui` 与 `UiRegistry` UI 控件节点；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

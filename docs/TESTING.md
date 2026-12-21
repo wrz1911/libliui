@@ -6060,3 +6060,19 @@ ctest --test-dir build -R '^(ui\.theme_c|ui\.theme_cpp|ui\.abi_symbols|ui\.abi_h
   diagnostics 增 custom_color_missing（30）；UI ABI 符号/头快照与 API 索引同步；
 - yinpanqimen `--brand` 走 custom 色，选择宫边框和导航指示条使用；
   `--theme-file` 可加载覆盖；默认 selftest PASS（70 帧），lap_smoke 30 项 PASS。
+
+
+## 314. ui 控件节点（B-728，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun(_json|_draw)?$' --output-on-failure
+```
+
+- `Kind::ui` + `Node::ui` + `UiRegistry`：注册回调收到 theme-aware
+  `ui::Canvas`，节点拥有 id、box、命中与 World 投影；
+- `core.xun` 覆盖节点框与控制名、未命名/未定界诊断；`core.xun_json` 覆盖
+  `ui` 字段往返；`core.xun_draw` 覆盖 UiRegistry 回调；
+- catalog：kinds 9、diagnostics 33（ui_missing_name/ui_has_children/
+  ui_needs_size）、features 59（ui_node）；
+- yinpanqimen 历史 chip 改用 `Kind::ui` + UI button；selftest/lap_smoke 通过。

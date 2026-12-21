@@ -1430,7 +1430,7 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
         return false;
     }
     if (!reject_unknown(*object,
-                        {"id", "kind", "role", "state", "leaf", "image",
+                        {"id", "kind", "role", "state", "leaf", "image", "ui",
                          "hit_transparent", "layout_exempt", "text",
                          "spans", "layout", "style",
                          "state_style", "children"},
@@ -1482,6 +1482,11 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
     if (const Value *image = member(*object, "image")) {
         if (!as_string(*image, field_path(path, "image"), out.image,
                        error)) {
+            return false;
+        }
+    }
+    if (const Value *ui = member(*object, "ui")) {
+        if (!as_string(*ui, field_path(path, "ui"), out.ui, error)) {
             return false;
         }
     }
@@ -1874,6 +1879,9 @@ inline Value node_value(const Node &node) {
     if (!node.image.empty()) {
         object.emplace("image", Value(node.image));
     }
+    if (!node.ui.empty()) {
+        object.emplace("ui", Value(node.ui));
+    }
     if (node.hit_transparent) {
         object.emplace("hit_transparent", Value(true));
     }
@@ -2055,6 +2063,9 @@ inline Value solved_node_value(const SolvedNode &node) {
     }
     if (!node.image.empty()) {
         object.emplace("image", Value(node.image));
+    }
+    if (!node.ui.empty()) {
+        object.emplace("ui", Value(node.ui));
     }
     if (node.hit_transparent) {
         object.emplace("hit_transparent", Value(true));
@@ -2351,12 +2362,12 @@ inline Value scene_schema_value() {
         "Node",
         object_schema(
             {"id", "kind"},
-            {"role", "state", "leaf", "image", "text", "layout", "style",
+            {"role", "state", "leaf", "image", "ui", "text", "layout", "style",
              "state_style", "hit_transparent", "layout_exempt",
              "spans", "children"},
             {{"id", "string"}, {"kind", "Kind"}, {"role", "string"},
              {"state", "State"}, {"leaf", "string"},
-             {"image", "string"}, {"text", "string"},
+             {"image", "string"}, {"ui", "string"}, {"text", "string"},
              {"layout", "Layout"}, {"style", "Style"},
              {"state_style", "StateStyle"},
              {"hit_transparent", "boolean"},
@@ -2477,11 +2488,11 @@ inline Value result_schemas_value() {
             {"id", "kind", "box", "content", "clip", "scroll_x",
              "scroll_y", "scroll_extent_width", "scroll_extent_height",
              "style"},
-            {"leaf", "image", "hit_transparent", "text", "text_content",
+            {"leaf", "image", "ui", "hit_transparent", "text", "text_content",
              "text_display", "text_display_spans", "text_spans",
              "layout_exempt", "children"},
             {{"id", "string"}, {"kind", "Kind"}, {"leaf", "string"},
-             {"image", "string"},
+             {"image", "string"}, {"ui", "string"},
              {"hit_transparent", "boolean"},
              {"layout_exempt", "boolean"},
              {"text_spans", "SolvedTextSpan[]"},

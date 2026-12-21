@@ -679,6 +679,11 @@
 - custom leaf 诊断（B-723）：`custom_leaf_needs_size` 在消息中指明明宽/高/两轴
   未定界，数值改用该轴的值；`core.xun` 覆盖固定宽 + Hug 高；复核
   `xun.hpp` 头注释，当前范围已包含 image/LayoutCache/rich runs/layout_exempt。
+- UI 控件节点（B-728）：新增 `Kind::ui`、`Node::ui`、`UiRegistry` 与
+  `DrawResources::ui`；回调收到 theme-aware `ui::Canvas`，节点有显式尺寸、
+  id/box/命中/World 投影；register/ui_not found 返回 UNSUPPORTED；feature 增
+  ui_node（59）、新增 ui_missing_name/ui_has_children/ui_needs_size（33）；
+  JSON/schema/cache/diff 同步；应用把历史 chip 改为 UI 节点。
 - 主题自定义色/文件（B-727）：Theme 保存命名自定义色（with_custom_color/
   custom_color/custom_color_names/clone，C API 同步）；xun Style 增加
   custom_text_color/custom_fill/custom_border，custom > mix > token，缺失报

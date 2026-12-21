@@ -308,6 +308,7 @@ cmake --build --preset jing -j 4
 | 平台、ABI、API 风格 | [Platforms](docs/PLATFORMS.md)、[ABI Policy](docs/ABI-POLICY.md)、[API Style](docs/API-STYLE.md) |
 | 字体族公开入口与使用顺序 | [Fonts](docs/FONTS.md) |
 | 自定义主题 token 与主题文件 | [Theme File](docs/THEME-FILE.md) |
+| UI 控件节点 / UiRegistry | [xun style](docs/XUN-WEI-FENG-STYLE.md) |
 | 测试、性能与 CI | [Testing](docs/TESTING.md)、[Performance](docs/PERFORMANCE.md)、[CI](docs/CI.md) |
 | 参与开发、需求原则 | [Development](docs/DEVELOPMENT.md) |
 | 来源、版权与 Lyren 关系 | [Provenance](docs/PROVENANCE.md) |
