@@ -781,6 +781,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-718 | rich runs 边界：省略号生成 `text_display_spans`；shrink_text 逐 span 缩放样式并保留 role；移除 `rich_runs_ellipsis_or_shrink_fallback` limitation | B-717 的剩余边界是省略号和自动缩小会丢样式；把显示结果也保存为 span 根数据，并让 shrink 在 run 组上迭代，保持纯值文本布局；不新增 ABI/World/LAP |
 | B-719 | Style ColorMix：`text_mix` / `fill_mix` / `border_mix` 在 from/to 主题色间线性 sRGB 插值；amount ∈ [0,1]；越界产生 `color_mix_invalid`；mix 优先于对应 token | yinpanqimen 的导航文字靠两层文本 + opacity 近似颜色过渡，且 Style 表达不了颜色插值；增加显式颜色混合值，宿主仍按帧写入 amount，不引入自动动画引擎或全局状态 |
 | B-720 | Theme 全 token 覆盖：内部 Theme 增加派生颜色 override；`with_color` 支持全部 22 色；新增 `with_metric` 覆盖 10 个度量 token；颜色 [0,1] 有限，度量有限非负 | B-716 只允许基础色，派生 token 仍不可写且 metric 无入口；让自定义主题覆盖完整 token 集合，同时保持不可变值句柄和内置 Light/Dark 不变；不引入主题文件格式 |
+| B-723 | custom leaf 诊断：`custom_leaf_needs_size` 区分 width/height/both，数值改用未定界轴；复核 xun 头注释 | yinpanqimen 的 X-08 说 `need 292, have 292` 看不出哪轴；修正诊断文本而不改变布局策略 |
 | B-722 | 字体族入口：公开 `libliui_core_font_desc`；`set_fonts` 在无窗口时重建 Wayland 字体状态；headless text context 与 xun Engine 可传同一 descriptor；四族可选 | 巽为风只能使用内置 Fontconfig 默认字体，盘面无法选宋/楷；提供应用级和测量侧的显式字体族值，避免引入每节点 face、字体文件格式或新运行时；`set_fonts` 重建 Wayland 状态且必须在窗口前调用 |
 | B-721 | Canvas 桥接：`core::Canvas::from_native` 从原始帧内画布构造非拥有视图；custom leaf 可据此构造 `ui::Canvas` 并调用 `ui::*`；应用 hairline leaf 改用 `ui::Canvas::draw_separator` | 巽为风 custom leaf 只拿原始 C canvas，`ui::*` 需要 C++ `Canvas`/Theme 包装，二者无法直接互通；只提供帧内桥接，不把 ui 控件树塞进 Scene 或引入新运行时 |
 

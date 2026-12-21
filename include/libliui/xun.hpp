@@ -2508,10 +2508,25 @@ inline Measure measure_custom_node(
     report_height_fill_limit(node, env, env.forced_height.has_value(),
                              diagnostics);
     if (!width.exact || !height.exact) {
+        std::string message;
+        float required = 0.0f;
+        float available = 0.0f;
+        if (!width.exact && !height.exact) {
+            message = "custom leaf width and height are not bounded";
+            required = width.size;
+            available = env.max_width;
+        } else if (!width.exact) {
+            message = "custom leaf width is not bounded by a fixed or Fill parent";
+            required = width.size;
+            available = env.max_width;
+        } else {
+            message = "custom leaf height is not bounded by a fixed or Fill parent";
+            required = height.size;
+            available = env.max_height;
+        }
         add_diagnostic(diagnostics, Severity::warning,
                        DiagnosticCode::custom_leaf_needs_size, node,
-                       "custom leaf needs a fixed or bounded Fill size",
-                       env.max_width, width.size);
+                       std::move(message), required, available);
     }
     measured.width = width.exact ? width.size : pad_x;
     measured.height = height.exact ? height.size : pad_y;

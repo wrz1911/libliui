@@ -934,6 +934,20 @@ int main() {
                "custom leaf keeps its id, name and box")) {
         return 1;
     }
+    Node height_only_leaf = custom_leaf;
+    height_only_leaf.id = "height-only";
+    height_only_leaf.layout.height = SizeSpec::hug();
+    leaf_scene.root.children = {height_only_leaf};
+    const auto height_only_plan =
+        engine->solve(*theme, leaf_scene, Viewport{200.0f, 200.0f});
+    if (!check(height_only_plan.has_value() &&
+                   has_code(*height_only_plan,
+                            DiagnosticCode::custom_leaf_needs_size) &&
+                   height_only_plan->diagnostics[0].message.find("height") !=
+                       std::string::npos,
+               "custom leaf diagnostic names the unbounded height axis")) {
+        return 1;
+    }
     Node unnamed_leaf = custom_leaf;
     unnamed_leaf.id = "unnamed";
     unnamed_leaf.leaf.clear();

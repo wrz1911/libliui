@@ -5981,3 +5981,17 @@ ctest --test-dir build -R '^(core\.cpp_application|core\.xun_draw|core\.abi_symb
   `core.xun_draw` 覆盖 Engine 创建路径；ABI 符号/头快照和 LLM API 索引同步；
 - yinpanqimen 的 `--font-cjk` 同时设置窗口和 Engine；自定义字体 selftest PASS，
   默认字体 selftest/lap_smoke 保持通过；未引入每节点 face 或字体文件格式。
+
+
+## 309. custom leaf 无界尺寸诊断与头注释复核（B-723，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- 固定宽 + Hug 高的 custom leaf 现在产生消息含 "height" 的
+  `custom_leaf_needs_size`；width/height 两轴未定界时消息同时指明两轴；
+- `core.xun` 覆盖新的 height 消息；不改变布局尺寸策略或诊断码；
+- 复核 `xun.hpp` 头注释：当前范围已列出 image、LayoutCache、rich runs、
+  layout_exempt、custom leaf；无实现漂移。

@@ -676,6 +676,9 @@
   `libliui_core_application_set_fonts` 在窗口创建前重建 Wayland 字体状态；
   `libliui_core_text_context_create_with_fonts` 与 `xun::Engine::create_with_fonts`
   供 headless 测量；四族可选，无每节点 face；C ABI/头快照/API 索引同步。
+- custom leaf 诊断（B-723）：`custom_leaf_needs_size` 在消息中指明明宽/高/两轴
+  未定界，数值改用该轴的值；`core.xun` 覆盖固定宽 + Hug 高；复核
+  `xun.hpp` 头注释，当前范围已包含 image/LayoutCache/rich runs/layout_exempt。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。
