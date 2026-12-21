@@ -1286,7 +1286,7 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
     if (!reject_unknown(*object,
                         {"id", "kind", "role", "state", "leaf", "image",
                          "hit_transparent", "layout_exempt", "text",
-                         "layout", "style",
+                         "spans", "layout", "style",
                          "state_style", "children"},
                         path, error)) {
         return false;
@@ -1358,6 +1358,51 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
     if (const Value *text = member(*object, "text")) {
         if (!as_string(*text, field_path(path, "text"), out.text, error)) {
             return false;
+        }
+    }
+    if (const Value *spans = member(*object, "spans")) {
+        const Array *array = nullptr;
+        if (!as_array(*spans, field_path(path, "spans"), array, error)) {
+            return false;
+        }
+        out.spans.clear();
+        for (std::size_t index = 0; index < array->size(); ++index) {
+            const std::string item_path =
+                field_path(path, "spans") + "." +
+                std::to_string(index);
+            const Object *span_object = nullptr;
+            if (!as_object((*array)[index], item_path, span_object,
+                           error)) {
+                return false;
+            }
+            if (!reject_unknown(*span_object, {"text", "text_color"},
+                                item_path, error)) {
+                return false;
+            }
+            TextSpan span;
+            const Value *span_text = member(*span_object, "text");
+            if (span_text == nullptr) {
+                return fail(error, item_path, "span needs text");
+            }
+            if (!as_string(*span_text, field_path(item_path, "text"),
+                           span.text, error)) {
+                return false;
+            }
+            if (const Value *color = member(*span_object, "text_color")) {
+                std::string color_name;
+                if (!as_string(*color, field_path(item_path, "text_color"),
+                               color_name, error)) {
+                    return false;
+                }
+                ui::ThemeColor color_value{};
+                if (!theme_color_from_name(color_name, color_value)) {
+                    return fail(error,
+                                field_path(item_path, "text_color"),
+                                "unknown text color");
+                }
+                span.text_color = color_value;
+            }
+            out.spans.push_back(std::move(span));
         }
     }
     if (const Value *layout = member(*object, "layout")) {
@@ -1631,6 +1676,21 @@ inline Value node_value(const Node &node) {
     if (!node.text.empty()) {
         object.emplace("text", Value(node.text));
     }
+    if (!node.spans.empty()) {
+        Array spans;
+        spans.reserve(node.spans.size());
+        for (const TextSpan &span : node.spans) {
+            Object span_object;
+            span_object.emplace("text", Value(span.text));
+            if (span.text_color) {
+                span_object.emplace(
+                    "text_color",
+                    Value(theme_color_name(*span.text_color)));
+            }
+            spans.push_back(Value(std::move(span_object)));
+        }
+        object.emplace("spans", Value(std::move(spans)));
+    }
     object.emplace("layout", layout_value(node.layout));
     if (style_has_fields(node.style)) {
         object.emplace("style", style_value(node.style));
@@ -1804,6 +1864,17 @@ inline Value solved_node_value(const SolvedNode &node) {
     }
     if (!node.text_display.empty()) {
         object.emplace("text_display", Value(node.text_display));
+    }
+    if (!node.text_spans.empty()) {
+        Array spans;
+        spans.reserve(node.text_spans.size());
+        for (const SolvedTextSpan &span : node.text_spans) {
+            Object span_object;
+            span_object.emplace("text", Value(span.text));
+            span_object.emplace("color", rgba_value(span.color));
+            spans.push_back(Value(std::move(span_object)));
+        }
+        object.emplace("text_spans", Value(std::move(spans)));
     }
     if (!node.children.empty()) {
         Array children;
@@ -2045,14 +2116,15 @@ inline Value scene_schema_value() {
             {"id", "kind"},
             {"role", "state", "leaf", "image", "text", "layout", "style",
              "state_style", "hit_transparent", "layout_exempt",
-             "children"},
+             "spans", "children"},
             {{"id", "string"}, {"kind", "Kind"}, {"role", "string"},
              {"state", "State"}, {"leaf", "string"},
              {"image", "string"}, {"text", "string"},
              {"layout", "Layout"}, {"style", "Style"},
              {"state_style", "StateStyle"},
              {"hit_transparent", "boolean"},
-             {"layout_exempt", "boolean"}, {"children", "Node[]"}}));
+             {"layout_exempt", "boolean"}, {"spans", "TextSpan[]"},
+             {"children", "Node[]"}}));
     schema.emplace(
         "Layout",
         object_schema(
@@ -2098,6 +2170,10 @@ inline Value scene_schema_value() {
                    make_object(
                        {{"description",
                          Value("Length, number, or {left,top,right,bottom}")}}));
+    schema.emplace(
+        "TextSpan",
+        object_schema({"text"}, {"text_color"},
+                      {{"text", "string"}, {"text_color", "string"}}));
     return Value(std::move(schema));
 }
 
@@ -2138,11 +2214,12 @@ inline Value result_schemas_value() {
              "scroll_y", "scroll_extent_width", "scroll_extent_height",
              "style"},
             {"leaf", "image", "hit_transparent", "text", "text_content",
-             "text_display", "layout_exempt", "children"},
+             "text_display", "text_spans", "layout_exempt", "children"},
             {{"id", "string"}, {"kind", "Kind"}, {"leaf", "string"},
              {"image", "string"},
              {"hit_transparent", "boolean"},
              {"layout_exempt", "boolean"},
+             {"text_spans", "SolvedTextSpan[]"},
              {"box", "Box"}, {"content", "Box"}, {"clip", "boolean"},
              {"scroll_x", "number"}, {"scroll_y", "number"},
              {"scroll_extent_width", "number"},
@@ -2199,6 +2276,10 @@ inline Value result_schemas_value() {
             {"color", "offset_x", "offset_y", "blur"}, {},
             {{"color", "Rgba"}, {"offset_x", "number"},
              {"offset_y", "number"}, {"blur", "number"}}));
+    schema.emplace(
+        "SolvedTextSpan",
+        object_schema({"text", "color"}, {},
+                      {{"text", "string"}, {"color", "Rgba"}}));
     schema.emplace("Rgba",
                    make_object(
                        {{"description",

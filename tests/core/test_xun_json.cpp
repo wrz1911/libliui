@@ -200,6 +200,27 @@ int main() {
                "parse/serialize layout_exempt")) {
         return 1;
     }
+    const auto span_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"span-root","kind":"text","role":"body","spans":[{"text":"A","text_color":"danger"},{"text":"B","text_color":"accent"}],"layout":{"width":{"mode":"fixed","value":200},"height":{"mode":"fixed","value":40}}}})");
+    if (!check(span_scene.has_value() &&
+                   span_scene->root.spans.size() == 2 &&
+                   span_scene->root.spans[0].text_color.has_value() &&
+                   *span_scene->root.spans[0].text_color ==
+                       libliui::ui::ThemeColor::danger &&
+                   libliui::xun::json::scene_to_json(*span_scene)
+                           .find("\"spans\"") != std::string::npos,
+               "parse/serialize text spans")) {
+        return 1;
+    }
+    const auto span_plan =
+        engine->solve(*theme, *span_scene, Viewport{200.0f, 100.0f});
+    if (!check(span_plan.has_value() &&
+                   libliui::xun::json::plan_to_json(*span_plan)
+                           .find("\"text_spans\"") !=
+                       std::string::npos,
+               "plan JSON reports text_spans")) {
+        return 1;
+    }
     const auto limited_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"limit","kind":"text","role":"body","text":"This is a long enough sentence to need truncation when the width is narrow","layout":{"width":{"mode":"fixed","value":120},"height":{"mode":"hug"},"max_lines":1,"overflow":"ellipsis"}}})");
     if (!check(limited_scene.has_value() &&

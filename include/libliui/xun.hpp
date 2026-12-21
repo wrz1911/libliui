@@ -239,6 +239,11 @@ struct RoleRecipe {
     StateStyle state_style;
 };
 
+struct TextSpan {
+    std::string text;
+    std::optional<ui::ThemeColor> text_color;
+};
+
 struct Node {
     std::string id;
     Kind kind = Kind::column;
@@ -253,6 +258,7 @@ struct Node {
     Style style;
     StateStyle state_style;
     std::string text;
+    std::vector<TextSpan> spans;
     std::vector<Node> children;
 };
 
@@ -368,6 +374,11 @@ struct TextBlock {
     bool truncated = false;
 };
 
+struct SolvedTextSpan {
+    std::string text;
+    core::Color color;
+};
+
 struct ResolvedStyle {
     std::optional<ui::TextRole> text_role;
     std::optional<ui::ThemeColor> text_color;
@@ -441,6 +452,7 @@ struct SolvedNode {
     float scroll_extent_height = 0.0f;
     std::optional<TextBlock> text;
     std::string text_content;
+    std::vector<SolvedTextSpan> text_spans;
     std::string text_display;
     ResolvedStyle style;
     std::vector<SolvedNode> children;
@@ -917,7 +929,7 @@ inline constexpr std::array<DiagnosticInfo, 26> diagnostic_infos{{
      Severity::error},
 }};
 
-inline constexpr std::array<std::string_view, 51> feature_infos{{
+inline constexpr std::array<std::string_view, 52> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -969,6 +981,7 @@ inline constexpr std::array<std::string_view, 51> feature_infos{{
     "hit_chain",
     "text_align",
     "layout_exempt",
+    "rich_runs",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1056,6 +1069,7 @@ struct Measure {
     float gap = 0.0f;
     ResolvedStyle style;
     std::optional<TextBlock> text;
+    std::vector<SolvedTextSpan> text_spans;
     std::string text_display;
     bool text_clip = false;
     float scroll_x = 0.0f;
@@ -1206,6 +1220,16 @@ inline void cache_append_node(std::string &out, const Node &node) {
     cache_append(out, node.hit_transparent);
     cache_append(out, node.layout_exempt);
     cache_append_text(out, node.text);
+    const auto span_count =
+        static_cast<std::uint64_t>(node.spans.size());
+    cache_append(out, span_count);
+    for (const TextSpan &span : node.spans) {
+        cache_append_text(out, span.text);
+        cache_append_optional(out, span.text_color,
+                              [](auto &target, auto value) {
+                                  cache_append(target, value);
+                              });
+    }
     cache_append_layout(out, node.layout);
     cache_append_style(out, node.style);
     cache_append_state_style(out, node.state_style);
@@ -1322,6 +1346,22 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     if (override.radius) {
         style.radius = override.radius;
     }
+}
+
+inline std::string node_text(const Node &node) {
+    if (node.spans.empty()) {
+        return node.text;
+    }
+    std::string text;
+    std::size_t size = 0;
+    for (const TextSpan &span : node.spans) {
+        size += span.text.size();
+    }
+    text.reserve(size);
+    for (const TextSpan &span : node.spans) {
+        text.append(span.text);
+    }
+    return text;
 }
 
 inline const Style *state_style_for(const StateStyle &styles,
@@ -1773,7 +1813,7 @@ inline std::optional<TextBlock> measure_text(
     const Node &node, const core::TextStyle &style, float max_width,
     libliui_core_text_context *context,
     std::vector<Diagnostic> &diagnostics) {
-    return measure_text_value(node, node.text, style, max_width, context,
+    return measure_text_value(node, node_text(node), style, max_width, context,
                               diagnostics);
 }
 
@@ -1790,7 +1830,7 @@ inline void clip_text_block(TextBlock &block, std::size_t max_lines) {
     block.truncated = true;
 }
 
-inline void apply_text_limit(const Node &node,
+inline void apply_text_limit(const Node &node, std::string_view text,
                              const core::TextStyle &style, float max_width,
                              libliui_core_text_context *context,
                              Measure &measured) {
@@ -1804,7 +1844,7 @@ inline void apply_text_limit(const Node &node,
         measured.text_clip = true;
     };
     if (node.layout.overflow != TextOverflow::ellipsis ||
-        node.text.size() >
+        text.size() >
             std::numeric_limits<std::uint32_t>::max()) {
         clip_original();
         return;
@@ -1814,17 +1854,16 @@ inline void apply_text_limit(const Node &node,
     offsets.push_back(0);
     std::uint32_t offset = 0;
     bool valid = true;
-    while (offset < node.text.size()) {
-        const auto next = core::grapheme_next(node.text, offset);
-        if (!next || *next <= offset ||
-            *next > node.text.size()) {
+    while (offset < text.size()) {
+        const auto next = core::grapheme_next(text, offset);
+        if (!next || *next <= offset || *next > text.size()) {
             valid = false;
             break;
         }
         offset = *next;
         offsets.push_back(offset);
     }
-    if (!valid || offsets.back() != node.text.size()) {
+    if (!valid || offsets.back() != text.size()) {
         clip_original();
         return;
     }
@@ -1833,7 +1872,7 @@ inline void apply_text_limit(const Node &node,
     const auto candidate_for = [&](std::size_t count) {
         std::string candidate;
         candidate.reserve(offsets[count] + ellipsis.size());
-        candidate.append(node.text, 0, offsets[count]);
+        candidate.append(text, 0, offsets[count]);
         candidate.append(ellipsis);
         return candidate;
     };
@@ -1912,9 +1951,29 @@ inline Measure measure_text_node(
     const core::TextStyle fallback{};
     const core::TextStyle &style =
         measured.style.text ? *measured.style.text : fallback;
-    measured.text = measure_text(node, style, max_text_width,
-                                 text_context, diagnostics);
-    apply_text_limit(node, style, max_text_width, text_context,
+    const std::string text = node_text(node);
+    measured.text = measure_text_value(node, text, style, max_text_width,
+                                       text_context, diagnostics);
+    if (!node.spans.empty()) {
+        measured.text_spans.reserve(node.spans.size());
+        for (const TextSpan &span : node.spans) {
+            core::Color color = style.color;
+            if (span.text_color) {
+                const auto resolved = theme.color(*span.text_color);
+                if (resolved) {
+                    color = *resolved;
+                } else {
+                    add_diagnostic(diagnostics, Severity::warning,
+                                   DiagnosticCode::color_resolve_failed,
+                                   node,
+                                   "span text color failed to resolve");
+                }
+            }
+            measured.text_spans.push_back(
+                SolvedTextSpan{span.text, color});
+        }
+    }
+    apply_text_limit(node, text, style, max_text_width, text_context,
                      measured);
     const float text_width =
         measured.text ? measured.text->width : 0.0f;
@@ -2621,7 +2680,8 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.scroll_extent_height = measured.scroll_extent_height;
     out.style = measured.style;
     out.text = measured.text;
-    out.text_content = node.text;
+    out.text_content = node_text(node);
+    out.text_spans = measured.text_spans;
     out.text_display = measured.text_display;
     out.content = Box{
         box.x + measured.padding.left,
@@ -2829,19 +2889,6 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
         const std::string &text =
             node.text_display.empty() ? node.text_content : node.text_display;
         if (node.text && !text.empty() && node.style.text) {
-            if (text.size() >
-                std::numeric_limits<std::uint32_t>::max()) {
-                return LIBLIUI_RESULT_INVALID_ARGUMENT;
-            }
-            core::TextStyle text_style = *node.style.text;
-            text_style.color.a =
-                std::clamp(text_style.color.a * node.style.opacity, 0.0f,
-                           1.0f);
-            libliui_core_text_run run{};
-            run.struct_size = sizeof(run);
-            run.utf8 = text.data();
-            run.utf8_length = static_cast<std::uint32_t>(text.size());
-            run.style = public_text_style(text_style);
             float wrap_width = node.text->wrap_width;
             if (!(wrap_width > 0.0f)) {
                 wrap_width = node.content.width;
@@ -2851,10 +2898,54 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
             }
             libliui_core_text_layout measured{};
             measured.struct_size = sizeof(measured);
+            const bool use_spans = !node.text_spans.empty() &&
+                                   node.text_display.empty();
+            std::vector<libliui_core_text_run> runs;
+            if (use_spans) {
+                runs.reserve(node.text_spans.size());
+                for (const SolvedTextSpan &span : node.text_spans) {
+                    if (span.text.empty()) {
+                        continue;
+                    }
+                    if (span.text.size() >
+                        std::numeric_limits<std::uint32_t>::max()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    core::TextStyle text_style = *node.style.text;
+                    text_style.color = span.color;
+                    text_style.color.a = std::clamp(
+                        text_style.color.a * node.style.opacity, 0.0f,
+                        1.0f);
+                    libliui_core_text_run run{};
+                    run.struct_size = sizeof(run);
+                    run.utf8 = span.text.data();
+                    run.utf8_length =
+                        static_cast<std::uint32_t>(span.text.size());
+                    run.style = public_text_style(text_style);
+                    runs.push_back(run);
+                }
+            }
+            if (runs.empty()) {
+                if (text.size() >
+                    std::numeric_limits<std::uint32_t>::max()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                core::TextStyle text_style = *node.style.text;
+                text_style.color.a = std::clamp(
+                    text_style.color.a * node.style.opacity, 0.0f,
+                    1.0f);
+                libliui_core_text_run run{};
+                run.struct_size = sizeof(run);
+                run.utf8 = text.data();
+                run.utf8_length =
+                    static_cast<std::uint32_t>(text.size());
+                run.style = public_text_style(text_style);
+                runs.push_back(run);
+            }
             const libliui_result result =
                 libliui_core_canvas_draw_text_runs(
-                    canvas, node.content.x, node.content.y, &run, 1,
-                    wrap_width, &measured);
+                    canvas, node.content.x, node.content.y, runs.data(),
+                    runs.size(), wrap_width, &measured);
             if (result != LIBLIUI_RESULT_OK) {
                 return result;
             }
@@ -2999,6 +3090,7 @@ inline bool same_resolved_style(const ResolvedStyle &left,
                                 const ResolvedStyle &right) noexcept {
     return left.text_role == right.text_role &&
            left.text_color == right.text_color &&
+           left.text_align == right.text_align &&
            ((!left.text && !right.text) ||
             (left.text && right.text &&
              same_text_style(*left.text, *right.text))) &&
@@ -3036,6 +3128,20 @@ inline bool same_text_block(const TextBlock &left,
             !same_float(a.height, b.height) ||
             !same_float(a.baseline, b.baseline) ||
             a.begin_byte != b.begin_byte || a.end_byte != b.end_byte) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool same_text_spans(const std::vector<SolvedTextSpan> &left,
+                            const std::vector<SolvedTextSpan> &right) noexcept {
+    if (left.size() != right.size()) {
+        return false;
+    }
+    for (std::size_t index = 0; index < left.size(); ++index) {
+        if (left[index].text != right[index].text ||
+            !same_color(left[index].color, right[index].color)) {
             return false;
         }
     }
@@ -3165,6 +3271,7 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
                                 "SetText target is not a text node");
                         }
                         node->text = edit.text;
+                        node->spans.clear();
                     } else if constexpr (std::is_same_v<Edit, SetRole>) {
                         node->role = edit.role;
                     } else if constexpr (std::is_same_v<Edit, SetRoleName>) {
@@ -3251,6 +3358,8 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
         delta.text_changed =
             old_node.text_content != new_node.text_content ||
             old_node.text_display != new_node.text_display ||
+            !detail::same_text_spans(old_node.text_spans,
+                                     new_node.text_spans) ||
             old_has_text != new_has_text ||
             (old_has_text && new_has_text &&
              !detail::same_text_block(*old_node.text, *new_node.text));

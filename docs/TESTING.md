@@ -5768,3 +5768,18 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - `core.xun` 在 Hug column 中放正常 text + Fill overlay exempt，断言根高只由
   正常子节点决定、exempt 拿父内容尺寸；`core.xun_json` 覆盖解析/输出；
   feature 增 layout_exempt（50→51）。
+
+
+## 295. 巽为风文本 span 分段着色（B-709，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Node::spans` 提供 `{text, text_color?}` 分段；颜色不影响文本几何，
+  measurement/hit/caret/selection 仍按整段文本；
+- SolvedNode 输出 `text_spans`（解析后的颜色），JSON/scene_schema/
+  result_schemas 同步；`SetText` 清除 spans；
+- `core.xun` 覆盖 spans 文本拼接与颜色，`core.xun_json` 覆盖解析/输出；
+  feature 增 rich_runs（52）。

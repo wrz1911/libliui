@@ -622,6 +622,10 @@
   不占父级 flow/gap/溢出，父级定尺寸后按父内容盒测量/放置，child 顺序保留；
   Measure/helper/cache/JSON/schema 同步；`core.xun(_json)` 覆盖 Hug column
   中正常 text + Fill overlay；feature 增 layout_exempt（51）。
+- 巽为风文本 span（B-709）：Node 增加 spans（text + 可选 text_color）；
+  SolvedNode 输出 text_spans（解析颜色）；颜色不改文本几何，measure/
+  hit/caret/selection 仍按整段；JSON/schema/cache/diff 同步，SetText 清空
+  spans；feature 增 rich_runs（52）。省略号模式回退整段基础色。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

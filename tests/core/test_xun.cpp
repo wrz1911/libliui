@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 26 &&
-                   listed.features.size() == 51 &&
+                   listed.features.size() == 52 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -311,6 +311,36 @@ int main() {
                    near(exempt_plan->root.children[1].box.width, 200.0f) &&
                    near(exempt_plan->root.children[1].box.height, 40.0f),
                "layout_exempt child does not consume parent flow")) {
+        return 1;
+    }
+    Scene span_scene;
+    span_scene.root.id = "span-root";
+    span_scene.root.kind = Kind::column;
+    span_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    span_scene.root.layout.height = SizeSpec::hug();
+    Node span_text;
+    span_text.id = "span-text";
+    span_text.kind = Kind::text;
+    span_text.role = Role::body;
+    span_text.layout.width = SizeSpec::fixed(Length::px(200.0f));
+    span_text.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    span_text.spans = {
+        TextSpan{.text = "A", .text_color =
+                                  libliui::ui::ThemeColor::danger},
+        TextSpan{.text = "B", .text_color =
+                                  libliui::ui::ThemeColor::accent},
+    };
+    span_scene.root.children = {span_text};
+    const auto span_plan =
+        engine->solve(*theme, span_scene, Viewport{200.0f, 100.0f});
+    if (!check(span_plan.has_value() && span_plan->diagnostics.empty() &&
+                   span_plan->root.children.size() == 1 &&
+                   span_plan->root.children[0].text_content == "AB" &&
+                   span_plan->root.children[0].text_spans.size() == 2 &&
+                   span_plan->root.children[0].text_spans[0].text == "A" &&
+                   span_plan->root.children[0].text_spans[1].text == "B",
+               "rich text spans keep colors and content")) {
         return 1;
     }
     const auto caret =
