@@ -665,6 +665,10 @@
   （`ColorMix{from,to,amount}`），线性 sRGB 插值；amount 越界或非有限产生
   `color_mix_invalid`（29）；JSON/schema/cache 同步；feature 增 color_mix
   （56）；应用导航文字改用单节点 text_mix。
+- 主题全 token 覆盖（B-720）：内部 Theme 增加派生 token override；`with_color`
+  现在支持全部 22 个颜色 token；新增 `libliui_ui_theme_with_metric` /
+  `Theme::with_metric` 覆盖 10 个度量 token；值必须有限（度量非负）；
+  UI ABI/头快照与 LLM API 索引同步；C/C++ 主题测试覆盖。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

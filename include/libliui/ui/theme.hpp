@@ -119,6 +119,21 @@ public:
         return Theme(handle);
     }
 
+    std::expected<Theme, Error> with_metric(ThemeMetric token,
+                                             float value) const {
+        libliui_ui_theme *handle = nullptr;
+        const libliui_result result = libliui_ui_theme_with_metric(
+            handle_, static_cast<libliui_ui_theme_metric_token>(token),
+            value, &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        if (handle == nullptr) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_OUT_OF_MEMORY));
+        }
+        return Theme(handle);
+    }
+
     bool is_dark() const noexcept {
         return libliui_ui_theme_is_dark(handle_);
     }

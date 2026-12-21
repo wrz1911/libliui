@@ -50,11 +50,18 @@ int main() {
         check(dark->color(ThemeColor::accent) &&
                   dark->color(ThemeColor::accent)->r != 0.92f,
               "source theme unchanged by with_color");
-        check(!custom->with_color(ThemeColor::faint,
-                                  libliui::core::Color{0.0f, 0.0f, 0.0f,
-                                                         1.0f})
-                   .has_value(),
-              "derived color token rejected");
+        auto faint = custom->with_color(
+            ThemeColor::faint,
+            libliui::core::Color{0.0f, 0.0f, 0.0f, 1.0f});
+        check(faint.has_value() && faint->color(ThemeColor::faint) &&
+                  faint->color(ThemeColor::faint)->r == 0.0f,
+              "derived color token is writable");
+        auto metric = dark->with_metric(ThemeMetric::radius, 14.0f);
+        check(metric.has_value() && metric->metric(ThemeMetric::radius) &&
+                  *metric->metric(ThemeMetric::radius) == 14.0f,
+              "custom metric theme");
+        check(!dark->with_metric(ThemeMetric::radius, -1.0f).has_value(),
+              "negative metric is rejected");
     }
 
     auto contrast = dark->high_contrast();

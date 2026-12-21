@@ -103,11 +103,57 @@ bool assign_base_color(libliui::ui::Theme &theme, std::uint32_t token,
             theme.water = color;
             return true;
         case LIBLIUI_UI_THEME_COLOR_ON_ACCENT:
+            theme.on_accent_override = color;
+            return true;
         case LIBLIUI_UI_THEME_COLOR_FAINT:
+            theme.faint_override = color;
+            return true;
         case LIBLIUI_UI_THEME_COLOR_LINE:
+            theme.line_override = color;
+            return true;
         case LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE:
+            theme.surface_edge_override = color;
+            return true;
         case LIBLIUI_UI_THEME_COLOR_FILL:
-            return false;
+            theme.fill_override = color;
+            return true;
+    }
+    return false;
+}
+
+bool assign_metric(libliui::ui::Theme &theme, std::uint32_t token,
+                   float value) noexcept {
+    switch (static_cast<libliui_ui_theme_metric_token>(token)) {
+        case LIBLIUI_UI_THEME_METRIC_FONT_SIZE:
+            theme.font_size = value;
+            return true;
+        case LIBLIUI_UI_THEME_METRIC_RADIUS:
+            theme.radius = value;
+            return true;
+        case LIBLIUI_UI_THEME_METRIC_MOTION:
+            theme.motion = value;
+            return true;
+        case LIBLIUI_UI_THEME_METRIC_FOCUS_RING_WIDTH:
+            theme.focus_ring_width = value;
+            return true;
+        case LIBLIUI_UI_THEME_METRIC_FOCUS_RING_OFFSET:
+            theme.focus_ring_offset = value;
+            return true;
+        case LIBLIUI_UI_THEME_METRIC_CONTRAST_BOOST:
+            theme.contrast_boost = value;
+            return true;
+        case LIBLIUI_UI_THEME_METRIC_FIELD_LINE_RATIO:
+            theme.field_line_ratio = value;
+            return true;
+        case LIBLIUI_UI_THEME_METRIC_AREA_LINE_RATIO:
+            theme.area_line_ratio = value;
+            return true;
+        case LIBLIUI_UI_THEME_METRIC_FIELD_PAD_X:
+            theme.field_pad_x = value;
+            return true;
+        case LIBLIUI_UI_THEME_METRIC_AREA_PAD:
+            theme.area_pad = value;
+            return true;
     }
     return false;
 }
@@ -165,6 +211,28 @@ libliui_ui_theme_with_color(const libliui_ui_theme *theme,
     const libliui::ui::Color value{color.r, color.g, color.b, color.a};
     if (!assign_base_color(copy, token, value)) {
         return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (!make_handle(std::move(copy), out_theme)) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_theme_with_metric(const libliui_ui_theme *theme,
+                             std::uint32_t token, float value,
+                             libliui_ui_theme **out_theme) {
+    if (out_theme == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_theme = nullptr;
+    if (theme == nullptr || !valid_metric_token(token) ||
+        !std::isfinite(value) || value < 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui::ui::Theme copy = theme->theme;
+    if (!assign_metric(copy, token, value)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     if (!make_handle(std::move(copy), out_theme)) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;

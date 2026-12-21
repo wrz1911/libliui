@@ -91,7 +91,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 画一个卡片 | `measure_card` + `draw_card` |
 | 画标签/进度/开关/选中等 | `draw_label`、`draw_progress`、`draw_toggle`、`draw_checkbox`、`draw_chip` 等 |
 | 使用主题颜色和字体角色 | `Theme`、`ThemeColor`、`TextRole` |
-| 派生自定义主题颜色 | `Theme::with_color` / `libliui_ui_theme_with_color` | 只改基础 token，返回新句柄；派生 token 返回 `UNSUPPORTED` |
+| 派生自定义主题 | `Theme::with_color` / `with_metric` | 复制内置主题并覆盖任意颜色或度量 token，返回新句柄 |
 | 动画曲线、弹簧与节奏常量的纯值原语 | `libliui::ui::Bezier`、`Spring`、`ease`（header-only） | 不持有全局状态；应用仍拥有帧泵与节点值的写入时机 |
 
 如果需要图标、自定义高度、complete parts 或自己的绘制逻辑，下降到 Canvas

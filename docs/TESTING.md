@@ -5937,3 +5937,18 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - `core.xun` 覆盖 text/accent 0.5 混合后的红蓝分量与 amount=1.5 的诊断；
   `core.xun_json` 覆盖 `text_mix` 解析/输出；feature 增 color_mix（56）；
 - yinpanqimen 导航文字去掉两层 text overlay，改用单节点 `text_mix`。
+
+
+## 306. Theme 全 token 覆盖（B-720，2026-12-21）
+
+```sh
+cmake --build build --target libliui_ui_theme_c_test libliui_ui_theme_test -j 4
+ctest --test-dir build -R '^(ui\.theme_c|ui\.theme_cpp|ui\.abi_symbols|ui\.abi_headers)$' --output-on-failure
+```
+
+- `with_color` 现在接受全部 22 个颜色 token；派生 token 的覆盖保存为内部
+  optional 字段，源主题不变；新增 `with_metric` 覆盖 10 个度量 token；
+- 颜色分量必须有限且在 [0,1]，度量必须有限且非负；C/C++ 测试覆盖派生
+  faint、custom radius、源不变、负值拒绝；
+- 新增 UI ABI 符号 `libliui_ui_theme_with_metric`，头快照与 `LLM-API-INDEX`
+  同步；不修改内置 Light/Dark 或主题文件格式。

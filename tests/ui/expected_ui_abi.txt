@@ -117,6 +117,7 @@ libliui_ui_theme_is_dark
 libliui_ui_theme_is_high_contrast
 libliui_ui_theme_metric
 libliui_ui_theme_with_color
+libliui_ui_theme_with_metric
 libliui_ui_toast_draw
 libliui_ui_toast_measure
 libliui_ui_text_field_draw

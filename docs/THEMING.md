@@ -89,12 +89,15 @@ disabled）、成功/警告色、scrim 和 shadow 等派生 token，在实现时
 ## 4. 自定义主题
 
 核心只随附 Light/Dark；B-716 起可以用 `libliui_ui_theme_with_color` /
-`Theme::with_color` 从内置主题派生一份改单个基础颜色的新主题：
+`Theme::with_color` 从内置主题派生一份改单个颜色的新主题，B-720 起也可以用
+`libliui_ui_theme_with_metric` / `Theme::with_metric` 改单个度量 token：
 
 - 主题是一个不透明对象，从内置主题复制或从空主题开始；
-- 颜色通过 token 设置接口赋值；不要求把所有 token 暴露为可写公共结构体；
-  当前仅基础 token 可直接写；`on_accent`、`faint`、`line`、`surface_edge`、
-  `fill` 是从基础 token 派生的，写入返回 `UNSUPPORTED`；
+- 颜色通过 token 设置接口赋值；22 个颜色 token 都可写；派生 token
+  (`on_accent`、`faint`、`line`、`surface_edge`、`fill`) 一旦写过保持显式值，
+  否则仍从基础 token 计算；
+- 度量 token 可写：字号、圆角、motion、focus ring、contrast boost、字段比例和
+  padding；值为有限非负数；
 - 源主题不变，返回的是新句柄；两个句柄分别销毁；
 - 颜色必须为四个有限且位于 `[0,1]` 的分量；非法参数返回
   `INVALID_ARGUMENT`；

@@ -104,10 +104,18 @@ int main(void) {
               (source_accent.r != custom_accent.r ||
                source_accent.g != custom_accent.g),
           "source theme remains unchanged after with_color");
+    libliui_ui_theme *custom_faint = NULL;
     check(libliui_ui_theme_with_color(
               dark, LIBLIUI_UI_THEME_COLOR_FAINT, custom_accent,
-              &null_contrast) == LIBLIUI_RESULT_UNSUPPORTED,
-          "derived color token is not directly writable");
+              &custom_faint) == LIBLIUI_RESULT_OK,
+          "derived color token is writable");
+    check(libliui_ui_theme_color(
+              custom_faint, LIBLIUI_UI_THEME_COLOR_FAINT, &actual) ==
+                  LIBLIUI_RESULT_OK &&
+              actual.r == custom_accent.r && actual.g == custom_accent.g &&
+              actual.b == custom_accent.b,
+          "custom faint is applied");
+    libliui_ui_theme_destroy(custom_faint);
     libliui_color bad_color = {2.0f, 0.0f, 0.0f, 1.0f};
     check(libliui_ui_theme_with_color(
               dark, LIBLIUI_UI_THEME_COLOR_ACCENT, bad_color,
@@ -117,6 +125,27 @@ int main(void) {
               NULL, LIBLIUI_UI_THEME_COLOR_ACCENT, custom_accent,
               &null_contrast) == LIBLIUI_RESULT_INVALID_ARGUMENT,
           "with_color rejects null theme");
+    libliui_ui_theme *custom_metric = NULL;
+    check(libliui_ui_theme_with_metric(
+              dark, LIBLIUI_UI_THEME_METRIC_RADIUS, 14.0f,
+              &custom_metric) == LIBLIUI_RESULT_OK,
+          "derive a custom metric theme");
+    float custom_radius = 0.0f;
+    check(libliui_ui_theme_metric(
+              custom_metric, LIBLIUI_UI_THEME_METRIC_RADIUS,
+              &custom_radius) == LIBLIUI_RESULT_OK &&
+              custom_radius == 14.0f,
+          "custom radius is applied");
+    check(libliui_ui_theme_metric(
+              dark, LIBLIUI_UI_THEME_METRIC_RADIUS, &radius) ==
+                  LIBLIUI_RESULT_OK &&
+              radius > 9.99f && radius < 10.01f,
+          "source metric remains unchanged");
+    check(libliui_ui_theme_with_metric(
+              dark, LIBLIUI_UI_THEME_METRIC_RADIUS, -1.0f,
+              &null_contrast) == LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "negative metric is rejected");
+    libliui_ui_theme_destroy(custom_metric);
     libliui_ui_theme_destroy(custom);
 
     libliui_ui_theme_destroy(contrast);

@@ -74,6 +74,13 @@ struct Theme {
     // Traditional five-element text colors; kept alongside semantic colors
     // so calendar/almanac controls use the public theme tokens.
     Color wood, fire, earth, metal, water;
+    // Optional exact overrides for tokens that are normally derived from the
+    // base palette. They are used only when with_color() targets that token.
+    std::optional<Color> faint_override;
+    std::optional<Color> line_override;
+    std::optional<Color> surface_edge_override;
+    std::optional<Color> fill_override;
+    std::optional<Color> on_accent_override;
 
     float fs(float base14) const {
         return base14 * font_size * (1.0f / 14.0f);
@@ -101,22 +108,37 @@ struct Theme {
     }
     // A step quieter than text_dim: timestamps, counts, placeholders.
     Color faint() const {
+        if (faint_override) {
+            return *faint_override;
+        }
         return text.with_alpha(std::clamp(0.42f * contrast_boost, 0.0f, 1.0f));
     }
     // A quiet container on the page; k scales how much it stands out.
     Color fill(float k = 1.0f) const {
+        if (fill_override) {
+            return *fill_override;
+        }
         return text.with_alpha((dark ? 0.06f : 0.045f) * k);
     }
     // A hairline between things.
     Color line(float k = 1.0f) const {
+        if (line_override) {
+            return *line_override;
+        }
         return border.with_alpha(std::clamp(0.55f * k * contrast_boost, 0.0f, 1.0f));
     }
     // A quiet 1px structural edge around sheets, cards and floating consoles.
     Color surface_edge(float k = 1.0f) const {
+        if (surface_edge_override) {
+            return *surface_edge_override;
+        }
         return text.with_alpha(std::clamp((dark ? 0.05f : 0.045f) * k * contrast_boost, 0.0f, 1.0f));
     }
     // Readable on the accent: picks whichever foreground gives higher contrast.
     Color on_accent() const {
+        if (on_accent_override) {
+            return *on_accent_override;
+        }
         return accent.luminance() > 0.1925f ? Color{0.07f, 0.07f, 0.08f, 1.0f} : Color{1.0f, 1.0f, 1.0f, 1.0f};
     }
     // The colours k of the way to other; sizes stay.
