@@ -5408,3 +5408,17 @@ ctest --test-dir build -R "^jing\.(render|process_fold|scroll)$" --output-on-fai
   可滚动长回答，配合折叠后的会话布局）；
 - 布局高度在一帧内变化（后台测量或折叠/展开）后会把 `world_dirty_` 置真，
   World 的 `jing.chat` 滚动范围在无新输入事件时也会刷新。
+
+## 274. 标题去噪：时间戳尾部弱化与标题层级统一（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `add_entry_blocks` 的条目标题改为多 run 段落：频道前缀（faint caption）、
+  标题（label，按条目类型着色）、`· 附件`（faint caption）、尾部 `  MM-DD HH:MM:SS`
+  时间戳（faint caption）；时间戳不再以 label 样式顶在标题前；
+- 过程摘要行保持「▸/▾ 思考过程 … + 尾部 faint 时间」的一致写法；工具结果
+  `↳` 续行不变；
+- 全部 `jing.*` 测试通过（标题文本仍由 entry.title 提供，World 节点值不变）。

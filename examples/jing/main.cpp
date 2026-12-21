@@ -3502,20 +3502,43 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         builder.add_owned("↳ " + entry.title, TextRole::caption,
                           ThemeColor::text_dim, 4.0f, 1.0f, 12.0f);
     } else if (!stream_continuation) {
-        std::string title;
+        // Unified header: optional channel prefix, the entry title, an
+        // optional attachment marker, then the timestamp as a trailing faint
+        // caption. Timestamps used to lead the title in the same label style
+        // as the name, which made every line start with time noise.
+        std::vector<DocumentRun> runs;
         if (show_channel) {
-            title += channel == Entry::Channel::system ? "[控制流] "
-                                                       : "[聊天] ";
+            DocumentRun prefix;
+            prefix.text = channel == Entry::Channel::system
+                              ? "[控制流] "
+                              : "[聊天] ";
+            prefix.role = TextRole::caption;
+            prefix.color = ThemeColor::faint;
+            runs.push_back(prefix);
+        }
+        DocumentRun title_run;
+        title_run.text = entry.title;
+        title_run.role = TextRole::label;
+        title_run.color = title_color;
+        runs.push_back(title_run);
+        if (!entry.artifact_id.empty()) {
+            DocumentRun attachment;
+            attachment.text = " · 附件";
+            attachment.role = TextRole::caption;
+            attachment.color = ThemeColor::faint;
+            runs.push_back(attachment);
         }
         if (entry.timestamp > 0) {
-            title += entry_time_label(entry.timestamp) + " · ";
+            const std::string time_text =
+                std::string("  ") +
+                std::string(entry_time_label(entry.timestamp));
+            DocumentRun time_run;
+            time_run.text = time_text;
+            time_run.role = TextRole::caption;
+            time_run.color = ThemeColor::faint;
+            runs.push_back(time_run);
         }
-        title += entry.title;
-        if (!entry.artifact_id.empty()) {
-            title += " · 附件";
-        }
-        builder.add_owned(std::move(title), TextRole::label, title_color,
-                          12.0f, 2.0f);
+        builder.add_owned_runs(std::move(runs), 12.0f, 2.0f);
     }
 
     const auto append_artifact_footer = [&]() {
