@@ -75,10 +75,12 @@
   B-731 让 AnimatedValue 自带 response/bounce 并提供 Scene::advance(dt)；
   B-732 让 UI chip 通过文本上下文画布自动测量；
   B-733 增加 ThemeSet 多套命名主题；
-  B-734 增加 Scroll 偏移的 Scene 动画通道；
-  B-735 增加节点级缩放（Style::scale/scale_channel）；
-  B-736 增加运行时字体切换（Application::set_fonts 下一帧生效，Fonts/Atlas/Shaper 原位重建）；
-  B-737 增加系统字体族枚举公共 API（`libliui_core_list_system_fonts` / `core::list_system_fonts`）；
+  B-734 增加模型请求前缀缓存修复（目标/动态状态消息在历史之后，避免动态尾部破坏前缀）；
+  B-735 增加上下文预算按 usage 校准、低水位稳态裁剪、分段摘要与旧 tool 结果瘦身；
+  B-736 增加 Scroll 偏移的 Scene 动画通道；
+  B-737 增加节点级缩放（Style::scale/scale_channel）；
+  B-738 增加运行时字体切换（Application::set_fonts 下一帧生效，Fonts/Atlas/Shaper 原位重建）；
+  B-739 增加系统字体族枚举公共 API（`libliui_core_list_system_fonts` / `core::list_system_fonts`）；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变
@@ -1561,12 +1563,16 @@
   World `wish.cancel` 与 RPC `abort` 共享取消路径，模型流经 `Request.cancelled`
   进度回调中止；发出 `turn_cancelled` 后仍可开始新回合，未消费的排队消息
   退回输入或 RPC abort 响应；`jing.agent`、`jing.agency` 与 `jing.rpc` 覆盖；
-- 景的上下文压缩：`usage.prompt_tokens` 达到 `context_window_tokens` 的
-  80%（或超过字节预算）时把较早消息生成摘要系统条目，保留近期消息并继续
+- 景的上下文压缩（B-735）：`usage.prompt_tokens` 达到 `context_window_tokens`
+  的 80%（或超过字节预算）时把较早消息生成摘要系统条目，保留近期消息并继续
   同一轮 Agent 循环；`context_byte_budget` 默认 0 时从窗口推导并计入
-  system prompt 与工具 schema 字节；上次 `prompt_tokens` 随会话保存，恢复/
-  分支后首轮也能预检；摘要失败回退到原有裁剪；原始 SQLite 事件不删除，
-  Agent 发出 `compaction` 事件并在系统栏记录；
+  system prompt 与工具 schema 字节，字节/token 按 usage 校准（0.35 指数平滑，
+  初始 3.0、钳制 1.5..12）；压缩目标为预算的 60%，摘要单次 payload 上限
+  max(64 KiB, 预算/2)，超限分块 map-reduce；超限裁剪一次落到 75% 低水位并
+  固定 `context_prefix_start_`，压缩时保留段中较旧的 tool 结果（最新 4 条之外）
+  缩成 artifact 指针；上次 `prompt_tokens` 随会话保存，恢复/分支后首轮也能
+  预检；摘要失败回退到原有裁剪；原始 SQLite 事件不删除，Agent 发出
+  `compaction` 事件并在系统栏记录；
 - 景的系统通知：`send_desktop_notification` 支持 urgency 与
   `desktop-entry` hint；窗口不活跃或最小化时，审批/询问（urgency=2）、
   回合完成、错误与后台命令完成发 `org.freedesktop.Notifications.Notify`；

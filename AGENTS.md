@@ -683,16 +683,16 @@
   `Style::opacity_channel`、`ColorMix::amount_channel` 在 solve 时按名读取，缺失
   报 `animation_channel_missing`（34）并回退；feature 增 scene_animation_channel
   （60）；JSON/schema/cache/merge 同步；宿主仍推进值/重建 Scene，不是自动时钟。
-- 系统字体族枚举（B-737）：公开 `libliui_core_font_family` + `libliui_core_list_system_fonts`
+- 系统字体族枚举（B-739）：公开 `libliui_core_font_family` + `libliui_core_list_system_fonts`
   回调 API（C++ `core::list_system_fonts`）；返回代表 face 的 family/path/index 与
   CJK/MONO/SERIF flags，供设置面板字体选择；字符串只在回调期间有效。
-- 运行时字体切换（B-736）：`Application::set_fonts` 在运行中把新 FontSpec 挂到下一帧；
+- 运行时字体切换（B-738）：`Application::set_fonts` 在运行中把新 FontSpec 挂到下一帧；
   `WaylandState` 原位重建 Fonts、清 Shaper 缓存并重置 Atlas，保留 GPU/窗口表面；
   `xun::Engine::set_fonts` 重建测量上下文；调用方需请求一帧并丢弃旧 LayoutCache。
-- 节点级缩放（B-735）：`Style::scale` / `scale_channel`；绘制围绕 box 中心仿射
+- 节点级缩放（B-737）：`Style::scale` / `scale_channel`；绘制围绕 box 中心仿射
   缩放，布局/命中/World 不变；无效值报 scale_invalid（35）并回退 1；feature 增
   node_scale（62）；JSON/schema/cache/merge 同步；应用按压缩放使用。
-- Scroll 动画通道（B-734）：`Layout::scroll_x_channel` / `scroll_y_channel`；
+- Scroll 动画通道（B-736）：`Layout::scroll_x_channel` / `scroll_y_channel`；
   测量时按 Scene 通道取值并 clamp；JSON/schema/cache 同步；应用 side.scroll 使用。
 - 多套命名主题（B-733）：`ThemeSet` 保存命名 Theme，提供 set/remove/find/clone/
   names/standard；standard 含 contrast/dark/light；C++ only、无全局注册表；
@@ -1835,7 +1835,7 @@
   - 景的底部显示上下文用量（Chat Completions prompt token / 1,048,576
     上下文窗口）；运行中可通过输入框追加消息，`Agent::enqueue_message`
     在当前模型步骤或工具结束后注入同一轮历史。
-  - 景的上下文压缩由 `usage.prompt_tokens` 达到 `context_window_tokens`
+  - 景的上下文压缩（B-735）由 `usage.prompt_tokens` 达到 `context_window_tokens`
     的 80% 或超过字节预算触发：较早历史生成摘要系统消息，保留近期消息，
     原始事件仍在 SQLite；摘要失败回退到裁剪，可通过
     `AgentSettings.summarize` 注入测试摘要器。`context_byte_budget` 默认 0

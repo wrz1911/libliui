@@ -6195,7 +6195,7 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   通过；Release `libliui_jing` 重建成功。
 
 
-## 320. Scroll 动画通道（B-734，2026-12-21）
+## 322. Scroll 动画通道（B-736，2026-12-21）
 
 ```sh
 cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
@@ -6208,7 +6208,7 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - `core.xun_json` 覆盖字段往返；应用 side.scroll 使用通道。
 
 
-## 321. 节点级缩放（B-735，2026-12-21）
+## 323. 节点级缩放（B-737，2026-12-21）
 
 ```sh
 cmake --build build --target libliui_xun_test libliui_xun_json_test libliui_xun_draw_test -j 4
