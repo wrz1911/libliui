@@ -644,6 +644,10 @@
   每次接受 set_frame 递增并随 render.snapshot 返回；新增
   core.agency_frame_snapshot 测试；AGENCY-PROTOCOL 明确动作后 World 同步、
   time.control 只驱动 World 时间、缓存帧的宿主契约。不改 LAP 协议。
+- 动画原语（B-715）：新增公开 header-only `libliui/ui/motion.hpp`
+  （Bezier、Spring、ease）；内部 `ui/motion.hpp` 转发到它，删除
+  `ui/motion.cpp`；`ui.core_state` 覆盖公开头与 `Spring::settled`；
+  yinpanqimen 改为包含该公开头，保留自己的节奏常量。不动 C ABI。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

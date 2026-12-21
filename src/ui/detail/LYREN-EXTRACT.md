@@ -19,7 +19,8 @@
 - `ui/ui.hpp`、`ui/ui.cpp`
 - `ui/widgets.cpp`、`ui/text_box.cpp`
 - `ui/text_edit.hpp`、`ui/text_edit.cpp`
-- `ui/motion.hpp`、`ui/motion.cpp`
+- `include/libliui/ui/motion.hpp`（公开的 header-only 动画原语）；
+  内部 `ui/motion.hpp` 仅保留转发 include，原 `ui/motion.cpp` 已移除
 - `ui/frames.hpp`、`ui/frames.cpp`
 - `ui/shortcuts.hpp`、`ui/shortcuts.cpp`（仅通用快捷键解析/录制/匹配，去掉
   `ShortcutAction` 播放器动作表和 `Config` 绑定；应用动作表由应用自己维护）

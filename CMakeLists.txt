@@ -480,7 +480,6 @@ add_library(libliui_ui_internal STATIC
     src/ui/detail/i18n/catalog.cpp
     src/ui/detail/ui/layout.cpp
     src/ui/detail/ui/measure.cpp
-    src/ui/detail/ui/motion.cpp
     src/ui/detail/ui/pointer_input.cpp
     src/ui/detail/ui/shortcuts.cpp
     src/ui/detail/ui/tablet_pointer.cpp

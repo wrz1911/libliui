@@ -5856,3 +5856,19 @@ ctest --test-dir build -R '^core\.agency_frame_snapshot$' --output-on-failure
 - 验收：用第 88fa232 之后的 libliui 头重建 yinpanqimen 后，
   `yinpanqimen --selftest --quit-after-ms 25000` 的 70 帧全部通过；
   `scripts/lap_smoke.py` 30 项 PASS（含 2244×1434 截图）。
+
+
+## 301. 公开动画原语（B-715，2026-12-21）
+
+```sh
+cmake --build build --target libliui_ui_core_test -j 4
+ctest --test-dir build -R '^ui\.core_state$' --output-on-failure
+python3 tests/core/check_llm_api_index.py --check
+```
+
+- 新增 header-only `include/libliui/ui/motion.hpp`：`Bezier`、`Spring`、
+  `ease`；内部 `ui/motion.hpp` 改为转发 include，删除 `ui/motion.cpp`；
+- `tests/ui/test_ui_core.cpp` 改为直接包含公开头，并增加
+  `Spring::settled` 断言；不新增 C ABI 符号，公开头列表与 LLM API 索引同步；
+- yinpanqimen 的 `src/motion.hpp` 改为公开头别名，保留自己的 `pace`
+  常量；应用帧泵和节点动画值仍由宿主写入。

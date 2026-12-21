@@ -8,7 +8,7 @@
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-#include "ui/motion.hpp"
+#include "libliui/ui/motion.hpp"
 #include "ui/shortcuts.hpp"
 #include "ui/text_edit.hpp"
 #include "ui/theme.hpp"
@@ -44,6 +44,7 @@ int main() {
         spring.advance(1.0, 0.01, 0.28, 0.0);
     }
     check(spring.value > 0.99 && spring.value <= 1.0, "spring settles at target");
+    check(spring.settled(1.0), "public spring exposes settled query");
 
     const Theme light = Theme::light();
     const Theme dark = Theme::dark_theme();
