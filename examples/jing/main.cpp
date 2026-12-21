@@ -2170,7 +2170,141 @@ struct EntryRenderContext {
     const std::set<std::uint64_t> *expanded_artifact = nullptr;
     const std::set<std::uint64_t> *expanded_shell = nullptr;
     const std::map<std::uint64_t, std::string> *artifact_texts = nullptr;
+    // Active sidebar search text; matching substrings in entry text are
+    // recolored (metal) when the document is built.
+    const std::string *search_query = nullptr;
 };
+
+// Case-insensitive (ASCII) substring search for search-term highlighting.
+inline std::size_t find_ci(std::string_view haystack, std::string_view needle,
+                           std::size_t from) {
+    if (needle.empty() || from >= haystack.size() ||
+        needle.size() > haystack.size() - from) {
+        return std::string_view::npos;
+    }
+    const auto fold = [](char c) -> unsigned char {
+        const unsigned char u = static_cast<unsigned char>(c);
+        return (u >= 'A' && u <= 'Z') ? static_cast<unsigned char>(u + 32)
+                                      : u;
+    };
+    for (std::size_t i = from; i + needle.size() <= haystack.size(); ++i) {
+        bool match = true;
+        for (std::size_t j = 0; j < needle.size(); ++j) {
+            if (fold(haystack[i + j]) != fold(needle[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return i;
+        }
+    }
+    return std::string_view::npos;
+}
+
+// Splits one run around occurrences of any term; matched pieces keep the
+// run's role/font/link and switch color to metal (no layout change: same
+// glyphs, so cached flow heights stay valid).
+inline std::vector<DocumentRun> highlight_run(
+    const DocumentRun &run, const std::vector<std::string> &terms) {
+    std::vector<DocumentRun> out;
+    if (run.text.empty()) {
+        out.push_back(run);
+        return out;
+    }
+    const std::string_view text = run.text;
+    std::size_t pos = 0;
+    bool matched = false;
+    while (pos < text.size()) {
+        std::size_t best = std::string_view::npos;
+        std::size_t best_len = 0;
+        for (const std::string &term : terms) {
+            const std::size_t found = find_ci(text, term, pos);
+            if (found != std::string_view::npos &&
+                (best == std::string_view::npos || found < best ||
+                 (found == best && term.size() > best_len))) {
+                best = found;
+                best_len = term.size();
+            }
+        }
+        if (best == std::string_view::npos) {
+            break;
+        }
+        matched = true;
+        if (best > pos) {
+            DocumentRun before = run;
+            before.text = text.substr(pos, best - pos);
+            out.push_back(before);
+        }
+        DocumentRun hit = run;
+        hit.text = text.substr(best, best_len);
+        hit.underline = true;
+        hit.color = ThemeColor::metal;
+        out.push_back(hit);
+        pos = best + best_len;
+    }
+    if (!matched) {
+        out.push_back(run);
+        return out;
+    }
+    if (pos < text.size()) {
+        DocumentRun tail = run;
+        tail.text = text.substr(pos);
+        out.push_back(tail);
+    }
+    return out;
+}
+
+inline void highlight_document_builder(DocumentBuilder &builder,
+                                       std::string_view query) {
+    std::vector<std::string> terms;
+    {
+        std::size_t start = 0;
+        while (start < query.size()) {
+            while (start < query.size() &&
+                   (query[start] == ' ' || query[start] == '\t' ||
+                    query[start] == '\n')) {
+                ++start;
+            }
+            const std::size_t end = query.find_first_of(" \t\n", start);
+            const std::string_view term =
+                end == std::string_view::npos
+                    ? query.substr(start)
+                    : query.substr(start, end - start);
+            if (!term.empty()) {
+                terms.emplace_back(term);
+            }
+            if (end == std::string_view::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+    }
+    if (terms.empty()) {
+        return;
+    }
+    DocumentBuilder out;
+    const auto &paragraphs = builder.paragraphs();
+    const auto &runs = builder.runs();
+    for (const DocumentBuilder::Paragraph &paragraph : paragraphs) {
+        if (paragraph.run_count == 0) {
+            out.add_empty_block(paragraph.style, paragraph.spacing_before,
+                                paragraph.spacing_after, paragraph.indent);
+            continue;
+        }
+        std::vector<DocumentRun> new_runs;
+        for (std::size_t index = 0; index < paragraph.run_count; ++index) {
+            const DocumentRun &run = runs[paragraph.run + index];
+            std::vector<DocumentRun> split = highlight_run(run, terms);
+            new_runs.insert(new_runs.end(), split.begin(), split.end());
+        }
+        out.add_owned_runs(std::move(new_runs), paragraph.spacing_before,
+                           paragraph.spacing_after, paragraph.indent,
+                           paragraph.style, paragraph.pad_x,
+                           paragraph.pad_y);
+    }
+    builder = std::move(out);
+}
 
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                       Entry::Channel channel, bool show_channel = false,
@@ -2306,6 +2440,12 @@ struct EntryViewCache {
             signature = mix_document_hash(signature, entry.title);
             signature = mix_document_hash(signature, entry.text);
         }
+        if (render_context != nullptr &&
+            render_context->search_query != nullptr &&
+            !render_context->search_query->empty()) {
+            signature = mix_document_hash(signature,
+                                          *render_context->search_query);
+        }
         const std::uint64_t flags =
             (static_cast<std::uint64_t>(entry.id) << 8) ^
             (static_cast<std::uint64_t>(entry.timestamp) << 24) ^
@@ -2345,6 +2485,12 @@ struct EntryViewCache {
                                               : entry_channel,
                          show_channel, continuation, tool_continuation,
                          render_context, slot >= indices.size());
+        if (render_context != nullptr &&
+            render_context->search_query != nullptr &&
+            !render_context->search_query->empty()) {
+            highlight_document_builder(cached.builder,
+                                       *render_context->search_query);
+        }
         cached.desc = cached.builder.make(cached.blocks);
         if (found == document_cache_.end() &&
             document_cache_.size() >= document_cache_limit) {
@@ -13631,6 +13777,8 @@ public:
         }
         window_width = size->width;
         window_height = size->height;
+        search_highlight_query_ =
+            trim_copy(search_text());
         if (cache_theme_ != &theme) {
             cache_theme_ = &theme;
             reset_appearance_caches();
@@ -19921,9 +20069,11 @@ private:
     std::set<std::uint64_t> expanded_artifact_entries_;
     std::set<std::uint64_t> expanded_shell_entries_;
     std::map<std::uint64_t, std::string> artifact_text_cache_;
+    std::string search_highlight_query_;
     EntryRenderContext entry_render_context_{
         &expanded_process_entries_, &expanded_artifact_entries_,
-        &expanded_shell_entries_, &artifact_text_cache_};
+        &expanded_shell_entries_, &artifact_text_cache_,
+        &search_highlight_query_};
     bool conversation_scroll_to_bottom_ = true;
     bool conversation_follow_live_ = false;
     bool system_scroll_to_bottom_ = false;

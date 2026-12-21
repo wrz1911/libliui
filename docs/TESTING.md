@@ -5503,3 +5503,19 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
 - live assistant 条目在标题后加 accent 小字 `正在回答…`；
 - 全部 `jing.*` 测试通过（`jing.stream`/`jing.scroll`/`jing.process_fold`/
   `jing.render` 均不受影响）。
+
+## 280. 搜索命中在聊天文本中高亮（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `EntryRenderContext` 增加 `search_query`（指向 `search_highlight_query_`，
+  draw 时从搜索框 trim 得到）；`document_signature` 混入查询哈希，查询变化
+  会使缓存文档重建；`document_for_slot` 在 `add_entry_blocks` 之后调用
+  `highlight_document_builder`；
+- 高亮算法：按空白拆词、ASCII 大小写不敏感、同一位置取更长词，把命中的 run
+  片段改成 `metal` 色 + 下划线（不设 bold，避免字宽变化影响缓存高度），
+  保留原 role/mono/link；无 run 的 RULE 块与空段落原样保留；
+- 全部 `jing.*` 测试通过。
