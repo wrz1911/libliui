@@ -129,7 +129,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 阻止装饰层拦截命中 | `Node::hit_transparent` | 该节点及其子树不参与 `hit_test`；只影响命中，不影响布局/绘制 |
 | 文本截断 | `Layout::max_lines` + `Layout::overflow` | `clip` 裁显示区；`ellipsis` 用候选前缀测量最后一行；原文本保留在 `text_content` |
 | 文字对齐 | `Style::text_align`（start/center/end） | 文本块在内容盒内整块对齐；content/hit/caret/selection 同坐标，多行仍块级 |
-| 同节点富文本 runs | `Node::spans`（`text` + 可选 `text_color`/`text_role`） | 每个 span 可独立解析 role 和颜色并参与排版/命中；省略号与 shrink_text 仍回退基础样式 |
+| 同节点富文本 runs | `Node::spans`（`text` + 可选 `text_color`/`text_role`） | 每个 span 可独立解析 role 和颜色并参与排版/命中；省略号与 shrink_text 也保留 span 样式 |
 | 宽高比 | `Layout::aspect` | 一轴明确时推导另一轴；两轴固定则不改；无效值报告 `aspect_invalid` |
 | 字号缩放 | `Style::text_scale` | 缩放解析后的 TextRole 字号；无效值报告 `text_scale_invalid`；不自动按容器收缩 |
 | 文本自动缩小 | `Layout::shrink_text` + `min_text_scale` | 高度确定时按 5% 步进缩小字号，直到文本高度不超过内容盒；下限受控 |

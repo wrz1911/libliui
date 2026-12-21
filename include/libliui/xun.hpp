@@ -464,6 +464,7 @@ struct SolvedNode {
     std::string text_content;
     std::vector<SolvedTextSpan> text_spans;
     std::string text_display;
+    std::vector<SolvedTextSpan> text_display_spans;
     ResolvedStyle style;
     std::vector<SolvedNode> children;
 };
@@ -688,6 +689,7 @@ struct Measurement {
     Box box;
     std::optional<TextBlock> text;
     std::string text_display;
+    std::vector<SolvedTextSpan> text_display_spans;
     float scroll_x = 0.0f;
     float scroll_y = 0.0f;
     float scroll_extent_width = 0.0f;
@@ -1000,10 +1002,9 @@ inline constexpr std::array<std::string_view, 55> feature_infos{{
     "text_shrink",
 }};
 
-inline constexpr std::array<std::string_view, 3> limitation_infos{{
+inline constexpr std::array<std::string_view, 2> limitation_infos{{
     "no_global_role_registry",
     "no_grid_fill_height_when_height_hug",
-    "rich_runs_ellipsis_or_shrink_fallback",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {
@@ -1088,6 +1089,7 @@ struct Measure {
     std::optional<TextBlock> text;
     std::vector<SolvedTextSpan> text_spans;
     std::string text_display;
+    std::vector<SolvedTextSpan> text_display_spans;
     bool text_clip = false;
     float scroll_x = 0.0f;
     float scroll_y = 0.0f;
@@ -1873,10 +1875,18 @@ inline std::optional<TextQuery> text_query(const SolvedNode &node) {
     }
     TextQuery query;
     query.text = text;
-    if (node.text_display.empty() && !node.text_spans.empty()) {
+    const std::vector<SolvedTextSpan> *query_spans = nullptr;
+    if (!node.text_display.empty()) {
+        if (!node.text_display_spans.empty()) {
+            query_spans = &node.text_display_spans;
+        }
+    } else if (!node.text_spans.empty()) {
+        query_spans = &node.text_spans;
+    }
+    if (query_spans != nullptr) {
         std::uint64_t offset = 0;
         bool valid = true;
-        for (const SolvedTextSpan &span : node.text_spans) {
+        for (const SolvedTextSpan &span : *query_spans) {
             if (span.text.size() >
                 std::numeric_limits<std::uint32_t>::max() - offset) {
                 valid = false;
@@ -2118,6 +2128,7 @@ inline void apply_text_limit(const Node &node, std::string_view text,
         return;
     }
 
+    const bool rich = !measured.text_spans.empty();
     constexpr std::string_view ellipsis = "\xE2\x80\xA6";
     const auto candidate_for = [&](std::size_t count) {
         std::string candidate;
@@ -2126,8 +2137,33 @@ inline void apply_text_limit(const Node &node, std::string_view text,
         candidate.append(ellipsis);
         return candidate;
     };
+    const auto rich_candidate = [&](std::size_t prefix_bytes) {
+        std::vector<TextRunSpec> runs;
+        std::size_t remaining = prefix_bytes;
+        for (const SolvedTextSpan &span : measured.text_spans) {
+            if (remaining == 0) {
+                break;
+            }
+            const std::size_t take =
+                std::min(remaining, span.text.size());
+            if (take != 0) {
+                runs.push_back(TextRunSpec{
+                    std::string_view(span.text).substr(0, take),
+                    span.style,
+                });
+            }
+            remaining -= take;
+        }
+        runs.push_back(TextRunSpec{ellipsis, style});
+        return runs;
+    };
     const auto measure_candidate = [&](std::size_t count) {
         std::vector<Diagnostic> ignored;
+        if (rich) {
+            return measure_text_runs_value(
+                node, rich_candidate(offsets[count]), max_width, context,
+                ignored);
+        }
         return measure_text_value(node, candidate_for(count), style,
                                   max_width, context, ignored);
     };
@@ -2157,6 +2193,32 @@ inline void apply_text_limit(const Node &node, std::string_view text,
     block->truncated = true;
     measured.text = std::move(block);
     measured.text_display = candidate_for(low);
+    if (rich) {
+        std::vector<SolvedTextSpan> display;
+        std::size_t remaining = offsets[low];
+        for (const SolvedTextSpan &span : measured.text_spans) {
+            if (remaining == 0) {
+                break;
+            }
+            const std::size_t take =
+                std::min(remaining, span.text.size());
+            if (take != 0) {
+                display.push_back(SolvedTextSpan{
+                    .text = span.text.substr(0, take),
+                    .color = span.color,
+                    .text_role = span.text_role,
+                    .style = span.style,
+                });
+            }
+            remaining -= take;
+        }
+        display.push_back(SolvedTextSpan{
+            .text = std::string(ellipsis),
+            .color = style.color,
+            .style = style,
+        });
+        measured.text_display_spans = std::move(display);
+    }
     measured.text_clip = false;
 }
 
@@ -2215,8 +2277,7 @@ inline Measure measure_text_node(
             }
         }
     }
-    if (node.layout.shrink_text && height.exact &&
-        measured.style.text && !rich) {
+    if (node.layout.shrink_text && height.exact && measured.style.text) {
         float min_scale = node.layout.min_text_scale.value_or(0.5f);
         if (!std::isfinite(min_scale) || min_scale <= 0.0f ||
             min_scale > 1.0f) {
@@ -2230,31 +2291,76 @@ inline Measure measure_text_node(
             std::max(0.0f, height.size - pad_y);
         const core::TextStyle base_style = style;
         bool selected = false;
-        for (float scale = 1.0f;;) {
-            core::TextStyle candidate = base_style;
-            candidate.size = base_style.size * scale;
-            std::vector<Diagnostic> ignored;
-            auto block = measure_text_value(
-                node, text, candidate, max_text_width, text_context,
-                ignored);
-            if (block) {
-                style = candidate;
-                measured.style.text = candidate;
-                measured.text = std::move(block);
-                if (measured.text->height <= available_height + 0.01f) {
-                    selected = true;
+        if (rich) {
+            const std::vector<SolvedTextSpan> base_spans =
+                measured.text_spans;
+            for (float scale = 1.0f;;) {
+                std::vector<SolvedTextSpan> candidate_spans;
+                std::vector<TextRunSpec> candidate_runs;
+                candidate_spans.reserve(base_spans.size());
+                candidate_runs.reserve(base_spans.size());
+                for (const SolvedTextSpan &span : base_spans) {
+                    SolvedTextSpan adjusted = span;
+                    adjusted.style.size *= scale;
+                    adjusted.color = adjusted.style.color;
+                    if (!adjusted.text.empty()) {
+                        candidate_runs.push_back(TextRunSpec{
+                            adjusted.text, adjusted.style});
+                    }
+                    candidate_spans.push_back(std::move(adjusted));
+                }
+                std::vector<Diagnostic> ignored;
+                auto block = measure_text_runs_value(
+                    node, candidate_runs, max_text_width, text_context,
+                    ignored);
+                if (block) {
+                    style = base_style;
+                    style.size = base_style.size * scale;
+                    measured.style.text = style;
+                    measured.text_spans = std::move(candidate_spans);
+                    measured.text = std::move(block);
+                    if (measured.text->height <= available_height + 0.01f) {
+                        selected = true;
+                        break;
+                    }
+                }
+                if (scale <= min_scale + 0.0001f) {
                     break;
                 }
+                scale = std::max(min_scale, scale - 0.05f);
             }
-            if (scale <= min_scale + 0.0001f) {
-                break;
+            if (!selected && !measured.text) {
+                measured.text = measure_text_runs_value(
+                    node, rich_runs, max_text_width, text_context,
+                    diagnostics);
             }
-            scale = std::max(min_scale, scale - 0.05f);
-        }
-        if (!selected && !measured.text) {
-            measured.text = measure_text_value(
-                node, text, style, max_text_width, text_context,
-                diagnostics);
+        } else {
+            for (float scale = 1.0f;;) {
+                core::TextStyle candidate = base_style;
+                candidate.size = base_style.size * scale;
+                std::vector<Diagnostic> ignored;
+                auto block = measure_text_value(
+                    node, text, candidate, max_text_width, text_context,
+                    ignored);
+                if (block) {
+                    style = candidate;
+                    measured.style.text = candidate;
+                    measured.text = std::move(block);
+                    if (measured.text->height <= available_height + 0.01f) {
+                        selected = true;
+                        break;
+                    }
+                }
+                if (scale <= min_scale + 0.0001f) {
+                    break;
+                }
+                scale = std::max(min_scale, scale - 0.05f);
+            }
+            if (!selected && !measured.text) {
+                measured.text = measure_text_value(
+                    node, text, style, max_text_width, text_context,
+                    diagnostics);
+            }
         }
     } else if (rich) {
         measured.text = measure_text_runs_value(
@@ -2977,6 +3083,7 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     out.text_content = node_text(node);
     out.text_spans = measured.text_spans;
     out.text_display = measured.text_display;
+    out.text_display_spans = measured.text_display_spans;
     out.content = Box{
         box.x + measured.padding.left,
         box.y + measured.padding.top,
@@ -3192,12 +3299,19 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
             }
             libliui_core_text_layout measured{};
             measured.struct_size = sizeof(measured);
-            const bool use_spans = !node.text_spans.empty() &&
-                                   node.text_display.empty();
+            const std::vector<SolvedTextSpan> *draw_spans = nullptr;
+            if (!node.text_display.empty()) {
+                if (!node.text_display_spans.empty()) {
+                    draw_spans = &node.text_display_spans;
+                }
+            } else if (!node.text_spans.empty()) {
+                draw_spans = &node.text_spans;
+            }
+            const bool use_spans = draw_spans != nullptr;
             std::vector<libliui_core_text_run> runs;
             if (use_spans) {
-                runs.reserve(node.text_spans.size());
-                for (const SolvedTextSpan &span : node.text_spans) {
+                runs.reserve(draw_spans->size());
+                for (const SolvedTextSpan &span : *draw_spans) {
                     if (span.text.empty()) {
                         continue;
                     }
@@ -3659,6 +3773,8 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
             old_node.text_display != new_node.text_display ||
             !detail::same_text_spans(old_node.text_spans,
                                      new_node.text_spans) ||
+            !detail::same_text_spans(old_node.text_display_spans,
+                                     new_node.text_display_spans) ||
             old_has_text != new_has_text ||
             (old_has_text && new_has_text &&
              !detail::same_text_block(*old_node.text, *new_node.text));
@@ -3834,6 +3950,7 @@ public:
             .box = plan->root.box,
             .text = plan->root.text,
             .text_display = plan->root.text_display,
+            .text_display_spans = plan->root.text_display_spans,
             .scroll_x = plan->root.scroll_x,
             .scroll_y = plan->root.scroll_y,
             .scroll_extent_width = plan->root.scroll_extent_width,

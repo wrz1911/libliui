@@ -98,7 +98,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
   text_content、可选 text_display、text.truncated、scroll 偏移/范围、
   可选 image 资源名、可选 hit_transparent）和 diagnostics；
 - SolvedNode 另可输出 `text_spans`（每个 span 的文本、颜色、role 与解析后的
-  `style`），`result_schemas.SolvedTextSpan` 同步。
+  `style`）和 `text_display_spans`（省略号显示用的 span），
+  `result_schemas.SolvedTextSpan` 同步。
 - `layout_exempt` 节点仍在 SolvedNode 树中原 child 顺序出现，但按父内容盒
   定位；`SolvedNode` 输出该标记，schema 同步。
 - `resolved style` 输出 `text_align`（默认 start）；`xun.validate`/`plan_to_json`

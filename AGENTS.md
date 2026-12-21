@@ -657,6 +657,10 @@
   `text_scale` 按基础比例缩放各 run；省略号与 `shrink_text` 回退基础样式
   （新增 limitation `rich_runs_ellipsis_or_shrink_fallback`）。JSON/schema/
   cache/diff 同步；feature `rich_runs` 保持名称；不改变 ABI/World/LAP。
+- rich runs 省略号/shrink（B-718）：`text_display_spans` 保存省略号显示的
+  span 样式；`shrink_text` 逐 span 缩放并保留 role；移除
+  `rich_runs_ellipsis_or_shrink_fallback` limitation（恢复 2 条）；
+  `core.xun`/`core.xun_json` 覆盖，不改变 ABI/World/LAP。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

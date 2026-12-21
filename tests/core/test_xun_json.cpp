@@ -285,6 +285,21 @@ int main() {
             return 1;
         }
     }
+    const auto rich_limited_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"rich-limit","kind":"text","role":"body","spans":[{"text":"AAAA AAAA ","text_role":"caption"},{"text":"BBBB BBBB ","text_role":"display"}],"layout":{"width":{"mode":"fixed","value":80},"height":{"mode":"fixed","value":40},"max_lines":1,"overflow":"ellipsis"}}})");
+    if (rich_limited_scene) {
+        const auto rich_limited_plan = engine->solve(
+            *theme, *rich_limited_scene, Viewport{80.0f, 100.0f});
+        if (!check(rich_limited_plan.has_value() &&
+                       libliui::xun::json::plan_to_json(*rich_limited_plan)
+                               .find("\"text_display_spans\"") !=
+                           std::string::npos,
+                   "plan JSON reports rich ellipsis display spans")) {
+            return 1;
+        }
+    } else if (!check(false, "parse rich ellipsis scene")) {
+        return 1;
+    }
     const auto scroll_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"scroll","kind":"scroll","layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":50},"scroll_axis":"horizontal","scroll_x":20,"gap":10},"children":[{"id":"a","kind":"text","role":"body","text":"one","layout":{"width":{"mode":"fixed","value":60},"height":{"mode":"fill"}}},{"id":"b","kind":"text","role":"body","text":"two","layout":{"width":{"mode":"fixed","value":60},"height":{"mode":"fill"}}}]}})");
     if (!check(scroll_scene.has_value() &&

@@ -146,7 +146,7 @@ int main() {
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 3 &&
+                   listed.limitations.size() == 2 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -381,6 +381,88 @@ int main() {
                    engine->text_caret(*rich_role_plan, "rich-role-text", 1)
                        .has_value(),
                "rich runs feed text caret geometry")) {
+        return 1;
+    }
+    Scene rich_ellipsis_scene;
+    rich_ellipsis_scene.root.id = "rich-ellipsis-root";
+    rich_ellipsis_scene.root.kind = Kind::column;
+    rich_ellipsis_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(80.0f));
+    rich_ellipsis_scene.root.layout.height = SizeSpec::hug();
+    Node rich_ellipsis;
+    rich_ellipsis.id = "rich-ellipsis-text";
+    rich_ellipsis.kind = Kind::text;
+    rich_ellipsis.role = Role::body;
+    rich_ellipsis.layout.width = SizeSpec::fixed(Length::px(80.0f));
+    rich_ellipsis.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    rich_ellipsis.layout.max_lines = 1;
+    rich_ellipsis.layout.overflow = TextOverflow::ellipsis;
+    rich_ellipsis.spans = {
+        TextSpan{.text = "AAAA AAAA ",
+                 .text_role = libliui::ui::TextRole::caption},
+        TextSpan{.text = "BBBB BBBB ",
+                 .text_role = libliui::ui::TextRole::display},
+    };
+    rich_ellipsis_scene.root.children = {rich_ellipsis};
+    const auto rich_ellipsis_plan = engine->solve(
+        *theme, rich_ellipsis_scene, Viewport{80.0f, 100.0f});
+    std::string rich_display_spans_text;
+    if (rich_ellipsis_plan.has_value() &&
+        !rich_ellipsis_plan->root.children.empty()) {
+        for (const SolvedTextSpan &span :
+             rich_ellipsis_plan->root.children[0].text_display_spans) {
+            rich_display_spans_text += span.text;
+        }
+    }
+    if (!check(rich_ellipsis_plan.has_value() &&
+                   !rich_ellipsis_plan->root.children[0].text_display.empty() &&
+                   !rich_ellipsis_plan->root.children[0]
+                        .text_display_spans.empty() &&
+                   rich_display_spans_text ==
+                       rich_ellipsis_plan->root.children[0].text_display,
+               "rich runs retain styles in ellipsis display spans")) {
+        return 1;
+    }
+    Scene rich_shrink_base_scene;
+    rich_shrink_base_scene.root.id = "rich-shrink-root";
+    rich_shrink_base_scene.root.kind = Kind::column;
+    rich_shrink_base_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    rich_shrink_base_scene.root.layout.height = SizeSpec::hug();
+    Node rich_shrink;
+    rich_shrink.id = "rich-shrink-text";
+    rich_shrink.kind = Kind::text;
+    rich_shrink.role = Role::body;
+    rich_shrink.layout.width = SizeSpec::fixed(Length::px(100.0f));
+    rich_shrink.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    rich_shrink.spans = {
+        TextSpan{.text = "A",
+                 .text_role = libliui::ui::TextRole::caption},
+        TextSpan{.text = "B",
+                 .text_role = libliui::ui::TextRole::display},
+    };
+    rich_shrink_base_scene.root.children = {rich_shrink};
+    const auto rich_shrink_base_plan = engine->solve(
+        *theme, rich_shrink_base_scene, Viewport{100.0f, 100.0f});
+    rich_shrink_base_scene.root.children[0].layout.height =
+        SizeSpec::fixed(Length::px(1.0f));
+    rich_shrink_base_scene.root.children[0].layout.shrink_text = true;
+    rich_shrink_base_scene.root.children[0].layout.min_text_scale = 0.25f;
+    const auto rich_shrink_plan = engine->solve(
+        *theme, rich_shrink_base_scene, Viewport{100.0f, 100.0f});
+    if (!check(rich_shrink_base_plan.has_value() &&
+                   rich_shrink_plan.has_value() &&
+                   rich_shrink_base_plan->root.children.size() == 1 &&
+                   rich_shrink_plan->root.children.size() == 1 &&
+                   rich_shrink_plan->root.children[0].text_spans.size() == 2 &&
+                   near(rich_shrink_plan->root.children[0]
+                            .text_spans[0]
+                            .style.size,
+                        rich_shrink_base_plan->root.children[0]
+                                .text_spans[0]
+                                .style.size *
+                            0.25f),
+               "shrink_text scales every rich span")) {
         return 1;
     }
     Scene aspect_scene;

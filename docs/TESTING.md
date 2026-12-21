@@ -5905,3 +5905,20 @@ ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
   保持通过；catalog limitation 增
   `rich_runs_ellipsis_or_shrink_fallback`（3 条）；
 - 省略号显示和 `shrink_text` 仍回退基础样式，作为明确限制记录。
+
+
+## 304. rich runs 覆盖省略号与 shrink_text（B-718，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
+```
+
+- 省略号候选按 span 前缀构造 runs，生成 `text_display_spans`；绘制与
+  hit/caret/selection 使用显示 span，不再回退基础样式；
+- `shrink_text` 在每个候选比例上复制并缩放所有 span 的解析样式，保持
+  role/颜色；移除 `rich_runs_ellipsis_or_shrink_fallback`，catalog
+  limitations 恢复 2 条；
+- `core.xun` 覆盖 rich 省略号显示 span 文本与 shrink 后 caption span 缩到
+  0.25；`core.xun_json` 覆盖 `text_display_spans` 输出；JSON/Measurement
+  schema 同步。

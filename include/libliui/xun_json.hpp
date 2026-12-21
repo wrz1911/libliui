@@ -1945,6 +1945,22 @@ inline Value solved_node_value(const SolvedNode &node) {
         }
         object.emplace("text_spans", Value(std::move(spans)));
     }
+    if (!node.text_display_spans.empty()) {
+        Array spans;
+        spans.reserve(node.text_display_spans.size());
+        for (const SolvedTextSpan &span : node.text_display_spans) {
+            Object span_object;
+            span_object.emplace("text", Value(span.text));
+            span_object.emplace("color", rgba_value(span.color));
+            if (span.text_role) {
+                span_object.emplace("text_role",
+                                    Value(text_role_name(*span.text_role)));
+            }
+            span_object.emplace("style", text_style_value(span.style));
+            spans.push_back(Value(std::move(span_object)));
+        }
+        object.emplace("text_display_spans", Value(std::move(spans)));
+    }
     if (!node.children.empty()) {
         Array children;
         children.reserve(node.children.size());
@@ -2289,12 +2305,14 @@ inline Value result_schemas_value() {
              "scroll_y", "scroll_extent_width", "scroll_extent_height",
              "style"},
             {"leaf", "image", "hit_transparent", "text", "text_content",
-             "text_display", "text_spans", "layout_exempt", "children"},
+             "text_display", "text_display_spans", "text_spans",
+             "layout_exempt", "children"},
             {{"id", "string"}, {"kind", "Kind"}, {"leaf", "string"},
              {"image", "string"},
              {"hit_transparent", "boolean"},
              {"layout_exempt", "boolean"},
              {"text_spans", "SolvedTextSpan[]"},
+             {"text_display_spans", "SolvedTextSpan[]"},
              {"box", "Box"}, {"content", "Box"}, {"clip", "boolean"},
              {"scroll_x", "number"}, {"scroll_y", "number"},
              {"scroll_extent_width", "number"},
@@ -2408,9 +2426,11 @@ inline Value result_schemas_value() {
         object_schema(
             {"box", "scroll_x", "scroll_y", "scroll_extent_width",
              "scroll_extent_height", "diagnostics"},
-            {"text", "text_display"},
+            {"text", "text_display", "text_display_spans"},
             {{"box", "Box"}, {"text", "TextBlock"},
-             {"text_display", "string"}, {"scroll_x", "number"},
+             {"text_display", "string"},
+             {"text_display_spans", "SolvedTextSpan[]"},
+             {"scroll_x", "number"},
              {"scroll_y", "number"},
              {"scroll_extent_width", "number"},
              {"scroll_extent_height", "number"},
@@ -2977,6 +2997,22 @@ inline Value measurement_value(const Measurement &measurement) {
     }
     if (!measurement.text_display.empty()) {
         object.emplace("text_display", Value(measurement.text_display));
+    }
+    if (!measurement.text_display_spans.empty()) {
+        Array spans;
+        spans.reserve(measurement.text_display_spans.size());
+        for (const SolvedTextSpan &span : measurement.text_display_spans) {
+            Object span_object;
+            span_object.emplace("text", Value(span.text));
+            span_object.emplace("color", rgba_value(span.color));
+            if (span.text_role) {
+                span_object.emplace("text_role",
+                                    Value(text_role_name(*span.text_role)));
+            }
+            span_object.emplace("style", text_style_value(span.style));
+            spans.push_back(Value(std::move(span_object)));
+        }
+        object.emplace("text_display_spans", Value(std::move(spans)));
     }
     object.emplace("scroll_x", Value(measurement.scroll_x));
     object.emplace("scroll_y", Value(measurement.scroll_y));
