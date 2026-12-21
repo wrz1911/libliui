@@ -5457,3 +5457,16 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   UI 线程不等待启动器退出；
 - 未知 scheme 返回未命中，继续走原有的文本选择/折叠点击路径；
 - 全部 `jing.*` 测试通过。
+
+## 277. 工具结果 JSON 着色（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `add_entry_blocks` 的工具 JSON 分支从纯文本 `add_display_text` 改为
+  `add_json_text`：按行词法切分，键（引号串后跟冒号）accent、字符串值
+  wood、数字 water、true/false fire、null text_dim、标点与空白 text_dim；
+  缩进与换行结构保持 `dump(2)` 的逐行段落；
+- 全部 `jing.*` 测试通过。

@@ -3245,6 +3245,134 @@ void add_diff_text(DocumentBuilder &builder, std::string_view text,
     }
 }
 
+// Pretty-printed JSON gets per-token colors: object keys accent, string
+// values wood, numbers water, true/false fire, null faint, and punctuation /
+// indentation keep a dim body run. Falls back to plain rendering for text
+// that is not line-structured JSON (never happens for display_pretty_json
+// output, but the lexer is deliberately lenient).
+void add_json_text(DocumentBuilder &builder, std::string_view json,
+                   float indent, float after) {
+    const std::string cleaned = display_clean_text(json);
+    const auto is_digit = [](char c) {
+        return c >= '0' && c <= '9';
+    };
+    std::size_t start = 0;
+    while (start <= cleaned.size()) {
+        const std::size_t end = cleaned.find('\n', start);
+        const std::string_view line =
+            end == std::string::npos
+                ? std::string_view(cleaned).substr(start)
+                : std::string_view(cleaned).substr(start, end - start);
+        const bool last = end == std::string::npos;
+        std::vector<DocumentRun> runs;
+        std::size_t i = 0;
+        while (i < line.size()) {
+            const char c = line[i];
+            if (c == '"') {
+                std::size_t j = i + 1;
+                while (j < line.size()) {
+                    if (line[j] == '\\' && j + 1 < line.size()) {
+                        j += 2;
+                        continue;
+                    }
+                    if (line[j] == '"') {
+                        ++j;
+                        break;
+                    }
+                    ++j;
+                }
+                std::size_t k = j;
+                while (k < line.size() &&
+                       (line[k] == ' ' || line[k] == '\t')) {
+                    ++k;
+                }
+                const bool is_key =
+                    k < line.size() && line[k] == ':';
+                DocumentRun run;
+                run.text = line.substr(i, j - i);
+                run.role = TextRole::body;
+                run.mono = true;
+                run.color =
+                    is_key ? ThemeColor::accent : ThemeColor::wood;
+                runs.push_back(run);
+                i = j;
+                continue;
+            }
+            if (is_digit(c) || c == '-') {
+                std::size_t j = i;
+                while (j < line.size()) {
+                    const char n = line[j];
+                    if (is_digit(n) || n == '-' || n == '+' ||
+                        n == '.' || n == 'e' || n == 'E') {
+                        ++j;
+                    } else {
+                        break;
+                    }
+                }
+                DocumentRun run;
+                run.text = line.substr(i, j - i);
+                run.role = TextRole::body;
+                run.mono = true;
+                run.color = ThemeColor::water;
+                runs.push_back(run);
+                i = j;
+                continue;
+            }
+            const auto match_literal = [&](std::string_view literal) {
+                return line.size() - i >= literal.size() &&
+                       line.substr(i, literal.size()) == literal;
+            };
+            if (match_literal("true") || match_literal("false")) {
+                const std::size_t length =
+                    line[i] == 't' ? 4 : 5;
+                DocumentRun run;
+                run.text = line.substr(i, length);
+                run.role = TextRole::body;
+                run.mono = true;
+                run.color = ThemeColor::fire;
+                runs.push_back(run);
+                i += length;
+                continue;
+            }
+            if (match_literal("null")) {
+                DocumentRun run;
+                run.text = line.substr(i, 4);
+                run.role = TextRole::body;
+                run.mono = true;
+                run.color = ThemeColor::text_dim;
+                runs.push_back(run);
+                i += 4;
+                continue;
+            }
+            // Punctuation and whitespace: accumulate until the next token.
+            std::size_t j = i + 1;
+            while (j < line.size()) {
+                const char n = line[j];
+                if (n == '"' || is_digit(n) || n == '-' ||
+                    n == 't' || n == 'f' || n == 'n') {
+                    break;
+                }
+                ++j;
+            }
+            DocumentRun run;
+            run.text = line.substr(i, j - i);
+            run.role = TextRole::body;
+            run.mono = true;
+            run.color = ThemeColor::text_dim;
+            runs.push_back(run);
+            i = j;
+        }
+        if (!runs.empty()) {
+            builder.add_owned_runs(std::move(runs), 0.0f,
+                                   last ? after : 0.0f, indent);
+        }
+        if (last) {
+            break;
+        }
+        start = end + 1;
+    }
+}
+
 // Process (thinking) entries can be huge (a long reasoning run is often
 // hundreds of kilobytes across thousands of lines). Measuring and drawing
 // every line of them dominated the conversation view's frame cost, so large
@@ -3607,8 +3735,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         entry.title == "shell · stderr";
     if (entry.kind == Entry::Kind::tool && !stream_chunk) {
         if (const auto pretty = display_pretty_json(body_text)) {
-            add_display_text(builder, *pretty, TextRole::body,
-                             ThemeColor::text, 0.0f, false);
+            add_json_text(builder, *pretty, 0.0f, 8.0f);
             append_artifact_footer();
             return;
         }

@@ -1010,7 +1010,9 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   输出保持纯文本；
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板；
   显示层会清理 ANSI/回车/制表符，把 shell 退出码、pid、job、信号和超时等
-  折叠为摘要行，stdout/stderr 分区显示，工具结果中的 JSON 做缩进；连续同标题
+  折叠为摘要行，stdout/stderr 分区显示，工具结果中的 JSON 做缩进并按 token
+  着色（键 accent、字符串值 wood、数字 water、`true`/`false` fire、`null`
+  暗色、标点与缩进 text_dim，全部等宽字体）；连续同标题
   的 stdout/stderr chunk 在显示层沿用首个标题与时间；原始事件文本与 SQLite
   内容不变。
 - 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
