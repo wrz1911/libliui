@@ -6251,3 +6251,22 @@ ctest --test-dir build -R '^core\.xun(_json|_draw)?$' --output-on-failure
   大步长收敛、`animating()` 收敛；
 - 不改 `Scene::advance(dt)` 与原 `Engine::solve` 的纯函数语义；`solve_animated`
   只负责推进传入的 Scene 后调用原 solve。
+
+
+## 326. 轻量 Markdown 提升为公共 UI 组件（B-742，2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing_markdown_test libliui_jing -j 4
+ctest --test-dir build -R '^jing\.markdown$' --output-on-failure
+```
+
+- 实现移到 `include/libliui/ui/markdown.hpp`，命名空间 `libliui::ui::markdown`；
+  `examples/jing/markdown.hpp` 只保留 Jing 兼容包装（默认注入 `jing-copy-code:`
+  回调）；
+- 公共 `Options` 提供 `indent/after/body_role/body_color/code_copy_link/
+  code_copy_label`；核心渲染不再硬编码景的复制链接；不提供复制回调且无语言标签时
+  不生成代码块标题行；
+- 支持范围仍为轻量 Markdown：ATX 标题、围栏代码块、引用、列表、分隔线、GFM 表格、
+  行内粗体/代码/链接；不支持斜体（文档模型无 italic）、HTML、引用式链接与转义；
+- `jing.markdown` 同时覆盖公共 API（无应用专用链接）与自定义 `code_copy_link`；
+  Jing 真实窗口构建通过。

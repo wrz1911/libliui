@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、735 个 C 符号、234 个公开头文件。
+共 32 个共享库、735 个 C 符号、235 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -1124,6 +1124,7 @@ include/libliui/ui/link.h
 include/libliui/ui/link.hpp
 include/libliui/ui/list.h
 include/libliui/ui/list.hpp
+include/libliui/ui/markdown.hpp
 include/libliui/ui/menu.h
 include/libliui/ui/menu.hpp
 include/libliui/ui/menu_bar.h

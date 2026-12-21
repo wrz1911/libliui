@@ -1,5 +1,7 @@
 #include "markdown.hpp"
 
+#include "libliui/ui/markdown.hpp"
+
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -211,6 +213,50 @@ int main() {
         check(blocks.size() == 2 && blocks[0] == "echo a" &&
                   blocks[1] == "int b;",
               "code_blocks returns fenced blocks in render order");
+    }
+
+    {
+        // Public libliui UI API: no application-specific copy link by default.
+        DocumentBuilder builder;
+        libliui::ui::markdown::render(
+            builder, "```cpp\nint x = 1;\n```\n");
+        bool has_label = false;
+        bool has_copy_link = false;
+        for (std::size_t i = 0; i < builder.paragraph_count(); ++i) {
+            const auto &p = builder.paragraphs()[i];
+            for (std::size_t r = 0; r < p.run_count; ++r) {
+                const auto &run = builder.runs()[p.run + r];
+                if (run.text == "cpp") has_label = true;
+                if (run.link.starts_with("jing-copy-code:")) {
+                    has_copy_link = true;
+                }
+            }
+        }
+        check(has_label && !has_copy_link,
+              "public markdown has language label without app copy links");
+    }
+
+    {
+        // Public API still allows an application-specific copy link.
+        DocumentBuilder builder;
+        libliui::ui::markdown::Options options;
+        options.code_copy_label = "Copy";
+        options.code_copy_link = [](std::size_t index) {
+            return std::string("app-copy:") + std::to_string(index);
+        };
+        libliui::ui::markdown::render(builder, "```\nx\n```\n", options);
+        bool has_copy_link = false;
+        bool has_label = false;
+        for (std::size_t i = 0; i < builder.paragraph_count(); ++i) {
+            const auto &p = builder.paragraphs()[i];
+            for (std::size_t r = 0; r < p.run_count; ++r) {
+                const auto &run = builder.runs()[p.run + r];
+                if (run.text == "Copy") has_label = true;
+                if (run.link == "app-copy:0") has_copy_link = true;
+            }
+        }
+        check(has_copy_link && has_label,
+              "public markdown supports custom copy links");
     }
 
     if (failures != 0) {

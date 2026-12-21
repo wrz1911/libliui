@@ -806,7 +806,8 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   1024px 最小窗口）时工具栏折成两行：上方一行左对齐放“屏幕和键鼠控制”，
   下方一行放权限/模型/发送，输入卡高度从 164 增至 204；
   卡片下方保留 Enter/Shift+Enter/工具确认提示；
-- 助手消息按轻量 Markdown 渲染（`examples/jing/markdown.hpp`）：ATX 标题
+- 助手消息按轻量 Markdown 渲染（公共实现 `include/libliui/ui/markdown.hpp`；
+  景的 `examples/jing/markdown.hpp` 是注入 `jing-copy-code:` 回调的兼容包装）：ATX 标题
   三档（`#`→title、`##`→heading、`###`→lead，加粗）、围栏代码块（语言标签
   + `复制` 链接 + CODE 样式块：主题 fill 底色、1px 描边、圆角、等宽字体；
   每个代码块都有标题行，语言为空时只有 `复制`；点击 `复制` 把该代码块
