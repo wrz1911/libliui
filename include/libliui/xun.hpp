@@ -237,6 +237,7 @@ enum class FontFamily : std::uint8_t {
 struct Style {
     std::optional<ui::TextRole> text_role;
     std::optional<ui::ThemeColor> text_color;
+    std::optional<core::Shadow> text_shadow;
     std::optional<Align> text_align;
     std::optional<float> text_scale;
     std::optional<ui::ThemeColor> fill;
@@ -1347,6 +1348,16 @@ inline void cache_append_style(std::string &out, const Style &style) {
                           [](auto &target, auto value) {
                               cache_append(target, value);
                           });
+    cache_append_optional(out, style.text_shadow,
+                          [](auto &target, const auto &value) {
+                              cache_append(target, value.color.r);
+                              cache_append(target, value.color.g);
+                              cache_append(target, value.color.b);
+                              cache_append(target, value.color.a);
+                              cache_append(target, value.offset_x);
+                              cache_append(target, value.offset_y);
+                              cache_append(target, value.blur);
+                          });
     cache_append_optional(out, style.fill,
                           [](auto &target, auto value) {
                               cache_append(target, value);
@@ -1668,6 +1679,9 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     }
     if (override.text_scale) {
         style.text_scale = override.text_scale;
+    }
+    if (override.text_shadow) {
+        style.text_shadow = override.text_shadow;
     }
     if (override.fill) {
         style.fill = override.fill;
@@ -2170,6 +2184,9 @@ inline ResolvedStyle resolve_style(const Node &node,
                 node, *style.custom_text_color, theme, diagnostics)) {
             result.text->color = *color;
         }
+    }
+    if (result.text && style.text_shadow) {
+        result.text->shadow = *style.text_shadow;
     }
     bool fill_resolved = false;
     if (style.custom_fill) {
@@ -4062,6 +4079,38 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
                 draw_spans = &node.text_spans;
             }
             const bool use_spans = draw_spans != nullptr;
+            // Board glyphs are simple single-line nodes. Use the native core
+            // shadow draw for them; rich/wrapped text keeps the normal path.
+            if (node.style.text && node.style.text->shadow.color.a > 0.0f &&
+                !use_spans && !node.text->truncated &&
+                node.text->lines.size() == 1) {
+                const std::size_t bytes = text.size();
+                if (bytes >
+                    std::numeric_limits<std::uint32_t>::max()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                core::TextStyle glyph_style = *node.style.text;
+                glyph_style.color.a = std::clamp(
+                    glyph_style.color.a * node.style.opacity, 0.0f, 1.0f);
+                core::Shadow shadow = node.style.text->shadow;
+                shadow.color.a = std::clamp(
+                    shadow.color.a * node.style.opacity, 0.0f, 1.0f);
+                const libliui_text_style c_style =
+                    public_text_style(glyph_style);
+                const libliui_shadow c_shadow{
+                    .struct_size = sizeof(libliui_shadow),
+                    .color = libliui_color{shadow.color.r, shadow.color.g,
+                                           shadow.color.b, shadow.color.a},
+                    .offset_x = shadow.offset_x,
+                    .offset_y = shadow.offset_y,
+                    .blur = shadow.blur,
+                };
+                const TextLineBox &line = node.text->lines.front();
+                return libliui_core_canvas_draw_text_shadow(
+                    canvas, node.content.x + line.x,
+                    node.content.y + line.baseline, text.data(),
+                    static_cast<std::uint32_t>(bytes), &c_style, &c_shadow);
+            }
             std::vector<libliui_core_text_run> runs;
             if (use_spans) {
                 runs.reserve(draw_spans->size());
