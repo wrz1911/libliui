@@ -215,6 +215,12 @@ enum class State : std::uint8_t {
     invalid,
 };
 
+struct ColorMix {
+    ui::ThemeColor from = ui::ThemeColor::text;
+    ui::ThemeColor to = ui::ThemeColor::text;
+    float amount = 0.0f;
+};
+
 struct Style {
     std::optional<ui::TextRole> text_role;
     std::optional<ui::ThemeColor> text_color;
@@ -225,6 +231,9 @@ struct Style {
     std::optional<float> border_width;
     std::optional<float> opacity;
     std::optional<float> radius;
+    std::optional<ColorMix> text_mix;
+    std::optional<ColorMix> fill_mix;
+    std::optional<ColorMix> border_mix;
 };
 
 struct StateStyle {
@@ -433,6 +442,7 @@ enum class DiagnosticCode : std::uint8_t {
     image_has_children,
     aspect_invalid,
     text_scale_invalid,
+    color_mix_invalid,
 };
 
 struct Diagnostic {
@@ -896,7 +906,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 28> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 29> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -942,9 +952,11 @@ inline constexpr std::array<DiagnosticInfo, 28> diagnostic_infos{{
     {DiagnosticCode::aspect_invalid, "aspect_invalid", Severity::warning},
     {DiagnosticCode::text_scale_invalid, "text_scale_invalid",
      Severity::warning},
+    {DiagnosticCode::color_mix_invalid, "color_mix_invalid",
+     Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 55> feature_infos{{
+inline constexpr std::array<std::string_view, 56> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -1000,6 +1012,7 @@ inline constexpr std::array<std::string_view, 55> feature_infos{{
     "aspect_ratio",
     "text_scale",
     "text_shrink",
+    "color_mix",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1196,6 +1209,16 @@ inline void cache_append_style(std::string &out, const Style &style) {
                           [](auto &target, auto value) {
                               cache_append(target, value);
                           });
+    const auto append_mix = [&out](std::optional<ColorMix> mix) {
+        cache_append_optional(out, mix, [](auto &target, const auto &value) {
+            cache_append(target, value.from);
+            cache_append(target, value.to);
+            cache_append(target, value.amount);
+        });
+    };
+    append_mix(style.text_mix);
+    append_mix(style.fill_mix);
+    append_mix(style.border_mix);
 }
 
 inline void cache_append_state_style(std::string &out,
@@ -1385,6 +1408,15 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     if (override.radius) {
         style.radius = override.radius;
     }
+    if (override.text_mix) {
+        style.text_mix = override.text_mix;
+    }
+    if (override.fill_mix) {
+        style.fill_mix = override.fill_mix;
+    }
+    if (override.border_mix) {
+        style.border_mix = override.border_mix;
+    }
 }
 
 inline std::string node_text(const Node &node) {
@@ -1485,6 +1517,8 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"set Layout::aspect to a positive finite number"};
         case DiagnosticCode::text_scale_invalid:
             return {"set Style::text_scale to a positive finite number"};
+        case DiagnosticCode::color_mix_invalid:
+            return {"set ColorMix::amount to a finite value in [0, 1]"};
     }
     return {};
 }
@@ -1626,6 +1660,38 @@ inline Node *find_parent_mut(Node &node, std::string_view id) noexcept {
     return nullptr;
 }
 
+inline core::Color mix_color(const core::Color &from, const core::Color &to,
+                             float amount) noexcept {
+    const float t = std::clamp(amount, 0.0f, 1.0f);
+    return core::Color{
+        from.r + (to.r - from.r) * t,
+        from.g + (to.g - from.g) * t,
+        from.b + (to.b - from.b) * t,
+        from.a + (to.a - from.a) * t,
+    };
+}
+
+inline std::optional<core::Color> resolve_color_mix(
+    const Node &node, const ColorMix &mix, const ui::Theme &theme,
+    std::vector<Diagnostic> &diagnostics) {
+    if (!std::isfinite(mix.amount) || mix.amount < 0.0f ||
+        mix.amount > 1.0f) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::color_mix_invalid, node,
+                       "color mix amount must be in [0, 1]");
+        return std::nullopt;
+    }
+    const auto from = theme.color(mix.from);
+    const auto to = theme.color(mix.to);
+    if (!from || !to) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::color_resolve_failed, node,
+                       "color mix endpoint failed to resolve");
+        return std::nullopt;
+    }
+    return mix_color(*from, *to, mix.amount);
+}
+
 inline ResolvedStyle resolve_style(const Node &node,
                                    const ui::Theme &theme,
                                    std::vector<Diagnostic> &diagnostics,
@@ -1695,7 +1761,23 @@ inline ResolvedStyle resolve_style(const Node &node,
                            "text role/color failed to resolve");
         }
     }
-    if (style.fill) {
+    if (style.text_mix && result.text) {
+        if (const auto mixed =
+                resolve_color_mix(node, *style.text_mix, theme,
+                                  diagnostics)) {
+            result.text->color = *mixed;
+        }
+    }
+    bool fill_from_mix = false;
+    if (style.fill_mix) {
+        if (const auto mixed =
+                resolve_color_mix(node, *style.fill_mix, theme,
+                                  diagnostics)) {
+            result.fill = *mixed;
+            fill_from_mix = true;
+        }
+    }
+    if (!fill_from_mix && style.fill) {
         const auto color = theme.color(*style.fill);
         if (color) {
             result.fill = *color;
@@ -1705,7 +1787,16 @@ inline ResolvedStyle resolve_style(const Node &node,
                            "fill color failed to resolve");
         }
     }
-    if (style.border) {
+    bool border_from_mix = false;
+    if (style.border_mix) {
+        if (const auto mixed =
+                resolve_color_mix(node, *style.border_mix, theme,
+                                  diagnostics)) {
+            result.border = *mixed;
+            border_from_mix = true;
+        }
+    }
+    if (!border_from_mix && style.border) {
         const auto color = theme.color(*style.border);
         if (color) {
             result.border = *color;
@@ -1734,6 +1825,9 @@ inline std::vector<SolvedTextSpan> resolve_text_spans(
             if (resolved) {
                 style = *resolved;
                 style.size *= base.text_scale;
+                if (!span.text_color && base.text) {
+                    style.color = base.text->color;
+                }
             } else {
                 add_diagnostic(diagnostics, Severity::warning,
                                DiagnosticCode::text_style_failed, node,

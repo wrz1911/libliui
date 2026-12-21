@@ -1037,6 +1037,52 @@ inline bool parse_size_spec(const Value &value, std::string_view path,
     return fail(error, std::string(path), "unknown size mode");
 }
 
+inline bool parse_color_mix(const Value &value, std::string_view path,
+                            ColorMix &out, Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error)) {
+        return false;
+    }
+    if (!reject_unknown(*object, {"from", "to", "amount"}, path, error)) {
+        return false;
+    }
+    const auto read_endpoint = [&](std::string_view key, ui::ThemeColor &target) {
+        const Value *field = member(*object, key);
+        if (field == nullptr) {
+            return fail(error, field_path(path, key),
+                        "color mix needs from and to");
+        }
+        std::string name;
+        if (!as_string(*field, field_path(path, key), name, error)) {
+            return false;
+        }
+        if (!theme_color_from_name(name, target)) {
+            return fail(error, field_path(path, key),
+                        "unknown color mix token");
+        }
+        return true;
+    };
+    if (!read_endpoint("from", out.from) ||
+        !read_endpoint("to", out.to)) {
+        return false;
+    }
+    const Value *amount = member(*object, "amount");
+    if (amount == nullptr) {
+        return fail(error, field_path(path, "amount"),
+                    "color mix needs amount");
+    }
+    double number = 0.0;
+    if (!as_number(*amount, field_path(path, "amount"), number, error)) {
+        return false;
+    }
+    if (!std::isfinite(number)) {
+        return fail(error, field_path(path, "amount"),
+                    "color mix amount must be finite");
+    }
+    out.amount = static_cast<float>(number);
+    return true;
+}
+
 inline bool parse_style(const Value &value, std::string_view path,
                         Style &out, Error &error) {
     const Object *object = nullptr;
@@ -1046,7 +1092,8 @@ inline bool parse_style(const Value &value, std::string_view path,
     if (!reject_unknown(*object,
                         {"text_role", "text_color", "text_align", "text_scale",
                          "fill", "border",
-                         "border_width", "opacity", "radius"},
+                         "border_width", "opacity", "radius",
+                         "text_mix", "fill_mix", "border_mix"},
                         path, error)) {
         return false;
     }
@@ -1073,6 +1120,24 @@ inline bool parse_style(const Value &value, std::string_view path,
         !read_named("text_align", out.text_align, align_from_name) ||
         !read_named("fill", out.fill, theme_color_from_name) ||
         !read_named("border", out.border, theme_color_from_name)) {
+        return false;
+    }
+    const auto read_mix = [&](std::string_view key,
+                              std::optional<ColorMix> &target) -> bool {
+        const Value *field = member(*object, key);
+        if (field == nullptr) {
+            return true;
+        }
+        ColorMix mix;
+        if (!parse_color_mix(*field, field_path(path, key), mix, error)) {
+            return false;
+        }
+        target = mix;
+        return true;
+    };
+    if (!read_mix("text_mix", out.text_mix) ||
+        !read_mix("fill_mix", out.fill_mix) ||
+        !read_mix("border_mix", out.border_mix)) {
         return false;
     }
     auto read_number = [&](std::string_view key,
@@ -1608,6 +1673,13 @@ inline Value size_spec_value(const SizeSpec &spec) {
     return make_object({{"mode", Value("hug")}});
 }
 
+inline Value color_mix_value(const ColorMix &mix) {
+    return make_object(
+        {{"from", Value(theme_color_name(mix.from))},
+         {"to", Value(theme_color_name(mix.to))},
+         {"amount", Value(mix.amount)}});
+}
+
 inline Value style_value(const Style &style) {
     Object object;
     if (style.text_role) {
@@ -1640,6 +1712,15 @@ inline Value style_value(const Style &style) {
     if (style.radius) {
         object.emplace("radius", Value(*style.radius));
     }
+    if (style.text_mix) {
+        object.emplace("text_mix", color_mix_value(*style.text_mix));
+    }
+    if (style.fill_mix) {
+        object.emplace("fill_mix", color_mix_value(*style.fill_mix));
+    }
+    if (style.border_mix) {
+        object.emplace("border_mix", color_mix_value(*style.border_mix));
+    }
     return Value(std::move(object));
 }
 
@@ -1649,7 +1730,8 @@ inline bool style_has_fields(const Style &style) noexcept {
            style.fill.has_value() ||
            style.border.has_value() ||
            style.border_width.has_value() || style.opacity.has_value() ||
-           style.radius.has_value();
+           style.radius.has_value() || style.text_mix.has_value() ||
+           style.fill_mix.has_value() || style.border_mix.has_value();
 }
 
 inline Value state_style_value(const StateStyle &styles) {
@@ -2231,14 +2313,24 @@ inline Value scene_schema_value() {
                        {},
                        {"text_role", "text_color", "text_align", "text_scale",
                         "fill", "border",
-                        "border_width", "opacity", "radius"},
+                        "border_width", "opacity", "radius",
+                        "text_mix", "fill_mix", "border_mix"},
                        {{"text_role", "string"},
                         {"text_color", "string"},
                         {"text_align", "Align"}, {"fill", "string"},
                         {"text_scale", "number"},
                         {"border", "string"},
                         {"border_width", "number"},
-                        {"opacity", "number"}, {"radius", "number"}}));
+                        {"opacity", "number"}, {"radius", "number"},
+                        {"text_mix", "ColorMix"},
+                        {"fill_mix", "ColorMix"},
+                        {"border_mix", "ColorMix"}}));
+    schema.emplace(
+        "ColorMix",
+        object_schema(
+            {"from", "to", "amount"}, {},
+            {{"from", "string"}, {"to", "string"},
+             {"amount", "number"}}));
     schema.emplace(
         "StateStyle",
         object_schema({}, {"hover", "pressed", "focused", "selected",

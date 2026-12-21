@@ -74,6 +74,9 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `padding`：整体数值/长度，或 `left/top/right/bottom` 对象。
 - `Style`：`text_role`、`text_color`、`fill`、`border`、`border_width`、
   `text_align`、`text_scale`、`opacity`、`radius`；颜色/文本 role 使用公开枚举名。
+  另可带 `text_mix` / `fill_mix` / `border_mix`，每项是
+  `{from, to, amount}`；解析后的插值颜色进入 ResolvedStyle，写出时保留原
+  mix 定义。
 - `StateStyle`：`hover/pressed/focused/selected/disabled/loading/invalid`
   到 `Style` 的映射。
 - `Layout`：`width`、`height`、`padding`、`gap`、`columns`、`clip`、

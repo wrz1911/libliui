@@ -222,6 +222,16 @@ int main() {
                "parse/serialize text_scale")) {
         return 1;
     }
+    const auto mix_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"mix-root","kind":"text","role":"body","text":"M","style":{"text_mix":{"from":"text","to":"accent","amount":0.5}},"layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":40}}}})");
+    if (!check(mix_scene.has_value() &&
+                   mix_scene->root.style.text_mix.has_value() &&
+                   near(mix_scene->root.style.text_mix->amount, 0.5f) &&
+                   libliui::xun::json::scene_to_json(*mix_scene)
+                           .find("\"text_mix\"") != std::string::npos,
+               "parse/serialize color mix")) {
+        return 1;
+    }
     const auto shrink_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"shrink-root","kind":"text","role":"body","text":"A","layout":{"width":{"mode":"fixed","value":100},"height":{"mode":"fixed","value":1},"shrink_text":true,"min_text_scale":0.25}}})");
     if (!check(shrink_scene.has_value() &&

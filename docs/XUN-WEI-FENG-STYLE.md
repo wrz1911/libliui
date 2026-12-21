@@ -759,6 +759,10 @@ xun.catalog
   测量、行盒、绘制、hit、caret 和选区使用同一组 runs；`text_scale` 仍按基础
   span 的比例作用于各 run；B-718 起省略号显示与 `shrink_text` 也保留逐
   span 样式，不再回退基础样式；
+- B-719 起 `Style` 增加 `ColorMix` 颜色插值：`text_mix` / `fill_mix` /
+  `border_mix` 各自给出 `{from, to, amount}`，解析为线性 sRGB 插值后的
+  实际颜色；amount 必须是有限值且位于 `[0,1]`，否则
+  `color_mix_invalid` warning；mix 存在时优先于对应 token；
 - B-710 起 `Layout::aspect` 在只有一条轴有确定尺寸时推导另一条轴：width
   明确则 height=width/aspect，height 明确则 width=height*aspect；两轴都
   明确时不改动，非正/非有限 aspect 产生 `aspect_invalid` warning；

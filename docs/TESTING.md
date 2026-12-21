@@ -5922,3 +5922,18 @@ ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
 - `core.xun` 覆盖 rich 省略号显示 span 文本与 shrink 后 caption span 缩到
   0.25；`core.xun_json` 覆盖 `text_display_spans` 输出；JSON/Measurement
   schema 同步。
+
+
+## 305. Style ColorMix 颜色插值（B-719，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- Style 增加 `text_mix` / `fill_mix` / `border_mix`（`ColorMix{from,to,amount}`），
+  解析成线性 sRGB 插值颜色；amount 越界或非有限产生
+  `color_mix_invalid`（diagnostics 29）；
+- `core.xun` 覆盖 text/accent 0.5 混合后的红蓝分量与 amount=1.5 的诊断；
+  `core.xun_json` 覆盖 `text_mix` 解析/输出；feature 增 color_mix（56）；
+- yinpanqimen 导航文字去掉两层 text overlay，改用单节点 `text_mix`。

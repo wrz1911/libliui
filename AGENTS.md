@@ -661,6 +661,10 @@
   span 样式；`shrink_text` 逐 span 缩放并保留 role；移除
   `rich_runs_ellipsis_or_shrink_fallback` limitation（恢复 2 条）；
   `core.xun`/`core.xun_json` 覆盖，不改变 ABI/World/LAP。
+- 颜色插值（B-719）：Style 增加 `text_mix` / `fill_mix` / `border_mix`
+  （`ColorMix{from,to,amount}`），线性 sRGB 插值；amount 越界或非有限产生
+  `color_mix_invalid`（29）；JSON/schema/cache 同步；feature 增 color_mix
+  （56）；应用导航文字改用单节点 text_mix。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

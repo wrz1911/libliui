@@ -779,6 +779,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-716 | Theme 可写：新增 `libliui_ui_theme_with_color` 与 `Theme::with_color`，从内置主题复制并覆盖一个基础颜色 token；派生 token 拒绝，返回新句柄 | yinpanqimen 文档的 L-01 是“Theme 不可写，22 色之外只能自己维护两套 leaf 颜色”；先提供最小、不可变、可缓存的单 token 覆盖，不开放派生策略和任意主题文件格式，也不改内置 Light/Dark |
 | B-717 | rich runs：`TextSpan` 增加 `text_role`；`SolvedTextSpan` 保存解析后的 role/style；测量、行盒、绘制、hit、caret、selection 走多 run；省略号与 `shrink_text` 回退基础样式并记 catalog limitation | yinpanqimen 的逐字五行色和富文本需要 span 级 role，不只颜色；core 已有 text-runs APIs，巽为风只需把它们接进纯值布局与文本几何；保留颜色-only 兼容行为，不引入新的运行时或文本协议 |
 | B-718 | rich runs 边界：省略号生成 `text_display_spans`；shrink_text 逐 span 缩放样式并保留 role；移除 `rich_runs_ellipsis_or_shrink_fallback` limitation | B-717 的剩余边界是省略号和自动缩小会丢样式；把显示结果也保存为 span 根数据，并让 shrink 在 run 组上迭代，保持纯值文本布局；不新增 ABI/World/LAP |
+| B-719 | Style ColorMix：`text_mix` / `fill_mix` / `border_mix` 在 from/to 主题色间线性 sRGB 插值；amount ∈ [0,1]；越界产生 `color_mix_invalid`；mix 优先于对应 token | yinpanqimen 的导航文字靠两层文本 + opacity 近似颜色过渡，且 Style 表达不了颜色插值；增加显式颜色混合值，宿主仍按帧写入 amount，不引入自动动画引擎或全局状态 |
 
 ## 3. 继承自 Lyren
 

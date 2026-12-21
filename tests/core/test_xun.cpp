@@ -137,8 +137,8 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 28 &&
-                   listed.features.size() == 55 &&
+                   listed.diagnostics.size() == 29 &&
+                   listed.features.size() == 56 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -463,6 +463,43 @@ int main() {
                                 .style.size *
                             0.25f),
                "shrink_text scales every rich span")) {
+        return 1;
+    }
+    Scene mix_scene;
+    mix_scene.root.id = "mix-root";
+    mix_scene.root.kind = Kind::text;
+    mix_scene.root.role = Role::body;
+    mix_scene.root.text = "M";
+    mix_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(100.0f));
+    mix_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(40.0f));
+    mix_scene.root.style.text_mix = ColorMix{
+        .from = libliui::ui::ThemeColor::text,
+        .to = libliui::ui::ThemeColor::accent,
+        .amount = 0.5f,
+    };
+    const auto mix_plan =
+        engine->solve(*theme, mix_scene, Viewport{100.0f, 100.0f});
+    const auto mix_from = theme->color(libliui::ui::ThemeColor::text);
+    const auto mix_to = theme->color(libliui::ui::ThemeColor::accent);
+    if (!check(mix_plan.has_value() && mix_plan->diagnostics.empty() &&
+                   mix_plan->root.style.text.has_value() && mix_from &&
+                   mix_to &&
+                   near(mix_plan->root.style.text->color.r,
+                        (mix_from->r + mix_to->r) * 0.5f) &&
+                   near(mix_plan->root.style.text->color.b,
+                        (mix_from->b + mix_to->b) * 0.5f),
+               "color mix interpolates resolved text color")) {
+        return 1;
+    }
+    mix_scene.root.style.text_mix->amount = 1.5f;
+    const auto bad_mix_plan =
+        engine->solve(*theme, mix_scene, Viewport{100.0f, 100.0f});
+    if (!check(bad_mix_plan.has_value() &&
+                   has_code(*bad_mix_plan,
+                            DiagnosticCode::color_mix_invalid),
+               "invalid color mix amount is diagnosed")) {
         return 1;
     }
     Scene aspect_scene;
