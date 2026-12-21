@@ -5888,3 +5888,20 @@ ctest --test-dir build -R '^(ui\.theme_c|ui\.theme_cpp|ui\.abi_symbols|ui\.abi_h
   `INVALID_ARGUMENT`；C/C++ 测试覆盖成功、源不变、派生拒绝和非法颜色；
 - UI ABI symbol/头快照与 `LLM-API-INDEX` 重新生成；不改内置 Light/Dark
   的取值，也不增加主题文件格式。
+
+
+## 303. 巽为风 rich runs 按 span 指定 TextRole（B-717，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun(_draw|_json)?$' --output-on-failure
+```
+
+- `TextSpan` 增加可选 `text_role`；每个 span 解析成独立 `TextStyle`，
+  `SolvedNode::text_spans` 输出 role 和解析后的 style；测量/行盒/绘制/hit/
+  caret/selection 使用多 run；
+- `core.xun` 覆盖 caption/display 两种 span 的字号不同与 caret 几何；
+  `core.xun_json` 覆盖 `text_role` 解析、输出和 `style`；`core.xun_draw`
+  保持通过；catalog limitation 增
+  `rich_runs_ellipsis_or_shrink_fallback`（3 条）；
+- 省略号显示和 `shrink_text` 仍回退基础样式，作为明确限制记录。

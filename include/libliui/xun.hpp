@@ -246,6 +246,7 @@ struct RoleRecipe {
 struct TextSpan {
     std::string text;
     std::optional<ui::ThemeColor> text_color;
+    std::optional<ui::TextRole> text_role;
 };
 
 struct Node {
@@ -381,6 +382,8 @@ struct TextBlock {
 struct SolvedTextSpan {
     std::string text;
     core::Color color;
+    std::optional<ui::TextRole> text_role;
+    core::TextStyle style;
 };
 
 struct ResolvedStyle {
@@ -393,6 +396,7 @@ struct ResolvedStyle {
     float border_width = 0.0f;
     float opacity = 1.0f;
     float radius = 0.0f;
+    float text_scale = 1.0f;
 };
 
 enum class Severity : std::uint8_t {
@@ -996,9 +1000,10 @@ inline constexpr std::array<std::string_view, 55> feature_infos{{
     "text_shrink",
 }};
 
-inline constexpr std::array<std::string_view, 2> limitation_infos{{
+inline constexpr std::array<std::string_view, 3> limitation_infos{{
     "no_global_role_registry",
     "no_grid_fill_height_when_height_hug",
+    "rich_runs_ellipsis_or_shrink_fallback",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {
@@ -1251,6 +1256,10 @@ inline void cache_append_node(std::string &out, const Node &node) {
     for (const TextSpan &span : node.spans) {
         cache_append_text(out, span.text);
         cache_append_optional(out, span.text_color,
+                              [](auto &target, auto value) {
+                                  cache_append(target, value);
+                              });
+        cache_append_optional(out, span.text_role,
                               [](auto &target, auto value) {
                                   cache_append(target, value);
                               });
@@ -1675,6 +1684,7 @@ inline ResolvedStyle resolve_style(const Node &node,
                         "text scale must be positive and finite");
                 } else {
                     result.text->size *= scale;
+                    result.text_scale = scale;
                 }
             }
         } else {
@@ -1702,6 +1712,47 @@ inline ResolvedStyle resolve_style(const Node &node,
                            DiagnosticCode::color_resolve_failed, node,
                            "border color failed to resolve");
         }
+    }
+    return result;
+}
+
+inline std::vector<SolvedTextSpan> resolve_text_spans(
+    const Node &node, const ResolvedStyle &base, const ui::Theme &theme,
+    std::vector<Diagnostic> &diagnostics) {
+    std::vector<SolvedTextSpan> result;
+    result.reserve(node.spans.size());
+    for (const TextSpan &span : node.spans) {
+        const ui::ThemeColor color_token =
+            span.text_color.value_or(
+                base.text_color.value_or(ui::ThemeColor::text));
+        core::TextStyle style = base.text.value_or(core::TextStyle{});
+        if (span.text_role) {
+            const auto resolved =
+                ui::text_style(theme, *span.text_role, color_token);
+            if (resolved) {
+                style = *resolved;
+                style.size *= base.text_scale;
+            } else {
+                add_diagnostic(diagnostics, Severity::warning,
+                               DiagnosticCode::text_style_failed, node,
+                               "span text role/color failed to resolve");
+            }
+        } else if (span.text_color) {
+            const auto color = theme.color(color_token);
+            if (color) {
+                style.color = *color;
+            } else {
+                add_diagnostic(diagnostics, Severity::warning,
+                               DiagnosticCode::color_resolve_failed, node,
+                               "span text color failed to resolve");
+            }
+        }
+        result.push_back(SolvedTextSpan{
+            .text = span.text,
+            .color = style.color,
+            .text_role = span.text_role,
+            .style = style,
+        });
     }
     return result;
 }
@@ -1781,9 +1832,34 @@ inline libliui_text_style public_text_style(const core::TextStyle &style) noexce
 }
 
 struct TextQuery {
-    libliui_core_text_run run{};
+    struct Part {
+        std::uint32_t offset = 0;
+        std::uint32_t length = 0;
+        core::TextStyle style;
+    };
+
+    std::string text;
+    std::vector<Part> parts;
     float wrap_width = 1.0f;
 };
+
+inline std::vector<libliui_core_text_run>
+text_query_runs(const TextQuery &query) {
+    std::vector<libliui_core_text_run> runs;
+    runs.reserve(query.parts.size());
+    for (const TextQuery::Part &part : query.parts) {
+        if (part.length == 0) {
+            continue;
+        }
+        libliui_core_text_run run{};
+        run.struct_size = sizeof(run);
+        run.utf8 = query.text.data() + part.offset;
+        run.utf8_length = part.length;
+        run.style = public_text_style(part.style);
+        runs.push_back(run);
+    }
+    return runs;
+}
 
 inline std::optional<TextQuery> text_query(const SolvedNode &node) {
     if (!node.text || !node.style.text) {
@@ -1796,10 +1872,38 @@ inline std::optional<TextQuery> text_query(const SolvedNode &node) {
         return std::nullopt;
     }
     TextQuery query;
-    query.run.struct_size = sizeof(query.run);
-    query.run.utf8 = text.data();
-    query.run.utf8_length = static_cast<std::uint32_t>(text.size());
-    query.run.style = public_text_style(*node.style.text);
+    query.text = text;
+    if (node.text_display.empty() && !node.text_spans.empty()) {
+        std::uint64_t offset = 0;
+        bool valid = true;
+        for (const SolvedTextSpan &span : node.text_spans) {
+            if (span.text.size() >
+                std::numeric_limits<std::uint32_t>::max() - offset) {
+                valid = false;
+                break;
+            }
+            const std::uint32_t length =
+                static_cast<std::uint32_t>(span.text.size());
+            if (length != 0) {
+                query.parts.push_back(TextQuery::Part{
+                    .offset = static_cast<std::uint32_t>(offset),
+                    .length = length,
+                    .style = span.style,
+                });
+            }
+            offset += length;
+        }
+        if (!valid || offset != text.size()) {
+            query.parts.clear();
+        }
+    }
+    if (query.parts.empty()) {
+        query.parts.push_back(TextQuery::Part{
+            .offset = 0,
+            .length = static_cast<std::uint32_t>(text.size()),
+            .style = *node.style.text,
+        });
+    }
     query.wrap_width = node.text->wrap_width;
     if (!(query.wrap_width > 0.0f)) {
         query.wrap_width = node.content.width;
@@ -1867,6 +1971,89 @@ inline std::optional<TextBlock> measure_text_value(
         add_diagnostic(diagnostics, Severity::warning,
                        DiagnosticCode::text_measure_failed, node,
                        "headless text line geometry failed");
+        block.lines.clear();
+    }
+    return block;
+}
+
+struct TextRunSpec {
+    std::string_view text;
+    core::TextStyle style;
+};
+
+inline std::optional<TextBlock> measure_text_runs_value(
+    const Node &node, const std::vector<TextRunSpec> &specs, float max_width,
+    libliui_core_text_context *context,
+    std::vector<Diagnostic> &diagnostics) {
+    std::size_t total = 0;
+    for (const TextRunSpec &spec : specs) {
+        total += spec.text.size();
+    }
+    if (total == 0) {
+        return TextBlock{0.0f, 0.0f, 0u};
+    }
+    if (total > std::numeric_limits<std::uint32_t>::max()) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::text_measure_failed, node,
+                       "text exceeds the public byte limit");
+        return std::nullopt;
+    }
+    if (context == nullptr) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::text_measure_failed, node,
+                       "text context is unavailable");
+        return std::nullopt;
+    }
+    std::vector<libliui_core_text_run> runs;
+    runs.reserve(specs.size());
+    for (const TextRunSpec &spec : specs) {
+        if (spec.text.empty()) {
+            continue;
+        }
+        libliui_core_text_run run{};
+        run.struct_size = sizeof(run);
+        run.utf8 = spec.text.data();
+        run.utf8_length =
+            static_cast<std::uint32_t>(spec.text.size());
+        run.style = public_text_style(spec.style);
+        runs.push_back(run);
+    }
+    libliui_core_text_layout layout{};
+    layout.struct_size = sizeof(layout);
+    const float width = std::max(0.0f, max_width);
+    const libliui_result result = libliui_core_text_context_measure(
+        context, runs.data(), static_cast<std::uint32_t>(runs.size()),
+        width, &layout);
+    if (result != LIBLIUI_RESULT_OK) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::text_measure_failed, node,
+                       "headless rich text measurement failed");
+        return std::nullopt;
+    }
+    TextBlock block{layout.width, layout.height, layout.line_count, width,
+                    {}};
+    const libliui_result line_result =
+        libliui_core_text_context_text_runs_lines(
+            context, runs.data(), static_cast<std::uint32_t>(runs.size()),
+            width,
+            [](void *userdata, const libliui_core_text_line *line) {
+                auto *lines = static_cast<std::vector<TextLineBox> *>(
+                    userdata);
+                lines->push_back(TextLineBox{
+                    line->rect.x,
+                    line->rect.y,
+                    line->rect.width,
+                    line->rect.height,
+                    line->baseline,
+                    line->begin_byte,
+                    line->end_byte,
+                });
+            },
+            &block.lines);
+    if (line_result != LIBLIUI_RESULT_OK) {
+        add_diagnostic(diagnostics, Severity::warning,
+                       DiagnosticCode::text_measure_failed, node,
+                       "headless rich text line geometry failed");
         block.lines.clear();
     }
     return block;
@@ -2016,8 +2203,20 @@ inline Measure measure_text_node(
     core::TextStyle style =
         measured.style.text ? *measured.style.text : fallback;
     const std::string text = node_text(node);
+    const bool rich = !node.spans.empty();
+    std::vector<TextRunSpec> rich_runs;
+    if (rich) {
+        measured.text_spans = resolve_text_spans(
+            node, measured.style, theme, diagnostics);
+        rich_runs.reserve(measured.text_spans.size());
+        for (const SolvedTextSpan &span : measured.text_spans) {
+            if (!span.text.empty()) {
+                rich_runs.push_back(TextRunSpec{span.text, span.style});
+            }
+        }
+    }
     if (node.layout.shrink_text && height.exact &&
-        measured.style.text) {
+        measured.style.text && !rich) {
         float min_scale = node.layout.min_text_scale.value_or(0.5f);
         if (!std::isfinite(min_scale) || min_scale <= 0.0f ||
             min_scale > 1.0f) {
@@ -2057,29 +2256,13 @@ inline Measure measure_text_node(
                 node, text, style, max_text_width, text_context,
                 diagnostics);
         }
+    } else if (rich) {
+        measured.text = measure_text_runs_value(
+            node, rich_runs, max_text_width, text_context, diagnostics);
     } else {
         measured.text = measure_text_value(
             node, text, style, max_text_width, text_context,
             diagnostics);
-    }
-    if (!node.spans.empty()) {
-        measured.text_spans.reserve(node.spans.size());
-        for (const TextSpan &span : node.spans) {
-            core::Color color = style.color;
-            if (span.text_color) {
-                const auto resolved = theme.color(*span.text_color);
-                if (resolved) {
-                    color = *resolved;
-                } else {
-                    add_diagnostic(diagnostics, Severity::warning,
-                                   DiagnosticCode::color_resolve_failed,
-                                   node,
-                                   "span text color failed to resolve");
-                }
-            }
-            measured.text_spans.push_back(
-                SolvedTextSpan{span.text, color});
-        }
     }
     apply_text_limit(node, text, style, max_text_width, text_context,
                      measured);
@@ -3022,7 +3205,9 @@ inline libliui_result draw_solved_node(libliui_core_canvas *canvas,
                         std::numeric_limits<std::uint32_t>::max()) {
                         return LIBLIUI_RESULT_INVALID_ARGUMENT;
                     }
-                    core::TextStyle text_style = *node.style.text;
+                    core::TextStyle text_style =
+                        span.style.size > 0.0f ? span.style
+                                               : *node.style.text;
                     text_style.color = span.color;
                     text_style.color.a = std::clamp(
                         text_style.color.a * node.style.opacity, 0.0f,
@@ -3202,6 +3387,7 @@ inline bool same_resolved_style(const ResolvedStyle &left,
     return left.text_role == right.text_role &&
            left.text_color == right.text_color &&
            left.text_align == right.text_align &&
+           same_float(left.text_scale, right.text_scale) &&
            ((!left.text && !right.text) ||
             (left.text && right.text &&
              same_text_style(*left.text, *right.text))) &&
@@ -3252,6 +3438,8 @@ inline bool same_text_spans(const std::vector<SolvedTextSpan> &left,
     }
     for (std::size_t index = 0; index < left.size(); ++index) {
         if (left[index].text != right[index].text ||
+            left[index].text_role != right[index].text_role ||
+            !same_text_style(left[index].style, right[index].style) ||
             !same_color(left[index].color, right[index].color)) {
             return false;
         }
@@ -3668,11 +3856,16 @@ public:
         if (!query) {
             return result;
         }
+        const auto runs = detail::text_query_runs(*query);
+        if (runs.empty()) {
+            return result;
+        }
         bool hit = false;
         std::uint32_t byte_offset = 0;
         const libliui_result status =
             libliui_core_text_context_text_runs_position(
-                text_.get(), &query->run, 1, query->wrap_width,
+                text_.get(), runs.data(),
+                static_cast<std::uint32_t>(runs.size()), query->wrap_width,
                 x - node->content.x, y - node->content.y, &hit,
                 &byte_offset);
         if (status == LIBLIUI_RESULT_OK && hit) {
@@ -3693,11 +3886,16 @@ public:
         if (!query) {
             return std::nullopt;
         }
+        const auto runs = detail::text_query_runs(*query);
+        if (runs.empty()) {
+            return std::nullopt;
+        }
         libliui_core_text_caret_info info{};
         info.struct_size = sizeof(info);
         const libliui_result status =
             libliui_core_text_context_text_runs_caret(
-                text_.get(), &query->run, 1, query->wrap_width,
+                text_.get(), runs.data(),
+                static_cast<std::uint32_t>(runs.size()), query->wrap_width,
                 byte_offset,
                 affinity_next ? LIBLIUI_CORE_TEXT_AFFINITY_NEXT
                               : LIBLIUI_CORE_TEXT_AFFINITY_PREVIOUS,
@@ -3723,13 +3921,18 @@ public:
         }
         const auto query = detail::text_query(*node);
         if (!query || start_byte > end_byte ||
-            end_byte > query->run.utf8_length) {
+            end_byte > query->text.size()) {
+            return std::nullopt;
+        }
+        const auto runs = detail::text_query_runs(*query);
+        if (runs.empty()) {
             return std::nullopt;
         }
         std::vector<Box> rects;
         const libliui_result status =
             libliui_core_text_context_text_runs_selection(
-                text_.get(), &query->run, 1, query->wrap_width,
+                text_.get(), runs.data(),
+                static_cast<std::uint32_t>(runs.size()), query->wrap_width,
                 start_byte, end_byte,
                 [](void *userdata, libliui_rect rect) {
                     auto *boxes =

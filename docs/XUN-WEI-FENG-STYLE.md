@@ -755,6 +755,10 @@ xun.catalog
 - B-709 起 `Node::spans` 支持同一文本节点内按 span 着色：span 只覆盖
   `text_color`，不改变字体/字号/排版的文本几何，测量、hit、caret 和选区
   仍使用整段文本；省略号显示模式目前回退为整段基础色，不保留 span 颜色；
+- B-717 起 `TextSpan` 可带 `text_role`：每个 span 解析成独立的 `TextStyle`，
+  测量、行盒、绘制、hit、caret 和选区使用同一组 runs；`text_scale` 仍按基础
+  span 的比例作用于各 run。省略号模式与 `shrink_text` 仍回退为基础样式，
+  对应 catalog limitation `rich_runs_ellipsis_or_shrink_fallback`；
 - B-710 起 `Layout::aspect` 在只有一条轴有确定尺寸时推导另一条轴：width
   明确则 height=width/aspect，height 明确则 width=height*aspect；两轴都
   明确时不改动，非正/非有限 aspect 产生 `aspect_invalid` warning；

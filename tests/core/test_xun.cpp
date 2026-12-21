@@ -146,7 +146,7 @@ int main() {
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 2 &&
+                   listed.limitations.size() == 3 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -341,6 +341,46 @@ int main() {
                    span_plan->root.children[0].text_spans[0].text == "A" &&
                    span_plan->root.children[0].text_spans[1].text == "B",
                "rich text spans keep colors and content")) {
+        return 1;
+    }
+    Scene rich_role_scene;
+    rich_role_scene.root.id = "rich-role-root";
+    rich_role_scene.root.kind = Kind::column;
+    rich_role_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(300.0f));
+    rich_role_scene.root.layout.height = SizeSpec::hug();
+    Node rich_role_text;
+    rich_role_text.id = "rich-role-text";
+    rich_role_text.kind = Kind::text;
+    rich_role_text.role = Role::body;
+    rich_role_text.layout.width = SizeSpec::fixed(Length::px(300.0f));
+    rich_role_text.layout.height = SizeSpec::fixed(Length::px(80.0f));
+    rich_role_text.spans = {
+        TextSpan{.text = "A",
+                 .text_role = libliui::ui::TextRole::caption},
+        TextSpan{.text = "B",
+                 .text_role = libliui::ui::TextRole::display},
+    };
+    rich_role_scene.root.children = {rich_role_text};
+    const auto rich_role_plan =
+        engine->solve(*theme, rich_role_scene, Viewport{300.0f, 100.0f});
+    if (!check(rich_role_plan.has_value() &&
+                   rich_role_plan->diagnostics.empty() &&
+                   rich_role_plan->root.children.size() == 1 &&
+                   rich_role_plan->root.children[0].text_spans.size() == 2 &&
+                   rich_role_plan->root.children[0].text_spans[0].text_role ==
+                       libliui::ui::TextRole::caption &&
+                   rich_role_plan->root.children[0].text_spans[1].text_role ==
+                       libliui::ui::TextRole::display &&
+                   rich_role_plan->root.children[0].text_spans[1].style.size >
+                       rich_role_plan->root.children[0].text_spans[0].style.size,
+               "rich runs resolve per-span TextRole sizes")) {
+        return 1;
+    }
+    if (!check(rich_role_plan.has_value() &&
+                   engine->text_caret(*rich_role_plan, "rich-role-text", 1)
+                       .has_value(),
+               "rich runs feed text caret geometry")) {
         return 1;
     }
     Scene aspect_scene;

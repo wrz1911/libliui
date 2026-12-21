@@ -58,6 +58,7 @@
   B-714 给参考 render provider 增加 frame_generation 与宿主契约说明；
   B-715 公开 Bezier/Spring/ease 动画原语（header-only）；
   B-716 支持从内置主题派生并覆盖单个基础颜色 token；
+  B-717 支持按 span 指定 TextRole 的 rich runs；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

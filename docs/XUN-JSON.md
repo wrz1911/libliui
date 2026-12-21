@@ -66,7 +66,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
   `role` 字符串引用自定义 role，未命中时求解产生 `unknown_role`。
 - `Node`：`id`、`kind`、`role`、`state`、`leaf`、`image`、`hit_transparent`、
   `layout_exempt`、`text`、`spans`、`layout`、`style`、`state_style`、
-  `children`。`spans` 是 `{text, text_color?}` 数组；当前只支持颜色分段。
+  `children`。`spans` 是 `{text, text_color?, text_role?}` 数组；span 可独立
+  指定颜色和 TextRole，按 run 参与测量、绘制、hit、caret 与选区。
 - `SizeSpec`：`{"mode":"hug"}`、`{"mode":"fixed","value":16}` /
   `{"mode":"fixed","token":"lg"}`、`{"mode":"fill","weight":1}`。
 - `Length`：数字（逻辑像素）或 `{"token":"lg"}` / `{"px":16}`。
@@ -96,8 +97,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围、
   可选 image 资源名、可选 hit_transparent）和 diagnostics；
-- SolvedNode 另可输出 `text_spans`（每个 span 的文本与解析后的颜色），
-  `result_schemas.SolvedTextSpan` 同步。
+- SolvedNode 另可输出 `text_spans`（每个 span 的文本、颜色、role 与解析后的
+  `style`），`result_schemas.SolvedTextSpan` 同步。
 - `layout_exempt` 节点仍在 SolvedNode 树中原 child 顺序出现，但按父内容盒
   定位；`SolvedNode` 输出该标记，schema 同步。
 - `resolved style` 输出 `text_align`（默认 start）；`xun.validate`/`plan_to_json`

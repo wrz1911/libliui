@@ -1408,7 +1408,8 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
                            error)) {
                 return false;
             }
-            if (!reject_unknown(*span_object, {"text", "text_color"},
+            if (!reject_unknown(*span_object, {"text", "text_color",
+                                               "text_role"},
                                 item_path, error)) {
                 return false;
             }
@@ -1434,6 +1435,19 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
                                 "unknown text color");
                 }
                 span.text_color = color_value;
+            }
+            if (const Value *role = member(*span_object, "text_role")) {
+                std::string role_name;
+                if (!as_string(*role, field_path(item_path, "text_role"),
+                               role_name, error)) {
+                    return false;
+                }
+                ui::TextRole role_value{};
+                if (!text_role_from_name(role_name, role_value)) {
+                    return fail(error, field_path(item_path, "text_role"),
+                                "unknown text role");
+                }
+                span.text_role = role_value;
             }
             out.spans.push_back(std::move(span));
         }
@@ -1733,6 +1747,10 @@ inline Value node_value(const Node &node) {
                     "text_color",
                     Value(theme_color_name(*span.text_color)));
             }
+            if (span.text_role) {
+                span_object.emplace("text_role",
+                                    Value(text_role_name(*span.text_role)));
+            }
             spans.push_back(Value(std::move(span_object)));
         }
         object.emplace("spans", Value(std::move(spans)));
@@ -1918,6 +1936,11 @@ inline Value solved_node_value(const SolvedNode &node) {
             Object span_object;
             span_object.emplace("text", Value(span.text));
             span_object.emplace("color", rgba_value(span.color));
+            if (span.text_role) {
+                span_object.emplace("text_role",
+                                    Value(text_role_name(*span.text_role)));
+            }
+            span_object.emplace("style", text_style_value(span.style));
             spans.push_back(Value(std::move(span_object)));
         }
         object.emplace("text_spans", Value(std::move(spans)));
@@ -2223,8 +2246,9 @@ inline Value scene_schema_value() {
                          Value("Length, number, or {left,top,right,bottom}")}}));
     schema.emplace(
         "TextSpan",
-        object_schema({"text"}, {"text_color"},
-                      {{"text", "string"}, {"text_color", "string"}}));
+        object_schema({"text"}, {"text_color", "text_role"},
+                      {{"text", "string"}, {"text_color", "string"},
+                       {"text_role", "string"}}));
     return Value(std::move(schema));
 }
 
@@ -2329,8 +2353,9 @@ inline Value result_schemas_value() {
              {"offset_y", "number"}, {"blur", "number"}}));
     schema.emplace(
         "SolvedTextSpan",
-        object_schema({"text", "color"}, {},
-                      {{"text", "string"}, {"color", "Rgba"}}));
+        object_schema({"text", "color"}, {"text_role", "style"},
+                      {{"text", "string"}, {"color", "Rgba"},
+                       {"text_role", "string"}, {"style", "TextStyle"}}));
     schema.emplace("Rgba",
                    make_object(
                        {{"description",

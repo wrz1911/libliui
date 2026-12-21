@@ -652,6 +652,11 @@
   `Theme::with_color`；复制内置主题并覆盖一个基础颜色 token，源主题不变；
   派生 token 返回 UNSUPPORTED，颜色分量必须是 [0,1] 有限数；UI ABI
   符号/头快照与 LLM API 索引同步；`ui.theme_c`/`ui.theme_cpp` 覆盖。
+- rich runs（B-717）：`TextSpan` 增加 `text_role`；`SolvedTextSpan` 保存
+  解析后的 role/style；测量/行盒/绘制/hit/caret/selection 使用多 run；
+  `text_scale` 按基础比例缩放各 run；省略号与 `shrink_text` 回退基础样式
+  （新增 limitation `rich_runs_ellipsis_or_shrink_fallback`）。JSON/schema/
+  cache/diff 同步；feature `rich_runs` 保持名称；不改变 ABI/World/LAP。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

@@ -777,6 +777,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-714 | LAP 可见性：参考 AgencyFrameSnapshot 记录 frame_generation（每次 set_frame 递增）并随 render.snapshot 返回；AGENCY-PROTOCOL 明确动作后同步、time.control 与缓存帧宿主契约 | yinpanqimen 反馈动作后的新帧不可判断且 time.control 不驱动独立墙钟动画；这些是宿主集成责任，框架能做的是给稳定可比较的捕获代次并把契约写清楚；不新增协议方法或 ABI |
 | B-715 | 公开动画原语：新增 header-only `libliui/ui/motion.hpp`（Bezier / Spring / ease），内部 UI 与 yinpanqimen 共用；删除内部 motion.cpp | yinpanqimen 已有与 libliui 同源的动画数学，但公开入口只有内部头；把曲线和弹簧变成公开纯值原语，避免应用复制实现；Scene 节点仍由应用写值并逐帧重建，不引入状态化动画引擎 |
 | B-716 | Theme 可写：新增 `libliui_ui_theme_with_color` 与 `Theme::with_color`，从内置主题复制并覆盖一个基础颜色 token；派生 token 拒绝，返回新句柄 | yinpanqimen 文档的 L-01 是“Theme 不可写，22 色之外只能自己维护两套 leaf 颜色”；先提供最小、不可变、可缓存的单 token 覆盖，不开放派生策略和任意主题文件格式，也不改内置 Light/Dark |
+| B-717 | rich runs：`TextSpan` 增加 `text_role`；`SolvedTextSpan` 保存解析后的 role/style；测量、行盒、绘制、hit、caret、selection 走多 run；省略号与 `shrink_text` 回退基础样式并记 catalog limitation | yinpanqimen 的逐字五行色和富文本需要 span 级 role，不只颜色；core 已有 text-runs APIs，巽为风只需把它们接进纯值布局与文本几何；保留颜色-only 兼容行为，不引入新的运行时或文本协议 |
 
 ## 3. 继承自 Lyren
 
