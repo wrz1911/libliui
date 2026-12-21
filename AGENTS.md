@@ -683,6 +683,8 @@
   `Style::opacity_channel`、`ColorMix::amount_channel` 在 solve 时按名读取，缺失
   报 `animation_channel_missing`（34）并回退；feature 增 scene_animation_channel
   （60）；JSON/schema/cache/merge 同步；宿主仍推进值/重建 Scene，不是自动时钟。
+- UI chip 自动测量（B-732）：`Kind::ui` 的 `ui="chip"` 在未定轴时用文本上下文
+  画布调用 `ui::measure_chip`；JSON/schema 无需改；应用存盘按钮改为 UI chip。
 - 动画自动推进（B-731）：`AnimatedValue` 增加 `response`/`bounce` 字段与
   `advance(dt)`；`Scene::advance(dt)` 遍历全部通道；feature 增
   scene_animation_advance（61）；仍由宿主调用，不是求解器时钟。

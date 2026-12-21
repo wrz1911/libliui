@@ -25,6 +25,7 @@
 #include "libliui/core/text.hpp"
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/canvas.hpp"
+#include "libliui/ui/chip.hpp"
 #include "libliui/ui/error.hpp"
 #include "libliui/ui/motion.hpp"
 #include "libliui/ui/theme.hpp"
@@ -2795,6 +2796,25 @@ inline ui::ButtonState ui_button_state(State state) noexcept {
     return ui::ButtonState::none;
 }
 
+inline ui::ChipState ui_chip_state(State state) noexcept {
+    switch (state) {
+        case State::hover:
+            return ui::ChipState::hovered;
+        case State::pressed:
+            return ui::ChipState::pressed;
+        case State::focused:
+            return ui::ChipState::focused;
+        case State::disabled:
+            return ui::ChipState::disabled;
+        case State::none:
+        case State::selected:
+        case State::loading:
+        case State::invalid:
+            return ui::ChipState::none;
+    }
+    return ui::ChipState::none;
+}
+
 inline Measure measure_ui_node(
     const Node &node, const Env &env, const ui::Theme &theme,
     const Tokens &tokens, libliui_core_text_context *text_context,
@@ -2817,25 +2837,50 @@ inline Measure measure_ui_node(
         resolve_axis(node.layout.height, tokens, env.max_height,
                      env.fill_height, env.forced_height);
     apply_aspect(node, width, height, diagnostics);
-    if (node.ui == "button" && text_context != nullptr &&
+    if ((node.ui == "button" || node.ui == "chip") &&
+        text_context != nullptr &&
         (!width.exact || !height.exact)) {
         if (libliui_core_canvas *raw =
                 libliui_core_text_context_canvas(text_context)) {
             core::Canvas base = core::Canvas::from_native(raw);
             const ui::Canvas view{base, theme};
             const std::string label = node_text(node);
-            ui::ButtonDesc desc{
-                .label = label,
-                .kind = ui::ButtonKind::secondary,
-                .state = ui_button_state(node.state),
-                .height = height.exact ? height.size : 0.0f,
-            };
-            if (const auto size = ui::measure_button(view, desc)) {
+            const float measured_height =
+                height.exact ? height.size : 0.0f;
+            float measured_width = 0.0f;
+            float measured_result_height = 0.0f;
+            bool measured = false;
+            if (node.ui == "button") {
+                ui::ButtonDesc desc{
+                    .label = label,
+                    .kind = ui::ButtonKind::secondary,
+                    .state = ui_button_state(node.state),
+                    .height = measured_height,
+                };
+                if (const auto size = ui::measure_button(view, desc)) {
+                    measured_width = size->width;
+                    measured_result_height = size->height;
+                    measured = true;
+                }
+            } else {
+                ui::ChipDesc desc{
+                    .label = label,
+                    .state = ui_chip_state(node.state),
+                    .selected = node.state == State::selected,
+                    .height = measured_height,
+                };
+                if (const auto size = ui::measure_chip(view, desc)) {
+                    measured_width = size->width;
+                    measured_result_height = size->height;
+                    measured = true;
+                }
+            }
+            if (measured) {
                 if (!width.exact) {
-                    width = AxisResult{size->width, true};
+                    width = AxisResult{measured_width, true};
                 }
                 if (!height.exact) {
-                    height = AxisResult{size->height, true};
+                    height = AxisResult{measured_result_height, true};
                 }
             }
         }

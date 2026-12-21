@@ -1100,6 +1100,23 @@ int main() {
                "ui button measures hug width from ui::measure_button")) {
         return 1;
     }
+    Node hug_chip = ui_node;
+    hug_chip.id = "ui-hug-chip";
+    hug_chip.ui = "chip";
+    hug_chip.text = "标签";
+    hug_chip.layout.width = SizeSpec::hug();
+    hug_chip.layout.height = SizeSpec::fixed(Length::px(28.0f));
+    ui_scene.root.children = {hug_chip};
+    const auto hug_chip_plan =
+        engine->solve(*theme, ui_scene, Viewport{200.0f, 200.0f});
+    if (!check(hug_chip_plan.has_value() &&
+                   hug_chip_plan->diagnostics.empty() &&
+                   hug_chip_plan->root.children.size() == 1 &&
+                   hug_chip_plan->root.children[0].box.width > 0.0f &&
+                   near(hug_chip_plan->root.children[0].box.height, 28.0f),
+               "ui chip measures hug width from ui::measure_chip")) {
+        return 1;
+    }
     Node unnamed_ui = ui_node;
     unnamed_ui.id = "ui-unnamed";
     unnamed_ui.ui.clear();

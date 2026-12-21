@@ -6119,3 +6119,15 @@ ctest --test-dir build -R '^core\\.xun$' --output-on-failure
 - `Scene::advance(dt)` 遍历 `Scene::animations` 全部通道；
 - `core.xun` 覆盖 `Scene::advance` 推进与收敛；feature 增
   scene_animation_advance（61）；宿主仍决定调用时机，不引入自动时钟。
+
+
+## 318. UI chip 自动测量（B-732，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun$' --output-on-failure
+```
+
+- `Kind::ui` 的 `ui="chip"` 用 `ui::measure_chip` 测量未定宽/高轴；
+- `core.xun` 覆盖 Hug 宽 + Fixed 高 chip；
+- 应用存盘按钮改 UI chip，selftest/lap smoke/截图通过。
