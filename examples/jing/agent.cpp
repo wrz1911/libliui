@@ -45,6 +45,9 @@ namespace {
 
 constexpr std::size_t max_tool_output_chars = 24000;
 constexpr std::uint64_t context_compaction_percent = 80;
+// Compaction folds the history down to this share of the window so the next
+// compaction is not triggered immediately (60% after an 80% trigger).
+constexpr std::uint64_t context_compaction_target_percent = 60;
 constexpr std::size_t context_bytes_per_token = 3;
 constexpr std::size_t fallback_context_byte_budget = 3000000;
 
@@ -1938,6 +1941,71 @@ std::string safe_dump(const nlohmann::json &value) {
                       nlohmann::json::error_handler_t::replace);
 }
 
+// Serialized size of one tool schema entry. The built-in entries come from
+// the static tools_description() array, so their dump size is computed once;
+// other entries (dynamic tools) are dumped directly.
+std::size_t tool_schema_dump_size(const nlohmann::json &tool) {
+    static const std::unordered_map<const nlohmann::json *, std::size_t>
+        builtin_sizes = [] {
+            std::unordered_map<const nlohmann::json *, std::size_t> sizes;
+            for (const auto &entry : tools_description()) {
+                sizes.emplace(&entry, safe_dump(entry).size());
+            }
+            return sizes;
+        }();
+    const auto found = builtin_sizes.find(&tool);
+    if (found != builtin_sizes.end()) {
+        return found->second;
+    }
+    return safe_dump(tool).size();
+}
+
+// Compaction-time slimming for older tool results kept inside the recent
+// window: a long result (usually an artifact preview JSON) becomes a
+// one-line pointer; the full text stays reachable through artifact_id /
+// session_read. Short results are left unchanged.
+std::string slimmed_tool_result(std::string_view content) {
+    constexpr std::size_t slim_threshold = 400;
+    if (content.size() <= slim_threshold) {
+        return {};
+    }
+    std::string tool;
+    std::string artifact_id;
+    std::size_t full_chars = content.size();
+    try {
+        const nlohmann::json parsed = nlohmann::json::parse(content);
+        if (parsed.is_object()) {
+            if (parsed.contains("artifact_id") &&
+                parsed["artifact_id"].is_string()) {
+                artifact_id = parsed["artifact_id"].get<std::string>();
+            }
+            if (parsed.contains("tool") && parsed["tool"].is_string()) {
+                tool = parsed["tool"].get<std::string>();
+            }
+            if (parsed.contains("full_chars") &&
+                parsed["full_chars"].is_number_integer()) {
+                const auto value =
+                    parsed["full_chars"].get<std::int64_t>();
+                if (value > 0) {
+                    full_chars = static_cast<std::size_t>(value);
+                }
+            }
+        }
+    } catch (...) {
+    }
+    std::string note = "（较早的工具结果已省略，原 " +
+                       std::to_string(full_chars) + " 字节";
+    if (!tool.empty()) {
+        note += "，工具 " + tool;
+    }
+    if (!artifact_id.empty()) {
+        note += "，artifact_id=" + artifact_id +
+                "，需要时用 artifact_read 读取";
+    }
+    note += "）";
+    return note;
+}
+
 const char *file_kind_name(std::uint32_t kind_value) {
     if (kind_value == LIBLIUI_UNIX_FILE_REGULAR) {
         return "regular";
@@ -2911,6 +2979,8 @@ Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
       file_provider_(settings_.file_provider
                          ? settings_.file_provider
                          : std::make_shared<LocalFileProvider>()) {
+    context_bytes_per_token_ =
+        static_cast<double>(context_bytes_per_token);
     if (!settings_.tools_dir.empty()) {
         auto store = ToolStore::open(settings_.tools_dir);
         if (store) {
@@ -2977,8 +3047,30 @@ bool Agent::set_history(const nlohmann::json &history) {
     nlohmann::json sanitized = history;
     sanitize_json_strings(sanitized);
     history_ = std::move(sanitized);
+    refresh_history_bytes();
+    context_prefix_start_ = 0;
     last_prompt_tokens_ = 0;
     return true;
+}
+
+void Agent::refresh_history_bytes() {
+    history_bytes_.clear();
+    history_bytes_.reserve(history_.size());
+    for (const auto &message : history_) {
+        history_bytes_.push_back(safe_dump(message).size() + 8);
+    }
+}
+
+void Agent::append_history_message(nlohmann::json message) {
+    history_bytes_.push_back(safe_dump(message).size() + 8);
+    history_.push_back(std::move(message));
+}
+
+std::size_t Agent::history_message_bytes(std::size_t index) const {
+    if (index < history_bytes_.size()) {
+        return history_bytes_[index];
+    }
+    return safe_dump(history_[index]).size() + 8;
 }
 
 void Agent::stop_all_shells() {
@@ -5013,47 +5105,90 @@ nlohmann::json Agent::dynamic_tools() {
 }
 
 nlohmann::json Agent::context_history(bool &truncated,
-                                      std::size_t budget) const {
+                                      std::size_t budget,
+                                      std::size_t *out_bytes) {
     truncated = false;
     nlohmann::json result = nlohmann::json::array();
+    const auto bytes_from = [&](std::size_t first) {
+        std::size_t total = 0;
+        for (std::size_t index = first; index < history_.size(); ++index) {
+            total += history_message_bytes(index);
+        }
+        return total;
+    };
     if (budget == 0 || history_.empty()) {
         for (const auto &message : history_) {
             result.push_back(message);
         }
+        if (out_bytes != nullptr) {
+            *out_bytes = bytes_from(0);
+        }
         return result;
     }
-    std::size_t start = history_.size();
-    std::size_t used = 0;
-    for (std::size_t index = history_.size(); index > 0; --index) {
-        const auto &message = history_[index - 1];
-        const std::size_t estimate = safe_dump(message).size() + 8;
-        if (start < history_.size() &&
-            used + estimate > budget) {
-            break;
-        }
-        used += estimate;
-        start = index - 1;
-    }
-    while (start < history_.size() &&
-           history_[start].value("role", "") == "tool") {
-        bool found = false;
-        std::size_t index = start;
-        while (index > 0) {
-            --index;
-            if (history_[index].value("role", "") == "assistant" &&
-                history_[index].contains("tool_calls")) {
-                start = index;
-                found = true;
+    const std::size_t count = history_.size();
+    std::size_t start =
+        context_prefix_start_ < count ? context_prefix_start_ : 0;
+    std::size_t start_bytes = bytes_from(start);
+    if (start_bytes > budget) {
+        // Recompute the prefix start: walk back from the newest message
+        // while the suffix fits the budget, then drop down to a low
+        // watermark in one go. The chosen start is remembered in
+        // context_prefix_start_ so the following steps keep the same
+        // request prefix (the model prefix cache stays valid) until the
+        // suffix again exceeds the budget.
+        start = count;
+        std::size_t used = 0;
+        for (std::size_t index = count; index > 0; --index) {
+            const std::size_t estimate = history_message_bytes(index - 1);
+            if (start < count && used + estimate > budget) {
                 break;
             }
+            used += estimate;
+            start = index - 1;
         }
-        if (!found) {
-            start = 0;
+        if (start > 0) {
+            const std::size_t low_watermark = budget - budget / 4;
+            while (start + 1 < count && used > low_watermark) {
+                used -= history_message_bytes(start);
+                ++start;
+            }
+            // A suffix must not start with an orphaned tool result: skip
+            // leading tool messages (their assistant tool_calls is outside
+            // the window).
+            while (start + 1 < count &&
+                   history_[start].value("role", "") == "tool") {
+                used -= history_message_bytes(start);
+                ++start;
+            }
+            if (history_[start].value("role", "") == "tool") {
+                // Only tool results fit the tail: keep the assistant
+                // tool_calls that produced them so the request stays valid.
+                bool found = false;
+                std::size_t index = start;
+                while (index > 0) {
+                    --index;
+                    if (history_[index].value("role", "") ==
+                            "assistant" &&
+                        history_[index].contains("tool_calls")) {
+                        start = index;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    start = 0;
+                }
+            }
         }
+        context_prefix_start_ = start;
+        start_bytes = bytes_from(start);
     }
     truncated = start > 0;
-    for (std::size_t index = start; index < history_.size(); ++index) {
+    for (std::size_t index = start; index < count; ++index) {
         result.push_back(history_[index]);
+    }
+    if (out_bytes != nullptr) {
+        *out_bytes = start_bytes;
     }
     return result;
 }
@@ -5065,17 +5200,25 @@ bool Agent::compact_context(std::size_t budget,
         history_.size() < 2) {
         return false;
     }
-    const std::size_t keep_chars = std::min(
-        settings_.compaction_keep_recent_bytes,
-        budget / 2);
+    // Compaction triggers at context_compaction_percent of the window and
+    // folds the history down to context_compaction_target_percent, so the
+    // next compaction is not triggered immediately. A positive
+    // compaction_keep_recent_bytes caps the kept bytes.
+    std::size_t keep_chars = static_cast<std::size_t>(
+        static_cast<double>(budget) *
+        static_cast<double>(context_compaction_target_percent) /
+        static_cast<double>(context_compaction_percent));
+    if (settings_.compaction_keep_recent_bytes > 0) {
+        keep_chars =
+            std::min(settings_.compaction_keep_recent_bytes, keep_chars);
+    }
     if (keep_chars == 0) {
         return false;
     }
     std::size_t start = history_.size();
     std::size_t used = 0;
     for (std::size_t index = history_.size(); index > 0; --index) {
-        const auto &message = history_[index - 1];
-        const std::size_t estimate = safe_dump(message).size() + 8;
+        const std::size_t estimate = history_message_bytes(index - 1);
         if (start < history_.size() &&
             used + estimate > keep_chars) {
             break;
@@ -5131,36 +5274,42 @@ bool Agent::compact_context(std::size_t budget,
     if (earlier.empty()) {
         return false;
     }
-    nlohmann::json request = {
-        {"model", model.empty() ? settings_.model : model},
-        {"messages",
-         nlohmann::json::array(
-             {{{"role", "system"},
-               {"content",
-                "你正在压缩一段正在进行的 Agent 对话。请用对话使用的语言，"
-                "写一份给后续模型阅读的紧凑摘要。保留：用户目标与约束、"
-                "已确认的决定、重要事实、文件和路径、执行的命令与关键结果、"
-                "未完成的步骤和错误。不要编造，不要输出寒暄。"}},
-              {{"role", "user"},
-               {"content",
-                "以下是较早的对话消息（JSON 数组）：\n" +
-                    safe_dump(earlier)}}})},
-        {"stream", true},
-        {"stream_options", {{"include_usage", false}}},
-        {"temperature", 0},
-        {"max_tokens", 2048},
-        {"reasoning_effort", "none"},
-    };
-    std::expected<std::string, std::string> summary =
-        std::unexpected(std::string("未配置摘要器"));
-    if (settings_.summarize) {
-        summary = settings_.summarize(request);
-    } else {
+
+    // One summarization call over a JSON array of messages. The summary
+    // request itself must stay below the model window: `earlier` can be
+    // nearly a full window at the trigger threshold, so larger histories
+    // are summarized in chunks and then reduced (map-reduce).
+    const auto request_summary =
+        [&](const nlohmann::json &payload)
+        -> std::expected<std::string, std::string> {
+        nlohmann::json request = {
+            {"model", model.empty() ? settings_.model : model},
+            {"messages",
+             nlohmann::json::array(
+                 {{{"role", "system"},
+                   {"content",
+                    "你正在压缩一段正在进行的 Agent 对话。请用对话使用的语言，"
+                    "写一份给后续模型阅读的紧凑摘要。保留：用户目标与约束、"
+                    "已确认的决定、重要事实、文件和路径、执行的命令与关键结果、"
+                    "未完成的步骤和错误。不要编造，不要输出寒暄。"}},
+                  {{"role", "user"},
+                   {"content",
+                    "以下是较早的对话消息（JSON 数组）：\n" +
+                        safe_dump(payload)}}})},
+            {"stream", true},
+            {"stream_options", {{"include_usage", false}}},
+            {"temperature", 0},
+            {"max_tokens", 2048},
+            {"reasoning_effort", "none"},
+        };
+        if (settings_.summarize) {
+            return settings_.summarize(request);
+        }
         auto response = perform_openai_stream(
             settings_, request, {},
             [this] { return stop_requested(); });
         if (!response) {
-            return false;
+            return std::unexpected(response.error());
         }
         if (!response->is_object() ||
             !response->contains("choices") ||
@@ -5169,17 +5318,99 @@ bool Agent::compact_context(std::size_t budget,
             !(*response)["choices"][0].is_object() ||
             !(*response)["choices"][0].contains("message") ||
             !(*response)["choices"][0]["message"].is_object()) {
-            return false;
+            return std::unexpected(std::string("摘要响应无效"));
         }
         const std::string content = response_content(
             (*response)["choices"][0]["message"]);
         if (content.empty()) {
+            return std::unexpected(std::string("摘要为空"));
+        }
+        return content;
+    };
+
+    const std::size_t summary_payload_cap = std::max<std::size_t>(
+        64u * 1024u, budget / 2);
+    std::string summary_text;
+    if (safe_dump(earlier).size() <= summary_payload_cap) {
+        auto summary = request_summary(earlier);
+        if (!summary || summary->empty()) {
             return false;
         }
-        summary = content;
-    }
-    if (!summary || summary->empty()) {
-        return false;
+        summary_text = std::move(*summary);
+    } else {
+        // Too large for one request: summarize the earlier messages chunk
+        // by chunk, then fold the partial summaries until one remains.
+        std::vector<std::string> notes;
+        {
+            nlohmann::json chunk = nlohmann::json::array();
+            std::size_t chunk_bytes = 2;
+            const auto flush = [&]() -> bool {
+                if (chunk.empty()) {
+                    return true;
+                }
+                auto part = request_summary(chunk);
+                if (!part || part->empty()) {
+                    return false;
+                }
+                notes.push_back(std::move(*part));
+                chunk = nlohmann::json::array();
+                chunk_bytes = 2;
+                return true;
+            };
+            for (std::size_t index = 0; index < start; ++index) {
+                const std::size_t estimate =
+                    history_message_bytes(index) + 1;
+                if (!chunk.empty() &&
+                    chunk_bytes + estimate > summary_payload_cap) {
+                    if (!flush()) {
+                        return false;
+                    }
+                }
+                chunk.push_back(history_[index]);
+                chunk_bytes += estimate;
+            }
+            if (!flush()) {
+                return false;
+            }
+        }
+        while (notes.size() > 1) {
+            std::vector<std::string> folded;
+            nlohmann::json group = nlohmann::json::array();
+            std::size_t group_bytes = 2;
+            const auto flush = [&]() -> bool {
+                if (group.empty()) {
+                    return true;
+                }
+                auto part = request_summary(group);
+                if (!part || part->empty()) {
+                    return false;
+                }
+                folded.push_back(std::move(*part));
+                group = nlohmann::json::array();
+                group_bytes = 2;
+                return true;
+            };
+            for (const std::string &note : notes) {
+                const std::size_t estimate = note.size() + 64;
+                if (!group.empty() &&
+                    group_bytes + estimate > summary_payload_cap) {
+                    if (!flush()) {
+                        return false;
+                    }
+                }
+                group.push_back(
+                    {{"role", "assistant"}, {"content", note}});
+                group_bytes += estimate;
+            }
+            if (!flush()) {
+                return false;
+            }
+            notes = std::move(folded);
+        }
+        if (notes.empty() || notes.front().empty()) {
+            return false;
+        }
+        summary_text = notes.front();
     }
 
     nlohmann::json compacted = nlohmann::json::array();
@@ -5190,12 +5421,43 @@ bool Agent::compact_context(std::size_t budget,
               std::to_string(start) +
               " 条消息；完整事件记录在本机会话存储中，可用 "
               "session_search/session_read 检索）\n" +
-              *summary}});
+              summary_text}});
+
+    // Slim older tool results inside the kept tail down to a one-line
+    // pointer: the full text stays reachable through artifact_id /
+    // session_read. Compaction already invalidates the prefix cache, so
+    // this is the cheapest moment to shrink the kept window.
+    constexpr std::size_t keep_recent_tool_results = 4;
+    std::size_t tool_messages = 0;
     for (std::size_t index = start; index < history_.size(); ++index) {
-        compacted.push_back(history_[index]);
+        if (history_[index].value("role", "") == "tool") {
+            ++tool_messages;
+        }
+    }
+    const std::size_t slim_count =
+        tool_messages > keep_recent_tool_results
+            ? tool_messages - keep_recent_tool_results
+            : 0;
+    std::size_t seen_tools = 0;
+    for (std::size_t index = start; index < history_.size(); ++index) {
+        nlohmann::json message = history_[index];
+        if (message.value("role", "") == "tool") {
+            if (seen_tools < slim_count) {
+                const std::string content =
+                    message.value("content", std::string{});
+                const std::string note = slimmed_tool_result(content);
+                if (!note.empty()) {
+                    message["content"] = note;
+                }
+            }
+            ++seen_tools;
+        }
+        compacted.push_back(std::move(message));
     }
     history_ = std::move(compacted);
-    emit(AgentEventKind::compaction, "上下文", *summary);
+    refresh_history_bytes();
+    context_prefix_start_ = 0;
+    emit(AgentEventKind::compaction, "上下文", summary_text);
     return true;
 }
 
@@ -6748,7 +7010,7 @@ bool Agent::append_pending_messages() {
     for (std::string &message : messages) {
         message = ensure_utf8(message);
         emit(AgentEventKind::queued_message, "你", message, history_);
-        history_.push_back(
+        append_history_message(
             {{"role", "user"}, {"content", std::move(message)}});
     }
     return true;
@@ -6764,8 +7026,8 @@ bool Agent::run_turn_impl(std::string_view wish) {
         emit_turn_cancelled();
         return false;
     }
-    history_.push_back({{"role", "user"},
-                        {"content", ensure_utf8(wish)}});
+    append_history_message({{"role", "user"},
+                            {"content", ensure_utf8(wish)}});
     const auto turn_started = std::chrono::steady_clock::now();
     std::size_t turn_tool_calls = 0;
     std::uint64_t turn_tokens = 0;
@@ -6811,6 +7073,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
             (void)tool_store_->reload();
         }
         nlohmann::json tools = nlohmann::json::array();
+        std::size_t tools_bytes = 2;
         const auto append_tool = [&](const nlohmann::json &tool) {
             const std::string name =
                 tool.value("function", nlohmann::json::object())
@@ -6820,6 +7083,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
             }
             if (!settings_.tool_filter || settings_.tool_filter(name)) {
                 tools.push_back(tool);
+                tools_bytes += tool_schema_dump_size(tool) + 1;
             }
         };
         for (const nlohmann::json &tool : tools_description()) {
@@ -6960,15 +7224,20 @@ bool Agent::run_turn_impl(std::string_view wish) {
         }
         const std::size_t fixed_bytes =
             safe_dump(messages).size() +
-            safe_dump(trailing_messages).size() +
-            safe_dump(tools).size() + 1024;
+            safe_dump(trailing_messages).size() + tools_bytes + 1024;
         std::size_t history_budget = settings_.context_byte_budget;
         if (history_budget == 0) {
             if (settings_.context_window_tokens > 0) {
+                // Bytes per token is calibrated from usage responses
+                // (request bytes / prompt_tokens): the fixed 3 bytes/token
+                // underestimated real usage (Chinese + JSON), letting the
+                // history grow past the compaction threshold.
+                const double bytes_per_token =
+                    std::clamp(context_bytes_per_token_, 1.5, 12.0);
                 const std::size_t total = static_cast<std::size_t>(
-                    settings_.context_window_tokens *
-                    context_compaction_percent / 100u *
-                    context_bytes_per_token);
+                    static_cast<double>(settings_.context_window_tokens) *
+                    static_cast<double>(context_compaction_percent) /
+                    100.0 * bytes_per_token);
                 history_budget =
                     total > fixed_bytes ? total - fixed_bytes : 1;
             } else {
@@ -6992,13 +7261,15 @@ bool Agent::run_turn_impl(std::string_view wish) {
         std::size_t effective_budget = history_budget;
         const auto rebuild_messages = [&](bool allow_compact) {
             bool context_truncated = false;
-            nlohmann::json context =
-                context_history(context_truncated, effective_budget);
+            std::size_t context_bytes = 0;
+            nlohmann::json context = context_history(
+                context_truncated, effective_budget, &context_bytes);
             if (context_truncated && allow_compact &&
                 settings_.compaction_enabled) {
                 if (compact_context(effective_budget, active_model)) {
-                    context = context_history(context_truncated,
-                                              effective_budget);
+                    context = context_history(
+                        context_truncated, effective_budget,
+                        &context_bytes);
                 }
             }
             nlohmann::json rebuilt = base_messages;
@@ -7016,6 +7287,11 @@ bool Agent::run_turn_impl(std::string_view wish) {
             for (const auto &message : trailing_messages) {
                 rebuilt.push_back(message);
             }
+            // Serialized request size estimate for the bytes-per-token
+            // calibration (usage prompt_tokens / this size).
+            last_request_bytes_ =
+                fixed_bytes + context_bytes +
+                (context_truncated ? 256u : 0u) + 512u;
             return rebuilt;
         };
         nlohmann::json request = {
@@ -7174,6 +7450,18 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 if (prompt_tokens > 0) {
                     last_prompt_tokens_ =
                         static_cast<std::uint64_t>(prompt_tokens);
+                    // Calibrate bytes-per-token from the actual request
+                    // size (small prompts are too noisy to use).
+                    if (last_request_bytes_ > 0 &&
+                        prompt_tokens >= 2000) {
+                        const double measured =
+                            static_cast<double>(last_request_bytes_) /
+                            static_cast<double>(prompt_tokens);
+                        context_bytes_per_token_ = std::clamp(
+                            0.65 * context_bytes_per_token_ +
+                                0.35 * std::clamp(measured, 1.5, 12.0),
+                            1.5, 12.0);
+                    }
                 }
             }
             {
@@ -7231,7 +7519,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
             }
             emit(AgentEventKind::usage, "用量", usage.dump());
         }
-        history_.push_back(message);
+        append_history_message(message);
         const std::string content = response_content(message);
         if (!content.empty()) {
             emit(AgentEventKind::assistant_message, "景", content);
@@ -7308,7 +7596,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
             if (model_result.empty()) {
                 model_result = result;
             }
-            history_.push_back({
+            append_history_message({
                 {"role", "tool"},
                 {"tool_call_id", call_id},
                 {"content", std::move(model_result)},

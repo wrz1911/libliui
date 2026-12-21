@@ -87,7 +87,10 @@ struct AgentSettings {
     // subtracting the system prompt and filtered tool schema. A positive
     // value sets an explicit history budget in UTF-8 bytes.
     std::size_t context_byte_budget = 0;
-    std::size_t compaction_keep_recent_bytes = 400000;
+    // 0 derives the kept tail from the compaction target watermark
+    // (context_compaction_target_percent of the window). A positive value
+    // caps the kept recent bytes.
+    std::size_t compaction_keep_recent_bytes = 0;
     bool compaction_enabled = true;
     // In workspace_write mode, shell commands that pass
     // shell_command_read_only() skip the approval prompt. Set false to
@@ -566,8 +569,12 @@ private:
     void cleanup_tool_runs();
     void cleanup_watches();
     nlohmann::json dynamic_tools();
-    nlohmann::json context_history(bool &truncated,
-                                   std::size_t budget) const;
+    nlohmann::json context_history(bool &truncated, std::size_t budget,
+                                   std::size_t *out_bytes = nullptr);
+    void refresh_history_bytes();
+    void append_history_message(nlohmann::json message);
+    [[nodiscard]] std::size_t history_message_bytes(
+        std::size_t index) const;
     [[nodiscard]] bool within_workspace(std::string_view path) const;
 
     AgentSettings settings_;
@@ -581,6 +588,19 @@ private:
     mutable std::mutex queue_mutex_;
     std::deque<std::string> queued_messages_;
     nlohmann::json history_ = nlohmann::json::array();
+    // Serialized byte estimate per history message (safe_dump size + 8),
+    // kept in sync by append_history_message()/refresh_history_bytes():
+    // walking the whole history and re-dumping every message on each step
+    // was repeated multi-MB serialization.
+    std::vector<std::size_t> history_bytes_;
+    // Start index of the stable context prefix chosen by the previous
+    // context_history() call: kept until the suffix exceeds the budget so
+    // the request prefix does not slide one message per step.
+    std::size_t context_prefix_start_ = 0;
+    // Bytes per token, calibrated from usage responses (request bytes /
+    // prompt_tokens); used to derive the history byte budget.
+    double context_bytes_per_token_ = 3.0;
+    std::size_t last_request_bytes_ = 0;
     std::uint64_t last_prompt_tokens_ = 0;
     std::atomic_bool cancelled_{false};
     std::atomic_bool abort_requested_{false};

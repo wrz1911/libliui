@@ -1828,11 +1828,20 @@
     的 80% 或超过字节预算触发：较早历史生成摘要系统消息，保留近期消息，
     原始事件仍在 SQLite；摘要失败回退到裁剪，可通过
     `AgentSettings.summarize` 注入测试摘要器。`context_byte_budget` 默认 0
-    表示从 `context_window_tokens` 推导（80% × 3 字节/token，扣除 system
-    prompt 与裁剪后工具 schema 字节）；显式值直接作为历史字节预算。上次
+    表示从 `context_window_tokens` 推导（80% × 字节/token，扣除 system
+    prompt 与裁剪后工具 schema 字节；字节/token 按 usage 校准：
+    `prompt_tokens ≥ 2000` 时用请求字节/prompt_tokens 指数平滑更新，初始
+    3.0、钳制 1.5..12）；显式值直接作为历史字节预算。上次
     `prompt_tokens` 随会话保存在 `session_settings.prompt_tokens`
     （`SessionStore::set_prompt_tokens`，fork 复制），恢复/分支后由
     `Agent::set_last_prompt_tokens` 恢复，首轮即可触发预检。
+    压缩目标水位 60%（保留量 = 触发预算 × 60/80；`compaction_keep_recent_bytes`
+    默认 0=按目标水位推导，非 0 为上界）；超限裁剪一次落到 75% 低水位并把
+    起点记在 `context_prefix_start_`（后续步骤不滑动，保前缀缓存）；摘要
+    请求单 payload 上限 max(64 KiB, 预算/2)，超限按块 map-reduce；压缩时
+    保留段里较旧（非最新 4 条）的 tool 结果瘦身成一行 artifact 指针；
+    `history_bytes_` 缓存每条历史消息的序列化字节数，
+    `tool_schema_dump_size` 缓存内置工具 schema 的 dump 字节数。
   - 景的模型请求失败重试：HTTP 408/409/425/429/5xx 与传输失败（超时等）
     按指数退避重试 `model_retry_limit`（默认 2）次、起始
     `model_retry_backoff_ms`（默认 800ms），每次发出 `model_retry` 事件；

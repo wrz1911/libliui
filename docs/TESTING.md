@@ -6163,3 +6163,31 @@ ninja -C build-jing-release libliui_jing
 - 2026-12-21 本机 6 个相关测试全部通过，完整 `jing.*` 50/50 通过；Debug
   构建与 Release `libliui_jing` 重建成功。运行中景的真实 API 缓存命中率
   复测需重启后观测。
+
+## 321. 上下文预算校准、低水位裁剪、分段摘要与旧 tool 结果瘦身（B-735，2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- 字节/token 校准：`Agent::context_bytes_per_token_` 初始 3.0，
+  `usage.prompt_tokens ≥ 2000` 时用 `last_request_bytes_ / prompt_tokens`
+  以 0.35 权重指数平滑并钳制 1.5..12；`context_byte_budget == 0` 的推导预算
+  改用它（`context_compaction_percent` 80% × 窗口 × bytes/token − 固定前缀）；
+- 低水位裁剪：`context_history()` 记住 `context_prefix_start_`，后缀超预算时
+  一次落到 75% 低水位并记录起点（不每步滑动），起点跳过前导 tool 消息；
+- 压缩水位：目标 60%（保留量 = 预算 × 60/80，`compaction_keep_recent_bytes`
+  默认 0 = 推导）；`compaction_keep_recent_bytes` 非 0 仍作为保留上限；
+- 分段摘要：`compact_context` 单次摘要 payload 上限 `max(64 KiB, 预算/2)`，
+  超限时按块摘要再逐轮 reduce；小历史仍只调用一次 `summarize`；
+- 旧 tool 结果瘦身：压缩时保留段内除最新 4 条 tool 外的长 tool 结果
+  （>400 字节）替换为一行“较早的工具结果已省略 … artifact_id=…”；
+- 字节缓存：`history_bytes_` + `append_history_message()` /
+  `refresh_history_bytes()` 维护；`tool_schema_dump_size()` 按静态工具元素
+  地址缓存；`rebuild_messages` 写 `last_request_bytes_`；
+- `jing.agent` 新增/更新断言：默认 `compaction_keep_recent_bytes == 0`；
+  低水位前后两次请求的首条 context 消息相同（前缀稳定且非最旧消息）；
+  20 万字节历史触发分段摘要（`summaries > 1`）且请求含摘要；tool 结果
+  瘦身（有省略提示且最新 tool 保留且不超 4 条完整）；全部 `jing.*` 50 项
+  通过；Release `libliui_jing` 重建成功。

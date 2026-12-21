@@ -1308,13 +1308,25 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `SessionStore::read_artifact()` 可按范围读回原文；FTS5 索引保存完整正文，
   因此检索和 snippet 不只覆盖预览；
 - Agent 以 `context_byte_budget` 限制模型请求上下文：默认 0 表示从
-  `context_window_tokens` 自动推导（80% × 3 字节/token，扣除 system prompt
-  与工具 schema 字节），显式非 0 时直接作为历史字节预算；主触发点
-  仍是 `usage.prompt_tokens` 达到窗口 80%（上次值随会话保存，恢复后首轮即可
-  预检）做摘要压缩（保留最近 `compaction_keep_recent_bytes`，默认 400,000
-  字节）；摘要头写明“已压缩较早的 N 条消息；完整事件记录可用
-  session_search/session_read 检索”；超限时保留最近消息和完整工具调用对，
-  并附加“较早消息已省略”的系统提示；完整历史仍在 SQLite/artifact 中；
+  `context_window_tokens` 自动推导（80% × 字节/token，扣除 system prompt
+  与工具 schema 字节），显式非 0 时直接作为历史字节预算。**字节/token 按
+  usage 校准**：每次响应里 `prompt_tokens ≥ 2000` 时用“本次请求字节数 /
+  prompt_tokens”更新（指数平滑 0.35、钳制 1.5..12，初始 3.0）；固定的
+  3 字节/token 低估了中文+JSON 的真实占用，历史会越过压缩阈值继续涨；
+  主触发点仍是 `usage.prompt_tokens` 达到窗口 80%（上次值随会话保存，
+  恢复后首轮即可预检）做摘要压缩，**压缩到目标水位 60%**：保留的近期量
+  = 触发预算 × 60/80（`compaction_keep_recent_bytes` 默认 0 = 按目标水位
+  推导，非 0 时作为保留上限）；超限裁剪**一次落到 75% 低水位**并把起点
+  记在 `context_prefix_start_`，后续步骤保持同一请求前缀（不每条消息滑动
+  一位，保住前缀缓存），起点不会落在孤立的 tool 结果上（跳过前导 tool
+  消息；仅剩 tool 结果时回退到其 assistant `tool_calls` 或从 0 开始）；
+  并附加“较早消息已省略”的系统提示；摘要头写明“已压缩较早的 N 条消息；
+  完整事件记录可用 session_search/session_read 检索”；**摘要请求自身限长**
+  （单次 payload 上限 = max(64 KiB, 预算/2)）：较早历史超过上限时按块
+  分别摘要（map）再逐轮合并（reduce）到一条；**压缩时给保留段里较旧的
+  tool 结果瘦身**（只留最近 4 条完整；更早的长结果缩成一行“较早的工具
+  结果已省略 … artifact_id=…，需要时用 artifact_read 读取”）；完整历史仍
+  在 SQLite/artifact 中；
 - 每一步模型请求在历史消息之后追加一条动态状态 system 消息（不进入
   `history_`）：当前本地时间（含时区与星期，如
   `2026-12-20 19:27:22 CST (UTC+0800) 周日`）、上下文用量（仅当上次 usage
@@ -1325,6 +1337,13 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   可命中 DeepSeek 的上下文前缀缓存（动态尾部不会把整段历史踢出缓存）；
 - 上下文压缩摘要请求使用当前回合的活跃模型（`active_model`，即 fallback
   接管后的那个），而不是固定用 `settings_.model`；
+- `history_` 每条消息的序列化字节数缓存于 `history_bytes_`（
+  `append_history_message()` / `refresh_history_bytes()` 维护），
+  `context_history()`/`compact_context()` 直接用缓存而不是每步重新
+  `safe_dump()` 整段历史；内置工具 schema 的 dump 字节数也只算一次
+  （`tool_schema_dump_size`，按静态数组元素地址缓存），固定前缀字节用
+  `tools_bytes` 累加。请求字节估计（用于校准）由 `rebuild_messages()`
+  写入 `last_request_bytes_`；
 - 内置工具 schema 常驻：不再按关键词裁剪（旧策略会让模型在用户没说出
   “历史/备份/进程”等词时拿不到对应工具，与 system prompt 矛盾）；GUI 中
   只有 `desktop_*`（除始终可用的 `desktop_control_status`）在桌面控制

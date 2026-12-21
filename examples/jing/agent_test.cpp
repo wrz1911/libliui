@@ -206,8 +206,9 @@ int main() {
         check(defaults.model_retry_limit == 2 &&
                   defaults.model_retry_backoff_ms == 800,
               "default model retry policy is 2 retries from 800ms");
-        check(defaults.compaction_keep_recent_bytes == 400000,
-              "default compaction keeps the recent 400,000 bytes");
+        check(defaults.compaction_keep_recent_bytes == 0,
+              "default compaction derives the kept tail from the target "
+              "watermark");
         check(defaults.context_window_tokens == 1048576,
               "default context window is 1M tokens");
         check(defaults.shell_timeout_ms == 0,
@@ -446,6 +447,50 @@ int main() {
     }
 
     {
+        // Low-watermark trimming: when the history exceeds the byte budget
+        // the prefix start drops to a low watermark once and is remembered,
+        // so the next step keeps the same request prefix instead of sliding
+        // one message per step.
+        jing::AgentSettings stable_settings = settings;
+        stable_settings.context_byte_budget = 1000;
+        stable_settings.compaction_enabled = false;
+        std::vector<std::string> first_context;
+        auto stable_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            for (const auto &message : request.at("messages")) {
+                const std::string role = message.value("role", "");
+                if (role == "user" || role == "assistant") {
+                    first_context.push_back(
+                        message.value("content", ""));
+                    break;
+                }
+            }
+            return assistant_text_response("好的。");
+        };
+        jing::Agent stable_agent(
+            stable_settings, stable_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        nlohmann::json stable_history = nlohmann::json::array();
+        for (int index = 0; index < 10; ++index) {
+            stable_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(
+                                 100, static_cast<char>('a' + index))}});
+        }
+        check(stable_agent.set_history(stable_history),
+              "set history for low watermark trimming");
+        check(stable_agent.run_turn("第一步"),
+              "first low watermark turn completes");
+        check(stable_agent.run_turn("第二步"),
+              "second low watermark turn completes");
+        check(first_context.size() == 2 && first_context[0].size() == 100 &&
+                  first_context[0] == first_context[1] &&
+                  first_context[0] != std::string(100, 'a'),
+              "low watermark keeps a stable request prefix between steps");
+    }
+
+    {
         jing::AgentSettings compact_settings = settings;
         compact_settings.context_byte_budget = 500;
         compact_settings.compaction_keep_recent_bytes = 100;
@@ -510,6 +555,150 @@ int main() {
                 value.kind == jing::AgentEventKind::compaction;
         }
         check(saw_compaction, "agent emitted compaction event");
+    }
+
+    {
+        // Compaction with an oversized earlier history summarizes in chunks
+        // (map-reduce) so the summary request itself stays bounded.
+        jing::AgentSettings reduce_settings = settings;
+        reduce_settings.context_byte_budget = 500;
+        int reduce_summaries = 0;
+        reduce_settings.summarize =
+            [&](const nlohmann::json &request)
+            -> std::expected<std::string, std::string> {
+            ++reduce_summaries;
+            check(request.dump().find("较早的对话消息") !=
+                      std::string::npos,
+                  "chunked summary request contains earlier messages");
+            return "片段摘要" + std::to_string(reduce_summaries);
+        };
+        bool reduce_summary_seen = false;
+        auto reduce_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") == "system" &&
+                    message.value("content", "").find("【较早对话摘要】") !=
+                        std::string::npos) {
+                    reduce_summary_seen = true;
+                }
+            }
+            return assistant_text_response("分段摘要后继续");
+        };
+        jing::Agent reduce_agent(
+            reduce_settings, reduce_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        nlohmann::json reduce_history = nlohmann::json::array();
+        for (int index = 0; index < 8; ++index) {
+            reduce_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(20000, 'm')}});
+        }
+        check(reduce_agent.set_history(reduce_history),
+              "set history for chunked compaction");
+        check(reduce_agent.run_turn("分段摘要愿望"),
+              "chunked compaction turn completes");
+        check(reduce_summaries > 1,
+              "oversized earlier history is summarized in chunks");
+        check(reduce_summary_seen,
+              "chunked compaction summary is included in the request");
+    }
+
+    {
+        // Compaction slims older tool results kept in the recent window to
+        // a one-line pointer; the newest four tool results stay intact.
+        jing::AgentSettings slim_settings = settings;
+        slim_settings.context_byte_budget = 1000000;
+        slim_settings.compaction_keep_recent_bytes = 4200;
+        slim_settings.context_window_tokens = 1000;
+        const auto tool_preview = [](int index) {
+            nlohmann::json preview = {
+                {"truncated", true},
+                {"tool", "shell"},
+                {"full_chars", 60000 + index},
+                {"artifact_id", "art" + std::to_string(index)},
+                {"preview_head", std::string(300, 'p')},
+                {"preview_tail", std::string(60, 'q')},
+            };
+            return preview.dump();
+        };
+        nlohmann::json slim_history = nlohmann::json::array();
+        for (int block = 0; block < 6; ++block) {
+            const std::string call_id =
+                "call-" + std::to_string(block);
+            slim_history.push_back(
+                {{"role", "user"},
+                 {"content", "任务" + std::to_string(block)}});
+            slim_history.push_back(
+                {{"role", "assistant"},
+                 {"content", ""},
+                 {"tool_calls",
+                  nlohmann::json::array({{
+                      {"id", call_id},
+                      {"type", "function"},
+                      {"function",
+                       {{"name", "shell"},
+                        {"arguments",
+                         nlohmann::json{{"command", "printf " +
+                                                      std::to_string(block)}}
+                             .dump()}}},
+                  }})}});
+            slim_history.push_back(
+                {{"role", "tool"},
+                 {"tool_call_id", call_id},
+                 {"content", tool_preview(block)}});
+            slim_history.push_back(
+                {{"role", "assistant"},
+                 {"content", "完成" + std::to_string(block)}});
+        }
+        int slim_summaries = 0;
+        slim_settings.summarize =
+            [&](const nlohmann::json &)
+            -> std::expected<std::string, std::string> {
+            ++slim_summaries;
+            return "瘦身摘要";
+        };
+        bool slim_seen = false;
+        bool slim_old_note = false;
+        int slim_intact = 0;
+        auto slim_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            int calls = 0;
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") == "system" &&
+                    message.value("content", "").find("【较早对话摘要】") !=
+                        std::string::npos) {
+                    slim_seen = true;
+                }
+                if (message.value("role", "") == "tool") {
+                    const std::string content =
+                        message.value("content", "");
+                    if (content.find("较早的工具结果已省略") !=
+                        std::string::npos) {
+                        slim_old_note = true;
+                    } else if (content.find("preview_head") !=
+                               std::string::npos) {
+                        ++slim_intact;
+                    }
+                }
+            }
+            ++calls;
+            return assistant_text_response("瘦身后继续");
+        };
+        jing::Agent slim_agent(
+            slim_settings, slim_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(slim_agent.set_history(slim_history),
+              "set history for tool result slimming");
+        slim_agent.set_last_prompt_tokens(900);
+        check(slim_agent.run_turn("瘦身愿望"), "slim compaction turn completes");
+        check(slim_summaries == 1, "slim compaction summarizes once");
+        check(slim_seen, "slim compaction summary is in the request");
+        check(slim_old_note,
+              "older kept tool results are slimmed to a one-line note");
+        check(slim_intact >= 1 && slim_intact <= 4,
+              "the newest tool results stay intact");
     }
 
     {
