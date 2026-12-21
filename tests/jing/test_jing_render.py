@@ -424,6 +424,37 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
+
+        # Control-stream tool entries (shell call, shell result, file ops)
+        # fold to one summary line by default; clicking expands the entry and
+        # clicking its header collapses it again.
+        nodes = snapshot_nodes()
+        log = next(node for node in nodes if node.get("id") == "jing.log")
+        lb = log["bounds"]
+        lx = lb[0] + lb[2] * 0.5
+        expanded_tool = False
+        tool_dy = 0.0
+        for dy in (10, 14, 18, 22, 28, 34, 42):
+            click(lx, lb[1] + dy)
+            nodes = snapshot_nodes()
+            if status_of(nodes) == "已展开工具条目":
+                expanded_tool = True
+                tool_dy = dy
+                break
+        if not expanded_tool:
+            print(
+                "could not expand a collapsed tool entry by clicking",
+                file=sys.stderr,
+            )
+            return 1
+        click(lx, lb[1] + tool_dy)
+        nodes = snapshot_nodes()
+        if status_of(nodes) != "已收起工具条目":
+            print(
+                f"expanded tool entry did not collapse: {status_of(nodes)}",
+                file=sys.stderr,
+            )
+            return 1
     finally:
         if agent is not None:
             agent.close()

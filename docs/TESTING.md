@@ -5637,3 +5637,22 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   414..544、模型 552..752、发送 760..840，无重叠；
 - 内宽不足（< 522px）时工具栏折两行，输入卡高度 164→204；
 - `jing.agency` 新增断言：四个按钮候选矩形两两不相交。
+
+## 287. 时间戳乱码修复与工具条目默认折叠（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- 修复标题时间戳乱码：`add_entry_blocks` 中 process 摘要行与统一标题行的
+  `time_text` 原先是 `if` 块内的局部 `std::string`，`runs` 里的
+  `DocumentRun::text`（string_view）在 `add_owned_runs()` 拷贝前已悬空；
+  现把 `time_text` 提到分支外层作用域，保证存储活到拷贝完成；
+- 工具条目默认折叠：`tool_entry_collapsible()` 判定 `Kind::tool` 且非
+  shell stdout/stderr 流片段；未展开时渲染单行摘要（`▸`/`↳` + 标题 +
+  正文首行摘要 48 字节 + 时间 + `（点击展开）`），点击切换
+  `expanded_tool_entries_`（状态栏“已展开/已收起工具条目”），展开后显示
+  `（点击收起）` 并走原有完整渲染（JSON 着色、shell 折叠、缩略图、附件页脚）；
+  文档签名增加展开位（256）；折叠时跳过图片缩略图查找与 overlay 占位；
+- `jing.render` 增加断言：`jing.log` 顶部工具条目点击展开/再点标题收起。

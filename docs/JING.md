@@ -1063,7 +1063,14 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   着色（键 accent、字符串值 wood、数字 water、`true`/`false` fire、`null`
   暗色、标点与缩进 text_dim，全部等宽字体）；连续同标题
   的 stdout/stderr chunk 在显示层沿用首个标题与时间；原始事件文本与 SQLite
-  内容不变。
+  内容不变。控制流里的工具条目（`shell · 命令`、`shell · 结果`、`文件 · *`、
+  `进程 · *`、`会话检索 · 结果` 等所有 `Kind::tool`，shell stdout/stderr
+  流片段除外）默认折叠为一行摘要：`▸ 标题 · <正文首行（空白折叠、48 字节内）>
+  ·  时间（点击展开）`（紧跟工具调用的结果行为 `↳ 标题 · 摘要（点击展开）`），
+  点击摘要展开完整内容（JSON 着色/缩进、shell 输出、图片缩略图、附件页脚等），
+  展开后标题行显示 `（点击收起）`、点击标题行收起；展开状态存于
+  `expanded_tool_entries_`，文档签名包含展开位（256）；折叠时不查找、不叠加
+  图片缩略图；
 - 多模态内联：工具结果 JSON 带图像 artifact 时（`desktop_observe` 的
   `artifact_id`/`width`/`height`/`media.mime`/`media.artifact.media_type`，
   支持 `image/bgra8` 原始 BGRA 与 `image/png`）在条目末尾追加

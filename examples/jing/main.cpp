@@ -2328,6 +2328,7 @@ struct EntryRenderContext {
     const std::set<std::uint64_t> *expanded_process = nullptr;
     const std::set<std::uint64_t> *expanded_artifact = nullptr;
     const std::set<std::uint64_t> *expanded_shell = nullptr;
+    const std::set<std::uint64_t> *expanded_tool = nullptr;
     const std::map<std::uint64_t, std::string> *artifact_texts = nullptr;
     // Active sidebar search text; matching substrings in entry text are
     // recolored (metal) when the document is built.
@@ -2606,6 +2607,14 @@ bool is_shell_stream_entry(const Entry &entry) {
             entry.title == "shell · stderr");
 }
 
+// Tool calls, file operations and their results fold to one summary line by
+// default (like process entries); shell stdout/stderr chunks keep their own
+// head+tail folding.
+bool tool_entry_collapsible(const Entry &entry) {
+    return entry.kind == Entry::Kind::tool &&
+           !is_shell_stream_entry(entry);
+}
+
 struct EntryViewCache {
     std::optional<libliui::ui::DocumentFlow> flow;
     libliui::ui::DocumentHitTester *tester = nullptr;
@@ -2693,6 +2702,17 @@ struct EntryViewCache {
                render_context->expanded_shell->contains(entry.id);
     }
 
+    [[nodiscard]] bool tool_expanded(const Entry &entry,
+                                     bool live) const {
+        if (live) {
+            return false;
+        }
+        return tool_entry_collapsible(entry) &&
+               render_context != nullptr &&
+               render_context->expanded_tool != nullptr &&
+               render_context->expanded_tool->contains(entry.id);
+    }
+
     [[nodiscard]] std::uint64_t document_signature(
         std::size_t slot, const Entry &entry, bool continuation,
         bool tool_continuation) const {
@@ -2746,7 +2766,8 @@ struct EntryViewCache {
             (process_expanded(entry, live) ? 16ull : 0ull) ^
             (artifact_expanded(entry) ? 32ull : 0ull) ^
             (tool_continuation ? 64ull : 0ull) ^
-            (shell_expanded(entry, live) ? 128ull : 0ull);
+            (shell_expanded(entry, live) ? 128ull : 0ull) ^
+            (tool_expanded(entry, live) ? 256ull : 0ull);
         signature = mix_document_value(signature, flags);
         return signature;
     }
@@ -2778,7 +2799,12 @@ struct EntryViewCache {
             highlight_document_builder(cached.builder,
                                        *render_context->search_query);
         }
-        cached.image_thumb = lookup_image_thumb(entry, render_context);
+        const bool slot_live = slot >= indices.size();
+        cached.image_thumb =
+            (tool_entry_collapsible(entry) && !slot_live &&
+             !tool_expanded(entry, slot_live))
+                ? std::nullopt
+                : lookup_image_thumb(entry, render_context);
         cached.desc = cached.builder.make(cached.blocks);
         if (found == document_cache_.end() &&
             document_cache_.size() >= document_cache_limit) {
@@ -3977,6 +4003,31 @@ std::string strip_artifact_preview(std::string_view text,
     return std::string(text);
 }
 
+// One-line summary for a collapsed tool entry: artifact previews stripped,
+// first line of the content, whitespace collapsed and bounded to 48 bytes.
+std::string summarize_tool_entry_text(const Entry &entry) {
+    const std::string text =
+        strip_artifact_preview(entry.text, entry.artifact_id);
+    std::string summary;
+    for (const char c : text) {
+        if (c == '\n' || c == '\r' || c == '\t') {
+            if (!summary.empty() && summary.back() != ' ') {
+                summary.push_back(' ');
+            }
+            continue;
+        }
+        summary.push_back(c);
+        if (summary.size() >= 120u) {
+            break;
+        }
+    }
+    summary = trim_copy(summary);
+    while (!summary.empty() && summary.back() == ' ') {
+        summary.pop_back();
+    }
+    return truncate_text(summary, 48);
+}
+
 // Expanded process text: reasoning lines stay dim body text, "[工具] ..." lines
 // are label-colored and "[结果] ..." lines are indented captions, so each
 // call and its result read as one group.
@@ -4028,6 +4079,11 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                       const EntryRenderContext *context, bool live) {
     const bool process_entry = entry.kind == Entry::Kind::process &&
                                channel == Entry::Channel::conversation;
+    const bool tool_entry = tool_entry_collapsible(entry) && !live;
+    const bool tool_is_expanded =
+        tool_entry && context != nullptr &&
+        context->expanded_tool != nullptr &&
+        context->expanded_tool->contains(entry.id);
     const bool process_is_expanded =
         process_entry &&
         (live || (context != nullptr &&
@@ -4098,6 +4154,50 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         return;
     }
 
+    // Tool calls, file operations and their results in the control stream
+    // collapse to a single summary line by default; clicking toggles the
+    // full content (JSON coloring, shell output, screenshot thumbnail ...).
+    if (tool_entry && !stream_continuation && !tool_is_expanded) {
+        const std::string summary = summarize_tool_entry_text(entry);
+        const std::string head_text =
+            std::string(tool_result_continuation ? "↳ " : "▸ ") +
+            (entry.title.empty() ? std::string("工具") : entry.title);
+        std::vector<DocumentRun> runs;
+        DocumentRun head;
+        head.text = head_text;
+        head.role = tool_result_continuation ? TextRole::caption
+                                             : TextRole::label;
+        head.color = ThemeColor::text_dim;
+        runs.push_back(head);
+        std::string summary_text;
+        if (!summary.empty()) {
+            summary_text = " · " + summary;
+            DocumentRun summary_run;
+            summary_run.text = summary_text;
+            summary_run.role = TextRole::caption;
+            summary_run.color = ThemeColor::text_dim;
+            runs.push_back(summary_run);
+        }
+        std::string time_text;
+        if (entry.timestamp > 0 && !tool_result_continuation) {
+            time_text = "  " + entry_time_label(entry.timestamp);
+            DocumentRun time_run;
+            time_run.text = time_text;
+            time_run.role = TextRole::caption;
+            time_run.color = ThemeColor::faint;
+            runs.push_back(time_run);
+        }
+        DocumentRun expand_hint;
+        expand_hint.text = "（点击展开）";
+        expand_hint.role = TextRole::caption;
+        expand_hint.color = ThemeColor::faint;
+        runs.push_back(expand_hint);
+        builder.add_owned_runs(
+            std::move(runs), tool_result_continuation ? 4.0f : 12.0f,
+            8.0f, tool_result_continuation ? 12.0f : 0.0f);
+        return;
+    }
+
     // Process entries (reasoning + the tool steps of one model step) fold
     // to a single summary line by default; clicking toggles the full trace.
     if (process_entry && !stream_continuation) {
@@ -4118,8 +4218,12 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         }
         head.text = head_text;
         runs.push_back(head);
+        // Keep the backing string alive until add_owned_runs copies it:
+        // a block-scoped std::string left a dangling string_view behind and
+        // the timestamp rendered as garbage.
+        std::string time_text;
         if (entry.timestamp > 0) {
-            const std::string time_text =
+            time_text =
                 " · " + std::string(entry_time_label(entry.timestamp));
             DocumentRun time;
             time.text = time_text;
@@ -4139,8 +4243,21 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
     }
 
     if (tool_result_continuation) {
-        builder.add_owned("↳ " + entry.title, TextRole::caption,
-                          ThemeColor::text_dim, 4.0f, 1.0f, 12.0f);
+        const std::string cont_title = "↳ " + entry.title;
+        std::vector<DocumentRun> runs;
+        DocumentRun title_run;
+        title_run.text = cont_title;
+        title_run.role = TextRole::caption;
+        title_run.color = ThemeColor::text_dim;
+        runs.push_back(title_run);
+        if (tool_is_expanded) {
+            DocumentRun hint;
+            hint.text = "（点击收起）";
+            hint.role = TextRole::caption;
+            hint.color = ThemeColor::faint;
+            runs.push_back(hint);
+        }
+        builder.add_owned_runs(std::move(runs), 4.0f, 1.0f, 12.0f);
     } else if (!stream_continuation) {
         // Unified header: optional channel prefix, the entry title, an
         // optional attachment marker, then the timestamp as a trailing faint
@@ -4175,8 +4292,18 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
             attachment.color = ThemeColor::faint;
             runs.push_back(attachment);
         }
+        if (tool_is_expanded) {
+            DocumentRun hint;
+            hint.text = "（点击收起）";
+            hint.role = TextRole::caption;
+            hint.color = ThemeColor::faint;
+            runs.push_back(hint);
+        }
+        // Same lifetime rule as the process header: the timestamp string
+        // must outlive the runs vector until add_owned_runs copies it.
+        std::string time_text;
         if (entry.timestamp > 0) {
-            const std::string time_text =
+            time_text =
                 std::string("  ") +
                 std::string(entry_time_label(entry.timestamp));
             DocumentRun time_run;
@@ -12510,6 +12637,24 @@ public:
             } else {
                 expanded_process_entries_.insert(entry.id);
                 status = "已展开思考过程";
+            }
+            cache.invalidate_documents();
+            world_dirty_ = true;
+            request_frame();
+            return true;
+        }
+        if (channel == Entry::Channel::system &&
+            tool_entry_collapsible(entry) && entry.id != 0 &&
+            (!expanded_tool_entries_.contains(entry.id) ||
+             point.block == 0)) {
+            const bool expanded =
+                expanded_tool_entries_.contains(entry.id);
+            if (expanded) {
+                expanded_tool_entries_.erase(entry.id);
+                status = "已收起工具条目";
+            } else {
+                expanded_tool_entries_.insert(entry.id);
+                status = "已展开工具条目";
             }
             cache.invalidate_documents();
             world_dirty_ = true;
@@ -21310,14 +21455,15 @@ private:
     std::set<std::uint64_t> expanded_process_entries_;
     std::set<std::uint64_t> expanded_artifact_entries_;
     std::set<std::uint64_t> expanded_shell_entries_;
+    std::set<std::uint64_t> expanded_tool_entries_;
     std::map<std::uint64_t, std::string> artifact_text_cache_;
     std::string search_highlight_query_;
     std::string current_session_id_cache_;
     EntryRenderContext entry_render_context_{
         &expanded_process_entries_, &expanded_artifact_entries_,
-        &expanded_shell_entries_, &artifact_text_cache_,
-        &search_highlight_query_, nullptr, &image_thumb_cache_,
-        &current_session_id_cache_};
+        &expanded_shell_entries_, &expanded_tool_entries_,
+        &artifact_text_cache_, &search_highlight_query_, nullptr,
+        &image_thumb_cache_, &current_session_id_cache_};
 
     struct DecodedImage {
         bool failed = false;
