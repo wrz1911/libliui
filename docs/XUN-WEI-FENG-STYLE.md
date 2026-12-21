@@ -719,6 +719,9 @@ xun.catalog
 - `Kind::custom` 叶子：`Node::leaf` 保存调用方定义的叶子名；布局要求显式
   Fixed/Fill 尺寸，`draw_plan(canvas, plan, leaf_draw)` 把实际绘制委托给
   调用方回调；也可用调用方拥有的 `LeafRegistry` 按 leaf 名登记回调；
+  回调拿到原始 `libliui_core_canvas*`，可在帧内用
+  `core::Canvas::from_native` 转成 `ui::Canvas` 后调用 `ui::*` 控件绘制
+  （B-721）；
   未提供回调时返回 `UNSUPPORTED`，不静默丢弃；
 - `Kind::overlay`：所有子节点共享同一内容区并从内容原点开始叠放；尺寸由
   子节点最大值（Hug）或自身 Fixed/Fill 决定；`align_x`/`align_y` 支持

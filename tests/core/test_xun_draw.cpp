@@ -28,6 +28,13 @@ int main() {
     if (!check(engine.has_value(), "engine creation")) {
         return 1;
     }
+    libliui_core_canvas raw_canvas{};
+    libliui::core::Canvas bridged =
+        libliui::core::Canvas::from_native(&raw_canvas);
+    if (!check(bridged.native_handle() == &raw_canvas,
+               "raw canvas bridge")) {
+        return 1;
+    }
 
     Scene scene;
     scene.root.id = "root";

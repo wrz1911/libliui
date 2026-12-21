@@ -65,7 +65,7 @@ auto window = Window::create(
 
 | 契约对象 | 公开 C++ 入口 | 说明 |
 |---|---|---|
-| Canvas | `libliui::core::Canvas` | 帧内绘制、变换、clip、状态栈 |
+| Canvas | `libliui::core::Canvas` | 帧内绘制、变换、clip、状态栈；`from_native` 可从帧内原始句柄构造非拥有视图，供 custom leaf 等桥接 |
 | Path | `libliui::core::Path` + `fill_path` / `fill_path_paint` / `stroke_path*` | 路径本身可提前构造；绘制函数是自由函数 |
 | Paint | `libliui::core::Paint`，`Paint::solid` / `linear_gradient` / `radial_gradient` / `from_image` | 可通过 `fill_path_paint`、`stroke_path_paint` 使用 |
 | Gradient | `Gradient::create(canvas, stops)` | Paint 的多 stop 渐变色标资源；需要活动 Canvas，绘制调用返回后句柄即可销毁，GPU texture 释放延迟到帧边界 |

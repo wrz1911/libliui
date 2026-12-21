@@ -47,7 +47,7 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 |---|---|---|
 | 程序、事件循环 | `Application::create(Backend::Wayland)`、`run`/`stop` | 宿主入口；窗口与 Canvas 由应用拥有 |
 | 窗口、帧回调、捕获 | `Window::create`、`callbacks.frame`、`request_frame`、`capture_next`、`inject_pointer` | 帧回调内 Canvas 有效；捕获为预乘 BGRA8；注入走真实窗口回调 |
-| 画布、窗口内容 | `libliui::core::Canvas` | 帧内有效；逻辑窗口坐标 |
+| 画布、窗口内容 | `libliui::core::Canvas` | 帧内有效；逻辑窗口坐标；`Canvas::from_native` 可在 custom leaf 内桥接原始画布 |
 | 路径、形状 | `Path::create()` + `rect`/`rounded_rect`/`ellipse`/`circle`/`arc`/`move_to`/`line_to`/`quad_to`/`cubic_to`/`arc_to`/`close` | Path 可提前构造；几何是逻辑坐标 |
 | 填充路径 | `fill_path(canvas, path, color)`、`fill_path_paint(canvas, path, paint)` | `path.hpp` 中自由函数 |
 | 描边路径 | `stroke_path`、`stroke_path_style`、`stroke_path_paint` | 支持 cap/join/miter/虚线 |
@@ -111,7 +111,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 比较两个 Plan | `xun::diff(before, after)` | 按 id 报告节点增删、kind/box/style/text 变化和诊断增删 |
 | 查布局、文本行盒和诊断 | `xun::Plan`、`SolvedNode`、`TextBlock::lines`、`find_node` | 稳定 id；行盒/基线来自同一份布局 |
 | 把求解结果画出来 | `xun::draw_plan(canvas, plan)` | 只调用公开 Canvas 原语，不另建渲染路径 |
-| 嵌入现有控件 | `Kind::custom` + `Node::leaf` + `LeafRegistry` / `draw_plan(..., leaf_draw)` | 显式尺寸；registry 或 callback 负责画 button/card；未登记/缺回调返回 UNSUPPORTED |
+| 嵌入现有控件 | `Kind::custom` + `Node::leaf` + `LeafRegistry` / `draw_plan(..., leaf_draw)` | 显式尺寸；回调可用 `Canvas::from_native` + `ui::Canvas` 调用 ui 控件绘制；未登记/缺回调返回 UNSUPPORTED |
 | leaf 绘制错误 | `DrawReport` + `draw_plan(..., &report)` | leaf 失败只跳过该节点；报告节点 id、结果码和消息；无报告时仍返回首个错误 |
 | 不参与布局的浮层/背景 | `Node::layout_exempt` | 不占父级流、gap、溢出预算；父级定尺寸后按父内容盒测量，仍保留 child 顺序 |
 | 叠放子节点 | `Kind::overlay` + `align_x`/`align_y` | 子节点共享内容区；start/center/end 对齐 |

@@ -5952,3 +5952,18 @@ ctest --test-dir build -R '^(ui\.theme_c|ui\.theme_cpp|ui\.abi_symbols|ui\.abi_h
   faint、custom radius、源不变、负值拒绝；
 - 新增 UI ABI 符号 `libliui_ui_theme_with_metric`，头快照与 `LLM-API-INDEX`
   同步；不修改内置 Light/Dark 或主题文件格式。
+
+
+## 307. custom leaf 到 ui::Canvas 的帧内桥接（B-721，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_draw_test -j 4
+ctest --test-dir build -R '^core\.xun_draw$' --output-on-failure
+```
+
+- `core::Canvas::from_native(libliui_core_canvas*)` 返回非拥有帧内视图；
+  `core.xun_draw` 覆盖原始句柄往返；
+- custom leaf 可 `Canvas::from_native` → `ui::Canvas` 调用 `ui::*`；
+  yinpanqimen 的 `draw_hairline` 改用 `ui::Canvas::draw_separator`，selftest /
+  lap_smoke / 截图复验；
+- 不改变 C ABI；ui 控件仍未进入 Scene 节点树，保持回调式边界。

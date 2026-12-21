@@ -136,6 +136,15 @@ private:
 
 class Canvas {
 public:
+    /*
+     * Non-owning view over a raw core canvas, for frame-local bridges (for
+     * example a xun custom leaf calling libliui::ui helpers). The returned
+     * object must not outlive the raw canvas.
+     */
+    [[nodiscard]] static Canvas from_native(libliui_core_canvas *handle) noexcept {
+        return Canvas(handle);
+    }
+
     struct Size {
         float width = 0.0f;
         float height = 0.0f;
