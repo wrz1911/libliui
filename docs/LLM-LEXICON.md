@@ -47,7 +47,7 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 |---|---|---|
 | 程序、事件循环 | `Application::create(Backend::Wayland)`、`run`/`stop` | 宿主入口；窗口与 Canvas 由应用拥有 |
 | 窗口、帧回调、捕获 | `Window::create`、`callbacks.frame`、`request_frame`、`capture_next`、`inject_pointer` | 帧回调内 Canvas 有效；捕获为预乘 BGRA8；注入走真实窗口回调 |
-| 字体族 | `libliui_core_font_desc`、`Application::set_fonts`、`libliui_core_text_context_create_with_fonts` | 四族字体名；同名 descriptor 供窗口与 headless 测量复用；无每节点 face |
+| 字体族 | `libliui_core_font_desc`、`Application::set_fonts`、`libliui_core_text_context_create_with_fonts`、`Style::font_family` | 五族字体名；同名 descriptor 供窗口与 headless 测量复用；可按节点选 alternate |
 | 画布、窗口内容 | `libliui::core::Canvas` | 帧内有效；逻辑窗口坐标；`Canvas::from_native` 可在 custom leaf 内桥接原始画布 |
 | 路径、形状 | `Path::create()` + `rect`/`rounded_rect`/`ellipse`/`circle`/`arc`/`move_to`/`line_to`/`quad_to`/`cubic_to`/`arc_to`/`close` | Path 可提前构造；几何是逻辑坐标 |
 | 填充路径 | `fill_path(canvas, path, color)`、`fill_path_paint(canvas, path, paint)` | `path.hpp` 中自由函数 |
@@ -95,7 +95,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 选择字体族（窗口 / 测量一致） | `Application::set_fonts` + `xun::Engine::create_with_fonts`（同一个 `libliui_core_font_desc`） | 五族可选（latin/cjk/numeric/lyrics/alternate）；窗口创建前设置；未设置沿用默认 |
 | 按节点切换字体族 | `Style::font_family`（`default`/`alternate`） | 只影响该节点文本；alternate 族为空时回退默认链 |
 | 派生自定义主题 | `Theme::with_color` / `with_metric` | 复制内置主题并覆盖任意颜色或度量 token，返回新句柄 |
-| 动画曲线、弹簧与节奏常量的纯值原语 | `libliui::ui::Bezier`、`Spring`、`ease`（header-only） | 不持有全局状态；应用仍拥有帧泵与节点值的写入时机 |
+| 动画曲线、弹簧与节奏常量的纯值原语 | `libliui::ui::Bezier`、`Spring`、`AnimatedValue`、`ease`（header-only） | 不持有全局状态；`AnimatedValue` 保存 target/当前值，宿主每帧 `advance(dt)`，Scene/leaf 只读 `value()` |
 
 如果需要图标、自定义高度、complete parts 或自己的绘制逻辑，下降到 Canvas
 原语和描述符；不要把 recipe 变成强制控件树。

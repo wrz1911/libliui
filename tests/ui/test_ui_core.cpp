@@ -45,6 +45,14 @@ int main() {
     }
     check(spring.value > 0.99 && spring.value <= 1.0, "spring settles at target");
     check(spring.settled(1.0), "public spring exposes settled query");
+    AnimatedValue animated;
+    animated.snap(0.0);
+    animated.set_target(1.0);
+    for (int i = 0; i < 1000; ++i) {
+        animated.advance(0.01, 0.28, 0.0);
+    }
+    check(animated.value() > 0.99 && animated.settled(),
+          "animated value channel tracks target");
 
     const Theme light = Theme::light();
     const Theme dark = Theme::dark_theme();

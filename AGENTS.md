@@ -679,6 +679,10 @@
 - custom leaf 诊断（B-723）：`custom_leaf_needs_size` 在消息中指明明宽/高/两轴
   未定界，数值改用该轴的值；`core.xun` 覆盖固定宽 + Hug 高；复核
   `xun.hpp` 头注释，当前范围已包含 image/LayoutCache/rich runs/layout_exempt。
+- 动画值通道（B-726）：`ui::AnimatedValue` 保存 Spring、target 与 value()，
+  `set_target`/`advance(dt,response,bounce)`/`settled()`；宿主拥有帧泵，
+  Scene/leaf 只读值；不引入全局状态或引擎自动时钟；`ui.core_state` 覆盖；
+  应用 ViewState 的 nav/node 弹簧改用该类型。
 - alternate 字体族（B-725）：`libliui_core_font_desc` 追加 alternate；旧
   struct_size 仍兼容；`LIBLIUI_TEXT_STYLE_ALTERNATE` / `core::TextStyle::alternate`；
   xun Style 增 `font_family`（default/alternate），JSON/schema/cache/diff 同步，

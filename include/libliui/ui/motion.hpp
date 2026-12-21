@@ -112,6 +112,38 @@ struct Spring {
     }
 };
 
+// Host-owned target/value channel. Set the target when state changes, then
+// call advance(dt, ...) once per frame; Scene generators and leaf callbacks
+// can read value() without carrying separate progress state.
+struct AnimatedValue {
+    Spring spring;
+    double target = 0.0;
+
+    inline void snap(double value) noexcept {
+        target = value;
+        spring.value = value;
+        spring.velocity = 0.0;
+    }
+
+    inline void set_target(double value) noexcept {
+        if (std::isfinite(value)) {
+            target = value;
+        }
+    }
+
+    inline void advance(double dt, double response, double bounce = 0.0) {
+        spring.advance(target, dt, response, bounce);
+    }
+
+    [[nodiscard]] inline double value() const noexcept {
+        return spring.value;
+    }
+
+    [[nodiscard]] inline bool settled(double epsilon = 0.002) const {
+        return spring.settled(target, epsilon);
+    }
+};
+
 namespace ease {
 inline constexpr Bezier standard{0.2f, 0.0f, 0.0f, 1.0f};
 inline constexpr Bezier emphasized{0.05f, 0.7f, 0.1f, 1.0f};

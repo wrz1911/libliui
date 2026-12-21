@@ -6028,3 +6028,18 @@ ctest --test-dir build -R '^(core\.xun(_json)?|core\.cpp_application|core\.abi_h
 - `core.xun` 覆盖 alternate 解析到 text 样式，JSON 覆盖 font_family 往返；
 - yinpanqimen `--font-alt "Noto Serif CJK SC"` 只让盘面角色切衬线，
   selftest PASS（70 帧），默认字体路径不变。
+
+
+## 312. AnimatedValue 值通道（B-726，2026-12-21）
+
+```sh
+cmake --build build --target libliui_ui_core_test -j 4
+ctest --test-dir build -R '^ui\.core_state$' --output-on-failure
+```
+
+- `ui::AnimatedValue` 保存 `Spring`、`target`，提供 `snap`/`set_target`/
+  `advance`/`value`/`settled`；`ui.core_state` 覆盖目标推进到 1 并收敛；
+- 宿主保留帧泵；Scene/leaf 读 `value()`；不增加全局状态或自动时钟；
+- yinpanqimen 的 `NavAnim`/`NodeAnim` 改用 `motion::AnimatedValue`，
+  默认 `--selftest` PASS（70 帧）、`lap_smoke.py` 30 项 PASS；
+- X-14 仍为部分修：值通道已有，Scene 仍由宿主逐帧重建。
