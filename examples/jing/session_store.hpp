@@ -286,6 +286,13 @@ public:
     bool create_new();
     bool fork_current();
     bool fork_from_entry(std::uint64_t entry_seq, std::string &prefill);
+    // Rename one session (updates the sessions row, in-memory summary and
+    // current_title_ when it is the current session).
+    bool rename_session(std::string_view id, std::string_view title);
+    // In-place edit/resend: removes the given user entry and everything after
+    // it from the current session, restores the Agent history checkpoint at
+    // that entry, and returns the original message text in `prefill`.
+    bool truncate_from_entry(std::uint64_t entry_seq, std::string &prefill);
     bool save_user_checkpoint(std::uint64_t entry_seq,
                               const nlohmann::json &history);
     [[nodiscard]] std::optional<nlohmann::json>

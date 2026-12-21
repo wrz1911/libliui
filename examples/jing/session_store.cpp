@@ -2076,6 +2076,184 @@ bool SessionStore::fork_from_entry(std::uint64_t entry_seq,
     return true;
 }
 
+bool SessionStore::rename_session(std::string_view id,
+                                  std::string_view title) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    std::string trimmed = trim_copy(title);
+    if (trimmed.empty()) {
+        return false;
+    }
+    // Keep titles single-line and bounded (80 bytes at a UTF-8 boundary).
+    trimmed.erase(
+        std::remove_if(trimmed.begin(), trimmed.end(),
+                       [](char c) { return c == '\n' || c == '\r'; }),
+        trimmed.end());
+    if (trimmed.size() > 80) {
+        std::size_t cut = 80;
+        while (cut > 0 &&
+               (static_cast<unsigned char>(trimmed[cut]) & 0xC0u) ==
+                   0x80u) {
+            --cut;
+        }
+        trimmed.resize(cut);
+    }
+    Statement update(db_, "UPDATE sessions SET title = ? WHERE id = ?");
+    if (!update) {
+        return false;
+    }
+    update.bind_text(1, trimmed);
+    update.bind_text(2, id);
+    if (!update.step_done()) {
+        return false;
+    }
+    if (id == current_id_) {
+        current_title_ = trimmed;
+    }
+    for (SessionSummary &summary : summaries_) {
+        if (summary.id == id) {
+            summary.title = trimmed;
+            break;
+        }
+    }
+    summaries_snapshot_.reset();
+    return true;
+}
+
+bool SessionStore::truncate_from_entry(std::uint64_t entry_seq,
+                                       std::string &prefill) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || current_id_.empty() || entry_seq == 0) {
+        return false;
+    }
+    Entry selected;
+    bool found = false;
+    for (const Entry &entry : entries_) {
+        if (entry.id == entry_seq) {
+            selected = entry;
+            found = true;
+            break;
+        }
+    }
+    if (!found || selected.kind != Entry::Kind::user) {
+        return false;
+    }
+    const std::optional<nlohmann::json> checkpoint =
+        user_checkpoint(entry_seq);
+    if (!checkpoint) {
+        return false;
+    }
+    std::string selected_text = selected.text;
+    if (!selected.artifact_id.empty()) {
+        const auto full = read_artifact(selected.artifact_id, 0,
+                                        16u * 1024u * 1024u);
+        if (!full) {
+            return false;
+        }
+        selected_text = *full;
+    }
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        return false;
+    }
+    bool ok = true;
+    {
+        Statement fts(
+            db_,
+            "DELETE FROM events_fts WHERE rowid IN ("
+            "SELECT id FROM events WHERE session_id = ? AND seq >= ?)");
+        ok = static_cast<bool>(fts);
+        if (ok) {
+            fts.bind_text(1, current_id_);
+            fts.bind_int64(2, static_cast<std::int64_t>(entry_seq));
+            ok = fts.step_done();
+        }
+    }
+    if (ok) {
+        Statement del(
+            db_,
+            "DELETE FROM events WHERE session_id = ? AND seq >= ?");
+        ok = static_cast<bool>(del);
+        if (ok) {
+            del.bind_text(1, current_id_);
+            del.bind_int64(2, static_cast<std::int64_t>(entry_seq));
+            ok = del.step_done();
+        }
+    }
+    if (ok) {
+        Statement del_ops(
+            db_,
+            "DELETE FROM operations WHERE session_id = ? AND "
+            "event_seq >= ?");
+        ok = static_cast<bool>(del_ops);
+        if (ok) {
+            del_ops.bind_text(1, current_id_);
+            del_ops.bind_int64(2, static_cast<std::int64_t>(entry_seq));
+            ok = del_ops.step_done();
+        }
+    }
+    if (ok) {
+        Statement del_checkpoints(
+            db_,
+            "DELETE FROM user_checkpoints WHERE session_id = ? AND "
+            "entry_seq >= ?");
+        ok = static_cast<bool>(del_checkpoints);
+        if (ok) {
+            del_checkpoints.bind_text(1, current_id_);
+            del_checkpoints.bind_int64(
+                2, static_cast<std::int64_t>(entry_seq));
+            ok = del_checkpoints.step_done();
+        }
+    }
+    const std::int64_t updated = now_ms();
+    if (ok) {
+        Statement update(
+            db_,
+            "UPDATE sessions SET entry_count = (SELECT COUNT(*) FROM "
+            "events WHERE session_id = ?), updated_at = ? WHERE id = ?");
+        ok = static_cast<bool>(update);
+        if (ok) {
+            update.bind_text(1, current_id_);
+            update.bind_int64(2, updated);
+            update.bind_text(3, current_id_);
+            ok = update.step_done();
+        }
+    }
+    if (ok) {
+        ok = exec_sql(db_, "COMMIT;");
+    }
+    if (!ok) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    entries_.erase(
+        std::remove_if(entries_.begin(), entries_.end(),
+                       [&](const Entry &entry) {
+                           return entry.id >= entry_seq;
+                       }),
+        entries_.end());
+    entries_snapshot_.reset();
+    current_entry_count_ = entries_.size();
+    next_entry_id_ = entry_seq;
+    updated_at_ = updated;
+    (void)set_agent_history(*checkpoint);
+    (void)save_agent_history();
+    if (entries_.empty() && current_title_ != "新对话") {
+        current_title_ = "新对话";
+        Statement title_update(db_,
+                               "UPDATE sessions SET title = ? WHERE id = ?");
+        if (title_update) {
+            title_update.bind_text(1, current_title_);
+            title_update.bind_text(2, current_id_);
+            (void)title_update.step_done();
+        }
+    }
+    update_current_summary();
+    prefill = std::move(selected_text);
+    return true;
+}
+
 std::vector<std::string>
 SessionStore::session_tree_ids(std::string_view id) const {
     std::vector<std::string> result;

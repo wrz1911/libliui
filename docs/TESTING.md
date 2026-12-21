@@ -5538,3 +5538,24 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   png_image 解码 PNG 或 BGRA→RGBA 转换，等比缩放到最高 132px、圆角 6px，
   解码与纹理各缓存 8 张，纹理失效时移除缓存重试；
 - 全部 `jing.*` 测试通过。
+
+## 282. 消息编辑重发、单条导出与会话重命名（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing_session_test libliui_jing -j 4
+./build/libliui_jing_session_test
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `jing.sessions`（session_store_test.cpp）新增 rename/truncate 用例：
+  `rename_session` 去空白后更新当前标题与摘要列表，空标题被拒且不改状态；
+  `truncate_from_entry` 删除指定用户消息及之后事件、operations 与检查点，
+  返回消息文本，恢复该消息前的 Agent 历史，保留更早检查点；截断后追加消息
+  复用被删的 seq 号；assistant 条目不接受截断；截断首条用户消息后会话为空、
+  标题回到“新对话”、历史回到空数组；
+- 主窗口：右键用户消息新增“编辑并重发”（走 truncate_from_entry，文本回填
+  输入框），右键任意条目新增“导出此条”（写 exports/<session>-entry-<id>.md）；
+  会话右键菜单新增“重命名”及模态输入对话框（TextField + 光标，Enter 保存 /
+  Esc 取消 / Ctrl+A / 粘贴 / 输入法），World 增加
+  `jing.session_menu.rename` 节点；
+- 全部 `jing.*` 测试通过。

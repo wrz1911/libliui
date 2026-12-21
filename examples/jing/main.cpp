@@ -953,6 +953,31 @@ Rect delete_session_confirm_cancel_rect() {
                 panel.y + panel.height - 60.0f, 84.0f, 38.0f};
 }
 
+Rect rename_session_dialog_rect() {
+    const float width = std::min(380.0f, window_width - 32.0f);
+    const float height = 160.0f;
+    return Rect{(window_width - width) * 0.5f,
+                (window_height - height) * 0.5f, width, height};
+}
+
+Rect rename_session_field_rect() {
+    const Rect panel = rename_session_dialog_rect();
+    return Rect{panel.x + 20.0f, panel.y + 52.0f, panel.width - 40.0f,
+                38.0f};
+}
+
+Rect rename_session_ok_rect() {
+    const Rect panel = rename_session_dialog_rect();
+    return Rect{panel.x + panel.width - 104.0f,
+                panel.y + panel.height - 50.0f, 84.0f, 34.0f};
+}
+
+Rect rename_session_cancel_rect() {
+    const Rect panel = rename_session_dialog_rect();
+    return Rect{panel.x + panel.width - 196.0f,
+                panel.y + panel.height - 50.0f, 84.0f, 34.0f};
+}
+
 bool contains(const Rect &rect, float x, float y) {
     return x >= rect.x && x < rect.x + rect.width && y >= rect.y &&
            y < rect.y + rect.height;
@@ -5213,6 +5238,9 @@ public:
         if (auto created = TextEdit::create(false)) {
             host_edit_.emplace(std::move(*created));
         }
+        if (auto created = TextEdit::create(false)) {
+            rename_edit_.emplace(std::move(*created));
+        }
         conversation_view_cache_.render_context = &entry_render_context_;
         system_view_cache_.render_context = &entry_render_context_;
         trajectory_view_cache_.render_context = &entry_render_context_;
@@ -6590,6 +6618,196 @@ public:
         set_input_focus(true);
         prefill = std::string(input_text());
         status = "已从消息创建分支；可编辑后发送";
+        request_frame();
+        return true;
+    }
+
+    // In-place edit/resend: truncate the current session at this user
+    // message, restore the Agent checkpoint, and put the message back in the
+    // input box for editing before sending again.
+    bool begin_edit_resend(std::uint64_t entry_seq) {
+        if (busy_ || !session_store || !agent) {
+            status = busy_ ? "当前任务运行中，完成后再编辑重发"
+                           : "会话存储不可用";
+            request_frame();
+            return false;
+        }
+        if (worker_.joinable()) {
+            worker_.join();
+        }
+        std::string prefill;
+        if (!session_store->truncate_from_entry(entry_seq, prefill)) {
+            status = "这条消息无法编辑重发";
+            request_frame();
+            return false;
+        }
+        clear_published_messages();
+        (void)agent->set_history(session_store->agent_history());
+        apply_session_settings();
+        model_menu_open_ = false;
+        permission_menu_open_ = false;
+        input_clear_state();
+        approval_command_.reset();
+        conversation_scroll_ = 0.0f;
+        conversation_scroll_to_bottom_ = true;
+        system_scroll_ = 0.0f;
+        sidebar_scroll_ = 0.0f;
+        trajectory_scroll_ = 0.0f;
+        trajectory_scroll_to_bottom_ = false;
+        settle_scroll_animation();
+        conversation_follow_live_ = false;
+        context_usage_valid_ = false;
+        context_tokens_ = 0;
+        context_window_tokens_ = 0;
+        turn_cancelled_ = false;
+        clear_live_stream_state();
+        turn_process_log_.clear();
+        turn_process_labels_.clear();
+        set_input_text(std::move(prefill));
+        set_input_focus(true);
+        status = "已撤回这条消息，编辑后重新发送";
+        request_frame();
+        return true;
+    }
+
+    // Exports one entry as a Markdown file under <state>/exports/.
+    bool export_entry_by_id(std::uint64_t entry_id) {
+        if (!session_store || entry_id == 0) {
+            return false;
+        }
+        const auto entries = session_store->entries_snapshot();
+        if (!entries) {
+            return false;
+        }
+        const Entry *found = nullptr;
+        for (const Entry &entry : *entries) {
+            if (entry.id == entry_id) {
+                found = &entry;
+                break;
+            }
+        }
+        if (found == nullptr) {
+            return false;
+        }
+        std::string body;
+        if (!found->artifact_id.empty()) {
+            const auto read = session_store->read_artifact(
+                found->artifact_id, 0, 16u * 1024u * 1024u);
+            if (read) {
+                body = *read;
+            }
+        }
+        if (body.empty()) {
+            body = strip_artifact_preview(found->text, found->artifact_id);
+        }
+        if (body.empty()) {
+            status = "这条消息没有可导出的文本";
+            request_frame();
+            return false;
+        }
+        std::string content = "# " + found->title + "\n\n";
+        if (found->timestamp > 0) {
+            content += "时间: ";
+            content += entry_time_label(found->timestamp);
+            content += "\n\n";
+        }
+        if (found->kind == Entry::Kind::tool) {
+            content += "```\n";
+            content += body;
+            content += "\n```\n";
+        } else {
+            content += body;
+            if (content.empty() || content.back() != '\n') {
+                content.push_back('\n');
+            }
+        }
+        const std::filesystem::path directory =
+            session_store->root() / "exports";
+        std::error_code error;
+        std::filesystem::create_directories(directory, error);
+        if (error) {
+            status = "不能创建导出目录: " + error.message();
+            request_frame();
+            return false;
+        }
+        const std::filesystem::path path =
+            directory /
+            (session_store->current_id() + "-entry-" +
+             std::to_string(entry_id) + ".md");
+        std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+        if (!stream) {
+            status = "写入单条导出文件失败";
+            request_frame();
+            return false;
+        }
+        stream.write(content.data(),
+                     static_cast<std::streamsize>(content.size()));
+        if (!stream.good()) {
+            status = "写入单条导出文件失败";
+            request_frame();
+            return false;
+        }
+        status = "已导出此条: " + path.string();
+        request_frame();
+        return true;
+    }
+
+    bool export_context_entry() {
+        return export_entry_by_id(text_context_menu_entry_id_);
+    }
+
+    void open_rename_session_dialog(const std::string &id) {
+        if (!session_store || id.empty()) {
+            return;
+        }
+        rename_session_id_ = id;
+        rename_session_dialog_open_ = true;
+        session_context_menu_open_ = false;
+        if (rename_edit_) {
+            const std::string title = session_title_for(id);
+            (void)rename_edit_->set_text(
+                title == "新对话" ? std::string() : title);
+            (void)rename_edit_->select_all();
+            (void)rename_edit_->clear_preedit();
+        }
+        if (input_focused_) {
+            set_input_focus(false);
+        }
+        if (search_focused_) {
+            set_search_focus(false);
+        }
+        request_frame();
+    }
+
+    void close_rename_session_dialog() {
+        rename_session_dialog_open_ = false;
+        if (rename_edit_) {
+            (void)rename_edit_->clear_preedit();
+        }
+        request_frame();
+    }
+
+    bool confirm_rename_session() {
+        if (!rename_session_dialog_open_ || !session_store ||
+            !rename_edit_) {
+            return false;
+        }
+        const std::string title = trim_copy(rename_edit_->text());
+        if (title.empty()) {
+            status = "会话名称不能为空";
+            request_frame();
+            return false;
+        }
+        if (!session_store->rename_session(rename_session_id_, title)) {
+            status = "重命名会话失败";
+            request_frame();
+            return false;
+        }
+        rename_session_dialog_open_ = false;
+        if (rename_edit_) {
+            (void)rename_edit_->clear_preedit();
+        }
+        status = "已重命名会话";
         request_frame();
         return true;
     }
@@ -11674,8 +11892,9 @@ public:
     }
 
     int session_context_menu_count() const {
-        // Archived sessions get a second item: delete (with confirmation).
-        return session_context_menu_archived_ ? 2 : 1;
+        // Every session can be archived and renamed; archived sessions also
+        // offer delete (with confirmation).
+        return session_context_menu_archived_ ? 3 : 2;
     }
 
     Rect session_context_menu_rect() const {
@@ -11703,6 +11922,9 @@ public:
         if (index == 0) {
             return session_context_menu_archived_ ? "取消归档" : "归档";
         }
+        if (index == 1) {
+            return "重命名";
+        }
         return "删除";
     }
 
@@ -11719,7 +11941,9 @@ public:
             (void)canvas.draw_text(
                 row.x + 6.0f, row.y + 19.0f,
                 session_context_menu_label(index), TextRole::body,
-                index == 1 ? ThemeColor::danger : ThemeColor::text);
+                session_context_menu_label(index) == "删除"
+                    ? ThemeColor::danger
+                    : ThemeColor::text);
         }
     }
 
@@ -12110,9 +12334,19 @@ public:
         text_selection_dragging_ = false;
     }
 
+    int text_context_edit_index() const {
+        return text_context_menu_branch_entry_ != 0 ? 2 : -1;
+    }
+
     int text_context_copy_entry_index() const {
         return 1 +
-               (text_context_menu_branch_entry_ != 0 ? 1 : 0);
+               (text_context_menu_branch_entry_ != 0 ? 2 : 0);
+    }
+
+    int text_context_export_index() const {
+        return text_context_menu_entry_id_ != 0
+                   ? text_context_copy_entry_index() + 1
+                   : -1;
     }
 
     int text_context_menu_count() const {
@@ -12124,8 +12358,14 @@ public:
             TextContextMenuTarget::none) {
             return 0;
         }
-        return 1 + (text_context_menu_branch_entry_ != 0 ? 1 : 0) +
-               (text_context_menu_entry_id_ != 0 ? 1 : 0);
+        int count = 1;
+        if (text_context_menu_branch_entry_ != 0) {
+            count += 2; // branch + edit/resend
+        }
+        if (text_context_menu_entry_id_ != 0) {
+            count += 2; // copy entry + export entry
+        }
+        return count;
     }
 
     std::string text_context_menu_label(int index) const {
@@ -12135,9 +12375,16 @@ public:
                 text_context_menu_branch_entry_ != 0) {
                 return "从此消息分支";
             }
+            if (index == text_context_edit_index()) {
+                return "编辑并重发";
+            }
             if (text_context_menu_entry_id_ != 0 &&
                 index == text_context_copy_entry_index()) {
                 return "复制此条";
+            }
+            if (text_context_menu_entry_id_ != 0 &&
+                index == text_context_export_index()) {
+                return "导出此条";
             }
             return "复制";
         }
@@ -12160,8 +12407,15 @@ public:
                            text_context_menu_branch_entry_)
                            .has_value();
             }
+            if (index == text_context_edit_index()) {
+                return !busy_ && session_store &&
+                       session_store->user_checkpoint(
+                           text_context_menu_branch_entry_)
+                           .has_value();
+            }
             if (text_context_menu_entry_id_ != 0 &&
-                index == text_context_copy_entry_index()) {
+                (index == text_context_copy_entry_index() ||
+                 index == text_context_export_index())) {
                 return true;
             }
             return !selected_text_for_target(
@@ -12267,9 +12521,15 @@ public:
             std::string prefill;
             (void)fork_conversation_from_entry(
                 text_context_menu_branch_entry_, prefill);
+        } else if (index == text_context_edit_index()) {
+            (void)begin_edit_resend(
+                text_context_menu_branch_entry_);
         } else if (text_context_menu_entry_id_ != 0 &&
                    index == text_context_copy_entry_index()) {
             (void)copy_context_entry();
+        } else if (text_context_menu_entry_id_ != 0 &&
+                   index == text_context_export_index()) {
+            (void)export_entry_by_id(text_context_menu_entry_id_);
         } else if (index == 0 && window != nullptr) {
             const std::string text =
                 selected_text_for_target(
@@ -12621,6 +12881,19 @@ public:
     }
 
     void handle_pointer(const PointerEvent &event) {
+        if (rename_session_dialog_open_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                if (contains(rename_session_ok_rect(), event.x,
+                             event.y)) {
+                    (void)confirm_rename_session();
+                } else if (contains(rename_session_cancel_rect(),
+                                    event.x, event.y)) {
+                    close_rename_session_dialog();
+                }
+            }
+            return;
+        }
         if (delete_session_pending_) {
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
@@ -13124,6 +13397,8 @@ public:
                     session_context_menu_open_ = false;
                     if (hit == 0) {
                         (void)archive_conversation(id, !archived);
+                    } else if (hit == 1) {
+                        open_rename_session_dialog(id);
                     } else {
                         (void)request_delete_archived_session(id);
                     }
@@ -13492,6 +13767,47 @@ public:
             input_modifiers_ = event.mods;
         }
         if (!event.pressed) {
+            return;
+        }
+        if (rename_session_dialog_open_) {
+            if (event.keysym == XKB_KEY_Escape) {
+                close_rename_session_dialog();
+                return;
+            }
+            if (event.keysym == XKB_KEY_Return ||
+                event.keysym == XKB_KEY_KP_Enter) {
+                if (!event.repeat) {
+                    (void)confirm_rename_session();
+                }
+                return;
+            }
+            if (rename_edit_) {
+                const bool ctrl = (event.mods & key_mod_ctrl) != 0;
+                if (event.keysym == XKB_KEY_BackSpace) {
+                    (void)rename_edit_->delete_backward(ctrl);
+                    request_frame();
+                    return;
+                }
+                if (event.keysym == XKB_KEY_Delete) {
+                    (void)rename_edit_->delete_forward(ctrl);
+                    request_frame();
+                    return;
+                }
+                if (ctrl &&
+                    (event.keysym == XKB_KEY_a ||
+                     event.keysym == XKB_KEY_A)) {
+                    (void)rename_edit_->select_all();
+                    request_frame();
+                    return;
+                }
+                const bool modifier =
+                    (event.mods & (key_mod_ctrl | key_mod_alt |
+                                   key_mod_super)) != 0;
+                if (!modifier && !event.text.empty()) {
+                    (void)rename_edit_->insert_text(event.text);
+                    request_frame();
+                }
+            }
             return;
         }
         if (delete_session_pending_) {
@@ -13889,6 +14205,13 @@ public:
     }
 
     void handle_text(const TextInputEvent &event) {
+        if (rename_session_dialog_open_) {
+            if (rename_edit_) {
+                (void)rename_edit_->apply_text_input(event);
+            }
+            request_frame();
+            return;
+        }
         if (search_focused_) {
             if (account_panel_open_ || model_menu_open_ ||
                 permission_menu_open_) {
@@ -13926,6 +14249,21 @@ public:
     }
 
     void handle_paste(std::string_view text) {
+        if (rename_session_dialog_open_) {
+            if (rename_edit_) {
+                std::string filtered;
+                for (const char c : text) {
+                    if (c != '\n' && c != '\r' && c != '\t') {
+                        filtered += c;
+                    }
+                }
+                if (!filtered.empty()) {
+                    (void)rename_edit_->insert_text(filtered);
+                }
+            }
+            request_frame();
+            return;
+        }
         if (account_panel_open_ &&
             settings_tab_ == SettingsTab::hosts &&
             host_input_focused_) {
@@ -14613,6 +14951,66 @@ public:
             (void)canvas.draw_text(
                 dialog.x + 24.0f, dialog.y + dialog.height - 16.0f,
                 "Enter 确认删除 · Esc 取消", TextRole::caption,
+                ThemeColor::text_dim);
+        }
+        if (rename_session_dialog_open_) {
+            (void)canvas.base().fill_rect(
+                Rect{0.0f, 0.0f, size->width, size->height},
+                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+            const Rect dialog = rename_session_dialog_rect();
+            (void)canvas.fill(dialog, 16.0f, ThemeColor::elevated);
+            (void)canvas.stroke(dialog, 16.0f, 1.0f, ThemeColor::border);
+            (void)canvas.draw_text(dialog.x + 20.0f,
+                                   dialog.y + 34.0f, "重命名会话",
+                                   TextRole::title, ThemeColor::text);
+            const Rect field = rename_session_field_rect();
+            std::string shown =
+                rename_edit_ ? std::string(rename_edit_->text())
+                             : std::string();
+            const std::string_view preedit =
+                rename_edit_ ? rename_edit_->preedit()
+                             : std::string_view{};
+            const std::size_t cursor =
+                rename_edit_ ? rename_edit_->cursor() : 0;
+            if (!preedit.empty()) {
+                shown.insert(std::min(cursor, shown.size()), preedit);
+            }
+            libliui::ui::TextFieldDesc field_desc;
+            field_desc.value = shown;
+            field_desc.placeholder = "会话名称";
+            field_desc.state =
+                libliui::ui::TextFieldState::focused;
+            field_desc.height = 38.0f;
+            (void)libliui::ui::draw_text_field(canvas, field,
+                                               field_desc);
+            const std::size_t caret_bytes = std::min(
+                cursor + preedit.size(), shown.size());
+            const auto width = canvas.measure_text(
+                shown.substr(0, caret_bytes), TextRole::label,
+                ThemeColor::text);
+            const float caret_x = std::min(
+                field.x + 12.0f + (width ? *width : 0.0f),
+                field.x + field.width - 4.0f);
+            rename_caret_rect_ =
+                Rect{caret_x, field.y + 9.0f, 2.0f,
+                     field.height - 18.0f};
+            (void)canvas.fill(rename_caret_rect_, 0.0f,
+                              ThemeColor::accent);
+            libliui::ui::ButtonDesc cancel;
+            cancel.label = "取消";
+            cancel.kind = libliui::ui::ButtonKind::secondary;
+            cancel.height = 34.0f;
+            (void)libliui::ui::draw_button(
+                canvas, rename_session_cancel_rect(), cancel);
+            libliui::ui::ButtonDesc ok;
+            ok.label = "保存";
+            ok.kind = libliui::ui::ButtonKind::primary;
+            ok.height = 34.0f;
+            (void)libliui::ui::draw_button(
+                canvas, rename_session_ok_rect(), ok);
+            (void)canvas.draw_text(
+                dialog.x + 20.0f, dialog.y + dialog.height - 16.0f,
+                "Enter 保存 · Esc 取消", TextRole::caption,
                 ThemeColor::text_dim);
         }
         if (approval_command_) {
@@ -18110,11 +18508,14 @@ private:
             set_dynamic_node(menu);
             for (int index = 0;
                  index < session_context_menu_count(); ++index) {
-                const std::string node_id =
-                    index == 0 ? std::string("jing.session_menu.toggle")
-                               : std::string("jing.session_menu.delete");
                 const std::string label =
                     session_context_menu_label(index);
+                const std::string node_id =
+                    index == 0
+                        ? std::string("jing.session_menu.toggle")
+                        : (index == 1
+                               ? std::string("jing.session_menu.rename")
+                               : std::string("jing.session_menu.delete"));
                 const Rect row =
                     session_context_menu_item_rect(index);
                 libliui_agency_node_desc item{};
@@ -18127,7 +18528,9 @@ private:
                 item.description =
                     index == 0
                         ? "归档或取消归档这个会话"
-                        : "删除已归档会话树（需确认）";
+                        : (index == 1
+                               ? "重命名这个会话"
+                               : "删除已归档会话树（需确认）");
                 item.value = label.c_str();
                 item.bounds[0] = row.x;
                 item.bounds[1] = row.y;
@@ -20080,7 +20483,24 @@ private:
         // host_input_text() returns a std::string by value; keep it alive
         // until after set_text_input() reads state.surrounding.
         std::string host_surrounding;
-        if (search_focused_) {
+        if (rename_session_dialog_open_ && rename_edit_) {
+            state.enabled = true;
+            const Rect field = rename_session_field_rect();
+            state.x = static_cast<std::int32_t>(
+                std::lround(field.x + 12.0f));
+            state.y = static_cast<std::int32_t>(
+                std::lround(field.y + 8.0f));
+            state.w = 2;
+            state.h = std::max(
+                1, static_cast<std::int32_t>(
+                       std::lround(field.height - 16.0f)));
+            host_surrounding = std::string(rename_edit_->text());
+            state.surrounding = host_surrounding;
+            state.cursor = static_cast<std::int32_t>(
+                rename_edit_->cursor());
+            state.anchor = static_cast<std::int32_t>(
+                rename_edit_->anchor());
+        } else if (search_focused_) {
             state.enabled = true;
             Rect caret = search_caret_rect_;
             if (caret.width <= 0.0f || caret.height <= 0.0f) {
@@ -20606,6 +21026,10 @@ private:
     float text_context_menu_y_ = 0.0f;
     std::uint64_t text_context_menu_branch_entry_ = 0;
     std::uint64_t text_context_menu_entry_id_ = 0;
+    bool rename_session_dialog_open_ = false;
+    std::string rename_session_id_;
+    Rect rename_caret_rect_{};
+    std::optional<TextEdit> rename_edit_;
     TextSelection text_selection_;
     bool text_selection_dragging_ = false;
     std::unique_ptr<DocumentHitTester> hit_tester_;

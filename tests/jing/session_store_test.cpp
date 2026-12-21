@@ -1298,6 +1298,98 @@ int main() {
         std::filesystem::remove_all(branch_root, error);
     }
 
+    {
+        // rename_session and truncate_from_entry (edit/resend).
+        std::error_code error;
+        const std::filesystem::path edit_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-edit-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(edit_root, error);
+        auto opened = jing::SessionStore::open(edit_root.string());
+        check(opened.has_value(), "open edit test store");
+        if (opened) {
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(), "create edit test session");
+            const std::string session_id = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你", "旧愿望"),
+                  "edit test first user");
+            const std::uint64_t first_seq = store.newest_entry_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::assistant, "景", "旧回答"),
+                  "edit test first assistant");
+            const std::uint64_t answer_seq = store.newest_entry_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "被撤回的第二条"),
+                  "edit test second user");
+            const std::uint64_t second_seq = store.newest_entry_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::assistant, "景", "旧回答二"),
+                  "edit test second assistant");
+            nlohmann::json empty_history = nlohmann::json::array();
+            nlohmann::json before_second = nlohmann::json::array(
+                {{{"role", "user"}, {"content", "旧愿望"}},
+                 {{"role", "assistant"}, {"content", "旧回答"}}});
+            check(store.save_user_checkpoint(first_seq, empty_history),
+                  "edit test first checkpoint");
+            check(store.save_user_checkpoint(second_seq, before_second),
+                  "edit test second checkpoint");
+
+            check(store.rename_session(session_id, "  新标题  "),
+                  "rename_session updates the session");
+            check(store.current_title() == "新标题",
+                  "rename_session updates the current title");
+            const auto summaries = store.sessions();
+            const auto renamed = std::find_if(
+                summaries.begin(), summaries.end(),
+                [&](const jing::SessionSummary &summary) {
+                    return summary.id == session_id;
+                });
+            check(renamed != summaries.end() &&
+                      renamed->title == "新标题",
+                  "rename_session updates the summary list");
+            check(!store.rename_session(session_id, "   "),
+                  "empty rename is rejected");
+            check(store.current_title() == "新标题",
+                  "failed rename leaves the title unchanged");
+
+            std::string prefill;
+            check(store.truncate_from_entry(second_seq, prefill),
+                  "truncate_from_entry removes the message and tail");
+            check(prefill == "被撤回的第二条",
+                  "truncate_from_entry returns the message text");
+            check(store.entries().size() == 2 &&
+                      store.entries().back().text == "旧回答",
+                  "truncate_from_entry keeps earlier events");
+            check(store.agent_history() == before_second,
+                  "truncate_from_entry restores the Agent history");
+            check(!store.user_checkpoint(second_seq).has_value() &&
+                      store.user_checkpoint(first_seq).has_value(),
+                  "truncate_from_entry drops later checkpoints only");
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "编辑后的愿望"),
+                  "append after truncate");
+            check(store.newest_entry_id() == second_seq,
+                  "truncated seq numbers are reused");
+            std::string ignored;
+            check(!store.truncate_from_entry(answer_seq, ignored) &&
+                      store.entries().size() == 3,
+                  "assistant entries cannot be truncated");
+            check(store.truncate_from_entry(first_seq, prefill) &&
+                      prefill == "旧愿望" &&
+                      store.entries().empty(),
+                  "truncating the first user message clears the session");
+            check(store.current_title() == "新对话",
+                  "empty session title resets to 新对话");
+            check(store.agent_history() == empty_history,
+                  "first message truncate restores the empty history");
+        }
+        std::filesystem::remove_all(edit_root, error);
+    }
+
 
     {
         // append_to / save_agent_history_for: background session writes do
