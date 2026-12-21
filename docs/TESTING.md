@@ -5967,3 +5967,17 @@ ctest --test-dir build -R '^core\.xun_draw$' --output-on-failure
   yinpanqimen 的 `draw_hairline` 改用 `ui::Canvas::draw_separator`，selftest /
   lap_smoke / 截图复验；
 - 不改变 C ABI；ui 控件仍未进入 Scene 节点树，保持回调式边界。
+
+
+## 308. 字体族公开入口（B-722，2026-12-21）
+
+```sh
+ctest --test-dir build -R '^(core\.cpp_application|core\.xun_draw|core\.abi_symbols|core\.abi_headers|core\.abi_inventory|core\.llm_api_index)$' --output-on-failure
+```
+
+- `libliui_core_text_context_create_with_fonts` 与 `libliui_core_application_set_fonts`
+  增加公开入口；`libliui_core_font_desc` 校验 `struct_size`/字符串长度；
+- `core.cpp_application` 覆盖 headless 应用拒绝 `set_fonts`；
+  `core.xun_draw` 覆盖 Engine 创建路径；ABI 符号/头快照和 LLM API 索引同步；
+- yinpanqimen 的 `--font-cjk` 同时设置窗口和 Engine；自定义字体 selftest PASS，
+  默认字体 selftest/lap_smoke 保持通过；未引入每节点 face 或字体文件格式。

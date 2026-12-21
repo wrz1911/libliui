@@ -1,0 +1,61 @@
+# 字体族公开入口（B-722）
+
+## 1. 公开类型与函数
+
+`include/libliui/core/font.h` 定义每族可选的字体族名：
+
+```c
+typedef struct libliui_core_font_desc {
+    uint32_t struct_size;
+    const char *latin;
+    uint32_t latin_length;
+    const char *cjk;
+    uint32_t cjk_length;
+    const char *numeric;
+    uint32_t numeric_length;
+    const char *lyrics;
+    uint32_t lyrics_length;
+} libliui_core_font_desc;
+```
+
+- 空字段（`NULL`/长度 0）沿用内置默认；
+- 字符串只在调用期间读取，库内部复制；
+- `struct_size` 必须为 `sizeof(libliui_core_font_desc)` 或更大；
+- 名字交给 Fontconfig 解析；未知家族按 Fontconfig 回退，不产生结构化错误。
+
+入口：
+
+| 场景 | 入口 |
+|---|---|
+| Wayland 应用（窗口与 ui 文本） | `libliui_core_application_set_fonts` / `Application::set_fonts` |
+| headless 文本上下文 | `libliui_core_text_context_create_with_fonts` |
+| 巽为风求解器 | `xun::Engine::create_with_fonts` |
+
+## 2. 使用顺序
+
+1. 创建 application；
+2. 在创建任何窗口、启动事件循环之前调用 `set_fonts`；
+3. headless 侧用同一个 descriptor 创建 `xun::Engine`，保证测量和绘制使用同一组字体；
+4. 之后不要沿用旧 `LayoutCache`（换字体实例会使缓存失效）。
+
+`set_fonts` 会重建 Wayland 字体状态（包括窗口的 Fonts/Shaper/Atlas 依赖），
+因此不能在已有窗口或正在运行时调用；headless 应用返回
+`LIBLIUI_RESULT_UNSUPPORTED`。传 `NULL` 恢复内置默认。
+
+## 3. 边界
+
+- 只有字体族名，不是字体文件、字重轴或每节点 face；
+- `TextRole` 仍是 9 档字号，`bold`/mono 仍由现有样式决定；
+- xun 没有按节点指定字体的字段；一个 Engine/Window 共用一组四族配置；
+- 默认值未改变：不设置时为原有 Noto Sans / Fontconfig 回退。
+
+## 4. 验证
+
+```sh
+ctest --test-dir build -R '^(core\.cpp_application|core\.abi_symbols|core\.abi_headers|core\.llm_api_index)$' --output-on-failure
+```
+
+- `core.cpp_application` 验证 headless 应用拒绝 `set_fonts`；
+- `core.xun_draw` 与 `core.abi_*` 覆盖 Engine 创建路径和新增符号；
+- yinpanqimen 的 `--font-cjk` 使用同一个 descriptor 设置窗口 + Engine；
+  截图确认中文字体变为 Noto Serif CJK SC，默认字体路径仍为 Noto Sans。

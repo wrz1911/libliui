@@ -6,6 +6,7 @@
 #include "libliui/core/canvas.h"
 #include "libliui/core/error.h"
 #include "libliui/core/export.h"
+#include "libliui/core/font.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -165,6 +166,10 @@ typedef struct libliui_core_text_context libliui_core_text_context;
 
 LIBLIUI_API libliui_result
 libliui_core_text_context_create(libliui_core_text_context **out_context);
+LIBLIUI_API libliui_result
+libliui_core_text_context_create_with_fonts(
+    const libliui_core_font_desc *fonts,
+    libliui_core_text_context **out_context);
 LIBLIUI_API void
 libliui_core_text_context_destroy(libliui_core_text_context *context);
 LIBLIUI_API libliui_result

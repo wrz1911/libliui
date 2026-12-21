@@ -24,6 +24,7 @@
 #include "libliui/core/application.h"
 #include "libliui/core/canvas.h"
 #include "libliui/core/color.h"
+#include "libliui/core/font.h"
 #include "libliui/core/window.h"
 
 namespace libliui::ui {
@@ -44,11 +45,12 @@ struct WaylandState {
     libliui::text::Atlas atlas;
     libliui::ui::PathMaskCache path_masks;
 
-    explicit WaylandState(libliui::Loop &loop)
+    explicit WaylandState(libliui::Loop &loop,
+                          const libliui::text::FontSpec &font_spec = {})
     : display(loop),
       gpu(display.display),
       renderer(gpu),
-      fonts(libliui::text::FontSpec{}),
+      fonts(font_spec),
       shaper(fonts),
       atlas(renderer, fonts),
       path_masks(renderer) {}
@@ -57,6 +59,29 @@ struct WaylandState {
     // event. Public GPU handles created before recovery become stale.
     bool recover_gpu();
 };
+
+inline bool font_spec_from_desc(const libliui_core_font_desc *desc,
+                                libliui::text::FontSpec &out) {
+    if (desc == nullptr) {
+        out = {};
+        return true;
+    }
+    if (desc->struct_size < sizeof(*desc)) {
+        return false;
+    }
+    const auto read = [](const char *text, std::uint32_t length,
+                         std::string &target) {
+        if (length != 0 && text == nullptr) {
+            return false;
+        }
+        target.assign(text != nullptr ? text : "", text != nullptr ? length : 0);
+        return true;
+    };
+    return read(desc->latin, desc->latin_length, out.latin) &&
+           read(desc->cjk, desc->cjk_length, out.cjk) &&
+           read(desc->numeric, desc->numeric_length, out.numeric) &&
+           read(desc->lyrics, desc->lyrics_length, out.lyrics);
+}
 
 struct libliui_core_canvas {
     libliui::ui::Painter *painter = nullptr;

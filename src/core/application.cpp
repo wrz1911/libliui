@@ -62,6 +62,44 @@ libliui_core_application_create(const libliui_core_application_desc *desc,
     }
 }
 
+extern "C" libliui_result
+libliui_core_application_set_fonts(libliui_core_application *app,
+                                   const libliui_core_font_desc *fonts) {
+    if (app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (app->owner != std::this_thread::get_id() ||
+        app->started.load(std::memory_order_acquire) ||
+        !app->windows.empty()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (app->wayland == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    libliui::text::FontSpec spec;
+    if (!font_spec_from_desc(fonts, spec)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        // Display's destructor clears the loop's single Wayland poll hook, so
+        // the old state must be destroyed before the replacement registers
+        // its own hook.
+        app->wayland.reset();
+        auto replacement =
+            std::make_unique<WaylandState>(*app->loop, spec);
+        app->wayland = std::move(replacement);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (const std::exception &error) {
+        libliui::log::error("libliui_core_application_set_fonts failed: {}",
+                            error.what());
+        return LIBLIUI_RESULT_PLATFORM;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
 extern "C" void libliui_core_application_destroy(libliui_core_application *app) {
     delete app;
 }

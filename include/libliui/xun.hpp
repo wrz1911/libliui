@@ -3969,9 +3969,16 @@ class Engine {
 public:
     [[nodiscard]] static std::expected<Engine, ui::Error>
     create(Tokens tokens = {}) {
+        return create_with_fonts(tokens, nullptr);
+    }
+
+    [[nodiscard]] static std::expected<Engine, ui::Error>
+    create_with_fonts(Tokens tokens,
+                      const libliui_core_font_desc *fonts) {
         libliui_core_text_context *context = nullptr;
-        const libliui_result result =
-            libliui_core_text_context_create(&context);
+        const libliui_result result = fonts != nullptr
+            ? libliui_core_text_context_create_with_fonts(fonts, &context)
+            : libliui_core_text_context_create(&context);
         if (result != LIBLIUI_RESULT_OK) {
             return std::unexpected(ui::make_error(result));
         }

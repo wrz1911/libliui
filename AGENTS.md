@@ -672,6 +672,10 @@
 - custom leaf / ui 桥接（B-721）：`core::Canvas::from_native` 提供帧内非拥有
   视图，custom leaf 可构造 `ui::Canvas` 调用 `ui::*`；yinpanqimen 的 hairline
   leaf 改用 `ui::Canvas::draw_separator`；C++ 无 C ABI 变化。
+- 字体族入口（B-722）：公开 `libliui_core_font_desc`；`Application::set_fonts` /
+  `libliui_core_application_set_fonts` 在窗口创建前重建 Wayland 字体状态；
+  `libliui_core_text_context_create_with_fonts` 与 `xun::Engine::create_with_fonts`
+  供 headless 测量；四族可选，无每节点 face；C ABI/头快照/API 索引同步。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

@@ -63,6 +63,7 @@
   B-719 增加 Style ColorMix 颜色插值；
   B-720 让全部 Theme 颜色 token 与度量 token 可写；
   B-721 让 custom leaf 可通过 `Canvas::from_native` 调用 `ui::*` 绘制；
+  B-722 增加字体族公开入口（application/window 与 headless text context）；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

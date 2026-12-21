@@ -41,6 +41,13 @@ int main() {
     if (!application.has_value()) {
         return 1;
     }
+    libliui_core_font_desc font_desc{};
+    font_desc.struct_size = sizeof(font_desc);
+    auto fonts = application->set_fonts(font_desc);
+    CHECK(!fonts.has_value());
+    if (!fonts.has_value()) {
+        CHECK(fonts.error().code == LIBLIUI_RESULT_UNSUPPORTED);
+    }
 
     auto headless_window = Window::create(
         *application,

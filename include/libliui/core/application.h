@@ -4,6 +4,7 @@
 
 #include "libliui/core/error.h"
 #include "libliui/core/export.h"
+#include "libliui/core/font.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,6 +36,16 @@ typedef struct libliui_core_application_desc {
 LIBLIUI_API libliui_result
 libliui_core_application_create(const libliui_core_application_desc *desc,
                                 libliui_core_application **out);
+
+/*
+ * Replaces the application's font-family selection before any window exists.
+ * Passing NULL restores the built-in defaults. On a headless application this
+ * returns LIBLIUI_RESULT_UNSUPPORTED. Rebuilding the Wayland font state
+ * invalidates any text layout caches held by callers.
+ */
+LIBLIUI_API libliui_result
+libliui_core_application_set_fonts(libliui_core_application *app,
+                                   const libliui_core_font_desc *fonts);
 
 /* The application must not be running. Passing NULL is a no-op. */
 LIBLIUI_API void libliui_core_application_destroy(libliui_core_application *app);

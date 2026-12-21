@@ -67,6 +67,12 @@ public:
         return to_expected(libliui_core_application_stop(handle_));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    set_fonts(const libliui_core_font_desc &fonts) {
+        return to_expected(
+            libliui_core_application_set_fonts(handle_, &fonts));
+    }
+
     [[nodiscard]] std::expected<void, Error> post(libliui_core_task_fn task, void *userdata) {
         return to_expected(libliui_core_application_post(handle_, task, userdata));
     }

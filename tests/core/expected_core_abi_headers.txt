@@ -6,6 +6,7 @@ headers:
   libliui/core/color.h
   libliui/core/error.h
   libliui/core/export.h
+  libliui/core/font.h
   libliui/core/gradient.h
   libliui/core/image.h
   libliui/core/input.h
@@ -32,6 +33,7 @@ header libliui/core/application.h
   function libliui_core_application_destroy : void (libliui_core_application *)
   function libliui_core_application_post : libliui_result (libliui_core_application *, libliui_core_task_fn, void *)
   function libliui_core_application_run : libliui_result (libliui_core_application *)
+  function libliui_core_application_set_fonts : libliui_result (libliui_core_application *, const libliui_core_font_desc *)
   function libliui_core_application_stop : libliui_result (libliui_core_application *)
 header libliui/core/canvas.h
   macro LIBLIUI_TEXT_STYLE_BOLD = (1u << 0)
@@ -256,6 +258,18 @@ header libliui/core/error.h
     LIBLIUI_RESULT_INTERNAL = 6
   typedef libliui_result = enum libliui_result
   function libliui_core_result_message : const char *(uint32_t)
+header libliui/core/font.h
+  struct libliui_core_font_desc size=72 align=8
+    field struct_size : uint32_t @byte=0
+    field latin : const char * @byte=8
+    field latin_length : uint32_t @byte=16
+    field cjk : const char * @byte=24
+    field cjk_length : uint32_t @byte=32
+    field numeric : const char * @byte=40
+    field numeric_length : uint32_t @byte=48
+    field lyrics : const char * @byte=56
+    field lyrics_length : uint32_t @byte=64
+  typedef libliui_core_font_desc = struct libliui_core_font_desc
 header libliui/core/gradient.h
   struct libliui_core_gradient incomplete
   struct libliui_core_gradient_desc size=24 align=8
@@ -742,6 +756,7 @@ header libliui/core/text_layout.h
   function libliui_core_canvas_text_runs_position : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
   function libliui_core_canvas_text_runs_selection : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, uint32_t, uint32_t, libliui_core_text_rect_fn, void *)
   function libliui_core_text_context_create : libliui_result (libliui_core_text_context **)
+  function libliui_core_text_context_create_with_fonts : libliui_result (const libliui_core_font_desc *, libliui_core_text_context **)
   function libliui_core_text_context_destroy : void (libliui_core_text_context *)
   function libliui_core_text_context_hit_test : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
   function libliui_core_text_context_measure : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, libliui_core_text_layout *)

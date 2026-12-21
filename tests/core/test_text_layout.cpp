@@ -472,6 +472,29 @@ int text_layout_failures() {
               "context null rejected");
         libliui_core_text_context_destroy(context);
     }
+    libliui_core_text_context *font_context = nullptr;
+    libliui_core_font_desc font_desc{};
+    font_desc.struct_size = sizeof(font_desc);
+    check(libliui_core_text_context_create_with_fonts(
+              &font_desc, &font_context) == LIBLIUI_RESULT_OK &&
+              font_context != nullptr,
+          "create context with font descriptor");
+    if (font_context != nullptr) {
+        libliui_core_text_layout font_layout{};
+        font_layout.struct_size = sizeof(font_layout);
+        check(libliui_core_text_context_measure(
+                  font_context, simple, 2, 400.0f, &font_layout) ==
+                  LIBLIUI_RESULT_OK &&
+                  font_layout.width == layout.width &&
+                  font_layout.height == layout.height,
+              "font descriptor context measures like the default");
+        libliui_core_text_context_destroy(font_context);
+    }
+    libliui_core_font_desc bad_font_desc{};
+    check(libliui_core_text_context_create_with_fonts(
+              &bad_font_desc, &font_context) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "font descriptor size is validated");
 
     libliui_core_text *stored = nullptr;
     check(libliui_core_text_create(simple, 2, 400.0f, &stored) ==

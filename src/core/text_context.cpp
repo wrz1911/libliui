@@ -15,8 +15,9 @@ struct libliui_core_text_context {
     libliui::ui::Painter painter;
     libliui_core_canvas canvas;
 
-    libliui_core_text_context()
-    : shaper(fonts), painter(shaper, fonts) {
+    explicit libliui_core_text_context(
+        const libliui::text::FontSpec &spec = {})
+    : fonts(spec), shaper(fonts), painter(shaper, fonts) {
         canvas.painter = &painter;
         canvas.width = 1.0f;
         canvas.height = 1.0f;
@@ -34,6 +35,30 @@ libliui_core_text_context_create(
     *out_context = nullptr;
     try {
         auto context = std::make_unique<libliui_core_text_context>();
+        *out_context = context.release();
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_text_context_create_with_fonts(
+    const libliui_core_font_desc *fonts,
+    libliui_core_text_context **out_context) {
+    if (out_context == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_context = nullptr;
+    libliui::text::FontSpec spec;
+    if (!font_spec_from_desc(fonts, spec)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        auto context =
+            std::make_unique<libliui_core_text_context>(spec);
         *out_context = context.release();
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
