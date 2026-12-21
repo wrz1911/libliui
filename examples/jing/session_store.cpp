@@ -5316,6 +5316,117 @@ std::optional<ArtifactInfo> SessionStore::artifact_info(
     return info;
 }
 
+bool SessionStore::set_entry_artifact(std::string_view session_id,
+                                      std::uint64_t seq,
+                                      std::string_view artifact_id) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || session_id.empty() || seq == 0 ||
+        artifact_id.empty()) {
+        return false;
+    }
+    Statement update(
+        db_,
+        "UPDATE events SET artifact_id = ? "
+        "WHERE session_id = ? AND seq = ?");
+    if (!update) {
+        return false;
+    }
+    update.bind_text(1, artifact_id);
+    update.bind_text(2, session_id);
+    update.bind_int64(3, static_cast<std::int64_t>(seq));
+    if (!update.step_done()) {
+        return false;
+    }
+    if (session_id == current_id_) {
+        for (Entry &entry : entries_) {
+            if (entry.id == seq) {
+                entry.artifact_id = std::string(artifact_id);
+                break;
+            }
+        }
+        entries_snapshot_.reset();
+    }
+    return true;
+}
+
+bool SessionStore::cache_artifact(std::string_view id,
+                                  std::string_view media_type,
+                                  std::string_view data) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || id.empty() ||
+        data.size() > 64u * 1024u * 1024u) {
+        return false;
+    }
+    for (const char c : id) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (!((u >= '0' && u <= '9') || (u >= 'a' && u <= 'z') ||
+              (u >= 'A' && u <= 'Z') || c == '_' || c == '-')) {
+            return false;
+        }
+    }
+    std::error_code error;
+    const std::filesystem::path blob_dir = root_ / "blobs";
+    std::filesystem::create_directories(blob_dir, error);
+    if (error) {
+        return false;
+    }
+    const std::filesystem::path final_path =
+        blob_dir / std::string(id);
+    if (!std::filesystem::exists(final_path, error)) {
+        const std::filesystem::path temporary =
+            blob_dir / (std::string(id) + ".tmp");
+        const int fd =
+            ::open(temporary.c_str(),
+                   O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+        if (fd < 0) {
+            return false;
+        }
+        bool written = true;
+        std::size_t offset = 0;
+        while (offset < data.size()) {
+            const ssize_t count =
+                ::write(fd, data.data() + offset,
+                        data.size() - offset);
+            if (count < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                written = false;
+                break;
+            }
+            offset += static_cast<std::size_t>(count);
+        }
+        if (written) {
+            (void)::fsync(fd);
+        }
+        (void)::close(fd);
+        if (!written) {
+            (void)::unlink(temporary.c_str());
+            return false;
+        }
+        std::filesystem::rename(temporary, final_path, error);
+        if (error) {
+            (void)::unlink(temporary.c_str());
+            return false;
+        }
+    }
+    Statement insert(
+        db_,
+        "INSERT OR REPLACE INTO artifacts"
+        "(id, size, media_type, created_at, content_hash) "
+        "VALUES(?, ?, ?, ?, NULL)");
+    if (!insert) {
+        return false;
+    }
+    insert.bind_text(1, id);
+    insert.bind_int64(2, static_cast<std::int64_t>(data.size()));
+    insert.bind_text(3, media_type.empty()
+                            ? std::string_view("application/octet-stream")
+                            : media_type);
+    insert.bind_int64(4, now_ms());
+    return insert.step_done();
+}
+
 bool SessionStore::delete_artifact(std::string_view id) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || id.empty()) {

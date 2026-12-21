@@ -5599,3 +5599,26 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
 - `jing.parallel` 断言 `jing.background` / `jing.background.<A>` 节点存在并通过
   `act invoke` 切回 A；
 - 全部 `jing.*` 测试通过。
+
+## 285. 远程会话 artifact 读取与镜像缓存（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_session_test -j 4
+./build/libliui_jing_session_test
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `SessionStore::set_entry_artifact(session_id, seq, artifact_id)` 回填条目
+  artifact 引用（DB 行 + 当前会话内存 entries 与快照失效）；
+  `cache_artifact(id, media_type, data)` 把远端取回的 blob 写入 mirror 的
+  `blobs/<id>`（0600 临时文件+fsync+rename）与 artifacts 行，拒绝含路径
+  字符的 id；`jing.sessions` 新增对应往返用例；
+- 远程 server 新增 `artifact.read {artifact_id, offset?, max_bytes?}`：
+  返回 base64 数据、bytes/total_bytes、media_type，max_bytes 上限 16 MiB，
+  只读且不受会话锁限制；`session.entries` 镜像时保留 `artifact_id` 并调用
+  `set_entry_artifact`；
+- 客户端：展开附件在 mirror 读不到 blob 时经 `send_async(artifact.read)`
+  请求（状态“正在从远端读取附件…”），响应到达后 cache_artifact 并自动展开
+  目标条目；图片缩略图解码缺 blob 时同样异步拉取，成功后失效解码/纹理缓存
+  重绘；请求去重（inflight 集合）；失败在状态栏提示；
+- 全部 `jing.*` 测试通过。

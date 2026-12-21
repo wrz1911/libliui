@@ -12454,7 +12454,25 @@ public:
                 const auto read = session_store->read_artifact(
                     entry.artifact_id, 0, 4u * 1024u * 1024u);
                 if (!read) {
-                    status = "无法读取附件: " + read.error();
+                    if (remote_session_mode()) {
+                        const long long request_id =
+                            request_remote_artifact(
+                                entry.artifact_id,
+                                4u * 1024u * 1024u);
+                        if (request_id != 0) {
+                            remote_artifact_expand_request_ =
+                                request_id;
+                            remote_artifact_expand_entry_ = entry.id;
+                            status = "正在从远端读取附件…";
+                        } else if (remote_artifact_inflight_.contains(
+                                       entry.artifact_id)) {
+                            status = "正在从远端读取附件…";
+                        } else {
+                            status = "无法读取附件: 远端连接不可用";
+                        }
+                    } else {
+                        status = "无法读取附件: " + read.error();
+                    }
                     request_frame();
                     return true;
                 }
@@ -15588,6 +15606,30 @@ public:
         return true;
     }
 
+    long long request_remote_artifact(const std::string &artifact_id,
+                                      std::uint64_t max_bytes) {
+        if (artifact_id.empty() || !remote_session_mode() ||
+            !remote_link_ || remote_link_closed_) {
+            return 0;
+        }
+        if (remote_artifact_inflight_.contains(artifact_id)) {
+            return 0;
+        }
+        if (max_bytes == 0 || max_bytes > 16u * 1024u * 1024u) {
+            max_bytes = 16u * 1024u * 1024u;
+        }
+        const long long request_id = remote_link_->send_async(
+            {{"type", "artifact.read"},
+             {"artifact_id", artifact_id},
+             {"offset", 0},
+             {"max_bytes", max_bytes}});
+        if (request_id != 0) {
+            remote_artifact_inflight_.insert(artifact_id);
+            remote_artifact_requests_[request_id] = artifact_id;
+        }
+        return request_id;
+    }
+
     // Pulls a session's entries from the server into the mirror store (used
     // when the user opens a conversation the mirror has not loaded yet).
     bool mirror_remote_entries(const std::string &session_id) {
@@ -15621,21 +15663,33 @@ public:
                     json_string_field(item, "title");
                 const std::string text =
                     json_string_field(item, "text");
+                const std::string artifact_id =
+                    json_string_field(item, "artifact_id");
                 const std::int64_t timestamp =
                     json_int_field(item, "timestamp");
-                last_seq = std::max<std::uint64_t>(
-                    last_seq, static_cast<std::uint64_t>(
-                                  json_int_field(item, "seq")));
+                const std::uint64_t item_seq =
+                    static_cast<std::uint64_t>(
+                        json_int_field(item, "seq"));
+                last_seq = std::max(last_seq, item_seq);
                 if (session_id == current) {
-                    (void)session_store->append(
-                        entry_channel_from_key(channel),
-                        entry_kind_from_key(kind), title, text,
-                        timestamp);
+                    const std::uint64_t appended =
+                        session_store->append(
+                            entry_channel_from_key(channel),
+                            entry_kind_from_key(kind), title, text,
+                            timestamp);
+                    if (!artifact_id.empty() && appended != 0) {
+                        (void)session_store->set_entry_artifact(
+                            session_id, appended, artifact_id);
+                    }
                 } else {
                     (void)session_store->append_to(
                         session_id, entry_channel_from_key(channel),
                         entry_kind_from_key(kind), title, text,
                         timestamp);
+                    if (!artifact_id.empty() && item_seq != 0) {
+                        (void)session_store->set_entry_artifact(
+                            session_id, item_seq, artifact_id);
+                    }
                 }
             }
             // has_more comes from session_read_json(); old servers lack
@@ -20082,6 +20136,79 @@ private:
                         world_dirty_ = true;
                         request_frame();
                     }
+                    const auto artifact_request =
+                        remote_artifact_requests_.find(response_id);
+                    if (artifact_request !=
+                        remote_artifact_requests_.end()) {
+                        const std::string artifact_id =
+                            artifact_request->second;
+                        remote_artifact_requests_.erase(
+                            artifact_request);
+                        remote_artifact_inflight_.erase(artifact_id);
+                        const bool ok = json_bool_field(value, "ok");
+                        std::string error_text =
+                            json_string_field(value, "error");
+                        bool stored = false;
+                        std::string bytes;
+                        if (ok && value.contains("data") &&
+                            value["data"].is_object()) {
+                            const auto &data = value["data"];
+                            const std::string encoded =
+                                json_string_field(data,
+                                                  "data_base64");
+                            const auto decoded =
+                                base64_decode_main(encoded);
+                            if (decoded) {
+                                bytes = *decoded;
+                                std::string media_type =
+                                    json_string_field(data,
+                                                      "media_type");
+                                if (media_type.empty()) {
+                                    media_type = "text/plain";
+                                }
+                                if (session_store) {
+                                    stored =
+                                        session_store->cache_artifact(
+                                            artifact_id, media_type,
+                                            bytes);
+                                }
+                            } else {
+                                error_text = "base64 解码失败";
+                            }
+                        }
+                        if (!ok && error_text.empty()) {
+                            error_text = "远端读取失败";
+                        }
+                        if (!stored && error_text.empty()) {
+                            error_text = "缓存远端附件失败";
+                        }
+                        if (response_id ==
+                            remote_artifact_expand_request_) {
+                            remote_artifact_expand_request_ = 0;
+                            const std::uint64_t entry_id =
+                                remote_artifact_expand_entry_;
+                            remote_artifact_expand_entry_ = 0;
+                            if (stored) {
+                                artifact_text_cache_[entry_id] = bytes;
+                                expanded_artifact_entries_.insert(
+                                    entry_id);
+                                conversation_view_cache_
+                                    .invalidate_documents();
+                                system_view_cache_
+                                    .invalidate_documents();
+                                world_dirty_ = true;
+                                status = "已展开附件全文";
+                            } else {
+                                status =
+                                    "远端读取附件失败: " + error_text;
+                            }
+                        } else if (stored) {
+                            decoded_image_cache_.erase(artifact_id);
+                            image_texture_cache_.erase(artifact_id);
+                            status = "已从远端读取附件";
+                        }
+                        request_frame();
+                    }
                     continue;
                 }
                 if (type != "event") {
@@ -21120,6 +21247,10 @@ private:
             const auto bytes = session_store->read_artifact(
                 info.artifact_id, 0, 32u * 1024u * 1024u);
             if (!bytes || bytes->empty()) {
+                if (remote_session_mode()) {
+                    (void)request_remote_artifact(
+                        info.artifact_id, 16u * 1024u * 1024u);
+                }
                 image.failed = true;
             } else if (info.media_type == "image/png") {
                 png_image png{};
@@ -21395,6 +21526,10 @@ private:
     // request id of the in-flight `settings.set` sent to the server, 0 when
     // none; its response/state echo updates the displayed settings.
     long long remote_settings_request_id_ = 0;
+    std::map<long long, std::string> remote_artifact_requests_;
+    std::set<std::string> remote_artifact_inflight_;
+    long long remote_artifact_expand_request_ = 0;
+    std::uint64_t remote_artifact_expand_entry_ = 0;
     std::vector<RemoteHostConfig> remote_hosts_cache_;
     std::vector<Entry> live_conversation_entries_;
     std::string live_assistant_;
@@ -23529,7 +23664,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             type != "prompt" &&
             type != "shutdown" && type != "get_state" &&
             type != "session.list" && type != "session.entries" &&
-            type != "host.list") {
+            type != "artifact.read" && type != "host.list") {
             // 会话被客户端 A 锁定：其它客户端的写操作一律拒绝
             const std::string message =
                 "客户端 " + owner_now + " 正在工作中（会话已锁定）";
@@ -23897,6 +24032,43 @@ int run_rpc_mode(jing::AgentSettings settings,
                         }
                     });
             });
+            continue;
+        }
+        if (type == "artifact.read") {
+            const std::string artifact_id =
+                command.value("artifact_id", std::string());
+            std::uint64_t offset = command.value(
+                "offset", static_cast<std::uint64_t>(0));
+            std::uint64_t max_bytes = command.value(
+                "max_bytes", static_cast<std::uint64_t>(1048576));
+            if (max_bytes == 0 || max_bytes > 16u * 1024u * 1024u) {
+                max_bytes = 16u * 1024u * 1024u;
+            }
+            if (artifact_id.empty()) {
+                response(id, false, nlohmann::json::object(),
+                         "artifact.read 需要 artifact_id");
+                continue;
+            }
+            const auto info = store.artifact_info(artifact_id);
+            const auto bytes =
+                store.read_artifact(artifact_id, offset, max_bytes);
+            if (!bytes) {
+                response(id, false, nlohmann::json::object(),
+                         bytes.error());
+                continue;
+            }
+            nlohmann::json data = {
+                {"artifact_id", artifact_id},
+                {"offset", offset},
+                {"bytes", bytes->size()},
+                {"total_bytes",
+                 info ? info->size : bytes->size()},
+                {"media_type",
+                 info ? info->media_type
+                      : std::string("application/octet-stream")},
+                {"encoding", "base64"},
+                {"data_base64", base64_encode_main(*bytes)}};
+            response(id, true, std::move(data));
             continue;
         }
         if (type == "host.list") {

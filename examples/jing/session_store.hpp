@@ -517,6 +517,16 @@ public:
                   std::uint64_t max_bytes = 1048576) const;
     [[nodiscard]] std::optional<ArtifactInfo>
     artifact_info(std::string_view id) const;
+    // Sets the artifact_id column (and in-memory entry) for one stored event;
+    // used by the remote-session mirror to keep server artifact references.
+    bool set_entry_artifact(std::string_view session_id,
+                            std::uint64_t seq,
+                            std::string_view artifact_id);
+    // Caches an artifact blob fetched from a remote server into the local
+    // store (blobs/<id> + artifacts row), so future reads work offline.
+    bool cache_artifact(std::string_view id,
+                        std::string_view media_type,
+                        std::string_view data);
     bool delete_artifact(std::string_view id);
     std::size_t retain_artifacts(std::string_view media_type,
                                  std::size_t keep);

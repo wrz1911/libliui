@@ -1390,6 +1390,52 @@ int main() {
         std::filesystem::remove_all(edit_root, error);
     }
 
+    {
+        // Remote mirror helpers: artifact_id attachment and blob caching.
+        std::error_code error;
+        const std::filesystem::path mirror_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-mirror-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(mirror_root, error);
+        auto opened = jing::SessionStore::open(mirror_root.string());
+        check(opened.has_value(), "open mirror test store");
+        if (opened) {
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(), "create mirror test session");
+            const std::string session_id = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::assistant, "景",
+                               "长回答预览…[artifact deadbeef]"),
+                  "mirror entry append");
+            const std::uint64_t entry_seq = store.newest_entry_id();
+            check(store.set_entry_artifact(session_id, entry_seq,
+                                           "deadbeef"),
+                  "set_entry_artifact updates the entry");
+            check(!store.entries().empty() &&
+                      store.entries().back().artifact_id == "deadbeef",
+                  "artifact_id visible in the in-memory entries");
+            check(store.read_entries(session_id, entry_seq - 1, 1).size() == 1 &&
+                      store.read_entries(session_id, entry_seq - 1, 1)
+                              .front()
+                              .artifact_id == "deadbeef",
+                  "artifact_id persisted in the mirror database");
+            check(store.cache_artifact("deadbeef", "text/plain",
+                                       "远端附件正文"),
+                  "cache_artifact stores blob and row");
+            const auto cached = store.read_artifact("deadbeef");
+            check(cached && *cached == "远端附件正文",
+                  "cached artifact round-trips");
+            const auto info = store.artifact_info("deadbeef");
+            check(info && info->media_type == "text/plain" &&
+                      info->size == std::string_view("远端附件正文").size(),
+                  "cached artifact info carries media type and size");
+            check(!store.cache_artifact("../escape", "text/plain", "x"),
+                  "cache_artifact rejects unsafe ids");
+        }
+        std::filesystem::remove_all(mirror_root, error);
+    }
+
 
     {
         // append_to / save_agent_history_for: background session writes do

@@ -1027,7 +1027,8 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   原始标记行，末尾显示 `▸ 展开全文 · 附件 <id>`，点击后从会话存储读取完整
   内容（一次最多 4 MiB，再大时按 200 KB/2000 行头尾折叠）并切换为
   `▾ 收起全文`；预览标记与正文渲染一致，聊天和系统控制流都支持。远端会话
-  （mirror store 没有 artifact blob）点击时在状态栏说明无法读取；
+  镜像首次没有 blob 时经 RPC `artifact.read` 异步取回并缓存到 mirror（状态栏
+  “正在从远端读取附件…”），连接不可用或读取失败时在状态栏说明；
 - 会话/控制流的右键菜单保留“复制”（选区）与用户消息的“从此消息分支”，
   并增加“复制此条”：复制鼠标所在条目的整段文本；条目带 artifact 时优先
   复制 artifact 里的完整文本，读不到再退回预览正文；“导出此条”把该条写入
@@ -1063,7 +1064,8 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   （`pad_y=70`，约 140px 高）；绘制时在该区域叠加解码后的缩略图（等比缩放、
   最高 132px、圆角 6px，宽度不超过条目宽度 −32px），解码结果与
   `core::Texture` 各按 artifact id 缓存最近 8 张；解码失败或远端镜像没有
-  blob 时只保留说明行；`SessionStore::artifact_info(id)` 查询媒体类型；
+  blob 时只保留说明行（远端镜像会在缺 blob 时异步请求 `artifact.read`，
+  缓存后失效解码缓存并重绘）；`SessionStore::artifact_info(id)` 查询媒体类型；
 - 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
   只测量新增条目，不再每帧为整段会话重建文档；尾部临时流式条目通过
   `DocumentFlow::invalidate` 局部重算，不重排整段历史。
@@ -1926,7 +1928,15 @@ shell/`fs_*` 工具都在那台机器上），本机窗口是它的客户端：
   `实现愿望的窗口 · 远程会话 HOST`；设置“主机”页选中该主机并显示
   “HOST · 远程会话”；
 - RPC 新增 `session.entries {session_id?, after_seq?, limit?}`：返回该会话的
-  entries（`seq/timestamp/channel/kind/title/text`），供客户端镜像历史。
+  entries（`seq/timestamp/channel/kind/title/text` 与可选 `artifact_id`），
+  供客户端镜像历史并回填 artifact 引用（`SessionStore::set_entry_artifact`）；
+- RPC 新增 `artifact.read {artifact_id, offset?, max_bytes?}`（只读，不受会话
+  锁限制；max_bytes 上限 16 MiB）：返回 `artifact_id`、`offset`、`bytes`、
+  `total_bytes`、`media_type`、`encoding: "base64"` 与 `data_base64`；
+  客户端展开附件或内联图片首次在 mirror 读不到 blob 时经 `send_async` 请求
+  该 artifact，响应到达后用 `SessionStore::cache_artifact` 写入 mirror 的
+  `blobs/<id>` 与 artifacts 行，随后自动完成展开（图片则失效解码缓存并
+  重绘缩略图）；缓存后的 blob 离线可读；
 
 #### 多客户端：会话锁与排队
 
