@@ -6131,3 +6131,15 @@ ctest --test-dir build -R '^core\.xun$' --output-on-failure
 - `Kind::ui` 的 `ui="chip"` 用 `ui::measure_chip` 测量未定宽/高轴；
 - `core.xun` 覆盖 Hug 宽 + Fixed 高 chip；
 - 应用存盘按钮改 UI chip，selftest/lap smoke/截图通过。
+
+
+## 319. ThemeSet 多套命名主题（B-733，2026-12-21）
+
+```sh
+cmake --build build --target libliui_ui_theme_test -j 4
+ctest --test-dir build -R '^ui\.theme_cpp$' --output-on-failure
+```
+
+- `ThemeSet::standard()` 提供 contrast/dark/light；names 按字典序；
+- `set` / `remove` / `find` / `clone` 覆盖命名主题读写与缺失错误；
+- empty name 被拒绝；无全局注册表；应用 `--theme contrast` 采用。

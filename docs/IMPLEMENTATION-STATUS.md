@@ -74,6 +74,7 @@
   B-730 增加 Scene 动画值通道（opacity / ColorMix amount 引用）；
   B-731 让 AnimatedValue 自带 response/bounce 并提供 Scene::advance(dt)；
   B-732 让 UI chip 通过文本上下文画布自动测量；
+  B-733 增加 ThemeSet 多套命名主题；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

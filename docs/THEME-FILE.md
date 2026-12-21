@@ -57,7 +57,22 @@ custom.brand = #ff7a1a
 `custom_color_missing` warning 并回退到后面的来源。JSON/schema/cache/diff
 同步；xun catalog 增加 feature `theme_custom_color`（58）。
 
-## 4. 验证
+## 4. 多套命名主题（B-733）
+
+`ThemeSet` 是调用方拥有的只读命名主题集合：
+
+```cpp
+auto themes = ThemeSet::standard();   // contrast / dark / light
+const Theme *base = themes->find("dark");
+auto copy = themes->clone("dark");
+```
+
+- `set(name, Theme)`、`remove(name)`、`find(name)`、`clone(name)`、`names()`、`size()`；
+- 名字非空、按字典序排列；没有全局注册表；
+- `standard()` 提供 `light`、`dark`、`contrast` 三套内置主题；
+- C++ only；不改变 Theme 的不可变句柄语义。
+
+## 5. 验证
 
 ```sh
 ctest --test-dir build -R '^(ui\.theme_c|ui\.theme_cpp|ui\.abi_symbols|ui\.abi_headers|core\.xun(_json)?)$' --output-on-failure

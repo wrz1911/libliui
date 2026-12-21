@@ -88,6 +88,34 @@ int main() {
         check(!invalid.has_value() && invalid.error().line == 1,
               "theme text reports line of unknown key");
     }
+    auto themes = ThemeSet::standard();
+    check(themes.has_value() && themes->size() == 3 &&
+              themes->find("light") != nullptr &&
+              themes->find("dark") != nullptr &&
+              themes->find("contrast") != nullptr,
+          "standard theme set exposes named themes");
+    if (themes) {
+        const auto names = themes->names();
+        check(names.size() == 3 && names[0] == "contrast" &&
+                  names[1] == "dark" && names[2] == "light",
+              "theme set names are sorted");
+        const auto missing_theme = themes->clone("missing");
+        check(!missing_theme &&
+                  missing_theme.error().code ==
+                      LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "missing named theme is rejected");
+        auto custom_named = dark->clone();
+        check(custom_named.has_value() &&
+                  themes->set("brand", std::move(*custom_named)).has_value() &&
+                  themes->find("brand") != nullptr &&
+                  themes->size() == 4,
+              "theme set accepts caller-owned named themes");
+        check(!themes->set("", Theme::create(ThemeKind::light).value())
+                   .has_value(),
+              "empty theme set name is rejected");
+        check(themes->remove("brand") && themes->size() == 3,
+              "theme set removes named themes");
+    }
 
     auto contrast = dark->high_contrast();
     check(contrast.has_value() && contrast->is_high_contrast(),

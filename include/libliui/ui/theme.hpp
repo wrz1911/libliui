@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>
 #include <limits>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -246,6 +247,96 @@ private:
     : handle_(handle) {}
 
     libliui_ui_theme *handle_ = nullptr;
+};
+
+/*
+ * Caller-owned set of named themes. Names are opaque non-empty strings and
+ * order is lexical; no global registry. ThemeSet is move-only because Theme
+ * owns a native handle.
+ */
+class ThemeSet {
+public:
+    ThemeSet() = default;
+    ThemeSet(ThemeSet &&) noexcept = default;
+    ThemeSet &operator=(ThemeSet &&) noexcept = default;
+    ThemeSet(const ThemeSet &) = delete;
+    ThemeSet &operator=(const ThemeSet &) = delete;
+    ~ThemeSet() = default;
+
+    std::expected<void, Error> set(std::string name, Theme theme) {
+        if (name.empty()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        themes_.insert_or_assign(std::move(name), std::move(theme));
+        return {};
+    }
+
+    bool remove(std::string_view name) {
+        return themes_.erase(std::string(name)) != 0;
+    }
+
+    const Theme *find(std::string_view name) const noexcept {
+        const auto found = themes_.find(std::string(name));
+        return found == themes_.end() ? nullptr : &found->second;
+    }
+
+    Theme *find(std::string_view name) noexcept {
+        const auto found = themes_.find(std::string(name));
+        return found == themes_.end() ? nullptr : &found->second;
+    }
+
+    std::expected<Theme, Error> clone(std::string_view name) const {
+        const Theme *theme = find(name);
+        if (theme == nullptr) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return theme->clone();
+    }
+
+    std::vector<std::string> names() const {
+        std::vector<std::string> result;
+        result.reserve(themes_.size());
+        for (const auto &entry : themes_) {
+            result.push_back(entry.first);
+        }
+        return result;
+    }
+
+    std::size_t size() const noexcept { return themes_.size(); }
+    bool empty() const noexcept { return themes_.empty(); }
+    void clear() noexcept { themes_.clear(); }
+
+    static std::expected<ThemeSet, Error> standard() {
+        ThemeSet set;
+        auto light = Theme::create(ThemeKind::light);
+        if (!light) {
+            return std::unexpected(light.error());
+        }
+        auto dark = Theme::create(ThemeKind::dark);
+        if (!dark) {
+            return std::unexpected(dark.error());
+        }
+        auto contrast = dark->high_contrast();
+        if (!contrast) {
+            return std::unexpected(contrast.error());
+        }
+        if (auto result = set.set("light", std::move(*light)); !result) {
+            return std::unexpected(result.error());
+        }
+        if (auto result = set.set("dark", std::move(*dark)); !result) {
+            return std::unexpected(result.error());
+        }
+        if (auto result = set.set("contrast", std::move(*contrast));
+            !result) {
+            return std::unexpected(result.error());
+        }
+        return set;
+    }
+
+private:
+    std::map<std::string, Theme> themes_;
 };
 
 } // namespace libliui::ui
