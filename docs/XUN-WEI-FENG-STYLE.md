@@ -800,7 +800,8 @@ xun.catalog
   `Style::opacity_channel` 与 `ColorMix::amount_channel` 引用通道，solve 时读取；
   缺失报 `animation_channel_missing` 并回退到字面量。通道由宿主推进，不是自动时钟；
 - B-731 起 `ui::AnimatedValue` 自带 `response`/`bounce`，可 `advance(dt)`；
-  `Scene::advance(dt)` 统一推进全部通道；
+  `Scene::advance(dt)` 统一推进全部通道；B-741 起 `Scene::advance_to(now)` /
+  `Engine::solve_animated(..., now)` 由 Scene 自己按绝对单调秒计算 dt，宿主不再手算帧差；
 - B-732 起 `Kind::ui` 的 `ui="chip"` 可用 `ui::measure_chip` 自动测量 hug 轴；
 - B-736 起 `Layout::scroll_x_channel` / `scroll_y_channel` 读取 Scene 动画通道，
   在测量阶段 clamp 后写入 Plan；

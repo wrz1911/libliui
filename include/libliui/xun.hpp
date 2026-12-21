@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -301,11 +302,56 @@ struct Scene {
     Node root;
     std::vector<RoleRecipe> roles;
     std::unordered_map<std::string, ui::AnimatedValue> animations;
+    // 自动时钟状态：advance_to(now) / solve_animated(now) 只需传单调时间，
+    // dt 由 Scene 自己计算，宿主不再手算帧差。
+    bool animation_clock_started = false;
+    double animation_time = 0.0;
 
     void advance(double dt) {
         for (auto &entry : animations) {
             entry.second.advance(dt);
         }
+    }
+
+    // 首次调用只建立时间基准；之后按 now - 上次时间推进全部通道。
+    // 时间倒退 / 非有限值不推进，倒退时把基准移到新值。
+    void advance_to(double now_seconds) {
+        if (!std::isfinite(now_seconds)) {
+            return;
+        }
+        if (!animation_clock_started) {
+            animation_clock_started = true;
+            animation_time = now_seconds;
+            return;
+        }
+        if (now_seconds <= animation_time) {
+            animation_time = now_seconds;
+            return;
+        }
+        const double dt = now_seconds - animation_time;
+        animation_time = now_seconds;
+        advance(dt);
+    }
+
+    // 使用 steady_clock 的自动推进；可由 solve_animated_now 或宿主直接调用。
+    void advance_now() {
+        advance_to(std::chrono::duration<double>(
+                       std::chrono::steady_clock::now().time_since_epoch())
+                       .count());
+    }
+
+    void reset_animation_clock() noexcept {
+        animation_clock_started = false;
+        animation_time = 0.0;
+    }
+
+    [[nodiscard]] bool animating(double epsilon = 0.002) const {
+        for (const auto &entry : animations) {
+            if (!entry.second.settled(epsilon)) {
+                return true;
+            }
+        }
+        return false;
     }
 };
 
@@ -4673,6 +4719,23 @@ public:
                            Box{0.0f, 0.0f, measured.width, measured.height},
                            plan.root);
         return plan;
+    }
+
+    // 自动动画时钟入口：按单调秒推进 Scene 通道后再 solve。
+    // 首次 now 只建立基准，不推进；宿主仍负责在动画未收敛时请求下一帧。
+    [[nodiscard]] std::expected<Plan, ui::Error>
+    solve_animated(const ui::Theme &theme, Scene &scene, Viewport viewport,
+                   double now_seconds, LayoutCache *cache = nullptr) const {
+        scene.advance_to(now_seconds);
+        return solve(theme, scene, viewport, cache);
+    }
+
+    // 使用 steady_clock 的便捷入口；测试 / 可复现运行时请用 solve_animated(now)。
+    [[nodiscard]] std::expected<Plan, ui::Error>
+    solve_animated_now(const ui::Theme &theme, Scene &scene,
+                       Viewport viewport, LayoutCache *cache = nullptr) const {
+        scene.advance_now();
+        return solve(theme, scene, viewport, cache);
     }
 
     [[nodiscard]] std::expected<Measurement, ui::Error>

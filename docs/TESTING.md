@@ -6234,3 +6234,20 @@ ctest --test-dir build -R '^core\.xun(_json|_draw)?$' --output-on-failure
 - `core.xun` 新增回归：同一 Scene、同一缓存，只改 `animations["cache.fade"]`，
   第二次 solve 的 `ResolvedStyle.opacity` 必须跟随当前通道值；
 - 修复真实启动盘面发灰：Scene 不重建只推进动画时不再复用旧 `ResolvedStyle`。
+
+
+## 325. 自动动画时钟：Scene::advance_to / Engine::solve_animated（B-741，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test -j 4
+ctest --test-dir build -R '^core\.xun(_json|_draw)?$' --output-on-failure
+```
+
+- `Scene` 增加 `advance_to(now_seconds)` / `advance_now()` / `reset_animation_clock()` /
+  `animating()`：首次时间只建基准，后续按单调秒由 Scene 自己算 dt 并推进全部通道；
+- `Engine` 增加 `solve_animated(theme, scene, viewport, now_seconds, cache)` 与
+  `solve_animated_now(...)`；宿主不再手算帧差，仍由宿主在未收敛时请求帧；
+- `core.xun` 覆盖：首次不推进、第二次按绝对时间推进并驱动 opacity、时间倒退不推进、
+  大步长收敛、`animating()` 收敛；
+- 不改 `Scene::advance(dt)` 与原 `Engine::solve` 的纯函数语义；`solve_animated`
+  只负责推进传入的 Scene 后调用原 solve。

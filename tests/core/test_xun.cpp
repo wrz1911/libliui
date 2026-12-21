@@ -617,6 +617,44 @@ int main() {
                "Scene::advance advances named channels automatically")) {
         return 1;
     }
+    Scene clock_scene;
+    auto &clock_channel = clock_scene.animations["clock.fade"];
+    clock_channel.response = 0.2;
+    clock_channel.snap(0.0);
+    clock_channel.set_target(1.0);
+    clock_scene.root.id = "clock-root";
+    clock_scene.root.kind = Kind::text;
+    clock_scene.root.role = Role::body;
+    clock_scene.root.text = "A";
+    clock_scene.root.layout.width = SizeSpec::fixed(Length::px(50.0f));
+    clock_scene.root.layout.height = SizeSpec::fixed(Length::px(20.0f));
+    clock_scene.root.style.opacity_channel = "clock.fade";
+    const auto clock_first = engine->solve_animated(
+        *theme, clock_scene, Viewport{100.0f, 100.0f}, 10.0);
+    const auto clock_second = engine->solve_animated(
+        *theme, clock_scene, Viewport{100.0f, 100.0f}, 10.1);
+    if (!check(clock_first.has_value() && clock_second.has_value() &&
+                   near(clock_first->root.style.opacity, 0.0f) &&
+                   clock_second->root.style.opacity > 0.0f &&
+                   clock_second->root.style.opacity < 1.0f &&
+                   clock_scene.animating(),
+               "solve_animated advances Scene channels from absolute time")) {
+        return 1;
+    }
+    clock_scene.advance_to(9.0);
+    const double after_backward = clock_channel.value();
+    clock_scene.advance_to(9.0);
+    if (!check(near(clock_channel.value(), after_backward),
+               "Scene animation clock does not advance on repeated time")) {
+        return 1;
+    }
+    clock_scene.advance_to(20.0);
+    if (!check(near(clock_channel.value(), 1.0) &&
+                   !clock_scene.animating(),
+               "Scene animation clock settles with a large elapsed step")) {
+        return 1;
+    }
+
     Scene scroll_channel_scene;
     scroll_channel_scene.root.id = "scroll-channel-root";
     scroll_channel_scene.root.kind = Kind::scroll;
