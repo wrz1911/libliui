@@ -6,6 +6,7 @@
 
 #include "internal.hpp"
 #include "libliui/core/text.h"
+#include "libliui/core/font.hpp"
 #include "libliui/core/text_layout.h"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
@@ -543,6 +544,23 @@ int text_layout_failures() {
     check(live_fonts.instance_id() != stale_instance &&
               !after_shape.glyphs.empty(),
           "live reconfigure refreshes fonts and text cache");
+
+    auto families = libliui::core::list_system_fonts();
+    check(families.has_value() && !families->empty(),
+          "list_system_fonts returns families");
+    bool has_cjk = false;
+    bool has_path = false;
+    if (families) {
+        for (const libliui::core::FontFamilyInfo &family : *families) {
+            has_cjk = has_cjk || family.cjk;
+            has_path = has_path || !family.path.empty();
+        }
+    }
+    check(has_cjk, "font family list marks CJK families");
+    check(has_path, "font family list carries a representative path");
+    check(libliui_core_list_system_fonts(nullptr, nullptr) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "font family enumeration requires a callback");
 
     return failures;
 }

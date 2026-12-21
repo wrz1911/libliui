@@ -260,6 +260,10 @@ header libliui/core/error.h
   typedef libliui_result = enum libliui_result
   function libliui_core_result_message : const char *(uint32_t)
 header libliui/core/font.h
+  enum libliui_core_font_family_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_FONT_FAMILY_CJK = 1
+    LIBLIUI_CORE_FONT_FAMILY_MONO = 2
+    LIBLIUI_CORE_FONT_FAMILY_SERIF = 4
   struct libliui_core_font_desc size=88 align=8
     field struct_size : uint32_t @byte=0
     field latin : const char * @byte=8
@@ -272,7 +276,19 @@ header libliui/core/font.h
     field lyrics_length : uint32_t @byte=64
     field alternate : const char * @byte=72
     field alternate_length : uint32_t @byte=80
+  struct libliui_core_font_family size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field family : const char * @byte=8
+    field family_length : uint32_t @byte=16
+    field path : const char * @byte=24
+    field path_length : uint32_t @byte=32
+    field index : int32_t @byte=36
+    field flags : uint32_t @byte=40
   typedef libliui_core_font_desc = struct libliui_core_font_desc
+  typedef libliui_core_font_family = struct libliui_core_font_family
+  typedef libliui_core_font_family_flag = enum libliui_core_font_family_flag
+  typedef libliui_core_font_family_fn = void (*)(void *, const libliui_core_font_family *)
+  function libliui_core_list_system_fonts : libliui_result (libliui_core_font_family_fn, void *)
 header libliui/core/gradient.h
   struct libliui_core_gradient incomplete
   struct libliui_core_gradient_desc size=24 align=8

@@ -407,7 +407,8 @@ target_sources(libliui_core PRIVATE
     src/core/path.cpp
     src/core/path_draw.cpp
     src/core/text_layout.cpp
-    src/core/text_context.cpp)
+    src/core/text_context.cpp
+    src/core/font.cpp)
 target_include_directories(libliui_core PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
 target_link_libraries(libliui_core PRIVATE libliui_core_internal)
@@ -434,6 +435,7 @@ if(LIBLIUI_BUILD_STATIC)
         src/core/path.cpp
         src/core/path_draw.cpp
         src/core/text_layout.cpp
+        src/core/font.cpp
         $<TARGET_OBJECTS:libliui_core_internal_objects>)
     add_library(libliui::core_static ALIAS libliui_core_static)
 

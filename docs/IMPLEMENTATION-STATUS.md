@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、721 个 C 符号、230 个头文件），
+  文件自动生成（32 个共享库、735 个 C 符号、234 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
@@ -78,6 +78,7 @@
   B-734 增加 Scroll 偏移的 Scene 动画通道；
   B-735 增加节点级缩放（Style::scale/scale_channel）；
   B-736 增加运行时字体切换（Application::set_fonts 下一帧生效，Fonts/Atlas/Shaper 原位重建）；
+  B-737 增加系统字体族枚举公共 API（`libliui_core_list_system_fonts` / `core::list_system_fonts`）；
   真实窗口示例
   `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变

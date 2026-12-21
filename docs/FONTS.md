@@ -34,6 +34,7 @@ typedef struct libliui_core_font_desc {
 | headless 文本上下文 | `libliui_core_text_context_create_with_fonts` |
 | 巽为风求解器 | `xun::Engine::create_with_fonts` |
 | 按节点切换字体族 | `Style::font_family`（`default`/`alternate`） |
+| 枚举已安装字体族 | `libliui_core_list_system_fonts` / `core::list_system_fonts` |
 
 ## 2. 使用顺序
 
@@ -54,6 +55,8 @@ typedef struct libliui_core_font_desc {
 - `TextRole` 仍是 9 档字号，`bold`/mono 仍由现有样式决定；
 - xun 的 `Style::font_family` 可按节点在默认族和 alternate 族之间选择；一个 Engine/Window 仍共用一组五族配置，不能按节点使用任意字体名；
 - 默认值未改变：不设置时为原有 Noto Sans / Fontconfig 回退。
+- 字体族枚举只返回 Fontconfig 匹配到的一个代表 face（含 path/index 与 CJK / MONO / SERIF 标记），
+  不枚举同族全部字重或字宽；回调期间字符串由库持有，回调结束后失效。
 
 ## 4. 验证
 
@@ -64,6 +67,7 @@ ctest --test-dir build -R '^(core\.cpp_application|core\.abi_symbols|core\.abi_h
 - `core.cpp_application` 验证 headless 应用拒绝 `set_fonts`；`core.text_layout`
   覆盖 `Fonts::reconfigure` + `Shaper::clear_cache` 的实例与缓存刷新；
 - `core.xun_draw` 与 `core.abi_*` 覆盖 Engine 创建路径和新增符号；
+  `core.text_layout` 验证字体族枚举、CJK 标记、path 与空回调拒绝；
 - yinpanqimen 的 `--font-cjk` 使用同一个 descriptor 设置窗口 + Engine；
   截图确认中文字体变为 Noto Serif CJK SC，默认字体路径仍为 Noto Sans。
 

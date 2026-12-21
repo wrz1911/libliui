@@ -4288,7 +4288,7 @@ ctest --test-dir build -R '^core\.llm_api_index$' --output-on-failure
 ```
 
 - 索引由 `tests/**/expected_*_abi.txt` 与 `include/libliui/**/*.h{,pp}` 自动
-  生成，当前为 32 个共享库、721 个 C 符号、230 个公开头文件；
+  生成，当前为 32 个共享库、735 个 C 符号、234 个公开头文件；
 - `--check` 在 `docs/LLM-API-INDEX.md` 与基线不一致时失败；更新时运行
   `python3 tests/core/check_llm_api_index.py --write`；
 - 索引只列 C ABI 符号与头文件路径，不把自然语言词表与 API 全集混同；
@@ -5978,8 +5978,8 @@ ctest --test-dir build -R '^(core\.cpp_application|core\.xun_draw|core\.abi_symb
 - `libliui_core_text_context_create_with_fonts` 与 `libliui_core_application_set_fonts`
   增加公开入口；`libliui_core_font_desc` 校验 `struct_size`/字符串长度；
 - `core.cpp_application` 覆盖 headless 应用拒绝 `set_fonts`；`core.text_layout`
-  （在 `libliui_core_cpp_test` 内）覆盖 `Fonts::reconfigure` 的实例号与
-  Shaper 缓存刷新；
+  （在 `libliui_core_cpp_test` 内）覆盖 `Fonts::reconfigure` 的实例号、Shaper
+  缓存刷新，以及 `list_system_fonts` 枚举 / CJK 标记 / 空回调拒绝；
   `core.xun_draw` 覆盖 Engine 创建路径；ABI 符号/头快照和 LLM API 索引同步；
 - yinpanqimen 的 `--font-cjk` 同时设置窗口和 Engine；自定义字体 selftest PASS，
   默认字体 selftest/lap_smoke 保持通过；未引入每节点 face 或字体文件格式。

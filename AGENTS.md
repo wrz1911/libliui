@@ -683,6 +683,9 @@
   `Style::opacity_channel`、`ColorMix::amount_channel` 在 solve 时按名读取，缺失
   报 `animation_channel_missing`（34）并回退；feature 增 scene_animation_channel
   （60）；JSON/schema/cache/merge 同步；宿主仍推进值/重建 Scene，不是自动时钟。
+- 系统字体族枚举（B-737）：公开 `libliui_core_font_family` + `libliui_core_list_system_fonts`
+  回调 API（C++ `core::list_system_fonts`）；返回代表 face 的 family/path/index 与
+  CJK/MONO/SERIF flags，供设置面板字体选择；字符串只在回调期间有效。
 - 运行时字体切换（B-736）：`Application::set_fonts` 在运行中把新 FontSpec 挂到下一帧；
   `WaylandState` 原位重建 Fonts、清 Shaper 缓存并重置 Atlas，保留 GPU/窗口表面；
   `xun::Engine::set_fonts` 重建测量上下文；调用方需请求一帧并丢弃旧 LayoutCache。

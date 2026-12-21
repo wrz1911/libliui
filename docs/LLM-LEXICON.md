@@ -93,6 +93,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 画标签/进度/开关/选中等 | `draw_label`、`draw_progress`、`draw_toggle`、`draw_checkbox`、`draw_chip` 等 |
 | 使用主题颜色和字体角色 | `Theme`、`ThemeColor`、`TextRole` |
 | 选择字体族（窗口 / 测量一致） | `Application::set_fonts` + `xun::Engine::create_with_fonts` / `Engine::set_fonts` | 五族可选（latin/cjk/numeric/lyrics/alternate）；可在运行中设置（下一帧生效，需请求一帧）；未设置沿用默认 |
+| 枚举系统字体族 | `libliui_core_list_system_fonts` / `core::list_system_fonts` | 回调式枚举；返回 family/path/index 与 CJK/MONO/SERIF 标记；用于设置面板的字体选择 |
 | 按节点切换字体族 | `Style::font_family`（`default`/`alternate`） | 只影响该节点文本；alternate 族为空时回退默认链 |
 | 节点级缩放 | `Style::scale` / `scale_channel` | 绘制围绕 box 中心缩放；布局、命中与 World 不变；回退 1 并报 scale_invalid |
 | 使用自定义主题色 | `Style::custom_text_color` / `custom_fill` / `custom_border` | 引用 Theme 的命名自定义色；custom > mix > 固定 token |
