@@ -7036,6 +7036,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
         }
         std::expected<nlohmann::json, std::string> response =
             std::unexpected(std::string("模型请求失败"));
+        std::int64_t last_request_elapsed_ms = 0;
         for (std::size_t candidate_index = 0;; ++candidate_index) {
             const std::string candidate = model_candidates[candidate_index];
             if (candidate != active_model) {
@@ -7046,7 +7047,16 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 std::unexpected(std::string("模型请求失败"));
             std::uint32_t context_retries = 0;
             for (std::uint32_t attempt = 0;;) {
+                const auto request_started =
+                    std::chrono::steady_clock::now();
                 response = model_(request);
+                last_request_elapsed_ms =
+                    static_cast<std::int64_t>(
+                        std::chrono::duration_cast<
+                            std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() -
+                            request_started)
+                            .count());
                 if (response || stop_requested()) {
                     break;
                 }
@@ -7185,6 +7195,29 @@ bool Agent::run_turn_impl(std::string_view wish) {
             usage["context_window"] = settings_.context_window_tokens;
             usage["turn_tokens"] = turn_tokens;
             usage["model"] = active_model;
+            usage["elapsed_ms"] = last_request_elapsed_ms;
+            {
+                std::int64_t cached_tokens = -1;
+                if (usage.contains("prompt_tokens_details") &&
+                    usage["prompt_tokens_details"].is_object() &&
+                    usage["prompt_tokens_details"].contains(
+                        "cached_tokens") &&
+                    usage["prompt_tokens_details"]["cached_tokens"]
+                        .is_number_integer()) {
+                    cached_tokens =
+                        usage["prompt_tokens_details"]["cached_tokens"]
+                            .get<std::int64_t>();
+                } else if (usage.contains("prompt_cache_hit_tokens") &&
+                           usage["prompt_cache_hit_tokens"]
+                               .is_number_integer()) {
+                    cached_tokens =
+                        usage["prompt_cache_hit_tokens"]
+                            .get<std::int64_t>();
+                }
+                if (cached_tokens >= 0) {
+                    usage["cached_prompt_tokens"] = cached_tokens;
+                }
+            }
             emit(AgentEventKind::usage, "用量", usage.dump());
         }
         history_.push_back(message);

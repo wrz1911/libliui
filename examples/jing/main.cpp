@@ -2168,6 +2168,36 @@ struct AgentWorkerState {
     std::atomic<bool> finished{false};
 };
 
+std::string format_token_count(std::uint64_t tokens) {
+    char buffer[32];
+    if (tokens >= 1000000) {
+        std::snprintf(buffer, sizeof(buffer), "%.2fM",
+                      static_cast<double>(tokens) / 1000000.0);
+    } else if (tokens >= 1000) {
+        std::snprintf(buffer, sizeof(buffer), "%.1fK",
+                      static_cast<double>(tokens) / 1000.0);
+    } else {
+        std::snprintf(buffer, sizeof(buffer), "%llu",
+                      static_cast<unsigned long long>(tokens));
+    }
+    return buffer;
+}
+
+std::string format_duration_ms(std::int64_t milliseconds) {
+    if (milliseconds < 0) {
+        milliseconds = 0;
+    }
+    char buffer[32];
+    if (milliseconds < 1000) {
+        std::snprintf(buffer, sizeof(buffer), "%lldms",
+                      static_cast<long long>(milliseconds));
+    } else {
+        std::snprintf(buffer, sizeof(buffer), "%.1fs",
+                      static_cast<double>(milliseconds) / 1000.0);
+    }
+    return buffer;
+}
+
 std::string entry_time_label(std::int64_t milliseconds) {
     if (milliseconds <= 0) {
         return {};
@@ -3963,6 +3993,14 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         builder.add_owned_runs(std::vector<DocumentRun>{std::move(body_run)},
                                0.0f, 8.0f, 12.0f,
                                LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE, 2.0f, 4.0f);
+        return;
+    }
+
+    // Turn meta lines (elapsed / model / cache hits) are plain caption
+    // footers without a title header or fold toggle.
+    if (entry.kind == Entry::Kind::meta && !stream_continuation) {
+        builder.add_owned(entry.text, TextRole::caption,
+                          ThemeColor::text_dim, 4.0f, 10.0f, 12.0f);
         return;
     }
 
@@ -7804,6 +7842,7 @@ public:
         clear_live_stream_state();
         turn_process_log_.clear();
         turn_process_labels_.clear();
+        begin_turn_timing();
         busy_ = true;
         turn_cancelled_ = false;
         conversation_follow_live_ = true;
@@ -8094,6 +8133,7 @@ public:
         clear_live_stream_state();
         turn_process_log_.clear();
         turn_process_labels_.clear();
+        begin_turn_timing();
         busy_ = true;
         turn_cancelled_ = false;
         conversation_follow_live_ = true;
@@ -8159,6 +8199,7 @@ public:
         clear_live_stream_state();
         turn_process_log_.clear();
         turn_process_labels_.clear();
+        begin_turn_timing();
         busy_ = true;
         turn_cancelled_ = false;
         conversation_follow_live_ = true;
@@ -20029,6 +20070,73 @@ private:
                     try {
                         const nlohmann::json usage =
                             nlohmann::json::parse(event.text);
+                        if (usage.is_object()) {
+                            ++turn_requests_;
+                            if (usage.contains("model") &&
+                                usage["model"].is_string()) {
+                                const std::string model =
+                                    usage["model"].get<std::string>();
+                                if (!model.empty()) {
+                                    turn_model_name_ = model;
+                                }
+                            }
+                            if (usage.contains("prompt_tokens") &&
+                                usage["prompt_tokens"]
+                                    .is_number_integer()) {
+                                turn_prompt_tokens_ +=
+                                    std::max<std::int64_t>(
+                                        0, usage["prompt_tokens"]
+                                               .get<std::int64_t>());
+                            }
+                            if (usage.contains("completion_tokens") &&
+                                usage["completion_tokens"]
+                                    .is_number_integer()) {
+                                turn_completion_tokens_ +=
+                                    std::max<std::int64_t>(
+                                        0, usage["completion_tokens"]
+                                               .get<std::int64_t>());
+                            }
+                            if (usage.contains("elapsed_ms") &&
+                                usage["elapsed_ms"]
+                                    .is_number_integer()) {
+                                turn_model_ms_ +=
+                                    std::max<std::int64_t>(
+                                        0, usage["elapsed_ms"]
+                                               .get<std::int64_t>());
+                            }
+                            std::int64_t cached = -1;
+                            if (usage.contains("cached_prompt_tokens") &&
+                                usage["cached_prompt_tokens"]
+                                    .is_number_integer()) {
+                                cached =
+                                    usage["cached_prompt_tokens"]
+                                        .get<std::int64_t>();
+                            } else if (usage.contains(
+                                           "prompt_tokens_details") &&
+                                       usage["prompt_tokens_details"]
+                                           .is_object() &&
+                                       usage["prompt_tokens_details"]
+                                           .contains("cached_tokens") &&
+                                       usage["prompt_tokens_details"]
+                                               ["cached_tokens"]
+                                           .is_number_integer()) {
+                                cached =
+                                    usage["prompt_tokens_details"]
+                                         ["cached_tokens"]
+                                             .get<std::int64_t>();
+                            } else if (usage.contains(
+                                           "prompt_cache_hit_tokens") &&
+                                       usage["prompt_cache_hit_tokens"]
+                                           .is_number_integer()) {
+                                cached =
+                                    usage["prompt_cache_hit_tokens"]
+                                        .get<std::int64_t>();
+                            }
+                            if (cached >= 0) {
+                                turn_cache_reported_ = true;
+                                turn_cached_tokens_ += cached;
+                            }
+                        }
                         if (usage.is_object() &&
                             usage.contains("prompt_tokens") &&
                             usage["prompt_tokens"].is_number_integer() &&
@@ -20369,6 +20477,7 @@ private:
                     last_assistant_reply_.clear();
                     turn_cancelled_ = false;
                     flush_turn_process();
+                    append_turn_stats();
                     busy_ = false;
                     if (!cancelled && unattended) {
                         notify_desktop(
@@ -20684,6 +20793,81 @@ private:
     EntryViewCache trajectory_view_cache_;
     // Conversation presentation state: process entries collapse to a summary
     // line by default and artifact previews expand on click.
+    // Per-turn stats accumulated from usage events; emitted as a meta
+    // entry when the turn finishes.
+    std::chrono::steady_clock::time_point turn_wall_started_{};
+    std::int64_t turn_requests_ = 0;
+    std::int64_t turn_prompt_tokens_ = 0;
+    std::int64_t turn_cached_tokens_ = 0;
+    std::int64_t turn_completion_tokens_ = 0;
+    std::int64_t turn_model_ms_ = 0;
+    bool turn_cache_reported_ = false;
+    std::string turn_model_name_;
+
+    void begin_turn_timing() {
+        turn_wall_started_ = std::chrono::steady_clock::now();
+        turn_requests_ = 0;
+        turn_prompt_tokens_ = 0;
+        turn_cached_tokens_ = 0;
+        turn_completion_tokens_ = 0;
+        turn_model_ms_ = 0;
+        turn_cache_reported_ = false;
+        turn_model_name_.clear();
+    }
+
+    void append_turn_stats() {
+        if (turn_requests_ <= 0) {
+            return;
+        }
+        const std::int64_t elapsed_ms =
+            static_cast<std::int64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() -
+                    turn_wall_started_)
+                    .count());
+        std::string stats = "耗时 " + format_duration_ms(elapsed_ms);
+        if (turn_model_ms_ > 0) {
+            stats += "（模型 " + format_duration_ms(turn_model_ms_) +
+                     "）";
+        }
+        if (!turn_model_name_.empty()) {
+            stats += " · 模型 " + turn_model_name_;
+        }
+        if (turn_prompt_tokens_ > 0) {
+            const std::int64_t pct =
+                turn_cache_reported_
+                    ? std::clamp<std::int64_t>(
+                          turn_cached_tokens_ * 100 /
+                              turn_prompt_tokens_,
+                          0, 100)
+                    : 0;
+            stats += " · 输入 " +
+                     format_token_count(static_cast<std::uint64_t>(
+                         turn_prompt_tokens_));
+            if (turn_cache_reported_) {
+                stats += " · 缓存命中 " +
+                         format_token_count(static_cast<std::uint64_t>(
+                             std::max<std::int64_t>(
+                                 0, turn_cached_tokens_))) +
+                         " (" + std::to_string(pct) + "%)";
+            }
+        }
+        if (turn_completion_tokens_ > 0) {
+            stats += " · 输出 " +
+                     format_token_count(static_cast<std::uint64_t>(
+                         turn_completion_tokens_)) +
+                     " tokens";
+        }
+        if (turn_requests_ > 1) {
+            stats += " · " + std::to_string(turn_requests_) + " 次请求";
+        }
+        append_entry(Entry::Channel::conversation, Entry::Kind::meta,
+                     "回合统计", stats);
+        if (conversation_follow_live_) {
+            conversation_scroll_to_bottom_ = true;
+        }
+    }
+
     std::set<std::uint64_t> expanded_process_entries_;
     std::set<std::uint64_t> expanded_artifact_entries_;
     std::set<std::uint64_t> expanded_shell_entries_;

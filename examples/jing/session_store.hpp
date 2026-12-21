@@ -26,6 +26,7 @@ struct Entry {
         process,
         tool,
         error,
+        meta,
     };
 
     enum class Channel {

@@ -306,6 +306,8 @@ std::string kind_name(Entry::Kind kind) {
             return "tool";
         case Entry::Kind::error:
             return "error";
+        case Entry::Kind::meta:
+            return "meta";
     }
     return "assistant";
 }
@@ -324,6 +326,9 @@ Entry::Kind parse_kind(std::string_view value) {
     }
     if (value == "tool") {
         return Entry::Kind::tool;
+    }
+    if (value == "meta") {
+        return Entry::Kind::meta;
     }
     if (value == "error") {
         return Entry::Kind::error;

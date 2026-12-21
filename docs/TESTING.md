@@ -5559,3 +5559,25 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   Esc 取消 / Ctrl+A / 粘贴 / 输入法），World 增加
   `jing.session_menu.rename` 节点；
 - 全部 `jing.*` 测试通过。
+
+## 283. 每回合耗时/模型/缓存命中行（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test libliui_jing_session_test -j 4
+./build/libliui_jing_session_test
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- agent usage 事件新增 `elapsed_ms`（该次模型请求耗时）与
+  `cached_prompt_tokens`（优先 `prompt_tokens_details.cached_tokens`，
+  回退 DeepSeek 的 `prompt_cache_hit_tokens`）；
+- GUI 在 usage 事件累计每回合请求数、prompt/completion/cached tokens、
+  模型耗时与模型名；`turn_finished` 时追加一条 `Entry::Kind::meta`
+  “回合统计”条目：`耗时 …（模型 …）· 模型 <name> · 输入 … · 缓存命中 … (N%)
+  · 输出 … tokens · N 次请求`；meta 条目不显示标题头/折叠/复制页脚；
+- `Entry::Kind` 增加 `meta`，session_store/session_recall/memory_service 的
+  kind 名称映射同步；
+- `jing.render` 的假模型流新增 usage chunk（prompt 2000 / cached 1500 /
+  completion 300），断言“回合统计”World 节点包含 `模型 fake-model`、
+  `缓存命中 1.5K (75%)`、`耗时 `、`输出 300 tokens`；
+- 全部 `jing.*` 测试通过。

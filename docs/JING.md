@@ -827,6 +827,15 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
 - 卡片下方右侧显示当前上下文占用：`上下文 42% · 12.3K / 1.0M`，数据来自
   Chat Completions 的 prompt token 用量与 `context_window_tokens`（默认
   1,048,576）；新会话或切换会话时清空显示，下一次模型响应后更新；
+- 每个回合结束时（本回合收到过 usage 事件）在主聊天流末尾追加一条
+  `Entry::Kind::meta` 的“回合统计”说明行（caption、text_dim、缩进 12px，
+  无标题头/折叠/复制页脚）：`耗时 12.3s（模型 10.1s） · 模型 <name> ·
+  输入 12.3K · 缓存命中 8.2K (67%) · 输出 1.2K tokens · N 次请求`；输入/
+  输出/缓存命中是本回合所有模型请求的累计，缓存命中比例=缓存/输入 token，
+  仅在收到缓存字段时显示，单次请求时不显示请求数；agent 的 usage 事件附带
+  单次请求 `elapsed_ms` 与归一化 `cached_prompt_tokens`
+  （`prompt_tokens_details.cached_tokens` 或 DeepSeek 的
+  `prompt_cache_hit_tokens`）；
 - 输入框启动后自动聚焦，聚焦时有可见光标与焦点描边；点击卡片任意空白处
   也会进入输入状态，输入法预编辑文本会显示在输入框内；
 - 输入框支持完整多行编辑：Enter 发送、Shift+Enter 换行、方向键上下跨行、

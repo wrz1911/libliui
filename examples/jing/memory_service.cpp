@@ -66,6 +66,8 @@ std::string kind_name(Entry::Kind kind) {
             return "tool";
         case Entry::Kind::error:
             return "error";
+        case Entry::Kind::meta:
+            return "meta";
     }
     return "assistant";
 }

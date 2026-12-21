@@ -106,6 +106,16 @@ class Handler(BaseHTTPRequestHandler):
                         ]
                     }
                 )
+            emit(
+                {
+                    "choices": [],
+                    "usage": {
+                        "prompt_tokens": 2000,
+                        "completion_tokens": 300,
+                        "prompt_tokens_details": {"cached_tokens": 1500},
+                    },
+                }
+            )
             emit({"choices": [{"delta": {}, "finish_reason": "stop"}]})
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
@@ -286,6 +296,24 @@ def main() -> int:
         assistant_text = str(assistant_nodes[-1].get("value", ""))
         if "…[artifact " not in assistant_text:
             print("long assistant answer was not stored as an artifact",
+                  file=sys.stderr)
+            return 1
+
+        stats_nodes = [
+            node
+            for node in nodes
+            if str(node.get("id", "")).startswith("jing.message.")
+            and node.get("name") == "回合统计"
+        ]
+        stats_text = str(stats_nodes[-1].get("value", "")) if stats_nodes else ""
+        if (
+            not stats_nodes
+            or "模型 fake-model" not in stats_text
+            or "缓存命中 1.5K (75%)" not in stats_text
+            or "耗时 " not in stats_text
+            or "输出 300 tokens" not in stats_text
+        ):
+            print(f"missing turn stats line: {stats_text!r}",
                   file=sys.stderr)
             return 1
 
