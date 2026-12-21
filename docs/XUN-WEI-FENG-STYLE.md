@@ -758,6 +758,8 @@ xun.catalog
 - B-710 起 `Layout::aspect` 在只有一条轴有确定尺寸时推导另一条轴：width
   明确则 height=width/aspect，height 明确则 width=height*aspect；两轴都
   明确时不改动，非正/非有限 aspect 产生 `aspect_invalid` warning；
+- B-711 起 `Style::text_scale` 缩放解析后的字号；非正/非有限报告
+  `text_scale_invalid` warning。它是显式缩放，不自动按容器做 shrink-to-fit；
 - 可选 JSON 投影 [xun_json.hpp](../include/libliui/xun_json.hpp)：无外部依赖
   解析 Scene、输出 Catalog/Plan/Validation JSON；未知字段/枚举严格报错；
   `run_tool` 提供 catalog/solve/inspect/validate/patch/diff/measure/hit/

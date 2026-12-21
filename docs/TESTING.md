@@ -5797,3 +5797,17 @@ ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
 - `core.xun` 覆盖 Hug column 内 Fill grid aspect=1 推导为 300×300，以及
   aspect=0 的诊断；`core.xun_json` 覆盖解析/输出；feature 增 aspect_ratio
   （53），diagnostics 增 aspect_invalid（27）。
+
+
+## 297. 巽为风 text_scale 字号缩放（B-711，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `Style::text_scale` 缩放解析后的 TextRole 字号；非正/非有限报告
+  `text_scale_invalid` warning；不自动按容器 shrink-to-fit；
+- `core.xun` 覆盖 0.5 后解析字号减半与 0 值诊断，`core.xun_json` 覆盖
+  解析/输出；feature 增 text_scale（54），diagnostics 增
+  text_scale_invalid（28）。

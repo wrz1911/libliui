@@ -1044,7 +1044,8 @@ inline bool parse_style(const Value &value, std::string_view path,
         return false;
     }
     if (!reject_unknown(*object,
-                        {"text_role", "text_color", "text_align", "fill", "border",
+                        {"text_role", "text_color", "text_align", "text_scale",
+                         "fill", "border",
                          "border_width", "opacity", "radius"},
                         path, error)) {
         return false;
@@ -1093,7 +1094,8 @@ inline bool parse_style(const Value &value, std::string_view path,
     };
     return read_number("border_width", out.border_width) &&
            read_number("opacity", out.opacity) &&
-           read_number("radius", out.radius);
+           read_number("radius", out.radius) &&
+           read_number("text_scale", out.text_scale);
 }
 
 inline bool parse_state_style(const Value &value, std::string_view path,
@@ -1587,6 +1589,9 @@ inline Value style_value(const Style &style) {
         object.emplace("text_align",
                        Value(align_name(*style.text_align)));
     }
+    if (style.text_scale) {
+        object.emplace("text_scale", Value(*style.text_scale));
+    }
     if (style.fill) {
         object.emplace("fill", Value(theme_color_name(*style.fill)));
     }
@@ -1607,7 +1612,8 @@ inline Value style_value(const Style &style) {
 
 inline bool style_has_fields(const Style &style) noexcept {
     return style.text_role.has_value() || style.text_color.has_value() ||
-           style.text_align.has_value() || style.fill.has_value() ||
+           style.text_align.has_value() || style.text_scale.has_value() ||
+           style.fill.has_value() ||
            style.border.has_value() ||
            style.border_width.has_value() || style.opacity.has_value() ||
            style.radius.has_value();
@@ -2159,11 +2165,13 @@ inline Value scene_schema_value() {
     schema.emplace("Style",
                    object_schema(
                        {},
-                       {"text_role", "text_color", "text_align", "fill", "border",
+                       {"text_role", "text_color", "text_align", "text_scale",
+                        "fill", "border",
                         "border_width", "opacity", "radius"},
                        {{"text_role", "string"},
                         {"text_color", "string"},
                         {"text_align", "Align"}, {"fill", "string"},
+                        {"text_scale", "number"},
                         {"border", "string"},
                         {"border_width", "number"},
                         {"opacity", "number"}, {"radius", "number"}}));

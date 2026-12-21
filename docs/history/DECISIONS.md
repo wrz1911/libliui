@@ -771,6 +771,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-708 | 巽为风 layout_exempt：Node/SolvedNode 增加 layout_exempt，不参与父级 flow/gap/溢出，父级尺寸确定后按父内容盒测量和放置，保留 child 顺序 | yinpanqimen 的术语弹层必须另建 Scene，卡片/浮层又把装饰和内容绑死；把“脱离布局的层”作为纯值节点后，popup 与背景都能留在同一棵 Scene，且 draw/hit 仍按原顺序；没有新运行时或第二协议 |
 | B-709 | 巽为风文本 span：Node 增加 spans（text + 可选 text_color），SolvedNode 输出 text_spans；只支持颜色分段，文本几何与 hit/caret/selection 仍按整段 | yinpanqimen 的九宫逐字符五行色靠多 text 节点实现，导致约 300 个节点；先提供不改变排版的颜色 span，降低节点数而不引入 rich-run 的度量/命中复杂度；省略号模式保留基础色回退 |
 | B-710 | 巽为风 aspect：Layout 增加 aspect，一轴明确时推导另一轴；两轴固定不改；非正/非有限产生 aspect_invalid warning | yinpanqimen 的九宫要正方形却只能由 viewport/布局预算间接控制；宽高比是确定性的布局约束，优先支持“一个轴已确定”的常见场景，不引入任意约束求解器；JSON/LayoutCache/catalog 全链路同步 |
+| B-711 | 巽为风字号缩放：Style 增加 text_scale，缩放解析后的 TextRole 字号；非正/非有限产生 text_scale_invalid warning | yinpanqimen 在紧凑布局里只能手动改字号或直接溢出；显式缩放提供确定、可缓存的字号档位，不引入按容器自动 shrink-to-fit 的测量搜索；JSON/schema/cache 同步 |
 
 ## 3. 继承自 Lyren
 

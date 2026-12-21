@@ -72,7 +72,7 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `Length`：数字（逻辑像素）或 `{"token":"lg"}` / `{"px":16}`。
 - `padding`：整体数值/长度，或 `left/top/right/bottom` 对象。
 - `Style`：`text_role`、`text_color`、`fill`、`border`、`border_width`、
-  `text_align`、`opacity`、`radius`；颜色/文本 role 使用公开枚举名。
+  `text_align`、`text_scale`、`opacity`、`radius`；颜色/文本 role 使用公开枚举名。
 - `StateStyle`：`hover/pressed/focused/selected/disabled/loading/invalid`
   到 `Style` 的映射。
 - `Layout`：`width`、`height`、`padding`、`gap`、`columns`、`clip`、

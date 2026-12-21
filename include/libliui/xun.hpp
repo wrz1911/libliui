@@ -217,6 +217,7 @@ struct Style {
     std::optional<ui::TextRole> text_role;
     std::optional<ui::ThemeColor> text_color;
     std::optional<Align> text_align;
+    std::optional<float> text_scale;
     std::optional<ui::ThemeColor> fill;
     std::optional<ui::ThemeColor> border;
     std::optional<float> border_width;
@@ -425,6 +426,7 @@ enum class DiagnosticCode : std::uint8_t {
     image_missing_name,
     image_has_children,
     aspect_invalid,
+    text_scale_invalid,
 };
 
 struct Diagnostic {
@@ -886,7 +888,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 27> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 28> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -930,9 +932,11 @@ inline constexpr std::array<DiagnosticInfo, 27> diagnostic_infos{{
     {DiagnosticCode::image_has_children, "image_has_children",
      Severity::error},
     {DiagnosticCode::aspect_invalid, "aspect_invalid", Severity::warning},
+    {DiagnosticCode::text_scale_invalid, "text_scale_invalid",
+     Severity::warning},
 }};
 
-inline constexpr std::array<std::string_view, 53> feature_infos{{
+inline constexpr std::array<std::string_view, 54> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -986,6 +990,7 @@ inline constexpr std::array<std::string_view, 53> feature_infos{{
     "layout_exempt",
     "rich_runs",
     "aspect_ratio",
+    "text_scale",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
@@ -1154,6 +1159,10 @@ inline void cache_append_style(std::string &out, const Style &style) {
                               cache_append(target, value);
                           });
     cache_append_optional(out, style.text_align,
+                          [](auto &target, auto value) {
+                              cache_append(target, value);
+                          });
+    cache_append_optional(out, style.text_scale,
                           [](auto &target, auto value) {
                               cache_append(target, value);
                           });
@@ -1339,6 +1348,9 @@ inline void merge_style(Style &style, const Style &override) noexcept {
     if (override.text_align) {
         style.text_align = override.text_align;
     }
+    if (override.text_scale) {
+        style.text_scale = override.text_scale;
+    }
     if (override.fill) {
         style.fill = override.fill;
     }
@@ -1452,6 +1464,8 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"remove children or use a container kind"};
         case DiagnosticCode::aspect_invalid:
             return {"set Layout::aspect to a positive finite number"};
+        case DiagnosticCode::text_scale_invalid:
+            return {"set Style::text_scale to a positive finite number"};
     }
     return {};
 }
@@ -1644,6 +1658,17 @@ inline ResolvedStyle resolve_style(const Node &node,
             ui::text_style(theme, *style.text_role, *style.text_color);
         if (text) {
             result.text = *text;
+            if (style.text_scale) {
+                const float scale = *style.text_scale;
+                if (!std::isfinite(scale) || scale <= 0.0f) {
+                    add_diagnostic(
+                        diagnostics, Severity::warning,
+                        DiagnosticCode::text_scale_invalid, node,
+                        "text scale must be positive and finite");
+                } else {
+                    result.text->size *= scale;
+                }
+            }
         } else {
             add_diagnostic(diagnostics, Severity::warning,
                            DiagnosticCode::text_style_failed, node,

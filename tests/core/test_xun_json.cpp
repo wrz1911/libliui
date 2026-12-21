@@ -211,6 +211,17 @@ int main() {
                "parse/serialize layout aspect")) {
         return 1;
     }
+    const auto scale_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"scale-root","kind":"text","role":"body","text":"A","style":{"text_scale":0.5},"layout":{"width":{"mode":"fixed","value":200},"height":{"mode":"fixed","value":40}}}})");
+    if (!check(scale_scene.has_value() &&
+                   scale_scene->root.style.text_scale.has_value() &&
+                   near(*scale_scene->root.style.text_scale, 0.5f) &&
+                   libliui::xun::json::scene_to_json(*scale_scene)
+                           .find("\"text_scale\":0.5") !=
+                       std::string::npos,
+               "parse/serialize text_scale")) {
+        return 1;
+    }
     const auto span_scene = libliui::xun::json::scene_from_json(
         R"({"root":{"id":"span-root","kind":"text","role":"body","spans":[{"text":"A","text_color":"danger"},{"text":"B","text_color":"accent"}],"layout":{"width":{"mode":"fixed","value":200},"height":{"mode":"fixed","value":40}}}})");
     if (!check(span_scene.has_value() &&

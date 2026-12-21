@@ -137,8 +137,8 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 27 &&
-                   listed.features.size() == 53 &&
+                   listed.diagnostics.size() == 28 &&
+                   listed.features.size() == 54 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -373,6 +373,43 @@ int main() {
                    has_code(*bad_aspect_plan,
                             DiagnosticCode::aspect_invalid),
                "invalid aspect is diagnosed")) {
+        return 1;
+    }
+    Scene scale_scene;
+    scale_scene.root.id = "scale-root";
+    scale_scene.root.kind = Kind::column;
+    scale_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    scale_scene.root.layout.height = SizeSpec::hug();
+    Node scale_base;
+    scale_base.id = "scale-base";
+    scale_base.kind = Kind::text;
+    scale_base.role = Role::body;
+    scale_base.text = "A";
+    scale_base.layout.width = SizeSpec::fixed(Length::px(200.0f));
+    scale_base.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    Node scale_half = scale_base;
+    scale_half.id = "scale-half";
+    scale_half.style.text_scale = 0.5f;
+    scale_scene.root.children = {scale_base, scale_half};
+    const auto scale_plan =
+        engine->solve(*theme, scale_scene, Viewport{200.0f, 100.0f});
+    if (!check(scale_plan.has_value() && scale_plan->diagnostics.empty() &&
+                   scale_plan->root.children.size() == 2 &&
+                   scale_plan->root.children[0].style.text.has_value() &&
+                   scale_plan->root.children[1].style.text.has_value() &&
+                   near(scale_plan->root.children[1].style.text->size,
+                        scale_plan->root.children[0].style.text->size * 0.5f),
+               "text_scale scales the resolved text style")) {
+        return 1;
+    }
+    scale_scene.root.children[1].style.text_scale = 0.0f;
+    const auto bad_scale_plan =
+        engine->solve(*theme, scale_scene, Viewport{200.0f, 100.0f});
+    if (!check(bad_scale_plan.has_value() &&
+                   has_code(*bad_scale_plan,
+                            DiagnosticCode::text_scale_invalid),
+               "invalid text_scale is diagnosed")) {
         return 1;
     }
     const auto caret =
