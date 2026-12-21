@@ -394,6 +394,19 @@ public:
         return to_expected(libliui_core_window_toggle_maximize(handle_));
     }
 
+    [[nodiscard]] std::expected<void, Error> move() const {
+        return to_expected(libliui_core_window_move(handle_));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    show_menu(std::int32_t x, std::int32_t y) const {
+        return to_expected(libliui_core_window_show_menu(handle_, x, y));
+    }
+
+    [[nodiscard]] std::expected<void, Error> set_transparent(bool transparent) const {
+        return to_expected(libliui_core_window_set_transparent(handle_, transparent));
+    }
+
     [[nodiscard]] std::expected<void, Error> set_fullscreen(bool fullscreen) const {
         return to_expected(libliui_core_window_set_fullscreen(handle_, fullscreen));
     }

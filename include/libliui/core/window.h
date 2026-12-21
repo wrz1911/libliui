@@ -379,6 +379,20 @@ libliui_core_window_set_size(libliui_core_window *window,
 /* Window actions. Must run on the application's event-loop thread. */
 LIBLIUI_API libliui_result libliui_core_window_minimize(libliui_core_window *window);
 LIBLIUI_API libliui_result libliui_core_window_toggle_maximize(libliui_core_window *window);
+
+/*
+ * Starts an interactive move (xdg_toplevel.move) with the latest input
+ * serial. Call it from a pointer press handler so the compositor has a
+ * valid serial. Must run on the application's event-loop thread.
+ */
+LIBLIUI_API libliui_result libliui_core_window_move(libliui_core_window *window);
+
+/*
+ * Shows the compositor window menu at window content coordinates (x, y),
+ * in logical pixels. Must run on the application's event-loop thread.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_show_menu(libliui_core_window *window, int32_t x, int32_t y);
 LIBLIUI_API libliui_result
 libliui_core_window_set_fullscreen(libliui_core_window *window, bool fullscreen);
 
@@ -406,6 +420,18 @@ LIBLIUI_API libliui_result
 libliui_core_window_set_shadow(libliui_core_window *window,
                                uint32_t margin,
                                uint32_t resize_border);
+
+/*
+ * Transparent frame clear. When enabled the frame is cleared to
+ * premultiplied transparent black instead of opaque black, so undrawn
+ * pixels (client-side shadow margins, rounded corners) blend with the
+ * desktop; the swapchain already uses premultiplied alpha when the
+ * compositor supports it. The window is opaque by default. Must run on the
+ * application's event-loop thread.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_transparent(libliui_core_window *window,
+                                    bool transparent);
 
 /*
  * Sets the text-input/IME caret and surrounding-text state for a window.

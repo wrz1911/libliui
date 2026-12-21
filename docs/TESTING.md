@@ -113,7 +113,7 @@
 - `core.window_state`：KWin 真实会话下验证 state 回调、get_state、set_min_size、
   set_size、toggle_maximize、set_app_id、set_icon_name、set_icon_pixels、
   request_activation、set_decoration_mode 的服务端装饰状态反馈、
-  set_shadow 边距（native margin 24）与 scale 状态；
+  set_shadow 边距（native margin 24）、set_transparent 切换与 scale 状态；
   另验证最大化/全屏恢复到 420×260，并在 `--wait-tiled` 下等待外部 KWin
   “Window Quick Tile Left” 后断言 tiled 状态；
   无 Wayland 时打印 SKIP 并成功返回；
@@ -5656,3 +5656,34 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
   `（点击收起）` 并走原有完整渲染（JSON 着色、shell 折叠、缩略图、附件页脚）；
   文档签名增加展开位（256）；折叠时跳过图片缩略图查找与 overlay 占位；
 - `jing.render` 增加断言：`jing.log` 顶部工具条目点击展开/再点标题收起。
+
+## 288. 公共窗口移动、窗口菜单与透明输出（2026-12-21）
+
+```sh
+cmake --build build -j 8
+# 需要真实 Wayland 会话
+ctest --test-dir build -R '^(core\.window_state)$' --output-on-failure
+ctest --test-dir build -R '^(core\.abi_symbols|core\.abi_headers|core\.llm_api_index)$'
+```
+
+- 背景：独立项目 `yinpanqimen`（阴盘奇门前端）要做客户端装饰的圆角窗口与外框
+  阴影。`set_shadow` 的边距与 `set_decoration_mode(client_side)` 已就绪，但帧
+  清屏固定为不透明黑 `{0,0,0,1}`（`src/core/window.cpp`），边距区与圆角外是
+  黑的；`move` / `show_menu` 在内部 `wl::Window` 已有，公开 C API 没有暴露。
+- 新增三个公开接口（C 与 C++26 封装）：
+  - `libliui_core_window_move`：交互式移动（`xdg_toplevel.move`，用最近一次
+    输入 serial），要在指针按下回调里调用；
+  - `libliui_core_window_show_menu(window, x, y)`：入参是窗口内容坐标，内部加
+    上阴影边距再交给合成器；
+  - `libliui_core_window_set_transparent(window, bool)`：帧清屏在 `{0,0,0,0}` 与
+    `{0,0,0,1}` 之间切换，**默认仍不透明**；切换后请求一帧。
+- present 通道不需要改：`Kind::present` 图元只做采样 + `encode_output`（保留
+  alpha），混合是预乘 over，swapchain 在支持时用
+  `VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR`。
+- `core.window_state` 增加 `set_transparent` 开关断言；`move` / `show_menu` 依赖
+  输入 serial，未在测试里调用。
+- 新增 3 个 core 符号进入 `core.abi_symbols` / `core.abi_headers`；公共 C 头数量
+  和共享 target 数量不变；`docs/LLM-API-INDEX.md` 已重新生成。
+- 2026-12-21 实测：`core.window_state` 与 core ABI 测试通过；yinpanqimen 的帧
+  探针里阴影边距区像素 alpha 随距离衰减（`-6px` 处 34、`-14px` 处 8、`-27px`
+  处 1），圆角外 alpha 为 0。

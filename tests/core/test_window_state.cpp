@@ -30,6 +30,7 @@ struct Results {
     bool activation = false;
     bool decoration_mode = false;
     bool shadow = false;
+    bool transparent = false;
     bool server_decorations = false;
     bool client_decorations = false;
     int shadow_margin = -1;
@@ -94,6 +95,9 @@ int main(int argc, char **argv) {
         results.min_size = window_ptr->set_min_size(256, 160).has_value();
         results.set_size = window_ptr->set_size(420, 260).has_value();
         results.shadow = window_ptr->set_shadow(24, 12).has_value();
+        // 透明输出只是切换帧清屏的 alpha；打开再关回去，不影响后面的断言。
+        results.transparent = window_ptr->set_transparent(true).has_value() &&
+                              window_ptr->set_transparent(false).has_value();
         libliui_core_window *raw_window = window_ptr->native_handle();
         if (raw_window != nullptr && raw_window->native != nullptr) {
             results.shadow_margin = raw_window->native->margin();
@@ -204,6 +208,7 @@ int main(int argc, char **argv) {
     CHECK(results.activation);
     CHECK(results.decoration_mode);
     CHECK(results.shadow);
+    CHECK(results.transparent);
     CHECK(results.shadow_margin == 24);
     if (require_server_decorations) {
         CHECK(results.server_decorations);

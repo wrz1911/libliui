@@ -851,7 +851,11 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
                 });
         }
 
-        const std::array<float, 4> clear{0.0f, 0.0f, 0.0f, 1.0f};
+        // Opaque black by default; transparent windows keep alpha 0 where
+        // nothing is drawn (shadow margins, rounded corners).
+        const std::array<float, 4> clear = window->transparent
+                                               ? std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f}
+                                               : std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f};
         state.renderer.draw(*window->target, painter.prims(), clear, [window] {
             window->native->prepare_present();
         });
@@ -1390,6 +1394,60 @@ extern "C" libliui_result libliui_core_window_toggle_maximize(libliui_core_windo
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     window->native->toggle_maximize();
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result libliui_core_window_move(libliui_core_window *window) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    window->native->move();
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_show_menu(libliui_core_window *window, int32_t x, int32_t y) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    // Content coordinates in, surface coordinates for the compositor.
+    const int margin = window->native->margin();
+    window->native->show_menu(static_cast<int>(x) + margin,
+                              static_cast<int>(y) + margin);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_set_transparent(libliui_core_window *window, bool transparent) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (window->transparent != transparent) {
+        window->transparent = transparent;
+        window->dirty = true;
+        schedule_window_render(app, window->id);
+    }
     return LIBLIUI_RESULT_OK;
 }
 

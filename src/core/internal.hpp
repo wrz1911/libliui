@@ -155,6 +155,7 @@ struct libliui_core_window {
     bool render_scheduled = false;
     unsigned device_lost_retries = 0;
     bool ready = false;
+    bool transparent = false;
     std::uint32_t last_click_count = 0;
     std::uint32_t last_click_time = 0;
     float last_click_x = 0;
