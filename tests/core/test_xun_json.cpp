@@ -652,6 +652,8 @@ int main() {
                    hit_response.find("\"hit\":true") != std::string::npos &&
                    hit_response.find("\"node\":\"title\"") !=
                        std::string::npos &&
+                   hit_response.find("\"chain\":[") !=
+                       std::string::npos &&
                    hit_response.find("\"byte_offset\"") !=
                        std::string::npos,
                "xun.hit JSON tool")) {

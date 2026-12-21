@@ -703,7 +703,9 @@ xun.catalog
   复制布局诊断并追加 sRGB 文本对比度检查（`contrast_low`）；
 - `Engine::measure(theme, node, viewport)` 返回单节点 box/文本/诊断；
   `hit_test(plan, x, y)` 返回最深层命中节点及文本节点内的行范围和 UTF-8
-  字节范围；`Engine::hit_test` 额外通过 headless text context 返回精确
+  字节范围；B-705 起 `HitResult::chain` 还给出“最深层 → 祖先 → 根”的
+  命中链，应用可选第一个可交互祖先；`Engine::hit_test` 额外通过 headless
+  text context 返回精确
   `byte_offset`；B-703 起 `Node::hit_transparent` 可让节点及其子树不参与
   hit-test（只影响命中，不影响布局/绘制）；`Engine::text_caret`/
   `text_selection` 返回绝对坐标的 caret 与选区矩形；

@@ -138,7 +138,7 @@ int main() {
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 8 && listed.roles.size() == 7 &&
                    listed.diagnostics.size() == 26 &&
-                   listed.features.size() == 48 &&
+                   listed.features.size() == 49 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
                    listed.overflows.size() == 2 &&
@@ -216,12 +216,24 @@ int main() {
     hit_scene.root.children = {hit_target, hit_cover};
     const auto transparent_hit_plan =
         engine->solve(*theme, hit_scene, Viewport{100.0f, 100.0f});
+    const auto solid_hit = solid_hit_plan
+        ? std::optional<HitResult>(
+              hit_test(*solid_hit_plan, 50.0f, 50.0f))
+        : std::optional<HitResult>{};
+    const auto transparent_hit = transparent_hit_plan
+        ? std::optional<HitResult>(
+              hit_test(*transparent_hit_plan, 50.0f, 50.0f))
+        : std::optional<HitResult>{};
     if (!check(solid_hit_plan.has_value() &&
-                   hit_test(*solid_hit_plan, 50.0f, 50.0f).node ==
-                       "hit-cover" &&
+                   solid_hit.has_value() &&
+                   solid_hit->node == "hit-cover" &&
+                   solid_hit->chain ==
+                       std::vector<std::string>{"hit-cover", "hit-root"} &&
                    transparent_hit_plan.has_value() &&
-                   hit_test(*transparent_hit_plan, 50.0f, 50.0f).node ==
-                       "hit-target",
+                   transparent_hit.has_value() &&
+                   transparent_hit->node == "hit-target" &&
+                   transparent_hit->chain ==
+                       std::vector<std::string>{"hit-target", "hit-root"},
                "hit_transparent skips a covering node")) {
         return 1;
     }

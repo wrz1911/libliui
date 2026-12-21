@@ -608,6 +608,10 @@
   该节点并记录 id/result/message，兄弟与后续子树继续画；无 report 旧重载
   仍返回首个错误；`core.xun_draw` 覆盖失败+成功 leaf 组合；feature 增
   draw_report（48）。
+- 巽为风命中链（B-705）：HitResult 增加 chain（最深层→祖先→根）；
+  hit_transparent 节点不进入链；JSON xun.hit 输出 chain；`core.xun`
+  覆盖普通/透明遮挡链，`core.xun_json` 覆盖 hit 输出；feature 增
+  hit_chain（49）。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

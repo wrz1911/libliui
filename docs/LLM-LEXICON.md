@@ -120,7 +120,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 自定义 role | `Scene::roles` + `Node::role_name` | role recipe 是 Scene 值；缺失产生 `unknown_role`；引擎不持有全局 registry |
 | 给 LLM 的 JSON 投影 | `xun_json.hpp`：`scene_from_json` / `plan_to_json` / `run_tool` | 无第三方依赖；未知字段严格报错；catalog 自描述 tools/scene_schema/result_schemas/tool_envelopes（含错误码）/patch_ops 及 diagnostic suggestions |
 | 单节点测量 | `Engine::measure(theme, node, viewport)` | 返回 box、文本行盒和诊断；不创建 Window |
-| 点命中 | `hit_test(plan, x, y)` / `Engine::hit_test` | 返回最深层节点；文本节点附命中行、字节范围；Engine 版本附精确 `byte_offset` |
+| 点命中 | `hit_test(plan, x, y)` / `Engine::hit_test` | 返回最深层节点和命中链（深层→祖先→根）；文本节点附命中行、字节范围；Engine 版本附精确 `byte_offset` |
 | 文本光标/选区 | `Engine::text_caret` / `Engine::text_selection` | 返回绝对坐标 caret 与选区矩形；复用 headless text context |
 | 圆角/裁剪 | `Style::radius`、`Layout::clip` | radius 用于现有 fill/stroke；clip 使用公开 Canvas clip 栈，Plan 可查 |
 | 阻止装饰层拦截命中 | `Node::hit_transparent` | 该节点及其子树不参与 `hit_test`；只影响命中，不影响布局/绘制 |

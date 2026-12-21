@@ -2234,8 +2234,9 @@ inline Value result_schemas_value() {
         "HitResult",
         object_schema(
             {"hit", "node"},
-            {"line", "begin_byte", "end_byte", "byte_offset"},
+            {"chain", "line", "begin_byte", "end_byte", "byte_offset"},
             {{"hit", "boolean"}, {"node", "string"},
+             {"chain", "string[]"},
              {"line", "integer"}, {"begin_byte", "integer"},
              {"end_byte", "integer"}, {"byte_offset", "integer"}}));
     schema.emplace(
@@ -2807,6 +2808,14 @@ inline Value hit_value(const HitResult &hit) {
     Object object;
     object.emplace("hit", Value(hit.hit));
     object.emplace("node", Value(hit.node));
+    if (!hit.chain.empty()) {
+        Array chain;
+        chain.reserve(hit.chain.size());
+        for (const std::string &id : hit.chain) {
+            chain.push_back(Value(id));
+        }
+        object.emplace("chain", Value(std::move(chain)));
+    }
     if (hit.line) {
         object.emplace("line", Value(static_cast<double>(*hit.line)));
         object.emplace("begin_byte",

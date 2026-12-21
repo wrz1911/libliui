@@ -5715,3 +5715,16 @@ ctest --test-dir build -R '^core\.xun_draw$' --output-on-failure
 - 报告节点 id、结果码和消息；无 report 的旧重载仍返回首个错误；
 - `core.xun_draw` 覆盖一个未注册 leaf + 一个正常 leaf，断言后者仍被绘制、
   report 只记录失败节点；feature 增 draw_report（48）。
+
+
+## 291. 巽为风 HitResult 命中链（B-705，2026-12-21）
+
+```sh
+cmake --build build --target libliui_xun_test libliui_xun_json_test -j 4
+ctest --test-dir build -R '^core\.xun(_json)?$' --output-on-failure
+```
+
+- `HitResult::chain` 记录“最深层 → 祖先 → 根”；hit_transparent 节点不出现
+  在链中；
+- `core.xun` 覆盖普通遮挡与透明遮挡后的链；`core.xun_json` 覆盖 `xun.hit`
+  输出 chain；feature 增 hit_chain（49）。

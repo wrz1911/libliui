@@ -765,6 +765,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍�
 | B-702 | ABI 方法论口径整理：ABI 是快照/验证/索引/差异的方法论，不把冻结作为目标；“ABI 相容性”统一为人类+LLM 从公开材料出发的公共契约相容性，不指旧二进制永久可用 | 之前文档仍把冻结写成未来终点，且把公共契约相容性与二进制兼容承诺混在一起；这次只整理文档，保留历史冻结记录，不改代码与 ABI/World/LAP |
 | B-703 | 巽为风 hit_transparent：Node/SolvedNode 增加 hit_transparent，hit_test 跳过该节点及子树，不影响布局/绘制；JSON/schema/词表同步 | yinpanqimen 的盘外 marks leaf 覆盖全盘，导致宫位与宫内符号只能按几何反推命中；把“不参与命中”变成节点显式语义，避免应用继续维护几何映射；不改 ABI、World、LAP |
 | B-704 | 巽为风 leaf 绘制错误隔离：新增 DrawIssue/DrawReport；custom/image leaf 失败只跳过该节点，兄弟与后续子树继续绘制，报告节点/结果/消息 | yinpanqimen 中一个装饰 leaf 的非 OK 返回会让整棵 Scene 停止绘制；绘制错误不应升级为整棵树失败，但必须留下可查证据，因此引入调用方持有的报告；无 report 的旧重载保留错误返回 |
+| B-705 | 巽为风 HitResult 命中链：hit_test 返回最深层节点与 chain（深层→祖先→根），hit_transparent 不进入链 | 应用需要从命中节点找到可交互祖先，而不是解析 id 或按几何反推；链由现有遍历自然产生，不增加第二棵命中树 |
 
 ## 3. 继承自 Lyren
 

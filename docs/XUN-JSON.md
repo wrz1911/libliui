@@ -94,6 +94,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `plan_to_json`：revision、SolvedNode 树（box/content/style/text 行盒/
   text_content、可选 text_display、text.truncated、scroll 偏移/范围、
   可选 image 资源名、可选 hit_transparent）和 diagnostics；
+- `xun.hit` 的 `HitResult` 含 `node` 与可选 `chain`（深层→祖先→根）；文本
+  命中另带行范围和 byte_offset。
 - `validation_to_json`：`ok` 与诊断数组。
 - diagnostics 可带 `suggestions`，用于给出下一步修复动作。
 

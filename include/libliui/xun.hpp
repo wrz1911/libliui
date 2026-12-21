@@ -672,6 +672,7 @@ struct Measurement {
 struct HitResult {
     bool hit = false;
     std::string node;
+    std::vector<std::string> chain;
     std::optional<std::uint32_t> line;
     std::optional<std::uint32_t> byte_offset;
     std::uint32_t begin_byte = 0;
@@ -737,8 +738,9 @@ find_node(const SolvedNode &node, std::string_view id) noexcept {
 
 namespace detail {
 
-inline const SolvedNode *hit_test_node(const SolvedNode &node, float x,
-                                       float y) noexcept {
+inline const SolvedNode *hit_test_node(
+    const SolvedNode &node, float x, float y,
+    std::vector<const SolvedNode *> *chain = nullptr) noexcept {
     if (node.hit_transparent) {
         return nullptr;
     }
@@ -761,10 +763,17 @@ inline const SolvedNode *hit_test_node(const SolvedNode &node, float x,
         if (!children_visible) {
             break;
         }
-        if (const SolvedNode *found = hit_test_node(*child, x, y);
+        if (const SolvedNode *found =
+                hit_test_node(*child, x, y, chain);
             found != nullptr) {
+            if (chain != nullptr) {
+                chain->push_back(&node);
+            }
             return found;
         }
+    }
+    if (chain != nullptr) {
+        chain->push_back(&node);
     }
     return &node;
 }
@@ -774,12 +783,18 @@ inline const SolvedNode *hit_test_node(const SolvedNode &node, float x,
 [[nodiscard]] inline HitResult hit_test(const Plan &plan, float x,
                                         float y) {
     HitResult result;
-    const SolvedNode *node = detail::hit_test_node(plan.root, x, y);
+    std::vector<const SolvedNode *> chain;
+    const SolvedNode *node =
+        detail::hit_test_node(plan.root, x, y, &chain);
     if (node == nullptr) {
         return result;
     }
     result.hit = true;
     result.node = node->id;
+    result.chain.reserve(chain.size());
+    for (const SolvedNode *item : chain) {
+        result.chain.push_back(item->id);
+    }
     if (node->text) {
         const float local_x = x - node->content.x;
         const float local_y = y - node->content.y;
@@ -898,7 +913,7 @@ inline constexpr std::array<DiagnosticInfo, 26> diagnostic_infos{{
      Severity::error},
 }};
 
-inline constexpr std::array<std::string_view, 48> feature_infos{{
+inline constexpr std::array<std::string_view, 49> feature_infos{{
     "headless_solve",
     "line_boxes",
     "weighted_fill",
@@ -947,6 +962,7 @@ inline constexpr std::array<std::string_view, 48> feature_infos{{
     "image_node",
     "hit_transparent",
     "draw_report",
+    "hit_chain",
 }};
 
 inline constexpr std::array<std::string_view, 2> limitation_infos{{
