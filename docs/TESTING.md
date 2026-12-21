@@ -5422,3 +5422,23 @@ ctest --test-dir build -R "^jing\." --output-on-failure -j 4
 - 过程摘要行保持「▸/▾ 思考过程 … + 尾部 faint 时间」的一致写法；工具结果
   `↳` 续行不变；
 - 全部 `jing.*` 测试通过（标题文本仍由 entry.title 提供，World 节点值不变）。
+
+## 275. 代码块/消息复制按钮与剪贴板链接动作（2026-12-21）
+
+```sh
+cmake --build build --target libliui_jing_markdown_test libliui_jing -j 4
+./build/libliui_jing_markdown_test
+ctest --test-dir build -R "^jing\." --output-on-failure -j 4
+```
+
+- `jing.markdown`（tests/jing/markdown_test.cpp）：围栏代码块标题行现在是
+  两个 run（语言 + `  复制` accent 下划线 link `jing-copy-code:<n>`），无
+  语言围栏只有 `复制` 一个 run；`code_blocks()` 按渲染顺序返回围栏代码块
+  （多块用例 `sh`/`cpp`）；未闭合围栏仍带复制链接并跑到结尾；
+- 修复：label 的 `copy_text`/`copy_link` 字符串必须活到
+  `add_owned_runs` 拷贝完成（先前局部块作用域导致 link string_view 悬空）；
+- 聊天/控制流点击分派：离屏 `DocumentHitTester::link_at` 命中 `复制` 链接
+  后调用 `window->copy_text`，状态栏“已复制代码”/“已复制此条”；用户与助手
+  消息末尾增加 `复制本条` 链接；`toggle_entry_at` 改为按 block 文本识别
+  “展开全文/收起全文”，避免复制页脚影响附件展开点击；
+- 全部 `jing.*` 测试通过。

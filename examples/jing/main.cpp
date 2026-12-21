@@ -3560,6 +3560,27 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         builder.add_owned_runs(std::move(runs), 4.0f, 8.0f);
     };
 
+    // User and assistant messages carry a small "复制本条" link footer; the
+    // click handler resolves "jing-copy-entry:<id>" to the entry text.
+    const auto append_copy_footer = [&]() {
+        if (live || entry.id == 0 ||
+            channel != Entry::Channel::conversation ||
+            (entry.kind != Entry::Kind::user &&
+             entry.kind != Entry::Kind::assistant)) {
+            return;
+        }
+        const std::string link =
+            "jing-copy-entry:" + std::to_string(entry.id);
+        DocumentRun run;
+        run.text = "复制本条";
+        run.role = TextRole::caption;
+        run.color = ThemeColor::accent;
+        run.underline = true;
+        run.link = link;
+        builder.add_owned_runs(std::vector<DocumentRun>{std::move(run)},
+                               4.0f, 8.0f);
+    };
+
     std::string expanded_body;
     std::string preview_body;
     std::string_view body_text = entry.text;
@@ -3605,12 +3626,14 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         jing::markdown::render(builder, cleaned, 0.0f,
                                stream_continuation ? 2.0f : 8.0f);
         append_artifact_footer();
+        append_copy_footer();
         return;
     }
     add_display_text(builder, body_text, TextRole::body, body_color,
                      0.0f, code_blocks,
                      stream_continuation ? 2.0f : 8.0f);
     append_artifact_footer();
+    append_copy_footer();
 }
 
 bool text_point_before(const TextPoint &left, const TextPoint &right) {
@@ -11387,9 +11410,21 @@ public:
         DocumentBuilder probe;
         add_entry_blocks(probe, entry, channel, false, false, false,
                          &entry_render_context_, false);
-        const std::size_t last_block =
-            probe.empty() ? 0 : probe.paragraph_count() - 1;
-        if (point.block != last_block) {
+        bool on_artifact_footer = false;
+        if (!probe.empty() && point.block < probe.paragraph_count()) {
+            const DocumentBuilder::Paragraph &paragraph =
+                probe.paragraphs()[point.block];
+            for (std::size_t run = 0; run < paragraph.run_count; ++run) {
+                const std::string_view text =
+                    probe.runs()[paragraph.run + run].text;
+                if (text.find("展开全文") != std::string_view::npos ||
+                    text.find("收起全文") != std::string_view::npos) {
+                    on_artifact_footer = true;
+                    break;
+                }
+            }
+        }
+        if (!on_artifact_footer) {
             return false;
         }
         if (expanded_artifact_entries_.contains(entry.id)) {
@@ -11651,9 +11686,9 @@ public:
 
     // Copies the whole entry under the context-menu cursor (expanding an
     // artifact preview to its full text when the session store has it).
-    bool copy_context_entry() {
-        if (!session_store || window == nullptr ||
-            text_context_menu_entry_id_ == 0) {
+    bool copy_entry_by_id(std::uint64_t entry_id,
+                          std::string_view copied_status = "已复制此条") {
+        if (!session_store || window == nullptr || entry_id == 0) {
             return false;
         }
         const auto entries = session_store->entries_snapshot();
@@ -11662,7 +11697,7 @@ public:
         }
         const Entry *found = nullptr;
         for (const Entry &entry : *entries) {
-            if (entry.id == text_context_menu_entry_id_) {
+            if (entry.id == entry_id) {
                 found = &entry;
                 break;
             }
@@ -11685,8 +11720,136 @@ public:
             return false;
         }
         (void)window->copy_text(text);
-        status = "已复制此条";
+        status = std::string(copied_status);
         return true;
+    }
+
+    bool copy_context_entry() {
+        return copy_entry_by_id(text_context_menu_entry_id_);
+    }
+
+    // Resolves a clicked document link in the conversation or system view.
+    // "jing-copy-code:<n>" copies the nth fenced code block of the entry,
+    // "jing-copy-entry:<id>" copies the whole entry; links are hit-tested
+    // with the same offscreen DocumentHitTester used for text selection.
+    bool activate_document_link(float x, float y) {
+        if (!session_store || window == nullptr) {
+            return false;
+        }
+        Entry::Channel channel = Entry::Channel::conversation;
+        Rect viewport = conversation_viewport_rect();
+        EntryViewCache *cache = &conversation_view_cache_;
+        float scroll = conversation_scroll_;
+        if (!contains(viewport, x, y)) {
+            channel = Entry::Channel::system;
+            viewport = system_rect();
+            cache = &system_view_cache_;
+            scroll = system_scroll_;
+            if (!contains(viewport, x, y)) {
+                return false;
+            }
+        }
+        TextPoint point;
+        if (!text_position_at(channel, x, y, point, false)) {
+            return false;
+        }
+        const auto entries = session_store->entries_snapshot();
+        if (!entries || point.entry >= entries->size()) {
+            return false;
+        }
+        const Entry &entry = (*entries)[point.entry];
+        std::optional<std::size_t> slot;
+        for (std::size_t index = 0; index < cache->indices.size();
+             ++index) {
+            if (cache->indices[index] == point.entry) {
+                slot = index;
+                break;
+            }
+        }
+        if (!slot) {
+            return false;
+        }
+        float offset = 0.0f;
+        float height = 0.0f;
+        if (!cache->entry_metrics(*slot, offset, height)) {
+            return false;
+        }
+        libliui::ui::DocumentHitTester *tester = document_hit_tester();
+        if (tester == nullptr) {
+            return false;
+        }
+        const float content_width =
+            std::max(1.0f, viewport.width - scrollbar_thickness);
+        const EntryViewCache::CachedDocument &document =
+            cache->document_for_slot(*slot, entry);
+        const float local_x = x - viewport.x;
+        const float local_y = y - viewport.y + scroll - offset;
+        const auto link = tester->link_at(document.desc, content_width,
+                                          local_x, local_y);
+        if (!link) {
+            return false;
+        }
+        if (!link->hit || link->link.empty()) {
+            return false;
+        }
+        const std::string_view target = link->link;
+        constexpr std::string_view code_prefix = "jing-copy-code:";
+        constexpr std::string_view entry_prefix = "jing-copy-entry:";
+        if (target.starts_with(code_prefix)) {
+            std::size_t block_index = 0;
+            const std::string_view digits = target.substr(code_prefix.size());
+            bool valid = !digits.empty();
+            for (const char c : digits) {
+                if (c < '0' || c > '9') {
+                    valid = false;
+                    break;
+                }
+                block_index = block_index * 10 +
+                              static_cast<std::size_t>(c - '0');
+            }
+            if (!valid) {
+                return true;
+            }
+            std::string body = entry.text;
+            if (!entry.artifact_id.empty()) {
+                const auto cached = artifact_text_cache_.find(entry.id);
+                if (expanded_artifact_entries_.contains(entry.id) &&
+                    cached != artifact_text_cache_.end()) {
+                    body = cached->second;
+                } else {
+                    body = strip_artifact_preview(entry.text,
+                                                  entry.artifact_id);
+                }
+            }
+            const std::string cleaned = display_clean_text(body);
+            const std::vector<std::string> blocks =
+                jing::markdown::code_blocks(cleaned);
+            if (block_index < blocks.size() && !blocks[block_index].empty()) {
+                (void)window->copy_text(blocks[block_index]);
+                status = "已复制代码";
+                request_frame();
+            }
+            return true;
+        }
+        if (target.starts_with(entry_prefix)) {
+            std::uint64_t entry_id = 0;
+            const std::string_view digits = target.substr(entry_prefix.size());
+            bool valid = !digits.empty();
+            for (const char c : digits) {
+                if (c < '0' || c > '9') {
+                    valid = false;
+                    break;
+                }
+                entry_id = entry_id * 10 +
+                           static_cast<std::uint64_t>(c - '0');
+            }
+            if (valid) {
+                (void)copy_entry_by_id(entry_id);
+                request_frame();
+            }
+            return true;
+        }
+        return false;
     }
 
     // Entry id at a point in the conversation/system/trajectory document,
@@ -12552,6 +12715,12 @@ public:
             set_search_focus(false);
         }
         if (begin_scroll_drag(event.x, event.y)) {
+            return;
+        }
+        if (event.type == PointerEventType::press &&
+            event.button == PointerButton::left &&
+            center_tab_ != CenterTab::trajectory &&
+            activate_document_link(event.x, event.y)) {
             return;
         }
         if (event.type == PointerEventType::press &&

@@ -97,10 +97,14 @@ int main() {
         check(builder.paragraph_count() == 4,
               "paragraph, label, code, paragraph");
         const auto &label = builder.paragraphs()[1];
-        check(paragraph_text(builder, 1) == "cpp" &&
+        check(label.run_count == 2 &&
                   builder.runs()[label.run].role == TextRole::caption &&
-                  builder.runs()[label.run].color == ThemeColor::text_dim,
-              "code fence language becomes a caption label");
+                  builder.runs()[label.run].color == ThemeColor::text_dim &&
+                  builder.runs()[label.run].text == "cpp" &&
+                  builder.runs()[label.run + 1].text == "  复制" &&
+                  builder.runs()[label.run + 1].link == "jing-copy-code:0" &&
+                  builder.runs()[label.run + 1].underline,
+              "code fence language label plus copy link");
         const auto &code = builder.paragraphs()[2];
         check(code.style == LIBLIUI_UI_DOCUMENT_BLOCK_CODE &&
                   code.pad_x > 0.0f && code.pad_y > 0.0f,
@@ -182,13 +186,31 @@ int main() {
         DocumentBuilder builder;
         jing::markdown::render(builder, "first line\nsecond * star\n\n```\nunclosed\n",
                                0.0f, 8.0f);
-        check(builder.paragraph_count() == 2, "paragraph plus unclosed code");
+        check(builder.paragraph_count() == 3,
+              "paragraph, copy label and unclosed code");
         check(paragraph_text(builder, 0) == "first line\nsecond * star",
               "unmatched star stays literal and soft lines keep newlines");
-        check(builder.paragraphs()[1].style ==
+        const auto &copy_label = builder.paragraphs()[1];
+        check(copy_label.run_count == 1 &&
+                  builder.runs()[copy_label.run].text == "复制" &&
+                  builder.runs()[copy_label.run].link ==
+                      "jing-copy-code:0",
+              "unlabeled fence still gets a copy link");
+        check(builder.paragraphs()[2].style ==
                       LIBLIUI_UI_DOCUMENT_BLOCK_CODE &&
-                  paragraph_text(builder, 1) == "unclosed",
+                  paragraph_text(builder, 2) == "unclosed",
               "unclosed fence runs to the end of the text");
+    }
+
+    {
+        // code_blocks() mirrors render() fence order for copy links.
+        const std::string text =
+            "intro\n\n```sh\necho a\n```\n\n```cpp\nint b;\n```\n";
+        const std::vector<std::string> blocks =
+            jing::markdown::code_blocks(text);
+        check(blocks.size() == 2 && blocks[0] == "echo a" &&
+                  blocks[1] == "int b;",
+              "code_blocks returns fenced blocks in render order");
     }
 
     if (failures != 0) {

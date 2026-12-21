@@ -304,6 +304,117 @@ inline void inline_runs(std::string_view text, TextRole role, ThemeColor color,
 
 } // namespace detail
 
+// Returns the fenced code blocks of `text` in the same order render() emits
+// them. Used to resolve "jing-copy-code:<index>" links back to the block
+// content in the conversation view.
+inline std::vector<std::string> code_blocks(std::string_view text) {
+    using detail::trim;
+    std::vector<std::string_view> lines;
+    {
+        std::size_t start = 0;
+        for (;;) {
+            const std::size_t end = text.find('\n', start);
+            const std::string_view line =
+                end == std::string_view::npos
+                    ? text.substr(start)
+                    : text.substr(start, end - start);
+            lines.push_back(detail::strip_cr(line));
+            if (end == std::string_view::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+    }
+    std::vector<std::string> blocks;
+    std::size_t i = 0;
+    std::string list_prefix;
+    std::string_view list_rest;
+    std::string_view heading_content;
+    while (i < lines.size()) {
+        const std::string_view line = lines[i];
+        if (detail::is_blank(line)) {
+            ++i;
+            continue;
+        }
+        std::size_t fence_indent = 0;
+        if (detail::is_fence(line, &fence_indent)) {
+            const std::string_view head = trim(line);
+            const char marker = head[0];
+            ++i;
+            std::string code;
+            while (i < lines.size()) {
+                const std::string_view current = lines[i];
+                const std::string_view trimmed = trim(current);
+                if (trimmed.size() >= 3 && trimmed[0] == marker &&
+                    trimmed[1] == marker && trimmed[2] == marker &&
+                    trim(trimmed.substr(3)).empty()) {
+                    ++i;
+                    break;
+                }
+                if (!code.empty()) {
+                    code.push_back('\n');
+                }
+                code.append(current);
+                ++i;
+            }
+            while (!code.empty() && code.back() == '\n') {
+                code.pop_back();
+            }
+            if (code.empty()) {
+                continue;
+            }
+            blocks.push_back(std::move(code));
+            continue;
+        }
+        if (detail::is_rule(line)) {
+            ++i;
+            continue;
+        }
+        if (detail::heading_level(line, heading_content) > 0) {
+            ++i;
+            continue;
+        }
+        if (detail::is_blockquote_line(line)) {
+            while (i < lines.size()) {
+                std::string_view trimmed = trim(lines[i]);
+                if (trimmed.empty() || trimmed.front() != '>') {
+                    break;
+                }
+                ++i;
+            }
+            continue;
+        }
+        if (detail::is_table_start(lines, i)) {
+            i += 2;
+            while (i < lines.size() && !detail::is_blank(lines[i]) &&
+                   lines[i].find('|') != std::string_view::npos) {
+                ++i;
+            }
+            continue;
+        }
+        if (detail::list_item(line, list_prefix, list_rest)) {
+            ++i;
+            continue;
+        }
+        ++i;
+        while (i < lines.size()) {
+            const std::string_view current = lines[i];
+            if (detail::is_blank(current)) {
+                break;
+            }
+            if (detail::is_fence(current) || detail::is_rule(current) ||
+                detail::heading_level(current, heading_content) > 0 ||
+                detail::is_blockquote_line(current) ||
+                detail::list_item(current, list_prefix, list_rest) ||
+                detail::is_table_start(lines, i)) {
+                break;
+            }
+            ++i;
+        }
+    }
+    return blocks;
+}
+
 // Appends the rendered markdown to `builder`. `indent` applies to every
 // block; `after` is the trailing spacing of the final paragraph.
 inline void render(DocumentBuilder &builder, std::string_view text,
@@ -328,6 +439,7 @@ inline void render(DocumentBuilder &builder, std::string_view text,
         }
     }
     std::size_t i = 0;
+    std::size_t code_block_count = 0;
     while (i < lines.size()) {
         const std::string_view line = lines[i];
         if (detail::is_blank(line)) {
@@ -365,16 +477,37 @@ inline void render(DocumentBuilder &builder, std::string_view text,
             }
             const float code_indent =
                 indent + (fence_indent > 0 ? 8.0f : 0.0f);
+            // Every fenced block gets a header line with an optional language
+            // label and a "复制" link. The link resolves to the block ordinal
+            // (see code_blocks() below); the conversation view intercepts
+            // "jing-copy-code:" links and copies the matching block.
+            const std::size_t block_index = code_block_count++;
+            std::vector<DocumentRun> label;
             if (!language.empty()) {
-                std::vector<DocumentRun> label;
                 DocumentRun run;
                 run.text = language;
                 run.role = TextRole::caption;
                 run.color = ThemeColor::text_dim;
                 label.push_back(run);
-                builder.add_owned_runs(std::move(label), 8.0f, 2.0f,
-                                       code_indent);
             }
+            // These strings must outlive the runs vector until
+            // add_owned_runs() copies them (string_view runs borrow them).
+            const std::string copy_text =
+                language.empty() ? std::string("复制")
+                                 : std::string("  复制");
+            const std::string copy_link =
+                "jing-copy-code:" + std::to_string(block_index);
+            {
+                DocumentRun run;
+                run.text = copy_text;
+                run.role = TextRole::caption;
+                run.color = ThemeColor::accent;
+                run.underline = true;
+                run.link = copy_link;
+                label.push_back(run);
+            }
+            builder.add_owned_runs(std::move(label), 8.0f, 2.0f,
+                                   code_indent);
             std::vector<DocumentRun> block;
             DocumentRun run;
             run.text = code;
@@ -383,7 +516,7 @@ inline void render(DocumentBuilder &builder, std::string_view text,
             run.mono = true;
             block.push_back(run);
             builder.add_owned_runs(
-                std::move(block), language.empty() ? 8.0f : 0.0f, 8.0f,
+                std::move(block), 0.0f, 8.0f,
                 code_indent, LIBLIUI_UI_DOCUMENT_BLOCK_CODE, 12.0f, 8.0f);
             continue;
         }
