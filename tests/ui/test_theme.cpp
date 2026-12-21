@@ -38,6 +38,25 @@ int main() {
     check(wood && fire && wood->g > wood->r && fire->r > fire->g,
           "five-element colors");
 
+    auto custom = dark->with_color(ThemeColor::accent,
+                                   libliui::core::Color{0.92f, 0.25f,
+                                                         0.10f, 1.0f});
+    check(custom.has_value(), "custom accent theme");
+    if (custom) {
+        const auto accent = custom->color(ThemeColor::accent);
+        check(accent && accent->r == 0.92f && accent->g == 0.25f &&
+                  accent->b == 0.10f,
+              "custom accent applied");
+        check(dark->color(ThemeColor::accent) &&
+                  dark->color(ThemeColor::accent)->r != 0.92f,
+              "source theme unchanged by with_color");
+        check(!custom->with_color(ThemeColor::faint,
+                                  libliui::core::Color{0.0f, 0.0f, 0.0f,
+                                                         1.0f})
+                   .has_value(),
+              "derived color token rejected");
+    }
+
     auto contrast = dark->high_contrast();
     check(contrast.has_value() && contrast->is_high_contrast(),
           "high contrast theme");

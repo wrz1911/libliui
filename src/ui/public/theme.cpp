@@ -1,5 +1,6 @@
 #include "libliui/ui/theme.h"
 
+#include <cmath>
 #include <cstdint>
 #include <new>
 #include <utility>
@@ -22,6 +23,14 @@ bool valid_color_token(std::uint32_t token) noexcept {
     return token <= LIBLIUI_UI_THEME_COLOR_WATER;
 }
 
+bool valid_public_color(libliui_color color) noexcept {
+    const auto valid = [](float value) {
+        return std::isfinite(value) && value >= 0.0f && value <= 1.0f;
+    };
+    return valid(color.r) && valid(color.g) && valid(color.b) &&
+           valid(color.a);
+}
+
 bool valid_metric_token(std::uint32_t token) noexcept {
     return token <= LIBLIUI_UI_THEME_METRIC_AREA_PAD;
 }
@@ -37,6 +46,70 @@ bool make_handle(libliui::ui::Theme theme, libliui_ui_theme **out) noexcept {
     }
     *out = handle;
     return true;
+}
+
+bool assign_base_color(libliui::ui::Theme &theme, std::uint32_t token,
+                       const libliui::ui::Color &color) noexcept {
+    switch (static_cast<libliui_ui_theme_color_token>(token)) {
+        case LIBLIUI_UI_THEME_COLOR_BG:
+            theme.bg = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_SURFACE:
+            theme.surface = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_ELEVATED:
+            theme.elevated = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_BORDER:
+            theme.border = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_TEXT:
+            theme.text = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_TEXT_DIM:
+            theme.text_dim = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_ACCENT:
+            theme.accent = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_DANGER:
+            theme.danger = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_HOVER:
+            theme.hover = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_PRESS:
+            theme.press = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_SHADOW:
+            theme.shadow = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_FOCUS_RING:
+            theme.focus_ring = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_WOOD:
+            theme.wood = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_FIRE:
+            theme.fire = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_EARTH:
+            theme.earth = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_METAL:
+            theme.metal = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_WATER:
+            theme.water = color;
+            return true;
+        case LIBLIUI_UI_THEME_COLOR_ON_ACCENT:
+        case LIBLIUI_UI_THEME_COLOR_FAINT:
+        case LIBLIUI_UI_THEME_COLOR_LINE:
+        case LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE:
+        case LIBLIUI_UI_THEME_COLOR_FILL:
+            return false;
+    }
+    return false;
 }
 
 } // namespace
@@ -71,6 +144,29 @@ libliui_ui_theme_high_contrast(const libliui_ui_theme *theme,
     }
     if (!make_handle(libliui::ui::high_contrast_theme(theme->theme),
                      out_theme)) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_theme_with_color(const libliui_ui_theme *theme,
+                            std::uint32_t token, libliui_color color,
+                            libliui_ui_theme **out_theme) {
+    if (out_theme == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_theme = nullptr;
+    if (theme == nullptr || !valid_color_token(token) ||
+        !valid_public_color(color)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui::ui::Theme copy = theme->theme;
+    const libliui::ui::Color value{color.r, color.g, color.b, color.a};
+    if (!assign_base_color(copy, token, value)) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (!make_handle(std::move(copy), out_theme)) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     }
     return LIBLIUI_RESULT_OK;

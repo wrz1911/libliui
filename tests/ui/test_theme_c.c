@@ -83,6 +83,42 @@ int main(void) {
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "high contrast rejects null theme");
 
+    libliui_color custom_accent = {0.92f, 0.25f, 0.10f, 1.0f};
+    libliui_ui_theme *custom = NULL;
+    check(libliui_ui_theme_with_color(
+              dark, LIBLIUI_UI_THEME_COLOR_ACCENT, custom_accent,
+              &custom) == LIBLIUI_RESULT_OK &&
+              custom != NULL,
+          "derive a custom color theme");
+    libliui_color actual = {0};
+    libliui_color source_accent = {0};
+    check(libliui_ui_theme_color(
+              custom, LIBLIUI_UI_THEME_COLOR_ACCENT, &actual) ==
+                  LIBLIUI_RESULT_OK &&
+              actual.r == custom_accent.r && actual.g == custom_accent.g &&
+              actual.b == custom_accent.b && actual.a == custom_accent.a,
+          "custom accent is applied");
+    check(libliui_ui_theme_color(
+              dark, LIBLIUI_UI_THEME_COLOR_ACCENT, &source_accent) ==
+                  LIBLIUI_RESULT_OK &&
+              (source_accent.r != custom_accent.r ||
+               source_accent.g != custom_accent.g),
+          "source theme remains unchanged after with_color");
+    check(libliui_ui_theme_with_color(
+              dark, LIBLIUI_UI_THEME_COLOR_FAINT, custom_accent,
+              &null_contrast) == LIBLIUI_RESULT_UNSUPPORTED,
+          "derived color token is not directly writable");
+    libliui_color bad_color = {2.0f, 0.0f, 0.0f, 1.0f};
+    check(libliui_ui_theme_with_color(
+              dark, LIBLIUI_UI_THEME_COLOR_ACCENT, bad_color,
+              &null_contrast) == LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "out-of-range color is rejected");
+    check(libliui_ui_theme_with_color(
+              NULL, LIBLIUI_UI_THEME_COLOR_ACCENT, custom_accent,
+              &null_contrast) == LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "with_color rejects null theme");
+    libliui_ui_theme_destroy(custom);
+
     libliui_ui_theme_destroy(contrast);
     libliui_ui_theme_destroy(light);
     libliui_ui_theme_destroy(dark);

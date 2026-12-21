@@ -103,6 +103,22 @@ public:
         return Theme(handle);
     }
 
+    std::expected<Theme, Error> with_color(ThemeColor token,
+                                            core::Color color) const {
+        libliui_ui_theme *handle = nullptr;
+        const libliui_color value{color.r, color.g, color.b, color.a};
+        const libliui_result result = libliui_ui_theme_with_color(
+            handle_, static_cast<libliui_ui_theme_color_token>(token), value,
+            &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        if (handle == nullptr) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_OUT_OF_MEMORY));
+        }
+        return Theme(handle);
+    }
+
     bool is_dark() const noexcept {
         return libliui_ui_theme_is_dark(handle_);
     }

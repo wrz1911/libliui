@@ -648,6 +648,10 @@
   （Bezier、Spring、ease）；内部 `ui/motion.hpp` 转发到它，删除
   `ui/motion.cpp`；`ui.core_state` 覆盖公开头与 `Spring::settled`；
   yinpanqimen 改为包含该公开头，保留自己的节奏常量。不动 C ABI。
+- 主题颜色覆盖（B-716）：新增 `libliui_ui_theme_with_color` 与
+  `Theme::with_color`；复制内置主题并覆盖一个基础颜色 token，源主题不变；
+  派生 token 返回 UNSUPPORTED，颜色分量必须是 [0,1] 有限数；UI ABI
+  符号/头快照与 LLM API 索引同步；`ui.theme_c`/`ui.theme_cpp` 覆盖。
 - 真实窗口 GPU 分项（B-644）：每个窗口 slot 可选 query pool，`draw()` 在
   主命令缓冲写 TOP/BOTTOM，槽位下次复用并等待旧 fence 后读为
   `last_draw_gpu_ms()`；`window_canvas_bench` 分开报告 mask batch 与主 draw。

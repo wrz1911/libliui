@@ -1615,6 +1615,7 @@ header libliui/ui/theme.h
   function libliui_ui_theme_is_dark : _Bool (const libliui_ui_theme *)
   function libliui_ui_theme_is_high_contrast : _Bool (const libliui_ui_theme *)
   function libliui_ui_theme_metric : libliui_result (const libliui_ui_theme *, uint32_t, float *)
+  function libliui_ui_theme_with_color : libliui_result (const libliui_ui_theme *, uint32_t, libliui_color, libliui_ui_theme **)
 header libliui/ui/timeline.h
   enum libliui_ui_timeline_item_flag underlying=unsigned int size=4 align=4
     LIBLIUI_UI_TIMELINE_ITEM_NONE = 0

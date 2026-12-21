@@ -88,10 +88,16 @@ disabled）、成功/警告色、scrim 和 shadow 等派生 token，在实现时
 
 ## 4. 自定义主题
 
-核心只随附 Light/Dark；用户以后可以基于公共 token API 定义自己的主题：
+核心只随附 Light/Dark；B-716 起可以用 `libliui_ui_theme_with_color` /
+`Theme::with_color` 从内置主题派生一份改单个基础颜色的新主题：
 
 - 主题是一个不透明对象，从内置主题复制或从空主题开始；
 - 颜色通过 token 设置接口赋值；不要求把所有 token 暴露为可写公共结构体；
+  当前仅基础 token 可直接写；`on_accent`、`faint`、`line`、`surface_edge`、
+  `fill` 是从基础 token 派生的，写入返回 `UNSUPPORTED`；
+- 源主题不变，返回的是新句柄；两个句柄分别销毁；
+- 颜色必须为四个有限且位于 `[0,1]` 的分量；非法参数返回
+  `INVALID_ARGUMENT`；
 - 新增 token 以追加方式加入，不改变已有 token 的值和含义；
 - 主题文件格式、主题编辑器、主题市场不进入核心；
 - 播放器模块可以在其自身范围内提供额外配色，但不能迫使 GUI 核心内置多套主题。

@@ -69,6 +69,17 @@ LIBLIUI_UI_API libliui_result
 libliui_ui_theme_high_contrast(const libliui_ui_theme *theme,
                                libliui_ui_theme **out_theme);
 
+/*
+ * Returns a new immutable theme with one base color token replaced. Derived
+ * tokens (ON_ACCENT, FAINT, LINE, SURFACE_EDGE, FILL) are recomputed from
+ * their base tokens and return LIBLIUI_RESULT_UNSUPPORTED when requested.
+ * The source handle is unchanged; destroy both handles independently.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_theme_with_color(const libliui_ui_theme *theme,
+                            uint32_t token, libliui_color color,
+                            libliui_ui_theme **out_theme);
+
 LIBLIUI_UI_API void libliui_ui_theme_destroy(libliui_ui_theme *theme);
 
 LIBLIUI_UI_API bool

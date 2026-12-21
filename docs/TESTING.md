@@ -5872,3 +5872,19 @@ python3 tests/core/check_llm_api_index.py --check
   `Spring::settled` 断言；不新增 C ABI 符号，公开头列表与 LLM API 索引同步；
 - yinpanqimen 的 `src/motion.hpp` 改为公开头别名，保留自己的 `pace`
   常量；应用帧泵和节点动画值仍由宿主写入。
+
+
+## 302. 主题颜色覆盖（B-716，2026-12-21）
+
+```sh
+cmake --build build --target libliui_ui_theme_c_test libliui_ui_theme_test -j 4
+ctest --test-dir build -R '^(ui\.theme_c|ui\.theme_cpp|ui\.abi_symbols|ui\.abi_headers)$' --output-on-failure
+```
+
+- `libliui_ui_theme_with_color` / `Theme::with_color` 复制内置主题并覆盖一个
+  基础颜色 token（`accent`、`bg`、五行色等）；`on_accent`、`faint`、`line`、
+  `surface_edge`、`fill` 是派生 token，写入返回 `UNSUPPORTED`；
+- 源主题不变，返回新句柄；颜色分量要求有限且在 `[0,1]`，非法参数返回
+  `INVALID_ARGUMENT`；C/C++ 测试覆盖成功、源不变、派生拒绝和非法颜色；
+- UI ABI symbol/头快照与 `LLM-API-INDEX` 重新生成；不改内置 Light/Dark
+  的取值，也不增加主题文件格式。
