@@ -243,7 +243,7 @@
     （`CANVAS-ROADMAP.md#L129-L135`），emoji 等无法参与轮廓 Path 组合。
   - 验收：明确策略并落地其一：提供轮廓化替代（如纹理蒙版/位图轮廓）或
     给调用方查询能力并给出可靠回退；文档与测试；不破坏现有 outline 语义。
-  - 已完成（B-759）：采用“能力查询 + 回退”，不把位图硬转 Path。新增
+  - 已完成（B-759，提交 `806566c`）：采用“能力查询 + 回退”，不把位图硬转 Path。新增
     `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
     查询不构造 Path，和 `outline` 共用 glyph face/加载/outline format/
     decompose 检查；`outline` 原有 `UNSUPPORTED` 与 Path 不变语义保持。
