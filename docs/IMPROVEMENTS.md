@@ -492,7 +492,7 @@
     阻塞 UI；不接 XDG portal/flatpak 是既定决策。
   - 验收：扫描异步化，UI 可持续绘制/取消，错误可见；保持键盘/IME 与选择
     语义；测试大目录；portal 适配另行决策。
-  - 已完成（B-773）：单个后台 worker 串行处理目录/目录树扫描，新的目录
+  - 已完成（B-773，提交 `d7c0831`）：单个后台 worker 串行处理目录/目录树扫描，新的目录
     请求通过 generation 取消旧扫描；`libliui_ui_file_picker_poll` 交付
     changed/scanning，`draw`/事件入口也应用已完成结果；扫描中显示
     `Scanning...`，错误继续走现有错误区域；`ui.file_picker` 增加 2000 文件
