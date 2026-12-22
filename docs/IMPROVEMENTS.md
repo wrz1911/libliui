@@ -479,7 +479,7 @@
   - 验收：提供流式/分块解码与一个把 decode/output/player 接起来的参考管线
     或示例（含 seek/stop 资源生命周期）；性能/内存测试；文档说明各模块
     职责。
-  - 已完成（B-772）：`audio_decode` 增加 `libliui_media_audio_decode_stream_*`
+  - 已完成（B-772，提交 `9f1f026`）：`audio_decode` 增加 `libliui_media_audio_decode_stream_*`
     （open/read/seek/destroy，调用方 buffer、分块解码、EOF/seek 语义）与
     C++26 `AudioStream`；`examples/media-pipeline` 用流式解码、PipeWire
     output 和 player 组成参考管线，含 seek/stop/finish 生命周期；
