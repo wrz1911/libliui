@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、735 个 C 符号、234 个头文件），
+  文件自动生成（32 个共享库、736 个 C 符号、235 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only

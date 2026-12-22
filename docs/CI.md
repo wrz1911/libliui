@@ -44,6 +44,9 @@ LIBLIUI_CI_PRESETS="dev static media-static" bash scripts/ci.sh
 - KWin/Wayland、颜色、AT-SPI、触控、拖放等 `tests/integration/*.sh`
   依赖真实或虚拟 Wayland 会话，暂不纳入无 GPU 的 GitHub 容器；仍按
   [`TESTING.md`](TESTING.md) 手工运行；
+- CTest 用 `SKIP_REGULAR_EXPRESSION "SKIP:"` 把依赖 Wayland/GPU/AT-SPI 等
+  前置条件的测试标为 Skipped（显示 `***Skipped` 并列入 “The following
+  tests did not run”），不计为 Passed；看 CI 结果时同时看 Skipped 数量；
 - 安装 smoke test 已自动化，默认覆盖 `static` 与 `media-static`；
 - 物理触控、真实数位板、真实 DnD 的手动验证继续保留在长期目标文末 TODO。
 

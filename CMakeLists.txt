@@ -2771,7 +2771,20 @@ if(LIBLIUI_BUILD_UI_FILE_PICKER)
     endif()
 endif()
 
+# Tests without their runtime prerequisites print "SKIP: ..." and return 0.
+# CTest would otherwise count them as passed; mark matching output as skipped
+# for every test in the calling directory. Call this at the end of each
+# directory that adds tests.
+function(libliui_mark_skippable_tests)
+    get_property(_libliui_tests DIRECTORY PROPERTY TESTS)
+    if(_libliui_tests)
+        set_tests_properties(${_libliui_tests} PROPERTIES
+            SKIP_REGULAR_EXPRESSION "SKIP:")
+    endif()
+endfunction()
+
 include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)
+    libliui_mark_skippable_tests()
 endif()

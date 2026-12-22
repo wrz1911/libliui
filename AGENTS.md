@@ -834,6 +834,13 @@
 - 功能待改善清单（活跃工作清单）：`docs/IMPROVEMENTS.md`（IMP-01..IMP-42）。
   逐项推进；完成一项后在条目补 B 编号、提交 hash 与验证命令，不要把清单
   当成契约或冻结承诺。
+- 待改善清单 P0 完成（B-745..B-748）：景摘要 `finish_reason=length/
+  content_filter` 判失败（`summary_response_text`，`jing.agent` 覆盖）；
+  新增 `cmake --workflow --preset verify-jing-release`（configure→构建全部
+  目标→ctest，补 `jing-release` build preset）；CTest 对测试设置
+  `SKIP_REGULAR_EXPRESSION "SKIP:"`（无 Wayland 的项显式 Skipped）；
+  修正 AGENCY-PROTOCOL 景 render provider、IMPLEMENTATION-STATUS 符号/头
+  计数、MODULES 未提供的建议预设与 TESTING 历史计数说明。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

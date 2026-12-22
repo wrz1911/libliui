@@ -75,6 +75,23 @@ user issue / PR / 景、奇门 App 使用
 
 音乐播放器专属的歌词、歌单、账号、在线服务 provider、托盘等不进入 GUI 核心。
 
+## 验证入口
+
+提交前使用完整的“构建全部目标 + 测试”入口，而不是只构建应用 target 后
+单独跑 ctest：
+
+```sh
+cmake --workflow --preset verify-jing-release
+```
+
+它会按 configure → build → test 的顺序构建 `jing-release` 预设的全部目标
+（含测试二进制与 `libliui_unixd`），再运行 `ctest --preset jing-release`。
+只跑 `ninja -C build-jing-release libliui_jing` 时测试二进制可能停留在旧
+版本，直接 ctest 会报假失败（B-746）。其他预设同理：先
+`cmake --build --preset <name>` 构建全部目标，再 `ctest --preset <name>`。
+测试输出 `SKIP:` 的项在 CTest 中显示为 Skipped，不算 Passed（B-747）；
+详见 [TESTING.md](TESTING.md) §0.1。
+
 ## 公开 UI ABI 的节奏
 
 当前 `libliui_ui` 的通用功能先落在内部实现并通过测试/预览验证；它的 C ABI、

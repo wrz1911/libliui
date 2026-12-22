@@ -2375,6 +2375,36 @@ build_model_request(const AgentSettings &settings,
 
 bool shell_cgroup_supported() { return !shell_cgroup_parent().empty(); }
 
+std::expected<std::string, std::string>
+summary_response_text(const nlohmann::json &response) {
+    if (!response.is_object() || !response.contains("choices") ||
+        !response["choices"].is_array() || response["choices"].empty() ||
+        !response["choices"][0].is_object() ||
+        !response["choices"][0].contains("message") ||
+        !response["choices"][0]["message"].is_object()) {
+        return std::unexpected(std::string("摘要响应无效"));
+    }
+    const nlohmann::json &choice = response["choices"][0];
+    if (choice.contains("finish_reason") &&
+        choice["finish_reason"].is_string()) {
+        const std::string reason =
+            choice["finish_reason"].get<std::string>();
+        if (reason == "length") {
+            return std::unexpected(
+                std::string("摘要被截断（finish_reason=length）"));
+        }
+        if (reason == "content_filter") {
+            return std::unexpected(
+                std::string("摘要被内容过滤（finish_reason=content_filter）"));
+        }
+    }
+    const std::string content = response_content(choice["message"]);
+    if (content.empty()) {
+        return std::unexpected(std::string("摘要为空"));
+    }
+    return content;
+}
+
 bool shell_command_read_only(std::string_view command) {
     std::size_t begin = 0;
     std::size_t end = command.size();
@@ -5353,21 +5383,7 @@ bool Agent::compact_context(std::size_t budget,
         if (!response) {
             return std::unexpected(response.error());
         }
-        if (!response->is_object() ||
-            !response->contains("choices") ||
-            !(*response)["choices"].is_array() ||
-            (*response)["choices"].empty() ||
-            !(*response)["choices"][0].is_object() ||
-            !(*response)["choices"][0].contains("message") ||
-            !(*response)["choices"][0]["message"].is_object()) {
-            return std::unexpected(std::string("摘要响应无效"));
-        }
-        const std::string content = response_content(
-            (*response)["choices"][0]["message"]);
-        if (content.empty()) {
-            return std::unexpected(std::string("摘要为空"));
-        }
-        return content;
+        return summary_response_text(*response);
     };
 
     const std::size_t summary_payload_cap = std::max<std::size_t>(

@@ -2,19 +2,22 @@
 
 > 状态：活跃工作清单（2026-12-22 创建）。它不是契约、不是路线图，也不改变
 > README/PRINCIPLES 的定位。每项都可以独立成一个 B-xxx 轮次与提交；完成一项
-> 后在条目勾选，并在条目下补 B 编号、提交 hash 和验证命令。新发现追加到对应
+> 后在条目勾选，并在条目下补 B 编号和验证命令（如需追溯提交，可用
+> `git log --grep B-xxx`）。新发现追加到对应
 > 分组或文末“后置/待决策”，放弃的项要写明原因，不删除历史。
 >
 > 优先级：**P0** 正确性/流程止血；**P1** 公共能力闭包；**P2** 增强或后置。
-> 同组内先做不依赖决策的项；当前建议从 IMP-01 → IMP-04 开始，再进入 IMP-05。
+> 同组内先做不依赖决策的项。P0（IMP-01..IMP-04）已完成（B-745..B-748）；
+> 下一项建议先就 IMP-05 的交互层方向拍板，或直接进入 IMP-07/IMP-08 文本能力。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
-> 但其中 49 项因没有 Wayland 会话而 SKIP；且直接 ctest 前若未构建全部测试
-> 目标，会产生过期的测试二进制/`libliui-unixd` 假失败。
+> 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
+> 52 项 Skipped，含其他前置条件）；且直接 ctest 前若未构建全部测试目标，
+> 会产生过期的测试二进制/`libliui-unixd` 假失败。
 
 ## A. P0 — 先止血（正确性、流程、文档）
 
-- [ ] **IMP-01（P0）景：摘要调用必须把截断判为失败**
+- [x] **IMP-01（P0）景：摘要调用必须把截断判为失败**
   - 现状：`compact_context` 的默认摘要调用只检查响应结构和非空内容；
     `ChatCompletionStream` 已把 `finish_reason` 放进响应（`../examples/jing/agent.cpp#L2519-L2520`），
     但摘要处没有使用（`../examples/jing/agent.cpp#L5347-L5368`）。模型因
@@ -23,8 +26,10 @@
     返回失败、`history_` 不变；补 `jing.agent` 用例（截断、空内容、正常摘要）；
     更新 `JING.md` 的摘要语义。
   - 参考：`history/JING-RESEARCH.md` 第 8.3 节“max-tokens 截断算失败”。
+  - 已完成（B-745）：`summary_response_text()` 覆盖 length/content_filter；
+    验证 `ctest --test-dir build-jing-release -R '^jing\.agent$'`。
 
-- [ ] **IMP-02（P0）测试入口必须构建全部测试目标**
+- [x] **IMP-02（P0）测试入口必须构建全部测试目标**
   - 现状：在只构建过 `libliui_jing` 的构建目录直接 ctest，出现 4 个假失败
     （`ui.canvas_cpp`、`unixd.protocol`、`jing.remote_fs_edit`、`jing.markdown`），
     根因是测试二进制/`libliui-unixd` 停留在旧日期（12-20/12-21），
@@ -34,8 +39,10 @@
     “构建该预设的全部目标 → ctest”。在“只构建过 `libliui_jing`”的构建
     目录上运行该入口必须全绿；更新 `DEVELOPMENT.md` / `TESTING.md`；
     若采用 workflow preset，`cmake --workflow --list-presets` 可见。
+  - 已完成（B-746）：`cmake --workflow --preset verify-jing-release` 在测试
+    目标不完整的 `build-jing-release` 上构建全部目标后测试通过。
 
-- [ ] **IMP-03（P0）SKIP 不得计入 Passed**
+- [x] **IMP-03（P0）SKIP 不得计入 Passed**
   - 现状：无 Wayland 的测试打印 `SKIP: no Wayland session` 后返回 0，CTest
     计为 Passed（本次 160/160 中 49 项实际 SKIP）。
   - 验收：为依赖 Wayland/GPU/AT-SPI 的测试统一定义 skip 退出码，并在
@@ -44,8 +51,11 @@
     TESTING/CI 文档说明 skip 判定。
   - 备注：先清点 `tests/` 中哪些脚本打印 SKIP 后 `exit 0`，避免只改
     CTest 属性而脚本语义不匹配。
+  - 已完成（B-747）：根 `CMakeLists.txt` 定义 `libliui_mark_skippable_tests()`，
+    对调用目录的所有测试设置 `SKIP_REGULAR_EXPRESSION "SKIP:"`；各测试目录
+    末尾调用。CTest 输出 52 项 `(Skipped)`，不再计入 Passed。
 
-- [ ] **IMP-04（P0）修正已知文档漂移**
+- [x] **IMP-04（P0）修正已知文档漂移**
   - 现状：三处已核实：
     1. `AGENCY-PROTOCOL.md#L82` 写“景尚未接入自己的 render provider”，
        但 `../examples/jing/main.cpp#L7908` 已 `frame_snapshot.attach(world_)`，
@@ -58,6 +68,9 @@
   - 验收：三处修正；`python3 scripts/check_docs_links.py`、
     `python3 tests/core/check_llm_api_index.py --check`、`git diff --check`
     通过。
+  - 已完成（B-748）：三处已修正，另修正 `TESTING.md` B-634 历史计数口径和
+    `LLM-NATIVE.md` 的当前计数；文档链接、API 索引、World 覆盖检查与
+    `git diff --check` 通过。
 
 ## B. P1 — 公共 UI 与文本
 

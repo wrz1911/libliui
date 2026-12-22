@@ -345,3 +345,4 @@ target_compile_options(libliui_ui_runtime_scale_test PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro)
+libliui_mark_skippable_tests()

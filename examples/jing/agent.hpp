@@ -345,6 +345,15 @@ perform_openai_stream(const AgentSettings &settings,
 [[nodiscard]] bool shell_cgroup_supported();
 
 /*
+ * Extract the text of a compaction summary response. Rejects malformed
+ * responses, truncated replies (finish_reason "length"), content-filtered
+ * replies, and empty content so a partial summary is never committed to
+ * history.
+ */
+[[nodiscard]] std::expected<std::string, std::string>
+summary_response_text(const nlohmann::json &response);
+
+/*
  * Synchronous minimal Agent loop. It is intended to run on a worker thread;
  * the UI must marshal events and approvals to its own thread.
  */

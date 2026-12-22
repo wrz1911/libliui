@@ -79,7 +79,9 @@
   写入 per-World blob，render 能力下的 `blob.read` 支持分块读取；Notepad、UI preview、
   Qimen、Canvas acceptance 已注册按需 provider，支持 `inline`/`artifact` 传输；
   选择 `png` 时，只有构建启用 `LIBLIUI_BUILD_IMAGE` 的参考应用会编码 PNG；
-  Agency 本身仍不内置 PNG 编码或离屏渲染器。景尚未接入自己的 render provider；
+  Agency 本身仍不内置 PNG 编码或离屏渲染器。景也已通过共享 provider 注册
+  按需 `render.snapshot`（bgra8/artifact）；景当前不链接 `libliui_image`，
+  没有 PNG 编码路径（`format:"png"` 返回错误）；
 - AT-SPI 投影：角色/状态/文本/动作以及 Description、HelpText、Value 属性已映射；
   激活请求路由到 World 的 click/toggle 类动作；Value 写入从 AT 归一化值映射到
   节点 numeric 范围后走 `set_value`，文本选区/滚动走 `set_text_selection`/

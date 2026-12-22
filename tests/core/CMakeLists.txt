@@ -477,3 +477,4 @@ if(LIBLIUI_BUILD_STATIC)
     set_tests_properties(core.static_cpp_application PROPERTIES ENVIRONMENT
         "WAYLAND_DISPLAY=libliui-unit-test-no-socket;XDG_RUNTIME_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 endif()
+libliui_mark_skippable_tests()

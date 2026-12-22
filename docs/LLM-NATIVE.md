@@ -309,8 +309,8 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   session job_id 为随机 128-bit token（B-638），不能从序号枚举；每连接
   一线程、同 uid 获知 job_id 后仍可访问 session 仍是已知限制；
 - 公开 C ABI/头文件清单已由 `tests/core/check_llm_api_index.py` 自动生成
-  `docs/LLM-API-INDEX.md`（B-634），CTest 防止漂移：32 个共享库、735 个
-  C 符号、234 个公开头文件。它只解决入口可发现性；自然语言词表仍是人工
+  `docs/LLM-API-INDEX.md`（B-634），CTest 防止漂移：32 个共享库、736 个
+  C 符号、235 个公开头文件。它只解决入口可发现性；自然语言词表仍是人工
   维护，长尾语义映射仍需按需补齐。
 
 这些是下一轮地基层的输入，不应靠新增渲染功能来掩盖。

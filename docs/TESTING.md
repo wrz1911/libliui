@@ -14,9 +14,23 @@
   4 核 8 GiB，无 `/dev/dri` 与 Wayland 会话）：与 GitHub Actions
   （`.github/workflows/ci.yml` → `scripts/ci.sh` 预设矩阵 + 文档链接/World
   覆盖检查、`scripts/install_smoke.sh`、ASan 预设）一样跑测试。容器里没有
-  Wayland 会话，`jing.*` GUI 测试会 `SKIP: no Wayland session`（返回 0），
+  Wayland 会话，`jing.*` GUI 测试会打印 `SKIP: no Wayland session`
+  （脚本返回 0，但 CTest 按 `SKIP_REGULAR_EXPRESSION` 标为 Skipped），
   纯 C++ 单元测试照常执行。仓库源码可从 GitHub 直接 clone 进容器
   （容器能访问 github.com 与 Arch 镜像）。
+
+## 0.1 验证入口（先构建全部测试目标）
+
+- 完整验证入口：`cmake --workflow --preset verify-jing-release`。它按
+  configure → build 全部目标 → test（`jing-release` 预设）的顺序执行，
+  包含测试二进制与 `libliui_unixd`；只构建过 `libliui_jing` 的目录直接
+  跑 `ctest` 可能因旧二进制/旧 `libliui_unixd` 报假失败（B-746）。
+- 其他预设按同样方式：`cmake --build --preset <name>` 构建全部目标，再
+  `ctest --preset <name>`。
+- 依赖 Wayland/GPU/AT-SPI/密钥环等前置条件的测试会打印 `SKIP: ...`；
+  CMake 对每个测试设置 `SKIP_REGULAR_EXPRESSION "SKIP:"`，CTest 把它们
+  显示为 `***Skipped` 并列入 “The following tests did not run”，不再混入
+  Passed（B-747）。看结果时同时看 Passed / Failed / Skipped。
 
 ## 1. 基线
 
@@ -369,6 +383,8 @@
   文本域带 has_text，secret 文本框不带 Text 语义；窗口节点验证
   role=window、active 状态与控件 parent 指向窗口；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
+- 完整验收入口：`cmake --workflow --preset verify-jing-release`（见 §0.1，
+  构建全部目标再测试，避免只构建应用 target 后的测试二进制过期）；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`（32 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
@@ -4288,7 +4304,8 @@ ctest --test-dir build -R '^core\.llm_api_index$' --output-on-failure
 ```
 
 - 索引由 `tests/**/expected_*_abi.txt` 与 `include/libliui/**/*.h{,pp}` 自动
-  生成，当前为 32 个共享库、735 个 C 符号、234 个公开头文件；
+  生成；B-634 当时为 32 个共享库、735 个 C 符号、234 个公开头文件。当前
+  计数以自动生成的 `docs/LLM-API-INDEX.md` 为准；
 - `--check` 在 `docs/LLM-API-INDEX.md` 与基线不一致时失败；更新时运行
   `python3 tests/core/check_llm_api_index.py --write`；
 - 索引只列 C ABI 符号与头文件路径，不把自然语言词表与 API 全集混同；
@@ -6298,3 +6315,36 @@ ctest --test-dir build -R '^jing\.' --output-on-failure -j 4
   返回 20000 字节 x、断言请求里无【较早对话摘要】）；
 - 全部 `jing.*` 50 项通过；Debug `libliui_jing` 与 Release `libliui_jing`
   重建成功。
+
+
+## 328. 待改善清单 P0：摘要截断、验收工作流、SKIP 显式化、文档漂移（B-745..B-748，2026-12-22）
+
+```sh
+cmake --workflow --preset verify-jing-release
+```
+
+- B-745（IMP-01）：`examples/jing/agent.hpp` 新增
+  `summary_response_text(const nlohmann::json &)`；`agent.cpp` 的
+  `request_summary` 默认路径改用它。响应结构非法、空 content、
+  `finish_reason == "length"` 或 `"content_filter"` 都返回错误，不提交部分
+  摘要。`jing.agent` 新增 stop/length/content_filter/empty/malformed 用例；
+  `ctest --test-dir build-jing-release -R '^jing\.agent$'` 通过。
+- B-746（IMP-02）：`CMakePresets.json` 补 build preset `jing-release`，新增
+  workflow preset `verify-jing-release`（configure `jing-release` → build
+  全部目标 → test `jing-release`）；`docs/DEVELOPMENT.md` 与本文 §0.1 说明。
+  在测试目标不完整的 `build-jing-release` 上运行该 workflow：
+  configure 成功，build 376 步（含 `libliui_ui_canvas_test`、
+  `libliui_jing_markdown_test`、`libliui_unixd` 等），测试退出码 0。
+- B-747（IMP-03）：根 `CMakeLists.txt` 定义 `libliui_mark_skippable_tests()`，
+  对调用目录的所有测试设置 `SKIP_REGULAR_EXPRESSION "SKIP:"`；`tests/` 下
+  15 个含测试的目录末尾调用。生成后的 160 个测试均带该属性；无 Wayland
+  等其他前置条件的环境下 CTest 输出 `***Skipped`，本次 52 项 Skipped、
+  其余通过（`100% tests passed out of 160`，退出码 0）。
+- B-748（IMP-04）：`AGENCY-PROTOCOL.md` 景 render provider 改为已注册共享
+  provider（bgra8/artifact，无 PNG）；`IMPLEMENTATION-STATUS.md` 计数改为
+  736 个 C 符号/235 个头文件；`MODULES.md` 标注 `minimal`/`gui`/`everything`
+  未提供；`TESTING.md` B-634 计数改为“当时 32/735/234”；`LLM-NATIVE.md`
+  当前计数改为 736/235。
+- 验证：`python3 scripts/check_docs_links.py`、
+  `python3 tests/core/check_llm_api_index.py --check`、
+  `python3 scripts/check-world-coverage.py`、`git diff --check`。

@@ -347,6 +347,10 @@
       "configurePreset": "jing"
     },
     {
+      "name": "jing-release",
+      "configurePreset": "jing-release"
+    },
+    {
       "name": "icons",
       "configurePreset": "icons"
     },
@@ -517,6 +521,27 @@
       "output": {
         "outputOnFailure": true
       }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "verify-jing-release",
+      "displayName": "Build every jing-release target and run the full test suite",
+      "description": "Configure, build all targets (including test binaries and libliui_unixd), then run the jing-release test preset. Use this instead of ctest alone so stale test artifacts cannot produce false failures.",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "jing-release"
+        },
+        {
+          "type": "build",
+          "name": "jing-release"
+        },
+        {
+          "type": "test",
+          "name": "jing-release"
+        }
+      ]
     }
   ]
 }

@@ -116,6 +116,10 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 | `file-picker-static` | `file-picker` 预设并同时构建共享/静态 `core`、`ui`、`ui_file_picker` |
 | `everything` | 全部可选模块 |
 
+注意：`minimal`、`gui`、`everything` 是建议形态，当前 `CMakePresets.json`
+没有提供这三个预设；可用的配置预设以该文件（如 `dev`、`jing`、
+`jing-release`）为准。
+
 规则：
 
 - 默认最小构建不拉入媒体/网络/解码器依赖；

@@ -1338,7 +1338,10 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   的前缀缓存；分段 map 的 chunk 同样原样重放（切块不落在 tool 结果之前），
   reduce 阶段用「合并分段摘要」指令；**摘要不缩就放弃**（B-744）：提交前
   比较新历史与旧历史的序列化字节数，若不更小则 `compact_context` 返回
-  false 且不改 `history_`；**溢出恢复最大缩减**（B-744）：收到
+  false 且不改 `history_`；**截断判失败**（B-745）：摘要响应的
+  `finish_reason` 为 `length`（或被 `content_filter` 截断）时视为失败，
+  不提交部分摘要；`settings_.summarize` 钩子的返回值由宿主自行负责截断
+  校验；**溢出恢复最大缩减**（B-744）：收到
   `context_length_exceeded` 重试时调用
   `compact_context(..., minimal_keep=true)`，绕过常规保留量
   （`keep_chars=0`，只保留最新消息及其 tool 配对），失败再退回预算减半；

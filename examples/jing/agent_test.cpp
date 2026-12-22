@@ -570,6 +570,42 @@ int main() {
     }
 
     {
+        // A truncated summary must never be committed, even if the partial
+        // text is non-empty and shrinks the history.
+        nlohmann::json ok = {
+            {"choices",
+             nlohmann::json::array({{
+                 {"message",
+                  {{"role", "assistant"}, {"content", "较早对话摘要"}}},
+                 {"finish_reason", "stop"},
+             }})},
+        };
+        auto text = jing::summary_response_text(ok);
+        check(text && *text == "较早对话摘要",
+              "summary response accepts a complete reply");
+
+        nlohmann::json truncated = ok;
+        truncated["choices"][0]["finish_reason"] = "length";
+        auto cut = jing::summary_response_text(truncated);
+        check(!cut && cut.error().find("length") != std::string::npos,
+              "summary response rejects finish_reason length");
+
+        nlohmann::json filtered = ok;
+        filtered["choices"][0]["finish_reason"] = "content_filter";
+        check(!jing::summary_response_text(filtered),
+              "summary response rejects content_filter");
+
+        nlohmann::json empty = ok;
+        empty["choices"][0]["message"]["content"] = "";
+        check(!jing::summary_response_text(empty),
+              "summary response rejects empty content");
+
+        nlohmann::json malformed = {{"choices", nlohmann::json::array()}};
+        check(!jing::summary_response_text(malformed),
+              "summary response rejects malformed choices");
+    }
+
+    {
         // A summary that does not shrink the history is rejected: the
         // history is left untouched and the request carries no summary.
         jing::AgentSettings noshrink_settings = settings;
