@@ -406,7 +406,7 @@
     参数粒度）仍待设计决定，不提前承诺。独立外部 Fresh-Agent 重跑未作为
     本项交付，后续按 AGENT-ACCEPTANCE 方法持续执行。后续 C0 边界决定与
     D0 基准见 [`MATERIAL-C-DECISIONS.md`](MATERIAL-C-DECISIONS.md) 和
-    [`PERFORMANCE.md`](PERFORMANCE.md)（B-766）。
+    [`PERFORMANCE.md`](PERFORMANCE.md)（B-766，提交 `ca0856d`）。
 
 ## E. P1 — 桌面控制
 
