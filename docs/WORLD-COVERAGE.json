@@ -229,6 +229,8 @@
         "wish.submit",
         "wish.cancel",
         "approval.allow",
+        "approval.allow_turn",
+        "approval.remember",
         "approval.deny",
         "permission.set",
         "model.set",
