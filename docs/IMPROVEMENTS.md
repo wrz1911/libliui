@@ -548,7 +548,7 @@
   - 验收：按 IMP-07..10 的公开文本能力接入 xun（或明确不接入）；实现
     grid column/row span（如决定需要）；把实际未覆盖能力同步进 catalog
     limitations 与 XUN 文档，避免“只有 2 条限制”的误导。
-  - 已按“明确不接入并写清边界”完成（B-778，提交待补）：不扩展文本样式
+  - 已按“明确不接入并写清边界”完成（B-778，提交 `9f3b5b0`）：不扩展文本样式
     覆盖、grid 跨格、flex wrap/min-max、RTL/绝对定位、复杂 paint、交互状态机
     等；`catalog().limitations` 从 2 条扩为 10 条，XUN 文档逐项写明原因与
     替代路径（`Kind::ui`/custom leaf/Canvas/宿主 state/World 投影）。
