@@ -855,7 +855,14 @@ namespace libliui::ui {
         cursor = wl::Cursor::arrow;
         text_input.enabled = false;
         text_input.x = text_input.y = text_input.w = text_input.h = text_input.cursor = text_input.anchor = 0;
+        text_input.content_hint = 0;
+        text_input.content_purpose = 0;
+        text_input.change_cause = 0;
+        text_input.available_actions = 0;
+        text_input.field_id = 0;
         text_input.surrounding.clear();
+        text_input_external_ = !in_->keys.empty() || in_->paste.has_value() ||
+                               !in_->actions.empty();
         animating_ = redraw_ = consumed_ = wheel_taken_ = false;
         wheel_target_ = 0;
         wake_ = std::numeric_limits<double>::infinity();

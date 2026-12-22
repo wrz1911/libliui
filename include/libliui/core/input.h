@@ -283,13 +283,82 @@ typedef struct libliui_core_key_event {
     uint32_t text_length;
 } libliui_core_key_event;
 
+/* Text-input content hint bits; values mirror zwp_text_input_v3. */
+typedef enum libliui_core_text_input_content_hint {
+    LIBLIUI_CORE_TEXT_INPUT_HINT_NONE = 0,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_COMPLETION = 1u << 0,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_SPELLCHECK = 1u << 1,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_AUTO_CAPITALIZATION = 1u << 2,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_LOWERCASE = 1u << 3,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_UPPERCASE = 1u << 4,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_TITLECASE = 1u << 5,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_HIDDEN_TEXT = 1u << 6,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_SENSITIVE_DATA = 1u << 7,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_LATIN = 1u << 8,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_MULTILINE = 1u << 9,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_ON_SCREEN_INPUT_PROVIDED = 1u << 10,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_NO_EMOJI = 1u << 11,
+    LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN = 1u << 12
+} libliui_core_text_input_content_hint;
+
+typedef enum libliui_core_text_input_content_purpose {
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL = 0,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_ALPHA = 1,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_DIGITS = 2,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NUMBER = 3,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_PHONE = 4,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_URL = 5,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_EMAIL = 6,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NAME = 7,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_PASSWORD = 8,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_PIN = 9,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_DATE = 10,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_TIME = 11,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_DATETIME = 12,
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_TERMINAL = 13
+} libliui_core_text_input_content_purpose;
+
+typedef enum libliui_core_text_input_change_cause {
+    LIBLIUI_CORE_TEXT_INPUT_CAUSE_INPUT_METHOD = 0,
+    LIBLIUI_CORE_TEXT_INPUT_CAUSE_OTHER = 1
+} libliui_core_text_input_change_cause;
+
+typedef enum libliui_core_text_input_action {
+    LIBLIUI_CORE_TEXT_INPUT_ACTION_NONE = 0,
+    LIBLIUI_CORE_TEXT_INPUT_ACTION_SUBMIT = 1
+} libliui_core_text_input_action;
+
+typedef enum libliui_core_text_input_action_flag {
+    LIBLIUI_CORE_TEXT_INPUT_ACTION_FLAG_NONE = 0,
+    LIBLIUI_CORE_TEXT_INPUT_ACTION_FLAG_SUBMIT = 1u << 0
+} libliui_core_text_input_action_flag;
+
+typedef enum libliui_core_text_input_preedit_style {
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_WHOLE = 1,
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_SELECTION = 2,
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_PREDICTION = 3,
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_PREFIX = 4,
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_SUFFIX = 5,
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_SPELLING_ERROR = 6,
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_COMPOSE_ERROR = 7
+} libliui_core_text_input_preedit_style;
+
+typedef struct libliui_core_text_input_preedit_hint {
+    uint32_t struct_size; /* sizeof(libliui_core_text_input_preedit_hint) */
+    uint32_t start;       /* byte offset in preedit */
+    uint32_t end;         /* byte offset in preedit */
+    uint32_t style;       /* libliui_core_text_input_preedit_style */
+} libliui_core_text_input_preedit_hint;
+
 /*
  * One text-input-v3 "done" batch from the input method. preedit replaces the
  * previous preedit; commit bytes are inserted into the text. preedit_cursor is
- * a byte offset within preedit, or -1 to hide the cursor. The event and strings
- * are valid only during the callback. An all-empty batch may be delivered when
- * text-input focus leaves a window: it means "clear display-only preedit", not
- * a document edit.
+ * a byte offset within preedit, or -1 to hide the cursor; preedit_cursor_end is
+ * the other end of a highlighted preedit range (equal to preedit_cursor when
+ * there is only a caret). The event and strings are valid only during the
+ * callback. An all-empty batch may be delivered when text-input focus leaves a
+ * window: it means "clear display-only preedit", not a document edit.
+ * preedit_hints, action and action_serial are appended for text-input v2.
  */
 typedef struct libliui_core_text_input_event {
     uint32_t struct_size; /* sizeof(libliui_core_text_input_event) */
@@ -300,6 +369,11 @@ typedef struct libliui_core_text_input_event {
     uint32_t preedit_length;
     const char *commit;
     uint32_t commit_length;
+    int32_t preedit_cursor_end; /* appended; -1 hides the cursor */
+    uint32_t action;            /* appended; libliui_core_text_input_action */
+    uint32_t action_serial;
+    const libliui_core_text_input_preedit_hint *preedit_hints;
+    uint32_t preedit_hint_count;
 } libliui_core_text_input_event;
 
 /*
@@ -323,6 +397,12 @@ typedef struct libliui_core_paste_event {
  * What the focused text field tells the input method. x/y/w/h is the caret box
  * in logical pixels relative to the window content area; cursor and anchor are
  * byte offsets into surrounding. Passing a NULL state disables text input.
+ * Appended fields describe the editable field: content_hint is
+ * libliui_core_text_input_content_hint bits, content_purpose is
+ * libliui_core_text_input_content_purpose, change_cause is
+ * libliui_core_text_input_change_cause, available_actions is
+ * libliui_core_text_input_action_flag bits, and field_id identifies the
+ * focused editable field (a changed nonzero/fresh id re-enables text input).
  */
 typedef struct libliui_core_text_input_state {
     uint32_t struct_size; /* sizeof(libliui_core_text_input_state) */
@@ -335,6 +415,11 @@ typedef struct libliui_core_text_input_state {
     uint32_t surrounding_length;
     int32_t cursor;
     int32_t anchor;
+    uint32_t content_hint;      /* appended */
+    uint32_t content_purpose;   /* appended */
+    uint32_t change_cause;      /* appended */
+    uint32_t available_actions; /* appended */
+    uint64_t field_id;          /* appended */
 } libliui_core_text_input_state;
 
 #ifdef __cplusplus

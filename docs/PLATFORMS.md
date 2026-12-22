@@ -80,8 +80,10 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 - `text-input-v3`：IME 预编辑、提交和候选位置；绑定版本 2（旧合成器回退
   1），v2 光标矩形随下一个 `wl_surface.commit` 生效；按 surface 保存状态，
   leave 清 preedit，surrounding 按 UTF-8 安全窗口限制在 4000 字节内。
-  `text_change_cause`、content purpose/hint 与 v2 action/language/
-  preedit_hint 尚未进入公共状态/事件结构；
+  B-756 已把 content purpose/hint、`text_change_cause` 与 v2 action/language/
+  preedit_hint、available actions、输入面板请求和字段重新 enable 接入
+  公共状态/事件；P2 边界与实验性 xx 协议主动不做，见
+  `history/IME-RESEARCH.md` §9；
 - `cursor-shape`：系统光标形状；
 - `wl_seat`、指针、键盘、触摸、`wl_output`；
 - `tablet-v2`：数位板工具事件、压力/距离/倾斜/旋转/slider/wheel/button；

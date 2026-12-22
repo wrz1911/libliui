@@ -14,6 +14,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <linux/input-event-codes.h>
 
@@ -45,6 +46,10 @@ constexpr std::size_t callback_field_end(std::size_t offset, std::size_t size) n
                        sizeof(static_cast<libliui_core_window_callbacks *>(nullptr)->field))
 
 constexpr std::size_t window_callbacks_base_size = LIBLIUI_CALLBACK_FIELD_END(close_userdata);
+constexpr std::size_t text_input_state_base_size =
+    offsetof(libliui_core_text_input_state, content_hint);
+constexpr std::size_t text_input_event_base_size =
+    offsetof(libliui_core_text_input_event, preedit_cursor_end);
 
 libliui::gfx::OutputColorSpace output_color_space_for(
     libliui::wl::Window::ColorMode mode) noexcept {
@@ -122,6 +127,10 @@ void copy_window_callbacks(libliui_core_window_callbacks &dst,
     if (src->struct_size >= LIBLIUI_CALLBACK_FIELD_END(color_userdata)) {
         dst.color = src->color;
         dst.color_userdata = src->color_userdata;
+    }
+    if (src->struct_size >= LIBLIUI_CALLBACK_FIELD_END(text_input_language_userdata)) {
+        dst.text_input_language = src->text_input_language;
+        dst.text_input_language_userdata = src->text_input_language_userdata;
     }
 }
 
@@ -518,15 +527,54 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                     libliui_core_text_input_event public_event{};
                     public_event.struct_size = sizeof(public_event);
                     public_event.preedit_cursor = event.preedit_cursor;
+                    public_event.preedit_cursor_end =
+                        event.preedit_cursor_end;
                     public_event.delete_before = event.delete_before;
                     public_event.delete_after = event.delete_after;
                     public_event.preedit = event.preedit.empty() ? nullptr : event.preedit.data();
                     public_event.preedit_length = static_cast<std::uint32_t>(event.preedit.size());
                     public_event.commit = event.commit.empty() ? nullptr : event.commit.data();
                     public_event.commit_length = static_cast<std::uint32_t>(event.commit.size());
+                    public_event.action = event.action;
+                    public_event.action_serial = event.action_serial;
+                    std::vector<libliui_core_text_input_preedit_hint> hints;
+                    if (!event.preedit_hints.empty()) {
+                        hints.reserve(event.preedit_hints.size());
+                        for (const auto &hint : event.preedit_hints) {
+                            libliui_core_text_input_preedit_hint public_hint{};
+                            public_hint.struct_size = sizeof(public_hint);
+                            public_hint.start = hint.start;
+                            public_hint.end = hint.end;
+                            public_hint.style = hint.style;
+                            hints.push_back(public_hint);
+                        }
+                        public_event.preedit_hints = hints.data();
+                        public_event.preedit_hint_count =
+                            static_cast<std::uint32_t>(hints.size());
+                    }
                     try {
                         window->callbacks.text_input(
                             window, &public_event, window->callbacks.text_input_userdata);
+                    } catch (...) {
+                        // C callbacks must not propagate exceptions across the ABI.
+                    }
+                }
+                schedule_after_input(app, id);
+            },
+        .text_input_language =
+            [app, id](std::string_view language) {
+                libliui_core_window *window = find_window(app, id);
+                if (window == nullptr) {
+                    return;
+                }
+                if (window->callbacks.text_input_language != nullptr) {
+                    const char *text = language.empty() ? nullptr : language.data();
+                    const auto length =
+                        static_cast<std::uint32_t>(language.size());
+                    try {
+                        window->callbacks.text_input_language(
+                            window, text, length,
+                            window->callbacks.text_input_language_userdata);
                     } catch (...) {
                         // C callbacks must not propagate exceptions across the ABI.
                     }
@@ -1081,7 +1129,7 @@ libliui_core_window_inject_text_input(
     libliui_core_window *window,
     const libliui_core_text_input_event *event) {
     if (window == nullptr || event == nullptr ||
-        event->struct_size < sizeof(*event) ||
+        event->struct_size < text_input_event_base_size ||
         (event->preedit_length != 0 && event->preedit == nullptr) ||
         (event->commit_length != 0 && event->commit == nullptr)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -1089,13 +1137,89 @@ libliui_core_window_inject_text_input(
     if (window->app == nullptr) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
-    libliui_core_text_input_event public_event = *event;
+    libliui_core_text_input_event public_event{};
     public_event.struct_size = sizeof(public_event);
+    public_event.preedit_cursor = event->preedit_cursor;
+    public_event.preedit_cursor_end = event->preedit_cursor;
+    public_event.delete_before = event->delete_before;
+    public_event.delete_after = event->delete_after;
+    public_event.preedit = event->preedit;
+    public_event.preedit_length = event->preedit_length;
+    public_event.commit = event->commit;
+    public_event.commit_length = event->commit_length;
+    if (event->struct_size >=
+        offsetof(libliui_core_text_input_event, preedit_cursor_end) +
+            sizeof(event->preedit_cursor_end)) {
+        public_event.preedit_cursor_end = event->preedit_cursor_end;
+    }
+    if (event->struct_size >=
+        offsetof(libliui_core_text_input_event, action) +
+            sizeof(event->action)) {
+        public_event.action = event->action;
+    }
+    if (event->struct_size >=
+        offsetof(libliui_core_text_input_event, action_serial) +
+            sizeof(event->action_serial)) {
+        public_event.action_serial = event->action_serial;
+    }
+    const bool has_hints =
+        event->struct_size >=
+        offsetof(libliui_core_text_input_event, preedit_hints) +
+            sizeof(event->preedit_hints);
+    const bool has_hint_count =
+        event->struct_size >=
+        offsetof(libliui_core_text_input_event, preedit_hint_count) +
+            sizeof(event->preedit_hint_count);
+    if (has_hints) {
+        public_event.preedit_hints = event->preedit_hints;
+    }
+    if (has_hint_count) {
+        public_event.preedit_hint_count = event->preedit_hint_count;
+    }
+    if (public_event.preedit_hint_count != 0 &&
+        public_event.preedit_hints == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (public_event.preedit_hint_count != 0) {
+        for (std::uint32_t index = 0;
+             index < public_event.preedit_hint_count; ++index) {
+            const libliui_core_text_input_preedit_hint &hint =
+                public_event.preedit_hints[index];
+            if (hint.struct_size < sizeof(hint) ||
+                hint.start > hint.end) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+        }
+    }
     if (window->callbacks.text_input != nullptr) {
         try {
             window->callbacks.text_input(
                 window, &public_event,
                 window->callbacks.text_input_userdata);
+        } catch (...) {
+            // C callbacks must not propagate exceptions across the ABI.
+        }
+    }
+    schedule_after_input(window->app, window->id);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_inject_text_input_language(
+    libliui_core_window *window, const char *language,
+    uint32_t language_length) {
+    if (window == nullptr ||
+        (language_length != 0 && language == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (window->callbacks.text_input_language != nullptr) {
+        try {
+            window->callbacks.text_input_language(
+                window, language, language_length,
+                window->callbacks.text_input_language_userdata);
         } catch (...) {
             // C callbacks must not propagate exceptions across the ABI.
         }
@@ -1548,7 +1672,7 @@ libliui_core_window_set_text_input(libliui_core_window *window,
     if (window == nullptr || window->app == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    if (state != nullptr && state->struct_size < sizeof(*state)) {
+    if (state != nullptr && state->struct_size < text_input_state_base_size) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     if (state != nullptr && state->surrounding == nullptr && state->surrounding_length != 0) {
@@ -1577,6 +1701,33 @@ libliui_core_window_set_text_input(libliui_core_window *window,
             }
             internal_state.cursor = state->cursor;
             internal_state.anchor = state->anchor;
+            if (state->struct_size >=
+                offsetof(libliui_core_text_input_state, content_hint) +
+                    sizeof(state->content_hint)) {
+                internal_state.content_hint = state->content_hint;
+            }
+            if (state->struct_size >=
+                offsetof(libliui_core_text_input_state, content_purpose) +
+                    sizeof(state->content_purpose)) {
+                internal_state.content_purpose = state->content_purpose;
+            }
+            if (state->struct_size >=
+                offsetof(libliui_core_text_input_state, change_cause) +
+                    sizeof(state->change_cause)) {
+                internal_state.change_cause = state->change_cause;
+            }
+            if (state->struct_size >=
+                offsetof(libliui_core_text_input_state,
+                         available_actions) +
+                    sizeof(state->available_actions)) {
+                internal_state.available_actions =
+                    state->available_actions;
+            }
+            if (state->struct_size >=
+                offsetof(libliui_core_text_input_state, field_id) +
+                    sizeof(state->field_id)) {
+                internal_state.field_id = state->field_id;
+            }
         }
         app->wayland->display.input->set_text_input(
             internal_state, window->native.get());
@@ -1586,6 +1737,32 @@ libliui_core_window_set_text_input(libliui_core_window *window,
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+extern "C" libliui_result
+libliui_core_window_set_input_panel_visible(libliui_core_window *window,
+                                            bool visible) {
+    if (window == nullptr || window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || !window->ready ||
+        app->wayland == nullptr ||
+        app->wayland->display.input == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    auto &input = *app->wayland->display.input;
+    if (!input.text_input_supports_v2()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (!input.text_input_focused(window->native.get())) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    input.set_input_panel_visible(visible);
+    return LIBLIUI_RESULT_OK;
 }
 
 extern "C" libliui_result

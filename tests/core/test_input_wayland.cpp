@@ -56,9 +56,12 @@ struct KeyRecord {
 struct TextInputRecord {
     std::string preedit;
     std::int32_t preedit_cursor = -1;
+    std::int32_t preedit_cursor_end = -1;
     std::string commit;
     std::uint32_t delete_before = 0;
     std::uint32_t delete_after = 0;
+    std::uint32_t action = 0;
+    std::size_t preedit_hint_count = 0;
 };
 
 struct DragRecord {
@@ -84,6 +87,7 @@ struct Captured {
     std::vector<PointerConstraintEventType> pointer_constraints;
     std::vector<KeyRecord> keys;
     std::vector<TextInputRecord> text_inputs;
+    std::vector<std::string> languages;
     std::vector<bool> focus;
     std::vector<std::string> pastes;
 };
@@ -189,10 +193,15 @@ void LIBLIUI_CALL inject_events(void *userdata) {
     libliui::wl::TextInputEvent text_input{};
     text_input.preedit = "ni";
     text_input.preedit_cursor = 2;
+    text_input.preedit_cursor_end = 2;
     text_input.commit = "你";
     text_input.delete_before = 1;
     text_input.delete_after = 0;
+    text_input.action = LIBLIUI_CORE_TEXT_INPUT_ACTION_SUBMIT;
+    text_input.preedit_hints.push_back(
+        libliui::wl::PreeditHint{0, 2, 2});
     window.on_text_input(text_input);
+    window.on_text_input_language("zh-CN");
 
     if (context->application != nullptr && context->application->wayland != nullptr &&
         context->window != nullptr && context->window->native != nullptr) {
@@ -415,10 +424,16 @@ int main(int argc, char **argv) {
         captured.text_inputs.push_back(TextInputRecord{
             .preedit = std::string(event.preedit),
             .preedit_cursor = event.preedit_cursor,
+            .preedit_cursor_end = event.preedit_cursor_end,
             .commit = std::string(event.commit),
             .delete_before = event.delete_before,
             .delete_after = event.delete_after,
+            .action = event.action,
+            .preedit_hint_count = event.preedit_hints.size(),
         });
+    };
+    callbacks.text_input_language = [&](std::string_view language) {
+        captured.languages.emplace_back(language);
     };
     callbacks.paste = [&](const PasteEvent &event) {
         captured.pastes.push_back(std::string(event.text));
@@ -568,8 +583,13 @@ int main(int argc, char **argv) {
     if (text_input != captured.text_inputs.end()) {
         CHECK(text_input->preedit == "ni");
         CHECK(text_input->preedit_cursor == 2);
+        CHECK(text_input->preedit_cursor_end == 2);
         CHECK(text_input->delete_before == 1);
+        CHECK(text_input->action == LIBLIUI_CORE_TEXT_INPUT_ACTION_SUBMIT);
+        CHECK(text_input->preedit_hint_count == 1);
     }
+    CHECK(std::ranges::find(captured.languages, "zh-CN") !=
+          captured.languages.end());
 
     CHECK(captured.touches.size() == 9);
     if (captured.touches.size() == 9) {

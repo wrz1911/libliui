@@ -5,8 +5,10 @@
 #include <cstdint>
 #include <expected>
 #include <limits>
+#include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "libliui/core/input.hpp"
 #include "libliui/ui/error.hpp"
@@ -156,6 +158,30 @@ public:
         (void)libliui_ui_text_edit_get_preedit(
             handle_, &data, &length, &cursor);
         return cursor;
+    }
+
+    [[nodiscard]] std::int32_t preedit_cursor_end() const {
+        std::int32_t cursor_end = -1;
+        (void)libliui_ui_text_edit_get_preedit_range(handle_,
+                                                     &cursor_end);
+        return cursor_end;
+    }
+
+    [[nodiscard]] std::span<
+        const libliui_core_text_input_preedit_hint>
+    preedit_hints() const {
+        const libliui_core_text_input_preedit_hint *hints = nullptr;
+        std::uint32_t count = 0;
+        if (libliui_ui_text_edit_get_preedit_hints(
+                handle_, &hints, &count) != LIBLIUI_RESULT_OK) {
+            return {};
+        }
+        return hints == nullptr
+                   ? std::span<
+                         const libliui_core_text_input_preedit_hint>{}
+                   : std::span<
+                         const libliui_core_text_input_preedit_hint>(
+                         hints, count);
     }
 
     [[nodiscard]] std::size_t anchor() const {
@@ -318,6 +344,8 @@ public:
         libliui_core_text_input_event public_event{};
         public_event.struct_size = sizeof(public_event);
         public_event.preedit_cursor = event.preedit_cursor;
+        public_event.preedit_cursor_end =
+            event.preedit_cursor_end;
         public_event.delete_before = event.delete_before;
         public_event.delete_after = event.delete_after;
         public_event.preedit =
@@ -328,6 +356,23 @@ public:
             event.commit.empty() ? nullptr : event.commit.data();
         public_event.commit_length =
             static_cast<std::uint32_t>(event.commit.size());
+        public_event.action = event.action;
+        public_event.action_serial = event.action_serial;
+        std::vector<libliui_core_text_input_preedit_hint> hints;
+        hints.reserve(event.preedit_hints.size());
+        for (const core::TextInputPreeditHint &hint :
+             event.preedit_hints) {
+            libliui_core_text_input_preedit_hint public_hint{};
+            public_hint.struct_size = sizeof(public_hint);
+            public_hint.start = hint.start;
+            public_hint.end = hint.end;
+            public_hint.style = static_cast<std::uint32_t>(hint.style);
+            hints.push_back(public_hint);
+        }
+        public_event.preedit_hints =
+            hints.empty() ? nullptr : hints.data();
+        public_event.preedit_hint_count =
+            static_cast<std::uint32_t>(hints.size());
         bool changed = false;
         const libliui_result result =
             libliui_ui_text_edit_apply_text_input(

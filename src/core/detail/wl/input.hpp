@@ -147,12 +147,22 @@ namespace libliui::wl {
         uint32_t serial = 0;
     };
 
+    struct PreeditHint {
+        uint32_t start = 0;
+        uint32_t end = 0;
+        uint32_t style = 0;
+    };
+
     // One text-input-v3 "done" batch from the input method.
     struct TextInputEvent {
         std::string preedit;
         int preedit_cursor = -1; // byte offset in preedit, -1 hides the cursor
+        int preedit_cursor_end = -1;
         std::string commit;
         uint32_t delete_before = 0, delete_after = 0;
+        uint32_t action = 0;
+        uint32_t action_serial = 0;
+        std::vector<PreeditHint> preedit_hints;
     };
 
     // What the focused text field tells the input method. The caret is surface-local; cursor and anchor are byte
@@ -162,6 +172,11 @@ namespace libliui::wl {
         int x = 0, y = 0, w = 0, h = 0;
         std::string surrounding;
         int cursor = 0, anchor = 0;
+        uint32_t content_hint = 0;
+        uint32_t content_purpose = 0;
+        uint32_t change_cause = 0;
+        uint32_t available_actions = 0;
+        uint64_t field_id = 0;
         bool operator==(const TextInputState &) const = default;
     };
 
@@ -182,6 +197,7 @@ namespace libliui::wl {
         virtual void on_key(const KeyEvent &) {}
         virtual void on_keyboard_focus(bool) {}
         virtual void on_text_input(const TextInputEvent &) {}
+        virtual void on_text_input_language(std::string_view) {}
     };
 
     class Input {
@@ -195,6 +211,13 @@ namespace libliui::wl {
         // surfaces keep their own state across focus changes.
         void set_text_input(const TextInputState &s,
                             const SurfaceSink *target = nullptr);
+        bool text_input_supports_v2() const {
+            return text_input_version_ >= 2;
+        }
+        bool text_input_focused(const SurfaceSink *s) const {
+            return s != nullptr && text_focus_ == s;
+        }
+        void set_input_panel_visible(bool visible);
         // Silently drop any focus pointing at a surface being destroyed (without firing callbacks on it).
         void detach(const SurfaceSink *s);
         // Latest input serial, for move/resize/menu requests.
@@ -310,13 +333,14 @@ namespace libliui::wl {
         void text_input_enter(wl_surface *s);
         void text_input_leave();
         void text_input_done();
+        void text_input_language(std::string_view language);
         TextInputEvent pending_text_;
 
     private:
         void emit_key(uint32_t key, bool pressed, bool repeat);
         void repeat_tick();
         void stop_repeat();
-        void flush_text_input();
+        void flush_text_input(bool reset = false);
 
         Display &display_;
         wl_pointer *pointer_ = nullptr;
@@ -409,6 +433,7 @@ namespace libliui::wl {
         bool axis_stop_ = false, has_axis_ = false, has_axis120_ = false;
 
         zwp_text_input_v3 *text_input_ = nullptr;
+        uint32_t text_input_version_ = 0;
         SurfaceSink *text_focus_ = nullptr;
         TextInputState ti_want_, ti_sent_;
         std::map<const SurfaceSink *, TextInputState> text_states_;

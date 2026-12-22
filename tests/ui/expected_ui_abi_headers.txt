@@ -1523,6 +1523,8 @@ header libliui/ui/text_edit.h
   function libliui_ui_text_edit_erase_selection : libliui_result (libliui_ui_text_edit *, _Bool *)
   function libliui_ui_text_edit_event_target : libliui_result (libliui_ui_text_edit *, libliui_ui_event_target *)
   function libliui_ui_text_edit_get_preedit : libliui_result (const libliui_ui_text_edit *, const char **, uint32_t *, int32_t *)
+  function libliui_ui_text_edit_get_preedit_hints : libliui_result (const libliui_ui_text_edit *, const libliui_core_text_input_preedit_hint **, uint32_t *)
+  function libliui_ui_text_edit_get_preedit_range : libliui_result (const libliui_ui_text_edit *, int32_t *)
   function libliui_ui_text_edit_get_selection : libliui_result (const libliui_ui_text_edit *, uint32_t *, uint32_t *)
   function libliui_ui_text_edit_get_text : libliui_result (const libliui_ui_text_edit *, const char **, uint32_t *)
   function libliui_ui_text_edit_insert_key_text : libliui_result (libliui_ui_text_edit *, const char *, uint32_t)

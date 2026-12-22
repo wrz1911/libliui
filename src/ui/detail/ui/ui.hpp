@@ -110,6 +110,9 @@ namespace libliui::ui {
         // Input method: the latest preedit replaces the previous one; commits accumulate.
         std::optional<std::string> preedit;
         int preedit_cursor = -1;
+        int preedit_cursor_end = -1;
+        std::vector<wl::PreeditHint> preedit_hints;
+        uint32_t text_input_action = 0;
         std::string commit;
         uint32_t delete_before = 0, delete_after = 0;
         std::optional<std::string> paste;
@@ -121,6 +124,9 @@ namespace libliui::ui {
             wheel = scroll_stop = false;
             keys.clear();
             preedit.reset();
+            preedit_cursor_end = -1;
+            preedit_hints.clear();
+            text_input_action = 0;
             commit.clear();
             delete_before = delete_after = 0;
             paste.reset();
@@ -701,6 +707,8 @@ namespace libliui::ui {
             uint64_t seen = 0;
             std::string preedit;
             int preedit_cursor = -1;
+            int preedit_cursor_end = -1;
+            std::vector<wl::PreeditHint> preedit_hints;
             std::vector<EditLine> lines;
             std::string cached_text;
             float cached_size = -1, cached_width = -1;
@@ -744,6 +752,7 @@ namespace libliui::ui {
         void draw_tip();
 
         Painter *p_ = nullptr;
+        bool text_input_external_ = false;
         const Theme *theme_ = nullptr;
         std::function<std::string(std::string_view)> translator_;
         FrameInput *in_ = nullptr;

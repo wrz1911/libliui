@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 #include "libliui/core/input.h"
@@ -203,12 +204,32 @@ struct KeyEvent {
     std::string_view text;
 };
 
+enum class TextInputPreeditStyle : std::uint32_t {
+    whole = LIBLIUI_CORE_TEXT_INPUT_PREEDIT_WHOLE,
+    selection = LIBLIUI_CORE_TEXT_INPUT_PREEDIT_SELECTION,
+    prediction = LIBLIUI_CORE_TEXT_INPUT_PREEDIT_PREDICTION,
+    prefix = LIBLIUI_CORE_TEXT_INPUT_PREEDIT_PREFIX,
+    suffix = LIBLIUI_CORE_TEXT_INPUT_PREEDIT_SUFFIX,
+    spelling_error = LIBLIUI_CORE_TEXT_INPUT_PREEDIT_SPELLING_ERROR,
+    compose_error = LIBLIUI_CORE_TEXT_INPUT_PREEDIT_COMPOSE_ERROR,
+};
+
+struct TextInputPreeditHint {
+    std::uint32_t start = 0;
+    std::uint32_t end = 0;
+    TextInputPreeditStyle style = TextInputPreeditStyle::whole;
+};
+
 struct TextInputEvent {
     std::string_view preedit;
     std::int32_t preedit_cursor = -1;
+    std::int32_t preedit_cursor_end = -1;
     std::string_view commit;
     std::uint32_t delete_before = 0;
     std::uint32_t delete_after = 0;
+    std::uint32_t action = LIBLIUI_CORE_TEXT_INPUT_ACTION_NONE;
+    std::uint32_t action_serial = 0;
+    std::span<const TextInputPreeditHint> preedit_hints;
 };
 
 struct TextInputState {
@@ -220,6 +241,13 @@ struct TextInputState {
     std::string_view surrounding;
     std::int32_t cursor = 0;
     std::int32_t anchor = 0;
+    std::uint32_t content_hint = LIBLIUI_CORE_TEXT_INPUT_HINT_NONE;
+    std::uint32_t content_purpose =
+        LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL;
+    std::uint32_t change_cause =
+        LIBLIUI_CORE_TEXT_INPUT_CAUSE_INPUT_METHOD;
+    std::uint32_t available_actions = 0;
+    std::uint64_t field_id = 0;
 };
 
 enum class PasteSource : std::uint32_t {

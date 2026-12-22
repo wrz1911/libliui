@@ -6426,9 +6426,10 @@ cmake --workflow --preset verify-jing-release
   在超限连接上先 `sendall(hello)` 会与服务端“发错误后立即关闭”竞态
   （EPIPE）；改为直接读取拒绝响应，并在关闭槽位后的重试里容忍
   BrokenPipe/ConnectionReset，不改变 unixd 行为；
-- 未验证/边界：text-input-v3 的 `text_change_cause`、content purpose/hint、
-  v2 `action`/`language`/`preedit_hint` 未进入公共状态/事件结构；未在真实
-  IME 会话做端到端候选窗/合成验证；键位助手的方向/Home/End 是逻辑行，
+- 未验证/边界（B-751 当时）：text-input-v3 的 `text_change_cause`、
+  content purpose/hint、v2 `action`/`language`/`preedit_hint` 未进入公共
+  状态/事件结构；随后 B-756 已接入，见 §335；未在真实 IME 会话做端到端
+  候选窗/合成验证；键位助手的方向/Home/End 是逻辑行，
   软换行视觉行移动仍需应用用 `TextLayout` 处理；`done` serial 不用于过滤
   或重发状态（协议要求文本变更照常应用；已知合成器序列问题见 AGENTS.md）；
 - 文档同步：`AGENTS.md`、`PUBLIC-UI-CONTRACT.md` §4、`INPUT-STATE.md`
@@ -6533,3 +6534,37 @@ cmake --workflow --preset verify-jing-release
 - 用户复测（2026-12-22）：景会话输入框长文本换行问题已解决。
 - 全量：`verify-jing-release` 161 项测试、52 项 Skipped、`100% tests passed
   out of 161`，退出码 0；公开 ABI 未变（仅文本布局行为修复）。
+
+
+## 335. text-input-v3 v2 P0/P1 补全（B-756，2026-12-22）
+
+```sh
+cmake --build --preset jing-release
+ctest --preset jing-release --output-on-failure
+python3 tests/core/check_llm_api_index.py --write
+python3 scripts/check_docs_links.py
+```
+
+- 公共 API 追加：`libliui_core_text_input_state` 的
+  content_hint/content_purpose/change_cause/available_actions/field_id；
+  `libliui_core_text_input_event` 的 preedit_cursor_end/action/action_serial/
+  preedit_hints；`libliui_core_window_callbacks` 的 language 回调；
+  `libliui_core_window_set_input_panel_visible` 与
+  `libliui_core_window_inject_text_input_language`；公开 UI 增加
+  `libliui_ui_text_edit_get_preedit_range/get_preedit_hints`。旧
+  `struct_size` 的 state/event 和旧回调表前缀仍被接受。
+- core：内容类型、available actions、change cause、v2 事件读取、字段
+  disable/enable 重置、输入面板请求、language 回调和 preedit range/hints
+  均已接通；Notepad 内部 Ui 与景的字段 hint/purpose/field id/preedit_shown
+  已映射；景在 preedit 范围画下划线。
+- 测试：`ui.text_edit` 新增 preedit 范围/hint 保留断言（通过）；
+  `core.input_wayland` 扩展 action/preedit hints/language 回调断言（本环境
+  无虚拟 Wayland，CTest 显示 Skipped）；ABI 头/符号基线、
+  `docs/LLM-API-INDEX.md` 已重新生成（32 个共享库、741 个 C 符号、236 个
+  头文件）。
+- 全量：`ctest --preset jing-release --output-on-failure` 161 项测试、
+  52 项 Skipped、`100% tests passed out of 161`，退出码 0；P2 与实验性项
+  未做，原因见 `history/IME-RESEARCH.md` §9。
+- 待用户手测：按 `history/IME-RESEARCH.md` §9 的清单复测 Notepad/景的
+  content hint、字段切换、preedit 范围、change cause、language/action 与
+  输入面板；当前桌面 Fcitx5 v1 未转发的项记录为未验证即可。

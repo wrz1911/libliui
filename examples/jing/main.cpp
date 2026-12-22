@@ -11504,15 +11504,74 @@ public:
             display.insert(cursor, preedit);
         }
         if (!display.empty()) {
-            libliui::core::TextRun run;
-            run.text = display;
-            run.style = *text_style;
-            const std::span<const libliui::core::TextRun> runs(
-                &run, 1);
+            std::vector<libliui::core::TextRun> runs;
+            const auto add_run = [&](std::size_t begin,
+                                     std::size_t end,
+                                     bool underline) {
+                if (begin >= end) {
+                    return;
+                }
+                libliui::core::TextRun run;
+                run.text = std::string_view(display).substr(
+                    begin, end - begin);
+                run.style = *text_style;
+                run.style.underline = underline;
+                runs.push_back(run);
+            };
+            std::vector<std::pair<std::size_t, std::size_t>>
+                hints;
+            if (!preedit.empty()) {
+                const std::size_t preedit_begin = cursor;
+                const std::size_t preedit_size = preedit.size();
+                for (const auto &hint :
+                     input_edit_->preedit_hints()) {
+                    const std::size_t start = preedit_begin +
+                        std::min<std::size_t>(hint.start,
+                                              preedit_size);
+                    const std::size_t end = preedit_begin +
+                        std::min<std::size_t>(hint.end,
+                                              preedit_size);
+                    if (start < end) {
+                        hints.emplace_back(start, end);
+                    }
+                }
+                const std::int32_t cursor_begin =
+                    input_edit_->preedit_cursor();
+                const std::int32_t cursor_end =
+                    input_edit_->preedit_cursor_end();
+                if (cursor_begin >= 0 &&
+                    cursor_end > cursor_begin) {
+                    const std::size_t start =
+                        preedit_begin +
+                        std::min<std::size_t>(
+                            static_cast<std::size_t>(cursor_begin),
+                            preedit_size);
+                    const std::size_t end =
+                        preedit_begin +
+                        std::min<std::size_t>(
+                            static_cast<std::size_t>(cursor_end),
+                            preedit_size);
+                    if (start < end) {
+                        hints.emplace_back(start, end);
+                    }
+                }
+            }
+            std::sort(hints.begin(), hints.end());
+            std::size_t position = 0;
+            for (const auto &[start, end] : hints) {
+                if (start > position) {
+                    add_run(position, start, false);
+                }
+                add_run(std::max(position, start), end, true);
+                position = std::max(position, end);
+            }
+            add_run(position, display.size(), false);
+            const std::span<const libliui::core::TextRun> run_span(
+                runs.data(), runs.size());
             (void)libliui::core::draw_text_runs(
                 canvas.base(), inner_left - scroll_x,
                 text_top - scroll_y,
-                runs, inner_width);
+                run_span, inner_width);
         }
         if (input_focused_ && caret) {
             const float caret_x =
@@ -13346,6 +13405,7 @@ public:
     }
 
     void handle_pointer(const PointerEvent &event) {
+        text_input_external_ = true;
         if (rename_session_dialog_open_) {
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
@@ -14233,6 +14293,7 @@ public:
     }
 
     void handle_key(const KeyEvent &event) {
+        text_input_external_ = true;
         if (input_focused_) {
             input_modifiers_ = event.mods;
         }
@@ -14675,6 +14736,7 @@ public:
     }
 
     void handle_text(const TextInputEvent &event) {
+        text_input_external_ = false;
         if (rename_session_dialog_open_) {
             if (rename_edit_) {
                 (void)rename_edit_->apply_text_input(event);
@@ -14719,6 +14781,7 @@ public:
     }
 
     void handle_paste(std::string_view text) {
+        text_input_external_ = true;
         if (rename_session_dialog_open_) {
             if (rename_edit_) {
                 std::string filtered;
@@ -21185,11 +21248,20 @@ private:
             return;
         }
         libliui::core::TextInputState state;
+        state.change_cause =
+            text_input_external_
+                ? LIBLIUI_CORE_TEXT_INPUT_CAUSE_OTHER
+                : LIBLIUI_CORE_TEXT_INPUT_CAUSE_INPUT_METHOD;
         // host_input_text() returns a std::string by value; keep it alive
         // until after set_text_input() reads state.surrounding.
         std::string host_surrounding;
         if (rename_session_dialog_open_ && rename_edit_) {
             state.enabled = true;
+            state.content_hint =
+                LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN;
+            state.content_purpose =
+                LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL;
+            state.field_id = 1;
             const Rect field = rename_session_field_rect();
             state.x = static_cast<std::int32_t>(
                 std::lround(field.x + 12.0f));
@@ -21207,6 +21279,11 @@ private:
                 rename_edit_->anchor());
         } else if (search_focused_) {
             state.enabled = true;
+            state.content_hint =
+                LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN;
+            state.content_purpose =
+                LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL;
+            state.field_id = 2;
             Rect caret = search_caret_rect_;
             if (caret.width <= 0.0f || caret.height <= 0.0f) {
                 const Rect field = sidebar_search_field_rect();
@@ -21230,6 +21307,11 @@ private:
             }
         } else if (host_input_focused_) {
             state.enabled = true;
+            state.content_hint =
+                LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN;
+            state.content_purpose =
+                LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL;
+            state.field_id = 3;
             const Rect field = host_input_rect();
             state.x = static_cast<std::int32_t>(
                 std::lround(field.x + 12.0f));
@@ -21249,6 +21331,12 @@ private:
             }
         } else if (input_focused_) {
             state.enabled = true;
+            state.content_hint =
+                LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN |
+                LIBLIUI_CORE_TEXT_INPUT_HINT_MULTILINE;
+            state.content_purpose =
+                LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL;
+            state.field_id = 4;
             Rect caret = input_caret_rect_;
             if (caret.width <= 0.0f || caret.height <= 0.0f) {
                 const Rect field = input_field_rect();
@@ -21272,6 +21360,7 @@ private:
             }
         }
         (void)window->set_text_input(state);
+        text_input_external_ = false;
     }
 
     void set_input_focus(bool focused) {
@@ -21353,6 +21442,7 @@ private:
     Rect input_caret_rect_{};
     Rect search_caret_rect_{};
     bool input_focused_ = false;
+    bool text_input_external_ = false;
     std::vector<jing::SessionSearchHit> search_hits_;
     bool search_focused_ = false;
     bool search_current_only_ = false;

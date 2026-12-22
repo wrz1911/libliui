@@ -607,6 +607,9 @@ int main(int argc, char **argv) {
                 input.commit += event.commit;
                 input.preedit.emplace(event.preedit);
                 input.preedit_cursor = event.preedit_cursor;
+                input.preedit_cursor_end = event.preedit_cursor_end;
+                input.preedit_hints = event.preedit_hints;
+                input.text_input_action = event.action;
                 dirty = true;
                 if (window && schedule_render) {
                     schedule_render();

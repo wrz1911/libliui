@@ -737,6 +737,16 @@ libliui_core_canvas_draw_icon
   `cancelled` 标记，正常事件为 false；paste 事件末尾追加 `source` 区分
   regular/primary；指针事件末尾追加 `relative_x`/`relative_y`（仅
   `RELATIVE_MOVE` 非零），旧调用方忽略；
+- text-input-v3 version 2（B-756）：`libliui_core_text_input_state` 末尾
+  追加 content_hint/content_purpose/change_cause/available_actions/field_id；
+  `libliui_core_text_input_event` 末尾追加
+  preedit_cursor_end/action/action_serial/preedit_hints；新增
+  `libliui_core_window_text_input_language_fn` 回调、
+  `libliui_core_window_set_input_panel_visible` 与
+  `libliui_core_window_inject_text_input_language`。旧 `struct_size` 只读
+  已覆盖的字段；`preedit_hints` 数组及 `language` 字符串只在回调期间有效；
+  内容 hint/purpose、preedit style、change cause、action 的值分别使用
+  `libliui_core_text_input_*` 中的固定宽度枚举；
 - `libliui_core_color_event` 以 `struct_size` 版本化；`mode` 是
   `libliui_core_color_mode`，`type` 是 APPLIED/FAILED，`cause` 在 FAILED 时
   携带协议 cause；`libliui_core_window_set_color_mode` 只接受公开枚举值；

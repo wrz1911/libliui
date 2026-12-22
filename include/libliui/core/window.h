@@ -50,6 +50,12 @@ typedef void (LIBLIUI_CALL *libliui_core_window_text_input_fn)(
     const libliui_core_text_input_event *event,
     void *userdata);
 
+typedef void (LIBLIUI_CALL *libliui_core_window_text_input_language_fn)(
+    libliui_core_window *window,
+    const char *language,
+    uint32_t language_length,
+    void *userdata);
+
 typedef void (LIBLIUI_CALL *libliui_core_window_paste_fn)(
     libliui_core_window *window,
     const libliui_core_paste_event *event,
@@ -231,6 +237,9 @@ typedef struct libliui_core_window_callbacks {
     /* Appended for HDR/color-management state; older callers may omit these. */
     libliui_core_window_color_fn color;
     void *color_userdata;
+    /* Appended for text-input-v3 version 2 language events. */
+    libliui_core_window_text_input_language_fn text_input_language;
+    void *text_input_language_userdata;
 } libliui_core_window_callbacks;
 
 /*
@@ -274,6 +283,10 @@ LIBLIUI_API libliui_result
 libliui_core_window_inject_text_input(
     libliui_core_window *window,
     const libliui_core_text_input_event *event);
+LIBLIUI_API libliui_result
+libliui_core_window_inject_text_input_language(
+    libliui_core_window *window, const char *language,
+    uint32_t language_length);
 LIBLIUI_API libliui_result
 libliui_core_window_inject_touch(
     libliui_core_window *window,
@@ -467,6 +480,16 @@ libliui_core_window_set_transparent(libliui_core_window *window,
 LIBLIUI_API libliui_result
 libliui_core_window_set_text_input(libliui_core_window *window,
                                    const libliui_core_text_input_state *state);
+
+/*
+ * Requests the compositor to show or hide the on-screen input panel for this
+ * window's active text input. The request may be ignored by the compositor.
+ * Returns UNSUPPORTED when text-input-v3 version 2 or newer is unavailable and
+ * INVALID_STATE when the window is not the current text-input focus.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_input_panel_visible(libliui_core_window *window,
+                                            bool visible);
 
 /* Sets the pointer cursor while the pointer is over this window. */
 LIBLIUI_API libliui_result

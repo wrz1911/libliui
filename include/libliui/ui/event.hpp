@@ -4,6 +4,7 @@
 #include <expected>
 #include <limits>
 #include <span>
+#include <vector>
 
 #include "libliui/core/input.hpp"
 #include "libliui/ui/error.hpp"
@@ -85,6 +86,7 @@ inline libliui_core_text_input_event to_native(
     libliui_core_text_input_event native{};
     native.struct_size = sizeof(native);
     native.preedit_cursor = event.preedit_cursor;
+    native.preedit_cursor_end = event.preedit_cursor_end;
     native.delete_before = event.delete_before;
     native.delete_after = event.delete_after;
     native.preedit =
@@ -95,6 +97,8 @@ inline libliui_core_text_input_event to_native(
         event.commit.empty() ? nullptr : event.commit.data();
     native.commit_length =
         static_cast<std::uint32_t>(event.commit.size());
+    native.action = event.action;
+    native.action_serial = event.action_serial;
     return native;
 }
 
@@ -132,8 +136,22 @@ inline libliui_core_text_input_event to_native(
 [[nodiscard]] inline std::expected<bool, Error> dispatch_event(
     std::span<const EventTarget> targets,
     const core::TextInputEvent &event) {
-    const libliui_core_text_input_event native =
+    libliui_core_text_input_event native =
         detail::to_native(event);
+    std::vector<libliui_core_text_input_preedit_hint> hints;
+    hints.reserve(event.preedit_hints.size());
+    for (const core::TextInputPreeditHint &hint :
+         event.preedit_hints) {
+        libliui_core_text_input_preedit_hint public_hint{};
+        public_hint.struct_size = sizeof(public_hint);
+        public_hint.start = hint.start;
+        public_hint.end = hint.end;
+        public_hint.style = static_cast<std::uint32_t>(hint.style);
+        hints.push_back(public_hint);
+    }
+    native.preedit_hints = hints.empty() ? nullptr : hints.data();
+    native.preedit_hint_count =
+        static_cast<std::uint32_t>(hints.size());
     libliui_ui_event envelope{};
     envelope.struct_size = sizeof(envelope);
     envelope.type = LIBLIUI_UI_EVENT_TEXT_INPUT;

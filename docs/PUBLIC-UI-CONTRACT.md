@@ -116,7 +116,10 @@ selection、FilePicker 的 pointer/key/text-input）和 `InteractionContext`
     Ctrl+C/X/V 的 COPY/CUT/PASTE 请求；不取焦点、不路由事件、不请求重绘，
     COPY/CUT 保留选区，剪贴板由调用方处理。它不处理 IME preedit/commit，
     文本输入仍由 `apply_text_input` 按 text-input-v3 的 done 批次顺序应用
-    （删除长度按字节、覆盖选区，再 commit，最后 preedit）；
+    （删除长度按字节、覆盖选区，再 commit，最后 preedit）；preedit 的
+    cursor_end 与 preedit hints 会保留并通过 `get_preedit_range`/
+    `get_preedit_hints`/C++ `preedit_cursor_end`/`preedit_hints` 暴露
+    （B-756），不改变文本几何；
   - `libliui_ui_file_picker_event_target` 转发 pointer/key/text-input 到已有
     文件选择器处理函数；
   - `DocumentFlow` 不提供事件适配器，继续使用已有的 pointer/selection API；

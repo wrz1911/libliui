@@ -15,6 +15,11 @@
 
 namespace libliui::wl {
 
+    // Public input.h values are mirrored here because this layer has no
+    // include path to the public headers.
+    constexpr uint32_t text_input_action_flag_submit = 1u << 0;
+    constexpr uint32_t text_input_cause_other = 1u;
+
     // Clamp a byte offset into text and snap it to a UTF-8 code point start.
     static std::size_t text_input_offset(std::string_view text, int offset) {
         if (offset <= 0) {
@@ -367,9 +372,10 @@ namespace libliui::wl {
                 self(d)->text_input_leave();
             },
         .preedit_string =
-            [](void *d, zwp_text_input_v3 *, const char *text, int32_t begin, int32_t) {
+            [](void *d, zwp_text_input_v3 *, const char *text, int32_t begin, int32_t end) {
                 self(d)->pending_text_.preedit = text ? text : "";
                 self(d)->pending_text_.preedit_cursor = begin;
+                self(d)->pending_text_.preedit_cursor_end = end;
             },
         .commit_string =
             [](void *d, zwp_text_input_v3 *, const char *text) {
@@ -384,12 +390,21 @@ namespace libliui::wl {
             [](void *d, zwp_text_input_v3 *, uint32_t) {
                 self(d)->text_input_done();
             },
-        // Version 2 events. The public event surface carries text changes
-        // only; action/language/preedit_hint are accepted and ignored.
-        .action = [](void *, zwp_text_input_v3 *, uint32_t, uint32_t) {},
-        .language = [](void *, zwp_text_input_v3 *, const char *) {},
-        .preedit_hint = [](void *, zwp_text_input_v3 *, uint32_t, uint32_t,
-                           uint32_t) {},
+        .action =
+            [](void *d, zwp_text_input_v3 *, uint32_t action, uint32_t serial) {
+                self(d)->pending_text_.action = action;
+                self(d)->pending_text_.action_serial = serial;
+            },
+        .language =
+            [](void *d, zwp_text_input_v3 *, const char *language) {
+                self(d)->text_input_language(language ? language : "");
+            },
+        .preedit_hint =
+            [](void *d, zwp_text_input_v3 *, uint32_t start, uint32_t end,
+               uint32_t hint) {
+                self(d)->pending_text_.preedit_hints.push_back(
+                    PreeditHint{start, end, hint});
+            },
     };
 
     static const wl_seat_listener seat_listener{
@@ -410,6 +425,10 @@ namespace libliui::wl {
         wl_seat_add_listener(display_.seat, &seat_listener, this);
         if (display_.text_input) {
             text_input_ = zwp_text_input_manager_v3_get_text_input(display_.text_input, display_.seat);
+            if (text_input_ != nullptr) {
+                text_input_version_ = wl_proxy_get_version(
+                    reinterpret_cast<wl_proxy *>(text_input_));
+            }
             zwp_text_input_v3_add_listener(text_input_, &text_input_listener, this);
         }
         if (display_.tablet_manager) {
@@ -558,6 +577,9 @@ namespace libliui::wl {
             return;
         }
         TextInputState &stored = text_states_[target];
+        const bool reset =
+            target == text_focus_ && stored.enabled && s.enabled &&
+            stored.field_id != s.field_id;
         if (s.enabled) {
             stored = s;
         } else {
@@ -565,18 +587,55 @@ namespace libliui::wl {
         }
         if (target == text_focus_) {
             ti_want_ = stored;
-            flush_text_input();
+            flush_text_input(reset);
         }
     }
 
-    void Input::flush_text_input() {
-        if (!text_input_ || !text_focus_ || ti_want_ == ti_sent_) {
+    void Input::flush_text_input(bool reset) {
+        if (!text_input_ || !text_focus_ ||
+            (!reset && ti_want_ == ti_sent_)) {
             return;
+        }
+        if (reset && ti_sent_.enabled) {
+            // A different editable field in the same surface gets a fresh
+            // IME context. Commit the disable before enabling again so the
+            // compositor's reset semantics run for the old field.
+            zwp_text_input_v3_disable(text_input_);
+            zwp_text_input_v3_commit(text_input_);
+            ti_sent_ = {};
+            pending_text_ = {};
         }
         if (ti_want_.enabled) {
             if (!ti_sent_.enabled) {
                 zwp_text_input_v3_enable(text_input_);
-                zwp_text_input_v3_set_content_type(text_input_, ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE, ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL);
+            }
+            uint32_t hint = ti_want_.content_hint;
+            if (text_input_version_ < 2) {
+                hint &= ~(ZWP_TEXT_INPUT_V3_CONTENT_HINT_ON_SCREEN_INPUT_PROVIDED |
+                          ZWP_TEXT_INPUT_V3_CONTENT_HINT_NO_EMOJI |
+                          ZWP_TEXT_INPUT_V3_CONTENT_HINT_PREEDIT_SHOWN);
+            }
+            zwp_text_input_v3_set_content_type(
+                text_input_, hint, ti_want_.content_purpose);
+            if (text_input_version_ >= 2) {
+                wl_array actions;
+                wl_array_init(&actions);
+                if ((ti_want_.available_actions &
+                     text_input_action_flag_submit) != 0) {
+                    auto *slot = static_cast<uint32_t *>(
+                        wl_array_add(&actions, sizeof(uint32_t)));
+                    if (slot != nullptr) {
+                        *slot = ZWP_TEXT_INPUT_V3_ACTION_SUBMIT;
+                    }
+                }
+                zwp_text_input_v3_set_available_actions(text_input_,
+                                                        &actions);
+                wl_array_release(&actions);
+            }
+            if (ti_want_.change_cause ==
+                text_input_cause_other) {
+                zwp_text_input_v3_set_text_change_cause(
+                    text_input_, ZWP_TEXT_INPUT_V3_CHANGE_CAUSE_OTHER);
             }
             // The protocol caps surrounding text below 4000 bytes. Send a
             // UTF-8 aligned window around the caret instead of silently
@@ -646,6 +705,23 @@ namespace libliui::wl {
         pending_text_ = {};
         if (text_focus_) {
             text_focus_->on_text_input(e);
+        }
+    }
+
+    void Input::text_input_language(std::string_view language) {
+        if (text_focus_ != nullptr) {
+            text_focus_->on_text_input_language(language);
+        }
+    }
+
+    void Input::set_input_panel_visible(bool visible) {
+        if (!text_input_ || !text_focus_ || text_input_version_ < 2) {
+            return;
+        }
+        if (visible) {
+            zwp_text_input_v3_show_input_panel(text_input_);
+        } else {
+            zwp_text_input_v3_hide_input_panel(text_input_);
         }
     }
 

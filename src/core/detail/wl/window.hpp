@@ -48,6 +48,8 @@ namespace libliui::wl {
             std::move_only_function<void(const KeyEvent &)> key;
             std::move_only_function<void(bool)> focus;
             std::move_only_function<void(const TextInputEvent &)> text_input;
+            std::move_only_function<void(std::string_view)>
+                text_input_language;
             std::move_only_function<void(const TouchEvent &)> touch;
             std::move_only_function<void(const TabletEvent &)> tablet;
             std::move_only_function<void(const TabletPadEvent &)> tablet_pad;
@@ -238,6 +240,11 @@ namespace libliui::wl {
         }
         void on_text_input(const TextInputEvent &e) override {
             cb_.text_input(e);
+        }
+        void on_text_input_language(std::string_view language) override {
+            if (cb_.text_input_language) {
+                cb_.text_input_language(language);
+            }
         }
 
         // Listener plumbing.

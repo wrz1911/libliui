@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、737 个 C 符号、236 个头文件），
+  文件自动生成（32 个共享库、741 个 C 符号、236 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
@@ -1575,6 +1575,13 @@
 - 输入法候选窗光标跟随：输入框按折行、纵向滚动和 preedit 光标计算
   `set_text_input` 光标矩形，并同步周围文本/光标/锚点；搜索框按自身光标
   位置发送；
+- text-input-v3 version 2 P0/P1（B-756）：公共 `TextInputState` 追加
+  content_hint/content_purpose/change_cause/available_actions/field_id，公共
+  事件追加 preedit_cursor_end/action/action_serial/preedit_hints，新增
+  language 回调与输入面板显示 API；核心发送 content type/available
+  actions/cause，并在字段 id 切换时 disable+enable；Notepad/景已映射
+  单行/多行/隐藏字段与稳定字段 id；景按 preedit 范围画下划线。P2 与实验性
+  项未做，原因和手测清单见 `history/IME-RESEARCH.md` §9；
 - 景的模型流式过程：Chat Completions SSE 增量累积 reasoning/content/tool_calls，
   Agent 发出 `model_started`/`reasoning_delta`/`assistant_delta`/`tool_call_delta`
   事件；聊天区把推理、工具步骤和正在生成的回答作为临时尾部条目直接流式

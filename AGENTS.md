@@ -940,6 +940,15 @@
   可见收益较低）；P2 是 preedit 选区清理/大选区/serial/多 seat；实验
   `xx-text-input-v3`/`xx-input-method-v2` 暂缓（目标栈未实现）；text-input-v1
   与私有 v2 不追（都是 Wayland，不是 X11 回退；KWin 已支持 v3）。
+- IME v2 P0/P1 已实现（B-756，2026-12-22）：公共 `TextInputState` 追加
+  content_hint/content_purpose/change_cause/available_actions/field_id；
+  事件追加 preedit_cursor_end/action/action_serial/preedit_hints；新增
+  language 回调和 show/hide input panel API；核心发送 content type/
+  available actions/cause，字段 id 改变时 disable+enable；Notepad/景已设置
+  字段 hint/purpose/field id/preedit_shown；景 preedit 范围画下划线；
+  TextEdit 增加 preedit range/hint getter。P2（preedit 选区内先行清理、
+  超大选区、serial 完整状态机、多 seat、内部坐标、逐样式 hint 视觉）与
+  实验性 xx 协议主动不做，原因和用户手测清单在 `IME-RESEARCH.md` §9。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

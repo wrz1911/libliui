@@ -14,6 +14,9 @@
 
 namespace {
 
+constexpr std::size_t text_input_event_base_size =
+    offsetof(libliui_core_text_input_event, preedit_cursor_end);
+
 struct Snapshot {
     std::string text;
     std::size_t cursor = 0;
@@ -26,6 +29,8 @@ struct TextEdit {
     std::size_t anchor = 0;
     std::string preedit;
     std::int32_t preedit_cursor = -1;
+    std::int32_t preedit_cursor_end = -1;
+    std::vector<libliui_core_text_input_preedit_hint> preedit_hints;
     std::string key_text_history;
     std::vector<Snapshot> undo;
     std::vector<Snapshot> redo;
@@ -38,6 +43,13 @@ struct TextEdit {
 
     [[nodiscard]] std::pair<std::size_t, std::size_t> selection() const {
         return {std::min(anchor, cursor), std::max(anchor, cursor)};
+    }
+
+    void clear_preedit_state() {
+        preedit.clear();
+        preedit_cursor = -1;
+        preedit_cursor_end = -1;
+        preedit_hints.clear();
     }
 };
 
@@ -296,8 +308,7 @@ void delete_forward_raw(TextEdit &edit, bool word) {
 }
 
 void clear_composition(TextEdit &edit) {
-    edit.preedit.clear();
-    edit.preedit_cursor = -1;
+    edit.clear_preedit_state();
     edit.key_text_history.clear();
 }
 
@@ -317,8 +328,7 @@ void push_undo(TextEdit &edit, Snapshot before) {
 }
 
 void clear_edit_state(TextEdit &edit) {
-    edit.preedit.clear();
-    edit.preedit_cursor = -1;
+    edit.clear_preedit_state();
     edit.key_text_history.clear();
     edit.undo.clear();
     edit.redo.clear();
@@ -398,6 +408,32 @@ libliui_ui_text_edit_get_preedit(const libliui_ui_text_edit *edit,
     *out_length =
         static_cast<std::uint32_t>(edit->edit.preedit.size());
     *out_cursor = edit->edit.preedit_cursor;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_text_edit_get_preedit_range(const libliui_ui_text_edit *edit,
+                                       std::int32_t *out_cursor_end) {
+    if (edit == nullptr || out_cursor_end == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_cursor_end = edit->edit.preedit_cursor_end;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_text_edit_get_preedit_hints(
+    const libliui_ui_text_edit *edit,
+    const libliui_core_text_input_preedit_hint **out_hints,
+    std::uint32_t *out_count) {
+    if (edit == nullptr || out_hints == nullptr || out_count == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_hints = edit->edit.preedit_hints.empty()
+                     ? nullptr
+                     : edit->edit.preedit_hints.data();
+    *out_count = static_cast<std::uint32_t>(
+        edit->edit.preedit_hints.size());
     return LIBLIUI_RESULT_OK;
 }
 
@@ -576,8 +612,7 @@ libliui_ui_text_edit_insert_key_text(libliui_ui_text_edit *edit,
         edit->edit.cursor += normalized.size();
         edit->edit.anchor = edit->edit.cursor;
         edit->edit.key_text_history.append(normalized);
-        edit->edit.preedit.clear();
-        edit->edit.preedit_cursor = -1;
+        edit->edit.clear_preedit_state();
         push_undo(edit->edit, before);
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
@@ -756,6 +791,8 @@ libliui_ui_text_edit_set_preedit(libliui_ui_text_edit *edit,
                       cursor,
                       static_cast<std::int32_t>(
                           edit->edit.preedit.size()));
+        edit->edit.preedit_cursor_end = edit->edit.preedit_cursor;
+        edit->edit.preedit_hints.clear();
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
@@ -780,10 +817,40 @@ libliui_ui_text_edit_apply_text_input(
     bool *out_text_changed) {
     if (edit == nullptr || event == nullptr ||
         out_text_changed == nullptr ||
-        event->struct_size < sizeof(*event) ||
+        event->struct_size < text_input_event_base_size ||
         !valid_string(event->preedit, event->preedit_length) ||
         !valid_string(event->commit, event->commit_length)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const bool has_cursor_end =
+        event->struct_size >=
+        offsetof(libliui_core_text_input_event, preedit_cursor_end) +
+            sizeof(event->preedit_cursor_end);
+    const bool has_hints_pointer =
+        event->struct_size >=
+        offsetof(libliui_core_text_input_event, preedit_hints) +
+            sizeof(event->preedit_hints);
+    const bool has_hint_count =
+        event->struct_size >=
+        offsetof(libliui_core_text_input_event, preedit_hint_count) +
+            sizeof(event->preedit_hint_count);
+    if (has_hints_pointer && has_hint_count &&
+        event->preedit_hint_count != 0 &&
+        event->preedit_hints == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (has_hints_pointer && has_hint_count &&
+        event->preedit_hint_count != 0) {
+        for (std::uint32_t index = 0;
+             index < event->preedit_hint_count; ++index) {
+            const libliui_core_text_input_preedit_hint &hint =
+                event->preedit_hints[index];
+            if (hint.struct_size < sizeof(hint) ||
+                hint.start > hint.end ||
+                hint.end > event->preedit_length) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+        }
     }
     try {
         TextEdit &state = edit->edit;
@@ -823,8 +890,7 @@ libliui_ui_text_edit_apply_text_input(
                 state.anchor = begin;
             }
             state.key_text_history.clear();
-            state.preedit.clear();
-            state.preedit_cursor = -1;
+            state.clear_preedit_state();
             changed = begin < end;
         }
 
@@ -874,6 +940,36 @@ libliui_ui_text_edit_apply_text_input(
                              event->preedit_cursor,
                              static_cast<std::int32_t>(
                                  state.preedit.size())));
+        if (preedit.empty()) {
+            state.preedit_cursor_end = -1;
+            state.preedit_hints.clear();
+        } else {
+            const std::int32_t fallback_end = state.preedit_cursor;
+            const std::int32_t requested_end =
+                has_cursor_end ? event->preedit_cursor_end
+                               : fallback_end;
+            state.preedit_cursor_end =
+                requested_end < 0
+                    ? -1
+                    : std::min<std::int32_t>(
+                          requested_end,
+                          static_cast<std::int32_t>(
+                              state.preedit.size()));
+            state.preedit_hints.clear();
+            if (has_hints_pointer && has_hint_count &&
+                event->preedit_hint_count != 0) {
+                if (event->preedit_hints == nullptr) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                state.preedit_hints.reserve(event->preedit_hint_count);
+                for (std::uint32_t index = 0;
+                     index < event->preedit_hint_count; ++index) {
+                    const libliui_core_text_input_preedit_hint &hint =
+                        event->preedit_hints[index];
+                    state.preedit_hints.push_back(hint);
+                }
+            }
+        }
 
         if (changed) {
             if (state.text != before.text) {

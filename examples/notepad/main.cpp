@@ -978,6 +978,9 @@ int main(int argc, char **argv) {
                 // visible in the field.
                 input.preedit.emplace(event.preedit);
                 input.preedit_cursor = event.preedit_cursor;
+                input.preedit_cursor_end = event.preedit_cursor_end;
+                input.preedit_hints = event.preedit_hints;
+                input.text_input_action = event.action;
                 schedule_render();
             },
             .touch = [&](const libliui::wl::TouchEvent &event) {

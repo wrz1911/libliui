@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
@@ -88,6 +89,7 @@ public:
         std::function<void(const KeyEvent &)> key;
         std::function<void(bool)> focus;
         std::function<void(const TextInputEvent &)> text_input;
+        std::function<void(std::string_view)> text_input_language;
         std::function<void(const PasteEvent &)> paste;
         // Fires on compositor configure and scale changes.
         std::function<void(const WindowState &)> state;
@@ -155,6 +157,11 @@ public:
         if (state->callbacks.text_input) {
             c_callbacks.text_input = &Window::on_text_input;
             c_callbacks.text_input_userdata = state.get();
+        }
+        if (state->callbacks.text_input_language) {
+            c_callbacks.text_input_language =
+                &Window::on_text_input_language;
+            c_callbacks.text_input_language_userdata = state.get();
         }
         if (state->callbacks.paste) {
             c_callbacks.paste = &Window::on_paste;
@@ -273,6 +280,8 @@ public:
         libliui_core_text_input_event public_event{};
         public_event.struct_size = sizeof(public_event);
         public_event.preedit_cursor = event.preedit_cursor;
+        public_event.preedit_cursor_end =
+            event.preedit_cursor_end;
         public_event.delete_before = event.delete_before;
         public_event.delete_after = event.delete_after;
         public_event.preedit =
@@ -283,8 +292,38 @@ public:
             event.commit.empty() ? nullptr : event.commit.data();
         public_event.commit_length =
             static_cast<std::uint32_t>(event.commit.size());
+        public_event.action = event.action;
+        public_event.action_serial = event.action_serial;
+        std::vector<libliui_core_text_input_preedit_hint> hints;
+        hints.reserve(event.preedit_hints.size());
+        for (const TextInputPreeditHint &hint : event.preedit_hints) {
+            libliui_core_text_input_preedit_hint public_hint{};
+            public_hint.struct_size = sizeof(public_hint);
+            public_hint.start = hint.start;
+            public_hint.end = hint.end;
+            public_hint.style = static_cast<std::uint32_t>(hint.style);
+            hints.push_back(public_hint);
+        }
+        public_event.preedit_hints =
+            hints.empty() ? nullptr : hints.data();
+        public_event.preedit_hint_count =
+            static_cast<std::uint32_t>(hints.size());
         return to_expected(libliui_core_window_inject_text_input(
             handle_, &public_event));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    inject_text_input_language(std::string_view language) const {
+        if (language.size() >
+            std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return to_expected(
+            libliui_core_window_inject_text_input_language(
+                handle_,
+                language.empty() ? nullptr : language.data(),
+                static_cast<std::uint32_t>(language.size())));
     }
 
     [[nodiscard]] std::expected<void, Error>
@@ -440,7 +479,18 @@ public:
         c_state.surrounding_length = static_cast<std::uint32_t>(state.surrounding.size());
         c_state.cursor = state.cursor;
         c_state.anchor = state.anchor;
+        c_state.content_hint = state.content_hint;
+        c_state.content_purpose = state.content_purpose;
+        c_state.change_cause = state.change_cause;
+        c_state.available_actions = state.available_actions;
+        c_state.field_id = state.field_id;
         return to_expected(libliui_core_window_set_text_input(handle_, &c_state));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    set_input_panel_visible(bool visible) const {
+        return to_expected(
+            libliui_core_window_set_input_panel_visible(handle_, visible));
     }
 
     [[nodiscard]] std::expected<void, Error> set_cursor(Cursor cursor) const {
@@ -885,12 +935,49 @@ private:
                 e.preedit = std::string_view(event->preedit, event->preedit_length);
             }
             e.preedit_cursor = event->preedit_cursor;
+            e.preedit_cursor_end = event->preedit_cursor_end;
             if (event->commit != nullptr && event->commit_length != 0) {
                 e.commit = std::string_view(event->commit, event->commit_length);
             }
             e.delete_before = event->delete_before;
             e.delete_after = event->delete_after;
+            e.action = event->action;
+            e.action_serial = event->action_serial;
+            std::vector<TextInputPreeditHint> hints;
+            if (event->preedit_hints != nullptr &&
+                event->preedit_hint_count != 0) {
+                hints.reserve(event->preedit_hint_count);
+                for (std::uint32_t index = 0;
+                     index < event->preedit_hint_count; ++index) {
+                    const libliui_core_text_input_preedit_hint &hint =
+                        event->preedit_hints[index];
+                    TextInputPreeditHint converted{};
+                    converted.start = hint.start;
+                    converted.end = hint.end;
+                    converted.style =
+                        static_cast<TextInputPreeditStyle>(hint.style);
+                    hints.push_back(converted);
+                }
+            }
+            e.preedit_hints = hints;
             state->callbacks.text_input(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_text_input_language(
+        libliui_core_window *, const char *language,
+        std::uint32_t language_length, void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || !state->callbacks.text_input_language) {
+            return;
+        }
+        try {
+            state->callbacks.text_input_language(
+                language == nullptr
+                    ? std::string_view{}
+                    : std::string_view(language, language_length));
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }

@@ -10,6 +10,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "core/utf8.hpp"
+#include "libliui/core/input.h"
 #include "text/grapheme.hpp"
 #include "ui/text_caret.hpp"
 #include "ui/ui.hpp"
@@ -270,7 +271,12 @@ namespace libliui::ui {
         if (in.preedit) {
             box.preedit = *in.preedit;
             box.preedit_cursor = in.preedit_cursor;
+            box.preedit_cursor_end = in.preedit_cursor_end;
+            box.preedit_hints = in.preedit_hints;
             touched = true;
+        }
+        if (in.text_input_action == 1 && !multiline) {
+            submitted = true;
         }
         if (in.paste) {
             e.insert(text, *in.paste, multiline), touched = true;
@@ -282,6 +288,9 @@ namespace libliui::ui {
         in.delete_before = in.delete_after = 0;
         in.commit.clear();
         in.preedit.reset();
+        in.preedit_cursor_end = -1;
+        in.preedit_hints.clear();
+        in.text_input_action = 0;
         in.paste.reset();
 
         for (auto k = in.keys.begin(); k != in.keys.end() && focus == id;) {
@@ -490,6 +499,8 @@ namespace libliui::ui {
             edit_input(id, box, text, submitted, 0, secret);
         } else {
             box.preedit.clear();
+            box.preedit_cursor_end = -1;
+            box.preedit_hints.clear();
         }
         focused = focus == id;
         box.edit.clamp(text);
@@ -636,6 +647,19 @@ namespace libliui::ui {
             text_input.enabled = true;
             text_input.x = static_cast<int>(cx), text_input.y = static_cast<int>(line_y);
             text_input.w = 1, text_input.h = static_cast<int>(line_h);
+            text_input.content_hint =
+                LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN |
+                (secret ? (LIBLIUI_CORE_TEXT_INPUT_HINT_HIDDEN_TEXT |
+                           LIBLIUI_CORE_TEXT_INPUT_HINT_SENSITIVE_DATA)
+                        : 0u);
+            text_input.content_purpose =
+                secret ? LIBLIUI_CORE_TEXT_INPUT_PURPOSE_PASSWORD
+                       : LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL;
+            text_input.change_cause =
+                text_input_external_
+                    ? LIBLIUI_CORE_TEXT_INPUT_CAUSE_OTHER
+                    : LIBLIUI_CORE_TEXT_INPUT_CAUSE_INPUT_METHOD;
+            text_input.field_id = id;
             if (secret) {
                 text_input.surrounding.clear();
                 text_input.cursor = text_input.anchor = 0;
@@ -762,6 +786,8 @@ namespace libliui::ui {
             edit_input(id, box, text, submitted, line_width);
         } else {
             box.preedit.clear();
+            box.preedit_cursor_end = -1;
+            box.preedit_hints.clear();
         }
         focused = focus == id && !disabled;
         box.edit.clamp(text);
@@ -899,6 +925,16 @@ namespace libliui::ui {
             text_input.x = static_cast<int>(cx);
             text_input.y = static_cast<int>(std::clamp(cy, inner.y, std::max(inner.y, inner.bottom() - line_h)));
             text_input.w = 1, text_input.h = static_cast<int>(line_h);
+            text_input.content_hint =
+                LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN |
+                LIBLIUI_CORE_TEXT_INPUT_HINT_MULTILINE;
+            text_input.content_purpose =
+                LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL;
+            text_input.change_cause =
+                text_input_external_
+                    ? LIBLIUI_CORE_TEXT_INPUT_CAUSE_OTHER
+                    : LIBLIUI_CORE_TEXT_INPUT_CAUSE_INPUT_METHOD;
+            text_input.field_id = id;
             fill_surrounding(text_input, text, e.cursor, e.anchor);
         }
         pop_clip();

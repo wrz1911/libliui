@@ -261,7 +261,7 @@ hidden/sensitive、preedit_shown）、`text_change_cause`、`action`/`language`/
 
 因此，按“当前 KWin+Fcitx5 能看到什么”和“协议完整度”排序如下。P0 是下一轮
 建议直接补的；P1 是有明确协议/兼容价值但当前栈可见收益较小或依赖 OSK 的；
-P2 是边界/长期项。
+P2 是边界/长期项。B-756 已实施 P0/P1，P2 与实验性项的决定见 §9。
 
 | 优先级 | 项目 | 当前缺口 | 在当前栈的实际意义 |
 |---|---|---|---|
@@ -295,3 +295,77 @@ P2 是边界/长期项。
 - 测试分两层：C ABI/状态映射和 TextEdit/preedit 几何单测；真实
   KWin+Fcitx5 手测覆盖多行/密码/焦点切换/选中文本/OSK。ABI 头/符号快照、
   `docs/LLM-API-INDEX.md`、`PUBLIC-UI-CONTRACT.md`/`INPUT-STATE.md` 同步。
+
+## 9. B-756 实施与未做项（2026-12-22）
+
+### 已实现（§8 的 P0/P1）
+
+- **输入语义**：`TextInputState` 追加 `content_hint`、`content_purpose`、
+  `change_cause`、`available_actions`、`field_id`；核心每次 enabled
+  commit 发送 content type（version 1 屏蔽 v2-only hint）与 available
+  actions，`change_cause=other` 时发送 cause。Notepad 内部 Ui 的单行/
+  多行/密码字段、景的会话输入框（multiline）与搜索/重命名/host（单行）
+  已映射，且本地绘制 preedit 的字段声明 `preedit_shown`。
+- **字段重置**：`field_id` 改变时核心先 disable+commit 再 enable+commit，
+  并清 pending；Notepad 用内部控件 id，景用 1/2/3/4 四个稳定字段 id。
+- **preedit 范围/hint**：`preedit_string` 保存 `cursor_begin/cursor_end`；
+  `preedit_hint` 按 done 批次累积并进入公共 `TextInputEvent`、C++
+  `TextInputEvent`、`ui::TextEdit` getter 和内部 Ui；景在 preedit 范围
+  画下划线，内部 Ui 保留范围/hint 数据并维持整段 preedit 下划线。
+- **剩余 v2 事件/请求**：`action`/`action_serial` 进入 done 批次事件，
+  内部单行框按 submit 触发提交；`language` 经新增公开回调
+  `text_input_language` 即时转发，并提供
+  `libliui_core_window_inject_text_input_language` 注入 hook；
+  `libliui_core_window_set_input_panel_visible(window, bool)` 控制输入面板。
+- **公开 ABI 兼容**：旧 `struct_size` 的 state/event 仍被接受，新字段只在
+  `struct_size` 覆盖时读取；旧回调表前缀仍可创建窗口；TextEdit 的
+  `apply_text_input` 也接受旧事件大小。新增符号使公开 C 符号数为 741。
+
+### P2 主动不做（原因）
+
+- **preedit 出现时先清既有选区**：协议要求，但当前路线是在 commit 时
+  用提交替换选区，现有手测未出现残留；单独清除会改变“组合中选区”的
+  产品语义，需先决定光标/撤销行为，留 P2。
+- **超大选区 surrounding**：协议上限约 4000 字节，完整选区无法同时放入；
+  现有实现取光标附近 3800 字节窗口并重映射 cursor/anchor，裁剪选区是
+  不可避免的折中；要做完整选区必须定义分片/重同步策略，风险高，留 P2。
+- **done serial 完整状态机**：当前 KWin+Fcitx5 按 done 批次应用可用；稳定
+  v3 的 serial 语义有歧义，实验协议已放宽为 best-effort；改状态机可能
+  引入新的 IME 竞态，先观察，留 P2。
+- **多 seat**：项目当前只有一个 seat 和一个 text-input 对象，没有多 seat
+  目标；需要会话/焦点模型才能设计，留 P2。
+- **内部 Ui 直连 `wl::Input` 的 content→surface 坐标统一**：Notepad 当前
+  `margin()==0`，没有可见 bug；统一需要内部接口改造，留 P2。
+- **preedit hint 的逐样式视觉**：已把数据接到事件/TextEdit/内部 Ui，并在
+  景用下划线表达范围；spelling/compose error 的不同颜色或其他装饰需要
+  主题与无障碍设计，当前不猜，留 P2。
+
+### 实验性/旧协议不做的原因
+
+- `xx-text-input-v3` / `xx-input-method-v2` 仍只在 wayland-protocols
+  `experimental/`，本机 KWin 6.8.4、Fcitx5 5.1.25、IBus 1.5.35 均未实现；
+  现在接会是无目标栈可验证的死代码，等至少 KWin + 一个 IME 支持后再做
+  opt-in。
+- `text-input-v1` / 私有 `text-input-v2` 都是 Wayland 协议，不是 X11 回退；
+  目标 KWin 已提供 v3；对本项目原生客户端无收益。
+- 我们不实现 IME 侧 `input-method` 服务；本项目是应用侧 text-input
+  客户端。
+
+### B-756 手测清单（用户复测）
+
+1. **回归**：Notepad 与景的 preedit、候选窗跟随、提交、Esc、preedit 中
+   Backspace/Delete、选中文本后输入、撤销/重做、焦点切换、多窗口。
+2. **content hint**：Notepad 单行路径框 vs 多行编辑区、景搜索/重命名/host
+   vs 会话输入框；观察输入法行为（特别是多行/回车/密码类语义）是否更符合
+   预期且无退化。
+3. **字段切换**：在一个字段组合中（例如景搜索框有 preedit）直接点击另一
+   字段；应结束旧合成、不残留 preedit。Notepad 内对话框/编辑区切换也试。
+4. **preedit 范围/hint**：景的 Fcitx5 选中段应出现下划线（Fcitx5 不发送
+   hint 时不会出现，属正常）；Notepad 仍为整段下划线；确认无 caret/
+   折行回归。
+5. **change cause**：组合中点击鼠标/移动 caret/按方向键/英文键入；观察
+   IME 是否取消或更新 preedit。KWin 6.8 的 Fcitx5 v1 路径目前未看到
+   cause 转发，若行为不变请记录，不算失败。
+6. **language / action / 输入面板**：当前桌面 Fcitx5 v1 未必触发
+   action/available actions；若使用 OSK 或其他 IME，观察输入面板/提交
+   动作。无法触发时记录为未验证，不阻塞。

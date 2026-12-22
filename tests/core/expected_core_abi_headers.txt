@@ -415,6 +415,53 @@ header libliui/core/input.h
     LIBLIUI_CORE_TABLET_TOOL_TYPE_FINGER = 325
     LIBLIUI_CORE_TABLET_TOOL_TYPE_MOUSE = 326
     LIBLIUI_CORE_TABLET_TOOL_TYPE_LENS = 327
+  enum libliui_core_text_input_action underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_TEXT_INPUT_ACTION_NONE = 0
+    LIBLIUI_CORE_TEXT_INPUT_ACTION_SUBMIT = 1
+  enum libliui_core_text_input_action_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_TEXT_INPUT_ACTION_FLAG_NONE = 0
+    LIBLIUI_CORE_TEXT_INPUT_ACTION_FLAG_SUBMIT = 1
+  enum libliui_core_text_input_change_cause underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_TEXT_INPUT_CAUSE_INPUT_METHOD = 0
+    LIBLIUI_CORE_TEXT_INPUT_CAUSE_OTHER = 1
+  enum libliui_core_text_input_content_hint underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_TEXT_INPUT_HINT_NONE = 0
+    LIBLIUI_CORE_TEXT_INPUT_HINT_COMPLETION = 1
+    LIBLIUI_CORE_TEXT_INPUT_HINT_SPELLCHECK = 2
+    LIBLIUI_CORE_TEXT_INPUT_HINT_AUTO_CAPITALIZATION = 4
+    LIBLIUI_CORE_TEXT_INPUT_HINT_LOWERCASE = 8
+    LIBLIUI_CORE_TEXT_INPUT_HINT_UPPERCASE = 16
+    LIBLIUI_CORE_TEXT_INPUT_HINT_TITLECASE = 32
+    LIBLIUI_CORE_TEXT_INPUT_HINT_HIDDEN_TEXT = 64
+    LIBLIUI_CORE_TEXT_INPUT_HINT_SENSITIVE_DATA = 128
+    LIBLIUI_CORE_TEXT_INPUT_HINT_LATIN = 256
+    LIBLIUI_CORE_TEXT_INPUT_HINT_MULTILINE = 512
+    LIBLIUI_CORE_TEXT_INPUT_HINT_ON_SCREEN_INPUT_PROVIDED = 1024
+    LIBLIUI_CORE_TEXT_INPUT_HINT_NO_EMOJI = 2048
+    LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN = 4096
+  enum libliui_core_text_input_content_purpose underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL = 0
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_ALPHA = 1
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_DIGITS = 2
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NUMBER = 3
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_PHONE = 4
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_URL = 5
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_EMAIL = 6
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NAME = 7
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_PASSWORD = 8
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_PIN = 9
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_DATE = 10
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_TIME = 11
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_DATETIME = 12
+    LIBLIUI_CORE_TEXT_INPUT_PURPOSE_TERMINAL = 13
+  enum libliui_core_text_input_preedit_style underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_WHOLE = 1
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_SELECTION = 2
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_PREDICTION = 3
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_PREFIX = 4
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_SUFFIX = 5
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_SPELLING_ERROR = 6
+    LIBLIUI_CORE_TEXT_INPUT_PREEDIT_COMPOSE_ERROR = 7
   enum libliui_core_touch_event_type underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_TOUCH_DOWN = 0
     LIBLIUI_CORE_TOUCH_MOVE = 1
@@ -501,7 +548,7 @@ header libliui/core/input.h
     field value : float @byte=48
     field value120 : int32_t @byte=52
     field stop : _Bool @byte=56
-  struct libliui_core_text_input_event size=48 align=8
+  struct libliui_core_text_input_event size=72 align=8
     field struct_size : uint32_t @byte=0
     field preedit_cursor : int32_t @byte=4
     field delete_before : uint32_t @byte=8
@@ -510,7 +557,17 @@ header libliui/core/input.h
     field preedit_length : uint32_t @byte=24
     field commit : const char * @byte=32
     field commit_length : uint32_t @byte=40
-  struct libliui_core_text_input_state size=48 align=8
+    field preedit_cursor_end : int32_t @byte=44
+    field action : uint32_t @byte=48
+    field action_serial : uint32_t @byte=52
+    field preedit_hints : const libliui_core_text_input_preedit_hint * @byte=56
+    field preedit_hint_count : uint32_t @byte=64
+  struct libliui_core_text_input_preedit_hint size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field start : uint32_t @byte=4
+    field end : uint32_t @byte=8
+    field style : uint32_t @byte=12
+  struct libliui_core_text_input_state size=72 align=8
     field struct_size : uint32_t @byte=0
     field enabled : _Bool @byte=4
     field x : int32_t @byte=8
@@ -521,6 +578,11 @@ header libliui/core/input.h
     field surrounding_length : uint32_t @byte=32
     field cursor : int32_t @byte=36
     field anchor : int32_t @byte=40
+    field content_hint : uint32_t @byte=44
+    field content_purpose : uint32_t @byte=48
+    field change_cause : uint32_t @byte=52
+    field available_actions : uint32_t @byte=56
+    field field_id : uint64_t @byte=64
   struct libliui_core_touch_event size=28 align=4
     field struct_size : uint32_t @byte=0
     field type : uint32_t @byte=4
@@ -549,7 +611,14 @@ header libliui/core/input.h
   typedef libliui_core_tablet_pad_event = struct libliui_core_tablet_pad_event
   typedef libliui_core_tablet_pad_event_type = enum libliui_core_tablet_pad_event_type
   typedef libliui_core_tablet_tool_type = enum libliui_core_tablet_tool_type
+  typedef libliui_core_text_input_action = enum libliui_core_text_input_action
+  typedef libliui_core_text_input_action_flag = enum libliui_core_text_input_action_flag
+  typedef libliui_core_text_input_change_cause = enum libliui_core_text_input_change_cause
+  typedef libliui_core_text_input_content_hint = enum libliui_core_text_input_content_hint
+  typedef libliui_core_text_input_content_purpose = enum libliui_core_text_input_content_purpose
   typedef libliui_core_text_input_event = struct libliui_core_text_input_event
+  typedef libliui_core_text_input_preedit_hint = struct libliui_core_text_input_preedit_hint
+  typedef libliui_core_text_input_preedit_style = enum libliui_core_text_input_preedit_style
   typedef libliui_core_text_input_state = struct libliui_core_text_input_state
   typedef libliui_core_touch_event = struct libliui_core_touch_event
   typedef libliui_core_touch_event_type = enum libliui_core_touch_event_type
@@ -838,7 +907,7 @@ header libliui/core/window.h
     field type : uint32_t @byte=8
     field cause : uint32_t @byte=12
   struct libliui_core_window incomplete
-  struct libliui_core_window_callbacks size=248 align=8
+  struct libliui_core_window_callbacks size=264 align=8
     field struct_size : uint32_t @byte=0
     field frame : libliui_core_window_frame_fn @byte=8
     field frame_userdata : void * @byte=16
@@ -870,6 +939,8 @@ header libliui/core/window.h
     field pointer_constraint_userdata : void * @byte=224
     field color : libliui_core_window_color_fn @byte=232
     field color_userdata : void * @byte=240
+    field text_input_language : libliui_core_window_text_input_language_fn @byte=248
+    field text_input_language_userdata : void * @byte=256
   struct libliui_core_window_desc size=32 align=8
     field struct_size : uint32_t @byte=0
     field width : uint32_t @byte=4
@@ -909,6 +980,7 @@ header libliui/core/window.h
   typedef libliui_core_window_tablet_fn = void (*)(libliui_core_window *, const libliui_core_tablet_event *, void *)
   typedef libliui_core_window_tablet_pad_fn = void (*)(libliui_core_window *, const libliui_core_tablet_pad_event *, void *)
   typedef libliui_core_window_text_input_fn = void (*)(libliui_core_window *, const libliui_core_text_input_event *, void *)
+  typedef libliui_core_window_text_input_language_fn = void (*)(libliui_core_window *, const char *, uint32_t, void *)
   typedef libliui_core_window_touch_fn = void (*)(libliui_core_window *, const libliui_core_touch_event *, void *)
   function libliui_core_window_capture_next : libliui_result (libliui_core_window *, libliui_core_window_capture_fn, void *)
   function libliui_core_window_copy_text : libliui_result (libliui_core_window *, const char *, uint32_t)
@@ -919,6 +991,7 @@ header libliui/core/window.h
   function libliui_core_window_inject_key : libliui_result (libliui_core_window *, const libliui_core_key_event *)
   function libliui_core_window_inject_pointer : libliui_result (libliui_core_window *, const libliui_core_pointer_event *)
   function libliui_core_window_inject_text_input : libliui_result (libliui_core_window *, const libliui_core_text_input_event *)
+  function libliui_core_window_inject_text_input_language : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_inject_touch : libliui_result (libliui_core_window *, const libliui_core_touch_event *)
   function libliui_core_window_minimize : libliui_result (libliui_core_window *)
   function libliui_core_window_move : libliui_result (libliui_core_window *)
@@ -936,6 +1009,7 @@ header libliui/core/window.h
   function libliui_core_window_set_fullscreen : libliui_result (libliui_core_window *, _Bool)
   function libliui_core_window_set_icon_name : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_set_icon_pixels : libliui_result (libliui_core_window *, uint32_t, uint32_t, const uint32_t *, uint32_t)
+  function libliui_core_window_set_input_panel_visible : libliui_result (libliui_core_window *, _Bool)
   function libliui_core_window_set_min_size : libliui_result (libliui_core_window *, uint32_t, uint32_t)
   function libliui_core_window_set_pointer_constraint : libliui_result (libliui_core_window *, libliui_core_pointer_constraint)
   function libliui_core_window_set_shadow : libliui_result (libliui_core_window *, uint32_t, uint32_t)

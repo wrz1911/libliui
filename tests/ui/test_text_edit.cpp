@@ -1,5 +1,7 @@
 #include <cstdio>
+#include <cstddef>
 #include <cstdint>
+#include <array>
 #include <expected>
 #include <string>
 #include <string_view>
@@ -102,6 +104,39 @@ int main() {
               edit.text() == "start" && edit.preedit() == "ni" &&
               edit.preedit_cursor() == 1,
           "preedit removes key fallback");
+    const std::array<libliui::core::TextInputPreeditHint, 1>
+        preedit_hints{{
+            {1, 2, libliui::core::TextInputPreeditStyle::selection},
+        }};
+    preedit_event.preedit_cursor_end = 2;
+    preedit_event.preedit_hints = preedit_hints;
+    auto range_changed = edit.apply_text_input(preedit_event);
+    check(range_changed &&
+              edit.preedit_cursor_end() == 2 &&
+              edit.preedit_hints().size() == 1 &&
+              edit.preedit_hints()[0].start == 1 &&
+              edit.preedit_hints()[0].end == 2 &&
+              edit.preedit_hints()[0].style ==
+                  static_cast<std::uint32_t>(
+                      libliui::core::TextInputPreeditStyle::selection),
+          "preedit range and hints are retained");
+    libliui_core_text_input_event legacy_preedit{};
+    legacy_preedit.struct_size =
+        static_cast<std::uint32_t>(
+            offsetof(libliui_core_text_input_event,
+                     preedit_cursor_end));
+    legacy_preedit.preedit = "old";
+    legacy_preedit.preedit_length = 3;
+    legacy_preedit.preedit_cursor = 1;
+    bool legacy_changed = false;
+    check(libliui_ui_text_edit_apply_text_input(
+              edit.native_handle(), &legacy_preedit,
+              &legacy_changed) == LIBLIUI_RESULT_OK &&
+              edit.preedit() == "old" &&
+              edit.preedit_cursor() == 1 &&
+              edit.preedit_cursor_end() == 1 &&
+              edit.preedit_hints().empty(),
+          "legacy preedit event is accepted without hints");
     libliui::core::TextInputEvent commit_event{};
     commit_event.commit = "\u4f60";
     auto commit_changed = edit.apply_text_input(commit_event);

@@ -49,6 +49,14 @@ libliui_ui_text_edit_get_preedit(const libliui_ui_text_edit *edit,
                                  uint32_t *out_length,
                                  int32_t *out_cursor);
 LIBLIUI_UI_API libliui_result
+libliui_ui_text_edit_get_preedit_range(const libliui_ui_text_edit *edit,
+                                       int32_t *out_cursor_end);
+LIBLIUI_UI_API libliui_result
+libliui_ui_text_edit_get_preedit_hints(
+    const libliui_ui_text_edit *edit,
+    const libliui_core_text_input_preedit_hint **out_hints,
+    uint32_t *out_count);
+LIBLIUI_UI_API libliui_result
 libliui_ui_text_edit_get_selection(const libliui_ui_text_edit *edit,
                                    uint32_t *out_anchor,
                                    uint32_t *out_cursor);
