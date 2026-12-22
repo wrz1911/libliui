@@ -6565,6 +6565,10 @@ python3 scripts/check_docs_links.py
 - 全量：`ctest --preset jing-release --output-on-failure` 161 项测试、
   52 项 Skipped、`100% tests passed out of 161`，退出码 0；P2 与实验性项
   未做，原因见 `history/IME-RESEARCH.md` §9。
-- 待用户手测：按 `history/IME-RESEARCH.md` §9 的清单复测 Notepad/景的
-  content hint、字段切换、preedit 范围、change cause、language/action 与
-  输入面板；当前桌面 Fcitx5 v1 未转发的项记录为未验证即可。
+- 用户手测结果（2026-12-22，按上一轮回复的清单编号）：
+  - 1 基础回归：通过，全部正常；
+  - 2 字段切换：通过；
+  - 4 preedit 范围/hint：通过；
+  - 3 content hint：本轮未单独报告，暂记为未确认；
+  - 5 change cause：只实现，KWin 环境下未测到实际效果，未验证；
+  - 6 language/action/输入面板：只实现，KWin 环境下未测到触发，未验证。

@@ -351,21 +351,30 @@ P2 是边界/长期项。B-756 已实施 P0/P1，P2 与实验性项的决定见 
 - 我们不实现 IME 侧 `input-method` 服务；本项目是应用侧 text-input
   客户端。
 
-### B-756 手测清单（用户复测）
+### B-756 手测清单与结果（用户复测，2026-12-22）
 
-1. **回归**：Notepad 与景的 preedit、候选窗跟随、提交、Esc、preedit 中
+1. **基础回归**：Notepad 与景的 preedit、候选窗跟随、提交、Esc、preedit 中
    Backspace/Delete、选中文本后输入、撤销/重做、焦点切换、多窗口。
-2. **content hint**：Notepad 单行路径框 vs 多行编辑区、景搜索/重命名/host
+   **结果：通过，用户确认全部正常。**
+2. **字段切换**：在一个字段组合中（例如景搜索框有 preedit）直接点击另一
+   字段；应结束旧合成、不残留 preedit。Notepad 内对话框/编辑区切换也试。
+   **结果：通过（用户确认）。**
+3. **content hint**：Notepad 单行路径框 vs 多行编辑区、景搜索/重命名/host
    vs 会话输入框；观察输入法行为（特别是多行/回车/密码类语义）是否更符合
    预期且无退化。
-3. **字段切换**：在一个字段组合中（例如景搜索框有 preedit）直接点击另一
-   字段；应结束旧合成、不残留 preedit。Notepad 内对话框/编辑区切换也试。
+   **结果：本轮用户未单独报告，暂记为未单独确认（代码已实现，不能算已验证）。**
 4. **preedit 范围/hint**：景的 Fcitx5 选中段应出现下划线（Fcitx5 不发送
    hint 时不会出现，属正常）；Notepad 仍为整段下划线；确认无 caret/
    折行回归。
+   **结果：通过（用户确认）。**
 5. **change cause**：组合中点击鼠标/移动 caret/按方向键/英文键入；观察
-   IME 是否取消或更新 preedit。KWin 6.8 的 Fcitx5 v1 路径目前未看到
-   cause 转发，若行为不变请记录，不算失败。
+   IME 是否取消或更新 preedit。
+   **结果：已实现，但我在 KWin 环境下没有测到实际效果，未实际测试/未验证。**
+   当前桌面 Fcitx5 v1 路径本来就没有观察到 cause 的转发；不要把它记为
+   “已验证”，只剩协议实现和 KWin 桥接推断。
 6. **language / action / 输入面板**：当前桌面 Fcitx5 v1 未必触发
    action/available actions；若使用 OSK 或其他 IME，观察输入面板/提交
-   动作。无法触发时记录为未验证，不阻塞。
+   动作。
+   **结果：已实现（public API/核心收发），但我在 KWin 环境下没有测到触发，
+   未实际测试/未验证。** 当前参考应用默认不宣告 available actions，也没有
+   主动调用 show/hide input panel，因此本轮没有实际手测路径。

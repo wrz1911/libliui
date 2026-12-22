@@ -83,7 +83,9 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
   B-756 已把 content purpose/hint、`text_change_cause` 与 v2 action/language/
   preedit_hint、available actions、输入面板请求和字段重新 enable 接入
   公共状态/事件；P2 边界与实验性 xx 协议主动不做，见
-  `history/IME-RESEARCH.md` §9；
+  `history/IME-RESEARCH.md` §9。用户手测只确认基础回归、字段切换和
+  preedit 范围；`text_change_cause`、action/language、available actions
+  与输入面板仅实现，KWin 环境下未测到/未实际测试，不能记为已验证；
 - `cursor-shape`：系统光标形状；
 - `wl_seat`、指针、键盘、触摸、`wl_output`；
 - `tablet-v2`：数位板工具事件、压力/距离/倾斜/旋转/slider/wheel/button；

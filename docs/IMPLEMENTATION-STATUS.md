@@ -1581,7 +1581,10 @@
   language 回调与输入面板显示 API；核心发送 content type/available
   actions/cause，并在字段 id 切换时 disable+enable；Notepad/景已映射
   单行/多行/隐藏字段与稳定字段 id；景按 preedit 范围画下划线。P2 与实验性
-  项未做，原因和手测清单见 `history/IME-RESEARCH.md` §9；
+  项未做，原因和手测清单见 `history/IME-RESEARCH.md` §9；用户手测（2026-12-22）
+  基础回归、字段切换和 preedit 范围通过；content hint 未单独确认；
+  change cause 与 language/action/输入面板只实现、KWin 环境下未测到，
+  均不能记为已验证；
 - 景的模型流式过程：Chat Completions SSE 增量累积 reasoning/content/tool_calls，
   Agent 发出 `model_started`/`reasoning_delta`/`assistant_delta`/`tool_call_delta`
   事件；聊天区把推理、工具步骤和正在生成的回答作为临时尾部条目直接流式

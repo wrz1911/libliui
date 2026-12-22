@@ -206,10 +206,10 @@ TouchPointer/TabletPointer 后仍能点击”的回归断言。
 | `enable` / `disable` | 已实现 | enabled 切换或 focus enter 时发送；`TextInputState.field_id` 变化时核心先 disable+commit 再 enable（清 pending），同一 surface 内切换字段也会让 IME reset；Notepad 内部 Ui 用控件 id、景四个输入字段用稳定 id |
 | `set_surrounding_text` | 已实现（有截断） | 3800 字节 UTF-8 窗口；超过窗口的选区会被裁到窗口边界；空字符串与“不支持 surrounding”的协议歧义未特别处理 |
 | `set_cursor_rectangle` | 已实现（内部直连路径有坐标缺口） | 公开 `window.set_text_input` 已把内容区坐标加 CSD margin 转成 surface-local；内部 Ui 直连 `wl::Input` 的 Notepad 调用没有加 margin（Notepad 当前 margin=0，暂未触发；其他内部调用者开 CSD shadow 时会偏移） |
-| `set_content_type` | 已实现（B-756） | `TextInputState` 追加 `content_hint`/`content_purpose`；每次 enabled commit 发送；version 1 会屏蔽 v2-only hint；Notepad 单行/多行/密码字段对应 hidden/sensitive/password/multiline，景会话输入框多行、搜索/重命名/host 单行，全部声明 `preedit_shown` |
-| `set_text_change_cause` | 已实现（B-756） | `TextInputState.change_cause` 由应用按本次更新语义设置；核心在值为 `OTHER` 时发送。Notepad 内部 Ui 与景的按键/指针/粘贴入口会标记外部变化；当前 KWin 6.8 的 input-method-v1 桥接未见转发，故主要是协议/未来兼容 |
-| `set_available_actions` | 已实现（B-756） | `TextInputState.available_actions` 的 submit bit 映射为协议 action 数组并随 commit 发送；当前参考应用默认 0。`action` 事件在公共/内部事件中已接通；当前 Fcitx5 v1 桥接的实际触发需手测/等上游 |
-| `show_input_panel` / `hide_input_panel` | 已实现（B-756） | 新增 `libliui_core_window_set_input_panel_visible(window, bool)` / C++ `Window::set_input_panel_visible`；要求 version>=2 且窗口是当前 text-input focus，否则 `UNSUPPORTED`/`INVALID_STATE` |
+| `set_content_type` | 已实现，未单独确认（B-756） | `TextInputState` 追加 `content_hint`/`content_purpose`；每次 enabled commit 发送；version 1 会屏蔽 v2-only hint；Notepad 单行/多行/密码字段对应 hidden/sensitive/password/multiline，景会话输入框多行、搜索/重命名/host 单行，全部声明 `preedit_shown`；本轮用户未单独报告该语义，不能算已验证 |
+| `set_text_change_cause` | 只实现，未实际测试/未验证（B-756） | `TextInputState.change_cause` 由应用按本次更新语义设置；核心在值为 `OTHER` 时发送。Notepad 内部 Ui 与景的按键/指针/粘贴入口会标记外部变化；当前 KWin 6.8 的 input-method-v1 桥接未见转发，**用户在 KWin 环境没有测到实际效果**，不能记为已验证 |
+| `set_available_actions` | 只实现，未实际测试/未验证（B-756） | `TextInputState.available_actions` 的 submit bit 映射为协议 action 数组并随 commit 发送；当前参考应用默认 0。`action` 事件在公共/内部事件中已接通；**用户在 KWin 环境没有测到触发**，实际转发需等上游实现 |
+| `show_input_panel` / `hide_input_panel` | 只实现，未实际测试/未验证（B-756） | 新增 `libliui_core_window_set_input_panel_visible(window, bool)` / C++ `Window::set_input_panel_visible`；要求 version>=2 且窗口是当前 text-input focus，否则 `UNSUPPORTED`/`INVALID_STATE`。当前参考应用不主动调用，**未实际手测输入面板** |
 | `commit` | 已实现 | 与状态变化一起提交；状态按需重发依赖 `ti_want_`/`ti_sent_` 比较 |
 
 事件（v3 version 2 共 9 项）：
@@ -217,11 +217,11 @@ TouchPointer/TabletPointer 后仍能点击”的回归断言。
 | 事件 | 状态 | 说明 |
 |---|---|---|
 | `enter` / `leave` | 已实现 | 按 surface 保存/恢复状态；leave 清 preedit/pending，并向旧焦点送空批次 |
-| `preedit_string` | 已实现（B-756，选区清理仍 P2） | 保存 `cursor_begin`/`cursor_end`；公共事件、`ui::TextEdit`（含 getter）和内部 Ui 均保留范围；preedit hints 与范围一起按 done 批次应用。preedit 首次出现时先删除既有选区仍未单独做（P2） |
+| `preedit_string` | 已实现，范围手测通过（B-756；选区清理仍 P2） | 保存 `cursor_begin`/`cursor_end`；公共事件、`ui::TextEdit`（含 getter）和内部 Ui 均保留范围；preedit hints 与范围一起按 done 批次应用，景范围下划线已由用户手测通过。preedit 首次出现时先删除既有选区仍未单独做（P2） |
 | `commit_string` | 已实现 | 经 `TextEdit::apply_text_input` 按批处理提交 |
 | `delete_surrounding_text` | 已实现 | 公开 TextEdit 按 UTF-8 字节删除并覆盖选区，一次批次一次撤销快照 |
 | `done` | 已实现（serial 简化） | 文本变更按 done 批次应用；serial 被忽略，未实现“serial 不匹配时不改当前状态并重发 pending”的完整同步策略 |
-| `action` / `language` / `preedit_hint` | 已实现（B-756） | `action`/serial 进 done 批次事件，内部单行框按 submit 触发提交；`language` 经新增公开回调 `text_input_language` 即时转发（另提供注入 hook）；`preedit_hint` 进事件/TextEdit，景按范围画下划线，内部 Ui 保留数据并维持整段 preedit 下划线 |
+| `action` / `language` / `preedit_hint` | 部分手测通过（B-756） | `preedit_hint` 范围已由用户手测通过（景按范围画下划线，内部 Ui 保留数据并维持整段下划线）；`action`/serial 进 done 批次事件、`language` 经新增公开回调 `text_input_language` 即时转发（另提供注入 hook），但这两项**只是实现，当前 KWin 环境没有实际测到触发，未验证** |
 
 状态与协议边界：
 

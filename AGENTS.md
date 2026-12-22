@@ -949,6 +949,9 @@
   TextEdit 增加 preedit range/hint getter。P2（preedit 选区内先行清理、
   超大选区、serial 完整状态机、多 seat、内部坐标、逐样式 hint 视觉）与
   实验性 xx 协议主动不做，原因和用户手测清单在 `IME-RESEARCH.md` §9。
+  用户手测（2026-12-22）：基础回归、字段切换、preedit 范围通过；content
+  hint 未单独确认；change cause 与 language/action/输入面板只实现，
+  KWin 环境下未测到/未实际测试，**均不能记为已验证**。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

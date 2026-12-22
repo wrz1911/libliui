@@ -31,7 +31,9 @@
   text-input-v3 的内容目的/提示、`text_change_cause`、v2 action/language/
   preedit_hint 已由 B-756 接入公共事件/状态；真实 IME 端到端（尤其
   action/cause 与 OSK）以及 P2 边界仍需验证，见
-  `history/IME-RESEARCH.md` §9；
+  `history/IME-RESEARCH.md` §9。当前已在 KWin 手测确认的只有基础回归、
+  字段切换、preedit 范围；cause、action/language、available actions 和
+  输入面板只是实现，KWin 环境下未实际测到，未验证；
 - 文件选择器已决定采用公共 UI 自绘方案（B-463），不接入 XDG portal；flatpak/Document portal 授权不在当前范围；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
 - B2 大项剩余：
