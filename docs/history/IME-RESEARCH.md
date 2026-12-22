@@ -168,8 +168,8 @@ wlroots issue #717 以及 KWayland Server 对 `zwp_text_input_v2` 的实现记�
   景输入框使用公共 `ui::TextLayout`；core 原逻辑对 UAX #14 无断点的超长词
   （长 URL、标识符、连续字符）直接放入超宽行，带空格的长段落则正常折行
   （4000 字节测试已验证）。B-755 已在 core 补按扩展字素边界回退折行，并
-  补 core/`ui::TextLayout` 的 4000 字节测试；待复测景输入框长文本及 IME
-  surrounding 截断路径。
+  补 core/`ui::TextLayout` 的 4000 字节测试；用户复测景输入框长文本换行
+  已解决（2026-12-22），IME surrounding 截断路径仍未单独验证。
 
 本次结果没有单独确认的项目：content hint/purpose（multiline/password/
 hidden/sensitive、preedit_shown）、`text_change_cause`、`action`/`language`/

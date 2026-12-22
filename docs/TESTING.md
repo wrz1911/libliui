@@ -6530,5 +6530,6 @@ cmake --workflow --preset verify-jing-release
 - 测试：`tests/core/test_text_layout.cpp` 增加 4000 字节带空格与无断点词
   用例（修复前无断点两项失败，修复后通过）；`tests/ui/test_text_edit.cpp`
   增加公开 `ui::TextLayout` 对 4000 连续 `a` 的折行断言。
+- 用户复测（2026-12-22）：景会话输入框长文本换行问题已解决。
 - 全量：`verify-jing-release` 161 项测试、52 项 Skipped、`100% tests passed
   out of 161`，退出码 0；公开 ABI 未变（仅文本布局行为修复）。

@@ -927,7 +927,8 @@
 - 景输入框长词折行（B-755）：core `wrap_paragraph` 在 UAX #14 无断点且最早
   候选已超宽时按扩展字素边界回退折行（仅单字素宽于 max_width 才允许溢出）；
   带空格长段落原本正常；补 core 与公开 `TextLayout` 4000 字节无断点测试；
-  撤销 B-754 的 Notepad `word_wrap=true`，恢复原默认 false。
+  撤销 B-754 的 Notepad `word_wrap=true`，恢复原默认 false；用户复测景
+  会话输入框长文本换行已解决。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。
