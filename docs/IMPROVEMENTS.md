@@ -24,7 +24,8 @@
 > 播放管线完成（B-772）；IMP-33 文件选择器后台扫描完成（B-773）；IMP-35
 > 无头 Wayland/软 Vulkan CI 子集完成（B-774）；IMP-36 的 CI 预设口径已
 > 核实并统一（B-775）；IMP-34 静态 target 补齐完成（B-777）；IMP-12 的
-> P1 扩展仍待做。
+> P1 扩展仍待做；IMP-37 巽为风未接入能力的文档口径与 limitations 已完成
+> （B-778）。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -539,7 +540,7 @@
     MAINTENANCE/STATUS/TESTING 的“全预设回归”措辞已改为“CI 默认预设矩阵”
     并注明 calendar 例外。
 
-- [ ] **IMP-37（P2）巽为风：排版属性、grid 跨格、限制清单同步**
+- [x] **IMP-37（P2）巽为风：排版属性、grid 跨格、限制清单同步**
   - 现状：catalog 只声明 2 条 limitation
     （`../include/libliui/xun.hpp#L1175-L1178`）；Style 没有
     line-height/letter-spacing/italic/weight，grid 无行列跨格，交互状态由
@@ -547,6 +548,11 @@
   - 验收：按 IMP-07..10 的公开文本能力接入 xun（或明确不接入）；实现
     grid column/row span（如决定需要）；把实际未覆盖能力同步进 catalog
     limitations 与 XUN 文档，避免“只有 2 条限制”的误导。
+  - 已按“明确不接入并写清边界”完成（B-778，提交待补）：不扩展文本样式
+    覆盖、grid 跨格、flex wrap/min-max、RTL/绝对定位、复杂 paint、交互状态机
+    等；`catalog().limitations` 从 2 条扩为 10 条，XUN 文档逐项写明原因与
+    替代路径（`Kind::ui`/custom leaf/Canvas/宿主 state/World 投影）。
+    `core.xun` 与 `core.xun_json` 通过。
 
 ## G. 后置 / 待决策（P2）
 

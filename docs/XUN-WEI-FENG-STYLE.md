@@ -869,9 +869,25 @@ ctest --test-dir build -R \
   分发 catalog/solve/inspect/validate/patch/diff/measure/hit；
 - 真实 UI：draw_plan 与 custom leaf 回调，真实窗口示例通过。
 
-仍然明确的未覆盖面（catalog limitations）：`no_global_role_registry`、
-`no_grid_fill_height_when_height_hug`。这些不是当前 LLM 求解
-闭环的阻塞项，后续可在同一纯值边界上继续补。
+当前 `catalog().limitations` 已明确列出未接入项。这里的“limitation”是
+已决定的边界，不是待办承诺：
+
+| limitation | 不接入的原因与替代 |
+|---|---|
+| `no_global_role_registry` | role recipe 是 Scene 值，不做全局注册表；需要跨场景共享时由应用保存/传入 `roles`。 |
+| `no_grid_fill_height_when_height_hug` | 高度 Hug 时没有可分配的剩余高度，继续报告 `fill_not_supported`；给固定/有界高度或使用 row/column。 |
+| `no_text_style_overrides` | `core::TextStyle` 有 bold/italic/weight/line-height/letter-spacing/装饰线，但巽为风的作者层只接入 role、颜色、scale、shadow、对齐和字体族；这些属性会影响缓存键、JSON schema、diff 和跨后端排版，当前无真实消费者，特殊文本走 `Kind::ui`/custom leaf 或应用层文本。 |
+| `no_grid_spans` | 当前 grid 是行主序固定列简单模型；跨格需要占用矩阵、跨格尺寸分配和冲突诊断。没有真实合并单元格用例，优先用嵌套 row/column/grid 或 custom leaf。 |
+| `no_flex_wrap_or_min_max` | 不把巽为风做成 CSS/Flexbox 兼容层；需要换行或最小/最大约束时用 grid、嵌套容器、显式尺寸或自定义叶子，避免引入不可控的约束求解。 |
+| `no_rtl_or_absolute_positioning` | row/column 保持确定的 LTR 流；overlay 只提供共享原点与 start/center/end，不做任意 inset/z-index。RTL 和绝对定位由应用/UI 容器负责，或在有真实需求后新增明确协议。 |
+| `no_paint_extensions_in_xun` | 巽为风负责布局语义和样式解析，不复制 Canvas 绘制模型；渐变、滤镜、blend、box shadow、旋转/平移和图片 object-fit 由 Canvas、`Kind::ui` 或 custom leaf 负责；节点只支持统一 scale。 |
+| `no_interactive_state_machine` | state 是调用方显式输入；hover/pressed/focus/键盘、事件绑定和滚动惯性不属于纯值求解器。应用通过 `State`、`AnimatedValue` 和自有事件循环驱动。 |
+| `no_validate_why_where_tools` | 当前 `validate` 只聚合 Plan 布局诊断并追加对比度；设计稿中的 `xun.why`/`xun.where` 及裁剪/点击区/重叠等规则未实现，不对外承诺；目前用 `inspect`、diagnostics 和自定义检查。 |
+| `no_world_accessibility_projection` | 巽为风无 Window/World/AT-SPI 依赖，不持有焦点、选区或无障碍语义；需要时由应用把 Plan 投影到 World/AT-SPI。 |
+
+此外，图像节点的 object-fit/裁剪、任意非主题颜色、滚动条、表格/虚拟列表、
+响应式 breakpoint 等相邻能力也不在当前接入范围，原因同“绘制留在 Canvas、
+语义和交互留在宿主”的边界；不要把它们误当成已有功能。
 
 ## 15.3 收尾回归（B-681，2026-12-21）
 
@@ -879,12 +895,15 @@ ctest --test-dir build -R \
   `core.xun_json`、`core.cpp_application`、ABI 符号/头/清单、LLM API 索引；
 - `libliui_xun_card_demo` 在真实 Wayland 会话启动并截图确认可见；
 - 文档链接检查 123 个文件、822 个链接、0 缺失；
-- 当前 2 个 limitation 的处理决定：
+- 当前 limitations 的处理决定：
   - `no_global_role_registry`：保留；role recipe 是 Scene 值，不走全局注册；
   - image 资源：B-699 已补；节点只存资源名，纹理所有权仍归应用的
     `ImageRegistry`；
   - `no_grid_fill_height_when_height_hug`：保留；没有给定高度时不存在可分配
     的行剩余空间，继续报告 `fill_not_supported`。
+  - 文本样式覆盖、grid 跨格等未接入项已在 limitation 表和
+    `catalog().limitations` 中声明，理由与替代方式如上；不把“未实现”包装成
+    后续必做。
 
 ## 16. 来源
 

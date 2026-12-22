@@ -50,6 +50,12 @@ namespace libliui::xun {
 //     isolated and can be collected in a DrawReport;
 //   * still no global role registry; all state is caller-owned and the
 //     optional JSON projection lives in xun_json.hpp.
+//   * deliberately outside this value solver: text weight/italic/line-height/
+//     letter-spacing/decoration overrides, grid row/column spans, flex wrap and
+//     min/max constraints, RTL/absolute positioning, paints richer than theme
+//     tokens, built-in interaction state machines, extended validate/why/where
+//     tools, and World/AT-SPI projection. See the limitations returned by
+//     catalog() and docs/XUN-WEI-FENG-STYLE.md for the rationale.
 
 enum class SpaceToken : std::uint8_t {
     none,
@@ -1172,9 +1178,17 @@ inline constexpr std::array<std::string_view, 62> feature_infos{{
     "node_scale",
 }};
 
-inline constexpr std::array<std::string_view, 2> limitation_infos{{
+inline constexpr std::array<std::string_view, 10> limitation_infos{{
     "no_global_role_registry",
     "no_grid_fill_height_when_height_hug",
+    "no_text_style_overrides",
+    "no_grid_spans",
+    "no_flex_wrap_or_min_max",
+    "no_rtl_or_absolute_positioning",
+    "no_paint_extensions_in_xun",
+    "no_interactive_state_machine",
+    "no_validate_why_where_tools",
+    "no_world_accessibility_projection",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {

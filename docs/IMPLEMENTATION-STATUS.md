@@ -1036,6 +1036,10 @@
   consumer。`jing-static` 全量构建及安装 smoke 10/10 通过；`static` 安装
   smoke 6/6 通过。静态 UI 的 `Theme` 内部/公开同名 ODR 冲突用内部
   `abi_tag` 隔离修复。
+- 巽为风边界口径（B-778/IMP-37）：决定不接入文本样式覆盖、grid 跨格、
+  flex wrap/min-max、RTL/绝对定位、复杂 paint、交互状态机、扩展
+  validate/why/where、World/AT-SPI 投影；`catalog().limitations` 扩为
+  10 条，XUN 文档逐项写明原因与替代路径；`core.xun`/`core.xun_json` 通过。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、
