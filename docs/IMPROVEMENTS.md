@@ -263,7 +263,7 @@
   - 验收：GUI（命令/按钮）与 RPC（消息类型）提供手动压缩；空闲可执行；
     回合进行中返回 busy 或排队（二选一并文档化）；成功/失败产生可见事件；
     测试。
-  - 已完成（B-760）：输入框 `/compact`（清空输入并提示，回合中拒绝且不排队）；
+  - 已完成（B-760，提交 `d78fe9e`）：输入框 `/compact`（清空输入并提示，回合中拒绝且不排队）；
     新增 RPC `{"type":"compact"}` 返回 `compacted:true` 或 busy/失败错误；
     远端窗口走异步 `compact` 并在响应/状态栏显示结果；本地 GUI 用专属
     worker 压缩、事件/失败可见并持久化历史。`Agent::compact_now()` 支持
@@ -276,7 +276,7 @@
   - 验收：无界面 RPC/服务端在配置远程主机时与 GUI 一致地走 unixd
     （至少 shell/fs）；或明确声明不支持并提供替代方案（写入 JING）；
     测试 `jing.rpc` / `jing.remote_session`。
-  - 已完成（B-763）：核对主程序启动路径确认 RPC 模式已读取
+  - 已完成（B-763，提交 `0f6bb7d`）：核对主程序启动路径确认 RPC 模式已读取
     `remote_host_default`/`--unix-host`/`--unix-socket` 并建立
     unixd `environment`、`RemoteFileProvider` 与远端 shell runner；本次补
     `jing.remote_hosts` 的默认主机 `fs_edit` 断言，并修正 JING 中“RPC
@@ -294,7 +294,7 @@
   - 现状：`schedule_timer` 只存内存（项目记忆与工具实现），重启丢失。
   - 验收：定时器写入 `SessionStore`（含会话、prompt、due_unix_ms、状态），
     启动时恢复并处理已过期项；GUI 与 RPC 行为一致；测试覆盖重启恢复与取消。
-  - 已完成（B-761）：Agent 定时器支持 `timer_load`/`timer_save` 钩子，
+  - 已完成（B-761，提交 `e529cdb`）：Agent 定时器支持 `timer_load`/`timer_save` 钩子，
     JSON 记录 next_id、timer_id、prompt、due_unix_ms、status=pending；GUI
     按 `SessionTag`、RPC 按当前会话接入 SessionStore 的
     `session_timers:<session_id>`，创建/切换会话恢复，调度/取消/取走时写回；
@@ -307,7 +307,7 @@
     （`JING.md#L1114-L1118`）。
   - 验收：增加可选自由文本/单项“其他”输入（GUI 模态、RPC、远程会话一致）；
     保持旧答案形状兼容；工具 schema、文档与测试。
-  - 已完成（B-762）：工具 schema 增加可选 `allow_free_text`；GUI 模态增加
+  - 已完成（B-762，提交 `e1491ca`）：工具 schema 增加可选 `allow_free_text`；GUI 模态增加
     “其他回答”输入框/提交按钮（输入后 Enter 提交，Esc 跳过），仍可点选项；
     RPC 询问请求带 `allow_free_text`、回答可带 `text`；远程会话沿用同一
     模态与消息字段。工具结果保持 `selected`/`skipped`，自由文本非空时追加
