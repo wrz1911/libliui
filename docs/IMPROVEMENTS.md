@@ -138,7 +138,7 @@
     UI document 与控件可传 italic；Markdown 支持 `*`/`_` 斜体；不破坏旧
     `struct_size` 与既有文本测量；补布局/像素测试；xun 若暴露对应样式则
     同步。字体无斜体字形时采用合成倾斜需写明策略并测试。
-  - 已完成（B-757）：`LIBLIUI_TEXT_STYLE_ITALIC`、Fontconfig 斜体面选择
+  - 已完成（B-757，提交 `8747f25`）：`LIBLIUI_TEXT_STYLE_ITALIC`、Fontconfig 斜体面选择
     （无合成倾斜，缺失时按 Fontconfig 回退并在文档写明）、公开 UI
     document italic 与 Markdown `*em*`/`_em_`；核心布局测试与
     `jing.markdown` 通过。
@@ -150,7 +150,7 @@
   - 验收：文本样式/布局提供行高设置（倍数或像素，二选一并写清语义）；
     measure、行盒基线、hit/position/caret/selection、ellipsis/shrink 与 UI
     控件一致；默认值保持现有行为；测试与 ABI/索引/文档同步。
-  - 已完成（B-757）：`libliui_text_style.line_height` 为逻辑像素、0=字体
+  - 已完成（B-757，提交 `8747f25`）：`libliui_text_style.line_height` 为逻辑像素、0=字体
     度量、正值是最小行盒高度（不压过字体升降部）；核心布局/基线/caret/
     选中/hit/度量与 Painter text_in 一致；默认 0 行为不变。
 
@@ -158,7 +158,7 @@
   - 现状：无 letter-spacing。
   - 验收：公开文本样式可设置字距；测量/绘制/hit/选区/caret 使用同一度量；
     0 值保持现有行为；测试、ABI/索引/文档同步。
-  - 已完成（B-757）：`letter_spacing` 为字素簇之间的额外逻辑像素，进入
+  - 已完成（B-757，提交 `8747f25`）：`letter_spacing` 为字素簇之间的额外逻辑像素，进入
     Shaper 缓存键（含 em 量化位），布局/绘制/hit/选区/caret/换行/省略号
     共用；0 保持原行为。
 
@@ -170,7 +170,7 @@
     与 Atlas 缓存键如何包含新字段）；实现并测试；
     `libliui_core_list_system_fonts` 枚举的 family 至少可用于设置面板与
     一个真实文本样例；ABI/索引/文档同步。
-  - 已完成（B-757）：`libliui_text_style` 追加 run 级 `family` 与 `weight`
+  - 已完成（B-757，提交 `8747f25`）：`libliui_text_style` 追加 run 级 `family` 与 `weight`
     （0 沿用 BOLD；100..900 映射到现有 regular/medium/semibold 最近档）；
     family 经 Fontconfig 懒解析，缺失字形回退全局配置链；解析后的 face 进入
     Shaper/Atlas/布局缓存键。`family_face` 与真实文本布局测试通过，UI
@@ -181,7 +181,7 @@
     （`CANVAS-ROADMAP.md#L129-L135`）。
   - 验收：公开样式增加装饰颜色/厚度字段（可选，默认沿用当前字体度量）；
     draw 与测量保持解耦；测试；ABI/索引/文档同步。
-  - 已完成（B-757）：`decoration_color`（alpha 0 用文字色）与
+  - 已完成（B-757，提交 `8747f25`）：`decoration_color`（alpha 0 用文字色）与
     `decoration_thickness`（0 用字体度量，逻辑像素）；Painter 装饰线、
     布局 run 分组/哈希已包含字段，测量不受装饰影响。
 
