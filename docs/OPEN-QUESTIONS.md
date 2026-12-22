@@ -15,8 +15,9 @@
   Agency `observe.desktop`/`input.desktop`；见 [`DESKTOP.md`](DESKTOP.md)。
   其他 source 选择形状与更细粒度的运行期授权仍待定；
 - 托盘模式：`libliui_tray` 与景关闭到托盘已落地（B-488），首版用
-  xdg-shell 最小化 + 激活恢复，不保证从任务栏彻底移除；若要彻底移除，
-  需要后续评估窗口重建或合成器特定路径，见 [`TRAY.md`](TRAY.md)；
+  xdg-shell 最小化 + 激活恢复。当前**只声明 KWin（KDE Plasma 6）为支持
+  路径**，其他合成器尚未评估；KWin 上也不保证从任务栏彻底移除。IMP-39
+  已接受这一现状，不实现合成器私有路径或窗口重建，见 [`TRAY.md`](TRAY.md)；
 - 桌面免干扰：已确定不采用 root/uinput（B-489）；window source、
   `source_type`/`mapping_id` 与 EIS ready 校验已落地（B-767）；portal
   不暴露被选窗口 UUID，因此不做 KWin active-window 身份比对；

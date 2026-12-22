@@ -59,6 +59,8 @@ struct AccessibleNode {
     std::size_t text_anchor = 0;
     // One window-coordinate box per Unicode code point of the node text.
     std::vector<Rect> text_rects;
+    // Explicit action names; empty keeps the legacy role-derived action.
+    std::vector<std::string> actions;
     // Window nodes only: the top-level window currently claims active focus.
     bool active = false;
     // Host-only UI is projected to AT-SPI but not to external Agent Sessions.

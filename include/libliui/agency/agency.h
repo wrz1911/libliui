@@ -88,6 +88,14 @@ typedef struct libliui_agency_node_desc {
     double numeric_min;
     double numeric_max;
     double numeric_increment;
+    /*
+     * Optional per-character text geometry, four doubles per rectangle in
+     * x/y/width/height order. Coordinates are in the same window coordinate
+     * space as bounds; the count must match text code points for AT-SPI
+     * character extents. Older descriptors may end before these fields.
+     */
+    const double *text_rects;
+    uint32_t text_rect_count;
 } libliui_agency_node_desc;
 
 typedef struct libliui_agency_command_desc {

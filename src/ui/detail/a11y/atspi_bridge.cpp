@@ -725,7 +725,7 @@ std::uint32_t component_layer(AccessibleRole role) {
     }
 }
 
-const char *action_name(const AccessibleNode &node) {
+const char *fallback_action_name(const AccessibleNode &node) {
     if (node.id == 0) {
         return nullptr;
     }
@@ -745,8 +745,8 @@ const char *action_name(const AccessibleNode &node) {
     }
 }
 
-const char *action_label(const AccessibleNode &node) {
-    if (action_name(node) == nullptr) {
+const char *fallback_action_label(const AccessibleNode &node) {
+    if (fallback_action_name(node) == nullptr) {
         return "";
     }
     return node.role == AccessibleRole::toggle_button ||
@@ -757,7 +757,29 @@ const char *action_label(const AccessibleNode &node) {
 }
 
 std::uint32_t action_count(const AccessibleNode &node) {
-    return action_name(node) == nullptr ? 0u : 1u;
+    if (!node.actions.empty()) {
+        return static_cast<std::uint32_t>(std::min<std::size_t>(
+            node.actions.size(), std::numeric_limits<std::uint32_t>::max()));
+    }
+    return fallback_action_name(node) == nullptr ? 0u : 1u;
+}
+
+std::string_view action_name_at(const AccessibleNode &node,
+                                std::size_t index) {
+    if (!node.actions.empty()) {
+        return index < node.actions.size() ? node.actions[index]
+                                           : std::string_view{};
+    }
+    const char *name = fallback_action_name(node);
+    return index == 0 && name != nullptr ? name : "";
+}
+
+std::string_view action_label_at(const AccessibleNode &node,
+                                 std::size_t index) {
+    if (!node.actions.empty()) {
+        return action_name_at(node, index);
+    }
+    return index == 0 ? fallback_action_label(node) : "";
 }
 
 int append_node_interfaces(sd_bus_message *message,
@@ -1711,13 +1733,18 @@ struct AtspiBridgeOps {
         }
         std::shared_ptr<const BridgeSnapshot> snapshot;
         const auto node = call_node(bridge, call, snapshot);
-        if (!node || index != 0) {
+        if (!node || index < 0 ||
+            static_cast<std::size_t>(index) >=
+                action_count(snapshot->nodes[*node])) {
             return {};
         }
         const AccessibleNode &accessible = snapshot->nodes[*node];
-        const char *name = localized ? action_label(accessible)
-                                     : action_name(accessible);
-        return name != nullptr ? std::string(name) : std::string{};
+        const std::string_view name =
+            localized ? action_label_at(accessible,
+                                        static_cast<std::size_t>(index))
+                      : action_name_at(accessible,
+                                       static_cast<std::size_t>(index));
+        return std::string(name);
     }
 
     static int action_get_name(sd_bus_message *call, void *userdata, sd_bus_error *) {
@@ -1745,14 +1772,19 @@ struct AtspiBridgeOps {
         if (!node) {
             return -ENOENT;
         }
-        const char *name = action_label(snapshot->nodes[*node]);
+        const AccessibleNode &accessible = snapshot->nodes[*node];
+        const std::uint32_t count = action_count(accessible);
         return send_reply(call, [&](sd_bus_message *reply) {
             int r = sd_bus_message_open_container(reply, 'a', "(sss)");
             if (r < 0) {
                 return r;
             }
-            if (name != nullptr) {
-                r = sd_bus_message_append(reply, "(sss)", name, "", "");
+            for (std::uint32_t index = 0; index < count; ++index) {
+                const std::string_view name =
+                    action_label_at(accessible, index);
+                const std::string label(name);
+                r = sd_bus_message_append(reply, "(sss)", label.c_str(), "",
+                                          "");
                 if (r < 0) {
                     return r;
                 }
@@ -1775,16 +1807,29 @@ struct AtspiBridgeOps {
             return -ENOENT;
         }
         const AccessibleNode &accessible = snapshot->nodes[*node];
-        if (index != 0 || action_count(accessible) == 0 || accessible.disabled) {
+        if (index < 0 ||
+            static_cast<std::size_t>(index) >= action_count(accessible) ||
+            accessible.disabled) {
             return reply_bool(call, false);
         }
-        {
+        const std::string_view name =
+            action_name_at(accessible, static_cast<std::size_t>(index));
+        if (name.empty()) {
+            return reply_bool(call, false);
+        }
+        if (!accessible.actions.empty()) {
+            std::lock_guard lock(bridge->action_mutex_);
+            bridge->pending_actions_.push_back(
+                ActionRequest{accessible.id,
+                              static_cast<std::size_t>(index),
+                              std::string(name)});
+        } else {
             std::lock_guard lock(bridge->activation_mutex_);
             bridge->pending_activations_.push_back(accessible.id);
-            if (bridge->activation_fd_ >= 0) {
-                const std::uint64_t one = 1;
-                (void)::write(bridge->activation_fd_, &one, sizeof(one));
-            }
+        }
+        if (bridge->activation_fd_ >= 0) {
+            const std::uint64_t one = 1;
+            (void)::write(bridge->activation_fd_, &one, sizeof(one));
         }
         return reply_bool(call, true);
     }
@@ -3232,6 +3277,10 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
         pending_activations_.clear();
     }
     {
+        std::lock_guard lock(action_mutex_);
+        pending_actions_.clear();
+    }
+    {
         std::lock_guard lock(value_mutex_);
         pending_values_.clear();
     }
@@ -3450,6 +3499,10 @@ void AtspiBridge::stop() {
         pending_activations_.clear();
     }
     {
+        std::lock_guard lock(action_mutex_);
+        pending_actions_.clear();
+    }
+    {
         std::lock_guard lock(value_mutex_);
         pending_values_.clear();
     }
@@ -3497,6 +3550,17 @@ std::vector<std::uint64_t> AtspiBridge::take_activation_requests() {
     std::lock_guard lock(activation_mutex_);
     std::vector<std::uint64_t> result;
     result.swap(pending_activations_);
+    if (activation_fd_ >= 0) {
+        std::uint64_t value = 0;
+        (void)::read(activation_fd_, &value, sizeof(value));
+    }
+    return result;
+}
+
+std::vector<ActionRequest> AtspiBridge::take_action_requests() {
+    std::lock_guard lock(action_mutex_);
+    std::vector<ActionRequest> result;
+    result.swap(pending_actions_);
     if (activation_fd_ >= 0) {
         std::uint64_t value = 0;
         (void)::read(activation_fd_, &value, sizeof(value));

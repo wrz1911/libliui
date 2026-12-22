@@ -65,6 +65,12 @@ struct TextScrollRequest {
     std::int32_t y = 0;
 };
 
+struct ActionRequest {
+    std::uint64_t id = 0;
+    std::size_t index = 0;
+    std::string name;
+};
+
 // Publishes an accessibility snapshot on the AT-SPI accessibility bus.
 // The D-Bus event loop runs on a private thread; update() may be called from
 // the UI thread with the latest flat node snapshot. The bridge exposes the
@@ -90,6 +96,8 @@ public:
     // Returns and drains ids queued by AT-SPI DoAction. The returned ids are
     // Ui control ids and should be applied on the UI thread.
     std::vector<std::uint64_t> take_activation_requests();
+    // Returns and drains explicit named action requests.
+    std::vector<ActionRequest> take_action_requests();
     // Returns and drains normalized values queued by AT-SPI Value.CurrentValue.
     std::vector<ValueRequest> take_value_requests();
     // Returns and drains text caret/selection requests queued by AT-SPI Text.
@@ -152,6 +160,8 @@ private:
     std::vector<BridgeEvent> pending_events_;
     std::mutex activation_mutex_;
     std::vector<std::uint64_t> pending_activations_;
+    std::mutex action_mutex_;
+    std::vector<ActionRequest> pending_actions_;
     std::mutex value_mutex_;
     std::vector<ValueRequest> pending_values_;
     std::mutex text_selection_mutex_;

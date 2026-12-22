@@ -28,7 +28,8 @@ Windows UI Automation 与 macOS AX 不在当前平台范围内，尚未立项。
 | `text.editable` | `HAS_TEXT` + `TEXT_EDITABLE` | 文本可编辑状态 |
 | `text.caret`/`text.anchor` | `text_caret`/`text_anchor` | Text 接口选区 |
 | `help_text` | `help_text`/`help_text_length` | `HelpText` 属性 |
-| `actions` | 选择单一首选动作并路由回 World | AT-SPI Action 接口 |
+| `actions` | 显式动作名按顺序映射到 AT-SPI Action；每个动作路由回 World | AT-SPI Action 接口（可多动作） |
+| `text.rects` | 每字符矩形传到 `text_rects`（x/y/w/h，窗口坐标） | Text 字符几何（`GetCharacterExtents`/`GetRangeExtents`） |
 | `extensions` | 忽略 | 不投影 |
 
 旧描述符缺少 `help_text` 等追加字段时按缺省处理；`generic` 角色保留为
@@ -61,20 +62,26 @@ AT-SPI 的 `unknown`，不会误作 `grouping`。
 
 ## 3. 动作与文本桥
 
-- AT-SPI Action 接口每节点只暴露一个动作；适配器按
-  `click`/`invoke`/`activate`/`toggle` 优先、否则取首个 World action 的规则
-  选择。其余 World action 仍通过 Agency `act` 调用；这是当前
-  `libliui_ui_a11y` 单动作桥的边界，不表示 World 缺少动作。
+- World 节点有显式 `actions` 时，适配器把全部动作按顺序交给
+  `libliui_ui_a11y_node.actions`，AT-SPI Action 的 `NActions`/`GetName`/
+  `GetActions`/`DoAction` 使用同一索引并路由回对应 World action；回调携带
+  动作名后再经 `libliui_agency_world_invoke_action` 执行。
+- UI 无障碍桥对没有显式动作的旧节点仍保留按角色推导的单动作路径
+  （`click`/`invoke`/`activate`/`toggle` 的旧规则），用于兼容既有 UI 控件；
+  这不是 World 动作数量的限制。
 - AT-SPI Value 写入会把归一化值映射回节点 `numeric.min..max`，调用 World
   `set_value`。
-- 文本选区调用 `set_text_selection`；滚动调用 `scroll`；World 节点没有
-  `text_rects` 时 Text 接口不提供字符矩形。
+- 文本选区调用 `set_text_selection`；滚动调用 `scroll`。World 节点提供
+  `text.rects`（每个字符一个 x/y/width/height 矩形，窗口坐标）时，桥用它们
+  返回字符/范围矩形；缺少时仍回退到按文本长度均分的近似矩形，不能用于精确
+  的逐字符命中或选区。
 - AT-SPI DoAction/Value/Text 请求只改变 World，不建立第二棵 UI 树。
 
 ## 4. 验证
 
 - `agency.atspi_api`：适配器 API、同步、无总线时 start 失败路径；
 - `agency.atspi`：真实 AT-SPI 客户端验证角色（含 `generic`）、Description、
-  HelpText、Value 读写、文本选区/滚动、DoAction 与 World 同步；
+  HelpText、Value 读写、文本选区/滚动、多动作 Action 索引与 World 同步、
+  `text.rects` 的字符矩形；
 - 应用侧另由 `jing.atspi`、`qimen.atspi`、Notepad/UI preview 的真实 AT-SPI
   测试覆盖同一 World 投影。

@@ -64,7 +64,7 @@ header libliui/agency/agency.h
     field profiles : uint32_t @byte=4
     field capabilities : uint32_t @byte=8
     field flags : uint32_t @byte=12
-  struct libliui_agency_node_desc size=168 align=8
+  struct libliui_agency_node_desc size=184 align=8
     field struct_size : uint32_t @byte=0
     field id : const char * @byte=8
     field parent : const char * @byte=16
@@ -83,6 +83,8 @@ header libliui/agency/agency.h
     field numeric_min : double @byte=144
     field numeric_max : double @byte=152
     field numeric_increment : double @byte=160
+    field text_rects : const double * @byte=168
+    field text_rect_count : uint32_t @byte=176
   struct libliui_agency_peer size=12 align=4
     field struct_size : uint32_t @byte=0
     field uid : uint32_t @byte=4

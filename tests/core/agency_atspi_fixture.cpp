@@ -14,6 +14,7 @@ namespace {
     std::atomic<int> value_count{0};
     std::atomic<int> selection_count{0};
     std::atomic<int> scroll_count{0};
+    std::atomic<int> focus_count{0};
     std::atomic<double> pending_value{25.0};
     std::atomic<std::uint32_t> pending_caret{0};
     std::atomic<std::uint32_t> pending_anchor{0};
@@ -42,6 +43,9 @@ namespace {
         } else if (std::strcmp(node, "editor") == 0 &&
                    std::strcmp(action, "scroll") == 0) {
             scroll_count.fetch_add(1);
+        } else if (std::strcmp(node, "editor") == 0 &&
+                   std::strcmp(action, "focus") == 0) {
+            focus_count.fetch_add(1);
         } else if (std::strcmp(node, "editor") == 0 &&
                    std::strcmp(action, "set_text_selection") == 0) {
             try {
@@ -93,7 +97,7 @@ namespace {
 
     void set_editor(libliui_agency_world *world, std::uint32_t caret,
                     std::uint32_t anchor, const char *description) {
-        const char *actions[] = {"set_text_selection", "scroll"};
+        const char *actions[] = {"set_text_selection", "scroll", "focus"};
         libliui_agency_node_desc editor{};
         editor.struct_size = sizeof(editor);
         editor.id = "editor";
@@ -103,7 +107,7 @@ namespace {
         editor.description = description;
         editor.value = "hello world";
         editor.actions = actions;
-        editor.action_count = 2;
+        editor.action_count = 3;
         editor.bounds[0] = 10.0;
         editor.bounds[1] = 110.0;
         editor.bounds[2] = 240.0;
@@ -113,6 +117,15 @@ namespace {
                        LIBLIUI_AGENCY_NODE_EDITABLE;
         editor.caret = caret;
         editor.anchor = anchor;
+        double text_rects[11][4]{};
+        for (int i = 0; i < 11; ++i) {
+            text_rects[i][0] = 20.0 + static_cast<double>(i) * 10.0;
+            text_rects[i][1] = 115.0;
+            text_rects[i][2] = 8.0;
+            text_rects[i][3] = 14.0;
+        }
+        editor.text_rects = &text_rects[0][0];
+        editor.text_rect_count = 11;
         libliui_agency_world_set_node(world, &editor);
     }
 
@@ -224,6 +237,13 @@ int main(int argc, char **argv) {
                        "scrolled");
             libliui_agency_atspi_sync(adapter);
             std::printf("SCROLL\n");
+            std::fflush(stdout);
+        }
+        if (focus_count.exchange(0) > 0) {
+            set_editor(world, pending_caret.load(), pending_anchor.load(),
+                       "focused");
+            libliui_agency_atspi_sync(adapter);
+            std::printf("FOCUS\n");
             std::fflush(stdout);
         }
         usleep(50000);

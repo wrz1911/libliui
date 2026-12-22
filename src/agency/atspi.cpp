@@ -147,6 +147,7 @@ struct NodeData {
     double numeric_increment = 0.01;
     std::string help_text;
     std::vector<std::string> actions;
+    std::vector<libliui_rect> text_rects;
 };
 
 std::vector<std::string> actions_field(const Json &object) {
@@ -322,6 +323,29 @@ void LIBLIUI_CALL activate_node(void *userdata, std::uint64_t id) {
                                               action.c_str(), "{}", nullptr);
 }
 
+void LIBLIUI_CALL action_node(void *userdata, std::uint64_t id,
+                              std::uint32_t index, const char *name) {
+    auto *adapter = static_cast<libliui_agency_atspi *>(userdata);
+    if (adapter == nullptr || adapter->world == nullptr || name == nullptr ||
+        name[0] == '\0') {
+        return;
+    }
+    const auto node = adapter->reverse_ids.find(id);
+    const auto actions = adapter->actions.find(id);
+    if (node == adapter->reverse_ids.end() ||
+        actions == adapter->actions.end() ||
+        index >= actions->second.size()) {
+        return;
+    }
+    // The bridge reports the explicit action selected by the AT-SPI client;
+    // verify it against the snapshot that supplied the action list.
+    if (actions->second[index] != name) {
+        return;
+    }
+    (void)libliui_agency_world_invoke_action(
+        adapter->world, node->second.c_str(), name, "{}", nullptr);
+}
+
 libliui_result sync_impl(libliui_agency_atspi *adapter) {
     char *snapshot_text = nullptr;
     const libliui_result snapshot_result =
@@ -491,6 +515,30 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
             out.anchor = static_cast<std::uint32_t>(
                 clamp_u32(static_cast<std::uint64_t>(
                     number_field(caret_json, "anchor", 0.0))));
+            const auto rects = text->find("rects");
+            if (rects != text->end() && rects->is_array()) {
+                out.text_rects.reserve(rects->size());
+                for (const Json &rect : *rects) {
+                    if (!rect.is_array() || rect.size() != 4 ||
+                        !rect[0].is_number() || !rect[1].is_number() ||
+                        !rect[2].is_number() || !rect[3].is_number()) {
+                        continue;
+                    }
+                    const double x = rect[0].get<double>();
+                    const double y = rect[1].get<double>();
+                    const double width = rect[2].get<double>();
+                    const double height = rect[3].get<double>();
+                    if (!std::isfinite(x) || !std::isfinite(y) ||
+                        !std::isfinite(width) || !std::isfinite(height) ||
+                        width < 0.0 || height < 0.0) {
+                        continue;
+                    }
+                    out.text_rects.push_back(libliui_rect{
+                        static_cast<float>(x), static_cast<float>(y),
+                        static_cast<float>(width),
+                        static_cast<float>(height)});
+                }
+            }
         }
         out.flags &= known_flags;
         out.actions = actions_field(node);
@@ -500,6 +548,8 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
 
     std::vector<libliui_ui_a11y_node> public_nodes;
     public_nodes.reserve(data.size());
+    std::vector<std::vector<const char *>> action_pointers;
+    action_pointers.reserve(data.size());
     for (const NodeData &node : data) {
         libliui_ui_a11y_node out{};
         out.struct_size = sizeof(out);
@@ -524,6 +574,21 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
         out.help_text_length = clamp_length(node.help_text.size());
         out.text_caret = node.caret;
         out.text_anchor = node.anchor;
+        out.text_rect_count =
+            clamp_length(node.text_rects.size());
+        out.text_rects = node.text_rects.empty()
+                             ? nullptr
+                             : node.text_rects.data();
+        std::vector<const char *> pointers;
+        pointers.reserve(node.actions.size());
+        for (const std::string &action : node.actions) {
+            pointers.push_back(action.c_str());
+        }
+        out.action_count = clamp_length(pointers.size());
+        action_pointers.push_back(std::move(pointers));
+        out.actions = action_pointers.back().empty()
+                          ? nullptr
+                          : action_pointers.back().data();
         public_nodes.push_back(out);
     }
     const libliui_result update = libliui_ui_a11y_update(
@@ -648,6 +713,8 @@ libliui_agency_atspi_process(libliui_agency_atspi *adapter) {
         adapter->bridge, text_selection_node, adapter);
     libliui_ui_a11y_take_text_scroll_requests(
         adapter->bridge, text_scroll_node, adapter);
+    libliui_ui_a11y_take_action_requests(adapter->bridge, action_node,
+                                         adapter);
     libliui_ui_a11y_take_activation_requests(adapter->bridge, activate_node,
                                              adapter);
 }

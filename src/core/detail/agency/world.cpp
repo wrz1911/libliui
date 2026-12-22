@@ -246,6 +246,19 @@ namespace {
                 node.caret = json_u64(text, "caret");
                 node.anchor = json_u64(text, "anchor");
                 node.editable = text.value("editable", false);
+                if (text.contains("rects") && text["rects"].is_array()) {
+                    node.text_rects.reserve(text["rects"].size());
+                    for (const Json &rect : text["rects"]) {
+                        if (!rect.is_array() || rect.size() != 4 ||
+                            !rect[0].is_number() || !rect[1].is_number() ||
+                            !rect[2].is_number() || !rect[3].is_number()) {
+                            continue;
+                        }
+                        node.text_rects.push_back(
+                            {rect[0].get<double>(), rect[1].get<double>(),
+                             rect[2].get<double>(), rect[3].get<double>()});
+                    }
+                }
             }
             if (source.contains("extensions") &&
                 source["extensions"].is_object()) {
@@ -313,6 +326,13 @@ namespace {
             out["text"] = Json{{"caret", node.caret},
                                {"anchor", node.anchor},
                                {"editable", node.editable}};
+            if (!node.text_rects.empty()) {
+                out["text"]["rects"] = Json::array();
+                for (const auto &rect : node.text_rects) {
+                    out["text"]["rects"].push_back(
+                        Json{rect[0], rect[1], rect[2], rect[3]});
+                }
+            }
         }
         out["extensions"] = node.extensions;
         return out;

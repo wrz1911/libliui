@@ -110,7 +110,7 @@ header libliui/ui/accessibility.h
     field struct_size : uint32_t @byte=0
     field application_name : const char * @byte=8
     field application_name_length : uint32_t @byte=16
-  struct libliui_ui_a11y_node size=160 align=8
+  struct libliui_ui_a11y_node size=176 align=8
     field struct_size : uint32_t @byte=0
     field id : uint64_t @byte=8
     field parent : uint64_t @byte=16
@@ -133,7 +133,10 @@ header libliui/ui/accessibility.h
     field text_anchor : uint32_t @byte=144
     field text_rect_count : uint32_t @byte=148
     field text_rects : const libliui_rect * @byte=152
+    field action_count : uint32_t @byte=160
+    field actions : const char *const * @byte=168
   typedef libliui_ui_a11y = struct libliui_ui_a11y
+  typedef libliui_ui_a11y_action_fn = void (*)(void *, uint64_t, uint32_t, const char *)
   typedef libliui_ui_a11y_activation_fn = void (*)(void *, uint64_t)
   typedef libliui_ui_a11y_desc = struct libliui_ui_a11y_desc
   typedef libliui_ui_a11y_node = struct libliui_ui_a11y_node
@@ -146,6 +149,7 @@ header libliui/ui/accessibility.h
   function libliui_ui_a11y_destroy : void (libliui_ui_a11y *)
   function libliui_ui_a11y_start : libliui_result (libliui_ui_a11y *)
   function libliui_ui_a11y_stop : void (libliui_ui_a11y *)
+  function libliui_ui_a11y_take_action_requests : void (libliui_ui_a11y *, libliui_ui_a11y_action_fn, void *)
   function libliui_ui_a11y_take_activation_requests : void (libliui_ui_a11y *, libliui_ui_a11y_activation_fn, void *)
   function libliui_ui_a11y_take_text_scroll_requests : void (libliui_ui_a11y *, libliui_ui_a11y_text_scroll_fn, void *)
   function libliui_ui_a11y_take_text_selection_requests : void (libliui_ui_a11y *, libliui_ui_a11y_text_selection_fn, void *)

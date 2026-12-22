@@ -78,6 +78,13 @@ typedef struct libliui_ui_a11y_node {
     uint32_t text_anchor;
     uint32_t text_rect_count;
     const libliui_rect *text_rects;
+    /*
+     * Optional explicit action names. When action_count is zero the bridge
+     * keeps the legacy role-derived single action. Names are borrowed only
+     * for the duration of libliui_ui_a11y_update().
+     */
+    uint32_t action_count;
+    const char *const *actions;
 } libliui_ui_a11y_node;
 
 typedef struct libliui_ui_a11y_desc {
@@ -115,6 +122,21 @@ LIBLIUI_UI_API void
 libliui_ui_a11y_take_activation_requests(libliui_ui_a11y *bridge,
                                          libliui_ui_a11y_activation_fn callback,
                                          void *userdata);
+
+typedef void (LIBLIUI_CALL *libliui_ui_a11y_action_fn)(
+    void *userdata, uint64_t node_id, uint32_t action_index,
+    const char *action_name);
+
+/*
+ * Drains queued explicit AT-SPI Action requests (nodes that supplied
+ * action_count/actions above). action_name is borrowed for the callback and
+ * names the requested World/UI action; action_index is the zero-based AT-SPI
+ * action index. Do not call back into the bridge from the callback.
+ */
+LIBLIUI_UI_API void
+libliui_ui_a11y_take_action_requests(libliui_ui_a11y *bridge,
+                                     libliui_ui_a11y_action_fn callback,
+                                     void *userdata);
 
 typedef void (LIBLIUI_CALL *libliui_ui_a11y_value_fn)(
     void *userdata, uint64_t node_id, double normalized_value);

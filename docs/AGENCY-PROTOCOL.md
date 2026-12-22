@@ -357,7 +357,8 @@ Agent 身上的脚镣。这里只保留权利与义务的说明；至于某种�
   "help_text":"Ctrl K 打开命令面板",
   "numeric":{"value":25.0,"min":0.0,"max":100.0,"increment":5.0},
   "actions":["focus","set_text","set_text_selection","scroll"],
-  "text":{"caret":3,"anchor":0,"editable":true},
+  "text":{"caret":3,"anchor":0,"editable":true,
+          "rects":[[12,34,8,16],[20,34,8,16],[28,34,8,16]]},
   "children":[],
   "extensions":{}
 }
@@ -370,8 +371,11 @@ Agent 身上的脚镣。这里只保留权利与义务的说明；至于某种�
 - host-only 节点（`LIBLIUI_AGENCY_NODE_HOST_ONLY`）存放在同一 World 中，只供
   宿主/AT-SPI 使用；Agent Session 的 snapshot、describe、act 与事件投影会
   把它们过滤掉。当前 Notepad 用它隔离设置里的审批开关（B-561）；
-- 文本节点支持 `caret`、`anchor`、`editable`；文本内容与视觉样式来自同一份
-  状态。
+- 文本节点支持 `caret`、`anchor`、`editable`；可选 `rects` 是每字符一个
+  x/y/width/height 矩形（窗口坐标），供 AT-SPI Text 字符几何使用，开启精确
+  逐字符命中/选区时由应用提供；缺省时桥退回均分近似。文本内容与视觉样式
+  来自同一份状态。C 结构对应 `libliui_agency_node_desc.text_rects`
+  （连续 4 个 double/矩形）与 `text_rect_count`。
 - `state.focus_visible` 与 `state.active` 是独立语义；`numeric` 仅在节点声明
   `HAS_NUMERIC` 时出现，包含 value/min/max/increment；`help_text` 是操作提示，
   不等同于 description。

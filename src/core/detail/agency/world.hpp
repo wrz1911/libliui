@@ -49,6 +49,7 @@ namespace libliui::agency {
         bool editable = false;
         std::uint64_t caret = 0;
         std::uint64_t anchor = 0;
+        std::vector<std::array<double, 4>> text_rects;
         std::string help_text;
         std::vector<std::string> actions;
         Json extensions = Json::object();

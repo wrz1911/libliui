@@ -120,6 +120,13 @@ def main() -> int:
                 generic.get_role_name() != "unknown"):
             print("unexpected AT-SPI tree", file=sys.stderr)
             return 1
+        if (editor.get_n_actions() != 3 or
+                editor.get_action_name(0) != "set_text_selection" or
+                editor.get_action_name(1) != "scroll" or
+                editor.get_action_name(2) != "focus"):
+            print("AT-SPI did not expose all World actions",
+                  file=sys.stderr)
+            return 1
         if (slider.get_description() != "Adjust the amount" or
                 slider.get_help_text() != "Use arrow keys" or
                 not slider.is_value() or
@@ -153,6 +160,15 @@ def main() -> int:
             return 1
 
         text_iface = editor.get_text_iface()
+        char_rect = text_iface.get_character_extents(
+            1, Atspi.CoordType.WINDOW)
+        if (char_rect is None or abs(char_rect.x - 30.0) > 1.0 or
+                abs(char_rect.y - 115.0) > 1.0 or
+                abs(char_rect.width - 8.0) > 1.0 or
+                abs(char_rect.height - 14.0) > 1.0):
+            print("AT-SPI Text did not use supplied character rects",
+                  file=sys.stderr)
+            return 1
         if not text_iface.add_selection(0, 3):
             print("AT-SPI text selection was rejected", file=sys.stderr)
             return 1
@@ -186,6 +202,24 @@ def main() -> int:
             time.sleep(0.05)
         if not scrolled:
             print("AT-SPI text scroll did not update the World", file=sys.stderr)
+            return 1
+
+        if not editor.do_action(2):
+            print("AT-SPI secondary action was rejected", file=sys.stderr)
+            return 1
+        deadline = time.monotonic() + 5.0
+        focused = False
+        while time.monotonic() < deadline:
+            try:
+                if (editor.get_description() or "") == "focused":
+                    focused = True
+                    break
+            except Exception:
+                break
+            time.sleep(0.05)
+        if not focused:
+            print("AT-SPI secondary action did not update the World",
+                  file=sys.stderr)
             return 1
 
         deadline = time.monotonic() + 5.0

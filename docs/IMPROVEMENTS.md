@@ -25,7 +25,8 @@
 > 无头 Wayland/软 Vulkan CI 子集完成（B-774）；IMP-36 的 CI 预设口径已
 > 核实并统一（B-775）；IMP-34 静态 target 补齐完成（B-777）；IMP-12 的
 > P1 扩展仍待做；IMP-37 巽为风未接入能力的文档口径与 limitations 已完成
-> （B-778）。
+> （B-778）；IMP-39 托盘隐藏只声明 KWin（B-779）；IMP-40 AT-SPI 多动作与
+> Text 字符几何完成（B-780）。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -556,10 +557,19 @@
 
 ## G. 后置 / 待决策（P2）
 
-- [ ] **IMP-39（P2）托盘彻底隐藏** — 当前 xdg-shell 最小化可能仍在任务栏
+- [x] **IMP-39（P2）托盘彻底隐藏** — 当前 xdg-shell 最小化可能仍在任务栏
   （`OPEN-QUESTIONS.md#L17-L19`）；评估合成器特定路径或接受现状。
-- [ ] **IMP-40（P2）AT-SPI 能力增强** — 单节点单动作、无 `text_rects` 时无
+  - 结论（B-779，提交待补）：接受现状；当前只声明/验证 **KWin（KDE
+    Plasma 6）**，其他 Wayland 合成器尚未评估；继续使用 xdg-shell
+    minimize + activation，不实现 KWin 私有脚本、窗口重建或其他合成器
+    路径，任务栏条目是否移除由 KWin/桌面设置决定。
+- [x] **IMP-40（P2）AT-SPI 能力增强** — 单节点单动作、无 `text_rects` 时无
   字符矩形（`AGENCY-AT-MAPPING.md#L64-L67`）；评估多动作映射与 Text 几何。
+  - 已完成（B-780，提交待补）：World 显式 `actions` 按顺序投影为 AT-SPI
+    Action 多动作并由 `DoAction` 索引路由回 World；`libliui_ui_a11y` 增加
+    显式 action 请求回调（旧角色推导单动作路径保留）。World 节点可携带
+    `text.rects`/C descriptor `text_rects`，适配器传给 Text 字符几何；
+    `agency.atspi` 端到端测试覆盖多动作和第 1 字符矩形。
 - [ ] **IMP-41（P2）Path 布尔运算/变形** — 当前未提供
   （`CANVAS-ROADMAP.md#L30`）；按真实需求决定优先级。
 - [ ] **IMP-42（P2）World 多 Session 写事务/乐观并发** — 多 Session 共享

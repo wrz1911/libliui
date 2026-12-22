@@ -6939,3 +6939,25 @@ bash scripts/ci_headless_wayland.sh
 - 在项目 CI 容器实测：3/3 Passed，GPU 报告
   `llvmpipe (LLVM 23.1.7, 256 bits)`，不需要 `/dev/dri`；
 - 真实 KWin/Portal、颜色、AT-SPI、触控、拖放仍不进入该无头子集。
+
+## 353. AT-SPI 多动作与文本字符矩形（B-780，2026-12-22）
+
+```sh
+cmake --build --preset dev --target \
+  libliui_agency_atspi_fixture libliui_agency_atspi_test
+ctest --test-dir build -R '^agency\.atspi' --output-on-failure
+```
+
+- `libliui_agency_atspi` 把 World 显式 `actions` 按顺序写入
+  `libliui_ui_a11y_node.actions`；AT-SPI Action 的 `NActions`、`GetName`、
+  `GetActions` 与 `DoAction` 使用同一索引，`DoAction` 的函数名随
+  `libliui_ui_a11y_take_action_requests` 回调后路由回 World；
+- 没有显式 actions 的旧 UI 节点仍走角色推导的单动作路径；这是兼容边界，
+  不是 World 动作限制；
+- World 节点 `text.rects` 和 C descriptor
+  `libliui_agency_node_desc.text_rects` 提供每字符 x/y/w/h，AT-SPI Text
+  的字符/范围几何优先使用它；缺省时桥仍按文本长度均分近似；
+- `agency.atspi` 真实客户端覆盖多动作索引、`text.rects` 的第 1 个字符矩形、
+  Value 写入、文本选区/滚动与 DoAction 后的 World 同步；
+- `libliui_agency_atspi_test` 覆盖 API/同步/无总线 start 路径；
+  `ui.accessibility` 与 ABI 符号/头/LLM API 索引回归通过。

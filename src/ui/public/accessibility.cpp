@@ -98,12 +98,20 @@ bool valid_node(const libliui_ui_a11y_node &node) noexcept {
         !std::isfinite(node.numeric_min) ||
         !std::isfinite(node.numeric_max) ||
         !std::isfinite(node.numeric_increment) ||
-        (node.text_rect_count != 0 && node.text_rects == nullptr)) {
+        (node.text_rect_count != 0 && node.text_rects == nullptr) ||
+        (node.action_count != 0 && node.actions == nullptr)) {
         return false;
     }
     if (node.text_rects != nullptr) {
         for (std::uint32_t i = 0; i < node.text_rect_count; ++i) {
             if (!valid_rect(node.text_rects[i])) {
+                return false;
+            }
+        }
+    }
+    if (node.actions != nullptr) {
+        for (std::uint32_t i = 0; i < node.action_count; ++i) {
+            if (node.actions[i] == nullptr || node.actions[i][0] == '\0') {
                 return false;
             }
         }
@@ -227,6 +235,10 @@ libliui_ui_a11y_update(libliui_ui_a11y *bridge,
                 node.text_rects.push_back(libliui::ui::Rect{
                     rect.x, rect.y, rect.width, rect.height});
             }
+            node.actions.reserve(source.action_count);
+            for (std::uint32_t a = 0; a < source.action_count; ++a) {
+                node.actions.emplace_back(source.actions[a]);
+            }
             node.active =
                 (source.flags & LIBLIUI_UI_A11Y_FLAG_ACTIVE) != 0;
             node.host_only =
@@ -253,6 +265,22 @@ libliui_ui_a11y_take_activation_requests(
         bridge->bridge.take_activation_requests();
     for (const std::uint64_t id : ids) {
         callback(userdata, id);
+    }
+}
+
+extern "C" void
+libliui_ui_a11y_take_action_requests(
+    libliui_ui_a11y *bridge, libliui_ui_a11y_action_fn callback,
+    void *userdata) {
+    if (bridge == nullptr || callback == nullptr) {
+        return;
+    }
+    const std::vector<libliui::ui::a11y::ActionRequest> requests =
+        bridge->bridge.take_action_requests();
+    for (const auto &request : requests) {
+        callback(userdata, request.id,
+                 static_cast<std::uint32_t>(request.index),
+                 request.name.c_str());
     }
 }
 

@@ -1061,6 +1061,14 @@
   跨格、flex wrap/min-max、RTL/绝对定位、复杂 paint、交互状态机、扩展
   validate/why/where、World/AT-SPI；`catalog().limitations` 10 条，XUN
   文档写明每项原因和替代路径。纯值 headless 定位不变。
+- 托盘隐藏口径（B-779，2026-12-22，IMP-39）：当前只声明/验证 KWin（KDE
+  Plasma 6）；其他 Wayland 合成器未评估。接受 xdg-shell 最小化 + 激活
+  恢复现状，不实现 KWin 私有脚本/窗口重建，任务栏条目可能保留。
+- AT-SPI 能力（B-780，2026-12-22，IMP-40）：World 显式 actions 按顺序
+  投影为 AT-SPI 多动作并由索引路由；`libliui_ui_a11y_node` 追加
+  action_count/actions，新增 `libliui_ui_a11y_take_action_requests`，旧
+  角色推导单动作保留；World 节点新增 `text.rects`/C descriptor
+  `text_rects`，供 Text 字符几何使用。C 符号 755。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的

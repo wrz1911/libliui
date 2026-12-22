@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、754 个 C 符号、238 个头文件），
+  文件自动生成（32 个共享库、755 个 C 符号、238 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
@@ -532,7 +532,8 @@
   恢复；Agent 在桌面控制授权后可用 `desktop_hide_window`/
   `desktop_restore_window` 自行隐藏/恢复，回合结束自动兜底恢复；World
   `jing.window` 暴露 `hide_to_tray`/`restore_from_tray`（B-488）。首版窗口
-  隐藏是 xdg-shell 最小化 + 激活恢复，任务栏条目可能仍存在；
+  隐藏是 xdg-shell 最小化 + 激活恢复；当前只声明 **KWin** 为支持路径，
+  其他 Wayland 合成器尚未评估，任务栏条目可能仍存在（B-779 接受现状）；
 - 桌面免干扰/root 结论：不增加 root/uinput 后端；portal 授予权限而非独占
   桌面，root 不解决焦点/叠放且绕过用户同意；以后续自隐藏、window source、
   mapping/focus 校验和用户主动的独立会话作为替代（B-489）；
@@ -1040,6 +1041,14 @@
   flex wrap/min-max、RTL/绝对定位、复杂 paint、交互状态机、扩展
   validate/why/where、World/AT-SPI 投影；`catalog().limitations` 扩为
   10 条，XUN 文档逐项写明原因与替代路径；`core.xun`/`core.xun_json` 通过。
+- 托盘隐藏口径（B-779/IMP-39）：接受当前 xdg-shell 最小化 + 激活恢复；
+  当前只声明/验证 KWin，其他 Wayland 合成器尚未评估；不实现合成器私有
+  路径或窗口重建，任务栏条目是否移除由 KWin/桌面设置决定。
+- AT-SPI 能力（B-780/IMP-40）：World 显式 actions 按顺序投影为 AT-SPI
+  多动作并路由回 World；`libliui_ui_a11y` 新增显式 action 请求回调，
+  保留旧角色推导单动作路径；World 节点新增 `text.rects` 与 C descriptor
+  `text_rects`，AT-SPI Text 字符几何使用该矩形。`agency.atspi` 覆盖
+  多动作和字符矩形，`ui.accessibility` 等回归通过；C 符号 754→755。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、

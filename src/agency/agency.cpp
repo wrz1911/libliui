@@ -1448,6 +1448,28 @@ libliui_result libliui_agency_world_set_node(
             }
             node.actions.emplace_back(desc->actions[i]);
         }
+        if (desc->struct_size >=
+            offsetof(libliui_agency_node_desc, text_rect_count) +
+                sizeof(desc->text_rect_count)) {
+            if (desc->text_rect_count > 0 && desc->text_rects == nullptr) {
+                world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                            "text rects must not be null when count is non-zero");
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            node.text_rects.reserve(desc->text_rect_count);
+            for (std::uint32_t i = 0; i < desc->text_rect_count; ++i) {
+                const double *rect = desc->text_rects + (i * 4u);
+                if (!std::isfinite(rect[0]) || !std::isfinite(rect[1]) ||
+                    !std::isfinite(rect[2]) || !std::isfinite(rect[3]) ||
+                    rect[2] < 0.0 || rect[3] < 0.0) {
+                    world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                                "invalid text rect geometry");
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                node.text_rects.push_back(
+                    {rect[0], rect[1], rect[2], rect[3]});
+            }
+        }
         world->model.set_node(std::move(node));
         return LIBLIUI_RESULT_OK;
     } catch (const std::exception &exception) {

@@ -87,6 +87,28 @@ public:
             &context);
     }
 
+    void take_action_requests(
+        const std::function<void(std::uint64_t, std::uint32_t,
+                                 std::string_view)> &callback) const {
+        struct Context {
+            const std::function<void(std::uint64_t, std::uint32_t,
+                                     std::string_view)> *callback;
+        };
+        Context context{&callback};
+        libliui_ui_a11y_take_action_requests(
+            handle_,
+            [](void *userdata, std::uint64_t id, std::uint32_t index,
+               const char *name) {
+                const auto *context = static_cast<Context *>(userdata);
+                if (context != nullptr && context->callback != nullptr &&
+                    *context->callback) {
+                    (*context->callback)(id, index,
+                                         name == nullptr ? "" : name);
+                }
+            },
+            &context);
+    }
+
     void take_value_requests(
         const std::function<void(std::uint64_t, double)> &callback) const {
         struct Context {
