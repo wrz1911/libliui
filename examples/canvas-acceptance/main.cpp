@@ -71,6 +71,15 @@ using libliui::ui::ThemeKind;
 alignas(4) static const unsigned char acceptance_swap_spv[] = {
 #embed "acceptance_swap.frag.spv"
 };
+alignas(4) static const unsigned char acceptance_material_paint_spv[] = {
+#embed "acceptance_material_paint.frag.spv"
+};
+alignas(4) static const unsigned char acceptance_material_sample_spv[] = {
+#embed "acceptance_material_sample.frag.spv"
+};
+alignas(4) static const unsigned char acceptance_material_mirror_spv[] = {
+#embed "acceptance_material_mirror.vert.spv"
+};
 
 struct Capture {
     bool requested = false;
@@ -344,9 +353,13 @@ int run_acceptance(bool require_wayland, const std::string &output,
     float blur_radius = 6.0f;
     libliui_canvas_agency *frame_canvas_bridge = nullptr;
     std::optional<Image> image;
+    std::optional<Image> material_tint;
     std::optional<Material> material;
+    std::optional<Material> paint_material;
+    std::optional<Material> mirror_material;
     std::optional<Layer> layer;
     std::optional<Layer> blend_layer;
+    std::optional<Layer> mirror_layer;
     const std::array<std::uint8_t, 64> image_pixels{
         255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
         255, 255, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0, 255,
@@ -510,6 +523,102 @@ int run_acceptance(bool require_wayland, const std::string &output,
                     "material panel fill failed");
             require(libliui::core::end_layer(canvas).has_value(),
                     "layer end failed");
+        }
+
+        const std::array<std::uint8_t, 16> material_tint_pixels{
+            0, 255, 0, 255, 0, 255, 0, 255,
+            0, 255, 0, 255, 0, 255, 0, 255};
+        if (!material_tint) {
+            auto created = Image::create(canvas, 2, 2,
+                                         material_tint_pixels, 0,
+                                         ImageFilter::nearest);
+            require(created.has_value(),
+                    "material tint image creation failed");
+            if (created) {
+                material_tint.emplace(std::move(*created));
+            }
+        }
+        if (!paint_material) {
+            auto created = Material::create(
+                canvas,
+                std::span<const std::uint8_t>(
+                    acceptance_material_paint_spv,
+                    sizeof acceptance_material_paint_spv));
+            require(created.has_value(),
+                    "material paint shader creation failed");
+            if (created) {
+                paint_material.emplace(std::move(*created));
+            }
+        }
+        if (paint_material && material_tint) {
+            require(paint_material->set_texture(0, *material_tint).has_value(),
+                    "material paint tint binding failed");
+            Path material_paint_path;
+            require(make_path(material_paint_path, 720.0f, 260.0f, 140.0f,
+                              50.0f),
+                    "material paint path failed");
+            const Paint material_paint =
+                libliui::core::paint_from_material(*paint_material);
+            require(libliui::core::fill_path_paint(
+                        canvas, material_paint_path, material_paint)
+                        .has_value(),
+                    "material paint fill failed");
+        }
+
+        if (!mirror_material) {
+            auto created = Material::create_with_vertex(
+                canvas,
+                std::span<const std::uint8_t>(
+                    acceptance_material_mirror_spv,
+                    sizeof acceptance_material_mirror_spv),
+                std::span<const std::uint8_t>(
+                    acceptance_material_sample_spv,
+                    sizeof acceptance_material_sample_spv));
+            require(created.has_value(),
+                    "custom vertex material creation failed");
+            if (created) {
+                mirror_material.emplace(std::move(*created));
+            }
+        }
+        if (!mirror_layer) {
+            auto created = Layer::create(canvas);
+            require(created.has_value(),
+                    "custom vertex material layer creation failed");
+            if (created) {
+                mirror_layer.emplace(std::move(*created));
+            }
+        }
+        if (mirror_material && mirror_layer) {
+            const std::array<float, 4> mirror_uniform{1.0f, 0.0f, 0.0f, 0.0f};
+            require(mirror_material
+                        ->set_uniform_buffer(
+                            std::span<const float>(mirror_uniform))
+                        .has_value(),
+                    "custom vertex material UBO update failed");
+            require(libliui::core::set_layer_material(
+                        *mirror_layer, *mirror_material)
+                        .has_value(),
+                    "custom vertex material binding failed");
+            require(libliui::core::begin_layer(
+                        canvas, *mirror_layer,
+                        Rect{720.0f, 330.0f, 140.0f, 70.0f})
+                        .has_value(),
+                    "custom vertex material layer begin failed");
+            Path mirror_left;
+            Path mirror_right;
+            require(make_path(mirror_left, 720.0f, 330.0f, 70.0f, 70.0f) &&
+                        make_path(mirror_right, 790.0f, 330.0f, 70.0f, 70.0f),
+                    "custom vertex material source paths failed");
+            require(libliui::core::fill_path(
+                        canvas, mirror_left, Color{1.0f, 0.0f, 0.0f, 1.0f})
+                        .has_value(),
+                    "custom vertex material left source failed");
+            require(libliui::core::fill_path(
+                        canvas, mirror_right, Color{0.0f, 0.0f, 1.0f, 1.0f})
+                        .has_value(),
+                    "custom vertex material right source failed");
+            require(libliui::core::end_layer(canvas).has_value(),
+                    "custom vertex material layer end failed");
         }
 
         if (!canvas.save().has_value()) {
@@ -870,6 +979,20 @@ int run_acceptance(bool require_wayland, const std::string &output,
     if (!near(clip_inside[1], 255) || near(clip_inside[2], 255) ||
         !near(clip_outside[2], 255) || near(clip_outside[1], 255)) {
         fail("Path clip region did not clip the green fill");
+        return 1;
+    }
+    const auto material_paint_pixel = pixel_at(790, 285);
+    if (!near(material_paint_pixel[1], 255) ||
+        near(material_paint_pixel[0], 255) ||
+        near(material_paint_pixel[2], 255)) {
+        fail("Material Paint region did not sample its tint texture");
+        return 1;
+    }
+    const auto mirror_left = pixel_at(750, 365);
+    const auto mirror_right = pixel_at(830, 365);
+    if (!near(mirror_left[0], 255) || near(mirror_left[2], 255) ||
+        !near(mirror_right[2], 255) || near(mirror_right[0], 255)) {
+        fail("custom vertex material did not mirror through its UBO");
         return 1;
     }
     if (!output.empty() && !write_ppm(output, capture)) {

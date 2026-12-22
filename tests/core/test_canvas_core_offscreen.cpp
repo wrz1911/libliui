@@ -270,6 +270,13 @@ int main() {
                       LIBLIUI_RESULT_OK &&
                   recovery_layer != nullptr,
               "recovery fixture layer can be created");
+        libliui_core_material *recovery_material = nullptr;
+        check(libliui_core_material_create(
+                  &helper, material_swap_spv,
+                  sizeof(material_swap_spv),
+                  &recovery_material) == LIBLIUI_RESULT_OK &&
+                  recovery_material != nullptr,
+              "recovery fixture material can be created");
         wl_surface *probe_surface =
             wl_compositor_create_surface(display.compositor);
         libliui::gfx::Target *probe_target =
@@ -301,8 +308,16 @@ int main() {
                       LIBLIUI_RESULT_INVALID_STATE,
                   "pre-recovery layer is rejected after device recovery");
         }
+        if (recovery_material != nullptr) {
+            const float stale_params[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            check(libliui_core_material_set_params(
+                      recovery_material, stale_params) ==
+                      LIBLIUI_RESULT_INVALID_STATE,
+                  "pre-recovery material setter is rejected");
+        }
         libliui_core_texture_destroy(recovery_texture);
         libliui_core_layer_destroy(recovery_layer);
+        libliui_core_material_destroy(recovery_material);
         if (probe_target != nullptr) {
             renderer.destroy_target(probe_target);
         }
@@ -2310,6 +2325,22 @@ int main() {
                       LIBLIUI_RESULT_OK &&
                   swap_material != nullptr,
               "custom material can be created from SPIR-V");
+        {
+            libliui_core_material *invalid_material = nullptr;
+            const std::uint8_t invalid_spirv[4] = {0xef, 0xbe, 0xad, 0xde};
+            check(libliui_core_material_create(
+                      &helper, invalid_spirv, sizeof(invalid_spirv),
+                      &invalid_material) ==
+                          LIBLIUI_RESULT_INVALID_ARGUMENT &&
+                      invalid_material == nullptr,
+                  "invalid SPIR-V material is rejected");
+            check(libliui_core_material_create_with_vertex(
+                      &helper, nullptr, 0, material_swap_spv,
+                      sizeof(material_swap_spv), &invalid_material) ==
+                          LIBLIUI_RESULT_INVALID_ARGUMENT &&
+                      invalid_material == nullptr,
+                  "null custom vertex SPIR-V is rejected");
+        }
         const std::size_t material_pipelines_before_duplicate =
             renderer.material_pipeline_count();
         libliui_core_material *swap_material_duplicate = nullptr;
@@ -2482,6 +2513,36 @@ int main() {
         }
         if (nested_material_outer != nullptr) {
             libliui_core_layer_destroy(nested_material_outer);
+        }
+        {
+            libliui_core_layer *srgb_layer = nullptr;
+            check(libliui_core_layer_create(&helper, &srgb_layer) ==
+                          LIBLIUI_RESULT_OK &&
+                      srgb_layer != nullptr,
+                  "non-linear material rejection layer can be created");
+            if (srgb_layer != nullptr && swap_material != nullptr) {
+                check(libliui_core_layer_set_color_space(
+                          srgb_layer, LIBLIUI_CORE_COLOR_SPACE_SRGB) ==
+                          LIBLIUI_RESULT_OK &&
+                      libliui_core_layer_set_material(srgb_layer,
+                                                      swap_material) ==
+                          LIBLIUI_RESULT_UNSUPPORTED,
+                      "Material rejects non-linear layer color spaces");
+                check(libliui_core_layer_set_color_space(
+                          srgb_layer,
+                          LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020) ==
+                              LIBLIUI_RESULT_OK &&
+                      libliui_core_layer_set_material(srgb_layer,
+                                                      swap_material) ==
+                          LIBLIUI_RESULT_OK &&
+                      libliui_core_layer_set_color_space(
+                          srgb_layer, LIBLIUI_CORE_COLOR_SPACE_SRGB) ==
+                          LIBLIUI_RESULT_UNSUPPORTED,
+                      "linear Material layer still rejects later non-linear color space");
+            }
+            if (srgb_layer != nullptr) {
+                libliui_core_layer_destroy(srgb_layer);
+            }
         }
         if (swap_material != nullptr) {
             libliui_core_material_destroy(swap_material);

@@ -64,7 +64,7 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 | 旧 draw* 投影到 World | `libliui_canvas_agency_begin_legacy_draw` / `end_legacy_draw` + `sync` | 所有者声明的范围；发布 `<object>:draw` 计数子节点，不推断私有状态 |
 | 阴影/发光 | `Shadow` + `Paint::set_shadow` / `set_glow` | 视觉派生效果，不改变布局 |
 | 裁剪 | `Canvas::push_clip` / `pop_clip`；自由函数 `push_clip_path(canvas, path)` / `pop_clip_path(canvas)` | 矩形裁剪 vs 路径裁剪；路径裁剪入口在 `path.hpp` |
-| 自定义着色 | `Material::create(canvas, fragment_spirv)` / `create_with_vertex`，`Paint` material | 需要 SPIR-V；最后一次绘制后可销毁句柄，复用中的 Layer 要先清除/替换材质 |
+| 自定义着色 | `Material::create(canvas, fragment_spirv)` / `create_with_vertex`，`Paint` material | 需要 SPIR-V；公开验收已覆盖 filter/Paint/custom vertex/UBO/额外纹理；v0 限制见 `MATERIAL.md`；最后一次绘制后可销毁句柄，复用中的 Layer 要先清除/替换材质 |
 | 旧式纹理句柄 | `Canvas::create_texture` / `draw_texture` | 现成像素句柄；新程序优先 `Image` + Paint |
 | 变换 | `save`/`restore`、`translate`/`scale`/`rotate` | 在 Canvas 状态栈上生效 |
 

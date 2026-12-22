@@ -459,6 +459,49 @@ void main() {
 - 这仍是当前实现约定；若要支持其他语言或更方便的材质入口，需要新的公开
   设计，不能从内部接口猜测。
 
+### 7.1 公开验收中的组合用法（2026-12-22）
+
+[`examples/canvas-acceptance/main.cpp`](../examples/canvas-acceptance/main.cpp)
+现在只使用公开头文件，并在真实窗口中同时覆盖：
+
+- Layer filter Material（fragment shader）；
+- `Material::create_with_vertex` + vertex/fragment 共享 UBO 镜像几何；
+- `paint_from_material` 的 Material Paint（fill，带额外 Image 纹理槽）；
+- 上述结果的真实捕获像素断言。
+
+最小组合方式如下（完整程序和 shader 在示例中）：
+
+```cpp
+auto filter = libliui::core::Material::create(canvas, fragment_spv);
+auto paint_material = libliui::core::Material::create(canvas, paint_frag_spv);
+auto vertex_material = libliui::core::Material::create_with_vertex(
+    canvas, mirror_vert_spv, sample_frag_spv);
+
+const std::array<float, 4> mirror_ubo{1.0f, 0.0f, 0.0f, 0.0f};
+if (vertex_material) {
+    (void)vertex_material->set_uniform_buffer(
+        std::span<const float>(mirror_ubo));
+}
+if (paint_material) {
+    (void)paint_material->set_texture(0, tint_image);
+}
+
+libliui::core::Layer layer;
+auto created = libliui::core::Layer::create(canvas);
+if (created && filter) {
+    layer = std::move(*created);
+    (void)libliui::core::set_layer_material(layer, *filter);
+}
+
+Paint paint = libliui::core::paint_from_material(*paint_material);
+(void)libliui::core::fill_path_paint(canvas, path, paint);
+```
+
+当前 v0 的硬限制（最多 4 个额外纹理槽、最多 256 个活跃 Material、112 字节
+push constant、256 字节 UBO、RGBA16F 单一输出、Material filter 只接受
+`LINEAR_BT2020` Layer）写在 `material.h` 的注释中；完整盘点与后续计划见
+[MATERIAL.md](MATERIAL.md)。
+
 ## 8. Fresh-Agent 验收记录
 
 2026-12-19 的一次受控验收中，一个全新的外部 Agent只拿到本文档写成的公开

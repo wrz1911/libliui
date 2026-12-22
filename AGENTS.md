@@ -999,6 +999,12 @@
   `begin/end_legacy_draw` 与 `:draw` 子节点；`window_capture_next_async`
   后续帧一次性 BGRA8；真实窗口路径/capture 复测见 PERFORMANCE。新增公开
   ABI 后需同步 core/canvas_agency 头/符号快照与 LLM-API-INDEX。
+- Material v0（B-765，2026-12-22，IMP-26）：盘点与 Batch A/B 落地。公开
+  `examples/canvas-acceptance` 增加 Material Paint + 额外纹理、自定义 4 顶点
+  Material + vertex/fragment UBO 镜像与真实像素断言；`material.h` 记录 v0
+  硬限制；离屏测试补非法 SPIR-V、null 顶点、非线性 Layer 与设备丢失后旧
+  Material setter。Batch C（backdrop/颜色空间/几何范围/参数粒度）仍待设计
+  决定；不要把它们提前写成公共承诺。详见 `docs/MATERIAL.md`。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的

@@ -1988,7 +1988,10 @@ target_compile_options(libliui_agent_canvas_acceptance PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers)
 add_shaders(libliui_agent_canvas_acceptance
-    examples/shaders/acceptance_swap.frag)
+    examples/shaders/acceptance_swap.frag
+    examples/shaders/acceptance_material_paint.frag
+    examples/shaders/acceptance_material_sample.frag
+    examples/shaders/acceptance_material_mirror.vert)
 if(TARGET libliui_image)
     target_link_libraries(libliui_agent_canvas_acceptance PRIVATE libliui_image)
     target_compile_definitions(libliui_agent_canvas_acceptance

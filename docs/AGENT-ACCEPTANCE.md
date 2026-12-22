@@ -23,6 +23,8 @@
   - 曲线 Path + 线性渐变 Paint + styled stroke；
   - 通过公开 Image 对象和 Image Paint 绘制纹理；
   - 自制 SPIR-V fragment shader 的自定义 Material，作为 Layer filter；
+  - Material Paint（带额外 Image 纹理槽）；
+  - 自定义 4 顶点 Material + vertex/fragment 共享 UBO 的水平镜像；
   - Canvas save/translate/rotate/restore 状态变换；
   - Text 对象布局与绘制；
   - Paint additive blend、Paint blur filter、Layer additive blend、Path clip；
@@ -246,8 +248,7 @@ JSON-RPC/socket 客户端，也不允许通过 `importlib` 复用 `scripts/lap`*
   `render.snapshot` 取回同一帧。参考应用现在也注册参数化 provider，
   大帧可经 `artifact`/`blob.read` 读取；可选 PNG 仅在启用 image 模块构建中
   可用，样例本身仍为 bgra8 base64。
-- 该验收场景尚未覆盖 Material Paint、自定义顶点/UBO 与
-  Canvas 固定函数状态变换；其中 Material Paint、自定义顶点/UBO 已有独立
-  实现与测试（见 IMPLEMENTATION-STATUS）；GPU stencil 已实现（B-580）；现在是
-  “公开契约固定场景 + 外部 Agent 控制参数并触发捕获”，
-  还不是任意新 Agent 自主生成完整程序。
+- 该验收场景现已覆盖 Material filter、Material Paint、自定义顶点/UBO、
+  额外纹理槽与 Canvas 固定函数状态变换（2026-12-22 的固定验收场景更新）；
+  GPU stencil 已实现（B-580）；现在仍是“公开契约固定场景 + 外部 Agent
+  控制参数并触发捕获”，还不是任意新 Agent 自主生成完整程序。

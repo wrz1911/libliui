@@ -6775,3 +6775,23 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
   `capture-sync`/`capture-async` 模式验证性能数字；数据见 PERFORMANCE。
 - 契约：IMP-21 预乘 stop 插值、IMP-22 无全局绘制状态为正式语义决定；
   CanvasAgency 关联由所有者显式声明，不推断私有状态。
+
+## 344. Material v0 公开验收与边界（B-765，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target \
+  libliui_agent_canvas_acceptance libliui_canvas_core_offscreen_test
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ./build-jing-release/libliui_agent_canvas_acceptance
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ./build-jing-release/tests/core/libliui_canvas_core_offscreen_test
+```
+
+- 公开验收 `examples/canvas-acceptance` 新增 Material Paint（带额外 Image
+  纹理槽）与自定义 4 顶点 Material + vertex/fragment UBO 水平镜像；真实
+  捕获按逻辑坐标断言绿色 Material Paint 区域和镜像后的红/蓝区域。
+- 边界测试覆盖：非法 SPIR-V 创建失败、null 自定义顶点 SPIR-V、Material
+  Layer 拒绝 `SRGB` 颜色空间、linear Material 层之后不能再切到非线性的
+  `SRGB`、设备丢失后旧 Material setter 被拒绝而 destroy 仍安全。
+- `material.h` 记录 v0 硬限制；Material 完整盘点与 Batch C/D 待决项见
+  [`MATERIAL.md`](MATERIAL.md)。

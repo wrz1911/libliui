@@ -15,8 +15,8 @@
 > 查询与回退已完成（B-759）；IMP-14 手动压缩完成（B-760）；IMP-17 定时器
 > 持久化完成（B-761）；IMP-18 自由文本询问完成（B-762）；IMP-15 的 RPC
 > 远端 unixd shell（默认主机 shell/fs）核对与测试完成（B-763）；Canvas
-> D 组 P1（IMP-20..25）完成（B-764，提交 `6c8d4d2`）；IMP-12 的 P1 扩展
-> 仍待做。
+> D 组 P1（IMP-20..25）完成（B-764，提交 `6c8d4d2`）；IMP-26 Material
+> v0 盘点与公开示例/边界验收完成（B-765）；IMP-12 的 P1 扩展仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -391,18 +391,20 @@
     中位约 2.78ms、async 回调中位约 4.85ms（async 多一帧调度），并记录
     请求/帧间隔；数字见 PERFORMANCE。
 
-- [ ] **IMP-26（P2）Material v0 差距盘点与补齐计划**
+- [x] **IMP-26（P2）Material v0 差距盘点与补齐计划**
   - 现状：`IMPLEMENTATION-STATUS.md#L344` 明确“完整 Material 仍未完成”；
     `AGENT-ACCEPTANCE.md#L249` 记录验收尚未覆盖 Material Paint/自定义
     顶点/UBO 等。
   - 验收：列出 v0 与完整目标的差距清单（能力、限制、优先级、是否进入
     公共 ABI），并决定下一批实现；至少补一个 Fresh-Agent 级别的公开
     材料/示例验收；不把未定能力提前写进承诺。
-  - 盘点结果（2026-12-22，只读）：见
-    [`MATERIAL.md`](MATERIAL.md)。当前缺 P0 Fresh-Agent 公开闭环、P1
-    诊断/资源生命周期/颜色空间边界、P2 几何与管线范围决定；建议先做
-    Batch A（公开示例 + Material Paint/custom vertex/UBO 验收，无新 ABI），
-    再决定是否扩张 Material 范围。本项仍未完成，不要把候选能力写成已承诺。
+  - 已完成（B-765）：盘点与 Batch A/B 已落地，结果见
+    [`MATERIAL.md`](MATERIAL.md)。公开 `examples/canvas-acceptance` 增加
+    Material Paint + 额外纹理、自定义顶点 + UBO 镜像与像素断言；
+    `material.h` 记录 v0 硬限制；离屏测试补非法 SPIR-V、null 顶点、非线性
+    Layer、设备丢失后旧 Material。Batch C（backdrop/颜色空间/几何范围/
+    参数粒度）仍待设计决定，不提前承诺。独立外部 Fresh-Agent 重跑未作为
+    本项交付，后续按 AGENT-ACCEPTANCE 方法持续执行。
 
 ## E. P1 — 桌面控制
 

@@ -32,6 +32,13 @@ typedef struct libliui_core_material libliui_core_material;
  *     own block layout and read data uploaded with
  *     libliui_core_material_set_uniform_buffer.
  *   final output: vec4 premultiplied color.
+ * Current v0 limits: at most 4 extra texture slots (0..3); at most 256 live
+ * Material handles per Renderer (dynamic uniform-buffer slots); the global
+ * texture array holds 1024 images; the push block is 112 bytes and the
+ * per-material uniform buffer is 256 bytes; the target is one
+ * R16G16B16A16_SFLOAT attachment. Material filter Layers must use
+ * LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020. Destroyed MaterialIds are not
+ * reused.
  * The shader can sample the source layer with
  * textures[nonuniformEXT(pc.source_index)] (GL_EXT_nonuniform_qualifier).
  * fragment_spirv must be a valid SPIR-V module for the active Vulkan 1.3
@@ -55,8 +62,10 @@ libliui_core_material_create(libliui_core_canvas *canvas,
  * full-screen vertex stage. The filter pass draws one 4-vertex triangle strip
  * with no vertex buffers; the vertex shader may derive geometry and v_uv from
  * gl_VertexIndex and read the filter push constants (the descriptor set is
- * fragment-stage). It must output the interface expected by its fragment
- * shader. Material creation requires an active Canvas.
+ * fragment-stage, so texture sampling is fragment-only; vertex shaders can
+ * read push constants and the per-material uniform buffer). It must output the
+ * interface expected by its fragment shader. Material creation requires an
+ * active Canvas.
  */
 LIBLIUI_API libliui_result
 libliui_core_material_create_with_vertex(

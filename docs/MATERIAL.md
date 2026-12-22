@@ -1,9 +1,10 @@
 # Material v0 能力盘点与下一批计划（IMP-26）
 
-状态：只读盘点完成（2026-12-22，基线 `0660b6b`）。本文记录 Material v0
-已经具备的能力、硬限制与缺口；**文中的“建议”都不是已承诺的公共能力**。
-IMP-26 仍保持未完成，原因是缺少一次覆盖 Material Paint、自定义顶点/UBO
-等能力的 Fresh-Agent 级公开验收。
+状态：盘点完成；Batch A/B 已落地（2026-12-22，基线 `0660b6b` 之后）。
+本文记录 Material v0 已经具备的能力、硬限制与缺口；**文中未落地的“建议”
+都不是已承诺的公共能力**。Batch A 已补公开示例与 Material Paint/自定义
+顶点/UBO/额外纹理的固定验收；Batch B 已补公开限制文档与非法 SPIR-V、
+非线性 Layer、设备丢失等失败边界测试。Batch C/D 仍是后续设计/性能工作。
 
 ## 1. 结论
 
@@ -42,29 +43,27 @@ uniform 槽、UBO、自定义顶点镜像、vertex UBO、Material Paint fill/str
 
 ## 3. 缺口（按优先级）
 
-### P0：公开教学与 Fresh-Agent 闭环
+### P0：公开教学与 Fresh-Agent 闭环（Batch A 已补）
 
-- `docs/AGENT-ACCEPTANCE.md` 明确记录：演练场景尚未覆盖 Material Paint、
-  自定义顶点/UBO。虽然实现和离屏测试存在，只读公开材料的 Agent 没有一次
-  完整可复制的验收来证明这些能力可组合。
-- `docs/CANVAS-USAGE.md` 的 Material 示例仍是最小 fragment filter；自定义
-  4 顶点、vertex/fragment 共享 UBO、Material Paint、额外纹理槽缺少可直接
-  复制的完整公开例子。
-- **下一批建议**：先补一个公开示例/验收场景（真实窗口 + 像素断言 + C++
-  公开头文件 only），覆盖 filter、Paint fill/stroke、自定义顶点 UBO 和至少
-  一个额外纹理。无需新增 ABI。
+- `examples/canvas-acceptance` 现在只使用公开头文件，并在真实窗口中覆盖
+  Material filter、Material Paint（fill + 额外 Image 纹理槽）、自定义
+  4 顶点 Material + vertex/fragment 共享 UBO；这些区域都有真实捕获像素断言。
+  `docs/CANVAS-USAGE.md` §7.1 给出最小组合方式，`AGENT-ACCEPTANCE.md`
+  同步了场景覆盖。
+- 这证明公开示例验收可覆盖这些能力；它不等于已经完成一次新的独立外部
+  Fresh-Agent 生成记录，后者仍应沿用 `AGENT-ACCEPTANCE.md` 的验收方法重复。
 
 ### P1：可诊断性与公开能力边界
 
 - `Material` 创建只返回 `libliui_result`；没有公开的 SPIR-V 编译错误、
   反射检查或“push constant/描述符布局不匹配”诊断。Agent 写错接口时只能
   得到 `INVALID_ARGUMENT`/`INVALID_STATE`。
-- 内部限制没有公开查询入口：最多 256 个 Material uniform slot、最多 4 个
-  额外纹理、112 字节 push constant、256 字节 UBO；全局纹理数组上限为
-  1024。错误行为可以观察，但调用方无法预先查询。
-- **下一批建议**：补公开 capability/limits 常量或只读查询 API，至少在
-  `material.h` 文档中列出当前硬限制；错误诊断先以文档和测试补齐，是否增加
-  更细的错误详情 API 再决定。
+- 当前硬限制已写入 `material.h`：最多 256 个 Material uniform slot、最多
+  4 个额外纹理、112 字节 push constant、256 字节 UBO、全局纹理数组 1024；
+  但还没有公开的只读查询 API。
+- **下一步**：错误诊断先以文档和边界测试补齐（非法 SPIR-V、null 自定义
+  顶点、非线性 Layer、设备丢失后的旧 Material）；是否增加更细的错误详情/
+  capability 查询 API 再决定。当前没有为了文档而新增 ABI。
 
 ### P1：资源所有权与恢复
 
@@ -144,5 +143,5 @@ uniform 槽、UBO、自定义顶点镜像、vertex UBO、Material Paint fill/str
    四选一或分阶段；结论先写入契约，再决定 ABI。
 4. **Batch D（P2）**：Material 性能基准、churn 测试、管线缓存策略。
 
-在 Batch A 完成前，不在公开文档中把 Material Paint、自定义顶点/UBO 说成
-“Fresh-Agent 已验证”。
+Batch A 已经补齐固定公开验收；在完成新的独立 Fresh-Agent 运行前，仍只
+声称“公开示例验收已覆盖”，不声称“任意新 Agent 已验证”。

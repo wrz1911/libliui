@@ -139,6 +139,9 @@
   pipeline 缓存与动态 UBO offset；设备丢失恢复会保留 `VkInstance`/物理设备，
   重建逻辑设备、Renderer 资源与 Target 交换链，并自动重试触发丢失的帧
   （最多 3 次），恢复前的公开 texture/image/material/layer 句柄失效；
+  当前 v0 的硬限制与范围边界见 [MATERIAL.md](MATERIAL.md)（例如每 Renderer
+  最多 256 个 Material uniform slot、4 个额外纹理槽、RGBA16F 单一输出、
+  Material filter Layer 必须为 `LINEAR_BT2020`）；
   依据 Vulkan 规范，丢失状态只属于逻辑设备，物理设备可能仍可用，需重建
   逻辑设备（[Devices and Queues](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#10)、
   [device-loss 经验](https://github.com/recursive-ai-oss/onegame/blob/main/docs/device-loss.md)）；
