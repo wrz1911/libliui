@@ -404,7 +404,9 @@
     `material.h` 记录 v0 硬限制；离屏测试补非法 SPIR-V、null 顶点、非线性
     Layer、设备丢失后旧 Material。Batch C（backdrop/颜色空间/几何范围/
     参数粒度）仍待设计决定，不提前承诺。独立外部 Fresh-Agent 重跑未作为
-    本项交付，后续按 AGENT-ACCEPTANCE 方法持续执行。
+    本项交付，后续按 AGENT-ACCEPTANCE 方法持续执行。后续 C0 边界决定与
+    D0 基准见 [`MATERIAL-C-DECISIONS.md`](MATERIAL-C-DECISIONS.md) 和
+    [`PERFORMANCE.md`](PERFORMANCE.md)（B-766）。
 
 ## E. P1 — 桌面控制
 

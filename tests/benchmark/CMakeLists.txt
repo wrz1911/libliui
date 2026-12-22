@@ -47,6 +47,7 @@ target_compile_options(libliui_agency_replay_bench PRIVATE
     -Wno-keyword-macro)
 
 add_executable(libliui_window_canvas_bench window_canvas_bench.cpp)
+add_shaders(libliui_window_canvas_bench tests/benchmark/window_material_swap.frag)
 target_link_libraries(libliui_window_canvas_bench PRIVATE
     libliui_core libliui_core_internal Threads::Threads)
 target_include_directories(libliui_window_canvas_bench PRIVATE

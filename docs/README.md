@@ -58,6 +58,7 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`INPUT-STATE.md`](INPUT-STATE.md)：输入、焦点、IME 与覆盖层状态；
 - [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述、输出编码、线性工作空间与纹理颜色空间；
 - [`MATERIAL.md`](MATERIAL.md)：**IMP-26 盘点**；Material v0 能力、缺口、明确不做的边界与下一批建议；
+- [`MATERIAL-C-DECISIONS.md`](MATERIAL-C-DECISIONS.md)：Material Batch C 范围决策（backdrop、颜色空间、几何/管线、per-draw 参数）；
 - [`DESKTOP.md`](DESKTOP.md)：原生 Wayland 桌面捕获与输入控制可选模块（portal、PipeWire 捕获、OCR、KWin 窗口与 EIS 输入已落地；DMA-BUF/音频仍待后续）；
 - [`TRAY.md`](TRAY.md)：`libliui_tray` 托盘模块、景关闭到托盘、动态菜单与品牌像素图标设计；
 - [`MULTIMODAL.md`](MULTIMODAL.md)：未来原生视频/音频多模态接口预留（Agent 媒体描述、artifact 传输、DeepSeek adapter 边界）；

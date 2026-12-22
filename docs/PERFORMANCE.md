@@ -1056,3 +1056,35 @@ capture-async            17                 4.8499            4.6720            
 受在途限制）。异步路径没有改变 `capture_next` 的“下一帧一次性预乘 BGRA8”
 语义；旧文档中 0 条路径约 323ms/帧的观测来自更早的逐帧读回配置，和这里的
 受控请求延迟不可直接比较。
+
+## Material v0 成本与 churn（B-766）
+
+本机 Release `bench-local`、RADV Intel ARL、960x600、5 帧预热 + 30 帧，未
+绑定 CPU 的一次运行；`window_canvas_bench` 新增的内部模式（不新增公共 ABI）：
+
+```sh
+./build-bench-local/tests/benchmark/libliui_window_canvas_bench material-filter 64 30
+./build-bench-local/tests/benchmark/libliui_window_canvas_bench material-paint 64 30
+./build-bench-local/tests/benchmark/libliui_window_canvas_bench material-create 128 30
+```
+
+```text
+mode             record_median_ms  record_p95_ms  interval_median_ms  draw_gpu_median_ms
+material-filter         0.0017          0.0018            4.7740            3.1882
+material-paint          0.0367          0.4938            7.2110            4.4078
+material-create(64)     0.0106          0.0120            2.3735            0.7251
+material-create(128)    0.0256          0.0935            2.4212            0.7479
+```
+
+- `material-filter`：960x600 Layer 内容 + 自定义 fragment filter，frame
+  callback 记录约 0.002ms，draw GPU 约 3.19ms（相对 reuse 960x600 path
+  的 draw GPU 约 1.69ms，filter 有可见 GPU 成本）。
+- `material-paint`：Material Paint 的临时 Layer/filter 路径，callback 记录
+  约 0.037ms、draw GPU 约 4.41ms；p95 的 0.49ms 包含创建/首帧波动，不能
+  当作稳定 median。
+- `material-create`：每帧创建并销毁 N 个 Material；64/128 可运行，但
+  129/200/255/256 在该基准下失败（受 256 uniform slot 与跨帧延迟销毁边界
+  影响；128×2 已占满 256 槽）。
+  这说明 per-draw 参数/C4 前应先处理容量与 release 时序，当前不增加 ABI。
+- 这些是单次、真实窗口分项数据，不是完整帧 GPU 承诺；`capture_next` 仍
+  不用作成本指标。

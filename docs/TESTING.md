@@ -6795,3 +6795,23 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
   `SRGB`、设备丢失后旧 Material setter 被拒绝而 destroy 仍安全。
 - `material.h` 记录 v0 硬限制；Material 完整盘点与 Batch C/D 待决项见
   [`MATERIAL.md`](MATERIAL.md)。
+
+## 345. Material C0 决策与 D0 基准（B-766，2026-12-22）
+
+```sh
+cmake --preset bench-local
+cmake --build --preset bench-local --target libliui_window_canvas_bench
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ./build-bench-local/tests/benchmark/libliui_window_canvas_bench material-filter 64 30
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ./build-bench-local/tests/benchmark/libliui_window_canvas_bench material-paint 64 30
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ./build-bench-local/tests/benchmark/libliui_window_canvas_bench material-create 128 30
+```
+
+- C0 边界记录在 [`MATERIAL-C-DECISIONS.md`](MATERIAL-C-DECISIONS.md)：
+  C1 不直接支持 backdrop/其他 Layer/path mask，C2 保持 `LINEAR_BT2020`
+  only，C3 维持 4 顶点受控 strip，C4 per-draw 参数暂缓；均未新增 ABI。
+- D0 内部基准补齐 filter/Paint/每帧 Material churn 数据；64/128 churn 可
+  运行，129/200/255/256 失败于容量/延迟释放边界。数据写入
+  [`PERFORMANCE.md`](PERFORMANCE.md) 和 [`MATERIAL.md`](MATERIAL.md)。

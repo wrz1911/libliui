@@ -1,10 +1,13 @@
 # Material v0 能力盘点与下一批计划（IMP-26）
 
-状态：盘点完成；Batch A/B 已落地（2026-12-22，基线 `0660b6b` 之后）。
+状态：盘点完成；Batch A/B 已落地（2026-12-22，基线 `0660b6b` 之后），
+C0 范围决策已记录于 [`MATERIAL-C-DECISIONS.md`](MATERIAL-C-DECISIONS.md)，
+D0 基准已补（见 `PERFORMANCE.md`）。
 本文记录 Material v0 已经具备的能力、硬限制与缺口；**文中未落地的“建议”
 都不是已承诺的公共能力**。Batch A 已补公开示例与 Material Paint/自定义
 顶点/UBO/额外纹理的固定验收；Batch B 已补公开限制文档与非法 SPIR-V、
-非线性 Layer、设备丢失等失败边界测试。Batch C/D 仍是后续设计/性能工作。
+非线性 Layer、设备丢失等失败边界测试。C1–C3 已接受为当前边界，C4 暂缓；
+D0 已给出 filter/Paint/churn 数据，后续只在真实需求和基准支持下重开。
 
 ## 1. 结论
 
@@ -111,9 +114,14 @@ uniform 槽、UBO、自定义顶点镜像、vertex UBO、Material Paint fill/str
   销毁的调用方，ID/容器增长是长期运行观察项。
 - 管线缓存只有进程内 SPIR-V 字节比较，没有持久化 `VkPipelineCache`，也没有
   cache 淘汰；Material Paint 每次经过临时 Layer/filter texture。
-- **下一批建议**：增加 Material filter/Paint 的成本基准和一次长运行 churn
-  测试；按真实数据决定是否需要 per-draw 参数、ID 复用或持久化管线缓存。
-  这些都是实现/性能问题，先不要为新机制承诺公共 ABI。
+- **D0 数据（2026-12-22，`window_canvas_bench`）**：64 条路径/960x600 一次
+  运行中，Material filter 的 frame callback 记录中位约 0.0017 ms、draw GPU
+  约 3.19 ms；Material Paint 记录约 0.0367 ms、draw GPU 约 4.41 ms；
+  每帧创建/销毁 64 个 Material 约 0.0106 ms，128 个可运行，129/200/255/256
+  个在该基准下失败（受 256 uniform slot 与跨帧延迟销毁边界影响）。详见
+  `PERFORMANCE.md`。
+- **决定**：C4 per-draw 参数继续暂缓；没有证据证明有必要增加 ABI。ID 复用/
+  持久化缓存同样留待真实 churn 数据；不把基准观察误写成功能承诺。
 
 ### P2：World/Agency 可观察性
 
@@ -134,14 +142,16 @@ uniform 槽、UBO、自定义顶点镜像、vertex UBO、Material Paint fill/str
 
 ## 5. 推荐的下一批实现顺序
 
-1. **Batch A（P0，无新 ABI）**：公开 Material 示例 + Fresh-Agent 验收场景，
+1. **Batch A（P0，无新 ABI，已完成）**：公开 Material 示例 + Fresh-Agent 验收场景，
    覆盖 Material Paint、自定义顶点/UBO、额外纹理；同步
    `CANVAS-USAGE`、`AGENT-ACCEPTANCE`、`TESTING`。
-2. **Batch B（P1，先文档后 ABI）**：公开限制/capability；补齐错误与边界测试
+2. **Batch B（P1，先文档后 ABI，已完成）**：公开限制/capability；补齐错误与边界测试
    （非法 SPIR-V、布局不匹配、设备丢失、非线性 Layer）。
-3. **Batch C（P1/P2，需设计决定）**：backdrop/颜色空间/几何范围/参数粒度
-   四选一或分阶段；结论先写入契约，再决定 ABI。
-4. **Batch D（P2）**：Material 性能基准、churn 测试、管线缓存策略。
+3. **Batch C（P1/P2，C0 已完成）**：C1 不直接支持 backdrop、C2 仅
+   LINEAR_BT2020、C3 维持受控 4 顶点 strip、C4 暂缓；详见
+   [`MATERIAL-C-DECISIONS.md`](MATERIAL-C-DECISIONS.md)。
+4. **Batch D（P2，D0 已完成）**：Material filter/Paint/churn 基准已补；
+   ID 复用、持久化缓存和 C4 仍只在真实需求/长期数据出现时重开。
 
 Batch A 已经补齐固定公开验收；在完成新的独立 Fresh-Agent 运行前，仍只
 声称“公开示例验收已覆盖”，不声称“任意新 Agent 已验证”。

@@ -18,9 +18,15 @@
 
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
+#include "libliui/core/layer.hpp"
+#include "libliui/core/material.hpp"
 #include "libliui/core/path.hpp"
 #include "libliui/core/window.hpp"
 #include "internal.hpp"
+
+alignas(4) static const unsigned char material_swap_spv[] = {
+#embed "window_material_swap.frag.spv"
+};
 
 namespace {
 
@@ -84,11 +90,17 @@ int main(int argc, char **argv) {
     const bool capture_sync = mode == "capture-sync";
     const bool capture_async = mode == "capture-async";
     const bool capture_mode = capture_sync || capture_async;
+    const bool material_filter = mode == "material-filter";
+    const bool material_paint = mode == "material-paint";
+    const bool material_churn = mode == "material-create";
+    const bool material_mode =
+        material_filter || material_paint || material_churn;
     if (mode != "reuse" && mode != "recreate" && mode != "new" &&
-        !capture_mode) {
+        !capture_mode && !material_mode) {
         std::fprintf(stderr,
                      "usage: %s reuse|recreate|new|capture-sync|"
-                     "capture-async [paths] [frames]\n",
+                     "capture-async|material-filter|material-paint|"
+                     "material-create [paths] [frames]\n",
                      argv[0]);
         return 2;
     }
@@ -131,6 +143,9 @@ int main(int argc, char **argv) {
     std::vector<double> frame_interval_ms;
     bool capture_pending = false;
     std::optional<Clock::time_point> capture_request_time;
+    std::optional<libliui::core::Material> material;
+    std::optional<libliui::core::Layer> material_layer;
+    std::optional<libliui::core::Path> material_path;
     constexpr std::size_t warmup_frames = 5;
     const std::size_t total_frames =
         warmup_frames + static_cast<std::size_t>(frame_count);
@@ -196,6 +211,73 @@ int main(int argc, char **argv) {
         bool drawn = false;
         if (capture_mode) {
             drawn = true;
+        } else if (material_mode) {
+            if (!material && !material_churn) {
+                auto created = libliui::core::Material::create(
+                    canvas,
+                    std::span<const std::uint8_t>(
+                        material_swap_spv, sizeof material_swap_spv));
+                if (!created) {
+                    failed = true;
+                    (void)application->stop();
+                    return;
+                }
+                material.emplace(std::move(*created));
+            }
+            if (material_filter && !material_layer) {
+                auto created = libliui::core::Layer::create(canvas);
+                if (!created) {
+                    failed = true;
+                    (void)application->stop();
+                    return;
+                }
+                material_layer.emplace(std::move(*created));
+            }
+            if ((material_filter || material_paint) && !material_path) {
+                auto created = libliui::core::Path::create();
+                if (!created ||
+                    !created->rect(libliui::core::Rect{0.0f, 0.0f, 960.0f,
+                                                       600.0f})) {
+                    failed = true;
+                    (void)application->stop();
+                    return;
+                }
+                material_path.emplace(std::move(*created));
+            }
+            if (material_paint && material && material_path) {
+                const libliui::core::Paint paint =
+                    libliui::core::paint_from_material(*material);
+                drawn = libliui::core::fill_path_paint(
+                            canvas, *material_path, paint)
+                            .has_value();
+            } else if (material_filter && material && material_layer &&
+                       material_path) {
+                drawn =
+                    libliui::core::set_layer_material(*material_layer,
+                                                      *material)
+                        .has_value() &&
+                    libliui::core::begin_layer(
+                        canvas, *material_layer,
+                        libliui::core::Rect{0.0f, 0.0f, 960.0f, 600.0f})
+                        .has_value() &&
+                    libliui::core::fill_path(
+                        canvas, *material_path,
+                        libliui::core::Color{0.25f, 0.5f, 0.75f, 1.0f})
+                        .has_value() &&
+                    libliui::core::end_layer(canvas).has_value();
+            } else if (material_churn) {
+                drawn = true;
+                for (int index = 0; index < path_count; ++index) {
+                    auto created = libliui::core::Material::create(
+                        canvas,
+                        std::span<const std::uint8_t>(
+                            material_swap_spv, sizeof material_swap_spv));
+                    if (!created) {
+                        drawn = false;
+                        break;
+                    }
+                }
+            }
         } else if (mode == "reuse") {
             drawn = fill_paths(canvas, persistent_paths);
         } else {

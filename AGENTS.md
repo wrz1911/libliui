@@ -1003,8 +1003,13 @@
   `examples/canvas-acceptance` 增加 Material Paint + 额外纹理、自定义 4 顶点
   Material + vertex/fragment UBO 镜像与真实像素断言；`material.h` 记录 v0
   硬限制；离屏测试补非法 SPIR-V、null 顶点、非线性 Layer 与设备丢失后旧
-  Material setter。Batch C（backdrop/颜色空间/几何范围/参数粒度）仍待设计
-  决定；不要把它们提前写成公共承诺。详见 `docs/MATERIAL.md`。
+  Material setter。详见 `docs/MATERIAL.md`。
+- Material C0/D0（B-766，2026-12-22）：C1 不直接支持 backdrop/其他
+  Layer/路径 mask，C2 保持 `LINEAR_BT2020` only，C3 维持 4 顶点受控
+  strip，C4 per-draw 参数暂缓；均无 ABI 变更。内部基准新增
+  `material-filter`/`material-paint`/`material-create`：filter draw GPU
+  ~3.19ms、Paint ~4.41ms；64/128 Material 每帧 churn 可运行，129/200/255/256
+  失败于 256 slot/延迟释放边界。C4/缓存只在真实需求与数据出现时重开。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的
