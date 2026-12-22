@@ -970,7 +970,7 @@
   decoration_color/decoration_thickness；斜体通过 Fontconfig 字面选择；
   line-height 与 letter-spacing 进入核心布局/度量/caret/hit/selection；
   UI document 与 Markdown 支持 italic；旧 struct_size 兼容；xun 的公开
-  节点样式尚未暴露这些新字段（IMP-37 跟踪）；
+  节点样式不接入这些字段（IMP-37/B-778 已决定，原因见 XUN 文档 limitations）；
 - 公开 UI 文档构建便捷器：`ui::DocumentBuilder` 提供 `add`/`add_owned`/
   `make`/`clear` 和只读 paragraph/run 访问；按 `\n` 拆成单 run 块，供
   `DocumentDesc` 使用；纯 C++ 头文件工具，不新增 C ABI；景的文档构建已迁移；

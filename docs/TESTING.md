@@ -6601,7 +6601,8 @@ python3 scripts/check_docs_links.py
   居中）；字距是字素簇之间的额外逻辑像素（>=0），进入 Shaper 缓存键、
   换行、caret/hit/selection、省略号与绘制；装饰颜色/厚度只影响装饰绘制。
 - UI document 增加 `LIBLIUI_UI_DOCUMENT_RUN_ITALIC`，Markdown 支持
-  `*italic*`/`_italic_`；xun 的公开节点样式暂未暴露这些新字段（IMP-37）。
+  `*italic*`/`_italic_`；xun 的公开节点样式不接入这些字段（IMP-37/B-778
+  已明确不接入，原因见 XUN 文档 limitations）。
 - 测试：`core.cpp_application` 新增行高、字距宽度/caret、italic、run 级
   family/weight、旧 struct_size 断言；`jing.markdown` 新增 `*em*`/`_em_`
   断言；`core.canvas_core_offscreen` 新增装饰颜色/厚度像素断言（本环境

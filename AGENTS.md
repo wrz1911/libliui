@@ -823,8 +823,9 @@
   见 `docs/DEVELOPMENT.md`。
 - 公共 C ABI、头文件路径和模块命名目前是实验性边界，不把 0.1.0 当作冻结
   或兼容承诺；采用 ABI 方法论，允许必要的不兼容调整，但必须同步更新 ABI
-  符号/头快照、索引、契约、示例、测试和文档。ABI 快照、全预设回归、安装
-  消费者 smoke 与 ASan/UBSan 方法继续保留为测试门禁，不因取消冻结而删减。
+  符号/头快照、索引、契约、示例、测试和文档。ABI 快照、CI 默认预设矩阵
+  （`calendar`/`calendar-static` 需外部 tyme，默认不纳入）、安装消费者
+  smoke 与 ASan/UBSan 方法继续保留为测试门禁，不因取消冻结而删减。
 - MCP 边界（B-582）：不实现 MCP server；Agent/AT 通过 World/Agency 的公开协议
   进入。MCP 客户端（让 Agent 使用外部 MCP 工具，作为手和脚）以后再做，当前不实现，
   也不为它预留协议或 ABI；不要让 MCP server 成为第二套语义入口。
@@ -833,9 +834,11 @@
 
 > 以下记录当前结构、可靠性和已知边界，不代表 ABI 冻结或近期功能承诺。
 
-- 功能待改善清单（活跃工作清单）：`docs/IMPROVEMENTS.md`（IMP-01..IMP-42）。
-  逐项推进；完成一项后在条目补 B 编号、提交 hash 与验证命令，不要把清单
-  当成契约或冻结承诺。
+- 功能待改善清单（活跃工作清单）：`docs/IMPROVEMENTS.md`（当前仅剩
+  IMP-12 P1、IMP-16、IMP-30、IMP-31）；2026-12-22 原始完整工单归档在
+  `docs/history/IMPROVEMENTS-2026-12-22.md`，包含 IMP-01..43 的完成记录、
+  B 编号、提交 hash、验证命令和 IMP-41/42 的评估结论。不要把清单当成契约
+  或冻结承诺；完成当前项后再同步状态、决策与本页。
 - 待改善清单 P0 完成（B-745..B-748）：景摘要 `finish_reason=length/
   content_filter` 判失败（`summary_response_text`，`jing.agent` 覆盖）；
   新增 `cmake --workflow --preset verify-jing-release`（configure→构建全部
@@ -1111,7 +1114,7 @@
   （0.y.z 允许随时变化）、[Rust RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html)
   （1.0 才是稳定性承诺起点）、[Gabby ADR 0009](https://github.com/undreamt-oss/GabbyAI/blob/1ba6fa439124b430ab6fca115341cb728722adbd/docs/architecture/adr/0009-pre-1-0-extension-api-policy.md)
   （过早承诺兼容会冻结不完整接口）。ASan/UBSan、ABI 快照、安装 smoke 与
-  全预设回归继续保留并照常测试。
+  CI 默认预设矩阵（calendar 需外部 tyme，手动追加）继续保留并照常测试。
 - B2 重排（B-466）：`DocumentFlow` 追加 `update_anchored`/
   `clear_scroll_anchor`，锚点激活时从视口顶部条目局部测量，后台测量上方
   条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。

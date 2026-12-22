@@ -54,7 +54,8 @@ libliui 当前持续维护、可验证的真实应用段，也是
   纯 LLM 使用的样式与排版求解器“巽为风”；Phase 1 prototype 见
   [xun.hpp](../include/libliui/xun.hpp)；
 - [`XUN-JSON.md`](XUN-JSON.md)：巽为风的可选 JSON 投影/prototype；无外部
-  JSON 依赖，当前没有统一命令分发器；
+  JSON 依赖；提供 `run_tool` 与 `xun.catalog/solve/inspect/validate/patch/
+  diff/measure/hit/caret/selection` 工具分发；
 - [`INPUT-STATE.md`](INPUT-STATE.md)：输入、焦点、IME 与覆盖层状态；
 - [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述、输出编码、线性工作空间与纹理颜色空间；
 - [`MATERIAL.md`](MATERIAL.md)：**IMP-26 盘点**；Material v0 能力、缺口、明确不做的边界与下一批建议；
@@ -72,8 +73,9 @@ libliui 当前持续维护、可验证的真实应用段，也是
   验收场景与真实帧检查；
 - [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发流程；
 - [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：尚未决定的平台与实现事项；
-- [`IMPROVEMENTS.md`](IMPROVEMENTS.md)：功能待改善清单与逐项验收标准
-  （活跃工作清单，不是契约）。
+- [`IMPROVEMENTS.md`](IMPROVEMENTS.md)：当前剩余的功能待改善事项
+  （活跃工作清单，不是契约）；2026-12-22 原始工单的完成记录与历史评估已
+  归档到 [`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md)。
 
 ## 应用与域文档
 

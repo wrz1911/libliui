@@ -262,6 +262,8 @@ libliui 的 Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图
 
 现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**；景的调研证据见 **[景调研](docs/history/JING-RESEARCH.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
 
+当前剩余的功能待改善事项见 **[IMPROVEMENTS](docs/IMPROVEMENTS.md)**；2026-12-22 创建的原始工单及其已完成记录已归档到 **[历史归档](docs/history/IMPROVEMENTS-2026-12-22.md)**。
+
 ## 构建当前代码
 
 平台基线见上节；当前验收环境是 Arch Linux rolling、Clang 23+、C++26、libstdc++、x86-64-v3、Wayland、systemd 262+ 与 Vulkan 1.3。Agency Core 构建另外需要 `nlohmann-json` 头文件包，景的会话存储需要 SQLite3（含 FTS5 trigram）。
@@ -302,6 +304,7 @@ cmake --build --preset jing -j 4
 | 绘图能力如何做到完备、如何扩展 | [Canvas Contract](docs/CANVAS-CONTRACT.md) |
 | Canvas 下一批功能、ImGui/Canvas-2D 对照与优先级 | [Canvas Roadmap](docs/CANVAS-ROADMAP.md) |
 | 现有代码到底实现到了哪里 | [Implementation Status](docs/IMPLEMENTATION-STATUS.md) |
+| 当前剩余改善项与已归档工单 | [IMPROVEMENTS](docs/IMPROVEMENTS.md)、[历史归档](docs/history/IMPROVEMENTS-2026-12-22.md) |
 | 景的定义、数据、工具与运行方式 | [JING](docs/JING.md) |
 | 景的用户知情、法律与安全边界 | [JING §6](docs/JING.md) |
 | 景的调研、对比与取舍 | [JING-RESEARCH](docs/history/JING-RESEARCH.md) |
