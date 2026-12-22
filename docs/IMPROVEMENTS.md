@@ -505,7 +505,7 @@
     （`STATIC-LINKING.md#L391-L411`）。
   - 验收：盘清缺失的公开控件与可选模块，补建 `*_static` 并在 CI 安装
     smoke 中验证；更新 STATIC-LINKING。
-  - 已完成（B-777，提交待补）：补齐 `libliui_agency`、`libliui_agency_atspi`、
+  - 已完成（B-777，提交 `ba0d13a`）：补齐 `libliui_agency`、`libliui_agency_atspi`、
     `libliui_agency_host`、`libliui_ui_agency`、`libliui_canvas_agency`、
     `libliui_unix`、`libliui_desktop`、`libliui_tray` 的静态 target、安装
     导出与静态 pkg-config；新增 `jing-static` 预设及外部 consumer
