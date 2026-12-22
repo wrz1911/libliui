@@ -1020,6 +1020,10 @@
 - 原生多模态范围（B-768，2026-12-22）：IMP-29（DMA-BUF）与 IMP-38
   （桌面音频）归入未来原生多模态方向，当前不实现、不承诺；不要把它们
   放回近期待办或报告为可用。能力报告继续 `dma_buf=false`、`audio=false`。
+- 桌面 EIS CI 验收（B-769，2026-12-22）：新增 mock portal + libeis
+  fixture；`desktop.portal_eis` 自动验证 pointer/button/keyboard/UTF-8
+  text/touch 注入。真实 KWin portal/EIS 半自动 smoke 仍为后期待办；真实
+  portal 对话框不能安全自动确认，不进入 CI。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的

@@ -56,6 +56,12 @@ int main(int argc, char **argv) {
                                LIBLIUI_DESKTOP_INPUT_POINTER |
                                LIBLIUI_DESKTOP_INPUT_KEYBOARD;
         }
+    } else if (mode == "eis") {
+        expected = LIBLIUI_DESKTOP_SESSION_READY;
+        expected_granted = LIBLIUI_DESKTOP_CAPTURE |
+                           LIBLIUI_DESKTOP_INPUT_POINTER |
+                           LIBLIUI_DESKTOP_INPUT_KEYBOARD |
+                           LIBLIUI_DESKTOP_INPUT_TOUCH;
     } else {
         std::fprintf(stderr, "unknown mode: %s\n", mode.c_str());
         return 2;
@@ -74,6 +80,9 @@ int main(int argc, char **argv) {
     options.state_userdata = &transitions;
     if (mode == "window" || mode == "window_bad") {
         options.source_types = LIBLIUI_DESKTOP_SOURCE_WINDOW;
+    }
+    if (mode == "eis") {
+        options.capabilities |= LIBLIUI_DESKTOP_INPUT_TOUCH;
     }
 
     libliui_desktop_session *session = nullptr;
@@ -130,6 +139,53 @@ int main(int argc, char **argv) {
         expected == LIBLIUI_DESKTOP_SESSION_READY) {
         ok = ok && granted == expected_granted &&
              transitions.states[LIBLIUI_DESKTOP_SESSION_READY].load() >= 1;
+    }
+    if (mode == "eis" && state == LIBLIUI_DESKTOP_SESSION_READY) {
+        bool input_ready = false;
+        const auto input_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < input_deadline) {
+            const std::uint32_t bits =
+                libliui_desktop_session_data_plane_capabilities(session);
+            if ((bits & (LIBLIUI_DESKTOP_INPUT_POINTER |
+                         LIBLIUI_DESKTOP_INPUT_KEYBOARD |
+                         LIBLIUI_DESKTOP_INPUT_TOUCH)) ==
+                (LIBLIUI_DESKTOP_INPUT_POINTER |
+                 LIBLIUI_DESKTOP_INPUT_KEYBOARD |
+                 LIBLIUI_DESKTOP_INPUT_TOUCH)) {
+                input_ready = true;
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        bool sent = input_ready &&
+                    libliui_desktop_session_pointer_motion_absolute(
+                        session, 0, 100.0, 80.0) == LIBLIUI_RESULT_OK &&
+                    libliui_desktop_session_pointer_button(
+                        session, 272, 1) == LIBLIUI_RESULT_OK &&
+                    libliui_desktop_session_keycode(
+                        session, 30, 1) == LIBLIUI_RESULT_OK &&
+                    libliui_desktop_session_touch(
+                        session, 1, 20.0, 30.0,
+                        LIBLIUI_DESKTOP_TOUCH_DOWN) == LIBLIUI_RESULT_OK &&
+                    libliui_desktop_session_touch(
+                        session, 1, 20.0, 30.0,
+                        LIBLIUI_DESKTOP_TOUCH_UP) == LIBLIUI_RESULT_OK;
+        if (sent) {
+            libliui_result text_result = LIBLIUI_RESULT_UNSUPPORTED;
+            for (int attempt = 0; attempt < 50 && text_result != LIBLIUI_RESULT_OK;
+                 ++attempt) {
+                text_result = libliui_desktop_session_text(
+                    session, "你好", LIBLIUI_DESKTOP_TEXT_MODE_TEXT);
+                if (text_result != LIBLIUI_RESULT_OK) {
+                    std::this_thread::sleep_for(
+                        std::chrono::milliseconds(10));
+                }
+            }
+            sent = text_result == LIBLIUI_RESULT_OK;
+        }
+        ok = ok && sent;
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
     if (mode == "window" && state == LIBLIUI_DESKTOP_SESSION_READY) {
         char *json = nullptr;

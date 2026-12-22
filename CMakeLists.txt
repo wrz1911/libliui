@@ -986,6 +986,7 @@ if(LIBLIUI_BUILD_DESKTOP)
     pkg_check_modules(DESKTOP_PIPEWIRE REQUIRED IMPORTED_TARGET
         libpipewire-0.3>=1.0)
     pkg_check_modules(DESKTOP_EI REQUIRED IMPORTED_TARGET libei-1.0>=1.6)
+    pkg_check_modules(DESKTOP_EIS REQUIRED IMPORTED_TARGET libeis-1.0>=1.6)
     pkg_check_modules(DESKTOP_PNG REQUIRED IMPORTED_TARGET libpng)
     pkg_check_modules(DESKTOP_TURBOJPEG REQUIRED IMPORTED_TARGET
         libturbojpeg)

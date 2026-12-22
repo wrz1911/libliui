@@ -4,6 +4,13 @@ target_compile_options(libliui_desktop_test PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers)
 
+add_executable(libliui_desktop_eis_fixture test_desktop_eis_fixture.cpp)
+target_link_libraries(libliui_desktop_eis_fixture PRIVATE
+    PkgConfig::DESKTOP_EIS)
+target_compile_options(libliui_desktop_eis_fixture PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers)
+
 add_executable(libliui_desktop_encode_test test_desktop_encode.cpp)
 target_link_libraries(libliui_desktop_encode_test PRIVATE
     libliui_desktop PkgConfig::DESKTOP_PNG
@@ -36,13 +43,14 @@ set_tests_properties(desktop.keys PROPERTIES TIMEOUT 20)
 find_program(DBUS_RUN_SESSION dbus-run-session)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(DBUS_RUN_SESSION AND Python3_Interpreter_FOUND)
-    foreach(mode success cancel partial closed fd window window_bad text)
+    foreach(mode success cancel partial closed fd window window_bad text eis)
         add_test(NAME desktop.portal_${mode}
             COMMAND ${DBUS_RUN_SESSION} --
                 ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_desktop_portal.py
                 $<TARGET_FILE:libliui_desktop_test>
-                ${mode})
+                ${mode}
+                $<TARGET_FILE:libliui_desktop_eis_fixture>)
         set_tests_properties(desktop.portal_${mode} PROPERTIES TIMEOUT 20)
     endforeach()
 endif()

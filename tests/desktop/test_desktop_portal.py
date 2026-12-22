@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 import gi
@@ -28,14 +30,44 @@ def sanitize_sender(sender: str) -> str:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        print("usage: test_desktop_portal.py <test-binary> <mode>", file=sys.stderr)
+    if len(sys.argv) not in (3, 4):
+        print("usage: test_desktop_portal.py <test-binary> <mode> "
+              "[eis-helper]", file=sys.stderr)
         return 2
     test_binary, mode = sys.argv[1], sys.argv[2]
+    eis_helper = sys.argv[3] if len(sys.argv) == 4 else None
     if mode not in ("success", "cancel", "partial", "closed", "fd",
-                    "window", "window_bad", "text"):
+                    "window", "window_bad", "text", "eis"):
         print(f"unknown mode: {mode}", file=sys.stderr)
         return 2
+    if mode == "eis" and eis_helper is None:
+        print("mode eis requires the EIS fixture path", file=sys.stderr)
+        return 2
+
+    eis_directory = None
+    eis_process = None
+    eis_socket_path = None
+    eis_log_path = None
+    eis_sockets: list[socket.socket] = []
+    if mode == "eis":
+        eis_directory = tempfile.TemporaryDirectory(prefix="libliui-eis-")
+        eis_socket_path = os.path.join(eis_directory.name, "eis.sock")
+        eis_log_path = os.path.join(eis_directory.name, "events.log")
+        eis_process = subprocess.Popen(
+            [eis_helper, eis_socket_path, eis_log_path]
+        )
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if os.path.exists(eis_socket_path):
+                break
+            if eis_process.poll() is not None:
+                print("EIS fixture exited before creating its socket",
+                      file=sys.stderr)
+                return 1
+            time.sleep(0.02)
+        if not os.path.exists(eis_socket_path):
+            print("EIS fixture did not create its socket", file=sys.stderr)
+            return 1
 
     connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     remote = load_interface(
@@ -92,6 +124,15 @@ def main() -> int:
                 return
             registry_registered = True
             invocation.return_value(GLib.Variant("()", ()))
+            return
+        if method == "ConnectToEIS" and mode == "eis":
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.connect(eis_socket_path)
+            eis_sockets.append(client)
+            fd_list = Gio.UnixFDList.new_from_array([client.fileno()])
+            invocation.return_value_with_unix_fd_list(
+                GLib.Variant("(h)", (0,)), fd_list
+            )
             return
         if method in ("OpenPipeWireRemote", "ConnectToEIS"):
             if mode == "fd":
@@ -164,6 +205,12 @@ def main() -> int:
                 stream_properties = {
                     "source_type": GLib.Variant("u", 1),
                     "mapping_id": GLib.Variant("s", "monitor-1"),
+                }
+            elif mode == "eis":
+                devices = 7
+                stream_properties = {
+                    "source_type": GLib.Variant("u", 1),
+                    "mapping_id": GLib.Variant("s", "test-mapping"),
                 }
             results = {
                 "devices": GLib.Variant("u", devices),
@@ -253,6 +300,45 @@ def main() -> int:
     ):
         print("fd transfer did not reach capture/EIS setup", file=sys.stderr)
         return 1
+    if mode == "eis":
+        deadline = time.monotonic() + 2.0
+        events = ""
+        while time.monotonic() < deadline:
+            if eis_log_path and os.path.exists(eis_log_path):
+                with open(eis_log_path, encoding="utf-8") as stream:
+                    events = stream.read()
+                if ("pointer_absolute:100.000:80.000" in events and
+                        "key:0.000:0.000:30:1" in events and
+                        "button:0.000:0.000:272:1" in events and
+                        "text:你好" in events and
+                        "touch:20.000:30.000:1:0" in events):
+                    break
+            time.sleep(0.05)
+        if eis_process is not None:
+            eis_process.terminate()
+            eis_process.wait(timeout=2)
+        if not events or "pointer_absolute:100.000:80.000" not in events:
+            print("EIS fixture did not observe pointer input", file=sys.stderr)
+            return 1
+        if ("key:0.000:0.000:30:1" not in events or
+                "button:0.000:0.000:272:1" not in events):
+            print("EIS fixture did not observe keyboard/button input",
+                  file=sys.stderr)
+            return 1
+        if "text:你好" not in events:
+            print("EIS fixture did not observe UTF-8 text input",
+                  file=sys.stderr)
+            return 1
+        if "touch:20.000:30.000:1:0" not in events:
+            print("EIS fixture did not observe touch input", file=sys.stderr)
+            return 1
+        for client in eis_sockets:
+            try:
+                client.close()
+            except OSError:
+                pass
+        if eis_directory is not None:
+            eis_directory.cleanup()
     if not registry_registered:
         print("host portal registry was not called", file=sys.stderr)
         return 1

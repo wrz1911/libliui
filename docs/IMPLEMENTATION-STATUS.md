@@ -1004,6 +1004,9 @@
 - 原生多模态范围（B-768）：IMP-29 DMA-BUF 与 IMP-38 桌面音频归入未来
   原生多模态方向，当前不承诺；能力报告继续保持 `dma_buf=false`、
   `audio=false`。
+- 桌面 EIS CI 验收（B-769）：新增 mock portal + libeis fixture；
+  `desktop.portal_eis` 自动验证 pointer/button/keyboard/UTF-8 text/touch
+  注入。真实 KWin 半自动 smoke 仍为后期待办。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、

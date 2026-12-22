@@ -6841,3 +6841,21 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
 - 已知范围限制：测试只覆盖 source_type 不匹配和 streams/mapping 数据；
   portal 不暴露被选窗口 UUID，不做 KWin active-window 身份比对，window
   source 不构成窗口级输入焦点隔离。
+
+## 347. Mock EIS CI 输入验收（B-769，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target \
+  libliui_desktop_test libliui_desktop_eis_fixture
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build-jing-release -R '^desktop\.portal_eis$' --output-on-failure
+```
+
+- `test_desktop_eis_fixture` 用 libeis 启动本地 EIS server，在 region 上设置
+  `mapping_id=test-mapping`；fake portal 的 `ConnectToEIS` 把客户端 fd
+  交给 `libliui_desktop`，`Start` 返回同样 mapping 的 stream。
+- `test_desktop_session eis` 等待 EIS input ready 后发送 absolute pointer、
+  button、keyboard、UTF-8 text 与 touch down/up；fixture 写事件日志，
+  Python 脚本断言 pointer/key/button/text/touch 都实际到达 EIS server。
+- 这是 CI 自动化路径：不经过真实 KWin、不需要用户点击 portal 对话框；
+  真实 KWin portal/EIS 半自动 smoke 仍为后期待办，不进入 CI。

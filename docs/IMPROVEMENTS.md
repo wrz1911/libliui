@@ -18,7 +18,9 @@
 > D 组 P1（IMP-20..25）完成（B-764，提交 `6c8d4d2`）；IMP-26 Material
 > v0 盘点与公开示例/边界验收完成（B-765）；IMP-27/28 桌面 window source/
 > mapping 校验与 EIS text 输入完成（B-767，提交 `28d40c3`）；IMP-29/38
-> 归入未来原生多模态方向，当前不承诺；IMP-12 的 P1 扩展仍待做。
+> 归入未来原生多模态方向，当前不承诺；IMP-30 的 mock EIS CI 自动化
+> 已完成（B-769），真实 KWin 半自动 smoke 仍待后期；IMP-12 的 P1 扩展
+> 仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -447,6 +449,11 @@
     （`IMPLEMENTATION-STATUS.md#L749`、`#L754`）。
   - 验收：可重复脚本/虚拟会话覆盖至少真实帧捕获与一次输入注入，失败时
     有诊断输出；文档写明前置条件与执行命令。
+  - CI 自动化部分（B-769，提交待补）：新增 mock portal + libeis
+    fixture，覆盖 pointer/button/keyboard/UTF-8 text/touch 注入和 EIS
+    ready/mapping 校验；`desktop.portal_eis` 进入 CTest，可无人值守重复运行。
+  - 仍未做（后期）：真实 KWin portal 授权后的半自动 smoke（操作员确认
+    portal 对话框后自动捕获/注入/收集诊断）；不进入 CI，继续列为待办。
 
 ## F. P2 — 可选模块与治理
 

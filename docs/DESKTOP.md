@@ -649,12 +649,14 @@ core 没有 `xdg-foreign` 导出路径，所以 P1 允许空字符串，将来�
 | --- | --- | --- |
 | Portal 状态机 | `dbus-run-session` 中 mock `org.freedesktop.portal.Desktop`：请求 token/path、Response 0/1/2、CreateSession/SelectDevices/SelectSources/Start/OpenPipeWireRemote/ConnectToEIS 顺序、permission 拒绝、session Closed、引用清理 | 是 |
 | 捕获观察 | 私有 PipeWire runtime 下用测试 producer 提供固定格式帧；验证 stream 定位、BGRA8 规范化、`observe`/`wait_frame`、seq、latest-wins、frame_release、有界内存 | 是 |
-| EIS 输入 | libei 自带的 `libeis` test server 或等价 mock EIS：验证 pointer/keyboard/touch、绝对坐标换算、断开处理 | 是 |
+| EIS 输入 | mock portal + libeis fixture（B-769）：验证 pointer/button/keyboard/UTF-8 text/touch、绝对坐标与 mapping 校验 | 是（`desktop.portal_eis`） |
 | 权限与错误 | 无效字段、版本不支持、无 portal、用户取消、无设备授权、EIS 断开、close/等待中断 | 是 |
 | 真实桌面 smoke | KWin（本机）真实 portal 授权：捕获单屏 + optional input；手动交互，结果记录到测试文档 | 否（需人确认对话框） |
 
-真实 portal 对话框无法安全自动化；mock portal 覆盖状态机，真实 smoke
-覆盖 backend、PipeWire 与 EIS 协商。任何真实 smoke 必须由用户在场确认。
+真实 portal 对话框无法安全自动化；mock portal 覆盖状态机，libeis
+fixture 覆盖 EIS 输入，真实 smoke 覆盖 backend、PipeWire 与 EIS 协商。
+任何真实 smoke 必须由用户在场确认；真实 KWin 半自动 smoke 仍列为后期
+待办，不进入 CI。
 
 ## 11. 分期
 
