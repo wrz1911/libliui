@@ -11,6 +11,8 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
 - [DECISIONS](DECISIONS.md)：用户与 Agent 的历史决策记录；包含被作者推翻的
   稳定维护/ABI 冻结前提的实验性历史；
 - [JING-RESEARCH](JING-RESEARCH.md)：景的历史调研附录；
+- [IME-RESEARCH](IME-RESEARCH.md)：2026-12-22 的 Wayland
+  text-input/input-method 协议族、KWin、Fcitx5、IBus 支持调研与手测清单；
 - [UI-FOUNDATION](UI-FOUNDATION.md)：原生 UI 基础阶段的实现记录；
 - [ROADMAP-2026](ROADMAP-2026.md)：阶段路线图；
 - [LONG-TERM-GOALS-2026](LONG-TERM-GOALS-2026.md)：基础 UI 长期目标和完成清单；

@@ -883,6 +883,19 @@
   说明部分合成器不因状态 commit 发 done、serial 语义有歧义：本客户端按 done
   批次应用文本事件、不依赖匹配 serial 才发状态，未做真实合成器 end-to-end
   验证。
+- Wayland IME 协议族调研（2026-12-22，[docs/history/IME-RESEARCH.md](docs/history/IME-RESEARCH.md)）：
+  应用侧仍是 `text-input-unstable-v3` 接口 version 2（KWin 6.8.4 实机宣告
+  manager v3 version 2）；`text-input-v2` 从未进入 wayland-protocols，是
+  QtWayland/KWin 私有协议，v3 是重写；wayland-protocols 1.45 起在
+  `experimental/` 开发 `xx-input-method-v2` + `xx-text-input-v3`（1.50 时
+  接口 version 4/3，仍 experimental，KWin/Fcitx5/IBus 当前均未实现）。
+  Fcitx5 5.1.25 支持 input-method-v1 和 wlroots input-method-v2；IBus 1.5.35
+  支持 v1（1.5.29 起）和 v2（1.5.32 起）；KWin 6.8.4 只用
+  input-method-v1，因此 KWin+Fcitx5/IBus 链路是
+  应用→text-input-v3(v2)→KWin→input-method-v1→IME，均不是应用侧
+  text-input-v3 的实现者。本项目继续只走 text-input-v3 v2、不做 v1/v2/X11
+  回退；下一步按手测补 content hint/purpose、text_change_cause、
+  action/language/preedit_hint、show/hide_input_panel、set_available_actions。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。
