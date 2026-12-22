@@ -1017,6 +1017,9 @@
   `CLIPBOARD` 枚举保留但返回 `UNSUPPORTED`，不再调用 Klipper；Agent schema
   改为 keyboard/text。构建要求 libei>=1.6；portal 不暴露被选窗口 UUID，
   因此不做 KWin active-window 身份比对。
+- 原生多模态范围（B-768，2026-12-22）：IMP-29（DMA-BUF）与 IMP-38
+  （桌面音频）归入未来原生多模态方向，当前不实现、不承诺；不要把它们
+  放回近期待办或报告为可用。能力报告继续 `dma_buf=false`、`audio=false`。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的

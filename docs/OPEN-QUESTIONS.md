@@ -13,7 +13,7 @@
 - 原生 Wayland 桌面捕获/输入：`libliui_desktop` 已落地 portal 权限会话、
   PipeWire 帧捕获、PNG/JPEG 预览、OCR、KWin 窗口与 EIS 输入，并接入
   Agency `observe.desktop`/`input.desktop`；见 [`DESKTOP.md`](DESKTOP.md)。
-  DMA-BUF、其他 source 选择形状与更细粒度的运行期授权仍待定；
+  其他 source 选择形状与更细粒度的运行期授权仍待定；
 - 托盘模式：`libliui_tray` 与景关闭到托盘已落地（B-488），首版用
   xdg-shell 最小化 + 激活恢复，不保证从任务栏彻底移除；若要彻底移除，
   需要后续评估窗口重建或合成器特定路径，见 [`TRAY.md`](TRAY.md)；
@@ -64,6 +64,8 @@
 
 ### 延后能力
 
+- **原生多模态**（含 IMP-29 桌面 DMA-BUF 捕获/传输、IMP-38 桌面音频捕获源）：
+  归入未来实现，当前不承诺；见 [`MULTIMODAL.md`](MULTIMODAL.md)；
 - 动态插件 ABI；
 - 跨平台可访问性/屏幕阅读器；
 - 用户自定义主题文件格式与主题编辑器；
@@ -82,7 +84,5 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
 
 以下事项涉及原则取舍、公共 ABI 或产品边界，当前不自动推进：
 
-- **原生多模态**：DeepSeek 视觉/视频/音频接入和 Agent Media adapter 的
-  产品范围与验证方式；
 - **Agent 可学习性验收标准**：Fresh-Agent 验收是否作为发布门槛、允许的
   公开材料范围和失败处理方式。

@@ -1001,6 +1001,9 @@
   `UNSUPPORTED` 且不再调用 Klipper；Agent schema/提示同步。已知边界：
   window source 只隔离捕获，输入仍是 seat 级；portal 不暴露被选窗口 UUID，
   不做 KWin active-window 身份比对，不承诺窗口级输入隔离。
+- 原生多模态范围（B-768）：IMP-29 DMA-BUF 与 IMP-38 桌面音频归入未来
+  原生多模态方向，当前不承诺；能力报告继续保持 `dma_buf=false`、
+  `audio=false`。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、

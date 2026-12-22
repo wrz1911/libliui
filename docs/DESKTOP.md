@@ -3,7 +3,8 @@
 状态：**P1/P2 代码与 Agency 协议入口已落地**。`libliui_desktop` 已有
 XDG portal 权限会话、自动能力探测/缓存、PipeWire 捕获、EIS 输入与
 Agency `observe.desktop`/`input.desktop` 入口；真实 KWin/EIS 手动
-端到端验收和 DMA-BUF 仍待后续。
+端到端验收仍待后续；DMA-BUF 与桌面音频捕获归入未来原生多模态方向，
+当前不实现、不承诺（见 [`MULTIMODAL.md`](MULTIMODAL.md)）。
 
 目标是在 Linux/Wayland 下提供一个可选的、用户显式授权后才能工作的桌面
 捕获与输入控制模块。核心原则是 **portal-first**：屏幕内容走 XDG Desktop
@@ -41,7 +42,6 @@ Portal ScreenCast，输入走 RemoteDesktop，权限由用户在 portal 对话�
 
 - 输入是否以 libei 作为客户端库（推荐），还是需要连 EI 协议也自行实现；
 - Agent-first API 的具体形状见 §8；
-- DMA-BUF 是否放到 P3，P1 只交付 CPU 可读帧；
 - `parent_window`/`xdg-foreign` 支持方式。
 
 已落地的第一阶段：新增可选模块 `libliui_desktop`，通过 RemoteDesktop
@@ -687,8 +687,11 @@ Agency `observe` 的桌面来源对齐现有观察语义（`wait_frame` 供宿�
 scroll/touch 输入 API，Agency `input.desktop` 已接入；真实 EIS 验收
 仍在后续增量。
 
-**P3**：组合 session（一次授权）、DMA-BUF/零拷贝（待定）、cursor
+**P3**：组合 session（一次授权）、cursor
 metadata、持久化 token 的可选转发与真实 KWin 手动验收。
+
+DMA-BUF/零拷贝与桌面音频源不列入当前 P3 交付；它们和原生多模态一起在
+未来评估，当前不承诺。
 
 **不承诺**：直接 `ext-image-copy-capture` 或 wlroots 私有 backends；如果
 将来要做，需再次确认其安全边界。
@@ -703,8 +706,8 @@ metadata、持久化 token 的可选转发与真实 KWin 手动验收。
 3. Agent-first API：单 session + `wait_ready`/`observe`/`wait_frame` 的
    pull/await 形状是否认可？是否要额外的 Agent JSON 工具适配层另行设计？
 4. P1 捕获实验的公共 API 只含捕获；输入函数 P2 追加，是否接受？
-5. DMA-BUF 是否放到 P3（先做 CPU 可读帧），以及是否允许后续 core 增加
-   `xdg-foreign` 句柄支持。
+5. 已决定：DMA-BUF、桌面音频与原生多模态同批留到未来，当前不承诺；
+   `xdg-foreign` 句柄支持是否纳入后续 core 仍待确认。
 
 ## 13. 来源
 

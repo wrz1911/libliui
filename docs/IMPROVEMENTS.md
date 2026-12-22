@@ -17,8 +17,8 @@
 > 远端 unixd shell（默认主机 shell/fs）核对与测试完成（B-763）；Canvas
 > D 组 P1（IMP-20..25）完成（B-764，提交 `6c8d4d2`）；IMP-26 Material
 > v0 盘点与公开示例/边界验收完成（B-765）；IMP-27/28 桌面 window source/
-> mapping 校验与 EIS text 输入完成（B-767，提交 `28d40c3`）；IMP-12 的 P1
-> 扩展仍待做。
+> mapping 校验与 EIS text 输入完成（B-767，提交 `28d40c3`）；IMP-29/38
+> 归入未来原生多模态方向，当前不承诺；IMP-12 的 P1 扩展仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -442,12 +442,6 @@
     clipboard 模式被拒绝且不触发剪贴板路径。真实 KWin 是否暴露 EIS text
     设备取决于后端，文档不宣称完整 IME 组合状态。
 
-- [ ] **IMP-29（P2）DMA-BUF 捕获/传输**
-  - 现状：代码显式返回未实现（`../src/desktop/desktop.cpp#L469`），文档
-    列为后续/待定（`DESKTOP.md#L6`、`OPEN-QUESTIONS.md#L13-L16`）。
-  - 验收：先定是否进入范围及与现有 CPU 读回路径的兼容方式，再实现/测试；
-    不把“未实现”能力报告为可用。
-
 - [ ] **IMP-30（P2）真实 KWin/EIS 验收脚本化**
   - 现状：真实 KWin portal 帧验收、真实 EIS 触摸验收仍待
     （`IMPLEMENTATION-STATUS.md#L749`、`#L754`）。
@@ -504,8 +498,6 @@
 
 ## G. 后置 / 待决策（P2）
 
-- [ ] **IMP-38（P2）桌面音频捕获源** — `audio capture source is not
-  implemented`（`../src/desktop/desktop.cpp#L463`）；先决定是否进入范围。
 - [ ] **IMP-39（P2）托盘彻底隐藏** — 当前 xdg-shell 最小化可能仍在任务栏
   （`OPEN-QUESTIONS.md#L17-L19`）；评估合成器特定路径或接受现状。
 - [ ] **IMP-40（P2）AT-SPI 能力增强** — 单节点单动作、无 `text_rects` 时无
@@ -516,9 +508,14 @@
   World 单线程串行、后写覆盖前写；评估是否需要 `expected seq`/事务语义
   （需要改协议或命令约定）。
 
-### 暂不纳入（已明确不做或待用户拍板）
+### 未来方向（当前不承诺，不与近期待办混排）
 
-- 原生多模态（视觉/视频/音频接入）— OPEN-QUESTIONS 第 4 节待决定；
+- **原生多模态（视觉/视频/音频接入）**：当前不做、不承诺；产品范围与
+  验证方式留到未来原生多模态实现时一起决定；
+- **IMP-29（DMA-BUF 捕获/传输）**：与原生多模态同批评估，当前不做、
+  不承诺；代码/能力报告继续明确未实现，不把 CPU 读回冒充 DMA-BUF；
+- **IMP-38（桌面音频捕获源）**：与原生多模态同批评估，当前不做、
+  不承诺；能力报告继续保持音频 false；
 - MCP 客户端 — 以后再做；
 - MCP server / 跨平台 / X11 / 旧 GUI 框架 — 已明确不做；
 - 景默认加密、法律告知/数据主体请求/删除工具 — 作者已定边界（B-445），
