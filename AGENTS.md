@@ -869,7 +869,8 @@
   是字节而非字素、有选区时删除范围覆盖选区；按键文本回退在光标处（不再要求
   文末）移除。未覆盖：text_change_cause、content purpose/hint、v2
   action/language/preedit_hint；preedit 出现时既有选区不会先单独删除（与内部
-  Ui 一致，commit 时替换）；真实 IME 会话端到端未验证。
+  Ui 一致，commit 时替换）；KWin+Fcitx5 第一轮手测已覆盖主链路
+  （docs/history/IME-RESEARCH.md §6），上述扩展项仍未验证。
 - IME/text-input-v3 调研（B-751）：[协议 XML](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/unstable/text-input/text-input-unstable-v3.xml)
   规定 delete 长度按字节且相对选区、done 应用顺序为本端 preedit 清除→delete→
   commit→新 preedit、v2 cursor rectangle 要等 `wl_surface.commit`；对应
@@ -881,8 +882,8 @@
   对应 delete 范围覆盖选区的语义；[Smithay #1883](https://github.com/Smithay/smithay/issues/1883)
   与 [GTK serial MR](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/384)
   说明部分合成器不因状态 commit 发 done、serial 语义有歧义：本客户端按 done
-  批次应用文本事件、不依赖匹配 serial 才发状态，未做真实合成器 end-to-end
-  验证。
+  批次应用文本事件、不依赖匹配 serial 才发状态；KWin+Fcitx5 首轮手测覆盖
+  主链路，实验协议与 IBus 未验证。
 - Wayland IME 协议族调研（2026-12-22，[docs/history/IME-RESEARCH.md](docs/history/IME-RESEARCH.md)）：
   应用侧仍是 `text-input-unstable-v3` 接口 version 2（KWin 6.8.4 实机宣告
   manager v3 version 2）；`text-input-v2` 从未进入 wayland-protocols，是
@@ -904,7 +905,8 @@
   hint/purpose 与 preedit_shown；从不发 text_change_cause；字段 A→B
   切换不强制 disable/enable。另有内部路径不一致：公开 API 已把内容区坐标
   加 CSD margin，但内部 Ui 直连 `wl::Input` 的 Notepad 调用未加（Notepad
-  当前 margin=0，暂未触发）。真实 KWin+Fcitx5 手测和执行优先级待用户结果。
+  当前 margin=0，暂未触发）。真实 KWin+Fcitx5 第一轮手测已覆盖主链路
+  （见下与 docs/history/IME-RESEARCH.md §6）；v2 扩展项仍待验证。
 - 内部 Ui 按键重复修复（B-752，手测发现）：Notepad 把 `wl_keyboard` 的
   press+release 都传入 `FrameInput.keys`，内部 Ui 未检查 `pressed`，导致
   Enter/方向键/Backspace 的 release 被当作第二次按键；普通字符 release 无
@@ -912,9 +914,16 @@
   `pressed=true`），并加 `ui.focus` 回归。Jing 与公开
   `TextEdit::handle_key` 原本已过滤 release。
 - Notepad 右键菜单修复（B-753）：编辑区 `text_area` 会先消费右键 press，
-   应用必须在其前调用 `Ui::context_click`；Notepad 现在右键聚焦 editor 并
-   打开撤销/重做/剪切/复制/粘贴/删除/全选菜单，动作复用原有编辑路径。
-   `ui_agency.notepad` 在虚拟 KWin 下通过真实右键 + 全选断言。
+  应用必须在其前调用 `Ui::context_click`；Notepad 现在右键聚焦 editor 并
+  打开撤销/重做/剪切/复制/粘贴/删除/全选菜单，动作复用原有编辑路径。
+  `ui_agency.notepad` 在虚拟 KWin 下通过真实右键 + 全选断言。
+- IME 手测第一轮（2026-12-22，KWin 6.8.4 + Fcitx5 5.1.25）：Notepad 的
+  preedit/候选窗/提交/Esc/编辑与按键回退、景的焦点切换/Alt-Tab/多窗口/
+  鼠标移动后输入均正常；长文本 >3800 字节超出是因为 Notepad 当时默认
+  `word_wrap=false`，B-754 改为默认 true（菜单可切）。手测记录在
+  `docs/history/IME-RESEARCH.md`；后续待补项：content hint/purpose、
+  text_change_cause、v2 action/language/preedit_hint、show/hide input panel、
+  available actions、同窗口字段切换 re-enable、serial、IBus。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

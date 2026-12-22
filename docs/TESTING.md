@@ -6487,3 +6487,25 @@ cmake --workflow --preset verify-jing-release
   test passed`）。
 - 全量：`verify-jing-release` 161 项测试、52 项 Skipped、`100% tests passed
   out of 161`，退出码 0；公开 ABI 未变。
+
+
+## 333. IME 手测第一轮与 Notepad 默认换行（B-754，2026-12-22）
+
+```sh
+cmake --workflow --preset verify-jing-release
+```
+
+- 用户手测（KWin 6.8.4 + Fcitx5 5.1.25，Notepad 与景）：
+  - Notepad：preedit 显示/光标正常；候选窗跟随折行位和滚动后的 caret，
+    提交、Esc 正常；preedit 中的 Backspace/Delete、选中文本后输入、撤销/
+    重做、IME 提交与按键回退未发现重复或异常；
+  - 景：对话输入框、搜索框、重命名对话框、host 输入框之间切换焦点无
+    preedit 残留；Alt-Tab、多窗口切换正常；鼠标点击移动 caret 后继续
+    输入正常；
+  - 长文本 >3800 字节：Notepad 未自动换行并超出编辑区；核对是 Notepad
+    `word_wrap` 默认 false（非 surrounding 截断问题）。
+- 修复（B-754）：Notepad `word_wrap` 默认改为 true，菜单仍可切换；
+  `docs/NOTEPAD.md` 与 `history/IME-RESEARCH.md` 手测记录同步；未改
+  text-input-v3 surrounding 截断逻辑。
+- 全量：`verify-jing-release` 161 项测试、52 项 Skipped、`100% tests passed
+  out of 161`，退出码 0。

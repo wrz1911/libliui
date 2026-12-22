@@ -152,7 +152,27 @@ wlroots issue #717 以及 KWayland Server 对 `zwp_text_input_v2` 的实现记�
 批次应用文本、不依赖 serial 门控状态发送，这个策略与手测结果无关，但需要
 继续跟踪上游是否最终统一。
 
-## 6. 手测记录（待填）
+## 6. 手测记录
+
+### 2026-12-22 第一轮（KWin 6.8.4 + Fcitx5 5.1.25，用户手测）
+
+已确认：
+
+- Notepad：preedit 显示与光标正常；候选窗跟随折行位和滚动后的 caret，
+  提交、Esc 取消行为正常；preedit 中 Backspace/Delete、选中文本后输入、
+  撤销/重做、IME 提交与按键回退未发现重复或功能异常；
+- 景：对话输入框、搜索框、重命名对话框、host 输入框之间切换焦点不残留
+  preedit；Alt-Tab 与多窗口切换正常；鼠标点击移动 caret 后继续输入正常；
+- 长文本：超过 3800 字节时 Notepad 未自动换行并超出编辑区。经代码核对，
+  当时 Notepad 的 `word_wrap` 默认值是 `false`（格式 → 自动换行可切换），
+  不是 text-input-v3 surrounding 截断引起；随后 B-754 将默认值改为开启，
+  待复测长文本 + IME surrounding 截断路径。
+
+本次结果没有单独确认的项目：content hint/purpose（multiline/password/
+hidden/sensitive、preedit_shown）、`text_change_cause`、`action`/`language`/
+`preedit_hint`、show/hide input panel、available actions、同一窗口内字段切换
+的重新 enable、done serial 状态同步、IBus（本机未安装）、真实 OSK 提交动作。
+这些仍按第 7 节的优先级和 [INPUT-STATE.md](../INPUT-STATE.md) 的实现矩阵跟踪。
 
 本机环境：
 
@@ -161,7 +181,7 @@ wlroots issue #717 以及 KWayland Server 对 `zwp_text_input_v2` 的实现记�
   以让 KWin 启动并连接它；
 - 应用：`libliui_notepad_demo`、景（`examples/jing` 构建产物）。
 
-建议按以下顺序记录（每项写：应用、场景、预期、实际、是否稳定复现、
+后续补充建议按以下顺序记录（每项写：应用、场景、预期、实际、是否稳定复现、
 是否与 preedit/commit/删除/焦点切换/候选窗位置有关）：
 
 1. 启动方式：Fcitx5 由 KWin 虚拟键盘启动还是仅用户自启动；`fcitx5-diagnose`

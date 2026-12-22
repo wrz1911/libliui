@@ -185,7 +185,9 @@ TouchPointer/TabletPointer 后仍能点击”的回归断言。
   已知合成器问题与 serial 歧义见 AGENTS.md）；`text_change_cause`、
   content purpose/hint 以及 v2 的 action/language/preedit_hint 尚未进入公共
   状态/事件结构；preedit 出现时既有选区不会先单独删除（公开 TextEdit 与
-  内部 Ui 都在 commit 时替换选区）；真实 IME 会话端到端未验证。
+  内部 Ui 都在 commit 时替换选区）；KWin+Fcitx5 第一轮手测已覆盖 Notepad/景
+  的 preedit、候选窗、提交/取消、焦点切换与多窗口（见
+  `history/IME-RESEARCH.md` §6），上述扩展项仍未验证。
 
 ### text-input-v3 version 2 实现矩阵（2026-12-22 审计）
 
@@ -233,7 +235,9 @@ KWin+Fcitx5 会话验证。
   commit、无 preedit 的路径仍是风险点；
 - 自动化测试覆盖了 TextEdit 的 IME 文本语义与键位；没有协议级的真实
   合成器/IME 端到端自动化，`core.input_wayland` 是事件注入；真实
-  KWin+Fcitx5 手测待补。
+  KWin+Fcitx5 第一轮手测已覆盖 Notepad/景的 preedit、候选窗、提交/取消、
+  焦点切换与多窗口（见 `history/IME-RESEARCH.md` §6）；v2 扩展项与 IBus
+  仍待验证。
 
 高优先级发现（按影响排序）：
 
