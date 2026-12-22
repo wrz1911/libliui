@@ -171,6 +171,10 @@ wlroots issue #717 以及 KWayland Server 对 `zwp_text_input_v2` 的实现记�
   补 core/`ui::TextLayout` 的 4000 字节测试；用户复测景输入框长文本换行
   已解决（2026-12-22），IME surrounding 截断路径仍未单独验证。
 
+- 用户总结（2026-12-22）：当前常用 IME 管理、输入状态管理和编辑功能均已
+  实现，手测判断问题不大；下面的 v2 扩展与 IBus 仍属后续完善，不阻塞当前
+  常用路径。
+
 本次结果没有单独确认的项目：content hint/purpose（multiline/password/
 hidden/sensitive、preedit_shown）、`text_change_cause`、`action`/`language`/
 `preedit_hint`、show/hide input panel、available actions、同一窗口内字段切换

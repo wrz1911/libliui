@@ -923,7 +923,9 @@
   输入框（不是 Notepad），Notepad 默认换行保持 false，根因与修复见 B-755。
   手测记录在 `docs/history/IME-RESEARCH.md`；后续待补项：content hint/purpose、
   text_change_cause、v2 action/language/preedit_hint、show/hide input panel、
-  available actions、同窗口字段切换 re-enable、serial、IBus。
+  available actions、同窗口字段切换 re-enable、serial、IBus。用户总结
+  （2026-12-22）：常用 IME 管理、输入状态管理和编辑功能均已实现、问题
+  不大；上述 v2 扩展与 IBus 属后续完善，不阻塞当前常用路径。
 - 景输入框长词折行（B-755）：core `wrap_paragraph` 在 UAX #14 无断点且最早
   候选已超宽时按扩展字素边界回退折行（仅单字素宽于 max_width 才允许溢出）；
   带空格长段落原本正常；补 core 与公开 `TextLayout` 4000 字节无断点测试；
