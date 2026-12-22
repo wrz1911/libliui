@@ -572,6 +572,14 @@
     `agency.atspi` 端到端测试覆盖多动作和第 1 字符矩形。
 - [ ] **IMP-41（P2）Path 布尔运算/变形** — 当前未提供
   （`CANVAS-ROADMAP.md#L30`）；按真实需求决定优先级。
+  - 评估结论（B-781，当前不实现）：Canvas 已经通过
+    `translate/scale/rotate/set_transform` 对 Path 的绘制、描边和
+    `push_clip_path` 生效；Path 本身支持直线/二次/三次 Bézier、arcTo、
+    常用形状、nonzero/even-odd、精确 bounds/contains 和 Text outline Path。
+    当前没有景、奇门、Canvas acceptance 或公开示例的真实消费者需要
+    union/intersect/difference/xor，也没有路径 morph/非仿射变形需求。
+    完整曲线布尔运算需要处理 Bézier 求交、填充规则、自交、数值稳定性和
+    缓存键，成本高且会扩大公共 ABI；因此不新增 API，待出现具体需求再单独立项。
 - [ ] **IMP-42（P2）World 多 Session 写事务/乐观并发** — 多 Session 共享
   World 单线程串行、后写覆盖前写；评估是否需要 `expected seq`/事务语义
   （需要改协议或命令约定）。

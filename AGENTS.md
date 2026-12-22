@@ -1069,6 +1069,10 @@
   action_count/actions，新增 `libliui_ui_a11y_take_action_requests`，旧
   角色推导单动作保留；World 节点新增 `text.rects`/C descriptor
   `text_rects`，供 Text 字符几何使用。C 符号 755。
+- Path 布尔/变形评估（B-781，2026-12-23，IMP-41）：当前不做。Canvas 已有
+  仿射变换，Path 已有曲线/形状/填充规则/bounds/contains/Text outline；无
+  真实 union/intersect/difference/xor 或 morph 消费者。待具体几何需求出现
+  再单独设计；不新增公共 ABI。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的

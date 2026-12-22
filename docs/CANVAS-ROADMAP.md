@@ -155,6 +155,22 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   批量/异步生成或文本布局缓存；
 - 不因微基准单独扩大公共 ABI 或重写渲染架构。
 
+### 后置评估：Path 布尔运算/变形（B-781，当前不做）
+
+- **已有替代**：Canvas 状态栈的 `translate`/`scale`/`rotate`/`set_transform`
+  已经作用于 Path 填充、描边和 `push_clip_path`；Path 提供直线、二次/三次
+  Bézier、`arcTo`、rect/ellipse/circle/rounded_rect/arc、nonzero/even-odd、
+  bounds/contains，以及 Text outline Path。现有示例和应用没有布尔结果或
+  Path morph 的真实消费者。
+- **不做的原因**：真正的路径布尔运算需要 Bézier/圆弧求交、fill-rule 合并、
+  自交与退化几何、数值稳定性、结果缓存和新的公共 ABI；这是一套独立几何
+  子系统，不是 Canvas 当前绘制管线的必要补丁。路径级非仿射变形同样没有
+  当前需求，Canvas 的仿射变换已覆盖绘制和裁剪语义。
+- **重新评估触发条件**：出现需要布尔裁剪/布尔掩码的 SVG 式图标或图形编辑
+  能力、需要对 Text outline 做集合运算、需要把 Path 变换烘焙到
+  bounds/contains 结果，或已有真实应用明确要求 union/intersect/difference/
+  xor/morph 时，再单独设计并补齐测试；在此之前不新增 API。
+
 2026-12-20（B-612，B-641/B-643/B-644/B-645 后续补齐）：真实窗口 Path 回调
 记录基准已落地；当前 B-764 复测 64 条新几何约 1.25ms（B-641 queue+flush），
 GPU 分项、present timing 与受控 capture 基准见 `PERFORMANCE.md`。早期

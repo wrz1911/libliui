@@ -1049,6 +1049,10 @@
   保留旧角色推导单动作路径；World 节点新增 `text.rects` 与 C descriptor
   `text_rects`，AT-SPI Text 字符几何使用该矩形。`agency.atspi` 覆盖
   多动作和字符矩形，`ui.accessibility` 等回归通过；C 符号 754→755。
+- Path 布尔/变形评估（B-781/IMP-41）：当前不实现。Canvas 仿射变换已覆盖
+  Path 绘制/描边/裁剪，Path 已有曲线、常用形状、填充规则、bounds/contains
+  和 Text outline；没有真实 union/intersect/difference/xor 或 morph 消费者，
+  不新增公共 ABI，等待具体需求。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、
