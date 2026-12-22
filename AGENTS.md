@@ -896,6 +896,15 @@
   text-input-v3 的实现者。本项目继续只走 text-input-v3 v2、不做 v1/v2/X11
   回退；下一步按手测补 content hint/purpose、text_change_cause、
   action/language/preedit_hint、show/hide_input_panel、set_available_actions。
+- text-input-v3 v2 实现完善度审计（2026-12-22，[docs/INPUT-STATE.md](docs/INPUT-STATE.md)）：
+  当前是“可用子集”而非完整 v2 客户端：行为请求 10 项中 5 项已发、
+  1 项仅固定值（content_type）、4 项未发；事件 9 项中 5 项完整、
+  preedit_string 仅部分（cursor_end/选区清理
+  缺失）、action/language/preedit_hint 接收后丢弃。高优先级：content
+  hint/purpose 与 preedit_shown；从不发 text_change_cause；字段 A→B
+  切换不强制 disable/enable。另有内部路径不一致：公开 API 已把内容区坐标
+  加 CSD margin，但内部 Ui 直连 `wl::Input` 的 Notepad 调用未加（Notepad
+  当前 margin=0，暂未触发）。真实 KWin+Fcitx5 手测和执行优先级待用户结果。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

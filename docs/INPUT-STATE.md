@@ -187,6 +187,74 @@ TouchPointer/TabletPointer 后仍能点击”的回归断言。
   状态/事件结构；preedit 出现时既有选区不会先单独删除（公开 TextEdit 与
   内部 Ui 都在 commit 时替换选区）；真实 IME 会话端到端未验证。
 
+### text-input-v3 version 2 实现矩阵（2026-12-22 审计）
+
+范围是应用侧 `zwp_text_input_v3` version 2（不含 IME 侧的 input-method
+协议；本库不是 IME）。结论：**基础文字输入链路可用，但还不是完整的
+version 2 客户端**；下面的“已实现”只表示代码路径存在，不代表已在真实
+KWin+Fcitx5 会话验证。
+
+请求（不计 `destroy`；行为请求共 10 项）：
+
+| 请求 | 状态 | 说明 |
+|---|---|---|
+| `enable` / `disable` | 已实现 | enabled 切换或 focus enter 时发送；**字段 A→B 切换不会强制重新 enable**，当前应用依赖 surrounding 变化让 IME 自己收敛 |
+| `set_surrounding_text` | 已实现（有截断） | 3800 字节 UTF-8 窗口；超过窗口的选区会被裁到窗口边界；空字符串与“不支持 surrounding”的协议歧义未特别处理 |
+| `set_cursor_rectangle` | 已实现（内部直连路径有坐标缺口） | 公开 `window.set_text_input` 已把内容区坐标加 CSD margin 转成 surface-local；内部 Ui 直连 `wl::Input` 的 Notepad 调用没有加 margin（Notepad 当前 margin=0，暂未触发；其他内部调用者开 CSD shadow 时会偏移） |
+| `set_content_type` | 部分实现 | 只在 enable 时发送 `NONE/NORMAL`；公共 `TextInputState` 没有 hint/purpose，无法告诉 IME multiline、password/hidden、sensitive_data、preedit_shown 等 |
+| `set_text_change_cause` | 未实现 | 从不发送，默认 cause 永远是 `input_method`；鼠标/方向键/按键回退等外部编辑后 IME 可能不取消或更新 preedit |
+| `set_available_actions` | 未实现 | 不向 IME 宣告可执行 action |
+| `show_input_panel` / `hide_input_panel` | 未实现 | v2 的 OSK 显式控制没有公共入口 |
+| `commit` | 已实现 | 与状态变化一起提交；状态按需重发依赖 `ti_want_`/`ti_sent_` 比较 |
+
+事件（v3 version 2 共 9 项）：
+
+| 事件 | 状态 | 说明 |
+|---|---|---|
+| `enter` / `leave` | 已实现 | 按 surface 保存/恢复状态；leave 清 preedit/pending，并向旧焦点送空批次 |
+| `preedit_string` | 部分实现 | 保存 preedit 与 `cursor_begin`；`cursor_end` 被忽略，公共事件不能表示高亮范围；preedit 出现时既有选区不会先单独删除 |
+| `commit_string` | 已实现 | 经 `TextEdit::apply_text_input` 按批处理提交 |
+| `delete_surrounding_text` | 已实现 | 公开 TextEdit 按 UTF-8 字节删除并覆盖选区，一次批次一次撤销快照 |
+| `done` | 已实现（serial 简化） | 文本变更按 done 批次应用；serial 被忽略，未实现“serial 不匹配时不改当前状态并重发 pending”的完整同步策略 |
+| `action` / `language` / `preedit_hint` | 未实现 | 监听器接收但丢弃；公共 `TextInputEvent` 没有这些字段 |
+
+状态与协议边界：
+
+- manager 绑定 version 2，旧合成器回退 version 1；`destroy` 在 Input 析构
+  时完成；
+- version 2 的 cursor rectangle 在 text-input commit 后等待下一个
+  `wl_surface.commit`；核心渲染路径满足这一点，帧外调用
+  `set_text_input` 仍需应用随后 `request_frame()`；
+- `ti_want_`/`ti_sent_` 是“已发送”乐观跟踪，不等 done；配合绝对状态请求
+  通常可用，但没有实现协议文本要求的完整 serial 状态机；
+- 只有一个 seat / 一个 text-input 对象；项目当前不处理多 seat；
+- 键盘事件无论 text-input 是否 enabled 都带文本；应用靠按键回退和
+  `key_text_history` 去重，这不是 text-input-v3 标准的一部分，IME 直接
+  commit、无 preedit 的路径仍是风险点；
+- 自动化测试覆盖了 TextEdit 的 IME 文本语义与键位；没有协议级的真实
+  合成器/IME 端到端自动化，`core.input_wayland` 是事件注入；真实
+  KWin+Fcitx5 手测待补。
+
+高优先级发现（按影响排序）：
+
+1. **content hint/purpose 与 `preedit_shown`**：当前固定 `NONE/NORMAL`，
+   多行、密码/隐藏、敏感输入均未告知 IME；应用明明在本地绘制 preedit，却没
+   声明 `preedit_shown`。
+2. **`text_change_cause`**：外部编辑不通知 IME，可能造成 preedit 残留或
+   IME 状态不更新。
+3. **字段切换**：同一窗口内从一个可编辑字段切到另一个时，没有强制
+   disable/enable 语义；需确认 KWin+Fcitx5 是否会在 surrounding/cursor
+  变化后正确重置，或由 API 提供字段切换手段。
+4. 其余 v2 能力：`action`/`language`/`preedit_hint`、输入面板显示控制和
+   可用 action 宣告均未实现。
+
+另外有一个中等优先级的内部路径不一致：公开 API 已把内容区光标矩形加
+CSD margin；内部 Ui 直连 `wl::Input::set_text_input` 的 Notepad 调用没有
+这一步。Notepad 当前 `margin()==0`，所以现有手测不受影响；将来内部应用
+启用 CSD shadow 或把内部 Ui 直连接口开放给新调用方时需要补齐（建议统一在
+`wl::Window` 侧做 content→surface 转换，或在接口注释中强制调用方传
+surface-local）。
+
 ## 7. 明确不在本表内
 
 - 显式指针捕获、跨窗口/越界拖拽：Wayland 没有客户端可用的显式 grab，
