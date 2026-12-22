@@ -14,8 +14,9 @@
 > 常见 Markdown 编辑辅助已完成（B-758）；IMP-13 的彩色/位图字形能力
 > 查询与回退已完成（B-759）；IMP-14 手动压缩完成（B-760）；IMP-17 定时器
 > 持久化完成（B-761）；IMP-18 自由文本询问完成（B-762）；IMP-15 的 RPC
-> 远端 unixd shell（默认主机 shell/fs）核对与测试完成（B-763）；IMP-12
-> 的 P1 扩展仍待做。
+> 远端 unixd shell（默认主机 shell/fs）核对与测试完成（B-763）；Canvas
+> D 组 P1（IMP-20..25）完成（B-764，提交 `6c8d4d2`）；IMP-12 的 P1 扩展
+> 仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -327,7 +328,7 @@
   - 验收：新增 pattern 资源或扩展 Image Paint 语义，实现隐式坐标空间原点、
     不随当前变换缩放、独立 pattern transform 与 Canvas 2D 对齐；补离屏
     像素测试与公开文档/LLM 词表；ABI 实验性同步。
-  - 已完成（B-764）：扩展 Image Paint（`LIBLIUI_CORE_PAINT_FLAG_PATTERN`、
+  - 已完成（B-764，提交 `6c8d4d2`）：扩展 Image Paint（`LIBLIUI_CORE_PAINT_FLAG_PATTERN`、
     `pattern_matrix[6]`、`pattern_repeat`；C++ `Paint::image_pattern`）。
     pattern 锚定 Canvas 逻辑原点、不随当前变换；2×3 矩阵从图像像素映射到
     Canvas 逻辑坐标；repeat/repeat-x/repeat-y/no-repeat 由 shader 直接处理。
@@ -340,7 +341,7 @@
   - 验收：二选一：实现非预乘插值（更新 shader/LUT/测试与性能数据），或
     正式在 CANVAS-CONTRACT/LLM 词表声明预乘是 libliui 的既定语义并解释
     偏离；不得保持“未完成”悬置。
-  - 已完成（B-764，选择声明语义）：CANVAS-CONTRACT/USAGE/ROADMAP 与
+  - 已完成（B-764，提交 `6c8d4d2`，选择声明语义）：CANVAS-CONTRACT/USAGE/ROADMAP 与
     LLM 词表明确预乘 alpha 插值为 libliui 既定语义，解释与 Canvas 2D
     非预乘规范有意偏离；移除“后续对齐项”措辞，不改变着色器/LUT。
 
@@ -351,7 +352,7 @@
   - 验收：定义状态对象范围并实现 save/restore 一致恢复；老调用不改变默认
     行为；测试、契约与 ABI 同步；若决定保持无全局样式，则明确写入契约并
     移除“缺口”表述。
-  - 已完成（B-764，选择保持无全局样式）：明确 Canvas 没有全局 Paint/
+  - 已完成（B-764，提交 `6c8d4d2`，选择保持无全局样式）：明确 Canvas 没有全局 Paint/
     文字样式/混合状态，save/restore 只覆盖 transform、clip、global alpha；
     每次绘制显式传入样式。契约与 `canvas.h` 注释同步，移除“缺口”含义。
 
@@ -360,7 +361,7 @@
   - 验收：在所有者声明的对象范围内，把既有 draw* 产生的绘制与语义对象关联
     并可观察（不推断私有状态）；示例/测试/契约；World/CanvasAgency 投影
     同步。
-  - 已完成（B-764）：新增公开 Canvas 绘制观察钩子与
+  - 已完成（B-764，提交 `6c8d4d2`）：新增公开 Canvas 绘制观察钩子与
     `libliui_canvas_agency_begin_legacy_draw`/`end_legacy_draw`；所有者
     显式包住既有 draw*，Canvas 只计数实际原语；sync 发布
     `<object>:draw` 子节点（`{"draws":N}`），不读取私有状态。离屏测试覆盖
@@ -372,7 +373,7 @@
   - 验收：在真实窗口基准下降低新几何每帧回调/帧时间；优先评估异步/批量/
     临时资源复用；保持像素结果一致与公开语义不变；更新 CANVAS-ROADMAP/
     PERFORMANCE 的数字。
-  - 已完成（B-764 复核，B-641 实现）：真实窗口基准复测 64 条新几何
+  - 已完成（B-764，提交 `6c8d4d2`；复核 B-641 实现）：真实窗口基准复测 64 条新几何
     frame callback 约 1.25ms（reuse 0.036ms、recreate 0.058ms），GPU
     mask batch 约 2.43ms、主 draw 约 1.84ms；掩码仍是同步批量生成，但
     生产路径已 queue+flush，不再每个掩码一次 submit/wait。数字写入
@@ -383,7 +384,7 @@
     （`CANVAS-ROADMAP.md#L146-L149`）。
   - 验收：受控测量并优化（或提供明确的异步/分帧读回路径）；保持“下一帧
     一次性 BGRA8”公开语义；测量结果写入 PERFORMANCE/CANVAS-ROADMAP。
-  - 已完成（B-764，选择异步路径）：新增
+  - 已完成（B-764，提交 `6c8d4d2`，选择异步路径）：新增
     `libliui_core_window_capture_next_async`/C++ `capture_next_async`，
     产生帧不等待读回，在后续拥有者帧递送同一份一次性预乘 BGRA8；
     `capture_next` 语义不变。新增受控 0 路径 capture 基准：sync 回调
