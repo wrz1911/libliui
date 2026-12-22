@@ -1,0 +1,148 @@
+# Material v0 能力盘点与下一批计划（IMP-26）
+
+状态：只读盘点完成（2026-12-22，基线 `0660b6b`）。本文记录 Material v0
+已经具备的能力、硬限制与缺口；**文中的“建议”都不是已承诺的公共能力**。
+IMP-26 仍保持未完成，原因是缺少一次覆盖 Material Paint、自定义顶点/UBO
+等能力的 Fresh-Agent 级公开验收。
+
+## 1. 结论
+
+Material v0 的定位是**受控的离屏着色器滤镜 + Paint 材质**，不是任意 GPU
+绘制系统：
+
+- 自定义 SPIR-V fragment shader，可配合自定义 4 顶点 triangle-strip 顶点
+  shader；
+- 作为 Layer filter，或通过 Material Paint 填充/描边 Path；
+- 参数通道为 push constant（112 字节）、每材质 256 字节动态 UBO、最多 4 个
+  额外 Image 纹理槽；
+- 管线按顶点/片元 SPIR-V 字节在进程内缓存。
+
+它已经覆盖“自定义成像法则”的垂直路径，但离“完整 Material”还缺公开闭环、
+可诊断性、部分资源所有权保障和若干明确的表达边界。补齐前应先决定这些
+边界哪些属于 v1 承诺，避免把任意几何/计算管线等大能力提前写进 ABI。
+
+## 2. 已实现（v0 的事实）
+
+| 能力 | 现状 |
+|---|---|
+| Shader | fragment SPIR-V；`create_with_vertex` 可替换为 4 顶点 triangle strip；入口固定 `main` |
+| Push constant | 112 字节：`params`、`source_index`、`extra0..2`、4 个额外纹理索引、4 个 `vec4` uniform |
+| UBO | set 1 / binding 0，动态 UBO arena，每材质 256 字节 std140 槽；vertex 与 fragment 可读 |
+| 纹理 | set 0 / binding 0 的全局 `sampler2D textures[]`；额外纹理槽 0..3，由 shader 从 push constant 取索引 |
+| 输出 | 单一 RGBA16F attachment，输出预乘 RGBA |
+| 使用位置 | Layer filter；Material Paint 的 Path fill/stroke（经临时 Layer + 路径 mask） |
+| 组合 | 可位于已有 Layer 内；嵌套 Layer 的 Material job 顺序有测试 |
+| 生命周期 | Material 可在最后一次绘制后销毁；uniform slot 延迟回收；Layer 保存 MaterialId，复用前必须清除/替换材质 |
+| 失败/恢复 | 无效 SPIR-V/pipeline 创建失败；设备丢失后旧句柄的 setter 返回 `INVALID_STATE`，destroy 仍安全 |
+
+已有离屏测试覆盖：fragment swap、额外参数、额外纹理、Image wrap、mipmap、
+uniform 槽、UBO、自定义顶点镜像、vertex UBO、Material Paint fill/stroke、
+嵌套 Material filter。公开 `examples/canvas-acceptance` 在真实窗口中覆盖了
+一个 fragment Material Layer filter。
+
+## 3. 缺口（按优先级）
+
+### P0：公开教学与 Fresh-Agent 闭环
+
+- `docs/AGENT-ACCEPTANCE.md` 明确记录：演练场景尚未覆盖 Material Paint、
+  自定义顶点/UBO。虽然实现和离屏测试存在，只读公开材料的 Agent 没有一次
+  完整可复制的验收来证明这些能力可组合。
+- `docs/CANVAS-USAGE.md` 的 Material 示例仍是最小 fragment filter；自定义
+  4 顶点、vertex/fragment 共享 UBO、Material Paint、额外纹理槽缺少可直接
+  复制的完整公开例子。
+- **下一批建议**：先补一个公开示例/验收场景（真实窗口 + 像素断言 + C++
+  公开头文件 only），覆盖 filter、Paint fill/stroke、自定义顶点 UBO 和至少
+  一个额外纹理。无需新增 ABI。
+
+### P1：可诊断性与公开能力边界
+
+- `Material` 创建只返回 `libliui_result`；没有公开的 SPIR-V 编译错误、
+  反射检查或“push constant/描述符布局不匹配”诊断。Agent 写错接口时只能
+  得到 `INVALID_ARGUMENT`/`INVALID_STATE`。
+- 内部限制没有公开查询入口：最多 256 个 Material uniform slot、最多 4 个
+  额外纹理、112 字节 push constant、256 字节 UBO；全局纹理数组上限为
+  1024。错误行为可以观察，但调用方无法预先查询。
+- **下一批建议**：补公开 capability/limits 常量或只读查询 API，至少在
+  `material.h` 文档中列出当前硬限制；错误诊断先以文档和测试补齐，是否增加
+  更细的错误详情 API 再决定。
+
+### P1：资源所有权与恢复
+
+- 额外纹理槽保存的是裸 `TextureId`；`libliui_core_material_set_texture` 的
+  注释要求 Image 在所有使用该 Material 的 pass 存活。Image 被销毁后继续
+  复用 Material，公开契约依赖调用方而不是引用计数/代际校验。
+- Layer 保存 MaterialId；Layer 之后还要绘制时，调用方必须先清除/替换材质
+  再销毁 Material。设备丢失后旧 Material 句柄失效，需要重新创建；没有自动
+  重建。
+- **下一批建议**：先决定“借用资源、调用方负责”是否作为永久边界；若要加强，
+  再考虑引用/代际校验和 device-loss 后的重建策略。不要在盘点阶段先扩张
+  所有权语义。
+
+### P1：颜色空间与输入
+
+- Layer 带 Material 时只接受 `LINEAR_BT2020`；`layer_set_color_space` 和
+  `layer_set_material` 都会拒绝其他颜色空间（见 [layer.cpp](../src/core/layer.cpp)）。
+  因此 sRGB/P3/其他离屏编码不能直接作为 Material filter 输入，Material
+  Paint 的临时层也走默认线性工作空间。
+- Material filter 的 source 是当前 Layer 的内容；shader 没有 Canvas
+  backdrop/destination 输入。Material Paint 的 source 是白色 Path 覆盖，
+  shader 不能直接读取路径 mask 或路径外背景。
+- **下一批建议**：先明确 v1 是否支持“材质读取 backdrop/其他 Layer/路径
+  mask”。若不支持，在契约和 LLM 词表中写成明确边界，避免 Agent 用额外
+  纹理槽拼出不安全的替代方案。
+
+### P1/P2：几何与自定义管线范围
+
+- 当前管线固定：4 顶点 triangle strip、无 vertex buffer/属性/index buffer/
+  instancing、无自定义 blend/depth/cull/viewport/MSAA/MRT。
+- 自定义顶点 shader 只能从 `gl_VertexIndex` 派生几何；纹理描述符只对
+  fragment 阶段可见，vertex 可读 UBO/push constant 但不能采样纹理。
+- `docs/CANVAS-ROADMAP.md` 明确不提供 ImGui 式任意用户 draw callback；但
+  “完整 Material”是否意味着任意顶点格式/网格/管线状态，目前没有公开决定。
+- **下一批建议**：先做范围决定。若目标是受控后处理，则把“无任意顶点缓冲/
+  任意管线状态”写入契约；只有真实应用需要任意网格时，再设计独立的网格/
+  几何 API，不把 2D 滤镜 API 悄然扩张成通用引擎。
+
+### P2：参数粒度、容量与性能
+
+- 公开 setter 修改的是 Material 句柄自身；没有 per-draw/per-layer 的参数
+  覆盖。相同 shader 的不同效果在同一帧内需要创建多个 Material；Material
+  Paint 在临时 Layer 上共享同一组参数。
+- MaterialId 创建后不复用；销毁只清空槽对象，容器条目保留。对每次新建再
+  销毁的调用方，ID/容器增长是长期运行观察项。
+- 管线缓存只有进程内 SPIR-V 字节比较，没有持久化 `VkPipelineCache`，也没有
+  cache 淘汰；Material Paint 每次经过临时 Layer/filter texture。
+- **下一批建议**：增加 Material filter/Paint 的成本基准和一次长运行 churn
+  测试；按真实数据决定是否需要 per-draw 参数、ID 复用或持久化管线缓存。
+  这些都是实现/性能问题，先不要为新机制承诺公共 ABI。
+
+### P2：World/Agency 可观察性
+
+- `libliui_canvas_agency_object` 只有 text/layer/path/image 载体；
+  `libliui_core_layer_state` 只报告 `HAS_MATERIAL`，没有 Material id、
+  shader 身份或参数。
+- **下一批建议**：先确定 Material 是否需要成为 World 资源。若需要，优先
+  补只读 state/标识，不把内部 SPIR-V/UBO 布局直接暴露到协议。
+
+## 4. 明确不是缺口（当前设计边界）
+
+- **任意 ImGui 式 draw callback**：Canvas 明确选择 Material/Layer 作为受控
+  扩展入口。
+- **运行时 GLSL/Slang 编译**：v0 的公开约定是调用方提供 SPIR-V；是否增加
+  编译/关卡工具是开发者体验问题，不是当前 Material 功能缺失。
+- **3D 深度、计算管线、存储缓冲区/图像**：超出当前 Canvas 2D 的对象语义；
+  若要进入，应先扩展 Canvas 契约，而不是把它们算作 Material v0 的遗漏。
+
+## 5. 推荐的下一批实现顺序
+
+1. **Batch A（P0，无新 ABI）**：公开 Material 示例 + Fresh-Agent 验收场景，
+   覆盖 Material Paint、自定义顶点/UBO、额外纹理；同步
+   `CANVAS-USAGE`、`AGENT-ACCEPTANCE`、`TESTING`。
+2. **Batch B（P1，先文档后 ABI）**：公开限制/capability；补齐错误与边界测试
+   （非法 SPIR-V、布局不匹配、设备丢失、非线性 Layer）。
+3. **Batch C（P1/P2，需设计决定）**：backdrop/颜色空间/几何范围/参数粒度
+   四选一或分阶段；结论先写入契约，再决定 ABI。
+4. **Batch D（P2）**：Material 性能基准、churn 测试、管线缓存策略。
+
+在 Batch A 完成前，不在公开文档中把 Material Paint、自定义顶点/UBO 说成
+“Fresh-Agent 已验证”。

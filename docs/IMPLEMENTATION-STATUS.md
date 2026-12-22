@@ -344,7 +344,8 @@
   source-atop/xor 以及 source-in/source-out/destination-in/destination-atop/
   copy（B-596，Paint 自动全画布 Layer）组合模式与 Paint blur filter（v0），
   Paint color-matrix filter 已实现（B-575）；Paint shadow/glow filter 已实现
-  （B-577）；完整 Material 仍未完成
+  （B-577）；完整 Material 仍未完成（v0 缺口盘点与下一批候选见
+  [`MATERIAL.md`](MATERIAL.md)）
   （Material v0 已支持 Layer 上的自定义 SPIR-V fragment
   filter、自定义 4 顶点 triangle-strip 顶点 shader、共享 dynamic UBO arena
   （每材质 256B 槽）与按 SPIR-V 字节缓存的 pipeline）；Image v0 已实现不可变
