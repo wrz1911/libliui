@@ -5194,7 +5194,8 @@ nlohmann::json Agent::context_history(bool &truncated,
 }
 
 bool Agent::compact_context(std::size_t budget,
-                            const std::string &model) {
+                            const std::string &model,
+                            bool minimal_keep) {
     if (!settings_.compaction_enabled ||
         budget == 0 ||
         history_.size() < 2) {
@@ -5212,7 +5213,13 @@ bool Agent::compact_context(std::size_t budget,
         keep_chars =
             std::min(settings_.compaction_keep_recent_bytes, keep_chars);
     }
-    if (keep_chars == 0) {
+    if (minimal_keep) {
+        // Context-overflow recovery: bypass the retention policy and fold
+        // everything except the newest message (plus its tool pairing) in
+        // one maximal balanced reduction.
+        keep_chars = 0;
+    }
+    if (keep_chars == 0 && !minimal_keep) {
         return false;
     }
     std::size_t start = history_.size();
@@ -5275,33 +5282,68 @@ bool Agent::compact_context(std::size_t budget,
         return false;
     }
 
-    // One summarization call over a JSON array of messages. The summary
-    // request itself must stay below the model window: `earlier` can be
-    // nearly a full window at the trigger threshold, so larger histories
-    // are summarized in chunks and then reduced (map-reduce).
+    // The summarization request replays the conversation's own system
+    // prompt, the messages being condensed verbatim and the same tool
+    // schema, appending the compaction instruction as the final user
+    // message. It is then a genuine prefix of the regular request, so the
+    // provider's prefix cache stays warm (only the instruction is new).
+    // The summary request itself must stay below the model window:
+    // `earlier` can be nearly a full window at the trigger threshold, so
+    // larger histories are summarized in chunks and then reduced.
+    nlohmann::json summary_tools = nlohmann::json::array();
+    const auto append_summary_tool = [&](const nlohmann::json &tool) {
+        const std::string name =
+            tool.value("function", nlohmann::json::object())
+                .value("name", std::string{});
+        if (name.empty()) {
+            return;
+        }
+        if (!settings_.tool_filter || settings_.tool_filter(name)) {
+            summary_tools.push_back(tool);
+        }
+    };
+    for (const nlohmann::json &tool : tools_description()) {
+        append_summary_tool(tool);
+    }
+    for (const nlohmann::json &tool : dynamic_tools()) {
+        append_summary_tool(tool);
+    }
     const auto request_summary =
-        [&](const nlohmann::json &payload)
+        [&](const nlohmann::json &payload, bool merge)
         -> std::expected<std::string, std::string> {
-        nlohmann::json request = {
-            {"model", model.empty() ? settings_.model : model},
-            {"messages",
-             nlohmann::json::array(
-                 {{{"role", "system"},
-                   {"content",
-                    "你正在压缩一段正在进行的 Agent 对话。请用对话使用的语言，"
+        nlohmann::json summary_messages = nlohmann::json::array();
+        summary_messages.push_back(
+            {{"role", "system"}, {"content", settings_.system_prompt}});
+        for (const auto &message : payload) {
+            summary_messages.push_back(message);
+        }
+        summary_messages.push_back(
+            {{"role", "user"},
+             {"content",
+              merge
+                  ? "以下是较早对话的若干分段摘要。请把它们合并成一份给后续"
+                    "模型阅读的紧凑摘要。保留：用户目标与约束、已确认的决定、"
+                    "重要事实、文件和路径、执行的命令与关键结果、未完成的"
+                    "步骤和错误。不要编造，不要输出寒暄；只输出摘要正文，"
+                    "不要调用工具。"
+                  : "你正在压缩一段正在进行的 Agent 对话。请用对话使用的语言，"
                     "写一份给后续模型阅读的紧凑摘要。保留：用户目标与约束、"
                     "已确认的决定、重要事实、文件和路径、执行的命令与关键结果、"
-                    "未完成的步骤和错误。不要编造，不要输出寒暄。"}},
-                  {{"role", "user"},
-                   {"content",
-                    "以下是较早的对话消息（JSON 数组）：\n" +
-                        safe_dump(payload)}}})},
+                    "未完成的步骤和错误。不要编造，不要输出寒暄；只输出摘要"
+                    "正文，不要调用工具。"}});
+        nlohmann::json request = {
+            {"model", model.empty() ? settings_.model : model},
+            {"messages", std::move(summary_messages)},
             {"stream", true},
             {"stream_options", {{"include_usage", false}}},
             {"temperature", 0},
             {"max_tokens", 2048},
             {"reasoning_effort", "none"},
         };
+        if (!summary_tools.empty()) {
+            request["tools"] = summary_tools;
+            request["tool_choice"] = "auto";
+        }
         if (settings_.summarize) {
             return settings_.summarize(request);
         }
@@ -5332,7 +5374,7 @@ bool Agent::compact_context(std::size_t budget,
         64u * 1024u, budget / 2);
     std::string summary_text;
     if (safe_dump(earlier).size() <= summary_payload_cap) {
-        auto summary = request_summary(earlier);
+        auto summary = request_summary(earlier, false);
         if (!summary || summary->empty()) {
             return false;
         }
@@ -5348,7 +5390,7 @@ bool Agent::compact_context(std::size_t budget,
                 if (chunk.empty()) {
                     return true;
                 }
-                auto part = request_summary(chunk);
+                auto part = request_summary(chunk, false);
                 if (!part || part->empty()) {
                     return false;
                 }
@@ -5360,8 +5402,13 @@ bool Agent::compact_context(std::size_t budget,
             for (std::size_t index = 0; index < start; ++index) {
                 const std::size_t estimate =
                     history_message_bytes(index) + 1;
+                // Do not split before a tool result: a chunk replayed as raw
+                // messages must not start with an orphan tool message.
+                const bool orphan_tool =
+                    history_[index].value("role", "") == "tool";
                 if (!chunk.empty() &&
-                    chunk_bytes + estimate > summary_payload_cap) {
+                    chunk_bytes + estimate > summary_payload_cap &&
+                    !orphan_tool) {
                     if (!flush()) {
                         return false;
                     }
@@ -5381,7 +5428,7 @@ bool Agent::compact_context(std::size_t budget,
                 if (group.empty()) {
                     return true;
                 }
-                auto part = request_summary(group);
+                auto part = request_summary(group, true);
                 if (!part || part->empty()) {
                     return false;
                 }
@@ -5453,6 +5500,19 @@ bool Agent::compact_context(std::size_t budget,
             ++seen_tools;
         }
         compacted.push_back(std::move(message));
+    }
+    // Reject a summary that does not shrink the history: committing it
+    // would only make the next request larger.
+    std::size_t compacted_bytes = 0;
+    for (const auto &message : compacted) {
+        compacted_bytes += safe_dump(message).size() + 8;
+    }
+    std::size_t previous_bytes = 0;
+    for (const std::size_t bytes : history_bytes_) {
+        previous_bytes += bytes;
+    }
+    if (compacted_bytes >= previous_bytes) {
+        return false;
     }
     history_ = std::move(compacted);
     refresh_history_bytes();
@@ -7353,8 +7413,11 @@ bool Agent::run_turn_impl(std::string_view wish) {
                     context_retries <
                         settings_.context_overflow_retry_limit) {
                     ++context_retries;
-                    const bool compacted =
-                        compact_context(effective_budget, active_model);
+                    // Max reduction: bypass the normal retention policy and
+                    // keep only the newest balanced tail.
+                    const bool compacted = compact_context(
+                        effective_budget, active_model,
+                        /*minimal_keep=*/true);
                     if (!compacted) {
                         effective_budget = std::max<std::size_t>(
                             effective_budget / 2, 512);

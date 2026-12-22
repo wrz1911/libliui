@@ -6273,3 +6273,28 @@ ctest --test-dir build -R '^jing\.markdown$' --output-on-failure
 - B-743：Jing 的 `examples/jing/main.cpp` 直接 include `libliui/ui/markdown.hpp` 并使用
   本地 `jing_markdown_options()` 注入 `jing-copy-code:`；删除旧
   `examples/jing/markdown.hpp`，测试 target 不再把 examples/jing 加进 include path。
+
+
+## 327. 摘要请求热前缀、摘要不缩就放弃、溢出最大缩减（B-744，2026-12-22）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+ctest --test-dir build -R '^jing\.' --output-on-failure -j 4
+```
+
+- `compact_context()` 的摘要请求不再用「单独 system 指令 + dump(earlier)
+  JSON」：重放 `settings_.system_prompt` + 被压缩消息原文 + 与主请求相同的
+  tools，末尾追加一条 user 压缩指令（`merge` 参数区分「压缩」与「合并
+  分段摘要」两种指令）；分段 map 的 chunk 原样重放，切块不落在 tool 结果
+  之前（`orphan_tool` 检查），reduce 传 `merge=true`；
+- 提交压缩前比较新 `compacted` 与原 `history_bytes_` 的序列化字节总数，
+  若 `compacted_bytes >= previous_bytes` 返回 false、不改 `history_`；
+- `compact_context(budget, model, minimal_keep)` 新增 `minimal_keep`：
+  `keep_chars=0`（保留策略被绕过，只保留最新消息及 tool 配对）；仅
+  `context_length_exceeded` 重试路径传 true；
+- `jing.agent` 断言：摘要请求 messages 首条为 system prompt、末条为 user
+  指令且含原历史内容（`c` 序列）、带非空 `tools`；分段 map 请求含原消息
+  （`m` 序列，reduce 合并调用除外）；新测试「不缩的摘要被拒绝」（summarize
+  返回 20000 字节 x、断言请求里无【较早对话摘要】）；
+- 全部 `jing.*` 50 项通过；Debug `libliui_jing` 与 Release `libliui_jing`
+  重建成功。

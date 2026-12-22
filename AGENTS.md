@@ -1853,6 +1853,12 @@
     保留段里较旧（非最新 4 条）的 tool 结果瘦身成一行 artifact 指针；
     `history_bytes_` 缓存每条历史消息的序列化字节数，
     `tool_schema_dump_size` 缓存内置工具 schema 的 dump 字节数。
+    摘要请求重放热前缀（B-744）：system prompt + 被压缩消息原文 + 同主请求
+    的 tools，末尾一条 user 压缩指令；map chunk 原样重放（切块不落在 tool
+    结果前），reduce 用合并指令。摘要若不比原历史序列化字节数小就返回
+    false 不改 `history_`。`context_length_exceeded` 重试调用
+    `compact_context(..., minimal_keep=true)`（`keep_chars=0`，仅保留最新
+    消息及 tool 配对）做最大缩减。
   - 景的模型请求失败重试：HTTP 408/409/425/429/5xx 与传输失败（超时等）
     按指数退避重试 `model_retry_limit`（默认 2）次、起始
     `model_retry_backoff_ms`（默认 800ms），每次发出 `model_retry` 事件；

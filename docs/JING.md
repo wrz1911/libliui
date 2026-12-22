@@ -1331,6 +1331,17 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   tool 结果瘦身**（只留最近 4 条完整；更早的长结果缩成一行“较早的工具
   结果已省略 … artifact_id=…，需要时用 artifact_read 读取”）；完整历史仍
   在 SQLite/artifact 中；
+  **摘要请求重放热前缀**（B-744）：摘要调用重放原
+  `settings_.system_prompt`、被压缩消息原文和与主请求相同的 tools，末尾
+  追加一条 user 压缩指令（不再把 `earlier` dump 成 JSON 塞进 user 消息）
+  ——摘要请求成为主请求的真实前缀，只有最后那条指令是新的，命中 provider
+  的前缀缓存；分段 map 的 chunk 同样原样重放（切块不落在 tool 结果之前），
+  reduce 阶段用「合并分段摘要」指令；**摘要不缩就放弃**（B-744）：提交前
+  比较新历史与旧历史的序列化字节数，若不更小则 `compact_context` 返回
+  false 且不改 `history_`；**溢出恢复最大缩减**（B-744）：收到
+  `context_length_exceeded` 重试时调用
+  `compact_context(..., minimal_keep=true)`，绕过常规保留量
+  （`keep_chars=0`，只保留最新消息及其 tool 配对），失败再退回预算减半；
 - 每一步模型请求在历史消息之后追加一条动态状态 system 消息（不进入
   `history_`）：当前本地时间（含时区与星期，如
   `2026-12-20 19:27:22 CST (UTC+0800) 周日`）、上下文用量（仅当上次 usage

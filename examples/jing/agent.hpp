@@ -553,7 +553,8 @@ private:
     [[nodiscard]] std::string desktop_activate_window(
         std::string_view arguments);
     [[nodiscard]] bool compact_context(
-        std::size_t budget, const std::string &model = {});
+        std::size_t budget, const std::string &model = {},
+        bool minimal_keep = false);
     std::vector<std::string> take_queued_messages();
     bool append_pending_messages();
     void emit_turn_cancelled() const;

@@ -1760,13 +1760,15 @@ DSH 把上下文 token 管理拆成一族可选插件：
 - **阈值扣输出预留/余量**：DSH 用 `min(W×0.8, W−O−B)` 而不是纯 80%。景目前是
   窗口 × 80%；若请求带大 `max_output_tokens`，可扣掉输出预留与 headroom 再算
   触发线。
-- **摘要复用热前缀**：DSH 把摘要做成「原对话消息 + 末尾一条指令」以命中前缀
-  缓存；景的 `compact_context` 是「单独 system prompt + dump(earlier) 的 JSON」，
-  每次都全价。可以改成重放原消息原文 + 短指令的方式，同时更利于模型理解。
-- **压缩有效性校验**：DSH 要求摘要严格小于被遮范围；景可在 compact 后比新旧
-  字节数，不缩就放弃。
-- **溢出路径专用**：DSH 在 `CONTEXT_WINDOW_EXCEEDED` 时把保留量归零做最大缩减；
-  景已有 `context_overflow_retry_limit` 的预算减半，两者可对照。
+- **摘要复用热前缀**（已落地 B-744）：DSH 把摘要做成「原对话消息 + 末尾一条
+  指令」以命中前缀缓存；景的 `compact_context` 是「单独 system prompt +
+  dump(earlier) 的 JSON」，每次都全价。改成重放原消息原文 + 短指令的方式，
+  同时更利于模型理解。
+- **压缩有效性校验**（已落地 B-744）：DSH 要求摘要严格小于被遮范围；景在
+  compact 后比新旧字节数，不缩就放弃。
+- **溢出路径专用**（已落地 B-744）：DSH 在 `CONTEXT_WINDOW_EXCEEDED` 时把保留
+  量归零做最大缩减；景的 overflow 重试改走 `minimal_keep=true`，保留失败仍
+  退回预算减半。
 - **修剪先行**：DSH 的 pruner 在摘要前跑、可能直接省掉一次模型调用；景的
   `tool_result_preview`（头 1200 + 尾 800 + artifact）在入库时已做，压缩时还有
   旧结果瘦身（B-735），方向一致。

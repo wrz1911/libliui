@@ -502,9 +502,21 @@ int main() {
             ++summaries;
             last_summary_model =
                 request.value("model", std::string());
-            check(request.dump().find("较早的对话消息") !=
+            const auto &messages = request.at("messages");
+            check(messages.is_array() && messages.size() >= 3 &&
+                      messages.front().value("role", "") == "system" &&
+                      messages.front().value("content", "") ==
+                          settings.system_prompt &&
+                      messages.back().value("role", "") == "user",
+                  "compaction request replays the prompt prefix and "
+                  "ends with the instruction");
+            check(request.dump().find(std::string(50, 'c')) !=
                       std::string::npos,
-                  "compaction request contains earlier messages");
+                  "compaction request replays earlier messages");
+            check(request.contains("tools") &&
+                      request.at("tools").is_array() &&
+                      !request.at("tools").empty(),
+                  "compaction request reuses the tool schema prefix");
             return "较早对话摘要";
         };
         bool compacted_request_seen = false;
@@ -558,6 +570,51 @@ int main() {
     }
 
     {
+        // A summary that does not shrink the history is rejected: the
+        // history is left untouched and the request carries no summary.
+        jing::AgentSettings noshrink_settings = settings;
+        noshrink_settings.context_byte_budget = 500;
+        noshrink_settings.compaction_keep_recent_bytes = 100;
+        int noshrink_summaries = 0;
+        noshrink_settings.summarize =
+            [&](const nlohmann::json &)
+            -> std::expected<std::string, std::string> {
+            ++noshrink_summaries;
+            return std::string(20000, 'x');
+        };
+        bool noshrink_summary_seen = false;
+        auto noshrink_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") == "system" &&
+                    message.value("content", "").find(
+                        "【较早对话摘要】") != std::string::npos) {
+                    noshrink_summary_seen = true;
+                }
+            }
+            return assistant_text_response("不缩就不压。");
+        };
+        jing::Agent noshrink_agent(
+            noshrink_settings, noshrink_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        nlohmann::json noshrink_history = nlohmann::json::array();
+        for (int index = 0; index < 8; ++index) {
+            noshrink_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(200, 'x')}});
+        }
+        check(noshrink_agent.set_history(noshrink_history),
+              "set history for rejected compaction");
+        check(noshrink_agent.run_turn("不缩的愿望"),
+              "no-shrink compaction turn completes");
+        check(noshrink_summaries >= 1,
+              "oversized summary was attempted");
+        check(!noshrink_summary_seen,
+              "summary that does not shrink the history is rejected");
+    }
+
+    {
         // Compaction with an oversized earlier history summarizes in chunks
         // (map-reduce) so the summary request itself stays bounded.
         jing::AgentSettings reduce_settings = settings;
@@ -567,9 +624,12 @@ int main() {
             [&](const nlohmann::json &request)
             -> std::expected<std::string, std::string> {
             ++reduce_summaries;
-            check(request.dump().find("较早的对话消息") !=
-                      std::string::npos,
-                  "chunked summary request contains earlier messages");
+            const bool reduce_call =
+                request.dump().find("分段摘要") != std::string::npos;
+            check(reduce_call ||
+                      request.dump().find(std::string(100, 'm')) !=
+                          std::string::npos,
+                  "chunked summary request replays earlier messages");
             return "片段摘要" + std::to_string(reduce_summaries);
         };
         bool reduce_summary_seen = false;
@@ -766,9 +826,9 @@ int main() {
             [&](const nlohmann::json &request)
             -> std::expected<std::string, std::string> {
             ++summaries;
-            check(request.dump().find("较早的对话消息") !=
+            check(request.dump().find(std::string(50, 'u')) !=
                       std::string::npos,
-                  "usage compaction request contains earlier messages");
+                  "usage compaction request replays earlier messages");
             return "用量摘要";
         };
         int usage_calls = 0;
