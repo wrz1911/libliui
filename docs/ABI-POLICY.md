@@ -65,16 +65,20 @@ include/libliui/ui_agency/*.h    UI → World 投影 C ABI（实验性）
 include/libliui/canvas_agency/*.h Canvas → World 投影 C ABI（实验性）
 include/libliui/unix/*.h     可选 unix 能力模块 C ABI（实验性）
 include/libliui/unix/*.hpp   可选 unix 能力模块 C++26 封装
+include/libliui/desktop/*.h  可选 desktop 能力模块 C ABI（实验性）
+include/libliui/desktop/*.hpp 可选 desktop 能力模块 C++26 封装
+include/libliui/tray/*.h     可选 tray 能力模块 C ABI（实验性）
+include/libliui/tray/*.hpp   可选 tray 能力模块 C++26 封装
 include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块 C ABI（实验性）
 include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块 C++26 封装
 ```
 
 `libliui_core`、`libliui_ui` 与可选 `libliui_image`/`libliui_net`/
-`libliui_icons`/`libliui_agency`/`libliui_agency_atspi`/`libliui_agency_host`/`libliui_ui_agency`/`libliui_canvas_agency`/`libliui_unix`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth`/`libliui_media_oauth_accounts`/`libliui_media_lyrics`/`libliui_media_playlist`/`libliui_media_cover`/`libliui_media_library`/`libliui_media_metadata` 的 C ABI
+`libliui_icons`/`libliui_agency`/`libliui_agency_atspi`/`libliui_agency_host`/`libliui_ui_agency`/`libliui_canvas_agency`/`libliui_unix`/`libliui_desktop`/`libliui_tray`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth`/`libliui_media_oauth_accounts`/`libliui_media_lyrics`/`libliui_media_playlist`/`libliui_media_cover`/`libliui_media_library`/`libliui_media_metadata` 的 C ABI
 前缀分别为 `libliui_core_`、`libliui_ui_`、`libliui_image_`、
 `libliui_agency_`、`libliui_agency_atspi_`、`libliui_agency_host_`、
 `libliui_ui_agency_`、`libliui_canvas_agency_`、`libliui_unix_`、
-`libliui_net_`、`libliui_icons_`、`libliui_media_core_`、
+`libliui_net_`、`libliui_icons_`、`libliui_desktop_`、`libliui_tray_`、`libliui_media_core_`、
 `libliui_media_audio_decode_`、`libliui_media_player_` 和
 `libliui_media_local_`、`libliui_media_audio_output_` 和
 `libliui_media_ui_`、`libliui_media_providers_`、`libliui_media_net_` 和
@@ -175,7 +179,7 @@ libliui_core_window_create(libliui_core_app *app,
 
 - 公共 C 头是接口唯一真源；文档由头文件或人工同步维护；
 - ABI 快照已建立：32 个公共共享库 target 均有 `expected_*_abi.txt` 符号
-  快照，124 个公共 C 头由 13 份头快照覆盖，`core.abi_inventory` 防止遗漏；
+  快照，126 个公共 C 头由 13 份头快照覆盖，`core.abi_inventory` 防止遗漏；
   这些快照是实验阶段的可见性/回归工具，不是冻结承诺；有意修改时同步更新；
 - 每次公开接口改动都要在决策/迁移记录中说明影响；
 - 可选用 `abi-compliance-checker`、`libabigail` 或自定义符号/布局检查工具，

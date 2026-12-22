@@ -50,6 +50,9 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`PLATFORMS.md`](PLATFORMS.md)：Linux 硬基线、Wayland/systemd/Vulkan/C++26，
   Windows 仅评估，macOS 无限期延后；
 - [`THEMING.md`](THEMING.md)：主题 token；
+- [`THEME-FILE.md`](THEME-FILE.md)：主题文件格式与 `apply_theme_text`/
+  `load_theme_file` 用法；
+- [`FONTS.md`](FONTS.md)：五族字体公开入口、`set_fonts` 与运行期切换；
 - [`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md)：**实验性设计草案**；
   纯 LLM 使用的样式与排版求解器“巽为风”；Phase 1 prototype 见
   [xun.hpp](../include/libliui/xun.hpp)；
@@ -62,7 +65,8 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`MATERIAL-C-DECISIONS.md`](MATERIAL-C-DECISIONS.md)：Material Batch C 范围决策（backdrop、颜色空间、几何/管线、per-draw 参数）；
 - [`MEDIA-PIPELINE.md`](MEDIA-PIPELINE.md)：媒体音频流式解码、PipeWire 输出与 player 参考管线；
 - [`DESKTOP.md`](DESKTOP.md)：原生 Wayland 桌面捕获与输入控制可选模块（portal、PipeWire 捕获、OCR、KWin 窗口与 EIS 输入已落地；DMA-BUF/音频归入未来原生多模态方向，当前不承诺）；
-- [`TRAY.md`](TRAY.md)：`libliui_tray` 托盘模块、景关闭到托盘、动态菜单与品牌像素图标设计；
+- [`TRAY.md`](TRAY.md)：`libliui_tray` 托盘模块、景关闭到托盘、动态菜单与品牌
+  像素图标设计；当前只声明/验证 KWin（B-779），其他合成器未评估；
 - [`MULTIMODAL.md`](MULTIMODAL.md)：未来原生视频/音频多模态接口预留（Agent 媒体描述、artifact 传输、DeepSeek adapter 边界）；
 - [`STATIC-LINKING.md`](STATIC-LINKING.md)：静态归档边界；
 - [`TESTING.md`](TESTING.md)、[`CI.md`](CI.md)、[`PERFORMANCE.md`](PERFORMANCE.md)：

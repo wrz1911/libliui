@@ -49,9 +49,10 @@
   selection 委托现有 text-runs 内核。布局和 shaping 仍由调用时的 Canvas 字体/
   shaping 环境决定；BuiltLayout 以 Fonts 实例、完整文本/run 样式/max_width
   为键做线程局部 LRU 复用（B-594），布局只存 glyph 身份/位置而不存 atlas
-  UV；run 视觉样式支持
-  bold、underline、strikethrough、overline（B-592），装饰只影响绘制，不改变
-  布局、命中、选区或光标；`libliui_core_text_outline` / `Text::outline`
+  UV；run 视觉样式支持 bold、italic、run 级 family/weight、line-height、
+  letter-spacing、underline/strikethrough/overline 与装饰颜色/厚度
+  （B-592/B-757）；装饰只影响绘制，不改变布局、命中、选区或光标；
+  `libliui_core_text_outline` / `Text::outline`
   可把布局后的字形轮廓替换写入 Path（B-593），只包含矢量 glyph，不含
   装饰/阴影，颜色字形返回 UNSUPPORTED；UAX #14 无断点的超长词/URL 会按
   扩展字素边界回退折行（仅单个字素宽于 max_width 时才允许溢出，B-755），
@@ -328,7 +329,9 @@ Path 构成，不应变成互相独立的底层类别。
 - flatten/tessellation 的结果不被应用依赖为 ABI，但测量与命中必须与绘制
   一致。
 
-后续可以增加布尔运算、路径变形等，但不能改变基础模型；文本轮廓已由 Text outline Path 提供。
+当前不提供布尔运算或路径级变形（B-781 评估后暂不做，理由与触发条件见
+`CANVAS-ROADMAP.md`）；未来若增加也不能改变基础模型。文本轮廓已由
+Text outline Path 提供。
 
 ## 5. 绘制：Paint
 
@@ -400,7 +403,9 @@ Layer 不是“控件容器”，也不引入树形布局语义。需要保留�
 - 文本内容、选区、光标、IME、可编辑性属于 World/Agency；
 - 同一份文本状态不能为视觉和语义各存一份；
 - Canvas 至少需要 shaped run、测量、字形绘制、阴影与超采样；
-- 当前 run 样式支持 bold、underline、strikethrough、overline；装饰线位置优先
+- 当前 run 样式支持 bold、italic、run 级 family/weight、line-height、
+  letter-spacing、underline/strikethrough/overline 与装饰颜色/厚度
+  （B-592/B-757）；装饰线位置优先
   取字体自身度量（underline 用 FreeType `underline_position/thickness`，
   strikethrough 用 HarfBuzz OS/2 strikeout offset/size，overline 用字体
   ascender），缺失时回退到 descent*0.45、size*6/21、ascent；装饰只影响绘制，
@@ -411,9 +416,9 @@ Layer 不是“控件容器”，也不引入树形布局语义。需要保留�
   颜色/位图 glyph 返回 UNSUPPORTED。轮廓坐标与 draw 的段落 top-left 语义
   一致，仍由 Canvas 变换在 Path 绘制时施加；
 - BuiltLayout 缓存已提供（B-594）：同一 Fonts 实例内按完整文本、run 样式、
-  max_width 与字体环境复用，跨 Painter/帧命中；当前 API 没有运行时字体回退
-  变更，未来若加入此类变更必须更换 Fonts 实例（获得新 ID）使缓存失效；
-  缓存不保存 atlas UV 或 GPU 资源；
+  max_width 与字体环境复用，跨 Painter/帧命中；`Application::set_fonts` 可在
+  运行期切换字体族（B-738，下一帧生效），调用方需请求一帧并使旧
+  LayoutCache 失效/重建 Fonts 实例；缓存不保存 atlas UV 或 GPU 资源；
 - 后续富文本/更多装饰/遮罩必须复用同一 shaping、字体资源与布局缓存语义。
 
 ## 8. Material：可扩展 GPU 绘制

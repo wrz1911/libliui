@@ -452,14 +452,15 @@ plan 可用但违反规则（裁剪、低对比、过小点击区）；`info` �
 | `xun.patch` | 修改 | 以稳定 id 原子增删改 Scene；返回新 revision；支持 `expected_revision` |
 | `xun.measure` | 纯查询 | 不建 Scene 也能测文本/leaf 的内在尺寸、最小/最大、行盒 |
 | `xun.solve` | 纯查询 | Scene + theme + viewport + scale + state → StylePlan/LayoutSnapshot/diagnostics |
-| `xun.inspect` / `xun.why` | 纯查询 | 单节点/路径的 computed box、style 来源、换行/溢出/冲突原因 |
+| `xun.inspect` | 纯查询 | 单节点副本与诊断（computed box、换行/溢出/冲突）；`xun.why` 仍是设计候选，当前未实现 |
 | `xun.diff` | 纯查询 | 两个 revision 的语义、style、layout、诊断差异和失效集合 |
-| `xun.validate` | 纯查询 | 在不改变 Scene 的前提下运行规则检查（对比度、裁剪、点击区、约束等） |
-| `xun.hit` / `xun.where` | 纯查询 | 点 ↔ 节点/行范围、节点 ↔ 根坐标矩形的映射 |
+| `xun.validate` | 纯查询 | 当前只聚合 Plan 布局诊断并追加 sRGB 对比度；裁剪/点击区/重叠等扩展规则未接入 |
+| `xun.hit` | 纯查询 | 点 → 最深层命中节点、命中链、文本行/字节范围；`xun.where`（反向矩形映射）仍是设计候选，当前未实现 |
 | `render.snapshot` + GPU/present 基准 | 已有 | 验证真实渲染与呈现；巽为风不提供第二套渲染观察路径 |
 
-`xun.solve` 接受 `detail`/`nodes` 过滤；`xun.patch` 返回新 revision，不允许
-隐式局部修改。工具可以批量接收 operation，避免一节点一次请求。
+当前实际 dispatcher 只接受完整 `scene`/`viewport` 求解（没有 `detail`/`nodes`
+过滤）；`xun.patch` 返回新 revision，不允许隐式局部修改。工具可以批量接收
+operation，避免一节点一次请求。
 
 ### 10.2 C++ 和 JSON 的关系
 

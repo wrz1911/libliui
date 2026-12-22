@@ -78,7 +78,8 @@ JSON 输入只接受本 schema 中的字段；未知字段、未知 kind/role/st
 - `Length`：数字（逻辑像素）或 `{"token":"lg"}` / `{"px":16}`。
 - `padding`：整体数值/长度，或 `left/top/right/bottom` 对象。
 - `Style`：`text_role`、`text_color`、`fill`、`border`、`border_width`、
-  `text_align`、`text_scale`、`opacity`、`radius`；颜色/文本 role 使用公开枚举名。
+  `text_align`、`text_scale`、`opacity`、`scale`、`radius`；颜色/文本 role
+  使用公开枚举名。
   `font_family` 可为 `default` 或 `alternate`；`custom_text_color` /
   `custom_fill` / `custom_border` 可引用 Theme 自定义色；ResolvedStyle 的 `text` 对象
   另带 `alternate` 布尔值。`Style` 另可带 `text_mix` / `fill_mix` / `border_mix`，每项是

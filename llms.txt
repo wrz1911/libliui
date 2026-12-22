@@ -60,8 +60,9 @@
 - Group: `Layer` (alpha, blend, blur, mask, color space, material).
 - Image: `Image` (premultiplied RGBA8/RGBA16F, wrap, mipmap);
   Image Paint supports `image_tile`, `image_tile_x`, `image_tile_y`.
-- Text: `Text` (immutable paragraph), `TextStyle` (bold, underline,
-  strikethrough, overline, shadow), `measure`/`draw`/`hit_test`/
+- Text: `Text` (immutable paragraph), `TextStyle` (bold, italic, run-level
+  family/weight, line-height, letter-spacing, underline/strikethrough/overline,
+  decoration color/thickness, shadow), `measure`/`draw`/`hit_test`/
   `position_at`/`selection_rects`/`outline`.
 - Clipping: `Canvas::push_clip`/`pop_clip` for rectangles; free
   `push_clip_path(canvas, path)` / `pop_clip_path(canvas)` for paths
@@ -117,9 +118,10 @@
 - No Qt/GTK-style widget tree, CSS, layout engine, or forced visual language.
 - Paint modes 8..12 use a temporary full-canvas Layer; Layer modes 8..12 only
   cover the layer's composite region.
-- CanvasPattern implicit origin/no-scale/independent pattern transform is not
-  implemented; Image Paint uses an explicit path-local image rect plus Image
-  wrap.
+- CanvasPattern is implemented as an Image Paint pattern flag: it anchors at
+  the Canvas logical origin, ignores the current Canvas transform, and uses an
+  independent `pattern_matrix`/repeat mode (B-764). Ordinary Image Paint still
+  uses an explicit path-local image rect plus Image wrap.
 - Color/bitmap glyphs cannot produce `Text::outline` (returns UNSUPPORTED).
 - Do not use private headers for public examples.
 

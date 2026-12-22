@@ -27,7 +27,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | 能力 | 现状 | 主要缺口 |
 |---|---|---|
 | Canvas 状态 | save/restore 覆盖变换、clip、全局 alpha；legacy draw* 经临时 Layer 跟随变换 | 没有全局 blend/Paint/文字样式状态；当前风格由每次调用给出 |
-| Path | 直线/二次/三次 Bézier/arcTo、rect/ellipse/circle/rounded_rect/arc 便捷构造、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边与便捷形状已补；布尔运算、路径变形仍未提供；文本轮廓由 Text outline Path 提供 |
+| Path | 直线/二次/三次 Bézier/arcTo、rect/ellipse/circle/rounded_rect/arc 便捷构造、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边与便捷形状已补；布尔运算、路径变形仍未提供（B-781 评估后暂不做）；文本轮廓由 Text outline Path 提供 |
 | Stroke | 宽度、butt/round/square cap、miter/round/bevel join、miter limit | 虚线/offset 已补；几何级描边仍在 CPU 展平后生成掩码 |
 | Paint | solid、两色/多 stop linear·radial·conic、image、CanvasPattern 模式（B-764）、Material；blur、color-matrix、shadow/glow；完整 Porter-Duff 13 模式（B-591、B-596；8..12 自动全画布 Layer） | 布尔/路径变形、Paint 更多滤镜；stop 插值采用既定预乘语义（有意偏离 Canvas 2D） |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material；blend 支持 source-in/out、destination-in/atop、copy（B-595） | 无独立 layer tree；符合不引入布局/控件树的边界；后五种只在层合成区域生效 |

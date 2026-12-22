@@ -75,7 +75,7 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 | 用户可能说 | 规范入口 | 关键语义 |
 |---|---|---|
 | 一段文字 | `Text::create(runs, max_width)` 或 `Text::create(text, style, max_width)` | 不可变段落；创建无需 Canvas |
-| 文字样式 | `TextStyle` | size、color、bold、underline、strikethrough、overline、shadow |
+| 文字样式 | `TextStyle` | size、color、bold、italic、run 级 family/weight、line_height、letter_spacing、underline/strikethrough/overline、decoration_color/decoration_thickness、shadow |
 | 文本装饰 | 同上 | 位置优先用字体度量；无度量时回退 |
 | 测量 | `Text::measure(canvas)` | 需要活动 Canvas；布局缓存按 Fonts 实例和完整输入复用 |
 | 画文字 | `Text::draw(canvas, x, y)` | `(x, y)` 是段落 top-left |
@@ -153,8 +153,10 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 分配剩余空间 | `xun::SizeSpec::fill(weight)` | `row` 宽度 / `column` 高度；父轴必须有界 |
 | 增量布局 | `xun::LayoutCache` + `Engine::solve(..., &cache)` | 调用方持有；节点子树签名 + 环境 + roles/theme 身份；命中时复用测量和诊断 |
 
-当前是 Phase 1 prototype：未实现全局 role registry 和 grid 高度 Hug 的
-行高 Fill。
+当前是 Phase 1 prototype；明确的未接入边界见
+[`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) §15.2 与
+`xun::catalog().limitations`（当前 10 条，含 global role registry、grid span、
+文本样式覆盖、交互状态机和扩展 validate/why/where 等）。
 
 ## 5. 单位、空间与生命周期
 

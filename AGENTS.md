@@ -962,7 +962,8 @@
   line_height（逻辑像素最小行盒）、letter_spacing（簇间逻辑像素）、
   decoration_color/thickness；旧 struct_size 兼容；Shaper 缓存键包含字距，
   family 按解析后的面进入布局/Atlas 缓存，缺失字形回退全局链；UI document
-  与 Markdown 支持 italic；xun 公开节点样式未暴露新字段（IMP-37）；
+  与 Markdown 支持 italic；xun 公开节点样式不接入新字段（IMP-37/B-778
+  已决定，原因见 XUN limitations）；
   `core.cpp_application`、`jing.markdown` 回归通过。
 - Markdown 下一轮范围调研（2026-12-22，详见
   `docs/history/MARKDOWN-RESEARCH.md`）：现有自研行级解析器缺 Setext/

@@ -14,10 +14,6 @@
   PipeWire 帧捕获、PNG/JPEG 预览、OCR、KWin 窗口与 EIS 输入，并接入
   Agency `observe.desktop`/`input.desktop`；见 [`DESKTOP.md`](DESKTOP.md)。
   其他 source 选择形状与更细粒度的运行期授权仍待定；
-- 托盘模式：`libliui_tray` 与景关闭到托盘已落地（B-488），首版用
-  xdg-shell 最小化 + 激活恢复。当前**只声明 KWin（KDE Plasma 6）为支持
-  路径**，其他合成器尚未评估；KWin 上也不保证从任务栏彻底移除。IMP-39
-  已接受这一现状，不实现合成器私有路径或窗口重建，见 [`TRAY.md`](TRAY.md)；
 - 桌面免干扰：已确定不采用 root/uinput（B-489）；window source、
   `source_type`/`mapping_id` 与 EIS ready 校验已落地（B-767）；portal
   不暴露被选窗口 UUID，因此不做 KWin active-window 身份比对；
@@ -69,7 +65,8 @@
   归入未来实现，当前不承诺；见 [`MULTIMODAL.md`](MULTIMODAL.md)；
 - 动态插件 ABI；
 - 跨平台可访问性/屏幕阅读器；
-- 用户自定义主题文件格式与主题编辑器；
+- 图形化主题编辑器（主题文件格式、加载/保存和 token 覆盖已由
+  [`THEME-FILE.md`](THEME-FILE.md) 与 B-727 落地，编辑器仍待决定）；
 - 外部事件循环嵌入；
 - MCP 客户端（让 Agent 使用外部 MCP 工具，作为手和脚；以后再做）；
 - 更高级的图形、文本与媒体扩展。
@@ -80,6 +77,10 @@ Linux 唯一支持、Arch Linux rolling 基线、Wayland only、无 X11、system
 C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT 许可、
 不使用 Qt/GTK/SDL/GLFW/GLib/ImGui、不实现 MCP server、不做真实显示器
 亮度/色彩仪器测量。这些都是已确定约束，不再列为开放问题。
+
+托盘隐藏也已定边界：当前只声明/验证 KWin（KDE Plasma 6），其他合成器
+尚未评估；接受 xdg-shell 最小化 + 激活恢复的现状（B-779），见
+[`TRAY.md`](TRAY.md)。
 
 ## 4. 需要用户明确决定的延后项
 
