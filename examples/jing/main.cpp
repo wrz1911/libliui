@@ -1017,10 +1017,12 @@ float question_row_height(const jing::UserQuestion &question) {
 
 Rect question_panel_rect(const jing::UserQuestion &question) {
     const float width = std::min(680.0f, window_width - 32.0f);
+    const float free_text_height =
+        question.allow_free_text ? 54.0f : 0.0f;
     const float height = std::min(
         window_height - 32.0f,
         138.0f + question_row_height(question) * question.options.size() +
-            76.0f);
+            76.0f + free_text_height);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
@@ -1038,6 +1040,28 @@ Rect question_skip_rect(const jing::UserQuestion &question) {
     const Rect panel = question_panel_rect(question);
     return Rect{panel.x + 24.0f, panel.y + panel.height - 52.0f,
                 96.0f, 36.0f};
+}
+
+Rect question_text_rect(const jing::UserQuestion &question) {
+    const Rect panel = question_panel_rect(question);
+    if (!question.allow_free_text) {
+        return {};
+    }
+    return Rect{panel.x + 24.0f,
+                panel.y + 138.0f +
+                    question_row_height(question) *
+                        question.options.size() +
+                    8.0f,
+                panel.width - 48.0f - 104.0f, 38.0f};
+}
+
+Rect question_submit_rect(const jing::UserQuestion &question) {
+    const Rect field = question_text_rect(question);
+    if (field.width <= 0.0f) {
+        return {};
+    }
+    return Rect{field.x + field.width + 8.0f, field.y, 96.0f,
+                field.height};
 }
 
 Rect delete_session_dialog_rect() {
@@ -7719,13 +7743,21 @@ public:
         return request->answer;
     }
 
-    void resolve_question(bool skipped, std::size_t index) {
+    void resolve_question(bool skipped, std::size_t index,
+                          std::string custom = {}) {
         if (!pending_question_) {
             return;
         }
         jing::UserQuestionAnswer answer;
         if (skipped) {
             answer.skipped = true;
+        } else if (!custom.empty() &&
+                   pending_question_->allow_free_text) {
+            std::string text = trim_copy(custom);
+            if (text.empty()) {
+                return;
+            }
+            answer.text = std::move(text);
         } else if (index < pending_question_->options.size()) {
             answer.selected =
                 pending_question_->options[index].label;
@@ -7744,12 +7776,14 @@ public:
                 question_displayed_.reset();
             }
             pending_question_.reset();
+            question_edit_.reset();
             question_cv_.notify_all();
             send_remote_command(
                 {{"type", "question"},
                  {"skipped", skipped},
                  {"selected",
-                  skipped ? std::string{} : answer.selected}});
+                  skipped ? std::string{} : answer.selected},
+                 {"text", answer.text}});
             status = busy_ ? "景正在思考…" : "待命";
             request_frame();
             return;
@@ -7763,6 +7797,7 @@ public:
             }
         }
         pending_question_.reset();
+        question_edit_.reset();
         question_cv_.notify_all();
         status = busy_ ? "景正在思考…" : "待命";
         request_frame();
@@ -7786,6 +7821,7 @@ public:
             }
         }
         pending_question_.reset();
+        question_edit_.reset();
         question_cv_.notify_all();
         request_frame();
     }
@@ -8802,6 +8838,7 @@ public:
             question_displayed_.reset();
         }
         pending_question_.reset();
+        question_edit_.reset();
         question_cv_.notify_all();
         if (agency_pump_.joinable()) {
             agency_pump_.request_stop();
@@ -13576,6 +13613,22 @@ public:
                     contains(question_skip_rect(*pending_question_),
                              event.x, event.y)) {
                     resolve_question(true, 0);
+                    return;
+                }
+                if (pending_question_ &&
+                    pending_question_->allow_free_text &&
+                    question_edit_ &&
+                    contains(question_submit_rect(*pending_question_),
+                             event.x, event.y)) {
+                    std::string text =
+                        trim_copy(question_edit_->text());
+                    if (!text.empty()) {
+                        resolve_question(
+                            false,
+                            pending_question_->options.size(),
+                            std::move(text));
+                    }
+                    return;
                 }
             }
             return;
@@ -14451,8 +14504,51 @@ public:
         if (pending_question_) {
             if (event.keysym == XKB_KEY_Escape) {
                 resolve_question(true, 0);
-            } else if (event.keysym >= XKB_KEY_1 &&
-                       event.keysym <= XKB_KEY_9) {
+                return;
+            }
+            if (pending_question_->allow_free_text && question_edit_) {
+                const auto result =
+                    question_edit_->handle_key(event);
+                if (result) {
+                    if (result->action ==
+                        libliui::ui::TextEditKeyAction::submit) {
+                        std::string text =
+                            trim_copy(question_edit_->text());
+                        if (!text.empty()) {
+                            resolve_question(
+                                false,
+                                pending_question_->options.size(),
+                                std::move(text));
+                        }
+                    } else if (result->action ==
+                               libliui::ui::TextEditKeyAction::cancel) {
+                        resolve_question(true, 0);
+                    } else if (result->action ==
+                               libliui::ui::TextEditKeyAction::paste) {
+                        if (window != nullptr) {
+                            (void)window->request_paste_text();
+                        }
+                    } else if (result->action ==
+                                   libliui::ui::TextEditKeyAction::copy ||
+                               result->action ==
+                                   libliui::ui::TextEditKeyAction::cut) {
+                        if (question_edit_->has_selection() &&
+                            window != nullptr) {
+                            (void)window->copy_text(std::string(
+                                question_edit_->selection()));
+                            if (result->action ==
+                                libliui::ui::TextEditKeyAction::cut) {
+                                (void)question_edit_
+                                    ->erase_selection();
+                            }
+                        }
+                    }
+                }
+                request_frame();
+                return;
+            }
+            if (event.keysym >= XKB_KEY_1 &&
+                event.keysym <= XKB_KEY_9) {
                 const std::size_t index = static_cast<std::size_t>(
                     event.keysym - XKB_KEY_1);
                 if (index < pending_question_->options.size()) {
@@ -14866,6 +14962,12 @@ public:
             request_frame();
             return;
         }
+        if (pending_question_ && pending_question_->allow_free_text &&
+            question_edit_) {
+            (void)question_edit_->apply_text_input(event);
+            request_frame();
+            return;
+        }
         if (search_focused_) {
             if (account_panel_open_ || model_menu_open_ ||
                 permission_menu_open_) {
@@ -14915,6 +15017,20 @@ public:
                 if (!filtered.empty()) {
                     (void)rename_edit_->insert_text(filtered);
                 }
+            }
+            request_frame();
+            return;
+        }
+        if (pending_question_ && pending_question_->allow_free_text &&
+            question_edit_) {
+            std::string filtered;
+            for (const char c : text) {
+                if (c != '\n' && c != '\r' && c != '\t') {
+                    filtered += c;
+                }
+            }
+            if (!filtered.empty()) {
+                (void)question_edit_->insert_text(filtered);
             }
             request_frame();
             return;
@@ -15770,6 +15886,41 @@ public:
                         TextRole::caption, ThemeColor::text_dim);
                 }
             }
+            if (question.allow_free_text) {
+                const Rect field = question_text_rect(question);
+                std::string shown =
+                    question_edit_
+                        ? std::string(question_edit_->text())
+                        : std::string();
+                const std::string_view preedit =
+                    question_edit_ ? question_edit_->preedit()
+                                   : std::string_view{};
+                const std::size_t cursor =
+                    question_edit_ ? question_edit_->cursor() : 0;
+                if (!preedit.empty()) {
+                    shown.insert(std::min(cursor, shown.size()),
+                                 preedit);
+                }
+                libliui::ui::TextFieldDesc field_desc;
+                field_desc.value = shown;
+                field_desc.placeholder = "其他回答（可选）";
+                field_desc.state =
+                    libliui::ui::TextFieldState::focused;
+                field_desc.height = 38.0f;
+                (void)libliui::ui::draw_text_field(canvas, field,
+                                                   field_desc);
+                libliui::ui::ButtonDesc submit;
+                submit.label = "使用此回答";
+                submit.kind = libliui::ui::ButtonKind::secondary;
+                submit.state =
+                    !question_edit_ ||
+                            trim_copy(question_edit_->text()).empty()
+                        ? libliui::ui::ButtonState::disabled
+                        : libliui::ui::ButtonState::none;
+                submit.height = 38.0f;
+                (void)libliui::ui::draw_button(
+                    canvas, question_submit_rect(question), submit);
+            }
             libliui::ui::ButtonDesc skip;
             skip.label = "跳过";
             skip.kind = libliui::ui::ButtonKind::secondary;
@@ -15777,10 +15928,12 @@ public:
             (void)libliui::ui::draw_button(
                 canvas, question_skip_rect(question), skip);
             (void)canvas.draw_text(
-                dialog.x + dialog.width - 240.0f,
+                dialog.x + dialog.width - 320.0f,
                 dialog.y + dialog.height - 28.0f,
-                "数字键选择 · Esc 跳过", TextRole::caption,
-                ThemeColor::text_dim);
+                question.allow_free_text
+                    ? "数字键选择 · 输入后 Enter 提交 · Esc 跳过"
+                    : "数字键选择 · Esc 跳过",
+                TextRole::caption, ThemeColor::text_dim);
         }
         if (jobs_panel_open_ && !pending_question_ && !approval_command_) {
             const std::size_t rows = jobs_snapshot_.size();
@@ -16883,6 +17036,22 @@ private:
                 app->resolve_question(false, index);
                 return finish();
             }
+            if (node_view == "jing.question.submit") {
+                if (!app->pending_question_ ||
+                    !app->pending_question_->allow_free_text ||
+                    !app->question_edit_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                std::string text =
+                    trim_copy(app->question_edit_->text());
+                if (text.empty()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->resolve_question(
+                    false, app->pending_question_->options.size(),
+                    std::move(text));
+                return finish();
+            }
             if (node_view == "jing.session_menu.toggle") {
                 if (!app->session_context_menu_open_ ||
                     !app->session_store) {
@@ -17148,6 +17317,37 @@ private:
             app->account_panel_open_ = false;
             app->host_input_focused_ = false;
             return finish();
+        }
+        if ((std::strcmp(node, "jing.question.text") == 0) &&
+            (std::strcmp(action, "set_text") == 0 ||
+             std::strcmp(action, "focus") == 0)) {
+            if (!app->pending_question_ ||
+                !app->pending_question_->allow_free_text ||
+                !app->question_edit_) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            if (std::strcmp(action, "set_text") == 0) {
+                try {
+                    const nlohmann::json args =
+                        nlohmann::json::parse(args_json != nullptr
+                                                  ? args_json
+                                                  : "{}");
+                    if (!args.is_object() || !args.contains("text") ||
+                        !args["text"].is_string()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    (void)app->question_edit_->clear_preedit();
+                    (void)app->question_edit_->set_text(
+                        args["text"].get<std::string>());
+                } catch (...) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+            }
+            const std::size_t end = app->question_edit_->text().size();
+            (void)app->question_edit_->set_selection(end, end);
+            app->request_frame();
+            app->sync_world();
+            return LIBLIUI_RESULT_OK;
         }
         if (std::strcmp(node, "jing.wish") == 0 &&
             std::strcmp(action, "set_text") == 0) {
@@ -18991,6 +19191,54 @@ private:
                 button.action_count = 1;
                 set_dynamic_node(button);
             }
+            if (question.allow_free_text) {
+                static const char *question_text_actions[] = {
+                    "focus", "set_text"};
+                const Rect text_rect = question_text_rect(question);
+                libliui_agency_node_desc text_node{};
+                text_node.struct_size =
+                    static_cast<std::uint32_t>(sizeof(text_node));
+                text_node.id = "jing.question.text";
+                text_node.parent = "jing.question";
+                text_node.role = "text_field";
+                text_node.name = "其他回答";
+                text_node.description = "输入选项之外的补充回答";
+                const std::string_view answer_text =
+                    question_edit_ ? question_edit_->text()
+                                   : std::string_view{};
+                text_node.value =
+                    answer_text.empty() ? "" : answer_text.data();
+                text_node.bounds[0] = text_rect.x;
+                text_node.bounds[1] = text_rect.y;
+                text_node.bounds[2] = text_rect.width;
+                text_node.bounds[3] = text_rect.height;
+                text_node.flags =
+                    LIBLIUI_AGENCY_NODE_HAS_TEXT |
+                    LIBLIUI_AGENCY_NODE_EDITABLE |
+                    LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                text_node.caret =
+                    question_edit_ ? question_edit_->cursor() : 0;
+                text_node.actions = question_text_actions;
+                text_node.action_count = 2;
+                set_dynamic_node(text_node);
+                const Rect submit = question_submit_rect(question);
+                libliui_agency_node_desc submit_button{};
+                submit_button.struct_size =
+                    static_cast<std::uint32_t>(sizeof(submit_button));
+                submit_button.id = "jing.question.submit";
+                submit_button.parent = "jing.question";
+                submit_button.role = "button";
+                submit_button.name = "使用此回答";
+                submit_button.bounds[0] = submit.x;
+                submit_button.bounds[1] = submit.y;
+                submit_button.bounds[2] = submit.width;
+                submit_button.bounds[3] = submit.height;
+                submit_button.flags =
+                    LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                submit_button.actions = invoke_actions;
+                submit_button.action_count = 1;
+                set_dynamic_node(submit_button);
+            }
             const Rect skip = question_skip_rect(question);
             libliui_agency_node_desc skip_button{};
             skip_button.struct_size =
@@ -20405,6 +20653,8 @@ private:
                         json_string_field(payload, "header");
                     question.question =
                         json_string_field(payload, "question");
+                    question.allow_free_text =
+                        payload.value("allow_free_text", false);
                     if (payload.contains("options") &&
                         payload["options"].is_array()) {
                         for (const auto &option : payload["options"]) {
@@ -20856,6 +21106,12 @@ private:
                 host_input_focused_ = false;
                 question_displayed_ = queued.question_request;
                 pending_question_ = std::move(queued.question);
+                question_edit_.reset();
+                if (pending_question_->allow_free_text) {
+                    if (auto created = TextEdit::create(false)) {
+                        question_edit_.emplace(std::move(*created));
+                    }
+                }
                 status = "等待你的选择";
                 set_input_focus(false);
                 if (window_unattended() && pending_question_) {
@@ -21421,7 +21677,31 @@ private:
         // host_input_text() returns a std::string by value; keep it alive
         // until after set_text_input() reads state.surrounding.
         std::string host_surrounding;
-        if (rename_session_dialog_open_ && rename_edit_) {
+        if (pending_question_ && pending_question_->allow_free_text &&
+            question_edit_) {
+            state.enabled = true;
+            state.content_hint =
+                LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN;
+            state.content_purpose =
+                LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL;
+            state.field_id = 6;
+            const Rect field =
+                question_text_rect(*pending_question_);
+            state.x = static_cast<std::int32_t>(
+                std::lround(field.x + 12.0f));
+            state.y = static_cast<std::int32_t>(
+                std::lround(field.y + 8.0f));
+            state.w = 2;
+            state.h = std::max(
+                1, static_cast<std::int32_t>(
+                       std::lround(field.height - 16.0f)));
+            host_surrounding = std::string(question_edit_->text());
+            state.surrounding = host_surrounding;
+            state.cursor = static_cast<std::int32_t>(
+                question_edit_->cursor());
+            state.anchor = static_cast<std::int32_t>(
+                question_edit_->anchor());
+        } else if (rename_session_dialog_open_ && rename_edit_) {
             state.enabled = true;
             state.content_hint =
                 LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN;
@@ -21912,6 +22192,7 @@ private:
     bool turn_allow_all_approvals_ = false;
     std::set<std::string> trusted_approval_commands_;
     std::optional<jing::UserQuestion> pending_question_;
+    std::optional<TextEdit> question_edit_;
     bool jobs_panel_open_ = false;
     std::vector<jing::Agent::ShellJobInfo> jobs_snapshot_;
     std::optional<jing::Goal> goal_;
@@ -23104,6 +23385,7 @@ int run_rpc_mode(jing::AgentSettings settings,
     bool question_answered = false;
     bool question_skipped = false;
     std::string question_selected;
+    std::string question_free_text;
     nlohmann::json question_request_json = nlohmann::json::object();
     auto delta_callback =
         [&](jing::ModelDeltaKind kind, std::string_view text) {
@@ -23196,6 +23478,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             question_answered = false;
             question_skipped = false;
             question_selected.clear();
+            question_free_text.clear();
         }
         nlohmann::json options = nlohmann::json::array();
         for (const auto &option : value.options) {
@@ -23208,7 +23491,8 @@ int run_rpc_mode(jing::AgentSettings settings,
             {"question",
              {{"header", value.header},
               {"question", value.question},
-              {"options", std::move(options)}}}};
+              {"options", std::move(options)},
+              {"allow_free_text", value.allow_free_text}}}};
         {
             std::lock_guard lock(question_mutex);
             question_request_json = request;
@@ -23253,6 +23537,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         jing::UserQuestionAnswer answer;
         answer.skipped = false;
         answer.selected = question_selected;
+        answer.text = question_free_text;
         return answer;
     };
     auto event = [&](const jing::AgentEvent &value) {
@@ -24431,12 +24716,15 @@ int run_rpc_mode(jing::AgentSettings settings,
             question_skipped = command.value("skipped", false);
             question_selected =
                 command.value("selected", std::string());
+            question_free_text =
+                command.value("text", std::string());
             question_answered = true;
             question_cv.notify_all();
             response(id, true,
                      {{"resolved", true},
                       {"skipped", question_skipped},
-                      {"selected", question_selected}});
+                      {"selected", question_selected},
+                      {"text", question_free_text}});
             continue;
         }
         if (type == "compact") {

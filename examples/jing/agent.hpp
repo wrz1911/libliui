@@ -271,11 +271,14 @@ struct UserQuestion {
     std::string header;
     std::string question;
     std::vector<UserQuestionOption> options;
+    bool allow_free_text = false;
 };
 
 struct UserQuestionAnswer {
     bool skipped = false;
     std::string selected;
+    // Optional custom answer when UserQuestion::allow_free_text is true.
+    std::string text;
 };
 
 using QuestionFn =

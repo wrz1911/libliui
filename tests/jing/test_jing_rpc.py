@@ -108,6 +108,42 @@ class ModelHandler(BaseHTTPRequestHandler):
                     else "选择结果："
                 )
                 message = {"role": "assistant", "content": prefix + tool_text}
+        elif "question-free-test" in last_user:
+            messages = request.get("messages", [])
+            last = last_history_message(messages)
+            tool_text = (
+                str(last.get("content", ""))
+                if last.get("role") == "tool"
+                else ""
+            )
+            if not tool_text:
+                message = {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "rpc-question-free",
+                            "type": "function",
+                            "function": {
+                                "name": "ask_user_question",
+                                "arguments": json.dumps(
+                                    {
+                                        "header": "自由回答",
+                                        "question": "还有什么需要补充？",
+                                        "allow_free_text": True,
+                                        "options": [
+                                            {"label": "无需补充"},
+                                        ],
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                            },
+                        }
+                    ],
+                }
+            else:
+                message = {"role": "assistant",
+                           "content": "自由回答结果：" + tool_text}
         elif "abort-test" in last_user:
             message = {
                 "role": "assistant",
@@ -537,6 +573,45 @@ def main() -> int:
             raise RuntimeError(
                 f"skipped question did not reach the model: {qskipped!r}"
             )
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished"
+        )
+        send({"id": 114, "type": "prompt", "text": "question-free-test"})
+        qaccepted3 = response_for(114)
+        if (not qaccepted3.get("ok")
+                or not qaccepted3["data"].get("accepted")):
+            raise RuntimeError(
+                f"free-text question prompt failed: {qaccepted3!r}")
+        free_request = wait_for(
+            lambda value: value.get("type") == "question_request"
+        )
+        free_question = free_request.get("question", {})
+        if not free_question.get("allow_free_text"):
+            raise RuntimeError(
+                f"question_request lacks allow_free_text: {free_request!r}")
+        send(
+            {
+                "id": 115,
+                "type": "question",
+                "skipped": False,
+                "selected": "",
+                "text": "自定义回答",
+            }
+        )
+        free_resolved = response_for(115)
+        if (not free_resolved.get("ok")
+                or free_resolved["data"].get("text") != "自定义回答"):
+            raise RuntimeError(
+                f"free-text question resolve failed: {free_resolved!r}")
+        free_answer = wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "assistant_message"
+            and str(value.get("text", "")).startswith("自由回答结果")
+        )
+        if "自定义回答" not in free_answer.get("text", ""):
+            raise RuntimeError(
+                f"free-text answer did not reach the model: {free_answer!r}")
         wait_for(
             lambda value: value.get("type") == "event"
             and value.get("event") == "turn_finished"

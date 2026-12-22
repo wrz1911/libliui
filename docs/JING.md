@@ -739,8 +739,10 @@ session.fork_from / session.list
 事件输出为 `{"type":"event","event":"assistant_message","title":"景",
 "text":"..."}`，审批请求是 `{"type":"approval_request","command":"..."}`，
 询问请求是 `{"type":"question_request","question":{"header":...,"question":...,
-"options":[{"label":...,"description":...}]}}`（客户端用 `{"type":"question",
-"skipped":bool,"selected":"..."}` 回答，`skipped:true` 表示跳过）；RPC
+"options":[{"label":...,"description":...}],"allow_free_text":false}}`
+（客户端用 `{"type":"question","skipped":bool,"selected":"...",
+"text":"..."}` 回答，`skipped:true` 表示跳过；`allow_free_text:true` 时
+可只填 `text`，旧客户端仍可只发 `selected`）；RPC
 （含 `--headless` 服务端）和远程会话客户端都支持 `ask_user_question`。
 命令响应使用 `type=response`、`id`、`ok`、`data`/`error`。运行中输入新
 `prompt` 会排队；`get_state` 报告当前会话、模型、权限和 busy 状态；
@@ -1129,8 +1131,11 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   暂停。
 
 Agent 工具 `ask_user_question` 用于真正的分支决策：一次调用包含一个问题、
-1–8 个带可选说明的选项；景弹出模态框，数字键或点击选择，Esc 跳过。工具结果
-是 `{"selected":"..."}` 或 `{"skipped":true}`。它不替代 shell/文件审批。
+1–8 个带可选说明的选项；景弹出模态框，数字键或点击选择，Esc 跳过。工具
+可加 `allow_free_text:true`，模态框会多出“其他回答”输入框与“使用此回答”
+按钮，也可点击选项；输入后 Enter/按钮提交，Esc 跳过。工具结果保持旧形状：
+`{"selected":"...","skipped":false}` 或 `{"skipped":true}`；自由文本只在
+非空时追加 `"text":"..."`。它不替代 shell/文件审批。
 
 ### Agent 的实时控制
 

@@ -1703,13 +1703,19 @@ nlohmann::json build_tools_description() {
         "Ask the user to choose between explicit alternatives before "
         "continuing. Use this for a real branching decision rather than "
         "routine shell or file approval. Returns JSON with the selected "
-        "label, or skipped=true. Ask one question per call.",
+        "label, or skipped=true. Set allow_free_text=true when the user "
+        "may also type an answer outside the listed options; the result "
+        "then optionally includes text. Ask one question per call.",
         {{"header",
           {{"type", "string"},
            {"description", "Optional short heading."}}},
          {"question",
           {{"type", "string"},
            {"description", "The decision to put to the user."}}},
+         {"allow_free_text",
+          {{"type", "boolean"},
+           {"description",
+            "Allow an additional free-text answer (GUI/RPC show an input)."}}},
          {"options",
           {{"type", "array"},
            {"description", "Choice labels and optional explanations."},
@@ -5988,6 +5994,8 @@ std::string Agent::ask_user_question(std::string_view arguments) {
     }
     UserQuestion request;
     request.question = question;
+    request.allow_free_text =
+        parsed.value("allow_free_text", false);
     if (parsed.contains("header") && parsed["header"].is_string()) {
         request.header =
             ensure_utf8(parsed["header"].get<std::string>());
@@ -6015,9 +6023,12 @@ std::string Agent::ask_user_question(std::string_view arguments) {
     if (!answer || answer->skipped) {
         return nlohmann::json{{"skipped", true}}.dump();
     }
-    return nlohmann::json{{"selected", answer->selected},
-                          {"skipped", false}}
-        .dump();
+    nlohmann::json result = {{"selected", answer->selected},
+                             {"skipped", false}};
+    if (!answer->text.empty()) {
+        result["text"] = answer->text;
+    }
+    return result.dump();
 }
 
 std::string Agent::web_search(std::string_view arguments) {

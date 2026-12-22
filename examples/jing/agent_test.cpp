@@ -3081,6 +3081,73 @@ int main() {
 
     {
         int calls = 0;
+        bool scheme_checked = false;
+        auto ask_model =
+            [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            if (!scheme_checked) {
+                scheme_checked = true;
+                bool has_schema = false;
+                if (request.contains("tools") &&
+                    request["tools"].is_array()) {
+                    for (const auto &tool : request["tools"]) {
+                        const auto &function =
+                            tool.value("function",
+                                       nlohmann::json::object());
+                        if (function.value("name", "") !=
+                            "ask_user_question") {
+                            continue;
+                        }
+                        has_schema =
+                            function.value("parameters",
+                                           nlohmann::json::object())
+                                .value("properties",
+                                       nlohmann::json::object())
+                                .contains("allow_free_text");
+                    }
+                }
+                check(has_schema,
+                      "ask_user_question schema exposes allow_free_text");
+            }
+            ++calls;
+            if (calls == 1) {
+                nlohmann::json arguments;
+                arguments["question"] = "需要补充说明";
+                arguments["allow_free_text"] = true;
+                arguments["options"] = nlohmann::json::array(
+                    {nlohmann::json{{"label", "继续"}}});
+                return assistant_tool_response(
+                    "ask-free", "ask_user_question", arguments);
+            }
+            check(tool_content(request).find("\"text\":\"自己输入\"") !=
+                      std::string::npos,
+                  "ask_user_question free text reaches the model");
+            check(tool_content(request).find("\"selected\":\"\"") !=
+                      std::string::npos,
+                  "free-text answer keeps the selected field");
+            return assistant_text_response("自由回答完成");
+        };
+        auto question =
+            [&](const jing::UserQuestion &value)
+            -> std::optional<jing::UserQuestionAnswer> {
+            check(value.allow_free_text,
+                  "ask_user_question callback receives allow_free_text");
+            jing::UserQuestionAnswer answer;
+            answer.text = "自己输入";
+            return answer;
+        };
+        jing::Agent ask_agent(
+            settings, ask_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {}, {}, question);
+        check(ask_agent.run_turn("需要自由文本"),
+              "ask_user_question free-text turn completes");
+        check(calls == 2,
+              "ask_user_question free-text uses one follow-up step");
+    }
+
+    {
+        int calls = 0;
         std::vector<std::string> goal_calls;
         jing::AgentSettings goal_settings = settings;
         goal_settings.goal_tool =

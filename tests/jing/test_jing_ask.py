@@ -70,6 +70,37 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 ]
             }
+        elif index == 3:
+            response = {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "ask-free",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "ask_user_question",
+                                        "arguments": json.dumps(
+                                            {
+                                                "header": "自由回答",
+                                                "question": "还有什么补充？",
+                                                "allow_free_text": True,
+                                                "options": [
+                                                    {"label": "无需补充"},
+                                                ],
+                                            },
+                                            ensure_ascii=False,
+                                        ),
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            }
         else:
             tool_text = ""
             for message in reversed(request.get("messages", [])):
@@ -189,6 +220,60 @@ def main() -> int:
             time.monotonic() + 8,
             "question answered",
         )
+        response = agent.call(
+            "command",
+            {"name": "wish.submit", "args": {"text": "请自由回答"}},
+        )
+        if not response.get("result", {}).get("result", {}).get(
+            "submitted"
+        ):
+            print(f"free wish.submit failed: {response}", file=sys.stderr)
+            return 1
+        nodes = helpers.wait_for(
+            agent.snapshot,
+            lambda value: any(
+                node.get("id") == "jing.question.text" for node in value
+            )
+            and any(
+                node.get("id") == "jing.question.submit"
+                for node in value
+            ),
+            time.monotonic() + 8,
+            "free-text question dialog",
+        )
+        ids = {str(node.get("id", "")) for node in nodes}
+        if not {
+            "jing.question.text",
+            "jing.question.submit",
+        } <= ids:
+            print(f"free question nodes are incomplete: {sorted(ids)}",
+                  file=sys.stderr)
+            return 1
+        agent.call(
+            "act",
+            {
+                "node": "jing.question.text",
+                "action": "set_text",
+                "args": {"text": "自定义回答"},
+            },
+        )
+        agent.call(
+            "act",
+            {"node": "jing.question.submit", "action": "invoke"},
+        )
+        helpers.wait_for(
+            agent.snapshot,
+            lambda value: not any(
+                node.get("id") == "jing.question" for node in value
+            )
+            and any(
+                node.get("id") == "jing.status"
+                and node.get("value") == "待命"
+                for node in value
+            ),
+            time.monotonic() + 8,
+            "free question answered",
+        )
     finally:
         if agent is not None:
             agent.close()
@@ -200,7 +285,7 @@ def main() -> int:
         server.shutdown()
         server.server_close()
         state.cleanup()
-    if len(Handler.requests) != 2:
+    if len(Handler.requests) != 4:
         print(f"unexpected model request count: {len(Handler.requests)}",
               file=sys.stderr)
         return 1
@@ -211,6 +296,15 @@ def main() -> int:
         if message.get("role") == "tool"
     ):
         print("selected question answer did not reach the model",
+              file=sys.stderr)
+        return 1
+    if not any(
+        "自定义回答" in str(message.get("content", ""))
+        for request in Handler.requests
+        for message in request.get("messages", [])
+        if message.get("role") == "tool"
+    ):
+        print("free-text question answer did not reach the model",
               file=sys.stderr)
         return 1
     return 0

@@ -13,7 +13,8 @@
 > 行高、字距、字体族/字重、装饰颜色/厚度）；IMP-12 的 P0 与 IMP-43 的
 > 常见 Markdown 编辑辅助已完成（B-758）；IMP-13 的彩色/位图字形能力
 > 查询与回退已完成（B-759）；IMP-14 手动压缩完成（B-760）；IMP-17 定时器
-> 持久化完成（B-761）；IMP-12 的 P1 扩展、IMP-15 与 IMP-18 仍待做。
+> 持久化完成（B-761）；IMP-18 自由文本询问完成（B-762）；IMP-12 的 P1
+> 扩展与 IMP-15 仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -294,11 +295,16 @@
     `jing.agent` 覆盖恢复/过期/取消不恢复，`jing.timer_persist` 覆盖真实
     RPC 进程重启恢复。
 
-- [ ] **IMP-18（P1）ask_user_question 支持自由文本回答**
+- [x] **IMP-18（P1）ask_user_question 支持自由文本回答**
   - 现状：只支持 1–8 个选项，答案是 `selected`/`skipped`
     （`JING.md#L1114-L1118`）。
   - 验收：增加可选自由文本/单项“其他”输入（GUI 模态、RPC、远程会话一致）；
     保持旧答案形状兼容；工具 schema、文档与测试。
+  - 已完成（B-762）：工具 schema 增加可选 `allow_free_text`；GUI 模态增加
+    “其他回答”输入框/提交按钮（输入后 Enter 提交，Esc 跳过），仍可点选项；
+    RPC 询问请求带 `allow_free_text`、回答可带 `text`；远程会话沿用同一
+    模态与消息字段。工具结果保持 `selected`/`skipped`，自由文本非空时追加
+    `text`；`jing.agent`、`jing.rpc` 与 `jing.ask` 覆盖。
 
 - [ ] **IMP-19（P2）景 render.snapshot 可选 PNG**
   - 现状：景不链接 `libliui_image`，render.snapshot 无 PNG 路径

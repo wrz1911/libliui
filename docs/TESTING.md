@@ -6708,3 +6708,26 @@ ctest --preset jing-release -R '^(jing\.agent|jing\.rpc|jing\.timer_persist)$' \
 - 测试：`jing.agent` 验证调度/取消后的持久化状态、换 Agent 恢复、过期取回
   及取消项不恢复；新增 `jing.timer_persist` 启动真实 RPC 进程、调度 5 秒
   定时器、重启进程后仅凭持久化状态触发新回合；相关测试通过。
+
+
+## 341. ask_user_question 自由文本回答（B-762，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target libliui_jing libliui_jing_agent_test
+ctest --preset jing-release -R '^(jing\.agent|jing\.rpc)$' --output-on-failure
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  python3 tests/jing/test_jing_ask.py ./build-jing-release/libliui_jing
+```
+
+- `ask_user_question` 工具 schema 与 `UserQuestion` 增加
+  `allow_free_text`，`UserQuestionAnswer` 增加 `text`；工具结果保留
+  `selected`/`skipped`，自由文本非空时追加 `text`。
+- GUI 模态在 `allow_free_text` 时显示“其他回答”输入框与“使用此回答”按钮，
+  支持选项点击、数字键选择（无自由输入时）、输入后 Enter/按钮提交、Esc
+  跳过和 IME 输入状态；Agency World 暴露 `jing.question.text`（focus/
+  set_text）与 `jing.question.submit`。
+- RPC/远程会话：`question_request` 携带 `allow_free_text`，`question` 回答
+  可带 `text`；旧客户端只发 `selected` 仍兼容。
+- 测试：`jing.agent` 检查 schema、回调收到的标志、`text` 结果；
+  `jing.rpc` 检查自由文本请求/回答；`jing.ask` 通过真实窗口的 Agency
+  set_text + submit 验证模态输入；相关测试通过。

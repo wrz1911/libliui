@@ -989,6 +989,7 @@
   框 `/compact`、RPC `{"type":"compact"}`、远端窗口异步 compact；回合中
   拒绝并提示，不排队；本地用专属 worker，成功/失败事件可见并持久化历史；
   `jing.agent`/`jing.rpc` 覆盖。
+- ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的
   `session_timers:<session_id>`；GUI 按 SessionTag、RPC 按当前会话恢复/
