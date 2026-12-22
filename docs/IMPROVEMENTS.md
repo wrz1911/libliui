@@ -220,7 +220,7 @@
     但这是产品决定）。
   - 输入框里的 Markdown 编辑快捷键/列表续行/围栏自动缩进属于独立的
     TextEdit 编辑辅助，不与解析器混做；见 `MARKDOWN-RESEARCH.md` §8。
-  - 已完成 P0（B-758）：vendor md4c 0.6.0（MIT）并编译进 `libliui_ui`；
+  - 已完成 P0（B-758，提交 `653662a`）：vendor md4c 0.6.0（MIT）并编译进 `libliui_ui`；
     新增 `libliui_ui_markdown_render`/`code_blocks` C ABI 与
     `include/libliui/ui/markdown.h`；CommonMark+GFM 核心、转义/实体/
     链接引用/图片 alt+link/自动链接/任务列表/删除线/表格对齐、HTML 字面；
@@ -234,7 +234,7 @@
     包裹/解除与光标处空标记插入；Enter 续行无序/有序/任务列表与引用块；
     空列表项 Enter 退出；应用（景会话输入框）接入 Ctrl+B/I 与
     Shift+Enter 续行；测试覆盖并保持 TextEdit 撤销/选区语义。
-  - 已完成（B-758）：`include/libliui/ui/markdown_edit.hpp`；
+  - 已完成（B-758，提交 `653662a`）：`include/libliui/ui/markdown_edit.hpp`；
     景输入框接入 Ctrl+B/I 与 Shift+Enter 续行；`ui.text_edit` 新增用例
     通过；代码围栏自动缩进/更多快捷键未做。
 
