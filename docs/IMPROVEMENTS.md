@@ -327,7 +327,7 @@
     （`WORLD-COVERAGE.md#L96-L98`）。
   - 验收：构建启用 image 时景 provider 支持 `format:"png"`；未启用时保持
     明确错误；测试与文档。
-  - 已完成（B-771）：景在 `LIBLIUI_BUILD_IMAGE=ON` 时链接
+  - 已完成（B-771，提交 `1200575`）：景在 `LIBLIUI_BUILD_IMAGE=ON` 时链接
     `libliui_image` 并定义 `LIBLIUI_EXAMPLE_IMAGE_PNG=1`，只开放 PNG
     snapshot（`format:"png"` + artifact/inline）；未启用时继续明确
     unsupported；不增加 JPEG/WebP/GIF。`jing.agency` 覆盖 PNG 与无 image
