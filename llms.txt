@@ -71,6 +71,13 @@
   These controls/quick entries are demo/reference material, not a mandatory
   visual style: apps and LLM-generated programs keep their own visual language
   while sharing LAP/World semantics.
+- Interaction law: optional header-only `ui::InteractionContext`
+  (`libliui/ui/interaction.hpp`) owns stable ids, pointer hit/hover/press/
+  release/click/drag, focus/focus-visible, Tab/Shift+Tab, Enter/Space
+  activation, default/cancel actions, modal/overlay focus traps and roving
+  focus. It draws nothing and owns no layout, widget tree, values or World
+  state. The caller owns it and chooses which pointer/key events to pass;
+  text input/IME remain outside. Example: `examples/ui-interaction/main.cpp`.
 - LAP: `describe` first, then observe/act; never guess node IDs or command
   schemas.
 

@@ -841,6 +841,17 @@
   `SKIP_REGULAR_EXPRESSION "SKIP:"`（无 Wayland 的项显式 Skipped）；
   修正 AGENCY-PROTOCOL 景 render provider、IMPLEMENTATION-STATUS 符号/头
   计数、MODULES 未提供的建议预设与 TESTING 历史计数说明。
+- 公开交互法层（B-749 / IMP-05）：新增 header-only
+  `include/libliui/ui/interaction.hpp` 的 `ui::InteractionContext`
+  （C++26，无新增 C ABI 符号）：稳定 Id、指针 hover/press/release/click/drag、
+  focus/focus-visible、Tab/Shift+Tab、Enter/Space 激活、默认/取消动作、
+  模态/浮层焦点陷阱与 roving focus；不绘制、不测量、不布局、不拥有控件值、
+  无全局状态、不依赖 World/LAP。调用方按帧 begin_frame/interact/end_frame；
+  可选用，不用时沿用应用自管焦点（B3 状态所有权不变）。指针仲裁按 interact
+  调用顺序先到先得；焦点遍历按注册顺序；焦点陷阱限制焦点与键盘激活；
+  文本输入/IME/滚轮不在此层。示例 `examples/ui-interaction`（target
+  `libliui_ui_interaction_demo`），测试 `ui.interaction`；契约/架构/API 风格/
+  词表/LLM 入口已同步；C ABI 封装另行决定。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

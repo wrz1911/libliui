@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、736 个 C 符号、235 个头文件），
+  文件自动生成（32 个共享库、736 个 C 符号、236 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
@@ -910,10 +910,19 @@
 - 公共 UI 通用事件分发：`libliui_ui_event_*` 事件信封、目标回调与有序分发，
   `TextEdit` 与 `FilePicker` 提供适配器（TextEdit 仅 text-input 与可打印键
   文本回退，不新增特殊键映射）；全局焦点、键盘遍历、指针捕获和浮层仍由
-  应用/World 持有，C++26 封装为 `event.hpp`；
+  应用/UI 持有（可选用 B-749 的 `InteractionContext` 托管交互法），C++26
+  封装为 `event.hpp`；
+- 可选公开交互法层（B-749）：C++26 header-only
+  `include/libliui/ui/interaction.hpp` 的 `ui::InteractionContext` 提供 Id、
+  指针 hover/press/release/click/drag、focus/focus-visible、Tab/Shift+Tab、
+  Enter/Space 激活、默认/取消动作、模态/浮层焦点陷阱与 roving focus；
+  不绘制、不测量、不布局、不拥有控件值、无全局状态、不依赖 World/LAP；
+  调用方按帧 `begin_frame`/`interact`/`end_frame`，可选用；示例
+  `examples/ui-interaction`，测试 `ui.interaction`；无新增 C 符号；
 - B3 状态：应用/UI 是焦点、文本、选区与 Canvas 状态的写入者，World 只保存
   共享语义快照并路由动作；公开 UI 的通用事件分发首版已实现，全局焦点/遍历/
-  浮层仍由应用或 World 持有；首轮完整 ABI/API 兼容性审计与增量审计已通过。
+  浮层仍由应用/UI 持有（可选用 B-749 的 `InteractionContext` 托管交互法，
+  World 仍只保存快照和路由动作）；首轮完整 ABI/API 兼容性审计与增量审计已通过。
   当时的 v0.1 ABI 冻结（B-465）已被作者于 2026-12-20 明确推翻并认定为错误
   决策，当前公共 ABI/API 为实验性；见
   [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md) 与
@@ -1674,7 +1683,8 @@
   标题/艺术家/专辑/uri 的 ASCII 大小写不敏感搜索；
 - 可选 `libliui_media_metadata`：TagLib 读取标题/艺术家/专辑/流派/年份/
   音轨号与时长/码率/采样率/声道数；
-- 公开 UI 交互/无障碍语义、真实触控等硬件手动验证仍列为后续工作；Windows
+- 公开 UI 的完整控件交互/无障碍语义（含 C ABI 封装）、真实触控等硬件手动
+  验证仍列为后续工作；Windows
   仅保留评估，不承诺支持；
   历史长期清单见 [`history/LONG-TERM-GOALS-2026.md`](history/LONG-TERM-GOALS-2026.md)。
 

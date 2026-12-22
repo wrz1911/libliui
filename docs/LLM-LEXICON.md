@@ -84,7 +84,8 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 ## 4. UI：比 Canvas 更高一层的词
 
 UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值之上的一层
-`draw_*` 便捷入口，不拥有布局树或隐式焦点状态。
+`draw_*` 便捷入口，不拥有布局树或隐式焦点状态；需要交互法时另选由调用方
+持有的 `InteractionContext`。
 
 | 用户可能说 | 规范入口（`libliui::ui`） |
 |---|---|
@@ -92,6 +93,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 画一个卡片 | `measure_card` + `draw_card` |
 | 画标签/进度/开关/选中等 | `draw_label`、`draw_progress`、`draw_toggle`、`draw_checkbox`、`draw_chip` 等 |
 | 使用主题颜色和字体角色 | `Theme`、`ThemeColor`、`TextRole` |
+| 交互、焦点与键盘 | `ui::InteractionContext`（`interaction.hpp`，header-only） | 稳定 Id、指针 hover/press/release/click/drag、focus/focus-visible、Tab/Shift+Tab、Enter/Space、默认/取消、模态/浮层焦点陷阱与 roving；不绘制、不布局、不持有控件值、无全局状态、不接 World；调用方每帧 begin_frame/interact/end_frame；文本/IME/滚轮仍由应用或专门控制器负责 |
 | 选择字体族（窗口 / 测量一致） | `Application::set_fonts` + `xun::Engine::create_with_fonts` / `Engine::set_fonts` | 五族可选（latin/cjk/numeric/lyrics/alternate）；可在运行中设置（下一帧生效，需请求一帧）；未设置沿用默认 |
 | 枚举系统字体族 | `libliui_core_list_system_fonts` / `core::list_system_fonts` | 回调式枚举；返回 family/path/index 与 CJK/MONO/SERIF 标记；用于设置面板的字体选择 |
 | 按节点切换字体族 | `Style::font_family`（`default`/`alternate`） | 只影响该节点文本；alternate 族为空时回退默认链 |

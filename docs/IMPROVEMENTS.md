@@ -8,7 +8,8 @@
 >
 > 优先级：**P0** 正确性/流程止血；**P1** 公共能力闭包；**P2** 增强或后置。
 > 同组内先做不依赖决策的项。P0（IMP-01..IMP-04）已完成（B-745..B-748）；
-> 下一项建议先就 IMP-05 的交互层方向拍板，或直接进入 IMP-07/IMP-08 文本能力。
+> IMP-05 已完成（B-749，公开 header-only 交互法层）；下一项建议 IMP-06
+> TextEdit 键位映射、IMP-07/IMP-08 文本能力或 IMP-14 手动压缩。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -76,7 +77,7 @@
 
 ## B. P1 — 公共 UI 与文本
 
-- [ ] **IMP-05（P1，先决策）公开 UI 交互层：方向与落地**
+- [x] **IMP-05（P1，先决策）公开 UI 交互层：方向与落地**
   - 现状：公开控件是描述符 + `measure_*` + `draw_*`
     （`../include/libliui/ui/button.h#L34-L56`）；可点击、带焦点状态的
     即时模式 `Ui` 在内部 `ui/ui.hpp`，参考应用
@@ -93,6 +94,18 @@
       最小模板。
   - 落地后有一个只用公开头文件的最小可交互示例（点击按钮、Tab 焦点、
     键盘触发），ABI 符号/头快照/索引/测试同步。
+  - 已完成（B-749）：采用 A 方案的克制版，公开 header-only
+    `ui::InteractionContext`（`include/libliui/ui/interaction.hpp`）：可选、
+    调用方持有、无全局状态、不绘制/不布局/不持有控件值、不依赖 World；
+    提供 Id、指针 hover/press/release/click/drag、focus/focus-visible、
+    Tab/Shift+Tab、Enter/Space、默认/取消、模态/浮层焦点陷阱与 roving。
+    新 C ABI 符号为 0（C++26 header-only），API 索引头数更新为 236；
+    测试 `ui.interaction` 覆盖全部交互分支；最小示例
+    `examples/ui-interaction`（只使用公开头文件）。契约 4.1、
+    ARCHITECTURE/API-STYLE/LLM-LEXICON/LLM-RECIPES/llms.txt 已同步。
+    验证：`ctest --test-dir build-jing-release -R '^ui\.interaction$'` 通过；
+    `cmake --workflow --preset verify-jing-release` 全量通过；虚拟 KWin 下
+    示例 `--quit-after-ms 500` 退出 0。
 
 - [ ] **IMP-06（P1）TextEdit 可复用键位映射**
   - 现状：公开 `ui::TextEdit` 提供编辑操作（如 select_all），但事件适配器

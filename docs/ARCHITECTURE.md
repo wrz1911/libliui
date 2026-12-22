@@ -143,6 +143,10 @@ Application / Window / frame
 - 投影模块把状态映射到 World，并在动作写回时把请求交给宿主。
 - 公开 UI 的事件分发只转发应用选定的目标与顺序；全局焦点、键盘遍历、默认
   取消和浮层焦点陷阱仍由应用/UI 持有，不进入 World 的强制状态（B-464）；
+  可选的 header-only `ui::InteractionContext`（B-749）把同一组交互法封装成
+  调用方持有的对象（稳定 Id、命中、焦点/focus-visible、Tab 遍历、Enter/Space、
+  默认/取消、模态/浮层陷阱、roving）；它不绘制、不布局、不依赖 World，
+  不用它时由应用自行实现；
 
 世界身份来自稳定节点 ID：UI 节点使用 UI id 或确定性匿名 key，Canvas 对象
 使用声明 ID；Text、Layer、Path、Image 可携带内建元数据，由投影模块生成

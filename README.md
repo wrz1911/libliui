@@ -136,7 +136,7 @@ libliui 预设的是**法**，不预设**形**。
 
 这是前期探索中“规则是硬的，意义是软的；算法向内收，意义向外放”的继续：规则和法由框架保证，意义和形由应用生成。
 
-现有的 `Button`、`Select`、`List`、`DateTimePicker` 等公开控件，是框架的参考控件集，与核心语义共用同一个 World。它们不是 libliui 的身份中心，也不规定应用必须采用的视觉语言。框架投资集中在两个内核：
+现有的 `Button`、`Select`、`List`、`DateTimePicker` 等公开控件，是框架的参考控件集，与核心语义共用同一个 World。它们不是 libliui 的身份中心，也不规定应用必须采用的视觉语言。交互的法——稳定 Id、指针命中、焦点与 focus-visible、Tab/Shift+Tab、Enter/Space、默认/取消、模态/浮层焦点陷阱与 roving——由可选的 header-only `ui::InteractionContext` 提供；它由应用持有、不绘制、不规定形，World 仍只保存语义快照与路由动作（B-749）。框架投资集中在两个内核：
 
 - **Agency Core**：让 Agent 与无障碍使用同一个原生 World；
 - **Canvas Core**：把可扩展的绘图能力做到真正完备。

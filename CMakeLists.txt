@@ -1947,6 +1947,14 @@ add_executable(libliui_ui_gallery examples/ui-gallery/main.cpp)
 target_link_libraries(libliui_ui_gallery PRIVATE
     libliui_ui libliui_core Threads::Threads)
 
+add_executable(libliui_ui_interaction_demo examples/ui-interaction/main.cpp)
+target_link_libraries(libliui_ui_interaction_demo PRIVATE
+    libliui_ui libliui_core Threads::Threads)
+target_compile_options(libliui_ui_interaction_demo PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+
 add_executable(libliui_llm_recipes_demo examples/llm-recipes/main.cpp)
 target_link_libraries(libliui_llm_recipes_demo PRIVATE
     libliui_agency libliui_agency_host libliui_canvas_agency

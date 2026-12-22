@@ -23,8 +23,10 @@
   `ui::TextEdit` 与 `ui::TextLayout` 覆盖（见 B-419、B-460）；多条目文档
   流的缓存、滚动、pointer hit 和跨条目选择状态已由 `ui::DocumentFlow`
   覆盖（见 B-461）；通用事件分发首版已实现（`libliui_ui_event_*`，B-464），
-  但全局焦点、特殊键位映射、键盘遍历与浮层语义继续由应用/World 持有；
-  后续若要把这些语义公开，需另立设计与公共 ABI 阶段；
+  B-749 已提供可选 header-only `ui::InteractionContext`（稳定 Id、指针命中、
+  焦点/focus-visible、Tab 遍历、Enter/Space、默认/取消、模态/浮层焦点陷阱、
+  roving）；应用/UI 仍是状态所有者，World 仍只保存快照/路由动作。特殊键位
+  映射（IMP-06）与这个层的 C ABI 封装仍待后续决定；
 - 文件选择器已决定采用公共 UI 自绘方案（B-463），不接入 XDG portal；flatpak/Document portal 授权不在当前范围；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
 - B2 大项剩余：

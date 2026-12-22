@@ -1,6 +1,6 @@
 # 公开 UI 交互与无障碍边界
 
-状态：**实验性**（作者：wrz，2026-12-21）。当前采用 ABI 方法论，不设冻结
+状态：**实验性**（作者：wrz，2026-12-22）。当前采用 ABI 方法论，不设冻结
 目标；公开 UI 边界不是冻结承诺，接口、事件分发和控制器语义仍可调整。
 每次变化必须同步快照、索引、文档、示例、测试与迁移记录。原审计作为历史
 证据归档在
@@ -36,14 +36,22 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   - 可选 `libliui_ui_file_picker` 管理文件浏览器状态并在调用方给定的 bounds
     内绘制；应用向它显式转发 pointer/key/text-input，调用方仍拥有窗口、指针
     捕获和焦点路由（B-463）；
+  - `ui::InteractionContext`（`interaction.hpp`，C++26 header-only，不新增
+    C ABI 符号）：可选的、调用方持有的交互法层；管理稳定 Id、指针
+    hover/press/release/click/drag、focus/focus-visible、Tab/Shift+Tab、
+    Enter/Space 激活、默认/取消动作、模态/浮层焦点陷阱与 roving focus。
+    它不绘制、不测量、不布局、不拥有控件值或文本，不依赖 World/LAP；
+    调用方每帧 begin_frame/interact/end_frame，并决定是否以及如何转发事件
+    （B-749）；
 - **无障碍节点快照**：`libliui_ui_a11y_*` 接收应用提供的扁平节点/角色/名称/
   矩形/状态，发布 AT-SPI 节点并取回 DoAction、Value、Text 请求；它不接管
   应用焦点、键盘或控件状态。`libliui_ui_internal` 和 `libliui_ui_atspi` 是
   不安装、不导出的内部目标；World 的 UI 投影由可选 `libliui_ui_agency` 完成。
 
 全局焦点、焦点可见性、键盘遍历、默认取消、浮层/模态焦点陷阱和 roving focus
-仍不属于公开 UI 的状态机；它们由应用或 World 持有。公开层只提供局部、显式
-的事件入口无状态辅助。
+不属于 World 的强制状态。应用/UI 始终是这些状态的唯一所有者；可以选择使用
+可选的 `ui::InteractionContext` 托管交互法，也可以继续自行实现。未使用该
+对象时，公开层仍只提供局部、显式的事件入口无状态辅助（B-749）。
 
 ## 2. B3 方向决定
 
@@ -58,6 +66,8 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   `libliui_ui_event_target` 是处理回调，`libliui_ui_event_dispatch` 按调用方
   给定的目标顺序分发；`TextEdit` 与可选 `FilePicker` 提供事件适配器。全局
   焦点、键盘遍历和浮层语义仍由应用/World 持有，分发不定义焦点状态机；
+  B-749 补充：应用/UI 可选用公开 header-only `InteractionContext` 托管这些
+  交互法；状态所有权不变，World 仍只保存快照并路由动作；
 - **无障碍**：继续以公共节点/动作/Value/Text 请求快照和可选 World 投影为
   公开边界；内部即时模式 UI 的 AT-SPI 实现不进入公开实验性 ABI；
 - **v0.1 ABI 状态**：当时完成了完整 ABI/API 兼容性审计和事件分发增量审计，
@@ -66,17 +76,22 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
 
 ## 3. 应用层目前负责什么
 
-如果使用当前公开 UI API，应用需要自己负责：
+使用公开 UI 绘制原语或可选交互控制器时，应用仍需负责：
 
-- 指针/键盘/触摸/数位板事件到控件状态的映射；
-- 命中测试的目标选择、焦点管理、键盘遍历、默认动作和取消；
-- 模态/浮层焦点陷阱、嵌套滚动、roving focus；
-- 应用级无障碍节点和 AT-SPI/屏幕阅读器投影；
+- 产品语义与控件值（checked/selected/disabled/value/text 等）、绘制与布局；
+- 选择使用 `InteractionContext` 时的初始焦点、programmatic focus、scope 的
+  打开/关闭、默认/取消动作 id，以及把哪些 key event 交给该对象解释；不选择
+  它时，命中测试、焦点管理、键盘遍历、默认动作和取消由应用自己实现；
+- 文本输入/IME、滚动/滚轮、触摸、数位板、拖放等未被 `InteractionContext`
+  覆盖的输入；
+- 应用级无障碍节点和 AT-SPI/屏幕阅读器投影；需要把交互状态同步进 World 时
+  由应用负责投影；
 - 把应用语义状态同步进可选 World，并处理 World 发回的动作/命令/输入。
 
-组件级控制器可以处理被明确转发给它的事件（例如 TextEdit 的 text-input、
-DocumentFlow 的 pointer selection、FilePicker 的 pointer/key/text-input），
-但不会因为收到事件而自行取得全局焦点或改变其他控件状态。
+组件级控制器（例如 TextEdit 的 text-input、DocumentFlow 的 pointer
+selection、FilePicker 的 pointer/key/text-input）和 `InteractionContext`
+只处理被明确交给它的事件，不会自行取得全局焦点或改变其他控件状态；它们
+由调用方持有。
 
 ## 4. 公共事件分发（已实现首版）
 
@@ -109,6 +124,37 @@ DocumentFlow 的 pointer selection、FilePicker 的 pointer/key/text-input），
 4. 无障碍动作和 World 动作继续走各自已有的快照/动作路径，不用 UI 事件
    分发替代 World 投影。
 
+## 4.1 可选交互法层（InteractionContext，B-749）
+
+`include/libliui/ui/interaction.hpp` 提供 C++26 header-only 的
+`ui::InteractionContext`（无新 C ABI 符号、无新共享库）：
+
+- 每帧 `begin_frame({pointer_events, key_events})` → 按由前到后的顺序为每个
+  目标 `interact(id, rect, flags, scope)` → `end_frame()`；`interact` 返回
+  `InteractionState`（hovered/pressed/held/released/clicked/double_clicked/
+  right_clicked/dragged/focused/focus_visible/click_count/mods/press/drag
+  坐标）；
+- Id 由调用方给出，必须非零且同帧唯一；`focusable` 目标进入焦点链，
+  `activatable` 允许 Enter/Space，`disabled` 完全忽略交互；
+- 指针按调用顺序仲裁：先调用的目标优先；通常浮层先于内容、子控件先于父容器；
+  焦点顺序按同一注册顺序；
+- 键盘法：Tab/Shift+Tab 遍历；Enter 激活焦点目标的 activatable 或回退到
+  `set_default_action`；Space 只激活焦点目标；Escape 激活
+  `set_cancel_action`；带 Ctrl/Alt/Super 的键忽略；只处理传入 `key_events`
+  的按键，文本编辑需要的按键由应用过滤；文本输入/IME 不在此层；
+- `open_scope(id, flags, parent)` / `close_scope(id)` 声明模态、浮层或
+  roving 组；`focus_trap` 限制焦点与键盘激活并在关闭时恢复打开前焦点；
+  `block_pointer` 使下层目标对指针失效；`roving` 使组成为单一 Tab 停靠点并
+  支持方向/Home/End；活动子 scope 存在时父 scope 不能关闭；
+- `request_focus` / `request_activate` 供程序化/无障碍路径使用；
+  `focus()`/`focus_visible()` 可读；`scope_open()` 可查；
+- 不绘制、不测量、不布局、不拥有控件值、无全局状态、不依赖 World/LAP。
+  需要时可把 `InteractionState` 和 Id 经现有投影发布到 World/AT-SPI；
+- ABI：header-only C++26，新增公开头但无新 C 符号；C ABI 封装另行决定。
+  实现见 [`interaction.hpp`](../include/libliui/ui/interaction.hpp)，测试为
+  `ui.interaction`，最小示例在
+  [`examples/ui-interaction/main.cpp`](../examples/ui-interaction/main.cpp)。
+
 ## 5. 实验性接口复核方法（保留验证，不设冻结目标）
 
 原冻结前要求、仍需保留的复核方法（取消冻结不等于取消测试）：
@@ -126,6 +172,7 @@ DocumentFlow 的 pointer selection、FilePicker 的 pointer/key/text-input），
 
 结论：原审计方法与证据保留；**作者已放弃 ABI 冻结目标**，当前公开边界是
 实验性设计口径，以本文件和 `include/libliui/*/*.h` 为准。当前不设冻结
-时点；变化必须同步公共头、快照、索引、契约、示例、测试与迁移记录。内部
-UI/A11y 状态机、未公开事件分发细节和未交付的 World 投影能力仍不属于公开
-接口。
+时点；变化必须同步公共头、快照、索引、契约、示例、测试与迁移记录。公开
+`ui::InteractionContext`（B-749）是可选公开交互法，不是内部 `Ui` 状态机；
+内部 UI/A11y 实现、未公开事件分发细节和未交付的 World 投影能力仍不属于
+公开接口。

@@ -114,8 +114,10 @@ if (const auto size = libliui::ui::measure_card(ui, card)) {
 ```
 
 完整控件集合见
-[`examples/ui-gallery/main.cpp`](../examples/ui-gallery/main.cpp)；可交互的
-同源记录见
+[`examples/ui-gallery/main.cpp`](../examples/ui-gallery/main.cpp)；公开交互法
+（点击/Tab/Enter）示例见
+[`examples/ui-interaction/main.cpp`](../examples/ui-interaction/main.cpp)；
+内部控件实现参考
 [`examples/ui-preview/main.cpp`](../examples/ui-preview/main.cpp)。
 
 ### 3.1 Prototype recipe：巽为风 headless solve → 真实窗口
@@ -132,6 +134,28 @@ if (plan) {
 `draw_plan` 只是把 Plan 映射到公开 Canvas，不建立第二渲染路径。完整真实
 窗口例子是 [`examples/xun-card/main.cpp`](../examples/xun-card/main.cpp)
 （target `libliui_xun_card_demo`）。
+
+### 3.2 Recipe：公开交互法（InteractionContext）
+
+```cpp
+libliui::ui::InteractionContext interaction;
+// 每帧：传入自上一帧以来收集的 pointer/key 事件
+interaction.begin_frame({pointer_events, key_events});
+const auto state = interaction.interact(
+    1, {24.0f, 24.0f, 140.0f, 40.0f},
+    libliui::ui::InteractionFlags::focusable |
+        libliui::ui::InteractionFlags::activatable);
+if (state.clicked) { /* 触发动作 */ }
+// 绘制仍用 draw_button(...)；state.hovered/pressed/focused/focus_visible 决定外观
+interaction.end_frame();
+```
+
+- 对象由调用方持有，不绘制、不拥有控件值、不接 World；Tab/Shift+Tab、
+  Enter/Space、默认/取消和焦点陷阱见
+  [`interaction.hpp`](../include/libliui/ui/interaction.hpp) 与
+  [`examples/ui-interaction/main.cpp`](../examples/ui-interaction/main.cpp)。
+- 模态/浮层用 `open_scope(id, libliui::ui::InteractionScopeFlags::modal)` 等；
+  文本编辑器需要的按键先过滤，文本输入/IME 不交给此层。
 
 ## 4. Recipe：多 stop 渐变背景
 

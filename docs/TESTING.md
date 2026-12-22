@@ -6348,3 +6348,36 @@ cmake --workflow --preset verify-jing-release
 - 验证：`python3 scripts/check_docs_links.py`、
   `python3 tests/core/check_llm_api_index.py --check`、
   `python3 scripts/check-world-coverage.py`、`git diff --check`。
+
+
+## 329. 公开交互法层（InteractionContext，B-749，2026-12-22）
+
+```sh
+cmake --preset jing-release
+cmake --build --preset jing-release --target \
+  libliui_ui_interaction_test libliui_ui_interaction_demo
+ctest --test-dir build-jing-release -R '^ui\.interaction$' --output-on-failure
+cmake --workflow --preset verify-jing-release
+```
+
+- 新增 header-only `include/libliui/ui/interaction.hpp`（C++26，无新 C 符号、
+  无新共享库）：`ui::InteractionContext` 由调用方持有，提供稳定 Id、指针
+  hover/press/release/click/drag、focus/focus-visible、Tab/Shift+Tab、
+  Enter/Space 激活、默认/取消动作、模态/浮层焦点陷阱与 roving focus；
+  不绘制、不测量、不布局、不拥有控件值、无全局状态、不依赖 World/LAP；
+  文本/IME/滚轮仍由应用或专门控制器负责；
+- 新增 `tests/ui/test_interaction.cpp`（test target
+  `libliui_ui_interaction_test`，CTest `ui.interaction`）：覆盖 hover/click/
+  right/double/drag/disabled、Tab/Shift+Tab 与焦点清理、Enter/Space/default/
+  cancel/request_activate、模态 focus trap + pointer block + focus restore、
+  roving 单 Tab 停靠点与方向/Home/End/记忆；
+- 新增最小示例 `examples/ui-interaction/main.cpp`（target
+  `libliui_ui_interaction_demo`）：只用公开头文件，点击按钮、Tab 焦点、
+  Enter/Space 激活；在虚拟 KWin 会话以 `--quit-after-ms 500` 启动并退出 0
+  （未做合成输入；交互分支由 `ui.interaction` 覆盖）；
+- `verify-jing-release` 全量：161 项测试（52 项 Skipped，无 Wayland 等前置
+  条件），其余通过；`check_llm_api_index.py --check` 为 32 个共享库、736 个
+  C 符号、236 个公开头文件；文档链接与 `git diff --check` 通过；
+- 契约同步：`PUBLIC-UI-CONTRACT.md` §4.1、`ARCHITECTURE.md`、`API-STYLE.md`、
+  `LLM-LEXICON.md`、`LLM-RECIPES.md`、`llms.txt`、`OPEN-QUESTIONS.md`；
+  无新 C ABI 符号（header-only C++26），C ABI 封装另行决定。
