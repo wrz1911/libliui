@@ -27,13 +27,17 @@ jobs:
             vulkan-headers vulkan-icd-loader vulkan-validation-layers \
             libpng curl libsndfile taglib libpipewire libsecret mesa \
             noto-fonts nlohmann-json sqlite \
-            tesseract tesseract-data-eng rsync dbus python-gobject
+            tesseract tesseract-data-eng rsync dbus python-gobject \
+            weston vulkan-swrast
           fc-cache -f
 
       - uses: actions/checkout@v4
 
       - name: Run regression
         run: bash scripts/ci.sh
+
+      - name: Headless Wayland + software Vulkan
+        run: bash scripts/ci_headless_wayland.sh
 
       - name: Install consumer smoke
         run: bash scripts/install_smoke.sh

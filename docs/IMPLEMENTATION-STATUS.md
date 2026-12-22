@@ -1023,6 +1023,16 @@
   执行；`libliui_ui_file_picker_poll` 返回 changed/scanning；draw 与事件入口
   应用完成结果；2000 文件大目录、过滤和目录切换回归；保留键盘/IME/选择
   语义，不接 XDG portal。
+- 无头 Wayland/软件 Vulkan CI 子集（B-774/IMP-35）：新增
+  `scripts/ci_headless_wayland.sh`，Weston headless + lavapipe 运行
+  `core.input_wayland`、`core.canvas_wayland`、`ui.button_wayland`；CI
+  容器实测 3/3 通过；SKIP 视为失败，真实 KWin/Portal 等仍手动验证。
+- 静态 target 核查（B-776/IMP-34）：公开 UI 的 `libliui_ui_static` 已包含
+  全部公开控件源；仍缺 `libliui_agency`、`libliui_agency_atspi`、
+  `libliui_agency_host`、`libliui_ui_agency`、`libliui_canvas_agency`、
+  `libliui_unix`、`libliui_desktop`、`libliui_tray` 的静态 target。CI 安装
+  smoke 当前覆盖 `static`、`media-static`、`file-picker-static`；IMP-34 未标记
+  完成。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、
@@ -2121,4 +2131,5 @@ Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性
 公共 ABI/API 当前为实验性：采用 ABI 方法论（快照、验证、索引、差异），
 不设冻结目标；0.1.0 不是兼容承诺。这里的相容性指人与 LLM 从公开材料出发的
 公共契约相容性。旧的维护目标清单见实验性 [`MAINTENANCE.md`](MAINTENANCE.md)；
-ABI 快照、ASan/UBSan 与全预设回归仍保留为测试门禁。
+ABI 快照、ASan/UBSan 与 CI 默认预设矩阵仍保留为测试门禁
+（`calendar`/`calendar-static` 需外部 tyme，默认不纳入）。

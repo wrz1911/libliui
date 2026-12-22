@@ -320,6 +320,12 @@ LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料�
 - `libliui_ui_file_picker` 也提供静态归档
   `libliui_ui_file_picker_static`，静态归档依赖 `libliui_ui_static` 与
   系统 xkbcommon；
+- 2026-12-22 核查：公开 UI 源已全部包含在 `libliui_ui_static`；仍未提供
+  静态 target 的公开模块是 `libliui_agency`、`libliui_agency_atspi`、
+  `libliui_agency_host`、`libliui_ui_agency`、`libliui_canvas_agency`、
+  `libliui_unix`、`libliui_desktop`、`libliui_tray`；`libliui_unixd` 是服务
+  可执行文件，不是库。CI 安装 smoke 当前默认覆盖 `static`、`media-static`、
+  `file-picker-static`，未覆盖上述缺口（IMP-34 仍未完成）；
 - 图片、网络、图标、媒体基础、音频解码、播放器、本地扫描和音频输出模块已声明支持
   静态；其余可选模块分别声明是否支持
   静态，不要求全部支持；

@@ -1489,7 +1489,8 @@ ctest --preset media-asan        # 88/88
   OAuth token JSON 解析/格式化，全部在 ASan/UBSan 下运行；
 - `media.audio_output` 的 LSan 报告来自 libpipewire 进程级配置分配，单测
   通过 `ASAN_OPTIONS=detect_leaks=0` 关闭泄漏检测，其余测试保持 LeakSanitizer；
-- CI 在 GitHub 全预设回归后追加 `asan`/`media-asan` 步骤。
+- CI 在 GitHub 默认预设矩阵后追加 `asan`/`media-asan` 步骤；
+  `calendar`/`calendar-static` 需要外部 tyme，默认不纳入。
 
 ## 48. 运行时压力与性能基线（2026-12-17）
 
@@ -6923,3 +6924,18 @@ ctest --test-dir build-file-picker \
   选目录、C++ 封装、目录切换与选择语义；新增 2000 文件大目录扫描后选择；
 - 新目录/过滤请求用 generation 丢弃旧结果；picker 销毁时停止并 join worker；
   不接 XDG portal。
+
+## 352. 无头 Wayland + 软件 Vulkan CI 子集（B-774，2026-12-22）
+
+```sh
+bash scripts/ci_headless_wayland.sh
+```
+
+- CI 容器安装 `weston` 与 `vulkan-swrast`，启动 Weston headless
+  (`--backend=headless --fake-seat`)，设置
+  `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`；
+- 运行 `core.input_wayland`、`core.canvas_wayland`、`ui.button_wayland`；
+  脚本要求 3/3 实际 Passed，出现 `***Skipped`/`did not run` 即失败；
+- 在项目 CI 容器实测：3/3 Passed，GPU 报告
+  `llvmpipe (LLVM 23.1.7, 256 bits)`，不需要 `/dev/dri`；
+- 真实 KWin/Portal、颜色、AT-SPI、触控、拖放仍不进入该无头子集。

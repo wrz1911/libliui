@@ -21,8 +21,9 @@
 > 归入未来原生多模态方向，当前不承诺；IMP-30 的 mock EIS CI 自动化
 > 已完成（B-769），真实 KWin 半自动 smoke 仍待后期；IMP-19 景 PNG-only
 > snapshot 完成（B-771），IMP-31 多格式解码暂缓；IMP-32 流式解码与参考
-> 播放管线完成（B-772）；IMP-33 文件选择器后台扫描完成（B-773）；IMP-12
-> 的 P1 扩展仍待做。
+> 播放管线完成（B-772）；IMP-33 文件选择器后台扫描完成（B-773）；IMP-35
+> 无头 Wayland/软 Vulkan CI 子集完成（B-774）；IMP-36 的 CI 预设口径已
+> 核实并统一（B-775）；IMP-12 的 P1 扩展仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -503,19 +504,38 @@
     （`STATIC-LINKING.md#L391-L411`）。
   - 验收：盘清缺失的公开控件与可选模块，补建 `*_static` 并在 CI 安装
     smoke 中验证；更新 STATIC-LINKING。
+  - 核查（B-776）：公开 UI 源已全部进入 `libliui_ui_static`，不再是缺口；
+    仍缺 `libliui_agency`、`libliui_agency_atspi`、`libliui_agency_host`、
+    `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_unix`、
+    `libliui_desktop`、`libliui_tray` 的静态 target。CI 安装 smoke 默认只跑
+    `static`/`media-static`/`file-picker-static`。本项尚未完成，待补建并在
+    安装 smoke 中验证后才能勾选。
 
-- [ ] **IMP-35（P1）CI 无头 Wayland/GPU 集成测试子集**
+- [x] **IMP-35（P1）CI 无头 Wayland/GPU 集成测试子集**
   - 现状：GitHub 容器无 GPU/Wayland，KWin/Wayland、颜色、AT-SPI、触控、
     拖放等测试不纳入 CI（`CI.md#L44-L46`）。
   - 验收：至少让窗口/Canvas/图形路径的一小批集成测试在无头 Wayland +
     软件 Vulkan（例如 Weston headless + lavapipe）中运行；接不上就记录
     阻塞原因与替代验证；CI 摘要区分 SKIP。
+  - 已完成（B-774，提交待补）：新增 `scripts/ci_headless_wayland.sh`，
+    GitHub 容器安装 `weston` + `vulkan-swrast`，用 Weston headless +
+    lavapipe 运行 `core.input_wayland`、`core.canvas_wayland`、
+    `ui.button_wayland`；脚本遇到 `SKIP` 或非 3/3 通过即失败。项目 CI
+    容器实测 3/3 通过，GPU 为 `llvmpipe`，无需 `/dev/dri`。真实
+    KWin/Portal、颜色、AT-SPI、触控、拖放仍不在该子集内。
 
-- [ ] **IMP-36（P2）全预设 CI 覆盖**
+- [x] **IMP-36（P2）全预设 CI 覆盖**
   - 现状：`calendar`/`calendar-static` 不在默认 CI（`CI.md` 要求外部
     tyme）；media-asan 等矩阵是否持续运行需确认。
   - 验收：决定是否把 tyme 包/路径纳入 CI 并实际跑 calendar 预设；若不做，
     更新文档口径，避免“全预设回归”表述与事实不符。
+  - 已验证（B-775）：决定不把外部 `tyme` 包/`CMAKE_PREFIX_PATH` 纳入默认
+    CI；`calendar`/`calendar-static` 继续通过
+    `CMAKE_PREFIX_PATH=/path/to/tyme-install` + `LIBLIUI_CI_PRESETS` 手动追加。
+    `media-asan` 已在 GitHub workflow 的 sanitizer 步骤运行；默认矩阵实际为
+    `scripts/ci.sh` 列出的 presets，不包含 calendar。README/ABI-POLICY/
+    MAINTENANCE/STATUS/TESTING 的“全预设回归”措辞已改为“CI 默认预设矩阵”
+    并注明 calendar 例外。
 
 - [ ] **IMP-37（P2）巽为风：排版属性、grid 跨格、限制清单同步**
   - 现状：catalog 只声明 2 条 limitation

@@ -256,7 +256,7 @@ libliui 的 Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图
 - `libliui-unixd` 是可选本地 UDS 能力服务，使用 `SO_PEERCRED` 认证，支持环境、shell 与流式输出；景可用 `--unix-socket` 切换到服务端能力，远程通过 SSH/PAM 转发同一个 socket。它不承担 Agent/UI 语义。
 - UI 与 Canvas 通过 `libliui_ui_agency`、`libliui_canvas_agency` 投影到 World；AT-SPI 通过 `libliui_agency_atspi` 连接同一个 World。
 - Agent、AT-SPI、Canvas 与 UI 共享节点身份、语义、动作、时间与授权；Notepad、奇门、UI preview 和 Canvas acceptance 是公开机制与投影的参考应用。
-- 公共接口遵循实验性的 ABI-POLICY；实验期允许必要的不兼容调整，但必须同步更新 ABI 快照、契约、示例、测试和文档。ABI 符号/头快照、ASan/UBSan、全预设回归和安装 smoke 继续保留为测试门禁。
+- 公共接口遵循实验性的 ABI-POLICY；实验期允许必要的不兼容调整，但必须同步更新 ABI 快照、契约、示例、测试和文档。ABI 符号/头快照、ASan/UBSan、CI 默认预设矩阵（`calendar`/`calendar-static` 需外部 tyme，默认不纳入）和安装 smoke 继续保留为测试门禁。
 
 景已经是可以真实运行的应用段：它提供多行愿望输入、聊天与控制流分栏、目标条带、目标自动续轮、`ask_user_question` 选择对话框、秒级事件时间、会话/控制流选区复制、平滑滚轮与中键拖动、会话搜索与按频道定位、消息级分支树、Light 三栏界面、会话恢复、模型对话、流式推理与工具过程、工具审批、过程保存、原生文件/进程/shell 工具、SQLite 会话存储与 `web_search`；外部 Agent 可以通过 `--agency` 观察和控制，也可以通过 `--mode rpc` 连接无窗口的 JSONL 会话接口。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
 

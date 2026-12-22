@@ -4,15 +4,17 @@
 
 `.github/workflows/ci.yml` 在 GitHub Actions 的 Arch Linux 容器中运行：
 
-- `scripts/ci.sh` 构建并测试：
+- `scripts/ci.sh` 构建并测试默认预设矩阵：
   `dev`、`static`、`image`、`image-static`、`net`、`net-static`、
-  `icons`、`icons-static`、`media`、`media-static`、`jing`；
+  `icons`、`icons-static`、`media`、`media-static`、`jing`、
+  `file-picker`、`file-picker-static`；
   `jing` 预设同时构建 `libliui_unix`、`libliui_unixd` 与景应用；无
   Wayland 会话时，景的窗口/Wayland 集成测试会打印 `SKIP` 并成功退出；
 - 运行 `scripts/check_docs_links.py` 校验相对 Markdown 链接；
 - `git diff --check` 检查空白错误。
-- `scripts/install_smoke.sh` 把 `static` 与 `media-static` 安装到临时前缀，
-  分别用共享/静态目标构建外部 C/C++ 消费者；
+- `scripts/install_smoke.sh` 默认把 `static`、`media-static` 与
+  `file-picker-static` 安装到临时前缀，分别用共享/静态目标构建外部
+  C/C++ 消费者；
 - `asan` 与 `media-asan` 预设使用 ASan + UBSan 运行核心、公开 UI、媒体解析
   与坏输入随机回归；`media.audio_output` 在 LSan 下关闭泄漏检测，因为
   libpipewire 自身保留进程级分配；
@@ -41,13 +43,17 @@ LIBLIUI_CI_PRESETS="dev static media-static" bash scripts/ci.sh
 
 - CI 目前覆盖构建、C ABI/头快照、静态归档、单元/属性测试和文档链接；
   ABI 快照与 ASan/UBSan 是测试门禁，不是 ABI 冻结承诺；
-- KWin/Wayland、颜色、AT-SPI、触控、拖放等 `tests/integration/*.sh`
-  依赖真实或虚拟 Wayland 会话，暂不纳入无 GPU 的 GitHub 容器；仍按
-  [`TESTING.md`](TESTING.md) 手工运行；
+- 真实 KWin/Portal、颜色、AT-SPI、触控、拖放等 `tests/integration/*.sh`
+  依赖真实或虚拟桌面，仍按 [`TESTING.md`](TESTING.md) 手工运行；
+- GitHub 容器增加 `weston` + `vulkan-swrast` 步骤：Weston headless
+  (`--fake-seat`) + lavapipe 运行 `core.input_wayland`、`core.canvas_wayland`
+  与 `ui.button_wayland`，脚本 `scripts/ci_headless_wayland.sh`；若这些
+  测试以 SKIP 结束则脚本失败，避免把“无头轮询”误记为通过；
 - CTest 用 `SKIP_REGULAR_EXPRESSION "SKIP:"` 把依赖 Wayland/GPU/AT-SPI 等
   前置条件的测试标为 Skipped（显示 `***Skipped` 并列入 “The following
   tests did not run”），不计为 Passed；看 CI 结果时同时看 Skipped 数量；
-- 安装 smoke test 已自动化，默认覆盖 `static` 与 `media-static`；
+- 安装 smoke test 已自动化，默认覆盖 `static`、`media-static` 与
+  `file-picker-static`；
 - 物理触控、真实数位板、真实 DnD 的手动验证继续保留在长期目标文末 TODO。
 
 ## 第二验证源：本地 x86-64-v3 路由器
@@ -78,6 +84,6 @@ LIBLIUI_CI_PRESETS="dev static media-static" bash scripts/ci.sh
 - 每个开发轮次先在本机完成构建、单元测试、ASan、安装 smoke 和必要的
   KWin 手动/脚本验证；
 - 不等待每个提交的路由器 x86-64-v3 Docker 回归和 GitHub Actions；
-- 在阶段末或最终集中执行路由器 `scripts/ci.sh` 全预设回归、GitHub Actions
+- 在阶段末或最终集中执行路由器 `scripts/ci.sh` 默认预设矩阵、GitHub Actions
   和安装 smoke，并记录结果；
 - 提交仍按内聚项推送，但远程结果不阻塞下一轮本地实现。

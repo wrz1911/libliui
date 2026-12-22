@@ -1041,6 +1041,18 @@
   worker 线程执行，新目录请求通过 generation 取消旧扫描；
   `libliui_ui_file_picker_poll` 返回 changed/scanning，draw/事件入口也应用
   已完成结果；保留键盘/IME/选择语义；测试含 2000 文件大目录；不接 portal。
+- 无头 Wayland/软 Vulkan CI（B-774，2026-12-22，IMP-35）：GitHub 容器
+  安装 `weston` + `vulkan-swrast`，`scripts/ci_headless_wayland.sh` 用
+  headless Weston + lavapipe 运行 `core.input_wayland`、`core.canvas_wayland`、
+  `ui.button_wayland`；SKIP 视为失败。真实 KWin/Portal 等仍手动验证。
+- CI 预设口径（B-775，2026-12-22，IMP-36）：默认矩阵见 `scripts/ci.sh`，
+  不包含需外部 tyme 的 `calendar`/`calendar-static`；`media-asan` 已在
+  GitHub workflow 的 sanitizer 步骤运行；文档统一用“CI 默认预设矩阵”并注明
+  calendar 例外，不再写无条件的“全预设回归”。
+- 静态 target 核查（B-776，2026-12-22，IMP-34）：公开 UI 源已在
+  `libliui_ui_static`；仍缺 agency/agency_atspi/agency_host/ui_agency/
+  canvas_agency/unix/desktop/tray 的 `_static`；CI 安装 smoke 仅覆盖
+  static/media-static/file-picker-static。IMP-34 仍未完成。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的
