@@ -88,6 +88,22 @@ int document_failures() {
     check(libliui_ui_document_measure(&canvas, &link_desc, 400.0f,
                                       &layout) == LIBLIUI_RESULT_OK,
           "document measure");
+    libliui_ui_document_run strike_run = run(
+        "struck", LIBLIUI_UI_TEXT_BODY, LIBLIUI_UI_THEME_COLOR_TEXT,
+        LIBLIUI_UI_DOCUMENT_RUN_STRIKETHROUGH);
+    libliui_ui_document_block strike_block{};
+    strike_block.struct_size = sizeof(strike_block);
+    strike_block.runs = &strike_run;
+    strike_block.run_count = 1;
+    libliui_ui_document_desc strike_desc{};
+    strike_desc.struct_size = sizeof(strike_desc);
+    strike_desc.blocks = &strike_block;
+    strike_desc.block_count = 1;
+    libliui_ui_document_layout strike_layout{};
+    strike_layout.struct_size = sizeof(strike_layout);
+    check(libliui_ui_document_measure(&canvas, &strike_desc, 400.0f,
+                                      &strike_layout) == LIBLIUI_RESULT_OK,
+          "document measure accepts strikethrough");
     check(layout.width > 0.0f && layout.height > 0.0f &&
               layout.line_count == 1,
           "document has one line");

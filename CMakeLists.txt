@@ -528,6 +528,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/document.cpp
     src/ui/public/document_flow.cpp
     src/ui/public/document_table.cpp
+    src/ui/public/markdown.cpp
     src/ui/public/event.cpp
     src/ui/public/date_time_picker.cpp
     src/ui/public/i18n.cpp
@@ -578,7 +579,9 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/detail/ui/layout.cpp
     src/ui/detail/ui/theme.cpp
     src/core/detail/core/utf8.cpp
-    src/core/detail/ui/types.cpp)
+    src/core/detail/ui/types.cpp
+    third_party/md4c/md4c.c
+    third_party/md4c/entity.c)
 add_library(libliui_ui SHARED ${LIBLIUI_UI_PUBLIC_SOURCES})
 add_library(libliui::ui ALIAS libliui_ui)
 set_target_properties(libliui_ui PROPERTIES
@@ -596,7 +599,8 @@ target_include_directories(libliui_ui
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/detail
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/md4c)
 target_compile_options(libliui_ui PRIVATE
     -Wno-missing-field-initializers
     -Wno-keyword-macro)
@@ -626,7 +630,8 @@ if(LIBLIUI_BUILD_STATIC)
             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
         PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/detail
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail
+            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/md4c)
     target_compile_options(libliui_ui_static PRIVATE
         -Wno-missing-field-initializers
         -Wno-keyword-macro)

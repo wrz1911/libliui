@@ -66,6 +66,7 @@
 #include "goal.hpp"
 #include "job_service.hpp"
 #include "libliui/ui/markdown.hpp"
+#include "libliui/ui/markdown_edit.hpp"
 #include "memory_service.hpp"
 #include "recovery.hpp"
 #include "retention.hpp"
@@ -14707,6 +14708,24 @@ public:
                 }
                 return;
             }
+            if (ctrl &&
+                (event.keysym == XKB_KEY_b ||
+                 event.keysym == XKB_KEY_B)) {
+                (void)libliui::ui::markdown_edit::toggle_emphasis(
+                    *input_edit_,
+                    libliui::ui::markdown_edit::Emphasis::bold);
+                request_frame();
+                return;
+            }
+            if (ctrl &&
+                (event.keysym == XKB_KEY_i ||
+                 event.keysym == XKB_KEY_I)) {
+                (void)libliui::ui::markdown_edit::toggle_emphasis(
+                    *input_edit_,
+                    libliui::ui::markdown_edit::Emphasis::italic);
+                request_frame();
+                return;
+            }
             const bool alt = (event.mods & key_mod_alt) != 0;
             const bool super = (event.mods & key_mod_super) != 0;
             if (!ctrl && !alt && !super && !event.text.empty()) {
@@ -14719,7 +14738,16 @@ public:
             event.keysym == XKB_KEY_KP_Enter) {
             if (input_focused_ && !event.repeat) {
                 if ((event.mods & key_mod_shift) != 0) {
-                    input_insert_key_text("\n");
+                    bool handled = false;
+                    if (input_edit_) {
+                        const auto result =
+                            libliui::ui::markdown_edit::handle_enter(
+                                *input_edit_);
+                        handled = result && *result;
+                    }
+                    if (!handled) {
+                        input_insert_key_text("\n");
+                    }
                     request_frame();
                 } else {
                     send_wish();

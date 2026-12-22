@@ -172,3 +172,33 @@
 - [GitHub Flavored Markdown Spec](https://github.github.com/gfm/)
 - [md4c README](https://github.com/mity/md4c/blob/master/README.md)
 - [md4c parser header](https://github.com/mity/md4c/blob/master/md4c.h)
+
+## 10. B-758 实施结果（2026-12-22）
+
+- 已 vendor md4c `v0.6.0` 到 `third_party/md4c`（`md4c.c/h`、`entity.c/h`、
+  MIT LICENSE），编译进 `libliui_ui` 且符号不导出；`NOTICE.md`/
+  `PROVENANCE.md`/`licenses/md4c-MIT.txt` 已登记。
+- 公开 C ABI：`libliui_ui_markdown_render` 与
+  `libliui_ui_markdown_code_blocks`（`include/libliui/ui/markdown.h`）；
+  `ui::markdown::render`/`code_blocks` 源码兼容，`Options` 追加 `flags`
+  （默认 GFM 核心，`LIBLIUI_UI_MARKDOWN_COMMONMARK_ONLY` 关闭表格/任务/
+  删除线/自动链接扩展）；`code_copy_link` 继续按 fenced code ordinal 工作。
+- 已落地的 P0：Setext/ATX 标题、段落与软/硬换行、缩进/围栏代码、引用
+  （嵌套/惰性续行）、无序/有序/嵌套/任务列表、分隔线、GFM 表格（对齐/
+  转义竖线/单元格内行内 run）、转义、实体、代码 span、规范粗体/斜体/
+  粗斜体、删除线、内联/引用式/折叠式/快捷链接与标题、图片 alt+link、
+  `<...>` 与 GFM 裸 URL/邮箱/WWW 自动链接。原始 HTML 禁用并按字面文本，
+  不加载图片/网络/文件资源。
+- `DocumentRun` 增加 `LIBLIUI_UI_DOCUMENT_RUN_STRIKETHROUGH`/C++
+  `strikethrough`；任务列表只读 `☐`/`☑`；表格先沿用等宽块，表头/行内
+  run 保留；图片暂不进入图片块/纹理管道。
+- 编辑辅助：公开 header-only `include/libliui/ui/markdown_edit.hpp` 只做
+  常见子集（Ctrl+B/I 包裹/解除选区、光标空标记、Enter 续行无序/有序/
+  任务列表与引用、空项退出）；景会话输入框接入 Ctrl+B/I 与 Shift+Enter
+  续行。不是完整 Markdown 编辑器，未做代码围栏自动缩进等。
+- 测试：`jing.markdown` 新增 Setext/缩进代码、转义/实体、引用式链接、
+  图片、自动链接、任务列表、删除线、表格对齐、HTML 字面断言；
+  `ui.text_edit` 新增 Markdown 编辑辅助断言；全量 `verify-jing-release`
+  通过。
+- 仍留在 P1：inline code 底色/圆角、脚注/admonition、专门表格布局、真实
+  图片渲染；原始 HTML/网络图片代理/数学/wiki 等仍明确不做。

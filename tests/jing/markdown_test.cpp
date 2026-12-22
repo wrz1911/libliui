@@ -124,6 +124,115 @@ int main() {
     }
 
     {
+        DocumentBuilder builder;
+        jing_render(builder,
+                    "Title\n=====\n\nSub\n---\n\n    indented\n");
+        check(builder.paragraph_count() == 3, "setext headings and indented code");
+        check(builder.runs()[builder.paragraphs()[0].run].role ==
+                          TextRole::title &&
+                  builder.runs()[builder.paragraphs()[0].run].bold &&
+                  paragraph_text(builder, 0) == "Title",
+              "setext h1 is a bold title");
+        check(builder.runs()[builder.paragraphs()[1].run].role ==
+                          TextRole::heading &&
+                  paragraph_text(builder, 1) == "Sub",
+              "setext h2 is a heading");
+        check(builder.paragraphs()[2].style ==
+                          LIBLIUI_UI_DOCUMENT_BLOCK_CODE &&
+                  builder.runs()[builder.paragraphs()[2].run].mono &&
+                  paragraph_text(builder, 2) == "indented",
+              "indented code becomes a mono code block");
+    }
+
+    {
+        DocumentBuilder builder;
+        jing_render(builder, "a \\*b\\* &amp; &#65;\n");
+        check(paragraph_text(builder, 0) == "a *b* & A",
+              "escapes and HTML entities are decoded");
+    }
+
+    {
+        DocumentBuilder builder;
+        jing_render(builder,
+                    "[reference][id]\n\n[id]: https://example.test\n");
+        const auto &run = builder.runs()[builder.paragraphs()[0].run];
+        check(paragraph_text(builder, 0) == "reference" &&
+                  run.underline &&
+                  run.link == "https://example.test",
+              "reference links resolve to a link run");
+    }
+
+    {
+        DocumentBuilder builder;
+        jing_render(builder, "![alt](https://img.example/a.png)\n");
+        const auto &run = builder.runs()[builder.paragraphs()[0].run];
+        check(paragraph_text(builder, 0) == "alt" &&
+                  run.link == "https://img.example/a.png",
+              "images fall back to alt text with a link");
+    }
+
+    {
+        DocumentBuilder builder;
+        jing_render(builder,
+                    "<https://example.test> and www.example.test\n");
+        bool saw_absolute = false;
+        bool saw_www = false;
+        const auto &p = builder.paragraphs()[0];
+        for (std::uint32_t i = 0; i < p.run_count; ++i) {
+            const auto &run = builder.runs()[p.run + i];
+            if (run.text == "https://example.test" &&
+                run.link == "https://example.test") {
+                saw_absolute = true;
+            }
+            if (run.text == "www.example.test" &&
+                run.link == "http://www.example.test") {
+                saw_www = true;
+            }
+        }
+        check(saw_absolute && saw_www,
+              "explicit and GFM permissive autolinks are links");
+    }
+
+    {
+        DocumentBuilder builder;
+        jing_render(builder, "- [ ] todo\n- [x] done\n\n~~removed~~\n");
+        check(builder.paragraph_count() == 3 &&
+                  paragraph_text(builder, 0) == "☐ todo" &&
+                  paragraph_text(builder, 1) == "☑ done",
+              "task list items get read-only glyph prefixes");
+        check(builder.runs()[builder.paragraphs()[2].run].strikethrough &&
+                  paragraph_text(builder, 2) == "removed",
+              "GFM strikethrough becomes a run flag");
+    }
+
+    {
+        DocumentBuilder builder;
+        jing_render(builder,
+                    "| a | b |\n|:--|--:|\n| xxxx | y |\n");
+        check(builder.paragraph_count() == 2 &&
+                  builder.runs()[builder.paragraphs()[0].run].mono &&
+                  builder.runs()[builder.paragraphs()[0].run].bold &&
+                  paragraph_text(builder, 1) == "xxxx  │  y",
+              "aligned GFM table rows keep cells and alignment padding");
+    }
+
+    {
+        DocumentBuilder builder;
+        jing_render(builder, "<b>literal</b>\n");
+        check(paragraph_text(builder, 0) == "<b>literal</b>",
+              "raw HTML remains literal text");
+    }
+
+    {
+        DocumentBuilder builder;
+        libliui::ui::markdown::Options options;
+        options.flags = LIBLIUI_UI_MARKDOWN_COMMONMARK_ONLY;
+        libliui::ui::markdown::render(builder, "~~literal~~\n", options);
+        check(paragraph_text(builder, 0) == "~~literal~~",
+              "commonmark-only disables GFM strikethrough");
+    }
+
+    {
         // Fenced code block: language label + CODE-styled mono block.
         DocumentBuilder builder;
         jing_render(

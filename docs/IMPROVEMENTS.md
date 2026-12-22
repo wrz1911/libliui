@@ -10,8 +10,9 @@
 > 同组内先做不依赖决策的项。P0（IMP-01..IMP-04）已完成（B-745..B-748）；
 > IMP-05 已完成（B-749，公开 header-only 交互法层）；IMP-06 已完成
 > （B-750，公开 TextEdit 键位助手）；IMP-07..11 已完成（B-757，斜体、
-> 行高、字距、字体族/字重、装饰颜色/厚度）；下一项建议 IMP-12 Markdown
-> 补齐或 IMP-14 手动压缩。
+> 行高、字距、字体族/字重、装饰颜色/厚度）；IMP-12 的 P0 与 IMP-43 的
+> 常见 Markdown 编辑辅助已完成（B-758）；IMP-12 的 P1 扩展与 IMP-14
+> 手动压缩仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -185,7 +186,7 @@
     `decoration_thickness`（0 用字体度量，逻辑像素）；Painter 装饰线、
     布局 run 分组/哈希已包含字段，测量不受装饰影响。
 
-- [ ] **IMP-12（P1）Markdown 补齐：CommonMark + GFM 日常语法（范围见 MARKDOWN-RESEARCH）**
+- [x] **IMP-12（P1）Markdown 补齐：CommonMark + GFM 日常语法（范围见 MARKDOWN-RESEARCH）**
   - 现状：约 700 行行级/递归解析器只覆盖 ATX 标题、围栏代码、引用、简单
     列表、分隔线、简单表格、粗体/斜体/代码/内联链接；缺 Setext、缩进
     代码、完整引用/列表、转义、实体、引用式/折叠式/快捷链接、图片、
@@ -219,6 +220,23 @@
     但这是产品决定）。
   - 输入框里的 Markdown 编辑快捷键/列表续行/围栏自动缩进属于独立的
     TextEdit 编辑辅助，不与解析器混做；见 `MARKDOWN-RESEARCH.md` §8。
+  - 已完成 P0（B-758）：vendor md4c 0.6.0（MIT）并编译进 `libliui_ui`；
+    新增 `libliui_ui_markdown_render`/`code_blocks` C ABI 与
+    `include/libliui/ui/markdown.h`；CommonMark+GFM 核心、转义/实体/
+    链接引用/图片 alt+link/自动链接/任务列表/删除线/表格对齐、HTML 字面；
+    `jing.markdown` 新增覆盖并全量通过；P1（inline code 底色、脚注/
+    admonition、专门表格布局、真实图片）未做。
+
+- [x] **IMP-43（P1）Markdown 输入编辑辅助（常见子集）**
+  - 范围：只做最常见的输入辅助，不做完整 Markdown 编辑器，也不做所有
+    语法快捷键。
+  - 验收：公开 header-only `ui::markdown_edit` 提供 Ctrl+B/I 的选区强调
+    包裹/解除与光标处空标记插入；Enter 续行无序/有序/任务列表与引用块；
+    空列表项 Enter 退出；应用（景会话输入框）接入 Ctrl+B/I 与
+    Shift+Enter 续行；测试覆盖并保持 TextEdit 撤销/选区语义。
+  - 已完成（B-758）：`include/libliui/ui/markdown_edit.hpp`；
+    景输入框接入 Ctrl+B/I 与 Shift+Enter 续行；`ui.text_edit` 新增用例
+    通过；代码围栏自动缩进/更多快捷键未做。
 
 - [ ] **IMP-13（P2）彩色/位图字形轮廓替代**
   - 现状：Text outline 对颜色/位图字形返回 UNSUPPORTED

@@ -54,6 +54,19 @@ Wayland/Vulkan/文本/即时模式 UI 实现：
 可选 `libliui_icons` 模块也复用同一份 nanosvg 头文件做 SVG 栅格化；它不导入
 额外图标资产或 Lyren 应用图标。
 
+## md4c
+
+Markdown 解析使用 vendored 的 [md4c](https://github.com/mity/md4c)
+0.6.0（tag `v0.6.0`），MIT License，Copyright (c) 2016-2026 Martin Mitáš：
+
+- 源码与说明：[`third_party/md4c`](third_party/md4c)（`md4c.c`/`md4c.h`、
+  `entity.c`/`entity.h`）；
+- 许可证副本：[`third_party/md4c/LICENSE.md`](third_party/md4c/LICENSE.md)、
+  [`licenses/md4c-MIT.txt`](licenses/md4c-MIT.txt)。
+
+它编译进 `libliui_ui`，不导出为公开符号，也不要求使用方单独链接 md4c；
+本项目的 Markdown 渲染和 Markdown 输入辅助由该解析器与公开 C ABI 桥提供。
+
 ## nlohmann_json
 
 内部 Agency Core 的 JSON-RPC 编解码使用系统

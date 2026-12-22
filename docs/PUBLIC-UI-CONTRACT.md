@@ -25,6 +25,13 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   竖条、RULE 细线）与 `pad_x`/`pad_y`；`add` 借用文本，`add_owned`/
   `add_owned_runs` 保留副本，builder 与 blocks 必须在 descriptor 使用期间
   存活；
+- Markdown（B-758）：`ui::markdown` 使用 vendored md4c 0.6（CommonMark
+  0.31.2 + GFM 表格/任务列表/删除线/自动链接），通过公开 C ABI
+  `libliui_ui_markdown_render`/`libliui_ui_markdown_code_blocks` 输出
+  `libliui_ui_document_block`，C++ `Options` 保留 `code_copy_link`；
+  HTML 禁用并按字面文本，图片为 alt+链接回退，不加载网络资源；
+  `libliui/ui/markdown_edit.hpp` 提供常用 Markdown 输入辅助（Ctrl+B/I
+  强调包裹、列表/引用 Enter 续行），不承诺完整 Markdown 编辑器；
 - **显式有状态控制器**：调用方持有对象并决定何时调用；它们不打开窗口：
   - `ui::TextEdit` 管理文本、grapheme 选区、撤销/重做、IME preedit 和按键
     文本回退，不包含视觉布局、主题、滚动或全局键位映射（B-419）；

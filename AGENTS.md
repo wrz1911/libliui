@@ -969,6 +969,15 @@
   底色、脚注/admonition、专门表格布局和真实图片。Markdown 输入快捷键/
   列表续行/围栏缩进属于独立 TextEdit 编辑辅助，不与解析器混做；源字节
   范围/编辑映射暂不做（md4c 无完整块级源位置）。
+- Markdown P0 与常见编辑辅助已实现（B-758，2026-12-22）：vendored md4c
+  0.6.0（MIT，tag v0.6.0）编译进 `libliui_ui`、符号不导出；新增
+  `include/libliui/ui/markdown.h` 的 `libliui_ui_markdown_render`/
+  `code_blocks` C ABI，`ui::markdown` 覆盖 CommonMark+GFM 核心（Setext/
+  缩进代码/完整列表/任务列表/转义/实体/引用式链接/图片 alt+link/自动链接/
+  删除线/表格），HTML 字面、不加载网络资源；`DocumentRun` 增加删除线；
+  `ui::markdown_edit`（header-only）提供 Ctrl+B/I 强调与列表/引用 Enter
+  续行，景输入框已接入；P1（inline code 底色、脚注/admonition、专门表格
+  布局、真实图片）未做。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

@@ -830,6 +830,11 @@ API，因此采用作者决定：0.1 仅作实验性基线，测试与 sanitizer
   `libliui_ui_text_role` 与主题颜色 token，block 提供段落间距/缩进，link
   借用调用方 UTF-8 存储；`measure`/`draw`/`link_at` 均为 draw-only，不含
   光标、选择、焦点或 AT-SPI 语义；
+- `libliui_ui_markdown_options`（B-758，`struct_size` 版本化）与
+  `libliui_ui_markdown_render`/`libliui_ui_markdown_code_blocks` 提供
+  Markdown→DocumentBlock 回调桥；block/runs/link 只在回调期间借用，
+  `code_copy_link` 返回的字符串也只在回调期间借用；`flags` 为
+  `LIBLIUI_UI_MARKDOWN_*`；md4c 本身编译进 `libliui_ui` 且不导出符号；
 - C++26 封装提供 `libliui::core::TextRun/TextLayout/TextHit` 与
   `libliui::ui::DocumentRun/DocumentBlock/DocumentDesc/DocumentLink`，
   仅做描述符转换和 `std::expected` 错误映射；

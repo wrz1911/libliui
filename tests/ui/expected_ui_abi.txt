@@ -131,6 +131,8 @@ libliui_ui_locale_from_environment
 libliui_ui_locale_parse
 libliui_ui_locale_tag
 libliui_ui_locale_tag_length
+libliui_ui_markdown_code_blocks
+libliui_ui_markdown_render
 libliui_ui_menu_bar_draw
 libliui_ui_menu_bar_measure
 libliui_ui_menu_button_draw

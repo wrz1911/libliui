@@ -33,6 +33,7 @@ headers:
   libliui/ui/layout.h
   libliui/ui/link.h
   libliui/ui/list.h
+  libliui/ui/markdown.h
   libliui/ui/menu.h
   libliui/ui/menu_bar.h
   libliui/ui/menu_button.h
@@ -574,6 +575,7 @@ header libliui/ui/document.h
   macro LIBLIUI_UI_DOCUMENT_RUN_BOLD = LIBLIUI_TEXT_STYLE_BOLD
   macro LIBLIUI_UI_DOCUMENT_RUN_ITALIC = LIBLIUI_TEXT_STYLE_ITALIC
   macro LIBLIUI_UI_DOCUMENT_RUN_MONO = LIBLIUI_TEXT_STYLE_MONO
+  macro LIBLIUI_UI_DOCUMENT_RUN_STRIKETHROUGH = \
   macro LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE = LIBLIUI_TEXT_STYLE_UNDERLINE
   struct libliui_ui_document_block size=48 align=8
     field struct_size : uint32_t @byte=0
@@ -1018,6 +1020,25 @@ header libliui/ui/list.h
   function libliui_ui_list_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_list_desc *, libliui_rect)
   function libliui_ui_list_item_at : libliui_result (const libliui_ui_list_desc *, libliui_rect, float, float, _Bool *, int32_t *)
   function libliui_ui_list_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_list_desc *, float *, float *)
+header libliui/ui/markdown.h
+  macro LIBLIUI_UI_MARKDOWN_COMMONMARK_ONLY = (1u << 0)
+  struct libliui_ui_markdown_options size=64 align=8
+    field struct_size : uint32_t @byte=0
+    field indent : float @byte=4
+    field after : float @byte=8
+    field body_role : uint32_t @byte=12
+    field body_color : uint32_t @byte=16
+    field code_copy_label : const char * @byte=24
+    field code_copy_label_length : uint32_t @byte=32
+    field code_copy_link : libliui_ui_markdown_copy_link_fn @byte=40
+    field code_copy_userdata : void * @byte=48
+    field flags : uint32_t @byte=56
+  typedef libliui_ui_markdown_block_fn = void (*)(void *, const libliui_ui_document_block *)
+  typedef libliui_ui_markdown_code_block_fn = void (*)(void *, const char *, uint32_t)
+  typedef libliui_ui_markdown_copy_link_fn = const char *(*)(void *, uint32_t, uint32_t *)
+  typedef libliui_ui_markdown_options = struct libliui_ui_markdown_options
+  function libliui_ui_markdown_code_blocks : libliui_result (const char *, uint32_t, libliui_ui_markdown_code_block_fn, void *)
+  function libliui_ui_markdown_render : libliui_result (const char *, uint32_t, const libliui_ui_markdown_options *, libliui_ui_markdown_block_fn, void *)
 header libliui/ui/menu.h
   enum libliui_ui_menu_item_flag underlying=unsigned int size=4 align=4
     LIBLIUI_UI_MENU_ITEM_NONE = 0

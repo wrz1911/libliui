@@ -6285,7 +6285,8 @@ ctest --test-dir build -R '^jing\.markdown$' --output-on-failure
   不生成代码块标题行；
 - 支持范围仍为轻量 Markdown：ATX 标题、围栏代码块、引用、列表、分隔线、GFM 表格、
   行内粗体/代码/链接；B-757 已补斜体（`*em*`/`_em_`），仍不支持 HTML、
-  引用式链接与转义；
+  引用式链接与转义；此范围在 B-758 被 md4c P0（见 §337）取代，旧自研解析器
+  已移除；
 - `jing.markdown` 同时覆盖公共 API（无应用专用链接）与自定义 `code_copy_link`；
   Jing 真实窗口构建通过。
 - B-743：Jing 的 `examples/jing/main.cpp` 直接 include `libliui/ui/markdown.hpp` 并使用
@@ -6604,3 +6605,38 @@ python3 scripts/check_docs_links.py
 - 全量：`ctest --preset jing-release --output-on-failure` 161 项测试、
   52 项 Skipped、`100% tests passed out of 161`，退出码 0；ABI 头快照已
   重新生成，公开 C 符号仍为 741、头文件 236。
+
+
+## 337. Markdown md4c 接入与常见编辑辅助（B-758，2026-12-22）
+
+```sh
+cmake --build --preset jing-release
+ctest --preset jing-release --output-on-failure
+python3 tests/core/check_llm_api_index.py --check
+python3 scripts/check_docs_links.py
+```
+
+- 解析器换成 vendored md4c 0.6.0（tag `v0.6.0`，MIT；`md4c.c/h` 与
+  `entity.c/h` 编译进 `libliui_ui`，md4c 符号不导出）；`NOTICE.md`、
+  `PROVENANCE.md` 与 `licenses/md4c-MIT.txt` 已登记。
+- 公开 C ABI 追加 `libliui_ui_markdown_render`/
+  `libliui_ui_markdown_code_blocks` 与 `include/libliui/ui/markdown.h`；
+  C++ `markdown.hpp` 保持 `render`/`Options`/`code_blocks` 接口，`Options`
+  追加 `flags`（默认 GFM 核心，`LIBLIUI_UI_MARKDOWN_COMMONMARK_ONLY` 可关闭
+  GFM 扩展）；raw HTML 禁用并保持字面文本，图片暂按 alt+链接回退。
+- P0 解析覆盖：Setext/ATX 标题、缩进/围栏代码、嵌套/惰性引用、完整列表
+  与任务列表、GFM 表格（对齐/单元格内 run）、转义/实体、可变反引号代码
+  span、规范强调/粗斜体/删除线、内联/引用式/折叠式/快捷链接与标题、图片、
+  自动链接、软/硬换行；`DocumentRun` 追加删除线 flag。
+- 编辑辅助：新增 header-only `include/libliui/ui/markdown_edit.hpp`，提供
+  Ctrl+B/I 选区强调包裹/解除与光标空标记、Enter 续行无序/有序/任务列表
+  与引用、空列表项退出；景会话输入框接入 Ctrl+B/I 与 Shift+Enter；不是
+  完整 Markdown 编辑器。
+- 测试：`jing.markdown` 新增 Setext/缩进代码、转义/实体、引用式链接、
+  图片、自动链接、任务列表、删除线、表格对齐、HTML 字面断言；
+  `ui.text_edit` 新增 Markdown 编辑辅助断言；全量
+  `ctest --preset jing-release --output-on-failure` 161 项通过、52 项
+  Skipped、`100% tests passed out of 161`，退出码 0。
+- ABI/API 索引已重新生成：32 个共享库、743 个 C 符号、238 个公开头文件；
+  P1（inline code 底色、脚注/admonition、专门表格布局、真实图片）与
+  Markdown 编辑器未做。

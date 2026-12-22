@@ -12,6 +12,7 @@
 #include "libliui/ui/text_edit.hpp"
 #include "libliui/ui/text_layout.hpp"
 #include "libliui/ui/theme.hpp"
+#include "libliui/ui/markdown_edit.hpp"
 
 namespace {
 
@@ -616,6 +617,72 @@ int main() {
                 check(!invalid.has_value(),
                       "layout rejects a non-positive width");
             }
+        }
+    }
+
+    {
+        auto markdown = TextEdit::create(true);
+        check(markdown.has_value(), "create markdown edit");
+        if (markdown) {
+            expect_ok(markdown->set_text("hello"),
+                      "markdown emphasis setup");
+            expect_ok(markdown->set_selection(0, 5),
+                      "markdown emphasis selection");
+            auto bold = libliui::ui::markdown_edit::toggle_emphasis(
+                *markdown,
+                libliui::ui::markdown_edit::Emphasis::bold);
+            check(bold && markdown->text() == "**hello**" &&
+                      markdown->selection() == "hello",
+                  "bold wraps the selection and keeps inner selection");
+            auto unbold = libliui::ui::markdown_edit::toggle_emphasis(
+                *markdown,
+                libliui::ui::markdown_edit::Emphasis::bold);
+            check(!unbold || markdown->text() == "hello",
+                  "bold toggles back off");
+            expect_ok(markdown->set_text(""),
+                      "markdown empty cursor setup");
+            auto italic = libliui::ui::markdown_edit::toggle_emphasis(
+                *markdown,
+                libliui::ui::markdown_edit::Emphasis::italic);
+            check(italic && markdown->text() == "**" &&
+                      markdown->cursor() == 1,
+                  "italic inserts an empty pair at the cursor");
+
+            expect_ok(markdown->set_text("- item"),
+                      "markdown list setup");
+            expect_ok(markdown->set_selection(6, 6),
+                      "markdown list cursor");
+            auto list = libliui::ui::markdown_edit::handle_enter(
+                *markdown);
+            check(list && *list &&
+                      markdown->text() == "- item\n- ",
+                  "Enter continues a bullet list");
+            expect_ok(markdown->set_text("1. one"),
+                      "markdown ordered setup");
+            expect_ok(markdown->set_selection(6, 6),
+                      "markdown ordered cursor");
+            auto ordered = libliui::ui::markdown_edit::handle_enter(
+                *markdown);
+            check(ordered && *ordered &&
+                      markdown->text() == "1. one\n2. ",
+                  "Enter increments an ordered list");
+            expect_ok(markdown->set_text("> quote"),
+                      "markdown quote setup");
+            expect_ok(markdown->set_selection(7, 7),
+                      "markdown quote cursor");
+            auto quote = libliui::ui::markdown_edit::handle_enter(
+                *markdown);
+            check(quote && *quote &&
+                      markdown->text() == "> quote\n> ",
+                  "Enter continues a block quote");
+            expect_ok(markdown->set_text("- "),
+                      "markdown empty item setup");
+            expect_ok(markdown->set_selection(2, 2),
+                      "markdown empty item cursor");
+            auto empty = libliui::ui::markdown_edit::handle_enter(
+                *markdown);
+            check(empty && *empty && markdown->text() == "\n",
+                  "Enter exits an empty list item");
         }
     }
 

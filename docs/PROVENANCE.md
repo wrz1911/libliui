@@ -136,3 +136,18 @@ Light/Dark 主题、systemd `sd-event` 循环和公开文档体系——由本�
 代码上游；libliui 沿用 Lyren 来源与自身新增代码，奇门盘面仍作为应用层的
 参考与原生切片存在。前期探索留下的是问题、方法和边界，见
 [`README.md`](../README.md) 开头与 [`PRINCIPLES.md`](PRINCIPLES.md)。
+
+## 8. md4c（B-758）
+
+Markdown 解析使用 [md4c](https://github.com/mity/md4c) 0.6.0（固定 tag
+`v0.6.0`，MIT License，Copyright (c) 2016-2026 Martin Mitáš）：
+
+- 导入文件：`third_party/md4c/md4c.c`、`md4c.h`、`entity.c`、`entity.h`；
+- 原因：CommonMark 0.31.2 合规和 GFM 表格/任务列表/删除线/自动链接已经由
+  上游实现并持续 fuzz，避免继续扩展行级自研解析器；
+- 修改：未修改解析器源码；只新增 `src/ui/public/markdown.cpp` 把 md4c 回调
+  映射到现有 `DocumentBuilder`/`DocumentDesc`；
+- 许可证与构建登记：`NOTICE.md`、`third_party/md4c/LICENSE.md`、
+  `licenses/md4c-MIT.txt`；
+- 公开边界：md4c 符号在 `libliui_ui` 内隐藏，对外只暴露
+  `libliui_ui_markdown_*` C ABI 与 C++ `markdown.hpp` 包装。
