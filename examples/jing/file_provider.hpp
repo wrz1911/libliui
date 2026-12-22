@@ -86,6 +86,13 @@ public:
     [[nodiscard]] virtual bool supports_watch() const noexcept {
         return true;
     }
+
+    // True when process_list/process_inspect/process_tree can observe the
+    // provider's matching host. Remote providers return false so those tools
+    // fail closed instead of reporting this machine's /proc.
+    [[nodiscard]] virtual bool supports_local_processes() const noexcept {
+        return true;
+    }
 };
 
 class LocalFileProvider final : public FileProvider {
@@ -129,6 +136,10 @@ public:
     lock_path(std::string_view canonical_path) const override;
 
     [[nodiscard]] bool supports_watch() const noexcept override {
+        return false;
+    }
+
+    [[nodiscard]] bool supports_local_processes() const noexcept override {
         return false;
     }
 

@@ -4808,6 +4808,37 @@ int main() {
                   "concurrent fs_edit serialized on the path and kept both edits");
         }
 
+        // Remote file providers must fail closed for local /proc observers
+        // instead of returning this machine's processes as remote data.
+        {
+            jing::AgentSettings remote_settings = edit_settings;
+            remote_settings.file_provider =
+                std::make_shared<jing::RemoteFileProvider>(
+                    "/nonexistent-libliui-unixd.sock");
+            int remote_calls = 0;
+            auto remote_model = [&](const nlohmann::json &request)
+                -> std::expected<nlohmann::json, std::string> {
+                ++remote_calls;
+                if (remote_calls == 1) {
+                    return assistant_tool_response(
+                        "remote-process-1", "process_list",
+                        nlohmann::json::object());
+                }
+                check(tool_content(request).find("远端 unixd 模式不支持") !=
+                          std::string::npos,
+                      "remote process_list fails closed");
+                return assistant_text_response("远端进程观测已拒绝。");
+            };
+            jing::Agent remote_agent(
+                remote_settings, remote_model,
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            check(remote_agent.run_turn("远端进程"),
+                  "remote process rejection turn completes");
+            check(remote_calls == 2,
+                  "remote process rejection sequence completed");
+        }
+
         // fs_edit through a symlink edits the target and keeps the link.
         {
             const std::filesystem::path real_target = edit_dir / "real.txt";

@@ -1902,7 +1902,9 @@ World 消息投影。
 open/read/write/stat/sync/list，远端文件工作区根取 unixd 进程当前目录
 （来自环境文本的 `cwd:`）。本机工作区仍用于本地备份、状态和备份保护；
 工作区外写入审批按远端工作区根判断。远端模式暂不支持 `fs_watch`
-（inotify 是本机机制），会返回明确错误；`process_*` 仍只观测本机。
+（inotify 是本机机制），会返回明确错误并提示用 `fs_list`/`fs_stat`
+轮询或远端 shell；远端模式还会明确拒绝 `process_*`，不会返回本机
+`/proc` 数据；需要远端进程信息时改用远端 shell 的 `ps`/`shell_poll`。
 
 ## 12. Agent 自编辑工具
 

@@ -1139,7 +1139,8 @@ nlohmann::json build_tools_description() {
         "process_list",
         "List local Linux processes from /proc with pid, ppid, process "
         "group, state, command line, threads, and memory size. Read-only; "
-        "this observes the current machine, not a remote unixd host.",
+        "this observes the current machine, not a remote unixd host; remote "
+        "unixd mode rejects this tool.",
         {{"limit",
           {{"type", "integer"},
            {"description", "Maximum processes (default 50)."}}}},
@@ -1148,7 +1149,7 @@ nlohmann::json build_tools_description() {
         "process_inspect",
         "Inspect one local proc entry: state, command, exe, cwd, process "
         "group, threads, start time, and memory. Use the pid from a shell "
-        "job or process_tree.",
+        "job or process_tree. Remote unixd mode rejects this tool.",
         {{"pid",
           {{"type", "integer"},
            {"description", "Local process id."}}}},
@@ -1157,7 +1158,7 @@ nlohmann::json build_tools_description() {
         "process_tree",
         "Return a local /proc ancestor/descendant traversal. With pid, "
         "start at that process; otherwise start at roots. Nodes include "
-        "depth and process metadata.",
+        "depth and process metadata. Remote unixd mode rejects this tool.",
         {{"pid",
           {{"type", "integer"},
            {"description", "Optional root pid."}}},
@@ -4478,7 +4479,7 @@ std::string Agent::fs_sync(std::string_view arguments) {
 
 std::string Agent::fs_watch(std::string_view arguments) {
     if (file_provider_ && !file_provider_->supports_watch()) {
-        return "当前文件 provider 不支持 fs_watch（远端文件事件尚未实现）";
+        return "当前文件 provider 不支持 fs_watch（远端文件事件尚未实现）；请改用 fs_list/fs_stat 轮询或远端 shell 等待命令";
     }
     nlohmann::json parsed;
     try {
@@ -5015,6 +5016,9 @@ std::size_t Agent::pending_timer_count() const {
 }
 
 std::string Agent::process_list(std::string_view arguments) {
+    if (file_provider_ && !file_provider_->supports_local_processes()) {
+        return "远端 unixd 模式不支持 process_* 本机进程观测；请使用远端 shell 的 ps/shell_poll";
+    }
     nlohmann::json parsed;
     try {
         parsed = nlohmann::json::parse(arguments);
@@ -5052,6 +5056,9 @@ std::string Agent::process_list(std::string_view arguments) {
 }
 
 std::string Agent::process_inspect(std::string_view arguments) {
+    if (file_provider_ && !file_provider_->supports_local_processes()) {
+        return "远端 unixd 模式不支持 process_* 本机进程观测；请使用远端 shell 的 ps/shell_poll";
+    }
     nlohmann::json parsed;
     try {
         parsed = nlohmann::json::parse(arguments);
@@ -5074,6 +5081,9 @@ std::string Agent::process_inspect(std::string_view arguments) {
 }
 
 std::string Agent::process_tree(std::string_view arguments) {
+    if (file_provider_ && !file_provider_->supports_local_processes()) {
+        return "远端 unixd 模式不支持 process_* 本机进程观测；请使用远端 shell 的 ps/shell_poll";
+    }
     nlohmann::json parsed;
     try {
         parsed = nlohmann::json::parse(arguments);

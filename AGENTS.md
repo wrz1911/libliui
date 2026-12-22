@@ -1024,6 +1024,10 @@
   fixture；`desktop.portal_eis` 自动验证 pointer/button/keyboard/UTF-8
   text/touch 注入。真实 KWin portal/EIS 半自动 smoke 仍为后期待办；真实
   portal 对话框不能安全自动确认，不进入 CI。
+- 远端进程观测加固（B-770，2026-12-22，IMP-16）：RemoteFileProvider
+  下 `process_list`/`process_inspect`/`process_tree` 明确拒绝，不回传本机
+  `/proc`；`fs_watch` 错误提示轮询/远端 shell 替代。远端 inotify/进程
+  协议仍不做，后续按真实需求决定。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的

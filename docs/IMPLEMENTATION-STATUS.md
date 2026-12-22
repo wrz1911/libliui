@@ -482,7 +482,8 @@
 - 景的远端文件 provider 接入：新增 `FileProvider`/`FileHandle` 与本地/
   远端实现、unixd `file.canonical`；`--unix-socket` 时 `fs_open/read/write/
   truncate/stat/sync/close/list` 走远端，远端工作区根为 unixd cwd；本机
-  工作区继续用于本地备份/状态；远端模式拒绝 `fs_watch`，`process_*` 仍本机
+  工作区继续用于本地备份/状态；远端模式拒绝 `fs_watch` 和 `process_*`
+  （后者 fail-closed，不回传本机 /proc 数据）
   （B-477）；
 - Agency `input.inject` 键名映射：景、Notepad、UI preview、Qimen 在
   `keysym` 为 0/缺失时解析 `key` 字符串（xkbcommon、大小写不敏感）；
@@ -1007,6 +1008,8 @@
 - 桌面 EIS CI 验收（B-769）：新增 mock portal + libeis fixture；
   `desktop.portal_eis` 自动验证 pointer/button/keyboard/UTF-8 text/touch
   注入。真实 KWin 半自动 smoke 仍为后期待办。
+- 远端进程观测边界（B-770）：RemoteFileProvider 下 process_* 明确拒绝，
+  不回传本机 `/proc`；fs_watch 错误增加轮询/远端 shell 替代提示。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、

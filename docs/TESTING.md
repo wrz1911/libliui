@@ -6859,3 +6859,17 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
   Python 脚本断言 pointer/key/button/text/touch 都实际到达 EIS server。
 - 这是 CI 自动化路径：不经过真实 KWin、不需要用户点击 portal 对话框；
   真实 KWin portal/EIS 半自动 smoke 仍为后期待办，不进入 CI。
+
+## 348. 远端 process_* fail-closed（B-770，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target libliui_jing libliui_jing_agent_test
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build-jing-release -R '^jing\.agent$' --output-on-failure
+```
+
+- `AgentSettings.file_provider` 使用 `RemoteFileProvider` 时，
+  `process_list`/`process_inspect`/`process_tree` 明确返回远端不支持，
+  不再读取本机 `/proc` 冒充远端进程。
+- `agent_test` 的远端 provider 用例验证 `process_list` 返回明确错误；
+  `fs_watch` 的远端错误提示 `fs_list`/`fs_stat` 轮询或远端 shell 替代。
