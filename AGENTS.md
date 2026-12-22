@@ -60,6 +60,8 @@
   永久可用。旧的稳定维护/冻结材料为实验性或历史记录
   （`docs/MAINTENANCE.md`、`docs/history/`）；功能范围仍按作者目标，不要借
   ABI 实验性自行扩大模块功能。
+- **文档与提交语言（2026-12-23 用户指定）**：后续新增或修改的文档、说明文字
+  与 commit message 尽量使用简体中文；已经提交的历史内容不追溯改写。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
