@@ -398,7 +398,7 @@
   - 验收：列出 v0 与完整目标的差距清单（能力、限制、优先级、是否进入
     公共 ABI），并决定下一批实现；至少补一个 Fresh-Agent 级别的公开
     材料/示例验收；不把未定能力提前写进承诺。
-  - 已完成（B-765）：盘点与 Batch A/B 已落地，结果见
+  - 已完成（B-765，提交 `f9ceb25`）：盘点与 Batch A/B 已落地，结果见
     [`MATERIAL.md`](MATERIAL.md)。公开 `examples/canvas-acceptance` 增加
     Material Paint + 额外纹理、自定义顶点 + UBO 镜像与像素断言；
     `material.h` 记录 v0 硬限制；离屏测试补非法 SPIR-V、null 顶点、非线性
