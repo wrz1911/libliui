@@ -959,6 +959,16 @@
   family 按解析后的面进入布局/Atlas 缓存，缺失字形回退全局链；UI document
   与 Markdown 支持 italic；xun 公开节点样式未暴露新字段（IMP-37）；
   `core.cpp_application`、`jing.markdown` 回归通过。
+- Markdown 下一轮范围调研（2026-12-22，详见
+  `docs/history/MARKDOWN-RESEARCH.md`）：现有自研行级解析器缺 Setext/
+  缩进代码/完整引用与列表/转义/实体/引用式链接与标题/图片/自动链接/
+  删除线/任务列表/规范强调与代码 span；建议 vendor md4c 0.6.x（MIT、
+  无依赖、CommonMark 0.31.2 合规、带 GFM 扩展）作为解析内核，目标方言
+  CommonMark + GFM 核心，禁用原始 HTML、不联网取图、图片先 alt+链接回退；
+  表格先保留等宽块并对齐/行内样式，任务列表只读；P1 再做 inline code
+  底色、脚注/admonition、专门表格布局和真实图片。Markdown 输入快捷键/
+  列表续行/围栏缩进属于独立 TextEdit 编辑辅助，不与解析器混做；源字节
+  范围/编辑映射暂不做（md4c 无完整块级源位置）。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。
