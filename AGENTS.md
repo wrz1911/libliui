@@ -1073,6 +1073,10 @@
   仿射变换，Path 已有曲线/形状/填充规则/bounds/contains/Text outline；无
   真实 union/intersect/difference/xor 或 morph 消费者。待具体几何需求出现
   再单独设计；不新增公共 ABI。
+- World 并发评估（B-782，2026-12-23，IMP-42）：当前不做事务/expected_seq。
+  一个 World 单一所有者，同一 server 的 Session 串行处理，host tick 在
+  所有者线程推进；seq 是顺序/过期判断；原子复合操作由宿主显式原子命令
+  提供，多 server/外部并发写不在当前保证内。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的

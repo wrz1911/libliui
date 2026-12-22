@@ -1053,6 +1053,10 @@
   Path 绘制/描边/裁剪，Path 已有曲线、常用形状、填充规则、bounds/contains
   和 Text outline；没有真实 union/intersect/difference/xor 或 morph 消费者，
   不新增公共 ABI，等待具体需求。
+- World 并发评估（B-782/IMP-42）：当前保持“一个 World 一个所有者、同一
+  server 的 Session 串行处理”的模型，不增加事务或 `expected_seq`；`seq`
+  继续用于快照/事件/动作响应的顺序与过期判断，原子复合操作由宿主显式原子
+  命令提供。多个 server/外部并发写仍不在当前保证内。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、
