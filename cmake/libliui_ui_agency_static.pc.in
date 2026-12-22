@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_ui_agency_static
+Description: libliui UI-to-Agency World projection static archive
+Version: @PROJECT_VERSION@
+Requires: libliui_agency_static libliui_ui_static
+Libs: ${libdir}/liblibliui_ui_agency.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

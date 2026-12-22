@@ -1027,12 +1027,15 @@
   `scripts/ci_headless_wayland.sh`，Weston headless + lavapipe 运行
   `core.input_wayland`、`core.canvas_wayland`、`ui.button_wayland`；CI
   容器实测 3/3 通过；SKIP 视为失败，真实 KWin/Portal 等仍手动验证。
-- 静态 target 核查（B-776/IMP-34）：公开 UI 的 `libliui_ui_static` 已包含
-  全部公开控件源；仍缺 `libliui_agency`、`libliui_agency_atspi`、
-  `libliui_agency_host`、`libliui_ui_agency`、`libliui_canvas_agency`、
-  `libliui_unix`、`libliui_desktop`、`libliui_tray` 的静态 target。CI 安装
-  smoke 当前覆盖 `static`、`media-static`、`file-picker-static`；IMP-34 未标记
-  完成。
+- 静态 target 补齐（B-777/IMP-34）：公开 UI 源已全部进入
+  `libliui_ui_static`；新增 `libliui_agency_static`、
+  `libliui_agency_atspi_static`、`libliui_agency_host_static`、
+  `libliui_ui_agency_static`、`libliui_canvas_agency_static`、
+  `libliui_unix_static`、`libliui_desktop_static`、`libliui_tray_static`，
+  并补齐 CMake config 的依赖发现/`*_static_FOUND`、静态 pkg-config 与安装
+  consumer。`jing-static` 全量构建及安装 smoke 10/10 通过；`static` 安装
+  smoke 6/6 通过。静态 UI 的 `Theme` 内部/公开同名 ODR 冲突用内部
+  `abi_tag` 隔离修复。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、

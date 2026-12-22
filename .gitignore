@@ -33,3 +33,4 @@ __pycache__/
 *.ilk
 .DS_Store
 build-jing-release/
+build-jing-static/

@@ -139,6 +139,15 @@
       }
     },
     {
+      "name": "jing-static",
+      "inherits": "jing",
+      "displayName": "libliui Jing development with optional static archives (Clang 23+, Ninja)",
+      "binaryDir": "${sourceDir}/build-jing-static",
+      "cacheVariables": {
+        "LIBLIUI_BUILD_STATIC": "ON"
+      }
+    },
+    {
       "name": "icons",
       "displayName": "libliui development with optional SVG icons module (Clang 23+, Ninja)",
       "generator": "Ninja",
@@ -351,6 +360,10 @@
       "configurePreset": "jing-release"
     },
     {
+      "name": "jing-static",
+      "configurePreset": "jing-static"
+    },
+    {
       "name": "icons",
       "configurePreset": "icons"
     },
@@ -455,6 +468,13 @@
     {
       "name": "jing-release",
       "configurePreset": "jing-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "jing-static",
+      "configurePreset": "jing-static",
       "output": {
         "outputOnFailure": true
       }

@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_agency_host_static
+Description: libliui application composition host static archive
+Version: @PROJECT_VERSION@
+Requires: libliui_agency_static libliui_agency_atspi_static
+Libs: ${libdir}/liblibliui_agency_host.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

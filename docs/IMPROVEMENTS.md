@@ -23,7 +23,8 @@
 > snapshot 完成（B-771），IMP-31 多格式解码暂缓；IMP-32 流式解码与参考
 > 播放管线完成（B-772）；IMP-33 文件选择器后台扫描完成（B-773）；IMP-35
 > 无头 Wayland/软 Vulkan CI 子集完成（B-774）；IMP-36 的 CI 预设口径已
-> 核实并统一（B-775）；IMP-12 的 P1 扩展仍待做。
+> 核实并统一（B-775）；IMP-34 静态 target 补齐完成（B-777）；IMP-12 的
+> P1 扩展仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -499,17 +500,18 @@
     `Scanning...`，错误继续走现有错误区域；`ui.file_picker` 增加 2000 文件
     大目录、异步等待、过滤/目录切换和选择回归。
 
-- [ ] **IMP-34（P2）静态 target 补齐**
+- [x] **IMP-34（P2）静态 target 补齐**
   - 现状：静态 target 只覆盖部分模块/UI 控件
     （`STATIC-LINKING.md#L391-L411`）。
   - 验收：盘清缺失的公开控件与可选模块，补建 `*_static` 并在 CI 安装
     smoke 中验证；更新 STATIC-LINKING。
-  - 核查（B-776）：公开 UI 源已全部进入 `libliui_ui_static`，不再是缺口；
-    仍缺 `libliui_agency`、`libliui_agency_atspi`、`libliui_agency_host`、
-    `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_unix`、
-    `libliui_desktop`、`libliui_tray` 的静态 target。CI 安装 smoke 默认只跑
-    `static`/`media-static`/`file-picker-static`。本项尚未完成，待补建并在
-    安装 smoke 中验证后才能勾选。
+  - 已完成（B-777，提交待补）：补齐 `libliui_agency`、`libliui_agency_atspi`、
+    `libliui_agency_host`、`libliui_ui_agency`、`libliui_canvas_agency`、
+    `libliui_unix`、`libliui_desktop`、`libliui_tray` 的静态 target、安装
+    导出与静态 pkg-config；新增 `jing-static` 预设及外部 consumer
+    `smoke_agency_static`/`smoke_unix_static`/`smoke_desktop_static`/
+    `smoke_tray_static`。`jing-static` 安装 smoke 10/10、`static` 安装 smoke
+    6/6 通过；静态 UI 的 Theme ODR 冲突用内部 `abi_tag` 修复。
 
 - [x] **IMP-35（P1）CI 无头 Wayland/GPU 集成测试子集**
   - 现状：GitHub 容器无 GPU/Wayland，KWin/Wayland、颜色、AT-SPI、触控、

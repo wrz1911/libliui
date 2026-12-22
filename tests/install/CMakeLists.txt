@@ -78,3 +78,35 @@ if(LIBLIUI_SMOKE_STATIC AND TARGET libliui::media_metadata_static)
         libliui::media_metadata_static)
     add_test(NAME smoke_media_cpp_static COMMAND smoke_media_cpp_static)
 endif()
+
+if(LIBLIUI_SMOKE_STATIC AND TARGET libliui::agency_static AND
+   TARGET libliui::agency_atspi_static AND
+   TARGET libliui::agency_host_static AND
+   TARGET libliui::ui_agency_static AND
+   TARGET libliui::canvas_agency_static)
+    add_executable(smoke_agency_static agency_static.cpp)
+    target_link_libraries(smoke_agency_static PRIVATE
+        libliui::agency_static libliui::agency_atspi_static
+        libliui::agency_host_static libliui::ui_agency_static
+        libliui::canvas_agency_static)
+    add_test(NAME smoke_agency_static COMMAND smoke_agency_static)
+endif()
+
+if(LIBLIUI_SMOKE_STATIC AND TARGET libliui::unix_static)
+    add_executable(smoke_unix_static unix_static.cpp)
+    target_link_libraries(smoke_unix_static PRIVATE libliui::unix_static)
+    add_test(NAME smoke_unix_static COMMAND smoke_unix_static)
+endif()
+
+if(LIBLIUI_SMOKE_STATIC AND TARGET libliui::desktop_static)
+    add_executable(smoke_desktop_static desktop_static.cpp)
+    target_link_libraries(smoke_desktop_static PRIVATE
+        libliui::desktop_static)
+    add_test(NAME smoke_desktop_static COMMAND smoke_desktop_static)
+endif()
+
+if(LIBLIUI_SMOKE_STATIC AND TARGET libliui::tray_static)
+    add_executable(smoke_tray_static tray_static.cpp)
+    target_link_libraries(smoke_tray_static PRIVATE libliui::tray_static)
+    add_test(NAME smoke_tray_static COMMAND smoke_tray_static)
+endif()

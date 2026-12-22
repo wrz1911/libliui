@@ -53,7 +53,9 @@ namespace control {
 inline constexpr float small = 28, medium = 34, large = 40;
 } // namespace control
 
-struct Theme {
+// Keep the internal theme type out of the public C++ Theme wrapper's symbol
+// names: static archives otherwise mix the two ODR-incompatible types.
+struct [[gnu::abi_tag("libliui_ui_internal")]] Theme {
     Color bg, surface, elevated, border, text, text_dim, accent, danger;
     Color hover, press, shadow;
     float font_size = 14;

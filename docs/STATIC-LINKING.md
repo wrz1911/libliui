@@ -320,15 +320,15 @@ LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料�
 - `libliui_ui_file_picker` 也提供静态归档
   `libliui_ui_file_picker_static`，静态归档依赖 `libliui_ui_static` 与
   系统 xkbcommon；
-- 2026-12-22 核查：公开 UI 源已全部包含在 `libliui_ui_static`；仍未提供
-  静态 target 的公开模块是 `libliui_agency`、`libliui_agency_atspi`、
+- 2026-12-22 IMP-34：`libliui_agency`、`libliui_agency_atspi`、
   `libliui_agency_host`、`libliui_ui_agency`、`libliui_canvas_agency`、
-  `libliui_unix`、`libliui_desktop`、`libliui_tray`；`libliui_unixd` 是服务
-  可执行文件，不是库。CI 安装 smoke 当前默认覆盖 `static`、`media-static`、
-  `file-picker-static`，未覆盖上述缺口（IMP-34 仍未完成）；
-- 图片、网络、图标、媒体基础、音频解码、播放器、本地扫描和音频输出模块已声明支持
-  静态；其余可选模块分别声明是否支持
-  静态，不要求全部支持；
+  `libliui_unix`、`libliui_desktop` 与 `libliui_tray` 也提供静态 target；
+  `libliui_unixd` 是服务可执行文件，不是库；`libliui_agency_internal`、
+  `libliui_core_internal`、`libliui_ui_internal` 与 `libliui_ui_atspi`
+  是内部 target，不列入公共静态清单。CI 安装 smoke 已加入 `jing-static`，
+  覆盖这些新增静态消费者的链接；
+- 图片、网络、图标、Agency、桌面、托盘、媒体和 UI 可选模块均提供静态归档；
+  系统服务/可执行文件和内部 target 例外；
 - 带 GPL、专有编解码器或系统服务依赖的模块不应静态并入核心归档；
 - 可选模块不能各自嵌入一份 `libliui_core` 实现。
 
@@ -393,8 +393,14 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 32 项共享测试通过；
 - 安装到临时前缀后，独立 CMake 消费工程链接 `libliui::ui_static` 通过，
   `ldd` 不出现 `liblibliui_ui.so`/`liblibliui_core.so`；
+- 2026-12-22：`jing-static` 安装 smoke 使用外部 CMake consumer 链接并通过：
+  `smoke_agency_static`（Agency/AT-SPI/host/UI/Canvas 五个静态归档）、
+  `smoke_unix_static`、`smoke_desktop_static`、`smoke_tray_static`，以及既有
+  core/UI 共享和静态消费者；`static` 预设安装 smoke 也通过。`jing-static`
+  全量配置/构建通过；静态 UI 安装消费暴露的 `Theme` 内部/公开类型同名
+  ODR 问题已用内部 `abi_tag` 隔离修复（`ui.static_theme_c/cpp` 通过）；
 - 公开 `libliui_ui` 当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集与 `libliui_image` 有静态 target；`libliui_ui_file_picker` 也提供 `libliui_ui_file_picker_static`；
-  完整控件 API 与其余可选模块的静态 target 仍待后续；`libliui_ui_calendar_static`
+  公开控件 API 与可选模块均已有静态 target；`libliui_ui_calendar_static`
   的静态 pkg-config 仍要求 tyme 归档位于链接器默认搜索路径或在命令行补充 `-L`。
 
 ## 9. 限制
@@ -402,20 +408,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 不支持完全静态可执行文件；
 - 纯 C 且不启用 C++ 链接器的 CMake 工程需要额外配置，见第 3 节；
 - 静态归档不支持“升级共享库即生效”，需要重新链接；
-- 公开 UI 交互/无障碍层和除 `libliui_image`/`libliui_net`/`libliui_icons`/
-  `libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/
-  `libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`
-  /`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/
-  `libliui_media_accounts_keyring`/`libliui_media_oauth`/
-  `libliui_media_oauth_accounts`/
-  `libliui_media_lyrics`/
-  `libliui_media_playlist`/
-  `libliui_media_cover`/
-  `libliui_media_library`/
-  `libliui_media_metadata`/
-  `libliui_ui_calendar` 外的可选模块的静态
-  target 尚未建立；
-  当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image API。
+- 公开库的静态 target 已覆盖；内部 `*_internal`、`libliui_ui_atspi` 与
+  服务可执行文件 `libliui_unixd` 不属于公开静态库清单。
 
 ## 参考
 

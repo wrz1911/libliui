@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_unix_static
+Description: libliui optional UNIX capability module static archive
+Version: @PROJECT_VERSION@
+Requires: nlohmann_json
+Libs: ${libdir}/liblibliui_unix.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

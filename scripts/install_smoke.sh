@@ -5,7 +5,7 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 
-presets=${*:-"static media-static file-picker-static"}
+presets=${*:-"static media-static file-picker-static jing-static"}
 jobs=${LIBLIUI_CI_JOBS:-$(nproc)}
 tmpdirs=()
 cleanup() {

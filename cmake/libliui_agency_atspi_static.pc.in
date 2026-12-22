@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_agency_atspi_static
+Description: libliui Agency/AT-SPI compatibility projection static archive
+Version: @PROJECT_VERSION@
+Requires: libliui_agency_static libliui_ui_static nlohmann_json
+Libs: ${libdir}/liblibliui_agency_atspi.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

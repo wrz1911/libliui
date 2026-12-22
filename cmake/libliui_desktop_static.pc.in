@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_desktop_static
+Description: libliui optional Wayland desktop control static archive
+Version: @PROJECT_VERSION@
+Requires: libsystemd libpipewire-0.3 libei-1.0 libeis-1.0 libpng libturbojpeg tesseract nlohmann_json
+Libs: ${libdir}/liblibliui_desktop.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

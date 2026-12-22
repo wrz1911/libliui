@@ -371,6 +371,34 @@ target_link_options(libliui_agency PRIVATE
 set_property(TARGET libliui_agency APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/agency/libliui_agency.map")
 
+if(LIBLIUI_BUILD_STATIC)
+    add_library(libliui_agency_static STATIC
+        src/agency/agency.cpp
+        src/core/detail/agency/world.cpp
+        src/core/detail/agency/protocol.cpp)
+    add_library(libliui::agency_static ALIAS libliui_agency_static)
+    set_target_properties(libliui_agency_static PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME agency_static
+        OUTPUT_NAME libliui_agency
+        POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(libliui_agency_static PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_agency_static PRIVATE
+        LIBLIUI_AGENCY_BUILD=1)
+    target_include_directories(libliui_agency_static
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+    target_compile_options(libliui_agency_static PRIVATE
+        -Wno-missing-field-initializers
+        -Wno-keyword-macro)
+    target_link_libraries(libliui_agency_static
+        PUBLIC nlohmann_json::nlohmann_json)
+endif()
+
 # Internal static archive used by the shared core and by the in-tree UI layer.
 add_library(libliui_core_internal STATIC
     $<TARGET_OBJECTS:libliui_core_internal_objects>)
@@ -670,6 +698,32 @@ target_link_options(libliui_agency_atspi PRIVATE
 set_property(TARGET libliui_agency_atspi APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/agency/libliui_agency_atspi.map")
 
+if(LIBLIUI_BUILD_STATIC)
+    add_library(libliui_agency_atspi_static STATIC
+        src/agency/atspi.cpp)
+    add_library(libliui::agency_atspi_static ALIAS
+        libliui_agency_atspi_static)
+    set_target_properties(libliui_agency_atspi_static PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME agency_atspi_static
+        OUTPUT_NAME libliui_agency_atspi
+        POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(libliui_agency_atspi_static PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_agency_atspi_static PRIVATE
+        LIBLIUI_AGENCY_ATSPI_BUILD=1)
+    target_include_directories(libliui_agency_atspi_static
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_compile_options(libliui_agency_atspi_static PRIVATE
+        -Wno-missing-field-initializers
+        -Wno-keyword-macro)
+    target_link_libraries(libliui_agency_atspi_static
+        PUBLIC libliui::agency_static libliui::ui_static
+               nlohmann_json::nlohmann_json)
+endif()
+
 # Optional application composition root: owns a World, optional server and
 # optional AT-SPI projection, and drives their UI-thread tick.
 add_library(libliui_agency_host SHARED
@@ -695,6 +749,29 @@ target_link_options(libliui_agency_host PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/agency_host/libliui_agency_host.map")
 set_property(TARGET libliui_agency_host APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/agency_host/libliui_agency_host.map")
+
+if(LIBLIUI_BUILD_STATIC)
+    add_library(libliui_agency_host_static STATIC
+        src/agency_host/host.cpp)
+    add_library(libliui::agency_host_static ALIAS
+        libliui_agency_host_static)
+    set_target_properties(libliui_agency_host_static PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME agency_host_static
+        OUTPUT_NAME libliui_agency_host
+        POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(libliui_agency_host_static PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_agency_host_static PRIVATE
+        LIBLIUI_AGENCY_HOST_BUILD=1)
+    target_include_directories(libliui_agency_host_static
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_agency_host_static
+        PUBLIC libliui::agency_static
+        PRIVATE libliui::agency_atspi_static)
+endif()
 
 # Optional projection from the existing UI accessibility snapshot into Agency
 # World. It is separate from Agency Core and from the AT-SPI projection so
@@ -724,6 +801,29 @@ target_link_options(libliui_ui_agency PRIVATE
 set_property(TARGET libliui_ui_agency APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui_agency/libliui_ui_agency.map")
 
+if(LIBLIUI_BUILD_STATIC)
+    add_library(libliui_ui_agency_static STATIC
+        src/ui_agency/projection.cpp)
+    add_library(libliui::ui_agency_static ALIAS libliui_ui_agency_static)
+    set_target_properties(libliui_ui_agency_static PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME ui_agency_static
+        OUTPUT_NAME libliui_ui_agency
+        POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(libliui_ui_agency_static PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_ui_agency_static PRIVATE
+        LIBLIUI_UI_AGENCY_BUILD=1)
+    target_include_directories(libliui_ui_agency_static
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_compile_options(libliui_ui_agency_static PRIVATE
+        -Wno-keyword-macro)
+    target_link_libraries(libliui_ui_agency_static
+        PUBLIC libliui::agency_static libliui::ui_static)
+endif()
+
 # Optional projection of Canvas state into Agency World.
 add_library(libliui_canvas_agency SHARED
     src/canvas_agency/projection.cpp)
@@ -749,6 +849,30 @@ target_link_options(libliui_canvas_agency PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/canvas_agency/libliui_canvas_agency.map")
 set_property(TARGET libliui_canvas_agency APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/canvas_agency/libliui_canvas_agency.map")
+
+if(LIBLIUI_BUILD_STATIC)
+    add_library(libliui_canvas_agency_static STATIC
+        src/canvas_agency/projection.cpp)
+    add_library(libliui::canvas_agency_static ALIAS
+        libliui_canvas_agency_static)
+    set_target_properties(libliui_canvas_agency_static PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME canvas_agency_static
+        OUTPUT_NAME libliui_canvas_agency
+        POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(libliui_canvas_agency_static PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_canvas_agency_static PRIVATE
+        LIBLIUI_CANVAS_AGENCY_BUILD=1)
+    target_include_directories(libliui_canvas_agency_static
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_compile_options(libliui_canvas_agency_static PRIVATE
+        -Wno-keyword-macro)
+    target_link_libraries(libliui_canvas_agency_static
+        PUBLIC libliui::agency_static libliui::core_static)
+endif()
 
 add_library(libliui_ui_atspi STATIC
     src/ui/detail/a11y/atspi_bridge.cpp)
@@ -980,6 +1104,32 @@ if(LIBLIUI_BUILD_UNIX)
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/unix/libliui_unix.map")
     set_property(TARGET libliui_unix APPEND PROPERTY
         LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/unix/libliui_unix.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_unix_static STATIC
+            src/unix/unix.cpp
+            src/unix/client.cpp
+            src/unix/file.cpp)
+        add_library(libliui::unix_static ALIAS libliui_unix_static)
+        set_target_properties(libliui_unix_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME unix_static
+            OUTPUT_NAME libliui_unix
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_unix_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_unix_static PRIVATE
+            LIBLIUI_UNIX_BUILD=1
+            LIBLIUI_UNIX_BUILD_CAPABILITY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/capabilities/unix")
+        target_include_directories(libliui_unix_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+            PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+        target_link_libraries(libliui_unix_static
+            PUBLIC nlohmann_json::nlohmann_json)
+    endif()
 endif()
 
 if(LIBLIUI_BUILD_DESKTOP)
@@ -1019,6 +1169,32 @@ if(LIBLIUI_BUILD_DESKTOP)
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/desktop/libliui_desktop.map")
     set_property(TARGET libliui_desktop APPEND PROPERTY
         LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/desktop/libliui_desktop.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_desktop_static STATIC
+            src/desktop/desktop.cpp)
+        add_library(libliui::desktop_static ALIAS libliui_desktop_static)
+        set_target_properties(libliui_desktop_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME desktop_static
+            OUTPUT_NAME libliui_desktop
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_desktop_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_desktop_static PRIVATE
+            LIBLIUI_DESKTOP_BUILD=1)
+        target_include_directories(libliui_desktop_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+            PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+        target_link_libraries(libliui_desktop_static
+            PUBLIC PkgConfig::SYSTEMD Threads::Threads
+                   nlohmann_json::nlohmann_json PkgConfig::DESKTOP_PIPEWIRE
+                   PkgConfig::DESKTOP_EI PkgConfig::DESKTOP_PNG
+                   PkgConfig::DESKTOP_TURBOJPEG PkgConfig::DESKTOP_TESSERACT)
+    endif()
 endif()
 
 if(LIBLIUI_BUILD_TRAY)
@@ -1045,6 +1221,27 @@ if(LIBLIUI_BUILD_TRAY)
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/tray/libliui_tray.map")
     set_property(TARGET libliui_tray APPEND PROPERTY
         LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/tray/libliui_tray.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_tray_static STATIC
+            src/tray/tray.cpp)
+        add_library(libliui::tray_static ALIAS libliui_tray_static)
+        set_target_properties(libliui_tray_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME tray_static
+            OUTPUT_NAME libliui_tray
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_tray_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_tray_static PRIVATE
+            LIBLIUI_TRAY_BUILD=1)
+        target_include_directories(libliui_tray_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_tray_static
+            PUBLIC PkgConfig::SYSTEMD Threads::Threads)
+    endif()
 endif()
 
 if(LIBLIUI_BUILD_ICONS)
@@ -2342,6 +2539,12 @@ if(LIBLIUI_BUILD_UNIXD)
 endif()
 
 set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency libliui_agency_atspi libliui_agency_host libliui_ui_agency libliui_canvas_agency)
+if(LIBLIUI_BUILD_STATIC)
+    list(APPEND LIBLIUI_INSTALL_TARGETS
+        libliui_agency_static libliui_agency_atspi_static
+        libliui_agency_host_static libliui_ui_agency_static
+        libliui_canvas_agency_static)
+endif()
 if(LIBLIUI_BUILD_IMAGE)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image)
     if(LIBLIUI_BUILD_STATIC)
@@ -2356,12 +2559,21 @@ if(LIBLIUI_BUILD_NET)
 endif()
 if(LIBLIUI_BUILD_UNIX)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_unix)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_unix_static)
+    endif()
 endif()
 if(LIBLIUI_BUILD_DESKTOP)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_desktop)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_desktop_static)
+    endif()
 endif()
 if(LIBLIUI_BUILD_TRAY)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_tray)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_tray_static)
+    endif()
 endif()
 if(LIBLIUI_BUILD_UNIXD)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_unixd)
@@ -2580,6 +2792,19 @@ configure_file(cmake/libliui_agency_host.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libli
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_agency_host.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 if(LIBLIUI_BUILD_STATIC)
+    foreach(_libliui_static_pc IN ITEMS
+            libliui_agency_static
+            libliui_agency_atspi_static
+            libliui_agency_host_static
+            libliui_ui_agency_static
+            libliui_canvas_agency_static)
+        configure_file(cmake/${_libliui_static_pc}.pc.in
+            ${CMAKE_CURRENT_BINARY_DIR}/${_libliui_static_pc}.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${_libliui_static_pc}.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endforeach()
+endif()
+if(LIBLIUI_BUILD_STATIC)
     configure_file(cmake/libliui_core_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_core_static.pc @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_core_static.pc
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
@@ -2611,16 +2836,31 @@ if(LIBLIUI_BUILD_UNIX)
     configure_file(cmake/libliui_unix.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_unix.pc @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_unix.pc
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_unix_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_unix_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_unix_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
 endif()
 if(LIBLIUI_BUILD_DESKTOP)
     configure_file(cmake/libliui_desktop.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_desktop.pc @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_desktop.pc
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_desktop_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_desktop_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_desktop_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
 endif()
 if(LIBLIUI_BUILD_TRAY)
     configure_file(cmake/libliui_tray.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_tray.pc @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_tray.pc
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_tray_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_tray_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_tray_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
 endif()
 if(LIBLIUI_BUILD_ICONS)
     configure_file(cmake/libliui_icons.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_icons.pc @ONLY)

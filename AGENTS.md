@@ -1053,6 +1053,10 @@
   `libliui_ui_static`；仍缺 agency/agency_atspi/agency_host/ui_agency/
   canvas_agency/unix/desktop/tray 的 `_static`；CI 安装 smoke 仅覆盖
   static/media-static/file-picker-static。IMP-34 仍未完成。
+- 静态 target 补齐（B-777，2026-12-22，IMP-34）：补齐上述 8 个公开模块的
+  `_static`、静态 pkg-config、CMake config 依赖发现和 external consumer；
+  新增 `jing-static` 预设并加入安装 smoke 默认列表；内部 `ui::Theme` 用
+  `abi_tag` 隔离公开 `Theme` 的同名 ODR 冲突。安装 smoke 10/10 通过。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的

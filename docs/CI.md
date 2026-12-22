@@ -12,9 +12,10 @@
   Wayland 会话时，景的窗口/Wayland 集成测试会打印 `SKIP` 并成功退出；
 - 运行 `scripts/check_docs_links.py` 校验相对 Markdown 链接；
 - `git diff --check` 检查空白错误。
-- `scripts/install_smoke.sh` 默认把 `static`、`media-static` 与
-  `file-picker-static` 安装到临时前缀，分别用共享/静态目标构建外部
-  C/C++ 消费者；
+- `scripts/install_smoke.sh` 默认把 `static`、`media-static`、
+  `file-picker-static` 与 `jing-static` 安装到临时前缀，分别用共享/静态
+  目标构建外部 C/C++ 消费者（`jing-static` 覆盖新增的 Agency/桌面/托盘/
+  unix 静态模块）；
 - `asan` 与 `media-asan` 预设使用 ASan + UBSan 运行核心、公开 UI、媒体解析
   与坏输入随机回归；`media.audio_output` 在 LSan 下关闭泄漏检测，因为
   libpipewire 自身保留进程级分配；
@@ -55,8 +56,8 @@ LIBLIUI_CI_PRESETS="dev static media-static" bash scripts/ci.sh
 - CTest 用 `SKIP_REGULAR_EXPRESSION "SKIP:"` 把依赖 Wayland/GPU/AT-SPI 等
   前置条件的测试标为 Skipped（显示 `***Skipped` 并列入 “The following
   tests did not run”），不计为 Passed；看 CI 结果时同时看 Skipped 数量；
-- 安装 smoke test 已自动化，默认覆盖 `static`、`media-static` 与
-  `file-picker-static`；
+- 安装 smoke test 已自动化，默认覆盖 `static`、`media-static`、
+  `file-picker-static` 与 `jing-static`；
 - 物理触控、真实数位板、真实 DnD 的手动验证继续保留在长期目标文末 TODO。
 
 ## 第二验证源：本地 x86-64-v3 路由器
