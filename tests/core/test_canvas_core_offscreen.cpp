@@ -440,6 +440,37 @@ int main() {
                       "Canvas Agency object projects transformed bounds and actions");
                 libliui_agency_string_free(snapshot);
             }
+            check(libliui_canvas_agency_begin_legacy_draw(
+                      state_bridge, &state_canvas, "box") ==
+                          LIBLIUI_RESULT_OK &&
+                      libliui_core_canvas_fill_rect(
+                          &state_canvas,
+                          libliui_rect{0.0f, 0.0f, 10.0f, 10.0f},
+                          libliui_color{0.2f, 0.3f, 0.4f, 1.0f},
+                          0.0f) ==
+                          LIBLIUI_RESULT_OK &&
+                      libliui_canvas_agency_end_legacy_draw(
+                          state_bridge, &state_canvas) ==
+                          LIBLIUI_RESULT_OK,
+                  "Canvas Agency legacy draw scope wraps fill_rect");
+            check(libliui_canvas_agency_sync(state_bridge, &state_canvas) ==
+                          LIBLIUI_RESULT_OK,
+                  "Canvas Agency legacy draw sync succeeds");
+            snapshot = nullptr;
+            check(libliui_agency_world_snapshot_json(state_world, &snapshot) ==
+                      LIBLIUI_RESULT_OK &&
+                      snapshot != nullptr,
+                  "Canvas Agency legacy draw snapshot can be read");
+            if (snapshot != nullptr) {
+                const std::string text = snapshot;
+                check(text.find("\"id\":\"statetest:object:box:draw\"") !=
+                          std::string::npos &&
+                          text.find("\"role\":\"draw\"") !=
+                              std::string::npos &&
+                          text.find("\\\"draws\\\":") != std::string::npos,
+                      "Canvas Agency projects the owner-declared legacy draw");
+                libliui_agency_string_free(snapshot);
+            }
             snapshot = nullptr;
             check(libliui_agency_world_snapshot_json(state_world, &snapshot) ==
                       LIBLIUI_RESULT_OK &&
@@ -1745,6 +1776,105 @@ int main() {
                 });
             (void)legacy_image_image;
             libliui_core_image_destroy(new_image);
+        }
+
+        {
+            const std::vector<std::uint8_t> pattern_pixels{
+                255, 0, 0, 255,   0, 255, 0, 255,
+                0, 0, 255, 255,   255, 255, 255, 255};
+            libliui_core_image *pattern_image = nullptr;
+            check(libliui_core_image_create(
+                      &helper, 2, 2, pattern_pixels.data(), 0,
+                      LIBLIUI_CORE_IMAGE_FILTER_NEAREST,
+                      &pattern_image) == LIBLIUI_RESULT_OK &&
+                      pattern_image != nullptr,
+                  "pattern Image can be created");
+            if (pattern_image != nullptr) {
+                libliui_core_paint pattern_paint{};
+                pattern_paint.struct_size = sizeof(pattern_paint);
+                pattern_paint.kind = LIBLIUI_CORE_PAINT_IMAGE;
+                pattern_paint.color =
+                    libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                pattern_paint.image_object = pattern_image;
+                pattern_paint.flags |= LIBLIUI_CORE_PAINT_FLAG_PATTERN;
+                pattern_paint.pattern_matrix[0] = 1.0f;
+                pattern_paint.pattern_matrix[1] = 0.0f;
+                pattern_paint.pattern_matrix[2] = 0.0f;
+                pattern_paint.pattern_matrix[3] = 1.0f;
+                pattern_paint.pattern_matrix[4] = 0.0f;
+                pattern_paint.pattern_matrix[5] = 0.0f;
+                pattern_paint.pattern_repeat =
+                    LIBLIUI_CORE_PATTERN_REPEAT;
+                libliui_core_path *pattern_rect =
+                    make_rect(0.0f, 0.0f, 64.0f, 64.0f);
+                if (pattern_rect != nullptr) {
+                    const auto pattern_image_rendered =
+                        render([&](libliui_core_canvas &canvas) {
+                            check(libliui_core_canvas_fill_path_paint(
+                                      &canvas, pattern_rect,
+                                      &pattern_paint) ==
+                                      LIBLIUI_RESULT_OK,
+                                  "pattern fill succeeds");
+                        });
+                    const auto red = pixel_at(pattern_image_rendered, 0, 0);
+                    const auto green = pixel_at(pattern_image_rendered, 1, 0);
+                    const auto blue = pixel_at(pattern_image_rendered, 0, 1);
+                    const auto white = pixel_at(pattern_image_rendered, 1, 1);
+                    const auto repeated =
+                        pixel_at(pattern_image_rendered, 2, 0);
+                    check(red.r >= 240 && red.g < 20 &&
+                              green.g >= 240 && green.r < 20 &&
+                              blue.b >= 240 && blue.r < 20 &&
+                              white.r >= 240 && white.g >= 240 &&
+                              white.b >= 240 && repeated.r >= 240,
+                          "pattern repeats image pixels from the Canvas origin");
+
+                    const auto transformed_pattern =
+                        render([&](libliui_core_canvas &canvas) {
+                            check(libliui_core_canvas_save(&canvas) ==
+                                      LIBLIUI_RESULT_OK,
+                                  "pattern transform save succeeds");
+                            check(libliui_core_canvas_translate(
+                                      &canvas, 5.0f, 5.0f) ==
+                                      LIBLIUI_RESULT_OK,
+                                  "pattern transform translate succeeds");
+                            check(libliui_core_canvas_fill_path_paint(
+                                      &canvas, pattern_rect,
+                                      &pattern_paint) ==
+                                      LIBLIUI_RESULT_OK,
+                                  "pattern fill under transform succeeds");
+                        });
+                    const auto origin_red =
+                        pixel_at(transformed_pattern, 10, 10);
+                    const auto next_green =
+                        pixel_at(transformed_pattern, 11, 10);
+                    check(origin_red.r >= 240 && origin_red.g < 20 &&
+                              next_green.g >= 240 &&
+                              next_green.r < 20,
+                          "pattern origin ignores the current transform");
+
+                    libliui_core_paint shifted = pattern_paint;
+                    shifted.pattern_matrix[4] = 1.0f;
+                    const auto shifted_pattern =
+                        render([&](libliui_core_canvas &canvas) {
+                            check(libliui_core_canvas_fill_path_paint(
+                                      &canvas, pattern_rect,
+                                      &shifted) == LIBLIUI_RESULT_OK,
+                                  "pattern independent translation succeeds");
+                        });
+                    const auto shifted_origin =
+                        pixel_at(shifted_pattern, 1, 0);
+                    const auto shifted_green =
+                        pixel_at(shifted_pattern, 2, 0);
+                    check(shifted_origin.r >= 240 &&
+                              shifted_origin.g < 20 &&
+                              shifted_green.g >= 240 &&
+                              shifted_green.r < 20,
+                          "pattern matrix translation is independent");
+                    libliui_core_path_destroy(pattern_rect);
+                }
+                libliui_core_image_destroy(pattern_image);
+            }
         }
 
         libliui_core_layer *layer = nullptr;

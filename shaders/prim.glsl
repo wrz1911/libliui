@@ -25,6 +25,9 @@ const uint FLAG_GRADIENT_LUT = 2048u;
 const uint FLAG_IMAGE_TILE = 4096u;
 const uint FLAG_IMAGE_TILE_X = 16384u;
 const uint FLAG_IMAGE_TILE_Y = 32768u;
+const uint FLAG_PATTERN = 65536u;
+const uint FLAG_PATTERN_REPEAT_X = 131072u;
+const uint FLAG_PATTERN_REPEAT_Y = 262144u;
 const uint FLAG_SOURCE_COLOR_SPACE_SHIFT = 8u;
 
 struct Prim {

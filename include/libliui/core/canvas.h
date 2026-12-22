@@ -121,11 +121,27 @@ typedef struct libliui_core_text_metrics {
 } libliui_core_text_metrics;
 
 /*
- * Canvas Core state stack. save/restore cover the affine transform, the
- * Painter clip and global alpha. Legacy rectangle/text/image functions follow
- * the same transform through a temporary Layer + built-in affine Material;
- * Path fill/stroke honor all three directly.
+ * Canvas Core state stack. save/restore cover only the affine transform, the
+ * Painter clip and global alpha. Canvas intentionally has no global Paint,
+ * text-style or blend state: every draw call supplies those explicitly.
+ * Legacy rectangle/text/image functions follow the same transform through a
+ * temporary Layer + built-in affine Material; Path fill/stroke honor all
+ * three directly.
  */
+typedef void (LIBLIUI_CALL *libliui_core_canvas_draw_observer_fn)(
+    void *userdata, uint32_t kind, libliui_rect bounds);
+/*
+ * Installs/removes an observer for subsequent low-level draw primitives.
+ * kind is the internal primitive kind (opaque diagnostic value) and bounds is
+ * the primitive's window-logical rect before the Canvas transform. The
+ * observer belongs to the current frame/canvas stack and is not serialized
+ * into save/restore; passing NULL removes it. This is the owner-declared
+ * hook behind CanvasAgency legacy-draw association.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_set_draw_observer(
+    libliui_core_canvas *canvas,
+    libliui_core_canvas_draw_observer_fn observer, void *userdata);
 LIBLIUI_API libliui_result libliui_core_canvas_save(libliui_core_canvas *canvas);
 LIBLIUI_API libliui_result libliui_core_canvas_restore(libliui_core_canvas *canvas);
 LIBLIUI_API libliui_result

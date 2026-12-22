@@ -46,20 +46,22 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 | 用户可能说 | 规范入口 | 关键语义 |
 |---|---|---|
 | 程序、事件循环 | `Application::create(Backend::Wayland)`、`run`/`stop` | 宿主入口；窗口与 Canvas 由应用拥有 |
-| 窗口、帧回调、捕获 | `Window::create`、`callbacks.frame`、`request_frame`、`capture_next`、`inject_pointer` | 帧回调内 Canvas 有效；捕获为预乘 BGRA8；注入走真实窗口回调 |
+| 窗口、帧回调、捕获 | `Window::create`、`callbacks.frame`、`request_frame`、`capture_next`/`capture_next_async`、`inject_pointer` | 帧回调内 Canvas 有效；捕获为预乘 BGRA8；异步变体不阻塞请求帧；注入走真实窗口回调 |
 | 字体族 | `libliui_core_font_desc`、`Application::set_fonts`、`libliui_core_text_context_create_with_fonts`、`Style::font_family` | 五族字体名；同名 descriptor 供窗口与 headless 测量复用；可按节点选 alternate |
 | 画布、窗口内容 | `libliui::core::Canvas` | 帧内有效；逻辑窗口坐标；`Canvas::from_native` 可在 custom leaf 内桥接原始画布 |
 | 路径、形状 | `Path::create()` + `rect`/`rounded_rect`/`ellipse`/`circle`/`arc`/`move_to`/`line_to`/`quad_to`/`cubic_to`/`arc_to`/`close` | Path 可提前构造；几何是逻辑坐标 |
 | 填充路径 | `fill_path(canvas, path, color)`、`fill_path_paint(canvas, path, paint)` | `path.hpp` 中自由函数 |
 | 描边路径 | `stroke_path`、`stroke_path_style`、`stroke_path_paint` | 支持 cap/join/miter/虚线 |
 | 画纯色 | `Paint::solid(color)` | 通用 Paint |
-| 线性渐变 | `Paint::linear_gradient(...)` + `Gradient::create(canvas, stops)` | 方向端点 path-local |
+| 线性渐变 | `Paint::linear_gradient(...)` + `Gradient::create(canvas, stops)` | 方向端点 path-local；stop 按预乘 alpha 插值（libliui 既定语义，有意偏离 Canvas 2D 非预乘规范） |
 | 径向渐变 | `Paint::radial_gradient(...)` | 中心/半径 path-local |
 | 锥形渐变 | `Paint::conic_gradient(...)` | `start_angle` 从 +x 顺时针，path-local |
 | 贴图 | `Paint::from_image(image, rect, tint)` | 默认裁剪到 rect |
 | 贴图平铺 | `Paint::set_image_tile()`；`set_image_tile_x()`/`set_image_tile_y()` | tile 轴用 Image wrap；非 tile 轴裁剪/透明 |
+| 图案/CanvasPattern | `Paint::image_pattern(image, matrix, repeat)`；C 端 `LIBLIUI_CORE_PAINT_FLAG_PATTERN` | 锚定 Canvas 逻辑原点，不随当前变换缩放/平移；独立 2×3 矩阵与 repeat/repeat-x/repeat-y/no-repeat |
 | 分组、透明度、模糊 | `Layer::create`、`begin_layer`/`end_layer`、`set_alpha`/`set_blur`/`set_mask`/`set_blend` | 离屏合成；Layer 不是控件容器 |
 | 混色 | `PaintBlend` / `LayerBlend` | 13 个值；Paint 8..12 自动全画布 Layer |
+| 旧 draw* 投影到 World | `libliui_canvas_agency_begin_legacy_draw` / `end_legacy_draw` + `sync` | 所有者声明的范围；发布 `<object>:draw` 计数子节点，不推断私有状态 |
 | 阴影/发光 | `Shadow` + `Paint::set_shadow` / `set_glow` | 视觉派生效果，不改变布局 |
 | 裁剪 | `Canvas::push_clip` / `pop_clip`；自由函数 `push_clip_path(canvas, path)` / `pop_clip_path(canvas)` | 矩形裁剪 vs 路径裁剪；路径裁剪入口在 `path.hpp` |
 | 自定义着色 | `Material::create(canvas, fragment_spirv)` / `create_with_vertex`，`Paint` material | 需要 SPIR-V；最后一次绘制后可销毁句柄，复用中的 Layer 要先清除/替换材质 |
@@ -168,14 +170,14 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
   的公开创建需要活动 Canvas；句柄在最后一次绘制调用返回后即可销毁，GPU
   texture/uniform slot 释放延迟到帧完成，但销毁后不能再用句柄。`Layer` 若
   之后还要绘制，必须先清除或替换它保存的 MaterialId。
-- **相机/捕获**：`capture_next` 回调收到整窗口、预乘 BGRA8；LAP
+- **相机/捕获**：`capture_next` 回调收到整窗口、预乘 BGRA8；
+  `capture_next_async` 在后续帧递送同一语义且不阻塞当前帧；LAP
   `render.snapshot` 的帧由宿主提供。
 - **状态所有权**：应用/UI 拥有焦点、文本选区、Canvas 状态；World 持公共
   语义快照；不要在两个地方写两份真源。
 
 ## 6. 尚未实现，不要对模型承诺
 
-- CanvasPattern 的隐式坐标空间原点锚定、不缩放与独立 pattern transform；
 - 颜色/位图字形的矢量轮廓替代；
 - 把 Canvas 当作 Qt/GTK 式控件/布局树的用法；
 - 任意用户 draw callback 或未受控的 GPU 扩展；

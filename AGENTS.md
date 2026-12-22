@@ -746,6 +746,8 @@
   0 条路径也约 323ms/帧，不能用作成本指标，已排除。B-641 已改为帧内
   批量提交，但仍是 draw 前一次同步等待，不是异步生成；GPU timestamp 已由
   B-643/B-644 覆盖 mask batch 与主 draw 分项，present timing 由 B-645 覆盖。
+  B-764 复测新几何约 1.25ms，并新增 `capture_next_async` 与受控 capture
+  基准；async 不阻塞产生帧，回调在后续帧递送同一份一次性 BGRA8。
 - shell/PTY 等待错误（B-613）：`run_shell`/`run_pty` 在 `waitpid` 失败
   （如宿主忽略 `SIGCHLD` 导致 ECHILD）时不再把退出码留作 0，而是返回
   `LIBLIUI_RESULT_PLATFORM`；最终等待路径也重试 EINTR 并检查失败。
@@ -990,6 +992,13 @@
   拒绝并提示，不排队；本地用专属 worker，成功/失败事件可见并持久化历史；
   `jing.agent`/`jing.rpc` 覆盖。
 - RPC/无窗口远端 unixd（B-763，2026-12-22，IMP-15）：核对启动路径确认 `--mode rpc` 默认读取 `remote_host_default` 并建立远端 shell/`RemoteFileProvider`；`jing.remote_hosts` 增加默认主机 `fs_edit` 验证；修正 JING 旧“只用本地 shell”描述；`jing.remote_attribution`/`jing.remote_fs_edit` 保持通过。
+- Canvas P1（B-764，2026-12-22，IMP-20..25）：Image Paint 追加
+  `LIBLIUI_CORE_PAINT_FLAG_PATTERN`/`pattern_matrix`/`pattern_repeat` 与
+  C++ `Paint::image_pattern`（逻辑原点、忽略当前变换、独立矩阵）；IMP-21/22
+  正式声明预乘 stop 插值与无全局绘制状态；CanvasAgency 增加所有者作用域
+  `begin/end_legacy_draw` 与 `:draw` 子节点；`window_capture_next_async`
+  后续帧一次性 BGRA8；真实窗口路径/capture 复测见 PERFORMANCE。新增公开
+  ABI 后需同步 core/canvas_agency 头/符号快照与 LLM-API-INDEX。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的
@@ -2776,9 +2785,9 @@
   `set_image_tile()`；Image Paint 设置后忽略 image 矩形裁剪，按 Image wrap
   采样：repeat/mirror 是重复图案，clamp 是边缘延伸。旧 Texture 采样器为
   clamp，因此 tile 在旧 Texture 上表现为边缘延伸。tile 矩形由 Paint 的
-  path-local image 矩形显式给出，不等同 CanvasPattern 的坐标空间原点隐式
-  锚定/不缩放；不要宣称完整 CanvasPattern 兼容。无新增符号/公共头，头快照
-  增加宏。
+  path-local image 矩形显式给出；B-764 另加独立 Pattern 模式，才覆盖
+  CanvasPattern 的原点锚定/不缩放/独立 transform。无新增符号/公共头，头
+  快照增加宏。
 - 组合模式（B-591）：`PaintBlend`/`LayerBlend` 追加 destination-over、
   destination-out、source-atop、xor（4..7）；Paint flags bit 6 是 blend
   高位，C++ `c_flags()` 编码、`to_internal_paint` 解码；C++ `xor` 因关键字
@@ -2826,9 +2835,9 @@
 - Image Paint 按轴 tile（B-597）：`paint.flags` bit 8/9 为
   `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X/Y`，C++ `Paint::image_tile_x/y` 与
   `set_image_tile_x/y()`；tile 轴按 Image wrap 采样，未选择轴裁剪且外侧透明。
-  旧 `IMAGE_TILE` 仍是两轴 tile；这不提供 CanvasPattern 的隐式原点锚定/独立
-  transform。参考 WHATWG createPattern 与 Chromium ImagePattern 的透明
-  非重复像素（ROADMAP §5）。无新增符号，头快照增加两个宏。
+  旧 `IMAGE_TILE` 仍是两轴 tile；B-764 的 `PATTERN` 模式另行提供 CanvasPattern
+  的隐式原点锚定/独立 transform。参考 WHATWG createPattern 与 Chromium
+  ImagePattern 的透明非重复像素（ROADMAP §5）。无新增符号，头快照增加两个宏。
 - Text 装饰字体度量（B-598）：`Painter::text_decorations` 接收 layout 的
   glyph face；underline 用 FreeType `underline_position/thickness`，
   strikethrough 用 HarfBuzz `STRIKEOUT_OFFSET/SIZE`，overline 用字体

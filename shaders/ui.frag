@@ -539,17 +539,33 @@ void main() {
         vec2 size = p.radii.zw - p.radii.xy;
         vec2 iuv = (local_pos - p.radii.xy) / size;
         float inside = 1.0;
-        const bool tile_x =
-            (p.info.z & (FLAG_IMAGE_TILE | FLAG_IMAGE_TILE_X)) != 0u;
-        const bool tile_y =
-            (p.info.z & (FLAG_IMAGE_TILE | FLAG_IMAGE_TILE_Y)) != 0u;
-        if (!tile_x) {
-            inside *= step(0.0, iuv.x) * step(iuv.x, 1.0);
-            iuv.x = clamp(iuv.x, 0.0, 1.0);
-        }
-        if (!tile_y) {
-            inside *= step(0.0, iuv.y) * step(iuv.y, 1.0);
-            iuv.y = clamp(iuv.y, 0.0, 1.0);
+        const bool pattern = (p.info.z & FLAG_PATTERN) != 0u;
+        if (pattern) {
+            if ((p.info.z & FLAG_PATTERN_REPEAT_X) != 0u) {
+                iuv.x = fract(iuv.x);
+            } else {
+                inside *= step(0.0, iuv.x) * step(iuv.x, 1.0);
+                iuv.x = clamp(iuv.x, 0.0, 1.0);
+            }
+            if ((p.info.z & FLAG_PATTERN_REPEAT_Y) != 0u) {
+                iuv.y = fract(iuv.y);
+            } else {
+                inside *= step(0.0, iuv.y) * step(iuv.y, 1.0);
+                iuv.y = clamp(iuv.y, 0.0, 1.0);
+            }
+        } else {
+            const bool tile_x =
+                (p.info.z & (FLAG_IMAGE_TILE | FLAG_IMAGE_TILE_X)) != 0u;
+            const bool tile_y =
+                (p.info.z & (FLAG_IMAGE_TILE | FLAG_IMAGE_TILE_Y)) != 0u;
+            if (!tile_x) {
+                inside *= step(0.0, iuv.x) * step(iuv.x, 1.0);
+                iuv.x = clamp(iuv.x, 0.0, 1.0);
+            }
+            if (!tile_y) {
+                inside *= step(0.0, iuv.y) * step(iuv.y, 1.0);
+                iuv.y = clamp(iuv.y, 0.0, 1.0);
+            }
         }
         vec4 image = texture(textures[nonuniformEXT(p.info.w)], iuv);
         const uint source_space =

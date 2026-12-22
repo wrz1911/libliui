@@ -309,6 +309,18 @@ libliui_core_window_capture_next(libliui_core_window *window,
                                  libliui_core_window_capture_fn callback,
                                  void *userdata);
 
+/*
+ * Asynchronous variant of capture_next: returns immediately after scheduling
+ * the next frame. The same one-shot premultiplied BGRA8 callback is delivered
+ * on the window owner thread when the readback is available (at a later
+ * frame; no callback if the window is destroyed first). A capture already
+ * pending/scheduled returns INVALID_STATE.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_capture_next_async(
+    libliui_core_window *window,
+    libliui_core_window_capture_fn callback, void *userdata);
+
 /* Replaces the window title. The title bytes need not be NUL-terminated. */
 LIBLIUI_API libliui_result
 libliui_core_window_set_title(libliui_core_window *window,

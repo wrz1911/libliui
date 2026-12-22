@@ -6752,3 +6752,26 @@ ctest --preset jing-release \
 - JING 的旧描述已修正为：RPC 未配置远端时用本地 shell，配置
   `remote_host_default` 或 `--unix-socket`/`--unix-host` 时与 GUI 一样走
   unixd。
+
+## 343. Canvas P1（B-764，2026-12-22）
+
+```sh
+cmake --workflow --preset verify-jing-release
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ./build-jing-release/tests/core/libliui_canvas_core_offscreen_test
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ./build-jing-release/tests/core/libliui_core_canvas_wayland_test
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ./build-bench-local/tests/benchmark/libliui_window_canvas_bench \
+  capture-sync 0 30
+```
+
+- 离屏像素测试：CanvasPattern 锚定逻辑原点、忽略当前变换、独立
+  `pattern_matrix` 平移与重复；CanvasAgency `begin/end_legacy_draw` 在
+  非单位变换下统计 `fill_rect` 并发布 `:draw` 子节点。
+- 真实窗口测试：`libliui_core_canvas_wayland_test` 在同步捕获回调内发起
+  `capture_next_async`，断言回调在后续帧收到非空预乘 BGRA8。
+- 基准：真实窗口 `window_canvas_bench` 的 `reuse/recreate/new` 与新增
+  `capture-sync`/`capture-async` 模式验证性能数字；数据见 PERFORMANCE。
+- 契约：IMP-21 预乘 stop 插值、IMP-22 无全局绘制状态为正式语义决定；
+  CanvasAgency 关联由所有者显式声明，不推断私有状态。

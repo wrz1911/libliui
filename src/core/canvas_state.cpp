@@ -38,6 +38,30 @@ extern "C" libliui_result libliui_core_canvas_save(
     }
 }
 
+extern "C" libliui_result libliui_core_canvas_set_draw_observer(
+    libliui_core_canvas *canvas,
+    libliui_core_canvas_draw_observer_fn observer, void *userdata) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    canvas->draw_observer = observer;
+    canvas->draw_observer_userdata = userdata;
+    if (observer == nullptr) {
+        canvas->painter->set_draw_observer({});
+    } else {
+        canvas->painter->set_draw_observer(
+            [canvas](std::uint32_t kind, libliui::ui::Rect bounds) {
+                if (canvas->draw_observer != nullptr) {
+                    canvas->draw_observer(
+                        canvas->draw_observer_userdata, kind,
+                        libliui_rect{bounds.x, bounds.y, bounds.w,
+                                     bounds.h});
+                }
+            });
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
 extern "C" libliui_result libliui_core_canvas_restore(
     libliui_core_canvas *canvas) {
     if (!valid_canvas(canvas) || canvas->transform_stack.empty()) {

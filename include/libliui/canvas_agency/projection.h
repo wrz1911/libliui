@@ -114,6 +114,26 @@ libliui_canvas_agency_set_objects(
     const libliui_canvas_agency_object *objects, uint32_t count);
 
 /*
+ * Owner-declared scope for existing draw* calls. The object must already be
+ * declared through set_objects. While the scope is open, Canvas low-level
+ * draw primitives are counted for that object without reading private
+ * renderer state; enclosing the scope around draw calls is the caller's
+ * explicit association. Sync publishes a child node
+ * <prefix>:object:<id>:draw (role "draw", value {"draws":N}, declared object
+ * bounds transformed by the Canvas matrix). The count is reset after each
+ * sync.
+ * One scope is allowed per projection/canvas at a time; begin/end must pair.
+ * end returns INVALID_STATE for a mismatched canvas or a non-open scope.
+ */
+LIBLIUI_CANVAS_AGENCY_API libliui_result
+libliui_canvas_agency_begin_legacy_draw(
+    libliui_canvas_agency *projection, libliui_core_canvas *canvas,
+    const char *object_id);
+LIBLIUI_CANVAS_AGENCY_API libliui_result
+libliui_canvas_agency_end_legacy_draw(
+    libliui_canvas_agency *projection, libliui_core_canvas *canvas);
+
+/*
  * Validates a mirrored object action and routes it to a host callback. The
  * node_id is the full World id (<prefix>:object:<id>). Unknown objects/actions
  * return LIBLIUI_RESULT_UNSUPPORTED; NULL projection/ids return

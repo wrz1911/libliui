@@ -112,6 +112,8 @@ struct libliui_core_canvas {
     bool legacy_transform_disabled = false;
     libliui::ui::Painter *parent_painter = nullptr;
     libliui_core_layer *active_layer = nullptr;
+    libliui_core_canvas_draw_observer_fn draw_observer = nullptr;
+    void *draw_observer_userdata = nullptr;
     std::vector<libliui_core_layer *> path_clip_layers;
     std::vector<std::uint8_t> path_clip_legacy;
     libliui::geom::Affine parent_transform;
@@ -191,6 +193,7 @@ struct libliui_core_window {
     libliui_core_window_callbacks callbacks{};
     libliui_core_window_capture_fn capture = nullptr;
     void *capture_userdata = nullptr;
+    bool capture_async = false;
     bool dirty = true;
     bool render_scheduled = false;
     unsigned device_lost_retries = 0;

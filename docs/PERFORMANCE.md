@@ -261,10 +261,11 @@ new            20.8228         35.3004           23.1689
 几何的同步掩码生成成为主要成本，真实窗口的帧间隔也随之上升。这证明 P4 中
 “每帧新几何”确实值得继续优化，但本次只建立测量，不改渲染架构。
 
-测量边界：`Window::capture_next` 的逐帧读回不适合作为成本指标；本机即使
-0 条 Path 也观察到约 323 ms/帧的读回/呈现节拍，远大于路径成本。因此本基准
-不提供 capture-synchronized 数值；真实 GPU path cost 仍由
-`canvas_stencil_bench` 的受控微基准补充，逐帧 capture 口径不纳入。
+测量边界：早期 `Window::capture_next` 的逐帧读回在本机即使 0 条 Path 也观察
+到约 323 ms/帧的读回/呈现节拍，远大于路径成本，因此不能用它作为路径成本
+指标。B-764 增加了异步路径（`capture_next_async`）并补了受控 capture
+基准；见下文“真实窗口 Canvas P1 复测”。真实 GPU path cost 仍由
+`canvas_stencil_bench` 的受控微基准补充，早期 323ms 观测不作为优化后口径。
 
 ## 真实窗口路径掩码批量提交（B-641）
 
@@ -337,7 +338,8 @@ new            2.0872                1.8635     （另两次 draw/stencil：2.25
 主 draw 与掩码 batch 是两次 queue submission，这里给出分项而不是单次
 “完整帧 GPU”时间；new 模式可把两项约 3.9–4.2ms 当作该场景的 GPU 组成
 参考，但不能把它当成一次测量。`vkQueuePresentKHR` 的呈现完成与
-`capture_next` 读回不在本分项口径内；合成器 present timing 见 B-645。
+`capture_next`/`capture_next_async` 的读回不在本分项口径内；合成器 present
+timing 见 B-645，受控 capture 基准见 B-764。
 
 ## 真实窗口 present timing（B-645）
 
@@ -1023,3 +1025,34 @@ snapshot 可用的 btrfs 子卷在进程生命周期内不会变 → `SessionSto
 - `ctest -R '^jing\.'` **46/46** 通过（含真实 Wayland 的 UI 测试）；
 - 本轮未重新跑整窗流式 CPU 探针；上面的 1ms/26ms 是同一环境下的临时
   Release 微基准，不是完整帧耗时承诺。
+
+## 真实窗口 Canvas P1 复测（B-764）
+
+本机 Release `bench-local`、绑定 CPU 2、RADV Intel ARL、960x600、5 帧预热
++ 30 帧；64 条路径，`window_canvas_bench` 一次运行：
+
+```text
+mode       record_median_ms  record_p95_ms  interval_median_ms  draw_gpu_ms  stencil_gpu_ms
+reuse           0.0360          0.0475            4.7681          1.6922         0
+recreate        0.0580          0.1062            4.7799          1.6454         0
+new             1.2519          1.5292           11.7127          1.8391       2.4282
+```
+
+`new` 的 frame callback 记录仍由 B-641 的 queue+flush 批量掩码承担，约
+1.25ms；它不是掩码异步生成。GPU 两列仍是分项：new 模式 mask batch 约
+2.43ms、主 draw 约 1.84ms。
+
+同一工具新增受控 capture 模式（0 条路径，请求→回调的墙钟延迟，含窗口帧
+调度，不是纯 GPU readback）：
+
+```text
+mode             callback_samples  callback_median_ms  interval_median_ms  draw_gpu_ms
+capture-sync             35                 2.7814            4.8550            1.7537
+capture-async            17                 4.8499            4.6720            0.8235
+```
+
+同步模式在产生帧的 draw 内等待并回调；异步模式先返回，待后续帧取回同一
+份一次性 BGRA8，因此异步的回调延迟包含额外帧调度、样本数也更少（请求数
+受在途限制）。异步路径没有改变 `capture_next` 的“下一帧一次性预乘 BGRA8”
+语义；旧文档中 0 条路径约 323ms/帧的观测来自更早的逐帧读回配置，和这里的
+受控请求延迟不可直接比较。

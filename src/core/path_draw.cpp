@@ -37,6 +37,10 @@ namespace {
         bool image_tile = false;
         bool image_tile_x = false;
         bool image_tile_y = false;
+        bool pattern = false;
+        std::array<float, 6> pattern_matrix{
+            1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+        std::uint32_t pattern_repeat = 0;
         const libliui_core_gradient *gradient_object = nullptr;
         std::uint32_t blend = 0;
         std::uint32_t filter = 0;
@@ -74,6 +78,33 @@ namespace {
             (paint->flags & LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X) != 0u;
         out.image_tile_y =
             (paint->flags & LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y) != 0u;
+        out.pattern =
+            (paint->flags & LIBLIUI_CORE_PAINT_FLAG_PATTERN) != 0u;
+        if (out.pattern) {
+            constexpr std::size_t kPaintPatternSize =
+                offsetof(libliui_core_paint, pattern_repeat) +
+                sizeof(paint->pattern_repeat);
+            if (paint->struct_size < kPaintPatternSize ||
+                paint->pattern_repeat >
+                    LIBLIUI_CORE_PATTERN_NO_REPEAT) {
+                return false;
+            }
+            out.pattern_repeat = paint->pattern_repeat;
+            for (std::size_t i = 0; i < out.pattern_matrix.size(); ++i) {
+                if (!std::isfinite(paint->pattern_matrix[i])) {
+                    return false;
+                }
+                out.pattern_matrix[i] = paint->pattern_matrix[i];
+            }
+            bool any_matrix = false;
+            for (const float value : out.pattern_matrix) {
+                any_matrix = any_matrix || value != 0.0f;
+            }
+            if (!any_matrix) {
+                out.pattern_matrix = {1.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+                                      0.0f};
+            }
+        }
         out.conic = false;
         if (out.filter > LIBLIUI_CORE_PAINT_FILTER_GLOW) {
             return false;
@@ -237,7 +268,8 @@ namespace {
                     !valid_color(paint->color) ||
                     !std::isfinite(paint->x0) || !std::isfinite(paint->y0) ||
                     !std::isfinite(paint->x1) || !std::isfinite(paint->y1) ||
-                    paint->x1 <= paint->x0 || paint->y1 <= paint->y0) {
+                    (!out.pattern && (paint->x1 <= paint->x0 ||
+                                      paint->y1 <= paint->y0))) {
                     return false;
                 }
                 const libliui_core_image *image_object = nullptr;
@@ -252,6 +284,21 @@ namespace {
                 }
                 if (image_object == nullptr && image == nullptr) {
                     return false;
+                }
+                if (out.pattern && image_object == nullptr) {
+                    return false;
+                }
+                if (out.pattern) {
+                    const float xx = out.pattern_matrix[0];
+                    const float xy = out.pattern_matrix[1];
+                    const float yx = out.pattern_matrix[2];
+                    const float yy = out.pattern_matrix[3];
+                    const double det =
+                        static_cast<double>(xx) * yy -
+                        static_cast<double>(xy) * yx;
+                    if (!std::isfinite(det) || std::abs(det) < 1.0e-12) {
+                        return false;
+                    }
                 }
                 out.color = paint->color;
                 out.x0 = paint->x0;
@@ -452,6 +499,47 @@ namespace {
                  paint.image->generation !=
                      image_renderer->generation())) {
                 return false;
+            }
+            if (paint.pattern) {
+                if (paint.image_object == nullptr ||
+                    !std::isfinite(canvas->scale) ||
+                    canvas->scale == 0.0f) {
+                    return false;
+                }
+                const float xx = paint.pattern_matrix[0];
+                const float xy = paint.pattern_matrix[1];
+                const float yx = paint.pattern_matrix[2];
+                const float yy = paint.pattern_matrix[3];
+                const double pattern_det =
+                    static_cast<double>(xx) * yy -
+                    static_cast<double>(xy) * yx;
+                if (!std::isfinite(pattern_det) ||
+                    std::abs(pattern_det) < 1.0e-12) {
+                    return false;
+                }
+                const double inv_scale = 1.0 / canvas->scale;
+                const double inv_xx =
+                    yy / pattern_det * inv_scale;
+                const double inv_xy =
+                    -xy / pattern_det * inv_scale;
+                const double inv_yx =
+                    -yx / pattern_det * inv_scale;
+                const double inv_yy =
+                    xx / pattern_det * inv_scale;
+                canvas->painter->mask_pattern(
+                    rect, mask.texture, image_id, start,
+                    static_cast<float>(
+                        paint.image_object->width),
+                    static_cast<float>(
+                        paint.image_object->height),
+                    paint.pattern_matrix[4],
+                    paint.pattern_matrix[5],
+                    static_cast<float>(inv_xx),
+                    static_cast<float>(inv_xy),
+                    static_cast<float>(inv_yx),
+                    static_cast<float>(inv_yy), paint.blend,
+                    image_color_space, paint.pattern_repeat);
+                return true;
             }
             const libliui::geom::Affine &transform = canvas->transform;
             const double det = transform.xx * transform.yy -

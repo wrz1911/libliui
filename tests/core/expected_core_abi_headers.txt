@@ -110,6 +110,7 @@ header libliui/core/canvas.h
     field decoration_thickness : float @byte=68
   typedef libliui_color = struct libliui_color
   typedef libliui_core_canvas = struct libliui_core_canvas
+  typedef libliui_core_canvas_draw_observer_fn = void (*)(void *, uint32_t, libliui_rect)
   typedef libliui_core_color_space = enum libliui_core_color_space
   typedef libliui_core_matrix = struct libliui_core_matrix
   typedef libliui_core_pixel_format = enum libliui_core_pixel_format
@@ -153,6 +154,7 @@ header libliui/core/canvas.h
   function libliui_core_canvas_save : libliui_result (libliui_core_canvas *)
   function libliui_core_canvas_scale : libliui_result (libliui_core_canvas *, float, float)
   function libliui_core_canvas_set_alpha : libliui_result (libliui_core_canvas *, float)
+  function libliui_core_canvas_set_draw_observer : libliui_result (libliui_core_canvas *, libliui_core_canvas_draw_observer_fn, void *)
   function libliui_core_canvas_set_text_oversample : libliui_result (libliui_core_canvas *, float)
   function libliui_core_canvas_stroke_rect : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float, float)
   function libliui_core_canvas_stroke_rect_rotated : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float, float, float)
@@ -691,6 +693,7 @@ header libliui/core/path.h
   macro LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE = (1u << 5)
   macro LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X = (1u << 8)
   macro LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y = (1u << 9)
+  macro LIBLIUI_CORE_PAINT_FLAG_PATTERN = (1u << 10)
   enum libliui_core_paint_blend underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PAINT_BLEND_NORMAL = 0
     LIBLIUI_CORE_PAINT_BLEND_ADD = 1
@@ -721,6 +724,11 @@ header libliui/core/path.h
   enum libliui_core_path_fill_rule underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PATH_FILL_NON_ZERO = 1
     LIBLIUI_CORE_PATH_FILL_EVEN_ODD = 2
+  enum libliui_core_pattern_repeat underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_PATTERN_REPEAT = 0
+    LIBLIUI_CORE_PATTERN_REPEAT_X = 1
+    LIBLIUI_CORE_PATTERN_REPEAT_Y = 2
+    LIBLIUI_CORE_PATTERN_NO_REPEAT = 3
   enum libliui_core_stroke_cap underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_STROKE_CAP_BUTT = 1
     LIBLIUI_CORE_STROKE_CAP_ROUND = 2
@@ -729,7 +737,7 @@ header libliui/core/path.h
     LIBLIUI_CORE_STROKE_JOIN_MITER = 1
     LIBLIUI_CORE_STROKE_JOIN_ROUND = 2
     LIBLIUI_CORE_STROKE_JOIN_BEVEL = 3
-  struct libliui_core_paint size=224 align=8
+  struct libliui_core_paint size=248 align=8
     field struct_size : uint32_t @byte=0
     field kind : uint32_t @byte=4
     field color : libliui_color @byte=8
@@ -748,6 +756,8 @@ header libliui/core/path.h
     field shadow : libliui_shadow @byte=172
     field gradient_object : const libliui_core_gradient * @byte=208
     field start_angle : float @byte=216
+    field pattern_matrix : float[6] @byte=220
+    field pattern_repeat : uint32_t @byte=244
   struct libliui_core_path incomplete
   struct libliui_core_stroke_style size=40 align=8
     field struct_size : uint32_t @byte=0
@@ -764,6 +774,7 @@ header libliui/core/path.h
   typedef libliui_core_paint_kind = enum libliui_core_paint_kind
   typedef libliui_core_path = struct libliui_core_path
   typedef libliui_core_path_fill_rule = enum libliui_core_path_fill_rule
+  typedef libliui_core_pattern_repeat = enum libliui_core_pattern_repeat
   typedef libliui_core_stroke_cap = enum libliui_core_stroke_cap
   typedef libliui_core_stroke_join = enum libliui_core_stroke_join
   typedef libliui_core_stroke_style = struct libliui_core_stroke_style
@@ -992,6 +1003,7 @@ header libliui/core/window.h
   typedef libliui_core_window_text_input_language_fn = void (*)(libliui_core_window *, const char *, uint32_t, void *)
   typedef libliui_core_window_touch_fn = void (*)(libliui_core_window *, const libliui_core_touch_event *, void *)
   function libliui_core_window_capture_next : libliui_result (libliui_core_window *, libliui_core_window_capture_fn, void *)
+  function libliui_core_window_capture_next_async : libliui_result (libliui_core_window *, libliui_core_window_capture_fn, void *)
   function libliui_core_window_copy_text : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_copy_text_primary : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_create : libliui_result (libliui_core_application *, const libliui_core_window_desc *, const libliui_core_window_callbacks *, libliui_core_window **)

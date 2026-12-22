@@ -80,6 +80,9 @@ struct Results {
     bool capture_requested = false;
     bool capture_called = false;
     bool capture_nonblack = false;
+    bool async_capture_requested = false;
+    bool async_capture_called = false;
+    bool async_capture_nonblack = false;
     std::uint32_t capture_width = 0;
     std::uint32_t capture_height = 0;
     std::size_t capture_bytes = 0;
@@ -511,6 +514,22 @@ int main(int argc, char **argv) {
                         break;
                     }
                 }
+                results.async_capture_requested =
+                    window->capture_next_async(
+                        [&](std::uint32_t async_width,
+                            std::uint32_t async_height,
+                            std::span<const std::uint8_t> async_pixels) {
+                            results.async_capture_called = true;
+                            for (const std::uint8_t byte : async_pixels) {
+                                if (byte != 0) {
+                                    results.async_capture_nonblack = true;
+                                    break;
+                                }
+                            }
+                            (void)async_width;
+                            (void)async_height;
+                        })
+                        .has_value();
             })
             .has_value();
 
@@ -589,6 +608,9 @@ int main(int argc, char **argv) {
           static_cast<std::size_t>(results.capture_width) *
               results.capture_height * 4u);
     CHECK(results.capture_nonblack);
+    CHECK(results.async_capture_requested);
+    CHECK(results.async_capture_called);
+    CHECK(results.async_capture_nonblack);
     CHECK(results.bad_stroke);
     CHECK(results.bad_arc);
     CHECK(results.bad_clip);

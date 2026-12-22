@@ -385,6 +385,13 @@ libliui_core_canvas_draw_icon
   像素与 pitch（0 表示 width*4），返回不透明纹理句柄；纹理必须在其所属
   core 应用销毁前以 `libliui_core_texture_destroy` 释放；`draw_texture`
   支持 rect、tint、圆角与旋转；
+- Canvas P1（B-764）：`libliui_core_paint` 末尾追加 `pattern_matrix[6]` 与
+  `pattern_repeat`，仅当 `LIBLIUI_CORE_PAINT_FLAG_PATTERN`（bit 10）置位时
+  读取，旧 `struct_size` 保持原 Image Paint 语义；新增
+  `libliui_core_canvas_set_draw_observer` 与
+  `libliui_core_window_capture_next_async` 符号；CanvasAgency 新增
+  `libliui_canvas_agency_begin/end_legacy_draw`；新字段/符号已进入头与
+  符号快照及 LLM-API-INDEX；
 - 公开 UI Image：`libliui_ui_image_desc` 以 `struct_size` 版本化；
   width/height<=0 使用纹理尺寸，全零 tint 视为不透明白色；只做纹理绘制，
   不含解码/源矩形/命中测试；

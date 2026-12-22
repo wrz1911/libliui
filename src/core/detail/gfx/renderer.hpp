@@ -43,7 +43,10 @@ namespace libliui::gfx {
         flag_image_tile = 1u << 12,
         flag_blend_high = 1u << 13,
         flag_image_tile_x = 1u << 14,
-        flag_image_tile_y = 1u << 15
+        flag_image_tile_y = 1u << 15,
+        flag_pattern = 1u << 16,
+        flag_pattern_repeat_x = 1u << 17,
+        flag_pattern_repeat_y = 1u << 18
     };
     constexpr uint32_t flag_blend_shift = 5;
     constexpr uint32_t flag_source_color_shift = 8;
@@ -281,6 +284,19 @@ namespace libliui::gfx {
             capture_target_ = &t;
             capture_ = std::move(fn);
         }
+        // Asynchronous one-shot readback: submit the copy now, deliver the
+        // same premultiplied BGRA8 callback when the slot is next reused.
+        void capture_next_async(
+            const Target &t,
+            std::move_only_function<void(uint8_t *bgra, uint32_t width,
+                                         uint32_t height)> fn) {
+            capture_async_target_ = &t;
+            capture_async_ = std::move(fn);
+        }
+        [[nodiscard]] bool capture_pending() const noexcept {
+            return capture_ != nullptr || raw_capture_ != nullptr ||
+                   capture_async_ != nullptr || pending_capture_.has_value();
+        }
         // Internal validation hook: the next draw of t also reads the raw
         // swapchain pixels (R16F or BGRA8) without display-encoded conversion.
         void capture_next_raw(
@@ -504,6 +520,24 @@ namespace libliui::gfx {
         const Target *capture_target_ = nullptr;
         std::move_only_function<void(const RawReadback &)> raw_capture_;
         const Target *raw_capture_target_ = nullptr;
+        struct PendingCapture {
+            const Target *target = nullptr;
+            int slot = -1;
+            VkBuffer buffer = VK_NULL_HANDLE;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+            uint32_t width = 0;
+            uint32_t height = 0;
+            VkFormat format = VK_FORMAT_UNDEFINED;
+            OutputColorSpace output_color_space =
+                OutputColorSpace::srgb;
+            std::move_only_function<void(uint8_t *, uint32_t, uint32_t)>
+                callback;
+        };
+        std::optional<PendingCapture> pending_capture_;
+        std::move_only_function<void(uint8_t *, uint32_t, uint32_t)>
+            capture_async_;
+        const Target *capture_async_target_ = nullptr;
+        void complete_pending_capture();
         bool working_linear_ = false;
         bool initialized_ = false;
         std::uint64_t generation_ = 0;

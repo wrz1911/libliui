@@ -451,6 +451,18 @@ namespace libliui::gfx {
         legacy_transform_material_ = 0;
         capture_ = {};
         capture_target_ = nullptr;
+        capture_async_ = {};
+        capture_async_target_ = nullptr;
+        if (pending_capture_) {
+            if (pending_capture_->buffer != VK_NULL_HANDLE) {
+                vkDestroyBuffer(ctx_.device, pending_capture_->buffer,
+                                nullptr);
+            }
+            if (pending_capture_->memory != VK_NULL_HANDLE) {
+                vkFreeMemory(ctx_.device, pending_capture_->memory, nullptr);
+            }
+            pending_capture_.reset();
+        }
         pending_stencil_masks_.clear();
         pool_ = VK_NULL_HANDLE;
         set_layout_ = VK_NULL_HANDLE;
@@ -2261,6 +2273,17 @@ namespace libliui::gfx {
         auto &s = t.slots[slot_index];
         t.slot ^= 1;
         check(vkWaitForFences(dev, 1, &s.fence, VK_TRUE, UINT64_MAX));
+        if (pending_capture_ && pending_capture_->target == &t) {
+            if (pending_capture_->slot >= 0 &&
+                pending_capture_->slot <
+                    static_cast<int>(t.slots.size())) {
+                check(vkWaitForFences(
+                    dev, 1,
+                    &t.slots[pending_capture_->slot].fence,
+                    VK_TRUE, UINT64_MAX));
+            }
+            complete_pending_capture();
+        }
         if (s.query_pending) {
             if (s.query_pool != VK_NULL_HANDLE &&
                 timestamp_period_ > 0.0f) {
@@ -2380,9 +2403,11 @@ namespace libliui::gfx {
             raw_capture_ && raw_capture_target_ == &t;
         const bool bgra_capture =
             capture_ && capture_target_ == &t;
+        const bool async_capture =
+            capture_async_ && capture_async_target_ == &t;
         VkBuffer readback = VK_NULL_HANDLE;
         VkDeviceMemory readback_mem = VK_NULL_HANDLE;
-        if (raw_capture || bgra_capture) {
+        if (raw_capture || bgra_capture || async_capture) {
             const VkDeviceSize readback_pixel_size =
                 t.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4;
             std::tie(readback, readback_mem) = copy_to_host(
@@ -2442,49 +2467,116 @@ namespace libliui::gfx {
             check(r);
         }
         if (readback) {
-            check(vkWaitForFences(dev, 1, &s.fence, VK_TRUE, UINT64_MAX));
-            void *map;
-            check(vkMapMemory(dev, readback_mem, 0, VK_WHOLE_SIZE, 0, &map));
-            auto *pixels = static_cast<uint8_t *>(map);
-            const std::size_t pixel_bytes =
-                t.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8u : 4u;
-            if (raw_capture) {
-                RawReadback raw{
-                    .width = t.width,
-                    .height = t.height,
-                    .format = t.format,
-                    .output_color_space = t.output_color_space,
-                    .pixels = std::span<const std::uint8_t>(
-                        pixels,
-                        static_cast<std::size_t>(t.width) * t.height *
-                            pixel_bytes)};
-                std::exchange(raw_capture_, nullptr)(raw);
-            }
-            if (bgra_capture &&
-                t.format == VK_FORMAT_R16G16B16A16_SFLOAT) {
-                std::vector<std::uint8_t> bgra;
-                convert_capture_rgba16f(pixels, t.width, t.height,
-                                        t.output_color_space, bgra);
-                std::exchange(capture_, nullptr)(bgra.data(), t.width,
-                                                 t.height);
-            } else if (bgra_capture) {
-                if (t.format == VK_FORMAT_R8G8B8A8_UNORM) {
-                    for (size_t i = 0;
-                         i < static_cast<size_t>(t.width) * t.height * 4;
-                         i += 4) {
-                        std::swap(pixels[i], pixels[i + 2]);
-                    }
+            if (async_capture && !bgra_capture && !raw_capture) {
+                PendingCapture pending;
+                pending.target = &t;
+                pending.slot = slot_index;
+                pending.buffer = readback;
+                pending.memory = readback_mem;
+                pending.width = t.width;
+                pending.height = t.height;
+                pending.format = t.format;
+                pending.output_color_space = t.output_color_space;
+                pending.callback = std::move(capture_async_);
+                capture_async_target_ = nullptr;
+                pending_capture_ = std::move(pending);
+            } else {
+                check(vkWaitForFences(dev, 1, &s.fence, VK_TRUE, UINT64_MAX));
+                void *map;
+                check(vkMapMemory(dev, readback_mem, 0, VK_WHOLE_SIZE, 0, &map));
+                auto *pixels = static_cast<uint8_t *>(map);
+                const std::size_t pixel_bytes =
+                    t.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8u : 4u;
+                if (raw_capture) {
+                    RawReadback raw{
+                        .width = t.width,
+                        .height = t.height,
+                        .format = t.format,
+                        .output_color_space = t.output_color_space,
+                        .pixels = std::span<const std::uint8_t>(
+                            pixels,
+                            static_cast<std::size_t>(t.width) * t.height *
+                                pixel_bytes)};
+                    std::exchange(raw_capture_, nullptr)(raw);
                 }
-                std::exchange(capture_, nullptr)(pixels, t.width,
-                                                 t.height);
+                if (bgra_capture &&
+                    t.format == VK_FORMAT_R16G16B16A16_SFLOAT) {
+                    std::vector<std::uint8_t> bgra;
+                    convert_capture_rgba16f(pixels, t.width, t.height,
+                                            t.output_color_space, bgra);
+                    std::exchange(capture_, nullptr)(bgra.data(), t.width,
+                                                     t.height);
+                } else if (bgra_capture) {
+                    if (t.format == VK_FORMAT_R8G8B8A8_UNORM) {
+                        for (size_t i = 0;
+                             i < static_cast<size_t>(t.width) * t.height * 4;
+                             i += 4) {
+                            std::swap(pixels[i], pixels[i + 2]);
+                        }
+                    }
+                    std::exchange(capture_, nullptr)(pixels, t.width,
+                                                     t.height);
+                }
+                vkUnmapMemory(dev, readback_mem);
+                vkDestroyBuffer(dev, readback, nullptr);
+                vkFreeMemory(dev, readback_mem, nullptr);
             }
-            vkUnmapMemory(dev, readback_mem);
-            vkDestroyBuffer(dev, readback, nullptr);
-            vkFreeMemory(dev, readback_mem, nullptr);
         }
         flush_deferred_textures();
         flush_deferred_materials();
         retire_deferred_materials();
+    }
+
+    void Renderer::complete_pending_capture() {
+        if (!pending_capture_) {
+            return;
+        }
+        PendingCapture pending = std::move(*pending_capture_);
+        pending_capture_.reset();
+        VkDevice dev = ctx_.device;
+        void *map = nullptr;
+        if (pending.memory != VK_NULL_HANDLE &&
+            vkMapMemory(dev, pending.memory, 0, VK_WHOLE_SIZE, 0, &map) ==
+                VK_SUCCESS &&
+            map != nullptr) {
+            auto *pixels = static_cast<std::uint8_t *>(map);
+            if (pending.format == VK_FORMAT_R16G16B16A16_SFLOAT) {
+                std::vector<std::uint8_t> bgra;
+                convert_capture_rgba16f(
+                    pixels, pending.width, pending.height,
+                    pending.output_color_space, bgra);
+                if (pending.callback) {
+                    try {
+                        pending.callback(bgra.data(), pending.width,
+                                         pending.height);
+                    } catch (...) {
+                    }
+                }
+            } else {
+                if (pending.format == VK_FORMAT_R8G8B8A8_UNORM) {
+                    for (std::size_t i = 0;
+                         i < static_cast<std::size_t>(pending.width) *
+                                 pending.height * 4u;
+                         i += 4) {
+                        std::swap(pixels[i], pixels[i + 2]);
+                    }
+                }
+                if (pending.callback) {
+                    try {
+                        pending.callback(pixels, pending.width,
+                                         pending.height);
+                    } catch (...) {
+                    }
+                }
+            }
+            vkUnmapMemory(dev, pending.memory);
+        }
+        if (pending.buffer != VK_NULL_HANDLE) {
+            vkDestroyBuffer(dev, pending.buffer, nullptr);
+        }
+        if (pending.memory != VK_NULL_HANDLE) {
+            vkFreeMemory(dev, pending.memory, nullptr);
+        }
     }
 
     std::pair<VkBuffer, VkDeviceMemory> Renderer::copy_to_host(

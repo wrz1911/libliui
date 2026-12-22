@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -80,9 +81,14 @@ bool build_paths(std::size_t count, float offset,
 
 int main(int argc, char **argv) {
     const std::string_view mode = argc > 1 ? argv[1] : "reuse";
-    if (mode != "reuse" && mode != "recreate" && mode != "new") {
+    const bool capture_sync = mode == "capture-sync";
+    const bool capture_async = mode == "capture-async";
+    const bool capture_mode = capture_sync || capture_async;
+    if (mode != "reuse" && mode != "recreate" && mode != "new" &&
+        !capture_mode) {
         std::fprintf(stderr,
-                     "usage: %s reuse|recreate|new [paths] [frames]\n",
+                     "usage: %s reuse|recreate|new|capture-sync|"
+                     "capture-async [paths] [frames]\n",
                      argv[0]);
         return 2;
     }
@@ -121,13 +127,40 @@ int main(int argc, char **argv) {
     std::vector<double> gpu_ms;
     std::vector<double> gpu_stencil_ms;
     std::vector<double> present_ms;
+    std::vector<double> capture_cb_ms;
     std::vector<double> frame_interval_ms;
+    bool capture_pending = false;
+    std::optional<Clock::time_point> capture_request_time;
     constexpr std::size_t warmup_frames = 5;
     const std::size_t total_frames =
         warmup_frames + static_cast<std::size_t>(frame_count);
     std::size_t frame_index = 0;
     bool failed = false;
     std::optional<Clock::time_point> previous_start;
+
+    const auto request_capture = [&]() {
+        if (!window || capture_pending) {
+            return true;
+        }
+        capture_pending = true;
+        capture_request_time = Clock::now();
+        auto callback = [&](std::uint32_t, std::uint32_t,
+                            std::span<const std::uint8_t>) {
+            capture_pending = false;
+            if (capture_request_time) {
+                capture_cb_ms.push_back(milliseconds(
+                    Clock::now() - *capture_request_time));
+            }
+        };
+        const auto requested =
+            capture_sync ? window->capture_next(std::move(callback))
+                         : window->capture_next_async(std::move(callback));
+        if (!requested) {
+            capture_pending = false;
+            return false;
+        }
+        return true;
+    };
 
     libliui::core::Window::Callbacks callbacks;
     callbacks.frame = [&](libliui::core::Canvas &canvas) {
@@ -161,7 +194,9 @@ int main(int argc, char **argv) {
 
         const Clock::time_point draw_start = Clock::now();
         bool drawn = false;
-        if (mode == "reuse") {
+        if (capture_mode) {
+            drawn = true;
+        } else if (mode == "reuse") {
             drawn = fill_paths(canvas, persistent_paths);
         } else {
             std::vector<libliui::core::Path> frame_paths;
@@ -175,6 +210,11 @@ int main(int argc, char **argv) {
         }
         const Clock::time_point draw_end = Clock::now();
         if (!drawn) {
+            failed = true;
+            (void)application->stop();
+            return;
+        }
+        if (capture_mode && !request_capture()) {
             failed = true;
             (void)application->stop();
             return;
@@ -258,6 +298,13 @@ int main(int argc, char **argv) {
             "present_latency_median_ms=%.4f\n",
             std::string(mode).c_str(), path_count, present_ms.size(),
             percentile(present_ms, 0.5));
+    }
+    if (capture_mode) {
+        std::printf(
+            "window canvas capture: mode=%-13s frames=%-3d "
+            "callback_samples=%zu callback_median_ms=%.4f\n",
+            std::string(mode).c_str(), frame_count, capture_cb_ms.size(),
+            percentile(capture_cb_ms, 0.5));
     }
     return 0;
 }

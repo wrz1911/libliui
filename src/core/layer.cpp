@@ -326,6 +326,11 @@ namespace {
             canvas->parent_transform_stack = canvas->transform_stack.size();
             layer->painter = std::move(sub);
             canvas->painter = layer->painter.get();
+            if (canvas->draw_observer != nullptr) {
+                (void)libliui_core_canvas_set_draw_observer(
+                    canvas, canvas->draw_observer,
+                    canvas->draw_observer_userdata);
+            }
             canvas->clip_depth = 0;
             return LIBLIUI_RESULT_OK;
         } catch (const std::bad_alloc &) {
@@ -425,6 +430,11 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
             canvas->layer_stack.back();
         layer->painter.reset();
         canvas->painter = frame.painter;
+        if (canvas->draw_observer != nullptr) {
+            (void)libliui_core_canvas_set_draw_observer(
+                canvas, canvas->draw_observer,
+                canvas->draw_observer_userdata);
+        }
         canvas->parent_painter = frame.parent_painter;
         canvas->active_layer = frame.active_layer;
         canvas->transform = frame.transform;

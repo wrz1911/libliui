@@ -321,46 +321,74 @@
 
 ## D. P1 — Canvas
 
-- [ ] **IMP-20（P1）CanvasPattern：隐式原点/不缩放/独立 transform**
+- [x] **IMP-20（P1）CanvasPattern：隐式原点/不缩放/独立 transform**
   - 现状：CanvasPattern 能力未实现（`CANVAS-CONTRACT.md#L316`、
     `CANVAS-ROADMAP.md#L112`、`#L125`）。
   - 验收：新增 pattern 资源或扩展 Image Paint 语义，实现隐式坐标空间原点、
     不随当前变换缩放、独立 pattern transform 与 Canvas 2D 对齐；补离屏
     像素测试与公开文档/LLM 词表；ABI 实验性同步。
+  - 已完成（B-764）：扩展 Image Paint（`LIBLIUI_CORE_PAINT_FLAG_PATTERN`、
+    `pattern_matrix[6]`、`pattern_repeat`；C++ `Paint::image_pattern`）。
+    pattern 锚定 Canvas 逻辑原点、不随当前变换；2×3 矩阵从图像像素映射到
+    Canvas 逻辑坐标；repeat/repeat-x/repeat-y/no-repeat 由 shader 直接处理。
+    离屏像素测试覆盖原点、当前变换忽略、独立矩阵平移、重复；文档/LLM 词表/
+    ABI 快照同步。
 
-- [ ] **IMP-21（P1）渐变非预乘插值：对齐或明确记录偏离**
+- [x] **IMP-21（P1）渐变非预乘插值：对齐或明确记录偏离**
   - 现状：stop 插值仍按引擎预乘语义（`CANVAS-ROADMAP.md#L88-L89`），与
     Canvas 2D 非预乘规范不一致。
   - 验收：二选一：实现非预乘插值（更新 shader/LUT/测试与性能数据），或
     正式在 CANVAS-CONTRACT/LLM 词表声明预乘是 libliui 的既定语义并解释
     偏离；不得保持“未完成”悬置。
+  - 已完成（B-764，选择声明语义）：CANVAS-CONTRACT/USAGE/ROADMAP 与
+    LLM 词表明确预乘 alpha 插值为 libliui 既定语义，解释与 Canvas 2D
+    非预乘规范有意偏离；移除“后续对齐项”措辞，不改变着色器/LUT。
 
-- [ ] **IMP-22（P1）save/restore 覆盖全局绘制状态**
+- [x] **IMP-22（P1）save/restore 覆盖全局绘制状态**
   - 现状：Canvas 状态栈只覆盖 transform、clip、alpha
     （`CANVAS-ROADMAP.md#L29`、`../src/core/canvas_state.cpp#L20-L55`）；
     无全局 Paint/文字样式/混合状态。
   - 验收：定义状态对象范围并实现 save/restore 一致恢复；老调用不改变默认
     行为；测试、契约与 ABI 同步；若决定保持无全局样式，则明确写入契约并
     移除“缺口”表述。
+  - 已完成（B-764，选择保持无全局样式）：明确 Canvas 没有全局 Paint/
+    文字样式/混合状态，save/restore 只覆盖 transform、clip、global alpha；
+    每次绘制显式传入样式。契约与 `canvas.h` 注释同步，移除“缺口”含义。
 
-- [ ] **IMP-23（P1）既有 draw* 与 Agency 对象身份关联**
+- [x] **IMP-23（P1）既有 draw* 与 Agency 对象身份关联**
   - 现状：契约明示“尚未实现”（`CANVAS-CONTRACT.md#L163`）。
   - 验收：在所有者声明的对象范围内，把既有 draw* 产生的绘制与语义对象关联
     并可观察（不推断私有状态）；示例/测试/契约；World/CanvasAgency 投影
     同步。
+  - 已完成（B-764）：新增公开 Canvas 绘制观察钩子与
+    `libliui_canvas_agency_begin_legacy_draw`/`end_legacy_draw`；所有者
+    显式包住既有 draw*，Canvas 只计数实际原语；sync 发布
+    `<object>:draw` 子节点（`{"draws":N}`），不读取私有状态。离屏测试覆盖
+    变换路径下的 `fill_rect` 关联与投影。
 
-- [ ] **IMP-24（P1）路径掩码异步化 / 降低每帧新几何成本**
+- [x] **IMP-24（P1）路径掩码异步化 / 降低每帧新几何成本**
   - 现状：新几何的路径掩码在 draw 前同步生成；64 条新路径约 20ms
     （`CANVAS-ROADMAP.md#L146-L149`、`CANVAS-ROADMAP.md#L38`）。
   - 验收：在真实窗口基准下降低新几何每帧回调/帧时间；优先评估异步/批量/
     临时资源复用；保持像素结果一致与公开语义不变；更新 CANVAS-ROADMAP/
     PERFORMANCE 的数字。
+  - 已完成（B-764 复核，B-641 实现）：真实窗口基准复测 64 条新几何
+    frame callback 约 1.25ms（reuse 0.036ms、recreate 0.058ms），GPU
+    mask batch 约 2.43ms、主 draw 约 1.84ms；掩码仍是同步批量生成，但
+    生产路径已 queue+flush，不再每个掩码一次 submit/wait。数字写入
+    PERFORMANCE/CANVAS-ROADMAP。
 
-- [ ] **IMP-25（P1）capture_next 读回成本降低**
+- [x] **IMP-25（P1）capture_next 读回成本降低**
   - 现状：逐帧 capture/readback 本机约 323ms/帧，不能当成本口径
     （`CANVAS-ROADMAP.md#L146-L149`）。
   - 验收：受控测量并优化（或提供明确的异步/分帧读回路径）；保持“下一帧
     一次性 BGRA8”公开语义；测量结果写入 PERFORMANCE/CANVAS-ROADMAP。
+  - 已完成（B-764，选择异步路径）：新增
+    `libliui_core_window_capture_next_async`/C++ `capture_next_async`，
+    产生帧不等待读回，在后续拥有者帧递送同一份一次性预乘 BGRA8；
+    `capture_next` 语义不变。新增受控 0 路径 capture 基准：sync 回调
+    中位约 2.78ms、async 回调中位约 4.85ms（async 多一帧调度），并记录
+    请求/帧间隔；数字见 PERFORMANCE。
 
 - [ ] **IMP-26（P2）Material v0 差距盘点与补齐计划**
   - 现状：`IMPLEMENTATION-STATUS.md#L344` 明确“完整 Material 仍未完成”；

@@ -171,7 +171,12 @@
 - Paint 已支持 shadow/glow filter：`libliui_core_paint.shadow` 提供颜色、偏移、
   模糊半径；`Paint::set_shadow()`/`set_glow()` 走相同的类型化接口。内容先以
   color-matrix 变成阴影色轮廓，再经 Layer blur 合成到内容后方；glow 忽略偏移。
-- **尚未实现**：既有 draw* 与 Agency 对象身份的关联（既有变换兼容已落地）。
+- 既有 `draw*` 与 Agency 对象身份的关联（B-764）：调用方先通过
+  `set_objects` 声明对象，再用 `libliui_canvas_agency_begin_legacy_draw`
+  / `end_legacy_draw` 包住既有绘制调用；Canvas 的公开绘制观察钩子只计数
+  实际发出的原语，不读取私有渲染状态。`sync` 为有绘制的对象发布
+  `<prefix>:object:<id>:draw` 子节点（role=draw，value 为 `{"draws":N}`，
+  bounds 取声明的对象 bounds 并按 Canvas 矩阵变换），计数在每次 sync 后清零。
 
 Path 已支持 Canvas-2D 风格的 `arcTo` 圆角（`libliui_core_path_arc_to` /
 `Path::arc_to`）：它把角弧按不超过 90° 的椭圆弧段近似成三次 Bézier，保留
@@ -291,8 +296,11 @@ Canvas 提供保存/恢复：
 - 2D 仿射变换；
 - 裁剪（矩形或 Path）；
 - 全局 alpha；
-- 混合模式；
-- 当前 Paint/文字样式等绘制状态。
+
+Canvas 有意不保存全局 Paint、文字样式或混合模式：这些样式由每次
+`fill_path`/`stroke_path`/文字/图层调用显式给出，资源由应用持有；因此
+不存在“当前 Paint/文字样式”状态栈，`save/restore` 也不会隐式改变它们。
+这是既定 API 边界，不是尚未实现的缺口。
 
 状态的压栈/出栈必须成对，资源生命周期独立于状态栈。资源由应用或明确
 的 Resource 对象持有，不靠全局单例。
@@ -324,8 +332,10 @@ Paint 是可复用、可组合的绘制属性：
 - 线性、径向、锥形渐变（通过 Gradient 资源支持任意数量 stop）；
 - 图片/纹理图案；Image Paint 默认裁剪到 image 矩形，tile 标志改为按 Image
   wrap 采样（B-590）；`image_tile_x/y` 可只重复一个轴，另一轴在矩形外透明
-  （B-597）；当前仍未实现 CanvasPattern 的隐式坐标空间原点锚定、不缩放与
-  独立 pattern transform，tile 矩形由 Paint 的 path-local 矩形显式给出；
+  （B-597）；Image Paint 另有 `LIBLIUI_CORE_PAINT_FLAG_PATTERN`（B-764）：
+  图案锚定在 Canvas 逻辑原点 (0,0)、不随当前 Canvas 变换缩放/平移，
+  `pattern_matrix` 提供独立的 2×3 pattern→Canvas 变换，`pattern_repeat`
+  选择 repeat/repeat-x/repeat-y/no-repeat；Image 必须是 Image 对象；
 - 混合/组合模式：normal、additive、multiply、screen、destination-over、
   destination-out、source-atop、xor，以及 source-in/source-out、
   destination-in/destination-atop、copy（B-595 的 Layer 模式，B-596 的 Paint
@@ -344,9 +354,11 @@ Paint 是可复用、可组合的绘制属性：
 完成清源外目标的语义（B-596）。Layer 的 8..12 只作用于其合成区域；不把逐
 图元固定混合冒充完整 Canvas 组合语义。
 
-当前多 stop 渐变与既有两色 Paint 渐变一致，在引擎工作空间内按预乘 alpha
-插值。Canvas 2D 规范要求 stop 颜色按不预乘 alpha 的 RGBA 插值；这是明确的
-后续对齐项，不把当前实现宣称为与浏览器完全一致。
+**既定语义**：所有 Paint 渐变（两色与多 stop，linear/radial/conic）在引擎
+工作空间内按**预乘 alpha** 插值，与 libliui 的预乘图元/合成管线保持一致。
+这与 Canvas 2D 规范要求的“stop 颜色按不预乘 RGBA 插值”有意偏离；libliui
+不承诺浏览器级逐像素一致，调用方应在渐变 stop 的 alpha 变化上按预乘语义
+设计。该决定不再作为“后续对齐项”。
 
 ## 6. 图像与图层
 

@@ -29,12 +29,12 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Canvas 状态 | save/restore 覆盖变换、clip、全局 alpha；legacy draw* 经临时 Layer 跟随变换 | 没有全局 blend/Paint/文字样式状态；当前风格由每次调用给出 |
 | Path | 直线/二次/三次 Bézier/arcTo、rect/ellipse/circle/rounded_rect/arc 便捷构造、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边与便捷形状已补；布尔运算、路径变形仍未提供；文本轮廓由 Text outline Path 提供 |
 | Stroke | 宽度、butt/round/square cap、miter/round/bevel join、miter limit | 虚线/offset 已补；几何级描边仍在 CPU 展平后生成掩码 |
-| Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow；完整 Porter-Duff 13 模式（B-591、B-596；8..12 自动全画布 Layer） | 重复 pattern 独立 transform；stop 插值仍按引擎预乘语义 |
+| Paint | solid、两色/多 stop linear·radial·conic、image、CanvasPattern 模式（B-764）、Material；blur、color-matrix、shadow/glow；完整 Porter-Duff 13 模式（B-591、B-596；8..12 自动全画布 Layer） | 布尔/路径变形、Paint 更多滤镜；stop 插值采用既定预乘语义（有意偏离 Canvas 2D） |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material；blend 支持 source-in/out、destination-in/atop、copy（B-595） | 无独立 layer tree；符合不引入布局/控件树的边界；后五种只在层合成区域生效 |
-| Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 与按轴 tile X/Y（B-590、B-597） | 重复图案已支持显式 tile 矩形 + Image wrap 及 repeat-x/y；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform |
+| Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 与按轴 tile X/Y（B-590、B-597）；CanvasPattern 隐式原点/不缩放/独立 transform（B-764） | 无独立 pattern 资源；Pattern 复用 Image 对象与 shader 重复 |
 | Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/italic/underline/strikethrough/overline、run 级 family/weight、行高/字距、装饰颜色/厚度（B-592/B-598/B-757）；Text outline Path（B-593）与 outline_supported 能力查询（B-759）；BuiltLayout 缓存（B-594） | 颜色/位图字形的位图轮廓/纹理掩码、更多装饰遮罩复用 |
 | Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | 无 ImGui 式任意用户 draw callback；以 Material/Layer 为受控扩展入口 |
-| World | Canvas 状态/对象与 Agency 投影 | 旧式立即 draw* 与 Agency 对象身份的自动关联尚未完成 |
+| World | Canvas 状态/对象与 Agency 投影；B-764 所有者作用域关联既有 draw* 并发布 `:draw` 子节点 | 关联仍要求调用方显式 begin/end；不做自动推断 |
 | 性能 | GPU fill mask、内容键缓存、LRU、微基准 | 真正新几何的掩码仍同步生成；缺真实窗口帧级基准 |
 
 ## 3. 对照结论
@@ -85,8 +85,9 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   ABI 与 Image/Material 一致；Gradient 不自动投影到 World，应用需要时在
   语义对象上显式绑定；
 - 渐变仍使用 path-local 几何，不变成另一套坐标系；
-- 尚未完成：与 Canvas 2D “不预乘 alpha 插值”规范的逐项对齐（当前延续引擎
-  既有预乘插值语义）；真实帧上的 LUT 采样成本验证。
+- 既定语义：渐变 stop 在引擎工作空间内按预乘 alpha 插值；这是 libliui 的
+  明确选择（与预乘图元/合成管线一致），有意偏离 Canvas 2D 的非预乘规范；
+  真实帧上的 LUT 采样成本仍是性能观察项，不是语义缺口。
 
 ### P2：即时绘制便利性（已完成，B-589）
 
@@ -109,8 +110,10 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   wrap 模式在外部采样；repeat/mirror 形成重复图案，clamp 延伸边缘。tile
   矩形仍由 Paint 的 path-local 矩形显式给出；B-597 追加
   `IMAGE_TILE_X/Y` 按轴 tile，未选择轴保持裁剪并在外侧透明；
-- 尚未完成 CanvasPattern 的隐式坐标空间原点锚定/不缩放/独立 pattern
-  transform；
+- CanvasPattern 模式已补（B-764）：`LIBLIUI_CORE_PAINT_FLAG_PATTERN`/
+  `Paint::image_pattern()` 将图案锚定在 Canvas 逻辑原点，不随当前 Canvas
+  变换缩放/平移；独立 `pattern_matrix` 与 `pattern_repeat` 控制像素映射和
+  repeat/repeat-x/repeat-y/no-repeat；
 - 组合模式已新增 destination-over、destination-out、source-atop、xor
   （B-591）：它们可在单个图元 quad 内用固定混合管线正确表达，且源 alpha 为
   0 时保留目标；Paint 的 4..7 模式通过 `paint.flags` bit 6 编码，C++
@@ -122,7 +125,8 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - Paint 也支持全部 13 个模式（B-596）：Paint 的 8..12 自动通过临时全画布
   Layer 合成，0..7 仍直接走逐图元固定混合；C ABI 用 `paint.flags` bit 7 作为
   第二扩展 blend 位；
-- 尚未完成：CanvasPattern 式的隐式原点锚定/不缩放与独立 pattern transform；
+- 已实现 CanvasPattern 式的隐式原点锚定/不缩放与独立 pattern transform
+  （B-764）；仍使用 Image 对象而非独立 pattern 资源；
 - Text run 视觉样式已补齐 bold/underline/strikethrough/overline（B-592）；
   装饰线位置优先使用 glyph 字体度量（FreeType underline、HarfBuzz strikeout、
   字体 ascender），缺失时回退近似公式（B-598）；不影响测量/命中/选区/光标；
@@ -140,8 +144,9 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - 文本样式扩展已补（B-757）：斜体字面、run 级 family/weight、line_height、
   letter_spacing、decoration_color/decoration_thickness；尚未完成的是
   颜色/位图字形的真实轮廓/纹理替代路径（B-759 已提供查询与回退）；
-- 旧式 draw* 与 World/Agency 对象身份的关联，必须在所有者声明的范围内做，
-  不推断私有状态。
+- 旧式 draw* 与 World/Agency 对象身份的关联已补（B-764）：所有者用
+  `begin_legacy_draw`/`end_legacy_draw` 声明范围，Canvas 公开观察钩子计数，
+  `sync` 发布 `:draw` 子节点；不自动推断私有状态。
 
 ### P4：性能
 
@@ -150,10 +155,11 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   批量/异步生成或文本布局缓存；
 - 不因微基准单独扩大公共 ABI 或重写渲染架构。
 
-2026-12-20（B-612）：真实窗口 Path 回调记录基准已落地：64 条路径的
-reuse/recreate 同几何约 0.03–0.06ms，每帧新几何约 20ms；GPU timestamp /
-present-timing 口径仍未补，`capture_next` 的逐帧读回在本机约 323ms/帧，
-不能用作该口径。
+2026-12-20（B-612，B-641/B-643/B-644/B-645 后续补齐）：真实窗口 Path 回调
+记录基准已落地；当前 B-764 复测 64 条新几何约 1.25ms（B-641 queue+flush），
+GPU 分项、present timing 与受控 capture 基准见 `PERFORMANCE.md`。早期
+`capture_next` 逐帧读回约 323ms/帧不能用作路径成本口径；B-764 另提供
+`capture_next_async` 异步读回路径。
 
 ### P5：LLM 语言层（跨阶段）
 
@@ -182,8 +188,8 @@ present-timing 口径仍未补，`capture_next` 的逐帧读回在本机约 323m
   B-590 的 tile 是显式 image 矩形 + Image wrap，不采用 CanvasPattern 的
   坐标空间原点隐式锚定与不缩放规则；
 - [WHATWG Canvas 2D gradient 插值说明](https://html.spec.whatwg.org/multipage/canvas.html#8)
-  （stop 之间在 context 颜色空间内插值；规范要求不预乘 alpha；确认 B-587 的
-  预乘插值不是完整浏览器对齐，已列为后续事项）；
+  （stop 之间在 context 颜色空间内插值；规范要求不预乘 alpha；libliui 有意
+  采用预乘插值，不声称与浏览器逐像素一致）；
 - [Chromium `createConicGradient`](https://chromium.googlesource.com/chromium/src/+/f1dfcc81678e50c8cb80df91e08fc20a7ac9ab70/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc#5)
   与 [WebRender conic gradient shader](https://searchfox.org/firefox-main/rev/dfb3c31222bd60c925efb62a6f568e2d9f9112b2/gfx/wr/webrender/res/brush_conic_gradient.glsl#1)
   （startAngle 0 从 +x 轴起；shader 用 atan(y,x) 求角并转为 [0,1) 参数；

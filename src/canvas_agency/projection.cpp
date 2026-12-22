@@ -146,6 +146,7 @@ namespace {
         const libliui_core_layer *layer = nullptr;
         const libliui_core_path *path = nullptr;
         const libliui_core_image *image = nullptr;
+        std::uint64_t legacy_draws = 0;
     };
 
     bool valid_object(const libliui_canvas_agency_object &desc) {
@@ -241,7 +242,32 @@ struct libliui_canvas_agency {
     std::string prefix;
     std::vector<Object> objects;
     std::set<std::string> published_objects;
+    std::set<std::string> published_legacy;
+    std::string active_legacy_object;
+    libliui_core_canvas *active_legacy_canvas = nullptr;
 };
+
+namespace {
+
+    void count_legacy_draw(void *userdata, std::uint32_t kind,
+                           libliui_rect bounds) {
+        (void)kind;
+        (void)bounds;
+        auto *projection =
+            static_cast<libliui_canvas_agency *>(userdata);
+        if (projection == nullptr ||
+            projection->active_legacy_object.empty()) {
+            return;
+        }
+        for (Object &object : projection->objects) {
+            if (object.id == projection->active_legacy_object) {
+                ++object.legacy_draws;
+                return;
+            }
+        }
+    }
+
+} // namespace
 
 extern "C" libliui_result
 libliui_canvas_agency_create(libliui_agency_world *world,
@@ -532,6 +558,36 @@ libliui_canvas_agency_sync(libliui_canvas_agency *projection,
                 return result;
             }
         }
+        std::set<std::string> current_legacy;
+        for (Object &object : projection->objects) {
+            if (object.legacy_draws == 0) {
+                continue;
+            }
+            const std::string object_id =
+                make_object_id(projection->prefix, object.id);
+            const std::string legacy_id = object_id + ":draw";
+            std::array<char, 96> value{};
+            std::snprintf(value.data(), value.size(),
+                          "{\"draws\":%llu}",
+                          static_cast<unsigned long long>(
+                              object.legacy_draws));
+            result = writer.set(
+                legacy_id, object_id, "draw", "Legacy draw",
+                value.data(),
+                transform_bounds(matrix, object.bounds));
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            current_legacy.insert(legacy_id);
+            object.legacy_draws = 0;
+        }
+        for (const std::string &old_id : projection->published_legacy) {
+            if (current_legacy.find(old_id) == current_legacy.end()) {
+                (void)libliui_agency_world_remove_node(projection->world,
+                                                       old_id.c_str());
+            }
+        }
+        projection->published_legacy = std::move(current_legacy);
         for (const std::string &old_id : projection->published_objects) {
             if (current_objects.find(old_id) == current_objects.end()) {
                 const std::string id =
@@ -578,6 +634,56 @@ libliui_canvas_agency_set_objects(
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+extern "C" libliui_result
+libliui_canvas_agency_begin_legacy_draw(
+    libliui_canvas_agency *projection, libliui_core_canvas *canvas,
+    const char *object_id) {
+    if (projection == nullptr || canvas == nullptr ||
+        object_id == nullptr || object_id[0] == '\0') {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (projection->active_legacy_canvas != nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    bool found = false;
+    for (const Object &object : projection->objects) {
+        if (object.id == object_id) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const libliui_result result = libliui_core_canvas_set_draw_observer(
+        canvas, &count_legacy_draw, projection);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    projection->active_legacy_object = object_id;
+    projection->active_legacy_canvas = canvas;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_canvas_agency_end_legacy_draw(
+    libliui_canvas_agency *projection, libliui_core_canvas *canvas) {
+    if (projection == nullptr || canvas == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (projection->active_legacy_canvas != canvas) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    const libliui_result result =
+        libliui_core_canvas_set_draw_observer(canvas, nullptr, nullptr);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    projection->active_legacy_object.clear();
+    projection->active_legacy_canvas = nullptr;
+    return LIBLIUI_RESULT_OK;
 }
 
 namespace {

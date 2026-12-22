@@ -190,6 +190,11 @@ namespace {
             if (result != LIBLIUI_RESULT_OK) {
                 return result;
             }
+            if (canvas->draw_observer != nullptr) {
+                (void)libliui_core_canvas_set_draw_observer(
+                    canvas, canvas->draw_observer,
+                    canvas->draw_observer_userdata);
+            }
             libliui_result draw_result = LIBLIUI_RESULT_OK;
             {
                 LegacyTransformSuspension suspension(canvas);
@@ -197,6 +202,11 @@ namespace {
             }
             const libliui_result end_result =
                 libliui_core_canvas_end_layer(canvas);
+            if (canvas->draw_observer != nullptr) {
+                (void)libliui_core_canvas_set_draw_observer(
+                    canvas, canvas->draw_observer,
+                    canvas->draw_observer_userdata);
+            }
             return draw_result != LIBLIUI_RESULT_OK ? draw_result
                                                     : end_result;
         } catch (const std::bad_alloc &) {

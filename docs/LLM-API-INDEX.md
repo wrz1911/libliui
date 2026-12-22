@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、744 个 C 符号、238 个公开头文件。
+共 32 个共享库、748 个 C 符号、238 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -111,10 +111,12 @@ libliui_agency_host_world
 来源：`tests/core/expected_canvas_agency_abi.txt`
 
 ```text
+libliui_canvas_agency_begin_legacy_draw
 libliui_canvas_agency_create
 libliui_canvas_agency_destroy
 libliui_canvas_agency_dispatch_action
 libliui_canvas_agency_dispatch_action_args
+libliui_canvas_agency_end_legacy_draw
 libliui_canvas_agency_set_objects
 libliui_canvas_agency_sync
 ```
@@ -176,6 +178,7 @@ libliui_core_canvas_rotate
 libliui_core_canvas_save
 libliui_core_canvas_scale
 libliui_core_canvas_set_alpha
+libliui_core_canvas_set_draw_observer
 libliui_core_canvas_set_text_oversample
 libliui_core_canvas_stroke_path
 libliui_core_canvas_stroke_path_paint
@@ -263,6 +266,7 @@ libliui_core_texture_destroy
 libliui_core_texture_get_size
 libliui_core_unregister_icon
 libliui_core_window_capture_next
+libliui_core_window_capture_next_async
 libliui_core_window_copy_text
 libliui_core_window_copy_text_primary
 libliui_core_window_create

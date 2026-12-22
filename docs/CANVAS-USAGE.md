@@ -67,7 +67,7 @@ auto window = Window::create(
 |---|---|---|
 | Canvas | `libliui::core::Canvas` | 帧内绘制、变换、clip、状态栈；`from_native` 可从帧内原始句柄构造非拥有视图，供 custom leaf 等桥接 |
 | Path | `libliui::core::Path` + `fill_path` / `fill_path_paint` / `stroke_path*` | 路径本身可提前构造；绘制函数是自由函数 |
-| Paint | `libliui::core::Paint`，`Paint::solid` / `linear_gradient` / `radial_gradient` / `from_image` | 可通过 `fill_path_paint`、`stroke_path_paint` 使用 |
+| Paint | `libliui::core::Paint`，`Paint::solid` / `linear_gradient` / `radial_gradient` / `from_image` / `image_pattern` | 可通过 `fill_path_paint`、`stroke_path_paint` 使用 |
 | Gradient | `Gradient::create(canvas, stops)` | Paint 的多 stop 渐变色标资源；需要活动 Canvas，绘制调用返回后句柄即可销毁，GPU texture 释放延迟到帧边界 |
 | Layer | `Layer::create`、`begin_layer`/`end_layer` | 离屏组、alpha、blend、blur、mask、clip |
 | Image | `Image::create(canvas, width, height, premultiplied_rgba, ...)`、`Image::create_ex` | 需要活动 Canvas；输入为预乘像素；`create_ex` 可设置颜色空间、wrap 与 mipmap |
@@ -200,8 +200,8 @@ struct Background {
 保持原两色渐变。当前支持 linear、radial 与 conic；conic 用 `x0`/`y0` 作为
 中心、`start_angle` 作为从 +x 顺时针的 path-local 弧度。也可以不创建
 Gradient，使用两色重载 `Paint::conic_gradient(Color start, Color end, cx, cy, start_angle)`。
-渐变颜色在引擎工作空间内插值，当前按预乘 alpha 处理，与 Canvas 2D 的不预乘
-插值要求仍有明确差距。
+渐变颜色在引擎工作空间内按**预乘 alpha** 插值；这是 libliui 的既定语义，
+与 Canvas 2D 的不预乘插值规范有意偏离，不承诺浏览器级逐像素一致。
 
 ### 4.3 Path 便捷构造
 
@@ -272,8 +272,13 @@ struct TileScene {
 - `Paint::set_image_tile_x()` / `set_image_tile_y()` 或 C flags
   `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X/Y` 只重复一个轴；未选择轴保持矩形
   裁剪并在外侧透明，符合 repeat-x/repeat-y “非重复轴无像素” 的语义；
-- 这不是 CanvasPattern 的隐式坐标空间原点锚定/不缩放规则；要模拟后者，可把
-  tile 矩形放在原点并使用图像像素尺寸；
+- CanvasPattern 模式（B-764）：`Paint::image_pattern(image, matrix, repeat)`
+  或 C 端 `flags |= LIBLIUI_CORE_PAINT_FLAG_PATTERN`。图案隐式锚定在 Canvas
+  逻辑原点 (0,0)，不随当前 `translate/scale/rotate` 变换；`pattern_matrix`
+  的 2×3 行主序映射是“pattern 图像像素 → Canvas 逻辑坐标”，默认单位矩阵
+  （1 像素 = 1 逻辑像素）；`pattern_repeat` 取
+  `PatternRepeat::repeat`/`repeat_x`/`repeat_y`/`no_repeat`，图案重复由
+  shader 直接处理，图像 Texture wrap 使用 `clamp_to_edge` 即可；
 - C ABI 直接设置 `paint.flags |= LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`；旧
   Texture 的采样器是 clamp，因此使用旧 Texture 时 tile 表现为边缘延伸；
   `IMAGE_TILE_X/Y` 同样要求 Image wrap 为 repeat/mirror 才形成重复图案。
@@ -408,6 +413,8 @@ glow 和 shadow 都先形成染色轮廓，再通过 Layer blur 合成到内容�
 公共 C ABI 的捕获约定见 `window.h`：
 
 - 调用 `capture_next` 请求下一帧的一次性读回；
+- `capture_next_async`（B-764）返回后不阻塞当前帧，回调在后续拥有者帧上
+  递送同一份一次性 BGRA8；在途期间其他 capture 请求返回 `INVALID_STATE`；
 - 回调收到的是**整窗口、紧密排列的预乘 BGRA8**；
 - 回调在线程拥有者上执行，`bgra` 指针仅在回调期间有效；
 - 已有一个 capture pending 或窗口尚未 ready 时返回 `INVALID_STATE`；

@@ -109,6 +109,24 @@ typedef enum libliui_core_paint_kind {
 #define LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y (1u << 9)
 
 /*
+ * Image Paint pattern mode. The image is anchored at the Canvas logical
+ * origin (0, 0), independent of the current Canvas transform, and sampled
+ * through `pattern_matrix` (a 2x3 row-major map from pattern image pixels to
+ * Canvas logical coordinates: [xx,xy,yx,yy,tx,ty]). No image rect/tile flags
+ * are used in this mode; `pattern_repeat` selects repetition. Image must be
+ * an Image object (not the legacy Texture). The default identity matrix maps
+ * one image pixel to one logical pixel.
+ */
+#define LIBLIUI_CORE_PAINT_FLAG_PATTERN (1u << 10)
+
+typedef enum libliui_core_pattern_repeat {
+    LIBLIUI_CORE_PATTERN_REPEAT = 0,
+    LIBLIUI_CORE_PATTERN_REPEAT_X = 1,
+    LIBLIUI_CORE_PATTERN_REPEAT_Y = 2,
+    LIBLIUI_CORE_PATTERN_NO_REPEAT = 3
+} libliui_core_pattern_repeat;
+
+/*
  * Paint blend modes 4..7 (destination-over, destination-out, source-atop,
  * xor) need the high blend bit in paint.flags: set the low two bits to
  * (mode & 3) and this flag when (mode & 4). C++ Paint::c_flags() encodes this
@@ -176,6 +194,11 @@ typedef struct libliui_core_paint {
     /* Appended: start angle in radians for CONIC gradient paints, measured
      * clockwise from the positive x-axis in the path-local frame. */
     float start_angle;
+    /* Appended: Pattern mode transform (2x3 row-major image pixels ->
+     * Canvas logical coordinates) and repeat mode. Used only when
+     * LIBLIUI_CORE_PAINT_FLAG_PATTERN is set on IMAGE Paint. */
+    float pattern_matrix[6];
+    uint32_t pattern_repeat;
 } libliui_core_paint;
 
 /*

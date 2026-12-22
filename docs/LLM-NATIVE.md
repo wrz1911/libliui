@@ -277,9 +277,9 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   per-slot timestamp：`new` 64 条路径的 mask batch GPU 约 1.80–1.98ms、
   主 draw GPU 约 2.02–2.25ms（两次提交，分项不是单次完整帧）；B-645 绑定
   `wp_presentation`，真实窗口 present 延迟约 7.7–9.0ms（请求 feedback 到
-  compositor presented，不是 GPU 时间）。逐帧 `capture_next` 读回在本机
-  约 323ms/帧（0 条路径也如此），
-  不能作为成本指标，已排除；
+  compositor presented，不是 GPU 时间）。早期逐帧 `capture_next` 读回在本机
+  约 323ms/帧（0 条路径也如此），不能作为成本指标；B-764 增加
+  `capture_next_async` 并补受控 capture 基准（见 `PERFORMANCE.md`）；
 - `World::snapshot` 的 children 全表扫描已改为每次线性构建 parent 映射；
   公开 `snapshot_json` 已复用 `snapshot_dump` 缓存（B-631）：未变化时
   1025/2049 节点重复快照约 0.004/0.007 ms；每次失效重建约 4.05/8.06 ms，
@@ -309,7 +309,7 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   session job_id 为随机 128-bit token（B-638），不能从序号枚举；每连接
   一线程、同 uid 获知 job_id 后仍可访问 session 仍是已知限制；
 - 公开 C ABI/头文件清单已由 `tests/core/check_llm_api_index.py` 自动生成
-  `docs/LLM-API-INDEX.md`（B-634），CTest 防止漂移：32 个共享库、744 个
+  `docs/LLM-API-INDEX.md`（B-634），CTest 防止漂移：32 个共享库、748 个
   C 符号、238 个公开头文件。它只解决入口可发现性；自然语言词表仍是人工
   维护，长尾语义映射仍需按需补齐。
 

@@ -35,9 +35,11 @@ header libliui/canvas_agency/projection.h
   typedef libliui_canvas_agency_action_fn = libliui_result (*)(void *, const char *, const char *)
   typedef libliui_canvas_agency_desc = struct libliui_canvas_agency_desc
   typedef libliui_canvas_agency_object = struct libliui_canvas_agency_object
+  function libliui_canvas_agency_begin_legacy_draw : libliui_result (libliui_canvas_agency *, libliui_core_canvas *, const char *)
   function libliui_canvas_agency_create : libliui_result (libliui_agency_world *, const libliui_canvas_agency_desc *, libliui_canvas_agency **)
   function libliui_canvas_agency_destroy : void (libliui_canvas_agency *)
   function libliui_canvas_agency_dispatch_action : libliui_result (libliui_canvas_agency *, const char *, const char *, libliui_canvas_agency_action_fn, void *)
   function libliui_canvas_agency_dispatch_action_args : libliui_result (libliui_canvas_agency *, const char *, const char *, const char *, libliui_canvas_agency_action_args_fn, void *)
+  function libliui_canvas_agency_end_legacy_draw : libliui_result (libliui_canvas_agency *, libliui_core_canvas *)
   function libliui_canvas_agency_set_objects : libliui_result (libliui_canvas_agency *, const libliui_canvas_agency_object *, uint32_t)
   function libliui_canvas_agency_sync : libliui_result (libliui_canvas_agency *, libliui_core_canvas *)

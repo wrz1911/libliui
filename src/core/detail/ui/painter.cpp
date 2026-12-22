@@ -123,6 +123,12 @@ namespace libliui::ui {
         p.rect[0] = x0, p.rect[1] = y0, p.rect[2] = x1 - x0, p.rect[3] = y1 - y0;
         p.clip = clip_;
         p.info[0] = static_cast<uint32_t>(kind);
+        if (draw_observer_ && scale_ != 0.0f) {
+            draw_observer_(
+                static_cast<std::uint32_t>(kind),
+                Rect{x0 / scale_ - ox_, y0 / scale_ - oy_,
+                     (x1 - x0) / scale_, (y1 - y0) / scale_});
+        }
         return p;
     }
 
@@ -552,6 +558,48 @@ namespace libliui::ui {
             p.info[2] |= gfx::flag_image_tile_y;
         }
         p.radii = {image_x0, image_y0, image_x1, image_y1};
+        p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
+    }
+
+    void Painter::mask_pattern(Rect r, gfx::TextureId mask,
+                               gfx::TextureId image, Color tint,
+                               float image_width, float image_height,
+                               float tx, float ty, float inv_xx,
+                               float inv_xy, float inv_yx, float inv_yy,
+                               std::uint32_t blend_mode,
+                               std::uint32_t image_color_space,
+                               std::uint32_t repeat) {
+        if (r.w <= 0 || r.h <= 0 || tint.a * alpha_ <= 1.f / 512.f ||
+            image_width <= 0 || image_height <= 0) {
+            return;
+        }
+        const float rx0 = (r.x + ox_) * scale_;
+        const float ry0 = (r.y + oy_) * scale_;
+        const float rx1 = (r.right() + ox_) * scale_;
+        const float ry1 = (r.bottom() + oy_) * scale_;
+        if (clipped_out(rx0, ry0, rx1, ry1)) {
+            return;
+        }
+        auto &p = emit(gfx::Kind::mask_image, rx0, ry0, rx1, ry1);
+        premul(p.color, tint);
+        // p.uv is the buffer position of the pattern origin (Canvas logical
+        // tx/ty); p.params map buffer deltas to pattern pixel coordinates.
+        p.uv = {(tx + ox_) * scale_, (ty + oy_) * scale_, 0.0f, 0.0f};
+        p.info[1] = mask;
+        p.info[3] = image;
+        encode_blend_mode(p.info[2], blend_mode);
+        if (image_color_space != 0) {
+            p.info[2] |=
+                (image_color_space & 7u) << gfx::flag_source_color_shift;
+        }
+        p.info[2] |= gfx::flag_pattern;
+        if (repeat != 1u && repeat != 3u) {
+            p.info[2] |= gfx::flag_pattern_repeat_y;
+        }
+        if (repeat != 2u && repeat != 3u) {
+            p.info[2] |= gfx::flag_pattern_repeat_x;
+        }
+        p.radii = {0.0f, 0.0f, image_width, image_height};
         p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
     }
 

@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、744 个 C 符号、238 个头文件），
+  文件自动生成（32 个共享库、748 个 C 符号、238 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
@@ -233,7 +233,10 @@
   手工调用 `libliui_ui_agency_sync`；Canvas 对象与 Qimen/Jing 自定义节点仍是
   显式语义（B-574）；
 - 公开窗口帧捕获：`libliui_core_window_capture_next` / C++ `Window::capture_next`
-  请求下一帧的一次性 BGRA8 读回；为 Agent 验收与 `render.snapshot` 提供像素基础；
+  请求下一帧的一次性 BGRA8 读回；B-764 另加
+  `libliui_core_window_capture_next_async`/`Window::capture_next_async`，
+  不阻塞产生帧、在后续帧递送同一份一次性 BGRA8；为 Agent 验收与
+  `render.snapshot` 提供像素基础；
 - Material push constant 增加 `extra0/1/2` 三个标量参数（`libliui_core_material_
   set_extra_params` / C++ `Material::set_extra_params`）；复用既有 12 字节预留
   空间，不改变管线布局或既有 shader 兼容性；离屏测试用独立 shader 验证；
@@ -973,6 +976,10 @@
   按字面文本；`ui::markdown_edit` 提供 Ctrl+B/I 光标/选区强调、列表/
   引用 Enter 续行（常见子集，不是完整 Markdown 编辑器）；
 - RPC/无窗口远端 unixd（B-763）：确认 `--mode rpc` 默认主机启动路径已接入 unixd shell/fs；补充默认主机 fs_edit 测试并修正 JING 描述。
+- Canvas P1（B-764）：Image Paint 增加 CanvasPattern 模式（隐式逻辑原点、
+  不随当前变换、独立 `pattern_matrix`/repeat）；预乘 stop 插值与“无全局
+  Paint/文字/混合状态”成为明确契约；CanvasAgency 增加所有者作用域关联既有
+  draw* 并发布 `:draw` 子节点；异步 capture；路径掩码/capture 性能复测。
 - ask_user_question 自由文本（B-762）：schema/用户问题回调增加 `allow_free_text`，答案增加可选 `text`；GUI 模态、Agency 节点、RPC/远程请求字段同步；旧 `selected`/`skipped` 形状保持兼容。
 - 定时器持久化（B-761）：Agent 定时器按会话写入 SessionStore `session_timers:<session>`；GUI/RPC 启动与切换恢复、调度/取消/取走写回、过期项立即触发；RPC 主机循环支持定时等待与 `timer_fired`；`jing.agent`/`jing.timer_persist` 覆盖。
 - 手动压缩入口（B-760）：`Agent::compact_now()` 与 GUI `/compact`、RPC `compact`、远端异步请求；自动开关关闭时也可手动压缩；回合中拒绝，本地专属 worker 与可见事件，历史持久化；

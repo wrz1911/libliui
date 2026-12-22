@@ -5,6 +5,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -60,6 +61,13 @@ namespace libliui::ui {
                                               float origin_y = 0.0f) const;
         std::span<const gfx::Prim> prims() const {
             return prims_;
+        }
+        // Optional observation hook for owner-declared draw scopes. Bounds are
+        // in Painter window-logical coordinates (before the Canvas transform).
+        using DrawObserver =
+            std::function<void(std::uint32_t kind, Rect bounds)>;
+        void set_draw_observer(DrawObserver observer) {
+            draw_observer_ = std::move(observer);
         }
         float scale() const {
             return scale_;
@@ -141,6 +149,16 @@ namespace libliui::ui {
                         std::uint32_t image_color_space = 0,
                         bool tile = false, bool tile_x = false,
                         bool tile_y = false);
+        // Mask alpha times a CanvasPattern-like Image: the image is anchored
+        // at the Canvas origin and uses an independent transform (translation
+        // tx/ty in logical units, inverse linear map in buffer units).
+        void mask_pattern(Rect r, gfx::TextureId mask, gfx::TextureId image,
+                          Color tint, float image_width, float image_height,
+                          float tx, float ty, float inv_xx, float inv_xy,
+                          float inv_yx, float inv_yy,
+                          std::uint32_t blend_mode,
+                          std::uint32_t image_color_space,
+                          std::uint32_t repeat);
         // Composites an offscreen layer through a path mask. Both rects are
         // window logical coordinates; their intersection behavior is handled by
         // the shader's mask coverage and the layer primitive's coverage.
@@ -376,6 +394,7 @@ namespace libliui::ui {
         bool deferring_ = false;
         bool recording_ = false;
         std::vector<gfx::Prim> prims_, deferred_;
+        DrawObserver draw_observer_;
         std::vector<std::array<float, 4>> clips_;
         struct PaintState {
             std::array<float, 4> clip;

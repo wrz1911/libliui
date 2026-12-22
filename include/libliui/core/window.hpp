@@ -358,6 +358,26 @@ public:
         return to_expected(result);
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    capture_next_async(std::function<void(std::uint32_t, std::uint32_t,
+                                          std::span<const std::uint8_t>)>
+                           callback) const {
+        if (!callback || state_ == nullptr || state_->capture_pending) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        state_->capture = std::move(callback);
+        state_->capture_pending = true;
+        const libliui_result result =
+            libliui_core_window_capture_next_async(
+                handle_, &Window::on_capture, state_.get());
+        if (result != LIBLIUI_RESULT_OK) {
+            state_->capture = {};
+            state_->capture_pending = false;
+        }
+        return to_expected(result);
+    }
+
     [[nodiscard]] std::expected<void, Error> set_title(std::string_view title) const {
         if (title.size() > std::numeric_limits<std::uint32_t>::max()) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));

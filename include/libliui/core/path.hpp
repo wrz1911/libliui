@@ -233,6 +233,13 @@ enum class PaintBlend : std::uint32_t {
     copy = LIBLIUI_CORE_PAINT_BLEND_COPY
 };
 
+enum class PatternRepeat : std::uint32_t {
+    repeat = LIBLIUI_CORE_PATTERN_REPEAT,
+    repeat_x = LIBLIUI_CORE_PATTERN_REPEAT_X,
+    repeat_y = LIBLIUI_CORE_PATTERN_REPEAT_Y,
+    no_repeat = LIBLIUI_CORE_PATTERN_NO_REPEAT
+};
+
 enum class PaintFilter : std::uint32_t {
     none = LIBLIUI_CORE_PAINT_FILTER_NONE,
     blur = LIBLIUI_CORE_PAINT_FILTER_BLUR,
@@ -264,6 +271,13 @@ struct Paint {
     const Gradient *gradient_object = nullptr;
     // Conic start angle in radians, clockwise from +x in path-local space.
     float start_angle = 0.0f;
+    // Image Paint pattern mode: implicit Canvas-origin anchoring, independent
+    // of the current transform. The matrix maps pattern image pixels to
+    // Canvas logical coordinates (row-major xx,xy,yx,yy,tx,ty).
+    bool pattern = false;
+    std::array<float, 6> pattern_matrix{
+        1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+    PatternRepeat pattern_repeat = PatternRepeat::repeat;
     PaintBlend blend = PaintBlend::normal;
     PaintFilter filter = PaintFilter::none;
     float filter_radius = 0.0f;
@@ -315,7 +329,8 @@ struct Paint {
                ((static_cast<std::uint32_t>(filter) & 0x7u) << 2) |
                (image_tile ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE : 0u) |
                (image_tile_x ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X : 0u) |
-               (image_tile_y ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y : 0u);
+               (image_tile_y ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y : 0u) |
+               (pattern ? LIBLIUI_CORE_PAINT_FLAG_PATTERN : 0u);
     }
 
     constexpr Paint &set_image_tile(bool enabled = true) noexcept {
@@ -330,6 +345,18 @@ struct Paint {
 
     constexpr Paint &set_image_tile_y(bool enabled = true) noexcept {
         image_tile_y = enabled;
+        return *this;
+    }
+
+    Paint &set_pattern_matrix(const std::array<float, 6> &matrix) noexcept {
+        pattern = true;
+        pattern_matrix = matrix;
+        return *this;
+    }
+
+    Paint &set_pattern_repeat(PatternRepeat repeat) noexcept {
+        pattern = true;
+        pattern_repeat = repeat;
         return *this;
     }
 
@@ -427,6 +454,21 @@ struct Paint {
         return paint;
     }
 
+    static Paint image_pattern(
+        const Image &image,
+        std::array<float, 6> matrix = {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f},
+        PatternRepeat repeat = PatternRepeat::repeat,
+        Color tint = Color{1.0f, 1.0f, 1.0f, 1.0f}) {
+        Paint paint;
+        paint.kind = PaintKind::image;
+        paint.color = tint;
+        paint.image_object = image.native_handle();
+        paint.pattern = true;
+        paint.pattern_matrix = matrix;
+        paint.pattern_repeat = repeat;
+        return paint;
+    }
+
     static Paint from_image(const Texture &texture, Rect rect,
                             Color tint = Color{1.0f, 1.0f, 1.0f, 1.0f}) {
         Paint paint;
@@ -464,6 +506,11 @@ inline libliui_core_paint to_public_paint(const Paint &paint) {
                               ? paint.gradient_object->native_handle()
                               : nullptr;
     out.start_angle = paint.start_angle;
+    for (std::size_t i = 0; i < paint.pattern_matrix.size(); ++i) {
+        out.pattern_matrix[i] = paint.pattern_matrix[i];
+    }
+    out.pattern_repeat =
+        static_cast<std::uint32_t>(paint.pattern_repeat);
     out.filter_radius = paint.filter_radius;
     for (std::size_t i = 0; i < paint.color_matrix.size(); ++i) {
         out.color_matrix[i] = paint.color_matrix[i];

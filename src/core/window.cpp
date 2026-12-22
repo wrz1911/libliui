@@ -896,8 +896,8 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
                 std::exchange(window->capture, nullptr);
             void *userdata =
                 std::exchange(window->capture_userdata, nullptr);
-            state.renderer.capture_next(
-                *window->target,
+            const bool async = std::exchange(window->capture_async, false);
+            auto capture_callback =
                 [callback, userdata](uint8_t *pixels, uint32_t width,
                                      uint32_t height) {
                     try {
@@ -905,7 +905,14 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
                     } catch (...) {
                         // C callbacks must not propagate across the ABI.
                     }
-                });
+                };
+            if (async) {
+                state.renderer.capture_next_async(
+                    *window->target, std::move(capture_callback));
+            } else {
+                state.renderer.capture_next(
+                    *window->target, std::move(capture_callback));
+            }
         }
 
         // Opaque black by default; transparent windows keep alpha 0 where
@@ -916,6 +923,9 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
         state.renderer.draw(*window->target, painter.prims(), clear, [window] {
             window->native->prepare_present();
         });
+        if (state.renderer.capture_pending()) {
+            window->dirty = true;
+        }
         window->device_lost_retries = 0;
 
         if (window->dirty) {
@@ -1058,11 +1068,38 @@ libliui_core_window_capture_next(libliui_core_window *window,
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     if (find_window(app, window->id) != window || !window->ready ||
-        window->capture != nullptr) {
+        window->capture != nullptr ||
+        (app->wayland != nullptr &&
+         app->wayland->renderer.capture_pending())) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     window->capture = callback;
     window->capture_userdata = userdata;
+    window->capture_async = false;
+    schedule_window_render(app, window->id);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_capture_next_async(libliui_core_window *window,
+                                       libliui_core_window_capture_fn callback,
+                                       void *userdata) {
+    if (window == nullptr || window->app == nullptr || callback == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || !window->ready ||
+        window->capture != nullptr ||
+        (app->wayland != nullptr &&
+         app->wayland->renderer.capture_pending())) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    window->capture = callback;
+    window->capture_userdata = userdata;
+    window->capture_async = true;
     schedule_window_render(app, window->id);
     return LIBLIUI_RESULT_OK;
 }
