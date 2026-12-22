@@ -48,6 +48,14 @@ int main(int argc, char **argv) {
     } else if (mode == "closed") {
         expected = LIBLIUI_DESKTOP_SESSION_CLOSED;
         wait_for_closed = true;
+    } else if (mode == "window" || mode == "window_bad" ||
+               mode == "text") {
+        if (mode != "window_bad") {
+            expected = LIBLIUI_DESKTOP_SESSION_READY;
+            expected_granted = LIBLIUI_DESKTOP_CAPTURE |
+                               LIBLIUI_DESKTOP_INPUT_POINTER |
+                               LIBLIUI_DESKTOP_INPUT_KEYBOARD;
+        }
     } else {
         std::fprintf(stderr, "unknown mode: %s\n", mode.c_str());
         return 2;
@@ -64,6 +72,9 @@ int main(int argc, char **argv) {
     options.persist_mode = 0;
     options.state_changed = &on_state;
     options.state_userdata = &transitions;
+    if (mode == "window" || mode == "window_bad") {
+        options.source_types = LIBLIUI_DESKTOP_SOURCE_WINDOW;
+    }
 
     libliui_desktop_session *session = nullptr;
     if (libliui_desktop_session_open(&options, &session) !=
@@ -114,6 +125,35 @@ int main(int argc, char **argv) {
     if (mode == "success") {
         ok = ok && granted == expected_granted &&
              transitions.states[LIBLIUI_DESKTOP_SESSION_READY].load() >= 1;
+    }
+    if ((mode == "window" || mode == "window_bad" || mode == "text") &&
+        expected == LIBLIUI_DESKTOP_SESSION_READY) {
+        ok = ok && granted == expected_granted &&
+             transitions.states[LIBLIUI_DESKTOP_SESSION_READY].load() >= 1;
+    }
+    if (mode == "window" && state == LIBLIUI_DESKTOP_SESSION_READY) {
+        char *json = nullptr;
+        const libliui_result result =
+            libliui_desktop_session_streams_json(session, &json);
+        ok = ok && result == LIBLIUI_RESULT_OK && json != nullptr &&
+             std::string(json).find("\"source_type\":2") !=
+                 std::string::npos &&
+             std::string(json).find("\"source_type_name\":\"window\"") !=
+                 std::string::npos &&
+             std::string(json).find("\"mapping_id\":\"window-1\"") !=
+                 std::string::npos;
+        libliui_desktop_string_free(json);
+    }
+    if (mode == "text" && state == LIBLIUI_DESKTOP_SESSION_READY) {
+        const libliui_result clipboard = libliui_desktop_session_text(
+            session, "你好", LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD);
+        const libliui_result default_text = libliui_desktop_session_text(
+            session, "你好", 0);
+        const libliui_result ascii = libliui_desktop_session_text(
+            session, "a", 0);
+        ok = ok && clipboard == LIBLIUI_RESULT_UNSUPPORTED &&
+             default_text == LIBLIUI_RESULT_UNSUPPORTED &&
+             ascii == LIBLIUI_RESULT_INVALID_STATE;
     }
     libliui_desktop_session_close(session);
     return ok ? 0 : 1;

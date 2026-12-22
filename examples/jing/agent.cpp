@@ -1737,7 +1737,7 @@ nlohmann::json build_tools_description() {
         "desktop_input",
         "Send desktop input via EIS. Requires input_ready. Types: key "
         "(name or keycode + phase), keycombo (e.g. ctrl+shift+a), text "
-        "(mode keyboard=ASCII or clipboard=UTF-8 via Klipper, overwrites "
+        "(mode keyboard=ASCII or text=UTF-8 via EIS text commit, no "
         "clipboard), pointer (x/y or relative + button/scroll), touch. "
         "Prefer high-level keycombo/text.",
         {{"type",
@@ -1761,8 +1761,9 @@ nlohmann::json build_tools_description() {
            {"description", "Text to insert."}}},
          {"mode",
           {{"type", "string"},
-           {"enum", nlohmann::json::array({"keyboard", "clipboard"})},
-           {"description", "keyboard=ASCII; clipboard=UTF-8."}}},
+           {"enum", nlohmann::json::array({"keyboard", "text"})},
+           {"description",
+            "keyboard=ASCII; text=UTF-8 via EIS text-capable device."}}},
          {"x",
           {{"type", "number"}, {"description", "Logical x."}}},
          {"y",

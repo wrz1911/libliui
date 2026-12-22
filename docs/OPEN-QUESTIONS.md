@@ -17,8 +17,9 @@
 - 托盘模式：`libliui_tray` 与景关闭到托盘已落地（B-488），首版用
   xdg-shell 最小化 + 激活恢复，不保证从任务栏彻底移除；若要彻底移除，
   需要后续评估窗口重建或合成器特定路径，见 [`TRAY.md`](TRAY.md)；
-- 桌面免干扰：已确定不采用 root/uinput（B-489）；window source 选择与
-  焦点/`mapping_id` 校验仍待实现；
+- 桌面免干扰：已确定不采用 root/uinput（B-489）；window source、
+  `source_type`/`mapping_id` 与 EIS ready 校验已落地（B-767）；portal
+  不暴露被选窗口 UUID，因此不做 KWin active-window 身份比对；
 - 公共 UI 交互 API：文本编辑状态与离屏视觉布局/光标/选区几何已分别由
   `ui::TextEdit` 与 `ui::TextLayout` 覆盖（见 B-419、B-460）；多条目文档
   流的缓存、滚动、pointer hit 和跨条目选择状态已由 `ui::DocumentFlow`

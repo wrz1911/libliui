@@ -63,6 +63,7 @@ enum class DesktopInputKind {
     scroll,
     scroll_stop,
     keycode,
+    text,
     touch,
 };
 
@@ -74,6 +75,17 @@ struct DesktopInputEvent {
     std::uint32_t code = 0;
     bool pressed = false;
     std::uint32_t touch_phase = 0;
+    std::string text;
+};
+
+struct DesktopStream {
+    std::uint32_t stream_index = 0;
+    std::uint32_t node_id = 0;
+    std::uint32_t source_type = 0;
+    bool has_source_type = false;
+    std::string mapping_id;
+    std::uint32_t logical_width = 0;
+    std::uint32_t logical_height = 0;
 };
 
 struct DesktopTouch {
@@ -102,7 +114,8 @@ struct libliui_desktop_session {
     std::string session_path;
     std::string active_request_path;
     bool session_closed = false;
-    std::vector<std::uint32_t> stream_nodes;
+    mutable std::mutex stream_mutex;
+    std::vector<DesktopStream> streams;
     std::mutex frame_mutex;
     std::condition_variable frame_cv;
     std::shared_ptr<const DesktopFrameData> latest_frame;
@@ -132,10 +145,14 @@ struct libliui_desktop_session {
     std::vector<ei_device *> pointer_absolute_devices;
     std::vector<ei_device *> button_devices;
     std::vector<ei_device *> keyboard_devices;
+    std::vector<ei_device *> text_devices;
     std::vector<ei_device *> scroll_devices;
     std::vector<ei_device *> touch_devices;
     std::unordered_map<std::uint32_t, DesktopTouch> touches;
     std::unordered_set<ei_device *> ready_devices;
+    std::mutex mapping_mutex;
+    std::unordered_set<std::string> ready_mappings;
+    std::atomic<bool> text_ready{false};
     std::unordered_map<ei_device *, std::uint32_t> emulating_sequence;
     std::string input_error;
 };
@@ -160,7 +177,7 @@ struct PortalResults {
     bool has_devices = false;
     std::size_t streams = 0;
     bool has_streams = false;
-    std::vector<std::uint32_t> stream_nodes;
+    std::vector<DesktopStream> stream_info;
 };
 
 struct RequestWait {
@@ -491,6 +508,74 @@ ProbeCache &probe_cache() {
     return cache;
 }
 
+int parse_stream_properties(sd_bus_message *message, DesktopStream &stream) {
+    int result = sd_bus_message_enter_container(message, 'a', "{sv}");
+    if (result < 0) {
+        return result;
+    }
+    for (;;) {
+        result = sd_bus_message_enter_container(message, 'e', "sv");
+        if (result < 0) {
+            return result;
+        }
+        if (result == 0) {
+            break;
+        }
+        const char *key = nullptr;
+        result = sd_bus_message_read(message, "s", &key);
+        if (result < 0) {
+            return result;
+        }
+        result = sd_bus_message_enter_container(message, 'v', nullptr);
+        if (result < 0) {
+            return result;
+        }
+        char type = 0;
+        const char *contents = nullptr;
+        result = sd_bus_message_peek_type(message, &type, &contents);
+        if (result < 0) {
+            return result;
+        }
+        if (key != nullptr && type == 'u' &&
+            std::string_view(key) == "source_type") {
+            std::uint32_t value = 0;
+            result = sd_bus_message_read_basic(message, 'u', &value);
+            if (result < 0) {
+                return result;
+            }
+            stream.source_type = value;
+            stream.has_source_type = true;
+        } else if (key != nullptr && type == 's' &&
+                   std::string_view(key) == "mapping_id") {
+            const char *value = nullptr;
+            result = sd_bus_message_read_basic(message, 's', &value);
+            if (result < 0) {
+                return result;
+            }
+            stream.mapping_id = value != nullptr ? value : "";
+        } else {
+            std::string signature;
+            signature.push_back(type);
+            if (contents != nullptr) {
+                signature += contents;
+            }
+            result = sd_bus_message_skip(message, signature.c_str());
+            if (result < 0) {
+                return result;
+            }
+        }
+        result = sd_bus_message_exit_container(message);
+        if (result < 0) {
+            return result;
+        }
+        result = sd_bus_message_exit_container(message);
+        if (result < 0) {
+            return result;
+        }
+    }
+    return sd_bus_message_exit_container(message);
+}
+
 int parse_results(sd_bus_message *message, PortalResults &results) {
     int result = sd_bus_message_enter_container(message, 'a', "{sv}");
     if (result < 0) {
@@ -544,7 +629,7 @@ int parse_results(sd_bus_message *message, PortalResults &results) {
                 return result;
             }
             std::size_t count = 0;
-            std::vector<std::uint32_t> stream_nodes;
+            std::vector<DesktopStream> stream_info;
             const bool want_streams =
                 key != nullptr && std::string_view(key) == "streams";
             while (sd_bus_message_at_end(message, 0) == 0) {
@@ -560,7 +645,11 @@ int parse_results(sd_bus_message *message, PortalResults &results) {
                     if (result < 0) {
                         return result;
                     }
-                    result = sd_bus_message_skip(message, "a{sv}");
+                    DesktopStream stream;
+                    stream.stream_index =
+                        static_cast<std::uint32_t>(stream_info.size());
+                    stream.node_id = node;
+                    result = parse_stream_properties(message, stream);
                     if (result < 0) {
                         return result;
                     }
@@ -568,7 +657,7 @@ int parse_results(sd_bus_message *message, PortalResults &results) {
                     if (result < 0) {
                         return result;
                     }
-                    stream_nodes.push_back(node);
+                    stream_info.push_back(std::move(stream));
                 } else {
                     result =
                         sd_bus_message_skip(message, contents);
@@ -585,7 +674,7 @@ int parse_results(sd_bus_message *message, PortalResults &results) {
             if (want_streams) {
                 results.streams = count;
                 results.has_streams = true;
-                results.stream_nodes = std::move(stream_nodes);
+                results.stream_info = std::move(stream_info);
             }
         } else {
             std::string signature;
@@ -1459,12 +1548,14 @@ void bind_eis_capabilities(libliui_desktop_session *session,
                 seat, EI_DEVICE_CAP_POINTER,
                 EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON,
                 EI_DEVICE_CAP_SCROLL, EI_DEVICE_CAP_KEYBOARD,
+                EI_DEVICE_CAP_TEXT,
                 EI_DEVICE_CAP_TOUCH, end);
         } else if (keyboard) {
             ei_seat_bind_capabilities(
                 seat, EI_DEVICE_CAP_POINTER,
                 EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON,
-                EI_DEVICE_CAP_SCROLL, EI_DEVICE_CAP_KEYBOARD, end);
+                EI_DEVICE_CAP_SCROLL, EI_DEVICE_CAP_KEYBOARD,
+                EI_DEVICE_CAP_TEXT, end);
         } else if (touch) {
             ei_seat_bind_capabilities(
                 seat, EI_DEVICE_CAP_POINTER,
@@ -1479,11 +1570,12 @@ void bind_eis_capabilities(libliui_desktop_session *session,
     } else if (keyboard) {
         if (touch) {
             ei_seat_bind_capabilities(
-                seat, EI_DEVICE_CAP_KEYBOARD, EI_DEVICE_CAP_TOUCH,
+                seat, EI_DEVICE_CAP_KEYBOARD, EI_DEVICE_CAP_TEXT,
+                EI_DEVICE_CAP_TOUCH,
                 end);
         } else {
             ei_seat_bind_capabilities(
-                seat, EI_DEVICE_CAP_KEYBOARD, end);
+                seat, EI_DEVICE_CAP_KEYBOARD, EI_DEVICE_CAP_TEXT, end);
         }
     } else if (touch) {
         ei_seat_bind_capabilities(seat, EI_DEVICE_CAP_TOUCH, end);
@@ -1507,6 +1599,7 @@ void remove_eis_device(libliui_desktop_session *session,
                        &session->pointer_absolute_devices,
                        &session->button_devices,
                        &session->keyboard_devices,
+                       &session->text_devices,
                        &session->scroll_devices,
                        &session->touch_devices}) {
         std::erase(*list, device);
@@ -1529,6 +1622,8 @@ void update_eis_ready_bits(libliui_desktop_session *session) {
     bool pointer = false;
     bool keyboard = false;
     bool touch = false;
+    bool text = false;
+    std::unordered_set<std::string> mappings;
     for (ei_device *device : session->ready_devices) {
         if (ei_device_has_capability(
                 device, EI_DEVICE_CAP_POINTER) ||
@@ -1542,6 +1637,20 @@ void update_eis_ready_bits(libliui_desktop_session *session) {
         if (ei_device_has_capability(device, EI_DEVICE_CAP_TOUCH)) {
             touch = true;
         }
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_TEXT)) {
+            text = true;
+        }
+        for (std::size_t region_index = 0;; ++region_index) {
+            ei_region *region =
+                ei_device_get_region(device, region_index);
+            if (region == nullptr) {
+                break;
+            }
+            const char *mapping = ei_region_get_mapping_id(region);
+            if (mapping != nullptr && mapping[0] != '\0') {
+                mappings.insert(mapping);
+            }
+        }
     }
     if (pointer) {
         bits |= LIBLIUI_DESKTOP_INPUT_POINTER;
@@ -1553,6 +1662,11 @@ void update_eis_ready_bits(libliui_desktop_session *session) {
         bits |= LIBLIUI_DESKTOP_INPUT_TOUCH;
     }
     session->input_ready_bits.store(bits);
+    session->text_ready.store(text);
+    {
+        std::lock_guard lock(session->mapping_mutex);
+        session->ready_mappings = std::move(mappings);
+    }
 }
 
 void eis_handle_event(libliui_desktop_session *session,
@@ -1582,6 +1696,9 @@ void eis_handle_event(libliui_desktop_session *session,
         }
         if (ei_device_has_capability(device, EI_DEVICE_CAP_KEYBOARD)) {
             session->keyboard_devices.push_back(device);
+        }
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_TEXT)) {
+            session->text_devices.push_back(device);
         }
         if (ei_device_has_capability(device, EI_DEVICE_CAP_SCROLL)) {
             session->scroll_devices.push_back(device);
@@ -1693,6 +1810,13 @@ void eis_process_queue(libliui_desktop_session *session) {
             if (device != nullptr) {
                 ei_device_keyboard_key(
                     device, event.code, event.pressed);
+            }
+            break;
+        case DesktopInputKind::text:
+            device = first_ready_device(session, session->text_devices);
+            if (device != nullptr && !event.text.empty()) {
+                ei_device_text_utf8_with_length(
+                    device, event.text.data(), event.text.size());
             }
             break;
         case DesktopInputKind::touch:
@@ -1833,6 +1957,7 @@ void stop_eis_input(libliui_desktop_session *session) {
     session->pointer_absolute_devices.clear();
     session->button_devices.clear();
     session->keyboard_devices.clear();
+    session->text_devices.clear();
     session->scroll_devices.clear();
     session->touch_devices.clear();
     for (auto &entry : session->touches) {
@@ -1840,6 +1965,11 @@ void stop_eis_input(libliui_desktop_session *session) {
     }
     session->touches.clear();
     session->ready_devices.clear();
+    session->text_ready.store(false);
+    {
+        std::lock_guard lock(session->mapping_mutex);
+        session->ready_mappings.clear();
+    }
     session->emulating_sequence.clear();
     {
         std::lock_guard lock(session->eis_mutex);
@@ -1966,6 +2096,35 @@ void worker_main(libliui_desktop_session *session) {
         if (result != InvokeResult::ok) {
             goto cleanup;
         }
+        if (want_capture && results.has_streams &&
+            results.streams == 0) {
+            set_error(session, "portal 未返回任何捕获 stream");
+            result = InvokeResult::error;
+            goto cleanup;
+        }
+        const std::uint32_t requested_sources =
+            session->source_types == 0
+                ? LIBLIUI_DESKTOP_SOURCE_MONITOR
+                : session->source_types;
+        for (const DesktopStream &stream : results.stream_info) {
+            bool matches = true;
+            if (stream.has_source_type) {
+                matches = (stream.source_type & requested_sources) != 0;
+            } else if ((requested_sources &
+                        ~LIBLIUI_DESKTOP_SOURCE_MONITOR) != 0) {
+                matches = false;
+            }
+            if (!matches) {
+                set_error(session,
+                          "portal 返回的 stream source_type 与请求不一致");
+                result = InvokeResult::error;
+                goto cleanup;
+            }
+        }
+        {
+            std::lock_guard lock(session->stream_mutex);
+            session->streams = results.stream_info;
+        }
         std::uint32_t granted = 0;
         if (want_capture && results.has_streams && results.streams > 0) {
             granted |= LIBLIUI_DESKTOP_CAPTURE;
@@ -1992,9 +2151,9 @@ void worker_main(libliui_desktop_session *session) {
         publish_state(session, LIBLIUI_DESKTOP_SESSION_READY, granted);
         if ((granted & LIBLIUI_DESKTOP_CAPTURE) != 0 &&
             results.has_streams &&
-            !results.stream_nodes.empty()) {
+            !results.stream_info.empty()) {
             std::string capture_error;
-            if (!start_capture(session, results.stream_nodes.front(),
+            if (!start_capture(session, results.stream_info.front().node_id,
                                capture_error)) {
                 std::lock_guard lock(session->capture_mutex);
                 session->capture_error = capture_error;
@@ -2206,6 +2365,61 @@ libliui_desktop_session_error(const libliui_desktop_session *session,
     std::memcpy(buffer, session->error.data(), size);
     buffer[size] = '\0';
     return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_desktop_session_streams_json(const libliui_desktop_session *session,
+                                     char **out_json) {
+    if (session == nullptr || out_json == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_json = nullptr;
+    try {
+        std::vector<DesktopStream> streams;
+        {
+            std::lock_guard lock(session->stream_mutex);
+            streams = session->streams;
+        }
+        Json report;
+        report["schema"] = 1;
+        report["streams"] = Json::array();
+        for (const DesktopStream &stream : streams) {
+            const char *source_name = "unknown";
+            switch (stream.source_type) {
+                case LIBLIUI_DESKTOP_SOURCE_MONITOR:
+                    source_name = "monitor";
+                    break;
+                case LIBLIUI_DESKTOP_SOURCE_WINDOW:
+                    source_name = "window";
+                    break;
+                case LIBLIUI_DESKTOP_SOURCE_VIRTUAL:
+                    source_name = "virtual";
+                    break;
+                default:
+                    break;
+            }
+            report["streams"].push_back(
+                {{"stream_index", stream.stream_index},
+                 {"node_id", stream.node_id},
+                 {"source_type", stream.source_type},
+                 {"source_type_name", source_name},
+                 {"has_source_type", stream.has_source_type},
+                 {"mapping_id", stream.mapping_id}});
+        }
+        const std::string json = report.dump();
+        char *buffer = static_cast<char *>(std::malloc(json.size() + 1));
+        if (buffer == nullptr) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        std::memcpy(buffer, json.data(), json.size());
+        buffer[json.size()] = '\0';
+        *out_json = buffer;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
 }
 
 extern "C" libliui_result
@@ -3028,24 +3242,6 @@ bool ascii_key(char character, std::uint32_t &code, bool &shift) {
     }
 }
 
-bool klipper_set_clipboard(std::string_view text) {
-    sd_bus *bus = nullptr;
-    if (sd_bus_open_user(&bus) < 0 || bus == nullptr) {
-        return false;
-    }
-    (void)sd_bus_set_method_call_timeout(bus, 3'000'000);
-    sd_bus_error error = SD_BUS_ERROR_NULL;
-    sd_bus_message *reply = nullptr;
-    const std::string value(text);
-    const int result = sd_bus_call_method(
-        bus, "org.kde.klipper", "/klipper", "org.kde.klipper.klipper",
-        "setClipboardContents", &error, &reply, "s", value.c_str());
-    sd_bus_message_unref(reply);
-    sd_bus_error_free(&error);
-    sd_bus_flush_close_unref(bus);
-    return result >= 0;
-}
-
 std::string window_list_script(std::string_view service_name,
                                std::string_view object_path,
                                std::string_view plugin_name) {
@@ -3449,6 +3645,53 @@ libliui_result enqueue_input(libliui_desktop_session *session,
     if (!session->eis_active.load()) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
+    std::uint32_t required_bit = 0;
+    switch (event.kind) {
+        case DesktopInputKind::pointer_absolute:
+        case DesktopInputKind::pointer_relative:
+        case DesktopInputKind::button:
+        case DesktopInputKind::scroll:
+        case DesktopInputKind::scroll_stop:
+            required_bit = LIBLIUI_DESKTOP_INPUT_POINTER;
+            break;
+        case DesktopInputKind::keycode:
+            required_bit = LIBLIUI_DESKTOP_INPUT_KEYBOARD;
+            break;
+        case DesktopInputKind::text:
+            if (!session->text_ready.load()) {
+                return LIBLIUI_RESULT_UNSUPPORTED;
+            }
+            break;
+        case DesktopInputKind::touch:
+            required_bit = LIBLIUI_DESKTOP_INPUT_TOUCH;
+            break;
+    }
+    if (required_bit != 0 &&
+        (session->input_ready_bits.load() & required_bit) == 0) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    std::string target_mapping;
+    {
+        std::lock_guard lock(session->stream_mutex);
+        if (event.kind == DesktopInputKind::pointer_absolute &&
+            !session->streams.empty()) {
+            if (event.stream_index >= session->streams.size()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            target_mapping =
+                session->streams[event.stream_index].mapping_id;
+        } else if (session->streams.size() == 1 &&
+                   session->streams[0].source_type ==
+                       LIBLIUI_DESKTOP_SOURCE_WINDOW) {
+            target_mapping = session->streams[0].mapping_id;
+        }
+    }
+    if (!target_mapping.empty()) {
+        std::lock_guard lock(session->mapping_mutex);
+        if (!session->ready_mappings.contains(target_mapping)) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+    }
     std::lock_guard lock(session->eis_mutex);
     session->input_queue.push_back(event);
     return LIBLIUI_RESULT_OK;
@@ -3728,37 +3971,44 @@ libliui_desktop_session_text(libliui_desktop_session *session,
     if (session == nullptr || utf8 == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    bool ascii = true;
+    for (const unsigned char *cursor =
+             reinterpret_cast<const unsigned char *>(utf8);
+         *cursor != 0; ++cursor) {
+        if (*cursor >= 0x80u) {
+            ascii = false;
+            break;
+        }
+    }
     if (mode == 0) {
-        mode = LIBLIUI_DESKTOP_TEXT_MODE_KEYBOARD;
+        mode = ascii ? LIBLIUI_DESKTOP_TEXT_MODE_KEYBOARD
+                     : LIBLIUI_DESKTOP_TEXT_MODE_TEXT;
     }
     if (mode != LIBLIUI_DESKTOP_TEXT_MODE_KEYBOARD &&
-        mode != LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD) {
+        mode != LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD &&
+        mode != LIBLIUI_DESKTOP_TEXT_MODE_TEXT) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     if (utf8[0] == '\0') {
         return LIBLIUI_RESULT_OK;
     }
+    if (mode == LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD) {
+        // Clipboard text injection overwrote the user's clipboard. Keep the
+        // enum value for ABI/source compatibility but fail closed.
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (mode == LIBLIUI_DESKTOP_TEXT_MODE_TEXT) {
+        if (!session->text_ready.load()) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        DesktopInputEvent event;
+        event.kind = DesktopInputKind::text;
+        event.text = utf8;
+        return enqueue_input(session, std::move(event));
+    }
     if ((session->input_ready_bits.load() &
          LIBLIUI_DESKTOP_INPUT_KEYBOARD) == 0) {
         return LIBLIUI_RESULT_INVALID_STATE;
-    }
-    if (mode == LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD) {
-        if (!klipper_set_clipboard(utf8)) {
-            return LIBLIUI_RESULT_UNSUPPORTED;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(30));
-        libliui_result result = libliui_desktop_session_keycode(
-            session, KEY_LEFTCTRL, 1);
-        if (result != LIBLIUI_RESULT_OK) {
-            return result;
-        }
-        result = libliui_desktop_session_keycode(session, KEY_V, 1);
-        if (result == LIBLIUI_RESULT_OK) {
-            result = libliui_desktop_session_keycode(session, KEY_V, 0);
-        }
-        (void)libliui_desktop_session_keycode(
-            session, KEY_LEFTCTRL, 0);
-        return result;
     }
     std::vector<std::pair<std::uint32_t, bool>> actions;
     for (const unsigned char *cursor =

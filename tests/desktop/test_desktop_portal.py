@@ -32,7 +32,8 @@ def main() -> int:
         print("usage: test_desktop_portal.py <test-binary> <mode>", file=sys.stderr)
         return 2
     test_binary, mode = sys.argv[1], sys.argv[2]
-    if mode not in ("success", "cancel", "partial", "closed", "fd"):
+    if mode not in ("success", "cancel", "partial", "closed", "fd",
+                    "window", "window_bad", "text"):
         print(f"unknown mode: {mode}", file=sys.stderr)
         return 2
 
@@ -149,9 +150,25 @@ def main() -> int:
                 emit_response(request_path, 1, {})
                 return
             devices = 1 if mode == "partial" else 3
+            stream_properties = {}
+            if mode == "window":
+                stream_properties = {
+                    "source_type": GLib.Variant("u", 2),
+                    "mapping_id": GLib.Variant("s", "window-1"),
+                }
+            elif mode == "window_bad":
+                stream_properties = {
+                    "source_type": GLib.Variant("u", 1),
+                }
+            elif mode == "text":
+                stream_properties = {
+                    "source_type": GLib.Variant("u", 1),
+                    "mapping_id": GLib.Variant("s", "monitor-1"),
+                }
             results = {
                 "devices": GLib.Variant("u", devices),
-                "streams": GLib.Variant("a(ua{sv})", [(1, {})]),
+                "streams": GLib.Variant("a(ua{sv})",
+                                        [(1, stream_properties)]),
             }
             emit_response(request_path, 0, results)
             if mode == "closed":

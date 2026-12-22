@@ -16,7 +16,8 @@
 > 持久化完成（B-761）；IMP-18 自由文本询问完成（B-762）；IMP-15 的 RPC
 > 远端 unixd shell（默认主机 shell/fs）核对与测试完成（B-763）；Canvas
 > D 组 P1（IMP-20..25）完成（B-764，提交 `6c8d4d2`）；IMP-26 Material
-> v0 盘点与公开示例/边界验收完成（B-765）；IMP-12 的 P1 扩展仍待做。
+> v0 盘点与公开示例/边界验收完成（B-765）；IMP-27/28 桌面 window source/
+> mapping 校验与 EIS text 输入完成（B-767）；IMP-12 的 P1 扩展仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -410,18 +411,34 @@
 
 ## E. P1 — 桌面控制
 
-- [ ] **IMP-27（P1）window source 选择 + 焦点/`mapping_id` 校验**
+- [x] **IMP-27（P1）window source 选择 + 焦点/`mapping_id` 校验**
   - 现状：当前默认请求 monitor；window source 选择、焦点校验、`mapping_id`
     关联仍待实现（`DESKTOP.md#L105-L115`、`OPEN-QUESTIONS.md#L13-L21`）。
   - 验收：`source_types` 选定 window 后可捕获该窗口；输入前确认目标窗口/
     stream 映射仍在前台，否则返回错误不静默改用其他目标；文档与测试
     （真实 KWin 或虚拟会话）。
+  - 已完成（B-767）：解析 portal stream 的 `source_type`/`mapping_id`；
+    请求 window 时拒绝 monitor stream；新增
+    `libliui_desktop_session_streams_json` 只读查询；`mapping_id` 与 EIS
+    绝对设备 region 绑定，输入前检查 EIS ready/mapping 仍存在，缺失则返回
+    `INVALID_STATE`，不静默改用其它 stream/设备。测试覆盖 window 成功、
+    source_type 不匹配失败和 streams JSON。portal 不暴露被选窗口的 UUID，
+    因此不额外声称 KWin active-window 身份校验，只校验 source_type、
+    mapping/EIS 映射。
 
-- [ ] **IMP-28（P1）文本注入走 IME/输入协议，避免剪贴板覆盖**
+- [x] **IMP-28（P1）文本注入走 IME/输入协议，避免剪贴板覆盖**
   - 现状：`input.desktop` 的文本通过 Klipper 剪贴板粘贴，不是 IME
     composition，会覆盖用户剪贴板（`DESKTOP.md#L294`）。
   - 验收：为桌面文本输入定义不破坏用户剪贴板的路径（IME commit 或等价
     机制），或明确限制并警告；测试剪贴板不被改写；更新 DESKTOP/AGENT 文档。
+  - 已完成（B-767，选择 EIS text 等价路径）：`LIBLIUI_DESKTOP_TEXT_MODE_TEXT`
+    通过 EIS text-capable 设备发送 UTF-8 文本事件（等价文本 commit，非完整
+    IME composition）；`CLIPBOARD` 旧值保留 ABI 兼容但固定返回
+    `UNSUPPORTED` 并删除 Klipper 调用；`mode=0` 对 ASCII 用 keyboard、非
+    ASCII 用 text，不支持 text 时返回 `UNSUPPORTED`，不回退剪贴板。Agent
+    `input.desktop` schema 改为 `keyboard`/`text`，提示同步；测试验证
+    clipboard 模式被拒绝且不触发剪贴板路径。真实 KWin 是否暴露 EIS text
+    设备取决于后端，文档不宣称完整 IME 组合状态。
 
 - [ ] **IMP-29（P2）DMA-BUF 捕获/传输**
   - 现状：代码显式返回未实现（`../src/desktop/desktop.cpp#L469`），文档

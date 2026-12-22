@@ -1010,6 +1010,13 @@
   `material-filter`/`material-paint`/`material-create`：filter draw GPU
   ~3.19ms、Paint ~4.41ms；64/128 Material 每帧 churn 可运行，129/200/255/256
   失败于 256 slot/延迟释放边界。C4/缓存只在真实需求与数据出现时重开。
+- 桌面 IMP-27/28（B-767，2026-12-22）：portal stream 解析
+  `source_type`/`mapping_id`，window source 拒绝 monitor stream；新增
+  `libliui_desktop_session_streams_json`；EIS region mapping + ready 作为
+  输入前校验，缺失返回 `INVALID_STATE`。文本改走 EIS text 事件，旧
+  `CLIPBOARD` 枚举保留但返回 `UNSUPPORTED`，不再调用 Klipper；Agent schema
+  改为 keyboard/text。构建要求 libei>=1.6；portal 不暴露被选窗口 UUID，
+  因此不做 KWin active-window 身份比对。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的
@@ -1258,9 +1265,9 @@
   KWin 可用时工作；点击内容用 `client_geometry`，scale 用
   `active_output.device_pixel_ratio`；不引入 `ext-foreign-toplevel-list`
   依赖。
-- 高层输入（B-513）：键名映射、`session_key`、`session_keycombo`、`session_text`；
-  ASCII 用 US 布局 + 自动 Shift；非 ASCII 走 Klipper 剪贴板 + Ctrl+V，
-  是 KDE 特有 Unicode 插入，不是 IME composition，且覆盖剪贴板；
+- 高层输入（B-513，B-767 更新）：键名映射、`session_key`、`session_keycombo`、
+  `session_text`；ASCII 用 US 布局 + 自动 Shift；非 ASCII 已改为 EIS
+  text-capable 设备发送 UTF-8（等价文本 commit），Klipper 剪贴板模式禁用；
   `input.desktop` 支持 `key`/`keycombo`/`text`，原 keycode 兼容。
 - 内部 Agent 桌面工具（B-514）：`desktop_windows`/`desktop_activate_window`/
   `desktop_observe`/`desktop_input` 四个工具与 App 回调；`desktop_observe`

@@ -2212,8 +2212,9 @@ std::string build_system_prompt(const std::string &environment) {
         "key、keycombo、text 或 pointer/touch 事件。调用前先确认 "
         "capture_ready/input_ready；点击窗口内容用 client_geometry 加逻辑坐标，"
         "物理帧换算用 device_pixel_ratio；文本优先 keycombo/text，中文 "
-        "text 用 clipboard 模式（会覆盖用户剪贴板），真正的 IME 组合状态仍"
-        "由目标应用控制。desktop_observe 的 frame_changed=false 表示与上次"
+        "text 用 text 模式（EIS text commit，不碰剪贴板；后端不支持则"
+        "返回 UNSUPPORTED），真正的 IME 组合状态仍由目标应用控制。"
+        "desktop_observe 的 frame_changed=false 表示与上次"
         "观察的画面内容相同，ocr_cache_hit=true 表示 OCR 文本来自缓存；"
         "这两种情况优先复用已有结果，不要为了确认而重复观察。\n\n"
         "工具清单按授权状态裁剪：桌面窗口/观察/输入工具只在"
@@ -18062,6 +18063,8 @@ private:
                     event["mode"].get<std::string>();
                 if (name == "keyboard") {
                     mode = LIBLIUI_DESKTOP_TEXT_MODE_KEYBOARD;
+                } else if (name == "text") {
+                    mode = LIBLIUI_DESKTOP_TEXT_MODE_TEXT;
                 } else if (name == "clipboard") {
                     mode = LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD;
                 } else {

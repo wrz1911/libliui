@@ -2748,11 +2748,13 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 
 - `libliui_desktop_keycode_from_name`/`session_key`/`session_keycombo`/
   `session_text` 已加入；`desktop.keys` 验证键名/别名/null 输入；
-- ASCII 文本走 US 布局与自动 Shift；clipboard 模式经 Klipper D-Bus
-  `setClipboardContents` + Ctrl+V 插入任意 UTF-8；
+- ASCII 文本走 US 布局与自动 Shift；该旧记录中的 clipboard 模式经
+  Klipper D-Bus `setClipboardContents` + Ctrl+V 插入任意 UTF-8（B-767
+  已禁用该路径并改为 EIS text，见 §346）；
 - `input.desktop` 支持 `key`/`keycombo`/`text` 高层事件，保留原 keycode；
-- 2026-12-19 实测 Klipper 可用、真实剪贴板读写验证；真实 KWrite 中文
-  插入与 `keycombo` 端到端仍需人工验收，不加入 CI。
+- 2026-12-19 实测过 Klipper 可用、真实剪贴板读写；B-767 后该路径不再
+  作为文本输入入口。真实 KWrite 中文插入与 `keycombo` 端到端仍需人工
+  验收，不加入 CI。
 
 ## 103. 内部 Agent 桌面工具循环（B-514，2026-12-19）
 
@@ -6815,3 +6817,24 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
 - D0 内部基准补齐 filter/Paint/每帧 Material churn 数据；64/128 churn 可
   运行，129/200/255/256 失败于容量/延迟释放边界。数据写入
   [`PERFORMANCE.md`](PERFORMANCE.md) 和 [`MATERIAL.md`](MATERIAL.md)。
+
+## 346. 桌面 window source/mapping 与 EIS text（B-767，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target \
+  libliui_desktop libliui_desktop_test libliui_jing
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build-jing-release \
+  -R '^desktop\.portal_(window|window_bad|text)$' --output-on-failure
+```
+
+- `desktop.portal_window`：fake portal 返回 `source_type=window` +
+  `mapping_id=window-1`；断言 READY、`streams_json` 暴露 source_type 与
+  mapping_id。
+- `desktop.portal_window_bad`：请求 window 但 portal 返回 monitor
+  source_type，会话进入 ERROR，不接受错误来源。
+- `desktop.portal_text`：无 EIS text 设备时，旧 `CLIPBOARD` 与默认非 ASCII
+  text 都返回 `UNSUPPORTED`，ASCII 默认仍需要 keyboard 数据面；不调用
+  Klipper，也不回退剪贴板。
+- 新增公开 API `libliui_desktop_session_streams_json`；桌面 ABI 符号/头文件
+  快照同步。

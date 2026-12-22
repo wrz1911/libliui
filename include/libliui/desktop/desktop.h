@@ -139,6 +139,18 @@ libliui_desktop_session_error(const libliui_desktop_session *session,
                               char *buffer, uint32_t buffer_size);
 
 /*
+ * JSON description of the portal streams selected for this session. Contains
+ * stream_index, node_id, source_type/source_type_name, optional mapping_id,
+ * and has_source_type. mapping_id pairs the stream with an EIS absolute-device
+ * region when the portal exposes it; the JSON is only a read-only copy and
+ * does not change capture or input selection. Release with
+ * libliui_desktop_string_free.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_streams_json(const libliui_desktop_session *session,
+                                     char **out_json);
+
+/*
  * Latest-frame observation. observe returns the newest available frame;
  * wait_frame waits until a frame with seq > after_seq arrives. Frames are
  * immutable snapshots owned by the caller until frame_release. Pixel data
@@ -274,7 +286,8 @@ libliui_desktop_session_keycode(libliui_desktop_session *session,
 
 typedef enum libliui_desktop_text_mode {
     LIBLIUI_DESKTOP_TEXT_MODE_KEYBOARD = 1u,
-    LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD = 2u
+    LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD = 2u,
+    LIBLIUI_DESKTOP_TEXT_MODE_TEXT = 3u
 } libliui_desktop_text_mode;
 
 /*
@@ -299,10 +312,13 @@ libliui_desktop_session_keycombo(libliui_desktop_session *session,
                                  const char *combo);
 
 /*
- * Insert text. KEYBOARD mode types ASCII using a US layout; non-ASCII
- * returns UNSUPPORTED. CLIPBOARD mode sets the KDE Klipper clipboard and
- * sends Ctrl+V, so it accepts UTF-8 (including Chinese) but overwrites the
- * user clipboard and is Klipper-specific. mode 0 means KEYBOARD.
+ * Insert text without touching the clipboard. KEYBOARD types ASCII using a US
+ * layout and returns UNSUPPORTED for non-ASCII; TEXT sends a UTF-8 text event
+ * through an EIS text-capable device (an equivalent text commit, not full IME
+ * composition) and returns UNSUPPORTED when the compositor exposes no such
+ * device. mode 0 chooses KEYBOARD for ASCII and TEXT for non-ASCII. The old
+ * CLIPBOARD enum value is retained for source/ABI compatibility but now
+ * returns UNSUPPORTED and never writes the user's clipboard.
  */
 LIBLIUI_DESKTOP_API libliui_result
 libliui_desktop_session_text(libliui_desktop_session *session,

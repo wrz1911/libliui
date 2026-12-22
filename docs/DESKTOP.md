@@ -103,11 +103,13 @@ Agent 协议。`observe`/`input` 的桌面来源与现有应用 World 来源在�
 1. Agent 通过 `desktop_hide_window` 把自己的景窗口缩进托盘（见
    [`TRAY.md`](TRAY.md)），避免自己成为遮挡源；
 2. ScreenCast 选择 **window source**，而不是整个 monitor，让捕获流只包含
-   目标窗口；模块已接受 `source_types` 参数，当前景默认请求 monitor，
-   后续可由 Agent 选择 window；
-3. 绝对坐标通过 stream 的 `logical_size`/`mapping_id` 关联，输入前确认
-   目标窗口仍在前台；合成器拒绝、锁屏或焦点变化时返回错误，不偷偷改用
-   root 注入；
+   目标窗口；模块接受 `source_types` 并校验 portal 返回的 stream
+   `source_type`（窗口请求不会接受 monitor stream），
+   `libliui_desktop_session_streams_json` 暴露选中的 stream/source_type/
+   `mapping_id`；景默认仍请求 monitor，可由宿主选择 window；
+3. 绝对坐标通过 stream 的 `mapping_id` 关联 EIS 绝对设备 region；输入前
+   检查对应 region 仍 ready，窗口 source 的映射失效或 EIS 暂停时返回错误，
+   不偷偷改用其它 stream 或 root 注入；
 4. 如果确实需要“没有任何其他窗口”的环境，使用独立的专用桌面/独立
    compositor/VM，并由用户明确启动；这是产品隔离模式，不是 root 模式。
 
@@ -289,13 +291,17 @@ implemented=true`。
 - `libliui_desktop_session_text`：
   - `KEYBOARD` 模式按 US 布局输入 ASCII（大小写和常见符号自动处理
     Shift），非 ASCII 返回 `UNSUPPORTED`；
-  - `CLIPBOARD` 模式通过 KDE Klipper D-Bus 设置剪贴板并发送 `Ctrl+V`，
-    可插入任意 UTF-8（含中文）；这是 KDE 特有的 Unicode 文本插入路径，
-    不是输入法组合（IME composition），并且会覆盖用户剪贴板。
+  - `TEXT` 模式通过 EIS text-capable 设备发送 UTF-8 文本事件（等价于
+    文本 commit，不是完整 IME composition）；不读写用户剪贴板，后端没有
+    text 能力时返回 `UNSUPPORTED`；
+  - `CLIPBOARD` 模式是旧 ABI 值，现固定返回 `UNSUPPORTED`，不再写
+    Klipper/用户剪贴板；`mode=0` 对 ASCII 选 `KEYBOARD`，对非 ASCII 选
+    `TEXT`（无 text 能力则 `UNSUPPORTED`，不回退剪贴板）。
 
-文本输入要求 EIS 键盘设备已 ready；`input.desktop` 也接受
-`key`、`keycombo`、`text` 三种高层事件。真正的输入法候选/组合状态仍
-由目标应用与输入法控制，不在本模块内伪造。
+文本输入要求 EIS 键盘/text 设备已 ready；`input.desktop` 也接受
+`key`、`keycombo`、`text` 三种高层事件，`text` 的 `mode` 取
+`keyboard`/`text`。真正的输入法候选/组合状态仍由目标应用与输入法控制，
+不在本模块内伪造。
 
 ### 3.11 内部 Agent 桌面工具
 
@@ -487,9 +493,9 @@ RemoteDesktop.CreateSession
   不需要自己算 HiDPI 缩放；
 - 键盘：以 evdev keycode + press/release 为稳定低层接口；不修改用户
   键盘布局，不偷偷合成 modifier 序列；
-- 若 EIS 设备声明 text/keysym 能力，P2 可以追加 `text`/`keysym` 入口；
-  不支持时返回 `UNSUPPORTED`，不以 D-Bus `NotifyKeyboardKeysym` 作为
-  隐藏回退；不把“输入文本”伪装成跨布局的通用能力；
+- 若 EIS 设备声明 text 能力，`text` 通过该设备发送 UTF-8 文本事件；
+  不支持时返回 `UNSUPPORTED`，不以 D-Bus `NotifyKeyboardKeysym` 或
+  Klipper 剪贴板作为隐藏回退；不把“输入文本”伪装成跨布局的通用能力；
 - 触摸：stream + slot + x/y 的 down/motion/up；
 - 输入调用只负责把事件排入 EIS/worker，不返回远程确认；Agent 通过下一次
   `observe`/`wait_frame` 验证效果。
@@ -498,7 +504,8 @@ RemoteDesktop.CreateSession
 
 - `ConnectToEIS` 后只走 EIS/libei；不再调用 D-Bus `Notify*`；
 - 绝对设备与 stream 通过 `mapping_id` 关联；多 stream 时必须指定
-  stream，模块不猜测屏幕；
+  stream，模块不猜测屏幕；窗口 source 要求 portal stream 的
+  `source_type == window`，并在输入前检查映射仍 ready；
 - EIS 服务端可能暂停、过滤或丢弃输入，或在锁屏时关闭会话；模块只返回
   状态/错误，不尝试绕过；
 - 授权、`Start` 和 `ConnectToEIS` 本身仍需要 portal D-Bus；输入事件
@@ -521,7 +528,8 @@ RemoteDesktop.CreateSession
 `libliui_desktop_session_close`、
 `libliui_desktop_session_get_state`、
 `libliui_desktop_session_granted_capabilities` 和
-`libliui_desktop_session_error`；能力探测为
+`libliui_desktop_session_error`；选中 stream 的只读描述为
+`libliui_desktop_session_streams_json`（source_type/mapping_id）；能力探测为
 `libliui_desktop_probe_capabilities_json` / `libliui_desktop_string_free`；
 捕获帧为 `libliui_desktop_session_observe` / `wait_frame` /
 `frame_release` / `frame_get_info` / `frame_pixels`；P2 模块层输入为

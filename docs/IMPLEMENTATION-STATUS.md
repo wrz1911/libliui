@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、748 个 C 符号、238 个头文件），
+  文件自动生成（32 个共享库、749 个 C 符号、238 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
@@ -780,8 +780,9 @@
 - KWin 窗口管理（B-512）：`windows_json`/`activate_window_json` 与景
   `desktop.windows`/`desktop.activate_window` 命令已加入；真实 KWin
   探针验证窗口列表、逻辑几何、DPR 和激活事务；
-- 高层键盘/文本（B-513）：键名映射、组合键、ASCII 文本和 Klipper
-  剪贴板 UTF-8 插入已加入；真实 IME 组合状态仍未接管；
+- 高层键盘/文本（B-513，B-767 更新）：键名映射、组合键和 ASCII 文本已
+  加入；非 ASCII 改为 EIS text-capable 设备发送 UTF-8（等价文本 commit，
+  非完整 IME）；旧 Klipper 剪贴板模式已禁用；
 - 内部 Agent 桌面工具（B-514）：窗口/激活/观察/输入工具已接入 Agent
   工具循环；观察默认 OCR + JPEG artifact，不把图像字节放进文本上下文；
 - UTF-8 容错（B-515）：工具/shell 输出和 Agent 历史在边界处清洗非法
@@ -992,6 +993,12 @@
 - ask_user_question 自由文本（B-762）：schema/用户问题回调增加 `allow_free_text`，答案增加可选 `text`；GUI 模态、Agency 节点、RPC/远程请求字段同步；旧 `selected`/`skipped` 形状保持兼容。
 - 定时器持久化（B-761）：Agent 定时器按会话写入 SessionStore `session_timers:<session>`；GUI/RPC 启动与切换恢复、调度/取消/取走写回、过期项立即触发；RPC 主机循环支持定时等待与 `timer_fired`；`jing.agent`/`jing.timer_persist` 覆盖。
 - 手动压缩入口（B-760）：`Agent::compact_now()` 与 GUI `/compact`、RPC `compact`、远端异步请求；自动开关关闭时也可手动压缩；回合中拒绝，本地专属 worker 与可见事件，历史持久化；
+- 桌面 window/mapping 与 text 输入（B-767，IMP-27/28）：
+  `source_types` 请求 window 时校验 stream `source_type`；解析并校验
+  `mapping_id` 与 EIS region，新增
+  `libliui_desktop_session_streams_json`；输入前检查 EIS ready/映射存活。
+  非 ASCII 文本走 EIS text 事件（`TEXT`），`CLIPBOARD` 兼容值返回
+  `UNSUPPORTED` 且不再调用 Klipper；Agent schema/提示同步。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、

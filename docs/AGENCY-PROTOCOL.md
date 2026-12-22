@@ -618,14 +618,16 @@ down/move/up/cancel（id + x/y）。另外支持高层键盘动作：
 {"type":"key","key":"enter","phase":"press"}
 {"type":"keycombo","combo":"ctrl+s"}
 {"type":"text","text":"hello","mode":"keyboard"}
-{"type":"text","text":"你好","mode":"clipboard"}
+{"type":"text","text":"你好","mode":"text"}
 ```
 
 `key` 名字支持 Linux 键名/别名和单字符；`keycombo` 按 `+` 分隔并逆序
-释放；`text` 的 `keyboard` 模式仅支持 ASCII（US 布局），`clipboard`
-模式通过 Klipper 设置剪贴板并 Ctrl+V 插入任意 UTF-8，不是输入法组合
-状态，且会覆盖用户剪贴板。原始 `keycode` 事件保持兼容。它同样需要
-`input` grant 和 portal 授权，不另设 desktop capability。
+释放；`text` 的 `keyboard` 模式仅支持 ASCII（US 布局），`text` 模式
+通过 EIS text-capable 设备发送 UTF-8 文本事件（等价文本 commit，不是完整
+IME 组合状态），不读写用户剪贴板；后端不支持时返回 `UNSUPPORTED`。旧
+`clipboard` 值保留 ABI 兼容但固定返回 `UNSUPPORTED`，不再写 Klipper。
+原始 `keycode` 事件保持兼容。它同样需要 `input` grant 和 portal 授权，
+不另设 desktop capability。
 
 ### 多 handler 路由
 
