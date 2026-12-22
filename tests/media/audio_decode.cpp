@@ -80,6 +80,73 @@ int main() {
                .has_value(),
           "missing file rejected");
 
+    {
+        auto stream = libliui::media::AudioStream::open(path);
+        check(stream.has_value(), "streaming decode opens");
+        if (stream) {
+            check(stream->info().channels == 1 &&
+                      stream->info().sample_rate == 8000 &&
+                      stream->info().frames == 4,
+                  "streaming dimensions");
+            std::vector<float> chunk(2, 0.0f);
+            auto first = stream->read(chunk);
+            check(first.has_value() && *first == 2 &&
+                      std::fabs(chunk[0]) < 0.001f &&
+                      std::fabs(chunk[1] - 0.5f) < 0.001f,
+                  "streaming first chunk");
+            auto second = stream->read(chunk);
+            check(second.has_value() && *second == 2 &&
+                      std::fabs(chunk[0] + 0.5f) < 0.001f &&
+                      std::fabs(chunk[1] - 0.99997f) < 0.001f,
+                  "streaming second chunk");
+            auto eof = stream->read(chunk);
+            check(eof.has_value() && *eof == 0,
+                  "streaming EOF");
+            check(stream->seek(1).has_value(), "streaming seek");
+            auto after_seek = stream->read(chunk);
+            check(after_seek.has_value() && *after_seek == 2 &&
+                      std::fabs(chunk[0] - 0.5f) < 0.001f &&
+                      std::fabs(chunk[1] + 0.5f) < 0.001f,
+                  "streaming read after seek");
+            check(!stream->seek(5).has_value(),
+                  "streaming seek beyond known end rejected");
+        }
+        check(!libliui::media::AudioStream::open("").has_value(),
+              "streaming empty path rejected");
+    }
+
+    {
+        libliui_media_audio_decode_stream_info stream_info{};
+        stream_info.struct_size = sizeof(stream_info);
+        libliui_media_audio_decode_stream *stream = nullptr;
+        check(libliui_media_audio_decode_stream_open(
+                  path.data(), static_cast<std::uint32_t>(path.size()),
+                  &stream_info, &stream) == LIBLIUI_RESULT_OK,
+              "C ABI streaming open");
+        if (stream != nullptr) {
+            check(stream_info.channels == 1 &&
+                      stream_info.sample_rate == 8000 &&
+                      stream_info.frames == 4,
+                  "C ABI streaming info");
+            float samples[2]{};
+            std::uint32_t frames = 0;
+            check(libliui_media_audio_decode_stream_read(
+                      stream, samples, 2, &frames) ==
+                          LIBLIUI_RESULT_OK &&
+                      frames == 2,
+                  "C ABI streaming read");
+            check(libliui_media_audio_decode_stream_seek(stream, 3) ==
+                      LIBLIUI_RESULT_OK,
+                  "C ABI streaming seek");
+            check(libliui_media_audio_decode_stream_read(
+                      stream, samples, 1, &frames) ==
+                          LIBLIUI_RESULT_OK &&
+                      frames == 1,
+                  "C ABI streaming read after seek");
+            libliui_media_audio_decode_stream_destroy(stream);
+        }
+    }
+
     libliui_media_audio_decode_buffer public_buffer{};
     public_buffer.struct_size = sizeof(public_buffer);
     const libliui_result result = libliui_media_audio_decode_file(

@@ -1032,6 +1032,11 @@
   `libliui_jing` 链接 `libliui_image`，render.snapshot 支持
   `format:"png"`；未启用时明确 unsupported。IMP-31 暂缓，当前不增加
   JPEG/WebP/GIF 解码，等真实消费需求再按格式加。
+- 媒体流式解码与参考管线（B-772，2026-12-22，IMP-32）：`audio_decode`
+  新增 stream open/read/seek/destroy 与 C++ `AudioStream`，调用方 buffer
+  分块读取；`examples/media-pipeline` 用 stream、PipeWire output、player
+  组成参考管线，含 seek/stop/finish；文档见 `MEDIA-PIPELINE.md`。不含网络
+  流缓存/重采样/gapless/EQ。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的

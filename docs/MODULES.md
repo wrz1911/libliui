@@ -38,7 +38,7 @@ World。宿主创建投影并负责同步、动作路由和生命周期。
 | `libliui_icons` | SVG 图标栅格化（当前 nanosvg） | 复用 vendored nanosvg；core/ui 不依赖；支持静态归档 |
 | `libliui_ui_file_picker` | 自绘文件选择器（打开/保存/选择目录、路径/过滤/文件名输入、目录树、多选、键盘/IME） | 依赖 `libliui_ui` 与 XKB；不使用 XDG portal/GTK；支持静态归档 |
 | `libliui_media_core` | 单曲目元数据、播放状态基础（无解码/输出/队列） | 独立 target；core/ui 不依赖；支持静态归档 |
-| `libliui_media_audio_decode` | 音频文件解码（当前 libsndfile） | 独立 libsndfile 依赖；core/ui 不依赖；支持静态归档 |
+| `libliui_media_audio_decode` | 音频文件解码（整文件 + 流式分块，当前 libsndfile） | 独立 libsndfile 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_output` | 拉取回调式 float32 音频输出 | 依赖系统 PipeWire；支持静态归档 |
 | `libliui_media_player` | 队列/当前项/进度/repeat 状态机（无音频输出） | 依赖 media_core；支持静态归档 |
 | `libliui_media_net` | 远端 provider JSON 搜索（基于 libcurl/net） | 依赖 media_core/net；可选；不进入 core；支持静态归档 |
@@ -232,14 +232,18 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
   `libliui_media_audio_decode_static`；
 - 公共边界：`include/libliui/media/audio_decode.h`/`audio_decode.hpp`，C ABI
   `libliui_media_audio_decode_file`/`buffer_destroy`/`result_message` 与
-  C++26 `AudioBuffer`/`decode_audio_file`；
+  `libliui_media_audio_decode_stream_*`；C++26 `AudioBuffer`/
+  `decode_audio_file`/`AudioStream`；
 - 语义：同步解码音频文件为交错归一化 float32 PCM；输出 channels/
-  sample_rate/frames/sample_count；最多 64Mi 样本（约 256MiB float32）；
+  sample_rate/frames/sample_count；整文件入口最多 64Mi 样本（约 256MiB
+  float32）；流式入口按调用方 buffer 分块读取并支持 seek，不预分配整首 PCM；
 - 依赖：系统 `libsndfile >= 1.2`（动态链接），LGPL-2.1-or-later，许可证副本
   见 [`licenses/libsndfile-COPYING.txt`](../licenses/libsndfile-COPYING.txt)；
-- 限制：只做文件解码，不提供流式解码、重采样、音频输出或元数据解析；
+- 限制：只做文件解码，不提供重采样、音频输出或元数据解析；流式入口仍要求
+  可 seek 的本地文件，一个 stream 同一时刻只能由一个线程使用；
   `media`/`media-static` 预设同时开启本模块。
-- 测试：`media.audio_decode`/`media.static_audio_decode`、
+- 测试：`media.audio_decode`/`media.audio_stream_bench`/
+  `media.static_audio_decode`、
   `media.audio_decode.abi_symbols`/`media.audio_decode.abi_headers`。
 
 ### 5.6 `libliui_media_player`（队列/播放状态机）
@@ -255,6 +259,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
   `next`/`previous` 在边界按 all 环绕，否则 no-op；
 - 依赖：只依赖 `libliui_media_core`，无解码/输出/网络外部依赖；不提供真实
   音频输出或自动计时推进；
+- 参考接线：`examples/media-pipeline/main.cpp` 把 stream、player 与 PipeWire
+  output 接起来，见 [`MEDIA-PIPELINE.md`](MEDIA-PIPELINE.md)；
 - 测试：`media.player`/`media.static_player`、
   `media.player.abi_symbols`/`media.player.abi_headers`。
 

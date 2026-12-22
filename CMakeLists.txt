@@ -1931,6 +1931,16 @@ if(TARGET libliui_image)
     endforeach()
 endif()
 
+if(TARGET libliui_media_audio_decode AND
+   TARGET libliui_media_audio_output AND
+   TARGET libliui_media_player)
+    add_executable(libliui_media_pipeline_demo
+        examples/media-pipeline/main.cpp)
+    target_link_libraries(libliui_media_pipeline_demo PRIVATE
+        libliui_media_audio_decode libliui_media_audio_output
+        libliui_media_player Threads::Threads)
+endif()
+
 add_executable(libliui_wayland_text_public_demo examples/wayland-text-public/main.c)
 target_link_libraries(libliui_wayland_text_public_demo PRIVATE libliui_core Threads::Threads)
 

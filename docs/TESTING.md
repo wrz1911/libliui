@@ -6887,3 +6887,22 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
   `LIBLIUI_EXPECT_PNG=1`）时，`jing.agency` 额外请求 PNG artifact 并校验
   PNG 签名；默认仍保留 bgra8/artifact 路径；
 - 景只支持 PNG，不新增 JPEG/WebP/GIF；`libliui_image` 仍保持 PNG-only。
+
+## 350. 媒体流式解码与参考管线（B-772，2026-12-22）
+
+```sh
+cmake --build --preset media --target \
+  libliui_media_audio_decode_test \
+  libliui_media_audio_stream_bench \
+  libliui_media_pipeline_demo
+ctest --test-dir build-media \
+  -R '^media\.(audio_decode|audio_stream_bench)$' --output-on-failure
+```
+
+- `media.audio_decode` 覆盖整文件与 stream open/read/seek/destroy、
+  分块 EOF、seek 恢复和 C ABI；
+- `media.audio_stream_bench` 生成 480000 帧 WAV，按 4096 帧块读取，
+  验证帧数并打印吞吐；内存只保留调用方块缓冲；
+- `libliui_media_pipeline_demo` 是参考示例，需要 PipeWire sink 才能输出声音；
+  示例不进入 CI；
+- 模块职责、接线和限制见 [`MEDIA-PIPELINE.md`](MEDIA-PIPELINE.md)。

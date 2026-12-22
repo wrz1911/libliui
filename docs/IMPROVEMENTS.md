@@ -20,7 +20,8 @@
 > mapping 校验与 EIS text 输入完成（B-767，提交 `28d40c3`）；IMP-29/38
 > 归入未来原生多模态方向，当前不承诺；IMP-30 的 mock EIS CI 自动化
 > 已完成（B-769），真实 KWin 半自动 smoke 仍待后期；IMP-19 景 PNG-only
-> snapshot 完成（B-771），IMP-31 多格式解码暂缓；IMP-12 的 P1 扩展仍待做。
+> snapshot 完成（B-771），IMP-31 多格式解码暂缓；IMP-32 流式解码与参考
+> 播放管线完成（B-772）；IMP-12 的 P1 扩展仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -472,12 +473,18 @@
   - 验收：至少 JPEG/WebP 解码（含错误处理、颜色空间、尺寸限制），按需补
     编码；测试、ABI/索引/文档；不引入非必要依赖。
 
-- [ ] **IMP-32（P2）media：流式解码 + 播放管线**
+- [x] **IMP-32（P2）media：流式解码 + 播放管线**
   - 现状：整文件解码进内存（`../include/libliui/media/audio_decode.h#L17-L40`）；
     player 仅是状态机、无音频输出接线（`MODULES.md#L43`）。
   - 验收：提供流式/分块解码与一个把 decode/output/player 接起来的参考管线
     或示例（含 seek/stop 资源生命周期）；性能/内存测试；文档说明各模块
     职责。
+  - 已完成（B-772）：`audio_decode` 增加 `libliui_media_audio_decode_stream_*`
+    （open/read/seek/destroy，调用方 buffer、分块解码、EOF/seek 语义）与
+    C++26 `AudioStream`；`examples/media-pipeline` 用流式解码、PipeWire
+    output 和 player 组成参考管线，含 seek/stop/finish 生命周期；
+    `media.audio_decode` 覆盖流式 API，`media.audio_stream_bench` 覆盖
+    480000 帧/4096 帧块；职责与限制见 `MEDIA-PIPELINE.md`。
 
 - [ ] **IMP-33（P2）文件选择器后台扫描**
   - 现状：同步扫描目录（`IMPLEMENTATION-STATUS.md#L906-L909`），大目录

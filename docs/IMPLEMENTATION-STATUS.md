@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、749 个 C 符号、238 个头文件），
+  文件自动生成（32 个共享库、753 个 C 符号、238 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
@@ -1013,6 +1013,11 @@
 - 景 PNG-only snapshot 与图像格式边界（B-771）：`LIBLIUI_BUILD_IMAGE=ON`
   时景链接 `libliui_image`，只支持 `format:"png"` render snapshot；未启用
   时明确 unsupported。IMP-31 的 JPEG/WebP/GIF 解码暂缓，等真实消费需求。
+- 媒体流式解码与参考播放管线（B-772/IMP-32）：audio_decode 增加
+  `libliui_media_audio_decode_stream_*` 与 C++ `AudioStream`（分块读取、
+  seek、调用方 buffer）；`examples/media-pipeline` 把 stream、PipeWire
+  output 与 player 接起来；参考 lyren 分层但不引入其编解码器/事件循环；
+  文档见 [`MEDIA-PIPELINE.md`](MEDIA-PIPELINE.md)。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、
@@ -1720,7 +1725,8 @@
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/
   seek，独立共享/静态 target、C ABI/C++26 封装与 `media.abi_*` 基线；
 - 可选 `libliui_media_audio_decode`：libsndfile 文件解码为交错 float32 PCM，
-  独立共享/静态 target、C ABI/C++26 封装与 `media.audio_decode.abi_*` 基线；
+  提供整文件与分块流式入口（seek、EOF、调用方 buffer 有界内存），独立
+  共享/静态 target、C ABI/C++26 封装与 `media.audio_decode.abi_*` 基线；
 - 可选 `libliui_media_player`：在 media_core 之上维护队列、当前索引、
   repeat/off/all/one 与 next/previous/finish 推进，独立共享/静态 target、
   C ABI/C++26 封装与 `media.player.abi_*` 基线；
@@ -1730,6 +1736,9 @@
 - 可选 `libliui_media_audio_output`：PipeWire 拉取回调式 float32 音频输出、
   start/stop/state，独立共享/静态 target、C ABI/C++26 封装与
   `media.audio_output.abi_*` 基线；
+- 参考播放管线（IMP-32/B-772）：`libliui_media_pipeline_demo` 把流式解码、
+  PipeWire 输出与 player 的 play/seek/stop/finish 接起来；只做本地可 seek
+  文件，不含网络缓存/重采样/gapless/EQ；见 [`MEDIA-PIPELINE.md`](MEDIA-PIPELINE.md)；
 - 可选 `libliui_media_ui`：NowPlaying 卡片（公开 UI Label/Progress/Canvas），
   独立共享/静态 target、C ABI/C++26 封装与 `media_ui.abi_*` 基线；
 - 可选 `libliui_media_providers`：基于 media_local 的本地 provider

@@ -585,6 +585,14 @@ if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
         COMMAND libliui_media_audio_decode_test)
     set_tests_properties(media.audio_decode PROPERTIES TIMEOUT 20)
 
+    add_executable(libliui_media_audio_stream_bench
+        audio_stream_bench.cpp)
+    target_link_libraries(libliui_media_audio_stream_bench PRIVATE
+        libliui_media_audio_decode)
+    add_test(NAME media.audio_stream_bench
+        COMMAND libliui_media_audio_stream_bench)
+    set_tests_properties(media.audio_stream_bench PROPERTIES TIMEOUT 30)
+
     if(LIBLIUI_BUILD_STATIC)
         add_executable(libliui_media_audio_decode_static_test
             audio_decode.cpp)

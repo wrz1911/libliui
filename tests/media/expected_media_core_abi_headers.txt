@@ -52,10 +52,22 @@ header libliui/media/audio_decode.h
     field frames : uint64_t @byte=16
     field samples : void * @byte=24
     field sample_count : uint64_t @byte=32
+  struct libliui_media_audio_decode_stream incomplete
+  struct libliui_media_audio_decode_stream_info size=24 align=8
+    field struct_size : uint32_t @byte=0
+    field channels : uint32_t @byte=4
+    field sample_rate : uint32_t @byte=8
+    field frames : uint64_t @byte=16
   typedef libliui_media_audio_decode_buffer = struct libliui_media_audio_decode_buffer
+  typedef libliui_media_audio_decode_stream = struct libliui_media_audio_decode_stream
+  typedef libliui_media_audio_decode_stream_info = struct libliui_media_audio_decode_stream_info
   function libliui_media_audio_decode_buffer_destroy : void (libliui_media_audio_decode_buffer *)
   function libliui_media_audio_decode_file : libliui_result (const char *, uint32_t, libliui_media_audio_decode_buffer *)
   function libliui_media_audio_decode_result_message : const char *(libliui_result)
+  function libliui_media_audio_decode_stream_destroy : void (libliui_media_audio_decode_stream *)
+  function libliui_media_audio_decode_stream_open : libliui_result (const char *, uint32_t, libliui_media_audio_decode_stream_info *, libliui_media_audio_decode_stream **)
+  function libliui_media_audio_decode_stream_read : libliui_result (libliui_media_audio_decode_stream *, float *, uint32_t, uint32_t *)
+  function libliui_media_audio_decode_stream_seek : libliui_result (libliui_media_audio_decode_stream *, uint64_t)
 header libliui/media/audio_output.h
   enum libliui_media_audio_output_state underlying=unsigned int size=4 align=4
     LIBLIUI_MEDIA_AUDIO_OUTPUT_STOPPED = 0
