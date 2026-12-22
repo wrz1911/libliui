@@ -808,6 +808,7 @@ header libliui/core/text.h
   function libliui_core_text_hit_test : libliui_result (const libliui_core_text *, libliui_core_canvas *, float, float, _Bool *, uint32_t *)
   function libliui_core_text_measure : libliui_result (const libliui_core_text *, libliui_core_canvas *, libliui_core_text_layout *)
   function libliui_core_text_outline : libliui_result (const libliui_core_text *, libliui_core_canvas *, float, float, libliui_core_path *)
+  function libliui_core_text_outline_supported : libliui_result (const libliui_core_text *, libliui_core_canvas *, _Bool *)
   function libliui_core_text_position : libliui_result (const libliui_core_text *, libliui_core_canvas *, float, float, _Bool *, uint32_t *)
   function libliui_core_text_selection : libliui_result (const libliui_core_text *, libliui_core_canvas *, uint32_t, uint32_t, libliui_core_text_rect_fn, void *)
 header libliui/core/text_layout.h

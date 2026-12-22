@@ -1140,10 +1140,9 @@ int outline_cubic_to(const FT_Vector *control1, const FT_Vector *control2,
     return 0;
 }
 
-bool append_glyph_outline(libliui::geom::Path &path,
-                          libliui::ui::Painter &painter,
-                          const Glyph &glyph, double pen_x, double baseline,
-                          float size, bool &unsupported) {
+bool load_outline_glyph(libliui::ui::Painter &painter, const Glyph &glyph,
+                        float size, bool &unsupported, FT_GlyphSlot &slot,
+                        float &scale) {
     auto &face = painter.fonts().face(glyph.face);
     if (face.color || face.ft == nullptr || face.upem <= 0.0f ||
         FT_Load_Glyph(face.ft, glyph.gid,
@@ -1152,16 +1151,80 @@ bool append_glyph_outline(libliui::geom::Path &path,
         unsupported = true;
         return false;
     }
-    const FT_GlyphSlot slot = face.ft->glyph;
+    slot = face.ft->glyph;
     if (slot == nullptr || slot->format != FT_GLYPH_FORMAT_OUTLINE) {
         unsupported = true;
+        return false;
+    }
+    scale = size / face.upem;
+    return true;
+}
+
+int outline_probe_move_to(const FT_Vector *, void *) {
+    return 0;
+}
+
+int outline_probe_line_to(const FT_Vector *, void *) {
+    return 0;
+}
+
+int outline_probe_conic_to(const FT_Vector *, const FT_Vector *, void *) {
+    return 0;
+}
+
+int outline_probe_cubic_to(const FT_Vector *, const FT_Vector *,
+                           const FT_Vector *, void *) {
+    return 0;
+}
+
+bool glyph_outline_supported(libliui::ui::Painter &painter,
+                             const Glyph &glyph, float size) {
+    bool unsupported = false;
+    FT_GlyphSlot slot = nullptr;
+    float scale = 0.0f;
+    if (!load_outline_glyph(painter, glyph, size, unsupported, slot,
+                            scale)) {
+        return false;
+    }
+    (void)scale;
+    FT_Outline_Funcs functions{};
+    functions.move_to = outline_probe_move_to;
+    functions.line_to = outline_probe_line_to;
+    functions.conic_to = outline_probe_conic_to;
+    functions.cubic_to = outline_probe_cubic_to;
+    return FT_Outline_Decompose(&slot->outline, &functions, nullptr) == 0;
+}
+
+bool layout_outline_supported(libliui::ui::Painter &painter,
+                              const BuiltLayout &layout) {
+    for (const Line &line : layout.lines) {
+        for (const Group &group : line.groups) {
+            const float size = group.shape_style.size;
+            for (const Glyph &glyph : group.shaped.glyphs) {
+                if (!glyph_outline_supported(painter, glyph, size)) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool append_glyph_outline(libliui::geom::Path &path,
+                          libliui::ui::Painter &painter,
+                          const Glyph &glyph, double pen_x, double baseline,
+                          float size, bool &unsupported) {
+    FT_GlyphSlot slot = nullptr;
+    float scale = 0.0f;
+    if (!load_outline_glyph(painter, glyph, size, unsupported, slot,
+                            scale)) {
         return false;
     }
     GlyphOutlineContext context;
     context.path = &path;
     context.pen_x = pen_x;
     context.baseline = baseline;
-    context.scale = static_cast<double>(size) / face.upem;
+    context.scale = scale;
     FT_Outline_Funcs functions{};
     functions.move_to = outline_move_to;
     functions.line_to = outline_line_to;
@@ -1228,6 +1291,26 @@ libliui_result outline_text_runs(libliui_core_canvas *canvas, float x, float y,
                                : LIBLIUI_RESULT_INTERNAL;
         }
         out_path->path = std::move(outline);
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+libliui_result outline_text_runs_supported(
+    libliui_core_canvas *canvas, const libliui_core_text_run *runs,
+    std::uint32_t run_count, float max_width, bool *out_supported) {
+    if (!valid_canvas(canvas) || out_supported == nullptr ||
+        !std::isfinite(max_width) || max_width <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        ParsedRuns parsed;
+        if (!parse_runs(runs, run_count, parsed, parse_runs_scratch())) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const BuiltLayout &layout = cached_layout(
+            *canvas->painter, parsed.text, parsed.spans, max_width,
+            parsed.fallback);
+        *out_supported = layout_outline_supported(*canvas->painter, layout);
         return LIBLIUI_RESULT_OK;
     });
 }

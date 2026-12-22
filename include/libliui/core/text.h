@@ -79,6 +79,20 @@ libliui_core_text_outline(const libliui_core_text *text,
                           libliui_core_path *out_path);
 
 /*
+ * Reports whether outline(text) can represent the whole paragraph with vector
+ * glyph outlines, without creating or modifying a Path. Returns OK with
+ * *out_supported == true for an outline-only paragraph, and OK with false when
+ * any glyph is a color/bitmap glyph or otherwise has no usable outline.
+ * Invalid arguments return INVALID_ARGUMENT and leave *out_supported
+ * unchanged. The normal text_draw path remains the fallback for unsupported
+ * paragraphs; this query never changes outline() semantics.
+ */
+LIBLIUI_API libliui_result
+libliui_core_text_outline_supported(const libliui_core_text *text,
+                                    libliui_core_canvas *canvas,
+                                    bool *out_supported);
+
+/*
  * UAX #29 extended grapheme boundaries in UTF-8 byte offsets. Offsets are
  * clamped to length. The text pointer is borrowed for the call only.
  */

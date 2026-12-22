@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、743 个 C 符号、238 个头文件），
+  文件自动生成（32 个共享库、744 个 C 符号、238 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
@@ -972,6 +972,11 @@
   `markdown.h`；DocumentRun 增加删除线；图片先 alt+链接回退，原始 HTML
   按字面文本；`ui::markdown_edit` 提供 Ctrl+B/I 光标/选区强调、列表/
   引用 Enter 续行（常见子集，不是完整 Markdown 编辑器）；
+- 文本轮廓能力查询（B-759）：新增 C ABI
+  `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
+  查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、
+  decompose），不构造 Path；现有 `outline` 的 `UNSUPPORTED` 与 Path 不变
+  语义保持；含彩色/位图字形时文档建议回退到 `libliui_core_text_draw`；
 - 公开 UI Button 子集：`libliui_ui_button_measure`/`draw` 与 C++26
   `measure_button`/`draw_button`，支持 primary/secondary/ghost、状态与图标；
 - 公开 UI Toggle 子集：`libliui_ui_toggle_measure`/`draw` 与 C++26

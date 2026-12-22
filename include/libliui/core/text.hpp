@@ -168,6 +168,18 @@ public:
         return std::move(*path);
     }
 
+    [[nodiscard]] std::expected<bool, Error>
+    outline_supported(const Canvas &canvas) const {
+        bool supported = false;
+        const libliui_result result =
+            libliui_core_text_outline_supported(
+                handle_, canvas.native_handle(), &supported);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return supported;
+    }
+
     [[nodiscard]] std::expected<TextHit, Error>
     hit_test(const Canvas &canvas, float x, float y) const {
         bool hit = false;

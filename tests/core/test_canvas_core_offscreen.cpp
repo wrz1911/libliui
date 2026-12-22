@@ -26,6 +26,7 @@
 #include "libliui/core/material.hpp"
 #include "libliui/core/path.h"
 #include "libliui/core/text.h"
+#include "libliui/core/text.hpp"
 #include "text/atlas.hpp"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
@@ -3284,6 +3285,35 @@ int main() {
                       outline_text != nullptr,
                   "text outline source can be created");
             if (outline_text != nullptr) {
+                bool outline_supported = false;
+                check(libliui_core_text_outline_supported(
+                          outline_text, &helper,
+                          &outline_supported) == LIBLIUI_RESULT_OK &&
+                          outline_supported,
+                      "outline capability query accepts outline glyphs");
+                check(libliui_core_text_outline_supported(
+                          nullptr, &helper,
+                          &outline_supported) ==
+                          LIBLIUI_RESULT_INVALID_ARGUMENT,
+                      "outline capability query rejects a null text");
+                check(libliui_core_text_outline_supported(
+                          outline_text, &helper, nullptr) ==
+                          LIBLIUI_RESULT_INVALID_ARGUMENT,
+                      "outline capability query rejects a null output");
+                auto cpp_outline_text = libliui::core::Text::create(
+                    "H",
+                    libliui::core::TextStyle{.size = 64.0f},
+                    200.0f);
+                check(cpp_outline_text.has_value(),
+                      "C++ Text outline query fixture can be created");
+                if (cpp_outline_text) {
+                    const auto cpp_canvas =
+                        libliui::core::Canvas::from_native(&helper);
+                    const auto cpp_supported =
+                        cpp_outline_text->outline_supported(cpp_canvas);
+                    check(cpp_supported && *cpp_supported,
+                          "C++ outline_supported reports outline glyphs");
+                }
                 libliui_core_path *outline_path = nullptr;
                 check(libliui_core_path_create(&outline_path) ==
                               LIBLIUI_RESULT_OK &&
@@ -3333,6 +3363,70 @@ int main() {
                     libliui_core_path_destroy(outline_path);
                 }
                 libliui_core_text_destroy(outline_text);
+            }
+        }
+
+        {
+            libliui_core_text_run emoji_run{};
+            emoji_run.struct_size = sizeof(emoji_run);
+            emoji_run.utf8 = "\xF0\x9F\x98\x80";
+            emoji_run.utf8_length = 4;
+            emoji_run.style.struct_size = sizeof(emoji_run.style);
+            emoji_run.style.size = 32.0f;
+            emoji_run.style.color =
+                libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            libliui_core_text *emoji_text = nullptr;
+            check(libliui_core_text_create(&emoji_run, 1, 200.0f,
+                                           &emoji_text) ==
+                          LIBLIUI_RESULT_OK &&
+                      emoji_text != nullptr,
+                  "emoji outline query fixture can be created");
+            if (emoji_text != nullptr) {
+                bool emoji_supported = true;
+                check(libliui_core_text_outline_supported(
+                          emoji_text, &helper, &emoji_supported) ==
+                          LIBLIUI_RESULT_OK,
+                      "emoji outline capability query succeeds");
+                libliui_core_path *emoji_path = nullptr;
+                check(libliui_core_path_create(&emoji_path) ==
+                              LIBLIUI_RESULT_OK &&
+                          emoji_path != nullptr,
+                      "emoji outline Path can be created");
+                if (emoji_path != nullptr) {
+                    const libliui_rect marker{1.0f, 2.0f, 5.0f, 6.0f};
+                    check(libliui_core_path_rect(emoji_path, marker) ==
+                              LIBLIUI_RESULT_OK,
+                          "emoji outline Path can hold a marker");
+                    const libliui_result outline_result =
+                        libliui_core_text_outline(
+                            emoji_text, &helper, 10.0f, 10.0f,
+                            emoji_path);
+                    check(emoji_supported
+                              ? outline_result == LIBLIUI_RESULT_OK
+                              : outline_result ==
+                                    LIBLIUI_RESULT_UNSUPPORTED,
+                          "outline capability query matches outline result");
+                    if (!emoji_supported) {
+                        libliui_rect unchanged{};
+                        check(libliui_core_path_bounds(
+                                  emoji_path, &unchanged) ==
+                                  LIBLIUI_RESULT_OK &&
+                                  unchanged.x == marker.x &&
+                                  unchanged.y == marker.y &&
+                                  unchanged.width == marker.width &&
+                                  unchanged.height == marker.height,
+                              "unsupported outline leaves the Path unchanged");
+                    }
+                    libliui_core_text_layout fallback_layout{};
+                    fallback_layout.struct_size =
+                        sizeof(fallback_layout);
+                    check(libliui_core_text_draw(
+                              emoji_text, &helper, 10.0f, 10.0f,
+                              &fallback_layout) == LIBLIUI_RESULT_OK,
+                          "text_draw remains the emoji fallback");
+                    libliui_core_path_destroy(emoji_path);
+                }
+                libliui_core_text_destroy(emoji_text);
             }
         }
 

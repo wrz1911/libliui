@@ -6640,3 +6640,30 @@ python3 scripts/check_docs_links.py
 - ABI/API 索引已重新生成：32 个共享库、743 个 C 符号、238 个公开头文件；
   P1（inline code 底色、脚注/admonition、专门表格布局、真实图片）与
   Markdown 编辑器未做。
+
+
+## 338. 文本轮廓能力查询（B-759，2026-12-22）
+
+```sh
+cmake --build --preset jing-release
+ctest --preset jing-release --output-on-failure
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ./build-jing-release/tests/core/libliui_canvas_core_offscreen_test
+python3 tests/core/check_llm_api_index.py --check
+python3 scripts/check_docs_links.py
+```
+
+- 新增 C ABI `libliui_core_text_outline_supported`（`bool *out_supported`）
+  与 C++ `Text::outline_supported`；查询只读扫描字形、不构造 Path，与
+  `outline` 共用 face/颜色位图/加载/outline format/decompose 检查。
+- `outline` 现有语义不变：任意彩色/位图字形返回 `UNSUPPORTED`，失败时
+  Path 不被修改；查询 false 时调用方按文档回退到 `text_draw`（彩色字形
+  atlas 仍正常绘制）；本次不做位图轮廓或纹理掩码。
+- 测试覆盖：`core.canvas_core_offscreen` 验证普通文本查询为 true、非法
+  参数、emoji/位图查询与 outline 结果一致性、失败时 Path 保持 marker；
+  同用例验证 C++ 包装；`core.text_object` 通过；`text_draw` 回退可调用。
+  本机显式提供 Wayland 环境后离屏测试 `Canvas Core offscreen pixel test
+  passed`（常规 ctest 仍按既有环境跳过）。
+- 全量 `cmake --workflow --preset verify-jing-release` 通过：161 项测试
+  100% passed、52 项 Skipped；ABI/API 索引重新生成（32 个共享库、744 个
+  C 符号、238 个公开头文件）；文档链接与 `git diff --check` 通过。

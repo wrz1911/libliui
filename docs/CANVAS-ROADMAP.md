@@ -32,7 +32,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow；完整 Porter-Duff 13 模式（B-591、B-596；8..12 自动全画布 Layer） | 重复 pattern 独立 transform；stop 插值仍按引擎预乘语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material；blend 支持 source-in/out、destination-in/atop、copy（B-595） | 无独立 layer tree；符合不引入布局/控件树的边界；后五种只在层合成区域生效 |
 | Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 与按轴 tile X/Y（B-590、B-597） | 重复图案已支持显式 tile 矩形 + Image wrap 及 repeat-x/y；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform |
-| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/italic/underline/strikethrough/overline、run 级 family/weight、行高/字距、装饰颜色/厚度（B-592/B-598/B-757）；Text outline Path（B-593）；BuiltLayout 缓存（B-594） | 颜色/位图字形轮廓替代、更多装饰遮罩复用 |
+| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/italic/underline/strikethrough/overline、run 级 family/weight、行高/字距、装饰颜色/厚度（B-592/B-598/B-757）；Text outline Path（B-593）与 outline_supported 能力查询（B-759）；BuiltLayout 缓存（B-594） | 颜色/位图字形的位图轮廓/纹理掩码、更多装饰遮罩复用 |
 | Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | 无 ImGui 式任意用户 draw callback；以 Material/Layer 为受控扩展入口 |
 | World | Canvas 状态/对象与 Agency 投影 | 旧式立即 draw* 与 Agency 对象身份的自动关联尚未完成 |
 | 性能 | GPU fill mask、内容键缓存、LRU、微基准 | 真正新几何的掩码仍同步生成；缺真实窗口帧级基准 |
@@ -129,12 +129,17 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - Text 轮廓 Path 已新增（B-593）：`libliui_core_text_outline` / C++
   `Text::outline` 复用 layout/shaping/fonts，输出 non-zero 填充规则的矢量
   glyph 轮廓；颜色/位图字形返回 UNSUPPORTED，装饰/阴影不在轮廓内；
+- 文本轮廓能力查询已补（B-759）：`libliui_core_text_outline_supported` /
+  C++ `Text::outline_supported` 只读扫描字形，不构造 Path；与 outline 共用
+  face/颜色位图/加载/outline format/decompose 判定；返回 false 时调用方
+  使用 `text_draw` 回退（彩色 atlas 保持原样），不改变 outline 语义；
+  位图轮廓或纹理掩码仍不在当前 scope；
 - Text 布局缓存已补（B-594）：`text_layout.cpp` 的 BuiltLayout 以 Fonts
   实例 ID、完整文本、run 样式/装饰/tag、fallback 与 max_width 为键做线程
   局部 16 项 LRU；跨 Painter/帧复用，布局不存 atlas UV；无公共 ABI 变化；
 - 文本样式扩展已补（B-757）：斜体字面、run 级 family/weight、line_height、
   letter_spacing、decoration_color/decoration_thickness；尚未完成的是
-  颜色/位图字形的轮廓替代路径；
+  颜色/位图字形的真实轮廓/纹理替代路径（B-759 已提供查询与回退）；
 - 旧式 draw* 与 World/Agency 对象身份的关联，必须在所有者声明的范围内做，
   不推断私有状态。
 

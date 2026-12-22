@@ -823,6 +823,10 @@ API，因此采用作者决定：0.1 仅作实验性基线，测试与 sanitizer
   `draw_text_runs` 返回宽度/高度/行数，`hit_test_text_runs` 按字形返回
   run tag；run 范围必须是 UTF-8 字节边界，库按内容复制，不保留调用方字符串
   生命周期；
+- 文本矢量轮廓（B-593）的 `libliui_core_text_outline` 保持严格语义：任意
+  彩色/位图字形返回 `UNSUPPORTED` 且不修改 Path；B-759 追加只读
+  `libliui_core_text_outline_supported`（`bool *out_supported`）与 C++
+  `Text::outline_supported`，只做字形能力查询、不构造 Path，不改旧函数；
 - 布局复用现有 UAX #9 bidi、HarfBuzz shaping 与 UAX #14 换行；颜色、下划线
   和 tag 不拆 shaping 区间，字体大小/字重变化才拆；`shape_directed` 是内部
   实现，不增加 public ABI；

@@ -253,6 +253,22 @@ libliui_core_text_outline(const libliui_core_text *text,
 }
 
 extern "C" libliui_result
+libliui_core_text_outline_supported(const libliui_core_text *text,
+                                    libliui_core_canvas *canvas,
+                                    bool *out_supported) {
+    if (text == nullptr || out_supported == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        const auto views = make_views(text->runs);
+        return libliui::core::detail::outline_text_runs_supported(
+            canvas, views.data(),
+            static_cast<std::uint32_t>(views.size()), text->max_width,
+            out_supported);
+    });
+}
+
+extern "C" libliui_result
 libliui_core_text_grapheme_next(const char *utf8, std::uint32_t length,
                                 std::uint32_t offset,
                                 std::uint32_t *out_offset) {

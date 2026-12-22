@@ -11,8 +11,8 @@
 > IMP-05 已完成（B-749，公开 header-only 交互法层）；IMP-06 已完成
 > （B-750，公开 TextEdit 键位助手）；IMP-07..11 已完成（B-757，斜体、
 > 行高、字距、字体族/字重、装饰颜色/厚度）；IMP-12 的 P0 与 IMP-43 的
-> 常见 Markdown 编辑辅助已完成（B-758）；IMP-12 的 P1 扩展与 IMP-14
-> 手动压缩仍待做。
+> 常见 Markdown 编辑辅助已完成（B-758）；IMP-13 的彩色/位图字形能力
+> 查询与回退已完成（B-759）；IMP-12 的 P1 扩展与 IMP-14 手动压缩仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -238,11 +238,18 @@
     景输入框接入 Ctrl+B/I 与 Shift+Enter 续行；`ui.text_edit` 新增用例
     通过；代码围栏自动缩进/更多快捷键未做。
 
-- [ ] **IMP-13（P2）彩色/位图字形轮廓替代**
+- [x] **IMP-13（P2）彩色/位图字形轮廓替代**
   - 现状：Text outline 对颜色/位图字形返回 UNSUPPORTED
     （`CANVAS-ROADMAP.md#L129-L135`），emoji 等无法参与轮廓 Path 组合。
   - 验收：明确策略并落地其一：提供轮廓化替代（如纹理蒙版/位图轮廓）或
     给调用方查询能力并给出可靠回退；文档与测试；不破坏现有 outline 语义。
+  - 已完成（B-759）：采用“能力查询 + 回退”，不把位图硬转 Path。新增
+    `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
+    查询不构造 Path，和 `outline` 共用 glyph face/加载/outline format/
+    decompose 检查；`outline` 原有 `UNSUPPORTED` 与 Path 不变语义保持。
+    含彩色/位图字形时查询返回 false，调用方回退到 `text_draw`（它仍走
+    彩色 atlas）；位图轮廓/纹理掩码不在本轮，后续如需真实 emoji 描边/
+    阴影应另设 texture/mask API。
 
 ## C. P1 — 景（Jing）
 

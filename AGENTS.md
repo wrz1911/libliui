@@ -978,6 +978,12 @@
   `ui::markdown_edit`（header-only）提供 Ctrl+B/I 强调与列表/引用 Enter
   续行，景输入框已接入；P1（inline code 底色、脚注/admonition、专门表格
   布局、真实图片）未做。
+- 文本轮廓能力查询（B-759，2026-12-22，IMP-13）：新增
+  `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`，
+  只读扫描 glyph、不构造 Path；与 `outline` 共用 face/颜色位图/加载/
+  outline format/decompose 检查；含彩色/位图字形时返回 false，回退走
+  `text_draw`（彩色 atlas 不变）；现有 `outline` 的 UNSUPPORTED/Path
+  不变语义保持；位图轮廓/纹理掩码仍未做。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

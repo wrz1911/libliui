@@ -130,6 +130,7 @@ libliui_core_text_grapheme_prev
 libliui_core_text_hit_test
 libliui_core_text_measure
 libliui_core_text_outline
+libliui_core_text_outline_supported
 libliui_core_text_position
 libliui_core_text_selection
 libliui_core_texture_destroy
