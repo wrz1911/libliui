@@ -178,6 +178,9 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 
 ## 6. 尚未实现，不要对模型承诺
 
+- 桌面 window source 的窗口级输入焦点隔离/UUID 身份比对：window source
+  只隔离捕获，输入仍是 seat 级并受当前焦点影响；当前只校验
+  source_type、mapping_id 与 EIS ready（见 DESKTOP.md）；
 - 颜色/位图字形的矢量轮廓替代；
 - 把 Canvas 当作 Qt/GTK 式控件/布局树的用法；
 - 任意用户 draw callback 或未受控的 GPU 扩展；

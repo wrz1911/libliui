@@ -6838,3 +6838,6 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
   Klipper，也不回退剪贴板。
 - 新增公开 API `libliui_desktop_session_streams_json`；桌面 ABI 符号/头文件
   快照同步。
+- 已知范围限制：测试只覆盖 source_type 不匹配和 streams/mapping 数据；
+  portal 不暴露被选窗口 UUID，不做 KWin active-window 身份比对，window
+  source 不构成窗口级输入焦点隔离。

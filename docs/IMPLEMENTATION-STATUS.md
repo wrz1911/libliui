@@ -998,7 +998,9 @@
   `mapping_id` 与 EIS region，新增
   `libliui_desktop_session_streams_json`；输入前检查 EIS ready/映射存活。
   非 ASCII 文本走 EIS text 事件（`TEXT`），`CLIPBOARD` 兼容值返回
-  `UNSUPPORTED` 且不再调用 Klipper；Agent schema/提示同步。
+  `UNSUPPORTED` 且不再调用 Klipper；Agent schema/提示同步。已知边界：
+  window source 只隔离捕获，输入仍是 seat 级；portal 不暴露被选窗口 UUID，
+  不做 KWin active-window 身份比对，不承诺窗口级输入隔离。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、

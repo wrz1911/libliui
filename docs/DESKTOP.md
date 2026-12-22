@@ -113,8 +113,16 @@ Agent 协议。`observe`/`input` 的桌面来源与现有应用 World 来源在�
 4. 如果确实需要“没有任何其他窗口”的环境，使用独立的专用桌面/独立
    compositor/VM，并由用户明确启动；这是产品隔离模式，不是 root 模式。
 
+> **已知限制（B-767）**：window source 只隔离**捕获**，不隔离输入焦点。
+> portal 不暴露被选窗口的 UUID/KWin window id；当前只校验
+> `source_type`、`mapping_id` 与 EIS ready/mapping 存活，不做 KWin
+> active-window 身份比对。输入仍是 seat 级事件，由合成器当前焦点窗口
+> 接收；焦点切走后不能保证仍只进入原目标窗口。若需要窗口级输入隔离，
+> 必须另行设计所有者声明的 target window + KWin active-window 校验，或
+> 使用独立会话。
+
 因此结论是：**root 模式不合理，也不采纳**；需要的是“隐藏自己 + 选对
-capture source + 焦点校验”，以及在必要时由用户主动进入独立会话。
+capture source + mapping/EIS 校验”，以及在必要时由用户主动进入独立会话。
 
 ## 3. 调研事实与边界
 
@@ -506,6 +514,9 @@ RemoteDesktop.CreateSession
 - 绝对设备与 stream 通过 `mapping_id` 关联；多 stream 时必须指定
   stream，模块不猜测屏幕；窗口 source 要求 portal stream 的
   `source_type == window`，并在输入前检查映射仍 ready；
+- window source 只保证捕获和 mapping 配对，不提供窗口级输入焦点隔离，
+  也不做 UUID/KWin active-window 身份比对；输入仍是 seat 级、受合成器
+  当前焦点影响；
 - EIS 服务端可能暂停、过滤或丢弃输入，或在锁屏时关闭会话；模块只返回
   状态/错误，不尝试绕过；
 - 授权、`Start` 和 `ConnectToEIS` 本身仍需要 portal D-Bus；输入事件

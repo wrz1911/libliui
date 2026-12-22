@@ -627,7 +627,8 @@ down/move/up/cancel（id + x/y）。另外支持高层键盘动作：
 IME 组合状态），不读写用户剪贴板；后端不支持时返回 `UNSUPPORTED`。旧
 `clipboard` 值保留 ABI 兼容但固定返回 `UNSUPPORTED`，不再写 Klipper。
 原始 `keycode` 事件保持兼容。它同样需要 `input` grant 和 portal 授权，
-不另设 desktop capability。
+不另设 desktop capability。window source 只隔离捕获；输入仍是 seat 级并
+受合成器当前焦点影响，当前不做被选窗口 UUID/KWin active-window 身份比对。
 
 ### 多 handler 路由
 

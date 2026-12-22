@@ -425,7 +425,8 @@
     `INVALID_STATE`，不静默改用其它 stream/设备。测试覆盖 window 成功、
     source_type 不匹配失败和 streams JSON。portal 不暴露被选窗口的 UUID，
     因此不额外声称 KWin active-window 身份校验，只校验 source_type、
-    mapping/EIS 映射。
+    mapping/EIS 映射。本项按这一明确边界完成：window source 只隔离捕获，
+    输入仍是 seat 级；不承诺窗口级输入焦点隔离。
 
 - [x] **IMP-28（P1）文本注入走 IME/输入协议，避免剪贴板覆盖**
   - 现状：`input.desktop` 的文本通过 Klipper 剪贴板粘贴，不是 IME
