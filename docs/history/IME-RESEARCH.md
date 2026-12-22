@@ -241,3 +241,57 @@ hidden/sensitive、preedit_shown）、`text_change_cause`、`action`/`language`/
 本机核对命令（2026-12-22）：虚拟 KWin + `wayland-info` 检查全局接口；
 对 `libkwin.so`、`/usr/lib/fcitx5/libwaylandim.so` 的协议接口名做字符串核对；
 读取 `/usr/share/wayland-protocols/unstable/{text-input,input-method}/*.xml`。
+
+## 8. 下一轮实现优先级（2026-12-22）
+
+判定依据除协议文本外，还包括本机 KWin 6.8（Plasma/6.8）的桥接源码：
+
+- [textinput_v3.cpp](https://invent.kde.org/plasma/kwin/-/raw/Plasma/6.8/src/wayland/textinput_v3.cpp)
+  把 `content_hint/content_purpose` 转成内部的 `TextInputContentHint/
+  Purpose`，并在 commit 后发出 `contentTypeChanged`；
+  `set_text_change_cause` 只保存到 state，`inputmethod.cpp` 里没有看到转发给
+  `input-method-v1` 的路径；`set_available_actions`/`perform_action` 在 v3
+  接口存在，但当前 Fcitx5 的 `input-method-v1` 桥接没有看到对应转发。
+- [inputmethod.cpp](https://invent.kde.org/plasma/kwin/-/raw/Plasma/6.8/src/inputmethod.cpp)
+  在 `contentTypeChanged` 时调用 `sendContentType`；Fcitx5 的
+  `preedit_styling` 被映射为 text-input 的 `preedit_hint`，`preedit_string`
+  的 highlight 被映射为 `cursor_begin/cursor_end`；IM 的 `language` 会转给
+  v3 的 `language`；v3 的 show/hide input panel 被转发到 `InputMethod::show/
+  hide`；`enabledChanged` 会向 IM 发 `sendReset()`。
+
+因此，按“当前 KWin+Fcitx5 能看到什么”和“协议完整度”排序如下。P0 是下一轮
+建议直接补的；P1 是有明确协议/兼容价值但当前栈可见收益较小或依赖 OSK 的；
+P2 是边界/长期项。
+
+| 优先级 | 项目 | 当前缺口 | 在当前栈的实际意义 |
+|---|---|---|---|
+| **P0** | `content_hint` / `content_purpose` 与 `preedit_shown` | 固定 `NONE/NORMAL`；公共 `TextInputState` 无字段；只有 enable 时发一次 | KWin 会真正转发给 Fcitx5；多行、密码/隐藏、敏感数据、拼写/大小写、preedit 显示语义目前全部丢失 |
+| **P0** | preedit 光标范围 `cursor_end` 与 `preedit_hint` | 只保存 `cursor_begin`；事件里的 range/hint 全被丢弃；TextEdit/UI 只画单光标、单样式 | KWin 会把 Fcitx5 的 preedit highlight/styling 转成这些事件；丢的是组合高亮和 preedit 分段样式；需与 `preedit_shown` 同批设计 |
+| **P0** | 同一窗口字段切换重新 `enable` | `enabled` 跨字段保持 true；应用字段 A→B 只变 surrounding/cursor | 协议要求；KWin 的 enable 状态变化会向 IM 发 reset，这是终止旧字段合成态的可靠路径 |
+| **P1** | `language` 事件 | 监听器接收但丢弃；公共事件无字段 | KWin 会把 IM language 转给应用；影响 RTL/字体/IME 提示；实现成本低 |
+| **P1** | `show_input_panel` / `hide_input_panel` | 无公共入口 | KWin 会转给 InputMethod::show/hide；桌面键盘收益小，OSK/触控时需要 |
+| **P1** | `text_change_cause` | 从不发送 | 协议要求外部编辑后通知 IME；但本机 KWin 6.8 的 `input-method-v1` 路径未看到 cause 转发，优先于长期兼容而非当前可见 bug |
+| **P1** | `action` / `set_available_actions` | 接收后丢弃/不宣告 | v3 version 2 的 OSK/finish 动作；KWin v3 接口有实现，但当前 Fcitx5 v1 桥接未见转发，实际触发依赖 compositor/IME 版本 |
+| **P2** | preedit 出现时清除既有选区、超大选区 surrounding、preedit 显示细节 | 当前只覆盖常见路径 | 协议边界；大选区无法完整装入 4000 字节；与 P0 preedit 批次一起更自然 |
+| **P2** | `done` serial、完整 pending 状态同步 | 当前按批次应用、忽略 serial | 稳定 v3 语义有歧义、部分 compositor 不发 done；实验协议已改 best-effort；先观不先改 |
+| **P2** | 多 seat、内部 Ui 直连 `wl::Input` 的 content→surface 坐标统一 | 当前单 seat；Notepad margin=0 暂未触发 | 非当前目标；内部入口长期应统一 |
+| **暂缓** | `xx-text-input-v3` / `xx-input-method-v2` 实验客户端 | 仅上游 `experimental/`；KWin 6.8.4、Fcitx5 5.1.25、IBus 1.5.35 均未实现 | 现在做是死代码且无法在目标栈验证；等至少 KWin + 一个 IME 实现后再做 opt-in |
+| **不做** | `text-input-v1` / 私有 `text-input-v2` | 都是 Wayland 协议，不是 X11 回退；目标 KWin 已提供 v3 | 对本项目原生 Wayland 客户端没有收益；Qt 的 v2 由 Qt 自己处理 |
+
+建议下一轮的公共 API/ABI 增量（都按现有 `struct_size` 版本化，旧调用方保持
+默认值）：
+
+- `libliui_core_text_input_state` 追加 `content_hint`、`content_purpose`、
+  `change_cause` 和字段身份（例如 `field_id`）；核心在字段切换时自动
+  disable/enable，发送 `set_content_type`/`set_text_change_cause`；
+- `libliui_core_text_input_event` 追加 `preedit_cursor_end`、`action`（及
+  可选 serial）、`language`、preedit hints 的数组（start/end/hint）；
+- 新增 `libliui_core_window_show_input_panel(window, bool)`（或完整输入
+  面板 API）；`available_actions` 可在 state 中作为 bitmask 追加；
+- 对应更新 C++ `TextInputState`/`TextInputEvent`、核心监听器、Notepad：
+  编辑器多行、路径框单行，景：会话输入框多行、搜索/重命名/host 单行、
+  密码类字段 hidden/sensitive；全部本地绘制 preedit 的字段按
+  `preedit_shown` 处理；
+- 测试分两层：C ABI/状态映射和 TextEdit/preedit 几何单测；真实
+  KWin+Fcitx5 手测覆盖多行/密码/焦点切换/选中文本/OSK。ABI 头/符号快照、
+  `docs/LLM-API-INDEX.md`、`PUBLIC-UI-CONTRACT.md`/`INPUT-STATE.md` 同步。

@@ -931,6 +931,15 @@
   带空格长段落原本正常；补 core 与公开 `TextLayout` 4000 字节无断点测试；
   撤销 B-754 的 Notepad `word_wrap=true`，恢复原默认 false；用户复测景
   会话输入框长文本换行已解决。
+- IME 下一轮优先级（2026-12-22，详见 docs/history/IME-RESEARCH.md §8）：
+  KWin 6.8 实际会把 content hint/purpose、Fcitx5 preedit styling/range、
+  language、show/hide input panel、enable reset 桥接给应用，因此 P0 是
+  **content hint/purpose + preedit_shown**、**preedit cursor_end + preedit_hint**、
+  **同一窗口字段切换重新 enable**；P1 是 language、show/hide input panel、
+  text_change_cause、action/available actions（后两项在当前 Fcitx5 v1 路径
+  可见收益较低）；P2 是 preedit 选区清理/大选区/serial/多 seat；实验
+  `xx-text-input-v3`/`xx-input-method-v2` 暂缓（目标栈未实现）；text-input-v1
+  与私有 v2 不追（都是 Wayland，不是 X11 回退；KWin 已支持 v3）。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。
