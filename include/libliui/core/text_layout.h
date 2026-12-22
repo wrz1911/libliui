@@ -76,7 +76,10 @@ typedef void (LIBLIUI_CALL *libliui_core_text_rect_fn)(void *userdata,
  * Measures a wrapped paragraph with per-run styles. max_width is the usable
  * width in logical pixels and must be finite and > 0. Runs with empty text
  * still supply the paragraph's fallback style. Returns the layout in
- * out_layout; out_layout must be initialized with its struct_size.
+ * out_layout; out_layout must be initialized with its struct_size. Runs
+ * without a UAX #14 break opportunity (long URLs, identifiers or pasted
+ * tokens) are emergency-wrapped at extended grapheme boundaries; only a
+ * single grapheme wider than max_width may exceed the width.
  */
 LIBLIUI_API libliui_result
 libliui_core_canvas_measure_text_runs(libliui_core_canvas *canvas,

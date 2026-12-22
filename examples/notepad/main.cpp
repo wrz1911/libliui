@@ -71,7 +71,7 @@ struct NotepadState {
     std::string status = "就绪";
     bool dark = false;
     bool text_shadow = false;
-    bool word_wrap = true;
+    bool word_wrap = false;
     bool show_status = true;
     float font_size = 14.0f;
     float oversample = 2.0f;

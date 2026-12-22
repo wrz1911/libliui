@@ -28,7 +28,8 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   - `ui::TextEdit` 管理文本、grapheme 选区、撤销/重做、IME preedit 和按键
     文本回退，不包含视觉布局、主题、滚动或全局键位映射（B-419）；
   - `ui::TextLayout` 借用主题与 TextEdit 当前文本，提供离屏折行、caret、
-    选区和 position_at 几何，不绘制、不修改编辑状态（B-460）；
+    选区和 position_at 几何，不绘制、不修改编辑状态（B-460）；无可断点的
+    超长词按扩展字素边界回退折行（B-755），与核心文本布局一致；
   - `ui::DocumentFlow` 通过调用方回调管理多条目高度/偏移、viewport/scroll、
     pointer hit 和跨条目 selection/drag 状态，不拥有文档文本、不绘制、不处理
     焦点/键盘/剪贴板（B-461）；另提供 `update_anchored` 锚定视口顶部条目并

@@ -163,10 +163,13 @@ wlroots issue #717 以及 KWayland Server 对 `zwp_text_input_v2` 的实现记�
   撤销/重做、IME 提交与按键回退未发现重复或功能异常；
 - 景：对话输入框、搜索框、重命名对话框、host 输入框之间切换焦点不残留
   preedit；Alt-Tab 与多窗口切换正常；鼠标点击移动 caret 后继续输入正常；
-- 长文本：超过 3800 字节时 Notepad 未自动换行并超出编辑区。经代码核对，
-  当时 Notepad 的 `word_wrap` 默认值是 `false`（格式 → 自动换行可切换），
-  不是 text-input-v3 surrounding 截断引起；随后 B-754 将默认值改为开启，
-  待复测长文本 + IME surrounding 截断路径。
+- 长文本：用户更正，超过 3800 字节时未折行/超出编辑区的是**景的会话
+  输入框**，不是 Notepad（Notepad 的 `word_wrap` 仍保持原来的默认 false）。
+  景输入框使用公共 `ui::TextLayout`；core 原逻辑对 UAX #14 无断点的超长词
+  （长 URL、标识符、连续字符）直接放入超宽行，带空格的长段落则正常折行
+  （4000 字节测试已验证）。B-755 已在 core 补按扩展字素边界回退折行，并
+  补 core/`ui::TextLayout` 的 4000 字节测试；待复测景输入框长文本及 IME
+  surrounding 截断路径。
 
 本次结果没有单独确认的项目：content hint/purpose（multiline/password/
 hidden/sensitive、preedit_shown）、`text_change_cause`、`action`/`language`/

@@ -6489,7 +6489,7 @@ cmake --workflow --preset verify-jing-release
   out of 161`，退出码 0；公开 ABI 未变。
 
 
-## 333. IME 手测第一轮与 Notepad 默认换行（B-754，2026-12-22）
+## 333. IME 手测第一轮（2026-12-22；长文本归因见 §334）
 
 ```sh
 cmake --workflow --preset verify-jing-release
@@ -6502,10 +6502,33 @@ cmake --workflow --preset verify-jing-release
   - 景：对话输入框、搜索框、重命名对话框、host 输入框之间切换焦点无
     preedit 残留；Alt-Tab、多窗口切换正常；鼠标点击移动 caret 后继续
     输入正常；
-  - 长文本 >3800 字节：Notepad 未自动换行并超出编辑区；核对是 Notepad
-    `word_wrap` 默认 false（非 surrounding 截断问题）。
-- 修复（B-754）：Notepad `word_wrap` 默认改为 true，菜单仍可切换；
-  `docs/NOTEPAD.md` 与 `history/IME-RESEARCH.md` 手测记录同步；未改
-  text-input-v3 surrounding 截断逻辑。
+  - 长文本 >3800 字节：用户最初记为 Notepad，随后更正实际发生在景的会话
+    输入框；根因和修复见 §334。Notepad 默认换行最终保持原样。
 - 全量：`verify-jing-release` 161 项测试、52 项 Skipped、`100% tests passed
   out of 161`，退出码 0。
+
+
+## 334. 景会话输入框长词折行与撤销 Notepad 默认换行（B-755，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target \
+  libliui_core_cpp_test libliui_ui_text_edit_test libliui_notepad_demo
+./build-jing-release/tests/core/libliui_core_cpp_test
+./build-jing-release/tests/ui/libliui_ui_text_edit_test
+cmake --workflow --preset verify-jing-release
+```
+
+- 更正：用户明确长文本溢出发生在**景的会话输入框**，不是 Notepad；
+  Notepad 的 `word_wrap` 默认恢复为 false（撤销 B-754 的代码改动）。
+- 根因：景输入框用公共 `ui::TextLayout`；core `wrap_paragraph` 在 UAX #14
+  没有断点、且最早候选行已超宽时，把整段无断点词作为一行塞入，`width` 超过
+  `max_width`。带空格的 4000 字节长段落本来能折行；4000 个连续 `a` 则
+  `line_count == 1` 且超宽。
+- 修复：无断点超宽时在扩展字素边界上回退找能放下的最长前缀（单字素仍过宽
+  时允许该字素独占一行），`measure`/`lines`/`draw_text_runs`/caret/selection
+  共用同一布局；不改变有正常断点段落的换行。
+- 测试：`tests/core/test_text_layout.cpp` 增加 4000 字节带空格与无断点词
+  用例（修复前无断点两项失败，修复后通过）；`tests/ui/test_text_edit.cpp`
+  增加公开 `ui::TextLayout` 对 4000 连续 `a` 的折行断言。
+- 全量：`verify-jing-release` 161 项测试、52 项 Skipped、`100% tests passed
+  out of 161`，退出码 0；公开 ABI 未变（仅文本布局行为修复）。

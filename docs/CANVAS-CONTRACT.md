@@ -53,7 +53,9 @@
   bold、underline、strikethrough、overline（B-592），装饰只影响绘制，不改变
   布局、命中、选区或光标；`libliui_core_text_outline` / `Text::outline`
   可把布局后的字形轮廓替换写入 Path（B-593），只包含矢量 glyph，不含
-  装饰/阴影，颜色字形返回 UNSUPPORTED；
+  装饰/阴影，颜色字形返回 UNSUPPORTED；UAX #14 无断点的超长词/URL 会按
+  扩展字素边界回退折行（仅单个字素宽于 max_width 时才允许溢出，B-755），
+  caret/hit/selection 都使用同一布局结果；
 - 路径描边：`libliui_core_canvas_stroke_path` / C++26 `stroke_path` 以及
   styled `stroke_path_style`；支持 butt/round/square cap、miter/round/bevel
   join、miter limit、虚线模式与 dash offset（B-586：`dashes`/`dash_count`/

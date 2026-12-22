@@ -480,6 +480,14 @@ int main() {
                           wrapped->width > 0.0f &&
                           wrapped->height > 0.0f,
                       "layout wraps multiline text");
+                std::string long_token(4000, 'a');
+                expect_ok(edit.set_text(long_token),
+                          "layout unbroken token setup");
+                const auto long_wrapped =
+                    layout->measure(edit, TextRole::body, 120.0f);
+                check(long_wrapped && long_wrapped->line_count > 1 &&
+                          long_wrapped->width <= 120.0f + 1e-3f,
+                      "layout wraps an unbroken long token");
                 const auto caret =
                     layout->caret_rect(edit, TextRole::body, 60.0f);
                 check(caret && caret->width == 1.0f &&

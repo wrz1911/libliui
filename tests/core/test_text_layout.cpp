@@ -172,6 +172,39 @@ int text_layout_failures() {
     check(long_single_layout.width <= 180.0f + 1e-3f,
           "long single-style lines respect width");
 
+    std::string huge_spaced;
+    while (huge_spaced.size() < 4000) {
+        huge_spaced += "alpha beta gamma delta ";
+    }
+    libliui_core_text_run huge_spaced_run[] = {
+        run(huge_spaced.c_str(), body, 34),
+    };
+    libliui_core_text_layout huge_spaced_layout{};
+    huge_spaced_layout.struct_size = sizeof(huge_spaced_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, huge_spaced_run, 1, 180.0f,
+              &huge_spaced_layout) == LIBLIUI_RESULT_OK,
+          "measure spaced paragraph over 4000 bytes");
+    check(huge_spaced_layout.line_count > 20,
+          "spaced paragraph over 4000 bytes wraps");
+    check(huge_spaced_layout.width <= 180.0f + 1e-3f,
+          "spaced paragraph over 4000 bytes respects width");
+
+    std::string huge_unbroken(4000, 'a');
+    libliui_core_text_run huge_unbroken_run[] = {
+        run(huge_unbroken.c_str(), body, 35),
+    };
+    libliui_core_text_layout huge_unbroken_layout{};
+    huge_unbroken_layout.struct_size = sizeof(huge_unbroken_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, huge_unbroken_run, 1, 180.0f,
+              &huge_unbroken_layout) == LIBLIUI_RESULT_OK,
+          "measure unbroken paragraph over 4000 bytes");
+    check(huge_unbroken_layout.line_count > 1,
+          "unbroken paragraph over 4000 bytes wraps");
+    check(huge_unbroken_layout.width <= 180.0f + 1e-3f,
+          "unbroken paragraph over 4000 bytes respects width");
+
     std::string long_mixed_left;
     std::string long_mixed_right;
     for (int i = 0; i < 80; ++i) {

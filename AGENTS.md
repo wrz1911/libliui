@@ -919,11 +919,15 @@
   `ui_agency.notepad` 在虚拟 KWin 下通过真实右键 + 全选断言。
 - IME 手测第一轮（2026-12-22，KWin 6.8.4 + Fcitx5 5.1.25）：Notepad 的
   preedit/候选窗/提交/Esc/编辑与按键回退、景的焦点切换/Alt-Tab/多窗口/
-  鼠标移动后输入均正常；长文本 >3800 字节超出是因为 Notepad 当时默认
-  `word_wrap=false`，B-754 改为默认 true（菜单可切）。手测记录在
-  `docs/history/IME-RESEARCH.md`；后续待补项：content hint/purpose、
+  鼠标移动后输入均正常；长文本 >3800 字节的问题用户更正为发生在景会话
+  输入框（不是 Notepad），Notepad 默认换行保持 false，根因与修复见 B-755。
+  手测记录在 `docs/history/IME-RESEARCH.md`；后续待补项：content hint/purpose、
   text_change_cause、v2 action/language/preedit_hint、show/hide input panel、
   available actions、同窗口字段切换 re-enable、serial、IBus。
+- 景输入框长词折行（B-755）：core `wrap_paragraph` 在 UAX #14 无断点且最早
+  候选已超宽时按扩展字素边界回退折行（仅单字素宽于 max_width 才允许溢出）；
+  带空格长段落原本正常；补 core 与公开 `TextLayout` 4000 字节无断点测试；
+  撤销 B-754 的 Notepad `word_wrap=true`，恢复原默认 false。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

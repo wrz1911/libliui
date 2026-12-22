@@ -426,10 +426,41 @@ std::vector<Line> wrap_paragraph(libliui::ui::Painter &painter,
         Line first_line = build_line(
             painter, text, spans, start, candidates[first_index], fallback);
         if (first_line.width > max_width + 1e-4f) {
-            lines.push_back(std::move(first_line));
-            start = candidates[first_index] > start
-                        ? candidates[first_index]
-                        : end;
+            // UAX #14 has no break opportunity inside a long word (URLs,
+            // identifiers, pasted tokens). An editor still has to keep such
+            // a run inside max_width: fall back to the last grapheme
+            // boundary that fits, or one grapheme when even that does not
+            // fit, so layout always makes progress without splitting UTF-8.
+            const std::size_t limit = candidates[first_index];
+            std::size_t fit = start;
+            for (std::size_t at =
+                     libliui::text::grapheme::next(text, start);
+                 at > start && at <= limit;
+                 at = libliui::text::grapheme::next(text, at)) {
+                Line candidate = build_line(
+                    painter, text, spans, start, at, fallback);
+                if (candidate.width <= max_width + 1e-4f) {
+                    fit = at;
+                    if (at == limit) {
+                        break;
+                    }
+                    continue;
+                }
+                if (fit == start) {
+                    fit = at;
+                }
+                break;
+            }
+            if (fit == start) {
+                fit = std::min(
+                    end, libliui::text::grapheme::next(text, start));
+                if (fit <= start) {
+                    fit = std::min(end, start + 1);
+                }
+            }
+            lines.push_back(
+                build_line(painter, text, spans, start, fit, fallback));
+            start = fit;
             continue;
         }
 
