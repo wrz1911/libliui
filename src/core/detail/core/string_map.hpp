@@ -108,24 +108,29 @@ namespace libliui {
         struct View {
             std::string_view text;
             uint32_t variant;
+            uint32_t extra = 0;
             bool operator==(const View &) const = default;
         };
 
         std::string text;
         uint32_t variant;
+        uint32_t extra = 0;
 
         explicit CacheKey(View key)
         : text(key.text),
-          variant(key.variant) {}
+          variant(key.variant),
+          extra(key.extra) {}
 
         operator View() const noexcept {
-            return {text, variant};
+            return {text, variant, extra};
         }
 
         struct Hash {
             using is_transparent = void;
             size_t operator()(View key) const {
-                return StringHash{}(key.text) ^ (static_cast<size_t>(key.variant) * 0x9e3779b97f4a7c15ull);
+                return StringHash{}(key.text) ^
+                       (static_cast<size_t>(key.variant) * 0x9e3779b97f4a7c15ull) ^
+                       (static_cast<size_t>(key.extra) * 0xc2b2ae3d27d4eb4full);
             }
         };
         struct Equal {

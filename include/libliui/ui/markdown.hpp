@@ -9,9 +9,9 @@
 //   * bullet/numbered lists (nested by two spaces)
 //   * horizontal rules (---, ***, ___) -> RULE block
 //   * GFM tables -> monospace rows, header bold, separator dropped
-//   * inline **bold**, `code`, [label](url)
+//   * inline **bold**, *italic* / _italic_, `code`, [label](url)
 //
-// There is no italic in the document model, no HTML, no reference links and
+// There is no HTML, no reference links and
 // no escapes; everything else stays literal text. Code-block copy labels are
 // opt-in via markdown::Options::code_copy_link; the core renderer never
 // assumes an application-specific link scheme.
@@ -237,7 +237,8 @@ inline std::string table_row_text(std::string_view line) {
 // ---- inline runs ----------------------------------------------------------
 
 inline void inline_runs(std::string_view text, TextRole role, ThemeColor color,
-                        std::vector<DocumentRun> &out, bool bold = false) {
+                        std::vector<DocumentRun> &out, bool bold = false,
+                        bool italic = false) {
     std::size_t plain = 0;
     const auto flush = [&](std::size_t end) {
         if (end > plain) {
@@ -246,6 +247,7 @@ inline void inline_runs(std::string_view text, TextRole role, ThemeColor color,
             run.role = role;
             run.color = color;
             run.bold = bold;
+            run.italic = italic;
             out.push_back(run);
         }
     };
@@ -261,6 +263,7 @@ inline void inline_runs(std::string_view text, TextRole role, ThemeColor color,
                 run.role = role;
                 run.color = ThemeColor::text;
                 run.bold = bold;
+                run.italic = italic;
                 run.mono = true;
                 out.push_back(run);
                 i = close + 1;
@@ -277,12 +280,34 @@ inline void inline_runs(std::string_view text, TextRole role, ThemeColor color,
             if (close != std::string_view::npos && close > i + 2) {
                 flush(i);
                 inline_runs(text.substr(i + 2, close - i - 2), role, color,
-                            out, true);
+                            out, true, italic);
                 i = close + 2;
                 plain = i;
                 continue;
             }
             i += 2;
+            continue;
+        }
+        if (c == '*' || c == '_') {
+            if (c == '_' && i > 0 && i + 1 < text.size() &&
+                ((text[i - 1] >= 'a' && text[i - 1] <= 'z') ||
+                 (text[i - 1] >= '0' && text[i - 1] <= '9')) &&
+                ((text[i + 1] >= 'a' && text[i + 1] <= 'z') ||
+                 (text[i + 1] >= '0' && text[i + 1] <= '9'))) {
+                ++i;
+                continue;
+            }
+            const std::size_t close = text.find(c, i + 1);
+            if (close != std::string_view::npos && close > i + 1 &&
+                (close + 1 >= text.size() || text[close + 1] != c)) {
+                flush(i);
+                inline_runs(text.substr(i + 1, close - i - 1), role, color,
+                            out, bold, true);
+                i = close + 1;
+                plain = i;
+                continue;
+            }
+            ++i;
             continue;
         }
         if (c == '[') {
@@ -302,6 +327,7 @@ inline void inline_runs(std::string_view text, TextRole role, ThemeColor color,
                         run.role = role;
                         run.color = ThemeColor::accent;
                         run.bold = bold;
+                        run.italic = italic;
                         run.underline = true;
                         run.link = url;
                         out.push_back(run);

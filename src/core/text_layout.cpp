@@ -25,6 +25,7 @@
 #include "text/fonts.hpp"
 #include "text/grapheme.hpp"
 #include "text/selection.hpp"
+#include "text/public_style.hpp"
 #include "ui/painter.hpp"
 
 namespace {
@@ -82,21 +83,8 @@ struct BuiltLayout {
     float height = 0.0f;
 };
 
-constexpr std::uint32_t known_style_flags =
-    LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE |
-    LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE |
-    LIBLIUI_TEXT_STYLE_MONO | LIBLIUI_TEXT_STYLE_ALTERNATE;
-
-bool valid_color(libliui_color color) noexcept {
-    return std::isfinite(color.r) && std::isfinite(color.g) &&
-           std::isfinite(color.b) && std::isfinite(color.a);
-}
-
 bool valid_style(const libliui_text_style &style) noexcept {
-    return style.struct_size >= sizeof(style) &&
-           (style.flags & ~known_style_flags) == 0 &&
-           std::isfinite(style.size) && style.size > 0.0f &&
-           valid_color(style.color);
+    return libliui::text::public_style::valid(style);
 }
 
 RunStyle make_style(const libliui_core_text_run &run) {
@@ -104,17 +92,23 @@ RunStyle make_style(const libliui_core_text_run &run) {
     result.style.size = run.style.size;
     result.style.color = Color{run.style.color.r, run.style.color.g,
                                run.style.color.b, run.style.color.a};
-    result.style.features = 0;
-    if ((run.style.flags & LIBLIUI_TEXT_STYLE_BOLD) != 0) {
-        result.style.features |= libliui::text::semibold;
-    }
-    if ((run.style.flags & LIBLIUI_TEXT_STYLE_MONO) != 0) {
-        result.style.features |= libliui::text::mono;
-    }
-    if ((run.style.flags & LIBLIUI_TEXT_STYLE_ALTERNATE) != 0) {
-        result.style.features |= libliui::text::alternate;
-    }
+    result.style.features =
+        libliui::text::public_style::features(run.style);
+    result.style.family =
+        libliui::text::public_style::family(run.style);
     result.style.face = libliui::text::no_face;
+    result.style.line_height =
+        libliui::text::public_style::line_height(run.style);
+    result.style.letter_spacing =
+        libliui::text::public_style::letter_spacing(run.style);
+    {
+        const libliui_color color =
+            libliui::text::public_style::decoration_color(run.style);
+        result.style.decoration_color =
+            Color{color.r, color.g, color.b, color.a};
+        result.style.decoration_thickness =
+            libliui::text::public_style::decoration_thickness(run.style);
+    }
     result.underline = (run.style.flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0;
     result.strikethrough =
         (run.style.flags & LIBLIUI_TEXT_STYLE_STRIKETHROUGH) != 0;
@@ -226,7 +220,10 @@ bool quick_single_style_wrap(
 }
 
 bool same_shaping(const TextStyle &a, const TextStyle &b) noexcept {
-    return a.size == b.size && a.features == b.features && a.face == b.face;
+    return a.size == b.size && a.features == b.features &&
+           a.face == b.face && a.family == b.family &&
+           a.line_height == b.line_height &&
+           a.letter_spacing == b.letter_spacing;
 }
 
 Line build_line(libliui::ui::Painter &painter,
@@ -238,9 +235,13 @@ Line build_line(libliui::ui::Painter &painter,
     line.end = end;
     if (begin == end) {
         const RunStyle style = style_at(spans, begin, fallback);
-        line.ascent = painter.ascent(style.style.size);
-        line.descent = painter.descent(style.style.size);
-        line.height = line.ascent + line.descent;
+        const float ascent = painter.ascent(style.style);
+        const float descent = painter.descent(style.style);
+        const float height =
+            std::max(ascent + descent, style.style.line_height);
+        line.ascent = ascent + (height - ascent - descent) * 0.5f;
+        line.descent = height - line.ascent;
+        line.height = height;
         return line;
     }
 
@@ -314,20 +315,25 @@ Line build_line(libliui::ui::Painter &painter,
     line.width = pen;
     float ascent = 0.0f;
     float descent = 0.0f;
+    float specified_height = 0.0f;
     bool have_style = false;
     for (const Group &group : line.groups) {
-        ascent = std::max(ascent, painter.ascent(group.shape_style.size));
-        descent = std::max(descent, painter.descent(group.shape_style.size));
+        ascent = std::max(ascent, painter.ascent(group.shape_style));
+        descent = std::max(descent, painter.descent(group.shape_style));
+        specified_height =
+            std::max(specified_height, group.shape_style.line_height);
         have_style = true;
     }
     if (!have_style) {
         const RunStyle style = style_at(spans, begin, fallback);
-        ascent = painter.ascent(style.style.size);
-        descent = painter.descent(style.style.size);
+        ascent = painter.ascent(style.style);
+        descent = painter.descent(style.style);
+        specified_height = style.style.line_height;
     }
-    line.ascent = ascent;
-    line.descent = descent;
-    line.height = ascent + descent;
+    const float height = std::max(ascent + descent, specified_height);
+    line.ascent = ascent + (height - ascent - descent) * 0.5f;
+    line.descent = height - line.ascent;
+    line.height = height;
     return line;
 }
 
@@ -550,6 +556,19 @@ std::uint64_t mix_layout_style(std::uint64_t hash, const TextStyle &style) {
     hash = mix_layout_value(hash, style.features);
     hash = mix_layout_value(hash, style.silhouette);
     hash = mix_layout_value(hash, style.face);
+    hash = mix_layout_value(hash, style.line_height);
+    hash = mix_layout_value(hash, style.letter_spacing);
+    hash = mix_layout_value(hash, style.decoration_color.r);
+    hash = mix_layout_value(hash, style.decoration_color.g);
+    hash = mix_layout_value(hash, style.decoration_color.b);
+    hash = mix_layout_value(hash, style.decoration_color.a);
+    hash = mix_layout_value(hash, style.decoration_thickness);
+    const std::uint64_t family_size = style.family.size();
+    hash = mix_layout_value(hash, family_size);
+    if (!style.family.empty()) {
+        hash = mix_layout_bytes(hash, style.family.data(),
+                                style.family.size());
+    }
     hash = mix_layout_value(hash, style.shadow_color.r);
     hash = mix_layout_value(hash, style.shadow_color.g);
     hash = mix_layout_value(hash, style.shadow_color.b);
@@ -572,7 +591,12 @@ std::uint64_t mix_layout_run_style(std::uint64_t hash, const RunStyle &style) {
 bool same_layout_style(const TextStyle &a, const TextStyle &b) {
     return a.size == b.size && a.color == b.color &&
            a.features == b.features && a.silhouette == b.silhouette &&
-           a.face == b.face && a.shadow_color == b.shadow_color &&
+           a.face == b.face && a.family == b.family &&
+           a.line_height == b.line_height &&
+           a.letter_spacing == b.letter_spacing &&
+           a.decoration_color == b.decoration_color &&
+           a.decoration_thickness == b.decoration_thickness &&
+           a.shadow_color == b.shadow_color &&
            a.shadow_offset_x == b.shadow_offset_x &&
            a.shadow_offset_y == b.shadow_offset_y &&
            a.shadow_blur == b.shadow_blur;
@@ -590,7 +614,7 @@ std::uint64_t layout_cache_hash(libliui::ui::Painter &painter,
                                 const std::vector<Span> &spans,
                                 float max_width, const RunStyle &fallback) {
     // Bump when layout semantics or the hashed field set change.
-    const std::uint32_t version = 2;
+    const std::uint32_t version = 3;
     std::uint64_t hash = 1469598103934665603ull;
     hash = mix_layout_value(hash, version);
     hash = mix_layout_value(hash, painter.fonts().instance_id());
@@ -1324,7 +1348,11 @@ libliui_core_canvas_draw_text_runs(libliui_core_canvas *canvas, float x,
                             next_span->style.style.color.b !=
                                 span->style.style.color.b ||
                             next_span->style.style.color.a !=
-                                span->style.style.color.a) {
+                                span->style.style.color.a ||
+                            next_span->style.style.decoration_color !=
+                                span->style.style.decoration_color ||
+                            next_span->style.style.decoration_thickness !=
+                                span->style.style.decoration_thickness) {
 
                             break;
                         }

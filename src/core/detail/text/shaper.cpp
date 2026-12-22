@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <optional>
 #include <array>
+#include <bit>
 #include <inplace_vector>
 
 #include "core/utf8.hpp"
@@ -35,9 +36,32 @@ namespace libliui::text {
         return cp == ' ' || cp == '\t' || cp == 0x200d || cp == 0x20e3 || (cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0x300 && cp <= 0x36f) || (cp >= 0xe0020 && cp <= 0xe007f);
     }
 
-    const Shaped &Shaper::shape(std::string_view text, uint8_t features, uint16_t override_face) {
+    namespace {
+        void apply_letter_spacing(Shaped &out, float spacing) {
+            if (spacing == 0.0f || out.glyphs.empty()) {
+                return;
+            }
+            std::size_t index = 0;
+            std::uint32_t previous = out.glyphs.front().cluster;
+            for (std::size_t i = 1; i < out.glyphs.size(); ++i) {
+                if (out.glyphs[i].cluster != previous) {
+                    ++index;
+                    previous = out.glyphs[i].cluster;
+                }
+                if (index != 0) {
+                    out.glyphs[i].x += spacing * static_cast<float>(index);
+                }
+            }
+            out.width += spacing * static_cast<float>(index);
+        }
+    } // namespace
+
+    const Shaped &Shaper::shape(std::string_view text, uint8_t features, uint16_t override_face,
+                                float letter_spacing) {
         const uint32_t variant = static_cast<uint32_t>(features) | (override_face == no_face ? 0u : (static_cast<uint32_t>(override_face) + 1u) << 8);
-        const CacheKey::View key{text, variant};
+        const uint32_t spacing_bits =
+            std::bit_cast<uint32_t>(letter_spacing);
+        const CacheKey::View key{text, variant, spacing_bits};
         const uint32_t cur_frame = std::max<uint32_t>(frame_[surface_], 1);
         if (auto it = cache_.find(key); it != cache_.end()) {
             it->second.used[surface_] = cur_frame;
@@ -194,12 +218,14 @@ namespace libliui::text {
             }
         }
         out.width = pen;
+        apply_letter_spacing(out, letter_spacing);
         glyphs_ += out.glyphs.capacity();
         return out;
     }
 
     Shaped Shaper::shape_directed(std::string_view text, uint8_t features,
-                                  uint16_t override_face, bool rtl) {
+                                  uint16_t override_face, bool rtl,
+                                  float letter_spacing) {
         Shaped out;
         hb_font_t *override_hb =
             override_face == no_face ? nullptr : fonts_.face(override_face).hb;
@@ -282,6 +308,7 @@ namespace libliui::text {
             width += chunk.width;
         }
         out.width = width;
+        apply_letter_spacing(out, letter_spacing);
         return out;
     }
 

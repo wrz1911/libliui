@@ -11,6 +11,8 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "core/string_map.hpp"
@@ -57,6 +59,7 @@ namespace libliui::text {
     public:
         // Regular, medium and semibold. A family that lacks a weight falls back to the nearest it has.
         static constexpr int weights = 3;
+        static constexpr int slants = 2;
         static constexpr size_t max_open_previews = 24;
 
         // Resolves the family's fallback chains for each weight with fontconfig, then shuts fontconfig down.
@@ -72,6 +75,11 @@ namespace libliui::text {
         Fonts &operator=(const Fonts &) = delete;
 
         uint16_t face_for(char32_t cp, uint8_t features = 0, bool emoji = false) const;
+        // Resolves a primary family for one (weight bucket, italic) pair through
+        // Fontconfig. Missing glyphs inside that run still use the global
+        // fallback chain. Returns no_face when the family matches nothing.
+        uint16_t family_face(std::string_view family,
+                             uint8_t features = 0);
         // Registers an on-demand face (e.g. for live font-picker previews), lazily opened on first draw.
         uint16_t preview_face(const std::string &path, int index);
         bool is_color(uint16_t i) const {
@@ -97,8 +105,11 @@ namespace libliui::text {
         StringHashMap<MappedFile> mappings_;
         std::vector<Face> faces_;                           // every face once; stable indices for shaper/atlas caches
         std::uint64_t instance_id_ = next_instance_id();
-        std::array<std::vector<uint16_t>, weights> chains_; // full fallback order per weight
-        std::array<int, weights> latin_{-1, -1, -1}, cjk_{-1, -1, -1}, numeric_{-1, -1, -1}, mono_{-1, -1, -1}, lyrics_{-1, -1, -1}, alternate_{-1, -1, -1};
+        std::array<std::vector<uint16_t>, weights * slants> chains_;
+        std::array<int, weights * slants> latin_, cjk_, numeric_, mono_, lyrics_, alternate_;
+        std::unordered_map<std::string,
+                           std::array<uint16_t, weights * slants>>
+            family_faces_;
         int color_ = -1; // the colour emoji face
         uint64_t use_clock_ = 0;
         mutable std::array<uint64_t, 1024> lookup_cache_{}; // direct-mapped (cp, weight, flags) -> face index

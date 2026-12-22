@@ -18,7 +18,8 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   checked 等状态仍由调用方传入；
 - `ui::DocumentBuilder`（C++26 便捷器，不新增 C ABI 符号）把多行文本拆成
   `DocumentBlock` 并生成 `DocumentDesc`；`add`/`add_owned` 生成单 run 块，
-  `add_runs`/`add_owned_runs` 生成多 run 段落（粗体、行内代码、链接），
+  `add_runs`/`add_owned_runs` 生成多 run 段落（粗体、斜体、行内代码、链接；
+  `LIBLIUI_UI_DOCUMENT_RUN_ITALIC`，B-757），
   `add_empty_block` 生成 `RULE` 等无 run 块；块可带
   `LIBLIUI_UI_DOCUMENT_BLOCK_*` 样式（CODE 底色/描边/圆角、QUOTE 左侧
   竖条、RULE 细线）与 `pad_x`/`pad_y`；`add` 借用文本，`add_owned`/

@@ -23,6 +23,7 @@ struct DocumentRun {
     TextRole role = TextRole::body;
     ThemeColor color = ThemeColor::text;
     bool bold = false;
+    bool italic = false;
     bool underline = false;
     bool mono = false;
     std::string_view link;
@@ -272,6 +273,7 @@ make_document_view(const DocumentDesc &desc) {
             public_run.color = static_cast<std::uint32_t>(run.color);
             public_run.flags =
                 (run.bold ? LIBLIUI_UI_DOCUMENT_RUN_BOLD : 0u) |
+                (run.italic ? LIBLIUI_UI_DOCUMENT_RUN_ITALIC : 0u) |
                 (run.underline ? LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE : 0u) |
                 (run.mono ? LIBLIUI_UI_DOCUMENT_RUN_MONO : 0u);
             public_run.link = run.link.empty() ? nullptr : run.link.data();

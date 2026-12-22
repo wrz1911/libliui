@@ -390,6 +390,11 @@ libliui_core_canvas_draw_icon
   不含解码/源矩形/命中测试；
 - 核心 Canvas 阴影变体：`draw_shadow_rotated` 使用绕中心顺时针弧度，
   `draw_shadow_cutout` 遮罩圆角矩形内部；blur 必须 >0；
+- 文本样式（B-757）：`libliui_text_style` 末尾追加 `weight`、`family`/
+  `family_length`、`line_height`、`letter_spacing`、`decoration_color`、
+  `decoration_thickness`；旧 `struct_size` 只读取已覆盖字段。`family` 是
+  调用期间借用的 UTF-8，复制进 `libliui_core_text` 时由对象保存；字形选择、
+  line-height、letter-spacing 进入布局与 shaping 缓存键；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`、
   `libliui_core_text_metrics`（含 `struct_size`）；Window/Canvas/输入事件的
   C++26 封装为

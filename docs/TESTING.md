@@ -6284,7 +6284,8 @@ ctest --test-dir build -R '^jing\.markdown$' --output-on-failure
   code_copy_label`；核心渲染不再硬编码景的复制链接；不提供复制回调且无语言标签时
   不生成代码块标题行；
 - 支持范围仍为轻量 Markdown：ATX 标题、围栏代码块、引用、列表、分隔线、GFM 表格、
-  行内粗体/代码/链接；不支持斜体（文档模型无 italic）、HTML、引用式链接与转义；
+  行内粗体/代码/链接；B-757 已补斜体（`*em*`/`_em_`），仍不支持 HTML、
+  引用式链接与转义；
 - `jing.markdown` 同时覆盖公共 API（无应用专用链接）与自定义 `code_copy_link`；
   Jing 真实窗口构建通过。
 - B-743：Jing 的 `examples/jing/main.cpp` 直接 include `libliui/ui/markdown.hpp` 并使用
@@ -6572,3 +6573,34 @@ python3 scripts/check_docs_links.py
   - 3 content hint：本轮未单独报告，暂记为未确认；
   - 5 change cause：只实现，KWin 环境下未测到实际效果，未验证；
   - 6 language/action/输入面板：只实现，KWin 环境下未测到触发，未验证。
+
+
+## 336. 文本斜体、行高、字距、字体族/字重与装饰扩展（B-757，2026-12-22）
+
+```sh
+cmake --build --preset jing-release
+ctest --preset jing-release --output-on-failure
+python3 tests/core/check_llm_api_index.py --check
+python3 scripts/check_docs_links.py
+```
+
+- `libliui_text_style` 末尾追加 `weight`、`family`/`family_length`、
+  `line_height`、`letter_spacing`、`decoration_color`、
+  `decoration_thickness`；新增 `LIBLIUI_TEXT_STYLE_ITALIC`（C ABI 追加）。
+  旧 `struct_size` 仍接受并读取已覆盖字段；`family` 借用 UTF-8，进入
+  `libliui_core_text` 时深拷贝。
+- 斜体由 Fontconfig 选择斜体字面，无斜体时按 Fontconfig 回退，不做合成
+  倾斜；run 级 family 经 Fontconfig 懒解析，缺失字形回退全局配置链；
+  weight 映射到现有 regular/medium/semibold 最近档（0 沿用 BOLD）。
+- 行高是逻辑像素最小行盒高度（0=字体度量，不压过字体升降部；额外空间
+  居中）；字距是字素簇之间的额外逻辑像素（>=0），进入 Shaper 缓存键、
+  换行、caret/hit/selection、省略号与绘制；装饰颜色/厚度只影响装饰绘制。
+- UI document 增加 `LIBLIUI_UI_DOCUMENT_RUN_ITALIC`，Markdown 支持
+  `*italic*`/`_italic_`；xun 的公开节点样式暂未暴露这些新字段（IMP-37）。
+- 测试：`core.cpp_application` 新增行高、字距宽度/caret、italic、run 级
+  family/weight、旧 struct_size 断言；`jing.markdown` 新增 `*em*`/`_em_`
+  断言；`core.canvas_core_offscreen` 新增装饰颜色/厚度像素断言（本环境
+  无 Wayland，CTest 显示 Skipped）。
+- 全量：`ctest --preset jing-release --output-on-failure` 161 项测试、
+  52 项 Skipped、`100% tests passed out of 161`，退出码 0；ABI 头快照已
+  重新生成，公开 C 符号仍为 741、头文件 236。

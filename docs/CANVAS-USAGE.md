@@ -299,6 +299,12 @@ measure/hit-test/selection/caret，也不扩展布局高度。`LIBLIUI_TEXT_STYL
 取 HarfBuzz OS/2 strikeout offset/size，overline 取字体 ascender；字体缺少对应
 度量时回退到 `0.45*descent`、`size*6/21`、`ascent`。
 
+`decoration_color`（alpha 0 用文字色）与 `decoration_thickness`
+（0 用字体度量，逻辑像素）只覆盖装饰线外观；`italic` 使用 Fontconfig
+斜体字面，字体族无斜体时按 Fontconfig 回退（不做合成倾斜）；`family` 与
+`weight` 是 run 级选择，`line_height` 是最小行盒高度（逻辑像素，0 自动），
+`letter_spacing` 是字素簇之间的额外逻辑像素（>=0），见 B-757。
+
 ### 4.6 文本轮廓 Path
 
 `Text::outline(canvas, x, y)` / `libliui_core_text_outline` 使用文本 shaping

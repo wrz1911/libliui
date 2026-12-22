@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -75,6 +76,16 @@ int text_layout_failures() {
     canvas.height = 400.0f;
     canvas.scale = 1.0f;
 
+    const std::uint16_t family_regular =
+        fonts.family_face("Noto Sans", 0);
+    check(family_regular != libliui::text::no_face,
+          "run-level family resolves Noto Sans");
+    const std::uint16_t family_italic =
+        fonts.family_face("Noto Sans", libliui::text::italic);
+    check(family_italic != libliui::text::no_face &&
+              family_italic != family_regular,
+          "run-level italic resolves the family's italic face");
+
     const libliui_text_style body =
         style(14.0f, libliui_color{1.0f, 1.0f, 1.0f, 1.0f});
     const libliui_text_style bold =
@@ -120,6 +131,93 @@ int text_layout_failures() {
               LIBLIUI_RESULT_OK &&
               decorated_layout.width > 0.0f,
           "measure accepts strikethrough and overline styles");
+
+    libliui_text_style tall_style = body;
+    tall_style.line_height = 40.0f;
+    libliui_core_text_run tall_run[] = {
+        run("a\nb", tall_style, 42),
+    };
+    libliui_core_text_layout tall_layout{};
+    tall_layout.struct_size = sizeof(tall_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, tall_run, 1, 400.0f, &tall_layout) ==
+              LIBLIUI_RESULT_OK,
+          "measure line-height style");
+    check(tall_layout.line_count == 2 &&
+              tall_layout.height >= 80.0f - 0.01f,
+          "line height enlarges every line box and total height");
+
+    libliui_text_style spaced_style = body;
+    spaced_style.letter_spacing = 10.0f;
+    libliui_core_text_run plain_pair[] = {run("ab", body, 43)};
+    libliui_core_text_run spaced_pair[] = {run("ab", spaced_style, 43)};
+    libliui_core_text_layout plain_pair_layout{};
+    plain_pair_layout.struct_size = sizeof(plain_pair_layout);
+    libliui_core_text_layout spaced_pair_layout{};
+    spaced_pair_layout.struct_size = sizeof(spaced_pair_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, plain_pair, 1, 400.0f, &plain_pair_layout) ==
+              LIBLIUI_RESULT_OK &&
+              libliui_core_canvas_measure_text_runs(
+                  &canvas, spaced_pair, 1, 400.0f,
+                  &spaced_pair_layout) == LIBLIUI_RESULT_OK,
+          "measure letter-spacing style");
+    check(std::fabs((spaced_pair_layout.width -
+                     plain_pair_layout.width) - 10.0f) < 0.1f,
+          "letter spacing adds one gap between two clusters");
+    libliui_core_text_caret_info plain_caret{};
+    plain_caret.struct_size = sizeof(plain_caret);
+    libliui_core_text_caret_info spaced_caret{};
+    spaced_caret.struct_size = sizeof(spaced_caret);
+    check(libliui_core_canvas_text_runs_caret(
+              &canvas, plain_pair, 1, 400.0f, 1,
+              LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &plain_caret) ==
+              LIBLIUI_RESULT_OK &&
+              libliui_core_canvas_text_runs_caret(
+                  &canvas, spaced_pair, 1, 400.0f, 1,
+                  LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &spaced_caret) ==
+                  LIBLIUI_RESULT_OK &&
+              std::fabs((spaced_caret.rect.x - plain_caret.rect.x) -
+                        10.0f) < 0.1f,
+          "caret uses the same letter-spacing advance");
+
+    libliui_text_style italic_style = body;
+    italic_style.flags |= LIBLIUI_TEXT_STYLE_ITALIC;
+    libliui_core_text_run italic_run[] = {run("Italic", italic_style, 44)};
+    libliui_core_text_layout italic_layout{};
+    italic_layout.struct_size = sizeof(italic_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, italic_run, 1, 400.0f, &italic_layout) ==
+              LIBLIUI_RESULT_OK &&
+              italic_layout.width > 0.0f,
+          "italic flag is accepted by the text layout");
+    libliui_text_style family_style = body;
+    family_style.family = "Noto Sans";
+    family_style.family_length =
+        static_cast<std::uint32_t>(std::strlen(family_style.family));
+    family_style.weight = 600;
+    libliui_core_text_run family_run[] = {
+        run("Family 字体", family_style, 45),
+    };
+    libliui_core_text_layout family_layout{};
+    family_layout.struct_size = sizeof(family_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, family_run, 1, 400.0f, &family_layout) ==
+              LIBLIUI_RESULT_OK &&
+              family_layout.width > 0.0f,
+          "run-level family and weight reach the layout");
+    libliui_text_style legacy_style = body;
+    legacy_style.struct_size =
+        static_cast<std::uint32_t>(offsetof(libliui_text_style, weight));
+    libliui_core_text_run legacy_style_run[] = {
+        run("legacy", legacy_style, 46),
+    };
+    libliui_core_text_layout legacy_style_layout{};
+    legacy_style_layout.struct_size = sizeof(legacy_style_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, legacy_style_run, 1, 400.0f,
+              &legacy_style_layout) == LIBLIUI_RESULT_OK,
+          "older text-style struct_size remains accepted");
 
     libliui_core_text_run wrapped[] = {
         run("one two three four five six seven eight", body, 3),

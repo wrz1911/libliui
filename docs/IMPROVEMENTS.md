@@ -9,8 +9,9 @@
 > 优先级：**P0** 正确性/流程止血；**P1** 公共能力闭包；**P2** 增强或后置。
 > 同组内先做不依赖决策的项。P0（IMP-01..IMP-04）已完成（B-745..B-748）；
 > IMP-05 已完成（B-749，公开 header-only 交互法层）；IMP-06 已完成
-> （B-750，公开 TextEdit 键位助手）；下一项建议 IMP-07/IMP-08 文本能力或
-> IMP-14 手动压缩。
+> （B-750，公开 TextEdit 键位助手）；IMP-07..11 已完成（B-757，斜体、
+> 行高、字距、字体族/字重、装饰颜色/厚度）；下一项建议 IMP-12 Markdown
+> 补齐或 IMP-14 手动压缩。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -128,7 +129,7 @@
     另修 Wayland 端）。测试 `ui.text_edit` 覆盖；完整验收见
     `docs/TESTING.md` §330。
 
-- [ ] **IMP-07（P1）文本斜体**
+- [x] **IMP-07（P1）文本斜体**
   - 现状：core 文本样式 flags 只有 BOLD/UNDERLINE/STRIKETHROUGH/OVERLINE/
     MONO/ALTERNATE（`../include/libliui/core/canvas.h#L80-L86`）；document
     run 只有 BOLD/UNDERLINE/MONO（`../include/libliui/ui/document.h#L14-L16`）；
@@ -137,21 +138,31 @@
     UI document 与控件可传 italic；Markdown 支持 `*`/`_` 斜体；不破坏旧
     `struct_size` 与既有文本测量；补布局/像素测试；xun 若暴露对应样式则
     同步。字体无斜体字形时采用合成倾斜需写明策略并测试。
+  - 已完成（B-757）：`LIBLIUI_TEXT_STYLE_ITALIC`、Fontconfig 斜体面选择
+    （无合成倾斜，缺失时按 Fontconfig 回退并在文档写明）、公开 UI
+    document italic 与 Markdown `*em*`/`_em_`；核心布局测试与
+    `jing.markdown` 通过。
 
-- [ ] **IMP-08（P1）行高（line-height）控制**
+- [x] **IMP-08（P1）行高（line-height）控制**
   - 现状：只有字体度量 `line_height`；`libliui_text_style` 只有
     flags/size/color（`../include/libliui/core/canvas.h#L100-L104`），布局
     输出只有 width/height/line_count（`../include/libliui/core/text_layout.h#L29-L34`）。
   - 验收：文本样式/布局提供行高设置（倍数或像素，二选一并写清语义）；
     measure、行盒基线、hit/position/caret/selection、ellipsis/shrink 与 UI
     控件一致；默认值保持现有行为；测试与 ABI/索引/文档同步。
+  - 已完成（B-757）：`libliui_text_style.line_height` 为逻辑像素、0=字体
+    度量、正值是最小行盒高度（不压过字体升降部）；核心布局/基线/caret/
+    选中/hit/度量与 Painter text_in 一致；默认 0 行为不变。
 
-- [ ] **IMP-09（P1）字距（letter-spacing）控制**
+- [x] **IMP-09（P1）字距（letter-spacing）控制**
   - 现状：无 letter-spacing。
   - 验收：公开文本样式可设置字距；测量/绘制/hit/选区/caret 使用同一度量；
     0 值保持现有行为；测试、ABI/索引/文档同步。
+  - 已完成（B-757）：`letter_spacing` 为字素簇之间的额外逻辑像素，进入
+    Shaper 缓存键（含 em 量化位），布局/绘制/hit/选区/caret/换行/省略号
+    共用；0 保持原行为。
 
-- [ ] **IMP-10（P1）字体族/字重选择扩展**
+- [x] **IMP-10（P1）字体族/字重选择扩展**
   - 现状：全局只有 5 个字体槽（`../include/libliui/core/font.h#L17-L29`），
     xun 节点级只有 default/alternate（`../include/libliui/xun.hpp#L252`），
     字重只有 bold 位。
@@ -159,15 +170,23 @@
     与 Atlas 缓存键如何包含新字段）；实现并测试；
     `libliui_core_list_system_fonts` 枚举的 family 至少可用于设置面板与
     一个真实文本样例；ABI/索引/文档同步。
+  - 已完成（B-757）：`libliui_text_style` 追加 run 级 `family` 与 `weight`
+    （0 沿用 BOLD；100..900 映射到现有 regular/medium/semibold 最近档）；
+    family 经 Fontconfig 懒解析，缺失字形回退全局配置链；解析后的 face 进入
+    Shaper/Atlas/布局缓存键。`family_face` 与真实文本布局测试通过，UI
+    设计器/设置面板可直接使用 `libliui_core_list_system_fonts` 的 family。
 
-- [ ] **IMP-11（P1）文本装饰颜色/厚度**
+- [x] **IMP-11（P1）文本装饰颜色/厚度**
   - 现状：装饰只按字体度量绘制，颜色/厚度不可配置
     （`CANVAS-ROADMAP.md#L129-L135`）。
   - 验收：公开样式增加装饰颜色/厚度字段（可选，默认沿用当前字体度量）；
     draw 与测量保持解耦；测试；ABI/索引/文档同步。
+  - 已完成（B-757）：`decoration_color`（alpha 0 用文字色）与
+    `decoration_thickness`（0 用字体度量，逻辑像素）；Painter 装饰线、
+    布局 run 分组/哈希已包含字段，测量不受装饰影响。
 
-- [ ] **IMP-12（P1）Markdown 补齐：转义、斜体、引用式链接、富文本范围**
-  - 现状：无转义、无斜体、无引用式链接
+- [ ] **IMP-12（P1）Markdown 补齐：转义、引用式链接、富文本范围（斜体已补）**
+  - 现状：无转义、无引用式链接；斜体（`*em*`/`_em_`）已由 B-757 补上
     （`../include/libliui/ui/markdown.hpp#L12-L15`）；景的用户消息/推理/
     shell 输出仍纯文本（`JING.md#L819-L820`）。
   - 验收：反斜杠转义支持，字面 `**`/`*`/`[`/反引号不被误解析；斜体依赖

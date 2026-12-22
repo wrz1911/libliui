@@ -882,8 +882,8 @@ namespace libliui::ui {
     }
 
     void Painter::note(std::string_view s, float x, float baseline, float width, const TextStyle &style, bool ellipsized) {
-        const float a = ascent(style.size);
-        note(s, {x, baseline - a, width, a + descent(style.size)}, std::max(style.color.a, wipe_ ? wipe_->rest.a : 0.f) * alpha_, ellipsized, false);
+        const float a = ascent(style);
+        note(s, {x, baseline - a, width, a + descent(style)}, std::max(style.color.a, wipe_ ? wipe_->rest.a : 0.f) * alpha_, ellipsized, false);
     }
 
     void Painter::note(std::string_view s, Rect box, float alpha, bool ellipsized, bool icon) {
@@ -914,7 +914,10 @@ namespace libliui::ui {
             return width;
         }
         // Keep whole clusters that fit before the ellipsis.
-        const auto &dots = shaper_.shape("…", style.features & (text::medium | text::semibold | text::lyrics), style.face);
+        const auto &dots = shaper_.shape(
+            "…",
+            style.features & (text::medium | text::semibold | text::lyrics),
+            resolved_face(style), letter_spacing_em(style));
         float limit = (max_width - dots.width * style.size) / style.size;
         size_t n = 0;
         while (n < shaped.glyphs.size()) {
@@ -952,7 +955,11 @@ namespace libliui::ui {
                 return 0.f;
             }
         }
-        return text_shaped(x, baseline, s, shaper_.shape(s, style.features, style.face), style, max_width);
+        return text_shaped(
+            x, baseline, s,
+            shaper_.shape(s, style.features, resolved_face(style),
+                          letter_spacing_em(style)),
+            style, max_width);
     }
 
     void Painter::text_decorations(float x0, float x1, float baseline,
@@ -966,14 +973,17 @@ namespace libliui::ui {
         const float width = std::abs(x1 - x0);
         const float base_thickness =
             std::max(1.0f, 1.0f / std::max(1.0f, scale_));
-        float underline_y = baseline + descent(style.size) * 0.45f;
+        float underline_y = baseline + descent(style) * 0.45f;
         float underline_thickness = base_thickness;
         float strike_y = baseline - style.size * (6.0f / 21.0f);
         float strike_thickness = base_thickness;
-        float overline_y = baseline - ascent(style.size);
+        float overline_y = baseline - ascent(style);
         float overline_thickness = base_thickness;
         if (face_index == text::no_face) {
             face_index = style.face;
+        }
+        if (face_index == text::no_face && !style.family.empty()) {
+            face_index = fonts_.family_face(style.family, style.features);
         }
         if (face_index == text::no_face) {
             face_index = fonts_.face_for(U'H', style.features, false);
@@ -1020,8 +1030,17 @@ namespace libliui::ui {
                 }
             }
         }
+        if (style.decoration_thickness > 0.0f) {
+            const float thickness = style.decoration_thickness;
+            underline_thickness = thickness;
+            strike_thickness = thickness;
+            overline_thickness = thickness;
+        }
+        const Color decoration_color =
+            style.decoration_color.a > 0.0f ? style.decoration_color
+                                           : style.color;
         const auto line = [&](float y, float thickness) {
-            rect({left, y, width, thickness}, style.color);
+            rect({left, y, width, thickness}, decoration_color);
         };
         if (underline) {
             line(underline_y, underline_thickness);
@@ -1044,7 +1063,7 @@ namespace libliui::ui {
                 max_w = measured + 0.5f;
             }
         }
-        const float a = ascent(style.size), d = descent(style.size);
+        const float a = line_ascent(style), d = line_descent(style);
         return text_shaped(x, r.y + (r.h - a - d) / 2 + a, s, shaped, style, max_w);
     }
 
@@ -1054,7 +1073,7 @@ namespace libliui::ui {
         }
         if (!recording_ && zoom_ == 1.f && lifts_.empty()) {
             const float px = style.size * scale_;
-            const float a = ascent(style.size), d = descent(style.size);
+            const float a = line_ascent(style), d = line_descent(style);
             const float by = snap(r.y + (r.h - a - d) / 2 + a + oy_);
             const auto &c = clip_;
             if (by - px * 1.6f >= c[3] || by + px * 0.8f <= c[1]) {
@@ -1064,11 +1083,18 @@ namespace libliui::ui {
                 return 0.f;
             }
         }
-        return text_in_shaped(r, s, shaper_.shape(s, style.features, style.face), style, align);
+        return text_in_shaped(
+            r, s,
+            shaper_.shape(s, style.features, resolved_face(style),
+                          letter_spacing_em(style)),
+            style, align);
     }
 
     float Painter::measure(std::string_view s, const TextStyle &style) {
-        return shaper_.shape(s, style.features, style.face).width * style.size;
+        return shaper_.shape(s, style.features, resolved_face(style),
+                             letter_spacing_em(style))
+                   .width *
+               style.size;
     }
 
     void Painter::push_clip(Rect r) {
@@ -1102,8 +1128,10 @@ namespace libliui::ui {
 
     // Line breaking at spaces and around CJK characters, from a single shaping pass. The lines point into s.
     void Painter::wrap_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features,
-                            bool balanced, uint16_t face) {
-        const text::Shaped &sh = shape(s, {.size = size, .features = features, .face = face});
+                            bool balanced, uint16_t face, float letter_spacing) {
+        const text::Shaped &sh = shaper_.shape(
+            s, features, face,
+            size > 0.0f ? letter_spacing / size : 0.0f);
         if (sh.width * size <= width || sh.glyphs.size() < 2) {
             out.push_back(s);
             return;
@@ -1273,17 +1301,21 @@ namespace libliui::ui {
     }
 
     void Painter::wrap_lines_into(std::vector<std::string_view> &out, std::string_view s, float size, float width,
-                                  uint8_t features, bool balanced, uint16_t face) {
+                                  uint8_t features, bool balanced, uint16_t face,
+                                  float letter_spacing) {
         out.clear();
         for (auto part : std::views::split(s, '\n')) {
-            wrap_into(out, std::string_view(part.begin(), part.end()), size, width, features, balanced, face);
+            wrap_into(out, std::string_view(part.begin(), part.end()), size,
+                      width, features, balanced, face, letter_spacing);
         }
     }
 
     std::vector<std::string_view> Painter::wrap_lines(std::string_view s, float size, float width, uint8_t features,
-                                                      bool balanced, uint16_t face) {
+                                                      bool balanced, uint16_t face,
+                                                      float letter_spacing) {
         std::vector<std::string_view> out;
-        wrap_lines_into(out, s, size, width, features, balanced, face);
+        wrap_lines_into(out, s, size, width, features, balanced, face,
+                        letter_spacing);
         return out;
     }
 

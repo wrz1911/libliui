@@ -12,26 +12,19 @@
 
 #include "text/grapheme.hpp"
 #include "text_outline_internal.hpp"
+#include "text/public_style.hpp"
 
 namespace {
 
-constexpr std::uint32_t known_style_flags =
-    LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE |
-    LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE |
-    LIBLIUI_TEXT_STYLE_MONO | LIBLIUI_TEXT_STYLE_ALTERNATE;
-
 struct StoredRun {
     std::string text;
+    std::string family;
     libliui_text_style style{};
     std::uint32_t tag = 0;
 };
 
 bool valid_style(const libliui_text_style &style) noexcept {
-    return style.struct_size >= sizeof(style) &&
-           (style.flags & ~known_style_flags) == 0 &&
-           std::isfinite(style.size) && style.size > 0.0f &&
-           std::isfinite(style.color.r) && std::isfinite(style.color.g) &&
-           std::isfinite(style.color.b) && std::isfinite(style.color.a);
+    return libliui::text::public_style::valid(style);
 }
 
 bool valid_runs(const libliui_core_text_run *runs,
@@ -59,6 +52,10 @@ make_views(const std::vector<StoredRun> &runs) {
         view.utf8 = run.text.empty() ? nullptr : run.text.data();
         view.utf8_length = static_cast<std::uint32_t>(run.text.size());
         view.style = run.style;
+        view.style.family =
+            run.family.empty() ? nullptr : run.family.data();
+        view.style.family_length =
+            static_cast<std::uint32_t>(run.family.size());
         view.tag = run.tag;
         views.push_back(view);
     }
@@ -107,6 +104,8 @@ libliui_core_text_create(const libliui_core_text_run *runs,
                 stored.text.assign(source.utf8, source.utf8_length);
             }
             stored.style = source.style;
+            stored.family =
+                libliui::text::public_style::family(source.style);
             stored.tag = source.tag;
             text->runs.push_back(std::move(stored));
         }

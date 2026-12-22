@@ -56,6 +56,15 @@
   装饰/阴影，颜色字形返回 UNSUPPORTED；UAX #14 无断点的超长词/URL 会按
   扩展字素边界回退折行（仅单个字素宽于 max_width 时才允许溢出，B-755），
   caret/hit/selection 都使用同一布局结果；
+- 文本样式扩展（B-757）：`LIBLIUI_TEXT_STYLE_ITALIC` 由 Fontconfig 选择
+  斜体字面，字体族无斜体时按 Fontconfig 回退（不做合成倾斜）；run 级
+  `family` 经 Fontconfig 懒解析，缺失字形回退全局配置链；`weight` 0 沿用
+  BOLD，100..900 映射到现有 regular/medium/semibold 最近档；`line_height`
+  以逻辑像素给出最小行盒高度（0=字体度量，不压过字体升降部，额外空间居中
+  分配）；`letter_spacing` 为字素簇之间额外逻辑像素（>=0），进入 shaping
+  缓存与 wrap/caret/hit/selection；`decoration_color`（alpha 0=文字色）和
+  `decoration_thickness`（0=字体度量）只影响装饰绘制，不影响布局/测量；
+  旧 `libliui_text_style.struct_size`（不含新字段）继续接受；
 - 路径描边：`libliui_core_canvas_stroke_path` / C++26 `stroke_path` 以及
   styled `stroke_path_style`；支持 butt/round/square cap、miter/round/bevel
   join、miter limit、虚线模式与 dash offset（B-586：`dashes`/`dash_count`/

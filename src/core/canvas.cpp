@@ -15,6 +15,7 @@
 #include "libliui/core/path.h"
 #include "gfx/mask_blur.hpp"
 #include "text/icons.hpp"
+#include "text/public_style.hpp"
 #include "ui/painter.hpp"
 
 namespace {
@@ -44,28 +45,8 @@ bool valid_shadow(const libliui_shadow *shadow) noexcept {
 }
 
 bool valid_text_style(const libliui_text_style *style) noexcept {
-    constexpr std::uint32_t known_flags =
-        LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE |
-        LIBLIUI_TEXT_STYLE_STRIKETHROUGH | LIBLIUI_TEXT_STYLE_OVERLINE |
-        LIBLIUI_TEXT_STYLE_MONO | LIBLIUI_TEXT_STYLE_ALTERNATE;
-    return style != nullptr && style->struct_size >= sizeof(*style) &&
-           (style->flags & ~known_flags) == 0 &&
-           std::isfinite(style->size) && style->size > 0.0f &&
-           valid_color(style->color);
-}
-
-std::uint8_t text_features(std::uint32_t flags) noexcept {
-    std::uint8_t features = 0;
-    if ((flags & LIBLIUI_TEXT_STYLE_BOLD) != 0) {
-        features |= libliui::text::semibold;
-    }
-    if ((flags & LIBLIUI_TEXT_STYLE_MONO) != 0) {
-        features |= libliui::text::mono;
-    }
-    if ((flags & LIBLIUI_TEXT_STYLE_ALTERNATE) != 0) {
-        features |= libliui::text::alternate;
-    }
-    return features;
+    return style != nullptr &&
+           libliui::text::public_style::valid(*style);
 }
 
 libliui::ui::TextStyle make_text_style(const libliui_text_style *style,
@@ -74,9 +55,23 @@ libliui::ui::TextStyle make_text_style(const libliui_text_style *style,
         .size = style->size,
         .color = libliui::ui::Color{style->color.r, style->color.g,
                                     style->color.b, style->color.a},
-        .features = text_features(style->flags),
+        .features = libliui::text::public_style::features(*style),
         .silhouette = false,
+        .family = libliui::text::public_style::family(*style),
         .face = libliui::text::no_face,
+        .line_height =
+            libliui::text::public_style::line_height(*style),
+        .letter_spacing =
+            libliui::text::public_style::letter_spacing(*style),
+        .decoration_color =
+            [&] {
+                const libliui_color color =
+                    libliui::text::public_style::decoration_color(*style);
+                return libliui::ui::Color{color.r, color.g, color.b,
+                                          color.a};
+            }(),
+        .decoration_thickness =
+            libliui::text::public_style::decoration_thickness(*style),
     };
     if (shadow != nullptr && shadow->color.a > 0.0f) {
         result.shadow_color =
@@ -1294,11 +1289,19 @@ libliui_core_canvas_text_metrics(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     try {
-        const float ascent = canvas->painter->ascent(style->size);
-        const float descent = canvas->painter->descent(style->size);
+        const libliui::ui::TextStyle text_style =
+            make_text_style(style);
+        const float base_ascent = canvas->painter->ascent(text_style);
+        const float base_descent = canvas->painter->descent(text_style);
+        const float specified = text_style.line_height;
+        const float line_height =
+            std::max(base_ascent + base_descent, specified);
+        const float ascent =
+            base_ascent + (line_height - base_ascent - base_descent) * 0.5f;
+        const float descent = line_height - ascent;
         out_metrics->ascent = ascent;
         out_metrics->descent = descent;
-        out_metrics->line_height = ascent + descent;
+        out_metrics->line_height = line_height;
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;

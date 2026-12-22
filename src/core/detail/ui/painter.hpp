@@ -183,30 +183,57 @@ namespace libliui::ui {
         // Display text wraps at word and CJK boundaries; returned views borrow s. features: as in the style it is
         // drawn with, since a heavier weight is wider.
         void wrap_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features = 0,
-                       bool balanced = false, uint16_t face = text::no_face);
+                       bool balanced = false, uint16_t face = text::no_face,
+                       float letter_spacing = 0.0f);
         void wrap_into(std::vector<std::string_view> &out, std::string_view s, const TextStyle &style, float width,
                        bool balanced = false) {
-            wrap_into(out, s, style.size, width, style.features, balanced, style.face);
+            wrap_into(out, s, style.size, width, style.features, balanced,
+                      resolved_face(style), style.letter_spacing);
         }
         // Explicit line breaks and blank lines stay.
         void wrap_lines_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features = 0,
-                             bool balanced = false, uint16_t face = text::no_face);
+                             bool balanced = false, uint16_t face = text::no_face,
+                             float letter_spacing = 0.0f);
         void wrap_lines_into(std::vector<std::string_view> &out, std::string_view s, const TextStyle &style, float width,
                              bool balanced = false) {
-            wrap_lines_into(out, s, style.size, width, style.features, balanced, style.face);
+            wrap_lines_into(out, s, style.size, width, style.features, balanced,
+                            resolved_face(style), style.letter_spacing);
         }
         std::vector<std::string_view> wrap_lines(std::string_view s, float size, float width, uint8_t features = 0,
-                                                 bool balanced = false, uint16_t face = text::no_face);
+                                                 bool balanced = false, uint16_t face = text::no_face,
+                                                 float letter_spacing = 0.0f);
         std::vector<std::string_view> wrap_lines(std::string_view s, const TextStyle &style, float width,
                                                  bool balanced = false) {
-            return wrap_lines(s, style.size, width, style.features, balanced, style.face);
+            return wrap_lines(s, style.size, width, style.features, balanced,
+                              resolved_face(style), style.letter_spacing);
+        }
+        uint16_t resolved_face(const TextStyle &style) {
+            if (style.face != text::no_face) {
+                return style.face;
+            }
+            if (!style.family.empty()) {
+                const uint16_t face =
+                    fonts_.family_face(style.family, style.features);
+                if (face != text::no_face) {
+                    return face;
+                }
+            }
+            return text::no_face;
+        }
+        float letter_spacing_em(const TextStyle &style) const {
+            return style.size > 0.0f
+                       ? style.letter_spacing / style.size
+                       : 0.0f;
         }
         const text::Shaped &shape(std::string_view s, const TextStyle &style) {
-            return shaper_.shape(s, style.features, style.face);
+            return shaper_.shape(s, style.features, resolved_face(style),
+                                 letter_spacing_em(style));
         }
         text::Shaped shape_directed(std::string_view s, const TextStyle &style,
                                     bool rtl) {
-            return shaper_.shape_directed(s, style.features, style.face, rtl);
+            return shaper_.shape_directed(s, style.features,
+                                          resolved_face(style), rtl,
+                                          letter_spacing_em(style));
         }
         text::Fonts &fonts() {
             return fonts_;
@@ -219,6 +246,32 @@ namespace libliui::ui {
         }
         float descent(float size) {
             return fonts_.face(0).descender * size;
+        }
+        float ascent(const TextStyle &style) {
+            const uint16_t face = resolved_face(style);
+            return (face == text::no_face ? fonts_.face(0)
+                                          : fonts_.face(face))
+                       .ascender *
+                   style.size;
+        }
+        float descent(const TextStyle &style) {
+            const uint16_t face = resolved_face(style);
+            return (face == text::no_face ? fonts_.face(0)
+                                          : fonts_.face(face))
+                       .descender *
+                   style.size;
+        }
+        float line_height(const TextStyle &style) {
+            return std::max(ascent(style) + descent(style),
+                            style.line_height);
+        }
+        float line_ascent(const TextStyle &style) {
+            const float base = ascent(style) + descent(style);
+            const float height = std::max(base, style.line_height);
+            return ascent(style) + (height - base) * 0.5f;
+        }
+        float line_descent(const TextStyle &style) {
+            return line_height(style) - line_ascent(style);
         }
 
         // For tests: the text and icons drawn since begin(), where they landed and how much of them showed. Off unless

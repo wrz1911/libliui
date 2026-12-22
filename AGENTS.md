@@ -952,6 +952,13 @@
   用户手测（2026-12-22）：基础回归、字段切换、preedit 范围通过；content
   hint 未单独确认；change cause 与 language/action/输入面板只实现，
   KWin 环境下未测到/未实际测试，**均不能记为已验证**。
+- 文本排版能力（B-757，2026-12-22，IMP-07..11）：`libliui_text_style`
+  追加 italic（Fontconfig 斜体面，无合成倾斜）、run 级 family/weight、
+  line_height（逻辑像素最小行盒）、letter_spacing（簇间逻辑像素）、
+  decoration_color/thickness；旧 struct_size 兼容；Shaper 缓存键包含字距，
+  family 按解析后的面进入布局/Atlas 缓存，缺失字形回退全局链；UI document
+  与 Markdown 支持 italic；xun 公开节点样式未暴露新字段（IMP-37）；
+  `core.cpp_application`、`jing.markdown` 回归通过。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

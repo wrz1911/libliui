@@ -53,25 +53,6 @@ struct TextPosition {
 
 namespace detail {
 
-inline libliui_text_style public_text_style(const TextStyle &style) {
-    libliui_text_style result{};
-    result.struct_size = sizeof(result);
-    result.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
-                   (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
-                   (style.strikethrough
-                        ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
-                        : 0u) |
-                   (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u);
-    if (style.alternate) {
-        result.flags |= LIBLIUI_TEXT_STYLE_ALTERNATE;
-    }
-    result.size = style.size;
-    result.color =
-        libliui_color{style.color.r, style.color.g, style.color.b,
-                      style.color.a};
-    return result;
-}
-
 inline std::expected<std::vector<libliui_core_text_run>, Error>
 public_text_runs(std::span<const TextRun> runs) {
     std::vector<libliui_core_text_run> result;

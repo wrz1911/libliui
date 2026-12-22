@@ -66,7 +66,8 @@ namespace libliui::text {
                                         })>;
 
         // Builds a Fontconfig pattern directly so '-' or ':' in family names cannot be misparsed by FcNameParse.
-        Pattern make_pattern(FcConfig *cfg, std::string_view families, const char *lang, int weight, bool color = false) {
+        Pattern make_pattern(FcConfig *cfg, std::string_view families, const char *lang, int weight,
+                             int slant, bool color = false) {
             Pattern pat{FcPatternCreate()};
             bool added = false;
             for (auto part : std::views::split(families, ',')) {
@@ -84,6 +85,7 @@ namespace libliui::text {
             if (weight > 0) {
                 FcPatternAddInteger(pat.get(), FC_WEIGHT, weight);
             }
+            FcPatternAddInteger(pat.get(), FC_SLANT, slant);
             if (color) {
                 FcPatternAddBool(pat.get(), FC_COLOR, FcTrue);
             }
@@ -93,8 +95,9 @@ namespace libliui::text {
         }
 
         // Single Fontconfig match path shared between live previews and applied role fonts.
-        Pattern match_font(FcConfig *cfg, std::string_view families, const char *lang, int weight, bool color = false) {
-            const auto pat = make_pattern(cfg, families, lang, weight, color);
+        Pattern match_font(FcConfig *cfg, std::string_view families, const char *lang, int weight,
+                           int slant, bool color = false) {
+            const auto pat = make_pattern(cfg, families, lang, weight, slant, color);
             FcResult res;
             return Pattern{FcFontMatch(cfg, pat.get(), &res)};
         }
@@ -228,6 +231,7 @@ namespace libliui::text {
         lookup_cache_.fill(0);
         color_ = -1;
         use_clock_ = 0;
+        family_faces_.clear();
         instance_id_ = next_instance_id();
         initialize(spec);
     }
@@ -235,6 +239,12 @@ namespace libliui::text {
     void Fonts::initialize(const FontSpec &spec) {
         {
             std::lock_guard lock(fc_mutex);
+            latin_.fill(-1);
+            cjk_.fill(-1);
+            numeric_.fill(-1);
+            mono_.fill(-1);
+            lyrics_.fill(-1);
+            alternate_.fill(-1);
             FcConfig *cfg = FcInitLoadConfigAndFonts();
             const auto latin_fam = libliui::trim(spec.latin), cjk_fam = libliui::trim(spec.cjk), numeric_fam = libliui::trim(spec.numeric), lyrics_fam = libliui::trim(spec.lyrics), alternate_fam = libliui::trim(spec.alternate);
 
@@ -265,13 +275,15 @@ namespace libliui::text {
                 return idx;
             };
 
-            auto match_one = [&](std::string_view fam, const char *lang, int wt, bool color = false) {
-                const auto m = match_font(cfg, fam, lang, wt, color);
+            auto match_one = [&](std::string_view fam, const char *lang, int wt, int slant,
+                                 bool color = false) {
+                const auto m = match_font(cfg, fam, lang, wt, slant, color);
                 return m ? intern(m.get(), color) : -1;
             };
 
-            auto append_sort = [&](std::vector<uint16_t> &chain, std::string_view fam, const char *lang, int wt) {
-                const auto pat = make_pattern(cfg, fam, lang, wt);
+            auto append_sort = [&](std::vector<uint16_t> &chain, std::string_view fam, const char *lang,
+                                   int wt, int slant) {
+                const auto pat = make_pattern(cfg, fam, lang, wt, slant);
                 FcResult res;
                 if (FcFontSet *set = FcFontSort(cfg, pat.get(), FcTrue, nullptr, &res)) {
                     for (int i = 0; i < set->nfont && chain.size() < 256; ++i) {
@@ -284,45 +296,64 @@ namespace libliui::text {
             };
 
             constexpr std::array<int, weights> wanted{0, FC_WEIGHT_MEDIUM, FC_WEIGHT_DEMIBOLD};
-            for (size_t w = 0; w < chains_.size(); ++w) {
-                const int wt = wanted[w];
-                latin_[w] = match_one(latin_fam, is_generic(latin_fam) ? "en" : nullptr, wt);
-                cjk_[w] = match_one(cjk_fam, is_generic(cjk_fam) ? "zh-cn" : nullptr, wt);
-                auto &chain = chains_[w];
-                for (int idx : {latin_[w], cjk_[w]}) {
-                    if (idx >= 0 && !std::ranges::contains(chain, static_cast<uint16_t>(idx))) {
-                        chain.push_back(static_cast<uint16_t>(idx));
-                    }
-                }
-                if (w == 0) {
-                    // Only run expensive FcFontSort for the regular weight; medium/semibold resolve their
-                    // primary faces via FcFontMatch and share the regular fallback tail for rare glyphs.
-                    append_sort(chain, cjk_fam, "zh-cn", wt);
-                    if (latin_fam != cjk_fam) {
-                        append_sort(chain, latin_fam, "en", wt);
-                    }
-                } else {
-                    chain.reserve(chain.size() + chains_[0].size());
-                    for (uint16_t idx : chains_[0]) {
-                        if (chain.size() < 256 && !std::ranges::contains(chain, idx)) {
-                            chain.push_back(idx);
+            for (size_t slant = 0; slant < slants; ++slant) {
+                const int fc_slant =
+                    slant == 0 ? FC_SLANT_ROMAN : FC_SLANT_ITALIC;
+                for (size_t w = 0; w < weights; ++w) {
+                    const size_t slot = w + slant * weights;
+                    const int wt = wanted[w];
+                    latin_[slot] = match_one(latin_fam,
+                                             is_generic(latin_fam) ? "en" : nullptr,
+                                             wt, fc_slant);
+                    cjk_[slot] = match_one(cjk_fam,
+                                           is_generic(cjk_fam) ? "zh-cn" : nullptr,
+                                           wt, fc_slant);
+                    auto &chain = chains_[slot];
+                    for (int idx : {latin_[slot], cjk_[slot]}) {
+                        if (idx >= 0 && !std::ranges::contains(chain, static_cast<uint16_t>(idx))) {
+                            chain.push_back(static_cast<uint16_t>(idx));
                         }
                     }
-                }
-                if (!numeric_fam.empty()) {
-                    numeric_[w] = mono_[w] = match_one(numeric_fam, is_generic(numeric_fam) ? "en" : nullptr, wt);
-                } else {
-                    mono_[w] = match_one(default_mono, "en", wt);
-                }
-                if (!lyrics_fam.empty()) {
-                    lyrics_[w] = match_one(lyrics_fam, is_generic(lyrics_fam) ? "zh-cn" : nullptr, wt);
-                }
-                if (!alternate_fam.empty()) {
-                    alternate_[w] = match_one(alternate_fam, is_generic(alternate_fam) ? "zh-cn" : nullptr, wt);
+                    if (w == 0) {
+                        // Only run expensive FcFontSort for the regular weight; medium/semibold resolve their
+                        // primary faces via FcFontMatch and share the regular fallback tail for rare glyphs.
+                        append_sort(chain, cjk_fam, "zh-cn", wt, fc_slant);
+                        if (latin_fam != cjk_fam) {
+                            append_sort(chain, latin_fam, "en", wt, fc_slant);
+                        }
+                    } else {
+                        const auto &base = chains_[slant * weights];
+                        chain.reserve(chain.size() + base.size());
+                        for (uint16_t idx : base) {
+                            if (chain.size() < 256 && !std::ranges::contains(chain, idx)) {
+                                chain.push_back(idx);
+                            }
+                        }
+                    }
+                    if (!numeric_fam.empty()) {
+                        numeric_[slot] = mono_[slot] =
+                            match_one(numeric_fam,
+                                      is_generic(numeric_fam) ? "en" : nullptr,
+                                      wt, fc_slant);
+                    } else {
+                        mono_[slot] = match_one(default_mono, "en", wt, fc_slant);
+                    }
+                    if (!lyrics_fam.empty()) {
+                        lyrics_[slot] =
+                            match_one(lyrics_fam,
+                                      is_generic(lyrics_fam) ? "zh-cn" : nullptr,
+                                      wt, fc_slant);
+                    }
+                    if (!alternate_fam.empty()) {
+                        alternate_[slot] =
+                            match_one(alternate_fam,
+                                      is_generic(alternate_fam) ? "zh-cn" : nullptr,
+                                      wt, fc_slant);
+                    }
                 }
             }
 
-            color_ = match_one("emoji", nullptr, 0, true);
+            color_ = match_one("emoji", nullptr, 0, FC_SLANT_ROMAN, true);
             FcConfigDestroy(cfg);
             FcFini();
             malloc_trim(0);
@@ -331,13 +362,13 @@ namespace libliui::text {
             log::error("fontconfig found no font for '{}'", libliui::trim(spec.latin));
             throw std::runtime_error("libliui: fontconfig found no usable font");
         }
-        for (size_t w = 1; w < weights; ++w) {
-            if (chains_[w].empty()) {
-                chains_[w] = chains_[0];
+        for (size_t index = 1; index < weights * slants; ++index) {
+            if (chains_[index].empty()) {
+                chains_[index] = chains_[0];
             }
-            for (auto *slot : {&latin_, &cjk_, &numeric_, &mono_, &lyrics_, &alternate_}) {
-                if ((*slot)[w] < 0) {
-                    (*slot)[w] = (*slot)[0];
+            for (auto *values : {&latin_, &cjk_, &numeric_, &mono_, &lyrics_, &alternate_}) {
+                if ((*values)[index] < 0) {
+                    (*values)[index] = (*values)[0];
                 }
             }
         }
@@ -475,15 +506,17 @@ namespace libliui::text {
     uint16_t Fonts::face_for(char32_t cp, uint8_t features, bool emoji) const {
         static_assert(sizeof(lookup_cache_) == 1024 * sizeof(std::uint64_t));
         const uint32_t key = (static_cast<uint32_t>(cp) << 9) | (static_cast<uint32_t>(features) << 1) | emoji;
-        const size_t slot = (key * 2654435761u) >> 22;
+        const size_t bucket = (key * 2654435761u) >> 22;
         const uint64_t tag = (static_cast<uint64_t>(key) + 1) << 16;
-        const uint64_t cached = lookup_cache_[slot];
+        const uint64_t cached = lookup_cache_[bucket];
         if ((cached & ~uint64_t{0xffff}) == tag) {
             return static_cast<uint16_t>(cached);
         }
         const size_t w = features & semibold ? 2 : features & medium ? 1 : 0;
+        const size_t slant = (features & italic) != 0 ? 1 : 0;
+        const size_t slot = w + slant * weights;
         auto store = [&](uint16_t res) {
-            lookup_cache_[slot] = tag | res;
+            lookup_cache_[bucket] = tag | res;
             return res;
         };
         auto covers = [&](int idx) {
@@ -492,28 +525,98 @@ namespace libliui::text {
         if (emoji && covers(color_)) {
             return store(static_cast<uint16_t>(color_));
         }
-        if ((features & alternate) && alternate_[w] >= 0 && covers(alternate_[w])) {
-            return store(static_cast<uint16_t>(alternate_[w]));
+        if ((features & alternate) && alternate_[slot] >= 0 && covers(alternate_[slot])) {
+            return store(static_cast<uint16_t>(alternate_[slot]));
         }
-        if ((features & mono) && covers(mono_[w])) {
-            return store(static_cast<uint16_t>(mono_[w]));
+        if ((features & mono) && covers(mono_[slot])) {
+            return store(static_cast<uint16_t>(mono_[slot]));
         }
-        if ((features & tabular_nums) && numeric_[w] >= 0 && is_numeric_glyph(cp) && covers(numeric_[w])) {
-            return store(static_cast<uint16_t>(numeric_[w]));
+        if ((features & tabular_nums) && numeric_[slot] >= 0 && is_numeric_glyph(cp) && covers(numeric_[slot])) {
+            return store(static_cast<uint16_t>(numeric_[slot]));
         }
-        if ((features & lyrics) && covers(lyrics_[w])) {
-            return store(static_cast<uint16_t>(lyrics_[w]));
+        if ((features & lyrics) && covers(lyrics_[slot])) {
+            return store(static_cast<uint16_t>(lyrics_[slot]));
         }
-        if (const int role = is_cjk_glyph(cp) ? cjk_[w] : latin_[w]; covers(role)) {
+        if (const int role = is_cjk_glyph(cp) ? cjk_[slot] : latin_[slot]; covers(role)) {
             return store(static_cast<uint16_t>(role));
         }
-        const auto &chain = chains_[w];
+        const auto &chain = chains_[slot];
         for (uint16_t i : chain) {
             if (faces_[i].coverage.has(cp)) {
                 return store(i);
             }
         }
         return store(covers(color_) ? static_cast<uint16_t>(color_) : chain.front());
+    }
+
+    uint16_t Fonts::family_face(std::string_view family, uint8_t features) {
+        family = libliui::trim(family);
+        if (family.empty()) {
+            return no_face;
+        }
+        const size_t w =
+            features & semibold ? 2 : features & medium ? 1 : 0;
+        const size_t slant = (features & italic) != 0 ? 1 : 0;
+        const size_t slot = w + slant * weights;
+        auto [it, inserted] =
+            family_faces_.try_emplace(std::string(family));
+        if (inserted) {
+            it->second.fill(no_face);
+        }
+        if (it->second[slot] != no_face) {
+            return it->second[slot];
+        }
+        std::lock_guard lock(fc_mutex);
+        FcConfig *cfg = FcInitLoadConfigAndFonts();
+        if (cfg == nullptr) {
+            return no_face;
+        }
+        const int weight =
+            w == 2
+                ? FC_WEIGHT_DEMIBOLD
+                : w == 1 ? FC_WEIGHT_MEDIUM : FC_WEIGHT_REGULAR;
+        const int want_slant =
+            slant == 0 ? FC_SLANT_ROMAN : FC_SLANT_ITALIC;
+        const auto match =
+            match_font(cfg, family, nullptr, weight, want_slant, false);
+        uint16_t result = no_face;
+        if (match) {
+            FcChar8 *file = nullptr;
+            FcBool color = FcFalse;
+            int index = 0;
+            FcCharSet *charset = nullptr;
+            FcPatternGetBool(match.get(), FC_COLOR, 0, &color);
+            if (!color &&
+                FcPatternGetString(match.get(), FC_FILE, 0, &file) ==
+                    FcResultMatch &&
+                file != nullptr) {
+                FcPatternGetInteger(match.get(), FC_INDEX, 0, &index);
+                const std::string_view path(
+                    reinterpret_cast<const char *>(file));
+                for (const Face &face : faces_) {
+                    if (face.path == path && face.index == index &&
+                        !face.color) {
+                        result = static_cast<uint16_t>(&face - faces_.data());
+                        break;
+                    }
+                }
+                if (result == no_face && faces_.size() < 16000) {
+                    FcPatternGetCharSet(match.get(), FC_CHARSET, 0,
+                                        &charset);
+                    result = static_cast<uint16_t>(faces_.size());
+                    faces_.push_back(
+                        {.path = std::string(path),
+                         .index = index,
+                         .coverage =
+                             charset != nullptr ? copy_coverage(charset)
+                                                : Coverage{}});
+                }
+            }
+        }
+        FcConfigDestroy(cfg);
+        FcFini();
+        it->second[slot] = result;
+        return result;
     }
 
     void Fonts::trim() {

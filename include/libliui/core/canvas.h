@@ -84,6 +84,7 @@ typedef struct libliui_core_matrix {
 /* Use the configured monospace face (code, logs, aligned columns). */
 #define LIBLIUI_TEXT_STYLE_MONO (1u << 4)
 #define LIBLIUI_TEXT_STYLE_ALTERNATE (1u << 5)
+#define LIBLIUI_TEXT_STYLE_ITALIC (1u << 6)
 
 /*
  * Optional soft shadow. color.a is the density, offset is in logical pixels,
@@ -102,6 +103,14 @@ typedef struct libliui_text_style {
     uint32_t flags;       /* LIBLIUI_TEXT_STYLE_* bits; unknown bits are rejected */
     float size;           /* logical pixels */
     libliui_color color;
+    /* Appended fields; older struct_size values use their defaults. */
+    uint32_t weight;       /* 0 = legacy BOLD flag; 100..900 nearest available */
+    const char *family;    /* UTF-8 primary family; NULL/0 = configured default */
+    uint32_t family_length;
+    float line_height;     /* 0 = font metrics; minimum line box in logical pixels */
+    float letter_spacing;  /* extra logical pixels between grapheme clusters; >= 0 */
+    libliui_color decoration_color; /* alpha 0 = text color */
+    float decoration_thickness;     /* 0 = font metrics; logical pixels */
 } libliui_text_style;
 
 typedef struct libliui_core_text_metrics {

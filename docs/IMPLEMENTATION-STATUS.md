@@ -957,6 +957,12 @@
   核心文本布局共用字形/换行语义；不绘制、不保存滚动或焦点状态；无 UAX
   #14 断点的超长词按扩展字素边界回退折行（B-755），景会话输入框不会横向
   溢出；核心与公开 `TextLayout` 均有 4000 字节回归；
+- 公开文本样式扩展（B-757）：`libliui_text_style`/C++ `core::TextStyle`
+  支持 italic、run 级 family/weight、line_height、letter_spacing、
+  decoration_color/decoration_thickness；斜体通过 Fontconfig 字面选择；
+  line-height 与 letter-spacing 进入核心布局/度量/caret/hit/selection；
+  UI document 与 Markdown 支持 italic；旧 struct_size 兼容；xun 的公开
+  节点样式尚未暴露这些新字段（IMP-37 跟踪）；
 - 公开 UI 文档构建便捷器：`ui::DocumentBuilder` 提供 `add`/`add_owned`/
   `make`/`clear` 和只读 paragraph/run 访问；按 `\n` 拆成单 run 块，供
   `DocumentDesc` 使用；纯 C++ 头文件工具，不新增 C ABI；景的文档构建已迁移；

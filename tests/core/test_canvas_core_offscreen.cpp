@@ -3221,6 +3221,50 @@ int main() {
                       "text object decorations follow per-font metrics");
                 libliui_core_text_destroy(decorated_text_object);
             }
+
+            libliui_text_style colored_decorated = decorated;
+            colored_decorated.color =
+                libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            colored_decorated.decoration_color =
+                libliui_color{0.0f, 1.0f, 0.0f, 1.0f};
+            colored_decorated.decoration_thickness = 6.0f;
+            const auto colored_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_draw_text(
+                              &canvas, 20.0f, 80.0f, " ", 1,
+                              &colored_decorated) ==
+                              LIBLIUI_RESULT_OK,
+                          "colored decoration draw succeeds");
+                });
+            const int colored_x =
+                20 + static_cast<int>(decorated_width * 0.5f);
+            bool found_green = false;
+            for (int y = static_cast<int>(
+                             std::lround(80.0f + underline_offset)) -
+                         2;
+                 y <= static_cast<int>(
+                          std::lround(80.0f + underline_offset)) +
+                          3;
+                 ++y) {
+                const auto pixel = pixel_at(colored_image, colored_x, y);
+                if (pixel.a >= 40 && pixel.g > pixel.r + 40 &&
+                    pixel.g > pixel.b + 40) {
+                    found_green = true;
+                    break;
+                }
+            }
+            check(found_green,
+                  "decoration color overrides the text color");
+            int green_rows = 0;
+            for (int y = 0; y < static_cast<int>(colored_image.h); ++y) {
+                const auto pixel = pixel_at(colored_image, colored_x, y);
+                if (pixel.a >= 40 && pixel.g > pixel.r + 40 &&
+                    pixel.g > pixel.b + 40) {
+                    ++green_rows;
+                }
+            }
+            check(green_rows >= 4,
+                  "decoration thickness enlarges the decoration line");
         }
 
         {

@@ -101,6 +101,29 @@ int main() {
     }
 
     {
+        DocumentBuilder builder;
+        jing_render(builder, "Hello *italic* and _also_.\n");
+        bool saw_italic = false;
+        bool saw_underscore_italic = false;
+        std::string text;
+        const auto &paragraph = builder.paragraphs()[0];
+        for (std::size_t i = 0; i < paragraph.run_count; ++i) {
+            const auto &run = builder.runs()[paragraph.run + i];
+            text.append(run.text);
+            if (run.text == "italic" && run.italic) {
+                saw_italic = true;
+            }
+            if (run.text == "also" && run.italic) {
+                saw_underscore_italic = true;
+            }
+        }
+        check(saw_italic && saw_underscore_italic,
+              "inline *em* and _em_ runs are italic");
+        check(text == "Hello italic and also.",
+              "italic markers are stripped from the text");
+    }
+
+    {
         // Fenced code block: language label + CODE-styled mono block.
         DocumentBuilder builder;
         jing_render(

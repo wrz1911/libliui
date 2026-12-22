@@ -2356,10 +2356,24 @@ inline libliui_text_style public_text_style(const core::TextStyle &style) noexce
                                  style.color.b, style.color.a};
     result.flags =
         (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
+        (style.italic ? LIBLIUI_TEXT_STYLE_ITALIC : 0u) |
         (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
         (style.strikethrough ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH : 0u) |
         (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u) |
         (style.alternate ? LIBLIUI_TEXT_STYLE_ALTERNATE : 0u);
+    result.weight = style.weight;
+    result.family =
+        style.family.empty() ? nullptr : style.family.data();
+    result.family_length =
+        static_cast<std::uint32_t>(style.family.size());
+    result.line_height = style.line_height;
+    result.letter_spacing = style.letter_spacing;
+    result.decoration_color =
+        libliui_color{style.decoration_color.r,
+                      style.decoration_color.g,
+                      style.decoration_color.b,
+                      style.decoration_color.a};
+    result.decoration_thickness = style.decoration_thickness;
     return result;
 }
 

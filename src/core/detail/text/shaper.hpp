@@ -40,11 +40,13 @@ namespace libliui::text {
         explicit Shaper(Fonts &fonts);
         ~Shaper();
 
-        const Shaped &shape(std::string_view text, uint8_t features = 0, uint16_t override_face = no_face);
+        const Shaped &shape(std::string_view text, uint8_t features = 0, uint16_t override_face = no_face,
+                            float letter_spacing = 0.0f);
         // Shapes one already-itemized segment with a forced paragraph direction.
         // Used by styled text layout after bidi/style itemization; not cached.
         Shaped shape_directed(std::string_view text, uint8_t features,
-                              uint16_t override_face, bool rtl);
+                              uint16_t override_face, bool rtl,
+                              float letter_spacing = 0.0f);
         void begin_frame(Surface surface);
         void release_surface(Surface surface);
         // Drops all shaped-text results after a Fonts::reconfigure().

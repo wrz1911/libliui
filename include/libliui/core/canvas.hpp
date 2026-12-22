@@ -61,10 +61,17 @@ struct TextStyle {
     float size = 14.0f;
     Color color;
     bool bold = false;
+    bool italic = false;
     bool underline = false;
     bool strikethrough = false;
     bool overline = false;
     bool alternate = false;
+    std::uint32_t weight = 0;
+    std::string_view family;
+    float line_height = 0.0f;
+    float letter_spacing = 0.0f;
+    Color decoration_color{0.0f, 0.0f, 0.0f, 0.0f};
+    float decoration_thickness = 0.0f;
     Shadow shadow;
 };
 
@@ -74,6 +81,37 @@ inline libliui_shadow public_shadow(const Shadow &shadow) {
                           libliui_color{shadow.color.r, shadow.color.g,
                                         shadow.color.b, shadow.color.a},
                           shadow.offset_x, shadow.offset_y, shadow.blur};
+}
+
+inline libliui_text_style public_text_style(const TextStyle &style) {
+    libliui_text_style result{};
+    result.struct_size = sizeof(result);
+    result.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
+                   (style.italic ? LIBLIUI_TEXT_STYLE_ITALIC : 0u) |
+                   (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
+                   (style.strikethrough
+                        ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
+                        : 0u) |
+                   (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u) |
+                   (style.alternate ? LIBLIUI_TEXT_STYLE_ALTERNATE : 0u);
+    result.size = style.size;
+    result.color =
+        libliui_color{style.color.r, style.color.g, style.color.b,
+                      style.color.a};
+    result.weight = style.weight;
+    result.family =
+        style.family.empty() ? nullptr : style.family.data();
+    result.family_length =
+        static_cast<std::uint32_t>(style.family.size());
+    result.line_height = style.line_height;
+    result.letter_spacing = style.letter_spacing;
+    result.decoration_color =
+        libliui_color{style.decoration_color.r,
+                      style.decoration_color.g,
+                      style.decoration_color.b,
+                      style.decoration_color.a};
+    result.decoration_thickness = style.decoration_thickness;
+    return result;
 }
 } // namespace detail
 
@@ -481,17 +519,8 @@ public:
         if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
         }
-        libliui_text_style c_style{};
-        c_style.struct_size = sizeof(c_style);
-        c_style.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
-                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
-                        (style.strikethrough
-                             ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
-                             : 0u) |
-                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u) |
-                        (style.alternate ? LIBLIUI_TEXT_STYLE_ALTERNATE : 0u);
-        c_style.size = style.size;
-        c_style.color = libliui_color{style.color.r, style.color.g, style.color.b, style.color.a};
+        const libliui_text_style c_style =
+            detail::public_text_style(style);
         if (style.shadow.color.a > 0.0f) {
             const libliui_shadow c_shadow =
                 detail::public_shadow(style.shadow);
@@ -510,17 +539,8 @@ public:
         if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
         }
-        libliui_text_style c_style{};
-        c_style.struct_size = sizeof(c_style);
-        c_style.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
-                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
-                        (style.strikethrough
-                             ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
-                             : 0u) |
-                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u) |
-                        (style.alternate ? LIBLIUI_TEXT_STYLE_ALTERNATE : 0u);
-        c_style.size = style.size;
-        c_style.color = libliui_color{style.color.r, style.color.g, style.color.b, style.color.a};
+        const libliui_text_style c_style =
+            detail::public_text_style(style);
         float width = 0.0f;
         const libliui_result result = libliui_core_canvas_measure_text(
             handle_,
@@ -539,19 +559,8 @@ public:
         if (!std::isfinite(style.size) || style.size <= 0.0f) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
         }
-        libliui_text_style c_style{};
-        c_style.struct_size = sizeof(c_style);
-        c_style.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
-                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u) |
-                        (style.strikethrough
-                             ? LIBLIUI_TEXT_STYLE_STRIKETHROUGH
-                             : 0u) |
-                        (style.overline ? LIBLIUI_TEXT_STYLE_OVERLINE : 0u) |
-                        (style.alternate ? LIBLIUI_TEXT_STYLE_ALTERNATE : 0u);
-        c_style.size = style.size;
-        c_style.color =
-            libliui_color{style.color.r, style.color.g, style.color.b,
-                          style.color.a};
+        const libliui_text_style c_style =
+            detail::public_text_style(style);
         libliui_core_text_metrics metrics{};
         metrics.struct_size = sizeof(metrics);
         const libliui_result result = libliui_core_canvas_text_metrics(

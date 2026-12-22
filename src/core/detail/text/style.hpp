@@ -21,7 +21,8 @@ namespace libliui::text {
         semibold = 4,
         mono = 8, // dedicated face for clocks and countdowns
         lyrics = 16,
-        alternate = 32
+        alternate = 32,
+        italic = 64
     };
 
 } // namespace libliui::text

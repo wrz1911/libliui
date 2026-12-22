@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "text/style.hpp"
 
@@ -29,7 +30,12 @@ struct TextStyle {
     Color color;
     std::uint8_t features = 0;
     bool silhouette = false;            // colour glyphs take the colour as a solid shape
+    std::string family;                 // run-level primary family; empty uses configured slots
     std::uint16_t face = text::no_face; // optional direct face override
+    float line_height = 0.0f;           // 0 = font metrics; minimum line box (logical px)
+    float letter_spacing = 0.0f;        // extra logical px between grapheme clusters
+    Color decoration_color{0, 0, 0, 0}; // alpha 0 uses the text colour
+    float decoration_thickness = 0.0f;  // 0 = font metrics (logical px)
     Color shadow_color{0, 0, 0, 0};     // alpha 0 disables
     float shadow_offset_x = 0;
     float shadow_offset_y = 0;
