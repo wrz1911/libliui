@@ -22,6 +22,16 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
   原始功能待改善工单快照；IMP-01..43 的完成记录、B 编号、提交 hash、验证
   命令和 IMP-41/42 的评估结论；当前剩余项在
   [`../IMPROVEMENTS.md`](../IMPROVEMENTS.md)；
+- [TESTING-ROUNDS-2026](TESTING-ROUNDS-2026.md)：2026-12-16—2026-12-22
+  的逐轮测试命令、覆盖范围与现场记录；当前测试指南在
+  [`../TESTING.md`](../TESTING.md)；
+- [ABI-APPENDICES-2026](ABI-APPENDICES-2026.md)：0.1.0 实验性阶段的公共
+  C ABI 基线、逐项追加记录与模块 ABI 附录；当前 ABI 政策在
+  [`../ABI-POLICY.md`](../ABI-POLICY.md)，当前符号索引在
+  [`../LLM-API-INDEX.md`](../LLM-API-INDEX.md)；
+- [IMPLEMENTATION-DETAIL-2026](IMPLEMENTATION-DETAIL-2026.md)：逐模块实现
+  明细与各 B 轮验证摘要；当前摘要与入口在
+  [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)；
 - [JING-CONSOLIDATION-2026-12](JING-CONSOLIDATION-2026-12.md)：景备份/记忆/
   恢复的旧巩固清单；当前状态已并入
   [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)，研究证据在

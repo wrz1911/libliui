@@ -38,14 +38,17 @@ libliui 当前持续维护、可验证的真实应用段，也是
 9. [`JING.md`](JING.md)：景的完整主书——定位、运行、机器记忆、备份、
    用户须知与法律边界；先读 §6 的“用户须知：数据、法律与安全边界”。
 10. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线、
-   构建/测试命令、模块与示例入口。
+    构建/测试命令、模块与示例入口；逐模块历史明细见
+    [`history/IMPLEMENTATION-DETAIL-2026.md`](history/IMPLEMENTATION-DETAIL-2026.md)。
 
 ## 契约与实现文档
 
 - [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)：**实验性**公开 UI 测量、
   绘制、有状态控制器、事件分发实现与无障碍边界；
 - [`ABI-POLICY.md`](ABI-POLICY.md)：**实验性**公共 ABI 策略；保留快照、验证、
-  索引、差异等 ABI 方法论，不冻结；旧冻结审计已归档；
+  索引、差异等 ABI 方法论，不冻结；旧冻结审计和逐项 ABI 附录分别归档在
+  [`history/ABI-COMPATIBILITY-AUDIT.md`](history/ABI-COMPATIBILITY-AUDIT.md)、
+  [`history/ABI-APPENDICES-2026.md`](history/ABI-APPENDICES-2026.md)；
 - [`API-STYLE.md`](API-STYLE.md)：**实验性**调用风格草案；
 - [`PLATFORMS.md`](PLATFORMS.md)：Linux 硬基线、Wayland/systemd/Vulkan/C++26，
   Windows 仅评估，macOS 无限期延后；
@@ -70,7 +73,8 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`MULTIMODAL.md`](MULTIMODAL.md)：未来原生视频/音频多模态接口预留（Agent 媒体描述、artifact 传输、DeepSeek adapter 边界）；
 - [`STATIC-LINKING.md`](STATIC-LINKING.md)：静态归档边界；
 - [`TESTING.md`](TESTING.md)、[`CI.md`](CI.md)、[`PERFORMANCE.md`](PERFORMANCE.md)：
-  验证、回归门禁与性能基线；
+  当前验证入口、回归门禁与性能基线；逐轮测试记录归档在
+  [`history/TESTING-ROUNDS-2026.md`](history/TESTING-ROUNDS-2026.md)；
 - [`MAINTENANCE.md`](MAINTENANCE.md)：**实验性**旧维护目标清单（B-449）；
   其 ABI 冻结前提已撤销，仅供复核；
 - [`AGENT-ACCEPTANCE.md`](AGENT-ACCEPTANCE.md)：只读公开契约的 Canvas/UI

@@ -145,7 +145,7 @@
     不接事件路由、不请求重绘。同时修正 IME `apply_text_input`：删除长度
     按 UTF-8 字节并在有选区时覆盖选区，按键文本回退在光标处移除（B-751
     另修 Wayland 端）。测试 `ui.text_edit` 覆盖；完整验收见
-    `docs/TESTING.md` §330。
+    `docs/history/TESTING-ROUNDS-2026.md` §330。
 
 - [x] **IMP-07（P1）文本斜体**
   - 现状：core 文本样式 flags 只有 BOLD/UNDERLINE/STRIKETHROUGH/OVERLINE/
