@@ -718,8 +718,9 @@ tests/integration/ssh_unixd_password.sh build
 命令行优先于环境变量）。
 
 `--mode rpc`（别名 `--rpc`）运行无 Wayland 的 JSONL 会话接口：它复用同一套
-Agent、SessionStore、DeepSeek 账号和本地 shell，只把 Agent 事件/命令改为
-stdin/stdout JSONL：
+Agent、SessionStore、DeepSeek 账号；未配置远端时用本地 shell，配置了
+`remote_host_default`（或 `--unix-socket`/`--unix-host`）时与 GUI 一样把
+shell/`fs_*` 接到 unixd，只把 Agent 事件/命令改为 stdin/stdout JSONL：
 
 ```text
 {"id":1,"type":"prompt","text":"..."}

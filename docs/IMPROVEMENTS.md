@@ -13,8 +13,9 @@
 > 行高、字距、字体族/字重、装饰颜色/厚度）；IMP-12 的 P0 与 IMP-43 的
 > 常见 Markdown 编辑辅助已完成（B-758）；IMP-13 的彩色/位图字形能力
 > 查询与回退已完成（B-759）；IMP-14 手动压缩完成（B-760）；IMP-17 定时器
-> 持久化完成（B-761）；IMP-18 自由文本询问完成（B-762）；IMP-12 的 P1
-> 扩展与 IMP-15 仍待做。
+> 持久化完成（B-761）；IMP-18 自由文本询问完成（B-762）；IMP-15 的 RPC
+> 远端 unixd shell（默认主机 shell/fs）核对与测试完成（B-763）；IMP-12
+> 的 P1 扩展仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -269,12 +270,18 @@
     手动压缩且不受 `compaction_enabled` 自动开关限制；`jing.agent` 与
     `jing.rpc` 增加用例。
 
-- [ ] **IMP-15（P1）RPC/无窗口模式支持远端 unixd shell**
+- [x] **IMP-15（P1）RPC/无窗口模式支持远端 unixd shell**
   - 现状：`--mode rpc` 复用本地 shell（`JING.md#L712-L715`）；远端 shell
     只在带 `--unix-socket` 的 GUI/远程会话路径。
   - 验收：无界面 RPC/服务端在配置远程主机时与 GUI 一致地走 unixd
     （至少 shell/fs）；或明确声明不支持并提供替代方案（写入 JING）；
     测试 `jing.rpc` / `jing.remote_session`。
+  - 已完成（B-763）：核对主程序启动路径确认 RPC 模式已读取
+    `remote_host_default`/`--unix-host`/`--unix-socket` 并建立
+    unixd `environment`、`RemoteFileProvider` 与远端 shell runner；本次补
+    `jing.remote_hosts` 的默认主机 `fs_edit` 断言，并修正 JING 中“RPC
+    只用本地 shell”的旧描述；真实 unixd 测试覆盖默认主机 shell/fs 与
+    远端执行归因。
 
 - [ ] **IMP-16（P2）远端 fs_watch / process_* 边界**
   - 现状：远端模式不支持 `fs_watch`（inotify 本机机制），`process_*` 只观测

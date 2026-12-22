@@ -34,11 +34,49 @@ class ModelHandler(BaseHTTPRequestHandler):
             request = json.loads(raw.decode("utf-8"))
         except Exception:
             request = {}
-        has_tool = any(
-            item.get("role") == "tool"
-            for item in request.get("messages", [])
-        )
+        last = {}
+        for item in reversed(request.get("messages", [])):
+            if item.get("role") != "system":
+                last = item
+                break
+        has_tool = last.get("role") == "tool"
+        last_user = ""
+        for item in reversed(request.get("messages", [])):
+            if item.get("role") == "user":
+                last_user = str(item.get("content", ""))
+                break
         if not has_tool:
+            if last_user.startswith("remote-fs-check "):
+                path = last_user.split(" ", 1)[1]
+                message = {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "host-fs",
+                            "type": "function",
+                            "function": {
+                                "name": "fs_edit",
+                                "arguments": json.dumps(
+                                    {
+                                        "path": path,
+                                        "old_string": "alpha",
+                                        "new_string": "ALPHA",
+                                    }
+                                ),
+                            },
+                        }
+                    ],
+                }
+                body = json.dumps(
+                    {"choices": [{"message": message}]}
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             with self.lock:
                 ModelHandler.counter += 1
                 index = ModelHandler.counter
@@ -332,6 +370,15 @@ def main() -> int:
             print(f"startup default host misattributed: {startup_row!r}",
                   file=sys.stderr)
             return 1
+        remote_fs_path = os.path.join(state.name, "remote-fs-check.txt")
+        with open(remote_fs_path, "w", encoding="utf-8") as handle:
+            handle.write("alpha\n")
+        rpc.prompt("remote-fs-check " + remote_fs_path)
+        with open(remote_fs_path, encoding="utf-8") as handle:
+            if handle.read() != "ALPHA\n":
+                print("default host fs_edit did not reach unixd",
+                      file=sys.stderr)
+                return 1
         rpc.close()
         rpc = None
 

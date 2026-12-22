@@ -972,6 +972,7 @@
   `markdown.h`；DocumentRun 增加删除线；图片先 alt+链接回退，原始 HTML
   按字面文本；`ui::markdown_edit` 提供 Ctrl+B/I 光标/选区强调、列表/
   引用 Enter 续行（常见子集，不是完整 Markdown 编辑器）；
+- RPC/无窗口远端 unixd（B-763）：确认 `--mode rpc` 默认主机启动路径已接入 unixd shell/fs；补充默认主机 fs_edit 测试并修正 JING 描述。
 - ask_user_question 自由文本（B-762）：schema/用户问题回调增加 `allow_free_text`，答案增加可选 `text`；GUI 模态、Agency 节点、RPC/远程请求字段同步；旧 `selected`/`skipped` 形状保持兼容。
 - 定时器持久化（B-761）：Agent 定时器按会话写入 SessionStore `session_timers:<session>`；GUI/RPC 启动与切换恢复、调度/取消/取走写回、过期项立即触发；RPC 主机循环支持定时等待与 `timer_fired`；`jing.agent`/`jing.timer_persist` 覆盖。
 - 手动压缩入口（B-760）：`Agent::compact_now()` 与 GUI `/compact`、RPC `compact`、远端异步请求；自动开关关闭时也可手动压缩；回合中拒绝，本地专属 worker 与可见事件，历史持久化；

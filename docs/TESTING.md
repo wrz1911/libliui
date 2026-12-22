@@ -6731,3 +6731,24 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
 - 测试：`jing.agent` 检查 schema、回调收到的标志、`text` 结果；
   `jing.rpc` 检查自由文本请求/回答；`jing.ask` 通过真实窗口的 Agency
   set_text + submit 验证模态输入；相关测试通过。
+
+
+## 342. RPC/无窗口远端 unixd（B-763，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target libliui_jing
+ctest --preset jing-release \
+  -R '^(jing\.remote_hosts|jing\.remote_attribution|jing\.remote_fs_edit)$' \
+  --output-on-failure
+```
+
+- 主程序启动解析已经让 `--mode rpc` 在未给 `--unix-socket`/`--unix-host`
+  时读取 `remote_host_default`，并建立 unixd `environment`、远端
+  `RemoteFileProvider`、远端 shell runner 与 exec-host 归因；本次复核确认
+  该启动路径有效，无需新增主路径代码。
+- `jing.remote_hosts` 填充默认主机并重启真实 RPC server，验证默认主机下的
+  `shell` 与本次新增的 `fs_edit` 都走 unixd；`jing.remote_attribution` 与
+  `jing.remote_fs_edit` 继续覆盖远端 shell 归因和原子文件编辑。
+- JING 的旧描述已修正为：RPC 未配置远端时用本地 shell，配置
+  `remote_host_default` 或 `--unix-socket`/`--unix-host` 时与 GUI 一样走
+  unixd。
