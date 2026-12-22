@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、753 个 C 符号、238 个头文件），
+  文件自动生成（32 个共享库、754 个 C 符号、238 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
@@ -911,8 +911,9 @@
   测量可见区，后台测量上方条目按高度差调整滚动；
 - 可选公开 UI 自绘文件选择器：`libliui_ui_file_picker_*` 与 C++26
   `ui::FilePicker`，支持打开多选/保存/选择目录、路径/过滤/文件名输入、
-  懒加载目录树、键盘/IME 文本输入和 pointer/key/text-input 事件；同步扫描
-  目录，不接入 XDG portal 或 flatpak Document portal；
+  懒加载目录树、键盘/IME 文本输入和 pointer/key/text-input 事件；目录和
+  目录树在后台 worker 扫描，`libliui_ui_file_picker_poll` 交付结果/scanning
+  状态，不接入 XDG portal 或 flatpak Document portal；
 - 公共 UI 通用事件分发：`libliui_ui_event_*` 事件信封、目标回调与有序分发，
   `TextEdit` 与 `FilePicker` 提供适配器（TextEdit 仅 text-input 与可打印键
   文本回退）；全局焦点、键盘遍历、指针捕获和浮层仍由应用/UI 持有（可选用
@@ -1018,6 +1019,10 @@
   seek、调用方 buffer）；`examples/media-pipeline` 把 stream、PipeWire
   output 与 player 接起来；参考 lyren 分层但不引入其编解码器/事件循环；
   文档见 [`MEDIA-PIPELINE.md`](MEDIA-PIPELINE.md)。
+- 文件选择器后台扫描（B-773/IMP-33）：目录与目录树扫描由后台 worker
+  执行；`libliui_ui_file_picker_poll` 返回 changed/scanning；draw 与事件入口
+  应用完成结果；2000 文件大目录、过滤和目录切换回归；保留键盘/IME/选择
+  语义，不接 XDG portal。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、

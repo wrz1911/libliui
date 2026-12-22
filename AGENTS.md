@@ -1037,6 +1037,10 @@
   分块读取；`examples/media-pipeline` 用 stream、PipeWire output、player
   组成参考管线，含 seek/stop/finish；文档见 `MEDIA-PIPELINE.md`。不含网络
   流缓存/重采样/gapless/EQ。
+- 文件选择器后台扫描（B-773，2026-12-22，IMP-33）：目录/树扫描在单个
+  worker 线程执行，新目录请求通过 generation 取消旧扫描；
+  `libliui_ui_file_picker_poll` 返回 changed/scanning，draw/事件入口也应用
+  已完成结果；保留键盘/IME/选择语义；测试含 2000 文件大目录；不接 portal。
 - ask_user_question 自由文本（B-762，2026-12-22，IMP-18）：工具 schema/回调增加 `allow_free_text`，答案 `UserQuestionAnswer.text`；GUI 模态增加“其他回答”输入框/提交按钮，Agency 暴露 `jing.question.text`/`jing.question.submit`；RPC/远程 `question_request` 带 `allow_free_text`、回答可带 `text`；结果保持 `selected`/`skipped` 兼容；`jing.agent`/`jing.rpc`/`jing.ask` 覆盖。
 - 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
   timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的

@@ -46,6 +46,11 @@ struct FilePickerResult {
     std::vector<std::string> paths;
 };
 
+struct FilePickerPoll {
+    bool changed = false;
+    bool scanning = false;
+};
+
 class FilePicker {
 public:
     FilePicker(const FilePicker &) = delete;
@@ -151,6 +156,17 @@ public:
             canvas.native_handle(), handle_,
             libliui_rect{bounds.x, bounds.y, bounds.width,
                          bounds.height}));
+    }
+
+    std::expected<FilePickerPoll, Error> poll() {
+        bool changed = false;
+        bool scanning = false;
+        const libliui_result result = libliui_ui_file_picker_poll(
+            handle_, &changed, &scanning);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return FilePickerPoll{changed, scanning};
     }
 
     std::expected<bool, Error>

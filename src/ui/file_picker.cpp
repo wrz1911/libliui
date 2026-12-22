@@ -1,16 +1,21 @@
 #include "libliui/ui/file_picker.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
 #include <fnmatch.h>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -71,6 +76,41 @@ struct TreeRow {
     std::string label;
     std::size_t depth = 0;
     bool expanded = false;
+};
+
+enum class ScanKind {
+    directory,
+    tree,
+};
+
+struct ScanRequest {
+    ScanKind kind = ScanKind::directory;
+    std::filesystem::path path;
+    std::uint64_t generation = 0;
+    std::uint32_t mode = 0;
+    bool show_hidden = false;
+    std::vector<std::string> filters;
+    std::string filter_text;
+};
+
+struct ScanResult {
+    ScanKind kind = ScanKind::directory;
+    std::filesystem::path path;
+    std::uint64_t generation = 0;
+    std::vector<Entry> entries;
+    std::vector<std::filesystem::path> children;
+    std::string error;
+    bool ok = false;
+};
+
+struct ScanQueue {
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::optional<ScanRequest> pending_directory;
+    std::deque<ScanRequest> pending_tree;
+    std::deque<ScanResult> results;
+    std::atomic<std::uint64_t> directory_generation{0};
+    bool stopping = false;
 };
 
 struct FieldState {
@@ -227,6 +267,10 @@ struct libliui_ui_file_picker {
     const libliui_ui_theme *layout_theme = nullptr;
     std::uint32_t status = LIBLIUI_UI_FILE_PICKER_STATUS_NONE;
     std::vector<std::string> result_paths;
+    std::shared_ptr<ScanQueue> scan_queue;
+    std::jthread scan_thread;
+    bool scanning_directory = false;
+    std::set<std::filesystem::path> tree_pending;
 };
 
 namespace libliui::ui::file_picker_detail {
@@ -382,42 +426,176 @@ bool entry_less(const Entry &left, const Entry &right) {
     return left.name < right.name;
 }
 
-void load_tree_children(libliui_ui_file_picker &picker,
-                        const std::filesystem::path &path) {
-    if (picker.tree_children.contains(path)) {
-        return;
+std::optional<ScanResult> scan_directory_entries(
+    const ScanRequest &request, const std::shared_ptr<ScanQueue> &queue,
+    std::stop_token stop) {
+    ScanResult result;
+    result.kind = ScanKind::directory;
+    result.path = request.path;
+    result.generation = request.generation;
+    std::error_code error;
+    if (request.path.empty() ||
+        !std::filesystem::is_directory(request.path, error) || error) {
+        result.error = "Directory is unavailable";
+        return result;
     }
-    std::vector<std::filesystem::path> children;
+    std::filesystem::directory_iterator iterator(
+        request.path, std::filesystem::directory_options::skip_permission_denied,
+        error);
+    if (error) {
+        result.error = "Cannot read this directory";
+        return result;
+    }
+    for (; iterator != std::filesystem::directory_iterator();
+         iterator.increment(error)) {
+        if (stop.stop_requested() ||
+            queue->directory_generation.load(std::memory_order_acquire) !=
+                request.generation) {
+            return std::nullopt;
+        }
+        if (error) {
+            break;
+        }
+        const std::string name = iterator->path().filename().string();
+        if (name.empty()) {
+            continue;
+        }
+        const bool hidden = hidden_name(name);
+        if (hidden && !request.show_hidden) {
+            continue;
+        }
+        std::error_code type_error;
+        const bool directory = iterator->is_directory(type_error);
+        if (type_error) {
+            continue;
+        }
+        if (request.mode == LIBLIUI_UI_FILE_PICKER_SELECT_FOLDER &&
+            !directory) {
+            continue;
+        }
+        if (!directory && !matches_filters(name, request.filters)) {
+            continue;
+        }
+        if (!contains_case_insensitive(name, request.filter_text)) {
+            continue;
+        }
+        result.entries.push_back(
+            Entry{name, iterator->path(), directory, hidden});
+    }
+    std::sort(result.entries.begin(), result.entries.end(), entry_less);
+    if (error) {
+        result.error = "Cannot read this directory";
+    }
+    result.ok = true;
+    return result;
+}
+
+std::optional<ScanResult> scan_tree_children(
+    const ScanRequest &request, std::stop_token stop) {
+    ScanResult result;
+    result.kind = ScanKind::tree;
+    result.path = request.path;
+    result.generation = request.generation;
     std::error_code error;
     std::filesystem::directory_iterator iterator(
-        path, std::filesystem::directory_options::skip_permission_denied,
+        request.path, std::filesystem::directory_options::skip_permission_denied,
         error);
     if (!error) {
         for (; iterator != std::filesystem::directory_iterator();
              iterator.increment(error)) {
+            if (stop.stop_requested()) {
+                return std::nullopt;
+            }
             if (error) {
                 break;
             }
-            const std::string name =
-                iterator->path().filename().string();
+            const std::string name = iterator->path().filename().string();
             if (name.empty() ||
-                (hidden_name(name) && !picker.show_hidden)) {
+                (hidden_name(name) && !request.show_hidden)) {
                 continue;
             }
             std::error_code type_error;
             if (!iterator->is_directory(type_error) || type_error) {
                 continue;
             }
-            children.push_back(iterator->path());
+            result.children.push_back(iterator->path());
         }
+    } else {
+        result.error = "Cannot read this directory";
+        return result;
     }
-    std::sort(children.begin(), children.end(),
+    std::sort(result.children.begin(), result.children.end(),
               [](const std::filesystem::path &left,
                  const std::filesystem::path &right) {
                   return lower_ascii(left.filename().string()) <
                          lower_ascii(right.filename().string());
               });
-    picker.tree_children.emplace(path, std::move(children));
+    result.ok = error == std::error_code{};
+    if (!result.ok) {
+        result.error = "Cannot read this directory";
+    }
+    return result;
+}
+
+void scanner_loop(std::stop_token stop,
+                  std::shared_ptr<ScanQueue> queue) {
+    while (!stop.stop_requested()) {
+        ScanRequest request;
+        {
+            std::unique_lock lock(queue->mutex);
+            queue->ready.wait(lock, [&] {
+                return stop.stop_requested() || queue->stopping ||
+                       queue->pending_directory.has_value() ||
+                       !queue->pending_tree.empty();
+            });
+            if (stop.stop_requested() || queue->stopping) {
+                return;
+            }
+            if (queue->pending_directory) {
+                request = std::move(*queue->pending_directory);
+                queue->pending_directory.reset();
+            } else {
+                request = std::move(queue->pending_tree.front());
+                queue->pending_tree.pop_front();
+            }
+        }
+        std::optional<ScanResult> result;
+        if (request.kind == ScanKind::directory) {
+            result = scan_directory_entries(request, queue, stop);
+        } else {
+            result = scan_tree_children(request, stop);
+        }
+        if (!result) {
+            continue;
+        }
+        if (request.kind == ScanKind::directory &&
+            queue->directory_generation.load(std::memory_order_acquire) !=
+                request.generation) {
+            continue;
+        }
+        {
+            std::lock_guard lock(queue->mutex);
+            queue->results.push_back(std::move(*result));
+        }
+    }
+}
+
+void load_tree_children(libliui_ui_file_picker &picker,
+                        const std::filesystem::path &path) {
+    if (picker.tree_children.contains(path) ||
+        picker.tree_pending.contains(path) || !picker.scan_queue) {
+        return;
+    }
+    ScanRequest request;
+    request.kind = ScanKind::tree;
+    request.path = path;
+    request.show_hidden = picker.show_hidden;
+    picker.tree_pending.insert(path);
+    {
+        std::lock_guard lock(picker.scan_queue->mutex);
+        picker.scan_queue->pending_tree.push_back(std::move(request));
+    }
+    picker.scan_queue->ready.notify_one();
 }
 
 void expand_ancestors(libliui_ui_file_picker &picker) {
@@ -470,64 +648,8 @@ std::size_t tree_row_index(const std::vector<TreeRow> &rows,
     return none;
 }
 
-bool reload_entries(libliui_ui_file_picker &picker) {
-    picker.entries.clear();
-    picker.selected.clear();
-    picker.cursor.reset();
-    picker.list_scroll = 0.0f;
-    picker.hover_list = none;
-    picker.error.clear();
-    std::error_code error;
-    if (picker.directory.empty() ||
-        !std::filesystem::is_directory(picker.directory, error) ||
-        error) {
-        picker.error = "Directory is unavailable";
-        return false;
-    }
-    const std::string filter_text =
-        picker.filter_edit ? std::string(picker.filter_edit->text())
-                           : std::string();
-    std::vector<Entry> loaded;
-    std::filesystem::directory_iterator iterator(
-        picker.directory,
-        std::filesystem::directory_options::skip_permission_denied,
-        error);
-    if (error) {
-        picker.error = "Cannot read this directory";
-        return false;
-    }
-    for (; iterator != std::filesystem::directory_iterator();
-         iterator.increment(error)) {
-        if (error) {
-            break;
-        }
-        const std::string name = iterator->path().filename().string();
-        if (name.empty()) {
-            continue;
-        }
-        const bool hidden = hidden_name(name);
-        if (hidden && !picker.show_hidden) {
-            continue;
-        }
-        std::error_code type_error;
-        const bool directory = iterator->is_directory(type_error);
-        if (type_error) {
-            continue;
-        }
-        if (picker.mode == LIBLIUI_UI_FILE_PICKER_SELECT_FOLDER &&
-            !directory) {
-            continue;
-        }
-        if (!directory &&
-            !matches_filters(name, picker.filters)) {
-            continue;
-        }
-        if (!contains_case_insensitive(name, filter_text)) {
-            continue;
-        }
-        loaded.push_back(Entry{name, iterator->path(), directory, hidden});
-    }
-    std::sort(loaded.begin(), loaded.end(), entry_less);
+void apply_directory_entries(libliui_ui_file_picker &picker,
+                             std::vector<Entry> loaded) {
     picker.entries = std::move(loaded);
     picker.selected.assign(picker.entries.size(), 0);
     if (!picker.entries.empty()) {
@@ -565,7 +687,91 @@ bool reload_entries(libliui_ui_file_picker &picker) {
         }
         picker.cursor = chosen;
     }
+}
+
+bool request_directory_scan(libliui_ui_file_picker &picker) {
+    if (!picker.scan_queue) {
+        return false;
+    }
+    ScanRequest request;
+    request.kind = ScanKind::directory;
+    request.path = picker.directory;
+    request.mode = picker.mode;
+    request.show_hidden = picker.show_hidden;
+    request.filters = picker.filters;
+    request.filter_text =
+        picker.filter_edit ? std::string(picker.filter_edit->text())
+                           : std::string();
+    request.generation =
+        picker.scan_queue->directory_generation.fetch_add(
+            1, std::memory_order_acq_rel) +
+        1;
+    {
+        std::lock_guard lock(picker.scan_queue->mutex);
+        picker.scan_queue->pending_directory = std::move(request);
+    }
+    picker.scanning_directory = true;
+    picker.entries.clear();
+    picker.selected.clear();
+    picker.cursor.reset();
+    picker.list_scroll = 0.0f;
+    picker.hover_list = none;
+    picker.error.clear();
+    picker.scan_queue->ready.notify_one();
     return true;
+}
+
+bool reload_entries(libliui_ui_file_picker &picker) {
+    return request_directory_scan(picker);
+}
+
+bool apply_scan_results(libliui_ui_file_picker &picker) {
+    if (!picker.scan_queue) {
+        return false;
+    }
+    bool changed = false;
+    while (true) {
+        std::optional<ScanResult> result;
+        {
+            std::lock_guard lock(picker.scan_queue->mutex);
+            if (picker.scan_queue->results.empty()) {
+                break;
+            }
+            result = std::move(picker.scan_queue->results.front());
+            picker.scan_queue->results.pop_front();
+        }
+        if (result->kind == ScanKind::directory) {
+            if (result->generation !=
+                picker.scan_queue->directory_generation.load(
+                    std::memory_order_acquire)) {
+                continue;
+            }
+            picker.scanning_directory = false;
+            if (result->ok) {
+                picker.error = result->error;
+                apply_directory_entries(picker, std::move(result->entries));
+            } else {
+                picker.entries.clear();
+                picker.selected.clear();
+                picker.cursor.reset();
+                picker.error = result->error;
+            }
+            changed = true;
+        } else {
+            picker.tree_pending.erase(result->path);
+            if (result->ok) {
+                picker.tree_children[result->path] =
+                    std::move(result->children);
+            } else {
+                picker.tree_children[result->path] = {};
+                if (picker.error.empty() && !result->error.empty()) {
+                    picker.error = result->error;
+                }
+            }
+            changed = true;
+        }
+    }
+    return changed;
 }
 
 bool navigate_to(libliui_ui_file_picker &picker,
@@ -933,6 +1139,9 @@ bool accept_available(const libliui_ui_file_picker &picker) {
                name.find('/') == std::string_view::npos;
     }
     if (picker.mode == LIBLIUI_UI_FILE_PICKER_OPEN_FILES) {
+        if (picker.scanning_directory) {
+            return false;
+        }
         for (std::size_t index = 0; index < picker.entries.size();
              ++index) {
             if (index < picker.selected.size() &&
@@ -1085,7 +1294,10 @@ void draw_list(const libliui_ui_canvas *canvas,
     if (picker.entries.empty()) {
         draw_centered_label(
             canvas, inset(pane, 12.0f, 12.0f),
-            picker.error.empty() ? "No matching entries" : picker.error,
+            picker.scanning_directory
+                ? "Scanning..."
+                : (picker.error.empty() ? "No matching entries"
+                                        : picker.error),
             LIBLIUI_UI_TEXT_BODY, LIBLIUI_UI_THEME_COLOR_TEXT_DIM);
         return;
     }
@@ -1162,6 +1374,7 @@ void draw_list(const libliui_ui_canvas *canvas,
 
 libliui_result draw_picker(const libliui_ui_canvas *canvas,
                           libliui_ui_file_picker &picker) {
+    (void)apply_scan_results(picker);
     libliui_result result = ensure_text_layout(picker, canvas);
     if (result != LIBLIUI_RESULT_OK) {
         return result;
@@ -1733,6 +1946,7 @@ void handle_tree_key(libliui_ui_file_picker &picker,
 
 bool key_event(libliui_ui_file_picker &picker,
                const libliui_core_key_event &event) {
+    (void)apply_scan_results(picker);
     if (!event.pressed ||
         picker.status != LIBLIUI_UI_FILE_PICKER_STATUS_NONE) {
         return false;
@@ -1820,6 +2034,7 @@ bool key_event(libliui_ui_file_picker &picker,
 
 bool pointer_event(libliui_ui_file_picker &picker,
                    const libliui_core_pointer_event &event) {
+    (void)apply_scan_results(picker);
     if (!picker.has_bounds ||
         picker.status != LIBLIUI_UI_FILE_PICKER_STATUS_NONE) {
         return false;
@@ -1995,6 +2210,7 @@ bool pointer_event(libliui_ui_file_picker &picker,
 
 bool text_input_event(libliui_ui_file_picker &picker,
                       const libliui_core_text_input_event &event) {
+    (void)apply_scan_results(picker);
     if (picker.status != LIBLIUI_UI_FILE_PICKER_STATUS_NONE) {
         return false;
     }
@@ -2166,10 +2382,13 @@ libliui_ui_file_picker_create(const libliui_ui_file_picker_desc *desc,
         picker->focus = picker->mode == LIBLIUI_UI_FILE_PICKER_SAVE_FILE
                             ? Focus::name
                             : Focus::list;
+        picker->scan_queue = std::make_shared<ScanQueue>();
+        picker->scan_thread = std::jthread(
+            [queue = picker->scan_queue](std::stop_token stop) {
+                scanner_loop(stop, queue);
+            });
         expand_ancestors(*picker);
-        if (!reload_entries(*picker)) {
-            return LIBLIUI_RESULT_INVALID_ARGUMENT;
-        }
+        (void)reload_entries(*picker);
         *out_picker = picker.release();
         return LIBLIUI_RESULT_OK;
     });
@@ -2179,6 +2398,17 @@ extern "C" void
 libliui_ui_file_picker_destroy(libliui_ui_file_picker *picker) {
     if (picker == nullptr) {
         return;
+    }
+    if (picker->scan_queue) {
+        {
+            std::lock_guard lock(picker->scan_queue->mutex);
+            picker->scan_queue->stopping = true;
+        }
+        picker->scan_queue->ready.notify_all();
+    }
+    picker->scan_thread.request_stop();
+    if (picker->scan_thread.joinable()) {
+        picker->scan_thread.join();
     }
     if (picker->text_layout != nullptr) {
         libliui_ui_text_layout_destroy(picker->text_layout);
@@ -2199,6 +2429,23 @@ libliui_ui_file_picker_draw(const libliui_ui_canvas *canvas,
         picker->bounds = bounds;
         picker->has_bounds = true;
         return draw_picker(canvas, *picker);
+    });
+}
+
+extern "C" libliui_result
+libliui_ui_file_picker_poll(libliui_ui_file_picker *picker,
+                            bool *out_changed, bool *out_scanning) {
+    if (picker == nullptr || out_changed == nullptr ||
+        out_scanning == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_changed = false;
+    *out_scanning = false;
+    return guarded([&] {
+        *out_changed = apply_scan_results(*picker);
+        *out_scanning = picker->scanning_directory ||
+                        !picker->tree_pending.empty();
+        return LIBLIUI_RESULT_OK;
     });
 }
 

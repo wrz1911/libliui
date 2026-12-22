@@ -44,7 +44,9 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
     在后续可见/后台测量中保持其视口偏移（B-466）；
   - 可选 `libliui_ui_file_picker` 管理文件浏览器状态并在调用方给定的 bounds
     内绘制；应用向它显式转发 pointer/key/text-input，调用方仍拥有窗口、指针
-    捕获和焦点路由（B-463）；
+    捕获和焦点路由（B-463）；目录/树扫描在后台 worker 执行，应用在 UI 循环
+    调用 `libliui_ui_file_picker_poll` 获取 changed/scanning（draw 也会应用
+    已完成的扫描结果），不再在 UI 线程同步遍历目录；
   - `ui::InteractionContext`（`interaction.hpp`，C++26 header-only，不新增
     C ABI 符号）：可选的、调用方持有的交互法层；管理稳定 Id、指针
     hover/press/release/click/drag、focus/focus-visible、Tab/Shift+Tab、

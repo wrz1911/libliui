@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -82,6 +83,24 @@ std::string_view path_text(libliui_ui_file_picker *picker,
     return std::string_view(data, length);
 }
 
+bool wait_for_scan(libliui_ui_file_picker *picker) {
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+        bool changed = false;
+        bool scanning = false;
+        if (libliui_ui_file_picker_poll(picker, &changed, &scanning) !=
+            LIBLIUI_RESULT_OK) {
+            return false;
+        }
+        if (!scanning) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
 } // namespace
 
 int main() {
@@ -121,6 +140,7 @@ int main() {
               picker != nullptr,
           "create open picker");
     if (picker != nullptr) {
+        check(wait_for_scan(picker), "initial scan completes");
         const char *directory = nullptr;
         std::uint32_t directory_length = 0;
         check(libliui_ui_file_picker_get_directory(
@@ -167,6 +187,7 @@ int main() {
               picker != nullptr,
           "create multiple picker");
     if (picker != nullptr) {
+        check(wait_for_scan(picker), "initial scan completes");
         bool handled = false;
         check(libliui_ui_file_picker_draw(
                   &canvas, picker, {0.0f, 0.0f, 800.0f, 600.0f}) ==
@@ -213,6 +234,7 @@ int main() {
               picker != nullptr,
           "create filter picker");
     if (picker != nullptr) {
+        check(wait_for_scan(picker), "initial scan completes");
         bool handled = false;
         libliui_core_key_event focus_filter =
             key_event(XKB_KEY_f, LIBLIUI_CORE_MODIFIER_CTRL);
@@ -234,6 +256,7 @@ int main() {
                   LIBLIUI_RESULT_OK &&
                   handled,
               "type filter text");
+        check(wait_for_scan(picker), "filter scan completes");
         libliui_core_key_event enter = key_event(XKB_KEY_Return);
         check(libliui_ui_file_picker_key(picker, &enter, &handled) ==
                   LIBLIUI_RESULT_OK &&
@@ -264,6 +287,7 @@ int main() {
               picker != nullptr,
           "create save picker");
     if (picker != nullptr) {
+        check(wait_for_scan(picker), "initial scan completes");
         bool handled = false;
         check(libliui_ui_file_picker_draw(
                   &canvas, picker, {0.0f, 0.0f, 800.0f, 600.0f}) ==
@@ -296,6 +320,7 @@ int main() {
               picker != nullptr,
           "create folder picker");
     if (picker != nullptr) {
+        check(wait_for_scan(picker), "initial scan completes");
         bool handled = false;
         check(libliui_ui_file_picker_draw(
                   &canvas, picker, {0.0f, 0.0f, 800.0f, 600.0f}) ==
@@ -325,6 +350,7 @@ int main() {
                   static_cast<std::uint32_t>(sub_text.size())) ==
                   LIBLIUI_RESULT_OK,
               "set directory");
+        check(wait_for_scan(picker), "set directory scan completes");
         libliui_ui_file_picker_destroy(picker);
     }
 
@@ -337,12 +363,14 @@ int main() {
               picker != nullptr,
           "create nested picker");
     if (picker != nullptr) {
+        check(wait_for_scan(picker), "initial scan completes");
         bool handled = false;
         check(libliui_ui_file_picker_set_directory(
                   picker, sub_text.data(),
                   static_cast<std::uint32_t>(sub_text.size())) ==
                   LIBLIUI_RESULT_OK,
               "navigate to nested directory");
+        check(wait_for_scan(picker), "nested scan completes");
         libliui_core_key_event enter = key_event(XKB_KEY_Return);
         check(libliui_ui_file_picker_draw(
                   &canvas, picker, {0.0f, 0.0f, 800.0f, 600.0f}) ==
@@ -370,6 +398,7 @@ int main() {
               picker != nullptr,
           "create event-target picker");
     if (picker != nullptr) {
+        check(wait_for_scan(picker), "initial scan completes");
         bool handled = false;
         libliui_ui_event_target target{};
         check(libliui_ui_file_picker_draw(
@@ -410,6 +439,58 @@ int main() {
                   LIBLIUI_RESULT_INVALID_ARGUMENT,
               "null file picker event target");
         libliui_ui_file_picker_destroy(picker);
+    }
+
+    {
+        const auto large =
+            std::filesystem::temp_directory_path() /
+            ("libliui-file-picker-large-" +
+             std::to_string(
+                 std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::error_code error;
+        std::filesystem::create_directories(large, error);
+        for (int index = 0; index < 2000; ++index) {
+            std::ofstream(large / ("item-" +
+                                   std::to_string(index) + ".txt"))
+                << index;
+        }
+        const std::string large_text = large.string();
+        desc.mode = LIBLIUI_UI_FILE_PICKER_OPEN_FILES;
+        desc.multiple = false;
+        desc.file_name = nullptr;
+        desc.file_name_length = 0;
+        desc.directory = large_text.data();
+        desc.directory_length =
+            static_cast<std::uint32_t>(large_text.size());
+        picker = nullptr;
+        check(libliui_ui_file_picker_create(&desc, &picker) ==
+                  LIBLIUI_RESULT_OK &&
+                  picker != nullptr,
+              "create large-directory picker");
+        if (picker != nullptr) {
+            check(wait_for_scan(picker), "large directory scan completes");
+            bool handled = false;
+            check(libliui_ui_file_picker_draw(
+                      &canvas, picker, {0.0f, 0.0f, 800.0f, 600.0f}) ==
+                      LIBLIUI_RESULT_OK,
+                  "draw large-directory picker");
+            libliui_core_key_event enter = key_event(XKB_KEY_Return);
+            check(libliui_ui_file_picker_key(picker, &enter, &handled) ==
+                      LIBLIUI_RESULT_OK &&
+                      handled,
+                  "accept from large directory");
+            libliui_ui_file_picker_result result{};
+            result.struct_size = sizeof(result);
+            check(libliui_ui_file_picker_get_result(picker, &result) ==
+                      LIBLIUI_RESULT_OK &&
+                      result.status ==
+                          LIBLIUI_UI_FILE_PICKER_STATUS_ACCEPTED &&
+                      result.path_count == 1 &&
+                      path_text(picker, 0).starts_with(large_text),
+                  "large-directory result");
+            libliui_ui_file_picker_destroy(picker);
+        }
+        std::filesystem::remove_all(large, error);
     }
 
     {

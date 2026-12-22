@@ -38,7 +38,7 @@
 | A3 | `Menu` 条目几何、命中与定位辅助 | 先覆盖扁平菜单；不把菜单开关、焦点、悬停和外点关闭状态机搬入公共库 | 已完成 |
 | A4 | 多行文本视觉布局、光标与选区几何 | 采用独立的离屏 `ui::TextLayout` 对象；覆盖 bidi 亲和与 IME preedit，不改变 TextEdit 状态语义 | 已完成 |
 | A7 | `EntryViewCache` 多条目文档流 | 公共离屏 `DocumentFlow` 缓存+滚动+指针命中+跨条目选区状态；调用方持有文档并提供回调；景 EntryViewCache 已接入，应用层滚动/选区状态保留 | 已完成 |
-| A6 | 自绘文件选择器（原 `libliui_portal` 目标） | 用户选择自绘；新增可选 `libliui_ui_file_picker`（打开/保存/选目录、路径/过滤/文件名输入、目录树、多选、键盘/IME）；同步扫描；不接入 XDG portal | 已完成 |
+| A6 | 自绘文件选择器（原 `libliui_portal` 目标） | 用户选择自绘；新增可选 `libliui_ui_file_picker`（打开/保存/选目录、路径/过滤/文件名输入、目录树、多选、键盘/IME）；目录/树后台扫描；不接入 XDG portal | 已完成 |
 | A5 | `libliui_unix` 的 PTY C ABI | 统一本地与 `unixd` 远端 `shell_tty` 路径；补 C ABI、测试、文档与 ABI 快照 | 已完成 |
 | B1 | Vulkan 可返回错误模型与设备丢失恢复 | 不再用 `std::abort` 处理可恢复的 Vulkan 失败；覆盖设备丢失重建；先评估是否触及公共错误模型 | 已完成 |
 | B2a | `grid_measured` 的行高二次测量传播 | 核实当前缺口后补布局实现与测试 | 已完成 |

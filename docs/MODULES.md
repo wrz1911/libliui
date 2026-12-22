@@ -36,7 +36,7 @@ World。宿主创建投影并负责同步、动作路由和生命周期。
 | `libliui_desktop` | Wayland 桌面控制可选壳层：XDG portal 权限会话、PipeWire 帧捕获与 PNG/JPEG 预览、Tesseract OCR、KWin 窗口枚举/激活、libei/EIS 键鼠与触摸输入 | 依赖 systemd/sd-bus；Agent-first、portal-first；DMA-BUF/音频归入未来原生多模态方向，当前不承诺；见 [`DESKTOP.md`](DESKTOP.md) |
 | `libliui_tray` | StatusNotifierItem/DBusMenu 系统托盘可选模块 | 依赖 systemd/sd-bus；不依赖 GLib/Qt；不负责窗口隐藏；见 [`TRAY.md`](TRAY.md) |
 | `libliui_icons` | SVG 图标栅格化（当前 nanosvg） | 复用 vendored nanosvg；core/ui 不依赖；支持静态归档 |
-| `libliui_ui_file_picker` | 自绘文件选择器（打开/保存/选择目录、路径/过滤/文件名输入、目录树、多选、键盘/IME） | 依赖 `libliui_ui` 与 XKB；不使用 XDG portal/GTK；支持静态归档 |
+| `libliui_ui_file_picker` | 自绘文件选择器（打开/保存/选择目录、路径/过滤/文件名输入、目录树、多选、键盘/IME、后台目录扫描） | 依赖 `libliui_ui` 与 XKB；不使用 XDG portal/GTK；支持静态归档 |
 | `libliui_media_core` | 单曲目元数据、播放状态基础（无解码/输出/队列） | 独立 target；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_decode` | 音频文件解码（整文件 + 流式分块，当前 libsndfile） | 独立 libsndfile 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_output` | 拉取回调式 float32 音频输出 | 依赖系统 PipeWire；支持静态归档 |
@@ -540,9 +540,11 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
   UI 通用事件分发；
 - 语义：应用在窗口内提供 bounds 并转发 pointer/key/text-input；支持打开
   多选、保存、选择目录、路径输入、过滤输入、保存文件名、懒加载目录树、
-  目录导航、键盘/IME 文本输入和指针选择；结果是 accepted/cancelled 及
-  借用路径数组；
-- 边界：同步扫描目录；不打开独立窗口、不接管应用焦点、不提供模态遮罩或
+  目录导航、键盘/IME 文本输入和指针选择；目录/树扫描在后台线程执行，
+  `libliui_ui_file_picker_poll` 交付完成结果与 scanning 状态；结果是
+  accepted/cancelled 及借用路径数组；
+- 边界：异步扫描，但每个 picker 同一时刻只有一个后台 worker，旧的目录
+  请求会被新请求取消；不打开独立窗口、不接管应用焦点、不提供模态遮罩或
   AT-SPI；不使用 XDG portal，不处理 flatpak Document portal 授权；原
   `libliui_portal` 目标与 `LIBLIUI_BUILD_PORTAL` 声明已删除；
 - 依赖：`libliui_ui` 与 xkbcommon；共享与静态 target；测试

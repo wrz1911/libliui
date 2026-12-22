@@ -198,7 +198,8 @@
   精确重排、后台预算、scroll clamp、pointer hit、跨条目 selection/drag、
   失效/回调替换与失败回调回滚；
 - `ui.file_picker`：可选自绘文件选择器的 C ABI/C++ 封装、打开/保存/选目录、
-  路径/过滤/文件名输入、目录树/键盘导航、pointer 命中、结果路径与目录读取；
+  路径/过滤/文件名输入、目录树/键盘导航、pointer 命中、结果路径与目录读取、
+  后台扫描 poll 与大目录回归；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   focus ring 颜色/宽度/偏移 token、高对比度主题变换、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
@@ -6906,3 +6907,19 @@ ctest --test-dir build-media \
 - `libliui_media_pipeline_demo` 是参考示例，需要 PipeWire sink 才能输出声音；
   示例不进入 CI；
 - 模块职责、接线和限制见 [`MEDIA-PIPELINE.md`](MEDIA-PIPELINE.md)。
+
+## 351. 文件选择器后台扫描（B-773，2026-12-22）
+
+```sh
+cmake --build --preset file-picker --target libliui_ui_file_picker_test
+ctest --test-dir build-file-picker \
+  -R '^(ui\.file_picker|ui_file_picker\.abi_(symbols|headers))$' \
+  --output-on-failure
+```
+
+- 目录和目录树扫描由后台 worker 执行；`libliui_ui_file_picker_poll`
+  返回 changed/scanning，`draw` 和事件入口也应用已完成结果；
+- `ui.file_picker` 以 `poll` 等待异步扫描后，继续覆盖打开/多选/过滤/保存/
+  选目录、C++ 封装、目录切换与选择语义；新增 2000 文件大目录扫描后选择；
+- 新目录/过滤请求用 generation 丢弃旧结果；picker 销毁时停止并 join worker；
+  不接 XDG portal。

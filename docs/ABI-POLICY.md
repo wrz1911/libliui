@@ -1066,8 +1066,9 @@ API，因此采用作者决定：0.1 仅作实验性基线，测试与 sanitizer
 - 控制器在调用方绘制的 rect 内工作，应用在帧内调用 draw 并转发
   pointer/key/text-input；pointer 使用最后一次 draw 的 bounds，事件坐标
   为窗口内容坐标；结果为 accepted/cancelled 与借用路径数组；
-- 支持同步目录扫描、懒加载目录树、路径/过滤/文件名文本输入、键盘与 IME
-  text-input；不打开独立窗口、不接入 XDG portal、不处理 flatpak Document
+- 支持后台目录/目录树扫描、`libliui_ui_file_picker_poll` 的 changed/scanning
+  结果、懒加载目录树、路径/过滤/文件名文本输入、键盘与 IME text-input；
+  不打开独立窗口、不接入 XDG portal、不处理 flatpak Document
   portal 授权，也不绘制模态背景或接管应用焦点；
 - 以上为追加 ABI；模块符号/头快照与 `ui.file_picker` 测试同步，公共
   `libliui_ui` 头快照包含新增的公共 C 头。

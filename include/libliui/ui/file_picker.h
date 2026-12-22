@@ -82,6 +82,17 @@ libliui_ui_file_picker_draw(const libliui_ui_canvas *canvas,
                             libliui_rect bounds);
 
 /*
+ * Applies completed background directory/tree scans. Call this from the UI
+ * loop (draw also calls it). out_changed reports whether entries or tree rows
+ * changed; out_scanning stays true while work is pending, so the host can
+ * keep polling/redrawing. No filesystem I/O runs on the caller thread.
+ */
+LIBLIUI_UI_FILE_PICKER_API libliui_result
+libliui_ui_file_picker_poll(libliui_ui_file_picker *picker,
+                            bool *out_changed,
+                            bool *out_scanning);
+
+/*
  * Event row: pointer, key and text-input events. out_handled reports whether
  * the picker consumed the event; events outside its last drawn bounds are
  * ignored. Keys use XKB keysyms in libliui_core_key_event. The caller owns

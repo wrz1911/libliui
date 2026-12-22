@@ -21,7 +21,8 @@
 > 归入未来原生多模态方向，当前不承诺；IMP-30 的 mock EIS CI 自动化
 > 已完成（B-769），真实 KWin 半自动 smoke 仍待后期；IMP-19 景 PNG-only
 > snapshot 完成（B-771），IMP-31 多格式解码暂缓；IMP-32 流式解码与参考
-> 播放管线完成（B-772）；IMP-12 的 P1 扩展仍待做。
+> 播放管线完成（B-772）；IMP-33 文件选择器后台扫描完成（B-773）；IMP-12
+> 的 P1 扩展仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -486,11 +487,16 @@
     `media.audio_decode` 覆盖流式 API，`media.audio_stream_bench` 覆盖
     480000 帧/4096 帧块；职责与限制见 `MEDIA-PIPELINE.md`。
 
-- [ ] **IMP-33（P2）文件选择器后台扫描**
+- [x] **IMP-33（P2）文件选择器后台扫描**
   - 现状：同步扫描目录（`IMPLEMENTATION-STATUS.md#L906-L909`），大目录
     阻塞 UI；不接 XDG portal/flatpak 是既定决策。
   - 验收：扫描异步化，UI 可持续绘制/取消，错误可见；保持键盘/IME 与选择
     语义；测试大目录；portal 适配另行决策。
+  - 已完成（B-773）：单个后台 worker 串行处理目录/目录树扫描，新的目录
+    请求通过 generation 取消旧扫描；`libliui_ui_file_picker_poll` 交付
+    changed/scanning，`draw`/事件入口也应用已完成结果；扫描中显示
+    `Scanning...`，错误继续走现有错误区域；`ui.file_picker` 增加 2000 文件
+    大目录、异步等待、过滤/目录切换和选择回归。
 
 - [ ] **IMP-34（P2）静态 target 补齐**
   - 现状：静态 target 只覆盖部分模块/UI 控件
