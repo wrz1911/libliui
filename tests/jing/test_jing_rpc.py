@@ -652,6 +652,17 @@ def main() -> int:
         db.close()
         if row != ("full_access", "low"):
             raise RuntimeError(f"session_settings not persisted: {row!r}")
+        send({"id": 121, "type": "compact"})
+        compacted = response_for(121)
+        if compacted.get("type") != "response":
+            raise RuntimeError(f"compact returned no response: {compacted!r}")
+        if compacted.get("ok"):
+            if not compacted.get("data", {}).get("compacted"):
+                raise RuntimeError(
+                    f"compact success lacks compacted flag: {compacted!r}")
+        elif "没有可压缩" not in str(compacted.get("error", "")):
+            raise RuntimeError(
+                f"compact failed for a non-capacity reason: {compacted!r}")
         send({"id": 7, "type": "shutdown"})
         shutdown = response_for(7)
         if not shutdown.get("ok"):

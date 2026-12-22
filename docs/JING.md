@@ -723,6 +723,7 @@ session.fork_from / session.list
 {"id":5,"type":"session.export"}
 {"id":6,"type":"abort"}
 {"id":7,"type":"shutdown"}
+{"id":10,"type":"compact"}
 {"id":8,"type":"settings.set","permission_mode":"full_access"}
 {"id":9,"type":"settings.set","model":"deepseek-flash","reasoning_effort":"high"}
 ```
@@ -736,6 +737,8 @@ session.fork_from / session.list
 命令响应使用 `type=response`、`id`、`ok`、`data`/`error`。运行中输入新
 `prompt` 会排队；`get_state` 报告当前会话、模型、权限和 busy 状态；
 `abort` 中断当前回合并返回未消费的排队消息；取消后可以继续提交新 `prompt`。
+`compact` 在空闲时手动压缩当前会话历史并返回 `compacted:true`，回合进行中
+拒绝并返回 busy 错误；成功时压缩事件照常广播并持久化 Agent 历史。
 `settings.set` 是服务端 Agent 设置的写入口：至少带 `permission_mode`
 （`read_only`/`workspace_write`/`full_access`）、`model`、`reasoning_effort`
 之一，运行中拒绝；成功后在一个事务里 upsert 当前会话的 `session_settings`
@@ -907,6 +910,11 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   字节；显式非 0 值时按该字节数限制历史。压缩目标为预算的 60%，超限裁剪
   一次落到 75% 低水位；摘要分段和保留前缀等细节见下文。
   压缩完成会在右侧系统栏记录“上下文 · 压缩”，底部用量在下一轮响应后下降。
+- 手动压缩：输入框发送 `/compact` 可立即请求压缩当前会话（命令会清空输入框；
+  回合进行中会提示“当前回合运行中，完成后再压缩上下文”，不排队）；成功/
+  失败都在系统栏与状态栏可见。手动入口不受 `compaction_enabled` 自动开关
+  限制；RPC/远端会话使用 `{"type":"compact"}`，同样只在空闲时执行，返回
+  `{"compacted":true}` 或错误文本。
 - 模型请求失败自动重试：HTTP 408/409/425/429/5xx 与传输失败（超时、连接
   重置等）按指数退避重试 `model_retry_limit`（默认 2）次，起始
   `model_retry_backoff_ms`（默认 800ms，每次翻倍）；每次重试发出

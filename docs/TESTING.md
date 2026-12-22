@@ -6667,3 +6667,23 @@ python3 scripts/check_docs_links.py
 - 全量 `cmake --workflow --preset verify-jing-release` 通过：161 项测试
   100% passed、52 项 Skipped；ABI/API 索引重新生成（32 个共享库、744 个
   C 符号、238 个公开头文件）；文档链接与 `git diff --check` 通过。
+
+
+## 339. 手动压缩入口（B-760，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target libliui_jing libliui_jing_agent_test
+ctest --preset jing-release -R '^(jing\.agent|jing\.rpc)$' --output-on-failure
+```
+
+- `Agent::compact_now()`：按当前上下文预算/目标水位手动压缩，不受
+  `compaction_enabled` 自动开关限制；成功发 `compaction` 事件，压缩不动
+  时返回 false；把 `last_prompt_tokens` 清零。
+- GUI：输入框 `/compact` 清空输入并触发手动压缩；回合/worker 进行中拒绝
+  并提示“当前回合运行中，完成后再压缩上下文”，不排队；本地用专属 worker
+  避免阻塞 UI，成功/失败可见并持久化历史；远端窗口用异步 `compact` 请求。
+- RPC：新增 `{"type":"compact"}`；空闲执行、运行中返回 busy 错误；成功
+  返回 `compacted:true` 并保存 Agent 历史；远程会话客户端走同一命令。
+- 测试：`jing.agent` 覆盖自动开关关闭时的手动压缩、摘要事件、历史变短、
+  无法压缩时返回 false；`jing.rpc` 覆盖 `compact` 响应的成功/不可压缩
+  分支；`jing.agent`、`jing.rpc` 均通过。

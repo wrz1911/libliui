@@ -8129,6 +8129,50 @@ public:
         return true;
     }
 
+    void manual_compact() {
+        if (!agent || !session_store) {
+            status = "会话不可用，无法压缩上下文";
+            request_frame();
+            return;
+        }
+        if (busy_ || worker_.joinable()) {
+            status = "当前回合运行中，完成后再压缩上下文";
+            request_frame();
+            return;
+        }
+        if (remote_session_mode()) {
+            if (!remote_link_ || remote_link_closed_) {
+                status = "远端会话连接已断开，无法压缩上下文";
+                request_frame();
+                return;
+            }
+            const long long request_id =
+                remote_link_->send_async({{"type", "compact"}});
+            if (request_id == 0) {
+                status = "远端会话连接已断开，无法压缩上下文";
+            } else {
+                remote_compact_request_id_ = request_id;
+                status = "正在压缩远端上下文…";
+            }
+            request_frame();
+            return;
+        }
+        model_menu_open_ = false;
+        permission_menu_open_ = false;
+        clear_live_stream_state();
+        turn_process_log_.clear();
+        turn_process_labels_.clear();
+        begin_turn_timing();
+        compaction_only_turn_ = true;
+        compaction_only_succeeded_ = false;
+        busy_ = true;
+        turn_cancelled_ = false;
+        conversation_follow_live_ = true;
+        status = "正在压缩上下文…";
+        request_frame();
+        launch_compaction_worker();
+    }
+
     void send_wish() {
         if (!agent) {
             return;
@@ -8140,6 +8184,11 @@ public:
         }
         std::string wish = trim_copy(input_text());
         if (wish.empty()) {
+            return;
+        }
+        if (wish == "/compact") {
+            input_clear_state();
+            manual_compact();
             return;
         }
         if (busy_) {
@@ -8203,6 +8252,49 @@ public:
         }
         request_frame();
         launch_worker(std::move(wish));
+    }
+
+    void launch_compaction_worker() {
+        if (!agent) {
+            return;
+        }
+        reset_turn_approvals();
+        auto state = std::make_shared<AgentWorkerState>();
+        worker_state_ = state;
+        agent->set_account_token(account ? account->token() : "");
+        jing::Agent *worker_agent = agent.get();
+        worker_ = std::thread([this, worker_agent, state] {
+            bool compacted = false;
+            bool failed = false;
+            try {
+                compacted = worker_agent->compact_now();
+            } catch (const std::exception &error) {
+                failed = true;
+                enqueue_agent(jing::AgentEvent{
+                    .kind = jing::AgentEventKind::error,
+                    .title = "上下文",
+                    .text = std::string("压缩上下文失败: ") +
+                            error.what()});
+            } catch (...) {
+                failed = true;
+                enqueue_agent(jing::AgentEvent{
+                    .kind = jing::AgentEventKind::error,
+                    .title = "上下文",
+                    .text = "压缩上下文失败"});
+            }
+            if (!compacted && !failed) {
+                enqueue_agent(jing::AgentEvent{
+                    .kind = jing::AgentEventKind::error,
+                    .title = "上下文",
+                    .text = "没有可压缩的历史（需要至少两条消息且能缩小体积）"});
+            }
+            enqueue_agent(jing::AgentEvent{
+                .kind = jing::AgentEventKind::turn_finished,
+                .title = "景",
+                .text = {}});
+            state->finished.store(true);
+            wake_ui();
+        });
     }
 
     void launch_worker(std::string wish) {
@@ -8295,6 +8387,8 @@ public:
         background_turns_.push_back(std::move(turn));
         busy_ = false;
         turn_cancelled_ = false;
+        compaction_only_turn_ = false;
+        compaction_only_succeeded_ = false;
         clear_live_stream_state();
         turn_process_log_.clear();
         turn_process_labels_.clear();
@@ -15365,7 +15459,7 @@ public:
                  ? "PageUp 加载更早 · "
                  : std::string{}) +
             (busy_ ? "Enter 追加 · " : "Enter 发送 · ") +
-            "Shift+Enter 换行 · " +
+            "Shift+Enter 换行 · /compact 压缩 · " +
             approval_hint;
         (void)canvas.draw_text(panel.x + 4.0f,
                                panel.y + panel.height + 18.0f, footer,
@@ -20478,6 +20572,19 @@ private:
                         world_dirty_ = true;
                         request_frame();
                     }
+                    if (remote_compact_request_id_ != 0 &&
+                        response_id == remote_compact_request_id_) {
+                        remote_compact_request_id_ = 0;
+                        if (json_bool_field(value, "ok")) {
+                            status = "上下文已压缩";
+                        } else {
+                            status = "压缩上下文失败：" +
+                                     json_string_field(value, "error",
+                                                       "未知错误");
+                        }
+                        world_dirty_ = true;
+                        request_frame();
+                    }
                     const auto artifact_request =
                         remote_artifact_requests_.find(response_id);
                     if (artifact_request !=
@@ -20852,6 +20959,9 @@ private:
                     break;
                 }
                 case jing::AgentEventKind::compaction:
+                    if (compaction_only_turn_) {
+                        compaction_only_succeeded_ = true;
+                    }
                     append_entry(Entry::Channel::system,
                                  Entry::Kind::process, "上下文 · 压缩",
                                  event.text);
@@ -21156,6 +21266,26 @@ private:
                     break;
                 case jing::AgentEventKind::turn_finished:
                 {
+                    if (compaction_only_turn_) {
+                        compaction_only_turn_ = false;
+                        const bool compacted =
+                            compaction_only_succeeded_;
+                        compaction_only_succeeded_ = false;
+                        reset_turn_approvals();
+                        busy_ = false;
+                        turn_cancelled_ = false;
+                        live_assistant_.clear();
+                        persist_agent_history();
+                        if (session_store) {
+                            (void)session_store->archive_idle_sessions();
+                            (void)session_store->archive_idle_sessions(
+                                0, true);
+                        }
+                        status = compacted ? "上下文已压缩"
+                                           : "上下文压缩失败";
+                        request_frame();
+                        break;
+                    }
                     reset_turn_approvals();
                     const bool cancelled = turn_cancelled_;
                     const bool unattended = window_unattended();
@@ -21482,6 +21612,10 @@ private:
     float scroll_drag_grab_ = 0.0f;
     bool busy_ = false;
     bool turn_cancelled_ = false;
+    // Manual /compact shares the normal turn drain/join path with a worker,
+    // but has no conversation reply or turn stats.
+    bool compaction_only_turn_ = false;
+    bool compaction_only_succeeded_ = false;
     std::uint64_t turn_start_seq_ = 0;
     float conversation_scroll_ = 0.0f;
     float system_scroll_ = 0.0f;
@@ -21896,6 +22030,7 @@ private:
     // request id of the in-flight `settings.set` sent to the server, 0 when
     // none; its response/state echo updates the displayed settings.
     long long remote_settings_request_id_ = 0;
+    long long remote_compact_request_id_ = 0;
     std::map<long long, std::string> remote_artifact_requests_;
     std::set<std::string> remote_artifact_inflight_;
     long long remote_artifact_expand_request_ = 0;
@@ -24225,6 +24360,38 @@ int run_rpc_mode(jing::AgentSettings settings,
                      {{"resolved", true},
                       {"skipped", question_skipped},
                       {"selected", question_selected}});
+            continue;
+        }
+        if (type == "compact") {
+            if (running.load() || !queued_prompts.empty()) {
+                response(id, false, nlohmann::json::object(),
+                         "当前任务运行中，完成后再压缩上下文");
+                continue;
+            }
+            if (!agent) {
+                response(id, false, nlohmann::json::object(),
+                         "Agent 不可用，无法压缩上下文");
+                continue;
+            }
+            bool compacted = false;
+            try {
+                compacted = agent->compact_now();
+            } catch (const std::exception &error) {
+                response(id, false, nlohmann::json::object(),
+                         std::string("压缩上下文失败: ") + error.what());
+                continue;
+            } catch (...) {
+                response(id, false, nlohmann::json::object(),
+                         "压缩上下文失败");
+                continue;
+            }
+            if (!compacted) {
+                response(id, false, nlohmann::json::object(),
+                         "没有可压缩的历史（需要至少两条消息且能缩小体积）");
+                continue;
+            }
+            (void)store.save_agent_history();
+            response(id, true, {{"compacted", true}});
             continue;
         }
         if (type == "get_state") {

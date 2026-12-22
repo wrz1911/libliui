@@ -253,13 +253,19 @@
 
 ## C. P1 — 景（Jing）
 
-- [ ] **IMP-14（P1）手动压缩入口**
+- [x] **IMP-14（P1）手动压缩入口**
   - 现状：`compact_context` 只有自动路径（阈值
     `../examples/jing/agent.cpp#L7312`、截断重建 `#L7329`、溢出 `#L7418`）；
     未见 `/compact` 或 UI/RPC 手动触发。
   - 验收：GUI（命令/按钮）与 RPC（消息类型）提供手动压缩；空闲可执行；
     回合进行中返回 busy 或排队（二选一并文档化）；成功/失败产生可见事件；
     测试。
+  - 已完成（B-760）：输入框 `/compact`（清空输入并提示，回合中拒绝且不排队）；
+    新增 RPC `{"type":"compact"}` 返回 `compacted:true` 或 busy/失败错误；
+    远端窗口走异步 `compact` 并在响应/状态栏显示结果；本地 GUI 用专属
+    worker 压缩、事件/失败可见并持久化历史。`Agent::compact_now()` 支持
+    手动压缩且不受 `compaction_enabled` 自动开关限制；`jing.agent` 与
+    `jing.rpc` 增加用例。
 
 - [ ] **IMP-15（P1）RPC/无窗口模式支持远端 unixd shell**
   - 现状：`--mode rpc` 复用本地 shell（`JING.md#L712-L715`）；远端 shell

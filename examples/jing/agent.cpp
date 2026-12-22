@@ -5225,8 +5225,8 @@ nlohmann::json Agent::context_history(bool &truncated,
 
 bool Agent::compact_context(std::size_t budget,
                             const std::string &model,
-                            bool minimal_keep) {
-    if (!settings_.compaction_enabled ||
+                            bool minimal_keep, bool force) {
+    if ((!settings_.compaction_enabled && !force) ||
         budget == 0 ||
         history_.size() < 2) {
         return false;
@@ -5534,6 +5534,28 @@ bool Agent::compact_context(std::size_t budget,
     refresh_history_bytes();
     context_prefix_start_ = 0;
     emit(AgentEventKind::compaction, "上下文", summary_text);
+    return true;
+}
+
+bool Agent::compact_now() {
+    std::size_t budget = settings_.context_byte_budget;
+    if (budget == 0) {
+        if (settings_.context_window_tokens > 0) {
+            const double bytes_per_token =
+                std::clamp(context_bytes_per_token_, 1.5, 12.0);
+            budget = static_cast<std::size_t>(
+                static_cast<double>(settings_.context_window_tokens) *
+                static_cast<double>(context_compaction_percent) / 100.0 *
+                bytes_per_token);
+        } else {
+            budget = fallback_context_byte_budget;
+        }
+    }
+    if (!compact_context(budget, settings_.model,
+                         /*minimal_keep=*/false, /*force=*/true)) {
+        return false;
+    }
+    last_prompt_tokens_ = 0;
     return true;
 }
 

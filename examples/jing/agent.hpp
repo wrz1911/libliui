@@ -368,6 +368,9 @@ public:
     ~Agent();
 
     [[nodiscard]] bool run_turn(std::string_view wish);
+    // Manual /compact entry: uses the current context budget and target
+    // watermark, and works even when automatic compaction is disabled.
+    [[nodiscard]] bool compact_now();
 
     void request_abort();
     void cancel() noexcept { cancelled_.store(true); }
@@ -563,7 +566,7 @@ private:
         std::string_view arguments);
     [[nodiscard]] bool compact_context(
         std::size_t budget, const std::string &model = {},
-        bool minimal_keep = false);
+        bool minimal_keep = false, bool force = false);
     std::vector<std::string> take_queued_messages();
     bool append_pending_messages();
     void emit_turn_cancelled() const;

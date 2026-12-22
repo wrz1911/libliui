@@ -570,6 +570,60 @@ int main() {
     }
 
     {
+        jing::AgentSettings manual_settings = settings;
+        manual_settings.context_byte_budget = 500;
+        manual_settings.compaction_enabled = false;
+        int manual_summaries = 0;
+        manual_settings.summarize =
+            [&](const nlohmann::json &request)
+            -> std::expected<std::string, std::string> {
+            (void)request;
+            ++manual_summaries;
+            return "手动压缩摘要";
+        };
+        std::vector<jing::AgentEvent> manual_events;
+        jing::Agent manual_agent(
+            manual_settings,
+            [](const nlohmann::json &request)
+                -> std::expected<nlohmann::json, std::string> {
+                (void)request;
+                return assistant_text_response("不应进入模型");
+            },
+            approval,
+            [&](const jing::AgentEvent &value) {
+                manual_events.push_back(value);
+            });
+        nlohmann::json manual_history = nlohmann::json::array();
+        for (int index = 0; index < 8; ++index) {
+            manual_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(200, 'm')}});
+        }
+        check(manual_agent.set_history(manual_history),
+              "manual compaction history can be installed");
+        check(manual_agent.compact_now(),
+              "manual compaction works with automatic compaction disabled");
+        check(manual_summaries == 1,
+              "manual compaction summarizes once");
+        check(manual_agent.history().size() < manual_history.size(),
+              "manual compaction shrinks history");
+        bool manual_event = false;
+        for (const auto &value : manual_events) {
+            manual_event = manual_event ||
+                           value.kind ==
+                               jing::AgentEventKind::compaction;
+        }
+        check(manual_event, "manual compaction emits a compaction event");
+        nlohmann::json short_history = nlohmann::json::array();
+        short_history.push_back(
+            {{"role", "user"}, {"content", "太短"}});
+        check(manual_agent.set_history(short_history),
+              "manual compaction short history can be installed");
+        check(!manual_agent.compact_now(),
+              "manual compaction reports when nothing can be reduced");
+    }
+
+    {
         // A truncated summary must never be committed, even if the partial
         // text is non-empty and shrinks the history.
         nlohmann::json ok = {

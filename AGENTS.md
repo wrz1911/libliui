@@ -984,6 +984,11 @@
   outline format/decompose 检查；含彩色/位图字形时返回 false，回退走
   `text_draw`（彩色 atlas 不变）；现有 `outline` 的 UNSUPPORTED/Path
   不变语义保持；位图轮廓/纹理掩码仍未做。
+- 手动压缩入口（B-760，2026-12-22，IMP-14）：`Agent::compact_now()` 按
+  当前预算/目标水位压缩，不受 `compaction_enabled` 自动开关限制；GUI 输入
+  框 `/compact`、RPC `{"type":"compact"}`、远端窗口异步 compact；回合中
+  拒绝并提示，不排队；本地用专属 worker，成功/失败事件可见并持久化历史；
+  `jing.agent`/`jing.rpc` 覆盖。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

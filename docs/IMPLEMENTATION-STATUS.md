@@ -972,6 +972,7 @@
   `markdown.h`；DocumentRun 增加删除线；图片先 alt+链接回退，原始 HTML
   按字面文本；`ui::markdown_edit` 提供 Ctrl+B/I 光标/选区强调、列表/
   引用 Enter 续行（常见子集，不是完整 Markdown 编辑器）；
+- 手动压缩入口（B-760）：`Agent::compact_now()` 与 GUI `/compact`、RPC `compact`、远端异步请求；自动开关关闭时也可手动压缩；回合中拒绝，本地专属 worker 与可见事件，历史持久化；
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、
