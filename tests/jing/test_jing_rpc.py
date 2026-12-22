@@ -152,6 +152,33 @@ class ModelHandler(BaseHTTPRequestHandler):
                         }
                     ],
                 }
+        elif "timer-test" in last_user:
+            messages = request.get("messages", [])
+            last = last_history_message(messages)
+            if last.get("role") == "tool":
+                message = {"role": "assistant", "content": "定时器已安排"}
+            else:
+                message = {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "rpc-timer",
+                            "type": "function",
+                            "function": {
+                                "name": "schedule_timer",
+                                "arguments": json.dumps(
+                                    {"delay_ms": 1000,
+                                     "prompt": "timer fired"},
+                                    ensure_ascii=False,
+                                ),
+                            },
+                        }
+                    ],
+                }
+        elif "timer fired" in last_user:
+            message = {"role": "assistant",
+                       "content": "定时回合完成"}
         elif count == 1:
             message = {
                 "role": "assistant",
@@ -663,6 +690,40 @@ def main() -> int:
         elif "没有可压缩" not in str(compacted.get("error", "")):
             raise RuntimeError(
                 f"compact failed for a non-capacity reason: {compacted!r}")
+        send({"id": 122, "type": "prompt", "text": "timer-test"})
+        timer_accepted = response_for(122)
+        if (not timer_accepted.get("ok")
+                or not timer_accepted["data"].get("accepted")):
+            raise RuntimeError(
+                f"timer prompt failed: {timer_accepted!r}")
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "assistant_message"
+            and value.get("text") == "定时器已安排"
+        )
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished"
+        )
+        fired = wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "timer_fired"
+            and "timer fired" in value.get("text", ""),
+            timeout=5.0,
+        )
+        if not fired:
+            raise RuntimeError("RPC timer did not fire")
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "assistant_message"
+            and value.get("text") == "定时回合完成",
+            timeout=5.0,
+        )
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished",
+            timeout=5.0,
+        )
         send({"id": 7, "type": "shutdown"})
         shutdown = response_for(7)
         if not shutdown.get("ok"):

@@ -3477,6 +3477,13 @@ int main() {
         // take_due_timer()/next_timer_due_unix_ms() API.
         jing::AgentSettings timer_settings = settings;
         timer_settings.timer_tool = true;
+        std::string timer_state;
+        timer_settings.timer_load = [&]() { return timer_state; };
+        timer_settings.timer_save =
+            [&](std::string_view value) {
+            timer_state = std::string(value);
+            return true;
+        };
         int timer_calls = 0;
         std::string first_timer;
         std::string second_timer;
@@ -3547,6 +3554,40 @@ int main() {
         check(timer_calls == 5, "timer sequence completed");
         check(timer_agent.pending_timer_count() == 1,
               "one timer remains after cancel");
+        check(timer_state.find(first_timer) != std::string::npos,
+              "pending timer state is persisted");
+        {
+            std::string restored_state = timer_state;
+            jing::AgentSettings restored_settings = timer_settings;
+            restored_settings.timer_load = [&]() {
+                return restored_state;
+            };
+            restored_settings.timer_save =
+                [&](std::string_view value) {
+                restored_state = std::string(value);
+                return true;
+            };
+            jing::Agent restored(
+                restored_settings,
+                [](const nlohmann::json &request)
+                    -> std::expected<nlohmann::json, std::string> {
+                    (void)request;
+                    return assistant_text_response("不应调用模型");
+                },
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            check(restored.pending_timer_count() == 1,
+                  "pending timer restores from the store");
+            check(restored.next_timer_due_unix_ms().has_value(),
+                  "restored timer keeps its due time");
+            auto restored_due = restored.take_due_timer(INT64_MAX);
+            check(restored_due.has_value() &&
+                      restored_due->id == first_timer &&
+                      restored_due->prompt == "到点检查构建",
+                  "restored overdue timer is returned to the host");
+            check(restored.pending_timer_count() == 0,
+                  "restored timer is removed after firing");
+        }
         auto due = timer_agent.take_due_timer(INT64_MAX);
         check(due.has_value() && due->id == first_timer &&
                   due->prompt == "到点检查构建",

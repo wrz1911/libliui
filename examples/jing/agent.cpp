@@ -3019,6 +3019,7 @@ Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
             tool_store_error_ = store.error();
         }
     }
+    reload_timers();
 }
 
 Agent::~Agent() {
@@ -4781,6 +4782,7 @@ std::string Agent::schedule_timer(std::string_view arguments) {
         id = "timer-" + std::to_string(next_timer_id_++);
         timers_.push_back(Timer{id, prompt, due});
     }
+    persist_timers();
     nlohmann::json result = nlohmann::json::object();
     result["timer_id"] = id;
     result["delay_ms"] = delay;
@@ -4805,17 +4807,23 @@ std::string Agent::cancel_timer(std::string_view arguments) {
         return "cancel_timer 需要字符串参数 timer_id";
     }
     const std::string id = parsed["timer_id"].get<std::string>();
+    bool cancelled = false;
     {
         std::lock_guard lock(timers_mutex_);
         for (auto it = timers_.begin(); it != timers_.end(); ++it) {
             if (it->id == id) {
                 timers_.erase(it);
-                nlohmann::json result = nlohmann::json::object();
-                result["cancelled"] = true;
-                result["timer_id"] = id;
-                return result.dump();
+                cancelled = true;
+                break;
             }
         }
+    }
+    if (cancelled) {
+        persist_timers();
+        nlohmann::json result = nlohmann::json::object();
+        result["cancelled"] = true;
+        result["timer_id"] = id;
+        return result.dump();
     }
     return "未知 timer_id: " + id;
 }
@@ -4846,15 +4854,141 @@ std::string Agent::list_timers(std::string_view arguments) {
 
 std::optional<Agent::Timer> Agent::take_due_timer(
     std::int64_t now_unix_ms) {
-    std::lock_guard lock(timers_mutex_);
-    for (auto it = timers_.begin(); it != timers_.end(); ++it) {
-        if (it->due_unix_ms <= now_unix_ms) {
-            Timer taken = *it;
-            timers_.erase(it);
-            return taken;
+    std::optional<Timer> taken;
+    {
+        std::lock_guard lock(timers_mutex_);
+        for (auto it = timers_.begin(); it != timers_.end(); ++it) {
+            if (it->due_unix_ms <= now_unix_ms) {
+                taken = *it;
+                timers_.erase(it);
+                break;
+            }
         }
     }
-    return std::nullopt;
+    if (taken) {
+        persist_timers();
+    }
+    return taken;
+}
+
+void Agent::persist_timers() const {
+    if (!settings_.timer_save) {
+        return;
+    }
+    nlohmann::json payload = nlohmann::json::object();
+    {
+        std::lock_guard lock(timers_mutex_);
+        payload["next_id"] = next_timer_id_;
+        nlohmann::json items = nlohmann::json::array();
+        for (const Timer &timer : timers_) {
+            items.push_back({
+                {"timer_id", timer.id},
+                {"prompt", timer.prompt},
+                {"due_unix_ms", timer.due_unix_ms},
+                {"status", "pending"},
+            });
+        }
+        payload["timers"] = std::move(items);
+    }
+    try {
+        (void)settings_.timer_save(payload.dump());
+    } catch (...) {
+    }
+}
+
+void Agent::reload_timers() {
+    if (!settings_.timer_load) {
+        return;
+    }
+    std::string raw;
+    try {
+        raw = settings_.timer_load();
+    } catch (...) {
+        raw.clear();
+    }
+    std::vector<Timer> loaded;
+    std::uint64_t next_id = 1;
+    if (!raw.empty()) {
+        try {
+            const nlohmann::json payload = nlohmann::json::parse(raw);
+            if (payload.is_object()) {
+                if (payload.contains("next_id") &&
+                    payload["next_id"].is_number_unsigned()) {
+                    next_id =
+                        payload["next_id"].get<std::uint64_t>();
+                } else if (payload.contains("next_id") &&
+                           payload["next_id"].is_number_integer()) {
+                    const auto value =
+                        payload["next_id"].get<std::int64_t>();
+                    if (value > 0) {
+                        next_id = static_cast<std::uint64_t>(value);
+                    }
+                }
+                if (payload.contains("timers") &&
+                    payload["timers"].is_array()) {
+                    for (const auto &item : payload["timers"]) {
+                        if (!item.is_object()) {
+                            continue;
+                        }
+                        const std::string status =
+                            item.value("status", "pending");
+                        if (status != "pending") {
+                            continue;
+                        }
+                        const std::string id =
+                            item.value("timer_id", std::string());
+                        const std::string prompt =
+                            item.value("prompt", std::string());
+                        if (id.empty() || prompt.empty()) {
+                            continue;
+                        }
+                        std::int64_t due = 0;
+                        if (item.contains("due_unix_ms") &&
+                            item["due_unix_ms"].is_number_integer()) {
+                            due = item["due_unix_ms"]
+                                      .get<std::int64_t>();
+                        }
+                        if (due <= 0) {
+                            continue;
+                        }
+                        loaded.push_back(Timer{id, prompt, due});
+                    }
+                }
+            }
+        } catch (...) {
+            loaded.clear();
+            next_id = 1;
+        }
+    }
+    std::uint64_t highest = 0;
+    for (const Timer &timer : loaded) {
+        if (!timer.id.starts_with("timer-")) {
+            continue;
+        }
+        std::uint64_t value = 0;
+        bool valid = true;
+        const std::string_view digits(timer.id.data() + 6,
+                                      timer.id.size() - 6);
+        if (digits.empty()) {
+            valid = false;
+        }
+        for (const char ch : digits) {
+            if (ch < '0' || ch > '9') {
+                valid = false;
+                break;
+            }
+            value = value * 10u +
+                    static_cast<std::uint64_t>(ch - '0');
+        }
+        if (valid) {
+            highest = std::max(highest, value);
+        }
+    }
+    {
+        std::lock_guard lock(timers_mutex_);
+        timers_ = std::move(loaded);
+        next_timer_id_ = std::max(next_id, highest + 1);
+    }
 }
 
 std::optional<std::int64_t> Agent::next_timer_due_unix_ms() const {

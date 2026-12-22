@@ -111,6 +111,11 @@ struct AgentSettings {
     // starts a new turn when a timer is due; without a host that does so
     // the tools are meaningless, hence off by default.
     bool timer_tool = false;
+    // Persistence hooks for pending timers (JSON object with next_id and
+    // timers[]). The host binds these to SessionStore per session; empty
+    // callbacks keep the legacy in-memory-only behavior.
+    std::function<std::string()> timer_load;
+    std::function<bool(std::string_view)> timer_save;
     std::function<std::expected<std::string, std::string>(
         const nlohmann::json &)>
         summarize;
@@ -371,6 +376,9 @@ public:
     // Manual /compact entry: uses the current context budget and target
     // watermark, and works even when automatic compaction is disabled.
     [[nodiscard]] bool compact_now();
+    // Reloads pending timers through settings.timer_load (after a session
+    // switch in the shared RPC Agent).
+    void reload_timers();
 
     void request_abort();
     void cancel() noexcept { cancelled_.store(true); }
@@ -570,6 +578,7 @@ private:
     std::vector<std::string> take_queued_messages();
     bool append_pending_messages();
     void emit_turn_cancelled() const;
+    void persist_timers() const;
     [[nodiscard]] std::string run_self_tool(const SelfTool &tool,
                                             std::string_view arguments);
     [[nodiscard]] std::shared_ptr<ShellJob>

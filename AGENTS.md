@@ -989,6 +989,11 @@
   框 `/compact`、RPC `{"type":"compact"}`、远端窗口异步 compact；回合中
   拒绝并提示，不排队；本地用专属 worker，成功/失败事件可见并持久化历史；
   `jing.agent`/`jing.rpc` 覆盖。
+- 定时器持久化（B-761，2026-12-22，IMP-17）：`AgentSettings.timer_load/
+  timer_save` 将 pending 定时器以 JSON 写入 SessionStore 的
+  `session_timers:<session_id>`；GUI 按 SessionTag、RPC 按当前会话恢复/
+  写回；RPC 启用定时器并按最近到期时间等待，发出 `timer_fired`；过期项
+  重启后立即触发；`jing.agent`/`jing.timer_persist` 覆盖恢复与取消。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

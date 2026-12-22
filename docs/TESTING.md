@@ -6687,3 +6687,24 @@ ctest --preset jing-release -R '^(jing\.agent|jing\.rpc)$' --output-on-failure
 - 测试：`jing.agent` 覆盖自动开关关闭时的手动压缩、摘要事件、历史变短、
   无法压缩时返回 false；`jing.rpc` 覆盖 `compact` 响应的成功/不可压缩
   分支；`jing.agent`、`jing.rpc` 均通过。
+
+
+## 340. 定时器持久化（B-761，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target libliui_jing libliui_jing_agent_test
+ctest --preset jing-release -R '^(jing\.agent|jing\.rpc|jing\.timer_persist)$' \
+  --output-on-failure
+```
+
+- Agent 增加 `timer_load`/`timer_save` 钩子和 `reload_timers()`；持久化 JSON
+  含 `next_id`、`timer_id`、`prompt`、`due_unix_ms`、`status`。调度、取消、
+  取走到期定时器都会写回；加载时恢复 pending（含已过期）项。
+- GUI 以 `SessionTag`、RPC 以当前会话为维度接入 SessionStore 的
+  `session_timers:<session_id>` app setting；会话切换后 RPC 调
+  `reload_timers()`，GUI 新 Agent 构造时自然恢复。RPC 启用定时器工具，
+  主循环按最近到期时间等待并触发 `timer_fired` 事件；远程窗口把该事件
+  显示为“定时 · 触发”。
+- 测试：`jing.agent` 验证调度/取消后的持久化状态、换 Agent 恢复、过期取回
+  及取消项不恢复；新增 `jing.timer_persist` 启动真实 RPC 进程、调度 5 秒
+  定时器、重启进程后仅凭持久化状态触发新回合；相关测试通过。

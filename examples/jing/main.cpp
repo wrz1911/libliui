@@ -20680,6 +20680,14 @@ private:
                         }
                     }
                 }
+                if (name == "timer_fired") {
+                    append_entry(Entry::Channel::system,
+                                 Entry::Kind::process, "定时 · 触发",
+                                 json_string_field(value, "text"));
+                    system_scroll_to_bottom_ = true;
+                    request_frame();
+                    continue;
+                }
                 jing::AgentEvent event;
                 if (!agent_event_kind_from_rpc_name(name, event.kind)) {
                     continue;
@@ -23390,6 +23398,17 @@ int run_rpc_mode(jing::AgentSettings settings,
             permission.value_or(base_permission);
     }
     jing::ShellRunner current_shell = std::move(shell_runner);
+    settings.timer_tool = true;
+    settings.timer_load = [&store]() -> std::string {
+        return store.app_setting(
+                        "session_timers:" + store.current_id())
+            .value_or("");
+    };
+    settings.timer_save =
+        [&store](std::string_view value) -> bool {
+        return store.set_app_setting(
+            "session_timers:" + store.current_id(), value);
+    };
     agent = std::make_unique<jing::Agent>(
         settings, model, approval, event, current_shell, question);
     (void)agent->set_history(store.agent_history());
@@ -23414,6 +23433,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         agent->set_history(store.agent_history());
         agent->set_last_prompt_tokens(
             store.prompt_tokens_setting());
+        agent->reload_timers();
     };
     apply_session_settings();
 
@@ -24001,16 +24021,73 @@ int run_rpc_mode(jing::AgentSettings settings,
     };
     bool host_select_in_progress = false;
 
+    auto maybe_fire_timer = [&]() -> bool {
+        if (running.load() || host_select_in_progress ||
+            !queued_prompts.empty() || !agent) {
+            return false;
+        }
+        auto timer = agent->take_due_timer(main_now_unix_ms());
+        if (!timer) {
+            return false;
+        }
+        if (worker.joinable()) {
+            worker.join();
+        }
+        const std::string wish =
+            "【定时触发 " + timer->id + "】" + timer->prompt;
+        (void)store.append(jing::Entry::Channel::conversation,
+                           jing::Entry::Kind::process, "定时 · 触发",
+                           wish);
+        set_owner(0, "timer");
+        running.store(true);
+        emit({{"type", "event"},
+              {"event", "timer_fired"},
+              {"title", "定时"},
+              {"text", wish}});
+        broadcast_state();
+        spawn_turn_worker(wish);
+        return true;
+    };
+
     for (;;) {
         RpcClientEvent item;
+        bool has_item = false;
         {
             std::unique_lock lock(hub->mutex);
-            hub->cv.wait(lock, [&] { return !hub->events.empty(); });
-            item = std::move(hub->events.front());
-            hub->events.pop_front();
+            const auto next_due =
+                (!running.load() && !host_select_in_progress &&
+                 queued_prompts.empty() && agent)
+                    ? agent->next_timer_due_unix_ms()
+                    : std::nullopt;
+            if (next_due) {
+                const auto due_time =
+                    std::chrono::system_clock::time_point(
+                        std::chrono::milliseconds(*next_due));
+                if (due_time >
+                    std::chrono::system_clock::now()) {
+                    hub->cv.wait_until(
+                        lock, due_time,
+                        [&] { return !hub->events.empty(); });
+                }
+            } else {
+                hub->cv.wait(lock, [&] {
+                    return !hub->events.empty();
+                });
+            }
+            if (!hub->events.empty()) {
+                item = std::move(hub->events.front());
+                hub->events.pop_front();
+                has_item = true;
+            }
         }
         if (terminate_requested.load()) {
             break;
+        }
+        if (!has_item) {
+            if (maybe_fire_timer()) {
+                continue;
+            }
+            continue;
         }
         if (item.task) {
             item.task();
@@ -26035,8 +26112,25 @@ int main(int argc, char **argv) {
         [settings, &app, account = app.account, shell_runner](
             std::shared_ptr<SessionTag> tag)
         -> std::unique_ptr<jing::Agent> {
+        jing::AgentSettings agent_settings = settings;
+        agent_settings.timer_load = [&app, tag]() -> std::string {
+            if (!app.session_store) {
+                return {};
+            }
+            return app.session_store
+                ->app_setting("session_timers:" + tag->id)
+                .value_or("");
+        };
+        agent_settings.timer_save =
+            [&app, tag](std::string_view value) -> bool {
+            if (!app.session_store) {
+                return false;
+            }
+            return app.session_store->set_app_setting(
+                "session_timers:" + tag->id, value);
+        };
         return std::make_unique<jing::Agent>(
-            settings,
+            agent_settings,
             [settings, &app, account, tag](
                 const nlohmann::json &request)
                 -> std::expected<nlohmann::json, std::string> {

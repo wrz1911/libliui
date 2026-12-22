@@ -198,6 +198,14 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   工具被拒绝；`jing.timer` 用假模型在真实窗口里验证 700ms 定时器在回合
   结束后自动触发新回合（请求里带“定时触发”与 prompt）并在事件日志里记录
   “定时 · 触发”；
+- 定时器持久化（B-761）：待触发定时器写入 SessionStore 的
+  `session_timers:<session_id>`（JSON 含 next_id、timer_id、prompt、
+  due_unix_ms、status=pending）；GUI 与 RPC 在创建/切换会话时恢复，
+  `schedule_timer`/`cancel_timer`/`take_due_timer` 后写回。已过期项在启动
+  后由宿主循环立即触发；RPC 也会按最近到期时间进入等待并在触发时发出
+  `{"type":"event","event":"timer_fired",...}`，与 GUI 的“定时 · 触发”
+  回合一致；`jing.timer_persist` 覆盖进程重启恢复，`jing.agent` 覆盖
+  取消后不恢复与过期取回；
 - `jing.agent` 的 inotify 测试还使用 `recursive: true` 覆盖已有子目录，并在
   内核队列上限允许时填满队列，验证 `fs_watch_poll` 返回 `overflow: true`；
 - `jing.agent` 验证 `process_inspect`、`process_list`、`process_tree` 的

@@ -82,6 +82,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_timer.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.timer PROPERTIES TIMEOUT 40)
+    add_test(NAME jing.timer_persist
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_timer_persist.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.timer_persist PROPERTIES TIMEOUT 60)
     add_test(NAME jing.notify
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_notify.py

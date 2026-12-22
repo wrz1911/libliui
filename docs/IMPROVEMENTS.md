@@ -12,7 +12,8 @@
 > （B-750，公开 TextEdit 键位助手）；IMP-07..11 已完成（B-757，斜体、
 > 行高、字距、字体族/字重、装饰颜色/厚度）；IMP-12 的 P0 与 IMP-43 的
 > 常见 Markdown 编辑辅助已完成（B-758）；IMP-13 的彩色/位图字形能力
-> 查询与回退已完成（B-759）；IMP-12 的 P1 扩展与 IMP-14 手动压缩仍待做。
+> 查询与回退已完成（B-759）；IMP-14 手动压缩完成（B-760）；IMP-17 定时器
+> 持久化完成（B-761）；IMP-12 的 P1 扩展、IMP-15 与 IMP-18 仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -281,10 +282,17 @@
     若不做的结论与工具描述/文档一致并给出替代；若做，补 unixd 协议与回归
     测试。
 
-- [ ] **IMP-17（P1）定时器持久化**
+- [x] **IMP-17（P1）定时器持久化**
   - 现状：`schedule_timer` 只存内存（项目记忆与工具实现），重启丢失。
   - 验收：定时器写入 `SessionStore`（含会话、prompt、due_unix_ms、状态），
     启动时恢复并处理已过期项；GUI 与 RPC 行为一致；测试覆盖重启恢复与取消。
+  - 已完成（B-761）：Agent 定时器支持 `timer_load`/`timer_save` 钩子，
+    JSON 记录 next_id、timer_id、prompt、due_unix_ms、status=pending；GUI
+    按 `SessionTag`、RPC 按当前会话接入 SessionStore 的
+    `session_timers:<session_id>`，创建/切换会话恢复，调度/取消/取走时写回；
+    RPC 启用 `timer_tool` 并新增按最近到期时间的等待与 `timer_fired` 事件；
+    `jing.agent` 覆盖恢复/过期/取消不恢复，`jing.timer_persist` 覆盖真实
+    RPC 进程重启恢复。
 
 - [ ] **IMP-18（P1）ask_user_question 支持自由文本回答**
   - 现状：只支持 1–8 个选项，答案是 `selected`/`skipped`
