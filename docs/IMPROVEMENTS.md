@@ -294,7 +294,7 @@
   - 验收：决定支持（unixd 侧 inotify/轮询事件、远端进程观测）或不做；
     若不做的结论与工具描述/文档一致并给出替代；若做，补 unixd 协议与回归
     测试。
-  - 加固（B-770）：远端 provider 下 `process_list`/`process_inspect`/
+  - 加固（B-770，提交 `f3ce075`）：远端 provider 下 `process_list`/`process_inspect`/
     `process_tree` 明确拒绝，不再回传本机 `/proc`；`fs_watch` 错误补充
     `fs_list`/`fs_stat`/远端 shell 替代提示；测试覆盖远端 process 拒绝。
     远端 fs_watch/process 协议实现仍保持未做，后续按真实需求决定。
