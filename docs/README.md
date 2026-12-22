@@ -68,7 +68,9 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`AGENT-ACCEPTANCE.md`](AGENT-ACCEPTANCE.md)：只读公开契约的 Canvas/UI
   验收场景与真实帧检查；
 - [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发流程；
-- [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：尚未决定的平台与实现事项。
+- [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：尚未决定的平台与实现事项；
+- [`IMPROVEMENTS.md`](IMPROVEMENTS.md)：功能待改善清单与逐项验收标准
+  （活跃工作清单，不是契约）。
 
 ## 应用与域文档
 

@@ -831,6 +831,9 @@
 
 > 以下记录当前结构、可靠性和已知边界，不代表 ABI 冻结或近期功能承诺。
 
+- 功能待改善清单（活跃工作清单）：`docs/IMPROVEMENTS.md`（IMP-01..IMP-42）。
+  逐项推进；完成一项后在条目补 B 编号、提交 hash 与验证命令，不要把清单
+  当成契约或冻结承诺。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。

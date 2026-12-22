@@ -1,0 +1,334 @@
+# 功能待改善清单
+
+> 状态：活跃工作清单（2026-12-22 创建）。它不是契约、不是路线图，也不改变
+> README/PRINCIPLES 的定位。每项都可以独立成一个 B-xxx 轮次与提交；完成一项
+> 后在条目勾选，并在条目下补 B 编号、提交 hash 和验证命令。新发现追加到对应
+> 分组或文末“后置/待决策”，放弃的项要写明原因，不删除历史。
+>
+> 优先级：**P0** 正确性/流程止血；**P1** 公共能力闭包；**P2** 增强或后置。
+> 同组内先做不依赖决策的项；当前建议从 IMP-01 → IMP-04 开始，再进入 IMP-05。
+>
+> 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
+> 但其中 49 项因没有 Wayland 会话而 SKIP；且直接 ctest 前若未构建全部测试
+> 目标，会产生过期的测试二进制/`libliui-unixd` 假失败。
+
+## A. P0 — 先止血（正确性、流程、文档）
+
+- [ ] **IMP-01（P0）景：摘要调用必须把截断判为失败**
+  - 现状：`compact_context` 的默认摘要调用只检查响应结构和非空内容；
+    `ChatCompletionStream` 已把 `finish_reason` 放进响应（`../examples/jing/agent.cpp#L2519-L2520`），
+    但摘要处没有使用（`../examples/jing/agent.cpp#L5347-L5368`）。模型因
+    `max_tokens=2048` 截断时，非空且变小的摘要会被提交。
+  - 验收：摘要响应出现 `finish_reason == "length"`（及其他截断标识）时
+    返回失败、`history_` 不变；补 `jing.agent` 用例（截断、空内容、正常摘要）；
+    更新 `JING.md` 的摘要语义。
+  - 参考：`history/JING-RESEARCH.md` 第 8.3 节“max-tokens 截断算失败”。
+
+- [ ] **IMP-02（P0）测试入口必须构建全部测试目标**
+  - 现状：在只构建过 `libliui_jing` 的构建目录直接 ctest，出现 4 个假失败
+    （`ui.canvas_cpp`、`unixd.protocol`、`jing.remote_fs_edit`、`jing.markdown`），
+    根因是测试二进制/`libliui-unixd` 停留在旧日期（12-20/12-21），
+    而源码/库已更新；重建后全部通过。
+  - 验收：提供一个不会漏的验收入口，推荐 CMakePresets workflow preset
+    （如 `verify-jing` / `verify-jing-release`）或 `scripts/` 下脚本：
+    “构建该预设的全部目标 → ctest”。在“只构建过 `libliui_jing`”的构建
+    目录上运行该入口必须全绿；更新 `DEVELOPMENT.md` / `TESTING.md`；
+    若采用 workflow preset，`cmake --workflow --list-presets` 可见。
+
+- [ ] **IMP-03（P0）SKIP 不得计入 Passed**
+  - 现状：无 Wayland 的测试打印 `SKIP: no Wayland session` 后返回 0，CTest
+    计为 Passed（本次 160/160 中 49 项实际 SKIP）。
+  - 验收：为依赖 Wayland/GPU/AT-SPI 的测试统一定义 skip 退出码，并在
+    CMake 中设置 `SKIP_RETURN_CODE`（如 77），或由测试 wrapper 让 CTest
+    输出 `***Skipped`；ctest 汇总能区分 Passed/Failed/Skipped，并在
+    TESTING/CI 文档说明 skip 判定。
+  - 备注：先清点 `tests/` 中哪些脚本打印 SKIP 后 `exit 0`，避免只改
+    CTest 属性而脚本语义不匹配。
+
+- [ ] **IMP-04（P0）修正已知文档漂移**
+  - 现状：三处已核实：
+    1. `AGENCY-PROTOCOL.md#L82` 写“景尚未接入自己的 render provider”，
+       但 `../examples/jing/main.cpp#L7908` 已 `frame_snapshot.attach(world_)`，
+       `WORLD-COVERAGE.md#L96-L97` 也写明景使用共享 provider；
+    2. `IMPLEMENTATION-STATUS.md#L20` 写 735 个 C 符号/234 个头文件，
+       `check_llm_api_index.py --check` 实际为 736/235；
+    3. `MODULES.md#L103-L117` 列出的 `minimal`/`gui`/`everything` 预设不在
+       `../CMakePresets.json`；要么改成“建议方案、当前未提供”，要么实际
+       提供预设。
+  - 验收：三处修正；`python3 scripts/check_docs_links.py`、
+    `python3 tests/core/check_llm_api_index.py --check`、`git diff --check`
+    通过。
+
+## B. P1 — 公共 UI 与文本
+
+- [ ] **IMP-05（P1，先决策）公开 UI 交互层：方向与落地**
+  - 现状：公开控件是描述符 + `measure_*` + `draw_*`
+    （`../include/libliui/ui/button.h#L34-L56`）；可点击、带焦点状态的
+    即时模式 `Ui` 在内部 `ui/ui.hpp`，参考应用
+    `../examples/notepad/main.cpp#L41`、`../examples/ui-preview/main.cpp#L41`
+    直接 include 内部头。公开层明确不拥有全局焦点/键盘遍历/浮层焦点陷阱
+    （`OPEN-QUESTIONS.md#L22-L27`、`PUBLIC-UI-CONTRACT.md#L24-L37`）。
+  - 验收（二选一定稿并写进 `PUBLIC-UI-CONTRACT.md` / README）：
+    - A：新增可选公开交互模块（如 `libliui_ui_widgets`）：Id、hit test、
+      hover/pressed/disabled、焦点可见、键盘遍历、默认 Enter/Escape、
+      模态/浮层焦点陷阱与 roving focus；`core`/`ui` 不反向依赖，World
+      仍只是快照/动作投影；
+    - B：确认公开层只提供原语：把 Notepad/UI preview 迁移到公开 API，
+      或明确标注为内部实现/不可作为外部示例，并给出外部应用自建交互层的
+      最小模板。
+  - 落地后有一个只用公开头文件的最小可交互示例（点击按钮、Tab 焦点、
+    键盘触发），ABI 符号/头快照/索引/测试同步。
+
+- [ ] **IMP-06（P1）TextEdit 可复用键位映射**
+  - 现状：公开 `ui::TextEdit` 提供编辑操作（如 select_all），但事件适配器
+    只处理 TEXT_INPUT 和可打印文本 KEY，不映射方向、Home/End、
+    Backspace/Delete、撤销/重做、Shift 选区（`PUBLIC-UI-CONTRACT.md`
+    第 4 节）；参考应用各自实现。
+  - 验收：提供可选、调用方驱动的键位映射助手（`core::KeyEvent` + mods →
+    TextEdit 动作），不接管全局焦点或事件路由；覆盖方向键、Home/End、
+    Backspace/Delete、Ctrl/Cmd+A、撤销/重做、Shift 扩展选区、插入/删除词
+    （若平台约定）；补单测；若 IMP-05 选 A，本项可并入其键盘层。
+
+- [ ] **IMP-07（P1）文本斜体**
+  - 现状：core 文本样式 flags 只有 BOLD/UNDERLINE/STRIKETHROUGH/OVERLINE/
+    MONO/ALTERNATE（`../include/libliui/core/canvas.h#L80-L86`）；document
+    run 只有 BOLD/UNDERLINE/MONO（`../include/libliui/ui/document.h#L14-L16`）；
+    Markdown 明确无 italic（`../include/libliui/ui/markdown.hpp#L12-L15`）。
+  - 验收：core 增加 italic（C ABI 追加；符号/头快照、API 索引、文档同步）；
+    UI document 与控件可传 italic；Markdown 支持 `*`/`_` 斜体；不破坏旧
+    `struct_size` 与既有文本测量；补布局/像素测试；xun 若暴露对应样式则
+    同步。字体无斜体字形时采用合成倾斜需写明策略并测试。
+
+- [ ] **IMP-08（P1）行高（line-height）控制**
+  - 现状：只有字体度量 `line_height`；`libliui_text_style` 只有
+    flags/size/color（`../include/libliui/core/canvas.h#L100-L104`），布局
+    输出只有 width/height/line_count（`../include/libliui/core/text_layout.h#L29-L34`）。
+  - 验收：文本样式/布局提供行高设置（倍数或像素，二选一并写清语义）；
+    measure、行盒基线、hit/position/caret/selection、ellipsis/shrink 与 UI
+    控件一致；默认值保持现有行为；测试与 ABI/索引/文档同步。
+
+- [ ] **IMP-09（P1）字距（letter-spacing）控制**
+  - 现状：无 letter-spacing。
+  - 验收：公开文本样式可设置字距；测量/绘制/hit/选区/caret 使用同一度量；
+    0 值保持现有行为；测试、ABI/索引/文档同步。
+
+- [ ] **IMP-10（P1）字体族/字重选择扩展**
+  - 现状：全局只有 5 个字体槽（`../include/libliui/core/font.h#L17-L29`），
+    xun 节点级只有 default/alternate（`../include/libliui/xun.hpp#L252`），
+    字重只有 bold 位。
+  - 验收：先定 API 形态（run 级 family？字重档位？fallback 策略、布局缓存键
+    与 Atlas 缓存键如何包含新字段）；实现并测试；
+    `libliui_core_list_system_fonts` 枚举的 family 至少可用于设置面板与
+    一个真实文本样例；ABI/索引/文档同步。
+
+- [ ] **IMP-11（P1）文本装饰颜色/厚度**
+  - 现状：装饰只按字体度量绘制，颜色/厚度不可配置
+    （`CANVAS-ROADMAP.md#L129-L135`）。
+  - 验收：公开样式增加装饰颜色/厚度字段（可选，默认沿用当前字体度量）；
+    draw 与测量保持解耦；测试；ABI/索引/文档同步。
+
+- [ ] **IMP-12（P1）Markdown 补齐：转义、斜体、引用式链接、富文本范围**
+  - 现状：无转义、无斜体、无引用式链接
+    （`../include/libliui/ui/markdown.hpp#L12-L15`）；景的用户消息/推理/
+    shell 输出仍纯文本（`JING.md#L819-L820`）。
+  - 验收：反斜杠转义支持，字面 `**`/`*`/`[`/反引号不被误解析；斜体依赖
+    IMP-07；引用式链接 `[text][id]` 与 `[id]: url` 支持与否写入文档决定；
+    `jing.markdown` 与 UI document 测试覆盖；用户/推理/shell 是否采用富文本
+    渲染需在 `JING.md` 明确（纯文本可作为有意决定保留）。
+
+- [ ] **IMP-13（P2）彩色/位图字形轮廓替代**
+  - 现状：Text outline 对颜色/位图字形返回 UNSUPPORTED
+    （`CANVAS-ROADMAP.md#L129-L135`），emoji 等无法参与轮廓 Path 组合。
+  - 验收：明确策略并落地其一：提供轮廓化替代（如纹理蒙版/位图轮廓）或
+    给调用方查询能力并给出可靠回退；文档与测试；不破坏现有 outline 语义。
+
+## C. P1 — 景（Jing）
+
+- [ ] **IMP-14（P1）手动压缩入口**
+  - 现状：`compact_context` 只有自动路径（阈值
+    `../examples/jing/agent.cpp#L7312`、截断重建 `#L7329`、溢出 `#L7418`）；
+    未见 `/compact` 或 UI/RPC 手动触发。
+  - 验收：GUI（命令/按钮）与 RPC（消息类型）提供手动压缩；空闲可执行；
+    回合进行中返回 busy 或排队（二选一并文档化）；成功/失败产生可见事件；
+    测试。
+
+- [ ] **IMP-15（P1）RPC/无窗口模式支持远端 unixd shell**
+  - 现状：`--mode rpc` 复用本地 shell（`JING.md#L712-L715`）；远端 shell
+    只在带 `--unix-socket` 的 GUI/远程会话路径。
+  - 验收：无界面 RPC/服务端在配置远程主机时与 GUI 一致地走 unixd
+    （至少 shell/fs）；或明确声明不支持并提供替代方案（写入 JING）；
+    测试 `jing.rpc` / `jing.remote_session`。
+
+- [ ] **IMP-16（P2）远端 fs_watch / process_* 边界**
+  - 现状：远端模式不支持 `fs_watch`（inotify 本机机制），`process_*` 只观测
+    本机（`JING.md#L1878-L1881`）。
+  - 验收：决定支持（unixd 侧 inotify/轮询事件、远端进程观测）或不做；
+    若不做的结论与工具描述/文档一致并给出替代；若做，补 unixd 协议与回归
+    测试。
+
+- [ ] **IMP-17（P1）定时器持久化**
+  - 现状：`schedule_timer` 只存内存（项目记忆与工具实现），重启丢失。
+  - 验收：定时器写入 `SessionStore`（含会话、prompt、due_unix_ms、状态），
+    启动时恢复并处理已过期项；GUI 与 RPC 行为一致；测试覆盖重启恢复与取消。
+
+- [ ] **IMP-18（P1）ask_user_question 支持自由文本回答**
+  - 现状：只支持 1–8 个选项，答案是 `selected`/`skipped`
+    （`JING.md#L1114-L1118`）。
+  - 验收：增加可选自由文本/单项“其他”输入（GUI 模态、RPC、远程会话一致）；
+    保持旧答案形状兼容；工具 schema、文档与测试。
+
+- [ ] **IMP-19（P2）景 render.snapshot 可选 PNG**
+  - 现状：景不链接 `libliui_image`，render.snapshot 无 PNG 路径
+    （`WORLD-COVERAGE.md#L96-L98`）。
+  - 验收：构建启用 image 时景 provider 支持 `format:"png"`；未启用时保持
+    明确错误；测试与文档。
+
+## D. P1 — Canvas
+
+- [ ] **IMP-20（P1）CanvasPattern：隐式原点/不缩放/独立 transform**
+  - 现状：CanvasPattern 能力未实现（`CANVAS-CONTRACT.md#L316`、
+    `CANVAS-ROADMAP.md#L112`、`#L125`）。
+  - 验收：新增 pattern 资源或扩展 Image Paint 语义，实现隐式坐标空间原点、
+    不随当前变换缩放、独立 pattern transform 与 Canvas 2D 对齐；补离屏
+    像素测试与公开文档/LLM 词表；ABI 实验性同步。
+
+- [ ] **IMP-21（P1）渐变非预乘插值：对齐或明确记录偏离**
+  - 现状：stop 插值仍按引擎预乘语义（`CANVAS-ROADMAP.md#L88-L89`），与
+    Canvas 2D 非预乘规范不一致。
+  - 验收：二选一：实现非预乘插值（更新 shader/LUT/测试与性能数据），或
+    正式在 CANVAS-CONTRACT/LLM 词表声明预乘是 libliui 的既定语义并解释
+    偏离；不得保持“未完成”悬置。
+
+- [ ] **IMP-22（P1）save/restore 覆盖全局绘制状态**
+  - 现状：Canvas 状态栈只覆盖 transform、clip、alpha
+    （`CANVAS-ROADMAP.md#L29`、`../src/core/canvas_state.cpp#L20-L55`）；
+    无全局 Paint/文字样式/混合状态。
+  - 验收：定义状态对象范围并实现 save/restore 一致恢复；老调用不改变默认
+    行为；测试、契约与 ABI 同步；若决定保持无全局样式，则明确写入契约并
+    移除“缺口”表述。
+
+- [ ] **IMP-23（P1）既有 draw* 与 Agency 对象身份关联**
+  - 现状：契约明示“尚未实现”（`CANVAS-CONTRACT.md#L163`）。
+  - 验收：在所有者声明的对象范围内，把既有 draw* 产生的绘制与语义对象关联
+    并可观察（不推断私有状态）；示例/测试/契约；World/CanvasAgency 投影
+    同步。
+
+- [ ] **IMP-24（P1）路径掩码异步化 / 降低每帧新几何成本**
+  - 现状：新几何的路径掩码在 draw 前同步生成；64 条新路径约 20ms
+    （`CANVAS-ROADMAP.md#L146-L149`、`CANVAS-ROADMAP.md#L38`）。
+  - 验收：在真实窗口基准下降低新几何每帧回调/帧时间；优先评估异步/批量/
+    临时资源复用；保持像素结果一致与公开语义不变；更新 CANVAS-ROADMAP/
+    PERFORMANCE 的数字。
+
+- [ ] **IMP-25（P1）capture_next 读回成本降低**
+  - 现状：逐帧 capture/readback 本机约 323ms/帧，不能当成本口径
+    （`CANVAS-ROADMAP.md#L146-L149`）。
+  - 验收：受控测量并优化（或提供明确的异步/分帧读回路径）；保持“下一帧
+    一次性 BGRA8”公开语义；测量结果写入 PERFORMANCE/CANVAS-ROADMAP。
+
+- [ ] **IMP-26（P2）Material v0 差距盘点与补齐计划**
+  - 现状：`IMPLEMENTATION-STATUS.md#L344` 明确“完整 Material 仍未完成”；
+    `AGENT-ACCEPTANCE.md#L249` 记录验收尚未覆盖 Material Paint/自定义
+    顶点/UBO 等。
+  - 验收：列出 v0 与完整目标的差距清单（能力、限制、优先级、是否进入
+    公共 ABI），并决定下一批实现；至少补一个 Fresh-Agent 级别的公开
+    材料/示例验收；不把未定能力提前写进承诺。
+
+## E. P1 — 桌面控制
+
+- [ ] **IMP-27（P1）window source 选择 + 焦点/`mapping_id` 校验**
+  - 现状：当前默认请求 monitor；window source 选择、焦点校验、`mapping_id`
+    关联仍待实现（`DESKTOP.md#L105-L115`、`OPEN-QUESTIONS.md#L13-L21`）。
+  - 验收：`source_types` 选定 window 后可捕获该窗口；输入前确认目标窗口/
+    stream 映射仍在前台，否则返回错误不静默改用其他目标；文档与测试
+    （真实 KWin 或虚拟会话）。
+
+- [ ] **IMP-28（P1）文本注入走 IME/输入协议，避免剪贴板覆盖**
+  - 现状：`input.desktop` 的文本通过 Klipper 剪贴板粘贴，不是 IME
+    composition，会覆盖用户剪贴板（`DESKTOP.md#L294`）。
+  - 验收：为桌面文本输入定义不破坏用户剪贴板的路径（IME commit 或等价
+    机制），或明确限制并警告；测试剪贴板不被改写；更新 DESKTOP/AGENT 文档。
+
+- [ ] **IMP-29（P2）DMA-BUF 捕获/传输**
+  - 现状：代码显式返回未实现（`../src/desktop/desktop.cpp#L469`），文档
+    列为后续/待定（`DESKTOP.md#L6`、`OPEN-QUESTIONS.md#L13-L16`）。
+  - 验收：先定是否进入范围及与现有 CPU 读回路径的兼容方式，再实现/测试；
+    不把“未实现”能力报告为可用。
+
+- [ ] **IMP-30（P2）真实 KWin/EIS 验收脚本化**
+  - 现状：真实 KWin portal 帧验收、真实 EIS 触摸验收仍待
+    （`IMPLEMENTATION-STATUS.md#L749`、`#L754`）。
+  - 验收：可重复脚本/虚拟会话覆盖至少真实帧捕获与一次输入注入，失败时
+    有诊断输出；文档写明前置条件与执行命令。
+
+## F. P2 — 可选模块与治理
+
+- [ ] **IMP-31（P2）libliui_image：JPEG/WebP/GIF**
+  - 现状：仅 PNG（`../include/libliui/image/image.h#L29`、`MODULES.md#L32`）。
+  - 验收：至少 JPEG/WebP 解码（含错误处理、颜色空间、尺寸限制），按需补
+    编码；测试、ABI/索引/文档；不引入非必要依赖。
+
+- [ ] **IMP-32（P2）media：流式解码 + 播放管线**
+  - 现状：整文件解码进内存（`../include/libliui/media/audio_decode.h#L17-L40`）；
+    player 仅是状态机、无音频输出接线（`MODULES.md#L43`）。
+  - 验收：提供流式/分块解码与一个把 decode/output/player 接起来的参考管线
+    或示例（含 seek/stop 资源生命周期）；性能/内存测试；文档说明各模块
+    职责。
+
+- [ ] **IMP-33（P2）文件选择器后台扫描**
+  - 现状：同步扫描目录（`IMPLEMENTATION-STATUS.md#L906-L909`），大目录
+    阻塞 UI；不接 XDG portal/flatpak 是既定决策。
+  - 验收：扫描异步化，UI 可持续绘制/取消，错误可见；保持键盘/IME 与选择
+    语义；测试大目录；portal 适配另行决策。
+
+- [ ] **IMP-34（P2）静态 target 补齐**
+  - 现状：静态 target 只覆盖部分模块/UI 控件
+    （`STATIC-LINKING.md#L391-L411`）。
+  - 验收：盘清缺失的公开控件与可选模块，补建 `*_static` 并在 CI 安装
+    smoke 中验证；更新 STATIC-LINKING。
+
+- [ ] **IMP-35（P1）CI 无头 Wayland/GPU 集成测试子集**
+  - 现状：GitHub 容器无 GPU/Wayland，KWin/Wayland、颜色、AT-SPI、触控、
+    拖放等测试不纳入 CI（`CI.md#L44-L46`）。
+  - 验收：至少让窗口/Canvas/图形路径的一小批集成测试在无头 Wayland +
+    软件 Vulkan（例如 Weston headless + lavapipe）中运行；接不上就记录
+    阻塞原因与替代验证；CI 摘要区分 SKIP。
+
+- [ ] **IMP-36（P2）全预设 CI 覆盖**
+  - 现状：`calendar`/`calendar-static` 不在默认 CI（`CI.md` 要求外部
+    tyme）；media-asan 等矩阵是否持续运行需确认。
+  - 验收：决定是否把 tyme 包/路径纳入 CI 并实际跑 calendar 预设；若不做，
+    更新文档口径，避免“全预设回归”表述与事实不符。
+
+- [ ] **IMP-37（P2）巽为风：排版属性、grid 跨格、限制清单同步**
+  - 现状：catalog 只声明 2 条 limitation
+    （`../include/libliui/xun.hpp#L1175-L1178`）；Style 没有
+    line-height/letter-spacing/italic/weight，grid 无行列跨格，交互状态由
+    宿主显式驱动。
+  - 验收：按 IMP-07..10 的公开文本能力接入 xun（或明确不接入）；实现
+    grid column/row span（如决定需要）；把实际未覆盖能力同步进 catalog
+    limitations 与 XUN 文档，避免“只有 2 条限制”的误导。
+
+## G. 后置 / 待决策（P2）
+
+- [ ] **IMP-38（P2）桌面音频捕获源** — `audio capture source is not
+  implemented`（`../src/desktop/desktop.cpp#L463`）；先决定是否进入范围。
+- [ ] **IMP-39（P2）托盘彻底隐藏** — 当前 xdg-shell 最小化可能仍在任务栏
+  （`OPEN-QUESTIONS.md#L17-L19`）；评估合成器特定路径或接受现状。
+- [ ] **IMP-40（P2）AT-SPI 能力增强** — 单节点单动作、无 `text_rects` 时无
+  字符矩形（`AGENCY-AT-MAPPING.md#L64-L67`）；评估多动作映射与 Text 几何。
+- [ ] **IMP-41（P2）Path 布尔运算/变形** — 当前未提供
+  （`CANVAS-ROADMAP.md#L30`）；按真实需求决定优先级。
+- [ ] **IMP-42（P2）World 多 Session 写事务/乐观并发** — 多 Session 共享
+  World 单线程串行、后写覆盖前写；评估是否需要 `expected seq`/事务语义
+  （需要改协议或命令约定）。
+
+### 暂不纳入（已明确不做或待用户拍板）
+
+- 原生多模态（视觉/视频/音频接入）— OPEN-QUESTIONS 第 4 节待决定；
+- MCP 客户端 — 以后再做；
+- MCP server / 跨平台 / X11 / 旧 GUI 框架 — 已明确不做；
+- 景默认加密、法律告知/数据主体请求/删除工具 — 作者已定边界（B-445），
+  不重新列为待办；
+- 运行期授权 UI 推广到全部参考应用 — 需另行决定（当前最小入口在
+  Notepad/景）。
