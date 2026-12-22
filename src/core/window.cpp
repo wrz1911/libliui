@@ -1578,7 +1578,8 @@ libliui_core_window_set_text_input(libliui_core_window *window,
             internal_state.cursor = state->cursor;
             internal_state.anchor = state->anchor;
         }
-        app->wayland->display.input->set_text_input(internal_state);
+        app->wayland->display.input->set_text_input(
+            internal_state, window->native.get());
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;

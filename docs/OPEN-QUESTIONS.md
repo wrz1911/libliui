@@ -26,7 +26,10 @@
   B-749 已提供可选 header-only `ui::InteractionContext`（稳定 Id、指针命中、
   焦点/focus-visible、Tab 遍历、Enter/Space、默认/取消、模态/浮层焦点陷阱、
   roving）；应用/UI 仍是状态所有者，World 仍只保存快照/路由动作。特殊键位
-  映射（IMP-06）与这个层的 C ABI 封装仍待后续决定；
+  映射已由 B-750 的 `TextEdit::handle_key` 提供（逻辑行；软换行视觉移动
+  仍由 `TextLayout`/应用负责），这个层的 C ABI 封装仍待后续决定；
+  text-input-v3 的内容目的/提示、`text_change_cause`、v2 action/language/
+  preedit_hint 尚未进入公共事件/状态结构，真实 IME 端到端仍待验证；
 - 文件选择器已决定采用公共 UI 自绘方案（B-463），不接入 XDG portal；flatpak/Document portal 授权不在当前范围；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
 - B2 大项剩余：

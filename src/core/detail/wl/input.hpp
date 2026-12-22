@@ -191,7 +191,10 @@ namespace libliui::wl {
 
         void set_cursor(Cursor c);
         // Only real changes are committed: the compositor answers every commit with a done event.
-        void set_text_input(const TextInputState &s);
+        // The state belongs to target (the current focus when null); other
+        // surfaces keep their own state across focus changes.
+        void set_text_input(const TextInputState &s,
+                            const SurfaceSink *target = nullptr);
         // Silently drop any focus pointing at a surface being destroyed (without firing callbacks on it).
         void detach(const SurfaceSink *s);
         // Latest input serial, for move/resize/menu requests.
@@ -408,6 +411,7 @@ namespace libliui::wl {
         zwp_text_input_v3 *text_input_ = nullptr;
         SurfaceSink *text_focus_ = nullptr;
         TextInputState ti_want_, ti_sent_;
+        std::map<const SurfaceSink *, TextInputState> text_states_;
 
         xkb_context *xkb_ = nullptr;
         xkb_keymap *keymap_ = nullptr;

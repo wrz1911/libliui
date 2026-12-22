@@ -1873,7 +1873,8 @@ int main(int argc, char **argv) {
                 }
             }
             if (display.input) {
-                (void)display.input->set_text_input(ui.text_input);
+                (void)display.input->set_text_input(ui.text_input,
+                                                    window.get());
                 display.input->set_cursor(ui.cursor);
             }
             input.consumed();

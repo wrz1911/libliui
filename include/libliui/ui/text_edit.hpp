@@ -15,6 +15,21 @@
 
 namespace libliui::ui {
 
+enum class TextEditKeyAction : std::uint32_t {
+    ignored = LIBLIUI_UI_TEXT_EDIT_KEY_IGNORED,
+    handled = LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED,
+    copy = LIBLIUI_UI_TEXT_EDIT_KEY_COPY,
+    cut = LIBLIUI_UI_TEXT_EDIT_KEY_CUT,
+    paste = LIBLIUI_UI_TEXT_EDIT_KEY_PASTE,
+    submit = LIBLIUI_UI_TEXT_EDIT_KEY_SUBMIT,
+    cancel = LIBLIUI_UI_TEXT_EDIT_KEY_CANCEL
+};
+
+struct TextEditKeyResult {
+    TextEditKeyAction action = TextEditKeyAction::ignored;
+    bool changed = false;
+};
+
 class TextEdit {
 public:
     TextEdit(const TextEdit &) = delete;
@@ -54,6 +69,40 @@ public:
             return std::unexpected(make_error(result));
         }
         return target;
+    }
+
+    /*
+     * Caller-driven key mapping. The keyboard owner decides which keys reach
+     * this method; it does not take focus, capture the keyboard, or handle
+     * global shortcuts. COPY/CUT leave the selection in place, and PASTE only
+     * asks the caller to supply clipboard text through insert_text().
+     */
+    [[nodiscard]] std::expected<TextEditKeyResult, Error>
+    handle_key(const core::KeyEvent &event) {
+        if (!fits(event.text.size())) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_core_key_event native{};
+        native.struct_size = sizeof(native);
+        native.keysym = event.keysym;
+        native.mods = event.mods;
+        native.serial = event.serial;
+        native.pressed = event.pressed;
+        native.repeat = event.repeat;
+        native.text =
+            event.text.empty() ? nullptr : event.text.data();
+        native.text_length =
+            static_cast<std::uint32_t>(event.text.size());
+        std::uint32_t action = 0;
+        bool changed = false;
+        const libliui_result result = libliui_ui_text_edit_key(
+            handle_, &native, &action, &changed);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return TextEditKeyResult{
+            static_cast<TextEditKeyAction>(action), changed};
     }
 
     static std::expected<TextEdit, Error>

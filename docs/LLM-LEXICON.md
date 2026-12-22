@@ -94,6 +94,8 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 画标签/进度/开关/选中等 | `draw_label`、`draw_progress`、`draw_toggle`、`draw_checkbox`、`draw_chip` 等 |
 | 使用主题颜色和字体角色 | `Theme`、`ThemeColor`、`TextRole` |
 | 交互、焦点与键盘 | `ui::InteractionContext`（`interaction.hpp`，header-only） | 稳定 Id、指针 hover/press/release/click/drag、focus/focus-visible、Tab/Shift+Tab、Enter/Space、默认/取消、模态/浮层焦点陷阱与 roving；不绘制、不布局、不持有控件值、无全局状态、不接 World；调用方每帧 begin_frame/interact/end_frame；文本/IME/滚轮仍由应用或专门控制器负责 |
+| 文本编辑键位 | `ui::TextEdit::handle_key` / `libliui_ui_text_edit_key`（B-750） | 调用方只转发自己拥有的 `KeyEvent`；逻辑行方向/Home/End、Ctrl 词移动、Backspace/Delete、Ctrl+A、撤销/重做、Enter/Escape、可打印文本；COPY/CUT/PASTE 是动作，剪贴板/焦点/重绘仍归调用方；软换行视觉移动用 `TextLayout`/应用逻辑 |
+| IME 文本批次 | `ui::TextEdit::apply_text_input` + `libliui_core_window_set_text_input`（B-751） | 每个 window 自己持有状态；preedit 与 commit/delete 按 done 批次应用，delete 长度按字节并覆盖选区；leave 会送空 preedit 批次；v2 光标矩形随下一帧 surface commit 生效 |
 | 选择字体族（窗口 / 测量一致） | `Application::set_fonts` + `xun::Engine::create_with_fonts` / `Engine::set_fonts` | 五族可选（latin/cjk/numeric/lyrics/alternate）；可在运行中设置（下一帧生效，需请求一帧）；未设置沿用默认 |
 | 枚举系统字体族 | `libliui_core_list_system_fonts` / `core::list_system_fonts` | 回调式枚举；返回 family/path/index 与 CJK/MONO/SERIF 标记；用于设置面板的字体选择 |
 | 按节点切换字体族 | `Style::font_family`（`default`/`alternate`） | 只影响该节点文本；alternate 族为空时回退默认链 |

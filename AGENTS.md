@@ -852,6 +852,37 @@
   文本输入/IME/滚轮不在此层。示例 `examples/ui-interaction`（target
   `libliui_ui_interaction_demo`），测试 `ui.interaction`；契约/架构/API 风格/
   词表/LLM 入口已同步；C ABI 封装另行决定。
+- 公开 TextEdit 键位助手（B-750 / IMP-06）：`libliui_ui_text_edit_key` 与
+  C++ `TextEdit::handle_key`，返回 HANDLED/COPY/CUT/PASTE/SUBMIT/CANCEL/
+  IGNORED 和 changed；方向/Home/End 按逻辑行（软换行视觉移动仍由
+  `ui::TextLayout`/应用负责），Ctrl 按词/文档边界，Backspace/Delete（Ctrl
+  删词）、Ctrl+A、Ctrl+Z/Y/Shift+Z、Enter（多行换行/单行 SUBMIT）、Escape
+  （CANCEL）、可打印文本（`insert_key_text`）和 Ctrl+C/X/V 动作；不取焦点、
+  不接事件路由、不请求重绘，COPY/CUT 保留选区。C ABI 追加 1 个符号（UI
+  736→737），无新库/头。
+- text-input-v3 配合修正（B-751）：按 surface 保存输入法状态，焦点切换不发
+  旧窗口的 surrounding/cursor；leave 向旧焦点发空批次清 preedit 并清 pending；
+  绑定版本 2（旧合成器回退 1），v2 光标矩形随下一个 `wl_surface.commit` 生效；
+  surrounding 超过 3800 字节按 UTF-8 边界截断并重映射 cursor/anchor。
+  公共窗口与 Notepad 的 `set_text_input` 传入窗口 surface。
+- TextEdit IME 修正（B-750/751）：`apply_text_input` 的 delete_before/after
+  是字节而非字素、有选区时删除范围覆盖选区；按键文本回退在光标处（不再要求
+  文末）移除。未覆盖：text_change_cause、content purpose/hint、v2
+  action/language/preedit_hint；preedit 出现时既有选区不会先单独删除（与内部
+  Ui 一致，commit 时替换）；真实 IME 会话端到端未验证。
+- IME/text-input-v3 调研（B-751）：[协议 XML](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/unstable/text-input/text-input-unstable-v3.xml)
+  规定 delete 长度按字节且相对选区、done 应用顺序为本端 preedit 清除→delete→
+  commit→新 preedit、v2 cursor rectangle 要等 `wl_surface.commit`；对应
+  本项目：公开 TextEdit 原先把字节当字素/选区时忽略 delete，v1 绑定让
+  光标矩形过早生效。[Mozilla Bug 2048250 / D308254](https://bugzilla.mozilla.org/show_bug.cgi?id=2048250)
+  记录不补 surface commit 会导致 v2 候选窗不跟光标（本项目由帧 callback →
+  present 提交路径满足，帧外 set_text_input 需 request_frame）。[Chromium
+  CL 8779365](https://chromium.googlesource.com/chromium/src/+/9f46ce1ffb4f516e9c5cf6e6de2c91d674a458de)
+  对应 delete 范围覆盖选区的语义；[Smithay #1883](https://github.com/Smithay/smithay/issues/1883)
+  与 [GTK serial MR](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/384)
+  说明部分合成器不因状态 commit 发 done、serial 语义有歧义：本客户端按 done
+  批次应用文本事件、不依赖匹配 serial 才发状态，未做真实合成器 end-to-end
+  验证。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。
@@ -1294,12 +1325,16 @@
   measure/position_at/link_at。景已改用后者，不再链接 `libliui_core_internal`。
 - 公共多行文本控制器：`libliui_ui_text_edit_*` / C++26 `ui::TextEdit`
   管理文本、grapheme 选区、撤销/重做、IME preedit、按键文本回退和单行/
-  多行插入；`apply_text_input` 按 delete→commit→preedit 顺序并最多产生一次
-  撤销快照。`libliui_core_text_grapheme_next/prev/floor/ceil` 暴露公共
-  UAX #29 边界，供公共 UI 和外部调用方使用。控制器不包含布局、键位映射或
-  window/theme 依赖；景的多行输入框已改用该控制器，折行/caret/selection/
-  position 几何改用 `ui::TextLayout`，景保留滚动、键位映射、绘制样式与
-  焦点策略。
+  多行插入；`apply_text_input` 按协议顺序（清除已有 preedit 等价于零宽、
+  delete→commit→preedit，删除长度按字节并覆盖选区）并最多产生一次撤销
+  快照；按键回退在光标处移除。`libliui_core_text_grapheme_next/prev/floor/ceil`
+  暴露公共 UAX #29 边界，供公共 UI 和外部调用方使用。控制器不包含布局/
+  window/theme 依赖，也不取焦点/事件路由；B-750 提供可选
+  `libliui_ui_text_edit_key`/`TextEdit::handle_key`（逻辑行方向/Home/End、
+  Ctrl 词移动、Backspace/Delete、Ctrl+A、撤销/重做、Enter/Escape、可打印
+  文本、COPY/CUT/PASTE 动作；软换行视觉移动仍归 `ui::TextLayout`/应用）。
+  景的多行输入框已改用该控制器，折行/caret/selection/position 几何改用
+  `ui::TextLayout`，景保留滚动、自己的视觉行键位映射、绘制样式与焦点策略。
 - IME/撤销设计的参考：preedit 不是文档内容也不进入 undo；一次 IME commit
   及其前面的 fallback 删除应作为一个事务。参考
   [gpui-kit input state](https://github.com/longbridge/gpui-kit/blob/main/crates/base/src/input/base/state.rs)

@@ -1493,6 +1493,14 @@ header libliui/ui/text_edit.h
   enum libliui_ui_text_edit_flag underlying=unsigned int size=4 align=4
     LIBLIUI_UI_TEXT_EDIT_NONE = 0
     LIBLIUI_UI_TEXT_EDIT_MULTILINE = 1
+  enum libliui_ui_text_edit_key_action underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_TEXT_EDIT_KEY_IGNORED = 0
+    LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED = 1
+    LIBLIUI_UI_TEXT_EDIT_KEY_COPY = 2
+    LIBLIUI_UI_TEXT_EDIT_KEY_CUT = 3
+    LIBLIUI_UI_TEXT_EDIT_KEY_PASTE = 4
+    LIBLIUI_UI_TEXT_EDIT_KEY_SUBMIT = 5
+    LIBLIUI_UI_TEXT_EDIT_KEY_CANCEL = 6
   struct libliui_ui_text_edit incomplete
   struct libliui_ui_text_edit_desc size=16 align=4
     field struct_size : uint32_t @byte=0
@@ -1502,6 +1510,7 @@ header libliui/ui/text_edit.h
   typedef libliui_ui_text_edit = struct libliui_ui_text_edit
   typedef libliui_ui_text_edit_desc = struct libliui_ui_text_edit_desc
   typedef libliui_ui_text_edit_flag = enum libliui_ui_text_edit_flag
+  typedef libliui_ui_text_edit_key_action = enum libliui_ui_text_edit_key_action
   function libliui_ui_text_edit_apply_text_input : libliui_result (libliui_ui_text_edit *, const libliui_core_text_input_event *, _Bool *)
   function libliui_ui_text_edit_can_redo : libliui_result (const libliui_ui_text_edit *, _Bool *)
   function libliui_ui_text_edit_can_undo : libliui_result (const libliui_ui_text_edit *, _Bool *)
@@ -1518,6 +1527,7 @@ header libliui/ui/text_edit.h
   function libliui_ui_text_edit_get_text : libliui_result (const libliui_ui_text_edit *, const char **, uint32_t *)
   function libliui_ui_text_edit_insert_key_text : libliui_result (libliui_ui_text_edit *, const char *, uint32_t)
   function libliui_ui_text_edit_insert_text : libliui_result (libliui_ui_text_edit *, const char *, uint32_t)
+  function libliui_ui_text_edit_key : libliui_result (libliui_ui_text_edit *, const libliui_core_key_event *, uint32_t *, _Bool *)
   function libliui_ui_text_edit_redo : libliui_result (libliui_ui_text_edit *, _Bool *)
   function libliui_ui_text_edit_select_all : libliui_result (libliui_ui_text_edit *)
   function libliui_ui_text_edit_select_paragraph : libliui_result (libliui_ui_text_edit *, uint32_t)

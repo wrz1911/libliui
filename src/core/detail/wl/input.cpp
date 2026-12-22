@@ -15,6 +15,19 @@
 
 namespace libliui::wl {
 
+    // Clamp a byte offset into text and snap it to a UTF-8 code point start.
+    static std::size_t text_input_offset(std::string_view text, int offset) {
+        if (offset <= 0) {
+            return 0;
+        }
+        std::size_t at = std::min(static_cast<std::size_t>(offset), text.size());
+        while (at > 0 && at < text.size() &&
+               (static_cast<unsigned char>(text[at]) & 0xc0u) == 0x80u) {
+            --at;
+        }
+        return at;
+    }
+
     static Input *self(void *data) {
         return static_cast<Input *>(data);
     }
@@ -371,6 +384,12 @@ namespace libliui::wl {
             [](void *d, zwp_text_input_v3 *, uint32_t) {
                 self(d)->text_input_done();
             },
+        // Version 2 events. The public event surface carries text changes
+        // only; action/language/preedit_hint are accepted and ignored.
+        .action = [](void *, zwp_text_input_v3 *, uint32_t, uint32_t) {},
+        .language = [](void *, zwp_text_input_v3 *, const char *) {},
+        .preedit_hint = [](void *, zwp_text_input_v3 *, uint32_t, uint32_t,
+                           uint32_t) {},
     };
 
     static const wl_seat_listener seat_listener{
@@ -505,8 +524,11 @@ namespace libliui::wl {
         }
         if (text_focus_ == s) {
             text_focus_ = nullptr;
+            ti_want_ = {};
             ti_sent_ = {};
+            pending_text_ = {};
         }
+        text_states_.erase(s);
         std::erase_if(touch_points_, [s](const auto &entry) {
             return entry.second.focus == s;
         });
@@ -528,20 +550,23 @@ namespace libliui::wl {
         }
     }
 
-    void Input::set_text_input(const TextInputState &s) {
-        if (s.enabled) {
-            if (ti_want_ != s) {
-                ti_want_.enabled = true;
-                ti_want_.x = s.x, ti_want_.y = s.y, ti_want_.w = s.w, ti_want_.h = s.h;
-                ti_want_.surrounding.assign(s.surrounding);
-                ti_want_.cursor = s.cursor, ti_want_.anchor = s.anchor;
-            }
-        } else if (ti_want_.enabled) {
-            ti_want_.enabled = false;
-            ti_want_.x = ti_want_.y = ti_want_.w = ti_want_.h = ti_want_.cursor = ti_want_.anchor = 0;
-            ti_want_.surrounding.clear();
+    void Input::set_text_input(const TextInputState &s, const SurfaceSink *target) {
+        if (target == nullptr) {
+            target = text_focus_;
         }
-        flush_text_input();
+        if (target == nullptr) {
+            return;
+        }
+        TextInputState &stored = text_states_[target];
+        if (s.enabled) {
+            stored = s;
+        } else {
+            stored = {};
+        }
+        if (target == text_focus_) {
+            ti_want_ = stored;
+            flush_text_input();
+        }
     }
 
     void Input::flush_text_input() {
@@ -553,10 +578,33 @@ namespace libliui::wl {
                 zwp_text_input_v3_enable(text_input_);
                 zwp_text_input_v3_set_content_type(text_input_, ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE, ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL);
             }
-            // The protocol caps surrounding text below 4000 bytes.
-            if (ti_want_.surrounding.size() < 4000) {
-                zwp_text_input_v3_set_surrounding_text(text_input_, ti_want_.surrounding.c_str(), ti_want_.cursor, ti_want_.anchor);
+            // The protocol caps surrounding text below 4000 bytes. Send a
+            // UTF-8 aligned window around the caret instead of silently
+            // leaving the previous (possibly stale) surrounding text active.
+            constexpr std::size_t max_surrounding = 3800;
+            std::string_view text = ti_want_.surrounding;
+            std::size_t cursor = text_input_offset(text, ti_want_.cursor);
+            std::size_t anchor = text_input_offset(text, ti_want_.anchor);
+            std::size_t start = 0;
+            if (text.size() > max_surrounding) {
+                start = cursor > max_surrounding / 2 ? cursor - max_surrounding / 2 : 0;
+                if (start + max_surrounding > text.size()) {
+                    start = text.size() - max_surrounding;
+                }
+                while (start < text.size() && (static_cast<unsigned char>(text[start]) & 0xc0u) == 0x80u) {
+                    ++start;
+                }
             }
+            std::size_t end = std::min(text.size(), start + max_surrounding);
+            while (end > start && end < text.size() && (static_cast<unsigned char>(text[end]) & 0xc0u) == 0x80u) {
+                --end;
+            }
+            const std::size_t window_size = end - start;
+            const int window_cursor = static_cast<int>(std::clamp(cursor, start, end) - start);
+            const int window_anchor = static_cast<int>(std::clamp(anchor, start, end) - start);
+            const std::string window(text.substr(start, window_size));
+            zwp_text_input_v3_set_surrounding_text(
+                text_input_, window.c_str(), window_cursor, window_anchor);
             zwp_text_input_v3_set_cursor_rectangle(text_input_, ti_want_.x, ti_want_.y, ti_want_.w, ti_want_.h);
         } else {
             zwp_text_input_v3_disable(text_input_);
@@ -568,12 +616,29 @@ namespace libliui::wl {
     void Input::text_input_enter(wl_surface *s) {
         text_focus_ = sink(s);
         ti_sent_ = {};
+        pending_text_ = {};
+        if (text_focus_ != nullptr) {
+            const auto it = text_states_.find(text_focus_);
+            ti_want_ = it != text_states_.end() ? it->second : TextInputState{};
+        } else {
+            ti_want_ = {};
+        }
         flush_text_input();
     }
 
     void Input::text_input_leave() {
+        SurfaceSink *const previous = text_focus_;
         text_focus_ = nullptr;
+        ti_want_ = {};
         ti_sent_ = {};
+        pending_text_ = {};
+        if (previous != nullptr) {
+            // The protocol asks the client to reset any preedit when
+            // text-input focus leaves. Deliver an empty batch so display-only
+            // composition does not survive a focus switch; no document edit
+            // is implied.
+            previous->on_text_input(TextInputEvent{});
+        }
     }
 
     void Input::text_input_done() {

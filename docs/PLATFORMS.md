@@ -77,7 +77,11 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 - `xdg-activation`：激活/焦点请求；
 - `fractional-scale` + `viewporter`：分数缩放与精确表面尺寸；
   缺少 `wp_fractional_scale_manager_v1` 时回退到 1x 整数比例并继续运行；
-- `text-input-v3`：IME 预编辑、提交和候选位置；
+- `text-input-v3`：IME 预编辑、提交和候选位置；绑定版本 2（旧合成器回退
+  1），v2 光标矩形随下一个 `wl_surface.commit` 生效；按 surface 保存状态，
+  leave 清 preedit，surrounding 按 UTF-8 安全窗口限制在 4000 字节内。
+  `text_change_cause`、content purpose/hint 与 v2 action/language/
+  preedit_hint 尚未进入公共状态/事件结构；
 - `cursor-shape`：系统光标形状；
 - `wl_seat`、指针、键盘、触摸、`wl_output`；
 - `tablet-v2`：数位板工具事件、压力/距离/倾斜/旋转/slider/wheel/button；

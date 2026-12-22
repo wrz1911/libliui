@@ -76,17 +76,6 @@ std::size_t floor(std::string_view text, std::size_t offset) {
     return status == LIBLIUI_RESULT_OK ? result : 0;
 }
 
-std::size_t ceil(std::string_view text, std::size_t offset) {
-    std::uint32_t result = 0;
-    const libliui_result status = libliui_core_text_grapheme_ceil(
-        text.empty() ? nullptr : text.data(),
-        static_cast<std::uint32_t>(text.size()),
-        static_cast<std::uint32_t>(
-            std::min(offset, text.size())),
-        &result);
-    return status == LIBLIUI_RESULT_OK ? result : text.size();
-}
-
 } // namespace grapheme
 
 char32_t decode_at(std::string_view text, std::size_t offset) {
@@ -257,9 +246,10 @@ std::size_t common_key_fallback_removal(const TextEdit &edit,
     const std::size_t remove_length =
         edit.key_text_history.size() - start;
     if (remove_length == 0 ||
-        edit.cursor != edit.text.size() ||
+        edit.has_selection() ||
+        edit.cursor < remove_length ||
         edit.text.size() < remove_length ||
-        edit.text.compare(edit.text.size() - remove_length,
+        edit.text.compare(edit.cursor - remove_length,
                           remove_length, edit.key_text_history, start,
                           remove_length) != 0) {
         return 0;
@@ -613,7 +603,7 @@ libliui_ui_text_edit_discard_key_fallback(
         if (remove != 0) {
             const Snapshot before{edit->edit.text, edit->edit.cursor,
                                   edit->edit.anchor};
-            edit->edit.text.erase(edit->edit.text.size() - remove);
+            edit->edit.text.erase(edit->edit.cursor - remove, remove);
             edit->edit.cursor -= remove;
             edit->edit.anchor = edit->edit.cursor;
             push_undo(edit->edit, before);
@@ -814,22 +804,28 @@ libliui_ui_text_edit_apply_text_input(
         const bool deleted =
             event->delete_before != 0 || event->delete_after != 0;
         if (deleted) {
-            if (state.has_selection()) {
-                erase_selection_raw(state);
-            } else {
-                for (std::uint32_t index = 0;
-                     index < event->delete_before; ++index) {
-                    delete_backward_raw(state, false);
-                }
-                for (std::uint32_t index = 0;
-                     index < event->delete_after; ++index) {
-                    delete_forward_raw(state, false);
-                }
+            // The protocol measures delete_before/delete_after in bytes
+            // around the selection, with preedit treated as zero-width in the
+            // document. Snap to grapheme boundaries after clamping so a stale
+            // count can never split a UTF-8 sequence.
+            const auto [lo, hi] = state.selection();
+            const std::size_t begin = grapheme::floor(
+                state.text,
+                lo - std::min<std::size_t>(lo, event->delete_before));
+            const std::size_t end = grapheme::floor(
+                state.text,
+                hi + std::min<std::size_t>(
+                         state.text.size() - hi,
+                         event->delete_after));
+            if (begin < end) {
+                state.text.erase(begin, end - begin);
+                state.cursor = begin;
+                state.anchor = begin;
             }
             state.key_text_history.clear();
             state.preedit.clear();
             state.preedit_cursor = -1;
-            changed = true;
+            changed = begin < end;
         }
 
         if (!commit.empty()) {
@@ -840,7 +836,7 @@ libliui_ui_text_edit_apply_text_input(
             const std::size_t remove =
                 common_key_fallback_removal(state, composition);
             if (remove != 0) {
-                state.text.erase(state.text.size() - remove);
+                state.text.erase(state.cursor - remove, remove);
                 state.cursor -= remove;
                 state.anchor = state.cursor;
                 changed = true;
@@ -860,7 +856,7 @@ libliui_ui_text_edit_apply_text_input(
             const std::size_t remove =
                 common_key_fallback_removal(state, preedit);
             if (remove != 0) {
-                state.text.erase(state.text.size() - remove);
+                state.text.erase(state.cursor - remove, remove);
                 state.cursor -= remove;
                 state.anchor = state.cursor;
                 changed = true;
@@ -961,4 +957,343 @@ libliui_ui_text_edit_event_target(libliui_ui_text_edit *edit,
     out_target->handler = text_edit_event_handler;
     out_target->userdata = edit;
     return LIBLIUI_RESULT_OK;
+}
+
+namespace {
+
+constexpr std::uint32_t key_left = 0xff51u;
+constexpr std::uint32_t key_up = 0xff52u;
+constexpr std::uint32_t key_right = 0xff53u;
+constexpr std::uint32_t key_down = 0xff54u;
+constexpr std::uint32_t key_home = 0xff50u;
+constexpr std::uint32_t key_end = 0xff57u;
+constexpr std::uint32_t key_backspace = 0xff08u;
+constexpr std::uint32_t key_delete = 0xffffu;
+constexpr std::uint32_t key_return = 0xff0du;
+constexpr std::uint32_t key_kp_enter = 0xff8du;
+constexpr std::uint32_t key_escape = 0xff1bu;
+constexpr std::uint32_t key_tab = 0xff09u;
+constexpr std::uint32_t key_iso_left_tab = 0xfe20u;
+constexpr std::uint32_t key_kp_home = 0xff95u;
+constexpr std::uint32_t key_kp_left = 0xff96u;
+constexpr std::uint32_t key_kp_up = 0xff97u;
+constexpr std::uint32_t key_kp_right = 0xff98u;
+constexpr std::uint32_t key_kp_down = 0xff99u;
+constexpr std::uint32_t key_kp_end = 0xff9cu;
+constexpr std::uint32_t key_kp_delete = 0xff9fu;
+
+bool key_is_letter(std::uint32_t keysym, char lower) {
+    return keysym == static_cast<std::uint32_t>(lower) ||
+           keysym ==
+               static_cast<std::uint32_t>(lower - 'a' + 'A');
+}
+
+void key_move_caret(TextEdit &edit, std::size_t target,
+                    bool extend) {
+    target = grapheme::floor(
+        edit.text, std::min(target, edit.text.size()));
+    edit.cursor = target;
+    if (!extend) {
+        edit.anchor = target;
+    }
+    clear_composition(edit);
+}
+
+std::size_t key_line_start(std::string_view text,
+                           std::size_t offset) {
+    offset = std::min(offset, text.size());
+    while (offset > 0 && text[offset - 1] != '\n') {
+        --offset;
+    }
+    return offset;
+}
+
+std::size_t key_line_end(std::string_view text,
+                         std::size_t line_start) {
+    std::size_t end = std::min(line_start, text.size());
+    while (end < text.size() && text[end] != '\n') {
+        ++end;
+    }
+    return end;
+}
+
+std::size_t key_line_column(std::string_view text,
+                            std::size_t begin, std::size_t end) {
+    begin = std::min(begin, text.size());
+    end = std::min(end, text.size());
+    std::size_t columns = 0;
+    while (begin < end) {
+        const std::size_t next = grapheme::next(text, begin);
+        if (next <= begin) {
+            break;
+        }
+        ++columns;
+        if (next >= end) {
+            break;
+        }
+        begin = next;
+    }
+    return columns;
+}
+
+std::size_t key_line_offset(std::string_view text,
+                            std::size_t begin, std::size_t end,
+                            std::size_t columns) {
+    begin = std::min(begin, text.size());
+    end = std::min(end, text.size());
+    while (columns > 0 && begin < end) {
+        const std::size_t next = grapheme::next(text, begin);
+        if (next <= begin || next > end) {
+            break;
+        }
+        begin = next;
+        --columns;
+    }
+    return begin;
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_ui_text_edit_key(libliui_ui_text_edit *edit,
+                         const libliui_core_key_event *event,
+                         std::uint32_t *out_action,
+                         bool *out_changed) {
+    if (edit == nullptr || event == nullptr ||
+        out_action == nullptr || out_changed == nullptr ||
+        event->struct_size < sizeof(*event) ||
+        !valid_string(event->text, event->text_length)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_action = LIBLIUI_UI_TEXT_EDIT_KEY_IGNORED;
+    *out_changed = false;
+    if (!event->pressed) {
+        return LIBLIUI_RESULT_OK;
+    }
+    try {
+        TextEdit &state = edit->edit;
+        const std::uint32_t mods = event->mods;
+        const bool ctrl =
+            (mods & LIBLIUI_CORE_MODIFIER_CTRL) != 0;
+        const bool shift =
+            (mods & LIBLIUI_CORE_MODIFIER_SHIFT) != 0;
+        const bool alt =
+            (mods & LIBLIUI_CORE_MODIFIER_ALT) != 0;
+        const bool super =
+            (mods & LIBLIUI_CORE_MODIFIER_SUPER) != 0;
+        const std::uint32_t sym = event->keysym;
+        const auto finish = [&](std::uint32_t action,
+                                bool changed) {
+            *out_action = action;
+            *out_changed = changed;
+            return LIBLIUI_RESULT_OK;
+        };
+        const auto state_changed = [&](std::size_t old_cursor,
+                                       std::size_t old_anchor,
+                                       bool old_preedit) {
+            return state.cursor != old_cursor ||
+                   state.anchor != old_anchor ||
+                   old_preedit != !state.preedit.empty();
+        };
+
+        if (alt || super) {
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_IGNORED, false);
+        }
+        if (sym == key_escape) {
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_CANCEL, false);
+        }
+        if (sym == key_return || sym == key_kp_enter) {
+            if (!state.multiline) {
+                return finish(
+                    LIBLIUI_UI_TEXT_EDIT_KEY_SUBMIT, false);
+            }
+            const libliui_result result =
+                libliui_ui_text_edit_insert_text(edit, "\n", 1);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED, true);
+        }
+        if (sym == key_tab || sym == key_iso_left_tab) {
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_IGNORED, false);
+        }
+
+        if (ctrl) {
+            if (key_is_letter(sym, 'a')) {
+                const std::size_t old_cursor = state.cursor;
+                const std::size_t old_anchor = state.anchor;
+                const bool old_preedit = !state.preedit.empty();
+                const libliui_result result =
+                    libliui_ui_text_edit_select_all(edit);
+                if (result != LIBLIUI_RESULT_OK) {
+                    return result;
+                }
+                return finish(
+                    LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED,
+                    state_changed(old_cursor, old_anchor,
+                                  old_preedit));
+            }
+            if (key_is_letter(sym, 'c') ||
+                key_is_letter(sym, 'x')) {
+                if (!state.has_selection()) {
+                    return finish(
+                        LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED, false);
+                }
+                return finish(
+                    key_is_letter(sym, 'c')
+                        ? LIBLIUI_UI_TEXT_EDIT_KEY_COPY
+                        : LIBLIUI_UI_TEXT_EDIT_KEY_CUT,
+                    false);
+            }
+            if (key_is_letter(sym, 'v')) {
+                return finish(LIBLIUI_UI_TEXT_EDIT_KEY_PASTE, false);
+            }
+            if (key_is_letter(sym, 'z') ||
+                key_is_letter(sym, 'y')) {
+                bool changed = false;
+                const libliui_result result =
+                    (key_is_letter(sym, 'y') ||
+                     (key_is_letter(sym, 'z') && shift))
+                        ? libliui_ui_text_edit_redo(edit, &changed)
+                        : libliui_ui_text_edit_undo(edit, &changed);
+                if (result != LIBLIUI_RESULT_OK) {
+                    return result;
+                }
+                return finish(LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED,
+                              changed);
+            }
+        }
+
+        const bool left = sym == key_left || sym == key_kp_left;
+        const bool right = sym == key_right || sym == key_kp_right;
+        const bool up = sym == key_up || sym == key_kp_up;
+        const bool down = sym == key_down || sym == key_kp_down;
+        const bool home = sym == key_home || sym == key_kp_home;
+        const bool end = sym == key_end || sym == key_kp_end;
+
+        if (left || right) {
+            const std::size_t old_cursor = state.cursor;
+            const std::size_t old_anchor = state.anchor;
+            const bool old_preedit = !state.preedit.empty();
+            std::size_t target = state.cursor;
+            if (state.has_selection() && !shift) {
+                target = left ? state.selection().first
+                              : state.selection().second;
+            } else if (ctrl) {
+                target = left
+                             ? word_left(state.text, state.cursor)
+                             : word_right(state.text, state.cursor);
+            } else {
+                target = left ? grapheme::prev(state.text, state.cursor)
+                              : grapheme::next(state.text, state.cursor);
+            }
+            key_move_caret(state, target, shift);
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED,
+                          state_changed(old_cursor, old_anchor,
+                                        old_preedit));
+        }
+
+        if (up || down) {
+            if (ctrl || !state.multiline) {
+                return finish(LIBLIUI_UI_TEXT_EDIT_KEY_IGNORED, false);
+            }
+            const std::size_t old_cursor = state.cursor;
+            const std::size_t old_anchor = state.anchor;
+            const bool old_preedit = !state.preedit.empty();
+            const std::size_t line_start =
+                key_line_start(state.text, state.cursor);
+            const std::size_t line_end =
+                key_line_end(state.text, line_start);
+            const std::size_t column =
+                key_line_column(state.text, line_start,
+                                state.cursor);
+            std::size_t target = state.cursor;
+            if (down) {
+                if (line_end < state.text.size()) {
+                    const std::size_t next_start = line_end + 1;
+                    const std::size_t next_end =
+                        key_line_end(state.text, next_start);
+                    target = key_line_offset(
+                        state.text, next_start, next_end, column);
+                } else {
+                    target = line_end;
+                }
+            } else if (line_start > 0) {
+                const std::size_t previous_end = line_start - 1;
+                const std::size_t previous_start =
+                    key_line_start(state.text, previous_end);
+                target = key_line_offset(
+                    state.text, previous_start, previous_end,
+                    column);
+            } else {
+                target = line_start;
+            }
+            key_move_caret(state, target, shift);
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED,
+                          state_changed(old_cursor, old_anchor,
+                                        old_preedit));
+        }
+
+        if (home || end) {
+            const std::size_t old_cursor = state.cursor;
+            const std::size_t old_anchor = state.anchor;
+            const bool old_preedit = !state.preedit.empty();
+            std::size_t target = 0;
+            if (ctrl) {
+                target = end ? state.text.size() : 0;
+            } else if (end) {
+                target = key_line_end(
+                    state.text,
+                    key_line_start(state.text, state.cursor));
+            } else {
+                target = key_line_start(state.text, state.cursor);
+            }
+            key_move_caret(state, target, shift);
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED,
+                          state_changed(old_cursor, old_anchor,
+                                        old_preedit));
+        }
+
+        if (sym == key_backspace) {
+            const bool will_change =
+                state.has_selection() || state.cursor > 0;
+            const libliui_result result =
+                libliui_ui_text_edit_delete_backward(edit, ctrl);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED,
+                          will_change);
+        }
+        if (sym == key_delete || sym == key_kp_delete) {
+            const bool will_change =
+                state.has_selection() ||
+                state.cursor < state.text.size();
+            const libliui_result result =
+                libliui_ui_text_edit_delete_forward(edit, ctrl);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED,
+                          will_change);
+        }
+
+        if (ctrl) {
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_IGNORED, false);
+        }
+        if (event->text_length != 0) {
+            const libliui_result result =
+                libliui_ui_text_edit_insert_key_text(
+                    edit, event->text, event->text_length);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            return finish(LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED, true);
+        }
+        return finish(LIBLIUI_UI_TEXT_EDIT_KEY_IGNORED, false);
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
 }

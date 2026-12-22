@@ -287,7 +287,9 @@ typedef struct libliui_core_key_event {
  * One text-input-v3 "done" batch from the input method. preedit replaces the
  * previous preedit; commit bytes are inserted into the text. preedit_cursor is
  * a byte offset within preedit, or -1 to hide the cursor. The event and strings
- * are valid only during the callback.
+ * are valid only during the callback. An all-empty batch may be delivered when
+ * text-input focus leaves a window: it means "clear display-only preedit", not
+ * a document edit.
  */
 typedef struct libliui_core_text_input_event {
     uint32_t struct_size; /* sizeof(libliui_core_text_input_event) */

@@ -123,9 +123,11 @@ libliui_ui_text_edit_set_preedit(libliui_ui_text_edit *edit,
 LIBLIUI_UI_API libliui_result
 libliui_ui_text_edit_clear_preedit(libliui_ui_text_edit *edit);
 /*
- * Applies one text-input event in protocol order: delete_before/delete_after,
- * commit, then preedit. Key-text fallback is removed so the caller does not
- * retain duplicate composed text. out_text_changed reports document edits.
+ * Applies one done batch in protocol order: the old preedit is zero-width in
+ * the document, delete_before/delete_after are byte counts around the
+ * selection (covering it), commit is inserted, then preedit is displayed.
+ * Key-text fallback at the caret is removed so the caller does not retain
+ * duplicate composed text. out_text_changed reports document edits.
  */
 LIBLIUI_UI_API libliui_result
 libliui_ui_text_edit_apply_text_input(
@@ -142,6 +144,37 @@ libliui_ui_text_edit_apply_text_input(
 LIBLIUI_UI_API libliui_result
 libliui_ui_text_edit_event_target(libliui_ui_text_edit *edit,
                                   libliui_ui_event_target *out_target);
+
+/*
+ * Result of applying one caller-owned key event. The helper never takes
+ * focus, routes events, or schedules redraws.
+ */
+typedef enum libliui_ui_text_edit_key_action {
+    LIBLIUI_UI_TEXT_EDIT_KEY_IGNORED = 0, /* keep routing this key */
+    LIBLIUI_UI_TEXT_EDIT_KEY_HANDLED,     /* consumed; see out_changed */
+    LIBLIUI_UI_TEXT_EDIT_KEY_COPY,        /* copy the current selection */
+    LIBLIUI_UI_TEXT_EDIT_KEY_CUT,         /* copy the selection, then erase it */
+    LIBLIUI_UI_TEXT_EDIT_KEY_PASTE,       /* insert clipboard text with insert_text */
+    LIBLIUI_UI_TEXT_EDIT_KEY_SUBMIT,      /* Enter on a single-line edit */
+    LIBLIUI_UI_TEXT_EDIT_KEY_CANCEL       /* Escape */
+} libliui_ui_text_edit_key_action;
+
+/*
+ * Maps one pressed key to an editing action. It handles Left/Right/Up/Down,
+ * Home/End (logical lines; Ctrl moves by word or to the document edge),
+ * Backspace/Delete (Ctrl deletes a word), Ctrl+A, Ctrl+Z/Y and Ctrl+Shift+Z,
+ * Enter (newline when multiline, otherwise SUBMIT), Escape (CANCEL), printable
+ * text through insert_key_text (so IME fallback tracking still works), and
+ * Ctrl+C/X/V as COPY/CUT/PASTE requests. COPY and CUT leave the selection in
+ * place; the caller performs the clipboard work. Up/Down are ignored when the
+ * edit is not multiline. out_changed reports any edit-state change (text,
+ * selection, caret or preedit). Callers dispatch only keys they own and keep
+ * focus, global shortcuts and redraw policy.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_text_edit_key(libliui_ui_text_edit *edit,
+                         const libliui_core_key_event *event,
+                         uint32_t *out_action, bool *out_changed);
 
 #ifdef __cplusplus
 }

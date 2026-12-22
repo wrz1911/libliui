@@ -78,6 +78,15 @@
   focus. It draws nothing and owns no layout, widget tree, values or World
   state. The caller owns it and chooses which pointer/key events to pass;
   text input/IME remain outside. Example: `examples/ui-interaction/main.cpp`.
+- Text editing keys: optional `ui::TextEdit::handle_key` (C:
+  `libliui_ui_text_edit_key`, B-750) maps caller-forwarded keys on logical
+  lines: arrows/Home/End, Ctrl word/document moves, Backspace/Delete, Ctrl+A,
+  undo/redo, Enter/Escape and printable text; Ctrl+C/X/V return COPY/CUT/PASTE
+  actions. It takes no focus, routes no events and requests no redraws.
+  Soft-wrapped visual movement stays with `ui::TextLayout` or the app. IME
+  batches use `apply_text_input` (byte-measured deletes covering the
+  selection); text-input-v3 state is per window and v2 cursor rectangles land
+  on the next committed surface frame (B-751).
 - LAP: `describe` first, then observe/act; never guess node IDs or command
   schemas.
 

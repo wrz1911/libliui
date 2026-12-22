@@ -6381,3 +6381,58 @@ cmake --workflow --preset verify-jing-release
 - 契约同步：`PUBLIC-UI-CONTRACT.md` §4.1、`ARCHITECTURE.md`、`API-STYLE.md`、
   `LLM-LEXICON.md`、`LLM-RECIPES.md`、`llms.txt`、`OPEN-QUESTIONS.md`；
   无新 C ABI 符号（header-only C++26），C ABI 封装另行决定。
+
+
+## 330. TextEdit 键位助手与 text-input-v3 修正（B-750/B-751，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target libliui_ui_text_edit_test
+ctest --test-dir build-jing-release -R \
+  '^(ui\.text_edit|ui\.abi_symbols|ui\.abi_headers)$' --output-on-failure
+cmake --workflow --preset verify-jing-release
+```
+
+- B-750（IMP-06）：新增 C ABI `libliui_ui_text_edit_key` 与 C++26
+  `ui::TextEdit::handle_key`（`TextEditKeyAction`/`TextEditKeyResult`），
+  返回 IGNORED/HANDLED/COPY/CUT/PASTE/SUBMIT/CANCEL 与编辑状态 changed；
+  映射逻辑行 Left/Right/Up/Down/Home/End（Ctrl 按词或文档边界）、
+  Backspace/Delete（Ctrl 删词）、Ctrl+A、Ctrl+Z/Y 与 Ctrl+Shift+Z、
+  Enter（多行换行/单行 SUBMIT）、Escape（CANCEL）、可打印文本（走
+  `insert_key_text`）和 Ctrl+C/X/V 动作；COPY/CUT 保留选区，剪贴板/焦点/
+  事件路由/重绘仍归调用方，Tab 与单行 Up/Down 返回 IGNORED；软换行视觉
+  行移动仍由 `ui::TextLayout`/应用负责；
+- B-750 同时修公开 TextEdit 的 IME 语义：`apply_text_input` 的
+  delete_before/after 按 UTF-8 字节删除，有选区时删除范围覆盖选区及两侧
+  字节（与内部 Ui 和协议一致），并保留一次撤销快照；按键文本回退改在
+  **当前光标**处移除，不再要求光标在文末；移除不再使用的 `grapheme::ceil`；
+- B-751（Wayland）：`wl::Input` 按 surface 保存 `TextInputState`，公共
+  `window.set_text_input` 与 Notepad 传入所属窗口 surface；焦点切换不再
+  把旧窗口的 surrounding/cursor 发给新窗口；text-input leave 向旧焦点发送
+  空 `TextInputEvent` 清 preedit，并清 pending/ti_want/ti_sent；`detach`
+  清该 surface 的状态；绑定 `zwp_text_input_manager_v3` 版本 2（旧合成器
+  回退 1），补 v2 action/language/preedit_hint 的忽略监听；v2 光标矩形依赖
+  下一帧 `wl_surface.commit`，渲染链路为帧 callback 内发 text-input commit
+  → `before_present` → `vkQueuePresentKHR`（WSI 提交 surface）；surrounding
+  超过 3800 字节时按 UTF-8 对齐窗口截断并重映射 cursor/anchor，不再跳过请求
+  留下旧状态；
+- 测试：`ui.text_edit` 新增 UTF-8 字节删除（before/after）、选区覆盖删除、
+  光标处按键回退、全部键位助手动作及单行/多行边界；`ui.abi_symbols`/
+  `ui.abi_headers` 通过；公共 C 头快照与 `docs/LLM-API-INDEX.md` 已更新
+  （32 个共享库、737 个 C 符号、236 个头文件；头快照 `ui` surface 为 68 个
+  头文件）；`ui.text_edit` 与上述 ABI 测试均通过；
+- 全量 `verify-jing-release`：161 项测试、52 项 Skipped（无 Wayland 等
+  前置条件）、`100% tests passed out of 161`，退出码 0；
+- 附带修测试竞态：`tests/unixd/test_unixd.py` 的 `check_client_limit`
+  在超限连接上先 `sendall(hello)` 会与服务端“发错误后立即关闭”竞态
+  （EPIPE）；改为直接读取拒绝响应，并在关闭槽位后的重试里容忍
+  BrokenPipe/ConnectionReset，不改变 unixd 行为；
+- 未验证/边界：text-input-v3 的 `text_change_cause`、content purpose/hint、
+  v2 `action`/`language`/`preedit_hint` 未进入公共状态/事件结构；未在真实
+  IME 会话做端到端候选窗/合成验证；键位助手的方向/Home/End 是逻辑行，
+  软换行视觉行移动仍需应用用 `TextLayout` 处理；`done` serial 不用于过滤
+  或重发状态（协议要求文本变更照常应用；已知合成器序列问题见 AGENTS.md）；
+- 文档同步：`AGENTS.md`、`PUBLIC-UI-CONTRACT.md` §4、`INPUT-STATE.md`
+  §6、`PLATFORMS.md`、`IMPLEMENTATION-STATUS.md`、`LLM-NATIVE.md`、
+  `LLM-LEXICON.md`、`LLM-RECIPES.md`、`llms.txt`、`OPEN-QUESTIONS.md`、
+  `history/DECISIONS.md`（B-750/B-751）、`IMPLEMENTATION-STATUS.md` 与
+  `LLM-NATIVE.md` 符号计数 737。

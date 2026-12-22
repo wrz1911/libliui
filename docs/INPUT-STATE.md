@@ -165,6 +165,28 @@ TouchPointer/TabletPointer 后仍能点击”的回归断言。
 `FrameInput::preedit`（包括空串），`ui.accessibility` 也覆盖了空 preedit
 清空文本区合成几何的回归。
 
+### text-input-v3 焦点与状态（B-751）
+
+- 每个 surface 保存自己的输入法状态：窗口 A 的 surrounding/cursor 不会在
+  焦点切到窗口 B 时被发给 B；`enter` 时恢复该 surface 上次的状态，`leave`
+  只清当前焦点；
+- `leave` 时向旧焦点发送一个空的 `TextInputEvent`（preedit 为空），并清掉
+  pending 事件和 preedit，避免切走窗口后合成文本残留；空批次不产生文档
+  编辑；
+- 协议绑定版本 2（没有 v2 时仍绑定 1）。v2 的 `set_cursor_rectangle` 会在
+  `text-input.commit` 后等待下一个 `wl_surface.commit` 才生效；核心在帧
+  callback 内发送状态，渲染器随后进入 `vkQueuePresentKHR`（Wayland WSI 此时
+  提交 surface），顺序是 text-input commit → surface commit。应用在帧外
+  改变状态时应随后 `request_frame()`；
+- surrounding 超过 3800 字节时按 UTF-8 边界取光标附近的窗口并重映射
+  cursor/anchor，不再跳过请求而留下旧状态；
+- `done` 批次中的 preedit/commit/delete 按协议顺序应用；未按 done serial
+  过滤或重发状态请求（协议要求 serial 不匹配时仍应用文本变更，已确认的
+  已知合成器问题与 serial 歧义见 AGENTS.md）；`text_change_cause`、
+  content purpose/hint 以及 v2 的 action/language/preedit_hint 尚未进入公共
+  状态/事件结构；preedit 出现时既有选区不会先单独删除（公开 TextEdit 与
+  内部 Ui 都在 commit 时替换选区）；真实 IME 会话端到端未验证。
+
 ## 7. 明确不在本表内
 
 - 显式指针捕获、跨窗口/越界拖拽：Wayland 没有客户端可用的显式 grab，

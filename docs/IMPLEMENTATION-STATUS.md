@@ -17,7 +17,7 @@
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
 - 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、736 个 C 符号、236 个头文件），
+  文件自动生成（32 个共享库、737 个 C 符号、236 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
 - 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
@@ -909,9 +909,17 @@
   目录，不接入 XDG portal 或 flatpak Document portal；
 - 公共 UI 通用事件分发：`libliui_ui_event_*` 事件信封、目标回调与有序分发，
   `TextEdit` 与 `FilePicker` 提供适配器（TextEdit 仅 text-input 与可打印键
-  文本回退，不新增特殊键映射）；全局焦点、键盘遍历、指针捕获和浮层仍由
-  应用/UI 持有（可选用 B-749 的 `InteractionContext` 托管交互法），C++26
-  封装为 `event.hpp`；
+  文本回退）；全局焦点、键盘遍历、指针捕获和浮层仍由应用/UI 持有（可选用
+  B-749 的 `InteractionContext` 托管交互法），C++26 封装为 `event.hpp`；
+- 公共 TextEdit 键位助手（B-750）：`libliui_ui_text_edit_key` /
+  `ui::TextEdit::handle_key` 映射逻辑行方向键、Home/End、Backspace/Delete、
+  Ctrl+A、撤销/重做、Enter/Escape、可打印文本和 Ctrl+C/X/V 动作；不取焦点/
+  路由/请求重绘，COPY/CUT 保留选区；IME `apply_text_input` 按字节删除并
+  覆盖选区，按键文本回退在光标处移除；
+- Wayland text-input-v3 配合（B-751）：协议绑定 2（旧合成器回退 1）；按
+  surface 保存输入法状态、leave 清 preedit/pending、surrounding 按 UTF-8
+  安全窗口截断；v2 光标矩形随下一个 `wl_surface.commit` 生效（核心在
+  渲染提交前发送状态，应用自行 `request_frame` 也走同一帧路径）；
 - 可选公开交互法层（B-749）：C++26 header-only
   `include/libliui/ui/interaction.hpp` 的 `ui::InteractionContext` 提供 Id、
   指针 hover/press/release/click/drag、focus/focus-visible、Tab/Shift+Tab、

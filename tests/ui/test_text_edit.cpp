@@ -126,6 +126,278 @@ int main() {
     check(batch_undo && *batch_undo && edit.text() == "ab",
           "text input batch groups undo");
 
+    // input-method delete lengths are bytes, not grapheme counts.
+    expect_ok(edit.set_text("a\u4f60b"), "ime byte delete setup");
+    expect_ok(edit.set_selection(4, 4), "ime byte delete cursor");
+    {
+        libliui::core::TextInputEvent event{};
+        event.delete_before = 3;
+        auto changed = edit.apply_text_input(event);
+        check(changed && *changed && edit.text() == "ab",
+              "delete_before counts UTF-8 bytes");
+    }
+    expect_ok(edit.set_text("a\u4f60b"), "ime byte delete after setup");
+    expect_ok(edit.set_selection(1, 1), "ime byte delete after cursor");
+    {
+        libliui::core::TextInputEvent event{};
+        event.delete_after = 3;
+        auto changed = edit.apply_text_input(event);
+        check(changed && *changed && edit.text() == "ab",
+              "delete_after counts UTF-8 bytes");
+    }
+    expect_ok(edit.set_text("abcdef"), "ime selection delete setup");
+    expect_ok(edit.set_selection(2, 4), "ime selection delete range");
+    {
+        libliui::core::TextInputEvent event{};
+        event.delete_before = 1;
+        event.delete_after = 1;
+        event.commit = "X";
+        auto changed = edit.apply_text_input(event);
+        check(changed && *changed && edit.text() == "aXf",
+              "delete range covers selection and surrounding bytes");
+        auto undone = edit.undo();
+        check(undone && *undone && edit.text() == "abcdef",
+              "ime selection batch undo");
+    }
+
+    // Key-text fallback must be removed at the caret, not only at the end
+    // of the document.
+    expect_ok(edit.set_text("ab"), "mid-document fallback setup");
+    expect_ok(edit.set_selection(1, 1), "mid-document fallback cursor");
+    expect_ok(edit.insert_key_text("ni"), "mid-document key fallback");
+    check(edit.text() == "anib", "mid-document key fallback inserted");
+    {
+        libliui::core::TextInputEvent event{};
+        event.preedit = "ni";
+        event.preedit_cursor = 2;
+        auto changed = edit.apply_text_input(event);
+        check(changed && *changed && edit.text() == "ab" &&
+                  edit.cursor() == 1 && edit.preedit() == "ni",
+              "preedit removes key fallback at the caret");
+    }
+    {
+        libliui::core::TextInputEvent event{};
+        event.commit = "\u4f60";
+        auto changed = edit.apply_text_input(event);
+        check(changed && *changed && edit.text() == "a\u4f60b" &&
+                  edit.cursor() == 4 && edit.preedit().empty(),
+              "commit lands at the caret after preedit");
+    }
+
+    using libliui::ui::TextEditKeyAction;
+    constexpr std::uint32_t kLeft = 0xff51u;
+    constexpr std::uint32_t kUp = 0xff52u;
+    constexpr std::uint32_t kRight = 0xff53u;
+    constexpr std::uint32_t kDown = 0xff54u;
+    constexpr std::uint32_t kHome = 0xff50u;
+    constexpr std::uint32_t kEnd = 0xff57u;
+    constexpr std::uint32_t kBackspace = 0xff08u;
+    constexpr std::uint32_t kDelete = 0xffffu;
+    constexpr std::uint32_t kReturn = 0xff0du;
+    constexpr std::uint32_t kEscape = 0xff1bu;
+    constexpr std::uint32_t kTab = 0xff09u;
+    const std::uint32_t kShift = LIBLIUI_CORE_MODIFIER_SHIFT;
+    const std::uint32_t kCtrl = LIBLIUI_CORE_MODIFIER_CTRL;
+    const auto key = [](std::uint32_t keysym, std::uint32_t mods = 0,
+                        std::string_view text = {}) {
+        libliui::core::KeyEvent event;
+        event.keysym = keysym;
+        event.mods = mods;
+        event.pressed = true;
+        event.text = text;
+        return event;
+    };
+    const auto expect_key =
+        [&](TextEdit &target, const libliui::core::KeyEvent &event,
+            TextEditKeyAction action, bool changed,
+            std::string_view message) {
+            auto result = target.handle_key(event);
+            check(result && result->action == action &&
+                      result->changed == changed,
+                  message);
+        };
+    {
+        libliui_core_key_event raw{};
+        std::uint32_t action = 0;
+        bool changed = false;
+        check(libliui_ui_text_edit_key(nullptr, &raw, &action,
+                                       &changed) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "key helper rejects a null edit");
+        raw.struct_size = sizeof(raw);
+        raw.pressed = true;
+        check(libliui_ui_text_edit_key(edit.native_handle(), &raw,
+                                       &action, &changed) ==
+                      LIBLIUI_RESULT_OK &&
+                  action == LIBLIUI_UI_TEXT_EDIT_KEY_IGNORED &&
+                  !changed,
+              "key helper ignores a key without text");
+        raw.struct_size = 0;
+        check(libliui_ui_text_edit_key(edit.native_handle(), &raw,
+                                       &action, &changed) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "key helper rejects an undersized event");
+        raw.struct_size = sizeof(raw);
+        raw.text_length = 1;
+        raw.text = nullptr;
+        check(libliui_ui_text_edit_key(edit.native_handle(), &raw,
+                                       &action, &changed) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "key helper rejects text without a pointer");
+    }
+
+    expect_ok(edit.set_text("hello world"), "keymap setup");
+    expect_ok(edit.set_selection(11, 11), "keymap cursor");
+    expect_key(edit, key(kLeft), TextEditKeyAction::handled, true,
+               "Left moves the caret");
+    check(edit.cursor() == 10 && edit.anchor() == 10,
+          "Left caret result");
+    expect_key(edit, key(kLeft, kShift), TextEditKeyAction::handled,
+               true, "Shift+Left extends selection");
+    check(edit.cursor() == 9 && edit.anchor() == 10 &&
+              edit.selection() == "l",
+          "Shift+Left selection result");
+    expect_key(edit, key(kLeft), TextEditKeyAction::handled, true,
+               "Left collapses selection");
+    check(edit.cursor() == 9 && edit.anchor() == 9,
+          "collapsed selection result");
+    expect_key(edit, key(kRight, kCtrl), TextEditKeyAction::handled,
+               true, "Ctrl+Right moves by word");
+    check(edit.cursor() == 11, "word movement result");
+
+    expect_ok(edit.set_text("one\ntwo"), "keymap lines setup");
+    expect_ok(edit.set_selection(7, 7), "keymap lines cursor");
+    expect_key(edit, key(kHome), TextEditKeyAction::handled, true,
+               "Home moves to logical line start");
+    check(edit.cursor() == 4 && edit.anchor() == 4,
+          "Home line start result");
+    expect_key(edit, key(kEnd, kShift), TextEditKeyAction::handled,
+               true, "Shift+End selects to line end");
+    check(edit.cursor() == 7 && edit.anchor() == 4 &&
+              edit.selection() == "two",
+          "Shift+End line selection result");
+    expect_key(edit, key(kHome, kCtrl), TextEditKeyAction::handled,
+               true, "Ctrl+Home moves to document start");
+    check(edit.cursor() == 0 && edit.anchor() == 0,
+          "Ctrl+Home result");
+    expect_key(edit, key(kEnd, kCtrl), TextEditKeyAction::handled,
+               true, "Ctrl+End moves to document end");
+    check(edit.cursor() == 7 && edit.anchor() == 7,
+          "Ctrl+End result");
+
+    expect_ok(edit.set_text("abc\ndefgh"), "keymap vertical setup");
+    expect_ok(edit.set_selection(2, 2), "keymap vertical cursor");
+    expect_key(edit, key(kDown), TextEditKeyAction::handled, true,
+               "Down moves to the next logical line");
+    check(edit.cursor() == 6, "Down keeps the grapheme column");
+    expect_key(edit, key(kUp), TextEditKeyAction::handled, true,
+               "Up moves to the previous logical line");
+    check(edit.cursor() == 2, "Up keeps the grapheme column");
+    expect_key(edit, key(kUp), TextEditKeyAction::handled, true,
+               "Up on the first line clamps to its start");
+    check(edit.cursor() == 0, "first-line Up result");
+
+    expect_ok(edit.set_text("one two"), "keymap word delete setup");
+    expect_ok(edit.set_selection(7, 7), "keymap word delete cursor");
+    expect_key(edit, key(kBackspace, kCtrl),
+               TextEditKeyAction::handled, true,
+               "Ctrl+Backspace deletes a word");
+    check(edit.text() == "one " && edit.cursor() == 4,
+          "Ctrl+Backspace result");
+    expect_ok(edit.set_text("abc"), "keymap delete setup");
+    expect_ok(edit.set_selection(2, 2), "keymap delete cursor");
+    expect_key(edit, key(kBackspace), TextEditKeyAction::handled, true,
+               "Backspace deletes one grapheme");
+    check(edit.text() == "ac" && edit.cursor() == 1,
+          "Backspace result");
+    expect_key(edit, key(kDelete), TextEditKeyAction::handled, true,
+               "Delete removes forward");
+    check(edit.text() == "a", "Delete result");
+
+    expect_ok(edit.set_text("base"), "keymap undo setup");
+    expect_ok(edit.insert_text("X"), "keymap undo insert");
+    expect_key(edit, key('z', kCtrl), TextEditKeyAction::handled, true,
+               "Ctrl+Z undoes");
+    check(edit.text() == "base", "Ctrl+Z result");
+    expect_key(edit, key('z', kCtrl | kShift),
+               TextEditKeyAction::handled, true,
+               "Ctrl+Shift+Z redoes");
+    check(edit.text() == "baseX", "Ctrl+Shift+Z result");
+    expect_key(edit, key('z', kCtrl), TextEditKeyAction::handled, true,
+               "Ctrl+Z undoes again");
+    expect_key(edit, key('y', kCtrl), TextEditKeyAction::handled, true,
+               "Ctrl+Y redoes");
+    check(edit.text() == "baseX", "Ctrl+Y result");
+
+    expect_ok(edit.set_text("abc"), "keymap select-all setup");
+    expect_ok(edit.set_selection(1, 1), "keymap select-all cursor");
+    expect_key(edit, key('a', kCtrl), TextEditKeyAction::handled, true,
+               "Ctrl+A selects all");
+    check(edit.anchor() == 0 && edit.cursor() == 3 &&
+              edit.selection() == "abc",
+          "Ctrl+A result");
+
+    expect_ok(edit.set_text("x"), "keymap text setup");
+    expect_ok(edit.set_selection(1, 1), "keymap text cursor");
+    expect_key(edit, key('a', 0, "a"), TextEditKeyAction::handled, true,
+               "printable key inserts text");
+    check(edit.text() == "xa", "printable key result");
+    expect_key(edit, key(0, 0, "\u00e9"), TextEditKeyAction::handled,
+               true, "text-only key inserts UTF-8 text");
+    check(edit.text() == "xa\u00e9", "UTF-8 key text result");
+
+    expect_ok(edit.set_text("hello"), "keymap clipboard setup");
+    expect_ok(edit.set_selection(0, 2), "keymap clipboard selection");
+    expect_key(edit, key('c', kCtrl), TextEditKeyAction::copy, false,
+               "Ctrl+C requests copy");
+    check(edit.text() == "hello" && edit.selection() == "he",
+          "copy leaves state untouched");
+    expect_key(edit, key('x', kCtrl), TextEditKeyAction::cut, false,
+               "Ctrl+X requests cut");
+    check(edit.text() == "hello" && edit.selection() == "he",
+          "cut leaves selection for the caller");
+    expect_key(edit, key('v', kCtrl), TextEditKeyAction::paste, false,
+               "Ctrl+V requests paste");
+    expect_ok(edit.set_selection(2, 2), "keymap Enter cursor");
+    expect_key(edit, key(kReturn, 0), TextEditKeyAction::handled, true,
+               "multiline Enter inserts a newline");
+    check(edit.text() == "he\nllo",
+          "multiline Enter result");
+    expect_key(edit, key(kEscape), TextEditKeyAction::cancel, false,
+               "Escape requests cancel");
+    expect_key(edit, key(kLeft, 0, "a"), TextEditKeyAction::handled,
+               true, "movement keys do not insert their text");
+    check(edit.text() == "he\nllo", "movement text is ignored");
+    {
+        libliui::core::KeyEvent release = key(kLeft);
+        release.pressed = false;
+        expect_key(edit, release, TextEditKeyAction::ignored, false,
+                   "key release is ignored");
+        expect_key(edit, key(0xffc1u), TextEditKeyAction::ignored, false,
+                   "unknown key is ignored");
+    }
+    expect_ok(edit.set_preedit("pre", 2), "keymap preedit setup");
+    expect_ok(edit.set_selection(0, 0), "keymap preedit selection");
+    expect_ok(edit.set_preedit("pre", 2), "keymap preedit restore");
+    expect_key(edit, key(kRight), TextEditKeyAction::handled, true,
+               "movement clears a preedit");
+    check(edit.preedit().empty() && edit.cursor() == 1,
+          "movement preedit result");
+
+    auto key_single = TextEdit::create(false);
+    check(key_single.has_value(), "keymap single-line create");
+    if (key_single) {
+        expect_ok(key_single->set_text("x"), "keymap single-line setup");
+        expect_key(*key_single, key(kReturn),
+                   TextEditKeyAction::submit, false,
+                   "single-line Enter requests submit");
+        check(key_single->text() == "x", "submit leaves text unchanged");
+        expect_key(*key_single, key(kUp), TextEditKeyAction::ignored,
+                   false, "single-line Up is ignored");
+        expect_key(*key_single, key(kTab), TextEditKeyAction::ignored,
+                   false, "Tab stays with focus routing");
+    }
+
     expect_ok(edit.set_preedit("pre", 2), "set preedit");
     const char *preedit_data = nullptr;
     std::uint32_t preedit_length = 0;

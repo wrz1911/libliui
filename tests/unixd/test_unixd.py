@@ -436,9 +436,18 @@ def check_client_limit(daemon: str, directory: str) -> bool:
             sockets.append(sock)
         third = connect_with_retry(path, time.monotonic() + 5)
         sockets.append(third)
-        response = raw_call(
-            third, {"op": "hello", "protocol": "libliui-unix/0.1"}
-        )
+        # The daemon rejects an over-limit connection as soon as it accepts
+        # it, before reading a request. Read that error directly; sending a
+        # hello first can race the server's close and raise BrokenPipe.
+        stream = third.makefile("r", encoding="utf-8", newline="\n")
+        try:
+            line = stream.readline()
+        finally:
+            stream.close()
+        try:
+            response = json.loads(line) if line else None
+        except json.JSONDecodeError:
+            response = None
         if (
             response is None
             or response.get("ok") is not False
@@ -455,10 +464,15 @@ def check_client_limit(daemon: str, directory: str) -> bool:
             candidate = connect_with_retry(
                 path, time.monotonic() + 5
             )
-            response = raw_call(
-                candidate,
-                {"op": "hello", "protocol": "libliui-unix/0.1"},
-            )
+            try:
+                response = raw_call(
+                    candidate,
+                    {"op": "hello", "protocol": "libliui-unix/0.1"},
+                )
+            except (BrokenPipeError, ConnectionResetError):
+                # The server may still be releasing the closed slot and
+                # reject this candidate before reading its hello.
+                response = None
             if response is not None and response.get("ok") is True:
                 sockets[0] = candidate
                 return True

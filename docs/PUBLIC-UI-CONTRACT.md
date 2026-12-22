@@ -106,7 +106,16 @@ selection、FilePicker 的 pointer/key/text-input）和 `InteractionContext`
 - 首批适配器：
   - `libliui_ui_text_edit_event_target` 处理 TEXT_INPUT 和按下且带可打印文本
     的 KEY（通过 `insert_key_text`）；不新增方向/Home/End/Backspace/Delete/
-    撤销重做等特殊键映射，这些键和指针事件报告未处理；
+    撤销重做等特殊键映射，这些键和指针事件报告未处理。需要完整键位时改用
+    下面的调用方驱动助手；
+  - `libliui_ui_text_edit_key`（C++：`TextEdit::handle_key`）是可选的键位
+    映射助手：把调用方明确转发的 `KeyEvent` 映射为方向/Home/End（逻辑行，
+    Ctrl 按词或文档边界）、Backspace/Delete（Ctrl 删词）、Ctrl+A、撤销/重做、
+    Enter（多行换行/单行 SUBMIT）、Escape（CANCEL）、可打印文本插入，以及
+    Ctrl+C/X/V 的 COPY/CUT/PASTE 请求；不取焦点、不路由事件、不请求重绘，
+    COPY/CUT 保留选区，剪贴板由调用方处理。它不处理 IME preedit/commit，
+    文本输入仍由 `apply_text_input` 按 text-input-v3 的 done 批次顺序应用
+    （删除长度按字节、覆盖选区，再 commit，最后 preedit）；
   - `libliui_ui_file_picker_event_target` 转发 pointer/key/text-input 到已有
     文件选择器处理函数；
   - `DocumentFlow` 不提供事件适配器，继续使用已有的 pointer/selection API；

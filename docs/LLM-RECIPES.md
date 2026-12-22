@@ -157,6 +157,46 @@ interaction.end_frame();
 - 模态/浮层用 `open_scope(id, libliui::ui::InteractionScopeFlags::modal)` 等；
   文本编辑器需要的按键先过滤，文本输入/IME 不交给此层。
 
+### 3.3 Recipe：TextEdit 键位映射
+
+```cpp
+// edit 由应用持有；event 是应用已经决定转发给编辑器的 KeyEvent。
+auto result = edit.handle_key(event);
+if (!result) { /* handle Error */ }
+switch (result->action) {
+    case libliui::ui::TextEditKeyAction::handled:
+        if (result->changed) request_redraw();
+        break;
+    case libliui::ui::TextEditKeyAction::copy:
+        clipboard.set_text(edit.selection());
+        break;
+    case libliui::ui::TextEditKeyAction::cut:
+        clipboard.set_text(edit.selection());
+        (void)edit.erase_selection();
+        request_redraw();
+        break;
+    case libliui::ui::TextEditKeyAction::paste:
+        // 从剪贴板异步取得文本后调用 edit.insert_text(text)。
+        break;
+    case libliui::ui::TextEditKeyAction::submit:
+        submit(); break;
+    case libliui::ui::TextEditKeyAction::cancel:
+        clear_focus(); break;
+    case libliui::ui::TextEditKeyAction::ignored:
+        // 继续交给应用的其他路由（例如 Tab/上下文的快捷键）。
+        break;
+}
+```
+
+- 助手只处理调用方转发的按键，不取焦点、不请求重绘、不做 Tab 遍历；
+  `COPY`/`CUT` 保留选区，剪贴板由应用处理；文本输入/IME 仍走
+  `apply_text_input`（TextEdit 提供 `event_target()` 时事件适配器只处理
+  TEXT_INPUT 与可打印键，不映射特殊键）。
+- 方向/Home/End 按逻辑行（`\n`），Ctrl 移动按词或文档边界，Up/Down 在单行
+  edit 上返回 ignored；软换行的视觉行移动由 `ui::TextLayout`/应用负责。
+  每次调用后按 `changed` 决定是否重绘；IME 状态仍由应用按窗口调用
+  `Window::set_text_input`（B-751：帧外修改后要 `request_frame()`）。
+
 ## 4. Recipe：多 stop 渐变背景
 
 ```cpp

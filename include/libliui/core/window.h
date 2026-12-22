@@ -456,7 +456,13 @@ libliui_core_window_set_transparent(libliui_core_window *window,
 /*
  * Sets the text-input/IME caret and surrounding-text state for a window.
  * Coordinates are relative to the window content area. Passing NULL disables
- * text input. The library copies the surrounding text before returning.
+ * text input. The library copies the surrounding text before returning and
+ * keeps the state per window, so another window's state is never sent to this
+ * window's surface. A stale or oversized surrounding text is clamped to a
+ * UTF-8 aligned window (cursor/anchor remapped) rather than leaving the
+ * previous state active. With text-input-v3 version 2 the cursor rectangle is
+ * applied on the next committed surface frame: call request_frame() after a
+ * change made outside a frame callback.
  */
 LIBLIUI_API libliui_result
 libliui_core_window_set_text_input(libliui_core_window *window,

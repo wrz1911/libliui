@@ -8,8 +8,9 @@
 >
 > 优先级：**P0** 正确性/流程止血；**P1** 公共能力闭包；**P2** 增强或后置。
 > 同组内先做不依赖决策的项。P0（IMP-01..IMP-04）已完成（B-745..B-748）；
-> IMP-05 已完成（B-749，公开 header-only 交互法层）；下一项建议 IMP-06
-> TextEdit 键位映射、IMP-07/IMP-08 文本能力或 IMP-14 手动压缩。
+> IMP-05 已完成（B-749，公开 header-only 交互法层）；IMP-06 已完成
+> （B-750，公开 TextEdit 键位助手）；下一项建议 IMP-07/IMP-08 文本能力或
+> IMP-14 手动压缩。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -107,7 +108,7 @@
     `cmake --workflow --preset verify-jing-release` 全量通过；虚拟 KWin 下
     示例 `--quit-after-ms 500` 退出 0。
 
-- [ ] **IMP-06（P1）TextEdit 可复用键位映射**
+- [x] **IMP-06（P1）TextEdit 可复用键位映射**
   - 现状：公开 `ui::TextEdit` 提供编辑操作（如 select_all），但事件适配器
     只处理 TEXT_INPUT 和可打印文本 KEY，不映射方向、Home/End、
     Backspace/Delete、撤销/重做、Shift 选区（`PUBLIC-UI-CONTRACT.md`
@@ -116,6 +117,16 @@
     TextEdit 动作），不接管全局焦点或事件路由；覆盖方向键、Home/End、
     Backspace/Delete、Ctrl/Cmd+A、撤销/重做、Shift 扩展选区、插入/删除词
     （若平台约定）；补单测；若 IMP-05 选 A，本项可并入其键盘层。
+  - 已完成（B-750）：新增 C ABI `libliui_ui_text_edit_key` 与 C++
+    `TextEdit::handle_key`，返回 HANDLED/COPY/CUT/PASTE/SUBMIT/CANCEL/
+    IGNORED 动作和编辑状态是否变化；方向键/Home/End 按逻辑行（软换行视觉
+    移动仍由 `TextLayout`/应用负责），Up/Down 单行忽略，Tab 交给焦点路由，
+    Ctrl+Z/Y/Shift+Z 撤销重做，Ctrl+Backspace/Delete 删词，可打印文本走
+    `insert_key_text`；COPY/CUT 保留选区，剪贴板由调用方处理，不取焦点、
+    不接事件路由、不请求重绘。同时修正 IME `apply_text_input`：删除长度
+    按 UTF-8 字节并在有选区时覆盖选区，按键文本回退在光标处移除（B-751
+    另修 Wayland 端）。测试 `ui.text_edit` 覆盖；完整验收见
+    `docs/TESTING.md` §330。
 
 - [ ] **IMP-07（P1）文本斜体**
   - 现状：core 文本样式 flags 只有 BOLD/UNDERLINE/STRIKETHROUGH/OVERLINE/

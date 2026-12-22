@@ -114,7 +114,10 @@ namespace libliui::wl {
         } else if (is(zxdg_decoration_manager_v1_interface) && !d->decoration) {
             bind(reg, name, &zxdg_decoration_manager_v1_interface, ver, 1, d->decoration);
         } else if (is(zwp_text_input_manager_v3_interface) && !d->text_input) {
-            bind(reg, name, &zwp_text_input_manager_v3_interface, ver, 1, d->text_input);
+            // Version 2 ties cursor-rectangle updates to the next
+            // wl_surface.commit, so the IME popup follows the same frame as
+            // the caret pixels. Older compositors still bind version 1.
+            bind(reg, name, &zwp_text_input_manager_v3_interface, ver, 2, d->text_input);
         } else if (is(xdg_activation_v1_interface) && !d->activation) {
             bind(reg, name, &xdg_activation_v1_interface, ver, 1, d->activation);
         } else if (is(xdg_toplevel_icon_manager_v1_interface) && !d->toplevel_icon) {
