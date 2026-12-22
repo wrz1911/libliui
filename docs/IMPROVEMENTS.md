@@ -517,7 +517,7 @@
   - 验收：至少让窗口/Canvas/图形路径的一小批集成测试在无头 Wayland +
     软件 Vulkan（例如 Weston headless + lavapipe）中运行；接不上就记录
     阻塞原因与替代验证；CI 摘要区分 SKIP。
-  - 已完成（B-774，提交待补）：新增 `scripts/ci_headless_wayland.sh`，
+  - 已完成（B-774，提交 `cba4094`）：新增 `scripts/ci_headless_wayland.sh`，
     GitHub 容器安装 `weston` + `vulkan-swrast`，用 Weston headless +
     lavapipe 运行 `core.input_wayland`、`core.canvas_wayland`、
     `ui.button_wayland`；脚本遇到 `SKIP` 或非 3/3 通过即失败。项目 CI
@@ -529,7 +529,7 @@
     tyme）；media-asan 等矩阵是否持续运行需确认。
   - 验收：决定是否把 tyme 包/路径纳入 CI 并实际跑 calendar 预设；若不做，
     更新文档口径，避免“全预设回归”表述与事实不符。
-  - 已验证（B-775）：决定不把外部 `tyme` 包/`CMAKE_PREFIX_PATH` 纳入默认
+  - 已验证（B-775，提交 `cba4094`）：决定不把外部 `tyme` 包/`CMAKE_PREFIX_PATH` 纳入默认
     CI；`calendar`/`calendar-static` 继续通过
     `CMAKE_PREFIX_PATH=/path/to/tyme-install` + `LIBLIUI_CI_PRESETS` 手动追加。
     `media-asan` 已在 GitHub workflow 的 sanitizer 步骤运行；默认矩阵实际为
