@@ -27,6 +27,9 @@ CMAKE_PREFIX_PATH=/path/to/tyme-install \
 LIBLIUI_CI_PRESETS="calendar calendar-static" bash scripts/ci.sh
 ```
 
+共享 `calendar` 预设需要 tyme 静态归档以 PIC 构建
+（`-DCMAKE_POSITION_INDEPENDENT_CODE=ON`）；默认流程不下载或固定 tyme 版本。
+
 本机执行同样流程：
 
 ```sh
