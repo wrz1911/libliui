@@ -449,7 +449,7 @@
     （`IMPLEMENTATION-STATUS.md#L749`、`#L754`）。
   - 验收：可重复脚本/虚拟会话覆盖至少真实帧捕获与一次输入注入，失败时
     有诊断输出；文档写明前置条件与执行命令。
-  - CI 自动化部分（B-769，提交待补）：新增 mock portal + libeis
+  - CI 自动化部分（B-769，提交 `33b1ff7`）：新增 mock portal + libeis
     fixture，覆盖 pointer/button/keyboard/UTF-8 text/touch 注入和 EIS
     ready/mapping 校验；`desktop.portal_eis` 进入 CTest，可无人值守重复运行。
   - 仍未做（后期）：真实 KWin portal 授权后的半自动 smoke（操作员确认
