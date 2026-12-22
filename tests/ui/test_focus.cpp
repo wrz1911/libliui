@@ -456,6 +456,50 @@ int main() {
           "text box consumes Enter before default button");
     typing_ui.end();
 
+    // FrameInput carries raw key events. Editing actions happen on press;
+    // a release must not delete or submit a second time.
+    Ui release_ui;
+    FrameInput release_input;
+    std::string release_text;
+    bool release_submitted = false;
+    auto release_frame = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        release_ui.begin(painter, theme, 400.0f, 300.0f, now, release_input);
+        release_submitted = release_ui.text_box(
+            20, Rect{0, 0, 200, 40}, release_text, "Type");
+        release_ui.end();
+    };
+    release_input = FrameInput{};
+    release_frame(0.0);
+    release_input = FrameInput{};
+    release_input.keys.push_back(key(XKB_KEY_Tab));
+    release_frame(0.1);
+    check(release_ui.focus == 20, "key release test focuses text box");
+    release_input = FrameInput{};
+    release_input.commit = "abc";
+    release_frame(0.2);
+    check(release_text == "abc", "key release test text setup");
+    release_input = FrameInput{};
+    release_input.keys.push_back(
+        libliui::wl::KeyEvent{.keysym = XKB_KEY_BackSpace, .pressed = true});
+    release_frame(0.3);
+    check(release_text == "ab", "backspace press removes one grapheme");
+    release_input = FrameInput{};
+    release_input.keys.push_back(
+        libliui::wl::KeyEvent{.keysym = XKB_KEY_BackSpace, .pressed = false});
+    release_frame(0.4);
+    check(release_text == "ab", "backspace release does not edit again");
+    release_input = FrameInput{};
+    release_input.keys.push_back(
+        libliui::wl::KeyEvent{.keysym = XKB_KEY_Return, .pressed = true});
+    release_frame(0.5);
+    check(release_submitted, "Enter press submits");
+    release_input = FrameInput{};
+    release_input.keys.push_back(
+        libliui::wl::KeyEvent{.keysym = XKB_KEY_Return, .pressed = false});
+    release_frame(0.6);
+    check(!release_submitted, "Enter release does not submit again");
+
     Ui floating_ui;
     FrameInput floating_input;
     Rect placed_popover{};

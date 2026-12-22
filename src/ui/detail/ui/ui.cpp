@@ -835,6 +835,13 @@ namespace libliui::ui {
 
     void Ui::begin(Painter &painter, const Theme &theme, float w, float h, double now_s, FrameInput &input) {
         p_ = &painter, theme_ = &theme, in_ = &input;
+        // Apps may forward the raw press/release stream; UI actions happen on
+        // press only. Keeping releases would make arrows/Enter/Backspace act
+        // twice (for example a text caret moving once on press and again on
+        // release).
+        std::erase_if(input.keys, [](const wl::KeyEvent &key) {
+            return !key.pressed;
+        });
         width = w, height = h, now = now_s;
         ++frame_;
         ids_.resize(1);

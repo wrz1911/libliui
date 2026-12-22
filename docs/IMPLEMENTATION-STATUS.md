@@ -920,6 +920,10 @@
   surface 保存输入法状态、leave 清 preedit/pending、surrounding 按 UTF-8
   安全窗口截断；v2 光标矩形随下一个 `wl_surface.commit` 生效（核心在
   渲染提交前发送状态，应用自行 `request_frame` 也走同一帧路径）；
+- 内部 Ui 按键 ingress（B-752）：`Ui::begin` 丢弃 `FrameInput.keys` 中的
+  release 事件，保留 repeat；修复 Enter/方向键/Backspace 被处理两次；
+  Notepad 仍转发完整 press/release 流，Jing 与 `TextEdit::handle_key` 已自
+  过滤；回归在 `ui.focus`；
 - 可选公开交互法层（B-749）：C++26 header-only
   `include/libliui/ui/interaction.hpp` 的 `ui::InteractionContext` 提供 Id、
   指针 hover/press/release/click/drag、focus/focus-visible、Tab/Shift+Tab、

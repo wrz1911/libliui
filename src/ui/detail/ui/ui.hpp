@@ -106,7 +106,7 @@ namespace libliui::ui {
         std::vector<PointerAction> actions;
         float scroll_x = 0, scroll_y = 0;
         bool wheel = false, scroll_stop = false;
-        std::vector<wl::KeyEvent> keys;
+        std::vector<wl::KeyEvent> keys; // raw events; Ui::begin ignores releases
         // Input method: the latest preedit replaces the previous one; commits accumulate.
         std::optional<std::string> preedit;
         int preedit_cursor = -1;

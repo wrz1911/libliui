@@ -255,6 +255,17 @@ CSD margin；内部 Ui 直连 `wl::Input::set_text_input` 的 Notepad 调用没�
 `wl::Window` 侧做 content→surface 转换，或在接口注释中强制调用方传
 surface-local）。
 
+### 按键 press/release 与编辑重复（B-752）
+
+Wayland 的 `wl_keyboard.key` 会给 press 和 release 两个事件；Notepad 把它们
+都放进内部 `FrameInput::keys`，而内部 Ui 的焦点/文本处理此前没有检查
+`KeyEvent::pressed`。普通字符的 release 不带 `text`，所以文字输入不明显；
+Enter、方向键、Backspace/Delete 等控制键的 release 仍带 keysym，会被当成
+第二次按键动作（表现为回车提交两次、光标移动两步、删除两个字素）。Jing 与
+公开 `TextEdit::handle_key` 已经自行过滤 release；`Ui::begin` 现在统一过滤
+`pressed=false`，并保留 repeat（`pressed=true, repeat=true`）事件。
+Notepad 仍转发原始 press/release 流，内部 Ui 入口丢弃 release。
+
 ## 7. 明确不在本表内
 
 - 显式指针捕获、跨窗口/越界拖拽：Wayland 没有客户端可用的显式 grab，

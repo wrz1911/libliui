@@ -6436,3 +6436,30 @@ cmake --workflow --preset verify-jing-release
   `LLM-LEXICON.md`、`LLM-RECIPES.md`、`llms.txt`、`OPEN-QUESTIONS.md`、
   `history/DECISIONS.md`（B-750/B-751）、`IMPLEMENTATION-STATUS.md` 与
   `LLM-NATIVE.md` 符号计数 737。
+
+
+## 331. 内部 Ui 按键 release 重复修复（B-752，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target \
+  libliui_ui_focus_test libliui_notepad_demo
+ctest --test-dir build-jing-release -R '^ui\.focus$' --output-on-failure
+cmake --workflow --preset verify-jing-release
+```
+
+- 现象（手测）：编辑态按 Enter、方向键、Backspace 等，操作像执行两次
+  （回车提交两次/光标移动两步/删除两个字素）。
+- 根因：Wayland `wl_keyboard.key` 同时给 press 和 release；Notepad 把两者
+  都放进内部 `FrameInput::keys`，而内部 Ui 的 `focus_keys`、菜单/焦点和
+  文本编辑循环没有检查 `KeyEvent::pressed`，release 被当作第二次按键。
+  普通字符 release 的 `text` 为空，因此此前文字输入不易暴露；控制键的
+  keysym 仍在，故出现重复。Jing 的 `handle_key` 与公开
+  `TextEdit::handle_key` 原本已过滤 `!pressed`。
+- 修复：`Ui::begin` 在入口统一 `std::erase_if(input.keys, !pressed)`；
+  repeat 事件仍是 `pressed=true, repeat=true`，继续生效；Notepad 保持
+  转发原始 press/release 流，内部 Ui 入口丢弃 release。
+- 回归：`tests/ui/test_focus.cpp` 增加 Backspace、Enter 的 press/release
+  用例（press 生效、release 不再编辑/提交）；修复前两项失败，修复后
+  `ui.focus` 通过。公开 ABI 未变。
+- 全量：`verify-jing-release` 161 项测试、52 项 Skipped、`100% tests passed
+  out of 161`，退出码 0。

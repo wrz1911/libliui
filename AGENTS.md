@@ -905,6 +905,12 @@
   切换不强制 disable/enable。另有内部路径不一致：公开 API 已把内容区坐标
   加 CSD margin，但内部 Ui 直连 `wl::Input` 的 Notepad 调用未加（Notepad
   当前 margin=0，暂未触发）。真实 KWin+Fcitx5 手测和执行优先级待用户结果。
+- 内部 Ui 按键重复修复（B-752，手测发现）：Notepad 把 `wl_keyboard` 的
+  press+release 都传入 `FrameInput.keys`，内部 Ui 未检查 `pressed`，导致
+  Enter/方向键/Backspace 的 release 被当作第二次按键；普通字符 release 无
+  text，故此前不明显。`Ui::begin` 现在集中过滤 `pressed=false`（repeat 仍
+  `pressed=true`），并加 `ui.focus` 回归。Jing 与公开
+  `TextEdit::handle_key` 原本已过滤 release。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。
