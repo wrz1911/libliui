@@ -21,6 +21,8 @@
 4. 备份 helper：常驻授权与 Polkit 交互
 5. 远端 unixd 操作归因：boot_id / PID / journal
 6. 法律、用户知情与安全边界研究
+7. 四层记忆、CPU cache 与 NPU/ROCm 调研
+8. DSH 上下文 token 管理调研
 
 
 ## 1. 记忆、备份、回溯系统研究
@@ -1659,3 +1661,116 @@ B-548 将完整尺寸 PNG 压缩级别调为 4：image encode 54.45→47.28ms，
 desktop 完整 PNG 131.90→129.91ms，文件约大 2.2%。
 B-549 把完整 PNG 固定为 Sub filter：合成 image encode 47.28→15.23ms、
 desktop full 129.91→9.19ms；真实截图编码 2-4 倍加速，体积 -4.8%~+7.4%。
+
+## 8. DSH 上下文 token 管理调研（2026-12-22）
+
+> 调研对象：`~/.cache/yay/deepseek-harness-git/src/deepseek-harness-dsh-v0.3.0-rc.1`
+> （yay 源码快照；已安装 dsh 0.3.0-rc.2）。只看方法，不照搬实现——景的落地按
+> 景自己的单 `history_` 字节预算架构来（见 JING.md 的上下文/压缩段落）。
+> 本章是调研记录，不代表已决定实现。
+
+### 8.1 构件一览
+
+DSH 把上下文 token 管理拆成一族可选插件：
+
+| 包 | 职责 |
+|---|---|
+| `packages/llm/token-meter` | 单一计量服务 `ctx.tokenMeter`：回放会话日志、给每条 surface 节点计价、给出 `totalTokens` / `contextPressure` / `contextBreakdown` |
+| `packages/compaction/compaction-basic` | 自动压缩后端：阈值/保留选择、摘要调用、溢出恢复、模型切换预检 |
+| `packages/compaction/compaction-tool-result-pruner` | 无模型调用的工具结果修剪（压缩触发后才跑） |
+| `packages/compaction/compaction-image-offload` | 路由拒绝图片时把图片换成占位文本 |
+| `packages/compaction/command-compact` | 手动 `/compact` |
+| `packages/context/*` | 时间、提醒、工作目录、指令文件等持久上下文注入 |
+
+### 8.2 token-meter 的计价模型
+
+- 固定启发式：`CHARS_PER_TOKEN = 4`、每块 `BLOCK_OVERHEAD = 4`、每条消息
+  `ROLE_OVERHEAD = 4`。text/reasoning 按 `ceil(len/4)+4`；tool-call 按
+  `ceil(name/4) + ceil(arguments/4) + 4`；其它块按 `JSON.stringify` 的结构价；
+  system message 按 trim 拼接后的字符数 `ceil(chars/4)+4`；tools schema 按
+  `ceil(JSON.stringify(tools).length/4)+4`。图片按路由适配器声明的视觉 token
+  定价，文件按模型可见的句柄文本计价。
+- `measure(session, requestHeader?)` 回放持久日志（确定性、不调模型），返回
+  逐节点价格与总量。**只有**「最新一次成功调用的 canonical request envelope
+  与当前 header 完全一致、且 usage 总量 ≥ 该 anchor 的完整 route-priced 估算」
+  时才复用 provider usage 作基线，否则整体重估；anchor 取 assistant 消息之前
+  的全部 surface 节点（含 step/start 后提交的输入）。
+- surface 增量价格用纯 fold 缓存（projection，可从日志重建）。三个投射：
+  `tokenUsage`（四桶互斥：未缓存输入 / 输出 / 缓存读 / 缓存写，reasoning 已含在
+  output 里不重复计）、`contextPressure`（`pressureTokens` 是最新 provider 报告的
+  prompt 规模；`projectedTokens = pressureTokens + surfaceTokens −
+  sampledSurfaceTokens`，即下一请求预计压力）、`contextBreakdown`
+  （system/tools/messages 三块）。
+
+### 8.3 compaction-basic 的阈值与触发
+
+- 阈值公式：`floor(min(W × thresholdRatio, W − O − headroomTokens))`，
+  `W` = 路由模型的 contextWindow，`O` = 生效请求的 `maxTokens`（输出预留，
+  缺省取 adapter 默认），`headroomTokens` 默认 65,536，`thresholdRatio` 默认 0.8。
+- 逐字保留：`floor((W − O) × retainRatio)`，`retainRatio` 默认 0.16（或显式
+  `retainTokens`，必须小于阈值）。配置加载时快速失败：未知键、保留量不小于
+  阈值、窗口减输出预留为负等。
+- 触发点：
+  - `agent/pre-step`：每步请求前量压；超阈值 → 先跑 tool-result pruner
+    （模型无关）→ 重新测量 → 仍超阈值才摘要压缩；`compactionRetries` 默认 1
+    （首次压缩后再试 1 次），直到低于阈值，否则报错。
+  - 模型切换：在 pre-step 按目标模型容量量压，必须先降到目标阈值内，否则
+    `MODEL_SWITCH_COMPACTION_FAILED`（保留原请求头）；摘要由上一个给出回答的
+    模型做。
+  - 溢出恢复：`agent/request-error` 收到 `CONTEXT_WINDOW_EXCEEDED` 时绕过阈值
+    与保留策略，用保留量 0 选最大平衡头缩减；`maxOverflowRetries` 默认 1；
+    只有 surface 的 replaceGeneration 前进才允许重试；成功响应清空计数。
+  - `/compact`：空闲会话 `compactNow`（runMaintenance 预留接纳）；运行中或
+    压缩进行中报 busy，期间发送的提示词排队到压缩结束。
+- 范围选择：从尾部往前累加 priced token 直到 `>= retainTokens`；再用
+  `toolPairingBalancedBefore` 调整边界（不拆开 assistant tool-call 与工具结果
+  配对）；永不包含 surface 节点 0 的 system/message。
+- 摘要调用复用热前缀：把节点 0 的 system prompt、header 的 tools、被压缩区消息
+  按 surface 顺序**原样重放**，最后才追加一条 user 的 COMPACTION_INSTRUCTION——
+  让摘要调用成为上一个请求的真实前缀，命中 provider 的 KV cache。输出只保留
+  text block；max-tokens 截断算失败；摘要被 `<compacted-summary>` +
+  CHECKPOINT_PREAMBLE 包成一条 user 消息，用 `surfaceOp: replace` 替换原范围；
+  替换前验证 framed summary 的 token 严格小于被遮蔽范围的 route price。
+- 事务化日志：`compaction/start` → `compaction/summary` → 替换事件 →
+  `compaction/end`；未配对的 start 是压缩锁；失败写 end error。原事件留在
+  追加日志里，回放可重建同样的压缩后对话。
+
+### 8.4 工具结果修剪与图片省略
+
+- 工具结果修剪默认 `thresholdChars = 8192`（Unicode 码点）、`headChars = 4096`、
+  `tailChars = 1024`，标记 `\n\n[... tool result middle pruned ...]\n\n`；
+  只在压缩已触发后运行（低于压力不动）；不调模型；修后压力缓解可跳过摘要；
+  替换为新的 tool/result 事件并 `sourceEventSeqs` 引用原事件，前面挂一条
+  `compaction/prune` 影子价格事件。
+- 图片省略：路由上报 `IMAGE_OFFLOAD_REQUIRED` 时，按请求顺序永久给指定数量
+  出现位置的图片打 `offloaded` 占位文本（含附件只读路径），不占 provider 重试
+  预算；后续请求/恢复/回放保持该选择。
+
+### 8.5 上下文注入（context/*）的持久化
+
+- `time-context`：默认 10 分钟（`refreshIntervalMs 600000`；0 = 每步）向历史注入
+  一条 user `<system-reminder>` 时间读数；`latest-reminder`：每轮一行日期/星期/
+  平台/语言 reminder；`working-directory-context`：每次请求的必需运行时上下文
+  行（不进系统提示词正文）；`agent-instructions`：AGENTS.md/CLAUDE.md 指令链，
+  有字节预算（宽的省略、具体的截断）。
+- 注入都是持久消息：进入会话历史，可回放、可压缩。
+
+### 8.6 对景的启示（不是决定）
+
+- **阈值扣输出预留/余量**：DSH 用 `min(W×0.8, W−O−B)` 而不是纯 80%。景目前是
+  窗口 × 80%；若请求带大 `max_output_tokens`，可扣掉输出预留与 headroom 再算
+  触发线。
+- **摘要复用热前缀**：DSH 把摘要做成「原对话消息 + 末尾一条指令」以命中前缀
+  缓存；景的 `compact_context` 是「单独 system prompt + dump(earlier) 的 JSON」，
+  每次都全价。可以改成重放原消息原文 + 短指令的方式，同时更利于模型理解。
+- **压缩有效性校验**：DSH 要求摘要严格小于被遮范围；景可在 compact 后比新旧
+  字节数，不缩就放弃。
+- **溢出路径专用**：DSH 在 `CONTEXT_WINDOW_EXCEEDED` 时把保留量归零做最大缩减；
+  景已有 `context_overflow_retry_limit` 的预算减半，两者可对照。
+- **修剪先行**：DSH 的 pruner 在摘要前跑、可能直接省掉一次模型调用；景的
+  `tool_result_preview`（头 1200 + 尾 800 + artifact）在入库时已做，压缩时还有
+  旧结果瘦身（B-735），方向一致。
+- **动态上下文的成本**：DSH 的时间注入是 10 分钟一条持久消息（占上下文）；
+  景的 trailing live-state 不进 `history_`，每步可变也不破前缀缓存，更省。
+- **计量口径**：DSH 是「每消息固定启发式 + 完全一致时才复用 provider usage」；
+  景是「字节预算 + usage 校准 bytes/token」。同一思想的不同实现。
