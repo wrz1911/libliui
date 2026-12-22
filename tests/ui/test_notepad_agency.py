@@ -448,6 +448,73 @@ def main() -> int:
                       file=sys.stderr)
                 return 1
 
+            # Right-click the editor: the context menu must open ahead of the
+            # text area's pointer handling, and its selection action must act
+            # on the editor.
+            bounds = typed_text.get("bounds") or [0.0, 0.0, 1.0, 1.0]
+            context_x = bounds[0] + bounds[2] * 0.5
+            context_y = bounds[1] + bounds[3] * 0.5
+            for phase, serial, timestamp in (
+                ("enter", 7001, 7000),
+                ("move", 7002, 7001),
+                ("press", 7003, 7002),
+                ("release", 7004, 7010),
+            ):
+                event = {
+                    "type": "pointer",
+                    "phase": phase,
+                    "x": context_x,
+                    "y": context_y,
+                }
+                if phase in ("press", "release"):
+                    event.update({
+                        "button": "right",
+                        "serial": serial,
+                        "time": timestamp,
+                    })
+                agent.call("input.inject", {"event": event})
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("role") == "menu_item"
+                    and node.get("name") == "全选"
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            context_names = {
+                node.get("name")
+                for node in nodes
+                if node.get("role") == "menu_item"
+            }
+            for expected in ("撤销", "重做", "剪切", "复制", "粘贴",
+                             "删除", "全选"):
+                if expected not in context_names:
+                    print(f"Notepad editor context menu missing {expected!r}: "
+                          f"{sorted(name for name in context_names if name)}",
+                          file=sys.stderr)
+                    return 1
+            select_all = next(
+                node
+                for node in nodes
+                if node.get("role") == "menu_item"
+                and node.get("name") == "全选"
+            )
+            agent.call(
+                "act", {"node": select_all["id"], "action": "click"}
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == typed_text["id"]
+                    and node.get("text", {}).get("anchor") == 0
+                    and node.get("text", {}).get("caret")
+                    == len("Agent typed")
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+
             help_node = next(
                 node
                 for node in nodes

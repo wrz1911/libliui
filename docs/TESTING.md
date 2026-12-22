@@ -6463,3 +6463,27 @@ cmake --workflow --preset verify-jing-release
   `ui.focus` 通过。公开 ABI 未变。
 - 全量：`verify-jing-release` 161 项测试、52 项 Skipped、`100% tests passed
   out of 161`，退出码 0。
+
+
+## 332. Notepad 编辑区右键菜单（B-753，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target libliui_notepad_demo
+dbus-run-session -- env XDG_RUNTIME_DIR=... kwin_wayland --virtual ... \
+  --exit-with-session ./run-notepad-agency-test.sh
+cmake --workflow --preset verify-jing-release
+```
+
+- 现象（手测）：Notepad 编辑区右键没有菜单。
+- 根因：内部 `text_area` 的 `interact` 会先消费右键 press，Notepad 必须在
+  `text_area` 绘制前调用 `Ui::context_click`；应用侧漏接，不是 Ui 菜单损坏。
+- 修复：`examples/notepad/main.cpp` 在编辑区绘制前 `context_click`，给
+  `editor` 聚焦后打开撤销/重做/剪切/复制/粘贴/删除/全选菜单；动作复用
+  “编辑”菜单的 `undo`/`redo`/`inject_key` 路径，保持既有剪贴板与文本状态
+  语义；对话框、设置面板、已有菜单/模态打开时不抢右键。
+- 回归：`tests/ui/test_notepad_agency.py` 在真实 Notepad + Agency 输入注入
+  下右键编辑区，检查七个菜单项存在，并点击“全选”后验证 text area 的
+  anchor/caret；在虚拟 KWin 会话运行该脚本通过（`Notepad Agency acceptance
+  test passed`）。
+- 全量：`verify-jing-release` 161 项测试、52 项 Skipped、`100% tests passed
+  out of 161`，退出码 0；公开 ABI 未变。

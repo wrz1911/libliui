@@ -1834,6 +1834,56 @@ int main(int argc, char **argv) {
                     true, true);
             }
 
+            if (state.dialog == NotepadState::Dialog::none &&
+                !state.settings_panel_open && !ui.menu_open() &&
+                !ui.modal_open()) {
+                float context_x = 0.0f;
+                float context_y = 0.0f;
+                if (ui.context_click(editor, &context_x, &context_y)) {
+                    ui.focus_id(ui.id("editor"));
+                    std::vector<libliui::ui::MenuItem> editor_menu;
+                    editor_menu.push_back(
+                        {.label = "撤销", .action = [&] { undo(); },
+                         .disabled = state.undo.empty()});
+                    editor_menu.push_back(
+                        {.label = "重做", .action = [&] { redo(); },
+                         .disabled = state.redo.empty()});
+                    editor_menu.push_back(menu_separator());
+                    editor_menu.push_back(
+                        {.label = "剪切",
+                         .action = [&] {
+                             inject_key(XKB_KEY_x,
+                                        libliui::wl::mod_ctrl);
+                         }});
+                    editor_menu.push_back(
+                        {.label = "复制",
+                         .action = [&] {
+                             inject_key(XKB_KEY_c,
+                                        libliui::wl::mod_ctrl);
+                         }});
+                    editor_menu.push_back(
+                        {.label = "粘贴",
+                         .action = [&] {
+                             inject_key(XKB_KEY_v,
+                                        libliui::wl::mod_ctrl);
+                         }});
+                    editor_menu.push_back(
+                        {.label = "删除",
+                         .action = [&] {
+                             inject_key(XKB_KEY_Delete, 0);
+                         }});
+                    editor_menu.push_back(menu_separator());
+                    editor_menu.push_back(
+                        {.label = "全选",
+                         .action = [&] {
+                             inject_key(XKB_KEY_a,
+                                        libliui::wl::mod_ctrl);
+                         }});
+                    ui.open_menu(context_x, context_y,
+                                 std::move(editor_menu));
+                }
+            }
+
             const std::string before_edit = state.text;
             ui.text_area(ui.id("editor"), editor, state.text,
                          "开始写作……", true, state.word_wrap);

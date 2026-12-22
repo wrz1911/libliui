@@ -911,6 +911,10 @@
   text，故此前不明显。`Ui::begin` 现在集中过滤 `pressed=false`（repeat 仍
   `pressed=true`），并加 `ui.focus` 回归。Jing 与公开
   `TextEdit::handle_key` 原本已过滤 release。
+- Notepad 右键菜单修复（B-753）：编辑区 `text_area` 会先消费右键 press，
+   应用必须在其前调用 `Ui::context_click`；Notepad 现在右键聚焦 editor 并
+   打开撤销/重做/剪切/复制/粘贴/删除/全选菜单，动作复用原有编辑路径。
+   `ui_agency.notepad` 在虚拟 KWin 下通过真实右键 + 全选断言。
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。
