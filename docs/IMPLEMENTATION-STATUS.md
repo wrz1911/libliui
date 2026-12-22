@@ -296,9 +296,9 @@
 - render provider：Notepad、UI preview、Qimen、Canvas acceptance、景已通过共享
   `examples/common/agency_frame_snapshot.hpp` 注册参数化 provider，按需刷新帧、
   按请求选择 `bgra8`/`png` 与 `inline`/`artifact`；`LIBLIUI_BUILD_IMAGE=ON`
-  时 Notepad/UI preview/Qimen/Canvas acceptance 链接 `libliui_image`，否则 PNG
-  请求返回 unsupported；景当前没有可选 PNG 路径；`agency-window-render` 仍是
-  最小公开样例；
+  时 Notepad/UI preview/Qimen/Canvas acceptance/景链接 `libliui_image`，
+  否则 PNG 请求返回 unsupported；景只支持 PNG-only snapshot，不扩展
+  JPEG/WebP/GIF；`agency-window-render` 仍是最小公开样例（B-771）；
 - 运行时覆盖：`tests/integration/test_world_coverage_runtime.py` / CTest
   `world.runtime_coverage` 启动真实参考应用，按 `WORLD-COVERAGE.json` 的
   runtime 字段校验 capabilities、commands、必需节点动作、input、time 和
@@ -1010,6 +1010,9 @@
   注入。真实 KWin 半自动 smoke 仍为后期待办。
 - 远端进程观测边界（B-770）：RemoteFileProvider 下 process_* 明确拒绝，
   不回传本机 `/proc`；fs_watch 错误增加轮询/远端 shell 替代提示。
+- 景 PNG-only snapshot 与图像格式边界（B-771）：`LIBLIUI_BUILD_IMAGE=ON`
+  时景链接 `libliui_image`，只支持 `format:"png"` render snapshot；未启用
+  时明确 unsupported。IMP-31 的 JPEG/WebP/GIF 解码暂缓，等真实消费需求。
 - 文本轮廓能力查询（B-759）：新增 C ABI
   `libliui_core_text_outline_supported` 与 C++ `Text::outline_supported`；
   查询与 `outline` 共用字形检查（face/颜色位图、加载、outline format、

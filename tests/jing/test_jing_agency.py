@@ -268,6 +268,48 @@ def wait_for_render_artifact(agent: Agent, deadline: float) -> dict:
     raise TimeoutError(f"render artifact did not complete: {last_error}")
 
 
+def wait_for_render_png(agent: Agent, deadline: float) -> None:
+    if os.environ.get("LIBLIUI_EXPECT_PNG") != "1":
+        try:
+            result = agent.call(
+                "render.snapshot",
+                {"target": "window", "format": "png", "transport": "artifact"},
+            )
+        except RuntimeError:
+            return
+        raise RuntimeError(
+            f"render.snapshot unexpectedly supported PNG without image: {result}"
+        )
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            result = agent.call(
+                "render.snapshot",
+                {"target": "window", "format": "png", "transport": "artifact"},
+            )["result"]
+        except RuntimeError as error:
+            last_error = error
+            time.sleep(0.05)
+            continue
+        artifact = result.get("artifact")
+        if result.get("encoding") != "png" or not isinstance(artifact, dict):
+            last_error = RuntimeError(
+                f"render.snapshot returned no PNG: {result}"
+            )
+            time.sleep(0.05)
+            continue
+        chunk = agent.call(
+            "blob.read",
+            {"id": artifact.get("id", ""), "offset": 0, "max_bytes": 256 * 1024},
+        )["result"]
+        data = base64.b64decode(chunk.get("data_base64", ""), validate=True)
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return
+        last_error = RuntimeError("PNG snapshot has no PNG signature")
+        time.sleep(0.05)
+    raise TimeoutError(f"PNG render snapshot did not complete: {last_error}")
+
+
 def wait_for(nodes_fn, predicate, deadline, description):
     while time.monotonic() < deadline:
         nodes = nodes_fn()
@@ -357,6 +399,7 @@ def main() -> int:
                 return 1
 
             wait_for_render_artifact(agent, time.monotonic() + 8)
+            wait_for_render_png(agent, time.monotonic() + 8)
 
             nodes = wait_for(
                 agent.snapshot,

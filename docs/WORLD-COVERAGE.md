@@ -93,9 +93,9 @@
   时回退到 steady clock；grant 现含 `time`，`time.control` 的暂停/步进会
   冻结或推进该动画。其他后台线程的调度/超时仍使用墙钟，不属于可暂停的 UI
   时间。
-- render：通过共享 provider 注册 `render.snapshot`；按需 bgra8/artifact。
-  景当前不链接可选 image 模块，因此没有 PNG 编码路径；外部 Agent 可见的
-  桌面帧仍走 `observe.desktop`/artifact。
+- render：通过共享 provider 注册 `render.snapshot`；按需 bgra8/artifact；
+  启用 image 时景支持 PNG-only snapshot，未启用时明确返回错误。外部 Agent
+  可见的桌面帧仍走 `observe.desktop`/artifact。
 - 测试：`jing.agency`、`jing.agency_remote`、`jing.atspi`；运行时覆盖见
   `world.runtime_coverage`。
 
@@ -116,7 +116,7 @@
   首次缓存前返回可重试的就绪错误，并刷新下一帧。
 - **PNG 可选性**：PNG 编码要求参考应用在 `LIBLIUI_BUILD_IMAGE=ON` 时链接
   `libliui_image`；未启用时 `format:"png"` 返回错误，不静默伪造 PNG。
-  景当前没有接入这个可选 PNG 链接路径。
+  景已接入 PNG-only 路径，不扩展其他格式（B-771）。
 - **运行时验收**：`world.runtime_coverage` 启动真实参考应用，按本清单的
   `runtime` 字段校验 capabilities、commands、必需节点/动作、input、
   time.control、render artifact 与 blob.read；静态 marker 检查不能替代它。

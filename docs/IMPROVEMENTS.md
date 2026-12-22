@@ -19,8 +19,8 @@
 > v0 盘点与公开示例/边界验收完成（B-765）；IMP-27/28 桌面 window source/
 > mapping 校验与 EIS text 输入完成（B-767，提交 `28d40c3`）；IMP-29/38
 > 归入未来原生多模态方向，当前不承诺；IMP-30 的 mock EIS CI 自动化
-> 已完成（B-769），真实 KWin 半自动 smoke 仍待后期；IMP-12 的 P1 扩展
-> 仍待做。
+> 已完成（B-769），真实 KWin 半自动 smoke 仍待后期；IMP-19 景 PNG-only
+> snapshot 完成（B-771），IMP-31 多格式解码暂缓；IMP-12 的 P1 扩展仍待做。
 >
 > 依据：2026-12-22 的只读审计。当时 `build-jing-release` 的 160 项测试全过，
 > 但其中 49 项因没有 Wayland 会话而 SKIP（IMP-03 完成后 CTest 显式列出
@@ -322,11 +322,16 @@
     模态与消息字段。工具结果保持 `selected`/`skipped`，自由文本非空时追加
     `text`；`jing.agent`、`jing.rpc` 与 `jing.ask` 覆盖。
 
-- [ ] **IMP-19（P2）景 render.snapshot 可选 PNG**
+- [x] **IMP-19（P2）景 render.snapshot 可选 PNG**
   - 现状：景不链接 `libliui_image`，render.snapshot 无 PNG 路径
     （`WORLD-COVERAGE.md#L96-L98`）。
   - 验收：构建启用 image 时景 provider 支持 `format:"png"`；未启用时保持
     明确错误；测试与文档。
+  - 已完成（B-771）：景在 `LIBLIUI_BUILD_IMAGE=ON` 时链接
+    `libliui_image` 并定义 `LIBLIUI_EXAMPLE_IMAGE_PNG=1`，只开放 PNG
+    snapshot（`format:"png"` + artifact/inline）；未启用时继续明确
+    unsupported；不增加 JPEG/WebP/GIF。`jing.agency` 覆盖 PNG 与无 image
+    构建拒绝路径。
 
 ## D. P1 — Canvas
 
@@ -462,7 +467,8 @@
 ## F. P2 — 可选模块与治理
 
 - [ ] **IMP-31（P2）libliui_image：JPEG/WebP/GIF**
-  - 现状：仅 PNG（`../include/libliui/image/image.h#L29`、`MODULES.md#L32`）。
+  - 状态：**当前暂缓/不承诺**，保持 PNG-only；只有出现真实消费需求时才按
+    格式增加，不提前建设多格式解码（B-771）。
   - 验收：至少 JPEG/WebP 解码（含错误处理、颜色空间、尺寸限制），按需补
     编码；测试、ABI/索引/文档；不引入非必要依赖。
 

@@ -6873,3 +6873,17 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
   不再读取本机 `/proc` 冒充远端进程。
 - `agent_test` 的远端 provider 用例验证 `process_list` 返回明确错误；
   `fs_watch` 的远端错误提示 `fs_list`/`fs_stat` 轮询或远端 shell 替代。
+
+## 349. 景 PNG-only render.snapshot（B-771，2026-12-22）
+
+```sh
+cmake --build --preset jing-release --target libliui_jing
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build-jing-release -R '^jing\.agency$' --output-on-failure
+```
+
+- image 关闭时 `jing.agency` 验证 `format:"png"` 明确失败，不伪造 PNG；
+- 用 `LIBLIUI_BUILD_IMAGE=ON` 构建景（CTest 自动设置
+  `LIBLIUI_EXPECT_PNG=1`）时，`jing.agency` 额外请求 PNG artifact 并校验
+  PNG 签名；默认仍保留 bgra8/artifact 路径；
+- 景只支持 PNG，不新增 JPEG/WebP/GIF；`libliui_image` 仍保持 PNG-only。

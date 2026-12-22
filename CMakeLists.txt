@@ -2126,6 +2126,11 @@ if(LIBLIUI_BUILD_JING)
         target_link_libraries(libliui_jing PRIVATE
             ${XXHASH_LIBRARY})
     endif()
+    if(TARGET libliui_image)
+        target_link_libraries(libliui_jing PRIVATE libliui_image)
+        target_compile_definitions(libliui_jing PRIVATE
+            LIBLIUI_EXAMPLE_IMAGE_PNG=1)
+    endif()
 
     install(TARGETS libliui_jing RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     set(JING_BIN "${CMAKE_INSTALL_FULL_BINDIR}/libliui_jing")
