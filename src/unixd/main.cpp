@@ -3092,6 +3092,9 @@ void configure_auth_tokens() {
     };
     append("LIBLIUI_UNIXD_TOKEN");
     append("LIBLIUI_UNIXD_TOKENS");
+    // The token is now in memory; do not leak it into shell children.
+    (void)::unsetenv("LIBLIUI_UNIXD_TOKEN");
+    (void)::unsetenv("LIBLIUI_UNIXD_TOKENS");
 }
 
 int create_listener(const std::string &path) {

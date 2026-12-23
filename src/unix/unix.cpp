@@ -618,8 +618,26 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
     }
 
     pid_t pid = -1;
+    std::vector<std::string> environment_storage;
+    std::vector<char *> environment;
+    for (char **entry = environ; entry != nullptr && *entry != nullptr;
+         ++entry) {
+        const std::string_view text(*entry);
+        if (text.starts_with("LIBLIUI_UNIX_TOKEN=") ||
+            text.starts_with("LIBLIUI_UNIXD_TOKEN=") ||
+            text.starts_with("LIBLIUI_UNIXD_TOKENS=")) {
+            continue;
+        }
+        environment_storage.emplace_back(*entry);
+    }
+    environment.reserve(environment_storage.size() + 1);
+    for (std::string &entry : environment_storage) {
+        environment.push_back(entry.data());
+    }
+    environment.push_back(nullptr);
     const int spawn_result = ::posix_spawn(
-        &pid, shell.c_str(), &actions, &attributes, argv.data(), environ);
+        &pid, shell.c_str(), &actions, &attributes, argv.data(),
+        environment.data());
     destroy_spawn();
     if (spawn_result != 0 || pid <= 0) {
         outcome.result = LIBLIUI_RESULT_PLATFORM;

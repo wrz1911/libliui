@@ -202,6 +202,16 @@ int main() {
         check(!linked_path &&
                   linked_path.error().system_error == ELOOP,
               "no_symlinks rejects a symlink path");
+        auto anchored_link = File::open_beneath(
+            directory.string(), "link", no_symlinks);
+        check(!anchored_link &&
+                  anchored_link.error().system_error == ELOOP,
+              "beneath open rejects a symlink path");
+        FileOpenOptions anchored_read;
+        anchored_read.read = true;
+        auto escaped = File::open_beneath(
+            directory.string(), "../outside", anchored_read);
+        check(!escaped, "beneath open rejects .. escape");
         const std::filesystem::path private_path = directory / "private";
         FileOpenOptions private_options;
         private_options.read = false;

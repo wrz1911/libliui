@@ -357,8 +357,9 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - 可选用 `LIBLIUI_UNIXD_TOKEN`（或逗号分隔的
   `LIBLIUI_UNIXD_TOKENS`）开启 token gate：客户端必须在 `hello` 携带
   `LIBLIUI_UNIX_TOKEN` 对应 token，认证前除 `hello` 外的操作都返回失败。
-  默认不启用；token 通过环境变量传递，不能替代不同 UID/网关的隔离，服务
-  仍只接受同 UID 对端；
+  默认不启用；服务端启动后从环境中清除 token，普通 shell 子进程也不继承
+  token。token 通过环境变量传递，不能替代不同 UID/网关的隔离，服务仍只接受
+  同 UID 对端；
 - PAM/系统账号认证由 sshd 负责，服务不保存密码、不支持明文密码协议；
 - 服务不包含 Agent 的工具授权 UI；需要审批的调用仍由上层客户端处理；
 - 客户端、监听端和 accepted socket 都在创建/接受时设置 `SOCK_CLOEXEC`；

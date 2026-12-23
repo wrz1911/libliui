@@ -677,6 +677,16 @@ def check_token_auth(daemon: str, directory: str) -> bool:
             print("unixd token-authorized environment failed",
                   file=sys.stderr)
             return False
+        shell = call(
+            sock,
+            {"op": "shell.run",
+             "command": "printf '%s' \"${LIBLIUI_UNIX_TOKEN:-}\"",
+             "timeout_ms": 3000},
+        )["result"]
+        if shell.get("stdout_base64", ""):
+            print("unixd leaked the token into a shell child",
+                  file=sys.stderr)
+            return False
         return True
     except (OSError, RuntimeError, TimeoutError) as error:
         print(f"unixd token auth test failed: {error}", file=sys.stderr)
