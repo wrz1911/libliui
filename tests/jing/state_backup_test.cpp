@@ -118,6 +118,19 @@ int main() {
     const auto second = jing::create_state_backup(
         state, root / "state-backups");
     check(second.has_value(), "create second state backup");
+    {
+        bool hidden_left = false;
+        for (std::filesystem::directory_iterator iterator(
+                 root / "state-backups", error),
+             end;
+             !error && iterator != end; iterator.increment(error)) {
+            if (iterator->path().filename().string().starts_with(".")) {
+                hidden_left = true;
+            }
+        }
+        check(!hidden_left,
+              "state backup leaves no hidden staging directory");
+    }
     if (result && second) {
         std::error_code equivalent_error;
         const bool shared_blob = std::filesystem::equivalent(
