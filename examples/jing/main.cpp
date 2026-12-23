@@ -604,9 +604,16 @@ Rect sidebar_operations_rect() {
                 sidebar.width - 28.0f, 34.0f};
 }
 
+Rect sidebar_archive_rect() {
+    const Rect sidebar = sidebar_rect();
+    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 178.0f,
+                sidebar.width - 28.0f, 34.0f};
+}
+
 constexpr std::size_t memory_notes_panel_rows = 5;
 constexpr std::size_t memory_todos_panel_rows = 4;
 constexpr std::size_t operations_panel_rows = 6;
+constexpr std::size_t archive_panel_rows = 6;
 
 Rect memory_panel_rect() {
     const float width = std::min(720.0f, window_width - 32.0f);
@@ -655,6 +662,26 @@ Rect operations_replay_rect(std::size_t row) {
     const Rect panel = operations_panel_rect();
     return Rect{panel.x + panel.width - 104.0f,
                 panel.y + 110.0f + 44.0f * static_cast<float>(row),
+                80.0f, 32.0f};
+}
+
+Rect archive_panel_rect() {
+    const float width = std::min(760.0f, window_width - 32.0f);
+    const float height = std::min(620.0f, window_height - 32.0f);
+    return Rect{(window_width - width) * 0.5f,
+                (window_height - height) * 0.5f, width, height};
+}
+
+Rect archive_close_rect() {
+    const Rect panel = archive_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + panel.height - 50.0f, 96.0f,
+                34.0f};
+}
+
+Rect archive_open_rect(std::size_t row) {
+    const Rect panel = archive_panel_rect();
+    return Rect{panel.x + panel.width - 104.0f,
+                panel.y + 146.0f + 44.0f * static_cast<float>(row),
                 80.0f, 32.0f};
 }
 
@@ -878,7 +905,7 @@ Rect sidebar_export_rect() {
 Rect sidebar_session_viewport() {
     const Rect sidebar = sidebar_rect();
     return Rect{sidebar.x + 10.0f, sidebar.y + 206.0f,
-                sidebar.width - 20.0f, sidebar.height - 358.0f};
+                sidebar.width - 20.0f, sidebar.height - 400.0f};
 }
 
 constexpr float search_result_height = 64.0f;
@@ -13635,6 +13662,34 @@ public:
             }
             return;
         }
+        if (archive_panel_open_ && !pending_question_ &&
+            !approval_command_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                if (contains(archive_close_rect(), event.x, event.y)) {
+                    archive_panel_open_ = false;
+                    request_frame();
+                    return;
+                }
+                for (std::size_t index = 0;
+                     index < archive_sessions_snapshot_.size() &&
+                     index < archive_panel_rows;
+                     ++index) {
+                    if (contains(archive_open_rect(index),
+                                 event.x, event.y)) {
+                        const std::string id =
+                            archive_sessions_snapshot_[index].id;
+                        if (open_conversation(id)) {
+                            archive_panel_open_ = false;
+                            status = "已打开归档会话";
+                        }
+                        request_frame();
+                        return;
+                    }
+                }
+            }
+            return;
+        }
         if (operations_panel_open_ && !pending_question_ &&
             !approval_command_) {
             if (event.type == PointerEventType::press &&
@@ -14503,10 +14558,26 @@ public:
             return;
         }
         clear_text_selection();
+        if (contains(sidebar_archive_rect(), event.x, event.y)) {
+            archive_panel_open_ = !archive_panel_open_;
+            if (archive_panel_open_) {
+                refresh_archive_snapshot();
+                operations_panel_open_ = false;
+                memory_panel_open_ = false;
+                account_panel_open_ = false;
+                jobs_panel_open_ = false;
+                model_menu_open_ = false;
+                permission_menu_open_ = false;
+                session_context_menu_open_ = false;
+            }
+            request_frame();
+            return;
+        }
         if (contains(sidebar_operations_rect(), event.x, event.y)) {
             operations_panel_open_ = !operations_panel_open_;
             if (operations_panel_open_) {
                 refresh_operations_snapshot();
+                archive_panel_open_ = false;
                 memory_panel_open_ = false;
                 account_panel_open_ = false;
                 jobs_panel_open_ = false;
@@ -14521,6 +14592,7 @@ public:
             memory_panel_open_ = !memory_panel_open_;
             if (memory_panel_open_) {
                 refresh_memory_snapshot();
+                archive_panel_open_ = false;
                 operations_panel_open_ = false;
                 account_panel_open_ = false;
                 jobs_panel_open_ = false;
@@ -14535,6 +14607,7 @@ public:
             account_panel_open_ = true;
             memory_panel_open_ = false;
             operations_panel_open_ = false;
+            archive_panel_open_ = false;
             model_menu_open_ = false;
             permission_menu_open_ = false;
             request_frame();
@@ -14775,6 +14848,11 @@ public:
             } else if (event.keysym == XKB_KEY_Escape) {
                 resolve_approval(false);
             }
+            return;
+        }
+        if (archive_panel_open_ && event.keysym == XKB_KEY_Escape) {
+            archive_panel_open_ = false;
+            request_frame();
             return;
         }
         if (operations_panel_open_ && event.keysym == XKB_KEY_Escape) {
@@ -15314,6 +15392,9 @@ public:
         if (operations_panel_open_) {
             refresh_operations_snapshot();
         }
+        if (archive_panel_open_) {
+            refresh_archive_snapshot();
+        }
         static const auto empty_entries_snapshot =
             std::make_shared<const std::vector<Entry>>();
         const std::vector<jing::SessionSummary> empty_sessions;
@@ -15623,6 +15704,12 @@ public:
         }
         }
         (void)canvas.base().pop_clip();
+        libliui::ui::ButtonDesc archive_button;
+        archive_button.label = "冷归档";
+        archive_button.kind = libliui::ui::ButtonKind::secondary;
+        archive_button.height = 34.0f;
+        (void)libliui::ui::draw_button(canvas, sidebar_archive_rect(),
+                                       archive_button);
         libliui::ui::ButtonDesc operations_button;
         operations_button.label = "操作账本";
         operations_button.kind = libliui::ui::ButtonKind::secondary;
@@ -16295,6 +16382,69 @@ public:
                 dialog.x + dialog.width - 220.0f,
                 dialog.y + dialog.height - 26.0f,
                 "Esc 关闭 · 点击“停止/取消”结束任务", TextRole::caption,
+                ThemeColor::text_dim);
+        }
+        if (archive_panel_open_ && !pending_question_ &&
+            !approval_command_ && !account_panel_open_) {
+            (void)canvas.base().fill_rect(
+                Rect{0.0f, 0.0f, size->width, size->height},
+                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+            const Rect dialog = archive_panel_rect();
+            (void)canvas.fill(dialog, 20.0f, ThemeColor::elevated);
+            (void)canvas.stroke(dialog, 20.0f, 1.0f, ThemeColor::border);
+            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 40.0f,
+                                   "冷归档", TextRole::title,
+                                   ThemeColor::text);
+            const std::string stats =
+                "归档会话 " +
+                std::to_string(archive_stats_.archived_sessions) +
+                " · 归档事件 " +
+                std::to_string(archive_stats_.archived_events) +
+                " · 归档操作 " +
+                std::to_string(archive_stats_.archived_operations) +
+                " · 热库 " +
+                std::to_string(archive_stats_.database_total_bytes /
+                               (1024u * 1024u)) +
+                " MiB";
+            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 68.0f,
+                                   stats, TextRole::caption,
+                                   ThemeColor::text_dim);
+            if (archive_sessions_snapshot_.empty()) {
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, dialog.y + 132.0f,
+                    "当前没有归档会话", TextRole::caption,
+                    ThemeColor::text_dim);
+            }
+            for (std::size_t index = 0;
+                 index < archive_sessions_snapshot_.size() &&
+                 index < archive_panel_rows;
+                 ++index) {
+                const jing::SessionSummary &session =
+                    archive_sessions_snapshot_[index];
+                const float row_y =
+                    dialog.y + 132.0f + 44.0f * static_cast<float>(index);
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, row_y + 18.0f,
+                    ellipsize_utf8(session.title, 70) + " · " +
+                        session.id,
+                    TextRole::caption, ThemeColor::text);
+                libliui::ui::ButtonDesc open;
+                open.label = "打开";
+                open.kind = libliui::ui::ButtonKind::secondary;
+                open.height = 30.0f;
+                (void)libliui::ui::draw_button(
+                    canvas, archive_open_rect(index), open);
+            }
+            libliui::ui::ButtonDesc close;
+            close.label = "关闭";
+            close.kind = libliui::ui::ButtonKind::secondary;
+            close.height = 34.0f;
+            (void)libliui::ui::draw_button(canvas, archive_close_rect(),
+                                           close);
+            (void)canvas.draw_text(
+                dialog.x + dialog.width - 300.0f,
+                dialog.y + dialog.height - 26.0f,
+                "打开归档会话会将其事件移回热库", TextRole::caption,
                 ThemeColor::text_dim);
         }
         if (operations_panel_open_ && !pending_question_ &&
@@ -17521,11 +17671,55 @@ private:
                 app->status = "已取消删除";
                 return finish();
             }
+            if (node_view == "jing.archive") {
+                app->archive_panel_open_ = !app->archive_panel_open_;
+                if (app->archive_panel_open_) {
+                    app->refresh_archive_snapshot();
+                    app->operations_panel_open_ = false;
+                    app->memory_panel_open_ = false;
+                    app->account_panel_open_ = false;
+                    app->jobs_panel_open_ = false;
+                    app->model_menu_open_ = false;
+                    app->permission_menu_open_ = false;
+                }
+                return finish();
+            }
+            if (node_view == "jing.archive.close") {
+                if (!app->archive_panel_open_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->archive_panel_open_ = false;
+                return finish();
+            }
+            if (node_view.starts_with("jing.archive.open.")) {
+                if (!app->archive_panel_open_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string_view suffix = node_view.substr(
+                    std::string_view("jing.archive.open.").size());
+                std::size_t index = 0;
+                const auto parsed = std::from_chars(
+                    suffix.data(), suffix.data() + suffix.size(), index);
+                if (parsed.ec != std::errc() ||
+                    parsed.ptr != suffix.data() + suffix.size() ||
+                    index >= app->archive_sessions_snapshot_.size()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string id =
+                    app->archive_sessions_snapshot_[index].id;
+                if (!app->open_conversation(id)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->archive_panel_open_ = false;
+                app->status = "已打开归档会话";
+                return finish();
+            }
             if (node_view == "jing.operations") {
                 app->operations_panel_open_ =
                     !app->operations_panel_open_;
                 if (app->operations_panel_open_) {
                     app->refresh_operations_snapshot();
+                    app->archive_panel_open_ = false;
                     app->memory_panel_open_ = false;
                     app->account_panel_open_ = false;
                     app->jobs_panel_open_ = false;
@@ -17571,6 +17765,7 @@ private:
                 if (app->memory_panel_open_) {
                     app->refresh_memory_snapshot();
                     app->operations_panel_open_ = false;
+                    app->archive_panel_open_ = false;
                     app->account_panel_open_ = false;
                     app->jobs_panel_open_ = false;
                     app->model_menu_open_ = false;
@@ -17646,6 +17841,7 @@ private:
                 if (app->jobs_panel_open_) {
                     app->memory_panel_open_ = false;
                     app->operations_panel_open_ = false;
+                    app->archive_panel_open_ = false;
                     app->model_menu_open_ = false;
                     app->permission_menu_open_ = false;
                     app->session_context_menu_open_ = false;
@@ -17723,6 +17919,7 @@ private:
                 app->account_panel_open_ = true;
                 app->memory_panel_open_ = false;
                 app->operations_panel_open_ = false;
+                app->archive_panel_open_ = false;
                 app->model_menu_open_ = false;
                 app->permission_menu_open_ = false;
                 return finish();
@@ -19240,6 +19437,21 @@ private:
             session_store->search_operations("", "", 0, 0, 20);
     }
 
+    void refresh_archive_snapshot() {
+        archive_sessions_snapshot_.clear();
+        archive_stats_ = {};
+        if (!session_store) {
+            return;
+        }
+        archive_stats_ = session_store->storage_stats();
+        for (const jing::SessionSummary &session :
+             session_store->sessions()) {
+            if (session.archived) {
+                archive_sessions_snapshot_.push_back(session);
+            }
+        }
+    }
+
     void sync_world() {
         if (world_ == nullptr || !world_dirty_) {
             return;
@@ -19251,6 +19463,9 @@ private:
         }
         if (operations_panel_open_) {
             refresh_operations_snapshot();
+        }
+        if (archive_panel_open_) {
+            refresh_archive_snapshot();
         }
         const std::vector<jing::SessionSummary> empty_sessions;
         const std::vector<Entry> empty_entries;
@@ -19354,6 +19569,8 @@ private:
                    "创建当前会话的分支", {}, busy_);
         set_button("jing.export", sidebar_export_rect(), "导出",
                    "导出当前会话", {}, busy_);
+        set_button("jing.archive", sidebar_archive_rect(), "冷归档",
+                   "查看冷归档统计与归档会话", {}, false);
         set_button("jing.operations", sidebar_operations_rect(), "操作账本",
                    "查看最近操作并重放只读 shell 命令", {}, false);
         set_button("jing.memory", sidebar_memory_rect(), "记忆与待办",
@@ -19584,6 +19801,83 @@ private:
                 close_button.action_count = 1;
                 set_dynamic_node(close_button);
             }
+        }
+
+        if (archive_panel_open_ && !account_panel_open_) {
+            const Rect panel = archive_panel_rect();
+            libliui_agency_node_desc panel_node{};
+            panel_node.struct_size =
+                static_cast<std::uint32_t>(sizeof(panel_node));
+            panel_node.id = "jing.archive.panel";
+            panel_node.parent = "jing.window";
+            panel_node.role = "dialog";
+            panel_node.name = "冷归档";
+            panel_node.description = "冷归档统计与归档会话列表";
+            panel_node.bounds[0] = panel.x;
+            panel_node.bounds[1] = panel.y;
+            panel_node.bounds[2] = panel.width;
+            panel_node.bounds[3] = panel.height;
+            set_dynamic_node(panel_node);
+            for (std::size_t index = 0;
+                 index < archive_sessions_snapshot_.size() &&
+                 index < archive_panel_rows;
+                 ++index) {
+                const jing::SessionSummary &session =
+                    archive_sessions_snapshot_[index];
+                libliui_agency_node_desc row{};
+                row.struct_size =
+                    static_cast<std::uint32_t>(sizeof(row));
+                const std::string row_id =
+                    "jing.archive.row." + std::to_string(index);
+                row.id = row_id.c_str();
+                row.parent = "jing.archive.panel";
+                row.role = "label";
+                row.name = session.title.c_str();
+                row.description = session.id.c_str();
+                row.value = session.id.c_str();
+                const Rect row_rect = archive_open_rect(index);
+                row.bounds[0] = panel.x + 24.0f;
+                row.bounds[1] = row_rect.y - 8.0f;
+                row.bounds[2] = panel.width - 150.0f;
+                row.bounds[3] = 34.0f;
+                row.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+                set_dynamic_node(row);
+                libliui_agency_node_desc open{};
+                open.struct_size =
+                    static_cast<std::uint32_t>(sizeof(open));
+                const std::string open_id =
+                    "jing.archive.open." + std::to_string(index);
+                open.id = open_id.c_str();
+                open.parent = row_id.c_str();
+                open.role = "button";
+                open.name = "打开";
+                open.description = "打开归档会话并把事件移回热库";
+                open.bounds[0] = row_rect.x;
+                open.bounds[1] = row_rect.y;
+                open.bounds[2] = row_rect.width;
+                open.bounds[3] = row_rect.height;
+                open.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                open.actions = invoke_actions;
+                open.action_count = 1;
+                set_dynamic_node(open);
+            }
+            libliui_agency_node_desc close{};
+            close.struct_size =
+                static_cast<std::uint32_t>(sizeof(close));
+            close.id = "jing.archive.close";
+            close.parent = "jing.archive.panel";
+            close.role = "button";
+            close.name = "关闭";
+            close.description = "关闭冷归档面板";
+            const Rect close_rect = archive_close_rect();
+            close.bounds[0] = close_rect.x;
+            close.bounds[1] = close_rect.y;
+            close.bounds[2] = close_rect.width;
+            close.bounds[3] = close_rect.height;
+            close.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+            close.actions = invoke_actions;
+            close.action_count = 1;
+            set_dynamic_node(close);
         }
 
         if (operations_panel_open_ && !account_panel_open_) {
@@ -23057,6 +23351,9 @@ private:
     std::vector<jing::SessionTodoItem> todo_snapshot_;
     bool operations_panel_open_ = false;
     std::vector<jing::Operation> operations_snapshot_;
+    bool archive_panel_open_ = false;
+    std::vector<jing::SessionSummary> archive_sessions_snapshot_;
+    jing::StorageStats archive_stats_;
     std::optional<jing::Goal> goal_;
     std::thread worker_;
     std::shared_ptr<AgentWorkerState> worker_state_;

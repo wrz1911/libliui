@@ -674,6 +674,10 @@ World 还暴露界面上的可操作控件，节点 ID 与布局同步：
   `jing.jobs.stop.<i>` 按钮（shell 停止、异步任务取消；`invoke` 只标记停止，
   不阻塞界面）、
   `jing.jobs.close`；面板最多显示 6 行；
+- 左侧栏有 `jing.archive`“冷归档”按钮，打开 `jing.archive.panel`：
+  显示归档会话/事件/操作数量与热库大小，并列出最近归档会话；
+  `jing.archive.open.<i>` 打开归档会话（触发事件移回热库），另有
+  `jing.archive.close`；
 - 左侧栏底部有 `jing.memory`“记忆与待办”按钮，打开 `jing.memory.panel`：
   展示最近 5 条跨会话记忆笔记（`jing.memory.note.<i>`，可删除）和当前会话
   最近 4 条待办（`jing.todo.row.<i>`，可切换 pending/completed），并可关闭；
