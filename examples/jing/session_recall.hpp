@@ -34,6 +34,12 @@ session_read_json(const SessionStore &store, std::string_view session_id,
                   std::uint64_t after_seq, std::size_t limit);
 
 [[nodiscard]] std::string
+session_compare_json(const SessionStore &store,
+                     std::string_view session_a,
+                     std::string_view session_b,
+                     std::size_t limit = 50);
+
+[[nodiscard]] std::string
 artifact_read_json(const SessionStore &store,
                    std::string_view artifact_id, std::uint64_t offset,
                    std::uint64_t max_bytes);

@@ -1166,6 +1166,15 @@ int main() {
             check(store.user_checkpoint(first_seq).has_value() &&
                       store.user_checkpoint(second_seq).has_value(),
                   "full fork preserves per-message checkpoints");
+            {
+                const auto compared = nlohmann::json::parse(
+                    jing::session_compare_json(
+                        store, source_id, full_branch_id, 10));
+                check(compared.value("ok", true) &&
+                          compared.value("common_prefix", 0) == 4 &&
+                          compared.value("diverged", true) == false,
+                      "session comparison detects an identical fork");
+            }
             check(store.switch_to(source_id),
                   "switch back after full fork");
             std::string prefill;
@@ -1198,6 +1207,15 @@ int main() {
                   "message fork records parent session");
             std::string ignored;
             const std::string branch_id = store.current_id();
+            {
+                const auto compared = nlohmann::json::parse(
+                    jing::session_compare_json(
+                        store, source_id, branch_id, 10));
+                check(compared.value("common_prefix", 0) == 2 &&
+                          compared["only_a"].size() == 2 &&
+                          compared["only_b"].empty(),
+                      "session comparison reports events after the branch point");
+            }
             check(!store.fork_from_entry(2, ignored) &&
                       store.current_id() == branch_id,
                   "assistant event cannot be a branch point");

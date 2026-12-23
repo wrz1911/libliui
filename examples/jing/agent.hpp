@@ -123,6 +123,9 @@ struct AgentSettings {
                               std::size_t, std::int64_t, std::int64_t,
                               std::string_view, std::string_view)>
         search_sessions;
+    std::function<std::string(std::string_view, std::string_view,
+                              std::size_t)>
+        compare_sessions;
     std::function<std::string(std::string_view, std::uint64_t, std::size_t)>
         read_session;
     std::function<std::string(std::string_view, std::uint64_t,
@@ -551,6 +554,7 @@ private:
     [[nodiscard]] std::string tool_list(std::string_view arguments);
     [[nodiscard]] std::string tool_inspect(std::string_view arguments);
     [[nodiscard]] std::string session_search(std::string_view arguments);
+    [[nodiscard]] std::string session_compare(std::string_view arguments);
     [[nodiscard]] std::string session_read(std::string_view arguments);
     [[nodiscard]] std::string artifact_read(std::string_view arguments);
     [[nodiscard]] std::string operation_search(std::string_view arguments);

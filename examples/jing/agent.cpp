@@ -1210,6 +1210,25 @@ nlohmann::json build_tools_description() {
         "to expand. Optional channel/kind filters narrow hits without "
         "changing the hit shape.",
         session_search_parameters, nlohmann::json::array());
+    nlohmann::json session_compare_parameters = nlohmann::json::object();
+    session_compare_parameters["session_a"] = {
+        {"type", "string"},
+        {"description", "First session or branch id."}};
+    session_compare_parameters["session_b"] = {
+        {"type", "string"},
+        {"description", "Second session or branch id."}};
+    session_compare_parameters["limit"] = {
+        {"type", "integer"},
+        {"description",
+         "Maximum events returned on each divergent side (default 50, "
+         "max 200)."}};
+    nlohmann::json session_compare_tool = function_tool(
+        "session_compare",
+        "Compare two sessions/branches by their event prefix. Reports the "
+        "common prefix length and the events after divergence on each "
+        "side, so a forked branch can be inspected without opening both.",
+        session_compare_parameters,
+        nlohmann::json::array({"session_a", "session_b"}));
     nlohmann::json session_read_tool = function_tool(
         "session_read",
         "Read a bounded range of events from a session log by seq. Use after "
@@ -1791,6 +1810,7 @@ nlohmann::json build_tools_description() {
         std::move(tool_list_tool),
         std::move(tool_inspect_tool),
         std::move(session_search_tool),
+        std::move(session_compare_tool),
         std::move(session_read_tool),
         std::move(artifact_read_tool),
         std::move(operation_search_tool),
@@ -6441,6 +6461,39 @@ std::string Agent::session_search(std::string_view arguments) {
                                      until_ms, channel, kind);
 }
 
+std::string Agent::session_compare(std::string_view arguments) {
+    if (!settings_.compare_sessions) {
+        return "分支比较未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 session_compare 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("session_a") ||
+        !parsed["session_a"].is_string() ||
+        !parsed.contains("session_b") ||
+        !parsed["session_b"].is_string()) {
+        return "session_compare 需要字符串参数 session_a 和 session_b";
+    }
+    std::size_t limit = 50;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 200) {
+            return "limit 必须在 1..200 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    return settings_.compare_sessions(
+        parsed["session_a"].get<std::string>(),
+        parsed["session_b"].get<std::string>(), limit);
+}
+
 std::string Agent::ask_user_question(std::string_view arguments) {
     if (!question_) {
         return "当前模式不支持向用户提问";
@@ -7559,6 +7612,9 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "session_search") {
         return session_search(arguments);
+    }
+    if (name == "session_compare") {
+        return session_compare(arguments);
     }
     if (name == "session_read") {
         return session_read(arguments);

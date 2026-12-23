@@ -100,6 +100,30 @@ std::string kind_name(Entry::Kind kind) {
     return "assistant";
 }
 
+nlohmann::json entry_json(const Entry &entry) {
+    nlohmann::json item = nlohmann::json::object();
+    item["seq"] = entry.id;
+    item["timestamp"] = entry.timestamp;
+    item["channel"] = channel_name(entry.channel);
+    item["kind"] = kind_name(entry.kind);
+    item["title"] = entry.title;
+    item["text"] = entry.text;
+    if (!entry.artifact_id.empty()) {
+        item["artifact_id"] = entry.artifact_id;
+    }
+    return item;
+}
+
+bool entries_equal(const Entry &left, const Entry &right) {
+    return left.id == right.id &&
+           left.timestamp == right.timestamp &&
+           left.channel == right.channel &&
+           left.kind == right.kind &&
+           left.title == right.title &&
+           left.text == right.text &&
+           left.artifact_id == right.artifact_id;
+}
+
 std::string_view trim_view(std::string_view value) {
     while (!value.empty() &&
            std::isspace(static_cast<unsigned char>(value.front()))) {
@@ -331,6 +355,50 @@ std::string session_read_json(const SessionStore &store,
     result["has_more"] = has_more;
     result["next_after_seq"] = next_after_seq;
     result["entries"] = std::move(entries);
+    return dump_json(result);
+}
+
+std::string session_compare_json(const SessionStore &store,
+                                 std::string_view session_a,
+                                 std::string_view session_b,
+                                 std::size_t limit) {
+    nlohmann::json result = nlohmann::json::object();
+    result["ok"] = true;
+    result["session_a"] = std::string(session_a);
+    result["session_b"] = std::string(session_b);
+    if (session_a.empty() || session_b.empty()) {
+        result["ok"] = false;
+        result["error"] = "session_a 和 session_b 不能为空";
+        return dump_json(result);
+    }
+    limit = std::clamp<std::size_t>(limit == 0 ? 50 : limit, 1, 200);
+    constexpr std::size_t event_limit = 10000;
+    const auto left = store.read_entries(session_a, 0, event_limit);
+    const auto right = store.read_entries(session_b, 0, event_limit);
+    std::size_t common = 0;
+    while (common < left.size() && common < right.size() &&
+           entries_equal(left[common], right[common])) {
+        ++common;
+    }
+    nlohmann::json only_a = nlohmann::json::array();
+    nlohmann::json only_b = nlohmann::json::array();
+    for (std::size_t index = common;
+         index < left.size() && only_a.size() < limit; ++index) {
+        only_a.push_back(entry_json(left[index]));
+    }
+    for (std::size_t index = common;
+         index < right.size() && only_b.size() < limit; ++index) {
+        only_b.push_back(entry_json(right[index]));
+    }
+    result["common_prefix"] = common;
+    result["events_a"] = left.size();
+    result["events_b"] = right.size();
+    result["diverged"] =
+        common < std::min(left.size(), right.size());
+    result["only_a"] = std::move(only_a);
+    result["only_b"] = std::move(only_b);
+    result["truncated"] =
+        left.size() > common + limit || right.size() > common + limit;
     return dump_json(result);
 }
 

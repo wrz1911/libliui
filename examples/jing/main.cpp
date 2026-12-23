@@ -24064,6 +24064,12 @@ int run_rpc_mode(jing::AgentSettings settings,
                                          since_ms, until_ms,
                                          channel, kind);
     };
+    settings.compare_sessions =
+        [&](std::string_view session_a, std::string_view session_b,
+            std::size_t limit) -> std::string {
+        return jing::session_compare_json(store, session_a, session_b,
+                                          limit);
+    };
     settings.read_session =
         [&](std::string_view session_id, std::uint64_t after_seq,
             std::size_t limit) -> std::string {
@@ -26965,6 +26971,15 @@ int main(int argc, char **argv) {
         return jing::session_search_json(*app.session_store, query,
                                          scope, limit, since_ms,
                                          until_ms, channel, kind);
+    };
+    settings.compare_sessions =
+        [&app](std::string_view session_a, std::string_view session_b,
+               std::size_t limit) -> std::string {
+        if (!app.session_store) {
+            return R"({"error":"session store unavailable"})";
+        }
+        return jing::session_compare_json(*app.session_store,
+                                          session_a, session_b, limit);
     };
     settings.read_session =
         [&app](std::string_view session_id, std::uint64_t after_seq,
