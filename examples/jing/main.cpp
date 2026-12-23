@@ -592,6 +592,45 @@ Rect sidebar_settings_rect() {
                 sidebar.width - 28.0f, 34.0f};
 }
 
+Rect sidebar_memory_rect() {
+    const Rect sidebar = sidebar_rect();
+    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 94.0f,
+                sidebar.width - 28.0f, 34.0f};
+}
+
+constexpr std::size_t memory_notes_panel_rows = 5;
+constexpr std::size_t memory_todos_panel_rows = 4;
+
+Rect memory_panel_rect() {
+    const float width = std::min(720.0f, window_width - 32.0f);
+    const float height = std::min(620.0f, window_height - 32.0f);
+    return Rect{(window_width - width) * 0.5f,
+                (window_height - height) * 0.5f, width, height};
+}
+
+Rect memory_close_rect() {
+    const Rect panel = memory_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + panel.height - 50.0f, 96.0f,
+                34.0f};
+}
+
+Rect memory_note_delete_rect(std::size_t row) {
+    const Rect panel = memory_panel_rect();
+    return Rect{panel.x + panel.width - 104.0f,
+                panel.y + 110.0f + 44.0f * static_cast<float>(row),
+                80.0f, 32.0f};
+}
+
+Rect memory_todo_toggle_rect(std::size_t row) {
+    const Rect panel = memory_panel_rect();
+    return Rect{panel.x + panel.width - 104.0f,
+                panel.y + 110.0f + 44.0f *
+                                       static_cast<float>(
+                                           memory_notes_panel_rows) +
+                    58.0f + 44.0f * static_cast<float>(row),
+                80.0f, 32.0f};
+}
+
 Rect account_panel_rect() {
     const float width = std::min(640.0f, window_width - 32.0f);
     const float height = std::min(560.0f, window_height - 32.0f);
@@ -812,7 +851,7 @@ Rect sidebar_export_rect() {
 Rect sidebar_session_viewport() {
     const Rect sidebar = sidebar_rect();
     return Rect{sidebar.x + 10.0f, sidebar.y + 206.0f,
-                sidebar.width - 20.0f, sidebar.height - 274.0f};
+                sidebar.width - 20.0f, sidebar.height - 316.0f};
 }
 
 constexpr float search_result_height = 64.0f;
@@ -13569,6 +13608,61 @@ public:
             }
             return;
         }
+        if (memory_panel_open_ && !pending_question_ &&
+            !approval_command_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                if (contains(memory_close_rect(), event.x, event.y)) {
+                    memory_panel_open_ = false;
+                    request_frame();
+                    return;
+                }
+                for (std::size_t index = 0;
+                     index < memory_notes_snapshot_.size() &&
+                     index < memory_notes_panel_rows;
+                     ++index) {
+                    if (contains(memory_note_delete_rect(index),
+                                 event.x, event.y)) {
+                        if (session_store &&
+                            session_store->delete_memory_note(
+                                memory_notes_snapshot_[index].id)) {
+                            status = "已删除记忆笔记 #" +
+                                     std::to_string(
+                                         memory_notes_snapshot_[index].id);
+                            refresh_memory_snapshot();
+                        }
+                        request_frame();
+                        return;
+                    }
+                }
+                for (std::size_t index = 0;
+                     index < todo_snapshot_.size() &&
+                     index < memory_todos_panel_rows;
+                     ++index) {
+                    if (contains(memory_todo_toggle_rect(index),
+                                 event.x, event.y)) {
+                        if (session_store &&
+                            session_store->has_current()) {
+                            std::vector<jing::SessionTodoItem> todos =
+                                todo_snapshot_;
+                            todos[index].status =
+                                todos[index].status == "completed"
+                                    ? "pending"
+                                    : "completed";
+                            if (session_store->set_session_todos(
+                                    session_store->current_id(),
+                                    todos)) {
+                                refresh_memory_snapshot();
+                                status = "已更新待办状态";
+                            }
+                        }
+                        request_frame();
+                        return;
+                    }
+                }
+            }
+            return;
+        }
         if (jobs_panel_open_ && !pending_question_ && !approval_command_) {
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
@@ -14348,8 +14442,22 @@ public:
             return;
         }
         clear_text_selection();
+        if (contains(sidebar_memory_rect(), event.x, event.y)) {
+            memory_panel_open_ = !memory_panel_open_;
+            if (memory_panel_open_) {
+                refresh_memory_snapshot();
+                account_panel_open_ = false;
+                jobs_panel_open_ = false;
+                model_menu_open_ = false;
+                permission_menu_open_ = false;
+                session_context_menu_open_ = false;
+            }
+            request_frame();
+            return;
+        }
         if (contains(sidebar_settings_rect(), event.x, event.y)) {
             account_panel_open_ = true;
+            memory_panel_open_ = false;
             model_menu_open_ = false;
             permission_menu_open_ = false;
             request_frame();
@@ -14590,6 +14698,11 @@ public:
             } else if (event.keysym == XKB_KEY_Escape) {
                 resolve_approval(false);
             }
+            return;
+        }
+        if (memory_panel_open_ && event.keysym == XKB_KEY_Escape) {
+            memory_panel_open_ = false;
+            request_frame();
             return;
         }
         if (jobs_panel_open_ && event.keysym == XKB_KEY_Escape) {
@@ -15113,6 +15226,9 @@ public:
         theme_ = &theme;
         refresh_goal();
         refresh_jobs_snapshot();
+        if (memory_panel_open_) {
+            refresh_memory_snapshot();
+        }
         static const auto empty_entries_snapshot =
             std::make_shared<const std::vector<Entry>>();
         const std::vector<jing::SessionSummary> empty_sessions;
@@ -15422,6 +15538,12 @@ public:
         }
         }
         (void)canvas.base().pop_clip();
+        libliui::ui::ButtonDesc memory_button;
+        memory_button.label = "记忆与待办";
+        memory_button.kind = libliui::ui::ButtonKind::secondary;
+        memory_button.height = 34.0f;
+        (void)libliui::ui::draw_button(canvas, sidebar_memory_rect(),
+                                       memory_button);
         libliui::ui::ButtonDesc settings_button;
         settings_button.label = "设置";
         settings_button.kind = libliui::ui::ButtonKind::secondary;
@@ -16082,6 +16204,96 @@ public:
                 dialog.x + dialog.width - 220.0f,
                 dialog.y + dialog.height - 26.0f,
                 "Esc 关闭 · 点击“停止/取消”结束任务", TextRole::caption,
+                ThemeColor::text_dim);
+        }
+        if (memory_panel_open_ && !pending_question_ &&
+            !approval_command_ && !account_panel_open_) {
+            (void)canvas.base().fill_rect(
+                Rect{0.0f, 0.0f, size->width, size->height},
+                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+            const Rect dialog = memory_panel_rect();
+            (void)canvas.fill(dialog, 20.0f, ThemeColor::elevated);
+            (void)canvas.stroke(dialog, 20.0f, 1.0f, ThemeColor::border);
+            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 40.0f,
+                                   "记忆与待办", TextRole::title,
+                                   ThemeColor::text);
+            (void)canvas.draw_text(
+                dialog.x + 24.0f, dialog.y + 68.0f,
+                "跨会话记忆笔记与本会话待办 · 可删除笔记或切换待办状态",
+                TextRole::caption, ThemeColor::text_dim);
+            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 94.0f,
+                                   "长期记忆笔记", TextRole::body,
+                                   ThemeColor::text);
+            if (memory_notes_snapshot_.empty()) {
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, dialog.y + 122.0f,
+                    "当前没有记忆笔记", TextRole::caption,
+                    ThemeColor::text_dim);
+            }
+            for (std::size_t index = 0;
+                 index < memory_notes_snapshot_.size() &&
+                 index < memory_notes_panel_rows;
+                 ++index) {
+                const jing::MemoryNote &note =
+                    memory_notes_snapshot_[index];
+                const float row_y =
+                    dialog.y + 112.0f + 44.0f * static_cast<float>(index);
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, row_y + 18.0f,
+                    "#" + std::to_string(note.id) + " · " +
+                        ellipsize_utf8(note.text, 64),
+                    TextRole::caption, ThemeColor::text);
+                libliui::ui::ButtonDesc remove;
+                remove.label = "删除";
+                remove.kind = libliui::ui::ButtonKind::secondary;
+                remove.height = 30.0f;
+                (void)libliui::ui::draw_button(
+                    canvas, memory_note_delete_rect(index), remove);
+            }
+            const float todo_top =
+                dialog.y + 112.0f +
+                44.0f * static_cast<float>(memory_notes_panel_rows) +
+                58.0f;
+            (void)canvas.draw_text(dialog.x + 24.0f, todo_top - 12.0f,
+                                   "当前会话待办", TextRole::body,
+                                   ThemeColor::text);
+            if (todo_snapshot_.empty()) {
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, todo_top + 16.0f,
+                    "当前会话没有待办", TextRole::caption,
+                    ThemeColor::text_dim);
+            }
+            for (std::size_t index = 0;
+                 index < todo_snapshot_.size() &&
+                 index < memory_todos_panel_rows;
+                 ++index) {
+                const jing::SessionTodoItem &todo =
+                    todo_snapshot_[index];
+                const float row_y =
+                    todo_top + 12.0f +
+                    44.0f * static_cast<float>(index);
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, row_y + 18.0f,
+                    "[" + todo.status + "] " +
+                        ellipsize_utf8(todo.content, 64),
+                    TextRole::caption, ThemeColor::text);
+                libliui::ui::ButtonDesc toggle;
+                toggle.label = todo.status == "completed" ? "恢复" : "完成";
+                toggle.kind = libliui::ui::ButtonKind::secondary;
+                toggle.height = 30.0f;
+                (void)libliui::ui::draw_button(
+                    canvas, memory_todo_toggle_rect(index), toggle);
+            }
+            libliui::ui::ButtonDesc close;
+            close.label = "关闭";
+            close.kind = libliui::ui::ButtonKind::secondary;
+            close.height = 34.0f;
+            (void)libliui::ui::draw_button(canvas, memory_close_rect(),
+                                           close);
+            (void)canvas.draw_text(
+                dialog.x + dialog.width - 260.0f,
+                dialog.y + dialog.height - 26.0f,
+                "Esc 关闭 · 删除只影响记忆笔记", TextRole::caption,
                 ThemeColor::text_dim);
         }
         if (permission_menu_open_ && !account_panel_open_ &&
@@ -17155,6 +17367,76 @@ private:
                 app->status = "已取消删除";
                 return finish();
             }
+            if (node_view == "jing.memory") {
+                app->memory_panel_open_ = !app->memory_panel_open_;
+                if (app->memory_panel_open_) {
+                    app->refresh_memory_snapshot();
+                    app->account_panel_open_ = false;
+                    app->jobs_panel_open_ = false;
+                    app->model_menu_open_ = false;
+                    app->permission_menu_open_ = false;
+                }
+                return finish();
+            }
+            if (node_view == "jing.memory.close") {
+                if (!app->memory_panel_open_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->memory_panel_open_ = false;
+                return finish();
+            }
+            if (node_view.starts_with("jing.memory.delete.")) {
+                if (!app->memory_panel_open_ || !app->session_store) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string_view suffix = node_view.substr(
+                    std::string_view("jing.memory.delete.").size());
+                std::size_t index = 0;
+                const auto parsed = std::from_chars(
+                    suffix.data(), suffix.data() + suffix.size(), index);
+                if (parsed.ec != std::errc() ||
+                    parsed.ptr != suffix.data() + suffix.size() ||
+                    index >= app->memory_notes_snapshot_.size()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::uint64_t deleted_id =
+                    app->memory_notes_snapshot_[index].id;
+                if (!app->session_store->delete_memory_note(deleted_id)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->refresh_memory_snapshot();
+                app->status = "已删除记忆笔记 #" +
+                              std::to_string(deleted_id);
+                return finish();
+            }
+            if (node_view.starts_with("jing.todo.toggle.")) {
+                if (!app->memory_panel_open_ || !app->session_store ||
+                    !app->session_store->has_current()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string_view suffix = node_view.substr(
+                    std::string_view("jing.todo.toggle.").size());
+                std::size_t index = 0;
+                const auto parsed = std::from_chars(
+                    suffix.data(), suffix.data() + suffix.size(), index);
+                if (parsed.ec != std::errc() ||
+                    parsed.ptr != suffix.data() + suffix.size() ||
+                    index >= app->todo_snapshot_.size()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                std::vector<jing::SessionTodoItem> todos =
+                    app->todo_snapshot_;
+                todos[index].status =
+                    todos[index].status == "completed"
+                        ? "pending" : "completed";
+                if (!app->session_store->set_session_todos(
+                        app->session_store->current_id(), todos)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->refresh_memory_snapshot();
+                app->status = "已更新待办状态";
+                return finish();
+            }
             if (node_view == "jing.jobs") {
                 if (app->jobs_row_count() == 0 &&
                     !app->jobs_panel_open_) {
@@ -17162,6 +17444,7 @@ private:
                 }
                 app->jobs_panel_open_ = !app->jobs_panel_open_;
                 if (app->jobs_panel_open_) {
+                    app->memory_panel_open_ = false;
                     app->model_menu_open_ = false;
                     app->permission_menu_open_ = false;
                     app->session_context_menu_open_ = false;
@@ -17237,6 +17520,7 @@ private:
             }
             if (node_view == "jing.settings") {
                 app->account_panel_open_ = true;
+                app->memory_panel_open_ = false;
                 app->model_menu_open_ = false;
                 app->permission_menu_open_ = false;
                 return finish();
@@ -18732,12 +19016,28 @@ private:
         return jobs_snapshot_.size() + backup_jobs_snapshot_.size();
     }
 
+    void refresh_memory_snapshot() {
+        memory_notes_snapshot_.clear();
+        todo_snapshot_.clear();
+        if (!session_store) {
+            return;
+        }
+        memory_notes_snapshot_ = session_store->list_memory_notes(50);
+        if (session_store->has_current()) {
+            todo_snapshot_ =
+                session_store->session_todos(session_store->current_id());
+        }
+    }
+
     void sync_world() {
         if (world_ == nullptr || !world_dirty_) {
             return;
         }
         world_dirty_ = false;
         refresh_jobs_snapshot();
+        if (memory_panel_open_) {
+            refresh_memory_snapshot();
+        }
         const std::vector<jing::SessionSummary> empty_sessions;
         const std::vector<Entry> empty_entries;
         const auto sessions_snapshot =
@@ -18840,6 +19140,8 @@ private:
                    "创建当前会话的分支", {}, busy_);
         set_button("jing.export", sidebar_export_rect(), "导出",
                    "导出当前会话", {}, busy_);
+        set_button("jing.memory", sidebar_memory_rect(), "记忆与待办",
+                   "查看跨会话记忆和当前会话待办", {}, false);
         set_button("jing.settings", sidebar_settings_rect(), "设置",
                    "打开设置面板", {}, false);
         set_button("jing.permission", permission_settings_button_rect(),
@@ -19066,6 +19368,129 @@ private:
                 close_button.action_count = 1;
                 set_dynamic_node(close_button);
             }
+        }
+
+        if (memory_panel_open_ && !account_panel_open_) {
+            const Rect panel = memory_panel_rect();
+            libliui_agency_node_desc panel_node{};
+            panel_node.struct_size =
+                static_cast<std::uint32_t>(sizeof(panel_node));
+            panel_node.id = "jing.memory.panel";
+            panel_node.parent = "jing.window";
+            panel_node.role = "dialog";
+            panel_node.name = "记忆与待办";
+            panel_node.description = "长期记忆笔记与当前会话待办";
+            panel_node.bounds[0] = panel.x;
+            panel_node.bounds[1] = panel.y;
+            panel_node.bounds[2] = panel.width;
+            panel_node.bounds[3] = panel.height;
+            set_dynamic_node(panel_node);
+            for (std::size_t index = 0;
+                 index < memory_notes_snapshot_.size() &&
+                 index < memory_notes_panel_rows;
+                 ++index) {
+                const jing::MemoryNote &note =
+                    memory_notes_snapshot_[index];
+                libliui_agency_node_desc row{};
+                row.struct_size =
+                    static_cast<std::uint32_t>(sizeof(row));
+                const std::string row_id =
+                    "jing.memory.note." + std::to_string(index);
+                row.id = row_id.c_str();
+                row.parent = "jing.memory.panel";
+                row.role = "label";
+                const std::string note_name =
+                    "#" + std::to_string(note.id);
+                row.name = note_name.c_str();
+                row.description = note.text.c_str();
+                row.value = note.text.c_str();
+                const Rect row_rect = memory_note_delete_rect(index);
+                row.bounds[0] = panel.x + 24.0f;
+                row.bounds[1] = row_rect.y - 8.0f;
+                row.bounds[2] = panel.width - 150.0f;
+                row.bounds[3] = 34.0f;
+                row.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+                set_dynamic_node(row);
+                libliui_agency_node_desc remove{};
+                remove.struct_size =
+                    static_cast<std::uint32_t>(sizeof(remove));
+                const std::string remove_id =
+                    "jing.memory.delete." + std::to_string(index);
+                remove.id = remove_id.c_str();
+                remove.parent = row_id.c_str();
+                remove.role = "button";
+                remove.name = "删除";
+                remove.description = "删除这条记忆笔记";
+                remove.bounds[0] = row_rect.x;
+                remove.bounds[1] = row_rect.y;
+                remove.bounds[2] = row_rect.width;
+                remove.bounds[3] = row_rect.height;
+                remove.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                remove.actions = invoke_actions;
+                remove.action_count = 1;
+                set_dynamic_node(remove);
+            }
+            for (std::size_t index = 0;
+                 index < todo_snapshot_.size() &&
+                 index < memory_todos_panel_rows;
+                 ++index) {
+                const jing::SessionTodoItem &todo =
+                    todo_snapshot_[index];
+                libliui_agency_node_desc row{};
+                row.struct_size =
+                    static_cast<std::uint32_t>(sizeof(row));
+                const std::string row_id =
+                    "jing.todo.row." + std::to_string(index);
+                row.id = row_id.c_str();
+                row.parent = "jing.memory.panel";
+                row.role = "label";
+                row.name = todo.status.c_str();
+                row.description = todo.content.c_str();
+                row.value = todo.content.c_str();
+                const Rect row_rect = memory_todo_toggle_rect(index);
+                row.bounds[0] = panel.x + 24.0f;
+                row.bounds[1] = row_rect.y - 8.0f;
+                row.bounds[2] = panel.width - 150.0f;
+                row.bounds[3] = 34.0f;
+                row.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+                set_dynamic_node(row);
+                libliui_agency_node_desc toggle{};
+                toggle.struct_size =
+                    static_cast<std::uint32_t>(sizeof(toggle));
+                const std::string toggle_id =
+                    "jing.todo.toggle." + std::to_string(index);
+                toggle.id = toggle_id.c_str();
+                toggle.parent = row_id.c_str();
+                toggle.role = "button";
+                toggle.name =
+                    todo.status == "completed" ? "恢复" : "完成";
+                toggle.description = "切换这个待办的状态";
+                toggle.bounds[0] = row_rect.x;
+                toggle.bounds[1] = row_rect.y;
+                toggle.bounds[2] = row_rect.width;
+                toggle.bounds[3] = row_rect.height;
+                toggle.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                toggle.actions = invoke_actions;
+                toggle.action_count = 1;
+                set_dynamic_node(toggle);
+            }
+            libliui_agency_node_desc close{};
+            close.struct_size =
+                static_cast<std::uint32_t>(sizeof(close));
+            close.id = "jing.memory.close";
+            close.parent = "jing.memory.panel";
+            close.role = "button";
+            close.name = "关闭";
+            close.description = "关闭记忆与待办面板";
+            const Rect close_rect = memory_close_rect();
+            close.bounds[0] = close_rect.x;
+            close.bounds[1] = close_rect.y;
+            close.bounds[2] = close_rect.width;
+            close.bounds[3] = close_rect.height;
+            close.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+            close.actions = invoke_actions;
+            close.action_count = 1;
+            set_dynamic_node(close);
         }
 
         static const char *wish_actions[] = {
@@ -22329,6 +22754,9 @@ private:
     bool jobs_panel_open_ = false;
     std::vector<jing::Agent::ShellJobInfo> jobs_snapshot_;
     std::vector<jing::JobInfo> backup_jobs_snapshot_;
+    bool memory_panel_open_ = false;
+    std::vector<jing::MemoryNote> memory_notes_snapshot_;
+    std::vector<jing::SessionTodoItem> todo_snapshot_;
     std::optional<jing::Goal> goal_;
     std::thread worker_;
     std::shared_ptr<AgentWorkerState> worker_state_;

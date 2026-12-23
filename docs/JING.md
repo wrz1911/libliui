@@ -669,6 +669,10 @@ World 还暴露界面上的可操作控件，节点 ID 与布局同步：
   `jing.jobs.stop.<i>` 按钮（shell 停止、异步任务取消；`invoke` 只标记停止，
   不阻塞界面）、
   `jing.jobs.close`；面板最多显示 6 行；
+- 左侧栏底部有 `jing.memory`“记忆与待办”按钮，打开 `jing.memory.panel`：
+  展示最近 5 条跨会话记忆笔记（`jing.memory.note.<i>`，可删除）和当前会话
+  最近 4 条待办（`jing.todo.row.<i>`，可切换 pending/completed），并可关闭；
+  数据来自 `memory_notes` 与 `session_todos`，不新增存储表；
 - `jing.sessions` 是会话列表分组，子节点 `jing.session.<id>` 提供 `invoke`
   action 打开会话并带当前会话的 `selected` 状态；搜索激活时改为
   `jing.search_results` 与 `jing.search_result.<session_id>.<seq>`；
