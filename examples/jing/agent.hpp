@@ -67,6 +67,10 @@ struct AgentSettings {
         "https://api.moonshot.cn/v1/chat/completions";
     std::string kimi_base_url = "https://api.moonshot.cn/v1";
     std::string kimi_api_key;
+    // Kimi context cache TTL for repeated request prefixes. 1h keeps a
+    // coding session warm across human pauses; 5m is cheaper to write when
+    // requests are continuous. Entries are TTL-locked once written.
+    std::string kimi_cache_ttl = "1h";
     std::string model = "deepseek-flash";
     std::string reasoning_effort = "high";
     PermissionMode permission_mode = PermissionMode::workspace_write;

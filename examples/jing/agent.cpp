@@ -2516,6 +2516,29 @@ build_model_request(const AgentSettings &settings,
     return http;
 }
 
+nlohmann::json kimi_cache_options(const AgentSettings &settings) {
+    return {
+        {"mode", "implicit"},
+        {"ttl", settings.kimi_cache_ttl == "5m" ? "5m" : "1h"},
+    };
+}
+
+bool kimi_cache_write_supported(std::string_view model) {
+    return model.starts_with("kimi-k3");
+}
+
+void strip_reasoning_content(nlohmann::json &messages) {
+    if (!messages.is_array()) {
+        return;
+    }
+    for (auto &message : messages) {
+        if (message.is_object() &&
+            message.contains("reasoning_content")) {
+            message.erase("reasoning_content");
+        }
+    }
+}
+
 } // namespace
 
 bool shell_cgroup_supported() { return !shell_cgroup_parent().empty(); }
@@ -2664,6 +2687,10 @@ public:
 
     [[nodiscard]] const std::string &error() const noexcept {
         return error_;
+    }
+
+    [[nodiscard]] const std::string &reasoning_content() const noexcept {
+        return reasoning_;
     }
 
     [[nodiscard]] nlohmann::json response() const {
@@ -2958,7 +2985,22 @@ perform_openai_stream(const AgentSettings &settings,
         return std::unexpected(stream.error());
     }
     if (stream.sse()) {
-        return stream.response();
+        nlohmann::json result = stream.response();
+        if (settings.provider == "kimi" &&
+            !stream.reasoning_content().empty() &&
+            result.contains("choices") && result["choices"].is_array() &&
+            !result["choices"].empty() &&
+            result["choices"][0].is_object() &&
+            result["choices"][0].contains("message") &&
+            result["choices"][0]["message"].is_object()) {
+            // Kimi K3 keeps Preserved Thinking across turns; its multi-turn
+            // contract asks for the complete assistant message, including
+            // reasoning_content. Re-attach it after reconstructing the SSE
+            // response so the next request reuses the exact history prefix.
+            result["choices"][0]["message"]["reasoning_content"] =
+                stream.reasoning_content();
+        }
+        return result;
     }
     try {
         return nlohmann::json::parse(response->body);
@@ -5964,6 +6006,9 @@ bool Agent::compact_context(std::size_t budget,
                     "已确认的决定、重要事实、文件和路径、执行的命令与关键结果、"
                     "未完成的步骤和错误。不要编造，不要输出寒暄；只输出摘要"
                     "正文，不要调用工具。"}});
+        if (settings_.provider != "kimi") {
+            strip_reasoning_content(summary_messages);
+        }
         nlohmann::json request = {
             {"model", model.empty() ? settings_.model : model},
             {"messages", std::move(summary_messages)},
@@ -5978,6 +6023,12 @@ bool Agent::compact_context(std::size_t budget,
         if (!summary_tools.empty()) {
             request["tools"] = summary_tools;
             request["tool_choice"] = "auto";
+        }
+        if (settings_.provider == "kimi" &&
+            kimi_cache_write_supported(
+                model.empty() ? settings_.model : model)) {
+            request["prompt_cache_options"] =
+                kimi_cache_options(settings_);
         }
         if (settings_.summarize) {
             return settings_.summarize(request);
@@ -8394,6 +8445,9 @@ bool Agent::run_turn_impl(std::string_view wish) {
             for (const auto &message : trailing_messages) {
                 rebuilt.push_back(message);
             }
+            if (settings_.provider != "kimi") {
+                strip_reasoning_content(rebuilt);
+            }
             // Serialized request size estimate for the bytes-per-token
             // calibration (usage prompt_tokens / this size).
             last_request_bytes_ =
@@ -8411,6 +8465,11 @@ bool Agent::run_turn_impl(std::string_view wish) {
         };
         if (!settings_.reasoning_effort.empty()) {
             request["reasoning_effort"] = settings_.reasoning_effort;
+        }
+        if (settings_.provider == "kimi" &&
+            kimi_cache_write_supported(active_model)) {
+            request["prompt_cache_options"] =
+                kimi_cache_options(settings_);
         }
         emit(AgentEventKind::model_started, "景", {});
         // Candidate models: the active one first, then the primary and the

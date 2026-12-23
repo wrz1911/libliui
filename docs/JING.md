@@ -554,6 +554,7 @@ export JING_ENDPOINT='https://api.deepseek.com/chat/completions'
 export KIMI_API_KEY='...'              # Kimi/Batch API key；也可在设置面板填写
 export JING_KIMI_ENDPOINT='https://api.moonshot.cn/v1/chat/completions' # 可选
 export JING_KIMI_BASE_URL='https://api.moonshot.cn/v1' # 可选，Batch/Files 根地址
+export JING_KIMI_CACHE_TTL='1h'        # Kimi 前缀缓存 5m|1h；默认 1h
 export JING_SEARCH_ENDPOINT='https://api.deepseek.com/v1/tools/search' # 可选
 ./build-jing/libliui_jing
 ```
@@ -597,6 +598,19 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 DeepSeek 继续使用原 endpoint/账号/API key 与 `none` 摘要请求。
 设置保存在会话的 `session_settings` 中，切换会话时自动恢复。新会话默认
 使用 `deepseek-flash` 和 `high`。
+
+Kimi 前缀缓存策略：请求以稳定的 system prompt、工具定义、会话历史为前缀，
+时间、上下文用量、目标和待办等每步变化的状态放在历史之后，工具结果只追加
+不重写；Kimi K3 的助手 `reasoning_content` 会保留在历史中（切换回其他
+provider 时在请求副本里移除），压缩摘要请求复用 system/tools/历史前缀。
+Kimi Chat Completions 请求显式发送
+`prompt_cache_options: {"mode":"implicit","ttl":"1h"}`（K3 系列支持；
+`JING_KIMI_CACHE_TTL=5m` 可切回 5m，K2 无缓存写入时不发送）。按官方计费，
+缓存命中约为未命中输入价的 1/10；5m 写入按未命中价、1h 写入约为两倍，
+同一前缀在 TTL 内再次命中后按原 TTL 免费续期，两个 TTL 的缓存互不互通且
+条目一旦写入后 TTL 锁定；切换 TTL 需等旧条目过期。缓存按组织隔离、按块
+存储，不足一块的尾部按未命中计费，且不支持显式缓存断点。详细规则、成本
+算例与失效边界见 [Kimi 缓存分析](history/KIMI-CACHE-ANALYSIS-2026-12.md)。
 
 发送按钮左侧还有权限按钮，按当前会话保存：
 

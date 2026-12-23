@@ -27226,6 +27226,10 @@ int main(int argc, char **argv) {
         }
         settings.kimi_base_url = std::move(base);
     }
+    if (const std::string ttl = env_or("JING_KIMI_CACHE_TTL");
+        ttl == "5m" || ttl == "1h") {
+        settings.kimi_cache_ttl = ttl;
+    }
     settings.system_prompt = build_system_prompt(environment);
     const std::string env_max_steps = env_or("JING_MAX_STEPS");
     if (!env_max_steps.empty()) {

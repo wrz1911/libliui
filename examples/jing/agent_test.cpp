@@ -220,6 +220,8 @@ int main() {
               "default shell observe window is 2s");
         check(defaults.shell_poll_wait_ms == 5000,
               "default shell_poll wait window is 5s");
+        check(defaults.kimi_cache_ttl == "1h",
+              "Kimi cache TTL defaults to one hour");
     }
 
     {
@@ -267,6 +269,60 @@ int main() {
                       40 &&
                   summary["usage"].value("completion_tokens", 0) == 20,
               "Kimi batch summary keeps cache write usage");
+    }
+
+    {
+        jing::AgentSettings kimi = settings;
+        kimi.provider = "kimi";
+        kimi.model = "kimi-k3.1-pro";
+        kimi.kimi_cache_ttl = "5m";
+        nlohmann::json seen_request;
+        nlohmann::json first_request;
+        auto kimi_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            seen_request = request;
+            if (first_request.is_null()) {
+                first_request = request;
+            }
+            auto response = assistant_text_response("好的");
+            response["choices"][0]["message"]["reasoning_content"] =
+                "内部思考";
+            return response;
+        };
+        jing::Agent kimi_agent(
+            kimi, kimi_model,
+            [](std::string_view) { return false; },
+            [](const jing::AgentEvent &) {});
+        check(kimi_agent.run_turn("测试缓存"),
+              "Kimi cache option turn completes");
+        check(seen_request.contains("prompt_cache_options") &&
+                  seen_request["prompt_cache_options"].value(
+                      "mode", "") == "implicit" &&
+                  seen_request["prompt_cache_options"].value(
+                      "ttl", "") == "5m",
+              "Kimi request sets implicit prompt cache TTL");
+        check(seen_request.contains("stream_options") &&
+                  seen_request["stream_options"].value(
+                      "include_usage", false),
+              "Kimi request asks for stream usage");
+        const auto &history = kimi_agent.history();
+        check(!history.empty() &&
+                  history.back().value("reasoning_content", "") ==
+                      "内部思考",
+              "Kimi assistant reasoning_content is retained in history");
+        check(kimi_agent.run_turn("继续测试缓存"),
+              "second Kimi cache turn completes");
+        check(seen_request.dump().find("\"prompt_cache_options\"") !=
+                  std::string::npos &&
+                  first_request["prompt_cache_options"] ==
+                      seen_request["prompt_cache_options"],
+              "Kimi cache options stay stable between turns");
+        check(first_request["messages"][0] ==
+                  seen_request["messages"][0] &&
+                  first_request["messages"][1] ==
+                      seen_request["messages"][1] &&
+                  first_request["tools"] == seen_request["tools"],
+              "Kimi request keeps system, user prefix and tools stable");
     }
 
     std::vector<std::string> approved;

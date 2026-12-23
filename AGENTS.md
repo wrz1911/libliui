@@ -87,6 +87,13 @@
   <https://www.kimi.ai/zh-hans/academy/best-practices-for-context-caching>。
   已知边界：Batch 异步且缓存命中 best-effort；输入去掉 stream 字段；未做真实
   Kimi key 端到端调用，当前用本地假服务回归协议与计费汇总。
+  Kimi 缓存（2026-12-23）：官方说明缓存按请求前缀匹配，system/tools/历史
+  保持完全一致，动态状态放末尾；命中价为未命中价 1/10，5m 写入同未命中价、
+  1h 写入约两倍，命中免费按原 TTL 续期，TTL 一旦写入锁定、5m 与 1h 不互通，
+  按组织隔离、按块存储、不支持显式断点。实现 `prompt_cache_options`
+  `{"mode":"implicit","ttl":...}`，默认 1h（`JING_KIMI_CACHE_TTL=5m` 可调），
+  K3 才发送；Kimi 流式助手保留 `reasoning_content`，其他 provider 请求副本
+  移除；摘要请求复用 system/tools/历史前缀并带相同 TTL。
 - 景工具/unixd 安全调研（2026-12-23）：详见
   `docs/history/JING-SECURITY-RESEARCH-2026-12.md`。已验证 `read_only`/
   `workspace_write` 的只读 shell 自动审批可被恶意 Git 仓库的
