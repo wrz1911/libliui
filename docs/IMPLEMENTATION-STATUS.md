@@ -11,6 +11,10 @@
 本表区分“已经落地的能力”和“仍存在或可验证性不足的边界”，不把设计目标
 当作已实现功能。逐模块明细和构建入口见后续章节。
 
+2026-12-23 按最新代码、测试与文档复核：本表结论未变；当前剩余待办见
+[`IMPROVEMENTS.md`](IMPROVEMENTS.md)，本轮新增 IMP-48（颜色/位图字形轮廓/
+纹理替代）与 IMP-49（景图片输入的真实视觉模型端到端验证）待办记录。
+
 | 功能面 | 已落地 | 当前边界或风险 |
 |---|---|---|
 | 原生核心与 Canvas | Wayland 窗口、输入/IME、Vulkan、字体与文本；Path/Paint/Layer/Image/Text/Material、路径裁剪、13 种合成模式、自定义 shader、离屏与设备丢失恢复 | 真正新几何的掩码仍同步生成；Path 布尔/变形和更多 Material 扩展按真实需求再开；颜色/位图字形没有矢量 outline |
@@ -42,6 +46,10 @@ Notepad AT-SPI/Agent 验收失败和既有 `core.primary_selection` 环境项失
 - IMP-47 已完成（B-789）：CMake 全面改用 `SQLite3::SQLite3`，弃用警告消失；
   `bench-local` 补齐 ZLIB/ZSTD 真实链接依赖，`jing-release` 安装与外部
   consumer smoke 通过。
+- 2026-12-23 复核（无 Wayland 会话的本机会话）：`ctest --preset jing-release
+  -j 4` 为 **116 通过、53 按机制 Skipped、0 失败**（退出码 0）；跳过项是依赖
+  Wayland/合成器/显示会话的 GUI 测试。它不替代有会话时的 168/169 基线，
+  也不能把按机制跳过的项目记为已验证。
 
 详细根因与防回归规则见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md) 和
 [`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md) 的

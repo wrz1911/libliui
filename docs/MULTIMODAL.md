@@ -25,7 +25,7 @@
   `jing.image_input` 通过真实 RPC + artifact + 可控模型验证文件上传、
   artifact 复用和 base64 与源 PNG 一致。真实第三方视觉模型尚未在本轮调用。
 
-## 1. 三层边界
+## 范围边界（DMA-BUF / 音频）
 
 IMP-29（桌面 DMA-BUF 捕获/传输）与 IMP-38（桌面音频捕获源）也归入本
 未来方向，与原生多模态同批评估；**当前不实现、不承诺**。在边界落地前，
@@ -109,17 +109,21 @@ unsupported。未来音频和原生视频使用同一媒体描述方向，但需
 - `media_encoder`：把 `AgentMediaDescriptor` 翻译为模型供应商的内容
   格式；未来由 DeepSeek 多模态 adapter 设置。
 
-当前 Agent 的 `run_turn` 仍只发送字符串 `content`，`model_media` 和
-`media_encoder` 没有接入请求构造。这是刻意保留的边界：在真正实现
-DeepSeek 原生视频/音频前，不把未验证媒体放进模型请求。
+当前 `Agent::run_turn` 保持纯文本路径；图片由 `run_turn_with_media` 在
+`model_media.native_image` 与 `media_encoder` 都可用时编码为 provider 内容
+（B-790，当前 adapter 为 OpenAI-compatible `image_url`）。视频、音频与
+DMA-BUF 仍未接入请求构造：在真正实现并验证原生视频/音频前，不把未验证
+媒体放进模型请求。
 
 ## 2. 未来迭代方向
 
 1. 媒体数据面增加音频流、多个 stream、DMA-BUF 和明确的传输状态；
-2. 把媒体发布到 artifact/blob，不内联大视频/音频；
+2. 继续把大视频/音频发布到 artifact/blob（图片已走 artifact，B-790），
+   不内联大视频/音频；
 3. Agent 工具返回 `media` 描述而不是直接塞 base64；
-4. DeepSeek adapter 按模型能力选择图片/视频片段/音频片段，并做
-   时间抽帧、时长/字节预算和降采样；
+4. Provider adapter 按模型能力选择图片/视频片段/音频片段，并做
+   时间抽帧、时长/字节预算和降采样；真实第三方视觉模型的图片验证见
+   `IMPROVEMENTS.md` 的 IMP-49；
 5. 只有真实端到端验证通过后，才把能力报告的对应 `modalities`、
    `transports`、`implementation` 翻为 true。
 

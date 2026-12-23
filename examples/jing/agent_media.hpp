@@ -1,10 +1,11 @@
 #pragma once
 
-// Provider-neutral multimodal content descriptions reserved for the future
-// native DeepSeek video/audio path. The current Agent loop is text-only and
-// does not encode these parts into model messages yet. Keep this layer
-// independent of any provider's wire format; a future DeepSeek adapter will
-// translate descriptors through AgentSettings::media_encoder.
+// Provider-neutral multimodal content descriptions. Image parts are encoded
+// by Agent::run_turn_with_media through AgentSettings::media_encoder when
+// model_media.native_image is enabled (B-790); video/audio/DMA-BUF parts are
+// reserved for the future native path and are not encoded into model messages
+// yet. Keep this layer independent of any provider's wire format; a provider
+// adapter translates descriptors through AgentSettings::media_encoder.
 
 #include <cstdint>
 #include <functional>

@@ -142,6 +142,14 @@
   `JING_MODEL_IMAGE=1` 才启用当前 image_url adapter，未启用/读取失败不得调用
   模型或静默丢图。纯文本 content 保持字符串；真实视觉模型未验证时不得写成
   默认支持。视频/音频/DMA-BUF 仍不在本项范围。
+- **功能盘点复核（2026-12-23）**：重新核对 `docs/IMPROVEMENTS.md` 的当前
+  待办：IMP-30（真实 KWin/EIS 半自动 smoke）、IMP-31（image 多格式，暂缓）、
+  IMP-45（IME 高级状态真实端到端）事实未变；本轮盘点新增 IMP-48（颜色/
+  位图字形的轮廓/纹理替代路径）与 IMP-49（景图片输入的真实第三方视觉模型
+  端到端验证）。无 Wayland 会话下 `ctest --preset jing-release -j 4` 为
+  116 通过、53 按机制 Skipped、0 失败（退出码 0）；有会话的 168/169 基线
+  不变，Skipped 不得记为已验证。同步修正 `docs/MULTIMODAL.md` 的重复标题
+  与过时 Agent 适配段、`examples/jing/agent_media.hpp` 头注释。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
@@ -916,11 +924,11 @@
 
 > 以下记录当前结构、可靠性和已知边界，不代表 ABI 冻结或近期功能承诺。
 
-- 功能待改善清单（活跃工作清单）：`docs/IMPROVEMENTS.md`（当前仅剩
-  IMP-12 P1、IMP-16、IMP-30、IMP-31）；2026-12-22 原始完整工单归档在
-  `docs/history/IMPROVEMENTS-2026-12-22.md`，包含 IMP-01..43 的完成记录、
-  B 编号、提交 hash、验证命令和 IMP-41/42 的评估结论。不要把清单当成契约
-  或冻结承诺；完成当前项后再同步状态、决策与本页。
+- 功能待改善清单（活跃工作清单）：`docs/IMPROVEMENTS.md`（2026-12-23 复核
+  后仅剩 IMP-30、IMP-31、IMP-45、IMP-48、IMP-49）；2026-12-22 原始完整工单
+  归档在 `docs/history/IMPROVEMENTS-2026-12-22.md`，包含 IMP-01..47 的完成
+  记录、B 编号、提交 hash、验证命令和 IMP-41/42 的评估结论。不要把清单当成
+  契约或冻结承诺；完成当前项后再同步状态、决策与本页。
 - 待改善清单 P0 完成（B-745..B-748）：景摘要 `finish_reason=length/
   content_filter` 判失败（`summary_response_text`，`jing.agent` 覆盖）；
   新增 `cmake --workflow --preset verify-jing-release`（configure→构建全部

@@ -13,6 +13,12 @@
 > journal/构建修复（B-788/B-789）也已追加到该归档。
 > 这里不再重复已完成条目。
 > 当前待办、未来方向和对应的历史链接仍保留如下。
+>
+> **2026-12-23 复核**：按最新代码、测试与文档重新核对后，IMP-30、IMP-31、
+> IMP-45 三项事实未变，均继续保留；另按本轮盘点新增 IMP-48、IMP-49 两项。
+> 本轮 `ctest --preset jing-release -j 4`（无 Wayland 会话）为 116 通过、
+> 53 按机制 Skipped、0 失败（退出码 0）；有 Wayland 会话的既有完整基线为
+> 168/169，唯一失败仍是外部环境项 `core.primary_selection`。
 
 ## 当前待办
 
@@ -21,6 +27,9 @@
   - 已归档：mock portal + libeis fixture 与 `desktop.portal_eis` 自动化已完成
     （B-769，提交 `33b1ff7`），覆盖 pointer/button/keyboard/UTF-8 text/touch
     注入和 EIS ready/mapping 校验。
+  - 复核（2026-12-23）：`tests/desktop/test_desktop_portal.py` 的 eis 模式与
+    `test_desktop_eis_fixture.cpp` 仍只提供 mock/fixture 自动化；`scripts/`
+    中没有真实 KWin portal 授权后的半自动 smoke 脚本。本条仍成立。
   - 剩余：真实 KWin portal 授权后的半自动 smoke（操作员确认 portal 对话框后
     自动捕获/注入/收集诊断）；不进入 CI，失败时输出诊断，文档写清前置条件
     和命令。
@@ -28,6 +37,8 @@
 - [ ] **IMP-31（P2）libliui_image：JPEG/WebP/GIF**
   - 状态：**当前暂缓/不承诺**，保持 PNG-only；只有出现真实消费需求时才按
     格式增加，不提前建设多格式解码（B-771）。
+  - 复核（2026-12-23）：`src/image/image.cpp` 仍只有 PNG 解码路径，
+    `tests/image` 也只覆盖 PNG；暂缓状态未变。
   - 验收：至少 JPEG/WebP 解码（含错误处理、颜色空间、尺寸限制），按需补
     编码；测试、ABI/索引/文档；不引入非必要依赖。
 
@@ -36,10 +47,36 @@
     action/language/preedit hint 已有实现；当前 KWin 手测只确认基础回归、
     字段切换和 preedit 范围。cause、action/language、available actions 与
     OSK/输入面板仍只是“代码已接入”，不能写成实机已验证。
+  - 复核（2026-12-23）：`src/core/detail/wl/input.cpp`、`src/core/window.cpp`
+    仍保留上述发送与事件路径，`tests/core/test_input_wayland.cpp`、
+    `tests/ui/test_text_edit.cpp` 覆盖的是注入/公共状态，不涉及真实合成器
+    + IME 链路；`docs/INPUT-STATE.md` 仍逐项标注“只实现，未实际测试/
+    未验证”。本条仍成立；serial 完整同步、大选区与多 seat 属同一 P2 边界，
+    不另立条目。
   - 下一步：准备可重复的输入法/OSK 前置条件与操作脚本，保存事件序列和
     实际合成器/IME 环境；无法触发的能力明确记录环境限制，不伪造通过。
   - 参照：[`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) 与
     [`history/IME-RESEARCH.md`](history/IME-RESEARCH.md) §9。
+
+- [ ] **IMP-48（P2）颜色/位图字形的轮廓/纹理替代路径**（2026-12-23 盘点新增）
+  - 现状：`libliui_core_text_outline`/`Text::outline` 对颜色/位图字形返回
+    UNSUPPORTED，`outline_supported`（B-759）只提供查询与 `text_draw`
+    回退；`docs/LLM-LEXICON.md` §6 仍将其列为“尚未实现，不要对模型承诺”，
+    `docs/CANVAS-ROADMAP.md` P3 将真实轮廓/纹理替代列为未完成项。
+  - 下一步：在出现真实消费场景（缩放/描边/矢量导出）时，为颜色/位图字形
+    提供位图轮廓近似或纹理绘制路径，并保持 `outline_supported`、轮廓、
+    绘制与文档一致；不提前扩大 ABI，不做位图字形的假矢量轮廓。
+  - 来源：[`CANVAS-ROADMAP.md`](CANVAS-ROADMAP.md) P3、
+    [`LLM-LEXICON.md`](LLM-LEXICON.md) §6。
+
+- [ ] **IMP-49（P2，真实模型验证）景图片输入的真实第三方视觉模型端到端验证**（2026-12-23 盘点新增）
+  - 现状：B-790 已实现图片输入闭环（RPC/artifact/`run_turn_with_media`/
+    `image_url` adapter）并有可控模型回归，但真实第三方视觉模型未调用，
+    `JING_MODEL_IMAGE=1` 的 provider 兼容性与计费汇总只在本地假服务验证。
+  - 下一步：在真实 API key 环境以单图请求验证 PNG/JPEG/WebP 编码、
+    provider 错误路径与 usage 计费合并；验证通过前不把能力报告中的相关
+    modalities/implementation 标为 true，也不写成默认支持。
+  - 来源：[`MULTIMODAL.md`](MULTIMODAL.md)、B-790 记录。
 
 ## 已评估、当前不做（已归档）
 
