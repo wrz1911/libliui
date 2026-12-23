@@ -434,6 +434,14 @@ int main() {
         }
     }
     if (retention_ids.size() == 3) {
+        const auto compared = parse(jing::backup_compare_json(
+            store, config, retention_ids.front(),
+            retention_ids.back(), 1000));
+        check(compared.value("ok", false),
+              "compare state backup snapshots succeeds");
+        check(compared.contains("changes") &&
+                  compared.contains("summary"),
+              "state backup comparison reports changes");
         const auto retention = parse(
             jing::prune_state_backups_json(
                 store, false, std::time(nullptr) + 400 * 86400));
@@ -490,6 +498,22 @@ int main() {
         }
         if (history_ids.size() == 3 &&
             history_commits.size() == 3) {
+            const auto compared = parse(jing::backup_compare_json(
+                store, history_config, history_ids.front(),
+                history_ids.back(), 100));
+            check(compared.value("ok", false),
+                  "compare Git backup versions succeeds");
+            check(compared["summary"].value("added", 0) >= 2,
+                  "Git comparison reports added files");
+            bool added_file_one = false;
+            for (const auto &change : compared["changes"]) {
+                if (change.value("path", "") == "file-1" &&
+                    change.value("status", "") == "added") {
+                    added_file_one = true;
+                }
+            }
+            check(added_file_one,
+                  "Git comparison reports the added file path");
             const std::time_t archive_now =
                 std::time(nullptr) - 2 * 86400;
             const auto rotated = parse(

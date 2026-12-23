@@ -11,6 +11,7 @@
 #include "storage_capabilities.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
@@ -387,6 +388,45 @@ directory_read_file(const std::filesystem::path &root,
         return std::unexpected("读取备份文件失败");
     }
     return result;
+}
+
+std::optional<bool> regular_files_equal(
+    const std::filesystem::path &left,
+    const std::filesystem::path &right) {
+    std::error_code error;
+    const auto left_size = std::filesystem::file_size(left, error);
+    if (error) {
+        return std::nullopt;
+    }
+    const auto right_size = std::filesystem::file_size(right, error);
+    if (error || left_size != right_size) {
+        return error ? std::nullopt : std::optional<bool>(false);
+    }
+    std::ifstream left_file(left, std::ios::binary);
+    std::ifstream right_file(right, std::ios::binary);
+    if (!left_file || !right_file) {
+        return std::nullopt;
+    }
+    std::array<char, 65536> left_buffer{};
+    std::array<char, 65536> right_buffer{};
+    for (;;) {
+        left_file.read(left_buffer.data(),
+                       static_cast<std::streamsize>(left_buffer.size()));
+        right_file.read(right_buffer.data(),
+                        static_cast<std::streamsize>(right_buffer.size()));
+        const auto left_count = left_file.gcount();
+        const auto right_count = right_file.gcount();
+        if (left_count != right_count) {
+            return false;
+        }
+        if (left_count == 0) {
+            return true;
+        }
+        if (std::memcmp(left_buffer.data(), right_buffer.data(),
+                        static_cast<std::size_t>(left_count)) != 0) {
+            return false;
+        }
+    }
 }
 
 std::expected<std::vector<std::string>, std::string>
@@ -1125,6 +1165,166 @@ std::string backup_inspect_json(const SessionStore &store,
     } catch (...) {
         return error_json("检查备份发生未知错误");
     }
+}
+
+std::string backup_compare_json(const SessionStore &store,
+                                const BackupAgentConfig &config,
+                                std::uint64_t backup_id_a,
+                                std::uint64_t backup_id_b,
+                                std::size_t limit) {
+    (void)config;
+    if (backup_id_a == 0 || backup_id_b == 0) {
+        return error_json("backup_id_a 和 backup_id_b 必须是正整数");
+    }
+    const auto first = store.backup(backup_id_a);
+    const auto second = store.backup(backup_id_b);
+    if (!first || !second) {
+        return error_json("找不到待比较的备份");
+    }
+    if (first->kind != second->kind) {
+        return error_json("只能比较同一类型的备份");
+    }
+    const std::size_t capped =
+        std::clamp<std::size_t>(limit == 0 ? 200 : limit, 1,
+                                kFileListLimit);
+    std::size_t added = 0;
+    std::size_t removed = 0;
+    std::size_t modified = 0;
+    bool truncated = false;
+    nlohmann::json changes = nlohmann::json::array();
+    try {
+        if (first->kind == "git") {
+            if (first->target != second->target) {
+                return error_json("两个 Git 备份不在同一个备份库");
+            }
+            if (first->ref.empty() || second->ref.empty() ||
+                first->ref.front() == '-' ||
+                second->ref.front() == '-') {
+                return error_json("Git 备份引用无效");
+            }
+            auto output = git_run(
+                *first,
+                {"diff", "--name-status", "--no-renames",
+                 "--no-ext-diff", "--no-textconv",
+                 first->ref, second->ref});
+            if (!output) {
+                return error_json(output.error());
+            }
+            std::size_t begin = 0;
+            while (begin < output->size()) {
+                const std::size_t end = output->find('\n', begin);
+                const std::size_t line_end =
+                    end == std::string::npos ? output->size() : end;
+                const std::string_view line(
+                    output->data() + begin, line_end - begin);
+                begin = end == std::string::npos ? output->size()
+                                                 : end + 1;
+                if (line.size() < 3) {
+                    continue;
+                }
+                const std::size_t tab = line.find('\t');
+                if (tab == std::string_view::npos || tab + 1 >= line.size()) {
+                    continue;
+                }
+                if (changes.size() >= capped) {
+                    truncated = true;
+                    break;
+                }
+                const char code = line.front();
+                std::string status = "changed";
+                if (code == 'A') {
+                    status = "added";
+                    ++added;
+                } else if (code == 'D') {
+                    status = "removed";
+                    ++removed;
+                } else if (code == 'M' || code == 'T') {
+                    status = "modified";
+                    ++modified;
+                }
+                changes.push_back(
+                    nlohmann::json{{"path",
+                                    std::string(line.substr(tab + 1))},
+                                   {"status", status}});
+            }
+        } else {
+            const std::filesystem::path root_a(first->target);
+            const std::filesystem::path root_b(second->target);
+            bool truncated_a = false;
+            bool truncated_b = false;
+            auto files_a =
+                directory_list_files(root_a, kFileListLimit, truncated_a);
+            auto files_b =
+                directory_list_files(root_b, kFileListLimit, truncated_b);
+            if (!files_a) {
+                return error_json(files_a.error());
+            }
+            if (!files_b) {
+                return error_json(files_b.error());
+            }
+            truncated = truncated_a || truncated_b;
+            std::size_t index_a = 0;
+            std::size_t index_b = 0;
+            while (index_a < files_a->size() ||
+                   index_b < files_b->size()) {
+                if (changes.size() >= capped) {
+                    truncated = true;
+                    break;
+                }
+                if (index_b >= files_b->size() ||
+                    (index_a < files_a->size() &&
+                     (*files_a)[index_a] < (*files_b)[index_b])) {
+                    changes.push_back(
+                        nlohmann::json{{"path", (*files_a)[index_a]},
+                                       {"status", "removed"}});
+                    ++removed;
+                    ++index_a;
+                    continue;
+                }
+                if (index_a >= files_a->size() ||
+                    (*files_b)[index_b] < (*files_a)[index_a]) {
+                    changes.push_back(
+                        nlohmann::json{{"path", (*files_b)[index_b]},
+                                       {"status", "added"}});
+                    ++added;
+                    ++index_b;
+                    continue;
+                }
+                const auto &path = (*files_a)[index_a];
+                bool changed = false;
+                const auto equal = regular_files_equal(
+                    root_a / std::filesystem::path(path),
+                    root_b / std::filesystem::path(path));
+                if (!equal || !*equal) {
+                    changed = true;
+                }
+                if (changed) {
+                    changes.push_back(
+                        nlohmann::json{{"path", path},
+                                       {"status", "modified"}});
+                    ++modified;
+                }
+                ++index_a;
+                ++index_b;
+            }
+        }
+    } catch (const std::exception &error) {
+        return error_json(error.what());
+    } catch (...) {
+        return error_json("比较备份发生未知错误");
+    }
+    return dump_json(nlohmann::json{
+        {"ok", true},
+        {"a", backup_json(*first)},
+        {"b", backup_json(*second)},
+        {"changes", std::move(changes)},
+        {"truncated", truncated},
+        {"summary",
+         {{"added", added},
+          {"removed", removed},
+          {"modified", modified},
+          {"total", added + removed + modified}}},
+    });
 }
 
 std::string recovery_preview_json(const SessionStore &store,

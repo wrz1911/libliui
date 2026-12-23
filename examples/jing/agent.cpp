@@ -1433,6 +1433,23 @@ nlohmann::json build_tools_description() {
            {"description",
             "Maximum bytes to read (default 8192, max 4194304)."}}}},
         nlohmann::json::array({"backup_id"}));
+    nlohmann::json backup_compare_tool = function_tool(
+        "backup_compare",
+        "Compare two backups of the same kind. Git backups in the same "
+        "repository use git diff --name-status; snapshot/state backups "
+        "compare file contents. Returns added/removed/modified paths and "
+        "a summary, read-only; use recovery_preview/apply to restore.",
+        {{"backup_id_a",
+          {{"type", "integer"},
+           {"description", "Older/base backup id."}}},
+         {"backup_id_b",
+          {{"type", "integer"},
+           {"description", "Newer/target backup id."}}},
+         {"limit",
+          {{"type", "integer"},
+           {"description",
+            "Maximum changed paths (default 200, max 2000)."}}}},
+        nlohmann::json::array({"backup_id_a", "backup_id_b"}));
     nlohmann::json recovery_preview_tool = function_tool(
         "recovery_preview",
         "Compare a Git or btrfs backup with the current backup source "
@@ -1770,6 +1787,7 @@ nlohmann::json build_tools_description() {
         std::move(backup_status_tool),
         std::move(backup_search_tool),
         std::move(backup_inspect_tool),
+        std::move(backup_compare_tool),
         std::move(recovery_preview_tool),
         std::move(recovery_apply_tool),
         std::move(backup_run_tool),
@@ -6726,6 +6744,45 @@ std::string Agent::backup_inspect(std::string_view arguments) {
         static_cast<std::uint64_t>(id), path, max_bytes);
 }
 
+std::string Agent::backup_compare(std::string_view arguments) {
+    if (!settings_.backup_compare) {
+        return "备份比较工具未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 backup_compare 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() ||
+        !parsed.contains("backup_id_a") ||
+        !parsed["backup_id_a"].is_number_integer() ||
+        !parsed.contains("backup_id_b") ||
+        !parsed["backup_id_b"].is_number_integer()) {
+        return "backup_compare 需要整数参数 backup_id_a 和 backup_id_b";
+    }
+    const auto id_a = parsed["backup_id_a"].get<std::int64_t>();
+    const auto id_b = parsed["backup_id_b"].get<std::int64_t>();
+    if (id_a <= 0 || id_b <= 0) {
+        return "backup_id_a 和 backup_id_b 必须是正整数";
+    }
+    std::size_t limit = 200;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 2000) {
+            return "limit 必须在 1..2000 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    return settings_.backup_compare(
+        static_cast<std::uint64_t>(id_a),
+        static_cast<std::uint64_t>(id_b), limit);
+}
+
 std::string Agent::recovery_preview(std::string_view arguments) {
     if (!settings_.recovery_preview) {
         return "恢复预览工具未配置";
@@ -7240,6 +7297,9 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "backup_inspect") {
         return backup_inspect(arguments);
+    }
+    if (name == "backup_compare") {
+        return backup_compare(arguments);
     }
     if (name == "recovery_preview") {
         return recovery_preview(arguments);

@@ -1726,6 +1726,7 @@ operation_context(operation_id, journal_limit?)
 backup_status(limit?)                          # 当前配置/helper/最近备份引用
 backup_search(query?, kind?, before_id?, limit?) # 旧备份分页搜索
 backup_inspect(backup_id, path?, max_bytes?)   # 列出或读取备份内容
+backup_compare(backup_id_a, backup_id_b, limit?) # 比较同类型备份的两个时间点
 recovery_preview(backup_id, limit?)            # 只读比较 Git/btrfs 备份
 recovery_apply(backup_id, paths?, all?)        # 恢复选中或全部文件
 backup_run(kind)                              # 创建 git/btrfs/state 备份
@@ -1797,6 +1798,9 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
   状态和最近备份记录，包含稳定 `backup_id`；
 - `backup_inspect` 对 Git、btrfs 和状态备份列出文件，或读取单个相对路径；
   文本按 UTF-8 返回，二进制返回 base64，超过上限返回 `truncated=true`；
+- `backup_compare` 比较两个同类型备份：同仓库 Git 备份用
+  `git diff --name-status --no-renames`，快照/状态备份按文件内容比较，
+  返回 `added/removed/modified` 路径与 `summary`；只读，不改变备份；
 - `recovery_preview` 只读比较 Git 或 btrfs 备份与当前备份源；
 - `recovery_apply` 恢复选中路径或 `all=true`；恢复前自动创建 Git pre-restore
   提交或 btrfs pre-restore 快照，并写入 backups。恢复需要 workspace-write

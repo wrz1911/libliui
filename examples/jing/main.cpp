@@ -24108,6 +24108,15 @@ int run_rpc_mode(jing::AgentSettings settings,
                                      settings.workspace_root),
             backup_id, path, max_bytes);
     };
+    settings.backup_compare =
+        [&](std::uint64_t backup_id_a, std::uint64_t backup_id_b,
+            std::size_t limit) -> std::string {
+        return jing::backup_compare_json(
+            store,
+            make_backup_agent_config(store,
+                                     settings.workspace_root),
+            backup_id_a, backup_id_b, limit);
+    };
     settings.recovery_preview =
         [&](std::uint64_t backup_id,
             std::size_t limit) -> std::string {
@@ -27035,6 +27044,20 @@ int main(int argc, char **argv) {
             make_backup_agent_config(*app.session_store,
                                      fallback),
             backup_id, path, max_bytes);
+    };
+    settings.backup_compare =
+        [&app](std::uint64_t backup_id_a, std::uint64_t backup_id_b,
+               std::size_t limit) -> std::string {
+        if (!app.session_store) {
+            return R"({"error":"session store unavailable"})";
+        }
+        const auto fallback =
+            app.agent ? app.agent->workspace_root()
+                      : std::filesystem::path{};
+        return jing::backup_compare_json(
+            *app.session_store,
+            make_backup_agent_config(*app.session_store, fallback),
+            backup_id_a, backup_id_b, limit);
     };
     settings.recovery_preview =
         [&app](std::uint64_t backup_id,

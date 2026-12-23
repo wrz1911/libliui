@@ -138,6 +138,9 @@ struct AgentSettings {
     std::function<std::string(std::uint64_t, std::string_view,
                               std::size_t)>
         backup_inspect;
+    std::function<std::string(std::uint64_t, std::uint64_t,
+                              std::size_t)>
+        backup_compare;
     std::function<std::string(std::uint64_t, std::size_t)>
         recovery_preview;
     std::function<std::string(std::uint64_t,
@@ -549,6 +552,7 @@ private:
     [[nodiscard]] std::string memory_status(std::string_view arguments);
     [[nodiscard]] std::string backup_search(std::string_view arguments);
     [[nodiscard]] std::string backup_inspect(std::string_view arguments);
+    [[nodiscard]] std::string backup_compare(std::string_view arguments);
     [[nodiscard]] std::string recovery_preview(std::string_view arguments);
     [[nodiscard]] std::string recovery_apply(std::string_view arguments,
                                              std::string_view call_id);

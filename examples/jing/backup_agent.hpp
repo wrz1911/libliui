@@ -79,6 +79,13 @@ backup_inspect_json(const SessionStore &store,
                     std::size_t max_bytes = 65536);
 
 [[nodiscard]] std::string
+backup_compare_json(const SessionStore &store,
+                    const BackupAgentConfig &config,
+                    std::uint64_t backup_id_a,
+                    std::uint64_t backup_id_b,
+                    std::size_t limit = 200);
+
+[[nodiscard]] std::string
 recovery_preview_json(const SessionStore &store,
                       const BackupAgentConfig &config,
                       std::uint64_t backup_id,
