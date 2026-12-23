@@ -3,12 +3,17 @@
 #include "backup.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <cstdint>
+#include <fcntl.h>
 #include <filesystem>
-#include <fstream>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
 #include <system_error>
+#include <unistd.h>
 
 namespace jing {
 namespace {
@@ -108,30 +113,61 @@ std::string shell_quote(std::string_view value) {
 std::expected<void, std::string>
 write_text_file(const std::filesystem::path &path,
                 std::string_view content, bool executable = false) {
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    if (!output) {
-        return std::unexpected("不能写入 " + path.string());
+    static std::atomic<std::uint64_t> counter{0};
+    std::filesystem::path temporary;
+    int fd = -1;
+    for (int attempt = 0; attempt < 8 && fd < 0; ++attempt) {
+        temporary =
+            path.string() + ".tmp-" +
+            std::to_string(static_cast<long long>(::getpid())) + "-" +
+            std::to_string(counter.fetch_add(1));
+        fd = ::open(temporary.c_str(),
+                    O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd < 0 && errno != EEXIST) {
+            return std::unexpected("不能写入 " + path.string());
+        }
     }
-    output.write(content.data(),
-                 static_cast<std::streamsize>(content.size()));
-    output.close();
-    if (!output) {
+    if (fd < 0) {
+        return std::unexpected("不能创建 " + path.string() + " 的临时文件");
+    }
+    std::size_t offset = 0;
+    bool ok = true;
+    while (offset < content.size()) {
+        const ssize_t count =
+            ::write(fd, content.data() + offset,
+                    content.size() - offset);
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            ok = false;
+            break;
+        }
+        if (count == 0) {
+            ok = false;
+            break;
+        }
+        offset += static_cast<std::size_t>(count);
+    }
+    const mode_t mode = executable ? 0755 : 0644;
+    if (ok) {
+        ok = ::fchmod(fd, mode) == 0;
+    }
+    if (ok) {
+        ok = ::fsync(fd) == 0;
+    }
+    if (::close(fd) != 0) {
+        ok = false;
+    }
+    if (!ok || ::rename(temporary.c_str(), path.c_str()) != 0) {
+        (void)::unlink(temporary.c_str());
         return std::unexpected("写入失败: " + path.string());
     }
-    if (executable) {
-        std::error_code error;
-        std::filesystem::permissions(
-            path,
-            std::filesystem::perms::owner_all |
-                std::filesystem::perms::group_read |
-                std::filesystem::perms::group_exec |
-                std::filesystem::perms::others_read |
-                std::filesystem::perms::others_exec,
-            std::filesystem::perm_options::replace, error);
-        if (error) {
-            return std::unexpected("不能设置执行权限: " +
-                                   error.message());
-        }
+    const int dir_fd = ::open(path.parent_path().c_str(),
+                              O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir_fd >= 0) {
+        (void)::fsync(dir_fd);
+        (void)::close(dir_fd);
     }
     return {};
 }
