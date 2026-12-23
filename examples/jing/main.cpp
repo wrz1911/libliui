@@ -15036,6 +15036,16 @@ public:
                 request_frame();
                 return;
             }
+            const bool ctrl =
+                (event.mods & key_mod_ctrl) != 0;
+            if (ctrl &&
+                (event.keysym == XKB_KEY_v ||
+                 event.keysym == XKB_KEY_V)) {
+                if (window != nullptr) {
+                    (void)window->request_paste_text();
+                }
+                return;
+            }
             const bool modifier = (event.mods &
                                    (key_mod_ctrl | key_mod_alt |
                                     key_mod_super)) != 0;
