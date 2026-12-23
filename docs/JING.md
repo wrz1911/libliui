@@ -673,6 +673,11 @@ World 还暴露界面上的可操作控件，节点 ID 与布局同步：
   展示最近 5 条跨会话记忆笔记（`jing.memory.note.<i>`，可删除）和当前会话
   最近 4 条待办（`jing.todo.row.<i>`，可切换 pending/completed），并可关闭；
   数据来自 `memory_notes` 与 `session_todos`，不新增存储表；
+- 左侧栏 `jing.operations`“操作账本”打开 `jing.operations.panel`，展示最近
+  6 条操作记录（tool/command/workspace/cwd）；只读 shell 命令带
+  `jing.operations.replay.<i>`“重放”按钮，通过 `Agent::replay_read_only_command`
+  再执行一次，只允许通过只读白名单且当前设置不需要审批的命令，不写入新的
+  操作账本行；重放使用当前工作区/权限，不恢复历史 cwd；其他命令不提供重放；
 - `jing.sessions` 是会话列表分组，子节点 `jing.session.<id>` 提供 `invoke`
   action 打开会话并带当前会话的 `selected` 状态；搜索激活时改为
   `jing.search_results` 与 `jing.search_result.<session_id>.<seq>`；

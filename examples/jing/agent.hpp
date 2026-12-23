@@ -477,6 +477,11 @@ public:
     // Ask a running job to stop without waiting for it (safe on the UI
     // thread); returns false for an unknown job id.
     bool request_stop_job(std::string_view job_id);
+    // Re-run one historical shell command from the operation ledger only
+    // when it is on the read-only allowlist and would not prompt for
+    // approval. Safe for the UI thread; no operation/ledger row is created.
+    [[nodiscard]] std::string
+    replay_read_only_command(std::string_view command);
 
     // One-shot timer scheduled by the schedule_timer tool. The host removes
     // a due timer with take_due_timer() and starts a fresh turn using its

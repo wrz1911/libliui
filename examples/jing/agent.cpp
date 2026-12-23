@@ -7100,6 +7100,21 @@ std::string Agent::operation_context(std::string_view arguments) {
         static_cast<std::uint64_t>(id), journal_limit);
 }
 
+std::string Agent::replay_read_only_command(std::string_view command) {
+    if (!shell_command_read_only(command)) {
+        return "只读重放仅允许通过只读命令白名单检查的命令";
+    }
+    if ((settings_.permission_mode == PermissionMode::workspace_write ||
+         settings_.permission_mode == PermissionMode::read_only) &&
+        !settings_.readonly_shell_auto_approve) {
+        return "当前设置要求用户审批，不能在面板内重放";
+    }
+    nlohmann::json arguments;
+    arguments["command"] = command;
+    arguments["observe_ms"] = settings_.shell_observe_ms;
+    return run_shell(arguments.dump());
+}
+
 std::string Agent::run_tool(std::string_view name,
                             std::string_view arguments,
                             std::string_view call_id) {

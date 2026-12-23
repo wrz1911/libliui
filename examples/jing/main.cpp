@@ -598,8 +598,15 @@ Rect sidebar_memory_rect() {
                 sidebar.width - 28.0f, 34.0f};
 }
 
+Rect sidebar_operations_rect() {
+    const Rect sidebar = sidebar_rect();
+    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 136.0f,
+                sidebar.width - 28.0f, 34.0f};
+}
+
 constexpr std::size_t memory_notes_panel_rows = 5;
 constexpr std::size_t memory_todos_panel_rows = 4;
+constexpr std::size_t operations_panel_rows = 6;
 
 Rect memory_panel_rect() {
     const float width = std::min(720.0f, window_width - 32.0f);
@@ -628,6 +635,26 @@ Rect memory_todo_toggle_rect(std::size_t row) {
                                        static_cast<float>(
                                            memory_notes_panel_rows) +
                     58.0f + 44.0f * static_cast<float>(row),
+                80.0f, 32.0f};
+}
+
+Rect operations_panel_rect() {
+    const float width = std::min(760.0f, window_width - 32.0f);
+    const float height = std::min(620.0f, window_height - 32.0f);
+    return Rect{(window_width - width) * 0.5f,
+                (window_height - height) * 0.5f, width, height};
+}
+
+Rect operations_close_rect() {
+    const Rect panel = operations_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + panel.height - 50.0f, 96.0f,
+                34.0f};
+}
+
+Rect operations_replay_rect(std::size_t row) {
+    const Rect panel = operations_panel_rect();
+    return Rect{panel.x + panel.width - 104.0f,
+                panel.y + 110.0f + 44.0f * static_cast<float>(row),
                 80.0f, 32.0f};
 }
 
@@ -851,7 +878,7 @@ Rect sidebar_export_rect() {
 Rect sidebar_session_viewport() {
     const Rect sidebar = sidebar_rect();
     return Rect{sidebar.x + 10.0f, sidebar.y + 206.0f,
-                sidebar.width - 20.0f, sidebar.height - 316.0f};
+                sidebar.width - 20.0f, sidebar.height - 358.0f};
 }
 
 constexpr float search_result_height = 64.0f;
@@ -13608,6 +13635,40 @@ public:
             }
             return;
         }
+        if (operations_panel_open_ && !pending_question_ &&
+            !approval_command_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                if (contains(operations_close_rect(), event.x,
+                             event.y)) {
+                    operations_panel_open_ = false;
+                    request_frame();
+                    return;
+                }
+                for (std::size_t index = 0;
+                     index < operations_snapshot_.size() &&
+                     index < operations_panel_rows;
+                     ++index) {
+                    const jing::Operation &operation =
+                        operations_snapshot_[index];
+                    if (operation.tool == "shell" &&
+                        jing::shell_command_read_only(operation.command) &&
+                        contains(operations_replay_rect(index),
+                                 event.x, event.y)) {
+                        if (agent) {
+                            const std::string replay =
+                                agent->replay_read_only_command(
+                                    operation.command);
+                            status = "重放只读命令: " +
+                                     ellipsize_utf8(replay, 100);
+                        }
+                        request_frame();
+                        return;
+                    }
+                }
+            }
+            return;
+        }
         if (memory_panel_open_ && !pending_question_ &&
             !approval_command_) {
             if (event.type == PointerEventType::press &&
@@ -14442,10 +14503,25 @@ public:
             return;
         }
         clear_text_selection();
+        if (contains(sidebar_operations_rect(), event.x, event.y)) {
+            operations_panel_open_ = !operations_panel_open_;
+            if (operations_panel_open_) {
+                refresh_operations_snapshot();
+                memory_panel_open_ = false;
+                account_panel_open_ = false;
+                jobs_panel_open_ = false;
+                model_menu_open_ = false;
+                permission_menu_open_ = false;
+                session_context_menu_open_ = false;
+            }
+            request_frame();
+            return;
+        }
         if (contains(sidebar_memory_rect(), event.x, event.y)) {
             memory_panel_open_ = !memory_panel_open_;
             if (memory_panel_open_) {
                 refresh_memory_snapshot();
+                operations_panel_open_ = false;
                 account_panel_open_ = false;
                 jobs_panel_open_ = false;
                 model_menu_open_ = false;
@@ -14458,6 +14534,7 @@ public:
         if (contains(sidebar_settings_rect(), event.x, event.y)) {
             account_panel_open_ = true;
             memory_panel_open_ = false;
+            operations_panel_open_ = false;
             model_menu_open_ = false;
             permission_menu_open_ = false;
             request_frame();
@@ -14698,6 +14775,11 @@ public:
             } else if (event.keysym == XKB_KEY_Escape) {
                 resolve_approval(false);
             }
+            return;
+        }
+        if (operations_panel_open_ && event.keysym == XKB_KEY_Escape) {
+            operations_panel_open_ = false;
+            request_frame();
             return;
         }
         if (memory_panel_open_ && event.keysym == XKB_KEY_Escape) {
@@ -15229,6 +15311,9 @@ public:
         if (memory_panel_open_) {
             refresh_memory_snapshot();
         }
+        if (operations_panel_open_) {
+            refresh_operations_snapshot();
+        }
         static const auto empty_entries_snapshot =
             std::make_shared<const std::vector<Entry>>();
         const std::vector<jing::SessionSummary> empty_sessions;
@@ -15538,6 +15623,12 @@ public:
         }
         }
         (void)canvas.base().pop_clip();
+        libliui::ui::ButtonDesc operations_button;
+        operations_button.label = "操作账本";
+        operations_button.kind = libliui::ui::ButtonKind::secondary;
+        operations_button.height = 34.0f;
+        (void)libliui::ui::draw_button(canvas, sidebar_operations_rect(),
+                                       operations_button);
         libliui::ui::ButtonDesc memory_button;
         memory_button.label = "记忆与待办";
         memory_button.kind = libliui::ui::ButtonKind::secondary;
@@ -16204,6 +16295,69 @@ public:
                 dialog.x + dialog.width - 220.0f,
                 dialog.y + dialog.height - 26.0f,
                 "Esc 关闭 · 点击“停止/取消”结束任务", TextRole::caption,
+                ThemeColor::text_dim);
+        }
+        if (operations_panel_open_ && !pending_question_ &&
+            !approval_command_ && !account_panel_open_) {
+            (void)canvas.base().fill_rect(
+                Rect{0.0f, 0.0f, size->width, size->height},
+                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+            const Rect dialog = operations_panel_rect();
+            (void)canvas.fill(dialog, 20.0f, ThemeColor::elevated);
+            (void)canvas.stroke(dialog, 20.0f, 1.0f, ThemeColor::border);
+            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 40.0f,
+                                   "操作账本", TextRole::title,
+                                   ThemeColor::text);
+            (void)canvas.draw_text(
+                dialog.x + 24.0f, dialog.y + 68.0f,
+                "最近 20 条工具调用 · 仅只读 shell 命令可在面板内重放",
+                TextRole::caption, ThemeColor::text_dim);
+            if (operations_snapshot_.empty()) {
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, dialog.y + 116.0f,
+                    "当前没有操作记录", TextRole::caption,
+                    ThemeColor::text_dim);
+            }
+            for (std::size_t index = 0;
+                 index < operations_snapshot_.size() &&
+                 index < operations_panel_rows;
+                 ++index) {
+                const jing::Operation &operation =
+                    operations_snapshot_[index];
+                const float row_y =
+                    dialog.y + 110.0f + 44.0f * static_cast<float>(index);
+                const std::string headline =
+                    operation.tool + " · " +
+                    ellipsize_utf8(operation.command, 72);
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, row_y + 18.0f, headline,
+                    TextRole::caption, ThemeColor::text);
+                const std::string detail =
+                    ellipsize_utf8(operation.workspace_root, 34) +
+                    " · " + ellipsize_utf8(operation.cwd, 34);
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, row_y + 36.0f, detail,
+                    TextRole::caption, ThemeColor::text_dim);
+                if (operation.tool == "shell" &&
+                    jing::shell_command_read_only(operation.command)) {
+                    libliui::ui::ButtonDesc replay;
+                    replay.label = "重放";
+                    replay.kind = libliui::ui::ButtonKind::secondary;
+                    replay.height = 30.0f;
+                    (void)libliui::ui::draw_button(
+                        canvas, operations_replay_rect(index), replay);
+                }
+            }
+            libliui::ui::ButtonDesc close;
+            close.label = "关闭";
+            close.kind = libliui::ui::ButtonKind::secondary;
+            close.height = 34.0f;
+            (void)libliui::ui::draw_button(canvas, operations_close_rect(),
+                                           close);
+            (void)canvas.draw_text(
+                dialog.x + dialog.width - 280.0f,
+                dialog.y + dialog.height - 26.0f,
+                "Esc 关闭 · 非只读命令不显示重放", TextRole::caption,
                 ThemeColor::text_dim);
         }
         if (memory_panel_open_ && !pending_question_ &&
@@ -17367,10 +17521,56 @@ private:
                 app->status = "已取消删除";
                 return finish();
             }
+            if (node_view == "jing.operations") {
+                app->operations_panel_open_ =
+                    !app->operations_panel_open_;
+                if (app->operations_panel_open_) {
+                    app->refresh_operations_snapshot();
+                    app->memory_panel_open_ = false;
+                    app->account_panel_open_ = false;
+                    app->jobs_panel_open_ = false;
+                    app->model_menu_open_ = false;
+                    app->permission_menu_open_ = false;
+                }
+                return finish();
+            }
+            if (node_view == "jing.operations.close") {
+                if (!app->operations_panel_open_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->operations_panel_open_ = false;
+                return finish();
+            }
+            if (node_view.starts_with("jing.operations.replay.")) {
+                if (!app->operations_panel_open_ || !app->agent) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string_view suffix = node_view.substr(
+                    std::string_view("jing.operations.replay.").size());
+                std::size_t index = 0;
+                const auto parsed = std::from_chars(
+                    suffix.data(), suffix.data() + suffix.size(), index);
+                if (parsed.ec != std::errc() ||
+                    parsed.ptr != suffix.data() + suffix.size() ||
+                    index >= app->operations_snapshot_.size()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const jing::Operation &operation =
+                    app->operations_snapshot_[index];
+                if (operation.tool != "shell" ||
+                    !jing::shell_command_read_only(operation.command)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->status = "重放只读命令: " + ellipsize_utf8(
+                    app->agent->replay_read_only_command(
+                        operation.command), 100);
+                return finish();
+            }
             if (node_view == "jing.memory") {
                 app->memory_panel_open_ = !app->memory_panel_open_;
                 if (app->memory_panel_open_) {
                     app->refresh_memory_snapshot();
+                    app->operations_panel_open_ = false;
                     app->account_panel_open_ = false;
                     app->jobs_panel_open_ = false;
                     app->model_menu_open_ = false;
@@ -17445,6 +17645,7 @@ private:
                 app->jobs_panel_open_ = !app->jobs_panel_open_;
                 if (app->jobs_panel_open_) {
                     app->memory_panel_open_ = false;
+                    app->operations_panel_open_ = false;
                     app->model_menu_open_ = false;
                     app->permission_menu_open_ = false;
                     app->session_context_menu_open_ = false;
@@ -17521,6 +17722,7 @@ private:
             if (node_view == "jing.settings") {
                 app->account_panel_open_ = true;
                 app->memory_panel_open_ = false;
+                app->operations_panel_open_ = false;
                 app->model_menu_open_ = false;
                 app->permission_menu_open_ = false;
                 return finish();
@@ -19029,6 +19231,15 @@ private:
         }
     }
 
+    void refresh_operations_snapshot() {
+        operations_snapshot_.clear();
+        if (!session_store) {
+            return;
+        }
+        operations_snapshot_ =
+            session_store->search_operations("", "", 0, 0, 20);
+    }
+
     void sync_world() {
         if (world_ == nullptr || !world_dirty_) {
             return;
@@ -19037,6 +19248,9 @@ private:
         refresh_jobs_snapshot();
         if (memory_panel_open_) {
             refresh_memory_snapshot();
+        }
+        if (operations_panel_open_) {
+            refresh_operations_snapshot();
         }
         const std::vector<jing::SessionSummary> empty_sessions;
         const std::vector<Entry> empty_entries;
@@ -19140,6 +19354,8 @@ private:
                    "创建当前会话的分支", {}, busy_);
         set_button("jing.export", sidebar_export_rect(), "导出",
                    "导出当前会话", {}, busy_);
+        set_button("jing.operations", sidebar_operations_rect(), "操作账本",
+                   "查看最近操作并重放只读 shell 命令", {}, false);
         set_button("jing.memory", sidebar_memory_rect(), "记忆与待办",
                    "查看跨会话记忆和当前会话待办", {}, false);
         set_button("jing.settings", sidebar_settings_rect(), "设置",
@@ -19368,6 +19584,88 @@ private:
                 close_button.action_count = 1;
                 set_dynamic_node(close_button);
             }
+        }
+
+        if (operations_panel_open_ && !account_panel_open_) {
+            const Rect panel = operations_panel_rect();
+            libliui_agency_node_desc panel_node{};
+            panel_node.struct_size =
+                static_cast<std::uint32_t>(sizeof(panel_node));
+            panel_node.id = "jing.operations.panel";
+            panel_node.parent = "jing.window";
+            panel_node.role = "dialog";
+            panel_node.name = "操作账本";
+            panel_node.description = "最近操作记录与只读重放";
+            panel_node.bounds[0] = panel.x;
+            panel_node.bounds[1] = panel.y;
+            panel_node.bounds[2] = panel.width;
+            panel_node.bounds[3] = panel.height;
+            set_dynamic_node(panel_node);
+            for (std::size_t index = 0;
+                 index < operations_snapshot_.size() &&
+                 index < operations_panel_rows;
+                 ++index) {
+                const jing::Operation &operation =
+                    operations_snapshot_[index];
+                libliui_agency_node_desc row{};
+                row.struct_size =
+                    static_cast<std::uint32_t>(sizeof(row));
+                const std::string row_id =
+                    "jing.operations.row." + std::to_string(index);
+                row.id = row_id.c_str();
+                row.parent = "jing.operations.panel";
+                row.role = "label";
+                row.name = operation.tool.c_str();
+                row.description = operation.command.c_str();
+                row.value = operation.command.c_str();
+                const Rect row_rect =
+                    operations_replay_rect(index);
+                row.bounds[0] = panel.x + 24.0f;
+                row.bounds[1] = row_rect.y - 8.0f;
+                row.bounds[2] = panel.width - 150.0f;
+                row.bounds[3] = 40.0f;
+                row.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+                set_dynamic_node(row);
+                if (operation.tool == "shell" &&
+                    jing::shell_command_read_only(operation.command)) {
+                    libliui_agency_node_desc replay{};
+                    replay.struct_size =
+                        static_cast<std::uint32_t>(sizeof(replay));
+                    const std::string replay_id =
+                        "jing.operations.replay." +
+                        std::to_string(index);
+                    replay.id = replay_id.c_str();
+                    replay.parent = row_id.c_str();
+                    replay.role = "button";
+                    replay.name = "重放";
+                    replay.description = "只读重放这条 shell 命令";
+                    replay.bounds[0] = row_rect.x;
+                    replay.bounds[1] = row_rect.y;
+                    replay.bounds[2] = row_rect.width;
+                    replay.bounds[3] = row_rect.height;
+                    replay.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                    replay.actions = invoke_actions;
+                    replay.action_count = 1;
+                    set_dynamic_node(replay);
+                }
+            }
+            libliui_agency_node_desc close{};
+            close.struct_size =
+                static_cast<std::uint32_t>(sizeof(close));
+            close.id = "jing.operations.close";
+            close.parent = "jing.operations.panel";
+            close.role = "button";
+            close.name = "关闭";
+            close.description = "关闭操作账本";
+            const Rect close_rect = operations_close_rect();
+            close.bounds[0] = close_rect.x;
+            close.bounds[1] = close_rect.y;
+            close.bounds[2] = close_rect.width;
+            close.bounds[3] = close_rect.height;
+            close.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+            close.actions = invoke_actions;
+            close.action_count = 1;
+            set_dynamic_node(close);
         }
 
         if (memory_panel_open_ && !account_panel_open_) {
@@ -22757,6 +23055,8 @@ private:
     bool memory_panel_open_ = false;
     std::vector<jing::MemoryNote> memory_notes_snapshot_;
     std::vector<jing::SessionTodoItem> todo_snapshot_;
+    bool operations_panel_open_ = false;
+    std::vector<jing::Operation> operations_snapshot_;
     std::optional<jing::Goal> goal_;
     std::thread worker_;
     std::shared_ptr<AgentWorkerState> worker_state_;
