@@ -1,6 +1,6 @@
 # 功能待改善清单（当前剩余）
 
-> 状态：活跃工作清单（2026-12-22 创建，2026-12-23 整理）。它不是契约、
+> 状态：活跃工作清单（2026-12-22 创建，2026-12-23 功能盘点与实测复核）。它不是契约、
 > 不是路线图，也不改变 README/PRINCIPLES 的定位。每项可以独立成一个
 > B-xxx 轮次与提交；完成一项后同步更新 `IMPLEMENTATION-STATUS.md`、
 > `DECISIONS.md` 和本页。
@@ -8,25 +8,13 @@
 > **2026-12-23 整理**：2026-12-22 的原始工单完整内容和历史记录已归档到
 > [`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md)。
 > 归档包含 IMP-01..11、13..15、17..28、32..40、43 的已完成记录，以及
-> IMP-41/42 的评估结论；这里不再重复已完成条目。当前待办、未来方向和
-> 对应的历史链接仍保留如下。
+> IMP-41/42 的评估结论；IMP-44 的多动作验收修复（B-783）和 IMP-12 的
+> P1 完成记录（B-784..786）、IMP-16 的远端能力（B-787）、IMP-46/47 的
+> journal/构建修复（B-788/B-789）也已追加到该归档。
+> 这里不再重复已完成条目。
+> 当前待办、未来方向和对应的历史链接仍保留如下。
 
 ## 当前待办
-
-- [ ] **IMP-12（P1，剩余项）Markdown P1 扩展**
-  - 已归档：P0（CommonMark + GFM 核心）与 IMP-43 输入编辑辅助已完成
-    （B-758，提交 `653662a`），详见
-    [`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md)。
-  - 剩余：inline code 底色/圆角、脚注/admonition（按需开启 md4c 扩展）、
-    专门表格布局、真实图片渲染。当前不阻塞现有 Markdown 使用，按真实消费
-    需求决定是否继续；若继续，补外观/布局测试并同步 XUN/Document 文档。
-
-- [ ] **IMP-16（P2）远端 fs_watch / process_* 边界**
-  - 现状：远端模式不支持 `fs_watch`（本机 inotify 机制），`process_*` 只观测
-    本机。B-770 已把远端 `process_*` 改为明确拒绝（fail-closed），并给
-    `fs_watch` 错误补充 `fs_list`/`fs_stat`/远端 shell 替代提示。
-  - 剩余：决定是否实现 unixd 侧 inotify/轮询事件和远端进程观测；若不实现，
-    保持工具描述/文档与错误一致并给出替代；若实现，补 unixd 协议与回归测试。
 
 - [ ] **IMP-30（P2）真实 KWin/EIS 验收脚本化**
   - 旧工单位置：[`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md)。
@@ -42,6 +30,16 @@
     格式增加，不提前建设多格式解码（B-771）。
   - 验收：至少 JPEG/WebP 解码（含错误处理、颜色空间、尺寸限制），按需补
     编码；测试、ABI/索引/文档；不引入非必要依赖。
+
+- [ ] **IMP-45（P1，真实输入验证）IME 高级状态端到端验收**
+  - text-input-v3 的 content purpose/hint、`text_change_cause`，以及 v2 的
+    action/language/preedit hint 已有实现；当前 KWin 手测只确认基础回归、
+    字段切换和 preedit 范围。cause、action/language、available actions 与
+    OSK/输入面板仍只是“代码已接入”，不能写成实机已验证。
+  - 下一步：准备可重复的输入法/OSK 前置条件与操作脚本，保存事件序列和
+    实际合成器/IME 环境；无法触发的能力明确记录环境限制，不伪造通过。
+  - 参照：[`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) 与
+    [`history/IME-RESEARCH.md`](history/IME-RESEARCH.md) §9。
 
 ## 已评估、当前不做（已归档）
 

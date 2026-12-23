@@ -574,14 +574,17 @@ header libliui/ui/dialog.h
   function libliui_ui_dialog_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_dialog_desc *, float *, float *)
 header libliui/ui/document.h
   macro LIBLIUI_UI_DOCUMENT_BLOCK_CODE = (1u << 0)
+  macro LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE = (1u << 4)
   macro LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE = (1u << 1)
   macro LIBLIUI_UI_DOCUMENT_BLOCK_RULE = (1u << 2)
+  macro LIBLIUI_UI_DOCUMENT_BLOCK_TABLE = (1u << 3)
   macro LIBLIUI_UI_DOCUMENT_RUN_BOLD = LIBLIUI_TEXT_STYLE_BOLD
+  macro LIBLIUI_UI_DOCUMENT_RUN_INLINE_CODE = (1u << 8)
   macro LIBLIUI_UI_DOCUMENT_RUN_ITALIC = LIBLIUI_TEXT_STYLE_ITALIC
   macro LIBLIUI_UI_DOCUMENT_RUN_MONO = LIBLIUI_TEXT_STYLE_MONO
   macro LIBLIUI_UI_DOCUMENT_RUN_STRIKETHROUGH = \
   macro LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE = LIBLIUI_TEXT_STYLE_UNDERLINE
-  struct libliui_ui_document_block size=48 align=8
+  struct libliui_ui_document_block size=64 align=8
     field struct_size : uint32_t @byte=0
     field runs : const libliui_ui_document_run * @byte=8
     field run_count : uint32_t @byte=16
@@ -591,11 +594,23 @@ header libliui/ui/document.h
     field style : uint32_t @byte=32
     field pad_x : float @byte=36
     field pad_y : float @byte=40
+    field table : const struct libliui_ui_document_table_desc * @byte=48
+    field image : const struct libliui_ui_document_image * @byte=56
   struct libliui_ui_document_desc size=24 align=8
     field struct_size : uint32_t @byte=0
     field blocks : const libliui_ui_document_block * @byte=8
     field block_count : uint32_t @byte=16
   struct libliui_ui_document_hit_tester incomplete
+  struct libliui_ui_document_image size=72 align=8
+    field struct_size : uint32_t @byte=0
+    field source : const char * @byte=8
+    field source_length : uint32_t @byte=16
+    field alt : const char * @byte=24
+    field alt_length : uint32_t @byte=32
+    field link : const char * @byte=40
+    field link_length : uint32_t @byte=48
+    field resolve : libliui_ui_document_image_resolve_fn @byte=56
+    field userdata : void * @byte=64
   struct libliui_ui_document_layout size=16 align=4
     field struct_size : uint32_t @byte=0
     field width : float @byte=4
@@ -621,9 +636,12 @@ header libliui/ui/document.h
     field start_byte : uint32_t @byte=8
     field end_block : uint32_t @byte=12
     field end_byte : uint32_t @byte=16
+  struct libliui_ui_document_table_desc incomplete
   typedef libliui_ui_document_block = struct libliui_ui_document_block
   typedef libliui_ui_document_desc = struct libliui_ui_document_desc
   typedef libliui_ui_document_hit_tester = struct libliui_ui_document_hit_tester
+  typedef libliui_ui_document_image = struct libliui_ui_document_image
+  typedef libliui_ui_document_image_resolve_fn = const libliui_core_image *(*)(libliui_core_canvas *, const struct libliui_ui_document_image *, uint32_t *, uint32_t *, void *)
   typedef libliui_ui_document_layout = struct libliui_ui_document_layout
   typedef libliui_ui_document_position = struct libliui_ui_document_position
   typedef libliui_ui_document_run = struct libliui_ui_document_run
@@ -702,12 +720,18 @@ header libliui/ui/document_flow.h
   function libliui_ui_document_flow_update_anchored : libliui_result (libliui_ui_document_flow *, uint32_t, float)
 header libliui/ui/document_table.h
   macro LIBLIUI_UI_DOCUMENT_TABLE_CELL_SELECTED = (1u << 0)
+  macro LIBLIUI_UI_DOCUMENT_TABLE_STRETCH = (1u << 0)
+  enum libliui_ui_document_table_alignment underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_DEFAULT = 0
+    LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_LEFT = 1
+    LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_CENTER = 2
+    LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_RIGHT = 3
   enum libliui_ui_document_table_move underlying=unsigned int size=4 align=4
     LIBLIUI_UI_DOCUMENT_TABLE_MOVE_UP = 0
     LIBLIUI_UI_DOCUMENT_TABLE_MOVE_DOWN = 1
     LIBLIUI_UI_DOCUMENT_TABLE_MOVE_LEFT = 2
     LIBLIUI_UI_DOCUMENT_TABLE_MOVE_RIGHT = 3
-  struct libliui_ui_document_table_desc size=80 align=8
+  struct libliui_ui_document_table_desc size=96 align=8
     field struct_size : uint32_t @byte=0
     field row_count : uint32_t @byte=4
     field column_count : uint32_t @byte=8
@@ -720,10 +744,15 @@ header libliui/ui/document_table.h
     field pad_y : float @byte=60
     field cell_row_spans : const uint32_t * @byte=64
     field cell_column_spans : const uint32_t * @byte=72
-  struct libliui_ui_document_table_layout size=12 align=4
+    field cell_alignments : const uint32_t * @byte=80
+    field flags : uint32_t @byte=88
+    field available_width : float @byte=92
+  struct libliui_ui_document_table_layout size=16 align=4
     field struct_size : uint32_t @byte=0
     field width : float @byte=4
     field height : float @byte=8
+    field line_count : uint32_t @byte=12
+  typedef libliui_ui_document_table_alignment = enum libliui_ui_document_table_alignment
   typedef libliui_ui_document_table_desc = struct libliui_ui_document_table_desc
   typedef libliui_ui_document_table_layout = struct libliui_ui_document_table_layout
   typedef libliui_ui_document_table_move = enum libliui_ui_document_table_move
@@ -1026,8 +1055,11 @@ header libliui/ui/list.h
   function libliui_ui_list_item_at : libliui_result (const libliui_ui_list_desc *, libliui_rect, float, float, _Bool *, int32_t *)
   function libliui_ui_list_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_list_desc *, float *, float *)
 header libliui/ui/markdown.h
+  macro LIBLIUI_UI_MARKDOWN_ADMONITIONS = (1u << 2)
   macro LIBLIUI_UI_MARKDOWN_COMMONMARK_ONLY = (1u << 0)
-  struct libliui_ui_markdown_options size=64 align=8
+  macro LIBLIUI_UI_MARKDOWN_FOOTNOTES = (1u << 1)
+  macro LIBLIUI_UI_MARKDOWN_IMAGES = (1u << 3)
+  struct libliui_ui_markdown_options size=80 align=8
     field struct_size : uint32_t @byte=0
     field indent : float @byte=4
     field after : float @byte=8
@@ -1038,6 +1070,8 @@ header libliui/ui/markdown.h
     field code_copy_link : libliui_ui_markdown_copy_link_fn @byte=40
     field code_copy_userdata : void * @byte=48
     field flags : uint32_t @byte=56
+    field image_resolve : libliui_ui_document_image_resolve_fn @byte=64
+    field image_userdata : void * @byte=72
   typedef libliui_ui_markdown_block_fn = void (*)(void *, const libliui_ui_document_block *)
   typedef libliui_ui_markdown_code_block_fn = void (*)(void *, const char *, uint32_t)
   typedef libliui_ui_markdown_copy_link_fn = const char *(*)(void *, uint32_t, uint32_t *)

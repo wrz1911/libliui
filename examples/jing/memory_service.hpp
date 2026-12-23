@@ -80,4 +80,15 @@ operation_context_json(const SessionStore &store,
 operation_journal_json(const Operation &operation,
                        std::size_t journal_limit = 20);
 
+class FileProvider;
+
+/* Remote-aware context: only a remote operation with an explicit remote
+ * provider queries that host through unixd; other operations retain the local
+ * or fail-closed behavior. */
+[[nodiscard]] std::string
+operation_context_with_provider_json(const SessionStore &store,
+                                     std::uint64_t operation_id,
+                                     std::size_t journal_limit,
+                                     const FileProvider *provider);
+
 } // namespace jing

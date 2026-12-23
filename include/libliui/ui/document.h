@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "libliui/core/error.h"
+#include "libliui/core/image.h"
 #include "libliui/ui/canvas.h"
 #include "libliui/ui/export.h"
 
@@ -17,6 +18,9 @@ extern "C" {
 #define LIBLIUI_UI_DOCUMENT_RUN_STRIKETHROUGH \
     LIBLIUI_TEXT_STYLE_STRIKETHROUGH
 #define LIBLIUI_UI_DOCUMENT_RUN_MONO LIBLIUI_TEXT_STYLE_MONO
+/* Inline code gets a rounded fill; unlike MONO, this bit is draw-only and is
+ * never forwarded to the core text shaper. */
+#define LIBLIUI_UI_DOCUMENT_RUN_INLINE_CODE (1u << 8)
 
 /*
  * Optional block-level style bits (libliui_ui_document_block::style):
@@ -29,6 +33,32 @@ extern "C" {
 #define LIBLIUI_UI_DOCUMENT_BLOCK_CODE (1u << 0)
 #define LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE (1u << 1)
 #define LIBLIUI_UI_DOCUMENT_BLOCK_RULE (1u << 2)
+/* TABLE delegates measurement/drawing/link hit-testing to document_table.h.
+ * The block has no direct text runs; table points to a borrowed descriptor. */
+#define LIBLIUI_UI_DOCUMENT_BLOCK_TABLE (1u << 3)
+/* IMAGE resolves an application-provided core Image at measure/draw time. */
+#define LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE (1u << 4)
+
+struct libliui_ui_document_image;
+
+/* canvas is NULL for offscreen measurement. Return a borrowed Image (or NULL
+ * when unavailable) and, when known, positive intrinsic pixel dimensions.
+ * No implicit file/network I/O is performed by Document. */
+typedef const libliui_core_image *(LIBLIUI_CALL *libliui_ui_document_image_resolve_fn)(
+    libliui_core_canvas *canvas, const struct libliui_ui_document_image *image,
+    uint32_t *out_width, uint32_t *out_height, void *userdata);
+
+typedef struct libliui_ui_document_image {
+    uint32_t struct_size; /* sizeof(libliui_ui_document_image) */
+    const char *source;
+    uint32_t source_length;
+    const char *alt;
+    uint32_t alt_length;
+    const char *link;
+    uint32_t link_length;
+    libliui_ui_document_image_resolve_fn resolve;
+    void *userdata;
+} libliui_ui_document_image;
 
 /*
  * Draw-only read-only document model: blocks are laid out vertically; runs in
@@ -47,6 +77,8 @@ typedef struct libliui_ui_document_run {
     uint32_t link_length;
 } libliui_ui_document_run;
 
+struct libliui_ui_document_table_desc;
+
 typedef struct libliui_ui_document_block {
     uint32_t struct_size; /* sizeof(libliui_ui_document_block) */
     const libliui_ui_document_run *runs;
@@ -61,6 +93,10 @@ typedef struct libliui_ui_document_block {
     uint32_t style; /* LIBLIUI_UI_DOCUMENT_BLOCK_* */
     float pad_x;    /* horizontal inset for CODE/QUOTE */
     float pad_y;    /* vertical inset for CODE/QUOTE */
+    /* Optional TABLE descriptor; old struct sizes keep table == nullptr. */
+    const struct libliui_ui_document_table_desc *table;
+    /* Optional IMAGE descriptor; table/image are mutually exclusive. */
+    const struct libliui_ui_document_image *image;
 } libliui_ui_document_block;
 
 typedef struct libliui_ui_document_desc {

@@ -27,6 +27,19 @@ void check(bool condition, const char *message) {
     }
 }
 
+const libliui_core_image *LIBLIUI_CALL test_image_resolve(
+    libliui_core_canvas *canvas, const libliui_ui_document_image *image,
+    std::uint32_t *width, std::uint32_t *height, void *userdata) {
+    (void)canvas;
+    (void)image;
+    if (width != nullptr) *width = 64;
+    if (height != nullptr) *height = 32;
+    if (userdata != nullptr) {
+        ++*static_cast<int *>(userdata);
+    }
+    return nullptr;
+}
+
 std::string paragraph_text(
     const libliui::ui::DocumentBuilder &builder, std::size_t block) {
     const auto &paragraph = builder.paragraphs()[block];
@@ -85,7 +98,7 @@ int main() {
             if (run.text == "bold" && run.bold) {
                 saw_bold = true;
             }
-            if (run.text == "code" && run.mono) {
+            if (run.text == "code" && run.mono && run.inline_code) {
                 saw_code = true;
             }
             if (run.text == "link" && run.underline &&
@@ -173,6 +186,40 @@ int main() {
 
     {
         DocumentBuilder builder;
+        libliui::ui::markdown::Options options;
+        options.flags = LIBLIUI_UI_MARKDOWN_IMAGES;
+        options.image_resolve = &test_image_resolve;
+        int resolve_calls = 0;
+        options.image_userdata = &resolve_calls;
+        libliui::ui::markdown::render(
+            builder, "before ![alt](asset.png) after\n", options);
+        check(builder.paragraph_count() == 3,
+              "enabled image splits preceding/image/following blocks");
+        if (builder.paragraph_count() == 3) {
+            check(paragraph_text(builder, 0) == "before " &&
+                      paragraph_text(builder, 2) == " after",
+                  "image preserves surrounding paragraph text");
+            const auto &paragraph = builder.paragraphs()[1];
+            check(paragraph.style == LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE &&
+                      paragraph.image != nullptr,
+                  "image becomes a structured Document block");
+            if (paragraph.image != nullptr) {
+                const auto &image = *paragraph.image;
+                check(std::string_view(image.source, image.source_length) ==
+                              "asset.png" &&
+                          std::string_view(image.alt, image.alt_length) ==
+                              "alt" &&
+                          std::string_view(image.link, image.link_length) ==
+                              "asset.png" &&
+                          image.resolve == &test_image_resolve &&
+                          image.userdata == &resolve_calls,
+                      "DocumentBuilder owns image source/alt/link and resolver");
+            }
+        }
+    }
+
+    {
+        DocumentBuilder builder;
         jing_render(builder,
                     "<https://example.test> and www.example.test\n");
         bool saw_absolute = false;
@@ -209,11 +256,31 @@ int main() {
         DocumentBuilder builder;
         jing_render(builder,
                     "| a | b |\n|:--|--:|\n| xxxx | y |\n");
-        check(builder.paragraph_count() == 2 &&
-                  builder.runs()[builder.paragraphs()[0].run].mono &&
-                  builder.runs()[builder.paragraphs()[0].run].bold &&
-                  paragraph_text(builder, 1) == "xxxx  │  y",
-              "aligned GFM table rows keep cells and alignment padding");
+        check(builder.paragraph_count() == 1,
+              "GFM table is one structured block");
+        const auto &paragraph = builder.paragraphs()[0];
+        check(paragraph.run_count == 0 &&
+                  paragraph.style == LIBLIUI_UI_DOCUMENT_BLOCK_TABLE &&
+                  paragraph.table != nullptr,
+              "GFM table carries a DocumentTable descriptor");
+        if (paragraph.table != nullptr) {
+            const auto &table = *paragraph.table;
+            check(table.row_count == 2 && table.column_count == 2 &&
+                      table.cell_alignments != nullptr &&
+                      table.cell_alignments[0] ==
+                          LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_LEFT &&
+                      table.cell_alignments[1] ==
+                          LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_RIGHT,
+                  "GFM table preserves row/column counts and alignment");
+            const auto &header = table.cells[0].blocks[0].runs[0];
+            const auto &body = table.cells[2].blocks[0].runs[0];
+            check((header.flags & LIBLIUI_UI_DOCUMENT_RUN_BOLD) != 0 &&
+                  (header.flags & LIBLIUI_UI_DOCUMENT_RUN_MONO) == 0 &&
+                  std::string_view(header.utf8, header.utf8_length) == "a" &&
+                  std::string_view(body.utf8, body.utf8_length) == "xxxx" &&
+                  (body.flags & LIBLIUI_UI_DOCUMENT_RUN_MONO) == 0,
+                  "table headers are bold and cells are not fake mono rows");
+        }
     }
 
     {
@@ -230,6 +297,41 @@ int main() {
         libliui::ui::markdown::render(builder, "~~literal~~\n", options);
         check(paragraph_text(builder, 0) == "~~literal~~",
               "commonmark-only disables GFM strikethrough");
+    }
+
+    {
+        const std::string extended =
+            "Text[^note].\n\n[^note]: definition\n\n> [!NOTE]\n> Read **this**.\n";
+        DocumentBuilder defaults;
+        libliui::ui::markdown::render(defaults, extended);
+        check(!defaults.empty() &&
+                  paragraph_text(defaults, 0).find("[1]") ==
+                      std::string::npos,
+              "default dialect does not expand numbered footnote references");
+
+        DocumentBuilder builder;
+        libliui::ui::markdown::Options options;
+        options.flags = LIBLIUI_UI_MARKDOWN_FOOTNOTES |
+                        LIBLIUI_UI_MARKDOWN_ADMONITIONS;
+        libliui::ui::markdown::render(builder, extended, options);
+        check(builder.paragraph_count() == 3,
+              "enabled footnote/admonition produce three blocks");
+        if (builder.paragraph_count() == 3) {
+            check(paragraph_text(builder, 0) == "Text[1]." &&
+                      paragraph_text(builder, 2) == "[1] definition",
+                  "footnote definition follows the admonition at document end");
+            check(paragraph_text(builder, 1) == "[note] Read this." &&
+                      builder.paragraphs()[1].style ==
+                          LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE,
+                  "admonition uses a labeled public quote block");
+            bool bold_this = false;
+            const auto &admonition = builder.paragraphs()[1];
+            for (std::size_t i = 0; i < admonition.run_count; ++i) {
+                const auto &run = builder.runs()[admonition.run + i];
+                bold_this |= run.text == "this" && run.bold;
+            }
+            check(bold_this, "admonition preserves inline strong runs");
+        }
     }
 
     {
@@ -306,23 +408,28 @@ int main() {
     }
 
     {
-        // GFM table: header bold mono, body mono, separator dropped.
+        // GFM table: one header row plus two body rows in structured cells.
         DocumentBuilder builder;
         jing_render(
             builder,
             "| name | value |\n|------|-------|\n| a    | 1     |\n| b    | 2     |\n",
             0.0f, 8.0f);
-        check(builder.paragraph_count() == 2, "table header + rows");
-        const auto &header = builder.paragraphs()[0];
-        check(builder.runs()[header.run].mono &&
-                  builder.runs()[header.run].bold &&
-                  paragraph_text(builder, 0) == "name  │  value",
-              "table header is bold mono cells");
-        const auto &rows = builder.paragraphs()[1];
-        check(rows.style == LIBLIUI_UI_DOCUMENT_BLOCK_CODE &&
-                  builder.runs()[rows.run].mono &&
-                  paragraph_text(builder, 1) == "a  │  1\nb  │  2",
-              "table rows are mono cells without the separator");
+        check(builder.paragraph_count() == 1,
+              "table header and body stay in one block");
+        const auto &paragraph = builder.paragraphs()[0];
+        check(paragraph.table != nullptr &&
+                  paragraph.table->row_count == 3 &&
+                  paragraph.table->column_count == 2,
+              "table descriptor has one header and two body rows");
+        if (paragraph.table != nullptr) {
+            const auto &cell = paragraph.table->cells[3];
+            check(cell.block_count == 1 &&
+                      cell.blocks[0].run_count == 1 &&
+                      std::string_view(cell.blocks[0].runs[0].utf8,
+                                       cell.blocks[0].runs[0].utf8_length) ==
+                          "1",
+                  "table body cell text survives builder ownership");
+        }
     }
 
     {

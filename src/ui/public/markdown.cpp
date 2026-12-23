@@ -1,8 +1,10 @@
 #include "libliui/ui/markdown.h"
+#include "libliui/ui/document_table.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <new>
 #include <string>
@@ -27,6 +29,8 @@ constexpr std::uint32_t kRunUnderline =
 constexpr std::uint32_t kRunStrikethrough =
     LIBLIUI_UI_DOCUMENT_RUN_STRIKETHROUGH;
 constexpr std::uint32_t kRunMono = LIBLIUI_UI_DOCUMENT_RUN_MONO;
+constexpr std::uint32_t kRunInlineCode =
+    LIBLIUI_UI_DOCUMENT_RUN_INLINE_CODE;
 constexpr std::uint32_t kBlockCode = LIBLIUI_UI_DOCUMENT_BLOCK_CODE;
 constexpr std::uint32_t kBlockQuote = LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE;
 constexpr std::uint32_t kBlockRule = LIBLIUI_UI_DOCUMENT_BLOCK_RULE;
@@ -47,8 +51,13 @@ struct Run {
     std::string link;
 };
 
+struct TableFrame;
+struct ImageFrame;
+
 struct Block {
     std::vector<Run> runs;
+    std::unique_ptr<TableFrame> table;
+    std::unique_ptr<ImageFrame> image;
     std::uint32_t style = 0;
     float before = 0.0f;
     float after = 0.0f;
@@ -218,24 +227,6 @@ std::string attribute_text(const MD_ATTRIBUTE &attribute) {
     return result;
 }
 
-std::size_t display_width(std::string_view text) {
-    std::size_t width = 0;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        if ((static_cast<unsigned char>(text[i]) & 0xc0u) != 0x80u) {
-            ++width;
-        }
-    }
-    return width;
-}
-
-std::string run_text(const std::vector<Run> &runs) {
-    std::string text;
-    for (const Run &run : runs) {
-        text += run.text;
-    }
-    return text;
-}
-
 class Renderer {
 public:
     Renderer(const libliui_ui_markdown_options &options,
@@ -317,6 +308,12 @@ private:
                      MD_FLAG_PERMISSIVEURLAUTOLINKS |
                      MD_FLAG_PERMISSIVEEMAILAUTOLINKS |
                      MD_FLAG_PERMISSIVEWWWAUTOLINKS;
+            if ((options_.flags & LIBLIUI_UI_MARKDOWN_FOOTNOTES) != 0) {
+                flags |= MD_FLAG_FOOTNOTES;
+            }
+            if ((options_.flags & LIBLIUI_UI_MARKDOWN_ADMONITIONS) != 0) {
+                flags |= MD_FLAG_ADMONITIONS;
+            }
         }
         return flags;
     }
@@ -344,7 +341,7 @@ private:
             base |= kRunStrikethrough;
         }
         if (code_ > 0) {
-            base |= kRunMono;
+            base |= kRunMono | kRunInlineCode;
         }
         return base;
     }
@@ -384,6 +381,10 @@ private:
         if (!images_.empty()) {
             images_.back().alt.append(text);
             return;
+        }
+        if (!leaf_.active && image_resume_ && tables_.empty()) {
+            begin_leaf(false, 0, false);
+            image_resume_ = false;
         }
         if (!tables_.empty() && in_table_cell_) {
             TableRow &row = tables_.back().rows.back();
@@ -482,15 +483,20 @@ private:
             next.before = 3.0f;
             next.after = 2.0f;
         }
-        if (quote_depth_ > 0) {
+        if (quote_depth_ > 0 || !admonitions_.empty()) {
             next.style = kBlockQuote;
-            next.color = kTextDim;
+            next.color = quote_depth_ > 0 ? kTextDim : options_.body_color;
             next.before = 6.0f;
             next.after = 6.0f;
             next.pad_x = 2.0f;
             next.pad_y = 4.0f;
         }
-        if (!items_.empty() && !items_.back().emitted) {
+        if (block_prefix_pending_) {
+            next.prefix = block_prefix_;
+            next.prefix_pending = true;
+            block_prefix_pending_ = false;
+            block_prefix_.clear();
+        } else if (!items_.empty() && !items_.back().emitted) {
             next.prefix = items_.back().prefix;
             next.prefix_pending = true;
         }
@@ -589,50 +595,6 @@ private:
         blocks_.push_back(std::move(code));
     }
 
-    void append_row(std::vector<Run> &out, const TableRow &row,
-                    bool header, const std::vector<std::size_t> &widths,
-                    bool aligned) {
-        for (std::size_t column = 0; column < row.cells.size(); ++column) {
-            const TableCell &cell = row.cells[column];
-            const std::uint32_t flag =
-                kRunMono | (header ? kRunBold : 0u);
-            const std::string plain = run_text(cell.runs);
-            const std::size_t cell_width = display_width(plain);
-            const std::size_t width =
-                aligned && column < widths.size() ? widths[column]
-                                                  : cell_width;
-            std::size_t padding =
-                width > cell_width ? width - cell_width : 0;
-            std::size_t left_padding = 0;
-            if (aligned && column < row.cells.size()) {
-                const std::uint32_t align = cell.align;
-                if (align == MD_ALIGN_CENTER) {
-                    left_padding = padding / 2;
-                } else if (align == MD_ALIGN_RIGHT) {
-                    left_padding = padding;
-                }
-            }
-            if (left_padding != 0) {
-                out.push_back(Run{std::string(left_padding, ' '),
-                                  kBodyRole, kTextColor, flag, {}});
-            }
-            for (const Run &source : cell.runs) {
-                Run run = source;
-                run.flags |= flag;
-                out.push_back(std::move(run));
-            }
-            const std::size_t right_padding = padding - left_padding;
-            if (right_padding != 0) {
-                out.push_back(Run{std::string(right_padding, ' '),
-                                  kBodyRole, kTextColor, flag, {}});
-            }
-            if (column + 1 < row.cells.size()) {
-                out.push_back(Run{"  │  ", kBodyRole, kTextColor,
-                                  flag, {}});
-            }
-        }
-    }
-
     void end_table() {
         if (tables_.empty()) {
             return;
@@ -642,75 +604,13 @@ private:
         if (table.rows.empty()) {
             return;
         }
-        std::vector<TableRow> headers;
-        std::vector<TableRow> bodies;
-        for (TableRow &row : table.rows) {
-            if (row.header) {
-                headers.push_back(std::move(row));
-            } else {
-                bodies.push_back(std::move(row));
-            }
-        }
-        if (headers.empty()) {
-            headers.push_back(std::move(bodies.front()));
-            bodies.erase(bodies.begin());
-        }
-        std::vector<std::uint32_t> aligns;
-        if (!headers.empty()) {
-            for (const TableCell &cell : headers.front().cells) {
-                aligns.push_back(cell.align);
-            }
-        }
-        bool aligned = false;
-        for (const std::uint32_t align : aligns) {
-            if (align != MD_ALIGN_DEFAULT) {
-                aligned = true;
-                break;
-            }
-        }
-        std::vector<std::size_t> widths(aligns.size(), 0);
-        if (aligned) {
-            const std::vector<TableRow> *groups[] = {&headers, &bodies};
-            for (const std::vector<TableRow> *row : groups) {
-                for (const TableRow &item : *row) {
-                    for (std::size_t column = 0;
-                         column < item.cells.size(); ++column) {
-                        const std::size_t width = display_width(
-                            run_text(item.cells[column].runs));
-                        if (column < widths.size()) {
-                            widths[column] = std::max(widths[column], width);
-                        }
-                    }
-                }
-            }
-        }
-        if (!headers.empty() && !headers.front().cells.empty()) {
-            Block block;
-            append_row(block.runs, headers.front(), true, widths,
-                       aligned);
-            block.before = 8.0f;
-            block.after = 2.0f;
-            block.indent = table.indent;
-            blocks_.push_back(std::move(block));
-        }
-        if (!bodies.empty()) {
-            Block block;
-            for (std::size_t row = 0; row < bodies.size(); ++row) {
-                if (row != 0) {
-                    block.runs.push_back(
-                        Run{"\n", kBodyRole, kTextColor, kRunMono, {}});
-                }
-                append_row(block.runs, bodies[row], false, widths,
-                           aligned);
-            }
-            block.style = kBlockCode;
-            block.before = 0.0f;
-            block.after = 8.0f;
-            block.indent = table.indent;
-            block.pad_x = 10.0f;
-            block.pad_y = 6.0f;
-            blocks_.push_back(std::move(block));
-        }
+        Block block;
+        block.table = std::make_unique<TableFrame>(std::move(table));
+        block.style = LIBLIUI_UI_DOCUMENT_BLOCK_TABLE;
+        block.before = 8.0f;
+        block.after = 8.0f;
+        block.indent = block.table->indent;
+        blocks_.push_back(std::move(block));
     }
 
     void enter_block(MD_BLOCKTYPE type, void *detail) {
@@ -796,6 +696,36 @@ private:
         case MD_BLOCK_HTML:
             begin_leaf(false, 0, true);
             break;
+        case MD_BLOCK_FOOTNOTE_DEF: {
+            const auto *info =
+                detail == nullptr
+                    ? nullptr
+                    : static_cast<const MD_BLOCK_FOOTNOTE_DEF_DETAIL *>(detail);
+            if (info != nullptr) {
+                block_prefix_ = "[" + std::to_string(info->id) + "] ";
+                block_prefix_pending_ = true;
+            }
+            // md4c emits simple footnote-definition contents as direct text,
+            // without an intervening MD_BLOCK_P.
+            begin_leaf(false, 0, false);
+            break;
+        }
+        case MD_BLOCK_ADMONITION: {
+            const auto *info =
+                detail == nullptr
+                    ? nullptr
+                    : static_cast<const MD_BLOCK_ADMONITION_DETAIL *>(detail);
+            std::string type =
+                info == nullptr ? std::string("note")
+                                : attribute_text(info->type);
+            if (type.empty()) {
+                type = "note";
+            }
+            admonitions_.push_back(type);
+            block_prefix_ = "[" + admonitions_.back() + "] ";
+            block_prefix_pending_ = true;
+            break;
+        }
         case MD_BLOCK_TABLE:
             tables_.push_back(TableFrame{});
             tables_.back().indent = base_indent();
@@ -831,6 +761,7 @@ private:
         (void)detail;
         if (type != MD_BLOCK_DOC) {
             end_leaf();
+            image_resume_ = false;
         }
         switch (type) {
         case MD_BLOCK_CODE:
@@ -856,6 +787,17 @@ private:
         case MD_BLOCK_TD:
             in_table_cell_ = false;
             break;
+        case MD_BLOCK_ADMONITION:
+            if (!admonitions_.empty()) {
+                admonitions_.pop_back();
+            }
+            block_prefix_pending_ = false;
+            block_prefix_.clear();
+            break;
+        case MD_BLOCK_FOOTNOTE_DEF:
+            block_prefix_pending_ = false;
+            block_prefix_.clear();
+            break;
         case MD_BLOCK_TABLE:
             end_table();
             break;
@@ -878,6 +820,16 @@ private:
         case MD_SPAN_CODE:
             ++code_;
             break;
+        case MD_SPAN_FOOTNOTE_REF: {
+            const auto *info =
+                detail == nullptr
+                    ? nullptr
+                    : static_cast<const MD_SPAN_FOOTNOTE_REF_DETAIL *>(detail);
+            if (info != nullptr) {
+                append_to_active("[" + std::to_string(info->id) + "]");
+            }
+            break;
+        }
         case MD_SPAN_A: {
             const auto *info =
                 detail == nullptr
@@ -942,6 +894,20 @@ private:
             if (alt.empty()) {
                 alt = image.target.empty() ? "image" : image.target;
             }
+            if ((options_.flags & LIBLIUI_UI_MARKDOWN_IMAGES) != 0 &&
+                tables_.empty()) {
+                image.alt = std::move(alt);
+                end_leaf();
+                Block block;
+                block.image = std::make_unique<ImageFrame>(std::move(image));
+                block.style = LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE;
+                block.before = 4.0f;
+                block.after = 4.0f;
+                block.indent = base_indent();
+                blocks_.push_back(std::move(block));
+                image_resume_ = true;
+                break;
+            }
             if (!leaf_.active && (tables_.empty() || !in_table_cell_)) {
                 break;
             }
@@ -979,8 +945,133 @@ private:
         }
     }
 
+    void emit_image(const ImageFrame &image) {
+        libliui_ui_document_image descriptor{};
+        descriptor.struct_size = sizeof(descriptor);
+        descriptor.source = image.target.empty() ? nullptr : image.target.data();
+        descriptor.source_length =
+            static_cast<std::uint32_t>(image.target.size());
+        descriptor.alt = image.alt.empty() ? nullptr : image.alt.data();
+        descriptor.alt_length = static_cast<std::uint32_t>(image.alt.size());
+        descriptor.link = image.target.empty() ? nullptr : image.target.data();
+        descriptor.link_length =
+            static_cast<std::uint32_t>(image.target.size());
+        descriptor.resolve = options_.image_resolve;
+        descriptor.userdata = options_.image_userdata;
+        libliui_ui_document_block block{};
+        block.struct_size = sizeof(block);
+        block.style = LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE;
+        block.image = &descriptor;
+        block.spacing_before = 4.0f;
+        block.spacing_after = 4.0f;
+        block.indent = base_indent();
+        on_block_(userdata_, &block);
+    }
+
+    void emit_table(const TableFrame &table) {
+        std::size_t column_count = 0;
+        for (const TableRow &row : table.rows) {
+            column_count = std::max(column_count, row.cells.size());
+        }
+        if (column_count == 0 ||
+            table.rows.size() > std::numeric_limits<std::uint32_t>::max() ||
+            column_count > std::numeric_limits<std::uint32_t>::max()) {
+            return;
+        }
+        struct CellView {
+            std::vector<libliui_ui_document_run> runs;
+            libliui_ui_document_block block{};
+            libliui_ui_document_desc document{};
+        };
+        const std::size_t cell_count = table.rows.size() * column_count;
+        std::vector<CellView> cells(cell_count);
+        std::vector<float> widths(column_count, 1.0f);
+        std::vector<std::uint32_t> alignments(
+            cell_count, LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_DEFAULT);
+        for (std::size_t r = 0; r < table.rows.size(); ++r) {
+            const TableRow &row = table.rows[r];
+            for (std::size_t c = 0; c < row.cells.size(); ++c) {
+                const TableCell &cell = row.cells[c];
+                CellView &view = cells[r * column_count + c];
+                view.runs.reserve(cell.runs.size());
+                for (const Run &source : cell.runs) {
+                    libliui_ui_document_run out{};
+                    out.struct_size = sizeof(out);
+                    out.utf8 = source.text.empty() ? nullptr
+                                                   : source.text.data();
+                    out.utf8_length =
+                        static_cast<std::uint32_t>(source.text.size());
+                    out.role = source.role;
+                    out.color = source.color;
+                    out.flags = source.flags |
+                                (row.header ? kRunBold : 0u);
+                    out.link = source.link.empty() ? nullptr
+                                                   : source.link.data();
+                    out.link_length =
+                        static_cast<std::uint32_t>(source.link.size());
+                    view.runs.push_back(out);
+                }
+                view.block.struct_size = sizeof(view.block);
+                view.block.runs = view.runs.empty() ? nullptr
+                                                    : view.runs.data();
+                view.block.run_count =
+                    static_cast<std::uint32_t>(view.runs.size());
+                view.document.struct_size = sizeof(view.document);
+                view.document.blocks = &view.block;
+                view.document.block_count = 1;
+                std::uint32_t alignment =
+                    LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_DEFAULT;
+                switch (cell.align) {
+                case MD_ALIGN_LEFT:
+                    alignment = LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_LEFT;
+                    break;
+                case MD_ALIGN_CENTER:
+                    alignment = LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_CENTER;
+                    break;
+                case MD_ALIGN_RIGHT:
+                    alignment = LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_RIGHT;
+                    break;
+                default:
+                    break;
+                }
+                alignments[r * column_count + c] = alignment;
+            }
+        }
+        libliui_ui_document_table_desc desc{};
+        desc.struct_size = sizeof(desc);
+        desc.row_count = static_cast<std::uint32_t>(table.rows.size());
+        desc.column_count = static_cast<std::uint32_t>(column_count);
+        std::vector<libliui_ui_document_desc> documents(cell_count);
+        for (std::size_t i = 0; i < cell_count; ++i) {
+            documents[i] = cells[i].document;
+        }
+        desc.cells = documents.data();
+        desc.column_widths = widths.data();
+        desc.cell_alignments = alignments.data();
+        desc.pad_x = 8.0f;
+        desc.pad_y = 4.0f;
+        desc.flags = LIBLIUI_UI_DOCUMENT_TABLE_STRETCH;
+        desc.available_width = 640.0f; // Document replaces it per viewport.
+        libliui_ui_document_block block{};
+        block.struct_size = sizeof(block);
+        block.style = LIBLIUI_UI_DOCUMENT_BLOCK_TABLE;
+        block.table = &desc;
+        block.spacing_before = 8.0f;
+        block.spacing_after = 8.0f;
+        block.indent = table.indent;
+        on_block_(userdata_, &block);
+    }
+
     void emit_blocks() {
         for (const Block &block : blocks_) {
+            if (block.image != nullptr) {
+                emit_image(*block.image);
+                continue;
+            }
+            if (block.table != nullptr) {
+                emit_table(*block.table);
+                continue;
+            }
             std::vector<libliui_ui_document_run> runs;
             runs.reserve(block.runs.size());
             for (const Run &run : block.runs) {
@@ -1023,6 +1114,10 @@ private:
     std::vector<TableFrame> tables_;
     std::vector<std::string> links_;
     std::vector<ImageFrame> images_;
+    std::vector<std::string> admonitions_;
+    std::string block_prefix_;
+    bool block_prefix_pending_ = false;
+    bool image_resume_ = false;
     Leaf leaf_;
     int quote_depth_ = 0;
     int em_ = 0;
@@ -1041,9 +1136,13 @@ private:
 
 bool valid_options(const libliui_ui_markdown_options *options) {
     if (options == nullptr ||
-        options->struct_size < sizeof(*options) ||
+        options->struct_size <
+            offsetof(libliui_ui_markdown_options, image_resolve) ||
         (options->flags &
-         ~LIBLIUI_UI_MARKDOWN_COMMONMARK_ONLY) != 0 ||
+         ~(LIBLIUI_UI_MARKDOWN_COMMONMARK_ONLY |
+           LIBLIUI_UI_MARKDOWN_FOOTNOTES |
+           LIBLIUI_UI_MARKDOWN_ADMONITIONS |
+           LIBLIUI_UI_MARKDOWN_IMAGES)) != 0 ||
         (options->code_copy_label == nullptr &&
          options->code_copy_label_length != 0)) {
         return false;
@@ -1124,7 +1223,12 @@ extern "C" libliui_result libliui_ui_markdown_render(
         const std::string_view text =
             utf8 == nullptr ? std::string_view{}
                             : std::string_view(utf8, utf8_length);
-        Renderer renderer(*options, on_block, userdata);
+        libliui_ui_markdown_options normalized = *options;
+        if (options->struct_size < sizeof(normalized)) {
+            normalized.image_resolve = nullptr;
+            normalized.image_userdata = nullptr;
+        }
+        Renderer renderer(normalized, on_block, userdata);
         return renderer.run(text);
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;

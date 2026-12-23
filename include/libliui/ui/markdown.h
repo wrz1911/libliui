@@ -18,6 +18,11 @@ extern "C" {
  * never rendered. COMMONMARK_ONLY disables those GFM extensions.
  */
 #define LIBLIUI_UI_MARKDOWN_COMMONMARK_ONLY (1u << 0)
+/* Optional md4c extensions, disabled by default and by COMMONMARK_ONLY. */
+#define LIBLIUI_UI_MARKDOWN_FOOTNOTES (1u << 1)
+#define LIBLIUI_UI_MARKDOWN_ADMONITIONS (1u << 2)
+/* Emit structured IMAGE blocks instead of inline alt/link runs. */
+#define LIBLIUI_UI_MARKDOWN_IMAGES (1u << 3)
 
 /*
  * Returns the copy link for fenced code block `ordinal` (zero-based among
@@ -48,6 +53,9 @@ typedef struct libliui_ui_markdown_options {
     libliui_ui_markdown_copy_link_fn code_copy_link;
     void *code_copy_userdata;
     uint32_t flags; /* LIBLIUI_UI_MARKDOWN_* */
+    /* Appended optional IMAGE resolver; smaller old struct sizes remain valid. */
+    libliui_ui_document_image_resolve_fn image_resolve;
+    void *image_userdata;
 } libliui_ui_markdown_options;
 
 /*

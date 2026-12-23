@@ -102,6 +102,18 @@ def hello(sock: socket.socket) -> dict:
     return json.loads(buffer.split(b"\n", 1)[0].decode("utf-8"))
 
 
+def do_named_action(node, name: str) -> bool:
+    if node is None:
+        return False
+    actions = [node.get_action_name(index)
+               for index in range(node.get_n_actions())]
+    if name not in actions:
+        print(f"AT-SPI action {name!r} missing from {actions}",
+              file=sys.stderr)
+        return False
+    return node.do_action(actions.index(name))
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_notepad_agent_persistence.py <notepad>", file=sys.stderr)
@@ -172,7 +184,7 @@ def main() -> int:
                 lambda node: (node.get_name() or "") == "查看"
                 and node.get_role_name() == "button",
             )
-            if view is None or not view.do_action(0):
+            if view is None or not do_named_action(view, "click"):
                 print("notepad View action failed", file=sys.stderr)
                 return 1
             settings = wait_for(
@@ -180,7 +192,7 @@ def main() -> int:
                 lambda node: (node.get_name() or "") == "设置..."
                 and node.get_role_name() in ("menu item", "menu_item"),
             )
-            if settings is None or not settings.do_action(0):
+            if settings is None or not do_named_action(settings, "click"):
                 print("notepad Settings action failed", file=sys.stderr)
                 return 1
             auto_allow = wait_for(
@@ -189,7 +201,7 @@ def main() -> int:
                 and (node.get_role_name() or "")
                 in ("radio button", "radio_button"),
             )
-            if auto_allow is None or not auto_allow.do_action(0):
+            if auto_allow is None or not do_named_action(auto_allow, "click"):
                 print("notepad granularity action failed", file=sys.stderr)
                 return 1
             remember = wait_for(
@@ -198,7 +210,7 @@ def main() -> int:
                 and (node.get_role_name() or "")
                 in ("toggle button", "switch", "check box"),
             )
-            if remember is None or not remember.do_action(0):
+            if remember is None or not do_named_action(remember, "toggle"):
                 print("notepad remember switch failed", file=sys.stderr)
                 return 1
             config_path = Path(config_home) / "libliui" / "notepad-agent-protocol.conf"

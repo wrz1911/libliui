@@ -8,6 +8,8 @@
 
 #include <nlohmann/json.hpp>
 #include "core/base64.hpp"
+#include "../src/unix/process.hpp"
+#include "../../examples/jing/journal_query.hpp"
 
 #include <array>
 #include <algorithm>
@@ -2710,7 +2712,8 @@ bool handle_hello(int fd, const nlohmann::json &request,
     value["boot_id"] = identity.boot_id;
     value["capabilities"] =
         nlohmann::json::array(
-            {"environment", "host.identity", "shell.run",
+            {"environment", "host.identity", "journal.query", "process.list",
+             "process.inspect", "process.tree", "shell.run",
              "shell.run.stream",
              "shell.start", "shell.poll", "shell.input",
              "shell.signal", "shell.stop", "file.open", "file.read",
@@ -2721,6 +2724,143 @@ bool handle_hello(int fd, const nlohmann::json &request,
              "directory.next",
              "directory.close"});
     response["result"] = std::move(value);
+    return send_line(fd, response);
+}
+
+bool handle_journal_query(int fd, const nlohmann::json &request) {
+    jing::JournalQuery query;
+    const auto read_string = [&](const char *name, std::string &target) {
+        if (!request.contains(name)) {
+            return true;
+        }
+        if (!request[name].is_string()) {
+            return false;
+        }
+        target = request[name].get<std::string>();
+        return true;
+    };
+    for (const auto &[name, target] : std::initializer_list<
+             std::pair<const char *, std::string *>>{
+             {"scope", &query.scope}, {"boot", &query.boot},
+             {"since", &query.since}, {"until", &query.until},
+             {"unit", &query.unit}, {"comm", &query.comm},
+             {"query", &query.query}}) {
+        if (!read_string(name, *target)) {
+            return send_error(fd, std::string("invalid journal field: ") + name,
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+    }
+    const auto integer = [&](const char *name, long long &target,
+                             long long fallback, long long minimum,
+                             long long maximum) {
+        if (!request.contains(name)) {
+            target = fallback;
+            return true;
+        }
+        if (!request[name].is_number_integer()) {
+            return false;
+        }
+        target = request[name].get<long long>();
+        return target >= minimum && target <= maximum;
+    };
+    long long limit = 50;
+    long long timeout = 2000;
+    long long pid = 0;
+    long long priority = -1;
+    if (!integer("limit", limit, 50, 1, 100) ||
+        !integer("timeout_ms", timeout, 2000, 0, 300000) ||
+        !integer("pid", pid, 0, 0, std::numeric_limits<int>::max()) ||
+        !integer("priority", priority, -1, -1, 7)) {
+        return send_error(fd, "invalid journal query range",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    query.limit = static_cast<std::size_t>(limit);
+    query.timeout_ms = timeout;
+    query.pid = static_cast<int>(pid);
+    query.priority = static_cast<int>(priority);
+    auto result = jing::query_journal(query);
+    if (!result) {
+        return send_error(fd, result.error(), LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    nlohmann::json response;
+    response["ok"] = true;
+    response["result"] = nlohmann::json::parse(jing::journal_result_json(*result));
+    const HostIdentity identity = read_host_identity();
+    response["result"]["host"] = {
+        {"host_id", identity.host_id},
+        {"hostname", identity.hostname},
+        {"boot_id", identity.boot_id},
+    };
+    return send_line(fd, response);
+}
+
+bool handle_process(int fd, const std::string &op,
+                    const nlohmann::json &request) {
+    const auto integer = [&](const char *key, long long fallback,
+                             long long minimum, long long maximum,
+                             long long &output) -> bool {
+        if (!request.contains(key)) {
+            output = fallback;
+            return true;
+        }
+        if (!request[key].is_number_integer()) {
+            return false;
+        }
+        output = request[key].get<long long>();
+        return output >= minimum && output <= maximum;
+    };
+    nlohmann::json result = nlohmann::json::object();
+    if (op == "process.list") {
+        long long limit = 50;
+        if (!integer("limit", 50, 1, 1000, limit)) {
+            return send_error(fd, "invalid process.list limit",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        const auto scanned = libliui::native::scan_processes();
+        nlohmann::json processes = nlohmann::json::array();
+        for (const auto &info : scanned) {
+            if (processes.size() >= static_cast<std::size_t>(limit)) {
+                break;
+            }
+            processes.push_back(libliui::native::process_info_json(info));
+        }
+        result["processes"] = std::move(processes);
+        result["total_seen"] = scanned.size();
+        result["truncated"] = scanned.size() > static_cast<std::size_t>(limit);
+    } else if (op == "process.inspect") {
+        long long pid = 0;
+        if (!integer("pid", 0, 1, std::numeric_limits<int>::max(), pid)) {
+            return send_error(fd, "process.inspect needs a positive pid",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        libliui::native::ProcessInfo info;
+        if (!libliui::native::read_process_info(static_cast<int>(pid), info)) {
+            return send_error(fd, "process not found or unreadable",
+                              LIBLIUI_RESULT_INVALID_STATE);
+        }
+        result = libliui::native::process_info_json(info);
+    } else if (op == "process.tree") {
+        long long limit = 200;
+        long long pid = -1;
+        if (!integer("limit", 200, 1, 1000, limit) ||
+            !integer("pid", -1, -1, std::numeric_limits<int>::max(), pid)) {
+            return send_error(fd, "invalid process.tree arguments",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        result = libliui::native::process_tree_json(
+            static_cast<int>(pid), static_cast<std::size_t>(limit));
+        if (result.value("root_missing", false)) {
+            return send_error(fd, "process tree root not found",
+                              LIBLIUI_RESULT_INVALID_STATE);
+        }
+        result.erase("root_missing");
+    } else {
+        return send_error(fd, "unsupported process operation",
+                          LIBLIUI_RESULT_UNSUPPORTED);
+    }
+    nlohmann::json response;
+    response["ok"] = true;
+    response["result"] = std::move(result);
     return send_line(fd, response);
 }
 
@@ -2741,6 +2881,13 @@ bool handle_request(int fd, RemoteFileSet &files,
     }
     if (op == "environment") {
         return handle_environment(fd);
+    }
+    if (op == "journal.query") {
+        return handle_journal_query(fd, request);
+    }
+    if (op == "process.list" || op == "process.inspect" ||
+        op == "process.tree") {
+        return handle_process(fd, op, request);
     }
     if (op == "shell.run") {
         return handle_shell(fd, request, false);

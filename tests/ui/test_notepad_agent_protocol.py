@@ -87,6 +87,18 @@ def hello(sock: socket.socket) -> dict:
     )
 
 
+def do_named_action(node, name: str) -> bool:
+    if node is None:
+        return False
+    actions = [node.get_action_name(index)
+               for index in range(node.get_n_actions())]
+    if name not in actions:
+        print(f"AT-SPI action {name!r} missing from {actions}",
+              file=sys.stderr)
+        return False
+    return node.do_action(actions.index(name))
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_notepad_agent_protocol.py <notepad>", file=sys.stderr)
@@ -185,7 +197,7 @@ def main() -> int:
                 lambda node: (node.get_name() or "") == "查看"
                 and node.get_role_name() == "button",
             )
-            if view_button is None or not view_button.do_action(0):
+            if view_button is None or not do_named_action(view_button, "click"):
                 print("Notepad AT-SPI View menu action failed", file=sys.stderr)
                 return 1
             settings = wait_for(
@@ -193,7 +205,7 @@ def main() -> int:
                 lambda node: (node.get_name() or "") == "设置..."
                 and node.get_role_name() in ("menu item", "menu_item"),
             )
-            if settings is None or not settings.do_action(0):
+            if settings is None or not do_named_action(settings, "click"):
                 print("Notepad AT-SPI Settings action failed", file=sys.stderr)
                 return 1
             auto_allow = wait_for(
@@ -202,7 +214,7 @@ def main() -> int:
                 and (node.get_role_name() or "")
                 in ("radio button", "radio_button"),
             )
-            if auto_allow is None or not auto_allow.do_action(0):
+            if auto_allow is None or not do_named_action(auto_allow, "click"):
                 print("Notepad Agent protocol granularity action failed", file=sys.stderr)
                 return 1
 
@@ -250,7 +262,7 @@ def main() -> int:
                     lambda node: (node.get_name() or "") == "断开"
                     and node.get_role_name() == "button",
                 )
-                if disconnect is None or not disconnect.do_action(0):
+                if disconnect is None or not do_named_action(disconnect, "click"):
                     print(
                         "Notepad per-client disconnect action failed",
                         file=sys.stderr,
@@ -288,7 +300,7 @@ def main() -> int:
                     and (node.get_role_name() or "")
                     in ("radio button", "radio_button"),
                 )
-                if close_mode is None or not close_mode.do_action(0):
+                if close_mode is None or not do_named_action(close_mode, "click"):
                     print(
                         "Notepad Agent protocol switch-off action failed",
                         file=sys.stderr,

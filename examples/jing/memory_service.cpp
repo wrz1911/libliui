@@ -2,6 +2,7 @@
 
 #include "journal_query.hpp"
 #include "session_store.hpp"
+#include "file_provider.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -531,6 +532,69 @@ std::string operation_context_json(const SessionStore &store,
             result["journal"] =
                 nlohmann::json{{"error", error.what()}};
         }
+    }
+    return dump_json(result);
+}
+
+std::string operation_context_with_provider_json(
+    const SessionStore &store, std::uint64_t operation_id,
+    std::size_t journal_limit, const FileProvider *provider) {
+    const auto operation = store.operation_by_id(operation_id);
+    if (!operation) {
+        return error_json("找不到该操作");
+    }
+    auto result = operation_context_core_json(store, *operation);
+    if (operation->exec_host_kind == "remote" && provider != nullptr &&
+        !provider->uses_local_paths()) {
+        nlohmann::json arguments = nlohmann::json::object();
+        arguments["scope"] = "all";
+        arguments["boot"] = !operation->exec_boot_id.empty()
+                                ? operation->exec_boot_id
+                                : (!operation->boot_id.empty()
+                                       ? operation->boot_id
+                                       : "current");
+        arguments["limit"] = std::clamp<std::size_t>(journal_limit, 1, 100);
+        arguments["timeout_ms"] = 2000;
+        const std::int64_t started = operation->started_at;
+        const std::int64_t finished = operation->finished_at > 0
+                                          ? operation->finished_at
+                                          : now_ms();
+        if (started > 0) {
+            arguments["since"] = std::to_string(
+                std::max<std::int64_t>(0, started - 2000));
+        }
+        arguments["until"] = std::to_string(
+            std::max<std::int64_t>(started, finished) + 2000);
+        auto queried = provider->process_request("journal.query",
+                                                 arguments.dump());
+        if (queried) {
+            try {
+                auto journal = nlohmann::json::parse(*queried);
+                journal["available"] = true;
+                journal["exec_host_kind"] = operation->exec_host_kind;
+                journal["exec_host_id"] = operation->exec_host_id;
+                journal["exec_hostname"] = operation->exec_hostname;
+                journal["exec_boot_id"] = operation->exec_boot_id;
+                result["journal"] = std::move(journal);
+            } catch (const std::exception &error) {
+                result["journal"] = nlohmann::json{
+                    {"available", false},
+                    {"reason", error.what()},
+                };
+            }
+        } else {
+            result["journal"] = nlohmann::json{
+                {"available", false},
+                {"reason", queried.error().message},
+                {"exec_host_kind", operation->exec_host_kind},
+                {"exec_host_id", operation->exec_host_id},
+                {"exec_hostname", operation->exec_hostname},
+                {"exec_boot_id", operation->exec_boot_id},
+            };
+        }
+    } else {
+        result["journal"] =
+            operation_context_journal_json(*operation, journal_limit);
     }
     return dump_json(result);
 }

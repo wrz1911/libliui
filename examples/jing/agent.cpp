@@ -40,6 +40,7 @@
 
 #include "libliui/net/http.hpp"
 #include "libliui/unix/unix.hpp"
+#include "../../src/unix/process.hpp"
 
 namespace jing {
 namespace {
@@ -2214,6 +2215,89 @@ std::expected<std::size_t, std::string> add_watch_tree(
     return count;
 }
 
+struct WatchSnapshotEntry {
+    std::uint32_t kind = LIBLIUI_UNIX_FILE_OTHER;
+    std::uint32_t mode = 0;
+    std::uint64_t size = 0;
+    std::int64_t mtime_ms = 0;
+    std::int64_t mtime_ns = 0;
+
+    bool operator==(const WatchSnapshotEntry &) const noexcept = default;
+};
+
+using WatchSnapshot = std::map<std::string, WatchSnapshotEntry>;
+
+bool transient_watch_miss(const FileError &error) {
+    return error.system_error == ENOENT || error.system_error == ESTALE;
+}
+
+std::expected<void, std::string> snapshot_watch_path(
+    const FileProvider &provider, const std::filesystem::path &path,
+    bool recursive, WatchSnapshot &snapshot) {
+    auto handle = provider.open(path.string(), FileOpenOptions{});
+    if (!handle) {
+        return std::unexpected(handle.error().message);
+    }
+    auto stat = (*handle)->stat();
+    if (!stat) {
+        return std::unexpected(stat.error().message);
+    }
+    snapshot[path.string()] = WatchSnapshotEntry{
+        stat->kind, stat->mode, stat->size, stat->mtime_ms, stat->mtime_ns};
+    if (stat->kind != LIBLIUI_UNIX_FILE_DIRECTORY) {
+        return {};
+    }
+    auto listing = provider.list(path.string(), 4096);
+    if (!listing) {
+        return std::unexpected(listing.error().message);
+    }
+    if (listing->truncated) {
+        return std::unexpected("remote watch directory exceeds 4096 entries: " +
+                               path.string());
+    }
+    for (const auto &entry : listing->entries) {
+        if (entry.name.empty() || entry.name == "." || entry.name == "..") {
+            continue;
+        }
+        const auto child = path / entry.name;
+        auto opened = provider.open(child.string(), FileOpenOptions{});
+        if (!opened) {
+            if (transient_watch_miss(opened.error())) {
+                continue;
+            }
+            return std::unexpected(opened.error().message);
+        }
+        auto child_stat = (*opened)->stat();
+        if (!child_stat) {
+            if (transient_watch_miss(child_stat.error())) {
+                continue;
+            }
+            return std::unexpected(child_stat.error().message);
+        }
+        snapshot[child.string()] = WatchSnapshotEntry{
+            child_stat->kind, child_stat->mode, child_stat->size,
+            child_stat->mtime_ms, child_stat->mtime_ns};
+        if (recursive && child_stat->kind == LIBLIUI_UNIX_FILE_DIRECTORY) {
+            auto nested = snapshot_watch_path(provider, child, true, snapshot);
+            if (!nested) {
+                return std::unexpected(nested.error());
+            }
+        }
+    }
+    return {};
+}
+
+std::expected<WatchSnapshot, std::string> snapshot_watch_tree(
+    const FileProvider &provider, const std::filesystem::path &root,
+    bool recursive) {
+    WatchSnapshot snapshot;
+    auto result = snapshot_watch_path(provider, root, recursive, snapshot);
+    if (!result) {
+        return std::unexpected(result.error());
+    }
+    return snapshot;
+}
+
 std::string read_text_file(const std::filesystem::path &path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) {
@@ -2223,142 +2307,18 @@ std::string read_text_file(const std::filesystem::path &path) {
                        std::istreambuf_iterator<char>());
 }
 
-struct ProcInfo {
-    int pid = 0;
-    int ppid = 0;
-    int pgrp = 0;
-    std::string state;
-    std::string comm;
-    std::string cmdline;
-    long long threads = 0;
-    unsigned long long start_time = 0;
-    unsigned long long virtual_bytes = 0;
-    long long rss_pages = 0;
-    std::string exe;
-    std::string cwd;
-};
+using ProcInfo = libliui::native::ProcessInfo;
 
 bool read_proc_info(int pid, ProcInfo &info) {
-    const std::string stat =
-        read_text_file("/proc/" + std::to_string(pid) + "/stat");
-    if (stat.empty()) {
-        return false;
-    }
-    const auto open = stat.find('(');
-    const auto close = stat.rfind(')');
-    if (open == std::string::npos || close == std::string::npos ||
-        close <= open || close + 2 >= stat.size()) {
-        return false;
-    }
-    info.pid = pid;
-    info.comm = stat.substr(open + 1, close - open - 1);
-    std::istringstream stream(stat.substr(close + 2));
-    long long ppid = 0;
-    long long pgrp = 0;
-    long long session = 0;
-    long long tty = 0;
-    long long tpgid = 0;
-    long long flags = 0;
-    long long minflt = 0;
-    long long cminflt = 0;
-    long long majflt = 0;
-    long long cmajflt = 0;
-    long long utime = 0;
-    long long stime = 0;
-    long long cutime = 0;
-    long long cstime = 0;
-    long long priority = 0;
-    long long nice = 0;
-    long long itrealvalue = 0;
-    stream >> info.state >> ppid >> pgrp >> session >> tty >> tpgid >>
-        flags >> minflt >> cminflt >> majflt >> cmajflt >> utime >>
-        stime >> cutime >> cstime >> priority >> nice >> info.threads >>
-        itrealvalue >> info.start_time >> info.virtual_bytes >>
-        info.rss_pages;
-    if (stream.fail()) {
-        return false;
-    }
-    info.ppid = static_cast<int>(ppid);
-    info.pgrp = static_cast<int>(pgrp);
-    std::string cmdline = read_text_file(
-        "/proc/" + std::to_string(pid) + "/cmdline");
-    for (char &character : cmdline) {
-        if (character == '\0') {
-            character = ' ';
-        }
-    }
-    while (!cmdline.empty() && cmdline.back() == ' ') {
-        cmdline.pop_back();
-    }
-    info.cmdline = cmdline.empty() ? info.comm : std::move(cmdline);
-    std::error_code error;
-    const auto exe = std::filesystem::read_symlink(
-        "/proc/" + std::to_string(pid) + "/exe", error);
-    if (!error) {
-        info.exe = exe.string();
-    }
-    error.clear();
-    const auto cwd = std::filesystem::read_symlink(
-        "/proc/" + std::to_string(pid) + "/cwd", error);
-    if (!error) {
-        info.cwd = cwd.string();
-    }
-    return true;
+    return libliui::native::read_process_info(pid, info);
 }
 
 nlohmann::json proc_json(const ProcInfo &info) {
-    nlohmann::json value = nlohmann::json::object();
-    value["pid"] = info.pid;
-    value["ppid"] = info.ppid;
-    value["pgrp"] = info.pgrp;
-    value["state"] = info.state;
-    value["comm"] = info.comm;
-    value["cmdline"] = info.cmdline;
-    value["threads"] = info.threads;
-    value["start_time"] = info.start_time;
-    value["virtual_bytes"] = info.virtual_bytes;
-    value["rss_pages"] = info.rss_pages;
-    if (!info.exe.empty()) {
-        value["exe"] = info.exe;
-    }
-    if (!info.cwd.empty()) {
-        value["cwd"] = info.cwd;
-    }
-    return value;
+    return libliui::native::process_info_json(info);
 }
 
 std::vector<ProcInfo> scan_proc() {
-    std::vector<ProcInfo> result;
-    std::error_code error;
-    for (const auto &entry :
-         std::filesystem::directory_iterator("/proc", error)) {
-        if (error) {
-            break;
-        }
-        const std::string name = entry.path().filename().string();
-        if (name.empty()) {
-            continue;
-        }
-        bool numeric = true;
-        for (const char character : name) {
-            if (!std::isdigit(static_cast<unsigned char>(character))) {
-                numeric = false;
-                break;
-            }
-        }
-        if (!numeric) {
-            continue;
-        }
-        ProcInfo info;
-        if (read_proc_info(std::stoi(name), info)) {
-            result.push_back(std::move(info));
-        }
-    }
-    std::sort(result.begin(), result.end(),
-              [](const ProcInfo &left, const ProcInfo &right) {
-                  return left.pid < right.pid;
-              });
-    return result;
+    return libliui::native::scan_processes();
 }
 
 bool write_text_file(const std::filesystem::path &path,
@@ -3183,8 +3143,10 @@ struct Agent::WatchJob {
     std::string id;
     int fd = -1;
     bool recursive = false;
+    bool polling = false;
     std::filesystem::path root;
     std::map<int, std::filesystem::path> descriptors;
+    WatchSnapshot snapshot;
     std::string pending;
 };
 
@@ -4724,7 +4686,7 @@ std::string Agent::fs_sync(std::string_view arguments) {
 
 std::string Agent::fs_watch(std::string_view arguments) {
     if (file_provider_ && !file_provider_->supports_watch()) {
-        return "当前文件 provider 不支持 fs_watch（远端文件事件尚未实现）；请改用 fs_list/fs_stat 轮询或远端 shell 等待命令";
+        return "当前文件 provider 不支持 fs_watch";
     }
     nlohmann::json parsed;
     try {
@@ -4750,6 +4712,32 @@ std::string Agent::fs_watch(std::string_view arguments) {
         error);
     if (error) {
         return "不能解析监听路径: " + error.message();
+    }
+    if (file_provider_ && !file_provider_->uses_local_paths()) {
+        const auto canonical = file_provider_->canonical_path(
+            parsed["path"].get<std::string>());
+        if (!canonical) {
+            return canonical.error().message;
+        }
+        auto watch = std::make_shared<WatchJob>();
+        watch->polling = true;
+        watch->recursive = recursive;
+        watch->root = std::filesystem::path(*canonical);
+        auto snapshot = snapshot_watch_tree(*file_provider_, watch->root,
+                                            recursive);
+        if (!snapshot) {
+            return snapshot.error();
+        }
+        watch->snapshot = std::move(*snapshot);
+        watch->id = "watch-" + std::to_string(next_watch_id_++);
+        watches_[watch->id] = watch;
+        nlohmann::json result = nlohmann::json::object();
+        result["watch_id"] = watch->id;
+        result["path"] = watch->root.string();
+        result["recursive"] = recursive;
+        result["watches"] = watch->snapshot.size();
+        result["polling"] = true;
+        return result.dump();
     }
     const int fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (fd < 0) {
@@ -4817,6 +4805,64 @@ std::string Agent::fs_watch_poll(std::string_view arguments) {
         return "未知 watch_id: " + watch_id;
     }
     auto watch = found->second;
+    if (watch->polling) {
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(wait_ms);
+        while (std::chrono::steady_clock::now() < deadline) {
+            const auto remaining = std::chrono::duration_cast<
+                std::chrono::milliseconds>(deadline -
+                                           std::chrono::steady_clock::now());
+            std::this_thread::sleep_for(
+                std::min(remaining, std::chrono::milliseconds(50)));
+            if (stop_requested()) {
+                break;
+            }
+        }
+        auto current = snapshot_watch_tree(*file_provider_, watch->root,
+                                           watch->recursive);
+        if (!current) {
+            return current.error();
+        }
+        nlohmann::json events = nlohmann::json::array();
+        const auto append = [&](const std::string &path,
+                                const char *action,
+                                const WatchSnapshotEntry &entry) {
+            nlohmann::json event = nlohmann::json::object();
+            event["path"] = path;
+            event["events"] = action;
+            if (entry.kind == LIBLIUI_UNIX_FILE_DIRECTORY) {
+                event["directory"] = true;
+            }
+            events.push_back(std::move(event));
+        };
+        for (const auto &[path, entry] : *current) {
+            const auto previous = watch->snapshot.find(path);
+            if (previous == watch->snapshot.end()) {
+                append(path, "create", entry);
+            } else if (previous->second != entry) {
+                append(path, "modify", entry);
+            }
+        }
+        for (const auto &[path, entry] : watch->snapshot) {
+            if (!current->contains(path)) {
+                append(path, "delete", entry);
+            }
+        }
+        const bool overflow = events.size() > max_events;
+        if (overflow) {
+            events.erase(events.begin() + static_cast<std::ptrdiff_t>(max_events),
+                         events.end());
+        }
+        watch->snapshot = std::move(*current);
+        nlohmann::json result = nlohmann::json::object();
+        result["watch_id"] = watch_id;
+        result["events"] = std::move(events);
+        result["overflow"] = overflow;
+        result["timeout"] = result["events"].empty();
+        result["watches"] = watch->snapshot.size();
+        result["polling"] = true;
+        return result.dump();
+    }
     pollfd descriptor{};
     descriptor.fd = watch->fd;
     descriptor.events = POLLIN;
@@ -4966,7 +5012,9 @@ std::string Agent::fs_watch_close(std::string_view arguments) {
     if (found == watches_.end()) {
         return "未知 watch_id: " + watch_id;
     }
-    (void)::close(found->second->fd);
+    if (found->second->fd >= 0) {
+        (void)::close(found->second->fd);
+    }
     watches_.erase(found);
     nlohmann::json result = nlohmann::json::object();
     result["watch_id"] = watch_id;
@@ -4982,8 +5030,12 @@ std::string Agent::fs_watch_list(std::string_view arguments) {
         item["watch_id"] = id;
         item["path"] = watch->root.string();
         item["recursive"] = watch->recursive;
-        item["watches"] =
-            static_cast<std::uint64_t>(watch->descriptors.size());
+        item["watches"] = static_cast<std::uint64_t>(
+            watch->polling ? watch->snapshot.size()
+                           : watch->descriptors.size());
+        if (watch->polling) {
+            item["polling"] = true;
+        }
         watches.push_back(std::move(item));
     }
     nlohmann::json result = nlohmann::json::object();
@@ -5472,7 +5524,9 @@ std::size_t Agent::pending_timer_count() const {
 
 std::string Agent::process_list(std::string_view arguments) {
     if (file_provider_ && !file_provider_->supports_local_processes()) {
-        return "远端 unixd 模式不支持 process_* 本机进程观测；请使用远端 shell 的 ps/shell_poll";
+        auto result = file_provider_->process_request("process.list",
+                                                      arguments);
+        return result ? *result : result.error().message;
     }
     nlohmann::json parsed;
     try {
@@ -5512,7 +5566,9 @@ std::string Agent::process_list(std::string_view arguments) {
 
 std::string Agent::process_inspect(std::string_view arguments) {
     if (file_provider_ && !file_provider_->supports_local_processes()) {
-        return "远端 unixd 模式不支持 process_* 本机进程观测；请使用远端 shell 的 ps/shell_poll";
+        auto result = file_provider_->process_request("process.inspect",
+                                                      arguments);
+        return result ? *result : result.error().message;
     }
     nlohmann::json parsed;
     try {
@@ -5537,7 +5593,9 @@ std::string Agent::process_inspect(std::string_view arguments) {
 
 std::string Agent::process_tree(std::string_view arguments) {
     if (file_provider_ && !file_provider_->supports_local_processes()) {
-        return "远端 unixd 模式不支持 process_* 本机进程观测；请使用远端 shell 的 ps/shell_poll";
+        auto result = file_provider_->process_request("process.tree",
+                                                      arguments);
+        return result ? *result : result.error().message;
     }
     nlohmann::json parsed;
     try {
@@ -7058,6 +7116,11 @@ std::string Agent::journal_query(std::string_view arguments) {
     }
     if (!parsed.is_object()) {
         return "journal_query 需要 JSON object 参数";
+    }
+    if (file_provider_ && !file_provider_->uses_local_paths()) {
+        auto result = file_provider_->process_request("journal.query",
+                                                      arguments);
+        return result ? *result : result.error().message;
     }
     jing::JournalQuery query;
     auto read_string = [&](const char *name,

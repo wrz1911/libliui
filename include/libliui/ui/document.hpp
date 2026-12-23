@@ -5,6 +5,7 @@
 #include <deque>
 #include <expected>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,6 +15,7 @@
 #include "libliui/core/canvas.hpp"
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/document.h"
+#include "libliui/ui/document_table.h"
 #include "libliui/ui/error.hpp"
 
 namespace libliui::ui {
@@ -27,6 +29,7 @@ struct DocumentRun {
     bool underline = false;
     bool strikethrough = false;
     bool mono = false;
+    bool inline_code = false;
     std::string_view link;
 };
 
@@ -38,6 +41,8 @@ struct DocumentBlock {
     std::uint32_t style = 0; /* LIBLIUI_UI_DOCUMENT_BLOCK_* */
     float pad_x = 0.0f;
     float pad_y = 0.0f;
+    const libliui_ui_document_table_desc *table = nullptr;
+    const libliui_ui_document_image *image = nullptr;
 };
 
 struct DocumentDesc {
@@ -87,6 +92,8 @@ public:
         std::uint32_t style = 0; /* LIBLIUI_UI_DOCUMENT_BLOCK_* */
         float pad_x = 0.0f;
         float pad_y = 0.0f;
+        const libliui_ui_document_table_desc *table = nullptr;
+    const libliui_ui_document_image *image = nullptr;
     };
 
     void add(std::string_view text, TextRole role, ThemeColor color,
@@ -173,6 +180,38 @@ public:
                                         indent, style, pad_x, pad_y});
     }
 
+    // Adds a TABLE block and deep-copies the descriptor, cells, text and links.
+    // This is intended for parser callbacks whose source descriptors are
+    // borrowed only for the duration of the callback.
+    void add_owned_table(const libliui_ui_document_table_desc &table,
+                         float before = 0.0f, float after = 0.0f,
+                         float indent = 0.0f) {
+        auto owned = copy_table(table);
+        if (!owned) {
+            return;
+        }
+        const libliui_ui_document_table_desc *descriptor = &owned->desc;
+        owned_tables_.push_back(std::move(owned));
+        paragraphs_.push_back(Paragraph{
+            runs_.size(), 0, before, after, indent,
+            LIBLIUI_UI_DOCUMENT_BLOCK_TABLE, 0.0f, 0.0f, descriptor});
+    }
+
+    // Adds an IMAGE block and copies its source/alt/link strings.
+    void add_owned_image(const libliui_ui_document_image &image,
+                         float before = 0.0f, float after = 0.0f,
+                         float indent = 0.0f) {
+        auto owned = copy_image(image);
+        if (!owned) {
+            return;
+        }
+        const libliui_ui_document_image *descriptor = &owned->desc;
+        owned_images_.push_back(std::move(owned));
+        paragraphs_.push_back(Paragraph{
+            runs_.size(), 0, before, after, indent,
+            LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE, 0.0f, 0.0f, nullptr, descriptor});
+    }
+
     // A block without text runs, e.g. LIBLIUI_UI_DOCUMENT_BLOCK_RULE.
     void add_empty_block(std::uint32_t style, float before = 0.0f,
                          float after = 0.0f, float indent = 0.0f) {
@@ -197,6 +236,8 @@ public:
                 .style = paragraph.style,
                 .pad_x = paragraph.pad_x,
                 .pad_y = paragraph.pad_y,
+                .table = paragraph.table,
+                .image = paragraph.image,
             });
         }
         return DocumentDesc{.blocks = blocks};
@@ -206,6 +247,8 @@ public:
         runs_.clear();
         paragraphs_.clear();
         owned_text_.clear();
+        owned_tables_.clear();
+        owned_images_.clear();
     }
 
     [[nodiscard]] bool empty() const noexcept {
@@ -227,9 +270,231 @@ public:
     }
 
 private:
+    struct OwnedCell {
+        std::vector<libliui_ui_document_block> blocks;
+        std::vector<std::vector<libliui_ui_document_run>> runs;
+    };
+
+    struct OwnedImage;
+
+    struct OwnedTable {
+        libliui_ui_document_table_desc desc{};
+        std::vector<float> widths;
+        std::vector<std::uint32_t> flags;
+        std::vector<const char *> links;
+        std::vector<std::uint32_t> link_lengths;
+        std::vector<std::uint32_t> row_spans;
+        std::vector<std::uint32_t> column_spans;
+        std::vector<std::uint32_t> alignments;
+        std::vector<libliui_ui_document_desc> cells;
+        std::vector<OwnedCell> storage;
+        std::deque<std::string> strings;
+        std::vector<std::unique_ptr<OwnedTable>> nested;
+        std::vector<std::unique_ptr<OwnedImage>> images;
+    };
+
+    struct OwnedImage {
+        libliui_ui_document_image desc{};
+        std::deque<std::string> strings;
+    };
+
+    static std::unique_ptr<OwnedImage>
+    copy_image(const libliui_ui_document_image &source) {
+        if ((source.source_length != 0 && source.source == nullptr) ||
+            (source.alt_length != 0 && source.alt == nullptr) ||
+            (source.link_length != 0 && source.link == nullptr)) {
+            return nullptr;
+        }
+        auto out = std::make_unique<OwnedImage>();
+        out->desc = source;
+        out->desc.struct_size = sizeof(out->desc);
+        if (source.source_length != 0) {
+            out->strings.emplace_back(source.source, source.source_length);
+            out->desc.source = out->strings.back().data();
+        }
+        if (source.alt_length != 0) {
+            out->strings.emplace_back(source.alt, source.alt_length);
+            out->desc.alt = out->strings.back().data();
+        }
+        if (source.link_length != 0) {
+            out->strings.emplace_back(source.link, source.link_length);
+            out->desc.link = out->strings.back().data();
+        }
+        return out;
+    }
+
+    static bool has_table_field(
+        const libliui_ui_document_table_desc &desc, std::size_t offset,
+        std::size_t size) noexcept {
+        return desc.struct_size >= offset + size;
+    }
+
+    static const char *copy_string(const char *data, std::uint32_t length,
+                                   OwnedTable &owner) {
+        if (length == 0) {
+            return nullptr;
+        }
+        owner.strings.emplace_back(data, length);
+        return owner.strings.back().data();
+    }
+
+    static bool copy_document(const libliui_ui_document_desc &source,
+                              OwnedCell &out, OwnedTable &owner) {
+        if ((source.block_count != 0 && source.blocks == nullptr) ||
+            source.block_count > std::numeric_limits<std::uint32_t>::max()) {
+            return false;
+        }
+        out.blocks.resize(source.block_count);
+        out.runs.resize(source.block_count);
+        for (std::uint32_t b = 0; b < source.block_count; ++b) {
+            const libliui_ui_document_block &input = source.blocks[b];
+            if ((input.run_count != 0 && input.runs == nullptr)) {
+                return false;
+            }
+            libliui_ui_document_block &block = out.blocks[b];
+            block = input;
+            block.struct_size = sizeof(block);
+            out.runs[b].resize(input.run_count);
+            for (std::uint32_t r = 0; r < input.run_count; ++r) {
+                const libliui_ui_document_run &source_run = input.runs[r];
+                if ((source_run.utf8_length != 0 &&
+                     source_run.utf8 == nullptr) ||
+                    (source_run.link_length != 0 &&
+                     source_run.link == nullptr)) {
+                    return false;
+                }
+                libliui_ui_document_run &run = out.runs[b][r];
+                run = source_run;
+                run.struct_size = sizeof(run);
+                run.utf8 = copy_string(source_run.utf8,
+                                       source_run.utf8_length, owner);
+                run.link = copy_string(source_run.link,
+                                       source_run.link_length, owner);
+            }
+            block.runs = out.runs[b].empty() ? nullptr : out.runs[b].data();
+            block.table = nullptr;
+            block.image = nullptr;
+            if (input.struct_size >=
+                    offsetof(libliui_ui_document_block, table) +
+                        sizeof(input.table) &&
+                input.table != nullptr) {
+                auto nested = copy_table(*input.table);
+                if (!nested) {
+                    return false;
+                }
+                block.table = &nested->desc;
+                owner.nested.push_back(std::move(nested));
+            }
+            if (input.struct_size >=
+                    offsetof(libliui_ui_document_block, image) +
+                        sizeof(input.image) &&
+                input.image != nullptr) {
+                auto image = copy_image(*input.image);
+                if (!image) {
+                    return false;
+                }
+                block.image = &image->desc;
+                owner.images.push_back(std::move(image));
+            }
+        }
+        return true;
+    }
+
+    static std::unique_ptr<OwnedTable>
+    copy_table(const libliui_ui_document_table_desc &source) {
+        if (source.row_count == 0 || source.column_count == 0 ||
+            source.cells == nullptr || source.column_widths == nullptr ||
+            (source.cell_links == nullptr) !=
+                (source.cell_link_lengths == nullptr)) {
+            return nullptr;
+        }
+        const std::size_t count =
+            static_cast<std::size_t>(source.row_count) * source.column_count;
+        if (source.column_count != 0 &&
+            count / source.column_count != source.row_count) {
+            return nullptr;
+        }
+        auto out = std::make_unique<OwnedTable>();
+        out->desc = source;
+        out->desc.struct_size = sizeof(out->desc);
+        out->widths.assign(source.column_widths,
+                           source.column_widths + source.column_count);
+        out->cells.resize(count);
+        out->storage.resize(count);
+        if (source.cell_flags != nullptr) {
+            out->flags.assign(source.cell_flags, source.cell_flags + count);
+        }
+        if (source.cell_links != nullptr) {
+            out->links.resize(count);
+            out->link_lengths.assign(source.cell_link_lengths,
+                                     source.cell_link_lengths + count);
+            for (std::size_t i = 0; i < count; ++i) {
+                if (source.cell_link_lengths[i] != 0 &&
+                    source.cell_links[i] == nullptr) {
+                    return nullptr;
+                }
+                out->links[i] = copy_string(source.cell_links[i],
+                                            source.cell_link_lengths[i], *out);
+            }
+        }
+        if (has_table_field(
+                source, offsetof(libliui_ui_document_table_desc,
+                                 cell_column_spans),
+                sizeof(source.cell_column_spans))) {
+            if (source.cell_row_spans != nullptr) {
+                out->row_spans.assign(source.cell_row_spans,
+                                      source.cell_row_spans + count);
+            }
+            if (source.cell_column_spans != nullptr) {
+                out->column_spans.assign(source.cell_column_spans,
+                                         source.cell_column_spans + count);
+            }
+        }
+        if (has_table_field(
+                source, offsetof(libliui_ui_document_table_desc,
+                                 cell_alignments),
+                sizeof(source.cell_alignments)) &&
+            source.cell_alignments != nullptr) {
+            out->alignments.assign(source.cell_alignments,
+                                   source.cell_alignments + count);
+        }
+        if (!has_table_field(
+                source, offsetof(libliui_ui_document_table_desc,
+                                 available_width),
+                sizeof(source.available_width))) {
+            out->desc.flags = 0;
+            out->desc.available_width = 0.0f;
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            out->cells[i] = source.cells[i];
+            out->cells[i].struct_size = sizeof(out->cells[i]);
+            if (!copy_document(source.cells[i], out->storage[i], *out)) {
+                return nullptr;
+            }
+            out->cells[i].blocks = out->storage[i].blocks.empty()
+                                       ? nullptr
+                                       : out->storage[i].blocks.data();
+        }
+        out->desc.cells = out->cells.data();
+        out->desc.column_widths = out->widths.data();
+        out->desc.cell_flags = out->flags.empty() ? nullptr : out->flags.data();
+        out->desc.cell_links = out->links.empty() ? nullptr : out->links.data();
+        out->desc.cell_link_lengths =
+            out->link_lengths.empty() ? nullptr : out->link_lengths.data();
+        out->desc.cell_row_spans =
+            out->row_spans.empty() ? nullptr : out->row_spans.data();
+        out->desc.cell_column_spans =
+            out->column_spans.empty() ? nullptr : out->column_spans.data();
+        out->desc.cell_alignments =
+            out->alignments.empty() ? nullptr : out->alignments.data();
+        return out;
+    }
+
     std::vector<DocumentRun> runs_;
     std::vector<Paragraph> paragraphs_;
     std::deque<std::string> owned_text_;
+    std::vector<std::unique_ptr<OwnedTable>> owned_tables_;
+    std::vector<std::unique_ptr<OwnedImage>> owned_images_;
 };
 
 namespace detail {
@@ -279,7 +544,10 @@ make_document_view(const DocumentDesc &desc) {
                 (run.strikethrough
                      ? LIBLIUI_UI_DOCUMENT_RUN_STRIKETHROUGH
                      : 0u) |
-                (run.mono ? LIBLIUI_UI_DOCUMENT_RUN_MONO : 0u);
+                (run.mono ? LIBLIUI_UI_DOCUMENT_RUN_MONO : 0u) |
+                (run.inline_code
+                     ? LIBLIUI_UI_DOCUMENT_RUN_INLINE_CODE
+                     : 0u);
             public_run.link = run.link.empty() ? nullptr : run.link.data();
             public_run.link_length =
                 static_cast<std::uint32_t>(run.link.size());
@@ -297,6 +565,8 @@ make_document_view(const DocumentDesc &desc) {
         public_block.style = block.style;
         public_block.pad_x = block.pad_x;
         public_block.pad_y = block.pad_y;
+        public_block.table = block.table;
+        public_block.image = block.image;
         view.blocks.push_back(public_block);
     }
     return view;

@@ -65,7 +65,10 @@ AT-SPI 的 `unknown`，不会误作 `grouping`。
 - World 节点有显式 `actions` 时，适配器把全部动作按顺序交给
   `libliui_ui_a11y_node.actions`，AT-SPI Action 的 `NActions`/`GetName`/
   `GetActions`/`DoAction` 使用同一索引并路由回对应 World action；回调携带
-  动作名后再经 `libliui_agency_world_invoke_action` 执行。
+  动作名后再经 `libliui_agency_world_invoke_action` 执行。客户端不得假定索引
+  0 是 `click`：例如 UI 投影可显式提供 `focus, click`，需要主激活时应先以
+  `GetName` 找到目标动作，再把对应索引传给 `DoAction`；`focus` 只移动焦点，
+  不代表点击。
 - UI 无障碍桥对没有显式动作的旧节点仍保留按角色推导的单动作路径
   （`click`/`invoke`/`activate`/`toggle` 的旧规则），用于兼容既有 UI 控件；
   这不是 World 动作数量的限制。

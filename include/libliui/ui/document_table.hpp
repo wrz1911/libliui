@@ -15,12 +15,20 @@
 
 namespace libliui::ui {
 
+enum class DocumentTableAlignment : std::uint32_t {
+    default_alignment = LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_DEFAULT,
+    left = LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_LEFT,
+    center = LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_CENTER,
+    right = LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_RIGHT,
+};
+
 struct DocumentTableCell {
     DocumentDesc document;
     std::string_view link;
     bool selected = false;
     std::uint32_t row_span = 1;
     std::uint32_t column_span = 1;
+    DocumentTableAlignment alignment = DocumentTableAlignment::default_alignment;
 };
 
 struct DocumentTableDesc {
@@ -29,11 +37,14 @@ struct DocumentTableDesc {
     std::uint32_t row_count = 0;
     float pad_x = 8.0f;
     float pad_y = 4.0f;
+    std::uint32_t flags = 0; /* LIBLIUI_UI_DOCUMENT_TABLE_* */
+    float available_width = 0.0f;
 };
 
 struct DocumentTableLayout {
     float width = 0.0f;
     float height = 0.0f;
+    std::uint32_t line_count = 0;
 };
 
 struct DocumentTableCellHit {
@@ -75,6 +86,7 @@ struct DocumentTableView {
     std::vector<std::uint32_t> link_lengths;
     std::vector<std::uint32_t> row_spans;
     std::vector<std::uint32_t> column_spans;
+    std::vector<std::uint32_t> alignments;
 };
 
 inline std::expected<DocumentTableView, Error>
@@ -105,6 +117,7 @@ make_document_table_view(const DocumentTableDesc &desc) {
     view.link_lengths.reserve(desc.cells.size());
     view.row_spans.reserve(desc.cells.size());
     view.column_spans.reserve(desc.cells.size());
+    view.alignments.reserve(desc.cells.size());
     for (std::size_t i = 0; i < desc.cells.size(); ++i) {
         const DocumentTableCell &cell = desc.cells[i];
         libliui_ui_document_desc public_document{};
@@ -123,6 +136,8 @@ make_document_table_view(const DocumentTableDesc &desc) {
         view.row_spans.push_back(cell.row_span == 0 ? 1 : cell.row_span);
         view.column_spans.push_back(
             cell.column_span == 0 ? 1 : cell.column_span);
+        view.alignments.push_back(
+            static_cast<std::uint32_t>(cell.alignment));
     }
     return view;
 }
@@ -144,6 +159,9 @@ public_document_table_desc(const DocumentTableDesc &desc,
     public_desc.pad_y = desc.pad_y;
     public_desc.cell_row_spans = view.row_spans.data();
     public_desc.cell_column_spans = view.column_spans.data();
+    public_desc.cell_alignments = view.alignments.data();
+    public_desc.flags = desc.flags;
+    public_desc.available_width = desc.available_width;
     return public_desc;
 }
 

@@ -111,6 +111,31 @@
   fd 的 RESOLVE_BENEATH 锚定、服务端 file.stage/file.commit、内容哈希 CAS、
   PRIVATE 创建模式、可选 token gate 与 cgroup 失败关闭。token 是共享
   env token，不能替代不同 UID/网关隔离；不要暴露 unixd socket 给不可信客户端。
+- **AT-SPI 多动作验收（2026-12-23，B-783）**：World 显式 `actions` 按顺序
+  映射到 AT-SPI Action；不能假定 `do_action(0)` 是 click。UI 投影可能声明
+  `focus, click`，测试和客户端必须先用 `get_action_name(index)` 找目标动作再
+  调用对应索引；focus 不等于 activate。不要为修复旧测试而重排 World 公共
+  动作列表或让显式索引路由到其他动作。
+- **Document inline code（2026-12-23，B-784）**：`INLINE_CODE` 是 Document
+  的 draw-only run 标志，不能传给核心 text style/shaper。它用原 run 字节范围
+  生成逐行圆角底色，不改变布局/命中/选区；代码块仍只用 MONO，不能凭 mono
+  同时给块级代码套 inline 背景。
+- **Document 表格（2026-12-23，B-785）**：TABLE 是没有直接 run 的结构化块，
+  不能落入 RULE 的空块分支；Document 的正常/离屏测量和链接命中必须共享
+  DocumentTable 布局。STRETCH 下列宽是权重，available_width 由 Document 按
+  当前视口覆盖；单元格居右/居中同时影响绘制和命中。Builder 必须深拷贝回调
+  描述符，不能保存解析器临时指针。
+- **Markdown 图片与可选扩展（2026-12-23，B-786）**：FOOTNOTES/ADMONITIONS/
+  IMAGES 默认关闭。DocumentImage 只保存 source/alt/link 和应用 resolver，不做
+  隐式文件/网络 I/O；离屏测量 canvas=null，绘制时返回借用核心 Image。普通段落
+  的图片块必须保留前后文本；表格单元格仍走 alt/link 回退。`ui.document_image`
+  用真实 Vulkan Image Paint 读回像素，不只检查 resolver 调用。
+- **远端 watch/process（2026-12-23，B-787）**：远端 fs_watch 是 Provider 快照
+  轮询，必须标记 polling=true，支持递归/create/modify/delete/超时/overflow；
+  不冒充 inotify。process_* 通过 unixd process.list/inspect/tree 读取执行主机
+  /proc；Agent 与 unixd 共用 `src/unix/process.cpp`。服务不可用或 provider 未实现
+  时 fail-closed，不回退本机进程。`jing.remote_fs_edit` 同时覆盖真实 watch 和
+  进程路径。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

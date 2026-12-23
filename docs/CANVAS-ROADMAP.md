@@ -35,7 +35,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/italic/underline/strikethrough/overline、run 级 family/weight、行高/字距、装饰颜色/厚度（B-592/B-598/B-757）；Text outline Path（B-593）与 outline_supported 能力查询（B-759）；BuiltLayout 缓存（B-594） | 颜色/位图字形的位图轮廓/纹理掩码、更多装饰遮罩复用 |
 | Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | v0 缺口与下一批候选见 [`MATERIAL.md`](MATERIAL.md)；无 ImGui 式任意用户 draw callback，以 Material/Layer 为受控扩展入口 |
 | World | Canvas 状态/对象与 Agency 投影；B-764 所有者作用域关联既有 draw* 并发布 `:draw` 子节点 | 关联仍要求调用方显式 begin/end；不做自动推断 |
-| 性能 | GPU fill mask、内容键缓存、LRU、微基准 | 真正新几何的掩码仍同步生成；缺真实窗口帧级基准 |
+| 性能 | GPU fill mask、内容键缓存、LRU、微基准、真实窗口 CPU/GPU/present 基准 | 真正新几何的掩码仍同步生成；CPU 记录、GPU draw、present 与 capture/readback 必须分开解读 |
 
 ## 3. 对照结论
 

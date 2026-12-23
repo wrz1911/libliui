@@ -48,23 +48,62 @@ class ModelHandler(BaseHTTPRequestHandler):
         if last.get("role") == "tool":
             message = {"role": "assistant", "content": "远端原子编辑完成"}
         else:
-            path = last_user.split()[-1] if last_user.split() else ""
+            words = last_user.split()
+            command = words[0] if words else ""
+            name = "fs_edit"
+            call_id = "remote-edit"
+            arguments = {
+                "path": words[-1] if words else "",
+                "old_string": "alpha",
+                "new_string": "ALPHA",
+            }
+            if command == "watch-create":
+                name = "fs_watch"
+                call_id = "remote-watch-create"
+                arguments = {"path": words[-1], "recursive": True}
+            elif command == "watch-poll":
+                name = "fs_watch_poll"
+                call_id = "remote-watch-poll"
+                arguments = {"watch_id": words[-1], "wait_ms": 0}
+            elif command == "watch-close":
+                name = "fs_watch_close"
+                call_id = "remote-watch-close"
+                arguments = {"watch_id": words[-1]}
+            elif command == "process-list":
+                name = "process_list"
+                call_id = "remote-process-list"
+                arguments = {"limit": 1000}
+            elif command == "process-inspect":
+                name = "process_inspect"
+                call_id = "remote-process-inspect"
+                arguments = {"pid": int(words[-1])}
+            elif command == "process-tree":
+                name = "process_tree"
+                call_id = "remote-process-tree"
+                arguments = {"pid": int(words[-1]), "limit": 1000}
+            elif command == "journal-query":
+                name = "journal_query"
+                call_id = "remote-journal-query"
+                arguments = {"scope": "all", "boot": "current", "limit": 1}
+            elif command == "operation-search":
+                name = "operation_search"
+                call_id = "remote-operation-search"
+                arguments = {"query": "", "limit": 100}
+            elif command == "operation-context":
+                name = "operation_context"
+                call_id = "remote-operation-context"
+                arguments = {"operation_id": int(words[-1]),
+                             "journal_limit": 5}
             message = {
                 "role": "assistant",
                 "content": "",
                 "tool_calls": [
                     {
-                        "id": "remote-edit",
+                        "id": call_id,
                         "type": "function",
                         "function": {
-                            "name": "fs_edit",
-                            "arguments": json.dumps(
-                                {
-                                    "path": path,
-                                    "old_string": "alpha",
-                                    "new_string": "ALPHA",
-                                }
-                            ),
+                            "name": name,
+                            "arguments": json.dumps(arguments),
                         },
                     }
                 ],
@@ -211,6 +250,127 @@ def main() -> int:
         ]
         if leftovers:
             raise RuntimeError(f"remote fs_edit left temp files: {leftovers}")
+
+        def call_remote_tool(request_id: int, text: str,
+                             title: str) -> str:
+            process.stdin.write(
+                json.dumps({"id": request_id, "type": "prompt",
+                            "text": text}) + "\n"
+            )
+            process.stdin.flush()
+            result_text = ""
+            deadline = time.time() + 20.0
+            while time.time() < deadline:
+                value = wait_for(
+                    lambda item: True,
+                    timeout=max(0.1, deadline - time.time()),
+                )
+                if value.get("type") == "approval_request":
+                    raise RuntimeError(f"{title} unexpectedly asked approval")
+                if value.get("type") != "event":
+                    continue
+                if (value.get("event") == "tool_result"
+                        and value.get("title", "").startswith(title)):
+                    result_text = str(value.get("text", ""))
+                if value.get("event") == "turn_finished":
+                    break
+            if not result_text:
+                raise RuntimeError(f"{title} returned no result")
+            return result_text
+
+        watch_text = call_remote_tool(
+            10, f"watch-create {workspace}", "fs_watch"
+        )
+        watch = json.loads(watch_text)
+        watch_id = watch.get("watch_id", "")
+        if not watch_id or watch.get("polling") is not True:
+            raise RuntimeError(f"remote watch is not polling: {watch_text}")
+        nested = os.path.join(workspace, "nested")
+        os.makedirs(nested, exist_ok=True)
+        watched_file = os.path.join(nested, "event.txt")
+        with open(watched_file, "w", encoding="utf-8") as handle:
+            handle.write("created")
+        created = json.loads(call_remote_tool(
+            11, f"watch-poll {watch_id}", "fs_watch_poll"
+        ))
+        if not any(event.get("path") == watched_file and
+                   event.get("events") == "create"
+                   for event in created.get("events", [])):
+            raise RuntimeError(f"remote watch missed create: {created}")
+        with open(watched_file, "a", encoding="utf-8") as handle:
+            handle.write("-modified")
+        modified = json.loads(call_remote_tool(
+            12, f"watch-poll {watch_id}", "fs_watch_poll"
+        ))
+        if not any(event.get("path") == watched_file and
+                   event.get("events") == "modify"
+                   for event in modified.get("events", [])):
+            raise RuntimeError(f"remote watch missed modify: {modified}")
+        os.unlink(watched_file)
+        deleted = json.loads(call_remote_tool(
+            13, f"watch-poll {watch_id}", "fs_watch_poll"
+        ))
+        if not any(event.get("path") == watched_file and
+                   event.get("events") == "delete"
+                   for event in deleted.get("events", [])):
+            raise RuntimeError(f"remote watch missed delete: {deleted}")
+        closed = json.loads(call_remote_tool(
+            14, f"watch-close {watch_id}", "fs_watch_close"
+        ))
+        if closed.get("closed") is not True:
+            raise RuntimeError(f"remote watch close failed: {closed}")
+
+        listed = json.loads(call_remote_tool(
+            15, "process-list", "process_list"
+        ))
+        if not any(item.get("pid") == daemon.pid
+                   for item in listed.get("processes", [])):
+            raise RuntimeError(f"remote process list missed unixd: {listed}")
+        inspected = json.loads(call_remote_tool(
+            16, f"process-inspect {daemon.pid}", "process_inspect"
+        ))
+        if (inspected.get("pid") != daemon.pid or
+                unixd_binary not in inspected.get("cmdline", "")):
+            raise RuntimeError(f"remote process inspect mismatch: {inspected}")
+        tree = json.loads(call_remote_tool(
+            17, f"process-tree {daemon.pid}", "process_tree"
+        ))
+        nodes = tree.get("nodes", [])
+        if not nodes or nodes[0].get("pid") != daemon.pid:
+            raise RuntimeError(f"remote process tree has wrong root: {tree}")
+        missing = call_remote_tool(
+            18, "process-inspect 99999999", "process_inspect"
+        )
+        if not missing or missing.lstrip().startswith("{"):
+            raise RuntimeError(f"missing process returned a fake object: {missing}")
+        journal = json.loads(call_remote_tool(
+            19, "journal-query", "journal_query"
+        ))
+        if (not isinstance(journal.get("entries"), list) or
+                not journal.get("host", {}).get("host_id") or
+                not journal.get("host", {}).get("boot_id")):
+            raise RuntimeError(f"remote journal result lacks host identity: {journal}")
+        operation_list = json.loads(call_remote_tool(
+            20, "operation-search", "operation_search"
+        ))
+        operations = operation_list.get("operations", [])
+        operation_id = next(
+            (item.get("id") for item in operations
+             if item.get("tool") == "fs_edit"),
+            None,
+        )
+        if operation_id is None:
+            raise RuntimeError(f"remote operation_search missed fs_edit: {operation_list}")
+        context = json.loads(call_remote_tool(
+            21, f"operation-context {operation_id}", "operation_context"
+        ))
+        context_journal = context.get("journal", {})
+        if (context_journal.get("available") is not True or
+                context_journal.get("exec_host_kind") != "remote" or
+                not context_journal.get("exec_host_id") or
+                not context_journal.get("exec_boot_id")):
+            raise RuntimeError(f"remote operation journal attribution failed: {context}")
+
         process.stdin.write(json.dumps({"id": 9, "type": "shutdown"}) + "\n")
         process.stdin.flush()
         process.wait(timeout=15)

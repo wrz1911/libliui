@@ -1,4 +1,6 @@
 if(LIBLIUI_BUILD_DESKTOP AND LIBLIUI_BUILD_IMAGE)
+    find_package(ZLIB REQUIRED)
+    pkg_check_modules(ZSTD REQUIRED IMPORTED_TARGET libzstd)
     add_executable(libliui_local_opt_bench
         local_opt_bench.cpp
         ${PROJECT_SOURCE_DIR}/examples/jing/session_store.cpp
@@ -8,7 +10,8 @@ if(LIBLIUI_BUILD_DESKTOP AND LIBLIUI_BUILD_IMAGE)
         ${PROJECT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_local_opt_bench PRIVATE
         libliui_desktop libliui_image
-        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+        nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB
+        PkgConfig::ZSTD Threads::Threads)
     target_compile_options(libliui_local_opt_bench PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers)

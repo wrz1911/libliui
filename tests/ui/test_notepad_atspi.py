@@ -38,6 +38,18 @@ def wait_for(app, predicate, timeout=8.0):
     return None
 
 
+def do_named_action(node, name: str) -> bool:
+    if node is None:
+        return False
+    actions = [node.get_action_name(index)
+               for index in range(node.get_n_actions())]
+    if name not in actions:
+        print(f"AT-SPI action {name!r} missing from {actions}",
+              file=sys.stderr)
+        return False
+    return node.do_action(actions.index(name))
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_notepad_atspi.py <notepad>", file=sys.stderr)
@@ -113,7 +125,7 @@ def main() -> int:
         if window is None or help_button is None:
             print("Notepad AT-SPI window/help button missing", file=sys.stderr)
             return 1
-        if not help_button.do_action(0):
+        if not do_named_action(help_button, "click"):
             print("Notepad AT-SPI help action was rejected", file=sys.stderr)
             return 1
 
@@ -122,7 +134,7 @@ def main() -> int:
             lambda node: (node.get_name() or "") == "关于 Notepad"
             and node.get_role_name() in ("menu item", "menu_item"),
         )
-        if about is None or not about.do_action(0):
+        if about is None or not do_named_action(about, "click"):
             print("Notepad AT-SPI About action failed", file=sys.stderr)
             return 1
         dialog = wait_for(

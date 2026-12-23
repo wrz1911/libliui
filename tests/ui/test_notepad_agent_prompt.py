@@ -65,6 +65,18 @@ def read_message(sock: socket.socket) -> dict:
     return json.loads(buffer.split(b"\n", 1)[0].decode("utf-8"))
 
 
+def do_named_action(node, name: str) -> bool:
+    if node is None:
+        return False
+    actions = [node.get_action_name(index)
+               for index in range(node.get_n_actions())]
+    if name not in actions:
+        print(f"AT-SPI action {name!r} missing from {actions}",
+              file=sys.stderr)
+        return False
+    return node.do_action(actions.index(name))
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_notepad_agent_prompt.py <notepad>", file=sys.stderr)
@@ -183,7 +195,7 @@ def main() -> int:
                     and (node.get_role_name() or "")
                     in ("toggle button", "switch", "check box"),
                 )
-                if act_switch is None or not act_switch.do_action(0):
+                if act_switch is None or not do_named_action(act_switch, "toggle"):
                     print("notepad capability reduction switch failed", file=sys.stderr)
                     return 1
                 allow = wait_for(
@@ -191,7 +203,7 @@ def main() -> int:
                     lambda node: (node.get_name() or "") == "允许"
                     and node.get_role_name() == "button",
                 )
-                if allow is None or not allow.do_action(0):
+                if allow is None or not do_named_action(allow, "click"):
                     print("notepad approval Allow action failed", file=sys.stderr)
                     return 1
                 response = read_message(sock)

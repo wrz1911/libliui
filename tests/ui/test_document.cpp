@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "internal.hpp"
 #include "libliui/ui/document.h"
@@ -631,6 +632,128 @@ int document_table_failures() {
               "column span cell rect resolves origin");
     }
     {
+        const uint32_t alignments[4] = {
+            LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_RIGHT,
+            LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_CENTER,
+            LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_LEFT,
+            LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_DEFAULT
+        };
+        libliui_ui_document_table_desc stretched = table;
+        stretched.cell_alignments = alignments;
+        stretched.flags = LIBLIUI_UI_DOCUMENT_TABLE_STRETCH;
+        stretched.available_width = 300.0f;
+        libliui_ui_document_table_layout stretched_layout{};
+        stretched_layout.struct_size = sizeof(stretched_layout);
+        check(libliui_ui_document_table_measure(
+                  &canvas, &stretched, &stretched_layout) ==
+                      LIBLIUI_RESULT_OK &&
+                  std::fabs(stretched_layout.width - 300.0f) < 0.01f,
+              "stretch table distributes weights over available width");
+        check(libliui_ui_document_table_draw(
+                  &canvas, &stretched,
+                  libliui_rect{10.0f, 10.0f, stretched_layout.width,
+                               stretched_layout.height}) ==
+                  LIBLIUI_RESULT_OK,
+              "stretch and aligned table draw");
+        check(libliui_ui_document_table_link_at(
+                  &canvas, &stretched, 5.0f, 6.0f, &hit, &link,
+                  &link_length) == LIBLIUI_RESULT_OK && !hit,
+              "right-aligned run is not hit at the old left position");
+        check(libliui_ui_document_table_link_at(
+                  &canvas, &stretched, 145.0f, 6.0f, &hit, &link,
+                  &link_length) == LIBLIUI_RESULT_OK && hit &&
+                  std::string_view(link, link_length) == "run://a",
+              "right-aligned run link uses the aligned content origin");
+    }
+    {
+        const uint32_t document_alignments[4] = {
+            LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_RIGHT,
+            LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_CENTER,
+            LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_LEFT,
+            LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_DEFAULT
+        };
+        libliui_ui_document_table_desc stretched = table;
+        stretched.cell_alignments = document_alignments;
+        stretched.flags = LIBLIUI_UI_DOCUMENT_TABLE_STRETCH;
+        stretched.available_width = 300.0f;
+        libliui_ui_document_block table_block{};
+        table_block.struct_size = sizeof(table_block);
+        table_block.style = LIBLIUI_UI_DOCUMENT_BLOCK_TABLE;
+        table_block.table = &stretched;
+        libliui_ui_document_desc containing{};
+        containing.struct_size = sizeof(containing);
+        containing.blocks = &table_block;
+        containing.block_count = 1;
+        libliui_ui_document_layout containing_layout{};
+        containing_layout.struct_size = sizeof(containing_layout);
+        check(libliui_ui_document_measure(
+                  &canvas, &containing, 300.0f, &containing_layout) ==
+                      LIBLIUI_RESULT_OK &&
+                  std::fabs(containing_layout.width - 300.0f) < 0.01f &&
+                  containing_layout.line_count >= 2,
+              "Document measures a structured table block");
+        check(libliui_ui_document_draw(
+                  &canvas, &containing,
+                  libliui_rect{0.0f, 0.0f, 300.0f,
+                               containing_layout.height}) ==
+                  LIBLIUI_RESULT_OK,
+              "Document draws a structured table block");
+        const libliui_result delegated_link = libliui_ui_document_link_at(
+            &canvas, &containing, 300.0f, 145.0f, 6.0f, &hit,
+            &link, &link_length);
+        if (delegated_link != LIBLIUI_RESULT_OK || !hit) {
+            std::fprintf(stderr,
+                         "document table link result=%d hit=%d length=%u\n",
+                         delegated_link, hit ? 1 : 0, link_length);
+        }
+        check(delegated_link == LIBLIUI_RESULT_OK && hit &&
+                  std::string_view(link, link_length) == "run://a",
+              "Document delegates table link hit-testing");
+
+        libliui::ui::DocumentBuilder builder;
+        builder.add_owned_table(stretched);
+        std::vector<libliui::ui::DocumentBlock> owned_blocks;
+        const auto owned = builder.make(owned_blocks);
+        auto owned_view = libliui::ui::detail::make_document_view(owned);
+        check(owned_view.has_value(),
+              "DocumentBuilder table converts to the public C view");
+        if (owned_view) {
+            const auto public_owned =
+                libliui::ui::detail::public_document_desc(owned, *owned_view);
+            libliui_ui_document_layout owned_layout{};
+            owned_layout.struct_size = sizeof(owned_layout);
+            check(libliui_ui_document_measure(
+                      &canvas, &public_owned, 300.0f, &owned_layout) ==
+                          LIBLIUI_RESULT_OK &&
+                      std::fabs(owned_layout.width - 300.0f) < 0.01f,
+                  "DocumentBuilder owns a copied table descriptor");
+        }
+
+        libliui_ui_document_hit_tester *tester = nullptr;
+        check(libliui_ui_document_hit_tester_create(theme, &tester) ==
+                      LIBLIUI_RESULT_OK &&
+                  tester != nullptr,
+              "table offscreen tester create");
+        if (tester != nullptr) {
+            libliui_ui_document_layout offscreen_layout{};
+            offscreen_layout.struct_size = sizeof(offscreen_layout);
+            check(libliui_ui_document_hit_tester_measure(
+                      tester, &containing, 300.0f, &offscreen_layout) ==
+                          LIBLIUI_RESULT_OK &&
+                      std::fabs(offscreen_layout.width -
+                                containing_layout.width) < 0.01f &&
+                      std::fabs(offscreen_layout.height -
+                                containing_layout.height) < 0.01f,
+                  "offscreen and canvas table layout match");
+            check(libliui_ui_document_hit_tester_link_at(
+                      tester, &containing, 300.0f, 145.0f, 6.0f, &hit,
+                      &link, &link_length) == LIBLIUI_RESULT_OK && hit &&
+                      std::string_view(link, link_length) == "run://a",
+                  "offscreen table link hit uses aligned coordinates");
+            libliui_ui_document_hit_tester_destroy(tester);
+        }
+    }
+    {
         uint32_t neighbor_row = 99;
         uint32_t neighbor_column = 99;
         check(libliui_ui_document_table_cell_neighbor(
@@ -670,6 +793,14 @@ int document_table_failures() {
         plain.run_count = 1;
         plain.spacing_before = 4.0f;
         plain.spacing_after = 6.0f;
+        libliui_ui_document_run mono_run = text_run;
+        mono_run.flags = LIBLIUI_UI_DOCUMENT_RUN_MONO;
+        libliui_ui_document_run inline_run = mono_run;
+        inline_run.flags |= LIBLIUI_UI_DOCUMENT_RUN_INLINE_CODE;
+        libliui_ui_document_block mono = plain;
+        mono.runs = &mono_run;
+        libliui_ui_document_block inline_code = plain;
+        inline_code.runs = &inline_run;
         libliui_ui_document_block code = plain;
         code.style = LIBLIUI_UI_DOCUMENT_BLOCK_CODE;
         code.pad_x = 10.0f;
@@ -683,11 +814,13 @@ int document_table_failures() {
         rule.spacing_before = 4.0f;
         rule.spacing_after = 6.0f;
         rule.style = LIBLIUI_UI_DOCUMENT_BLOCK_RULE;
-        libliui_ui_document_block blocks[] = {plain, code, quote, rule};
+        libliui_ui_document_block blocks[] = {
+            plain, code, quote, rule, inline_code
+        };
         libliui_ui_document_desc desc{};
         desc.struct_size = sizeof(desc);
         desc.blocks = blocks;
-        desc.block_count = 4;
+        desc.block_count = 5;
 
         libliui_ui_document_layout styled_layout{};
         styled_layout.struct_size = sizeof(styled_layout);
@@ -715,6 +848,30 @@ int document_table_failures() {
                                               &code_layout) ==
                       LIBLIUI_RESULT_OK,
               "plain and code block measure");
+        libliui_ui_document_desc mono_only{};
+        mono_only.struct_size = sizeof(mono_only);
+        mono_only.blocks = &mono;
+        mono_only.block_count = 1;
+        libliui_ui_document_desc inline_only{};
+        inline_only.struct_size = sizeof(inline_only);
+        inline_only.blocks = &inline_code;
+        inline_only.block_count = 1;
+        libliui_ui_document_layout mono_layout{};
+        mono_layout.struct_size = sizeof(mono_layout);
+        libliui_ui_document_layout inline_layout{};
+        inline_layout.struct_size = sizeof(inline_layout);
+        check(libliui_ui_document_measure(
+                  &canvas, &mono_only, 400.0f, &mono_layout) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_ui_document_measure(
+                      &canvas, &inline_only, 400.0f, &inline_layout) ==
+                      LIBLIUI_RESULT_OK,
+              "mono and inline-code measure");
+        check(std::fabs(mono_layout.width - inline_layout.width) < 0.01f &&
+                  std::fabs(mono_layout.height - inline_layout.height) <
+                      0.01f &&
+                  mono_layout.line_count == inline_layout.line_count,
+              "inline-code background does not affect text layout");
         check(std::fabs(code_layout.height -
                         (plain_layout.height + 12.0f)) < 0.01f,
               "CODE block adds pad_y above and below its text");

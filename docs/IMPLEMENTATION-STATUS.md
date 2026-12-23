@@ -6,6 +6,46 @@
 [AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md) 与
 [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)。
 
+## 功能盘点（2026-12-23）
+
+本表区分“已经落地的能力”和“仍存在或可验证性不足的边界”，不把设计目标
+当作已实现功能。逐模块明细和构建入口见后续章节。
+
+| 功能面 | 已落地 | 当前边界或风险 |
+|---|---|---|
+| 原生核心与 Canvas | Wayland 窗口、输入/IME、Vulkan、字体与文本；Path/Paint/Layer/Image/Text/Material、路径裁剪、13 种合成模式、自定义 shader、离屏与设备丢失恢复 | 真正新几何的掩码仍同步生成；Path 布尔/变形和更多 Material 扩展按真实需求再开；颜色/位图字形没有矢量 outline |
+| UI 与巽为风 | 即时模式 UI、参考控件、主题/主题文件、动画、焦点/交互法则、DocumentFlow、Markdown（inline code、结构化表格、可选扩展与真实图片，B-784..786）、文件选择器；`xun.hpp`/`xun_json.hpp` 原型 | 不是 Qt/GTK 式保留控件树；巽为风仍是 prototype；真实 IME 的 action/cause、available actions 与 OSK 尚未完成端到端验证 |
+| World / Agency / LAP | 稳定节点、快照、动作/命令、Grant、多客户端 Session、时间控制、输入注入、render/blob、UI/Canvas/AT-SPI 投影与 LAP 客户端 | IMP-44 已按多动作契约修正四项 Notepad 验收（B-783）；运行期授权 UI 尚未推广到全部参考应用 |
+| UNIX、桌面与托盘 | 原生文件句柄、shell/PTY、进程、inotify、journal；portal/PipeWire 捕获、OCR、KWin 窗口、EIS 输入和 KWin 托盘 | 远端 `fs_watch` 使用持久化快照轮询，`process_*` 经 unixd 读取对应主机 `/proc`；真实 KWin/EIS 半自动 smoke 待补；托盘只声明/验证 KWin |
+| 景 | 原生 Agent GUI/RPC、流式模型与工具过程、会话/FTS/分支比较与合并、目标/定时器/待办/长期记忆、操作账本、备份恢复、异步 jobs、远程 unixd、桌面控制、DeepSeek/Kimi 与 Kimi Batch | 跨主机 journal 真查询与更完整归因仍是独立工作；安全分类、日志脱敏和 backup guard 是 best-effort，不是沙箱或 DLP |
+| 可选模块 | PNG image、HTTP(S) net、SVG icons、传统历法，以及媒体解码、播放、PipeWire 输出、本地库、provider、账号/OAuth、歌词/歌单/封面等 | image 当前有意 PNG-only；日历需要外部 tyme；DMA-BUF、桌面音频和原生多模态不在当前承诺内 |
+| 工程与公共边界 | 实验性 C ABI + C++26 封装、ABI 快照/索引、共享/静态构建、安装 smoke、ASan/UBSan、CI、性能基准与 168 项 `jing` 测试 | 公共 ABI/API 不设冻结承诺；完整流程仍单列 `core.primary_selection` 的外部环境依赖，不能用历史通过记录替代本轮结果 |
+
+### 本轮实测基线
+
+初次 `cmake --workflow --preset verify-jing-release` 为 162/167 通过，暴露四项
+Notepad AT-SPI/Agent 验收失败和既有 `core.primary_selection` 环境项失败。
+经 AT-SPI 树与 LAP 对照定位后，B-783 修正了测试对多动作索引的旧假设：
+
+- Release 与 Debug 的 `ui_agency.notepad_atspi`、`notepad_agent_protocol`、
+  `notepad_agent_prompt`、`notepad_agent_persistence` 分别串行复跑，均 4/4 通过；
+- 修复后的完整 `verify-jing-release` 为 **166/167 通过**，四项 Notepad 在完整
+  套件中也通过；唯一失败仍是 `core.primary_selection` 的
+  `read_external`/`copied`/`read_self`，它依赖外部 Wayland 主选区预置，不计为
+  已通过；
+- 其余核心/Canvas、Agency、UI preview、桌面、unixd、景、远程归因与
+  `world.runtime_coverage` 均通过；另运行
+  `ctest --preset jing-release -E '^core\\.primary_selection$' --output-on-failure -j1`，
+  **166/166 通过，退出码 0**。IMP-12 后续批次完成后，包含新增
+  `ui.document_image` 的完整工作流为 **167/168 通过**，仍只有同一外部环境项；
+- IMP-47 已完成（B-789）：CMake 全面改用 `SQLite3::SQLite3`，弃用警告消失；
+  `bench-local` 补齐 ZLIB/ZSTD 真实链接依赖，`jing-release` 安装与外部
+  consumer smoke 通过。
+
+详细根因与防回归规则见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md) 和
+[`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md) 的
+IMP-44 完成记录。
+
 ## LLM 语言层与 LAP 本地入口
 
 - `scripts/lap` 是 LAP 的本地客户端（Python stdlib，无第三方依赖）：
@@ -437,23 +477,25 @@ Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实�
 - helper 的常驻授权缓存（1800 秒 TTL）协议测试覆盖 `ping`/`list`/`shutdown`；
   用户已确认重新安装 helper 并实测真实 Polkit 启动。真实 root
   delete/`snapshot-prune`/`prune` 的系统级路径仍不纳入自动回归；
-- jobs 仍没有跨进程 claim/lease 和进程树强杀；worker 只 claim 自己进程创建
-  的 queued job，结果超过 8 MiB 会失败而不是写入 SQLite；
+- jobs 已支持跨进程原子 claim、lease 续租、空闲 worker 领取数据库中的 queued
+  job 与 `job_retry`；外部进程支持超时和进程组回收。结果超过 8 MiB 仍拒绝
+  持久化，而不是写入 SQLite；恢复执行不绕过审批与既有安全边界；
 - 会话数据库现在有 `PRAGMA user_version`；旧 schema 直接删除重建，不再承担
   迁移兼容（当前数据按实验数据处理）。同版本列缺失仍保留列探测补列逻辑；
-  作业结果持久化上限 8 MiB，worker 只 claim 自己进程创建的 queued job；
 - checkpoint 的只读/写分类仍是启发式；backup guard 和日志/事件脱敏是
   best-effort，不能当沙箱、DLP 或隐私保证；
 - 定时验证、失败告警、异地备份、加密、在线状态恢复和语义回忆明确不做或
   暂缓（B-440）；恢复演练仍由用户/Agent 显式触发；
-- 冷归档目前是单归档 SQLite，不是月度分片；sessions 行保留热库，归档本身
-  不自动删除；
+- 冷归档目前是单归档 SQLite，不是月度分片；`archive_retention_days` 默认
+  365 天，归档维护会删除超期会话及其冷库数据，设为 0 可关闭自动清理；
 - 按项目决定，不提供首次运行法律告知/同意入口，也不提供数据主体请求或
   全链路删除工具；具体边界与部署者义务见 [`JING.md`](JING.md) §6。
 
 验证基线仍为全量测试（排除依赖外部 Wayland 主选区预置的
-`core.primary_selection`）和文档链接检查；最后一次冷归档提交为
-`245b566`，后续文档合并会继续更新本文与 [`JING-RESEARCH.md`](history/JING-RESEARCH.md)。
+`core.primary_selection`）和文档链接检查。2026-12-23 的实测结果及 IMP-44
+修复记录见本文开头“功能盘点”与
+[`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md)；
+后续修改必须重新运行相关测试，不能沿用历史通过记录。
 
 Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力。
 公共 ABI/API 当前为实验性：采用 ABI 方法论（快照、验证、索引、差异），

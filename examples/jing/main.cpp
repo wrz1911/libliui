@@ -2245,7 +2245,7 @@ std::string build_system_prompt(const std::string &environment) {
         "需要查看本机进程时使用 process_list、process_inspect、process_tree "
         "读取 /proc；shell 的 running 结果会带 pid，可直接检查进程树。"
         "远端 unixd provider 的进程不在本机 /proc 中；远端模式会明确拒"
-        "绝 process_*，需要时改用远端 shell 的 ps/shell_poll。\n\n"
+        "支持；process_* 经 unixd 读取远端 /proc，服务不可用时仍 fail-closed。\n\n"
         "原则是：能用系统已有工具命令完成的低频或复杂操作，优先调用 shell "
         "工具复用它们（如 find、rg、sed、mv、rm、mkdir、tar、curl、git）；"
         "高频、流式或需要精确句柄控制的操作才用原生接口（fs_list、文件句柄、"
@@ -2721,8 +2721,21 @@ inline void highlight_document_builder(DocumentBuilder &builder,
     const auto &runs = builder.runs();
     for (const DocumentBuilder::Paragraph &paragraph : paragraphs) {
         if (paragraph.run_count == 0) {
-            out.add_empty_block(paragraph.style, paragraph.spacing_before,
-                                paragraph.spacing_after, paragraph.indent);
+            if ((paragraph.style & LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE) != 0 &&
+                paragraph.image != nullptr) {
+                out.add_owned_image(*paragraph.image,
+                                    paragraph.spacing_before,
+                                    paragraph.spacing_after, paragraph.indent);
+            } else if ((paragraph.style & LIBLIUI_UI_DOCUMENT_BLOCK_TABLE) != 0 &&
+                       paragraph.table != nullptr) {
+                out.add_owned_table(*paragraph.table,
+                                    paragraph.spacing_before,
+                                    paragraph.spacing_after, paragraph.indent);
+            } else {
+                out.add_empty_block(paragraph.style,
+                                    paragraph.spacing_before,
+                                    paragraph.spacing_after, paragraph.indent);
+            }
             continue;
         }
         std::vector<DocumentRun> new_runs;
@@ -24833,18 +24846,11 @@ int run_rpc_mode(jing::AgentSettings settings,
     settings.operation_context =
         [&](std::uint64_t operation_id,
             std::size_t journal_limit) -> std::string {
-        std::optional<jing::Operation> operation;
-        {
-            operation = store.operation_by_id(operation_id);
-        }
-        if (!operation) {
-            return jing::operation_context_json(
-                store, operation_id, journal_limit);
-        }
-        const std::string journal =
-            jing::operation_journal_json(*operation, journal_limit);
-        return jing::operation_context_json(
-            store, operation_id, journal_limit, journal);
+        return jing::operation_context_with_provider_json(
+            store, operation_id, journal_limit,
+            settings.file_provider != nullptr
+                ? settings.file_provider.get()
+                : nullptr);
     };
 
     std::atomic<bool> running{false};
@@ -27897,8 +27903,10 @@ int main(int argc, char **argv) {
         if (!app.session_store) {
             return R"({"error":"session store unavailable"})";
         }
-        return jing::operation_context_json(
-            *app.session_store, operation_id, journal_limit);
+        return jing::operation_context_with_provider_json(
+            *app.session_store, operation_id, journal_limit,
+            app.agent != nullptr ? app.agent->file_provider().get()
+                                 : nullptr);
     };
     settings.desktop_control_status = [&app]() -> std::string {
         return app.desktop_control_status_json();

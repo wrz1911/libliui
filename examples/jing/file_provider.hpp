@@ -129,6 +129,16 @@ public:
     [[nodiscard]] virtual bool supports_local_processes() const noexcept {
         return true;
     }
+
+    [[nodiscard]] virtual std::expected<std::string, FileError>
+    process_request(std::string_view operation,
+                    std::string_view arguments) const {
+        (void)operation;
+        (void)arguments;
+        return std::unexpected(FileError{
+            LIBLIUI_RESULT_UNSUPPORTED, 0,
+            "file provider does not implement remote process observation"});
+    }
 };
 
 class LocalFileProvider final : public FileProvider {
@@ -201,8 +211,12 @@ public:
     [[nodiscard]] std::expected<std::unique_ptr<FileEditLock>, FileError>
     lock_path(std::string_view canonical_path) const override;
 
+    [[nodiscard]] std::expected<std::string, FileError>
+    process_request(std::string_view operation,
+                    std::string_view arguments) const override;
+
     [[nodiscard]] bool supports_watch() const noexcept override {
-        return false;
+        return true; // persistent snapshot polling through the remote provider
     }
 
     [[nodiscard]] bool uses_local_paths() const noexcept override {

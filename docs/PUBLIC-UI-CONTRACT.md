@@ -25,6 +25,18 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   竖条、RULE 细线）与 `pad_x`/`pad_y`；`add` 借用文本，`add_owned`/
   `add_owned_runs` 保留副本，builder 与 blocks 必须在 descriptor 使用期间
   存活；
+- Document inline code（B-784）：`LIBLIUI_UI_DOCUMENT_RUN_INLINE_CODE` /
+  `DocumentRun::inline_code` 是独立于 MONO 的 draw-only 标志，使用主题 FILL
+  绘制圆角底色；它不进入核心 shaping，不改变测量、命中、选区或链接字节
+  偏移，代码块继续只使用 MONO；
+- Document 表格（B-785）：`LIBLIUI_UI_DOCUMENT_BLOCK_TABLE` 把块委托给
+  DocumentTable；追加 `STRETCH`/`available_width` 支持按列权值适应视口，
+  `cell_alignments` 支持左/中/右对齐。表格没有直接文本 run，不能进入 RULE
+  的空块分支；正常与离屏测量/链接命中共用单元格布局，Builder 提供深拷贝；
+- Markdown 可选扩展与图片（B-786）：FOOTNOTES/ADMONITIONS/IMAGES 默认关闭；
+  脚注引用/定义使用对应编号，admonition 复用 QUOTE。IMAGE 块通过应用
+  resolver 提供固有尺寸和借用核心 Image，离屏时 canvas=null；无隐式文件/网络
+  I/O，加载失败回退 alt/link，真实图片与回退链接均可命中；
 - Markdown（B-758）：`ui::markdown` 使用 vendored md4c 0.6（CommonMark
   0.31.2 + GFM 表格/任务列表/删除线/自动链接），通过公开 C ABI
   `libliui_ui_markdown_render`/`libliui_ui_markdown_code_blocks` 输出

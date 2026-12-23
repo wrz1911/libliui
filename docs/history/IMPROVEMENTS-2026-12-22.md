@@ -596,6 +596,67 @@
     `expected_seq`/事务层。若未来需要，最小增量是给 act/command 增加可选
     `expected_seq`，再考虑 copy-on-write/rollback。
 
+## 2026-12-23 后续修复
+
+- [x] **IMP-44（P0）Notepad AT-SPI / Agent 多动作验收**
+  - 实测四项 Notepad 测试在 Release 全套、Release 串行复跑和 Debug 构建中
+    均可重复失败。AT-SPI 树显示 Help 的 `do_action(0)` 后没有菜单，而 LAP
+    对同一 World 节点显式执行 `click` 能正常生成菜单和 About 节点。
+  - 根因不是菜单或 World 动作路由失效，而是多动作支持后 UI 投影声明
+    `focus, click`，旧测试仍把索引 0 当作 click，实际只触发了 focus。
+  - 已完成（B-783）：四个测试脚本新增 `do_named_action`，通过
+    `get_n_actions`/`get_action_name` 查找 click/toggle 的真实索引，动作缺失
+    时打印实际列表；World 公共动作顺序和 AT-SPI 显式索引路由均不改变。
+    `AGENCY-AT-MAPPING.md` 明确客户端不得假定索引 0 是 click。
+  - 验证：Release 与 Debug 的四项 Notepad 测试分别 4/4 通过；完整
+    `verify-jing-release` 中四项也通过，166/167 通过，仅剩既有外部环境项
+    `core.primary_selection`；排除该项的完整 Release 基线 166/166 通过，
+    退出码 0。
+
+- [x] **IMP-12（P1）Markdown P1 扩展全部完成**
+  - B-784：Document 新增 draw-only `INLINE_CODE`，Markdown inline code 使用
+    主题色圆角背景，不改变 shaping、测量、命中或选区；代码块保持 MONO。
+  - B-785：Markdown GFM 表格改为 DocumentTable 结构化块，支持视口自适应
+    列宽、单元格换行、表头、对齐、行内样式、链接命中、Builder 深拷贝和
+    正常/离屏一致测量；旧等宽文本表格路径删除。
+  - B-786：新增默认关闭的 FOOTNOTES/ADMONITIONS/IMAGES；脚注引用/定义和
+    admonition 有公共文本/QUOTE 表达。Document IMAGE 通过显式 resolver 提供
+    固有尺寸与借用核心 Image，支持真实 Image Paint、图片链接和 alt/link
+    回退，不执行隐式文件或网络 I/O。
+  - 验证：`jing.markdown`、Document/DocumentTable、ABI 头/符号通过；新增
+    `ui.document_image` 使用真实 offscreen Vulkan Image Paint 读回红色像素，
+    并验证离屏测量、图片链接和加载失败回退。完整 Release 结果记录于
+    `IMPLEMENTATION-STATUS.md`。
+
+- [x] **IMP-16（P2）远端 fs_watch / process_* 边界**
+  - 已完成（B-787）：RemoteFileProvider 的 fs_watch 使用持久化目录/文件状态
+    快照轮询，支持递归、create/modify/delete、超时和显式 overflow，返回
+    `polling=true`；不冒充 inotify。
+  - unixd 新增 `process.list`/`process.inspect`/`process.tree`，Agent 与 unixd
+    共享内部 `/proc` 解析器，RemoteFileProvider 通过 `request_json` 调用；
+    本地与远端进程字段一致，服务不可用时 fail-closed。
+  - 验证：`jing.remote_fs_edit` 实际覆盖远端原子编辑、watch create/modify/
+    delete/close、进程列表/指定 PID 详情/进程树和不存在 PID；
+    `jing.agent`、`unixd.protocol`、`unixd.multiclient` 同时通过。
+
+- [x] **IMP-46（P2）远端 unixd journal 查询与跨主机归因**
+  - 已完成（B-788）：unixd 新增 `journal.query`，复用现有 sd-journal 查询器，
+    返回 host_id/hostname/boot_id；Agent 的远端 `journal_query` 和
+    `operation_context` 通过 RemoteFileProvider 查询执行主机，不再把本机日志
+    当作远端回退。
+  - `operation_context` 使用 exec_boot_id 与操作时间窗；查询失败显式
+    `available=false`。真实 `jing.remote_fs_edit` 覆盖直接 journal 查询和
+    `operation_search`→`operation_context` 的远端归因，`jing.remote_attribution`
+    与本地 Agent/unixd 回归通过。
+
+- [x] **IMP-47（P3）SQLite CMake imported target 清理**
+  - 已完成（B-789）：所有 `SQLite::SQLite3` 改为 `SQLite3::SQLite3`，独立
+    `jing.memory` 目标补公共 include；`bench-local` 实测发现 session_store 的
+    ZLIB/ZSTD 链接缺口，已补齐真实依赖，而不是忽略链接失败。
+  - 验证：完整 Release 167/168 通过，仍只有既有外部主选区环境项；
+    `libliui_local_opt_bench` 链接成功，`scripts/install_smoke.sh jing-release`
+    的安装与外部 consumer 测试通过。
+
 ### 未来方向（当前不承诺，不与近期待办混排）
 
 - **原生多模态（视觉/视频/音频接入）**：当前不做、不承诺；产品范围与

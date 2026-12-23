@@ -34,8 +34,13 @@ struct Options {
     /// Return an empty string to omit the copy link.
     std::function<std::string(std::size_t)> code_copy_link;
     std::string code_copy_label = "复制";
-    /// LIBLIUI_UI_MARKDOWN_COMMONMARK_ONLY disables GFM extensions.
+    /// COMMONMARK_ONLY disables GFM and optional extensions. FOOTNOTES and
+    /// ADMONITIONS are opt-in and disabled in the default dialect.
     std::uint32_t flags = 0;
+    /// Explicit application resource hook used by IMAGE blocks. It may receive
+    /// a null Canvas for offscreen measurement; no implicit I/O is performed.
+    libliui_ui_document_image_resolve_fn image_resolve = nullptr;
+    void *image_userdata = nullptr;
 };
 
 namespace detail {
@@ -80,20 +85,36 @@ inline void block_callback(void *userdata,
                            const libliui_ui_document_block *block) {
     auto *context = static_cast<RenderContext *>(userdata);
     if (context == nullptr || context->builder == nullptr ||
-        block == nullptr || block->run_count == 0) {
-        if (context != nullptr && context->builder != nullptr &&
-            block != nullptr) {
-            try {
-                context->builder->add_empty_block(
-                    block->style, block->spacing_before,
-                    block->spacing_after, block->indent);
-            } catch (...) {
-                context->failed = true;
-            }
-        }
+        block == nullptr) {
         return;
     }
     try {
+        if ((block->style & LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE) != 0) {
+            if (block->image == nullptr) {
+                context->failed = true;
+                return;
+            }
+            context->builder->add_owned_image(
+                *block->image, block->spacing_before,
+                block->spacing_after, block->indent);
+            return;
+        }
+        if ((block->style & LIBLIUI_UI_DOCUMENT_BLOCK_TABLE) != 0) {
+            if (block->table == nullptr) {
+                context->failed = true;
+                return;
+            }
+            context->builder->add_owned_table(
+                *block->table, block->spacing_before,
+                block->spacing_after, block->indent);
+            return;
+        }
+        if (block->run_count == 0) {
+            context->builder->add_empty_block(
+                block->style, block->spacing_before,
+                block->spacing_after, block->indent);
+            return;
+        }
         std::vector<DocumentRun> runs;
         runs.reserve(block->run_count);
         for (std::uint32_t i = 0; i < block->run_count; ++i) {
@@ -116,6 +137,8 @@ inline void block_callback(void *userdata,
                 (flags & LIBLIUI_UI_DOCUMENT_RUN_STRIKETHROUGH) != 0;
             run.mono =
                 (flags & LIBLIUI_UI_DOCUMENT_RUN_MONO) != 0;
+            run.inline_code =
+                (flags & LIBLIUI_UI_DOCUMENT_RUN_INLINE_CODE) != 0;
             if (source.link != nullptr && source.link_length != 0) {
                 run.link = std::string_view(source.link,
                                             source.link_length);
@@ -177,6 +200,8 @@ inline void render(DocumentBuilder &builder, std::string_view text,
     public_options.code_copy_link = &detail::copy_link_callback;
     public_options.code_copy_userdata = &context;
     public_options.flags = options.flags;
+    public_options.image_resolve = options.image_resolve;
+    public_options.image_userdata = options.image_userdata;
     (void)libliui_ui_markdown_render(
         text.empty() ? "" : text.data(),
         static_cast<std::uint32_t>(text.size()), &public_options,

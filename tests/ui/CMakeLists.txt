@@ -126,6 +126,19 @@ target_compile_options(libliui_ui_canvas_test PRIVATE
 add_test(NAME ui.canvas_cpp COMMAND libliui_ui_canvas_test)
 set_tests_properties(ui.canvas_cpp PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_ui_document_image_test test_document_image.cpp)
+target_link_libraries(libliui_ui_document_image_test PRIVATE
+    libliui_ui libliui_core_internal)
+target_include_directories(libliui_ui_document_image_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+target_compile_options(libliui_ui_document_image_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME ui.document_image COMMAND libliui_ui_document_image_test)
+set_tests_properties(ui.document_image PROPERTIES TIMEOUT 30)
+
 add_executable(libliui_ui_button_wayland_test test_button_wayland.cpp)
 target_link_libraries(libliui_ui_button_wayland_test PRIVATE
     libliui_ui Threads::Threads)

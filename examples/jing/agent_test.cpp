@@ -5088,8 +5088,8 @@ int main() {
                   "concurrent fs_edit serialized on the path and kept both edits");
         }
 
-        // Remote file providers must fail closed for local /proc observers
-        // instead of returning this machine's processes as remote data.
+        // An unavailable remote provider must fail closed instead of returning
+        // this machine's /proc. A working unixd is covered by remote_fs_edit.
         {
             jing::AgentSettings remote_settings = edit_settings;
             remote_settings.file_provider =
@@ -5104,9 +5104,10 @@ int main() {
                         "remote-process-1", "process_list",
                         nlohmann::json::object());
                 }
-                check(tool_content(request).find("远端 unixd 模式不支持") !=
-                          std::string::npos,
-                      "remote process_list fails closed");
+                const std::string content = tool_content(request);
+                check(!content.empty() &&
+                          content.find("\"processes\"") == std::string::npos,
+                      "unavailable remote process provider fails closed");
                 return assistant_text_response("远端进程观测已拒绝。");
             };
             jing::Agent remote_agent(

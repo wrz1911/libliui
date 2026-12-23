@@ -289,7 +289,7 @@ cmake --build --preset jing -j 4
 ./build-jing/libliui_jing
 ```
 
-模型可使用景内“设置”里的 DeepSeek 账号登录，或通过 `JING_API_KEY`（`DEEPSEEK_API_KEY`）提供 API key；当前会话的模型与思考强度在发送按钮左侧选择。完整配置、工具审批、Agent 的实时 poll/stop 控制流、原生文件/目录句柄、会话检索和联网搜索说明见 [docs/JING.md](docs/JING.md)。Agent 可以创建、更新并动态加载自己的 `manifest + bash` 工具；会话日志使用 SQLite WAL/FTS5，大内容通过 artifact 存储；Agent 和外部 Agent 可按会话检索并回读历史。
+模型可使用景内“设置”里的 DeepSeek 账号登录，或通过 `JING_API_KEY`（`DEEPSEEK_API_KEY`）提供 API key；Kimi 可在设置面板填写 API key 或使用 `KIMI_API_KEY`，支持模型切换、前缀缓存与离线 Batch API。当前会话的模型与思考强度在发送按钮左侧选择。完整配置、工具审批、Agent 的实时 poll/stop 控制流、原生文件/目录句柄、会话检索和联网搜索说明见 [docs/JING.md](docs/JING.md)。Agent 可以创建、更新、回滚并试运行自己的 `manifest + bash` 工具；会话日志使用 SQLite WAL/FTS5，大内容通过 artifact 存储；Agent 和外部 Agent 可检索、比较、合并会话分支并回读历史。
 
 更多可选模块、静态构建、ASan、Wayland 集成和离屏图形回归见 [Implementation Status](docs/IMPLEMENTATION-STATUS.md) 与 [Testing](docs/TESTING.md)。
 

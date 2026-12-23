@@ -33,6 +33,49 @@ bool has_span_fields(const libliui_ui_document_table_desc *desc) noexcept {
                sizeof(desc->cell_column_spans);
 }
 
+bool has_alignment_field(
+    const libliui_ui_document_table_desc *desc) noexcept {
+    return desc->struct_size >=
+           offsetof(libliui_ui_document_table_desc, cell_alignments) +
+               sizeof(desc->cell_alignments);
+}
+
+bool has_layout_fields(
+    const libliui_ui_document_table_desc *desc) noexcept {
+    return desc->struct_size >=
+           offsetof(libliui_ui_document_table_desc, available_width) +
+               sizeof(desc->available_width);
+}
+
+bool table_stretch(const libliui_ui_document_table_desc &desc) noexcept {
+    return has_layout_fields(&desc) &&
+           (desc.flags & LIBLIUI_UI_DOCUMENT_TABLE_STRETCH) != 0;
+}
+
+float table_column_width(const libliui_ui_document_table_desc &desc,
+                         std::uint32_t column) noexcept {
+    if (!table_stretch(desc)) {
+        return desc.column_widths[column];
+    }
+    double total = 0.0;
+    for (std::uint32_t c = 0; c < desc.column_count; ++c) {
+        total += desc.column_widths[c];
+    }
+    if (total <= 0.0 || !std::isfinite(total)) {
+        return 0.0f;
+    }
+    return static_cast<float>(desc.available_width *
+                              desc.column_widths[column] / total);
+}
+
+std::uint32_t table_alignment(
+    const libliui_ui_document_table_desc &desc, std::size_t index) noexcept {
+    if (!has_alignment_field(&desc) || desc.cell_alignments == nullptr) {
+        return LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_DEFAULT;
+    }
+    return desc.cell_alignments[index];
+}
+
 std::uint32_t span_or_one(const std::uint32_t *spans, std::size_t index) {
     return spans == nullptr ? 1u : std::max(1u, spans[index]);
 }
@@ -50,11 +93,31 @@ bool valid_table(const libliui_ui_document_table_desc *desc) noexcept {
     if (count > std::numeric_limits<std::size_t>::max()) {
         return false;
     }
+    const bool stretch = table_stretch(*desc);
+    if (has_layout_fields(desc)) {
+        if ((desc->flags & ~LIBLIUI_UI_DOCUMENT_TABLE_STRETCH) != 0 ||
+            (stretch && (!std::isfinite(desc->available_width) ||
+                         desc->available_width <= 0.0f)) ||
+            (!stretch && desc->available_width != 0.0f)) {
+            return false;
+        }
+    }
     for (std::uint32_t c = 0; c < desc->column_count; ++c) {
         if (!std::isfinite(desc->column_widths[c]) ||
-            desc->column_widths[c] <= 0.0f ||
-            desc->column_widths[c] <= desc->pad_x * 2.0f) {
+            desc->column_widths[c] <= 0.0f) {
             return false;
+        }
+        const float width = table_column_width(*desc, c);
+        if (!std::isfinite(width) || width <= desc->pad_x * 2.0f) {
+            return false;
+        }
+    }
+    if (has_alignment_field(desc) && desc->cell_alignments != nullptr) {
+        for (std::uint64_t i = 0; i < count; ++i) {
+            if (desc->cell_alignments[i] >
+                LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_RIGHT) {
+                return false;
+            }
         }
     }
     if (desc->cell_flags != nullptr) {
@@ -108,6 +171,9 @@ libliui_result guarded(Fn &&fn) {
 }
 
 float table_width(const libliui_ui_document_table_desc &desc) {
+    if (table_stretch(desc)) {
+        return desc.available_width;
+    }
     float width = 0.0f;
     for (std::uint32_t c = 0; c < desc.column_count; ++c) {
         width += desc.column_widths[c];
@@ -194,18 +260,21 @@ float span_width(const libliui_ui_document_table_desc &desc,
                  std::uint32_t column, std::uint32_t columns) {
     float width = 0.0f;
     for (std::uint32_t c = column; c < column + columns; ++c) {
-        width += desc.column_widths[c];
+        width += table_column_width(desc, c);
     }
     return width;
 }
 
-libliui_result measure_rows(const libliui_ui_canvas *canvas,
-                            const libliui_ui_document_table_desc &desc,
-                            const TableGeometry &geometry,
-                            std::vector<float> &row_heights) {
+template <typename MeasureCell>
+libliui_result measure_rows_impl(const libliui_ui_document_table_desc &desc,
+                                 const TableGeometry &geometry,
+                                 std::vector<float> &row_heights,
+                                 MeasureCell &&measure_cell,
+                                 std::uint64_t *out_line_count = nullptr) {
     const std::size_t count =
         static_cast<std::size_t>(desc.row_count) * desc.column_count;
     row_heights.assign(desc.row_count, min_row_height);
+    std::vector<std::uint32_t> row_lines(desc.row_count, 0);
     std::vector<float> spanning_required(count, 0.0f);
     for (std::uint32_t r = 0; r < desc.row_count; ++r) {
         for (std::uint32_t c = 0; c < desc.column_count; ++c) {
@@ -220,11 +289,12 @@ libliui_result measure_rows(const libliui_ui_canvas *canvas,
                 span_width(desc, c, columns) - desc.pad_x * 2.0f;
             libliui_ui_document_layout cell_layout{};
             cell_layout.struct_size = sizeof(cell_layout);
-            const libliui_result result = libliui_ui_document_measure(
-                canvas, &desc.cells[index], width, &cell_layout);
+            const libliui_result result =
+                measure_cell(&desc.cells[index], width, &cell_layout);
             if (result != LIBLIUI_RESULT_OK) {
                 return result;
             }
+            row_lines[r] = std::max(row_lines[r], cell_layout.line_count);
             const float required = cell_layout.height + desc.pad_y * 2.0f;
             if (rows == 1) {
                 row_heights[r] = std::max(row_heights[r], required);
@@ -257,6 +327,72 @@ libliui_result measure_rows(const libliui_ui_canvas *canvas,
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
     }
+    if (out_line_count != nullptr) {
+        *out_line_count = 0;
+        for (const std::uint32_t lines : row_lines) {
+            *out_line_count += lines;
+        }
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result measure_rows(const libliui_ui_canvas *canvas,
+                            const libliui_ui_document_table_desc &desc,
+                            const TableGeometry &geometry,
+                            std::vector<float> &row_heights,
+                            std::uint64_t *out_line_count = nullptr) {
+    return measure_rows_impl(
+        desc, geometry, row_heights,
+        [&](const libliui_ui_document_desc *cell, float width,
+            libliui_ui_document_layout *layout) {
+            return libliui_ui_document_measure(canvas, cell, width, layout);
+        },
+        out_line_count);
+}
+
+libliui_result aligned_content_x(const libliui_ui_canvas *canvas,
+                                 const libliui_ui_document_table_desc &desc,
+                                 std::size_t index, float width,
+                                 float &x) {
+    const std::uint32_t alignment = table_alignment(desc, index);
+    if (alignment != LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_CENTER &&
+        alignment != LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_RIGHT) {
+        return LIBLIUI_RESULT_OK;
+    }
+    libliui_ui_document_layout layout{};
+    layout.struct_size = sizeof(layout);
+    const libliui_result result = libliui_ui_document_measure(
+        canvas, &desc.cells[index], width, &layout);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    const float available = std::max(0.0f, width - layout.width);
+    x += alignment == LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_CENTER
+             ? available * 0.5f
+             : available;
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result aligned_content_x_offscreen(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_table_desc &desc, std::size_t index,
+    float width, float &x) {
+    const std::uint32_t alignment = table_alignment(desc, index);
+    if (alignment != LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_CENTER &&
+        alignment != LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_RIGHT) {
+        return LIBLIUI_RESULT_OK;
+    }
+    libliui_ui_document_layout layout{};
+    layout.struct_size = sizeof(layout);
+    const libliui_result result = libliui_ui_document_hit_tester_measure(
+        tester, &desc.cells[index], width, &layout);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    const float available = std::max(0.0f, width - layout.width);
+    x += alignment == LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_CENTER
+             ? available * 0.5f
+             : available;
     return LIBLIUI_RESULT_OK;
 }
 
@@ -277,8 +413,9 @@ libliui_ui_document_table_measure(
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         std::vector<float> row_heights;
+        std::uint64_t line_count = 0;
         const libliui_result result = measure_rows(
-            canvas, *desc, geometry, row_heights);
+            canvas, *desc, geometry, row_heights, &line_count);
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
@@ -286,11 +423,139 @@ libliui_ui_document_table_measure(
         for (const float row : row_heights) {
             height += row;
         }
+        if (line_count > std::numeric_limits<std::uint32_t>::max()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
         out_layout->width = table_width(*desc);
         out_layout->height = height;
+        out_layout->line_count = static_cast<std::uint32_t>(line_count);
         return LIBLIUI_RESULT_OK;
     });
 }
+
+namespace libliui::ui::detail {
+
+libliui_result measure_document_table_offscreen(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_table_desc *desc,
+    libliui_ui_document_table_layout *out_layout) {
+    if (tester == nullptr || !valid_table(desc) || out_layout == nullptr ||
+        out_layout->struct_size < sizeof(*out_layout)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        TableGeometry geometry;
+        if (!build_table_geometry(*desc, geometry)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        std::vector<float> row_heights;
+        std::uint64_t line_count = 0;
+        const libliui_result result = measure_rows_impl(
+            *desc, geometry, row_heights,
+            [&](const libliui_ui_document_desc *cell, float width,
+                libliui_ui_document_layout *layout) {
+                return libliui_ui_document_hit_tester_measure(
+                    tester, cell, width, layout);
+            },
+            &line_count);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        float height = 0.0f;
+        for (const float row : row_heights) {
+            height += row;
+        }
+        if (line_count > std::numeric_limits<std::uint32_t>::max()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        out_layout->width = table_width(*desc);
+        out_layout->height = height;
+        out_layout->line_count = static_cast<std::uint32_t>(line_count);
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+libliui_result document_table_link_at_offscreen(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_table_desc *desc, float x, float y,
+    bool *out_hit, const char **out_link, std::uint32_t *out_link_length) {
+    if (tester == nullptr || !valid_table(desc) || out_hit == nullptr ||
+        out_link == nullptr || out_link_length == nullptr ||
+        !std::isfinite(x) || !std::isfinite(y)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_hit = false;
+    *out_link = nullptr;
+    *out_link_length = 0;
+    return guarded([&] {
+        TableGeometry geometry;
+        if (!build_table_geometry(*desc, geometry)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        std::vector<float> row_heights;
+        const libliui_result result = measure_rows_impl(
+            *desc, geometry, row_heights,
+            [&](const libliui_ui_document_desc *cell, float width,
+                libliui_ui_document_layout *layout) {
+                return libliui_ui_document_hit_tester_measure(
+                    tester, cell, width, layout);
+            });
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        std::vector<float> row_prefix(desc->row_count + 1, 0.0f);
+        for (std::uint32_t r = 0; r < desc->row_count; ++r) {
+            row_prefix[r + 1] = row_prefix[r] + row_heights[r];
+        }
+        std::vector<float> column_prefix(desc->column_count + 1, 0.0f);
+        for (std::uint32_t c = 0; c < desc->column_count; ++c) {
+            column_prefix[c + 1] =
+                column_prefix[c] + table_column_width(*desc, c);
+        }
+        for (std::uint32_t r = 0; r < desc->row_count; ++r) {
+            for (std::uint32_t c = 0; c < desc->column_count; ++c) {
+                const std::size_t index =
+                    static_cast<std::size_t>(r) * desc->column_count + c;
+                if (geometry.covered[index] != 0) {
+                    continue;
+                }
+                const std::uint32_t rows = geometry.row_spans[index];
+                const std::uint32_t columns = geometry.column_spans[index];
+                const float x0 = column_prefix[c];
+                const float y0 = row_prefix[r];
+                const float width = column_prefix[c + columns] - x0;
+                const float height = row_prefix[r + rows] - y0;
+                if (x < x0 || x >= x0 + width || y < y0 ||
+                    y >= y0 + height) {
+                    continue;
+                }
+                if (desc->cell_links != nullptr &&
+                    desc->cell_link_lengths != nullptr &&
+                    desc->cell_link_lengths[index] != 0) {
+                    *out_hit = true;
+                    *out_link = desc->cell_links[index];
+                    *out_link_length = desc->cell_link_lengths[index];
+                    return LIBLIUI_RESULT_OK;
+                }
+                float content_x = x0 + desc->pad_x;
+                const libliui_result aligned = aligned_content_x_offscreen(
+                    tester, *desc, index, width - desc->pad_x * 2.0f,
+                    content_x);
+                if (aligned != LIBLIUI_RESULT_OK) {
+                    return aligned;
+                }
+                return libliui_ui_document_hit_tester_link_at(
+                    tester, &desc->cells[index],
+                    width - desc->pad_x * 2.0f, x - content_x,
+                    y - y0 - desc->pad_y, out_hit, out_link,
+                    out_link_length);
+            }
+        }
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+} // namespace libliui::ui::detail
 
 extern "C" libliui_result
 libliui_ui_document_table_cell_neighbor(
@@ -386,7 +651,7 @@ libliui_ui_document_table_draw(const libliui_ui_canvas *canvas,
         std::vector<float> column_prefix(desc->column_count + 1, rect.x);
         for (std::uint32_t c = 0; c < desc->column_count; ++c) {
             column_prefix[c + 1] =
-                column_prefix[c] + desc->column_widths[c];
+                column_prefix[c] + table_column_width(*desc, c);
         }
         result = libliui_core_canvas_push_clip(canvas->core, rect);
         if (result != LIBLIUI_RESULT_OK) {
@@ -417,12 +682,17 @@ libliui_ui_document_table_draw(const libliui_ui_canvas *canvas,
                         break;
                     }
                 }
-                const libliui_rect content{
+                libliui_rect content{
                     x + desc->pad_x, y + desc->pad_y,
                     width - desc->pad_x * 2.0f,
                     height - desc->pad_y * 2.0f};
                 if (desc->cells[index].block_count != 0 &&
                     content.width > 0.0f && content.height > 0.0f) {
+                    result = aligned_content_x(canvas, *desc, index,
+                                               content.width, content.x);
+                    if (result != LIBLIUI_RESULT_OK) {
+                        break;
+                    }
                     result = libliui_ui_document_draw(
                         canvas, &desc->cells[index], content);
                     if (result != LIBLIUI_RESULT_OK) {
@@ -529,7 +799,7 @@ libliui_ui_document_table_link_at(
         std::vector<float> column_prefix(desc->column_count + 1, 0.0f);
         for (std::uint32_t c = 0; c < desc->column_count; ++c) {
             column_prefix[c + 1] =
-                column_prefix[c] + desc->column_widths[c];
+                column_prefix[c] + table_column_width(*desc, c);
         }
         for (std::uint32_t r = 0; r < desc->row_count; ++r) {
             for (std::uint32_t c = 0; c < desc->column_count; ++c) {
@@ -559,10 +829,17 @@ libliui_ui_document_table_link_at(
                     *out_link_length = desc->cell_link_lengths[index];
                     return LIBLIUI_RESULT_OK;
                 }
+                float content_x = x0 + desc->pad_x;
+                const libliui_result aligned = aligned_content_x(
+                    canvas, *desc, index, width - desc->pad_x * 2.0f,
+                    content_x);
+                if (aligned != LIBLIUI_RESULT_OK) {
+                    return aligned;
+                }
                 return libliui_ui_document_link_at(
                     canvas, &desc->cells[index],
                     width - desc->pad_x * 2.0f,
-                    x - x0 - desc->pad_x, y - y0 - desc->pad_y,
+                    x - content_x, y - y0 - desc->pad_y,
                     out_hit, out_link, out_link_length);
             }
         }
@@ -602,7 +879,7 @@ libliui_ui_document_table_cell_at(const libliui_ui_canvas *canvas,
         std::vector<float> column_prefix(desc->column_count + 1, 0.0f);
         for (std::uint32_t c = 0; c < desc->column_count; ++c) {
             column_prefix[c + 1] =
-                column_prefix[c] + desc->column_widths[c];
+                column_prefix[c] + table_column_width(*desc, c);
         }
         for (std::uint32_t r = 0; r < desc->row_count; ++r) {
             for (std::uint32_t c = 0; c < desc->column_count; ++c) {
@@ -667,7 +944,7 @@ libliui_ui_document_table_cell_rect(const libliui_ui_canvas *canvas,
         std::vector<float> column_prefix(desc->column_count + 1, 0.0f);
         for (std::uint32_t c = 0; c < desc->column_count; ++c) {
             column_prefix[c + 1] =
-                column_prefix[c] + desc->column_widths[c];
+                column_prefix[c] + table_column_width(*desc, c);
         }
         for (std::uint32_t r = 0; r < desc->row_count; ++r) {
             for (std::uint32_t c = 0; c < desc->column_count; ++c) {

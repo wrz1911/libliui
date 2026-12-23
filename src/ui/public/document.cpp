@@ -1,4 +1,5 @@
 #include "libliui/ui/document.h"
+#include "libliui/ui/document_table.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,18 +11,35 @@
 #include <vector>
 
 #include "libliui/core/text_layout.h"
+#include "libliui/core/path.h"
+
+namespace libliui::ui::detail {
+libliui_result measure_document_table_offscreen(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_table_desc *desc,
+    libliui_ui_document_table_layout *out_layout);
+libliui_result document_table_link_at_offscreen(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_table_desc *desc, float x, float y,
+    bool *out_hit, const char **out_link, std::uint32_t *out_link_length);
+}
 
 namespace {
 
-constexpr std::uint32_t known_run_flags =
+constexpr std::uint32_t text_run_flags =
     LIBLIUI_UI_DOCUMENT_RUN_BOLD | LIBLIUI_UI_DOCUMENT_RUN_ITALIC |
     LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE |
     LIBLIUI_UI_DOCUMENT_RUN_STRIKETHROUGH | LIBLIUI_UI_DOCUMENT_RUN_MONO;
+constexpr std::uint32_t known_run_flags =
+    text_run_flags | LIBLIUI_UI_DOCUMENT_RUN_INLINE_CODE;
 
 constexpr std::uint32_t known_block_styles =
     LIBLIUI_UI_DOCUMENT_BLOCK_CODE | LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE |
-    LIBLIUI_UI_DOCUMENT_BLOCK_RULE;
+    LIBLIUI_UI_DOCUMENT_BLOCK_RULE | LIBLIUI_UI_DOCUMENT_BLOCK_TABLE |
+    LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE;
 constexpr float document_code_radius = 6.0f;
+constexpr float document_inline_code_radius = 3.0f;
+constexpr float document_inline_code_pad_x = 2.0f;
 constexpr float document_quote_bar = 3.0f;
 constexpr float document_quote_gap = 9.0f;
 constexpr float document_rule_height = 1.0f;
@@ -42,6 +60,264 @@ struct BlockInset {
 bool has_block_style_fields(const libliui_ui_document_block &block) noexcept {
     return block.struct_size >=
            offsetof(libliui_ui_document_block, pad_y) + sizeof(block.pad_y);
+}
+
+bool has_block_table_field(const libliui_ui_document_block &block) noexcept {
+    return block.struct_size >=
+           offsetof(libliui_ui_document_block, table) + sizeof(block.table);
+}
+
+bool is_table_block(const libliui_ui_document_block &block) noexcept {
+    return has_block_style_fields(block) &&
+           (block.style & LIBLIUI_UI_DOCUMENT_BLOCK_TABLE) != 0;
+}
+
+bool has_block_image_field(const libliui_ui_document_block &block) noexcept {
+    return block.struct_size >=
+           offsetof(libliui_ui_document_block, image) + sizeof(block.image);
+}
+
+bool is_image_block(const libliui_ui_document_block &block) noexcept {
+    return has_block_style_fields(block) &&
+           (block.style & LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE) != 0;
+}
+
+libliui_ui_document_table_desc table_descriptor(
+    const libliui_ui_document_block &block, float max_width) noexcept {
+    libliui_ui_document_table_desc desc = *block.table;
+    if (desc.struct_size >=
+            offsetof(libliui_ui_document_table_desc, available_width) +
+                sizeof(desc.available_width) &&
+        (desc.flags & LIBLIUI_UI_DOCUMENT_TABLE_STRETCH) != 0) {
+        desc.available_width = max_width - block.indent;
+    }
+    return desc;
+}
+
+libliui_result measure_table_block(
+    const libliui_ui_canvas *canvas, const libliui_ui_document_block &block,
+    float max_width, libliui_ui_document_table_layout *out_layout) {
+    if (max_width - block.indent <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const libliui_ui_document_table_desc desc =
+        table_descriptor(block, max_width);
+    return libliui_ui_document_table_measure(canvas, &desc, out_layout);
+}
+
+libliui_result measure_table_block_offscreen(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_block &block, float max_width,
+    libliui_ui_document_table_layout *out_layout) {
+    if (max_width - block.indent <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const libliui_ui_document_table_desc desc =
+        table_descriptor(block, max_width);
+    return libliui::ui::detail::measure_document_table_offscreen(
+        tester, &desc, out_layout);
+}
+
+struct ImageTextFallback {
+    libliui_ui_document_run run{};
+    libliui_ui_document_block block{};
+    libliui_ui_document_desc document{};
+
+    explicit ImageTextFallback(const libliui_ui_document_block &source) {
+        const libliui_ui_document_image &image = *source.image;
+        const char *text = image.alt_length != 0 ? image.alt : image.source;
+        uint32_t length = image.alt_length != 0 ? image.alt_length
+                                                : image.source_length;
+        if (length == 0) {
+            text = "image";
+            length = 5;
+        }
+        run.struct_size = sizeof(run);
+        run.utf8 = text;
+        run.utf8_length = length;
+        run.role = LIBLIUI_UI_TEXT_CAPTION;
+        run.color = image.link_length != 0 ? LIBLIUI_UI_THEME_COLOR_ACCENT
+                                           : LIBLIUI_UI_THEME_COLOR_TEXT_DIM;
+        run.flags = image.link_length != 0 ? LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE
+                                           : 0u;
+        run.link = image.link;
+        run.link_length = image.link_length;
+        block.struct_size = sizeof(block);
+        block.runs = &run;
+        block.run_count = 1;
+        block.spacing_before = source.spacing_before;
+        block.spacing_after = source.spacing_after;
+        block.indent = source.indent;
+        document.struct_size = sizeof(document);
+        document.blocks = &block;
+        document.block_count = 1;
+    }
+};
+
+struct ResolvedImage {
+    const libliui_core_image *image = nullptr;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
+libliui_result resolve_image(const libliui_ui_canvas *canvas,
+                             const libliui_ui_document_image &source,
+                             ResolvedImage &out) {
+    if (source.resolve == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    out = {};
+    out.image = source.resolve(canvas != nullptr ? canvas->core : nullptr,
+                               &source, &out.width, &out.height,
+                               source.userdata);
+    if (out.width == 0 || out.height == 0) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+bool image_extent(const ResolvedImage &image, float available_width,
+                  float &width, float &height) noexcept {
+    if (!std::isfinite(available_width) || available_width <= 0.0f) {
+        return false;
+    }
+    const float scale = std::min(
+        1.0f, available_width / static_cast<float>(image.width));
+    width = static_cast<float>(image.width) * scale;
+    height = static_cast<float>(image.height) * scale;
+    return std::isfinite(width) && std::isfinite(height) && width > 0.0f &&
+           height > 0.0f;
+}
+
+libliui_result measure_image_block(
+    const libliui_ui_canvas *canvas, const libliui_ui_document_block &block,
+    float max_width, libliui_ui_document_layout *out_layout,
+    ResolvedImage *resolved_out = nullptr) {
+    ResolvedImage resolved;
+    const libliui_result resolved_result =
+        resolve_image(canvas, *block.image, resolved);
+    if (resolved_out != nullptr) {
+        *resolved_out = resolved;
+    }
+    if (resolved_result == LIBLIUI_RESULT_OK &&
+        image_extent(resolved, max_width - block.indent, out_layout->width,
+                     out_layout->height)) {
+        out_layout->line_count = 1;
+        return LIBLIUI_RESULT_OK;
+    }
+    ImageTextFallback fallback(block);
+    return libliui_ui_document_measure(canvas, &fallback.document, max_width,
+                                       out_layout);
+}
+
+libliui_result measure_image_block_offscreen(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_block &block, float max_width,
+    libliui_ui_document_layout *out_layout) {
+    ResolvedImage resolved;
+    if (resolve_image(nullptr, *block.image, resolved) == LIBLIUI_RESULT_OK &&
+        image_extent(resolved, max_width - block.indent, out_layout->width,
+                     out_layout->height)) {
+        out_layout->line_count = 1;
+        return LIBLIUI_RESULT_OK;
+    }
+    ImageTextFallback fallback(block);
+    return libliui_ui_document_hit_tester_measure(
+        tester, &fallback.document, max_width, out_layout);
+}
+
+libliui_result draw_image_block(const libliui_ui_canvas *canvas,
+                                const libliui_ui_document_block &block,
+                                libliui_rect rect) {
+    ResolvedImage resolved;
+    if (resolve_image(canvas, *block.image, resolved) == LIBLIUI_RESULT_OK &&
+        resolved.image != nullptr) {
+        libliui_rect target{};
+        if (!image_extent(resolved, rect.width - block.indent, target.width,
+                          target.height)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        target.x = rect.x + block.indent;
+        target.y = rect.y;
+        libliui_core_path *path = nullptr;
+        libliui_result result = libliui_core_path_create(&path);
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_path_rect(path, target);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            libliui_core_paint paint{};
+            paint.struct_size = sizeof(paint);
+            paint.kind = LIBLIUI_CORE_PAINT_IMAGE;
+            paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            paint.x0 = target.x;
+            paint.y0 = target.y;
+            paint.x1 = target.x + target.width;
+            paint.y1 = target.y + target.height;
+            paint.image_object = resolved.image;
+            result = libliui_core_canvas_fill_path_paint(canvas->core, path,
+                                                          &paint);
+        }
+        if (path != nullptr) {
+            libliui_core_path_destroy(path);
+        }
+        return result;
+    }
+    ImageTextFallback fallback(block);
+    return libliui_ui_document_draw(canvas, &fallback.document, rect);
+}
+
+libliui_result image_link_at(
+    const libliui_ui_canvas *canvas, const libliui_ui_document_block &block,
+    float max_width, float x, float y, bool *out_hit, const char **out_link,
+    std::uint32_t *out_link_length) {
+    ResolvedImage resolved;
+    if (resolve_image(canvas, *block.image, resolved) == LIBLIUI_RESULT_OK &&
+        resolved.image != nullptr) {
+        libliui_rect target{};
+        if (!image_extent(resolved, max_width - block.indent, target.width,
+                          target.height)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (x >= block.indent && y >= 0.0f &&
+            x < block.indent + target.width && y < target.height &&
+            block.image->link_length != 0) {
+            *out_hit = true;
+            *out_link = block.image->link;
+            *out_link_length = block.image->link_length;
+        }
+        return LIBLIUI_RESULT_OK;
+    }
+    ImageTextFallback fallback(block);
+    return libliui_ui_document_link_at(
+        canvas, &fallback.document, max_width, x, y, out_hit, out_link,
+        out_link_length);
+}
+
+libliui_result image_link_at_offscreen(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_block &block, float max_width, float x, float y,
+    bool *out_hit, const char **out_link, std::uint32_t *out_link_length) {
+    ResolvedImage resolved;
+    if (resolve_image(nullptr, *block.image, resolved) == LIBLIUI_RESULT_OK &&
+        resolved.image != nullptr) {
+        libliui_rect target{};
+        if (!image_extent(resolved, max_width - block.indent, target.width,
+                          target.height)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (x >= block.indent && y >= 0.0f &&
+            x < block.indent + target.width && y < target.height &&
+            block.image->link_length != 0) {
+            *out_hit = true;
+            *out_link = block.image->link;
+            *out_link_length = block.image->link_length;
+        }
+        return LIBLIUI_RESULT_OK;
+    }
+    ImageTextFallback fallback(block);
+    return libliui_ui_document_hit_tester_link_at(
+        tester, &fallback.document, max_width, x, y, out_hit, out_link,
+        out_link_length);
 }
 
 BlockStyle block_style(const libliui_ui_document_block &block) noexcept {
@@ -111,6 +387,24 @@ bool valid_block(const libliui_ui_document_block &block) noexcept {
             !std::isfinite(block.pad_y) || block.pad_y < 0.0f) {
             return false;
         }
+        if ((block.style & LIBLIUI_UI_DOCUMENT_BLOCK_TABLE) != 0) {
+            if (block.style != LIBLIUI_UI_DOCUMENT_BLOCK_TABLE ||
+                block.run_count != 0 || !has_block_table_field(block) ||
+                block.table == nullptr) {
+                return false;
+            }
+        } else if (has_block_table_field(block) && block.table != nullptr) {
+            return false;
+        }
+        if ((block.style & LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE) != 0) {
+            if (block.style != LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE ||
+                block.run_count != 0 || !has_block_image_field(block) ||
+                block.image == nullptr) {
+                return false;
+            }
+        } else if (has_block_image_field(block) && block.image != nullptr) {
+            return false;
+        }
         // RULE draws a hairline and carries no text runs.
         if ((block.style & LIBLIUI_UI_DOCUMENT_BLOCK_RULE) != 0 &&
             block.run_count != 0) {
@@ -144,7 +438,7 @@ libliui_result build_runs(const libliui_ui_theme *theme,
         core_run.utf8 = run.utf8;
         core_run.utf8_length = run.utf8_length;
         core_run.style = base;
-        core_run.style.flags = run.flags & known_run_flags;
+        core_run.style.flags = run.flags & text_run_flags;
         core_run.tag = i + 1;
         out.push_back(core_run);
     }
@@ -200,6 +494,35 @@ libliui_ui_document_measure(const libliui_ui_canvas *canvas,
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
             const BlockStyle style = block_style(block);
+            if (is_image_block(block)) {
+                libliui_ui_document_layout image_layout{};
+                image_layout.struct_size = sizeof(image_layout);
+                const libliui_result measured = measure_image_block(
+                    canvas, block, max_width, &image_layout);
+                if (measured != LIBLIUI_RESULT_OK) {
+                    return measured;
+                }
+                width = std::max(width, block.indent + image_layout.width);
+                height += block.spacing_before + image_layout.height +
+                          block.spacing_after;
+                lines += image_layout.line_count;
+                continue;
+            }
+            if (is_table_block(block)) {
+                libliui_ui_document_table_layout table_layout{};
+                table_layout.struct_size = sizeof(table_layout);
+                const libliui_result measured = measure_table_block(
+                    canvas, block, max_width, &table_layout);
+                if (measured != LIBLIUI_RESULT_OK) {
+                    return measured;
+                }
+                width = std::max(width,
+                                 block.indent + table_layout.width);
+                height += block.spacing_before + table_layout.height +
+                          block.spacing_after;
+                lines += table_layout.line_count;
+                continue;
+            }
             if (block.run_count != 0) {
                 const BlockInset inset = block_inset(style);
                 const float text_width =
@@ -244,6 +567,79 @@ libliui_ui_document_measure(const libliui_ui_canvas *canvas,
     });
 }
 
+namespace {
+
+struct InlineCodeContext {
+    libliui_core_canvas *canvas = nullptr;
+    libliui_color color{};
+    float dx = 0.0f;
+    float dy = 0.0f;
+    libliui_result result = LIBLIUI_RESULT_OK;
+};
+
+void fill_inline_code_rect(void *userdata, libliui_rect rect) {
+    auto *context = static_cast<InlineCodeContext *>(userdata);
+    if (context->result != LIBLIUI_RESULT_OK) {
+        return;
+    }
+    rect.x += context->dx - document_inline_code_pad_x;
+    rect.y += context->dy;
+    rect.width += 2.0f * document_inline_code_pad_x;
+    if (rect.width <= 0.0f || rect.height <= 0.0f) {
+        return;
+    }
+    context->result = libliui_core_canvas_fill_rect(
+        context->canvas, rect, context->color, document_inline_code_radius);
+}
+
+libliui_result draw_inline_code_backgrounds(
+    const libliui_ui_canvas *canvas, const libliui_ui_document_block &block,
+    const std::vector<libliui_core_text_run> &runs, float text_width,
+    float x, float y) {
+    const auto has_inline_code = std::any_of(
+        block.runs, block.runs + block.run_count, [](const auto &run) {
+            return (run.flags & LIBLIUI_UI_DOCUMENT_RUN_INLINE_CODE) != 0 &&
+                   run.utf8_length != 0;
+        });
+    if (!has_inline_code) {
+        return LIBLIUI_RESULT_OK;
+    }
+    libliui_color fill{};
+    libliui_result result = libliui_ui_theme_color(
+        canvas->theme, LIBLIUI_UI_THEME_COLOR_FILL, &fill);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    std::uint32_t offset = 0;
+    for (std::uint32_t i = 0; i < block.run_count; ++i) {
+        const libliui_ui_document_run &run = block.runs[i];
+        if (run.utf8_length >
+            std::numeric_limits<std::uint32_t>::max() - offset) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const std::uint32_t end = offset + run.utf8_length;
+        if ((run.flags & LIBLIUI_UI_DOCUMENT_RUN_INLINE_CODE) != 0 &&
+            offset < end) {
+            InlineCodeContext context{canvas->core, fill, x, y,
+                                      LIBLIUI_RESULT_OK};
+            result = libliui_core_canvas_text_runs_selection(
+                canvas->core, runs.data(),
+                static_cast<std::uint32_t>(runs.size()), text_width, offset,
+                end, fill_inline_code_rect, &context);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            if (context.result != LIBLIUI_RESULT_OK) {
+                return context.result;
+            }
+        }
+        offset = end;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+} // namespace
+
 extern "C" libliui_result
 libliui_ui_document_draw(const libliui_ui_canvas *canvas,
                          const libliui_ui_document_desc *desc,
@@ -270,6 +666,47 @@ libliui_ui_document_draw(const libliui_ui_canvas *canvas,
                 break;
             }
             const BlockStyle style = block_style(block);
+            if (is_image_block(block)) {
+                libliui_ui_document_layout image_layout{};
+                image_layout.struct_size = sizeof(image_layout);
+                result = measure_image_block(canvas, block, rect.width,
+                                             &image_layout);
+                if (result == LIBLIUI_RESULT_OK) {
+                    result = draw_image_block(
+                        canvas, block,
+                        libliui_rect{rect.x, y + block.spacing_before,
+                                     rect.width, image_layout.height});
+                }
+                if (result != LIBLIUI_RESULT_OK) {
+                    break;
+                }
+                y += block.spacing_before + image_layout.height +
+                     block.spacing_after;
+                continue;
+            }
+            if (is_table_block(block)) {
+                libliui_ui_document_table_layout table_layout{};
+                table_layout.struct_size = sizeof(table_layout);
+                result = measure_table_block(canvas, block, rect.width,
+                                             &table_layout);
+                if (result != LIBLIUI_RESULT_OK) {
+                    break;
+                }
+                const libliui_ui_document_table_desc table =
+                    table_descriptor(block, rect.width);
+                result = libliui_ui_document_table_draw(
+                    canvas, &table,
+                    libliui_rect{rect.x + block.indent,
+                                 y + block.spacing_before,
+                                 rect.width - block.indent,
+                                 table_layout.height});
+                if (result != LIBLIUI_RESULT_OK) {
+                    break;
+                }
+                y += block.spacing_before + table_layout.height +
+                     block.spacing_after;
+                continue;
+            }
             if (block.run_count == 0) {
                 if ((style.flags & LIBLIUI_UI_DOCUMENT_BLOCK_RULE) != 0) {
                     libliui_color line{};
@@ -360,6 +797,12 @@ libliui_ui_document_draw(const libliui_ui_canvas *canvas,
                     break;
                 }
             }
+            result = draw_inline_code_backgrounds(
+                canvas, block, runs, text_width,
+                rect.x + block.indent + inset.left, box_top + inset.top);
+            if (result != LIBLIUI_RESULT_OK) {
+                break;
+            }
             result = libliui_core_canvas_draw_text_runs(
                 canvas->core, rect.x + block.indent + inset.left,
                 box_top + inset.top, runs.data(),
@@ -402,8 +845,32 @@ libliui_ui_document_position_at(const libliui_ui_canvas *canvas,
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
             const BlockStyle style = block_style(block);
-            if (block.run_count == 0) {
+            if (!is_table_block(block) && block.run_count == 0) {
                 block_y += empty_block_height(block, style);
+                continue;
+            }
+            if (is_image_block(block)) {
+                libliui_ui_document_layout image_layout{};
+                image_layout.struct_size = sizeof(image_layout);
+                const libliui_result measured = measure_image_block(
+                    canvas, block, max_width, &image_layout);
+                if (measured != LIBLIUI_RESULT_OK) {
+                    return measured;
+                }
+                block_y += block.spacing_before + image_layout.height +
+                           block.spacing_after;
+                continue;
+            }
+            if (is_table_block(block)) {
+                libliui_ui_document_table_layout table_layout{};
+                table_layout.struct_size = sizeof(table_layout);
+                const libliui_result measured = measure_table_block(
+                    canvas, block, max_width, &table_layout);
+                if (measured != LIBLIUI_RESULT_OK) {
+                    return measured;
+                }
+                block_y += block.spacing_before + table_layout.height +
+                           block.spacing_after;
                 continue;
             }
             const BlockInset inset = block_inset(style);
@@ -522,7 +989,29 @@ libliui_ui_document_draw_selection(
                 if (start_block == i || end_block == i) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
-                block_y += empty_block_height(block, style);
+                if (is_image_block(block)) {
+                    libliui_ui_document_layout image_layout{};
+                    image_layout.struct_size = sizeof(image_layout);
+                    const libliui_result measured = measure_image_block(
+                        canvas, block, rect.width, &image_layout);
+                    if (measured != LIBLIUI_RESULT_OK) {
+                        return measured;
+                    }
+                    block_y += block.spacing_before + image_layout.height +
+                               block.spacing_after;
+                } else if (is_table_block(block)) {
+                    libliui_ui_document_table_layout table_layout{};
+                    table_layout.struct_size = sizeof(table_layout);
+                    const libliui_result measured = measure_table_block(
+                        canvas, block, rect.width, &table_layout);
+                    if (measured != LIBLIUI_RESULT_OK) {
+                        return measured;
+                    }
+                    block_y += block.spacing_before + table_layout.height +
+                               block.spacing_after;
+                } else {
+                    block_y += empty_block_height(block, style);
+                }
                 continue;
             }
             const BlockInset inset = block_inset(style);
@@ -629,8 +1118,48 @@ libliui_ui_document_link_at(const libliui_ui_canvas *canvas,
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
             const BlockStyle style = block_style(block);
-            if (block.run_count == 0) {
+            if (is_image_block(block)) {
+                libliui_ui_document_layout image_layout{};
+                image_layout.struct_size = sizeof(image_layout);
+                const libliui_result measured = measure_image_block(
+                    canvas, block, max_width, &image_layout);
+                if (measured != LIBLIUI_RESULT_OK) {
+                    return measured;
+                }
+                const float content_top = block_y + block.spacing_before;
+                if (y >= content_top &&
+                    y < content_top + image_layout.height) {
+                    return image_link_at(canvas, block, max_width, x,
+                                         y - content_top, out_hit, out_link,
+                                         out_link_length);
+                }
+                block_y += block.spacing_before + image_layout.height +
+                           block.spacing_after;
+                continue;
+            }
+            if (!is_table_block(block) && block.run_count == 0) {
                 block_y += empty_block_height(block, style);
+                continue;
+            }
+            if (is_table_block(block)) {
+                libliui_ui_document_table_layout table_layout{};
+                table_layout.struct_size = sizeof(table_layout);
+                const libliui_result measured = measure_table_block(
+                    canvas, block, max_width, &table_layout);
+                if (measured != LIBLIUI_RESULT_OK) {
+                    return measured;
+                }
+                const float content_top = block_y + block.spacing_before;
+                if (y >= content_top &&
+                    y < content_top + table_layout.height) {
+                    const libliui_ui_document_table_desc table =
+                        table_descriptor(block, max_width);
+                    return libliui_ui_document_table_link_at(
+                        canvas, &table, x - block.indent, y - content_top,
+                        out_hit, out_link, out_link_length);
+                }
+                block_y += block.spacing_before + table_layout.height +
+                           block.spacing_after;
                 continue;
             }
             const BlockInset inset = block_inset(style);
@@ -718,6 +1247,34 @@ libliui_result measure_document_offscreen(
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         const BlockStyle style = block_style(block);
+        if (is_image_block(block)) {
+            libliui_ui_document_layout image_layout{};
+            image_layout.struct_size = sizeof(image_layout);
+            const libliui_result measured = measure_image_block_offscreen(
+                tester, block, max_width, &image_layout);
+            if (measured != LIBLIUI_RESULT_OK) {
+                return measured;
+            }
+            width = std::max(width, block.indent + image_layout.width);
+            height += block.spacing_before + image_layout.height +
+                      block.spacing_after;
+            lines += image_layout.line_count;
+            continue;
+        }
+        if (is_table_block(block)) {
+            libliui_ui_document_table_layout table_layout{};
+            table_layout.struct_size = sizeof(table_layout);
+            const libliui_result measured = measure_table_block_offscreen(
+                tester, block, max_width, &table_layout);
+            if (measured != LIBLIUI_RESULT_OK) {
+                return measured;
+            }
+            width = std::max(width, block.indent + table_layout.width);
+            height += block.spacing_before + table_layout.height +
+                      block.spacing_after;
+            lines += table_layout.line_count;
+            continue;
+        }
         if (block.run_count == 0) {
             height += empty_block_height(block, style);
             continue;
@@ -841,7 +1398,31 @@ libliui_ui_document_hit_tester_position_at(
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
             const BlockStyle style = block_style(block);
-            if (block.run_count == 0) {
+            if (is_image_block(block)) {
+                libliui_ui_document_layout image_layout{};
+                image_layout.struct_size = sizeof(image_layout);
+                const libliui_result measured = measure_image_block_offscreen(
+                    tester, block, max_width, &image_layout);
+                if (measured != LIBLIUI_RESULT_OK) {
+                    return measured;
+                }
+                block_y += block.spacing_before + image_layout.height +
+                           block.spacing_after;
+                continue;
+            }
+            if (is_table_block(block)) {
+                libliui_ui_document_table_layout table_layout{};
+                table_layout.struct_size = sizeof(table_layout);
+                const libliui_result measured = measure_table_block_offscreen(
+                    tester, block, max_width, &table_layout);
+                if (measured != LIBLIUI_RESULT_OK) {
+                    return measured;
+                }
+                block_y += block.spacing_before + table_layout.height +
+                           block.spacing_after;
+                continue;
+            }
+            if (!is_table_block(block) && block.run_count == 0) {
                 block_y += empty_block_height(block, style);
                 continue;
             }
@@ -921,7 +1502,47 @@ libliui_ui_document_hit_tester_link_at(
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
             const BlockStyle style = block_style(block);
-            if (block.run_count == 0) {
+            if (is_image_block(block)) {
+                libliui_ui_document_layout image_layout{};
+                image_layout.struct_size = sizeof(image_layout);
+                const libliui_result measured = measure_image_block_offscreen(
+                    tester, block, max_width, &image_layout);
+                if (measured != LIBLIUI_RESULT_OK) {
+                    return measured;
+                }
+                const float content_top = block_y + block.spacing_before;
+                if (y >= content_top &&
+                    y < content_top + image_layout.height) {
+                    return image_link_at_offscreen(
+                        tester, block, max_width, x, y - content_top,
+                        out_hit, out_link, out_link_length);
+                }
+                block_y += block.spacing_before + image_layout.height +
+                           block.spacing_after;
+                continue;
+            }
+            if (is_table_block(block)) {
+                libliui_ui_document_table_layout table_layout{};
+                table_layout.struct_size = sizeof(table_layout);
+                const libliui_result measured = measure_table_block_offscreen(
+                    tester, block, max_width, &table_layout);
+                if (measured != LIBLIUI_RESULT_OK) {
+                    return measured;
+                }
+                const float content_top = block_y + block.spacing_before;
+                if (y >= content_top &&
+                    y < content_top + table_layout.height) {
+                    const libliui_ui_document_table_desc table =
+                        table_descriptor(block, max_width);
+                    return libliui::ui::detail::document_table_link_at_offscreen(
+                        tester, &table, x - block.indent, y - content_top,
+                        out_hit, out_link, out_link_length);
+                }
+                block_y += block.spacing_before + table_layout.height +
+                           block.spacing_after;
+                continue;
+            }
+            if (!is_table_block(block) && block.run_count == 0) {
                 block_y += empty_block_height(block, style);
                 continue;
             }

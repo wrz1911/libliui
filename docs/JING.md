@@ -1986,10 +1986,15 @@ World 消息投影。
 `libliui-unixd`：景用 `libliui_unix` 的远端文件 provider 完成
 open/read/write/stat/sync/list，远端文件工作区根取 unixd 进程当前目录
 （来自环境文本的 `cwd:`）。本机工作区仍用于本地备份、状态和备份保护；
-工作区外写入审批按远端工作区根判断。远端模式暂不支持 `fs_watch`
-（inotify 是本机机制），会返回明确错误并提示用 `fs_list`/`fs_stat`
-轮询或远端 shell；远端模式还会明确拒绝 `process_*`，不会返回本机
-`/proc` 数据；需要远端进程信息时改用远端 shell 的 `ps`/`shell_poll`。
+工作区外写入审批按远端工作区根判断。远端 `fs_watch` 通过 Provider 的目录/
+文件状态快照实现持久化轮询，支持递归、create/modify/delete、超时和显式
+overflow，结果带 `polling=true`；它不是内核 inotify 事件流。远端
+`process_list`/`process_inspect`/`process_tree` 经 unixd 的
+`process.list`/`process.inspect`/`process.tree` 读取执行主机 `/proc`，字段与
+本地工具一致。远端 `journal_query` 与远端操作的 `operation_context` 经 unixd
+`journal.query` 查询执行主机，并携带 host_id/hostname/boot_id；本机日志不会
+冒充远端日志。服务不可用时不返回伪造的本机对象；本机工作区仍只承担本地
+备份、状态和备份保护。
 
 ## 12. Agent 自编辑工具
 

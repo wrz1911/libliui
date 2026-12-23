@@ -13,6 +13,16 @@ extern "C" {
 #endif
 
 #define LIBLIUI_UI_DOCUMENT_TABLE_CELL_SELECTED (1u << 0)
+/* With STRETCH, column_widths are positive weights distributed over
+ * available_width instead of fixed logical-pixel widths. */
+#define LIBLIUI_UI_DOCUMENT_TABLE_STRETCH (1u << 0)
+
+typedef enum libliui_ui_document_table_alignment {
+    LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_DEFAULT = 0,
+    LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_LEFT = 1,
+    LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_CENTER = 2,
+    LIBLIUI_UI_DOCUMENT_TABLE_ALIGN_RIGHT = 3
+} libliui_ui_document_table_alignment;
 
 /*
  * Draw-only rich table. Cells are row-major document descriptors; each cell
@@ -37,12 +47,17 @@ typedef struct libliui_ui_document_table_desc {
      */
     const uint32_t *cell_row_spans;
     const uint32_t *cell_column_spans;
+    /* Optional row-major libliui_ui_document_table_alignment values. */
+    const uint32_t *cell_alignments;
+    uint32_t flags;       /* LIBLIUI_UI_DOCUMENT_TABLE_* */
+    float available_width; /* required > 0 for STRETCH; otherwise 0 */
 } libliui_ui_document_table_desc;
 
 typedef struct libliui_ui_document_table_layout {
     uint32_t struct_size; /* sizeof(libliui_ui_document_table_layout) */
     float width;
     float height;
+    uint32_t line_count; /* maximum cell lines per row, summed over rows */
 } libliui_ui_document_table_layout;
 
 LIBLIUI_UI_API libliui_result

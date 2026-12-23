@@ -300,9 +300,12 @@ libliui_unix_client_directory_close(client, handle);
 
 景在未指定 `--unix-socket` 时使用本地 `fs_*` 句柄；指定后 `fs_*` 改用
 上述远端 provider，远端文件工作区根取 unixd 进程 cwd（环境文本的
-`cwd:`）。`fs_watch` 仍在远端模式下返回 unsupported，`process_*` 仍只
-观测本机；本机工作区继续用于本地备份和状态。窗口模式与 `--mode rpc`
-都按这条路径接线。
+`cwd:`）。远端 `fs_watch` 使用同一 Provider 的持久化快照轮询，返回
+`polling=true`，不冒充内核 inotify；`process_*` 通过 unixd 的
+`process.list`/`process.inspect`/`process.tree` 读取执行主机 `/proc`；
+`journal.query` 复用同一 sd-journal 查询器并返回 host_id/hostname/boot_id，
+远端 `operation_context` 也沿该通道查询执行主机。服务不可用或 provider 未实现时仍 fail-closed，不回退到本机进程。本机工作区
+继续用于本地备份和状态。窗口模式与 `--mode rpc` 都按这条路径接线。
 
 景会把执行主机写进操作账本：`--unix-socket` 时用 `hello` 的
 `host_id`/`hostname`/`boot_id` 填 `operations.exec_host_*`（kind 为

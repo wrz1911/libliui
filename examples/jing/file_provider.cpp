@@ -898,6 +898,37 @@ RemoteFileProvider::lock_path(std::string_view canonical_path) const {
 }
 
 std::expected<std::string, FileError>
+RemoteFileProvider::process_request(std::string_view operation,
+                                    std::string_view arguments) const {
+    auto client = libliui::native::ServiceClient::connect(socket_path_);
+    if (!client) {
+        return std::unexpected(remote_error(client.error()));
+    }
+    (void)client->set_timeout_ms(15000);
+    try {
+        nlohmann::json request = nlohmann::json::object();
+        request["op"] = std::string(operation);
+        const nlohmann::json params = nlohmann::json::parse(arguments);
+        if (!params.is_object()) {
+            return std::unexpected(FileError{
+                LIBLIUI_RESULT_INVALID_ARGUMENT, 0,
+                "process arguments must be a JSON object"});
+        }
+        for (const auto &item : params.items()) {
+            request[item.key()] = item.value();
+        }
+        auto reply = client->request_json(request.dump());
+        if (!reply) {
+            return std::unexpected(remote_error(reply.error()));
+        }
+        return *reply;
+    } catch (const std::exception &error) {
+        return std::unexpected(FileError{
+            LIBLIUI_RESULT_INVALID_ARGUMENT, 0, error.what()});
+    }
+}
+
+std::expected<std::string, FileError>
 RemoteFileProvider::canonical_path(std::string_view path) const {
     if (!valid_path(path)) {
         return std::unexpected(invalid_path());
