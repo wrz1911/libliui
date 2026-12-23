@@ -13,6 +13,8 @@ extern char **environ;
 namespace jing {
 namespace {
 
+constexpr std::size_t max_process_output_bytes = 16u * 1024u * 1024u;
+
 std::mutex &git_backup_mutex() {
     static std::mutex mutex;
     return mutex;
@@ -119,11 +121,18 @@ run_process(const std::vector<std::string> &arguments) {
     std::string output;
     char buffer[4096];
     bool read_ok = true;
+    bool output_too_large = false;
     for (;;) {
         const ssize_t count =
             ::read(pipe_fds[0], buffer, sizeof(buffer));
         if (count > 0) {
-            output.append(buffer, static_cast<std::size_t>(count));
+            const std::size_t chunk = static_cast<std::size_t>(count);
+            if (output.size() < max_process_output_bytes &&
+                chunk <= max_process_output_bytes - output.size()) {
+                output.append(buffer, chunk);
+            } else {
+                output_too_large = true;
+            }
             continue;
         }
         if (count == 0) {
@@ -148,6 +157,9 @@ run_process(const std::vector<std::string> &arguments) {
     if (!read_ok) {
         return std::unexpected("读取进程输出失败: " +
                                std::string(std::strerror(errno)));
+    }
+    if (output_too_large) {
+        return std::unexpected("进程输出超过 16 MiB 上限");
     }
     ProcessResult result;
     result.output = std::move(output);

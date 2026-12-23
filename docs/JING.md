@@ -1292,6 +1292,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   worker 只能 claim 自己进程创建的 queued job；结果超过 8 MiB 会转为
   failed 而不是写入无界文本；只保留最近 2000 条 finished job，
   queued/running 不清理；
+- 备份/恢复调用的外部 git/helper 进程 stdout+stderr 合计超过 16 MiB 时
+  返回错误，避免大仓库输出撑爆内存；
 - `memory_notes` 表保存跨会话长期记忆（`memory_note` 工具 add/list/delete，
   文本最长 64 KiB）；`memory_search` 结果含 `notes` 命中（ref 形如
   `note:<id>`），支持在各自时间窗内按子串匹配；

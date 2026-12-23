@@ -73,6 +73,11 @@ int main() {
         "bad backup");
     check(!nested.has_value(), "reject git backup inside source");
 
+    const auto oversized_output = jing::run_process(
+        {"/bin/sh", "-c", "head -c 17000000 /dev/zero"});
+    check(!oversized_output.has_value(),
+          "process output limit is enforced");
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }
