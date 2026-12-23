@@ -1382,6 +1382,22 @@ int main() {
                   "fork from a pruned checkpoint fails cleanly");
             check(store.fork_from_entry(seqs.back(), ignored_retention),
                   "fork from a retained checkpoint still works");
+            check(store.append_to(
+                      branch_id, jing::Entry::Channel::conversation,
+                      jing::Entry::Kind::assistant, "景", "分支新增"),
+                  "append a branch-only event for merge");
+            const auto merged = nlohmann::json::parse(
+                jing::session_merge_json(store, branch_id, source_id,
+                                         std::nullopt, std::nullopt, 10));
+            check(merged.value("ok", false) &&
+                      merged.value("merged", 0) == 2 &&
+                      merged.value("truncated", true) == false,
+                  "session merge appends only events after the common prefix");
+            const auto merged_source =
+                store.read_entries(source_id, 0, 20);
+            check(merged_source.size() == 6 &&
+                      merged_source.back().text == "分支新增",
+                  "session merge materializes branch events in target");
             (void)retention_session;
         }
         std::filesystem::remove_all(branch_root, error);

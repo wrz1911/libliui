@@ -402,6 +402,77 @@ std::string session_compare_json(const SessionStore &store,
     return dump_json(result);
 }
 
+std::string session_merge_json(SessionStore &store,
+                               std::string_view source_id,
+                               std::string_view target_id,
+                               std::optional<std::int64_t> from_seq,
+                               std::optional<std::int64_t> to_seq,
+                               std::size_t limit) {
+    nlohmann::json result = nlohmann::json::object();
+    result["source_id"] = std::string(source_id);
+    result["target_id"] = std::string(target_id);
+    if (source_id.empty() || target_id.empty()) {
+        result["error"] = "source_id 和 target_id 不能为空";
+        return dump_json(result);
+    }
+    if (source_id == target_id) {
+        result["error"] = "source_id 和 target_id 不能相同";
+        return dump_json(result);
+    }
+    limit = std::clamp<std::size_t>(limit == 0 ? 200 : limit, 1, 1000);
+    constexpr std::size_t event_limit = 10000;
+    const auto source = store.read_entries(source_id, 0, event_limit);
+    const auto target = store.read_entries(target_id, 0, event_limit);
+    std::size_t begin = 0;
+    if (from_seq) {
+        const auto lower = std::lower_bound(
+            source.begin(), source.end(), *from_seq,
+            [](const Entry &entry, std::int64_t seq) {
+                return entry.id < static_cast<std::uint64_t>(seq);
+            });
+        begin = static_cast<std::size_t>(lower - source.begin());
+    } else {
+        while (begin < source.size() && begin < target.size() &&
+               entries_equal(source[begin], target[begin])) {
+            ++begin;
+        }
+    }
+    std::size_t end = source.size();
+    if (to_seq) {
+        const auto upper = std::upper_bound(
+            source.begin(), source.end(), *to_seq,
+            [](std::int64_t seq, const Entry &entry) {
+                return seq < static_cast<std::int64_t>(entry.id);
+            });
+        end = static_cast<std::size_t>(upper - source.begin());
+    }
+    if (begin > end) {
+        result["error"] = "from_seq 不能晚于 to_seq";
+        return dump_json(result);
+    }
+    std::size_t merged = 0;
+    for (std::size_t index = begin;
+         index < end && merged < limit; ++index) {
+        const Entry &entry = source[index];
+        if (!store.append_to(target_id, entry.channel, entry.kind,
+                             entry.title, entry.text, entry.timestamp)) {
+            result["error"] = "合并事件失败";
+            result["merged"] = merged;
+            return dump_json(result);
+        }
+        ++merged;
+    }
+    result["ok"] = true;
+    result["merged"] = merged;
+    result["source_events"] = source.size();
+    result["target_events"] = target.size();
+    result["start_seq"] = begin < source.size()
+                              ? source[begin].id
+                              : static_cast<std::uint64_t>(0);
+    result["truncated"] = begin + merged < end;
+    return dump_json(result);
+}
+
 std::string artifact_read_json(const SessionStore &store,
                                std::string_view artifact_id,
                                std::uint64_t offset,

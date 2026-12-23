@@ -40,6 +40,14 @@ session_compare_json(const SessionStore &store,
                      std::size_t limit = 50);
 
 [[nodiscard]] std::string
+session_merge_json(SessionStore &store,
+                   std::string_view source_id,
+                   std::string_view target_id,
+                   std::optional<std::int64_t> from_seq,
+                   std::optional<std::int64_t> to_seq,
+                   std::size_t limit = 200);
+
+[[nodiscard]] std::string
 artifact_read_json(const SessionStore &store,
                    std::string_view artifact_id, std::uint64_t offset,
                    std::uint64_t max_bytes);

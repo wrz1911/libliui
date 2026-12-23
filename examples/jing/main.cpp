@@ -24367,6 +24367,14 @@ int run_rpc_mode(jing::AgentSettings settings,
         return jing::session_compare_json(store, session_a, session_b,
                                           limit);
     };
+    settings.merge_sessions =
+        [&](std::string_view source_id, std::string_view target_id,
+            std::optional<std::int64_t> from_seq,
+            std::optional<std::int64_t> to_seq,
+            std::size_t limit) -> std::string {
+        return jing::session_merge_json(store, source_id, target_id,
+                                        from_seq, to_seq, limit);
+    };
     settings.read_session =
         [&](std::string_view session_id, std::uint64_t after_seq,
             std::size_t limit) -> std::string {
@@ -27277,6 +27285,18 @@ int main(int argc, char **argv) {
         }
         return jing::session_compare_json(*app.session_store,
                                           session_a, session_b, limit);
+    };
+    settings.merge_sessions =
+        [&app](std::string_view source_id, std::string_view target_id,
+               std::optional<std::int64_t> from_seq,
+               std::optional<std::int64_t> to_seq,
+               std::size_t limit) -> std::string {
+        if (!app.session_store) {
+            return R"({"error":"session store unavailable"})";
+        }
+        return jing::session_merge_json(*app.session_store, source_id,
+                                        target_id, from_seq, to_seq,
+                                        limit);
     };
     settings.read_session =
         [&app](std::string_view session_id, std::uint64_t after_seq,

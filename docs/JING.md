@@ -1729,6 +1729,8 @@ session_search(query?, session_id?, since?, until?, limit?, channel?, kind?)
                                               # kind=user/assistant/process/
                                               # tool/error/meta 过滤
 session_compare(session_a, session_b, limit?)   # 比较两个会话/分支的公共前缀与分叉后事件
+session_merge(source_id, target_id, from_seq?, to_seq?, limit?)
+                                              # 将分支事件追加到目标会话；默认只合并公共前缀后的事件
 session_read(session_id, after_seq?, limit?)  # 按 seq 读取事件窗口
 artifact_read(artifact_id, offset?, max_bytes?) # 读取大内容范围
 operation_search(query?, workspace?, since_ms?, until_ms?, limit?)

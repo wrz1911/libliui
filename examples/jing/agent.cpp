@@ -1229,6 +1229,32 @@ nlohmann::json build_tools_description() {
         "side, so a forked branch can be inspected without opening both.",
         session_compare_parameters,
         nlohmann::json::array({"session_a", "session_b"}));
+    nlohmann::json session_merge_parameters = nlohmann::json::object();
+    session_merge_parameters["source_id"] = {
+        {"type", "string"},
+        {"description", "Branch/session whose events are copied."}};
+    session_merge_parameters["target_id"] = {
+        {"type", "string"},
+        {"description", "Destination session id."}};
+    session_merge_parameters["from_seq"] = {
+        {"type", "integer"},
+        {"description",
+         "Optional inclusive source seq; omitted means events after the "
+         "common prefix with target."}};
+    session_merge_parameters["to_seq"] = {
+        {"type", "integer"},
+        {"description", "Optional inclusive source seq end."}};
+    session_merge_parameters["limit"] = {
+        {"type", "integer"},
+        {"description", "Maximum events to merge (default 200, max 1000)."}};
+    nlohmann::json session_merge_tool = function_tool(
+        "session_merge",
+        "Append selected events from one session/branch into another "
+        "session. By default merges only events after the shared event "
+        "prefix; optional from_seq/to_seq selects an explicit source range. "
+        "Appends with new seqs and does not delete source events.",
+        session_merge_parameters,
+        nlohmann::json::array({"source_id", "target_id"}));
     nlohmann::json session_read_tool = function_tool(
         "session_read",
         "Read a bounded range of events from a session log by seq. Use after "
@@ -1811,6 +1837,7 @@ nlohmann::json build_tools_description() {
         std::move(tool_inspect_tool),
         std::move(session_search_tool),
         std::move(session_compare_tool),
+        std::move(session_merge_tool),
         std::move(session_read_tool),
         std::move(artifact_read_tool),
         std::move(operation_search_tool),
@@ -6494,6 +6521,67 @@ std::string Agent::session_compare(std::string_view arguments) {
         parsed["session_b"].get<std::string>(), limit);
 }
 
+std::string Agent::session_merge(std::string_view arguments) {
+    if (!settings_.merge_sessions) {
+        return "分支合并未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 session_merge 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("source_id") ||
+        !parsed["source_id"].is_string() ||
+        !parsed.contains("target_id") ||
+        !parsed["target_id"].is_string()) {
+        return "session_merge 需要字符串参数 source_id 和 target_id";
+    }
+    std::optional<std::int64_t> from_seq;
+    std::optional<std::int64_t> to_seq;
+    const auto read_seq = [&](const char *name,
+                              std::optional<std::int64_t> &out)
+        -> std::string {
+        if (!parsed.contains(name)) {
+            return {};
+        }
+        if (!parsed[name].is_number_integer()) {
+            return std::string(name) + " 必须是正整数";
+        }
+        const auto value = parsed[name].get<std::int64_t>();
+        if (value <= 0) {
+            return std::string(name) + " 必须是正整数";
+        }
+        out = value;
+        return {};
+    };
+    if (auto error = read_seq("from_seq", from_seq); !error.empty()) {
+        return error;
+    }
+    if (auto error = read_seq("to_seq", to_seq); !error.empty()) {
+        return error;
+    }
+    if (from_seq && to_seq && *from_seq > *to_seq) {
+        return "from_seq 不能晚于 to_seq";
+    }
+    std::size_t limit = 200;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 1000) {
+            return "limit 必须在 1..1000 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    return settings_.merge_sessions(
+        parsed["source_id"].get<std::string>(),
+        parsed["target_id"].get<std::string>(), from_seq, to_seq,
+        limit);
+}
+
 std::string Agent::ask_user_question(std::string_view arguments) {
     if (!question_) {
         return "当前模式不支持向用户提问";
@@ -7615,6 +7703,9 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "session_compare") {
         return session_compare(arguments);
+    }
+    if (name == "session_merge") {
+        return session_merge(arguments);
     }
     if (name == "session_read") {
         return session_read(arguments);
