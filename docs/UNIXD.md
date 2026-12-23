@@ -176,14 +176,20 @@ libliui_unix_client_reconnect(client);              /* 重新连接 + hello */
 超时。
 
 `file.open` 的 `flags` 与 `libliui_unix_file_open_flags` 相同（READ=1、
-WRITE=2、CREATE=4、TRUNCATE=8）；`flags=0`、未知位（`flags & ~15`）或只设
-CREATE/TRUNCATE 而无写权限都返回 `INVALID_ARGUMENT`，不再静默忽略脏位。
+WRITE=2、CREATE=4、TRUNCATE=8、EXCLUSIVE=16、NOFOLLOW=32、NO_SYMLINKS=64）；
+`flags=0`、未知位（`flags & ~127`）、只设 CREATE/TRUNCATE 而无写权限、
+EXCLUSIVE 未与 CREATE 同时设置都返回 `INVALID_ARGUMENT`，不再静默忽略脏位。
+NO_SYMLINKS 在 Linux 上用 `openat2(RESOLVE_NO_SYMLINKS)` 拒绝路径中的任意
+符号链接。
 成功返回连接内唯一的 `handle`。`file.read`
 按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64
 数据并返回 `written`。单次读写的载荷上限为 8 MiB，超过上限返回
-`INVALID_ARGUMENT`。`file.stat` 返回 kind/mode/uid/gid/size/mtime_ms。
+`INVALID_ARGUMENT`。`file.stat` 返回 kind/mode/uid/gid/size/mtime_ms，并追加
+inode/device/ctime_ms/mtime_ns 供编辑并发检查；旧 `libliui_unix_file_stat`
+调用方按 `struct_size` 只读取原有字段。
 `file.rename` 接收 `from`、`to` 和可选 `mode`（0–07777）：给了 `mode` 先
-`chmod(from, mode)`，再 `rename(2)` 覆盖目标并对目标父目录 `fsync`，供
+以 `O_NOFOLLOW` 打开 `from`、确认是普通文件并 `fchmod`，再 `rename(2)` 覆盖
+目标并对目标父目录 `fsync`（失败会报告错误），供
 `FileProvider::replace` 做原子替换（临时文件写在目标同目录，因此仍在同一
 文件系统）；`file.remove` 删除路径，`ENOENT` 视为成功（清理临时文件幂等）。
 `file.lock` 对 canonical 路径的哈希锁文件加 `flock(LOCK_EX)` 并返回连接内
@@ -332,6 +338,11 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - 只接受与服务进程相同有效 uid 的对端；
 - 命令和文件/目录操作以服务用户的权限执行，不自动提权；服务端不额外施加
   路径沙箱，路径审批由上层客户端负责；
+- unixd 为 `shell.run`、`shell.run.stream` 和 `shell.start` 尝试创建 cgroup
+  v2 子域并设置 memory.max/pids.max（默认 4 GiB/512 个任务；可用
+  `LIBLIUI_UNIXD_SHELL_MEMORY_MAX` / `LIBLIUI_UNIXD_SHELL_PIDS_MAX` 覆盖，
+  0 表示关闭）。当前用户的 cgroup 树不可写时 best-effort 跳过，不阻止命令
+  执行；服务退出或会话结束时清理并终止残留进程；
 - PAM/系统账号认证由 sshd 负责，服务不保存密码、不支持明文密码协议；
 - 服务不包含 Agent 的工具授权 UI；需要审批的调用仍由上层客户端处理；
 - 客户端、监听端和 accepted socket 都在创建/接受时设置 `SOCK_CLOEXEC`；

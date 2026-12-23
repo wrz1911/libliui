@@ -65,7 +65,7 @@ bool readonly_program_allowlisted(std::string_view program) {
         "realpath", "readlink", "grep", "rg", "strings", "od",
         "hexdump", "md5sum", "sha1sum", "sha256sum",
         "sha512sum", "b2sum", "cmp", "diff", "sort",
-        "cut", "tr", "seq", "find", "git",
+        "cut", "tr", "seq", "find",
         "journalctl", "ss", "lsof", "which", "whereis", "type", "ps",
     };
     return std::find(std::begin(programs), std::end(programs),
@@ -188,87 +188,6 @@ bool readonly_simple_command(const std::vector<std::string> &words) {
             has_word("--hostname-bin") ||
             has_prefix("--hostname-bin=")) {
             return false;
-        }
-        return true;
-    }
-    if (program == "git") {
-        std::size_t index = 1;
-        while (index < words.size() && words[index].starts_with('-')) {
-            const std::string &word = words[index];
-            if (word == "-c" || word == "-p" ||
-                word == "--paginate") {
-                return false;
-            }
-            if (word.starts_with("--output")) {
-                return false;
-            }
-            if (word == "-C" || word == "--git-dir" ||
-                word == "--work-tree" || word == "--namespace") {
-                ++index;
-            }
-            ++index;
-        }
-        if (index >= words.size()) {
-            return true;
-        }
-        const std::string &sub = words[index];
-        if (sub == "branch" || sub == "tag") {
-            static constexpr std::string_view mutating[] = {
-                "--delete", "--move", "--copy", "--force",
-                "--edit-description", "--set-upstream-to",
-                "--unset-upstream", "--create-reflog"};
-            for (std::size_t next = index + 1; next < words.size();
-                 ++next) {
-                const std::string &word = words[next];
-                if (!word.starts_with('-')) {
-                    return false;
-                }
-                for (const std::string_view prefix : mutating) {
-                    if (word == prefix ||
-                        (word.size() > prefix.size() &&
-                         word.starts_with(prefix) &&
-                         word[prefix.size()] == '=')) {
-                        return false;
-                    }
-                }
-                if (word.size() > 1 && word[1] != '-') {
-                    for (const char flag : {'d', 'D', 'm', 'M', 'c', 'C',
-                                            'f', 'u'}) {
-                        if (word.find(flag) != std::string::npos) {
-                            return false;
-                        }
-                    }
-                }
-            }
-            return true;
-        }
-        if (sub == "remote") {
-            for (std::size_t next = index + 1; next < words.size();
-                 ++next) {
-                const std::string &word = words[next];
-                if (word == "-v" || word == "--verbose" ||
-                    word == "show" || word == "get-url") {
-                    continue;
-                }
-                return false;
-            }
-            return true;
-        }
-        static constexpr std::string_view allowed[] = {
-            "status", "log", "show", "diff", "rev-parse",
-            "ls-files", "describe", "blame", "cat-file",
-            "shortlog", "name-rev"};
-        if (std::find(std::begin(allowed), std::end(allowed), sub) ==
-            std::end(allowed)) {
-            return false;
-        }
-        for (std::size_t next = index + 1; next < words.size();
-             ++next) {
-            const std::string &word = words[next];
-            if (word == "--output" || word.starts_with("--output=") ||
-                word == "--ext-diff" || word == "--textconv") {
-                return false;
-            }
         }
         return true;
     }
@@ -2036,6 +1955,10 @@ nlohmann::json file_stat_json(
     value["gid"] = stat.gid;
     value["size"] = stat.size;
     value["mtime_ms"] = stat.mtime_ms;
+    value["inode"] = stat.inode;
+    value["device"] = stat.device;
+    value["ctime_ms"] = stat.ctime_ms;
+    value["mtime_ns"] = stat.mtime_ns;
     return value;
 }
 
@@ -3874,6 +3797,16 @@ std::string Agent::fs_open(std::string_view arguments) {
         return "fs_open 的 create/truncate 需要 write=true";
     }
     const std::string path = parsed["path"].get<std::string>();
+    if (!file_provider_) {
+        return "文件提供者不可用";
+    }
+    std::string effective_path = path;
+    if (const auto canonical = file_provider_->canonical_path(path);
+        canonical) {
+        effective_path = *canonical;
+    } else {
+        return "无法解析文件路径: " + canonical.error().message;
+    }
     std::string action = "fs_open ";
     action += path;
     action += options.read ? " [read]" : "";
@@ -3883,9 +3816,10 @@ std::string Agent::fs_open(std::string_view arguments) {
     const bool mutating =
         options.write || options.create || options.truncate;
     if (mutating) {
-        if (settings_.check_write_path) {
+        if (settings_.check_write_path &&
+            file_provider_->uses_local_paths()) {
             const std::string denied =
-                settings_.check_write_path(path);
+                settings_.check_write_path(effective_path);
             if (!denied.empty()) {
                 return denied;
             }
@@ -3895,7 +3829,7 @@ std::string Agent::fs_open(std::string_view arguments) {
         }
         if (settings_.permission_mode ==
                 PermissionMode::workspace_write &&
-            !within_workspace(path)) {
+            !within_workspace(effective_path)) {
             if (!approval_ || !approval_(action)) {
                 return "工作区外修改需要审批，当前未获允许。";
             }
@@ -3904,7 +3838,9 @@ std::string Agent::fs_open(std::string_view arguments) {
     if (stop_requested()) {
         return "操作已取消。";
     }
-    auto file = file_provider_->open(path, options);
+    options.nofollow = true;
+    options.no_symlinks = true;
+    auto file = file_provider_->open(effective_path, options);
     if (!file) {
         return "文件打开失败: " + file.error().message;
     }
@@ -4055,14 +3991,29 @@ std::string Agent::fs_edit(std::string_view arguments) {
         }
         replace_all = parsed["replace_all"].get<bool>();
     }
-    if (settings_.check_write_path) {
-        const std::string denied = settings_.check_write_path(path);
+    if (!file_provider_) {
+        return "文件提供者不可用";
+    }
+    // Resolve once and use the resolved path for both policy checks and the
+    // operation. Re-resolving after the checks would reopen the symlink-swap
+    // window that the workspace guard is meant to close.
+    std::string effective_path = path;
+    if (const auto canonical = file_provider_->canonical_path(path);
+        canonical) {
+        effective_path = *canonical;
+    } else {
+        return "无法解析文件路径: " + canonical.error().message;
+    }
+    if (settings_.check_write_path &&
+        file_provider_->uses_local_paths()) {
+        const std::string denied =
+            settings_.check_write_path(effective_path);
         if (!denied.empty()) {
             return denied;
         }
     }
     if (settings_.permission_mode == PermissionMode::workspace_write &&
-        !within_workspace(path)) {
+        !within_workspace(effective_path)) {
         const std::string action = "fs_edit " + path;
         if (!approval_ || !approval_(action)) {
             return "工作区外修改需要审批，当前未获允许。";
@@ -4070,16 +4021,6 @@ std::string Agent::fs_edit(std::string_view arguments) {
     }
     if (stop_requested()) {
         return "操作已取消。";
-    }
-    if (!file_provider_) {
-        return "文件提供者不可用";
-    }
-    // Resolve the real target first: if `path` is a symlink we must edit
-    // the pointed-to file (and keep the link), not replace the link.
-    std::string effective_path = path;
-    if (const auto canonical = file_provider_->canonical_path(path);
-        canonical) {
-        effective_path = *canonical;
     }
     PathEditLock edit_lock(effective_path);
     auto cross_process_lock = file_provider_->lock_path(effective_path);
@@ -4092,6 +4033,7 @@ std::string Agent::fs_edit(std::string_view arguments) {
     {
         libliui::native::FileOpenOptions options;
         options.read = true;
+        options.no_symlinks = true;
         auto file = file_provider_->open(effective_path, options);
         if (!file) {
             return "文件打开失败: " + file.error().message;
@@ -4164,13 +4106,18 @@ std::string Agent::fs_edit(std::string_view arguments) {
     {
         libliui::native::FileOpenOptions options;
         options.read = true;
+        options.no_symlinks = true;
         auto check = file_provider_->open(effective_path, options);
         if (!check) {
             return "文件在编辑期间被删除或无法打开，未写入";
         }
         const auto info = (*check)->stat();
         if (!info || info->size != before.size ||
-            info->mtime_ms != before.mtime_ms) {
+            info->mtime_ms != before.mtime_ms ||
+            info->inode != before.inode ||
+            info->device != before.device ||
+            info->ctime_ms != before.ctime_ms ||
+            info->mtime_ns != before.mtime_ns) {
             return "文件在编辑期间被其他写入修改，未写入；请重新读取后再编辑";
         }
     }

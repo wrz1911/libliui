@@ -129,7 +129,9 @@ int main() {
                   "native file pread");
             const auto info = file->stat();
             check(info && info->kind == LIBLIUI_UNIX_FILE_REGULAR &&
-                      info->size == payload.size(),
+                      info->size == payload.size() &&
+                      info->inode != 0 && info->device != 0 &&
+                      info->mtime_ns != 0,
                   "native file fstat");
             const std::string replacement = "XY";
             check(file->write(2,
@@ -153,6 +155,54 @@ int main() {
             check(file->sync().has_value(), "native file fsync");
         }
         std::filesystem::remove(path, error);
+    }
+    {
+        const std::filesystem::path directory =
+            std::filesystem::temp_directory_path() /
+            ("libliui-unix-flags-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::error_code error;
+        std::filesystem::remove_all(directory, error);
+        std::filesystem::create_directories(directory, error);
+        const std::filesystem::path exclusive_path = directory / "exclusive";
+        const std::filesystem::path target = directory / "target";
+        {
+            std::ofstream out(target);
+            out << "target";
+        }
+        const std::filesystem::path link = directory / "link";
+        std::filesystem::create_symlink(target, link, error);
+        check(!error, "create symlink for nofollow test");
+
+        FileOpenOptions exclusive;
+        exclusive.read = false;
+        exclusive.write = true;
+        exclusive.create = true;
+        exclusive.exclusive = true;
+        exclusive.nofollow = true;
+        {
+            auto first = File::open(exclusive_path.string(), exclusive);
+            check(first.has_value(), "exclusive create succeeds once");
+        }
+        auto duplicate = File::open(exclusive_path.string(), exclusive);
+        check(!duplicate &&
+                  duplicate.error().system_error == EEXIST,
+              "exclusive create rejects an existing entry");
+
+        FileOpenOptions nofollow;
+        nofollow.read = true;
+        nofollow.nofollow = true;
+        auto linked = File::open(link.string(), nofollow);
+        check(!linked && linked.error().system_error == ELOOP,
+              "nofollow rejects a final symlink");
+        FileOpenOptions no_symlinks;
+        no_symlinks.read = true;
+        no_symlinks.no_symlinks = true;
+        auto linked_path = File::open(link.string(), no_symlinks);
+        check(!linked_path &&
+                  linked_path.error().system_error == ELOOP,
+              "no_symlinks rejects a symlink path");
+        std::filesystem::remove_all(directory, error);
     }
     {
         const std::filesystem::path directory_path =

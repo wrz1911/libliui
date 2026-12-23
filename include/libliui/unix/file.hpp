@@ -41,6 +41,9 @@ struct FileOpenOptions {
     bool write = false;
     bool create = false;
     bool truncate = false;
+    bool exclusive = false;
+    bool nofollow = false;
+    bool no_symlinks = false;
 };
 
 struct FileStat {
@@ -50,6 +53,10 @@ struct FileStat {
     std::uint32_t gid = 0;
     std::uint64_t size = 0;
     std::int64_t mtime_ms = 0;
+    std::uint64_t inode = 0;
+    std::uint64_t device = 0;
+    std::int64_t ctime_ms = 0;
+    std::int64_t mtime_ns = 0;
 };
 
 struct FileReadResult {
@@ -83,6 +90,15 @@ public:
         }
         if (options.truncate) {
             flags |= LIBLIUI_UNIX_FILE_TRUNCATE;
+        }
+        if (options.exclusive) {
+            flags |= LIBLIUI_UNIX_FILE_EXCLUSIVE;
+        }
+        if (options.nofollow) {
+            flags |= LIBLIUI_UNIX_FILE_NOFOLLOW;
+        }
+        if (options.no_symlinks) {
+            flags |= LIBLIUI_UNIX_FILE_NO_SYMLINKS;
         }
         libliui_unix_file *handle = nullptr;
         const libliui_result result = libliui_unix_file_open(
@@ -193,6 +209,10 @@ public:
         output.gid = value.gid;
         output.size = value.size;
         output.mtime_ms = value.mtime_ms;
+        output.inode = value.inode;
+        output.device = value.device;
+        output.ctime_ms = value.ctime_ms;
+        output.mtime_ns = value.mtime_ns;
         return output;
     }
 
@@ -337,6 +357,15 @@ public:
         if (options.truncate) {
             flags |= LIBLIUI_UNIX_FILE_TRUNCATE;
         }
+        if (options.exclusive) {
+            flags |= LIBLIUI_UNIX_FILE_EXCLUSIVE;
+        }
+        if (options.nofollow) {
+            flags |= LIBLIUI_UNIX_FILE_NOFOLLOW;
+        }
+        if (options.no_symlinks) {
+            flags |= LIBLIUI_UNIX_FILE_NO_SYMLINKS;
+        }
         std::uint64_t handle = 0;
         const libliui_result result = libliui_unix_client_file_open(
             client.native_handle(), path.data(),
@@ -448,6 +477,10 @@ public:
         output.gid = value.gid;
         output.size = value.size;
         output.mtime_ms = value.mtime_ms;
+        output.inode = value.inode;
+        output.device = value.device;
+        output.ctime_ms = value.ctime_ms;
+        output.mtime_ns = value.mtime_ns;
         return output;
     }
 

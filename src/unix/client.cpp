@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -964,8 +965,10 @@ extern "C" libliui_result
 libliui_unix_client_file_get_stat(libliui_unix_client *client,
                                   uint64_t handle,
                                   libliui_unix_file_stat *out_stat) {
+    constexpr std::size_t base_size =
+        offsetof(libliui_unix_file_stat, inode);
     if (client == nullptr || out_stat == nullptr ||
-        out_stat->struct_size < sizeof(*out_stat)) {
+        out_stat->struct_size < base_size) {
         errno = EINVAL;
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -983,7 +986,11 @@ libliui_unix_client_file_get_stat(libliui_unix_client *client,
         std::uint64_t uid = 0;
         std::uint64_t gid = 0;
         std::uint64_t size = 0;
+        std::uint64_t inode = 0;
+        std::uint64_t device = 0;
         std::int64_t mtime = 0;
+        std::int64_t ctime = 0;
+        std::int64_t mtime_ns = 0;
         if (!remote_u64(*result, "kind", kind) ||
             !remote_u64(*result, "mode", mode) ||
             !remote_u64(*result, "uid", uid) ||
@@ -998,12 +1005,52 @@ libliui_unix_client_file_get_stat(libliui_unix_client *client,
             return LIBLIUI_RESULT_INTERNAL;
         }
         mtime = (*result)["mtime_ms"].get<std::int64_t>();
+        if (result->contains("inode") &&
+            !remote_u64(*result, "inode", inode)) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        if (result->contains("device") &&
+            !remote_u64(*result, "device", device)) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        if (result->contains("ctime_ms")) {
+            if (!(*result)["ctime_ms"].is_number_integer()) {
+                return LIBLIUI_RESULT_INTERNAL;
+            }
+            ctime = (*result)["ctime_ms"].get<std::int64_t>();
+        }
+        if (result->contains("mtime_ns")) {
+            if (!(*result)["mtime_ns"].is_number_integer()) {
+                return LIBLIUI_RESULT_INTERNAL;
+            }
+            mtime_ns = (*result)["mtime_ns"].get<std::int64_t>();
+        }
         out_stat->kind = static_cast<std::uint32_t>(kind);
         out_stat->mode = static_cast<std::uint32_t>(mode);
         out_stat->uid = static_cast<std::uint32_t>(uid);
         out_stat->gid = static_cast<std::uint32_t>(gid);
         out_stat->size = size;
         out_stat->mtime_ms = mtime;
+        if (out_stat->struct_size >=
+            offsetof(libliui_unix_file_stat, inode) +
+                sizeof(out_stat->inode)) {
+            out_stat->inode = inode;
+        }
+        if (out_stat->struct_size >=
+            offsetof(libliui_unix_file_stat, device) +
+                sizeof(out_stat->device)) {
+            out_stat->device = device;
+        }
+        if (out_stat->struct_size >=
+            offsetof(libliui_unix_file_stat, ctime_ms) +
+                sizeof(out_stat->ctime_ms)) {
+            out_stat->ctime_ms = ctime;
+        }
+        if (out_stat->struct_size >=
+            offsetof(libliui_unix_file_stat, mtime_ns) +
+                sizeof(out_stat->mtime_ns)) {
+            out_stat->mtime_ns = mtime_ns;
+        }
         return LIBLIUI_RESULT_OK;
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;

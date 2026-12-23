@@ -1,8 +1,10 @@
 #include <chrono>
+#include <cerrno>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <span>
 #include <string>
 #include <string_view>
@@ -116,6 +118,71 @@ int main(int argc, char **argv) {
         remote_base / "remote-client-file";
     std::error_code remote_error;
     std::filesystem::remove(remote_file_path, remote_error);
+
+    {
+        const std::filesystem::path exclusive_path =
+            remote_base / "remote-client-exclusive";
+        std::filesystem::remove(exclusive_path, remote_error);
+        FileOpenOptions exclusive;
+        exclusive.read = false;
+        exclusive.write = true;
+        exclusive.create = true;
+        exclusive.exclusive = true;
+        {
+            auto first =
+                RemoteFile::open(*remote_client, exclusive_path.string(),
+                                 exclusive);
+            if (!first) {
+                std::fprintf(stderr,
+                             "remote exclusive create failed\n");
+                return 1;
+            }
+        }
+        auto duplicate =
+            RemoteFile::open(*remote_client, exclusive_path.string(),
+                             exclusive);
+        if (duplicate || duplicate.error().system_error != EEXIST) {
+            std::fprintf(stderr,
+                         "remote exclusive create did not reject existing\n");
+            return 1;
+        }
+        std::filesystem::remove(exclusive_path, remote_error);
+    }
+    {
+        const std::filesystem::path target =
+            remote_base / "remote-client-nofollow-target";
+        const std::filesystem::path link =
+            remote_base / "remote-client-nofollow-link";
+        std::filesystem::remove(target, remote_error);
+        std::filesystem::remove(link, remote_error);
+        {
+            std::ofstream out(target);
+            out << "target";
+        }
+        std::filesystem::create_symlink(target, link, remote_error);
+        FileOpenOptions nofollow;
+        nofollow.read = true;
+        nofollow.nofollow = true;
+        auto opened = RemoteFile::open(*remote_client, link.string(),
+                                       nofollow);
+        if (opened || opened.error().system_error != ELOOP) {
+            std::fprintf(stderr,
+                         "remote nofollow did not reject symlink\n");
+            return 1;
+        }
+        FileOpenOptions no_symlinks;
+        no_symlinks.read = true;
+        no_symlinks.no_symlinks = true;
+        auto opened_path = RemoteFile::open(*remote_client, link.string(),
+                                            no_symlinks);
+        if (opened_path || opened_path.error().system_error != ELOOP) {
+            std::fprintf(stderr,
+                         "remote no_symlinks did not reject symlink path\n");
+            return 1;
+        }
+        std::filesystem::remove(link, remote_error);
+        std::filesystem::remove(target, remote_error);
+    }
     {
         const auto missing = RemoteFile::open(
             *remote_client,

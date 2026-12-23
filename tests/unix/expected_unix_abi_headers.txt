@@ -15,9 +15,12 @@ header libliui/unix/file.h
     LIBLIUI_UNIX_FILE_WRITE = 2
     LIBLIUI_UNIX_FILE_CREATE = 4
     LIBLIUI_UNIX_FILE_TRUNCATE = 8
+    LIBLIUI_UNIX_FILE_EXCLUSIVE = 16
+    LIBLIUI_UNIX_FILE_NOFOLLOW = 32
+    LIBLIUI_UNIX_FILE_NO_SYMLINKS = 64
   struct libliui_unix_directory incomplete
   struct libliui_unix_file incomplete
-  struct libliui_unix_file_stat size=40 align=8
+  struct libliui_unix_file_stat size=72 align=8
     field struct_size : uint32_t @byte=0
     field kind : uint32_t @byte=4
     field mode : uint32_t @byte=8
@@ -25,6 +28,10 @@ header libliui/unix/file.h
     field gid : uint32_t @byte=16
     field size : uint64_t @byte=24
     field mtime_ms : int64_t @byte=32
+    field inode : uint64_t @byte=40
+    field device : uint64_t @byte=48
+    field ctime_ms : int64_t @byte=56
+    field mtime_ns : int64_t @byte=64
   typedef libliui_unix_directory = struct libliui_unix_directory
   typedef libliui_unix_file = struct libliui_unix_file
   typedef libliui_unix_file_kind = enum libliui_unix_file_kind

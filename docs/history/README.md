@@ -12,8 +12,8 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
   稳定维护/ABI 冻结前提的实验性历史；
 - [JING-RESEARCH](JING-RESEARCH.md)：景的历史调研附录；
 - [JING-SECURITY-RESEARCH-2026-12](JING-SECURITY-RESEARCH-2026-12.md)：
-  2026-12-23 的景工具、文件原子操作和 unixd 安全审计；包含已验证的 Git
-  只读自动审批绕过与待修复的路径/临时文件/并发风险；
+  2026-12-23 的景工具、文件原子操作和 unixd 安全审计与修复记录；包含已验证的
+  Git 只读自动审批绕过、临时文件/并发风险及其修复状态；
 - [IME-RESEARCH](IME-RESEARCH.md)：2026-12-22 的 Wayland
   text-input/input-method 协议族、KWin、Fcitx5、IBus 支持调研与手测清单；
 - [UI-FOUNDATION](UI-FOUNDATION.md)：原生 UI 基础阶段的实现记录；

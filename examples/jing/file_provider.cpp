@@ -13,6 +13,7 @@
 #include <optional>
 #include <system_error>
 #include <sys/file.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
@@ -51,11 +52,26 @@ FileError platform_file_error(int error) {
 // pid + counter suffix keeps concurrent editors of the same file apart.
 std::string temp_path_for(std::string_view path) {
     static std::atomic<std::uint64_t> counter{0};
+    static std::atomic<std::uint64_t> fallback{0};
+    std::uint64_t random = 0;
+    ssize_t got = -1;
+    do {
+        got = ::getrandom(&random, sizeof(random), 0);
+    } while (got < 0 && errno == EINTR);
+    if (got != static_cast<ssize_t>(sizeof(random))) {
+        random = fallback.fetch_add(
+                     0x9e3779b97f4a7c15ull, std::memory_order_relaxed) ^
+                 static_cast<std::uint64_t>(::getpid());
+    }
     std::string temp(path);
     temp += ".jing-tmp-";
     temp += std::to_string(static_cast<long long>(::getpid()));
     temp += "-";
     temp += std::to_string(counter.fetch_add(1, std::memory_order_relaxed));
+    char suffix[24];
+    std::snprintf(suffix, sizeof(suffix), "-%016llx",
+                  static_cast<unsigned long long>(random));
+    temp += suffix;
     return temp;
 }
 
@@ -67,14 +83,12 @@ std::string parent_directory(const std::string &path) {
     return slash == 0 ? std::string("/") : path.substr(0, slash);
 }
 
-void fsync_directory(const std::string &directory) {
-    const int fd = ::open(directory.c_str(),
-                          O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd < 0) {
-        return;
+std::string base_name(const std::string &path) {
+    const std::size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) {
+        return path;
     }
-    (void)::fsync(fd);
-    (void)::close(fd);
+    return path.substr(slash + 1);
 }
 
 std::string lock_key_hex(std::string_view key) {
@@ -107,7 +121,8 @@ std::string lock_directory() {
     struct stat info {};
     if (::lstat(directory.c_str(), &info) != 0 ||
         !S_ISDIR(info.st_mode) ||
-        info.st_uid != ::geteuid()) {
+        info.st_uid != ::geteuid() ||
+        (info.st_mode & 0777) != 0700) {
         return {};
     }
     return directory;
@@ -123,7 +138,8 @@ std::expected<int, FileError> acquire_path_flock(std::string_view key) {
     const std::string lock_path =
         directory + "/edit-" + lock_key_hex(key) + ".lock";
     const int lock_fd =
-        ::open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        ::open(lock_path.c_str(),
+               O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (lock_fd < 0) {
         return std::unexpected(platform_file_error(errno));
     }
@@ -330,41 +346,43 @@ LocalFileProvider::replace(std::string_view path,
     if (!valid_path(path)) {
         return std::unexpected(invalid_path());
     }
-    std::string target(path);
-    // Follow a symlink target instead of replacing the link itself with a
-    // regular file (fs_edit reads through the link). A dangling link is an
-    // error, not a reason to clobber the link.
-    struct stat link_info {};
-    if (::lstat(target.c_str(), &link_info) == 0 &&
-        S_ISLNK(link_info.st_mode)) {
-        std::error_code link_error;
-        const auto resolved =
-            std::filesystem::canonical(target, link_error);
-        if (link_error) {
-            return std::unexpected(FileError{
-                LIBLIUI_RESULT_INVALID_ARGUMENT, link_error.value(),
-                "目标符号链接无效: " + link_error.message()});
-        }
-        target = resolved.string();
-    }
-    if (::lstat(target.c_str(), &link_info) == 0 &&
-        S_ISLNK(link_info.st_mode)) {
+    const std::string target(path);
+    // fs_edit already canonicalized the target; replace must not follow a
+    // symlink swapped back in after that check.
+    const std::string target_name = base_name(target);
+    if (target_name.empty()) {
         return std::unexpected(FileError{
-            LIBLIUI_RESULT_PLATFORM, ELOOP,
-            "目标仍为符号链接，拒绝替换"});
+            LIBLIUI_RESULT_INVALID_ARGUMENT, EINVAL,
+            "替换目标没有文件名"});
     }
-    std::string temp;
+    const int dir_fd = ::open(
+        parent_directory(target).c_str(),
+        O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dir_fd < 0) {
+        return std::unexpected(platform_file_error(errno));
+    }
+    auto close_dir = [&]() {
+        if (dir_fd >= 0) {
+            (void)::close(dir_fd);
+        }
+    };
+    std::string temp_name;
     int fd = -1;
     for (int attempt = 0; attempt < 8 && fd < 0; ++attempt) {
-        temp = temp_path_for(path);
-        fd = ::open(temp.c_str(),
-                    O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+        temp_name = base_name(temp_path_for(target));
+        fd = ::openat(dir_fd, temp_name.c_str(),
+                      O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                      0600);
         if (fd < 0 && errno != EEXIST) {
-            return std::unexpected(platform_file_error(errno));
+            const int error = errno;
+            close_dir();
+            return std::unexpected(platform_file_error(error));
         }
     }
     if (fd < 0) {
-        return std::unexpected(platform_file_error(errno));
+        const int error = errno;
+        close_dir();
+        return std::unexpected(platform_file_error(error));
     }
     auto discard = [&](int error) -> std::expected<void, FileError> {
         if (fd >= 0) {
@@ -373,7 +391,8 @@ LocalFileProvider::replace(std::string_view path,
             fd = -1;
             errno = saved;
         }
-        (void)::unlink(temp.c_str());
+        (void)::unlinkat(dir_fd, temp_name.c_str(), 0);
+        close_dir();
         return std::unexpected(platform_file_error(error));
     };
     std::size_t written = 0;
@@ -402,16 +421,24 @@ LocalFileProvider::replace(std::string_view path,
     if (::close(fd) != 0) {
         const int error = errno;
         fd = -1;
-        (void)::unlink(temp.c_str());
+        (void)::unlinkat(dir_fd, temp_name.c_str(), 0);
+        close_dir();
         return std::unexpected(platform_file_error(error));
     }
     fd = -1;
-    if (::rename(temp.c_str(), target.c_str()) != 0) {
+    if (::renameat(dir_fd, temp_name.c_str(), dir_fd,
+                   target_name.c_str()) != 0) {
         const int error = errno;
-        (void)::unlink(temp.c_str());
+        (void)::unlinkat(dir_fd, temp_name.c_str(), 0);
+        close_dir();
         return std::unexpected(platform_file_error(error));
     }
-    fsync_directory(parent_directory(target));
+    if (::fsync(dir_fd) != 0) {
+        const int error = errno;
+        close_dir();
+        return std::unexpected(platform_file_error(error));
+    }
+    close_dir();
     return {};
 }
 
@@ -475,27 +502,39 @@ RemoteFileProvider::replace(std::string_view path,
         return std::unexpected(remote_error(client.error()));
     }
     (void)client->set_timeout_ms(15000);
-    const std::string temp = temp_path_for(path);
+    std::string temp;
+    libliui::native::FileOpenOptions options;
+    options.read = false;
+    options.write = true;
+    options.create = true;
+    options.truncate = true;
+    options.exclusive = true;
+    options.nofollow = true;
+    options.no_symlinks = true;
+    std::optional<libliui::native::RemoteFile> file;
+    FileError last_open_error;
+    for (int attempt = 0; attempt < 8 && !file; ++attempt) {
+        temp = temp_path_for(path);
+        auto opened =
+            libliui::native::RemoteFile::open(*client, temp, options);
+        if (!opened) {
+            last_open_error = opened.error();
+            if (last_open_error.system_error == EEXIST) {
+                continue;
+            }
+            return std::unexpected(last_open_error);
+        }
+        file.emplace(std::move(*opened));
+    }
+    if (!file) {
+        return std::unexpected(last_open_error);
+    }
     auto remove_temp = [&]() {
         nlohmann::json request;
         request["op"] = "file.remove";
         request["path"] = temp;
         (void)client->request_json(request.dump());
     };
-    libliui::native::FileOpenOptions options;
-    options.read = false;
-    options.write = true;
-    options.create = true;
-    options.truncate = true;
-    std::optional<libliui::native::RemoteFile> file;
-    {
-        auto opened =
-            libliui::native::RemoteFile::open(*client, temp, options);
-        if (!opened) {
-            return std::unexpected(opened.error());
-        }
-        file.emplace(std::move(*opened));
-    }
     std::size_t offset = 0;
     constexpr std::size_t chunk = 4u * 1024u * 1024u;
     while (offset < data.size()) {

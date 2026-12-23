@@ -2,14 +2,17 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <linux/openat2.h>
 #include <limits>
 #include <new>
 #include <string>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -64,7 +67,12 @@ libliui_unix_file_open(const char *path, uint32_t path_length,
     const bool write = (flags & LIBLIUI_UNIX_FILE_WRITE) != 0;
     const bool create = (flags & LIBLIUI_UNIX_FILE_CREATE) != 0;
     const bool truncate = (flags & LIBLIUI_UNIX_FILE_TRUNCATE) != 0;
+    const bool exclusive = (flags & LIBLIUI_UNIX_FILE_EXCLUSIVE) != 0;
+    const bool nofollow = (flags & LIBLIUI_UNIX_FILE_NOFOLLOW) != 0;
+    const bool no_symlinks =
+        (flags & LIBLIUI_UNIX_FILE_NO_SYMLINKS) != 0;
     if ((!read && !write) || (create && !write) ||
+        (exclusive && !create) ||
         (truncate && !write)) {
         errno = EINVAL;
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -80,13 +88,33 @@ libliui_unix_file_open(const char *path, uint32_t path_length,
     if (create) {
         posix_flags |= O_CREAT;
     }
+    if (exclusive) {
+        posix_flags |= O_EXCL;
+    }
+    if (nofollow) {
+        posix_flags |= O_NOFOLLOW;
+    }
     if (truncate) {
         posix_flags |= O_TRUNC;
     }
     try {
         const std::string path_string(path, path_length);
-        const int fd =
-            ::openat(AT_FDCWD, path_string.c_str(), posix_flags, 0666);
+        int fd = -1;
+        if (no_symlinks) {
+            struct open_how how {};
+            how.flags = static_cast<std::uint64_t>(posix_flags);
+            how.mode = create ? 0666u : 0u;
+            how.resolve = RESOLVE_NO_SYMLINKS;
+            fd = static_cast<int>(::syscall(
+                SYS_openat2, AT_FDCWD, path_string.c_str(), &how,
+                sizeof(how)));
+            if (fd < 0 && errno == ENOSYS) {
+                return LIBLIUI_RESULT_UNSUPPORTED;
+            }
+        } else {
+            fd = ::openat(AT_FDCWD, path_string.c_str(), posix_flags,
+                          0666);
+        }
         if (fd < 0) {
             return platform_error(errno);
         }
@@ -213,8 +241,10 @@ libliui_unix_file_truncate(libliui_unix_file *file, uint64_t length) {
 extern "C" libliui_result
 libliui_unix_file_get_stat(libliui_unix_file *file,
                            libliui_unix_file_stat *out_stat) {
+    constexpr std::size_t base_size =
+        offsetof(libliui_unix_file_stat, inode);
     if (file == nullptr || file->fd < 0 || out_stat == nullptr ||
-        out_stat->struct_size < sizeof(*out_stat)) {
+        out_stat->struct_size < base_size) {
         errno = EINVAL;
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -230,6 +260,28 @@ libliui_unix_file_get_stat(libliui_unix_file *file,
     out_stat->mtime_ms =
         static_cast<std::int64_t>(info.st_mtim.tv_sec) * 1000 +
         static_cast<std::int64_t>(info.st_mtim.tv_nsec / 1000000);
+    if (out_stat->struct_size >=
+        offsetof(libliui_unix_file_stat, inode) + sizeof(out_stat->inode)) {
+        out_stat->inode = static_cast<std::uint64_t>(info.st_ino);
+    }
+    if (out_stat->struct_size >=
+        offsetof(libliui_unix_file_stat, device) + sizeof(out_stat->device)) {
+        out_stat->device = static_cast<std::uint64_t>(info.st_dev);
+    }
+    if (out_stat->struct_size >=
+        offsetof(libliui_unix_file_stat, ctime_ms) +
+            sizeof(out_stat->ctime_ms)) {
+        out_stat->ctime_ms =
+            static_cast<std::int64_t>(info.st_ctim.tv_sec) * 1000 +
+            static_cast<std::int64_t>(info.st_ctim.tv_nsec / 1000000);
+    }
+    if (out_stat->struct_size >=
+        offsetof(libliui_unix_file_stat, mtime_ns) +
+            sizeof(out_stat->mtime_ns)) {
+        out_stat->mtime_ns =
+            static_cast<std::int64_t>(info.st_mtim.tv_sec) * 1000000000 +
+            static_cast<std::int64_t>(info.st_mtim.tv_nsec);
+    }
     return LIBLIUI_RESULT_OK;
 }
 

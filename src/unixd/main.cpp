@@ -24,11 +24,13 @@
 #include <deque>
 #include <expected>
 #include <filesystem>
+#include <fstream>
 #include <fcntl.h>
 #include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <signal.h>
 #include <string>
 #include <string_view>
@@ -72,6 +74,8 @@ constexpr std::size_t default_max_sessions = 256;
 constexpr std::size_t max_sessions_limit = 4096;
 constexpr std::uint64_t default_send_timeout_ms = 5000u;
 constexpr std::uint64_t max_send_timeout_ms = 60000u;
+constexpr std::uint64_t default_shell_memory_limit_bytes = 4ull << 30;
+constexpr std::uint32_t default_shell_pids_limit = 512;
 
 volatile std::sig_atomic_t stop_requested = 0;
 std::atomic<bool> shutting_down{false};
@@ -82,8 +86,209 @@ std::size_t max_clients = default_max_clients;
 std::size_t max_sessions = default_max_sessions;
 std::size_t max_open_files = default_max_open_files;
 std::uint64_t send_timeout_ms = default_send_timeout_ms;
+std::uint64_t shell_memory_limit_bytes =
+    default_shell_memory_limit_bytes;
+std::uint32_t shell_pids_limit = default_shell_pids_limit;
 
 void on_signal(int) { stop_requested = 1; }
+
+// Best-effort cgroup v2 limits for unixd shell jobs. The service may not own
+// a writable delegated subtree; in that case commands still run with the
+// account's normal limits. Local Jing shells use the same mechanism.
+std::string read_cgroup_text(const std::filesystem::path &path) {
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream) {
+        return {};
+    }
+    std::string text;
+    std::getline(stream, text, '\0');
+    return text;
+}
+
+bool write_cgroup_text(const std::filesystem::path &path,
+                       std::string_view value) {
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    const ssize_t written =
+        ::write(fd, value.data(), value.size());
+    (void)::close(fd);
+    return written == static_cast<ssize_t>(value.size());
+}
+
+std::filesystem::path current_cgroup_relative() {
+    std::ifstream stream("/proc/self/cgroup");
+    if (!stream) {
+        return {};
+    }
+    std::string line;
+    while (std::getline(stream, line)) {
+        if (line.starts_with("0::")) {
+            return std::filesystem::path(line.substr(3));
+        }
+    }
+    return {};
+}
+
+std::filesystem::path shell_cgroup_parent() {
+    std::filesystem::path relative = current_cgroup_relative();
+    if (relative.empty()) {
+        return {};
+    }
+    if (relative.is_absolute()) {
+        relative = relative.relative_path();
+    }
+    std::filesystem::path directory =
+        std::filesystem::path("/sys/fs/cgroup") / relative;
+    for (int depth = 0; depth < 8 && !directory.empty(); ++depth) {
+        const std::string control =
+            read_cgroup_text(directory / "cgroup.subtree_control");
+        const bool has_memory =
+            control.find("memory") != std::string::npos;
+        const bool has_pids =
+            control.find("pids") != std::string::npos;
+        if ((has_memory || has_pids) &&
+            ::access(directory.c_str(), W_OK) == 0) {
+            return directory;
+        }
+        const std::filesystem::path parent = directory.parent_path();
+        if (parent == directory) {
+            break;
+        }
+        directory = parent;
+    }
+    return {};
+}
+
+std::filesystem::path create_shell_cgroup() {
+    if (shell_memory_limit_bytes == 0 && shell_pids_limit == 0) {
+        return {};
+    }
+    const std::filesystem::path parent = shell_cgroup_parent();
+    if (parent.empty()) {
+        return {};
+    }
+    static std::atomic<std::uint64_t> counter{0};
+    std::filesystem::path created;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        std::error_code error;
+        const std::filesystem::path candidate =
+            parent / ("unixd-shell-" +
+                      std::to_string(static_cast<long long>(::getpid())) +
+                      "-" + std::to_string(counter.fetch_add(1)));
+        if (std::filesystem::create_directory(candidate, error) &&
+            !error) {
+            created = candidate;
+            break;
+        }
+    }
+    if (created.empty()) {
+        return {};
+    }
+    bool ok = true;
+    const auto limit_file = [&](const char *name,
+                                std::uint64_t value) {
+        const std::filesystem::path path = created / name;
+        std::error_code error;
+        if (!std::filesystem::exists(path, error)) {
+            return true;
+        }
+        return write_cgroup_text(path, std::to_string(value));
+    };
+    if (shell_memory_limit_bytes > 0) {
+        ok = ok && limit_file("memory.max", shell_memory_limit_bytes) &&
+             limit_file("memory.swap.max", 0);
+    }
+    if (shell_pids_limit > 0) {
+        ok = ok && limit_file("pids.max", shell_pids_limit);
+    }
+    if (std::getenv("LIBLIUI_UNIXD_DEBUG_CGROUP") != nullptr) {
+        std::fprintf(stderr, "unixd cgroup create %s ok=%d\n",
+                     created.c_str(), ok ? 1 : 0);
+    }
+    if (!ok) {
+        std::error_code error;
+        std::filesystem::remove(created, error);
+        return {};
+    }
+    return created;
+}
+
+void shell_cgroup_migrate_group(const std::filesystem::path &path,
+                                std::int32_t pgid) {
+    std::error_code error;
+    std::filesystem::directory_iterator iterator("/proc", error);
+    if (error) {
+        return;
+    }
+    const std::string pgid_text = std::to_string(pgid);
+    for (const auto &entry : iterator) {
+        const std::string name = entry.path().filename().string();
+        if (name.empty() ||
+            name.find_first_not_of("0123456789") !=
+                std::string::npos ||
+            name == std::to_string(static_cast<long long>(::getpid()))) {
+            continue;
+        }
+        std::ifstream stat_file(entry.path() / "stat",
+                                std::ios::binary);
+        if (!stat_file) {
+            continue;
+        }
+        std::string stat_line;
+        std::getline(stat_file, stat_line);
+        const std::size_t close = stat_line.rfind(')');
+        if (close == std::string::npos ||
+            close + 2 >= stat_line.size()) {
+            continue;
+        }
+        std::istringstream fields(stat_line.substr(close + 2));
+        std::string state;
+        std::string ppid;
+        std::string pgrp;
+        if (!(fields >> state >> ppid >> pgrp) || pgrp != pgid_text) {
+            continue;
+        }
+        (void)write_cgroup_text(path / "cgroup.procs", name);
+    }
+}
+
+bool shell_cgroup_attach(const std::filesystem::path &path,
+                         std::int32_t pid) {
+    if (path.empty() || pid <= 0) {
+        return false;
+    }
+    const bool attached = write_cgroup_text(
+        path / "cgroup.procs", std::to_string(pid));
+    shell_cgroup_migrate_group(path, pid);
+    if (std::getenv("LIBLIUI_UNIXD_DEBUG_CGROUP") != nullptr) {
+        std::fprintf(stderr, "unixd cgroup attach %s pid=%d ok=%d\n",
+                     path.c_str(), pid, attached ? 1 : 0);
+    }
+    return attached;
+}
+
+void release_shell_cgroup(const std::filesystem::path &path) {
+    if (path.empty()) {
+        return;
+    }
+    std::error_code error;
+    if (!std::filesystem::exists(path, error)) {
+        return;
+    }
+    const std::string procs = read_cgroup_text(path / "cgroup.procs");
+    if (procs.find_first_not_of(" \t\r\n") != std::string::npos) {
+        (void)write_cgroup_text(path / "cgroup.kill", "1");
+    }
+    error.clear();
+    std::filesystem::remove(path, error);
+    if (error) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        std::error_code retry;
+        std::filesystem::remove(path, retry);
+    }
+}
 
 enum class ReadStatus {
     line,
@@ -265,12 +470,14 @@ struct ShellSession {
     int pid = 0;
     int input_fd = -1;
     int owner_fd = -1;
+    std::filesystem::path cgroup;
     std::string error;
     nlohmann::json result;
     std::chrono::steady_clock::time_point finished_at{};
 
     ~ShellSession() {
         live_sessions.fetch_sub(1, std::memory_order_relaxed);
+        release_shell_cgroup(cgroup);
     }
 };
 
@@ -394,8 +601,15 @@ bool LIBLIUI_CALL session_continue(void *userdata) {
 
 void LIBLIUI_CALL session_started(void *userdata, std::int32_t pid) {
     auto *session = static_cast<ShellSession *>(userdata);
-    std::lock_guard lock(session->mutex);
-    session->pid = pid;
+    std::filesystem::path cgroup;
+    {
+        std::lock_guard lock(session->mutex);
+        session->pid = pid;
+        cgroup = session->cgroup;
+    }
+    if (!cgroup.empty()) {
+        shell_cgroup_attach(cgroup, pid);
+    }
 }
 
 std::string pty_shell_path() {
@@ -442,6 +656,11 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
                      std::string command, std::string shell_path,
                      std::string slave_name, int master_fd,
                      std::uint32_t timeout_ms) {
+    std::filesystem::path cgroup;
+    {
+        std::lock_guard lock(session->mutex);
+        cgroup = session->cgroup;
+    }
     const pid_t pid = ::fork();
     if (pid < 0) {
         std::lock_guard lock(session->mutex);
@@ -479,6 +698,9 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
     {
         std::lock_guard lock(session->mutex);
         session->pid = pid;
+    }
+    if (!cgroup.empty()) {
+        shell_cgroup_attach(cgroup, pid);
     }
     const int flags = ::fcntl(master_fd, F_GETFL, 0);
     if (flags >= 0) {
@@ -614,6 +836,11 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         session->input_fd = -1;
     }
     (void)::close(master_fd);
+    if (!cgroup.empty()) {
+        release_shell_cgroup(cgroup);
+        std::lock_guard lock(session->mutex);
+        session->cgroup.clear();
+    }
     session->cv.notify_all();
 }
 
@@ -760,6 +987,7 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
         return send_error(fd, "cannot generate session id",
                           LIBLIUI_RESULT_PLATFORM);
     }
+    session->cgroup = create_shell_cgroup();
     if (tty) {
         std::thread([session, command, timeout_ms, pty_master,
                      pty_slave]() {
@@ -794,6 +1022,12 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
                     (void)::close(session->input_fd);
                     session->input_fd = -1;
                 }
+            }
+            const std::filesystem::path cgroup = session->cgroup;
+            if (!cgroup.empty()) {
+                release_shell_cgroup(cgroup);
+                std::lock_guard lock(session->mutex);
+                session->cgroup.clear();
             }
             session->cv.notify_all();
             (void)id;
@@ -1234,6 +1468,13 @@ bool LIBLIUI_CALL send_shell_stream_continue(void *userdata) {
            !peer_closed(context->fd);
 }
 
+void LIBLIUI_CALL sync_shell_started(void *userdata, std::int32_t pid) {
+    auto *cgroup = static_cast<std::filesystem::path *>(userdata);
+    if (cgroup != nullptr && !cgroup->empty()) {
+        shell_cgroup_attach(*cgroup, pid);
+    }
+}
+
 bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
     if (!request.contains("command") ||
         !request["command"].is_string()) {
@@ -1265,19 +1506,17 @@ bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
     result.struct_size = sizeof(result);
     ShellStreamContext context;
     context.fd = fd;
+    std::filesystem::path cgroup = create_shell_cgroup();
     const libliui_result code =
-        stream
-            ? libliui_unix_shell_run_stream_ex(
-                  command.data(),
-                  static_cast<std::uint32_t>(command.size()),
-                  timeout_ms, &send_shell_stream_chunk, &context,
-                  &send_shell_stream_continue, &context,
-                  &result)
-            : libliui_unix_shell_run_stream_ex(
-                  command.data(),
-                  static_cast<std::uint32_t>(command.size()),
-                  timeout_ms, nullptr, nullptr,
-                  &send_shell_stream_continue, &context, &result);
+        libliui_unix_shell_run_stream_io(
+            command.data(), static_cast<std::uint32_t>(command.size()),
+            timeout_ms, -1,
+            stream ? &send_shell_stream_chunk : nullptr,
+            stream ? &context : nullptr,
+            &send_shell_stream_continue, &context,
+            &sync_shell_started, &cgroup,
+            &result);
+    release_shell_cgroup(cgroup);
     if (code != LIBLIUI_RESULT_OK) {
         return send_error(fd, libliui_unix_result_message(code), code);
     }
@@ -1458,7 +1697,8 @@ std::string unixd_lock_directory() {
     }
     struct stat info {};
     if (::lstat(directory.c_str(), &info) != 0 ||
-        !S_ISDIR(info.st_mode) || info.st_uid != ::geteuid()) {
+        !S_ISDIR(info.st_mode) || info.st_uid != ::geteuid() ||
+        (info.st_mode & 0777) != 0700) {
         return {};
     }
     return directory;
@@ -1470,7 +1710,9 @@ bool handle_file_open(int fd, RemoteFileSet &state,
     std::uint64_t flags = 0;
     constexpr std::uint64_t known_file_flags =
         LIBLIUI_UNIX_FILE_READ | LIBLIUI_UNIX_FILE_WRITE |
-        LIBLIUI_UNIX_FILE_CREATE | LIBLIUI_UNIX_FILE_TRUNCATE;
+        LIBLIUI_UNIX_FILE_CREATE | LIBLIUI_UNIX_FILE_TRUNCATE |
+        LIBLIUI_UNIX_FILE_EXCLUSIVE | LIBLIUI_UNIX_FILE_NOFOLLOW |
+        LIBLIUI_UNIX_FILE_NO_SYMLINKS;
     if (!remote_path(request, path) ||
         !remote_u64(request, "flags", flags) ||
         flags > std::numeric_limits<std::uint32_t>::max() ||
@@ -1619,7 +1861,11 @@ bool handle_file_stat(int fd, RemoteFileSet &state,
                            {"uid", info.uid},
                            {"gid", info.gid},
                            {"size", info.size},
-                           {"mtime_ms", info.mtime_ms}});
+                           {"mtime_ms", info.mtime_ms},
+                           {"inode", info.inode},
+                           {"device", info.device},
+                           {"ctime_ms", info.ctime_ms},
+                           {"mtime_ns", info.mtime_ns}});
 }
 
 bool handle_file_sync(int fd, RemoteFileSet &state,
@@ -1767,11 +2013,32 @@ bool handle_file_rename(int fd, const nlohmann::json &request) {
             return send_error(fd, "file.rename mode must be 0..07777",
                               LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
-        if (mode != 0 &&
-            ::chmod(from.c_str(), static_cast<mode_t>(mode)) != 0) {
-            const int error = errno;
-            return send_file_error(fd, "file.rename chmod failed",
-                                   LIBLIUI_RESULT_PLATFORM, error);
+        if (mode != 0) {
+            const int source =
+                ::open(from.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+            if (source < 0) {
+                return send_file_error(fd, "file.rename chmod failed",
+                                       LIBLIUI_RESULT_PLATFORM, errno);
+            }
+            struct stat source_info {};
+            if (::fstat(source, &source_info) != 0) {
+                const int error = errno;
+                (void)::close(source);
+                return send_file_error(fd, "file.rename chmod failed",
+                                       LIBLIUI_RESULT_PLATFORM, error);
+            }
+            if (!S_ISREG(source_info.st_mode)) {
+                (void)::close(source);
+                return send_file_error(fd, "file.rename chmod failed",
+                                       LIBLIUI_RESULT_PLATFORM, EINVAL);
+            }
+            if (::fchmod(source, static_cast<mode_t>(mode)) != 0) {
+                const int error = errno;
+                (void)::close(source);
+                return send_file_error(fd, "file.rename chmod failed",
+                                       LIBLIUI_RESULT_PLATFORM, error);
+            }
+            (void)::close(source);
         }
     }
     if (::rename(from.c_str(), to.c_str()) != 0) {
@@ -1786,10 +2053,17 @@ bool handle_file_rename(int fd, const nlohmann::json &request) {
             : (slash == 0 ? std::string("/") : to.substr(0, slash));
     const int dir_fd =
         ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (dir_fd >= 0) {
-        (void)::fsync(dir_fd);
-        (void)::close(dir_fd);
+    if (dir_fd < 0) {
+        return send_file_error(fd, "file.rename directory sync failed",
+                               LIBLIUI_RESULT_PLATFORM, errno);
     }
+    if (::fsync(dir_fd) != 0) {
+        const int error = errno;
+        (void)::close(dir_fd);
+        return send_file_error(fd, "file.rename directory sync failed",
+                               LIBLIUI_RESULT_PLATFORM, error);
+    }
+    (void)::close(dir_fd);
     return send_result(fd, nlohmann::json::object());
 }
 
@@ -1838,7 +2112,8 @@ bool handle_file_lock(int fd, RemoteFileSet &state,
     const std::string lock_path =
         directory + "/edit-" + unixd_lock_key_hex(key) + ".lock";
     const int lock_fd =
-        ::open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        ::open(lock_path.c_str(),
+               O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (lock_fd < 0) {
         return send_file_error(fd, "file.lock failed",
                                LIBLIUI_RESULT_PLATFORM, errno);
@@ -2287,6 +2562,36 @@ void configure_send_timeout() {
     send_timeout_ms = static_cast<std::uint64_t>(parsed);
 }
 
+void configure_shell_limits() {
+    const auto parse = [](const char *name, std::uint64_t &out) {
+        const char *value = std::getenv(name);
+        if (value == nullptr || *value == '\0') {
+            return;
+        }
+        errno = 0;
+        char *end = nullptr;
+        const unsigned long long parsed =
+            std::strtoull(value, &end, 10);
+        if (value[0] == '-' || errno != 0 || end == value ||
+            *end != '\0') {
+            std::fprintf(stderr, "unixd: ignoring invalid %s=%s\n",
+                         name, value);
+            return;
+        }
+        out = static_cast<std::uint64_t>(parsed);
+    };
+    parse("LIBLIUI_UNIXD_SHELL_MEMORY_MAX", shell_memory_limit_bytes);
+    std::uint64_t pids = shell_pids_limit;
+    parse("LIBLIUI_UNIXD_SHELL_PIDS_MAX", pids);
+    if (pids > UINT32_MAX) {
+        std::fprintf(stderr,
+                     "unixd: ignoring invalid "
+                     "LIBLIUI_UNIXD_SHELL_PIDS_MAX (too large)\n");
+    } else {
+        shell_pids_limit = static_cast<std::uint32_t>(pids);
+    }
+}
+
 int create_listener(const std::string &path) {
     const std::filesystem::path socket_path(path);
     const std::filesystem::path parent = socket_path.parent_path();
@@ -2409,6 +2714,7 @@ int main(int argc, char **argv) {
     configure_max_sessions();
     configure_max_open_files();
     configure_send_timeout();
+    configure_shell_limits();
     install_signal_handlers();
     const int listen_fd = create_listener(socket_path);
     if (listen_fd < 0) {

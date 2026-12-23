@@ -4,6 +4,9 @@
 > 路径，以及 `libliui_unix` / `libliui-unixd` 的认证、文件、shell/PTY 和
 > 并发边界。结论区分“已验证”“代码审查”“部署边界”，不把设计边界直接当成
 > 漏洞。
+>
+> 2026-12-23 后续修复：第 2–8 节保留审计时的发现；已修复项与仍有边界的
+> 项目见第 11 节。
 
 ## 1. 结论摘要
 
@@ -232,6 +235,37 @@ Host，默认只监听当前用户 UDS，认证是 `SO_PEERCRED` 的 UID 相等�
 - [CVE-2026-86469：临时文件缺少 O_EXCL 的模式](https://vuldb.com/cve/CVE-2026-86469)
 - [CVE-2026-55086：可预测临时名与共享目录竞态](https://vuldb.com/cve/CVE-2026-55086)
 
-本记录只做代码审计和最小复现，没有修改工具实现；修复前不要把 `read_only`
-模式宣传为无代码执行，也不要把 unixd socket 暴露给不受信任的本机/远程
-客户端。
+本记录最初只做代码审计和最小复现；随后按第 9 节顺序完成了一批修复，状态见
+第 11 节。不要把 unixd socket 暴露给不受信任的本机/远程客户端。
+
+## 11. 修复状态（2026-12-23）
+
+- **已修复（P0）**：`git` 已从只读自动审批白名单移除，相关子命令不再被
+  `shell_command_read_only()` 判为只读；`agent_test` 已覆盖。
+- **已修复（P1 原子写）**：
+  - 新增 `LIBLIUI_UNIX_FILE_EXCLUSIVE` / `LIBLIUI_UNIX_FILE_NOFOLLOW`，本地和
+    远端临时文件都使用 O_EXCL/O_NOFOLLOW 和 0600 起始权限；临时名加入随机
+    后缀，远端创建遇到 EEXIST 会重试并换名；
+  - 本地 `replace` 改用父目录 fd + `openat`/`renameat`，目录 fsync 失败会
+    报错；`unixd file.rename` 的 mode 改为 `O_NOFOLLOW` 打开普通文件后
+    `fchmod`，不再对路径直接 `chmod`；
+  - 远端 rename 的父目录 fsync 失败也改为报错。
+- **已改善（P1 路径）**：`fs_edit`/`fs_open` 先解析一次 canonical path，再用
+  该路径做权限检查与操作；读取/写入使用 nofollow；工作区路径检查与打开
+  之间的静态符号链接问题已收紧；新增的 `NO_SYMLINKS` 使用
+  `openat2(RESOLVE_NO_SYMLINKS)` 拒绝路径中的任意符号链接。**仍未完整实现**
+  工作区根目录 fd 的 `openat2(RESOLVE_BENEATH)`，目录被并发 rename/mount
+  替换等极端父目录竞态仍需要后续目录 fd 化。
+- **已修复（P1 并发）**：`libliui_unix_file_stat` 追加 inode/device/ctime_ms/
+  mtime_ns，旧 `struct_size` 仍按原字段读取；`fs_edit` 现已比较这些字段和
+  size/mtime，减少同毫秒/同大小覆盖窗口。外部进程在最终替换前仍可竞争，
+  不能替代真正的 CAS。
+- **已修复（P2 资源）**：unixd 的 `shell.run`/`shell.run.stream`/`shell.start`
+  增加 best-effort cgroup v2 memory/pids 限制（默认 4 GiB/512 pids，环境变量
+  可覆盖；不可用则跳过）；本地 shell 原有 cgroup 机制保持一致。
+- **已修复（P2 维护）**：锁目录要求 0700 且属主匹配，锁文件使用 O_NOFOLLOW；
+  本记录描述的备份 shell guard 仍只是防误操作，不当作安全边界。
+- **保持边界**：unixd 仍以“同 UID 即信任”为边界，没有 per-app token/ACL、
+  没有路径沙箱；`SO_PEERCRED`、0600 socket、同 UID 限制是有意设计，而不是
+  本次修复要绕过的缺陷。本地新建文件仍受调用进程 umask 影响，未改成全局
+  0077；需要时由调用方/部署方显式设置。

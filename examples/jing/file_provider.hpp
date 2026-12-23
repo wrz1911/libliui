@@ -87,6 +87,12 @@ public:
         return true;
     }
 
+    // False for --unix-socket providers: path guards configured on this
+    // machine must not be applied to a path resolved on the remote host.
+    [[nodiscard]] virtual bool uses_local_paths() const noexcept {
+        return true;
+    }
+
     // True when process_list/process_inspect/process_tree can observe the
     // provider's matching host. Remote providers return false so those tools
     // fail closed instead of reporting this machine's /proc.
@@ -136,6 +142,10 @@ public:
     lock_path(std::string_view canonical_path) const override;
 
     [[nodiscard]] bool supports_watch() const noexcept override {
+        return false;
+    }
+
+    [[nodiscard]] bool uses_local_paths() const noexcept override {
         return false;
     }
 

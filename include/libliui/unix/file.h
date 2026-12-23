@@ -23,7 +23,13 @@ typedef enum libliui_unix_file_open_flags {
     LIBLIUI_UNIX_FILE_READ = 1u << 0,
     LIBLIUI_UNIX_FILE_WRITE = 1u << 1,
     LIBLIUI_UNIX_FILE_CREATE = 1u << 2,
-    LIBLIUI_UNIX_FILE_TRUNCATE = 1u << 3
+    LIBLIUI_UNIX_FILE_TRUNCATE = 1u << 3,
+    /* CREATE|EXCLUSIVE maps to O_EXCL; the target must be new. */
+    LIBLIUI_UNIX_FILE_EXCLUSIVE = 1u << 4,
+    /* Do not follow a final symlink component. */
+    LIBLIUI_UNIX_FILE_NOFOLLOW = 1u << 5,
+    /* Resolve with openat2(RESOLVE_NO_SYMLINKS); reject any symlink in the path. */
+    LIBLIUI_UNIX_FILE_NO_SYMLINKS = 1u << 6
 } libliui_unix_file_open_flags;
 
 typedef enum libliui_unix_file_kind {
@@ -41,6 +47,10 @@ typedef struct libliui_unix_file_stat {
     uint32_t gid;
     uint64_t size;
     int64_t mtime_ms;
+    uint64_t inode;
+    uint64_t device;
+    int64_t ctime_ms;
+    int64_t mtime_ns;
 } libliui_unix_file_stat;
 
 LIBLIUI_UNIX_API libliui_result
