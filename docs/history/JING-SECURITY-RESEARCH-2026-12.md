@@ -270,8 +270,7 @@ Host，默认只监听当前用户 UDS，认证是 `SO_PEERCRED` 的 UID 相等�
 - **已修复（P2 维护）**：锁目录要求 0700 且属主匹配，锁文件使用 O_NOFOLLOW；
   本记录描述的备份 shell guard 仍只是防误操作，不当作安全边界。
 - **已修复（第二轮）**：服务端 `file.stage`/`file.commit` 取代客户端临时名
-  协议；`ss`/`journalctl` 等只读白名单继续收紧（`git` 已移除，补
-  `journalctl` 的额外可变选项）；备份 Git 检查禁用 pager/fsmonitor/外部
+  协议；`git` 已移除，补 `journalctl` 的额外可变选项；备份 Git 检查禁用 pager/fsmonitor/外部
   diff/hooks；新增可选 token gate（`LIBLIUI_UNIXD_TOKEN(S)` /
   `LIBLIUI_UNIX_TOKEN`）和 `PRIVATE` 文件创建模式。
 - **保持边界**：unixd 仍以“同 UID 即信任”为边界，没有 per-app token/ACL、

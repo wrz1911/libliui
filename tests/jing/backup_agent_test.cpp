@@ -613,6 +613,24 @@ int main() {
         }
     }
 
+    if (git_backup) {
+        const std::filesystem::path marker = root / "git-config-ran";
+        {
+            std::ofstream config_file(repository / "config",
+                                      std::ios::app);
+            config_file << "\n[diff]\n\texternal = /bin/sh -c "
+                           "'touch " << marker.string() << "'\n";
+        }
+        std::error_code marker_error;
+        std::filesystem::remove(marker, marker_error);
+        const auto isolated = parse(jing::recovery_preview_json(
+            store, config, git_backup->id, 10));
+        check(isolated.value("ok", false),
+              "backup Git diff works with isolated config");
+        check(!std::filesystem::exists(marker, marker_error),
+              "backup Git diff does not execute repository diff.external");
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }
