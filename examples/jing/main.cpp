@@ -24469,6 +24469,10 @@ int run_rpc_mode(jing::AgentSettings settings,
         [&](std::string_view job_id) -> std::string {
         return backup_jobs->cancel(job_id);
     };
+    settings.job_retry =
+        [&](std::string_view job_id) -> std::string {
+        return backup_jobs->retry(job_id);
+    };
     // Same context rules as the window: desktop tools need a desktop
     // session (RPC mode has none), and large tool results fold into a
     // head+tail preview + artifact id. The store's own lock protects it.
@@ -27474,6 +27478,13 @@ int main(int argc, char **argv) {
             return R"({"error":"backup jobs unavailable"})";
         }
         return app.backup_jobs->cancel(job_id);
+    };
+    settings.job_retry =
+        [&app](std::string_view job_id) -> std::string {
+        if (!app.session_store || !app.backup_jobs) {
+            return R"({"error":"backup jobs unavailable"})";
+        }
+        return app.backup_jobs->retry(job_id);
     };
     settings.before_tool =
         [&app](std::string_view tool, std::string_view arguments,

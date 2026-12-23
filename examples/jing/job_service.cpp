@@ -5,6 +5,7 @@
 #include "session_store.hpp"
 
 #include <chrono>
+#include <atomic>
 #include <exception>
 #include <algorithm>
 #include <string>
@@ -76,6 +77,7 @@ AsyncBackupJobs::AsyncBackupJobs(SessionStore &store,
     : store_(store), config_factory_(std::move(config_factory)) {
     store_.fail_interrupted_jobs();
     (void)store_.prune_finished_jobs(2000);
+    recover_queued_jobs();
     const std::size_t count =
         std::max<std::size_t>(1, worker_count);
     workers_.reserve(count);
@@ -128,6 +130,7 @@ std::string AsyncBackupJobs::submit(
                 id, false, {}, "任务队列已停止");
             return error_json("任务队列已停止");
         }
+        tracked_jobs_.insert(id);
         queue_.push_back(std::move(task));
     }
     cv_.notify_all();
@@ -298,12 +301,201 @@ std::string AsyncBackupJobs::cancel(std::string_view job_id) {
     });
 }
 
+void AsyncBackupJobs::recover_queued_jobs() {
+    std::vector<JobInfo> queued;
+    try {
+        queued = store_.queued_jobs(32);
+    } catch (...) {
+        return;
+    }
+    for (const JobInfo &job : queued) {
+        Task task;
+        task.job_id = job.id;
+        task.call_id = job.call_id;
+        nlohmann::json request = nlohmann::json::object();
+        try {
+            if (!job.request.empty()) {
+                request = nlohmann::json::parse(job.request);
+            }
+        } catch (...) {
+            continue;
+        }
+        if (!request.is_object()) {
+            continue;
+        }
+        const auto read_backup_id = [&]() -> std::uint64_t {
+            if (request.contains("backup_id") &&
+                request["backup_id"].is_number_integer()) {
+                const auto value =
+                    request["backup_id"].get<std::int64_t>();
+                if (value > 0) {
+                    return static_cast<std::uint64_t>(value);
+                }
+            }
+            return 0;
+        };
+        if (job.kind == "backup.verify" ||
+            job.kind == "backup.drill") {
+            task.type = job.kind == "backup.verify"
+                            ? TaskType::verify
+                            : TaskType::drill;
+            task.backup_id = read_backup_id();
+            if (task.backup_id == 0) {
+                continue;
+            }
+            if (const auto backup = store_.backup(task.backup_id)) {
+                task.locks.push_back(backup->kind);
+            }
+        } else if (job.kind == "recovery.apply") {
+            task.type = TaskType::recovery;
+            task.backup_id = read_backup_id();
+            task.all = request.value("all", false);
+            if (request.contains("paths") &&
+                request["paths"].is_array()) {
+                for (const auto &path : request["paths"]) {
+                    if (path.is_string()) {
+                        task.paths.push_back(path.get<std::string>());
+                    }
+                }
+            }
+            if (task.backup_id == 0 ||
+                (!task.all && task.paths.empty())) {
+                continue;
+            }
+            task.locks = {"git", "btrfs", "state"};
+        } else if (job.kind == "backup.state.retention") {
+            task.type = TaskType::state_retention;
+            task.locks = {"state"};
+        } else if (job.kind == "backup.git.history") {
+            task.type = TaskType::git_history_retention;
+            task.locks = {"git"};
+        } else if (job.kind.starts_with("backup.")) {
+            task.type = TaskType::backup;
+            task.backup_kind = job.kind.substr(7);
+            if (task.backup_kind != "git" &&
+                task.backup_kind != "btrfs" &&
+                task.backup_kind != "state") {
+                continue;
+            }
+            task.locks.push_back(task.backup_kind);
+        } else {
+            continue;
+        }
+        task.config = config_factory_();
+        bool added = false;
+        {
+            std::lock_guard lock(mutex_);
+            if (stopping_) {
+                return;
+            }
+            if (tracked_jobs_.insert(job.id).second) {
+                queue_.push_back(std::move(task));
+                added = true;
+            }
+        }
+        if (added) {
+            cv_.notify_all();
+        }
+    }
+}
+
+bool AsyncBackupJobs::task_from_job(const JobInfo &job, Task &task) {
+    task = Task{};
+    task.job_id = job.id;
+    task.call_id = job.call_id;
+    nlohmann::json request = nlohmann::json::object();
+    try {
+        if (!job.request.empty()) {
+            request = nlohmann::json::parse(job.request);
+        }
+    } catch (...) {
+        return false;
+    }
+    if (!request.is_object()) {
+        return false;
+    }
+    const auto read_backup_id = [&]() -> std::uint64_t {
+        if (request.contains("backup_id") &&
+            request["backup_id"].is_number_integer()) {
+            const auto value = request["backup_id"].get<std::int64_t>();
+            if (value > 0) {
+                return static_cast<std::uint64_t>(value);
+            }
+        }
+        return 0;
+    };
+    if (job.kind == "backup.verify" || job.kind == "backup.drill") {
+        task.type = job.kind == "backup.verify" ? TaskType::verify
+                                                : TaskType::drill;
+        task.backup_id = read_backup_id();
+        if (task.backup_id == 0) {
+            return false;
+        }
+        if (const auto backup = store_.backup(task.backup_id)) {
+            task.locks.push_back(backup->kind);
+        }
+    } else if (job.kind == "recovery.apply") {
+        task.type = TaskType::recovery;
+        task.backup_id = read_backup_id();
+        task.all = request.value("all", false);
+        if (request.contains("paths") && request["paths"].is_array()) {
+            for (const auto &path : request["paths"]) {
+                if (path.is_string()) {
+                    task.paths.push_back(path.get<std::string>());
+                }
+            }
+        }
+        if (task.backup_id == 0 || (!task.all && task.paths.empty())) {
+            return false;
+        }
+        task.locks = {"git", "btrfs", "state"};
+    } else if (job.kind == "backup.state.retention") {
+        task.type = TaskType::state_retention;
+        task.locks = {"state"};
+    } else if (job.kind == "backup.git.history") {
+        task.type = TaskType::git_history_retention;
+        task.locks = {"git"};
+    } else if (job.kind.starts_with("backup.")) {
+        task.type = TaskType::backup;
+        task.backup_kind = job.kind.substr(7);
+        if (task.backup_kind != "git" &&
+            task.backup_kind != "btrfs" &&
+            task.backup_kind != "state") {
+            return false;
+        }
+        task.locks.push_back(task.backup_kind);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+std::string AsyncBackupJobs::retry(std::string_view job_id) {
+    if (job_id.empty()) {
+        return error_json("job_id 不能为空");
+    }
+    const auto job = store_.job(job_id);
+    if (!job) {
+        return error_json("找不到该任务");
+    }
+    if (job->status != "failed" && job->status != "cancelled") {
+        return error_json("只能重试 failed 或 cancelled 任务");
+    }
+    Task task;
+    if (!task_from_job(*job, task)) {
+        return error_json("不支持重试该任务类型");
+    }
+    return submit(task.type, job->kind, job->request, job->call_id,
+                  std::move(task));
+}
+
 void AsyncBackupJobs::run() {
     for (;;) {
+        recover_queued_jobs();
         Task task;
         {
             std::unique_lock lock(mutex_);
-            cv_.wait(lock, [&] {
+            cv_.wait_for(lock, std::chrono::milliseconds(500), [&] {
                 if (stopping_) {
                     return true;
                 }
@@ -368,7 +560,7 @@ void AsyncBackupJobs::run() {
                 task.job_id, "cancelled before start");
             continue;
         }
-        if (!store_.start_job(task.job_id)) {
+        if (!store_.claim_job(task.job_id)) {
             continue;
         }
         if (const auto current = store_.job(task.job_id);
@@ -377,6 +569,20 @@ void AsyncBackupJobs::run() {
                 task.job_id, "cancelled before work");
             continue;
         }
+        std::atomic<bool> heartbeat_stop{false};
+        std::thread heartbeat([this, &task, &heartbeat_stop] {
+            for (;;) {
+                for (int tick = 0; tick < 100 && !heartbeat_stop.load();
+                     ++tick) {
+                    std::this_thread::sleep_for(
+                        std::chrono::milliseconds(100));
+                }
+                if (heartbeat_stop.load()) {
+                    return;
+                }
+                (void)store_.renew_job_lease(task.job_id, 60000);
+            }
+        });
         JobObserver observer;
         observer.progress =
             [this, &task](std::string_view stage, int percent) {
@@ -435,6 +641,10 @@ void AsyncBackupJobs::run() {
         } catch (...) {
             ok = false;
             error = "异步任务发生未知错误";
+        }
+        heartbeat_stop.store(true);
+        if (heartbeat.joinable()) {
+            heartbeat.join();
         }
         bool cancelled = false;
         if (!result.empty()) {

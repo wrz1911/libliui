@@ -17,6 +17,7 @@
 namespace jing {
 
 class SessionStore;
+struct JobInfo;
 
 /*
  * Background worker for backup/restore/verification operations. Each
@@ -52,6 +53,7 @@ public:
     submit_git_history_retention(std::string_view call_id = {});
     [[nodiscard]] std::string poll(std::string_view job_id);
     [[nodiscard]] std::string cancel(std::string_view job_id);
+    [[nodiscard]] std::string retry(std::string_view job_id);
 
 private:
     enum class TaskType {
@@ -75,6 +77,8 @@ private:
     };
 
     void run();
+    void recover_queued_jobs();
+    [[nodiscard]] bool task_from_job(const JobInfo &job, Task &task);
     [[nodiscard]] std::string submit(
         TaskType type, std::string kind, std::string request,
         std::string call_id, Task task);
@@ -85,6 +89,7 @@ private:
     std::condition_variable cv_;
     std::deque<Task> queue_;
     std::set<std::string> busy_locks_;
+    std::set<std::string> tracked_jobs_;
     bool stopping_ = false;
     std::vector<std::thread> workers_;
 };

@@ -184,6 +184,7 @@ struct JobInfo {
     std::int64_t finished_at = 0;
     std::string progress;
     bool cancel_requested = false;
+    std::int64_t lease_expires_at = 0;
 };
 
 struct ArtifactInfo {
@@ -377,6 +378,9 @@ public:
         std::string_view kind, std::string_view request,
         std::string_view session_id, std::string_view call_id);
     bool start_job(std::string_view id);
+    bool claim_job(std::string_view id, std::int64_t lease_ms = 60000);
+    bool renew_job_lease(std::string_view id,
+                         std::int64_t lease_ms = 60000);
     bool finish_job(std::string_view id, bool ok,
                     std::string_view result,
                     std::string_view error = {});
@@ -386,6 +390,8 @@ public:
     // truncated so a large persisted result is never loaded on every frame.
     [[nodiscard]] std::vector<JobInfo>
     recent_jobs(std::size_t limit) const;
+    [[nodiscard]] std::vector<JobInfo>
+    queued_jobs(std::size_t limit = 32) const;
     void fail_interrupted_jobs();
     bool set_job_progress(std::string_view id,
                           std::string_view progress);

@@ -180,6 +180,7 @@ struct AgentSettings {
         before_tool;
     std::function<std::string(std::string_view)> job_poll;
     std::function<std::string(std::string_view)> job_cancel;
+    std::function<std::string(std::string_view)> job_retry;
     std::function<std::string(std::string_view)> check_shell_command;
     std::function<std::string(std::string_view)> check_write_path;
     std::function<std::string()> desktop_control_status;
@@ -582,6 +583,7 @@ private:
     [[nodiscard]] std::string operation_context(std::string_view arguments);
     [[nodiscard]] std::string job_poll(std::string_view arguments);
     [[nodiscard]] std::string job_cancel(std::string_view arguments);
+    [[nodiscard]] std::string job_retry(std::string_view arguments);
     [[nodiscard]] std::string memory_note(std::string_view arguments);
     [[nodiscard]] std::string todo_write(std::string_view arguments);
     [[nodiscard]] std::string todo_read(std::string_view arguments);

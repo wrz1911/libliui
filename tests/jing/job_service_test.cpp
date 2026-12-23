@@ -442,6 +442,61 @@ int main() {
         }
     }
 
+    {
+        const std::string claim_id = store.create_job(
+            "test", "{}", store.current_id(), "call-claim-owner");
+        check(!claim_id.empty(), "create claimable job");
+        check(exec_sql(
+                  state / "jing.sqlite3",
+                  "UPDATE jobs SET owner_boot_id = 'other-boot', "
+                  "owner_pid = 999999, owner_started_at = 1 "
+                  "WHERE id = '" +
+                      claim_id + "';"),
+              "mark job as owned by another process");
+        check(store.claim_job(claim_id, 60000),
+              "claim job from another owner");
+        const auto claimed = store.job(claim_id);
+        check(claimed && claimed->status == "running" &&
+                  claimed->lease_expires_at > 0,
+              "claim records lease and running state");
+        check(store.renew_job_lease(claim_id, 60000),
+              "renew job lease");
+        check(store.finish_job(claim_id, true, "{}"),
+              "finish claimed job");
+    }
+
+    {
+        const std::string recovered_id = store.create_job(
+            "backup.state.retention", "{}", store.current_id(),
+            "call-recovered-job");
+        check(!recovered_id.empty(), "create persisted queued job");
+        jing::AsyncBackupJobs recovered_jobs(
+            store, [&] { return config; });
+        const auto result = wait_job(recovered_jobs, recovered_id);
+        check(result["job"].value("status", "") == "succeeded",
+              "worker recovers and claims a queued DB job");
+    }
+
+    {
+        const std::string failed_id = store.create_job(
+            "backup.state.retention", "{}", store.current_id(),
+            "call-retryable-job");
+        check(!failed_id.empty() && store.claim_job(failed_id) &&
+                  store.finish_job(failed_id, false, {}, "forced failure"),
+              "create failed job for retry");
+        jing::AsyncBackupJobs retry_jobs(
+            store, [&] { return config; });
+        const auto retried = parse(retry_jobs.retry(failed_id));
+        check(retried.value("ok", false) &&
+                  !retried.value("job_id", "").empty() &&
+                  retried.value("job_id", "") != failed_id,
+              "retry creates a new queued job");
+        const auto result = wait_job(
+            retry_jobs, retried.value("job_id", std::string{}));
+        check(result["job"].value("status", "") == "succeeded",
+              "retried job succeeds");
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

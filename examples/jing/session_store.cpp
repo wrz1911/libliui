@@ -1094,7 +1094,8 @@ bool SessionStore::ensure_schema() {
             owner_pid INTEGER NOT NULL DEFAULT 0,
             owner_started_at INTEGER NOT NULL DEFAULT 0,
             progress TEXT NOT NULL DEFAULT '',
-            cancel_requested INTEGER NOT NULL DEFAULT 0
+            cancel_requested INTEGER NOT NULL DEFAULT 0,
+            lease_expires_at INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS jobs_status_time
             ON jobs(status, created_at);
@@ -1416,6 +1417,7 @@ bool SessionStore::ensure_schema() {
     bool has_owner_started_at = false;
     bool has_progress = false;
     bool has_cancel_requested = false;
+    bool has_lease_expires_at = false;
     while (job_columns.step_row()) {
         const std::string name =
             column_text(job_columns.get(), 1);
@@ -1429,6 +1431,8 @@ bool SessionStore::ensure_schema() {
             has_progress = true;
         } else if (name == "cancel_requested") {
             has_cancel_requested = true;
+        } else if (name == "lease_expires_at") {
+            has_lease_expires_at = true;
         }
     }
     if (!has_owner_boot_id) {
@@ -1471,6 +1475,15 @@ bool SessionStore::ensure_schema() {
         if (!exec_sql(
                 db_,
                 "ALTER TABLE jobs ADD COLUMN cancel_requested "
+                "INTEGER NOT NULL DEFAULT 0;",
+                &error)) {
+            return false;
+        }
+    }
+    if (!has_lease_expires_at) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE jobs ADD COLUMN lease_expires_at "
                 "INTEGER NOT NULL DEFAULT 0;",
                 &error)) {
             return false;
@@ -3481,6 +3494,61 @@ bool SessionStore::start_job(std::string_view id) {
     return sqlite3_changes(db_) > 0;
 }
 
+bool SessionStore::claim_job(std::string_view id,
+                             std::int64_t lease_ms) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    lease_ms = std::clamp<std::int64_t>(lease_ms, 1000, 24 * 60 * 60 * 1000);
+    const auto started = process_start_ticks(::getpid());
+    Statement statement(
+        db_,
+        "UPDATE jobs SET status = 'running', started_at = ?, "
+        "finished_at = 0, result = '', error = '', "
+        "owner_boot_id = ?, owner_pid = ?, owner_started_at = ?, "
+        "lease_expires_at = ? "
+        "WHERE id = ? AND status = 'queued'");
+    if (!statement) {
+        return false;
+    }
+    const std::int64_t now = now_ms();
+    statement.bind_int64(1, now);
+    statement.bind_text(2, read_boot_id());
+    statement.bind_int64(3, static_cast<std::int64_t>(::getpid()));
+    statement.bind_int64(
+        4, started ? static_cast<std::int64_t>(*started) : 0);
+    statement.bind_int64(5, now + lease_ms);
+    statement.bind_text(6, id);
+    return statement.step_done() && sqlite3_changes(db_) > 0;
+}
+
+bool SessionStore::renew_job_lease(std::string_view id,
+                                   std::int64_t lease_ms) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    lease_ms = std::clamp<std::int64_t>(lease_ms, 1000, 24 * 60 * 60 * 1000);
+    const auto started = process_start_ticks(::getpid());
+    Statement statement(
+        db_,
+        "UPDATE jobs SET lease_expires_at = ? "
+        "WHERE id = ? AND status = 'running' "
+        "AND owner_boot_id = ? AND owner_pid = ? "
+        "AND owner_started_at = ?");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_int64(1, now_ms() + lease_ms);
+    statement.bind_text(2, id);
+    statement.bind_text(3, read_boot_id());
+    statement.bind_int64(4, static_cast<std::int64_t>(::getpid()));
+    statement.bind_int64(
+        5, started ? static_cast<std::int64_t>(*started) : 0);
+    return statement.step_done() && sqlite3_changes(db_) > 0;
+}
+
 bool SessionStore::finish_job(
     std::string_view id, bool ok, std::string_view result,
     std::string_view error) {
@@ -3514,7 +3582,7 @@ SessionStore::job(std::string_view id) const {
         db_,
         "SELECT id, kind, status, request, result, error, "
         "session_id, call_id, created_at, started_at, finished_at, "
-        "progress, cancel_requested "
+        "progress, cancel_requested, lease_expires_at "
         "FROM jobs WHERE id = ?");
     if (!statement) {
         return std::nullopt;
@@ -3538,6 +3606,8 @@ SessionStore::job(std::string_view id) const {
     result.progress = column_text(statement.get(), 11);
     result.cancel_requested =
         sqlite3_column_int(statement.get(), 12) != 0;
+    result.lease_expires_at =
+        sqlite3_column_int64(statement.get(), 13);
     return result;
 }
 
@@ -3554,7 +3624,7 @@ SessionStore::recent_jobs(std::size_t limit) const {
         "SELECT id, kind, status, substr(request, 1, 1024), "
         "substr(result, 1, 256), substr(error, 1, 512), "
         "session_id, call_id, created_at, started_at, finished_at, "
-        "substr(progress, 1, 512), cancel_requested "
+        "substr(progress, 1, 512), cancel_requested, lease_expires_at "
         "FROM jobs "
         "ORDER BY (status IN ('queued', 'running')) DESC, "
         "created_at DESC, id DESC LIMIT ?");
@@ -3581,7 +3651,51 @@ SessionStore::recent_jobs(std::size_t limit) const {
         result.progress = column_text(statement.get(), 11);
         result.cancel_requested =
             sqlite3_column_int(statement.get(), 12) != 0;
+        result.lease_expires_at =
+            sqlite3_column_int64(statement.get(), 13);
         jobs.push_back(std::move(result));
+    }
+    return jobs;
+}
+
+std::vector<JobInfo>
+SessionStore::queued_jobs(std::size_t limit) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    std::vector<JobInfo> jobs;
+    if (db_ == nullptr) {
+        return jobs;
+    }
+    limit = std::clamp<std::size_t>(limit == 0 ? 32 : limit, 1, 200);
+    Statement statement(
+        db_,
+        "SELECT id, kind, status, request, result, error, "
+        "session_id, call_id, created_at, started_at, finished_at, "
+        "progress, cancel_requested, lease_expires_at "
+        "FROM jobs WHERE status = 'queued' "
+        "ORDER BY created_at ASC, id ASC LIMIT ?");
+    if (!statement) {
+        return jobs;
+    }
+    statement.bind_int64(1, static_cast<std::int64_t>(limit));
+    while (statement.step_row()) {
+        JobInfo job;
+        job.id = column_text(statement.get(), 0);
+        job.kind = column_text(statement.get(), 1);
+        job.status = column_text(statement.get(), 2);
+        job.request = column_text(statement.get(), 3);
+        job.result = column_text(statement.get(), 4);
+        job.error = column_text(statement.get(), 5);
+        job.session_id = column_text(statement.get(), 6);
+        job.call_id = column_text(statement.get(), 7);
+        job.created_at = sqlite3_column_int64(statement.get(), 8);
+        job.started_at = sqlite3_column_int64(statement.get(), 9);
+        job.finished_at = sqlite3_column_int64(statement.get(), 10);
+        job.progress = column_text(statement.get(), 11);
+        job.cancel_requested =
+            sqlite3_column_int(statement.get(), 12) != 0;
+        job.lease_expires_at =
+            sqlite3_column_int64(statement.get(), 13);
+        jobs.push_back(std::move(job));
     }
     return jobs;
 }

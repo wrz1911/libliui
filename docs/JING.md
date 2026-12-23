@@ -1306,14 +1306,14 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `verified_at`/`verification` 保存最近一次健康检查结果，
   `deleted_at`/`deletion_note` 记录审阅后的删除；
 - `jobs` 保存异步 backup/recovery/verify/drill 任务的 kind、status、request、
-  result/error、session/call_id 与时间；进程重启会把未完成的 queued/running
-  标为 failed（不自动恢复执行）；启动清理只处理 owner_boot_id 不同、或
-  owner_pid 已退出/启动时刻不匹配的任务，owner 仍在运行的同 boot 实例
-  任务保留；Agent 用 `job_poll` 查询（`wait_ms` 可阻塞到任务离开
+  result/error、session/call_id 与时间；启动清理会把 owner_boot_id 不同、
+  owner_pid 已退出或启动时刻不匹配的未完成 queued/running 标为 failed；
+  owner 仍存活的 queued 任务可被任意 worker 通过原子 claim 领取，claim 写入
+  owner 与 60 秒 lease，运行中每 10 秒续租；空闲 worker 会扫描数据库中的
+  queued 任务（最多 32 条）以支持跨进程领取；Agent 用 `job_poll` 查询（`wait_ms` 可阻塞到任务离开
   queued/running 或到期，最大 300000 ms，长备份一次调用即可）；jobs 另有
   `progress`（JSON 阶段）、`cancel_requested` 与 `cancelled` 终结状态；
-  worker 只能 claim 自己进程创建的 queued job；结果超过 8 MiB 会转为
-  failed 而不是写入无界文本；只保留最近 2000 条 finished job，
+  结果超过 8 MiB 会转为 failed 而不是写入无界文本；只保留最近 2000 条 finished job，
   queued/running 不清理；
 - 备份/恢复调用的外部 git/helper 进程 stdout+stderr 合计超过 16 MiB 时
   返回错误，避免大仓库输出撑爆内存；默认 30 分钟超时，超时会杀掉整个
@@ -1755,6 +1755,7 @@ backup_verify(backup_id)                      # 检查备份健康并记录验�
 job_poll(job_id, wait_ms?)                    # 查询异步任务状态（可阻塞等待）；
                                               # wait_ms 最大 300000
 job_cancel(job_id)                            # 排队立即取消；运行中安全阶段停止
+job_retry(job_id)                             # 失败/取消任务按原请求重新排队
 memory_note(action, text?, id?, limit?)       # 长期记忆 add/list/delete
 todo_write(todos[]) / todo_read()             # 会话待办清单（覆盖式）
 fs_edit(path, old_string, new_string, replace_all?)
@@ -1841,7 +1842,8 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
   回合。默认 3 个 worker，用 `git`/`btrfs`/`state` 资源锁隔离同类操作，
   `recovery` 同时持有三类锁；不同类备份可以并行，同类操作和恢复互斥。
   `job_cancel` 对排队任务立即取消，对运行中任务只在安全阶段边界生效；
-  `job_poll` 返回 `progress` 和 `cancel_requested`；
+  `job_retry` 只接受 failed/cancelled 任务，按原 kind/request/call_id
+  创建新的 queued job；`job_poll` 返回 `progress` 和 `cancel_requested`；
 - 可能修改工作区的 Agent 操作（`fs_write`/`fs_truncate`、写 flags 的
   `fs_open`、非只读 shell、`shell_input`、未知自定义工具）会在执行前
   自动创建 Git checkpoint，写入 backups.origin=checkpoint，并以

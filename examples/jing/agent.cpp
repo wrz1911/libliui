@@ -1641,6 +1641,15 @@ nlohmann::json build_tools_description() {
             "Job id returned by backup_run, recovery_apply, "
             "backup_verify or backup_drill."}}}},
         nlohmann::json::array({"job_id"}));
+    nlohmann::json job_retry_tool = function_tool(
+        "job_retry",
+        "Resubmit a failed or cancelled backup/recovery job as a new queued "
+        "job using its original kind/request/call_id. Returns the new "
+        "job_id; use job_poll.",
+        {{"job_id",
+          {{"type", "string"},
+           {"description", "Failed/cancelled job id."}}}},
+        nlohmann::json::array({"job_id"}));
     nlohmann::json backup_drill_tool = function_tool(
         "backup_drill",
         "Submit an asynchronous restore drill: copy/extract one backup into "
@@ -1855,6 +1864,7 @@ nlohmann::json build_tools_description() {
         std::move(backup_verify_tool),
         std::move(job_poll_tool),
         std::move(job_cancel_tool),
+        std::move(job_retry_tool),
         std::move(backup_drill_tool),
         std::move(desktop_control_status_tool),
         std::move(desktop_hide_window_tool),
@@ -7449,6 +7459,27 @@ std::string Agent::job_cancel(std::string_view arguments) {
     return settings_.job_cancel(job_id);
 }
 
+std::string Agent::job_retry(std::string_view arguments) {
+    if (!settings_.job_retry) {
+        return "异步任务重试失败：未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 job_retry 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("job_id") ||
+        !parsed["job_id"].is_string()) {
+        return "job_retry 需要字符串参数 job_id";
+    }
+    const std::string job_id = parsed["job_id"].get<std::string>();
+    if (job_id.empty()) {
+        return "job_id 不能为空";
+    }
+    return settings_.job_retry(job_id);
+}
+
 std::string Agent::memory_note(std::string_view arguments) {
     if (!settings_.memory_note_tool) {
         return "长期记忆存储未配置";
@@ -7760,6 +7791,9 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "job_cancel") {
         return job_cancel(arguments);
+    }
+    if (name == "job_retry") {
+        return job_retry(arguments);
     }
     if (name == "memory_note") {
         return memory_note(arguments);
