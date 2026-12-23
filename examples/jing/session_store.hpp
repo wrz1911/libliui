@@ -447,7 +447,9 @@ public:
     search(std::string_view query,
            std::optional<std::string_view> session_id = std::nullopt,
            std::size_t limit = 20, std::int64_t since_ms = 0,
-           std::int64_t until_ms = 0) const;
+           std::int64_t until_ms = 0,
+           std::string_view channel = {},
+           std::string_view kind = {}) const;
     [[nodiscard]] std::expected<std::string, std::string>
     export_jsonl(std::string_view session_id) const;
     [[nodiscard]] std::expected<std::string, std::string>

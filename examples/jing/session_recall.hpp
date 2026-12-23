@@ -25,7 +25,9 @@ parse_session_time(std::string_view input, bool end_of_range = false);
 session_search_json(const SessionStore &store, std::string_view query,
                     std::optional<std::string_view> session_id,
                     std::size_t limit, std::int64_t since_ms = 0,
-                    std::int64_t until_ms = 0);
+                    std::int64_t until_ms = 0,
+                    std::string_view channel = {},
+                    std::string_view kind = {});
 
 [[nodiscard]] std::string
 session_read_json(const SessionStore &store, std::string_view session_id,

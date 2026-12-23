@@ -1708,16 +1708,21 @@ int main() {
         jing::AgentSettings recall_settings = settings;
         std::string searched_query;
         std::string searched_scope;
+        std::string searched_channel;
+        std::string searched_kind;
         std::string read_id;
         std::string artifact_id;
         recall_settings.search_sessions =
             [&](std::string_view query, std::string_view session_id,
                 std::size_t limit, std::int64_t since_ms,
-                std::int64_t until_ms) -> std::string {
+                std::int64_t until_ms, std::string_view channel,
+                std::string_view kind) -> std::string {
             (void)since_ms;
             (void)until_ms;
             searched_query = std::string(query);
             searched_scope = std::string(session_id);
+            searched_channel = std::string(channel);
+            searched_kind = std::string(kind);
             return R"({"hits":[{"session_id":"sess-1","seq":4,"limit":)" +
                    std::to_string(limit) + R"(}]})";
         };
@@ -1748,6 +1753,8 @@ int main() {
                 arguments["query"] = "old memory";
                 arguments["session_id"] = "sess-1";
                 arguments["limit"] = 5;
+                arguments["channel"] = "system";
+                arguments["kind"] = "tool";
                 return assistant_tool_response("call-search",
                                                "session_search", arguments);
             }
@@ -1757,6 +1764,9 @@ int main() {
                 check(searched_query == "old memory" &&
                           searched_scope == "sess-1",
                       "session_search forwarded query and scope");
+                check(searched_channel == "system" &&
+                          searched_kind == "tool",
+                      "session_search forwarded channel and kind filters");
                 nlohmann::json arguments;
                 arguments["session_id"] = "sess-1";
                 arguments["after_seq"] = 2;
@@ -1799,9 +1809,12 @@ int main() {
         window_settings.search_sessions =
             [&](std::string_view query, std::string_view session_id,
                 std::size_t limit, std::int64_t since_ms,
-                std::int64_t until_ms) -> std::string {
+                std::int64_t until_ms, std::string_view channel,
+                std::string_view kind) -> std::string {
             (void)session_id;
             (void)limit;
+            (void)channel;
+            (void)kind;
             window_query = std::string(query);
             window_since = since_ms;
             window_until = until_ms;

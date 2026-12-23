@@ -260,12 +260,15 @@ std::string session_search_json(const SessionStore &store,
                                 std::string_view query,
                                 std::optional<std::string_view> session_id,
                                 std::size_t limit, std::int64_t since_ms,
-                                std::int64_t until_ms) {
+                                std::int64_t until_ms,
+                                std::string_view channel,
+                                std::string_view kind) {
     nlohmann::json result = nlohmann::json::object();
     nlohmann::json hits = nlohmann::json::array();
     try {
         for (const SessionSearchHit &hit :
-             store.search(query, session_id, limit, since_ms, until_ms)) {
+             store.search(query, session_id, limit, since_ms, until_ms,
+                          channel, kind)) {
             nlohmann::json item = nlohmann::json::object();
             item["session_id"] = hit.session_id;
             item["seq"] = hit.seq;

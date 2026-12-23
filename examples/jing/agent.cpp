@@ -1166,6 +1166,39 @@ nlohmann::json build_tools_description() {
           {{"type", "string"},
            {"description", "Existing custom tool name."}}}},
         nlohmann::json::array({"name"}));
+    nlohmann::json session_search_parameters = nlohmann::json::object();
+    session_search_parameters["query"] = {
+        {"type", "string"},
+        {"description",
+         "Search text (at least 3 chars uses FTS5). Optional when "
+         "since/until are given: an empty query lists the window."}};
+    session_search_parameters["session_id"] = {
+        {"type", "string"},
+        {"description", "Optional session id to restrict the search."}};
+    session_search_parameters["since"] = {
+        {"type", "string"},
+        {"description",
+         "Start of the time window: relative (-30m, -2h, -1d, -1w), "
+         "now, YYYY-MM-DD[ HH:MM[:SS]] local time, or Unix seconds/ms."}};
+    session_search_parameters["until"] = {
+        {"type", "string"},
+        {"description",
+         "End of the time window; same formats as since. A date-only "
+         "until covers the whole day."}};
+    session_search_parameters["limit"] = {
+        {"type", "integer"},
+        {"description",
+         "Maximum hits (default 20; for a bare time window the latest "
+         "20 events in it, returned oldest first)."}};
+    session_search_parameters["channel"] = {
+        {"type", "string"},
+        {"description",
+         "Optional channel filter: conversation or system."}};
+    session_search_parameters["kind"] = {
+        {"type", "string"},
+        {"description",
+         "Optional kind filter: user, assistant, process, tool, error, "
+         "or meta."}};
     nlohmann::json session_search_tool = function_tool(
         "session_search",
         "Search the local SQLite session log with FTS5 (Chinese trigram and "
@@ -1174,31 +1207,9 @@ nlohmann::json build_tools_description() {
         "the search to a time window; with a time window and no query it "
         "lists the events that happened then, oldest first. Results are "
         "compact hits with seq and snippet; use session_read/artifact_read "
-        "to expand.",
-        {{"query",
-          {{"type", "string"},
-           {"description",
-            "Search text (at least 3 chars uses FTS5). Optional when "
-            "since/until are given: an empty query lists the window."}}},
-         {"session_id",
-          {{"type", "string"},
-           {"description", "Optional session id to restrict the search."}}},
-         {"since",
-          {{"type", "string"},
-           {"description",
-            "Start of the time window: relative (-30m, -2h, -1d, -1w), "
-            "now, YYYY-MM-DD[ HH:MM[:SS]] local time, or Unix seconds/ms."}}},
-         {"until",
-          {{"type", "string"},
-           {"description",
-            "End of the time window; same formats as since. A date-only "
-            "until covers the whole day."}}},
-         {"limit",
-          {{"type", "integer"},
-           {"description",
-            "Maximum hits (default 20; for a bare time window the latest "
-            "20 events in it, returned oldest first)."}}}},
-        nlohmann::json::array());
+        "to expand. Optional channel/kind filters narrow hits without "
+        "changing the hit shape.",
+        session_search_parameters, nlohmann::json::array());
     nlohmann::json session_read_tool = function_tool(
         "session_read",
         "Read a bounded range of events from a session log by seq. Use after "
@@ -6351,6 +6362,29 @@ std::string Agent::session_search(std::string_view arguments) {
         }
         session_id = parsed["session_id"].get<std::string>();
     }
+    std::string channel;
+    if (parsed.contains("channel")) {
+        if (!parsed["channel"].is_string()) {
+            return "channel 必须是字符串";
+        }
+        channel = parsed["channel"].get<std::string>();
+        if (!channel.empty() && channel != "conversation" &&
+            channel != "system") {
+            return "channel 必须是 conversation 或 system";
+        }
+    }
+    std::string kind;
+    if (parsed.contains("kind")) {
+        if (!parsed["kind"].is_string()) {
+            return "kind 必须是字符串";
+        }
+        kind = parsed["kind"].get<std::string>();
+        if (!kind.empty() && kind != "user" && kind != "assistant" &&
+            kind != "process" && kind != "tool" && kind != "error" &&
+            kind != "meta") {
+            return "kind 必须是 user/assistant/process/tool/error/meta";
+        }
+    }
     // since/until accept the human formats of parse_session_time or a raw
     // Unix-epoch-milliseconds integer.
     const auto read_time = [&](const char *name, bool end_of_range,
@@ -6404,7 +6438,7 @@ std::string Agent::session_search(std::string_view arguments) {
         limit = static_cast<std::size_t>(value);
     }
     return settings_.search_sessions(query, session_id, limit, since_ms,
-                                     until_ms);
+                                     until_ms, channel, kind);
 }
 
 std::string Agent::ask_user_question(std::string_view arguments) {

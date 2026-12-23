@@ -24054,13 +24054,15 @@ int run_rpc_mode(jing::AgentSettings settings,
     settings.search_sessions =
         [&](std::string_view query, std::string_view session_id,
             std::size_t limit, std::int64_t since_ms,
-            std::int64_t until_ms) -> std::string {
+            std::int64_t until_ms, std::string_view channel,
+            std::string_view kind) -> std::string {
         std::optional<std::string_view> scope;
         if (!session_id.empty()) {
             scope = session_id;
         }
         return jing::session_search_json(store, query, scope, limit,
-                                         since_ms, until_ms);
+                                         since_ms, until_ms,
+                                         channel, kind);
     };
     settings.read_session =
         [&](std::string_view session_id, std::uint64_t after_seq,
@@ -26951,7 +26953,8 @@ int main(int argc, char **argv) {
     settings.search_sessions =
         [&app](std::string_view query, std::string_view session_id,
                std::size_t limit, std::int64_t since_ms,
-               std::int64_t until_ms) -> std::string {
+               std::int64_t until_ms, std::string_view channel,
+               std::string_view kind) -> std::string {
         if (!app.session_store) {
             return R"({"error":"session store unavailable"})";
         }
@@ -26961,7 +26964,7 @@ int main(int argc, char **argv) {
         }
         return jing::session_search_json(*app.session_store, query,
                                          scope, limit, since_ms,
-                                         until_ms);
+                                         until_ms, channel, kind);
     };
     settings.read_session =
         [&app](std::string_view session_id, std::uint64_t after_seq,

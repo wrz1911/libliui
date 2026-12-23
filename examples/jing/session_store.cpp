@@ -6037,7 +6037,9 @@ std::vector<SessionSearchHit>
 SessionStore::search(std::string_view query,
                      std::optional<std::string_view> session_id,
                      std::size_t limit, std::int64_t since_ms,
-                     std::int64_t until_ms) const {
+                     std::int64_t until_ms,
+                     std::string_view channel,
+                     std::string_view kind) const {
     std::vector<SessionSearchHit> hits;
     if (db_ == nullptr) {
         return hits;
@@ -6052,6 +6054,23 @@ SessionStore::search(std::string_view query,
     if (has_since && has_until && since_ms > until_ms) {
         return hits;
     }
+    const bool has_channel = !channel.empty();
+    const bool has_kind = !kind.empty();
+    const std::string filter_sql =
+        (has_channel || has_kind)
+            ? std::string(" WHERE ") +
+                  (has_channel ? "channel = ?" : "") +
+                  (has_channel && has_kind ? " AND " : "") +
+                  (has_kind ? "kind = ?" : "")
+            : std::string{};
+    const auto bind_filters = [&](Statement &statement, int &index) {
+        if (has_channel) {
+            statement.bind_text(index++, channel);
+        }
+        if (has_kind) {
+            statement.bind_text(index++, kind);
+        }
+    };
     limit = std::clamp<std::size_t>(limit == 0 ? 20 : limit, 1, 100);
     const auto collect = [&](Statement &statement) {
         while (statement.step_row()) {
@@ -6102,7 +6121,8 @@ SessionStore::search(std::string_view query,
         if (scoped) {
             sql += " AND session_id = ?";
         }
-        sql += ") ORDER BY ts DESC, seq DESC LIMIT ?";
+        sql += ")" + filter_sql +
+               " ORDER BY ts DESC, seq DESC LIMIT ?";
         Statement statement(db_, sql.c_str());
         if (statement) {
             statement.bind_int64(1, low);
@@ -6116,6 +6136,7 @@ SessionStore::search(std::string_view query,
             if (scoped) {
                 statement.bind_text(bind++, *session_id);
             }
+            bind_filters(statement, bind);
             statement.bind_int64(bind, static_cast<std::int64_t>(limit));
             collect(statement);
         }
@@ -6150,7 +6171,8 @@ SessionStore::search(std::string_view query,
             sql += " AND e.session_id = ?";
         }
         sql += time_clause;
-        sql += ") ORDER BY score, ts DESC, seq DESC LIMIT ?";
+        sql += ")" + filter_sql +
+               " ORDER BY score, ts DESC, seq DESC LIMIT ?";
         Statement statement(db_, sql.c_str());
         if (statement) {
             const std::string match = "\"" + escape_fts(text) + "\"";
@@ -6165,6 +6187,7 @@ SessionStore::search(std::string_view query,
                 statement.bind_text(bind++, *session_id);
             }
             bind_time(statement, bind);
+            bind_filters(statement, bind);
             statement.bind_int64(bind, static_cast<std::int64_t>(limit));
             collect(statement);
         }
@@ -6199,7 +6222,8 @@ SessionStore::search(std::string_view query,
         if (has_until) {
             sql += " AND ts <= ?";
         }
-        sql += ") ORDER BY ts DESC, seq DESC LIMIT ?";
+        sql += ")" + filter_sql +
+               " ORDER BY ts DESC, seq DESC LIMIT ?";
         Statement statement(db_, sql.c_str());
         if (statement) {
             const std::string pattern = "%" + escape_like(text) + "%";
@@ -6226,6 +6250,7 @@ SessionStore::search(std::string_view query,
             if (has_until) {
                 statement.bind_int64(bind++, until_ms);
             }
+            bind_filters(statement, bind);
             statement.bind_int64(bind, static_cast<std::int64_t>(limit));
             collect(statement);
         }

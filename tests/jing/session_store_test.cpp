@@ -497,6 +497,15 @@ int main() {
         check(!scoped_hits.empty() &&
                   scoped_hits.front().session_id == second_id,
               "search can be scoped to one session");
+        const auto filtered_hits = store.search(
+            "第二个", second_id, 20, 0, 0, "conversation", "user");
+        check(!filtered_hits.empty() &&
+                  filtered_hits.front().session_id == second_id,
+              "search filters by channel and kind");
+        const auto excluded_hits = store.search(
+            "第二个", second_id, 20, 0, 0, "system", {});
+        check(excluded_hits.empty(),
+              "search channel filter excludes non-matching events");
         const auto search_json = jing::session_search_json(
             store, "第二个", std::nullopt, 5);
         const auto parsed_search = nlohmann::json::parse(search_json);
