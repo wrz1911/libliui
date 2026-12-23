@@ -67,6 +67,12 @@
   隐藏临时目录再整体 rename，更新先归档再提交脚本/manifest；jobs 的
   `start_job` 校验 owner，结果超过 8 MiB 拒绝持久化。当前只做实验项目，
   后续 schema 变更允许直接丢弃旧数据。
+- 景功能提议批次（2026-12-23）：已实现 tool_rollback/tool_test、统一任务
+  中心（shell + 备份/恢复 jobs）、记忆与待办面板、操作账本时间线/只读重放、
+  backup_compare 双备份比较、周期/暂停/恢复/编辑定时器、
+  session_search 的 channel/kind 过滤、session_compare 分支比较和冷归档
+  管理面板（提交 16688d8..185502c）；完整 Debug 166 项与 Release 相关 8 项
+  通过，UI 相关测试在无 Wayland 环境按机制 Skipped。
 - 景工具/unixd 安全调研（2026-12-23）：详见
   `docs/history/JING-SECURITY-RESEARCH-2026-12.md`。已验证 `read_only`/
   `workspace_write` 的只读 shell 自动审批可被恶意 Git 仓库的
