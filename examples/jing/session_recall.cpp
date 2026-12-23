@@ -484,9 +484,15 @@ std::string artifact_read_json(const SessionStore &store,
         result["error"] = bytes.error();
         return dump_json(result);
     }
+    const auto info = store.artifact_info(artifact_id);
+    const std::uint64_t total = info ? info->size : offset + bytes->size();
     result["artifact_id"] = std::string(artifact_id);
     result["offset"] = offset;
     result["bytes"] = bytes->size();
+    result["total_bytes"] = total;
+    result["media_type"] = info ? info->media_type
+                                : std::string("application/octet-stream");
+    result["eof"] = offset + bytes->size() >= total;
     if (valid_utf8(*bytes)) {
         result["encoding"] = "utf8";
         result["data"] = *bytes;

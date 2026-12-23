@@ -17,9 +17,9 @@
 | UI 与巽为风 | 即时模式 UI、参考控件、主题/主题文件、动画、焦点/交互法则、DocumentFlow、Markdown（inline code、结构化表格、可选扩展与真实图片，B-784..786）、文件选择器；`xun.hpp`/`xun_json.hpp` 原型 | 不是 Qt/GTK 式保留控件树；巽为风仍是 prototype；真实 IME 的 action/cause、available actions 与 OSK 尚未完成端到端验证 |
 | World / Agency / LAP | 稳定节点、快照、动作/命令、Grant、多客户端 Session、时间控制、输入注入、render/blob、UI/Canvas/AT-SPI 投影与 LAP 客户端 | IMP-44 已按多动作契约修正四项 Notepad 验收（B-783）；运行期授权 UI 尚未推广到全部参考应用 |
 | UNIX、桌面与托盘 | 原生文件句柄、shell/PTY、进程、inotify、journal；portal/PipeWire 捕获、OCR、KWin 窗口、EIS 输入和 KWin 托盘 | 远端 `fs_watch` 使用持久化快照轮询，`process_*` 经 unixd 读取对应主机 `/proc`；真实 KWin/EIS 半自动 smoke 待补；托盘只声明/验证 KWin |
-| 景 | 原生 Agent GUI/RPC、流式模型与工具过程、会话/FTS/分支比较与合并、目标/定时器/待办/长期记忆、操作账本、备份恢复、异步 jobs、远程 unixd、桌面控制、DeepSeek/Kimi 与 Kimi Batch | 跨主机 journal 真查询与更完整归因仍是独立工作；安全分类、日志脱敏和 backup guard 是 best-effort，不是沙箱或 DLP |
+| 景 | 原生 Agent GUI/RPC、流式模型与工具过程、会话/FTS/分支比较与合并、目标/定时器/待办/长期记忆、操作账本、备份恢复、异步 jobs、远程 unixd、桌面控制、DeepSeek/Kimi 与 Kimi Batch；原生图片附件/artifact 输入（B-790） | 图片输入需显式启用 provider adapter，真实第三方视觉模型未在本轮调用；安全分类、日志脱敏和 backup guard 是 best-effort，不是沙箱或 DLP |
 | 可选模块 | PNG image、HTTP(S) net、SVG icons、传统历法，以及媒体解码、播放、PipeWire 输出、本地库、provider、账号/OAuth、歌词/歌单/封面等 | image 当前有意 PNG-only；日历需要外部 tyme；DMA-BUF、桌面音频和原生多模态不在当前承诺内 |
-| 工程与公共边界 | 实验性 C ABI + C++26 封装、ABI 快照/索引、共享/静态构建、安装 smoke、ASan/UBSan、CI、性能基准与 168 项 `jing` 测试 | 公共 ABI/API 不设冻结承诺；完整流程仍单列 `core.primary_selection` 的外部环境依赖，不能用历史通过记录替代本轮结果 |
+| 工程与公共边界 | 实验性 C ABI + C++26 封装、ABI 快照/索引、共享/静态构建、安装 smoke、ASan/UBSan、CI、性能基准与 169 项 `jing` 测试 | 公共 ABI/API 不设冻结承诺；完整流程仍单列 `core.primary_selection` 的外部环境依赖，不能用历史通过记录替代本轮结果 |
 
 ### 本轮实测基线
 
@@ -37,7 +37,8 @@ Notepad AT-SPI/Agent 验收失败和既有 `core.primary_selection` 环境项失
   `world.runtime_coverage` 均通过；另运行
   `ctest --preset jing-release -E '^core\\.primary_selection$' --output-on-failure -j1`，
   **166/166 通过，退出码 0**。IMP-12 后续批次完成后，包含新增
-  `ui.document_image` 的完整工作流为 **167/168 通过**，仍只有同一外部环境项；
+  `ui.document_image` 的工作流为 **167/168 通过**；加入图片输入闭环后，含
+  `jing.image_input` 的最新完整工作流为 **168/169 通过**，仍只有同一外部环境项；
 - IMP-47 已完成（B-789）：CMake 全面改用 `SQLite3::SQLite3`，弃用警告消失；
   `bench-local` 补齐 ZLIB/ZSTD 真实链接依赖，`jing-release` 安装与外部
   consumer smoke 通过。

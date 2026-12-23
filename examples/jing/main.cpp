@@ -24376,6 +24376,108 @@ int run_rpc_server_relay(const std::string &socket_path) {
     return 0;
 }
 
+void configure_native_image_adapter(jing::AgentSettings &settings) {
+    const std::string enabled = env_or("JING_MODEL_IMAGE");
+    const bool enabled_flag =
+        enabled == "1" || enabled == "true" || enabled == "on" ||
+        enabled == "yes";
+    if (!enabled_flag) {
+        return;
+    }
+    // Explicit opt-in for providers that accept OpenAI-compatible image_url
+    // content parts. The Agent's internal media format remains provider-neutral.
+    settings.model_media.native_image = true;
+    settings.media_encoder = [](const jing::AgentMediaDescriptor &media) {
+        return nlohmann::json{
+            {"type", "image_url"},
+            {"image_url",
+             {{"url", "data:" + media.mime + ";base64," +
+                          media.data_base64}}},
+        };
+    };
+}
+
+std::expected<std::vector<jing::AgentMediaDescriptor>, std::string>
+prompt_image_attachment(const nlohmann::json &command,
+                        jing::SessionStore &store) {
+    constexpr std::uint64_t max_image_bytes = 16u * 1024u * 1024u;
+    const bool has_artifact = command.contains("image_artifact_id");
+    const bool has_path = command.contains("image_path");
+    if (!has_artifact && !has_path) {
+        return std::vector<jing::AgentMediaDescriptor>{};
+    }
+    if (has_artifact == has_path) {
+        return std::unexpected(
+            "prompt 只能指定一个 image_artifact_id 或 image_path");
+    }
+    std::string artifact_id;
+    std::string mime;
+    if (has_artifact) {
+        if (!command["image_artifact_id"].is_string()) {
+            return std::unexpected("image_artifact_id 必须是字符串");
+        }
+        artifact_id = command["image_artifact_id"].get<std::string>();
+        const auto info = store.artifact_info(artifact_id);
+        if (!info || info->size == 0 || info->size > max_image_bytes) {
+            return std::unexpected("图片 artifact 不存在、为空或超过 16 MiB");
+        }
+        mime = info->media_type;
+    } else {
+        if (!command["image_path"].is_string()) {
+            return std::unexpected("image_path 必须是字符串");
+        }
+        const std::string path = command["image_path"].get<std::string>();
+        if (path.empty()) {
+            return std::unexpected("image_path 不能为空");
+        }
+        std::ifstream input(path, std::ios::binary | std::ios::ate);
+        if (!input) {
+            return std::unexpected("无法打开图片文件: " + path);
+        }
+        const auto end = input.tellg();
+        if (end <= 0 || static_cast<std::uint64_t>(end) > max_image_bytes) {
+            return std::unexpected("图片文件为空或超过 16 MiB");
+        }
+        std::string bytes(static_cast<std::size_t>(end), '\0');
+        input.seekg(0);
+        input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        if (!input || static_cast<std::size_t>(input.gcount()) != bytes.size()) {
+            return std::unexpected("图片文件读取失败: " + path);
+        }
+        const auto *data =
+            reinterpret_cast<const unsigned char *>(bytes.data());
+        if (bytes.size() >= 8 && data[0] == 0x89 && data[1] == 'P' &&
+            data[2] == 'N' && data[3] == 'G' && data[4] == 0x0d &&
+            data[5] == 0x0a && data[6] == 0x1a && data[7] == 0x0a) {
+            mime = "image/png";
+        } else if (bytes.size() >= 3 && data[0] == 0xff && data[1] == 0xd8 &&
+                   data[2] == 0xff) {
+            mime = "image/jpeg";
+        } else if (bytes.size() >= 12 && std::memcmp(data, "RIFF", 4) == 0 &&
+                   std::memcmp(data + 8, "WEBP", 4) == 0) {
+            mime = "image/webp";
+        } else {
+            return std::unexpected(
+                "仅支持 PNG、JPEG、WebP 图片；raw BGRA8 请先编码为 PNG/JPEG");
+        }
+        auto stored = store.put_artifact(bytes, mime);
+        if (!stored) {
+            return std::unexpected("图片 artifact 保存失败: " + stored.error());
+        }
+        artifact_id = stored->id;
+    }
+    if (mime != "image/png" && mime != "image/jpeg" && mime != "image/webp") {
+        return std::unexpected(
+            "模型图片 artifact 需要 image/png、image/jpeg 或 image/webp；raw BGRA8 请先编码");
+    }
+    jing::AgentMediaDescriptor media;
+    media.kind = jing::AgentMediaKind::image;
+    media.transport = jing::AgentMediaTransport::artifact;
+    media.artifact_id = std::move(artifact_id);
+    media.mime = std::move(mime);
+    return std::vector<jing::AgentMediaDescriptor>{std::move(media)};
+}
+
 int run_rpc_mode(jing::AgentSettings settings,
                  jing::ShellRunner shell_runner,
                  std::string active_host, bool serve, bool headless) {
@@ -25277,6 +25379,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         std::uint64_t generation = 0;
         std::string text;
         std::string client_msg_id;
+        std::vector<jing::AgentMediaDescriptor> media;
     };
     std::deque<QueuedPrompt> queued_prompts;
     auto session_snapshot_json = [&]() -> nlohmann::json {
@@ -25343,10 +25446,11 @@ int run_rpc_mode(jing::AgentSettings settings,
             emit_to(client, per);
         }
     };
-    auto spawn_turn_worker = [&](const std::string &text) {
-        worker = std::thread([&, text] {
+    auto spawn_turn_worker = [&](const std::string &text,
+                                 std::vector<jing::AgentMediaDescriptor> media) {
+        worker = std::thread([&, text, media = std::move(media)] {
             try {
-                (void)agent->run_turn(text);
+                (void)agent->run_turn_with_media(text, std::move(media));
             } catch (const std::exception &error) {
                 emit({{"type", "event"},
                       {"event", "error"},
@@ -25843,7 +25947,7 @@ int run_rpc_mode(jing::AgentSettings settings,
               {"title", "定时"},
               {"text", wish}});
         broadcast_state();
-        spawn_turn_worker(wish);
+        spawn_turn_worker(wish, {});
         return true;
     };
 
@@ -25940,6 +26044,10 @@ int run_rpc_mode(jing::AgentSettings settings,
                 if (entry_id == 0) {
                     continue;
                 }
+                if (!next.media.empty()) {
+                    (void)store.set_entry_artifact(
+                        store.current_id(), entry_id, next.media.front().artifact_id);
+                }
                 (void)store.save_user_checkpoint(entry_id,
                                                  agent->history());
                 if (account) {
@@ -25956,7 +26064,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                     released["client_msg_id"] = next.client_msg_id;
                 }
                 emit(released);
-                spawn_turn_worker(next.text);
+                spawn_turn_worker(next.text, std::move(next.media));
                 break;
             }
             broadcast_state();
@@ -26065,6 +26173,13 @@ int run_rpc_mode(jing::AgentSettings settings,
                 command["text"].get<std::string>();
             const std::string client_msg_id =
                 command.value("client_msg_id", std::string());
+            auto attached = prompt_image_attachment(command, store);
+            if (!attached) {
+                response(id, false, nlohmann::json::object(), attached.error());
+                continue;
+            }
+            std::vector<jing::AgentMediaDescriptor> media =
+                std::move(*attached);
             if (!has_non_space(text)) {
                 response(id, false, nlohmann::json::object(),
                          "prompt 不能为空");
@@ -26113,7 +26228,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                     // 会话被 A 锁定：B 的 prompt 不并发执行，排队等 A 的回合结束
                     queued_prompts.push_back(QueuedPrompt{
                         current_client, requester_label,
-                        requester_generation, text, client_msg_id});
+                        requester_generation, text, client_msg_id, media});
                     const std::string owner =
                         owner_now.empty() ? std::string("其他客户端")
                                           : "客户端 " + owner_now;
@@ -26125,6 +26240,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                             {{"type", "event"}, {"event", "error"},
                              {"title", "景"}, {"text", message}});
                     broadcast_state();
+                    continue;
+                }
+                if (!media.empty()) {
+                    response(id, false, nlohmann::json::object(),
+                             "当前回合运行中，请等待结束后再发送带图片的消息");
                     continue;
                 }
                 if (!agent->enqueue_message(text)) {
@@ -26148,6 +26268,10 @@ int run_rpc_mode(jing::AgentSettings settings,
                              "无法写入用户消息");
                     continue;
                 }
+                if (!media.empty()) {
+                    (void)store.set_entry_artifact(
+                        store.current_id(), entry_id, media.front().artifact_id);
+                }
                 (void)store.save_user_checkpoint(entry_id,
                                                  agent->history());
             }
@@ -26156,7 +26280,11 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             set_owner(requester_generation, requester_label);
             running.store(true);
-            response(id, true, {{"accepted", true}});
+            nlohmann::json accepted = {{"accepted", true}};
+            if (!media.empty()) {
+                accepted["image_artifact_id"] = media.front().artifact_id;
+            }
+            response(id, true, std::move(accepted));
             // 让所有客户端看到这条用户消息（发起方窗口靠 client_msg_id
             // 去重，其它窗口把它显示成“你”的条目）。
             nlohmann::json announced = {
@@ -26167,10 +26295,13 @@ int run_rpc_mode(jing::AgentSettings settings,
             if (!client_msg_id.empty()) {
                 announced["client_msg_id"] = client_msg_id;
             }
+            if (!media.empty()) {
+                announced["artifact_id"] = media.front().artifact_id;
+            }
             emit(announced);
             broadcast_state();
             broadcast_sessions();
-            spawn_turn_worker(text);
+            spawn_turn_worker(text, std::move(media));
             continue;
         }
         if (type == "abort") {
@@ -27321,6 +27452,7 @@ int main(int argc, char **argv) {
         ttl == "5m" || ttl == "1h") {
         settings.kimi_cache_ttl = ttl;
     }
+    configure_native_image_adapter(settings);
     settings.system_prompt = build_system_prompt(environment);
     const std::string env_max_steps = env_or("JING_MAX_STEPS");
     if (!env_max_steps.empty()) {

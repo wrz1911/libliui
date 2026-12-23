@@ -397,6 +397,9 @@ public:
     ~Agent();
 
     [[nodiscard]] bool run_turn(std::string_view wish);
+    [[nodiscard]] bool run_turn_with_media(
+        std::string_view wish,
+        std::vector<AgentMediaDescriptor> media);
     // Manual /compact entry: uses the current context budget and target
     // watermark, and works even when automatic compaction is disabled.
     [[nodiscard]] bool compact_now();
@@ -542,7 +545,11 @@ private:
     void emit(AgentEventKind kind, std::string title, std::string text,
               nlohmann::json history = {},
               std::string call_id = {}) const;
-    [[nodiscard]] bool run_turn_impl(std::string_view wish);
+    [[nodiscard]] bool run_turn_impl(
+        std::string_view wish,
+        const std::vector<AgentMediaDescriptor> &media);
+    [[nodiscard]] std::expected<void, std::string>
+    encode_media_messages(nlohmann::json &messages);
     [[nodiscard]] std::string run_tool(std::string_view name,
                                        std::string_view arguments,
                                        std::string_view call_id);
@@ -669,6 +676,9 @@ private:
     mutable std::mutex queue_mutex_;
     std::deque<std::string> queued_messages_;
     nlohmann::json history_ = nlohmann::json::array();
+    // Immutable image artifacts resolved for request copies. History retains
+    // artifact references only; raw/base64 bytes stay in this bounded cache.
+    std::map<std::string, AgentMediaDescriptor> media_cache_;
     // Serialized byte estimate per history message (safe_dump size + 8),
     // kept in sync by append_history_message()/refresh_history_bytes():
     // walking the whole history and re-dumping every message on each step

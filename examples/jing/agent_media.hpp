@@ -66,6 +66,38 @@ struct AgentModelMediaSupport {
 using AgentMediaEncoder =
     std::function<nlohmann::json(const AgentMediaDescriptor &)>;
 
+inline const char *agent_media_kind_name(AgentMediaKind kind);
+
+inline const char *agent_media_transport_name(AgentMediaTransport transport) {
+    switch (transport) {
+    case AgentMediaTransport::inline_base64:
+        return "inline_base64";
+    case AgentMediaTransport::artifact:
+        return "artifact";
+    case AgentMediaTransport::cpu_handle:
+        return "cpu_handle";
+    case AgentMediaTransport::dma_buf:
+        return "dma_buf";
+    }
+    return "artifact";
+}
+
+inline nlohmann::json agent_media_descriptor_json(
+    const AgentMediaDescriptor &media) {
+    // Persist references and metadata only. data_base64 is deliberately not
+    // serialized into session history; it is resolved for each request copy.
+    return nlohmann::json{
+        {"kind", agent_media_kind_name(media.kind)},
+        {"transport", agent_media_transport_name(media.transport)},
+        {"mime", media.mime},
+        {"artifact_id", media.artifact_id},
+        {"seq", media.seq},
+        {"timestamp_ns", media.timestamp_ns},
+        {"width", media.width},
+        {"height", media.height},
+    };
+}
+
 inline const char *agent_media_kind_name(AgentMediaKind kind) {
     switch (kind) {
     case AgentMediaKind::image:

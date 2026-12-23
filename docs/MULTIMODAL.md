@@ -1,9 +1,31 @@
-# 原生视频/音频多模态接口预留
+# 原生多模态与图片输入
 
-状态：**只预留边界，当前 Agent 仍是纯文本**。本文件固定未来的媒体
-描述、传输和模型适配方向；不代表当前已经支持原生音频或视频模型输入。
-本项目的未来目标是 DeepSeek 的原生多模态能力，不把 ChatGPT/OpenAI
-的专有字段作为内部格式。
+状态：**图片输入闭环已实现；原生视频/音频仍是未来方向**。默认 Agent 请求
+保持纯文本；只有显式配置 `JING_MODEL_IMAGE=1` 且 provider adapter 可用时，
+才把图片 artifact 编码为视觉内容。本文不把 ChatGPT/OpenAI 的专有字段作为
+内部格式，也不把未验证的模型能力标为默认可用。
+
+## 图片输入闭环（2026-12-23，B-790）
+
+- `Agent::run_turn_with_media` 接收供应商无关的 `AgentMediaDescriptor`；
+  历史 user 消息只保存 `media: [{kind, artifact_id, mime}]` 等元数据，不持久化
+  base64。发送请求副本时才读取 artifact，并通过 `AgentSettings::media_encoder`
+  生成 provider 内容；进程内缓存避免同一 artifact 在每个步骤重复读取。
+- 当前主程序的可选 adapter 生成 OpenAI-compatible `image_url` data URL，
+  只有 `JING_MODEL_IMAGE=1/true/on/yes` 时启用。这是宿主侧的显式能力声明，
+  不是对所有 DeepSeek/Kimi 模型的自动探测或支持承诺。
+- RPC `prompt` 接受 `image_artifact_id` 或 `image_path`（二选一、当前每次一张）：
+  支持 PNG/JPEG/WebP、单图最多 16 MiB；成功响应返回 `image_artifact_id`，
+  用户 Entry 关联同一 artifact，可复用于后续回合。raw `image/bgra8` 必须先
+  通过桌面观察的 PNG/JPEG 编码，不会直接伪装成模型图片。
+- 未启用视觉能力、artifact 缺失/超限/读取不完整或 adapter 失败时，回合在
+  模型请求前明确失败；纯文本消息的字符串 `content` 完全不变。带图请求的
+  字节数按实际序列化结果参与上下文用量校准。
+- 验证：`jing.agent` 覆盖图片编码、历史引用、纯文本和错误路径；
+  `jing.image_input` 通过真实 RPC + artifact + 可控模型验证文件上传、
+  artifact 复用和 base64 与源 PNG 一致。真实第三方视觉模型尚未在本轮调用。
+
+## 1. 三层边界
 
 IMP-29（桌面 DMA-BUF 捕获/传输）与 IMP-38（桌面音频捕获源）也归入本
 未来方向，与原生多模态同批评估；**当前不实现、不承诺**。在边界落地前，

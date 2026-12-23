@@ -657,6 +657,17 @@
     `libliui_local_opt_bench` 链接成功，`scripts/install_smoke.sh jing-release`
     的安装与外部 consumer 测试通过。
 
+- [x] **景原生图片输入闭环（B-790）**
+  - Agent 新增 `run_turn_with_media`，历史只保存 artifact 元数据；发送请求副本时
+    读取图片并经 provider adapter 编码，进程内缓存避免重复读取，实际请求字节
+    参与上下文用量校准。未启用能力或读取失败时不调用模型，纯文本不变。
+  - RPC prompt 支持 `image_path`/`image_artifact_id`，PNG/JPEG/WebP、单图
+    16 MiB，用户 Entry 关联 artifact；`JING_MODEL_IMAGE=1` 显式启用当前
+    `image_url` adapter。artifact 读取补齐 `total_bytes`/`media_type`/`eof`。
+  - `jing.agent` 覆盖图片编码、历史无 base64、纯文本和错误路径；新增
+    `jing.image_input` 通过真实 RPC 验证 PNG 上传、artifact 复用及源图 base64
+    一致。真实第三方视觉模型未在本轮调用，视频/音频/DMA-BUF 不在范围内。
+
 ### 未来方向（当前不承诺，不与近期待办混排）
 
 - **原生多模态（视觉/视频/音频接入）**：当前不做、不承诺；产品范围与

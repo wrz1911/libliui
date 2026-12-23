@@ -8104,8 +8104,13 @@ std::string Agent::run_tool(std::string_view name,
 }
 
 bool Agent::run_turn(std::string_view wish) {
+    return run_turn_with_media(wish, {});
+}
+
+bool Agent::run_turn_with_media(std::string_view wish,
+                                std::vector<AgentMediaDescriptor> media) {
     current_turn_.fetch_add(1);
-    const bool result = run_turn_impl(wish);
+    const bool result = run_turn_impl(wish, media);
     // Running shell jobs are detached and keep going in the background:
     // they can be polled with shell_poll in a later turn. Mark them so the
     // worker emits job_finished when they complete.
@@ -8242,13 +8247,132 @@ void Agent::emit_turn_cancelled() const {
     emit(AgentEventKind::turn_finished, "景", {});
 }
 
-bool Agent::run_turn_impl(std::string_view wish) {
+std::expected<void, std::string>
+Agent::encode_media_messages(nlohmann::json &messages) {
+    if (!messages.is_array()) {
+        return std::unexpected("模型 messages 不是数组");
+    }
+    for (auto &message : messages) {
+        if (!message.is_object() || !message.contains("media")) {
+            continue;
+        }
+        if (!settings_.model_media.native_image || !settings_.media_encoder) {
+            return std::unexpected(
+                "当前模型未启用原生图片输入，未发送图片；请配置支持视觉的模型和 provider adapter");
+        }
+        if (message.value("role", "") != "user" ||
+            !message["media"].is_array() ||
+            !message.contains("content") ||
+            !message["content"].is_string()) {
+            return std::unexpected("图片媒体只能附加到文本 user 消息");
+        }
+        nlohmann::json parts = nlohmann::json::array();
+        const std::string text = message["content"].get<std::string>();
+        if (!text.empty()) {
+            parts.push_back({{"type", "text"}, {"text", text}});
+        }
+        for (const auto &item : message["media"]) {
+            if (!item.is_object() ||
+                item.value("kind", "") != "image" ||
+                !item.contains("artifact_id") ||
+                !item["artifact_id"].is_string()) {
+                return std::unexpected("无效的图片媒体描述");
+            }
+            const std::string artifact_id =
+                item["artifact_id"].get<std::string>();
+            if (artifact_id.empty()) {
+                return std::unexpected("图片 artifact_id 不能为空");
+            }
+            AgentMediaDescriptor resolved;
+            const auto cached = media_cache_.find(artifact_id);
+            if (cached != media_cache_.end()) {
+                resolved = cached->second;
+            } else {
+                if (!settings_.read_artifact) {
+                    return std::unexpected("图片 artifact 读取器不可用");
+                }
+                const std::string raw = settings_.read_artifact(
+                    artifact_id, 0, 16u * 1024u * 1024u);
+                try {
+                    const auto value = nlohmann::json::parse(raw);
+                    if (!value.is_object() ||
+                        value.value("encoding", "") != "base64" ||
+                        !value.contains("data_base64") ||
+                        !value["data_base64"].is_string() ||
+                        !value.value("eof", false)) {
+                        return std::unexpected(
+                            "图片 artifact 无法完整读取或超过 16 MiB");
+                    }
+                    resolved.kind = AgentMediaKind::image;
+                    resolved.transport = AgentMediaTransport::inline_base64;
+                    resolved.artifact_id = artifact_id;
+                    resolved.mime = value.value("media_type", "");
+                    if (resolved.mime.empty()) {
+                        resolved.mime = item.value("mime", "");
+                    }
+                    resolved.data_base64 =
+                        value["data_base64"].get<std::string>();
+                    if (resolved.data_base64.empty() ||
+                        !resolved.mime.starts_with("image/")) {
+                        return std::unexpected(
+                            "图片 artifact 缺少有效图像 MIME 或内容");
+                    }
+                    media_cache_[artifact_id] = resolved;
+                } catch (const std::exception &error) {
+                    return std::unexpected(
+                        std::string("读取图片 artifact 失败: ") +
+                        error.what());
+                }
+            }
+            try {
+                auto encoded = settings_.media_encoder(resolved);
+                if (!encoded.is_object() || encoded.empty()) {
+                    return std::unexpected(
+                        "provider 图片 adapter 返回空内容");
+                }
+                parts.push_back(std::move(encoded));
+            } catch (const std::exception &error) {
+                return std::unexpected(
+                    std::string("provider 图片 adapter 失败: ") +
+                    error.what());
+            }
+        }
+        message["content"] = std::move(parts);
+        message.erase("media");
+    }
+    return {};
+}
+
+bool Agent::run_turn_impl(std::string_view wish,
+                          const std::vector<AgentMediaDescriptor> &media) {
     if (stop_requested()) {
         emit_turn_cancelled();
         return false;
     }
-    append_history_message({{"role", "user"},
-                            {"content", ensure_utf8(wish)}});
+    nlohmann::json user_message = {{"role", "user"},
+                                   {"content", ensure_utf8(wish)}};
+    if (!media.empty()) {
+        if (!settings_.model_media.native_image || !settings_.media_encoder) {
+            emit(AgentEventKind::error, "景",
+                 "当前模型未启用原生图片输入，未发送图片；请配置支持视觉的模型和 provider adapter");
+            emit(AgentEventKind::turn_finished, "景", {});
+            return false;
+        }
+        user_message["media"] = nlohmann::json::array();
+        for (AgentMediaDescriptor item : media) {
+            if (item.kind != AgentMediaKind::image || item.artifact_id.empty()) {
+                emit(AgentEventKind::error, "景",
+                     "仅支持带有效 artifact_id 的图片附件");
+                emit(AgentEventKind::turn_finished, "景", {});
+                return false;
+            }
+            item.transport = AgentMediaTransport::artifact;
+            item.data_base64.clear();
+            user_message["media"].push_back(
+                agent_media_descriptor_json(item));
+        }
+    }
+    append_history_message(std::move(user_message));
     const auto turn_started = std::chrono::steady_clock::now();
     std::size_t turn_tool_calls = 0;
     std::uint64_t turn_tokens = 0;
@@ -8533,6 +8657,23 @@ bool Agent::run_turn_impl(std::string_view wish) {
             kimi_cache_write_supported(active_model)) {
             request["prompt_cache_options"] =
                 kimi_cache_options(settings_);
+        }
+        const bool request_has_media = std::any_of(
+            request["messages"].begin(), request["messages"].end(),
+            [](const nlohmann::json &message) {
+                return message.is_object() && message.contains("media");
+            });
+        if (auto encoded = encode_media_messages(request["messages"]);
+            !encoded) {
+            emit(AgentEventKind::error, "景", encoded.error());
+            emit(AgentEventKind::turn_finished, "景", {});
+            return false;
+        }
+        if (request_has_media) {
+            // The ordinary estimate intentionally excludes large binary
+            // payloads; once images are present, calibrate from the actual
+            // serialized request instead of treating base64 as free context.
+            last_request_bytes_ = safe_dump(request).size();
         }
         emit(AgentEventKind::model_started, "景", {});
         // Candidate models: the active one first, then the primary and the

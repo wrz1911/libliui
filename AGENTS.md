@@ -136,6 +136,12 @@
   /proc；Agent 与 unixd 共用 `src/unix/process.cpp`。服务不可用或 provider 未实现
   时 fail-closed，不回退本机进程。`jing.remote_fs_edit` 同时覆盖真实 watch 和
   进程路径。
+- **原生图片输入（2026-12-23，B-790）**：Agent 历史只保存图片 artifact 引用，
+  发送请求副本时才读取并经 media_encoder 编码；base64 不得写入会话历史。
+  RPC prompt 用 image_path/image_artifact_id，单图 16 MiB、PNG/JPEG/WebP；
+  `JING_MODEL_IMAGE=1` 才启用当前 image_url adapter，未启用/读取失败不得调用
+  模型或静默丢图。纯文本 content 保持字符串；真实视觉模型未验证时不得写成
+  默认支持。视频/音频/DMA-BUF 仍不在本项范围。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

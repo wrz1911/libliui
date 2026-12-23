@@ -781,6 +781,14 @@ session.fork_from / session.list
 {"id":9,"type":"settings.set","model":"deepseek-flash","reasoning_effort":"high"}
 ```
 
+原生图片输入（B-790）使用同一个 `prompt`：添加 `image_path`（PNG/JPEG/
+WebP，最多 16 MiB）或 `image_artifact_id`（二选一、当前每次一张）。文件先
+进入 artifact 并与用户 Entry 关联，成功响应返回 `image_artifact_id`，之后可
+直接复用。只有设置 `JING_MODEL_IMAGE=1` 时才启用当前 OpenAI-compatible
+`image_url` provider adapter；未启用、artifact 读取失败或格式不支持时不会
+调用模型，也不会静默丢图。raw BGRA8 请先通过桌面观察编码为 PNG/JPEG。
+纯文本 prompt 的字符串 `content` 不变。详见 [`MULTIMODAL.md`](MULTIMODAL.md)。
+
 事件输出为 `{"type":"event","event":"assistant_message","title":"景",
 "text":"..."}`，审批请求是 `{"type":"approval_request","command":"..."}`，
 询问请求是 `{"type":"question_request","question":{"header":...,"question":...,

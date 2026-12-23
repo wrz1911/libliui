@@ -5248,6 +5248,159 @@ int main() {
             }
         }
 
+        // Native image input: history keeps only an artifact reference, while
+        // the request copy receives provider-encoded content parts.
+        {
+            jing::AgentSettings image_settings = edit_settings;
+            image_settings.model_media.native_image = true;
+            int artifact_reads = 0;
+            image_settings.read_artifact =
+                [&](std::string_view id, std::uint64_t,
+                    std::uint64_t) -> std::string {
+                ++artifact_reads;
+                check(id == "image-test", "image artifact id reaches reader");
+                return nlohmann::json{
+                    {"artifact_id", id},
+                    {"media_type", "image/png"},
+                    {"encoding", "base64"},
+                    {"data_base64", "aGVsbG8="},
+                    {"eof", true},
+                }.dump();
+            };
+            image_settings.media_encoder =
+                [](const jing::AgentMediaDescriptor &media) {
+                    return nlohmann::json{
+                        {"type", "image_url"},
+                        {"image_url",
+                         {{"url", "data:" + media.mime + ";base64," +
+                                      media.data_base64}}},
+                    };
+                };
+            int image_calls = 0;
+            auto image_model = [&](const nlohmann::json &request)
+                -> std::expected<nlohmann::json, std::string> {
+                ++image_calls;
+                nlohmann::json user;
+                for (const auto &message : request["messages"]) {
+                    if (message.value("role", "") == "user") {
+                        user = message;
+                    }
+                }
+                check(user.contains("content") && user["content"].is_array() &&
+                          user["content"].size() == 2 &&
+                          user["content"][0].value("type", "") == "text" &&
+                          user["content"][1].value("type", "") ==
+                              "image_url" &&
+                          user["content"][1]["image_url"].value(
+                              "url", "") ==
+                              "data:image/png;base64,aGVsbG8=" &&
+                          !user.contains("media"),
+                      "image request uses provider content parts");
+                return assistant_text_response("已收到图片");
+            };
+            jing::Agent image_agent(
+                image_settings, image_model,
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            jing::AgentMediaDescriptor media;
+            media.kind = jing::AgentMediaKind::image;
+            media.transport = jing::AgentMediaTransport::artifact;
+            media.artifact_id = "image-test";
+            media.mime = "image/png";
+            check(image_agent.run_turn_with_media("描述这张图片", {media}),
+                  "native image turn completes");
+            check(image_calls == 1 && artifact_reads == 1,
+                  "image model and artifact reader each run once");
+            const std::string history_dump = image_agent.history().dump();
+            check(history_dump.find("aGVsbG8=") == std::string::npos &&
+                      history_dump.find("image-test") != std::string::npos,
+                  "history stores image reference but not base64");
+        }
+
+        // The same media-capable settings keep ordinary text messages as a
+        // plain string content when no image is attached.
+        {
+            jing::AgentSettings plain_settings = edit_settings;
+            plain_settings.model_media.native_image = true;
+            plain_settings.media_encoder =
+                [](const jing::AgentMediaDescriptor &) {
+                    return nlohmann::json::object();
+                };
+            auto plain_model = [&](const nlohmann::json &request)
+                -> std::expected<nlohmann::json, std::string> {
+                for (const auto &message : request["messages"]) {
+                    if (message.value("role", "") == "user") {
+                        check(message["content"].is_string() &&
+                                  !message.contains("media"),
+                              "plain text content stays a string");
+                    }
+                }
+                return assistant_text_response("纯文本继续");
+            };
+            jing::Agent plain_agent(
+                plain_settings, plain_model,
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            check(plain_agent.run_turn("纯文本"),
+                  "plain text remains compatible with media settings");
+        }
+
+        // An attachment on a model without native image support fails before
+        // calling the provider; the image is never silently discarded.
+        {
+            jing::AgentSettings unsupported_settings = edit_settings;
+            unsupported_settings.model_media = {};
+            int unsupported_calls = 0;
+            auto unsupported_model = [&](const nlohmann::json &)
+                -> std::expected<nlohmann::json, std::string> {
+                ++unsupported_calls;
+                return assistant_text_response("不应调用");
+            };
+            jing::Agent unsupported_agent(
+                unsupported_settings, unsupported_model,
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            jing::AgentMediaDescriptor media;
+            media.kind = jing::AgentMediaKind::image;
+            media.artifact_id = "unsupported-image";
+            media.mime = "image/png";
+            check(!unsupported_agent.run_turn_with_media("看图", {media}) &&
+                      unsupported_calls == 0,
+                  "unsupported image input fails before model request");
+        }
+
+        // A missing/unreadable image artifact fails before the provider call,
+        // even when native image input is enabled.
+        {
+            jing::AgentSettings error_settings = edit_settings;
+            error_settings.model_media.native_image = true;
+            error_settings.media_encoder =
+                [](const jing::AgentMediaDescriptor &) {
+                    return nlohmann::json{{"type", "image_url"}};
+                };
+            error_settings.read_artifact =
+                [](std::string_view, std::uint64_t, std::uint64_t) {
+                    return std::string("{\"error\":\"missing image\"}");
+                };
+            int error_calls = 0;
+            auto error_model = [&](const nlohmann::json &)
+                -> std::expected<nlohmann::json, std::string> {
+                ++error_calls;
+                return assistant_text_response("不应调用");
+            };
+            jing::Agent error_agent(
+                error_settings, error_model,
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            jing::AgentMediaDescriptor media;
+            media.kind = jing::AgentMediaKind::image;
+            media.artifact_id = "missing-image";
+            media.mime = "image/png";
+            check(!error_agent.run_turn_with_media("看图", {media}) &&
+                      error_calls == 0,
+                  "unreadable image artifact fails before model request");
+        }
+
         std::filesystem::remove_all(edit_dir, edit_error);
     }
 
