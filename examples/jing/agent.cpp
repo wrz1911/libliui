@@ -4865,19 +4865,176 @@ std::string Agent::schedule_timer(std::string_view arguments) {
     if (prompt.size() > 4000) {
         prompt = truncate_text(prompt, 4000);
     }
+    std::int64_t every_ms = 0;
+    if (parsed.contains("every_ms")) {
+        if (!parsed["every_ms"].is_number_integer()) {
+            return "every_ms 必须是整数";
+        }
+        every_ms = parsed["every_ms"].get<std::int64_t>();
+        if (every_ms != 0 &&
+            (every_ms < 1000 || every_ms > 86'400'000)) {
+            return "every_ms 必须为 0（一次性）或 1000..86400000";
+        }
+    }
+    std::uint64_t remaining_runs = 1;
+    if (parsed.contains("runs")) {
+        if (!parsed["runs"].is_number_integer()) {
+            return "runs 必须是非负整数";
+        }
+        const auto runs = parsed["runs"].get<std::int64_t>();
+        if (runs < 0 || runs > 1'000'000) {
+            return "runs 必须在 0..1000000 之间";
+        }
+        if (every_ms > 0) {
+            remaining_runs = static_cast<std::uint64_t>(runs);
+        }
+    } else if (every_ms > 0) {
+        remaining_runs = 0;
+    }
     const std::int64_t due = agent_now_unix_ms() + delay;
     std::string id;
     {
         std::lock_guard lock(timers_mutex_);
         id = "timer-" + std::to_string(next_timer_id_++);
-        timers_.push_back(Timer{id, prompt, due});
+        Timer timer;
+        timer.id = id;
+        timer.prompt = prompt;
+        timer.due_unix_ms = due;
+        timer.every_ms = every_ms;
+        timer.remaining_runs = remaining_runs;
+        timers_.push_back(std::move(timer));
     }
     persist_timers();
     nlohmann::json result = nlohmann::json::object();
     result["timer_id"] = id;
     result["delay_ms"] = delay;
     result["due_unix_ms"] = due;
+    result["every_ms"] = every_ms;
+    result["remaining_runs"] = remaining_runs;
+    result["paused"] = false;
     result["prompt"] = prompt;
+    return result.dump();
+}
+
+std::string Agent::update_timer(std::string_view arguments) {
+    if (!settings_.timer_tool) {
+        return "定时器工具未启用";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 update_timer 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("timer_id") ||
+        !parsed["timer_id"].is_string()) {
+        return "update_timer 需要字符串参数 timer_id";
+    }
+    const std::string id = parsed["timer_id"].get<std::string>();
+    if (!parsed.contains("paused") && !parsed.contains("delay_ms") &&
+        !parsed.contains("every_ms") && !parsed.contains("runs") &&
+        !parsed.contains("prompt")) {
+        return "update_timer 需要 paused/delay_ms/every_ms/runs/prompt 之一";
+    }
+    std::optional<bool> paused;
+    if (parsed.contains("paused")) {
+        if (!parsed["paused"].is_boolean()) {
+            return "paused 必须是布尔值";
+        }
+        paused = parsed["paused"].get<bool>();
+    }
+    std::optional<std::int64_t> delay;
+    if (parsed.contains("delay_ms")) {
+        if (!parsed["delay_ms"].is_number_integer()) {
+            return "delay_ms 必须是整数";
+        }
+        delay = parsed["delay_ms"].get<std::int64_t>();
+        if (*delay < 0 || *delay > 86'400'000) {
+            return "delay_ms 必须在 0..86400000 之间";
+        }
+    }
+    std::optional<std::int64_t> every;
+    if (parsed.contains("every_ms")) {
+        if (!parsed["every_ms"].is_number_integer()) {
+            return "every_ms 必须是整数";
+        }
+        every = parsed["every_ms"].get<std::int64_t>();
+        if (*every != 0 &&
+            (*every < 1000 || *every > 86'400'000)) {
+            return "every_ms 必须为 0（一次性）或 1000..86400000";
+        }
+    }
+    std::optional<std::uint64_t> runs;
+    if (parsed.contains("runs")) {
+        if (!parsed["runs"].is_number_integer()) {
+            return "runs 必须是非负整数";
+        }
+        const auto value = parsed["runs"].get<std::int64_t>();
+        if (value < 0 || value > 1'000'000) {
+            return "runs 必须在 0..1000000 之间";
+        }
+        runs = static_cast<std::uint64_t>(value);
+    }
+    std::optional<std::string> prompt;
+    if (parsed.contains("prompt")) {
+        if (!parsed["prompt"].is_string() ||
+            parsed["prompt"].get<std::string>().empty()) {
+            return "prompt 必须是非空字符串";
+        }
+        prompt = parsed["prompt"].get<std::string>();
+        if (prompt->size() > 4000) {
+            *prompt = truncate_text(*prompt, 4000);
+        }
+    }
+    const std::int64_t now = agent_now_unix_ms();
+    Timer updated;
+    {
+        std::lock_guard lock(timers_mutex_);
+        const auto found = std::find_if(
+            timers_.begin(), timers_.end(),
+            [&](const Timer &timer) { return timer.id == id; });
+        if (found == timers_.end()) {
+            return "未知 timer_id: " + id;
+        }
+        if (prompt) {
+            found->prompt = *prompt;
+        }
+        if (delay) {
+            found->due_unix_ms = now + *delay;
+        }
+        if (every) {
+            const std::int64_t old_every = found->every_ms;
+            found->every_ms = *every;
+            if (*every == 0) {
+                found->remaining_runs = 1;
+            } else if (runs) {
+                found->remaining_runs = *runs;
+            } else if (old_every == 0) {
+                found->remaining_runs = 0;
+            }
+        } else if (runs) {
+            found->remaining_runs =
+                found->every_ms > 0 ? *runs : 1;
+        }
+        if (paused) {
+            const bool was_paused = found->paused;
+            found->paused = *paused;
+            if (was_paused && !found->paused &&
+                found->due_unix_ms <= now) {
+                found->due_unix_ms =
+                    now + std::max<std::int64_t>(found->every_ms, 0);
+            }
+        }
+        updated = *found;
+    }
+    persist_timers();
+    nlohmann::json result = nlohmann::json::object();
+    result["timer_id"] = updated.id;
+    result["due_unix_ms"] = updated.due_unix_ms;
+    result["every_ms"] = updated.every_ms;
+    result["remaining_runs"] = updated.remaining_runs;
+    result["paused"] = updated.paused;
+    result["prompt"] = updated.prompt;
     return result.dump();
 }
 
@@ -4933,6 +5090,9 @@ std::string Agent::list_timers(std::string_view arguments) {
             item["due_unix_ms"] = timer.due_unix_ms;
             item["remaining_ms"] =
                 timer.due_unix_ms > now ? timer.due_unix_ms - now : 0;
+            item["every_ms"] = timer.every_ms;
+            item["remaining_runs"] = timer.remaining_runs;
+            item["paused"] = timer.paused;
             item["prompt"] = truncate_text(timer.prompt, 300);
             timers.push_back(std::move(item));
         }
@@ -4948,9 +5108,23 @@ std::optional<Agent::Timer> Agent::take_due_timer(
     {
         std::lock_guard lock(timers_mutex_);
         for (auto it = timers_.begin(); it != timers_.end(); ++it) {
-            if (it->due_unix_ms <= now_unix_ms) {
+            if (!it->paused && it->due_unix_ms <= now_unix_ms) {
                 taken = *it;
-                timers_.erase(it);
+                if (it->every_ms > 0 &&
+                    (it->remaining_runs == 0 ||
+                     it->remaining_runs > 1)) {
+                    if (it->remaining_runs > 1) {
+                        --it->remaining_runs;
+                    }
+                    const std::int64_t next =
+                        now_unix_ms > std::numeric_limits<std::int64_t>::max() -
+                                          it->every_ms
+                            ? std::numeric_limits<std::int64_t>::max()
+                            : now_unix_ms + it->every_ms;
+                    it->due_unix_ms = next;
+                } else {
+                    timers_.erase(it);
+                }
                 break;
             }
         }
@@ -4975,6 +5149,9 @@ void Agent::persist_timers() const {
                 {"timer_id", timer.id},
                 {"prompt", timer.prompt},
                 {"due_unix_ms", timer.due_unix_ms},
+                {"every_ms", timer.every_ms},
+                {"remaining_runs", timer.remaining_runs},
+                {"paused", timer.paused},
                 {"status", "pending"},
             });
         }
@@ -5041,7 +5218,37 @@ void Agent::reload_timers() {
                         if (due <= 0) {
                             continue;
                         }
-                        loaded.push_back(Timer{id, prompt, due});
+                        std::int64_t every = 0;
+                        if (item.contains("every_ms") &&
+                            item["every_ms"].is_number_integer()) {
+                            every = item["every_ms"].get<std::int64_t>();
+                            if (every < 0 || every > 86'400'000) {
+                                every = 0;
+                            }
+                        }
+                        std::uint64_t remaining = 1;
+                        if (item.contains("remaining_runs") &&
+                            item["remaining_runs"].is_number_integer()) {
+                            const auto value =
+                                item["remaining_runs"].get<std::int64_t>();
+                            if (value >= 0 && value <= 1'000'000) {
+                                remaining =
+                                    static_cast<std::uint64_t>(value);
+                            }
+                        }
+                        const bool paused =
+                            item.contains("paused") &&
+                            item["paused"].is_boolean() &&
+                            item["paused"].get<bool>();
+                        Timer timer;
+                        timer.id = id;
+                        timer.prompt = prompt;
+                        timer.due_unix_ms = due;
+                        timer.every_ms = every;
+                        timer.remaining_runs =
+                            every > 0 ? remaining : 1;
+                        timer.paused = paused;
+                        loaded.push_back(std::move(timer));
                     }
                 }
             }
@@ -5085,6 +5292,9 @@ std::optional<std::int64_t> Agent::next_timer_due_unix_ms() const {
     std::lock_guard lock(timers_mutex_);
     std::optional<std::int64_t> due;
     for (const Timer &timer : timers_) {
+        if (timer.paused) {
+            continue;
+        }
         if (!due || timer.due_unix_ms < *due) {
             due = timer.due_unix_ms;
         }
@@ -5325,20 +5535,59 @@ nlohmann::json Agent::dynamic_tools() {
     if (settings_.timer_tool) {
         tools.push_back(function_tool(
             "schedule_timer",
-            "Schedule a one-shot timer for this session. When delay_ms "
+            "Schedule a timer for this session. When delay_ms "
             "elapses, Jing automatically starts a new turn with your "
             "prompt text (even if the current turn has already ended), so "
-            "you can act later without blocking. Timers are in-memory and "
-            "are lost on restart; cancel_timer removes one and "
-            "list_timers shows pending ones.",
+            "you can act later without blocking. every_ms>0 makes it "
+            "periodic; runs is the total firing count (0/omitted = "
+            "unlimited for periodic, one-shot default 1). Timers persist "
+            "in session state; update_timer pauses/resumes/edits, "
+            "cancel_timer removes one and list_timers shows pending ones.",
             {{"delay_ms",
               {{"type", "integer"},
                {"description", "Delay in milliseconds (0..86400000)."}}},
              {"prompt",
               {{"type", "string"},
                {"description",
-                "Message delivered when the timer fires."}}}},
+                "Message delivered when the timer fires."}}},
+             {"every_ms",
+              {{"type", "integer"},
+               {"description",
+                "Optional period in milliseconds (0 = one-shot; otherwise "
+                "1000..86400000)."}}},
+             {"runs",
+              {{"type", "integer"},
+               {"description",
+                "Optional total firing count for periodic timers; 0 means "
+                "unlimited."}}}},
             nlohmann::json::array({"delay_ms", "prompt"})));
+        tools.push_back(function_tool(
+            "update_timer",
+            "Pause, resume, or edit a pending timer: update_timer with "
+            "paused=true/false, delay_ms resets the next due time, "
+            "every_ms changes its period, runs changes remaining firings, "
+            "and prompt replaces its text.",
+            {{"timer_id",
+              {{"type", "string"},
+               {"description", "Timer id returned by schedule_timer."}}},
+             {"paused",
+              {{"type", "boolean"},
+               {"description", "Pause or resume this timer."}}},
+             {"delay_ms",
+              {{"type", "integer"},
+               {"description", "New delay from now (0..86400000)."}}},
+             {"every_ms",
+              {{"type", "integer"},
+               {"description",
+                "New period (0 = one-shot; otherwise 1000..86400000)."}}},
+             {"runs",
+              {{"type", "integer"},
+               {"description",
+                "New total remaining firing count (0 = unlimited)."}}},
+             {"prompt",
+              {{"type", "string"},
+               {"description", "Replacement prompt."}}}},
+            nlohmann::json::array({"timer_id"})));
         tools.push_back(function_tool(
             "cancel_timer",
             "Cancel a pending timer created by schedule_timer.",
@@ -5349,7 +5598,7 @@ nlohmann::json Agent::dynamic_tools() {
         tools.push_back(function_tool(
             "list_timers",
             "List pending timers (timer_id, due_unix_ms, remaining_ms, "
-            "prompt).",
+            "every_ms, remaining_runs, paused, prompt).",
             nlohmann::json::object(), nlohmann::json::array()));
     }
     if (!tool_store_) {
@@ -7237,6 +7486,9 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "schedule_timer") {
         return schedule_timer(arguments);
+    }
+    if (name == "update_timer") {
+        return update_timer(arguments);
     }
     if (name == "cancel_timer") {
         return cancel_timer(arguments);

@@ -3730,6 +3730,111 @@ int main() {
               "refused timer is not stored");
     }
 
+    {
+        jing::AgentSettings periodic_settings = settings;
+        periodic_settings.timer_tool = true;
+        std::string periodic_state;
+        periodic_settings.timer_load = [&]() { return periodic_state; };
+        periodic_settings.timer_save =
+            [&](std::string_view value) {
+                periodic_state = std::string(value);
+                return true;
+            };
+        int periodic_calls = 0;
+        std::string periodic_id;
+        auto periodic_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++periodic_calls;
+            const std::string observation = tool_content(request);
+            if (periodic_calls == 1) {
+                nlohmann::json arguments;
+                arguments["delay_ms"] = 0;
+                arguments["every_ms"] = 60000;
+                arguments["runs"] = 2;
+                arguments["prompt"] = "周期检查";
+                return assistant_tool_response(
+                    "call-periodic-schedule", "schedule_timer",
+                    arguments);
+            }
+            if (periodic_calls == 2) {
+                try {
+                    const auto value = nlohmann::json::parse(observation);
+                    periodic_id = value.value("timer_id", "");
+                    check(value.value("every_ms", 0) == 60000 &&
+                              value.value("remaining_runs", 0) == 2,
+                          "schedule_timer stores period and run count");
+                } catch (...) {
+                    check(false, "periodic schedule returned JSON");
+                }
+                nlohmann::json arguments;
+                arguments["timer_id"] = periodic_id;
+                arguments["paused"] = true;
+                return assistant_tool_response(
+                    "call-periodic-pause", "update_timer", arguments);
+            }
+            if (periodic_calls == 3) {
+                try {
+                    const auto value = nlohmann::json::parse(observation);
+                    check(value.value("paused", false),
+                          "update_timer pauses the timer");
+                } catch (...) {
+                    check(false, "pause returned JSON");
+                }
+                return assistant_tool_response(
+                    "call-periodic-list", "list_timers",
+                    nlohmann::json::object());
+            }
+            if (periodic_calls == 4) {
+                bool paused = false;
+                try {
+                    const auto value = nlohmann::json::parse(observation);
+                    for (const auto &timer : value["timers"]) {
+                        if (timer.value("timer_id", "") == periodic_id) {
+                            paused = timer.value("paused", false);
+                        }
+                    }
+                } catch (...) {
+                    check(false, "periodic list returned JSON");
+                }
+                check(paused, "list_timers shows paused state");
+                nlohmann::json arguments;
+                arguments["timer_id"] = periodic_id;
+                arguments["paused"] = false;
+                return assistant_tool_response(
+                    "call-periodic-resume", "update_timer", arguments);
+            }
+            try {
+                const auto value = nlohmann::json::parse(observation);
+                check(!value.value("paused", true),
+                      "update_timer resumes the timer");
+            } catch (...) {
+                check(false, "resume returned JSON");
+            }
+            return assistant_text_response("周期定时器已设置。");
+        };
+        jing::Agent periodic_agent(
+            periodic_settings, periodic_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(periodic_agent.run_turn("安排周期定时器"),
+              "periodic timer turn completes");
+        check(periodic_calls == 5, "periodic timer sequence completes");
+        check(periodic_agent.pending_timer_count() == 1,
+              "periodic timer remains pending");
+        const auto first =
+            periodic_agent.take_due_timer(INT64_MAX);
+        check(first.has_value() && first->every_ms == 60000 &&
+                  first->remaining_runs == 2,
+              "periodic timer fires with its period");
+        check(periodic_agent.pending_timer_count() == 1,
+              "periodic timer reschedules with runs left");
+        const auto second =
+            periodic_agent.take_due_timer(INT64_MAX);
+        check(second.has_value() &&
+                  periodic_agent.pending_timer_count() == 0,
+              "periodic timer finishes after configured runs");
+    }
+
 
     {
         // shell_job_snapshot()/request_stop_job(): the UI job view's data

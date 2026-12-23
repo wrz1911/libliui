@@ -106,7 +106,7 @@ shell 和系统工具，不重写 bash；结构化能力存在也不等于绕过
 | 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复、JSONL 迁移、会话分支与 JSONL/HTML 导出 |
 | 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
 | 文件事件 | Agent 的 `fs_watch`/`fs_watch_poll`/`fs_watch_close`/`fs_watch_list`，底层使用 Linux inotify；watch 跨回合保持打开 |
-| 定时触发 | Agent 的 `schedule_timer`/`cancel_timer`/`list_timers`：一次性定时器到点时窗口主循环自动开启新回合 |
+| 定时触发 | Agent 的 `schedule_timer`/`update_timer`/`cancel_timer`/`list_timers`：一次性或周期定时器，支持暂停/恢复/改写，到点时窗口主循环自动开启新回合 |
 | 进程观测 | Agent 的 `process_list`/`process_inspect`/`process_tree`，读取本机 `/proc` |
 | 原生 PTY | Agent 的 `shell_tty`：独立会话/控制终端，复用同一套 shell job 控制 |
 | 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话列表/设置面板/权限与模型菜单/对话与系统消息、命令与 action；同一 World 可投影到 AT-SPI |
@@ -200,12 +200,17 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   “定时 · 触发”；
 - 定时器持久化（B-761）：待触发定时器写入 SessionStore 的
   `session_timers:<session_id>`（JSON 含 next_id、timer_id、prompt、
-  due_unix_ms、status=pending）；GUI 与 RPC 在创建/切换会话时恢复，
+  due_unix_ms、every_ms、remaining_runs、paused、status=pending）；GUI 与
+  RPC 在创建/切换会话时恢复，
   `schedule_timer`/`cancel_timer`/`take_due_timer` 后写回。已过期项在启动
   后由宿主循环立即触发；RPC 也会按最近到期时间进入等待并在触发时发出
   `{"type":"event","event":"timer_fired",...}`，与 GUI 的“定时 · 触发”
   回合一致；`jing.timer_persist` 覆盖进程重启恢复，`jing.agent` 覆盖
   取消后不恢复与过期取回；
+- 周期定时器：`schedule_timer(every_ms, runs)` 设置周期与总触发次数
+  (`runs=0`/省略为无限；一次性默认 1)，`update_timer` 可暂停/恢复、改
+  delay/every/runs/prompt；暂停项不触发且不参与下次到期计算，触发后按
+  `now + every_ms` 重排（不补发停机期间错过的次数）；
 - `jing.agent` 的 inotify 测试还使用 `recursive: true` 覆盖已有子目录，并在
   内核队列上限允许时填满队列，验证 `fs_watch_poll` 返回 `overflow: true`；
 - `jing.agent` 验证 `process_inspect`、`process_list`、`process_tree` 的

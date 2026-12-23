@@ -493,6 +493,11 @@ public:
         std::string id;
         std::string prompt;
         std::int64_t due_unix_ms = 0;
+        std::int64_t every_ms = 0;
+        // Number of future deliveries left; 0 means unlimited (periodic
+        // timers only). One-shot timers use 1.
+        std::uint64_t remaining_runs = 1;
+        bool paused = false;
     };
     [[nodiscard]] std::optional<Timer> take_due_timer(
         std::int64_t now_unix_ms);
@@ -532,6 +537,7 @@ private:
     [[nodiscard]] std::string fs_watch_close(std::string_view arguments);
     [[nodiscard]] std::string fs_watch_list(std::string_view arguments);
     [[nodiscard]] std::string schedule_timer(std::string_view arguments);
+    [[nodiscard]] std::string update_timer(std::string_view arguments);
     [[nodiscard]] std::string cancel_timer(std::string_view arguments);
     [[nodiscard]] std::string list_timers(std::string_view arguments);
     [[nodiscard]] std::string process_list(std::string_view arguments);
