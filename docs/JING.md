@@ -553,6 +553,7 @@ export JING_MODEL=deepseek-flash       # 默认
 export JING_ENDPOINT='https://api.deepseek.com/chat/completions'
 export KIMI_API_KEY='...'              # Kimi/Batch API key；也可在设置面板填写
 export JING_KIMI_ENDPOINT='https://api.moonshot.cn/v1/chat/completions' # 可选
+export JING_KIMI_BASE_URL='https://api.moonshot.cn/v1' # 可选，Batch/Files 根地址
 export JING_SEARCH_ENDPOINT='https://api.deepseek.com/v1/tools/search' # 可选
 ./build-jing/libliui_jing
 ```
@@ -1765,6 +1766,9 @@ job_poll(job_id, wait_ms?)                    # 查询异步任务状态（可�
                                               # wait_ms 最大 300000
 job_cancel(job_id)                            # 排队立即取消；运行中安全阶段停止
 job_retry(job_id)                             # 失败/取消任务按原请求重新排队
+kimi_batch(action, batch_id?, requests?, jsonl?, completion_window?)
+                                              # Kimi 离线 Batch API：
+                                              # submit/status/results
 memory_note(action, text?, id?, limit?)       # 长期记忆 add/list/delete
 todo_write(todos[]) / todo_read()             # 会话待办清单（覆盖式）
 fs_edit(path, old_string, new_string, replace_all?)
@@ -1853,6 +1857,15 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
   `job_cancel` 对排队任务立即取消，对运行中任务只在安全阶段边界生效；
   `job_retry` 只接受 failed/cancelled 任务，按原 kind/request/call_id
   创建新的 queued job；`job_poll` 返回 `progress` 和 `cancel_requested`；
+- `kimi_batch` 是 Kimi Batch API 的离线入口：`action=submit` 把
+  `requests`（Chat Completions 请求体数组）或预构建 `jsonl` 上传到
+  Files API 后创建 `/v1/batches`（endpoint `/v1/chat/completions`，默认
+  `completion_window=24h`），返回 batch_id；`status` 查询状态；`results`
+  在完成后下载输出/错误文件，按 `custom_id` 统计成功失败，汇总
+  prompt/completion/total/cached/cache_write token，并标记
+  `batch=true` 与 `billing_multiplier=0.6`。Batch 不阻塞交互回合，
+  缓存命中为 best-effort；提交时去掉 `stream`/`stream_options`，需要
+  Kimi API key；
 - 可能修改工作区的 Agent 操作（`fs_write`/`fs_truncate`、写 flags 的
   `fs_open`、非只读 shell、`shell_input`、未知自定义工具）会在执行前
   自动创建 Git checkpoint，写入 backups.origin=checkpoint，并以

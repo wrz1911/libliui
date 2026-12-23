@@ -5735,9 +5735,7 @@ public:
         }
         const bool kimi = is_kimi_model(model);
         agent->set_provider(kimi ? "kimi" : "deepseek");
-        if (kimi) {
-            agent->set_kimi_api_key(kimi_api_key_);
-        }
+        agent->set_kimi_api_key(kimi_api_key_);
     }
 
     void save_kimi_api_key() {
@@ -25137,9 +25135,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         agent->set_model(settings.model);
         agent->set_reasoning_effort(settings.reasoning_effort);
         agent->set_provider(settings.provider);
-        if (settings.provider == "kimi") {
-            agent->set_kimi_api_key(settings.kimi_api_key);
-        }
+        agent->set_kimi_api_key(settings.kimi_api_key);
         agent->set_permission_mode(settings.permission_mode);
         agent->set_history(store.agent_history());
         agent->set_last_prompt_tokens(
@@ -27217,6 +27213,18 @@ int main(int argc, char **argv) {
     }
     if (!env_or("JING_KIMI_ENDPOINT").empty()) {
         settings.kimi_endpoint = env_or("JING_KIMI_ENDPOINT");
+    }
+    if (!env_or("JING_KIMI_BASE_URL").empty()) {
+        settings.kimi_base_url = env_or("JING_KIMI_BASE_URL");
+    } else if (!env_or("JING_KIMI_ENDPOINT").empty()) {
+        std::string base = settings.kimi_endpoint;
+        constexpr std::string_view suffix = "/chat/completions";
+        if (base.size() >= suffix.size() &&
+            base.compare(base.size() - suffix.size(), suffix.size(),
+                         suffix) == 0) {
+            base.resize(base.size() - suffix.size());
+        }
+        settings.kimi_base_url = std::move(base);
     }
     settings.system_prompt = build_system_prompt(environment);
     const std::string env_max_steps = env_or("JING_MAX_STEPS");

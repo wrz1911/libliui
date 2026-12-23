@@ -1,5 +1,6 @@
 #include "agent.hpp"
 #include "core/base64.hpp"
+#include "kimi_batch.hpp"
 #include "journal_query.hpp"
 #include "session_recall.hpp"
 
@@ -1650,6 +1651,36 @@ nlohmann::json build_tools_description() {
           {{"type", "string"},
            {"description", "Failed/cancelled job id."}}}},
         nlohmann::json::array({"job_id"}));
+    nlohmann::json kimi_batch_tool = function_tool(
+        "kimi_batch",
+        "Offline Kimi Batch API. action=submit uploads a JSONL batch "
+        "(either requests as Chat Completions bodies or a prebuilt jsonl "
+        "string) and returns a batch_id; status polls the batch; results "
+        "downloads output after completion, summarizes token usage and "
+        "marks the 60% Batch billing multiplier. Batch is asynchronous "
+        "and needs a Kimi API key; it does not block an interactive turn. "
+        "Do not set stream in batch bodies.",
+        {{"action",
+          {{"type", "string"},
+           {"enum", {"submit", "status", "results"}}}},
+         {"batch_id",
+          {{"type", "string"},
+           {"description", "Batch id returned by submit."}}},
+         {"requests",
+          {{"type", "array"},
+           {"items", {{"type", "object"}}},
+           {"description",
+            "Chat Completions request bodies for submit; optional "
+            "{custom_id,method,url,body} lines are also accepted."}}},
+         {"jsonl",
+          {{"type", "string"},
+           {"description",
+            "Optional prebuilt JSONL input for submit."}}},
+         {"completion_window",
+          {{"type", "string"},
+           {"description",
+            "Batch completion window, default 24h."}}}},
+        nlohmann::json::array({"action"}));
     nlohmann::json backup_drill_tool = function_tool(
         "backup_drill",
         "Submit an asynchronous restore drill: copy/extract one backup into "
@@ -1865,6 +1896,7 @@ nlohmann::json build_tools_description() {
         std::move(job_poll_tool),
         std::move(job_cancel_tool),
         std::move(job_retry_tool),
+        std::move(kimi_batch_tool),
         std::move(backup_drill_tool),
         std::move(desktop_control_status_tool),
         std::move(desktop_hide_window_tool),
@@ -7503,6 +7535,90 @@ std::string Agent::job_retry(std::string_view arguments) {
     return settings_.job_retry(job_id);
 }
 
+std::string Agent::kimi_batch(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 kimi_batch 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("action") ||
+        !parsed["action"].is_string()) {
+        return "kimi_batch 需要字符串参数 action";
+    }
+    const std::string action = parsed["action"].get<std::string>();
+    const KimiBatchConfig config{
+        .base_url = settings_.kimi_base_url,
+        .api_key = settings_.kimi_api_key,
+        .timeout_ms = 120000,
+    };
+    std::string batch_id;
+    if (parsed.contains("batch_id") && parsed["batch_id"].is_string()) {
+        batch_id = parsed["batch_id"].get<std::string>();
+    }
+    if (action == "submit") {
+        std::string jsonl;
+        if (parsed.contains("jsonl") && parsed["jsonl"].is_string()) {
+            jsonl = parsed["jsonl"].get<std::string>();
+        } else {
+            const std::string default_model =
+                settings_.provider == "kimi" ? settings_.model
+                                             : std::string{};
+            auto built = build_kimi_batch_jsonl(
+                parsed.value("requests", nlohmann::json::array()),
+                default_model);
+            if (!built) {
+                return "Kimi Batch 输入无效: " + built.error();
+            }
+            jsonl = std::move(*built);
+        }
+        const std::string window =
+            parsed.value("completion_window", std::string("24h"));
+        auto result =
+            kimi_batch_submit(config, jsonl, window);
+        if (!result) {
+            return "Kimi Batch 提交失败: " + result.error();
+        }
+        return result->dump();
+    }
+    if (batch_id.empty()) {
+        return "kimi_batch 需要非空 batch_id";
+    }
+    if (action == "status") {
+        auto result = kimi_batch_status(config, batch_id);
+        if (!result) {
+            return "Kimi Batch 查询失败: " + result.error();
+        }
+        return result->dump();
+    }
+    if (action == "results") {
+        auto result = kimi_batch_results(config, batch_id);
+        if (!result) {
+            return "Kimi Batch 结果失败: " + result.error();
+        }
+        if (settings_.store_artifact) {
+            for (const char *key : {"output", "error_output"}) {
+                if (!result->contains(key) ||
+                    !(*result)[key].is_string() ||
+                    (*result)[key].get<std::string>().empty()) {
+                    continue;
+                }
+                const std::string artifact =
+                    settings_.store_artifact(
+                        (*result)[key].get<std::string>(),
+                        "application/jsonl");
+                if (!artifact.empty()) {
+                    (*result)[std::string(key) + "_artifact"] =
+                        artifact;
+                    result->erase(key);
+                }
+            }
+        }
+        return result->dump();
+    }
+    return "未知的 kimi_batch action";
+}
+
 std::string Agent::memory_note(std::string_view arguments) {
     if (!settings_.memory_note_tool) {
         return "长期记忆存储未配置";
@@ -7817,6 +7933,9 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "job_retry") {
         return job_retry(arguments);
+    }
+    if (name == "kimi_batch") {
+        return kimi_batch(arguments);
     }
     if (name == "memory_note") {
         return memory_note(arguments);

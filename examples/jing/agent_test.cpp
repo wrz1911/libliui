@@ -1,4 +1,5 @@
 #include "agent.hpp"
+#include "kimi_batch.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -219,6 +220,53 @@ int main() {
               "default shell observe window is 2s");
         check(defaults.shell_poll_wait_ms == 5000,
               "default shell_poll wait window is 5s");
+    }
+
+    {
+        const nlohmann::json requests = nlohmann::json::array({
+            {{"model", "kimi-k3.1-pro"},
+             {"messages",
+              nlohmann::json::array(
+                  {{{"role", "user"}, {"content", "hello"}}})},
+             {"stream", true},
+             {"stream_options", {{"include_usage", true}}}},
+        });
+        const auto jsonl =
+            jing::build_kimi_batch_jsonl(requests, "kimi-k3.1-pro");
+        check(jsonl.has_value(), "Kimi batch JSONL is built");
+        if (jsonl) {
+            const auto line =
+                nlohmann::json::parse(jsonl->substr(0, jsonl->find('\n')));
+            check(line.value("custom_id", "") == "jing-1" &&
+                      line.value("method", "") == "POST" &&
+                      line.value("url", "") == "/v1/chat/completions" &&
+                      line["body"].value("model", "") == "kimi-k3.1-pro",
+                  "Kimi batch line has custom id, method, url and model");
+            check(!line["body"].contains("stream") &&
+                      !line["body"].contains("stream_options"),
+                  "Kimi batch strips streaming-only fields");
+        }
+
+        const std::string output =
+            R"({"custom_id":"jing-1","response":{"status_code":200,"body":{"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120,"prompt_tokens_details":{"cached_tokens":30,"cache_write_tokens":40}}}}})"
+            "\n"
+            R"({"custom_id":"jing-2","response":{"status_code":429,"body":{"error":{"message":"rate limited"}}}})"
+            "\n";
+        const auto summary =
+            jing::summarize_kimi_batch_output(output);
+        check(summary.value("batch", false) &&
+                  summary.value("billing_multiplier", 0.0) == 0.6 &&
+                  summary.value("total", 0) == 2 &&
+                  summary.value("succeeded", 0) == 1 &&
+                  summary.value("failed", 0) == 1,
+              "Kimi batch summary counts results and discount");
+        check(summary["usage"].value("prompt_tokens", 0) == 100 &&
+                  summary["usage"].value("cached_prompt_tokens", 0) ==
+                      30 &&
+                  summary["usage"].value("cache_write_prompt_tokens", 0) ==
+                      40 &&
+                  summary["usage"].value("completion_tokens", 0) == 20,
+              "Kimi batch summary keeps cache write usage");
     }
 
     std::vector<std::string> approved;

@@ -2277,6 +2277,7 @@ if(LIBLIUI_BUILD_JING)
     add_executable(libliui_jing_agent_test
         examples/jing/agent_test.cpp
         examples/jing/agent.cpp
+        examples/jing/kimi_batch.cpp
         examples/jing/file_provider.cpp
         examples/jing/journal_query.cpp
         examples/jing/session_recall.cpp
@@ -2292,9 +2293,20 @@ if(LIBLIUI_BUILD_JING)
     add_test(NAME jing.agent COMMAND libliui_jing_agent_test)
     set_tests_properties(jing.agent PROPERTIES TIMEOUT 30)
 
+    add_executable(libliui_jing_kimi_batch_test
+        tests/jing/kimi_batch_test.cpp
+        examples/jing/kimi_batch.cpp)
+    target_include_directories(libliui_jing_kimi_batch_test PRIVATE
+        examples/jing)
+    target_link_libraries(libliui_jing_kimi_batch_test PRIVATE
+        libliui_net nlohmann_json::nlohmann_json Threads::Threads)
+    add_test(NAME jing.kimi_batch COMMAND libliui_jing_kimi_batch_test)
+    set_tests_properties(jing.kimi_batch PROPERTIES TIMEOUT 30)
+
     add_executable(libliui_jing
         examples/jing/main.cpp
         examples/jing/agent.cpp
+        examples/jing/kimi_batch.cpp
         examples/jing/backup.cpp
         examples/jing/backup_agent.cpp
         examples/jing/deepseek_account.cpp

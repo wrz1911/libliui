@@ -73,6 +73,20 @@
   session_search 的 channel/kind 过滤、session_compare 分支比较和冷归档
   管理面板（提交 16688d8..185502c）；完整 Debug 166 项与 Release 相关 8 项
   通过，UI 相关测试在无 Wayland 环境按机制 Skipped。
+- Kimi/Moonshot 兼容（2026-12-23）：按 OpenAI Chat Completions 与 Kimi Batch
+  API 官方文档实现。模型切换到 `kimi-*` 时使用 `kimi_endpoint`/Bearer
+  `kimi_api_key`，不发送 DeepSeek 账号头；设置“账号”页在 DeepSeek 登录下方
+  保存 `app_settings.kimi_api_key`；usage 归一化
+  `prompt_tokens_details.cached_tokens` 与 `cache_write_tokens`，Kimi 摘要
+  使用 `low` 并开启 usage。Batch 客户端（`examples/jing/kimi_batch.*`）支持
+  JSONL 上传 `/v1/files`、创建 `/v1/batches`、查询、下载输出/错误文件；
+  `kimi_batch` Agent 工具汇总 usage 并标记 `batch=true`、
+  `billing_multiplier=0.6`。官方来源：
+  <https://platform.kimi.com/docs/guide/use-batch-api>、
+  <https://platform.kimi.com/docs/pricing/batch>、
+  <https://www.kimi.ai/zh-hans/academy/best-practices-for-context-caching>。
+  已知边界：Batch 异步且缓存命中 best-effort；输入去掉 stream 字段；未做真实
+  Kimi key 端到端调用，当前用本地假服务回归协议与计费汇总。
 - 景工具/unixd 安全调研（2026-12-23）：详见
   `docs/history/JING-SECURITY-RESEARCH-2026-12.md`。已验证 `read_only`/
   `workspace_write` 的只读 shell 自动审批可被恶意 Git 仓库的

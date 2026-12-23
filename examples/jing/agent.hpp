@@ -65,6 +65,7 @@ struct AgentSettings {
     std::string provider = "deepseek";
     std::string kimi_endpoint =
         "https://api.moonshot.cn/v1/chat/completions";
+    std::string kimi_base_url = "https://api.moonshot.cn/v1";
     std::string kimi_api_key;
     std::string model = "deepseek-flash";
     std::string reasoning_effort = "high";
@@ -600,6 +601,7 @@ private:
     [[nodiscard]] std::string job_poll(std::string_view arguments);
     [[nodiscard]] std::string job_cancel(std::string_view arguments);
     [[nodiscard]] std::string job_retry(std::string_view arguments);
+    [[nodiscard]] std::string kimi_batch(std::string_view arguments);
     [[nodiscard]] std::string memory_note(std::string_view arguments);
     [[nodiscard]] std::string todo_write(std::string_view arguments);
     [[nodiscard]] std::string todo_read(std::string_view arguments);
