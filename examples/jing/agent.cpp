@@ -1126,6 +1126,34 @@ nlohmann::json build_tools_description() {
           {{"type", "string"},
            {"description", "New bash script body (optional)."}}}},
         nlohmann::json::array({"name"}));
+    nlohmann::json tool_rollback_tool = function_tool(
+        "tool_rollback",
+        "Restore a previous archived version of an Agent-authored tool. "
+        "The current version is archived first and the restored contents "
+        "become a new monotonically increasing version; use tool_inspect "
+        "to verify the result.",
+        {{"name",
+          {{"type", "string"},
+           {"description", "Existing custom tool name."}}},
+         {"version",
+          {{"type", "integer"},
+           {"description", "Archived version to restore (vN)."}}}},
+        nlohmann::json::array({"name", "version"}));
+    nlohmann::json tool_test_tool = function_tool(
+        "tool_test",
+        "Trial-run the current or an archived version of a custom tool "
+        "through the normal shell approval/job path without changing its "
+        "version. Poll the returned shell job with shell_poll if needed.",
+        {{"name",
+          {{"type", "string"},
+           {"description", "Existing custom tool name."}}},
+         {"arguments",
+          {{"type", "object"},
+           {"description", "JSON arguments passed to the tool (default {})."}}},
+         {"version",
+          {{"type", "integer"},
+           {"description", "Archived version to test (default current)."}}}},
+        nlohmann::json::array({"name"}));
     nlohmann::json tool_list_tool = function_tool(
         "tool_list",
         "List Agent-authored tools, their versions, descriptions, and paths.",
@@ -1730,6 +1758,8 @@ nlohmann::json build_tools_description() {
         std::move(process_tree_tool),
         std::move(tool_create_tool),
         std::move(tool_update_tool),
+        std::move(tool_rollback_tool),
+        std::move(tool_test_tool),
         std::move(tool_list_tool),
         std::move(tool_inspect_tool),
         std::move(session_search_tool),
@@ -2222,6 +2252,41 @@ bool write_text_file(const std::filesystem::path &path,
     }
     file.write(text.data(), static_cast<std::streamsize>(text.size()));
     return static_cast<bool>(file);
+}
+
+std::vector<int> tool_archive_versions(
+    const std::filesystem::path &directory) {
+    std::vector<int> versions;
+    std::error_code error;
+    for (const auto &entry :
+         std::filesystem::directory_iterator(directory / "versions",
+                                              error)) {
+        if (error) {
+            break;
+        }
+        const std::string name = entry.path().filename().string();
+        if (name.size() < 2 || name.front() != 'v') {
+            continue;
+        }
+        bool digits = true;
+        for (std::size_t index = 1; index < name.size(); ++index) {
+            if (!std::isdigit(static_cast<unsigned char>(name[index]))) {
+                digits = false;
+                break;
+            }
+        }
+        if (!digits) {
+            continue;
+        }
+        try {
+            versions.push_back(std::stoi(name.substr(1)));
+        } catch (...) {
+        }
+    }
+    std::sort(versions.begin(), versions.end());
+    versions.erase(std::unique(versions.begin(), versions.end()),
+                   versions.end());
+    return versions;
 }
 
 bool is_ok_status(std::uint32_t status) {
@@ -5801,6 +5866,95 @@ std::string Agent::tool_update(std::string_view arguments) {
     return result.dump();
 }
 
+std::string Agent::tool_rollback(std::string_view arguments) {
+    if (settings_.permission_mode == PermissionMode::read_only) {
+        return "当前权限为“可查看”，不能修改工具。";
+    }
+    if (!tool_store_) {
+        return tool_store_error_.empty()
+                   ? "工具存储未配置"
+                   : "工具存储不可用: " + tool_store_error_;
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 tool_rollback 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("name") ||
+        !parsed["name"].is_string() || !parsed.contains("version") ||
+        !parsed["version"].is_number_integer()) {
+        return "tool_rollback 需要字符串 name 和整数 version";
+    }
+    const std::int64_t version = parsed["version"].get<std::int64_t>();
+    if (version <= 0) {
+        return "version 必须是正整数";
+    }
+    const auto rolled = tool_store_->rollback(
+        parsed["name"].get<std::string>(),
+        static_cast<std::uint64_t>(version));
+    if (!rolled) {
+        return "工具回滚失败: " + rolled.error();
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["name"] = rolled->name;
+    result["version"] = rolled->version;
+    result["path"] = rolled->directory.string();
+    return result.dump();
+}
+
+std::string Agent::tool_test(std::string_view arguments) {
+    if (settings_.permission_mode == PermissionMode::read_only) {
+        return "当前权限为“可查看”，不能测试工具。";
+    }
+    if (!tool_store_) {
+        return tool_store_error_.empty()
+                   ? "工具存储未配置"
+                   : "工具存储不可用: " + tool_store_error_;
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 tool_test 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("name") ||
+        !parsed["name"].is_string()) {
+        return "tool_test 需要字符串参数 name";
+    }
+    nlohmann::json tool_arguments = nlohmann::json::object();
+    if (parsed.contains("arguments")) {
+        if (!parsed["arguments"].is_object()) {
+            return "tool_test.arguments 必须是 JSON object";
+        }
+        tool_arguments = parsed["arguments"];
+    }
+    (void)tool_store_->reload();
+    const auto tool = tool_store_->find(parsed["name"].get<std::string>());
+    if (!tool) {
+        return "工具不存在: " + parsed["name"].get<std::string>();
+    }
+    std::filesystem::path script = tool->script_path();
+    if (parsed.contains("version")) {
+        if (!parsed["version"].is_number_integer()) {
+            return "tool_test.version 必须是正整数";
+        }
+        const std::int64_t version =
+            parsed["version"].get<std::int64_t>();
+        if (version <= 0 ||
+            version >= static_cast<std::int64_t>(tool->version)) {
+            return "tool_test.version 必须是已归档的旧版本";
+        }
+        script = tool->directory / "versions" /
+                 ("v" + std::to_string(version)) / "run.sh";
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(script, error) || error) {
+            return "找不到归档版本脚本 v" + std::to_string(version);
+        }
+    }
+    return run_tool_script(*tool, script, tool_arguments.dump());
+}
+
 std::string Agent::tool_list(std::string_view) {
     if (!tool_store_) {
         return tool_store_error_.empty()
@@ -5817,6 +5971,8 @@ std::string Agent::tool_list(std::string_view) {
         item["version"] = tool.version;
         item["path"] = tool.directory.string();
         item["parameters"] = tool.parameters;
+        item["archived_versions"] =
+            tool_archive_versions(tool.directory);
         tools.push_back(std::move(item));
     }
     result["tools"] = std::move(tools);
@@ -5851,6 +6007,8 @@ std::string Agent::tool_inspect(std::string_view arguments) {
     result["description"] = tool->description;
     result["version"] = tool->version;
     result["path"] = tool->directory.string();
+    result["archived_versions"] =
+        tool_archive_versions(tool->directory);
     result["parameters"] = tool->parameters;
     result["script"] = read_text_file(tool->script_path());
     return result.dump();
@@ -5864,6 +6022,12 @@ std::string Agent::run_self_tool(const SelfTool &tool,
     if (!tool_store_) {
         return "工具存储未配置";
     }
+    return run_tool_script(tool, tool.script_path(), arguments);
+}
+
+std::string Agent::run_tool_script(const SelfTool &tool,
+                                   const std::filesystem::path &script,
+                                   std::string_view arguments) {
     nlohmann::json parsed;
     try {
         parsed = nlohmann::json::parse(arguments);
@@ -5885,7 +6049,7 @@ std::string Agent::run_self_tool(const SelfTool &tool,
     }
     tool_run_files_.push_back(args_file);
     const std::string command =
-        "/bin/bash " + shell_quote(tool.script_path().string()) + " " +
+        "/bin/bash " + shell_quote(script.string()) + " " +
         shell_quote(args_file.string());
     nlohmann::json shell_arguments;
     shell_arguments["command"] = command;
@@ -7022,6 +7186,12 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "tool_update") {
         return tool_update(arguments);
+    }
+    if (name == "tool_rollback") {
+        return tool_rollback(arguments);
+    }
+    if (name == "tool_test") {
+        return tool_test(arguments);
     }
     if (name == "tool_list") {
         return tool_list(arguments);

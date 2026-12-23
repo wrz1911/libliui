@@ -406,4 +406,143 @@ ToolStore::update(std::string_view name,
     return *updated;
 }
 
+std::expected<SelfTool, std::string>
+ToolStore::rollback(std::string_view name, std::uint64_t version) {
+    const auto current = find(name);
+    if (!current) {
+        return std::unexpected("工具不存在: " + std::string(name));
+    }
+    if (version == 0 || version >=
+                            static_cast<std::uint64_t>(current->version)) {
+        return std::unexpected("回滚版本必须早于当前版本");
+    }
+    SelfTool tool = *current;
+    const std::filesystem::path archive =
+        tool.directory / "versions" /
+        ("v" + std::to_string(version));
+    std::error_code error;
+    if (!std::filesystem::is_directory(archive, error) || error) {
+        return std::unexpected("找不到归档版本 v" +
+                               std::to_string(version));
+    }
+    const std::filesystem::path archived_script = archive / "run.sh";
+    const std::filesystem::path archived_manifest =
+        archive / "manifest.json";
+    if (!std::filesystem::is_regular_file(archived_script, error) ||
+        error ||
+        !std::filesystem::is_regular_file(archived_manifest, error) ||
+        error) {
+        return std::unexpected("归档版本不完整: v" +
+                               std::to_string(version));
+    }
+    nlohmann::json manifest;
+    try {
+        manifest = nlohmann::json::parse(read_text(archived_manifest));
+    } catch (...) {
+        return std::unexpected("归档 manifest 不是合法 JSON");
+    }
+    if (!manifest.is_object() ||
+        !manifest.contains("name") ||
+        !manifest["name"].is_string() ||
+        manifest["name"].get<std::string>() != tool.name ||
+        !manifest.contains("version") ||
+        !manifest["version"].is_number_integer() ||
+        manifest["version"].get<std::int64_t>() !=
+            static_cast<std::int64_t>(version) ||
+        !manifest.contains("description") ||
+        !manifest["description"].is_string() ||
+        !manifest.contains("parameters") ||
+        !manifest["parameters"].is_object() ||
+        (manifest.contains("entry") &&
+         (!manifest["entry"].is_string() ||
+          manifest["entry"].get<std::string>() != "run.sh"))) {
+        return std::unexpected("归档 manifest 与请求版本不匹配");
+    }
+    const std::string script = read_text(archived_script);
+    if (script.empty()) {
+        return std::unexpected("归档工具脚本不能为空");
+    }
+
+    const std::filesystem::path current_archive =
+        tool.directory / "versions" /
+        ("v" + std::to_string(tool.version));
+    if (!std::filesystem::exists(current_archive, error) && !error) {
+        std::filesystem::create_directories(current_archive, error);
+        if (error) {
+            return std::unexpected("不能创建当前版本归档: " +
+                                   error.message());
+        }
+        std::filesystem::copy_file(
+            tool.script_path(), current_archive / "run.sh",
+            std::filesystem::copy_options::overwrite_existing, error);
+        if (error) {
+            return std::unexpected("不能归档当前工具脚本: " +
+                                   error.message());
+        }
+        std::filesystem::copy_file(
+            tool.directory / "manifest.json",
+            current_archive / "manifest.json",
+            std::filesystem::copy_options::overwrite_existing, error);
+        if (error) {
+            return std::unexpected("不能归档当前工具 manifest: " +
+                                   error.message());
+        }
+    } else if (error) {
+        return std::unexpected("不能检查当前版本归档: " +
+                               error.message());
+    }
+
+    SelfTool restored = tool;
+    restored.description = manifest["description"].get<std::string>();
+    restored.parameters = manifest["parameters"];
+    restored.version = tool.version + 1;
+    std::filesystem::path script_temp;
+    std::filesystem::path manifest_temp;
+    if (!stage_text(tool.script_path(), script, script_temp)) {
+        return std::unexpected("不能写入回滚脚本");
+    }
+    if (!stage_text(tool.directory / "manifest.json",
+                    manifest_text(restored, restored.parameters),
+                    manifest_temp)) {
+        std::error_code cleanup;
+        std::filesystem::remove(script_temp, cleanup);
+        return std::unexpected("不能写入回滚 manifest");
+    }
+    error.clear();
+    std::filesystem::rename(script_temp, tool.script_path(), error);
+    if (error) {
+        std::error_code cleanup;
+        std::filesystem::remove(script_temp, cleanup);
+        std::filesystem::remove(manifest_temp, cleanup);
+        return std::unexpected("不能提交回滚脚本: " +
+                               error.message());
+    }
+    error.clear();
+    std::filesystem::rename(
+        manifest_temp, tool.directory / "manifest.json", error);
+    if (error) {
+        std::error_code cleanup;
+        std::error_code restore_error;
+        std::filesystem::copy_file(
+            current_archive / "run.sh", tool.script_path(),
+            std::filesystem::copy_options::overwrite_existing,
+            restore_error);
+        std::filesystem::remove(manifest_temp, cleanup);
+        return std::unexpected("不能提交回滚 manifest: " +
+                               error.message());
+    }
+    const int dir_fd = ::open(tool.directory.c_str(),
+                              O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir_fd >= 0) {
+        (void)::fsync(dir_fd);
+        (void)::close(dir_fd);
+    }
+    reload();
+    const auto updated = find(tool.name);
+    if (!updated) {
+        return std::unexpected("工具回滚后无法加载");
+    }
+    return *updated;
+}
+
 } // namespace jing

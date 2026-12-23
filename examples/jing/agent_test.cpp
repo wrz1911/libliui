@@ -1310,8 +1310,34 @@ int main() {
                 return assistant_tool_response(
                     "call-v2", "hello_tool", nlohmann::json::object());
             }
+            if (tool_calls == 5) {
+                check(observation.find("v2") != std::string::npos,
+                      "self tool v2 executes after iteration");
+                nlohmann::json arguments;
+                arguments["name"] = "hello_tool";
+                arguments["version"] = 1;
+                return assistant_tool_response(
+                    "call-rollback", "tool_rollback", arguments);
+            }
+            if (tool_calls == 6) {
+                check(observation.find("\"version\":3") !=
+                          std::string::npos,
+                      "tool_rollback creates a new monotonic version");
+                return assistant_tool_response(
+                    "call-rolled", "hello_tool", nlohmann::json::object());
+            }
+            if (tool_calls == 7) {
+                check(observation.find("v1") != std::string::npos,
+                      "rolled back tool executes archived v1");
+                nlohmann::json arguments;
+                arguments["name"] = "hello_tool";
+                arguments["arguments"] = nlohmann::json::object();
+                arguments["version"] = 2;
+                return assistant_tool_response(
+                    "call-test", "tool_test", arguments);
+            }
             check(observation.find("v2") != std::string::npos,
-                  "self tool v2 executes after iteration");
+                  "tool_test executes an archived version");
             return assistant_text_response("工具已迭代。");
         };
         jing::Agent tool_agent(
@@ -1323,8 +1349,9 @@ int main() {
             [](const jing::AgentEvent &) {});
         check(tool_agent.run_turn("创建并迭代一个自己的工具"),
               "self tool turn completes");
-        check(tool_calls == 5, "self tool create/use/update/use sequence");
-        check(tool_approvals.size() == 2,
+        check(tool_calls == 8,
+              "self tool create/use/update/use/rollback/test sequence");
+        check(tool_approvals.size() == 4,
               "each self tool execution asks for approval");
         bool temp_left = false;
         for (std::filesystem::directory_iterator iterator(tools_root,

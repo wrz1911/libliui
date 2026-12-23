@@ -2,6 +2,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -62,6 +63,11 @@ public:
            std::optional<std::string> description,
            std::optional<nlohmann::json> parameters,
            std::optional<std::string> script);
+
+    // Restores the contents archived as versions/v<version> as a new,
+    // monotonically versioned tool. The current version is archived first.
+    std::expected<SelfTool, std::string>
+    rollback(std::string_view name, std::uint64_t version);
 
 private:
     std::filesystem::path root_;

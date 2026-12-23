@@ -531,6 +531,8 @@ private:
     [[nodiscard]] std::string process_tree(std::string_view arguments);
     [[nodiscard]] std::string tool_create(std::string_view arguments);
     [[nodiscard]] std::string tool_update(std::string_view arguments);
+    [[nodiscard]] std::string tool_rollback(std::string_view arguments);
+    [[nodiscard]] std::string tool_test(std::string_view arguments);
     [[nodiscard]] std::string tool_list(std::string_view arguments);
     [[nodiscard]] std::string tool_inspect(std::string_view arguments);
     [[nodiscard]] std::string session_search(std::string_view arguments);
@@ -584,6 +586,9 @@ private:
     void persist_timers() const;
     [[nodiscard]] std::string run_self_tool(const SelfTool &tool,
                                             std::string_view arguments);
+    [[nodiscard]] std::string run_tool_script(
+        const SelfTool &tool, const std::filesystem::path &script,
+        std::string_view arguments);
     [[nodiscard]] std::shared_ptr<ShellJob>
     find_job(std::string_view id);
     [[nodiscard]] std::vector<std::string> running_job_ids();

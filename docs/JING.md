@@ -1921,6 +1921,8 @@ Agent 可以在运行时创建和迭代自己的工具，不需要重新编译�
 ```text
 tool_create(name, description, parameters, script)
 tool_update(name, description?, parameters?, script?)
+tool_rollback(name, version)
+tool_test(name, arguments?, version?)
 tool_list()
 tool_inspect(name)
 ```
@@ -1939,6 +1941,10 @@ versions/vN/      更新前的 manifest 和脚本
 存储，因此新工具/新版本立即进入工具列表。新建工具先写入隐藏临时目录再
 整体 rename；更新先归档、再把脚本和 manifest 写入临时文件后提交，失败会
 清理临时文件并尽量恢复旧脚本，避免留下半个工具包。
+`tool_rollback` 先把当前版本归档，再把 `versions/vN` 的脚本/manifest
+恢复为新的、单调递增的版本；`tool_inspect`/`tool_list` 会返回
+`archived_versions`。`tool_test` 用普通 shell 审批/作业路径试运行当前或
+归档版本（默认传入 `{}`），不改变版本；长任务用 `shell_poll` 收取。
 
 自定义工具的执行不另走一套：它复用 shell 作业、用户审批、流式输出和
 `shell_poll`/`shell_stop` 控制。生成的内容可以继续调用系统工具，也可以
