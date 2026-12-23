@@ -4622,7 +4622,85 @@ std::size_t SessionStore::archive_idle_sessions(
             (void)exec_sql(db_, "VACUUM;", &sql_error);
         }
     }
+    long long retention_days = 365;
+    if (const auto value = app_setting("archive_retention_days")) {
+        long long parsed = 0;
+        try {
+            parsed = std::stoll(*value);
+        } catch (...) {
+            parsed = retention_days;
+        }
+        if (parsed >= 0) {
+            retention_days = parsed;
+        }
+    }
+    if (retention_days > 0) {
+        (void)prune_archived_sessions(retention_days);
+    }
     return archived;
+}
+
+std::size_t
+SessionStore::prune_archived_sessions(std::int64_t max_age_days) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || max_age_days <= 0) {
+        return 0;
+    }
+    const std::int64_t cutoff =
+        now_ms() - max_age_days * 24 * 60 * 60 * 1000;
+    std::vector<std::string> sessions;
+    {
+        Statement statement(
+            db_,
+            "SELECT session_id FROM archived_sessions "
+            "WHERE archived_at > 0 AND archived_at < ? "
+            "AND session_id != ?");
+        if (!statement) {
+            return 0;
+        }
+        statement.bind_int64(1, cutoff);
+        statement.bind_text(2, current_id_);
+        while (statement.step_row()) {
+            sessions.push_back(column_text(statement.get(), 0));
+        }
+    }
+    std::size_t pruned = 0;
+    for (const std::string &session_id : sessions) {
+        if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+            break;
+        }
+        const auto run = [&](const char *sql) {
+            Statement statement(db_, sql);
+            if (!statement) {
+                return false;
+            }
+            statement.bind_text(1, session_id);
+            return statement.step_done();
+        };
+        bool ok =
+            run("DELETE FROM archived_events_fts WHERE rowid IN "
+                "(SELECT id FROM archived_events WHERE session_id = ?)") &&
+            run("DELETE FROM archived_operations_fts WHERE rowid IN "
+                "(SELECT id FROM archived_operations WHERE session_id = ?)") &&
+            run("DELETE FROM archived_events WHERE session_id = ?") &&
+            run("DELETE FROM archived_operations WHERE session_id = ?") &&
+            run("DELETE FROM archived_session_state WHERE session_id = ?") &&
+            run("DELETE FROM archived_user_checkpoints WHERE session_id = ?") &&
+            run("DELETE FROM archived_sessions WHERE session_id = ?") &&
+            run("DELETE FROM sessions WHERE id = ?");
+        if (!ok || !exec_sql(db_, "COMMIT;")) {
+            (void)exec_sql(db_, "ROLLBACK;");
+            break;
+        }
+        ++pruned;
+    }
+    if (pruned > 0) {
+        (void)reload_sessions();
+        std::string sql_error;
+        (void)exec_sql(db_, "PRAGMA wal_checkpoint(TRUNCATE);",
+                       &sql_error);
+    }
+    return pruned;
 }
 
 bool SessionStore::set_model_settings(std::string model,

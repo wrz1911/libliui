@@ -380,6 +380,44 @@ int main() {
         std::filesystem::remove_all(dir, error);
     }
 
+    {
+        const std::filesystem::path dir = root / "archive-prune";
+        std::filesystem::remove_all(dir, error);
+        auto opened = jing::SessionStore::open(dir.string());
+        check(opened.has_value(), "open archive prune store");
+        if (opened) {
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(), "create archived session to prune");
+            const std::string archived_id = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "将被清理的归档事件"),
+                  "append archived session event");
+            check(store.create_new(), "create current session after archive");
+            check(store.archive_idle_sessions(
+                      std::time(nullptr) + 100 * 86400) == 1,
+                  "archive session before prune");
+            check(exec_sql(
+                      dir / "jing.sqlite3",
+                      "UPDATE archived_sessions SET archived_at = 1 "
+                      "WHERE session_id = '" +
+                          archived_id + "';"),
+                  "age archived session for prune");
+            check(store.prune_archived_sessions(1) == 1,
+                  "old archived session is pruned");
+            const auto sessions = store.sessions();
+            check(std::none_of(
+                      sessions.begin(), sessions.end(),
+                      [&](const jing::SessionSummary &summary) {
+                          return summary.id == archived_id;
+                      }),
+                  "pruned archived session disappears from sessions");
+            check(store.storage_stats().archived_sessions == 0,
+                  "pruned archived session disappears from archive stats");
+        }
+        std::filesystem::remove_all(dir, error);
+    }
+
     std::filesystem::remove_all(root, error);
 
     std::string first_id;

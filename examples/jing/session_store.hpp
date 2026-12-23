@@ -518,6 +518,9 @@ public:
      */
     std::size_t archive_idle_sessions(
         std::time_t now = 0, bool capacity_pressure = false);
+    // Permanently remove archived sessions older than max_age_days from the
+    // cold archive and hot session table. max_age_days <= 0 is a no-op.
+    std::size_t prune_archived_sessions(std::int64_t max_age_days);
     [[nodiscard]] std::expected<std::string, std::string>
     read_artifact(std::string_view id, std::uint64_t offset = 0,
                   std::uint64_t max_bytes = 1048576) const;
