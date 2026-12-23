@@ -432,6 +432,16 @@ int main() {
         }
     }
 
+    {
+        const auto recent = store.recent_jobs(10);
+        check(!recent.empty(), "recent jobs summary is available");
+        if (!recent.empty()) {
+            check(recent.front().created_at > 0 &&
+                      !recent.front().id.empty(),
+                  "recent jobs summary carries job identity");
+        }
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

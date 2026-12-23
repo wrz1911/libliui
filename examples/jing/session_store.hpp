@@ -382,6 +382,10 @@ public:
                     std::string_view error = {});
     [[nodiscard]] std::optional<JobInfo>
     job(std::string_view id) const;
+    // Recent jobs for UI summaries; request/result/error/progress are
+    // truncated so a large persisted result is never loaded on every frame.
+    [[nodiscard]] std::vector<JobInfo>
+    recent_jobs(std::size_t limit) const;
     void fail_interrupted_jobs();
     bool set_job_progress(std::string_view id,
                           std::string_view progress);

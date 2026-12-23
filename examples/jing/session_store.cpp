@@ -3480,6 +3480,51 @@ SessionStore::job(std::string_view id) const {
     return result;
 }
 
+std::vector<JobInfo>
+SessionStore::recent_jobs(std::size_t limit) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    std::vector<JobInfo> jobs;
+    if (db_ == nullptr) {
+        return jobs;
+    }
+    limit = std::clamp<std::size_t>(limit == 0 ? 50 : limit, 1, 500);
+    Statement statement(
+        db_,
+        "SELECT id, kind, status, substr(request, 1, 1024), "
+        "substr(result, 1, 256), substr(error, 1, 512), "
+        "session_id, call_id, created_at, started_at, finished_at, "
+        "substr(progress, 1, 512), cancel_requested "
+        "FROM jobs "
+        "ORDER BY (status IN ('queued', 'running')) DESC, "
+        "created_at DESC, id DESC LIMIT ?");
+    if (!statement) {
+        return jobs;
+    }
+    statement.bind_int64(1, static_cast<std::int64_t>(limit));
+    while (statement.step_row()) {
+        JobInfo result;
+        result.id = column_text(statement.get(), 0);
+        result.kind = column_text(statement.get(), 1);
+        result.status = column_text(statement.get(), 2);
+        result.request = column_text(statement.get(), 3);
+        result.result = column_text(statement.get(), 4);
+        result.error = column_text(statement.get(), 5);
+        result.session_id = column_text(statement.get(), 6);
+        result.call_id = column_text(statement.get(), 7);
+        result.created_at =
+            sqlite3_column_int64(statement.get(), 8);
+        result.started_at =
+            sqlite3_column_int64(statement.get(), 9);
+        result.finished_at =
+            sqlite3_column_int64(statement.get(), 10);
+        result.progress = column_text(statement.get(), 11);
+        result.cancel_requested =
+            sqlite3_column_int(statement.get(), 12) != 0;
+        jobs.push_back(std::move(result));
+    }
+    return jobs;
+}
+
 void SessionStore::fail_interrupted_jobs() {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr) {
