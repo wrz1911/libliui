@@ -78,6 +78,12 @@ int main() {
     check(!oversized_output.has_value(),
           "process output limit is enforced");
 
+    const auto timed_out = jing::run_process(
+        {"/bin/sh", "-c", "sleep 5"}, std::chrono::milliseconds{100});
+    check(!timed_out.has_value() &&
+              timed_out.error().find("超时") != std::string::npos,
+          "process timeout kills a hanging command");
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

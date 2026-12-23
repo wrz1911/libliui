@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <expected>
 #include <filesystem>
 #include <string>
@@ -13,7 +14,8 @@ struct ProcessResult {
 };
 
 [[nodiscard]] std::expected<ProcessResult, std::string>
-run_process(const std::vector<std::string> &arguments);
+run_process(const std::vector<std::string> &arguments,
+            std::chrono::milliseconds timeout = {});
 
 [[nodiscard]] bool path_is_within(
     const std::filesystem::path &root,

@@ -1,9 +1,13 @@
 #include "backup.hpp"
 
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <fcntl.h>
 #include <mutex>
+#include <poll.h>
+#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -68,7 +72,8 @@ head_commit(const std::filesystem::path &repository) {
 } // namespace
 
 std::expected<ProcessResult, std::string>
-run_process(const std::vector<std::string> &arguments) {
+run_process(const std::vector<std::string> &arguments,
+            std::chrono::milliseconds timeout) {
     if (arguments.empty() || arguments.front().empty()) {
         return std::unexpected("进程参数为空");
     }
@@ -91,6 +96,13 @@ run_process(const std::vector<std::string> &arguments) {
         ::close(pipe_fds[1]);
         return std::unexpected("不能初始化 posix_spawn");
     }
+    posix_spawnattr_t attributes;
+    if (::posix_spawnattr_init(&attributes) != 0) {
+        ::posix_spawn_file_actions_destroy(&actions);
+        ::close(pipe_fds[0]);
+        ::close(pipe_fds[1]);
+        return std::unexpected("不能初始化 posix_spawn 属性");
+    }
     const bool actions_ok =
         ::posix_spawn_file_actions_addopen(
             &actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0 &&
@@ -102,13 +114,18 @@ run_process(const std::vector<std::string> &arguments) {
             &actions, pipe_fds[0]) == 0 &&
         ::posix_spawn_file_actions_addclose(
             &actions, pipe_fds[1]) == 0;
+    const bool attributes_ok =
+        ::posix_spawnattr_setflags(&attributes,
+                                   POSIX_SPAWN_SETPGROUP) == 0 &&
+        ::posix_spawnattr_setpgroup(&attributes, 0) == 0;
     pid_t pid = -1;
     int spawn_result = -1;
-    if (actions_ok) {
+    if (actions_ok && attributes_ok) {
         spawn_result = ::posix_spawnp(
-            &pid, argv.front(), &actions, nullptr, argv.data(),
+            &pid, argv.front(), &actions, &attributes, argv.data(),
             environ);
     }
+    ::posix_spawnattr_destroy(&attributes);
     ::posix_spawn_file_actions_destroy(&actions);
     ::close(pipe_fds[1]);
     if (!actions_ok || spawn_result != 0 || pid <= 0) {
@@ -118,31 +135,80 @@ run_process(const std::vector<std::string> &arguments) {
             std::strerror(spawn_result != 0 ? spawn_result : errno));
     }
 
+    const std::int64_t read_flags = ::fcntl(pipe_fds[0], F_GETFL, 0);
+    if (read_flags >= 0) {
+        (void)::fcntl(pipe_fds[0], F_SETFL,
+                      read_flags | O_NONBLOCK);
+    }
+    const auto effective_timeout =
+        timeout.count() > 0
+            ? timeout
+            : std::chrono::milliseconds{30 * 60 * 1000};
+    const auto deadline =
+        std::chrono::steady_clock::now() + effective_timeout;
     std::string output;
     char buffer[4096];
     bool read_ok = true;
     bool output_too_large = false;
-    for (;;) {
-        const ssize_t count =
-            ::read(pipe_fds[0], buffer, sizeof(buffer));
-        if (count > 0) {
-            const std::size_t chunk = static_cast<std::size_t>(count);
-            if (output.size() < max_process_output_bytes &&
-                chunk <= max_process_output_bytes - output.size()) {
-                output.append(buffer, chunk);
-            } else {
-                output_too_large = true;
-            }
-            continue;
-        }
-        if (count == 0) {
+    bool timed_out = false;
+    bool eof = false;
+    while (!eof) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            timed_out = true;
             break;
         }
-        if (errno == EINTR) {
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - now)
+                .count();
+        pollfd descriptor{pipe_fds[0], POLLIN | POLLHUP, 0};
+        const int waited = ::poll(
+            &descriptor, 1,
+            static_cast<int>(
+                std::clamp<std::int64_t>(remaining, 0, 100)));
+        if (waited < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            read_ok = false;
+            break;
+        }
+        if (waited == 0) {
             continue;
         }
-        read_ok = false;
-        break;
+        for (;;) {
+            const ssize_t count =
+                ::read(pipe_fds[0], buffer, sizeof(buffer));
+            if (count > 0) {
+                const std::size_t chunk =
+                    static_cast<std::size_t>(count);
+                if (output.size() < max_process_output_bytes &&
+                    chunk <= max_process_output_bytes - output.size()) {
+                    output.append(buffer, chunk);
+                } else {
+                    output_too_large = true;
+                }
+                continue;
+            }
+            if (count == 0) {
+                eof = true;
+                break;
+            }
+            if (errno == EINTR) {
+                continue;
+            }
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                break;
+            }
+            read_ok = false;
+            eof = true;
+            break;
+        }
+    }
+    if (timed_out || !read_ok) {
+        (void)::kill(-pid, SIGKILL);
+        (void)::kill(pid, SIGKILL);
     }
     ::close(pipe_fds[0]);
 
@@ -153,6 +219,12 @@ run_process(const std::vector<std::string> &arguments) {
                 std::string("等待进程失败: ") +
                 std::strerror(errno));
         }
+    }
+    if (timed_out) {
+        return std::unexpected(
+            "进程超时（" +
+            std::to_string(effective_timeout.count() / 1000) +
+            "s）");
     }
     if (!read_ok) {
         return std::unexpected("读取进程输出失败: " +
