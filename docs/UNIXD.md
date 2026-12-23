@@ -176,11 +176,13 @@ libliui_unix_client_reconnect(client);              /* 重新连接 + hello */
 超时。
 
 `file.open` 的 `flags` 与 `libliui_unix_file_open_flags` 相同（READ=1、
-WRITE=2、CREATE=4、TRUNCATE=8、EXCLUSIVE=16、NOFOLLOW=32、NO_SYMLINKS=64）；
-`flags=0`、未知位（`flags & ~127`）、只设 CREATE/TRUNCATE 而无写权限、
+WRITE=2、CREATE=4、TRUNCATE=8、EXCLUSIVE=16、NOFOLLOW=32、NO_SYMLINKS=64、
+PRIVATE=128）；`flags=0`、未知位（`flags & ~255`）、只设 CREATE/TRUNCATE 而无写权限、
 EXCLUSIVE 未与 CREATE 同时设置都返回 `INVALID_ARGUMENT`，不再静默忽略脏位。
 NO_SYMLINKS 在 Linux 上用 `openat2(RESOLVE_NO_SYMLINKS)` 拒绝路径中的任意
-符号链接。
+符号链接；PRIVATE 让新建文件使用 0600，而不是 0666 & ~umask。请求带可选
+`root`（绝对目录）时，`path` 按 `openat2(RESOLVE_BENEATH)` 相对该目录解析，
+不能用 `..` 或符号链接逃出根目录；`file.open` 响应仍只返回句柄。
 成功返回连接内唯一的 `handle`。`file.read`
 按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64
 数据并返回 `written`。单次读写的载荷上限为 8 MiB，超过上限返回
@@ -192,6 +194,13 @@ inode/device/ctime_ms/mtime_ns 供编辑并发检查；旧 `libliui_unix_file_st
 目标并对目标父目录 `fsync`（失败会报告错误），供
 `FileProvider::replace` 做原子替换（临时文件写在目标同目录，因此仍在同一
 文件系统）；`file.remove` 删除路径，`ENOENT` 视为成功（清理临时文件幂等）。
+`file.stage` 接收 `root`、`path`：服务端在目标父目录内用
+随机名创建 `O_EXCL|O_NOFOLLOW|NO_SYMLINKS` 的临时文件并返回连接内句柄；
+客户端通过普通 `file.write`/`file.sync` 写入后调用 `file.commit`。`commit`
+先（可选）校验 `expected_inode`/`expected_device`/`expected_size`/
+`expected_ctime_ms`/`expected_mtime_ns`/`expected_hash`，再 `fchmod`、目录 `fsync` 和
+`renameat` 提交；失败或 `file.close` 会清理临时文件。客户端不再提供临时
+文件名，这是景远端 `fs_edit` 的协议级原子替换路径。
 `file.lock` 对 canonical 路径的哈希锁文件加 `flock(LOCK_EX)` 并返回连接内
 `handle`，`file.unlock` 释放；锁目录与本地 `FileProvider::lock_path` 相同
 （`$XDG_RUNTIME_DIR/libliui-jing-locks`，无则
@@ -341,8 +350,15 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - unixd 为 `shell.run`、`shell.run.stream` 和 `shell.start` 尝试创建 cgroup
   v2 子域并设置 memory.max/pids.max（默认 4 GiB/512 个任务；可用
   `LIBLIUI_UNIXD_SHELL_MEMORY_MAX` / `LIBLIUI_UNIXD_SHELL_PIDS_MAX` 覆盖，
-  0 表示关闭）。当前用户的 cgroup 树不可写时 best-effort 跳过，不阻止命令
-  执行；服务退出或会话结束时清理并终止残留进程；
+  0 表示关闭）；可选 `LIBLIUI_UNIXD_SHELL_CPU_MAX` 写入 cpu.max。当前用户的
+  cgroup 树不可写时 best-effort 跳过；若设置
+  `LIBLIUI_UNIXD_REQUIRE_SHELL_CGROUP=1`，创建失败则 shell 请求直接失败。
+  服务退出或会话结束时清理并终止残留进程；
+- 可选用 `LIBLIUI_UNIXD_TOKEN`（或逗号分隔的
+  `LIBLIUI_UNIXD_TOKENS`）开启 token gate：客户端必须在 `hello` 携带
+  `LIBLIUI_UNIX_TOKEN` 对应 token，认证前除 `hello` 外的操作都返回失败。
+  默认不启用；token 通过环境变量传递，不能替代不同 UID/网关的隔离，服务
+  仍只接受同 UID 对端；
 - PAM/系统账号认证由 sshd 负责，服务不保存密码、不支持明文密码协议；
 - 服务不包含 Agent 的工具授权 UI；需要审批的调用仍由上层客户端处理；
 - 客户端、监听端和 accepted socket 都在创建/接受时设置 `SOCK_CLOEXEC`；

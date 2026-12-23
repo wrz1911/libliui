@@ -44,7 +44,37 @@ struct FileOpenOptions {
     bool exclusive = false;
     bool nofollow = false;
     bool no_symlinks = false;
+    bool private_mode = false;
 };
+
+inline std::uint32_t file_open_flags(const FileOpenOptions &options) {
+    std::uint32_t flags = 0;
+    if (options.read) {
+        flags |= LIBLIUI_UNIX_FILE_READ;
+    }
+    if (options.write) {
+        flags |= LIBLIUI_UNIX_FILE_WRITE;
+    }
+    if (options.create) {
+        flags |= LIBLIUI_UNIX_FILE_CREATE;
+    }
+    if (options.truncate) {
+        flags |= LIBLIUI_UNIX_FILE_TRUNCATE;
+    }
+    if (options.exclusive) {
+        flags |= LIBLIUI_UNIX_FILE_EXCLUSIVE;
+    }
+    if (options.nofollow) {
+        flags |= LIBLIUI_UNIX_FILE_NOFOLLOW;
+    }
+    if (options.no_symlinks) {
+        flags |= LIBLIUI_UNIX_FILE_NO_SYMLINKS;
+    }
+    if (options.private_mode) {
+        flags |= LIBLIUI_UNIX_FILE_PRIVATE;
+    }
+    return flags;
+}
 
 struct FileStat {
     std::uint32_t kind = LIBLIUI_UNIX_FILE_OTHER;
@@ -78,32 +108,34 @@ public:
             return std::unexpected(make_file_error(
                 LIBLIUI_RESULT_INVALID_ARGUMENT));
         }
-        std::uint32_t flags = 0;
-        if (options.read) {
-            flags |= LIBLIUI_UNIX_FILE_READ;
-        }
-        if (options.write) {
-            flags |= LIBLIUI_UNIX_FILE_WRITE;
-        }
-        if (options.create) {
-            flags |= LIBLIUI_UNIX_FILE_CREATE;
-        }
-        if (options.truncate) {
-            flags |= LIBLIUI_UNIX_FILE_TRUNCATE;
-        }
-        if (options.exclusive) {
-            flags |= LIBLIUI_UNIX_FILE_EXCLUSIVE;
-        }
-        if (options.nofollow) {
-            flags |= LIBLIUI_UNIX_FILE_NOFOLLOW;
-        }
-        if (options.no_symlinks) {
-            flags |= LIBLIUI_UNIX_FILE_NO_SYMLINKS;
-        }
+        const std::uint32_t flags = file_open_flags(options);
         libliui_unix_file *handle = nullptr;
         const libliui_result result = libliui_unix_file_open(
             path.data(), static_cast<std::uint32_t>(path.size()),
             flags, &handle);
+        if (result != LIBLIUI_RESULT_OK || handle == nullptr) {
+            return std::unexpected(
+                make_file_error(result == LIBLIUI_RESULT_OK
+                                    ? LIBLIUI_RESULT_PLATFORM
+                                    : result));
+        }
+        return File(handle);
+    }
+
+    static std::expected<File, FileError>
+    open_beneath(std::string_view root, std::string_view path,
+                 FileOpenOptions options = FileOpenOptions{}) {
+        if (root.size() > std::numeric_limits<std::uint32_t>::max() ||
+            path.size() > std::numeric_limits<std::uint32_t>::max() ||
+            root.empty() || path.empty()) {
+            return std::unexpected(
+                make_file_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_unix_file *handle = nullptr;
+        const libliui_result result = libliui_unix_file_open_beneath(
+            root.data(), static_cast<std::uint32_t>(root.size()),
+            path.data(), static_cast<std::uint32_t>(path.size()),
+            file_open_flags(options), &handle);
         if (result != LIBLIUI_RESULT_OK || handle == nullptr) {
             return std::unexpected(
                 make_file_error(result == LIBLIUI_RESULT_OK
@@ -344,28 +376,7 @@ public:
             return std::unexpected(
                 make_file_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
         }
-        std::uint32_t flags = 0;
-        if (options.read) {
-            flags |= LIBLIUI_UNIX_FILE_READ;
-        }
-        if (options.write) {
-            flags |= LIBLIUI_UNIX_FILE_WRITE;
-        }
-        if (options.create) {
-            flags |= LIBLIUI_UNIX_FILE_CREATE;
-        }
-        if (options.truncate) {
-            flags |= LIBLIUI_UNIX_FILE_TRUNCATE;
-        }
-        if (options.exclusive) {
-            flags |= LIBLIUI_UNIX_FILE_EXCLUSIVE;
-        }
-        if (options.nofollow) {
-            flags |= LIBLIUI_UNIX_FILE_NOFOLLOW;
-        }
-        if (options.no_symlinks) {
-            flags |= LIBLIUI_UNIX_FILE_NO_SYMLINKS;
-        }
+        const std::uint32_t flags = file_open_flags(options);
         std::uint64_t handle = 0;
         const libliui_result result = libliui_unix_client_file_open(
             client.native_handle(), path.data(),
@@ -375,6 +386,42 @@ public:
                 result == LIBLIUI_RESULT_OK
                     ? LIBLIUI_RESULT_PLATFORM
                     : result));
+        }
+        return RemoteFile(client.native_handle(), handle);
+    }
+
+    static std::expected<RemoteFile, FileError>
+    open_beneath(const ServiceClient &client, std::string_view root,
+                 std::string_view path,
+                 FileOpenOptions options = FileOpenOptions{}) {
+        if (root.size() > std::numeric_limits<std::uint32_t>::max() ||
+            path.size() > std::numeric_limits<std::uint32_t>::max() ||
+            root.empty() || path.empty() ||
+            client.native_handle() == nullptr) {
+            return std::unexpected(
+                make_file_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        std::uint64_t handle = 0;
+        const libliui_result result =
+            libliui_unix_client_file_open_beneath(
+                client.native_handle(), root.data(),
+                static_cast<std::uint32_t>(root.size()), path.data(),
+                static_cast<std::uint32_t>(path.size()),
+                file_open_flags(options), &handle);
+        if (result != LIBLIUI_RESULT_OK || handle == 0) {
+            return std::unexpected(make_file_error(
+                result == LIBLIUI_RESULT_OK
+                    ? LIBLIUI_RESULT_PLATFORM
+                    : result));
+        }
+        return RemoteFile(client.native_handle(), handle);
+    }
+
+    static std::expected<RemoteFile, FileError>
+    adopt(const ServiceClient &client, std::uint64_t handle) {
+        if (client.native_handle() == nullptr || handle == 0) {
+            return std::unexpected(
+                make_file_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
         }
         return RemoteFile(client.native_handle(), handle);
     }

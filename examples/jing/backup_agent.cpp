@@ -266,7 +266,13 @@ std::expected<std::string, std::string>
 git_run(const BackupInfo &backup,
         const std::vector<std::string> &arguments) {
     std::vector<std::string> command = {
-        "git", "--git-dir=" + backup.target};
+        "git", "--no-pager",
+        "-c", "core.fsmonitor=false",
+        "-c", "diff.external=",
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "credential.helper=",
+        "-c", "core.pager=cat",
+        "--git-dir=" + backup.target};
     command.insert(command.end(), arguments.begin(), arguments.end());
     auto result = run_process(command);
     if (!result) {
@@ -1530,7 +1536,10 @@ std::string backup_verify_json(SessionStore &store,
                 add_check("commit_exists", commit.has_value(),
                           commit ? "" : commit.error());
                 auto fsck = run_process(
-                    {"git",
+                    {"git", "--no-pager",
+                     "-c", "core.fsmonitor=false",
+                     "-c", "core.hooksPath=/dev/null",
+                     "-c", "credential.helper=",
                      "--git-dir=" + backup->target,
                      "fsck", "--no-progress",
                      "--connectivity-only"});
@@ -1699,7 +1708,10 @@ std::string backup_drill_json(SessionStore &store,
                 return error_json("不能创建演练检出目录");
             }
             auto archived = run_process(
-                {"git",
+                {"git", "--no-pager",
+                 "-c", "core.fsmonitor=false",
+                 "-c", "core.hooksPath=/dev/null",
+                 "-c", "credential.helper=",
                  "--git-dir=" + backup->target,
                  "archive", "--format=tar",
                  "--output=" + archive_path.string(),

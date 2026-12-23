@@ -70,8 +70,10 @@
   为信任边界、没有路径沙箱，远端 shell 也没有本地 cgroup 限制。2026-12-23
   已按优先级修复：移除 git 只读自动审批；新增 EXCLUSIVE/NOFOLLOW 文件 flags；
   本地/远端原子替换、fsync、锁目录、fs_edit 版本检查与 unixd best-effort
-  cgroup 加固；另有 NO_SYMLINKS 的 openat2 路径检查。暂未完整实现工作区根
-  fd 的 RESOLVE_BENEATH 锚定，也不要暴露 unixd socket 给不可信客户端。
+  cgroup 加固；另有 NO_SYMLINKS 的 openat2 路径检查。第二轮已补工作区根
+  fd 的 RESOLVE_BENEATH 锚定、服务端 file.stage/file.commit、内容哈希 CAS、
+  PRIVATE 创建模式、可选 token gate 与 cgroup 失败关闭。token 是共享
+  env token，不能替代不同 UID/网关隔离；不要暴露 unixd socket 给不可信客户端。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

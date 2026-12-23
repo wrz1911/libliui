@@ -29,7 +29,9 @@ typedef enum libliui_unix_file_open_flags {
     /* Do not follow a final symlink component. */
     LIBLIUI_UNIX_FILE_NOFOLLOW = 1u << 5,
     /* Resolve with openat2(RESOLVE_NO_SYMLINKS); reject any symlink in the path. */
-    LIBLIUI_UNIX_FILE_NO_SYMLINKS = 1u << 6
+    LIBLIUI_UNIX_FILE_NO_SYMLINKS = 1u << 6,
+    /* Create new files with mode 0600 instead of 0666 & ~umask. */
+    LIBLIUI_UNIX_FILE_PRIVATE = 1u << 7
 } libliui_unix_file_open_flags;
 
 typedef enum libliui_unix_file_kind {
@@ -56,6 +58,17 @@ typedef struct libliui_unix_file_stat {
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_file_open(const char *path, uint32_t path_length,
                        uint32_t flags, libliui_unix_file **out_file);
+
+/*
+ * Open `path` (relative to the absolute directory `root`) with
+ * openat2(RESOLVE_BENEATH|RESOLVE_NO_MAGICLINKS). The root is opened with
+ * O_NOFOLLOW, so neither `..` nor a symlink can escape it. The caller still
+ * chooses NOFOLLOW/NO_SYMLINKS and the usual read/write flags.
+ */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_file_open_beneath(const char *root, uint32_t root_length,
+                               const char *path, uint32_t path_length,
+                               uint32_t flags, libliui_unix_file **out_file);
 
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_file_close(libliui_unix_file *file);
@@ -84,6 +97,9 @@ libliui_unix_file_get_stat(libliui_unix_file *file,
 
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_file_sync(libliui_unix_file *file, bool data_only);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_file_chmod(libliui_unix_file *file, uint32_t mode);
 
 /*
  * Native directory iteration. Names are returned as raw bytes without a NUL
@@ -114,6 +130,13 @@ LIBLIUI_UNIX_API libliui_result
 libliui_unix_client_file_open(libliui_unix_client *client,
                               const char *path, uint32_t path_length,
                               uint32_t flags, uint64_t *out_handle);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_file_open_beneath(libliui_unix_client *client,
+                                      const char *root, uint32_t root_length,
+                                      const char *path, uint32_t path_length,
+                                      uint32_t flags,
+                                      uint64_t *out_handle);
 
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_client_file_close(libliui_unix_client *client,

@@ -3287,6 +3287,8 @@ int main() {
             "ss -K dst 1.2.3.4",
             "journalctl --vacuum-time=1s",
             "journalctl --rotate",
+            "journalctl --smart-relinquish-var",
+            "journalctl --synchronize-on-exit",
             "git branch newbranch",
             "git branch --set-upstream-to=origin/main",
             "git tag --edit-description",
@@ -4875,6 +4877,38 @@ int main() {
                                       std::istreambuf_iterator<char>());
             check(content == "symlink-new\n",
                   "fs_edit through a symlink edited the target file");
+        }
+
+        // The anchored replace rejects a stale content hash even when the
+        // target stat is still the expected version.
+        {
+            const std::filesystem::path cas_file = edit_dir / "cas.txt";
+            {
+                std::ofstream out(cas_file);
+                out << "cas\n";
+            }
+            jing::LocalFileProvider provider;
+            jing::FileOpenOptions options;
+            options.read = true;
+            options.no_symlinks = true;
+            auto handle = provider.open(cas_file.string(), options);
+            check(handle.has_value(), "open CAS fixture");
+            if (handle) {
+                const auto stat = (*handle)->stat();
+                check(stat.has_value(), "stat CAS fixture");
+                const std::string replacement = "new\n";
+                const auto bytes = std::span<const std::uint8_t>(
+                    reinterpret_cast<const std::uint8_t *>(
+                        replacement.data()),
+                    replacement.size());
+                auto stale = provider.replace_beneath_checked(
+                    edit_dir.string(), cas_file.string(), bytes,
+                    stat ? stat->mode : 0600, stat ? *stat : jing::FileStat{},
+                    0);
+                check(!stale &&
+                          stale.error().code == LIBLIUI_RESULT_INVALID_STATE,
+                      "anchored replace rejects stale content hash");
+            }
         }
 
         // The cross-process flock on the canonical path actually blocks

@@ -5,6 +5,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <nlohmann/json.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -181,6 +183,168 @@ int main(int argc, char **argv) {
             return 1;
         }
         std::filesystem::remove(link, remote_error);
+        std::filesystem::remove(target, remote_error);
+    }
+    {
+        const std::filesystem::path rooted =
+            remote_base / "remote-client-beneath";
+        std::filesystem::remove(rooted, remote_error);
+        FileOpenOptions options;
+        options.read = true;
+        options.write = true;
+        options.create = true;
+        options.truncate = true;
+        options.no_symlinks = true;
+        auto file = RemoteFile::open_beneath(
+            *remote_client, remote_base.string(),
+            rooted.filename().string(), options);
+        if (!file) {
+            std::fprintf(stderr, "remote beneath open failed: %s\n",
+                         file.error().message.c_str());
+            return 1;
+        }
+        const std::string payload = "rooted";
+        const auto bytes = std::span<const std::uint8_t>(
+            reinterpret_cast<const std::uint8_t *>(payload.data()),
+            payload.size());
+        auto written = file->write(0, bytes);
+        if (!written || *written != payload.size() ||
+            !file->sync(false)) {
+            std::fprintf(stderr, "remote beneath write failed\n");
+            return 1;
+        }
+        const auto read_back = file->read(0, 64);
+        if (!read_back || read_back->data != payload) {
+            std::fprintf(stderr, "remote beneath content mismatch\n");
+            return 1;
+        }
+        std::filesystem::remove(rooted, remote_error);
+    }
+    {
+        const std::filesystem::path target =
+            remote_base / "remote-client-stage";
+        std::filesystem::remove(target, remote_error);
+        nlohmann::json stage;
+        stage["op"] = "file.stage";
+        stage["root"] = remote_base.string();
+        stage["path"] = target.filename().string();
+        const auto staged = remote_client->request_json(stage.dump());
+        if (!staged) {
+            std::fprintf(stderr, "remote stage failed: %.*s\n",
+                         static_cast<int>(staged.error().message.size()),
+                         staged.error().message.data());
+            return 1;
+        }
+        std::uint64_t handle = 0;
+        try {
+            const auto response = nlohmann::json::parse(*staged);
+            handle = response.at("handle").get<std::uint64_t>();
+        } catch (...) {
+            std::fprintf(stderr, "invalid remote stage response\n");
+            return 1;
+        }
+        auto file = RemoteFile::adopt(*remote_client, handle);
+        if (!file) {
+            std::fprintf(stderr, "remote stage adopt failed\n");
+            return 1;
+        }
+        const std::string payload = "staged";
+        const auto bytes = std::span<const std::uint8_t>(
+            reinterpret_cast<const std::uint8_t *>(payload.data()),
+            payload.size());
+        if (!file->write(0, bytes) || !file->sync(false)) {
+            std::fprintf(stderr, "remote stage write failed\n");
+            return 1;
+        }
+        nlohmann::json commit;
+        commit["op"] = "file.commit";
+        commit["handle"] = handle;
+        commit["mode"] = 0600;
+        if (!remote_client->request_json(commit.dump())) {
+            std::fprintf(stderr, "remote stage commit failed\n");
+            return 1;
+        }
+        std::ifstream in(target);
+        const std::string content((std::istreambuf_iterator<char>(in)),
+                                  std::istreambuf_iterator<char>());
+        if (content != payload) {
+            std::fprintf(stderr, "remote stage content mismatch\n");
+            return 1;
+        }
+        std::filesystem::remove(target, remote_error);
+    }
+    {
+        const std::filesystem::path target =
+            remote_base / "remote-client-stage-stale";
+        {
+            std::ofstream out(target);
+            out << "stable\n";
+        }
+        FileOpenOptions read_options;
+        read_options.read = true;
+        read_options.no_symlinks = true;
+        auto current = RemoteFile::open_beneath(
+            *remote_client, remote_base.string(), target.filename().string(),
+            read_options);
+        if (!current) {
+            std::fprintf(stderr, "remote stale fixture open failed\n");
+            return 1;
+        }
+        const auto stat = current->stat();
+        if (!stat) {
+            std::fprintf(stderr, "remote stale fixture stat failed\n");
+            return 1;
+        }
+        nlohmann::json stage;
+        stage["op"] = "file.stage";
+        stage["root"] = remote_base.string();
+        stage["path"] = target.filename().string();
+        const auto staged = remote_client->request_json(stage.dump());
+        if (!staged) {
+            std::fprintf(stderr, "remote stale stage failed\n");
+            return 1;
+        }
+        std::uint64_t handle = 0;
+        try {
+            handle = nlohmann::json::parse(*staged).at("handle")
+                         .get<std::uint64_t>();
+        } catch (...) {
+            std::fprintf(stderr, "invalid remote stale stage response\n");
+            return 1;
+        }
+        auto file = RemoteFile::adopt(*remote_client, handle);
+        if (!file) {
+            std::fprintf(stderr, "remote stale adopt failed\n");
+            return 1;
+        }
+        const std::string payload = "changed\n";
+        const auto bytes = std::span<const std::uint8_t>(
+            reinterpret_cast<const std::uint8_t *>(payload.data()),
+            payload.size());
+        if (!file->write(0, bytes) || !file->sync(false)) {
+            std::fprintf(stderr, "remote stale write failed\n");
+            return 1;
+        }
+        nlohmann::json commit;
+        commit["op"] = "file.commit";
+        commit["handle"] = handle;
+        commit["expected_inode"] = stat->inode;
+        commit["expected_device"] = stat->device;
+        commit["expected_size"] = stat->size;
+        commit["expected_ctime_ms"] = stat->ctime_ms;
+        commit["expected_mtime_ns"] = stat->mtime_ns;
+        commit["expected_hash"] = 0;
+        if (remote_client->request_json(commit.dump())) {
+            std::fprintf(stderr, "remote stale commit unexpectedly succeeded\n");
+            return 1;
+        }
+        std::ifstream in(target);
+        const std::string content((std::istreambuf_iterator<char>(in)),
+                                  std::istreambuf_iterator<char>());
+        if (content != "stable\n") {
+            std::fprintf(stderr, "remote stale commit changed target\n");
+            return 1;
+        }
         std::filesystem::remove(target, remote_error);
     }
     {

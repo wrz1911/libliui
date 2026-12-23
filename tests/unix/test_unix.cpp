@@ -202,6 +202,19 @@ int main() {
         check(!linked_path &&
                   linked_path.error().system_error == ELOOP,
               "no_symlinks rejects a symlink path");
+        const std::filesystem::path private_path = directory / "private";
+        FileOpenOptions private_options;
+        private_options.read = false;
+        private_options.write = true;
+        private_options.create = true;
+        private_options.private_mode = true;
+        auto private_file = File::open(private_path.string(), private_options);
+        check(private_file.has_value(), "private create succeeds");
+        if (private_file) {
+            const auto info = private_file->stat();
+            check(info && (info->mode & 0777u) == 0600u,
+                  "private create uses mode 0600");
+        }
         std::filesystem::remove_all(directory, error);
     }
     {

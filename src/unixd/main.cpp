@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <fstream>
 #include <fcntl.h>
+#include <linux/openat2.h>
 #include <limits>
 #include <map>
 #include <memory>
@@ -37,6 +38,7 @@
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/ioctl.h>
 #include <sys/random.h>
@@ -89,8 +91,34 @@ std::uint64_t send_timeout_ms = default_send_timeout_ms;
 std::uint64_t shell_memory_limit_bytes =
     default_shell_memory_limit_bytes;
 std::uint32_t shell_pids_limit = default_shell_pids_limit;
+std::string shell_cpu_max;
+bool require_shell_cgroup = false;
+std::vector<std::string> auth_tokens;
 
 void on_signal(int) { stop_requested = 1; }
+
+bool constant_time_equal(std::string_view left, std::string_view right) {
+    if (left.size() != right.size()) {
+        return false;
+    }
+    unsigned char difference = 0;
+    for (std::size_t index = 0; index < left.size(); ++index) {
+        difference |= static_cast<unsigned char>(left[index]) ^
+                      static_cast<unsigned char>(right[index]);
+    }
+    return difference == 0;
+}
+
+bool token_authorized(std::string_view token) {
+    if (auth_tokens.empty()) {
+        return true;
+    }
+    bool matched = false;
+    for (const std::string &allowed : auth_tokens) {
+        matched = constant_time_equal(token, allowed) || matched;
+    }
+    return matched;
+}
 
 // Best-effort cgroup v2 limits for unixd shell jobs. The service may not own
 // a writable delegated subtree; in that case commands still run with the
@@ -162,7 +190,8 @@ std::filesystem::path shell_cgroup_parent() {
 }
 
 std::filesystem::path create_shell_cgroup() {
-    if (shell_memory_limit_bytes == 0 && shell_pids_limit == 0) {
+    if (!require_shell_cgroup && shell_memory_limit_bytes == 0 &&
+        shell_pids_limit == 0 && shell_cpu_max.empty()) {
         return {};
     }
     const std::filesystem::path parent = shell_cgroup_parent();
@@ -202,6 +231,13 @@ std::filesystem::path create_shell_cgroup() {
     }
     if (shell_pids_limit > 0) {
         ok = ok && limit_file("pids.max", shell_pids_limit);
+    }
+    if (!shell_cpu_max.empty()) {
+        const std::filesystem::path cpu_path = created / "cpu.max";
+        std::error_code error;
+        if (std::filesystem::exists(cpu_path, error)) {
+            ok = ok && write_cgroup_text(cpu_path, shell_cpu_max);
+        }
     }
     if (std::getenv("LIBLIUI_UNIXD_DEBUG_CGROUP") != nullptr) {
         std::fprintf(stderr, "unixd cgroup create %s ok=%d\n",
@@ -988,6 +1024,22 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
                           LIBLIUI_RESULT_PLATFORM);
     }
     session->cgroup = create_shell_cgroup();
+    if (require_shell_cgroup && session->cgroup.empty()) {
+        {
+            std::lock_guard lock(sessions_mutex);
+            sessions.erase(id);
+        }
+        if (session->input_fd >= 0) {
+            (void)::close(session->input_fd);
+            session->input_fd = -1;
+        }
+        if (stdin_read >= 0) {
+            (void)::close(stdin_read);
+        }
+        return send_error(fd,
+                          "shell cgroup limits are required but unavailable",
+                          LIBLIUI_RESULT_INVALID_STATE);
+    }
     if (tty) {
         std::thread([session, command, timeout_ms, pty_master,
                      pty_slave]() {
@@ -1507,6 +1559,10 @@ bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
     ShellStreamContext context;
     context.fd = fd;
     std::filesystem::path cgroup = create_shell_cgroup();
+    if (require_shell_cgroup && cgroup.empty()) {
+        return send_error(fd, "shell cgroup limits are required but unavailable",
+                          LIBLIUI_RESULT_INVALID_STATE);
+    }
     const libliui_result code =
         libliui_unix_shell_run_stream_io(
             command.data(), static_cast<std::uint32_t>(command.size()),
@@ -1646,13 +1702,140 @@ bool valid_remote_base64(std::string_view input) {
     return true;
 }
 
+bool stage_target_parts(std::string_view path, std::string &parent,
+                        std::string &name) {
+    if (path.empty() || path.front() == '/') {
+        return false;
+    }
+    const std::filesystem::path relative(path);
+    for (const auto &part : relative) {
+        if (part == "..") {
+            return false;
+        }
+    }
+    name = relative.filename().string();
+    if (name.empty() || name == "." || name == "..") {
+        return false;
+    }
+    parent = relative.parent_path().string();
+    if (parent.empty()) {
+        parent = ".";
+    }
+    return true;
+}
+
+bool valid_root_directory(const std::string &root) {
+    if (root.empty() || root.front() != '/') {
+        return false;
+    }
+    const std::filesystem::path path(root);
+    for (const auto &part : path) {
+        if (part == "..") {
+            return false;
+        }
+    }
+    return true;
+}
+
+int open_root_directory(const std::string &root) {
+    if (!valid_root_directory(root)) {
+        errno = EINVAL;
+        return -1;
+    }
+    struct open_how how {};
+    how.flags =
+        static_cast<std::uint64_t>(O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    how.resolve = RESOLVE_NO_SYMLINKS;
+    return static_cast<int>(::syscall(
+        SYS_openat2, AT_FDCWD, root.c_str(), &how, sizeof(how)));
+}
+
+int open_parent_beneath(const std::string &root,
+                        const std::string &parent) {
+    const int root_fd = open_root_directory(root);
+    if (root_fd < 0) {
+        return -1;
+    }
+    if (parent.empty() || parent == ".") {
+        return root_fd;
+    }
+    struct open_how how {};
+    how.flags =
+        static_cast<std::uint64_t>(O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    how.resolve =
+        RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_SYMLINKS;
+    const int fd = static_cast<int>(::syscall(
+        SYS_openat2, root_fd, parent.c_str(), &how, sizeof(how)));
+    const int error = errno;
+    (void)::close(root_fd);
+    errno = error;
+    return fd;
+}
+
+bool make_stage_name(std::string &out) {
+    std::array<unsigned char, 12> bytes{};
+    std::size_t filled = 0;
+    while (filled < bytes.size()) {
+        const ssize_t count =
+            ::getrandom(bytes.data() + filled, bytes.size() - filled, 0);
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        if (count == 0) {
+            return false;
+        }
+        filled += static_cast<std::size_t>(count);
+    }
+    static constexpr char digits[] = "0123456789abcdef";
+    out = ".libliui-stage-";
+    for (const unsigned char byte : bytes) {
+        out.push_back(digits[byte >> 4]);
+        out.push_back(digits[byte & 0x0f]);
+    }
+    return true;
+}
+
+std::uint64_t file_content_hash(std::string_view data) {
+    std::uint64_t hash = 1469598103934665603ull;
+    for (const unsigned char byte : data) {
+        hash ^= byte;
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+struct StagedFile {
+    std::string root;
+    std::string parent;
+    std::string target;
+    std::string temp;
+};
+
+void unlink_staged_file(const StagedFile &stage) {
+    const int dir_fd = open_parent_beneath(stage.root, stage.parent);
+    if (dir_fd < 0) {
+        return;
+    }
+    (void)::unlinkat(dir_fd, stage.temp.c_str(), 0);
+    (void)::close(dir_fd);
+}
+
 struct RemoteFileSet {
+    bool authenticated = auth_tokens.empty();
     std::unordered_map<std::uint64_t, libliui_unix_file *> files;
     std::unordered_map<std::uint64_t, libliui_unix_directory *> directories;
+    std::unordered_map<std::uint64_t, StagedFile> stages;
     std::unordered_map<std::uint64_t, int> locks;
     std::uint64_t next_handle = 1;
 
     ~RemoteFileSet() {
+        for (auto &[id, stage] : stages) {
+            (void)id;
+            unlink_staged_file(stage);
+        }
         for (auto &[id, file] : files) {
             (void)id;
             (void)libliui_unix_file_close(file);
@@ -1712,7 +1895,7 @@ bool handle_file_open(int fd, RemoteFileSet &state,
         LIBLIUI_UNIX_FILE_READ | LIBLIUI_UNIX_FILE_WRITE |
         LIBLIUI_UNIX_FILE_CREATE | LIBLIUI_UNIX_FILE_TRUNCATE |
         LIBLIUI_UNIX_FILE_EXCLUSIVE | LIBLIUI_UNIX_FILE_NOFOLLOW |
-        LIBLIUI_UNIX_FILE_NO_SYMLINKS;
+        LIBLIUI_UNIX_FILE_NO_SYMLINKS | LIBLIUI_UNIX_FILE_PRIVATE;
     if (!remote_path(request, path) ||
         !remote_u64(request, "flags", flags) ||
         flags > std::numeric_limits<std::uint32_t>::max() ||
@@ -1725,9 +1908,22 @@ bool handle_file_open(int fd, RemoteFileSet &state,
                           LIBLIUI_RESULT_INVALID_STATE);
     }
     libliui_unix_file *raw = nullptr;
-    const libliui_result opened = libliui_unix_file_open(
-        path.data(), static_cast<std::uint32_t>(path.size()),
-        static_cast<std::uint32_t>(flags), &raw);
+    std::string root;
+    libliui_result opened = LIBLIUI_RESULT_INVALID_ARGUMENT;
+    if (request.contains("root")) {
+        if (!remote_path_field(request, "root", root)) {
+            return send_error(fd, "file.open root must be a nonempty string",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        opened = libliui_unix_file_open_beneath(
+            root.data(), static_cast<std::uint32_t>(root.size()),
+            path.data(), static_cast<std::uint32_t>(path.size()),
+            static_cast<std::uint32_t>(flags), &raw);
+    } else {
+        opened = libliui_unix_file_open(
+            path.data(), static_cast<std::uint32_t>(path.size()),
+            static_cast<std::uint32_t>(flags), &raw);
+    }
     const int error = errno;
     if (opened != LIBLIUI_RESULT_OK || raw == nullptr) {
         return send_file_error(fd, "file.open failed", opened, error);
@@ -1738,6 +1934,218 @@ bool handle_file_open(int fd, RemoteFileSet &state,
     state.files.emplace(handle, raw);
     file.release();
     return send_result(fd, nlohmann::json{{"handle", handle}});
+}
+
+bool handle_file_stage(int fd, RemoteFileSet &state,
+                       const nlohmann::json &request) {
+    std::string root;
+    std::string target;
+    if (!remote_path_field(request, "root", root) ||
+        !remote_path(request, target)) {
+        return send_error(fd,
+                          "file.stage requires root and path",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    if (!valid_root_directory(root)) {
+        return send_error(fd, "file.stage root must be absolute",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::string parent;
+    std::string name;
+    if (!stage_target_parts(target, parent, name)) {
+        return send_error(fd,
+                          "file.stage path must be relative and nonempty",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    if (state.files.size() >= max_open_files) {
+        return send_error(fd, "too many open file handles",
+                          LIBLIUI_RESULT_INVALID_STATE);
+    }
+    std::string temp;
+    libliui_unix_file *raw = nullptr;
+    libliui_result opened = LIBLIUI_RESULT_INVALID_ARGUMENT;
+    const std::uint32_t flags =
+        LIBLIUI_UNIX_FILE_WRITE | LIBLIUI_UNIX_FILE_CREATE |
+        LIBLIUI_UNIX_FILE_TRUNCATE | LIBLIUI_UNIX_FILE_EXCLUSIVE |
+        LIBLIUI_UNIX_FILE_NOFOLLOW | LIBLIUI_UNIX_FILE_NO_SYMLINKS;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        if (!make_stage_name(temp)) {
+            return send_file_error(fd, "file.stage name failed",
+                                   LIBLIUI_RESULT_PLATFORM, 0);
+        }
+        const std::string relative =
+            parent == "." ? temp : parent + "/" + temp;
+        opened = libliui_unix_file_open_beneath(
+            root.data(), static_cast<std::uint32_t>(root.size()),
+            relative.data(),
+            static_cast<std::uint32_t>(relative.size()), flags, &raw);
+        if (opened == LIBLIUI_RESULT_OK) {
+            break;
+        }
+        if (errno != EEXIST) {
+            return send_file_error(fd, "file.stage open failed", opened,
+                                   errno);
+        }
+        raw = nullptr;
+    }
+    if (opened != LIBLIUI_RESULT_OK || raw == nullptr) {
+        return send_file_error(fd, "file.stage open failed", opened, errno);
+    }
+    const std::uint64_t handle = state.next_handle++;
+    state.files.emplace(handle, raw);
+    state.stages.emplace(handle,
+                         StagedFile{root, parent, name, temp});
+    return send_result(fd, nlohmann::json{{"handle", handle}});
+}
+
+bool verify_commit_expected(int fd, const StagedFile &stage,
+                            const nlohmann::json &request) {
+    if (!request.contains("expected_inode")) {
+        return true;
+    }
+    std::uint64_t inode = 0;
+    std::uint64_t device = 0;
+    std::uint64_t size = 0;
+    std::uint64_t hash = 0;
+    if (!remote_u64(request, "expected_inode", inode) ||
+        !remote_u64(request, "expected_device", device) ||
+        !remote_u64(request, "expected_size", size) ||
+        !remote_u64(request, "expected_hash", hash) ||
+        !request.contains("expected_ctime_ms") ||
+        !request["expected_ctime_ms"].is_number_integer() ||
+        !request.contains("expected_mtime_ns") ||
+        !request["expected_mtime_ns"].is_number_integer()) {
+        (void)send_error(fd, "file.commit expected version is invalid",
+                         LIBLIUI_RESULT_INVALID_ARGUMENT);
+        return false;
+    }
+    const std::int64_t ctime =
+        request["expected_ctime_ms"].get<std::int64_t>();
+    const std::int64_t mtime_ns =
+        request["expected_mtime_ns"].get<std::int64_t>();
+    const std::string relative =
+        stage.parent == "." ? stage.target
+                            : stage.parent + "/" + stage.target;
+    libliui_unix_file *target = nullptr;
+    const std::uint32_t flags =
+        LIBLIUI_UNIX_FILE_READ | LIBLIUI_UNIX_FILE_NOFOLLOW |
+        LIBLIUI_UNIX_FILE_NO_SYMLINKS;
+    const libliui_result opened = libliui_unix_file_open_beneath(
+        stage.root.data(), static_cast<std::uint32_t>(stage.root.size()),
+        relative.data(), static_cast<std::uint32_t>(relative.size()),
+        flags, &target);
+    if (opened != LIBLIUI_RESULT_OK || target == nullptr) {
+        (void)send_file_error(fd, "file.commit target changed",
+                              LIBLIUI_RESULT_INVALID_STATE, errno);
+        return false;
+    }
+    libliui_unix_file_stat info {};
+    info.struct_size = sizeof(info);
+    const libliui_result stat_result =
+        libliui_unix_file_get_stat(target, &info);
+    bool matches =
+        stat_result == LIBLIUI_RESULT_OK && info.inode == inode &&
+        info.device == device && info.size == size &&
+        info.ctime_ms == ctime && info.mtime_ns == mtime_ns;
+    std::string content;
+    const std::uint64_t limit = 64ull * 1024ull * 1024ull;
+    if (size > limit) {
+        matches = false;
+    }
+    for (std::uint64_t offset = 0; matches; ) {
+        std::array<std::uint8_t, 1u << 20> chunk{};
+        std::uint32_t length = 0;
+        bool eof = false;
+        const libliui_result read_result = libliui_unix_file_read(
+            target, offset, chunk.data(),
+            static_cast<std::uint32_t>(chunk.size()), &length, &eof);
+        if (read_result != LIBLIUI_RESULT_OK) {
+            matches = false;
+            break;
+        }
+        content.append(reinterpret_cast<const char *>(chunk.data()),
+                       length);
+        offset += length;
+        if (content.size() > limit) {
+            matches = false;
+            break;
+        }
+        if (eof || length == 0) {
+            break;
+        }
+    }
+    if (matches) {
+        matches = file_content_hash(content) == hash;
+    }
+    (void)libliui_unix_file_close(target);
+    if (!matches) {
+        (void)send_error(fd, "file.commit target changed",
+                         LIBLIUI_RESULT_INVALID_STATE);
+        return false;
+    }
+    return true;
+}
+
+bool handle_file_commit(int fd, RemoteFileSet &state,
+                        const nlohmann::json &request) {
+    std::uint64_t handle = 0;
+    if (!remote_u64(request, "handle", handle)) {
+        return send_error(fd, "file.commit requires handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto staged = state.stages.find(handle);
+    const auto file = state.files.find(handle);
+    if (staged == state.stages.end() || file == state.files.end()) {
+        return send_error(fd, "unknown staged file handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::uint64_t mode = 0;
+    if (request.contains("mode") &&
+        (!remote_u64(request, "mode", mode) || mode > 07777u)) {
+        return send_error(fd, "file.commit mode must be 0..07777",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    if (!verify_commit_expected(fd, staged->second, request)) {
+        return true;
+    }
+    const int dir_fd =
+        open_parent_beneath(staged->second.root, staged->second.parent);
+    if (dir_fd < 0) {
+        return send_file_error(fd, "file.commit parent invalid",
+                               LIBLIUI_RESULT_PLATFORM, errno);
+    }
+    if (mode != 0 &&
+        libliui_unix_file_chmod(file->second,
+                                static_cast<std::uint32_t>(mode)) !=
+            LIBLIUI_RESULT_OK) {
+        const int error = errno;
+        (void)::close(dir_fd);
+        return send_file_error(fd, "file.commit chmod failed",
+                               LIBLIUI_RESULT_PLATFORM, error);
+    }
+    if (libliui_unix_file_sync(file->second, false) !=
+        LIBLIUI_RESULT_OK) {
+        const int error = errno;
+        (void)::close(dir_fd);
+        return send_file_error(fd, "file.commit sync failed",
+                               LIBLIUI_RESULT_PLATFORM, error);
+    }
+    if (::renameat(dir_fd, staged->second.temp.c_str(), dir_fd,
+                   staged->second.target.c_str()) != 0) {
+        const int error = errno;
+        (void)::close(dir_fd);
+        return send_file_error(fd, "file.commit rename failed",
+                               LIBLIUI_RESULT_PLATFORM, error);
+    }
+    state.stages.erase(staged);
+    if (::fsync(dir_fd) != 0) {
+        const int error = errno;
+        (void)::close(dir_fd);
+        return send_file_error(fd, "file.commit directory sync failed",
+                               LIBLIUI_RESULT_PLATFORM, error);
+    }
+    (void)::close(dir_fd);
+    return send_result(fd, nlohmann::json::object());
 }
 
 bool handle_file_read(int fd, RemoteFileSet &state,
@@ -1902,6 +2310,11 @@ bool handle_file_close(int fd, RemoteFileSet &state,
     if (found == state.files.end()) {
         return send_error(fd, "unknown file handle",
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto staged = state.stages.find(handle);
+    if (staged != state.stages.end()) {
+        unlink_staged_file(staged->second);
+        state.stages.erase(staged);
     }
     libliui_unix_file *file = found->second;
     state.files.erase(found);
@@ -2259,7 +2672,8 @@ HostIdentity read_host_identity() {
     return identity;
 }
 
-bool handle_hello(int fd, const nlohmann::json &request) {
+bool handle_hello(int fd, const nlohmann::json &request,
+                  RemoteFileSet &state) {
     if (request.contains("protocol")) {
         if (!request["protocol"].is_string() ||
             request["protocol"].get<std::string>() !=
@@ -2267,6 +2681,17 @@ bool handle_hello(int fd, const nlohmann::json &request) {
             return send_error(fd, "unsupported protocol",
                               LIBLIUI_RESULT_UNSUPPORTED);
         }
+    }
+    if (!auth_tokens.empty()) {
+        const std::string token =
+            request.contains("token") && request["token"].is_string()
+                ? request["token"].get<std::string>()
+                : std::string();
+        if (!token_authorized(token)) {
+            return send_error(fd, "token authorization required",
+                              LIBLIUI_RESULT_UNSUPPORTED);
+        }
+        state.authenticated = true;
     }
     nlohmann::json response;
     response["ok"] = true;
@@ -2291,6 +2716,7 @@ bool handle_hello(int fd, const nlohmann::json &request) {
              "shell.signal", "shell.stop", "file.open", "file.read",
              "file.write", "file.truncate", "file.stat", "file.sync",
              "file.close", "file.canonical", "file.rename", "file.remove",
+             "file.stage", "file.commit",
              "file.lock", "file.unlock", "directory.open",
              "directory.next",
              "directory.close"});
@@ -2307,7 +2733,11 @@ bool handle_request(int fd, RemoteFileSet &files,
     }
     const std::string op = request["op"].get<std::string>();
     if (op == "hello") {
-        return handle_hello(fd, request);
+        return handle_hello(fd, request, files);
+    }
+    if (!files.authenticated) {
+        return send_error(fd, "token authorization required",
+                          LIBLIUI_RESULT_UNSUPPORTED);
     }
     if (op == "environment") {
         return handle_environment(fd);
@@ -2362,6 +2792,12 @@ bool handle_request(int fd, RemoteFileSet &files,
     }
     if (op == "file.remove") {
         return handle_file_remove(fd, request);
+    }
+    if (op == "file.stage") {
+        return handle_file_stage(fd, files, request);
+    }
+    if (op == "file.commit") {
+        return handle_file_commit(fd, files, request);
     }
     if (op == "file.lock") {
         return handle_file_lock(fd, files, request);
@@ -2590,6 +3026,72 @@ void configure_shell_limits() {
     } else {
         shell_pids_limit = static_cast<std::uint32_t>(pids);
     }
+    if (const char *cpu = std::getenv("LIBLIUI_UNIXD_SHELL_CPU_MAX");
+        cpu != nullptr && *cpu != '\0') {
+        const std::string_view text(cpu);
+        bool valid = text == "max";
+        if (!valid) {
+            const std::size_t space = text.find(' ');
+            if (space != std::string_view::npos &&
+                space + 1 < text.size() &&
+                text.find(' ', space + 1) == std::string_view::npos) {
+                const auto number = [](std::string_view value) {
+                    if (value.empty()) {
+                        return false;
+                    }
+                    for (const char character : value) {
+                        if (character < '0' || character > '9') {
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+                valid = number(text.substr(0, space)) &&
+                        number(text.substr(space + 1));
+            }
+        }
+        if (valid) {
+            shell_cpu_max = std::string(text);
+        } else {
+            std::fprintf(stderr,
+                         "unixd: ignoring invalid "
+                         "LIBLIUI_UNIXD_SHELL_CPU_MAX=%s\n", cpu);
+        }
+    }
+    if (const char *required =
+            std::getenv("LIBLIUI_UNIXD_REQUIRE_SHELL_CGROUP");
+        required != nullptr && *required != '\0') {
+        const std::string_view value(required);
+        require_shell_cgroup =
+            value == "1" || value == "true" || value == "yes" ||
+            value == "on";
+    }
+}
+
+void configure_auth_tokens() {
+    const auto append = [](const char *name) {
+        const char *value = std::getenv(name);
+        if (value == nullptr || *value == '\0') {
+            return;
+        }
+        std::string_view text(value);
+        while (!text.empty()) {
+            const std::size_t comma = text.find(',');
+            const std::string_view token =
+                comma == std::string_view::npos
+                    ? text
+                    : text.substr(0, comma);
+            if (!token.empty()) {
+                auth_tokens.emplace_back(token);
+            }
+            if (comma == std::string_view::npos) {
+                break;
+            }
+            text.remove_prefix(comma + 1);
+        }
+    };
+    append("LIBLIUI_UNIXD_TOKEN");
+    append("LIBLIUI_UNIXD_TOKENS");
 }
 
 int create_listener(const std::string &path) {
@@ -2715,6 +3217,7 @@ int main(int argc, char **argv) {
     configure_max_open_files();
     configure_send_timeout();
     configure_shell_limits();
+    configure_auth_tokens();
     install_signal_handlers();
     const int listen_fd = create_listener(socket_path);
     if (listen_fd < 0) {

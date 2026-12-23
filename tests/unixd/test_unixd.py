@@ -635,6 +635,64 @@ def check_send_timeout(daemon: str, directory: str) -> bool:
                     process.wait(timeout=5)
 
 
+def check_token_auth(daemon: str, directory: str) -> bool:
+    """Optional token gate must reject pre-auth operations."""
+    path = os.path.join(directory, "unixd-token.sock")
+    env = os.environ.copy()
+    env["LIBLIUI_UNIXD_TOKEN"] = "test-token"
+    process = None
+    sock = None
+    try:
+        process = subprocess.Popen(
+            [daemon, "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        sock = connect_with_retry(path, time.monotonic() + 5)
+        denied = raw_call(sock, {"op": "environment"})
+        if denied is None or denied.get("ok"):
+            print("unixd allowed an operation before token auth",
+                  file=sys.stderr)
+            return False
+        bad = raw_call(
+            sock,
+            {"op": "hello", "protocol": "libliui-unix/0.1",
+             "token": "wrong-token"},
+        )
+        if bad is None or bad.get("ok"):
+            print("unixd accepted a wrong token", file=sys.stderr)
+            return False
+        good = call(
+            sock,
+            {"op": "hello", "protocol": "libliui-unix/0.1",
+             "token": "test-token"},
+        )
+        if not good["result"].get("protocol"):
+            print("unixd rejected the configured token", file=sys.stderr)
+            return False
+        environment = call(sock, {"op": "environment"})
+        if "Native Linux/UNIX environment." not in environment["result"]["text"]:
+            print("unixd token-authorized environment failed",
+                  file=sys.stderr)
+            return False
+        return True
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"unixd token auth test failed: {error}", file=sys.stderr)
+        return False
+    finally:
+        if sock is not None:
+            sock.close()
+        if process is not None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
+
 def check_session_limit(daemon: str, directory: str) -> bool:
     """Refuse shell.start when the configured session cap is reached."""
     path = os.path.join(directory, "unixd-sessions.sock")
@@ -1395,6 +1453,8 @@ def main() -> int:
             if not check_send_timeout(sys.argv[1], directory):
                 return 1
             if not check_session_limit(sys.argv[1], directory):
+                return 1
+            if not check_token_auth(sys.argv[1], directory):
                 return 1
         finally:
             if sock is not None:

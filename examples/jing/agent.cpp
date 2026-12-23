@@ -161,7 +161,8 @@ bool readonly_simple_command(const std::vector<std::string> &words) {
         // Maintenance modes rewrite the journal or its key state.
         static constexpr std::string_view mutating[] = {
             "--vacuum", "--rotate", "--flush", "--sync",
-            "--setup-keys", "--update-catalog", "--relinquish-var"};
+            "--setup-keys", "--update-catalog", "--relinquish-var",
+            "--smart-relinquish-var", "--synchronize-on-exit"};
         for (std::size_t index = 1; index < words.size(); ++index) {
             for (const std::string_view prefix : mutating) {
                 if (words[index].starts_with(prefix)) {
@@ -1962,6 +1963,15 @@ nlohmann::json file_stat_json(
     return value;
 }
 
+std::uint64_t content_hash(std::string_view data) {
+    std::uint64_t hash = 1469598103934665603ull;
+    for (const unsigned char byte : data) {
+        hash ^= byte;
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
 std::string shell_quote(std::string_view value) {
     std::string quoted = "'";
     for (const char character : value) {
@@ -2990,6 +3000,21 @@ bool Agent::within_workspace(std::string_view path) const {
     return true;
 }
 
+std::optional<std::string> Agent::workspace_anchor_root() const {
+    const std::filesystem::path root =
+        settings_.file_workspace_root.has_value()
+            ? *settings_.file_workspace_root
+            : settings_.workspace_root;
+    if (root.empty() || !file_provider_) {
+        return std::nullopt;
+    }
+    const auto canonical = file_provider_->canonical_path(root.string());
+    if (!canonical) {
+        return std::nullopt;
+    }
+    return *canonical;
+}
+
 void Agent::emit(AgentEventKind kind, std::string title,
                  std::string text, nlohmann::json history,
                  std::string call_id) const {
@@ -3840,7 +3865,14 @@ std::string Agent::fs_open(std::string_view arguments) {
     }
     options.nofollow = true;
     options.no_symlinks = true;
-    auto file = file_provider_->open(effective_path, options);
+    options.private_mode = true;
+    const std::optional<std::string> anchor_root =
+        within_workspace(effective_path) ? workspace_anchor_root()
+                                         : std::nullopt;
+    auto file = anchor_root
+                    ? file_provider_->open_beneath(
+                          *anchor_root, effective_path, options)
+                    : file_provider_->open(effective_path, options);
     if (!file) {
         return "文件打开失败: " + file.error().message;
     }
@@ -4034,7 +4066,13 @@ std::string Agent::fs_edit(std::string_view arguments) {
         libliui::native::FileOpenOptions options;
         options.read = true;
         options.no_symlinks = true;
-        auto file = file_provider_->open(effective_path, options);
+        const std::optional<std::string> anchor_root =
+            within_workspace(effective_path) ? workspace_anchor_root()
+                                             : std::nullopt;
+        auto file = anchor_root
+                        ? file_provider_->open_beneath(
+                              *anchor_root, effective_path, options)
+                        : file_provider_->open(effective_path, options);
         if (!file) {
             return "文件打开失败: " + file.error().message;
         }
@@ -4107,7 +4145,13 @@ std::string Agent::fs_edit(std::string_view arguments) {
         libliui::native::FileOpenOptions options;
         options.read = true;
         options.no_symlinks = true;
-        auto check = file_provider_->open(effective_path, options);
+        const std::optional<std::string> anchor_root =
+            within_workspace(effective_path) ? workspace_anchor_root()
+                                             : std::nullopt;
+        auto check = anchor_root
+                         ? file_provider_->open_beneath(
+                               *anchor_root, effective_path, options)
+                         : file_provider_->open(effective_path, options);
         if (!check) {
             return "文件在编辑期间被删除或无法打开，未写入";
         }
@@ -4124,8 +4168,16 @@ std::string Agent::fs_edit(std::string_view arguments) {
     const auto bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t *>(edited.data()),
         edited.size());
+    const std::optional<std::string> anchor_root =
+        within_workspace(effective_path) ? workspace_anchor_root()
+                                         : std::nullopt;
+    const std::uint64_t original_hash = content_hash(content);
     const auto replaced =
-        file_provider_->replace(effective_path, bytes, before.mode);
+        anchor_root
+            ? file_provider_->replace_beneath_checked(
+                  *anchor_root, effective_path, bytes, before.mode,
+                  before, original_hash)
+            : file_provider_->replace(effective_path, bytes, before.mode);
     if (!replaced) {
         return "文件写入失败: " + replaced.error().message;
     }

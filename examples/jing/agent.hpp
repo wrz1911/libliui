@@ -601,6 +601,8 @@ private:
     [[nodiscard]] std::size_t history_message_bytes(
         std::size_t index) const;
     [[nodiscard]] bool within_workspace(std::string_view path) const;
+    [[nodiscard]] std::optional<std::string>
+    workspace_anchor_root() const;
 
     AgentSettings settings_;
     ModelFn model_;

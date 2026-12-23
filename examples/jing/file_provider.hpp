@@ -61,6 +61,17 @@ public:
         std::unique_ptr<FileHandle>, FileError>
     open(std::string_view path, FileOpenOptions options) const = 0;
 
+    // Open an absolute path while anchoring resolution to the absolute root
+    // directory with openat2(RESOLVE_BENEATH). The default is only for test
+    // providers; Local/Remote override it with real fd-anchored opens.
+    [[nodiscard]] virtual std::expected<
+        std::unique_ptr<FileHandle>, FileError>
+    open_beneath(std::string_view root, std::string_view path,
+                 FileOpenOptions options) const {
+        (void)root;
+        return open(path, options);
+    }
+
     [[nodiscard]] virtual std::expected<DirectoryListing, FileError>
     list(std::string_view path, std::uint32_t limit) const = 0;
 
@@ -75,6 +86,25 @@ public:
     [[nodiscard]] virtual std::expected<void, FileError>
     replace(std::string_view path, std::span<const std::uint8_t> data,
             std::uint32_t mode) const = 0;
+
+    [[nodiscard]] virtual std::expected<void, FileError>
+    replace_beneath(std::string_view root, std::string_view path,
+                    std::span<const std::uint8_t> data,
+                    std::uint32_t mode) const {
+        (void)root;
+        return replace(path, data, mode);
+    }
+
+    [[nodiscard]] virtual std::expected<void, FileError>
+    replace_beneath_checked(std::string_view root, std::string_view path,
+                            std::span<const std::uint8_t> data,
+                            std::uint32_t mode, const FileStat &expected,
+                            std::uint64_t expected_hash) const {
+        (void)root;
+        (void)expected;
+        (void)expected_hash;
+        return replace(path, data, mode);
+    }
 
     // Cross-process exclusive lock keyed by the canonical path. Serializes
     // read-modify-write edits between processes (GUI, headless daemon,
@@ -106,6 +136,10 @@ public:
     [[nodiscard]] std::expected<std::unique_ptr<FileHandle>, FileError>
     open(std::string_view path, FileOpenOptions options) const override;
 
+    [[nodiscard]] std::expected<std::unique_ptr<FileHandle>, FileError>
+    open_beneath(std::string_view root, std::string_view path,
+                 FileOpenOptions options) const override;
+
     [[nodiscard]] std::expected<DirectoryListing, FileError>
     list(std::string_view path, std::uint32_t limit) const override;
 
@@ -115,6 +149,17 @@ public:
     [[nodiscard]] std::expected<void, FileError>
     replace(std::string_view path, std::span<const std::uint8_t> data,
             std::uint32_t mode) const override;
+
+    [[nodiscard]] std::expected<void, FileError>
+    replace_beneath(std::string_view root, std::string_view path,
+                    std::span<const std::uint8_t> data,
+                    std::uint32_t mode) const override;
+
+    [[nodiscard]] std::expected<void, FileError>
+    replace_beneath_checked(std::string_view root, std::string_view path,
+                            std::span<const std::uint8_t> data,
+                            std::uint32_t mode, const FileStat &expected,
+                            std::uint64_t expected_hash) const override;
 
     [[nodiscard]] std::expected<std::unique_ptr<FileEditLock>, FileError>
     lock_path(std::string_view canonical_path) const override;
@@ -128,6 +173,10 @@ public:
     [[nodiscard]] std::expected<std::unique_ptr<FileHandle>, FileError>
     open(std::string_view path, FileOpenOptions options) const override;
 
+    [[nodiscard]] std::expected<std::unique_ptr<FileHandle>, FileError>
+    open_beneath(std::string_view root, std::string_view path,
+                 FileOpenOptions options) const override;
+
     [[nodiscard]] std::expected<DirectoryListing, FileError>
     list(std::string_view path, std::uint32_t limit) const override;
 
@@ -137,6 +186,17 @@ public:
     [[nodiscard]] std::expected<void, FileError>
     replace(std::string_view path, std::span<const std::uint8_t> data,
             std::uint32_t mode) const override;
+
+    [[nodiscard]] std::expected<void, FileError>
+    replace_beneath(std::string_view root, std::string_view path,
+                    std::span<const std::uint8_t> data,
+                    std::uint32_t mode) const override;
+
+    [[nodiscard]] std::expected<void, FileError>
+    replace_beneath_checked(std::string_view root, std::string_view path,
+                            std::span<const std::uint8_t> data,
+                            std::uint32_t mode, const FileStat &expected,
+                            std::uint64_t expected_hash) const override;
 
     [[nodiscard]] std::expected<std::unique_ptr<FileEditLock>, FileError>
     lock_path(std::string_view canonical_path) const override;

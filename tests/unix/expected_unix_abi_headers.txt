@@ -18,6 +18,7 @@ header libliui/unix/file.h
     LIBLIUI_UNIX_FILE_EXCLUSIVE = 16
     LIBLIUI_UNIX_FILE_NOFOLLOW = 32
     LIBLIUI_UNIX_FILE_NO_SYMLINKS = 64
+    LIBLIUI_UNIX_FILE_PRIVATE = 128
   struct libliui_unix_directory incomplete
   struct libliui_unix_file incomplete
   struct libliui_unix_file_stat size=72 align=8
@@ -43,6 +44,7 @@ header libliui/unix/file.h
   function libliui_unix_client_file_close : libliui_result (libliui_unix_client *, uint64_t)
   function libliui_unix_client_file_get_stat : libliui_result (libliui_unix_client *, uint64_t, libliui_unix_file_stat *)
   function libliui_unix_client_file_open : libliui_result (libliui_unix_client *, const char *, uint32_t, uint32_t, uint64_t *)
+  function libliui_unix_client_file_open_beneath : libliui_result (libliui_unix_client *, const char *, uint32_t, const char *, uint32_t, uint32_t, uint64_t *)
   function libliui_unix_client_file_read : libliui_result (libliui_unix_client *, uint64_t, uint64_t, uint8_t *, uint32_t, uint32_t *, _Bool *)
   function libliui_unix_client_file_sync : libliui_result (libliui_unix_client *, uint64_t, _Bool)
   function libliui_unix_client_file_truncate : libliui_result (libliui_unix_client *, uint64_t, uint64_t)
@@ -50,9 +52,11 @@ header libliui/unix/file.h
   function libliui_unix_directory_close : libliui_result (libliui_unix_directory *)
   function libliui_unix_directory_next : libliui_result (libliui_unix_directory *, char *, uint32_t, uint32_t *, uint32_t *)
   function libliui_unix_directory_open : libliui_result (const char *, uint32_t, libliui_unix_directory **)
+  function libliui_unix_file_chmod : libliui_result (libliui_unix_file *, uint32_t)
   function libliui_unix_file_close : libliui_result (libliui_unix_file *)
   function libliui_unix_file_get_stat : libliui_result (libliui_unix_file *, libliui_unix_file_stat *)
   function libliui_unix_file_open : libliui_result (const char *, uint32_t, uint32_t, libliui_unix_file **)
+  function libliui_unix_file_open_beneath : libliui_result (const char *, uint32_t, const char *, uint32_t, uint32_t, libliui_unix_file **)
   function libliui_unix_file_read : libliui_result (libliui_unix_file *, uint64_t, uint8_t *, uint32_t, uint32_t *, _Bool *)
   function libliui_unix_file_sync : libliui_result (libliui_unix_file *, _Bool)
   function libliui_unix_file_truncate : libliui_result (libliui_unix_file *, uint64_t)

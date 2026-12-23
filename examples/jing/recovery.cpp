@@ -185,9 +185,15 @@ git_changed_files(const std::filesystem::path &repository,
                   const std::filesystem::path &worktree,
                   const std::string &commit) {
     auto result = run_process(
-        {"git", "-C", worktree.string(),
+        {"git", "--no-pager",
+         "-c", "core.fsmonitor=false",
+         "-c", "core.hooksPath=/dev/null",
+         "-c", "diff.external=",
+         "-c", "credential.helper=",
+         "-C", worktree.string(),
          "--git-dir=" + repository.string(),
-         "--work-tree=" + worktree.string(), "diff", "--name-only",
+         "--work-tree=" + worktree.string(), "diff", "--no-ext-diff",
+         "--no-textconv", "--name-only",
          "-z", "--no-renames", commit, "--"});
     if (!result) {
         return std::unexpected(result.error());
@@ -255,7 +261,12 @@ restore_git_files(const std::filesystem::path &repository,
         }
     }
     std::vector<std::string> arguments = {
-        "git", "-C", worktree.string(),
+        "git", "--no-pager",
+        "-c", "core.fsmonitor=false",
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "diff.external=",
+        "-c", "credential.helper=",
+        "-C", worktree.string(),
         "--git-dir=" + repository.string(),
         "--work-tree=" + worktree.string(), "checkout", commit,
         "--"};

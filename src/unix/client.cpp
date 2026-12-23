@@ -562,6 +562,10 @@ libliui_unix_client_connect(const char *socket_path,
     nlohmann::json hello;
     hello["op"] = "hello";
     hello["protocol"] = std::string(protocol_name);
+    if (const char *token = std::getenv("LIBLIUI_UNIX_TOKEN");
+        token != nullptr && *token != '\0') {
+        hello["token"] = token;
+    }
     const auto response = request(client, hello);
     if (!response) {
         (void)::close(fd);
@@ -612,6 +616,10 @@ libliui_unix_client_reconnect(libliui_unix_client *client) {
     nlohmann::json hello;
     hello["op"] = "hello";
     hello["protocol"] = std::string(protocol_name);
+    if (const char *token = std::getenv("LIBLIUI_UNIX_TOKEN");
+        token != nullptr && *token != '\0') {
+        hello["token"] = token;
+    }
     const auto response = request(client, hello);
     if (!response) {
         (void)::close(client->fd);
@@ -812,6 +820,46 @@ libliui_unix_client_file_open(libliui_unix_client *client,
     try {
         nlohmann::json request;
         request["op"] = "file.open";
+        request["path"] = std::string(path, path_length);
+        request["flags"] = flags;
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        std::uint64_t handle = 0;
+        if (!remote_u64(*result, "handle", handle)) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        *out_handle = handle;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_file_open_beneath(libliui_unix_client *client,
+                                      const char *root, uint32_t root_length,
+                                      const char *path, uint32_t path_length,
+                                      uint32_t flags,
+                                      uint64_t *out_handle) {
+    if (client == nullptr || out_handle == nullptr) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_handle = 0;
+    if (!valid_remote_path(root, root_length) ||
+        !valid_remote_path(path, path_length)) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        nlohmann::json request;
+        request["op"] = "file.open";
+        request["root"] = std::string(root, root_length);
         request["path"] = std::string(path, path_length);
         request["flags"] = flags;
         int remote_error = 0;

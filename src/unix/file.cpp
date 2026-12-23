@@ -49,11 +49,9 @@ std::uint32_t file_kind_from_mode(mode_t mode) noexcept {
     return LIBLIUI_UNIX_FILE_OTHER;
 }
 
-} // namespace
-
-extern "C" libliui_result
-libliui_unix_file_open(const char *path, uint32_t path_length,
-                       uint32_t flags, libliui_unix_file **out_file) {
+libliui_result open_file(int dirfd, const char *path,
+                         uint32_t path_length, uint32_t flags,
+                         bool beneath, libliui_unix_file **out_file) {
     if (out_file == nullptr) {
         errno = EINVAL;
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -71,6 +69,8 @@ libliui_unix_file_open(const char *path, uint32_t path_length,
     const bool nofollow = (flags & LIBLIUI_UNIX_FILE_NOFOLLOW) != 0;
     const bool no_symlinks =
         (flags & LIBLIUI_UNIX_FILE_NO_SYMLINKS) != 0;
+    const bool private_mode =
+        (flags & LIBLIUI_UNIX_FILE_PRIVATE) != 0;
     if ((!read && !write) || (create && !write) ||
         (exclusive && !create) ||
         (truncate && !write)) {
@@ -100,10 +100,25 @@ libliui_unix_file_open(const char *path, uint32_t path_length,
     try {
         const std::string path_string(path, path_length);
         int fd = -1;
-        if (no_symlinks) {
+        if (beneath) {
+            if (path_string.empty() || path_string.front() == '/') {
+                errno = EINVAL;
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
             struct open_how how {};
             how.flags = static_cast<std::uint64_t>(posix_flags);
-            how.mode = create ? 0666u : 0u;
+            how.mode = create ? (private_mode ? 0600u : 0666u) : 0u;
+            how.resolve = RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS;
+            if (no_symlinks) {
+                how.resolve |= RESOLVE_NO_SYMLINKS;
+            }
+            fd = static_cast<int>(::syscall(
+                SYS_openat2, dirfd, path_string.c_str(), &how,
+                sizeof(how)));
+        } else if (no_symlinks) {
+            struct open_how how {};
+            how.flags = static_cast<std::uint64_t>(posix_flags);
+            how.mode = create ? (private_mode ? 0600u : 0666u) : 0u;
             how.resolve = RESOLVE_NO_SYMLINKS;
             fd = static_cast<int>(::syscall(
                 SYS_openat2, AT_FDCWD, path_string.c_str(), &how,
@@ -113,7 +128,7 @@ libliui_unix_file_open(const char *path, uint32_t path_length,
             }
         } else {
             fd = ::openat(AT_FDCWD, path_string.c_str(), posix_flags,
-                          0666);
+                          private_mode ? 0600 : 0666);
         }
         if (fd < 0) {
             return platform_error(errno);
@@ -129,6 +144,53 @@ libliui_unix_file_open(const char *path, uint32_t path_length,
     } catch (...) {
         return platform_error(ENOMEM);
     }
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_unix_file_open(const char *path, uint32_t path_length,
+                       uint32_t flags, libliui_unix_file **out_file) {
+    return open_file(AT_FDCWD, path, path_length, flags, false, out_file);
+}
+
+extern "C" libliui_result
+libliui_unix_file_open_beneath(const char *root, uint32_t root_length,
+                               const char *path, uint32_t path_length,
+                               uint32_t flags,
+                               libliui_unix_file **out_file) {
+    if (out_file == nullptr) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_file = nullptr;
+    if (!valid_path(root, root_length) ||
+        !valid_path(path, path_length)) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const std::string root_string(root, root_length);
+    if (root_string.empty() || root_string.front() != '/') {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    struct open_how root_how {};
+    root_how.flags =
+        static_cast<std::uint64_t>(O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    root_how.mode = 0;
+    root_how.resolve = RESOLVE_NO_SYMLINKS;
+    const int root_fd = static_cast<int>(::syscall(
+        SYS_openat2, AT_FDCWD, root_string.c_str(), &root_how,
+        sizeof(root_how)));
+    if (root_fd < 0) {
+        return platform_error(errno);
+    }
+    const libliui_result result =
+        open_file(root_fd, path, path_length, flags, true, out_file);
+    const int error = errno;
+    (void)::close(root_fd);
+    errno = error;
+    return result;
 }
 
 extern "C" libliui_result
@@ -405,6 +467,18 @@ libliui_unix_directory_close(libliui_unix_directory *directory) {
     directory->dir = nullptr;
     delete directory;
     if (::closedir(dir) != 0) {
+        return platform_error(errno);
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_unix_file_chmod(libliui_unix_file *file, uint32_t mode) {
+    if (file == nullptr || file->fd < 0 || (mode & ~07777u) != 0) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (::fchmod(file->fd, static_cast<mode_t>(mode)) != 0) {
         return platform_error(errno);
     }
     return LIBLIUI_RESULT_OK;
