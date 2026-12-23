@@ -12063,6 +12063,22 @@ public:
             desc.height = 34.0f;
             (void)libliui::ui::draw_text_field(
                 canvas, kimi_key_field_rect(), desc);
+            if (kimi_input_focused_ && kimi_edit_) {
+                const std::size_t cursor =
+                    std::min(kimi_edit_->cursor(), shown.size());
+                const std::string_view before =
+                    std::string_view(shown).substr(0, cursor);
+                const auto width = canvas.measure_text(
+                    before, TextRole::label, ThemeColor::text);
+                const Rect field = kimi_key_field_rect();
+                const float caret_x = std::min(
+                    field.x + 12.0f + (width ? *width : 0.0f),
+                    field.x + field.width - 4.0f);
+                (void)canvas.fill(
+                    Rect{caret_x, field.y + 8.0f, 2.0f,
+                         field.height - 16.0f},
+                    0.0f, ThemeColor::accent);
+            }
         }
         libliui::ui::ButtonDesc save_kimi;
         save_kimi.label = "保存 Kimi API key";
@@ -14016,7 +14032,7 @@ public:
                 if (contains(account_close_rect(), event.x, event.y)) {
                     account_panel_open_ = false;
                     host_input_focused_ = false;
-                    kimi_input_focused_ = false;
+                    set_kimi_input_focus(false);
                     snapshot_delete_pending_.clear();
                 } else if (contains(account_panel_rect(), event.x,
                                     event.y)) {
@@ -14042,26 +14058,26 @@ public:
                     if (switched_tab) {
                         snapshot_delete_pending_.clear();
                         host_input_focused_ = false;
-                        kimi_input_focused_ = false;
+                        set_kimi_input_focus(false);
                         host_delete_pending_.clear();
                     }
                     if (!switched_tab &&
                         settings_tab_ == SettingsTab::account &&
                         contains(kimi_key_field_rect(), event.x,
                                  event.y)) {
-                        kimi_input_focused_ = true;
+                        set_kimi_input_focus(true);
                     } else if (!switched_tab &&
                                settings_tab_ == SettingsTab::account &&
                                contains(kimi_key_save_rect(), event.x,
                                         event.y)) {
-                        kimi_input_focused_ = false;
+                        set_kimi_input_focus(false);
                         save_kimi_api_key();
                     } else if (!switched_tab &&
                         settings_tab_ == SettingsTab::account &&
                         contains(account_action_rect(), event.x,
                                  event.y) &&
                         !account_busy_.load() && account) {
-                        kimi_input_focused_ = false;
+                        set_kimi_input_focus(false);
                         if (account->logged_in()) {
                             start_account_logout();
                         } else {
@@ -14276,7 +14292,7 @@ public:
                                      event.y)) {
                     account_panel_open_ = false;
                     host_input_focused_ = false;
-                    kimi_input_focused_ = false;
+                    set_kimi_input_focus(false);
                     snapshot_delete_pending_.clear();
                 }
                 request_frame();
@@ -14994,14 +15010,14 @@ public:
         if (account_panel_open_ && settings_tab_ == SettingsTab::account &&
             kimi_input_focused_) {
             if (event.keysym == XKB_KEY_Escape) {
-                kimi_input_focused_ = false;
+                set_kimi_input_focus(false);
                 request_frame();
                 return;
             }
             if (event.keysym == XKB_KEY_Return ||
                 event.keysym == XKB_KEY_KP_Enter) {
                 if (!event.repeat) {
-                    kimi_input_focused_ = false;
+                    set_kimi_input_focus(false);
                     save_kimi_api_key();
                 }
                 return;
@@ -15423,6 +15439,14 @@ public:
             request_frame();
             return;
         }
+        if (account_panel_open_ && settings_tab_ == SettingsTab::account &&
+            kimi_input_focused_) {
+            if (kimi_edit_) {
+                (void)kimi_edit_->apply_text_input(event);
+            }
+            request_frame();
+            return;
+        }
         if (search_focused_) {
             if (account_panel_open_ || model_menu_open_ ||
                 permission_menu_open_) {
@@ -15432,14 +15456,6 @@ public:
                 (void)search_edit_->apply_text_input(event);
             }
             search_refresh();
-            request_frame();
-            return;
-        }
-        if (account_panel_open_ && settings_tab_ == SettingsTab::account &&
-            kimi_input_focused_) {
-            if (kimi_edit_) {
-                (void)kimi_edit_->apply_text_input(event);
-            }
             request_frame();
             return;
         }
@@ -23138,6 +23154,28 @@ private:
                 state.anchor = static_cast<std::int32_t>(
                     host_edit_->anchor());
             }
+        } else if (kimi_input_focused_ && kimi_edit_) {
+            state.enabled = true;
+            state.content_hint =
+                LIBLIUI_CORE_TEXT_INPUT_HINT_PREEDIT_SHOWN;
+            state.content_purpose =
+                LIBLIUI_CORE_TEXT_INPUT_PURPOSE_NORMAL;
+            state.field_id = 5;
+            const Rect field = kimi_key_field_rect();
+            state.x = static_cast<std::int32_t>(
+                std::lround(field.x + 12.0f));
+            state.y = static_cast<std::int32_t>(
+                std::lround(field.y + 8.0f));
+            state.w = 2;
+            state.h = std::max(
+                1, static_cast<std::int32_t>(
+                       std::lround(field.height - 16.0f)));
+            host_surrounding = std::string(kimi_edit_->text());
+            state.surrounding = host_surrounding;
+            state.cursor = static_cast<std::int32_t>(
+                kimi_edit_->cursor());
+            state.anchor = static_cast<std::int32_t>(
+                kimi_edit_->anchor());
         } else if (input_focused_) {
             state.enabled = true;
             state.content_hint =
@@ -23185,12 +23223,43 @@ private:
                 (void)host_edit_->clear_preedit();
             }
         }
+        if (focused && kimi_input_focused_) {
+            kimi_input_focused_ = false;
+            if (kimi_edit_) {
+                (void)kimi_edit_->clear_preedit();
+            }
+        }
         input_focused_ = focused;
         if (!focused) {
             if (input_edit_) {
                 (void)input_edit_->clear_preedit();
             }
             input_dragging_ = false;
+        }
+        sync_text_input_state();
+        request_frame();
+    }
+
+    void set_kimi_input_focus(bool focused) {
+        if (focused) {
+            if (search_focused_) {
+                set_search_focus(false);
+            }
+            if (input_focused_) {
+                set_input_focus(false);
+            }
+            if (host_input_focused_) {
+                host_input_focused_ = false;
+                if (host_edit_) {
+                    (void)host_edit_->clear_preedit();
+                }
+            }
+            kimi_input_focused_ = true;
+        } else {
+            kimi_input_focused_ = false;
+            if (kimi_edit_) {
+                (void)kimi_edit_->clear_preedit();
+            }
         }
         sync_text_input_state();
         request_frame();
@@ -23209,6 +23278,12 @@ private:
                 host_input_focused_ = false;
                 if (host_edit_) {
                     (void)host_edit_->clear_preedit();
+                }
+            }
+            if (kimi_input_focused_) {
+                kimi_input_focused_ = false;
+                if (kimi_edit_) {
+                    (void)kimi_edit_->clear_preedit();
                 }
             }
             input_dragging_ = false;

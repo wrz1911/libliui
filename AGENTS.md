@@ -94,6 +94,10 @@
   `{"mode":"implicit","ttl":...}`，默认 1h（`JING_KIMI_CACHE_TTL=5m` 可调），
   K3 才发送；Kimi 流式助手保留 `reasoning_content`，其他 provider 请求副本
   移除；摘要请求复用 system/tools/历史前缀并带相同 TTL。
+  Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
+  search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
+  field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧
+  输入框，表现为无法输入。
 - 景工具/unixd 安全调研（2026-12-23）：详见
   `docs/history/JING-SECURITY-RESEARCH-2026-12.md`。已验证 `read_only`/
   `workspace_write` 的只读 shell 自动审批可被恶意 Git 仓库的
