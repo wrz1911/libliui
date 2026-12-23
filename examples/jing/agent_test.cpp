@@ -64,6 +64,8 @@ nlohmann::json assistant_text_response(std::string text) {
         {"prompt_tokens", 120},
         {"completion_tokens", 10},
         {"total_tokens", 130},
+        {"prompt_tokens_details",
+         {{"cached_tokens", 20}, {"cache_write_tokens", 30}}},
     };
     return response;
 }
@@ -268,6 +270,7 @@ int main() {
     bool saw_tool_output = false;
     bool saw_assistant = false;
     bool saw_usage = false;
+    bool saw_cache_write = false;
     bool saw_finished = false;
     for (const auto &item : events) {
         saw_tool_result =
@@ -280,6 +283,12 @@ int main() {
             item.kind == jing::AgentEventKind::assistant_message;
         saw_usage =
             saw_usage || item.kind == jing::AgentEventKind::usage;
+        if (item.kind == jing::AgentEventKind::usage) {
+            saw_cache_write =
+                saw_cache_write ||
+                item.text.find("cache_write_prompt_tokens") !=
+                    std::string::npos;
+        }
         saw_finished =
             saw_finished ||
             item.kind == jing::AgentEventKind::turn_finished;
@@ -288,6 +297,8 @@ int main() {
     check(saw_tool_output, "agent emitted live tool output");
     check(saw_assistant, "agent emitted assistant text");
     check(saw_usage, "agent emitted usage");
+    check(saw_cache_write,
+          "usage normalizes cache write tokens");
     check(saw_finished, "agent emitted turn completion");
 
     {
@@ -2294,6 +2305,17 @@ int main() {
         check(!result.has_value() &&
                   result.error().find("凭据") != std::string::npos,
               "missing API key is reported before a network request");
+        jing::AgentSettings missing_kimi = settings;
+        missing_kimi.provider = "kimi";
+        missing_kimi.kimi_api_key.clear();
+        missing_kimi.api_key = "test-only";
+        const auto kimi_result =
+            jing::perform_openai(missing_kimi,
+                                 nlohmann::json::object());
+        check(!kimi_result.has_value() &&
+                  kimi_result.error().find("Kimi API key") !=
+                      std::string::npos,
+              "missing Kimi API key is reported before a network request");
     }
 
     {

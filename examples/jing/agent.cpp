@@ -2430,12 +2430,27 @@ append_auth_headers(const AgentSettings &settings,
 std::expected<libliui::net::Request, std::string>
 build_model_request(const AgentSettings &settings,
                     const nlohmann::json &request) {
-    if (settings.api_key.empty() && settings.account_token.empty()) {
+    const bool kimi = settings.provider == "kimi";
+    if (kimi) {
+        if (settings.kimi_api_key.empty()) {
+            return std::unexpected(
+                "未配置 Kimi API key：请在设置中填写 Kimi API key");
+        }
+        if (settings.kimi_endpoint.empty()) {
+            return std::unexpected("Kimi endpoint 未配置");
+        }
+        if (!valid_header_value(settings.kimi_api_key)) {
+            return std::unexpected("Kimi API key 包含非法请求头字符");
+        }
+    } else if (settings.api_key.empty() &&
+               settings.account_token.empty()) {
         return std::unexpected(
             "未配置模型凭据：请连接 DeepSeek 账号或设置 JING_API_KEY / "
             "DEEPSEEK_API_KEY");
     }
-    if (settings.endpoint.empty() || settings.model.empty()) {
+    if ((!kimi && settings.endpoint.empty()) ||
+        (kimi && settings.kimi_endpoint.empty()) ||
+        settings.model.empty()) {
         return std::unexpected("模型 endpoint 或 model 未配置");
     }
     std::string body;
@@ -2447,15 +2462,21 @@ build_model_request(const AgentSettings &settings,
     }
     libliui::net::Request http;
     http.method = "POST";
-    http.url = settings.endpoint;
+    http.url = kimi ? settings.kimi_endpoint : settings.endpoint;
     http.headers = "Content-Type: application/json\r\n";
     http.headers +=
         "User-Agent: Mozilla/5.0 (X11; Linux x86_64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 "
         "Safari/537.36\r\n";
-    auto auth_error = append_auth_headers(settings, http.headers);
-    if (!auth_error) {
-        return std::unexpected(auth_error.error());
+    if (kimi) {
+        http.headers += "Authorization: Bearer ";
+        http.headers += settings.kimi_api_key;
+        http.headers += "\r\n";
+    } else {
+        auto auth_error = append_auth_headers(settings, http.headers);
+        if (!auth_error) {
+            return std::unexpected(auth_error.error());
+        }
     }
     http.body = std::move(body);
     http.timeout_ms = settings.http_timeout_ms;
@@ -5915,10 +5936,12 @@ bool Agent::compact_context(std::size_t budget,
             {"model", model.empty() ? settings_.model : model},
             {"messages", std::move(summary_messages)},
             {"stream", true},
-            {"stream_options", {{"include_usage", false}}},
+            {"stream_options",
+             {{"include_usage", settings_.provider == "kimi"}}},
             {"temperature", 0},
             {"max_tokens", 2048},
-            {"reasoning_effort", "none"},
+            {"reasoning_effort",
+             settings_.provider == "kimi" ? "low" : "none"},
         };
         if (!summary_tools.empty()) {
             request["tools"] = summary_tools;
@@ -8484,7 +8507,19 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 if (cached_tokens >= 0) {
                     usage["cached_prompt_tokens"] = cached_tokens;
                 }
+                if (usage.contains("prompt_tokens_details") &&
+                    usage["prompt_tokens_details"].is_object() &&
+                    usage["prompt_tokens_details"].contains(
+                        "cache_write_tokens") &&
+                    usage["prompt_tokens_details"]["cache_write_tokens"]
+                        .is_number_integer()) {
+                    usage["cache_write_prompt_tokens"] =
+                        usage["prompt_tokens_details"]
+                             ["cache_write_tokens"]
+                                 .get<std::int64_t>();
+                }
             }
+            usage["provider"] = settings_.provider;
             emit(AgentEventKind::usage, "用量", usage.dump());
         }
         append_history_message(message);

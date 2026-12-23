@@ -62,6 +62,10 @@ parse_permission_mode(std::string_view key) noexcept {
 
 struct AgentSettings {
     std::string endpoint = "https://api.deepseek.com/chat/completions";
+    std::string provider = "deepseek";
+    std::string kimi_endpoint =
+        "https://api.moonshot.cn/v1/chat/completions";
+    std::string kimi_api_key;
     std::string model = "deepseek-flash";
     std::string reasoning_effort = "high";
     PermissionMode permission_mode = PermissionMode::workspace_write;
@@ -425,6 +429,18 @@ public:
         if (!model.empty()) {
             settings_.model = std::move(model);
         }
+    }
+    void set_provider(std::string provider) {
+        settings_.provider = std::move(provider);
+    }
+    void set_kimi_api_key(std::string key) {
+        settings_.kimi_api_key = std::move(key);
+    }
+    [[nodiscard]] const std::string &provider() const noexcept {
+        return settings_.provider;
+    }
+    [[nodiscard]] const std::string &kimi_api_key() const noexcept {
+        return settings_.kimi_api_key;
     }
     void set_reasoning_effort(std::string effort) {
         if (!effort.empty()) {

@@ -551,6 +551,8 @@ Arch 打包：`packaging/arch/PKGBUILD` 是 split PKGBUILD，从仓库提交状�
 export JING_API_KEY='...'              # 可选；已连接 DeepSeek 账号时优先使用账号
 export JING_MODEL=deepseek-flash       # 默认
 export JING_ENDPOINT='https://api.deepseek.com/chat/completions'
+export KIMI_API_KEY='...'              # Kimi/Batch API key；也可在设置面板填写
+export JING_KIMI_ENDPOINT='https://api.moonshot.cn/v1/chat/completions' # 可选
 export JING_SEARCH_ENDPOINT='https://api.deepseek.com/v1/tools/search' # 可选
 ./build-jing/libliui_jing
 ```
@@ -582,9 +584,16 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 - 登录回调写入本地 `deepseek-account.json`（0600）；
 - 登录后模型请求使用 `x-dsh-auth-token`，并附带客户端身份头；
 - 退出登录会清除本地 token，仍可回退到 API key。
+- 设置面板“账号”页签在 DeepSeek 登录下方提供 `Kimi API key` 输入框
+  (“保存 Kimi API key”)，保存在本地 `app_settings.kimi_api_key`；只以
+  Bearer 方式发给 Kimi endpoint，不发送 DeepSeek 账号头。
 
 输入框发送按钮左侧的模型按钮管理**当前会话**的模型与思考强度：
-`deepseek-flash` / `deepseek-v4-pro`，以及 `none` / `low` / `high` / `max`；
+`deepseek-flash` / `deepseek-v4-pro` / `kimi-k3.1-pro`，以及
+`none` / `low` / `high` / `max`；切换到 `kimi-*` 时 endpoint 切换为 Kimi
+（`kimi_endpoint`），认证切换为 Kimi API key，`none` 自动提升为 `low`
+（Kimi 支持 low/high/max），usage 额外记录 `cache_write_prompt_tokens`；
+DeepSeek 继续使用原 endpoint/账号/API key 与 `none` 摘要请求。
 设置保存在会话的 `session_settings` 中，切换会话时自动恢复。新会话默认
 使用 `deepseek-flash` 和 `high`。
 

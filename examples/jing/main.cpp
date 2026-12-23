@@ -522,8 +522,8 @@ Rect send_button_rect() {
     return composer_toolbar_rects().send;
 }
 
-constexpr std::array<std::string_view, 2> kDeepSeekModels{
-    "deepseek-flash", "deepseek-v4-pro"};
+constexpr std::array<std::string_view, 3> kDeepSeekModels{
+    "deepseek-flash", "deepseek-v4-pro", "kimi-k3.1-pro"};
 constexpr std::array<std::string_view, 4> kReasoningEfforts{
     "none", "low", "high", "max"};
 constexpr std::array<std::string_view, 4> kReasoningLabels{
@@ -532,6 +532,10 @@ constexpr std::array<std::string_view, 3> kPermissionKeys{
     "read_only", "workspace_write", "full_access"};
 constexpr std::array<std::string_view, 3> kPermissionLabels{
     "可查看", "工作区内修改", "完全权限"};
+
+bool is_kimi_model(std::string_view model) {
+    return model.starts_with("kimi-");
+}
 constexpr std::array<std::string_view, 5> kSettingsTabKeys{
     "account", "workspace", "hosts", "backup", "recovery"};
 constexpr std::array<std::string_view, 5> kSettingsTabLabels{
@@ -555,7 +559,7 @@ Rect model_menu_rect() {
     const float width = 280.0f;
     const float x = std::clamp(
         button.x - 30.0f, panel.x, panel.x + panel.width - width);
-    return Rect{x, panel.y - 294.0f, width, 286.0f};
+    return Rect{x, panel.y - 322.0f, width, 314.0f};
 }
 
 Rect permission_menu_rect() {
@@ -582,7 +586,7 @@ Rect model_menu_model_row_rect(int index) {
 
 Rect model_menu_effort_row_rect(int index) {
     const Rect menu = model_menu_rect();
-    return Rect{menu.x + 8.0f, menu.y + 134.0f + index * 34.0f,
+    return Rect{menu.x + 8.0f, menu.y + 156.0f + index * 34.0f,
                 menu.width - 16.0f, 30.0f};
 }
 
@@ -696,6 +700,17 @@ Rect account_action_rect() {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + 24.0f, panel.y + panel.height - 68.0f,
                 210.0f, 40.0f};
+}
+
+Rect kimi_key_field_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 270.0f, panel.width - 48.0f,
+                36.0f};
+}
+
+Rect kimi_key_save_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 318.0f, 190.0f, 36.0f};
 }
 
 Rect account_close_rect() {
@@ -5630,6 +5645,9 @@ public:
             host_edit_.emplace(std::move(*created));
         }
         if (auto created = TextEdit::create(false)) {
+            kimi_edit_.emplace(std::move(*created));
+        }
+        if (auto created = TextEdit::create(false)) {
             rename_edit_.emplace(std::move(*created));
         }
         conversation_view_cache_.render_context = &entry_render_context_;
@@ -5673,8 +5691,11 @@ public:
             session_store->reasoning_effort_setting().empty()
                 ? default_reasoning_effort
                 : session_store->reasoning_effort_setting();
+        refresh_kimi_key();
         agent->set_model(model);
-        agent->set_reasoning_effort(effort);
+        agent->set_reasoning_effort(
+            is_kimi_model(model) && effort == "none" ? "low" : effort);
+        apply_model_provider(model);
         const std::string mode_key =
             session_store->permission_mode_setting().empty()
                 ? default_permission_mode
@@ -5684,6 +5705,55 @@ public:
                 jing::PermissionMode::workspace_write));
         agent->set_last_prompt_tokens(
             session_store->prompt_tokens_setting());
+    }
+
+    void refresh_kimi_key() {
+        if (!session_store) {
+            return;
+        }
+        if (const auto saved =
+                session_store->app_setting("kimi_api_key")) {
+            kimi_api_key_ = *saved;
+        }
+        if (kimi_edit_) {
+            (void)kimi_edit_->set_text(kimi_api_key_);
+            (void)kimi_edit_->set_selection(kimi_api_key_.size(),
+                                            kimi_api_key_.size());
+        }
+    }
+
+    void set_kimi_api_key(std::string key) {
+        kimi_api_key_ = std::move(key);
+        if (agent) {
+            agent->set_kimi_api_key(kimi_api_key_);
+        }
+    }
+
+    void apply_model_provider(std::string_view model) {
+        if (!agent) {
+            return;
+        }
+        const bool kimi = is_kimi_model(model);
+        agent->set_provider(kimi ? "kimi" : "deepseek");
+        if (kimi) {
+            agent->set_kimi_api_key(kimi_api_key_);
+        }
+    }
+
+    void save_kimi_api_key() {
+        if (kimi_edit_) {
+            kimi_api_key_ = trim_copy(kimi_edit_->text());
+        }
+        if (session_store) {
+            (void)session_store->set_app_setting("kimi_api_key",
+                                                 kimi_api_key_);
+        }
+        if (agent) {
+            agent->set_kimi_api_key(kimi_api_key_);
+        }
+        status = kimi_api_key_.empty() ? "已清除 Kimi API key"
+                                       : "已保存 Kimi API key";
+        request_frame();
     }
 
     std::vector<RemoteHostConfig> configured_hosts() const {
@@ -11528,7 +11598,16 @@ public:
         if (busy_ || !agent || !session_store) {
             return;
         }
+        if (is_kimi_model(model) && effort == "none") {
+            effort = "low";
+        }
         if (remote_session_mode()) {
+            if (is_kimi_model(model)) {
+                status = "远端会话暂不支持 Kimi 模型";
+                model_menu_open_ = false;
+                request_frame();
+                return;
+            }
             // 远端会话的 Agent 在服务端：设置发给服务端，等 response 或
             // state 回显再更新本地显示（不再发出去就不管）。
             model_menu_open_ = false;
@@ -11555,8 +11634,12 @@ public:
         }
         agent->set_model(model);
         agent->set_reasoning_effort(effort);
+        apply_model_provider(model);
         model_menu_open_ = false;
         status = "模型已切换为 " + model + " · 思考 " + effort;
+        if (is_kimi_model(model) && kimi_api_key_.empty()) {
+            status += " · 请在设置中填写 Kimi API key";
+        }
         request_frame();
     }
 
@@ -11836,7 +11919,7 @@ public:
                 std::string(kDeepSeekModels[index]), TextRole::body,
                 selected ? ThemeColor::accent : ThemeColor::text);
         }
-        (void)canvas.draw_text(menu.x + 14.0f, menu.y + 121.0f,
+        (void)canvas.draw_text(menu.x + 14.0f, menu.y + 143.0f,
                                "思考强度", TextRole::label,
                                ThemeColor::text_dim);
         const std::string current_effort =
@@ -11964,6 +12047,31 @@ public:
         }
         (void)libliui::ui::draw_button(canvas, account_action_rect(),
                                        action);
+        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 252.0f,
+                               "Kimi API key", TextRole::label,
+                               ThemeColor::text_dim);
+        {
+            const std::string shown =
+                kimi_input_focused_ && kimi_edit_
+                    ? std::string(kimi_edit_->text())
+                    : (kimi_api_key_.empty() ? std::string{}
+                                             : std::string("••••••••••••"));
+            libliui::ui::TextFieldDesc desc;
+            desc.value = shown;
+            desc.placeholder = "粘贴或输入 Kimi API key";
+            desc.state = kimi_input_focused_
+                             ? libliui::ui::TextFieldState::focused
+                             : libliui::ui::TextFieldState::none;
+            desc.height = 34.0f;
+            (void)libliui::ui::draw_text_field(
+                canvas, kimi_key_field_rect(), desc);
+        }
+        libliui::ui::ButtonDesc save_kimi;
+        save_kimi.label = "保存 Kimi API key";
+        save_kimi.kind = libliui::ui::ButtonKind::secondary;
+        save_kimi.height = 34.0f;
+        (void)libliui::ui::draw_button(canvas, kimi_key_save_rect(),
+                                       save_kimi);
                 break;
             }
             case SettingsTab::workspace: {
@@ -13910,6 +14018,7 @@ public:
                 if (contains(account_close_rect(), event.x, event.y)) {
                     account_panel_open_ = false;
                     host_input_focused_ = false;
+                    kimi_input_focused_ = false;
                     snapshot_delete_pending_.clear();
                 } else if (contains(account_panel_rect(), event.x,
                                     event.y)) {
@@ -13935,13 +14044,26 @@ public:
                     if (switched_tab) {
                         snapshot_delete_pending_.clear();
                         host_input_focused_ = false;
+                        kimi_input_focused_ = false;
                         host_delete_pending_.clear();
                     }
                     if (!switched_tab &&
                         settings_tab_ == SettingsTab::account &&
+                        contains(kimi_key_field_rect(), event.x,
+                                 event.y)) {
+                        kimi_input_focused_ = true;
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::account &&
+                               contains(kimi_key_save_rect(), event.x,
+                                        event.y)) {
+                        kimi_input_focused_ = false;
+                        save_kimi_api_key();
+                    } else if (!switched_tab &&
+                        settings_tab_ == SettingsTab::account &&
                         contains(account_action_rect(), event.x,
                                  event.y) &&
                         !account_busy_.load() && account) {
+                        kimi_input_focused_ = false;
                         if (account->logged_in()) {
                             start_account_logout();
                         } else {
@@ -14156,6 +14278,7 @@ public:
                                      event.y)) {
                     account_panel_open_ = false;
                     host_input_focused_ = false;
+                    kimi_input_focused_ = false;
                     snapshot_delete_pending_.clear();
                 }
                 request_frame();
@@ -14870,6 +14993,46 @@ public:
             request_frame();
             return;
         }
+        if (account_panel_open_ && settings_tab_ == SettingsTab::account &&
+            kimi_input_focused_) {
+            if (event.keysym == XKB_KEY_Escape) {
+                kimi_input_focused_ = false;
+                request_frame();
+                return;
+            }
+            if (event.keysym == XKB_KEY_Return ||
+                event.keysym == XKB_KEY_KP_Enter) {
+                if (!event.repeat) {
+                    kimi_input_focused_ = false;
+                    save_kimi_api_key();
+                }
+                return;
+            }
+            if (event.keysym == XKB_KEY_BackSpace) {
+                if (kimi_edit_) {
+                    (void)kimi_edit_->delete_backward();
+                }
+                request_frame();
+                return;
+            }
+            if (event.keysym == XKB_KEY_Delete) {
+                if (kimi_edit_) {
+                    (void)kimi_edit_->delete_forward();
+                }
+                request_frame();
+                return;
+            }
+            const bool modifier = (event.mods &
+                                   (key_mod_ctrl | key_mod_alt |
+                                    key_mod_super)) != 0;
+            if (!modifier && !event.text.empty()) {
+                if (kimi_edit_) {
+                    (void)kimi_edit_->insert_text(event.text);
+                }
+                request_frame();
+            }
+            return;
+        }
         if (account_panel_open_ && settings_tab_ == SettingsTab::hosts &&
             host_input_focused_) {
             if (event.keysym == XKB_KEY_Escape) {
@@ -15274,6 +15437,14 @@ public:
             request_frame();
             return;
         }
+        if (account_panel_open_ && settings_tab_ == SettingsTab::account &&
+            kimi_input_focused_) {
+            if (kimi_edit_) {
+                (void)kimi_edit_->apply_text_input(event);
+            }
+            request_frame();
+            return;
+        }
         if (account_panel_open_ && settings_tab_ == SettingsTab::hosts &&
             host_input_focused_) {
             if (remote_session_) {
@@ -15342,6 +15513,23 @@ public:
                 }
                 if (!filtered.empty()) {
                     (void)host_edit_->insert_text(filtered);
+                }
+                request_frame();
+            }
+            return;
+        }
+        if (account_panel_open_ && settings_tab_ == SettingsTab::account &&
+            kimi_input_focused_) {
+            if (kimi_edit_) {
+                std::string filtered;
+                for (const char c : text) {
+                    if (c != '\n' && c != '\r' && c != '\t' &&
+                        c != ' ') {
+                        filtered.push_back(c);
+                    }
+                }
+                if (!filtered.empty()) {
+                    (void)kimi_edit_->insert_text(filtered);
                 }
                 request_frame();
             }
@@ -16699,6 +16887,7 @@ public:
             const std::string model = value["model"].get<std::string>();
             if (!model.empty() && agent->model() != model) {
                 agent->set_model(model);
+                apply_model_provider(model);
             }
         }
         if (agent && value.contains("reasoning_effort") &&
@@ -22344,6 +22533,32 @@ private:
                                 turn_cache_reported_ = true;
                                 turn_cached_tokens_ += cached;
                             }
+                            std::int64_t cache_write = -1;
+                            if (usage.contains(
+                                    "cache_write_prompt_tokens") &&
+                                usage["cache_write_prompt_tokens"]
+                                    .is_number_integer()) {
+                                cache_write =
+                                    usage["cache_write_prompt_tokens"]
+                                        .get<std::int64_t>();
+                            } else if (usage.contains(
+                                           "prompt_tokens_details") &&
+                                       usage["prompt_tokens_details"]
+                                           .is_object() &&
+                                       usage["prompt_tokens_details"]
+                                           .contains(
+                                               "cache_write_tokens") &&
+                                       usage["prompt_tokens_details"]
+                                               ["cache_write_tokens"]
+                                           .is_number_integer()) {
+                                cache_write =
+                                    usage["prompt_tokens_details"]
+                                         ["cache_write_tokens"]
+                                             .get<std::int64_t>();
+                            }
+                            if (cache_write >= 0) {
+                                turn_cache_write_tokens_ += cache_write;
+                            }
                         }
                         if (usage.is_object() &&
                             usage.contains("prompt_tokens") &&
@@ -23016,6 +23231,9 @@ private:
     std::optional<TextEdit> search_edit_;
     std::optional<TextEdit> host_edit_;
     bool host_input_focused_ = false;
+    std::optional<TextEdit> kimi_edit_;
+    bool kimi_input_focused_ = false;
+    std::string kimi_api_key_;
     std::atomic_bool host_probe_busy_{false};
     std::mutex host_probe_mutex_;
     std::optional<RemoteHostProbeOutcome> host_probe_outcome_;
@@ -23085,6 +23303,7 @@ private:
     std::int64_t turn_requests_ = 0;
     std::int64_t turn_prompt_tokens_ = 0;
     std::int64_t turn_cached_tokens_ = 0;
+    std::int64_t turn_cache_write_tokens_ = 0;
     std::int64_t turn_completion_tokens_ = 0;
     std::int64_t turn_model_ms_ = 0;
     bool turn_cache_reported_ = false;
@@ -23095,6 +23314,7 @@ private:
         turn_requests_ = 0;
         turn_prompt_tokens_ = 0;
         turn_cached_tokens_ = 0;
+        turn_cache_write_tokens_ = 0;
         turn_completion_tokens_ = 0;
         turn_model_ms_ = 0;
         turn_cache_reported_ = false;
@@ -23136,6 +23356,11 @@ private:
                              std::max<std::int64_t>(
                                  0, turn_cached_tokens_))) +
                          " (" + std::to_string(pct) + "%)";
+            }
+            if (turn_cache_write_tokens_ > 0) {
+                stats += " · 缓存写入 " +
+                         format_token_count(static_cast<std::uint64_t>(
+                             turn_cache_write_tokens_));
             }
         }
         if (turn_completion_tokens_ > 0) {
@@ -24076,6 +24301,9 @@ int run_rpc_mode(jing::AgentSettings settings,
         return 1;
     }
     jing::SessionStore store = std::move(*opened);
+    if (const auto key = store.app_setting("kimi_api_key")) {
+        settings.kimi_api_key = *key;
+    }
     if (store.sessions().empty()) {
         (void)store.create_new();
     } else {
@@ -24598,6 +24826,10 @@ int run_rpc_mode(jing::AgentSettings settings,
         if (account) {
             current.account_token = account->token();
         }
+        if (agent) {
+            current.provider = agent->provider();
+            current.kimi_api_key = agent->kimi_api_key();
+        }
         return jing::perform_openai_stream(
             current, request, delta_callback, [&] {
                 return agent && agent->stop_requested();
@@ -24898,10 +25130,16 @@ int run_rpc_mode(jing::AgentSettings settings,
             store.permission_mode_setting());
         settings.model = model_name;
         settings.reasoning_effort = effort;
+        settings.provider =
+            is_kimi_model(model_name) ? "kimi" : "deepseek";
         settings.permission_mode =
             permission.value_or(base_permission);
         agent->set_model(settings.model);
         agent->set_reasoning_effort(settings.reasoning_effort);
+        agent->set_provider(settings.provider);
+        if (settings.provider == "kimi") {
+            agent->set_kimi_api_key(settings.kimi_api_key);
+        }
         agent->set_permission_mode(settings.permission_mode);
         agent->set_history(store.agent_history());
         agent->set_last_prompt_tokens(
@@ -26962,6 +27200,24 @@ int main(int argc, char **argv) {
     if (settings.api_key.empty()) {
         settings.api_key = env_or("DEEPSEEK_API_KEY");
     }
+    settings.provider =
+        (is_kimi_model(settings.model) ||
+         settings.endpoint.find("moonshot") != std::string::npos ||
+         settings.endpoint.find("kimi") != std::string::npos)
+            ? "kimi"
+            : "deepseek";
+    if (settings.provider == "kimi") {
+        settings.kimi_api_key = env_or("KIMI_API_KEY");
+        if (settings.kimi_api_key.empty()) {
+            settings.kimi_api_key = env_or("MOONSHOT_API_KEY");
+        }
+        if (settings.kimi_api_key.empty()) {
+            settings.kimi_api_key = settings.api_key;
+        }
+    }
+    if (!env_or("JING_KIMI_ENDPOINT").empty()) {
+        settings.kimi_endpoint = env_or("JING_KIMI_ENDPOINT");
+    }
     settings.system_prompt = build_system_prompt(environment);
     const std::string env_max_steps = env_or("JING_MAX_STEPS");
     if (!env_max_steps.empty()) {
@@ -27234,6 +27490,9 @@ int main(int argc, char **argv) {
         2);
     app.session_store =
         std::make_unique<jing::SessionStore>(std::move(initial_store));
+    if (const auto key = app.session_store->app_setting("kimi_api_key")) {
+        settings.kimi_api_key = *key;
+    }
     }
     {
         std::string workspace_error;
@@ -27254,6 +27513,7 @@ int main(int argc, char **argv) {
     }
     app.account = jing::DeepSeekAccount::open(session_root());
     app.default_model = settings.model;
+    app.set_kimi_api_key(settings.kimi_api_key);
     app.default_reasoning_effort = settings.reasoning_effort;
     app.default_permission_mode =
         std::string(jing::permission_mode_key(settings.permission_mode));
@@ -27661,6 +27921,10 @@ int main(int argc, char **argv) {
                 jing::AgentSettings current = settings;
                 if (account) {
                     current.account_token = account->token();
+                }
+                if (tagged) {
+                    current.provider = tagged->provider();
+                    current.kimi_api_key = tagged->kimi_api_key();
                 }
                 return jing::perform_openai_stream(
                     current, request,
