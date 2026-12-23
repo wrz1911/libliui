@@ -703,6 +703,52 @@ def check_token_auth(daemon: str, directory: str) -> bool:
                 process.wait(timeout=5)
 
 
+def check_malformed_requests(daemon: str, directory: str) -> bool:
+    """Unknown/random request shapes must not corrupt the service."""
+    path = os.path.join(directory, "unixd-fuzz.sock")
+    process = None
+    sock = None
+    try:
+        process = subprocess.Popen(
+            [daemon, "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        sock = connect_with_retry(path, time.monotonic() + 5)
+        call(sock, {"op": "hello", "protocol": "libliui-unix/0.1"})
+        for _ in range(32):
+            request = {
+                "op": "fuzz-" + os.urandom(8).hex(),
+                "value": os.urandom(24).hex(),
+            }
+            response = raw_call(sock, request)
+            if response is None or response.get("ok"):
+                print("unixd accepted an unknown fuzz operation",
+                      file=sys.stderr)
+                return False
+        environment = call(sock, {"op": "environment"})
+        if "Native Linux/UNIX environment." not in environment["result"]["text"]:
+            print("unixd connection did not survive fuzz requests",
+                  file=sys.stderr)
+            return False
+        return True
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"unixd malformed-request test failed: {error}",
+              file=sys.stderr)
+        return False
+    finally:
+        if sock is not None:
+            sock.close()
+        if process is not None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
+
 def check_session_limit(daemon: str, directory: str) -> bool:
     """Refuse shell.start when the configured session cap is reached."""
     path = os.path.join(directory, "unixd-sessions.sock")
@@ -1465,6 +1511,8 @@ def main() -> int:
             if not check_session_limit(sys.argv[1], directory):
                 return 1
             if not check_token_auth(sys.argv[1], directory):
+                return 1
+            if not check_malformed_requests(sys.argv[1], directory):
                 return 1
         finally:
             if sock is not None:
