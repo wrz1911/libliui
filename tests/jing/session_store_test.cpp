@@ -340,6 +340,46 @@ int main() {
         std::filesystem::remove_all(dir, error);
     }
 
+    {
+        const std::filesystem::path dir = root / "corrupt-reset";
+        std::filesystem::remove_all(dir, error);
+        std::filesystem::create_directories(dir, error);
+        const std::filesystem::path database = dir / "jing.sqlite3";
+        check(exec_sql(
+                  database,
+                  "PRAGMA user_version = 1;"
+                  "CREATE TABLE t(x TEXT);"
+                  "INSERT INTO t VALUES('x');"),
+              "seed corruptible database");
+        {
+            std::fstream file(database,
+                              std::ios::in | std::ios::out |
+                                  std::ios::binary);
+            file.seekp(4096);
+            std::string garbage(4096, '\xff');
+            file.write(garbage.data(),
+                       static_cast<std::streamsize>(garbage.size()));
+        }
+        auto reopened = jing::SessionStore::open(dir.string());
+        check(reopened.has_value(),
+              "a damaged experimental database is replaced");
+        if (reopened) {
+            check(reopened->sessions().empty(),
+                  "replacement database starts empty");
+        }
+        bool quarantined = false;
+        for (const auto &entry :
+             std::filesystem::directory_iterator(dir, error)) {
+            if (entry.path().filename().string().starts_with(
+                    "jing.sqlite3.corrupt-")) {
+                quarantined = true;
+            }
+        }
+        check(quarantined,
+              "damaged database is retained as a quarantine copy");
+        std::filesystem::remove_all(dir, error);
+    }
+
     std::filesystem::remove_all(root, error);
 
     std::string first_id;

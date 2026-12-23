@@ -777,15 +777,76 @@ SessionStore::open(std::string_view root) {
         }
         sqlite3_finalize(statement);
     }
-    if (database_existed && schema_version != session_schema_version) {
+    bool corrupt_database = false;
+    if (database_existed &&
+        schema_version == session_schema_version) {
+        sqlite3_stmt *check = nullptr;
+        if (sqlite3_prepare_v2(store.db_, "PRAGMA quick_check;", -1,
+                               &check, nullptr) != SQLITE_OK) {
+            corrupt_database = true;
+        } else {
+            bool first = true;
+            bool ok = true;
+            for (;;) {
+                const int step = sqlite3_step(check);
+                if (step == SQLITE_ROW) {
+                    const unsigned char *text =
+                        sqlite3_column_text(check, 0);
+                    if (!first ||
+                        text == nullptr ||
+                        std::string_view(
+                            reinterpret_cast<const char *>(text)) !=
+                            "ok") {
+                        ok = false;
+                        break;
+                    }
+                    first = false;
+                    continue;
+                }
+                if (step == SQLITE_DONE && !first) {
+                    break;
+                }
+                ok = false;
+                break;
+            }
+            corrupt_database = !ok;
+        }
+        sqlite3_finalize(check);
+    }
+    if (database_existed &&
+        (schema_version != session_schema_version ||
+         corrupt_database)) {
         // Experimental storage: stale schemas are discarded rather than
-        // migrated. A future schema change is an explicit destructive reset.
+        // migrated. A failed quick_check quarantines the file for inspection
+        // before rebuilding an empty database.
         sqlite3_close(store.db_);
         store.db_ = nullptr;
-        for (const char *suffix : {"", "-wal", "-shm", "-journal"}) {
+        if (corrupt_database) {
+            const std::string quarantine =
+                database_path + ".corrupt-" +
+                std::to_string(static_cast<long long>(now_ms()));
+            std::error_code rename_error;
+            std::filesystem::rename(database_path, quarantine,
+                                    rename_error);
+            if (rename_error) {
+                return std::unexpected(
+                    "不能隔离损坏的会话数据库: " +
+                    rename_error.message());
+            }
+        }
+        for (const char *suffix : {"-wal", "-shm", "-journal"}) {
             std::error_code remove_error;
             std::filesystem::remove(database_path + suffix,
                                     remove_error);
+            if (remove_error) {
+                return std::unexpected(
+                    "不能丢弃旧会话数据库: " +
+                    remove_error.message());
+            }
+        }
+        if (!corrupt_database) {
+            std::error_code remove_error;
+            std::filesystem::remove(database_path, remove_error);
             if (remove_error) {
                 return std::unexpected(
                     "不能丢弃旧会话数据库: " +

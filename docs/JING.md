@@ -1476,7 +1476,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   Agent 历史存在 `session_state` 并单独恢复；
 - 主数据库把 `PRAGMA user_version` 作为实验 schema 版本；版本不匹配时直接
   丢弃并重建 `jing.sqlite3`（当前数据按实验数据处理，不承诺迁移兼容）；
-  同版本的缺列仍由 schema 探测补齐；
+  打开已有同版本库时先执行 `PRAGMA quick_check`，失败则把损坏文件改名保留为
+  `jing.sqlite3.corrupt-<时间戳>`（同时清理 WAL/SHM）并重建空库；同版本的
+  缺列仍由 schema 探测补齐；
 - 旧 `sessions/<id>.jsonl` 在数据库为空时自动迁移，原文件只读保留；
 - `SessionStore::checkpoint()` 可显式截断 WAL，供快照前使用；
   `SessionStore::snapshot()` 只有在状态目录是 btrfs 子卷时才会创建只读快照。
