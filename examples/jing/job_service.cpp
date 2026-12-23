@@ -453,12 +453,22 @@ void AsyncBackupJobs::run() {
             } catch (...) {
             }
         }
+        constexpr std::size_t max_job_result_bytes = 8u * 1024u * 1024u;
+        if (result.size() > max_job_result_bytes) {
+            ok = false;
+            error = "任务结果超过 8 MiB 持久化上限";
+            result.clear();
+        }
         if (cancelled) {
             (void)store_.finish_job_cancelled(
                 task.job_id,
                 error.empty() ? std::string("任务已取消") : error);
         } else {
-            (void)store_.finish_job(task.job_id, ok, result, error);
+            if (!store_.finish_job(task.job_id, ok, result, error)) {
+                (void)store_.finish_job(
+                    task.job_id, false, {},
+                    "任务结果无法持久化或被拒绝");
+            }
         }
         (void)store_.prune_finished_jobs(2000);
     }

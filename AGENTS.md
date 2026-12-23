@@ -62,6 +62,11 @@
   ABI 实验性自行扩大模块功能。
 - **文档与提交语言（2026-12-23 用户指定）**：后续新增或修改的文档、说明文字
   与 commit message 尽量使用简体中文；已经提交的历史内容不追溯改写。
+- 景存储/工具健壮性（2026-12-23）：会话主库以 `PRAGMA user_version` 标识
+  实验 schema，版本不匹配直接删除重建（不做迁移兼容）；ToolStore 新建先写
+  隐藏临时目录再整体 rename，更新先归档再提交脚本/manifest；jobs 的
+  `start_job` 校验 owner，结果超过 8 MiB 拒绝持久化。当前只做实验项目，
+  后续 schema 变更允许直接丢弃旧数据。
 - 景工具/unixd 安全调研（2026-12-23）：详见
   `docs/history/JING-SECURITY-RESEARCH-2026-12.md`。已验证 `read_only`/
   `workspace_write` 的只读 shell 自动审批可被恶意 Git 仓库的

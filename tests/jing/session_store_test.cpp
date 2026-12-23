@@ -318,6 +318,28 @@ int main() {
         std::filesystem::remove_all(migration_root, error);
     }
 
+    {
+        const std::filesystem::path dir = root / "schema-reset";
+        std::filesystem::remove_all(dir, error);
+        std::filesystem::create_directories(dir, error);
+        const std::filesystem::path database = dir / "jing.sqlite3";
+        check(exec_sql(
+                  database,
+                  "CREATE TABLE sessions(id TEXT PRIMARY KEY, title TEXT);"
+                  "INSERT INTO sessions(id, title) VALUES('old', 'old');"
+                  "PRAGMA user_version = 0;"),
+              "seed stale experimental database");
+        auto reopened = jing::SessionStore::open(dir.string());
+        check(reopened.has_value(), "open stale experimental database");
+        if (reopened) {
+            check(reopened->sessions().empty(),
+                  "stale experimental database is discarded");
+        }
+        check(has_column(database, "sessions", "archived"),
+              "stale database is recreated with current schema");
+        std::filesystem::remove_all(dir, error);
+    }
+
     std::filesystem::remove_all(root, error);
 
     std::string first_id;

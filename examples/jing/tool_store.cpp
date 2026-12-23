@@ -1,13 +1,19 @@
 #include "tool_store.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
+#include <fcntl.h>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <utility>
 
 namespace jing {
@@ -42,22 +48,90 @@ std::string read_text(const std::filesystem::path &path) {
 
 bool write_text(const std::filesystem::path &path,
                 std::string_view text) {
-    const std::filesystem::path temporary = path.string() + ".tmp";
-    {
-        std::ofstream file(temporary,
-                           std::ios::binary | std::ios::trunc);
-        if (!file) {
-            return false;
-        }
-        file.write(text.data(),
-                   static_cast<std::streamsize>(text.size()));
-        if (!file) {
+    static std::atomic<std::uint64_t> counter{0};
+    std::filesystem::path temporary;
+    int fd = -1;
+    for (int attempt = 0; attempt < 8 && fd < 0; ++attempt) {
+        temporary = path;
+        temporary += ".tmp-" +
+                     std::to_string(static_cast<long long>(::getpid())) +
+                     "-" + std::to_string(counter.fetch_add(1));
+        fd = ::open(temporary.c_str(),
+                    O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd < 0 && errno != EEXIST) {
             return false;
         }
     }
+    if (fd < 0) {
+        return false;
+    }
+    std::size_t written = 0;
+    while (written < text.size()) {
+        const ssize_t count =
+            ::write(fd, text.data() + written, text.size() - written);
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            (void)::close(fd);
+            (void)::unlink(temporary.c_str());
+            return false;
+        }
+        if (count == 0) {
+            (void)::close(fd);
+            (void)::unlink(temporary.c_str());
+            return false;
+        }
+        written += static_cast<std::size_t>(count);
+    }
+    if (::fsync(fd) != 0) {
+        const int error = errno;
+        (void)::close(fd);
+        (void)::unlink(temporary.c_str());
+        errno = error;
+        return false;
+    }
+    if (::close(fd) != 0) {
+        const int error = errno;
+        (void)::unlink(temporary.c_str());
+        errno = error;
+        return false;
+    }
     std::error_code error;
     std::filesystem::rename(temporary, path, error);
-    return !error;
+    if (error) {
+        (void)::unlink(temporary.c_str());
+        return false;
+    }
+    const int dir_fd = ::open(path.parent_path().c_str(),
+                              O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir_fd >= 0) {
+        (void)::fsync(dir_fd);
+        (void)::close(dir_fd);
+    }
+    return true;
+}
+
+std::string manifest_text(const SelfTool &tool,
+                          const nlohmann::json &parameters) {
+    nlohmann::json manifest = nlohmann::json::object();
+    manifest["name"] = tool.name;
+    manifest["description"] = tool.description;
+    manifest["parameters"] = parameters;
+    manifest["version"] = tool.version;
+    manifest["entry"] = "run.sh";
+    return manifest.dump(2);
+}
+
+bool stage_text(const std::filesystem::path &path,
+                std::string_view text,
+                std::filesystem::path &temporary) {
+    static std::atomic<std::uint64_t> counter{0};
+    temporary = path;
+    temporary += ".stage-" +
+                 std::to_string(static_cast<long long>(::getpid())) +
+                 "-" + std::to_string(counter.fetch_add(1));
+    return write_text(temporary, text);
 }
 
 std::optional<SelfTool>
@@ -104,14 +178,8 @@ read_manifest(const std::filesystem::path &directory) {
 
 bool write_manifest(const SelfTool &tool,
                     nlohmann::json parameters) {
-    nlohmann::json manifest = nlohmann::json::object();
-    manifest["name"] = tool.name;
-    manifest["description"] = tool.description;
-    manifest["parameters"] = std::move(parameters);
-    manifest["version"] = tool.version;
-    manifest["entry"] = "run.sh";
     return write_text(tool.directory / "manifest.json",
-                      manifest.dump(2));
+                      manifest_text(tool, parameters));
 }
 
 } // namespace
@@ -183,21 +251,50 @@ ToolStore::create(std::string name, std::string description,
     if (std::filesystem::exists(directory, error)) {
         return std::unexpected("工具已存在: " + name);
     }
-    std::filesystem::create_directories(directory, error);
-    if (error) {
-        return std::unexpected("不能创建工具目录: " + error.message());
+    std::filesystem::path staging;
+    for (int attempt = 0; attempt < 8 && staging.empty(); ++attempt) {
+        static std::atomic<std::uint64_t> counter{0};
+        const std::filesystem::path candidate =
+            root_ / (".tool-" + std::string(name) + "-" +
+                     std::to_string(static_cast<long long>(::getpid())) +
+                     "-" + std::to_string(counter.fetch_add(1)));
+        if (std::filesystem::create_directory(candidate, error) &&
+            !error) {
+            staging = candidate;
+        }
     }
+    if (staging.empty()) {
+        return std::unexpected("不能创建工具临时目录");
+    }
+    const auto discard_staging = [&] {
+        std::error_code cleanup;
+        std::filesystem::remove_all(staging, cleanup);
+    };
     SelfTool tool;
     tool.name = std::move(name);
     tool.description = std::move(description);
     tool.parameters = std::move(parameters);
     tool.version = 1;
-    tool.directory = directory;
+    tool.directory = staging;
     if (!write_text(tool.script_path(), script)) {
+        discard_staging();
         return std::unexpected("不能写入工具脚本");
     }
     if (!write_manifest(tool, tool.parameters)) {
+        discard_staging();
         return std::unexpected("不能写入工具 manifest");
+    }
+    std::filesystem::rename(staging, directory, error);
+    if (error) {
+        discard_staging();
+        return std::unexpected("不能提交工具目录: " + error.message());
+    }
+    tool.directory = directory;
+    const int root_fd = ::open(root_.c_str(),
+                               O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (root_fd >= 0) {
+        (void)::fsync(root_fd);
+        (void)::close(root_fd);
     }
     reload();
     const auto created = find(tool.name);
@@ -252,14 +349,54 @@ ToolStore::update(std::string_view name,
     if (parameters) {
         tool.parameters = std::move(*parameters);
     }
-    if (script) {
-        if (!write_text(tool.script_path(), *script)) {
-            return std::unexpected("不能写入新工具脚本");
-        }
-    }
     ++tool.version;
-    if (!write_manifest(tool, tool.parameters)) {
+    std::filesystem::path script_temp;
+    std::filesystem::path manifest_temp;
+    if (script && !stage_text(tool.script_path(), *script,
+                              script_temp)) {
+        return std::unexpected("不能写入新工具脚本");
+    }
+    if (!stage_text(tool.directory / "manifest.json",
+                    manifest_text(tool, tool.parameters),
+                    manifest_temp)) {
+        if (!script_temp.empty()) {
+            std::error_code cleanup;
+            std::filesystem::remove(script_temp, cleanup);
+        }
         return std::unexpected("不能写入新工具 manifest");
+    }
+    bool script_committed = false;
+    if (!script_temp.empty()) {
+        error.clear();
+        std::filesystem::rename(script_temp, tool.script_path(), error);
+        if (error) {
+            std::error_code cleanup;
+            std::filesystem::remove(script_temp, cleanup);
+            std::filesystem::remove(manifest_temp, cleanup);
+            return std::unexpected("不能提交新工具脚本: " + error.message());
+        }
+        script_committed = true;
+    }
+    error.clear();
+    std::filesystem::rename(manifest_temp,
+                            tool.directory / "manifest.json", error);
+    if (error) {
+        std::error_code cleanup;
+        if (script_committed) {
+            std::error_code restore_error;
+            std::filesystem::copy_file(
+                archive / "run.sh", tool.script_path(),
+                std::filesystem::copy_options::overwrite_existing,
+                restore_error);
+        }
+        std::filesystem::remove(manifest_temp, cleanup);
+        return std::unexpected("不能提交新工具 manifest: " + error.message());
+    }
+    const int dir_fd = ::open(tool.directory.c_str(),
+                              O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir_fd >= 0) {
+        (void)::fsync(dir_fd);
+        (void)::close(dir_fd);
     }
     reload();
     const auto updated = find(tool.name);

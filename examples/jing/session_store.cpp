@@ -42,6 +42,8 @@ constexpr std::uint64_t default_database_limit_bytes =
     1024ull * 1024ull * 1024ull;
 constexpr std::uint64_t default_artifact_limit_bytes =
     512ull * 1024ull * 1024ull;
+constexpr int session_schema_version = 1;
+constexpr std::size_t max_job_result_bytes = 8u * 1024u * 1024u;
 constexpr const char *sqlite_cache_pragma =
     "PRAGMA cache_size=-65536;";
 constexpr const char *sqlite_mmap_pragma =
@@ -750,6 +752,8 @@ SessionStore::open(std::string_view root) {
     }
     const std::string database_path =
         (store.root_ / "jing.sqlite3").string();
+    const bool database_existed =
+        std::filesystem::exists(database_path, error) && !error;
     const int opened = sqlite3_open_v2(
         database_path.c_str(), &store.db_,
         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE |
@@ -763,6 +767,49 @@ SessionStore::open(std::string_view root) {
     }
     sqlite3_busy_timeout(store.db_, 5000);
     std::string sql_error;
+    int schema_version = 0;
+    {
+        sqlite3_stmt *statement = nullptr;
+        if (sqlite3_prepare_v2(store.db_, "PRAGMA user_version;", -1,
+                               &statement, nullptr) == SQLITE_OK &&
+            sqlite3_step(statement) == SQLITE_ROW) {
+            schema_version = sqlite3_column_int(statement, 0);
+        }
+        sqlite3_finalize(statement);
+    }
+    if (database_existed && schema_version != session_schema_version) {
+        // Experimental storage: stale schemas are discarded rather than
+        // migrated. A future schema change is an explicit destructive reset.
+        sqlite3_close(store.db_);
+        store.db_ = nullptr;
+        for (const char *suffix : {"", "-wal", "-shm", "-journal"}) {
+            std::error_code remove_error;
+            std::filesystem::remove(database_path + suffix,
+                                    remove_error);
+            if (remove_error) {
+                return std::unexpected(
+                    "不能丢弃旧会话数据库: " +
+                    remove_error.message());
+            }
+        }
+        if (sqlite3_open_v2(
+                database_path.c_str(), &store.db_,
+                SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE |
+                    SQLITE_OPEN_FULLMUTEX,
+                nullptr) != SQLITE_OK) {
+            const std::string message =
+                store.db_ != nullptr ? sqlite3_errmsg(store.db_)
+                                     : "sqlite open failed";
+            return std::unexpected(
+                "不能重新创建会话数据库: " + message);
+        }
+        sqlite3_busy_timeout(store.db_, 5000);
+        if (!exec_sql(store.db_, "PRAGMA journal_mode=WAL;", &sql_error) ||
+            !exec_sql(store.db_, "PRAGMA synchronous=FULL;", &sql_error) ||
+            !exec_sql(store.db_, "PRAGMA foreign_keys=ON;", &sql_error)) {
+            return std::unexpected("会话数据库重置失败: " + sql_error);
+        }
+    }
     if (!exec_sql(store.db_, "PRAGMA journal_mode=WAL;", &sql_error) ||
         !exec_sql(store.db_, "PRAGMA synchronous=FULL;", &sql_error) ||
         !exec_sql(store.db_, "PRAGMA foreign_keys=ON;", &sql_error) ||
@@ -770,7 +817,8 @@ SessionStore::open(std::string_view root) {
         !exec_sql(store.db_, sqlite_mmap_pragma, &sql_error) ||
         !store.ensure_schema() || !store.ensure_archive() ||
         !store.migrate_legacy() || !store.compress_legacy_histories() ||
-        !store.maybe_optimize_search_index()) {
+        !store.maybe_optimize_search_index() ||
+        !exec_sql(store.db_, "PRAGMA user_version = 1;", &sql_error)) {
         return std::unexpected("会话数据库初始化失败: " +
                                (sql_error.empty() ? "schema/migration error"
                                                   : sql_error));
@@ -3349,16 +3397,23 @@ bool SessionStore::start_job(std::string_view id) {
     if (db_ == nullptr || id.empty()) {
         return false;
     }
+    const auto started = process_start_ticks(::getpid());
     Statement statement(
         db_,
         "UPDATE jobs SET status = 'running', started_at = ?, "
         "finished_at = 0, result = '', error = '' "
-        "WHERE id = ? AND status = 'queued'");
+        "WHERE id = ? AND status = 'queued' "
+        "AND owner_boot_id = ? AND owner_pid = ? "
+        "AND owner_started_at = ?");
     if (!statement) {
         return false;
     }
     statement.bind_int64(1, now_ms());
     statement.bind_text(2, id);
+    statement.bind_text(3, read_boot_id());
+    statement.bind_int64(4, static_cast<std::int64_t>(::getpid()));
+    statement.bind_int64(
+        5, started ? static_cast<std::int64_t>(*started) : 0);
     if (!statement.step_done()) {
         return false;
     }
@@ -3369,13 +3424,15 @@ bool SessionStore::finish_job(
     std::string_view id, bool ok, std::string_view result,
     std::string_view error) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    if (db_ == nullptr || id.empty()) {
+    if (db_ == nullptr || id.empty() ||
+        result.size() > max_job_result_bytes ||
+        error.size() > 64u * 1024u) {
         return false;
     }
     Statement statement(
         db_,
         "UPDATE jobs SET status = ?, result = ?, error = ?, "
-        "finished_at = ? WHERE id = ?");
+        "finished_at = ? WHERE id = ? AND status = 'running'");
     if (!statement) {
         return false;
     }
@@ -3384,7 +3441,7 @@ bool SessionStore::finish_job(
     statement.bind_text(3, error);
     statement.bind_int64(4, now_ms());
     statement.bind_text(5, id);
-    return statement.step_done();
+    return statement.step_done() && sqlite3_changes(db_) > 0;
 }
 
 std::optional<JobInfo>

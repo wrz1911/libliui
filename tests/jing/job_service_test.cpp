@@ -349,6 +349,23 @@ int main() {
               !store.job(old_job).has_value(),
           "pruning retains only the newest finished job");
 
+    {
+        const std::string oversized_id = store.create_job(
+            "test", "{}", store.current_id(), "call-oversized");
+        check(store.start_job(oversized_id),
+              "start job for oversized result");
+        check(!store.finish_job(
+                  oversized_id, true,
+                  std::string(8u * 1024u * 1024u + 1, 'x')),
+              "job result over limit is rejected");
+        const auto still_running = store.job(oversized_id);
+        check(still_running && still_running->status == "running",
+              "oversized result leaves job running");
+        check(store.finish_job(oversized_id, false, {},
+                               "result too large"),
+              "failed job can still finish without result");
+    }
+
     const std::string live_id = store.create_job(
         "test", "{}", store.current_id(), "call-live-owner");
     const std::string stale_id = store.create_job(

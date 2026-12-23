@@ -1326,6 +1326,17 @@ int main() {
         check(tool_calls == 5, "self tool create/use/update/use sequence");
         check(tool_approvals.size() == 2,
               "each self tool execution asks for approval");
+        bool temp_left = false;
+        for (std::filesystem::directory_iterator iterator(tools_root,
+                                                           tool_error);
+             !tool_error && iterator !=
+                 std::filesystem::directory_iterator();
+             iterator.increment(tool_error)) {
+            if (iterator->path().filename().string().starts_with(".")) {
+                temp_left = true;
+            }
+        }
+        check(!temp_left, "tool store leaves no staging/temp entries");
         std::filesystem::remove_all(tools_root, tool_error);
     }
 

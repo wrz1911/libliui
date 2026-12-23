@@ -1289,7 +1289,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   任务保留；Agent 用 `job_poll` 查询（`wait_ms` 可阻塞到任务离开
   queued/running 或到期，最大 300000 ms，长备份一次调用即可）；jobs 另有
   `progress`（JSON 阶段）、`cancel_requested` 与 `cancelled` 终结状态；
-  只保留最近 2000 条 finished job，queued/running 不清理；
+  worker 只能 claim 自己进程创建的 queued job；结果超过 8 MiB 会转为
+  failed 而不是写入无界文本；只保留最近 2000 条 finished job，
+  queued/running 不清理；
 - `memory_notes` 表保存跨会话长期记忆（`memory_note` 工具 add/list/delete，
   文本最长 64 KiB）；`memory_search` 结果含 `notes` 命中（ref 形如
   `note:<id>`），支持在各自时间窗内按子串匹配；
@@ -1447,6 +1449,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   到 UI/World，更早事件仍保存在 SQLite，可用 `session_read`/
   `session_search` 完整回查；UI 中按 PageUp 可每次向前加载 500 条；
   Agent 历史存在 `session_state` 并单独恢复；
+- 主数据库把 `PRAGMA user_version` 作为实验 schema 版本；版本不匹配时直接
+  丢弃并重建 `jing.sqlite3`（当前数据按实验数据处理，不承诺迁移兼容）；
+  同版本的缺列仍由 schema 探测补齐；
 - 旧 `sessions/<id>.jsonl` 在数据库为空时自动迁移，原文件只读保留；
 - `SessionStore::checkpoint()` 可显式截断 WAL，供快照前使用；
   `SessionStore::snapshot()` 只有在状态目录是 btrfs 子卷时才会创建只读快照。
@@ -1928,7 +1933,9 @@ versions/vN/      更新前的 manifest 和脚本
 `parameters` 是传给模型的 JSON schema。`run.sh` 由 `/bin/bash` 执行，第一个
 参数是本次调用 JSON 参数的临时文件路径，stdout 是结果，退出码是状态。
 `tool_update` 会归档旧版本并递增 `version`；下一次模型请求会重新读取工具
-存储，因此新工具/新版本立即进入工具列表。
+存储，因此新工具/新版本立即进入工具列表。新建工具先写入隐藏临时目录再
+整体 rename；更新先归档、再把脚本和 manifest 写入临时文件后提交，失败会
+清理临时文件并尽量恢复旧脚本，避免留下半个工具包。
 
 自定义工具的执行不另走一套：它复用 shell 作业、用户审批、流式输出和
 `shell_poll`/`shell_stop` 控制。生成的内容可以继续调用系统工具，也可以

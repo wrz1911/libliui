@@ -439,7 +439,9 @@ Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实�
   delete/`snapshot-prune`/`prune` 的系统级路径仍不纳入自动回归；
 - jobs 仍没有跨进程 claim/lease、进程树强杀和大结果体积上限；job result
   直接存入 SQLite，长期仍需观察；
-- schema 迁移主要依赖列探测，没有 `user_version` 和统一原子迁移框架；
+- 会话数据库现在有 `PRAGMA user_version`；旧 schema 直接删除重建，不再承担
+  迁移兼容（当前数据按实验数据处理）。同版本列缺失仍保留列探测补列逻辑；
+  作业结果持久化上限 8 MiB，worker 只 claim 自己进程创建的 queued job；
 - checkpoint 的只读/写分类仍是启发式；backup guard 和日志/事件脱敏是
   best-effort，不能当沙箱、DLP 或隐私保证；
 - 定时验证、失败告警、异地备份、加密、在线状态恢复和语义回忆明确不做或
