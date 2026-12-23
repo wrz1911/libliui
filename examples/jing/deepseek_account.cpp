@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -555,12 +556,20 @@ bool write_private_file(const std::filesystem::path &path,
                         std::string_view text) {
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
-    const std::filesystem::path temporary =
-        path.string() + ".tmp-" +
-        std::to_string(static_cast<long long>(::getpid()));
-    const int fd = ::open(temporary.c_str(),
-                          O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
-                          0600);
+    static std::atomic<std::uint64_t> counter{0};
+    std::filesystem::path temporary;
+    int fd = -1;
+    for (int attempt = 0; attempt < 8 && fd < 0; ++attempt) {
+        temporary =
+            path.string() + ".tmp-" +
+            std::to_string(static_cast<long long>(::getpid())) + "-" +
+            std::to_string(counter.fetch_add(1));
+        fd = ::open(temporary.c_str(),
+                    O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd < 0 && errno != EEXIST) {
+            return false;
+        }
+    }
     if (fd < 0) {
         return false;
     }
@@ -581,12 +590,19 @@ bool write_private_file(const std::filesystem::path &path,
     if (ok) {
         ok = ::fsync(fd) == 0;
     }
-    (void)::close(fd);
+    if (::close(fd) != 0) {
+        ok = false;
+    }
     if (!ok || ::rename(temporary.c_str(), path.c_str()) != 0) {
         (void)::unlink(temporary.c_str());
         return false;
     }
-    (void)::chmod(path.c_str(), 0600);
+    const int dir_fd = ::open(path.parent_path().c_str(),
+                              O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir_fd >= 0) {
+        (void)::fsync(dir_fd);
+        (void)::close(dir_fd);
+    }
     return true;
 }
 

@@ -1629,7 +1629,8 @@ kind/ref、选中路径（或 `all`）、开始/结束时间；它不写会话�
 `snapshots/` 以及任何未列入白名单的文件。用户选择状态备份目录后点击
 “立即备份景状态”，会在该目录下生成唯一的
 `jing-state-YYYYMMDD-HHMMSS/`，并写入 `README.txt`、数据库、blobs 和
-tools；备份记录写入 `backups`（`kind=state`）。备份目录不能位于状态目录
+tools；内容先写入隐藏的临时目录，完成后再整体 rename 为最终备份目录，
+避免崩溃留下半个可见备份；备份记录写入 `backups`（`kind=state`）。备份目录不能位于状态目录
 内。状态恢复需要先停止景，再按备份目录中的 README 离线复制数据库、blobs
 和 tools；景不自动替换运行中的数据库。
 

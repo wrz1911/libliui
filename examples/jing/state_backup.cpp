@@ -11,6 +11,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <unistd.h>
 
 #include <sqlite3.h>
 
@@ -338,34 +339,37 @@ create_state_backup(const std::filesystem::path &state_root,
     }
     const std::filesystem::path backup =
         destination / *name;
+    const std::filesystem::path staging =
+        destination / (".tmp-" + *name + "-" +
+                       std::to_string(static_cast<long long>(::getpid())));
     const auto previous = previous_state_backup(destination, *name);
-    std::filesystem::create_directory(backup, error);
+    std::filesystem::create_directory(staging, error);
     if (error) {
-        return std::unexpected("不能创建状态备份目录: " +
+        return std::unexpected("不能创建状态备份临时目录: " +
                                error.message());
     }
     auto cleanup = [&] {
         std::error_code cleanup_error;
-        std::filesystem::remove_all(backup, cleanup_error);
+        std::filesystem::remove_all(staging, cleanup_error);
     };
 
     std::string failure;
-    if (!backup_sqlite(database, backup / "jing.sqlite3", failure)) {
+    if (!backup_sqlite(database, staging / "jing.sqlite3", failure)) {
         cleanup();
         return std::unexpected(failure);
     }
-    if (!copy_blobs(source / "blobs", backup / "blobs",
+    if (!copy_blobs(source / "blobs", staging / "blobs",
                     previous.empty() ? std::filesystem::path{}
                                      : previous / "blobs",
                     failure) ||
-        !copy_tree(source / "tools", backup / "tools", failure)) {
+        !copy_tree(source / "tools", staging / "tools", failure)) {
         cleanup();
         return std::unexpected(failure);
     }
     {
         const auto archive_source = source / "archive";
         if (std::filesystem::is_directory(archive_source, error)) {
-            const auto archive_destination = backup / "archive";
+            const auto archive_destination = staging / "archive";
             std::filesystem::create_directories(
                 archive_destination, error);
             if (error) {
@@ -399,7 +403,7 @@ create_state_backup(const std::filesystem::path &state_root,
         }
     }
     {
-        std::ofstream readme(backup / "README.txt",
+        std::ofstream readme(staging / "README.txt",
                              std::ios::binary | std::ios::trunc);
         if (!readme) {
             cleanup();
@@ -412,6 +416,13 @@ create_state_backup(const std::filesystem::path &state_root,
             cleanup();
             return std::unexpected("状态备份说明写入失败");
         }
+    }
+    error.clear();
+    std::filesystem::rename(staging, backup, error);
+    if (error) {
+        cleanup();
+        return std::unexpected("不能提交状态备份目录: " +
+                               error.message());
     }
     return StateBackupResult{backup.string()};
 }
