@@ -1364,7 +1364,8 @@ inline bool parse_layout(const Value &value, std::string_view path,
             *object,
             {"width", "height", "min_width", "max_width", "min_height",
              "max_height", "aspect", "shrink_text", "min_text_scale",
-             "padding", "gap", "wrap", "columns", "clip",
+             "padding", "gap", "wrap", "columns", "row_span", "column_span",
+             "grid_row", "grid_column", "clip",
              "align_x", "align_y", "max_lines", "overflow",
              "scroll_axis", "scroll_x", "scroll_y",
              "scroll_x_channel", "scroll_y_channel"},
@@ -1460,6 +1461,29 @@ inline bool parse_layout(const Value &value, std::string_view path,
                         "columns must be a non-negative integer");
         }
         out.columns = static_cast<std::size_t>(number);
+    }
+    const auto read_grid_index = [&](std::string_view key, auto &target) {
+        const Value *field = member(*object, key);
+        if (field == nullptr) return true;
+        double number = 0.0;
+        if (!as_number(*field, field_path(path, key), number, error)) {
+            return false;
+        }
+        if (!std::isfinite(number) || number < 0.0 ||
+            std::floor(number) != number ||
+            number > static_cast<double>(
+                         std::numeric_limits<std::size_t>::max())) {
+            return fail(error, field_path(path, key),
+                        "grid index must be a non-negative integer");
+        }
+        target = static_cast<std::size_t>(number);
+        return true;
+    };
+    if (!read_grid_index("row_span", out.row_span) ||
+        !read_grid_index("column_span", out.column_span) ||
+        !read_grid_index("grid_row", out.grid_row) ||
+        !read_grid_index("grid_column", out.grid_column)) {
+        return false;
     }
     if (const Value *clip = member(*object, "clip")) {
         if (!as_bool(*clip, field_path(path, "clip"), out.clip, error)) {
@@ -2053,6 +2077,10 @@ inline Value layout_value(const Layout &layout) {
     object.emplace("wrap", Value(layout.wrap));
     object.emplace("columns",
                    Value(static_cast<double>(layout.columns)));
+    object.emplace("row_span", Value(static_cast<double>(layout.row_span)));
+    object.emplace("column_span", Value(static_cast<double>(layout.column_span)));
+    if (layout.grid_row) object.emplace("grid_row", Value(static_cast<double>(*layout.grid_row)));
+    if (layout.grid_column) object.emplace("grid_column", Value(static_cast<double>(*layout.grid_column)));
     object.emplace("clip", Value(layout.clip));
     object.emplace("align_x", Value(align_name(layout.align_x)));
     object.emplace("align_y", Value(align_name(layout.align_y)));
@@ -2590,7 +2618,8 @@ inline Value scene_schema_value() {
         object_schema(
             {}, {"width", "height", "min_width", "max_width", "min_height",
                  "max_height", "aspect", "shrink_text",
-                 "min_text_scale", "padding", "gap", "wrap", "columns", "clip",
+                 "min_text_scale", "padding", "gap", "wrap", "columns",
+                 "row_span", "column_span", "grid_row", "grid_column", "clip",
                  "align_x", "align_y", "max_lines", "overflow",
                  "scroll_axis", "scroll_x", "scroll_y",
                  "scroll_x_channel", "scroll_y_channel"},
@@ -2601,7 +2630,9 @@ inline Value scene_schema_value() {
              {"min_text_scale", "number"},
              {"padding", "Length or Insets"}, {"gap", "Length"},
              {"wrap", "boolean"},
-             {"columns", "integer"}, {"clip", "boolean"},
+             {"columns", "integer"}, {"row_span", "integer"},
+             {"column_span", "integer"}, {"grid_row", "integer"},
+             {"grid_column", "integer"}, {"clip", "boolean"},
              {"align_x", "Align"}, {"align_y", "Align"},
              {"max_lines", "integer"}, {"overflow", "Overflow"},
              {"scroll_axis", "ScrollAxis"},

@@ -174,6 +174,9 @@
 - **巽为风 row wrap（2026-12-24，B-797）**：Layout.wrap 的测量与放置必须共用
   WrapLine 分组，gap 同时是主轴与行间距，原始子节点顺序和 layout_exempt 不变；
   不引入 CSS grow/shrink，wrap 行内 Fill 保持 unsupported。no_flex_wrap 已移除。
+- **巽为风 grid 跨格（2026-12-24，B-798）**：只有使用 grid_row/grid_column/
+  row_span/column_span 才进入独立占用矩阵，旧简单 grid 不变；测量与放置共用
+  SpannedGridLayout。非法 span/位置与占用冲突要诊断并确定性回退，不能静默重叠。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

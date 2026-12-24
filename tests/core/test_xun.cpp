@@ -137,7 +137,7 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 9 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 35 &&
+                   listed.diagnostics.size() == 37 &&
                    listed.features.size() == 62 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
@@ -146,7 +146,7 @@ int main() {
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 8 &&
+                   listed.limitations.size() == 7 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -2077,6 +2077,69 @@ int main() {
                    near(wrap_plan->root.children[2].box.y, 40.0f),
                "row wrap shares deterministic grouping for measure and place")) {
         return 1;
+    }
+
+    {
+    Scene span_scene;
+    span_scene.root.id = "span-grid";
+    span_scene.root.kind = Kind::grid;
+    span_scene.root.layout.width = SizeSpec::fixed(Length::px(220.0f));
+    span_scene.root.layout.columns = 2;
+    span_scene.root.layout.gap = Length::px(10.0f);
+    Node spanning;
+    spanning.id = "spanning";
+    spanning.kind = Kind::custom;
+    spanning.leaf = "test";
+    spanning.layout.width = SizeSpec::fill();
+    spanning.layout.height = SizeSpec::fixed(Length::px(20.0f));
+    spanning.layout.grid_row = 0;
+    spanning.layout.grid_column = 0;
+    spanning.layout.column_span = 2;
+    Node after_span;
+    after_span.id = "after-span";
+    after_span.kind = Kind::custom;
+    after_span.leaf = "test";
+    after_span.layout.width = SizeSpec::fixed(Length::px(20.0f));
+    after_span.layout.height = SizeSpec::fixed(Length::px(20.0f));
+    span_scene.root.children = {spanning, after_span};
+    const auto span_plan = engine->solve(
+        *theme, span_scene, Viewport{240.0f, 100.0f});
+    if (!check(span_plan.has_value() && span_plan->root.children.size() == 2 &&
+                   near(span_plan->root.children[0].box.width, 220.0f) &&
+                   near(span_plan->root.children[1].box.y, 30.0f) &&
+                   near(span_plan->root.box.height, 50.0f),
+               "grid column span occupies cells and allocates spanned width")) {
+        return 1;
+    }
+    Scene conflict_scene;
+    conflict_scene.root.id = "conflict-grid";
+    conflict_scene.root.kind = Kind::grid;
+    conflict_scene.root.layout.width = SizeSpec::fixed(Length::px(220.0f));
+    conflict_scene.root.layout.columns = 2;
+    conflict_scene.root.layout.gap = Length::px(10.0f);
+    for (std::size_t index = 0; index < 2; ++index) {
+        Node child;
+        child.id = "conflict-" + std::to_string(index);
+        child.kind = Kind::custom;
+        child.leaf = "test";
+        child.layout.width = SizeSpec::fixed(Length::px(20.0f));
+        child.layout.height = SizeSpec::fixed(Length::px(20.0f));
+        child.layout.grid_row = 0;
+        child.layout.grid_column = 0;
+        conflict_scene.root.children.push_back(child);
+    }
+    const auto conflict_plan = engine->solve(
+        *theme, conflict_scene, Viewport{240.0f, 100.0f});
+    const bool has_conflict = conflict_plan && std::any_of(
+        conflict_plan->diagnostics.begin(), conflict_plan->diagnostics.end(),
+        [](const Diagnostic &diagnostic) {
+            return diagnostic.code == DiagnosticCode::grid_span_conflict;
+        });
+    if (!check(conflict_plan.has_value() && has_conflict &&
+                   near(conflict_plan->root.children[1].box.x, 115.0f),
+               "occupied explicit grid cells diagnose and fall back deterministically")) {
+        return 1;
+    }
     }
 
     std::printf("xun headless layout test passed\n");

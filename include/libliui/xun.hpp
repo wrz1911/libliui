@@ -50,8 +50,8 @@ namespace libliui::xun {
 //     isolated and can be collected in a DrawReport;
 //   * still no global role registry; all state is caller-owned and the
 //     optional JSON projection lives in xun_json.hpp.
-//   * deliberately outside this value solver: grid row/column spans,
-//     RTL/absolute positioning, paints richer than theme
+//   * deliberately outside this value solver: RTL/absolute positioning,
+//     paints richer than theme
 //     tokens, built-in interaction state machines, extended validate/why/where
 //     tools, and World/AT-SPI projection. See the limitations returned by
 //     catalog() and docs/XUN-WEI-FENG-STYLE.md for the rationale.
@@ -187,6 +187,10 @@ struct Layout {
     Length gap;
     bool wrap = false;
     std::size_t columns = 1;
+    std::size_t row_span = 1;
+    std::size_t column_span = 1;
+    std::optional<std::size_t> grid_row;
+    std::optional<std::size_t> grid_column;
     bool clip = false;
     Align align_x = Align::start;
     Align align_y = Align::start;
@@ -551,6 +555,8 @@ enum class DiagnosticCode : std::uint8_t {
     ui_needs_size,
     animation_channel_missing,
     scale_invalid,
+    grid_span_invalid,
+    grid_span_conflict,
 };
 
 struct Diagnostic {
@@ -1075,7 +1081,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 35> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 37> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -1131,6 +1137,8 @@ inline constexpr std::array<DiagnosticInfo, 35> diagnostic_infos{{
     {DiagnosticCode::animation_channel_missing,
      "animation_channel_missing", Severity::warning},
     {DiagnosticCode::scale_invalid, "scale_invalid", Severity::warning},
+    {DiagnosticCode::grid_span_invalid, "grid_span_invalid", Severity::warning},
+    {DiagnosticCode::grid_span_conflict, "grid_span_conflict", Severity::warning},
 }};
 
 inline constexpr std::array<std::string_view, 62> feature_infos{{
@@ -1198,10 +1206,9 @@ inline constexpr std::array<std::string_view, 62> feature_infos{{
     "node_scale",
 }};
 
-inline constexpr std::array<std::string_view, 8> limitation_infos{{
+inline constexpr std::array<std::string_view, 7> limitation_infos{{
     "no_global_role_registry",
     "no_grid_fill_height_when_height_hug",
-    "no_grid_spans",
     "no_rtl_or_absolute_positioning",
     "no_paint_extensions_in_xun",
     "no_interactive_state_machine",
@@ -1516,6 +1523,12 @@ inline void cache_append_layout(std::string &out, const Layout &layout) {
     cache_append_length(out, layout.gap);
     cache_append(out, layout.wrap);
     cache_append(out, layout.columns);
+    cache_append(out, layout.row_span);
+    cache_append(out, layout.column_span);
+    cache_append_optional(out, layout.grid_row,
+                          [](auto &target, auto value) { cache_append(target, value); });
+    cache_append_optional(out, layout.grid_column,
+                          [](auto &target, auto value) { cache_append(target, value); });
     cache_append(out, layout.clip);
     cache_append(out, layout.align_x);
     cache_append(out, layout.align_y);
@@ -1917,6 +1930,10 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"set Fixed width/height or bound the parent"};
         case DiagnosticCode::animation_channel_missing:
             return {"add the named channel to Scene::animations"};
+        case DiagnosticCode::grid_span_invalid:
+            return {"use positive spans and positions inside the grid"};
+        case DiagnosticCode::grid_span_conflict:
+            return {"choose free cells or allow deterministic auto placement"};
         case DiagnosticCode::scale_invalid:
             return {"set Style::scale to a positive finite number"};
     }
@@ -3440,6 +3457,205 @@ inline std::pair<float, float> wrap_extent(
     return {width, height};
 }
 
+bool uses_grid_spans(const Node &node) {
+    if (node.kind != Kind::grid) return false;
+    for (const Node &child : node.children) {
+        if (child.layout.row_span != 1 || child.layout.column_span != 1 ||
+            child.layout.grid_row || child.layout.grid_column) {
+            return true;
+        }
+    }
+    return false;
+}
+
+struct GridSpanPlacement {
+    std::size_t index = 0;
+    std::size_t row = 0;
+    std::size_t column = 0;
+    std::size_t rows = 1;
+    std::size_t columns = 1;
+};
+
+struct SpannedGridLayout {
+    std::vector<GridSpanPlacement> placements;
+    std::vector<float> row_heights;
+    float cell_width = 0.0f;
+    float content_width = 0.0f;
+    float content_height = 0.0f;
+    std::size_t columns = 1;
+    float gap = 0.0f;
+};
+
+inline float grid_span_width(const SpannedGridLayout &layout,
+                             const GridSpanPlacement &placement) {
+    return layout.cell_width * static_cast<float>(placement.columns) +
+           layout.gap * static_cast<float>(placement.columns - 1);
+}
+
+inline SpannedGridLayout compute_spanned_grid(
+    const Node &node, const std::vector<Measure> &children,
+    float available_width, float gap, bool width_exact,
+    std::vector<Diagnostic> *diagnostics) {
+    SpannedGridLayout result;
+    result.columns = std::max<std::size_t>(1, node.layout.columns);
+    result.gap = gap;
+    if (result.columns > 1024) {
+        if (diagnostics != nullptr) {
+            add_diagnostic(*diagnostics, Severity::warning,
+                           DiagnosticCode::grid_span_invalid, node,
+                           "spanned grid columns are capped at 1024");
+        }
+        result.columns = 1024;
+    }
+    const std::size_t columns = result.columns;
+    std::vector<std::vector<std::uint8_t>> occupied;
+    const auto fits = [&](std::size_t row, std::size_t column,
+                          std::size_t rows, std::size_t span_columns) {
+        if (column + span_columns > columns) return false;
+        for (std::size_t r = row; r < row + rows; ++r) {
+            if (r >= occupied.size()) continue;
+            for (std::size_t c = column; c < column + span_columns; ++c) {
+                if (occupied[r][c] != 0) return false;
+            }
+        }
+        return true;
+    };
+    const auto report = [&](DiagnosticCode code, const Node &child,
+                            std::string message) {
+        if (diagnostics != nullptr) {
+            add_diagnostic(*diagnostics, Severity::warning, code, child,
+                           std::move(message));
+        }
+    };
+    for (std::size_t index = 0; index < children.size(); ++index) {
+        if (children[index].layout_exempt) continue;
+        const Node &child = node.children[index];
+        std::size_t rows = child.layout.row_span;
+        std::size_t span_columns = child.layout.column_span;
+        if (rows == 0 || span_columns == 0) {
+            report(DiagnosticCode::grid_span_invalid, child,
+                   "grid spans must be positive; using one cell");
+            rows = std::max<std::size_t>(1, rows);
+            span_columns = std::max<std::size_t>(1, span_columns);
+        }
+        if (span_columns > columns) {
+            report(DiagnosticCode::grid_span_invalid, child,
+                   "column span exceeds grid columns and was clamped");
+            span_columns = columns;
+        }
+        auto requested_row = child.layout.grid_row;
+        auto requested_column = child.layout.grid_column;
+        if ((requested_row && *requested_row > 1024) ||
+            (requested_column && *requested_column >= columns)) {
+            report(DiagnosticCode::grid_span_invalid, child,
+                   "explicit grid position is out of range; using auto placement");
+            requested_row.reset();
+            requested_column.reset();
+        }
+        std::size_t row = 0;
+        std::size_t column = 0;
+        bool found = false;
+        const auto find_auto = [&] {
+            for (std::size_t r = 0;; ++r) {
+                for (std::size_t c = 0; c + span_columns <= columns; ++c) {
+                    if (fits(r, c, rows, span_columns)) {
+                        row = r;
+                        column = c;
+                        found = true;
+                        return;
+                    }
+                }
+            }
+        };
+        if (requested_row && requested_column) {
+            row = *requested_row;
+            column = *requested_column;
+            found = fits(row, column, rows, span_columns);
+            if (!found) {
+                report(DiagnosticCode::grid_span_conflict, child,
+                       "explicit grid cells are occupied; using auto placement");
+            }
+        } else if (requested_row) {
+            row = *requested_row;
+            for (std::size_t c = 0; c + span_columns <= columns; ++c) {
+                if (fits(row, c, rows, span_columns)) {
+                    column = c;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                report(DiagnosticCode::grid_span_conflict, child,
+                       "requested grid row has no free span; using auto placement");
+            }
+        } else if (requested_column) {
+            column = *requested_column;
+            if (column + span_columns <= columns) {
+                for (std::size_t r = 0;; ++r) {
+                    if (fits(r, column, rows, span_columns)) {
+                        row = r;
+                        found = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!found) find_auto();
+        if (occupied.size() < row + rows) {
+            occupied.resize(row + rows);
+        }
+        for (auto &line : occupied) {
+            if (line.size() < columns) line.resize(columns, 0);
+        }
+        for (std::size_t r = row; r < row + rows; ++r) {
+            for (std::size_t c = column; c < column + span_columns; ++c) {
+                occupied[r][c] = 1;
+            }
+        }
+        result.placements.push_back(GridSpanPlacement{
+            index, row, column, rows, span_columns});
+    }
+    if (width_exact) {
+        const float gaps = columns > 1 ? gap * static_cast<float>(columns - 1)
+                                       : 0.0f;
+        result.cell_width = std::max(
+            0.0f, (available_width - gaps) / static_cast<float>(columns));
+        result.content_width = available_width;
+    } else {
+        for (const auto &placement : result.placements) {
+            const float child_width = children[placement.index].width;
+            const float internal_gaps =
+                gap * static_cast<float>(placement.columns - 1);
+            result.cell_width = std::max(
+                result.cell_width,
+                (child_width - internal_gaps) /
+                    static_cast<float>(placement.columns));
+        }
+        result.cell_width = std::max(0.0f, result.cell_width);
+        result.content_width = result.cell_width * static_cast<float>(columns) +
+            (columns > 1 ? gap * static_cast<float>(columns - 1) : 0.0f);
+    }
+    result.row_heights.resize(occupied.size(), 0.0f);
+    for (const auto &placement : result.placements) {
+        float available_height =
+            gap * static_cast<float>(placement.rows - 1);
+        for (std::size_t r = placement.row;
+             r < placement.row + placement.rows; ++r) {
+            available_height += result.row_heights[r];
+        }
+        const float required = children[placement.index].height;
+        if (required > available_height) {
+            result.row_heights[placement.row + placement.rows - 1] +=
+                required - available_height;
+        }
+    }
+    for (std::size_t r = 0; r < result.row_heights.size(); ++r) {
+        if (r != 0) result.content_height += gap;
+        result.content_height += result.row_heights[r];
+    }
+    return result;
+}
+
 inline Measure measure_container(
     const Node &node, const Env &env, const ui::Theme &theme,
     const Tokens &tokens, libliui_core_text_context *text_context,
@@ -3514,6 +3730,39 @@ inline Measure measure_container(
         flow_count > 1
             ? measured.gap * static_cast<float>(flow_count - 1)
             : 0.0f;
+
+    if (node.kind == Kind::grid && uses_grid_spans(node)) {
+        Env span_env = child_env;
+        span_env.fill_height = FillPolicy::unsupported;
+        for (std::size_t index = 0; index < count; ++index) {
+            const Node &child = node.children[index];
+            if (!child.layout_exempt && width.exact &&
+                child.layout.width.mode == SizeMode::fill) {
+                continue;
+            }
+            children[index] = measure_node(
+                child, span_env, theme, tokens, text_context, diagnostics);
+        }
+        auto grid = compute_spanned_grid(
+            node, children, content_max_width, measured.gap, width.exact,
+            &diagnostics);
+        for (const auto &placement : grid.placements) {
+            const Node &child = node.children[placement.index];
+            if (child.layout.width.mode != SizeMode::fill) continue;
+            Env forced = span_env;
+            forced.fill_width = FillPolicy::allowed;
+            forced.forced_width = grid_span_width(grid, placement);
+            children[placement.index] = measure_node(
+                child, forced, theme, tokens, text_context, diagnostics);
+        }
+        grid = compute_spanned_grid(
+            node, children, content_max_width, measured.gap, width.exact,
+            nullptr);
+        measured.width = width.exact ? width.size : grid.content_width + pad_x;
+        measured.height = height.exact ? height.size : grid.content_height + pad_y;
+        measured.children = std::move(children);
+        return measured;
+    }
 
     if (node.kind == Kind::row && node.layout.wrap) {
         Env wrap_env = child_env;
@@ -4038,6 +4287,37 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     }
     out.children.clear();
     out.children.reserve(measured.children.size());
+    if (node.kind == Kind::grid && uses_grid_spans(node)) {
+        const auto grid = compute_spanned_grid(
+            node, measured.children, out.content.width, measured.gap,
+            measured.width_exact, nullptr);
+        out.children.resize(measured.children.size());
+        for (const auto &placement : grid.placements) {
+            const Measure &child = measured.children[placement.index];
+            float child_y = out.content.y;
+            for (std::size_t row = 0; row < placement.row; ++row) {
+                child_y += grid.row_heights[row] + measured.gap;
+            }
+            const float cell_x = out.content.x +
+                static_cast<float>(placement.column) *
+                    (grid.cell_width + measured.gap);
+            const Box child_box{
+                cell_x, child_y,
+                std::min(child.width, grid_span_width(grid, placement)),
+                child.height};
+            place_node(node.children[placement.index], child, child_box,
+                       out.children[placement.index]);
+        }
+        for (std::size_t index = 0; index < measured.children.size(); ++index) {
+            const Measure &child = measured.children[index];
+            if (!child.layout_exempt) continue;
+            const Box child_box{out.content.x, out.content.y,
+                                child.width, child.height};
+            place_node(node.children[index], child, child_box,
+                       out.children[index]);
+        }
+        return;
+    }
     if (node.kind == Kind::row && node.layout.wrap) {
         const auto lines = make_wrap_lines(
             measured.children, out.content.width, measured.gap);

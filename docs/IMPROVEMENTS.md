@@ -70,10 +70,11 @@
     min 冲突时优先，max 会约束文本换行，JSON/cache/schema 同步且定向测试通过。
     B-797 已完成 row wrap：测量与放置共享确定性 WrapLine 分组，支持行高、
     gap 行间距、对齐和 layout_exempt，JSON/cache/schema 同步，no_flex_wrap 已移除。
-    grid 跨格、高度 Hug 行高 Fill 与长列表虚拟化仍待实现。
+    B-798 已完成 grid 跨格：独立占用矩阵支持自动/显式定位、跨格尺寸和行高
+    分配，非法位置与占用冲突有诊断并确定性回退，旧简单 grid 不变，no_grid_spans
+    已移除。高度 Hug 行高 Fill 与长列表虚拟化仍待实现。
   - 现状：[`xun.hpp`](../include/libliui/xun.hpp) 的 catalog limitations 中
-    grid 跨格、高度 Hug 时 grid 行高 Fill 仍未接入；scroll 长列表为全量测量，
-    无可见项虚拟化。
+    高度 Hug 时 grid 行高 Fill 仍未接入；scroll 长列表为全量测量，无可见项虚拟化。
   - 验收：文本样式覆盖（weight/italic/line-height/letter-spacing/装饰线）进入
     作者层；flex wrap 与 min/max 约束；grid 跨格（占用矩阵/冲突诊断）；高度
     Hug 的 grid 行高 Fill；长列表虚拟化；JSON/schema/cache/diff/patch 与

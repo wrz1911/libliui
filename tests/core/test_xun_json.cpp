@@ -952,6 +952,27 @@ int main() {
         return 1;
     }
 
+    {
+    const auto span_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"spans","kind":"grid","layout":{"columns":2},"children":[{"id":"a","kind":"custom","leaf":"test","layout":{"row_span":2,"column_span":2,"grid_row":0,"grid_column":0}}]}})");
+    if (!check(span_scene.has_value() &&
+                   span_scene->root.children[0].layout.row_span == 2 &&
+                   span_scene->root.children[0].layout.column_span == 2 &&
+                   span_scene->root.children[0].layout.grid_row == 0 &&
+                   span_scene->root.children[0].layout.grid_column == 0,
+               "JSON parses grid spans and explicit positions")) {
+        return 1;
+    }
+    const std::string span_json = libliui::xun::json::scene_to_json(*span_scene);
+    const auto span_roundtrip = libliui::xun::json::scene_from_json(span_json);
+    if (!check(span_json.find("\"column_span\":2") != std::string::npos &&
+                   span_roundtrip.has_value() &&
+                   span_roundtrip->root.children[0].layout.row_span == 2,
+               "grid spans survive JSON roundtrip")) {
+        return 1;
+    }
+    }
+
     std::printf("xun JSON test passed\n");
     return 0;
 }
