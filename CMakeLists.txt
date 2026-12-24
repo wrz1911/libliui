@@ -581,6 +581,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/popover.cpp
     src/ui/public/segmented.cpp
     src/ui/public/scrollbar.cpp
+    src/ui/public/scroll_behavior.cpp
     src/ui/public/scroll_area.cpp
     src/ui/public/select.cpp
     src/ui/public/search_field.cpp

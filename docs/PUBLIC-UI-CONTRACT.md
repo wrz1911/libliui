@@ -16,6 +16,10 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   以及 Splitter、List、DocumentTable、DateTimePicker、Scrollbar、ScrollArea、
   Menu、文本/文档位置与选择等无状态几何/命中结果。hovered/focused/pressed/
   checked 等状态仍由调用方传入；
+- **公开滚动行为（B-793）**：`scroll_behavior.h/.hpp` 提供调用方持有状态的单轴
+  reducer，支持 wheel、键盘翻页、滚动条拖动、touch 拖动与 fling、惯性推进和
+  边界停止。touch 通过独立输入指针接入，不改变现有 UI event ABI；偏移始终
+  clamp 到内容范围，不伪造 overscroll/bounce。二维平移使用两个实例；
 - **公开 measured 布局（B-792）**：`layout.h/.hpp` 追加 measured item、纯测量
   回调及 `flow_measured/grid_measured`，直接复用内部二次测量算法；保留 min/max、
   grow/shrink、wrap、自适应等宽 grid 和最小命中目标。C++ 支持 move-only

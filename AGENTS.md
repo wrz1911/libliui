@@ -160,6 +160,10 @@
   控件树或语义值副本。button/toggle/slider/select/tabs/segmented 共用状态结构，
   现有测量/绘制描述符不变。50b measured layout/scroll/gesture 与 50c 自动
   无障碍仍是独立后续批次。
+- **公开滚动行为（2026-12-24，B-793）**：`scroll_behavior.h/.hpp` 是单轴、
+  调用方持有状态的 reducer/advance；touch 通过独立输入指针进入，不改变
+  `libliui_ui_event` ABI。wheel/键盘/滚动条即时更新，touch fling 由 advance
+  推进；offset clamp 到内容范围，不伪造 overscroll/bounce，二维使用两个实例。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

@@ -1,3 +1,11 @@
+add_executable(libliui_ui_scroll_behavior_test test_scroll_behavior.cpp)
+target_link_libraries(libliui_ui_scroll_behavior_test PRIVATE libliui_ui)
+target_compile_options(libliui_ui_scroll_behavior_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers)
+add_test(NAME ui.scroll_behavior COMMAND libliui_ui_scroll_behavior_test)
+set_tests_properties(ui.scroll_behavior PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_ui_public_measured_layout_test test_public_measured_layout.cpp)
 target_link_libraries(libliui_ui_public_measured_layout_test PRIVATE libliui_ui)
 target_compile_options(libliui_ui_public_measured_layout_test PRIVATE

@@ -48,6 +48,7 @@ headers:
   libliui/ui/range_slider.h
   libliui/ui/rating.h
   libliui/ui/scroll_area.h
+  libliui/ui/scroll_behavior.h
   libliui/ui/scrollbar.h
   libliui/ui/search_field.h
   libliui/ui/segmented.h
@@ -1369,6 +1370,51 @@ header libliui/ui/scroll_area.h
   function libliui_ui_scroll_area_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_scroll_area_desc *, libliui_rect)
   function libliui_ui_scroll_area_layout : libliui_result (const libliui_ui_scroll_area_desc *, libliui_rect, libliui_ui_scroll_area_geometry *)
   function libliui_ui_scroll_area_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_scroll_area_desc *, float *, float *)
+header libliui/ui/scroll_behavior.h
+  struct libliui_ui_scroll_behavior_desc size=72 align=4
+    field struct_size : uint32_t @byte=0
+    field viewport : libliui_rect @byte=4
+    field viewport_size : float @byte=20
+    field content_size : float @byte=24
+    field horizontal : _Bool @byte=28
+    field inertia_enabled : _Bool @byte=29
+    field deceleration : float @byte=32
+    field scrollbar_enabled : _Bool @byte=36
+    field scrollbar_track : libliui_rect @byte=40
+    field scrollbar_thumb : libliui_rect @byte=56
+  struct libliui_ui_scroll_behavior_input size=24 align=8
+    field struct_size : uint32_t @byte=0
+    field event : const libliui_ui_event * @byte=8
+    field touch : const libliui_core_touch_event * @byte=16
+  struct libliui_ui_scroll_behavior_result size=20 align=4
+    field struct_size : uint32_t @byte=0
+    field handled : _Bool @byte=4
+    field offset_changed : _Bool @byte=5
+    field drag_started : _Bool @byte=6
+    field drag_ended : _Bool @byte=7
+    field inertia_started : _Bool @byte=8
+    field inertia_stopped : _Bool @byte=9
+    field request_frame : _Bool @byte=10
+    field offset : float @byte=12
+    field velocity : float @byte=16
+  struct libliui_ui_scroll_behavior_state size=28 align=4
+    field struct_size : uint32_t @byte=0
+    field offset : float @byte=4
+    field velocity : float @byte=8
+    field focused : _Bool @byte=12
+    field dragging : _Bool @byte=13
+    field scrollbar_dragging : _Bool @byte=14
+    field inertia : _Bool @byte=15
+    field drag_grab : float @byte=16
+    field last_position : float @byte=20
+    field last_time_ms : uint32_t @byte=24
+  typedef libliui_ui_scroll_behavior_desc = struct libliui_ui_scroll_behavior_desc
+  typedef libliui_ui_scroll_behavior_input = struct libliui_ui_scroll_behavior_input
+  typedef libliui_ui_scroll_behavior_result = struct libliui_ui_scroll_behavior_result
+  typedef libliui_ui_scroll_behavior_state = struct libliui_ui_scroll_behavior_state
+  function libliui_ui_scroll_behavior_advance : libliui_result (const libliui_ui_scroll_behavior_desc *, libliui_ui_scroll_behavior_state *, float, libliui_ui_scroll_behavior_result *)
+  function libliui_ui_scroll_behavior_reduce : libliui_result (const libliui_ui_scroll_behavior_desc *, const libliui_ui_scroll_behavior_input *, libliui_ui_scroll_behavior_state *, libliui_ui_scroll_behavior_result *)
+  function libliui_ui_scroll_behavior_reset : libliui_result (libliui_ui_scroll_behavior_state *)
 header libliui/ui/scrollbar.h
   enum libliui_ui_scrollbar_orientation underlying=unsigned int size=4 align=4
     LIBLIUI_UI_SCROLLBAR_VERTICAL = 0
