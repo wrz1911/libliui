@@ -40,6 +40,16 @@ namespace libliui::wl {
             uint32_t cause = 0;
         };
 
+        struct PopupDesc {
+            int anchor_x = 0;
+            int anchor_y = 0;
+            int anchor_width = 0;
+            int anchor_height = 0;
+            int offset_x = 0;
+            int offset_y = 0;
+            std::uint32_t adjustment = 0;
+        };
+
         struct Callbacks {
             std::move_only_function<void(std::optional<bool> fullscreen)> configure; // compositor state, or nullopt for a scale change
             std::move_only_function<void()> close;
@@ -63,7 +73,14 @@ namespace libliui::wl {
         };
 
         Window(Display &display, Callbacks cb, int width, int height);
+        Window(Display &display, Callbacks cb, int width, int height,
+               Window &parent, const PopupDesc &popup);
         ~Window() override;
+
+        bool is_popup() const { return popup_ != nullptr; }
+        std::pair<int, int> popup_position() const {
+            return {popup_x_, popup_y_};
+        }
 
         int width() const {
             return width_;
@@ -249,6 +266,7 @@ namespace libliui::wl {
 
         // Listener plumbing.
         void toplevel_configure(int w, int h, wl_array *states);
+        void popup_configure(int x, int y, int w, int h);
         void surface_configure(uint32_t serial);
         void configure_bounds(int w, int h);
         void decoration_configure(uint32_t mode);
@@ -281,6 +299,8 @@ namespace libliui::wl {
         Callbacks cb_;
         xdg_surface *xdg_surface_ = nullptr;
         xdg_toplevel *toplevel_ = nullptr;
+        xdg_popup *popup_ = nullptr;
+        int popup_x_ = 0, popup_y_ = 0;
         zxdg_toplevel_decoration_v1 *decoration_ = nullptr;
         xdg_activation_token_v1 *activation_token_ = nullptr;
         xdg_toplevel_icon_v1 *pixel_icon_ = nullptr;

@@ -127,7 +127,12 @@
   - 来源：[`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)、
     [`CANVAS-ROADMAP.md`](CANVAS-ROADMAP.md)、[`LLM-LEXICON.md`](LLM-LEXICON.md) §6。
 
-- [ ] **IMP-54（P1）弹层窗口（xdg-popup）与层叠管理**
+- [ ] **IMP-54（P1，进行中）弹层窗口（xdg-popup）与层叠管理**
+  - 当前进度（B-806）：wl::Window 已支持 xdg_popup role，复用现有渲染/输入/
+    frame 路径；新增 PopupDesc、window_create_popup、popup_position 和默认
+    flip/slide/resize adjustment，popup_done 进入 close，父窗口递归销毁子层。
+    纯 C 参数验证与 core ABI 定向检查通过，详见 [`POPUP.md`](POPUP.md)。
+    C++ 便捷包装、外部点击/焦点/键盘桥和真实 compositor 验收仍属 B-807。
   - 现状：窗口模块只有 xdg_toplevel + decoration + icon；没有 xdg-popup
     等弹层 surface，菜单/弹层/提示只能在同一个窗口内绘制，不能溢出窗口
     边界或独立定位。

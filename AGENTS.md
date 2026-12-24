@@ -218,6 +218,10 @@
   IndexedPlanNode 索引和可见区域计算；why 解释祖先链、相关诊断、裁剪与重叠，
   where 返回可见矩形交集并按深度排序。scroll 完全离屏不当作错误，交互命中区
   最小 28x28，重叠诊断不重复报告祖先/后代。
+- **xdg-popup 基础（2026-12-24，B-806）**：wl::Window 双 role 复用现有渲染与
+  输入，不另起 Popup renderer；positioner 默认 X/Y flip/slide/resize，最终位置以
+  compositor configure 为准。父 Window 销毁先递归关闭子层，popup_done 走 close。
+  B-807 才补 C++ 包装、外部点击/焦点/键盘桥和真实 compositor 验收。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

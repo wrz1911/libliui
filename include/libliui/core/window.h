@@ -248,11 +248,49 @@ typedef struct libliui_core_window_callbacks {
  * owns the window handle until it is explicitly destroyed or the application
  * is destroyed. Window creation is not available on the headless backend.
  */
+typedef enum libliui_core_window_popup_adjustment {
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_NONE = 0,
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_X = 1u << 0,
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_Y = 1u << 1,
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_FLIP_X = 1u << 2,
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_FLIP_Y = 1u << 3,
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_X = 1u << 4,
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_Y = 1u << 5
+} libliui_core_window_popup_adjustment;
+
+typedef struct libliui_core_window_popup_desc {
+    uint32_t struct_size; /* sizeof(libliui_core_window_popup_desc) */
+    int32_t anchor_x;
+    int32_t anchor_y;
+    int32_t anchor_width;
+    int32_t anchor_height;
+    int32_t offset_x;
+    int32_t offset_y;
+    uint32_t adjustment; /* libliui_core_window_popup_adjustment bits */
+} libliui_core_window_popup_desc;
+
+LIBLIUI_API void libliui_core_window_popup_desc_init(
+    libliui_core_window_popup_desc *desc);
+
 LIBLIUI_API libliui_result
 libliui_core_window_create(libliui_core_application *application,
                            const libliui_core_window_desc *desc,
                            const libliui_core_window_callbacks *callbacks,
                            libliui_core_window **out);
+
+LIBLIUI_API libliui_result
+libliui_core_window_create_popup(
+    libliui_core_window *parent,
+    const libliui_core_window_popup_desc *popup,
+    const libliui_core_window_desc *desc,
+    const libliui_core_window_callbacks *callbacks,
+    libliui_core_window **out);
+
+/* Last compositor-configured popup position in the parent's surface
+ * coordinates. Returns INVALID_STATE for a toplevel. */
+LIBLIUI_API libliui_result
+libliui_core_window_popup_position(libliui_core_window *window,
+                                   int32_t *out_x, int32_t *out_y);
 
 /*
  * Destroys a window. Must run on the event-loop thread and not inside any of

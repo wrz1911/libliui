@@ -45,6 +45,17 @@ namespace libliui::wl {
             },
         .wm_capabilities = [](void *, xdg_toplevel *, wl_array *) {},
     };
+    static const xdg_popup_listener popup_listener{
+        .configure =
+            [](void *d, xdg_popup *, int32_t x, int32_t y,
+               int32_t w, int32_t h) {
+                self(d)->popup_configure(x, y, w, h);
+            },
+        .popup_done = [](void *d, xdg_popup *) {
+            self(d)->close_requested();
+        },
+        .repositioned = [](void *, xdg_popup *, uint32_t) {},
+    };
     static const zxdg_toplevel_decoration_v1_listener decoration_listener{
         .configure =
             [](void *d, zxdg_toplevel_decoration_v1 *, uint32_t mode) {
@@ -125,6 +136,56 @@ namespace libliui::wl {
         }
     }
 
+    Window::Window(Display &display, Callbacks cb, int width, int height,
+                   Window &parent, const PopupDesc &popup)
+    : Surface(display),
+      cb_(std::move(cb)),
+      width_(width),
+      height_(height),
+      normal_w_(width),
+      normal_h_(height) {
+        if (&display != &parent.display_ || parent.xdg_surface_ == nullptr) {
+            throw std::invalid_argument("libliui: popup parent is invalid");
+        }
+        xdg_surface_ = xdg_wm_base_get_xdg_surface(display_.wm_base, surface_);
+        if (xdg_surface_ == nullptr) {
+            throw std::runtime_error("libliui: failed to create popup xdg_surface");
+        }
+        xdg_surface_add_listener(xdg_surface_, &xdg_surface_listener_, this);
+        xdg_positioner *positioner =
+            xdg_wm_base_create_positioner(display_.wm_base);
+        if (positioner == nullptr) {
+            xdg_surface_destroy(xdg_surface_);
+            xdg_surface_ = nullptr;
+            throw std::runtime_error("libliui: failed to create popup positioner");
+        }
+        xdg_positioner_set_size(positioner, width, height);
+        xdg_positioner_set_anchor_rect(
+            positioner, popup.anchor_x, popup.anchor_y,
+            popup.anchor_width, popup.anchor_height);
+        xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+        xdg_positioner_set_gravity(positioner,
+                                   XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+        xdg_positioner_set_constraint_adjustment(positioner, popup.adjustment);
+        xdg_positioner_set_offset(positioner, popup.offset_x, popup.offset_y);
+        popup_ = xdg_surface_get_popup(xdg_surface_, parent.xdg_surface_,
+                                       positioner);
+        xdg_positioner_destroy(positioner);
+        if (popup_ == nullptr) {
+            xdg_surface_destroy(xdg_surface_);
+            xdg_surface_ = nullptr;
+            throw std::runtime_error("libliui: failed to create xdg_popup");
+        }
+        xdg_popup_add_listener(popup_, &popup_listener, this);
+        wl_surface_commit(surface_);
+        while (!needs_ack_) {
+            if (wl_display_dispatch(display_.display) < 0) {
+                throw std::runtime_error(
+                    "libliui: Wayland connection lost while creating popup");
+            }
+        }
+    }
+
     Window::~Window() {
         for (auto &pending : presentation_feedback_) {
             if (pending.feedback != nullptr) {
@@ -138,7 +199,8 @@ namespace libliui::wl {
             wp_color_management_surface_v1_destroy(color_surface_);
             color_surface_ = nullptr;
         }
-        if (pixel_icon_ != nullptr && display_.toplevel_icon != nullptr) {
+        if (pixel_icon_ != nullptr && display_.toplevel_icon != nullptr &&
+            toplevel_ != nullptr) {
             xdg_toplevel_icon_manager_v1_set_icon(display_.toplevel_icon, toplevel_, nullptr);
         }
         release_pixel_icon();
@@ -148,20 +210,27 @@ namespace libliui::wl {
         if (decoration_) {
             zxdg_toplevel_decoration_v1_destroy(decoration_);
         }
-        xdg_toplevel_destroy(toplevel_);
+        if (toplevel_ != nullptr) {
+            xdg_toplevel_destroy(toplevel_);
+        }
+        if (popup_ != nullptr) {
+            xdg_popup_destroy(popup_);
+        }
         xdg_surface_destroy(xdg_surface_);
     }
 
     void Window::set_title(const std::string &title) {
+        if (toplevel_ == nullptr) return;
         xdg_toplevel_set_title(toplevel_, title.c_str());
     }
 
     void Window::set_app_id(const std::string &app_id) {
+        if (toplevel_ == nullptr) return;
         xdg_toplevel_set_app_id(toplevel_, app_id.c_str());
     }
 
     bool Window::set_icon_name(const std::string &name) {
-        if (display_.toplevel_icon == nullptr) {
+        if (display_.toplevel_icon == nullptr || toplevel_ == nullptr) {
             return false;
         }
         if (name.empty()) {
@@ -180,7 +249,8 @@ namespace libliui::wl {
 
     bool Window::set_icon_pixels(std::uint32_t width, std::uint32_t height,
                                  const std::uint32_t *pixels) {
-        if (display_.toplevel_icon == nullptr || display_.shm == nullptr || pixels == nullptr ||
+        if (display_.toplevel_icon == nullptr || display_.shm == nullptr ||
+            toplevel_ == nullptr || pixels == nullptr ||
             width == 0 || width != height || width > 4096) {
             return false;
         }
@@ -660,6 +730,13 @@ namespace libliui::wl {
         if (cb_.configure) {
             cb_.configure(std::nullopt);
         }
+    }
+
+    void Window::popup_configure(int x, int y, int w, int h) {
+        popup_x_ = x;
+        popup_y_ = y;
+        if (w > 0) pending_w_ = w;
+        if (h > 0) pending_h_ = h;
     }
 
     void Window::surface_configure(uint32_t serial) {

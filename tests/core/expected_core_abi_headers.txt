@@ -901,6 +901,14 @@ header libliui/core/window.h
   enum libliui_core_decoration_mode underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_DECORATION_CLIENT_SIDE = 0
     LIBLIUI_CORE_DECORATION_SERVER_SIDE = 1
+  enum libliui_core_window_popup_adjustment underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_NONE = 0
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_X = 1
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_Y = 2
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_FLIP_X = 4
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_FLIP_Y = 8
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_X = 16
+    LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_Y = 32
   enum libliui_core_window_resize_edge underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_WINDOW_RESIZE_EDGE_NONE = 0
     LIBLIUI_CORE_WINDOW_RESIZE_EDGE_TOP = 1
@@ -967,6 +975,15 @@ header libliui/core/window.h
     field height : uint32_t @byte=8
     field title : const char * @byte=16
     field title_length : uint32_t @byte=24
+  struct libliui_core_window_popup_desc size=32 align=4
+    field struct_size : uint32_t @byte=0
+    field anchor_x : int32_t @byte=4
+    field anchor_y : int32_t @byte=8
+    field anchor_width : int32_t @byte=12
+    field anchor_height : int32_t @byte=16
+    field offset_x : int32_t @byte=20
+    field offset_y : int32_t @byte=24
+    field adjustment : uint32_t @byte=28
   struct libliui_core_window_state size=20 align=4
     field struct_size : uint32_t @byte=0
     field flags : uint32_t @byte=4
@@ -993,6 +1010,8 @@ header libliui/core/window.h
   typedef libliui_core_window_paste_fn = void (*)(libliui_core_window *, const libliui_core_paste_event *, void *)
   typedef libliui_core_window_pointer_constraint_fn = void (*)(libliui_core_window *, const libliui_core_pointer_constraint_event *, void *)
   typedef libliui_core_window_pointer_fn = void (*)(libliui_core_window *, const libliui_core_pointer_event *, void *)
+  typedef libliui_core_window_popup_adjustment = enum libliui_core_window_popup_adjustment
+  typedef libliui_core_window_popup_desc = struct libliui_core_window_popup_desc
   typedef libliui_core_window_resize_edge = enum libliui_core_window_resize_edge
   typedef libliui_core_window_state = struct libliui_core_window_state
   typedef libliui_core_window_state_flag = enum libliui_core_window_state_flag
@@ -1007,6 +1026,7 @@ header libliui/core/window.h
   function libliui_core_window_copy_text : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_copy_text_primary : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_create : libliui_result (libliui_core_application *, const libliui_core_window_desc *, const libliui_core_window_callbacks *, libliui_core_window **)
+  function libliui_core_window_create_popup : libliui_result (libliui_core_window *, const libliui_core_window_popup_desc *, const libliui_core_window_desc *, const libliui_core_window_callbacks *, libliui_core_window **)
   function libliui_core_window_destroy : void (libliui_core_window *)
   function libliui_core_window_get_state : libliui_result (libliui_core_window *, libliui_core_window_state *)
   function libliui_core_window_inject_key : libliui_result (libliui_core_window *, const libliui_core_key_event *)
@@ -1016,6 +1036,8 @@ header libliui/core/window.h
   function libliui_core_window_inject_touch : libliui_result (libliui_core_window *, const libliui_core_touch_event *)
   function libliui_core_window_minimize : libliui_result (libliui_core_window *)
   function libliui_core_window_move : libliui_result (libliui_core_window *)
+  function libliui_core_window_popup_desc_init : void (libliui_core_window_popup_desc *)
+  function libliui_core_window_popup_position : libliui_result (libliui_core_window *, int32_t *, int32_t *)
   function libliui_core_window_request_activation : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_request_frame : libliui_result (libliui_core_window *)
   function libliui_core_window_request_paste_text : libliui_result (libliui_core_window *)

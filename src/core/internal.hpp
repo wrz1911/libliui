@@ -189,6 +189,7 @@ struct libliui_core_window {
     libliui_core_application *app = nullptr;
     std::uint64_t id = 0;
     std::unique_ptr<libliui::wl::Window> native;
+    libliui_core_window *popup_parent = nullptr;
     libliui::gfx::Target *target = nullptr;
     libliui_core_window_callbacks callbacks{};
     libliui_core_window_capture_fn capture = nullptr;

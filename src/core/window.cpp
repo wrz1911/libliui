@@ -1042,6 +1042,104 @@ libliui_core_window_create(libliui_core_application *application,
     }
 }
 
+extern "C" void libliui_core_window_popup_desc_init(
+    libliui_core_window_popup_desc *desc) {
+    if (desc == nullptr) return;
+    *desc = {};
+    desc->struct_size = sizeof(*desc);
+    desc->adjustment = LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_X |
+                       LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_Y |
+                       LIBLIUI_CORE_WINDOW_POPUP_ADJUST_FLIP_X |
+                       LIBLIUI_CORE_WINDOW_POPUP_ADJUST_FLIP_Y |
+                       LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_X |
+                       LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_Y;
+}
+
+extern "C" libliui_result libliui_core_window_create_popup(
+    libliui_core_window *parent, const libliui_core_window_popup_desc *popup,
+    const libliui_core_window_desc *desc,
+    const libliui_core_window_callbacks *callbacks,
+    libliui_core_window **out) {
+    if (out == nullptr) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    *out = nullptr;
+    if (parent == nullptr || popup == nullptr || desc == nullptr ||
+        popup->struct_size < sizeof(*popup) ||
+        desc->struct_size < sizeof(*desc) ||
+        popup->anchor_width < 0 || popup->anchor_height < 0 ||
+        (popup->adjustment & ~0x3fu) != 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *application = parent->app;
+    if (application == nullptr || parent->native == nullptr ||
+        find_window(application, parent->id) != parent) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (application->wayland == nullptr) return LIBLIUI_RESULT_UNSUPPORTED;
+    if (application->owner != std::this_thread::get_id() ||
+        application->finished.load(std::memory_order_acquire)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (desc->width == 0 || desc->height == 0 ||
+        desc->width > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
+        desc->height > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
+        (desc->title == nullptr && desc->title_length != 0) ||
+        (callbacks != nullptr &&
+         callbacks->struct_size < window_callbacks_base_size)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        auto window = std::make_unique<libliui_core_window>();
+        window->app = application;
+        window->id = application->next_window_id++;
+        window->popup_parent = parent;
+        copy_window_callbacks(window->callbacks, callbacks);
+        libliui_core_window *raw = window.get();
+        const std::uint64_t id = window->id;
+        application->windows.emplace(id, std::move(window));
+        try {
+            const libliui::wl::Window::PopupDesc converted{
+                popup->anchor_x, popup->anchor_y,
+                popup->anchor_width, popup->anchor_height,
+                popup->offset_x, popup->offset_y, popup->adjustment};
+            raw->native = std::make_unique<libliui::wl::Window>(
+                application->wayland->display, window_callbacks(application, id),
+                static_cast<int>(desc->width), static_cast<int>(desc->height),
+                *parent->native, converted);
+            raw->target = application->wayland->renderer.create_target(
+                application->wayland->display.display, raw->native->surface());
+            raw->ready = true;
+            schedule_window_render(application, id);
+        } catch (...) {
+            application->windows.erase(id);
+            throw;
+        }
+        *out = raw;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (const std::exception &error) {
+        libliui::log::error("libliui_core_window_create_popup failed: {}",
+                            error.what());
+        return LIBLIUI_RESULT_PLATFORM;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result libliui_core_window_popup_position(
+    libliui_core_window *window, int32_t *out_x, int32_t *out_y) {
+    if (window == nullptr || out_x == nullptr || out_y == nullptr ||
+        window->native == nullptr || window->app == nullptr ||
+        find_window(window->app, window->id) != window) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (!window->native->is_popup()) return LIBLIUI_RESULT_INVALID_STATE;
+    const auto [x, y] = window->native->popup_position();
+    *out_x = x;
+    *out_y = y;
+    return LIBLIUI_RESULT_OK;
+}
+
 extern "C" void libliui_core_window_destroy(libliui_core_window *window) {
     if (window == nullptr) {
         return;
@@ -1049,6 +1147,13 @@ extern "C" void libliui_core_window_destroy(libliui_core_window *window) {
     libliui_core_application *app = window->app;
     if (app == nullptr) {
         return;
+    }
+    std::vector<libliui_core_window *> children;
+    for (const auto &[id, candidate] : app->windows) {
+        if (candidate->popup_parent == window) children.push_back(candidate.get());
+    }
+    for (libliui_core_window *child : children) {
+        libliui_core_window_destroy(child);
     }
     const auto it = app->windows.find(window->id);
     if (it != app->windows.end() && it->second.get() == window) {

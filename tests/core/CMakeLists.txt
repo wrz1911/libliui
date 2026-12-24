@@ -242,6 +242,11 @@ add_test(NAME core.agency_frame_snapshot
     COMMAND libliui_agency_frame_snapshot_test)
 set_tests_properties(core.agency_frame_snapshot PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_core_popup_c_test test_popup_c.c)
+target_link_libraries(libliui_core_popup_c_test PRIVATE libliui_core)
+add_test(NAME core.popup_c COMMAND libliui_core_popup_c_test)
+set_tests_properties(core.popup_c PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_core_window_state_test test_window_state.cpp)
 target_link_libraries(libliui_core_window_state_test PRIVATE libliui_core libliui_core_internal)
 target_include_directories(libliui_core_window_state_test PRIVATE
