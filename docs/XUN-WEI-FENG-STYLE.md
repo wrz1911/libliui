@@ -878,7 +878,7 @@ ctest --test-dir build -R \
 | `no_global_role_registry` | role recipe 是 Scene 值，不做全局注册表；需要跨场景共享时由应用保存/传入 `roles`。 |
 | `no_grid_fill_height_when_height_hug` | 高度 Hug 时没有可分配的剩余高度，继续报告 `fill_not_supported`；给固定/有界高度或使用 row/column。 |
 | `no_grid_spans` | 当前 grid 是行主序固定列简单模型；跨格需要占用矩阵、跨格尺寸分配和冲突诊断。没有真实合并单元格用例，优先用嵌套 row/column/grid 或 custom leaf。 |
-| `no_flex_wrap_or_min_max` | 不把巽为风做成 CSS/Flexbox 兼容层；需要换行或最小/最大约束时用 grid、嵌套容器、显式尺寸或自定义叶子，避免引入不可控的约束求解。 |
+| `no_flex_wrap` | 不把巽为风做成 CSS/Flexbox 兼容层；min/max Length 约束已由 B-796 接入测量环境、forced 和最终尺寸，换行仍待独立实现，当前可用 grid、嵌套容器或自定义叶子。 |
 | `no_rtl_or_absolute_positioning` | row/column 保持确定的 LTR 流；overlay 只提供共享原点与 start/center/end，不做任意 inset/z-index。RTL 和绝对定位由应用/UI 容器负责，或在有真实需求后新增明确协议。 |
 | `no_paint_extensions_in_xun` | 巽为风负责布局语义和样式解析，不复制 Canvas 绘制模型；渐变、滤镜、blend、box shadow、旋转/平移和图片 object-fit 由 Canvas、`Kind::ui` 或 custom leaf 负责；节点只支持统一 scale。 |
 | `no_interactive_state_machine` | state 是调用方显式输入；hover/pressed/focus/键盘、事件绑定和滚动惯性不属于纯值求解器。应用通过 `State`、`AnimatedValue` 和自有事件循环驱动。 |

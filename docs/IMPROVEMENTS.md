@@ -65,8 +65,10 @@
     `TextStyleOverride`，支持 weight、italic、line-height、letter-spacing、
     underline/strikethrough、装饰颜色/厚度；已进入 resolver、cache key、JSON
     schema/roundtrip 和核心排版，`no_text_style_overrides` limitation 已移除。
-    `core.xun`、`core.xun_json` 定向测试通过。flex wrap/min-max、grid 跨格、
-    高度 Hug 行高 Fill 与长列表虚拟化仍待实现。
+    `core.xun`、`core.xun_json` 定向测试通过。B-796 已加入 min_width/max_width/
+    min_height/max_height Length 约束，统一限制测量环境、forced 与最终尺寸，
+    min 冲突时优先，max 会约束文本换行，JSON/cache/schema 同步且定向测试通过。
+    flex wrap、grid 跨格、高度 Hug 行高 Fill 与长列表虚拟化仍待实现。
   - 现状：[`xun.hpp`](../include/libliui/xun.hpp) 的 catalog limitations 中
     文本样式覆盖、grid 跨格、flex wrap/min-max、高度 Hug 时 grid 行高 Fill
     仍未接入；scroll 长列表为全量测量，无可见项虚拟化。

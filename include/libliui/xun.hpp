@@ -50,8 +50,8 @@ namespace libliui::xun {
 //     isolated and can be collected in a DrawReport;
 //   * still no global role registry; all state is caller-owned and the
 //     optional JSON projection lives in xun_json.hpp.
-//   * deliberately outside this value solver: grid row/column spans, flex wrap and
-//     min/max constraints, RTL/absolute positioning, paints richer than theme
+//   * deliberately outside this value solver: grid row/column spans, flex wrap,
+//     RTL/absolute positioning, paints richer than theme
 //     tokens, built-in interaction state machines, extended validate/why/where
 //     tools, and World/AT-SPI projection. See the limitations returned by
 //     catalog() and docs/XUN-WEI-FENG-STYLE.md for the rationale.
@@ -176,6 +176,10 @@ struct SizeSpec {
 struct Layout {
     SizeSpec width;
     SizeSpec height;
+    std::optional<Length> min_width;
+    std::optional<Length> max_width;
+    std::optional<Length> min_height;
+    std::optional<Length> max_height;
     std::optional<float> aspect;
     bool shrink_text = false;
     std::optional<float> min_text_scale;
@@ -1197,7 +1201,7 @@ inline constexpr std::array<std::string_view, 9> limitation_infos{{
     "no_global_role_registry",
     "no_grid_fill_height_when_height_hug",
     "no_grid_spans",
-    "no_flex_wrap_or_min_max",
+    "no_flex_wrap",
     "no_rtl_or_absolute_positioning",
     "no_paint_extensions_in_xun",
     "no_interactive_state_machine",
@@ -1490,6 +1494,15 @@ inline void cache_append_state_style(std::string &out,
 inline void cache_append_layout(std::string &out, const Layout &layout) {
     cache_append_size_spec(out, layout.width);
     cache_append_size_spec(out, layout.height);
+    const auto append_constraint = [&](const std::optional<Length> &value) {
+        cache_append_optional(out, value, [](auto &target, const auto &length) {
+            cache_append_length(target, length);
+        });
+    };
+    append_constraint(layout.min_width);
+    append_constraint(layout.max_width);
+    append_constraint(layout.min_height);
+    append_constraint(layout.max_height);
     cache_append_optional(out, layout.aspect,
                           [](auto &target, auto value) {
                               cache_append(target, value);
@@ -3834,27 +3847,54 @@ inline Measure measure_node(const Node &node, const Env &env,
                             const ui::Theme &theme, const Tokens &tokens,
                             libliui_core_text_context *text_context,
                             std::vector<Diagnostic> &diagnostics) {
+    const auto resolve_bound = [&](const std::optional<Length> &value,
+                                   float fallback) {
+        if (!value) return fallback;
+        const float resolved = tokens.resolve(*value);
+        return std::isfinite(resolved) ? std::max(0.0f, resolved) : fallback;
+    };
+    const float min_width = resolve_bound(node.layout.min_width, 0.0f);
+    const float min_height = resolve_bound(node.layout.min_height, 0.0f);
+    float max_width = resolve_bound(
+        node.layout.max_width, std::numeric_limits<float>::infinity());
+    float max_height = resolve_bound(
+        node.layout.max_height, std::numeric_limits<float>::infinity());
+    max_width = std::max(max_width, min_width);
+    max_height = std::max(max_height, min_height);
+    Env measure_env = env;
+    measure_env.max_width = std::min(measure_env.max_width, max_width);
+    measure_env.max_height = std::min(measure_env.max_height, max_height);
+    if (measure_env.forced_width) {
+        measure_env.forced_width = std::clamp(
+            *measure_env.forced_width, min_width, max_width);
+    }
+    if (measure_env.forced_height) {
+        measure_env.forced_height = std::clamp(
+            *measure_env.forced_height, min_height, max_height);
+    }
     const auto compute = [&]() -> Measure {
         if (node.kind == Kind::text) {
-            return measure_text_node(node, env, theme, tokens,
+            return measure_text_node(node, measure_env, theme, tokens,
                                      text_context, diagnostics);
         }
         if (node.kind == Kind::custom) {
-            return measure_custom_node(node, env, theme, tokens,
+            return measure_custom_node(node, measure_env, theme, tokens,
                                        diagnostics);
         }
         if (node.kind == Kind::image) {
-            return measure_image_node(node, env, theme, tokens,
+            return measure_image_node(node, measure_env, theme, tokens,
                                       diagnostics);
         }
         if (node.kind == Kind::ui) {
-            return measure_ui_node(node, env, theme, tokens, text_context,
-                                   diagnostics);
+            return measure_ui_node(node, measure_env, theme, tokens,
+                                   text_context, diagnostics);
         }
-        return measure_container(node, env, theme, tokens, text_context,
-                                 diagnostics);
+        return measure_container(node, measure_env, theme, tokens,
+                                 text_context, diagnostics);
     };
     const auto finish = [&](Measure measured) {
+        measured.width = std::clamp(measured.width, min_width, max_width);
+        measured.height = std::clamp(measured.height, min_height, max_height);
         measured.layout_exempt = node.layout_exempt;
         return measured;
     };

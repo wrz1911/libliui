@@ -1996,6 +1996,58 @@ int main() {
         return 1;
     }
 
+    Scene constrained_scene;
+    constrained_scene.root.id = "constrained-root";
+    constrained_scene.root.kind = Kind::column;
+    constrained_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(300.0f));
+    constrained_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(200.0f));
+    Node constrained_child;
+    constrained_child.id = "constrained-child";
+    constrained_child.kind = Kind::custom;
+    constrained_child.leaf = "test";
+    constrained_child.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    constrained_child.layout.height =
+        SizeSpec::fixed(Length::px(100.0f));
+    constrained_child.layout.min_width = Length::px(220.0f);
+    constrained_child.layout.max_height = Length::px(80.0f);
+    constrained_scene.root.children.push_back(constrained_child);
+    const auto constrained_plan = engine->solve(
+        *theme, constrained_scene, Viewport{300.0f, 200.0f});
+    if (!check(constrained_plan.has_value() &&
+                   constrained_plan->root.children.size() == 1 &&
+                   near(constrained_plan->root.children[0].box.width, 220.0f) &&
+                   near(constrained_plan->root.children[0].box.height, 80.0f),
+               "layout min/max constraints clamp measured size")) {
+        return 1;
+    }
+    constrained_scene.root.children[0].layout.max_width = Length::px(150.0f);
+    const auto min_wins_plan = engine->solve(
+        *theme, constrained_scene, Viewport{300.0f, 200.0f});
+    if (!check(min_wins_plan.has_value() &&
+                   near(min_wins_plan->root.children[0].box.width, 220.0f),
+               "min wins over a conflicting smaller max and refreshes cache")) {
+        return 1;
+    }
+    Scene max_text_scene;
+    max_text_scene.root.id = "max-text";
+    max_text_scene.root.kind = Kind::text;
+    max_text_scene.root.role = Role::body;
+    max_text_scene.root.text =
+        "A long text line that must wrap because max width constrains measurement";
+    max_text_scene.root.layout.max_width = Length::px(80.0f);
+    const auto max_text_plan = engine->solve(
+        *theme, max_text_scene, Viewport{300.0f, 100.0f});
+    if (!check(max_text_plan.has_value() &&
+                   max_text_plan->root.box.width <= 80.0f &&
+                   max_text_plan->root.text &&
+                   max_text_plan->root.text->wrap_width <= 80.0f,
+               "max width constrains text measurement and wrapping")) {
+        return 1;
+    }
+
     std::printf("xun headless layout test passed\n");
     return 0;
 }

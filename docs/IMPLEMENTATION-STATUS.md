@@ -20,7 +20,7 @@
 | 功能面 | 已落地 | 当前边界或风险 |
 |---|---|---|
 | 原生核心与 Canvas | Wayland 窗口、输入/IME、Vulkan、字体与文本；Path/Paint/Layer/Image/Text/Material、路径裁剪、13 种合成模式、自定义 shader、离屏与设备丢失恢复 | 真正新几何的掩码仍同步生成；Path 布尔/变形和更多 Material 扩展按真实需求再开；颜色/位图字形没有矢量 outline |
-| UI 与巽为风 | 即时模式 UI、参考控件、主题/主题文件、动画、焦点/交互法则、DocumentFlow、Markdown（inline code、结构化表格、可选扩展与真实图片，B-784..786）、文件选择器、公开控件行为、measured 布局、滚动状态机与控件无障碍生成（B-791..794）、巽为风文本样式覆盖（B-795）；`xun.hpp`/`xun_json.hpp` 原型 | 不是 Qt/GTK 式保留控件树；巽为风仍是 prototype；真实 IME 的 action/cause、available actions 与 OSK 尚未完成端到端验证 |
+| UI 与巽为风 | 即时模式 UI、参考控件、主题/主题文件、动画、焦点/交互法则、DocumentFlow、Markdown（inline code、结构化表格、可选扩展与真实图片，B-784..786）、文件选择器、公开控件行为、measured 布局、滚动状态机与控件无障碍生成（B-791..794）、巽为风文本样式覆盖与 min/max 布局约束（B-795/B-796）；`xun.hpp`/`xun_json.hpp` 原型 | 不是 Qt/GTK 式保留控件树；巽为风仍是 prototype；真实 IME 的 action/cause、available actions 与 OSK 尚未完成端到端验证 |
 | World / Agency / LAP | 稳定节点、快照、动作/命令、Grant、多客户端 Session、时间控制、输入注入、render/blob、UI/Canvas/AT-SPI 投影与 LAP 客户端 | IMP-44 已按多动作契约修正四项 Notepad 验收（B-783）；运行期授权 UI 尚未推广到全部参考应用 |
 | UNIX、桌面与托盘 | 原生文件句柄、shell/PTY、进程、inotify、journal；portal/PipeWire 捕获、OCR、KWin 窗口、EIS 输入和 KWin 托盘 | 远端 `fs_watch` 使用持久化快照轮询，`process_*` 经 unixd 读取对应主机 `/proc`；真实 KWin/EIS 半自动 smoke 待补；托盘只声明/验证 KWin |
 | 景 | 原生 Agent GUI/RPC、流式模型与工具过程、会话/FTS/分支比较与合并、目标/定时器/待办/长期记忆、操作账本、备份恢复、异步 jobs、远程 unixd、桌面控制、DeepSeek/Kimi 与 Kimi Batch；原生图片附件/artifact 输入（B-790） | 图片输入需显式启用 provider adapter，真实第三方视觉模型未在本轮调用；安全分类、日志脱敏和 backup guard 是 best-effort，不是沙箱或 DLP |

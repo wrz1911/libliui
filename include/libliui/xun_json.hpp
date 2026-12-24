@@ -1362,7 +1362,8 @@ inline bool parse_layout(const Value &value, std::string_view path,
     }
     if (!reject_unknown(
             *object,
-            {"width", "height", "aspect", "shrink_text", "min_text_scale",
+            {"width", "height", "min_width", "max_width", "min_height",
+             "max_height", "aspect", "shrink_text", "min_text_scale",
              "padding", "gap", "columns", "clip",
              "align_x", "align_y", "max_lines", "overflow",
              "scroll_axis", "scroll_x", "scroll_y",
@@ -1381,6 +1382,23 @@ inline bool parse_layout(const Value &value, std::string_view path,
                              out.height, error)) {
             return false;
         }
+    }
+    const auto read_constraint = [&](std::string_view key,
+                                     std::optional<Length> &target) {
+        const Value *field = member(*object, key);
+        if (field == nullptr) return true;
+        Length parsed;
+        if (!parse_length(*field, field_path(path, key), parsed, error)) {
+            return false;
+        }
+        target = parsed;
+        return true;
+    };
+    if (!read_constraint("min_width", out.min_width) ||
+        !read_constraint("max_width", out.max_width) ||
+        !read_constraint("min_height", out.min_height) ||
+        !read_constraint("max_height", out.max_height)) {
+        return false;
     }
     if (const Value *aspect = member(*object, "aspect")) {
         double number = 0.0;
@@ -2014,6 +2032,10 @@ inline Value layout_value(const Layout &layout) {
     Object object;
     object.emplace("width", size_spec_value(layout.width));
     object.emplace("height", size_spec_value(layout.height));
+    if (layout.min_width) object.emplace("min_width", length_value(*layout.min_width));
+    if (layout.max_width) object.emplace("max_width", length_value(*layout.max_width));
+    if (layout.min_height) object.emplace("min_height", length_value(*layout.min_height));
+    if (layout.max_height) object.emplace("max_height", length_value(*layout.max_height));
     if (layout.aspect) {
         object.emplace("aspect", Value(*layout.aspect));
     }
@@ -2560,12 +2582,15 @@ inline Value scene_schema_value() {
     schema.emplace(
         "Layout",
         object_schema(
-            {}, {"width", "height", "aspect", "shrink_text",
+            {}, {"width", "height", "min_width", "max_width", "min_height",
+                 "max_height", "aspect", "shrink_text",
                  "min_text_scale", "padding", "gap", "columns", "clip",
                  "align_x", "align_y", "max_lines", "overflow",
                  "scroll_axis", "scroll_x", "scroll_y",
                  "scroll_x_channel", "scroll_y_channel"},
             {{"width", "SizeSpec"}, {"height", "SizeSpec"},
+             {"min_width", "Length"}, {"max_width", "Length"},
+             {"min_height", "Length"}, {"max_height", "Length"},
              {"aspect", "number"}, {"shrink_text", "boolean"},
              {"min_text_scale", "number"},
              {"padding", "Length or Insets"}, {"gap", "Length"},

@@ -910,6 +910,33 @@ int main() {
         return 1;
     }
 
+    const auto constraint_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"constraints","kind":"custom","leaf":"test","layout":{"min_width":{"px":220},"max_width":250,"min_height":20,"max_height":80}}})");
+    if (!constraint_scene.has_value()) {
+        std::fprintf(stderr, "constraint JSON error: %s\n",
+                     constraint_scene.error().message.c_str());
+    }
+    if (!check(constraint_scene.has_value() &&
+                   constraint_scene->root.layout.min_width.has_value() &&
+                   constraint_scene->root.layout.max_width.has_value() &&
+                   constraint_scene->root.layout.min_height.has_value() &&
+                   constraint_scene->root.layout.max_height.has_value(),
+               "JSON parses layout min/max Length constraints")) {
+        return 1;
+    }
+    const std::string constraint_json =
+        libliui::xun::json::scene_to_json(*constraint_scene);
+    const auto constraint_roundtrip =
+        libliui::xun::json::scene_from_json(constraint_json);
+    if (!check(constraint_json.find("\"min_width\"") != std::string::npos &&
+                   constraint_json.find("\"max_height\":80") !=
+                       std::string::npos &&
+                   constraint_roundtrip.has_value() &&
+                   constraint_roundtrip->root.layout.max_width.has_value(),
+               "layout constraints survive JSON roundtrip")) {
+        return 1;
+    }
+
     std::printf("xun JSON test passed\n");
     return 0;
 }
