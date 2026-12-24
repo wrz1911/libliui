@@ -1035,6 +1035,15 @@ header libliui/ui/layout.h
     field min_height : float @byte=28
     field max_height : float @byte=32
     field hit_target : float @byte=36
+  struct libliui_ui_layout_measure_context size=12 align=4
+    field struct_size : uint32_t @byte=0
+    field max_width : float @byte=4
+    field max_height : float @byte=8
+  struct libliui_ui_layout_measured_item size=64 align=8
+    field struct_size : uint32_t @byte=0
+    field item : libliui_ui_layout_item @byte=4
+    field measure : libliui_ui_layout_measure_fn @byte=48
+    field userdata : void * @byte=56
   struct libliui_ui_layout_result size=20 align=4
     field struct_size : uint32_t @byte=0
     field count : uint32_t @byte=4
@@ -1052,15 +1061,21 @@ header libliui/ui/layout.h
   typedef libliui_ui_layout_grid_options = struct libliui_ui_layout_grid_options
   typedef libliui_ui_layout_item = struct libliui_ui_layout_item
   typedef libliui_ui_layout_justify = enum libliui_ui_layout_justify
+  typedef libliui_ui_layout_measure_context = struct libliui_ui_layout_measure_context
+  typedef libliui_ui_layout_measure_fn = libliui_ui_size (*)(void *, uint32_t, libliui_ui_layout_measure_context)
+  typedef libliui_ui_layout_measured_item = struct libliui_ui_layout_measured_item
   typedef libliui_ui_layout_result = struct libliui_ui_layout_result
   typedef libliui_ui_size = struct libliui_ui_size
   typedef libliui_ui_width_class = enum libliui_ui_width_class
   function libliui_ui_layout_breakpoints_init : void (libliui_ui_breakpoints *)
   function libliui_ui_layout_flow : libliui_result (libliui_rect, const libliui_ui_layout_item *, uint32_t, const libliui_ui_layout_flow_options *, libliui_rect *, uint32_t, libliui_ui_layout_result *)
+  function libliui_ui_layout_flow_measured : libliui_result (libliui_rect, const libliui_ui_layout_measured_item *, uint32_t, const libliui_ui_layout_flow_options *, libliui_rect *, uint32_t, libliui_ui_layout_result *)
   function libliui_ui_layout_flow_options_init : void (libliui_ui_layout_flow_options *)
   function libliui_ui_layout_grid : libliui_result (libliui_rect, const libliui_ui_layout_item *, uint32_t, const libliui_ui_layout_grid_options *, libliui_rect *, uint32_t, libliui_ui_layout_result *)
+  function libliui_ui_layout_grid_measured : libliui_result (libliui_rect, const libliui_ui_layout_measured_item *, uint32_t, const libliui_ui_layout_grid_options *, libliui_rect *, uint32_t, libliui_ui_layout_result *)
   function libliui_ui_layout_grid_options_init : void (libliui_ui_layout_grid_options *)
   function libliui_ui_layout_item_init : void (libliui_ui_layout_item *)
+  function libliui_ui_layout_measured_item_init : void (libliui_ui_layout_measured_item *)
   function libliui_ui_layout_minimum_hit_target : float (void)
   function libliui_ui_layout_overlaps : _Bool (libliui_rect, libliui_rect, float)
   function libliui_ui_layout_place_floating : libliui_result (libliui_rect, libliui_ui_size, libliui_rect, float, _Bool, libliui_rect *)

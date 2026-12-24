@@ -16,6 +16,10 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   以及 Splitter、List、DocumentTable、DateTimePicker、Scrollbar、ScrollArea、
   Menu、文本/文档位置与选择等无状态几何/命中结果。hovered/focused/pressed/
   checked 等状态仍由调用方传入；
+- **公开 measured 布局（B-792）**：`layout.h/.hpp` 追加 measured item、纯测量
+  回调及 `flow_measured/grid_measured`，直接复用内部二次测量算法；保留 min/max、
+  grow/shrink、wrap、自适应等宽 grid 和最小命中目标。C++ 支持 move-only
+  回调，异常/非法尺寸转为错误，现有无测量 API 与结果结构不变；
 - **公开行为归约器（B-791）**：`ui/behavior.h` / `behavior.hpp` 复用现有
   `libliui_ui_event`，为 button/toggle/slider/select/tabs/segmented 提供无分配的
   `behavior_reduce`。调用方持有 hovered/pressed/dragging/focused 状态和

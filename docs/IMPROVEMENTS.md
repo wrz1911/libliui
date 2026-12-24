@@ -37,8 +37,9 @@
   - 当前进度（B-791）：50a 公开控件行为核心已完成。新增 `behavior.h/.hpp`
     与无分配 reducer，覆盖 button/toggle/slider/select/tabs/segmented 的指针、
     键盘、拖拽和取消；状态与值由调用方持有，现有绘制 API 不变。新增
-    `ui.behavior` 与 ABI 快照。50b measured layout/scroll/gesture、50c 自动
-    无障碍尚未实现。
+    `ui.behavior` 与 ABI 快照。随后 B-792 已公开 measured flow/grid，复用内部
+    二次测量、约束、自适应列和最小命中目标，新增 `ui.layout_measured_public`。
+    50b 剩余 scroll/gesture、50c 自动无障碍尚未实现。
   - 现状：公开 `libliui_ui` 导出无状态描述符 + 少数有状态控制器
     （TextEdit/TextLayout/DocumentFlow/FilePicker/InteractionContext）；完整
     有状态 Ui 在 `libliui_ui_internal`（不安装、不导出）。公开 layout 只有

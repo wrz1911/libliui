@@ -103,7 +103,31 @@ typedef struct libliui_ui_layout_result {
     bool overflow;
 } libliui_ui_layout_result;
 
+typedef struct libliui_ui_layout_measure_context {
+    uint32_t struct_size; /* sizeof(libliui_ui_layout_measure_context) */
+    float max_width;
+    float max_height;
+} libliui_ui_layout_measure_context;
+
+/* Pure content measurement. It may run twice with different allocations;
+ * returned sizes must be finite and non-negative. */
+typedef libliui_ui_size (*libliui_ui_layout_measure_fn)(
+    void *userdata, uint32_t item_index,
+    libliui_ui_layout_measure_context context);
+
+typedef struct libliui_ui_layout_measured_item {
+    uint32_t struct_size; /* sizeof(libliui_ui_layout_measured_item) */
+    libliui_ui_layout_item item;
+    libliui_ui_layout_measure_fn measure; /* NULL uses item.width/height */
+    void *userdata;
+} libliui_ui_layout_measured_item;
+
+LIBLIUI_UI_API void
+libliui_ui_layout_measured_item_init(
+    libliui_ui_layout_measured_item *item);
+
 LIBLIUI_UI_API float libliui_ui_layout_minimum_hit_target(void);
+
 
 LIBLIUI_UI_API void
 libliui_ui_layout_item_init(libliui_ui_layout_item *item);
@@ -140,6 +164,22 @@ libliui_ui_layout_grid(libliui_rect bounds,
                        libliui_rect *out_rects,
                        uint32_t out_rect_capacity,
                        libliui_ui_layout_result *out_result);
+
+/* Measured variants use the same options/results and output-buffer rules.
+ * Callbacks are synchronous, pure, and may run twice per item. */
+LIBLIUI_UI_API libliui_result
+libliui_ui_layout_flow_measured(
+    libliui_rect bounds, const libliui_ui_layout_measured_item *items,
+    uint32_t item_count, const libliui_ui_layout_flow_options *options,
+    libliui_rect *out_rects, uint32_t out_rect_capacity,
+    libliui_ui_layout_result *out_result);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_layout_grid_measured(
+    libliui_rect bounds, const libliui_ui_layout_measured_item *items,
+    uint32_t item_count, const libliui_ui_layout_grid_options *options,
+    libliui_rect *out_rects, uint32_t out_rect_capacity,
+    libliui_ui_layout_result *out_result);
 
 LIBLIUI_UI_API libliui_result
 libliui_ui_layout_width_class(float width,

@@ -276,6 +276,182 @@ libliui_ui_layout_grid(libliui_rect bounds,
     }
 }
 
+extern "C" void libliui_ui_layout_measured_item_init(
+    libliui_ui_layout_measured_item *item) {
+    if (item == nullptr) {
+        return;
+    }
+    item->struct_size = sizeof(*item);
+    libliui_ui_layout_item_init(&item->item);
+    item->measure = nullptr;
+    item->userdata = nullptr;
+}
+
+extern "C" libliui_result libliui_ui_layout_flow_measured(
+    libliui_rect bounds, const libliui_ui_layout_measured_item *items,
+    uint32_t item_count, const libliui_ui_layout_flow_options *options,
+    libliui_rect *out_rects, uint32_t out_rect_capacity,
+    libliui_ui_layout_result *out_result) {
+    libliui_ui_layout_flow_options defaults{};
+    libliui_ui_layout_flow_options_init(&defaults);
+    const libliui_ui_layout_flow_options &actual =
+        options != nullptr ? *options : defaults;
+    if (!valid_rect(bounds) || !valid_flow_options(actual) ||
+        (item_count != 0 && (items == nullptr || out_rects == nullptr)) ||
+        out_rect_capacity < item_count || out_result == nullptr ||
+        out_result->struct_size < sizeof(*out_result)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    bool callback_valid = true;
+    try {
+        std::vector<libliui::ui::layout::MeasuredItem> converted;
+        converted.reserve(item_count);
+        for (uint32_t i = 0; i < item_count; ++i) {
+            if (items[i].struct_size < sizeof(items[i]) ||
+                items[i].item.struct_size < sizeof(items[i].item)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            libliui::ui::layout::MeasuredItem item;
+            item.item = to_layout_item(items[i].item);
+            if (items[i].measure != nullptr) {
+                const auto measure = items[i].measure;
+                void *userdata = items[i].userdata;
+                item.measure = [measure, userdata, &callback_valid,
+                                i](libliui::ui::layout::MeasureContext context)
+                    -> libliui::ui::Size {
+                    const libliui_ui_size size = measure(
+                        userdata, i,
+                        libliui_ui_layout_measure_context{
+                            sizeof(libliui_ui_layout_measure_context),
+                            context.max_width, context.max_height});
+                    if (!std::isfinite(size.width) ||
+                        !std::isfinite(size.height) || size.width < 0.0f ||
+                        size.height < 0.0f) {
+                        callback_valid = false;
+                        return libliui::ui::Size{0.0f, 0.0f};
+                    }
+                    return libliui::ui::Size{size.width, size.height};
+                };
+            }
+            converted.push_back(std::move(item));
+        }
+        libliui::ui::layout::FlowOptions internal{};
+        internal.direction =
+            static_cast<libliui::ui::layout::Direction>(actual.direction);
+        internal.wrap = actual.wrap;
+        internal.justify =
+            static_cast<libliui::ui::layout::Justify>(actual.justify);
+        internal.stretch = actual.stretch;
+        internal.align =
+            static_cast<libliui::ui::layout::CrossAlign>(actual.align);
+        internal.gap = actual.gap;
+        internal.cross_gap = actual.cross_gap;
+        internal.padding = to_layout_insets(actual.padding);
+        internal.pixel_scale = actual.pixel_scale;
+        const auto result = libliui::ui::layout::flow_measured(
+            libliui::ui::Rect{bounds.x, bounds.y, bounds.width, bounds.height},
+            converted, internal);
+        if (!callback_valid) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (result.rects.size() != item_count) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        for (uint32_t i = 0; i < item_count; ++i) {
+            out_rects[i] = to_public_rect(result.rects[i]);
+        }
+        out_result->count = item_count;
+        out_result->content_width = result.content_width;
+        out_result->content_height = result.content_height;
+        out_result->overflow = result.overflow;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result libliui_ui_layout_grid_measured(
+    libliui_rect bounds, const libliui_ui_layout_measured_item *items,
+    uint32_t item_count, const libliui_ui_layout_grid_options *options,
+    libliui_rect *out_rects, uint32_t out_rect_capacity,
+    libliui_ui_layout_result *out_result) {
+    libliui_ui_layout_grid_options defaults{};
+    libliui_ui_layout_grid_options_init(&defaults);
+    const libliui_ui_layout_grid_options &actual =
+        options != nullptr ? *options : defaults;
+    if (!valid_rect(bounds) || !valid_grid_options(actual) ||
+        (item_count != 0 && (items == nullptr || out_rects == nullptr)) ||
+        out_rect_capacity < item_count || out_result == nullptr ||
+        out_result->struct_size < sizeof(*out_result)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    bool callback_valid = true;
+    try {
+        std::vector<libliui::ui::layout::MeasuredItem> converted;
+        converted.reserve(item_count);
+        for (uint32_t i = 0; i < item_count; ++i) {
+            if (items[i].struct_size < sizeof(items[i]) ||
+                items[i].item.struct_size < sizeof(items[i].item)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            libliui::ui::layout::MeasuredItem item;
+            item.item = to_layout_item(items[i].item);
+            if (items[i].measure != nullptr) {
+                const auto measure = items[i].measure;
+                void *userdata = items[i].userdata;
+                item.measure = [measure, userdata, &callback_valid,
+                                i](libliui::ui::layout::MeasureContext context)
+                    -> libliui::ui::Size {
+                    const libliui_ui_size size = measure(
+                        userdata, i,
+                        libliui_ui_layout_measure_context{
+                            sizeof(libliui_ui_layout_measure_context),
+                            context.max_width, context.max_height});
+                    if (!std::isfinite(size.width) ||
+                        !std::isfinite(size.height) || size.width < 0.0f ||
+                        size.height < 0.0f) {
+                        callback_valid = false;
+                        return libliui::ui::Size{0.0f, 0.0f};
+                    }
+                    return libliui::ui::Size{size.width, size.height};
+                };
+            }
+            converted.push_back(std::move(item));
+        }
+        libliui::ui::layout::GridOptions internal{};
+        internal.columns = actual.columns;
+        internal.min_cell_width = actual.min_cell_width;
+        internal.gap = actual.gap;
+        internal.row_gap = actual.row_gap;
+        internal.row_height = actual.row_height;
+        internal.padding = to_layout_insets(actual.padding);
+        internal.pixel_scale = actual.pixel_scale;
+        const auto result = libliui::ui::layout::grid_measured(
+            libliui::ui::Rect{bounds.x, bounds.y, bounds.width, bounds.height},
+            converted, internal);
+        if (!callback_valid) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (result.rects.size() != item_count) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        for (uint32_t i = 0; i < item_count; ++i) {
+            out_rects[i] = to_public_rect(result.rects[i]);
+        }
+        out_result->count = item_count;
+        out_result->content_width = result.content_width;
+        out_result->content_height = result.content_height;
+        out_result->overflow = result.overflow;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
 extern "C" libliui_result
 libliui_ui_layout_width_class(float width,
                               const libliui_ui_breakpoints *breakpoints,

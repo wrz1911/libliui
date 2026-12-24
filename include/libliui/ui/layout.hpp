@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <exception>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <span>
@@ -72,6 +74,16 @@ struct LayoutItem {
     float hit_target = 0.0f;
 };
 
+struct LayoutMeasureContext {
+    float max_width = std::numeric_limits<float>::infinity();
+    float max_height = std::numeric_limits<float>::infinity();
+};
+
+struct MeasuredLayoutItem {
+    LayoutItem item;
+    std::move_only_function<LayoutSize(LayoutMeasureContext)> measure;
+};
+
 struct LayoutFlowOptions {
     LayoutDirection direction = LayoutDirection::row;
     bool wrap = true;
@@ -128,6 +140,73 @@ namespace detail {
         result.max_height = item.max_height;
         result.hit_target = item.hit_target;
         return result;
+    }
+    struct PublicMeasureCallback {
+        MeasuredLayoutItem *item;
+        std::exception_ptr *error;
+    };
+
+    template <typename Call>
+    inline std::expected<LayoutResult, Error> measured_layout(
+        core::Rect bounds, std::span<MeasuredLayoutItem> items, Call &&call) {
+        (void)bounds;
+        if (items.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        std::vector<libliui_ui_layout_measured_item> converted(items.size());
+        std::vector<PublicMeasureCallback> callbacks(items.size());
+        std::exception_ptr callback_error;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            libliui_ui_layout_measured_item_init(&converted[i]);
+            converted[i].item = to_public_item(items[i].item);
+            if (!items[i].measure) {
+                continue;
+            }
+            callbacks[i] = PublicMeasureCallback{&items[i], &callback_error};
+            converted[i].userdata = &callbacks[i];
+            converted[i].measure = [](void *userdata, std::uint32_t,
+                                      libliui_ui_layout_measure_context context)
+                -> libliui_ui_size {
+                auto &callback = *static_cast<PublicMeasureCallback *>(userdata);
+                if (*callback.error) {
+                    return libliui_ui_size{0.0f, 0.0f};
+                }
+                try {
+                    const LayoutSize size = callback.item->measure(
+                        LayoutMeasureContext{context.max_width,
+                                             context.max_height});
+                    return libliui_ui_size{size.width, size.height};
+                } catch (...) {
+                    *callback.error = std::current_exception();
+                    return libliui_ui_size{0.0f, 0.0f};
+                }
+            };
+        }
+        std::vector<libliui_rect> rects(items.size());
+        libliui_ui_layout_result public_result{};
+        public_result.struct_size = sizeof(public_result);
+        const libliui_result result = call(
+            converted.empty() ? nullptr : converted.data(),
+            static_cast<std::uint32_t>(converted.size()),
+            rects.empty() ? nullptr : rects.data(),
+            static_cast<std::uint32_t>(rects.size()), &public_result);
+        if (callback_error) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        LayoutResult output;
+        output.rects.reserve(rects.size());
+        for (const libliui_rect &rect : rects) {
+            output.rects.push_back(from_public_rect(rect));
+        }
+        output.content_width = public_result.content_width;
+        output.content_height = public_result.content_height;
+        output.overflow = public_result.overflow;
+        return output;
     }
 } // namespace detail
 
@@ -220,6 +299,54 @@ grid_layout(core::Rect bounds, std::span<const LayoutItem> items,
     output.content_height = public_result.content_height;
     output.overflow = public_result.overflow;
     return output;
+}
+
+inline std::expected<LayoutResult, Error> flow_measured_layout(
+    core::Rect bounds, std::span<MeasuredLayoutItem> items,
+    const LayoutFlowOptions &options = {}) {
+    libliui_ui_layout_flow_options public_options{};
+    public_options.struct_size = sizeof(public_options);
+    public_options.direction = static_cast<std::uint32_t>(options.direction);
+    public_options.wrap = options.wrap;
+    public_options.justify = static_cast<std::uint32_t>(options.justify);
+    public_options.stretch = options.stretch;
+    public_options.align = static_cast<std::uint32_t>(options.align);
+    public_options.gap = options.gap;
+    public_options.cross_gap = options.cross_gap;
+    public_options.padding = detail::to_public_insets(options.padding);
+    public_options.pixel_scale = options.pixel_scale;
+    return detail::measured_layout(
+        bounds, items,
+        [&](const libliui_ui_layout_measured_item *public_items,
+            std::uint32_t count, libliui_rect *rects, std::uint32_t capacity,
+            libliui_ui_layout_result *result) {
+            return libliui_ui_layout_flow_measured(
+                detail::to_public_rect(bounds), public_items, count,
+                &public_options, rects, capacity, result);
+        });
+}
+
+inline std::expected<LayoutResult, Error> grid_measured_layout(
+    core::Rect bounds, std::span<MeasuredLayoutItem> items,
+    const LayoutGridOptions &options = {}) {
+    libliui_ui_layout_grid_options public_options{};
+    public_options.struct_size = sizeof(public_options);
+    public_options.columns = options.columns;
+    public_options.min_cell_width = options.min_cell_width;
+    public_options.gap = options.gap;
+    public_options.row_gap = options.row_gap;
+    public_options.row_height = options.row_height;
+    public_options.padding = detail::to_public_insets(options.padding);
+    public_options.pixel_scale = options.pixel_scale;
+    return detail::measured_layout(
+        bounds, items,
+        [&](const libliui_ui_layout_measured_item *public_items,
+            std::uint32_t count, libliui_rect *rects, std::uint32_t capacity,
+            libliui_ui_layout_result *result) {
+            return libliui_ui_layout_grid_measured(
+                detail::to_public_rect(bounds), public_items, count,
+                &public_options, rects, capacity, result);
+        });
 }
 
 inline std::expected<LayoutWidthClass, Error>
