@@ -1,6 +1,7 @@
 # 功能待改善清单（当前剩余）
 
-> 状态：活跃工作清单（2026-12-22 创建，2026-12-23 功能盘点与实测复核）。它不是契约、
+> 状态：活跃工作清单（2026-12-22 创建，2026-12-23 功能盘点与实测复核，
+> 2026-12-24 用户调整：底座基础能力优先）。它不是契约、
 > 不是路线图，也不改变 README/PRINCIPLES 的定位。每项可以独立成一个
 > B-xxx 轮次与提交；完成一项后同步更新 `IMPLEMENTATION-STATUS.md`、
 > `DECISIONS.md` 和本页。
@@ -19,10 +20,89 @@
 > 本轮 `ctest --preset jing-release -j 4`（无 Wayland 会话）为 116 通过、
 > 53 按机制 Skipped、0 失败（退出码 0）；有 Wayland 会话的既有完整基线为
 > 168/169，唯一失败仍是外部环境项 `core.primary_selection`。
+>
+> **2026-12-24 底座优先调整**：按作者要求，优先转向底层基础能力：新增
+> IMP-50（UI 公开行为层）、IMP-51（巽为风布局/样式收尾）、IMP-52（巽为风交互
+> 与对外接口）、IMP-53（GFx 收尾，合并原 IMP-48）、IMP-54（弹层窗口）。
+> 原 IMP-30、IMP-31、IMP-45、IMP-49 降为暂缓（当前做可有可无）；原 IMP-48
+> 并入 IMP-53，不再单列。暂缓条目保留原验收文字与复核记录，转到时可继续。
 
-## 当前待办
+## 当前优先（底座基础能力，2026-12-24）
 
-- [ ] **IMP-30（P2）真实 KWin/EIS 验收脚本化**
+> 2026-12-24 盘点结论：GFx/Canvas 与窗口输入大体完备；缺口集中在公开 UI
+> 行为层、巽为风作者层收尾与对外接口、GFx 收尾、弹层窗口。按 P0（阻塞
+> “库可直接搭应用”）→ P1（重要收尾）排列；每项可独立成一个 B-xxx 轮次。
+
+- [ ] **IMP-50（P0）UI 公开行为层：控件状态机、测量布局、滚动/手势、自动无障碍**
+  - 现状：公开 `libliui_ui` 导出无状态描述符 + 少数有状态控制器
+    （TextEdit/TextLayout/DocumentFlow/FilePicker/InteractionContext）；完整
+    有状态 Ui 在 `libliui_ui_internal`（不安装、不导出）。公开 layout 只有
+    纯几何 `flow_layout`/`grid_layout`，带测量回调的 `flow_measured`/
+    `grid_measured` 未公开。
+  - 验收：
+    1. 通用控件行为/状态机（hover/press/click/drag、toggle、slider 拖动、
+       select 开合、tabs/segmented 切换、值变更）；状态与值仍由调用方持有，
+       不引入第二套状态；可复用内部 Ui 实现但必须经公开契约。
+    2. 公开带测量回调的 flow/grid 布局（换行、自适应宽度、最小命中目标）。
+    3. 滚动状态机（偏移、惯性、滚动条拖动、键盘翻页）及触摸/手势/拖拽在
+       公开 UI 层的边界与适配。
+    4. 公开控件自动生成无障碍节点（或由描述符生成），可投影到 World/AT-SPI。
+    5. 不破坏现有无状态描述符 API；ABI 快照/索引、示例、测试与文档同步。
+  - 来源：[`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md) §1/§3、
+    [`history/UI-FOUNDATION.md`](history/UI-FOUNDATION.md) §10/§11。
+
+- [ ] **IMP-51（P0）巽为风布局与样式收尾**
+  - 现状：[`xun.hpp`](../include/libliui/xun.hpp) 的 catalog limitations 中
+    文本样式覆盖、grid 跨格、flex wrap/min-max、高度 Hug 时 grid 行高 Fill
+    仍未接入；scroll 长列表为全量测量，无可见项虚拟化。
+  - 验收：文本样式覆盖（weight/italic/line-height/letter-spacing/装饰线）进入
+    作者层；flex wrap 与 min/max 约束；grid 跨格（占用矩阵/冲突诊断）；高度
+    Hug 的 grid 行高 Fill；长列表虚拟化；JSON/schema/cache/diff/patch 与
+    limitations 同步；不引入 CSS 兼容层。
+  - 来源：[`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) §15.1、
+    [`xun.hpp`](../include/libliui/xun.hpp) 的 limitations。
+
+- [ ] **IMP-52（P0）巽为风交互与对外接口**
+  - 现状：巽为风是 header-only C++ Phase-1 prototype，无 C ABI；交互状态机、
+    validate why/where、World/AT-SPI 投影均未实现，与公开 UI/InteractionContext
+    没有桥。绘制扩展（渐变/滤镜/blend/box-shadow/旋转/object-fit）与 RTL/
+    绝对定位当前由 Canvas/custom leaf/应用承担。
+  - 验收：交互状态与事件绑定（状态仍由宿主驱动，与 InteractionContext 桥接，
+    不变成保留控件树）；World/AT-SPI 无障碍投影；C ABI（快照、索引、头/测试）；
+    LAP/World 可调用 solve/patch/inspect/measure/hit 的入口；validate 的
+    why/where 与裁剪/点击区/重叠规则；RTL/绝对定位和绘制扩展按真实消费需求
+    决定并记录（不提前扩大协议）。
+  - 来源：[`xun.hpp`](../include/libliui/xun.hpp)、
+    [`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) §10.3/§15.1。
+
+- [ ] **IMP-53（P1）GFx 收尾（合并原 IMP-48）**
+  - 颜色/位图字形没有轮廓/纹理替代（原 IMP-48；`outline_supported` 只查询与
+    `text_draw` 回退）。
+  - tone mapping、color-representation 扩展与 ICC 路径未接；真实 compositor
+    依赖未验证（见 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) B2 剩余）。
+  - Material 限制：C4 per-draw 参数暂缓，RGBA16F 单输出、4 个额外纹理槽、
+    每 Renderer 256 个 uniform 槽按真实消费者决定是否放宽（见
+    [`MATERIAL.md`](MATERIAL.md)）。
+  - 性能：新几何掩码同步生成（无异步/批量）、GPU timing 只覆盖 stencil batch、
+    真实窗口帧基准待补（[`CANVAS-ROADMAP.md`](CANVAS-ROADMAP.md) P4）。
+  - 验收：上述各项分别给出实现或明确的“继续不做”结论与验证；不改变现有
+    Path/Text 公开语义；ABI 快照/索引/文档同步；位图字形不得伪造矢量轮廓。
+  - 来源：[`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)、
+    [`CANVAS-ROADMAP.md`](CANVAS-ROADMAP.md)、[`LLM-LEXICON.md`](LLM-LEXICON.md) §6。
+
+- [ ] **IMP-54（P1）弹层窗口（xdg-popup）与层叠管理**
+  - 现状：窗口模块只有 xdg_toplevel + decoration + icon；没有 xdg-popup
+    等弹层 surface，菜单/弹层/提示只能在同一个窗口内绘制，不能溢出窗口
+    边界或独立定位。
+  - 验收：Wayland 弹层窗口（xdg-popup 或等价）创建/定位/翻转/层级；外部
+    点击关闭、焦点返回、键盘导航与 InteractionContext/菜单控件的桥；真实
+    窗口测试与文档；不引入跨平台抽象。
+  - 来源：2026-12-24 底座盘点（[`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)
+    §1/§3 的弹层边界）。
+
+## 暂缓（原当前待办，2026-12-24 用户调整：当前做可有可无）
+
+- [ ] **IMP-30（暂缓，原 P2）真实 KWin/EIS 验收脚本化**
   - 旧工单位置：[`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md)。
   - 已归档：mock portal + libeis fixture 与 `desktop.portal_eis` 自动化已完成
     （B-769，提交 `33b1ff7`），覆盖 pointer/button/keyboard/UTF-8 text/touch
@@ -34,7 +114,7 @@
     自动捕获/注入/收集诊断）；不进入 CI，失败时输出诊断，文档写清前置条件
     和命令。
 
-- [ ] **IMP-31（P2）libliui_image：JPEG/WebP/GIF**
+- [ ] **IMP-31（暂缓，原 P2）libliui_image：JPEG/WebP/GIF**
   - 状态：**当前暂缓/不承诺**，保持 PNG-only；只有出现真实消费需求时才按
     格式增加，不提前建设多格式解码（B-771）。
   - 复核（2026-12-23）：`src/image/image.cpp` 仍只有 PNG 解码路径，
@@ -42,7 +122,7 @@
   - 验收：至少 JPEG/WebP 解码（含错误处理、颜色空间、尺寸限制），按需补
     编码；测试、ABI/索引/文档；不引入非必要依赖。
 
-- [ ] **IMP-45（P1，真实输入验证）IME 高级状态端到端验收**
+- [ ] **IMP-45（暂缓，原 P1，真实输入验证）IME 高级状态端到端验收**
   - text-input-v3 的 content purpose/hint、`text_change_cause`，以及 v2 的
     action/language/preedit hint 已有实现；当前 KWin 手测只确认基础回归、
     字段切换和 preedit 范围。cause、action/language、available actions 与
@@ -58,18 +138,9 @@
   - 参照：[`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) 与
     [`history/IME-RESEARCH.md`](history/IME-RESEARCH.md) §9。
 
-- [ ] **IMP-48（P2）颜色/位图字形的轮廓/纹理替代路径**（2026-12-23 盘点新增）
-  - 现状：`libliui_core_text_outline`/`Text::outline` 对颜色/位图字形返回
-    UNSUPPORTED，`outline_supported`（B-759）只提供查询与 `text_draw`
-    回退；`docs/LLM-LEXICON.md` §6 仍将其列为“尚未实现，不要对模型承诺”，
-    `docs/CANVAS-ROADMAP.md` P3 将真实轮廓/纹理替代列为未完成项。
-  - 下一步：在出现真实消费场景（缩放/描边/矢量导出）时，为颜色/位图字形
-    提供位图轮廓近似或纹理绘制路径，并保持 `outline_supported`、轮廓、
-    绘制与文档一致；不提前扩大 ABI，不做位图字形的假矢量轮廓。
-  - 来源：[`CANVAS-ROADMAP.md`](CANVAS-ROADMAP.md) P3、
-    [`LLM-LEXICON.md`](LLM-LEXICON.md) §6。
+- **IMP-48（已并入 IMP-53）** 颜色/位图字形的轮廓/纹理替代路径。
 
-- [ ] **IMP-49（P2，真实模型验证）景图片输入的真实第三方视觉模型端到端验证**（2026-12-23 盘点新增）
+- [ ] **IMP-49（暂缓，原 P2，真实模型验证）景图片输入的真实第三方视觉模型端到端验证**（2026-12-23 盘点新增）
   - 现状：B-790 已实现图片输入闭环（RPC/artifact/`run_turn_with_media`/
     `image_url` adapter）并有可控模型回归，但真实第三方视觉模型未调用，
     `JING_MODEL_IMAGE=1` 的 provider 兼容性与计费汇总只在本地假服务验证。

@@ -150,6 +150,11 @@
   116 通过、53 按机制 Skipped、0 失败（退出码 0）；有会话的 168/169 基线
   不变，Skipped 不得记为已验证。同步修正 `docs/MULTIMODAL.md` 的重复标题
   与过时 Agent 适配段、`examples/jing/agent_media.hpp` 头注释。
+- **底座基础能力优先（2026-12-24，用户调整）**：`docs/IMPROVEMENTS.md`
+  优先项改为 IMP-50（UI 公开行为层：控件状态机、测量布局、滚动/手势、自动
+  无障碍）、IMP-51（巽为风布局/样式收尾）、IMP-52（巽为风交互/World/AT-SPI/
+  C ABI）、IMP-53（GFx 收尾，合并原 IMP-48）、IMP-54（xdg-popup 弹层窗口）。
+  原 IMP-30/31/45/49 标为暂缓（当前做可有可无），保留验收文字与复核记录。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
@@ -924,11 +929,12 @@
 
 > 以下记录当前结构、可靠性和已知边界，不代表 ABI 冻结或近期功能承诺。
 
-- 功能待改善清单（活跃工作清单）：`docs/IMPROVEMENTS.md`（2026-12-23 复核
-  后仅剩 IMP-30、IMP-31、IMP-45、IMP-48、IMP-49）；2026-12-22 原始完整工单
-  归档在 `docs/history/IMPROVEMENTS-2026-12-22.md`，包含 IMP-01..47 的完成
-  记录、B 编号、提交 hash、验证命令和 IMP-41/42 的评估结论。不要把清单当成
-  契约或冻结承诺；完成当前项后再同步状态、决策与本页。
+- 功能待改善清单（活跃工作清单）：`docs/IMPROVEMENTS.md`（2026-12-24 起
+  优先 IMP-50..54 底座基础能力；IMP-30/31/45/49 暂缓，IMP-48 并入 IMP-53）；
+  2026-12-22 原始完整工单归档在 `docs/history/IMPROVEMENTS-2026-12-22.md`，
+  包含 IMP-01..47 的完成记录、B 编号、提交 hash、验证命令和 IMP-41/42 的
+  评估结论。不要把清单当成契约或冻结承诺；完成当前项后再同步状态、决策
+  与本页。
 - 待改善清单 P0 完成（B-745..B-748）：景摘要 `finish_reason=length/
   content_filter` 判失败（`summary_response_text`，`jing.agent` 覆盖）；
   新增 `cmake --workflow --preset verify-jing-release`（configure→构建全部
