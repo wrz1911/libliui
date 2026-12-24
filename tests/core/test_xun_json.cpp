@@ -937,6 +937,21 @@ int main() {
         return 1;
     }
 
+    const auto wrap_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"wrap","kind":"row","layout":{"wrap":true,"gap":10}}})");
+    if (!check(wrap_scene.has_value() && wrap_scene->root.layout.wrap,
+               "JSON parses row wrap")) {
+        return 1;
+    }
+    const std::string wrap_json = libliui::xun::json::scene_to_json(*wrap_scene);
+    const auto wrap_roundtrip = libliui::xun::json::scene_from_json(wrap_json);
+    if (!check(wrap_json.find("\"wrap\":true") != std::string::npos &&
+                   wrap_roundtrip.has_value() &&
+                   wrap_roundtrip->root.layout.wrap,
+               "row wrap survives JSON roundtrip")) {
+        return 1;
+    }
+
     std::printf("xun JSON test passed\n");
     return 0;
 }

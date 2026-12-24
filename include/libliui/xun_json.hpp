@@ -1364,7 +1364,7 @@ inline bool parse_layout(const Value &value, std::string_view path,
             *object,
             {"width", "height", "min_width", "max_width", "min_height",
              "max_height", "aspect", "shrink_text", "min_text_scale",
-             "padding", "gap", "columns", "clip",
+             "padding", "gap", "wrap", "columns", "clip",
              "align_x", "align_y", "max_lines", "overflow",
              "scroll_axis", "scroll_x", "scroll_y",
              "scroll_x_channel", "scroll_y_channel"},
@@ -1438,6 +1438,11 @@ inline bool parse_layout(const Value &value, std::string_view path,
     }
     if (const Value *gap = member(*object, "gap")) {
         if (!parse_length(*gap, field_path(path, "gap"), out.gap, error)) {
+            return false;
+        }
+    }
+    if (const Value *wrap = member(*object, "wrap")) {
+        if (!as_bool(*wrap, field_path(path, "wrap"), out.wrap, error)) {
             return false;
         }
     }
@@ -2045,6 +2050,7 @@ inline Value layout_value(const Layout &layout) {
     }
     object.emplace("padding", padding_value(layout.padding));
     object.emplace("gap", length_value(layout.gap));
+    object.emplace("wrap", Value(layout.wrap));
     object.emplace("columns",
                    Value(static_cast<double>(layout.columns)));
     object.emplace("clip", Value(layout.clip));
@@ -2584,7 +2590,7 @@ inline Value scene_schema_value() {
         object_schema(
             {}, {"width", "height", "min_width", "max_width", "min_height",
                  "max_height", "aspect", "shrink_text",
-                 "min_text_scale", "padding", "gap", "columns", "clip",
+                 "min_text_scale", "padding", "gap", "wrap", "columns", "clip",
                  "align_x", "align_y", "max_lines", "overflow",
                  "scroll_axis", "scroll_x", "scroll_y",
                  "scroll_x_channel", "scroll_y_channel"},
@@ -2594,6 +2600,7 @@ inline Value scene_schema_value() {
              {"aspect", "number"}, {"shrink_text", "boolean"},
              {"min_text_scale", "number"},
              {"padding", "Length or Insets"}, {"gap", "Length"},
+             {"wrap", "boolean"},
              {"columns", "integer"}, {"clip", "boolean"},
              {"align_x", "Align"}, {"align_y", "Align"},
              {"max_lines", "integer"}, {"overflow", "Overflow"},

@@ -146,7 +146,7 @@ int main() {
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 9 &&
+                   listed.limitations.size() == 8 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -2045,6 +2045,37 @@ int main() {
                    max_text_plan->root.text &&
                    max_text_plan->root.text->wrap_width <= 80.0f,
                "max width constrains text measurement and wrapping")) {
+        return 1;
+    }
+
+    Scene wrap_scene;
+    wrap_scene.root.id = "wrap-row";
+    wrap_scene.root.kind = Kind::row;
+    wrap_scene.root.layout.width = SizeSpec::fixed(Length::px(150.0f));
+    wrap_scene.root.layout.wrap = true;
+    wrap_scene.root.layout.gap = Length::px(10.0f);
+    for (std::size_t index = 0; index < 3; ++index) {
+        Node child;
+        child.id = "wrap-child-" + std::to_string(index);
+        child.kind = Kind::custom;
+        child.leaf = "test";
+        child.layout.width = SizeSpec::fixed(Length::px(60.0f));
+        child.layout.height = SizeSpec::fixed(
+            Length::px(index == 1 ? 30.0f : 20.0f));
+        wrap_scene.root.children.push_back(child);
+    }
+    const auto wrap_plan = engine->solve(
+        *theme, wrap_scene, Viewport{200.0f, 100.0f});
+    if (!check(wrap_plan.has_value() &&
+                   wrap_plan->root.children.size() == 3 &&
+                   near(wrap_plan->root.box.height, 60.0f) &&
+                   near(wrap_plan->root.children[0].box.x, 0.0f) &&
+                   near(wrap_plan->root.children[0].box.y, 0.0f) &&
+                   near(wrap_plan->root.children[1].box.x, 70.0f) &&
+                   near(wrap_plan->root.children[1].box.y, 0.0f) &&
+                   near(wrap_plan->root.children[2].box.x, 0.0f) &&
+                   near(wrap_plan->root.children[2].box.y, 40.0f),
+               "row wrap shares deterministic grouping for measure and place")) {
         return 1;
     }
 

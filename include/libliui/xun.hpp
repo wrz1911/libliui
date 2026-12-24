@@ -50,7 +50,7 @@ namespace libliui::xun {
 //     isolated and can be collected in a DrawReport;
 //   * still no global role registry; all state is caller-owned and the
 //     optional JSON projection lives in xun_json.hpp.
-//   * deliberately outside this value solver: grid row/column spans, flex wrap,
+//   * deliberately outside this value solver: grid row/column spans,
 //     RTL/absolute positioning, paints richer than theme
 //     tokens, built-in interaction state machines, extended validate/why/where
 //     tools, and World/AT-SPI projection. See the limitations returned by
@@ -185,6 +185,7 @@ struct Layout {
     std::optional<float> min_text_scale;
     Insets padding;
     Length gap;
+    bool wrap = false;
     std::size_t columns = 1;
     bool clip = false;
     Align align_x = Align::start;
@@ -1197,11 +1198,10 @@ inline constexpr std::array<std::string_view, 62> feature_infos{{
     "node_scale",
 }};
 
-inline constexpr std::array<std::string_view, 9> limitation_infos{{
+inline constexpr std::array<std::string_view, 8> limitation_infos{{
     "no_global_role_registry",
     "no_grid_fill_height_when_height_hug",
     "no_grid_spans",
-    "no_flex_wrap",
     "no_rtl_or_absolute_positioning",
     "no_paint_extensions_in_xun",
     "no_interactive_state_machine",
@@ -1514,6 +1514,7 @@ inline void cache_append_layout(std::string &out, const Layout &layout) {
                           });
     cache_append_padding(out, layout.padding);
     cache_append_length(out, layout.gap);
+    cache_append(out, layout.wrap);
     cache_append(out, layout.columns);
     cache_append(out, layout.clip);
     cache_append(out, layout.align_x);
@@ -3398,6 +3399,47 @@ inline float resolve_animation_float(
     return fallback;
 }
 
+struct WrapLine {
+    std::vector<std::size_t> indices;
+    float width = 0.0f;
+    float height = 0.0f;
+};
+
+inline std::vector<WrapLine> make_wrap_lines(
+    const std::vector<Measure> &children, float available_width, float gap) {
+    std::vector<WrapLine> lines;
+    WrapLine current;
+    for (std::size_t index = 0; index < children.size(); ++index) {
+        const Measure &child = children[index];
+        if (child.layout_exempt) continue;
+        const float next_width = current.indices.empty()
+                                     ? child.width
+                                     : current.width + gap + child.width;
+        if (!current.indices.empty() && next_width > available_width) {
+            lines.push_back(std::move(current));
+            current = WrapLine{};
+        }
+        if (!current.indices.empty()) current.width += gap;
+        current.width += child.width;
+        current.height = std::max(current.height, child.height);
+        current.indices.push_back(index);
+    }
+    if (!current.indices.empty()) lines.push_back(std::move(current));
+    return lines;
+}
+
+inline std::pair<float, float> wrap_extent(
+    const std::vector<WrapLine> &lines, float gap) {
+    float width = 0.0f;
+    float height = 0.0f;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        width = std::max(width, lines[i].width);
+        if (i != 0) height += gap;
+        height += lines[i].height;
+    }
+    return {width, height};
+}
+
 inline Measure measure_container(
     const Node &node, const Env &env, const ui::Theme &theme,
     const Tokens &tokens, libliui_core_text_context *text_context,
@@ -3472,6 +3514,25 @@ inline Measure measure_container(
         flow_count > 1
             ? measured.gap * static_cast<float>(flow_count - 1)
             : 0.0f;
+
+    if (node.kind == Kind::row && node.layout.wrap) {
+        Env wrap_env = child_env;
+        wrap_env.fill_width = FillPolicy::unsupported;
+        wrap_env.fill_height = FillPolicy::unsupported;
+        for (std::size_t index = 0; index < count; ++index) {
+            children[index] = measure_node(
+                node.children[index], wrap_env, theme, tokens,
+                text_context, diagnostics);
+        }
+        const auto lines = make_wrap_lines(
+            children, content_max_width, measured.gap);
+        const auto [content_width, content_height] =
+            wrap_extent(lines, measured.gap);
+        measured.width = width.exact ? width.size : content_width + pad_x;
+        measured.height = height.exact ? height.size : content_height + pad_y;
+        measured.children = std::move(children);
+        return measured;
+    }
 
     if (node.kind == Kind::row && width.exact) {
         float non_fill_width = 0.0f;
@@ -3977,6 +4038,41 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     }
     out.children.clear();
     out.children.reserve(measured.children.size());
+    if (node.kind == Kind::row && node.layout.wrap) {
+        const auto lines = make_wrap_lines(
+            measured.children, out.content.width, measured.gap);
+        const auto extent = wrap_extent(lines, measured.gap);
+        float cursor_y = out.content.y +
+            align_offset(node.layout.align_y, out.content.height,
+                         extent.second);
+        out.children.resize(measured.children.size());
+        for (const WrapLine &line : lines) {
+            float cursor_x = out.content.x +
+                align_offset(node.layout.align_x, out.content.width,
+                             line.width);
+            for (const std::size_t index : line.indices) {
+                const Measure &child = measured.children[index];
+                const Box child_box{
+                    cursor_x,
+                    cursor_y + align_offset(node.layout.align_y,
+                                            line.height, child.height),
+                    child.width, child.height};
+                place_node(node.children[index], child, child_box,
+                           out.children[index]);
+                cursor_x += child.width + measured.gap;
+            }
+            cursor_y += line.height + measured.gap;
+        }
+        for (std::size_t index = 0; index < measured.children.size(); ++index) {
+            const Measure &child = measured.children[index];
+            if (!child.layout_exempt) continue;
+            const Box child_box{out.content.x, out.content.y,
+                                child.width, child.height};
+            place_node(node.children[index], child, child_box,
+                       out.children[index]);
+        }
+        return;
+    }
     float cursor_x = out.content.x;
     float cursor_y = out.content.y;
     if (node.kind == Kind::row) {
