@@ -117,8 +117,10 @@
     emoji 测试从返回码升级为离屏非透明、多颜色像素验证，`core.canvas_core_offscreen`
     通过。颜色位图没有矢量轮廓，`outline_supported=false` 与 outline UNSUPPORTED
     保持不变，绝不伪造 Path；此项关闭。其余色彩管理、Material 与性能项继续评估。
-  - tone mapping、color-representation 扩展与 ICC 路径未接；真实 compositor
-    依赖未验证（见 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) B2 剩余）。
+  - B-809 色彩管理收尾：现有 sRGB/scRGB/PQ/P3 编码与 203-nit 参考白测试通过；
+    真实 KWin 对 Display P3 返回 applied。ICC creator 已接入但本轮无 ICC 正向
+    applied 证据；自定义 tone mapper、客户端 ICC 转换与无 YUV 消费者的
+    color-representation 明确不做，理由和复现见 [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)。
   - Material 限制：C4 per-draw 参数暂缓，RGBA16F 单输出、4 个额外纹理槽、
     每 Renderer 256 个 uniform 槽按真实消费者决定是否放宽（见
     [`MATERIAL.md`](MATERIAL.md)）。

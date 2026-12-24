@@ -35,8 +35,9 @@
 - 文件选择器已决定采用公共 UI 自绘方案（B-463），不接入 XDG portal；flatpak/Document portal 授权不在当前范围；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
 - B2 大项剩余：
-  tone mapping 和 color-representation 扩展仍待
-  决定；应用级滚动锚定/深度视口局部重排（B-466）、HDR 输出编码/格式
+  B-809 已决定 tone mapping 由 compositor 负责，无 YUV 消费者时不接入
+  color-representation 死 API；ICC 协议已接入但本轮无正向 applied 证据，
+  详见 `COLOR-MANAGEMENT.md`；应用级滚动锚定/深度视口局部重排（B-466）、HDR 输出编码/格式
   （B-467）、内置 HDR/宽色域窗口的线性工作空间/最终合成（B-468）、
   非 sRGB Texture/Image 源颜色空间入口（B-469）和软件层 HDR 原始输出/
   名义亮度验证（B-470）、默认 SDR 线性工作空间（B-471）与应用级重新

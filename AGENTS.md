@@ -229,6 +229,10 @@
 - **颜色/位图字形（2026-12-24，B-808）**：Atlas 已有 BGRA 颜色字形纹理与缩放，
   测试必须验证真实非透明、多颜色像素，不能只检查 text_draw 返回 OK。颜色位图
   没有矢量轮廓，outline_supported=false/UNSUPPORTED 是能力边界，不伪造 Path。
+- **色彩管理边界（2026-12-24，B-809）**：输出编码测试、协议 image description
+  和真实 HDR/ICC 准确度必须分开报告。当前 KWin 仅实测 Display P3 applied；ICC 无
+  正向 applied 不伪报。tone mapping 由 compositor 负责，无 YUV 消费者不增加
+  color-representation 死 API，set_color_icc 不等于客户端 ICC 像素转换。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

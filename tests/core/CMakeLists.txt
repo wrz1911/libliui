@@ -242,6 +242,15 @@ add_test(NAME core.agency_frame_snapshot
     COMMAND libliui_agency_frame_snapshot_test)
 set_tests_properties(core.agency_frame_snapshot PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_core_color_wayland_test test_color_wayland.cpp)
+target_link_libraries(libliui_core_color_wayland_test PRIVATE libliui_core)
+target_compile_options(libliui_core_color_wayland_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME core.color_wayland COMMAND libliui_core_color_wayland_test)
+set_tests_properties(core.color_wayland PROPERTIES TIMEOUT 20)
+
 add_executable(libliui_core_popup_wayland_test test_popup_wayland.cpp)
 target_link_libraries(libliui_core_popup_wayland_test PRIVATE libliui_core)
 target_compile_options(libliui_core_popup_wayland_test PRIVATE
