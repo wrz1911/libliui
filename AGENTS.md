@@ -199,6 +199,14 @@
   只投影 Plan 中可见节点，稳定数字 id、父子/角色/动作和宿主状态共用一份快照；
   AT-SPI 与 sync_xun_world 不得各自解释语义。虚拟化 offscreen 不伪造节点，World
   动作继续走 ui_agency dispatch 回宿主。
+- **全量复核（2026-12-24，B-791..B-804）**：IMP-50、IMP-51 已完成，IMP-52
+  剩 validate why/where。`cmake --build --preset jing-release` 通过；本机无
+  Wayland 会话下 `ctest --preset jing-release -j 4` 为 **177 项：124 通过、
+  53 按机制 Skipped、0 失败**（修复 `core.llm_api_index` 索引后，退出码 0）。
+  静态 review 仍存异议（未改代码）：tabs/segmented 默认等分命中与绘制不等宽/
+  proportional 不一致；`InteractionBinding` 无 patch 入口且 item_count 不与
+  children 校验；虚拟化压缩 SolvedNode.children 时 selected/item 索引可能
+  错位；JSON `row_span` 无上限可触发放大占用矩阵；behavior 键盘未过滤 repeat。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

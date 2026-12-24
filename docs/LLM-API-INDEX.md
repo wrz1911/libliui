@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、758 个 C 符号、238 个公开头文件。
+共 32 个共享库、771 个 C 符号、247 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -639,6 +639,7 @@ libliui_tray_set_tooltip
 ```text
 libliui_ui_a11y_create
 libliui_ui_a11y_destroy
+libliui_ui_a11y_make_control_nodes
 libliui_ui_a11y_start
 libliui_ui_a11y_stop
 libliui_ui_a11y_take_action_requests
@@ -657,6 +658,8 @@ libliui_ui_badge_draw
 libliui_ui_badge_measure
 libliui_ui_banner_draw
 libliui_ui_banner_measure
+libliui_ui_behavior_reduce
+libliui_ui_behavior_reset
 libliui_ui_breadcrumb_draw
 libliui_ui_breadcrumb_measure
 libliui_ui_button_draw
@@ -750,10 +753,13 @@ libliui_ui_label_draw
 libliui_ui_label_measure
 libliui_ui_layout_breakpoints_init
 libliui_ui_layout_flow
+libliui_ui_layout_flow_measured
 libliui_ui_layout_flow_options_init
 libliui_ui_layout_grid
+libliui_ui_layout_grid_measured
 libliui_ui_layout_grid_options_init
 libliui_ui_layout_item_init
+libliui_ui_layout_measured_item_init
 libliui_ui_layout_minimum_hit_target
 libliui_ui_layout_overlaps
 libliui_ui_layout_place_floating
@@ -802,6 +808,9 @@ libliui_ui_rating_measure
 libliui_ui_scroll_area_draw
 libliui_ui_scroll_area_layout
 libliui_ui_scroll_area_measure
+libliui_ui_scroll_behavior_advance
+libliui_ui_scroll_behavior_reduce
+libliui_ui_scroll_behavior_reset
 libliui_ui_scrollbar_drag_value
 libliui_ui_scrollbar_draw
 libliui_ui_scrollbar_hit
@@ -892,6 +901,10 @@ libliui_ui_tooltip_draw
 libliui_ui_tooltip_measure
 libliui_ui_tree_view_draw
 libliui_ui_tree_view_measure
+libliui_ui_xun_create
+libliui_ui_xun_destroy
+libliui_ui_xun_json_free
+libliui_ui_xun_run_json
 ```
 
 ### `libliui_ui_agency`
@@ -1095,6 +1108,8 @@ include/libliui/ui/badge.h
 include/libliui/ui/badge.hpp
 include/libliui/ui/banner.h
 include/libliui/ui/banner.hpp
+include/libliui/ui/behavior.h
+include/libliui/ui/behavior.hpp
 include/libliui/ui/breadcrumb.h
 include/libliui/ui/breadcrumb.hpp
 include/libliui/ui/button.h
@@ -1178,6 +1193,8 @@ include/libliui/ui/rating.h
 include/libliui/ui/rating.hpp
 include/libliui/ui/scroll_area.h
 include/libliui/ui/scroll_area.hpp
+include/libliui/ui/scroll_behavior.h
+include/libliui/ui/scroll_behavior.hpp
 include/libliui/ui/scrollbar.h
 include/libliui/ui/scrollbar.hpp
 include/libliui/ui/search_field.h
@@ -1225,14 +1242,19 @@ include/libliui/ui/tooltip.h
 include/libliui/ui/tooltip.hpp
 include/libliui/ui/tree_view.h
 include/libliui/ui/tree_view.hpp
+include/libliui/ui/xun.h
+include/libliui/ui/xun.hpp
 include/libliui/ui_agency/auto_projection.hpp
 include/libliui/ui_agency/export.h
 include/libliui/ui_agency/projection.h
+include/libliui/ui_agency/xun_projection.hpp
 include/libliui/unix/export.h
 include/libliui/unix/file.h
 include/libliui/unix/file.hpp
 include/libliui/unix/unix.h
 include/libliui/unix/unix.hpp
 include/libliui/xun.hpp
+include/libliui/xun_accessibility.hpp
+include/libliui/xun_interaction.hpp
 include/libliui/xun_json.hpp
 ```
