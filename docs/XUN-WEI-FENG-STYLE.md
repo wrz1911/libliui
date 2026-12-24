@@ -452,10 +452,10 @@ plan 可用但违反规则（裁剪、低对比、过小点击区）；`info` �
 | `xun.patch` | 修改 | 以稳定 id 原子增删改 Scene；返回新 revision；支持 `expected_revision` |
 | `xun.measure` | 纯查询 | 不建 Scene 也能测文本/leaf 的内在尺寸、最小/最大、行盒 |
 | `xun.solve` | 纯查询 | Scene + theme + viewport + scale + state → StylePlan/LayoutSnapshot/diagnostics |
-| `xun.inspect` | 纯查询 | 单节点副本与诊断（computed box、换行/溢出/冲突）；`xun.why` 仍是设计候选，当前未实现 |
+| `xun.inspect` | 纯查询 | 单节点副本与诊断（computed box、换行/溢出/冲突）；B-805 新增 `xun.why`，返回祖先链、相关诊断、裁剪者与重叠者 |
 | `xun.diff` | 纯查询 | 两个 revision 的语义、style、layout、诊断差异和失效集合 |
-| `xun.validate` | 纯查询 | 当前只聚合 Plan 布局诊断并追加 sRGB 对比度；裁剪/点击区/重叠等扩展规则未接入 |
-| `xun.hit` | 纯查询 | 点 → 最深层命中节点、命中链、文本行/字节范围；`xun.where`（反向矩形映射）仍是设计候选，当前未实现 |
+| `xun.validate` | 纯查询 | 聚合 Plan 布局诊断、sRGB 对比度，以及 B-805 的交互命中区、完全裁剪与重叠规则 |
+| `xun.hit` | 纯查询 | 点 → 最深层命中节点、命中链、文本行/字节范围；B-805 新增 `xun.where`，把矩形反向映射为可见节点、可见交集和深度顺序 |
 | `render.snapshot` + GPU/present 基准 | 已有 | 验证真实渲染与呈现；巽为风不提供第二套渲染观察路径 |
 
 当前实际 dispatcher 只接受完整 `scene`/`viewport` 求解（没有 `detail`/`nodes`
@@ -880,7 +880,6 @@ ctest --test-dir build -R \
 | `no_rtl_or_absolute_positioning` | row/column 保持确定的 LTR 流；overlay 只提供共享原点与 start/center/end，不做任意 inset/z-index。RTL 和绝对定位由应用/UI 容器负责，或在有真实需求后新增明确协议。 |
 | `no_paint_extensions_in_xun` | 巽为风负责布局语义和样式解析，不复制 Canvas 绘制模型；渐变、滤镜、blend、box shadow、旋转/平移和图片 object-fit 由 Canvas、`Kind::ui` 或 custom leaf 负责；节点只支持统一 scale。 |
 | `no_interactive_state_machine` | state 是调用方显式输入；hover/pressed/focus/键盘、事件绑定和滚动惯性不属于纯值求解器。应用通过 `State`、`AnimatedValue` 和自有事件循环驱动。 |
-| `no_validate_why_where_tools` | 当前 `validate` 只聚合 Plan 布局诊断并追加对比度；设计稿中的 `xun.why`/`xun.where` 及裁剪/点击区/重叠等规则未实现，不对外承诺；目前用 `inspect`、diagnostics 和自定义检查。 |
 
 此外，图像节点的 object-fit/裁剪、任意非主题颜色、滚动条、表格/虚拟列表、
 响应式 breakpoint 等相邻能力也不在当前接入范围，原因同“绘制留在 Canvas、

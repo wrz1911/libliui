@@ -571,6 +571,9 @@ enum class DiagnosticCode : std::uint8_t {
     grid_span_invalid,
     grid_span_conflict,
     virtual_extent_invalid,
+    interactive_hit_target_small,
+    interactive_clipped,
+    interactive_overlap,
 };
 
 struct Diagnostic {
@@ -924,6 +927,28 @@ struct Validation {
     }
 };
 
+struct WhyReport {
+    NodeInspection inspection;
+    std::vector<std::string> chain;
+    std::vector<std::string> clipped_by;
+    std::vector<std::string> overlaps;
+    std::vector<Diagnostic> diagnostics;
+};
+
+struct WhereMatch {
+    std::string id;
+    Box box;
+    Box visible_box;
+    std::vector<std::string> chain;
+    std::vector<std::string> clipped_by;
+    std::size_t depth = 0;
+};
+
+struct WhereReport {
+    Box rect;
+    std::vector<WhereMatch> matches;
+};
+
 struct NodeDelta {
     std::string id;
     bool added = false;
@@ -1097,7 +1122,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 38> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 41> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -1156,6 +1181,9 @@ inline constexpr std::array<DiagnosticInfo, 38> diagnostic_infos{{
     {DiagnosticCode::grid_span_invalid, "grid_span_invalid", Severity::warning},
     {DiagnosticCode::grid_span_conflict, "grid_span_conflict", Severity::warning},
     {DiagnosticCode::virtual_extent_invalid, "virtual_extent_invalid", Severity::warning},
+    {DiagnosticCode::interactive_hit_target_small, "interactive_hit_target_small", Severity::warning},
+    {DiagnosticCode::interactive_clipped, "interactive_clipped", Severity::warning},
+    {DiagnosticCode::interactive_overlap, "interactive_overlap", Severity::warning},
 }};
 
 inline constexpr std::array<std::string_view, 62> feature_infos{{
@@ -1223,12 +1251,11 @@ inline constexpr std::array<std::string_view, 62> feature_infos{{
     "node_scale",
 }};
 
-inline constexpr std::array<std::string_view, 5> limitation_infos{{
+inline constexpr std::array<std::string_view, 4> limitation_infos{{
     "no_global_role_registry",
     "no_rtl_or_absolute_positioning",
     "no_paint_extensions_in_xun",
     "no_interactive_state_machine",
-    "no_validate_why_where_tools",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {
@@ -1965,6 +1992,12 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"choose free cells or allow deterministic auto placement"};
         case DiagnosticCode::virtual_extent_invalid:
             return {"set a positive uniform virtual_item_extent for scroll"};
+        case DiagnosticCode::interactive_hit_target_small:
+            return {"use an interactive hit target of at least 28 by 28 logical pixels"};
+        case DiagnosticCode::interactive_clipped:
+            return {"move the control into its clipping ancestors or disable clipping"};
+        case DiagnosticCode::interactive_overlap:
+            return {"separate overlapping interactive hit areas or assign explicit priority"};
         case DiagnosticCode::scale_invalid:
             return {"set Style::scale to a positive finite number"};
     }
@@ -5358,6 +5391,78 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
     return result;
 }
 
+namespace detail {
+
+struct IndexedPlanNode {
+    const SolvedNode *node = nullptr;
+    std::vector<std::string> chain;
+    std::vector<const SolvedNode *> clip_ancestors;
+    std::size_t depth = 0;
+};
+
+inline void index_plan_node(
+    const SolvedNode &node, std::vector<std::string> chain,
+    std::vector<const SolvedNode *> clips,
+    std::vector<IndexedPlanNode> &output) {
+    chain.push_back(node.id);
+    output.push_back(IndexedPlanNode{&node, chain, clips, chain.size() - 1});
+    if (node.clip) clips.push_back(&node);
+    for (const SolvedNode &child : node.children) {
+        index_plan_node(child, chain, clips, output);
+    }
+}
+
+inline std::vector<IndexedPlanNode> index_plan(const Plan &plan) {
+    std::vector<IndexedPlanNode> output;
+    index_plan_node(plan.root, {}, {}, output);
+    return output;
+}
+
+inline Box intersect_boxes(Box left, Box right) noexcept {
+    const float x = std::max(left.x, right.x);
+    const float y = std::max(left.y, right.y);
+    const float right_edge = std::min(left.x + left.width,
+                                      right.x + right.width);
+    const float bottom_edge = std::min(left.y + left.height,
+                                       right.y + right.height);
+    return Box{x, y, std::max(0.0f, right_edge - x),
+               std::max(0.0f, bottom_edge - y)};
+}
+
+inline bool box_has_area(Box box) noexcept {
+    return box.width > 0.0f && box.height > 0.0f;
+}
+
+inline Box visible_plan_box(const IndexedPlanNode &indexed,
+                            std::vector<std::string> *clipped_by = nullptr) {
+    Box visible = indexed.node->box;
+    for (const SolvedNode *ancestor : indexed.clip_ancestors) {
+        const Box before = visible;
+        visible = intersect_boxes(visible, ancestor->content);
+        if (clipped_by != nullptr &&
+            (visible.width < before.width || visible.height < before.height)) {
+            clipped_by->push_back(ancestor->id);
+        }
+    }
+    return visible;
+}
+
+inline bool chain_contains(const IndexedPlanNode &indexed,
+                           std::string_view id) {
+    return std::find(indexed.chain.begin(), indexed.chain.end(), id) !=
+           indexed.chain.end();
+}
+
+inline bool has_scroll_clip(const IndexedPlanNode &indexed) {
+    return std::any_of(indexed.clip_ancestors.begin(),
+                       indexed.clip_ancestors.end(),
+                       [](const SolvedNode *node) {
+                           return node->kind == Kind::scroll;
+                       });
+}
+
+} // namespace detail
+
 [[nodiscard]] inline Validation
 validate(const Plan &plan, float min_contrast = 4.5f) {
     Validation result;
@@ -5366,7 +5471,127 @@ validate(const Plan &plan, float min_contrast = 4.5f) {
         detail::validate_contrast(plan.root, std::nullopt, min_contrast,
                                   result.diagnostics);
     }
+    const auto index = detail::index_plan(plan);
+    std::vector<Box> visible(index.size());
+    std::vector<bool> usable(index.size(), false);
+    for (std::size_t i = 0; i < index.size(); ++i) {
+        const SolvedNode &node = *index[i].node;
+        if (!node.interaction) continue;
+        visible[i] = detail::visible_plan_box(index[i]);
+        usable[i] = detail::box_has_area(visible[i]);
+        if (!usable[i]) {
+            if (!detail::has_scroll_clip(index[i])) {
+                result.diagnostics.push_back(Diagnostic{
+                    .severity = Severity::warning,
+                    .code = DiagnosticCode::interactive_clipped,
+                    .node = node.id,
+                    .message = "interactive control is fully clipped",
+                    .suggestions = detail::diagnostic_suggestions(
+                        DiagnosticCode::interactive_clipped),
+                });
+            }
+            continue;
+        }
+        if (visible[i].width < 28.0f || visible[i].height < 28.0f) {
+            result.diagnostics.push_back(Diagnostic{
+                .severity = Severity::warning,
+                .code = DiagnosticCode::interactive_hit_target_small,
+                .node = node.id,
+                .message = "interactive hit target is smaller than 28 by 28",
+                .required = 28.0f,
+                .available = std::min(visible[i].width, visible[i].height),
+                .suggestions = detail::diagnostic_suggestions(
+                    DiagnosticCode::interactive_hit_target_small),
+            });
+        }
+    }
+    for (std::size_t i = 0; i < index.size(); ++i) {
+        if (!usable[i] || !index[i].node->interaction) continue;
+        for (std::size_t j = i + 1; j < index.size(); ++j) {
+            if (!usable[j] || !index[j].node->interaction ||
+                detail::chain_contains(index[j], index[i].node->id) ||
+                detail::chain_contains(index[i], index[j].node->id)) {
+                continue;
+            }
+            const Box overlap = detail::intersect_boxes(visible[i], visible[j]);
+            if (!detail::box_has_area(overlap)) continue;
+            result.diagnostics.push_back(Diagnostic{
+                .severity = Severity::warning,
+                .code = DiagnosticCode::interactive_overlap,
+                .node = index[j].node->id,
+                .message = "interactive hit area overlaps " +
+                           index[i].node->id,
+                .suggestions = detail::diagnostic_suggestions(
+                    DiagnosticCode::interactive_overlap),
+            });
+        }
+    }
     return result;
+}
+
+[[nodiscard]] inline std::optional<WhyReport>
+why(const Plan &plan, std::string_view id) {
+    const auto inspection = inspect(plan, id);
+    if (!inspection) return std::nullopt;
+    const auto index = detail::index_plan(plan);
+    for (std::size_t i = 0; i < index.size(); ++i) {
+        if (index[i].node->id != id) continue;
+        WhyReport report;
+        report.inspection = *inspection;
+        report.chain = index[i].chain;
+        const Box visible = detail::visible_plan_box(index[i],
+                                                      &report.clipped_by);
+        for (const Diagnostic &diagnostic : plan.diagnostics) {
+            if (detail::chain_contains(index[i], diagnostic.node)) {
+                report.diagnostics.push_back(diagnostic);
+            }
+        }
+        if (!index[i].node->interaction) return report;
+        for (std::size_t j = 0; j < index.size(); ++j) {
+            if (i == j || !index[j].node->interaction ||
+                detail::chain_contains(index[j], id) ||
+                detail::chain_contains(index[i], index[j].node->id)) {
+                continue;
+            }
+            const Box other = detail::visible_plan_box(index[j]);
+            if (detail::box_has_area(visible) &&
+                detail::box_has_area(detail::intersect_boxes(visible, other))) {
+                report.overlaps.push_back(index[j].node->id);
+            }
+        }
+        return report;
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] inline WhereReport where(const Plan &plan, Box rect) {
+    WhereReport report;
+    rect.width = std::max(0.0f, rect.width);
+    rect.height = std::max(0.0f, rect.height);
+    report.rect = rect;
+    if (!detail::box_has_area(rect)) return report;
+    const auto index = detail::index_plan(plan);
+    for (const auto &indexed : index) {
+        WhereMatch match;
+        match.id = indexed.node->id;
+        match.box = indexed.node->box;
+        match.chain = indexed.chain;
+        match.depth = indexed.depth;
+        const Box visible = detail::visible_plan_box(indexed,
+                                                      &match.clipped_by);
+        match.visible_box = detail::intersect_boxes(visible, rect);
+        if (detail::box_has_area(match.visible_box)) {
+            report.matches.push_back(std::move(match));
+        }
+    }
+    std::stable_sort(report.matches.begin(), report.matches.end(),
+                     [](const WhereMatch &left, const WhereMatch &right) {
+                         if (left.depth != right.depth) {
+                             return left.depth > right.depth;
+                         }
+                         return left.id < right.id;
+                     });
+    return report;
 }
 
 [[nodiscard]] inline std::expected<void, ui::Error>

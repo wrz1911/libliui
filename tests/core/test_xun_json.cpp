@@ -1016,6 +1016,24 @@ int main() {
         return 1;
     }
 
+    const std::string why_tool = libliui::xun::json::run_tool(
+        *engine, *theme,
+        std::string("{\"tool\":\"xun.why\",\"scene\":") + scene_json +
+            ",\"viewport\":{\"width\":360,\"height\":480},\"id\":\"title\"}");
+    const std::string where_tool = libliui::xun::json::run_tool(
+        *engine, *theme,
+        std::string("{\"tool\":\"xun.where\",\"scene\":") + scene_json +
+            ",\"viewport\":{\"width\":360,\"height\":480},\"x\":0,\"y\":0,"
+            "\"width\":20,\"height\":20}");
+    if (!check(why_tool.find("\"ok\":true") != std::string::npos &&
+                   why_tool.find("\"chain\"") != std::string::npos &&
+                   why_tool.find("\"inspection\"") != std::string::npos &&
+                   where_tool.find("\"ok\":true") != std::string::npos &&
+                   where_tool.find("\"matches\"") != std::string::npos,
+               "xun.why and xun.where JSON tools share Plan diagnostics")) {
+        return 1;
+    }
+
     std::printf("xun JSON test passed\n");
     return 0;
 }

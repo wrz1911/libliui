@@ -137,7 +137,7 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 9 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 38 &&
+                   listed.diagnostics.size() == 41 &&
                    listed.features.size() == 62 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
@@ -146,7 +146,7 @@ int main() {
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 5 &&
+                   listed.limitations.size() == 4 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -2232,6 +2232,53 @@ int main() {
     if (!check(interaction_diff.nodes.size() == 1 &&
                    interaction_diff.nodes[0].interaction_changed,
                "Plan diff reports native interaction binding changes")) {
+        return 1;
+    }
+
+    Plan audit_plan;
+    audit_plan.root.id = "audit-root";
+    audit_plan.root.kind = Kind::column;
+    audit_plan.root.box = Box{0.0f, 0.0f, 200.0f, 100.0f};
+    audit_plan.root.content = audit_plan.root.box;
+    audit_plan.root.clip = true;
+    const auto audit_control = [](std::string id, Box box) {
+        SolvedNode node;
+        node.id = std::move(id);
+        node.kind = Kind::custom;
+        node.box = box;
+        node.interaction = InteractionBinding{};
+        return node;
+    };
+    audit_plan.root.children = {
+        audit_control("small", Box{0.0f, 0.0f, 20.0f, 20.0f}),
+        audit_control("overlap", Box{10.0f, 10.0f, 40.0f, 40.0f}),
+        audit_control("outside", Box{250.0f, 0.0f, 30.0f, 30.0f}),
+    };
+    const auto audit_validation = validate(audit_plan, 0.0f);
+    if (!check(has_code(audit_validation.diagnostics,
+                        DiagnosticCode::interactive_hit_target_small) &&
+                   has_code(audit_validation.diagnostics,
+                            DiagnosticCode::interactive_clipped) &&
+                   has_code(audit_validation.diagnostics,
+                            DiagnosticCode::interactive_overlap),
+               "validate reports hit target, clipping and overlap rules")) {
+        return 1;
+    }
+    const auto overlap_why = why(audit_plan, "overlap");
+    if (!check(overlap_why.has_value() &&
+                   std::find(overlap_why->overlaps.begin(),
+                             overlap_why->overlaps.end(), "small") !=
+                       overlap_why->overlaps.end(),
+               "why explains overlapping interactive nodes")) {
+        return 1;
+    }
+    const auto audit_where = where(
+        audit_plan, Box{0.0f, 0.0f, 15.0f, 15.0f});
+    const bool where_excludes_clipped = std::none_of(
+        audit_where.matches.begin(), audit_where.matches.end(),
+        [](const WhereMatch &match) { return match.id == "outside"; });
+    if (!check(!audit_where.matches.empty() && where_excludes_clipped,
+               "where returns visible intersections and excludes clipped nodes")) {
         return 1;
     }
 

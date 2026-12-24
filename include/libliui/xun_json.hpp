@@ -2568,6 +2568,17 @@ inline Value tool_catalog_value() {
          {"tool", "node", "viewport"}, {},
          {{"tool", "string"}, {"node", "object"},
           {"viewport", "object"}});
+    push("xun.why", "explain node ancestry, clipping, overlap and diagnostics",
+         "WhyReport",
+         {"tool", "scene", "viewport", "id"}, {},
+         {{"tool", "string"}, {"scene", "object"},
+          {"viewport", "object"}, {"id", "string"}});
+    push("xun.where", "reverse-map a rectangle to visible solved nodes",
+         "WhereReport",
+         {"tool", "scene", "viewport", "x", "y", "width", "height"}, {},
+         {{"tool", "string"}, {"scene", "object"},
+          {"viewport", "object"}, {"x", "number"}, {"y", "number"},
+          {"width", "number"}, {"height", "number"}});
     push("xun.hit", "hit-test a point against a solved Scene",
          "HitResult",
          {"tool", "scene", "viewport", "x", "y"}, {},
@@ -3596,6 +3607,40 @@ inline Value measurement_value(const Measurement &measurement) {
     return Value(std::move(object));
 }
 
+inline Value string_list_value(const std::vector<std::string> &values) {
+    Array array;
+    array.reserve(values.size());
+    for (const std::string &value : values) array.push_back(Value(value));
+    return Value(std::move(array));
+}
+
+inline Value why_value(const WhyReport &report) {
+    return make_object({
+        {"inspection", inspection_value(report.inspection)},
+        {"chain", string_list_value(report.chain)},
+        {"clipped_by", string_list_value(report.clipped_by)},
+        {"overlaps", string_list_value(report.overlaps)},
+        {"diagnostics", diagnostics_value(report.diagnostics)},
+    });
+}
+
+inline Value where_value(const WhereReport &report) {
+    Array matches;
+    matches.reserve(report.matches.size());
+    for (const WhereMatch &match : report.matches) {
+        matches.push_back(make_object({
+            {"id", Value(match.id)},
+            {"box", box_value(match.box)},
+            {"visible_box", box_value(match.visible_box)},
+            {"chain", string_list_value(match.chain)},
+            {"clipped_by", string_list_value(match.clipped_by)},
+            {"depth", Value(static_cast<double>(match.depth))},
+        }));
+    }
+    return make_object({{"rect", box_value(report.rect)},
+                        {"matches", Value(std::move(matches))}});
+}
+
 inline Value hit_value(const HitResult &hit) {
     Object object;
     object.emplace("hit", Value(hit.hit));
@@ -3836,6 +3881,69 @@ execute_tool(const Engine &engine, const ui::Theme &theme,
             static_cast<std::uint32_t>(end));
         return make_object(
             {{"rects", rects ? selection_value(*rects) : Value(nullptr)}});
+    }
+    if (tool == "xun.why" || tool == "xun.where") {
+        const auto allowed = tool == "xun.why"
+            ? std::initializer_list<std::string_view>{
+                  "tool", "scene", "viewport", "id"}
+            : std::initializer_list<std::string_view>{
+                  "tool", "scene", "viewport", "x", "y", "width", "height"};
+        if (!reject_unknown(*request, allowed, "request", error)) {
+            return std::unexpected(error);
+        }
+        const Value *scene_field = member(*request, "scene");
+        const Value *viewport_value = member(*request, "viewport");
+        if (scene_field == nullptr || viewport_value == nullptr) {
+            return std::unexpected(
+                Error{0, "request", "request needs scene and viewport"});
+        }
+        Scene scene;
+        Viewport viewport;
+        if (!parse_scene(*scene_field, scene, error) ||
+            !parse_viewport(*viewport_value, "request.viewport", viewport,
+                            error)) {
+            return std::unexpected(error);
+        }
+        const auto plan = engine.solve(theme, scene, viewport);
+        if (!plan) {
+            return std::unexpected(Error{
+                0, "engine", std::string(plan.error().message)});
+        }
+        if (tool == "xun.why") {
+            const Value *id_value = member(*request, "id");
+            std::string id;
+            if (id_value == nullptr ||
+                !as_string(*id_value, "request.id", id, error)) {
+                return std::unexpected(error);
+            }
+            const auto report = libliui::xun::why(*plan, id);
+            if (!report) {
+                Error failure{0, "request.id", "node id not found"};
+                failure.code = "node_not_found";
+                return std::unexpected(std::move(failure));
+            }
+            return why_value(*report);
+        }
+        const char *names[] = {"x", "y", "width", "height"};
+        double values[4] = {};
+        for (std::size_t index = 0; index < 4; ++index) {
+            const Value *field = member(*request, names[index]);
+            const std::string path = std::string("request.") + names[index];
+            if (field == nullptr ||
+                !as_number(*field, path, values[index], error)) {
+                return std::unexpected(error);
+            }
+            if (!std::isfinite(values[index]) ||
+                (index >= 2 && values[index] < 0.0)) {
+                return std::unexpected(
+                    Error{0, path, "where geometry must be finite and non-negative"});
+            }
+        }
+        return where_value(libliui::xun::where(
+            *plan, Box{static_cast<float>(values[0]),
+                       static_cast<float>(values[1]),
+                       static_cast<float>(values[2]),
+                       static_cast<float>(values[3])}));
     }
     if (tool == "xun.solve" || tool == "xun.inspect" ||
         tool == "xun.validate") {

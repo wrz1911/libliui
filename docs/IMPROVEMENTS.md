@@ -86,7 +86,7 @@
   - 来源：[`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) §15.1、
     [`xun.hpp`](../include/libliui/xun.hpp) 的 limitations。
 
-- [ ] **IMP-52（P0，进行中）巽为风交互与对外接口**
+- [x] **IMP-52（P0，已完成 B-801..805）巽为风交互与对外接口**
   - 当前进度（B-801）：新增独立 `xun_interaction.hpp`，把 SolvedNode 几何、
     宿主语义值和 BehaviorState 接到公开 behavior reducer；支持 InteractionContext
     状态同步及现有 `libliui_ui_event_dispatch` 多目标事件分发，动作带节点 id 和
@@ -99,8 +99,10 @@
     附纯 C/C++ 测试和 ABI 快照。B-804 完成 World/AT-SPI/LAP 投影：
     `xun_accessibility.hpp` 生成可见 Plan 的稳定 id、父子/角色/动作和宿主状态，
     AT-SPI 与 `sync_xun_world` 共用快照，动作由既有 dispatch 回宿主。新增及既有
-    投影测试通过，仅剩 why/where 扩展工具。
-  - 现状：B-803 已新增独立通用 C ABI 会话，C++ 值引擎仍保持 header-only；validate why/where 扩展仍未实现；B-801/B-802/B-804 已提供交互与投影桥。绘制扩展（渐变/滤镜/blend/box-shadow/旋转/object-fit）与 RTL/
+    投影测试通过。B-805 完成 why/where：共享 Plan 索引为 validate 增加交互控件
+    最小命中区、完全裁剪和重叠诊断，why 返回祖先链/诊断/裁剪者/重叠者，where
+    返回矩形命中的可见节点与可见区域，JSON/C ABI 通用入口同步。IMP-52 全部完成。
+  - 现状：B-803 已新增独立通用 C ABI 会话，C++ 值引擎仍保持 header-only；B-805 已补齐 validate/why/where；B-801/B-802/B-804 已提供交互与投影桥。绘制扩展（渐变/滤镜/blend/box-shadow/旋转/object-fit）与 RTL/
     绝对定位当前由 Canvas/custom leaf/应用承担。
   - 验收：交互状态与事件绑定（状态仍由宿主驱动，与 InteractionContext 桥接，
     不变成保留控件树）；World/AT-SPI 无障碍投影；C ABI（快照、索引、头/测试）；

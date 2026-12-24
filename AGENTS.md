@@ -214,6 +214,10 @@
   默认几何、索引、投影必须与绘制/命中的语义一致；为 Agent 好用可做必要的
   不兼容调整，同步快照/索引/契约/测试/文档即可。评审细则见
   `docs/LLM-NATIVE.md` §4.1。
+- **巽为风 why/where（2026-12-24，B-805）**：validate、why、where 必须共用
+  IndexedPlanNode 索引和可见区域计算；why 解释祖先链、相关诊断、裁剪与重叠，
+  where 返回可见矩形交集并按深度排序。scroll 完全离屏不当作错误，交互命中区
+  最小 28x28，重叠诊断不重复报告祖先/后代。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
