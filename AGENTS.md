@@ -207,6 +207,13 @@
   proportional 不一致；`InteractionBinding` 无 patch 入口且 item_count 不与
   children 校验；虚拟化压缩 SolvedNode.children 时 selected/item 索引可能
   错位；JSON `row_span` 无上限可触发放大占用矩阵；behavior 键盘未过滤 repeat。
+- **以 Agent 判断为准（2026-12-24 用户确认）**：项目是新的、实验性的、
+  传统编程未涉及的领域，目标是落地而非商业产品；评审与验收第一标准是
+  Agent 能否实际用好（可发现→可执行→可自纠错→可观察→少歧义），兼容与
+  稳定性只是方法论，不作冻结目标。solve/patch 能发现的问题不应拖到运行期；
+  默认几何、索引、投影必须与绘制/命中的语义一致；为 Agent 好用可做必要的
+  不兼容调整，同步快照/索引/契约/测试/文档即可。评审细则见
+  `docs/LLM-NATIVE.md` §4.1。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
