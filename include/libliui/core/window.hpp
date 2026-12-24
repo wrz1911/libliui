@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -95,8 +96,42 @@ public:
         std::function<void(const WindowState &)> state;
     };
 
+    struct PopupOptions {
+        std::int32_t anchor_x = 0;
+        std::int32_t anchor_y = 0;
+        std::int32_t anchor_width = 0;
+        std::int32_t anchor_height = 0;
+        std::int32_t offset_x = 0;
+        std::int32_t offset_y = 0;
+        std::uint32_t adjustment =
+            LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_X |
+            LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_Y |
+            LIBLIUI_CORE_WINDOW_POPUP_ADJUST_FLIP_X |
+            LIBLIUI_CORE_WINDOW_POPUP_ADJUST_FLIP_Y |
+            LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_X |
+            LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_Y;
+    };
+
     [[nodiscard]] static std::expected<Window, Error>
-    create(const Application &application, const Options &options, Callbacks callbacks = {}) {
+    create(const Application &application, const Options &options,
+           Callbacks callbacks = {}) {
+        return create_with_callbacks(&application, nullptr, nullptr, options,
+                                     std::move(callbacks));
+    }
+
+    [[nodiscard]] static std::expected<Window, Error>
+    create_popup(const Window &parent, const PopupOptions &popup,
+                 const Options &options, Callbacks callbacks = {}) {
+        return create_with_callbacks(nullptr, &parent, &popup, options,
+                                     std::move(callbacks));
+    }
+
+private:
+    [[nodiscard]] static std::expected<Window, Error>
+    create_with_callbacks(const Application *application,
+                          const Window *parent,
+                          const PopupOptions *popup, const Options &options,
+                          Callbacks callbacks) {
         if (options.title.size() > std::numeric_limits<std::uint32_t>::max()) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
         }
@@ -180,38 +215,58 @@ public:
         desc.title_length = static_cast<std::uint32_t>(options.title.size());
 
         libliui_core_window *handle = nullptr;
-        const libliui_result result =
-            libliui_core_window_create(application.native_handle(), &desc, &c_callbacks, &handle);
+        libliui_result result = LIBLIUI_RESULT_INVALID_ARGUMENT;
+        if (parent != nullptr && popup != nullptr) {
+            libliui_core_window_popup_desc c_popup{};
+            libliui_core_window_popup_desc_init(&c_popup);
+            c_popup.anchor_x = popup->anchor_x;
+            c_popup.anchor_y = popup->anchor_y;
+            c_popup.anchor_width = popup->anchor_width;
+            c_popup.anchor_height = popup->anchor_height;
+            c_popup.offset_x = popup->offset_x;
+            c_popup.offset_y = popup->offset_y;
+            c_popup.adjustment = popup->adjustment;
+            result = libliui_core_window_create_popup(
+                parent->handle_, &c_popup, &desc, &c_callbacks, &handle);
+        } else if (application != nullptr) {
+            result = libliui_core_window_create(
+                application->native_handle(), &desc, &c_callbacks, &handle);
+        }
         if (result != LIBLIUI_RESULT_OK) {
             return std::unexpected(make_error(result));
         }
-        return Window(handle, std::move(state));
+        Window created(handle, std::move(state));
+        if (parent != nullptr && parent->state_ != nullptr) {
+            created.state_->popup_parent = parent->state_.get();
+            parent->state_->popup_children.push_back(created.state_.get());
+        }
+        return created;
     }
 
+public:
     Window(const Window &) = delete;
     Window &operator=(const Window &) = delete;
 
     Window(Window &&other) noexcept
     : handle_(std::exchange(other.handle_, nullptr)),
       state_(std::move(other.state_)),
-      preferred_state_(std::move(other.preferred_state_)) {}
+      preferred_state_(std::move(other.preferred_state_)) {
+        if (state_ != nullptr) state_->owner = this;
+    }
 
     Window &operator=(Window &&other) noexcept {
         if (this != &other) {
-            if (handle_ != nullptr) {
-                libliui_core_window_destroy(handle_);
-            }
+            release_window();
             handle_ = std::exchange(other.handle_, nullptr);
             state_ = std::move(other.state_);
             preferred_state_ = std::move(other.preferred_state_);
+            if (state_ != nullptr) state_->owner = this;
         }
         return *this;
     }
 
     ~Window() {
-        if (handle_ != nullptr) {
-            libliui_core_window_destroy(handle_);
-        }
+        release_window();
     }
 
     [[nodiscard]] std::expected<void, Error> request_frame() const {
@@ -437,6 +492,17 @@ public:
         return Window::window_state(c_state);
     }
 
+    [[nodiscard]] std::expected<std::pair<std::int32_t, std::int32_t>, Error>
+    popup_position() const {
+        std::int32_t x = 0, y = 0;
+        const libliui_result result =
+            libliui_core_window_popup_position(handle_, &x, &y);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return std::pair{x, y};
+    }
+
     [[nodiscard]] std::expected<void, Error> set_min_size(std::uint32_t width, std::uint32_t height) const {
         return to_expected(libliui_core_window_set_min_size(handle_, width, height));
     }
@@ -629,6 +695,9 @@ private:
                            std::span<const std::uint8_t>)>
             capture;
         bool capture_pending = false;
+        Window *owner = nullptr;
+        State *popup_parent = nullptr;
+        std::vector<State *> popup_children;
     };
 
     static void LIBLIUI_CALL on_capture(void *userdata, const std::uint8_t *bgra,
@@ -1051,7 +1120,33 @@ private:
     }
 
     Window(libliui_core_window *handle, std::unique_ptr<State> state) noexcept
-    : handle_(handle), state_(std::move(state)) {}
+    : handle_(handle), state_(std::move(state)) {
+        if (state_ != nullptr) state_->owner = this;
+    }
+
+    static void invalidate_popup_children(State &state) noexcept {
+        for (State *child : state.popup_children) {
+            if (child->owner != nullptr) child->owner->handle_ = nullptr;
+            child->popup_parent = nullptr;
+            invalidate_popup_children(*child);
+        }
+        state.popup_children.clear();
+    }
+
+    void release_window() noexcept {
+        if (handle_ == nullptr) return;
+        if (state_ != nullptr) {
+            if (state_->popup_parent != nullptr) {
+                auto &siblings = state_->popup_parent->popup_children;
+                siblings.erase(std::remove(siblings.begin(), siblings.end(),
+                                           state_.get()), siblings.end());
+                state_->popup_parent = nullptr;
+            }
+            invalidate_popup_children(*state_);
+        }
+        libliui_core_window_destroy(handle_);
+        handle_ = nullptr;
+    }
 
     libliui_core_window *handle_ = nullptr;
     std::unique_ptr<State> state_;

@@ -1,3 +1,8 @@
+add_executable(libliui_ui_popup_controller_test test_popup_controller.cpp)
+target_link_libraries(libliui_ui_popup_controller_test PRIVATE libliui_core)
+add_test(NAME ui.popup_controller COMMAND libliui_ui_popup_controller_test)
+set_tests_properties(ui.popup_controller PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_ui_xun_c_test test_xun_c.c)
 target_link_libraries(libliui_ui_xun_c_test PRIVATE libliui_ui)
 add_test(NAME ui.xun_c COMMAND libliui_ui_xun_c_test)

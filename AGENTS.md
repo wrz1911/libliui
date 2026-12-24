@@ -222,6 +222,10 @@
   输入，不另起 Popup renderer；positioner 默认 X/Y flip/slide/resize，最终位置以
   compositor configure 为准。父 Window 销毁先递归关闭子层，popup_done 走 close。
   B-807 才补 C++ 包装、外部点击/焦点/键盘桥和真实 compositor 验收。
+- **xdg-popup 控制与验收（2026-12-24，B-807）**：C++ State 必须登记 popup
+  父子关系，父销毁要使存活子对象 handle 失效，移动时更新 owner。PopupController
+  只负责外部 press/Escape/popup_done 与焦点恢复回调，不吞菜单导航键。真实 KWin
+  smoke 必须 --require-wayland 防止 SKIP 被当通过；默认和约束位置均有实测记录。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

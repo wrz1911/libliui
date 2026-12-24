@@ -1,6 +1,6 @@
 # 弹层窗口（xdg-popup）
 
-状态：B-806 已落地基础协议与 C ABI，实验性公共边界。
+状态：B-806/B-807 已落地协议、C/C++ API、关闭策略与真实 KWin smoke，实验性公共边界。
 
 ## 已实现
 
@@ -41,10 +41,32 @@ libliui_result result = libliui_core_window_create_popup(
 创建和销毁必须在 application event-loop 线程执行。普通 Window 的标题、
 minimize/fullscreen 等 toplevel 操作不是 popup 能力。
 
-## 当前边界（B-807）
+## B-807：C++、关闭策略与真实验收
 
-- C++ `Window::create_popup` 便捷包装尚未交付。
-- 菜单/InteractionContext 的外部点击关闭、Escape、焦点返回和 roving 键盘导航
-  尚未接入；应用目前仍需在自己的 close/input 回调中管理这些语义。
-- 本轮仅运行纯 C 参数验证和 core ABI 符号/头检查；真实 KWin/compositor 的
-  翻转、层级、输入与焦点 smoke 未伪报通过，待 B-807 增加可重复验收。
+- `Window::create_popup` / `Window::popup_position` 复用同一回调绑定 helper。
+  C++ State 登记 popup 父子关系：子对象先销毁会解绑；父对象先销毁会使仍存活的
+  子对象 handle 失效，避免二次 native destroy。移动构造/赋值保持 owner 正确。
+- `ui::PopupController` 是宿主持有的关闭策略：父窗口 anchor 外 press 关闭，
+  Escape 关闭，`popup_done` 幂等关闭；每次关闭先调用 `on_close`，再调用
+  `on_restore_focus`。anchor press 保留给宿主 toggle，方向键/Home/End/Enter/
+  Space 不被吞掉，继续交给 InteractionContext 做菜单导航。
+- `core.popup_wayland` 在当前 KWin/Wayland 会话用 `--require-wayland` 实测：
+  默认 popup configure 为 `(20,44)`；右下角约束场景为 `(280,184)`，不是未约束的
+  `(280,204)`；子先销毁、父先销毁及 C++ 子句柄失效均通过。
+- `ui.popup_controller` 覆盖 anchor、外部点击、Escape、popup_done 和焦点恢复
+  回调。真实 compositor 的鼠标/键盘注入没有伪报；实际焦点恢复由宿主在
+  `on_restore_focus` 中调用 request_activation 或恢复 InteractionContext focus。
+
+复现命令：
+
+```sh
+cmake --build --preset jing-release --target \
+  libliui_core_popup_wayland_test libliui_ui_popup_controller_test -j 4
+./build-jing-release/tests/core/libliui_core_popup_wayland_test --require-wayland
+ctest --test-dir build-jing-release --output-on-failure \
+  -R '^(core\.popup_c|core\.popup_wayland|ui\.popup_controller)$'
+```
+
+附加说明：本批复跑 `core.window_state` 时，既有 `shadow_margin == 24` 断言连续
+失败；B-806/B-807 diff 未修改 `set_shadow/update_margin`，该失败单独留给 review，
+不计入 popup 通过项，也不据此声称全量回归通过。
