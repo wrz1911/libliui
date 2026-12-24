@@ -1600,6 +1600,81 @@ inline bool parse_layout(const Value &value, std::string_view path,
     return true;
 }
 
+inline std::string_view interaction_kind_name(ui::BehaviorKind kind) {
+    switch (kind) {
+        case ui::BehaviorKind::button: return "button";
+        case ui::BehaviorKind::toggle: return "toggle";
+        case ui::BehaviorKind::slider: return "slider";
+        case ui::BehaviorKind::select: return "select";
+        case ui::BehaviorKind::tabs: return "tabs";
+        case ui::BehaviorKind::segmented: return "segmented";
+    }
+    return "button";
+}
+
+inline bool interaction_kind_from_name(std::string_view name,
+                                       ui::BehaviorKind &kind) {
+    if (name == "button") kind = ui::BehaviorKind::button;
+    else if (name == "toggle") kind = ui::BehaviorKind::toggle;
+    else if (name == "slider") kind = ui::BehaviorKind::slider;
+    else if (name == "select") kind = ui::BehaviorKind::select;
+    else if (name == "tabs") kind = ui::BehaviorKind::tabs;
+    else if (name == "segmented") kind = ui::BehaviorKind::segmented;
+    else return false;
+    return true;
+}
+
+inline Value interaction_value(const InteractionBinding &binding) {
+    Object object;
+    object.emplace("kind", Value(interaction_kind_name(binding.kind)));
+    object.emplace("event", Value(binding.event));
+    object.emplace("item_count", Value(static_cast<double>(binding.item_count)));
+    object.emplace("step", Value(binding.step));
+    return Value(std::move(object));
+}
+
+inline bool parse_interaction_binding(const Value &value,
+                                      std::string_view path,
+                                      InteractionBinding &out, Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error) ||
+        !reject_unknown(*object, {"kind", "event", "item_count", "step"},
+                        path, error)) {
+        return false;
+    }
+    if (const Value *kind = member(*object, "kind")) {
+        std::string name;
+        if (!as_string(*kind, field_path(path, "kind"), name, error) ||
+            !interaction_kind_from_name(name, out.kind)) {
+            return fail(error, field_path(path, "kind"),
+                        "unknown interaction kind");
+        }
+    }
+    if (const Value *event = member(*object, "event")) {
+        if (!as_string(*event, field_path(path, "event"), out.event, error) ||
+            out.event.empty()) {
+            return fail(error, field_path(path, "event"),
+                        "interaction event must be non-empty");
+        }
+    }
+    const auto number = [&](std::string_view key, double &target) {
+        const Value *field = member(*object, key);
+        if (field == nullptr) return true;
+        return as_number(*field, field_path(path, key), target, error);
+    };
+    double count = static_cast<double>(out.item_count);
+    double step = static_cast<double>(out.step);
+    if (!number("item_count", count) || !number("step", step) ||
+        !std::isfinite(count) || count < 0.0 || std::trunc(count) != count ||
+        count > std::numeric_limits<std::uint32_t>::max() ||
+        !std::isfinite(step) || step < 0.0) {
+        return fail(error, std::string(path), "invalid interaction numbers");
+    }
+    out.item_count = static_cast<std::uint32_t>(count);
+    out.step = static_cast<float>(step);
+    return true;
+}
+
 inline bool parse_node(const Value &value, std::string_view path, Node &out,
                        Error &error) {
     const Object *object = nullptr;
@@ -1609,7 +1684,7 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
     if (!reject_unknown(*object,
                         {"id", "kind", "role", "state", "leaf", "image", "ui",
                          "hit_transparent", "layout_exempt", "text",
-                         "spans", "layout", "style",
+                         "spans", "layout", "style", "interaction",
                          "state_style", "children"},
                         path, error)) {
         return false;
@@ -1771,6 +1846,15 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
                                out.state_style, error)) {
             return false;
         }
+    }
+    if (const Value *interaction = member(*object, "interaction")) {
+        InteractionBinding binding;
+        if (!parse_interaction_binding(
+                *interaction, field_path(path, "interaction"), binding,
+                error)) {
+            return false;
+        }
+        out.interaction = std::move(binding);
     }
     if (const Value *children = member(*object, "children")) {
         const Array *array = nullptr;
@@ -2164,6 +2248,9 @@ inline Value node_value(const Node &node) {
         object.emplace("spans", Value(std::move(spans)));
     }
     object.emplace("layout", layout_value(node.layout));
+    if (node.interaction) {
+        object.emplace("interaction", interaction_value(*node.interaction));
+    }
     if (style_has_fields(node.style)) {
         object.emplace("style", style_value(node.style));
     }
@@ -2310,6 +2397,9 @@ inline Value diagnostics_value(const std::vector<Diagnostic> &diagnostics) {
 
 inline Value solved_node_value(const SolvedNode &node) {
     Object object;
+    if (node.interaction) {
+        object.emplace("interaction", interaction_value(*node.interaction));
+    }
     object.emplace("id", Value(node.id));
     object.emplace("kind", Value(kind_name(node.kind)));
     if (!node.leaf.empty()) {
@@ -2617,16 +2707,23 @@ inline Value scene_schema_value() {
         object_schema(
             {"id", "kind"},
             {"role", "state", "leaf", "image", "ui", "text", "layout", "style",
+             "interaction",
              "state_style", "hit_transparent", "layout_exempt",
              "spans", "children"},
             {{"id", "string"}, {"kind", "Kind"}, {"role", "string"},
              {"state", "State"}, {"leaf", "string"},
              {"image", "string"}, {"ui", "string"}, {"text", "string"},
              {"layout", "Layout"}, {"style", "Style"},
+             {"interaction", "NodeInteraction"},
              {"state_style", "StateStyle"},
              {"hit_transparent", "boolean"},
              {"layout_exempt", "boolean"}, {"spans", "TextSpan[]"},
              {"children", "Node[]"}}));
+    schema.emplace(
+        "NodeInteraction",
+        object_schema({}, {"kind", "event", "item_count", "step"},
+                      {{"kind", "string"}, {"event", "string"},
+                       {"item_count", "integer"}, {"step", "number"}}));
     schema.emplace(
         "Layout",
         object_schema(
@@ -2884,11 +2981,13 @@ inline Value result_schemas_value() {
         object_schema(
             {"id"},
             {"added", "removed", "kind_changed", "box_changed",
-             "style_changed", "text_changed", "before_box", "after_box"},
+             "style_changed", "text_changed", "interaction_changed",
+             "before_box", "after_box"},
             {{"id", "string"}, {"added", "boolean"},
              {"removed", "boolean"}, {"kind_changed", "boolean"},
              {"box_changed", "boolean"}, {"style_changed", "boolean"},
-             {"text_changed", "boolean"}, {"before_box", "Box"},
+             {"text_changed", "boolean"},
+             {"interaction_changed", "boolean"}, {"before_box", "Box"},
              {"after_box", "Box"}}));
     schema.emplace(
         "Measurement",
@@ -3080,6 +3179,9 @@ inline Value node_delta_value(const NodeDelta &delta) {
     }
     if (delta.text_changed) {
         object.emplace("text_changed", Value(true));
+    }
+    if (delta.interaction_changed) {
+        object.emplace("interaction_changed", Value(true));
     }
     if (delta.before_box) {
         object.emplace("before_box", box_value(*delta.before_box));

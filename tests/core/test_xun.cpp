@@ -2221,6 +2221,20 @@ int main() {
         return 1;
     }
 
+    Plan interaction_before;
+    Plan interaction_after;
+    interaction_before.root.id = "root";
+    interaction_after.root.id = "root";
+    interaction_before.root.interaction = InteractionBinding{};
+    interaction_after.root.interaction = interaction_before.root.interaction;
+    interaction_after.root.interaction->event = "changed";
+    const auto interaction_diff = diff(interaction_before, interaction_after);
+    if (!check(interaction_diff.nodes.size() == 1 &&
+                   interaction_diff.nodes[0].interaction_changed,
+               "Plan diff reports native interaction binding changes")) {
+        return 1;
+    }
+
     std::printf("xun headless layout test passed\n");
     return 0;
 }

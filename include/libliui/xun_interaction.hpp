@@ -18,12 +18,7 @@
 
 namespace libliui::xun {
 
-struct InteractionBinding {
-    ui::BehaviorKind kind = ui::BehaviorKind::button;
-    std::string event = "activate";
-    std::uint32_t item_count = 0;
-    float step = 0.0f;
-};
+struct InteractionBinding;
 
 struct InteractionValues {
     bool disabled = false;
@@ -84,6 +79,19 @@ inline std::expected<InteractionAction, ui::Error> reduce_interaction(
             behavior->open_changed || behavior->selection_changed,
         *behavior,
     };
+}
+
+inline std::expected<std::optional<InteractionAction>, ui::Error>
+reduce_node_interaction(const SolvedNode &node, InteractionValues values,
+                        ui::BehaviorState &state,
+                        const libliui_ui_event &event,
+                        std::int32_t item_index = -1) {
+    if (!node.interaction) return std::optional<InteractionAction>{};
+    BoundInteraction target{&node, *node.interaction, values, state};
+    auto action = reduce_interaction(target, event, item_index);
+    if (!action) return std::unexpected(action.error());
+    state = target.state;
+    return std::optional<InteractionAction>{std::move(*action)};
 }
 
 // Uses the existing public C event dispatcher in caller-specified target

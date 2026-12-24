@@ -24,6 +24,7 @@
 #include "libliui/core/canvas.hpp"
 #include "libliui/core/text_layout.h"
 #include "libliui/core/text.hpp"
+#include "libliui/ui/behavior.hpp"
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/chip.hpp"
@@ -310,6 +311,15 @@ struct TextSpan {
     std::optional<ui::TextRole> text_role;
 };
 
+struct InteractionBinding {
+    ui::BehaviorKind kind = ui::BehaviorKind::button;
+    std::string event = "activate";
+    std::uint32_t item_count = 0;
+    float step = 0.0f;
+
+    bool operator==(const InteractionBinding &) const noexcept = default;
+};
+
 struct Node {
     std::string id;
     Kind kind = Kind::column;
@@ -327,6 +337,7 @@ struct Node {
     std::string text;
     std::vector<TextSpan> spans;
     std::vector<Node> children;
+    std::optional<InteractionBinding> interaction;
 };
 
 struct Scene {
@@ -595,6 +606,7 @@ struct SolvedNode {
     std::vector<SolvedTextSpan> text_display_spans;
     ResolvedStyle style;
     std::vector<SolvedNode> children;
+    std::optional<InteractionBinding> interaction;
 };
 
 struct Plan {
@@ -922,6 +934,7 @@ struct NodeDelta {
     bool text_changed = false;
     std::optional<Box> before_box;
     std::optional<Box> after_box;
+    bool interaction_changed = false;
 };
 
 struct PlanDiff {
@@ -1629,6 +1642,13 @@ inline void cache_append_role_channels(std::string &out, const Env &env) {
 }
 
 inline void cache_append_node(std::string &out, const Node &node) {
+    cache_append_optional(out, node.interaction,
+                          [](auto &target, const InteractionBinding &binding) {
+                              cache_append(target, binding.kind);
+                              cache_append_text(target, binding.event);
+                              cache_append(target, binding.item_count);
+                              cache_append(target, binding.step);
+                          });
     cache_append_text(out, node.id);
     cache_append(out, node.kind);
     cache_append(out, node.role);
@@ -4430,6 +4450,7 @@ inline float align_offset(Align align, float available,
 inline void place_node(const Node &node, const Measure &measured, Box box,
                        SolvedNode &out) {
     out.id = node.id;
+    out.interaction = node.interaction;
     out.kind = node.kind;
     out.leaf = node.leaf;
     out.image = node.image;
@@ -5287,6 +5308,7 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
         const SolvedNode &new_node = *after_it->second;
         delta.after_box = new_node.box;
         delta.kind_changed = old_node.kind != new_node.kind;
+        delta.interaction_changed = old_node.interaction != new_node.interaction;
         delta.box_changed =
             !detail::same_box(old_node.box, new_node.box) ||
             !detail::same_box(old_node.content, new_node.content);
@@ -5305,7 +5327,8 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
             (old_has_text && new_has_text &&
              !detail::same_text_block(*old_node.text, *new_node.text));
         if (delta.kind_changed || delta.box_changed ||
-            delta.style_changed || delta.text_changed) {
+            delta.style_changed || delta.text_changed ||
+            delta.interaction_changed) {
             result.nodes.push_back(std::move(delta));
         }
     }

@@ -187,6 +187,10 @@
   SolvedNode 几何、宿主语义值和 BehaviorState 接到公开 behavior/event 层；
   InteractionContext 状态可同步，dispatch 顺序由宿主决定，不创建保留控件树。
   Node/JSON binding、C ABI、World/AT-SPI/LAP 与 why/where 仍是后续批次。
+- **巽为风原生交互绑定（2026-12-24，B-802）**：Node/SolvedNode 末尾的
+  InteractionBinding 必须同步 cache、interaction_changed diff 和 JSON/schema；
+  reduce_node_interaction 只负责归约，语义值与 BehaviorState 仍宿主持有。新增
+  字段追加在结构末尾，保持聚合初始化兼容。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

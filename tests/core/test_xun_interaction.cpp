@@ -105,6 +105,22 @@ int main() {
               (*dispatched)->behavior.clicked,
           "public event dispatcher returns the activating action");
 
+    node.interaction = libliui::xun::InteractionBinding{};
+    node.interaction->kind = libliui::ui::BehaviorKind::button;
+    node.interaction->event = "native";
+    libliui::ui::BehaviorState native_state;
+    pointer.type = LIBLIUI_CORE_POINTER_PRESS;
+    auto native = libliui::xun::reduce_node_interaction(
+        node, {}, native_state, event);
+    check(native && native->has_value() && !(*native)->emit_event,
+          "native SolvedNode binding handles pointer press");
+    pointer.type = LIBLIUI_CORE_POINTER_RELEASE;
+    native = libliui::xun::reduce_node_interaction(
+        node, {}, native_state, event);
+    check(native && native->has_value() && (*native)->event == "native" &&
+              (*native)->behavior.clicked,
+          "native SolvedNode binding emits its JSON-compatible event");
+
     if (failures != 0) {
         std::fprintf(stderr, "%d xun interaction checks failed\n", failures);
         return 1;

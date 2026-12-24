@@ -993,6 +993,29 @@ int main() {
         return 1;
     }
 
+    const auto interaction_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"interaction","kind":"custom","leaf":"test","interaction":{"kind":"toggle","event":"toggle","item_count":2,"step":0.1}}})");
+    if (!check(interaction_scene.has_value() &&
+                   interaction_scene->root.interaction.has_value() &&
+                   interaction_scene->root.interaction->kind ==
+                       libliui::ui::BehaviorKind::toggle &&
+                   interaction_scene->root.interaction->event == "toggle" &&
+                   interaction_scene->root.interaction->item_count == 2,
+               "JSON parses native Node interaction binding")) {
+        return 1;
+    }
+    const std::string interaction_json =
+        libliui::xun::json::scene_to_json(*interaction_scene);
+    const auto interaction_roundtrip =
+        libliui::xun::json::scene_from_json(interaction_json);
+    if (!check(interaction_json.find("\"interaction\"") != std::string::npos &&
+                   interaction_roundtrip.has_value() &&
+                   interaction_roundtrip->root.interaction.has_value() &&
+                   interaction_roundtrip->root.interaction->step == 0.1f,
+               "Node interaction binding survives JSON roundtrip")) {
+        return 1;
+    }
+
     std::printf("xun JSON test passed\n");
     return 0;
 }
