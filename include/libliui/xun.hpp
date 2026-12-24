@@ -191,6 +191,8 @@ struct Layout {
     std::size_t column_span = 1;
     std::optional<std::size_t> grid_row;
     std::optional<std::size_t> grid_column;
+    std::optional<Length> virtual_item_extent;
+    std::size_t virtual_overscan = 1;
     bool clip = false;
     Align align_x = Align::start;
     Align align_y = Align::start;
@@ -557,6 +559,7 @@ enum class DiagnosticCode : std::uint8_t {
     scale_invalid,
     grid_span_invalid,
     grid_span_conflict,
+    virtual_extent_invalid,
 };
 
 struct Diagnostic {
@@ -1081,7 +1084,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 37> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 38> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -1139,6 +1142,7 @@ inline constexpr std::array<DiagnosticInfo, 37> diagnostic_infos{{
     {DiagnosticCode::scale_invalid, "scale_invalid", Severity::warning},
     {DiagnosticCode::grid_span_invalid, "grid_span_invalid", Severity::warning},
     {DiagnosticCode::grid_span_conflict, "grid_span_conflict", Severity::warning},
+    {DiagnosticCode::virtual_extent_invalid, "virtual_extent_invalid", Severity::warning},
 }};
 
 inline constexpr std::array<std::string_view, 62> feature_infos{{
@@ -1306,6 +1310,8 @@ struct Measure {
     float scroll_extent_width = 0.0f;
     float scroll_extent_height = 0.0f;
     std::vector<Measure> children;
+    std::vector<Box> child_boxes;
+    bool virtualized_out = false;
     bool layout_exempt = false;
 };
 
@@ -1528,6 +1534,11 @@ inline void cache_append_layout(std::string &out, const Layout &layout) {
                           [](auto &target, auto value) { cache_append(target, value); });
     cache_append_optional(out, layout.grid_column,
                           [](auto &target, auto value) { cache_append(target, value); });
+    cache_append_optional(out, layout.virtual_item_extent,
+                          [](auto &target, const auto &length) {
+                              cache_append_length(target, length);
+                          });
+    cache_append(out, layout.virtual_overscan);
     cache_append(out, layout.clip);
     cache_append(out, layout.align_x);
     cache_append(out, layout.align_y);
@@ -1933,6 +1944,8 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"use positive spans and positions inside the grid"};
         case DiagnosticCode::grid_span_conflict:
             return {"choose free cells or allow deterministic auto placement"};
+        case DiagnosticCode::virtual_extent_invalid:
+            return {"set a positive uniform virtual_item_extent for scroll"};
         case DiagnosticCode::scale_invalid:
             return {"set Style::scale to a positive finite number"};
     }
@@ -3730,6 +3743,111 @@ inline Measure measure_container(
             ? measured.gap * static_cast<float>(flow_count - 1)
             : 0.0f;
 
+    if (node.kind == Kind::scroll && node.layout.virtual_item_extent) {
+        const float extent = tokens.resolve(*node.layout.virtual_item_extent);
+        if (!std::isfinite(extent) || extent <= 0.0f) {
+            add_diagnostic(diagnostics, Severity::warning,
+                           DiagnosticCode::virtual_extent_invalid, node,
+                           "virtual item extent must be positive; using full measurement");
+        } else {
+            const bool vertical = node.layout.scroll_axis == ScrollAxis::vertical;
+            const float gap = std::max(0.0f, measured.gap);
+            const float stride = extent + gap;
+            const std::size_t count = node.children.size();
+            const float total = count == 0
+                ? 0.0f
+                : extent * static_cast<float>(count) +
+                    gap * static_cast<float>(count - 1);
+            const float viewport_main = vertical ? content_max_height
+                                                 : content_max_width;
+            const float requested = resolve_animation_float(
+                node,
+                vertical ? node.layout.scroll_y_channel
+                         : node.layout.scroll_x_channel,
+                vertical ? node.layout.scroll_y : node.layout.scroll_x,
+                vertical ? "scroll y" : "scroll x", env.animations,
+                diagnostics);
+            const float maximum = std::max(0.0f, total - viewport_main);
+            if (!std::isfinite(requested) || requested < 0.0f ||
+                requested > maximum) {
+                add_diagnostic(diagnostics, Severity::warning,
+                               DiagnosticCode::scroll_clamped, node,
+                               "virtual scroll offset clamped to content range",
+                               std::isfinite(requested) ? requested : 0.0f,
+                               maximum);
+            }
+            const float offset = std::clamp(
+                std::isfinite(requested) ? requested : 0.0f, 0.0f, maximum);
+            if (vertical) measured.scroll_y = offset;
+            else measured.scroll_x = offset;
+            const std::size_t overscan = std::min(
+                count, node.layout.virtual_overscan);
+            std::size_t first = count == 0
+                ? 0
+                : std::min(count - 1,
+                           static_cast<std::size_t>(offset / stride));
+            first = first > overscan ? first - overscan : 0;
+            const std::size_t end = count == 0
+                ? 0
+                : std::min(count,
+                           static_cast<std::size_t>(
+                               (offset + viewport_main) / stride) +
+                               2 + overscan);
+            measured.child_boxes.resize(count);
+            float cross_extent = 0.0f;
+            for (std::size_t index = 0; index < count; ++index) {
+                const Node &child = node.children[index];
+                if (!child.layout_exempt && (index < first || index >= end)) {
+                    children[index].virtualized_out = true;
+                    continue;
+                }
+                Env item_env = child_env;
+                if (!child.layout_exempt) {
+                    if (vertical) {
+                        item_env.forced_height = extent;
+                        item_env.fill_height = FillPolicy::allowed;
+                    } else {
+                        item_env.forced_width = extent;
+                        item_env.fill_width = FillPolicy::allowed;
+                    }
+                }
+                children[index] = measure_node(
+                    child, item_env, theme, tokens, text_context, diagnostics);
+                const float main_position =
+                    static_cast<float>(index) * stride - offset;
+                if (vertical) {
+                    measured.child_boxes[index] = Box{
+                        0.0f, child.layout_exempt ? 0.0f : main_position,
+                        children[index].width, children[index].height};
+                    cross_extent = std::max(cross_extent, children[index].width);
+                } else {
+                    measured.child_boxes[index] = Box{
+                        child.layout_exempt ? 0.0f : main_position, 0.0f,
+                        children[index].width, children[index].height};
+                    cross_extent = std::max(cross_extent, children[index].height);
+                }
+            }
+            measured.width = width.exact
+                ? width.size
+                : (vertical ? cross_extent : total) + pad_x;
+            measured.height = height.exact
+                ? height.size
+                : (vertical ? total : cross_extent) + pad_y;
+            const float viewport_width =
+                std::max(0.0f, measured.width - pad_x);
+            const float viewport_height =
+                std::max(0.0f, measured.height - pad_y);
+            measured.scroll_extent_width = vertical
+                ? std::max(cross_extent, viewport_width)
+                : std::max(total, viewport_width);
+            measured.scroll_extent_height = vertical
+                ? std::max(total, viewport_height)
+                : std::max(cross_extent, viewport_height);
+            measured.children = std::move(children);
+            return measured;
+        }
+    }
+
     if (node.kind == Kind::grid && uses_grid_spans(node)) {
         Env span_env = child_env;
         span_env.fill_height = FillPolicy::unsupported;
@@ -4350,6 +4468,19 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
     }
     out.children.clear();
     out.children.reserve(measured.children.size());
+    if (measured.child_boxes.size() == measured.children.size()) {
+        for (std::size_t index = 0; index < measured.children.size(); ++index) {
+            const Measure &child = measured.children[index];
+            if (child.virtualized_out) continue;
+            Box child_box = measured.child_boxes[index];
+            child_box.x += out.content.x;
+            child_box.y += out.content.y;
+            SolvedNode solved;
+            place_node(node.children[index], child, child_box, solved);
+            out.children.push_back(std::move(solved));
+        }
+        return;
+    }
     if (node.kind == Kind::grid && uses_grid_spans(node)) {
         const auto grid = compute_spanned_grid(
             node, measured.children, out.content.width, measured.gap,

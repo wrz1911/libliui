@@ -60,7 +60,7 @@
   - 来源：[`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md) §1/§3、
     [`history/UI-FOUNDATION.md`](history/UI-FOUNDATION.md) §10/§11。
 
-- [ ] **IMP-51（P0，进行中）巽为风布局与样式收尾**
+- [x] **IMP-51（P0，已完成 B-795..800）巽为风布局与样式收尾**
   - 当前进度（B-795）：文本样式覆盖已完成。Node Style 与 TextSpan 新增统一
     `TextStyleOverride`，支持 weight、italic、line-height、letter-spacing、
     underline/strikethrough、装饰颜色/厚度；已进入 resolver、cache key、JSON
@@ -73,10 +73,12 @@
     B-798 已完成 grid 跨格：独立占用矩阵支持自动/显式定位、跨格尺寸和行高
     分配，非法位置与占用冲突有诊断并确定性回退，旧简单 grid 不变，no_grid_spans
     已移除。B-799 完成高度 Hug 行高 Fill：简单/跨格 grid 都先测内容高度，再按
-    行或跨行高度重测 Fill 子项，不创造额外空间，旧 limitation 已移除。当前仅剩
-    长列表虚拟化。
-  - 现状：[`xun.hpp`](../include/libliui/xun.hpp) 的 catalog limitations 中
-    scroll 长列表为全量测量，无可见项虚拟化。
+    行或跨行高度重测 Fill 子项，不创造额外空间，旧 limitation 已移除。
+    长列表虚拟化由 B-800 完成：显式 virtual_item_extent/virtual_overscan 只测量并
+    生成可见/overscan 子节点，保留完整 scroll extent 和 clamp；未设置统一项尺寸时
+    保持原全量测量。IMP-51 全部完成。
+  - 现状：B-795..800 的作者层字段均已同步 JSON/schema/cache，并经 core.xun 与
+    core.xun_json 定向验证。
   - 验收：文本样式覆盖（weight/italic/line-height/letter-spacing/装饰线）进入
     作者层；flex wrap 与 min/max 约束；grid 跨格（占用矩阵/冲突诊断）；高度
     Hug 的 grid 行高 Fill；长列表虚拟化；JSON/schema/cache/diff/patch 与

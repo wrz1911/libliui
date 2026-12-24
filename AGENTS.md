@@ -180,6 +180,9 @@
 - **巽为风 Hug 行高 Fill（2026-12-24，B-799）**：简单/跨格 grid 都先用 Hug
   探针测内容高度，再按行/跨行高度重测真实 Fill 子项；Hug 不创造额外高度，
   不再把这种情况一概报 unsupported。no_grid_fill_height_when_height_hug 已移除。
+- **巽为风 scroll 虚拟化（2026-12-24，B-800）**：virtual_item_extent 是显式统一
+  主项尺寸；只测量可见/overscan 范围并用 child_boxes 放置，完整 scroll extent、
+  动画 offset 与 clamp 保留。非法 extent 回退全量并诊断，未启用时旧路径不变。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

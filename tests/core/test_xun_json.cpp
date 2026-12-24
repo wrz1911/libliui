@@ -973,6 +973,26 @@ int main() {
     }
     }
 
+    const auto virtual_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"virtual","kind":"scroll","layout":{"scroll_y":250,"virtual_item_extent":20,"virtual_overscan":0}}})");
+    if (!check(virtual_scene.has_value() &&
+                   virtual_scene->root.layout.virtual_item_extent.has_value() &&
+                   virtual_scene->root.layout.virtual_overscan == 0,
+               "JSON parses scroll virtualization fields")) {
+        return 1;
+    }
+    const std::string virtual_json =
+        libliui::xun::json::scene_to_json(*virtual_scene);
+    const auto virtual_roundtrip =
+        libliui::xun::json::scene_from_json(virtual_json);
+    if (!check(virtual_json.find("\"virtual_item_extent\":20") !=
+                   std::string::npos &&
+                   virtual_roundtrip.has_value() &&
+                   virtual_roundtrip->root.layout.virtual_overscan == 0,
+               "scroll virtualization survives JSON roundtrip")) {
+        return 1;
+    }
+
     std::printf("xun JSON test passed\n");
     return 0;
 }

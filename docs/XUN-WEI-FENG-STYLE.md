@@ -899,8 +899,9 @@ ctest --test-dir build -R \
   - 高度 Hug 的 grid 行高 Fill：B-799 已实现；先用 Hug 探针测内容高度，再按
     行/跨行分配高度重测 Fill 子项，不创造额外剩余高度，也不再报告旧
     `fill_not_supported`。
-  - 文本样式覆盖、grid 跨格等未接入项已在 limitation 表和
-    `catalog().limitations` 中声明，理由与替代方式如上；不把“未实现”包装成
+  - scroll 虚拟化：B-800 已接入显式 `virtual_item_extent`/`virtual_overscan`；
+    仅求解可见范围并保留完整滚动 extent，未设置统一项尺寸时保持全量测量。
+    其余 limitation 仍在 `catalog().limitations` 中声明；不把“未实现”包装成
     后续必做。
 
 ## 16. 来源

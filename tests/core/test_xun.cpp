@@ -137,7 +137,7 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 9 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 37 &&
+                   listed.diagnostics.size() == 38 &&
                    listed.features.size() == 62 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
@@ -2187,6 +2187,37 @@ int main() {
                    near(hug_spanned_plan->root.children[0].box.height, 40.0f) &&
                    no_fill_diagnostic(*hug_spanned_plan),
                "spanned grid also supports Hug row-height Fill")) {
+        return 1;
+    }
+
+    Scene virtual_scene;
+    virtual_scene.root.id = "virtual-scroll";
+    virtual_scene.root.kind = Kind::scroll;
+    virtual_scene.root.layout.width = SizeSpec::fixed(Length::px(100.0f));
+    virtual_scene.root.layout.height = SizeSpec::fixed(Length::px(100.0f));
+    virtual_scene.root.layout.scroll_y = 250.0f;
+    virtual_scene.root.layout.gap = Length::px(10.0f);
+    virtual_scene.root.layout.virtual_item_extent = Length::px(20.0f);
+    virtual_scene.root.layout.virtual_overscan = 0;
+    for (std::size_t index = 0; index < 100; ++index) {
+        Node child;
+        child.id = "item-" + std::to_string(index);
+        child.kind = Kind::custom;
+        child.leaf = "test";
+        child.layout.width = SizeSpec::fixed(Length::px(50.0f));
+        child.layout.height = SizeSpec::fixed(Length::px(20.0f));
+        virtual_scene.root.children.push_back(child);
+    }
+    const auto virtual_plan = engine->solve(
+        *theme, virtual_scene, Viewport{100.0f, 100.0f});
+    if (!check(virtual_plan.has_value() &&
+                   near(virtual_plan->root.scroll_extent_height, 2990.0f) &&
+                   near(virtual_plan->root.scroll_y, 250.0f) &&
+                   virtual_plan->root.children.size() <= 8 &&
+                   !virtual_plan->root.children.empty() &&
+                   virtual_plan->root.children.front().id == "item-8" &&
+                   near(virtual_plan->root.children.front().box.y, -10.0f),
+               "virtual scroll keeps full extent but only solves visible items")) {
         return 1;
     }
 
