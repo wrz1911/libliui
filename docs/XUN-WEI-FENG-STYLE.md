@@ -877,7 +877,6 @@ ctest --test-dir build -R \
 |---|---|
 | `no_global_role_registry` | role recipe 是 Scene 值，不做全局注册表；需要跨场景共享时由应用保存/传入 `roles`。 |
 | `no_grid_fill_height_when_height_hug` | 高度 Hug 时没有可分配的剩余高度，继续报告 `fill_not_supported`；给固定/有界高度或使用 row/column。 |
-| `no_text_style_overrides` | `core::TextStyle` 有 bold/italic/weight/line-height/letter-spacing/装饰线，但巽为风的作者层只接入 role、颜色、scale、shadow、对齐和字体族；这些属性会影响缓存键、JSON schema、diff 和跨后端排版，当前无真实消费者，特殊文本走 `Kind::ui`/custom leaf 或应用层文本。 |
 | `no_grid_spans` | 当前 grid 是行主序固定列简单模型；跨格需要占用矩阵、跨格尺寸分配和冲突诊断。没有真实合并单元格用例，优先用嵌套 row/column/grid 或 custom leaf。 |
 | `no_flex_wrap_or_min_max` | 不把巽为风做成 CSS/Flexbox 兼容层；需要换行或最小/最大约束时用 grid、嵌套容器、显式尺寸或自定义叶子，避免引入不可控的约束求解。 |
 | `no_rtl_or_absolute_positioning` | row/column 保持确定的 LTR 流；overlay 只提供共享原点与 start/center/end，不做任意 inset/z-index。RTL 和绝对定位由应用/UI 容器负责，或在有真实需求后新增明确协议。 |

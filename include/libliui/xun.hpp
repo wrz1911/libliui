@@ -50,8 +50,7 @@ namespace libliui::xun {
 //     isolated and can be collected in a DrawReport;
 //   * still no global role registry; all state is caller-owned and the
 //     optional JSON projection lives in xun_json.hpp.
-//   * deliberately outside this value solver: text weight/italic/line-height/
-//     letter-spacing/decoration overrides, grid row/column spans, flex wrap and
+//   * deliberately outside this value solver: grid row/column spans, flex wrap and
 //     min/max constraints, RTL/absolute positioning, paints richer than theme
 //     tokens, built-in interaction state machines, extended validate/why/where
 //     tools, and World/AT-SPI projection. See the limitations returned by
@@ -240,7 +239,21 @@ enum class FontFamily : std::uint8_t {
     alternate,
 };
 
+struct TextStyleOverride {
+    std::optional<std::uint32_t> weight;
+    std::optional<bool> italic;
+    std::optional<float> line_height;
+    std::optional<float> letter_spacing;
+    std::optional<ui::ThemeColor> decoration_color;
+    std::optional<float> decoration_thickness;
+    std::optional<bool> underline;
+    std::optional<bool> strikethrough;
+
+    bool operator==(const TextStyleOverride &) const noexcept = default;
+};
+
 struct Style {
+    TextStyleOverride text_style;
     std::optional<ui::TextRole> text_role;
     std::optional<ui::ThemeColor> text_color;
     std::optional<core::Shadow> text_shadow;
@@ -280,6 +293,7 @@ struct RoleRecipe {
 };
 
 struct TextSpan {
+    TextStyleOverride text_style;
     std::string text;
     std::optional<ui::ThemeColor> text_color;
     std::optional<ui::TextRole> text_role;
@@ -476,6 +490,7 @@ struct SolvedTextSpan {
 };
 
 struct ResolvedStyle {
+    TextStyleOverride text_override;
     std::optional<ui::TextRole> text_role;
     std::optional<ui::ThemeColor> text_color;
     std::optional<core::TextStyle> text;
@@ -1178,10 +1193,9 @@ inline constexpr std::array<std::string_view, 62> feature_infos{{
     "node_scale",
 }};
 
-inline constexpr std::array<std::string_view, 10> limitation_infos{{
+inline constexpr std::array<std::string_view, 9> limitation_infos{{
     "no_global_role_registry",
     "no_grid_fill_height_when_height_hug",
-    "no_text_style_overrides",
     "no_grid_spans",
     "no_flex_wrap_or_min_max",
     "no_rtl_or_absolute_positioning",
@@ -1345,7 +1359,25 @@ inline void cache_append_padding(std::string &out, const Insets &padding) {
     cache_append_length(out, padding.bottom);
 }
 
+inline void cache_append_text_style_override(
+    std::string &out, const TextStyleOverride &style) {
+    const auto append = [&](const auto &value) {
+        cache_append_optional(out, value, [](auto &target, auto item) {
+            cache_append(target, item);
+        });
+    };
+    append(style.weight);
+    append(style.italic);
+    append(style.line_height);
+    append(style.letter_spacing);
+    append(style.decoration_color);
+    append(style.decoration_thickness);
+    append(style.underline);
+    append(style.strikethrough);
+}
+
 inline void cache_append_style(std::string &out, const Style &style) {
+    cache_append_text_style_override(out, style.text_style);
     cache_append_optional(out, style.text_role,
                           [](auto &target, auto value) {
                               cache_append(target, value);
@@ -1584,6 +1616,7 @@ inline void cache_append_node(std::string &out, const Node &node) {
                               [](auto &target, auto value) {
                                   cache_append(target, value);
                               });
+        cache_append_text_style_override(out, span.text_style);
     }
     cache_append_layout(out, node.layout);
     cache_append_style(out, node.style);
@@ -1681,7 +1714,23 @@ inline Style role_style(Role role) noexcept {
     return style;
 }
 
+inline void merge_text_style_override(TextStyleOverride &target,
+                                      const TextStyleOverride &source) noexcept {
+    const auto merge = [](auto &dst, const auto &src) {
+        if (src) dst = src;
+    };
+    merge(target.weight, source.weight);
+    merge(target.italic, source.italic);
+    merge(target.line_height, source.line_height);
+    merge(target.letter_spacing, source.letter_spacing);
+    merge(target.decoration_color, source.decoration_color);
+    merge(target.decoration_thickness, source.decoration_thickness);
+    merge(target.underline, source.underline);
+    merge(target.strikethrough, source.strikethrough);
+}
+
 inline void merge_style(Style &style, const Style &override) noexcept {
+    merge_text_style_override(style.text_style, override.text_style);
     if (override.text_role) {
         style.text_role = override.text_role;
     }
@@ -2069,6 +2118,29 @@ inline std::optional<core::Color> resolve_custom_color(
     return std::nullopt;
 }
 
+inline void apply_text_style_override(
+    core::TextStyle &text, const TextStyleOverride &style, const Node &node,
+    const ui::Theme &theme, std::vector<Diagnostic> &diagnostics) {
+    if (style.weight) text.weight = *style.weight;
+    if (style.italic) text.italic = *style.italic;
+    if (style.line_height) text.line_height = *style.line_height;
+    if (style.letter_spacing) text.letter_spacing = *style.letter_spacing;
+    if (style.decoration_thickness) {
+        text.decoration_thickness = *style.decoration_thickness;
+    }
+    if (style.underline) text.underline = *style.underline;
+    if (style.strikethrough) text.strikethrough = *style.strikethrough;
+    if (style.decoration_color) {
+        if (const auto color = theme.color(*style.decoration_color)) {
+            text.decoration_color = *color;
+        } else {
+            add_diagnostic(diagnostics, Severity::warning,
+                           DiagnosticCode::color_resolve_failed, node,
+                           "text decoration color failed to resolve");
+        }
+    }
+}
+
 inline ResolvedStyle resolve_style(const Node &node,
                                    const ui::Theme &theme,
                                    std::vector<Diagnostic> &diagnostics,
@@ -2193,6 +2265,10 @@ inline ResolvedStyle resolve_style(const Node &node,
         result.text->alternate =
             *style.font_family == FontFamily::alternate;
     }
+    if (result.text) {
+        apply_text_style_override(*result.text, style.text_style, node,
+                                  theme, diagnostics);
+    }
     if (result.text && style.custom_text_color) {
         if (const auto color = resolve_custom_color(
                 node, *style.custom_text_color, theme, diagnostics)) {
@@ -2254,6 +2330,7 @@ inline ResolvedStyle resolve_style(const Node &node,
                            "border color failed to resolve");
         }
     }
+    result.text_override = style.text_style;
     return result;
 }
 
@@ -2292,6 +2369,12 @@ inline std::vector<SolvedTextSpan> resolve_text_spans(
             }
         }
         style.alternate = base.text ? base.text->alternate : false;
+        if (span.text_role) {
+            apply_text_style_override(style, base.text_override, node,
+                                      theme, diagnostics);
+        }
+        apply_text_style_override(style, span.text_style, node, theme,
+                                  diagnostics);
         result.push_back(SolvedTextSpan{
             .text = span.text,
             .color = style.color,

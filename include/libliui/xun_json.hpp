@@ -1122,6 +1122,75 @@ inline bool parse_color_mix(const Value &value, std::string_view path,
     return true;
 }
 
+inline bool parse_text_style_override(const Value &value,
+                                      std::string_view path,
+                                      TextStyleOverride &out, Error &error) {
+    const Object *object = nullptr;
+    if (!as_object(value, path, object, error) ||
+        !reject_unknown(*object,
+                        {"weight", "italic", "line_height", "letter_spacing",
+                         "decoration_color", "decoration_thickness",
+                         "underline", "strikethrough"},
+                        path, error)) {
+        return false;
+    }
+    const auto read_bool = [&](std::string_view key, auto &target) {
+        const Value *field = member(*object, key);
+        if (field == nullptr) return true;
+        bool parsed = false;
+        if (!as_bool(*field, field_path(path, key), parsed, error)) {
+            return false;
+        }
+        target = parsed;
+        return true;
+    };
+    const auto read_float = [&](std::string_view key, auto &target,
+                                bool nonnegative) {
+        const Value *field = member(*object, key);
+        if (field == nullptr) return true;
+        double parsed = 0.0;
+        if (!as_number(*field, field_path(path, key), parsed, error)) {
+            return false;
+        }
+        if (!std::isfinite(parsed) || (nonnegative && parsed < 0.0)) {
+            return fail(error, field_path(path, key),
+                        "text style number must be finite and in range");
+        }
+        target = static_cast<float>(parsed);
+        return true;
+    };
+    if (const Value *weight = member(*object, "weight")) {
+        double parsed = 0.0;
+        if (!as_number(*weight, field_path(path, "weight"), parsed, error)) {
+            return false;
+        }
+        if (!std::isfinite(parsed) || parsed < 0.0 || parsed > 1000.0 ||
+            std::trunc(parsed) != parsed) {
+            return fail(error, field_path(path, "weight"),
+                        "text weight must be an integer in 0..1000");
+        }
+        out.weight = static_cast<std::uint32_t>(parsed);
+    }
+    if (const Value *color = member(*object, "decoration_color")) {
+        std::string name;
+        ui::ThemeColor parsed = ui::ThemeColor::text;
+        if (!as_string(*color, field_path(path, "decoration_color"), name,
+                       error) ||
+            !theme_color_from_name(name, parsed)) {
+            return fail(error, field_path(path, "decoration_color"),
+                        "unknown text decoration color");
+        }
+        out.decoration_color = parsed;
+    }
+    return read_float("line_height", out.line_height, true) &&
+           read_float("letter_spacing", out.letter_spacing, false) &&
+           read_float("decoration_thickness", out.decoration_thickness,
+                      true) &&
+           read_bool("italic", out.italic) &&
+           read_bool("underline", out.underline) &&
+           read_bool("strikethrough", out.strikethrough);
+}
+
 inline bool parse_style(const Value &value, std::string_view path,
                         Style &out, Error &error) {
     const Object *object = nullptr;
@@ -1135,7 +1204,8 @@ inline bool parse_style(const Value &value, std::string_view path,
                          "scale",
                          "text_mix", "fill_mix", "border_mix",
                          "font_family", "custom_text_color", "custom_fill",
-                         "custom_border", "opacity_channel", "scale_channel"},
+                         "custom_border", "opacity_channel", "scale_channel",
+                         "text_style"},
                         path, error)) {
         return false;
     }
@@ -1224,11 +1294,19 @@ inline bool parse_style(const Value &value, std::string_view path,
         target = static_cast<float>(number);
         return true;
     };
-    return read_number("border_width", out.border_width) &&
-           read_number("opacity", out.opacity) &&
-           read_number("scale", out.scale) &&
-           read_number("radius", out.radius) &&
-           read_number("text_scale", out.text_scale);
+    if (!(read_number("border_width", out.border_width) &&
+          read_number("opacity", out.opacity) &&
+          read_number("scale", out.scale) &&
+          read_number("radius", out.radius) &&
+          read_number("text_scale", out.text_scale))) {
+        return false;
+    }
+    if (const Value *text_style = member(*object, "text_style")) {
+        return parse_text_style_override(
+            *text_style, field_path(path, "text_style"), out.text_style,
+            error);
+    }
+    return true;
 }
 
 inline bool parse_state_style(const Value &value, std::string_view path,
@@ -1569,7 +1647,7 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
                 return false;
             }
             if (!reject_unknown(*span_object, {"text", "text_color",
-                                               "text_role"},
+                                               "text_role", "text_style"},
                                 item_path, error)) {
                 return false;
             }
@@ -1608,6 +1686,13 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
                                 "unknown text role");
                 }
                 span.text_role = role_value;
+            }
+            if (const Value *text_style = member(*span_object, "text_style")) {
+                if (!parse_text_style_override(
+                        *text_style, field_path(item_path, "text_style"),
+                        span.text_style, error)) {
+                    return false;
+                }
             }
             out.spans.push_back(std::move(span));
         }
@@ -1778,8 +1863,38 @@ inline Value color_mix_value(const ColorMix &mix) {
     return Value(std::move(object));
 }
 
+inline bool text_style_override_has_fields(
+    const TextStyleOverride &style) noexcept {
+    return style.weight || style.italic || style.line_height ||
+           style.letter_spacing || style.decoration_color ||
+           style.decoration_thickness || style.underline ||
+           style.strikethrough;
+}
+
+inline Value text_style_override_value(const TextStyleOverride &style) {
+    Object object;
+    if (style.weight) object.emplace("weight", Value(static_cast<double>(*style.weight)));
+    if (style.italic) object.emplace("italic", Value(*style.italic));
+    if (style.line_height) object.emplace("line_height", Value(*style.line_height));
+    if (style.letter_spacing) object.emplace("letter_spacing", Value(*style.letter_spacing));
+    if (style.decoration_color) {
+        object.emplace("decoration_color",
+                       Value(theme_color_name(*style.decoration_color)));
+    }
+    if (style.decoration_thickness) {
+        object.emplace("decoration_thickness", Value(*style.decoration_thickness));
+    }
+    if (style.underline) object.emplace("underline", Value(*style.underline));
+    if (style.strikethrough) object.emplace("strikethrough", Value(*style.strikethrough));
+    return Value(std::move(object));
+}
+
 inline Value style_value(const Style &style) {
     Object object;
+    if (text_style_override_has_fields(style.text_style)) {
+        object.emplace("text_style",
+                       text_style_override_value(style.text_style));
+    }
     if (style.text_role) {
         object.emplace("text_role",
                        Value(text_role_name(*style.text_role)));
@@ -1845,7 +1960,8 @@ inline Value style_value(const Style &style) {
 }
 
 inline bool style_has_fields(const Style &style) noexcept {
-    return style.text_role.has_value() || style.text_color.has_value() ||
+    return text_style_override_has_fields(style.text_style) ||
+           style.text_role.has_value() || style.text_color.has_value() ||
            style.text_align.has_value() || style.text_scale.has_value() ||
            style.fill.has_value() ||
            style.border.has_value() ||
@@ -1968,6 +2084,10 @@ inline Value node_value(const Node &node) {
             if (span.text_role) {
                 span_object.emplace("text_role",
                                     Value(text_role_name(*span.text_role)));
+            }
+            if (text_style_override_has_fields(span.text_style)) {
+                span_object.emplace(
+                    "text_style", text_style_override_value(span.text_style));
             }
             spans.push_back(Value(std::move(span_object)));
         }
@@ -2464,7 +2584,8 @@ inline Value scene_schema_value() {
                         "border_width", "opacity", "scale", "radius",
                         "text_mix", "fill_mix", "border_mix",
                         "font_family", "custom_text_color", "custom_fill",
-                        "custom_border", "opacity_channel", "scale_channel"},
+                        "custom_border", "opacity_channel", "scale_channel",
+                        "text_style"},
                        {{"text_role", "string"},
                         {"text_color", "string"},
                         {"text_align", "Align"}, {"fill", "string"},
@@ -2481,7 +2602,8 @@ inline Value scene_schema_value() {
                         {"custom_fill", "string"},
                         {"custom_border", "string"},
                         {"opacity_channel", "string"},
-                        {"scale_channel", "string"}}));
+                        {"scale_channel", "string"},
+                        {"text_style", "TextStyleOverride"}}));
     schema.emplace(
         "FontFamily",
         make_object(
@@ -2515,10 +2637,21 @@ inline Value scene_schema_value() {
                        {{"description",
                          Value("Length, number, or {left,top,right,bottom}")}}));
     schema.emplace(
+        "TextStyleOverride",
+        object_schema({}, {"weight", "italic", "line_height", "letter_spacing",
+                           "decoration_color", "decoration_thickness",
+                           "underline", "strikethrough"},
+                      {{"weight", "integer"}, {"italic", "boolean"},
+                       {"line_height", "number"}, {"letter_spacing", "number"},
+                       {"decoration_color", "string"},
+                       {"decoration_thickness", "number"},
+                       {"underline", "boolean"}, {"strikethrough", "boolean"}}));
+    schema.emplace(
         "TextSpan",
-        object_schema({"text"}, {"text_color", "text_role"},
+        object_schema({"text"}, {"text_color", "text_role", "text_style"},
                       {{"text", "string"}, {"text_color", "string"},
-                       {"text_role", "string"}}));
+                       {"text_role", "string"},
+                       {"text_style", "TextStyleOverride"}}));
     return Value(std::move(schema));
 }
 

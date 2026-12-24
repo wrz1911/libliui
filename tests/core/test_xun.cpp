@@ -146,7 +146,7 @@ int main() {
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 10 &&
+                   listed.limitations.size() == 9 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -1926,6 +1926,73 @@ int main() {
                    near(aligned_column_plan->root.children[1].box.y,
                         50.0f),
                "column main/cross alignment")) {
+        return 1;
+    }
+
+    Scene text_override_scene;
+    text_override_scene.root.id = "text-override-root";
+    text_override_scene.root.kind = Kind::column;
+    text_override_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(240.0f));
+    text_override_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(100.0f));
+    Node plain_override;
+    plain_override.id = "plain-override";
+    plain_override.kind = Kind::text;
+    plain_override.role = Role::body;
+    plain_override.text = "Plain";
+    plain_override.style.text_style.weight = 700;
+    plain_override.style.text_style.italic = true;
+    plain_override.style.text_style.line_height = 32.0f;
+    plain_override.style.text_style.letter_spacing = 1.5f;
+    plain_override.style.text_style.decoration_color =
+        libliui::ui::ThemeColor::accent;
+    plain_override.style.text_style.decoration_thickness = 2.0f;
+    plain_override.style.text_style.underline = true;
+    plain_override.style.text_style.strikethrough = true;
+    Node rich_override = plain_override;
+    rich_override.id = "rich-override";
+    rich_override.text.clear();
+    TextSpan rich_span;
+    rich_span.text = "Rich";
+    rich_span.text_style.weight = 500;
+    rich_span.text_style.underline = false;
+    rich_override.spans.push_back(rich_span);
+    text_override_scene.root.children = {plain_override, rich_override};
+    const auto text_override_plan = engine->solve(
+        *theme, text_override_scene, Viewport{240.0f, 100.0f});
+    if (!check(text_override_plan.has_value() &&
+                   text_override_plan->root.children.size() == 2 &&
+                   text_override_plan->root.children[0].style.text &&
+                   text_override_plan->root.children[0].style.text->weight ==
+                       700 &&
+                   text_override_plan->root.children[0].style.text->italic &&
+                   text_override_plan->root.children[0].style.text->line_height ==
+                       32.0f &&
+                   text_override_plan->root.children[0].style.text->letter_spacing ==
+                       1.5f &&
+                   text_override_plan->root.children[0].style.text->underline &&
+                   text_override_plan->root.children[0]
+                       .style.text->strikethrough &&
+                   text_override_plan->root.children[0]
+                           .style.text->decoration_thickness == 2.0f &&
+                   text_override_plan->root.children[1].text_spans.size() == 1 &&
+                   text_override_plan->root.children[1].text_spans[0].style.weight ==
+                       500 &&
+                   text_override_plan->root.children[1].text_spans[0].style.italic &&
+                   !text_override_plan->root.children[1]
+                       .text_spans[0].style.underline,
+               "author text overrides reach core style and rich spans")) {
+        return 1;
+    }
+    text_override_scene.root.children[0].style.text_style.weight = 600;
+    const auto recached_override_plan = engine->solve(
+        *theme, text_override_scene, Viewport{240.0f, 100.0f});
+    if (!check(recached_override_plan.has_value() &&
+                   recached_override_plan->root.children[0].style.text &&
+                   recached_override_plan->root.children[0].style.text->weight ==
+                       600,
+               "text override participates in solve cache keys")) {
         return 1;
     }
 

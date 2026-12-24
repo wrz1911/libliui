@@ -60,7 +60,13 @@
   - 来源：[`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md) §1/§3、
     [`history/UI-FOUNDATION.md`](history/UI-FOUNDATION.md) §10/§11。
 
-- [ ] **IMP-51（P0）巽为风布局与样式收尾**
+- [ ] **IMP-51（P0，进行中）巽为风布局与样式收尾**
+  - 当前进度（B-795）：文本样式覆盖已完成。Node Style 与 TextSpan 新增统一
+    `TextStyleOverride`，支持 weight、italic、line-height、letter-spacing、
+    underline/strikethrough、装饰颜色/厚度；已进入 resolver、cache key、JSON
+    schema/roundtrip 和核心排版，`no_text_style_overrides` limitation 已移除。
+    `core.xun`、`core.xun_json` 定向测试通过。flex wrap/min-max、grid 跨格、
+    高度 Hug 行高 Fill 与长列表虚拟化仍待实现。
   - 现状：[`xun.hpp`](../include/libliui/xun.hpp) 的 catalog limitations 中
     文本样式覆盖、grid 跨格、flex wrap/min-max、高度 Hug 时 grid 行高 Fill
     仍未接入；scroll 长列表为全量测量，无可见项虚拟化。

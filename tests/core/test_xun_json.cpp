@@ -876,6 +876,40 @@ int main() {
         return 1;
     }
 
+    const auto text_style_scene = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"style","kind":"text","role":"body","text":"Styled","style":{"text_style":{"weight":700,"italic":true,"line_height":32,"letter_spacing":1.5,"decoration_color":"accent","decoration_thickness":2,"underline":true,"strikethrough":true}},"spans":[{"text":"Span","text_style":{"weight":500,"underline":false}}]}})");
+    if (!text_style_scene.has_value()) {
+        std::fprintf(stderr, "text style JSON error: %s\n",
+                     text_style_scene.error().message.c_str());
+    }
+    if (!check(text_style_scene.has_value() &&
+                   text_style_scene->root.style.text_style.weight == 700 &&
+                   text_style_scene->root.style.text_style.italic == true &&
+                   text_style_scene->root.style.text_style.line_height == 32.0f &&
+                   text_style_scene->root.style.text_style.letter_spacing == 1.5f &&
+                   text_style_scene->root.style.text_style.decoration_color ==
+                       libliui::ui::ThemeColor::accent &&
+                   text_style_scene->root.style.text_style.underline == true &&
+                   text_style_scene->root.spans.size() == 1 &&
+                   text_style_scene->root.spans[0].text_style.weight == 500 &&
+                   text_style_scene->root.spans[0].text_style.underline == false,
+               "JSON parses node and span text style overrides")) {
+        return 1;
+    }
+    const std::string text_style_json =
+        libliui::xun::json::scene_to_json(*text_style_scene);
+    const auto text_style_roundtrip =
+        libliui::xun::json::scene_from_json(text_style_json);
+    if (!check(text_style_json.find("\"text_style\"") != std::string::npos &&
+                   text_style_json.find("\"decoration_thickness\":2") !=
+                       std::string::npos &&
+                   text_style_roundtrip.has_value() &&
+                   text_style_roundtrip->root.style.text_style.weight == 700 &&
+                   text_style_roundtrip->root.spans[0].text_style.weight == 500,
+               "text style overrides survive JSON roundtrip")) {
+        return 1;
+    }
+
     std::printf("xun JSON test passed\n");
     return 0;
 }
