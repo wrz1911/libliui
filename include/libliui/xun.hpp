@@ -1223,13 +1223,12 @@ inline constexpr std::array<std::string_view, 62> feature_infos{{
     "node_scale",
 }};
 
-inline constexpr std::array<std::string_view, 6> limitation_infos{{
+inline constexpr std::array<std::string_view, 5> limitation_infos{{
     "no_global_role_registry",
     "no_rtl_or_absolute_positioning",
     "no_paint_extensions_in_xun",
     "no_interactive_state_machine",
     "no_validate_why_where_tools",
-    "no_world_accessibility_projection",
 }};
 
 [[nodiscard]] inline Catalog catalog() noexcept {

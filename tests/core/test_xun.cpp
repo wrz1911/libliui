@@ -146,7 +146,7 @@ int main() {
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 6 &&
+                   listed.limitations.size() == 5 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||

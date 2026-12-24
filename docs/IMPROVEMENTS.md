@@ -96,10 +96,11 @@
     同步；新增 reduce_node_interaction 直接按 SolvedNode 归约。三项定向测试通过。
     C ABI 已由 B-803 完成：`ui/xun.h/.hpp` 提供 caller-serialized opaque session，
     统一进入 `xun::json::run_tool`，覆盖 catalog/solve/patch/inspect/measure/hit，
-    附纯 C/C++ 测试和 ABI 快照。World/AT-SPI、LAP 与 why/where 工具仍待实现。
-  - 现状：B-803 已新增独立通用 C ABI 会话，C++ 值引擎仍保持 header-only；交互状态机、
-    validate why/where、World/AT-SPI 投影均未实现，与公开 UI/InteractionContext
-    没有桥。绘制扩展（渐变/滤镜/blend/box-shadow/旋转/object-fit）与 RTL/
+    附纯 C/C++ 测试和 ABI 快照。B-804 完成 World/AT-SPI/LAP 投影：
+    `xun_accessibility.hpp` 生成可见 Plan 的稳定 id、父子/角色/动作和宿主状态，
+    AT-SPI 与 `sync_xun_world` 共用快照，动作由既有 dispatch 回宿主。新增及既有
+    投影测试通过，仅剩 why/where 扩展工具。
+  - 现状：B-803 已新增独立通用 C ABI 会话，C++ 值引擎仍保持 header-only；validate why/where 扩展仍未实现；B-801/B-802/B-804 已提供交互与投影桥。绘制扩展（渐变/滤镜/blend/box-shadow/旋转/object-fit）与 RTL/
     绝对定位当前由 Canvas/custom leaf/应用承担。
   - 验收：交互状态与事件绑定（状态仍由宿主驱动，与 InteractionContext 桥接，
     不变成保留控件树）；World/AT-SPI 无障碍投影；C ABI（快照、索引、头/测试）；

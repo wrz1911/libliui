@@ -881,7 +881,6 @@ ctest --test-dir build -R \
 | `no_paint_extensions_in_xun` | 巽为风负责布局语义和样式解析，不复制 Canvas 绘制模型；渐变、滤镜、blend、box shadow、旋转/平移和图片 object-fit 由 Canvas、`Kind::ui` 或 custom leaf 负责；节点只支持统一 scale。 |
 | `no_interactive_state_machine` | state 是调用方显式输入；hover/pressed/focus/键盘、事件绑定和滚动惯性不属于纯值求解器。应用通过 `State`、`AnimatedValue` 和自有事件循环驱动。 |
 | `no_validate_why_where_tools` | 当前 `validate` 只聚合 Plan 布局诊断并追加对比度；设计稿中的 `xun.why`/`xun.where` 及裁剪/点击区/重叠等规则未实现，不对外承诺；目前用 `inspect`、diagnostics 和自定义检查。 |
-| `no_world_accessibility_projection` | 巽为风无 Window/World/AT-SPI 依赖，不持有焦点、选区或无障碍语义；需要时由应用把 Plan 投影到 World/AT-SPI。 |
 
 此外，图像节点的 object-fit/裁剪、任意非主题颜色、滚动条、表格/虚拟列表、
 响应式 breakpoint 等相邻能力也不在当前接入范围，原因同“绘制留在 Canvas、

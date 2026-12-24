@@ -195,6 +195,10 @@
   caller-serialized，持有 Engine/Theme 并统一进入 `xun::json::run_tool`，不复制
   solve/patch/inspect/measure/hit 语义。协议错误仍是 ok:false JSON，C 参数/分配
   错误走 libliui_result；输出由 json_free 释放，请求最多 16 MiB。
+- **巽为风 Plan 无障碍/World 投影（2026-12-24，B-804）**：xun_accessibility.hpp
+  只投影 Plan 中可见节点，稳定数字 id、父子/角色/动作和宿主状态共用一份快照；
+  AT-SPI 与 sync_xun_world 不得各自解释语义。虚拟化 offscreen 不伪造节点，World
+  动作继续走 ui_agency dispatch 回宿主。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
