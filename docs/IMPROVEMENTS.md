@@ -86,7 +86,12 @@
   - 来源：[`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) §15.1、
     [`xun.hpp`](../include/libliui/xun.hpp) 的 limitations。
 
-- [ ] **IMP-52（P0）巽为风交互与对外接口**
+- [ ] **IMP-52（P0，进行中）巽为风交互与对外接口**
+  - 当前进度（B-801）：新增独立 `xun_interaction.hpp`，把 SolvedNode 几何、
+    宿主语义值和 BehaviorState 接到公开 behavior reducer；支持 InteractionContext
+    状态同步及现有 `libliui_ui_event_dispatch` 多目标事件分发，动作带节点 id 和
+    绑定事件名，不创建保留控件树。`core.xun_interaction` 定向测试通过。
+    Node/JSON 原生 binding、C ABI、World/AT-SPI、LAP 与 why/where 工具仍待实现。
   - 现状：巽为风是 header-only C++ Phase-1 prototype，无 C ABI；交互状态机、
     validate why/where、World/AT-SPI 投影均未实现，与公开 UI/InteractionContext
     没有桥。绘制扩展（渐变/滤镜/blend/box-shadow/旋转/object-fit）与 RTL/

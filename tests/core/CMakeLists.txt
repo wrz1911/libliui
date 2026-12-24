@@ -110,6 +110,15 @@ add_test(NAME core.canvas_core_offscreen
     COMMAND libliui_canvas_core_offscreen_test)
 set_tests_properties(core.canvas_core_offscreen PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_xun_interaction_test test_xun_interaction.cpp)
+target_link_libraries(libliui_xun_interaction_test PRIVATE libliui_ui)
+target_compile_options(libliui_xun_interaction_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME core.xun_interaction COMMAND libliui_xun_interaction_test)
+set_tests_properties(core.xun_interaction PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_xun_test test_xun.cpp)
 target_link_libraries(libliui_xun_test PRIVATE libliui_ui)
 target_compile_options(libliui_xun_test PRIVATE
