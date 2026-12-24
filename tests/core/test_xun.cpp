@@ -146,7 +146,7 @@ int main() {
                    listed.colors.size() == 22 &&
                    listed.text_roles.size() == 9 &&
                    listed.space_tokens.size() == 6 &&
-                   listed.limitations.size() == 7 &&
+                   listed.limitations.size() == 6 &&
                    !listed.features.empty() &&
                    !listed.limitations.empty(),
                "catalog lists the current vocabulary") ||
@@ -2140,6 +2140,54 @@ int main() {
                "occupied explicit grid cells diagnose and fall back deterministically")) {
         return 1;
     }
+    }
+
+    Scene hug_fill_scene;
+    hug_fill_scene.root.id = "hug-fill-grid";
+    hug_fill_scene.root.kind = Kind::grid;
+    hug_fill_scene.root.layout.width = SizeSpec::fixed(Length::px(200.0f));
+    hug_fill_scene.root.layout.columns = 2;
+    hug_fill_scene.root.layout.gap = Length::px(0.0f);
+    Node hug_fill_text;
+    hug_fill_text.id = "hug-fill-text";
+    hug_fill_text.kind = Kind::text;
+    hug_fill_text.role = Role::body;
+    hug_fill_text.text = "Fill";
+    hug_fill_text.layout.width = SizeSpec::fixed(Length::px(50.0f));
+    hug_fill_text.layout.height = SizeSpec::fill();
+    Node hug_fixed_sibling;
+    hug_fixed_sibling.id = "hug-fixed-sibling";
+    hug_fixed_sibling.kind = Kind::custom;
+    hug_fixed_sibling.leaf = "test";
+    hug_fixed_sibling.layout.width = SizeSpec::fixed(Length::px(50.0f));
+    hug_fixed_sibling.layout.height = SizeSpec::fixed(Length::px(40.0f));
+    hug_fill_scene.root.children = {hug_fill_text, hug_fixed_sibling};
+    const auto hug_fill_plan = engine->solve(
+        *theme, hug_fill_scene, Viewport{200.0f, 100.0f});
+    const auto no_fill_diagnostic = [](const Plan &plan) {
+        return std::none_of(
+            plan.diagnostics.begin(), plan.diagnostics.end(),
+            [](const Diagnostic &diagnostic) {
+                return diagnostic.code == DiagnosticCode::fill_not_supported ||
+                       diagnostic.code == DiagnosticCode::unbounded_fill;
+            });
+    };
+    if (!check(hug_fill_plan.has_value() &&
+                   near(hug_fill_plan->root.box.height, 40.0f) &&
+                   near(hug_fill_plan->root.children[0].box.height, 40.0f) &&
+                   no_fill_diagnostic(*hug_fill_plan),
+               "Hug grid Fill measures content then adopts the row height")) {
+        return 1;
+    }
+    hug_fill_scene.root.children[0].layout.grid_row = 0;
+    hug_fill_scene.root.children[0].layout.grid_column = 0;
+    const auto hug_spanned_plan = engine->solve(
+        *theme, hug_fill_scene, Viewport{200.0f, 100.0f});
+    if (!check(hug_spanned_plan.has_value() &&
+                   near(hug_spanned_plan->root.children[0].box.height, 40.0f) &&
+                   no_fill_diagnostic(*hug_spanned_plan),
+               "spanned grid also supports Hug row-height Fill")) {
+        return 1;
     }
 
     std::printf("xun headless layout test passed\n");

@@ -876,7 +876,6 @@ ctest --test-dir build -R \
 | limitation | 不接入的原因与替代 |
 |---|---|
 | `no_global_role_registry` | role recipe 是 Scene 值，不做全局注册表；需要跨场景共享时由应用保存/传入 `roles`。 |
-| `no_grid_fill_height_when_height_hug` | 高度 Hug 时没有可分配的剩余高度，继续报告 `fill_not_supported`；给固定/有界高度或使用 row/column。 |
 | `no_rtl_or_absolute_positioning` | row/column 保持确定的 LTR 流；overlay 只提供共享原点与 start/center/end，不做任意 inset/z-index。RTL 和绝对定位由应用/UI 容器负责，或在有真实需求后新增明确协议。 |
 | `no_paint_extensions_in_xun` | 巽为风负责布局语义和样式解析，不复制 Canvas 绘制模型；渐变、滤镜、blend、box shadow、旋转/平移和图片 object-fit 由 Canvas、`Kind::ui` 或 custom leaf 负责；节点只支持统一 scale。 |
 | `no_interactive_state_machine` | state 是调用方显式输入；hover/pressed/focus/键盘、事件绑定和滚动惯性不属于纯值求解器。应用通过 `State`、`AnimatedValue` 和自有事件循环驱动。 |
@@ -897,8 +896,9 @@ ctest --test-dir build -R \
   - `no_global_role_registry`：保留；role recipe 是 Scene 值，不走全局注册；
   - image 资源：B-699 已补；节点只存资源名，纹理所有权仍归应用的
     `ImageRegistry`；
-  - `no_grid_fill_height_when_height_hug`：保留；没有给定高度时不存在可分配
-    的行剩余空间，继续报告 `fill_not_supported`。
+  - 高度 Hug 的 grid 行高 Fill：B-799 已实现；先用 Hug 探针测内容高度，再按
+    行/跨行分配高度重测 Fill 子项，不创造额外剩余高度，也不再报告旧
+    `fill_not_supported`。
   - 文本样式覆盖、grid 跨格等未接入项已在 limitation 表和
     `catalog().limitations` 中声明，理由与替代方式如上；不把“未实现”包装成
     后续必做。

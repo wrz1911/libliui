@@ -1206,9 +1206,8 @@ inline constexpr std::array<std::string_view, 62> feature_infos{{
     "node_scale",
 }};
 
-inline constexpr std::array<std::string_view, 7> limitation_infos{{
+inline constexpr std::array<std::string_view, 6> limitation_infos{{
     "no_global_role_registry",
-    "no_grid_fill_height_when_height_hug",
     "no_rtl_or_absolute_positioning",
     "no_paint_extensions_in_xun",
     "no_interactive_state_machine",
@@ -3740,8 +3739,15 @@ inline Measure measure_container(
                 child.layout.width.mode == SizeMode::fill) {
                 continue;
             }
-            children[index] = measure_node(
-                child, span_env, theme, tokens, text_context, diagnostics);
+            if (!height.exact && child.layout.height.mode == SizeMode::fill) {
+                Node probe = child;
+                probe.layout.height.mode = SizeMode::hug;
+                children[index] = measure_node(
+                    probe, span_env, theme, tokens, text_context, diagnostics);
+            } else {
+                children[index] = measure_node(
+                    child, span_env, theme, tokens, text_context, diagnostics);
+            }
         }
         auto grid = compute_spanned_grid(
             node, children, content_max_width, measured.gap, width.exact,
@@ -3752,12 +3758,43 @@ inline Measure measure_container(
             Env forced = span_env;
             forced.fill_width = FillPolicy::allowed;
             forced.forced_width = grid_span_width(grid, placement);
-            children[placement.index] = measure_node(
-                child, forced, theme, tokens, text_context, diagnostics);
+            if (!height.exact && child.layout.height.mode == SizeMode::fill) {
+                Node probe = child;
+                probe.layout.height.mode = SizeMode::hug;
+                children[placement.index] = measure_node(
+                    probe, forced, theme, tokens, text_context, diagnostics);
+            } else {
+                children[placement.index] = measure_node(
+                    child, forced, theme, tokens, text_context, diagnostics);
+            }
         }
         grid = compute_spanned_grid(
             node, children, content_max_width, measured.gap, width.exact,
             nullptr);
+        if (!height.exact) {
+            for (const auto &placement : grid.placements) {
+                const Node &child = node.children[placement.index];
+                if (child.layout.height.mode != SizeMode::fill) continue;
+                float allocated = measured.gap *
+                    static_cast<float>(placement.rows - 1);
+                for (std::size_t row = placement.row;
+                     row < placement.row + placement.rows; ++row) {
+                    allocated += grid.row_heights[row];
+                }
+                Env forced = span_env;
+                forced.fill_height = FillPolicy::allowed;
+                forced.forced_height = allocated;
+                if (child.layout.width.mode == SizeMode::fill) {
+                    forced.fill_width = FillPolicy::allowed;
+                    forced.forced_width = grid_span_width(grid, placement);
+                }
+                children[placement.index] = measure_node(
+                    child, forced, theme, tokens, text_context, diagnostics);
+            }
+            grid = compute_spanned_grid(
+                node, children, content_max_width, measured.gap, width.exact,
+                nullptr);
+        }
         measured.width = width.exact ? width.size : grid.content_width + pad_x;
         measured.height = height.exact ? height.size : grid.content_height + pad_y;
         measured.children = std::move(children);
@@ -3891,7 +3928,13 @@ inline Measure measure_container(
             const Node &child = node.children[index];
             const bool height_fill =
                 child.layout.height.mode == SizeMode::fill;
-            if (fill_rows && height_fill) {
+            if (!fill_rows && height_fill) {
+                Node probe = child;
+                probe.layout.height.mode = SizeMode::hug;
+                children[index] = measure_node(
+                    probe, grid_env, theme, tokens, text_context,
+                    diagnostics);
+            } else if (fill_rows && height_fill) {
                 const std::size_t row = position / columns;
                 row_fill[row] = 1;
                 row_weights[row] += child.layout.height.weight;
@@ -3948,6 +3991,26 @@ inline Measure measure_container(
                 children[index] = measure_node(
                     node.children[index], forced, theme, tokens,
                     text_context, diagnostics);
+            }
+        } else if (!height.exact) {
+            std::vector<float> row_heights(row_count, 0.0f);
+            for (std::size_t position = 0; position < grid_count;
+                 ++position) {
+                const std::size_t index = flow_indices[position];
+                const std::size_t row = position / columns;
+                row_heights[row] = std::max(row_heights[row],
+                                            children[index].height);
+            }
+            for (std::size_t position = 0; position < grid_count;
+                 ++position) {
+                const std::size_t index = flow_indices[position];
+                const Node &child = node.children[index];
+                if (child.layout.height.mode != SizeMode::fill) continue;
+                Env forced = grid_env;
+                forced.fill_height = FillPolicy::allowed;
+                forced.forced_height = row_heights[position / columns];
+                children[index] = measure_node(
+                    child, forced, theme, tokens, text_context, diagnostics);
             }
         }
     } else {

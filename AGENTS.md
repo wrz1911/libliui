@@ -177,6 +177,9 @@
 - **巽为风 grid 跨格（2026-12-24，B-798）**：只有使用 grid_row/grid_column/
   row_span/column_span 才进入独立占用矩阵，旧简单 grid 不变；测量与放置共用
   SpannedGridLayout。非法 span/位置与占用冲突要诊断并确定性回退，不能静默重叠。
+- **巽为风 Hug 行高 Fill（2026-12-24，B-799）**：简单/跨格 grid 都先用 Hug
+  探针测内容高度，再按行/跨行高度重测真实 Fill 子项；Hug 不创造额外高度，
+  不再把这种情况一概报 unsupported。no_grid_fill_height_when_height_hug 已移除。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
