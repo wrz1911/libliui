@@ -1,3 +1,11 @@
+add_executable(libliui_ui_behavior_test test_behavior.cpp)
+target_link_libraries(libliui_ui_behavior_test PRIVATE libliui_ui)
+target_compile_options(libliui_ui_behavior_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers)
+add_test(NAME ui.behavior COMMAND libliui_ui_behavior_test)
+set_tests_properties(ui.behavior PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_ui_core_test test_ui_core.cpp)
 target_link_libraries(libliui_ui_core_test PRIVATE libliui_ui_internal)
 target_compile_options(libliui_ui_core_test PRIVATE -Wno-keyword-macro)

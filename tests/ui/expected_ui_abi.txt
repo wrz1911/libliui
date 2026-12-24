@@ -18,6 +18,8 @@ libliui_ui_badge_draw
 libliui_ui_badge_measure
 libliui_ui_banner_draw
 libliui_ui_banner_measure
+libliui_ui_behavior_reduce
+libliui_ui_behavior_reset
 libliui_ui_breadcrumb_draw
 libliui_ui_breadcrumb_measure
 libliui_ui_button_draw

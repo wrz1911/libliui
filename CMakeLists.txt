@@ -537,6 +537,7 @@ target_link_libraries(libliui_ui_internal PRIVATE ICU::uc ICU::i18n)
 
 set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/detail/a11y/atspi_bridge.cpp
+    src/ui/public/behavior.cpp
     src/ui/public/accessibility.cpp
     src/ui/public/button.cpp
     src/ui/public/breadcrumb.cpp

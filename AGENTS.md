@@ -155,6 +155,11 @@
   无障碍）、IMP-51（巽为风布局/样式收尾）、IMP-52（巽为风交互/World/AT-SPI/
   C ABI）、IMP-53（GFx 收尾，合并原 IMP-48）、IMP-54（xdg-popup 弹层窗口）。
   原 IMP-30/31/45/49 标为暂缓（当前做可有可无），保留验收文字与复核记录。
+- **公开 UI 行为归约（2026-12-24，B-791）**：`ui/behavior.h/.hpp` 复用现有
+  UI event，无分配 reducer 只更新调用方状态并返回动作/值变化；不引入第二套
+  控件树或语义值副本。button/toggle/slider/select/tabs/segmented 共用状态结构，
+  现有测量/绘制描述符不变。50b measured layout/scroll/gesture 与 50c 自动
+  无障碍仍是独立后续批次。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

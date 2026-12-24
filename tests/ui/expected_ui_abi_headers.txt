@@ -7,6 +7,7 @@ headers:
   libliui/ui/avatar.h
   libliui/ui/badge.h
   libliui/ui/banner.h
+  libliui/ui/behavior.h
   libliui/ui/breadcrumb.h
   libliui/ui/button.h
   libliui/ui/calendar.h
@@ -237,6 +238,56 @@ header libliui/ui/banner.h
   typedef libliui_ui_banner_tone = enum libliui_ui_banner_tone
   function libliui_ui_banner_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_banner_desc *, libliui_rect)
   function libliui_ui_banner_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_banner_desc *, float *, float *)
+header libliui/ui/behavior.h
+  enum libliui_ui_behavior_kind underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_BEHAVIOR_BUTTON = 1
+    LIBLIUI_UI_BEHAVIOR_TOGGLE = 2
+    LIBLIUI_UI_BEHAVIOR_SLIDER = 3
+    LIBLIUI_UI_BEHAVIOR_SELECT = 4
+    LIBLIUI_UI_BEHAVIOR_TABS = 5
+    LIBLIUI_UI_BEHAVIOR_SEGMENTED = 6
+  struct libliui_ui_behavior_desc size=44 align=4
+    field struct_size : uint32_t @byte=0
+    field kind : uint32_t @byte=4
+    field bounds : libliui_rect @byte=8
+    field disabled : _Bool @byte=24
+    field checked : _Bool @byte=25
+    field open : _Bool @byte=26
+    field item_count : uint32_t @byte=28
+    field selected : int32_t @byte=32
+    field value : float @byte=36
+    field step : float @byte=40
+  struct libliui_ui_behavior_input size=24 align=8
+    field struct_size : uint32_t @byte=0
+    field event : const libliui_ui_event * @byte=8
+    field item_index : int32_t @byte=16
+  struct libliui_ui_behavior_result size=24 align=4
+    field struct_size : uint32_t @byte=0
+    field handled : _Bool @byte=4
+    field clicked : _Bool @byte=5
+    field value_changed : _Bool @byte=6
+    field open_changed : _Bool @byte=7
+    field selection_changed : _Bool @byte=8
+    field checked : _Bool @byte=9
+    field open : _Bool @byte=10
+    field selected : int32_t @byte=12
+    field value : float @byte=16
+    field drag_started : _Bool @byte=20
+    field drag_ended : _Bool @byte=21
+  struct libliui_ui_behavior_state size=12 align=4
+    field struct_size : uint32_t @byte=0
+    field hovered : _Bool @byte=4
+    field pressed : _Bool @byte=5
+    field dragging : _Bool @byte=6
+    field focused : _Bool @byte=7
+    field active_index : int32_t @byte=8
+  typedef libliui_ui_behavior_desc = struct libliui_ui_behavior_desc
+  typedef libliui_ui_behavior_input = struct libliui_ui_behavior_input
+  typedef libliui_ui_behavior_kind = enum libliui_ui_behavior_kind
+  typedef libliui_ui_behavior_result = struct libliui_ui_behavior_result
+  typedef libliui_ui_behavior_state = struct libliui_ui_behavior_state
+  function libliui_ui_behavior_reduce : libliui_result (const libliui_ui_behavior_desc *, const libliui_ui_behavior_input *, libliui_ui_behavior_state *, libliui_ui_behavior_result *)
+  function libliui_ui_behavior_reset : libliui_result (libliui_ui_behavior_state *)
 header libliui/ui/breadcrumb.h
   struct libliui_ui_breadcrumb_desc size=48 align=8
     field struct_size : uint32_t @byte=0

@@ -16,6 +16,12 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   以及 Splitter、List、DocumentTable、DateTimePicker、Scrollbar、ScrollArea、
   Menu、文本/文档位置与选择等无状态几何/命中结果。hovered/focused/pressed/
   checked 等状态仍由调用方传入；
+- **公开行为归约器（B-791）**：`ui/behavior.h` / `behavior.hpp` 复用现有
+  `libliui_ui_event`，为 button/toggle/slider/select/tabs/segmented 提供无分配的
+  `behavior_reduce`。调用方持有 hovered/pressed/dragging/focused 状态和
+  checked/open/selected/value；返回值只提出 clicked、drag 和值变化，不创建
+  保留控件树，也不改变现有绘制描述符。slider 使用 0..1，select popup 可由
+  宿主传入命中项索引；
 - `ui::DocumentBuilder`（C++26 便捷器，不新增 C ABI 符号）把多行文本拆成
   `DocumentBlock` 并生成 `DocumentDesc`；`add`/`add_owned` 生成单 run 块，
   `add_runs`/`add_owned_runs` 生成多 run 段落（粗体、斜体、行内代码、链接；
