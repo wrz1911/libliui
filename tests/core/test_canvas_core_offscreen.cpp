@@ -3611,10 +3611,29 @@ int main() {
                     libliui_core_text_layout fallback_layout{};
                     fallback_layout.struct_size =
                         sizeof(fallback_layout);
-                    check(libliui_core_text_draw(
-                              emoji_text, &helper, 10.0f, 10.0f,
-                              &fallback_layout) == LIBLIUI_RESULT_OK,
-                          "text_draw remains the emoji fallback");
+                    const auto emoji_image = render(
+                        [&](libliui_core_canvas &canvas) {
+                            check(libliui_core_text_draw(
+                                      emoji_text, &canvas, 10.0f, 10.0f,
+                                      &fallback_layout) == LIBLIUI_RESULT_OK,
+                                  "text_draw remains the emoji fallback");
+                        });
+                    int visible = 0;
+                    int chromatic = 0;
+                    for (int y = 0; y < static_cast<int>(emoji_image.h); ++y) {
+                        for (int x = 0; x < static_cast<int>(emoji_image.w); ++x) {
+                            const Pixel pixel = pixel_at(emoji_image, x, y);
+                            if (pixel.a <= 16) continue;
+                            ++visible;
+                            const int high = std::max(
+                                pixel.r, std::max(pixel.g, pixel.b));
+                            const int low = std::min(
+                                pixel.r, std::min(pixel.g, pixel.b));
+                            if (high - low > 24) ++chromatic;
+                        }
+                    }
+                    check(visible > 32 && chromatic > 8,
+                          "color glyph fallback renders real multicolor texture pixels");
                     libliui_core_path_destroy(emoji_path);
                 }
                 libliui_core_text_destroy(emoji_text);

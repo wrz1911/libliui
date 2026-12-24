@@ -112,9 +112,11 @@
   - 来源：[`xun.hpp`](../include/libliui/xun.hpp)、
     [`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) §10.3/§15.1。
 
-- [ ] **IMP-53（P1）GFx 收尾（合并原 IMP-48）**
-  - 颜色/位图字形没有轮廓/纹理替代（原 IMP-48；`outline_supported` 只查询与
-    `text_draw` 回退）。
+- [ ] **IMP-53（P1，进行中）GFx 收尾（合并原 IMP-48）**
+  - 当前进度（B-808）：颜色/位图字形的真实纹理回退已在 Atlas 中存在，本轮把
+    emoji 测试从返回码升级为离屏非透明、多颜色像素验证，`core.canvas_core_offscreen`
+    通过。颜色位图没有矢量轮廓，`outline_supported=false` 与 outline UNSUPPORTED
+    保持不变，绝不伪造 Path；此项关闭。其余色彩管理、Material 与性能项继续评估。
   - tone mapping、color-representation 扩展与 ICC 路径未接；真实 compositor
     依赖未验证（见 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) B2 剩余）。
   - Material 限制：C4 per-draw 参数暂缓，RGBA16F 单输出、4 个额外纹理槽、

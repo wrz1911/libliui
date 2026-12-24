@@ -226,6 +226,9 @@
   父子关系，父销毁要使存活子对象 handle 失效，移动时更新 owner。PopupController
   只负责外部 press/Escape/popup_done 与焦点恢复回调，不吞菜单导航键。真实 KWin
   smoke 必须 --require-wayland 防止 SKIP 被当通过；默认和约束位置均有实测记录。
+- **颜色/位图字形（2026-12-24，B-808）**：Atlas 已有 BGRA 颜色字形纹理与缩放，
+  测试必须验证真实非透明、多颜色像素，不能只检查 text_draw 返回 OK。颜色位图
+  没有矢量轮廓，outline_supported=false/UNSUPPORTED 是能力边界，不伪造 Path。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
