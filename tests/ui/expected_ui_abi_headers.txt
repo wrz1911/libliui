@@ -108,6 +108,34 @@ header libliui/ui/accessibility.h
     LIBLIUI_UI_A11Y_ROLE_MENU_ITEM = 18
     LIBLIUI_UI_A11Y_ROLE_DIALOG = 19
   struct libliui_ui_a11y incomplete
+  struct libliui_ui_a11y_control_desc size=168 align=8
+    field struct_size : uint32_t @byte=0
+    field kind : uint32_t @byte=4
+    field id : uint64_t @byte=8
+    field parent : uint64_t @byte=16
+    field name : const char * @byte=24
+    field name_length : uint32_t @byte=32
+    field description : const char * @byte=40
+    field description_length : uint32_t @byte=48
+    field help_text : const char * @byte=56
+    field help_text_length : uint32_t @byte=64
+    field bounds : libliui_rect @byte=68
+    field focused : _Bool @byte=84
+    field focus_visible : _Bool @byte=85
+    field disabled : _Bool @byte=86
+    field checked : _Bool @byte=87
+    field open : _Bool @byte=88
+    field host_only : _Bool @byte=89
+    field selected : int32_t @byte=92
+    field value : float @byte=96
+    field step : float @byte=100
+    field item_count : uint32_t @byte=104
+    field item_ids : const uint64_t * @byte=112
+    field item_names : const char *const * @byte=120
+    field item_name_lengths : const uint32_t * @byte=128
+    field item_rects : const libliui_rect * @byte=136
+    field popup_id : uint64_t @byte=144
+    field popup_bounds : libliui_rect @byte=152
   struct libliui_ui_a11y_desc size=24 align=8
     field struct_size : uint32_t @byte=0
     field application_name : const char * @byte=8
@@ -140,6 +168,7 @@ header libliui/ui/accessibility.h
   typedef libliui_ui_a11y = struct libliui_ui_a11y
   typedef libliui_ui_a11y_action_fn = void (*)(void *, uint64_t, uint32_t, const char *)
   typedef libliui_ui_a11y_activation_fn = void (*)(void *, uint64_t)
+  typedef libliui_ui_a11y_control_desc = struct libliui_ui_a11y_control_desc
   typedef libliui_ui_a11y_desc = struct libliui_ui_a11y_desc
   typedef libliui_ui_a11y_node = struct libliui_ui_a11y_node
   typedef libliui_ui_a11y_node_flags = enum libliui_ui_a11y_node_flags
@@ -149,6 +178,7 @@ header libliui/ui/accessibility.h
   typedef libliui_ui_a11y_value_fn = void (*)(void *, uint64_t, double)
   function libliui_ui_a11y_create : libliui_result (const libliui_ui_a11y_desc *, libliui_ui_a11y **)
   function libliui_ui_a11y_destroy : void (libliui_ui_a11y *)
+  function libliui_ui_a11y_make_control_nodes : libliui_result (const libliui_ui_a11y_control_desc *, libliui_ui_a11y_node *, uint32_t, uint32_t *)
   function libliui_ui_a11y_start : libliui_result (libliui_ui_a11y *)
   function libliui_ui_a11y_stop : void (libliui_ui_a11y *)
   function libliui_ui_a11y_take_action_requests : void (libliui_ui_a11y *, libliui_ui_a11y_action_fn, void *)

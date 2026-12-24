@@ -33,14 +33,16 @@
 > 行为层、巽为风作者层收尾与对外接口、GFx 收尾、弹层窗口。按 P0（阻塞
 > “库可直接搭应用”）→ P1（重要收尾）排列；每项可独立成一个 B-xxx 轮次。
 
-- [ ] **IMP-50（P0，进行中）UI 公开行为层：控件状态机、测量布局、滚动/手势、自动无障碍**
+- [x] **IMP-50（P0，已完成 B-791..794）UI 公开行为层：控件状态机、测量布局、滚动/手势、自动无障碍**
   - 当前进度（B-791）：50a 公开控件行为核心已完成。新增 `behavior.h/.hpp`
     与无分配 reducer，覆盖 button/toggle/slider/select/tabs/segmented 的指针、
     键盘、拖拽和取消；状态与值由调用方持有，现有绘制 API 不变。新增
     `ui.behavior` 与 ABI 快照。随后 B-792 已公开 measured flow/grid，复用内部
     二次测量、约束、自适应列和最小命中目标，新增 `ui.layout_measured_public`。
     B-793 又完成公开滚动状态机：wheel/键盘、滚动条拖动、touch fling、惯性和
-    边界停止，新增 `ui.scroll_behavior`，50b 已完成。50c 自动无障碍尚未实现。
+    边界停止，新增 `ui.scroll_behavior`，50b 已完成。B-794 完成 50c：控件描述符
+    生成公开 a11y 节点，覆盖父子、动作、选中/数值和容量查询，可沿用现有
+    AT-SPI/`ui_agency_sync` 投影，新增 `ui.control_accessibility`。IMP-50 完成。
   - 现状：公开 `libliui_ui` 导出无状态描述符 + 少数有状态控制器
     （TextEdit/TextLayout/DocumentFlow/FilePicker/InteractionContext）；完整
     有状态 Ui 在 `libliui_ui_internal`（不安装、不导出）。公开 layout 只有

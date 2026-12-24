@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "libliui/core/canvas.h"
@@ -86,6 +87,47 @@ typedef struct libliui_ui_a11y_node {
     uint32_t action_count;
     const char *const *actions;
 } libliui_ui_a11y_node;
+
+typedef struct libliui_ui_a11y_control_desc {
+    uint32_t struct_size; /* sizeof(libliui_ui_a11y_control_desc) */
+    uint32_t kind; /* libliui_ui_behavior_kind from ui/behavior.h */
+    uint64_t id;   /* non-zero stable control id */
+    uint64_t parent;
+    const char *name;
+    uint32_t name_length;
+    const char *description;
+    uint32_t description_length;
+    const char *help_text;
+    uint32_t help_text_length;
+    libliui_rect bounds;
+    bool focused;
+    bool focus_visible;
+    bool disabled;
+    bool checked;
+    bool open;
+    bool host_only;
+    int32_t selected;
+    float value; /* slider, normalized 0..1 */
+    float step;  /* slider increment; 0 selects 0.01 */
+    uint32_t item_count;
+    const uint64_t *item_ids;
+    const char *const *item_names;
+    const uint32_t *item_name_lengths;
+    const libliui_rect *item_rects; /* optional geometry override */
+    uint64_t popup_id;              /* select open MENU id */
+    libliui_rect popup_bounds;
+} libliui_ui_a11y_control_desc;
+
+/* Builds nodes for button/toggle/slider/select/tabs/segmented. select uses
+ * BUTTON plus MENU/MENU_ITEM when open; tabs use PAGE_TAB_LIST/PAGE_TAB;
+ * segmented uses GROUPING/RADIO_BUTTON. Strings and item geometry are borrowed.
+ * Call with out_nodes=NULL/capacity=0 to query out_count. A non-zero short
+ * buffer returns INVALID_ARGUMENT and still writes the required out_count. */
+LIBLIUI_UI_API libliui_result
+libliui_ui_a11y_make_control_nodes(
+    const libliui_ui_a11y_control_desc *desc,
+    libliui_ui_a11y_node *out_nodes, uint32_t out_capacity,
+    uint32_t *out_count);
 
 typedef struct libliui_ui_a11y_desc {
     uint32_t struct_size; /* sizeof(libliui_ui_a11y_desc) */

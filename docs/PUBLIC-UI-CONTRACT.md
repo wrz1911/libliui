@@ -16,6 +16,11 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   以及 Splitter、List、DocumentTable、DateTimePicker、Scrollbar、ScrollArea、
   Menu、文本/文档位置与选择等无状态几何/命中结果。hovered/focused/pressed/
   checked 等状态仍由调用方传入；
+- **控件无障碍生成（B-794）**：`accessibility.h/.hpp` 追加控件描述符到公开
+  a11y 节点数组的生成器。button/toggle/slider 生成单节点；select 生成 BUTTON、
+  MENU/MENU_ITEM；tabs 生成 PAGE_TAB_LIST/PAGE_TAB；segmented 生成 GROUPING/
+  RADIO_BUTTON。稳定 id、选中/数值、动作和父子几何均可投影到现有 AT-SPI 与
+  `ui_agency_sync`，支持容量查询，不新增角色或绘制侧隐式状态；
 - **公开滚动行为（B-793）**：`scroll_behavior.h/.hpp` 提供调用方持有状态的单轴
   reducer，支持 wheel、键盘翻页、滚动条拖动、touch 拖动与 fling、惯性推进和
   边界停止。touch 通过独立输入指针接入，不改变现有 UI event ABI；偏移始终

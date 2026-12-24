@@ -1,5 +1,6 @@
 libliui_ui_a11y_create
 libliui_ui_a11y_destroy
+libliui_ui_a11y_make_control_nodes
 libliui_ui_a11y_start
 libliui_ui_a11y_stop
 libliui_ui_a11y_take_action_requests

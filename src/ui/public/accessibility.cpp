@@ -1,4 +1,5 @@
 #include "libliui/ui/accessibility.h"
+#include "libliui/ui/behavior.h"
 
 #include <cmath>
 #include <cstdint>
@@ -120,6 +121,249 @@ bool valid_node(const libliui_ui_a11y_node &node) noexcept {
 }
 
 } // namespace
+
+namespace {
+
+bool control_text_valid(const char *text, std::uint32_t length) {
+    return length == 0 || text != nullptr;
+}
+
+bool control_rect_valid(libliui_rect rect) {
+    return std::isfinite(rect.x) && std::isfinite(rect.y) &&
+           std::isfinite(rect.width) && std::isfinite(rect.height) &&
+           rect.width >= 0.0f && rect.height >= 0.0f;
+}
+
+std::uint32_t control_base_flags(const libliui_ui_a11y_control_desc &desc,
+                                 bool focusable) {
+    std::uint32_t flags = LIBLIUI_UI_A11Y_FLAG_NONE;
+    if (desc.focused) flags |= LIBLIUI_UI_A11Y_FLAG_FOCUSED;
+    if (desc.focus_visible) flags |= LIBLIUI_UI_A11Y_FLAG_FOCUS_VISIBLE;
+    if (desc.disabled) flags |= LIBLIUI_UI_A11Y_FLAG_DISABLED;
+    if (focusable && !desc.disabled) flags |= LIBLIUI_UI_A11Y_FLAG_FOCUSABLE;
+    if (desc.host_only) flags |= LIBLIUI_UI_A11Y_FLAG_HOST_ONLY;
+    return flags;
+}
+
+libliui_ui_a11y_node control_node(const libliui_ui_a11y_control_desc &desc,
+                                  std::uint64_t id, std::uint64_t parent,
+                                  std::uint32_t role, bool focusable) {
+    libliui_ui_a11y_node node{};
+    node.struct_size = sizeof(node);
+    node.id = id;
+    node.parent = parent;
+    node.role = role;
+    node.name = desc.name;
+    node.name_length = desc.name_length;
+    node.description = desc.description;
+    node.description_length = desc.description_length;
+    node.help_text = desc.help_text;
+    node.help_text_length = desc.help_text_length;
+    node.rect = desc.bounds;
+    node.flags = control_base_flags(desc, focusable);
+    return node;
+}
+
+libliui_rect control_item_rect(const libliui_ui_a11y_control_desc &desc,
+                               std::uint32_t index) {
+    if (desc.item_rects != nullptr) {
+        return desc.item_rects[index];
+    }
+    if (desc.kind == LIBLIUI_UI_BEHAVIOR_SELECT) {
+        const float height = desc.item_count == 0
+                                 ? 0.0f
+                                 : desc.popup_bounds.height / desc.item_count;
+        return libliui_rect{desc.popup_bounds.x,
+                            desc.popup_bounds.y + height * index,
+                            desc.popup_bounds.width, height};
+    }
+    const float width = desc.item_count == 0
+                            ? 0.0f
+                            : desc.bounds.width / desc.item_count;
+    return libliui_rect{desc.bounds.x + width * index, desc.bounds.y,
+                        width, desc.bounds.height};
+}
+
+const char *const click_actions[] = {"click"};
+const char *const toggle_actions[] = {"toggle"};
+const char *const slider_actions[] = {"set_value", "increment", "decrement"};
+const char *const select_actions[] = {"select"};
+
+} // namespace
+
+extern "C" libliui_result libliui_ui_a11y_make_control_nodes(
+    const libliui_ui_a11y_control_desc *desc,
+    libliui_ui_a11y_node *out_nodes, std::uint32_t out_capacity,
+    std::uint32_t *out_count) {
+    if (desc == nullptr || desc->struct_size < sizeof(*desc) ||
+        out_count == nullptr || desc->id == 0 ||
+        desc->kind < LIBLIUI_UI_BEHAVIOR_BUTTON ||
+        desc->kind > LIBLIUI_UI_BEHAVIOR_SEGMENTED ||
+        !control_text_valid(desc->name, desc->name_length) ||
+        !control_text_valid(desc->description, desc->description_length) ||
+        !control_text_valid(desc->help_text, desc->help_text_length) ||
+        !control_rect_valid(desc->bounds) ||
+        !std::isfinite(desc->value) || !std::isfinite(desc->step) ||
+        desc->step < 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const bool indexed = desc->kind == LIBLIUI_UI_BEHAVIOR_SELECT ||
+                         desc->kind == LIBLIUI_UI_BEHAVIOR_TABS ||
+                         desc->kind == LIBLIUI_UI_BEHAVIOR_SEGMENTED;
+    if (!indexed && desc->item_count != 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if ((desc->kind == LIBLIUI_UI_BEHAVIOR_TABS ||
+         desc->kind == LIBLIUI_UI_BEHAVIOR_SEGMENTED) &&
+        desc->item_count == 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (indexed && desc->selected >= 0 &&
+        static_cast<std::uint32_t>(desc->selected) >= desc->item_count) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (desc->item_count != 0 &&
+        (desc->item_ids == nullptr || desc->item_names == nullptr ||
+         desc->item_name_lengths == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (desc->kind == LIBLIUI_UI_BEHAVIOR_SELECT && desc->open &&
+        (desc->popup_id == 0 || desc->popup_id == desc->id ||
+         !control_rect_valid(desc->popup_bounds))) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    for (std::uint32_t i = 0; i < desc->item_count; ++i) {
+        if (desc->item_ids[i] == 0 || desc->item_ids[i] == desc->id ||
+            (desc->kind == LIBLIUI_UI_BEHAVIOR_SELECT && desc->open &&
+             desc->item_ids[i] == desc->popup_id) ||
+            !control_text_valid(desc->item_names[i],
+                                desc->item_name_lengths[i]) ||
+            (desc->item_rects != nullptr &&
+             !control_rect_valid(desc->item_rects[i]))) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        for (std::uint32_t j = 0; j < i; ++j) {
+            if (desc->item_ids[i] == desc->item_ids[j]) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+        }
+    }
+    std::uint32_t required = 1;
+    if (desc->kind == LIBLIUI_UI_BEHAVIOR_TABS ||
+        desc->kind == LIBLIUI_UI_BEHAVIOR_SEGMENTED) {
+        required += desc->item_count;
+    } else if (desc->kind == LIBLIUI_UI_BEHAVIOR_SELECT && desc->open) {
+        required += 1 + desc->item_count;
+    }
+    *out_count = required;
+    if (out_capacity < required) {
+        return out_nodes == nullptr && out_capacity == 0
+                   ? LIBLIUI_RESULT_OK
+                   : LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (required != 0 && out_nodes == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::uint32_t written = 0;
+    if (desc->kind == LIBLIUI_UI_BEHAVIOR_BUTTON ||
+        desc->kind == LIBLIUI_UI_BEHAVIOR_TOGGLE ||
+        desc->kind == LIBLIUI_UI_BEHAVIOR_SLIDER) {
+        std::uint32_t role = LIBLIUI_UI_A11Y_ROLE_BUTTON;
+        if (desc->kind == LIBLIUI_UI_BEHAVIOR_TOGGLE) {
+            role = LIBLIUI_UI_A11Y_ROLE_TOGGLE_BUTTON;
+        } else if (desc->kind == LIBLIUI_UI_BEHAVIOR_SLIDER) {
+            role = LIBLIUI_UI_A11Y_ROLE_SLIDER;
+        }
+        auto node = control_node(*desc, desc->id, desc->parent, role, true);
+        if (desc->kind == LIBLIUI_UI_BEHAVIOR_BUTTON) {
+            node.actions = click_actions;
+            node.action_count = 1;
+        } else if (desc->kind == LIBLIUI_UI_BEHAVIOR_TOGGLE) {
+            node.actions = toggle_actions;
+            node.action_count = 1;
+            if (desc->checked) node.flags |= LIBLIUI_UI_A11Y_FLAG_CHECKED;
+        } else {
+            node.actions = slider_actions;
+            node.action_count = 3;
+            node.flags |= LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC;
+            node.numeric_value = std::clamp(desc->value, 0.0f, 1.0f);
+            node.numeric_min = 0.0;
+            node.numeric_max = 1.0;
+            node.numeric_increment = desc->step > 0.0f ? desc->step : 0.01;
+        }
+        out_nodes[written++] = node;
+    } else if (desc->kind == LIBLIUI_UI_BEHAVIOR_SELECT) {
+        auto trigger = control_node(*desc, desc->id, desc->parent,
+                                    LIBLIUI_UI_A11Y_ROLE_BUTTON, true);
+        trigger.actions = toggle_actions;
+        trigger.action_count = 1;
+        if (desc->selected >= 0) {
+            trigger.value = desc->item_names[desc->selected];
+            trigger.value_length = desc->item_name_lengths[desc->selected];
+        }
+        out_nodes[written++] = trigger;
+        if (desc->open) {
+            libliui_ui_a11y_node menu{};
+            menu.struct_size = sizeof(menu);
+            menu.id = desc->popup_id;
+            menu.parent = desc->id;
+            menu.role = LIBLIUI_UI_A11Y_ROLE_MENU;
+            menu.rect = desc->popup_bounds;
+            if (desc->host_only) menu.flags |= LIBLIUI_UI_A11Y_FLAG_HOST_ONLY;
+            out_nodes[written++] = menu;
+            for (std::uint32_t i = 0; i < desc->item_count; ++i) {
+                libliui_ui_a11y_node item{};
+                item.struct_size = sizeof(item);
+                item.id = desc->item_ids[i];
+                item.parent = desc->popup_id;
+                item.role = LIBLIUI_UI_A11Y_ROLE_MENU_ITEM;
+                item.name = desc->item_names[i];
+                item.name_length = desc->item_name_lengths[i];
+                item.rect = control_item_rect(*desc, i);
+                item.flags = control_base_flags(*desc, true);
+                item.flags &= ~(LIBLIUI_UI_A11Y_FLAG_FOCUSED |
+                                LIBLIUI_UI_A11Y_FLAG_FOCUS_VISIBLE);
+                if (static_cast<std::int32_t>(i) == desc->selected) {
+                    item.flags |= LIBLIUI_UI_A11Y_FLAG_SELECTED;
+                }
+                item.actions = select_actions;
+                item.action_count = 1;
+                out_nodes[written++] = item;
+            }
+        }
+    } else {
+        const bool tabs = desc->kind == LIBLIUI_UI_BEHAVIOR_TABS;
+        auto group = control_node(
+            *desc, desc->id, desc->parent,
+            tabs ? LIBLIUI_UI_A11Y_ROLE_PAGE_TAB_LIST
+                 : LIBLIUI_UI_A11Y_ROLE_GROUPING,
+            false);
+        out_nodes[written++] = group;
+        for (std::uint32_t i = 0; i < desc->item_count; ++i) {
+            libliui_ui_a11y_node item{};
+            item.struct_size = sizeof(item);
+            item.id = desc->item_ids[i];
+            item.parent = desc->id;
+            item.role = tabs ? LIBLIUI_UI_A11Y_ROLE_PAGE_TAB
+                             : LIBLIUI_UI_A11Y_ROLE_RADIO_BUTTON;
+            item.name = desc->item_names[i];
+            item.name_length = desc->item_name_lengths[i];
+            item.rect = control_item_rect(*desc, i);
+            item.flags = control_base_flags(*desc, true);
+            item.flags &= ~(LIBLIUI_UI_A11Y_FLAG_FOCUSED |
+                            LIBLIUI_UI_A11Y_FLAG_FOCUS_VISIBLE);
+            if (static_cast<std::int32_t>(i) == desc->selected) {
+                item.flags |= LIBLIUI_UI_A11Y_FLAG_SELECTED;
+                if (!tabs) item.flags |= LIBLIUI_UI_A11Y_FLAG_CHECKED;
+                if (desc->focused) item.flags |= LIBLIUI_UI_A11Y_FLAG_FOCUSED;
+            }
+            item.actions = select_actions;
+            item.action_count = 1;
+            out_nodes[written++] = item;
+        }
+    }
+    return written == required ? LIBLIUI_RESULT_OK : LIBLIUI_RESULT_INTERNAL;
+}
 
 extern "C" libliui_result
 libliui_ui_a11y_create(const libliui_ui_a11y_desc *desc,
