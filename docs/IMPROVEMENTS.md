@@ -94,8 +94,10 @@
     Node/JSON 原生 binding 已由 B-802 完成：InteractionBinding 移入作者层，
     Node/SolvedNode 在结构末尾携带绑定，cache、interaction_changed diff、JSON/schema
     同步；新增 reduce_node_interaction 直接按 SolvedNode 归约。三项定向测试通过。
-    C ABI、World/AT-SPI、LAP 与 why/where 工具仍待实现。
-  - 现状：巽为风是 header-only C++ Phase-1 prototype，无 C ABI；交互状态机、
+    C ABI 已由 B-803 完成：`ui/xun.h/.hpp` 提供 caller-serialized opaque session，
+    统一进入 `xun::json::run_tool`，覆盖 catalog/solve/patch/inspect/measure/hit，
+    附纯 C/C++ 测试和 ABI 快照。World/AT-SPI、LAP 与 why/where 工具仍待实现。
+  - 现状：B-803 已新增独立通用 C ABI 会话，C++ 值引擎仍保持 header-only；交互状态机、
     validate why/where、World/AT-SPI 投影均未实现，与公开 UI/InteractionContext
     没有桥。绘制扩展（渐变/滤镜/blend/box-shadow/旋转/object-fit）与 RTL/
     绝对定位当前由 Canvas/custom leaf/应用承担。

@@ -262,3 +262,7 @@ libliui_ui_tooltip_draw
 libliui_ui_tooltip_measure
 libliui_ui_tree_view_draw
 libliui_ui_tree_view_measure
+libliui_ui_xun_create
+libliui_ui_xun_destroy
+libliui_ui_xun_json_free
+libliui_ui_xun_run_json

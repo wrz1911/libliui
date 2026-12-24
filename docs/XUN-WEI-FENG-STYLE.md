@@ -467,8 +467,9 @@ operation，避免一节点一次请求。
 - C++ 侧用强类型 struct 和 `std::expected`，方便 LLM 生成的代码；
 - JSON 侧是同一模型的机器投影，用于 agent 工具、LAP 应用 command 或外部
   checker；不引入第二套语义；
-- 第一版建议**先做 C++ 值 API + JSON schema**，不急着公开并承诺 C ABI；
-  等词汇稳定后再决定是否公开 C 入口，避免过早把实验性设计固化。
+- 接口演进：第一版先完成 C++ 值 API + JSON schema；B-803 已追加独立通用
+  C ABI 会话（`ui/xun.h/.hpp`），直接复用现有 JSON 工具语义，不复制求解逻辑；
+  C ABI 仍属实验性公共边界，后续变化继续同步快照、测试与迁移记录。
 - 错误码/结构化诊断和 catalog 的命名应稳定、可版本化；工具结果带
   `schema_version`/`solver_version`。
 

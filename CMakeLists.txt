@@ -559,6 +559,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/document_table.cpp
     src/ui/public/markdown.cpp
     src/ui/public/event.cpp
+    src/ui/public/xun.cpp
     src/ui/public/date_time_picker.cpp
     src/ui/public/i18n.cpp
     src/ui/public/label.cpp

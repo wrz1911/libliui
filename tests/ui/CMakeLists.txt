@@ -1,3 +1,16 @@
+add_executable(libliui_ui_xun_c_test test_xun_c.c)
+target_link_libraries(libliui_ui_xun_c_test PRIVATE libliui_ui)
+add_test(NAME ui.xun_c COMMAND libliui_ui_xun_c_test)
+set_tests_properties(ui.xun_c PROPERTIES TIMEOUT 15)
+
+add_executable(libliui_ui_xun_session_test test_xun_session.cpp)
+target_link_libraries(libliui_ui_xun_session_test PRIVATE libliui_ui)
+target_compile_options(libliui_ui_xun_session_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers)
+add_test(NAME ui.xun_session COMMAND libliui_ui_xun_session_test)
+set_tests_properties(ui.xun_session PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_ui_control_accessibility_test test_control_accessibility.cpp)
 target_link_libraries(libliui_ui_control_accessibility_test PRIVATE libliui_ui)
 target_compile_options(libliui_ui_control_accessibility_test PRIVATE

@@ -72,6 +72,7 @@ headers:
   libliui/ui/toggle.h
   libliui/ui/tooltip.h
   libliui/ui/tree_view.h
+  libliui/ui/xun.h
 header libliui/ui/accessibility.h
   enum libliui_ui_a11y_node_flags underlying=unsigned int size=4 align=4
     LIBLIUI_UI_A11Y_FLAG_NONE = 0
@@ -1916,3 +1917,10 @@ header libliui/ui/tree_view.h
   typedef libliui_ui_tree_view_desc = struct libliui_ui_tree_view_desc
   function libliui_ui_tree_view_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_tree_view_desc *, libliui_rect)
   function libliui_ui_tree_view_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_tree_view_desc *, float *, float *)
+header libliui/ui/xun.h
+  struct libliui_ui_xun incomplete
+  typedef libliui_ui_xun = struct libliui_ui_xun
+  function libliui_ui_xun_create : libliui_result (uint32_t, libliui_ui_xun **)
+  function libliui_ui_xun_destroy : void (libliui_ui_xun *)
+  function libliui_ui_xun_json_free : void (char *)
+  function libliui_ui_xun_run_json : libliui_result (libliui_ui_xun *, const char *, uint32_t, char **, uint32_t *)

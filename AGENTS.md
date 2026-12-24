@@ -191,6 +191,10 @@
   InteractionBinding 必须同步 cache、interaction_changed diff 和 JSON/schema；
   reduce_node_interaction 只负责归约，语义值与 BehaviorState 仍宿主持有。新增
   字段追加在结构末尾，保持聚合初始化兼容。
+- **巽为风通用 C ABI（2026-12-24，B-803）**：`ui/xun.h/.hpp` 的 opaque session
+  caller-serialized，持有 Engine/Theme 并统一进入 `xun::json::run_tool`，不复制
+  solve/patch/inspect/measure/hit 语义。协议错误仍是 ok:false JSON，C 参数/分配
+  错误走 libliui_result；输出由 json_free 释放，请求最多 16 MiB。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
