@@ -153,6 +153,67 @@
   - 来源：2026-12-24 底座盘点（[`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)
     §1/§3 的弹层边界）。
 
+## Review 待处理（2026-12-25，Agent 优先）
+
+> 来源：2026-12-25 对 B-791..B-811 的静态 review。按
+> [`LLM-NATIVE.md`](LLM-NATIVE.md) §4.1 的 Agent 闭环标准排序：先保证
+> “发现→执行→自纠错→观察”不中断，再处理收尾细节；由实现方后续处理，
+> 本页只记录验收口径。
+
+- [ ] **IMP-55（P0）交互绑定可经 patch 修复**
+  - 现状：`Node.interaction` 已有 JSON/schema/diff，但 C++ `PatchOp` 与
+    JSON patch ops 没有 `set_interaction`；Agent 无法用 `xun.patch` 修交互
+    绑定，只能删节点重建（改变 id、子树和 revision）。
+  - 验收：新增 C++ `SetInteraction` 与 JSON `set_interaction`，同步 patch
+    op catalog/schema、inspect/diff、测试与契约；失败带诊断与 suggestions。
+
+- [ ] **IMP-56（P0）solve/parse 期校验 InteractionBinding**
+  - 现状：solve 不校验 `kind/item_count/step` 与 children 的关系；tabs/
+    segmented 的 `item_count=0` 在 solve 通过、到 reducer 才
+    `INVALID_ARGUMENT`；`binding.item_count` 与 `children.size()` 可能不一致。
+  - 验收：parse/solve 产生诊断与可执行 suggestions；behavior reducer 与
+    a11y 投影共用同一计数来源；针对不一致/空项的测试。
+
+- [ ] **IMP-57（P0）虚拟化下的交互/无障碍索引一致**
+  - 现状：虚拟化跳过 offscreen 后压缩 `SolvedNode.children`；交互与
+    accessibility 用压缩索引推导 `selected_index`，`item_index` 也可能错位。
+  - 验收：暴露原始 source index 或保留映射；交互、投影与绘制使用同一
+    索引；虚拟化列表的 selected/item 动作测试；不得伪造 offscreen 节点。
+
+- [ ] **IMP-58（P1）tabs/segmented 默认命中几何**
+  - 现状：[`behavior.cpp`](../src/ui/public/behavior.cpp) 的
+    `geometry_index` 与 [`accessibility.cpp`](../src/ui/public/accessibility.cpp)
+    的 `control_item_rect` 默认按 `bounds/item_count` 等分；但 tabs 按内容
+    宽度 + gap 排布、segmented 有 `proportional` 模式。
+  - 验收：默认等分仅在等宽时使用；否则要求宿主传 `item_index`/`item_rects`
+    或从描述符取真实项宽；契约写清并补不等宽回归测试。
+
+- [ ] **IMP-59（P2）JSON `row_span` 上限与诊断**
+  - 现状：`columns`/`grid_row` 有上限检查，但 `row_span` 只受 `size_t`
+    限制；极大 span 会使占用矩阵 `resize(row+rows)` 巨额分配。
+  - 验收：与 columns 同一上限制（如 1024）、超限产生
+    `grid_span_invalid` 与 suggestions、拒绝巨大分配；测试覆盖。
+
+- [ ] **IMP-60（P2）behavior reducer 键盘 repeat**
+  - 现状：`reduce_key` 只检查 `key.pressed`，不检查 `key.repeat`，长按
+    Enter/Space 会连续触发 clicked/toggle。
+  - 验收：明确并实现 repeat 策略（激活键忽略 repeat；slider 方向键可保留），
+    写入契约与测试；`item_index` 注释同步限定适用 kind。
+
+- [ ] **IMP-61（P2）popup positioner 参数校验**
+  - 现状：[`window.cpp`](../src/core/window.cpp) 的 popup 创建只拒绝
+    `anchor_width/anchor_height < 0`，允许 0；xdg_positioner 要求正尺寸，
+    0 可能触发协议错误。
+  - 验收：拒绝 `<= 0` 等非法 positioner 参数，返回 `INVALID_ARGUMENT`；
+    纯 C 校验测试；文档同步。
+
+- [ ] **IMP-62（P2）`core.window_state` 的环境假设**
+  - 现状：[`POPUP.md`](POPUP.md) 记录真实 KWin 会话下
+    `shadow_margin == 24` 断言失败；该断言假设客户端装饰，server-side
+    decoration 下 margin 为 0。
+  - 验收：按 decoration 模式条件化断言或显式参数；在有 Wayland 会话的环境
+    复跑并记录；不得把 SKIP 或环境差异记成全量通过。
+
 ## 暂缓（原当前待办，2026-12-24 用户调整：当前做可有可无）
 
 - [ ] **IMP-30（暂缓，原 P2）真实 KWin/EIS 验收脚本化**

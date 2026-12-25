@@ -251,6 +251,11 @@
   `row_span` 无上限），behavior 键盘仍未过滤 repeat；3) `docs/POPUP.md` 记录的
   真实 KWin 会话下 `core.window_state` `shadow_margin == 24` 失败，是测试对
   CSD 的环境假设，本无 Wayland 会话未复现。
+- **Review 待办（2026-12-25）**：上述异议已整理为
+  `docs/IMPROVEMENTS.md` 的 IMP-55..IMP-62（P0：交互绑定 patch、solve 期
+  校验、虚拟化索引；P1：tabs/segmented 命中几何；P2：row_span 上限、
+  behavior repeat、popup 参数校验、window_state 环境假设），按 Agent 闭环
+  标准排序，待实现方后续处理。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
