@@ -1,9 +1,14 @@
-# 巽为风 JSON 投影（prototype）
+# 巽为风 JSON 投影
 
 > 可选头文件：[xun_json.hpp](../include/libliui/xun_json.hpp)。无第三方
 > 依赖、无新进程、无新协议；它只是同一份 Scene/Plan/Catalog 值的 JSON
 > 机器表示。统一 `xun.*` 命令分发器是头文件中的纯函数 `run_tool`，
 > 不是网络协议、进程或 LAP 方法。
+>
+> 同一份分发器有 C ABI 会话入口：[ui/xun.h](../include/libliui/ui/xun.h)
+> 提供 `libliui_ui_xun_create` / `libliui_ui_xun_run_json` /
+> `libliui_ui_xun_destroy`，C++ 包装在 [ui/xun.hpp](../include/libliui/ui/xun.hpp)。
+> 会话由调用方串行持有，不启动网络服务或第二协议。
 
 ## API
 
@@ -146,6 +151,10 @@ command/投影暴露。
   → 新 Scene；
 - `{"tool":"xun.diff","before":...,"after":...,"viewport":...}` → PlanDiff；
 - `{"tool":"xun.measure","node":...,"viewport":...}` → 单节点 box/行盒/诊断；
+- `{"tool":"xun.why","scene":...,"viewport":...,"id":"title"}` → 祖先链、
+  诊断、裁剪者与重叠者；
+- `{"tool":"xun.where","scene":...,"viewport":...,"x":...,"y":...,
+  "width":...,"height":...}` → 可见节点及可见区域；
 - `{"tool":"xun.hit","scene":...,"viewport":...,"x":20,"y":20}` → 命中节点
   及文本行范围、精确 `byte_offset`；
 - `{"tool":"xun.caret","scene":...,"viewport":...,"id":"title",
@@ -156,8 +165,9 @@ command/投影暴露。
 `xun.patch` 的 `ops` 使用 `op` 字段：
 `set_text`、`set_role`、`set_size`、`set_padding`、`set_gap`、`set_style`、
 `set_role_name`、`set_layout`、`set_state_style`、`set_leaf`、`set_state`、
-`insert_child`、`remove_node`、`set_roles`。它只操作值，不触达 World；
+`set_interaction`、`insert_child`、`remove_node`、`set_roles`。它只操作值，
+不触达 World；
 主题由宿主传入 `run_tool`，不由请求字符串擅自创建主题资源。
 
-工具面仍是原型：没有网络服务或自动 LAP 暴露。
+工具面仍是 header-only 纯函数：没有网络服务或自动 LAP 暴露。
 每个工具只接受自己的字段；多余字段返回 `ok:false`，不会静默忽略。

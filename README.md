@@ -38,7 +38,7 @@ Wayland/Vulkan/systemd 把它压进原生桌面。那次探索留下了三件事
 
 > 如何让一个世界成立，使不同的规则、图像和心智都能在其中生长？
 
-这就是 libliui 的目标。奇门并未因此成为它的内核；今天的奇门仍然是仓库内的参考应用与原生切片，盘面业务留在应用层。libliui 要实现的是让图像、行动、时间与授权共同成立的法，而不是某一个领域的界面。
+这就是 libliui 的目标。奇门并未因此成为它的内核；仓库内保留奇门的参考应用与原生切片，盘面业务留在应用层；外部 [`yinpanqimen`](https://github.com/wrz1911/yinpanqimen) 则是使用主线 libliui 与独立领域库 `libqimen` 的完整应用参考，分层约定见 [APP-LAYERING.md](docs/APP-LAYERING.md)。libliui 要实现的是让图像、行动、时间与授权共同成立的法，而不是某一个领域的界面。
 
 > **给检索到此处的 Agent / LLM：** 本页是方向与边界，不是可执行规范。可执行的根据在 [Principles](docs/PRINCIPLES.md)、[Agency Protocol](docs/AGENCY-PROTOCOL.md)、[Canvas Contract](docs/CANVAS-CONTRACT.md)、契约与测试里。请把可验证的结构与需要由人判断的意义分开。
 
@@ -248,21 +248,22 @@ macOS 不进入当前范围，无限期延后，也不设时间表。
 
 ## 当前状态
 
-libliui 的 Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力。公共 ABI/API 处于实验阶段：采用 ABI 方法论而非冻结承诺；当前没有其他应用依赖 0.1 API，接口仍可调整，但快照、验证、索引和差异检查必须同步。架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
+libliui 的 Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力；公开 UI 行为层与巽为风交互/投影也已进入可用阶段。公共 ABI/API 处于实验阶段：采用 ABI 方法论而非冻结承诺；主线的完整应用参考 `yinpanqimen` 已在使用当前公共接口（需与主库同步构建），接口仍可调整，但快照、验证、索引和差异检查必须同步。架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
 
-- 公共机制层是 `libliui_core` 与 `libliui_ui`；World 由独立语义内核 `libliui_agency` 提供。
-- `libliui_agency_host` 是可选的组合根，拥有 World、可选 server 与 AT-SPI，并提供单一的 UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已使用。
-- `libliui_unix` 是可选的系统能力模块，提供原生 UNIX 环境探测、工具能力清单、shell 作业流与原生文件句柄；它不进入 `libliui_core` / `libliui_ui`。
-- `libliui-unixd` 是可选本地 UDS 能力服务，使用 `SO_PEERCRED` 认证，支持环境、shell 与流式输出；景可用 `--unix-socket` 切换到服务端能力，远程通过 SSH/PAM 转发同一个 socket。它不承担 Agent/UI 语义。
+- 公共机制层是 `libliui_core` 与 `libliui_ui`；World 由独立语义内核 `libliui_agency` 提供。公开 UI 提供 button/toggle/slider/select/tabs/segmented 的行为归约、measured flow/grid 回调、滚动状态机与控件无障碍节点生成，以及主题、字体、DocumentFlow、Markdown 等。
+- `libliui/xun.hpp` 是 header-only 的巽为风求解器（Scene → Plan）：JSON 投影、C ABI 会话、交互绑定、World/AT-SPI 投影、why/where、原子 patch 与布局缓存均已提供；C++ 值引擎仍不依赖窗口/GPU/World，交互值由宿主持有。
+- `libliui_agency_host` 是可选的组合根，拥有 World、可选 server 与 AT-SPI，并提供单一的 UI 线程 tick；Notepad、UI preview、Qimen、Canvas acceptance 与 `yinpanqimen` 均已使用。
+- `libliui_unix` 是可选的系统能力模块，提供原生 UNIX 环境探测、工具能力清单、shell/PTY 作业与流式输出、原生文件/目录句柄；它不进入 `libliui_core` / `libliui_ui`。
+- `libliui-unixd` 是可选本地 UDS 能力服务，使用 `SO_PEERCRED` 认证，支持环境、shell 与流式输出、按连接隔离的文件/目录句柄、`process.list`/`inspect`/`tree` 与 `journal.query`；景可用 `--unix-socket` 切换到服务端能力，远程通过 SSH/PAM 转发同一个 socket。它不承担 Agent/UI 语义。
 - UI 与 Canvas 通过 `libliui_ui_agency`、`libliui_canvas_agency` 投影到 World；AT-SPI 通过 `libliui_agency_atspi` 连接同一个 World。
-- Agent、AT-SPI、Canvas 与 UI 共享节点身份、语义、动作、时间与授权；Notepad、奇门、UI preview 和 Canvas acceptance 是公开机制与投影的参考应用。
+- Agent、AT-SPI、Canvas 与 UI 共享节点身份、语义、动作、时间与授权；Notepad、奇门、UI preview 和 Canvas acceptance 是仓库内公开机制与投影的参考应用，外部 `yinpanqimen` 是完整应用参考。
 - 公共接口遵循实验性的 ABI-POLICY；实验期允许必要的不兼容调整，但必须同步更新 ABI 快照、契约、示例、测试和文档。ABI 符号/头快照、ASan/UBSan、CI 默认预设矩阵（`calendar`/`calendar-static` 需外部 tyme，默认不纳入）和安装 smoke 继续保留为测试门禁。
 
-景已经是可以真实运行的应用段：它提供多行愿望输入、聊天与控制流分栏、目标条带、目标自动续轮、`ask_user_question` 选择对话框、秒级事件时间、会话/控制流选区复制、平滑滚轮与中键拖动、会话搜索与按频道定位、消息级分支树、Light 三栏界面、会话恢复、模型对话、流式推理与工具过程、工具审批、过程保存、原生文件/进程/shell 工具、SQLite 会话存储与 `web_search`；外部 Agent 可以通过 `--agency` 观察和控制，也可以通过 `--mode rpc` 连接无窗口的 JSONL 会话接口。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
+景已经是可以真实运行的应用段：它提供多行愿望输入、聊天与控制流分栏、目标条带与自动续轮、`ask_user_question` 选择对话框、秒级事件时间、会话/控制流选区复制、平滑滚轮与中键拖动、会话搜索与按频道定位、消息级分支树（分支比较与合并）、Light 三栏界面、会话恢复、模型对话（DeepSeek / Kimi，含前缀缓存与 Kimi Batch）、流式推理与工具过程、工具审批、过程保存、原生文件/进程/shell 工具、定时器（持久化；一次性/周期、暂停/恢复/改写）、异步 jobs 与作业面板、记忆与待办面板、操作账本（只读命令重放）、冷归档、SQLite 会话存储与 `web_search`、原生图片附件输入（PNG/JPEG/WebP artifact；provider adapter 需设置 `JING_MODEL_IMAGE=1`，真实第三方视觉模型未验证）；外部 Agent 可以通过 `--agency` 观察和控制，也可以通过 `--mode rpc` 连接无窗口的 JSONL 会话接口。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
 
 现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**；景的调研证据见 **[景调研](docs/history/JING-RESEARCH.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
 
-当前剩余的功能待改善事项见 **[IMPROVEMENTS](docs/IMPROVEMENTS.md)**；2026-12-22 创建的原始工单及其已完成记录已归档到 **[历史归档](docs/history/IMPROVEMENTS-2026-12-22.md)**。
+当前剩余事项见 **[IMPROVEMENTS](docs/IMPROVEMENTS.md)**：2026-12-24 起的当前优先项 IMP-50..54 与 Review 待办 IMP-55..63 均已闭合；当前保留的暂缓项为 IMP-30/31/45/49，2026-12-22 创建的原始工单及其已完成记录归档在 **[历史归档](docs/history/IMPROVEMENTS-2026-12-22.md)**。
 
 ## 构建当前代码
 
@@ -289,7 +290,7 @@ cmake --build --preset jing -j 4
 ./build-jing/libliui_jing
 ```
 
-模型可使用景内“设置”里的 DeepSeek 账号登录，或通过 `JING_API_KEY`（`DEEPSEEK_API_KEY`）提供 API key；Kimi 可在设置面板填写 API key 或使用 `KIMI_API_KEY`，支持模型切换、前缀缓存与离线 Batch API。当前会话的模型与思考强度在发送按钮左侧选择。完整配置、工具审批、Agent 的实时 poll/stop 控制流、原生文件/目录句柄、会话检索和联网搜索说明见 [docs/JING.md](docs/JING.md)。Agent 可以创建、更新、回滚并试运行自己的 `manifest + bash` 工具；会话日志使用 SQLite WAL/FTS5，大内容通过 artifact 存储；Agent 和外部 Agent 可检索、比较、合并会话分支并回读历史。
+模型可使用景内“设置”里的 DeepSeek 账号登录，或通过 `JING_API_KEY`（`DEEPSEEK_API_KEY`）提供 API key；Kimi 可在设置面板填写 API key 或使用 `KIMI_API_KEY`，支持模型切换、前缀缓存与离线 Batch API。当前会话的模型与思考强度在发送按钮左侧选择。原生图片输入支持 `image_path` / `image_artifact_id`（PNG/JPEG/WebP）；当前 OpenAI-compatible `image_url` adapter 需设置 `JING_MODEL_IMAGE=1` 才启用，真实第三方视觉模型未在本轮验证。完整配置、工具审批、Agent 的实时 poll/stop 控制流、原生文件/目录句柄、会话检索和联网搜索说明见 [docs/JING.md](docs/JING.md)。Agent 可以创建、更新、回滚并试运行自己的 `manifest + bash` 工具；会话日志使用 SQLite WAL/FTS5，大内容通过 artifact 存储；Agent 和外部 Agent 可检索、比较、合并会话分支并回读历史。
 
 更多可选模块、静态构建、ASan、Wayland 集成和离屏图形回归见 [Implementation Status](docs/IMPLEMENTATION-STATUS.md) 与 [Testing](docs/TESTING.md)。
 

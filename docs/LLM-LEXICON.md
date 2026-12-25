@@ -96,6 +96,8 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 画标签/进度/开关/选中等 | `draw_label`、`draw_progress`、`draw_toggle`、`draw_checkbox`、`draw_chip` 等 |
 | 使用主题颜色和字体角色 | `Theme`、`ThemeColor`、`TextRole` |
 | 交互、焦点与键盘 | `ui::InteractionContext`（`interaction.hpp`，header-only） | 稳定 Id、指针 hover/press/release/click/drag、focus/focus-visible、Tab/Shift+Tab、Enter/Space、默认/取消、模态/浮层焦点陷阱与 roving；不绘制、不布局、不持有控件值、无全局状态、不接 World；调用方每帧 begin_frame/interact/end_frame；文本/IME/滚轮仍由应用或专门控制器负责 |
+| 公开控件行为归约 | `libliui_ui_behavior_reduce` / `ui::reduce_behavior`（`behavior.h`/`behavior.hpp`） | button/toggle/slider/select/tabs/segmented 返回 clicked/value_changed/open_changed/selection_changed 等；状态由调用方持有，不绘制、不建控件树；itemized 控件需真实 `item_rects`（与 bounds 同坐标空间）或显式 `item_index`/`EQUAL_WIDTH`；激活键 repeat 已过滤 |
+| 滚动行为 | `libliui_ui_scroll_behavior_reduce` / `advance`（`scroll_behavior.h`） | 调用方持有的单轴状态（2D 用两个实例）；滚轮、键盘、滚动条、触控拖动/惯性；偏移 clamp，无自带 overscroll/bounce；布局和绘制仍归应用 |
 | 文本编辑键位 | `ui::TextEdit::handle_key` / `libliui_ui_text_edit_key`（B-750） | 调用方只转发自己拥有的 `KeyEvent`；逻辑行方向/Home/End、Ctrl 词移动、Backspace/Delete、Ctrl+A、撤销/重做、Enter/Escape、可打印文本；COPY/CUT/PASTE 是动作，剪贴板/焦点/重绘仍归调用方；软换行视觉移动用 `TextLayout`/应用逻辑 |
 | IME 文本批次 | `ui::TextEdit::apply_text_input` + `libliui_core_window_set_text_input`（B-751） | 每个 window 自己持有状态；preedit 与 commit/delete 按 done 批次应用，delete 长度按字节并覆盖选区；leave 会送空 preedit 批次；v2 光标矩形随下一帧 surface commit 生效 |
 | 选择字体族（窗口 / 测量一致） | `Application::set_fonts` + `xun::Engine::create_with_fonts` / `Engine::set_fonts` | 五族可选（latin/cjk/numeric/lyrics/alternate）；可在运行中设置（下一帧生效，需请求一帧）；未设置沿用默认 |
@@ -112,7 +114,7 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 如果需要图标、自定义高度、complete parts 或自己的绘制逻辑，下降到 Canvas
 原语和描述符；不要把 recipe 变成强制控件树。
 
-### 4.1 巽为风 Style 引擎（prototype，可选）
+### 4.1 巽为风 Style 引擎（可选 header-only 求解器）
 
 巽为风是纯 LLM 的 headless 样式/布局求解器；不强制任何作品使用。
 
@@ -135,11 +137,15 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 网格排列 | `Kind::grid` + `Layout::columns` | 固定列数、`gap` 行列间距；宽度 Fixed/Fill 等分；高度 exact 时行高 Fill 按行权重分配（宽度可 Hug） |
 | 滚动视口 | `Kind::scroll` + `scroll_axis` / `scroll_x` / `scroll_y` | 滚动轴无界测量；内容区 clip；偏移 clamp 并报告 `scroll_extent_*` |
 | 图像节点 | `Kind::image` + `Node::image` + `ImageRegistry` | image 是资源名，尺寸由布局给定；纹理由应用拥有，缺失返回 UNSUPPORTED |
-| 显式状态样式 | `Node::state` + `Node::state_style` | 单一逻辑状态；hover/pressed/focused/selected/disabled/loading/invalid；没有 `:hover`/绑定/注册表 |
+| 显式状态样式 | `Node::state` + `Node::state_style` | 单一逻辑状态；hover/pressed/focused/selected/disabled/loading/invalid；没有 CSS 式 `:hover` 伪类或全局注册表；交互事件绑定见下一行 |
+| 交互绑定与归约 | `Node::interaction`（`InteractionBinding`）+ `xun_interaction.hpp`：`reduce_node_interaction` / `sync_interaction_state` / `dispatch_interaction` | 绑定 kind/event/item_count；宿主持有 `BehaviorState`，经公开 behavior reducer 得到 clicked/value_changed/open_changed/selection_changed 等；支持 `InteractionContext` 状态同步与多目标事件分发；不创建保留控件树 |
 | 自定义 role | `Scene::roles` + `Node::role_name` | role recipe 是 Scene 值；缺失产生 `unknown_role`；引擎不持有全局 registry |
 | 给 LLM 的 JSON 投影 | `xun_json.hpp`：`scene_from_json` / `plan_to_json` / `run_tool` | 无第三方依赖；未知字段严格报错；catalog 自描述 tools/scene_schema/result_schemas/tool_envelopes（含错误码）/patch_ops 及 diagnostic suggestions |
 | 单节点测量 | `Engine::measure(theme, node, viewport)` | 返回 box、文本行盒和诊断；不创建 Window |
 | 点命中 | `hit_test(plan, x, y)` / `Engine::hit_test` | 返回最深层节点和命中链（深层→祖先→根）；文本节点附命中行、字节范围；Engine 版本附精确 `byte_offset` |
+| 为什么/在哪里 | `xun::why(plan, id)` / `xun::where(plan, rect)` | why 返回祖先链、诊断、裁剪者与重叠者；where 返回矩形命中的可见节点及可见区域；与 validate 共享可见区域计算 |
+| 虚拟化与原始索引 | `Layout::virtual_item_extent` / `virtual_overscan` + `SolvedNode::source_index` / `source_child_count` | 只生成可见节点；交互、无障碍与绘制使用同一原始 source index；offscreen 节点不伪造 |
+| 最小/最大、换行与跨格 | `Layout::min_width`/`max_width`/`min_height`/`max_height`、`wrap`、`row_span`/`column_span` | min/max 参与测量；row/column 可换行；grid 可跨格；JSON `row_span > 1024` 返回 `grid_span_invalid`；itemized 绑定禁止 `layout_exempt` 子项 |
 | 文本光标/选区 | `Engine::text_caret` / `Engine::text_selection` | 返回绝对坐标 caret 与选区矩形；复用 headless text context |
 | 圆角/裁剪 | `Style::radius`、`Layout::clip` | radius 用于现有 fill/stroke；clip 使用公开 Canvas clip 栈，Plan 可查 |
 | 阻止装饰层拦截命中 | `Node::hit_transparent` | 该节点及其子树不参与 `hit_test`；只影响命中，不影响布局/绘制 |
@@ -153,10 +159,13 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 分配剩余空间 | `xun::SizeSpec::fill(weight)` | `row` 宽度 / `column` 高度；父轴必须有界 |
 | 增量布局 | `xun::LayoutCache` + `Engine::solve(..., &cache)` | 调用方持有；节点子树签名 + 环境 + roles/theme 身份；命中时复用测量和诊断 |
 
-当前是 Phase 1 prototype；明确的未接入边界见
-[`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) §15.2 与
-`xun::catalog().limitations`（当前 10 条，含 global role registry、grid span、
-文本样式覆盖、交互状态机和扩展 validate/why/where 等）。
+当前是实验性 header-only 求解器（当前范围已验收并持续扩展）；明确的未接入
+边界见 [`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) §15.1 与
+`xun::catalog().limitations`（当前 4 条：`no_global_role_registry`、
+`no_rtl_or_absolute_positioning`、`no_paint_extensions_in_xun`、
+`no_interactive_state_machine`）。其中 `no_interactive_state_machine` 指
+求解器不持有交互状态真源；交互值由宿主经公开 behavior reducer /
+`InteractionContext` 驱动。
 
 ## 5. 单位、空间与生命周期
 

@@ -138,6 +138,6 @@
 - Canvas contract and usage: `docs/CANVAS-CONTRACT.md`, `docs/CANVAS-USAGE.md`
 - Canvas roadmap: `docs/CANVAS-ROADMAP.md`
 - Public UI boundary: `docs/PUBLIC-UI-CONTRACT.md`
-- Style engine prototype: `docs/XUN-WEI-FENG-STYLE.md`, `include/libliui/xun.hpp`
-- Style engine JSON prototype: `docs/XUN-JSON.md`, `include/libliui/xun_json.hpp`
+- Style engine (experimental header-only solver, continuously extended): `docs/XUN-WEI-FENG-STYLE.md`, `include/libliui/xun.hpp`, `include/libliui/xun_interaction.hpp`
+- Style engine JSON projection and C ABI session: `docs/XUN-JSON.md`, `include/libliui/xun_json.hpp`, `include/libliui/ui/xun.h`
 - Decision records: `docs/history/DECISIONS.md`

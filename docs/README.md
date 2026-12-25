@@ -56,12 +56,13 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`THEME-FILE.md`](THEME-FILE.md)：主题文件格式与 `apply_theme_text`/
   `load_theme_file` 用法；
 - [`FONTS.md`](FONTS.md)：五族字体公开入口、`set_fonts` 与运行期切换；
-- [`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md)：**实验性设计草案**；
-  纯 LLM 使用的样式与排版求解器“巽为风”；Phase 1 prototype 见
-  [xun.hpp](../include/libliui/xun.hpp)；
-- [`XUN-JSON.md`](XUN-JSON.md)：巽为风的可选 JSON 投影/prototype；无外部
+- [`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md)：**实验性设计文档与实现**；
+  纯 LLM 使用的样式与排版求解器“巽为风”；header-only 实现见
+  [xun.hpp](../include/libliui/xun.hpp)，并持续扩展；
+- [`XUN-JSON.md`](XUN-JSON.md)：巽为风的可选 JSON 投影；无外部
   JSON 依赖；提供 `run_tool` 与 `xun.catalog/solve/inspect/validate/patch/
-  diff/measure/hit/caret/selection` 工具分发；
+  diff/measure/hit/caret/selection` 及 why/where 工具分发，C ABI 会话见
+  [ui/xun.h](../include/libliui/ui/xun.h)；
 - [`INPUT-STATE.md`](INPUT-STATE.md)：输入、焦点、IME 与覆盖层状态；
 - [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述、输出编码、线性工作空间与纹理颜色空间；
 - [`MATERIAL.md`](MATERIAL.md)：**IMP-26 盘点**；Material v0 能力、缺口、明确不做的边界与下一批建议；

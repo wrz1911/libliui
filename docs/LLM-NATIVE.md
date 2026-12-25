@@ -266,9 +266,10 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
 - LAP 契约：[AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md)
 - LAP 本地客户端：[scripts/lap](../scripts/lap)
 - 公开 Canvas 入口：[CANVAS-USAGE.md](CANVAS-USAGE.md)
-- 样式/排版求解器设计草案：[XUN-WEI-FENG-STYLE.md](XUN-WEI-FENG-STYLE.md)
-  （巽为风；Phase 1 prototype 在 [xun.hpp](../include/libliui/xun.hpp)，
-  仍是实验性 API）。
+- 样式/排版求解器：[XUN-WEI-FENG-STYLE.md](XUN-WEI-FENG-STYLE.md)
+  （巽为风；header-only 实现与 JSON 投影在
+  [xun.hpp](../include/libliui/xun.hpp)、
+  [xun_json.hpp](../include/libliui/xun_json.hpp)，仍是实验性 API）。
 - 公开 UI 边界：[PUBLIC-UI-CONTRACT.md](PUBLIC-UI-CONTRACT.md)
 - 新 Agent 验收：[AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)
 
@@ -334,8 +335,8 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   session job_id 为随机 128-bit token（B-638），不能从序号枚举；每连接
   一线程、同 uid 获知 job_id 后仍可访问 session 仍是已知限制；
 - 公开 C ABI/头文件清单已由 `tests/core/check_llm_api_index.py` 自动生成
-  `docs/LLM-API-INDEX.md`（B-634），CTest 防止漂移：32 个共享库、754 个
-  C 符号、238 个公开头文件。它只解决入口可发现性；自然语言词表仍是人工
+  `docs/LLM-API-INDEX.md`（B-634；2026-12-25 重新生成），CTest 防止漂移：
+  32 个共享库、774 个 C 符号、248 个公开头文件。它只解决入口可发现性；自然语言词表仍是人工
   维护，长尾语义映射仍需按需补齐。
 
 这些是下一轮地基层的输入，不应靠新增渲染功能来掩盖。

@@ -99,19 +99,21 @@ shell 和系统工具，不重写 bash；结构化能力存在也不等于绕过
 | `libliui_agency_atspi` | World → AT-SPI 投影 |
 | `libliui_net` | 可选 HTTP(S) 客户端，支持同步请求与分块流式回调，用于模型 API 与会话下载 |
 | `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、stdin/pid 回调、PTY 命令执行 C ABI、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；景的 `shell_tty` 使用该 PTY ABI；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
-| `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
-| `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业、原生文件句柄与 web_search 工具 |
+| `libliui_unixd` | 可选本地 UDS 能力服务：环境、shell/流式、按连接隔离的文件/目录句柄、`process.list`/`inspect`/`tree`、`journal.query`，`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
+| `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话与工具过程、系统 I/O、DeepSeek/Kimi 模型路径、shell/PTY/文件/进程工具、SQLite 会话存储与检索、图片输入、LAP/AT-SPI 投影 |
 | DeepSeek 账号与模型设置 | `examples/jing/deepseek_account.*`：浏览器 OAuth/PKCE 登录、账号 token 持久化；左栏设置面板、发送按钮左侧的会话模型/思考强度选择 |
+| Kimi 与模型输入 | `Kimi` API key、模型切换、前缀缓存与离线 Batch API；原生图片输入 `image_path`/`image_artifact_id`（PNG/JPEG/WebP，artifact 关联）；当前 OpenAI-compatible `image_url` adapter 需 `JING_MODEL_IMAGE=1` 启用，真实第三方视觉模型未验证 |
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
 | 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复、JSONL 迁移、会话分支与 JSONL/HTML 导出 |
 | 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
+| 景的任务与记忆 | 异步 jobs/作业面板、持久化定时器（一次性/周期、暂停/恢复/改写）、记忆与待办面板（`memory_notes`/`session_todos`）、操作账本与只读命令重放、冷归档、会话分支比较与合并 |
 | 文件事件 | Agent 的 `fs_watch`/`fs_watch_poll`/`fs_watch_close`/`fs_watch_list`，底层使用 Linux inotify；watch 跨回合保持打开 |
 | 定时触发 | Agent 的 `schedule_timer`/`update_timer`/`cancel_timer`/`list_timers`：一次性或周期定时器，支持暂停/恢复/改写，到点时窗口主循环自动开启新回合 |
 | 进程观测 | Agent 的 `process_list`/`process_inspect`/`process_tree`，读取本机 `/proc` |
 | 原生 PTY | Agent 的 `shell_tty`：独立会话/控制终端，复用同一套 shell job 控制 |
 | 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话列表/设置面板/权限与模型菜单/对话与系统消息、命令与 action；同一 World 可投影到 AT-SPI |
 
-### 计划新增
+### 计划新增（尚未交付）
 
 | 模块/目标 | 位置 | 职责 |
 |---|---|---|
@@ -146,7 +148,7 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
    - 至少一次原生 shell 工具执行与回显；
    - 更新 README、架构、模块与实现现状文档。
 
-当前首版状态：
+当前首版状态（首版里程碑记录；后续能力见上面的模块表与 §10）：
 
 - `libliui_unix` 环境探测、shell 执行与 PTY 命令执行已有 C ABI、C++ 封装、
   ABI 与测试；

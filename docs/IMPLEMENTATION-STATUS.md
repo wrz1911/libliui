@@ -6,12 +6,12 @@
 [AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md) 与
 [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)。
 
-## 功能盘点（2026-12-23）
+## 功能盘点（2026-12-25 复核）
 
 本表区分“已经落地的能力”和“仍存在或可验证性不足的边界”，不把设计目标
 当作已实现功能。逐模块明细和构建入口见后续章节。
 
-2026-12-23 按最新代码、测试与文档复核：本表结论未变。2026-12-24 按作者
+本表按最新代码、测试与文档复核（2026-12-25）。2026-12-24 按作者
 调整，待办优先转向底座基础能力：当前优先见
 [`IMPROVEMENTS.md`](IMPROVEMENTS.md) 的 IMP-50..54（UI 公开行为层、巽为风
 收尾与对外接口、GFx 收尾、弹层窗口）；原 IMP-30/31/45/49 暂缓，IMP-48
@@ -20,7 +20,7 @@
 | 功能面 | 已落地 | 当前边界或风险 |
 |---|---|---|
 | 原生核心与 Canvas | Wayland 窗口、xdg-popup/参数校验/关闭策略（B-806..818）、decoration-aware Window 测试（B-819）、输入/IME、Vulkan、字体与文本；颜色字形纹理回退（B-808）、Display P3 compositor applied（B-809）、Material 限制定案（B-810）、真实窗口帧/掩码 p95 基准（B-811）、Path/Paint/Layer/Image/Text/Material、路径裁剪、13 种合成模式、自定义 shader、离屏与设备丢失恢复 | 真正新几何的掩码仍同步生成；Path 布尔/变形和更多 Material 扩展按真实需求再开；颜色/位图字形没有矢量 outline |
-| UI 与巽为风 | 即时模式 UI、参考控件、主题/主题文件、动画、焦点/交互法则、DocumentFlow、Markdown（inline code、结构化表格、可选扩展与真实图片，B-784..786）、文件选择器、公开控件行为、measured 布局、滚动状态机与控件无障碍生成（B-791..794）、巽为风布局/样式、itemized 交互与公共几何契约（B-795..820）、C ABI、World/AT-SPI、why/where 与 patch；`xun.hpp`/`xun_json.hpp` 原型 | 不是 Qt/GTK 式保留控件树；巽为风仍是 prototype；真实 IME 的 action/cause、available actions 与 OSK 尚未完成端到端验证 |
+| UI 与巽为风 | 即时模式 UI、参考控件、主题/主题文件、动画、焦点/交互法则、DocumentFlow、Markdown（inline code、结构化表格、可选扩展与真实图片，B-784..786）、文件选择器、公开控件行为、measured 布局、滚动状态机与控件无障碍生成（B-791..794）、巽为风布局/样式、itemized 交互与公共几何契约（B-795..820）、C ABI、World/AT-SPI、why/where 与 patch；`xun.hpp`/`xun_json.hpp` 为 header-only 求解器与 JSON 投影 | 不是 Qt/GTK 式保留控件树；巽为风不持有交互状态真源，值由宿主经公开 behavior reducer 驱动；真实 IME 的 action/cause、available actions 与 OSK 尚未完成端到端验证 |
 | World / Agency / LAP | 稳定节点、快照、动作/命令、Grant、多客户端 Session、时间控制、输入注入、render/blob、UI/Canvas/AT-SPI 投影与 LAP 客户端 | IMP-44 已按多动作契约修正四项 Notepad 验收（B-783）；运行期授权 UI 尚未推广到全部参考应用 |
 | UNIX、桌面与托盘 | 原生文件句柄、shell/PTY、进程、inotify、journal；portal/PipeWire 捕获、OCR、KWin 窗口、EIS 输入和 KWin 托盘 | 远端 `fs_watch` 使用持久化快照轮询，`process_*` 经 unixd 读取对应主机 `/proc`；真实 KWin/EIS 半自动 smoke 待补；托盘只声明/验证 KWin |
 | 景 | 原生 Agent GUI/RPC、流式模型与工具过程、会话/FTS/分支比较与合并、目标/定时器/待办/长期记忆、操作账本、备份恢复、异步 jobs、远程 unixd、桌面控制、DeepSeek/Kimi 与 Kimi Batch；原生图片附件/artifact 输入（B-790） | 图片输入需显式启用 provider adapter，真实第三方视觉模型未在本轮调用；安全分类、日志脱敏和 backup guard 是 best-effort，不是沙箱或 DLP |
@@ -84,11 +84,11 @@ IMP-44 完成记录。
   `docs/LLM-LEXICON.md`（规范词表）、`docs/LLM-RECIPES.md`（可执行 recipe
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
   表现自由”，控件与快速入口是 demo/reference。
-- 公开 API 索引（B-634）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
-  文件自动生成（32 个共享库、758 个 C 符号、238 个头文件），
+- 公开 API 索引（B-634；2026-12-25 重新生成）：`docs/LLM-API-INDEX.md` 由 ABI 符号基线与公开头
+  文件自动生成（32 个共享库、774 个 C 符号、248 个头文件），
   `core.llm_api_index` 检查漂移；它只提供 C ABI/头文件可发现性，不替代自然
   语言词表。
-- 巽为风 Style 引擎 Phase 1 prototype（B-647 起）：header-only
+- 巽为风求解器（header-only，B-647 起；B-791..820 继续补齐交互与公共接口）：
   `include/libliui/xun.hpp` 提供 row/column/text/custom/overlay/grid、Hug/
   Fixed/weighted Fill（grid 子高度 Fill 暂不支持）、headless 文本测量与
   行盒、Role/Theme + 显式 State/StateStyle、Catalog/inspect/validate、
@@ -153,8 +153,13 @@ IMP-44 完成记录。
   B-741 增加 Scene 自动动画时钟（advance_to / solve_animated）；
   B-742 将轻量 Markdown 提升为公共 `libliui/ui/markdown.hpp`（景保留兼容包装）；
   B-743 景直接迁移到公共 Markdown，删除 `examples/jing/markdown.hpp` 兼容包装；
-  真实窗口示例
-  `libliui_xun_card_demo` 已验证；尚未
+  B-791..B-820 期间公开 UI 补上行为归约、measured flow/grid、滚动状态机与
+  控件无障碍生成，巽为风补上 min/max、wrap、grid 跨格、文本样式覆盖、
+  虚拟化 source index、itemized 控件的真实几何与 `EQUAL_WIDTH` 契约；
+  新增交互绑定（`InteractionBinding`）、`xun_interaction.hpp`、C ABI 会话
+  （`ui/xun.h`/`ui/xun.hpp`）、World/AT-SPI 投影（`xun_accessibility.hpp`）、
+  why/where、`set_interaction` patch 与 `grid_span_invalid` 诊断。
+  真实窗口示例 `libliui_xun_card_demo` 已验证；尚未
   实现 global role registry，以及高度 Hug 的 grid 行高 Fill。不改变
   现有 ABI/World/LAP。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、

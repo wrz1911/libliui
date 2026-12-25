@@ -1,9 +1,12 @@
-# 巽为风（Xun Wei Feng）Style 引擎设计草案
+# 巽为风（Xun Wei Feng）Style 引擎
 
-> 状态：设计草案（experimental）+ Phase 1 prototype（当前范围已验收）；
+> 状态：实验性设计文档 + header-only 实现（当前范围已验收并持续扩展）；
 > 尚不构成稳定 ABI、
-> 已承诺 API 或新的 LAP 协议。Phase 1 实现见
-> [include/libliui/xun.hpp](../include/libliui/xun.hpp)，仍有意保留的切口
+> 已承诺 API 或新的 LAP 协议。实现见
+> [include/libliui/xun.hpp](../include/libliui/xun.hpp)、
+> [xun_json.hpp](../include/libliui/xun_json.hpp)、
+> [xun_interaction.hpp](../include/libliui/xun_interaction.hpp) 与
+> [xun_accessibility.hpp](../include/libliui/xun_accessibility.hpp)，仍有意保留的切口
 > 见下文“实现现状”。名字同时是项目代号和实现约束（见下文“为什么叫巽为风”）。
 >
 > 相关文档：[LLM-NATIVE.md](LLM-NATIVE.md)、[THEMING.md](THEMING.md)、
@@ -682,9 +685,14 @@ xun.catalog
 9. 是否自动“snap”错误 token 到最近合法值？建议默认 fail + suggestions，
    不静默替换；需要单独政策与基准决定 snap。
 
-## 15.1 实现现状（Phase 1 prototype）
+## 15.1 实现现状（header-only，持续扩展）
 
-当前已开工的最小切片是单头文件、无窗口/GPU/World/LAP 依赖的
+以下保留 Phase 1 最初切片的清单，随后按 B 编号持续扩展；当前能力以
+`xun.hpp`、`xun_json.hpp`、`xun_interaction.hpp`、`xun_accessibility.hpp`、
+公开测试与 `catalog()` 为准。B-791..B-820 进一步补齐最小/最大尺寸、换行、
+grid 跨格、文本样式覆盖、虚拟化、交互绑定、C ABI 会话、World/AT-SPI 投影、
+why/where、`set_interaction` patch 与 itemized 控件几何契约。实现是单头文件、
+无窗口/GPU/World/LAP 依赖的
 [xun.hpp](../include/libliui/xun.hpp)：
 
 - `row` / `column` / `text`；
@@ -831,8 +839,11 @@ xun.catalog
   引擎不因该示例变成常驻/可见层；
 - `core.xun` headless 测试。
 
-**尚未实现**：全局 role registry。
-Phase 1 因此仍是有意的轻量原型，不持有 UI 真源，也不强迫应用迁移。
+**尚未实现**：全局 role registry（另有 `no_rtl_or_absolute_positioning`、
+`no_paint_extensions_in_xun`、`no_interactive_state_machine`；当前 4 条见
+`catalog().limitations`）。求解器仍是有意的轻量实现，不持有 UI 真源，也不
+强迫应用迁移；交互状态由宿主经公开 behavior reducer / `InteractionContext`
+持有。
 
 ## 15.2 验收记录（B-669，2026-12-21）
 

@@ -34,14 +34,6 @@
   输入面板只是实现，KWin 环境下未实际测到，未验证；
 - 文件选择器已决定采用公共 UI 自绘方案（B-463），不接入 XDG portal；flatpak/Document portal 授权不在当前范围；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
-- B2 大项剩余：
-  B-809 已决定 tone mapping 由 compositor 负责，无 YUV 消费者时不接入
-  color-representation 死 API；ICC 协议已接入但本轮无正向 applied 证据，
-  详见 `COLOR-MANAGEMENT.md`；应用级滚动锚定/深度视口局部重排（B-466）、HDR 输出编码/格式
-  （B-467）、内置 HDR/宽色域窗口的线性工作空间/最终合成（B-468）、
-  非 sRGB Texture/Image 源颜色空间入口（B-469）和软件层 HDR 原始输出/
-  名义亮度验证（B-470）、默认 SDR 线性工作空间（B-471）与应用级重新
-  栅格化策略（B-472）已完成；
 - 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；
 
 ## 2. 未来平台工作（不阻塞 Linux）
@@ -78,6 +70,15 @@ Linux 唯一支持、Arch Linux rolling 基线、Wayland only、无 X11、system
 C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT 许可、
 不使用 Qt/GTK/SDL/GLFW/GLib/ImGui、不实现 MCP server、不做真实显示器
 亮度/色彩仪器测量。这些都是已确定约束，不再列为开放问题。
+
+B2 颜色管理大项已收口：tone mapping 与 color-representation 由 B-809 决定
+（tone mapping 归 compositor；无 YUV 消费者时不接入 color-representation），
+ICC 协议已接入但没有本轮正向 applied 证据；Material 限制由 B-810 定案
+（4 纹理、256B UBO、256 slots、RGBA16F 单输出；C4 per-draw 参数暂缓）。
+应用级滚动锚定、HDR 输出编码/线性工作空间、非 sRGB 源颜色空间、默认 SDR
+线性工作空间与重新栅格化（B-466..B-472）已完成。详见
+[`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)、
+[`MATERIAL.md`](MATERIAL.md) 与 [`history/DECISIONS.md`](history/DECISIONS.md)。
 
 托盘隐藏也已定边界：当前只声明/验证 KWin（KDE Plasma 6），其他合成器
 尚未评估；接受 xdg-shell 最小化 + 激活恢复的现状（B-779），见
