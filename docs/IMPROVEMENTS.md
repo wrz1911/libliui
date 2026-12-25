@@ -121,9 +121,10 @@
     真实 KWin 对 Display P3 返回 applied。ICC creator 已接入但本轮无 ICC 正向
     applied 证据；自定义 tone mapper、客户端 ICC 转换与无 YUV 消费者的
     color-representation 明确不做，理由和复现见 [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)。
-  - Material 限制：C4 per-draw 参数暂缓，RGBA16F 单输出、4 个额外纹理槽、
-    每 Renderer 256 个 uniform 槽按真实消费者决定是否放宽（见
-    [`MATERIAL.md`](MATERIAL.md)）。
+  - B-810 Material 限制关闭：边界测试覆盖非法纹理/uniform 槽和 65-float UBO，
+    真实窗口 64 项 material-create 60 帧通过。维持 4 纹理、256B UBO、256 动态
+    uniform slots、RGBA16F 单输出与 C4 per-draw 暂缓；没有消费者证据不新增
+    capability ABI。重开条件和基准见 [`MATERIAL.md`](MATERIAL.md)。
   - 性能：新几何掩码同步生成（无异步/批量）、GPU timing 只覆盖 stencil batch、
     真实窗口帧基准待补（[`CANVAS-ROADMAP.md`](CANVAS-ROADMAP.md) P4）。
   - 验收：上述各项分别给出实现或明确的“继续不做”结论与验证；不改变现有

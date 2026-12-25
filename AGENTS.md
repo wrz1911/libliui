@@ -233,6 +233,10 @@
   和真实 HDR/ICC 准确度必须分开报告。当前 KWin 仅实测 Display P3 applied；ICC 无
   正向 applied 不伪报。tone mapping 由 compositor 负责，无 YUV 消费者不增加
   color-representation 死 API，set_color_icc 不等于客户端 ICC 像素转换。
+- **Material 限制定案（2026-12-25，B-810）**：4 纹理、256B UBO、256 动态
+  uniform slots、RGBA16F 单输出和 C4 per-draw 暂缓均有边界/窗口基准支撑；64 项
+  负载通过不冒充 256 槽压力测试。没有真实消费者帧预算证据不扩大 ABI，重开条件
+  和 LIBLIUI_WINDOW_BENCH_MODES 用法见 MATERIAL.md。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

@@ -9,6 +9,22 @@ D0 基准已补（见 `PERFORMANCE.md`）。
 非线性 Layer、设备丢失等失败边界测试。C1–C3 已接受为当前边界，C4 暂缓；
 D0 已给出 filter/Paint/churn 数据，后续只在真实需求和基准支持下重开。
 
+## B-810：限制收尾决定（2026-12-25）
+
+- 离屏边界测试覆盖额外纹理槽 4、legacy uniform 槽 4、65 floats（超过
+  256B UBO）被拒绝，合法纹理/uniform/UBO 能到达 shader；
+  `core.canvas_core_offscreen` 通过。
+- 真实窗口 `material-create` 64 项、60 帧通过：record median 0.0122 ms、
+  p95 0.0459 ms，GPU draw median 0.6202 ms，present latency median
+  8.5395 ms。该数据只描述当前 64 项负载，不声称 256 槽压力测试通过。
+- **维持现有限制**：4 个额外纹理、112B push constant、256B UBO、每 Renderer
+  256 个动态 uniform slots、RGBA16F 单输出、受控 4 顶点 strip。C4 per-draw
+  参数继续暂缓，也不为文档新增 capability ABI。
+- **重新评估触发条件**：真实消费者提交可复现场景，证明上述限制导致功能缺失或
+  帧预算不达标，并同时给出资源生命周期/设备恢复测试。当前没有这种证据。
+- `scripts/bench-window-canvas.sh` 支持 `LIBLIUI_WINDOW_BENCH_MODES` 选择
+  `material-create`、`material-filter`、`material-paint` 和 capture 模式。
+
 ## 1. 结论
 
 Material v0 的定位是**受控的离屏着色器滤镜 + Paint 材质**，不是任意 GPU

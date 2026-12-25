@@ -16,7 +16,10 @@ cmake --build --preset bench-local --target libliui_window_canvas_bench \
 
 paths="${LIBLIUI_WINDOW_BENCH_PATHS:-64}"
 frames="${LIBLIUI_WINDOW_BENCH_FRAMES:-30}"
-for mode in reuse recreate new; do
+# Whitespace-separated modes: reuse recreate new capture-sync capture-async
+# material-filter material-paint material-create.
+modes="${LIBLIUI_WINDOW_BENCH_MODES:-reuse recreate new}"
+for mode in ${modes}; do
     build-bench-local/tests/benchmark/libliui_window_canvas_bench \
         "$mode" "$paths" "$frames"
 done
