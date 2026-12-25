@@ -71,6 +71,7 @@ ctest --test-dir build-jing-release --output-on-failure \
   -R '^(core\.popup_c|core\.popup_wayland|ui\.popup_controller)$'
 ```
 
-附加说明：本批复跑 `core.window_state` 时，既有 `shadow_margin == 24` 断言连续
-失败；B-806/B-807 diff 未修改 `set_shadow/update_margin`，该失败单独留给 review，
-不计入 popup 通过项，也不据此声称全量回归通过。
+B-819 已修正该环境假设：`core.window_state` 在 `set_shadow` 同时读取实际
+ decoration，client-side 期望 margin 24、server-side 期望 0，模式未知会失败而
+ 不是跳过。当前 KWin `--require-wayland` 实测 `client margin=24 expected=24`，
+ 测试通过；历史失败不再作为 popup 缺陷或全量通过依据。

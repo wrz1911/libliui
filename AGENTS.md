@@ -281,6 +281,9 @@
 - **popup positioner 参数（2026-12-25，B-818）**：anchor width/height 必须
   >0，C/C++ 默认 1x1；公共入口和 wl 构造都在协议前拒绝零/负尺寸。不能依赖
   compositor 协议错误处理非法输入，纯 C 与真实 KWin smoke 都要覆盖。
+- **Window 阴影环境假设（2026-12-25，B-819）**：set_shadow 断言必须读取同一
+  时刻 decoration，CSD 期望 24、SSD 期望 0，模式未知失败；不能默认 CSD，也不能
+  把环境差异/SKIP 写成通过。当前 KWin --require-wayland 已实测 client=24 通过。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

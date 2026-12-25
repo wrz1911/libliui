@@ -34,6 +34,8 @@ struct Results {
     bool server_decorations = false;
     bool client_decorations = false;
     int shadow_margin = -1;
+    bool shadow_decoration_known = false;
+    bool shadow_client_side = false;
     std::optional<WindowState> state;
     std::optional<WindowState> sized_state;
     std::optional<WindowState> maximized_state;
@@ -95,6 +97,10 @@ int main(int argc, char **argv) {
         results.min_size = window_ptr->set_min_size(256, 160).has_value();
         results.set_size = window_ptr->set_size(420, 260).has_value();
         results.shadow = window_ptr->set_shadow(24, 12).has_value();
+        const auto shadow_state = window_ptr->state();
+        results.shadow_decoration_known = shadow_state.has_value();
+        results.shadow_client_side = shadow_state.has_value() &&
+                                     shadow_state->client_side_decorations;
         // 透明输出只是切换帧清屏的 alpha；打开再关回去，不影响后面的断言。
         results.transparent = window_ptr->set_transparent(true).has_value() &&
                               window_ptr->set_transparent(false).has_value();
@@ -209,7 +215,14 @@ int main(int argc, char **argv) {
     CHECK(results.decoration_mode);
     CHECK(results.shadow);
     CHECK(results.transparent);
-    CHECK(results.shadow_margin == 24);
+    CHECK(results.shadow_decoration_known);
+    if (results.shadow_decoration_known) {
+        const int expected_shadow = results.shadow_client_side ? 24 : 0;
+        std::printf("window shadow: decoration=%s margin=%d expected=%d\n",
+                    results.shadow_client_side ? "client" : "server",
+                    results.shadow_margin, expected_shadow);
+        CHECK(results.shadow_margin == expected_shadow);
+    }
     if (require_server_decorations) {
         CHECK(results.server_decorations);
     }

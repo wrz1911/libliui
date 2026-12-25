@@ -213,10 +213,10 @@
   - 验收：拒绝 `<= 0` 等非法 positioner 参数，返回 `INVALID_ARGUMENT`；
     纯 C 校验测试；文档同步。
 
-- [ ] **IMP-62（P2）`core.window_state` 的环境假设**
-  - 现状：[`POPUP.md`](POPUP.md) 记录真实 KWin 会话下
-    `shadow_margin == 24` 断言失败；该断言假设客户端装饰，server-side
-    decoration 下 margin 为 0。
+- [x] **IMP-62（P2，已完成 B-819）`core.window_state` 的环境假设**
+  - B-819 在 `set_shadow` 同一时刻记录实际 decoration：client-side 期望
+    margin 24，server-side 期望 0，状态未知则测试失败而非跳过。当前 KWin
+    `--require-wayland` 实测 client/margin=24/expected=24，通过。
   - 验收：按 decoration 模式条件化断言或显式参数；在有 Wayland 会话的环境
     复跑并记录；不得把 SKIP 或环境差异记成全量通过。
 
