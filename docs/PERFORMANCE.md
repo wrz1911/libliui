@@ -3,6 +3,38 @@
 性能数字不是跨机器常数；这里记录用途、环境和一次可复现的运行，仅用于
 发现退化方向和确认优化目标，不用作 CI 的绝对门槛。
 
+## B-811：真实窗口帧与掩码尾延迟（2026-12-25）
+
+环境：当前 KWin/Wayland、Intel ARL/Mesa，64 条 rounded-rect Path、60 个记录帧、
+5 个 warmup 帧。以下是单次主机的诊断数据，不是跨机器 CI 门槛。
+
+| 模式 | CPU record median/p95 ms | draw GPU median/p95 ms | stencil GPU median/p95 ms | present median/p95 ms | frame interval median/p95 ms |
+|---|---:|---:|---:|---:|---:|
+| reuse | 0.0344 / 0.1321 | 1.2551 / 2.7422 | 无新掩码样本 | 9.1044 / 13.8219 | 4.7080 / 9.6063 |
+| recreate | 0.0531 / 0.1539 | 1.2520 / 2.8659 | 无新掩码样本 | 9.1143 / 13.9660 | 4.6961 / 9.6850 |
+| new | 1.1087 / 1.5572 | 1.4853 / 2.8837 | 1.6695 / 3.8047 | 7.4871 / 11.6589 | 9.4591 / 14.4685 |
+
+这些阶段分别测量 CPU 记录、最终 draw、queued stencil mask、compositor present
+和调度间隔，**不能相加伪造成一个精确总帧时间**。`new` 的 57 个 stencil 样本
+证明真实窗口 GPU timing 不再只有最终 draw 或只有 stencil 单阶段中位数。
+
+同次 stencil 微基准：cache hit 约 0；重建同几何命中 0.002 ms/iter；新路径
+128/256/512/1024 分段为 0.581/0.590/3.477/6.719 ms/iter，对应 GPU median
+0.068/0.102/0.223/0.690 ms；CPU fallback 512 为 1.853 ms/iter。
+
+**决定**：当前 64 新几何负载的 p95 没有给出异步/批量重写的帧预算依据，继续
+使用同步掩码与既有批量 flush。若真实消费者给出更短帧预算，且复现场景显示新几何
+同步生成或 p95 成为主导，再评估临时资源复用、批量或异步生成。高分段 1024 的
+6.719 ms/iter 是重开预警，不是当前 64 路径负载的失败结论。
+
+复现：
+
+```sh
+LIBLIUI_WINDOW_BENCH_FRAMES=60 LIBLIUI_CI_JOBS=4 \
+  bash scripts/bench-window-canvas.sh
+LIBLIUI_CI_JOBS=4 bash scripts/bench-canvas.sh
+```
+
 ## 覆盖范围
 
 `tests/media/bench.cpp` 测量纯 CPU、无 GPU/字体测量依赖的路径：

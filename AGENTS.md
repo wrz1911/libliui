@@ -237,6 +237,10 @@
   uniform slots、RGBA16F 单输出和 C4 per-draw 暂缓均有边界/窗口基准支撑；64 项
   负载通过不冒充 256 槽压力测试。没有真实消费者帧预算证据不扩大 ABI，重开条件
   和 LIBLIUI_WINDOW_BENCH_MODES 用法见 MATERIAL.md。
+- **掩码与真实帧基准（2026-12-25，B-811）**：CPU record、整段 draw GPU、
+  stencil mask GPU、present latency 和 frame interval 必须分开解读，median 与 p95
+  都要记录，不能相加伪装总帧时间。当前 64 新几何 p95 未超帧预算，保持同步掩码；
+  高分段微基准是重开预警，不把单次主机结果当普遍保证。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

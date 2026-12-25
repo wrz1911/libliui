@@ -112,7 +112,7 @@
   - 来源：[`xun.hpp`](../include/libliui/xun.hpp)、
     [`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) §10.3/§15.1。
 
-- [ ] **IMP-53（P1，进行中）GFx 收尾（合并原 IMP-48）**
+- [x] **IMP-53（P1，已完成 B-808..811）GFx 收尾（合并原 IMP-48）**
   - 当前进度（B-808）：颜色/位图字形的真实纹理回退已在 Atlas 中存在，本轮把
     emoji 测试从返回码升级为离屏非透明、多颜色像素验证，`core.canvas_core_offscreen`
     通过。颜色位图没有矢量轮廓，`outline_supported=false` 与 outline UNSUPPORTED
@@ -125,8 +125,11 @@
     真实窗口 64 项 material-create 60 帧通过。维持 4 纹理、256B UBO、256 动态
     uniform slots、RGBA16F 单输出与 C4 per-draw 暂缓；没有消费者证据不新增
     capability ABI。重开条件和基准见 [`MATERIAL.md`](MATERIAL.md)。
-  - 性能：新几何掩码同步生成（无异步/批量）、GPU timing 只覆盖 stencil batch、
-    真实窗口帧基准待补（[`CANVAS-ROADMAP.md`](CANVAS-ROADMAP.md) P4）。
+  - B-811 性能收尾：真实窗口基准新增 interval/draw/stencil/present p95，并跑过
+    reuse/recreate/new 三种 64 路径 60 帧模式及 stencil 微基准。new 模式 record
+    median/p95 1.1087/1.5572 ms、stencil GPU p95 3.8047 ms、interval p95
+    14.4685 ms；当前无帧预算证据支持异步化，保持同步掩码并记录高分段/复杂消费者
+    重开条件。IMP-53 全部完成，详见 [`PERFORMANCE.md`](PERFORMANCE.md)。
   - 验收：上述各项分别给出实现或明确的“继续不做”结论与验证；不改变现有
     Path/Text 公开语义；ABI 快照/索引/文档同步；位图字形不得伪造矢量轮廓。
   - 来源：[`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)、

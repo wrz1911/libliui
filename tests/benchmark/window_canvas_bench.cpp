@@ -361,25 +361,28 @@ int main(int argc, char **argv) {
     std::printf(
         "window canvas: mode=%-8s paths=%-3d frames=%-3d warmup=%zu "
         "record_median_ms=%.4f record_p95_ms=%.4f "
-        "interval_median_ms=%.4f\n",
+        "interval_median_ms=%.4f interval_p95_ms=%.4f\n",
         std::string(mode).c_str(), path_count, frame_count, warmup_frames,
         percentile(record_ms, 0.5), percentile(record_ms, 0.95),
-        percentile(frame_interval_ms, 0.5));
+        percentile(frame_interval_ms, 0.5),
+        percentile(frame_interval_ms, 0.95));
     if (!gpu_ms.empty()) {
         std::printf(
             "window canvas gpu: mode=%-8s paths=%-3d draw_samples=%zu "
-            "draw_gpu_median_ms=%.4f stencil_samples=%zu "
-            "stencil_gpu_median_ms=%.4f\n",
+            "draw_gpu_median_ms=%.4f draw_gpu_p95_ms=%.4f "
+            "stencil_samples=%zu stencil_gpu_median_ms=%.4f "
+            "stencil_gpu_p95_ms=%.4f\n",
             std::string(mode).c_str(), path_count, gpu_ms.size(),
-            percentile(gpu_ms, 0.5), gpu_stencil_ms.size(),
-            percentile(gpu_stencil_ms, 0.5));
+            percentile(gpu_ms, 0.5), percentile(gpu_ms, 0.95),
+            gpu_stencil_ms.size(), percentile(gpu_stencil_ms, 0.5),
+            percentile(gpu_stencil_ms, 0.95));
     }
     if (!present_ms.empty()) {
         std::printf(
             "window canvas present: mode=%-8s paths=%-3d samples=%zu "
-            "present_latency_median_ms=%.4f\n",
+            "present_latency_median_ms=%.4f present_latency_p95_ms=%.4f\n",
             std::string(mode).c_str(), path_count, present_ms.size(),
-            percentile(present_ms, 0.5));
+            percentile(present_ms, 0.5), percentile(present_ms, 0.95));
     }
     if (capture_mode) {
         std::printf(

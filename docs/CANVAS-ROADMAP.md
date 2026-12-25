@@ -35,7 +35,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/italic/underline/strikethrough/overline、run 级 family/weight、行高/字距、装饰颜色/厚度（B-592/B-598/B-757）；Text outline Path（B-593）与 outline_supported 能力查询（B-759）；BuiltLayout 缓存（B-594）；颜色/位图字形真实 BGRA 纹理回退与多颜色离屏像素验证（B-808） | 颜色/位图字形没有矢量轮廓，outline 保持 UNSUPPORTED；装饰/阴影不在轮廓内 |
 | Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | v0 缺口与下一批候选见 [`MATERIAL.md`](MATERIAL.md)；无 ImGui 式任意用户 draw callback，以 Material/Layer 为受控扩展入口 |
 | World | Canvas 状态/对象与 Agency 投影；B-764 所有者作用域关联既有 draw* 并发布 `:draw` 子节点 | 关联仍要求调用方显式 begin/end；不做自动推断 |
-| 性能 | GPU fill mask、内容键缓存、LRU、微基准、真实窗口 CPU/GPU/present 基准 | 真正新几何的掩码仍同步生成；CPU 记录、GPU draw、present 与 capture/readback 必须分开解读 |
+| 性能 | GPU fill mask、内容键缓存、LRU、微基准、真实窗口 CPU record/draw GPU/stencil GPU/present/interval median+p95（B-811） | 真正新几何的掩码仍同步生成；各阶段不能相加伪装总帧时间，高分段/复杂消费者触发重新评估 |
 
 ## 3. 对照结论
 
@@ -142,18 +142,19 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   实例 ID、完整文本、run 样式/装饰/tag、fallback 与 max_width 为键做线程
   局部 16 项 LRU；跨 Painter/帧复用，布局不存 atlas UV；无公共 ABI 变化；
 - 文本样式扩展已补（B-757）：斜体字面、run 级 family/weight、line_height、
-  letter_spacing、decoration_color/decoration_thickness；尚未完成的是
-  颜色/位图字形的真实轮廓/纹理替代路径（B-759 已提供查询与回退）；
+  letter_spacing、decoration_color/decoration_thickness；
+  颜色位图保持真实纹理回退且无矢量轮廓（B-808 已做多颜色像素验证）；
 - 旧式 draw* 与 World/Agency 对象身份的关联已补（B-764）：所有者用
   `begin_legacy_draw`/`end_legacy_draw` 声明范围，Canvas 公开观察钩子计数，
   `sync` 发布 `:draw` 子节点；不自动推断私有状态。
 
-### P4：性能
+### P4：性能（B-811 已收尾）
 
-- 先补真实窗口帧基准：持久复用 Path、每帧重建相同几何、每帧不同几何；
-- 只有真实帧数据证明成本值得时，再优化新几何的同步掩码生成、临时资源复用、
-  批量/异步生成或文本布局缓存；
-- 不因微基准单独扩大公共 ABI 或重写渲染架构。
+- 真实窗口已覆盖持久复用、每帧重建相同几何和每帧新几何，并输出 CPU record、
+  draw GPU、stencil GPU、present 与 interval 的 median/p95；
+- 当前 64 新几何 p95 未给出异步化依据，保持同步掩码与既有批量 flush；
+- 真实消费者若证明同步生成主导帧预算，再重开临时资源复用、批量/异步生成；
+- 不因微基准单独扩大公共 ABI 或重写渲染架构，数据见 `PERFORMANCE.md`。
 
 ### 后置评估：Path 布尔运算/变形（B-781，当前不做）
 
