@@ -95,6 +95,27 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
 可选的 `ui::InteractionContext` 托管交互法，也可以继续自行实现。未使用该
 对象时，公开层仍只提供局部、显式的事件入口无状态辅助（B-749）。
 
+## 1.1 Itemized 控件行为与几何（B-815/B-817/B-820）
+
+- `behavior_desc.item_rects` 与 `a11y_control_desc.item_rects` 都有
+  `item_count` 个矩形，使用与 `bounds` **相同的绝对/surface 坐标空间**，不是
+  相对 `bounds.x/y` 的偏移。巽为风从 SolvedNode 子项 box 直接提供这些矩形。
+- 命中优先级：真实 `item_rects`；宿主显式 `item_index`；只有显式
+  `LIBLIUI_UI_BEHAVIOR_GEOMETRY_EQUAL_WIDTH` /
+  `LIBLIUI_UI_A11Y_CONTROL_GEOMETRY_EQUAL_WIDTH` 才允许默认等分。单项可直接
+  使用 bounds。多项缺几何时，behavior 不猜测选择，a11y 生成返回
+  `INVALID_ARGUMENT`；键盘导航不依赖指针几何。
+- 巽为风 select/tabs/segmented 的 `item_count=0` 表示自动使用直接非 exempt
+  子项数，非零必须精确一致。B-820 起 itemized 绑定禁止 `layout_exempt` 子项，
+  parse/solve/patch 返回 `interaction_invalid`；指示条和装饰应移到控件外或
+  overlay，不能混作可选 item。
+- 虚拟化只输出可见 SolvedNode，但父节点保留 `source_child_count`，可见子项
+  保留 `source_index`。`reduce_item_interaction` 和 a11y selected 使用原始索引，
+  不把压缩数组下标当作 item id，也不为 offscreen 项伪造节点。
+- Enter/KP Enter/Space/Escape 的 auto-repeat 被忽略；方向键/Home/End/Page
+  保留，因此 slider 连续调整及 tabs/select/segmented 导航可重复。宿主持有
+  BehaviorState 和 checked/open/selected/value，reducer 不创建控件树。
+
 ## 2. B3 方向决定
 
 用户于 2026-12-18 确认：

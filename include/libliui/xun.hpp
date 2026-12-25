@@ -432,6 +432,11 @@ interaction_validation_error(const Node &node) {
         return "interaction step must be finite and non-negative";
     }
     const std::size_t count = interaction_child_count(node);
+    if (interaction_uses_items(binding.kind) &&
+        std::any_of(node.children.begin(), node.children.end(),
+                    [](const Node &child) { return child.layout_exempt; })) {
+        return "itemized interaction cannot contain layout_exempt children; move decorations outside the control";
+    }
     if (!interaction_uses_items(binding.kind)) {
         if (binding.item_count != 0) {
             return "item_count is only valid for select, tabs and segmented";
@@ -2058,7 +2063,7 @@ diagnostic_suggestions(DiagnosticCode code) {
         case DiagnosticCode::interactive_overlap:
             return {"separate overlapping interactive hit areas or assign explicit priority"};
         case DiagnosticCode::interaction_invalid:
-            return {"use a non-empty event; itemized controls need children and item_count=0 for auto or the exact child count"};
+            return {"use a non-empty event; itemized controls need non-exempt children, item_count=0 for auto or the exact child count; move exempt decorations outside"};
         case DiagnosticCode::scale_invalid:
             return {"set Style::scale to a positive finite number"};
     }

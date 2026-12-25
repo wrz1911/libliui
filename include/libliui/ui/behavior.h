@@ -39,7 +39,8 @@ typedef struct libliui_ui_behavior_desc {
     int32_t selected;    /* current selected item, -1 for none */
     float value;   /* current normalized slider value, clamped to 0..1 */
     float step;    /* 0 = continuous pointer / 0.01 keyboard step */
-    /* Optional exact item geometry in bounds coordinates, item_count entries.
+    /* Optional exact item geometry in the same absolute/surface coordinate
+     * space as bounds (not bounds-relative offsets), item_count entries.
      * Without it, multi-item pointer geometry requires EQUAL_WIDTH or an
      * explicit input.item_index. */
     const libliui_rect *item_rects;

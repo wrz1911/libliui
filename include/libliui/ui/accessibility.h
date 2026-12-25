@@ -118,7 +118,8 @@ typedef struct libliui_ui_a11y_control_desc {
     const uint64_t *item_ids;
     const char *const *item_names;
     const uint32_t *item_name_lengths;
-    const libliui_rect *item_rects; /* optional geometry override */
+    /* Optional exact geometry, same coordinate space as bounds (not relative). */
+    const libliui_rect *item_rects;
     uint64_t popup_id;              /* select open MENU id */
     libliui_rect popup_bounds;
     uint32_t geometry_flags; /* libliui_ui_a11y_control_geometry bits */

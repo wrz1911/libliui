@@ -1885,7 +1885,7 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
         fail(error, field_path(path, "interaction"), std::string(*issue));
         error.code = "interaction_invalid";
         error.suggestions = {
-            "use item_count=0 for auto or the exact direct child count; add child items for select/tabs/segmented"};
+            "use item_count=0 for auto or the exact direct child count; itemized controls cannot contain layout_exempt children"};
         return false;
     }
     return true;

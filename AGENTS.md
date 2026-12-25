@@ -293,6 +293,10 @@
   `layout_exempt` 子项；B-815 新增的 `item_rects`/`geometry_flags`
   （behavior/a11y）未写入 PUBLIC-UI-CONTRACT，`bounds coordinates` 注释
   有歧义。
+- **itemized 公共契约（2026-12-25，B-820）**：itemized 绑定禁止 layout_exempt
+  子项，指示条/装饰放控件外或 overlay；parse/solve/patch 给 interaction_invalid。
+  item_rects 与 bounds 同绝对/surface 坐标，EQUAL_WIDTH 必须显式；缺几何走
+  item_index/拒绝生成。repeat 与虚拟化 source index 规则集中在 PUBLIC-UI-CONTRACT。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

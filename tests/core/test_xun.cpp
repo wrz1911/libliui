@@ -2398,6 +2398,24 @@ int main() {
         return 1;
     }
 
+    Scene exempt_tabs_scene = binding_validation_scene;
+    Node exempt_indicator;
+    exempt_indicator.id = "exempt-indicator";
+    exempt_indicator.kind = Kind::custom;
+    exempt_indicator.leaf = "indicator";
+    exempt_indicator.layout_exempt = true;
+    exempt_indicator.layout.width = SizeSpec::fixed(Length::px(1.0f));
+    exempt_indicator.layout.height = SizeSpec::fixed(Length::px(1.0f));
+    exempt_tabs_scene.root.children.push_back(exempt_indicator);
+    const auto exempt_tabs_plan = engine->solve(
+        *theme, exempt_tabs_scene, Viewport{200.0f, 100.0f});
+    if (!check(exempt_tabs_plan.has_value() &&
+                   has_code(*exempt_tabs_plan,
+                            DiagnosticCode::interaction_invalid),
+               "itemized controls reject layout_exempt decorative children")) {
+        return 1;
+    }
+
     std::printf("xun headless layout test passed\n");
     return 0;
 }

@@ -1092,6 +1092,15 @@ int main() {
         return 1;
     }
 
+    const auto exempt_tabs = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"tabs","kind":"row","interaction":{"kind":"tabs","event":"tabs"},"children":[{"id":"a","kind":"text","text":"A"},{"id":"b","kind":"text","text":"B"},{"id":"indicator","kind":"custom","leaf":"indicator","layout_exempt":true}]}})");
+    if (!check(!exempt_tabs.has_value() &&
+                   exempt_tabs.error().code == "interaction_invalid" &&
+                   !exempt_tabs.error().suggestions.empty(),
+               "JSON itemized controls reject exempt decorative children")) {
+        return 1;
+    }
+
     std::printf("xun JSON test passed\n");
     return 0;
 }
