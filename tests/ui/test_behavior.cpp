@@ -46,11 +46,12 @@ libliui::ui::BehaviorResult pointer_reduce(
 libliui::ui::BehaviorResult key_reduce(
     const libliui::ui::BehaviorDesc &desc,
     libliui::ui::BehaviorState &state, std::uint32_t keysym,
-    bool pressed = true) {
+    bool pressed = true, bool repeat = false) {
     libliui_core_key_event key{};
     key.struct_size = sizeof(key);
     key.keysym = keysym;
     key.pressed = pressed;
+    key.repeat = repeat;
     libliui_ui_event event{};
     event.struct_size = sizeof(event);
     event.type = LIBLIUI_UI_EVENT_KEY;
@@ -254,6 +255,40 @@ int main() {
                   !state.pressed && !state.dragging &&
                   state.active_index == -1,
               "disabled controls clear transient state without activation");
+    }
+
+    {
+        auto control = desc(BehaviorKind::button);
+        BehaviorState state;
+        state.focused = true;
+        auto result = key_reduce(control, state, XKB_KEY_space, true, false);
+        check(result.clicked, "button accepts the initial activation key");
+        result = key_reduce(control, state, XKB_KEY_space, true, true);
+        check(!result.handled && !result.clicked,
+              "button ignores repeated activation keys");
+        control.kind = BehaviorKind::toggle;
+        result = key_reduce(control, state, XKB_KEY_Return, true, true);
+        check(!result.handled && !result.clicked && !result.checked,
+              "toggle ignores repeated activation keys");
+    }
+
+    {
+        auto control = desc(BehaviorKind::slider);
+        control.value = 0.5f;
+        control.step = 0.1f;
+        BehaviorState state;
+        state.focused = true;
+        const auto result = key_reduce(control, state, XKB_KEY_Right,
+                                       true, true);
+        check(result.value_changed && near(result.value, 0.6f),
+              "slider keeps directional auto-repeat");
+        control = desc(BehaviorKind::tabs);
+        control.item_count = 2;
+        control.selected = 0;
+        const auto tab_result = key_reduce(control, state, XKB_KEY_Right,
+                                           true, true);
+        check(tab_result.selection_changed && tab_result.selected == 1,
+              "tabs keep directional auto-repeat navigation");
     }
 
     {

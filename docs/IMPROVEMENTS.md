@@ -198,9 +198,11 @@
   - 验收：与 columns 同一上限制（如 1024）、超限产生
     `grid_span_invalid` 与 suggestions、拒绝巨大分配；测试覆盖。
 
-- [ ] **IMP-60（P2）behavior reducer 键盘 repeat**
-  - 现状：`reduce_key` 只检查 `key.pressed`，不检查 `key.repeat`，长按
-    Enter/Space 会连续触发 clicked/toggle。
+- [x] **IMP-60（P2，已完成 B-817）behavior reducer 键盘 repeat**
+  - B-817 在 `reduce_key` 入口忽略 Enter/KP Enter/Space/Escape 的 auto-repeat，
+    不产生 handled/clicked；方向键/Home/End/Page 保留，slider 连续调整和 tabs
+    导航可用。`item_index` 注释限定 select/tabs/segmented，button/toggle/
+    slider/tabs repeat 回归测试通过。
   - 验收：明确并实现 repeat 策略（激活键忽略 repeat；slider 方向键可保留），
     写入契约与测试；`item_index` 注释同步限定适用 kind。
 

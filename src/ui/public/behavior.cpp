@@ -170,6 +170,9 @@ void reduce_key(const libliui_ui_behavior_desc &desc,
     const bool activate_key = key.keysym == XKB_KEY_Return ||
                               key.keysym == XKB_KEY_KP_Enter ||
                               key.keysym == XKB_KEY_space;
+    if (key.repeat && (activate_key || key.keysym == XKB_KEY_Escape)) {
+        return;
+    }
     if (desc.kind == LIBLIUI_UI_BEHAVIOR_BUTTON ||
         desc.kind == LIBLIUI_UI_BEHAVIOR_TOGGLE) {
         if (activate_key) {

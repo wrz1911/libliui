@@ -274,6 +274,10 @@
 - **grid row_span 上限（2026-12-25，B-816）**：row_span 最大 1024，JSON parse
   必须给 grid_span_invalid/suggestions；C++ solver 也必须在 occupancy resize 前
   钳制并诊断，不能只保护 JSON 入口。极大值测试用于证明分配安全，不制造巨型矩阵。
+- **behavior 键盘 repeat（2026-12-25，B-817）**：离散激活 Enter/Space/Escape
+  必须在 reduce_key 入口忽略 auto-repeat，不能反复 clicked/toggle；方向/Home/
+  End/Page 保留给 slider 连续调整和菜单导航。item_index 注释只承诺 select/
+  tabs/segmented，其他 kind 使用 -1。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

@@ -58,8 +58,9 @@ typedef struct libliui_ui_behavior_state {
 typedef struct libliui_ui_behavior_input {
     uint32_t struct_size; /* sizeof(libliui_ui_behavior_input) */
     const libliui_ui_event *event;
-    /* Optional host hit-test override. -1 derives an index from bounds;
-     * non-negative values support select popup items outside the trigger. */
+    /* Optional host hit-test override for select/tabs/segmented pointer
+     * dispatch; use -1 for other kinds. Non-negative values support select
+     * popup items outside the trigger and virtualized source indexes. */
     int32_t item_index;
 } libliui_ui_behavior_input;
 
