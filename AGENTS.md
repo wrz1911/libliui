@@ -307,6 +307,13 @@
   并入 `core.xun` 目标，任何新增头文件顶层函数必须 `inline`/模板。
   用最新 Release 与 Debug libliui 重建 yinpanqimen 均通过，golden 18 例与
   `--selftest` 通过；yinpanqimen 源码本身不需因本轮 API 变化修改。
+- **应用分层规范（2026-12-25，作者确认）**：新增 `docs/APP-LAYERING.md`：领域库
+  （算法/规则/数据/持久化，不依赖 libliui 与 UI）← 应用层（ViewState、纯
+  `build_scene`、意图映射）→ libliui 框架库（通用机制，无领域规则）。依赖单向：
+  应用→框架、应用→领域，领域不依赖框架、框架不依赖领域；数据源/意图接口只用值、
+  枚举和回调，不传 Widget/Scene/Window；业务状态在后端，UI 只持临时交互态；鼠标、
+  键盘、AT-SPI、LAP 走同一意图路径；测试分层与升级检查、反模式见该文档。参考实现
+  `~/jing/libqimen` + `~/jing/yinpanqimen`（`docs/BACKEND-HANDOFF.md`）。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

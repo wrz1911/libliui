@@ -299,6 +299,7 @@ cmake --build --preset jing -j 4
 |---|---|
 | 为什么做 libliui，“离为火”与工程公理 | [Principles](docs/PRINCIPLES.md) |
 | 当前分层、模块依赖与运行时 | [Architecture](docs/ARCHITECTURE.md) |
+| 应用如何拆分领域库、框架库与 GUI（领域/框架/应用分层） | [App Layering](docs/APP-LAYERING.md) |
 | 模块清单与可选模块 | [Modules](docs/MODULES.md) |
 | Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |
 | 绘图能力如何做到完备、如何扩展 | [Canvas Contract](docs/CANVAS-CONTRACT.md) |

@@ -93,6 +93,9 @@ libliui 当前持续维护、可验证的真实应用段，也是
 > 口径；研究、对比和阶段结论统一收录在
 > [`JING-RESEARCH.md`](history/JING-RESEARCH.md)，不替代当前实现说明。
 
+- [`APP-LAYERING.md`](APP-LAYERING.md)：**应用规范**；领域库 / libliui 框架库 /
+  应用层的解耦边界、接口与状态所有权、测试与升级约定（参考 `libqimen` 与
+  `yinpanqimen` 的分工）；
 - [`JING.md`](JING.md)：景（jing）——实现愿望的原生 Agent 窗口、数据与
   机器记忆、备份/恢复、容量/冷归档，以及 §6 的法律/用户知情与安全边界；
 - [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 本地能力服务、协议、systemd 与

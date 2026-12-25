@@ -15,6 +15,9 @@
 2. Use `docs/LLM-LEXICON.md` for canonical Chinese/English/API vocabulary;
    `docs/LLM-API-INDEX.md` is the generated list of all public C ABI symbols
    and public headers.
+   For building an application above the framework, read `docs/APP-LAYERING.md`
+   (domain library / framework / application boundaries; keep domain logic
+   headless and framework-independent).
 3. Copy or adapt a minimum program from `docs/LLM-RECIPES.md`; the smallest
    LAP scaffold is `examples/lap-starter/README.md` (target
    `libliui_lap_starter`).
