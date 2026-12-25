@@ -263,6 +263,10 @@
   控件的自动计数，不是零项；非零必须等于直接非 exempt 子项。parse/solve/patch
   都要给 interaction_invalid 与 suggestions，reducer/a11y 只使用同一 effective
   count helper，不能各自猜测。
+- **虚拟化 source index（2026-12-25，B-814）**：SolvedNode.children 可以压缩，
+  但 source_index/source_child_count 必须保留原始映射；reducer item_index、a11y
+  selected 和 child_boxes 绘制只能使用同一来源，offscreen 仍不生成节点。新增字段
+  同步 SolvedNode JSON/result schema，聚合字段继续追加在结构末尾。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

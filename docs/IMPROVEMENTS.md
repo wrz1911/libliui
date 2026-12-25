@@ -175,9 +175,11 @@
   - 验收：parse/solve 产生诊断与可执行 suggestions；behavior reducer 与
     a11y 投影共用同一计数来源；针对不一致/空项的测试。
 
-- [ ] **IMP-57（P0）虚拟化下的交互/无障碍索引一致**
-  - 现状：虚拟化跳过 offscreen 后压缩 `SolvedNode.children`；交互与
-    accessibility 用压缩索引推导 `selected_index`，`item_index` 也可能错位。
+- [x] **IMP-57（P0，已完成 B-814）虚拟化下的交互/无障碍索引一致**
+  - B-814 在 SolvedNode 末尾新增 `source_index/source_child_count`，所有放置
+    分支传递原始索引；虚拟化仍只生成可见节点。effective count 使用完整 source
+    数，`reduce_item_interaction` 传原始 item_index，a11y selected 与绘制坐标
+    同样按 source 映射，JSON/result schema 同步，六项定向测试通过。
   - 验收：暴露原始 source index 或保留映射；交互、投影与绘制使用同一
     索引；虚拟化列表的 selected/item 动作测试；不得伪造 offscreen 节点。
 

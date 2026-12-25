@@ -95,6 +95,24 @@ reduce_node_interaction(const SolvedNode &node, InteractionValues values,
     return std::optional<InteractionAction>{std::move(*action)};
 }
 
+inline std::expected<std::optional<InteractionAction>, ui::Error>
+reduce_item_interaction(const SolvedNode &parent, const SolvedNode &item,
+                        InteractionValues values, ui::BehaviorState &state,
+                        const libliui_ui_event &event) {
+    if (!parent.interaction ||
+        item.source_index > static_cast<std::size_t>(
+                                std::numeric_limits<std::int32_t>::max()) ||
+        item.source_index >= effective_interaction_item_count(
+                                 *parent.interaction,
+                                 interaction_child_count(parent))) {
+        return std::unexpected(
+            ui::make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    return reduce_node_interaction(
+        parent, values, state, event,
+        static_cast<std::int32_t>(item.source_index));
+}
+
 // Uses the existing public C event dispatcher in caller-specified target
 // order. The returned action is the first handled target, including hover or
 // drag actions with emit_event=false. Semantic values are never written back.

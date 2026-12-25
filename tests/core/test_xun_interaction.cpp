@@ -150,6 +150,37 @@ int main() {
               (*tab_action)->behavior.selected == 1,
           "reducer derives automatic tab count from direct children");
 
+    libliui::xun::SolvedNode virtual_parent;
+    virtual_parent.id = "virtual-tabs";
+    virtual_parent.box = libliui::xun::Box{0.0f, 0.0f, 200.0f, 40.0f};
+    virtual_parent.source_child_count = 100;
+    virtual_parent.interaction = libliui::xun::InteractionBinding{};
+    virtual_parent.interaction->kind = libliui::ui::BehaviorKind::tabs;
+    virtual_parent.interaction->event = "tabs";
+    virtual_parent.children.resize(2);
+    virtual_parent.children[0].id = "source-8";
+    virtual_parent.children[0].source_index = 8;
+    virtual_parent.children[1].id = "source-9";
+    virtual_parent.children[1].source_index = 9;
+    libliui::xun::InteractionValues virtual_values;
+    virtual_values.selected = 8;
+    libliui::ui::BehaviorState virtual_state;
+    pointer.type = LIBLIUI_CORE_POINTER_PRESS;
+    auto item_action = libliui::xun::reduce_item_interaction(
+        virtual_parent, virtual_parent.children[1], virtual_values,
+        virtual_state, event);
+    if (item_action && item_action->has_value() &&
+        !(*item_action)->behavior.selection_changed) {
+        pointer.type = LIBLIUI_CORE_POINTER_RELEASE;
+        item_action = libliui::xun::reduce_item_interaction(
+            virtual_parent, virtual_parent.children[1], virtual_values,
+            virtual_state, event);
+    }
+    check(item_action && item_action->has_value() &&
+              (*item_action)->behavior.selection_changed &&
+              (*item_action)->behavior.selected == 9,
+          "virtual item actions use original source indexes");
+
     if (failures != 0) {
         std::fprintf(stderr, "%d xun interaction checks failed\n", failures);
         return 1;

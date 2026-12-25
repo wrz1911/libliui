@@ -405,6 +405,11 @@ inline bool interaction_uses_items(ui::BehaviorKind kind) noexcept {
 
 template <typename NodeLike>
 std::size_t interaction_child_count(const NodeLike &node) {
+    if constexpr (requires { node.source_child_count; }) {
+        if (node.source_child_count > 0 || node.children.empty()) {
+            return node.source_child_count;
+        }
+    }
     return static_cast<std::size_t>(std::count_if(
         node.children.begin(), node.children.end(),
         [](const auto &child) { return !child.layout_exempt; }));
@@ -661,6 +666,8 @@ struct SolvedNode {
     ResolvedStyle style;
     std::vector<SolvedNode> children;
     std::optional<InteractionBinding> interaction;
+    std::size_t source_index = 0;
+    std::size_t source_child_count = 0;
 };
 
 struct Plan {
@@ -4539,7 +4546,12 @@ inline float align_offset(Align align, float available,
 }
 
 inline void place_node(const Node &node, const Measure &measured, Box box,
-                       SolvedNode &out) {
+                       SolvedNode &out, std::size_t source_index = 0,
+                       std::size_t source_child_count = 0) {
+    out.source_index = source_index;
+    out.source_child_count = source_child_count == 0
+                                 ? node.children.size()
+                                 : source_child_count;
     out.id = node.id;
     out.interaction = node.interaction;
     out.kind = node.kind;
@@ -4588,7 +4600,8 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
             child_box.x += out.content.x;
             child_box.y += out.content.y;
             SolvedNode solved;
-            place_node(node.children[index], child, child_box, solved);
+            place_node(node.children[index], child, child_box, solved,
+                       index, measured.children.size());
             out.children.push_back(std::move(solved));
         }
         return;
@@ -4612,7 +4625,8 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
                 std::min(child.width, grid_span_width(grid, placement)),
                 child.height};
             place_node(node.children[placement.index], child, child_box,
-                       out.children[placement.index]);
+                       out.children[placement.index], placement.index,
+                       measured.children.size());
         }
         for (std::size_t index = 0; index < measured.children.size(); ++index) {
             const Measure &child = measured.children[index];
@@ -4620,7 +4634,7 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
             const Box child_box{out.content.x, out.content.y,
                                 child.width, child.height};
             place_node(node.children[index], child, child_box,
-                       out.children[index]);
+                       out.children[index], index, measured.children.size());
         }
         return;
     }
@@ -4644,7 +4658,8 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
                                             line.height, child.height),
                     child.width, child.height};
                 place_node(node.children[index], child, child_box,
-                           out.children[index]);
+                           out.children[index], index,
+                           measured.children.size());
                 cursor_x += child.width + measured.gap;
             }
             cursor_y += line.height + measured.gap;
@@ -4655,7 +4670,7 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
             const Box child_box{out.content.x, out.content.y,
                                 child.width, child.height};
             place_node(node.children[index], child, child_box,
-                       out.children[index]);
+                       out.children[index], index, measured.children.size());
         }
         return;
     }
@@ -4781,7 +4796,8 @@ inline void place_node(const Node &node, const Measure &measured, Box box,
             cursor_y += child.height + measured.gap;
         }
         SolvedNode solved;
-        place_node(node.children[index], child, child_box, solved);
+        place_node(node.children[index], child, child_box, solved,
+                   index, measured.children.size());
         out.children.push_back(std::move(solved));
     }
 }

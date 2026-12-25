@@ -2404,6 +2404,10 @@ inline Value diagnostics_value(const std::vector<Diagnostic> &diagnostics) {
 
 inline Value solved_node_value(const SolvedNode &node) {
     Object object;
+    object.emplace("source_index",
+                   Value(static_cast<double>(node.source_index)));
+    object.emplace("source_child_count",
+                   Value(static_cast<double>(node.source_child_count)));
     if (node.interaction) {
         object.emplace("interaction", interaction_value(*node.interaction));
     }
@@ -2887,10 +2891,10 @@ inline Value result_schemas_value() {
         object_schema(
             {"id", "kind", "box", "content", "clip", "scroll_x",
              "scroll_y", "scroll_extent_width", "scroll_extent_height",
-             "style"},
+             "source_index", "source_child_count", "style"},
             {"leaf", "image", "ui", "hit_transparent", "text", "text_content",
              "text_display", "text_display_spans", "text_spans",
-             "layout_exempt", "children"},
+             "layout_exempt", "children", "interaction"},
             {{"id", "string"}, {"kind", "Kind"}, {"leaf", "string"},
              {"image", "string"}, {"ui", "string"},
              {"hit_transparent", "boolean"},
@@ -2901,6 +2905,8 @@ inline Value result_schemas_value() {
              {"scroll_x", "number"}, {"scroll_y", "number"},
              {"scroll_extent_width", "number"},
              {"scroll_extent_height", "number"},
+             {"source_index", "integer"}, {"source_child_count", "integer"},
+             {"interaction", "NodeInteraction"},
              {"style", "ResolvedStyle"}, {"text", "TextBlock"},
              {"text_content", "string"}, {"text_display", "string"},
              {"children", "SolvedNode[]"}}));

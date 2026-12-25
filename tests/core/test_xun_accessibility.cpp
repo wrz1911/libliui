@@ -54,17 +54,20 @@ int main() {
     tabs.interaction = InteractionBinding{};
     tabs.interaction->kind = libliui::ui::BehaviorKind::tabs;
     tabs.interaction->item_count = 0;
+    tabs.source_child_count = 3;
     auto first = make_node("first", Kind::text);
     first.text_content = "First";
+    first.source_index = 0;
     auto second = make_node("second", Kind::text);
     second.text_content = "Second";
+    second.source_index = 2;
     tabs.children = {first, second};
     plan.root.children.push_back(tabs);
 
     XunAccessibilityStates states;
     states["save"].focused = true;
     states["volume"].value = 0.6f;
-    states["tabs"].selected_index = 1;
+    states["tabs"].selected_index = 2;
     XunAccessibilityOptions options;
     options.application_name = "Xun test";
     options.states = &states;

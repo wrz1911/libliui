@@ -274,10 +274,17 @@ private:
             ? effective_interaction_item_count(
                   *node.interaction, interaction_child_count(node))
             : 0;
+        const bool has_source_map =
+            node.source_child_count > node.children.size();
         for (std::size_t index = 0; index < node.children.size(); ++index) {
             const SolvedNode &child = node.children[index];
-            const bool selected = index < item_count && node.interaction &&
-                static_cast<std::int32_t>(index) == state.selected_index;
+            const std::size_t source_index = has_source_map
+                                                 ? child.source_index
+                                                 : index;
+            const bool selected = source_index < item_count &&
+                node.interaction &&
+                static_cast<std::int32_t>(source_index) ==
+                    state.selected_index;
             add(child, child_parent,
                 std::string(path) + "/" + child.id,
                 node.interaction ? &*node.interaction : nullptr, selected);

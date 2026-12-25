@@ -2216,6 +2216,8 @@ int main() {
                    virtual_plan->root.children.size() <= 8 &&
                    !virtual_plan->root.children.empty() &&
                    virtual_plan->root.children.front().id == "item-8" &&
+                   virtual_plan->root.source_child_count == 100 &&
+                   virtual_plan->root.children.front().source_index == 8 &&
                    near(virtual_plan->root.children.front().box.y, -10.0f),
                "virtual scroll keeps full extent but only solves visible items")) {
         return 1;

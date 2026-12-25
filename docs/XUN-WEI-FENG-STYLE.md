@@ -900,6 +900,8 @@ ctest --test-dir build -R \
     `fill_not_supported`。
   - scroll 虚拟化：B-800 已接入显式 `virtual_item_extent`/`virtual_overscan`；
     仅求解可见范围并保留完整滚动 extent，未设置统一项尺寸时保持全量测量。
+    B-814 追加 `source_index/source_child_count`，交互 item_index、a11y selected
+    与绘制坐标都使用原始映射，不为 offscreen 伪造 SolvedNode。
     其余 limitation 仍在 `catalog().limitations` 中声明；不把“未实现”包装成
     后续必做。
 
