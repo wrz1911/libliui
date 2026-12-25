@@ -144,7 +144,9 @@ namespace libliui::wl {
       height_(height),
       normal_w_(width),
       normal_h_(height) {
-        if (&display != &parent.display_ || parent.xdg_surface_ == nullptr) {
+        if (&display != &parent.display_ || parent.xdg_surface_ == nullptr ||
+            width <= 0 || height <= 0 || popup.anchor_width <= 0 ||
+            popup.anchor_height <= 0) {
             throw std::invalid_argument("libliui: popup parent is invalid");
         }
         xdg_surface_ = xdg_wm_base_get_xdg_surface(display_.wm_base, surface_);

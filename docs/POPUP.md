@@ -41,6 +41,10 @@ libliui_result result = libliui_core_window_create_popup(
 创建和销毁必须在 application event-loop 线程执行。普通 Window 的标题、
 minimize/fullscreen 等 toplevel 操作不是 popup 能力。
 
+- B-818 参数边界：popup anchor width/height 必须严格大于 0，C/C++ 默认
+  描述符使用合法 `1x1`；零/负尺寸在 Wayland 协议前返回 `INVALID_ARGUMENT`。
+  `core.popup_c` 验证默认值，真实 KWin smoke 验证零宽和负高拒绝。
+
 ## B-807：C++、关闭策略与真实验收
 
 - `Window::create_popup` / `Window::popup_position` 复用同一回调绑定 helper。

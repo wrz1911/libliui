@@ -278,6 +278,9 @@
   必须在 reduce_key 入口忽略 auto-repeat，不能反复 clicked/toggle；方向/Home/
   End/Page 保留给 slider 连续调整和菜单导航。item_index 注释只承诺 select/
   tabs/segmented，其他 kind 使用 -1。
+- **popup positioner 参数（2026-12-25，B-818）**：anchor width/height 必须
+  >0，C/C++ 默认 1x1；公共入口和 wl 构造都在协议前拒绝零/负尺寸。不能依赖
+  compositor 协议错误处理非法输入，纯 C 与真实 KWin smoke 都要覆盖。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

@@ -99,8 +99,8 @@ public:
     struct PopupOptions {
         std::int32_t anchor_x = 0;
         std::int32_t anchor_y = 0;
-        std::int32_t anchor_width = 0;
-        std::int32_t anchor_height = 0;
+        std::int32_t anchor_width = 1;
+        std::int32_t anchor_height = 1;
         std::int32_t offset_x = 0;
         std::int32_t offset_y = 0;
         std::uint32_t adjustment =

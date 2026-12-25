@@ -206,10 +206,10 @@
   - 验收：明确并实现 repeat 策略（激活键忽略 repeat；slider 方向键可保留），
     写入契约与测试；`item_index` 注释同步限定适用 kind。
 
-- [ ] **IMP-61（P2）popup positioner 参数校验**
-  - 现状：[`window.cpp`](../src/core/window.cpp) 的 popup 创建只拒绝
-    `anchor_width/anchor_height < 0`，允许 0；xdg_positioner 要求正尺寸，
-    0 可能触发协议错误。
+- [x] **IMP-61（P2，已完成 B-818）popup positioner 参数校验**
+  - B-818 要求 popup anchor width/height 严格大于 0，C/C++ 默认描述符改为
+    合法 `1x1`；公共入口和底层构造都在协议调用前拒绝零/负尺寸。纯 C 默认值、
+    KWin 零宽/负高 INVALID_ARGUMENT 及既有 popup smoke 全部通过。
   - 验收：拒绝 `<= 0` 等非法 positioner 参数，返回 `INVALID_ARGUMENT`；
     纯 C 校验测试；文档同步。
 

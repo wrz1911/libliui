@@ -45,6 +45,25 @@ int main(int argc, char **argv) {
     const libliui::core::Window::Options popup_options{
         .width = 180, .height = 100, .title = "popup"};
 
+    auto invalid_placement = placement;
+    invalid_placement.anchor_width = 0;
+    auto invalid_popup = libliui::core::Window::create_popup(
+        *parent, invalid_placement, popup_options);
+    if (invalid_popup ||
+        invalid_popup.error().code != LIBLIUI_RESULT_INVALID_ARGUMENT) {
+        std::fprintf(stderr, "zero-width popup anchor was not rejected\n");
+        return 1;
+    }
+    invalid_placement = placement;
+    invalid_placement.anchor_height = -1;
+    invalid_popup = libliui::core::Window::create_popup(
+        *parent, invalid_placement, popup_options);
+    if (invalid_popup ||
+        invalid_popup.error().code != LIBLIUI_RESULT_INVALID_ARGUMENT) {
+        std::fprintf(stderr, "negative-height popup anchor was not rejected\n");
+        return 1;
+    }
+
     auto created_popup = libliui::core::Window::create_popup(
         *parent, placement, popup_options);
     if (!created_popup) {

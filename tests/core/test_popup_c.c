@@ -13,7 +13,7 @@ int main(void) {
                          LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_X |
                          LIBLIUI_CORE_WINDOW_POPUP_ADJUST_RESIZE_Y;
     if (popup.struct_size != sizeof(popup) || popup.adjustment != all ||
-        popup.anchor_width != 0 || popup.anchor_height != 0) {
+        popup.anchor_width != 1 || popup.anchor_height != 1) {
         fprintf(stderr, "popup desc defaults are invalid\n");
         return 1;
     }

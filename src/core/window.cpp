@@ -1047,6 +1047,8 @@ extern "C" void libliui_core_window_popup_desc_init(
     if (desc == nullptr) return;
     *desc = {};
     desc->struct_size = sizeof(*desc);
+    desc->anchor_width = 1;
+    desc->anchor_height = 1;
     desc->adjustment = LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_X |
                        LIBLIUI_CORE_WINDOW_POPUP_ADJUST_SLIDE_Y |
                        LIBLIUI_CORE_WINDOW_POPUP_ADJUST_FLIP_X |
@@ -1065,7 +1067,7 @@ extern "C" libliui_result libliui_core_window_create_popup(
     if (parent == nullptr || popup == nullptr || desc == nullptr ||
         popup->struct_size < sizeof(*popup) ||
         desc->struct_size < sizeof(*desc) ||
-        popup->anchor_width < 0 || popup->anchor_height < 0 ||
+        popup->anchor_width <= 0 || popup->anchor_height <= 0 ||
         (popup->adjustment & ~0x3fu) != 0) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
