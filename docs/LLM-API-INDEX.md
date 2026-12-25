@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、771 个 C 符号、247 个公开头文件。
+共 32 个共享库、774 个 C 符号、248 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -270,6 +270,7 @@ libliui_core_window_capture_next_async
 libliui_core_window_copy_text
 libliui_core_window_copy_text_primary
 libliui_core_window_create
+libliui_core_window_create_popup
 libliui_core_window_destroy
 libliui_core_window_get_state
 libliui_core_window_inject_key
@@ -279,6 +280,8 @@ libliui_core_window_inject_text_input_language
 libliui_core_window_inject_touch
 libliui_core_window_minimize
 libliui_core_window_move
+libliui_core_window_popup_desc_init
+libliui_core_window_popup_position
 libliui_core_window_query_preferred_color
 libliui_core_window_request_activation
 libliui_core_window_request_frame
@@ -1181,6 +1184,7 @@ include/libliui/ui/pillar_strip.h
 include/libliui/ui/pillar_strip.hpp
 include/libliui/ui/popover.h
 include/libliui/ui/popover.hpp
+include/libliui/ui/popup.hpp
 include/libliui/ui/progress.h
 include/libliui/ui/progress.hpp
 include/libliui/ui/progress_ring.h

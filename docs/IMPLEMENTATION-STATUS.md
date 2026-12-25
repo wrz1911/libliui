@@ -25,7 +25,7 @@
 | UNIX、桌面与托盘 | 原生文件句柄、shell/PTY、进程、inotify、journal；portal/PipeWire 捕获、OCR、KWin 窗口、EIS 输入和 KWin 托盘 | 远端 `fs_watch` 使用持久化快照轮询，`process_*` 经 unixd 读取对应主机 `/proc`；真实 KWin/EIS 半自动 smoke 待补；托盘只声明/验证 KWin |
 | 景 | 原生 Agent GUI/RPC、流式模型与工具过程、会话/FTS/分支比较与合并、目标/定时器/待办/长期记忆、操作账本、备份恢复、异步 jobs、远程 unixd、桌面控制、DeepSeek/Kimi 与 Kimi Batch；原生图片附件/artifact 输入（B-790） | 图片输入需显式启用 provider adapter，真实第三方视觉模型未在本轮调用；安全分类、日志脱敏和 backup guard 是 best-effort，不是沙箱或 DLP |
 | 可选模块 | PNG image、HTTP(S) net、SVG icons、传统历法，以及媒体解码、播放、PipeWire 输出、本地库、provider、账号/OAuth、歌词/歌单/封面等 | image 当前有意 PNG-only；日历需要外部 tyme；DMA-BUF、桌面音频和原生多模态不在当前承诺内 |
-| 工程与公共边界 | 实验性 C ABI + C++26 封装、ABI 快照/索引、共享/静态构建、安装 smoke、ASan/UBSan、CI、性能基准与 177 项 `jing` 测试 | 公共 ABI/API 不设冻结承诺；完整流程仍单列 `core.primary_selection` 的外部环境依赖，不能用历史通过记录替代本轮结果 |
+| 工程与公共边界 | 实验性 C ABI + C++26 封装、ABI 快照/索引、共享/静态构建、安装 smoke、ASan/UBSan、CI、性能基准与 181 项 `jing` 测试 | 公共 ABI/API 不设冻结承诺；完整流程仍单列 `core.primary_selection` 的外部环境依赖，不能用历史通过记录替代本轮结果 |
 
 ### 本轮实测基线
 
@@ -56,6 +56,12 @@ Notepad AT-SPI/Agent 验收失败和既有 `core.primary_selection` 环境项失
   jing-release -j 4` 共 **177 项：124 通过、53 按机制 Skipped、0 失败**
   （退出码 0）；`core.llm_api_index` 的索引已按 771 符号 / 247 头重新生成。
   跳过项仍是依赖 Wayland/合成器/显示会话的 GUI 测试，不得记为已验证。
+- 2026-12-25 复核（B-805..B-811，本机无 Wayland 会话）：`ctest --preset
+  jing-release -j 4` 共 **181 项：126 通过、55 按机制 Skipped、0 失败**
+  （退出码 0）；`core.llm_api_index` 已按 774 符号 / 248 头重新生成。跳过项
+  仍是无 Wayland/合成器/显示会话的 GUI 项（含 popup_wayland、color_wayland、
+  window_state）；`docs/POPUP.md` 记录的真实 KWin 会话下 `core.window_state`
+  `shadow_margin == 24` 失败属该测试对 CSD 的环境假设，本会话未复现。
 
 详细根因与防回归规则见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md) 和
 [`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md) 的

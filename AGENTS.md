@@ -241,6 +241,16 @@
   stencil mask GPU、present latency 和 frame interval 必须分开解读，median 与 p95
   都要记录，不能相加伪装总帧时间。当前 64 新几何 p95 未超帧预算，保持同步掩码；
   高分段微基准是重开预警，不把单次主机结果当普遍保证。
+- **全量复核（2026-12-25，B-805..B-811）**：IMP-50..54 全部勾选完成，暂缓项
+  IMP-30/31/45/49 未变。无 Wayland 会话下 `ctest --preset jing-release -j 4`
+  为 **181 项：126 通过、55 按机制 Skipped、0 失败**（修 `core.llm_api_index`
+  后，774 符号 / 248 头）。Review 异议：1) popup 的
+  `anchor_width/anchor_height` 只拒 `<0`，0 仍可触发 xdg_positioner 协议错误，
+  建议拒 `<=0`；2) 上一轮 5 项仍未处理（tabs/segmented 等分命中、
+  `InteractionBinding` 无 patch、item_count 未校验、虚拟化索引错位、
+  `row_span` 无上限），behavior 键盘仍未过滤 repeat；3) `docs/POPUP.md` 记录的
+  真实 KWin 会话下 `core.window_state` `shadow_margin == 24` 失败，是测试对
+  CSD 的环境假设，本无 Wayland 会话未复现。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
