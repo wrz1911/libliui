@@ -259,6 +259,10 @@
 - **交互绑定 patch（2026-12-25，B-812）**：SetInteraction 必须支持对象设置与
   null 清除，保持节点 id/children 和原子 revision；同步 patch op catalog/schema、
   diff 与失败 suggestions，不能让 Agent 为修绑定删树重建。
+- **InteractionBinding 校验（2026-12-25，B-813）**：item_count=0 是 itemized
+  控件的自动计数，不是零项；非零必须等于直接非 exempt 子项。parse/solve/patch
+  都要给 interaction_invalid 与 suggestions，reducer/a11y 只使用同一 effective
+  count helper，不能各自猜测。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

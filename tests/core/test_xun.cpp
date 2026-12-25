@@ -137,7 +137,7 @@ int main() {
     const Catalog listed = catalog();
     if (!check(listed.schema_version == "xun-0.1" &&
                    listed.kinds.size() == 9 && listed.roles.size() == 7 &&
-                   listed.diagnostics.size() == 41 &&
+                   listed.diagnostics.size() == 42 &&
                    listed.features.size() == 62 &&
                    listed.states.size() == 8 &&
                    listed.alignments.size() == 3 &&
@@ -2319,6 +2319,53 @@ int main() {
                        DiagnosticCode::node_not_found &&
                    !interaction_missing.error().suggestions.empty(),
                "SetInteraction failure includes actionable diagnostics")) {
+        return 1;
+    }
+
+    Scene binding_validation_scene;
+    binding_validation_scene.root.id = "binding-tabs";
+    binding_validation_scene.root.kind = Kind::row;
+    binding_validation_scene.root.layout.width =
+        SizeSpec::fixed(Length::px(200.0f));
+    binding_validation_scene.root.layout.height =
+        SizeSpec::fixed(Length::px(40.0f));
+    binding_validation_scene.root.interaction = InteractionBinding{};
+    binding_validation_scene.root.interaction->kind =
+        libliui::ui::BehaviorKind::tabs;
+    binding_validation_scene.root.interaction->event = "tabs";
+    binding_validation_scene.root.interaction->item_count = 3;
+    for (int index = 0; index < 2; ++index) {
+        Node child;
+        child.id = "binding-tab-" + std::to_string(index);
+        child.kind = Kind::text;
+        child.role = Role::body;
+        child.text = "Tab";
+        binding_validation_scene.root.children.push_back(child);
+    }
+    const auto invalid_binding_plan = engine->solve(
+        *theme, binding_validation_scene, Viewport{200.0f, 100.0f});
+    if (!check(invalid_binding_plan.has_value(),
+               "solve returns invalid binding diagnostics")) {
+        return 1;
+    }
+    const auto invalid_binding = std::find_if(
+        invalid_binding_plan->diagnostics.begin(),
+        invalid_binding_plan->diagnostics.end(),
+        [](const Diagnostic &diagnostic) {
+            return diagnostic.code == DiagnosticCode::interaction_invalid;
+        });
+    if (!check(invalid_binding != invalid_binding_plan->diagnostics.end() &&
+                   !invalid_binding->suggestions.empty(),
+               "solve diagnoses item_count mismatch with repair suggestions")) {
+        return 1;
+    }
+    binding_validation_scene.root.interaction->item_count = 0;
+    const auto auto_binding_plan = engine->solve(
+        *theme, binding_validation_scene, Viewport{200.0f, 100.0f});
+    if (!check(auto_binding_plan.has_value() &&
+                   !has_code(*auto_binding_plan,
+                             DiagnosticCode::interaction_invalid),
+               "item_count zero derives the valid direct child count")) {
         return 1;
     }
 

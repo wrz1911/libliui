@@ -64,7 +64,8 @@ inline std::expected<InteractionAction, ui::Error> reduce_interaction(
     desc.disabled = target.values.disabled;
     desc.checked = target.values.checked;
     desc.open = target.values.open;
-    desc.item_count = target.binding.item_count;
+    desc.item_count = effective_interaction_item_count(
+        target.binding, interaction_child_count(*target.node));
     desc.selected = target.values.selected;
     desc.value = target.values.value;
     desc.step = target.binding.step;

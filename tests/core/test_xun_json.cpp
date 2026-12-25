@@ -994,13 +994,13 @@ int main() {
     }
 
     const auto interaction_scene = libliui::xun::json::scene_from_json(
-        R"({"root":{"id":"interaction","kind":"custom","leaf":"test","interaction":{"kind":"toggle","event":"toggle","item_count":2,"step":0.1}}})");
+        R"({"root":{"id":"interaction","kind":"custom","leaf":"test","interaction":{"kind":"toggle","event":"toggle","item_count":0,"step":0.1}}})");
     if (!check(interaction_scene.has_value() &&
                    interaction_scene->root.interaction.has_value() &&
                    interaction_scene->root.interaction->kind ==
                        libliui::ui::BehaviorKind::toggle &&
                    interaction_scene->root.interaction->event == "toggle" &&
-                   interaction_scene->root.interaction->item_count == 2,
+                   interaction_scene->root.interaction->item_count == 0,
                "JSON parses native Node interaction binding")) {
         return 1;
     }
@@ -1056,6 +1056,27 @@ int main() {
                    interaction_bad.find("suggestions") != std::string::npos &&
                    catalog_text.find("set_interaction") != std::string::npos,
                "JSON set_interaction patches, clears and reports repair hints")) {
+        return 1;
+    }
+
+    const std::string invalid_tabs_json =
+        R"({"root":{"id":"tabs","kind":"row","interaction":{"kind":"tabs","event":"tabs","item_count":3},"children":[{"id":"a","kind":"text","text":"A"},{"id":"b","kind":"text","text":"B"}]}})";
+    const auto invalid_tabs = libliui::xun::json::scene_from_json(
+        invalid_tabs_json);
+    std::string auto_tabs_json = invalid_tabs_json;
+    const std::string old_count = "\"item_count\":3";
+    auto_tabs_json.replace(auto_tabs_json.find(old_count), old_count.size(),
+                           "\"item_count\":0");
+    const auto auto_tabs = libliui::xun::json::scene_from_json(auto_tabs_json);
+    const auto empty_tabs = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"empty-tabs","kind":"row","interaction":{"kind":"tabs","event":"tabs"}}})");
+    if (!check(!invalid_tabs.has_value() &&
+                   invalid_tabs.error().code == "interaction_invalid" &&
+                   !invalid_tabs.error().suggestions.empty() &&
+                   auto_tabs.has_value() &&
+                   auto_tabs->root.interaction->item_count == 0 &&
+                   !empty_tabs.has_value(),
+               "parse rejects mismatch/empty items and accepts automatic counts")) {
         return 1;
     }
 

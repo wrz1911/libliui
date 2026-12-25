@@ -398,6 +398,51 @@ struct Scene {
     }
 };
 
+inline bool interaction_uses_items(ui::BehaviorKind kind) noexcept {
+    return kind == ui::BehaviorKind::select || kind == ui::BehaviorKind::tabs ||
+           kind == ui::BehaviorKind::segmented;
+}
+
+template <typename NodeLike>
+std::size_t interaction_child_count(const NodeLike &node) {
+    return static_cast<std::size_t>(std::count_if(
+        node.children.begin(), node.children.end(),
+        [](const auto &child) { return !child.layout_exempt; }));
+}
+
+inline std::uint32_t effective_interaction_item_count(
+    const InteractionBinding &binding, std::size_t child_count) noexcept {
+    if (!interaction_uses_items(binding.kind)) return 0;
+    if (binding.item_count != 0) return binding.item_count;
+    return static_cast<std::uint32_t>(std::min<std::size_t>(
+        child_count, std::numeric_limits<std::uint32_t>::max()));
+}
+
+inline std::optional<std::string_view>
+interaction_validation_error(const Node &node) {
+    if (!node.interaction) return std::nullopt;
+    const auto &binding = *node.interaction;
+    if (binding.event.empty()) return "interaction event must be non-empty";
+    if (!std::isfinite(binding.step) || binding.step < 0.0f) {
+        return "interaction step must be finite and non-negative";
+    }
+    const std::size_t count = interaction_child_count(node);
+    if (!interaction_uses_items(binding.kind)) {
+        if (binding.item_count != 0) {
+            return "item_count is only valid for select, tabs and segmented";
+        }
+        return std::nullopt;
+    }
+    if (count == 0) return "itemized interaction needs direct child items";
+    if (count > std::numeric_limits<std::uint32_t>::max()) {
+        return "interaction child count exceeds the public uint32 range";
+    }
+    if (binding.item_count != 0 && binding.item_count != count) {
+        return "interaction item_count must be zero for auto or equal child items";
+    }
+    return std::nullopt;
+}
+
 struct SetText {
     std::string id;
     std::string text;
@@ -579,6 +624,7 @@ enum class DiagnosticCode : std::uint8_t {
     interactive_hit_target_small,
     interactive_clipped,
     interactive_overlap,
+    interaction_invalid,
 };
 
 struct Diagnostic {
@@ -1127,7 +1173,7 @@ inline constexpr std::array<ScrollAxisInfo, 2> scroll_axis_infos{{
     {ScrollAxis::horizontal, "horizontal"},
 }};
 
-inline constexpr std::array<DiagnosticInfo, 41> diagnostic_infos{{
+inline constexpr std::array<DiagnosticInfo, 42> diagnostic_infos{{
     {DiagnosticCode::empty_id, "empty_id", Severity::error},
     {DiagnosticCode::duplicate_id, "duplicate_id", Severity::error},
     {DiagnosticCode::text_has_children, "text_has_children", Severity::error},
@@ -1189,6 +1235,7 @@ inline constexpr std::array<DiagnosticInfo, 41> diagnostic_infos{{
     {DiagnosticCode::interactive_hit_target_small, "interactive_hit_target_small", Severity::warning},
     {DiagnosticCode::interactive_clipped, "interactive_clipped", Severity::warning},
     {DiagnosticCode::interactive_overlap, "interactive_overlap", Severity::warning},
+    {DiagnosticCode::interaction_invalid, "interaction_invalid", Severity::error},
 }};
 
 inline constexpr std::array<std::string_view, 62> feature_infos{{
@@ -2003,6 +2050,8 @@ diagnostic_suggestions(DiagnosticCode code) {
             return {"move the control into its clipping ancestors or disable clipping"};
         case DiagnosticCode::interactive_overlap:
             return {"separate overlapping interactive hit areas or assign explicit priority"};
+        case DiagnosticCode::interaction_invalid:
+            return {"use a non-empty event; itemized controls need children and item_count=0 for auto or the exact child count"};
         case DiagnosticCode::scale_invalid:
             return {"set Style::scale to a positive finite number"};
     }
@@ -2097,6 +2146,11 @@ inline void validate_node(const Node &node,
                            DiagnosticCode::ui_has_children, node,
                            "ui node cannot have children");
         }
+    }
+    if (const auto issue = interaction_validation_error(node)) {
+        add_diagnostic(diagnostics, Severity::error,
+                       DiagnosticCode::interaction_invalid, node,
+                       std::string(*issue));
     }
     for (const Node &child : node.children) {
         validate_node(child, ids, diagnostics);

@@ -167,10 +167,11 @@
   - 验收：新增 C++ `SetInteraction` 与 JSON `set_interaction`，同步 patch
     op catalog/schema、inspect/diff、测试与契约；失败带诊断与 suggestions。
 
-- [ ] **IMP-56（P0）solve/parse 期校验 InteractionBinding**
-  - 现状：solve 不校验 `kind/item_count/step` 与 children 的关系；tabs/
-    segmented 的 `item_count=0` 在 solve 通过、到 reducer 才
-    `INVALID_ARGUMENT`；`binding.item_count` 与 `children.size()` 可能不一致。
+- [x] **IMP-56（P0，已完成 B-813）solve/parse 期校验 InteractionBinding**
+  - B-813 已统一 effective item count：select/tabs/segmented 的 `item_count=0`
+    从直接非 exempt 子项自动推导，非零必须精确一致；空项、空 event、非法 step
+    在 parse/solve/patch 产生 `interaction_invalid` 与 suggestions。reducer 和
+    a11y 共用 helper，核心/JSON/交互/无障碍/C ABI 六项定向测试通过。
   - 验收：parse/solve 产生诊断与可执行 suggestions；behavior reducer 与
     a11y 投影共用同一计数来源；针对不一致/空项的测试。
 

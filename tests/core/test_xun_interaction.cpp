@@ -121,6 +121,35 @@ int main() {
               (*native)->behavior.clicked,
           "native SolvedNode binding emits its JSON-compatible event");
 
+    libliui::xun::SolvedNode auto_tabs;
+    auto_tabs.id = "auto-tabs";
+    auto_tabs.box = libliui::xun::Box{0.0f, 0.0f, 200.0f, 40.0f};
+    auto_tabs.children.resize(2);
+    auto_tabs.children[0].id = "tab-a";
+    auto_tabs.children[1].id = "tab-b";
+    auto_tabs.interaction = libliui::xun::InteractionBinding{};
+    auto_tabs.interaction->kind = libliui::ui::BehaviorKind::tabs;
+    auto_tabs.interaction->event = "tabs";
+    auto_tabs.interaction->item_count = 0;
+    libliui::ui::BehaviorState auto_tab_state;
+    auto_tab_state.focused = true;
+    libliui::xun::InteractionValues auto_tab_values;
+    auto_tab_values.selected = 0;
+    libliui_core_key_event tab_key{};
+    tab_key.struct_size = sizeof(tab_key);
+    tab_key.keysym = XKB_KEY_Right;
+    tab_key.pressed = true;
+    libliui_ui_event tab_event{};
+    tab_event.struct_size = sizeof(tab_event);
+    tab_event.type = LIBLIUI_UI_EVENT_KEY;
+    tab_event.key = &tab_key;
+    auto tab_action = libliui::xun::reduce_node_interaction(
+        auto_tabs, auto_tab_values, auto_tab_state, tab_event);
+    check(tab_action && tab_action->has_value() &&
+              (*tab_action)->behavior.selection_changed &&
+              (*tab_action)->behavior.selected == 1,
+          "reducer derives automatic tab count from direct children");
+
     if (failures != 0) {
         std::fprintf(stderr, "%d xun interaction checks failed\n", failures);
         return 1;

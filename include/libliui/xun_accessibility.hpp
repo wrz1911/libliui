@@ -270,9 +270,13 @@ private:
             }
             snapshot_.nodes.push_back(menu);
         }
+        const std::uint32_t item_count = node.interaction
+            ? effective_interaction_item_count(
+                  *node.interaction, interaction_child_count(node))
+            : 0;
         for (std::size_t index = 0; index < node.children.size(); ++index) {
             const SolvedNode &child = node.children[index];
-            const bool selected = node.interaction &&
+            const bool selected = index < item_count && node.interaction &&
                 static_cast<std::int32_t>(index) == state.selected_index;
             add(child, child_parent,
                 std::string(path) + "/" + child.id,

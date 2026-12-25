@@ -53,7 +53,7 @@ int main() {
     auto tabs = make_node("tabs", Kind::row);
     tabs.interaction = InteractionBinding{};
     tabs.interaction->kind = libliui::ui::BehaviorKind::tabs;
-    tabs.interaction->item_count = 2;
+    tabs.interaction->item_count = 0;
     auto first = make_node("first", Kind::text);
     first.text_content = "First";
     auto second = make_node("second", Kind::text);

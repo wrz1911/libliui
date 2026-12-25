@@ -1873,6 +1873,13 @@ inline bool parse_node(const Value &value, std::string_view path, Node &out,
             out.children.push_back(std::move(child));
         }
     }
+    if (const auto issue = interaction_validation_error(out)) {
+        fail(error, field_path(path, "interaction"), std::string(*issue));
+        error.code = "interaction_invalid";
+        error.suggestions = {
+            "use item_count=0 for auto or the exact direct child count; add child items for select/tabs/segmented"};
+        return false;
+    }
     return true;
 }
 

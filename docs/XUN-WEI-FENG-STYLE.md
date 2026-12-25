@@ -451,7 +451,7 @@ plan 可用但违反规则（裁剪、低对比、过小点击区）；`info` �
 | `xun.catalog` | 只读 | schema、kinds、roles、states、tokens、layout 选项、limits、examples；可由类型/头文件生成 |
 | `xun.patch` | 修改 | 以稳定 id 原子增删改 Scene；返回新 revision；支持 `expected_revision`；B-812 新增 `set_interaction` 对象设置/null 清除，无需删节点重建 |
 | `xun.measure` | 纯查询 | 不建 Scene 也能测文本/leaf 的内在尺寸、最小/最大、行盒 |
-| `xun.solve` | 纯查询 | Scene + theme + viewport + scale + state → StylePlan/LayoutSnapshot/diagnostics |
+| `xun.solve` | 纯查询 | Scene + theme + viewport + scale + state → StylePlan/LayoutSnapshot/diagnostics；B-813 在 parse/solve/patch 校验 InteractionBinding，item_count=0 自动取直接子项数 |
 | `xun.inspect` | 纯查询 | 单节点副本与诊断（computed box、换行/溢出/冲突）；B-805 新增 `xun.why`，返回祖先链、相关诊断、裁剪者与重叠者 |
 | `xun.diff` | 纯查询 | 两个 revision 的语义、style、layout、诊断差异和失效集合 |
 | `xun.validate` | 纯查询 | 聚合 Plan 布局诊断、sRGB 对比度，以及 B-805 的交互命中区、完全裁剪与重叠规则 |
