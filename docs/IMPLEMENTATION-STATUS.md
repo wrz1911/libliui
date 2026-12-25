@@ -67,7 +67,8 @@ Notepad AT-SPI/Agent 验收失败和既有 `core.primary_selection` 环境项失
   （退出码 0）；IMP-55..62 全部完成，`core.llm_api_index` 保持 774 符号 /
   248 头。`popup_wayland`/`window_state` 的真实 KWin 验证由 B-818/B-819 记录，
   本会话无 Wayland 未复跑；`window_state` 已按 decoration 模式条件化断言。
-  剩余 IMP-63（itemized `layout_exempt` 计数与公开几何契约文档）。
+  IMP-63 已由 B-820 完成（itemized 绑定禁止 `layout_exempt` 子项；公开几何
+  契约补齐），本轮全量测试仍为 181 项：126 通过、55 Skipped、0 失败。
 
 详细根因与防回归规则见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md) 和
 [`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md) 的

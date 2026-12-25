@@ -297,6 +297,10 @@
   子项，指示条/装饰放控件外或 overlay；parse/solve/patch 给 interaction_invalid。
   item_rects 与 bounds 同绝对/surface 坐标，EQUAL_WIDTH 必须显式；缺几何走
   item_index/拒绝生成。repeat 与虚拟化 source index 规则集中在 PUBLIC-UI-CONTRACT。
+- **全量复核（2026-12-25，B-820）**：IMP-63 完成；无 Wayland 会话下全量
+  `ctest --preset jing-release -j 4` 为 **181 项：126 通过、55 按机制 Skipped、
+  0 失败**（退出码 0）；LLM-API-INDEX 774 符号 / 248 头、ABI 库存与文档链接
+  检查通过。此前 review 异议均已闭合，本轮无新增阻塞项。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
