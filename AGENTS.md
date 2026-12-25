@@ -301,6 +301,12 @@
   `ctest --preset jing-release -j 4` 为 **181 项：126 通过、55 按机制 Skipped、
   0 失败**（退出码 0）；LLM-API-INDEX 774 符号 / 248 头、ABI 库存与文档链接
   检查通过。此前 review 异议均已闭合，本轮无新增阻塞项。
+- **多翻译单元消费者兼容（2026-12-25）**：`xun.hpp` 的 `uses_grid_spans` 曾漏
+  `inline`，导致同时包含 xun 头的消费者（yinpanqimen）在多 TU 链接时出现
+  multiple definition；已补 `inline` 并把 `tests/core/test_xun_header_tu.cpp`
+  并入 `core.xun` 目标，任何新增头文件顶层函数必须 `inline`/模板。
+  用最新 Release 与 Debug libliui 重建 yinpanqimen 均通过，golden 18 例与
+  `--selftest` 通过；yinpanqimen 源码本身不需因本轮 API 变化修改。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

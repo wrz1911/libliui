@@ -3592,7 +3592,7 @@ inline std::pair<float, float> wrap_extent(
     return {width, height};
 }
 
-bool uses_grid_spans(const Node &node) {
+inline bool uses_grid_spans(const Node &node) {
     if (node.kind != Kind::grid) return false;
     for (const Node &child : node.children) {
         if (child.layout.row_span != 1 || child.layout.column_span != 1 ||

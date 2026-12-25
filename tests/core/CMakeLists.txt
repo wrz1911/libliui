@@ -133,7 +133,7 @@ target_compile_options(libliui_xun_interaction_test PRIVATE
 add_test(NAME core.xun_interaction COMMAND libliui_xun_interaction_test)
 set_tests_properties(core.xun_interaction PROPERTIES TIMEOUT 15)
 
-add_executable(libliui_xun_test test_xun.cpp)
+add_executable(libliui_xun_test test_xun.cpp test_xun_header_tu.cpp)
 target_link_libraries(libliui_xun_test PRIVATE libliui_ui)
 target_compile_options(libliui_xun_test PRIVATE
     -Wno-missing-field-initializers
