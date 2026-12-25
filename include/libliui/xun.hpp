@@ -3668,6 +3668,11 @@ inline SpannedGridLayout compute_spanned_grid(
             rows = std::max<std::size_t>(1, rows);
             span_columns = std::max<std::size_t>(1, span_columns);
         }
+        if (rows > 1024) {
+            report(DiagnosticCode::grid_span_invalid, child,
+                   "row span exceeds 1024 and was clamped");
+            rows = 1024;
+        }
         if (span_columns > columns) {
             report(DiagnosticCode::grid_span_invalid, child,
                    "column span exceeds grid columns and was clamped");

@@ -271,6 +271,9 @@
   item_rects 优先，EQUAL_WIDTH 必须显式声明，缺几何时 behavior 用 item_index、
   a11y 拒绝生成。Xun 从 SolvedNode 子项传真实矩形，虚拟化稀疏项继续走 source
   item_index。ABI 字段只追加并同步 UI 头快照。
+- **grid row_span 上限（2026-12-25，B-816）**：row_span 最大 1024，JSON parse
+  必须给 grid_span_invalid/suggestions；C++ solver 也必须在 occupancy resize 前
+  钳制并诊断，不能只保护 JSON 入口。极大值测试用于证明分配安全，不制造巨型矩阵。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

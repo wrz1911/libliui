@@ -1080,6 +1080,18 @@ int main() {
         return 1;
     }
 
+    const auto huge_span = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"grid","kind":"grid","children":[{"id":"a","kind":"custom","leaf":"test","layout":{"row_span":1000000000000}}]}})");
+    const auto bounded_span = libliui::xun::json::scene_from_json(
+        R"({"root":{"id":"grid","kind":"grid","children":[{"id":"a","kind":"custom","leaf":"test","layout":{"row_span":1024}}]}})");
+    if (!check(!huge_span.has_value() &&
+                   huge_span.error().code == "grid_span_invalid" &&
+                   !huge_span.error().suggestions.empty() &&
+                   bounded_span.has_value(),
+               "JSON row_span limit rejects huge allocations with suggestions")) {
+        return 1;
+    }
+
     std::printf("xun JSON test passed\n");
     return 0;
 }

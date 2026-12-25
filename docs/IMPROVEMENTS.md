@@ -191,9 +191,10 @@
   - 验收：默认等分仅在等宽时使用；否则要求宿主传 `item_index`/`item_rects`
     或从描述符取真实项宽；契约写清并补不等宽回归测试。
 
-- [ ] **IMP-59（P2）JSON `row_span` 上限与诊断**
-  - 现状：`columns`/`grid_row` 有上限检查，但 `row_span` 只受 `size_t`
-    限制；极大 span 会使占用矩阵 `resize(row+rows)` 巨额分配。
+- [x] **IMP-59（P2，已完成 B-816）JSON `row_span` 上限与诊断**
+  - B-816 将 `row_span` 上限统一为 1024：JSON 超限在 parse 返回
+    `grid_span_invalid` 与 suggestions；C++ solver 在占用矩阵分配前诊断并
+    钳制。`size_t` 极大值和 JSON 1e12 回归测试通过，1024 合法输入保留。
   - 验收：与 columns 同一上限制（如 1024）、超限产生
     `grid_span_invalid` 与 suggestions、拒绝巨大分配；测试覆盖。
 

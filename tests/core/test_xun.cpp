@@ -2371,6 +2371,33 @@ int main() {
         return 1;
     }
 
+    Scene huge_span_scene;
+    huge_span_scene.root.id = "huge-span-grid";
+    huge_span_scene.root.kind = Kind::grid;
+    huge_span_scene.root.layout.width = SizeSpec::fixed(Length::px(20.0f));
+    huge_span_scene.root.layout.height = SizeSpec::fixed(Length::px(20.0f));
+    huge_span_scene.root.layout.columns = 1;
+    huge_span_scene.root.layout.gap = Length::px(0.0f);
+    Node huge_span_child;
+    huge_span_child.id = "huge-span-child";
+    huge_span_child.kind = Kind::custom;
+    huge_span_child.leaf = "test";
+    huge_span_child.layout.width = SizeSpec::fixed(Length::px(20.0f));
+    huge_span_child.layout.height = SizeSpec::fixed(Length::px(20.0f));
+    huge_span_child.layout.grid_row = 0;
+    huge_span_child.layout.grid_column = 0;
+    huge_span_child.layout.row_span =
+        std::numeric_limits<std::size_t>::max();
+    huge_span_scene.root.children.push_back(huge_span_child);
+    const auto huge_span_plan = engine->solve(
+        *theme, huge_span_scene, Viewport{20.0f, 20.0f});
+    if (!check(huge_span_plan.has_value() &&
+                   has_code(*huge_span_plan,
+                            DiagnosticCode::grid_span_invalid),
+               "C++ row_span is clamped before occupancy allocation")) {
+        return 1;
+    }
+
     std::printf("xun headless layout test passed\n");
     return 0;
 }

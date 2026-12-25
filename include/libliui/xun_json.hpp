@@ -1487,6 +1487,14 @@ inline bool parse_layout(const Value &value, std::string_view path,
         !read_grid_index("virtual_overscan", out.virtual_overscan)) {
         return false;
     }
+    if (out.row_span > 1024) {
+        fail(error, field_path(path, "row_span"),
+             "row_span must be at most 1024");
+        error.code = "grid_span_invalid";
+        error.suggestions = {
+            "use row_span in the range 1..1024 or split the grid into nested sections"};
+        return false;
+    }
     if (const Value *extent = member(*object, "virtual_item_extent")) {
         Length parsed;
         if (!parse_length(*extent, field_path(path, "virtual_item_extent"),
