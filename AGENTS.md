@@ -284,6 +284,15 @@
 - **Window 阴影环境假设（2026-12-25，B-819）**：set_shadow 断言必须读取同一
   时刻 decoration，CSD 期望 24、SSD 期望 0，模式未知失败；不能默认 CSD，也不能
   把环境差异/SKIP 写成通过。当前 KWin --require-wayland 已实测 client=24 通过。
+- **全量复核（2026-12-25，B-812..B-819）**：IMP-55..62 全部完成；本机无
+  Wayland 会话下 `ctest --preset jing-release -j 4` 为 **181 项：126 通过、
+  55 按机制 Skipped、0 失败**（退出码 0）；LLM-API-INDEX 仍为 774 符号 /
+  248 头，ABI/链接检查通过。残留异议（未改代码，记入 IMP-63）：itemized
+  绑定的 `interaction_validation_error` 统计非 exempt 子项，但
+  `SolvedNode.source_child_count` 与 a11y/reducer item_rects 含
+  `layout_exempt` 子项；B-815 新增的 `item_rects`/`geometry_flags`
+  （behavior/a11y）未写入 PUBLIC-UI-CONTRACT，`bounds coordinates` 注释
+  有歧义。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

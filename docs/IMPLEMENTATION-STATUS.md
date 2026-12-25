@@ -62,6 +62,12 @@ Notepad AT-SPI/Agent 验收失败和既有 `core.primary_selection` 环境项失
   仍是无 Wayland/合成器/显示会话的 GUI 项（含 popup_wayland、color_wayland、
   window_state）；`docs/POPUP.md` 记录的真实 KWin 会话下 `core.window_state`
   `shadow_margin == 24` 失败属该测试对 CSD 的环境假设，本会话未复现。
+- 2026-12-25 复核（B-812..B-819，本机无 Wayland 会话）：`ctest --preset
+  jing-release -j 4` 仍为 **181 项：126 通过、55 按机制 Skipped、0 失败**
+  （退出码 0）；IMP-55..62 全部完成，`core.llm_api_index` 保持 774 符号 /
+  248 头。`popup_wayland`/`window_state` 的真实 KWin 验证由 B-818/B-819 记录，
+  本会话无 Wayland 未复跑；`window_state` 已按 decoration 模式条件化断言。
+  剩余 IMP-63（itemized `layout_exempt` 计数与公开几何契约文档）。
 
 详细根因与防回归规则见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md) 和
 [`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md) 的

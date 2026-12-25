@@ -220,6 +220,20 @@
   - 验收：按 decoration 模式条件化断言或显式参数；在有 Wayland 会话的环境
     复跑并记录；不得把 SKIP 或环境差异记成全量通过。
 
+- [ ] **IMP-63（P2）itemized 交互与几何文档收尾（2026-12-25 review 新增）**
+  - 计数一致性：`interaction_validation_error(Node)` 统计非 `layout_exempt`
+    子项，但 `SolvedNode.source_child_count` 来自 `measured.children.size()`，
+    包含 `layout_exempt` 子项；itemized 绑定下（如 tabs 带一个 layout_exempt
+    选中指示条）effective count、reducer item_rects 与 a11y 节点会把该子项
+    当成一个 item，而校验按另一数量。建议统一为同一非 exempt 口径（或明确
+    禁止 itemized 绑定的 layout_exempt 子项并在 solve 报
+    `interaction_invalid`），并补回归测试。
+  - 文档：B-815 新增公开字段 `item_rects`/`geometry_flags`（behavior 与
+    a11y 描述符）与 `EQUAL_WIDTH` 语义未写入
+    [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)；`behavior.h` 注释的
+    “bounds coordinates” 有歧义（Xun 实际传绝对 box 坐标）。需写清与
+    bounds 同坐标空间、缺几何时需 `item_index`/拒绝生成的规则。
+
 ## 暂缓（原当前待办，2026-12-24 用户调整：当前做可有可无）
 
 - [ ] **IMP-30（暂缓，原 P2）真实 KWin/EIS 验收脚本化**
