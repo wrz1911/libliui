@@ -74,6 +74,9 @@ headers:
   libliui/ui/tree_view.h
   libliui/ui/xun.h
 header libliui/ui/accessibility.h
+  enum libliui_ui_a11y_control_geometry underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_A11Y_CONTROL_GEOMETRY_NONE = 0
+    LIBLIUI_UI_A11Y_CONTROL_GEOMETRY_EQUAL_WIDTH = 1
   enum libliui_ui_a11y_node_flags underlying=unsigned int size=4 align=4
     LIBLIUI_UI_A11Y_FLAG_NONE = 0
     LIBLIUI_UI_A11Y_FLAG_FOCUSED = 1
@@ -109,7 +112,7 @@ header libliui/ui/accessibility.h
     LIBLIUI_UI_A11Y_ROLE_MENU_ITEM = 18
     LIBLIUI_UI_A11Y_ROLE_DIALOG = 19
   struct libliui_ui_a11y incomplete
-  struct libliui_ui_a11y_control_desc size=168 align=8
+  struct libliui_ui_a11y_control_desc size=176 align=8
     field struct_size : uint32_t @byte=0
     field kind : uint32_t @byte=4
     field id : uint64_t @byte=8
@@ -137,6 +140,7 @@ header libliui/ui/accessibility.h
     field item_rects : const libliui_rect * @byte=136
     field popup_id : uint64_t @byte=144
     field popup_bounds : libliui_rect @byte=152
+    field geometry_flags : uint32_t @byte=168
   struct libliui_ui_a11y_desc size=24 align=8
     field struct_size : uint32_t @byte=0
     field application_name : const char * @byte=8
@@ -170,6 +174,7 @@ header libliui/ui/accessibility.h
   typedef libliui_ui_a11y_action_fn = void (*)(void *, uint64_t, uint32_t, const char *)
   typedef libliui_ui_a11y_activation_fn = void (*)(void *, uint64_t)
   typedef libliui_ui_a11y_control_desc = struct libliui_ui_a11y_control_desc
+  typedef libliui_ui_a11y_control_geometry = enum libliui_ui_a11y_control_geometry
   typedef libliui_ui_a11y_desc = struct libliui_ui_a11y_desc
   typedef libliui_ui_a11y_node = struct libliui_ui_a11y_node
   typedef libliui_ui_a11y_node_flags = enum libliui_ui_a11y_node_flags
@@ -271,6 +276,9 @@ header libliui/ui/banner.h
   function libliui_ui_banner_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_banner_desc *, libliui_rect)
   function libliui_ui_banner_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_banner_desc *, float *, float *)
 header libliui/ui/behavior.h
+  enum libliui_ui_behavior_geometry underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_BEHAVIOR_GEOMETRY_NONE = 0
+    LIBLIUI_UI_BEHAVIOR_GEOMETRY_EQUAL_WIDTH = 1
   enum libliui_ui_behavior_kind underlying=unsigned int size=4 align=4
     LIBLIUI_UI_BEHAVIOR_BUTTON = 1
     LIBLIUI_UI_BEHAVIOR_TOGGLE = 2
@@ -278,7 +286,7 @@ header libliui/ui/behavior.h
     LIBLIUI_UI_BEHAVIOR_SELECT = 4
     LIBLIUI_UI_BEHAVIOR_TABS = 5
     LIBLIUI_UI_BEHAVIOR_SEGMENTED = 6
-  struct libliui_ui_behavior_desc size=44 align=4
+  struct libliui_ui_behavior_desc size=64 align=8
     field struct_size : uint32_t @byte=0
     field kind : uint32_t @byte=4
     field bounds : libliui_rect @byte=8
@@ -289,6 +297,8 @@ header libliui/ui/behavior.h
     field selected : int32_t @byte=32
     field value : float @byte=36
     field step : float @byte=40
+    field item_rects : const libliui_rect * @byte=48
+    field geometry_flags : uint32_t @byte=56
   struct libliui_ui_behavior_input size=24 align=8
     field struct_size : uint32_t @byte=0
     field event : const libliui_ui_event * @byte=8
@@ -314,6 +324,7 @@ header libliui/ui/behavior.h
     field focused : _Bool @byte=7
     field active_index : int32_t @byte=8
   typedef libliui_ui_behavior_desc = struct libliui_ui_behavior_desc
+  typedef libliui_ui_behavior_geometry = enum libliui_ui_behavior_geometry
   typedef libliui_ui_behavior_input = struct libliui_ui_behavior_input
   typedef libliui_ui_behavior_kind = enum libliui_ui_behavior_kind
   typedef libliui_ui_behavior_result = struct libliui_ui_behavior_result

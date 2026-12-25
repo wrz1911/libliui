@@ -23,6 +23,11 @@ typedef enum libliui_ui_behavior_kind {
     LIBLIUI_UI_BEHAVIOR_SEGMENTED
 } libliui_ui_behavior_kind;
 
+typedef enum libliui_ui_behavior_geometry {
+    LIBLIUI_UI_BEHAVIOR_GEOMETRY_NONE = 0,
+    LIBLIUI_UI_BEHAVIOR_GEOMETRY_EQUAL_WIDTH = 1u << 0
+} libliui_ui_behavior_geometry;
+
 typedef struct libliui_ui_behavior_desc {
     uint32_t struct_size; /* sizeof(libliui_ui_behavior_desc) */
     uint32_t kind;        /* libliui_ui_behavior_kind */
@@ -34,6 +39,11 @@ typedef struct libliui_ui_behavior_desc {
     int32_t selected;    /* current selected item, -1 for none */
     float value;   /* current normalized slider value, clamped to 0..1 */
     float step;    /* 0 = continuous pointer / 0.01 keyboard step */
+    /* Optional exact item geometry in bounds coordinates, item_count entries.
+     * Without it, multi-item pointer geometry requires EQUAL_WIDTH or an
+     * explicit input.item_index. */
+    const libliui_rect *item_rects;
+    uint32_t geometry_flags; /* libliui_ui_behavior_geometry bits */
 } libliui_ui_behavior_desc;
 
 typedef struct libliui_ui_behavior_state {

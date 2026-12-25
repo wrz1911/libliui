@@ -1,6 +1,7 @@
 #include "libliui/ui/behavior.hpp"
 
 #include <cmath>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 
@@ -177,6 +178,8 @@ int main() {
         auto control = desc(BehaviorKind::tabs);
         control.bounds.width = 200.0f;
         control.item_count = 2;
+        control.geometry_flags =
+            LIBLIUI_UI_BEHAVIOR_GEOMETRY_EQUAL_WIDTH;
         control.selected = 0;
         BehaviorState state;
         (void)pointer_reduce(control, state, LIBLIUI_CORE_POINTER_PRESS, 150.0f,
@@ -192,6 +195,49 @@ int main() {
         result = key_reduce(control, state, XKB_KEY_Left);
         check(result.selection_changed && result.selected == 0,
               "segmented keyboard navigation returns selection");
+    }
+
+    {
+        auto control = desc(BehaviorKind::tabs);
+        control.bounds.width = 200.0f;
+        control.item_count = 2;
+        control.selected = 0;
+        BehaviorState state;
+        (void)pointer_reduce(control, state, LIBLIUI_CORE_POINTER_PRESS,
+                             150.0f, 20.0f);
+        auto result = pointer_reduce(control, state,
+                                     LIBLIUI_CORE_POINTER_RELEASE,
+                                     150.0f, 20.0f);
+        check(!result.selection_changed,
+              "multi-item pointer input does not guess missing geometry");
+        state = {};
+        (void)pointer_reduce(control, state, LIBLIUI_CORE_POINTER_PRESS,
+                             150.0f, 20.0f,
+                             LIBLIUI_CORE_POINTER_BUTTON_LEFT, false, 1);
+        result = pointer_reduce(control, state, LIBLIUI_CORE_POINTER_RELEASE,
+                                150.0f, 20.0f,
+                                LIBLIUI_CORE_POINTER_BUTTON_LEFT, false, 1);
+        check(result.selection_changed && result.selected == 1,
+              "explicit item_index remains valid without default geometry");
+    }
+
+    {
+        auto control = desc(BehaviorKind::tabs);
+        control.bounds.width = 200.0f;
+        control.item_count = 2;
+        control.selected = 0;
+        const std::array<libliui::core::Rect, 2> rects{{
+            {0.0f, 0.0f, 30.0f, 40.0f},
+            {40.0f, 0.0f, 160.0f, 40.0f},
+        }};
+        control.item_rects = rects;
+        BehaviorState state;
+        (void)pointer_reduce(control, state, LIBLIUI_CORE_POINTER_PRESS,
+                             50.0f, 20.0f);
+        const auto result = pointer_reduce(
+            control, state, LIBLIUI_CORE_POINTER_RELEASE, 50.0f, 20.0f);
+        check(result.selection_changed && result.selected == 1,
+              "non-uniform item_rects drive pointer hit testing");
     }
 
     {

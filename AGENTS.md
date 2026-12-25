@@ -267,6 +267,10 @@
   但 source_index/source_child_count 必须保留原始映射；reducer item_index、a11y
   selected 和 child_boxes 绘制只能使用同一来源，offscreen 仍不生成节点。新增字段
   同步 SolvedNode JSON/result schema，聚合字段继续追加在结构末尾。
+- **控件项命中几何（2026-12-25，B-815）**：tabs/segmented 不得默认假设等宽；
+  item_rects 优先，EQUAL_WIDTH 必须显式声明，缺几何时 behavior 用 item_index、
+  a11y 拒绝生成。Xun 从 SolvedNode 子项传真实矩形，虚拟化稀疏项继续走 source
+  item_index。ABI 字段只追加并同步 UI 头快照。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入

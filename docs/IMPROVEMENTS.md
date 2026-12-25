@@ -183,11 +183,11 @@
   - 验收：暴露原始 source index 或保留映射；交互、投影与绘制使用同一
     索引；虚拟化列表的 selected/item 动作测试；不得伪造 offscreen 节点。
 
-- [ ] **IMP-58（P1）tabs/segmented 默认命中几何**
-  - 现状：[`behavior.cpp`](../src/ui/public/behavior.cpp) 的
-    `geometry_index` 与 [`accessibility.cpp`](../src/ui/public/accessibility.cpp)
-    的 `control_item_rect` 默认按 `bounds/item_count` 等分；但 tabs 按内容
-    宽度 + gap 排布、segmented 有 `proportional` 模式。
+- [x] **IMP-58（P1，已完成 B-815）tabs/segmented 默认命中几何**
+  - B-815 为 behavior/a11y 描述符追加真实 `item_rects` 与显式 EQUAL_WIDTH
+    标志：真实矩形优先，单项可直接命中，多项无矩形时只有显式等宽才等分；
+    否则 behavior 要求 `item_index`，a11y 生成返回 INVALID_ARGUMENT。巽为风
+    自动传 SolvedNode 子项矩形，不等宽/缺几何/ABI 定向测试通过。
   - 验收：默认等分仅在等宽时使用；否则要求宿主传 `item_index`/`item_rects`
     或从描述符取真实项宽；契约写清并补不等宽回归测试。
 

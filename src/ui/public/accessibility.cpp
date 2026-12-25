@@ -169,6 +169,11 @@ libliui_rect control_item_rect(const libliui_ui_a11y_control_desc &desc,
     if (desc.item_rects != nullptr) {
         return desc.item_rects[index];
     }
+    if (desc.item_count > 1 &&
+        (desc.geometry_flags &
+         LIBLIUI_UI_A11Y_CONTROL_GEOMETRY_EQUAL_WIDTH) == 0) {
+        return libliui_rect{};
+    }
     if (desc.kind == LIBLIUI_UI_BEHAVIOR_SELECT) {
         const float height = desc.item_count == 0
                                  ? 0.0f
@@ -205,6 +210,15 @@ extern "C" libliui_result libliui_ui_a11y_make_control_nodes(
         !control_rect_valid(desc->bounds) ||
         !std::isfinite(desc->value) || !std::isfinite(desc->step) ||
         desc->step < 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const bool emits_items = desc->kind == LIBLIUI_UI_BEHAVIOR_TABS ||
+        desc->kind == LIBLIUI_UI_BEHAVIOR_SEGMENTED ||
+        (desc->kind == LIBLIUI_UI_BEHAVIOR_SELECT && desc->open);
+    if (emits_items && desc->item_count > 1 &&
+        desc->item_rects == nullptr &&
+        (desc->geometry_flags &
+         LIBLIUI_UI_A11Y_CONTROL_GEOMETRY_EQUAL_WIDTH) == 0) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     const bool indexed = desc->kind == LIBLIUI_UI_BEHAVIOR_SELECT ||

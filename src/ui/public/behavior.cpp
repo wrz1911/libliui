@@ -72,6 +72,19 @@ std::int32_t geometry_index(const libliui_ui_behavior_desc &desc, float x,
     if (!contains(desc.bounds, x, y) || desc.item_count == 0) {
         return -1;
     }
+    if (desc.item_rects != nullptr) {
+        for (std::uint32_t index = 0; index < desc.item_count; ++index) {
+            if (contains(desc.item_rects[index], x, y)) {
+                return static_cast<std::int32_t>(index);
+            }
+        }
+        return -1;
+    }
+    if (desc.item_count == 1) return 0;
+    if ((desc.geometry_flags &
+         LIBLIUI_UI_BEHAVIOR_GEOMETRY_EQUAL_WIDTH) == 0) {
+        return -1;
+    }
     const float normalized = (x - desc.bounds.x) / desc.bounds.width;
     const auto index = static_cast<std::uint32_t>(
         normalized * static_cast<float>(desc.item_count));

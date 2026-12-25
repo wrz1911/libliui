@@ -23,6 +23,8 @@ libliui::ui::AccessibleControlDesc base(libliui::ui::BehaviorKind kind) {
     desc.id = 10;
     desc.name = "Control";
     desc.bounds = libliui::core::Rect{0.0f, 0.0f, 100.0f, 40.0f};
+    desc.geometry_flags =
+        LIBLIUI_UI_A11Y_CONTROL_GEOMETRY_EQUAL_WIDTH;
     return desc;
 }
 
@@ -146,6 +148,29 @@ int main() {
                   &desc, &node, 1, &count) == LIBLIUI_RESULT_OK &&
                   node.struct_size == sizeof(node) && node.id == 60,
               "C generation writes an initialized public node");
+    }
+
+    {
+        const std::array<std::uint64_t, 2> ids{65, 66};
+        const std::array<std::string_view, 2> names{"Narrow", "Wide"};
+        const std::array<libliui::core::Rect, 2> rects{{
+            {0.0f, 0.0f, 20.0f, 40.0f},
+            {30.0f, 0.0f, 70.0f, 40.0f},
+        }};
+        auto desc = base(libliui::ui::BehaviorKind::tabs);
+        desc.item_ids = ids;
+        desc.item_names = names;
+        desc.geometry_flags = 0;
+        auto missing = libliui::ui::make_control_accessibility_nodes(desc);
+        check(!missing.has_value(),
+              "multi-item a11y generation rejects missing geometry");
+        desc.item_rects = rects;
+        auto nodes = libliui::ui::make_control_accessibility_nodes(desc);
+        check(nodes && nodes->size() == 3 &&
+                  (*nodes)[1].rect.width == 20.0f &&
+                  (*nodes)[2].rect.x == 30.0f &&
+                  (*nodes)[2].rect.width == 70.0f,
+              "a11y item_rects preserve non-uniform geometry");
     }
 
     {

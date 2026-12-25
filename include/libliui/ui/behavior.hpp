@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <expected>
+#include <span>
+#include <vector>
 
 #include "libliui/core/canvas.hpp"
 #include "libliui/ui/behavior.h"
@@ -28,6 +30,8 @@ struct BehaviorDesc {
     std::int32_t selected = -1;
     float value = 0.0f;
     float step = 0.0f;
+    std::span<const core::Rect> item_rects;
+    std::uint32_t geometry_flags = 0;
 };
 
 struct BehaviorState {
@@ -78,6 +82,19 @@ inline std::expected<BehaviorResult, Error> reduce_behavior(
     public_desc.selected = desc.selected;
     public_desc.value = desc.value;
     public_desc.step = desc.step;
+    if (!desc.item_rects.empty() &&
+        desc.item_rects.size() != desc.item_count) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    std::vector<libliui_rect> item_rects;
+    item_rects.reserve(desc.item_rects.size());
+    for (const core::Rect &rect : desc.item_rects) {
+        item_rects.push_back(libliui_rect{rect.x, rect.y, rect.width,
+                                          rect.height});
+    }
+    public_desc.item_rects = item_rects.empty() ? nullptr : item_rects.data();
+    public_desc.geometry_flags = desc.geometry_flags;
     libliui_ui_behavior_state public_state{};
     public_state.struct_size = sizeof(public_state);
     public_state.hovered = state.hovered;

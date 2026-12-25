@@ -35,6 +35,7 @@ struct AccessibleControlDesc {
     std::span<const std::uint64_t> item_ids;
     std::span<const std::string_view> item_names;
     std::span<const core::Rect> item_rects;
+    std::uint32_t geometry_flags = 0;
     std::uint64_t popup_id = 0;
     core::Rect popup_bounds{};
 };
@@ -111,6 +112,7 @@ make_control_accessibility_nodes(const AccessibleControlDesc &desc) {
     public_desc.popup_bounds = libliui_rect{
         desc.popup_bounds.x, desc.popup_bounds.y, desc.popup_bounds.width,
         desc.popup_bounds.height};
+    public_desc.geometry_flags = desc.geometry_flags;
     std::uint32_t count = 0;
     libliui_result result = libliui_ui_a11y_make_control_nodes(
         &public_desc, nullptr, 0, &count);

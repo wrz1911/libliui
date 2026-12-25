@@ -88,6 +88,11 @@ typedef struct libliui_ui_a11y_node {
     const char *const *actions;
 } libliui_ui_a11y_node;
 
+typedef enum libliui_ui_a11y_control_geometry {
+    LIBLIUI_UI_A11Y_CONTROL_GEOMETRY_NONE = 0,
+    LIBLIUI_UI_A11Y_CONTROL_GEOMETRY_EQUAL_WIDTH = 1u << 0
+} libliui_ui_a11y_control_geometry;
+
 typedef struct libliui_ui_a11y_control_desc {
     uint32_t struct_size; /* sizeof(libliui_ui_a11y_control_desc) */
     uint32_t kind; /* libliui_ui_behavior_kind from ui/behavior.h */
@@ -116,6 +121,7 @@ typedef struct libliui_ui_a11y_control_desc {
     const libliui_rect *item_rects; /* optional geometry override */
     uint64_t popup_id;              /* select open MENU id */
     libliui_rect popup_bounds;
+    uint32_t geometry_flags; /* libliui_ui_a11y_control_geometry bits */
 } libliui_ui_a11y_control_desc;
 
 /* Builds nodes for button/toggle/slider/select/tabs/segmented. select uses

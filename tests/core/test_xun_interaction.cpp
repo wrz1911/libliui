@@ -150,6 +150,33 @@ int main() {
               (*tab_action)->behavior.selected == 1,
           "reducer derives automatic tab count from direct children");
 
+    auto_tabs.children[0].box = libliui::xun::Box{0.0f, 0.0f, 30.0f, 40.0f};
+    auto_tabs.children[1].box = libliui::xun::Box{40.0f, 0.0f, 160.0f, 40.0f};
+    libliui_core_pointer_event geometry_pointer{};
+    geometry_pointer.struct_size = sizeof(geometry_pointer);
+    geometry_pointer.type = LIBLIUI_CORE_POINTER_PRESS;
+    geometry_pointer.button = LIBLIUI_CORE_POINTER_BUTTON_LEFT;
+    geometry_pointer.x = 50.0f;
+    geometry_pointer.y = 20.0f;
+    libliui_ui_event geometry_event{};
+    geometry_event.struct_size = sizeof(geometry_event);
+    geometry_event.type = LIBLIUI_UI_EVENT_POINTER;
+    geometry_event.pointer = &geometry_pointer;
+    auto_tab_state = {};
+    auto_tab_values.selected = 0;
+    auto geometry_action = libliui::xun::reduce_node_interaction(
+        auto_tabs, auto_tab_values, auto_tab_state, geometry_event);
+    if (geometry_action && geometry_action->has_value() &&
+        !(*geometry_action)->behavior.selection_changed) {
+        geometry_pointer.type = LIBLIUI_CORE_POINTER_RELEASE;
+        geometry_action = libliui::xun::reduce_node_interaction(
+            auto_tabs, auto_tab_values, auto_tab_state, geometry_event);
+    }
+    check(geometry_action && geometry_action->has_value() &&
+              (*geometry_action)->behavior.selection_changed &&
+              (*geometry_action)->behavior.selected == 1,
+          "Xun supplies exact non-uniform child rectangles to behavior");
+
     libliui::xun::SolvedNode virtual_parent;
     virtual_parent.id = "virtual-tabs";
     virtual_parent.box = libliui::xun::Box{0.0f, 0.0f, 200.0f, 40.0f};

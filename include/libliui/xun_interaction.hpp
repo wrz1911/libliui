@@ -69,6 +69,22 @@ inline std::expected<InteractionAction, ui::Error> reduce_interaction(
     desc.selected = target.values.selected;
     desc.value = target.values.value;
     desc.step = target.binding.step;
+    std::vector<core::Rect> item_geometry;
+    if (interaction_uses_items(target.binding.kind) && item_index < 0) {
+        const std::uint32_t count = effective_interaction_item_count(
+            target.binding, interaction_child_count(*target.node));
+        if (count == target.node->children.size() &&
+            interaction_child_count(*target.node) ==
+                target.node->children.size()) {
+            item_geometry.reserve(count);
+            for (const SolvedNode &child : target.node->children) {
+                item_geometry.push_back(core::Rect{
+                    child.box.x, child.box.y, child.box.width,
+                    child.box.height});
+            }
+            desc.item_rects = std::span<const core::Rect>(item_geometry);
+        }
+    }
     auto behavior = ui::reduce_behavior(desc, event, target.state, item_index);
     if (!behavior) {
         return std::unexpected(behavior.error());
