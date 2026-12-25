@@ -2606,7 +2606,7 @@ inline Value patch_ops_value() {
     for (std::string_view op :
          {"set_text", "set_role", "set_role_name", "set_size",
           "set_padding", "set_gap", "set_style", "set_layout",
-          "set_state_style", "set_leaf", "set_state", "insert_child",
+          "set_interaction", "set_state_style", "set_leaf", "set_state", "insert_child",
           "remove_node", "set_roles"}) {
         ops.push_back(Value(op));
     }
@@ -2661,6 +2661,9 @@ inline Value patch_op_schema_value() {
         {{"op", "string"}, {"id", "string"}, {"style", "object"}});
     add("set_layout", {"op", "id", "layout"},
         {{"op", "string"}, {"id", "string"}, {"layout", "object"}});
+    add("set_interaction", {"op", "id", "interaction"},
+        {{"op", "string"}, {"id", "string"},
+         {"interaction", "object|null"}});
     add("set_state_style", {"op", "id", "state_style"},
         {{"op", "string"}, {"id", "string"},
          {"state_style", "object"}});
@@ -3383,6 +3386,34 @@ inline bool parse_patch_ops(const Value &value, std::string_view path,
                 return false;
             }
             out.emplace_back(SetLayout{std::move(id), layout});
+        } else if (op == "set_interaction") {
+            if (!reject_unknown(*object, {"op", "id", "interaction"},
+                                item_path, error)) {
+                return false;
+            }
+            std::string id;
+            const Value *interaction = member(*object, "interaction");
+            if (!require_string("id", id) || interaction == nullptr) {
+                fail(error, item_path, "set_interaction needs interaction or null");
+                error.suggestions = {
+                    "provide a stable id and an interaction object, or null to clear it"};
+                return false;
+            }
+            std::optional<InteractionBinding> binding;
+            if (!std::holds_alternative<std::nullptr_t>(interaction->data)) {
+                InteractionBinding parsed;
+                if (!parse_interaction_binding(
+                        *interaction, field_path(item_path, "interaction"),
+                        parsed, error)) {
+                    if (error.suggestions.empty()) {
+                        error.suggestions = {
+                            "use kind, event, item_count and step from NodeInteraction"};
+                    }
+                    return false;
+                }
+                binding = std::move(parsed);
+            }
+            out.emplace_back(SetInteraction{std::move(id), std::move(binding)});
         } else if (op == "set_state_style") {
             if (!reject_unknown(*object, {"op", "id", "state_style"},
                                 item_path, error)) {

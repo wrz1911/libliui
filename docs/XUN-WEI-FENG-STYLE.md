@@ -449,7 +449,7 @@ plan 可用但违反规则（裁剪、低对比、过小点击区）；`info` �
 | 工具 | 性质 | 作用 |
 |---|---|---|
 | `xun.catalog` | 只读 | schema、kinds、roles、states、tokens、layout 选项、limits、examples；可由类型/头文件生成 |
-| `xun.patch` | 修改 | 以稳定 id 原子增删改 Scene；返回新 revision；支持 `expected_revision` |
+| `xun.patch` | 修改 | 以稳定 id 原子增删改 Scene；返回新 revision；支持 `expected_revision`；B-812 新增 `set_interaction` 对象设置/null 清除，无需删节点重建 |
 | `xun.measure` | 纯查询 | 不建 Scene 也能测文本/leaf 的内在尺寸、最小/最大、行盒 |
 | `xun.solve` | 纯查询 | Scene + theme + viewport + scale + state → StylePlan/LayoutSnapshot/diagnostics |
 | `xun.inspect` | 纯查询 | 单节点副本与诊断（computed box、换行/溢出/冲突）；B-805 新增 `xun.why`，返回祖先链、相关诊断、裁剪者与重叠者 |

@@ -1034,6 +1034,31 @@ int main() {
         return 1;
     }
 
+    const std::string interaction_patch = libliui::xun::json::run_tool(
+        *engine, *theme,
+        std::string("{\"tool\":\"xun.patch\",\"scene\":") + scene_json +
+            ",\"ops\":[{\"op\":\"set_interaction\",\"id\":\"title\","
+            "\"interaction\":{\"kind\":\"button\",\"event\":\"repaired\"}}]}");
+    const std::string interaction_clear = libliui::xun::json::run_tool(
+        *engine, *theme,
+        std::string("{\"tool\":\"xun.patch\",\"scene\":") + scene_json +
+            ",\"ops\":[{\"op\":\"set_interaction\",\"id\":\"title\","
+            "\"interaction\":null}]}");
+    const std::string interaction_bad = libliui::xun::json::run_tool(
+        *engine, *theme,
+        std::string("{\"tool\":\"xun.patch\",\"scene\":") + scene_json +
+            ",\"ops\":[{\"op\":\"set_interaction\",\"id\":\"title\"}]}");
+    if (!check(interaction_patch.find("\"ok\":true") != std::string::npos &&
+                   interaction_patch.find("\"event\":\"repaired\"") !=
+                       std::string::npos &&
+                   interaction_clear.find("\"ok\":true") != std::string::npos &&
+                   interaction_bad.find("\"ok\":false") != std::string::npos &&
+                   interaction_bad.find("suggestions") != std::string::npos &&
+                   catalog_text.find("set_interaction") != std::string::npos,
+               "JSON set_interaction patches, clears and reports repair hints")) {
+        return 1;
+    }
+
     std::printf("xun JSON test passed\n");
     return 0;
 }

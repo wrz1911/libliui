@@ -160,10 +160,10 @@
 > “发现→执行→自纠错→观察”不中断，再处理收尾细节；由实现方后续处理，
 > 本页只记录验收口径。
 
-- [ ] **IMP-55（P0）交互绑定可经 patch 修复**
-  - 现状：`Node.interaction` 已有 JSON/schema/diff，但 C++ `PatchOp` 与
-    JSON patch ops 没有 `set_interaction`；Agent 无法用 `xun.patch` 修交互
-    绑定，只能删节点重建（改变 id、子树和 revision）。
+- [x] **IMP-55（P0，已完成 B-812）交互绑定可经 patch 修复**
+  - B-812 已新增 C++ `SetInteraction` 与 JSON `set_interaction`，支持对象设置和
+    `null` 清除，保留稳定 id/children/revision；patch catalog/schema、失败
+    suggestions、inspect/diff 路径同步，C++/JSON/C ABI 定向测试通过。
   - 验收：新增 C++ `SetInteraction` 与 JSON `set_interaction`，同步 patch
     op catalog/schema、inspect/diff、测试与契约；失败带诊断与 suggestions。
 

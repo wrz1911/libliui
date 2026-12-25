@@ -439,6 +439,11 @@ struct SetLayout {
     Layout layout;
 };
 
+struct SetInteraction {
+    std::string id;
+    std::optional<InteractionBinding> interaction;
+};
+
 struct SetStateStyle {
     std::string id;
     StateStyle state_style;
@@ -470,8 +475,8 @@ struct RemoveNode {
 
 using PatchOp = std::variant<SetText, SetRole, SetRoleName, SetSize,
                              SetPadding, SetGap, SetStyle, SetLayout,
-                             SetStateStyle, SetLeaf, SetRoles, SetState,
-                             InsertChild, RemoveNode>;
+                             SetInteraction, SetStateStyle, SetLeaf, SetRoles,
+                             SetState, InsertChild, RemoveNode>;
 
 struct Viewport {
     float width = 0.0f;
@@ -5279,6 +5284,8 @@ patch(const Scene &scene, std::span<const PatchOp> operations,
                         node->style = edit.style;
                     } else if constexpr (std::is_same_v<Edit, SetLayout>) {
                         node->layout = edit.layout;
+                    } else if constexpr (std::is_same_v<Edit, SetInteraction>) {
+                        node->interaction = edit.interaction;
                     } else if constexpr (std::is_same_v<Edit, SetStateStyle>) {
                         node->state_style = edit.state_style;
                     } else if constexpr (std::is_same_v<Edit, SetLeaf>) {

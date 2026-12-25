@@ -2282,6 +2282,46 @@ int main() {
         return 1;
     }
 
+    Scene interaction_patch_scene;
+    interaction_patch_scene.revision = 4;
+    interaction_patch_scene.root.id = "patch-root";
+    interaction_patch_scene.root.kind = Kind::custom;
+    interaction_patch_scene.root.leaf = "test";
+    InteractionBinding repaired_binding;
+    repaired_binding.kind = libliui::ui::BehaviorKind::toggle;
+    repaired_binding.event = "repaired";
+    const PatchOp set_interaction_ops[] = {
+        SetInteraction{"patch-root", repaired_binding}};
+    const auto interaction_patched = patch(
+        interaction_patch_scene, set_interaction_ops);
+    if (!check(interaction_patched.has_value() &&
+                   interaction_patched->revision == 5 &&
+                   interaction_patched->root.interaction == repaired_binding,
+               "SetInteraction repairs a binding without replacing the node")) {
+        return 1;
+    }
+    const PatchOp clear_interaction_ops[] = {
+        SetInteraction{"patch-root", std::nullopt}};
+    const auto interaction_cleared = patch(
+        *interaction_patched, clear_interaction_ops);
+    if (!check(interaction_cleared.has_value() &&
+                   interaction_cleared->revision == 6 &&
+                   !interaction_cleared->root.interaction,
+               "SetInteraction can clear a binding while preserving identity")) {
+        return 1;
+    }
+    const PatchOp missing_interaction_ops[] = {
+        SetInteraction{"missing", repaired_binding}};
+    const auto interaction_missing = patch(
+        interaction_patch_scene, missing_interaction_ops);
+    if (!check(!interaction_missing.has_value() &&
+                   interaction_missing.error().code ==
+                       DiagnosticCode::node_not_found &&
+                   !interaction_missing.error().suggestions.empty(),
+               "SetInteraction failure includes actionable diagnostics")) {
+        return 1;
+    }
+
     std::printf("xun headless layout test passed\n");
     return 0;
 }
