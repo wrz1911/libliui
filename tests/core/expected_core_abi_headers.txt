@@ -21,6 +21,10 @@ header libliui/core/application.h
   enum libliui_core_backend underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_BACKEND_HEADLESS = 1
     LIBLIUI_CORE_BACKEND_WAYLAND = 2
+  enum libliui_core_color_scheme underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_COLOR_SCHEME_NO_PREFERENCE = 0
+    LIBLIUI_CORE_COLOR_SCHEME_DARK = 1
+    LIBLIUI_CORE_COLOR_SCHEME_LIGHT = 2
   enum libliui_core_event_flags underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_EVENT_READ = 1
     LIBLIUI_CORE_EVENT_WRITE = 2
@@ -34,6 +38,8 @@ header libliui/core/application.h
   typedef libliui_core_application = struct libliui_core_application
   typedef libliui_core_application_desc = struct libliui_core_application_desc
   typedef libliui_core_backend = enum libliui_core_backend
+  typedef libliui_core_color_scheme = enum libliui_core_color_scheme
+  typedef libliui_core_color_scheme_fn = void (*)(void *, uint32_t)
   typedef libliui_core_event_flags = enum libliui_core_event_flags
   typedef libliui_core_event_source = struct libliui_core_event_source
   typedef libliui_core_fd_event_fn = void (*)(void *, uint32_t)
@@ -46,7 +52,9 @@ header libliui/core/application.h
   function libliui_core_application_run : libliui_result (libliui_core_application *)
   function libliui_core_application_set_fonts : libliui_result (libliui_core_application *, const libliui_core_font_desc *)
   function libliui_core_application_stop : libliui_result (libliui_core_application *)
+  function libliui_core_application_watch_color_scheme : libliui_result (libliui_core_application *, libliui_core_color_scheme_fn, void *, libliui_core_event_source **)
   function libliui_core_application_watch_fd : libliui_result (libliui_core_application *, int, uint32_t, libliui_core_fd_event_fn, void *, libliui_core_event_source **)
+  function libliui_core_color_scheme_read : libliui_result (uint32_t *)
   function libliui_core_event_source_cancel : libliui_result (libliui_core_event_source *)
 header libliui/core/canvas.h
   macro LIBLIUI_TEXT_STYLE_ALTERNATE = (1u << 5)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -17,10 +18,13 @@ namespace libliui::system {
 struct Appearance {
     bool reduced_motion = false;
     bool high_contrast = false;
+    // org.freedesktop.appearance color-scheme: 0 = no preference, 1 = dark,
+    // 2 = light. Unknown values are normalized to 0.
+    std::uint32_t color_scheme = 0;
 };
 
-// Reads org.freedesktop.portal.Settings for reduced-motion and contrast.
-// Returns nullopt when the portal or both keys are unavailable.
+// Reads org.freedesktop.portal.Settings for reduced-motion, contrast and
+// color-scheme. Returns nullopt when the portal or all keys are unavailable.
 std::optional<Appearance> read_appearance();
 
 // Subscribes to org.freedesktop.portal.Settings.SettingChanged on the loop

@@ -110,7 +110,12 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 - `wl_shm`（像素窗口图标的 ARGB8888 共享内存缓冲）；
 - `primary-selection-unstable-v1`（主选区复制与异步读取，KWin 已支持）；
 - `org.freedesktop.portal.Settings` 的 `org.freedesktop.appearance`
-  `reduced-motion`/`contrast`（缺失时保持默认主题）；
+  `reduced-motion`/`contrast` 与 `color-scheme`（0 无偏好 / 1 暗 / 2 亮）。
+  reduced-motion/contrast 由 UI 层内部读取（缺失时保持默认主题）；
+  color-scheme 另通过公开 API `libliui_core_color_scheme_read` 与
+  `libliui_core_application_watch_color_scheme` 提供给应用，库本身不自动切换
+  主题；portal 或相关键缺失时读取返回 `LIBLIUI_RESULT_PLATFORM`，应用保持
+  自己的默认主题；
 - `xdg-output`、指针约束、相对指针等。
 
 协议缺失时的规则：

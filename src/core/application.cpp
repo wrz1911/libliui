@@ -7,11 +7,13 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
+#include <memory>
 #include <new>
 #include <thread>
 #include <utility>
 
 #include "core/log.hpp"
+#include "core/system_appearance.hpp"
 #include "libliui/core/application.h"
 
 static_assert(sizeof(libliui_core_application_desc) == 8,
@@ -29,6 +31,10 @@ struct libliui_core_event_source {
     void *userdata = nullptr;
     std::uint64_t interval_ns = 0;
     libliui::Loop::TimerId timer_id = 0;
+    bool appearance = false;
+    libliui_core_color_scheme_fn color_scheme_fn = nullptr;
+    std::uint32_t last_color_scheme = 0;
+    std::unique_ptr<libliui::system::AppearanceWatcher> appearance_watcher;
 };
 
 namespace {
@@ -62,6 +68,9 @@ std::uint32_t public_events_for(std::uint32_t events) {
 }
 
 void fire_timer_source(libliui_core_event_source *source);
+
+void deliver_color_scheme(libliui_core_event_source *source,
+                          std::uint32_t color_scheme);
 
 void erase_source(libliui_core_application *app, std::uint64_t id) {
     app->event_sources.erase(id);
@@ -132,6 +141,33 @@ void fire_timer_source(libliui_core_event_source *source) {
     source->timer_id = next;
 }
 
+void deliver_color_scheme(libliui_core_event_source *source,
+                          std::uint32_t color_scheme) {
+    if (source == nullptr || !source->active ||
+        source->color_scheme_fn == nullptr) {
+        return;
+    }
+    const libliui_core_color_scheme_fn fn = source->color_scheme_fn;
+    void *const userdata = source->userdata;
+    source->in_callback = true;
+    try {
+        fn(userdata, color_scheme);
+    } catch (...) {
+        // A C callback must not take down the event loop with an exception.
+    }
+    source->in_callback = false;
+    if (!source->active) {
+        // The AppearanceWatcher is on the stack of this sd-bus callback. Its
+        // callback cannot be destroyed while it is running, so release the
+        // source from a loop-deferred task after the watcher returns.
+        libliui_core_application *const app = source->app;
+        if (app != nullptr && app->loop != nullptr) {
+            const std::uint64_t id = source->id;
+            app->loop->defer([app, id] { app->event_sources.erase(id); });
+        }
+    }
+}
+
 } // namespace
 
 libliui_core_application::~libliui_core_application() {
@@ -149,6 +185,8 @@ libliui_core_application::~libliui_core_application() {
             } else if (source->fd >= 0) {
                 loop->unwatch(source->fd);
             }
+            // Appearance watchers are released by event_sources.clear() below;
+            // they must not be destroyed from this loop scan.
             source->active = false;
             source->app = nullptr;
         }
@@ -452,6 +490,80 @@ libliui_core_application_add_timer(libliui_core_application *app,
 }
 
 extern "C" libliui_result
+libliui_core_color_scheme_read(uint32_t *color_scheme) {
+    if (color_scheme == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const auto appearance = libliui::system::read_appearance();
+        if (!appearance) {
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        *color_scheme = appearance->color_scheme;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_application_watch_color_scheme(libliui_core_application *app,
+                                            libliui_core_color_scheme_fn fn,
+                                            void *userdata,
+                                            libliui_core_event_source **out) {
+    if (out != nullptr) {
+        *out = nullptr;
+    }
+    if (app == nullptr || out == nullptr || fn == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (app->owner != std::this_thread::get_id() ||
+        app->finished.load(std::memory_order_acquire) || app->loop == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    try {
+        const auto initial = libliui::system::read_appearance();
+        libliui::system::Appearance start{};
+        if (initial) {
+            start = *initial;
+        }
+        auto source = std::make_unique<libliui_core_event_source>();
+        const std::uint64_t source_id = app->next_event_source_id++;
+        source->app = app;
+        source->id = source_id;
+        source->appearance = true;
+        source->color_scheme_fn = fn;
+        source->userdata = userdata;
+        source->last_color_scheme = start.color_scheme;
+        libliui_core_event_source *const raw = source.get();
+        source->appearance_watcher = libliui::system::AppearanceWatcher::create(
+            *app->loop, start,
+            [raw](libliui::system::Appearance next) {
+                if (raw == nullptr || !raw->active) {
+                    return;
+                }
+                if (next.color_scheme == raw->last_color_scheme) {
+                    return;
+                }
+                raw->last_color_scheme = next.color_scheme;
+                deliver_color_scheme(raw, next.color_scheme);
+            });
+        if (!source->appearance_watcher) {
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        app->event_sources.emplace(source_id, std::move(source));
+        *out = raw;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
 libliui_core_event_source_cancel(libliui_core_event_source *source) {
     if (source == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -471,6 +583,9 @@ libliui_core_event_source_cancel(libliui_core_event_source *source) {
         }
     } else if (source->fd >= 0) {
         app->loop->unwatch(source->fd);
+    } else if (source->appearance && source->in_callback) {
+        // Wait until deliver_color_scheme() returns to destroy the watcher.
+        return LIBLIUI_RESULT_OK;
     }
     if (!source->in_callback) {
         const std::uint64_t id = source->id;

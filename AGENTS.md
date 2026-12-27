@@ -3442,3 +3442,30 @@
 - 应用侧：litty 每帧按 `window_corner_radius()`（透明+模糊激活且非最大化/平铺/全屏时
   12px，否则 0）设置 radius；WAYLAND_DEBUG 可见 25 个 `wl_region.add` 矩形随
   `set_blur_region` 发出（上下圆角条带 + 中间整宽），窗口帧圆角 alpha 仍为 0。
+
+### 2026-12-28：G6 系统 color-scheme（读取、监听、公开 API）
+
+- 内部 `system::Appearance` 增加 `color_scheme`（0 无偏好 / 1 暗 / 2 亮，未知值归一化为 0）；
+  `read_appearance()` 同时读取 `color-scheme`，仅当三个键都不可用时返回 nullopt；
+  `AppearanceWatcher` 处理 `SettingChanged` 的 `color-scheme`（reduced-motion/contrast 行为不变）。
+- 公开 API（`include/libliui/core/application.h`）：新增枚举 `libliui_core_color_scheme`、
+  回调 `libliui_core_color_scheme_fn`、`libliui_core_color_scheme_read(uint32_t *)` 与
+  `libliui_core_application_watch_color_scheme(app, fn, ud, &source)`。读取阻塞（独立 user bus，
+  1s 超时，不要求 Application）；监听挂在 Application 的 Loop 上，回调只在 color-scheme 值
+  变化时触发（reduced-motion/contrast 变化不触发），返回 `libliui_core_event_source`，
+  用 `libliui_core_event_source_cancel` 取消或以 application destroy 释放。库不把值映射到主题。
+  C++ 封装：`Application::read_color_scheme()` / `Application::watch_color_scheme(...)`。
+- 生命周期：外观 event source 通过 `Loop::defer` 延后销毁；在 watcher 回调内取消时不能立刻
+  析构 `AppearanceWatcher`（其 sd-bus 回调栈仍在运行），待 `deliver_color_scheme` 返回后
+  deferred 任务再 erase source。Application 析构时由 `event_sources.clear()` 释放 watcher。
+- ABI：新增 `libliui_core_color_scheme_read`、`libliui_core_application_watch_color_scheme`
+  两个 C 符号；已更新 `expected_core_abi.txt`、`expected_core_abi_headers.txt` 与
+  `docs/LLM-API-INDEX.md`（32 个共享库、804 个 C 符号、252 个头）。`docs/PLATFORMS.md` 同步。
+- 测试：新 `core.color_scheme_api` 与 `core.color_scheme_portal`（`dbus-run-session` + 假
+  `org.freedesktop.portal.Settings` 服务）：内部测试走 ReadOne 路径并覆盖三键变化；公开 API
+  测试在 ReadOne 关闭时走旧 `Read`（嵌套 variant）回退，且 reduced-motion/contrast 变化不触发
+  color-scheme 回调；第三场景在回调内取消 source 后继续发变化不崩溃。真实 KDE portal 读取到
+  color-scheme=2（未切换系统主题，避免影响作者桌面）。定向 ctest：`core.system_appearance`、
+  `core.color_scheme_api`、`core.color_scheme_portal`、`core.abi_symbols`、`core.abi_headers`、
+  `core.abi_inventory`、`core.llm_api_index`、`core.c_abi`、`core.cpp_application` 共 9 项通过
+  （未跑全量）。litty 尚未接入（下一步用 color-scheme 在内置 Light/Dark 间选择）。

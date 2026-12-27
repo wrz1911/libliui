@@ -41,6 +41,22 @@ typedef void (LIBLIUI_CALL *libliui_core_fd_event_fn)(void *userdata, uint32_t e
 /* Called on the event-loop thread when a timer fires. Must not throw or block. */
 typedef void (LIBLIUI_CALL *libliui_core_timer_fn)(void *userdata);
 
+/*
+ * Desktop color-scheme preference from the XDG desktop portal
+ * (org.freedesktop.appearance color-scheme). Values match the portal:
+ * 0 = no preference, 1 = prefer dark, 2 = prefer light.
+ */
+typedef enum libliui_core_color_scheme {
+    LIBLIUI_CORE_COLOR_SCHEME_NO_PREFERENCE = 0,
+    LIBLIUI_CORE_COLOR_SCHEME_DARK = 1,
+    LIBLIUI_CORE_COLOR_SCHEME_LIGHT = 2
+} libliui_core_color_scheme;
+
+/* Called on the event-loop thread when the color-scheme preference changes.
+ * `color_scheme` is a libliui_core_color_scheme value; must not throw or block. */
+typedef void (LIBLIUI_CALL *libliui_core_color_scheme_fn)(void *userdata,
+                                                          uint32_t color_scheme);
+
 typedef struct libliui_core_application_desc {
     /* Set to sizeof(libliui_core_application_desc); larger future structs are accepted. */
     uint32_t struct_size;
@@ -127,6 +143,36 @@ libliui_core_application_add_timer(libliui_core_application *app,
                                    uint64_t delay_ns, uint64_t interval_ns,
                                    libliui_core_timer_fn fn, void *userdata,
                                    libliui_core_event_source **out);
+
+/*
+ * Reads the desktop color-scheme preference
+ * (org.freedesktop.portal.Settings org.freedesktop.appearance color-scheme)
+ * into `color_scheme`, normalized to libliui_core_color_scheme. Returns
+ * LIBLIUI_RESULT_PLATFORM when the user bus or portal Settings is unavailable,
+ * LIBLIUI_RESULT_INVALID_ARGUMENT when `color_scheme` is NULL. The call opens
+ * its own user-bus connection and blocks up to the portal method timeout
+ * (currently 1 second), so it does not require an Application and may be used
+ * before run(). The library does not map the value to a theme.
+ */
+LIBLIUI_API libliui_result
+libliui_core_color_scheme_read(uint32_t *color_scheme);
+
+/*
+ * Watches the color-scheme preference on the application's event loop. The
+ * callback runs on the loop thread and fires only when the color-scheme value
+ * actually changes (reduced-motion or contrast changes do not fire it). Must
+ * be called on the event-loop thread before or during run(). On failure `*out`
+ * is NULL. Returns LIBLIUI_RESULT_PLATFORM when the user bus or portal watcher
+ * cannot be created, LIBLIUI_RESULT_INVALID_STATE when called off the
+ * event-loop thread or after run() returned. On success the caller owns the
+ * returned event source until libliui_core_event_source_cancel() or
+ * application destroy.
+ */
+LIBLIUI_API libliui_result
+libliui_core_application_watch_color_scheme(libliui_core_application *app,
+                                            libliui_core_color_scheme_fn fn,
+                                            void *userdata,
+                                            libliui_core_event_source **out);
 
 /*
  * Cancels and releases an event source. Must be called from the application's

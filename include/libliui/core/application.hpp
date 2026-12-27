@@ -98,6 +98,7 @@ private:
     struct State {
         std::function<void(EventFlag)> fd;
         std::function<void()> timer;
+        std::function<void(std::uint32_t)> color_scheme;
     };
 
     EventSource(libliui_core_event_source *handle, std::unique_ptr<State> state) noexcept
@@ -140,6 +141,28 @@ private:
         }
         try {
             callback();
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_color_scheme(void *userdata,
+                                             std::uint32_t color_scheme) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr) {
+            return;
+        }
+        std::function<void(std::uint32_t)> callback;
+        try {
+            callback = state->color_scheme;
+        } catch (...) {
+            return;
+        }
+        if (!callback) {
+            return;
+        }
+        try {
+            callback(color_scheme);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }
@@ -236,6 +259,36 @@ public:
             handle_, static_cast<std::uint64_t>(delay.count()),
             static_cast<std::uint64_t>(interval.count()), &EventSource::on_timer,
             state.get(), &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return EventSource{handle, std::move(state)};
+    }
+
+    // Desktop color-scheme preference (libliui_core_color_scheme). Explicit
+    // query; the library does not choose a theme from it.
+    [[nodiscard]] static std::expected<std::uint32_t, Error>
+    read_color_scheme() {
+        std::uint32_t scheme = 0;
+        const libliui_result result =
+            libliui_core_color_scheme_read(&scheme);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return scheme;
+    }
+
+    [[nodiscard]] std::expected<EventSource, Error>
+    watch_color_scheme(std::function<void(std::uint32_t)> callback) {
+        if (!callback) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        auto state = std::make_unique<EventSource::State>();
+        state->color_scheme = std::move(callback);
+        libliui_core_event_source *handle = nullptr;
+        const libliui_result result =
+            libliui_core_application_watch_color_scheme(
+                handle_, &EventSource::on_color_scheme, state.get(), &handle);
         if (result != LIBLIUI_RESULT_OK) {
             return std::unexpected(make_error(result));
         }

@@ -17,6 +17,11 @@ constexpr const char *portal_path = "/org/freedesktop/portal/desktop";
 constexpr const char *settings_interface = "org.freedesktop.portal.Settings";
 constexpr const char *appearance_namespace = "org.freedesktop.appearance";
 
+std::uint32_t normalize_color_scheme(std::uint32_t value) {
+    // 0 = no preference, 1 = dark, 2 = light; unknown values mean no preference.
+    return value <= 2 ? value : 0;
+}
+
 bool read_u32(sd_bus *bus, const char *key, std::uint32_t &value) {
     sd_bus_error error = SD_BUS_ERROR_NULL;
     sd_bus_message *reply = nullptr;
@@ -58,16 +63,20 @@ std::optional<Appearance> read_appearance() {
 
     std::uint32_t reduced_motion = 0;
     std::uint32_t contrast = 0;
+    std::uint32_t color_scheme = 0;
     const bool got_reduced_motion = read_u32(bus, "reduced-motion", reduced_motion);
     const bool got_contrast = read_u32(bus, "contrast", contrast);
+    const bool got_color_scheme = read_u32(bus, "color-scheme", color_scheme);
     sd_bus_flush_close_unref(bus);
 
-    if (!got_reduced_motion && !got_contrast) {
+    if (!got_reduced_motion && !got_contrast && !got_color_scheme) {
         return std::nullopt;
     }
     Appearance appearance;
     appearance.reduced_motion = got_reduced_motion && reduced_motion == 1;
     appearance.high_contrast = got_contrast && contrast == 1;
+    appearance.color_scheme =
+        got_color_scheme ? normalize_color_scheme(color_scheme) : 0;
     return appearance;
 }
 
@@ -146,12 +155,10 @@ int AppearanceWatcher::on_setting_changed(sd_bus_message *message, void *userdat
         key == nullptr || std::strcmp(ns, appearance_namespace) != 0) {
         return 0;
     }
-    bool *field = nullptr;
-    if (std::strcmp(key, "reduced-motion") == 0) {
-        field = &impl.current.reduced_motion;
-    } else if (std::strcmp(key, "contrast") == 0) {
-        field = &impl.current.high_contrast;
-    } else {
+    const bool is_reduced_motion = std::strcmp(key, "reduced-motion") == 0;
+    const bool is_contrast = std::strcmp(key, "contrast") == 0;
+    const bool is_color_scheme = std::strcmp(key, "color-scheme") == 0;
+    if (!is_reduced_motion && !is_contrast && !is_color_scheme) {
         return 0;
     }
     if (sd_bus_message_enter_container(message, 'v', nullptr) <= 0) {
@@ -163,11 +170,21 @@ int AppearanceWatcher::on_setting_changed(sd_bus_message *message, void *userdat
     if (!read) {
         return 0;
     }
-    const bool next = value == 1;
-    if (*field == next) {
-        return 0;
+    if (is_reduced_motion || is_contrast) {
+        bool *field = is_reduced_motion ? &impl.current.reduced_motion
+                                        : &impl.current.high_contrast;
+        const bool next = value == 1;
+        if (*field == next) {
+            return 0;
+        }
+        *field = next;
+    } else {
+        const std::uint32_t next = normalize_color_scheme(value);
+        if (impl.current.color_scheme == next) {
+            return 0;
+        }
+        impl.current.color_scheme = next;
     }
-    *field = next;
     if (impl.callback) {
         impl.callback(impl.current);
     }

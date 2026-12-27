@@ -346,6 +346,11 @@ target_include_directories(libliui_core_system_appearance_test PRIVATE
 add_test(NAME core.system_appearance COMMAND libliui_core_system_appearance_test)
 set_tests_properties(core.system_appearance PROPERTIES TIMEOUT 10)
 
+add_executable(libliui_core_color_scheme_test test_color_scheme_api.cpp)
+target_link_libraries(libliui_core_color_scheme_test PRIVATE libliui_core)
+add_test(NAME core.color_scheme_api COMMAND libliui_core_color_scheme_test)
+set_tests_properties(core.color_scheme_api PROPERTIES TIMEOUT 15)
+
 add_test(NAME core.abi_symbols
     COMMAND ${CMAKE_COMMAND}
         -DNM=${CMAKE_NM}
@@ -396,6 +401,16 @@ set_tests_properties(canvas_agency.abi_symbols PROPERTIES TIMEOUT 10)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    find_program(DBUS_RUN_SESSION dbus-run-session)
+    if(DBUS_RUN_SESSION)
+        add_test(NAME core.color_scheme_portal
+            COMMAND ${DBUS_RUN_SESSION} --
+                ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_color_scheme_portal.py
+                $<TARGET_FILE:libliui_core_system_appearance_test>
+                $<TARGET_FILE:libliui_core_color_scheme_test>)
+        set_tests_properties(core.color_scheme_portal PROPERTIES TIMEOUT 30)
+    endif()
     add_test(NAME core.abi_headers
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/abi_header_snapshot.py
