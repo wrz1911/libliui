@@ -35,6 +35,15 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   checked/open/selected/value；返回值只提出 clicked、drag 和值变化，不创建
   保留控件树，也不改变现有绘制描述符。slider 使用 0..1，select popup 可由
   宿主传入命中项索引；
+- **缩放绘制辅助（B-822）**：`scaled_surface.hpp` 提供 header-only、无状态的
+  `ui::ScaledSurface`（无新 C ABI 符号）：把设计稿/页面坐标按
+  `offset + page × scale` 映射到窗口坐标，`fill` 与 `text_baseline`/
+  `text_top`/`text_row` 复用 `core::Canvas` 的同一绘制与文字度量，
+  `measure_width` 返回页面坐标宽度，`text_style` 按页面字号乘 scale 设置
+  粗体，锚点支持 start/center/end；`create` 校验 scale 有限且大于 0、
+  offset 有限；非拥有、无状态，不改变 Canvas 变换或主题，也不做布局、
+  裁切、输入或滚动；测试 `ui.scaled_surface` 用公共绘制观察器核对换算与
+  文字定位；
 - **民用日期时间工具（B-821）**：`civil_datetime.h` / `civil_datetime.hpp`
   提供与历法后端、时区、locale 无关的民用日期时间解析
   （`YYYY-MM-DDTHH:MM:SS` 或空格分隔，秒可带小数）、格式化（小数秒保留

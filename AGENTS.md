@@ -301,6 +301,17 @@
   `ctest --preset jing-release -j 4` 为 **181 项：126 通过、55 按机制 Skipped、
   0 失败**（退出码 0）；LLM-API-INDEX 774 符号 / 248 头、ABI 库存与文档链接
   检查通过。此前 review 异议均已闭合，本轮无新增阻塞项。
+- **缩放绘制辅助（2026-12-27，B-822）**：新增 header-only
+  `include/libliui/ui/scaled_surface.hpp`（`ui::ScaledSurface`，无新 C ABI
+  符号）：页面坐标按 `offset + page × scale` 映射到窗口坐标，`fill` 与
+  `text_baseline`/`text_top`/`text_row` 复用 `core::Canvas` 与 `ui::Theme`
+  的既有绘制/文字度量，`measure_width` 返回页面宽度，`text_style` 按页面
+  字号乘 scale 并设置粗体，锚点 start/center/end；`create` 校验参数；
+  非拥有、无状态，不做布局/裁切/输入，不改 Canvas 变换或主题。该能力由
+  qizheng app 的 `app/src/paint.*`（`PageSurface`）下沉；`ui.scaled_surface`
+  用轻量 Painter + 公共绘制观察器核对坐标换算、样式/宽度与文字锚点，
+  ABI 头库存不变（仅新增 C++ 头）；`docs/LLM-API-INDEX.md`、
+  `docs/PUBLIC-UI-CONTRACT.md` 与 `docs/LLM-LEXICON.md` 已同步。
 - **民用日期时间工具（2026-12-27，B-821）**：`ui/civil_datetime.h/.hpp` 新增
   无状态民用日期时间工具：解析（`YYYY-MM-DDTHH:MM:SS` 或空格分隔，`T`/`t`/
   空格，秒可带小数）、格式化（小数秒保留三位）、按小时平移与 `localtime_r`

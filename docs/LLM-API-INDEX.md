@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、780 个 C 符号、250 个公开头文件。
+共 32 个共享库、780 个 C 符号、251 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -1203,6 +1203,7 @@ include/libliui/ui/range_slider.h
 include/libliui/ui/range_slider.hpp
 include/libliui/ui/rating.h
 include/libliui/ui/rating.hpp
+include/libliui/ui/scaled_surface.hpp
 include/libliui/ui/scroll_area.h
 include/libliui/ui/scroll_area.hpp
 include/libliui/ui/scroll_behavior.h

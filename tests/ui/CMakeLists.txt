@@ -215,6 +215,19 @@ target_link_libraries(libliui_ui_slider_test PRIVATE libliui_ui)
 add_test(NAME ui.slider_cpp COMMAND libliui_ui_slider_test)
 set_tests_properties(ui.slider_cpp PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_ui_scaled_surface_test test_scaled_surface.cpp)
+target_link_libraries(libliui_ui_scaled_surface_test PRIVATE
+    libliui_ui libliui_core_internal libliui_core)
+target_include_directories(libliui_ui_scaled_surface_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+target_compile_options(libliui_ui_scaled_surface_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME ui.scaled_surface COMMAND libliui_ui_scaled_surface_test)
+set_tests_properties(ui.scaled_surface PROPERTIES TIMEOUT 30)
+
 add_executable(libliui_ui_civil_datetime_c_test test_civil_datetime_c.c)
 target_link_libraries(libliui_ui_civil_datetime_c_test PRIVATE libliui_ui)
 add_test(NAME ui.civil_datetime_c COMMAND libliui_ui_civil_datetime_c_test)
