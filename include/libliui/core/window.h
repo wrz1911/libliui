@@ -534,6 +534,19 @@ libliui_core_window_set_background_blur(libliui_core_window *window,
                                         bool enabled);
 
 /*
+ * Sets the corner radius (logical pixels) used when building the background
+ * blur region. With a positive radius the region is the union of rectangles
+ * that approximates the rounded content corners, so blur does not extend into
+ * the transparent corner areas; 0 restores the single full content rectangle.
+ * The radius is clamped to half the content size when the region is built.
+ * The radius is only used while blur is active; must run on the application's
+ * event-loop thread and is applied on the next present/commit.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_background_blur_radius(libliui_core_window *window,
+                                               float radius);
+
+/*
  * Reports whether background blur is currently effective for the window:
  * blur was requested, the window is transparent and the bound compositor
  * advertises the blur capability. Returns false for null/invalid windows.

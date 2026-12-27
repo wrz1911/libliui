@@ -1078,6 +1078,7 @@ header libliui/core/window.h
   function libliui_core_window_resize : libliui_result (libliui_core_window *, uint32_t)
   function libliui_core_window_set_app_id : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_set_background_blur : libliui_result (libliui_core_window *, _Bool)
+  function libliui_core_window_set_background_blur_radius : libliui_result (libliui_core_window *, float)
   function libliui_core_window_set_color_description : libliui_result (libliui_core_window *, const libliui_core_color_description *)
   function libliui_core_window_set_color_icc : libliui_result (libliui_core_window *, const void *, uint32_t)
   function libliui_core_window_set_color_mode : libliui_result (libliui_core_window *, libliui_core_color_mode)

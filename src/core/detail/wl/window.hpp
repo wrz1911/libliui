@@ -196,6 +196,10 @@ namespace libliui::wl {
         // degrades silently to plain transparency.
         void set_background_blur(bool enabled);
         bool background_blur_active() const;
+        // Corner radius (logical px) used to build the blur region: rounded
+        // corners are approximated by a union of rectangles; 0 = full rect.
+        void set_background_blur_radius(float radius);
+        int background_blur_applied_radius() const noexcept;
 
         void move();
         void resize(uint32_t xdg_edges);
@@ -336,6 +340,8 @@ namespace libliui::wl {
         std::uint64_t background_blur_capability_seq_ = 0;
         int background_blur_x_ = 0, background_blur_y_ = 0;
         int background_blur_w_ = 0, background_blur_h_ = 0;
+        float background_blur_radius_ = 0.0f;
+        int background_blur_radius_applied_ = 0;
         uint32_t ack_serial_ = 0;
         bool configured_ = false, needs_ack_ = false, geometry_dirty_ = true;
     };

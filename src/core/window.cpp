@@ -1807,6 +1807,30 @@ libliui_core_window_set_background_blur(libliui_core_window *window,
     return LIBLIUI_RESULT_OK;
 }
 
+extern "C" libliui_result
+libliui_core_window_set_background_blur_radius(libliui_core_window *window,
+                                               float radius) {
+    if (window == nullptr || !std::isfinite(radius) || radius < 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr ||
+        !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    const float clamped = std::min(radius, 4096.0f);
+    if (window->background_blur_radius != clamped) {
+        window->background_blur_radius = clamped;
+        window->native->set_background_blur_radius(clamped);
+        window->dirty = true;
+        schedule_window_render(app, window->id);
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
 extern "C" bool libliui_core_window_background_blur_active(
     libliui_core_window *window) {
     if (window == nullptr || window->app == nullptr ||

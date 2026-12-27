@@ -202,6 +202,7 @@ struct libliui_core_window {
     bool ready = false;
     bool transparent = false;
     bool background_blur = false;
+    float background_blur_radius = 0.0f;
     std::uint32_t last_click_count = 0;
     std::uint32_t last_click_time = 0;
     float last_click_x = 0;

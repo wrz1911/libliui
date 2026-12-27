@@ -553,6 +553,12 @@ public:
         return libliui_core_window_background_blur_active(handle_);
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    set_background_blur_radius(float radius) const {
+        return to_expected(
+            libliui_core_window_set_background_blur_radius(handle_, radius));
+    }
+
     [[nodiscard]] std::expected<void, Error> set_fullscreen(bool fullscreen) const {
         return to_expected(libliui_core_window_set_fullscreen(handle_, fullscreen));
     }

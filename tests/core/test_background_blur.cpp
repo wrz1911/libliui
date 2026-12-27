@@ -1,12 +1,14 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <string_view>
 
 #include "internal.hpp"
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
+#include "wl/window.hpp"
 
 namespace {
 
@@ -44,6 +46,9 @@ int main(int argc, char **argv) {
           "blur rejects a null window");
     check(!libliui_core_window_background_blur_active(nullptr),
           "blur query is false for a null window");
+    check(libliui_core_window_set_background_blur_radius(nullptr, 12.0f) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "blur radius rejects a null window");
 
     auto application = Application::create(Backend::Wayland);
     if (!application) {
@@ -81,6 +86,12 @@ int main(int argc, char **argv) {
     }
     Window *window_ptr = &*window;
     libliui_core_application *native_app = raw;
+    check(!window_ptr->set_background_blur_radius(-1.0f).has_value(),
+          "negative blur radius is rejected");
+    check(!window_ptr->set_background_blur_radius(
+               std::numeric_limits<float>::quiet_NaN())
+               .has_value(),
+          "NaN blur radius is rejected");
 
     bool initial_inactive = false;
     bool request_ok = false;
@@ -99,6 +110,10 @@ int main(int argc, char **argv) {
     bool active_after_restore = false;
     bool opaque_again_ok = false;
     bool active_after_opaque_again = true;
+    bool radius_ok = false;
+    int radius_applied = -1;
+    bool radius_zero_ok = false;
+    int radius_applied_zero = -1;
 
     native_app->loop->after(std::chrono::milliseconds(200), [&] {
         initial_inactive = !window_ptr->background_blur_active();
@@ -120,18 +135,25 @@ int main(int argc, char **argv) {
     });
     native_app->loop->after(std::chrono::milliseconds(1400), [&] {
         active_after_reenable = window_ptr->background_blur_active();
+        radius_ok = window_ptr->set_background_blur_radius(12.0f).has_value();
         resize_ok = window_ptr->set_size(360, 220).has_value();
     });
     native_app->loop->after(std::chrono::milliseconds(1750), [&] {
         active_after_resize = window_ptr->background_blur_active();
+        radius_applied = window_ptr->native_handle()
+                             ->native->background_blur_applied_radius();
         maximize_ok = window_ptr->toggle_maximize().has_value();
     });
     native_app->loop->after(std::chrono::milliseconds(2200), [&] {
         active_after_maximize = window_ptr->background_blur_active();
+        radius_zero_ok =
+            window_ptr->set_background_blur_radius(0.0f).has_value();
         restore_ok = window_ptr->toggle_maximize().has_value();
     });
     native_app->loop->after(std::chrono::milliseconds(2650), [&] {
         active_after_restore = window_ptr->background_blur_active();
+        radius_applied_zero = window_ptr->native_handle()
+                                  ->native->background_blur_applied_radius();
         opaque_again_ok = window_ptr->set_transparent(false).has_value();
     });
     native_app->loop->after(std::chrono::milliseconds(2950), [&] {
@@ -180,6 +202,12 @@ int main(int argc, char **argv) {
     check(restore_ok, "restore request succeeds");
     check(active_after_restore == supported,
           "blur stays effective after restoring");
+    check(radius_ok, "blur corner radius request succeeds");
+    check(radius_applied == (supported ? 12 : 0),
+          "blur region applies the rounded corner radius after resize");
+    check(radius_zero_ok, "blur corner radius reset succeeds");
+    check(radius_applied_zero == 0,
+          "zero radius restores the full rectangular blur region");
     check(opaque_again_ok, "opaque restore succeeds");
     check(!active_after_opaque_again,
           "making the window opaque clears blur without an explicit disable");

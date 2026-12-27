@@ -3423,3 +3423,22 @@
   64ms/16ms 双定时器后空闲 CPU：无 LAP 0.17%、有 LAP 无客户端 0.25–0.5%、有连接 ~1.3–1.7%。
 - 遗留：`agency_host_tick` 的 AT-SPI sync 每 tick 约 0.13ms；有连接时 16ms 快 tick
   的空闲 CPU 约 1.3–1.7%（单核），后续可在 World 未变化时跳过 sync 或事件驱动。
+
+### 2026-12-28：背景模糊圆角区域（blur radius）
+
+- 新增 `libliui_core_window_set_background_blur_radius(window, float radius)` 与 C++
+  `Window::set_background_blur_radius`：0 = 整内容矩形；>0 时 `wl::Window` 用
+  `2*r+1` 个水平矩形近似圆角内容区域（上下各 r 条 1px 条带、中间整宽矩形；条带左右
+  inset 按圆方程每行取整），半径在构建时 clamp 到 `min(w,h)/2`；半径变化纳入
+  模糊区域重建判断，关闭模糊时 applied 半径归零。radius 只影响 blur region，不改变
+  窗口圆角形状（圆角仍由应用绘制）。空窗口/负数/NaN 返回 `INVALID_ARGUMENT`；
+  radius 上限在核心层 clamp 4096。
+- ABI：新 C 符号 `libliui_core_window_set_background_blur_radius`；已更新
+  `expected_core_abi.txt`、`expected_core_abi_headers.txt` 与 `docs/LLM-API-INDEX.md`。
+- 测试：`core.background_blur_wayland` 扩展（null/负数/NaN 拒绝；radius=12 在 resize
+  后 applied=12；radius=0 后 applied=0；无模糊能力时 applied=0）；连同
+  `core.abi_headers`/`core.abi_symbols`/`core.llm_api_index`/`core.abi_inventory` 通过
+  （未跑全量）。
+- 应用侧：litty 每帧按 `window_corner_radius()`（透明+模糊激活且非最大化/平铺/全屏时
+  12px，否则 0）设置 radius；WAYLAND_DEBUG 可见 25 个 `wl_region.add` 矩形随
+  `set_blur_region` 发出（上下圆角条带 + 中间整宽），窗口帧圆角 alpha 仍为 0。

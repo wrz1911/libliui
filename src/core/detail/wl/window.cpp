@@ -5,6 +5,7 @@
 #include "wl/window.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 #include <cerrno>
 #include <cstring>
@@ -643,6 +644,55 @@ namespace libliui::wl {
         background_blur_requested_ = enabled;
     }
 
+    void Window::set_background_blur_radius(float radius) {
+        background_blur_radius_ = radius;
+    }
+
+    int Window::background_blur_applied_radius() const noexcept {
+        return background_blur_radius_applied_;
+    }
+
+    namespace {
+        // Approximate a rounded content rectangle with a union of horizontal
+        // strips: one row per pixel for the top and bottom radius bands plus
+        // the full-width middle, i.e. 2*r+1 rectangles. The corners are
+        // symmetric so each strip spans both left and right insets.
+        void add_blur_region_rects(wl_region *region, int x, int y,
+                                   int width, int height, int radius) {
+            if (radius <= 0) {
+                wl_region_add(region, x, y, width, height);
+                return;
+            }
+            const int r = std::min({radius, width / 2, height / 2});
+            if (r <= 0) {
+                wl_region_add(region, x, y, width, height);
+                return;
+            }
+            const auto row_inset = [r](int row) {
+                const double dy = static_cast<double>(r) -
+                                  (static_cast<double>(row) + 0.5);
+                const double inside = std::sqrt(std::max(
+                    0.0, static_cast<double>(r) * r - dy * dy));
+                return std::min(
+                    r, static_cast<int>(std::ceil(
+                           static_cast<double>(r) - inside)));
+            };
+            for (int row = 0; row < r; ++row) {
+                const int inset = row_inset(row);
+                const int strip_width = width - 2 * inset;
+                if (strip_width <= 0) {
+                    continue;
+                }
+                wl_region_add(region, x + inset, y + row, strip_width, 1);
+                wl_region_add(region, x + inset, y + height - 1 - row,
+                              strip_width, 1);
+            }
+            if (height > 2 * r) {
+                wl_region_add(region, x, y + r, width, height - 2 * r);
+            }
+        }
+    } // namespace
+
     bool Window::background_blur_active() const {
         return background_blur_requested_ &&
                display_.background_blur_available();
@@ -674,9 +724,15 @@ namespace libliui::wl {
             display_.background_blur_available();
         const int x = margin_, y = margin_;
         const int width = width_, height = height_;
+        const int max_radius = std::min(width, height) / 2;
+        const int radius = std::clamp(
+            static_cast<int>(std::lround(
+                std::max(0.0f, background_blur_radius_))),
+            0, max_radius);
         const bool geometry_changed =
             x != background_blur_x_ || y != background_blur_y_ ||
-            width != background_blur_w_ || height != background_blur_h_;
+            width != background_blur_w_ || height != background_blur_h_ ||
+            radius != background_blur_radius_applied_;
         if (should_apply) {
             if ((!background_blur_applied_ || capability_changed ||
                  geometry_changed) &&
@@ -684,7 +740,8 @@ namespace libliui::wl {
                 wl_region *region =
                     wl_compositor_create_region(display_.compositor);
                 if (region != nullptr) {
-                    wl_region_add(region, x, y, width, height);
+                    add_blur_region_rects(region, x, y, width, height,
+                                          radius);
                     ext_background_effect_surface_v1_set_blur_region(
                         background_effect_, region);
                     wl_region_destroy(region);
@@ -693,6 +750,7 @@ namespace libliui::wl {
                     background_blur_y_ = y;
                     background_blur_w_ = width;
                     background_blur_h_ = height;
+                    background_blur_radius_applied_ = radius;
                 }
             }
         } else if (background_blur_applied_ || capability_changed) {
@@ -701,6 +759,7 @@ namespace libliui::wl {
             background_blur_applied_ = false;
             background_blur_x_ = background_blur_y_ = 0;
             background_blur_w_ = background_blur_h_ = 0;
+            background_blur_radius_applied_ = 0;
         }
     }
 
