@@ -52,6 +52,8 @@ namespace libliui::text {
         uint32_t last_q = 0;                     // last FreeType quarter-pixel size set via FT_Set_Char_Size
         bool color = false;                      // colour bitmaps (emoji), which have their own atlas
         bool preview = false;                    // on-demand picker preview; closed on LRU pressure and trim()
+        int style_weight = 400;                  // real face weight (CSS-like), from OS/2 when opened
+        bool style_italic = false;               // real face slant, from FreeType style flags
         uint64_t last_used = 0;
     };
 
@@ -80,6 +82,10 @@ namespace libliui::text {
         // fallback chain. Returns no_face when the family matches nothing.
         uint16_t family_face(std::string_view family,
                              uint8_t features = 0);
+        // Synthetic styling bits (synthetic_italic / synthetic_bold) needed
+        // when the requested feature has no real face. Opens the face to read
+        // its true style; does not change shaping/advance metrics.
+        std::uint8_t synthetic_style(uint16_t face, uint8_t features);
         // Registers an on-demand face (e.g. for live font-picker previews), lazily opened on first draw.
         uint16_t preview_face(const std::string &path, int index);
         bool is_color(uint16_t i) const {

@@ -73,6 +73,8 @@ libliui::ui::TextStyle make_text_style(const libliui_text_style *style,
             }(),
         .decoration_thickness =
             libliui::text::public_style::decoration_thickness(*style),
+        .underline_style = static_cast<libliui::ui::TextUnderlineStyle>(
+            libliui::text::public_style::underline_style(*style)),
     };
     if (shadow != nullptr && shadow->color.a > 0.0f) {
         result.shadow_color =

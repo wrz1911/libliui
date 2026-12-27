@@ -65,6 +65,12 @@ header libliui/core/canvas.h
   enum libliui_core_pixel_format underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PIXEL_FORMAT_RGBA8_UNORM = 0
     LIBLIUI_CORE_PIXEL_FORMAT_RGBA16_SFLOAT = 1
+  enum libliui_text_underline_style underlying=unsigned int size=4 align=4
+    LIBLIUI_TEXT_UNDERLINE_SINGLE = 1
+    LIBLIUI_TEXT_UNDERLINE_DOUBLE = 2
+    LIBLIUI_TEXT_UNDERLINE_CURLY = 3
+    LIBLIUI_TEXT_UNDERLINE_DOTTED = 4
+    LIBLIUI_TEXT_UNDERLINE_DASHED = 5
   struct libliui_color size=16 align=4
     field r : float @byte=0
     field g : float @byte=4
@@ -84,7 +90,7 @@ header libliui/core/canvas.h
     field dy : float @byte=8
     field at : float @byte=12
     field half_width : float @byte=16
-  struct libliui_core_text_cell size=104 align=8
+  struct libliui_core_text_cell size=112 align=8
     field struct_size : uint32_t @byte=0
     field utf8 : const char * @byte=8
     field utf8_length : uint32_t @byte=16
@@ -117,7 +123,7 @@ header libliui/core/canvas.h
     field offset_x : float @byte=20
     field offset_y : float @byte=24
     field blur : float @byte=28
-  struct libliui_text_style size=72 align=8
+  struct libliui_text_style size=80 align=8
     field struct_size : uint32_t @byte=0
     field flags : uint32_t @byte=4
     field size : float @byte=8
@@ -129,6 +135,7 @@ header libliui/core/canvas.h
     field letter_spacing : float @byte=48
     field decoration_color : libliui_color @byte=52
     field decoration_thickness : float @byte=68
+    field underline_style : uint32_t @byte=72
   typedef libliui_color = struct libliui_color
   typedef libliui_core_canvas = struct libliui_core_canvas
   typedef libliui_core_canvas_draw_observer_fn = void (*)(void *, uint32_t, libliui_rect)
@@ -143,6 +150,7 @@ header libliui/core/canvas.h
   typedef libliui_rect = struct libliui_rect
   typedef libliui_shadow = struct libliui_shadow
   typedef libliui_text_style = struct libliui_text_style
+  typedef libliui_text_underline_style = enum libliui_text_underline_style
   function libliui_core_canvas_create_texture : libliui_result (libliui_core_canvas *, uint32_t, uint32_t, const uint8_t *, uint32_t, libliui_core_texture **)
   function libliui_core_canvas_create_texture_ex : libliui_result (libliui_core_canvas *, const libliui_core_texture_desc *, libliui_core_texture **)
   function libliui_core_canvas_draw_arc : libliui_result (libliui_core_canvas *, libliui_rect, float, float, float, libliui_color)
@@ -865,12 +873,12 @@ header libliui/core/text_layout.h
     field baseline : float @byte=20
     field begin_byte : uint32_t @byte=24
     field end_byte : uint32_t @byte=28
-  struct libliui_core_text_run size=104 align=8
+  struct libliui_core_text_run size=112 align=8
     field struct_size : uint32_t @byte=0
     field utf8 : const char * @byte=8
     field utf8_length : uint32_t @byte=16
     field style : libliui_text_style @byte=24
-    field tag : uint32_t @byte=96
+    field tag : uint32_t @byte=104
   typedef libliui_core_text_affinity = enum libliui_core_text_affinity
   typedef libliui_core_text_caret_info = struct libliui_core_text_caret_info
   typedef libliui_core_text_context = struct libliui_core_text_context

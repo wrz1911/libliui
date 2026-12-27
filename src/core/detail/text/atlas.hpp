@@ -38,23 +38,28 @@ namespace libliui::text {
 
         // size in buffer pixels; subpixel is a quarter-pixel horizontal offset
         // at the raster size (0..15, normally 0..3; supersampling uses more steps).
-        const AtlasEntry &glyph(uint16_t face, uint32_t gid, float size, int subpixel) {
-            return glyph_q(face, gid, quantize_size(size), subpixel);
+        const AtlasEntry &glyph(uint16_t face, uint32_t gid, float size,
+                                int subpixel, std::uint8_t synthetic = 0) {
+            return glyph_q(face, gid, quantize_size(size), subpixel, synthetic);
         }
-        const AtlasEntry &glyph_q(uint16_t face, uint32_t gid, uint32_t q, int subpixel) {
+        const AtlasEntry &glyph_q(uint16_t face, uint32_t gid, uint32_t q,
+                                  int subpixel, std::uint8_t synthetic = 0) {
             const bool color = fonts_.is_color(face);
             if (color) {
                 subpixel = 0; // bitmaps do not shift by a fraction of a pixel
+                synthetic = 0; // colour fonts keep their real design
             }
             const uint64_t key = static_cast<uint64_t>(face) << 50 |
                                  static_cast<uint64_t>(gid) << 24 |
+                                 static_cast<uint64_t>(synthetic & 3u) << 40 |
                                  static_cast<uint64_t>(q) << 4 |
                                  static_cast<uint64_t>(subpixel & 0xf);
             const Sheet &sheet = color ? color_ : mono_;
             if (const AtlasEntry *hit = sheet.glyphs.find(key)) {
                 return *hit;
             }
-            return rasterize_glyph(face, gid, q, subpixel, color, key);
+            return rasterize_glyph(face, gid, q, subpixel, color, synthetic,
+                                   key);
         }
         const AtlasEntry &icon(std::string_view name, int size);
 
@@ -62,7 +67,8 @@ namespace libliui::text {
         // the entry includes symmetric padding so the caller only offsets it.
         const AtlasEntry &glyph_shadow(uint16_t face, uint32_t gid,
                                        uint32_t q, int subpixel,
-                                       float blur);
+                                       float blur,
+                                       std::uint8_t synthetic = 0);
 
         gfx::TextureId shadow_texture() const {
             return shadow_.texture;
@@ -153,7 +159,9 @@ namespace libliui::text {
             bool place(int w, int h, uint16_t &x, uint16_t &y);
         };
         [[gnu::noinline, gnu::cold]]
-        const AtlasEntry &rasterize_glyph(uint16_t face, uint32_t gid, uint32_t q, int subpixel, bool color, uint64_t key);
+        const AtlasEntry &rasterize_glyph(uint16_t face, uint32_t gid,
+                                          uint32_t q, int subpixel, bool color,
+                                          std::uint8_t synthetic, uint64_t key);
         AtlasEntry add(Sheet &sheet, int w, int h, int left, int top, const uint8_t *pixels, int pitch);
         AtlasEntry color_glyph(Face &f, uint32_t gid, float size);
         void clear(Sheet &full);

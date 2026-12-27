@@ -4,6 +4,8 @@
 
 #include "text/fonts.hpp"
 
+#include FT_TRUETYPE_TABLES_H
+
 #include <atomic>
 
 #include <fcntl.h>
@@ -457,6 +459,18 @@ namespace libliui::text {
             log::warn("invalid font {}", f.path);
             f.ft = nullptr;
         }
+        if (f.ft != nullptr) {
+            f.style_italic = (f.ft->style_flags & FT_STYLE_FLAG_ITALIC) != 0;
+            const auto *os2 =
+                static_cast<const TT_OS2 *>(
+                    FT_Get_Sfnt_Table(f.ft, ft_sfnt_os2));
+            if (os2 != nullptr && os2->usWeightClass >= 100) {
+                f.style_weight = static_cast<int>(os2->usWeightClass);
+            } else {
+                f.style_weight =
+                    (f.ft->style_flags & FT_STYLE_FLAG_BOLD) != 0 ? 700 : 400;
+            }
+        }
         hb_blob_t *blob = hb_blob_create(reinterpret_cast<const char *>(f.data), static_cast<unsigned>(f.size), HB_MEMORY_MODE_READONLY, nullptr, nullptr);
         const unsigned instance = static_cast<unsigned>(f.index) >> 16;
         hb_face_t *face = hb_face_create(blob, static_cast<unsigned>(f.index) & 0xffff);
@@ -616,6 +630,21 @@ namespace libliui::text {
         FcConfigDestroy(cfg);
         FcFini();
         it->second[slot] = result;
+        return result;
+    }
+
+    std::uint8_t Fonts::synthetic_style(uint16_t face, uint8_t features) {
+        if (face >= faces_.size()) {
+            return synthetic_none;
+        }
+        Face &f = this->face(face);
+        std::uint8_t result = synthetic_none;
+        if ((features & italic) != 0 && !f.style_italic) {
+            result |= synthetic_italic;
+        }
+        if ((features & semibold) != 0 && f.style_weight < 600) {
+            result |= synthetic_bold;
+        }
         return result;
     }
 

@@ -787,6 +787,8 @@ namespace libliui::ui {
         uint32_t prev_cluster = 0;
         for (size_t i = 0; i < count; ++i) {
             const auto &g = shaped.glyphs[first + i];
+            const std::uint8_t synthetic =
+                fonts_.synthetic_style(g.face, style.features);
             const float pen = bx + g.x * px;
             if (zoom_ == 1.f && (pen + px * 2.5f < c[0] || pen - px * 1.5f > c[2])) {
                 continue;
@@ -798,7 +800,8 @@ namespace libliui::ui {
                                static_cast<int>((pen - whole) * 4.f *
                                                 oversample))
                          : 0;
-            const auto &e = atlas_->glyph_q(g.face, g.gid, q, sub);
+            const auto &e =
+                atlas_->glyph_q(g.face, g.gid, q, sub, synthetic);
             if (!e.w) {
                 continue;
             }
@@ -855,7 +858,7 @@ namespace libliui::ui {
                         text::Atlas::quantize_size(px);
                     const text::AtlasEntry shadow_entry =
                         atlas_->glyph_shadow(g.face, g.gid, shadow_q, 0,
-                                             blur_px);
+                                             blur_px, synthetic);
                     if (shadow_entry.w != 0) {
                         const float pad =
                             (shadow_entry.w - e.w * inv_oversample) * 0.5f *
@@ -1090,8 +1093,53 @@ namespace libliui::ui {
         const auto line = [&](float y, float thickness) {
             rect({left, y, width, thickness}, decoration_color);
         };
+        const auto underline_solid = [&](float y, float thickness) {
+            line(y, thickness);
+        };
+        const auto underline_dashed = [&](float y, float thickness) {
+            const float dash = std::max(4.0f, thickness * 4.0f);
+            const float gap = std::max(2.0f, thickness * 2.0f);
+            for (float x = left; x < left + width; x += dash + gap) {
+                rect({x, y, std::min(dash, left + width - x), thickness},
+                     decoration_color);
+            }
+        };
+        const auto underline_dotted = [&](float y, float thickness) {
+            const float gap = std::max(1.0f, thickness * 1.5f);
+            for (float x = left; x < left + width; x += thickness + gap) {
+                rect({x, y, thickness, thickness}, decoration_color,
+                     thickness * 0.5f);
+            }
+        };
+        const auto underline_curly = [&](float y, float thickness) {
+            const float amplitude =
+                std::max(thickness, style.size * 0.06f);
+            const float wavelength =
+                std::max(thickness * 6.0f, style.size * 0.35f);
+            wave({left, y, width, thickness}, width, amplitude, wavelength,
+                 0.0f, decoration_color, decoration_color);
+        };
         if (underline) {
-            line(underline_y, underline_thickness);
+            switch (style.underline_style) {
+                case TextUnderlineStyle::double_line:
+                    underline_solid(underline_y, underline_thickness);
+                    underline_solid(underline_y + underline_thickness * 2.0f,
+                                    underline_thickness);
+                    break;
+                case TextUnderlineStyle::curly:
+                    underline_curly(underline_y, underline_thickness);
+                    break;
+                case TextUnderlineStyle::dotted:
+                    underline_dotted(underline_y, underline_thickness);
+                    break;
+                case TextUnderlineStyle::dashed:
+                    underline_dashed(underline_y, underline_thickness);
+                    break;
+                case TextUnderlineStyle::single:
+                default:
+                    underline_solid(underline_y, underline_thickness);
+                    break;
+            }
         }
         if (strikethrough) {
             line(strike_y, strike_thickness);

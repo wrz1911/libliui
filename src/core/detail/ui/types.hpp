@@ -25,6 +25,16 @@ struct Color {
     bool operator==(const Color &) const = default;
 };
 
+// Matches libliui_text_underline_style; stored internally so draw-only
+// decoration styles do not need the public header in every painter TU.
+enum class TextUnderlineStyle : std::uint8_t {
+    single = 1,
+    double_line = 2,
+    curly = 3,
+    dotted = 4,
+    dashed = 5,
+};
+
 struct TextStyle {
     float size = 14;
     Color color;
@@ -36,6 +46,7 @@ struct TextStyle {
     float letter_spacing = 0.0f;        // extra logical px between grapheme clusters
     Color decoration_color{0, 0, 0, 0}; // alpha 0 uses the text colour
     float decoration_thickness = 0.0f;  // 0 = font metrics (logical px)
+    TextUnderlineStyle underline_style = TextUnderlineStyle::single;
     Color shadow_color{0, 0, 0, 0};     // alpha 0 disables
     float shadow_offset_x = 0;
     float shadow_offset_y = 0;

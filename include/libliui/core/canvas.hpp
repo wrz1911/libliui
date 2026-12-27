@@ -72,6 +72,8 @@ struct TextStyle {
     float letter_spacing = 0.0f;
     Color decoration_color{0.0f, 0.0f, 0.0f, 0.0f};
     float decoration_thickness = 0.0f;
+    libliui_text_underline_style underline_style =
+        LIBLIUI_TEXT_UNDERLINE_SINGLE;
     Shadow shadow;
 };
 
@@ -111,6 +113,8 @@ inline libliui_text_style public_text_style(const TextStyle &style) {
                       style.decoration_color.b,
                       style.decoration_color.a};
     result.decoration_thickness = style.decoration_thickness;
+    result.underline_style =
+        static_cast<std::uint32_t>(style.underline_style);
     return result;
 }
 } // namespace detail

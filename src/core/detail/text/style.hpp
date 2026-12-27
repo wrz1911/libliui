@@ -25,4 +25,12 @@ namespace libliui::text {
         italic = 64
     };
 
+    // Synthetic styling applied when the requested bold/italic face is
+    // unavailable. Also carried in the glyph atlas cache key.
+    enum Synthetic : uint8_t {
+        synthetic_none = 0,
+        synthetic_italic = 1,
+        synthetic_bold = 2,
+    };
+
 } // namespace libliui::text

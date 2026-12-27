@@ -3310,3 +3310,38 @@
   带 `(24,24,width,height)` 的 `set_blur_region`；用 spectacle 截屏（Konsole 密集
   文本为背景）确认窗口区域内的背景文字被明显模糊。能力运行时变化的重绘回调只按
   代码路径实现，未用合成器开关实际演练；未跑全量测试。
+- **文字装饰多风格与合成粗斜体（2026-12-27，B-830）**：`canvas.h` 新增
+  `libliui_text_underline_style`（single=1/double=2/curly=3/dotted=4/dashed=5，
+  SGR 4:1–4:5）并在 `libliui_text_style` 尾部追加 `underline_style`（0=默认单线；
+  旧 struct_size 仍合法；>5 拒绝）。`public_style.hpp` 增 has/underline_style 访问，
+  `ui::TextStyle` 增 `TextUnderlineStyle`（位于 decoration_thickness 后）；
+  `canvas.cpp make_text_style` 与 `text_layout.cpp make_style` 都映射该字段；
+  draw_text_runs 的绘制分组在 decoration_thickness 变化外也按下划线样式断开；
+  C++ `core::TextStyle::underline_style` 同步。`Painter::text_decorations`：单线
+  原样；双线两条（间隔 2×厚度）；波浪用 `Painter::wave`（振幅 max(厚度,0.06×字号)、
+  波长 max(6×厚度,0.35×字号)，filled=宽度、color=rest=装饰色）；点线圆点半径
+  厚度/2、步长 厚度+max(1,1.5×厚度)；虚线 dash=max(4,4×厚度)、gap=max(2,2×厚度)；
+  strikethrough/overline 仍单实线；装饰仍 draw-only。
+  合成粗斜：`Fonts::open()` 从 FreeType style flags 与 OS/2 usWeightClass 填
+  `Face::style_italic/style_weight`（无 OS/2 时 style bold→700，否则 400）；
+  `Fonts::synthetic_style(face, features)` 返回合成位（synthetic_italic=1：
+  请求 italic 且真实面非斜体；synthetic_bold=2：请求 semibold 且字重<600；medium
+  不合成；不可见开关）。内部 `text/synthetic.hpp` 提供 12° 剪切（0.2126）；
+  Atlas::glyph_q/glyph_shadow/rasterize_glyph 接受 synthetic，缓存键在 bit40–41
+  存放合成位，颜色/bitmap 面强制 synthetic=0；栅格化先剪切、再
+  `FT_GlyphSlot_Embolden`（`FT_SYNTHESIS_H`）、最后 subpixel 平移；阴影缓存键
+  增 synthetic 字段。Painter::glyphs 每字形调 synthetic_style 并传 glyph_q /
+  glyph_shadow。文本轮廓路径 `load_outline_glyph` 同步剪切并用
+  `FT_Outline_Embolden(upem/24)`（unscaled font units）；outline 支持性/追加调用
+  带 group.shape_style.features。真实字面（JetBrains Mono Italic/SemiBold）不受
+  影响；Noto Sans Mono CJK SC 无斜体→合成斜体；颜色字形不合成。shaping/布局/
+  命中/选区/光标不变。未加入 OpenType 特性选择（ligature/zero）；xun 的样式覆盖
+  没有 underline_style 字段。no new C 符号；core 头快照与 LLM-API-INDEX 已同步，
+  CANVAS-CONTRACT/FONTS/LLM-LEXICON 已更新。定向测试 `core.cpp_application`
+  （test_text_layout：样式值/旧尺寸、JetBrains 真实 italic/semibold 无合成、
+  CJK fallback 合成 italic、regular 面 semibold 合成 bold）与
+  `core.canvas_core_offscreen`（空簇固定格分别画 5 种下划线并量测单线单带/
+  双线双带/波浪连续且纵向变化/点线短 run/虚线长 run；face override 到 regular
+  后验证合成粗体墨量 +≥10%、合成斜体 centroid 右移 >1px）通过；另用临时 PPM
+  样张人工核对 SGR 4:1–4:5 与 CJK 合成样例（临时转储代码已移除，未提交）；
+  未跑全量测试。

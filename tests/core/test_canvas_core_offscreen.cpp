@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -7,6 +8,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <harfbuzz/hb-ot.h>
@@ -920,6 +922,214 @@ int main() {
                       yellow_max_y <=
                           static_cast<int>(block_bottom) + 2,
                   "procedural block stays inside its cell box");
+        }
+
+        {
+            // Underline styles on blank fixed-grid cells: only decoration
+            // pixels are drawn, so each pattern can be measured directly.
+            libliui_text_style decoration_style{};
+            decoration_style.struct_size = sizeof(decoration_style);
+            decoration_style.size = 16.0f;
+            decoration_style.color =
+                libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            decoration_style.flags = LIBLIUI_TEXT_STYLE_UNDERLINE;
+            decoration_style.decoration_thickness = 2.0f;
+            struct DecorationStats {
+                int pixels = 0;
+                int min_x = kWidth;
+                int max_x = -1;
+                int min_y = kHeight;
+                int max_y = -1;
+                int column_runs = 0;
+                int max_column_run = 0;
+                int row_runs = 0;
+            };
+            auto decoration_stats =
+                [&](const libliui::gfx::Readback &image) {
+                    DecorationStats stats;
+                    std::vector<bool> columns(kWidth, false);
+                    std::vector<bool> rows(kHeight, false);
+                    for (int py = 0; py < kHeight; ++py) {
+                        for (int px = 0; px < kWidth; ++px) {
+                            const Pixel pixel = pixel_at(image, px, py);
+                            if (pixel.r > 80 && pixel.g > 80 &&
+                                pixel.b > 80) {
+                                ++stats.pixels;
+                                stats.min_x = std::min(stats.min_x, px);
+                                stats.max_x = std::max(stats.max_x, px);
+                                stats.min_y = std::min(stats.min_y, py);
+                                stats.max_y = std::max(stats.max_y, py);
+                                columns[px] = true;
+                                rows[py] = true;
+                            }
+                        }
+                    }
+                    auto runs = [](const std::vector<bool> &line) {
+                        int count = 0;
+                        int longest = 0;
+                        int run = 0;
+                        for (bool filled : line) {
+                            if (filled) {
+                                ++run;
+                                longest = std::max(longest, run);
+                            } else if (run > 0) {
+                                ++count;
+                                run = 0;
+                            }
+                        }
+                        if (run > 0) {
+                            ++count;
+                        }
+                        return std::pair<int, int>{count, longest};
+                    };
+                    const auto [col_runs, max_col] = runs(columns);
+                    stats.column_runs = col_runs;
+                    stats.max_column_run = max_col;
+                    stats.row_runs = runs(rows).first;
+                    return stats;
+                };
+            auto render_underline_style = [&](std::uint32_t style) {
+                libliui_core_text_cell cell{};
+                cell.struct_size = sizeof(cell);
+                cell.utf8 = nullptr;
+                cell.utf8_length = 0;
+                cell.column = 0;
+                cell.row = 0;
+                cell.span = 12;
+                cell.style = decoration_style;
+                cell.style.underline_style = style;
+                return render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f,
+                                           static_cast<float>(kWidth),
+                                           static_cast<float>(kHeight)},
+                              libliui_color{0.0f, 0.0f, 0.0f, 1.0f},
+                              0.0f) == LIBLIUI_RESULT_OK,
+                          "decoration style background clears");
+                    check(libliui_core_canvas_draw_text_cells(
+                              &canvas, 8.0f, 8.0f, 8.0f, 32.0f, &cell,
+                              1) == LIBLIUI_RESULT_OK,
+                          "decoration style cell draws");
+                });
+            };
+            const DecorationStats single = decoration_stats(
+                render_underline_style(LIBLIUI_TEXT_UNDERLINE_SINGLE));
+            const DecorationStats double_line = decoration_stats(
+                render_underline_style(LIBLIUI_TEXT_UNDERLINE_DOUBLE));
+            const DecorationStats curly = decoration_stats(
+                render_underline_style(LIBLIUI_TEXT_UNDERLINE_CURLY));
+            const DecorationStats dotted = decoration_stats(
+                render_underline_style(LIBLIUI_TEXT_UNDERLINE_DOTTED));
+            const DecorationStats dashed = decoration_stats(
+                render_underline_style(LIBLIUI_TEXT_UNDERLINE_DASHED));
+            for (const auto &stats :
+                 {single, double_line, curly, dotted, dashed}) {
+                check(stats.pixels > 40 && stats.min_x <= 9 &&
+                          stats.max_x >= 95,
+                      "underline style spans the fixed-grid cell span");
+            }
+            check(single.row_runs == 1 &&
+                      single.max_y - single.min_y <= 3,
+                  "single underline is one thin band");
+            check(double_line.row_runs >= 2 &&
+                      double_line.max_y - double_line.min_y >
+                          single.max_y - single.min_y + 1,
+                  "double underline draws two separated bands");
+            check(curly.column_runs == 1 &&
+                      curly.max_y - curly.min_y >=
+                          single.max_y - single.min_y + 2,
+                  "curly underline is continuous and varies vertically");
+            check(dotted.column_runs >= 8 &&
+                      dotted.max_column_run <= 4,
+                  "dotted underline draws repeated short dots");
+            check(dashed.column_runs >= 3 &&
+                      dashed.column_runs < dotted.column_runs &&
+                      dashed.max_column_run > dotted.max_column_run + 1,
+                  "dashed underline draws longer dashes with gaps");
+        }
+
+        {
+            // Synthetic bold/italic: override the face to a known regular
+            // face, then request the feature so no real face is selected.
+            const std::uint16_t latin_regular = fonts.face_for(U'A', 0);
+            const std::uint16_t latin_italic =
+                fonts.face_for(U'A', libliui::text::italic);
+            check(latin_regular != libliui::text::no_face &&
+                      latin_italic != libliui::text::no_face,
+                  "synthetic fixture faces resolve");
+            check(fonts.synthetic_style(latin_regular,
+                                        libliui::text::italic) ==
+                      libliui::text::synthetic_italic,
+                  "a regular face asks for synthetic italic");
+            check(fonts.synthetic_style(latin_italic,
+                                        libliui::text::italic) ==
+                      libliui::text::synthetic_none,
+                  "the real italic face needs no synthetic slant");
+            libliui::ui::TextStyle base_style{};
+            base_style.size = 40.0f;
+            base_style.color =
+                libliui::ui::Color{1.0f, 1.0f, 1.0f, 1.0f};
+            base_style.face = latin_regular;
+            libliui::ui::TextStyle bold_style = base_style;
+            bold_style.features = libliui::text::semibold;
+            libliui::ui::TextStyle italic_style = base_style;
+            italic_style.features = libliui::text::italic;
+            struct GlyphStats {
+                int pixels = 0;
+                double centroid_x = 0.0;
+                int max_x = -1;
+            };
+            auto glyph_stats = [&](const libliui::gfx::Readback &image) {
+                GlyphStats stats;
+                long long sum_x = 0;
+                for (int py = 0; py < kHeight; ++py) {
+                    for (int px = 0; px < kWidth; ++px) {
+                        const Pixel pixel = pixel_at(image, px, py);
+                        if (pixel.r > 80 && pixel.g > 80 &&
+                            pixel.b > 80) {
+                            ++stats.pixels;
+                            stats.max_x = std::max(stats.max_x, px);
+                            sum_x += px;
+                        }
+                    }
+                }
+                if (stats.pixels > 0) {
+                    stats.centroid_x =
+                        static_cast<double>(sum_x) / stats.pixels;
+                }
+                return stats;
+            };
+            auto render_glyph_style =
+                [&](const libliui::ui::TextStyle &style) {
+                    return render([&](libliui_core_canvas &canvas) {
+                        check(libliui_core_canvas_fill_rect(
+                                  &canvas,
+                                  libliui_rect{0.0f, 0.0f,
+                                               static_cast<float>(kWidth),
+                                               static_cast<float>(kHeight)},
+                                  libliui_color{0.0f, 0.0f, 0.0f, 1.0f},
+                                  0.0f) == LIBLIUI_RESULT_OK,
+                              "synthetic text background clears");
+                        check(canvas.painter->text(12.0f, 96.0f, "A",
+                                                   style) > 0.0f,
+                              "synthetic glyph draws");
+                    });
+                };
+            const GlyphStats plain =
+                glyph_stats(render_glyph_style(base_style));
+            const GlyphStats bold =
+                glyph_stats(render_glyph_style(bold_style));
+            const GlyphStats italic =
+                glyph_stats(render_glyph_style(italic_style));
+            check(plain.pixels > 40, "regular glyph renders ink");
+            check(bold.pixels >= plain.pixels + plain.pixels / 10,
+                  "synthetic bold increases the ink coverage");
+            check(bold.max_x >= plain.max_x,
+                  "synthetic bold does not shrink the glyph bounds");
+            check(italic.pixels > 40 &&
+                      italic.centroid_x > plain.centroid_x + 1.0,
+                  "synthetic italic shears the glyph to the right");
         }
 
         libliui_core_path *rect = make_rect(16.0f, 16.0f, 96.0f, 96.0f);
@@ -4168,6 +4378,7 @@ int main() {
         }
 
         libliui_core_path_destroy(rect);
+
     } catch (const std::exception &error) {
         std::fprintf(stderr, "exception: %s\n", error.what());
         return 1;

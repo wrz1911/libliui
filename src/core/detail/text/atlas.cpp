@@ -10,8 +10,11 @@
 #include <cstring>
 #include <vector>
 
+#include FT_SYNTHESIS_H
+
 #include "gfx/image.hpp"
 #include "gfx/mask_blur.hpp"
+#include "text/synthetic.hpp"
 #include "text/icons.hpp"
 
 namespace libliui::text {
@@ -185,7 +188,7 @@ namespace libliui::text {
         return add(color_, w, h, left, top, dst.px.data(), w * 4);
     }
 
-    const AtlasEntry &Atlas::rasterize_glyph(uint16_t face, uint32_t gid, uint32_t q, int subpixel, bool color, uint64_t key) {
+    const AtlasEntry &Atlas::rasterize_glyph(uint16_t face, uint32_t gid, uint32_t q, int subpixel, bool color, std::uint8_t synthetic, uint64_t key) {
         Face &f = fonts_.face(face);
         AtlasEntry e;
         if (color) {
@@ -198,6 +201,10 @@ namespace libliui::text {
             if (!FT_Load_Glyph(f.ft, gid, FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP)) {
                 FT_GlyphSlot slot = f.ft->glyph;
                 if (slot->format == FT_GLYPH_FORMAT_OUTLINE) {
+                    apply_synthetic_shear(slot->outline, synthetic);
+                    if ((synthetic & synthetic_bold) != 0) {
+                        FT_GlyphSlot_Embolden(slot);
+                    }
                     FT_Outline_Translate(&slot->outline, subpixel * 16, 0);
                 }
                 if (!FT_Render_Glyph(slot, FT_RENDER_MODE_LIGHT)) {
@@ -229,11 +236,12 @@ namespace libliui::text {
 
     const AtlasEntry &Atlas::glyph_shadow(uint16_t face, uint32_t gid,
                                           uint32_t q, int subpixel,
-                                          float blur) {
-        const std::array<std::uint32_t, 5> key{
+                                          float blur, std::uint8_t synthetic) {
+        const std::array<std::uint32_t, 6> key{
             face, gid, q, static_cast<std::uint32_t>(subpixel),
             static_cast<std::uint32_t>(
-                std::lround(std::max(blur, 0.0f) * 4.0f))};
+                std::lround(std::max(blur, 0.0f) * 4.0f)),
+            synthetic};
         const CacheKey::View view{
             std::string_view(reinterpret_cast<const char *>(key.data()),
                              sizeof(key)),
@@ -253,6 +261,10 @@ namespace libliui::text {
                                FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP)) {
                 FT_GlyphSlot slot = f.ft->glyph;
                 if (slot->format == FT_GLYPH_FORMAT_OUTLINE) {
+                    apply_synthetic_shear(slot->outline, synthetic);
+                    if ((synthetic & synthetic_bold) != 0) {
+                        FT_GlyphSlot_Embolden(slot);
+                    }
                     FT_Outline_Translate(&slot->outline, subpixel * 16, 0);
                 }
                 if (!FT_Render_Glyph(slot, FT_RENDER_MODE_LIGHT)) {

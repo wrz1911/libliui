@@ -78,8 +78,9 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 | 一段文字 | `Text::create(runs, max_width)` 或 `Text::create(text, style, max_width)` | 不可变段落；创建无需 Canvas |
 | 固定网格文本 | `libliui_core_canvas_draw_text_cells`、`core::draw_text_cells`、`core::TextCell`（B-825/B-826） | 每格给定 column/row/span/style；簇在跨格内水平居中、在 cell_height 内垂直居中；装饰线覆盖整 span；字形不缩放；度量用 `measure_text`/`text_metrics`；过程绘制 light/heavy 框线与块元素，双线/虚线/圆弧/对角线回退字体 |
 | 把终端屏幕变成 World/AT 文本 | `libliui_agency_text_surface_measure/_project/_offset/_position`（`agency/text_surface.h`，G10） | cell 簇（列/跨列）↔ 码点 ↔ 像素矩形；value 以 `\n` 连接、逐码点 rects、caret/anchor 为 UTF-8 字节偏移；`role="terminal"`、默认只读；只投影可见窗口 |
-| 文字样式 | `TextStyle` | size、color、bold、italic、run 级 family/weight、line_height、letter_spacing、underline/strikethrough/overline、decoration_color/decoration_thickness、shadow |
-| 文本装饰 | 同上 | 位置优先用字体度量；无度量时回退 |
+| 文字样式 | `TextStyle` | size、color、bold、italic、run 级 family/weight、line_height、letter_spacing、underline/strikethrough/overline、decoration_color/decoration_thickness、underline_style、shadow |
+| 文本装饰 | 同上 | 位置优先用字体度量；无度量时回退；`underline_style` 选单线/双线/波浪/点线/虚线（SGR 4:1–4:5）；只影响绘制 |
+| 合成粗体/斜体 | 自动（字体面缺字面时） | 缺斜体约 12° 剪切、缺粗体 FreeType embolden；不改变 shaping/布局/命中/光标；颜色字形不合成；真实字面不受影响；B-830 |
 | 测量 | `Text::measure(canvas)` | 需要活动 Canvas；布局缓存按 Fonts 实例和完整输入复用 |
 | 画文字 | `Text::draw(canvas, x, y)` | `(x, y)` 是段落 top-left |
 | 命中/位置/选区/光标 | `hit_test`/`position_at`/`selection_rects`/`caret` | 使用同一布局和 shaping |

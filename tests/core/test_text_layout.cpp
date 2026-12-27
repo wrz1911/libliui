@@ -748,5 +748,94 @@ int text_layout_failures() {
               "text cells reject a null cluster with nonzero length");
     }
 
+    {
+        libliui_text_style dotted = underline;
+        dotted.underline_style = LIBLIUI_TEXT_UNDERLINE_DOTTED;
+        libliui_core_text_run dotted_run = run("dotted", dotted, 0);
+        libliui_core_text_layout dotted_layout{};
+        dotted_layout.struct_size = sizeof(dotted_layout);
+        check(libliui_core_canvas_measure_text_runs(
+                  &canvas, &dotted_run, 1, 400.0f, &dotted_layout) ==
+                  LIBLIUI_RESULT_OK,
+              "dotted underline style is accepted");
+        libliui_text_style invalid_underline = dotted;
+        invalid_underline.underline_style = 6;
+        libliui_core_text_run invalid_run =
+            run("dotted", invalid_underline, 0);
+        check(libliui_core_canvas_measure_text_runs(
+                  &canvas, &invalid_run, 1, 400.0f, &dotted_layout) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "unknown underline style is rejected");
+        libliui_text_style legacy_underline = dotted;
+        legacy_underline.struct_size =
+            static_cast<std::uint32_t>(
+                offsetof(libliui_text_style, underline_style));
+        libliui_core_text_run legacy_run =
+            run("dotted", legacy_underline, 0);
+        check(libliui_core_canvas_measure_text_runs(
+                  &canvas, &legacy_run, 1, 400.0f, &dotted_layout) ==
+                  LIBLIUI_RESULT_OK,
+              "older style descriptor without underline_style stays valid");
+        libliui_core_text_cell style_cell{};
+        style_cell.struct_size = sizeof(style_cell);
+        style_cell.utf8 = "x";
+        style_cell.utf8_length = 1;
+        style_cell.span = 1;
+        style_cell.style = invalid_underline;
+        check(libliui_core_canvas_draw_text_cells(
+                  &canvas, 0.0f, 0.0f, 10.0f, 10.0f, &style_cell, 1) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "fixed-grid cells reject an unknown underline style");
+    }
+    {
+        libliui::text::FontSpec spec;
+        spec.latin = "JetBrains Mono";
+        spec.cjk = "Noto Sans Mono CJK SC";
+        libliui::text::Fonts terminal_fonts{spec};
+        const std::uint16_t latin_regular =
+            terminal_fonts.face_for(U'A', 0);
+        const std::uint16_t latin_italic =
+            terminal_fonts.face_for(U'A', libliui::text::italic);
+        const std::uint16_t latin_bold =
+            terminal_fonts.face_for(U'A', libliui::text::semibold);
+        check(latin_regular != libliui::text::no_face &&
+                  latin_italic != libliui::text::no_face &&
+                  latin_bold != libliui::text::no_face,
+              "terminal font faces resolve");
+        check(terminal_fonts.synthetic_style(
+                  latin_regular, libliui::text::italic) ==
+                  libliui::text::synthetic_italic,
+              "a regular face overridden as italic requests synthetic slant");
+        check(terminal_fonts.synthetic_style(
+                  latin_italic, libliui::text::italic) ==
+                  libliui::text::synthetic_none,
+              "JetBrains Mono italic is a real face");
+        check(terminal_fonts.synthetic_style(
+                  latin_regular, libliui::text::semibold) ==
+                  libliui::text::synthetic_bold,
+              "a regular face under a semibold request requests synthetic bold");
+        check(terminal_fonts.synthetic_style(
+                  latin_bold, libliui::text::semibold) ==
+                  libliui::text::synthetic_none,
+              "JetBrains Mono semibold is a real face");
+        const std::uint16_t cjk_regular =
+            terminal_fonts.face_for(U'界', 0);
+        const std::uint16_t cjk_italic =
+            terminal_fonts.face_for(U'界', libliui::text::italic);
+        check(cjk_regular != libliui::text::no_face &&
+                  cjk_italic != libliui::text::no_face &&
+                  (terminal_fonts.synthetic_style(
+                       cjk_italic, libliui::text::italic) &
+                   libliui::text::synthetic_italic) != 0,
+              "CJK fallback without an italic face requests synthetic italic");
+        const std::uint16_t cjk_bold = terminal_fonts.face_for(
+            U'界', libliui::text::semibold);
+        check(cjk_bold != libliui::text::no_face &&
+                  (terminal_fonts.synthetic_style(
+                       cjk_bold, libliui::text::semibold) &
+                   libliui::text::synthetic_bold) == 0,
+              "Noto CJK bold face satisfies a semibold request");
+    }
+
     return failures;
 }

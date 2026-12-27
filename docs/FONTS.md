@@ -81,3 +81,16 @@ ctest --test-dir build -R '^(core\.cpp_application|core\.abi_symbols|core\.abi_h
 - alternate 族只影响带该标志的文本；没有配置 alternate 时按默认链回退；
 - yinpanqimen 用 `--font-alt FAM` 配置，并把 `ypq.palace.*` 的盘面角色设为
   alternate；默认视觉不变。
+
+## 6. 缺字面时的合成粗体/斜体（B-830）
+
+- 请求 italic（`LIBLIUI_TEXT_STYLE_ITALIC` / 斜体 feature）或字重 ≥600 时，
+  `Fonts` 打开实际选中的 face 后读取 FreeType style flags 与 OS/2
+  `usWeightClass`；
+- 实际面没有斜体 → 对字形轮廓做约 12° 剪切（0.2126 横向剪切）；
+  请求 semibold/bold 而实际面字重 <600 → FreeType embolden；
+- 合成只影响字形轮廓、图集栅格与文本轮廓 Path，不改变 shaping advance、
+  布局、命中、选区或光标；颜色/位图字形不合成；合成标志计入图集与阴影缓存键；
+- 有真实字面的字体不受影响（JetBrains Mono Italic/SemiBold 等）；默认 CJK 回退
+  Noto Sans Mono CJK SC 没有斜体，因此在斜体请求下自动合成；
+- 不增加用户开关或字重轴；`fcmatch` 仍按 Fontconfig 选真实字面，仅缺字面时合成。

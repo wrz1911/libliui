@@ -26,6 +26,7 @@
 #include "text/grapheme.hpp"
 #include "text/selection.hpp"
 #include "text/public_style.hpp"
+#include "text/synthetic.hpp"
 #include "ui/painter.hpp"
 
 namespace {
@@ -108,6 +109,9 @@ RunStyle make_style(const libliui_core_text_run &run) {
             Color{color.r, color.g, color.b, color.a};
         result.style.decoration_thickness =
             libliui::text::public_style::decoration_thickness(run.style);
+        result.style.underline_style =
+            static_cast<libliui::ui::TextUnderlineStyle>(
+                libliui::text::public_style::underline_style(run.style));
     }
     result.underline = (run.style.flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0;
     result.strikethrough =
@@ -1141,8 +1145,8 @@ int outline_cubic_to(const FT_Vector *control1, const FT_Vector *control2,
 }
 
 bool load_outline_glyph(libliui::ui::Painter &painter, const Glyph &glyph,
-                        float size, bool &unsupported, FT_GlyphSlot &slot,
-                        float &scale) {
+                        float size, std::uint8_t features, bool &unsupported,
+                        FT_GlyphSlot &slot, float &scale) {
     auto &face = painter.fonts().face(glyph.face);
     if (face.color || face.ft == nullptr || face.upem <= 0.0f ||
         FT_Load_Glyph(face.ft, glyph.gid,
@@ -1155,6 +1159,14 @@ bool load_outline_glyph(libliui::ui::Painter &painter, const Glyph &glyph,
     if (slot == nullptr || slot->format != FT_GLYPH_FORMAT_OUTLINE) {
         unsupported = true;
         return false;
+    }
+    const std::uint8_t synthetic =
+        painter.fonts().synthetic_style(glyph.face, features);
+    libliui::text::apply_synthetic_shear(slot->outline, synthetic);
+    if ((synthetic & libliui::text::synthetic_bold) != 0) {
+        FT_Outline_Embolden(
+            &slot->outline,
+            static_cast<FT_Pos>(std::max(1.0f, face.upem / 24.0f)));
     }
     scale = size / face.upem;
     return true;
@@ -1178,11 +1190,12 @@ int outline_probe_cubic_to(const FT_Vector *, const FT_Vector *,
 }
 
 bool glyph_outline_supported(libliui::ui::Painter &painter,
-                             const Glyph &glyph, float size) {
+                             const Glyph &glyph, float size,
+                             std::uint8_t features) {
     bool unsupported = false;
     FT_GlyphSlot slot = nullptr;
     float scale = 0.0f;
-    if (!load_outline_glyph(painter, glyph, size, unsupported, slot,
+    if (!load_outline_glyph(painter, glyph, size, features, unsupported, slot,
                             scale)) {
         return false;
     }
@@ -1201,7 +1214,8 @@ bool layout_outline_supported(libliui::ui::Painter &painter,
         for (const Group &group : line.groups) {
             const float size = group.shape_style.size;
             for (const Glyph &glyph : group.shaped.glyphs) {
-                if (!glyph_outline_supported(painter, glyph, size)) {
+                if (!glyph_outline_supported(
+                        painter, glyph, size, group.shape_style.features)) {
                     return false;
                 }
             }
@@ -1213,10 +1227,11 @@ bool layout_outline_supported(libliui::ui::Painter &painter,
 bool append_glyph_outline(libliui::geom::Path &path,
                           libliui::ui::Painter &painter,
                           const Glyph &glyph, double pen_x, double baseline,
-                          float size, bool &unsupported) {
+                          float size, std::uint8_t features,
+                          bool &unsupported) {
     FT_GlyphSlot slot = nullptr;
     float scale = 0.0f;
-    if (!load_outline_glyph(painter, glyph, size, unsupported, slot,
+    if (!load_outline_glyph(painter, glyph, size, features, unsupported, slot,
                             scale)) {
         return false;
     }
@@ -1253,7 +1268,7 @@ bool append_layout_outline(libliui::geom::Path &path,
                 if (!append_glyph_outline(
                         path, painter, glyph,
                         group_x + glyph.x * size, baseline, size,
-                        unsupported)) {
+                        group.shape_style.features, unsupported)) {
                     return false;
                 }
             }
@@ -1435,7 +1450,9 @@ libliui_core_canvas_draw_text_runs(libliui_core_canvas *canvas, float x,
                             next_span->style.style.decoration_color !=
                                 span->style.style.decoration_color ||
                             next_span->style.style.decoration_thickness !=
-                                span->style.style.decoration_thickness) {
+                                span->style.style.decoration_thickness ||
+                            next_span->style.style.underline_style !=
+                                span->style.style.underline_style) {
 
                             break;
                         }

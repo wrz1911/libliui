@@ -87,6 +87,20 @@ typedef struct libliui_core_matrix {
 #define LIBLIUI_TEXT_STYLE_ITALIC (1u << 6)
 
 /*
+ * Underline drawing style (SGR 4:1..4:5 equivalents). Zero in a text style
+ * means the legacy single line. Only the underline uses this style;
+ * strikethrough and overline remain single solid lines. Decorations are
+ * draw-only and never affect layout, hit testing, selection or caret.
+ */
+typedef enum libliui_text_underline_style {
+    LIBLIUI_TEXT_UNDERLINE_SINGLE = 1,
+    LIBLIUI_TEXT_UNDERLINE_DOUBLE = 2,
+    LIBLIUI_TEXT_UNDERLINE_CURLY = 3,
+    LIBLIUI_TEXT_UNDERLINE_DOTTED = 4,
+    LIBLIUI_TEXT_UNDERLINE_DASHED = 5
+} libliui_text_underline_style;
+
+/*
  * Optional soft shadow. color.a is the density, offset is in logical pixels,
  * and blur is the blur/spread radius in logical pixels (0 = hard copy).
  */
@@ -111,6 +125,8 @@ typedef struct libliui_text_style {
     float letter_spacing;  /* extra logical pixels between grapheme clusters; >= 0 */
     libliui_color decoration_color; /* alpha 0 = text color */
     float decoration_thickness;     /* 0 = font metrics; logical pixels */
+    /* Appended field: libliui_text_underline_style; 0 = single line. */
+    uint32_t underline_style;
 } libliui_text_style;
 
 typedef struct libliui_core_text_metrics {

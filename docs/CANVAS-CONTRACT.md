@@ -410,9 +410,21 @@ Layer 不是“控件容器”，也不引入树形布局语义。需要保留�
   strikethrough 用 HarfBuzz OS/2 strikeout offset/size，overline 用字体
   ascender），缺失时回退到 descent*0.45、size*6/21、ascent；装饰只影响绘制，
   不参与测量、命中、选区或光标；
+- 下划线样式由 `libliui_text_style.underline_style` 选择（B-830）：
+  `libliui_text_underline_style` 为单线（0/默认）、双线、波浪、点线、虚线
+  （对应 SGR 4:1–4:5）；只有 underline 使用该样式，strikethrough/overline 仍为
+  单实线；双线为两条线（间隔 2×下划线厚度），点/虚线的点长与间隔按厚度取，
+  波浪振幅 max(厚度, 0.06×字号)、波长 max(6×厚度, 0.35×字号)；仍只影响绘制，
+  不改变布局、命中、选区或光标；
+- 缺粗体/斜体字面时自动合成（B-830）：实际选中的字体面没有斜体时对字形轮廓施
+  约 12° 剪切（x += 0.2126·y），请求字重 ≥600 而实际面字重 <600 时用 FreeType
+  embolden；只作用于字形轮廓/图集和文本轮廓 Path，不改变 shaping advance、
+  布局、命中、选区或光标；颜色/位图字形不合成；合成标志计入图集与阴影缓存键；
+  有真实字面的字体（如默认 JetBrains Mono Italic/SemiBold）不受影响；
 - 文本轮廓 Path 已提供（B-593）：`libliui_core_text_outline` / C++
   `Text::outline` 复用同一 shaping/字体资源，把矢量 glyph 轮廓写入 Path；
-  路径设置为 non-zero 填充规则；颜色字形、位图字形、装饰与阴影不在轮廓内，
+  路径设置为 non-zero 填充规则；缺真实粗/斜体时沿用同一合成轮廓变换（B-830）；
+  颜色字形、位图字形、装饰与阴影不在轮廓内，
   颜色/位图 glyph 返回 UNSUPPORTED。轮廓坐标与 draw 的段落 top-left 语义
   一致，仍由 Canvas 变换在 Path 绘制时施加；
 - BuiltLayout 缓存已提供（B-594）：同一 Fonts 实例内按完整文本、run 样式、

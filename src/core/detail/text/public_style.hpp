@@ -58,7 +58,13 @@ inline bool has_decoration_thickness(
     const libliui_text_style &style) noexcept {
     return style.struct_size >=
            offsetof(libliui_text_style, decoration_thickness) +
-               sizeof(style.decoration_thickness);
+        sizeof(style.decoration_thickness);
+}
+
+inline bool has_underline_style(const libliui_text_style &style) noexcept {
+    return style.struct_size >=
+           offsetof(libliui_text_style, underline_style) +
+               sizeof(style.underline_style);
 }
 
 inline bool valid_color(libliui_color color) noexcept {
@@ -96,6 +102,10 @@ inline bool valid(const libliui_text_style &style) noexcept {
     if (has_decoration_thickness(style) &&
         (!std::isfinite(style.decoration_thickness) ||
          style.decoration_thickness < 0.0f)) {
+        return false;
+    }
+    if (has_underline_style(style) &&
+        style.underline_style > LIBLIUI_TEXT_UNDERLINE_DASHED) {
         return false;
     }
     return true;
@@ -157,6 +167,13 @@ inline float decoration_thickness(
     return has_decoration_thickness(style)
                ? style.decoration_thickness
                : 0.0f;
+}
+
+inline std::uint32_t underline_style(
+    const libliui_text_style &style) noexcept {
+    const std::uint32_t value =
+        has_underline_style(style) ? style.underline_style : 0u;
+    return value == 0u ? LIBLIUI_TEXT_UNDERLINE_SINGLE : value;
 }
 
 } // namespace libliui::text::public_style
