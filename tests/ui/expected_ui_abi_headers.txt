@@ -16,6 +16,7 @@ headers:
   libliui/ui/card.h
   libliui/ui/checkbox.h
   libliui/ui/chip.h
+  libliui/ui/civil_datetime.h
   libliui/ui/color_palette.h
   libliui/ui/color_swatch.h
   libliui/ui/date_time_picker.h
@@ -603,6 +604,22 @@ header libliui/ui/chip.h
   typedef libliui_ui_chip_state = enum libliui_ui_chip_state
   function libliui_ui_chip_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_chip_desc *, libliui_rect)
   function libliui_ui_chip_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_chip_desc *, float *, float *)
+header libliui/ui/civil_datetime.h
+  struct libliui_ui_civil_datetime size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field year : int32_t @byte=4
+    field month : uint32_t @byte=8
+    field day : uint32_t @byte=12
+    field hour : uint32_t @byte=16
+    field minute : uint32_t @byte=20
+    field second : double @byte=24
+  typedef libliui_ui_civil_datetime = struct libliui_ui_civil_datetime
+  function libliui_ui_civil_datetime_current_local : libliui_result (libliui_ui_civil_datetime *)
+  function libliui_ui_civil_datetime_format : libliui_result (const libliui_ui_civil_datetime *, char **, uint32_t *)
+  function libliui_ui_civil_datetime_format_date : libliui_result (const libliui_ui_civil_datetime *, char **, uint32_t *)
+  function libliui_ui_civil_datetime_parse : libliui_result (const char *, uint32_t, libliui_ui_civil_datetime *)
+  function libliui_ui_civil_datetime_shift_hours : libliui_result (const libliui_ui_civil_datetime *, int32_t, libliui_ui_civil_datetime *)
+  function libliui_ui_civil_datetime_text_destroy : void (char *)
 header libliui/ui/color_palette.h
   struct libliui_ui_color_palette_desc size=40 align=8
     field struct_size : uint32_t @byte=0

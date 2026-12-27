@@ -35,6 +35,14 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   checked/open/selected/value；返回值只提出 clicked、drag 和值变化，不创建
   保留控件树，也不改变现有绘制描述符。slider 使用 0..1，select popup 可由
   宿主传入命中项索引；
+- **民用日期时间工具（B-821）**：`civil_datetime.h` / `civil_datetime.hpp`
+  提供与历法后端、时区、locale 无关的民用日期时间解析
+  （`YYYY-MM-DDTHH:MM:SS` 或空格分隔，秒可带小数）、格式化（小数秒保留
+  三位）、按小时平移与 `localtime_r` 当前本地时间；1582-10-15 起格里历、
+  此前儒略历，1582-10-05..14 不存在。解析只校验语法、不校验字段范围；
+  平移校验输入并限定年份 1..9999。字符串由库分配并由
+  `libliui_ui_civil_datetime_text_destroy` 释放；不做 UTC/UT1/TT/TDB、闰秒或
+  ΔT 换算，也不绘制任何控件；
 - `ui::DocumentBuilder`（C++26 便捷器，不新增 C ABI 符号）把多行文本拆成
   `DocumentBlock` 并生成 `DocumentDesc`；`add`/`add_owned` 生成单 run 块，
   `add_runs`/`add_owned_runs` 生成多 run 段落（粗体、斜体、行内代码、链接；

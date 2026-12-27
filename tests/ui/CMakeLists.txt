@@ -215,6 +215,16 @@ target_link_libraries(libliui_ui_slider_test PRIVATE libliui_ui)
 add_test(NAME ui.slider_cpp COMMAND libliui_ui_slider_test)
 set_tests_properties(ui.slider_cpp PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_ui_civil_datetime_c_test test_civil_datetime_c.c)
+target_link_libraries(libliui_ui_civil_datetime_c_test PRIVATE libliui_ui)
+add_test(NAME ui.civil_datetime_c COMMAND libliui_ui_civil_datetime_c_test)
+set_tests_properties(ui.civil_datetime_c PROPERTIES TIMEOUT 15)
+
+add_executable(libliui_ui_civil_datetime_test test_civil_datetime.cpp)
+target_link_libraries(libliui_ui_civil_datetime_test PRIVATE libliui_ui)
+add_test(NAME ui.civil_datetime_cpp COMMAND libliui_ui_civil_datetime_test)
+set_tests_properties(ui.civil_datetime_cpp PROPERTIES TIMEOUT 15)
+
 if(LIBLIUI_BUILD_STATIC)
     add_executable(libliui_ui_static_i18n_c_test test_i18n_c.c)
     target_link_libraries(libliui_ui_static_i18n_c_test PRIVATE libliui_ui_static)

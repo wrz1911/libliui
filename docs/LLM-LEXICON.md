@@ -97,7 +97,8 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 | 使用主题颜色和字体角色 | `Theme`、`ThemeColor`、`TextRole` |
 | 交互、焦点与键盘 | `ui::InteractionContext`（`interaction.hpp`，header-only） | 稳定 Id、指针 hover/press/release/click/drag、focus/focus-visible、Tab/Shift+Tab、Enter/Space、默认/取消、模态/浮层焦点陷阱与 roving；不绘制、不布局、不持有控件值、无全局状态、不接 World；调用方每帧 begin_frame/interact/end_frame；文本/IME/滚轮仍由应用或专门控制器负责 |
 | 公开控件行为归约 | `libliui_ui_behavior_reduce` / `ui::reduce_behavior`（`behavior.h`/`behavior.hpp`） | button/toggle/slider/select/tabs/segmented 返回 clicked/value_changed/open_changed/selection_changed 等；状态由调用方持有，不绘制、不建控件树；itemized 控件需真实 `item_rects`（与 bounds 同坐标空间）或显式 `item_index`/`EQUAL_WIDTH`；激活键 repeat 已过滤 |
-| 滚动行为 | `libliui_ui_scroll_behavior_reduce` / `advance`（`scroll_behavior.h`） | 调用方持有的单轴状态（2D 用两个实例）；滚轮、键盘、滚动条、触控拖动/惯性；偏移 clamp，无自带 overscroll/bounce；布局和绘制仍归应用 |
+| 民用日期时间解析/格式化/平移 | `libliui_ui_civil_datetime_*` / `ui::parse_civil_datetime`、`format_civil_datetime`、`shift_civil_hours`、`current_local_civil`（`civil_datetime.h`/`civil_datetime.hpp`） | 1582-10-15 起格里历、此前儒略历，1582-10-05..14 不存在；解析只做语法（`T`/`t`/空格，秒可带小数），平移校验输入与年份 1..9999；不做 UTC/UT1/TT/TDB、闰秒或 ΔT，不绘制；字符串由库分配并 `_text_destroy` |
+| 滚动行为 | `libliui_ui_scroll_behavior_refduce` / `advance`（`scroll_behavior.h`） | 调用方持有的单轴状态（2D 用两个实例）；滚轮、键盘、滚动条、触控拖动/惯性；偏移 clamp，无自带 overscroll/bounce；布局和绘制仍归应用 |
 | 文本编辑键位 | `ui::TextEdit::handle_key` / `libliui_ui_text_edit_key`（B-750） | 调用方只转发自己拥有的 `KeyEvent`；逻辑行方向/Home/End、Ctrl 词移动、Backspace/Delete、Ctrl+A、撤销/重做、Enter/Escape、可打印文本；COPY/CUT/PASTE 是动作，剪贴板/焦点/重绘仍归调用方；软换行视觉移动用 `TextLayout`/应用逻辑 |
 | IME 文本批次 | `ui::TextEdit::apply_text_input` + `libliui_core_window_set_text_input`（B-751） | 每个 window 自己持有状态；preedit 与 commit/delete 按 done 批次应用，delete 长度按字节并覆盖选区；leave 会送空 preedit 批次；v2 光标矩形随下一帧 surface commit 生效 |
 | 选择字体族（窗口 / 测量一致） | `Application::set_fonts` + `xun::Engine::create_with_fonts` / `Engine::set_fonts` | 五族可选（latin/cjk/numeric/lyrics/alternate）；可在运行中设置（下一帧生效，需请求一帧）；未设置沿用默认 |

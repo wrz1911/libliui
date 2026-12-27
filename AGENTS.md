@@ -301,6 +301,16 @@
   `ctest --preset jing-release -j 4` 为 **181 项：126 通过、55 按机制 Skipped、
   0 失败**（退出码 0）；LLM-API-INDEX 774 符号 / 248 头、ABI 库存与文档链接
   检查通过。此前 review 异议均已闭合，本轮无新增阻塞项。
+- **民用日期时间工具（2026-12-27，B-821）**：`ui/civil_datetime.h/.hpp` 新增
+  无状态民用日期时间工具：解析（`YYYY-MM-DDTHH:MM:SS` 或空格分隔，`T`/`t`/
+  空格，秒可带小数）、格式化（小数秒保留三位）、按小时平移与 `localtime_r`
+  当前本地时间；1582-10-15 前儒略历、之后格里历，1582-10-05..14 不存在。
+  解析只做语法不校验字段，平移校验输入并限定年份 1..9999，不涉及
+  UTC/UT1/TT/TDB、闰秒或 ΔT；字符串由库分配并以
+  `libliui_ui_civil_datetime_text_destroy` 释放，C++26 封装用 `std::expected`。
+  该能力由 qizheng app 的 `time_input` 下沉；ABI 符号/头快照、LLM-API 索引、
+  `docs/PUBLIC-UI-CONTRACT.md` 与 `docs/LLM-LEXICON.md` 已同步，测试为
+  `ui.civil_datetime_c`/`ui.civil_datetime_cpp`，新增 6 个 C 符号。
 - **多翻译单元消费者兼容（2026-12-25）**：`xun.hpp` 的 `uses_grid_spans` 曾漏
   `inline`，导致同时包含 xun 头的消费者（yinpanqimen）在多 TU 链接时出现
   multiple definition；已补 `inline` 并把 `tests/core/test_xun_header_tu.cpp`

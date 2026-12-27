@@ -545,6 +545,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/accordion.cpp
     src/ui/public/calendar_grid.cpp
     src/ui/public/canvas.cpp
+    src/ui/public/civil_datetime.cpp
     src/ui/public/checkbox.cpp
     src/ui/public/color_swatch.cpp
     src/ui/public/color_palette.cpp

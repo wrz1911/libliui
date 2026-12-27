@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、774 个 C 符号、248 个公开头文件。
+共 32 个共享库、780 个 C 符号、250 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -695,6 +695,12 @@ libliui_ui_checkbox_draw
 libliui_ui_checkbox_measure
 libliui_ui_chip_draw
 libliui_ui_chip_measure
+libliui_ui_civil_datetime_current_local
+libliui_ui_civil_datetime_format
+libliui_ui_civil_datetime_format_date
+libliui_ui_civil_datetime_parse
+libliui_ui_civil_datetime_shift_hours
+libliui_ui_civil_datetime_text_destroy
 libliui_ui_color_palette_draw
 libliui_ui_color_palette_measure
 libliui_ui_color_swatch_draw
@@ -1129,6 +1135,8 @@ include/libliui/ui/checkbox.h
 include/libliui/ui/checkbox.hpp
 include/libliui/ui/chip.h
 include/libliui/ui/chip.hpp
+include/libliui/ui/civil_datetime.h
+include/libliui/ui/civil_datetime.hpp
 include/libliui/ui/color_palette.h
 include/libliui/ui/color_palette.hpp
 include/libliui/ui/color_swatch.h
