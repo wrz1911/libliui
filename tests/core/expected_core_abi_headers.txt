@@ -21,20 +21,33 @@ header libliui/core/application.h
   enum libliui_core_backend underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_BACKEND_HEADLESS = 1
     LIBLIUI_CORE_BACKEND_WAYLAND = 2
+  enum libliui_core_event_flags underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_EVENT_READ = 1
+    LIBLIUI_CORE_EVENT_WRITE = 2
+    LIBLIUI_CORE_EVENT_ERROR = 4
+    LIBLIUI_CORE_EVENT_HANGUP = 8
   struct libliui_core_application incomplete
   struct libliui_core_application_desc size=8 align=4
     field struct_size : uint32_t @byte=0
     field backend : uint32_t @byte=4
+  struct libliui_core_event_source incomplete
   typedef libliui_core_application = struct libliui_core_application
   typedef libliui_core_application_desc = struct libliui_core_application_desc
   typedef libliui_core_backend = enum libliui_core_backend
+  typedef libliui_core_event_flags = enum libliui_core_event_flags
+  typedef libliui_core_event_source = struct libliui_core_event_source
+  typedef libliui_core_fd_event_fn = void (*)(void *, uint32_t)
   typedef libliui_core_task_fn = void (*)(void *)
+  typedef libliui_core_timer_fn = void (*)(void *)
+  function libliui_core_application_add_timer : libliui_result (libliui_core_application *, uint64_t, uint64_t, libliui_core_timer_fn, void *, libliui_core_event_source **)
   function libliui_core_application_create : libliui_result (const libliui_core_application_desc *, libliui_core_application **)
   function libliui_core_application_destroy : void (libliui_core_application *)
   function libliui_core_application_post : libliui_result (libliui_core_application *, libliui_core_task_fn, void *)
   function libliui_core_application_run : libliui_result (libliui_core_application *)
   function libliui_core_application_set_fonts : libliui_result (libliui_core_application *, const libliui_core_font_desc *)
   function libliui_core_application_stop : libliui_result (libliui_core_application *)
+  function libliui_core_application_watch_fd : libliui_result (libliui_core_application *, int, uint32_t, libliui_core_fd_event_fn, void *, libliui_core_event_source **)
+  function libliui_core_event_source_cancel : libliui_result (libliui_core_event_source *)
 header libliui/core/canvas.h
   macro LIBLIUI_TEXT_STYLE_ALTERNATE = (1u << 5)
   macro LIBLIUI_TEXT_STYLE_BOLD = (1u << 0)

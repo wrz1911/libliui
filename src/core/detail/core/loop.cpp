@@ -112,15 +112,31 @@ void Loop::watch(int fd, uint32_t events, FdHandler handler) {
         return;
     }
     unwatch(fd);
+    (void)add_watch(fd, events, std::move(handler));
+}
 
+bool Loop::has_watch(int fd) const {
+    return watches_.find(fd) != watches_.end();
+}
+
+bool Loop::add_watch(int fd, uint32_t events, FdHandler handler) {
+    if (fd < 0 || !handler) {
+        log::error("libliui: add_watch called with invalid fd or empty handler");
+        return false;
+    }
+    if (watches_.find(fd) != watches_.end()) {
+        log::error("libliui: add_watch for already watched fd {}", fd);
+        return false;
+    }
     auto watch = std::make_unique<Watch>();
     watch->handler = std::move(handler);
     const int rc = sd_event_add_io(event_, &watch->source, fd, events, on_io, this);
     if (rc < 0) {
         log::error("libliui: sd_event_add_io(fd={}) failed: {}", fd, -rc);
-        return;
+        return false;
     }
     watches_.emplace(fd, std::move(watch));
+    return true;
 }
 
 void Loop::modify_watch(int fd, uint32_t events) {

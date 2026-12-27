@@ -35,6 +35,8 @@ public:
     Loop &operator=(const Loop &) = delete;
 
     void watch(int fd, uint32_t events, FdHandler handler);
+    [[nodiscard]] bool has_watch(int fd) const;
+    [[nodiscard]] bool add_watch(int fd, uint32_t events, FdHandler handler);
     void modify_watch(int fd, uint32_t events);
     void unwatch(int fd);
 

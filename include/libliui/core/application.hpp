@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -18,6 +19,134 @@ namespace libliui::core {
 enum class Backend : std::uint32_t {
     Headless = LIBLIUI_CORE_BACKEND_HEADLESS,
     Wayland = LIBLIUI_CORE_BACKEND_WAYLAND,
+};
+
+enum class EventFlag : std::uint32_t {
+    read = LIBLIUI_CORE_EVENT_READ,
+    write = LIBLIUI_CORE_EVENT_WRITE,
+    error = LIBLIUI_CORE_EVENT_ERROR,
+    hangup = LIBLIUI_CORE_EVENT_HANGUP,
+};
+
+constexpr EventFlag operator|(EventFlag a, EventFlag b) noexcept {
+    return static_cast<EventFlag>(static_cast<std::uint32_t>(a) |
+                                  static_cast<std::uint32_t>(b));
+}
+
+constexpr EventFlag operator&(EventFlag a, EventFlag b) noexcept {
+    return static_cast<EventFlag>(static_cast<std::uint32_t>(a) &
+                                  static_cast<std::uint32_t>(b));
+}
+
+class Application;
+
+class EventSource {
+public:
+    EventSource() noexcept = default;
+    EventSource(const EventSource &) = delete;
+    EventSource &operator=(const EventSource &) = delete;
+
+    EventSource(EventSource &&other) noexcept
+        : handle_(std::exchange(other.handle_, nullptr)),
+          state_(std::move(other.state_)) {}
+
+    EventSource &operator=(EventSource &&other) noexcept {
+        if (this != &other) {
+            (void)cancel();
+            handle_ = std::exchange(other.handle_, nullptr);
+            state_ = std::move(other.state_);
+        }
+        return *this;
+    }
+
+    ~EventSource() {
+        if (handle_ == nullptr) {
+            return;
+        }
+        if (libliui_core_event_source_cancel(handle_) != LIBLIUI_RESULT_OK) {
+            // Off-thread destruction is a contract violation; keep the callback
+            // state alive rather than leave the registered source with dangling
+            // userdata.
+            (void)state_.release();
+        }
+    }
+
+    [[nodiscard]] std::expected<void, Error> cancel() {
+        if (handle_ == nullptr) {
+            return {};
+        }
+        const libliui_result result = libliui_core_event_source_cancel(handle_);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        handle_ = nullptr;
+        state_.reset();
+        return {};
+    }
+
+    [[nodiscard]] bool valid() const noexcept {
+        return handle_ != nullptr;
+    }
+
+    [[nodiscard]] libliui_core_event_source *native_handle() const noexcept {
+        return handle_;
+    }
+
+private:
+    friend class Application;
+
+    struct State {
+        std::function<void(EventFlag)> fd;
+        std::function<void()> timer;
+    };
+
+    EventSource(libliui_core_event_source *handle, std::unique_ptr<State> state) noexcept
+        : handle_(handle), state_(std::move(state)) {}
+
+    static void LIBLIUI_CALL on_fd(void *userdata, std::uint32_t events) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr) {
+            return;
+        }
+        std::function<void(EventFlag)> callback;
+        try {
+            callback = state->fd;
+        } catch (...) {
+            return;
+        }
+        if (!callback) {
+            return;
+        }
+        try {
+            callback(static_cast<EventFlag>(events));
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_timer(void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr) {
+            return;
+        }
+        std::function<void()> callback;
+        try {
+            callback = state->timer;
+        } catch (...) {
+            return;
+        }
+        if (!callback) {
+            return;
+        }
+        try {
+            callback();
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    libliui_core_event_source *handle_ = nullptr;
+    std::unique_ptr<State> state_;
 };
 
 class Application {
@@ -75,6 +204,42 @@ public:
 
     [[nodiscard]] std::expected<void, Error> post(libliui_core_task_fn task, void *userdata) {
         return to_expected(libliui_core_application_post(handle_, task, userdata));
+    }
+
+    [[nodiscard]] std::expected<EventSource, Error>
+    watch_fd(int fd, EventFlag events, std::function<void(EventFlag)> callback) {
+        if (!callback) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        auto state = std::make_unique<EventSource::State>();
+        state->fd = std::move(callback);
+        libliui_core_event_source *handle = nullptr;
+        const libliui_result result = libliui_core_application_watch_fd(
+            handle_, fd, static_cast<std::uint32_t>(events), &EventSource::on_fd,
+            state.get(), &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return EventSource{handle, std::move(state)};
+    }
+
+    [[nodiscard]] std::expected<EventSource, Error>
+    add_timer(std::chrono::nanoseconds delay, std::chrono::nanoseconds interval,
+              std::function<void()> callback) {
+        if (!callback || delay.count() < 0 || interval.count() < 0) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        auto state = std::make_unique<EventSource::State>();
+        state->timer = std::move(callback);
+        libliui_core_event_source *handle = nullptr;
+        const libliui_result result = libliui_core_application_add_timer(
+            handle_, static_cast<std::uint64_t>(delay.count()),
+            static_cast<std::uint64_t>(interval.count()), &EventSource::on_timer,
+            state.get(), &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return EventSource{handle, std::move(state)};
     }
 
     [[nodiscard]] std::expected<std::uint32_t, Error> output_count() const {

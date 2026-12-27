@@ -27,6 +27,15 @@ static void stop_task(void *userdata) {
     (void)libliui_core_application_stop((libliui_core_application *)userdata);
 }
 
+static void timer_task(void *userdata) {
+    (void)userdata;
+}
+
+static void fd_task(void *userdata, uint32_t events) {
+    (void)userdata;
+    (void)events;
+}
+
 int main(void) {
     libliui_version version = libliui_core_get_version();
     CHECK(version.major == LIBLIUI_CORE_VERSION_MAJOR);
@@ -177,6 +186,21 @@ int main(void) {
     CHECK(libliui_core_application_post(app, mark_task, &marked) == LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_application_run(app) == LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_application_stop(app) == LIBLIUI_RESULT_OK);
+
+    libliui_core_event_source *source = NULL;
+    CHECK(libliui_core_application_watch_fd(NULL, 0, LIBLIUI_CORE_EVENT_READ, fd_task, NULL,
+                                            NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_application_add_timer(NULL, 0, 0, timer_task, NULL, NULL) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_event_source_cancel(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    source = (libliui_core_event_source *)&marked;
+    CHECK(libliui_core_application_watch_fd(app, 0, LIBLIUI_CORE_EVENT_READ, fd_task, NULL,
+                                            &source) == LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(source == NULL);
+    source = (libliui_core_event_source *)&marked;
+    CHECK(libliui_core_application_add_timer(app, 0, 0, timer_task, NULL, &source) ==
+          LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(source == NULL);
 
     libliui_core_application_destroy(app);
     libliui_core_application_destroy(NULL);

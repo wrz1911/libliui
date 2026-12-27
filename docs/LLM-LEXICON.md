@@ -45,7 +45,7 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 
 | 用户可能说 | 规范入口 | 关键语义 |
 |---|---|---|
-| 程序、事件循环 | `Application::create(Backend::Wayland)`、`run`/`stop` | 宿主入口；窗口与 Canvas 由应用拥有 |
+| 程序、事件循环 | `Application::create(Backend::Wayland)`、`run`/`stop`、`watch_fd`/`add_timer`/`EventSource` | 宿主入口；窗口与 Canvas 由应用拥有；事件源在事件循环线程注册并回调，可在回调内取消 |
 | 窗口、帧回调、捕获 | `Window::create`、`callbacks.frame`、`request_frame`、`capture_next`/`capture_next_async`、`inject_pointer` | 帧回调内 Canvas 有效；捕获为预乘 BGRA8；异步变体不阻塞请求帧；注入走真实窗口回调 |
 | 字体族 | `libliui_core_font_desc`、`Application::set_fonts`、`libliui_core_text_context_create_with_fonts`、`Style::font_family` | 五族字体名；同名 descriptor 供窗口与 headless 测量复用；可按节点选 alternate |
 | 画布、窗口内容 | `libliui::core::Canvas` | 帧内有效；逻辑窗口坐标；`Canvas::from_native` 可在 custom leaf 内桥接原始画布 |

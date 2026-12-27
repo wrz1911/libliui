@@ -1,8 +1,12 @@
 #include "internal.hpp"
 
+#include <sys/epoll.h>
+
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <new>
 #include <thread>
 #include <utility>
@@ -12,6 +16,145 @@
 
 static_assert(sizeof(libliui_core_application_desc) == 8,
               "the initial application desc ABI is two 32-bit fields");
+
+struct libliui_core_event_source {
+    libliui_core_application *app = nullptr;
+    std::uint64_t id = 0;
+    bool timer = false;
+    bool active = true;
+    bool in_callback = false;
+    int fd = -1;
+    libliui_core_fd_event_fn fd_fn = nullptr;
+    libliui_core_timer_fn timer_fn = nullptr;
+    void *userdata = nullptr;
+    std::uint64_t interval_ns = 0;
+    libliui::Loop::TimerId timer_id = 0;
+};
+
+namespace {
+
+std::uint32_t epoll_events_for(std::uint32_t events) {
+    std::uint32_t result = 0;
+    if ((events & LIBLIUI_CORE_EVENT_READ) != 0) {
+        result |= EPOLLIN;
+    }
+    if ((events & LIBLIUI_CORE_EVENT_WRITE) != 0) {
+        result |= EPOLLOUT;
+    }
+    return result;
+}
+
+std::uint32_t public_events_for(std::uint32_t events) {
+    std::uint32_t result = 0;
+    if ((events & (EPOLLIN | EPOLLRDNORM | EPOLLPRI)) != 0) {
+        result |= LIBLIUI_CORE_EVENT_READ;
+    }
+    if ((events & (EPOLLOUT | EPOLLWRNORM)) != 0) {
+        result |= LIBLIUI_CORE_EVENT_WRITE;
+    }
+    if ((events & EPOLLERR) != 0) {
+        result |= LIBLIUI_CORE_EVENT_ERROR;
+    }
+    if ((events & EPOLLHUP) != 0) {
+        result |= LIBLIUI_CORE_EVENT_HANGUP;
+    }
+    return result;
+}
+
+void fire_timer_source(libliui_core_event_source *source);
+
+void erase_source(libliui_core_application *app, std::uint64_t id) {
+    app->event_sources.erase(id);
+}
+
+void invoke_fd_source(libliui_core_event_source *source, std::uint32_t epoll_events) {
+    if (source == nullptr || !source->active || source->fd_fn == nullptr) {
+        return;
+    }
+    const std::uint32_t events = public_events_for(epoll_events);
+    if (events == 0) {
+        return;
+    }
+    const libliui_core_fd_event_fn fn = source->fd_fn;
+    void *const userdata = source->userdata;
+    source->in_callback = true;
+    try {
+        fn(userdata, events);
+    } catch (...) {
+        // A C callback must not take down the event loop with an exception.
+    }
+    source->in_callback = false;
+    if (!source->active) {
+        libliui_core_application *const app = source->app;
+        const std::uint64_t id = source->id;
+        erase_source(app, id);
+    }
+}
+
+void fire_timer_source(libliui_core_event_source *source) {
+    if (source == nullptr || !source->active || source->timer_fn == nullptr) {
+        return;
+    }
+    source->timer_id = 0;
+    const libliui_core_timer_fn fn = source->timer_fn;
+    void *const userdata = source->userdata;
+    source->in_callback = true;
+    try {
+        fn(userdata);
+    } catch (...) {
+        // A C callback must not take down the event loop with an exception.
+    }
+    source->in_callback = false;
+    if (!source->active) {
+        libliui_core_application *const app = source->app;
+        const std::uint64_t id = source->id;
+        erase_source(app, id);
+        return;
+    }
+    if (source->interval_ns == 0) {
+        // One-shot: the handle stays valid but inactive until canceled.
+        return;
+    }
+    libliui::Loop::TimerId next = 0;
+    try {
+        const auto delay =
+            std::chrono::nanoseconds{static_cast<std::int64_t>(source->interval_ns)};
+        next = source->app->loop->at(
+            libliui::Clock::now() + delay, [source] { fire_timer_source(source); });
+    } catch (...) {
+        next = 0;
+    }
+    if (next == 0) {
+        libliui::log::error("libliui: could not re-arm periodic event timer");
+        source->active = false;
+        return;
+    }
+    source->timer_id = next;
+}
+
+} // namespace
+
+libliui_core_application::~libliui_core_application() {
+    if (loop != nullptr) {
+        for (auto &entry : event_sources) {
+            libliui_core_event_source *source = entry.second.get();
+            if (source == nullptr) {
+                continue;
+            }
+            if (source->timer) {
+                if (source->timer_id != 0) {
+                    loop->cancel(source->timer_id);
+                    source->timer_id = 0;
+                }
+            } else if (source->fd >= 0) {
+                loop->unwatch(source->fd);
+            }
+            source->active = false;
+            source->app = nullptr;
+        }
+    }
+    event_sources.clear();
+}
 
 bool WaylandState::recover_gpu() {
     try {
@@ -198,6 +341,134 @@ libliui_core_application_post(libliui_core_application *app,
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_application_watch_fd(libliui_core_application *app, int fd,
+                                  uint32_t events, libliui_core_fd_event_fn fn,
+                                  void *userdata,
+                                  libliui_core_event_source **out) {
+    if (out != nullptr) {
+        *out = nullptr;
+    }
+    constexpr uint32_t allowed = LIBLIUI_CORE_EVENT_READ | LIBLIUI_CORE_EVENT_WRITE;
+    if (app == nullptr || out == nullptr || fn == nullptr || fd < 0 ||
+        events == 0 || (events & ~allowed) != 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (app->owner != std::this_thread::get_id() ||
+        app->finished.load(std::memory_order_acquire) || app->loop == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (app->loop->has_watch(fd)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+
+    try {
+        auto source = std::make_unique<libliui_core_event_source>();
+        const std::uint64_t source_id = app->next_event_source_id++;
+        source->app = app;
+        source->id = source_id;
+        source->fd = fd;
+        source->fd_fn = fn;
+        source->userdata = userdata;
+        libliui_core_event_source *const raw = source.get();
+        app->event_sources.emplace(source_id, std::move(source));
+        if (!app->loop->add_watch(fd, epoll_events_for(events),
+                                  [raw](std::uint32_t ready) {
+                                      invoke_fd_source(raw, ready);
+                                  })) {
+            app->event_sources.erase(source_id);
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        *out = raw;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_application_add_timer(libliui_core_application *app,
+                                   uint64_t delay_ns, uint64_t interval_ns,
+                                   libliui_core_timer_fn fn, void *userdata,
+                                   libliui_core_event_source **out) {
+    if (out != nullptr) {
+        *out = nullptr;
+    }
+    const std::uint64_t max_ns =
+        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    if (app == nullptr || out == nullptr || fn == nullptr ||
+        delay_ns > max_ns || interval_ns > max_ns) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (app->owner != std::this_thread::get_id() ||
+        app->finished.load(std::memory_order_acquire) || app->loop == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+
+    try {
+        auto source = std::make_unique<libliui_core_event_source>();
+        const std::uint64_t source_id = app->next_event_source_id++;
+        source->app = app;
+        source->id = source_id;
+        source->timer = true;
+        source->timer_fn = fn;
+        source->userdata = userdata;
+        source->interval_ns = interval_ns;
+        libliui_core_event_source *const raw = source.get();
+        app->event_sources.emplace(source_id, std::move(source));
+        libliui::Loop::TimerId timer_id = 0;
+        try {
+            const auto delay =
+                std::chrono::nanoseconds{static_cast<std::int64_t>(delay_ns)};
+            timer_id = app->loop->at(libliui::Clock::now() + delay,
+                                     [raw] { fire_timer_source(raw); });
+        } catch (...) {
+            timer_id = 0;
+        }
+        if (timer_id == 0) {
+            app->event_sources.erase(source_id);
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        raw->timer_id = timer_id;
+        *out = raw;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_event_source_cancel(libliui_core_event_source *source) {
+    if (source == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *const app = source->app;
+    if (app == nullptr || app->loop == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    source->active = false;
+    if (source->timer) {
+        if (source->timer_id != 0) {
+            app->loop->cancel(source->timer_id);
+            source->timer_id = 0;
+        }
+    } else if (source->fd >= 0) {
+        app->loop->unwatch(source->fd);
+    }
+    if (!source->in_callback) {
+        const std::uint64_t id = source->id;
+        app->event_sources.erase(id);
     }
     return LIBLIUI_RESULT_OK;
 }

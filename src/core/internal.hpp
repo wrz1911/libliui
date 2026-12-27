@@ -33,6 +33,7 @@ class Painter;
 }
 
 struct libliui_core_layer;
+struct libliui_core_event_source;
 libliui_result libliui_core_layer_configure_transform(
     libliui_core_layer *layer, libliui::gfx::MaterialId material_id,
     const std::array<std::array<float, 4>, 4> &uniforms);
@@ -234,6 +235,8 @@ struct PreferredColorQuery {
 };
 
 struct libliui_core_application {
+    ~libliui_core_application();
+
     std::unique_ptr<libliui::Loop> loop;
     std::unique_ptr<WaylandState> wayland;
     std::unordered_map<std::uint64_t, std::unique_ptr<libliui_core_window>> windows;
@@ -244,6 +247,8 @@ struct libliui_core_application {
     std::atomic<bool> stop_requested{false};
     std::atomic<bool> faulted{false};
     std::unique_ptr<OutputColorQuery> output_color_query;
+    std::unordered_map<std::uint64_t, std::unique_ptr<libliui_core_event_source>> event_sources;
+    std::uint64_t next_event_source_id = 1;
     // set_fonts() called after the loop/windows started; applied at next frame.
     std::optional<libliui::text::FontSpec> pending_fonts;
 };

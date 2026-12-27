@@ -3209,3 +3209,13 @@
   sidecar 已落为 `scripts/lap debug`；持久入口
   `run/session/capture/stop` 由 B-602 补充。无新增核心 ABI；`core.lap_client`
   用真实应用验证客户端。
+- **应用事件源公开 API（2026-12-27，B-823）**：`application.h/.hpp` 新增
+  `libliui_core_application_watch_fd`、`libliui_core_application_add_timer`
+  （一次性/周期，纳秒，超过 INT64_MAX 拒绝）与
+  `libliui_core_event_source_cancel`，C++ 侧为 `EventFlag` 与 RAII `EventSource`
+  （`Application::watch_fd` / `add_timer`）。回调只在事件循环线程执行，可在回调内取消；
+  每应用每 fd 仅一个 watcher（重复返回 INVALID_STATE）；cancel 后句柄失效，一次性
+  定时器触发后句柄仍有效但不再回调直到 cancel，`run()` 返回后不能新建但可取消，
+  应用销毁自动清理。内部 `Loop` 增 `has_watch`/`add_watch`（旧 `watch` 语义不变）；
+  ABI 符号 +3、头快照与 LLM-API-INDEX 已同步。定向测试 `core.cpp_application` /
+  `core.c_abi` / `core.abi_*` / `core.llm_api_index` 通过（未跑全量）。
