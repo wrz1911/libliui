@@ -16,6 +16,7 @@
 #include "gfx/mask_blur.hpp"
 #include "text/icons.hpp"
 #include "text/public_style.hpp"
+#include "ui/cell_glyphs.hpp"
 #include "ui/painter.hpp"
 
 namespace {
@@ -1391,10 +1392,18 @@ libliui_core_canvas_draw_text_cells(libliui_core_canvas *canvas,
             const float baseline =
                 top + (cell_height - line_height) * 0.5f +
                 adjusted_ascent;
+            const std::string_view text =
+                cell.utf8_length != 0
+                    ? std::string_view(cell.utf8, cell.utf8_length)
+                    : std::string_view{};
+            const libliui::ui::Rect cell_box{left, top, width, cell_height};
+            const bool procedural =
+                !text.empty() &&
+                libliui::ui::cell_glyphs::draw(*canvas->painter, text,
+                                               cell_box, style.color);
             const libliui::text::Shaped *shaped = nullptr;
-            if (cell.utf8_length != 0) {
-                shaped = &canvas->painter->shape(
-                    std::string_view(cell.utf8, cell.utf8_length), style);
+            if (!procedural && !text.empty()) {
+                shaped = &canvas->painter->shape(text, style);
                 const float cluster_width = shaped->width * style.size;
                 const float draw_x =
                     left + (width - cluster_width) * 0.5f;

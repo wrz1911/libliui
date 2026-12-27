@@ -3240,3 +3240,10 @@
   LLM-API-INDEX 同步；测试 `core.cpp_application`（校验/调用）、
   `core.canvas_core_offscreen`（真实 Wayland 会话像素：字形落格、下划线跨 span）、
   ABI 符号/头/库存/索引通过；未跑全量。
+- **过程绘制框线/块字符（2026-12-27，B-826）**：`src/core/detail/ui/cell_glyphs.hpp`
+  （header-only 内部）给 `draw_text_cells` 增加几何绘制：U+2500–U+257F 中 80 个
+  light/heavy 单线字符（臂权重表，使用 Unicode 名称校验）与 U+2580–U+259F 全部
+  32 个块元素（分数块、方块、象限；阴影用颜色 alpha 0.25/0.5/0.75）；双线、虚线、
+  圆弧和对角线仍回退给字体 shaping。框线厚度按 cell 高度与设备 scale 取整，交叉处
+  用中心补丁衔接；无公共 ABI 变化；离屏像素测试验证蓝色框线跨 cell、黄色块元素
+  落格，`core.cpp_application` 与 `core.canvas_core_offscreen` 通过（未跑全量）。

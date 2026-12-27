@@ -742,16 +742,16 @@ int main() {
             cell_style.color = libliui_color{1.0f, 0.0f, 0.0f, 1.0f};
             float cell_width = 0.0f;
             check(libliui_core_canvas_measure_text(
-                      &helper, "W", 1, &cell_style, &cell_width) ==
+                      &helper, "0", 1, &cell_style, &cell_width) ==
                           LIBLIUI_RESULT_OK &&
                       cell_width > 0.0f,
                   "cell text measures the representative advance");
             const float cell_height = 32.0f;
             const float grid_x = 8.0f;
             const float grid_y = 8.0f;
-            libliui_core_text_cell cells[2]{};
+            libliui_core_text_cell cells[4]{};
             cells[0].struct_size = sizeof(cells[0]);
-            cells[0].utf8 = "W";
+            cells[0].utf8 = "0";
             cells[0].utf8_length = 1;
             cells[0].column = 1;
             cells[0].row = 1;
@@ -770,6 +770,31 @@ int main() {
             cells[1].row = 2;
             cells[1].span = 2;
             cells[1].style = underline_style;
+            const char box_line[] = "\xE2\x94\x80"; // ─
+            libliui_text_style box_style{};
+            box_style.struct_size = sizeof(box_style);
+            box_style.size = 24.0f;
+            box_style.color = libliui_color{0.0f, 0.0f, 1.0f, 1.0f};
+            cells[2].struct_size = sizeof(cells[2]);
+            cells[2].utf8 = box_line;
+            cells[2].utf8_length = 3;
+            cells[2].column = 0;
+            cells[2].row = 0;
+            cells[2].span = 1;
+            cells[2].style = box_style;
+            const char full_block[] = "\xE2\x96\x88"; // █
+            libliui_text_style block_style{};
+            block_style.struct_size = sizeof(block_style);
+            block_style.size = 24.0f;
+            block_style.color =
+                libliui_color{1.0f, 1.0f, 0.0f, 1.0f};
+            cells[3].struct_size = sizeof(cells[3]);
+            cells[3].utf8 = full_block;
+            cells[3].utf8_length = 3;
+            cells[3].column = 3;
+            cells[3].row = 0;
+            cells[3].span = 1;
+            cells[3].style = block_style;
             const auto cell_image =
                 render([&](libliui_core_canvas &canvas) {
                     check(libliui_core_canvas_fill_rect(
@@ -782,7 +807,7 @@ int main() {
                           "cell text background clears");
                     check(libliui_core_canvas_draw_text_cells(
                               &canvas, grid_x, grid_y, cell_width,
-                              cell_height, cells, 2) == LIBLIUI_RESULT_OK,
+                              cell_height, cells, 4) == LIBLIUI_RESULT_OK,
                           "fixed-grid text cells draw");
                 });
             int red_count = 0;
@@ -795,6 +820,16 @@ int main() {
             int green_max_x = -1;
             int green_min_y = kHeight;
             int green_max_y = -1;
+            int blue_count = 0;
+            int blue_min_x = kWidth;
+            int blue_max_x = -1;
+            int blue_min_y = kHeight;
+            int blue_max_y = -1;
+            int yellow_count = 0;
+            int yellow_min_x = kWidth;
+            int yellow_max_x = -1;
+            int yellow_min_y = kHeight;
+            int yellow_max_y = -1;
             for (int py = 0; py < static_cast<int>(cell_image.h); ++py) {
                 for (int px = 0; px < static_cast<int>(cell_image.w); ++px) {
                     const Pixel pixel = pixel_at(cell_image, px, py);
@@ -813,6 +848,22 @@ int main() {
                         green_max_x = std::max(green_max_x, px);
                         green_min_y = std::min(green_min_y, py);
                         green_max_y = std::max(green_max_y, py);
+                    }
+                    if (pixel.b > 120 && pixel.b > pixel.r + 60 &&
+                        pixel.b > pixel.g + 60) {
+                        ++blue_count;
+                        blue_min_x = std::min(blue_min_x, px);
+                        blue_max_x = std::max(blue_max_x, px);
+                        blue_min_y = std::min(blue_min_y, py);
+                        blue_max_y = std::max(blue_max_y, py);
+                    }
+                    if (pixel.r > 200 && pixel.g > 200 &&
+                        pixel.b < 60) {
+                        ++yellow_count;
+                        yellow_min_x = std::min(yellow_min_x, px);
+                        yellow_max_x = std::max(yellow_max_x, px);
+                        yellow_min_y = std::min(yellow_min_y, py);
+                        yellow_max_y = std::max(yellow_max_y, py);
                     }
                 }
             }
@@ -843,6 +894,32 @@ int main() {
                       green_max_y <=
                           static_cast<int>(underline_bottom) + 2,
                   "cell decoration spans the cell span inside its row");
+            const float line_left = grid_x;
+            const float line_right = grid_x + cell_width;
+            const float line_top = grid_y;
+            const float line_bottom = grid_y + cell_height;
+            check(blue_count > 12, "procedural box line renders pixels");
+            check(blue_max_x >= 0 &&
+                      blue_min_x <= static_cast<int>(line_left) + 4 &&
+                      blue_max_x >= static_cast<int>(line_right) - 5 &&
+                      blue_min_y >= static_cast<int>(line_top) &&
+                      blue_max_y <= static_cast<int>(line_bottom),
+                  "procedural box line spans the cell box");
+            const float block_left = grid_x + 3.0f * cell_width;
+            const float block_right = block_left + cell_width;
+            const float block_top = grid_y;
+            const float block_bottom = grid_y + cell_height;
+            check(yellow_count > 160, "procedural block fills pixels");
+            check(yellow_max_x >= 0 &&
+                      yellow_min_x >=
+                          static_cast<int>(block_left) - 2 &&
+                      yellow_max_x <=
+                          static_cast<int>(block_right) + 2 &&
+                      yellow_min_y >=
+                          static_cast<int>(block_top) - 2 &&
+                      yellow_max_y <=
+                          static_cast<int>(block_bottom) + 2,
+                  "procedural block stays inside its cell box");
         }
 
         libliui_core_path *rect = make_rect(16.0f, 16.0f, 96.0f, 96.0f);
