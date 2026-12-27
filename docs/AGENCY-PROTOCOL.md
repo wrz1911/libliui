@@ -501,6 +501,12 @@ v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.change
 `text.changed`、`command.finished`、`time.changed`。事件和快照使用同一个
 `seq`，客户端可以先快照后订阅，并忽略 `seq` 不大于快照的事件。
 
+事件日志有界（当前约 8 MiB 序列化预算、最多 32768 条）：更旧的事件会从日志中
+裁剪并折叠进回放基线。若订阅游标落后于最旧保留事件，服务器先发送一条
+`type:"events.dropped"` 的 `observe.event`（`seq` 为缺口末序号，`changes` 为
+`{"from_seq":…,"to_seq":…}`），随后发送仍保留的事件；需要完整状态时应重新
+`observe.snapshot`。`events.dropped` 只说明日志缺口，不改变 World 状态。
+
 ### `act`
 
 语义动作，不依赖鼠标坐标：
@@ -717,7 +723,10 @@ Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
 - 回放覆盖 World 的事件、节点、命令与生命周期；应用内部状态和渲染帧不由
   协议保存，因此不在 `replay` 中回退；
 - 事件日志是公开语义的唯一根据，回放不依赖墙钟或当前 World 状态，因此
-  Agent 可以在任意时刻重看同一段执行步骤。
+  Agent 可以在任意时刻重看同一段执行步骤；
+- 事件日志有界：`oldest_seq` 是当前最旧保留事件序号，`truncated` 表示所请求的
+  `from_seq` 早于该边界（部分事件已不可回放）；`snapshot` 仍由折叠基线加保留
+  事件重建截至 `last_seq` 的公共状态，事件序号不因裁剪改变。
 
 ### `time.control` 的 replay 结果
 
@@ -726,6 +735,7 @@ Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
   "time":1280.5,"paused":true,"rate":1.0,"seq":42,
   "replay":{
     "from_seq":1,"has_more":false,"last_seq":7,
+    "truncated":false,"oldest_seq":1,
     "events":[{"seq":7,"time":250.0,"type":"node.changed",
                "target":"editor","changes":{"node":{}}}],
     "snapshot":{"seq":7,"time":250.0,"nodes":[]}

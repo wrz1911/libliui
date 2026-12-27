@@ -11,6 +11,12 @@ namespace {
 
     constexpr std::size_t kMaxBlobBytes = 64u << 20;
     constexpr std::size_t kMaxBlobCount = 32;
+    // Bounded public event journal. Terminal frames produce one node.changed
+    // event per rendered frame, so an unbounded journal would grow for the
+    // lifetime of the process. Older events are folded into journal_base_ and
+    // remain reconstructible only through the base state plus retained events.
+    constexpr std::size_t kEventJournalBytes = 8u * 1024u * 1024u;
+    constexpr std::size_t kEventJournalCount = 32768;
 
         bool schema_type_matches(const Json &value, std::string_view type) {
             if (type == "object") {
@@ -309,6 +315,60 @@ namespace {
             return command;
         }
 
+        void apply_journal_event(JournalReplay &state, const Event &event) {
+            state.time_ms = event.time_ms;
+            if (event.type == "node.added" ||
+                event.type == "node.changed") {
+                if (!event.changes.is_object() ||
+                    !event.changes.contains("node")) {
+                    return;
+                }
+                Node node = node_from_json(event.changes["node"]);
+                if (node.id.empty()) {
+                    return;
+                }
+                const auto found = state.node_index.find(node.id);
+                if (found == state.node_index.end()) {
+                    state.nodes.push_back(std::move(node));
+                    state.node_index.emplace(state.nodes.back().id,
+                                             state.nodes.size() - 1);
+                } else {
+                    state.nodes[found->second] = std::move(node);
+                }
+            } else if (event.type == "node.removed") {
+                const auto found = state.node_index.find(event.target);
+                if (found != state.node_index.end()) {
+                    const std::size_t index = found->second;
+                    state.nodes.erase(state.nodes.begin() +
+                                      static_cast<std::ptrdiff_t>(index));
+                    state.node_index.erase(found);
+                    for (std::size_t shifted = index;
+                         shifted < state.nodes.size(); ++shifted) {
+                        state.node_index[state.nodes[shifted].id] = shifted;
+                    }
+                }
+            } else if (event.type == "command.added" ||
+                       event.type == "command.changed") {
+                if (!event.changes.is_object() ||
+                    !event.changes.contains("command")) {
+                    return;
+                }
+                Command command =
+                    command_from_json(event.changes["command"]);
+                if (command.name.empty()) {
+                    return;
+                }
+                const auto found = state.command_index.find(command.name);
+                if (found == state.command_index.end()) {
+                    state.commands.push_back(std::move(command));
+                    state.command_index.emplace(state.commands.back().name,
+                                                state.commands.size() - 1);
+                } else {
+                    state.commands[found->second] = std::move(command);
+                }
+            }
+        }
+
     } // namespace
 
     World::World(WorldDesc desc)
@@ -497,6 +557,10 @@ namespace {
         return it == commands_.end() ? nullptr : &*it;
     }
 
+    std::uint64_t World::oldest_event_seq() const {
+        return events_.empty() ? seq_ + 1 : events_.front().seq;
+    }
+
     std::uint64_t World::emit_event(std::string_view type,
                                     std::string_view target, Json changes) {
         Event event;
@@ -505,7 +569,20 @@ namespace {
         event.type = std::string(type);
         event.target = std::string(target);
         event.changes = std::move(changes);
+        event.bytes = event.type.size() + event.target.size() +
+                      event.changes.dump().size() + 64;
+        journal_bytes_ += event.bytes;
         events_.push_back(std::move(event));
+        while (events_.size() > 1 &&
+               (journal_bytes_ > kEventJournalBytes ||
+                events_.size() > kEventJournalCount)) {
+            const Event &oldest = events_.front();
+            apply_journal_event(journal_base_, oldest);
+            journal_bytes_ = journal_bytes_ >= oldest.bytes
+                                 ? journal_bytes_ - oldest.bytes
+                                 : 0;
+            events_.pop_front();
+        }
         return seq_;
     }
 
@@ -812,78 +889,25 @@ namespace {
     }
 
     Json World::snapshot_at(std::uint64_t target_seq) const {
-        std::vector<Node> nodes;
-        std::vector<Command> commands;
-        std::unordered_map<std::string, std::size_t> node_index;
-        std::unordered_map<std::string, std::size_t> command_index;
-        double replay_time = 0.0;
+        JournalReplay state = journal_base_;
         for (const Event &event : events_) {
             if (event.seq > target_seq) {
                 break;
             }
-            replay_time = event.time_ms;
-            if (event.type == "node.added" ||
-                event.type == "node.changed") {
-                if (!event.changes.is_object() ||
-                    !event.changes.contains("node")) {
-                    continue;
-                }
-                Node node = node_from_json(event.changes["node"]);
-                if (node.id.empty()) {
-                    continue;
-                }
-                const auto found = node_index.find(node.id);
-                if (found == node_index.end()) {
-                    nodes.push_back(std::move(node));
-                    node_index.emplace(nodes.back().id, nodes.size() - 1);
-                } else {
-                    nodes[found->second] = std::move(node);
-                }
-            } else if (event.type == "node.removed") {
-                const auto found = node_index.find(event.target);
-                if (found != node_index.end()) {
-                    const std::size_t index = found->second;
-                    nodes.erase(nodes.begin() +
-                                static_cast<std::ptrdiff_t>(index));
-                    node_index.erase(found);
-                    for (std::size_t shifted = index;
-                         shifted < nodes.size(); ++shifted) {
-                        node_index[nodes[shifted].id] = shifted;
-                    }
-                }
-            } else if (event.type == "command.added" ||
-                       event.type == "command.changed") {
-                if (!event.changes.is_object() ||
-                    !event.changes.contains("command")) {
-                    continue;
-                }
-                Command command =
-                    command_from_json(event.changes["command"]);
-                if (command.name.empty()) {
-                    continue;
-                }
-                const auto found = command_index.find(command.name);
-                if (found == command_index.end()) {
-                    commands.push_back(std::move(command));
-                    command_index.emplace(commands.back().name,
-                                          commands.size() - 1);
-                } else {
-                    commands[found->second] = std::move(command);
-                }
-            }
+            apply_journal_event(state, event);
         }
 
         Json nodes_json = Json::array();
         std::unordered_map<std::string, std::vector<std::string>> children;
-        children.reserve(nodes.size());
-        for (const Node &node : nodes) {
+        children.reserve(state.nodes.size());
+        for (const Node &node : state.nodes) {
             if (!node.parent.empty()) {
                 children[node.parent].push_back(node.id);
             }
         }
         std::string window;
         std::string focus;
-        for (const Node &node : nodes) {
+        for (const Node &node : state.nodes) {
             if (window.empty() && node.parent.empty()) {
                 window = node.id;
             }
@@ -903,7 +927,7 @@ namespace {
         }
         Json out = Json::object();
         out["seq"] = target_seq;
-        out["time"] = replay_time;
+        out["time"] = state.time_ms;
         out["mode"] = headless_ ? "headless" : "live";
         if (!window.empty()) {
             out["window"] = window;
@@ -913,7 +937,7 @@ namespace {
         }
         out["nodes"] = std::move(nodes_json);
         Json command_list = Json::array();
-        for (const Command &command : commands) {
+        for (const Command &command : state.commands) {
             command_list.push_back(command_json(command));
         }
         out["commands"] = std::move(command_list);

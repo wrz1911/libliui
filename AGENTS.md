@@ -3469,3 +3469,26 @@
   `core.color_scheme_api`、`core.color_scheme_portal`、`core.abi_symbols`、`core.abi_headers`、
   `core.abi_inventory`、`core.llm_api_index`、`core.c_abi`、`core.cpp_application` 共 9 项通过
   （未跑全量）。litty 尚未接入（下一步用 color-scheme 在内置 Light/Dark 间选择）。
+
+### 2026-12-28：有界事件日志与回放基线（G11 高频发布控制）
+
+- 问题：`World::events_` 无界增长；终端每帧 `node.changed` 都带完整节点快照
+  （约 4–5 KiB），持续输出时事件历史随运行时间累积，RSS 长跑会无界增长。
+- 实现：事件日志改为 `std::deque<Event>` 且有界（`kEventJournalBytes = 8 MiB`
+  序列化预算、`kEventJournalCount = 32768` 条）；每条 Event 记录近似序列化
+  `bytes`。裁剪时把最旧事件折叠进 `JournalReplay journal_base_`（公共节点、
+  命令与 time；host-only 节点不入日志），`snapshot_at` 从基线开始只回放保留
+  事件；`oldest_event_seq()` 返回最旧保留事件序号（空日志为 `seq()+1`）。
+  `apply_journal_event` 同时用于裁剪与 `snapshot_at`，避免两套回放语义。
+- LAP：`observe.subscribe` 落后于日志边界时，`take_notifications()` 先发
+  `type:"events.dropped"` 的 `observe.event`（seq = oldest-1，changes 含
+  from_seq/to_seq），再发保留事件；`time.control replay` 结果新增 `truncated`、
+  `oldest_seq`（始终返回，`truncated` 表示 from_seq 早于最旧保留事件）。
+  `docs/AGENCY-PROTOCOL.md` 已记录；无公共 C ABI 变化。
+- 测试：`core.agency_world` 新增有界日志场景（8 KiB 值重复更新触发裁剪；
+  replay 起于 oldest、`truncated=true`、基线重建的历史值正确、最新事件快照
+  与 live 一致；订阅收到 events.dropped 且随后为保留事件）。临时内存回归
+  `/tmp/libliui-probe/journal_mem`（C ABI）：30,000 次 8 KiB 节点更新，RSS 在
+  约 6,000 次后稳定约 14.4 MiB（seq=30002），不再随事件数增长。
+- 依赖：`Event` 增加 `bytes`，`world.events()` 返回 `const std::deque<Event>&`；
+  内部接口变化已同步 `protocol.cpp`/`world.cpp`。

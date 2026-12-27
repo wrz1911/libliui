@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -85,6 +86,18 @@ namespace libliui::agency {
         std::string type;
         std::string target;
         Json changes = Json::object();
+        // Approximate serialized size used by the bounded event journal.
+        std::size_t bytes = 0;
+    };
+
+    // Public replay state after the dropped prefix of the bounded event
+    // journal has been folded in. Host-only nodes are never journaled.
+    struct JournalReplay {
+        std::vector<Node> nodes;
+        std::vector<Command> commands;
+        std::unordered_map<std::string, std::size_t> node_index;
+        std::unordered_map<std::string, std::size_t> command_index;
+        double time_ms = 0.0;
     };
 
     // Policy handlers are intentionally supplied by the host application. A
@@ -151,9 +164,14 @@ namespace libliui::agency {
         const std::vector<Command> &commands() const {
             return commands_;
         }
-        const std::vector<Event> &events() const {
+        const std::deque<Event> &events() const {
             return events_;
         }
+        // Lowest event sequence still retained in the bounded journal; when
+        // no event has been recorded this is seq() + 1. After the journal is
+        // trimmed this is greater than 1 and older events are no longer
+        // available for replay or subscription catch-up.
+        std::uint64_t oldest_event_seq() const;
 
         // Hosts can publish events that are not node snapshots (commands,
         // input, application-specific notices).
@@ -258,7 +276,9 @@ namespace libliui::agency {
         // shifted suffix because snapshots keep the insertion order.
         std::unordered_map<std::string, std::size_t> node_index_;
         std::vector<Command> commands_;
-        std::vector<Event> events_;
+        std::deque<Event> events_;
+        JournalReplay journal_base_;
+        std::size_t journal_bytes_ = 0;
         struct Blob {
             std::string id;
             std::string media_type;

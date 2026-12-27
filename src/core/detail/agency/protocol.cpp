@@ -473,6 +473,10 @@ namespace libliui::agency {
                     }
                     Json replay = Json::object();
                     replay["from_seq"] = from_seq;
+                    const std::uint64_t oldest = world_.oldest_event_seq();
+                    const bool truncated = oldest > 1 && from_seq < oldest;
+                    replay["truncated"] = truncated;
+                    replay["oldest_seq"] = oldest;
                     replay["events"] = std::move(replay_events);
                     replay["has_more"] = has_more;
                     if (last_seq != 0) {
@@ -599,6 +603,25 @@ namespace libliui::agency {
         std::vector<Json> out;
         if (!subscribed_ || closed_) {
             return out;
+        }
+        // The bounded event journal may have dropped events the subscriber has
+        // not seen yet. Tell it explicitly before the still-retained events so
+        // it can resynchronize from observe.snapshot instead of silently
+        // missing intermediate changes.
+        const std::uint64_t oldest = world_.oldest_event_seq();
+        if (oldest > 1 && cursor_ + 1 < oldest) {
+            out.push_back(
+                Json{{"jsonrpc", "2.0"},
+                     {"method", "observe.event"},
+                     {"params",
+                      Json{{"seq", oldest - 1},
+                           {"time", world_.time_ms()},
+                           {"type", "events.dropped"},
+                           {"target", ""},
+                           {"changes",
+                            Json{{"from_seq", cursor_ + 1},
+                                 {"to_seq", oldest - 1}}}}}});
+            cursor_ = oldest - 1;
         }
         for (const Event &event : world_.events()) {
             if (event.seq <= cursor_) {

@@ -1123,6 +1123,109 @@ int main() {
               "action details are omitted when not declared");
     }
 
+    {
+        World empty_journal(WorldDesc{.app_name = "journal-empty",
+                                      .app_version = "0.1",
+                                      .headless = true});
+        check(empty_journal.oldest_event_seq() == 1,
+              "an empty event journal reports the next event sequence");
+
+        World journal(WorldDesc{.app_name = "journal-test",
+                                .app_version = "0.1",
+                                .headless = true});
+        Node root;
+        root.id = "root";
+        root.role = "window";
+        root.name = "Journal";
+        journal.set_node(root);
+        Node log;
+        log.id = "log";
+        log.parent = "root";
+        log.role = "text_area";
+        log.name = "Log";
+        log.value = "v-0";
+        journal.set_node(log);
+
+        Protocol protocol(journal);
+        protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 1},
+                 {"method", "session.hello"},
+                 {"params", Json{{"protocol", "libliui-agency/0.1"},
+                                  {"profile", "agent"}}}});
+        protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 2},
+                 {"method", "observe.subscribe"}});
+        const std::uint64_t subscribed_seq = journal.seq();
+
+        const std::string payload(8192, 'x');
+        std::uint64_t updates = 0;
+        while (journal.oldest_event_seq() == 1 && updates < 4000) {
+            ++updates;
+            log.value = "v-" + std::to_string(updates) + payload;
+            journal.set_node(log);
+        }
+        const std::uint64_t oldest = journal.oldest_event_seq();
+        check(oldest > subscribed_seq + 1 && updates < 4000,
+              "the bounded event journal trims older events under its byte budget");
+
+        const auto notifications = protocol.take_notifications();
+        check(!notifications.empty(),
+              "a lagging subscriber receives a dropped-events notice");
+        if (!notifications.empty()) {
+            const Json &gap = notifications.front()["params"];
+            check(gap.value("type", std::string()) == "events.dropped" &&
+                      gap.value("target", std::string()).empty() &&
+                      gap.value("seq", std::uint64_t{0}) == oldest - 1 &&
+                      gap["changes"].value("from_seq", std::uint64_t{0}) ==
+                          subscribed_seq + 1 &&
+                      gap["changes"].value("to_seq", std::uint64_t{0}) == oldest - 1,
+                  "the dropped-events notice carries the lost sequence range");
+            if (notifications.size() > 1) {
+                check(notifications[1]["params"].value("seq", std::uint64_t{0}) == oldest,
+                      "retained events follow the dropped-events notice");
+            }
+        }
+
+        const Json replay = protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 3},
+                 {"method", "time.control"},
+                 {"params", Json{{"action", "replay"},
+                                  {"from_seq", subscribed_seq},
+                                  {"limit", 1}}}});
+        const Json &replay_result = replay["result"]["replay"];
+        check(replay_result.value("truncated", false) &&
+                  replay_result.value("oldest_seq", std::uint64_t{0}) == oldest,
+              "replay marks an event range truncated by the bounded journal");
+        check(replay_result["events"].size() == 1 &&
+                  replay_result["events"][0].value("seq", std::uint64_t{0}) == oldest,
+              "replay starts at the oldest retained event");
+        const std::string expected =
+            "v-" + std::to_string(oldest - 2) + payload;
+        const Json *historical = find_node(replay_result["snapshot"], "log");
+        check(historical != nullptr &&
+                  historical->value("value", std::string()) == expected,
+              "replay snapshot folds dropped events into the replay base");
+
+        const std::uint64_t latest = journal.seq();
+        const Json latest_replay = protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 4},
+                 {"method", "time.control"},
+                 {"params", Json{{"action", "replay"},
+                                  {"from_seq", latest},
+                                  {"limit", 1}}}});
+        const Json &latest_result = latest_replay["result"]["replay"];
+        const Json *live_log = find_node(latest_result["snapshot"], "log");
+        check(!latest_result.value("truncated", true) &&
+                  live_log != nullptr &&
+                  live_log->value("value", std::string()) ==
+                      journal.node("log")->value,
+              "replay of the latest retained event still matches the live node");
+    }
+
     if (failures != 0) {
         return 1;
     }
