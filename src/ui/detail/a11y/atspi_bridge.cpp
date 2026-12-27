@@ -2869,7 +2869,8 @@ struct AtspiBridgeOps {
         const AccessibleNode &entry = snapshot->nodes[*node];
         if (entry.id == 0 ||
             (entry.role != AccessibleRole::text_field &&
-             entry.role != AccessibleRole::text_area)) {
+             entry.role != AccessibleRole::text_area &&
+             entry.role != AccessibleRole::terminal)) {
             return reply_bool(call, false);
         }
         const TextCodePoints text = decode_text(accessible_text(entry));
@@ -2913,7 +2914,8 @@ struct AtspiBridgeOps {
         const AccessibleNode &entry = snapshot->nodes[*node];
         if (entry.id == 0 ||
             (entry.role != AccessibleRole::text_field &&
-             entry.role != AccessibleRole::text_area)) {
+             entry.role != AccessibleRole::text_area &&
+             entry.role != AccessibleRole::terminal)) {
             return reply_bool(call, false);
         }
         const TextCodePoints text = decode_text(accessible_text(entry));

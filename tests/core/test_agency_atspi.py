@@ -140,10 +140,28 @@ def main() -> int:
                 terminal_text.get_caret_offset() != 2 or
                 terminal_text.get_n_selections() != 1 or
                 Atspi.Text.get_text(terminal, 0, 6) != "A 界\ne\u0301" or
-                terminal.get_n_actions() != 2 or
+                terminal.get_n_actions() != 3 or
                 terminal.get_action_name(0) != "focus" or
-                terminal.get_action_name(1) != "announce"):
+                terminal.get_action_name(1) != "announce" or
+                terminal.get_action_name(2) != "scroll"):
             print("unexpected AT-SPI terminal projection", file=sys.stderr)
+            return 1
+        # Read-only terminal surfaces still accept AT-SPI text scrolling; the
+        # request must reach the World action named "scroll".
+        if not terminal_text.scroll_substring_to(
+                0, 1, Atspi.ScrollType.BOTTOM_EDGE):
+            print("AT-SPI terminal scroll was rejected", file=sys.stderr)
+            return 1
+        deadline = time.monotonic() + 5.0
+        terminal_scrolled = False
+        while time.monotonic() < deadline:
+            if "scrolled terminal" == (terminal.get_description() or ""):
+                terminal_scrolled = True
+                break
+            time.sleep(0.05)
+        if not terminal_scrolled:
+            print("AT-SPI terminal scroll did not reach the World",
+                  file=sys.stderr)
             return 1
         announcements = []
 

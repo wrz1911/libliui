@@ -3345,3 +3345,16 @@
   后验证合成粗体墨量 +≥10%、合成斜体 centroid 右移 >1px）通过；另用临时 PPM
   样张人工核对 SGR 4:1–4:5 与 CJK 合成样例（临时转储代码已移除，未提交）；
   未跑全量测试。
+
+### 2026-12-27：AT-SPI 只读 terminal 接受文本滚动（G10 跟进）
+
+- `AtspiBridge` 的 `ScrollSubstringTo` / `ScrollSubstringToPoint` 原先只允许
+  `text_field`/`text_area`，只读 `terminal` 文本表面的 AT-SPI 滚动请求会被拒绝；
+  现已允许 `terminal`，仍然只在 World 节点显式声明 `scroll` 动作时才路由到
+  World `scroll`（参数保持 `start/end/type/to_point/x/y` 的 UTF-8 字节偏移语义，
+  由桥从 AT-SPI 字符偏移换算）。Text 选区/光标写入仍要求 `editable`，只读终端
+  不通过 AT-SPI 编辑。
+- 定向测试：`agency.atspi` fixture 的 terminal 增加 `scroll` 动作（`focus`,
+  `announce`, `scroll`），Python 测试调用 `scroll_substring_to(BOTTOM_EDGE)`
+  并等待 fixture 的 terminal description 变成 `scrolled terminal`；`ctest -R
+  '^agency\.atspi$'` 通过。无公共头/ABI 变化。

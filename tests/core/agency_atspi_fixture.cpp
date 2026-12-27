@@ -17,6 +17,7 @@ namespace {
     std::atomic<int> scroll_count{0};
     std::atomic<int> focus_count{0};
     std::atomic<int> announce_count{0};
+    std::atomic<int> terminal_scroll_count{0};
     std::atomic<double> pending_value{25.0};
     std::atomic<std::uint32_t> pending_caret{0};
     std::atomic<std::uint32_t> pending_anchor{0};
@@ -51,6 +52,9 @@ namespace {
         } else if (std::strcmp(node, "terminal") == 0 &&
                    std::strcmp(action, "announce") == 0) {
             announce_count.fetch_add(1);
+        } else if (std::strcmp(node, "terminal") == 0 &&
+                   std::strcmp(action, "scroll") == 0) {
+            terminal_scroll_count.fetch_add(1);
         } else if (std::strcmp(node, "editor") == 0 &&
                    std::strcmp(action, "set_text_selection") == 0) {
             try {
@@ -166,8 +170,8 @@ namespace {
         libliui_agency_world_set_node(world, &node);
     }
 
-    void set_terminal(libliui_agency_world *world) {
-        const char *actions[] = {"focus", "announce"};
+    void set_terminal(libliui_agency_world *world, bool scrolled = false) {
+        const char *actions[] = {"focus", "announce", "scroll"};
         const char *wide = "界";
         const char *combining = "e\xCC\x81";
         libliui_agency_text_cell cells0[2]{};
@@ -209,14 +213,15 @@ namespace {
         surface.id = "terminal";
         surface.parent = "root";
         surface.name = "Terminal";
-        surface.description = "fixture terminal";
+        surface.description =
+            scrolled ? "scrolled terminal" : "fixture terminal";
         surface.help_text = "Type to send input";
         surface.bounds[0] = 10.0;
         surface.bounds[1] = 150.0;
         surface.bounds[2] = 240.0;
         surface.bounds[3] = 40.0;
         surface.actions = actions;
-        surface.action_count = 2;
+        surface.action_count = 3;
         libliui_agency_node_desc node{};
         node.struct_size = sizeof(node);
         char value[64]{};
@@ -305,6 +310,12 @@ int main(int argc, char **argv) {
                        "scrolled");
             libliui_agency_atspi_sync(adapter);
             std::printf("SCROLL\n");
+            std::fflush(stdout);
+        }
+        if (terminal_scroll_count.exchange(0) > 0) {
+            set_terminal(world, true);
+            libliui_agency_atspi_sync(adapter);
+            std::printf("TERMINAL SCROLL\n");
             std::fflush(stdout);
         }
         if (focus_count.exchange(0) > 0) {

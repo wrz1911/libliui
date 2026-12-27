@@ -115,6 +115,10 @@ AT-SPI 侧：`role="terminal"` 经 `map_role` → `LIBLIUI_UI_A11Y_ROLE_TERMINAL
   `text.rects`（每个字符一个 x/y/width/height 矩形，窗口坐标）时，桥用它们
   返回字符/范围矩形；缺少时仍回退到按文本长度均分的近似矩形，不能用于精确
   的逐字符命中或选区。
+- 只读的 `terminal` 文本表面也接受 AT-SPI Text 滚动请求（`ScrollSubstringTo` /
+  `ScrollSubstringToPoint` 归一到 World `scroll` 动作）；Text 选区/光标写入仍要求
+  `editable`，只读终端不通过 AT-SPI 编辑文本。2026-12-27 修复桥只允许 `text_field`/
+  `text_area` 而拒绝 `terminal` 的问题，`agency.atspi` 的 fixture 已覆盖 terminal 滚动。
 - AT-SPI DoAction/Value/Text 请求只改变 World，不建立第二棵 UI 树。
 
 ## 5. 主动公告（Announcement）与合并
