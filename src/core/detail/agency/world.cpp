@@ -412,6 +412,10 @@ namespace {
                 throw;
             }
             node_json_cache_.erase(nodes_.back().id);
+            // Host-only nodes do not emit events (and therefore do not bump
+            // seq), but host-side snapshots (AT-SPI) still must see them.
+            snapshot_cache_valid_ = false;
+            snapshot_dump_valid_ = false;
             if (emit) {
                 emit_event("node.added", nodes_.back().id,
                            {{"node", node_json(nodes_.back())}});
@@ -425,6 +429,8 @@ namespace {
         const bool emit = !node.host_only;
         existing = std::move(node);
         node_json_cache_.erase(existing.id);
+        snapshot_cache_valid_ = false;
+        snapshot_dump_valid_ = false;
         if (emit) {
             emit_event("node.changed", existing.id,
                        {{"node", node_json(existing)}});
@@ -442,6 +448,8 @@ namespace {
         const std::string removed_id = existing.id;
         const bool emit = !existing.host_only;
         node_json_cache_.erase(removed_id);
+        snapshot_cache_valid_ = false;
+        snapshot_dump_valid_ = false;
         nodes_.erase(nodes_.begin() + static_cast<std::ptrdiff_t>(index));
         node_index_.erase(found);
         for (std::size_t shifted = index; shifted < nodes_.size(); ++shifted) {

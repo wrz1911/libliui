@@ -1007,6 +1007,44 @@ int main() {
               "raw snapshot follows time-only time width changes");
     }
 
+    // Host-only node changes do not emit events or bump seq, yet host-side
+    // snapshots (AT-SPI) must see them even when the snapshot cache is warm.
+    {
+        World host_only_world;
+        Node window;
+        window.id = "window";
+        window.role = "window";
+        window.name = "Host-only test";
+        check(host_only_world.set_node(window),
+              "host-only test window is added");
+        const Json warm = host_only_world.snapshot();
+        check(find_node(warm, "window") != nullptr,
+              "warm snapshot carries the window");
+        const std::uint64_t seq_before = host_only_world.seq();
+
+        Node consent;
+        consent.id = "consent";
+        consent.parent = "window";
+        consent.role = "dialog";
+        consent.name = "Agent access request";
+        consent.host_only = true;
+        consent.actions = {"allow", "deny"};
+        check(host_only_world.set_node(consent),
+              "host-only consent node is added");
+        check(host_only_world.seq() == seq_before,
+              "host-only node does not bump the world seq");
+        check(find_node(host_only_world.snapshot(), "consent") != nullptr,
+              "host snapshot sees a host-only node added after caching");
+        check(find_node(host_only_world.snapshot(false), "consent") ==
+                  nullptr,
+              "agent snapshot still hides host-only nodes");
+
+        check(host_only_world.remove_node("consent"),
+              "host-only consent node is removed");
+        check(find_node(host_only_world.snapshot(), "consent") == nullptr,
+              "host snapshot drops a removed host-only node after caching");
+    }
+
     // Action self-description: arguments schema and example travel with the
     // node snapshot, matching how commands describe themselves.
     {

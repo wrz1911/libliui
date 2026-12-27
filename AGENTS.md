@@ -3397,3 +3397,16 @@
   --write`）与 `docs/LLM-API-INDEX.md`（`check_llm_api_index.py --write`）；
   定向测试 `core.abi_symbols` / `core.abi_headers` / `core.llm_api_index` /
   `core.abi_inventory` 通过（未跑全量）。
+
+### 2026-12-28：host-only 节点变更后快照缓存失效（AT-SPI 可见性）
+
+- `World::set_node`/`remove_node` 修改 host-only 节点时不发射事件、不 bump `seq_`，
+  而快照缓存（`snapshot_cache_valid_`/`snapshot_dump_valid_`）依赖 `seq_` 判断重建，
+  导致宿主/AT-SPI 快照在首次缓存后看不到后续加入或移除的 host-only 节点。
+  现于 set_node（新增与更新）和 remove_node 无条件失效两个缓存。
+- 回归（`core.agency_world`）：预热快照 → 加入 host-only 节点 → 宿主快照可见、
+  seq 不变、Agent 快照仍隐藏 → 移除后宿主快照消失。定向测试
+  `core.agency_world`/`agency.c_abi`/`agency.atspi`/ABI 快照 4 项/`core.llm_api_index`
+  共 7 项通过（未跑全量）。
+- 应用侧现象：litty 的 host-only `litty.consent` 审批对话节点在 hello 审批后加入时
+  AT-SPI 看不到；修复后 AT-SPI 树出现 `Agent access request` dialog 与 allow/deny 动作。
