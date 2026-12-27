@@ -10,8 +10,10 @@
 #include <algorithm>
 #include <charconv>
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <ctime>
 #include <functional>
 #include <initializer_list>
 #include <limits>
@@ -48,6 +50,57 @@ constexpr std::uint32_t kStateSelectable = 22;
 constexpr std::uint32_t kStateSelected = 23;
 constexpr std::uint32_t kStateSensitive = 24;
 constexpr std::uint32_t kStateShowing = 25;
+
+constexpr std::size_t kMaxAnnouncementBytes = 4096;
+
+std::uint64_t monotonic_ms() {
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+}
+
+bool valid_announcement_utf8(std::string_view text) {
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const auto lead = static_cast<unsigned char>(text[at]);
+        std::size_t length = 0;
+        std::uint32_t cp = 0;
+        if (lead < 0x80) {
+            length = 1;
+            cp = lead;
+        } else if (lead >= 0xC2 && lead <= 0xDF) {
+            length = 2;
+            cp = lead & 0x1Fu;
+        } else if (lead >= 0xE0 && lead <= 0xEF) {
+            length = 3;
+            cp = lead & 0x0Fu;
+        } else if (lead >= 0xF0 && lead <= 0xF4) {
+            length = 4;
+            cp = lead & 0x07u;
+        } else {
+            return false;
+        }
+        if (at + length > text.size()) {
+            return false;
+        }
+        for (std::size_t i = 1; i < length; ++i) {
+            const auto byte = static_cast<unsigned char>(text[at + i]);
+            if ((byte & 0xC0u) != 0x80u) {
+                return false;
+            }
+            cp = (cp << 6) | (byte & 0x3Fu);
+        }
+        if ((length == 2 && cp < 0x80) ||
+            (length == 3 &&
+             (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))) ||
+            (length == 4 && (cp < 0x10000 || cp > 0x10FFFF))) {
+            return false;
+        }
+        at += length;
+    }
+    return true;
+}
 constexpr std::uint32_t kStateVisible = 30;
 constexpr std::uint32_t kStateCheckable = 41;
 constexpr std::uint32_t kCoordTypeParent = 2;
@@ -367,6 +420,10 @@ int emit_event(sd_bus *bus, const std::string &bus_name, const BridgeEvent &even
             interface = "org.a11y.atspi.Event.Object";
             member = "PropertyChange";
             break;
+        case BridgeEvent::Kind::announcement:
+            interface = "org.a11y.atspi.Event.Object";
+            member = "Announcement";
+            break;
         default:
             return -EINVAL;
     }
@@ -406,6 +463,10 @@ int emit_event(sd_bus *bus, const std::string &bus_name, const BridgeEvent &even
             case BridgeEvent::Kind::focus:
             case BridgeEvent::Kind::state_changed:
                 r = sd_bus_message_append(message, "v", "i", 0);
+                break;
+            case BridgeEvent::Kind::announcement:
+                r = sd_bus_message_append(message, "v", "s",
+                                          event.text_value.c_str());
                 break;
             default:
                 r = -EINVAL;
@@ -1164,6 +1225,17 @@ struct AtspiBridgeOps {
         for (const BridgeEvent &event : events) {
             (void)emit_event(bridge->bus_, bridge->bus_name_, event);
         }
+        bridge->flush_announcements();
+        return 0;
+    }
+
+    static int announce_timer(sd_event_source *, std::uint64_t,
+                              void *userdata) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        if (bridge->stopping_.load()) {
+            return 0;
+        }
+        bridge->flush_announcements();
         return 0;
     }
 
@@ -3198,6 +3270,137 @@ AtspiBridge::~AtspiBridge() {
     stop();
 }
 
+libliui_result AtspiBridge::request_announcement(
+    std::uint64_t node_id, std::string_view message, std::uint32_t politeness,
+    std::string *error) {
+    const auto fail = [&](libliui_result result, const char *text) {
+        if (error != nullptr) {
+            *error = text;
+        }
+        return result;
+    };
+    if (message.empty() || message.size() > kMaxAnnouncementBytes ||
+        !valid_announcement_utf8(message)) {
+        return fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                    "announcement message must be non-empty valid UTF-8 up to "
+                    "4096 bytes");
+    }
+    if (politeness != LIBLIUI_UI_A11Y_ANNOUNCE_POLITE &&
+        politeness != LIBLIUI_UI_A11Y_ANNOUNCE_ASSERTIVE) {
+        return fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                    "announcement priority is out of range");
+    }
+    if (!running_.load()) {
+        return fail(LIBLIUI_RESULT_INVALID_STATE,
+                    "accessibility bridge is not running");
+    }
+    PendingAnnouncement request;
+    request.politeness = static_cast<std::int32_t>(politeness);
+    try {
+        if (node_id == 0) {
+            request.path = kRootPath;
+        } else {
+            std::lock_guard lock(snapshot_mutex_);
+            if (!snapshot_) {
+                return fail(LIBLIUI_RESULT_INVALID_STATE,
+                            "no accessibility snapshot is published");
+            }
+            const auto found = snapshot_->id_index.find(node_id);
+            if (found == snapshot_->id_index.end()) {
+                return fail(
+                    LIBLIUI_RESULT_INVALID_ARGUMENT,
+                    "announcement node id is not in the accessibility snapshot");
+            }
+            request.path = snapshot_->paths[found->second];
+        }
+        request.message.assign(message);
+        {
+            std::lock_guard lock(event_mutex_);
+            pending_announcements_.push_back(std::move(request));
+        }
+    } catch (const std::bad_alloc &) {
+        return fail(LIBLIUI_RESULT_OUT_OF_MEMORY, "cannot queue announcement");
+    } catch (...) {
+        return fail(LIBLIUI_RESULT_INTERNAL, "cannot queue announcement");
+    }
+    if (!stopping_.load() && wake_fd_ >= 0) {
+        const std::uint64_t one = 1;
+        (void)::write(wake_fd_, &one, sizeof(one));
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+void AtspiBridge::emit_announcement(const std::string &path,
+                                    const std::string &message,
+                                    std::int32_t politeness) {
+    BridgeEvent event;
+    event.kind = BridgeEvent::Kind::announcement;
+    event.path = path;
+    event.minor = "announcement";
+    event.detail1 = politeness;
+    event.text_value = message;
+    (void)emit_event(bus_, bus_name_, event);
+}
+
+void AtspiBridge::schedule_announcement_timer(std::uint64_t now_ms) {
+    if (announce_timer_ == nullptr) {
+        return;
+    }
+    if (queued_announcements_.empty()) {
+        (void)sd_event_source_set_enabled(announce_timer_, SD_EVENT_OFF);
+        return;
+    }
+    std::uint64_t due = queued_announcements_.front().second.due_ms;
+    for (const auto &entry : queued_announcements_) {
+        due = std::min(due, entry.second.due_ms);
+    }
+    const std::uint64_t delay_us =
+        (due > now_ms ? due - now_ms : 0) * 1000u;
+    (void)sd_event_source_set_time_relative(announce_timer_, delay_us);
+    (void)sd_event_source_set_enabled(announce_timer_, SD_EVENT_ONESHOT);
+}
+
+void AtspiBridge::flush_announcements() {
+    std::vector<PendingAnnouncement> submissions;
+    {
+        std::lock_guard lock(event_mutex_);
+        submissions.swap(pending_announcements_);
+    }
+    const std::uint64_t now = monotonic_ms();
+    for (const PendingAnnouncement &request : submissions) {
+        if (request.politeness >=
+            static_cast<std::int32_t>(LIBLIUI_UI_A11Y_ANNOUNCE_ASSERTIVE)) {
+            emit_announcement(request.path, request.message,
+                              request.politeness);
+            continue;
+        }
+        const auto found = std::find_if(
+            queued_announcements_.begin(), queued_announcements_.end(),
+            [&](const auto &entry) { return entry.first == request.path; });
+        if (found == queued_announcements_.end()) {
+            queued_announcements_.push_back(
+                {request.path, QueuedAnnouncement{
+                                   request.message,
+                                   now + announce_window_ms_}});
+        } else {
+            found->second.message = request.message;
+        }
+    }
+    for (auto it = queued_announcements_.begin();
+         it != queued_announcements_.end();) {
+        if (it->second.due_ms <= now) {
+            emit_announcement(
+                it->first, it->second.message,
+                static_cast<std::int32_t>(
+                    LIBLIUI_UI_A11Y_ANNOUNCE_POLITE));
+            it = queued_announcements_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    schedule_announcement_timer(now);
+}
+
 void AtspiBridge::update(const std::vector<AccessibleNode> &nodes) {
     auto snapshot = std::make_shared<BridgeSnapshot>();
     snapshot->nodes = nodes;
@@ -3319,6 +3522,12 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
             ::close(text_scroll_fd_);
             text_scroll_fd_ = -1;
         }
+        {
+            std::lock_guard lock(event_mutex_);
+            pending_announcements_.clear();
+        }
+        queued_announcements_.clear();
+        announce_timer_ = nullptr;
         if (event_ != nullptr) {
             sd_event_unref(event_);
             event_ = nullptr;
@@ -3439,6 +3648,13 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
                              &AtspiBridgeOps::wake, this)) < 0) {
         return fail("cannot create accessibility wake source");
     }
+    if ((r = sd_event_add_time_relative(event_, &announce_timer_,
+                                        CLOCK_MONOTONIC, 0, 0,
+                                        &AtspiBridgeOps::announce_timer,
+                                        this)) < 0 ||
+        (r = sd_event_source_set_enabled(announce_timer_, SD_EVENT_OFF)) < 0) {
+        return fail("cannot create accessibility announcement timer");
+    }
     activation_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     if (activation_fd_ < 0) {
         return fail("cannot create accessibility activation fd");
@@ -3495,7 +3711,9 @@ void AtspiBridge::stop() {
     {
         std::lock_guard lock(event_mutex_);
         pending_events_.clear();
+        pending_announcements_.clear();
     }
+    queued_announcements_.clear();
     {
         std::lock_guard lock(activation_mutex_);
         pending_activations_.clear();
@@ -3518,6 +3736,7 @@ void AtspiBridge::stop() {
     }
     cache_ready_sent_ = false;
     wake_source_ = nullptr;
+    announce_timer_ = nullptr;
     if (bus_ != nullptr) {
         sd_bus_flush_close_unref(bus_);
         bus_ = nullptr;

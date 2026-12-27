@@ -190,12 +190,17 @@ header libliui/agency/agency.h
   function libliui_agency_world_step : libliui_result (libliui_agency_world *, double)
   function libliui_agency_world_time : double (const libliui_agency_world *)
 header libliui/agency/atspi.h
+  enum libliui_agency_atspi_announcement_priority underlying=unsigned int size=4 align=4
+    LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_POLITE = 1
+    LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_ASSERTIVE = 2
   struct libliui_agency_atspi incomplete
   struct libliui_agency_atspi_desc size=16 align=8
     field struct_size : uint32_t @byte=0
     field application_name : const char * @byte=8
   typedef libliui_agency_atspi = struct libliui_agency_atspi
+  typedef libliui_agency_atspi_announcement_priority = enum libliui_agency_atspi_announcement_priority
   typedef libliui_agency_atspi_desc = struct libliui_agency_atspi_desc
+  function libliui_agency_atspi_announce : libliui_result (libliui_agency_atspi *, const char *, const char *, uint32_t, uint32_t)
   function libliui_agency_atspi_create : libliui_result (libliui_agency_world *, const libliui_agency_atspi_desc *, libliui_agency_atspi **)
   function libliui_agency_atspi_destroy : void (libliui_agency_atspi *)
   function libliui_agency_atspi_process : void (libliui_agency_atspi *)

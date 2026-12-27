@@ -88,7 +88,14 @@
   节点 numeric 范围后走 `set_value`，文本选区/滚动走 `set_text_selection`/
   `scroll` World action；`generic` 角色保留为 AT-SPI 的 unknown 角色，不混作
   grouping；字段与角色边界见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)；
-  AT 客户端通过 Value 接口更新 World 节点有真实总线测试。
+  AT 客户端通过 Value 接口更新 World 节点有真实总线测试。`terminal` 角色映射到
+  AT-SPI terminal（`ATSPI_ROLE_TERMINAL`），固定网格文本表面用
+  `libliui_agency_text_surface_*` 投影 `value`/`rects`/`caret`/`anchor`。
+  主动播报不进入 World：`libliui_ui_a11y_announce` /
+  `libliui_agency_atspi_announce` / `libliui_agency_host_announce` 向 AT-SPI 发
+  `Announcement`；polite 在桥内按目标对象在固定时间窗合并（默认 100 ms，最后
+  一条胜出），assertive 立即发出；公告不改变节点、World seq 或 LAP 事件流。
+  字段、策略与验收见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md) §5。
 
 公共 C ABI 通过 `libliui_agency_session_handle_json` 提供传输无关的 JSON-RPC
 入口；stdio/UDS 是当前的无头与本地开发传输。协议文档仍是 v0 约束，实现会按

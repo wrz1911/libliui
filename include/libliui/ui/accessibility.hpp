@@ -186,6 +186,19 @@ public:
             handle_, nodes.data(), static_cast<std::uint32_t>(nodes.size())));
     }
 
+    /* Queues an AT-SPI announcement; see libliui_ui_a11y_announce. */
+    [[nodiscard]] std::expected<void, Error>
+    announce(std::uint64_t node_id, std::string_view message,
+             libliui_ui_a11y_announce_priority priority =
+                 LIBLIUI_UI_A11Y_ANNOUNCE_POLITE) const {
+        if (message.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return to_expected(libliui_ui_a11y_announce(
+            handle_, node_id, message.empty() ? nullptr : message.data(),
+            static_cast<std::uint32_t>(message.size()), priority));
+    }
+
     void take_activation_requests(
         const std::function<void(std::uint64_t)> &callback) const {
         struct Context {

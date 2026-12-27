@@ -60,7 +60,7 @@ def main() -> int:
         import gi
 
         gi.require_version("Atspi", "2.0")
-        from gi.repository import Atspi
+        from gi.repository import Atspi, GLib
     except Exception as error:
         return skip(f"Atspi/GI unavailable: {error}")
 
@@ -140,9 +140,75 @@ def main() -> int:
                 terminal_text.get_caret_offset() != 2 or
                 terminal_text.get_n_selections() != 1 or
                 Atspi.Text.get_text(terminal, 0, 6) != "A 界\ne\u0301" or
-                terminal.get_n_actions() != 1 or
-                terminal.get_action_name(0) != "focus"):
+                terminal.get_n_actions() != 2 or
+                terminal.get_action_name(0) != "focus" or
+                terminal.get_action_name(1) != "announce"):
             print("unexpected AT-SPI terminal projection", file=sys.stderr)
+            return 1
+        announcements = []
+
+        def on_announcement(event):
+            try:
+                source = event.source
+                source_name = source.get_name() if source is not None else ""
+            except Exception:
+                source_name = ""
+            data = event.any_data
+            for attribute in ("get_variant", "get_string"):
+                if not hasattr(data, attribute):
+                    continue
+                try:
+                    nested = getattr(data, attribute)()
+                    if hasattr(nested, "get_string"):
+                        data = nested.get_string()
+                    elif isinstance(nested, str):
+                        data = nested
+                    else:
+                        data = nested
+                    break
+                except Exception:
+                    continue
+            if isinstance(data, bytes):
+                data = data.decode("utf-8", "replace")
+            if source_name == "Terminal":
+                announcements.append((event.detail1, str(data)))
+
+        listener = Atspi.EventListener.new(on_announcement)
+        if not listener.register("object:announcement"):
+            print("AT-SPI announcement listener could not register",
+                  file=sys.stderr)
+            return 1
+        announce_index = None
+        for index in range(terminal.get_n_actions()):
+            if terminal.get_action_name(index) == "announce":
+                announce_index = index
+                break
+        if announce_index is None or not terminal.do_action(announce_index):
+            print("terminal announce action was rejected", file=sys.stderr)
+            return 1
+        deadline = time.monotonic() + 3.0
+        main_context = GLib.MainContext.default()
+        while time.monotonic() < deadline:
+            if len(announcements) >= 2:
+                break
+            while main_context.pending():
+                main_context.iteration(False)
+            time.sleep(0.02)
+        extra_deadline = time.monotonic() + 0.25
+        while time.monotonic() < extra_deadline:
+            while main_context.pending():
+                main_context.iteration(False)
+            time.sleep(0.02)
+        listener.deregister("object:announcement")
+        if (len(announcements) != 2 or
+                sorted(message for _, message in announcements) !=
+                ["chunk-49", "immediate"] or
+                [politeness for politeness, message in announcements
+                 if message == "immediate"] != [2] or
+                [politeness for politeness, message in announcements
+                 if message == "chunk-49"] != [1]):
+            print(f"unexpected AT-SPI announcements: {announcements}",
+                  file=sys.stderr)
             return 1
         if (editor.get_n_actions() != 3 or
                 editor.get_action_name(0) != "set_text_selection" or

@@ -57,7 +57,7 @@ cell 簇与窗口几何，输出 terminal 节点的 `value`、逐码点 `text.re
 |---|---|---|
 | `libliui_ui_agency` | UI 无障碍快照 → World 节点；World action → UI 请求 | `libliui_agency`、`libliui_ui` |
 | `libliui_canvas_agency` | Canvas 状态与语义对象 → World；对象 action → 宿主回调 | `libliui_agency`、`libliui_core` |
-| `libliui_agency_atspi` | World → AT-SPI 树与动作；AT 写回 → World action | `libliui_agency`、`libliui_ui` |
+| `libliui_agency_atspi` | World → AT-SPI 树与动作；AT 写回 → World action；公告转发 | `libliui_agency`、`libliui_ui` |
 
 ```text
                     libliui_agency（World）

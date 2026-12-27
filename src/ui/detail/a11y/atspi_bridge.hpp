@@ -6,7 +6,9 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "ui/accessibility.hpp"
@@ -25,6 +27,7 @@ struct BridgeEvent {
         state_changed,
         children_changed,
         property_changed,
+        announcement,
         cache_added,
         cache_removed,
         cache_ready,
@@ -93,6 +96,17 @@ public:
     bool start(std::string *error = nullptr, std::string application_name = "libliui");
     void stop();
     void update(const std::vector<AccessibleNode> &nodes);
+    // Sets the polite-announcement coalescing window (must be > 0).
+    void set_announce_window_ms(std::uint32_t milliseconds) {
+        announce_window_ms_ = milliseconds;
+    }
+    // Queues an AT-SPI Announcement for node_id (0 = application root).
+    // Returns OK, INVALID_STATE when not running / no snapshot, or
+    // INVALID_ARGUMENT for a bad message, politeness or unknown node.
+    libliui_result request_announcement(std::uint64_t node_id,
+                                        std::string_view message,
+                                        std::uint32_t politeness,
+                                        std::string *error = nullptr);
     // Returns and drains ids queued by AT-SPI DoAction. The returned ids are
     // Ui control ids and should be applied on the UI thread.
     std::vector<std::uint64_t> take_activation_requests();
@@ -137,6 +151,10 @@ public:
 private:
     friend struct AtspiBridgeOps;
     static void thread_main(AtspiBridge *bridge);
+    void flush_announcements();
+    void schedule_announcement_timer(std::uint64_t now_ms);
+    void emit_announcement(const std::string &path, const std::string &message,
+                           std::int32_t politeness);
 
     sd_bus *bus_ = nullptr;
     sd_event *event_ = nullptr;
@@ -158,6 +176,21 @@ private:
     std::shared_ptr<const BridgeSnapshot> snapshot_;
     std::mutex event_mutex_;
     std::vector<BridgeEvent> pending_events_;
+    struct PendingAnnouncement {
+        std::string path;
+        std::string message;
+        std::int32_t politeness = 1;
+    };
+    std::vector<PendingAnnouncement> pending_announcements_;
+    struct QueuedAnnouncement {
+        std::string message;
+        std::uint64_t due_ms = 0;
+    };
+    // Bridge-thread only: polite announcements keyed by target path.
+    std::vector<std::pair<std::string, QueuedAnnouncement>>
+        queued_announcements_;
+    sd_event_source *announce_timer_ = nullptr;
+    std::uint32_t announce_window_ms_ = 100;
     std::mutex activation_mutex_;
     std::vector<std::uint64_t> pending_activations_;
     std::mutex action_mutex_;

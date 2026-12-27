@@ -3264,3 +3264,22 @@
   字符矩形、caret/选区与文本）、ABI 符号/头、`ui.accessibility`、
   `ui_agency.projection`、`ui.control_accessibility`、`core.xun_accessibility` 通过
   （未跑全量）。
+- **主动公告与合并窗口（2026-12-27，B-828）**：`libliui_ui_a11y_announce`
+  发出 AT-SPI `org.a11y.atspi.Event.Object` 的 `Announcement` 信号（签名
+  `siiva{sv}`：首参 `"announcement"`，detail1=1/2 politeness，variant=消息）；
+  `libliui_ui_a11y_desc` 尾部追加 `announce_window_ms`（0/缺省=100，最大 60000，
+  旧 struct_size 仍合法）。polite 公告在桥内按目标对象 path 在固定窗口合并
+  （last wins，窗口到期只发一次，sd-event 定时器驱动，不依赖应用帧）；assertive
+  立即。消息要求非空合法 UTF-8 ≤4096 字节；bridge 未 start 返回 INVALID_STATE，
+  未知节点 id INVALID_ARGUMENT，node_id 0 为应用根。`stop()`/create 失败清理
+  待发公告。World 侧 `libliui_agency_atspi_announce(adapter, world_node_id, ...)`
+  把节点 id 映射到数字 AT id（空/NULL=根，不在快照 INVALID_ARGUMENT）；宿主侧
+  `libliui_agency_host_announce` 转发给拥有的适配器（无适配器 INVALID_STATE）。
+  公告不改变 World、World seq 或 LAP 事件；只做呈现。新增 ui/agency_atspi/
+  agency_host 各 1 个 C 符号，ui/agency/agency_host 头快照与 LLM-API-INDEX 同步。
+  定向测试：`ui.a11y_announce_api`（参数/UTF-8/长度/窗口/旧描述符）、
+  `agency.atspi_api`（适配器公告参数与未启动状态）、`agency.atspi`（真实
+  AT-SPI：Terminal 节点触发 50 条 polite + 1 条 assertive，只收到 2 条
+  Announcement：`immediate`(2) 与 `chunk-49`(1)；Python 事件监听需泵
+  GLib.MainContext）、`agency_host.c_abi`、ABI 符号/头、`ui.accessibility`、
+  `core.llm_api_index` 通过（未跑全量）。

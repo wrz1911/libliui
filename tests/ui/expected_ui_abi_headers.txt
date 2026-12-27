@@ -75,6 +75,9 @@ headers:
   libliui/ui/tree_view.h
   libliui/ui/xun.h
 header libliui/ui/accessibility.h
+  enum libliui_ui_a11y_announce_priority underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_A11Y_ANNOUNCE_POLITE = 1
+    LIBLIUI_UI_A11Y_ANNOUNCE_ASSERTIVE = 2
   enum libliui_ui_a11y_control_geometry underlying=unsigned int size=4 align=4
     LIBLIUI_UI_A11Y_CONTROL_GEOMETRY_NONE = 0
     LIBLIUI_UI_A11Y_CONTROL_GEOMETRY_EQUAL_WIDTH = 1
@@ -147,6 +150,7 @@ header libliui/ui/accessibility.h
     field struct_size : uint32_t @byte=0
     field application_name : const char * @byte=8
     field application_name_length : uint32_t @byte=16
+    field announce_window_ms : uint32_t @byte=20
   struct libliui_ui_a11y_node size=176 align=8
     field struct_size : uint32_t @byte=0
     field id : uint64_t @byte=8
@@ -175,6 +179,7 @@ header libliui/ui/accessibility.h
   typedef libliui_ui_a11y = struct libliui_ui_a11y
   typedef libliui_ui_a11y_action_fn = void (*)(void *, uint64_t, uint32_t, const char *)
   typedef libliui_ui_a11y_activation_fn = void (*)(void *, uint64_t)
+  typedef libliui_ui_a11y_announce_priority = enum libliui_ui_a11y_announce_priority
   typedef libliui_ui_a11y_control_desc = struct libliui_ui_a11y_control_desc
   typedef libliui_ui_a11y_control_geometry = enum libliui_ui_a11y_control_geometry
   typedef libliui_ui_a11y_desc = struct libliui_ui_a11y_desc
@@ -184,6 +189,7 @@ header libliui/ui/accessibility.h
   typedef libliui_ui_a11y_text_scroll_fn = void (*)(void *, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, int32_t, int32_t)
   typedef libliui_ui_a11y_text_selection_fn = void (*)(void *, uint64_t, uint32_t, uint32_t)
   typedef libliui_ui_a11y_value_fn = void (*)(void *, uint64_t, double)
+  function libliui_ui_a11y_announce : libliui_result (libliui_ui_a11y *, uint64_t, const char *, uint32_t, uint32_t)
   function libliui_ui_a11y_create : libliui_result (const libliui_ui_a11y_desc *, libliui_ui_a11y **)
   function libliui_ui_a11y_destroy : void (libliui_ui_a11y *)
   function libliui_ui_a11y_make_control_nodes : libliui_result (const libliui_ui_a11y_control_desc *, libliui_ui_a11y_node *, uint32_t, uint32_t *)

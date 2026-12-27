@@ -14,6 +14,7 @@ header libliui/agency_host/host.h
     field atspi_application_name : const char * @byte=40
   typedef libliui_agency_host = struct libliui_agency_host
   typedef libliui_agency_host_desc = struct libliui_agency_host_desc
+  function libliui_agency_host_announce : libliui_result (libliui_agency_host *, const char *, const char *, uint32_t, uint32_t)
   function libliui_agency_host_atspi_available : _Bool (const libliui_agency_host *)
   function libliui_agency_host_create : libliui_result (const libliui_agency_host_desc *, libliui_agency_host **)
   function libliui_agency_host_decide_authorization : libliui_result (libliui_agency_host *, uint64_t, libliui_agency_authorization_decision, uint32_t)

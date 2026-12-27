@@ -98,6 +98,30 @@ int main() {
             check(start == LIBLIUI_RESULT_INVALID_STATE,
                   "start fails cleanly without an accessibility bus");
         }
+        check(libliui_agency_atspi_announce(
+                  nullptr, "root", "hello", 5,
+                  LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_POLITE) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "announce rejects a null adapter");
+        check(libliui_agency_atspi_announce(
+                  adapter, "root", "hello", 5, 0) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "announce rejects an unknown priority");
+        check(libliui_agency_atspi_announce(
+                  adapter, "root", nullptr, 0,
+                  LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_POLITE) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "announce rejects an empty message");
+        check(libliui_agency_atspi_announce(
+                  adapter, "missing", "hello", 5,
+                  LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_POLITE) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "announce rejects a World node missing from the snapshot");
+        check(libliui_agency_atspi_announce(
+                  adapter, "root", "hello", 5,
+                  LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_POLITE) ==
+                  LIBLIUI_RESULT_INVALID_STATE,
+              "announce requires a started projection");
         libliui_agency_atspi_destroy(adapter);
     }
 

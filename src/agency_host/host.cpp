@@ -195,3 +195,16 @@ extern "C" libliui_result libliui_agency_host_disconnect_client(
     }
     return libliui_agency_server_disconnect_client(host->server, client_id);
 }
+
+extern "C" libliui_result libliui_agency_host_announce(
+    libliui_agency_host *host, const char *node_id, const char *message,
+    std::uint32_t message_length, std::uint32_t priority) {
+    if (host == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (host->atspi == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    return libliui_agency_atspi_announce(host->atspi, node_id, message,
+                                         message_length, priority);
+}

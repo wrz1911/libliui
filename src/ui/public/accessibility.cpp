@@ -2,10 +2,12 @@
 #include "libliui/ui/behavior.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <new>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -385,14 +387,27 @@ extern "C" libliui_result
 libliui_ui_a11y_create(const libliui_ui_a11y_desc *desc,
                        libliui_ui_a11y **out_bridge) {
     if (desc == nullptr || out_bridge == nullptr ||
-        desc->struct_size < sizeof(*desc) ||
+        desc->struct_size <
+            offsetof(libliui_ui_a11y_desc, announce_window_ms) ||
         !valid_text(desc->application_name,
                     desc->application_name_length)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     *out_bridge = nullptr;
+    std::uint32_t announce_window_ms = 100;
+    if (desc->struct_size >=
+        offsetof(libliui_ui_a11y_desc, announce_window_ms) +
+            sizeof(desc->announce_window_ms)) {
+        if (desc->announce_window_ms > 60000) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (desc->announce_window_ms != 0) {
+            announce_window_ms = desc->announce_window_ms;
+        }
+    }
     try {
         auto bridge = std::make_unique<libliui_ui_a11y>();
+        bridge->bridge.set_announce_window_ms(announce_window_ms);
         if (desc->application_name_length != 0) {
             bridge->application_name.assign(
                 desc->application_name,
@@ -424,6 +439,25 @@ libliui_ui_a11y_start(libliui_ui_a11y *bridge) {
 extern "C" void libliui_ui_a11y_stop(libliui_ui_a11y *bridge) {
     if (bridge != nullptr) {
         bridge->bridge.stop();
+    }
+}
+
+extern "C" libliui_result
+libliui_ui_a11y_announce(libliui_ui_a11y *bridge, std::uint64_t node_id,
+                         const char *message, std::uint32_t message_length,
+                         std::uint32_t priority) {
+    if (bridge == nullptr || message == nullptr || message_length == 0 ||
+        (priority != LIBLIUI_UI_A11Y_ANNOUNCE_POLITE &&
+         priority != LIBLIUI_UI_A11Y_ANNOUNCE_ASSERTIVE)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        return bridge->bridge.request_announcement(
+            node_id, std::string_view(message, message_length), priority);
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
     }
 }
 

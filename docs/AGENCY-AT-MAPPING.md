@@ -117,7 +117,38 @@ AT-SPI 侧：`role="terminal"` 经 `map_role` → `LIBLIUI_UI_A11Y_ROLE_TERMINAL
   的逐字符命中或选区。
 - AT-SPI DoAction/Value/Text 请求只改变 World，不建立第二棵 UI 树。
 
-## 5. 验证
+## 5. 主动公告（Announcement）与合并
+
+AT-SPI 以 `org.a11y.atspi.Event.Object` 的 `Announcement` 信号发出主动播报
+（D-Bus 签名 `siiva{sv}`）：首参 `"announcement"`，`detail1` 是 politeness
+（1 polite / 2 assertive），variant 承载 UTF-8 消息，末参为空 `a{sv}`。
+
+公开入口按层转发：
+
+- `libliui_ui_a11y_announce(bridge, node_id, message, length, priority)`：
+  无障碍桥入口；`node_id` 必须是最近一次 `update()` 的节点 id，0 表示应用根；
+  bridge 未 `start()` 返回 `INVALID_STATE`，消息为空/非法 UTF-8/超过 4096 字节
+  或优先级不是 1/2 返回 `INVALID_ARGUMENT`。
+- `libliui_agency_atspi_announce(adapter, world_node_id, ...)`：World 节点 id
+  映射到适配器已分配的数字 AT 对象（空/NULL 表示应用根）；不在最近同步快照中
+  返回 `INVALID_ARGUMENT`。
+- `libliui_agency_host_announce(host, ...)`：转发到宿主拥有的适配器；宿主没有
+  可用适配器返回 `INVALID_STATE`。
+
+合并/节流策略在桥内按目标对象 path 分键实现：
+
+- **polite**：在固定时间窗内合并，后到消息替换先到消息（last wins），窗口结束时
+  只发一次；窗口按第一条消息的时间起算（`announce_window_ms`，0 或缺省 =
+  100 ms，最大 60000 ms）。若窗口到期后、事件循环尚未发走时又收到新消息，同样
+  只发最新内容。高频输出不会逐块发信号，最终内容不丢。
+- **assertive**：不合并，在无障碍事件循环中立即发出；用于模式/警报等需要即时
+  朗读的变化。
+- 窗口由桥自己的 sd-event 定时器驱动，不依赖应用帧；`stop()` 清空待发公告。
+- 公告是**呈现语义**：不改变 World、不产生 LAP 事件。LAP/Agent 仍读同一份
+  World 快照，写回仍走 World action；应用可根据系统 reduced-motion/用户偏好
+  决定不公告或选择更长的窗口。
+
+## 6. 验证
 
 - `agency.atspi_api`：适配器 API、同步、无总线时 start 失败路径；
 - `agency.atspi`：真实 AT-SPI 客户端验证角色（含 `generic`）、Description、
@@ -128,5 +159,10 @@ AT-SPI 侧：`role="terminal"` 经 `map_role` → `LIBLIUI_UI_A11Y_ROLE_TERMINAL
   序列、补位空格、换行矩形、caret/anchor 字节偏移与码点边界、`offset`/
   `position` 双向往返、窗口滚动后的值/矩形更新、重复发布不产事件，以及非法
   cluster/UTF-8/控制字符/重叠/越界/缓冲区不足的拒绝路径；
+- `agency.atspi` 的 Terminal 节点另验证公告：触发 50 条 polite 突发 + 1 条
+  assertive 后，真实 AT-SPI 监听器只收到 2 条 `Announcement`（`immediate`
+  politeness 2 与 `chunk-49` politeness 1），即合并与最终状态不丢；
+  `ui.a11y_announce_api` 覆盖参数/UTF-8/长度/窗口范围与旧描述符兼容，
+  `agency_host.c_abi` 覆盖宿主无适配器时返回 `INVALID_STATE`；
 - 应用侧另由 `jing.atspi`、`qimen.atspi`、Notepad/UI preview 的真实 AT-SPI
   测试覆盖同一 World 投影。

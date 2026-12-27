@@ -16,6 +16,7 @@ namespace {
     std::atomic<int> selection_count{0};
     std::atomic<int> scroll_count{0};
     std::atomic<int> focus_count{0};
+    std::atomic<int> announce_count{0};
     std::atomic<double> pending_value{25.0};
     std::atomic<std::uint32_t> pending_caret{0};
     std::atomic<std::uint32_t> pending_anchor{0};
@@ -47,6 +48,9 @@ namespace {
         } else if (std::strcmp(node, "editor") == 0 &&
                    std::strcmp(action, "focus") == 0) {
             focus_count.fetch_add(1);
+        } else if (std::strcmp(node, "terminal") == 0 &&
+                   std::strcmp(action, "announce") == 0) {
+            announce_count.fetch_add(1);
         } else if (std::strcmp(node, "editor") == 0 &&
                    std::strcmp(action, "set_text_selection") == 0) {
             try {
@@ -163,7 +167,7 @@ namespace {
     }
 
     void set_terminal(libliui_agency_world *world) {
-        const char *actions[] = {"focus"};
+        const char *actions[] = {"focus", "announce"};
         const char *wide = "界";
         const char *combining = "e\xCC\x81";
         libliui_agency_text_cell cells0[2]{};
@@ -212,7 +216,7 @@ namespace {
         surface.bounds[2] = 240.0;
         surface.bounds[3] = 40.0;
         surface.actions = actions;
-        surface.action_count = 1;
+        surface.action_count = 2;
         libliui_agency_node_desc node{};
         node.struct_size = sizeof(node);
         char value[64]{};
@@ -308,6 +312,21 @@ int main(int argc, char **argv) {
                        "focused");
             libliui_agency_atspi_sync(adapter);
             std::printf("FOCUS\n");
+            std::fflush(stdout);
+        }
+        if (announce_count.exchange(0) > 0) {
+            for (int index = 0; index < 50; ++index) {
+                const std::string message =
+                    "chunk-" + std::to_string(index);
+                (void)libliui_agency_atspi_announce(
+                    adapter, "terminal", message.c_str(),
+                    static_cast<std::uint32_t>(message.size()),
+                    LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_POLITE);
+            }
+            (void)libliui_agency_atspi_announce(
+                adapter, "terminal", "immediate", 9,
+                LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_ASSERTIVE);
+            std::printf("ANNOUNCE\n");
             std::fflush(stdout);
         }
         usleep(50000);

@@ -721,3 +721,24 @@ libliui_agency_atspi_process(libliui_agency_atspi *adapter) {
     libliui_ui_a11y_take_activation_requests(adapter->bridge, activate_node,
                                              adapter);
 }
+
+extern "C" libliui_result libliui_agency_atspi_announce(
+    libliui_agency_atspi *adapter, const char *node_id, const char *message,
+    std::uint32_t message_length, std::uint32_t priority) {
+    if (adapter == nullptr || adapter->bridge == nullptr ||
+        message == nullptr || message_length == 0 ||
+        (priority != LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_POLITE &&
+         priority != LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_ASSERTIVE)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::uint64_t numeric = 0;
+    if (node_id != nullptr && node_id[0] != '\0') {
+        const auto found = adapter->ids.find(node_id);
+        if (found == adapter->ids.end()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        numeric = found->second;
+    }
+    return libliui_ui_a11y_announce(
+        adapter->bridge, numeric, message, message_length, priority);
+}

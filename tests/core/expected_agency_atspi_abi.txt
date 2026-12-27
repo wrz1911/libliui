@@ -1,3 +1,4 @@
+libliui_agency_atspi_announce
 libliui_agency_atspi_create
 libliui_agency_atspi_destroy
 libliui_agency_atspi_process

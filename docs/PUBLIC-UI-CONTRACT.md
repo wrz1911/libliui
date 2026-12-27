@@ -106,6 +106,12 @@ ABI 快照、ASan/UBSan 与安装 smoke 等方法继续保留为测试。
   矩形/状态，发布 AT-SPI 节点并取回 DoAction、Value、Text 请求；它不接管
   应用焦点、键盘或控件状态。`libliui_ui_internal` 和 `libliui_ui_atspi` 是
   不安装、不导出的内部目标；World 的 UI 投影由可选 `libliui_ui_agency` 完成。
+  主动公告用 `libliui_ui_a11y_announce`：向 AT-SPI 发 `Announcement`，只做
+  呈现，不改 UI 节点或 World。polite 在桥内按目标对象合并到固定时间窗
+  （`libliui_ui_a11y_desc.announce_window_ms`，0/缺省 100 ms，最大 60000 ms；
+  最后一条胜出），assertive 立即；消息须为非空合法 UTF-8 且不超过 4096 字节。
+  desc 旧尺寸（不含窗口字段）仍合法并使用默认窗口。C++ 封装为
+  `ui::AccessibilityBridge::announce`。
 
 全局焦点、焦点可见性、键盘遍历、默认取消、浮层/模态焦点陷阱和 roving focus
 不属于 World 的强制状态。应用/UI 始终是这些状态的唯一所有者；可以选择使用

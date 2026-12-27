@@ -59,6 +59,14 @@ int main(void) {
     CHECK(libliui_agency_host_tick(host) == LIBLIUI_RESULT_OK);
     const double after = libliui_agency_world_time(world);
     CHECK(after > before);
+    CHECK(libliui_agency_host_announce(
+              NULL, NULL, "hello", 5,
+              LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_POLITE) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_agency_host_announce(
+              host, NULL, "hello", 5,
+              LIBLIUI_AGENCY_ATSPI_ANNOUNCEMENT_POLITE) ==
+          LIBLIUI_RESULT_INVALID_STATE);
 
     libliui_agency_host_destroy(host);
     if (failures == 0) {

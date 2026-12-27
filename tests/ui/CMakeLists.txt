@@ -24,6 +24,14 @@ target_compile_options(libliui_ui_control_accessibility_test PRIVATE
 add_test(NAME ui.control_accessibility COMMAND libliui_ui_control_accessibility_test)
 set_tests_properties(ui.control_accessibility PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_ui_a11y_announce_test test_a11y_announce.cpp)
+target_link_libraries(libliui_ui_a11y_announce_test PRIVATE libliui_ui)
+target_compile_options(libliui_ui_a11y_announce_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers)
+add_test(NAME ui.a11y_announce_api COMMAND libliui_ui_a11y_announce_test)
+set_tests_properties(ui.a11y_announce_api PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_ui_scroll_behavior_test test_scroll_behavior.cpp)
 target_link_libraries(libliui_ui_scroll_behavior_test PRIVATE libliui_ui)
 target_compile_options(libliui_ui_scroll_behavior_test PRIVATE

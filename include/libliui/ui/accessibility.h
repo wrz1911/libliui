@@ -35,6 +35,15 @@ typedef enum libliui_ui_a11y_role {
     LIBLIUI_UI_A11Y_ROLE_TERMINAL
 } libliui_ui_a11y_role;
 
+/*
+ * Screen-reader announcement politeness. Values match AT-SPI live-region
+ * politeness (ATSPI_LIVE_POLITE / ATSPI_LIVE_ASSERTIVE).
+ */
+typedef enum libliui_ui_a11y_announce_priority {
+    LIBLIUI_UI_A11Y_ANNOUNCE_POLITE = 1,
+    LIBLIUI_UI_A11Y_ANNOUNCE_ASSERTIVE = 2
+} libliui_ui_a11y_announce_priority;
+
 typedef enum libliui_ui_a11y_node_flags {
     LIBLIUI_UI_A11Y_FLAG_NONE = 0,
     LIBLIUI_UI_A11Y_FLAG_FOCUSED = 1u << 0,
@@ -141,6 +150,12 @@ typedef struct libliui_ui_a11y_desc {
     uint32_t struct_size; /* sizeof(libliui_ui_a11y_desc) */
     const char *application_name;
     uint32_t application_name_length;
+    /*
+     * Appended field: polite announcement coalescing window in milliseconds.
+     * 0 selects the default 100 ms; values above 60000 are rejected. Older
+     * descriptors that end before this field use the default.
+     */
+    uint32_t announce_window_ms;
 } libliui_ui_a11y_desc;
 
 typedef struct libliui_ui_a11y libliui_ui_a11y;
@@ -159,6 +174,29 @@ LIBLIUI_UI_API libliui_result
 libliui_ui_a11y_update(libliui_ui_a11y *bridge,
                        const libliui_ui_a11y_node *nodes,
                        uint32_t node_count);
+
+/*
+ * Queues a screen-reader announcement for the AT-SPI object of node_id;
+ * node_id 0 targets the application root. node_id must be an id from the
+ * latest update() (anything else is INVALID_ARGUMENT). message is non-empty
+ * UTF-8 of at most 4096 bytes.
+ *
+ * POLITE announcements for the same object coalesce in a fixed window
+ * (announce_window_ms, default 100 ms): the last message replaces earlier
+ * ones and is emitted when the window ends, so high-frequency output does
+ * not flood AT. ASSERTIVE announcements are emitted on the next
+ * accessibility turn without coalescing (use for mode/alert changes). The
+ * bridge must be started; otherwise INVALID_STATE is returned. All calls are
+ * synchronous and return OK once the message is queued.
+ *
+ * Announcements are presentation only and do not change the World. Apps that
+ * drive a World should use libliui_agency_atspi_announce (or the agency host
+ * forwarder) so the source object is resolved from the World node id.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_a11y_announce(libliui_ui_a11y *bridge, uint64_t node_id,
+                         const char *message, uint32_t message_length,
+                         uint32_t priority);
 
 typedef void (LIBLIUI_CALL *libliui_ui_a11y_activation_fn)(
     void *userdata, uint64_t node_id);

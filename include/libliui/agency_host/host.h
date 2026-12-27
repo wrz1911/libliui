@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "libliui/agency/agency.h"
+#include "libliui/agency/atspi.h"
 #include "libliui/agency_host/export.h"
 
 #ifdef __cplusplus
@@ -61,6 +62,18 @@ LIBLIUI_AGENCY_HOST_API libliui_result
 libliui_agency_host_tick(libliui_agency_host *host);
 LIBLIUI_AGENCY_HOST_API bool
 libliui_agency_host_atspi_available(const libliui_agency_host *host);
+/*
+ * Queues a screen-reader announcement through the owned AT-SPI adapter.
+ * node_id is a World node id from the last synced snapshot (NULL or empty for
+ * the application root); priority is
+ * libliui_agency_atspi_announcement_priority. Returns INVALID_STATE when the
+ * host was created without a usable AT-SPI adapter. Coalescing follows
+ * libliui_agency_atspi_announce (default 100 ms window, last message wins).
+ */
+LIBLIUI_AGENCY_HOST_API libliui_result
+libliui_agency_host_announce(libliui_agency_host *host, const char *node_id,
+                             const char *message, uint32_t message_length,
+                             uint32_t priority);
 LIBLIUI_AGENCY_HOST_API bool
 libliui_agency_host_has_server(const libliui_agency_host *host);
 LIBLIUI_AGENCY_HOST_API const char *
