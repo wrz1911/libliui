@@ -735,6 +735,116 @@ int main() {
                 });
         };
 
+        {
+            libliui_text_style cell_style{};
+            cell_style.struct_size = sizeof(cell_style);
+            cell_style.size = 24.0f;
+            cell_style.color = libliui_color{1.0f, 0.0f, 0.0f, 1.0f};
+            float cell_width = 0.0f;
+            check(libliui_core_canvas_measure_text(
+                      &helper, "W", 1, &cell_style, &cell_width) ==
+                          LIBLIUI_RESULT_OK &&
+                      cell_width > 0.0f,
+                  "cell text measures the representative advance");
+            const float cell_height = 32.0f;
+            const float grid_x = 8.0f;
+            const float grid_y = 8.0f;
+            libliui_core_text_cell cells[2]{};
+            cells[0].struct_size = sizeof(cells[0]);
+            cells[0].utf8 = "W";
+            cells[0].utf8_length = 1;
+            cells[0].column = 1;
+            cells[0].row = 1;
+            cells[0].span = 1;
+            cells[0].style = cell_style;
+            libliui_text_style underline_style{};
+            underline_style.struct_size = sizeof(underline_style);
+            underline_style.size = 20.0f;
+            underline_style.color =
+                libliui_color{0.0f, 1.0f, 0.0f, 1.0f};
+            underline_style.flags = LIBLIUI_TEXT_STYLE_UNDERLINE;
+            cells[1].struct_size = sizeof(cells[1]);
+            cells[1].utf8 = nullptr;
+            cells[1].utf8_length = 0;
+            cells[1].column = 2;
+            cells[1].row = 2;
+            cells[1].span = 2;
+            cells[1].style = underline_style;
+            const auto cell_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f,
+                                           static_cast<float>(kWidth),
+                                           static_cast<float>(kHeight)},
+                              libliui_color{0.0f, 0.0f, 0.0f, 1.0f},
+                              0.0f) == LIBLIUI_RESULT_OK,
+                          "cell text background clears");
+                    check(libliui_core_canvas_draw_text_cells(
+                              &canvas, grid_x, grid_y, cell_width,
+                              cell_height, cells, 2) == LIBLIUI_RESULT_OK,
+                          "fixed-grid text cells draw");
+                });
+            int red_count = 0;
+            int red_min_x = kWidth;
+            int red_max_x = -1;
+            int red_min_y = kHeight;
+            int red_max_y = -1;
+            int green_count = 0;
+            int green_min_x = kWidth;
+            int green_max_x = -1;
+            int green_min_y = kHeight;
+            int green_max_y = -1;
+            for (int py = 0; py < static_cast<int>(cell_image.h); ++py) {
+                for (int px = 0; px < static_cast<int>(cell_image.w); ++px) {
+                    const Pixel pixel = pixel_at(cell_image, px, py);
+                    if (pixel.r > 120 && pixel.r > pixel.g + 60 &&
+                        pixel.r > pixel.b + 60) {
+                        ++red_count;
+                        red_min_x = std::min(red_min_x, px);
+                        red_max_x = std::max(red_max_x, px);
+                        red_min_y = std::min(red_min_y, py);
+                        red_max_y = std::max(red_max_y, py);
+                    }
+                    if (pixel.g > 120 && pixel.g > pixel.r + 60 &&
+                        pixel.g > pixel.b + 60) {
+                        ++green_count;
+                        green_min_x = std::min(green_min_x, px);
+                        green_max_x = std::max(green_max_x, px);
+                        green_min_y = std::min(green_min_y, py);
+                        green_max_y = std::max(green_max_y, py);
+                    }
+                }
+            }
+            const float glyph_left = grid_x + cell_width;
+            const float glyph_top = grid_y + cell_height;
+            const float glyph_right = glyph_left + cell_width;
+            const float glyph_bottom = glyph_top + cell_height;
+            check(red_count > 16, "cell glyph renders pixels");
+            check(red_max_x >= 0 &&
+                      red_min_x >= static_cast<int>(glyph_left) - 2 &&
+                      red_max_x <= static_cast<int>(glyph_right) + 2 &&
+                      red_min_y >= static_cast<int>(glyph_top) - 2 &&
+                      red_max_y <= static_cast<int>(glyph_bottom) + 2,
+                  "cell glyph stays inside its cell box");
+            const float underline_left = grid_x + 2.0f * cell_width;
+            const float underline_right =
+                underline_left + 2.0f * cell_width;
+            const float underline_top = grid_y + 2.0f * cell_height;
+            const float underline_bottom = underline_top + cell_height;
+            check(green_count > 16, "cell decoration renders pixels");
+            check(green_max_x >= 0 &&
+                      green_min_x <=
+                          static_cast<int>(underline_left) + 4 &&
+                      green_max_x >=
+                          static_cast<int>(underline_right) - 5 &&
+                      green_min_y >=
+                          static_cast<int>(underline_top) - 2 &&
+                      green_max_y <=
+                          static_cast<int>(underline_bottom) + 2,
+                  "cell decoration spans the cell span inside its row");
+        }
+
         libliui_core_path *rect = make_rect(16.0f, 16.0f, 96.0f, 96.0f);
         check(rect != nullptr, "path creation succeeds");
 

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "libliui/core/application.hpp"
+#include "libliui/core/text_layout.hpp"
 #include "libliui/core/window.hpp"
 
 int text_layout_failures();
@@ -194,6 +195,9 @@ int main() {
     using libliui::core::Application;
     using libliui::core::Backend;
     using libliui::core::Window;
+
+    [[maybe_unused]] auto *draw_cells_api =
+        &libliui::core::draw_text_cells;
 
     auto wayland = Application::create(Backend::Wayland);
     CHECK(!wayland.has_value());

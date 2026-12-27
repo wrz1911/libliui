@@ -1319,6 +1319,115 @@ libliui_core_canvas_text_metrics(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INTERNAL;
     }
 }
+
+extern "C" libliui_result
+libliui_core_canvas_draw_text_cells(libliui_core_canvas *canvas,
+                                    float x, float y,
+                                    float cell_width, float cell_height,
+                                    const libliui_core_text_cell *cells,
+                                    std::uint32_t cell_count) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!std::isfinite(x) || !std::isfinite(y) ||
+        !std::isfinite(cell_width) || !std::isfinite(cell_height) ||
+        cell_width <= 0.0f || cell_height <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (cell_count != 0 && cells == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    constexpr double float_max =
+        static_cast<double>(std::numeric_limits<float>::max());
+    for (std::uint32_t i = 0; i < cell_count; ++i) {
+        const libliui_core_text_cell &cell = cells[i];
+        if (cell.struct_size < sizeof(cell) ||
+            (cell.utf8 == nullptr && cell.utf8_length != 0) ||
+            cell.span == 0 || !valid_text_style(&cell.style)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const double left =
+            static_cast<double>(x) +
+            static_cast<double>(cell.column) * cell_width;
+        const double top =
+            static_cast<double>(y) +
+            static_cast<double>(cell.row) * cell_height;
+        const double right =
+            left + static_cast<double>(cell.span) * cell_width;
+        const double bottom = top + cell_height;
+        if (!std::isfinite(left) || !std::isfinite(top) ||
+            !std::isfinite(right) || !std::isfinite(bottom) ||
+            std::abs(left) > float_max || std::abs(top) > float_max ||
+            std::abs(right) > float_max || std::abs(bottom) > float_max) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_text_cells(
+                canvas, x, y, cell_width, cell_height, cells, cell_count);
+        });
+    }
+    if (cell_count == 0) {
+        return LIBLIUI_RESULT_OK;
+    }
+    try {
+        for (std::uint32_t i = 0; i < cell_count; ++i) {
+            const libliui_core_text_cell &cell = cells[i];
+            const libliui::ui::TextStyle style =
+                make_text_style(&cell.style);
+            const float left =
+                x + static_cast<float>(cell.column) * cell_width;
+            const float top =
+                y + static_cast<float>(cell.row) * cell_height;
+            const float width =
+                static_cast<float>(cell.span) * cell_width;
+            const float ascent = canvas->painter->ascent(style);
+            const float descent = canvas->painter->descent(style);
+            const float line_height =
+                std::max(ascent + descent, style.line_height);
+            const float adjusted_ascent =
+                ascent + (line_height - ascent - descent) * 0.5f;
+            const float baseline =
+                top + (cell_height - line_height) * 0.5f +
+                adjusted_ascent;
+            const libliui::text::Shaped *shaped = nullptr;
+            if (cell.utf8_length != 0) {
+                shaped = &canvas->painter->shape(
+                    std::string_view(cell.utf8, cell.utf8_length), style);
+                const float cluster_width = shaped->width * style.size;
+                const float draw_x =
+                    left + (width - cluster_width) * 0.5f;
+                canvas->painter->glyphs_range(
+                    *shaped, 0, shaped->glyphs.size(), draw_x, baseline,
+                    style);
+            }
+            const bool underline =
+                (cell.style.flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0;
+            const bool strikethrough =
+                (cell.style.flags & LIBLIUI_TEXT_STYLE_STRIKETHROUGH) != 0;
+            const bool overline =
+                (cell.style.flags & LIBLIUI_TEXT_STYLE_OVERLINE) != 0;
+            if (underline || strikethrough || overline) {
+                std::uint16_t face = libliui::text::no_face;
+                if (shaped != nullptr && !shaped->glyphs.empty()) {
+                    face = shaped->glyphs.front().face;
+                } else {
+                    face = canvas->painter->resolved_face(style);
+                }
+                canvas->painter->text_decorations(
+                    left, left + width, baseline, style, underline,
+                    strikethrough, overline, face);
+            }
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
 extern "C" libliui_result
 libliui_core_canvas_set_text_oversample(libliui_core_canvas *canvas,
                                         float factor) {

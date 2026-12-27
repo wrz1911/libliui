@@ -75,6 +75,7 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 | 用户可能说 | 规范入口 | 关键语义 |
 |---|---|---|
 | 一段文字 | `Text::create(runs, max_width)` 或 `Text::create(text, style, max_width)` | 不可变段落；创建无需 Canvas |
+| 固定网格文本 | `libliui_core_canvas_draw_text_cells`、`core::draw_text_cells`、`core::TextCell`（B-825） | 每格给定 column/row/span/style；簇在跨格内水平居中、在 cell_height 内垂直居中；装饰线覆盖整 span；字形不缩放；度量用 `measure_text`/`text_metrics` |
 | 文字样式 | `TextStyle` | size、color、bold、italic、run 级 family/weight、line_height、letter_spacing、underline/strikethrough/overline、decoration_color/decoration_thickness、shadow |
 | 文本装饰 | 同上 | 位置优先用字体度量；无度量时回退 |
 | 测量 | `Text::measure(canvas)` | 需要活动 Canvas；布局缓存按 Fonts 实例和完整输入复用 |

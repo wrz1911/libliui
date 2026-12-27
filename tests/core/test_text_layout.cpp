@@ -693,5 +693,60 @@ int text_layout_failures() {
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "font family enumeration requires a callback");
 
+    {
+        libliui_core_text_cell cell{};
+        cell.struct_size = sizeof(cell);
+        cell.utf8 = "A";
+        cell.utf8_length = 1;
+        cell.column = 1;
+        cell.row = 1;
+        cell.span = 1;
+        cell.style = body;
+        check(libliui_core_canvas_draw_text_cells(
+                  nullptr, 0.0f, 0.0f, 10.0f, 10.0f, &cell, 1) ==
+                  LIBLIUI_RESULT_INVALID_STATE,
+              "text cells require a canvas");
+        check(libliui_core_canvas_draw_text_cells(
+                  &canvas, 0.0f, 0.0f, 0.0f, 10.0f, &cell, 1) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "text cells reject a zero cell width");
+        cell.span = 0;
+        check(libliui_core_canvas_draw_text_cells(
+                  &canvas, 0.0f, 0.0f, 10.0f, 10.0f, &cell, 1) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "text cells reject a zero span");
+        cell.span = 1;
+        cell.struct_size = 0;
+        check(libliui_core_canvas_draw_text_cells(
+                  &canvas, 0.0f, 0.0f, 10.0f, 10.0f, &cell, 1) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "text cells reject an undersized cell descriptor");
+        cell.struct_size = sizeof(cell);
+        check(libliui_core_canvas_draw_text_cells(
+                  &canvas, 0.0f, 0.0f, 10.0f, 10.0f, nullptr, 1) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "text cells reject null cells with a nonzero count");
+        check(libliui_core_canvas_draw_text_cells(
+                  &canvas, 0.0f, 0.0f, 10.0f, 10.0f, nullptr, 0) ==
+                  LIBLIUI_RESULT_OK,
+              "empty text cells are a no-op");
+        check(libliui_core_canvas_draw_text_cells(
+                  &canvas, 0.0f, 0.0f, 10.0f, 10.0f, &cell, 1) ==
+                  LIBLIUI_RESULT_OK,
+              "a fixed-grid cell shapes and draws");
+        cell.utf8 = nullptr;
+        cell.utf8_length = 0;
+        cell.style = underline;
+        check(libliui_core_canvas_draw_text_cells(
+                  &canvas, 0.0f, 0.0f, 10.0f, 10.0f, &cell, 1) ==
+                  LIBLIUI_RESULT_OK,
+              "an underlined blank cell draws decorations");
+        cell.utf8_length = 1;
+        check(libliui_core_canvas_draw_text_cells(
+                  &canvas, 0.0f, 0.0f, 10.0f, 10.0f, &cell, 1) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "text cells reject a null cluster with nonzero length");
+    }
+
     return failures;
 }

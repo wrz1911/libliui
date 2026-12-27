@@ -424,6 +424,39 @@ libliui_core_canvas_text_metrics(libliui_core_canvas *canvas,
                                  libliui_core_text_metrics *out_metrics);
 
 /*
+ * One cell of fixed-grid text at a zero-based (column, row). span is the
+ * number of columns occupied (>= 1; wide glyphs use 2). An empty utf8_length is
+ * allowed for a blank cell; decorations still apply. Cells never wrap.
+ */
+typedef struct libliui_core_text_cell {
+    uint32_t struct_size; /* sizeof(libliui_core_text_cell) */
+    const char *utf8;
+    uint32_t utf8_length;
+    uint32_t column;
+    uint32_t row;
+    uint32_t span;
+    libliui_text_style style;
+} libliui_core_text_cell;
+
+/*
+ * Draws fixed-grid text. The (0,0) cell box starts at (x, y); each cell is
+ * cell_width x cell_height logical pixels. Every cluster is shaped with the
+ * Canvas fonts, centered in its span and vertically centered in the cell;
+ * underline/strikethrough/overline span the full cell span. Glyphs are not
+ * scaled: derive cell_width from the terminal font's advance (for example
+ * measure_text on one representative glyph) and give wide clusters span 2.
+ * The Canvas transform (including the legacy transform), clip, alpha and layers
+ * follow the same rules as draw_text. cell_count == 0 is a no-op returning OK;
+ * invalid cells are rejected before anything is drawn.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_text_cells(libliui_core_canvas *canvas,
+                                    float x, float y,
+                                    float cell_width, float cell_height,
+                                    const libliui_core_text_cell *cells,
+                                    uint32_t cell_count);
+
+/*
  * Optional text-only glyph supersampling. factor is in [1, 4] and defaults
  * to 1; glyphs are rasterized at factor times the target resolution and
  * downsampled. This is independent of the window's device scale.

@@ -3229,3 +3229,14 @@
   destroy 关闭 master、SIGTERM 等 50ms 后 SIGKILL 并回收；resize 1..500 调 TIOCSWINSZ；
   signal 发给子进程组。ABI 符号 +7、头快照与 LLM-API-INDEX 同步；定向测试 `unix.shell`、
   `unix.abi_symbols`、`unix.abi_headers`、`core.llm_api_index` 通过（未跑全量）。
+- **固定网格文本（2026-12-27，B-825）**：`core/canvas.h` 新增
+  `libliui_core_text_cell` 与 `libliui_core_canvas_draw_text_cells`，C++
+  `core::TextCell` / `draw_text_cells`（text_layout.hpp）。cell 按 (column,row,span)
+  定位，簇在 span 内水平居中、在 cell_height 内垂直居中（用字体 ascent/descent 与
+  style.line_height 计算基线），underline/strikethrough/overline 覆盖整个 span；
+  复用现有 shaping/atlas、Canvas 变换（legacy 变换经既有材质包装）、clip/alpha/图层；
+  不缩放字形，宽字符由调用方给 span 2；度量继续用 `measure_text` / `text_metrics`；
+  过程绘制 box-drawing/block 字符尚未实现。新增 1 个 core C 符号（186），头快照与
+  LLM-API-INDEX 同步；测试 `core.cpp_application`（校验/调用）、
+  `core.canvas_core_offscreen`（真实 Wayland 会话像素：字形落格、下划线跨 span）、
+  ABI 符号/头/库存/索引通过；未跑全量。

@@ -112,6 +112,47 @@ draw_text_runs(const Canvas &canvas, float x, float y,
     return TextLayout{layout.width, layout.height, layout.line_count};
 }
 
+struct TextCell {
+    std::string_view text;
+    TextStyle style;
+    std::uint32_t column = 0;
+    std::uint32_t row = 0;
+    std::uint32_t span = 1;
+};
+
+inline std::expected<void, Error>
+draw_text_cells(const Canvas &canvas, float x, float y, float cell_width,
+                float cell_height, std::span<const TextCell> cells) {
+    if (cells.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    std::vector<libliui_core_text_cell> public_cells;
+    public_cells.reserve(cells.size());
+    for (const TextCell &cell : cells) {
+        if (cell.text.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_core_text_cell item{};
+        item.struct_size = sizeof(item);
+        item.utf8 = cell.text.empty() ? nullptr : cell.text.data();
+        item.utf8_length = static_cast<std::uint32_t>(cell.text.size());
+        item.column = cell.column;
+        item.row = cell.row;
+        item.span = cell.span;
+        item.style = detail::public_text_style(cell.style);
+        public_cells.push_back(item);
+    }
+    const libliui_result result = libliui_core_canvas_draw_text_cells(
+        canvas.native_handle(), x, y, cell_width, cell_height,
+        public_cells.data(),
+        static_cast<std::uint32_t>(public_cells.size()));
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return {};
+}
+
 inline std::expected<TextHit, Error>
 hit_test_text_runs(const Canvas &canvas, std::span<const TextRun> runs,
                    float max_width, float x, float y) {

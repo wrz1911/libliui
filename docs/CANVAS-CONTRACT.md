@@ -419,6 +419,12 @@ Layer 不是“控件容器”，也不引入树形布局语义。需要保留�
   max_width 与字体环境复用，跨 Painter/帧命中；`Application::set_fonts` 可在
   运行期切换字体族（B-738，下一帧生效），调用方需请求一帧并使旧
   LayoutCache 失效/重建 Fonts 实例；缓存不保存 atlas UV 或 GPU 资源；
+- 固定网格文本已提供（B-825）：`libliui_core_canvas_draw_text_cells` / C++
+  `core::draw_text_cells` 按 `libliui_core_text_cell`（column/row/span/style）
+  定位，簇在 span 内水平居中、在 cell_height 内垂直居中；装饰线覆盖整个 span；
+  复用现有 shaping/atlas 与 Canvas 变换、裁剪、透明度和图层；不缩放字形，宽字符
+  由调用方以 span 2 提供；cell 度量继续用 `measure_text` / `text_metrics`；
+  过程绘制框线/块字符尚未实现；
 - 后续富文本/更多装饰/遮罩必须复用同一 shaping、字体资源与布局缓存语义。
 
 ## 8. Material：可扩展 GPU 绘制
