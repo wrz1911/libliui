@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "libliui/unix/unix.h"
 
@@ -194,6 +195,155 @@ shell_run_pty(std::string_view command,
     }
     return detail::take_result(owner.value);
 }
+
+struct PtyExit {
+    bool exited = false;
+    std::int32_t exit_code = -1;
+    std::int32_t term_signal = 0;
+};
+
+struct PtySessionOptions {
+    std::string program;
+    std::vector<std::string> argv;
+    std::string cwd;
+    std::vector<std::string> env;
+    std::uint32_t rows = 24;
+    std::uint32_t cols = 80;
+};
+
+class PtySession {
+public:
+    [[nodiscard]] static std::expected<PtySession, Error>
+    start(const PtySessionOptions &options) {
+        if (options.program.size() >
+                std::numeric_limits<std::uint32_t>::max() ||
+            options.cwd.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        std::vector<const char *> argv_ptrs;
+        if (!options.argv.empty()) {
+            argv_ptrs.reserve(options.argv.size() + 1);
+            for (const auto &item : options.argv) {
+                argv_ptrs.push_back(item.c_str());
+            }
+            argv_ptrs.push_back(nullptr);
+        }
+        std::vector<const char *> env_ptrs;
+        if (!options.env.empty()) {
+            env_ptrs.reserve(options.env.size() + 1);
+            for (const auto &item : options.env) {
+                env_ptrs.push_back(item.c_str());
+            }
+            env_ptrs.push_back(nullptr);
+        }
+        libliui_unix_pty_session_desc desc{};
+        desc.struct_size = sizeof(desc);
+        desc.program =
+            options.program.empty() ? nullptr : options.program.c_str();
+        desc.program_length =
+            static_cast<std::uint32_t>(options.program.size());
+        desc.argv = argv_ptrs.empty() ? nullptr : argv_ptrs.data();
+        desc.cwd = options.cwd.empty() ? nullptr : options.cwd.c_str();
+        desc.cwd_length = static_cast<std::uint32_t>(options.cwd.size());
+        desc.envp = env_ptrs.empty() ? nullptr : env_ptrs.data();
+        desc.rows = options.rows;
+        desc.cols = options.cols;
+        libliui_unix_pty_session *handle = nullptr;
+        const libliui_result result =
+            libliui_unix_pty_session_start(&desc, &handle);
+        if (result != LIBLIUI_RESULT_OK || handle == nullptr) {
+            return std::unexpected(make_error(
+                result == LIBLIUI_RESULT_OK ? LIBLIUI_RESULT_PLATFORM
+                                            : result));
+        }
+        return PtySession{handle};
+    }
+
+    PtySession() noexcept = default;
+    PtySession(const PtySession &) = delete;
+    PtySession &operator=(const PtySession &) = delete;
+
+    PtySession(PtySession &&other) noexcept
+        : handle_(std::exchange(other.handle_, nullptr)) {}
+
+    PtySession &operator=(PtySession &&other) noexcept {
+        if (this != &other) {
+            reset();
+            handle_ = std::exchange(other.handle_, nullptr);
+        }
+        return *this;
+    }
+
+    ~PtySession() {
+        reset();
+    }
+
+    [[nodiscard]] std::int32_t fd() const noexcept {
+        return handle_ != nullptr ? libliui_unix_pty_session_fd(handle_) : -1;
+    }
+
+    [[nodiscard]] std::int32_t pid() const noexcept {
+        return handle_ != nullptr ? libliui_unix_pty_session_pid(handle_) : -1;
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    resize(std::uint32_t rows, std::uint32_t cols) {
+        if (handle_ == nullptr) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        const libliui_result result =
+            libliui_unix_pty_session_resize(handle_, rows, cols);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return {};
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    send_signal(std::int32_t signal_number) {
+        if (handle_ == nullptr) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        const libliui_result result =
+            libliui_unix_pty_session_signal(handle_, signal_number);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return {};
+    }
+
+    [[nodiscard]] std::expected<PtyExit, Error> reap() {
+        if (handle_ == nullptr) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        libliui_unix_pty_exit exit{};
+        exit.struct_size = sizeof(exit);
+        const libliui_result result =
+            libliui_unix_pty_session_reap(handle_, &exit);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return PtyExit{exit.exited, exit.exit_code, exit.term_signal};
+    }
+
+    [[nodiscard]] libliui_unix_pty_session *native_handle() const noexcept {
+        return handle_;
+    }
+
+private:
+    explicit PtySession(libliui_unix_pty_session *handle) noexcept
+        : handle_(handle) {}
+
+    void reset() noexcept {
+        if (handle_ != nullptr) {
+            libliui_unix_pty_session_destroy(handle_);
+            handle_ = nullptr;
+        }
+    }
+
+    libliui_unix_pty_session *handle_ = nullptr;
+};
 
 /*
  * Client for libliui-unixd. It exposes the same environment/shell result

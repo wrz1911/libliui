@@ -138,6 +138,79 @@ LIBLIUI_UNIX_API void
 libliui_unix_run_result_destroy(libliui_unix_run_result *result);
 
 /*
+ * Persistent local PTY session for interactive terminals. Unlike
+ * shell_run_pty there is no timeout and no output capture: the session owns a
+ * non-blocking master fd that the caller reads/writes (for example through
+ * libliui_core_application_watch_fd), while resize/signal/reap control the
+ * child. start() returns after fork; the child is non-reaped until reap().
+ */
+typedef struct libliui_unix_pty_session libliui_unix_pty_session;
+
+typedef struct libliui_unix_pty_session_desc {
+    uint32_t struct_size; /* sizeof(libliui_unix_pty_session_desc) */
+    /* Optional program path; NULL/0 selects the caller's $SHELL, then /bin/sh.
+       Ignored when argv is non-NULL (argv[0] is then the program). */
+    const char *program;
+    uint32_t program_length;
+    /* Optional NULL-terminated argv; NULL means {program-or-shell, NULL}. */
+    const char *const *argv;
+    /* Optional NUL-terminated working directory; NULL/0 inherits the caller's. */
+    const char *cwd;
+    uint32_t cwd_length;
+    /* Optional NULL-terminated environment (NAME=VALUE), execve-style: NULL
+       inherits the caller's environment, non-NULL replaces it completely. */
+    const char *const *envp;
+    /* 0 selects 24 rows x 80 cols; values above 500 are invalid. */
+    uint32_t rows;
+    uint32_t cols;
+} libliui_unix_pty_session_desc;
+
+typedef struct libliui_unix_pty_exit {
+    uint32_t struct_size; /* sizeof(libliui_unix_pty_exit) */
+    bool exited;
+    int32_t exit_code;   /* -1 when terminated by a signal */
+    int32_t term_signal; /* 0 for a normal exit */
+} libliui_unix_pty_exit;
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_pty_session_start(const libliui_unix_pty_session_desc *desc,
+                               libliui_unix_pty_session **out_session);
+
+/* Closes the master fd, terminates the child process group if it is still
+ * running, and reaps the child. Passing NULL is a no-op. */
+LIBLIUI_UNIX_API void
+libliui_unix_pty_session_destroy(libliui_unix_pty_session *session);
+
+/* Borrowed non-blocking master fd owned by the session; -1 for NULL. */
+LIBLIUI_UNIX_API int32_t
+libliui_unix_pty_session_fd(const libliui_unix_pty_session *session);
+
+/* Child pid (also its process-group id); -1 for NULL. */
+LIBLIUI_UNIX_API int32_t
+libliui_unix_pty_session_pid(const libliui_unix_pty_session *session);
+
+/* rows/cols must be 1..500; applies TIOCSWINSZ (which signals SIGWINCH). */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_pty_session_resize(libliui_unix_pty_session *session,
+                                uint32_t rows, uint32_t cols);
+
+/* Sends signal_number to the child's process group; already-reaped sessions
+ * are a no-op. signal_number must be in [0, NSIG). */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_pty_session_signal(libliui_unix_pty_session *session,
+                                int32_t signal_number);
+
+/*
+ * Non-blocking waitpid(WNOHANG). exited is false when the child is still
+ * running; once reaped, later calls return the same cached status.
+ * out_exit->struct_size must be at least sizeof(libliui_unix_pty_exit).
+ * ECHILD or another wait failure returns LIBLIUI_RESULT_PLATFORM.
+ */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_pty_session_reap(libliui_unix_pty_session *session,
+                              libliui_unix_pty_exit *out_exit);
+
+/*
  * Client for a per-user libliui-unixd socket. Authentication is performed by
  * the daemon with SO_PEERCRED; this API never sends a password. A client
  * handle is not thread-safe and should be used by one request producer.

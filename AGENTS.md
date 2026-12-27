@@ -3219,3 +3219,13 @@
   应用销毁自动清理。内部 `Loop` 增 `has_watch`/`add_watch`（旧 `watch` 语义不变）；
   ABI 符号 +3、头快照与 LLM-API-INDEX 已同步。定向测试 `core.cpp_application` /
   `core.c_abi` / `core.abi_*` / `core.llm_api_index` 通过（未跑全量）。
+- **本地持久 PTY 会话（2026-12-27，B-824）**：`libliui_unix` 新增
+  `libliui_unix_pty_session_*`（start/destroy/fd/pid/resize/signal/reap）与 C++
+  `native::PtySession` / `PtySessionOptions` / `PtyExit`。start 接受 program/argv/cwd/envp/rows/cols；
+  envp 为 execve 语义（NULL 继承，非 NULL 完全替换）；默认 $SHELL→/bin/sh；argv 非 NULL 时
+  以 argv[0] 为程序。子进程 setsid/TIOCSCTTY、清空信号屏蔽并把信号复位默认、关闭 master 与
+  多余 fd，并通过同步管道确认初始化完成后 start 才返回。master fd 非阻塞、无超时无捕获，可挂到
+  `libliui_core_application_watch_fd`；reap 为 WNOHANG 可重复（缓存结果，ECHILD 等返回 PLATFORM）；
+  destroy 关闭 master、SIGTERM 等 50ms 后 SIGKILL 并回收；resize 1..500 调 TIOCSWINSZ；
+  signal 发给子进程组。ABI 符号 +7、头快照与 LLM-API-INDEX 同步；定向测试 `unix.shell`、
+  `unix.abi_symbols`、`unix.abi_headers`、`core.llm_api_index` 通过（未跑全量）。

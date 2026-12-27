@@ -4,9 +4,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <cerrno>
 #include <filesystem>
 #include <fcntl.h>
 #include <fstream>
+#include <poll.h>
 #include <signal.h>
 #include <string>
 #include <string_view>
@@ -24,6 +27,135 @@ void check(bool condition, const char *message) {
     if (!condition) {
         ++failures;
         std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+bool write_all(int fd, std::string_view data, int timeout_ms) {
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeout_ms);
+    std::size_t offset = 0;
+    while (offset < data.size()) {
+        const ssize_t n =
+            ::write(fd, data.data() + offset, data.size() - offset);
+        if (n > 0) {
+            offset += static_cast<std::size_t>(n);
+            continue;
+        }
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) {
+                return false;
+            }
+            const auto remaining =
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    deadline - now)
+                    .count();
+            pollfd descriptor{fd, POLLOUT, 0};
+            (void)::poll(&descriptor, 1,
+                         static_cast<int>(std::max<long long>(remaining, 1)));
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+
+std::string read_until(int fd, std::string_view needle, int timeout_ms,
+                       bool *found) {
+    if (found != nullptr) {
+        *found = false;
+    }
+    std::string output;
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeout_ms);
+    while (true) {
+        char buffer[4096];
+        const ssize_t n = ::read(fd, buffer, sizeof(buffer));
+        if (n > 0) {
+            output.append(buffer, static_cast<std::size_t>(n));
+            if (output.find(needle) != std::string::npos) {
+                if (found != nullptr) {
+                    *found = true;
+                }
+                return output;
+            }
+            continue;
+        }
+        if (n == 0 || (n < 0 && errno == EIO)) {
+            return output;
+        }
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+            return output;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            return output;
+        }
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
+                                                                  now)
+                .count();
+        pollfd descriptor{fd, POLLIN, 0};
+        const int ready = ::poll(
+            &descriptor, 1, static_cast<int>(std::max<long long>(remaining, 1)));
+        if (ready < 0 && errno != EINTR) {
+            return output;
+        }
+        if (ready == 0) {
+            return output;
+        }
+    }
+}
+
+std::string read_until_eof(int fd, int timeout_ms, bool *eof) {
+    if (eof != nullptr) {
+        *eof = false;
+    }
+    std::string output;
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeout_ms);
+    while (true) {
+        char buffer[4096];
+        const ssize_t n = ::read(fd, buffer, sizeof(buffer));
+        if (n > 0) {
+            output.append(buffer, static_cast<std::size_t>(n));
+            continue;
+        }
+        if (n == 0 || (n < 0 && errno == EIO)) {
+            if (eof != nullptr) {
+                *eof = true;
+            }
+            return output;
+        }
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+            return output;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            return output;
+        }
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
+                                                                  now)
+                .count();
+        pollfd descriptor{fd, POLLIN, 0};
+        const int ready = ::poll(
+            &descriptor, 1, static_cast<int>(std::max<long long>(remaining, 1)));
+        if (ready < 0 && errno != EINTR) {
+            return output;
+        }
+        if (ready == 0) {
+            return output;
+        }
     }
 }
 
@@ -415,6 +547,217 @@ int main() {
         (void)::sigaction(SIGCHLD, &previous, nullptr);
         check(!result.has_value(),
               "pty run reports wait failure when SIGCHLD is ignored");
+    }
+
+    {
+        PtySessionOptions options;
+        options.program = "/bin/cat";
+        auto session = PtySession::start(options);
+        check(session.has_value(), "pty session starts");
+        if (session) {
+            check(session->fd() >= 0, "pty session master fd");
+            check(session->pid() > 0, "pty session pid");
+            char probe = 0;
+            errno = 0;
+            const ssize_t immediate = ::read(session->fd(), &probe, 1);
+            check(immediate == -1 &&
+                      (errno == EAGAIN || errno == EWOULDBLOCK),
+                  "pty session master fd is non-blocking");
+            check(write_all(session->fd(), "hello\n", 3000),
+                  "pty session write");
+            bool found = false;
+            const std::string output =
+                read_until(session->fd(), "hello", 3000, &found);
+            check(found && output.find("hello") != std::string::npos,
+                  "pty session echoes input");
+            bool eof = false;
+            check(write_all(session->fd(), std::string_view("\x04", 1), 3000),
+                  "pty session writes EOF byte");
+            (void)read_until_eof(session->fd(), 3000, &eof);
+            check(eof, "pty session reaches EOF");
+            bool exited = false;
+            PtyExit exit{};
+            for (int attempt = 0; attempt < 200 && !exited; ++attempt) {
+                auto status = session->reap();
+                if (status && status->exited) {
+                    exit = *status;
+                    exited = true;
+                    break;
+                }
+                pollfd dummy{};
+                (void)::poll(&dummy, 0, 5);
+            }
+            check(exited, "pty session reaps the child");
+            check(exit.exit_code == 0 && exit.term_signal == 0,
+                  "pty session exit status");
+        }
+    }
+    {
+        const std::filesystem::path cwd =
+            std::filesystem::temp_directory_path() /
+            "libliui-pty-session-cwd";
+        std::error_code ec;
+        std::filesystem::create_directories(cwd, ec);
+        std::string expected_cwd = cwd.string();
+        const auto canonical = std::filesystem::canonical(cwd, ec);
+        if (!ec) {
+            expected_cwd = canonical.string();
+        }
+        PtySessionOptions options;
+        options.program = "/bin/sh";
+        options.argv = {"sh", "-c",
+                        "printf '%s|%s|%s' \"$(pwd)\" \"$TERM\" \"$FOO\"; exit 7"};
+        options.cwd = cwd.string();
+        options.env = {"PATH=/usr/bin:/bin", "TERM=littyy-test", "FOO=bar"};
+        options.rows = 30;
+        options.cols = 100;
+        auto session = PtySession::start(options);
+        check(session.has_value(), "pty session with argv/env/cwd starts");
+        if (session) {
+            bool eof = false;
+            const std::string output =
+                read_until_eof(session->fd(), 3000, &eof);
+            check(eof, "pty session env child reaches EOF");
+            check(output.find(expected_cwd) != std::string::npos,
+                  "pty session applies cwd");
+            check(output.find("littyy-test|bar") != std::string::npos,
+                  "pty session applies env");
+            bool exited = false;
+            PtyExit exit{};
+            for (int attempt = 0; attempt < 200 && !exited; ++attempt) {
+                auto status = session->reap();
+                if (status && status->exited) {
+                    exit = *status;
+                    exited = true;
+                    break;
+                }
+                pollfd dummy{};
+                (void)::poll(&dummy, 0, 5);
+            }
+            check(exited, "pty session env child reaped");
+            check(exit.exit_code == 7 && exit.term_signal == 0,
+                  "pty session reports exit code");
+        }
+    }
+    {
+        PtySessionOptions options;
+        options.program = "/bin/sh";
+        options.argv = {"sh", "-c",
+                        "while read -r line; do stty size; done"};
+        options.env = {"PATH=/usr/bin:/bin"};
+        options.rows = 24;
+        options.cols = 80;
+        auto session = PtySession::start(options);
+        check(session.has_value(), "pty session resize starts");
+        if (session) {
+            check(write_all(session->fd(), "ping\n", 3000),
+                  "pty session resize writes");
+            bool found = false;
+            const std::string first =
+                read_until(session->fd(), "24 80", 3000, &found);
+            check(found && first.find("24 80") != std::string::npos,
+                  "pty session initial window size");
+            check(session->resize(40, 120).has_value(),
+                  "pty session resize call");
+            check(write_all(session->fd(), "ping\n", 3000),
+                  "pty session resize writes again");
+            found = false;
+            const std::string second =
+                read_until(session->fd(), "40 120", 3000, &found);
+            check(found && second.find("40 120") != std::string::npos,
+                  "pty session reports resized window");
+            check(write_all(session->fd(), std::string_view("\x04", 1), 3000),
+                  "pty session resize EOF byte");
+            bool eof = false;
+            (void)read_until_eof(session->fd(), 3000, &eof);
+            check(eof, "pty session resize child exits on EOF");
+            bool exited = false;
+            PtyExit exit{};
+            for (int attempt = 0; attempt < 200 && !exited; ++attempt) {
+                auto status = session->reap();
+                if (status && status->exited) {
+                    exit = *status;
+                    exited = true;
+                    break;
+                }
+                pollfd dummy{};
+                (void)::poll(&dummy, 0, 5);
+            }
+            check(exited && exit.exit_code == 0,
+                  "pty session resize child exits cleanly");
+        }
+    }
+    {
+        PtySessionOptions options;
+        options.program = "/bin/sleep";
+        options.argv = {"sleep", "30"};
+        auto session = PtySession::start(options);
+        check(session.has_value(), "pty session sleep starts");
+        if (session) {
+            check(session->send_signal(SIGTERM).has_value(),
+                  "pty session sends signal");
+            bool exited = false;
+            PtyExit exit{};
+            for (int attempt = 0; attempt < 200 && !exited; ++attempt) {
+                auto status = session->reap();
+                if (status && status->exited) {
+                    exit = *status;
+                    exited = true;
+                    break;
+                }
+                pollfd dummy{};
+                (void)::poll(&dummy, 0, 5);
+            }
+            check(exited, "pty session signal reaps child");
+            check(exit.term_signal == SIGTERM && exit.exit_code == -1,
+                  "pty session reports terminating signal");
+        }
+    }
+    {
+        libliui_unix_pty_session *session = nullptr;
+        libliui_unix_pty_session_desc desc{};
+        check(libliui_unix_pty_session_start(nullptr, &session) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "pty session rejects null desc");
+        check(libliui_unix_pty_session_start(&desc, &session) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "pty session rejects undersized desc");
+        desc.struct_size = sizeof(desc);
+        desc.rows = 501;
+        check(libliui_unix_pty_session_start(&desc, &session) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "pty session rejects rows above 500");
+        check(session == nullptr, "pty session leaves out null on failure");
+        desc.rows = 24;
+        desc.cols = 80;
+        const char *invalid_env[] = {"NO_EQUALS", nullptr};
+        desc.envp = invalid_env;
+        check(libliui_unix_pty_session_start(&desc, &session) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "pty session rejects malformed env");
+        desc.envp = nullptr;
+        const char *bad_cwd = "/definitely/not/libliui-cwd";
+        desc.cwd = bad_cwd;
+        desc.cwd_length = static_cast<uint32_t>(std::strlen(bad_cwd));
+        check(libliui_unix_pty_session_start(&desc, &session) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "pty session rejects a missing cwd");
+        check(libliui_unix_pty_session_fd(nullptr) == -1,
+              "pty session fd null is -1");
+        check(libliui_unix_pty_session_pid(nullptr) == -1,
+              "pty session pid null is -1");
+        check(libliui_unix_pty_session_resize(nullptr, 24, 80) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "pty session resize rejects null");
+        check(libliui_unix_pty_session_signal(nullptr, SIGTERM) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "pty session signal rejects null");
+        libliui_unix_pty_exit exit{};
+        exit.struct_size = sizeof(exit);
+        check(libliui_unix_pty_session_reap(nullptr, &exit) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "pty session reap rejects null session");
+        libliui_unix_pty_session_destroy(nullptr);
     }
 
     char *text = nullptr;

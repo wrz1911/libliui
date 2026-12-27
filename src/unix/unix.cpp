@@ -19,6 +19,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <new>
 #include <optional>
 #include <poll.h>
 #include <pwd.h>
@@ -28,6 +29,8 @@
 #include <string_view>
 #include <vector>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -37,6 +40,14 @@
 #include <nlohmann/json.hpp>
 
 extern char **environ;
+
+struct libliui_unix_pty_session {
+    pid_t pid = -1;
+    int master_fd = -1;
+    bool reaped = false;
+    std::int32_t exit_code = -1;
+    std::int32_t term_signal = 0;
+};
 
 namespace {
 
@@ -1157,6 +1168,273 @@ libliui_result run_pty_result(
     }
 }
 
+void decode_pty_wait_status(int status, libliui_unix_pty_session &session) {
+    session.reaped = true;
+    if (WIFEXITED(status)) {
+        session.exit_code = WEXITSTATUS(status);
+        session.term_signal = 0;
+    } else if (WIFSIGNALED(status)) {
+        session.exit_code = -1;
+        session.term_signal = WTERMSIG(status);
+    } else {
+        session.exit_code = -1;
+        session.term_signal = 0;
+    }
+}
+
+libliui_result try_reap_pty_session(libliui_unix_pty_session &session) {
+    if (session.reaped) {
+        return LIBLIUI_RESULT_OK;
+    }
+    int status = 0;
+    pid_t waited = 0;
+    do {
+        waited = ::waitpid(session.pid, &status, WNOHANG);
+    } while (waited < 0 && errno == EINTR);
+    if (waited == 0) {
+        return LIBLIUI_RESULT_OK;
+    }
+    if (waited < 0) {
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    decode_pty_wait_status(status, session);
+    return LIBLIUI_RESULT_OK;
+}
+
+void reset_child_signal_state() {
+    sigset_t empty{};
+    sigemptyset(&empty);
+    (void)::sigprocmask(SIG_SETMASK, &empty, nullptr);
+    for (int sig = 1; sig < NSIG; ++sig) {
+        if (sig == SIGKILL || sig == SIGSTOP) {
+            continue;
+        }
+        (void)::signal(sig, SIG_DFL);
+    }
+}
+
+std::string find_executable_path(std::string_view program,
+                                 char *const *envp) {
+    if (program.empty()) {
+        return {};
+    }
+    if (program.find('/') != std::string_view::npos) {
+        return std::string(program);
+    }
+    std::string_view path;
+    if (envp != nullptr) {
+        for (char *const *entry = envp; *entry != nullptr; ++entry) {
+            const std::string_view value(*entry);
+            if (value.size() > 5 && value.substr(0, 5) == "PATH=") {
+                path = value.substr(5);
+                break;
+            }
+        }
+    }
+    if (path.empty()) {
+        const char *inherited = std::getenv("PATH");
+        if (inherited != nullptr) {
+            path = inherited;
+        }
+    }
+    if (path.empty()) {
+        path = "/usr/local/bin:/usr/bin:/bin";
+    }
+    std::string_view rest = path;
+    for (;;) {
+        const auto colon = rest.find(':');
+        std::string_view directory =
+            colon == std::string_view::npos ? rest : rest.substr(0, colon);
+        if (directory.empty()) {
+            directory = ".";
+        }
+        std::string candidate;
+        candidate.reserve(directory.size() + program.size() + 1);
+        candidate.append(directory);
+        candidate.push_back('/');
+        candidate.append(program);
+        struct stat info {};
+        if (::stat(candidate.c_str(), &info) == 0 &&
+            S_ISREG(info.st_mode) &&
+            ::access(candidate.c_str(), X_OK) == 0) {
+            return candidate;
+        }
+        if (colon == std::string_view::npos) {
+            break;
+        }
+        rest.remove_prefix(colon + 1);
+    }
+    return {};
+}
+
+bool valid_env_entry(std::string_view entry) {
+    const auto equals = entry.find('=');
+    return equals != std::string_view::npos && equals != 0;
+}
+
+std::expected<std::unique_ptr<libliui_unix_pty_session>, libliui_result>
+start_pty_session(const libliui_unix_pty_session_desc &desc) {
+    if (!valid_text(desc.program, desc.program_length) ||
+        !valid_text(desc.cwd, desc.cwd_length)) {
+        return std::unexpected(
+            libliui_result(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    const uint32_t rows = desc.rows == 0 ? 24 : desc.rows;
+    const uint32_t cols = desc.cols == 0 ? 80 : desc.cols;
+    if (rows > 500 || cols > 500) {
+        return std::unexpected(
+            libliui_result(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+
+    std::vector<std::string> argv_storage;
+    if (desc.argv != nullptr) {
+        if (desc.argv[0] == nullptr || desc.argv[0][0] == '\0') {
+            return std::unexpected(
+                libliui_result(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        for (const char *const *item = desc.argv; *item != nullptr; ++item) {
+            argv_storage.emplace_back(*item);
+        }
+    } else {
+        std::string program =
+            desc.program != nullptr && desc.program_length > 0
+                ? std::string(desc.program, desc.program_length)
+                : pty_shell_path();
+        if (program.empty()) {
+            program = "/bin/sh";
+        }
+        argv_storage.push_back(std::move(program));
+    }
+    std::vector<char *> argv_ptrs;
+    argv_ptrs.reserve(argv_storage.size() + 1);
+    for (auto &argument : argv_storage) {
+        argv_ptrs.push_back(argument.data());
+    }
+    argv_ptrs.push_back(nullptr);
+
+    const std::string cwd =
+        desc.cwd_length > 0 ? std::string(desc.cwd, desc.cwd_length)
+                            : std::string();
+    if (!cwd.empty()) {
+        struct stat info {};
+        if (::stat(cwd.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) ||
+            ::access(cwd.c_str(), X_OK) != 0) {
+            return std::unexpected(
+                libliui_result(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+    }
+
+    const bool custom_env = desc.envp != nullptr;
+    std::vector<std::string> env_storage;
+    std::vector<char *> env_ptrs;
+    if (custom_env) {
+        for (const char *const *item = desc.envp; *item != nullptr; ++item) {
+            const std::string_view value(*item);
+            if (!valid_env_entry(value)) {
+                return std::unexpected(
+                    libliui_result(LIBLIUI_RESULT_INVALID_ARGUMENT));
+            }
+            env_storage.emplace_back(value);
+        }
+        env_ptrs.reserve(env_storage.size() + 1);
+        for (auto &entry : env_storage) {
+            env_ptrs.push_back(entry.data());
+        }
+        env_ptrs.push_back(nullptr);
+    }
+
+    const std::string exec_path = find_executable_path(
+        argv_storage.front(), custom_env ? env_ptrs.data() : nullptr);
+    if (exec_path.empty() ||
+        (exec_path[0] == '/' && ::access(exec_path.c_str(), X_OK) != 0)) {
+        errno = ENOENT;
+        return std::unexpected(libliui_result(LIBLIUI_RESULT_PLATFORM));
+    }
+
+    std::string slave_name;
+    const auto master_result = open_pty_master(rows, cols, slave_name);
+    if (!master_result) {
+        return std::unexpected(libliui_result(LIBLIUI_RESULT_PLATFORM));
+    }
+    Fd master{*master_result};
+    auto session = std::make_unique<libliui_unix_pty_session>();
+
+    int sync_pipe[2] = {-1, -1};
+    if (::pipe2(sync_pipe, O_CLOEXEC) != 0) {
+        return std::unexpected(libliui_result(LIBLIUI_RESULT_PLATFORM));
+    }
+    Fd sync_read{sync_pipe[0]};
+    Fd sync_write{sync_pipe[1]};
+
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        return std::unexpected(libliui_result(LIBLIUI_RESULT_PLATFORM));
+    }
+    if (pid == 0) {
+        (void)::close(sync_read.value);
+        sync_read.value = -1;
+        (void)::setsid();
+        reset_child_signal_state();
+        const int slave = ::open(slave_name.c_str(), O_RDWR | O_NOCTTY);
+        if (slave < 0) {
+            ::_exit(127);
+        }
+        (void)::ioctl(slave, TIOCSCTTY, 0);
+        if (::dup2(slave, STDIN_FILENO) < 0 ||
+            ::dup2(slave, STDOUT_FILENO) < 0 ||
+            ::dup2(slave, STDERR_FILENO) < 0) {
+            ::_exit(127);
+        }
+        if (slave > STDERR_FILENO) {
+            (void)::close(slave);
+        }
+        if (master.value > STDERR_FILENO &&
+            master.value != slave) {
+            (void)::close(master.value);
+        }
+        if (!cwd.empty() && ::chdir(cwd.c_str()) != 0) {
+            const char failed = 1;
+            (void)::write(sync_write.value, &failed, 1);
+            ::_exit(127);
+        }
+        const char ready = 0;
+        (void)::write(sync_write.value, &ready, 1);
+        (void)::close(sync_write.value);
+        sync_write.value = -1;
+#if defined(__linux__) && defined(SYS_close_range)
+        (void)::syscall(SYS_close_range, 3u, ~0u, 0u);
+#endif
+        char *const *exec_env = custom_env ? env_ptrs.data() : environ;
+        ::execve(exec_path.c_str(), argv_ptrs.data(), exec_env);
+        ::_exit(127);
+    }
+
+    (void)::close(sync_write.value);
+    sync_write.value = -1;
+    char ready_byte = 1;
+    ssize_t handshake = 0;
+    do {
+        handshake = ::read(sync_read.value, &ready_byte, 1);
+    } while (handshake < 0 && errno == EINTR);
+    if (handshake != 1 || ready_byte != 0) {
+        kill_process_group(pid, SIGKILL);
+        (void)wait_for_child(pid, nullptr);
+        return std::unexpected(libliui_result(LIBLIUI_RESULT_PLATFORM));
+    }
+    (void)::close(sync_read.value);
+    sync_read.value = -1;
+
+    if (!set_nonblocking(master.value)) {
+        kill_process_group(pid, SIGKILL);
+        (void)wait_for_child(pid, nullptr);
+        return std::unexpected(libliui_result(LIBLIUI_RESULT_PLATFORM));
+    }
+    session->pid = pid;
+    session->master_fd = master.value;
+    master.value = -1;
+    return session;
+}
+
 } // namespace
 
 extern "C" const char *
@@ -1280,4 +1558,137 @@ libliui_unix_run_result_destroy(libliui_unix_run_result *result) {
     result->term_signal = 0;
     result->timed_out = false;
     result->truncated = false;
+}
+
+extern "C" libliui_result
+libliui_unix_pty_session_start(const libliui_unix_pty_session_desc *desc,
+                               libliui_unix_pty_session **out_session) {
+    if (out_session != nullptr) {
+        *out_session = nullptr;
+    }
+    if (desc == nullptr || out_session == nullptr ||
+        desc->struct_size < sizeof(*desc)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        auto session = start_pty_session(*desc);
+        if (!session) {
+            return session.error();
+        }
+        *out_session = session->release();
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void
+libliui_unix_pty_session_destroy(libliui_unix_pty_session *session) {
+    if (session == nullptr) {
+        return;
+    }
+    if (session->master_fd >= 0) {
+        (void)::close(session->master_fd);
+        session->master_fd = -1;
+    }
+    if (!session->reaped) {
+        const libliui_result first = try_reap_pty_session(*session);
+        if (first == LIBLIUI_RESULT_OK && !session->reaped) {
+            kill_process_group(session->pid, SIGTERM);
+            const auto deadline =
+                std::chrono::steady_clock::now() +
+                std::chrono::milliseconds(50);
+            bool may_signal = true;
+            while (std::chrono::steady_clock::now() < deadline) {
+                const libliui_result result =
+                    try_reap_pty_session(*session);
+                if (result != LIBLIUI_RESULT_OK) {
+                    may_signal = false;
+                    break;
+                }
+                if (session->reaped) {
+                    break;
+                }
+                pollfd descriptor{};
+                (void)::poll(&descriptor, 0, 5);
+            }
+            if (!session->reaped && may_signal) {
+                kill_process_group(session->pid, SIGKILL);
+                int status = 0;
+                if (wait_for_child(session->pid, &status)) {
+                    decode_pty_wait_status(status, *session);
+                }
+            }
+        }
+    }
+    delete session;
+}
+
+extern "C" int32_t
+libliui_unix_pty_session_fd(const libliui_unix_pty_session *session) {
+    return session == nullptr ? -1 : session->master_fd;
+}
+
+extern "C" int32_t
+libliui_unix_pty_session_pid(const libliui_unix_pty_session *session) {
+    return session == nullptr ? -1
+                              : static_cast<std::int32_t>(session->pid);
+}
+
+extern "C" libliui_result
+libliui_unix_pty_session_resize(libliui_unix_pty_session *session,
+                                uint32_t rows, uint32_t cols) {
+    if (session == nullptr || session->master_fd < 0 || rows == 0 ||
+        cols == 0 || rows > 500 || cols > 500) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    winsize window{};
+    window.ws_row = static_cast<unsigned short>(rows);
+    window.ws_col = static_cast<unsigned short>(cols);
+    if (::ioctl(session->master_fd, TIOCSWINSZ, &window) != 0) {
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_unix_pty_session_signal(libliui_unix_pty_session *session,
+                                int32_t signal_number) {
+    if (session == nullptr || signal_number < 0 || signal_number >= NSIG) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (session->pid <= 0) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (session->reaped) {
+        return LIBLIUI_RESULT_OK;
+    }
+    if (::kill(-session->pid, signal_number) != 0 && errno != ESRCH) {
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_unix_pty_session_reap(libliui_unix_pty_session *session,
+                              libliui_unix_pty_exit *out_exit) {
+    if (session == nullptr || out_exit == nullptr ||
+        out_exit->struct_size < sizeof(*out_exit)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    out_exit->exited = false;
+    out_exit->exit_code = -1;
+    out_exit->term_signal = 0;
+    const libliui_result result = try_reap_pty_session(*session);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    if (session->reaped) {
+        out_exit->exited = true;
+        out_exit->exit_code = session->exit_code;
+        out_exit->term_signal = session->term_signal;
+    }
+    return LIBLIUI_RESULT_OK;
 }

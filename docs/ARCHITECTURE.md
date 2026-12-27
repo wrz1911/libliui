@@ -90,6 +90,10 @@ Notepad、UI preview、Qimen 与 Canvas acceptance 均使用它作为组合根�
 `libliui_core`、`libliui_ui` 或 `libliui_agency`，提供原生 UNIX 环境探测、
 系统工具能力清单和受权后的直接执行；系统能力不进入 World。
 
+本地持久 PTY 会话（`libliui_unix_pty_session_*` / `native::PtySession`）面向交互式终端：
+master fd 非阻塞，可由调用方接入自己的事件循环；会话只管理进程与终端生命周期，
+不依赖 `libliui_core`。
+
 `libliui_jing`（[JING.md](JING.md)）是可选的景应用：它在客户端进程中组合
 `libliui_ui`、可选的 `libliui_unix` 与自己的 Agent Loop。景的 Agent 可以
 通过 `libliui_agency` 观察/控制应用，反向也可以通过 `libliui_unix` 使用
