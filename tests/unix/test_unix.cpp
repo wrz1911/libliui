@@ -608,7 +608,7 @@ int main() {
         options.argv = {"sh", "-c",
                         "printf '%s|%s|%s' \"$(pwd)\" \"$TERM\" \"$FOO\"; exit 7"};
         options.cwd = cwd.string();
-        options.env = {"PATH=/usr/bin:/bin", "TERM=littyy-test", "FOO=bar"};
+        options.env = {"PATH=/usr/bin:/bin", "TERM=litty-test", "FOO=bar"};
         options.rows = 30;
         options.cols = 100;
         auto session = PtySession::start(options);
@@ -620,7 +620,7 @@ int main() {
             check(eof, "pty session env child reaches EOF");
             check(output.find(expected_cwd) != std::string::npos,
                   "pty session applies cwd");
-            check(output.find("littyy-test|bar") != std::string::npos,
+            check(output.find("litty-test|bar") != std::string::npos,
                   "pty session applies env");
             bool exited = false;
             PtyExit exit{};
