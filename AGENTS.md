@@ -3358,3 +3358,27 @@
   `announce`, `scroll`），Python 测试调用 `scroll_substring_to(BOTTOM_EDGE)`
   并等待 fixture 的 terminal description 变成 `scrolled terminal`；`ctest -R
   '^agency\.atspi$'` 通过。无公共头/ABI 变化。
+
+### 2026-12-27：World 动作参数自描述（action_details）
+
+- 让未训练过的 Agent 也能发现自定义 World 动作的参数约定：
+  `libliui_agency_node_desc` 尾部追加 `action_details` / `action_detail_count`，
+  新结构 `libliui_agency_action_desc`（`struct_size`/`name`/`description`/
+  `arguments_json`/`example_json`），与命令描述同构。`name` 必须匹配节点已声明
+  `actions` 且每个动作至多一条；`arguments_json` 必须为 JSON 对象（空或 null
+  视为 `{}`）；`example_json` 可选；旧 `struct_size` 止于 `text_rect_count`
+  时忽略新字段（不读取调用方内存）。
+- World `Node` 增加 `ActionDetail` 列表；节点 JSON 快照在 `actions` 后输出
+  `action_details`（`name`/`description`/`arguments`/`example`；空 description
+  与 null example 省略），JSON 导入路径读取同等字段。`ui_agency` 与
+  `canvas_agency` 投影不自动填该字段，由应用发布节点时提供。
+- 已用 `tests/core/abi_header_snapshot.py --root . --clang clang --surface agency
+  --write tests/core/expected_agency_abi_headers.txt` 同步头快照；没有新增 C
+  符号，`core.llm_api_index` 与 `core.abi_inventory` 检查通过。
+- 定向测试（未跑全量）：`core.agency_world`（World/Protocol 层快照带
+  action_details、相同节点不 bump seq、无 details 时省略）、`agency.c_abi`
+  （C 描述符解析成功、未知 action 名与非法 arguments_json 返回
+  INVALID_ARGUMENT、旧 struct_size 忽略新字段）、`agency.text_surface`、
+  `agency.abi_headers`、`agency.abi_symbols`、`core.llm_api_index`、
+  `core.abi_inventory` 共 7 项通过。
+- 下一步：litty 为 `scroll` / `set_text_selection` 填 schema 并用真实 LAP 验证。

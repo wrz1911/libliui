@@ -18,6 +18,18 @@ namespace libliui::agency {
     // Ordered JSON keeps snapshots stable across runs and easier to diff in tests.
     using Json = nlohmann::ordered_json;
 
+    // Self-description of one node action: what it does and the JSON schema
+    // of its arguments, mirroring Command so an agent can discover custom
+    // actions without reading the application.
+    struct ActionDetail {
+        std::string name;
+        std::string description;
+        Json arguments = Json::object();
+        Json example;
+
+        bool operator==(const ActionDetail &) const = default;
+    };
+
     struct WorldDesc {
         std::string app_name = "libliui-app";
         std::string app_version = "0.1";
@@ -52,6 +64,7 @@ namespace libliui::agency {
         std::vector<std::array<double, 4>> text_rects;
         std::string help_text;
         std::vector<std::string> actions;
+        std::vector<ActionDetail> action_details;
         Json extensions = Json::object();
 
         bool operator==(const Node &) const = default;

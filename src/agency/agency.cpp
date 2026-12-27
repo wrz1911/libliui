@@ -1449,6 +1449,64 @@ libliui_result libliui_agency_world_set_node(
             node.actions.emplace_back(desc->actions[i]);
         }
         if (desc->struct_size >=
+            offsetof(libliui_agency_node_desc, action_detail_count) +
+                sizeof(desc->action_detail_count)) {
+            if (desc->action_detail_count > 0 &&
+                desc->action_details == nullptr) {
+                world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                            "action details must not be null when count is non-zero");
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            std::string error;
+            node.action_details.reserve(desc->action_detail_count);
+            for (std::uint32_t i = 0; i < desc->action_detail_count; ++i) {
+                const libliui_agency_action_desc &detail =
+                    desc->action_details[i];
+                if (detail.struct_size <
+                        sizeof(libliui_agency_action_desc) ||
+                    detail.name == nullptr || detail.name[0] == '\0') {
+                    world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                                "action detail desc and name are required");
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (std::find(node.actions.begin(), node.actions.end(),
+                              detail.name) == node.actions.end()) {
+                    world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                                "action details must name declared actions");
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const bool duplicate = std::any_of(
+                    node.action_details.begin(), node.action_details.end(),
+                    [&](const libliui::agency::ActionDetail &existing) {
+                        return existing.name == detail.name;
+                    });
+                if (duplicate) {
+                    world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                                "action details must be unique per action");
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                libliui::agency::ActionDetail parsed;
+                parsed.name = detail.name;
+                parsed.description = or_empty(detail.description);
+                const libliui_result args_result = parse_object(
+                    detail.arguments_json, parsed.arguments, error,
+                    "arguments_json");
+                if (args_result != LIBLIUI_RESULT_OK) {
+                    world->fail(args_result, error);
+                    return args_result;
+                }
+                if (detail.example_json != nullptr &&
+                    detail.example_json[0] != '\0') {
+                    if (!parse_json(detail.example_json, parsed.example,
+                                    error)) {
+                        world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT, error);
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                }
+                node.action_details.push_back(std::move(parsed));
+            }
+        }
+        if (desc->struct_size >=
             offsetof(libliui_agency_node_desc, text_rect_count) +
                 sizeof(desc->text_rect_count)) {
             if (desc->text_rect_count > 0 && desc->text_rects == nullptr) {

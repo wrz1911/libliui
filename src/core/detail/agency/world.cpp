@@ -240,6 +240,30 @@ namespace {
                     }
                 }
             }
+            if (source.contains("action_details") &&
+                source["action_details"].is_array()) {
+                for (const Json &detail : source["action_details"]) {
+                    if (!detail.is_object()) {
+                        continue;
+                    }
+                    ActionDetail parsed;
+                    parsed.name =
+                        detail.value("name", std::string());
+                    if (parsed.name.empty()) {
+                        continue;
+                    }
+                    parsed.description =
+                        detail.value("description", std::string());
+                    if (detail.contains("arguments") &&
+                        detail["arguments"].is_object()) {
+                        parsed.arguments = detail["arguments"];
+                    }
+                    if (detail.contains("example")) {
+                        parsed.example = detail["example"];
+                    }
+                    node.action_details.push_back(std::move(parsed));
+                }
+            }
             if (source.contains("text") && source["text"].is_object()) {
                 const Json &text = source["text"];
                 node.has_text = true;
@@ -322,6 +346,21 @@ namespace {
             out["help_text"] = node.help_text;
         }
         out["actions"] = node.actions;
+        if (!node.action_details.empty()) {
+            out["action_details"] = Json::array();
+            for (const auto &detail : node.action_details) {
+                Json entry = Json::object();
+                entry["name"] = detail.name;
+                if (!detail.description.empty()) {
+                    entry["description"] = detail.description;
+                }
+                entry["arguments"] = detail.arguments;
+                if (!detail.example.is_null()) {
+                    entry["example"] = detail.example;
+                }
+                out["action_details"].push_back(std::move(entry));
+            }
+        }
         if (node.has_text) {
             out["text"] = Json{{"caret", node.caret},
                                {"anchor", node.anchor},

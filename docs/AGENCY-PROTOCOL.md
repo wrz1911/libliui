@@ -364,6 +364,11 @@ Agent 身上的脚镣。这里只保留权利与义务的说明；至于某种�
   "help_text":"Ctrl K 打开命令面板",
   "numeric":{"value":25.0,"min":0.0,"max":100.0,"increment":5.0},
   "actions":["focus","set_text","set_text_selection","scroll"],
+  "action_details":[
+    {"name":"set_text","description":"替换全部文本",
+     "arguments":{"type":"object","properties":{"text":{"type":"string"}},
+                  "required":["text"]},
+     "example":{"text":"新内容"}}],
   "text":{"caret":3,"anchor":0,"editable":true,
           "rects":[[12,34,8,16],[20,34,8,16],[28,34,8,16]]},
   "children":[],
@@ -374,6 +379,17 @@ Agent 身上的脚镣。这里只保留权利与义务的说明；至于某种�
 - `role`、`name`、`description`、`value` 是语义真源；`bounds` 是投影信息，
   可用于视觉操作与 AT Component。
 - `actions` 是此节点显式支持的动作，不从角色猜测；
+- `action_details` 是可选的动作自描述，与命令描述同构：`name` 必须出现在
+  `actions` 中且唯一；`description` 说明动作语义；`arguments` 是该动作参数的
+  JSON Schema（缺省为空对象，表示无参数）；`example` 是可选的调用示例。Agent
+  可从 `observe.snapshot` 直接读到自定义动作的参数约定，不必读应用代码。
+  C 结构对应 `libliui_agency_node_desc.action_details` /
+  `action_detail_count`（元素为 `libliui_agency_action_desc`：
+  `struct_size`/`name`/`description`/`arguments_json`/`example_json`）；
+  旧描述符的 `struct_size` 止于 `text_rect_count` 时忽略这两个字段。发布时
+  校验名字匹配已声明动作、不重复、`arguments_json` 必须是 JSON 对象，非法返回
+  `INVALID_ARGUMENT`；`example_json` 为空时快照省略 `example`。`ui_agency` /
+  `canvas_agency` 的投影不会自动填充该字段，由应用发布节点时提供。
 - `extensions` 保留应用私有数据，AT/Agent 可以忽略；
 - host-only 节点（`LIBLIUI_AGENCY_NODE_HOST_ONLY`）存放在同一 World 中，只供
   宿主/AT-SPI 使用；Agent Session 的 snapshot、describe、act 与事件投影会

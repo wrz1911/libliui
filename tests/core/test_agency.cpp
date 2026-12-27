@@ -1007,6 +1007,84 @@ int main() {
               "raw snapshot follows time-only time width changes");
     }
 
+    // Action self-description: arguments schema and example travel with the
+    // node snapshot, matching how commands describe themselves.
+    {
+        World detailed;
+        Node button;
+        button.id = "button";
+        button.role = "button";
+        button.name = "Save";
+        button.actions = {"press", "hover"};
+        ActionDetail press;
+        press.name = "press";
+        press.description = "Activate the button";
+        press.arguments =
+            Json{{"type", "object"},
+                 {"properties",
+                  Json{{"count", Json{{"type", "integer"}}}}}};
+        press.example = Json{{"count", 2}};
+        button.action_details.push_back(press);
+        check(detailed.set_node(button),
+              "node with action details is added");
+        check(!detailed.set_node(button),
+              "identical action details do not bump the world");
+
+        Protocol detailed_protocol(detailed);
+        (void)detailed_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 1},
+                 {"method", "session.hello"},
+                 {"params", Json{{"protocol", "libliui-agency/0.1"},
+                                 {"profile", "agent"}}}});
+        const Json snapshot = detailed_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 2},
+                 {"method", "observe.snapshot"}});
+        const Json *described = find_node(snapshot["result"], "button");
+        check(described != nullptr &&
+                  described->contains("action_details") &&
+                  (*described)["action_details"].is_array() &&
+                  (*described)["action_details"].size() == 1,
+              "snapshot carries action details");
+        if (described != nullptr &&
+            described->contains("action_details") &&
+            (*described)["action_details"].is_array() &&
+            !(*described)["action_details"].empty()) {
+            const Json &entry = (*described)["action_details"][0];
+            check(entry.value("name", std::string()) == "press",
+                  "action detail names the action");
+            check(entry.value("description", std::string()) ==
+                      "Activate the button",
+                  "action detail keeps its description");
+            check(entry.contains("arguments") &&
+                      entry["arguments"].is_object() &&
+                      entry["arguments"].value("type", std::string()) ==
+                          "object" &&
+                      entry["arguments"].contains("properties"),
+                  "action detail carries the arguments schema");
+            check(entry.contains("example") &&
+                      entry["example"].value("count", 0) == 2,
+                  "action detail carries the example");
+        }
+
+        Node plain;
+        plain.id = "plain";
+        plain.role = "button";
+        plain.name = "Plain";
+        plain.actions = {"press"};
+        check(detailed.set_node(plain), "node without details is added");
+        const Json plain_snapshot = detailed_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 3},
+                 {"method", "observe.snapshot"}});
+        const Json *plain_node =
+            find_node(plain_snapshot["result"], "plain");
+        check(plain_node != nullptr &&
+                  !plain_node->contains("action_details"),
+              "action details are omitted when not declared");
+    }
+
     if (failures != 0) {
         return 1;
     }

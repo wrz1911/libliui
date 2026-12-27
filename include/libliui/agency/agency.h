@@ -63,6 +63,19 @@ typedef struct libliui_agency_world_desc {
     const char *app_version;
 } libliui_agency_world_desc;
 
+/*
+ * Self-description of one node action, mirroring a command description: the
+ * JSON schema of its arguments and an example invocation. Every entry must
+ * name an action declared by the node.
+ */
+typedef struct libliui_agency_action_desc {
+    uint32_t struct_size;
+    const char *name;
+    const char *description;
+    const char *arguments_json;
+    const char *example_json;
+} libliui_agency_action_desc;
+
 typedef struct libliui_agency_node_desc {
     uint32_t struct_size;
     const char *id;
@@ -96,6 +109,14 @@ typedef struct libliui_agency_node_desc {
      */
     const double *text_rects;
     uint32_t text_rect_count;
+    /*
+     * Optional per-action descriptions for the actions declared above.
+     * Entries name actions the node lists in `actions`; each name must
+     * match one declared action and appear at most once. Older descriptors
+     * may end before these fields.
+     */
+    const libliui_agency_action_desc *action_details;
+    uint32_t action_detail_count;
 } libliui_agency_node_desc;
 
 typedef struct libliui_agency_command_desc {

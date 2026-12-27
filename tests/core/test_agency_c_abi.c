@@ -219,6 +219,10 @@ int main(void) {
     CHECK(libliui_agency_world_set_node(world, &root) == LIBLIUI_RESULT_OK);
 
     const char *editor_actions[] = {"focus", "set_text"};
+    libliui_agency_action_desc editor_action_details[] = {
+        {0, "focus", "Focus the editor", "{\"type\":\"object\"}", "{}"}};
+    editor_action_details[0].struct_size =
+        (uint32_t)sizeof(libliui_agency_action_desc);
     libliui_agency_node_desc editor = {0};
     editor.struct_size = (uint32_t)sizeof(editor);
     editor.id = "editor";
@@ -233,6 +237,8 @@ int main(void) {
                    LIBLIUI_AGENCY_NODE_HAS_TEXT | LIBLIUI_AGENCY_NODE_EDITABLE;
     editor.actions = editor_actions;
     editor.action_count = 2;
+    editor.action_details = editor_action_details;
+    editor.action_detail_count = 1;
     editor.caret = 5;
     editor.anchor = 5;
     CHECK(libliui_agency_world_set_node(world, &editor) == LIBLIUI_RESULT_OK);
@@ -274,6 +280,45 @@ int main(void) {
     CHECK(libliui_agency_world_set_node(world, &bad_numeric) ==
           LIBLIUI_RESULT_INVALID_ARGUMENT);
 
+    libliui_agency_action_desc unknown_detail = editor_action_details[0];
+    unknown_detail.name = "explode";
+    libliui_agency_node_desc bad_action_detail = editor;
+    bad_action_detail.id = "bad-action-detail";
+    bad_action_detail.action_details = &unknown_detail;
+    bad_action_detail.action_detail_count = 1;
+    CHECK(libliui_agency_world_set_node(world, &bad_action_detail) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
+
+    libliui_agency_action_desc bad_detail_args = editor_action_details[0];
+    bad_detail_args.arguments_json = "{not json}";
+    libliui_agency_node_desc bad_action_args = editor;
+    bad_action_args.id = "bad-action-args";
+    bad_action_args.action_details = &bad_detail_args;
+    bad_action_args.action_detail_count = 1;
+    CHECK(libliui_agency_world_set_node(world, &bad_action_args) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
+
+    /* Descriptors ending before action_details keep working and ignore the
+       appended fields even when a caller fills them. */
+    libliui_agency_world *legacy_world = NULL;
+    CHECK(libliui_agency_world_create(&world_desc, &legacy_world) ==
+          LIBLIUI_RESULT_OK);
+    if (legacy_world != NULL) {
+        libliui_agency_node_desc legacy_only = editor;
+        legacy_only.id = "legacy-only";
+        legacy_only.struct_size =
+            (uint32_t)offsetof(libliui_agency_node_desc, action_details);
+        CHECK(libliui_agency_world_set_node(legacy_world, &legacy_only) ==
+              LIBLIUI_RESULT_OK);
+        char *legacy_snapshot = NULL;
+        CHECK(libliui_agency_world_snapshot_json(
+                  legacy_world, &legacy_snapshot) == LIBLIUI_RESULT_OK);
+        CHECK(legacy_snapshot != NULL &&
+              strstr(legacy_snapshot, "action_details") == NULL);
+        libliui_agency_string_free(legacy_snapshot);
+        libliui_agency_world_destroy(legacy_world);
+    }
+
     libliui_agency_command_desc save = {0};
     save.struct_size = (uint32_t)sizeof(save);
     save.name = "save";
@@ -304,6 +349,13 @@ int main(void) {
         CHECK(strstr(snapshot, "\"numeric\":") != NULL);
         CHECK(strstr(snapshot, "\"focus_visible\":true") != NULL);
         CHECK(strstr(snapshot, "\"active\":true") != NULL);
+        CHECK(strstr(snapshot,
+                     "\"actions\":[\"focus\",\"set_text\"]") != NULL);
+        CHECK(strstr(snapshot,
+                     "\"action_details\":[{\"name\":\"focus\","
+                     "\"description\":\"Focus the editor\","
+                     "\"arguments\":{\"type\":\"object\"},"
+                     "\"example\":{}}]") != NULL);
         libliui_agency_string_free(snapshot);
     }
     char *describe = NULL;
