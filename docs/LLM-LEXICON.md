@@ -47,6 +47,7 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 |---|---|---|
 | 程序、事件循环 | `Application::create(Backend::Wayland)`、`run`/`stop`、`watch_fd`/`add_timer`/`EventSource` | 宿主入口；窗口与 Canvas 由应用拥有；事件源在事件循环线程注册并回调，可在回调内取消 |
 | 窗口、帧回调、捕获 | `Window::create`、`callbacks.frame`、`request_frame`、`capture_next`/`capture_next_async`、`inject_pointer` | 帧回调内 Canvas 有效；捕获为预乘 BGRA8；异步变体不阻塞请求帧；注入走真实窗口回调 |
+| 窗口背景模糊（毛玻璃） | `Window::set_background_blur` / `background_blur_active`；C：`libliui_core_window_set_background_blur` / `libliui_core_window_background_blur_active`（B-829） | 走 `ext-background-effect-v1` blur capability；需同时 `set_transparent(true)`；模糊区域是窗口内容（不含 CSD 阴影边距），随 resize/maximize/restore 重发；无协议/能力时静默无效果且返回 OK；能力变化自动请求重绘；不透明窗口不请求模糊 |
 | 字体族 | `libliui_core_font_desc`、`Application::set_fonts`、`libliui_core_text_context_create_with_fonts`、`Style::font_family` | 五族字体名；同名 descriptor 供窗口与 headless 测量复用；可按节点选 alternate |
 | 画布、窗口内容 | `libliui::core::Canvas` | 帧内有效；逻辑窗口坐标；`Canvas::from_native` 可在 custom leaf 内桥接原始画布 |
 | 路径、形状 | `Path::create()` + `rect`/`rounded_rect`/`ellipse`/`circle`/`arc`/`move_to`/`line_to`/`quad_to`/`cubic_to`/`arc_to`/`close` | Path 可提前构造；几何是逻辑坐标 |

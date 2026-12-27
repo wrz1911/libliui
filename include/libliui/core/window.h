@@ -517,6 +517,28 @@ libliui_core_window_set_transparent(libliui_core_window *window,
                                     bool transparent);
 
 /*
+ * Requests compositor background blur behind the window content through
+ * ext-background-effect-v1. The blur region is the window content (excluding
+ * client-side shadow margins) and follows resize/maximize/restore geometry.
+ * Blur is only requested while the window is transparent (set_transparent)
+ * and the compositor advertises the blur capability; otherwise the call is a
+ * no-op that returns OK and the window keeps plain transparency. The effect
+ * is applied on the next present/commit. Must run on the application's
+ * event-loop thread.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_background_blur(libliui_core_window *window,
+                                        bool enabled);
+
+/*
+ * Reports whether background blur is currently effective for the window:
+ * blur was requested, the window is transparent and the bound compositor
+ * advertises the blur capability. Returns false for null/invalid windows.
+ */
+LIBLIUI_API bool
+libliui_core_window_background_blur_active(libliui_core_window *window);
+
+/*
  * Sets the text-input/IME caret and surrounding-text state for a window.
  * Coordinates are relative to the window content area. Passing NULL disables
  * text input. The library copies the surrounding text before returning and

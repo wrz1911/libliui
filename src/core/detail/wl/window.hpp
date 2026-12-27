@@ -189,6 +189,13 @@ namespace libliui::wl {
         void set_min_size(int width, int height);
         // Shadow margin and the band outside the geometry that still resizes (logical px); only used with CSD.
         void set_shadow(int margin, int resize_border);
+        // Requests compositor background blur behind the window content via
+        // ext-background-effect-v1. The blur region is the window content
+        // (excluding CSD shadow margins) and follows geometry changes. It is
+        // applied only while the compositor advertises blur; otherwise it
+        // degrades silently to plain transparency.
+        void set_background_blur(bool enabled);
+        bool background_blur_active() const;
 
         void move();
         void resize(uint32_t xdg_edges);
@@ -289,6 +296,8 @@ namespace libliui::wl {
         void on_scale_changed() override;
         void on_frame_done() override;
         void update_margin();
+        void ensure_background_effect();
+        void update_background_blur();
         void clear_pointer_constraint();
         void clear_pending_color();
         void on_color_ready(wp_image_description_v1 *description);
@@ -308,6 +317,7 @@ namespace libliui::wl {
         zwp_locked_pointer_v1 *locked_pointer_ = nullptr;
         zwp_confined_pointer_v1 *confined_pointer_ = nullptr;
         wp_color_management_surface_v1 *color_surface_ = nullptr;
+        ext_background_effect_surface_v1 *background_effect_ = nullptr;
         wp_image_description_v1 *pending_color_description_ = nullptr;
         std::vector<PendingPresentation> presentation_feedback_;
         std::optional<double> last_present_latency_ms_;
@@ -321,6 +331,11 @@ namespace libliui::wl {
         bool maximized_ = false, fullscreen_ = false, activated_ = false, tiled_ = false;
         bool csd_ = true;
         int shadow_ = 0, resize_border_ = 0, margin_ = 0;
+        bool background_blur_requested_ = false;
+        bool background_blur_applied_ = false;
+        std::uint64_t background_blur_capability_seq_ = 0;
+        int background_blur_x_ = 0, background_blur_y_ = 0;
+        int background_blur_w_ = 0, background_blur_h_ = 0;
         uint32_t ack_serial_ = 0;
         bool configured_ = false, needs_ack_ = false, geometry_dirty_ = true;
     };

@@ -197,6 +197,10 @@ namespace libliui::wl {
         presentation_feedback_.clear();
         clear_pointer_constraint();
         clear_pending_color();
+        if (background_effect_ != nullptr) {
+            ext_background_effect_surface_v1_destroy(background_effect_);
+            background_effect_ = nullptr;
+        }
         if (color_surface_ != nullptr) {
             wp_color_management_surface_v1_destroy(color_surface_);
             color_surface_ = nullptr;
@@ -635,6 +639,71 @@ namespace libliui::wl {
         update_margin();
     }
 
+    void Window::set_background_blur(bool enabled) {
+        background_blur_requested_ = enabled;
+    }
+
+    bool Window::background_blur_active() const {
+        return background_blur_requested_ &&
+               display_.background_blur_available();
+    }
+
+    void Window::ensure_background_effect() {
+        if (background_effect_ == nullptr &&
+            display_.background_effect != nullptr) {
+            background_effect_ =
+                ext_background_effect_manager_v1_get_background_effect(
+                    display_.background_effect, surface_);
+        }
+    }
+
+    void Window::update_background_blur() {
+        ensure_background_effect();
+        if (background_effect_ == nullptr) {
+            return;
+        }
+        const bool capability_changed =
+            background_blur_capability_seq_ !=
+            display_.background_effect_capability_seq;
+        if (capability_changed) {
+            background_blur_capability_seq_ =
+                display_.background_effect_capability_seq;
+        }
+        const bool should_apply =
+            background_blur_requested_ &&
+            display_.background_blur_available();
+        const int x = margin_, y = margin_;
+        const int width = width_, height = height_;
+        const bool geometry_changed =
+            x != background_blur_x_ || y != background_blur_y_ ||
+            width != background_blur_w_ || height != background_blur_h_;
+        if (should_apply) {
+            if ((!background_blur_applied_ || capability_changed ||
+                 geometry_changed) &&
+                width > 0 && height > 0) {
+                wl_region *region =
+                    wl_compositor_create_region(display_.compositor);
+                if (region != nullptr) {
+                    wl_region_add(region, x, y, width, height);
+                    ext_background_effect_surface_v1_set_blur_region(
+                        background_effect_, region);
+                    wl_region_destroy(region);
+                    background_blur_applied_ = true;
+                    background_blur_x_ = x;
+                    background_blur_y_ = y;
+                    background_blur_w_ = width;
+                    background_blur_h_ = height;
+                }
+            }
+        } else if (background_blur_applied_ || capability_changed) {
+            ext_background_effect_surface_v1_set_blur_region(
+                background_effect_, nullptr);
+            background_blur_applied_ = false;
+            background_blur_x_ = background_blur_y_ = 0;
+            background_blur_w_ = background_blur_h_ = 0;
+        }
+    }
+
     void Window::activate(const std::string &token, wl_surface *source) {
         if (!display_.activation) {
             return;
@@ -790,6 +859,7 @@ namespace libliui::wl {
             int b = margin_ ? resize_border_ : 0;
             set_input_region(margin_ - b, margin_ - b, width_ + 2 * b, height_ + 2 * b);
         }
+        update_background_blur();
         request_presentation_feedback();
         request_frame();
     }

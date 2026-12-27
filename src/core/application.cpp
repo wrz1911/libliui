@@ -209,6 +209,9 @@ libliui_core_application_create(const libliui_core_application_desc *desc,
         app->loop = std::make_unique<libliui::Loop>();
         if (desc->backend == LIBLIUI_CORE_BACKEND_WAYLAND) {
             app->wayland = std::make_unique<WaylandState>(*app->loop);
+            app->wayland->display.on_background_effect_changed = [raw = app.get()] {
+                refresh_background_blur_windows(raw);
+            };
         }
         *out = app.release();
         return LIBLIUI_RESULT_OK;
@@ -254,6 +257,9 @@ libliui_core_application_set_fonts(libliui_core_application *app,
         app->wayland.reset();
         auto replacement =
             std::make_unique<WaylandState>(*app->loop, spec);
+        replacement->display.on_background_effect_changed = [app] {
+            refresh_background_blur_windows(app);
+        };
         app->wayland = std::move(replacement);
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {

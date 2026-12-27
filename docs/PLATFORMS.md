@@ -103,6 +103,9 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 可选扩展：
 
 - `wlr-layer-shell`（桌面歌词、浮层等）；
+- `ext-background-effect-v1`（staging；合成器背景模糊。仅在窗口
+  `set_transparent(true)` 且合成器声明 blur capability 时请求，缺失或能力变化时
+  静默退化为纯透明；能力变化会自动请求重绘）；
 - `xdg-toplevel-icon`（窗口图标名称，KWin 已支持）；
 - `wl_shm`（像素窗口图标的 ARGB8888 共享内存缓冲）；
 - `primary-selection-unstable-v1`（主选区复制与异步读取，KWin 已支持）；

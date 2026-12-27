@@ -536,6 +536,16 @@ public:
         return to_expected(libliui_core_window_set_transparent(handle_, transparent));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    set_background_blur(bool enabled) const {
+        return to_expected(
+            libliui_core_window_set_background_blur(handle_, enabled));
+    }
+
+    [[nodiscard]] bool background_blur_active() const {
+        return libliui_core_window_background_blur_active(handle_);
+    }
+
     [[nodiscard]] std::expected<void, Error> set_fullscreen(bool fullscreen) const {
         return to_expected(libliui_core_window_set_fullscreen(handle_, fullscreen));
     }

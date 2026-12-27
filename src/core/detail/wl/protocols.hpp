@@ -8,6 +8,7 @@
 
 #include "cursor-shape-v1-client.h"
 #include "color-management-v1-client.h"
+#include "ext-background-effect-v1-client.h"
 #include "fractional-scale-v1-client.h"
 #include "pointer-constraints-unstable-v1-client.h"
 #include "presentation-time-client.h"

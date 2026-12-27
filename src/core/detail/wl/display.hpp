@@ -66,6 +66,9 @@ namespace libliui::wl {
         xdg_activation_v1 *activation = nullptr;
         xdg_toplevel_icon_manager_v1 *toplevel_icon = nullptr;
         zwlr_layer_shell_v1 *layer_shell = nullptr;
+        ext_background_effect_manager_v1 *background_effect = nullptr;
+        uint32_t background_effect_capabilities = 0;
+        uint64_t background_effect_capability_seq = 0;
         wl_data_device_manager *data_device_manager = nullptr;
         zwp_primary_selection_device_manager_v1 *primary_selection = nullptr;
         zwp_tablet_manager_v2 *tablet_manager = nullptr;
@@ -74,6 +77,17 @@ namespace libliui::wl {
 
         std::unique_ptr<Input> input;
         std::unique_ptr<Clipboard> clipboard;
+
+        // True when the compositor advertises background blur through
+        // ext-background-effect-v1.
+        bool background_blur_available() const {
+            return background_effect != nullptr &&
+                   (background_effect_capabilities &
+                    EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) != 0;
+        }
+        // Runs when the background-effect capabilities event changes flags;
+        // the owner can schedule a frame so blur regions are re-sent.
+        std::move_only_function<void()> on_background_effect_changed;
 
         // Registry plumbing.
         void add_output(uint32_t global_name, uint32_t ver);

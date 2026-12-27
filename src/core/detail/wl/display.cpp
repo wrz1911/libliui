@@ -68,6 +68,23 @@ namespace libliui::wl {
         .done = [](void *, wp_color_manager_v1 *) {},
     };
 
+    static const ext_background_effect_manager_v1_listener
+        background_effect_listener{
+            .capabilities =
+                [](void *data, ext_background_effect_manager_v1 *,
+                   uint32_t flags) {
+                    auto *d = static_cast<Display *>(data);
+                    const uint32_t previous =
+                        d->background_effect_capabilities;
+                    d->background_effect_capabilities = flags;
+                    ++d->background_effect_capability_seq;
+                    if (previous != flags &&
+                        d->on_background_effect_changed) {
+                        d->on_background_effect_changed();
+                    }
+                },
+        };
+
     static void on_global(void *data, wl_registry *reg, uint32_t name, const char *iface, uint32_t ver) {
         auto *d = static_cast<Display *>(data);
         auto is = [&](const wl_interface &i) {
@@ -129,6 +146,12 @@ namespace libliui::wl {
             xdg_toplevel_icon_manager_v1_add_listener(d->toplevel_icon, &icon_listener, nullptr);
         } else if (is(zwlr_layer_shell_v1_interface) && !d->layer_shell) {
             bind(reg, name, &zwlr_layer_shell_v1_interface, ver, 4, d->layer_shell);
+        } else if (is(ext_background_effect_manager_v1_interface) &&
+                   !d->background_effect) {
+            bind(reg, name, &ext_background_effect_manager_v1_interface, ver, 1,
+                 d->background_effect);
+            ext_background_effect_manager_v1_add_listener(
+                d->background_effect, &background_effect_listener, d);
         } else if (is(wl_data_device_manager_interface) && !d->data_device_manager) {
             bind(reg, name, &wl_data_device_manager_interface, ver, 3, d->data_device_manager);
         } else if (is(zwp_primary_selection_device_manager_v1_interface) && !d->primary_selection) {
@@ -305,6 +328,7 @@ namespace libliui::wl {
             }
         };
         release(layer_shell);
+        release(background_effect);
         release(toplevel_icon);
         release(shm);
         release(activation);

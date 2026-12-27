@@ -3283,3 +3283,30 @@
   Announcement：`immediate`(2) 与 `chunk-49`(1)；Python 事件监听需泵
   GLib.MainContext）、`agency_host.c_abi`、ABI 符号/头、`ui.accessibility`、
   `core.llm_api_index` 通过（未跑全量）。
+- **合成器背景模糊（2026-12-27，B-829）**：绑定 staging
+  `ext-background-effect-v1`（`Display::background_effect`，capabilities 监听存
+  flags 与能力序号；`on_background_effect_changed` 在 flags 变化时通知，应用层
+  `refresh_background_blur_windows` 让“已请求模糊且透明”的就绪窗口重绘）。
+  窗口内部 `wl::Window::set_background_blur(bool)` 存**有效请求**（core 侧传
+  `background_blur && transparent`）；`background_blur_active()` 只在请求有效且
+  compositor 有 blur capability 时为真。effect 对象懒创建、析构时 destroy；
+  `prepare_present()` 调 `update_background_blur()`：区域为窗口内容
+  `(margin_, margin_, width_, height_)`（surface-local 逻辑坐标，排除 CSD 阴影
+  边距），只在 `[!applied || 能力序号变化 || 几何变化]` 时 `set_blur_region`；失效
+  时发 null；`set_blur_region` 是双缓冲状态，由 Vulkan WSI 的 present/commit 生效。
+  公开 API：`libliui_core_window_set_background_blur`（不支持也返回 OK，静默退化；
+  事件循环线程/窗口就绪校验）与 `libliui_core_window_background_blur_active`
+  （null/非 owner/未就绪 false），C++ `Window::set_background_blur` /
+  `background_blur_active`；`libliui_core_window.background_blur` 默认 false，
+  `set_transparent` 与 `set_background_blur` 互相把有效值同步给 native；不透明时
+  不请求模糊。协议 XML 已加入 `add_wayland_protocols` 与 `protocols.hpp`。
+  区域目前只支持整个内容矩形（无圆角/自定义区域）；toplevel 与 popup 表面临时都
+  可用（按窗口内容）。新增 2 个 core C 符号（188），core 头快照与 LLM-API-INDEX
+  已同步。定向测试 `core.background_blur_wayland`
+  （tests/core/test_background_blur.cpp，`WAYLAND_DISPLAY=wayland-1`）：本机 KWin
+  实测协议存在且 blur capability 可用；校验不透明不激活、透明后激活、关闭/重开、
+  resize/maximize/restore 保持、再次不透明自动清除与 null 参数；`--hold-ms N`
+  可保持透明+模糊窗口供人工核对。WAYLAND_DEBUG 确认 `get_background_effect` 与
+  带 `(24,24,width,height)` 的 `set_blur_region`；用 spectacle 截屏（Konsole 密集
+  文本为背景）确认窗口区域内的背景文字被明显模糊。能力运行时变化的重绘回调只按
+  代码路径实现，未用合成器开关实际演练；未跑全量测试。

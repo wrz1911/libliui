@@ -201,6 +201,7 @@ struct libliui_core_window {
     unsigned device_lost_retries = 0;
     bool ready = false;
     bool transparent = false;
+    bool background_blur = false;
     std::uint32_t last_click_count = 0;
     std::uint32_t last_click_time = 0;
     float last_click_x = 0;
@@ -252,3 +253,7 @@ struct libliui_core_application {
     // set_fonts() called after the loop/windows started; applied at next frame.
     std::optional<libliui::text::FontSpec> pending_fonts;
 };
+
+// Requests a frame for every ready window that asked for background blur
+// while transparent; used when compositor blur capability changes.
+void refresh_background_blur_windows(libliui_core_application *app) noexcept;

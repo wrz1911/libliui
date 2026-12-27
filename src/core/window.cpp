@@ -962,6 +962,18 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
 
 } // namespace
 
+void refresh_background_blur_windows(libliui_core_application *app) noexcept {
+    if (app == nullptr) {
+        return;
+    }
+    for (const auto &[id, window] : app->windows) {
+        if (window != nullptr && window->ready && window->native != nullptr &&
+            window->background_blur && window->transparent) {
+            schedule_window_render(app, id);
+        }
+    }
+}
+
 libliui_core_window::~libliui_core_window() {
     if (target != nullptr && app != nullptr && app->wayland != nullptr) {
         app->wayland->renderer.destroy_target(target);
@@ -1743,10 +1755,46 @@ libliui_core_window_set_transparent(libliui_core_window *window, bool transparen
     }
     if (window->transparent != transparent) {
         window->transparent = transparent;
+        window->native->set_background_blur(window->background_blur &&
+                                            window->transparent);
         window->dirty = true;
         schedule_window_render(app, window->id);
     }
     return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_set_background_blur(libliui_core_window *window,
+                                        bool enabled) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr ||
+        !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (window->background_blur != enabled) {
+        window->background_blur = enabled;
+        window->native->set_background_blur(window->background_blur &&
+                                            window->transparent);
+        window->dirty = true;
+        schedule_window_render(app, window->id);
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" bool libliui_core_window_background_blur_active(
+    libliui_core_window *window) {
+    if (window == nullptr || window->app == nullptr ||
+        window->app->owner != std::this_thread::get_id() ||
+        window->native == nullptr) {
+        return false;
+    }
+    return window->native->background_blur_active();
 }
 
 extern "C" libliui_result
