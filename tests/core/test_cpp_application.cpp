@@ -128,9 +128,15 @@ void event_source_failures() {
     CHECK(writer.has_value());
 
     std::optional<EventSource> periodic;
+    long long periodic_elapsed_ms = -1;
+    const auto periodic_start = std::chrono::steady_clock::now();
     auto periodic_created = application->add_timer(1ms, 1ms, [&] {
         periodic_count += 1;
         if (periodic_count == 3 && periodic.has_value()) {
+            periodic_elapsed_ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - periodic_start)
+                    .count();
             CHECK(periodic->cancel().has_value());
             if (fd_calls == 1) {
                 (void)libliui_core_application_stop(raw);
@@ -157,6 +163,9 @@ void event_source_failures() {
     CHECK(written == 1);
     CHECK(writer_fired == 1);
     CHECK(periodic_count == 3);
+    // Three 1 ms timer periods actually fire promptly; accuracy=0 used to
+    // apply sd-event's 250 ms default slack and take over 700 ms.
+    CHECK(periodic_elapsed_ms >= 0 && periodic_elapsed_ms < 150);
     CHECK(canceled_fired == 0);
     CHECK(watchdog_fired == 0);
     CHECK((seen_events & EventFlag::read) == EventFlag::read);

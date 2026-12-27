@@ -3410,3 +3410,16 @@
   共 7 项通过（未跑全量）。
 - 应用侧现象：litty 的 host-only `litty.consent` 审批对话节点在 hello 审批后加入时
   AT-SPI 看不到；修复后 AT-SPI 树出现 `Agent access request` dialog 与 allow/deny 动作。
+
+### 2026-12-28：sd-event 定时器默认 250ms 松弛（性能修复）
+
+- `Loop::at` 调用 `sd_event_add_time(..., accuracy=0)`；accuracy=0 选择 sd-event 的默认
+  定时器松弛（实测 250ms），导致 16ms 的 World tick/输入轮询实际约 250ms 一次：
+  LAP round-trip 250ms、hello 500ms、`lap capture` 慢，空闲 CPU 反因 4Hz 唤醒而低。
+- 修复：传 `kTimerAccuracyUs = 1000`（1ms）；`core.cpp_application` 增加回归（3 个 1ms
+  周期定时实际 <150ms，旧值约 750ms）。无公共头/ABI 变化。
+- 验证：libliui `core.cpp_application` / `core.abi_headers` / `core.abi_symbols` 通过；
+  litty 端 `terminal.status` 往返 250ms → 17ms、hello 500ms → ~48ms；配合 litty 的
+  64ms/16ms 双定时器后空闲 CPU：无 LAP 0.17%、有 LAP 无客户端 0.25–0.5%、有连接 ~1.3–1.7%。
+- 遗留：`agency_host_tick` 的 AT-SPI sync 每 tick 约 0.13ms；有连接时 16ms 快 tick
+  的空闲 CPU 约 1.3–1.7%（单核），后续可在 World 未变化时跳过 sync 或事件驱动。

@@ -182,8 +182,13 @@ Loop::TimerId Loop::at(Clock::time_point when, std::function<void()> fn) {
     timer->fn = std::move(fn);
     const TimerId id = timer->id;
 
-    const int rc = sd_event_add_time(
-        event_, &timer->source, CLOCK_MONOTONIC, fire_at, 0, on_timer, timer.get());
+    // accuracy=0 selects sd-event's default slack (currently 250 ms), which
+    // delays 16 ms polling/input timers by an order of magnitude. Keep the
+    // slack at 1 ms so terminal input and LAP polling stay responsive.
+    constexpr std::uint64_t kTimerAccuracyUs = 1000;
+    const int rc = sd_event_add_time(event_, &timer->source, CLOCK_MONOTONIC,
+                                     fire_at, kTimerAccuracyUs, on_timer,
+                                     timer.get());
     if (rc < 0) {
         log::error("libliui: sd_event_add_time failed: {}", -rc);
         return 0;
