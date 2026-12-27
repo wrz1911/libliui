@@ -38,10 +38,15 @@ Canvas 细节状态并作为唯一所有者同步公共语义；World 保存带 
 
 | 模块 | 职责 | 依赖 |
 |---|---|---|
-| `libliui_agency` | World / Node / Event / Command / Session / Grant / Time / JSON-RPC / handler 路由 | 仅内部 JSON |
+| `libliui_agency` | World / Node / Event / Command / Session / Grant / Time / JSON-RPC / handler 路由；固定网格文本表面投影（`text_surface.h`） | 仅内部 JSON |
 
 `libliui_agency` 不依赖 core 或 ui，因此 World 可用于无头、离屏、测试、AT 和
 Agent 场景；它也可以独立于具体窗口或渲染后端运行。
+
+固定网格文本表面投影（G10）是 `libliui_agency` 的通用语义能力：输入可见行的
+cell 簇与窗口几何，输出 terminal 节点的 `value`、逐码点 `text.rects`、
+`caret`/`anchor` 与 cell ↔ 字节偏移映射；不绘制、不改 World，由宿主经既有
+`world_set_node` 发布，LAP 与 AT-SPI 因此共享同一份文本语义。
 
 ### 2.3 World 投影模块
 

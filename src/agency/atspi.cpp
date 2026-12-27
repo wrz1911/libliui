@@ -127,6 +127,9 @@ std::uint32_t map_role(std::string_view role) {
     if (role == "dialog") {
         return LIBLIUI_UI_A11Y_ROLE_DIALOG;
     }
+    if (role == "terminal") {
+        return LIBLIUI_UI_A11Y_ROLE_TERMINAL;
+    }
     return LIBLIUI_UI_A11Y_ROLE_GENERIC;
 }
 

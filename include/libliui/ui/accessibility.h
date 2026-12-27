@@ -31,7 +31,8 @@ typedef enum libliui_ui_a11y_role {
     LIBLIUI_UI_A11Y_ROLE_SCROLL_PANE,
     LIBLIUI_UI_A11Y_ROLE_MENU,
     LIBLIUI_UI_A11Y_ROLE_MENU_ITEM,
-    LIBLIUI_UI_A11Y_ROLE_DIALOG
+    LIBLIUI_UI_A11Y_ROLE_DIALOG,
+    LIBLIUI_UI_A11Y_ROLE_TERMINAL
 } libliui_ui_a11y_role;
 
 typedef enum libliui_ui_a11y_node_flags {

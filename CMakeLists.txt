@@ -350,7 +350,8 @@ target_link_libraries(libliui_agency_internal PUBLIC nlohmann_json::nlohmann_jso
 # Public Agency Core C ABI. Transports and AT projections build on this; the
 # nlohmann_json dependency stays internal and is not part of the public headers.
 add_library(libliui_agency SHARED
-    src/agency/agency.cpp)
+    src/agency/agency.cpp
+    src/agency/text_surface.cpp)
 add_library(libliui::agency ALIAS libliui_agency)
 set_target_properties(libliui_agency PROPERTIES
     CXX_VISIBILITY_PRESET hidden
@@ -374,6 +375,7 @@ set_property(TARGET libliui_agency APPEND PROPERTY
 if(LIBLIUI_BUILD_STATIC)
     add_library(libliui_agency_static STATIC
         src/agency/agency.cpp
+        src/agency/text_surface.cpp
         src/core/detail/agency/world.cpp
         src/core/detail/agency/protocol.cpp)
     add_library(libliui::agency_static ALIAS libliui_agency_static)

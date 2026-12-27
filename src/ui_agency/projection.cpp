@@ -43,7 +43,7 @@ namespace {
 
     bool valid_node(const libliui_ui_a11y_node &node) noexcept {
         if (node.struct_size < sizeof(node) ||
-            node.role > LIBLIUI_UI_A11Y_ROLE_DIALOG ||
+            node.role > LIBLIUI_UI_A11Y_ROLE_TERMINAL ||
             (node.flags & ~kKnownA11yFlags) != 0u ||
             !valid_text(node.name, node.name_length) ||
             !valid_text(node.value, node.value_length) ||
@@ -114,6 +114,8 @@ namespace {
                 return "menu_item";
             case LIBLIUI_UI_A11Y_ROLE_DIALOG:
                 return "dialog";
+            case LIBLIUI_UI_A11Y_ROLE_TERMINAL:
+                return "terminal";
         }
         return "generic";
     }

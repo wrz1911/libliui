@@ -375,7 +375,13 @@ Agent 身上的脚镣。这里只保留权利与义务的说明；至于某种�
   x/y/width/height 矩形（窗口坐标），供 AT-SPI Text 字符几何使用，开启精确
   逐字符命中/选区时由应用提供；缺省时桥退回均分近似。文本内容与视觉样式
   来自同一份状态。C 结构对应 `libliui_agency_node_desc.text_rects`
-  （连续 4 个 double/矩形）与 `text_rect_count`。
+  （连续 4 个 double/矩形）与 `text_rect_count`。`caret`/`anchor` 是 value 的
+  UTF-8 **字节偏移**，`rects` 数量等于 value 的**码点数**；AT-SPI 桥在字节偏移
+  与字符偏移之间转换。固定网格（终端式）文本表面由 `libliui_agency` 的
+  `libliui_agency_text_surface_measure/_project/_offset/_position`
+  （`agency/text_surface.h`，G10）统一生成 `value`、逐码点 `rects`、
+  `caret`/`anchor`、`role="terminal"` 与 cell ↔ 字节偏移互转；投影是纯函数，
+  不绘制、不改 World，仍由 `libliui_agency_world_set_node` 发布。
 - `state.focus_visible` 与 `state.active` 是独立语义；`numeric` 仅在节点声明
   `HAS_NUMERIC` 时出现，包含 value/min/max/increment；`help_text` 是操作提示，
   不等同于 description。

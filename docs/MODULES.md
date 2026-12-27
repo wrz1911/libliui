@@ -16,7 +16,7 @@ World 与投影是独立模块，core/ui 不反向依赖它们：
 
 | 目标 | 角色 | 依赖 | 说明 |
 |---|---|---|---|
-| `libliui_agency` | World 语义内核 | 内部 JSON | World / Node / Event / Command / Session / Grant / Time / JSON-RPC |
+| `libliui_agency` | World 语义内核 | 内部 JSON | World / Node / Event / Command / Session / Grant / Time / JSON-RPC / 固定网格文本表面投影 |
 | `libliui_ui_agency` | UI → World 投影 | `libliui_agency`、`libliui_ui` | 公共 UI 无障碍快照与动作进入 World |
 | `libliui_canvas_agency` | Canvas → World 投影 | `libliui_agency`、`libliui_core` | Canvas 状态、语义对象与对象 action 进入 World |
 | `libliui_agency_atspi` | World → AT-SPI 投影 | `libliui_agency`、`libliui_ui` | World 与系统无障碍树的双向语义映射 |

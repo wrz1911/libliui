@@ -8,6 +8,7 @@
 
 #include "libliui/agency/agency.h"
 #include "libliui/agency/atspi.h"
+#include "libliui/agency/text_surface.h"
 
 namespace {
     std::atomic<int> action_count{0};
@@ -160,6 +161,68 @@ namespace {
         node.bounds[3] = 24.0;
         libliui_agency_world_set_node(world, &node);
     }
+
+    void set_terminal(libliui_agency_world *world) {
+        const char *actions[] = {"focus"};
+        const char *wide = "界";
+        const char *combining = "e\xCC\x81";
+        libliui_agency_text_cell cells0[2]{};
+        cells0[0].struct_size = sizeof(cells0[0]);
+        cells0[0].utf8 = "A";
+        cells0[0].utf8_length = 1;
+        cells0[0].column = 0;
+        cells0[0].span = 1;
+        cells0[1].struct_size = sizeof(cells0[1]);
+        cells0[1].utf8 = wide;
+        cells0[1].utf8_length = 3;
+        cells0[1].column = 2;
+        cells0[1].span = 2;
+        libliui_agency_text_cell cells1[1]{};
+        cells1[0].struct_size = sizeof(cells1[0]);
+        cells1[0].utf8 = combining;
+        cells1[0].utf8_length = 3;
+        cells1[0].column = 0;
+        cells1[0].span = 1;
+        libliui_agency_text_surface_line lines[2]{};
+        lines[0].struct_size = sizeof(lines[0]);
+        lines[0].cells = cells0;
+        lines[0].cell_count = 2;
+        lines[1].struct_size = sizeof(lines[1]);
+        lines[1].cells = cells1;
+        lines[1].cell_count = 1;
+        libliui_agency_text_surface surface{};
+        surface.struct_size = sizeof(surface);
+        surface.lines = lines;
+        surface.line_count = 2;
+        surface.origin_x = 10.0;
+        surface.origin_y = 160.0;
+        surface.cell_width = 8.0;
+        surface.cell_height = 16.0;
+        surface.caret = 2;  /* first byte of the wide cluster */
+        surface.anchor = 0; /* selection covers "A " */
+        surface.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                        LIBLIUI_AGENCY_NODE_FOCUSED;
+        surface.id = "terminal";
+        surface.parent = "root";
+        surface.name = "Terminal";
+        surface.description = "fixture terminal";
+        surface.help_text = "Type to send input";
+        surface.bounds[0] = 10.0;
+        surface.bounds[1] = 150.0;
+        surface.bounds[2] = 240.0;
+        surface.bounds[3] = 40.0;
+        surface.actions = actions;
+        surface.action_count = 1;
+        libliui_agency_node_desc node{};
+        node.struct_size = sizeof(node);
+        char value[64]{};
+        double rects[24]{};
+        if (libliui_agency_text_surface_project(&surface, &node, value,
+                                                sizeof(value), rects, 6) ==
+            LIBLIUI_RESULT_OK) {
+            libliui_agency_world_set_node(world, &node);
+        }
+    }
 } // namespace
 
 int main(int argc, char **argv) {
@@ -192,6 +255,7 @@ int main(int argc, char **argv) {
     set_slider(world, 25.0);
     set_editor(world, 0, 0, "idle");
     set_generic(world);
+    set_terminal(world);
 
     libliui_agency_atspi_desc adapter_desc{};
     adapter_desc.struct_size = sizeof(adapter_desc);

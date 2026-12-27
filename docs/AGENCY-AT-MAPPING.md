@@ -58,9 +58,46 @@ AT-SPI 的 `unknown`，不会误作 `grouping`。
 | `menu` | `MENU` | `menu` |
 | `menu_item` | `MENU_ITEM` | `menu item` |
 | `dialog` | `DIALOG` | `dialog` |
+| `terminal` | `TERMINAL` | `terminal`（AT-SPI role 60，`ATSPI_ROLE_TERMINAL`） |
 | 其他 | `GENERIC` | `unknown` |
 
-## 3. 动作与文本桥
+## 3. 固定网格文本表面（G10）
+
+终端式固定网格文本统一经 `libliui_agency` 导出
+`libliui_agency_text_surface_measure` / `_project` / `_offset` / `_position`
+（`include/libliui/agency/text_surface.h`）。投影本身不绘制、不修改 World；
+宿主把得到的 `libliui_agency_node_desc` 交给
+`libliui_agency_world_set_node`，因此 LAP 快照与 AT-SPI 观察同一个 terminal
+节点。完整规则写在头文件注释里，要点：
+
+- 输入是**可见窗口**的行与 cell 簇：每个簇是 UTF-8 文本，带零起始列号与跨列数
+  （宽字符用 2）；同行簇必须按列递增且不重叠，未覆盖的列按空格补入。可空簇是
+  占 `span` 列的空白格。
+- 几何契约：`(origin_x, origin_y)` 是 cell (0,0) 左上角，每格
+  `cell_width x cell_height`（窗口坐标/逻辑像素）。每行第 n 行 y 为
+  `origin_y + n * cell_height`。
+- `value` 以 `\n` 连接各行（末尾无换行）；`text.rects` 数量等于 value 的
+  **码点数**。一个簇的所有码点（宽字符、组合序列、emoji ZWJ 序列）共享该簇的
+  跨列矩形；补位空格每列一个矩形；`\n` 是行尾的零宽矩形（高度为格高）。
+- `caret`/`anchor` 沿用 World 约定，是 value 的 **UTF-8 字节偏移**，必须落在
+  码点边界上（可以等于 value 长度）；AT-SPI 桥负责在字节偏移与字符偏移之间
+  转换。
+- `_offset` 把 (行, 列) 映射到字节偏移（宽簇尾列与行尾外列按契约回退）；
+  `_position` 把字节偏移映射回 (行, 首列, 跨列数)，组合码点/簇内码点落到同一
+  格，换行或 value 末尾得到行尾列且 span 0。
+- 投影节点固定使用 `role="terminal"` 并置 `HAS_TEXT`；其余 flags/actions 由
+  宿主给出。默认不置 `EDITABLE`：终端内容只读，输入走输入意图与显式动作。
+- 为防止巨大节点，value 上限 16 MiB、码点上限 4,194,304、cell 不得越过列
+  1,048,575；应投影可见窗口而不是整个回滚缓存。
+- 未变化的投影重复调用 `set_node` 不产生新事件（World 既有语义）；窗口滚动后
+  重新投影会改变 value 与矩形位置并产生新 revision。
+
+AT-SPI 侧：`role="terminal"` 经 `map_role` → `LIBLIUI_UI_A11Y_ROLE_TERMINAL`
+→ `AccessibleRole::terminal` → `ATSPI_ROLE_TERMINAL`，Text 接口的字符几何使用
+同一份 `text.rects`；`HAS_TEXT` 使 Text 接口存在，但节点未置 `EDITABLE` 时
+只读，AT-SPI 的写入请求只会路由到宿主声明的显式动作。
+
+## 4. 动作与文本桥
 
 - World 节点有显式 `actions` 时，适配器把全部动作按顺序交给
   `libliui_ui_a11y_node.actions`，AT-SPI Action 的 `NActions`/`GetName`/
@@ -80,11 +117,16 @@ AT-SPI 的 `unknown`，不会误作 `grouping`。
   的逐字符命中或选区。
 - AT-SPI DoAction/Value/Text 请求只改变 World，不建立第二棵 UI 树。
 
-## 4. 验证
+## 5. 验证
 
 - `agency.atspi_api`：适配器 API、同步、无总线时 start 失败路径；
 - `agency.atspi`：真实 AT-SPI 客户端验证角色（含 `generic`）、Description、
   HelpText、Value 读写、文本选区/滚动、多动作 Action 索引与 World 同步、
-  `text.rects` 的字符矩形；
+  `text.rects` 的字符矩形；fixture 的 Terminal 节点由文本表面投影生成，
+  同时验证 `terminal` 角色、宽字符/组合字符矩形、caret/选区与文本内容；
+- `agency.text_surface`：投影的定向单元测试：宽字符、组合序列、emoji ZWJ
+  序列、补位空格、换行矩形、caret/anchor 字节偏移与码点边界、`offset`/
+  `position` 双向往返、窗口滚动后的值/矩形更新、重复发布不产事件，以及非法
+  cluster/UTF-8/控制字符/重叠/越界/缓冲区不足的拒绝路径；
 - 应用侧另由 `jing.atspi`、`qimen.atspi`、Notepad/UI preview 的真实 AT-SPI
   测试覆盖同一 World 投影。

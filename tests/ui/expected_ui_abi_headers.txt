@@ -112,6 +112,7 @@ header libliui/ui/accessibility.h
     LIBLIUI_UI_A11Y_ROLE_MENU = 17
     LIBLIUI_UI_A11Y_ROLE_MENU_ITEM = 18
     LIBLIUI_UI_A11Y_ROLE_DIALOG = 19
+    LIBLIUI_UI_A11Y_ROLE_TERMINAL = 20
   struct libliui_ui_a11y incomplete
   struct libliui_ui_a11y_control_desc size=176 align=8
     field struct_size : uint32_t @byte=0

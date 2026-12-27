@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、791 个 C 符号、251 个公开头文件。
+共 32 个共享库、795 个 C 符号、252 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -37,6 +37,10 @@ libliui_agency_session_last_error
 libliui_agency_session_serve_stdio
 libliui_agency_session_serve_unix
 libliui_agency_string_free
+libliui_agency_text_surface_measure
+libliui_agency_text_surface_offset
+libliui_agency_text_surface_position
+libliui_agency_text_surface_project
 libliui_agency_world_add_action_handler
 libliui_agency_world_add_action_result_handler
 libliui_agency_world_add_command
@@ -1034,6 +1038,7 @@ include/libliui/agency/agency.h
 include/libliui/agency/atspi.h
 include/libliui/agency/atspi_export.h
 include/libliui/agency/export.h
+include/libliui/agency/text_surface.h
 include/libliui/agency_host/export.h
 include/libliui/agency_host/host.h
 include/libliui/canvas_agency/export.h

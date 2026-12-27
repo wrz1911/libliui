@@ -111,14 +111,38 @@ def main() -> int:
         slider = find_child("Amount Slider")
         editor = find_child("Editor")
         generic = find_child("Generic Node")
+        terminal = find_child("Terminal")
         if (window is None or button is None or slider is None or
-                editor is None or generic is None or
+                editor is None or generic is None or terminal is None or
                 window.get_name() != "Fixture Window" or
                 button.get_role_name() != "button" or
                 slider.get_role_name() != "slider" or
                 editor.get_role_name() not in ("text", "text field", "entry") or
+                terminal.get_role_name() != "terminal" or
                 generic.get_role_name() != "unknown"):
             print("unexpected AT-SPI tree", file=sys.stderr)
+            return 1
+        terminal_text = terminal.get_text_iface()
+        wide_rect = terminal_text.get_character_extents(
+            2, Atspi.CoordType.WINDOW)
+        combining_rect = terminal_text.get_character_extents(
+            5, Atspi.CoordType.WINDOW)
+        if (terminal_text.get_character_count() != 6 or
+                wide_rect is None or abs(wide_rect.x - 26.0) > 1.0 or
+                abs(wide_rect.y - 160.0) > 1.0 or
+                abs(wide_rect.width - 16.0) > 1.0 or
+                abs(wide_rect.height - 16.0) > 1.0 or
+                combining_rect is None or
+                abs(combining_rect.x - 10.0) > 1.0 or
+                abs(combining_rect.y - 176.0) > 1.0 or
+                abs(combining_rect.width - 8.0) > 1.0 or
+                abs(combining_rect.height - 16.0) > 1.0 or
+                terminal_text.get_caret_offset() != 2 or
+                terminal_text.get_n_selections() != 1 or
+                Atspi.Text.get_text(terminal, 0, 6) != "A 界\ne\u0301" or
+                terminal.get_n_actions() != 1 or
+                terminal.get_action_name(0) != "focus"):
+            print("unexpected AT-SPI terminal projection", file=sys.stderr)
             return 1
         if (editor.get_n_actions() != 3 or
                 editor.get_action_name(0) != "set_text_selection" or

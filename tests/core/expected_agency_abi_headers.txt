@@ -5,6 +5,7 @@ headers:
   libliui/agency/atspi.h
   libliui/agency/atspi_export.h
   libliui/agency/export.h
+  libliui/agency/text_surface.h
 header libliui/agency/agency.h
   enum libliui_agency_authorization_decision underlying=unsigned int size=4 align=4
     LIBLIUI_AGENCY_AUTHORIZATION_DENY = 0
@@ -201,3 +202,40 @@ header libliui/agency/atspi.h
   function libliui_agency_atspi_start : libliui_result (libliui_agency_atspi *)
   function libliui_agency_atspi_stop : void (libliui_agency_atspi *)
   function libliui_agency_atspi_sync : libliui_result (libliui_agency_atspi *)
+header libliui/agency/text_surface.h
+  struct libliui_agency_text_cell size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field utf8 : const char * @byte=8
+    field utf8_length : uint32_t @byte=16
+    field column : uint32_t @byte=20
+    field span : uint32_t @byte=24
+  struct libliui_agency_text_surface size=168 align=8
+    field struct_size : uint32_t @byte=0
+    field lines : const libliui_agency_text_surface_line * @byte=8
+    field line_count : uint32_t @byte=16
+    field origin_x : double @byte=24
+    field origin_y : double @byte=32
+    field cell_width : double @byte=40
+    field cell_height : double @byte=48
+    field caret : uint64_t @byte=56
+    field anchor : uint64_t @byte=64
+    field flags : uint32_t @byte=72
+    field id : const char * @byte=80
+    field parent : const char * @byte=88
+    field name : const char * @byte=96
+    field description : const char * @byte=104
+    field help_text : const char * @byte=112
+    field bounds : double[4] @byte=120
+    field actions : const char *const * @byte=152
+    field action_count : uint32_t @byte=160
+  struct libliui_agency_text_surface_line size=24 align=8
+    field struct_size : uint32_t @byte=0
+    field cells : const libliui_agency_text_cell * @byte=8
+    field cell_count : uint32_t @byte=16
+  typedef libliui_agency_text_cell = struct libliui_agency_text_cell
+  typedef libliui_agency_text_surface = struct libliui_agency_text_surface
+  typedef libliui_agency_text_surface_line = struct libliui_agency_text_surface_line
+  function libliui_agency_text_surface_measure : libliui_result (const libliui_agency_text_surface *, uint32_t *, uint32_t *)
+  function libliui_agency_text_surface_offset : libliui_result (const libliui_agency_text_surface *, uint32_t, uint32_t, uint32_t *)
+  function libliui_agency_text_surface_position : libliui_result (const libliui_agency_text_surface *, uint32_t, uint32_t *, uint32_t *, uint32_t *)
+  function libliui_agency_text_surface_project : libliui_result (const libliui_agency_text_surface *, libliui_agency_node_desc *, char *, uint32_t, double *, uint32_t)

@@ -31,6 +31,7 @@ enum class AccessibleRole : std::uint8_t {
     menu,
     menu_item,
     dialog,
+    terminal,
 };
 
 struct AccessibleNode {

@@ -66,6 +66,8 @@ namespace libliui::ui {
                 return "menu item";
             case AccessibleRole::dialog:
                 return "dialog";
+            case AccessibleRole::terminal:
+                return "terminal";
         }
         return "generic";
     }

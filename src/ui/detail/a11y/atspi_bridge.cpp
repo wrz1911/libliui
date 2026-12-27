@@ -156,6 +156,8 @@ std::uint32_t atspi_role_id(AccessibleRole role) {
             return 35;
         case AccessibleRole::dialog:
             return 16;
+        case AccessibleRole::terminal:
+            return 60; // ATSPI_ROLE_TERMINAL
         case AccessibleRole::generic:
             return 67;
     }

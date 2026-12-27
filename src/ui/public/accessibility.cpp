@@ -56,6 +56,8 @@ const char *accessible_role_name(AccessibleRole role) {
         return "menu item";
     case AccessibleRole::dialog:
         return "dialog";
+    case AccessibleRole::terminal:
+        return "terminal";
     }
     return "generic";
 }
@@ -88,7 +90,7 @@ bool valid_rect(libliui_rect rect) noexcept {
 
 bool valid_node(const libliui_ui_a11y_node &node) noexcept {
     if (node.struct_size < sizeof(node) ||
-        node.role > LIBLIUI_UI_A11Y_ROLE_DIALOG ||
+        node.role > LIBLIUI_UI_A11Y_ROLE_TERMINAL ||
         (node.flags & ~known_flags) != 0u ||
         !valid_text(node.name, node.name_length) ||
         !valid_text(node.value, node.value_length) ||

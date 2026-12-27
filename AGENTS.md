@@ -3247,3 +3247,20 @@
   圆弧和对角线仍回退给字体 shaping。框线厚度按 cell 高度与设备 scale 取整，交叉处
   用中心补丁衔接；无公共 ABI 变化；离屏像素测试验证蓝色框线跨 cell、黄色块元素
   落格，`core.cpp_application` 与 `core.canvas_core_offscreen` 通过（未跑全量）。
+- **固定网格文本表面投影（2026-12-27，B-827）**：`libliui_agency` 新增
+  `include/libliui/agency/text_surface.h` + `src/agency/text_surface.cpp`
+  （`libliui_agency_text_surface_measure/_project/_offset/_position`）。输入是可见窗口的
+  cell 簇（UTF-8、零起始列、跨列数）与窗口几何；输出 terminal 节点的 value（`\n`
+  连接行）、逐码点 `text.rects`、caret/anchor（UTF-8 字节偏移，必须在码点边界）、
+  角色/标志/动作；`_offset` 与 `_position` 做 cell ↔ 字节偏移互转（宽字符尾列、
+  组合/emoji 簇共享矩形，换行/末尾 span 0）。空簇按 span 列空格；超过 16 MiB /
+  4,194,304 码点 / 列 1,048,575 拒绝。无变化时重复 `world_set_node` 不产事件（World
+  既有语义）。`terminal` 角色已贯通 `libliui_ui_a11y_role`（尾部追加
+  `LIBLIUI_UI_A11Y_ROLE_TERMINAL`）、内部 `AccessibleRole::terminal`、AT-SPI role 60
+  与 `agency/atspi.cpp` 的 `map_role`。新增 4 个 agency C 符号（59）、agency 头快照、
+  ui 头快照（tests/ui）与 LLM-API-INDEX 同步；定向测试 `agency.text_surface`
+  （宽/组合/emoji、offset/position、滚动、重复发布、非法输入）、`agency.atspi_api`、
+  `agency.atspi`（fixture 用投影生成 Terminal，真实 AT-SPI 验证 terminal 角色、
+  字符矩形、caret/选区与文本）、ABI 符号/头、`ui.accessibility`、
+  `ui_agency.projection`、`ui.control_accessibility`、`core.xun_accessibility` 通过
+  （未跑全量）。
