@@ -3382,3 +3382,18 @@
   `agency.abi_headers`、`agency.abi_symbols`、`core.llm_api_index`、
   `core.abi_inventory` 共 7 项通过。
 - 下一步：litty 为 `scroll` / `set_text_selection` 填 schema 并用真实 LAP 验证。
+
+### 2026-12-28：宿主 focus 注入钩子（支撑终端焦点上报的端到端测试）
+
+- 新增 `libliui_core_window_inject_focus(libliui_core_window *, bool focused)` 与 C++
+  `Window::inject_focus`：走与真实合成器焦点事件相同的 `callbacks.focus` 路径
+  （不移动合成器键盘焦点），之后 `schedule_after_input`；`window == nullptr` 返回
+  `INVALID_ARGUMENT`，`window->app == nullptr` 返回 `INVALID_STATE`。与
+  `inject_key`/`inject_pointer` 同属主机级注入钩子，供 LAP 与应用测试使用。
+- 目的：LAP `input.inject` 可合成焦点变化，端到端验证应用对 DEC 1004 的
+  `CSI I`/`CSI O` 焦点上报（litty 接入）。
+- 已同步 `tests/core/expected_core_abi.txt`（新增符号）、
+  `tests/core/expected_core_abi_headers.txt`（`abi_header_snapshot.py --surface core
+  --write`）与 `docs/LLM-API-INDEX.md`（`check_llm_api_index.py --write`）；
+  定向测试 `core.abi_symbols` / `core.abi_headers` / `core.llm_api_index` /
+  `core.abi_inventory` 通过（未跑全量）。

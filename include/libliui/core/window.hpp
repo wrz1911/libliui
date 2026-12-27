@@ -323,6 +323,13 @@ public:
             handle_, &public_event));
     }
 
+    // Dispatches the window focus callback without changing compositor focus.
+    [[nodiscard]] std::expected<void, Error>
+    inject_focus(bool focused) const {
+        return to_expected(
+            libliui_core_window_inject_focus(handle_, focused));
+    }
+
     [[nodiscard]] std::expected<void, Error>
     inject_text_input(const TextInputEvent &event) const {
         if (event.preedit.size() >

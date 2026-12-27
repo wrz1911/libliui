@@ -305,11 +305,12 @@ LIBLIUI_API void libliui_core_window_destroy(libliui_core_window *window);
 LIBLIUI_API libliui_result libliui_core_window_request_frame(libliui_core_window *window);
 
 /*
- * Synthesizes pointer/key/touch input through the same Window callbacks as
- * real compositor input. Coordinates are window-content logical pixels;
- * callers must run on the application thread. struct_size must cover the full
- * event. These are host-level hooks; Agency hosts expose them through
- * input.inject.
+ * Synthesizes pointer/key/touch input and focus changes through the same
+ * Window callbacks as real compositor input. Coordinates are window-content
+ * logical pixels; callers must run on the application thread. struct_size
+ * must cover the full event. These are host-level hooks; Agency hosts expose
+ * them through input.inject. inject_focus does not move the compositor's
+ * keyboard focus; it only dispatches the focus callback.
  */
 LIBLIUI_API libliui_result
 libliui_core_window_inject_pointer(libliui_core_window *window,
@@ -317,6 +318,8 @@ libliui_core_window_inject_pointer(libliui_core_window *window,
 LIBLIUI_API libliui_result
 libliui_core_window_inject_key(libliui_core_window *window,
                                const libliui_core_key_event *event);
+LIBLIUI_API libliui_result
+libliui_core_window_inject_focus(libliui_core_window *window, bool focused);
 LIBLIUI_API libliui_result
 libliui_core_window_inject_text_input(
     libliui_core_window *window,

@@ -1281,6 +1281,26 @@ libliui_core_window_inject_key(libliui_core_window *window,
 }
 
 extern "C" libliui_result
+libliui_core_window_inject_focus(libliui_core_window *window, bool focused) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (window->callbacks.focus != nullptr) {
+        try {
+            window->callbacks.focus(
+                window, focused, window->callbacks.focus_userdata);
+        } catch (...) {
+            // C callbacks must not propagate exceptions across the ABI.
+        }
+    }
+    schedule_after_input(window->app, window->id);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
 libliui_core_window_inject_text_input(
     libliui_core_window *window,
     const libliui_core_text_input_event *event) {
