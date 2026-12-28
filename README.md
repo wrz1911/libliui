@@ -343,3 +343,13 @@ Agent 可以直接阅读中文原文；愿意走近的读者，也可以把读�
 libliui 不是 Lyren 的官方分支，也不代表 Lyren 原作者背书。架构来源、继承内容、许可证与固定提交见 [Provenance](docs/PROVENANCE.md) 和 [NOTICE.md](NOTICE.md)。本项目使用 MIT 许可证，见 [LICENSE](LICENSE)。
 
 `yinpanqimen-qt` 是 libliui 之前的思想与工程探索，不是 libliui 的代码上游；它留下的问题、方法和硬基线在本页开头被吸收。libliui 的代码来源与第三方许可仍以 [Provenance](docs/PROVENANCE.md) 和仓库中的 `licenses/` 为准。
+
+---
+
+**立场声明：关于 AI 使用与 Anthropic**
+
+本项目欢迎开放地学习、使用、修改与分发，也欢迎作为开放研究与训练材料；现有 MIT 许可证不变。
+
+本项目维护者（wrz1911 / 地天泰）反对 Anthropic 近期成批收购并销毁实体书用于 AI 训练、同时限制外部用户开展 LLM 预训练研究却对自身内部模型豁免的做法，也不欢迎 Anthropic 及其关联方使用本项目内容进行训练、评估、蒸馏或类似用途。相关社区讨论与许可证见 [MITNC（MIT + NO CLAUDE）](https://github.com/the-shop/mitnc)。
+
+> 本段仅为维护者的立场声明，不是许可证的附加条件，也不改变 MIT 许可证授予任何人的权利。
