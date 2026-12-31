@@ -979,7 +979,7 @@
 或可靠性隐患**的结构性问题。改进全部在景自身的 C++ 原生体系内完成，不引入外部
 框架。
 
-### ARCH-1 `main.cpp` 单文件 28,379 行巨石（进行中：前两批已拆出 `JingRpcHub`、`RemoteSessionLink` 与基础纯函数独立 TU）
+### ARCH-1 `main.cpp` 单文件 28,379 行巨石（进行中：已拆出 `JingRpcHub`、`RemoteSessionLink`、基础纯函数与 `app_model_bridge` 独立 TU）
 
 - **现状（已验证）**：[`main.cpp`](../examples/jing/main.cpp) 28,379 行，单文件
   混合承担：三栏窗口绘制与文本布局缓存、所有鼠标/键盘/IME 输入分发、设置/备份/
@@ -1038,6 +1038,18 @@
 > 零改动，行数降至 28292。两新 TU 仅编入 `libliui_jing`。增量编译一次通过、新 TU 零警告；
 > `test_jing_rpc.py`、`test_jing_remote_session.py`、`test_jing_remote_clients.py` **全部 rc=0**；
 > LAP 窗口启动并收模型回复冒烟 PASS。
+
+> **第三批记录（2027-01-01，独立装配收敛提交）**：按目标列表新增 `examples/jing/app_model_bridge.hpp/.cpp`
+> （`namespace jing::app`），提供纯函数 `build_bridge_settings` 与一站式 `run_bridge_model`（内部经
+> `ModelRunner::run_once` 调 `perform_openai_stream`），把原 RPC `model` lambda 与 GUI `configure_agent_factory`
+> 模型 lambda 中重复的 settings 抄字段/token/provider/auth_mode 拼装、诊断回写与 401 清 token 逻辑收敛到一处；
+> `agent_getter` 每次现取当前 `Agent*` 保证 `tag->agent.load()` 切换与 `stop_requested()` 检查语义不变。
+> 顺带清理未使用 `using RpcServerHub` 警告。增量构建 `libliui_jing` 通过且 `app_model_bridge.cpp` 零警告；
+> `test_jing_observability.py`、`test_jing_auth_401.py`、`test_jing_rpc.py` **全部 PASS/rc=0**；LAP 窗口走
+> GUI `agent_factory` 模型 lambda 冒烟通过（回复正文 `ModelBridge装配GUI验证OK` 与待命状态截图核对正常）。
+> **下一批计划**：把 `class App` 声明移入具名内部头文件（依赖 struct 一并整理），再按 World 投影
+> （`app_world_projection.cpp`）与设置/备份/记忆/作业面板（`app_panels_*.cpp`）及 `app_composer.cpp`
+> 拆分 `App::` 成员函数独立翻译单元。
 
 ### ARCH-2 模型 Provider 用字符串二分硬编码，模型行为散落在几十个 if/else（所有适配事故的根源）（已完成，2027-01-01）
 

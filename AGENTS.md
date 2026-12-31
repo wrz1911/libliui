@@ -610,6 +610,14 @@
     `redefinition of default argument`）。`main.cpp` 在原匿名 namespace 之前的全局作用域用
     `using jing::app::...;` 引入原名，原匿名 namespace 内外调用点全部零改动。`main.cpp` 进一步降至
     28292 行（两批累计减少约 820 行）。
+  - **第三批 `app_model_bridge`（模型回调装配收口，非纯移动而是去重收敛）**：新建 `examples/jing/app_model_bridge.hpp/.cpp`
+    （`namespace jing::app`：`ModelBridgeOptions { agent_getter, external_cancelled, auth_mode_getter }`、纯函数
+    `build_bridge_settings` 与 `run_bridge_model`），统一替代 `main.cpp` 原 RPC 与 GUI `agent_factory` 两处重复约 80 行的
+    “抄 settings→刷 token/provider/kimi key→is_kimi_model 推导 provider→读 deepseek_auth_mode→perform_openai_stream→
+    record_model_diagnostics→401 invalidate_rejected_token”手写 glue。`run_bridge_model` 内部直接复用已抽出的
+    `ModelRunner::run_once`（底层仍走 `perform_openai_stream`），`agent_getter` 每次现取指针（兼容 `tag->agent.load()`
+    动态变化）与实时 `stop_requested()` 检查，与原取消/回写语义一致。`main.cpp` 中原两处 `perform_openai_stream` 调用清零，
+    并清理了拆分后未使用的 `using RpcServerHub` 别名警告。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

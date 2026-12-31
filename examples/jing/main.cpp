@@ -77,6 +77,7 @@
 #include "rpc_messages.hpp"
 #include "app_rpc_server.hpp"
 #include "app_common.hpp"
+#include "app_model_bridge.hpp"
 #include "app_remote_client.hpp"
 #include "state_backup.hpp"
 #include "storage_capabilities.hpp"
@@ -24709,7 +24710,6 @@ int run_rpc_mode(jing::AgentSettings settings,
     // 判死清理，server 与其它客户端不受影响。
     using RpcClientConn = rpcsrv::RpcClientConn;
     using RpcClientEvent = rpcsrv::RpcClientEvent;
-    using RpcServerHub = rpcsrv::RpcServerHub;
     constexpr std::size_t kMaxQueuedPrompts = 32;
     constexpr std::size_t kMaxQueuedPromptsPerClient = 8;
     constexpr std::size_t kMaxPromptBytes = 1024u * 1024u;
@@ -25016,39 +25016,13 @@ int run_rpc_mode(jing::AgentSettings settings,
     std::unique_ptr<jing::Agent> agent;
     auto model = [&](const nlohmann::json &request)
         -> std::expected<nlohmann::json, std::string> {
-        if (agent && agent->stop_requested()) {
-            return std::unexpected(std::string("已取消"));
-        }
-        jing::AgentSettings current = settings;
-        if (account) {
-            current.account_token = account->token();
-        }
-        if (agent) {
-            current.provider = agent->provider();
-            current.kimi_api_key = agent->kimi_api_key();
-        }
-        // fallback 切换 candidate 时 Agent 只改 request["model"]：
-        // 按本次实际模型校正 provider，确保 endpoint 与凭据同步切换。
-        current.provider = is_kimi_model(request.value("model", ""))
-                               ? "kimi" : "deepseek";
-        current.auth_mode =
-            store.app_setting("deepseek_auth_mode").value_or("auto");
-        jing::ModelRequestDiagnostics diag;
-        auto result = jing::perform_openai_stream(
-            current, request, delta_callback, [&] {
-                return agent && agent->stop_requested();
-            }, &diag);
-        if (agent) {
-            agent->record_model_diagnostics(diag);
-        }
-        if (diag.http_status == 401 && account &&
-            !diag.used_account_token.empty()) {
-            (void)account->invalidate_rejected_token(
-                diag.used_account_token,
-                "DeepSeek 返回 HTTP 401：账号登录态已失效或过期，已自动清除失效凭据，"
-                "请前往设置→账号重新连接，或切换认证方式使用 API Key。");
-        }
-        return result;
+        jing::app::ModelBridgeOptions bridge_opts;
+        bridge_opts.agent_getter = [&agent] { return agent.get(); };
+        bridge_opts.auth_mode_getter = [&store] {
+            return store.app_setting("deepseek_auth_mode").value_or("auto");
+        };
+        return jing::app::run_bridge_model(settings, request, account.get(),
+                                           bridge_opts, delta_callback);
     };
     auto approval = [&](std::string_view command) -> bool {
         {
@@ -28043,27 +28017,22 @@ int main(int argc, char **argv) {
             [settings, &app, account, tag](
                 const nlohmann::json &request)
                 -> std::expected<nlohmann::json, std::string> {
-                jing::Agent *tagged = tag->agent.load();
-                if (app.shutting_down() ||
-                    (tagged && tagged->stop_requested())) {
-                    return std::unexpected(std::string("已取消"));
-                }
-                jing::AgentSettings current = settings;
-                if (account) {
-                    current.account_token = account->token();
-                }
-                if (tagged) {
-                    current.provider = tagged->provider();
-                    current.kimi_api_key = tagged->kimi_api_key();
-                }
-                current.provider = is_kimi_model(request.value("model", ""))
-                                       ? "kimi" : "deepseek";
-                current.auth_mode = app.session_store
-                    ? app.session_store->app_setting("deepseek_auth_mode").value_or("auto")
-                    : std::string("auto");
-                jing::ModelRequestDiagnostics diag;
-                auto result = jing::perform_openai_stream(
-                    current, request,
+                jing::app::ModelBridgeOptions bridge_opts;
+                bridge_opts.agent_getter = [tag] {
+                    return tag->agent.load();
+                };
+                bridge_opts.external_cancelled = [&app] {
+                    return app.shutting_down();
+                };
+                bridge_opts.auth_mode_getter = [&app] {
+                    return app.session_store
+                        ? app.session_store
+                              ->app_setting("deepseek_auth_mode")
+                              .value_or("auto")
+                        : std::string("auto");
+                };
+                return jing::app::run_bridge_model(
+                    settings, request, account.get(), bridge_opts,
                     [&app, tag](jing::ModelDeltaKind kind,
                                 std::string_view text) {
                         jing::AgentEvent event;
@@ -28083,24 +28052,7 @@ int main(int argc, char **argv) {
                         event.text = std::string(text);
                         app.enqueue_agent_for(tag->id,
                                               std::move(event));
-                    },
-                    [&app, tag] {
-                        jing::Agent *tagged = tag->agent.load();
-                        return app.shutting_down() ||
-                               (tagged && tagged->stop_requested());
-                    },
-                    &diag);
-                if (tagged) {
-                    tagged->record_model_diagnostics(diag);
-                }
-                if (diag.http_status == 401 && account &&
-                    !diag.used_account_token.empty()) {
-                    (void)account->invalidate_rejected_token(
-                        diag.used_account_token,
-                        "DeepSeek 返回 HTTP 401：账号登录态已失效或过期，已自动清除失效凭据，"
-                        "请前往设置→账号重新连接，或切换认证方式使用 API Key。");
-                }
-                return result;
+                    });
             },
             [&app, tag](std::string_view command) {
                 // 后台会话不弹审批：直接拒绝（不碰任何共享状态）。
