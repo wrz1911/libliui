@@ -1366,7 +1366,7 @@
 >   shell 写文件被内核拒绝、目标文件未生成且回合正常完成。边界已在 `JING.md` 与 `IMPLEMENTATION-STATUS.md`
 >   如实声明（不防读取/网络/`chmod` 等元数据）。
 
-### ARCH-8 自定义 JSONL/RPC 协议 server/client 手写两套，编解码逻辑散落在巨石中
+### ARCH-8 自定义 JSONL/RPC 协议 server/client 手写两套，编解码逻辑散落在巨石中（已完成：共享 `rpc_messages.hpp` 与全部验收标准达成；`JingRpcHub` 拆类按原方案随 `ARCH-1` 协同推进）
 
 - **现状（已验证）**：`libliui_jing` 有 3 种协议角色：普通 stdin/stdout JSONL
   RPC、`--serve` 多客户端 server（`rpc-server.sock` 中继 + 状态/会话/锁推送）、
@@ -1391,7 +1391,29 @@
   里；本次改动涉及的 `tests/jing/test_jing_rpc*.py` 与远程会话测试按单脚本增量跑通，
   并通过 LAP 连接验证状态/会话推送（不默认全量跑全部 RPC 测试）。
 
-### ARCH-9 规范文档与代码/历史决策自相矛盾，契约可读性下降（进行中：第 1、2 点纯文档校准与归档已完成，第 3 点源码注释核对随下一代码提交完成）
+> **完成记录（2027-01-01）**：新增 header-only 共享协议头 `examples/jing/rpc_messages.hpp`
+> （`namespace jing::rpcmsg`，零公共 ABI）。集中定义 22 个 `kCmd*` 命令常量、7 个 `kType*` 帧类型常量、
+> 4 个 `kEvent*` 事件名常量（`char[]` 类型避免 nlohmann initializer_list 推导歧义）与 server/client
+> 共用编解码函数（`encode/decode_prompt`、`approval`、`question`、`approval_request`、`question_request`、
+> `encode_response`、`encode_event`、`encode_session_open`、`session_entries` 与 `artifact.read` 共用
+> limit/16MiB 归一化函数、`encode_link_closed`、`read_string`/`read_bool`/`read_u64` 防类型异常）。
+> `main.cpp` 中全部 RPC 命令/帧类型的 `type == "<字面量>"` 与 `{"type", "<字面量>"}` 已清零替换为常量，
+> server 解析与 client 构造上述载荷已调用同一套编解码函数。`JING.md` 新增 §13.1 完整命令-字段-方向-
+> 编解码函数对照表，约定改协议必须同步改 `rpc_messages.hpp` 与该表。前人经验来源链接（Codex App Server、
+> `codex-codes`、wire protocol 帧分类与测试收件箱缓存教训）已记入 `AGENTS.md`。
+> **验收核对**：增量编译 `libliui_jing` 与 `libliui_jing_agent_test`，`ctest -R '^jing\.agent$'` 1/1 通过；
+> 单脚本增量跑 `test_jing_rpc.py`、`test_jing_rpc_clients.py`、`test_jing_rpc_headless.py`、
+> `test_jing_remote_clients.py` **四个全部 rc=0**（未默认全跑 38 个脚本）；LAP + 实时 socket 现场验证：
+> `get_state`/`session.new` 响应、`state` 广播推送、`prompt` accepted 响应与 `turn_finished` 事件、
+> `prompt.text` 传非字符串返回干净 `ok:false` 错误信封全部正确；另将 LAP 窗口在同一临时 `JING_STATE_DIR`
+> 下自动以客户端模式接入 `--serve`，外部 socket 发的消息与模型回复实时同步到窗口 UI（截图核对会话列表、
+> 标题与回复正文均已镜像显示；观察到一个与本次改动无关的既有边界：极快背靠背发 `session.new`+`prompt` 时，
+> `mirror_remote_entries` 在非当前会话分支用 `append_to` 追加可能使镜像用户条目出现重复，保持原逻辑未动）。
+> **`JingRpcHub` 协同边界**：目标 2 的多客户端 hub（连接表、writer 队列、`turn_owner` FIFO 与
+> `client_msg_id` 去重）抽成独立 `JingRpcHub` 类按原文“与 `ARCH-1` 协同推进”，将在 `ARCH-1` 拆 `main.cpp`
+> 时移入独立翻译单元并直接复用本 `rpc_messages.hpp`，不阻塞本次协议单一真源验收。
+
+### ARCH-9 规范文档与代码/历史决策自相矛盾，契约可读性下降（已完成：三点全部落地）
 
 - **具体证据（已验证）**：
   1. [`JING.md`](JING.md) §7“明确不做”第 492 行写着“**不做网络服务端、桌面全局
@@ -1434,6 +1456,12 @@
 > “无头端不是 Agent Host”表述以区分 `libliui-unixd` 系统能力端与景自身 `--mode rpc --serve --headless`
 > 会话服务，并在 `docs/history/README.md` 索引登记。第 3 点涉及 `agent.cpp` 等源码注释修改，按增量纪律
 > 放入紧随的代码提交中完成（不混入纯文档提交）。
+
+> **最终收口（2027-01-01，随代码提交完成第 3 点）**：核实 `agent.cpp` 3730 行 `reasoning_content`
+> 注释已是正确现状（DeepSeek/Kimi 均回传、不再按 provider 剥离，旧误导注释已在 `DS-A1` 清理）；
+> 在 `shell_command_read_only` 函数上方新增边界注释，明确 Landlock 沙箱开启时字符串白名单只是额外
+> 收窄层而非唯一安全边界（权限分类器、代码注释与 `JING.md` §6.7/§7/§9 三处口径现已一致）。
+> `ARCH-9` 第 1、2、3 点至此全部完成。
 
 ---
 

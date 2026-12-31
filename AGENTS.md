@@ -564,6 +564,26 @@
     与前缀预算计算闭包高度依赖局部缓存命中与增量字节统计，把捕获列表整体改写为跨函数 `TurnContext`
     结构体属于纯机械重命名且会触碰前缀缓存确定性逻辑，收益低于风险，故保留当前命名步骤函数
     （`ModelRunner` + `execute_tool_calls`）+ 局部职责 lambda 边界，不再做纯形式化的 `TurnContext` 搬迁。
+- 景共享 RPC 编解码模块 `rpc_messages.hpp`（2027-01-01，`ARCH-8` 协议共享层完成）：
+  - **前人经验来源与结论**：OpenAI Codex App Server 官方工程文章（<https://openai.com/zh-Hant-HK/index/unlocking-the-codex-harness/>）
+    与社区共享 typed SDK `codex-codes`（<https://crates.io/crates/codex-codes>）将 server 与 client 的 JSON-RPC 消息类型收敛到同一份定义；
+    对照本项目现象：`main.cpp` 原来 server 解析、server 响应构造、client 构造、client 解析四套各写各的字符串，漏改客户端解析会静默丢字段。
+    协议帧分类经验（请求/通知/响应三类帧严格按 id 关联，<https://raw.githubusercontent.com/hishamkaram/codex-agent-sdk-go/main/docs/wire-protocol.md>）
+    提醒测试客户端自己实现 `wait_for` 时必须缓存先到的非目标帧（`prompt` 的 `response` 在 `turn_finished` **之前**发送，测试若边等事件边丢弃非目标帧会误等超时）。
+  - **实现**：新增 header-only 内部头 `examples/jing/rpc_messages.hpp`（命名空间 `jing::rpcmsg`，零公共 ABI、无需新增 `.cpp` 源文件）。
+    所有常量用 `inline constexpr char[]` 声明（与字符串字面量同类型，避免 `std::string_view` 在 nlohmann `initializer_list` 中触发数组推导歧义）：
+    22 个命令 `kCmd*`（`kCmdPrompt`…`kCmdShutdown`）、7 个帧类型 `kType*`（`kTypeResponse`/`kTypeEvent`/`kTypeApprovalRequest`/
+    `kTypeQuestionRequest`/`kTypeState`/`kTypeSession`/`kTypeLinkClosed`）与 4 个常用事件名 `kEvent*`。
+    共用编解码：`encode_response`/`encode_event`/`encode_link_closed`、`encode_prompt`/`decode_prompt`、
+    `encode_approval`/`decode_approval_allow`、`encode_question`/`decode_question`、`encode_approval_request`/`encode_question_request`、
+    `encode_session_open`、`encode_session_entries`/`decode_session_entries`（共用 `normalize_session_entries_limit` 2000/10000 规则）、
+    `encode_artifact_read`/`decode_artifact_read`（共用 16 MiB `max_bytes` 归一化规则），以及不抛类型异常的 `read_string`/`read_bool`/`read_u64`。
+    `main.cpp` 在 include 后设命名空间别名 `namespace rpcmsg = jing::rpcmsg;`：RPC 的 `type == "<字面量>"` 与 `{"type", "<字面量>"}`
+    已全部清零并替换为上述常量（保留桌面输入等子协议非 RPC 字面量不动），server 与 client 上述载荷全部改走共用函数。
+    `ARCH-8` 目标 2 的 `JingRpcHub` 多客户端 hub 拆类按原文“与 `ARCH-1` 协同推进”留待 `ARCH-1` 拆 `main.cpp` 时移入独立 TU（复用本头）。
+    `JING.md` §13.1 已附完整命令-字段-方向-编解码函数对照表，约定改协议必须同步改 `rpc_messages.hpp` 与该表。
+  - **`ARCH-9` 第 3 点收口**：`agent.cpp` 3730 行 `reasoning_content` 注释经核实已是正确现状（DeepSeek/Kimi 均回传、不再按 provider 剥离）；
+    在 `shell_command_read_only` 前补充注释明确 Landlock 开启时字符串白名单只是额外收窄层而非唯一安全边界。`ARCH-9` 三点全部完成。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

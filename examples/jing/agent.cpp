@@ -3095,6 +3095,10 @@ summary_response_text(const nlohmann::json &response) {
     return content;
 }
 
+// 保守只读 shell 字符串分类器（ARCH-7 / ARCH-9 边界说明）：
+// 本分类器用于 workspace_write 模式下判断“只读检查免审批”及 Landlock 沙箱回退路径；
+// 当 Landlock 沙箱可用且开启（默认）时，只读免审批命令仍会放进只读内核沙箱执行，
+// 此时字符串分类只是额外收窄层而非唯一安全边界；它也不提供数据保密或网络隔离。
 bool shell_command_read_only(std::string_view command) {
     std::size_t begin = 0;
     std::size_t end = command.size();

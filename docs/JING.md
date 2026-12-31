@@ -2360,3 +2360,48 @@ JSONL 命令，stdout 写入 JSONL 事件、响应和审批请求；它复用 Ag
 RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` 时
 `shell`/`shell_tty` 走远端 session、`fs_*` 走远端文件 provider、系统提示词
 取远端 `environment`，并且 `operations` 记录远端执行主机归因。
+
+### 13.1 命令、事件与载荷字段对照表（`rpc_messages.hpp` 单一真源）
+
+服务端与客户端（含 stdin/stdout JSONL、`--serve` 多客户端 `rpc-server.sock`、窗口客户端与
+`--remote-session`）共用 `examples/jing/rpc_messages.hpp` 中的常量与编解码辅助函数。
+**修改协议命令、事件名或载荷字段时必须同步修改 `rpc_messages.hpp` 与本表。**
+常量集中在 `jing::rpcmsg` 命名空间，值与下表线上字符串逐字节一致。
+
+信封帧类型（`type` 字段，`kType*` 常量）：
+
+| `type` 值 | 常量 | 方向 | 说明与载荷 |
+|---|---|---|---|
+| `response` | `kTypeResponse` | S → C | `encode_response`：`id`、`ok`；`ok=true` 时带 `data`，`ok=false` 时带 `error` 字符串 |
+| `event` | `kTypeEvent` | S → C | Agent/状态事件流；标准事件用 `encode_event` 生成 `event`、`title`、`text`（部分事件追加 `call_id` 等字段） |
+| `approval_request` | `kTypeApprovalRequest` | S → C | `encode_approval_request`：`command`（待审批命令说明） |
+| `question_request` | `kTypeQuestionRequest` | S → C | `encode_question_request`：`question` 对象（`header`/`question`/`options`/`allow_free_text`） |
+| `state` | `kTypeState` | S → C | 平铺字段推送：`busy`、`lock_owner`、`mine`、`queued`、`session_id`、`title`、`model` 等 |
+| `session` | `kTypeSession` | S → C | 会话列表/当前会话变更推送 |
+| `link_closed` | `kTypeLinkClosed` | 客户端本地合成 | `encode_link_closed`：reader EOF 或发送失败时通知宿主连接已断开（不发给服务端） |
+
+命令（`type` 字段为 `kCmd*` 常量，方向均为 C → S；除注明异步事件外均回 `response`）：
+
+| 命令 `type` | `rpc_messages.hpp` 常量 | 关键字段（必填 / 可选与默认） | 编码 / 解码辅助 |
+|---|---|---|---|
+| `prompt` | `kCmdPrompt` | `text`（必填 string）；`client_msg_id`（可选 string）；图片附件 `images`/`file_path` 等由宿主处理。成功立即回 `{accepted:true}` 并发事件流，参数错回 `ok:false` | `encode_prompt` / `decode_prompt` |
+| `abort` | `kCmdAbort` | 无必填字段 | `make_command` |
+| `approval` | `kCmdApproval` | `allow`（可选 bool，默认 `false`） | `encode_approval` / `decode_approval_allow` |
+| `question` | `kCmdQuestion` | `skipped`（默认 `false`）、`selected`、`text`（可选 string） | `encode_question` / `decode_question` |
+| `compact` | `kCmdCompact` | 无必填字段 | `make_command` |
+| `get_state` | `kCmdGetState` | 无必填字段，回 `data` 状态快照 | `make_command` |
+| `settings.set` | `kCmdSettingsSet` | `model` / `reasoning_effort` / `permission_mode` 等设置键 | 常量直构（未知字段回 `ok:false`） |
+| `session.new` / `session.open` | `kCmdSessionNew` / `kCmdSessionOpen` | `session.open` 需 `session_id`；`session.new` 无必填 | `make_command` / `encode_session_open` |
+| `session.fork` / `session.fork_from` | `kCmdSessionFork` / `kCmdSessionForkFrom` | 分支会话 id 与分支起点参数 | 常量直构 |
+| `session.export` | `kCmdSessionExport` | 导出路径等参数 | 常量直构 |
+| `session.list` | `kCmdSessionList` | 无必填字段，回会话摘要列表 | `make_command` |
+| `session.entries` | `kCmdSessionEntries` | `session_id`（可选 string）、`after_seq`（默认 0）、`limit`（默认 2000；0 或 >10000 统一归一化为 2000） | `encode_session_entries` / `decode_session_entries`（共用 `normalize_session_entries_limit`） |
+| `artifact.read` | `kCmdArtifactRead` | `artifact_id`（必填）、`offset`（默认 0）、`max_bytes`（默认 1 MiB；0 或 >16 MiB 统一钳制到 16 MiB） | `encode_artifact_read` / `decode_artifact_read`（共用 `normalize_artifact_read_bytes`） |
+| `host.list` / `host.add` / `host.remove` / `host.default` / `host.select` | `kCmdHostList` / `kCmdHostAdd` / `kCmdHostRemove` / `kCmdHostDefault` / `kCmdHostSelect` | 远端主机管理参数（名称、地址、默认标记等） | 常量直构 |
+| `shutdown` | `kCmdShutdown` | 无必填字段 | `make_command` |
+
+常用 `type == "event"` 事件的 `event` 字段名常量：`kEventError`（`"error"`）、
+`kEventTurnFinished`（`"turn_finished"`）、`kEventTimerFired`（`"timer_fired"`）、
+`kEventQueuedMessage`（`"queued_message"`）；其它模型/工具/压缩事件名由 `rpc_event_name` 映射。
+字段读取辅助 `read_string`/`read_bool`/`read_u64` 在字段类型不符时回退默认值而不抛 `type_error`
+（例如 `prompt.text` 传非字符串时走 `decode_prompt` 校验返回干净的“prompt 需要字符串 text”错误信封）。

@@ -74,6 +74,7 @@
 #include "session_recall.hpp"
 #include "model_catalog.hpp"
 #include "session_store.hpp"
+#include "rpc_messages.hpp"
 #include "state_backup.hpp"
 #include "storage_capabilities.hpp"
 #include "libliui/agency/agency.h"
@@ -100,6 +101,8 @@
 #include "libliui/unix/unix.hpp"
 
 #include "../common/agency_frame_snapshot.hpp"
+
+namespace rpcmsg = jing::rpcmsg;
 
 namespace {
 
@@ -5616,7 +5619,7 @@ private:
                 continue;
             }
             const std::string type = value.value("type", "");
-            if (type == "response") {
+            if (type == rpcmsg::kTypeResponse) {
                 bool forward = false;
                 {
                     std::lock_guard lock(pending_mutex_);
@@ -5659,7 +5662,7 @@ private:
             return;
         }
         if (callback_) {
-            nlohmann::json closed = {{"type", "link_closed"}};
+            nlohmann::json closed = rpcmsg::encode_link_closed();
             callback_(std::move(closed));
         }
     }
@@ -7142,7 +7145,7 @@ public:
                 return false;
             }
             auto reply =
-                remote_link_->request({{"type", "session.new"}}, 15000);
+                remote_link_->request(rpcmsg::make_command(rpcmsg::kCmdSessionNew), 15000);
             if (!reply || !reply->value("ok", false)) {
                 status = "远端无法新建会话";
                 request_frame();
@@ -7699,7 +7702,7 @@ public:
                 }
             }
             auto reply = remote_link_->request(
-                {{"type", "session.open"}, {"session_id", wanted}},
+                rpcmsg::encode_session_open(wanted),
                 15000);
             if (!reply || !reply->value("ok", false)) {
                 status = "远端无法打开会话";
@@ -8018,7 +8021,7 @@ public:
             }
             approval_command_.reset();
             send_remote_command(
-                {{"type", "approval"}, {"allow", allow}});
+                rpcmsg::encode_approval(allow));
             request_frame();
             return;
         }
@@ -8120,11 +8123,7 @@ public:
             question_edit_.reset();
             question_cv_.notify_all();
             send_remote_command(
-                {{"type", "question"},
-                 {"skipped", skipped},
-                 {"selected",
-                  skipped ? std::string{} : answer.selected},
-                 {"text", answer.text}});
+                rpcmsg::encode_question(skipped, answer.selected, answer.text));
             status = busy_ ? "景正在思考…" : "待命";
             request_frame();
             return;
@@ -8525,7 +8524,7 @@ public:
                 return;
             }
             const long long request_id =
-                remote_link_->send_async({{"type", "compact"}});
+                remote_link_->send_async(rpcmsg::make_command(rpcmsg::kCmdCompact));
             if (request_id == 0) {
                 status = "远端会话连接已断开，无法压缩上下文";
             } else {
@@ -8573,7 +8572,7 @@ public:
             if (remote_session_mode()) {
                 input_clear_state();
                 send_remote_command(
-                    {{"type", "prompt"}, {"text", wish}});
+                    rpcmsg::encode_prompt(wish));
                 status = "已排队，远端当前回合下一步骤继续";
                 request_frame();
                 return;
@@ -8624,8 +8623,7 @@ public:
                     remote_inflight_msg_ids_.begin());
             }
             send_remote_command(
-                {{"type", "prompt"}, {"text", wish},
-                 {"client_msg_id", msg_id}});
+                rpcmsg::encode_prompt(wish, msg_id));
             return;
         }
         request_frame();
@@ -9138,7 +9136,7 @@ public:
         }
         pause_goal_for_stop();
         if (remote_session_mode()) {
-            send_remote_command({{"type", "abort"}});
+            send_remote_command(rpcmsg::make_command(rpcmsg::kCmdAbort));
         } else {
             agent->request_abort();
         }
@@ -9151,7 +9149,7 @@ public:
 
     void shutdown() {
         if (remote_link_ && !shutting_down_.exchange(true)) {
-            (void)remote_link_->send({{"type", "shutdown"}});
+            (void)remote_link_->send(rpcmsg::make_command(rpcmsg::kCmdShutdown));
             remote_link_->stop();
         }
         shutting_down_.store(true);
@@ -11791,7 +11789,7 @@ public:
             const long long request_id =
                 remote_link_ && !remote_link_closed_
                     ? remote_link_->send_async(
-                          {{"type", "settings.set"},
+                          {{"type", rpcmsg::kCmdSettingsSet},
                            {"model", model},
                            {"reasoning_effort", effort}})
                     : 0;
@@ -11831,7 +11829,7 @@ public:
             const long long request_id =
                 remote_link_ && !remote_link_closed_
                     ? remote_link_->send_async(
-                          {{"type", "settings.set"},
+                          {{"type", rpcmsg::kCmdSettingsSet},
                            {"permission_mode", key}})
                     : 0;
             if (request_id == 0) {
@@ -17244,10 +17242,7 @@ public:
             max_bytes = 16u * 1024u * 1024u;
         }
         const long long request_id = remote_link_->send_async(
-            {{"type", "artifact.read"},
-             {"artifact_id", artifact_id},
-             {"offset", 0},
-             {"max_bytes", max_bytes}});
+            rpcmsg::encode_artifact_read(artifact_id, 0, max_bytes));
         if (request_id != 0) {
             remote_artifact_inflight_.insert(artifact_id);
             remote_artifact_requests_[request_id] = artifact_id;
@@ -17265,10 +17260,8 @@ public:
         const std::string current = session_store->current_id();
         std::uint64_t after_seq = 0;
         for (;;) {
-            nlohmann::json request = {{"type", "session.entries"},
-                                      {"session_id", session_id},
-                                      {"after_seq", after_seq},
-                                      {"limit", 5000}};
+            nlohmann::json request = rpcmsg::encode_session_entries(
+                session_id, after_seq, 5000);
             auto reply = remote_link_->request(request, 15000);
             if (!reply || !reply->value("ok", false)) {
                 return false;
@@ -22278,7 +22271,7 @@ private:
                     continue;
                 }
                 const std::string type = value.value("type", "");
-                if (type == "approval_request") {
+                if (type == rpcmsg::kTypeApprovalRequest) {
                     const std::string remote_command =
                         json_string_field(value, "command");
                     bool auto_allow = false;
@@ -22292,7 +22285,7 @@ private:
                     }
                     if (auto_allow) {
                         send_remote_command(
-                            {{"type", "approval"}, {"allow", true}});
+                            rpcmsg::encode_approval(true));
                         continue;
                     }
                     auto request = std::make_shared<ApprovalRequestState>();
@@ -22311,7 +22304,7 @@ private:
                     events.push_back(std::move(queued));
                     continue;
                 }
-                if (type == "question_request") {
+                if (type == rpcmsg::kTypeQuestionRequest) {
                     jing::UserQuestion question;
                     const nlohmann::json payload =
                         value.contains("question") &&
@@ -22357,7 +22350,7 @@ private:
                     events.push_back(std::move(queued));
                     continue;
                 }
-                if (type == "state") {
+                if (type == rpcmsg::kTypeState) {
                     const std::string you =
                         json_string_field(value, "you");
                     if (!you.empty()) {
@@ -22416,7 +22409,7 @@ private:
                     request_frame();
                     continue;
                 }
-                if (type == "session") {
+                if (type == rpcmsg::kTypeSession) {
                     if (session_store &&
                         value.contains("sessions") &&
                         value["sessions"].is_array()) {
@@ -22453,7 +22446,7 @@ private:
                     request_frame();
                     continue;
                 }
-                if (type == "link_closed") {
+                if (type == rpcmsg::kTypeLinkClosed) {
                     remote_link_closed_ = true;
                     remote_pending_session_.clear();
                     remote_inflight_msg_ids_.clear();
@@ -22471,7 +22464,7 @@ private:
                     request_frame();
                     continue;
                 }
-                if (type == "response") {
+                if (type == rpcmsg::kTypeResponse) {
                     const long long response_id =
                         json_int_field(value, "id");
                     if (remote_settings_request_id_ != 0 &&
@@ -25248,16 +25241,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                           const nlohmann::json &id, bool ok,
                           nlohmann::json data = nlohmann::json::object(),
                           std::string error = {}) {
-        nlohmann::json value = {
-            {"type", "response"},
-            {"id", id},
-            {"ok", ok},
-        };
-        if (ok) {
-            value["data"] = std::move(data);
-        } else {
-            value["error"] = std::move(error);
-        }
+        nlohmann::json value =
+            rpcmsg::encode_response(id, ok, std::move(data), std::move(error));
         if (client) {
             emit_to(client, value);
         } else {
@@ -25529,7 +25514,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             } else if (kind == jing::ModelDeltaKind::server_tool) {
                 event = "server_tool";
             }
-            emit({{"type", "event"},
+            emit({{"type", rpcmsg::kTypeEvent},
                   {"event", event},
                   {"title", "景"},
                   {"text", std::string(text)}});
@@ -25597,9 +25582,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                     }
                 }
             }
-            const nlohmann::json request = {
-                {"type", "approval_request"},
-                {"command", approval_command}};
+            const nlohmann::json request =
+                rpcmsg::encode_approval_request(approval_command);
             if (owner) {
                 emit_to(owner, request);
             } else {
@@ -25642,13 +25626,13 @@ int run_rpc_mode(jing::AgentSettings settings,
                 {"label", option.label},
                 {"description", option.description}});
         }
-        const nlohmann::json request = {
-            {"type", "question_request"},
-            {"question",
-             {{"header", value.header},
-              {"question", value.question},
-              {"options", std::move(options)},
-              {"allow_free_text", value.allow_free_text}}}};
+        const nlohmann::json question_payload = {
+            {"header", value.header},
+            {"question", value.question},
+            {"options", std::move(options)},
+            {"allow_free_text", value.allow_free_text}};
+        const nlohmann::json request =
+            rpcmsg::encode_question_request(question_payload);
         {
             std::lock_guard lock(question_mutex);
             question_request_json = request;
@@ -25817,7 +25801,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
         }
         nlohmann::json event_payload = {
-            {"type", "event"},
+            {"type", rpcmsg::kTypeEvent},
             {"event", rpc_event_name(value.kind)},
             {"title", value.title},
             {"text", value.text},
@@ -25965,7 +25949,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         nlohmann::json payload;
         {
             payload = {
-                {"type", "state"},
+                {"type", rpcmsg::kTypeState},
                 {"busy", is_running},
                 {"lock_owner", is_running ? owner_snapshot()
                                           : std::string()},
@@ -26013,12 +25997,12 @@ int run_rpc_mode(jing::AgentSettings settings,
                 if (!file_path.empty()) {
                     auto doc_md = agent->prepare_document_media(file_path, file_purpose);
                     if (!doc_md.has_value()) {
-                        emit({{"type", "event"},
-                              {"event", "error"},
+                        emit({{"type", rpcmsg::kTypeEvent},
+                              {"event", rpcmsg::kEventError},
                               {"title", "文档解析失败"},
                               {"text", doc_md.error()}});
-                        emit({{"type", "event"},
-                              {"event", "turn_finished"},
+                        emit({{"type", rpcmsg::kTypeEvent},
+                              {"event", rpcmsg::kEventTurnFinished},
                               {"title", "景"},
                               {"text", ""}});
                         proceed = false;
@@ -26030,14 +26014,14 @@ int run_rpc_mode(jing::AgentSettings settings,
                     (void)agent->run_turn_with_media(text, std::move(media));
                 }
             } catch (const std::exception &error) {
-                emit({{"type", "event"},
-                      {"event", "error"},
+                emit({{"type", rpcmsg::kTypeEvent},
+                      {"event", rpcmsg::kEventError},
                       {"title", "景"},
                       {"text", std::string("内部错误: ") +
                                    error.what()}});
             } catch (...) {
-                emit({{"type", "event"},
-                      {"event", "error"},
+                emit({{"type", rpcmsg::kTypeEvent},
+                      {"event", rpcmsg::kEventError},
                       {"title", "景"},
                       {"text", "内部错误"}});
             }
@@ -26460,8 +26444,8 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         set_owner(successor->generation, successor->label);
         emit_to(successor,
-                {{"type", "event"},
-                 {"event", "error"},
+                {{"type", rpcmsg::kTypeEvent},
+                 {"event", rpcmsg::kEventError},
                  {"title", "景"},
                  {"text", "客户端 " + left_label +
                               " 已断开，会话锁已转交给你"
@@ -26475,8 +26459,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         if (pending) {
             emit_to(successor,
-                    {{"type", "approval_request"},
-                     {"command", pending_command}});
+                    rpcmsg::encode_approval_request(pending_command));
         }
     };
 
@@ -26520,8 +26503,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                            wish);
         set_owner(0, "timer");
         running.store(true);
-        emit({{"type", "event"},
-              {"event", "timer_fired"},
+        emit({{"type", rpcmsg::kTypeEvent},
+              {"event", rpcmsg::kEventTimerFired},
               {"title", "定时"},
               {"text", wish}});
         broadcast_state();
@@ -26586,8 +26569,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             if (has_approval) {
                 emit_to(item.client,
-                        {{"type", "approval_request"},
-                         {"command", pending_command}});
+                        rpcmsg::encode_approval_request(pending_command));
             }
             nlohmann::json pending_question;
             bool has_question = false;
@@ -26634,8 +26616,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                 set_owner(next.generation, next.label);
                 running.store(true);
                 nlohmann::json released = {
-                    {"type", "event"},
-                    {"event", "queued_message"},
+                    {"type", rpcmsg::kTypeEvent},
+                    {"event", rpcmsg::kEventQueuedMessage},
                     {"title", "景"},
                     {"text", next.text}};
                 if (!next.client_msg_id.empty()) {
@@ -26723,8 +26705,8 @@ int run_rpc_mode(jing::AgentSettings settings,
         // answer a pending approval/question even if it is not the lock
         // owner. Other writes from locked-out clients stay rejected.
         const bool answers_pending =
-            (type == "approval" && pending_approval_waiting) ||
-            (type == "question" && pending_question_waiting);
+            (type == rpcmsg::kCmdApproval && pending_approval_waiting) ||
+            (type == rpcmsg::kCmdQuestion && pending_question_waiting);
         if (running.load() && owner_generation_now != 0 &&
             requester_generation != owner_generation_now &&
             !answers_pending &&
@@ -26737,21 +26719,18 @@ int run_rpc_mode(jing::AgentSettings settings,
                 "客户端 " + owner_now + " 正在工作中（会话已锁定）";
             response(id, false, nlohmann::json::object(), message);
             emit_to(current_client,
-                    {{"type", "event"}, {"event", "error"},
+                    {{"type", rpcmsg::kTypeEvent}, {"event", rpcmsg::kEventError},
                      {"title", "景"}, {"text", message}});
             continue;
         }
-        if (type == "prompt") {
-            if (!command.contains("text") ||
-                !command["text"].is_string()) {
+        if (type == rpcmsg::kCmdPrompt) {
+            std::string text;
+            std::string client_msg_id;
+            if (!rpcmsg::decode_prompt(command, text, client_msg_id)) {
                 response(id, false, nlohmann::json::object(),
                          "prompt 需要字符串 text");
                 continue;
             }
-            const std::string text =
-                command["text"].get<std::string>();
-            const std::string client_msg_id =
-                command.value("client_msg_id", std::string());
             auto attached = prompt_image_attachment(command, store);
             if (!attached) {
                 response(id, false, nlohmann::json::object(), attached.error());
@@ -26799,7 +26778,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                         response(id, false, nlohmann::json::object(),
                                  message);
                         emit_to(current_client,
-                                {{"type", "event"}, {"event", "error"},
+                                {{"type", rpcmsg::kTypeEvent}, {"event", rpcmsg::kEventError},
                                  {"title", "景"}, {"text", message}});
                         continue;
                     }
@@ -26818,7 +26797,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                         response(id, false, nlohmann::json::object(),
                                  message);
                         emit_to(current_client,
-                                {{"type", "event"}, {"event", "error"},
+                                {{"type", rpcmsg::kTypeEvent}, {"event", rpcmsg::kEventError},
                                  {"title", "景"}, {"text", message}});
                         continue;
                     }
@@ -26835,7 +26814,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                         std::to_string(queued_prompts.size()) + " 位）";
                     response(id, false, nlohmann::json::object(), message);
                     emit_to(current_client,
-                            {{"type", "event"}, {"event", "error"},
+                            {{"type", rpcmsg::kTypeEvent}, {"event", rpcmsg::kEventError},
                              {"title", "景"}, {"text", message}});
                     broadcast_state();
                     continue;
@@ -26886,8 +26865,8 @@ int run_rpc_mode(jing::AgentSettings settings,
             // 让所有客户端看到这条用户消息（发起方窗口靠 client_msg_id
             // 去重，其它窗口把它显示成“你”的条目）。
             nlohmann::json announced = {
-                {"type", "event"},
-                {"event", "queued_message"},
+                {"type", rpcmsg::kTypeEvent},
+                {"event", rpcmsg::kEventQueuedMessage},
                 {"title", "景"},
                 {"text", text}};
             if (!client_msg_id.empty()) {
@@ -26902,7 +26881,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             spawn_turn_worker(text, std::move(media), file_path, file_purpose);
             continue;
         }
-        if (type == "abort") {
+        if (type == rpcmsg::kCmdAbort) {
             if (!running.load()) {
                 response(id, false, nlohmann::json::object(),
                          "当前没有运行中的回合");
@@ -26934,32 +26913,30 @@ int run_rpc_mode(jing::AgentSettings settings,
                      {{"aborting", true}, {"queued", queued}});
             continue;
         }
-        if (type == "approval") {
+        if (type == rpcmsg::kCmdApproval) {
             std::lock_guard lock(approval_mutex);
             if (!approval_pending) {
                 response(id, false, nlohmann::json::object(),
                          "没有待处理的审批");
                 continue;
             }
-            approval_granted = command.value("allow", false);
+            approval_granted = rpcmsg::decode_approval_allow(command);
             approval_decided = true;
             approval_cv.notify_all();
             response(id, true, {{"resolved", true},
                                 {"allowed", approval_granted}});
             continue;
         }
-        if (type == "question") {
+        if (type == rpcmsg::kCmdQuestion) {
             std::lock_guard lock(question_mutex);
             if (!question_pending) {
                 response(id, false, nlohmann::json::object(),
                          "没有待处理的询问");
                 continue;
             }
-            question_skipped = command.value("skipped", false);
-            question_selected =
-                command.value("selected", std::string());
-            question_free_text =
-                command.value("text", std::string());
+            rpcmsg::decode_question(command, question_skipped,
+                                    question_selected,
+                                    question_free_text);
             question_answered = true;
             question_cv.notify_all();
             response(id, true,
@@ -26969,7 +26946,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"text", question_free_text}});
             continue;
         }
-        if (type == "compact") {
+        if (type == rpcmsg::kCmdCompact) {
             if (running.load() || !queued_prompts.empty()) {
                 response(id, false, nlohmann::json::object(),
                          "当前任务运行中，完成后再压缩上下文");
@@ -27001,7 +26978,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             response(id, true, {{"compacted", true}});
             continue;
         }
-        if (type == "get_state") {
+        if (type == rpcmsg::kCmdGetState) {
             bool state_approval_pending = false;
             std::string state_approval_command;
             {
@@ -27041,7 +27018,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"exec_host_kind", settings.exec_host.kind}});
             continue;
         }
-        if (type == "settings.set") {
+        if (type == rpcmsg::kCmdSettingsSet) {
             if (running.load()) {
                 response(id, false, nlohmann::json::object(),
                          "当前任务运行中，完成后再修改设置");
@@ -27150,22 +27127,18 @@ int run_rpc_mode(jing::AgentSettings settings,
                            settings.permission_mode))}});
             continue;
         }
-        if (type == "session.list") {
+        if (type == rpcmsg::kCmdSessionList) {
             response(id, true, session_snapshot_json());
             continue;
         }
-        if (type == "session.entries") {
+        if (type == rpcmsg::kCmdSessionEntries) {
             // 读会话条目 + 解析 JSON 可能很大（最多 10000 条）：放后台
             // 线程，主循环继续服务其它客户端；完成后 post 回主循环回复。
-            std::string wanted =
-                command.value("session_id", std::string());
-            const std::uint64_t after_seq = command.value(
-                "after_seq", static_cast<std::uint64_t>(0));
-            std::size_t limit = command.value(
-                "limit", static_cast<std::size_t>(2000));
-            if (limit == 0 || limit > 10000) {
-                limit = 2000;
-            }
+            const auto entries_query =
+                rpcmsg::decode_session_entries(command);
+            const std::string wanted = entries_query.session_id;
+            const std::uint64_t after_seq = entries_query.after_seq;
+            const std::size_t limit = entries_query.limit;
             const auto entries_client = current_client;
             const nlohmann::json entries_reply_id = id;
             spawn_background([&, entries_client, entries_reply_id, wanted,
@@ -27204,16 +27177,12 @@ int run_rpc_mode(jing::AgentSettings settings,
             });
             continue;
         }
-        if (type == "artifact.read") {
-            const std::string artifact_id =
-                command.value("artifact_id", std::string());
-            std::uint64_t offset = command.value(
-                "offset", static_cast<std::uint64_t>(0));
-            std::uint64_t max_bytes = command.value(
-                "max_bytes", static_cast<std::uint64_t>(1048576));
-            if (max_bytes == 0 || max_bytes > 16u * 1024u * 1024u) {
-                max_bytes = 16u * 1024u * 1024u;
-            }
+        if (type == rpcmsg::kCmdArtifactRead) {
+            const auto artifact_query =
+                rpcmsg::decode_artifact_read(command);
+            const std::string artifact_id = artifact_query.artifact_id;
+            const std::uint64_t offset = artifact_query.offset;
+            const std::uint64_t max_bytes = artifact_query.max_bytes;
             if (artifact_id.empty()) {
                 response(id, false, nlohmann::json::object(),
                          "artifact.read 需要 artifact_id");
@@ -27241,7 +27210,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             response(id, true, std::move(data));
             continue;
         }
-        if (type == "host.list") {
+        if (type == rpcmsg::kCmdHostList) {
             const auto hosts = parse_remote_hosts(
                 store.app_setting("remote_hosts").value_or(""));
             nlohmann::json items = nlohmann::json::array();
@@ -27263,7 +27232,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"exec_hostname", settings.exec_host.hostname}});
             continue;
         }
-        if (type == "host.add") {
+        if (type == rpcmsg::kCmdHostAdd) {
             const std::string name =
                 command.value("name", std::string());
             const std::string socket =
@@ -27299,7 +27268,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             response(id, true, {{"name", name}, {"replaced", replaced}});
             continue;
         }
-        if (type == "host.remove") {
+        if (type == rpcmsg::kCmdHostRemove) {
             const std::string name =
                 command.value("name", std::string());
             auto hosts = parse_remote_hosts(
@@ -27325,7 +27294,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             response(id, true, {{"removed", name}});
             continue;
         }
-        if (type == "host.default") {
+        if (type == rpcmsg::kCmdHostDefault) {
             std::string name = command.value("name", std::string());
             if (name == "local") {
                 name.clear();
@@ -27346,7 +27315,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             response(id, true, {{"default", name}});
             continue;
         }
-        if (type == "host.select") {
+        if (type == rpcmsg::kCmdHostSelect) {
             if (running.load()) {
                 response(id, false, nlohmann::json::object(),
                          "当前回合仍在运行，不能切换主机");
@@ -27506,9 +27475,9 @@ int run_rpc_mode(jing::AgentSettings settings,
             });
             continue;
         }
-        if (type == "session.new" || type == "session.open" ||
-            type == "session.fork" ||
-            type == "session.fork_from") {
+        if (type == rpcmsg::kCmdSessionNew || type == rpcmsg::kCmdSessionOpen ||
+            type == rpcmsg::kCmdSessionFork ||
+            type == rpcmsg::kCmdSessionForkFrom) {
             if (running.load()) {
                 response(id, false, nlohmann::json::object(),
                          "当前回合仍在运行");
@@ -27516,7 +27485,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             std::int64_t entry_seq = 0;
             std::string open_session;
-            if (type == "session.fork_from") {
+            if (type == rpcmsg::kCmdSessionForkFrom) {
                 if (!command.contains("entry_seq") ||
                     !command["entry_seq"].is_number_integer() ||
                     command["entry_seq"].get<std::int64_t>() <= 0) {
@@ -27526,7 +27495,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                 }
                 entry_seq =
                     command["entry_seq"].get<std::int64_t>();
-            } else if (type == "session.open") {
+            } else if (type == rpcmsg::kCmdSessionOpen) {
                 if (command.contains("session_id") &&
                     command["session_id"].is_string()) {
                     open_session =
@@ -27548,14 +27517,14 @@ int run_rpc_mode(jing::AgentSettings settings,
             bool ok = false;
             std::string prefill;
             {
-                if (type == "session.new") {
+                if (type == rpcmsg::kCmdSessionNew) {
                     ok = store.create_new();
-                } else if (type == "session.fork") {
+                } else if (type == rpcmsg::kCmdSessionFork) {
                     ok = store.fork_current();
-                } else if (type == "session.fork_from") {
+                } else if (type == rpcmsg::kCmdSessionForkFrom) {
                     ok = store.fork_from_entry(
                         static_cast<std::uint64_t>(entry_seq), prefill);
-                } else if (type == "session.open") {
+                } else if (type == rpcmsg::kCmdSessionOpen) {
                     ok = store.switch_to(open_session);
                 }
                 if (ok) {
@@ -27569,7 +27538,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             nlohmann::json data = {{"id", store.current_id()},
                                    {"title", store.current_title()}};
-            if (type == "session.fork_from") {
+            if (type == rpcmsg::kCmdSessionForkFrom) {
                 data["prefill"] = prefill;
             }
             response(id, true, std::move(data));
@@ -27577,7 +27546,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             broadcast_state();
             continue;
         }
-        if (type == "session.export") {
+        if (type == rpcmsg::kCmdSessionExport) {
             // 会话导出 + 写盘放到后台线程：大会话导出时其它客户端
             // 的命令照常响应。
             const auto export_client = current_client;
@@ -27627,7 +27596,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             });
             continue;
         }
-        if (type == "shutdown") {
+        if (type == rpcmsg::kCmdShutdown) {
             response(id, true, {{"shutting_down", true}});
             // 一个客户端说再见：让它自己的响应写完后只断开它自己；
             // 其他客户端都走了才停 server。
@@ -28289,7 +28258,7 @@ int main(int argc, char **argv) {
             return 1;
         }
         auto list_reply =
-            link->request({{"type", "session.list"}}, 20000);
+            link->request(rpcmsg::make_command(rpcmsg::kCmdSessionList), 20000);
         if (!list_reply || !list_reply->value("ok", false)) {
             std::fprintf(stderr,
                          "remote session %s: session.list failed\n",
@@ -28335,10 +28304,8 @@ int main(int argc, char **argv) {
         if (!current.empty()) {
             std::uint64_t after_seq = 0;
             for (;;) {
-                nlohmann::json request = {{"type", "session.entries"},
-                                          {"session_id", current},
-                                          {"after_seq", after_seq},
-                                          {"limit", 5000}};
+                nlohmann::json request = rpcmsg::encode_session_entries(
+                    current, after_seq, 5000);
                 auto entries = link->request(request, 20000);
                 if (!entries || !entries->value("ok", false)) {
                     break;
