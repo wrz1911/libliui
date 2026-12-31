@@ -2636,7 +2636,7 @@ custom leaf，原因是：
 >   `test_jing_jobs.py`、`test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1`）均 **rc=0**（坐标微调后复跑 `test_jing_stream.py` 亦 rc=0）。
 >   （窄屏自动抽屉式覆盖面板属后续增强，本步骤已完整交付手动一键折叠/展开与拖拽宽度，满足本条验收。）
 
-#### FE-10 模态确认对话框、Toast 轻提示、加载反馈与 Tooltip
+#### FE-10 模态确认对话框、Toast 轻提示、加载反馈与 Tooltip（已完成，2027-01-01）
 
 - **内容**：
   - 删除会话/删除主机/恢复覆盖确认统一改为 `DialogDesc` 卡片 + 半透明遮罩 + 焦点陷阱
@@ -2648,6 +2648,40 @@ custom leaf，原因是：
   - 所有 `icon_button` 增加悬停延时 `Tooltip`（`draw_tooltip`）。
 - **增量验证**：LAP 打开删除确认对话框，验证焦点锁定、Escape 关闭不删除、确认才删除；
   单跑 `test_jing_session_delete.py` 与 `test_jing_background_modal.py`（重点相关项）。
+
+> **完成记录（2027-01-01）**：
+> - **统一 `DialogDesc` 确认框与焦点陷阱**：`draw_active_confirm_dialog` 用 `ui::DialogDesc` + `draw_dialog` 绘制圆角阴影卡片
+>   （半透明 0.45 遮罩，固定外框尺寸纯函数计算）并在底部固定位置用 `draw_tracked_button` 画确认（删除 `danger` 红、恢复 `primary`
+>   主题色）和取消按钮，`ok`/`cancel` 矩形纯函数计算且删除会话原 `delete_session_confirm_*_rect` 直接返回它（`jing.session_delete_confirm`
+>   World 节点 bounds 完全同源）。删除会话沿用 `delete_session_pending_`（保留原 `jing.session_delete_confirm`/`.ok`/`.cancel` World
+>   契约与 `.ok`/`.cancel` invoke 分支——原 `world_action` 分支合并到统一确认/取消函数避免重复）；删除主机和恢复覆盖存于
+>   `view_state_.confirm_dialog` 并暴露新 World 节点 `jing.confirm_dialog`/`.ok`/`.cancel`。
+>   - **键盘/鼠标与焦点归还**：Tab/Shift+Tab 只在确认和取消两按钮间循环（`confirm_dialog_focus`），其它按键全部拦截不透传背景；
+>     鼠标只响应两按钮点击，其余位置拦截。关闭或确认后 `focused_control_id` 恢复为打开时记录的触发按钮 `restore_focus`，
+>     `sync_world` 在 `set_button` 和 `add_settings_node` 匹配 `focused_control_id` 时附带 `LIBLIUI_AGENCY_NODE_FOCUSED`，并在确认/取消
+>     按钮上按 `confirm_dialog_focus` 设置 `FOCUSED`，使 LAP 可通过 `state.focused` 直接核验焦点陷阱与焦点归还。
+>   - **三类接入方式**：删除会话在 `request_delete_archived_session` 初始化焦点陷阱状态；删除主机 `delete_remote_host` 首次调用弹出
+>     确认对话框（`perform_delete_remote_host` 执行真实删除，若确认框已开同名时再次调用则视为确认，兼容旧外部二段 invoke 语义），
+>     主机删除成功同步弹 Toast；恢复覆盖（`settings_action` 与鼠标点击的全部 `start_recovery_restore` 入口）统一改走
+>     `request_recovery_restore` 先弹“确认覆盖恢复”对话框，确认后才执行 `start_recovery_restore`。
+> - **右下角 `Toast` 队列**：`view_state_.toasts`（≤3 条），`push_toast` 记录文本/内置图标/error 标志与创建时间，`draw_toast_overlay`
+>   在 `draw` 末尾用 `measure_toast`/`draw_toast` 从右下角向上叠放绘制，超过 3.6s 自动清理消失（不拦截鼠标）。已接入会话导出、单条导出、
+>   复制代码/复制条目、Git/状态备份完成、离线包导出、删除主机（图标 `check`/`download`/`copy`/`trash` 等）和远端会话断连（`error=true`
+>   错误色 + `cloud-off` 图标）等事件点。
+> - **加载反馈与上下文进度**：模型回合 `busy_` 且尚无助手正文流条目（等待首字节）时在对话底部显示圆角小卡片，内嵌 `draw_spinner`
+>   （随时间推进 phase 旋转）+ 两条 `draw_skeleton` 骨架条（`color=ThemeColor::line` 保证浅色底清晰可见），首字节到达自动消失；会话头部
+>   右上角分隔线上方新增 `draw_progress` 细进度条展示上下文窗口占用（有有效 usage 时显示）。`status` 原有文字提示继续保留兼容。
+> - **延时 `Tooltip`**：为右栏折叠/展开 `icon_button` 和会话行悬停 `⋯` 图标按钮登记 tooltip 目标，鼠标在同一按钮悬停满 450ms 后在按钮
+>   下方（贴底则翻上方）用 `measure_tooltip`/`draw_tooltip` 画出说明气泡，离开或菜单/弹窗打开自动隐藏。
+> - **测试脚本健壮性修复（前端布局重构后的脆弱像素依赖）**：`FE-04` 后 `test_jing_recovery.py` 硬编码像素点击 `(100,725)` 等已落空失效、
+>   `FE-09` 后 `test_jing_render.py` 测控制流折叠需先切到“实时流”且其依赖的 `status` 文案须保持原值；已将 `test_jing_recovery.py` 改为
+>   按 World 节点 `bounds` 中心注入真实鼠标点击并适配恢复覆盖确认框（点恢复 → 确认框 → 点确认），恢复 `status` 工具折叠原文案并为
+>   `toggle_entry_at` 增加点击头部行文字右侧空白的槽位兜底，`test_jing_render.py` 在测控制流工具前先切到“实时流”分段。
+> - **验证**：增量构建 `libliui_jing` 通过、新增代码零警告。自定义 LAP 实测全过：删除确认框初始 `ok.focused=True`，连续按 Tab 焦点始终在
+>   `.ok`/`.cancel` 集合内不逃逸（焦点锁定）；`Escape` 关闭后会话仍在且焦点归还到 `jing.new_chat`（`focused=True`）；重新打开按 `Return`
+>   确认会话被真实删除；恢复确认对话框（在 `test_jing_recovery.py` 中确认恢复文件内容成功）与 Toast/Tooltip/首字节骨架截图均人工看图核对正常。
+>   方案点名 `tests/jing/test_jing_session_delete.py` **rc=0**、`tests/jing/test_jing_background_modal.py` **rc=0**；修复后的
+>   `tests/jing/test_jing_recovery.py`、`tests/jing/test_jing_render.py` 也均 **rc=0**（最终二进制复跑两个点名脚本再次 rc=0）。
 
 #### FE-11 World/LAP/AT-SPI 与布局快照同源收口
 

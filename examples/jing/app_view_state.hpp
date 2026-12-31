@@ -56,6 +56,31 @@ struct JingUiViewState {
     std::string terminal_focus_job_id;
     std::map<std::string, std::string> terminal_drafts;
 
+    // FE-10 统一模态确认框（除 delete_session 沿用 delete_session_pending_ 外，主机删除/恢复覆盖存于此）。
+    struct ConfirmDialogState {
+        bool open = false;
+        std::string kind;
+        std::string title;
+        std::string detail;
+        std::string action_label;
+        std::string target;
+        std::string restore_focus;
+    };
+    ConfirmDialogState confirm_dialog;
+    int confirm_dialog_focus = 0; // 0=确认按钮，1=取消按钮
+
+    struct ToastItem {
+        std::string text;
+        std::string icon;
+        bool error = false;
+        std::int64_t born_ms = 0;
+    };
+    std::vector<ToastItem> toasts;
+
+    // FE-10 延时 Tooltip 状态
+    std::string tooltip_hover_key;
+    std::int64_t tooltip_hover_since_ms = 0;
+
     // 输入焦点状态
     bool host_input_focused = false;
     bool kimi_input_focused = false;

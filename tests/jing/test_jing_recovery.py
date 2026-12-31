@@ -139,12 +139,32 @@ def main() -> int:
                     )
                 time.sleep(delay)
 
-            # Default settings window geometry and tab positions.
-            click(100.0, 725.0, 1.0)
-            click(740.0, 173.0, 0.8)
-            click(300.0, 287.0, 1.0)
-            click(300.0, 287.0, 0.5)
-            click(384.0, 545.0, 1.0)
+            def click_node(nid: str, delay: float = 0.6) -> None:
+                nodes = agent.snapshot()
+                target = next((n for n in nodes if n.get("id") == nid), None)
+                if target is None:
+                    raise AssertionError(f"missing World node {nid}")
+                b = target["bounds"]
+                click(b[0] + b[2] * 0.5, b[1] + b[3] * 0.5, delay)
+
+            # Locate controls via World bounds rather than hard-coded pixels (FE-04+ layout evolves).
+            click_node("jing.settings", 1.0)
+            click_node("jing.settings.tab.recovery", 0.8)
+            click_node("jing.settings.recovery.backup.0", 1.0)
+            # Select the first file row (default selection or toggle it on).
+            try:
+                click_node("jing.settings.recovery.file.0", 0.5)
+            except AssertionError:
+                pass
+            click_node("jing.settings.recovery.restore_selected", 0.8)
+            # FE-10 恢复覆盖确认对话框：确认后才执行覆盖恢复。
+            wait_for(
+                agent.snapshot,
+                lambda nodes: any(n.get("id") == "jing.confirm_dialog.ok" for n in nodes),
+                time.monotonic() + 8,
+                "recovery overwrite confirmation dialog",
+            )
+            click_node("jing.confirm_dialog.ok", 1.0)
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
                 if (workspace / "a.txt").read_text(encoding="utf-8") == "one\n":

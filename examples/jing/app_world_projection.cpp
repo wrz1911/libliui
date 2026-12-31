@@ -969,23 +969,7 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 }
                 return finish();
             }
-            if (node_view == "jing.session_delete_confirm.ok") {
-                if (!app->delete_session_pending_) {
-                    return LIBLIUI_RESULT_INVALID_STATE;
-                }
-                if (!app->confirm_delete_archived_session()) {
-                    return LIBLIUI_RESULT_INVALID_STATE;
-                }
-                return finish();
-            }
-            if (node_view == "jing.session_delete_confirm.cancel") {
-                if (!app->delete_session_pending_) {
-                    return LIBLIUI_RESULT_INVALID_STATE;
-                }
-                app->delete_session_pending_.reset();
-                app->status = "已取消删除";
-                return finish();
-            }
+
             if (node_view == "jing.archive") {
                 app->archive_panel_open_ = !app->archive_panel_open_;
                 if (app->archive_panel_open_) {
@@ -1383,6 +1367,22 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
                 app->settings_tab_ = tab;
+                return finish();
+            }
+            if (node_view == "jing.confirm_dialog.ok") {
+                app->confirm_active_confirm_dialog();
+                return finish();
+            }
+            if (node_view == "jing.confirm_dialog.cancel") {
+                app->close_active_confirm_dialog(true);
+                return finish();
+            }
+            if (node_view == "jing.session_delete_confirm.ok") {
+                app->confirm_active_confirm_dialog();
+                return finish();
+            }
+            if (node_view == "jing.session_delete_confirm.cancel") {
+                app->close_active_confirm_dialog(true);
                 return finish();
             }
             if (node_view.starts_with("jing.settings.")) {
@@ -2160,7 +2160,9 @@ void App::sync_world() {
             button.bounds[3] = bounds.height;
             button.flags =
                 (disabled ? LIBLIUI_AGENCY_NODE_DISABLED : 0u) |
-                (checked ? LIBLIUI_AGENCY_NODE_CHECKED : 0u);
+                (checked ? LIBLIUI_AGENCY_NODE_CHECKED : 0u) |
+                (view_state_.focused_control_id == id
+                     ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
             button.actions = invoke_actions;
             button.action_count = 1;
             set_node(button);
@@ -3328,7 +3330,12 @@ void App::sync_world() {
                     button.bounds[1] = rect.y;
                     button.bounds[2] = rect.width;
                     button.bounds[3] = rect.height;
-                    button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                    button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                        ((std::string_view(id) == "jing.session_delete_confirm.ok" &&
+                          view_state_.confirm_dialog_focus == 0) ||
+                         (std::string_view(id) == "jing.session_delete_confirm.cancel" &&
+                          view_state_.confirm_dialog_focus == 1)
+                             ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
                     button.actions = invoke_actions;
                     button.action_count = 1;
                     set_dynamic_node(button);
@@ -3339,6 +3346,46 @@ void App::sync_world() {
             add_dialog_button(
                 "jing.session_delete_confirm.cancel",
                 delete_session_confirm_cancel_rect(), "取消");
+        }
+
+        if (view_state_.confirm_dialog.open && !delete_session_pending_) {
+            const Rect dialog = delete_session_dialog_rect();
+            const std::string cid = "jing.confirm_dialog";
+            libliui_agency_node_desc cdlg{};
+            cdlg.struct_size = sizeof(cdlg);
+            cdlg.id = cid.c_str();
+            cdlg.parent = "jing.window";
+            cdlg.role = "dialog";
+            cdlg.name = view_state_.confirm_dialog.title.c_str();
+            cdlg.description = view_state_.confirm_dialog.detail.c_str();
+            cdlg.bounds[0] = dialog.x;
+            cdlg.bounds[1] = dialog.y;
+            cdlg.bounds[2] = dialog.width;
+            cdlg.bounds[3] = dialog.height;
+            set_dynamic_node(cdlg);
+            const auto add_cbtn = [&](const char *id, const Rect &r,
+                                      const std::string &label, bool focused) {
+                libliui_agency_node_desc b{};
+                b.struct_size = sizeof(b);
+                b.id = id;
+                b.parent = "jing.confirm_dialog";
+                b.role = "button";
+                b.name = label.c_str();
+                b.bounds[0] = r.x;
+                b.bounds[1] = r.y;
+                b.bounds[2] = r.width;
+                b.bounds[3] = r.height;
+                b.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                          (focused ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
+                b.actions = invoke_actions;
+                b.action_count = 1;
+                set_dynamic_node(b);
+            };
+            add_cbtn("jing.confirm_dialog.ok", delete_session_confirm_ok_rect(),
+                     view_state_.confirm_dialog.action_label,
+                     view_state_.confirm_dialog_focus == 0);
+            add_cbtn("jing.confirm_dialog.cancel", delete_session_confirm_cancel_rect(),
+                     "取消", view_state_.confirm_dialog_focus == 1);
         }
 
         {
@@ -3659,8 +3706,10 @@ void App::sync_world() {
                     node.bounds[3] = bounds.height;
                     node.flags = flags |
                                  (disabled
-                                      ? LIBLIUI_AGENCY_NODE_DISABLED
-                                      : 0u);
+                                      ? LIBLIUI_AGENCY_NODE_DISABLED : 0u);
+                    if (view_state_.focused_control_id == id) {
+                        node.flags |= LIBLIUI_AGENCY_NODE_FOCUSED;
+                    }
                     node.actions = actions;
                     node.action_count = action_count;
                     set_dynamic_node(node);

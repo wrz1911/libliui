@@ -384,15 +384,9 @@ bool App::start_add_remote_host() {
         return true;
     }
 
-bool App::delete_remote_host(const std::string &name) {
+bool App::perform_delete_remote_host(const std::string &name) {
         if (remote_session_ || !session_store || name.empty()) {
             return false;
-        }
-        if (host_delete_pending_ != name) {
-            host_delete_pending_ = name;
-            status = "再次点击确认删除主机: " + name;
-            request_frame();
-            return true;
         }
         auto hosts = configured_hosts();
         hosts.erase(
@@ -405,9 +399,235 @@ bool App::delete_remote_host(const std::string &name) {
             "remote_hosts", remote_hosts_to_json(hosts));
         host_delete_pending_.clear();
         status = "已删除主机 " + name;
+        push_toast("已删除主机 " + name, "trash", false);
         world_dirty_ = true;
         request_frame();
         return true;
+    }
+
+bool App::delete_remote_host(const std::string &name) {
+        if (remote_session_ || !session_store || name.empty()) {
+            return false;
+        }
+        if (view_state_.confirm_dialog.open &&
+            view_state_.confirm_dialog.kind == "delete_host" &&
+            view_state_.confirm_dialog.target == name) {
+            // 兼容旧的“二次触发确认”调用习惯：确认框开着再次触发同主机删除即确认。
+            confirm_active_confirm_dialog();
+            return true;
+        }
+        host_delete_pending_.clear();
+        std::string restore_id = "jing.settings";
+        const auto hosts = configured_hosts();
+        for (std::size_t i = 0; i < hosts.size(); ++i) {
+            if (hosts[i].name == name) {
+                restore_id = "jing.settings.hosts.delete." + std::to_string(i);
+                break;
+            }
+        }
+        open_confirm_dialog(
+            "delete_host", "删除远程主机",
+            "确定要删除主机 " + name + " 吗？\n将从远程主机列表中移除该配置。\n\nEnter 确认删除 · Esc 取消 · Tab 切换按钮",
+            "删除主机", name, restore_id);
+        return true;
+    }
+
+std::string App::active_confirm_kind() const {
+        if (delete_session_pending_) {
+            return "delete_session";
+        }
+        return view_state_.confirm_dialog.open ? view_state_.confirm_dialog.kind
+                                               : std::string();
+    }
+
+void App::open_confirm_dialog(const std::string &kind,
+                              const std::string &title,
+                              const std::string &detail,
+                              const std::string &action_label,
+                              const std::string &target,
+                              const std::string &restore_focus) {
+        view_state_.confirm_dialog.open = true;
+        view_state_.confirm_dialog.kind = kind;
+        view_state_.confirm_dialog.title = title;
+        view_state_.confirm_dialog.detail = detail;
+        view_state_.confirm_dialog.action_label = action_label;
+        view_state_.confirm_dialog.target = target;
+        view_state_.confirm_dialog.restore_focus = restore_focus;
+        view_state_.confirm_dialog_focus = 0;
+        view_state_.focused_control_id =
+            kind == "delete_session" ? "jing.session_delete_confirm.ok"
+                                     : "jing.confirm_dialog.ok";
+        request_frame();
+    }
+
+void App::close_active_confirm_dialog(bool cancelled) {
+        const std::string restore_focus =
+            view_state_.confirm_dialog.restore_focus.empty()
+                ? std::string("jing.new_chat")
+                : view_state_.confirm_dialog.restore_focus;
+        if (delete_session_pending_) {
+            delete_session_pending_.reset();
+            if (cancelled) {
+                status = "已取消删除";
+            }
+        }
+        view_state_.confirm_dialog.open = false;
+        view_state_.confirm_dialog.kind.clear();
+        view_state_.focused_control_id = restore_focus;
+        host_delete_pending_.clear();
+        world_dirty_ = true;
+        request_frame();
+    }
+
+void App::confirm_active_confirm_dialog() {
+        const std::string kind = active_confirm_kind();
+        if (kind.empty()) {
+            return;
+        }
+        const std::string restore_focus =
+            view_state_.confirm_dialog.restore_focus.empty()
+                ? std::string("jing.new_chat")
+                : view_state_.confirm_dialog.restore_focus;
+        if (kind == "delete_session") {
+            view_state_.confirm_dialog.open = false;
+            (void)confirm_delete_archived_session();
+            view_state_.focused_control_id =
+                restore_focus.empty() ? std::string("jing.new_chat")
+                                      : restore_focus;
+            world_dirty_ = true;
+            request_frame();
+        } else if (kind == "delete_host") {
+            const std::string target = view_state_.confirm_dialog.target;
+            view_state_.confirm_dialog.open = false;
+            view_state_.confirm_dialog.kind.clear();
+            (void)perform_delete_remote_host(target);
+            view_state_.focused_control_id = restore_focus;
+            world_dirty_ = true;
+            request_frame();
+        } else if (kind == "restore_overwrite") {
+            const bool all = (view_state_.confirm_dialog.target == "1");
+            view_state_.confirm_dialog.open = false;
+            view_state_.confirm_dialog.kind.clear();
+            start_recovery_restore(all);
+            view_state_.focused_control_id = restore_focus;
+            world_dirty_ = true;
+            request_frame();
+        }
+    }
+
+bool App::handle_active_confirm_key(const KeyEvent &event) {
+        if (active_confirm_kind().empty()) {
+            return false;
+        }
+        const std::string ok_key = delete_session_pending_
+            ? "jing.session_delete_confirm.ok" : "jing.confirm_dialog.ok";
+        const std::string cancel_key = delete_session_pending_
+            ? "jing.session_delete_confirm.cancel"
+            : "jing.confirm_dialog.cancel";
+        if (event.keysym == XKB_KEY_Escape) {
+            close_active_confirm_dialog(true);
+            return true;
+        }
+        if (event.keysym == XKB_KEY_Tab) {
+            view_state_.confirm_dialog_focus =
+                view_state_.confirm_dialog_focus == 0 ? 1 : 0;
+            view_state_.focused_control_id =
+                view_state_.confirm_dialog_focus == 0 ? ok_key : cancel_key;
+            request_frame();
+            return true;
+        }
+        if (!event.repeat &&
+            (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter)) {
+            confirm_active_confirm_dialog();
+            return true;
+        }
+        if (!event.repeat && event.keysym == XKB_KEY_space) {
+            if (view_state_.confirm_dialog_focus == 1) {
+                close_active_confirm_dialog(true);
+            } else {
+                confirm_active_confirm_dialog();
+            }
+            return true;
+        }
+        // 焦点陷阱：模态确认框打开期间其它按键一律不传给底层输入或按钮。
+        return true;
+    }
+
+void App::draw_active_confirm_dialog(libliui::ui::Canvas &canvas) {
+        const std::string kind = active_confirm_kind();
+        if (kind.empty()) {
+            return;
+        }
+        libliui::ui::DialogDesc dd;
+        std::string action_label = "删除";
+        bool is_danger = true;
+        if (kind == "delete_session" && delete_session_pending_) {
+            const std::string title_line =
+                "会话：" + ellipsize_utf8(delete_session_pending_->title, 28);
+            const std::string tree_text =
+                delete_session_pending_->tree_count > 1
+                    ? ("将删除该会话及其 " +
+                       std::to_string(delete_session_pending_->tree_count - 1) +
+                       " 个分支的全部事件与设置。")
+                    : std::string("将删除该会话的全部事件与设置。");
+            dd.title = "删除已归档会话";
+            view_state_.confirm_dialog.detail =
+                title_line + "\n" + tree_text +
+                "\n本机备份、状态备份与冷归档存档保持不动。";
+            dd.detail = view_state_.confirm_dialog.detail;
+            action_label = "删除";
+            is_danger = true;
+        } else {
+            dd.title = view_state_.confirm_dialog.title;
+            dd.detail = view_state_.confirm_dialog.detail;
+            action_label = view_state_.confirm_dialog.action_label;
+            is_danger = (kind == "delete_host");
+        }
+        dd.action = "";
+        dd.cancel = "";
+        (void)canvas.base().fill_rect(
+            Rect{0.0f, 0.0f, window_width, window_height},
+            libliui::core::Color{0.0f, 0.0f, 0.0f, 0.45f}, 0.0f);
+        const Rect dialog = delete_session_dialog_rect();
+        (void)libliui::ui::draw_dialog(canvas, dialog, dd);
+
+        libliui::ui::ButtonDesc cancel;
+        cancel.label = "取消";
+        cancel.kind = libliui::ui::ButtonKind::ghost;
+        cancel.height = 40.0f;
+        if (view_state_.confirm_dialog_focus == 1) {
+            cancel.state = libliui::ui::ButtonState::focused;
+        }
+        const std::string ok_id = kind == "delete_session"
+            ? "jing.session_delete_confirm.ok" : "jing.confirm_dialog.ok";
+        const std::string cancel_id = kind == "delete_session"
+            ? "jing.session_delete_confirm.cancel"
+            : "jing.confirm_dialog.cancel";
+        (void)draw_tracked_button(canvas, delete_session_confirm_cancel_rect(),
+                                  cancel, cancel_id.c_str());
+
+        libliui::ui::ButtonDesc ok;
+        ok.label = action_label;
+        ok.kind = is_danger ? libliui::ui::ButtonKind::danger
+                           : libliui::ui::ButtonKind::primary;
+        ok.height = 40.0f;
+        if (view_state_.confirm_dialog_focus == 0) {
+            ok.state = libliui::ui::ButtonState::focused;
+        }
+        (void)draw_tracked_button(canvas, delete_session_confirm_ok_rect(),
+                                  ok, ok_id.c_str());
+    }
+
+void App::request_recovery_restore(bool all) {
+        if (recovery_busy_.load() || busy_) {
+            return;
+        }
+        open_confirm_dialog(
+            "restore_overwrite", "确认覆盖恢复",
+            "将从所选备份恢复文件并覆盖工作区中的同名文件。\n恢复前会自动生成 pre-restore 检查点备份以便回滚。\n\nEnter 确认恢复 · Esc 取消",
+            "确认恢复", all ? "1" : "0",
+            all ? "jing.settings.recovery.restore_all"
+                : "jing.settings.recovery.restore_selected");
     }
 
 void App::notify_window_resized(std::uint32_t width, std::uint32_t height) {
@@ -688,6 +908,7 @@ bool App::new_conversation() {
         if (remote_session_mode()) {
             if (remote_link_closed_) {
                 status = "远端会话连接已断开";
+                push_toast("远端会话连接已断开", "cloud-off", true);
                 request_frame();
                 return false;
             }
@@ -1027,6 +1248,7 @@ bool App::export_entry_by_id(std::uint64_t entry_id) {
             return false;
         }
         status = "已导出此条: " + path.string();
+        push_toast("已导出此条消息", "download", false);
         request_frame();
         return true;
     }
@@ -1144,6 +1366,7 @@ bool App::export_conversation(std::string *jsonl_path,
             *html_path = html_file.string();
         }
         status = "已导出会话 JSONL/HTML";
+        push_toast("已导出会话 JSONL/HTML", "download", false);
         request_frame();
         return true;
     }
@@ -1160,6 +1383,7 @@ bool App::open_conversation(std::string_view id) {
         if (remote_session_mode()) {
             if (remote_link_closed_) {
                 status = "远端会话连接已断开";
+                push_toast("远端会话连接已断开", "cloud-off", true);
                 request_frame();
                 return false;
             }
@@ -2234,6 +2458,7 @@ bool App::cancel_current_turn() {
         }
         if (remote_session_mode() && remote_link_closed_) {
             status = "远端会话连接已断开";
+            push_toast("远端会话连接已断开", "cloud-off", true);
             request_frame();
             return false;
         }
@@ -2939,21 +3164,53 @@ bool App::toggle_entry_at(const PointerEvent &event, Entry::Channel channel) {
                 ? conversation_viewport_rect()
                 : system_rect();
         if (!contains(viewport, event.x, event.y)) {
+            if (channel == Entry::Channel::system) {
+            }
             return false;
         }
         TextPoint point;
-        if (!text_position_at(channel, event.x, event.y, point, false)) {
-            return false;
-        }
+        const bool pos_ok = text_position_at(channel, event.x, event.y, point, false);
         const auto entries = session_store->entries_snapshot();
-        if (!entries || point.entry >= entries->size()) {
+        if (!entries) {
             return false;
         }
         EntryViewCache &cache =
             channel == Entry::Channel::conversation
                 ? conversation_view_cache_
                 : system_view_cache_;
+        if (!pos_ok || point.entry >= entries->size()) {
+            // 折叠卡片交互兜底：点在头部行文字右侧空白处也应视为点击该条目的头部行（block 0），
+            // 不要求像素精确落在某个字符上。按槽位垂直区间映射到源 entry 下标。
+            const float y_content =
+                event.y - viewport.y + 0.0f;
+            (void)y_content;
+            const float sc = (channel == Entry::Channel::conversation)
+                                 ? conversation_scroll_ : system_scroll_;
+            const float yc = event.y - viewport.y + sc;
+            const std::size_t count = cache.entry_count();
+            bool found_slot = false;
+            for (std::size_t sl = 0; sl < count; ++sl) {
+                float off = 0.0f, h = 0.0f;
+                if (!cache.entry_metrics(sl, off, h)) {
+                    continue;
+                }
+                if (yc >= off && yc < off + h) {
+                    const auto src_idx = cache.source_index_for_slot(sl);
+                    if (src_idx && *src_idx < entries->size()) {
+                        point.entry = *src_idx;
+                        point.block = (yc - off < 38.0f) ? 0u : 1u;
+                        found_slot = true;
+                    }
+                    break;
+                }
+            }
+            if (!found_slot) {
+                return false;
+            }
+        }
         const Entry &entry = (*entries)[point.entry];
+        if (channel == Entry::Channel::system) {
+        }
         if (channel == Entry::Channel::conversation &&
             entry.kind == Entry::Kind::process) {
             const bool expanded =
@@ -2969,7 +3226,7 @@ bool App::toggle_entry_at(const PointerEvent &event, Entry::Channel channel) {
             (!card_entry_is_expanded(entry.id) || point.block == 0)) {
             const bool next_expanded = !card_entry_is_expanded(entry.id);
             set_card_entry_expanded(entry.id, next_expanded);
-            status = next_expanded ? "已展开工具卡片" : "已收起工具卡片";
+            status = next_expanded ? "已展开工具条目" : "已收起工具条目";
             request_frame();
             return true;
         }
@@ -3073,6 +3330,7 @@ bool App::copy_entry_by_id(std::uint64_t entry_id,
         }
         (void)window->copy_text(text);
         status = std::string(copied_status);
+        push_toast("已复制到剪贴板", "copy", false);
         return true;
     }
 
@@ -3171,6 +3429,7 @@ bool App::activate_document_link(float x, float y) {
             if (block_index < blocks.size() && !blocks[block_index].empty()) {
                 (void)window->copy_text(blocks[block_index]);
                 status = "已复制代码";
+                push_toast("已复制代码", "copy", false);
                 request_frame();
             }
             return true;
@@ -3234,6 +3493,8 @@ bool App::activate_document_link(float x, float y) {
                 }
                 status = ok_export ? "已导出此条到状态目录 exports/"
                                    : "导出此条失败";
+                                   push_toast(status, ok_export ? "download" : "circle-alert",
+                           !ok_export);
                 request_frame();
             }
             return true;
@@ -3624,18 +3885,15 @@ void App::handle_pointer(const PointerEvent &event) {
             }
             return;
         }
-        if (delete_session_pending_) {
+        if (!active_confirm_kind().empty()) {
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
                 if (contains(delete_session_confirm_ok_rect(), event.x,
                              event.y)) {
-                    (void)confirm_delete_archived_session();
-                } else if (contains(
-                               delete_session_confirm_cancel_rect(),
-                               event.x, event.y)) {
-                    delete_session_pending_.reset();
-                    status = "已取消删除";
-                    request_frame();
+                    confirm_active_confirm_dialog();
+                } else if (contains(delete_session_confirm_cancel_rect(),
+                                    event.x, event.y)) {
+                    close_active_confirm_dialog(true);
                 }
             }
             return;
@@ -4163,11 +4421,11 @@ void App::handle_pointer(const PointerEvent &event) {
                         } else if (contains(
                                        recovery_restore_selected_rect(),
                                        event.x, event.y)) {
-                            start_recovery_restore(false);
+                            request_recovery_restore(false);
                         } else if (contains(
                                        recovery_restore_all_rect(),
                                        event.x, event.y)) {
-                            start_recovery_restore(true);
+                            request_recovery_restore(true);
                         } else if (contains(
                                        recovery_export_rect(),
                                        event.x, event.y) &&
@@ -4923,17 +5181,10 @@ void App::handle_key(const KeyEvent &event) {
             }
             return;
         }
-        if (delete_session_pending_) {
-            if (event.keysym == XKB_KEY_Escape) {
-                delete_session_pending_.reset();
-                status = "已取消删除";
-                request_frame();
-            } else if (!event.repeat &&
-                       (event.keysym == XKB_KEY_Return ||
-                        event.keysym == XKB_KEY_KP_Enter)) {
-                (void)confirm_delete_archived_session();
+        if (!active_confirm_kind().empty()) {
+            if (handle_active_confirm_key(event)) {
+                return;
             }
-            return;
         }
         if (pending_question_) {
             if (event.keysym == XKB_KEY_Escape) {
@@ -5846,6 +6097,7 @@ void App::draw(Canvas &base, const Theme &theme) {
         }
         theme_ = &theme;
         button_bridge_frame_.clear();
+        tooltip_targets_frame_.clear();
         sync_composer_metrics();
         const auto layout = compute_layout_snapshot(
             size->width, size->height, view_state_);
@@ -6328,6 +6580,8 @@ void App::draw(Canvas &base, const Theme &theme) {
                 ib.state = libliui::ui::IconButtonState::hovered;
             }
             (void)libliui::ui::draw_icon_button(canvas, *action_rect, ib);
+            tooltip_targets_frame_.emplace_back(*action_rect,
+                std::string("sess_ellipsis"), std::string("会话操作菜单"));
         }
 
         // FE-04 左栏底部 2x2 ghost 导航按钮网格（带内置图标，接入行为桥与稳定节点 id）。
@@ -6470,6 +6724,34 @@ void App::draw(Canvas &base, const Theme &theme) {
                           &live_conversation_entries_,
                           live_entries_generation_,
                           &App::draw_entry_image_overlay, this);
+        if (busy_ && live_conversation_entries_.empty() &&
+            !approval_command_ && !pending_question_) {
+            // FE-10 首字节等待：Spinner + 简单 Skeleton 骨架占位卡片
+            const Rect conv_r = conversation_viewport_rect();
+            const Rect box{conv_r.x + 18.0f,
+                           std::max(conv_r.y + 8.0f,
+                                    conv_r.y + conv_r.height - 52.0f),
+                           std::min(280.0f, conv_r.width - 36.0f), 40.0f};
+            if (box.width > 40.0f) {
+                (void)canvas.fill(box, 12.0f, ThemeColor::elevated);
+                (void)canvas.stroke(box, 12.0f, 1.0f, ThemeColor::line);
+                const auto now_s = std::chrono::duration<double>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count();
+                libliui::ui::SpinnerDesc sp;
+                sp.thickness = 2.2f;
+                sp.phase = static_cast<float>(std::fmod(now_s * 2.4, 1.0));
+                (void)libliui::ui::draw_spinner(
+                    canvas, {box.x + 12.0f, box.y + 10.0f, 20.0f, 20.0f}, sp);
+                libliui::ui::SkeletonDesc sk;
+                sk.color = ThemeColor::line;
+                sk.radius = 4.0f;
+                (void)libliui::ui::draw_skeleton(
+                    canvas, {box.x + 44.0f, box.y + 11.0f, 150.0f, 7.0f}, sk);
+                (void)libliui::ui::draw_skeleton(
+                    canvas, {box.x + 44.0f, box.y + 23.0f, 92.0f, 7.0f}, sk);
+                request_frame();
+            }
+        }
         draw_background_tasks_strip(canvas);
 
         // FE-05 圆角 Composer 卡片容器：整张卡片承载聚焦描边，内嵌无框多行输入 + 底部单行工具行。
@@ -6697,6 +6979,10 @@ void App::draw(Canvas &base, const Theme &theme) {
             cb.active = view_state_.right_panel_collapsed;
             (void)libliui::ui::draw_icon_button(
                 canvas, right_collapse_button_rect(), cb);
+            tooltip_targets_frame_.emplace_back(
+                right_collapse_button_rect(), std::string("right_collapse"),
+                std::string(view_state_.right_panel_collapsed
+                                ? "展开系统 I/O 面板" : "折叠系统 I/O 面板"));
         }
         if (conversation_view_cache_.last_content_height !=
                 conversation_height_before ||
@@ -6709,53 +6995,22 @@ void App::draw(Canvas &base, const Theme &theme) {
         }
         resolve_search_jump(canvas, entries_snapshot);
 
-        if (delete_session_pending_) {
-            (void)canvas.base().fill_rect(
-                Rect{0.0f, 0.0f, size->width, size->height},
-                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
-            const Rect dialog = delete_session_dialog_rect();
-            (void)canvas.fill(dialog, 20.0f, ThemeColor::elevated);
-            (void)canvas.stroke(dialog, 20.0f, 1.0f, ThemeColor::border);
-            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 42.0f,
-                                   "删除已归档会话", TextRole::title,
-                                   ThemeColor::text);
-            const std::string title_line =
-                "会话：" +
-                ellipsize_utf8(delete_session_pending_->title, 30);
-            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 78.0f,
-                                   title_line, TextRole::body,
-                                   ThemeColor::text);
-            std::string detail =
-                delete_session_pending_->tree_count > 1
-                    ? "将删除该会话及其 " +
-                          std::to_string(
-                              delete_session_pending_->tree_count - 1) +
-                          " 个分支会话的全部事件与设置。"
-                    : std::string("将删除该会话的全部事件与设置。");
-            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 104.0f,
-                                   detail, TextRole::body,
-                                   ThemeColor::text_dim);
-            (void)canvas.draw_text(
-                dialog.x + 24.0f, dialog.y + 130.0f,
-                "本机备份、状态备份与冷归档存档保持不动。",
-                TextRole::caption, ThemeColor::text_dim);
-            libliui::ui::ButtonDesc confirm;
-            confirm.label = "删除";
-            confirm.kind = libliui::ui::ButtonKind::primary;
-            confirm.height = 38.0f;
-            (void)draw_tracked_button(
-                canvas, delete_session_confirm_ok_rect(), confirm);
-            libliui::ui::ButtonDesc cancel;
-            cancel.label = "取消";
-            cancel.kind = libliui::ui::ButtonKind::secondary;
-            cancel.height = 38.0f;
-            (void)draw_tracked_button(
-                canvas, delete_session_confirm_cancel_rect(), cancel);
-            (void)canvas.draw_text(
-                dialog.x + 24.0f, dialog.y + dialog.height - 16.0f,
-                "Enter 确认删除 · Esc 取消", TextRole::caption,
-                ThemeColor::text_dim);
+        if (context_usage_valid_ && context_window_tokens_ > 0) {
+            const float ratio = std::clamp(
+                static_cast<float>(static_cast<double>(context_tokens_) /
+                                   static_cast<double>(context_window_tokens_)),
+                0.0f, 1.0f);
+            const float px = view_state_.right_panel_collapsed
+                ? (window_width - 210.0f)
+                : (center.x + center.width - 156.0f);
+            libliui::ui::ProgressDesc pd;
+            pd.value = ratio;
+            pd.height = 4.0f;
+            pd.width = 120.0f;
+            (void)libliui::ui::draw_progress(
+                canvas, {px, center.y + 66.0f, 120.0f, 4.0f}, pd);
         }
+        draw_active_confirm_dialog(canvas);
         if (rename_session_dialog_open_) {
             (void)canvas.base().fill_rect(
                 Rect{0.0f, 0.0f, size->width, size->height},
@@ -7353,6 +7608,8 @@ void App::draw(Canvas &base, const Theme &theme) {
         if (account_panel_open_) {
             draw_account_panel(canvas);
         }
+        draw_toast_overlay(canvas);
+        draw_tooltip_overlay(canvas);
         sync_text_input_state();
         sync_world();
         const bool layout_pending =
@@ -7397,12 +7654,14 @@ void App::enqueue_remote_event(nlohmann::json value) {
 void App::send_remote_command(const nlohmann::json &command) {
         if (remote_link_closed_) {
             status = "远端会话连接已断开";
+            push_toast("远端会话连接已断开", "cloud-off", true);
             request_frame();
             return;
         }
         if (remote_link_ && !remote_link_->send(command)) {
             remote_link_closed_ = true;
             status = "远端会话连接已断开";
+            push_toast("远端会话连接已断开", "cloud-off", true);
             request_frame();
         }
     }
@@ -8060,6 +8319,7 @@ void App::drain_events() {
                         turn_cancelled_ = false;
                     }
                     status = "远端会话连接已断开";
+                    push_toast("远端会话连接已断开", "cloud-off", true);
                     append_entry(
                         Entry::Channel::conversation,
                         Entry::Kind::error, "注意",

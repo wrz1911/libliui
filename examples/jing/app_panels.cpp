@@ -1002,6 +1002,7 @@ void App::apply_state_backup_outcome(const StateBackupOutcome &outcome) {
         state_backup_note_ =
             "状态备份完成: " + outcome.path;
         status = "状态备份完成";
+        push_toast("状态备份完成", "check", false);
         request_frame();
     }
 
@@ -1210,6 +1211,7 @@ void App::apply_git_backup_outcome(const GitBackupOutcome &outcome) {
             "Git 备份完成 · " + short_commit +
             (outcome.changed ? std::string{} : "（无变化）");
         status = "Git 备份完成";
+        push_toast("Git 备份完成", "check", false);
         request_frame();
     }
 
@@ -1779,6 +1781,121 @@ void App::start_recovery_compare(const jing::BackupInfo &backup) {
             });
     }
 
+void App::push_toast(std::string text, std::string icon, bool error) {
+        if (text.empty()) {
+            return;
+        }
+        auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        JingUiViewState::ToastItem item;
+        item.text = std::move(text);
+        item.icon = std::move(icon);
+        item.error = error;
+        item.born_ms = now_ms;
+        view_state_.toasts.push_back(std::move(item));
+        while (view_state_.toasts.size() > 3) {
+            view_state_.toasts.erase(view_state_.toasts.begin());
+        }
+        request_frame();
+    }
+
+void App::draw_toast_overlay(libliui::ui::Canvas &canvas) {
+        if (view_state_.toasts.empty()) {
+            return;
+        }
+        auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        const std::size_t before = view_state_.toasts.size();
+        view_state_.toasts.erase(
+            std::remove_if(view_state_.toasts.begin(), view_state_.toasts.end(),
+                           [&](const JingUiViewState::ToastItem &t) {
+                               return now_ms - t.born_ms > 3600;
+                           }),
+            view_state_.toasts.end());
+        if (view_state_.toasts.size() != before || !view_state_.toasts.empty()) {
+            request_frame();
+        }
+        float bottom = window_height - 20.0f;
+        // Draw newest at the bottom, stacking upwards
+        for (auto it = view_state_.toasts.rbegin();
+             it != view_state_.toasts.rend(); ++it) {
+            libliui::ui::ToastDesc td;
+            td.text = it->text;
+            td.icon = it->icon;
+            td.error = it->error;
+            const auto sz = libliui::ui::measure_toast(canvas, td);
+            if (!sz) {
+                continue;
+            }
+            const float tw = std::min(sz->width, window_width * 0.5f);
+            const float th = sz->height;
+            const float tx = window_width - tw - 24.0f;
+            const float ty = bottom - th;
+            (void)libliui::ui::draw_toast(
+                canvas, Rect{tx, ty, tw, th}, td);
+            bottom = ty - 8.0f;
+            if (bottom < 90.0f) {
+                break;
+            }
+        }
+    }
+
+void App::draw_tooltip_overlay(libliui::ui::Canvas &canvas) {
+        if (!view_state_.pointer_inside || active_confirm_kind() != "" ||
+            model_menu_open_ || permission_menu_open_ ||
+            session_context_menu_open_ || pending_question_ ||
+            approval_command_) {
+            if (!view_state_.tooltip_hover_key.empty()) {
+                view_state_.tooltip_hover_key.clear();
+            }
+            return;
+        }
+        const std::string *best_tip = nullptr;
+        std::string best_key;
+        Rect target_rect{};
+        for (const auto &entry : tooltip_targets_frame_) {
+            if (contains(std::get<0>(entry), view_state_.pointer_x,
+                         view_state_.pointer_y)) {
+                best_key = std::get<1>(entry);
+                best_tip = &std::get<2>(entry);
+                target_rect = std::get<0>(entry);
+                break;
+            }
+        }
+        auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (!best_tip || best_tip->empty()) {
+            if (!view_state_.tooltip_hover_key.empty()) {
+                view_state_.tooltip_hover_key.clear();
+                request_frame();
+            }
+            return;
+        }
+        if (view_state_.tooltip_hover_key != best_key) {
+            view_state_.tooltip_hover_key = best_key;
+            view_state_.tooltip_hover_since_ms = now_ms;
+            request_frame();
+            return;
+        }
+        if (now_ms - view_state_.tooltip_hover_since_ms < 450) {
+            request_frame(); // schedule redraw so tooltip pops at 450ms
+            return;
+        }
+        libliui::ui::TooltipDesc td;
+        td.text = *best_tip;
+        const auto sz = libliui::ui::measure_tooltip(canvas, td);
+        if (!sz) {
+            return;
+        }
+        float tx = target_rect.x + (target_rect.width - sz->width) * 0.5f;
+        tx = std::clamp(tx, 8.0f, std::max(8.0f, window_width - sz->width - 8.0f));
+        float ty = target_rect.y + target_rect.height + 6.0f;
+        if (ty + sz->height > window_height - 8.0f) {
+            ty = target_rect.y - sz->height - 6.0f;
+        }
+        (void)libliui::ui::draw_tooltip(canvas, Rect{tx, ty, sz->width, sz->height}, td);
+    }
+
 void App::start_recovery_restore(bool all) {
         if (recovery_busy_.load() || !recovery_backup_ ||
             !session_store) {
@@ -2087,6 +2204,7 @@ void App::apply_recovery_outcome(const RecoveryOutcome &outcome) {
                     outcome.exported_artifact +
                     "；恢复脚本: " + outcome.restore_script;
                 status = "离线恢复包已导出";
+                push_toast("离线恢复包已导出", "download", false);
             } else {
                 recovery_note_ = truncate_text(
                     "离线导出失败: " + outcome.message, 120);
@@ -3079,6 +3197,9 @@ bool App::request_delete_archived_session(std::string_view id) {
         pending.tree_count =
             session_store->session_tree_ids(found.id).size();
         delete_session_pending_ = std::move(pending);
+        view_state_.confirm_dialog.restore_focus = "jing.new_chat";
+        view_state_.confirm_dialog_focus = 0;
+        view_state_.focused_control_id = "jing.session_delete_confirm.ok";
         session_context_menu_open_ = false;
         model_menu_open_ = false;
         permission_menu_open_ = false;
@@ -3634,14 +3755,14 @@ bool App::settings_action(std::string_view node) {
             if (recovery_busy_.load() || busy_) {
                 return false;
             }
-            start_recovery_restore(false);
+            request_recovery_restore(false);
             return true;
         }
         if (node == "jing.settings.recovery.restore_all") {
             if (recovery_busy_.load() || busy_) {
                 return false;
             }
-            start_recovery_restore(true);
+            request_recovery_restore(true);
             return true;
         }
         if (node == "jing.settings.recovery.export") {

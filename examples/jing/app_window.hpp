@@ -10,6 +10,12 @@
 #include <libliui/ui/menu_button.hpp>
 #include <libliui/ui/menu.hpp>
 #include <libliui/ui/segmented.hpp>
+#include <libliui/ui/dialog.hpp>
+#include <libliui/ui/toast.hpp>
+#include <libliui/ui/tooltip.hpp>
+#include <libliui/ui/spinner.hpp>
+#include <libliui/ui/skeleton.hpp>
+#include <libliui/ui/progress.hpp>
 #include <unordered_map>
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
@@ -767,6 +773,20 @@ float terminal_cards_total_height(const std::vector<TerminalGroup> &groups) cons
 std::vector<TerminalCardLayout> compute_terminal_card_layouts(
     const std::vector<TerminalGroup> &groups) const;
 void draw_terminal_cards_view(libliui::ui::Canvas &canvas);
+std::string active_confirm_kind() const;
+void open_confirm_dialog(const std::string &kind, const std::string &title,
+                         const std::string &detail, const std::string &action_label,
+                         const std::string &target, const std::string &restore_focus);
+void close_active_confirm_dialog(bool cancelled);
+void confirm_active_confirm_dialog();
+bool handle_active_confirm_key(const KeyEvent &event);
+void draw_active_confirm_dialog(libliui::ui::Canvas &canvas);
+void request_recovery_restore(bool all);
+bool perform_delete_remote_host(const std::string &name);
+void push_toast(std::string text, std::string icon = "circle-check",
+                bool error = false);
+void draw_toast_overlay(libliui::ui::Canvas &canvas);
+void draw_tooltip_overlay(libliui::ui::Canvas &canvas);
 void feed_pointer_to_behavior(const PointerEvent &event);
 bool handle_tab_focus_or_escape(const KeyEvent &event);
 bool handle_column_splitter_pointer(const PointerEvent &event);
@@ -936,6 +956,7 @@ struct ButtonBridgeItem {
     bool disabled = false;
 };
 std::vector<ButtonBridgeItem> button_bridge_frame_;
+std::vector<std::tuple<Rect, std::string, std::string>> tooltip_targets_frame_;
 std::unordered_map<std::string, libliui::ui::BehaviorState> button_states_;
 bool column_widths_loaded_ = false;
 float splitter_drag_start_x_ = 0.0f;

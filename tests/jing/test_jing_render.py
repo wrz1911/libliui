@@ -431,6 +431,12 @@ def main() -> int:
         nodes = snapshot_nodes()
         log = next(node for node in nodes if node.get("id") == "jing.log")
         lb = log["bounds"]
+        # FE-09 后右栏默认是“终端卡片”分段视图；测原始控制流折叠条目前先切到“实时流”分段。
+        seg_x = lb[0] + lb[2] * 0.75
+        seg_y = lb[1] - 25.0
+        for phase, extra in (("move", {}), ("press", {"button": "left"}), ("release", {"button": "left"})):
+            agent.call("input.inject", {"event": {"type": "pointer", "phase": phase, "x": seg_x, "y": seg_y, **extra}})
+        time.sleep(0.6)
         lx = lb[0] + lb[2] * 0.5
         expanded_tool = False
         tool_dy = 0.0

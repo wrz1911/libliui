@@ -1109,22 +1109,22 @@ Rect question_submit_rect(const jing::UserQuestion &question) {
 }
 
 Rect delete_session_dialog_rect() {
-    const float width = std::min(560.0f, window_width - 32.0f);
-    const float height = 236.0f;
+    const float width = std::min(420.0f, window_width - 32.0f);
+    const float height = 264.0f;
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
 
 Rect delete_session_confirm_ok_rect() {
-    const Rect panel = delete_session_dialog_rect();
-    return Rect{panel.x + panel.width - 204.0f,
-                panel.y + panel.height - 60.0f, 88.0f, 38.0f};
+    const Rect p = delete_session_dialog_rect();
+    return Rect{p.x + p.width - 24.0f - 104.0f, p.y + p.height - 24.0f - 40.0f,
+                104.0f, 40.0f};
 }
 
 Rect delete_session_confirm_cancel_rect() {
-    const Rect panel = delete_session_dialog_rect();
-    return Rect{panel.x + panel.width - 108.0f,
-                panel.y + panel.height - 60.0f, 84.0f, 38.0f};
+    const Rect p = delete_session_dialog_rect();
+    const Rect ok = delete_session_confirm_ok_rect();
+    return Rect{ok.x - 8.0f - 80.0f, ok.y, 80.0f, 40.0f};
 }
 
 Rect rename_session_dialog_rect() {
