@@ -843,7 +843,7 @@
 >   `GET /files` 核对文件名归属后调用 `DELETE /files/{id}` 删除该测试文件，服务端返回 **200**
 >   `{"id":"...","object":"file","deleted":true}`（确认 OpenAI 格式删除响应），远端零测试残留。
 
-### DS-C3 文档上传与官方文档解析问答（PDF / Word / PPT / 表格 / 电子书）
+### DS-C3 文档上传与官方文档解析问答（PDF / Word / PPT / 表格 / 电子书）（已完成，2027-01-01）
 
 - **官方依据**（[文件解析](https://api-docs.deepseek.com/zh-cn/guides/document_parsing)）：
   - 与 DeepSeek 网页端上传文件一致：上传到 Files API 时即由服务端完成解析，
@@ -879,6 +879,28 @@
 - **验收标准与测试**：真实 API 上传一份含图表的 PDF 用两种 `purpose` 提问，验证
   `rich_layout_recognition` 能答出图中数据；上传中断后的防重复计费逻辑按实测结果
   工作；本地 artifact 记录完整可追溯。
+
+> **实施记录与真实线上实测（2027-01-01，全部验收达成）**：
+> - **线上契约实测确认**：Chat Completions 下文档与图片均用顶层 `{"type":"file","file_id":"..."}`
+>   引用块；历史 user 消息携带 `file` 块在多轮中回传官方返回 **200**（服务端完整保留文档上下文）；
+>   `deepseek-v4-pro` 在 `text_recognition` 下引用文档也返回 **200**（服务端已解析为文本），故仅对非
+>   DeepSeek（Kimi 等）做占位过滤。
+> - **真实 API 两种 `purpose` 图表差异验收（全部实测 200）**：构造一份文字只含标签 `ALPHA`/`BETA`、
+>   柱高差异仅由矢量矩形高度表达的测试 PDF：独立会话用 `text_recognition` 上传提问，模型只能看到纯文字，
+>   最终回答 `'UNKNOWN'`（正确表明纯文字看不出高低）；换用 `rich_layout_recognition` 在另一独立会话提问，
+>   模型拿到了文档中的图形信息，准确回答 **`'ALPHA'`**（高红柱标签）。同字节不同 purpose 在本地索引中
+>   分键缓存互不串用。测试结束后所有远端测试文件均 `DELETE` 返回 200 清理。
+> - **真实模型自主 `document_parse` 工具验收**：提示真实 `deepseek-flash` 解析含代号 `ORION_ZETA_5588`
+>   的本地 PDF，模型真实发起 `document_parse` tool_call → 工具上传解析成功返回 `ok:true` → 文档引用 user
+>   消息在 tool 配对完整后注入 `history_` → 模型下一步基于文档准确回答 **`'ORION_ZETA_5588'`**（过程中模型
+>   也会自主追加少量 `shell` 命令交叉验证文件，属于正常 Agent 自主行为，工具与文档注入链路本身工作正常）。
+> - **超时/断连防重复计费**：`ensure_parsed_document_uploaded` 本地缓存未命中时只发 1 次上传（仅 429 额外
+>   重试至多 1 次），超时/断流/5xx 后走 `GET /files` 按文件名+字节数+时间窗三重匹配查重认领，绝不盲目重传。
+>   在 `tests/jing/test_jing_document_parsing.py` 中模拟“服务端已保存文件但立即关闭 TCP 使客户端收不到响应”，
+>   验证景成功通过 `GET /files` 认领该 `file_id`、**总上传请求次数严格 == 1（0 次重传）** 且模型正常收到引用。
+> - **其它验证**：本地原始文件字节已通过 `store_artifact` 持久化为本地 artifact 可追溯；`ctest -R '^(jing\.agent|jing\.image_input)$'`
+>   2/2 通过，全部 7 个 Python 集成脚本 PASS；LAP 窗口冒烟验证 GUI 模式 `document_parse` 工具同样注册可用、
+>   purpose 推断正确、第 2 步请求含 `file` 块并正常完成回复。
 
 ### DS-C4（可选 / 低优先）免费服务端联网模式与云端 OCR 补充
 
@@ -1541,8 +1563,10 @@
 4. **本地匿名 `user_id` 对跨会话公共前缀缓存命中率的影响**（`DS-B6`）：确认固定
    一个安装级 `user_id` 时公共 system+tools 前缀缓存正常共享（若官方按 `user_id`
    完全隔离 KVCache，观察命中率是否较不传 `user_id` 下降）。
-5. **Files API 文档解析超时后按文件名/时间查重的可靠性**（`DS-C3`）：确认
-   `GET /files` 是否足以避免客户端断开重传造成重复计费。
+5. ~~Files API 文档解析超时后按文件名/时间查重的可靠性~~（**已实施并验证，2027-01-01**）：
+   官方明确“客户端断开时服务端仍继续解析且保存计费，上传失败不保存”。实现采用 `GET /files` 拉取列表后按
+   **上传文件名（`jing-<hash>`）+ 字节数 `bytes` 精确相等 + `created_at` 在发起时间窗内** 三重条件认领已落盘
+   `file_id`，模糊失败绝不重传；本地断连模拟测试验证总上传次数 == 1 成功认领。
 6. **流式中途失败后重试时景 UI 的当前表现**（`DS-A4`）：确认已流出的半截文本是
    保留在条目里还是随新流重排，决定撤回事件的实现方式。
 7. **官方 Fetch API 具体计费规则与单页返回长度上限**（`DS-B2`）：接入 `web_fetch`

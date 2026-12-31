@@ -257,6 +257,10 @@ struct AgentSettings {
     std::uint64_t image_max_single_bytes = 32ULL * 1024ULL * 1024ULL;
     // 允许 desktop_observe 等工具结果图片作为 tool 消息图片输入给视觉模型（默认 true）。
     bool tool_result_images = true;
+    // 内置文档解析工具 document_parse（默认开启）：上传本地 PDF/Office/文本到 DeepSeek Files 解析并引用。
+    bool document_parse_tool = true;
+    // 文档上传+服务端解析的总 HTTP 超时（默认 300s，覆盖官方上传 120s + 解析 120s 限制）。
+    std::uint32_t document_upload_timeout_ms = 300000;
     // Files API 图片上传复用（DS-C2）："auto" 默认优先上传复用 file_id，失败整份请求回退内联；
     // "inline" 强制只用内联 base64 不走 Files API。
     std::string image_file_mode = "auto";
@@ -574,6 +578,12 @@ public:
     encode_media_messages(nlohmann::json &messages,
                           const std::string &model = {});
 
+    // 读取本地文档（PDF/Office/文本/表格/电子书）上传到 DeepSeek Files API 解析并返回
+    // kind=file 的 AgentMediaDescriptor（metadata 含 file_id/filename/purpose，原始文件字节另存本地 artifact）。
+    [[nodiscard]] std::expected<AgentMediaDescriptor, std::string>
+    prepare_document_media(std::string_view file_path,
+                           std::string_view purpose = "auto");
+
     [[nodiscard]] const std::vector<ModelRequestDiagnostics> &
     last_turn_attempts() const {
         return turn_attempts_;
@@ -719,6 +729,7 @@ private:
     [[nodiscard]] std::string todo_read(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
     [[nodiscard]] std::string web_fetch(std::string_view arguments);
+    [[nodiscard]] std::string document_parse(std::string_view arguments);
     [[nodiscard]] std::string ask_user_question(
         std::string_view arguments);
     [[nodiscard]] std::string desktop_control_status(
@@ -789,6 +800,8 @@ private:
     std::map<std::string, std::uint64_t> image_raw_sizes_;
     // 本次模型请求实际使用的 file_id 映射（content_key -> file_id）与对应 scope，供 stale 失效重试。
     std::vector<std::pair<std::string, std::string>> last_request_file_ids_;
+    // document_parse 工具暂存的已解析文档 media，待当前工具结果全部配对后统一作为 user 附件消息入历史。
+    std::vector<nlohmann::json> pending_document_media_;
     std::string last_file_upload_scope_;
     [[nodiscard]] bool
     should_use_native_images(const std::string &model) const;

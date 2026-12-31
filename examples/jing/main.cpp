@@ -25856,6 +25856,8 @@ int run_rpc_mode(jing::AgentSettings settings,
         std::string text;
         std::string client_msg_id;
         std::vector<jing::AgentMediaDescriptor> media;
+        std::string file_path;
+        std::string file_purpose = "auto";
     };
     std::deque<QueuedPrompt> queued_prompts;
     auto session_snapshot_json = [&]() -> nlohmann::json {
@@ -25923,10 +25925,31 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
     };
     auto spawn_turn_worker = [&](const std::string &text,
-                                 std::vector<jing::AgentMediaDescriptor> media) {
-        worker = std::thread([&, text, media = std::move(media)] {
+                                 std::vector<jing::AgentMediaDescriptor> media,
+                                 const std::string file_path = std::string{},
+                                 const std::string file_purpose = std::string("auto")) {
+        worker = std::thread([&, text, media = std::move(media), file_path, file_purpose]() mutable {
             try {
-                (void)agent->run_turn_with_media(text, std::move(media));
+                bool proceed = true;
+                if (!file_path.empty()) {
+                    auto doc_md = agent->prepare_document_media(file_path, file_purpose);
+                    if (!doc_md.has_value()) {
+                        emit({{"type", "event"},
+                              {"event", "error"},
+                              {"title", "文档解析失败"},
+                              {"text", doc_md.error()}});
+                        emit({{"type", "event"},
+                              {"event", "turn_finished"},
+                              {"title", "景"},
+                              {"text", ""}});
+                        proceed = false;
+                    } else {
+                        media.push_back(std::move(*doc_md));
+                    }
+                }
+                if (proceed) {
+                    (void)agent->run_turn_with_media(text, std::move(media));
+                }
             } catch (const std::exception &error) {
                 emit({{"type", "event"},
                       {"event", "error"},
@@ -26540,7 +26563,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                     released["client_msg_id"] = next.client_msg_id;
                 }
                 emit(released);
-                spawn_turn_worker(next.text, std::move(next.media));
+                spawn_turn_worker(next.text, std::move(next.media),
+                                  next.file_path, next.file_purpose);
                 break;
             }
             broadcast_state();
@@ -26656,6 +26680,24 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             std::vector<jing::AgentMediaDescriptor> media =
                 std::move(*attached);
+            std::string file_path;
+            std::string file_purpose = "auto";
+            if (command.contains("file_path") && command["file_path"].is_string()) {
+                file_path = command["file_path"].get<std::string>();
+            }
+            if (command.contains("file_purpose") && command["file_purpose"].is_string()) {
+                file_purpose = command["file_purpose"].get<std::string>();
+            }
+            if (!file_path.empty()) {
+                std::string eff_p;
+                std::uint64_t fsz = 0;
+                std::string ferr;
+                if (!jing::validate_document_file_input(
+                        file_path, file_purpose, eff_p, fsz, ferr)) {
+                    response(id, false, nlohmann::json::object(), ferr);
+                    continue;
+                }
+            }
             if (!has_non_space(text)) {
                 response(id, false, nlohmann::json::object(),
                          "prompt 不能为空");
@@ -26704,7 +26746,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                     // 会话被 A 锁定：B 的 prompt 不并发执行，排队等 A 的回合结束
                     queued_prompts.push_back(QueuedPrompt{
                         current_client, requester_label,
-                        requester_generation, text, client_msg_id, media});
+                        requester_generation, text, client_msg_id, media,
+                        file_path, file_purpose});
                     const std::string owner =
                         owner_now.empty() ? std::string("其他客户端")
                                           : "客户端 " + owner_now;
@@ -26777,7 +26820,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             emit(announced);
             broadcast_state();
             broadcast_sessions();
-            spawn_turn_worker(text, std::move(media));
+            spawn_turn_worker(text, std::move(media), file_path, file_purpose);
             continue;
         }
         if (type == "abort") {

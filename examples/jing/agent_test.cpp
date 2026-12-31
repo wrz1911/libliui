@@ -7000,5 +7000,71 @@ int main() {
         }
     }
 
+    {
+        // DS-C3：purpose 推断与冲突拒绝、文档 file 块编码位置与顺序、Kimi 过滤、单请求文档数预算。
+        check(jing::infer_file_purpose("report.pdf") == "text_recognition" &&
+                  jing::infer_file_purpose("slides.pptx", "", "rich_layout_recognition") == "rich_layout_recognition" &&
+                  jing::infer_file_purpose("report.pdf", "", "user_data").empty() &&
+                  jing::infer_file_purpose("notes.md") == "user_data" &&
+                  jing::infer_file_purpose("table.xlsx") == "user_data" &&
+                  jing::infer_file_purpose("book.epub") == "user_data" &&
+                  jing::infer_file_purpose("data.bin").empty(),
+              "infer_file_purpose chooses correct purpose and rejects PDF as user_data");
+
+        jing::AgentSettings ds_doc_s = settings;
+        ds_doc_s.model = "deepseek-flash";
+        ds_doc_s.provider = "deepseek";
+        ds_doc_s.model_media.native_image = false;
+        ds_doc_s.image_input_mode = "off";  // 图片占位关闭，但 DeepSeek 文档 file 块仍应发送（独立验证文档不依赖图片开关）
+        jing::Agent doc_agent(
+            ds_doc_s, [](const nlohmann::json &) -> std::expected<nlohmann::json, std::string> {
+                return assistant_text_response("ok");
+            }, [](std::string_view) { return true; }, [](const jing::AgentEvent &) {});
+
+        nlohmann::json dmsgs = nlohmann::json::array({
+            nlohmann::json{{"role", "user"}, {"content", "总结这份文档"},
+                           {"media", nlohmann::json::array({{{"kind", "file"}, {"artifact_id", "local-art-1"},
+                                                         {"metadata", {{"file_id", "file-api-doc-123"}, {"filename", "report.pdf"}, {"purpose", "text_recognition"}}}}})}},
+        });
+        auto er = doc_agent.encode_media_messages(dmsgs, "deepseek-flash");
+        check(er.has_value() && !dmsgs[0].contains("media") &&
+                  dmsgs[0].at("content").is_array() &&
+                  dmsgs[0].at("content").size() == 2 &&
+                  dmsgs[0].at("content")[0].value("type", "") == "file" &&
+                  dmsgs[0].at("content")[0].value("file_id", "") == "file-api-doc-123" &&
+                  dmsgs[0].at("content")[1].value("type", "") == "text",
+              "document media encodes to leading {type:file,file_id} block followed by text");
+
+        // Kimi 模型引用 DeepSeek 文档转文本占位不发 file_id 块
+        nlohmann::json kmsgs = nlohmann::json::array({
+            nlohmann::json{{"role", "user"}, {"content", "读文档"},
+                           {"media", nlohmann::json::array({{{"kind", "file"},
+                                                         {"metadata", {{"file_id", "file-api-doc-123"}, {"filename", "report.pdf"}}}}})}},
+        });
+        (void)doc_agent.encode_media_messages(kmsgs, "kimi-k3.1-pro");
+        check(kmsgs[0].at("content").is_string() &&
+                  kmsgs[0].at("content").get<std::string>().find("file-api-doc-123") != std::string::npos &&
+                  kmsgs[0].dump().find("\"file\"") == std::string::npos,
+              "Kimi model receives document text placeholder instead of DeepSeek file block");
+
+        // 超过 16 个文档引用预算：最早的降级为文本说明，只保留 16 个 file 块
+        nlohmann::json many_docs = nlohmann::json::array();
+        for (int i = 0; i < 20; ++i) {
+            many_docs.push_back(nlohmann::json{
+                {"role", "user"}, {"content", "d"},
+                {"media", nlohmann::json::array({{{"kind", "file"}, {"metadata", {{"file_id", "file-api-d" + std::to_string(i)}, {"filename", "f.pdf"}}}}})}});
+        }
+        (void)doc_agent.encode_media_messages(many_docs, "deepseek-flash");
+        int doc_blocks_count = 0;
+        for (const auto &m : many_docs) {
+            if (m.at("content").is_array()) {
+                for (const auto &p : m.at("content")) {
+                    if (p.value("type", "") == "file") ++doc_blocks_count;
+                }
+            }
+        }
+        check(doc_blocks_count == 16, "per-request document file blocks capped at 16 below official 20 limit");
+    }
+
     return failures == 0 ? 0 : 1;
 }

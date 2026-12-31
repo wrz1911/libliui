@@ -1800,6 +1800,24 @@ nlohmann::json build_tools_description() {
           {{"type", "integer"},
            {"description", "Max UTF-8 bytes of page body to return (default 20000, range 1000-100000)."}}}},
         nlohmann::json::array({"url"}));
+    nlohmann::json document_parse_tool = function_tool(
+        "document_parse",
+        "Upload and parse a local document with DeepSeek Files API (PDF, Word "
+        "DOC/DOCX, PowerPoint PPT/PPTX, Excel XLSX/XLS, EPUB/MOBI, text/markdown/csv/json "
+        "and code files) and attach its file_id to the current conversation context. "
+        "The document becomes readable by the model in the NEXT step of this turn. "
+        "Default purpose 'auto' picks text_recognition for PDF/Office and user_data "
+        "(free Markdown conversion) for plain text/sheets/ebooks. Use "
+        "rich_layout_recognition for reports/slides where charts or figures matter. "
+        "Safe against duplicate billing: timeouts are reconciled via GET /files.",
+        {{"path",
+          {{"type", "string"},
+           {"description", "Local path to the document (absolute or relative to workspace)."}}},
+         {"purpose",
+          {{"type", "string"},
+           {"enum", nlohmann::json::array({"auto", "text_recognition", "rich_layout_recognition", "user_data"})},
+           {"description", "Optional parsing purpose (default auto)."}}}},
+        nlohmann::json::array({"path"}));
     nlohmann::json backup_status_tool = function_tool(
         "backup_status",
         "Inspect Jing's configured backup sources, destinations and "
@@ -2277,6 +2295,7 @@ nlohmann::json build_tools_description() {
         std::move(desktop_input_tool),
         std::move(web_search_tool),
         std::move(web_fetch_tool),
+        std::move(document_parse_tool),
         std::move(memory_note_tool),
         std::move(todo_write_tool),
         std::move(todo_read_tool),
@@ -8723,6 +8742,9 @@ std::string Agent::run_tool(std::string_view name,
     if (name == "web_fetch") {
         return web_fetch(arguments);
     }
+    if (name == "document_parse") {
+        return document_parse(arguments);
+    }
     if (name == "ask_user_question") {
         return ask_user_question(arguments);
     }
@@ -8912,6 +8934,115 @@ void Agent::emit_turn_cancelled() const {
     emit(AgentEventKind::turn_finished, "景", {});
 }
 
+std::expected<AgentMediaDescriptor, std::string>
+Agent::prepare_document_media(std::string_view file_path,
+                              std::string_view purpose_requested) {
+    if (settings_.provider == "kimi" ||
+        settings_.model.rfind("kimi-", 0) == 0) {
+        return std::unexpected(
+            "当前会话使用 Kimi 模型，不支持 DeepSeek Files 文档解析；请切换到 deepseek-flash 或 deepseek-v4-pro 模型后再发送文档");
+    }
+    std::string eff_purpose;
+    std::uint64_t size_bytes = 0;
+    std::string err;
+    if (!validate_document_file_input(file_path, purpose_requested, eff_purpose,
+                                      size_bytes, err)) {
+        return std::unexpected(err);
+    }
+    if (!settings_.file_store || !settings_.file_upload_context) {
+        return std::unexpected("文档上传服务未就绪（缺少 Files 存储或上传上下文）");
+    }
+    std::ifstream in(std::string(file_path), std::ios::binary);
+    if (!in) {
+        return std::unexpected("无法打开本地文档文件读取字节: " + std::string(file_path));
+    }
+    std::string bytes(static_cast<std::size_t>(size_bytes), '\0');
+    in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    if (in.gcount() != static_cast<std::streamsize>(bytes.size())) {
+        return std::unexpected("读取本地文档字节不完整，文件可能在读取期间被修改");
+    }
+
+    const FileUploadConnection conn = settings_.file_upload_context();
+    if (conn.account_token.empty() && conn.api_key.empty()) {
+        return std::unexpected("未登录 DeepSeek 账号且未配置 API Key，无法使用官方文档解析");
+    }
+    FileStorePolicy doc_policy = settings_.file_store_policy;
+    doc_policy.upload_timeout_ms = settings_.document_upload_timeout_ms;
+    // 文档防重复计费：超时/5xx 绝不直接重传（ensure_parsed_document_uploaded 内部仅对 429 额外重试至多 1 次）。
+    doc_policy.upload_max_retries = 1;
+
+    const std::string doc_mime = document_mime_for_filename(file_path);
+    const std::string base_name =
+        std::filesystem::path(std::string(file_path)).filename().string();
+    auto cancelled_fn = [this]() { return stop_requested(); };
+    auto up = settings_.file_store->ensure_parsed_document_uploaded(
+        conn, bytes, doc_mime, base_name, eff_purpose, doc_policy, cancelled_fn);
+    if (!up.ok) {
+        return std::unexpected(up.error);
+    }
+
+    AgentMediaDescriptor md;
+    md.kind = AgentMediaKind::file;
+    md.transport = AgentMediaTransport::artifact;
+    md.mime = doc_mime;
+    // 本地保留原始文档字节为 artifact（官方远端原始文件不支持下载，本地必须可追溯）。
+    if (settings_.store_artifact) {
+        md.artifact_id = settings_.store_artifact(bytes, doc_mime);
+    }
+    if (md.artifact_id.empty()) {
+        md.artifact_id = "remote-doc:" + up.record.file_id;
+    }
+    md.metadata = nlohmann::json{
+        {"file_id", up.record.file_id},
+        {"filename", base_name},
+        {"purpose", eff_purpose},
+        {"bytes", size_bytes},
+        {"local_path", std::string(file_path)},
+        {"recovered_from_remote_list", up.recovered_from_remote_list},
+    };
+    return md;
+}
+
+std::string Agent::document_parse(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &e) {
+        return nlohmann::json{{"ok", false},
+                              {"error", std::string("无效的 document_parse 参数 JSON: ") + e.what()}}.dump();
+    }
+    if (!parsed.is_object() || !parsed.contains("path") ||
+        !parsed["path"].is_string()) {
+        return nlohmann::json{{"ok", false},
+                              {"error", "document_parse 需要字符串参数 path"}}.dump();
+    }
+    const std::string purpose =
+        parsed.value("purpose", std::string("auto"));
+    auto md = prepare_document_media(parsed["path"].get<std::string>(), purpose);
+    if (!md.has_value()) {
+        return nlohmann::json{
+            {"ok", false},
+            {"error", md.error()},
+            {"hint", "可向用户说明失败原因；若文档为纯文本也可换用 fs_read 或 shell 本地工具读取。"},
+        }.dump();
+    }
+    pending_document_media_.push_back(agent_media_descriptor_json(*md));
+    const std::string fid = md->metadata.value("file_id", "");
+    const std::string fname = md->metadata.value("filename", "");
+    const std::string purp = md->metadata.value("purpose", "");
+    return nlohmann::json{
+        {"ok", true},
+        {"file_id", fid},
+        {"filename", fname},
+        {"purpose", purp},
+        {"artifact_id", md->artifact_id},
+        {"recovered_without_reupload", md->metadata.value("recovered_from_remote_list", false)},
+        {"message",
+         "文档已完成官方解析并附加到当前会话上下文（file_id=" + fid +
+             "）。下一步模型请求将直接收到该文档内容，请立即基于文档内容回答用户问题，不要重复上传同一文档。"},
+    }.dump();
+}
+
 bool Agent::should_use_native_images(const std::string &model) const {
     if (settings_.image_input_mode == "off") {
         return false;
@@ -8935,6 +9066,66 @@ Agent::encode_media_messages(nlohmann::json &messages,
     }
     const std::string &active = model.empty() ? settings_.model : model;
     const bool native_on = should_use_native_images(active);
+
+    // 预先抽取 kind == "file" 的文档引用 media，与图片处理管线解耦：
+    // 生成的 {"type":"file","file_id":...} 块在最终 content 数组中放在最前（与官方示例顺序一致）。
+    std::map<std::size_t, std::vector<nlohmann::json>> doc_blocks_by_msg;
+    std::map<std::size_t, std::vector<std::string>> doc_notes_by_msg;
+    std::size_t total_doc_refs = 0;
+    for (std::size_t mi = 0; mi < messages.size(); ++mi) {
+        auto &m = messages[mi];
+        if (!m.is_object() || !m.contains("media") ||
+            !m["media"].is_array() || m.value("role", "") == "assistant") {
+            continue;
+        }
+        nlohmann::json kept_media = nlohmann::json::array();
+        for (const auto &item : m["media"]) {
+            if (item.is_object() && item.value("kind", "") == "file") {
+                std::string fid;
+                std::string fname = "document";
+                std::string purp;
+                if (item.contains("metadata") && item["metadata"].is_object()) {
+                    fid = item["metadata"].value("file_id", "");
+                    fname = item["metadata"].value("filename", fname);
+                    purp = item["metadata"].value("purpose", "");
+                }
+                const bool is_kimi = settings_.provider == "kimi" ||
+                                     active.rfind("kimi-", 0) == 0;
+                if (!fid.empty() && !is_kimi) {
+                    doc_blocks_by_msg[mi].push_back(
+                        {{"type", "file"}, {"file_id", fid}});
+                    ++total_doc_refs;
+                } else {
+                    std::string note = "\n[文档附件 " + fname + "（purpose=" + purp +
+                        "，file_id=" + fid + "）：当前模型非 DeepSeek 或缺少 file_id，";
+                    note += "无法直接引用远端解析文档，可切换 DeepSeek 模型后用 document_parse 重新解析，或用 fs_read 读取本地文件内容]";
+                    doc_notes_by_msg[mi].push_back(std::move(note));
+                }
+            } else {
+                kept_media.push_back(item);
+            }
+        }
+        if (kept_media.empty()) {
+            m.erase("media");
+        } else {
+            m["media"] = std::move(kept_media);
+        }
+    }
+    // 文档单请求引用数量预算：最多 16 个（官方上限 20），超出的最早旧文档引用降为文本说明防 400。
+    if (total_doc_refs > 16) {
+        std::size_t to_skip = total_doc_refs - 16;
+        for (auto &kv : doc_blocks_by_msg) {
+            auto &vec = kv.second;
+            while (!vec.empty() && to_skip > 0) {
+                const std::string fid = vec.front().value("file_id", "");
+                vec.erase(vec.begin());
+                doc_notes_by_msg[kv.first].push_back(
+                    "\n[较早的文档引用（file_id=" + fid +
+                    "）已超出单请求文档数量预算，已省略其内联引用；如需再次阅读可重新调用 document_parse]");
+                --to_skip;
+            }
+        }
+    }
 
     // 1. 分阶量子 offload：仅在原生图片开启时更新 offload 状态（单调不回退）。
     if (native_on) {
@@ -9326,8 +9517,11 @@ Agent::encode_media_messages(nlohmann::json &messages,
     }
 
     // 4. 第二遍：按原消息顺序装配 content（纯文本占位 / parts 数组）。
-    for (auto &message : messages) {
-        if (!message.is_object() || !message.contains("media")) {
+    for (std::size_t msg_idx = 0; msg_idx < messages.size(); ++msg_idx) {
+        auto &message = messages[msg_idx];
+        if (!message.is_object() ||
+            (!message.contains("media") && doc_blocks_by_msg.find(msg_idx) == doc_blocks_by_msg.end() &&
+             doc_notes_by_msg.find(msg_idx) == doc_notes_by_msg.end())) {
             continue;
         }
         const std::string role = message.value("role", "");
@@ -9370,17 +9564,41 @@ Agent::encode_media_messages(nlohmann::json &messages,
             }
         }
 
+        const auto dn_it = doc_notes_by_msg.find(msg_idx);
+        if (dn_it != doc_notes_by_msg.end()) {
+            for (const auto &note : dn_it->second) {
+                placeholders.push_back(note);
+            }
+        }
+
         if (!native_on) {
             std::string combined = text;
             for (const auto &ph : placeholders) {
                 combined += ph;
             }
-            message["content"] = combined;
+            // 非原生视觉模型但支持 DeepSeek 文档时（如 v4-pro text_recognition 文档），仍附加文档 file 块。
+            const auto db_it = doc_blocks_by_msg.find(msg_idx);
+            if (db_it != doc_blocks_by_msg.end() && !db_it->second.empty()) {
+                nlohmann::json parts = nlohmann::json::array();
+                for (const auto &blk : db_it->second) {
+                    parts.push_back(blk);
+                }
+                parts.push_back({{"type", "text"}, {"text", combined.empty() ? std::string("请阅读以上文档内容。") : combined}});
+                message["content"] = std::move(parts);
+            } else {
+                message["content"] = combined;
+            }
             message.erase("media");
             continue;
         }
 
         nlohmann::json parts = nlohmann::json::array();
+        const auto db_it = doc_blocks_by_msg.find(msg_idx);
+        if (db_it != doc_blocks_by_msg.end()) {
+            for (const auto &blk : db_it->second) {
+                parts.push_back(blk);
+            }
+        }
         if (!text.empty()) {
             parts.push_back({{"type", "text"}, {"text", text}});
         }
@@ -9410,9 +9628,19 @@ bool Agent::run_turn_impl(std::string_view wish,
     if (!media.empty()) {
         user_message["media"] = nlohmann::json::array();
         for (AgentMediaDescriptor item : media) {
-            if (item.kind != AgentMediaKind::image || item.artifact_id.empty()) {
+            if (item.kind == AgentMediaKind::file) {
+                const std::string fid =
+                    item.metadata.is_object() ? item.metadata.value("file_id", "")
+                                              : std::string{};
+                if (fid.empty()) {
+                    emit(AgentEventKind::error, "景",
+                         "文档附件缺少有效的 file_id");
+                    emit(AgentEventKind::turn_finished, "景", {});
+                    return false;
+                }
+            } else if (item.kind != AgentMediaKind::image || item.artifact_id.empty()) {
                 emit(AgentEventKind::error, "景",
-                     "仅支持带有效 artifact_id 的图片附件");
+                     "仅支持带有效 artifact_id 的图片附件或已解析文档附件");
                 emit(AgentEventKind::turn_finished, "景", {});
                 return false;
             }
@@ -9472,6 +9700,19 @@ bool Agent::run_turn_impl(std::string_view wish,
             return false;
         }
         (void)append_pending_messages();
+        if (!pending_document_media_.empty()) {
+            // document_parse 工具产出的文档引用在所有 tool 结果已配对完成后统一注入，
+            // 绝不插在 assistant(tool_calls) 与其 tool 结果之间。
+            nlohmann::json doc_msg = {
+                {"role", "user"},
+                {"content", "以下是刚通过 document_parse 解析并附加的文档（共 " +
+                                std::to_string(pending_document_media_.size()) +
+                                " 份），请结合文档内容继续回答用户的问题。"},
+                {"media", std::move(pending_document_media_)},
+            };
+            pending_document_media_.clear();
+            append_history_message(std::move(doc_msg));
+        }
         if (tool_store_) {
             (void)tool_store_->reload();
         }

@@ -87,7 +87,7 @@ inline nlohmann::json agent_media_descriptor_json(
     const AgentMediaDescriptor &media) {
     // Persist references and metadata only. data_base64 is deliberately not
     // serialized into session history; it is resolved for each request copy.
-    return nlohmann::json{
+    nlohmann::json j = nlohmann::json{
         {"kind", agent_media_kind_name(media.kind)},
         {"transport", agent_media_transport_name(media.transport)},
         {"mime", media.mime},
@@ -97,6 +97,10 @@ inline nlohmann::json agent_media_descriptor_json(
         {"width", media.width},
         {"height", media.height},
     };
+    if (media.metadata.is_object() && !media.metadata.empty()) {
+        j["metadata"] = media.metadata;
+    }
+    return j;
 }
 
 inline const char *agent_media_kind_name(AgentMediaKind kind) {

@@ -1,7 +1,7 @@
 # 原生多模态与图片输入
 
-状态：**DeepSeek 图片输入闭环已实现并真机实测通过（`DS-C1`/`DS-C2`）；文档解析见
-`JING-DEEPSEEK-TODO.md` `DS-C3`，原生视频/音频仍是未来方向**。默认按模型目录
+状态：**DeepSeek 图片输入与文档解析问答闭环已实现并真机实测通过（`DS-C1`/`DS-C2`/`DS-C3`）；
+原生视频/音频仍是未来方向**。文档解析支持 PDF/Word/PPT/表格/电子书，通过 `document_parse` 工具或 RPC `file_path` 接入。默认按模型目录
 `input_modalities` 自动决定图片输入方式，不需要手动设置 `JING_MODEL_IMAGE=1`。
 
 ## 图片输入闭环（2026-12-23 B-790；2027-01-01 `DS-C1`/`DS-C2` 更新）

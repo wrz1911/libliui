@@ -542,11 +542,11 @@ EnsureFileResult DeepSeekFileStore::ensure_uploaded(
     std::function<bool()> cancelled,
     std::function<std::int64_t()> now_ms_fn) {
     if (bytes.empty()) {
-        return {false, false, {}, "文件内容为空，无法上传 Files API"};
+        return {false, false, false, {}, "文件内容为空，无法上传 Files API"};
     }
     if (purpose != "user_data" && purpose != "text_recognition" &&
         purpose != "rich_layout_recognition") {
-        return {false, false, {}, "非法的 Files purpose: " + std::string(purpose)};
+        return {false, false, false, {}, "非法的 Files purpose: " + std::string(purpose)};
     }
     FileStorePolicy pol = policy;
     if (pol.expires_after_seconds < 3600 || pol.expires_after_seconds > 2592000) {
@@ -560,7 +560,7 @@ EnsureFileResult DeepSeekFileStore::ensure_uploaded(
 
     FileRecord hit;
     if (lookup_valid(scope, ckey, now0, pol, hit)) {
-        return {true, false, std::move(hit), {}};
+        return {true, false, false, std::move(hit), {}};
     }
 
     // singleflight：合并同一 (scope, content_key) 的并发上传。
@@ -590,15 +590,15 @@ EnsureFileResult DeepSeekFileStore::ensure_uploaded(
     try {
         // double-check：拿到 leader 身份后再次确认没有刚被前序并发调用写入的有效缓存。
         if (lookup_valid(scope, ckey, now_fn(), pol, hit)) {
-            result = {true, false, std::move(hit), {}};
+            result = {true, false, false, std::move(hit), {}};
         } else {
             result = do_ensure_uploaded(conn, bytes, mime, filename, purpose,
                                         pol, scope, ckey, cancelled, now_fn);
         }
     } catch (const std::exception &e) {
-        result = {false, false, {}, std::string("文件上传内部异常: ") + e.what()};
+        result = {false, false, false, {}, std::string("文件上传内部异常: ") + e.what()};
     } catch (...) {
-        result = {false, false, {}, "文件上传未知异常"};
+        result = {false, false, false, {}, "文件上传未知异常"};
     }
 
     {
@@ -626,7 +626,7 @@ EnsureFileResult DeepSeekFileStore::do_ensure_uploaded(
     std::function<bool()> cancelled,
     const std::function<std::int64_t()> &now_fn) {
     if (should_skip_upload_by_backoff(scope)) {
-        return {false, false, {}, "Files 上传处于超时退避跳过窗口，回退内联传输"};
+        return {false, false, false, {}, "Files 上传处于超时退避跳过窗口，回退内联传输"};
     }
 
     const std::string files_ep = join_files_endpoint(conn.files_base_url);
@@ -643,7 +643,7 @@ EnsureFileResult DeepSeekFileStore::do_ensure_uploaded(
 
     for (std::uint32_t attempt = 0; attempt < max_attempts; ++attempt) {
         if (cancelled && cancelled()) {
-            return {false, false, {}, "文件上传已取消"};
+            return {false, false, false, {}, "文件上传已取消"};
         }
         libliui::net::Request req;
         req.method = "POST";
@@ -657,7 +657,7 @@ EnsureFileResult DeepSeekFileStore::do_ensure_uploaded(
 
         auto resp = libliui::net::perform(req);
         if (cancelled && cancelled()) {
-            return {false, false, {}, "文件上传已取消"};
+            return {false, false, false, {}, "文件上传已取消"};
         }
         if (!resp.has_value()) {
             last_error = std::string("文件上传网络失败或超时: ") + std::string(resp.error().message);
@@ -666,54 +666,18 @@ EnsureFileResult DeepSeekFileStore::do_ensure_uploaded(
         }
         const int status = static_cast<int>(resp->status_code);
         if (status >= 200 && status < 300) {
-            try {
-                const auto j = nlohmann::json::parse(resp->body);
-                if (!j.is_object() || !j.contains("id") || !j["id"].is_string()) {
-                    last_error = "Files 上传响应缺少 id";
-                    continue;
-                }
-                const std::string fid = j["id"].get<std::string>();
-                if (!valid_file_id_chars(fid)) {
-                    last_error = "Files 上传返回非法 file_id";
-                    continue;
-                }
-                if (j.contains("bytes") && j["bytes"].is_number_integer() &&
-                    j["bytes"].get<std::int64_t>() !=
-                        static_cast<std::int64_t>(bytes.size())) {
-                    last_error = "Files 上传返回字节数与提交文件不一致";
-                    continue;
-                }
-                FileRecord rec;
-                rec.scope = scope;
-                rec.content_key = content_key;
-                rec.file_id = fid;
-                rec.filename = filename.empty() ? ("jing-" + fid) : sanitize_filename(filename);
-                rec.bytes = bytes.size();
-                rec.purpose = std::string(purpose);
-                const std::int64_t now_ms = now_fn();
-                rec.created_at_epoch_ms =
-                    j.value("created_at", static_cast<std::int64_t>(now_ms / 1000)) * 1000;
-                const std::int64_t local_expire =
-                    now_ms + static_cast<std::int64_t>(expires_sec) * 1000;
-                if (j.contains("expires_at") && j["expires_at"].is_number_integer() &&
-                    j["expires_at"].get<std::int64_t>() > 0) {
-                    const std::int64_t remote_exp =
-                        j["expires_at"].get<std::int64_t>() * 1000;
-                    rec.expires_at_epoch_ms = std::min(local_expire, remote_exp);
-                } else {
-                    rec.expires_at_epoch_ms = local_expire;
-                }
-                {
-                    std::lock_guard lock(mutex_);
-                    records_[scope + "\n" + content_key] = rec;
-                }
-                save_to_disk();
+            FileRecord rec;
+            if (parse_and_commit_upload(scope, content_key, bytes.size(),
+                                        filename, purpose, expires_sec,
+                                        resp->body, now_fn(), rec, last_error)) {
                 note_upload_success(scope);
-                return {true, true, std::move(rec), {}};
-            } catch (const std::exception &e) {
-                last_error = std::string("解析 Files 上传 JSON 失败: ") + e.what();
-                continue;
+                EnsureFileResult ok_res;
+                ok_res.ok = true;
+                ok_res.uploaded = true;
+                ok_res.record = std::move(rec);
+                return ok_res;
             }
+            continue;
         }
 
         const std::string detail = error_detail_from_body(resp->body);
@@ -737,7 +701,7 @@ EnsureFileResult DeepSeekFileStore::do_ensure_uploaded(
                                   std::chrono::milliseconds(wait_ms);
             while (std::chrono::steady_clock::now() < deadline) {
                 if (cancelled && cancelled()) {
-                    return {false, false, {}, "文件上传已取消"};
+                    return {false, false, false, {}, "文件上传已取消"};
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
@@ -749,7 +713,7 @@ EnsureFileResult DeepSeekFileStore::do_ensure_uploaded(
         // 其它 4xx（非配额、非 429）重试无意义，直接失败让上层回退内联。
         break;
     }
-    return {false, false, {}, last_error};
+    return {false, false, false, {}, last_error};
 }
 
 void DeepSeekFileStore::invalidate_rejected_files(
@@ -872,6 +836,440 @@ std::size_t DeepSeekFileStore::local_record_count(const std::string &scope) cons
         }
     }
     return count;
+}
+
+bool DeepSeekFileStore::parse_and_commit_upload(
+    const std::string &scope, const std::string &content_key,
+    std::uint64_t expected_bytes, std::string_view filename,
+    std::string_view purpose, std::uint32_t expires_sec,
+    const std::string &response_body, std::int64_t now_ms,
+    FileRecord &out_rec, std::string &err) {
+    try {
+        const auto j = nlohmann::json::parse(response_body);
+        if (!j.is_object() || !j.contains("id") || !j["id"].is_string()) {
+            err = "Files 上传响应缺少 id";
+            return false;
+        }
+        const std::string fid = j["id"].get<std::string>();
+        if (!valid_file_id_chars(fid)) {
+            err = "Files 上传返回非法 file_id";
+            return false;
+        }
+        if (j.contains("bytes") && j["bytes"].is_number_integer() &&
+            j["bytes"].get<std::int64_t>() != static_cast<std::int64_t>(expected_bytes)) {
+            err = "Files 上传返回字节数与提交文件不一致";
+            return false;
+        }
+        FileRecord rec;
+        rec.scope = scope;
+        rec.content_key = content_key;
+        rec.file_id = fid;
+        rec.filename = filename.empty() ? ("jing-" + fid) : sanitize_filename(filename);
+        rec.bytes = expected_bytes;
+        rec.purpose = std::string(purpose);
+        rec.created_at_epoch_ms =
+            j.value("created_at", static_cast<std::int64_t>(now_ms / 1000)) * 1000;
+        const std::int64_t local_expire =
+            now_ms + static_cast<std::int64_t>(expires_sec) * 1000;
+        if (j.contains("expires_at") && j["expires_at"].is_number_integer() &&
+            j["expires_at"].get<std::int64_t>() > 0) {
+            rec.expires_at_epoch_ms =
+                std::min(local_expire, j["expires_at"].get<std::int64_t>() * 1000);
+        } else {
+            rec.expires_at_epoch_ms = local_expire;
+        }
+        {
+            std::lock_guard lock(mutex_);
+            records_[scope + "\n" + content_key] = rec;
+        }
+        save_to_disk();
+        out_rec = std::move(rec);
+        return true;
+    } catch (const std::exception &e) {
+        err = std::string("解析 Files 上传 JSON 失败: ") + e.what();
+        return false;
+    }
+}
+
+std::vector<FileRecord> DeepSeekFileStore::list_remote_files(
+    const FileUploadConnection &conn, std::string_view purpose_filter,
+    int max_pages, std::function<bool()> cancelled) {
+    std::vector<FileRecord> out;
+    const std::string files_ep = join_files_endpoint(conn.files_base_url);
+    const std::string headers = auth_headers_for(conn);
+    std::string after;
+    const int pages = std::clamp(max_pages, 1, 20);
+    for (int page = 0; page < pages; ++page) {
+        if (cancelled && cancelled()) {
+            break;
+        }
+        std::string url = files_ep + "?limit=1000&order=desc";
+        if (!purpose_filter.empty()) {
+            const std::string pf(purpose_filter);
+            if (pf == "user_data" || pf == "text_recognition" ||
+                pf == "rich_layout_recognition") {
+                url += "&purpose=" + pf;
+            }
+        }
+        if (!after.empty()) {
+            url += "&after=" + after;
+        }
+        libliui::net::Request req;
+        req.method = "GET";
+        req.url = url;
+        req.headers = headers;
+        req.timeout_ms = 20000;
+        req.follow_redirects = false;
+        req.cancelled = cancelled;
+        auto resp = libliui::net::perform(req);
+        if (!resp.has_value() || resp->status_code < 200 || resp->status_code >= 300) {
+            break;
+        }
+        try {
+            const auto j = nlohmann::json::parse(resp->body);
+            if (!j.is_object() || !j.contains("data") || !j["data"].is_array()) {
+                break;
+            }
+            for (const auto &item : j["data"]) {
+                if (!item.is_object()) {
+                    continue;
+                }
+                FileRecord r;
+                r.file_id = item.value("id", "");
+                if (!valid_file_id_chars(r.file_id)) {
+                    continue;
+                }
+                r.filename = item.value("filename", "");
+                r.bytes = item.value("bytes", static_cast<std::uint64_t>(0));
+                r.created_at_epoch_ms =
+                    item.value("created_at", static_cast<std::int64_t>(0)) * 1000;
+                r.purpose = item.value("purpose", "");
+                r.expires_at_epoch_ms =
+                    item.value("expires_at", static_cast<std::int64_t>(0)) * 1000;
+                out.push_back(std::move(r));
+            }
+            const bool has_more = j.value("has_more", false);
+            const std::string last_id = j.value("last_id", std::string{});
+            if (!has_more || last_id.empty() || last_id == after) {
+                break;
+            }
+            after = last_id;
+        } catch (...) {
+            break;
+        }
+    }
+    return out;
+}
+
+EnsureFileResult DeepSeekFileStore::ensure_parsed_document_uploaded(
+    const FileUploadConnection &conn, std::string_view bytes,
+    std::string_view mime, std::string_view filename,
+    std::string_view purpose, const FileStorePolicy &policy,
+    std::function<bool()> cancelled) {
+    if (bytes.empty()) {
+        return {false, false, false, {}, "文件内容为空"};
+    }
+    if (purpose != "user_data" && purpose != "text_recognition" &&
+        purpose != "rich_layout_recognition") {
+        return {false, false, false, {}, "非法的文档 purpose: " + std::string(purpose)};
+    }
+    FileStorePolicy pol = policy;
+    if (pol.expires_after_seconds < 3600 || pol.expires_after_seconds > 2592000) {
+        pol.expires_after_seconds = 7 * 24 * 3600;
+    }
+    const std::string clean_filename = owned_remote_filename(filename, sha256_hex(bytes).substr(0, 12));
+    const std::string files_ep = join_files_endpoint(conn.files_base_url);
+    const std::string scope = file_scope_key(files_ep, conn.api_key, conn.account_token);
+    const std::string ckey = content_key_for(bytes, purpose);
+
+    FileRecord cached;
+    if (lookup_valid(scope, ckey, real_now_ms(), pol, cached)) {
+        return {true, false, false, std::move(cached), {}};
+    }
+
+    const std::uint32_t expires_sec = pol.expires_after_seconds;
+    std::string boundary;
+    const std::string body = build_files_multipart(purpose, clean_filename, mime,
+                                                   bytes, expires_sec, boundary);
+    const std::string post_headers =
+        auth_headers_for(conn) + "Content-Type: multipart/form-data; boundary=" + boundary + "\r\n";
+    const std::uint32_t max_429_retries = std::min<std::uint32_t>(policy.upload_max_retries, 1);
+
+    auto try_recover_from_remote = [&](const std::string &why,
+                                       std::int64_t attempt_started_ms)
+        -> EnsureFileResult {
+        const auto dl = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        while (std::chrono::steady_clock::now() < dl) {
+            if (cancelled && cancelled()) {
+                return {false, false, false, {}, "文档处理已取消（" + why + "）"};
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        const auto remote_files = list_remote_files(conn, purpose, 3, cancelled);
+        const FileRecord *best = nullptr;
+        for (const auto &rf : remote_files) {
+            if (rf.filename != clean_filename && sanitize_filename(rf.filename) != clean_filename) {
+                continue;
+            }
+            if (rf.bytes != bytes.size()) {
+                continue;
+            }
+            if (rf.created_at_epoch_ms > 0 &&
+                rf.created_at_epoch_ms < attempt_started_ms - 120000) {
+                continue;
+            }
+            if (best == nullptr || rf.created_at_epoch_ms > best->created_at_epoch_ms) {
+                best = &rf;
+            }
+        }
+        if (best == nullptr) {
+            return {false, false, false, {},
+                    why + "；已查询 GET /files 未找到已保存的同名同大小新文件。"
+                          "为避免服务端仍在解析导致重复计费，本次未自动重新上传，请稍后确认后再试。"};
+        }
+        FileRecord rec = *best;
+        rec.scope = scope;
+        rec.content_key = ckey;
+        rec.purpose = std::string(purpose);
+        const std::int64_t now_ms = real_now_ms();
+        if (rec.created_at_epoch_ms == 0) {
+            rec.created_at_epoch_ms = now_ms;
+        }
+        rec.expires_at_epoch_ms = now_ms + static_cast<std::int64_t>(expires_sec) * 1000;
+        {
+            std::lock_guard lock(mutex_);
+            records_[scope + "\n" + ckey] = rec;
+        }
+        save_to_disk();
+        note_upload_success(scope);
+        EnsureFileResult ok_res;
+        ok_res.ok = true;
+        ok_res.uploaded = false;
+        ok_res.recovered_from_remote_list = true;
+        ok_res.record = std::move(rec);
+        return ok_res;
+    };
+
+    for (std::uint32_t attempt = 0; attempt <= max_429_retries; ++attempt) {
+        if (cancelled && cancelled()) {
+            return {false, false, false, {}, "文档上传已取消"};
+        }
+        const std::int64_t attempt_started = real_now_ms();
+        libliui::net::Request req;
+        req.method = "POST";
+        req.url = files_ep;
+        req.headers = post_headers;
+        req.body = body;
+        req.timeout_ms = pol.upload_timeout_ms;
+        req.follow_redirects = false;
+        req.cancelled = cancelled;
+
+        auto resp = libliui::net::perform(req);
+        if (cancelled && cancelled()) {
+            return try_recover_from_remote("客户端取消/连接中断", attempt_started);
+        }
+        if (!resp.has_value()) {
+            return try_recover_from_remote(
+                "上传网络超时或连接中断: " + std::string(resp.error().message),
+                attempt_started);
+        }
+        const int status = static_cast<int>(resp->status_code);
+        if (status >= 200 && status < 300) {
+            FileRecord rec;
+            std::string err;
+            if (parse_and_commit_upload(scope, ckey, bytes.size(), clean_filename,
+                                        purpose, expires_sec, resp->body,
+                                        real_now_ms(), rec, err)) {
+                note_upload_success(scope);
+                EnsureFileResult ok_res;
+                ok_res.ok = true;
+                ok_res.uploaded = true;
+                ok_res.record = std::move(rec);
+                return ok_res;
+            }
+            return {false, false, false, {}, err};
+        }
+        const std::string detail = error_detail_from_body(resp->body);
+        if (status == 429 && attempt < max_429_retries) {
+            const std::uint32_t retry_ms = parse_retry_after_ms(resp->headers);
+            const std::uint32_t wait_ms = std::min<std::uint32_t>(
+                15000, std::max(retry_ms, policy.upload_retry_delay_ms));
+            const auto dl = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
+            while (std::chrono::steady_clock::now() < dl) {
+                if (cancelled && cancelled()) {
+                    return {false, false, false, {}, "文档上传已取消"};
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            continue;
+        }
+        if (status == 408 || status >= 500) {
+            return try_recover_from_remote(
+                "文档上传/解析返回 HTTP " + std::to_string(status) + "（服务端可能仍在后台处理）",
+                attempt_started);
+        }
+        return {false, false, false, {},
+                "文档上传/解析失败 HTTP " + std::to_string(status) + ": " +
+                    detail.substr(0, std::min<std::size_t>(detail.size(), 300))};
+    }
+    return {false, false, false, {}, "文档上传超过重试上限"};
+}
+
+namespace {
+
+bool has_doc_ext(std::string_view lower_name, std::initializer_list<const char *> exts) {
+    for (const char *e : exts) {
+        const std::string_view ev(e);
+        if (lower_name.size() >= ev.size() &&
+            lower_name.compare(lower_name.size() - ev.size(), ev.size(), ev) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+std::string owned_remote_filename(std::string_view filename,
+                                  std::string_view fallback_key) {
+    std::string base(filename);
+    const std::size_t slash = base.find_last_of("/\\");
+    if (slash != std::string::npos) {
+        base = base.substr(slash + 1);
+    }
+    std::string ext;
+    const std::size_t dot = base.find_last_of('.');
+    if (dot != std::string::npos && base.size() - dot <= 8) {
+        const std::string raw_ext = lower_copy(base.substr(dot + 1));
+        std::string clean_ext;
+        for (char c : raw_ext) {
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) clean_ext.push_back(c);
+        }
+        if (!clean_ext.empty()) {
+            ext = "." + clean_ext;
+        }
+    }
+    if (ext.empty()) {
+        ext = ".bin";
+    }
+    const std::string key = fallback_key.empty() ? std::string("doc") : std::string(fallback_key);
+    return "jing-" + key.substr(0, 16) + ext;
+}
+
+std::string infer_file_purpose(std::string_view filename,
+                               std::string_view mime,
+                               std::string_view requested) {
+    const std::string lower = lower_copy(filename);
+    const std::string req(requested);
+    const bool is_pdf_office = has_doc_ext(lower, {".pdf", ".doc", ".docx", ".ppt", ".pptx"});
+    const bool is_user_data_text =
+        has_doc_ext(lower, {".txt", ".md", ".markdown", ".csv", ".json", ".jsonl",
+                            ".xml", ".yaml", ".yml", ".toml", ".ini", ".html", ".htm",
+                            ".xlsx", ".xls", ".epub", ".mobi",
+                            ".c", ".h", ".cpp", ".hpp", ".cc", ".py", ".js", ".ts",
+                            ".rs", ".go", ".java", ".kt", ".swift", ".rb", ".php",
+                            ".sh", ".bash", ".zsh", ".fish", ".sql", ".css", ".scss",
+                            ".vue", ".svelte", ".lua", ".pl", ".r", ".jl", ".ex", ".exs"}) ||
+        (!mime.empty() && (mime.starts_with("text/") || mime == "application/json"));
+    const bool is_image_doc =
+        has_doc_ext(lower, {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff", ".tif"}) ||
+        mime.starts_with("image/");
+
+    if (req == "user_data") {
+        if (is_pdf_office) {
+            return {};
+        }
+        if (is_user_data_text || is_image_doc) {
+            return "user_data";
+        }
+        return {};
+    }
+    if (req == "text_recognition" || req == "rich_layout_recognition") {
+        if (is_pdf_office || is_image_doc) {
+            return req;
+        }
+        return {};
+    }
+    if (is_pdf_office) {
+        return "text_recognition";
+    }
+    if (is_user_data_text) {
+        return "user_data";
+    }
+    return {};
+}
+
+std::string document_mime_for_filename(std::string_view filename) {
+    const std::string lower = lower_copy(filename);
+    if (has_doc_ext(lower, {".pdf"})) return "application/pdf";
+    if (has_doc_ext(lower, {".doc"})) return "application/msword";
+    if (has_doc_ext(lower, {".docx"})) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    if (has_doc_ext(lower, {".ppt"})) return "application/vnd.ms-powerpoint";
+    if (has_doc_ext(lower, {".pptx"})) return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    if (has_doc_ext(lower, {".xls"})) return "application/vnd.ms-excel";
+    if (has_doc_ext(lower, {".xlsx"})) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    if (has_doc_ext(lower, {".epub"})) return "application/epub+zip";
+    if (has_doc_ext(lower, {".mobi"})) return "application/x-mobipocket-ebook";
+    if (has_doc_ext(lower, {".png"})) return "image/png";
+    if (has_doc_ext(lower, {".jpg", ".jpeg"})) return "image/jpeg";
+    if (has_doc_ext(lower, {".webp"})) return "image/webp";
+    if (has_doc_ext(lower, {".gif"})) return "image/gif";
+    if (has_doc_ext(lower, {".json"})) return "application/json";
+    if (has_doc_ext(lower, {".csv"})) return "text/csv";
+    if (has_doc_ext(lower, {".md", ".markdown"})) return "text/markdown";
+    return "text/plain";
+}
+
+std::uint64_t max_upload_bytes_for_purpose(std::string_view purpose,
+                                           std::string_view filename) {
+    const std::string lower = lower_copy(filename);
+    if (purpose == "user_data") {
+        if (has_doc_ext(lower, {".png", ".jpg", ".jpeg", ".webp", ".gif"})) {
+            return 64ULL * 1024ULL * 1024ULL;
+        }
+        return 32ULL * 1024ULL * 1024ULL;
+    }
+    return 100ULL * 1024ULL * 1024ULL;
+}
+
+bool validate_document_file_input(std::string_view path,
+                                  std::string_view requested_purpose,
+                                  std::string &effective_purpose_out,
+                                  std::uint64_t &size_out,
+                                  std::string &error_out) {
+    effective_purpose_out.clear();
+    size_out = 0;
+    if (path.empty() || path.size() > 4096 || path.find('\0') != std::string_view::npos) {
+        error_out = "文档路径为空、过长或包含非法字符";
+        return false;
+    }
+    std::ifstream in(std::string(path), std::ios::binary | std::ios::ate);
+    if (!in) {
+        error_out = "无法打开本地文档文件: " + std::string(path);
+        return false;
+    }
+    const auto end = in.tellg();
+    if (end <= 0) {
+        error_out = "文档文件为空或无法读取大小: " + std::string(path);
+        return false;
+    }
+    const auto sz = static_cast<std::uint64_t>(end);
+    const std::string purpose = infer_file_purpose(path, "", requested_purpose);
+    if (purpose.empty()) {
+        error_out =
+            "不支持的文档格式或 purpose 与文件类型冲突（PDF/Word/PPT 需用 text_recognition 或 rich_layout_recognition，"
+            "纯文本/表格/电子书用 user_data；支持 PDF/DOC/DOCX/PPT/PPTX/TXT/MD/CSV/JSON/XLSX/XLS/EPUB/MOBI 与常见代码文本）";
+        return false;
+    }
+    const std::uint64_t limit = max_upload_bytes_for_purpose(purpose, path);
+    if (sz > limit) {
+        error_out = "文档文件大小 " + std::to_string(sz) + " 字节超过官方上限 " +
+                    std::to_string(limit / (1024ULL * 1024ULL)) + " MiB";
+        return false;
+    }
+    effective_purpose_out = purpose;
+    size_out = sz;
+    return true;
 }
 
 } // namespace jing

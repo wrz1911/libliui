@@ -51,9 +51,27 @@ struct FileRecord {
 struct EnsureFileResult {
     bool ok = false;
     bool uploaded = false;
+    bool recovered_from_remote_list = false;  // 上传响应中断后通过 GET /files 查重认领（未重复上传计费）
     FileRecord record;
     std::string error;
 };
+
+[[nodiscard]] std::string infer_file_purpose(std::string_view filename,
+                                             std::string_view mime = {},
+                                             std::string_view requested = "auto");
+
+[[nodiscard]] std::string document_mime_for_filename(std::string_view filename);
+
+[[nodiscard]] std::uint64_t max_upload_bytes_for_purpose(std::string_view purpose,
+                                                         std::string_view filename);
+
+[[nodiscard]] bool validate_document_file_input(
+    std::string_view path, std::string_view requested_purpose,
+    std::string &effective_purpose_out, std::uint64_t &size_out,
+    std::string &error_out);
+
+[[nodiscard]] std::string owned_remote_filename(std::string_view filename,
+                                                std::string_view fallback_key);
 
 [[nodiscard]] std::string sha256_hex(std::string_view data);
 
@@ -121,6 +139,20 @@ public:
 
     [[nodiscard]] std::size_t local_record_count(const std::string &scope) const;
 
+    [[nodiscard]] std::vector<FileRecord> list_remote_files(
+        const FileUploadConnection &conn, std::string_view purpose_filter = {},
+        int max_pages = 3, std::function<bool()> cancelled = {});
+
+    // 文档上传+解析专用（防重复计费）：本地缓存命中直接复用；本地未命中最多发 1 次上传
+    // （仅 429 可额外重试至多 1 次），超时/断流/408/5xx 模糊失败绝不盲目重传，而是调用 GET /files
+    // 按文件名+字节数+时间窗口查重认领已落盘的 file_id，认领不到才返回失败。
+    [[nodiscard]] EnsureFileResult ensure_parsed_document_uploaded(
+        const FileUploadConnection &conn, std::string_view bytes,
+        std::string_view mime, std::string_view filename,
+        std::string_view purpose = "text_recognition",
+        const FileStorePolicy &policy = {},
+        std::function<bool()> cancelled = {});
+
 private:
     struct InFlight;
     struct ScopeBackoff {
@@ -136,6 +168,17 @@ private:
         const std::string &scope, const std::string &content_key,
         std::function<bool()> cancelled,
         const std::function<std::int64_t()> &now_fn);
+
+    bool parse_and_commit_upload(const std::string &scope,
+                                 const std::string &content_key,
+                                 std::uint64_t expected_bytes,
+                                 std::string_view filename,
+                                 std::string_view purpose,
+                                 std::uint32_t expires_sec,
+                                 const std::string &response_body,
+                                 std::int64_t now_ms,
+                                 FileRecord &out_rec,
+                                 std::string &err);
 
     void note_upload_success(const std::string &scope);
     void note_upload_timeout(const std::string &scope, const FileStorePolicy &policy);

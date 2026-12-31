@@ -369,6 +369,39 @@
   `is_stale_file_id_error`（file 词根 + 不存在/过期/invalid 关键词），`run_turn_impl` 调用
   `invalidate_rejected_files`（**错误文本点名哪个 `file_id` 就只失效哪个，未点名失效本次用过的全部**），
   重新 `rebuild_messages` + `encode_media_messages` 重传并整份重试**一次**（每 step 一次，不耗重试配额）。
+- 景文档解析问答（2027-01-01，`DS-C3`）：`deepseek_files` 新增 `infer_file_purpose`/`document_mime_for_filename`/
+  `max_upload_bytes_for_purpose`/`validate_document_file_input`/`owned_remote_filename` 与
+  `DeepSeekFileStore::list_remote_files`（`GET /files?limit=1000&order=desc&purpose=...` 分页）、
+  `ensure_parsed_document_uploaded`（文档专用防重复计费上传：本地缓存按 `content_key` 含 `purpose`
+  命中直接复用；未命中最多发 **1 次**实际上传请求，`upload_max_retries` 只对 **429** 额外重试至多 1 次；
+  遇网络超时/断流/408/5xx/客户端取消等“服务端可能仍在后台解析”的模糊失败**绝不盲目重传**，而是等 1s 后
+  调 `GET /files` 按 **`filename` 完全一致 + `bytes` 字节数相等 + `created_at >= attempt_started - 120s`** 三重条件
+  认领最新匹配记录写入本地索引，返回 `recovered_from_remote_list=true`；认领不到才返回中文失败说明，
+  明确 4xx 上传失败直接报错不查重）。远端上传文件名统一规范为 `"jing-<hash12>.<ext>"`（保证 `jing-` 前缀
+  纳入配额所有权追踪，非 ASCII 名安全转写）。purpose 推断规则：`PDF/DOC/DOCX/PPT/PPTX` 默认
+  `text_recognition`（禁止对 PDF/Office 用 `user_data`，本地直接拦截防 400）；纯文本/代码/CSV/JSON/Markdown/
+  `XLSX/XLS/EPUB/MOBI` 默认 `user_data`（官方免费转 Markdown）；显式 `rich_layout_recognition` 支持 PDF/Office/
+  图片。大小上限预检：PDF/Office/解析类 100 MiB，`user_data` 文本/表格/电子书 32 MiB、图片 64 MiB。
+  `Agent::prepare_document_media(file_path, purpose)` 读取原始字节并额外通过 `settings_.store_artifact`
+  **把原始文件字节持久化保存到本地 artifact**（因官方远端原始文件与解析结果不可下载，本地必须可追溯），
+  返回 `kind=AgentMediaKind::file` 的 descriptor（`metadata` 含 `file_id`/`filename`/`purpose`/`bytes`/`local_path`）。
+  `agent_media_descriptor_json` 序列化非空 `metadata` 以持久化文档引用元数据。内置新工具 **`document_parse`**
+  （参数 `path` 必填、`purpose` 可选 `auto/text_recognition/rich_layout_recognition/user_data`；默认开启，
+  `document_parse_tool`/`document_upload_timeout_ms=300000` 即 **300s 超时**覆盖上传+解析 120s 上限）：
+  工具内调 `prepare_document_media` 成功后将 descriptor 推入 `pending_document_media_` 并返回含 `file_id`
+  的 JSON 说明，**不直接在工具内写 user 消息**（防止插在 `assistant(tool_calls)` 与 `tool` 结果中间导致 400）；
+  工具循环在 `(void)append_pending_messages()` 之后、所有 `tool` 结果已配对完毕时再统一把队列合并为一条
+  `role:"user"` 消息（`content` 为中文说明、`media` 为文档引用列表）`append_history_message` 入 `history_`
+  （不 emit 用户气泡打扰 UI）。`encode_media_messages` 开头**先前置抽出 `kind=="file"` 项**单独生成
+  `{"type":"file","file_id":...}` 块（与图片管线完全解耦），装配时放在 `content` parts 数组**最前**、text 在后
+  （与官方示例顺序一致）；`provider=="kimi"` 或 model 以 `kimi-` 开头时转为文本占位（保留 file_id/文件名提示）；
+  非原生图片的 DeepSeek 纯文本模型（如 `deepseek-v4-pro`）对 `text_recognition` 文档 `file` 块**仍然发送**
+  （线上实测 v4-pro 读 `text_recognition` 文档返回 200）。单请求文档引用块数量上限 **16 个**（官方上限 20），
+  超出时把最早的旧文档引用降为含 `file_id` 的文本说明防 400。RPC `prompt` 新增可选参数 **`file_path`** 与
+  **`file_purpose`**：主循环先用 `validate_document_file_input` 做本地轻量预检（非法立即 RPC 报错），
+  真正的上传解析放到 `spawn_turn_worker` 工作线程内执行（不阻塞 RPC 主循环），`QueuedPrompt` 携带这两个
+  字段支持排队串行执行；上传失败发 `error`（title `文档解析失败`）与 `turn_finished` 事件并正常清理 `running` 状态，
+  成功则将文档 descriptor 与图片 media 合并进 `run_turn_with_media` 首轮 user 消息发出。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧
