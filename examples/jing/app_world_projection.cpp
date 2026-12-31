@@ -3673,6 +3673,26 @@ void App::sync_world() {
                     workspace_pick_rect(), "选择工作区目录",
                     "打开系统目录选择器", {},
                     path_picker_busy_.load());
+                const std::string mode_key =
+                    session_store
+                        ? session_store->app_setting("theme_mode")
+                              .value_or("system")
+                        : std::string("system");
+                add_settings_button(
+                    "jing.settings.theme.system",
+                    theme_mode_button_rect(0), "外观：跟随系统",
+                    "按桌面 color-scheme 自动切换浅色/深色",
+                    mode_key == "system" ? "当前" : "", false);
+                add_settings_button(
+                    "jing.settings.theme.light",
+                    theme_mode_button_rect(1), "外观：浅色",
+                    "使用浅色主题",
+                    mode_key == "light" ? "当前" : "", false);
+                add_settings_button(
+                    "jing.settings.theme.dark",
+                    theme_mode_button_rect(2), "外观：深色",
+                    "使用深色主题",
+                    mode_key == "dark" ? "当前" : "", false);
                 break;
             }
             case SettingsTab::hosts: {

@@ -687,6 +687,39 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
   - 前人经验参考来源：ImGui/Vulkan GUI 渲染职责分离（<https://github.khronos.org/Vulkan-Site/tutorial/latest/Building_a_Simple_Engine/GUI/>）
     与 immediate-mode 绘制纯函数/脏标记同步原则（<https://raw.githubusercontent.com/tachyon-beep/skillpacks/refs/heads/main/plugins/lyra-tui-designer/skills/using-tui-designer/rendering-and-redraw-discipline.md>）：
     对应本项目现象——原 `draw()` 内直接查 `SessionStore` 并改 `jobs_panel_open_`，重绘既读写业务又放大每帧 SQL 开销，故外移到帧前边界。
+- 景 `FE-02` 主题系统换代（2027-01-01，`ThemeSet` 双主题 + 系统亮暗 + `theme.ini` 覆盖 + 去红灰渐变）：
+  - 新增内部模块 `examples/jing/app_theme.hpp/.cpp`（`namespace jing::app`，加入 `libliui_jing` CMake 源列表）：
+    `ThemePreference { system, light, dark }`（键名 `system`/`light`/`dark`）与 `JingThemeManager`（内部持有
+    `libliui::ui::ThemeSet` 存 `"jing-light"`/`"jing-dark"` 两套不可变 `Theme`）。构建用 `Theme::create(ThemeKind::light/dark)`
+    后链式 `with_color`/`with_custom_color`（返回 `std::expected<Theme>`，辅助函数按值 move 链式传递避免 `Theme` 拷贝限制）；
+    自定义色含 `"brand"`、`"accent_soft"`、`"code_bg"`。
+  - **红灰渐变根源与去法（不改公共库 `button.cpp`）**：`src/ui/public/button.cpp:164` 的 `ButtonKind::primary` 默认画
+    `fill_gradient(ThemeColor::accent, ThemeColor::press)`——默认 `press` 偏灰粉导致红→灰渐变。景在 `jing-light` 把
+    `accent` 设为暖朱橙 `#C84A2E`、`press` 设为**同色相深一档的 `#B63E25`**，在 `jing-dark` 把 `accent` 提亮为 `#E86A4C`、
+    `press` 设为同色深档 `#D4583B`，使渐变成为**同色系细腻暖色微渐变**，同时避免污染其它控件 `press` 变灰的问题。
+    深色 `bg #131518`/`surface #1A1D22`/`elevated #23272E`（亮度抬升分层非纯黑反色）、`text #E6E8EC`/`text_dim #A0A7B4`、
+    **`on_accent #1D120D`**（亮 accent 配深字高对比，对应 Material 3 dark onPrimary 规范；浅色 `on_accent` 为白）。
+    前人经验来源：暗色非反色与语义 token 设计（<https://zeroheight.com/learn/implementing-dark-mode-with-design-tokens/>、
+    <https://m3.material.io/styles/color/system/how-the-system-works>）。
+  - **关键接口参数易错点**：`Application::read_color_scheme()` 是 **static** 返回 `std::expected<uint32_t>`；宏值是
+    **`LIBLIUI_CORE_COLOR_SCHEME_DARK = 1`、`LIGHT = 2`、NO_PREFERENCE = 0**（不是直觉的 1=light，千万别写反）；
+    `application->watch_color_scheme(cb)` 是非静态成员方法，返回 `std::expected<EventSource>`，必须**把 `EventSource`
+    保存在栈上的 `std::optional<libliui::core::EventSource>` 里存活**（析构自动取消监听）；回调里只写原子量
+    `system_dark_pref` 与 `theme_dirty` 标志，在主线程 `.frame` 回调里消费（不跨线程直接操作 `Theme`/重绘）。
+  - **缓存刷新正确做法**：不能依赖“新 `Theme` 地址不同才触发 `cache_theme_ != &theme`”（同一槽位地址可能不变导致半深半浅）；
+    提供 `App::set_active_theme(const Theme &t)`：设置 `theme_ = &t`、`cache_theme_ = nullptr`（强制不等）并主动调用
+    `reset_appearance_caches()`（它清空 `conversation_view_cache_`/`system_view_cache_`/`trajectory_view_cache_`/`hit_tester_`，
+    因此 `DocumentFlow`/Markdown 颜色缓存一并重排）。
+  - **设置面板入口（保留 5 个页签契约不变）**：不新增第 6 页签，在设置→`workspace`（工作区）页 `panel.y+312~398` 空白区
+    放置“外观主题”三按钮（选中态用 `ButtonKind::tonal` 淡色底主题字无渐变），对应稳定 World 节点 ID
+    `jing.settings.theme.system` / `jing.settings.theme.light` / `jing.settings.theme.dark`；鼠标（`handle_pointer`）与
+    `world_action`（`jing.settings.*` 前缀统一转发）共用 `App::settings_action`，写 `app_settings.theme_mode` 并通过
+    `App::on_theme_preference_change` 回调通知 `main.cpp` 的 `JingThemeManager`。
+  - **`theme.ini` 覆盖**：`libliui::ui::load_theme_file(base, path)`（头文件内联实现，键支持 22 色名、`radius` 等 10 metric 名
+    及 `custom.<name>`，颜色格式 `#rgb`/`#rrggbb`/`#rrggbbaa`）。文件查找顺序：环境变量 `JING_THEME_FILE` 指定路径 →
+    状态目录 `<session_root>/theme.ini` → `$XDG_CONFIG_HOME/libliui/jing/theme.ini`（或回退 `$HOME/.config/libliui/jing/theme.ini`）。
+    仅在该路径文件存在时加载；`JingThemeManager` 按“主题名+文件路径+mtime”缓存解析结果避免每帧读盘；解析出错时回退内置主题
+    并在 `last_file_error()` 中记录行号与错误原因，不影响窗口启动。`theme.ini` 覆盖同样调用 `App::set_active_theme` 强制重绘。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

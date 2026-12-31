@@ -423,6 +423,12 @@ libliui 包与 `libliui_unix`，景专属能力仍留在应用层，不反向进
 `JingUiViewState`（面板/菜单开关、展开集合、输入焦点与数据刷新脏标记），`draw()` 不再执行业务数据查询副作用，
 统一在帧前 `prepare_frame_data()` 边界按脏位与面板开启边沿刷新；三栏外框、输入面板与底部工具栏矩形由纯函数
 `compute_layout_snapshot` 统一产出，绘制、鼠标命中与 World 节点 `bounds` 共用同一快照来源（外观保持原样）。
+主题系统（`FE-02`）：内置“景”浅色（`jing-light`）与“景”深色（`jing-dark`）双主题（`ThemeSet`），默认跟随桌面系统
+`color-scheme` 自动切换明暗；主按钮去掉原先的红灰断层渐变，改为暖朱橙同色系微渐变。用户可在 设置 → 工作区 页底部
+“外观主题”选择 跟随系统 / 浅色 / 深色（持久化到 `app_settings.theme_mode`，重启保留；World 节点为
+`jing.settings.theme.{system,light,dark}`），切换时同步重置 `DocumentFlow`/`TextLayout` 外观缓存。还可通过 `theme.ini`
+覆盖颜色与圆角等 token（支持 `custom.brand`/`custom.accent_soft`/`custom.code_bg`）：查找顺序为环境变量 `JING_THEME_FILE`
+指定路径、状态目录 `theme.ini`、`$XDG_CONFIG_HOME/libliui/jing/theme.ini`；文件非法时回退内置主题。
 
 ## 9. 运行首版
 

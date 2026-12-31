@@ -5,6 +5,7 @@
 
 #include "app_ui_common.hpp"
 #include "app_view_state.hpp"
+#include "app_theme.hpp"
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
 #include "app_rpc_server.hpp"
@@ -33,6 +34,8 @@ libliui::core::Application *application = nullptr;
 libliui::core::Window *window = nullptr;
 
 const Theme *theme_ = nullptr;
+
+std::function<void(std::string_view)> on_theme_preference_change;
 
 const Theme *cache_theme_ = nullptr;
 
@@ -705,6 +708,7 @@ void handle_paste(std::string_view text);
 
 void draw(Canvas &base, const Theme &theme);
 void prepare_frame_data();
+void set_active_theme(const libliui::ui::Theme &theme);
 
     // Installed by main(): builds a fresh Agent bound to a SessionTag
     // (session id + foreground flag). Used for the visible session and for

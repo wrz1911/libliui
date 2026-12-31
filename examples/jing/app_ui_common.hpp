@@ -573,6 +573,7 @@ Rect account_close_rect();
 Rect settings_tab_rect(int index);
 
 Rect workspace_pick_rect();
+Rect theme_mode_button_rect(int index);
 
 // ---- backup tab (Git / btrfs snapshots / state) ------------------------
 // Two columns: left x+24..304 (Git, then state), right x+320..616

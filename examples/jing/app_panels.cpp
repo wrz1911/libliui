@@ -2381,6 +2381,30 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     panel.x + 24.0f, panel.y + 250.0f,
                     "默认 ~/jing；修改后会切换 Agent 的工作目录。",
                     TextRole::caption, ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 312.0f,
+                    "外观主题", TextRole::label, ThemeColor::text_dim);
+                const std::string mode_key =
+                    session_store
+                        ? session_store->app_setting("theme_mode")
+                              .value_or("system")
+                        : std::string("system");
+                const char *labels[3] = {"跟随系统", "浅色", "深色"};
+                const char *keys[3] = {"system", "light", "dark"};
+                for (int i = 0; i < 3; ++i) {
+                    libliui::ui::ButtonDesc mb;
+                    mb.label = labels[i];
+                    mb.kind = (mode_key == keys[i])
+                                  ? libliui::ui::ButtonKind::tonal
+                                  : libliui::ui::ButtonKind::secondary;
+                    mb.height = 36.0f;
+                    (void)libliui::ui::draw_button(
+                        canvas, theme_mode_button_rect(i), mb);
+                }
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 398.0f,
+                    "可跟随桌面亮暗；在状态目录 theme.ini 中可自定义颜色与圆角",
+                    TextRole::caption, ThemeColor::text_dim);
                 break;
             }
             case SettingsTab::backup: {
@@ -3366,6 +3390,25 @@ bool App::settings_action(std::string_view node) {
             account_panel_open_ = false;
             host_input_focused_ = false;
             snapshot_delete_pending_.clear();
+            return true;
+        }
+        if (node == "jing.settings.theme.system" ||
+            node == "jing.settings.theme.light" ||
+            node == "jing.settings.theme.dark") {
+            const std::string mode =
+                node == "jing.settings.theme.light"
+                    ? "light"
+                    : (node == "jing.settings.theme.dark" ? "dark" : "system");
+            if (session_store) {
+                (void)session_store->set_app_setting("theme_mode", mode);
+            }
+            if (on_theme_preference_change) {
+                on_theme_preference_change(mode);
+            }
+            status = "外观主题：" +
+                     (mode == "light" ? std::string("浅色") :
+                      (mode == "dark" ? std::string("深色") : std::string("跟随系统")));
+            request_frame();
             return true;
         }
         if (node == "jing.settings.account.action") {

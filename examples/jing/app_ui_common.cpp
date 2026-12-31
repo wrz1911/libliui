@@ -437,6 +437,12 @@ Rect workspace_pick_rect() {
                 38.0f};
 }
 
+Rect theme_mode_button_rect(int index) {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f + static_cast<float>(index) * 130.0f,
+                panel.y + 340.0f, 122.0f, 36.0f};
+}
+
 Rect backup_git_pick_rect() {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + 24.0f, panel.y + 172.0f, 134.0f, 32.0f};

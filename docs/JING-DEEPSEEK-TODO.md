@@ -2308,7 +2308,7 @@ custom leaf，原因是：
 >   编译开关）单跑 `python3 tests/jing/test_jing_agency.py ./build-jing-release/libliui_jing` **rc=0 全部通过**
 >   （未带该环境变量时脚本按无 PNG 构建假定校验，会误报已成功返回的 artifact，已记录 `AGENTS.md`）。
 
-#### FE-02 主题系统换代：跟随系统亮暗 + 双主题 + 主题文件覆盖（去红灰渐变）
+#### FE-02 主题系统换代：跟随系统亮暗 + 双主题 + 主题文件覆盖（去红灰渐变）（已完成，2027-01-01）
 
 - **内容**：去掉 27593 行写死的 `ThemeKind::light`，引入 `ThemeSet`（light/dark +
   自定义“景”命名主题），用 `read_color_scheme` + `watch_color_scheme` 跟随系统亮暗，
@@ -2320,7 +2320,29 @@ custom leaf，原因是：
   缓存（现有代码已有此逻辑），需验证 `DocumentFlow`/`TextLayout` 颜色缓存一并刷新。
 - **增量验证**：增量构建景目标；用 LAP 启动假模型实例，调外观切换 action，截图浅色
   与深色各一张确认文字对比度正常（不出现深底深字）；单跑外观/渲染相关单脚本
-  `python3 tests/jing/test_jing_render.py ...`（先读脚本确认参数）。
+  `python3 tests/jing/test_jing_render.py ./build-jing-release/libliui_jing`。
+
+> **完成记录（2027-01-01）**：
+> - **主题模块**：新增 `examples/jing/app_theme.hpp/.cpp`（`JingThemeManager` 内置 `ThemeSet` 命名主题 `jing-light` 与
+>   `jing-dark`），取代 `main.cpp` 原先写死的 `ThemeKind::light`。`jing-light` 使用暖朱橙 `accent #C84A2E`；`jing-dark`
+>   采用深炭背景 `bg #131518`/`surface #1A1D22`/`elevated #23272E`（亮度抬升分层）、`text #E6E8EC`、`text_dim #A0A7B4`
+>   与提亮 accent `#E86A4C` + 深色 `on_accent #1D120D` 保证主按钮对比度；两套主题均带 `custom.brand`、`custom.accent_soft`、
+>   `custom.code_bg` 自定义 token。浅色与深色 `press` 分别设为与各自 `accent` 同色相深一档的颜色，消除公共库
+>   `button.cpp` 中 `primary` 渐变到灰 `press` 造成的“红灰渐变”，主按钮变为干净同色系微渐变。
+> - **跟随系统亮暗**：通过静态 `Application::read_color_scheme()`（注意 `DARK=1`、`LIGHT=2`）初始化系统亮暗并调用
+>   `application->watch_color_scheme` 持久持有 `EventSource`；回调仅写原子标志 `system_dark_pref`/`theme_dirty`，在
+>   `.frame` 主线程回调里统一应用主题。
+> - **设置选择与持久化**：在设置 → 工作区页空白区新增“外观主题”三按钮（选中态 `ButtonKind::tonal`），对应稳定节点
+>   `jing.settings.theme.system` / `jing.settings.theme.light` / `jing.settings.theme.dark`，鼠标与 World `invoke`
+>   均走 `App::settings_action` 持久化到 `app_settings.theme_mode`（键值 `system`/`light`/`dark`），保留原 5 个页签 ID。
+> - **缓存刷新与主题文件**：新增 `App::set_active_theme`（强制 `cache_theme_ = nullptr` 并调用 `reset_appearance_caches()`，
+>   确保 `EntryViewCache`/`DocumentFlow`/hit tester 同步重建，避免半深半浅）；支持 `theme.ini` 通过 `load_theme_file` 覆盖
+>   22 色 token、10 metric（如 `radius`）与 `custom.*`（路径 `JING_THEME_FILE` → 状态目录 `theme.ini` → XDG 配置目录），
+>   按 mtime 缓存且解析失败回退内置主题。
+> - **验证**：增量构建 `--target libliui_jing` 通过、`app_theme` 零警告；`python3 tests/jing/test_jing_render.py
+>   ./build-jing-release/libliui_jing` **rc=0 通过**；LAP 实测浅色、深色、深色重启恢复与 `theme.ini`（`accent = #2A7FFF`）
+>   蓝色覆盖全部成功——截图核对浅色暖朱橙主按钮无红灰渐变、深色背景与 Markdown/代码块均为浅字深底无深底深字、
+>   重启后自动恢复 `dark`、覆盖 ini 后 `accent` 变蓝；外观三按钮在工作区页排版无重叠（`FE-00` 的 5 个设置页签节点不变）。
 
 #### FE-03 交互状态桥接入（按钮 hover/press/focus 激活 + 去掉 `busy_` 一刀切禁用）
 

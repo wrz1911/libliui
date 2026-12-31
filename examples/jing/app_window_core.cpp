@@ -3638,6 +3638,18 @@ void App::handle_pointer(const PointerEvent &event) {
                         start_directory_picker(
                             PathPickerTarget::workspace);
                     } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::workspace &&
+                               contains(theme_mode_button_rect(0), event.x, event.y)) {
+                        (void)settings_action("jing.settings.theme.system");
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::workspace &&
+                               contains(theme_mode_button_rect(1), event.x, event.y)) {
+                        (void)settings_action("jing.settings.theme.light");
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::workspace &&
+                               contains(theme_mode_button_rect(2), event.x, event.y)) {
+                        (void)settings_action("jing.settings.theme.dark");
+                    } else if (!switched_tab &&
                                settings_tab_ == SettingsTab::backup &&
                                !busy_) {
                         if (contains(backup_git_pick_rect(), event.x,
@@ -5067,6 +5079,13 @@ void App::handle_paste(std::string_view text) {
             return;
         }
         input_insert_text(text);
+        request_frame();
+    }
+
+void App::set_active_theme(const libliui::ui::Theme &theme) {
+        theme_ = &theme;
+        cache_theme_ = nullptr;
+        reset_appearance_caches();
         request_frame();
     }
 

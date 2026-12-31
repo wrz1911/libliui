@@ -77,6 +77,7 @@
 #include "rpc_messages.hpp"
 #include "app_rpc_server.hpp"
 #include "app_common.hpp"
+#include "app_theme.hpp"
 #include "app_ui_common.hpp"
 #include "app_window.hpp"
 #include "jing_app_state.hpp"
@@ -3124,15 +3125,18 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "application_create failed\n");
         return 1;
     }
-    auto theme = Theme::create(libliui::ui::ThemeKind::light);
-    if (!theme) {
-        std::fprintf(stderr, "theme_create failed\n");
-        return 1;
+    jing::app::JingThemeManager theme_mgr;
+    std::atomic<bool> system_dark_pref{false};
+    if (auto scheme = libliui::core::Application::read_color_scheme();
+        scheme && *scheme == LIBLIUI_CORE_COLOR_SCHEME_DARK) {
+        system_dark_pref.store(true);
     }
+    theme_mgr.set_system_dark(system_dark_pref.load());
+    std::atomic<bool> theme_dirty{true};
 
     App app;
     app.application = &*application;
-    app.theme_ = &*theme;
+    app.theme_ = theme_mgr.resolve_active();
     if (!remote_session_host.empty()) {
         auto link = std::make_shared<RemoteSessionLink>();
         link->set_event_callback([&app](nlohmann::json value) {
@@ -3811,6 +3815,32 @@ int main(int argc, char **argv) {
                 return app.request_question_for(tag, question);
             });
         });
+    // FE-02 主题联动：持久化外观模式、系统 color-scheme 监听与按需主题应用。
+    bool theme_initialized_from_store = false;
+    bool last_applied_system_dark = theme_mgr.preference() ==
+                                    jing::app::ThemePreference::dark;
+    auto apply_theme_now = [&]() {
+        theme_mgr.set_system_dark(system_dark_pref.load());
+        if (const auto *t = theme_mgr.resolve_active()) {
+            app.set_active_theme(*t);
+        }
+        last_applied_system_dark = system_dark_pref.load();
+        theme_dirty.store(false);
+    };
+    app.on_theme_preference_change =
+        [&](std::string_view key) {
+            theme_mgr.set_preference(jing::app::theme_preference_from_key(key));
+            theme_dirty.store(true);
+        };
+    std::optional<libliui::core::EventSource> color_scheme_watch;
+    if (auto watched = application->watch_color_scheme(
+            [&system_dark_pref, &theme_dirty](std::uint32_t scheme) {
+                system_dark_pref.store(
+                    scheme == LIBLIUI_CORE_COLOR_SCHEME_DARK);
+                theme_dirty.store(true);
+            })) {
+        color_scheme_watch = std::move(*watched);
+    }
     (void)app.create_foreground_agent();
     (void)app.agent->set_history(app.session_store->agent_history());
     app.apply_session_settings();
@@ -3821,8 +3851,21 @@ int main(int argc, char **argv) {
         .frame =
             [&](Canvas &canvas) {
                 ++app.frame_count;
+                if (!theme_initialized_from_store && app.session_store) {
+                    theme_initialized_from_store = true;
+                    const std::string mode =
+                        app.session_store->app_setting("theme_mode")
+                            .value_or("system");
+                    theme_mgr.set_preference(
+                        jing::app::theme_preference_from_key(mode));
+                    theme_dirty.store(true);
+                }
+                if (theme_dirty.load() ||
+                    system_dark_pref.load() != last_applied_system_dark) {
+                    apply_theme_now();
+                }
                 app.prepare_frame_data();
-                app.draw(canvas, *theme);
+                app.draw(canvas, *app.theme_);
                 if (app.frame_snapshot.attached() &&
                     app.frame_snapshot.take_want() && app.window != nullptr) {
                     auto requested = app.window->capture_next(

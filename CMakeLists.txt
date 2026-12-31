@@ -2328,6 +2328,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/app_common.cpp
         examples/jing/jing_app_state.cpp
         examples/jing/app_model_bridge.cpp
+        examples/jing/app_theme.cpp
         examples/jing/app_remote_client.cpp
         examples/jing/app_rpc_server.cpp
         examples/jing/model_catalog.cpp
