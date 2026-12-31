@@ -720,6 +720,20 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     状态目录 `<session_root>/theme.ini` → `$XDG_CONFIG_HOME/libliui/jing/theme.ini`（或回退 `$HOME/.config/libliui/jing/theme.ini`）。
     仅在该路径文件存在时加载；`JingThemeManager` 按“主题名+文件路径+mtime”缓存解析结果避免每帧读盘；解析出错时回退内置主题
     并在 `last_file_error()` 中记录行号与错误原因，不影响窗口启动。`theme.ini` 覆盖同样调用 `App::set_active_theme` 强制重绘。
+- 目标机 `note` 提权与打包实测现场（2027-01-01 已打通安装链路）：
+  - `note` 的 sudo 密码文件在本机 **`/home/wrz/.secrets/note-sudo`**（同目录另有 `mac-wrz-sudo` 是 Mac 的勿混用）。
+    用法：本机 Python `open('/home/wrz/.secrets/note-sudo').read().strip()` 后通过
+    `subprocess.run(['ssh', 'note', 'sudo -S -p "" ...'], input=(pw+'\n').encode(), capture_output=True)` 传入 stdin；
+    **绝不把密码写入 argv、stderr/stdout 打印、日志或仓库**。
+  - **已完成一次标准安装实测**：用 commit `35616ce`（含全部 DS-A/B/C 与 ARCH）经 `makepkg` 干净打包两包，scp 到
+    `note:/home/wrz/jing-pkg-test-35616ce/` 核对 sha256，停 `libliui-jing-rpc`/`libliui-unixd` 用户服务后同一条
+    `sudo -S pacman -U --noconfirm` 同装两包（rc=0）并重启服务均 active。真机实测（独立临时 `JING_STATE_DIR`）：
+    `printf note-ok` shell 工具执行成功、同会话第 2 轮发纯蓝 PNG `image_path` 回答 `蓝色`（验证含工具历史的回传 200）、
+    `read_only` 下 Landlock 写重定向被内核拒绝未生成文件（`note` 内核 7.3.11、Landlock ABI=11）；清理了全部临时状态与凭据副本。
+  - **注意凭据差异**：`note` 本地原有的 `deepseek-account.json` token 已过期（401 `invalid dsh token`，在 note 顺带验证了
+    新二进制 `DS-A5` 的 401 中文提示准确）；本机 `/home/wrz/.local/state/libliui/jing/deepseek-account.json` 的 token 当前有效
+    （本机实测回复正常），在 `note` 真机冒烟可通过加密 scp 临时复制本机该文件到临时目录使用、用完立即删除临时副本。
+  - 前端 `FE` 完成后需再打最终 `main` 两包在 `note` 做一次终验更新安装（本机绝不执行 `pacman -U` 景本体）。
 - 景 `FE-03` 交互状态桥与去 `busy_` 一刀切禁用（2027-01-01）：
   - **统一按钮行为桥**：在 `App` 增加 `draw_tracked_button(canvas, rect, desc, action_node = nullptr)`，把
     `app_window_core.cpp`（36 处）与 `app_panels.cpp`（16 处）全部 52 处 `libliui::ui::draw_button` 改走它；内部登记
