@@ -543,6 +543,8 @@
     `observe.snapshot` 快照中出现了新会话标题“景的原生标题”，无残留进程）。
     真实 DeepSeek API 免费标题端到端验证留待目标机实测批次少量串行执行。
 
+> **补充限制（2027-01-01 线上实测）**：`deepseek-v4-pro` 不支持 `title.enabled`（返回 400），现按 `model_supports_native_title` 仅对 `deepseek-flash` 系开启并带 400 自动移除重试兜底。
+
 ### DS-B4 压缩摘要请求治理（保留 tools 缓存前缀但 `tool_choice="none"`、放宽输出上限）（已完成，2027-01-01）
 
 - **景现状（已验证，`agent.cpp` 6030–6100、8725–8745 行）**：
@@ -691,7 +693,7 @@
 
 ## 4. C 类：多模态、文档与高级 DeepSeek 能力（P1.5 / P2）
 
-### DS-C1 图片输入按模型能力自动开启 + 官方像素/token 预算 + 放开工具图片 + 历史图片 offload
+### DS-C1 图片输入按模型能力自动开启 + 官方像素/token 预算 + 放开工具图片 + 历史图片 offload（已完成，2027-01-01）
 
 - **官方依据**（[图像理解](https://api-docs.deepseek.com/zh-cn/guides/vision)，
   **Chat Completions 原生支持**）：
@@ -747,6 +749,28 @@
 - **验收标准与测试**：本地真实 `deepseek-flash` 图片问答实测通过；`deepseek-v4-pro`
   自动降级占位不报错；多轮带图会话请求体大小有上界，未触发 offload 阈值时历史
   图片字节逐字节不变（验证缓存前缀稳定）。
+
+> **实施记录与线上实测（2027-01-01，全部验收达成）**：
+> - **线上格式实测结论**：`tool` 消息 `content` 数组直接携带 `{"type":"image_url",...}`
+>   及 `detail` 字段在 `deepseek-flash` 返回 **200**（附带条件：前面的 assistant tool_calls
+>   历史必须带 `reasoning_content`，否则按 thinking 契约报 400——`DS-A1` 已保证回传）；
+>   `assistant` 消息带图实测返回 **400**（`Image in assistant message is not supported`），
+>   代码已强制剥离 assistant 的 `media`；`detail=high` 对 64×64 纯绿测试图准确回答“绿色”。
+> - **真实 `deepseek-flash` 图片问答**：默认 `auto` 模式（不设 `JING_MODEL_IMAGE`）下 RPC
+>   `image_path` 发送左红右蓝测试图，第一轮模型准确答 `'左红右蓝'`，第二轮纯文字追问历史图
+>   答 `'没有'`（无绿色）；第二轮 `prompt_tokens=13359` 中 `cache_hit=13184`（**约 98.7%
+>   前缀缓存命中**），实证确定性图片字节与前缀缓存设计有效。
+> - **真实 `deepseek-v4-pro` 自动占位**：切到 `deepseek-v4-pro` 发图，模型回复“我只看到文本
+>   占位，看不到图片画面内容”并原样复述了带 `artifact_id` 的占位文本，HTTP 正常完成零报错。
+> - **附带挖出的线上限制修复**：实测中发现 `deepseek-v4-pro` 首轮返回 400，二分定位是
+>   **`title.enabled` 不支持**（报错文案同时提到 `deepseek_web_search`，但景并未发送该工具）。
+>   已新增 `model_supports_native_title` 白名单与 `title` 400 自动剥离重试自愈，并补单测。
+> - **回归与请求体上界测试**：`ctest -R '^jing\.agent$'` 通过（更新两条旧报错预期为占位测试，
+>   新增像素缩放确定性、tool 图片 content 数组、assistant 剥离、20 张高水位→25 张量子 offload
+>   降至 10 张且滞回区间不回退测试）；新增 `tests/jing/test_jing_multimodal.py` PASS（25 轮连发
+>   不同图片验证历史图片 `url` 逐字节不变、offload 后 `image_url` 数 ≤20 且请求体大小有上界、
+>   切 v4-pro 后占位含真实尺寸 `64x64`）；4 个既有 Python 脚本回归 PASS；LAP 窗口冒烟确认
+>   World 视觉/纯文本能力描述准确且 v4-pro 请求不带 `title`。
 
 ### DS-C2 接入 Files API 与 `file_id` 复用缓存
 

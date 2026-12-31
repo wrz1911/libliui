@@ -696,6 +696,19 @@ JSON 同步携带这两个 ID 以及本回合累计尝试次数与失败尝试�
 ≤128 字节）。当配置 `fallback_models` 切换到备用模型（含切到 Kimi 模型）时，景会同步按目标
 模型供应商切换请求端点与凭据并重建消息副本过滤不兼容角色。
 
+原生视觉与图片预算（`DS-C1`）：图片输入默认按模型目录 `input_modalities` 自动开启（`auto`），
+无需再手动设环境变量。`deepseek-flash` 支持原生看图（含工具 `desktop_observe` 截屏结果图片
+直接作为 `tool` 消息图片输入模型），纯文本模型（如 `deepseek-v4-pro`）或显式设置
+`JING_MODEL_IMAGE=0` 时自动把图片转成含 `artifact_id`、尺寸和类型的文本占位而不报错；
+`JING_MODEL_IMAGE=1` 可强制开启。超大图片在发送前按像素边长预算（默认 `1302`，环境变量
+`JING_MODEL_IMAGE_MAX_SIDE` 可调）等比缩放为确定性 JPEG（小图原样直传），`detail` 默认为
+`high`（`JING_MODEL_IMAGE_DETAIL` 支持 `low/high/auto`）。为保持多轮前缀缓存稳定，未超预算
+的历史图片编码字节逐字节不变；图片总数超过 20 张高水位时按 10 张量子步长把最旧一批统一替换
+为占位（含 `artifact_id`，可用 `artifact_read` 查看或重发），字节总预算默认 20 MiB。若历史
+图片 artifact 已被本地清理，会自动降级为文本占位而不会卡死后续对话。另注意官方线上限制：
+`deepseek-v4-pro` 不支持 `title.enabled` 原生标题与 `latest_reminder`，景对这两类扩展均按
+模型能力自动只发给支持的 `deepseek-flash` 系模型，并在服务端返回相关 400 时自动剥离重试。
+
 发送按钮左侧还有权限按钮，按当前会话保存：
 
 - `可查看`：文件和会话只读；`fs_open` 只接受读模式，写文件、修改工具和

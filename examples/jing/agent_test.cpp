@@ -1,5 +1,23 @@
 #include "agent.hpp"
 #include "model_catalog.hpp"
+#include <libliui/desktop/desktop.h>
+
+static std::string base64_encode_bytes_for_test(std::string_view data) {
+    static constexpr char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    for (std::size_t i = 0; i < data.size(); i += 3) {
+        const unsigned int b0 = static_cast<unsigned char>(data[i]);
+        const unsigned int b1 = (i + 1 < data.size()) ? static_cast<unsigned char>(data[i + 1]) : 0;
+        const unsigned int b2 = (i + 2 < data.size()) ? static_cast<unsigned char>(data[i + 2]) : 0;
+        const unsigned int v = (b0 << 16) | (b1 << 8) | b2;
+        out.push_back(t[(v >> 18) & 63]);
+        out.push_back(t[(v >> 12) & 63]);
+        out.push_back(i + 1 < data.size() ? t[(v >> 6) & 63] : '=');
+        out.push_back(i + 2 < data.size() ? t[v & 63] : '=');
+    }
+    return out;
+}
+
 #include "kimi_batch.hpp"
 
 #include <algorithm>
@@ -5364,16 +5382,33 @@ int main() {
                   "plain text remains compatible with media settings");
         }
 
-        // An attachment on a model without native image support fails before
-        // calling the provider; the image is never silently discarded.
+        // DS-C1：不支持原生图片的模型收到图片时自动替换为稳定文本占位（保留 artifact_id），
+        // 不再报错中断回合，也不向模型发送 image_url。
         {
             jing::AgentSettings unsupported_settings = edit_settings;
             unsupported_settings.model_media = {};
             int unsupported_calls = 0;
-            auto unsupported_model = [&](const nlohmann::json &)
+            auto unsupported_model = [&](const nlohmann::json &request)
                 -> std::expected<nlohmann::json, std::string> {
                 ++unsupported_calls;
-                return assistant_text_response("不应调用");
+                bool saw_placeholder = false;
+                bool saw_img_url = false;
+                for (const auto &m : request.at("messages")) {
+                    if (m.contains("content") && m["content"].is_string()) {
+                        const std::string c = m["content"].get<std::string>();
+                        if (c.find("unsupported-image") != std::string::npos &&
+                            c.find("不支持原生图片") != std::string::npos) {
+                            saw_placeholder = true;
+                        }
+                    }
+                    const std::string dump = m.dump();
+                    if (dump.find("image_url") != std::string::npos) {
+                        saw_img_url = true;
+                    }
+                }
+                check(saw_placeholder && !saw_img_url,
+                      "text-only model receives text placeholder and no image_url");
+                return assistant_text_response("已收到文本说明");
             };
             jing::Agent unsupported_agent(
                 unsupported_settings, unsupported_model,
@@ -5383,29 +5418,38 @@ int main() {
             media.kind = jing::AgentMediaKind::image;
             media.artifact_id = "unsupported-image";
             media.mime = "image/png";
-            check(!unsupported_agent.run_turn_with_media("看图", {media}) &&
-                      unsupported_calls == 0,
-                  "unsupported image input fails before model request");
+            check(unsupported_agent.run_turn_with_media("看图", {media}) &&
+                      unsupported_calls == 1,
+                  "text-only model placeholder turn completes without error");
         }
 
-        // A missing/unreadable image artifact fails before the provider call,
-        // even when native image input is enabled.
+        // DS-C1：图片 artifact 已被本地保留策略清理/不可读时降级为稳定文本占位，
+        // 不再让后续每一轮对话永久卡死在 artifact 读取失败上。
         {
             jing::AgentSettings error_settings = edit_settings;
             error_settings.model_media.native_image = true;
-            error_settings.media_encoder =
-                [](const jing::AgentMediaDescriptor &) {
-                    return nlohmann::json{{"type", "image_url"}};
-                };
             error_settings.read_artifact =
                 [](std::string_view, std::uint64_t, std::uint64_t) {
                     return std::string("{\"error\":\"missing image\"}");
                 };
             int error_calls = 0;
-            auto error_model = [&](const nlohmann::json &)
+            auto error_model = [&](const nlohmann::json &request)
                 -> std::expected<nlohmann::json, std::string> {
                 ++error_calls;
-                return assistant_text_response("不应调用");
+                bool saw_missing_placeholder = false;
+                for (const auto &m : request.at("messages")) {
+                    const std::string dump = m.dump();
+                    if (dump.find("missing-image") != std::string::npos &&
+                        dump.find("已不在本地缓存") != std::string::npos) {
+                        saw_missing_placeholder = true;
+                    }
+                    if (dump.find("image_url") != std::string::npos) {
+                        check(false, "unreadable artifact must not emit image_url");
+                    }
+                }
+                check(saw_missing_placeholder,
+                      "missing artifact replaced with text placeholder");
+                return assistant_text_response("会话继续可用");
             };
             jing::Agent error_agent(
                 error_settings, error_model,
@@ -5415,9 +5459,9 @@ int main() {
             media.kind = jing::AgentMediaKind::image;
             media.artifact_id = "missing-image";
             media.mime = "image/png";
-            check(!error_agent.run_turn_with_media("看图", {media}) &&
-                      error_calls == 0,
-                  "unreadable image artifact fails before model request");
+            check(error_agent.run_turn_with_media("看图", {media}) &&
+                      error_calls == 1,
+                  "unreadable artifact degrades to placeholder without blocking turn");
         }
 
         std::filesystem::remove_all(edit_dir, edit_error);
@@ -5946,6 +5990,7 @@ int main() {
         jing::AgentSettings s = settings;
         std::string received_title;
         int title_calls = 0;
+        s.model = "deepseek-flash";
         s.native_title = [&](std::string_view t) {
             ++title_calls;
             received_title = std::string(t);
@@ -6494,6 +6539,277 @@ int main() {
                   first_had_reminder && second_model == "kimi-k3.1-pro" &&
                   !second_had_reminder,
               "fallback to Kimi rebuilds messages and drops latest_reminder");
+    }
+
+    {
+        // DS-C1 综合测试：模型视觉能力 lookup、内置像素缩放与确定性字节、tool 图片与 offload。
+        // 生成一个 2400x1500 的大尺寸 PNG（超过默认 1302 边长预算）放进 read_artifact。
+        const std::uint32_t pw = 2400, ph = 1500;
+        std::vector<std::uint8_t> rgba_big(static_cast<std::size_t>(pw) * ph * 4, 0);
+        for (std::size_t i = 0; i < static_cast<std::size_t>(pw) * ph; ++i) {
+            rgba_big[i * 4 + 0] = static_cast<std::uint8_t>(i % 251);
+            rgba_big[i * 4 + 1] = static_cast<std::uint8_t>((i / 7) % 251);
+            rgba_big[i * 4 + 2] = 128;
+            rgba_big[i * 4 + 3] = 255;
+        }
+        std::vector<std::uint8_t> png_pixels_bgra(rgba_big.size());
+        for (std::size_t i = 0; i < rgba_big.size() / 4; ++i) {
+            png_pixels_bgra[i * 4 + 0] = rgba_big[i * 4 + 2];
+            png_pixels_bgra[i * 4 + 1] = rgba_big[i * 4 + 1];
+            png_pixels_bgra[i * 4 + 2] = rgba_big[i * 4 + 0];
+            png_pixels_bgra[i * 4 + 3] = 255;
+        }
+        libliui_desktop_encode_options png_opts{};
+        png_opts.struct_size = sizeof(png_opts);
+        png_opts.encoding = LIBLIUI_DESKTOP_IMAGE_ENCODING_PNG;
+        libliui_desktop_encoded_image png_out{};
+        png_out.struct_size = sizeof(png_out);
+        check(libliui_desktop_encode_bgra8(png_pixels_bgra.data(), pw, ph, pw * 4,
+                                           &png_opts, &png_out) == LIBLIUI_RESULT_OK,
+              "test large PNG generated via libliui_desktop_encode_bgra8");
+        std::string big_png_b64;
+        if (png_out.data && png_out.size) {
+            big_png_b64 = base64_encode_bytes_for_test(
+                std::string_view(reinterpret_cast<const char *>(png_out.data),
+                                 static_cast<std::size_t>(png_out.size)));
+        }
+        libliui_desktop_encoded_image_free(&png_out);
+
+        auto big_png_reader = [&](std::string_view, std::uint64_t, std::uint64_t) -> std::string {
+            return nlohmann::json{{"encoding", "base64"}, {"data_base64", big_png_b64},
+                                  {"media_type", "image/png"}, {"eof", true}}.dump();
+        };
+
+        // 1) 模型视觉能力 lookup：deepseek-flash=true 走原生图，deepseek-v4-pro=false 自动占位。
+        jing::AgentSettings cap_s = settings;
+        cap_s.model = "deepseek-flash";
+        cap_s.image_capability_lookup = [](std::string_view m) {
+            return m == "deepseek-flash";
+        };
+        cap_s.read_artifact = big_png_reader;
+        std::vector<nlohmann::json> cap_reqs;
+        jing::Agent cap_agent(
+            cap_s,
+            [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                cap_reqs.push_back(req);
+                return assistant_text_response("看过图了");
+            },
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        jing::AgentMediaDescriptor mdesc;
+        mdesc.artifact_id = "big-img-1";
+        mdesc.mime = "image/png";
+        mdesc.width = pw;
+        mdesc.height = ph;
+        check(cap_agent.run_turn_with_media("第一张图", {mdesc}) &&
+                  cap_agent.run_turn("接着问文字"),
+              "vision-capable model multi-turn with image succeeds");
+
+        std::string first_img_part_dump;
+        std::string second_img_part_dump;
+        bool saw_image_url = false;
+        for (const auto &m : cap_reqs[0].at("messages")) {
+            if (m.value("role", "") == "user" && m.contains("content") && m["content"].is_array()) {
+                for (const auto &p : m["content"]) {
+                    if (p.value("type", "") == "image_url") {
+                        saw_image_url = true;
+                        first_img_part_dump = p.dump();
+                    }
+                }
+            }
+        }
+        for (const auto &m : cap_reqs[1].at("messages")) {
+            if (m.value("role", "") == "user" && m.contains("content") && m["content"].is_array()) {
+                for (const auto &p : m["content"]) {
+                    if (p.value("type", "") == "image_url") {
+                        second_img_part_dump = p.dump();
+                    }
+                }
+            }
+        }
+        check(saw_image_url && !first_img_part_dump.empty() &&
+                  first_img_part_dump == second_img_part_dump &&
+                  first_img_part_dump.find("data:image/jpeg;base64,") != std::string::npos &&
+                  first_img_part_dump.find("\"detail\":\"high\"") != std::string::npos,
+              "large image scaled to deterministic JPEG part and byte-identical across turns");
+
+        // 切到纯文本模型 deepseek-v4-pro：历史里的同一张图自动变文本占位，不发送 image_url。
+        cap_agent.set_model("deepseek-v4-pro");
+        nlohmann::json pro_req;
+        cap_agent.set_model("deepseek-flash");  // 用独立 agent 测 pro 干净对比
+        jing::AgentSettings pro_img_s = cap_s;
+        pro_img_s.model = "deepseek-v4-pro";
+        jing::Agent pro_img_agent(
+            pro_img_s,
+            [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                pro_req = req;
+                return assistant_text_response("pro 文本回复");
+            },
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        (void)pro_img_agent.set_history(cap_agent.history());
+        check(pro_img_agent.run_turn("纯文本模型接着问"),
+              "switching to text-only v4-pro turn still succeeds");
+        bool pro_has_image_part = false;
+        bool pro_has_placeholder = false;
+        for (const auto &m : pro_req.at("messages")) {
+            const std::string s = m.dump();
+            if (s.find("image_url") != std::string::npos) pro_has_image_part = true;
+            if (m.contains("content") && m["content"].is_string() &&
+                m["content"].get<std::string>().find("big-img-1") != std::string::npos) {
+                pro_has_placeholder = true;
+            }
+        }
+        check(!pro_has_image_part && pro_has_placeholder,
+              "deepseek-v4-pro turns historical image into placeholder without image_url");
+
+        // 2) tool 消息携带图片 -> tool content 数组带 image_url 且保留 tool_call_id；assistant 绝不带图。
+        nlohmann::json tool_msgs = nlohmann::json::array({
+            nlohmann::json{{"role", "assistant"}, {"content", "调用工具"},
+                           {"tool_calls", nlohmann::json::array({{{"id", "c1"}, {"type", "function"},
+                                               {"function", {{"name", "desktop_observe"}, {"arguments", "{}"}}}}})}},
+            nlohmann::json{{"role", "tool"}, {"tool_call_id", "c1"}, {"content", "截屏结果"},
+                           {"media", nlohmann::json::array({{{"kind", "image"}, {"artifact_id", "big-img-1"},
+                                                         {"mime", "image/png"}, {"width", pw}, {"height", ph}}})}},
+        });
+        auto enc_res = cap_agent.encode_media_messages(tool_msgs, "deepseek-flash");
+        check(enc_res.has_value() && tool_msgs.size() == 2 &&
+                  tool_msgs[0].value("role", "") == "assistant" &&
+                  !tool_msgs[0].contains("media") &&
+                  tool_msgs[1].value("tool_call_id", "") == "c1" &&
+                  tool_msgs[1].at("content").is_array() &&
+                  tool_msgs[1].at("content")[0].value("type", "") == "text",
+              "tool message with image encodes content array preserving tool_call_id");
+        bool tool_has_img = false;
+        for (const auto &p : tool_msgs[1].at("content")) {
+            if (p.value("type", "") == "image_url") tool_has_img = true;
+        }
+        check(tool_has_img, "tool content array contains image_url part");
+
+        // assistant 即便误带 media 也被剥离，绝不发出 image_url
+        nlohmann::json asst_msgs = nlohmann::json::array({
+            nlohmann::json{{"role", "assistant"}, {"content", "文字"},
+                           {"media", nlohmann::json::array({{{"kind", "image"}, {"artifact_id", "big-img-1"}}})}},
+        });
+        (void)cap_agent.encode_media_messages(asst_msgs, "deepseek-flash");
+        check(!asst_msgs[0].contains("media") &&
+                  asst_msgs[0].at("content").is_string() &&
+                  asst_msgs[0].dump().find("image_url") == std::string::npos,
+              "assistant message media is stripped and never emits image_url");
+
+        // 3) 分阶量子 offload：超过 20 张高水位后最旧的一批一次性变占位且单调不回退。
+        jing::AgentSettings off_s = settings;
+        off_s.model = "deepseek-flash";
+        off_s.model_media.native_image = true;
+        off_s.image_keep_recent_max = 20;
+        off_s.image_offload_quantum = 10;
+        off_s.image_inline_byte_budget = 500ULL * 1024ULL * 1024ULL;  // 字节水位不参与本测试
+        off_s.read_artifact = [](std::string_view id, std::uint64_t, std::uint64_t) {
+            return nlohmann::json{{"encoding", "base64"}, {"data_base64", "aGVsbG8="},
+                                  {"media_type", "image/png"}, {"eof", true}, {"id", id}}.dump();
+        };
+        jing::Agent off_agent(
+            off_s,
+            [](const nlohmann::json &) -> std::expected<nlohmann::json, std::string> {
+                // offload 由直接调用 encode_media_messages 验证
+                return assistant_text_response("ok");
+            },
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        auto make_media_msg = [](int idx) {
+            return nlohmann::json{
+                {"role", "user"}, {"content", "img"},
+                {"media", nlohmann::json::array({{{"kind", "image"},
+                                               {"artifact_id", "img-" + std::to_string(idx)},
+                                               {"mime", "image/png"}}})}};
+        };
+        // 20 张未触发 offload：全部保留图片
+        nlohmann::json m20 = nlohmann::json::array();
+        for (int i = 0; i < 20; ++i) m20.push_back(make_media_msg(i));
+        (void)off_agent.encode_media_messages(m20, "deepseek-flash");
+        int imgs_20 = 0;
+        for (const auto &m : m20) {
+            if (m.at("content").is_array()) {
+                for (const auto &p : m.at("content")) {
+                    if (p.value("type", "") == "image_url") ++imgs_20;
+                }
+            }
+        }
+        check(imgs_20 == 20, "20 images at high watermark all stay inline");
+
+        // 加到 25 张：触发一次批量 offload，保留最近 10 张（最旧 15 张全部变占位）
+        nlohmann::json m25 = nlohmann::json::array();
+        for (int i = 0; i < 25; ++i) m25.push_back(make_media_msg(i));
+        (void)off_agent.encode_media_messages(m25, "deepseek-flash");
+        int imgs_25 = 0;
+        bool exact_split = (m25.size() == 25);
+        for (std::size_t i = 0; i < m25.size(); ++i) {
+            const std::string s = m25[i].at("content").dump();
+            bool has_img = false;
+            for (const auto &p : m25[i].at("content")) {
+                if (p.value("type", "") == "image_url") { ++imgs_25; has_img = true; }
+            }
+            if (i < 15) {
+                if (has_img || s.find("卸载") == std::string::npos) exact_split = false;
+            } else {
+                if (!has_img) exact_split = false;
+            }
+        }
+        check(imgs_25 == 10 && exact_split,
+              "crossing watermark offloads oldest batch down to hysteresis floor in quanta");
+
+        // 再加 4 张到 29 张：保留窗口仍 <=20（29-15=14 <=20 张未 offload？已在池内的是 img-15..img-28 共 14 张 <=20），
+        // 已 offload 的 img-14 绝不因滞回区间内的追加而恢复为图片。
+        nlohmann::json m29 = nlohmann::json::array();
+        for (int i = 0; i < 29; ++i) m29.push_back(make_media_msg(i));
+        (void)off_agent.encode_media_messages(m29, "deepseek-flash");
+        bool img14_still_offloaded = m29[14].at("content").dump().find("卸载") != std::string::npos &&
+                                     m29[14].at("content").dump().find("image_url") == std::string::npos;
+        check(img14_still_offloaded, "offloaded image never returns to inline within hysteresis band");
+
+        check(jing::image_budget_dimensions(2600, 1300, 1302) == std::pair<std::uint32_t, std::uint32_t>(1302, 651),
+              "image_budget_dimensions scales by max edge preserving ratio without upscaling");
+    }
+
+    {
+        // 原生标题模型白名单与 title 400 自愈（线上实测 deepseek-v4-pro 不支持 title.enabled）。
+        check(jing::model_supports_native_title("deepseek-flash") &&
+                  !jing::model_supports_native_title("deepseek-v4-pro"),
+              "native title whitelist matches online availability");
+
+        jing::AgentSettings tp = settings;
+        tp.model = "deepseek-v4-pro";
+        tp.native_title = [](std::string_view) {};
+        bool pro_title_sent = false;
+        jing::Agent tp_agent(
+            tp,
+            [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                if (req.contains("title")) pro_title_sent = true;
+                return assistant_text_response("ok");
+            },
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(tp_agent.run_turn("v4-pro 首轮不应带 title") && !pro_title_sent,
+              "deepseek-v4-pro first turn omits title.enabled");
+
+        // 未在白名单的别名模型若服务端返回 title unavailable 400，应自动移除 title 重试成功
+        int t_calls = 0;
+        jing::AgentSettings t400 = settings;
+        t400.model = "deepseek-flash";  // 首轮带 title
+        t400.native_title = [](std::string_view) {};
+        t400.model_retry_limit = 0;
+        auto t400_model = [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+            ++t_calls;
+            if (req.contains("title")) {
+                return std::unexpected(std::string(
+                    "模型 API 返回 HTTP 400: title generation feature are unavailable for model x"));
+            }
+            return assistant_text_response("无标题也正常回复");
+        };
+        jing::Agent t400_agent(t400, t400_model, [](std::string_view) { return true; },
+                               [](const jing::AgentEvent &) {});
+        check(t400_agent.run_turn("测试 title 400 自愈") && t_calls == 2,
+              "HTTP 400 title unavailable auto-removes title and retries once");
     }
 
     return failures == 0 ? 0 : 1;

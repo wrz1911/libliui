@@ -2279,6 +2279,7 @@ if(LIBLIUI_BUILD_JING)
     endif()
     find_package(SQLite3 REQUIRED)
     find_package(ZLIB REQUIRED)
+    find_package(PNG REQUIRED)
     pkg_check_modules(ZSTD REQUIRED IMPORTED_TARGET libzstd)
     find_library(XXHASH_LIBRARY NAMES xxhash)
     add_executable(libliui_jing_agent_test
@@ -2294,7 +2295,9 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/storage_capabilities.cpp
         examples/jing/tool_store.cpp)
     target_link_libraries(libliui_jing_agent_test PRIVATE
-        libliui_unix libliui_net nlohmann_json::nlohmann_json
+        libliui_unix libliui_net libliui_desktop PNG::PNG
+        PkgConfig::DESKTOP_TURBOJPEG
+        nlohmann_json::nlohmann_json
         SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         PkgConfig::SYSTEMD Threads::Threads)
     target_include_directories(libliui_jing_agent_test PRIVATE
@@ -2339,8 +2342,8 @@ if(LIBLIUI_BUILD_JING)
         libliui_unix libliui_net libliui_desktop libliui_tray
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         PkgConfig::SYSTEMD PkgConfig::XKBCOMMON Threads::Threads)
-    find_package(PNG REQUIRED)
-    target_link_libraries(libliui_jing PRIVATE PNG::PNG)
+    target_link_libraries(libliui_jing PRIVATE PNG::PNG
+        PkgConfig::DESKTOP_TURBOJPEG)
     target_include_directories(libliui_jing PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_compile_options(libliui_jing PRIVATE

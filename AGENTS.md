@@ -310,6 +310,38 @@
   按新模型过滤消息（如切到 Kimi 剥离 `latest_reminder`），RPC 与窗口两处模型 lambda 按
   `request["model"]` 校正 `current.provider`（`kimi-` 前缀 → `kimi` 否则 `deepseek`），
   使 `build_model_request` 同步切换 `kimi_endpoint`/`kimi_api_key` 或 DeepSeek endpoint 凭据。
+- 景图片按模型能力开启、像素预算与量子 offload（2027-01-01，`DS-C1`）：`AgentSettings`
+  新增 `image_input_mode`（`"auto"` 默认按 `image_capability_lookup`（接 `ModelCatalog`
+  `resolve_profile().supports_image`）判断模型视觉能力，`"on"`/`"off"` 强制开关，由环境变量
+  `JING_MODEL_IMAGE=auto/1/0` 对应控制）、`image_detail`（默认 `"high"` 实测识别准确；
+  `JING_MODEL_IMAGE_DETAIL` 支持 `low/high/auto`，`auto` 不传 detail 字段）、`image_max_side`
+  （默认 **1302**，`image_budget_dimensions` 等比缩放绝不放大，总像素 ≤1302² 对应官方约
+  1024 token 网格且满足 15 张以上 <4096 边长限制）、`image_keep_recent_max=20`/
+  `image_offload_quantum=10`/`image_inline_byte_budget=20 MiB`/`image_max_single_bytes=32 MiB`
+  与 `tool_result_images=true`。`Agent::encode_media_messages(messages, model)` 改为公开
+  方法（只改发送副本不改 `history_`）：支持 `user` 与 `tool` 消息 `media` 转标准
+  `image_url` content parts（保留 `tool_call_id`）；**绝不向 `assistant` 消息放图**（有 `media`
+  直接剥离）；纯文本模型或 `off` 模式统一把图片转成固定模板文本占位（含 `artifact_id`、
+  尺寸、`mime` 与原因说明，content 保持字符串）；artifact 已被清理或读取失败**不再报错卡死
+  回合**，优雅降级为文本占位。内置编码路径（`settings.media_encoder` 未设置时）对 ≤2 MiB 且
+  未超 `image_max_side` 的 PNG/JPEG/WebP **原字节直传**（零重编码字节完全不变），超大图或
+  `image/bgra8` 用 libpng/turbojpeg 解码（PNG alpha 按白底合成）再调公开 C API
+  `libliui_desktop_encode_bgra8`（box filter 缩放 + turbojpeg quality 85 JPEG）得到确定性字节，
+  结果缓存在 `media_part_cache_`（跨请求 part JSON 字节级一致）；显式设置了 `media_encoder`
+  时尊重外部自定义 adapter。分阶量子 offload 维护单调集合 `offloaded_images_`：未 offload
+  图片数超 20 张时一次批量 offload 最旧一批使剩余降至 `W-Q=10` 张（后续追加到再次超 20 张前
+  保留集不变、不逐张抖动，已 offload 的绝不回退），字节超预算时从旧到新释放至 75% 水位。
+  工具循环中 `desktop_observe` 返回含 `artifact_id` 与 `media.mime` 的图片时自动给 `tool` 消息
+  挂上 `media` descriptor 引用（持久化只存引用不含 base64），`desktop_observe` 工具结果里的
+  图片现在能直接喂给视觉模型看。RPC `prompt_image_attachment` 读取图片时解析 PNG/JPEG/WebP
+  文件头填入 descriptor `width`/`height`（占位显示真实尺寸而非 `0x0`）。CMake 为
+  `libliui_jing`/`libliui_jing_agent_test` 链接 `PNG::PNG`、`libliui_desktop` 与
+  `PkgConfig::DESKTOP_TURBOJPEG`。**线上真实 API 重大发现与补充**：`deepseek-v4-pro` 不仅不
+  支持 `latest_reminder` 和视觉，**也不支持 `title.enabled` 原生标题**（二分实测：v4-pro 裸
+  文本 200，仅加 `title.enabled` 返回 400 `title generation feature ... unavailable`，报错
+  文案虽并列 `deepseek_web_search` 但景并未发送该工具）。新增 `model_supports_native_title`
+  白名单（`deepseek-flash` 系）控制首轮 `title.enabled`，并在重试循环加入收到 `title` 相关
+  400 `unavailable` 时移除 `title` 立即重试一次（不耗 `model_retry_limit`）的兜底自愈。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

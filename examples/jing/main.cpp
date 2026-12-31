@@ -24674,24 +24674,93 @@ int run_rpc_server_relay(const std::string &socket_path) {
 }
 
 void configure_native_image_adapter(jing::AgentSettings &settings) {
+    // DS-C1：默认 auto 按模型目录 input_modalities 自动开启原生视觉；
+    // JING_MODEL_IMAGE=1/on/true/yes 强制开启，=0/off/false/no 强制关闭并全部转文本占位。
+    // 默认不再注入简化 media_encoder，统一走 Agent 内置像素预算缩放/缓存/量子 offload 管线。
     const std::string enabled = env_or("JING_MODEL_IMAGE");
-    const bool enabled_flag =
-        enabled == "1" || enabled == "true" || enabled == "on" ||
-        enabled == "yes";
-    if (!enabled_flag) {
-        return;
+    if (enabled == "0" || enabled == "off" || enabled == "false" ||
+        enabled == "no") {
+        settings.image_input_mode = "off";
+        settings.model_media.native_image = false;
+    } else if (enabled == "1" || enabled == "true" || enabled == "on" ||
+               enabled == "yes") {
+        settings.image_input_mode = "on";
+        settings.model_media.native_image = true;
+    } else {
+        settings.image_input_mode = "auto";
+        // auto 模式下是否开启由 image_capability_lookup（模型目录）决定；
+        // 若未设置 lookup 则保留 settings.model_media.native_image 作为兼容回退。
+        settings.model_media.native_image = true;
     }
-    // Explicit opt-in for providers that accept OpenAI-compatible image_url
-    // content parts. The Agent's internal media format remains provider-neutral.
-    settings.model_media.native_image = true;
-    settings.media_encoder = [](const jing::AgentMediaDescriptor &media) {
-        return nlohmann::json{
-            {"type", "image_url"},
-            {"image_url",
-             {{"url", "data:" + media.mime + ";base64," +
-                          media.data_base64}}},
-        };
+    const std::string detail = env_or("JING_MODEL_IMAGE_DETAIL");
+    if (detail == "low" || detail == "high" || detail == "auto") {
+        settings.image_detail = detail;
+    }
+    const std::string max_side = env_or("JING_MODEL_IMAGE_MAX_SIDE");
+    if (!max_side.empty()) {
+        char *end = nullptr;
+        const long v = std::strtol(max_side.c_str(), &end, 10);
+        if (end != max_side.c_str() && *end == '\0' && v >= 256 &&
+            v <= 4096) {
+            settings.image_max_side = static_cast<std::uint32_t>(v);
+        }
+    }
+}
+
+std::pair<std::uint32_t, std::uint32_t>
+image_dimensions_from_bytes(std::string_view b) {
+    const auto *d = reinterpret_cast<const unsigned char *>(b.data());
+    const std::size_t n = b.size();
+    auto be32 = [&](std::size_t o) -> std::uint32_t {
+        return (static_cast<std::uint32_t>(d[o]) << 24) |
+               (static_cast<std::uint32_t>(d[o + 1]) << 16) |
+               (static_cast<std::uint32_t>(d[o + 2]) << 8) |
+               static_cast<std::uint32_t>(d[o + 3]);
     };
+    auto be16 = [&](std::size_t o) -> std::uint32_t {
+        return (static_cast<std::uint32_t>(d[o]) << 8) |
+               static_cast<std::uint32_t>(d[o + 1]);
+    };
+    if (n >= 24 && d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') {
+        return {be32(16), be32(20)};
+    }
+    if (n >= 4 && d[0] == 0xFF && d[1] == 0xD8) {
+        std::size_t pos = 2;
+        while (pos + 9 < n) {
+            if (d[pos] != 0xFF) {
+                ++pos;
+                continue;
+            }
+            const unsigned char marker = d[pos + 1];
+            if (marker == 0xD8 || marker == 0x01 ||
+                (marker >= 0xD0 && marker <= 0xD7)) {
+                pos += 2;
+                continue;
+            }
+            const std::uint32_t seg_len = be16(pos + 2);
+            if (seg_len < 2) {
+                break;
+            }
+            if ((marker >= 0xC0 && marker <= 0xC3) ||
+                (marker >= 0xC5 && marker <= 0xC7) ||
+                (marker >= 0xC9 && marker <= 0xCB) ||
+                (marker >= 0xCD && marker <= 0xCF)) {
+                return {be16(pos + 7), be16(pos + 5)};
+            }
+            pos += 2 + seg_len;
+        }
+    }
+    if (n >= 30 && std::memcmp(d, "RIFF", 4) == 0 &&
+        std::memcmp(d + 8, "WEBP", 4) == 0 &&
+        std::memcmp(d + 12, "VP8X", 4) == 0) {
+        const auto le24 = [&](std::size_t o) -> std::uint32_t {
+            return static_cast<std::uint32_t>(d[o]) |
+                   (static_cast<std::uint32_t>(d[o + 1]) << 8) |
+                   (static_cast<std::uint32_t>(d[o + 2]) << 16);
+        };
+        return {1u + le24(24), 1u + le24(27)};
+    }
+    return {0, 0};
 }
 
 std::expected<std::vector<jing::AgentMediaDescriptor>, std::string>
@@ -24709,7 +24778,12 @@ prompt_image_attachment(const nlohmann::json &command,
     }
     std::string artifact_id;
     std::string mime;
+    std::pair<std::uint32_t, std::uint32_t> dims{0, 0};
     if (has_artifact) {
+        if (const auto head = store.read_artifact(command["image_artifact_id"].get<std::string>(), 0, 65536);
+            head.has_value()) {
+            dims = image_dimensions_from_bytes(std::string_view(*head));
+        }
         if (!command["image_artifact_id"].is_string()) {
             return std::unexpected("image_artifact_id 必须是字符串");
         }
@@ -24762,6 +24836,7 @@ prompt_image_attachment(const nlohmann::json &command,
             return std::unexpected("图片 artifact 保存失败: " + stored.error());
         }
         artifact_id = stored->id;
+        dims = image_dimensions_from_bytes(bytes);
     }
     if (mime != "image/png" && mime != "image/jpeg" && mime != "image/webp") {
         return std::unexpected(
@@ -24772,6 +24847,8 @@ prompt_image_attachment(const nlohmann::json &command,
     media.transport = jing::AgentMediaTransport::artifact;
     media.artifact_id = std::move(artifact_id);
     media.mime = std::move(mime);
+    media.width = dims.first;
+    media.height = dims.second;
     return std::vector<jing::AgentMediaDescriptor>{std::move(media)};
 }
 
@@ -24841,6 +24918,19 @@ int run_rpc_mode(jing::AgentSettings settings,
             const std::string ck =
                 jing::credential_cache_key(api_key, token);
             return catalog->resolve_profile(model, ck).context_window;
+        };
+        settings.image_capability_lookup =
+            [catalog, api_key = settings.api_key, account](
+                std::string_view model) -> bool {
+            const std::string token =
+                account ? account->token() : std::string{};
+            const std::string ck =
+                jing::credential_cache_key(api_key, token);
+            const auto prof = catalog->resolve_profile(model, ck);
+            if (prof.provider != "deepseek") {
+                return false;
+            }
+            return prof.supports_image;
         };
         settings.model_catalog_keepalive = catalog;
         const std::string cred_key = jing::credential_cache_key(
@@ -28165,6 +28255,19 @@ int main(int argc, char **argv) {
             const std::string ck =
                 jing::credential_cache_key(api_key, token);
             return catalog->resolve_profile(model, ck).context_window;
+        };
+        settings.image_capability_lookup =
+            [catalog, api_key = settings.api_key, account = app.account](
+                std::string_view model) -> bool {
+            const std::string token =
+                account ? account->token() : std::string{};
+            const std::string ck =
+                jing::credential_cache_key(api_key, token);
+            const auto prof = catalog->resolve_profile(model, ck);
+            if (prof.provider != "deepseek") {
+                return false;
+            }
+            return prof.supports_image;
         };
         app.model_catalog = catalog;
         app.deepseek_api_key_ = settings.api_key;

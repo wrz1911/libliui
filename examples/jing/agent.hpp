@@ -7,6 +7,7 @@
 #include <expected>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -237,6 +238,24 @@ struct AgentSettings {
     // empty and does not inject media into requests.
     AgentModelMediaSupport model_media;
     AgentMediaEncoder media_encoder;
+    // 图片输入模式（DS-C1）："auto" 按模型目录 input_modalities 自动决定（默认）；
+    // "on" 强制发送原生图片（JING_MODEL_IMAGE=1）；"off" 强制全部转文本占位（JING_MODEL_IMAGE=0）。
+    std::string image_input_mode = "auto";
+    // 可选模型视觉能力查询回调（由 ModelCatalog 提供）；未设置时回退 model_media.native_image。
+    std::function<bool(std::string_view model)> image_capability_lookup;
+    // OpenAI/DeepSeek image_url detail 档位："high"（默认，实测识别准确）/ "low" / "auto"（不传 detail）。
+    std::string image_detail = "high";
+    // 单图发送前像素边长预算：默认 1302（总像素 <= 1302^2，对应官方约 1024 token 网格且 <4096 边长限制）。
+    std::uint32_t image_max_side = 1302;
+    // 分阶量子 offload 高水位与步长：默认 20 张高水位、10 张量子步长（一旦 offload 不回退）。
+    std::size_t image_keep_recent_max = 20;
+    std::size_t image_offload_quantum = 10;
+    // 内联图片原始字节预算（默认 20 MiB，超预算按阶梯释放到 75% 水位）。
+    std::uint64_t image_inline_byte_budget = 20ULL * 1024ULL * 1024ULL;
+    // 单张图片原始字节硬上限（官方 inline base64 上限 32 MiB）。
+    std::uint64_t image_max_single_bytes = 32ULL * 1024ULL * 1024ULL;
+    // 允许 desktop_observe 等工具结果图片作为 tool 消息图片输入给视觉模型（默认 true）。
+    bool tool_result_images = true;
     // Execution host recorded into operations.exec_host_* for every tool
     // call. main() sets it to this machine by default and to unixd's
     // identity when --unix-socket routes shell/fs to a daemon.
@@ -401,6 +420,15 @@ perform_openai(const AgentSettings &settings,
 // deepseek-v4-pro 返回 HTTP 400 unavailable）。
 [[nodiscard]] bool model_supports_latest_reminder(std::string_view model);
 
+// 判断模型是否支持首轮原生 title.enabled（线上实测仅 deepseek-flash 支持，
+// deepseek-v4-pro 返回 400 提示 title generation feature unavailable）。
+[[nodiscard]] bool model_supports_native_title(std::string_view model);
+
+// 按单边像素预算计算等比缩放后的目标尺寸（绝不放大，结果 <= max_side）。
+[[nodiscard]] std::pair<std::uint32_t, std::uint32_t>
+image_budget_dimensions(std::uint32_t w, std::uint32_t h,
+                        std::uint32_t max_side);
+
 [[nodiscard]] std::expected<nlohmann::json, std::string>
 perform_openai_stream(const AgentSettings &settings,
                       const nlohmann::json &request,
@@ -532,6 +560,12 @@ public:
 
     // 本回合每一次模型 HTTP 尝试的诊断快照（按尝试顺序记录，含成功、重试与最终失败；
     // 其中的 used_account_token 在保存时已清空，绝不随历史/日志持久化）。
+    // 将请求副本中的 media 字段按当前模型视觉能力编码为 image_url content parts
+    // （或文本占位与量子 offload），不修改持久化历史本身。
+    [[nodiscard]] std::expected<void, std::string>
+    encode_media_messages(nlohmann::json &messages,
+                          const std::string &model = {});
+
     [[nodiscard]] const std::vector<ModelRequestDiagnostics> &
     last_turn_attempts() const {
         return turn_attempts_;
@@ -609,8 +643,6 @@ private:
     [[nodiscard]] bool run_turn_impl(
         std::string_view wish,
         const std::vector<AgentMediaDescriptor> &media);
-    [[nodiscard]] std::expected<void, std::string>
-    encode_media_messages(nlohmann::json &messages);
     [[nodiscard]] std::string run_tool(std::string_view name,
                                        std::string_view arguments,
                                        std::string_view call_id);
@@ -741,6 +773,14 @@ private:
     // Immutable image artifacts resolved for request copies. History retains
     // artifact references only; raw/base64 bytes stay in this bounded cache.
     std::map<std::string, AgentMediaDescriptor> media_cache_;
+    // 已生成的最终图片 part 缓存（key 含 detail/尺寸预算），保证跨请求字节完全一致。
+    std::map<std::string, nlohmann::json> media_part_cache_;
+    // 已按分阶量子水位 offload 的图片 artifact_id（单调不回退，保护前缀缓存）。
+    std::set<std::string> offloaded_images_;
+    // 原始图片字节大小缓存（用于内联总字节预算估算，避免每次重解码）。
+    std::map<std::string, std::uint64_t> image_raw_sizes_;
+    [[nodiscard]] bool
+    should_use_native_images(const std::string &model) const;
     // Serialized byte estimate per history message (safe_dump size + 8),
     // kept in sync by append_history_message()/refresh_history_bytes():
     // walking the whole history and re-dumping every message on each step
