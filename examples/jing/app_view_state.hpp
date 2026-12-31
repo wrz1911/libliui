@@ -70,6 +70,10 @@ struct JingUiViewState {
     bool splitter_left_moved = false;
     bool splitter_right_moved = false;
 
+    // FE-05 Composer 自适应多行：由 text_layout 按当前文本宽度实测的折行数与行高。
+    int composer_line_count = 1;
+    float composer_line_height = 22.0f;
+
     // 数据快照刷新控制（prepare_frame_data 消费）
     std::uint32_t data_dirty_mask = kUiDirtyAll;
     std::int64_t last_data_refresh_ms = 0;

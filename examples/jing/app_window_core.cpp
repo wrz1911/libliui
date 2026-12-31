@@ -14,6 +14,7 @@
 #include <libliui/ui/list.hpp>
 #include <libliui/ui/splitter.hpp>
 #include <libliui/ui/icon_button.hpp>
+#include <libliui/ui/menu_button.hpp>
 #include <libliui/ui/markdown_edit.hpp>
 
 namespace jing::app {
@@ -5396,6 +5397,39 @@ void App::draw_tracked_button(libliui::ui::Canvas &canvas,
         (void)libliui::ui::draw_button(canvas, rect, desc);
     }
 
+void App::draw_tracked_menu_button(libliui::ui::Canvas &canvas,
+                                    const Rect &rect,
+                                    libliui::ui::MenuButtonDesc desc,
+                                    const char *action_node) {
+        const std::string key =
+            action_node != nullptr
+                ? std::string(action_node)
+                : ("mb:" + std::to_string(static_cast<int>(rect.x)) + "_" +
+                   std::to_string(static_cast<int>(rect.y)) + "_" +
+                   std::to_string(static_cast<int>(rect.width)));
+        using BS = libliui::ui::ButtonState;
+        const bool disabled =
+            (static_cast<std::uint32_t>(desc.state) &
+             static_cast<std::uint32_t>(BS::disabled)) != 0;
+        button_bridge_frame_.push_back(
+            ButtonBridgeItem{key, action_node ? std::string(action_node)
+                                              : std::string(),
+                             rect, disabled});
+        auto &st = button_states_[key];
+        if (disabled) {
+            st.hovered = false;
+            st.pressed = false;
+            desc.state = BS::disabled;
+        } else {
+            if (st.hovered) desc.state = desc.state | BS::hovered;
+            if (st.pressed) desc.state = desc.state | BS::pressed;
+            if (st.focused || view_state_.focused_control_id == key) {
+                desc.state = desc.state | BS::focused;
+            }
+        }
+        (void)libliui::ui::draw_menu_button(canvas, rect, desc);
+    }
+
 void App::feed_pointer_to_behavior(const PointerEvent &event) {
         view_state_.pointer_x = event.x;
         view_state_.pointer_y = event.y;
@@ -5548,6 +5582,7 @@ void App::prepare_frame_data() {
         }
         set_column_width_overrides(view_state_.sidebar_width_px,
                                    view_state_.right_width_px);
+        sync_composer_metrics();
         search_highlight_query_ = trim_copy(search_text());
         entry_render_context_.image_store = session_store.get();
         current_session_id_cache_ =
@@ -5614,6 +5649,7 @@ void App::draw(Canvas &base, const Theme &theme) {
         }
         theme_ = &theme;
         button_bridge_frame_.clear();
+        sync_composer_metrics();
         const auto layout = compute_layout_snapshot(
             size->width, size->height, view_state_);
         static const auto empty_entries_snapshot =
@@ -6235,63 +6271,88 @@ void App::draw(Canvas &base, const Theme &theme) {
                           &App::draw_entry_image_overlay, this);
         draw_background_tasks_strip(canvas);
 
+        // FE-05 圆角 Composer 卡片容器：整张卡片承载聚焦描边，内嵌无框多行输入 + 底部单行工具行。
         const Rect panel = layout.input_panel;
-        (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
-        (void)canvas.stroke(panel, 16.0f, 1.0f, ThemeColor::line);
-        draw_input_editor(canvas, theme, input_field_rect());
-        libliui::ui::ButtonDesc model_button;
+        const Rect text_field = layout.input_field;
+        const Rect toolbar_model = layout.toolbar.model;
+        const Rect toolbar_perm = layout.toolbar.permission;
+        const Rect toolbar_dc = layout.toolbar.desktop_control;
+        const Rect toolbar_send = layout.toolbar.send;
+        (void)canvas.fill(panel, 18.0f, ThemeColor::elevated);
+        (void)canvas.stroke(panel, 18.0f, 1.0f,
+                            input_focused_ ? ThemeColor::accent
+                                           : ThemeColor::line);
+        draw_input_editor(canvas, theme, text_field);
+
+        // 权限 menu_button（tonal 柔和底色 + 锁图标 + 右侧 chevron）
+        libliui::ui::MenuButtonDesc permission_mb;
+        const auto perm_mode =
+            agent ? agent->permission_mode()
+                  : jing::PermissionMode::workspace_write;
+        const std::string permission_label_shown = fit_text_to_width(
+            canvas, permission_label(perm_mode),
+            std::max(20.0f, toolbar_perm.width - 76.0f), TextRole::label);
+        permission_mb.label = permission_label_shown;
+        permission_mb.icon =
+            perm_mode == jing::PermissionMode::read_only ? "lock" : "lock-open";
+        permission_mb.kind = permission_menu_open_ ? libliui::ui::ButtonKind::secondary
+                                                  : libliui::ui::ButtonKind::tonal;
+        permission_mb.height = toolbar_perm.height;
+        (void)draw_tracked_menu_button(canvas, toolbar_perm, permission_mb,
+                                       "jing.permission");
+
+        // 桌面控制紧凑按钮（不再占 200px 大胶囊，激活/开启中切 tonal 高亮）
+        libliui::ui::ButtonDesc desktop_button;
+        desktop_button.label = "控制";
+        desktop_button.icon = "keyboard";
+        desktop_button.kind = (desktop_control_ready() || desktop_control_opening())
+                                  ? libliui::ui::ButtonKind::tonal
+                                  : libliui::ui::ButtonKind::ghost;
+        desktop_button.state =
+            desktop_control_opening()
+                ? libliui::ui::ButtonState::disabled
+                : libliui::ui::ButtonState::none;
+        desktop_button.height = toolbar_dc.height;
+        (void)draw_tracked_button(
+            canvas, toolbar_dc, desktop_button, "jing.desktop_control");
+        if (desktop_control_ready()) {
+            constexpr float dot_size = 6.0f;
+            (void)canvas.base().fill_rect(
+                Rect{toolbar_dc.x + toolbar_dc.width - 10.0f,
+                     toolbar_dc.y + 5.0f, dot_size, dot_size},
+                libliui::core::Color{0.16f, 0.72f, 0.34f, 1.0f},
+                dot_size * 0.5f);
+        }
+
+        // 模型 menu_button（tonal + sparkles 图标，模型与思考强度文案截断避让 chevron）
         const std::string model_name =
             agent ? agent->model() : default_model;
         const std::string effort_name =
             agent ? agent->reasoning_effort()
                   : default_reasoning_effort;
-        const std::string model_button_label =
-            model_name + " · " + reasoning_label(effort_name);
-        const std::string permission_button_label = permission_label(
-            agent ? agent->permission_mode()
-                  : jing::PermissionMode::workspace_write);
-        libliui::ui::ButtonDesc permission_button;
-        permission_button.label = permission_button_label;
-        permission_button.kind = libliui::ui::ButtonKind::secondary;
-        permission_button.state = libliui::ui::ButtonState::none;
-        permission_button.height = composer_toolbar_height;
-        (void)draw_tracked_button(
-            canvas, permission_settings_button_rect(), permission_button, "jing.permission");
-        libliui::ui::ButtonDesc desktop_button;
-        desktop_button.label = "屏幕和键鼠控制";
-        desktop_button.kind = libliui::ui::ButtonKind::secondary;
-        desktop_button.state =
-            desktop_control_opening()
-                ? libliui::ui::ButtonState::disabled
-                : libliui::ui::ButtonState::none;
-        desktop_button.height = composer_toolbar_height;
-        (void)draw_tracked_button(
-            canvas, desktop_control_button_rect(), desktop_button, "jing.desktop_control");
-        if (desktop_control_ready()) {
-            const Rect rect = desktop_control_button_rect();
-            constexpr float dot_size = 8.0f;
-            (void)canvas.base().fill_rect(
-                Rect{rect.x + rect.width - 18.0f,
-                     rect.y + (rect.height - dot_size) * 0.5f,
-                     dot_size, dot_size},
-                libliui::core::Color{0.16f, 0.72f, 0.34f, 1.0f},
-                dot_size * 0.5f);
-        }
-        model_button.label = model_button_label;
-        model_button.kind = libliui::ui::ButtonKind::secondary;
-        model_button.state = libliui::ui::ButtonState::none;
-        model_button.height = composer_toolbar_height;
-        (void)draw_tracked_button(canvas, model_settings_button_rect(),
-                                       model_button, "jing.model");
+        libliui::ui::MenuButtonDesc model_mb;
+        const std::string model_label_shown = fit_text_to_width(
+            canvas, model_name + " · " + reasoning_label(effort_name),
+            std::max(20.0f, toolbar_model.width - 76.0f), TextRole::label);
+        model_mb.label = model_label_shown;
+        model_mb.icon = "sparkles";
+        model_mb.kind = model_menu_open_ ? libliui::ui::ButtonKind::secondary
+                                        : libliui::ui::ButtonKind::tonal;
+        model_mb.height = toolbar_model.height;
+        (void)draw_tracked_menu_button(canvas, toolbar_model, model_mb,
+                                       "jing.model");
+
+        // 发送/停止统一规格主按钮（固定尺寸，busy 切换不改变宽高）
         libliui::ui::ButtonDesc send;
         send.label = busy_ ? "停止" : "发送";
+        send.icon = busy_ ? "square" : "send";
         send.kind = busy_ ? libliui::ui::ButtonKind::danger
                           : libliui::ui::ButtonKind::primary;
         send.state = (!busy_ && !has_non_space(input_text()))
                          ? libliui::ui::ButtonState::disabled
                          : libliui::ui::ButtonState::none;
-        send.height = composer_toolbar_height;
-        (void)draw_tracked_button(canvas, send_button_rect(), send, "jing.send");
+        send.height = toolbar_send.height;
+        (void)draw_tracked_button(canvas, toolbar_send, send, "jing.send");
         const jing::PermissionMode footer_mode =
             agent ? agent->permission_mode()
                   : jing::PermissionMode::workspace_write;

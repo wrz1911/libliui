@@ -185,16 +185,33 @@ float composer_inner_width_for(float w) {
 }
 
 bool composer_toolbar_wraps_for(float w) {
-    return composer_inner_width_for(w) <
-           desktop_control_button_min_width +
-               permission_settings_button_min_width +
-               model_settings_button_min_width +
-               send_button_min_width + 3.0f * composer_toolbar_gap;
+    // FE-05 集成工具行固定单行，按钮过窄时截断文本而不折行，消除高度跳变。
+    (void)w;
+    return false;
+}
+
+namespace {
+int g_composer_lines = 1;
+float g_composer_lh = 22.0f;
+}
+
+void set_composer_metrics(int line_count, float line_height) {
+    g_composer_lines = std::max(1, line_count);
+    if (std::isfinite(line_height) && line_height > 8.0f) {
+        g_composer_lh = line_height;
+    }
+}
+
+static float composer_panel_height_for_metrics(int line_count,
+                                               float line_height) {
+    const int v = std::clamp(line_count, composer_min_lines,
+                             composer_max_lines);
+    return static_cast<float>(v) * line_height + composer_height_fixed_extra;
 }
 
 float composer_height_for(float w) {
-    return composer_toolbar_wraps_for(w) ? composer_height_wrapped
-                                    : composer_height_compact;
+    (void)w;
+    return composer_panel_height_for_metrics(g_composer_lines, g_composer_lh);
 }
 
 float composer_panel_width() { return composer_panel_width_for(window_width); }
@@ -202,14 +219,20 @@ float composer_inner_width() { return composer_inner_width_for(window_width); }
 bool composer_toolbar_wraps() { return composer_toolbar_wraps_for(window_width); }
 float composer_height() { return composer_height_for(window_width); }
 
-Rect input_panel_rect_for(float w, float h) {
+Rect input_panel_rect_for_metrics(float w, float h, int line_count,
+                                  float line_height) {
     const Rect center = center_rect_for(w, h);
     const float width = composer_panel_width_for(w);
-    const float height = composer_height_for(w);
+    const float height =
+        composer_panel_height_for_metrics(line_count, line_height);
     return Rect{center.x + (center.width - width) * 0.5f,
                 center.y + center.height - height -
                     composer_bottom_margin,
                 width, height};
+}
+
+Rect input_panel_rect_for(float w, float h) {
+    return input_panel_rect_for_metrics(w, h, g_composer_lines, g_composer_lh);
 }
 
 Rect conversation_rect_for(float w, float h) {
@@ -222,83 +245,83 @@ Rect conversation_rect_for(float w, float h) {
                 std::max(120.0f, composer.y - 14.0f - top)};
 }
 
+Rect input_field_rect_for_metrics(float w, float h, int line_count,
+                                  float line_height) {
+    const Rect panel = input_panel_rect_for_metrics(w, h, line_count, line_height);
+    const int v = std::clamp(line_count, composer_min_lines,
+                             composer_max_lines);
+    // draw_input_editor 的可见行数为 (field.height - 20) / line_height，故 +20 得到精确整数可见行。
+    return Rect{panel.x + 8.0f, panel.y + 6.0f,
+                std::max(1.0f, panel.width - 16.0f),
+                static_cast<float>(v) * line_height + 20.5f};
+}
+
 Rect input_field_rect_for(float w, float h) {
-    const Rect panel = input_panel_rect_for(w, h);
-    return Rect{panel.x + 12.0f, panel.y + 10.0f,
-                panel.width - 24.0f, 100.0f};
+    return input_field_rect_for_metrics(w, h, g_composer_lines, g_composer_lh);
 }
 
 Rect input_panel_rect() { return input_panel_rect_for(window_width, window_height); }
 Rect conversation_rect() { return conversation_rect_for(window_width, window_height); }
 Rect input_field_rect() { return input_field_rect_for(window_width, window_height); }
 
-ComposerToolbarRects composer_toolbar_rects_for(float w, float h) {
-    const Rect panel = input_panel_rect_for(w, h);
+ComposerToolbarRects composer_toolbar_rects_for_metrics(
+    float w, float h, int line_count, float line_height) {
+    const Rect panel = input_panel_rect_for_metrics(w, h, line_count,
+                                                     line_height);
     const float inner_left = panel.x + composer_toolbar_padding;
-    const float inner_width =
-        std::max(0.0f,
-                 panel.width - 2.0f * composer_toolbar_padding);
-    const float inner_right = inner_left + inner_width;
-    const float bottom_y = panel.y + panel.height - 12.0f -
-                           composer_toolbar_height;
-    constexpr float gap = composer_toolbar_gap;
-    float send_width = 80.0f;
-    float model_width = 200.0f;
-    float permission_width = 130.0f;
-    float desktop_width = 200.0f;
-    const auto shrink = [](float &width, float minimum,
-                           float &deficit) {
-        if (deficit <= 0.0f) {
+    const float inner_right = panel.x + panel.width - composer_toolbar_padding;
+    const float inner_w = std::max(0.0f, inner_right - inner_left);
+    const float y = panel.y + panel.height - 10.0f - composer_toolbar_height;
+    const float gap = composer_toolbar_gap;
+
+    // 单行从左到右紧凑自然宽排列：desktop_control -> permission -> model，send 固定贴右，余量留白在 model 与 send 之间。
+    float send_w = 92.0f;
+    float dc_w = 84.0f;
+    float perm_w = 162.0f;
+    float model_w = 232.0f;
+    const float min_send = 80.0f, min_dc = 68.0f, min_perm = 116.0f, min_model = 104.0f;
+    const float total_ideal = dc_w + perm_w + model_w + send_w + 3.0f * gap;
+    float deficit = total_ideal - inner_w;
+    const auto cut = [](float &v, float lo, float &d) {
+        if (d <= 0.0f) {
             return;
         }
-        const float cut =
-            std::min(deficit, std::max(0.0f, width - minimum));
-        width -= cut;
-        deficit -= cut;
+        const float take = std::min(d, std::max(0.0f, v - lo));
+        v -= take;
+        d -= take;
     };
-    ComposerToolbarRects rects{};
-    if (composer_toolbar_wraps_for(w)) {
-        float deficit = permission_width + model_width + send_width +
-                        2.0f * gap - inner_width;
-        shrink(model_width, model_settings_button_min_width, deficit);
-        shrink(permission_width, permission_settings_button_min_width,
-               deficit);
-        shrink(send_width, send_button_min_width, deficit);
-        const float top_y =
-            bottom_y - composer_toolbar_height - 6.0f;
-        rects.desktop_control =
-            Rect{inner_left, top_y,
-                 std::min(desktop_width, inner_width),
-                 composer_toolbar_height};
-        rects.permission =
-            Rect{inner_left, bottom_y, permission_width,
-                 composer_toolbar_height};
-        rects.send = Rect{inner_right - send_width, bottom_y, send_width,
-                          composer_toolbar_height};
-        rects.model = Rect{rects.send.x - gap - model_width, bottom_y,
-                           model_width, composer_toolbar_height};
-    } else {
-        float deficit = desktop_width + permission_width + model_width +
-                            send_width + 3.0f * gap - inner_width;
-        shrink(desktop_width, desktop_control_button_min_width, deficit);
-        shrink(permission_width, permission_settings_button_min_width,
-               deficit);
-        shrink(model_width, model_settings_button_min_width, deficit);
-        shrink(send_width, send_button_min_width, deficit);
-        rects.send = Rect{inner_right - send_width, bottom_y, send_width,
-                          composer_toolbar_height};
-        rects.model = Rect{rects.send.x - gap - model_width, bottom_y,
-                           model_width, composer_toolbar_height};
-        rects.permission =
-            Rect{rects.model.x - gap - permission_width, bottom_y,
-                 permission_width, composer_toolbar_height};
-        rects.desktop_control =
-            Rect{inner_left, bottom_y,
-                 std::max(0.0f,
-                          rects.permission.x - gap - inner_left),
-                 composer_toolbar_height};
+    if (deficit > 0.0f) {
+        cut(model_w, 128.0f, deficit);
+        cut(perm_w, min_perm, deficit);
+        cut(dc_w, min_dc, deficit);
+        cut(model_w, min_model, deficit);
+        cut(send_w, min_send, deficit);
+        if (deficit > 0.0f) {
+            cut(perm_w, 64.0f, deficit);
+            cut(model_w, 48.0f, deficit);
+            cut(dc_w, 36.0f, deficit);
+            cut(send_w, 40.0f, deficit);
+        }
     }
-    return rects;
+
+    ComposerToolbarRects r{};
+    r.desktop_control = Rect{inner_left, y, std::max(24.0f, dc_w),
+                             composer_toolbar_height};
+    const float perm_x = r.desktop_control.x + r.desktop_control.width + gap;
+    r.permission = Rect{perm_x, y, std::max(24.0f, perm_w),
+                        composer_toolbar_height};
+    const float model_x = r.permission.x + r.permission.width + gap;
+    // model 宽度不超过收缩后的 model_w，也不越过右侧 send 按钮。
+    r.send = Rect{inner_right - send_w, y, std::max(40.0f, send_w),
+                  composer_toolbar_height};
+    const float avail_model = std::max(0.0f, r.send.x - gap - model_x);
+    r.model = Rect{model_x, y, std::min(model_w, avail_model),
+                   composer_toolbar_height};
+    return r;
+}
+
+ComposerToolbarRects composer_toolbar_rects_for(float w, float h) {
+    return composer_toolbar_rects_for_metrics(w, h, g_composer_lines, g_composer_lh);
 }
 
 ComposerToolbarRects composer_toolbar_rects() { return composer_toolbar_rects_for(window_width, window_height); }
@@ -3818,10 +3841,59 @@ LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
     snap.left_splitter_handle = ls.handle;
     snap.right_splitter_area = rs.area;
     snap.right_splitter_handle = rs.handle;
-    snap.input_panel = input_panel_rect_for(win_w, win_h);
-    snap.input_field = input_field_rect_for(win_w, win_h);
-    snap.toolbar = composer_toolbar_rects_for(win_w, win_h);
+    snap.input_panel = input_panel_rect_for_metrics(
+        win_w, win_h, view_state.composer_line_count,
+        view_state.composer_line_height);
+    snap.input_field = input_field_rect_for_metrics(
+        win_w, win_h, view_state.composer_line_count,
+        view_state.composer_line_height);
+    snap.toolbar = composer_toolbar_rects_for_metrics(
+        win_w, win_h, view_state.composer_line_count,
+        view_state.composer_line_height);
     return snap;
+}
+
+std::string fit_text_to_width(const libliui::ui::Canvas &canvas,
+                              std::string_view text, float max_w,
+                              TextRole role) {
+    const std::string input(text);
+    if (max_w <= 12.0f || input.empty()) {
+        return input.empty() ? std::string() : std::string("…");
+    }
+    const auto full_w = canvas.measure_text(input, role, ThemeColor::text);
+    if (full_w && *full_w <= max_w) {
+        return input;
+    }
+    std::vector<std::size_t> offsets;
+    offsets.reserve(input.size() + 1);
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if ((static_cast<unsigned char>(input[i]) & 0xC0u) != 0x80u) {
+            offsets.push_back(i);
+        }
+    }
+    offsets.push_back(input.size());
+    if (offsets.size() <= 2) {
+        return "…";
+    }
+    std::size_t lo = 1, hi = offsets.size() - 1, best = 0;
+    while (lo <= hi) {
+        const std::size_t mid = (lo + hi) / 2;
+        const std::string cand = input.substr(0, offsets[mid]) + "…";
+        const auto w = canvas.measure_text(cand, role, ThemeColor::text);
+        if (w && *w <= max_w) {
+            best = mid;
+            lo = mid + 1;
+        } else {
+            if (mid == 0) {
+                break;
+            }
+            hi = mid - 1;
+        }
+    }
+    if (best == 0) {
+        return "…";
+    }
+    return input.substr(0, offsets[best]) + "…";
 }
 
 } // namespace jing::app

@@ -2431,7 +2431,7 @@ custom leaf，原因是：
 >   - 单跑 `tests/jing/test_jing_smoke.py` **rc=0**、`tests/jing/test_jing_scroll.py` **rc=0**、
 >     `tests/jing/test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1` + Wayland 环境）**rc=0**。
 
-#### FE-05 底部 Composer 输入卡片重做
+#### FE-05 底部 Composer 输入卡片重做（已完成，2027-01-01）
 
 - **内容**：把手写矩形输入框与灰色胶囊按钮排换成“圆角卡片容器 + 自适应多行输入 +
   底部集成工具行”：多行高度随内容增长（有最大行数上限），保留 `text_edit` 键位映射与
@@ -2439,6 +2439,30 @@ custom leaf，原因是：
   停止按钮做成统一规格主按钮（可先用文字/内置图标，图标名先核对内置表或用自定义 Path）。
 - **增量验证**：LAP 通过 `wish` 节点 `set_text` / 文本注入后触发发送，确认输入清空与
   发送事件正常；单跑 `test_jing_smoke.py`、`test_jing_stream.py`、`test_jing_ask.py`。
+
+> **完成记录（2027-01-01）**：
+> - **圆角卡片与无框多行输入**：外层 `input_panel` 改 18px 圆角卡片（`elevated` 底，聚焦时整张卡片描边变 `accent`），
+>   `draw_input_editor` 去掉原灰色 `fill` 内框和内部描边改为透明绘制（选区、IME preedit 下划线、caret 与 `ui::TextLayout`/
+>   `ui::TextEdit` 键位及 `markdown_edit` 快捷键全部原样保留），文本继续画在 `layout.input_field`（与 `jing.wish` bounds 一致）。
+> - **1～8 行自适应高度**：新增 `App::sync_composer_metrics()` 在 `prepare_frame_data` 与 `draw` 开头按当前面板宽度无状态
+>   调 `text_layout->measure` 计算折行数 `view_state_.composer_line_count` 与字体行高 `composer_line_height`（与 `input_line_height_`
+>   同源）；`compute_layout_snapshot` 经 `*_for_metrics` 纯函数算出 `input_panel`（底部固定向上生长，`panel_h = visible_lines*lh + 78.5`）、
+>   `input_field`（`visible_lines*lh + 20.5` 保证整数可见行不切半）与 `toolbar` 矩形，无参包装函数经同步的 `g_composer_*` 同源。
+>   发送清空后下一帧自动回落 1 行最小高度（空态面板总高约 100px，比原固定 164/204px 省出约 60px 对话空间）。修复了原 `push_clip`
+>   上界多含 10px 内边距导致滚动时露出窗口外上一行下半截的视觉 bug（改为裁在 `text_top` 至 `field` 底内边距）。
+> - **集成单行工具行与 `menu_button`**：权限和模型改为 `MenuButtonDesc`（`ButtonKind::tonal` 柔和主题底色，权限带 `lock`/`lock-open`
+>   图标、模型带 `sparkles` 图标，库自动画右侧 `chevron-down`），新增 `draw_tracked_menu_button` 复用 `button_states_` 获得
+>   hover/press/focus 与 Tab 焦点支持，label 经 `fit_text_to_width` 按 `rect.width - 76` 截断避让右侧 chevron；桌面控制改紧凑
+>   `控制` ghost/tonal 按钮（`keyboard` 图标）；发送/停止统一为固定 92×36 主按钮（非 busy 为 `primary` 带 `send` 图标，busy 为
+>   `danger` 带 `square` 图标，切换时宽高不变）。工具行固定单行（`composer_toolbar_wraps_for` 恒 false），按左起紧凑自然宽排列、
+>   余量留白，窄窗口依次压缩宽度不折行，彻底消除工具栏折行阈值引起的高度跳变。点击卡片空白处聚焦输入框（`input_panel` 分支）保持有效。
+> - **验证**：增量构建 `libliui_jing` 通过、本次新增代码零警告（修净全部 `-Wdangling-assignment-gsl` 临时 `string_view` 警告）。
+>   自定义 LAP 实测全过：空态 `jing.wish` 高 `38.2`；`set_text` 5 行高增至 `109.0`、20 行封顶 `8` 行 `162.1`（线性行距误差 < 4px）；
+>   工具栏四按钮 `y` 与高度完全一致且与 `wish` 矩形无重叠；变高后鼠标点击模型 `menu_button` 打开 `jing.model_menu`、Escape 关闭，
+>   点击权限 `menu_button` 打开 `jing.permission_menu`（含三档子节点）；鼠标点击 `send` 发送 20 行文本后假模型 HTTP 收到完整文本、
+>   `jing.wish` 清空为 `""` 且高度回落 `38.2`、按钮恢复“发送”；窗口缩窄到 980px 工具行仍单行且 `model` 矩形夹在 `permission` 与 `send`
+>   之间不重叠；截图核对第 13～20 行完整无半截行、`工作区内修改` 完整显示、卡片与按钮视觉协调。单跑 `tests/jing/test_jing_smoke.py`、
+>   `tests/jing/test_jing_stream.py`、`tests/jing/test_jing_ask.py` **全部 rc=0**。
 
 #### FE-06 模型/权限/操作菜单组件化（替换自绘覆盖矩形）
 

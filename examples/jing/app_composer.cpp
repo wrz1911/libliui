@@ -664,11 +664,36 @@ void App::resolve_search_jump(libliui::ui::Canvas &canvas, const std::shared_ptr
         }
     }
 
-void App::draw_input_editor(libliui::ui::Canvas &canvas, const Theme &theme, const Rect &field) {
-        (void)canvas.fill(field, 20.0f, ThemeColor::fill);
-        if (input_focused_) {
-            (void)canvas.stroke(field, 20.0f, 1.0f, ThemeColor::accent);
+void App::sync_composer_metrics() {
+        auto *layout = input_text_layout();
+        if (!layout || !input_edit_) {
+            view_state_.composer_line_count = 1;
+            set_composer_metrics(view_state_.composer_line_count,
+                                 view_state_.composer_line_height);
+            return;
         }
+        // 文本布局宽度只依赖面板宽度（不依赖高度），与 draw_input_editor / input_layout_width 同源。
+        const Rect field =
+            input_field_rect_for_metrics(window_width, window_height, 1, 22.0f);
+        const float inner_w = std::max(1.0f, field.width - 28.0f);
+        const auto metrics =
+            layout->measure(*input_edit_, TextRole::label, inner_w);
+        const int lines =
+            (metrics && metrics->line_count > 0)
+                ? static_cast<int>(metrics->line_count)
+                : 1;
+        // 行高必须与 draw_input_editor / caret 计算使用的 input_line_height_（字体 line_height）严格同源，
+        // 不能用 metrics->height/line_count（行框高度口径不同会导致可见行数与滚动错位切半行）。
+        float lh = input_line_height_ > 8.0f ? input_line_height_
+                   : (view_state_.composer_line_height > 8.0f
+                          ? view_state_.composer_line_height : 22.0f);
+        view_state_.composer_line_count = lines;
+        view_state_.composer_line_height = lh;
+        set_composer_metrics(lines, lh);
+    }
+
+void App::draw_input_editor(libliui::ui::Canvas &canvas, const Theme &theme, const Rect &field) {
+        // FE-05 输入编辑器透明融入外层圆角卡片，聚焦描边由外层卡片整体承载。
         auto *layout = input_text_layout();
         if (!layout || !input_edit_) {
             return;
@@ -689,6 +714,7 @@ void App::draw_input_editor(libliui::ui::Canvas &canvas, const Theme &theme, con
         const float ascent =
             font_metrics ? font_metrics->ascent : 0.0f;
         input_line_height_ = line_height;
+        view_state_.composer_line_height = line_height;
         input_visible_lines_ = std::max<std::size_t>(
             1, static_cast<std::size_t>(
                    std::max(1.0f, field.height - 20.0f) /
@@ -743,9 +769,10 @@ void App::draw_input_editor(libliui::ui::Canvas &canvas, const Theme &theme, con
         const float scroll_x = input_scroll_x_;
         const float scroll_y =
             static_cast<float>(input_scroll_line_) * line_height;
+        // 裁剪严格对齐文本行框区（text_top 至 field 底内边距），避免滚动时露出窗口外上一行的下半截。
         (void)canvas.base().push_clip(
-            Rect{field.x + 1.0f, field.y + 1.0f, field.width - 2.0f,
-                 field.height - 2.0f});
+            Rect{field.x + 1.0f, text_top, field.width - 2.0f,
+                 std::max(1.0f, field.height - 20.0f)});
         if (input_text().empty() && preedit.empty()) {
             const auto placeholder_style = canvas.text_style(
                 TextRole::label, ThemeColor::faint);

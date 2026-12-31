@@ -228,13 +228,17 @@ Rect center_rect();
 
 Rect right_rect();
 
-constexpr float composer_height_compact = 164.0f;
+constexpr int composer_min_lines = 1;
+constexpr int composer_max_lines = 8;
+// FE-05 单行集成工具行 + 自适应文本区高度固定开销：
+// field 顶距 panel 6 + field 上下内边距 20 + field 到工具行 6 + 工具行高 36 + 工具行底距 panel 10 = 78。
+constexpr float composer_toolbar_height = 36.0f;
+constexpr float composer_height_fixed_extra = 78.5f;
+constexpr float composer_height_compact = 100.0f;
 
 constexpr float composer_height_wrapped = 204.0f;
 
 constexpr float composer_bottom_margin = 28.0f;
-
-constexpr float composer_toolbar_height = 34.0f;
 
 constexpr float composer_toolbar_gap = 8.0f;
 
@@ -421,6 +425,12 @@ float composer_panel_width_for(float w);
 float composer_inner_width_for(float w);
 bool composer_toolbar_wraps_for(float w);
 float composer_height_for(float w);
+void set_composer_metrics(int line_count, float line_height);
+Rect input_panel_rect_for_metrics(float w, float h, int line_count, float line_height);
+Rect input_field_rect_for_metrics(float w, float h, int line_count, float line_height);
+std::string fit_text_to_width(const libliui::ui::Canvas &canvas,
+                              std::string_view text, float max_w,
+                              TextRole role);
 Rect input_panel_rect_for(float w, float h);
 Rect input_field_rect_for(float w, float h);
 float composer_panel_width();
@@ -451,6 +461,9 @@ struct ComposerToolbarRects {
 
 ComposerToolbarRects composer_toolbar_rects();
 ComposerToolbarRects composer_toolbar_rects_for(float w, float h);
+ComposerToolbarRects composer_toolbar_rects_for_metrics(float w, float h,
+                                                        int line_count,
+                                                        float line_height);
 
 Rect send_button_rect();
 

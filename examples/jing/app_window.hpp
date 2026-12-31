@@ -7,6 +7,7 @@
 #include "app_view_state.hpp"
 #include "app_theme.hpp"
 #include <libliui/ui/behavior.hpp>
+#include <libliui/ui/menu_button.hpp>
 #include <unordered_map>
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
@@ -714,6 +715,10 @@ void set_active_theme(const libliui::ui::Theme &theme);
 void draw_tracked_button(libliui::ui::Canvas &canvas, const Rect &rect,
                          libliui::ui::ButtonDesc desc,
                          const char *action_node = nullptr);
+void draw_tracked_menu_button(libliui::ui::Canvas &canvas, const Rect &rect,
+                              libliui::ui::MenuButtonDesc desc,
+                              const char *action_node = nullptr);
+void sync_composer_metrics();
 void feed_pointer_to_behavior(const PointerEvent &event);
 bool handle_tab_focus_or_escape(const KeyEvent &event);
 bool handle_column_splitter_pointer(const PointerEvent &event);
