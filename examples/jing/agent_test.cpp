@@ -7340,5 +7340,111 @@ int main() {
         }
     }
 
+    {
+        // ARCH-3：结构化模型错误分类（不受 body 数字误导、400 字样结构区分、重试不再扫数字循环）。
+        check(jing::classify_model_error(429, "{\"error\":{\"message\":\"slow down\"}}") ==
+                  jing::ModelErrorKind::rate_limit &&
+                  jing::classify_model_error(429, "body claims HTTP 200 everything fine") ==
+                      jing::ModelErrorKind::rate_limit &&
+                  jing::model_error_kind_retryable(jing::ModelErrorKind::rate_limit),
+              "HTTP 429 classifies as rate_limit regardless of misleading body text");
+        check(jing::classify_model_error(402, "insufficient") == jing::ModelErrorKind::quota &&
+                  !jing::model_error_kind_retryable(jing::ModelErrorKind::quota),
+              "HTTP 402 quota is not blindly retried");
+        const auto misleading_400 = jing::classify_model_error(
+            400, "{\"error\":{\"code\":\"bad_schema\",\"message\":\"wrong context_length field name\"}}");
+        check(misleading_400 == jing::ModelErrorKind::invalid_request &&
+                  !jing::model_error_kind_retryable(misleading_400),
+              "HTTP 400 JSON error code takes precedence over context_length substring in message");
+        check(jing::classify_model_error(
+                  400, "{\"error\":{\"code\":\"context_length_exceeded\",\"message\":\"long\"}}") ==
+                  jing::ModelErrorKind::context_length,
+              "HTTP 400 structured context_length_exceeded code maps to context_length");
+
+        int r429_calls = 0;
+        LocalHttpServer srv429([&](int conn) {
+            LocalHttpServer::drain_request(conn);
+            ++r429_calls;
+            if (r429_calls == 1) {
+                const std::string b = "{\"error\":{\"message\":\"please wait, upstream busy\",\"type\":\"rate_limit_error\"}}";
+                const std::string resp = "HTTP/1.1 429 Rate\r\nContent-Type: application/json\r\nContent-Length: " +
+                                         std::to_string(b.size()) + "\r\nConnection: close\r\n\r\n" + b;
+                (void)LocalHttpServer::send_all(conn, resp);
+            } else {
+                const std::string sse = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"重试后成功\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n";
+                const std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " +
+                                         std::to_string(sse.size()) + "\r\nConnection: close\r\n\r\n" + sse;
+                (void)LocalHttpServer::send_all(conn, resp);
+            }
+        });
+        if (srv429.fd >= 0) {
+            jing::AgentSettings st = settings;
+            st.endpoint = srv429.url();
+            st.api_key = "k";
+            st.account_token.clear();
+            st.provider = "deepseek";
+            st.model = "deepseek-flash";
+            st.model_retry_limit = 2;
+            st.model_retry_backoff_ms = 1;
+            jing::Agent *ag_ptr = nullptr;
+            jing::Agent ag(
+                st,
+                [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                    jing::ModelRequestDiagnostics d;
+                    auto r = jing::perform_openai_stream(
+                        st, req, [](jing::ModelDeltaKind, std::string_view) {},
+                        [] { return false; }, &d);
+                    if (ag_ptr) ag_ptr->record_model_diagnostics(d);
+                    return r;
+                },
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            ag_ptr = &ag;
+            check(ag.run_turn("测试 429 无数字 body 重试") && r429_calls == 2 &&
+                      ag.last_turn_attempts().size() == 2 &&
+                      ag.last_turn_attempts()[0].error_kind == jing::ModelErrorKind::rate_limit,
+                  "429 response without digits in body is classified rate_limit and retried successfully");
+        }
+
+        int b400_calls = 0;
+        LocalHttpServer srv400([&](int conn) {
+            LocalHttpServer::drain_request(conn);
+            ++b400_calls;
+            const std::string b = "{\"error\":{\"code\":\"unknown_field\",\"message\":\"unexpected field context_length in request\"}}";
+            const std::string resp = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: " +
+                                     std::to_string(b.size()) + "\r\nConnection: close\r\n\r\n" + b;
+            (void)LocalHttpServer::send_all(conn, resp);
+        });
+        if (srv400.fd >= 0) {
+            jing::AgentSettings st = settings;
+            st.endpoint = srv400.url();
+            st.api_key = "k";
+            st.account_token.clear();
+            st.provider = "deepseek";
+            st.model = "deepseek-flash";
+            st.compaction_enabled = true;
+            st.model_retry_limit = 3;
+            st.model_retry_backoff_ms = 1;
+            jing::Agent *ag_ptr = nullptr;
+            jing::Agent ag(
+                st,
+                [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                    jing::ModelRequestDiagnostics d;
+                    auto r = jing::perform_openai_stream(
+                        st, req, [](jing::ModelDeltaKind, std::string_view) {},
+                        [] { return false; }, &d);
+                    if (ag_ptr) ag_ptr->record_model_diagnostics(d);
+                    return r;
+                },
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            ag_ptr = &ag;
+            const bool turn_ok = ag.run_turn("含 context_length 字样的普通 400 不应压缩重试");
+            check(!turn_ok && b400_calls == 1 &&
+                      ag.last_turn_attempts()[0].error_kind == jing::ModelErrorKind::invalid_request,
+                  "400 with non-context code is not misclassified as context overflow and fails without compaction retry");
+        }
+    }
+
     return failures == 0 ? 0 : 1;
 }

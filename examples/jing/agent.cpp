@@ -573,26 +573,19 @@ bool model_error_retryable(std::string_view error) {
     if (error.find("模型请求失败") != std::string_view::npos) {
         return true;
     }
-    const std::size_t marker = error.find("HTTP ");
-    if (marker == std::string_view::npos) {
-        return false;
-    }
-    std::size_t position = marker + 5;
-    int code = 0;
-    bool digits = false;
-    while (position < error.size() && error[position] >= '0' &&
-           error[position] <= '9') {
-        digits = true;
-        if (code < 1000) {
-            code = code * 10 + (error[position] - '0');
+    // 固定字面量子串匹配（兼容未提供 diagnostics 的测试桩），不做逐字符数字扫描。
+    static constexpr std::string_view kRetryableMarkers[] = {
+        "HTTP 408", "HTTP 409", "HTTP 425", "HTTP 429",
+        "HTTP 500", "HTTP 501", "HTTP 502", "HTTP 503", "HTTP 504",
+        "HTTP 505", "HTTP 506", "HTTP 507", "HTTP 508", "HTTP 510",
+        "HTTP 511", "rate limit", "rate_limit", "too many requests",
+    };
+    for (const auto marker : kRetryableMarkers) {
+        if (error.find(marker) != std::string_view::npos) {
+            return true;
         }
-        ++position;
     }
-    if (!digits) {
-        return false;
-    }
-    return code == 408 || code == 409 || code == 425 || code == 429 ||
-           (code >= 500 && code <= 599);
+    return false;
 }
 
 std::string header_value_ci(std::string_view headers,
@@ -883,6 +876,125 @@ bool model_supports_latest_reminder(std::string_view model) {
            model.rfind("deepseek-flash-", 0) == 0;
 }
 
+ModelErrorKind classify_model_error(int http_status,
+                                    std::string_view response_body,
+                                    bool transport_error,
+                                    bool idle_timeout,
+                                    bool cancelled) {
+    if (cancelled) return ModelErrorKind::cancelled;
+    if (idle_timeout) return ModelErrorKind::timeout_idle;
+    if (transport_error) return ModelErrorKind::network;
+    if (http_status == 0) return ModelErrorKind::protocol;
+
+    std::string err_code;
+    std::string err_type;
+    bool has_json_error_obj = false;
+    if (!response_body.empty() && response_body.front() == '{') {
+        try {
+            const auto j = nlohmann::json::parse(response_body);
+            if (j.is_object() && j.contains("error") && j["error"].is_object()) {
+                has_json_error_obj = true;
+                const auto &e = j["error"];
+                if (e.contains("code") && e["code"].is_string()) {
+                    err_code = e["code"].get<std::string>();
+                }
+                if (e.contains("type") && e["type"].is_string()) {
+                    err_type = e["type"].get<std::string>();
+                }
+            }
+        } catch (...) {
+        }
+    }
+
+    if (http_status == 401) return ModelErrorKind::auth;
+    if (http_status == 402) return ModelErrorKind::quota;
+    if (http_status == 403) {
+        if (err_code.find("content") != std::string::npos ||
+            err_type.find("content") != std::string::npos ||
+            err_type.find("safety") != std::string::npos) {
+            return ModelErrorKind::content_risk;
+        }
+        return ModelErrorKind::auth;
+    }
+    if (http_status == 429) {
+        if (err_code.find("insufficient_quota") != std::string::npos ||
+            err_code == "quota_exceeded") {
+            return ModelErrorKind::quota;
+        }
+        return ModelErrorKind::rate_limit;
+    }
+    if (http_status == 408) return ModelErrorKind::server;
+    if (http_status >= 500 && http_status <= 599) {
+        return ModelErrorKind::server;
+    }
+    if (http_status == 409 || http_status == 425) {
+        return ModelErrorKind::rate_limit;
+    }
+    if (http_status == 400 || http_status == 413 || http_status == 422) {
+        if (has_json_error_obj) {
+            if (err_code == "context_length_exceeded" ||
+                err_type.find("context_length") != std::string::npos) {
+                return ModelErrorKind::context_length;
+            }
+            if (err_code.find("content_filter") != std::string::npos ||
+                err_type.find("content_policy") != std::string::npos ||
+                err_type.find("safety") != std::string::npos ||
+                err_code.find("content_risk") != std::string::npos) {
+                return ModelErrorKind::content_risk;
+            }
+            if (err_code.find("tool") != std::string::npos &&
+                (err_code.find("invalid") != std::string::npos ||
+                 err_code.find("argument") != std::string::npos)) {
+                return ModelErrorKind::invalid_tool_arguments;
+            }
+            return ModelErrorKind::invalid_request;
+        }
+        if (response_body.find("context_length_exceeded") !=
+                std::string_view::npos ||
+            response_body.find("maximum context length") !=
+                std::string_view::npos ||
+            response_body.find("prompt is too long") !=
+                std::string_view::npos) {
+            return ModelErrorKind::context_length;
+        }
+        return ModelErrorKind::invalid_request;
+    }
+    if (http_status >= 400 && http_status < 500) {
+        return ModelErrorKind::invalid_request;
+    }
+    return ModelErrorKind::unknown;
+}
+
+bool model_error_kind_retryable(ModelErrorKind kind, int http_status) {
+    switch (kind) {
+        case ModelErrorKind::rate_limit:
+        case ModelErrorKind::server:
+        case ModelErrorKind::network:
+        case ModelErrorKind::timeout_idle:
+        case ModelErrorKind::timeout_connect:
+        case ModelErrorKind::empty_response:
+            return true;
+        case ModelErrorKind::none:
+        case ModelErrorKind::unknown:
+            return http_status == 0 || http_status == 408 ||
+                   http_status == 409 || http_status == 425 ||
+                   http_status == 429 ||
+                   (http_status >= 500 && http_status <= 599);
+        case ModelErrorKind::cancelled:
+        case ModelErrorKind::missing_credential:
+        case ModelErrorKind::auth:
+        case ModelErrorKind::quota:
+        case ModelErrorKind::context_length:
+        case ModelErrorKind::invalid_request:
+        case ModelErrorKind::content_risk:
+        case ModelErrorKind::refusal:
+        case ModelErrorKind::invalid_tool_arguments:
+        case ModelErrorKind::protocol:
+            return false;
+    }
+    return false;
+}
+
 bool model_supports_web_chat_tools(std::string_view model) {
     // 官方 web_tools 文档：服务端联网工具请使用 deepseek-flash（deepseek-v4-pro 不支持）。
     return model == "deepseek-flash" ||
@@ -930,8 +1042,15 @@ bool model_error_retryable_diag(const std::string &error,
     if (error.empty() || error.find("已取消") != std::string::npos) {
         return false;
     }
-    if (error.rfind("模型返回空响应", 0) == 0) return true;
+    if (diag.error_kind == ModelErrorKind::empty_response ||
+        error.rfind("模型返回空响应", 0) == 0) {
+        return true;
+    }
     if (diag.populated) {
+        if (diag.error_kind != ModelErrorKind::none) {
+            return model_error_kind_retryable(diag.error_kind,
+                                              diag.http_status);
+        }
         if (diag.transport_error || diag.idle_timeout) return true;
         const int code = diag.http_status;
         return code == 408 || code == 409 || code == 425 || code == 429 ||
@@ -3421,12 +3540,26 @@ perform_openai_stream(const AgentSettings &settings,
         diagnostics->used_account_token = settings.account_token;
     }
     if (cancelled && cancelled()) {
+        if (diagnostics != nullptr) {
+            diagnostics->error_kind = ModelErrorKind::cancelled;
+        }
         return std::unexpected(std::string("已取消"));
     }
     nlohmann::json stream_request = request;
     stream_request["stream"] = true;
     auto http = build_model_request(settings, stream_request);
     if (!http) {
+        if (diagnostics != nullptr) {
+            diagnostics->populated = true;
+            diagnostics->http_status = 0;
+            diagnostics->error_kind =
+                http.error().find("凭据") != std::string::npos ||
+                        http.error().find("API key") != std::string::npos ||
+                        http.error().find("认证") != std::string::npos
+                    ? ModelErrorKind::missing_credential
+                    : ModelErrorKind::invalid_request;
+            diagnostics->error_detail_excerpt = http.error();
+        }
         return std::unexpected(http.error());
     }
     // 模型流式回复不设短总时长硬顶（libliui_net 中 timeout_ms==0 会回退为 30 秒
@@ -3485,6 +3618,12 @@ perform_openai_stream(const AgentSettings &settings,
             diagnostics->idle_timeout =
                 idle_timed_out->load(std::memory_order_relaxed);
         }
+        if (diagnostics != nullptr) {
+            diagnostics->error_kind = classify_model_error(
+                0, {}, true,
+                idle_timed_out->load(std::memory_order_relaxed),
+                user_cancelled && user_cancelled());
+        }
         if (user_cancelled && user_cancelled()) {
             return std::unexpected(std::string("已取消"));
         }
@@ -3535,6 +3674,12 @@ perform_openai_stream(const AgentSettings &settings,
         if (diagnostics != nullptr && !diagnostics->request_id.empty()) {
             msg += " (request_id: " + diagnostics->request_id + ")";
         }
+        if (diagnostics != nullptr) {
+            diagnostics->error_kind = classify_model_error(
+                static_cast<int>(response->status_code), response->body);
+            diagnostics->error_detail_excerpt =
+                truncate_text(response->body, 600);
+        }
         if (diagnostics != nullptr && !diagnostics->trace_id.empty() &&
             diagnostics->trace_id != diagnostics->request_id) {
             msg += " (trace_id: " + diagnostics->trace_id + ")";
@@ -3543,6 +3688,15 @@ perform_openai_stream(const AgentSettings &settings,
     }
     stream.finalize(on_delta);
     if (!stream.error().empty()) {
+        if (diagnostics != nullptr) {
+            diagnostics->error_kind =
+                stream.error().find("审核") != std::string::npos ||
+                        stream.error().find("risk") != std::string::npos
+                    ? ModelErrorKind::content_risk
+                    : ModelErrorKind::server;
+            diagnostics->error_detail_excerpt =
+                truncate_text(stream.error(), 600);
+        }
         return std::unexpected(stream.error());
     }
     if (stream.sse()) {
@@ -3554,6 +3708,11 @@ perform_openai_stream(const AgentSettings &settings,
     try {
         return nlohmann::json::parse(response->body);
     } catch (const std::exception &error) {
+        if (diagnostics != nullptr) {
+            diagnostics->error_kind = ModelErrorKind::protocol;
+            diagnostics->error_detail_excerpt =
+                truncate_text(response->body, 600);
+        }
         return std::unexpected(std::string("模型响应不是合法 JSON: ") +
                                error.what());
     }
@@ -10393,7 +10552,13 @@ bool Agent::run_turn_impl(std::string_view wish,
                          "当前模型不支持 latest_reminder 角色，已自动移除后重试");
                     continue;
                 }
-                if (model_error_context_overflow(error) &&
+                // ARCH-3：上下文超长优先按结构化 error_kind 判定；仅在未走传输层的测试桩回退文本匹配。
+                const bool is_context_overflow =
+                    last_model_diagnostics_.populated
+                        ? (last_model_diagnostics_.error_kind ==
+                           ModelErrorKind::context_length)
+                        : model_error_context_overflow(error);
+                if (is_context_overflow &&
                     settings_.compaction_enabled &&
                     context_retries <
                         settings_.context_overflow_retry_limit) {

@@ -65,6 +65,15 @@ parse_permission_mode(std::string_view key) noexcept {
 // 单次模型请求的结构化传输诊断（应用层内部使用，不进入公共 C ABI）。
 // 由真实传输 perform_openai_stream 写入，调用方通过 record_model_diagnostics
 // 交给对应 Agent 实例，避免多会话并发共享同一可变诊断状态。
+// 结构化模型错误类别（ARCH-3）：传输与 Agent 重试只依据该枚举与 http_status 判断，
+// 不再通过扫描人类可读错误文案中的数字或子串猜测控制流。
+enum class ModelErrorKind {
+    none, cancelled, missing_credential, auth, quota, rate_limit,
+    context_length, invalid_request, content_risk, refusal,
+    empty_response, invalid_tool_arguments, server, timeout_idle,
+    timeout_connect, network, protocol, unknown,
+};
+
 struct ModelRequestDiagnostics {
     bool populated = false;
     bool transport_error = false;
@@ -74,6 +83,8 @@ struct ModelRequestDiagnostics {
     std::uint32_t retry_after_ms = 0;
     std::string request_id;
     std::string trace_id;
+    ModelErrorKind error_kind = ModelErrorKind::none;
+    std::string error_detail_excerpt;  // 有界错误体/详情摘录（供 UI 展开详情，不用于控制流）
     // 本次请求实际发送的账号 token，仅内存用于防误删匹配，严禁写入日志。
     std::string used_account_token;
 };
@@ -460,6 +471,16 @@ perform_openai_stream(const AgentSettings &settings,
                       const ModelDeltaFn &on_delta,
                       std::function<bool()> cancelled = {},
                       ModelRequestDiagnostics *diagnostics = nullptr);
+
+// 由 HTTP 状态码 + 响应体 JSON error.code/type 结构化字段推导错误类别（不扫描数字字符）。
+[[nodiscard]] ModelErrorKind classify_model_error(
+    int http_status, std::string_view response_body,
+    bool transport_error = false, bool idle_timeout = false,
+    bool cancelled = false);
+
+// 结构化错误是否值得重试（402 余额不足 quota、401 auth、普通 400 invalid_request 不盲目重试）。
+[[nodiscard]] bool model_error_kind_retryable(ModelErrorKind kind,
+                                              int http_status = 0);
 
 /*
  * Conservative read-only shell command classifier used by workspace_write
