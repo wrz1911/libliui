@@ -1,4 +1,5 @@
 #include "agent.hpp"
+#include "model_runner.hpp"
 #include "model_catalog.hpp"
 #include "landlock_sandbox.hpp"
 #include <libliui/desktop/desktop.h>
@@ -7813,6 +7814,180 @@ int main() {
         check(agent.run_turn("关闭并发回退测试"), "serial fallback turn completes");
         check(max_in_flight.load() == 1,
               "readonly_tool_concurrency=1 strictly serializes readonly tools");
+    }
+
+
+    {
+        // ARCH-5 ModelRunner 独立测试 1：不构造任何 Agent 实例，直接对本地 HTTP SSE 服务执行流式请求，
+        // 验证 SSE 聚合、reasoning、原生 title、usage 与诊断填充。
+        LocalHttpServer runner_sse([](int conn) {
+            LocalHttpServer::drain_request(conn);
+            const std::string sse =
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"先想\",\"title\":\"Runner原生标题\"}}]}\n\n"
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Runner独立输出OK\"}}]}\n\n"
+                "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\n"
+                "data: [DONE]\n\n";
+            const std::string resp =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nx-ds-request-id: req-runner-m1\r\nContent-Length: " +
+                std::to_string(sse.size()) + "\r\nConnection: close\r\n\r\n" + sse;
+            (void)LocalHttpServer::send_all(conn, resp);
+        });
+        if (runner_sse.fd >= 0) {
+            jing::AgentSettings ms = settings;
+            ms.endpoint = runner_sse.url();
+            ms.api_key = "runner-test-key";
+            ms.account_token.clear();
+            jing::ModelRunner runner;
+            const nlohmann::json req = {
+                {"model", "deepseek-flash"},
+                {"messages", nlohmann::json::array({{{"role", "user"}, {"content", "hi"}}})},
+            };
+            auto r = runner.run_once(ms, req);
+            check(r.ok && r.message.value("content", "") == "Runner独立输出OK" &&
+                      r.finish_reason == "stop" &&
+                      r.title == "Runner原生标题" &&
+                      r.usage.value("total_tokens", 0) == 18 &&
+                      r.request_id == "req-runner-m1" &&
+                      r.attempts.size() == 1 &&
+                      r.last_diagnostics.populated,
+                  "standalone ModelRunner.run_once parses SSE content/title/usage/request_id without Agent");
+        }
+    }
+
+    {
+        // ARCH-5 ModelRunner 独立测试 2：model_retry_delay_ms 纯函数（Retry-After 优先、封顶与确定性抖动）
+        // 与候选模型 fallback + 尝试快照脱敏（不拉起 Agent）。
+        jing::ModelRequestDiagnostics ra_diag;
+        ra_diag.has_retry_after = true;
+        ra_diag.retry_after_ms = 4321;
+        std::uint64_t seed_a = 12345;
+        check(jing::model_retry_delay_ms(800, 15000, 3, ra_diag, seed_a) == 4321,
+              "Retry-After takes precedence over exponential backoff without jitter");
+
+        jing::ModelRequestDiagnostics no_ra;
+        std::uint64_t s1 = 98765, s2 = 98765;
+        bool in_range = true;
+        for (std::uint32_t a = 1; a <= 12; ++a) {
+            const auto d1 = jing::model_retry_delay_ms(100, 1000, a, no_ra, s1);
+            const auto d2 = jing::model_retry_delay_ms(100, 1000, a, no_ra, s2);
+            if (d1 != d2 || d1 > 1100) in_range = false;
+            if (a == 12 && (d1 < 900 || d1 > 1100)) in_range = false;
+        }
+        check(in_range, "exponential backoff caps at cap_ms with deterministic [0.9,1.1] jitter");
+
+        auto empty_r = assistant_text_response("");
+        check(jing::is_empty_model_completion(empty_r),
+              "empty content without tool_calls is classified EMPTY_RESPONSE");
+        auto cf_r = assistant_text_response("");
+        cf_r["choices"][0]["finish_reason"] = "content_filter";
+        check(!jing::is_empty_model_completion(cf_r),
+              "content_filter is NOT retried as EMPTY_RESPONSE");
+
+        std::vector<std::string> stream_models_seen;
+        jing::ModelRunner::StreamFn fake_stream =
+            [&](const jing::AgentSettings &, const nlohmann::json &req,
+                const jing::ModelDeltaFn &, std::function<bool()>,
+                jing::ModelRequestDiagnostics *diag)
+            -> std::expected<nlohmann::json, std::string> {
+            const std::string m = req.value("model", "");
+            stream_models_seen.push_back(m);
+            if (diag) {
+                diag->populated = true;
+                diag->used_account_token = "secret-should-be-scrubbed";
+            }
+            if (m == "model-a") {
+                if (diag) {
+                    diag->http_status = 503;
+                    diag->error_kind = jing::ModelErrorKind::server;
+                    diag->request_id = "rid-a";
+                }
+                return std::unexpected(std::string("模型 API 返回 HTTP 503: upstream down"));
+            }
+            if (diag) {
+                diag->http_status = 200;
+                diag->error_kind = jing::ModelErrorKind::none;
+                diag->request_id = "rid-b";
+            }
+            return assistant_text_response("备用模型成功");
+        };
+        jing::ModelRunner runner(fake_stream);
+        jing::AgentSettings st = settings;
+        st.model_retry_limit = 1;
+        st.model_retry_backoff_ms = 1;
+        st.model_retry_max_backoff_ms = 2;
+        nlohmann::json req = {{"model", "model-a"}, {"messages", nlohmann::json::array()}};
+        std::vector<std::string> applied_models;
+        auto apply_route = [&](nlohmann::json &r, const std::string &model_name) {
+            r["model"] = model_name;
+            applied_models.push_back(model_name);
+        };
+        std::vector<std::string> notices;
+        jing::ModelRunner::Hooks hooks;
+        hooks.on_retry_notice = [&](std::string_view t) { notices.emplace_back(t); };
+        auto res = runner.run_with_retries(st, req, {"model-a", "model-b"},
+                                           apply_route, {}, {}, hooks);
+        check(res.ok && res.resolved_model == "model-b" &&
+                  req.value("model", "") == "model-b" &&
+                  res.message.value("content", "") == "备用模型成功" &&
+                  res.request_id == "rid-b",
+              "ModelRunner.run_with_retries switches to fallback candidate and refreshes request model");
+        check(res.attempts.size() == 3 && stream_models_seen.size() == 3 &&
+                  stream_models_seen[0] == "model-a" &&
+                  stream_models_seen[1] == "model-a" &&
+                  stream_models_seen[2] == "model-b",
+              "fallback performs retry_limit retries on model-a then 1 attempt on model-b (3 total)");
+        bool scrubbed = !res.attempts.empty();
+        for (const auto &a : res.attempts) {
+            if (!a.used_account_token.empty()) scrubbed = false;
+        }
+        check(scrubbed, "attempt diagnostics snapshots never retain used_account_token");
+        check(notices.size() == 2 &&
+                  notices[1].find("切换到备用模型 model-b") != std::string::npos,
+              "retry notices cover backoff retry and candidate switch");
+    }
+
+    {
+        // ARCH-5 ModelRunner 独立测试 3：on_recoverable_failure 非配额自愈在 model_retry_limit=0 时仍可重试成功。
+        int stream_calls = 0;
+        jing::ModelRunner::StreamFn fake_stream =
+            [&](const jing::AgentSettings &, const nlohmann::json &req,
+                const jing::ModelDeltaFn &, std::function<bool()>,
+                jing::ModelRequestDiagnostics *diag)
+            -> std::expected<nlohmann::json, std::string> {
+            ++stream_calls;
+            if (diag) {
+                diag->populated = true;
+            }
+            if (!req.value("repaired", false)) {
+                if (diag) {
+                    diag->http_status = 400;
+                    diag->error_kind = jing::ModelErrorKind::invalid_request;
+                }
+                return std::unexpected(
+                    std::string("模型 API 返回 HTTP 400: latest_reminder unavailable"));
+            }
+            return assistant_text_response("自愈后成功");
+        };
+        jing::ModelRunner runner(fake_stream);
+        jing::AgentSettings st = settings;
+        st.model_retry_limit = 0;
+        nlohmann::json req = {{"model", "m"}, {"repaired", false}};
+        bool hook_called = false;
+        jing::ModelRunner::Hooks hooks;
+        hooks.on_recoverable_failure =
+            [&](const std::string &err, nlohmann::json &r,
+                std::uint32_t &) -> bool {
+            if (err.find("latest_reminder") != std::string::npos && !r.value("repaired", false)) {
+                hook_called = true;
+                r["repaired"] = true;
+                return true;
+            }
+            return false;
+        };
+        auto res = runner.run_with_retries(st, req, {"m"}, {}, {}, {}, hooks);
+        check(res.ok && hook_called && stream_calls == 2 &&
+                  res.message.value("content", "") == "自愈后成功",
+              "recoverable hook repairs request and retries without consuming model_retry_limit quota");
     }
 
     return failures == 0 ? 0 : 1;

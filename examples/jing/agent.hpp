@@ -504,6 +504,12 @@ perform_openai_stream(const AgentSettings &settings,
     bool transport_error = false, bool idle_timeout = false,
     bool cancelled = false);
 
+// 回退文本分类器与结构化诊断重试判定（ModelRunner 与 Agent 共用，ARCH-5 提升为内部共享链接符号）。
+[[nodiscard]] bool model_error_context_overflow(std::string_view error);
+[[nodiscard]] bool model_error_retryable(std::string_view error);
+[[nodiscard]] bool model_error_retryable_diag(
+    const std::string &error, const ModelRequestDiagnostics &diag);
+
 // 结构化错误是否值得重试（402 余额不足 quota、401 auth、普通 400 invalid_request 不盲目重试）。
 [[nodiscard]] bool model_error_kind_retryable(ModelErrorKind kind,
                                               int http_status = 0);

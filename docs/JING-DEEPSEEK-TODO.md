@@ -1174,7 +1174,7 @@
   应用层方案避免不必要的公共 ABI 变更”原则。未来若其他非模型模块也需要独立的
   连接/首字节/空闲超时分层参数，再按上述 ABI 兼容规则评估扩展。
 
-### ARCH-5 `run_turn_impl` 650 行巨型单函数与工具执行串行/状态碎片（进行中：阶段一只读并发与 `execute_tool_calls()` 拆分已完成）
+### ARCH-5 `run_turn_impl` 巨型单函数与工具执行串行/状态碎片（已完成：只读并发、`execute_tool_calls` 与 `ModelRunner` 抽取落地）
 
 - **现状（已验证）**：`agent.cpp` 的 `run_turn_impl` 从 8353 行延续到 9007 行，
   单个函数约 **650 行**，内部混合：构建静态前缀、拼动态状态、计算历史预算与
@@ -1228,6 +1228,29 @@
 > 顺序，截图核对无误；非白名单 `printf` 混合用例实测仅挂起 1 个审批弹窗）。前人调研来源链接与
 > 结论已记入 `AGENTS.md`。**阶段二待办**：`ModelRunner` 独立可测组件（`model_runner.hpp/.cpp`）
 > 抽取与 `TurnContext` 显式状态传递收口。
+
+> **阶段二完成记录（2027-01-01，`ARCH-5` 全部收口）**：新增独立内部模块
+> `examples/jing/model_runner.hpp/.cpp`（`libliui_jing` 与 `libliui_jing_agent_test` 均已编入，零公共 ABI
+> 变更）。`ModelRunner` 提供 `run_once`（单次流式结果 `ModelTurnResult` 汇总）与 `run_with_retries`
+> （候选模型循环 + 普通重试退避 + `Retry-After` 优先 + 指数封顶 0.9~1.1 抖动 + 空响应重试 + 可中断
+> 退避），纯函数 `model_retry_delay_ms`（splitmix64 确定性种子可测）与 `is_empty_model_completion`
+> 独立导出；不传 `invoke` 时直走 `perform_openai_stream` 打 HTTP，传入 `Hooks.invoke` 时兼容 `Agent`
+> 的 `model_` 回调并通过 `reset/get_diagnostics` 同步结构化诊断。`run_turn_impl` 原 210 行候选/重试
+> 三层嵌套循环已替换为 `ModelRunner::run_with_retries` 调用，原 4 个非配额自愈逻辑（`file_id` 刷新、
+> `title` 剥离、`latest_reminder` 剥离、上下文压缩）原代码逐字移入 `on_recoverable_failure` hook
+> （`continue` 改为 `return true`），保持不消耗重试配额语义；`last_request_elapsed_ms` 改由
+> `ModelTurnResult.last_elapsed_ms` 内聚回传。`run_turn_impl` 由阶段二前 841 行降至 745 行（控制流最重的
+> 工具循环与重试候选循环均已外移为命名组件）。**`TurnContext` 明确取舍**：`rebuild_messages` 与上下文
+> 前缀缓存增量统计闭包不宜为形式统一做大面积捕获改名，保留已抽出的 `ModelRunner` 与
+> `execute_tool_calls` 组件边界与局部职责 lambda，不再强推 `TurnContext` 结构体搬迁。
+> **验证**：`ctest -R '^jing\.agent$'` 1/1 通过（新增 3 组不构造 `Agent` 的 `ModelRunner` 独立测试：
+> 直打本地 HTTP SSE 验证 content/title/usage/request_id/诊断聚合；纯函数 Retry-After 优先与封顶抖动
+> 确定性、`content_filter` 非空响应判定、注入 StreamFn 验证 model-a 重试耗尽切 model-b 共 3 次尝试且
+> `used_account_token` 全脱敏；`model_retry_limit=0` 时 `on_recoverable_failure` 自愈重试成功）；
+> 带 Wayland 环境实跑 `jing.fallback` **1/1 通过**（503 切备用模型窗口端到端）、`jing.sessions` 通过；
+> `test_jing_observability.py` 与 `test_jing_auth_401.py` PASS；新增代码零编译警告；LAP 窗口冒烟
+> （首轮 503 带 request_id → 46ms 退避重试 → 成功返回正文 + `delta.title`）截图核对标题自动更新、
+> 用量行 `失败尝试 1 次`/`request_id req-200-retry`/模型耗时准确、右栏重试留痕完整且不污染对话正文。
 
 ### ARCH-6 模型历史 `history_` 后写覆盖与“启动顺序决定谁是写入者”的一致性隐患（CAS 部分已完成，2027-01-01）
 

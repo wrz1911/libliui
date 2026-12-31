@@ -1,5 +1,6 @@
 #include "agent.hpp"
 #include "landlock_sandbox.hpp"
+#include "model_runner.hpp"
 
 #include <png.h>
 #include <turbojpeg.h>
@@ -546,48 +547,6 @@ void release_shell_cgroup(const std::filesystem::path &path) {
 // HTTP 400 responses for an over-long request carry a provider-specific
 // message; match the common spellings (DeepSeek/OpenAI/DashScope) and the
 // generic "maximum context length" wording.
-bool model_error_context_overflow(std::string_view error) {
-    if (error.find("已取消") != std::string_view::npos) {
-        return false;
-    }
-    if (error.find("context_length_exceeded") !=
-            std::string_view::npos ||
-        error.find("context length") != std::string_view::npos ||
-        error.find("context_length") != std::string_view::npos ||
-        error.find("maximum context") != std::string_view::npos ||
-        error.find("too many tokens") != std::string_view::npos ||
-        error.find("reduce the length of the messages") !=
-            std::string_view::npos ||
-        error.find("prompt is too long") != std::string_view::npos ||
-        error.find("input length") != std::string_view::npos) {
-        return true;
-    }
-    return false;
-}
-
-bool model_error_retryable(std::string_view error) {
-    if (error.empty() ||
-        error.find("已取消") != std::string_view::npos) {
-        return false;
-    }
-    if (error.find("模型请求失败") != std::string_view::npos) {
-        return true;
-    }
-    // 固定字面量子串匹配（兼容未提供 diagnostics 的测试桩），不做逐字符数字扫描。
-    static constexpr std::string_view kRetryableMarkers[] = {
-        "HTTP 408", "HTTP 409", "HTTP 425", "HTTP 429",
-        "HTTP 500", "HTTP 501", "HTTP 502", "HTTP 503", "HTTP 504",
-        "HTTP 505", "HTTP 506", "HTTP 507", "HTTP 508", "HTTP 510",
-        "HTTP 511", "rate limit", "rate_limit", "too many requests",
-    };
-    for (const auto marker : kRetryableMarkers) {
-        if (error.find(marker) != std::string_view::npos) {
-            return true;
-        }
-    }
-    return false;
-}
-
 std::string header_value_ci(std::string_view headers,
                             std::string_view lower_name) {
     std::size_t start = 0;
@@ -1017,6 +976,72 @@ ModelRouteProfile resolve_model_route(std::string_view model,
     return r;
 }
 
+bool model_error_context_overflow(std::string_view error) {
+    if (error.find("已取消") != std::string_view::npos) {
+        return false;
+    }
+    if (error.find("context_length_exceeded") !=
+            std::string_view::npos ||
+        error.find("context length") != std::string_view::npos ||
+        error.find("context_length") != std::string_view::npos ||
+        error.find("maximum context") != std::string_view::npos ||
+        error.find("too many tokens") != std::string_view::npos ||
+        error.find("reduce the length of the messages") !=
+            std::string_view::npos ||
+        error.find("prompt is too long") != std::string_view::npos ||
+        error.find("input length") != std::string_view::npos) {
+        return true;
+    }
+    return false;
+}
+
+bool model_error_retryable(std::string_view error) {
+    if (error.empty() ||
+        error.find("已取消") != std::string_view::npos) {
+        return false;
+    }
+    if (error.find("模型请求失败") != std::string_view::npos) {
+        return true;
+    }
+    // 固定字面量子串匹配（兼容未提供 diagnostics 的测试桩），不做逐字符数字扫描。
+    static constexpr std::string_view kRetryableMarkers[] = {
+        "HTTP 408", "HTTP 409", "HTTP 425", "HTTP 429",
+        "HTTP 500", "HTTP 501", "HTTP 502", "HTTP 503", "HTTP 504",
+        "HTTP 505", "HTTP 506", "HTTP 507", "HTTP 508", "HTTP 510",
+        "HTTP 511", "rate limit", "rate_limit", "too many requests",
+    };
+    for (const auto marker : kRetryableMarkers) {
+        if (error.find(marker) != std::string_view::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 优先使用真实 HTTP 传输写入的结构化状态码/传输类别判断重试，只有 fake model
+// 或未提供诊断的自定义回调才回退到文本特征判断，避免解析错误字符串里的数字。
+bool model_error_retryable_diag(const std::string &error,
+                               const ModelRequestDiagnostics &diag) {
+    if (error.empty() || error.find("已取消") != std::string::npos) {
+        return false;
+    }
+    if (diag.error_kind == ModelErrorKind::empty_response ||
+        error.rfind("模型返回空响应", 0) == 0) {
+        return true;
+    }
+    if (diag.populated) {
+        if (diag.error_kind != ModelErrorKind::none) {
+            return model_error_kind_retryable(diag.error_kind,
+                                              diag.http_status);
+        }
+        if (diag.transport_error || diag.idle_timeout) return true;
+        const int code = diag.http_status;
+        return code == 408 || code == 409 || code == 425 || code == 429 ||
+               (code >= 500 && code <= 599);
+    }
+    return model_error_retryable(error);
+}
+
 bool model_supports_web_chat_tools(std::string_view model) {
     // 官方 web_tools 文档：服务端联网工具请使用 deepseek-flash（deepseek-v4-pro 不支持）。
     return model == "deepseek-flash" ||
@@ -1055,30 +1080,6 @@ std::string http_error_cn_reason(int status, std::string_view body) {
         }
         return "模型请求未成功";
     }
-}
-
-// 优先使用真实 HTTP 传输写入的结构化状态码/传输类别判断重试，只有 fake model
-// 或未提供诊断的自定义回调才回退到文本特征判断，避免解析错误字符串里的数字。
-bool model_error_retryable_diag(const std::string &error,
-                               const ModelRequestDiagnostics &diag) {
-    if (error.empty() || error.find("已取消") != std::string::npos) {
-        return false;
-    }
-    if (diag.error_kind == ModelErrorKind::empty_response ||
-        error.rfind("模型返回空响应", 0) == 0) {
-        return true;
-    }
-    if (diag.populated) {
-        if (diag.error_kind != ModelErrorKind::none) {
-            return model_error_kind_retryable(diag.error_kind,
-                                              diag.http_status);
-        }
-        if (diag.transport_error || diag.idle_timeout) return true;
-        const int code = diag.http_status;
-        return code == 408 || code == 409 || code == 425 || code == 429 ||
-               (code >= 500 && code <= 599);
-    }
-    return model_error_retryable(error);
 }
 
 bool valid_utf8(std::string_view text);
@@ -10838,75 +10839,31 @@ bool Agent::run_turn_impl(std::string_view wish,
         }
         std::expected<nlohmann::json, std::string> response =
             std::unexpected(std::string("模型请求失败"));
-        std::int64_t last_request_elapsed_ms = 0;
-        for (std::size_t candidate_index = 0;; ++candidate_index) {
-            const std::string candidate = model_candidates[candidate_index];
-            if (candidate != active_model) {
-                active_model = candidate;
-                // ARCH-2：切换候选模型时原子刷新全部路由字段（provider/思考档位/user_id/缓存参数），
-                // 并按新模型重建消息副本与媒体编码（剥离 latest_reminder 等不兼容角色）。
-                apply_route_request_fields(request, active_model, false);
-                request["messages"] = rebuild_messages(true);
-                (void)encode_media_messages(request["messages"], candidate);
-            }
-            response =
-                std::unexpected(std::string("模型请求失败"));
-            std::uint32_t context_retries = 0;
-            std::mt19937_64 retry_rng{std::random_device{}()};
-            for (std::uint32_t attempt = 0;;) {
-                last_model_diagnostics_ = ModelRequestDiagnostics{};
-                const auto request_started =
-                    std::chrono::steady_clock::now();
-                response = model_(request);
-                {
-                    ModelRequestDiagnostics snapshot = last_model_diagnostics_;
-                    // 安全红线：尝试快照只保留 request_id/trace_id 等诊断信息，
-                    // 绝不保留可用于认证的真实 token。
-                    snapshot.used_account_token.clear();
-                    turn_attempts_.push_back(std::move(snapshot));
-                }
-                last_request_elapsed_ms =
-                    static_cast<std::int64_t>(
-                        std::chrono::duration_cast<
-                            std::chrono::milliseconds>(
-                            std::chrono::steady_clock::now() -
-                            request_started)
-                            .count());
-                if (stop_requested()) {
-                    break;
-                }
-                bool empty_response = false;
-                if (response && response->is_object() &&
-                    response->contains("choices") &&
-                    (*response)["choices"].is_array() &&
-                    !(*response)["choices"].empty() &&
-                    (*response)["choices"][0].is_object() &&
-                    (*response)["choices"][0].contains("message") &&
-                    (*response)["choices"][0]["message"].is_object()) {
-                    const auto &choice = (*response)["choices"][0];
-                    const auto &msg = choice["message"];
-                    const std::string finish =
-                        choice.value("finish_reason", std::string{});
-                    const bool no_tools =
-                        !msg.contains("tool_calls") ||
-                        !msg["tool_calls"].is_array() ||
-                        msg["tool_calls"].empty();
-                    if (finish != "content_filter" &&
-                        response_content(msg).empty() && no_tools) {
-                        empty_response = true;
-                    }
-                }
-                if (response && !empty_response) {
-                    break;
-                }
-                ++turn_failed_attempts_;
-                const std::string error =
-                    empty_response
-                        ? std::string("模型返回空响应（EMPTY_RESPONSE）")
-                        : response.error();
-                if (empty_response) {
-                    response = std::unexpected(error);
-                }
+        // ARCH-5 阶段二：模型请求生命周期交给独立可单测的 ModelRunner 组件执行；
+        // history_ 压缩、file_id 刷新与角色/参数自愈通过 hook 原地修改 request。
+        ModelRunner model_runner;
+        ModelRunner::Hooks runner_hooks;
+        runner_hooks.invoke = [this](const nlohmann::json &req)
+            -> std::expected<nlohmann::json, std::string> {
+            return model_(req);
+        };
+        runner_hooks.reset_diagnostics = [this] {
+            last_model_diagnostics_ = ModelRequestDiagnostics{};
+        };
+        runner_hooks.get_diagnostics = [this] {
+            return last_model_diagnostics_;
+        };
+        runner_hooks.on_attempt =
+            [this](const ModelRequestDiagnostics &snapshot) {
+                turn_attempts_.push_back(snapshot);
+            };
+        runner_hooks.on_failed_attempt = [this] { ++turn_failed_attempts_; };
+        runner_hooks.on_retry_notice = [this](std::string_view notice) {
+            emit(AgentEventKind::model_retry, "景", std::string(notice));
+        };
+        runner_hooks.on_recoverable_failure =
+            [&](const std::string &error, nlohmann::json &request,
+                std::uint32_t &context_retries) -> bool {
                 if (!stale_file_retried_for_step &&
                     !last_request_file_ids_.empty() && settings_.file_store &&
                     is_stale_file_id_error(last_model_diagnostics_.http_status, error)) {
@@ -10920,7 +10877,7 @@ bool Agent::run_turn_impl(std::string_view wish,
                     (void)encode_media_messages(request["messages"], active_model);
                     emit(AgentEventKind::model_retry, "景",
                          "模型报告文件 file_id 不存在或已过期，已刷新文件缓存并重试");
-                    continue;
+                    return true;
                 }
                 if (request.contains("title") && !error.empty() &&
                     error.find("400") != std::string::npos &&
@@ -10930,7 +10887,7 @@ bool Agent::run_turn_impl(std::string_view wish,
                     request.erase("title");
                     emit(AgentEventKind::model_retry, "景",
                          "当前模型不支持原生标题生成，已移除 title 参数并重试");
-                    continue;
+                    return true;
                 }
                 if (!reminder_disabled_for_turn && !error.empty() &&
                     error.find("latest_reminder") != std::string::npos &&
@@ -10942,7 +10899,7 @@ bool Agent::run_turn_impl(std::string_view wish,
                     request["messages"] = rebuild_messages(true);
                     emit(AgentEventKind::model_retry, "景",
                          "当前模型不支持 latest_reminder 角色，已自动移除后重试");
-                    continue;
+                    return true;
                 }
                 // ARCH-3：上下文超长优先按结构化 error_kind 判定；仅在未走传输层的测试桩回退文本匹配。
                 const bool is_context_overflow =
@@ -10976,83 +10933,31 @@ bool Agent::run_turn_impl(std::string_view wish,
                                  settings_
                                      .context_overflow_retry_limit) +
                              " 次）：" + truncate_text(error, 300));
-                    continue;
+                    return true;
                 }
-                if (attempt >= settings_.model_retry_limit ||
-                    !model_error_retryable_diag(
-                        error, last_model_diagnostics_)) {
-                    break;
-                }
-                ++attempt;
-                std::uint64_t delay_ms = 0;
-                if (last_model_diagnostics_.has_retry_after) {
-                    delay_ms = last_model_diagnostics_.retry_after_ms;
-                } else {
-                    const std::uint64_t base =
-                        settings_.model_retry_backoff_ms;
-                    const std::uint64_t cap =
-                        settings_.model_retry_max_backoff_ms;
-                    std::uint64_t backoff = base;
-                    const std::uint32_t shift =
-                        std::min<std::uint32_t>(attempt - 1, 8u);
-                    if (cap > 0 && base > (cap >> shift)) {
-                        backoff = cap;
-                    } else {
-                        backoff = base << shift;
-                        if (cap > 0) backoff = std::min(backoff, cap);
-                    }
-                    std::uniform_real_distribution<double> jitter(0.9, 1.1);
-                    delay_ms = static_cast<std::uint64_t>(
-                        static_cast<double>(backoff) * jitter(retry_rng));
-                }
-                std::string retry_reason =
-                    empty_response
-                        ? "模型返回空响应（EMPTY_RESPONSE），准备重试"
-                        : (last_model_diagnostics_.has_retry_after
-                               ? "模型请求被限流/要求等待（遵循 Retry-After），准备重试"
-                               : "模型请求失败，准备重试");
-                if (!last_model_diagnostics_.request_id.empty()) {
-                    retry_reason += "（request_id: " +
-                                    last_model_diagnostics_.request_id + "）";
-                }
-                if (!last_model_diagnostics_.trace_id.empty() &&
-                    last_model_diagnostics_.trace_id !=
-                        last_model_diagnostics_.request_id) {
-                    retry_reason += "（trace_id: " +
-                                    last_model_diagnostics_.trace_id + "）";
-                }
-                emit(AgentEventKind::model_retry, "景",
-                     retry_reason + "，第 " +
-                         std::to_string(attempt) + "/" +
-                         std::to_string(settings_.model_retry_limit) +
-                         " 次重试（等待 " + std::to_string(delay_ms) +
-                         " ms）：" + error);
-                const auto deadline =
-                    std::chrono::steady_clock::now() +
-                    std::chrono::milliseconds(delay_ms);
-                while (std::chrono::steady_clock::now() < deadline) {
-                    if (stop_requested()) {
-                        break;
-                    }
-                    std::this_thread::sleep_for(
-                        std::chrono::milliseconds(20));
-                }
-                if (stop_requested()) {
-                    break;
-                }
-            }
-            if (response || stop_requested()) {
-                break;
-            }
-            const std::string error = response.error();
-            if (candidate_index + 1 >= model_candidates.size() ||
-                error.find("已取消") != std::string::npos) {
-                break;
-            }
-            emit(AgentEventKind::model_retry, "景",
-                 "模型 " + candidate + " 请求失败，切换到备用模型 " +
-                     model_candidates[candidate_index + 1] + "：" +
-                     truncate_text(error, 300));
+                return false;
+            };
+        const auto apply_candidate_route =
+            [&](nlohmann::json &req, const std::string &candidate) {
+                active_model = candidate;
+                // ARCH-2：切换候选模型时原子刷新全部路由字段（provider/思考档位/user_id/缓存参数），
+                // 并按新模型重建消息副本与媒体编码（剥离 latest_reminder 等不兼容角色）。
+                apply_route_request_fields(req, candidate, false);
+                req["messages"] = rebuild_messages(true);
+                (void)encode_media_messages(req["messages"], candidate);
+            };
+        ModelTurnResult model_run = model_runner.run_with_retries(
+            settings_, request, model_candidates, apply_candidate_route, {},
+            [this] { return stop_requested(); }, runner_hooks);
+        if (!model_run.resolved_model.empty()) {
+            active_model = model_run.resolved_model;
+        }
+        if (model_run.ok) {
+            response = std::move(model_run.response);
+        } else {
+            response = std::unexpected(
+                model_run.error.empty() ? std::string("模型请求失败")
+                                        : model_run.error);
         }
         if (stop_requested()) {
             emit_turn_cancelled();
@@ -11146,7 +11051,7 @@ bool Agent::run_turn_impl(std::string_view wish,
             usage["context_window"] = effective_context_window();
             usage["turn_tokens"] = turn_tokens;
             usage["model"] = active_model;
-            usage["elapsed_ms"] = last_request_elapsed_ms;
+            usage["elapsed_ms"] = model_run.last_elapsed_ms;
             {
                 // DeepSeek 原生精确字段优先：prompt_cache_hit_tokens / miss_tokens。
                 std::int64_t cached_tokens = -1;

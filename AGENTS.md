@@ -533,7 +533,37 @@
     的 `vector<string>` 独立下标，全程异常不外抛；join 后主线程严格按 `0..k-1` 原始顺序执行
     `tool_result_preview`、构造 tool 消息、`append_history_message`、`emit(tool_result)`。批内遇到取消/预算
     触顶时先把**已派发并已实际执行完的本批结果全部配对落历史**再终止回合，避免半截孤儿 `tool_calls` 触发 400。
-  - **状态**：阶段一完成；`ARCH-5` 剩余 `ModelRunner` 独立组件抽取与 `TurnContext` 显式状态收口留待阶段二。
+  - **状态**：阶段一已完成（commit `5ca6bf5`）；阶段二 `ModelRunner` 组件抽取与 `run_turn_impl`
+    重试/候选循环收口已于 2027-01-01 完成（见下条）。
+- 景独立 `ModelRunner` 模型请求生命周期组件（2027-01-01，`ARCH-5` 阶段二收口）：
+  - 新增内部翻译单元 `examples/jing/model_runner.hpp/.cpp`（已加入 `libliui_jing` 与
+    `libliui_jing_agent_test` 源列表，无新增公共 C ABI）。`ModelRunner` 负责单次流式请求执行
+    （`run_once`：默认直调 `perform_openai_stream`，汇总 `ModelTurnResult { ok, response, message,
+    usage, finish_reason, title, resolved_model, error, error_kind, request_id, trace_id,
+    last_diagnostics, last_elapsed_ms, attempts }`；`attempts` 快照一律清除 `used_account_token`）
+    与完整候选+重试退避生命周期（`run_with_retries`：Retry-After 优先、指数封顶加 [0.9,1.1] 抖动、
+    EMPTY_RESPONSE 重试、可中断退避等待、候选耗尽自动切换下一候选并回调 `apply_candidate_route`）。
+  - **纯函数可测**：`model_retry_delay_ms(base_ms, cap_ms, attempt_1_based, diag, rng_state)`
+    使用确定性 `splitmix64` 推进种子产生 `[0.9, 1.1)` 抖动（替代原内联 `mt19937_64`），测试可用固定种子
+    精确断言确定性、封顶上限与 `Retry-After` 优先；`is_empty_model_completion(response)` 与原空响应
+    判定（`finish != content_filter`、字符串正文空、无 tool_calls）逐字等价。
+  - **双模兼容与钩子注入**：`ModelRunner` 不传 `Hooks.invoke` 时直接走 HTTP 传输（供不拉起 `Agent`
+    的独立单测使用）；`Agent::run_turn_impl` 传入 `model_` 适配器与 `reset_diagnostics`/`get_diagnostics`
+    读写 `last_model_diagnostics_`（兼容全部既有测试桩与 `main.cpp` 路由组装 lambda），并把
+    `turn_attempts_`/`turn_failed_attempts_`/`model_retry` 事件通过 `on_attempt`/`on_failed_attempt`/
+    `on_retry_notice` 回调即时同步；原内层 4 个非配额自愈块（`file_id` 过期刷新、`title` 400 剥离、
+    `latest_reminder` 400 剥离、上下文超长压缩/预算减半）原代码逐字放入 `on_recoverable_failure`
+    钩子（仅把块内 `continue;` 改为 `return true;`），`on_recoverable_failure` 返回 `true` 时
+    `ModelRunner` 立即重试且不消耗 `model_retry_limit` 配额。原匿名 namespace 的
+    `model_error_context_overflow`/`model_error_retryable`/`model_error_retryable_diag` 移到非匿名
+    `namespace jing` 并在 `agent.hpp` 声明，供 `ModelRunner` 共用。
+  - **`run_turn_impl` 状态与 `TurnContext` 取舍**：工具执行循环已抽成 `execute_tool_calls`（阶段一），
+    210 行候选+重试三层嵌套循环与碎片计时局部 `last_request_elapsed_ms` 已收进 `ModelRunner`；
+    `run_turn_impl` 行数由阶段二前（`5ca6bf5`）的 841 行降至 745 行（比原始老版本 650 行多的部分是
+    后续 `DS-B`/`DS-C` 加入的多模态/联网/角色组装代码）。**`TurnContext` 取舍**：`rebuild_messages`
+    与前缀预算计算闭包高度依赖局部缓存命中与增量字节统计，把捕获列表整体改写为跨函数 `TurnContext`
+    结构体属于纯机械重命名且会触碰前缀缓存确定性逻辑，收益低于风险，故保留当前命名步骤函数
+    （`ModelRunner` + `execute_tool_calls`）+ 局部职责 lambda 边界，不再做纯形式化的 `TurnContext` 搬迁。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

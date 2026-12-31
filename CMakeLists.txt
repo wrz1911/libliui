@@ -2287,6 +2287,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/model_catalog.cpp
         examples/jing/deepseek_files.cpp
         examples/jing/landlock_sandbox.cpp
+        examples/jing/model_runner.cpp
         examples/jing/agent.cpp
         src/unix/process.cpp
         examples/jing/kimi_batch.cpp
@@ -2322,6 +2323,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/model_catalog.cpp
         examples/jing/deepseek_files.cpp
         examples/jing/landlock_sandbox.cpp
+        examples/jing/model_runner.cpp
         examples/jing/agent.cpp
         src/unix/process.cpp
         examples/jing/kimi_batch.cpp
