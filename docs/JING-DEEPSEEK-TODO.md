@@ -902,7 +902,7 @@
 >   2/2 通过，全部 7 个 Python 集成脚本 PASS；LAP 窗口冒烟验证 GUI 模式 `document_parse` 工具同样注册可用、
 >   purpose 推断正确、第 2 步请求含 `file` 块并正常完成回复。
 
-### DS-C4（可选 / 低优先）免费服务端联网模式与云端 OCR 补充
+### DS-C4 免费服务端联网模式与云端 OCR 补充（已完成：A 已实现并实测，B 明确取舍记录，2027-01-01）
 
 - **A. 服务端联网模式（适合“免搜索次费”的对话式联网场景）**
   - 官方依据：
@@ -940,6 +940,37 @@
   - 景现状：本地屏幕 OCR 用 Tesseract（离线免费、低延迟，继续保留用于
     `desktop_observe`）。仅在以后有批量识别中文扫描 PDF/古籍需求时再加可选工具
     `ocr_document`，不要替换本地截屏 OCR 链路。
+
+> **实施与取舍记录（2027-01-01）**：
+> - **A. 服务端联网模式（已实现并线上验收通过）**：做成独立的联网问答模式（不与本地 71 工具混跑，
+>   因为官方错误表明确 `other tools cannot be used together with deepseek_web_search, deepseek_read_url...`
+>   以及 `title` 冲突）。落地内容：`ChatCompletionStream` 解析 `choice.server_tool_event` 实时回调
+>   `ModelDeltaKind::server_tool` 进度提示，并在末帧 `delta` 解析 `server_tool_calls` 与 `annotations`
+>   写入 assistant `message`；`run_web_chat_turn_impl` 专用轻量 system + 最近 40 条历史原样保留并回传
+>   `server_tool_calls`（含 `signature`），`tools` 仅两个 `deepseek_*` 服务端声明项、不带 `title`/`tool_choice`/
+>   `web_search_options`/本地工具；`url_citation` 按 URL 去重渲染为回答下方 `**参考来源**` Markdown 链接列表
+>   （历史 `content` 不污染）；模型白名单仅 `deepseek-flash` 系（v4-pro/Kimi 本地中文提示拦截）。开关入口：
+>   设置→账号“联网问答模式”按钮（`jing.settings.web_chat`）与 RPC `settings.set` `web_chat_mode` 字段，持久化
+>   `app_settings.web_chat_mode`。验证：`ctest -R '^jing\.agent$'` 通过；新增 `tests/jing/test_jing_web_chat.py`
+>   及全部 8 个 Python 脚本 PASS；LAP 窗口冒烟验证按钮切换与 `on/off` 落盘、窗口只发 2 个服务端工具并展示引用链接。
+> - **真实 API 冒烟结论**：多轮搜索问答（`reasoning_effort=low` 深度搜索）收到多查询词搜索与打开网页进度事件
+>   （`正在联网搜索：...` → `正在读取网页：https://www.statice.is/...` → `已完成联网检索：Statistics Iceland...`），
+>   答出精确人口数据 `139,804`，`usage.server_tool_use` 返回实际搜索次数（`tool_search` 不计次费）；第 2 轮
+>   追问正常回传 `server_tool_calls`（含 `signature`）返回 200 并附 Britannica 参考链接。关闭思考
+>   （`reasoning_effort="none"`）发 `https://example.com/` 链接准确触发 `deepseek_read_url`，进度显示
+>   `正在读取网页：https://example.com` 并正确总结网页正文。另实测确认带 `server_tool_calls` 的 assistant
+>   历史发给**不声明联网工具的普通请求**也返回 **200**，故联网与普通模式可安全共用同一历史。
+> - **B. 云端 OCR 取舍结论（明确记录，不重复造独立工具）**：OCR API（`POST https://api.deepseek.com/v1/tools/ocr`）
+>   是独立**付费**工具（1.5 元/千页，按成功页计费），不存 Files API 也不喂模型；景本地屏幕 OCR 由 Tesseract
+>   离线免费承担（保留不替换），视觉版式理解由 `deepseek-flash` 原生图片能力承担，文档文字/图表阅读由
+>   `DS-C3` Files API `text_recognition`/`rich_layout_recognition` 完整覆盖并与对话模型无缝衔接。为避免付费
+>   入口重叠与用户计费混淆，当前**不新增 `ocr_document` 工具**。备查接口规范（未来若明确需要批量古籍/坐标裁剪时
+>   直接按此实现）：multipart 只能传 `purpose` 和 `file` 两个字段（多传返回 400）；`purpose` 取
+>   `text_recognition`（无图 Word/PPT 直接抽文字，其余逐页识别）或 `rich_layout_recognition`（全部逐页识别）；
+>   限制 ≤100 MiB、≤1000 页、上传 ≤120s（停顿 ≤30s）、总时长 ≤180s（客户端超时设 ≥200s）；识别中服务端持续发
+>   换行保活，整体按 JSON 解析；**HTTP 200 也可能是错误对象**，必须先检查 `error` 字段再读 `pages[].index/text`
+>   （`finish_reason="length"` 为截断页，`<｜ref｜>`/`<｜box｜>` 坐标按 0–1000 归一化）；失败/超时不计费，客户端
+>   断开后服务端仍继续识别计费并占用并发名额（每账号并发上限 15）。
 
 ---
 

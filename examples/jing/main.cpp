@@ -776,6 +776,11 @@ Rect auth_mode_button_rect(int index) {
                 138.0f, 36.0f};
 }
 
+Rect web_chat_button_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 470.0f, 280.0f, 36.0f};
+}
+
 std::string auth_mode_label_for(const std::string &mode) {
     if (mode == "account") return "仅账号";
     if (mode == "api_key") return "仅 API Key";
@@ -5801,6 +5806,8 @@ public:
         agent->set_model(model);
         agent->set_reasoning_effort(
             is_kimi_model(model) && effort == "none" ? "low" : effort);
+        agent->set_web_chat_mode(
+            session_store->app_setting("web_chat_mode").value_or("off") == "on");
         apply_model_provider(model);
         const std::string mode_key =
             session_store->permission_mode_setting().empty()
@@ -12294,6 +12301,17 @@ public:
             (void)libliui::ui::draw_button(
                 canvas, auth_mode_button_rect(i), mode_btn);
         }
+        const bool web_chat_on = session_store &&
+            session_store->app_setting("web_chat_mode").value_or("off") == "on";
+        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 456.0f,
+                               "联网问答模式（免搜索次费，仅 deepseek-flash 支持）",
+                               TextRole::caption, ThemeColor::text_dim);
+        libliui::ui::ButtonDesc wc_btn;
+        wc_btn.label = web_chat_on ? "已开启 · 点击关闭" : "已关闭 · 点击开启";
+        wc_btn.kind = web_chat_on ? libliui::ui::ButtonKind::primary
+                                  : libliui::ui::ButtonKind::secondary;
+        wc_btn.height = 36.0f;
+        (void)libliui::ui::draw_button(canvas, web_chat_button_rect(), wc_btn);
                 break;
             }
             case SettingsTab::workspace: {
@@ -14281,6 +14299,10 @@ public:
                                settings_tab_ == SettingsTab::account &&
                                contains(auth_mode_button_rect(2), event.x, event.y)) {
                         (void)settings_action("jing.settings.auth_mode.key");
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::account &&
+                               contains(web_chat_button_rect(), event.x, event.y)) {
+                        (void)settings_action("jing.settings.web_chat");
                     } else if (!switched_tab &&
                         settings_tab_ == SettingsTab::account &&
                         contains(kimi_key_field_rect(), event.x,
@@ -19598,6 +19620,21 @@ private:
             request_frame();
             return true;
         }
+        if (node == "jing.settings.web_chat") {
+            if (!session_store) return false;
+            const bool next = session_store->app_setting("web_chat_mode")
+                                  .value_or("off") != "on";
+            (void)session_store->set_app_setting("web_chat_mode",
+                                                 next ? "on" : "off");
+            if (agent) {
+                agent->set_web_chat_mode(next);
+            }
+            status = next
+                         ? "已开启联网问答模式（请使用 deepseek-flash 模型，仅模型 token 计费）"
+                         : "已关闭联网问答模式";
+            request_frame();
+            return true;
+        }
         if (node == "jing.settings.workspace.pick") {
             if (path_picker_busy_.load()) {
                 return false;
@@ -21509,6 +21546,13 @@ private:
                     "jing.settings.auth_mode.key", auth_mode_button_rect(2),
                     "认证方式：仅 API Key", "强制仅使用 DeepSeek API Key",
                     world_auth_mode == "api_key" ? "当前" : "", false);
+                const bool world_wc = session_store &&
+                    session_store->app_setting("web_chat_mode").value_or("off") == "on";
+                add_settings_button(
+                    "jing.settings.web_chat", web_chat_button_rect(),
+                    world_wc ? "联网问答：已开启" : "联网问答：已关闭",
+                    "切换免费服务端联网问答模式（仅 deepseek-flash 支持）",
+                    world_wc ? "当前" : "", false);
                 break;
             }
             case SettingsTab::workspace: {
@@ -22913,6 +22957,15 @@ private:
                     }
                     status = "景正在思考…";
                     break;
+                case jing::AgentEventKind::server_tool:
+                    append_entry(Entry::Channel::conversation,
+                                 Entry::Kind::process, "联网检索", event.text);
+                    status = event.text;
+                    if (conversation_follow_live_) {
+                        conversation_scroll_to_bottom_ = true;
+                    }
+                    request_frame();
+                    break;
                 case jing::AgentEventKind::model_retry:
                     status = "模型请求失败，正在重试…";
                     // 重试前清掉失败尝试已流出的临时回答文本，避免新旧流叠加。
@@ -24196,6 +24249,8 @@ std::string rpc_event_name(jing::AgentEventKind kind) {
             return "error";
         case jing::AgentEventKind::turn_finished:
             return "turn_finished";
+        case jing::AgentEventKind::server_tool:
+            return "server_tool";
     }
     return "unknown";
 }
@@ -24877,6 +24932,9 @@ int run_rpc_mode(jing::AgentSettings settings,
         settings.kimi_api_key = *key;
     }
     settings.anonymous_user_id = ensure_anonymous_user_id(&store);
+    settings.web_chat_mode =
+        env_or("JING_WEB_CHAT_MODE") == "1" ||
+        store.app_setting("web_chat_mode").value_or("off") == "on";
     if (store.sessions().empty()) {
         (void)store.create_new();
     } else {
@@ -25454,6 +25512,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                 event = "reasoning_delta";
             } else if (kind == jing::ModelDeltaKind::tool_call) {
                 event = "tool_call_delta";
+            } else if (kind == jing::ModelDeltaKind::server_tool) {
+                event = "server_tool";
             }
             emit({{"type", "event"},
                   {"event", event},
@@ -25685,6 +25745,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                     (void)store.append(jing::Entry::Channel::system,
                                        jing::Entry::Kind::process,
                                        "控制 · 停止", value.text);
+                    break;
+                case jing::AgentEventKind::server_tool:
+                    (void)store.append(jing::Entry::Channel::system,
+                                       jing::Entry::Kind::process,
+                                       "联网检索", value.text);
                     break;
                 case jing::AgentEventKind::job_finished:
                     (void)store.append(jing::Entry::Channel::system,
@@ -27000,6 +27065,22 @@ int run_rpc_mode(jing::AgentSettings settings,
                 changed = true;
                 model_changed = true;
             }
+            bool web_chat_changed = false;
+            bool next_web_chat = settings.web_chat_mode;
+            if (command.contains("web_chat_mode")) {
+                if (command["web_chat_mode"].is_boolean()) {
+                    next_web_chat = command["web_chat_mode"].get<bool>();
+                } else if (command["web_chat_mode"].is_string()) {
+                    const std::string s = command["web_chat_mode"].get<std::string>();
+                    next_web_chat = (s == "on" || s == "true" || s == "1");
+                } else {
+                    response(id, false, nlohmann::json::object(),
+                             "web_chat_mode 必须是布尔值或 on/off");
+                    continue;
+                }
+                changed = true;
+                web_chat_changed = true;
+            }
             bool permission_changed = false;
             if (command.contains("permission_mode")) {
                 if (!command["permission_mode"].is_string()) {
@@ -27021,12 +27102,13 @@ int run_rpc_mode(jing::AgentSettings settings,
             }
             if (!changed) {
                 response(id, false, nlohmann::json::object(),
-                         "settings.set 需要 permission_mode、model 或 "
-                         "reasoning_effort");
+                         "settings.set 需要 permission_mode、model、"
+                         "reasoning_effort 或 web_chat_mode");
                 continue;
             }
             (void)model_changed;
             (void)permission_changed;
+            (void)web_chat_changed;
             const bool ok = store.set_session_settings(
                 next_model, next_effort,
                 std::string(jing::permission_mode_key(next_permission)));
@@ -27035,11 +27117,20 @@ int run_rpc_mode(jing::AgentSettings settings,
                          "无法保存设置");
                 continue;
             }
+            if (web_chat_changed) {
+                (void)store.set_app_setting("web_chat_mode",
+                                            next_web_chat ? "on" : "off");
+            }
             apply_session_settings();
+            settings.web_chat_mode = next_web_chat;
+            if (agent) {
+                agent->set_web_chat_mode(next_web_chat);
+            }
             broadcast_state();
             response(id, true,
                      {{"model", settings.model},
                       {"reasoning_effort", settings.reasoning_effort},
+                      {"web_chat_mode", settings.web_chat_mode},
                       {"permission_mode",
                        std::string(jing::permission_mode_key(
                            settings.permission_mode))}});
@@ -28341,6 +28432,9 @@ int main(int argc, char **argv) {
             return prof.supports_image;
         };
         app.model_catalog = catalog;
+        settings.web_chat_mode =
+            env_or("JING_WEB_CHAT_MODE") == "1" ||
+            app.session_store->app_setting("web_chat_mode").value_or("off") == "on";
         settings.file_store = std::make_shared<jing::DeepSeekFileStore>(
             (std::filesystem::path(session_root()) /
              "deepseek_files_index.json").string());
@@ -28816,6 +28910,8 @@ int main(int argc, char **argv) {
                         } else if (kind == jing::ModelDeltaKind::content) {
                             event.kind =
                                 jing::AgentEventKind::assistant_delta;
+                        } else if (kind == jing::ModelDeltaKind::server_tool) {
+                            event.kind = jing::AgentEventKind::server_tool;
                         } else {
                             event.kind =
                                 jing::AgentEventKind::tool_call_delta;

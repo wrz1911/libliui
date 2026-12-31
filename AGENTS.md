@@ -402,6 +402,38 @@
   真正的上传解析放到 `spawn_turn_worker` 工作线程内执行（不阻塞 RPC 主循环），`QueuedPrompt` 携带这两个
   字段支持排队串行执行；上传失败发 `error`（title `文档解析失败`）与 `turn_finished` 事件并正常清理 `running` 状态，
   成功则将文档 descriptor 与图片 media 合并进 `run_turn_with_media` 首轮 user 消息发出。
+- 景独立联网问答模式与云端 OCR 取舍（2027-01-01，`DS-C4`）：**A. 独立联网问答模式已完整实现**
+  （不与传统 71 个本地工具混跑，因为官方硬规定 `deepseek_web_search`/`deepseek_read_url` 不能与其它
+  `tools` 或 `title` 同开否则 400）。新增 `ModelDeltaKind::server_tool` 与 `AgentEventKind::server_tool`
+  （枚举放末尾，`rpc_event_name` 映射 `"server_tool"`，RPC switch 持久化为 `process` 条目，窗口事件 switch
+  追加到对话流 `Kind::process` 并更新状态栏，RPC/窗口两处 `delta_callback` 显式分支处理）。
+  `ChatCompletionStream` 解析 `choice.server_tool_event`（`call_started`/`call_completed` 转人类可读进度如
+  “正在联网搜索：query1、query2”/“正在读取网页：url”/“已完成联网检索：page.title”，`step_reasoning_done`
+  不刷屏），并在带 `finish_reason` 的末帧 `delta.server_tool_calls` 与 `delta.annotations` 读取后写入
+  `message` JSON（`ChatCompletionStream::response()`）。`AgentSettings.web_chat_mode`（持久化
+  `app_settings.web_chat_mode` `"on"/"off"`，env `JING_WEB_CHAT_MODE=1` 可开启初始值）开启时
+  `run_turn_impl` 顶部转入 `run_web_chat_turn_impl`：模型白名单 `model_supports_web_chat_tools`
+  （仅 `deepseek-flash` 系，Kimi/v4-pro 本地拦截中文提示）；请求 `tools` **只放**
+  `[{"type":"deepseek_web_search","name":"deepseek_web_search"},{"type":"deepseek_read_url","name":"deepseek_read_url"}]`，
+  **不传本地工具、`title`、`tool_choice`、`web_search_options`、`response_format`**，带 `reasoning_effort`
+  （`none` 走普通搜索/阅读链接，`low/high/max` 走深度思考搜索）与 `user_id`；历史取最近 40 条 user/assistant
+  消息原样保留 `server_tool_calls`（含 `signature` 供服务端还原网页）并持久化回传（线上实测带
+  `server_tool_calls` 的 assistant 历史无论是否声明联网 tools 均返回 **200**，联网与普通对话可安全共存）；
+  UI 展示文本为原始 `content` 拼接按 URL 去重的 `url_citation` → Markdown `**参考来源**` 链接列表
+  （**历史 `content` 保持原始干净文本，引用链接列表只用于 UI 展示**）。入口：设置→账号面板“联网问答模式”
+  按钮（World 节点 `jing.settings.web_chat`）、RPC `settings.set` 布尔/字符串字段 `web_chat_mode`。
+  **B. 云端 OCR API 取舍结论（明确不单独加 `ocr_document` 工具，保留接口规范备查）**：官方 OCR
+  （`POST /v1/tools/ocr`）是独立**付费**工具（1.5 元/千页按成功页计费），不存 Files API、不喂模型，
+  返回带 `<｜ref｜>`/`<｜box｜>` 坐标的原始文本；景桌面截屏已由**本地 Tesseract 离线免费 OCR**覆盖（不替换），
+  视觉理解由 `deepseek-flash` 原生看图承担，文档文字/图表问答已由 `DS-C3` Files `text_recognition`/
+  `rich_layout_recognition` 完整覆盖。为避免重复入口与付费混淆当前不新增独立 OCR 工具；未来若有“批量古籍/
+  扫描档案纯文本导出与坐标裁剪（不需模型理解）”明确需求时再按备查规范实现：multipart **仅允许 `purpose` 和
+  `file` 两个字段**（多传字段返回 400，`purpose` 同样建议置于 `file` 前），值 `text_recognition`（无图 Word/PPT
+  直接抽文字，其余逐页识别）或 `rich_layout_recognition`（全部逐页识别）；上限 ≤100 MiB、≤1000 页，上传
+  需 ≤120s 且停顿 ≤30s，总时长 ≤180s，超时设 ≥200s；识别中服务端持续发换行符保活（响应用 JSON 直接解析即可，
+  前导换行属于合法 JSON 空白）；**HTTP 200 也可能是错误对象**，解析后必须先检查是否含 `error` 字段再取
+  `pages[].text`（按 `index` 排序，`finish_reason="length"` 表示该页不完整），失败/超时不计费，客户端断开仍
+  继续识别并计费且占用并发名额（每账号上限 15）。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

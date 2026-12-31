@@ -259,6 +259,8 @@ struct AgentSettings {
     bool tool_result_images = true;
     // 内置文档解析工具 document_parse（默认开启）：上传本地 PDF/Office/文本到 DeepSeek Files 解析并引用。
     bool document_parse_tool = true;
+    // 独立联网问答模式（DS-C4）：只声明服务端联网工具，不与本地工具或 title 混用。
+    bool web_chat_mode = false;
     // 文档上传+服务端解析的总 HTTP 超时（默认 300s，覆盖官方上传 120s + 解析 120s 限制）。
     std::uint32_t document_upload_timeout_ms = 300000;
     // Files API 图片上传复用（DS-C2）："auto" 默认优先上传复用 file_id，失败整份请求回退内联；
@@ -346,6 +348,7 @@ enum class AgentEventKind {
     job_finished,
     error,
     turn_finished,
+    server_tool,  // 联网问答模式的服务端搜索/网页阅读过程事件
 };
 
 struct AgentEvent {
@@ -385,6 +388,7 @@ enum class ModelDeltaKind {
     reasoning,
     content,
     tool_call,
+    server_tool,  // DeepSeek 服务端联网工具过程事件（搜索/读网页进度提示）
 };
 using ModelDeltaFn = std::function<void(ModelDeltaKind, std::string_view)>;
 using ShellStream = std::function<bool(bool stderr,
@@ -435,6 +439,9 @@ perform_openai(const AgentSettings &settings,
 // 判断模型是否支持首轮原生 title.enabled（线上实测仅 deepseek-flash 支持，
 // deepseek-v4-pro 返回 400 提示 title generation feature unavailable）。
 [[nodiscard]] bool model_supports_native_title(std::string_view model);
+
+// 服务端联网工具（deepseek_web_search / deepseek_read_url）支持模型白名单（官方指定 deepseek-flash）。
+[[nodiscard]] bool model_supports_web_chat_tools(std::string_view model);
 
 // 按单边像素预算计算等比缩放后的目标尺寸（绝不放大，结果 <= max_side）。
 [[nodiscard]] std::pair<std::uint32_t, std::uint32_t>
@@ -549,6 +556,12 @@ public:
             settings_.reasoning_effort = std::move(effort);
         }
     }
+    void set_web_chat_mode(bool enabled) {
+        settings_.web_chat_mode = enabled;
+    }
+    [[nodiscard]] bool web_chat_mode() const noexcept {
+        return settings_.web_chat_mode;
+    }
     void set_permission_mode(PermissionMode mode) {
         settings_.permission_mode = mode;
     }
@@ -659,6 +672,9 @@ private:
               nlohmann::json history = {},
               std::string call_id = {}) const;
     [[nodiscard]] bool run_turn_impl(
+        std::string_view wish,
+        const std::vector<AgentMediaDescriptor> &media);
+    [[nodiscard]] bool run_web_chat_turn_impl(
         std::string_view wish,
         const std::vector<AgentMediaDescriptor> &media);
     [[nodiscard]] std::string run_tool(std::string_view name,

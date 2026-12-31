@@ -7066,5 +7066,118 @@ int main() {
         check(doc_blocks_count == 16, "per-request document file blocks capped at 16 below official 20 limit");
     }
 
+    {
+        // DS-C4：联网问答独立模式（只声明服务端联网工具、解析 server_tool_event 与末帧 server_tool_calls/annotations、
+        // 原样持久化回传、引用来源 Markdown 渲染、模型白名单）。
+        LocalHttpServer wc_server([](int conn) {
+            LocalHttpServer::drain_request(conn);
+            const std::string ev1 = R"({"type":"call_started","step":0,"call":{"index":0,"id":"srvtoolu_1","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["冰岛 首都","Iceland capital"]},"status":"running"}})";
+            const std::string calls_json = R"([{"index":0,"calls":[{"index":0,"id":"srvtoolu_1","type":"deepseek_web_search","kind":"search","action":{"type":"search","queries":["冰岛 首都"]},"status":"completed","signature":"sig-xyz-encrypted-web"}]}])";
+            const std::string anns_json = R"([{"type":"url_citation","url_citation":{"url":"https://example.com/iceland","title":"冰岛百科","start_index":0,"end_index":6}}])";
+            const std::string c4 = R"({"choices":[{"index":0,"delta":{"content":""},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110}})";
+            // 用 nlohmann 组装最后 chunk 避免手工转义问题
+            nlohmann::json last_j = {
+                {"choices", nlohmann::json::array({{{"index", 0}, {"delta", {{"content", ""}, {"server_tool_calls", nlohmann::json::parse(calls_json)}, {"annotations", nlohmann::json::parse(anns_json)}}}, {"finish_reason", "stop"}}})},
+                {"usage", {{"prompt_tokens", 100}, {"completion_tokens", 10}, {"total_tokens", 110}}}
+            };
+            std::string body;
+            body.clear();
+            nlohmann::json ev_chunk = {
+                {"choices", nlohmann::json::array({{{"index", 0}, {"delta", nlohmann::json::object()}, {"finish_reason", nullptr}}})}
+            };
+            ev_chunk["choices"][0]["server_tool_event"] = nlohmann::json::parse(ev1);
+            body += "data: " + ev_chunk.dump() + "\n\n";
+            nlohmann::json txt1 = {{"choices", nlohmann::json::array({{{"index", 0}, {"delta", {{"content", "冰岛首都"}}}, {"finish_reason", nullptr}}})}};
+            body += "data: " + txt1.dump() + "\n\n";
+            nlohmann::json txt2 = {{"choices", nlohmann::json::array({{{"index", 0}, {"delta", {{"content", "是雷克雅未克"}}}, {"finish_reason", nullptr}}})}};
+            body += "data: " + txt2.dump() + "\n\n";
+            body += "data: " + last_j.dump() + "\n\n";
+            body += "data: [DONE]\n\n";
+            const std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " +
+                                     std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+            (void)LocalHttpServer::send_all(conn, resp);
+        });
+        check(jing::model_supports_web_chat_tools("deepseek-flash") &&
+                  !jing::model_supports_web_chat_tools("deepseek-v4-pro"),
+              "web chat tools model whitelist correct");
+        if (wc_server.fd >= 0) {
+            jing::AgentSettings ws = settings;
+            ws.model = "deepseek-flash";
+            ws.provider = "deepseek";
+            ws.web_chat_mode = true;
+            ws.endpoint = wc_server.url();
+            ws.api_key = "fake-wc-key";
+            ws.account_token.clear();
+            ws.reasoning_effort = "none";
+            std::vector<std::string> tool_progress;
+            jing::Agent wc_agent(
+                ws,
+                [&ws](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                    return jing::perform_openai_stream(
+                        ws, req, [](jing::ModelDeltaKind, std::string_view) {});
+                },
+                [](std::string_view) { return true; },
+                [&](const jing::AgentEvent &ev) {
+                    if (ev.kind == jing::AgentEventKind::server_tool) tool_progress.push_back(ev.text);
+                });
+            check(wc_agent.run_turn("冰岛首都是哪里？") && wc_agent.run_turn("继续追问"),
+                  "web chat two turns complete with fake SSE");
+
+            // 检查 history_ 持久化了 server_tool_calls（含 signature）和 annotations
+            bool persisted_stc = false;
+            for (const auto &m : wc_agent.history()) {
+                if (m.value("role", "") == "assistant" && m.contains("server_tool_calls")) {
+                    persisted_stc = m.dump().find("sig-xyz-encrypted-web") != std::string::npos &&
+                                    m.contains("annotations");
+                }
+            }
+            check(persisted_stc, "server_tool_calls with signature and annotations persisted in history");
+        }
+
+        // 用 model_ lambda 捕获请求体验证 tools 仅服务端两项、无 title/本地工具、assistant_message 带引用 Markdown、历史回传含 server_tool_calls。
+        int wcalls = 0;
+        nlohmann::json w_req2;
+        std::string last_amsg_text;
+        jing::AgentSettings ws2 = settings;
+        ws2.model = "deepseek-flash";
+        ws2.provider = "deepseek";
+        ws2.web_chat_mode = true;
+        jing::Agent wc2(
+            ws2,
+            [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                ++wcalls;
+                if (wcalls == 2) w_req2 = req;
+                nlohmann::json msg = {{"role", "assistant"}, {"content", "答案是雷克雅未克"},
+                                      {"server_tool_calls", nlohmann::json::parse(R"([{"index":0,"calls":[{"id":"srv1","signature":"sig-abc"}]}])")},
+                                      {"annotations", nlohmann::json::parse(R"([{"type":"url_citation","url_citation":{"url":"https://a.example/ic","title":"冰岛官方"}}])")}};
+                return nlohmann::json{{"choices", nlohmann::json::array({{{"message", msg}, {"finish_reason", "stop"}}})}};
+            },
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &ev) {
+                if (ev.kind == jing::AgentEventKind::assistant_message) last_amsg_text = ev.text;
+            });
+        (void)last_amsg_text;
+        check(wc2.run_turn("第一问") && wc2.run_turn("第二问") && wcalls == 2,
+              "web chat mock model two turns complete");
+        // 校验第一次构造的请求通过另一个 spy 不便取到，直接检查 w_req2（第二次请求）
+        const auto tarr = w_req2.at("tools");
+        bool tools_ok = tarr.is_array() && tarr.size() == 2 &&
+                        tarr[0].value("type", "") == "deepseek_web_search" &&
+                        tarr[1].value("type", "") == "deepseek_read_url" &&
+                        !w_req2.contains("title") && !w_req2.contains("web_search_options") &&
+                        !w_req2.contains("tool_choice");
+        bool history_has_stc = false;
+        for (const auto &m : w_req2.at("messages")) {
+            if (m.value("role", "") == "assistant" && m.dump().find("sig-abc") != std::string::npos) {
+                history_has_stc = true;
+            }
+        }
+        check(tools_ok && history_has_stc,
+              "web chat request only declares two server tools (no local tools/title/tool_choice) and replays server_tool_calls");
+        check(last_amsg_text.find("参考来源") != std::string::npos &&
+                  last_amsg_text.find("[冰岛官方](https://a.example/ic)") != std::string::npos,
+              "assistant_message display text renders deduplicated citation links");
+    }
+
     return failures == 0 ? 0 : 1;
 }
