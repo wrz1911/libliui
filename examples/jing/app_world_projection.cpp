@@ -1170,6 +1170,23 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 app->jobs_panel_open_ = false;
                 return finish();
             }
+            if (node_view == "jing.right.collapse") {
+                app->toggle_right_panel_collapsed();
+                return finish();
+            }
+            if (node_view.starts_with("jing.terminal.stop.")) {
+                const std::string job_id = std::string(node_view.substr(
+                    std::string_view("jing.terminal.stop.").size()));
+                if (job_id.empty() || !app->agent) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                if (!app->agent->request_stop_job(job_id)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->status = "正在停止 " + job_id;
+                app->refresh_jobs_snapshot();
+                return finish();
+            }
             if (node_view.starts_with("jing.jobs.stop.")) {
                 if (!app->jobs_panel_open_) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -3322,6 +3339,111 @@ void App::sync_world() {
             add_dialog_button(
                 "jing.session_delete_confirm.cancel",
                 delete_session_confirm_cancel_rect(), "取消");
+        }
+
+        {
+            // FE-09 右栏一键折叠/展开节点（常驻，宽/坐标与屏幕绘制完全同源）
+            const Rect cr = right_collapse_button_rect();
+            libliui_agency_node_desc cnode{};
+            cnode.struct_size = sizeof(cnode);
+            cnode.id = "jing.right.collapse";
+            cnode.parent = "jing.window";
+            cnode.role = "button";
+            cnode.name = view_state_.right_panel_collapsed ? "展开系统面板" : "折叠系统面板";
+            cnode.description = "折叠或展开右侧系统 I/O 面板";
+            cnode.value = view_state_.right_panel_collapsed ? "collapsed" : "expanded";
+            cnode.bounds[0] = cr.x;
+            cnode.bounds[1] = cr.y;
+            cnode.bounds[2] = cr.width;
+            cnode.bounds[3] = cr.height;
+            cnode.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+            cnode.actions = invoke_actions;
+            cnode.action_count = 1;
+            set_dynamic_node(cnode);
+        }
+        if (!view_state_.right_panel_collapsed &&
+            view_state_.system_view_mode == 0) {
+            // FE-09 终端卡片模式的容器、输出文本节点、停止按钮与 PTY 输入行节点
+            const Rect tv = system_rect();
+            libliui_agency_node_desc troot{};
+            troot.struct_size = sizeof(troot);
+            troot.id = "jing.terminal";
+            troot.parent = "jing.window";
+            troot.role = "group";
+            troot.name = "终端卡片视图";
+            troot.description = "按作业分组的 shell 终端卡片";
+            troot.bounds[0] = tv.x;
+            troot.bounds[1] = tv.y;
+            troot.bounds[2] = tv.width;
+            troot.bounds[3] = tv.height;
+            set_dynamic_node(troot);
+
+            const auto groups = build_terminal_groups();
+            const auto layouts = compute_terminal_card_layouts(groups);
+            for (const auto &l : layouts) {
+                const auto &g = groups[l.group_pos];
+                const std::string out_id = "jing.terminal.output." + g.key;
+                libliui_agency_node_desc onode{};
+                onode.struct_size = sizeof(onode);
+                onode.id = out_id.c_str();
+                onode.parent = "jing.terminal";
+                onode.role = "log";
+                onode.name = g.command.c_str();
+                onode.description = "终端实时输出文本";
+                std::string oval = g.output;
+                if (oval.size() > 16000) {
+                    oval = oval.substr(oval.size() - 16000);
+                }
+                onode.value = oval.c_str();
+                onode.bounds[0] = l.output.x;
+                onode.bounds[1] = l.output.y;
+                onode.bounds[2] = l.output.width;
+                onode.bounds[3] = l.output.height;
+                onode.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+                set_dynamic_node(onode);
+
+                if (l.has_io) {
+                    const std::string sid = "jing.terminal.stop." + g.job_id;
+                    libliui_agency_node_desc snode{};
+                    snode.struct_size = sizeof(snode);
+                    snode.id = sid.c_str();
+                    snode.parent = "jing.terminal";
+                    snode.role = "button";
+                    snode.name = "停止";
+                    snode.description = "停止该 shell 作业";
+                    snode.bounds[0] = l.stop.x;
+                    snode.bounds[1] = l.stop.y;
+                    snode.bounds[2] = l.stop.width;
+                    snode.bounds[3] = l.stop.height;
+                    snode.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                    snode.actions = invoke_actions;
+                    snode.action_count = 1;
+                    set_dynamic_node(snode);
+
+                    const std::string iid = "jing.terminal.input." + g.key;
+                    libliui_agency_node_desc inode{};
+                    inode.struct_size = sizeof(inode);
+                    inode.id = iid.c_str();
+                    inode.parent = "jing.terminal";
+                    inode.role = "text_field";
+                    inode.name = "终端输入行";
+                    inode.description = "输入要发送到该 shell 作业的命令";
+                    const auto dit = view_state_.terminal_drafts.find(g.key);
+                    std::string dval =
+                        (view_state_.terminal_focus_job_id == g.key && terminal_edit_)
+                            ? std::string(terminal_edit_->text())
+                            : (dit != view_state_.terminal_drafts.end() ? dit->second : "");
+                    inode.value = dval.c_str();
+                    inode.bounds[0] = l.input.x;
+                    inode.bounds[1] = l.input.y;
+                    inode.bounds[2] = l.input.width;
+                    inode.bounds[3] = l.input.height;
+                    inode.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT |
+                                  LIBLIUI_AGENCY_NODE_EDITABLE |
+                                  LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                    set_dynamic_node(inode);
+                }
+            }
         }
 
         if (permission_menu_open_ && !account_panel_open_) {

@@ -70,6 +70,506 @@ void App::search_insert_text(std::string_view text) {
         search_refresh();
     }
 
+void App::toggle_right_panel_collapsed() {
+        view_state_.right_panel_collapsed =
+            !view_state_.right_panel_collapsed;
+        if (view_state_.right_panel_collapsed) {
+            view_state_.terminal_focus_job_id.clear();
+        }
+        // 立即同步全局布局开关（后续 finish() 会立即 sync_world，不能等下一帧 prepare_frame_data）。
+        set_right_panel_collapsed(view_state_.right_panel_collapsed);
+        if (session_store) {
+            (void)session_store->set_app_setting(
+                "right_collapsed",
+                view_state_.right_panel_collapsed ? "1" : "0");
+        }
+        world_dirty_ = true;
+        request_frame();
+    }
+
+void App::set_terminal_input_focus(const std::string &key) {
+        if (!terminal_edit_) {
+            if (auto created = TextEdit::create(false)) {
+                terminal_edit_.emplace(std::move(*created));
+            }
+        }
+        if (view_state_.terminal_focus_job_id == key) {
+            return;
+        }
+        if (!view_state_.terminal_focus_job_id.empty() && terminal_edit_) {
+            view_state_.terminal_drafts[view_state_.terminal_focus_job_id] =
+                std::string(terminal_edit_->text());
+        }
+        view_state_.terminal_focus_job_id = key;
+        if (key.empty()) {
+            if (terminal_edit_) {
+                (void)terminal_edit_->clear_preedit();
+                (void)terminal_edit_->set_text(std::string());
+            }
+            return;
+        }
+        if (terminal_edit_) {
+            (void)terminal_edit_->clear_preedit();
+            const auto it = view_state_.terminal_drafts.find(key);
+            const std::string draft =
+                it != view_state_.terminal_drafts.end() ? it->second
+                                                       : std::string();
+            (void)terminal_edit_->set_text(draft);
+            const std::size_t end = terminal_edit_->text().size();
+            (void)terminal_edit_->set_selection(end, end);
+        }
+        if (input_focused_) {
+            set_input_focus(false);
+        }
+        if (search_focused_) {
+            set_search_focus(false);
+        }
+    }
+
+void App::submit_terminal_input() {
+        if (view_state_.terminal_focus_job_id.empty() || !terminal_edit_) {
+            return;
+        }
+        std::string key = view_state_.terminal_focus_job_id;
+        std::string text(terminal_edit_->text());
+        std::string job_id = key;
+        // key 可能是 "job:<job_id>" 形式或直接 job_id
+        if (job_id.starts_with("job:")) {
+            job_id = job_id.substr(4);
+        } else {
+            // 非 job id 的组：若对应 TerminalGroup 已解析出 job_id 则投递给它
+            for (const auto &g : build_terminal_groups()) {
+                if (g.key == key && !g.job_id.empty()) {
+                    job_id = g.job_id;
+                    break;
+                }
+            }
+        }
+        if (agent && !job_id.empty() && !text.empty()) {
+            try {
+                const std::string res =
+                    agent->write_shell_input(job_id, text + "\n");
+                status = "已发送到 " + job_id + " 终端";
+                (void)res;
+            } catch (...) {
+                status = "终端输入发送失败";
+            }
+            (void)terminal_edit_->clear_preedit();
+            (void)terminal_edit_->set_text(std::string());
+            view_state_.terminal_drafts[key].clear();
+        } else {
+            status = "当前分组没有可写入的运行中 shell 作业";
+        }
+        refresh_jobs_snapshot();
+        request_frame();
+    }
+
+bool App::handle_terminal_input_key(const KeyEvent &event) {
+        if (view_state_.terminal_focus_job_id.empty() || !terminal_edit_) {
+            return false;
+        }
+        const bool ctrl = (event.mods & key_mod_ctrl) != 0;
+        if (event.keysym == XKB_KEY_Escape) {
+            set_terminal_input_focus("");
+            request_frame();
+            return true;
+        }
+        if (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter) {
+            submit_terminal_input();
+            return true;
+        }
+        const std::string_view text = terminal_edit_->text();
+        if (event.keysym == XKB_KEY_Left || event.keysym == XKB_KEY_Right ||
+            event.keysym == XKB_KEY_Home || event.keysym == XKB_KEY_End) {
+            std::size_t target = terminal_edit_->cursor();
+            const std::size_t cur = target;
+            if (event.keysym == XKB_KEY_Home) {
+                target = 0;
+            } else if (event.keysym == XKB_KEY_End) {
+                target = text.size();
+            } else if (event.keysym == XKB_KEY_Left) {
+                target = cur > 0 ? cur - 1 : 0;
+                // UTF-8 continuation bytes backtrack
+                while (target > 0 &&
+                       (static_cast<unsigned char>(text[target]) & 0xC0u) == 0x80u) {
+                    --target;
+                }
+            } else {
+                target = std::min(text.size(), cur + 1);
+                while (target < text.size() &&
+                       (static_cast<unsigned char>(text[target]) & 0xC0u) == 0x80u) {
+                    ++target;
+                }
+            }
+            (void)terminal_edit_->set_selection(target, target);
+            request_frame();
+            return true;
+        }
+        if (ctrl && (event.keysym == XKB_KEY_a || event.keysym == XKB_KEY_A)) {
+            (void)terminal_edit_->select_all();
+            request_frame();
+            return true;
+        }
+        if (ctrl && (event.keysym == XKB_KEY_c || event.keysym == XKB_KEY_C)) {
+            if (window) {
+                (void)window->copy_text(terminal_edit_->selection());
+            }
+            return true;
+        }
+        if (event.keysym == XKB_KEY_BackSpace) {
+            (void)terminal_edit_->delete_backward(ctrl);
+            request_frame();
+            return true;
+        }
+        if (event.keysym == XKB_KEY_Delete) {
+            (void)terminal_edit_->delete_forward(ctrl);
+            request_frame();
+            return true;
+        }
+        const bool alt = (event.mods & key_mod_alt) != 0;
+        const bool super = (event.mods & key_mod_super) != 0;
+        if (!ctrl && !alt && !super && !event.text.empty()) {
+            (void)terminal_edit_->insert_key_text(event.text);
+            request_frame();
+            return true;
+        }
+        return true;
+    }
+
+std::vector<TerminalGroup> App::build_terminal_groups() const {
+        std::vector<TerminalGroup> groups;
+        if (!session_store) {
+            return groups;
+        }
+        const auto entries = session_store->entries_snapshot();
+        if (!entries) {
+            return groups;
+        }
+        for (const Entry &e : *entries) {
+            if (e.channel != Entry::Channel::system) {
+                continue;
+            }
+            if (e.title == "shell" || e.title == "shell · 命令") {
+                TerminalGroup g;
+                g.command = e.text;
+                try {
+                    if (!e.text.empty() && e.text.front() == '{') {
+                        const auto j = nlohmann::json::parse(e.text);
+                        if (j.is_object() && j.contains("command") &&
+                            j["command"].is_string()) {
+                            g.command = j["command"].get<std::string>();
+                        }
+                    }
+                } catch (...) {
+                }
+                if (g.command.empty()) {
+                    g.command = "shell";
+                }
+                groups.push_back(std::move(g));
+            } else if (is_shell_stream_entry(e)) {
+                if (groups.empty()) {
+                    TerminalGroup g;
+                    g.command = "shell 实时输出";
+                    groups.push_back(std::move(g));
+                }
+                std::string &buf = groups.back().output;
+                std::string chunk = e.text;
+                while (!chunk.empty() && chunk.back() == '\n') {
+                    chunk.pop_back();
+                }
+                if (chunk.empty()) {
+                    continue;
+                }
+                if (!buf.empty() && buf.back() != '\n') {
+                    buf.push_back('\n');
+                }
+                buf += chunk;
+                constexpr std::size_t kMaxBuf = 24u * 1024u;
+                if (buf.size() > kMaxBuf) {
+                    buf = buf.substr(buf.size() - (kMaxBuf - 4096u));
+                }
+            } else if (e.title.starts_with("shell") &&
+                       e.title.find("结果") != std::string::npos) {
+                if (groups.empty()) {
+                    TerminalGroup g;
+                    g.command = e.title;
+                    groups.push_back(std::move(g));
+                }
+                if (const auto sh = parse_shell_display(e)) {
+                    if (groups.back().job_id.empty() && !sh->job_id.empty()) {
+                        groups.back().job_id = sh->job_id;
+                    }
+                    if (!sh->exit_code.empty()) {
+                        groups.back().finished = true;
+                        groups.back().has_exit = true;
+                        try {
+                            groups.back().exit_code =
+                                std::stoi(sh->exit_code);
+                        } catch (...) {
+                        }
+                    }
+                    if (sh->cancelled || sh->timed_out) {
+                        groups.back().finished = true;
+                    }
+                    if (!sh->stdout_text.empty() &&
+                        groups.back().output.empty()) {
+                        groups.back().output = sh->stdout_text;
+                    }
+                }
+            }
+        }
+        // Cross-check running/finished status with jobs_snapshot_ (ShellJobInfo)
+        for (auto &g : groups) {
+            for (const auto &j : jobs_snapshot_) {
+                if (!g.job_id.empty() && j.id == g.job_id) {
+                    g.finished = j.finished;
+                    if (j.has_exit_code) {
+                        g.has_exit = true;
+                        g.exit_code = j.exit_code;
+                    }
+                    if (g.command == "shell" && !j.command.empty()) {
+                        g.command = j.command;
+                    }
+                }
+            }
+        }
+        // If jobs_snapshot_ has background jobs not present in groups, append them
+        for (const auto &j : jobs_snapshot_) {
+            bool found = false;
+            for (const auto &g : groups) {
+                if (g.job_id == j.id) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                TerminalGroup g;
+                g.job_id = j.id;
+                g.command = j.command;
+                g.finished = j.finished;
+                g.has_exit = j.has_exit_code;
+                g.exit_code = j.exit_code;
+                groups.push_back(std::move(g));
+            }
+        }
+        // Reverse so the most recent job group appears first in the pane.
+        std::reverse(groups.begin(), groups.end());
+        for (std::size_t i = 0; i < groups.size(); ++i) {
+            groups[i].group_index = i;
+            groups[i].key = groups[i].job_id.empty()
+                                ? ("g" + std::to_string(i))
+                                : ("job:" + groups[i].job_id);
+        }
+        return groups;
+    }
+
+float App::terminal_cards_total_height(
+    const std::vector<TerminalGroup> &groups) const {
+        float total = 0.0f;
+        for (const auto &g : groups) {
+            const bool has_io = !g.job_id.empty() && !g.finished;
+            total += (has_io ? 156.0f : 120.0f) + 10.0f;
+        }
+        return total;
+    }
+
+std::vector<TerminalCardLayout> App::compute_terminal_card_layouts(
+    const std::vector<TerminalGroup> &groups) const {
+        std::vector<TerminalCardLayout> out;
+        const Rect view = system_rect();
+        float y = view.y - view_state_.terminal_scroll;
+        for (std::size_t i = 0; i < groups.size(); ++i) {
+            const auto &g = groups[i];
+            const bool has_io = !g.job_id.empty() && !g.finished;
+            const float h = (has_io ? 156.0f : 120.0f);
+            if (y + h >= view.y - 20.0f && y <= view.y + view.height + 20.0f) {
+                TerminalCardLayout l;
+                l.group_pos = i;
+                l.has_io = has_io;
+                l.card = Rect{view.x, y, std::max(1.0f, view.width), h};
+                l.output = Rect{l.card.x + 8.0f, l.card.y + 30.0f,
+                                std::max(1.0f, l.card.width - 16.0f), 72.0f};
+                l.stop = Rect{l.card.x + l.card.width - 58.0f, l.card.y + 6.0f,
+                              48.0f, 24.0f};
+                if (has_io) {
+                    l.input = Rect{l.card.x + 8.0f, l.card.y + 108.0f,
+                                   std::max(1.0f, l.card.width - 16.0f), 32.0f};
+                }
+                out.push_back(l);
+            }
+            y += h + 10.0f;
+        }
+        return out;
+    }
+
+void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
+        const Rect view = system_rect();
+        if (view.width <= 1.0f || view.height <= 1.0f) {
+            return;
+        }
+        const std::vector<TerminalGroup> groups = build_terminal_groups();
+        const float total_h = terminal_cards_total_height(groups);
+        view_state_.terminal_scroll = std::clamp(
+            view_state_.terminal_scroll, 0.0f,
+            std::max(0.0f, total_h - view.height + 8.0f));
+
+        (void)canvas.base().push_clip(view);
+        if (groups.empty()) {
+            (void)canvas.draw_text(view.x + 6.0f, view.y + 24.0f,
+                                   "暂无 shell 作业分组", TextRole::label,
+                                   ThemeColor::text_dim);
+            (void)canvas.draw_text(view.x + 6.0f, view.y + 50.0f,
+                                   "发起 shell 命令后按作业显示终端卡片", TextRole::caption,
+                                   ThemeColor::text_dim);
+            (void)canvas.draw_text(view.x + 6.0f, view.y + 70.0f,
+                                   "可点上方「实时流」查看原始输出", TextRole::caption,
+                                   ThemeColor::text_dim);
+            (void)canvas.base().pop_clip();
+            return;
+        }
+        const auto layouts = compute_terminal_card_layouts(groups);
+        for (const auto &l : layouts) {
+            const TerminalGroup &g = groups[l.group_pos];
+            const bool running = !g.finished;
+            (void)canvas.fill(l.card, 10.0f, ThemeColor::elevated);
+            (void)canvas.stroke(l.card, 10.0f, 1.0f,
+                                running ? ThemeColor::accent : ThemeColor::line);
+
+            // Header command text (leave room for stop button & Badge on right)
+            const float reserved_right = l.has_io ? 150.0f : 88.0f;
+            const std::string cmd_shown = fit_text_to_width(
+                canvas, g.command,
+                std::max(24.0f, l.card.width - reserved_right - 18.0f),
+                TextRole::label);
+            (void)canvas.draw_text(l.card.x + 10.0f, l.card.y + 21.0f,
+                                   cmd_shown, TextRole::label, ThemeColor::text);
+
+            // Status badge
+            std::string exit_label; // 外层声明活到 draw_badge 结束
+            libliui::ui::BadgeDesc bd;
+            if (running) {
+                bd.label = "运行中";
+                bd.tone = libliui::ui::BadgeTone::accent;
+            } else if (g.has_exit) {
+                exit_label = "exit " + std::to_string(g.exit_code);
+                bd.label = exit_label;
+                bd.tone = (g.exit_code == 0) ? libliui::ui::BadgeTone::neutral
+                                             : libliui::ui::BadgeTone::danger;
+            } else {
+                bd.label = "完成";
+                bd.tone = libliui::ui::BadgeTone::neutral;
+            }
+            if (const auto bs = libliui::ui::measure_badge(canvas, bd)) {
+                const float bx = (l.has_io ? l.stop.x - bs->width - 6.0f
+                                          : l.card.x + l.card.width - bs->width - 10.0f);
+                (void)libliui::ui::draw_badge(
+                    canvas, {bx, l.card.y + 8.0f, bs->width, bs->height}, bd);
+            }
+
+            // Output preview box (latest lines tail-followed)
+            (void)canvas.fill(l.output, 7.0f, ThemeColor::fill);
+            (void)canvas.base().push_clip(
+                Rect{l.output.x + 2.0f, l.output.y + 2.0f,
+                     l.output.width - 4.0f, l.output.height - 4.0f});
+            std::string out_clean = display_clean_text(g.output);
+            // Collect non-empty lines and show the latest 3 lines (terminal tail-follow preview).
+            std::vector<std::string> lines;
+            std::size_t st = 0;
+            while (st <= out_clean.size()) {
+                const std::size_t en = out_clean.find('\n', st);
+                std::string line = en == std::string::npos
+                                       ? out_clean.substr(st)
+                                       : out_clean.substr(st, en - st);
+                if (!line.empty()) {
+                    lines.push_back(std::move(line));
+                }
+                if (en == std::string::npos) {
+                    break;
+                }
+                st = en + 1;
+            }
+            const std::size_t keep = 3;
+            const std::size_t start_l =
+                lines.size() > keep ? lines.size() - keep : 0;
+            float ty = l.output.y + 19.0f;
+            if (out_clean.empty()) {
+                (void)canvas.draw_text(
+                    l.output.x + 6.0f, ty,
+                    running ? "等待输出…" : "(无标准输出)", TextRole::caption,
+                    ThemeColor::faint);
+            } else {
+                for (std::size_t li = start_l; li < lines.size(); ++li) {
+                    const std::string ls = fit_text_to_width(
+                        canvas, lines[li],
+                        std::max(20.0f, l.output.width - 14.0f),
+                        TextRole::caption);
+                    (void)canvas.draw_text(l.output.x + 6.0f, ty, ls,
+                                           TextRole::caption,
+                                           ThemeColor::text_dim);
+                    ty += 21.0f;
+                }
+            }
+            (void)canvas.base().pop_clip();
+
+            if (l.has_io) {
+                const std::string stop_node =
+                    "jing.terminal.stop." + g.job_id;
+                libliui::ui::ButtonDesc sb;
+                sb.label = "停止";
+                sb.kind = libliui::ui::ButtonKind::secondary;
+                sb.height = 24.0f;
+                (void)draw_tracked_button(canvas, l.stop, sb,
+                                          stop_node.c_str());
+
+                const bool focused =
+                    view_state_.terminal_focus_job_id == g.key;
+                std::string draft;
+                if (focused && terminal_edit_) {
+                    draft = std::string(terminal_edit_->text());
+                } else {
+                    const auto it = view_state_.terminal_drafts.find(g.key);
+                    if (it != view_state_.terminal_drafts.end()) {
+                        draft = it->second;
+                    }
+                }
+                libliui::ui::TextFieldDesc tf;
+                tf.value = draft;
+                tf.placeholder = "输入命令回车发送…";
+                tf.state = focused ? libliui::ui::TextFieldState::focused
+                                  : libliui::ui::TextFieldState::none;
+                tf.height = 32.0f;
+                (void)libliui::ui::draw_text_field(canvas, l.input, tf);
+                if (focused && terminal_edit_) {
+                    const std::size_t cur = std::min(terminal_edit_->cursor(),
+                                                     draft.size());
+                    const auto cw = canvas.measure_text(
+                        draft.substr(0, cur), TextRole::label, ThemeColor::text);
+                    const float cx = std::min(
+                        l.input.x + 11.0f + (cw ? *cw : 0.0f),
+                        l.input.x + l.input.width - 6.0f);
+                    (void)canvas.fill({cx, l.input.y + 7.0f, 2.0f,
+                                       l.input.height - 14.0f},
+                                      0.0f, ThemeColor::accent);
+                }
+            }
+        }
+        (void)canvas.base().pop_clip();
+
+        // Slim scrollbar indicator for long card lists
+        if (total_h > view.height + 8.0f) {
+            const float track_h = view.height;
+            const float thumb_h = std::max(28.0f, track_h * (track_h / total_h));
+            const float max_s = std::max(1.0f, total_h - track_h);
+            const float thumb_y =
+                view.y + (track_h - thumb_h) *
+                             std::clamp(view_state_.terminal_scroll / max_s,
+                                        0.0f, 1.0f);
+            (void)canvas.fill(
+                {view.x + view.width - 5.0f, thumb_y, 3.0f, thumb_h},
+                1.5f, ThemeColor::line);
+        }
+    }
+
 void App::search_refresh() {
         search_hits_.clear();
         if (!session_store) {
@@ -1595,6 +2095,17 @@ void App::handle_text(const TextInputEvent &event) {
             kimi_input_focused_) {
             if (kimi_edit_) {
                 (void)kimi_edit_->apply_text_input(event);
+            }
+            request_frame();
+            return;
+        }
+        if (!view_state_.terminal_focus_job_id.empty()) {
+            if (account_panel_open_ || model_menu_open_ ||
+                permission_menu_open_) {
+                return;
+            }
+            if (terminal_edit_) {
+                (void)terminal_edit_->apply_text_input(event);
             }
             request_frame();
             return;

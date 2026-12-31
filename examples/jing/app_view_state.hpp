@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <unordered_map>
 
 // FE-01 前端视图状态与统一布局快照（应用层内部头文件，无公共 C ABI）。
@@ -47,6 +48,13 @@ struct JingUiViewState {
     std::set<std::uint64_t> expanded_tool_entries;
     // FE-08 统一卡片展开状态 map（工具/shell/附件卡片展开与否的唯一数据源，替代零散 set）。
     std::unordered_map<std::uint64_t, bool> card_expanded_map;
+
+    // FE-09 右栏折叠与视图模式（0=按作业分组终端卡片，1=原始实时流）与 PTY 输入状态。
+    bool right_panel_collapsed = false;
+    int system_view_mode = 0;
+    float terminal_scroll = 0.0f;
+    std::string terminal_focus_job_id;
+    std::map<std::string, std::string> terminal_drafts;
 
     // 输入焦点状态
     bool host_input_focused = false;

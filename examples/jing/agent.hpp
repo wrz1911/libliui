@@ -698,6 +698,9 @@ public:
     // Ask a running job to stop without waiting for it (safe on the UI
     // thread); returns false for an unknown job id.
     bool request_stop_job(std::string_view job_id);
+    // FE-09 右栏终端卡片 PTY 输入行使用的 public 转发（内部复用 shell_input 校验与写入）。
+    [[nodiscard]] std::string write_shell_input(std::string_view job_id,
+                                               std::string_view data);
     // Re-run one historical shell command from the operation ledger only
     // when it is on the read-only allowlist and would not prompt for
     // approval. Safe for the UI thread; no operation/ledger row is created.

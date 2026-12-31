@@ -4654,6 +4654,14 @@ std::string Agent::stop_shell(std::string_view arguments) {
            shell_result_text(*result, pid, settings_.store_artifact);
 }
 
+std::string Agent::write_shell_input(std::string_view job_id,
+                                     std::string_view data) {
+    nlohmann::json args;
+    args["job_id"] = std::string(job_id);
+    args["data"] = std::string(data);
+    return shell_input(args.dump());
+}
+
 std::string Agent::shell_input(std::string_view arguments) {
     nlohmann::json parsed;
     try {

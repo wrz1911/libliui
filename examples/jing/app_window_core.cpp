@@ -27,6 +27,9 @@ App::App() {
             search_edit_.emplace(std::move(*created));
         }
         if (auto created = TextEdit::create(false)) {
+            terminal_edit_.emplace(std::move(*created));
+        }
+        if (auto created = TextEdit::create(false)) {
             host_edit_.emplace(std::move(*created));
         }
         if (auto created = TextEdit::create(false)) {
@@ -3451,10 +3454,14 @@ bool App::handle_column_splitter_pointer(const PointerEvent &event) {
             event.button == PointerButton::left) {
             const auto left_hit = libliui::ui::hit_splitter(
                 left_spec.desc, left_spec.area, event.x, event.y);
-            const auto right_hit = libliui::ui::hit_splitter(
-                right_spec.desc, right_spec.area, event.x, event.y);
+            bool right_hit_bool = false;
+            if (!view_state_.right_panel_collapsed) {
+                const auto rh = libliui::ui::hit_splitter(
+                    right_spec.desc, right_spec.area, event.x, event.y);
+                right_hit_bool = rh && *rh;
+            }
             const bool hit_l = left_hit && *left_hit;
-            const bool hit_r = !hit_l && right_hit && *right_hit;
+            const bool hit_r = !hit_l && right_hit_bool;
             if (!hit_l && !hit_r) {
                 return false;
             }
@@ -4505,6 +4512,18 @@ void App::handle_pointer(const PointerEvent &event) {
             update_column_splitter_hover(event.x, event.y);
         }
         if (event.type == PointerEventType::scroll) {
+            if (!view_state_.right_panel_collapsed &&
+                view_state_.system_view_mode == 0 &&
+                contains(system_rect(), event.x, event.y)) {
+                const Rect sv = system_rect();
+                const float total_h =
+                    terminal_cards_total_height(build_terminal_groups());
+                view_state_.terminal_scroll = std::clamp(
+                    view_state_.terminal_scroll + event.scroll_y, 0.0f,
+                    std::max(0.0f, total_h - sv.height + 8.0f));
+                request_frame();
+                return;
+            }
             if (contains(sidebar_rect(), event.x, event.y)) {
                 const float previous = sidebar_scroll_target_;
                 sidebar_scroll_target_ = std::clamp(
@@ -4565,6 +4584,55 @@ void App::handle_pointer(const PointerEvent &event) {
             return;
         }
         if (handle_column_splitter_pointer(event)) {
+            return;
+        }
+        if (contains(right_collapse_button_rect(), event.x, event.y)) {
+            toggle_right_panel_collapsed();
+            return;
+        }
+        if (!view_state_.right_panel_collapsed &&
+            contains(system_segmented_rect(), event.x, event.y)) {
+            const Rect seg = system_segmented_rect();
+            const int idx = (event.x - seg.x < seg.width * 0.5f) ? 0 : 1;
+            view_state_.system_view_mode = idx;
+            if (session_store) {
+                (void)session_store->set_app_setting(
+                    "system_view_mode", std::to_string(idx));
+            }
+            if (idx == 1) {
+                set_terminal_input_focus("");
+            }
+            world_dirty_ = true;
+            request_frame();
+            return;
+        }
+        if (!view_state_.right_panel_collapsed &&
+            view_state_.system_view_mode == 0 &&
+            contains(system_rect(), event.x, event.y)) {
+            const auto groups = build_terminal_groups();
+            const auto layouts = compute_terminal_card_layouts(groups);
+            bool handled = false;
+            for (const auto &l : layouts) {
+                const auto &g = groups[l.group_pos];
+                if (l.has_io && contains(l.stop, event.x, event.y)) {
+                    if (agent) {
+                        (void)agent->request_stop_job(g.job_id);
+                        status = "正在停止 " + g.job_id;
+                        refresh_jobs_snapshot();
+                    }
+                    handled = true;
+                    break;
+                }
+                if (l.has_io && contains(l.input, event.x, event.y)) {
+                    set_terminal_input_focus(g.key);
+                    handled = true;
+                    break;
+                }
+            }
+            if (!handled) {
+                set_terminal_input_focus("");
+            }
+            request_frame();
             return;
         }
         if (contains(sidebar_search_field_rect(), event.x,
@@ -5089,6 +5157,11 @@ void App::handle_key(const KeyEvent &event) {
                 set_search_focus(true);
             }
             return;
+        }
+        if (!view_state_.terminal_focus_job_id.empty()) {
+            if (handle_terminal_input_key(event)) {
+                return;
+            }
         }
         if (search_focused_) {
             if (!search_edit_) {
@@ -5692,6 +5765,18 @@ void App::prepare_frame_data() {
             &collapsed_process_entries_;
         entry_render_context_.card_expanded =
             &view_state_.card_expanded_map;
+        if (!right_pref_loaded_) {
+            right_pref_loaded_ = true;
+            if (session_store) {
+                view_state_.right_panel_collapsed =
+                    session_store->app_setting("right_collapsed")
+                        .value_or("0") == "1";
+                view_state_.system_view_mode =
+                    session_store->app_setting("system_view_mode")
+                        .value_or("0") == "1" ? 1 : 0;
+            }
+        }
+        set_right_panel_collapsed(view_state_.right_panel_collapsed);
         set_column_width_overrides(view_state_.sidebar_width_px,
                                    view_state_.right_width_px);
         sync_composer_metrics();
@@ -6306,9 +6391,13 @@ void App::draw(Canvas &base, const Theme &theme) {
             status_desc.role = TextRole::caption;
             status_desc.color = ThemeColor::text_dim;
             status_desc.align = libliui::ui::LabelAlign::right;
+            const float status_right_edge =
+                view_state_.right_panel_collapsed
+                    ? (window_width - 60.0f)
+                    : (center.x + center.width - 20.0f);
             (void)libliui::ui::draw_label(
                 canvas,
-                {center.x + center.width - 250.0f, center.y + 26.0f,
+                {status_right_edge - 230.0f, center.y + 26.0f,
                  230.0f, 24.0f},
                 status_desc);
         }
@@ -6511,11 +6600,9 @@ void App::draw(Canvas &base, const Theme &theme) {
             }
         }
 
-        (void)canvas.draw_text(right.x + 18.0f, right.y + 42.0f, "系统",
+        if (!view_state_.right_panel_collapsed) {
+        (void)canvas.draw_text(right.x + 18.0f, right.y + 36.0f, "系统",
                                TextRole::title, ThemeColor::text);
-        (void)canvas.draw_text(right.x + 18.0f, right.y + 62.0f,
-                               "控制 · shell I/O", TextRole::caption,
-                               ThemeColor::text_dim);
         {
             std::size_t running_jobs = 0;
             for (const auto &job : jobs_snapshot_) {
@@ -6568,15 +6655,49 @@ void App::draw(Canvas &base, const Theme &theme) {
                  20.0f},
                 live);
         }
-        draw_entries_view(canvas, entries_snapshot, system_view_cache_,
-                          document_tester,
-                          Entry::Channel::system,
-                          system_rect(),
-                          "系统调用、shell 命令和输入输出会显示在这里。",
-                          system_scroll_, system_scroll_to_bottom_,
-                          current_session, &text_selection_,
-                          &system_scroll_target_, false, false, nullptr,
-                          0, &App::draw_entry_image_overlay, this);
+        }
+        if (!view_state_.right_panel_collapsed) {
+            static const std::array<std::string_view, 2> kSysSegLabels{
+                "终端卡片", "实时流"};
+            libliui::ui::SegmentedDesc seg;
+            seg.labels = kSysSegLabels;
+            seg.selected = view_state_.system_view_mode;
+            seg.hovered = -1;
+            seg.proportional = false;
+            seg.height = 30.0f;
+            if (view_state_.pointer_inside &&
+                contains(system_segmented_rect(), view_state_.pointer_x,
+                         view_state_.pointer_y)) {
+                const Rect sr = system_segmented_rect();
+                seg.hovered =
+                    (view_state_.pointer_x - sr.x < sr.width * 0.5f) ? 0 : 1;
+            }
+            (void)libliui::ui::draw_segmented(
+                canvas, system_segmented_rect(), seg);
+            if (view_state_.system_view_mode == 0) {
+                draw_terminal_cards_view(canvas);
+            } else {
+                draw_entries_view(canvas, entries_snapshot, system_view_cache_,
+                                  document_tester,
+                                  Entry::Channel::system,
+                                  system_rect(),
+                                  "系统调用、shell 命令和输入输出会显示在这里。",
+                                  system_scroll_, system_scroll_to_bottom_,
+                                  current_session, &text_selection_,
+                                  &system_scroll_target_, false, false, nullptr,
+                                  0, &App::draw_entry_image_overlay, this);
+            }
+        }
+        {
+            libliui::ui::IconButtonDesc cb;
+            cb.icon = view_state_.right_panel_collapsed ? "chevron-left"
+                                                       : "chevron-right";
+            cb.size = view_state_.right_panel_collapsed ? 30.0f : 28.0f;
+            cb.icon_size = 14.0f;
+            cb.active = view_state_.right_panel_collapsed;
+            (void)libliui::ui::draw_icon_button(
+                canvas, right_collapse_button_rect(), cb);
+        }
         if (conversation_view_cache_.last_content_height !=
                 conversation_height_before ||
             system_view_cache_.last_content_height !=

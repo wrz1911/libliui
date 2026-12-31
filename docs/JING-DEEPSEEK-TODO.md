@@ -2597,13 +2597,44 @@ custom leaf，原因是：
 >   单跑 `tests/jing/test_jing_smoke.py`、`test_jing_process_fold.py`、`test_jing_jobs.py` 均 **rc=0**；附加审批/契约回归
 >   `test_jing_background_modal.py`、`test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1`）也均 **rc=0**。
 
-#### FE-09 右栏系统 I/O 面板重构与整体折叠
+#### FE-09 右栏系统 I/O 面板重构与整体折叠（已完成，2027-01-01）
 
 - **内容**：支持右栏一键折叠/展开与拖拽宽度；默认提供“按作业分组的终端卡片”视图（命令、
   状态 badge、实时输出、PTY 输入行调 `shell_input`、停止按钮调 `shell_stop`），保留
   `segmented` 可切回“原始实时流”视图；超长输出走现有 artifact 截断预览保护性能。
 - **增量验证**：LAP 发起一个假 shell 任务，在右栏节点上找到停止按钮与输出文本节点并
   验证停止生效；单跑 `test_jing_stream.py`（或 shell 相关定点脚本）。
+
+> **完成记录（2027-01-01）**：
+> - **右栏一键折叠/展开与拖拽宽度**：拖拽调宽沿用 `FE-04` 已实现的右栏 `Splitter` 把手（宽度存 `app_settings.right_width`）。
+>   新增 `jing.right.collapse` 常驻 World 按钮节点与屏幕右上角折叠 `icon_button`（展开态在“系统”标题与“作业”按钮之间、
+>   折叠态位于窗口右上角 `active=true` 带底色显示 `chevron-left`），状态持久化到 `app_settings.right_collapsed`；折叠时
+>   `resolve_column_pair_for` 把右栏宽度归零（中栏自动占满宽度），右栏全部子内容隐藏，展开后精确恢复。折叠态禁用右分隔条拖拽。
+> - **默认“按作业分组的终端卡片”视图 + `ui::Segmented` 切换**：右栏标题下新增 `ui::Segmented`（“终端卡片”/“实时流”，默认
+>   `0` 终端卡片并持久化 `app_settings.system_view_mode`），`system_rect()` 下移至 `panel.y+90` 为分段栏留出空间。
+>   - **分组数据（不偷消费模型缓冲）**：绝不调用 `shell_poll` 偷读模型输出；按 `system` 流顺序把 `shell`/`shell · 命令` 作为新组起点、
+>     后续 `shell · stdout`/`stderr` 归入该组输出（规范换行、上限 24KB 尾部截断），并用含“结果”的 shell 条目 `parse_shell_display`
+>     取得 `job_id`/`exit_code` 与 `jobs_snapshot_`（`ShellJobInfo`）交叉同步完成状态；`jobs_snapshot_` 中未匹配的后台 job 也会补成卡片，
+>     最新组排在最上方。每张卡片固定几何公式高度（活跃带输入 156px、完成 120px + 间距 10px），只排视口内可见卡片并支持滚轮滚动与细滚动条。
+>   - **卡片内容**：命令标题（宽度截断避让右侧）+ 状态 `Badge`（运行中 `accent`、按退出码 `exit N`（0 neutral / 非零 danger）或 `完成`）
+>     + 最新 3 个非空行尾行实时输出预览（圆角浅底预览框内裁剪绘制）；活跃 job 右侧提供“停止”按钮（调 UI 线程安全的
+>     `Agent::request_stop_job`，对应新增 World 节点 `jing.terminal.stop.<job_id>`）与 PTY 输入行（`ui::TextField` 绘制，点击聚焦
+>     共享 `terminal_edit_`，支持普通文本、IME `apply_text_input`、Backspace/Delete、方向/Home/End、Ctrl+A/C 与草稿暂存，`Enter`
+>     调用新增的 `Agent` public 薄包装 `write_shell_input(job_id, text + "\n")`（内部复用 private `shell_input` 逻辑）写入作业 stdin）。
+>   - **World 节点（增量新增，不占用 `jing.jobs.stop.<index>` 面板下标 ID）**：`jing.terminal` 容器、`jing.terminal.output.<key>`
+>     输出文本节点（`value` 保留尾部最多 16KB 输出）、`jing.terminal.stop.<job_id>` 停止按钮（支持 `invoke`）、
+>     `jing.terminal.input.*` 输入框节点；`compute_terminal_card_layouts` 统一供绘制、鼠标点击和 `sync_world` bounds 三方同源。
+> - **踩坑修复记录**：折叠状态全局同步最初漏在展开分支立即执行，导致 `world_action` 内紧接着的 `sync_world()` 混用了旧全局宽度把
+>   `jing.wish` bounds 停在折叠宽度，改为无条件立即同步 `set_right_panel_collapsed` 后修复；脚本替换 5 处包装函数时漏 `put` 写回内存
+>   字典也已修正；输出拼接空行和预览只露一行的问题已改为规范换行+最后 3 个非空行尾行预览。
+> - **验证**：增量构建 `libliui_jing` 通过、新增代码零警告。自定义 LAP 用 `shell`（`observe_ms=300` 自动转后台、`stdin:true`）发起
+>   真实后台循环 shell 任务实测全过：右栏默认显示终端卡片，找到 `jing.terminal` 容器、`jing.terminal.stop.shell-1` 停止按钮节点与
+>   `jing.terminal.output.*` 输出节点（含真实 `bg-tick-*` 流式 stdout）；点击输入行聚焦注入 `hello-pty` 并按 `Return` 后收到真实回显
+>   `GOT:hello-pty`（验证 `shell_input` 链路真实生效）；invoke 停止按钮后 job 被停止且停止按钮消失；鼠标点击 `segmented` 在终端卡片与
+>   实时流之间双向切换正常；invoke `jing.right.collapse` 折叠后 `jing.wish` 宽度由 `788.8` 增至 `896.0`（达到卡片宽 912 上限），再 invoke
+>   展开精确恢复 `788.8`。截图核对尾行 3 行输出、Badge、停止按钮、PTY 输入行和折叠展开按钮视觉协调。单跑 `test_jing_stream.py`、
+>   `test_jing_jobs.py`、`test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1`）均 **rc=0**（坐标微调后复跑 `test_jing_stream.py` 亦 rc=0）。
+>   （窄屏自动抽屉式覆盖面板属后续增强，本步骤已完整交付手动一键折叠/展开与拖拽宽度，满足本条验收。）
 
 #### FE-10 模态确认对话框、Toast 轻提示、加载反馈与 Tooltip
 

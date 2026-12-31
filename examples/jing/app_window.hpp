@@ -9,6 +9,7 @@
 #include <libliui/ui/behavior.hpp>
 #include <libliui/ui/menu_button.hpp>
 #include <libliui/ui/menu.hpp>
+#include <libliui/ui/segmented.hpp>
 #include <unordered_map>
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
@@ -21,6 +22,26 @@ namespace rpcmsg = jing::rpcmsg;
 namespace rpcsrv = jing::rpcserver;
 
 namespace jing::app {
+
+struct TerminalGroup {
+    std::size_t group_index = 0;
+    std::string key;       // 稳定 key（job_id 或 g<index>）
+    std::string command;
+    std::string output;
+    std::string job_id;
+    bool finished = false;
+    bool has_exit = false;
+    int exit_code = 0;
+};
+
+struct TerminalCardLayout {
+    std::size_t group_pos = 0;
+    Rect card;
+    Rect output;
+    Rect stop;
+    Rect input;
+    bool has_io = false;
+};
 
 struct JingMenuEntry {
     std::string label;
@@ -737,6 +758,15 @@ void draw_tracked_menu_button(libliui::ui::Canvas &canvas, const Rect &rect,
                               libliui::ui::MenuButtonDesc desc,
                               const char *action_node = nullptr);
 void sync_composer_metrics();
+void toggle_right_panel_collapsed();
+void set_terminal_input_focus(const std::string &key);
+bool handle_terminal_input_key(const KeyEvent &event);
+void submit_terminal_input();
+std::vector<TerminalGroup> build_terminal_groups() const;
+float terminal_cards_total_height(const std::vector<TerminalGroup> &groups) const;
+std::vector<TerminalCardLayout> compute_terminal_card_layouts(
+    const std::vector<TerminalGroup> &groups) const;
+void draw_terminal_cards_view(libliui::ui::Canvas &canvas);
 void feed_pointer_to_behavior(const PointerEvent &event);
 bool handle_tab_focus_or_escape(const KeyEvent &event);
 bool handle_column_splitter_pointer(const PointerEvent &event);
@@ -892,6 +922,8 @@ void set_search_focus(bool focused);
 std::optional<TextEdit> input_edit_;
 
 std::optional<TextEdit> search_edit_;
+std::optional<TextEdit> terminal_edit_;
+bool right_pref_loaded_ = false;
 
 std::optional<TextEdit> host_edit_;
 

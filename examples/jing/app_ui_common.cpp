@@ -31,11 +31,12 @@ float right_width_for(float w) {
 namespace {
 float g_left_width_override_px = 0.0f;
 float g_right_width_override_px = 0.0f;
+bool g_right_collapsed = false;
 }
 
 void resolve_column_pair_for(float w, float left_override_px,
                              float right_override_px, float &left_out,
-                             float &right_out) {
+                             float &right_out, bool right_collapsed) {
     float left = 0.0f;
     if (left_override_px > 0.0f && std::isfinite(left_override_px)) {
         left = std::clamp(left_override_px, 200.0f,
@@ -61,6 +62,9 @@ void resolve_column_pair_for(float w, float left_override_px,
         const float rest = excess - right_cut;
         left = std::max(190.0f, left - rest);
     }
+    if (right_collapsed) {
+        right = 0.0f;
+    }
     left_out = left;
     right_out = right;
 }
@@ -70,17 +74,23 @@ void set_column_width_overrides(float left_px, float right_px) {
     g_right_width_override_px = right_px;
 }
 
+void set_right_panel_collapsed(bool collapsed) {
+    g_right_collapsed = collapsed;
+}
+
 float effective_sidebar_width(float w) {
     float l = 0.0f, r = 0.0f;
     resolve_column_pair_for(w, g_left_width_override_px,
-                            g_right_width_override_px, l, r);
+                            g_right_width_override_px, l, r,
+                            g_right_collapsed);
     return l;
 }
 
 float effective_right_width(float w) {
     float l = 0.0f, r = 0.0f;
     resolve_column_pair_for(w, g_left_width_override_px,
-                            g_right_width_override_px, l, r);
+                            g_right_width_override_px, l, r,
+                            g_right_collapsed);
     return r;
 }
 
@@ -132,21 +142,24 @@ ColumnSplitterSpec right_column_splitter_for(float w, float h, float left_w,
 Rect sidebar_rect_for(float w, float h) {
     float l = 0.0f, r = 0.0f;
     resolve_column_pair_for(w, g_left_width_override_px,
-                            g_right_width_override_px, l, r);
+                            g_right_width_override_px, l, r,
+                            g_right_collapsed);
     return Rect{0.0f, 0.0f, l, h};
 }
 
 Rect center_rect_for(float w, float h) {
     float l = 0.0f, r = 0.0f;
     resolve_column_pair_for(w, g_left_width_override_px,
-                            g_right_width_override_px, l, r);
+                            g_right_width_override_px, l, r,
+                            g_right_collapsed);
     return Rect{l, 0.0f, std::max(0.0f, w - l - r), h};
 }
 
 Rect right_rect_for(float w, float h) {
     float l = 0.0f, r = 0.0f;
     resolve_column_pair_for(w, g_left_width_override_px,
-                            g_right_width_override_px, l, r);
+                            g_right_width_override_px, l, r,
+                            g_right_collapsed);
     return Rect{w - r, 0.0f, r, h};
 }
 
@@ -925,8 +938,23 @@ std::vector<SidebarSessionItem> sidebar_session_items(const std::vector<jing::Se
 
 Rect system_rect() {
     const Rect panel = right_rect();
-    return Rect{panel.x + 14.0f, panel.y + 84.0f, panel.width - 28.0f,
-                panel.height - 100.0f};
+    return Rect{panel.x + 14.0f, panel.y + 90.0f,
+                std::max(0.0f, panel.width - 28.0f),
+                std::max(40.0f, panel.height - 106.0f)};
+}
+
+Rect right_collapse_button_rect() {
+    const Rect panel = right_rect();
+    if (g_right_collapsed) {
+        return Rect{window_width - 42.0f, 20.0f, 30.0f, 30.0f};
+    }
+    return Rect{panel.x + panel.width - 214.0f, panel.y + 21.0f, 28.0f, 28.0f};
+}
+
+Rect system_segmented_rect() {
+    const Rect panel = right_rect();
+    return Rect{panel.x + 14.0f, panel.y + 50.0f,
+                std::max(0.0f, panel.width - 28.0f), 30.0f};
 }
 
 Rect system_action_rect() {
@@ -4193,7 +4221,8 @@ LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
     snap.header_height = 72.0f;
     float left_w = 0.0f, right_w = 0.0f;
     resolve_column_pair_for(win_w, view_state.sidebar_width_px,
-                            view_state.right_width_px, left_w, right_w);
+                            view_state.right_width_px, left_w, right_w,
+                            view_state.right_panel_collapsed);
     snap.sidebar = Rect{0.0f, 0.0f, left_w, win_h};
     snap.center = Rect{left_w, 0.0f, std::max(0.0f, win_w - left_w - right_w), win_h};
     snap.right = Rect{win_w - right_w, 0.0f, right_w, win_h};

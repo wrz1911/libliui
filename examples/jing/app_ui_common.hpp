@@ -206,7 +206,8 @@ float right_width_for(float w);
 // FE-04 栏宽单一来源：override_px<=0 用默认比例宽度；>0 为用户偏好宽度并在当前窗口宽度下临时 clamp。
 void resolve_column_pair_for(float w, float left_override_px,
                              float right_override_px, float &left_out,
-                             float &right_out);
+                             float &right_out, bool right_collapsed = false);
+void set_right_panel_collapsed(bool collapsed);
 void set_column_width_overrides(float left_px, float right_px);
 float effective_sidebar_width(float w);
 float effective_right_width(float w);
@@ -696,6 +697,8 @@ std::vector<SidebarSessionItem> sidebar_session_items(
     const std::vector<jing::SessionSummary> &sessions);
 
 Rect system_rect();
+Rect right_collapse_button_rect();
+Rect system_segmented_rect();
 
 Rect system_action_rect();
 
