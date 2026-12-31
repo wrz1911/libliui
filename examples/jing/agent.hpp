@@ -125,6 +125,12 @@ struct AgentSettings {
     // shell_command_read_only() skip the approval prompt. Set false to
     // require approval for every shell command.
     bool readonly_shell_auto_approve = true;
+    // Linux Landlock 执行沙箱（ARCH-7）：默认开启（内核 ABI >= 3 可用时生效）。
+    // 开启后 read_only 模式 shell 在只读内核沙箱内免审批执行（无需字符串白名单证明）；
+    // workspace_write 模式的白名单免审批只读命令进只读内核沙箱（白名单仅作额外收窄而非唯一安全边界），
+    // 非白名单命令仍弹审批，批准后走原执行器（保留用户授权写 /tmp 等临时目录的合理预期与全部交互/后台机制）。
+    // 设为 false 或内核不支持（ABI < 3）时回退为字符串只读分类器 + 原审批策略。
+    bool landlock_sandbox_enabled = true;
     // Per-stream ceiling for buffered shell output that shell_poll has not
     // drained yet. When a command floods stdout/stderr without polling, only
     // the newest bytes are kept and the dropped count is reported. 0 means

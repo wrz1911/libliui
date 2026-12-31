@@ -1,4 +1,5 @@
 #include "agent.hpp"
+#include "landlock_sandbox.hpp"
 
 #include <png.h>
 #include <turbojpeg.h>
@@ -4096,20 +4097,33 @@ std::string Agent::run_shell(std::string_view arguments) {
     const std::uint32_t effective_timeout_ms =
         timeout_ms == 0 ? std::numeric_limits<std::uint32_t>::max()
                         : timeout_ms;
+    const bool sandbox_on = settings_.landlock_sandbox_enabled &&
+                            jing::landlock_sandbox_supported() && !tty &&
+                            !use_stdin;
+    ShellSandboxMode sb_mode = ShellSandboxMode::none;
     const bool readonly_auto =
         settings_.readonly_shell_auto_approve &&
         shell_command_read_only(command);
     if (settings_.permission_mode == PermissionMode::read_only) {
-        // 可查看 mode still allows the conservative read-only allowlist;
-        // everything else is denied without prompting.
-        if (!readonly_auto) {
+        if (sandbox_on) {
+            // ARCH-7：只读模式命令直接在只读 Landlock 内核沙箱中免审批执行，
+            // 由内核保证不能写文件/建删目录/截断，不再以字符串白名单作为安全证明。
+            sb_mode = ShellSandboxMode::read_only;
+        } else if (!readonly_auto) {
             return "当前权限为“可查看”，只能执行只读检查命令。";
         }
     } else if (settings_.permission_mode ==
-                   PermissionMode::workspace_write &&
-               approval_) {
-        if (!readonly_auto && !approval_(command)) {
-            return "用户拒绝执行此命令。";
+                   PermissionMode::workspace_write) {
+        if (readonly_auto) {
+            // 白名单只读命令免审批；开启沙箱时放进只读内核沙箱，使白名单不再是唯一安全边界。
+            if (sandbox_on) {
+                sb_mode = ShellSandboxMode::read_only;
+            }
+        } else if (approval_) {
+            // 非白名单命令维持弹审批；批准后走原成熟执行器（保留交互/后台/临时目录写入语义）。
+            if (!approval_(command)) {
+                return "用户拒绝执行此命令。";
+            }
         }
     }
     if (stop_requested()) {
@@ -4160,7 +4174,7 @@ std::string Agent::run_shell(std::string_view arguments) {
     job->worker = std::jthread(
         [this, raw = job.get(), stdin_read, tty,
          control = job->control, use_stdin, tty_rows, tty_cols,
-         effective_timeout_ms]() {
+         effective_timeout_ms, sb_mode]() {
         ShellJob *job = raw;
         const std::filesystem::path cgroup =
             shell_ ? std::filesystem::path{}
@@ -4225,7 +4239,16 @@ std::string Agent::run_shell(std::string_view arguments) {
             }
         };
         std::expected<libliui::native::RunResult, std::string> result;
-        if (tty && !shell_) {
+        if (sb_mode != ShellSandboxMode::none && !shell_ && !tty) {
+            auto sb = jing::run_shell_sandboxed(
+                job->command, effective_timeout_ms, sb_mode,
+                settings_.workspace_root.string(), stream, continue_run, started);
+            if (!sb) {
+                result = std::unexpected(sb.error());
+            } else {
+                result = std::move(*sb);
+            }
+        } else if (tty && !shell_) {
             auto pty = libliui::native::shell_run_pty(
                 job->command, effective_timeout_ms, tty_rows,
                 tty_cols, stream, continue_run, pty_started);

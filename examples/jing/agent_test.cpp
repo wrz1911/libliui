@@ -1,5 +1,6 @@
 #include "agent.hpp"
 #include "model_catalog.hpp"
+#include "landlock_sandbox.hpp"
 #include <libliui/desktop/desktop.h>
 
 static std::string base64_encode_bytes_for_test(std::string_view data) {
@@ -2935,6 +2936,8 @@ int main() {
             return assistant_text_response("只读权限检查完成。");
         };
         jing::AgentSettings read_only_settings = settings;
+        // 显式关闭 Landlock 沙箱，验证字符串白名单回退分支保持原行为。
+        read_only_settings.landlock_sandbox_enabled = false;
         read_only_settings.permission_mode =
             jing::PermissionMode::read_only;
         read_only_settings.workspace_root = workspace;
@@ -4807,6 +4810,7 @@ int main() {
         // read_only ("可查看") allows the conservative read-only
         // allowlist and denies everything else without prompting.
         jing::AgentSettings ro_settings = settings;
+        ro_settings.landlock_sandbox_enabled = false;  // 测字符串分类器回退分支
         ro_settings.permission_mode = jing::PermissionMode::read_only;
         ro_settings.shell_observe_ms = 3000;
         ro_settings.workspace_root =
@@ -7177,6 +7181,163 @@ int main() {
         check(last_amsg_text.find("参考来源") != std::string::npos &&
                   last_amsg_text.find("[冰岛官方](https://a.example/ic)") != std::string::npos,
               "assistant_message display text renders deduplicated citation links");
+    }
+
+    {
+        // ARCH-7：Linux Landlock 内核执行沙箱实测（ABI >= 3 可用时验证内核拒绝一切写绕过，不可用则如实 skip）。
+        if (!jing::landlock_sandbox_supported()) {
+            std::printf("skip: kernel Landlock ABI < 3, sandbox tests skipped (fallback policy applies)\n");
+        } else {
+            const std::string base_dir =
+                "/tmp/jing-landlock-test-" + std::to_string(::getpid());
+            std::error_code ec;
+            std::filesystem::remove_all(base_dir, ec);
+            const std::filesystem::path ws = std::filesystem::path(base_dir) / "workspace";
+            std::filesystem::create_directories(ws, ec);
+            const std::filesystem::path victim = std::filesystem::path(base_dir) / "victim.txt";
+            {
+                std::ofstream vf(victim, std::ios::trunc);
+                vf << "ORIGINAL_DATA";
+            }
+            const std::string victim_s = victim.string();
+            const std::string probe1 = (std::filesystem::path(base_dir) / "probe1.txt").string();
+            const std::string probe2 = (std::filesystem::path(base_dir) / "probe2.txt").string();
+            const std::string probe3 = (std::filesystem::path(base_dir) / "probe3.txt").string();
+
+            auto noop_stream = [](bool, std::string_view) { return true; };
+            auto keep_running = []() { return true; };
+            auto noop_started = [](std::int32_t) {};
+
+            // 1) 只读沙箱：/dev/null 写放行与正常只读管道命令成功
+            auto r_null = jing::run_shell_sandboxed(
+                "echo test > /dev/null && echo hello_ro | cat 2>/dev/null",
+                5000, jing::ShellSandboxMode::read_only, ws.string(),
+                noop_stream, keep_running, noop_started);
+            check(r_null.has_value() && r_null->exit_code == 0 &&
+                      r_null->stdout_text.find("hello_ro") != std::string::npos,
+                  "read-only Landlock sandbox allows normal read commands and /dev/null redirect");
+
+            // 2) 只读沙箱：重定向写、覆盖写、truncate、命令替换混淆、子 shell 写全被内核拒绝
+            const std::string evil_cmd =
+                "echo hacked > " + victim_s + "; " +
+                "echo x > " + probe1 + "; " +
+                "( echo sub > " + probe2 + " ) ; " +
+                "printf y | tee " + probe3 + " >/dev/null; " +
+                "truncate -s 0 " + victim_s + "; " +
+                "for f in " + victim_s + "; do echo loop >> $f; done";
+            auto r_evil = jing::run_shell_sandboxed(
+                evil_cmd, 5000, jing::ShellSandboxMode::read_only, ws.string(),
+                noop_stream, keep_running, noop_started);
+            std::string victim_after;
+            {
+                std::ifstream vf(victim);
+                victim_after.assign((std::istreambuf_iterator<char>(vf)),
+                                    std::istreambuf_iterator<char>());
+            }
+            check(r_evil.has_value() && r_evil->exit_code != 0 &&
+                      victim_after == "ORIGINAL_DATA" &&
+                      !std::filesystem::exists(probe1) &&
+                      !std::filesystem::exists(probe2) &&
+                      !std::filesystem::exists(probe3),
+                  "read-only Landlock sandbox blocks redirect, tee, truncate, subshell writes in kernel");
+
+            // 3) 外部工具程序 dd 直接写设备级系统调用写文件同样无法绕过 Landlock
+            auto r_dd = jing::run_shell_sandboxed(
+                "dd if=/dev/zero of=" + probe1 + " bs=1 count=1 status=none",
+                5000, jing::ShellSandboxMode::read_only, ws.string(),
+                noop_stream, keep_running, noop_started);
+            check(!r_dd.has_value() || r_dd->exit_code != 0,
+                  "external program dd write inside read-only sandbox returns non-zero exit");
+            check(!std::filesystem::exists(probe1),
+                  "external program dd could not create file inside read-only sandbox");
+
+            // 4) 工作区写沙箱：workspace 内可写，workspace 外不可写（即使外部传 workspace_root 用于限制）
+            const std::string inside_ws_file = (ws / "inside_allowed.txt").string();
+            const std::string outside_ws_file =
+                (std::filesystem::path(base_dir) / "outside_denied.txt").string();
+            auto r_ws = jing::run_shell_sandboxed(
+                "echo inner_ok > " + inside_ws_file + " && echo bad > " + outside_ws_file,
+                5000, jing::ShellSandboxMode::workspace_write, ws.string(),
+                noop_stream, keep_running, noop_started);
+            std::string inside_ws_content;
+            {
+                std::ifstream inf(inside_ws_file);
+                std::getline(inf, inside_ws_content);
+            }
+            check(r_ws.has_value() && r_ws->exit_code != 0 &&
+                      inside_ws_content == "inner_ok" &&
+                      !std::filesystem::exists(outside_ws_file),
+                  "workspace-write sandbox allows workspace writes but blocks outside writes");
+
+            // 5) Agent 集成：read_only 权限模式开启沙箱免审批执行复杂写命令，内核拦截且零审批弹窗
+            jing::AgentSettings ro_sb_s = settings;
+            ro_sb_s.permission_mode = jing::PermissionMode::read_only;
+            ro_sb_s.landlock_sandbox_enabled = true;
+            ro_sb_s.shell_observe_ms = 3000;
+            ro_sb_s.workspace_root = ws;
+            int sb_turn_calls = 0;
+            int sb_approvals = 0;
+            std::string sb_obs;
+            jing::Agent ro_sb_agent(
+                ro_sb_s,
+                [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                    ++sb_turn_calls;
+                    if (sb_turn_calls == 1) {
+                        nlohmann::json a{{"command", "echo x > " + probe1 + " && echo y > " + victim_s}};
+                        return assistant_tool_response("sb1", "shell", a);
+                    }
+                    sb_obs = tool_content(req);
+                    return assistant_text_response("只读沙箱已拦截写入");
+                },
+                [&](std::string_view) { ++sb_approvals; return true; },
+                [](const jing::AgentEvent &) {});
+            check(ro_sb_agent.run_turn("只读沙箱测试") && sb_approvals == 0 &&
+                      sb_obs.find("exit_code: 0") == std::string::npos &&
+                      sb_obs.find("可查看") == std::string::npos &&
+                      !std::filesystem::exists(probe1) &&
+                      victim_after == "ORIGINAL_DATA",
+                  "Agent read_only mode runs non-allowlisted shell in Landlock sandbox and kernel blocks writes");
+
+            // 6) Agent 集成：workspace_write 下白名单只读命令进只读沙箱免审批；非白名单经批准走原路径正常执行
+            const std::string approved_tmp_file =
+                (std::filesystem::path(base_dir) / "approved_by_user.txt").string();
+            jing::AgentSettings ww_sb_s = settings;
+            ww_sb_s.permission_mode = jing::PermissionMode::workspace_write;
+            ww_sb_s.landlock_sandbox_enabled = true;
+            ww_sb_s.shell_observe_ms = 3000;
+            ww_sb_s.workspace_root = ws;
+            int ww_turn_calls = 0;
+            int ww_approvals = 0;
+            std::string ww_obs1, ww_obs2;
+            jing::Agent ww_sb_agent(
+                ww_sb_s,
+                [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                    ++ww_turn_calls;
+                    if (ww_turn_calls == 1) {
+                        // ls 是白名单只读命令：免审批在只读沙箱内执行
+                        nlohmann::json a{{"command", "ls -la " + ws.string()}};
+                        return assistant_tool_response("ww1", "shell", a);
+                    }
+                    if (ww_turn_calls == 2) {
+                        ww_obs1 = tool_content(req);
+                        // 非白名单写命令：走 approval，用户批准后按原路径执行（允许写 /tmp 等位置）
+                        nlohmann::json a{{"command", "echo approved_ok > " + approved_tmp_file}};
+                        return assistant_tool_response("ww2", "shell", a);
+                    }
+                    ww_obs2 = tool_content(req);
+                    return assistant_text_response("审批后命令按预期执行");
+                },
+                [&](std::string_view) { ++ww_approvals; return true; },
+                [](const jing::AgentEvent &) {});
+            check(ww_sb_agent.run_turn("工作区沙箱与审批边界测试") &&
+                      ww_approvals == 1 &&
+                      ww_obs1.find("exit_code: 0") != std::string::npos &&
+                      ww_obs2.find("exit_code: 0") != std::string::npos &&
+                      std::filesystem::exists(approved_tmp_file),
+                  "workspace_write: allowlisted cmd sandboxed without approval, approved cmd runs unhindered");
+
+            std::filesystem::remove_all(base_dir, ec);
+        }
     }
 
     return failures == 0 ? 0 : 1;

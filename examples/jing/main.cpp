@@ -24728,6 +24728,13 @@ int run_rpc_server_relay(const std::string &socket_path) {
     return 0;
 }
 
+void configure_landlock_sandbox(jing::AgentSettings &settings) {
+    const std::string v = env_or("JING_LANDLOCK_SANDBOX");
+    if (v == "0" || v == "off" || v == "false" || v == "no") {
+        settings.landlock_sandbox_enabled = false;
+    }
+}
+
 void configure_native_image_adapter(jing::AgentSettings &settings) {
     // DS-C1：默认 auto 按模型目录 input_modalities 自动开启原生视觉；
     // JING_MODEL_IMAGE=1/on/true/yes 强制开启，=0/off/false/no 强制关闭并全部转文本占位。
@@ -28066,6 +28073,7 @@ int main(int argc, char **argv) {
         settings.kimi_cache_ttl = ttl;
     }
     configure_native_image_adapter(settings);
+    configure_landlock_sandbox(settings);
     {
         jing::ModelCatalog::Options cat_opts;
         cat_opts.models_endpoint_override = env_or("JING_MODELS_ENDPOINT");

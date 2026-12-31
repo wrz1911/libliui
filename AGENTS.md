@@ -434,6 +434,33 @@
   前导换行属于合法 JSON 空白）；**HTTP 200 也可能是错误对象**，解析后必须先检查是否含 `error` 字段再取
   `pages[].text`（按 `index` 排序，`finish_reason="length"` 表示该页不完整），失败/超时不计费，客户端断开仍
   继续识别并计费且占用并发名额（每账号上限 15）。
+- 景 Linux Landlock 执行沙箱（2027-01-01，`ARCH-7`）：新增内部模块
+  `examples/jing/landlock_sandbox.hpp/.cpp`（已加入 `libliui_jing` 与 `libliui_jing_agent_test` 源列表，
+  纯 syscall 零外部依赖、不改公共 ABI）。**实现要点（经官方内核文档与同类开源经验核实）**：
+  - 同一 ruleset layer 内路径上多条规则**取并集**（kernel.org 官方文档），跨多次 `restrict_self`
+    的不同 layer 之间才取交集；因此 `/` 只读可执行（`READ_FILE|READ_DIR|EXECUTE`）+ `/dev/null` 与
+    `/dev/zero` 单独授 `WRITE_FILE` 可让 shell `2>/dev/null` 重定向正常而其它路径不可写；
+  - `landlock_create_ruleset` 的 `size` 只传 `sizeof(attr.handled_access_fs)`（8 字节，仅首成员
+    `handled_access_fs`），避免新头文件 `landlock_ruleset_attr` 尾部 `quiet_*` 字段在旧内核触发 `E2BIG`；
+  - 可用性门槛 **`ABI >= 3`**（`LANDLOCK_CREATE_RULESET_VERSION` 探测）：ABI < 3 不支持
+    `LANDLOCK_ACCESS_FS_TRUNCATE`，存在 `O_RDONLY|O_TRUNC` 截断绕过风险，低于 ABI 3 一律走保守回退。
+    本机内核 7.3 实测 **ABI = 11**；
+  - **多线程 fork 安全**：`prepare_landlock_ruleset` 在 fork 前父进程完成 ruleset fd 和 `argv`/`envp`
+    分配；子进程只做 `setpgid`/清信号掩码/`dup2`/`chdir` 与 `enforce_landlock_fd_in_child`（仅
+    `prctl(PR_SET_NO_NEW_PRIVS,1)` + `landlock_restrict_self` 纯 syscall，零 malloc）后 `execve`；沙箱
+    施加失败子进程写 stderr 后 `_exit(126)` 绝不裸跑命令；
+  - 非 PTY 非交互执行（stdin=`/dev/null` 防 `TIOCSTI`），父进程非阻塞管道实时转发 `stream`，支持
+    `started(pid)`（Agent 挂载 cgroup v2 资源限制）、超时 SIGTERM→SIGKILL 进程组清理与 150ms 排干窗口；
+  - **权限策略**（`AgentSettings.landlock_sandbox_enabled` 默认 true，env `JING_LANDLOCK_SANDBOX=0` 可关）：
+    非 TTY 非交互 stdin 时 `read_only` 模式 shell 在只读沙箱内免审批执行（不再以字符串白名单作安全证明）；
+    `workspace_write` 白名单免审批命令进只读沙箱（白名单仅作额外收窄），非白名单仍弹 `approval_`，批准后走
+    原 `shell_run_stream` 路径（保留写 `/tmp`、stdin 交互、后台 job 与 `shell_signal` 完整语义）；`full_access`
+    不套沙箱。关闭或 ABI < 3 回退原分类器策略；另提供 `workspace_write` 沙箱原语可直接调用；
+  - **沙箱边界**：只限制文件系统写入类操作，不限制读取（数据保密不在此边界）、网络连接，内核也未覆盖
+    `chmod`/`chown`/`utime`/`setxattr` 等元数据；
+  - 参考：`https://www.kernel.org/doc/html/v7.2-rc4/userspace-api/landlock.html`、
+    `https://manpages.debian.org/unstable/manpages/landlock.7.en.html`、zeroclaw #8973 与 openskills #18
+    （`/dev/null` 写坑）、agent_sandbox #47（ABI < 3 `TRUNCATE` 绕过）。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

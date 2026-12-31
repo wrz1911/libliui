@@ -1213,7 +1213,7 @@
   CAS 保证任何一个写入的条目不被另一个静默覆盖；窗口先开再启动守护进程的顺序
   下不再产生双写者。
 
-### ARCH-7 权限控制依赖手写 bash 字符串“只读分类器”打地鼠，未用 Linux 内核执行沙箱
+### ARCH-7 权限控制依赖手写 bash 字符串“只读分类器”打地鼠，未用 Linux 内核执行沙箱（已完成，2027-01-01）
 
 - **现状（已验证）**：为了让“工作区内修改”权限下部分 shell 命令免审批，景在
   `agent.cpp` 开头维护了一套约 **170+ 行的 shell 分词与参数白/黑名单解析器**
@@ -1257,6 +1257,24 @@
 - **验收标准**：在开启只读 Landlock 沙箱后，用 `bash -c 'echo x > /tmp/landlock_probe'`
   以及任意复杂嵌套命令（含 `$(...)`、管道、子 shell）尝试写文件，均被内核
   拒绝（返回非零退出码/EPERM/EACCES），即使白名单分类器误判为只读也无法写盘。
+
+> **实施与验收记录（2027-01-01）**：
+> - 新增 `landlock_sandbox.hpp/.cpp`（纯 syscall，零公共 ABI 变更），父进程预构建 ruleset fd 与参数、
+>   子进程仅纯 syscall 施加 Landlock（零 malloc 防多线程 fork 死锁）、失败 `_exit(126)` 拒绝执行。
+>   只读沙箱给 `/` 授 `READ_FILE|READ_DIR|EXECUTE`、单独给 `/dev/null`/`/dev/zero` 授 `WRITE_FILE`
+>   （同一 layer 内规则取并集，官方文档证实），强制要求 ABI ≥ 3（具备 `TRUNCATE` 位，本机实测 ABI = 11）。
+> - 策略落地：`read_only` 模式非 TTY 非交互 stdin 的 shell 直接在只读沙箱免审批运行；`workspace_write`
+>   白名单免审批只读命令进只读沙箱（消除白名单误判风险），非白名单保留审批并在批准后走原执行器（保护
+>   正常写 `/tmp` 临时文件、stdin、后台 job、信号管理等既有行为）；另提供完整 `workspace_write` 沙箱原语
+>   供显式目录写入隔离调用。环境变量 `JING_LANDLOCK_SANDBOX=0` 或 `AgentSettings.landlock_sandbox_enabled=false`
+>   可回退到原字符串分类器策略（内核 ABI < 3 自动回退）。
+> - 验证：`ctest -R '^jing\.agent$'` 1/1 通过（新增 6 组真实内核 Landlock 测试：只读命令与 `2>/dev/null`
+>   成功、重定向/tee/truncate/子 shell/循环/外部 `dd` 写全部被内核拒绝且预置原文件字节不变、`workspace_write`
+>   沙箱内可写沙箱外拒绝、`Agent` `read_only` 免审批拦截写入零审批弹窗、`workspace_write` 白名单沙箱+审批后原路径
+>   正常；原两条字符串白名单拒绝用例显式 `landlock_sandbox_enabled=false` 继续覆盖回退路径）；既有 `test_jing_jobs.py`
+>   （带 Wayland）与 `test_jing_rpc.py` 定点脚本 rc=0 通过；LAP 窗口冒烟在真实 GUI 切 `read_only` 权限后验证模型
+>   shell 写文件被内核拒绝、目标文件未生成且回合正常完成。边界已在 `JING.md` 与 `IMPLEMENTATION-STATUS.md`
+>   如实声明（不防读取/网络/`chmod` 等元数据）。
 
 ### ARCH-8 自定义 JSONL/RPC 协议 server/client 手写两套，编解码逻辑散落在巨石中
 
