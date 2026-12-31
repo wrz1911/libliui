@@ -479,6 +479,23 @@
   `session_store->agent_history()`（可能已被合并更新）与本地 `agent->history()`，不同则
   `agent->set_history(effective)` 回同步给 Agent，防止下轮再用旧内存覆盖。归档恢复写回
   `session_state` 的版本显式置 1。
+- 景结构化模型错误分类（2027-01-01，`ARCH-3`）：新增 `enum class ModelErrorKind`（`cancelled`、
+  `missing_credential`、`auth`、`quota`、`rate_limit`、`context_length`、`invalid_request`、
+  `content_risk`、`refusal`、`empty_response`、`server`、`timeout_idle`、`network`、`protocol` 等），
+  `ModelRequestDiagnostics` 增加 `error_kind` 与有界 `error_detail_excerpt`。纯分类函数
+  `classify_model_error(http_status, body, transport_error, idle_timeout, cancelled)` 与重试判定
+  `model_error_kind_retryable(kind, http_status)`（定义在 `namespace jing` 非匿名命名空间，供测试直接调用）：
+  优先看结构化 `http_status` 与解析 JSON 的 `error.code`/`error.type` 字段——429 直接判 `rate_limit`
+  （除非 `error.code` 明确 `insufficient_quota` 才归 `quota`），401 为 `auth`、402 为 `quota`（**余额不足
+  不盲目重试**）、5xx 为 `server`；400/413/422 中若 JSON `error.code`/`type` 明确超长才归 `context_length`，
+  若 JSON 给出了其它 `error.code` 则确定归 `invalid_request`（即便 message 里出现 `context_length` 字样也不
+  触发误压缩）。`perform_openai_stream` 在所有失败分支（取消、本地凭据/参数构建失败、传输失败/空闲超时、
+  非 2xx、流内错误、非 SSE 响应非 JSON）均填充 `error_kind`。`run_turn_impl` 在 `diag.populated` 时上下文超长
+  与重试**只读 `diag.error_kind`/`http_status`**，不再扫错误文案；原 `model_error_retryable` 里手写的
+  逐字符 `while` 扫数字解析 `HTTP <code>` 循环已彻底删除，仅在 `!diag.populated`（外部测试桩未提供诊断）
+  时回退固定字面量子串匹配。**取舍记录**：为兼容现有大量返回 `std::expected<json, std::string>` 的
+  `model_` 测试 lambda，`model_` 回调返回签名保持 `std::string` 错误消息不变，结构化 `ModelErrorKind`
+  统一经 `ModelRequestDiagnostics` 通道传递（控制流 100% 走结构化字段，`std::string` 仅作展示文本）。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

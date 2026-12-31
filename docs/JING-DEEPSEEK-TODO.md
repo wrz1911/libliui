@@ -1072,7 +1072,7 @@
   存在按模型名前缀临时决定 endpoint 的分支（`is_kimi_model` 只用于兼容旧配置
   迁移或收进 `resolve_model_profile` 一处）。
 
-### ARCH-3 错误处理靠拼接字符串再“扫数字/找子串”猜原因
+### ARCH-3 错误处理靠拼接字符串再“扫数字/找子串”猜原因（结构化分类已落地，2027-01-01）
 
 - **现状（已验证）**：
   - 模型 HTTP 错误被拼成字符串 `"模型 API 返回 HTTP 429: {...body...}"`
@@ -1112,6 +1112,24 @@
 - **验收标准**：假服务在 429 body 中不含数字或含误导性文字时仍能正确判为限流；
   400 body 中含 `"context_length"` 字样但结构不同也有确定处理；所有重试判断点
   不再出现从 `std::string` 扫数字的代码。
+
+> **实施记录（2027-01-01）**：
+> - 新增 `ModelErrorKind` 枚举与 `classify_model_error` / `model_error_kind_retryable` 结构化分类函数，
+>   `ModelRequestDiagnostics` 增加 `error_kind` 与有界 `error_detail_excerpt`；`perform_openai_stream` 在
+>   全部失败分支（本地凭据/参数失败、取消、网络/空闲超时、非 2xx、流内错误、非 JSON 协议错误）写入 `error_kind`。
+> - `run_turn_impl` 在 `diag.populated` 时重试判定与 `is_context_overflow` 判断**只读 `diag.error_kind` 和
+>   `http_status`**；手写的 `while` 逐字符扫描 `HTTP ` 后数字的代码已彻底删除（`!diag.populated` 的外部测试桩
+>   回退分支只做固定字面量子串匹配，无数字扫描）。结构化规则明确：HTTP 429 直接判 `rate_limit` 不受 body
+>   数字/文字误导；402 归为 `quota` 不盲目重试；400 JSON `error.code` 非超长时即便 message 出现 `context_length`
+>   字样也确定归为 `invalid_request` 不触发误压缩。
+> - **取舍说明**：为不破坏现有数百处返回 `std::expected<json, std::string>` 的 `model_` lambda 测试桩与回调
+>   签名，`model_` 返回类型保持兼容，结构化错误类别统一通过 `ModelRequestDiagnostics` 通道传递给 `Agent`
+>   控制流；非流式 Search/Fetch/Files 上传已有各自 `status_code`/`is_files_quota_error` 结构化判断（Files
+>   在 `DS-C2` 已独立实现配额/stale/429 分类）。
+> - 验证：`ctest -R '^jing\.agent$'` 1/1 通过（新增分类矩阵 + 本地真实 HTTP 端到端测试：429 body 完全无数字
+>   且含误导文案时仍判 `rate_limit` 并成功重试 2 次成功；400 message 含 `context_length` 但 `code` 不同归为
+>   `invalid_request` 不触发压缩重试只请求 1 次即失败）；`test_jing_observability.py` 与 `test_jing_auth_401.py`
+>   回归 PASS。（代码与测试已在 commit `2706141` 推送，本条为补齐的文档同步。）
 
 ### ARCH-4 网络层只有单一“总时长超时”且缺少面向 AI 流式的传输参数（模型流需求已随 DS-A2 在应用层解决）
 
