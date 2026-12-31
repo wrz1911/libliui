@@ -10,6 +10,10 @@
 #include <libliui/desktop/desktop.h>
 #include <libliui/tray/tray.h>
 #include <libliui/ui/markdown.hpp>
+#include <libliui/ui/search_field.hpp>
+#include <libliui/ui/list.hpp>
+#include <libliui/ui/splitter.hpp>
+#include <libliui/ui/icon_button.hpp>
 #include <libliui/ui/markdown_edit.hpp>
 
 namespace jing::app {
@@ -3248,6 +3252,220 @@ bool App::sidebar_session_at(float x, float y, std::string &id, bool &archived) 
         return false;
     }
 
+std::optional<Rect> App::session_hover_ellipsis_rect() const {
+        if (!session_store || search_active() || !view_state_.pointer_inside ||
+            model_menu_open_ || permission_menu_open_ ||
+            session_context_menu_open_) {
+            return std::nullopt;
+        }
+        const float px = view_state_.pointer_x;
+        const float py = view_state_.pointer_y;
+        const Rect view = sidebar_session_viewport();
+        if (!contains(view, px, py)) {
+            return std::nullopt;
+        }
+        std::string hit_id;
+        bool archived = false;
+        if (!sidebar_session_at(px, py, hit_id, archived)) {
+            return std::nullopt;
+        }
+        const auto session_snapshot = session_store->sessions_snapshot();
+        if (!session_snapshot) {
+            return std::nullopt;
+        }
+        const auto &sessions = *session_snapshot;
+        const auto &items = cached_sidebar_session_items(session_snapshot);
+        float row_y = view.y - sidebar_scroll_;
+        for (const SidebarSessionItem &item : items) {
+            if (!item.header && item.session_index < sessions.size() &&
+                sessions[item.session_index].id == hit_id) {
+                return Rect{view.x + view.width - 32.0f, row_y + 12.0f,
+                            24.0f, 24.0f};
+            }
+            row_y += item.height;
+        }
+        return std::nullopt;
+    }
+
+bool App::handle_column_splitter_pointer(const PointerEvent &event) {
+        const float w = window_width;
+        const float h = window_height;
+        const auto layout = compute_layout_snapshot(w, h, view_state_);
+        const float left_w = layout.sidebar.width;
+        const float right_w = layout.right.width;
+        const ColumnSplitterSpec left_spec = left_column_splitter_for(
+            w, h, left_w, right_w, view_state_.splitter_left_hovered,
+            view_state_.splitter_left_dragging);
+        const ColumnSplitterSpec right_spec = right_column_splitter_for(
+            w, h, left_w, right_w, view_state_.splitter_right_hovered,
+            view_state_.splitter_right_dragging);
+
+        if (view_state_.splitter_left_dragging ||
+            view_state_.splitter_right_dragging) {
+            const bool is_left = view_state_.splitter_left_dragging;
+            const ColumnSplitterSpec &spec =
+                is_left ? left_spec : right_spec;
+            if (event.type == PointerEventType::move && !event.cancelled) {
+                const auto ratio =
+                    libliui::ui::splitter_drag_ratio(spec.desc, spec.area,
+                                                     event.x, event.y);
+                if (ratio) {
+                    const float first_size =
+                        (*ratio) * (spec.area.width - spec.desc.thickness);
+                    const float center_offset =
+                        first_size + spec.desc.thickness * 0.5f;
+                    if (is_left) {
+                        float l = left_w, r = right_w;
+                        const float desired_l = std::max(0.0f, center_offset);
+                        // 只写左偏好，绝不改右偏好；右栏偏好原值传给 pair 计算验证不挤爆中栏。
+                        float tmp_r = 0.0f;
+                        view_state_.sidebar_width_px =
+                            std::clamp(desired_l, 200.0f,
+                                       std::max(200.0f, std::min(380.0f, w * 0.34f)));
+                        resolve_column_pair_for(w, view_state_.sidebar_width_px,
+                                                view_state_.right_width_px,
+                                                l, tmp_r);
+                        (void)r;
+                    } else {
+                        const float desired_r = std::max(
+                            0.0f, spec.area.width - center_offset);
+                        view_state_.right_width_px =
+                            std::clamp(desired_r, 280.0f,
+                                       std::max(280.0f, std::min(560.0f, w * 0.44f)));
+                    }
+                }
+                if (std::abs(event.x - splitter_drag_start_x_) > 2.0f) {
+                    if (is_left) {
+                        view_state_.splitter_left_moved = true;
+                    } else {
+                        view_state_.splitter_right_moved = true;
+                    }
+                }
+                set_column_width_overrides(view_state_.sidebar_width_px,
+                                           view_state_.right_width_px);
+                if (window) {
+                    (void)window->set_cursor(libliui::core::Cursor::e_resize);
+                }
+                request_frame();
+                return true;
+            }
+            if (event.type == PointerEventType::release ||
+                event.type == PointerEventType::leave || event.cancelled) {
+                const bool moved = is_left ? view_state_.splitter_left_moved
+                                           : view_state_.splitter_right_moved;
+                if (is_left) {
+                    view_state_.splitter_left_dragging = false;
+                    view_state_.splitter_left_moved = false;
+                } else {
+                    view_state_.splitter_right_dragging = false;
+                    view_state_.splitter_right_moved = false;
+                }
+                // 仅在真实拖拽位移后于拖拽结束时写一次 app_settings，不每帧写 SQLite。
+                if (moved && session_store) {
+                    const int save_px = static_cast<int>(std::lround(
+                        is_left ? view_state_.sidebar_width_px
+                                : view_state_.right_width_px));
+                    (void)session_store->set_app_setting(
+                        is_left ? "sidebar_width" : "right_width",
+                        std::to_string(save_px));
+                }
+                update_column_splitter_hover(event.x, event.y);
+                request_frame();
+                return true;
+            }
+            return true;
+        }
+
+        if (event.type == PointerEventType::press &&
+            event.button == PointerButton::left) {
+            const auto left_hit = libliui::ui::hit_splitter(
+                left_spec.desc, left_spec.area, event.x, event.y);
+            const auto right_hit = libliui::ui::hit_splitter(
+                right_spec.desc, right_spec.area, event.x, event.y);
+            const bool hit_l = left_hit && *left_hit;
+            const bool hit_r = !hit_l && right_hit && *right_hit;
+            if (!hit_l && !hit_r) {
+                return false;
+            }
+            const bool is_left = hit_l;
+            // 双击分隔条恢复默认栏宽（清除用户覆盖偏好并持久化 "0"）。
+            if (event.click_count == 2 || event.double_click) {
+                if (is_left) {
+                    view_state_.sidebar_width_px = 0.0f;
+                } else {
+                    view_state_.right_width_px = 0.0f;
+                }
+                if (session_store) {
+                    (void)session_store->set_app_setting(
+                        is_left ? "sidebar_width" : "right_width", "0");
+                }
+                set_column_width_overrides(view_state_.sidebar_width_px,
+                                           view_state_.right_width_px);
+                update_column_splitter_hover(event.x, event.y);
+                status = is_left ? "已恢复左栏默认宽度" : "已恢复右栏默认宽度";
+                request_frame();
+                return true;
+            }
+            model_menu_open_ = false;
+            permission_menu_open_ = false;
+            session_context_menu_open_ = false;
+            if (is_left) {
+                view_state_.splitter_left_dragging = true;
+                view_state_.splitter_left_moved = false;
+            } else {
+                view_state_.splitter_right_dragging = true;
+                view_state_.splitter_right_moved = false;
+            }
+            splitter_drag_start_x_ = event.x;
+            splitter_press_offset_x_ = event.x;
+            (void)splitter_press_offset_x_;
+            if (window) {
+                (void)window->set_cursor(libliui::core::Cursor::e_resize);
+            }
+            request_frame();
+            return true;
+        }
+        return false;
+    }
+
+void App::update_column_splitter_hover(float x, float y) {
+        bool lh = false, rh = false;
+        if (!model_menu_open_ && !permission_menu_open_ &&
+            !session_context_menu_open_ && view_state_.pointer_inside &&
+            !view_state_.splitter_left_dragging &&
+            !view_state_.splitter_right_dragging) {
+            const auto layout = compute_layout_snapshot(
+                window_width, window_height, view_state_);
+            const ColumnSplitterSpec ls = left_column_splitter_for(
+                window_width, window_height, layout.sidebar.width,
+                layout.right.width, false, false);
+            const ColumnSplitterSpec rs = right_column_splitter_for(
+                window_width, window_height, layout.sidebar.width,
+                layout.right.width, false, false);
+            const auto lhit = libliui::ui::hit_splitter(ls.desc, ls.area, x, y);
+            const auto rhit = libliui::ui::hit_splitter(rs.desc, rs.area, x, y);
+            lh = lhit && *lhit;
+            rh = !lh && rhit && *rhit;
+        }
+        const bool changed =
+            (lh != view_state_.splitter_left_hovered) ||
+            (rh != view_state_.splitter_right_hovered);
+        view_state_.splitter_left_hovered = lh;
+        view_state_.splitter_right_hovered = rh;
+        if (lh || rh) {
+            if (window) {
+                (void)window->set_cursor(libliui::core::Cursor::e_resize);
+            }
+        } else if (changed && content_pan_target_ == ContentPanTarget::none) {
+            if (window) {
+                (void)window->set_cursor(libliui::core::Cursor::arrow);
+            }
+        }
+        if (changed) {
+            request_frame();
+        }
+    }
+
 void App::handle_touch(const TouchEvent &event) {
         PointerEvent pointer;
         pointer.time = event.time;
@@ -3304,6 +3522,11 @@ void App::handle_touch(const TouchEvent &event) {
 
 void App::handle_pointer(const PointerEvent &event) {
         feed_pointer_to_behavior(event);
+        if (view_state_.splitter_left_dragging ||
+            view_state_.splitter_right_dragging) {
+            (void)handle_column_splitter_pointer(event);
+            return;
+        }
         const auto layout = compute_layout_snapshot(
             window_width, window_height, view_state_);
         text_input_external_ = true;
@@ -4168,6 +4391,9 @@ void App::handle_pointer(const PointerEvent &event) {
                 return;
             }
         }
+        if (event.type == PointerEventType::move) {
+            update_column_splitter_hover(event.x, event.y);
+        }
         if (event.type == PointerEventType::scroll) {
             if (contains(sidebar_rect(), event.x, event.y)) {
                 const float previous = sidebar_scroll_target_;
@@ -4228,8 +4454,23 @@ void App::handle_pointer(const PointerEvent &event) {
             event.button != PointerButton::left) {
             return;
         }
+        if (handle_column_splitter_pointer(event)) {
+            return;
+        }
         if (contains(sidebar_search_field_rect(), event.x,
                      event.y)) {
+            const Rect search_field = sidebar_search_field_rect();
+            if (!search_text().empty() &&
+                event.x >= search_field.x + search_field.width - 28.0f) {
+                if (search_edit_) {
+                    (void)search_edit_->clear_preedit();
+                    (void)search_edit_->set_text(std::string());
+                }
+                set_search_focus(true);
+                search_refresh();
+                request_frame();
+                return;
+            }
             if (!search_focused_) {
                 if (search_edit_) {
                     const std::size_t end =
@@ -4368,6 +4609,21 @@ void App::handle_pointer(const PointerEvent &event) {
             std::string id;
             bool archived = false;
             if (sidebar_session_at(event.x, event.y, id, archived)) {
+                const auto action_rect = session_hover_ellipsis_rect();
+                if (action_rect && contains(*action_rect, event.x, event.y)) {
+                    session_context_menu_open_ = true;
+                    session_context_menu_id_ = id;
+                    session_context_menu_archived_ = archived;
+                    session_context_menu_x_ = event.x;
+                    session_context_menu_y_ = event.y;
+                    text_context_menu_target_ = TextContextMenuTarget::none;
+                    text_context_menu_branch_entry_ = 0;
+                    text_context_menu_entry_id_ = 0;
+                    model_menu_open_ = false;
+                    permission_menu_open_ = false;
+                    request_frame();
+                    return;
+                }
                 (void)open_conversation(id);
             }
             return;
@@ -5270,6 +5526,28 @@ void App::set_active_theme(const libliui::ui::Theme &theme) {
 
 void App::prepare_frame_data() {
         // FE-01 帧前 update 边界：统一同步绘制所需派生状态与数据快照（draw 内不再触发业务刷新）。
+        if (!column_widths_loaded_) {
+            column_widths_loaded_ = true;
+            if (session_store) {
+                const auto parse_pref = [](const std::optional<std::string> &v) -> float {
+                    if (!v || v->empty()) {
+                        return 0.0f;
+                    }
+                    try {
+                        const float parsed = std::stof(*v);
+                        return (std::isfinite(parsed) && parsed > 0.0f) ? parsed : 0.0f;
+                    } catch (...) {
+                        return 0.0f;
+                    }
+                };
+                view_state_.sidebar_width_px =
+                    parse_pref(session_store->app_setting("sidebar_width"));
+                view_state_.right_width_px =
+                    parse_pref(session_store->app_setting("right_width"));
+            }
+        }
+        set_column_width_overrides(view_state_.sidebar_width_px,
+                                   view_state_.right_width_px);
         search_highlight_query_ = trim_copy(search_text());
         entry_render_context_.image_store = session_store.get();
         current_session_id_cache_ =
@@ -5383,7 +5661,8 @@ void App::draw(Canvas &base, const Theme &theme) {
                                "实现愿望的窗口", TextRole::caption,
                                ThemeColor::text_dim);
         libliui::ui::ButtonDesc new_chat;
-        new_chat.label = "＋ 新对话";
+        new_chat.label = "新对话";
+        new_chat.icon = "plus";
         new_chat.kind = libliui::ui::ButtonKind::primary;
         new_chat.state = libliui::ui::ButtonState::none;
         new_chat.height = 38.0f;
@@ -5431,24 +5710,28 @@ void App::draw(Canvas &base, const Theme &theme) {
                     std::min(cursor, shown.size());
                 shown.insert(at, preedit);
             }
-            libliui::ui::TextFieldDesc search_desc;
+            const Rect field = sidebar_search_field_rect();
+            libliui::ui::SearchFieldDesc search_desc;
             search_desc.value = shown;
             search_desc.placeholder = "搜索会话…";
-            search_desc.state =
-                search_focused_
-                    ? libliui::ui::TextFieldState::focused
-                    : libliui::ui::TextFieldState::none;
-            search_desc.height = 34.0f;
-            const Rect field = sidebar_search_field_rect();
-            (void)libliui::ui::draw_text_field(canvas, field,
-                                                search_desc);
+            libliui::ui::SearchFieldState sf_state =
+                libliui::ui::SearchFieldState::none;
             if (search_focused_) {
-                float pad = 10.0f;
-                if (const auto metric =
-                        theme.metric(
-                            libliui::ui::ThemeMetric::field_pad_x)) {
-                    pad = *metric;
-                }
+                sf_state = sf_state | libliui::ui::SearchFieldState::focused;
+            }
+            if (view_state_.pointer_inside &&
+                contains(field, view_state_.pointer_x,
+                         view_state_.pointer_y)) {
+                sf_state = sf_state | libliui::ui::SearchFieldState::hovered;
+            }
+            search_desc.state = sf_state;
+            search_desc.width = field.width;
+            (void)canvas.base().push_clip(field);
+            (void)libliui::ui::draw_search_field(canvas, field, search_desc);
+            (void)canvas.base().pop_clip();
+            if (search_focused_) {
+                // SearchField 内部 text_x = field.x + 12 + 16 + 8 = field.x + 36。
+                const float pad = 36.0f;
                 const std::size_t caret_bytes = std::min(
                     cursor + preedit.size(), shown.size());
                 const auto width = canvas.measure_text(
@@ -5456,7 +5739,7 @@ void App::draw(Canvas &base, const Theme &theme) {
                     ThemeColor::text);
                 const float caret_x = std::min(
                     field.x + pad + (width ? *width : 0.0f),
-                    field.x + field.width - 4.0f);
+                    field.x + field.width - 34.0f);
                 search_caret_rect_ =
                     Rect{caret_x, field.y + 8.0f, 2.0f,
                          field.height - 16.0f};
@@ -5464,6 +5747,8 @@ void App::draw(Canvas &base, const Theme &theme) {
                     Rect{caret_x, field.y + 8.0f, 2.0f,
                          field.height - 16.0f},
                     0.0f, ThemeColor::accent);
+            } else {
+                search_caret_rect_ = Rect{};
             }
             const Rect scope = sidebar_search_scope_rect();
             (void)canvas.fill(
@@ -5479,6 +5764,54 @@ void App::draw(Canvas &base, const Theme &theme) {
                 search_current_only_ ? ThemeColor::on_accent
                                      : ThemeColor::text_dim);
         }
+
+        // FE-04 文本宽度精确截断：ui::List 内部 draw_text 不做省略号，需宿主按可用宽度截断。
+        const auto fit_line = [&](const std::string &text, float max_w,
+                                  TextRole role) -> std::string {
+            if (max_w <= 12.0f || text.empty()) {
+                return text.empty() ? std::string() : std::string("…");
+            }
+            const auto full_w =
+                canvas.measure_text(text, role, ThemeColor::text);
+            if (full_w && *full_w <= max_w) {
+                return text;
+            }
+            std::vector<std::size_t> offsets;
+            offsets.reserve(text.size() + 1);
+            for (std::size_t i = 0; i < text.size(); ++i) {
+                if ((static_cast<unsigned char>(text[i]) & 0xC0u) != 0x80u) {
+                    offsets.push_back(i);
+                }
+            }
+            offsets.push_back(text.size());
+            if (offsets.size() <= 2) {
+                return "…";
+            }
+            std::size_t lo = 1;
+            std::size_t hi = offsets.size() - 1;
+            std::size_t best = 0;
+            while (lo <= hi) {
+                const std::size_t mid = (lo + hi) / 2;
+                const std::size_t byte_end = offsets[mid];
+                const std::string cand =
+                    text.substr(0, byte_end) + "…";
+                const auto w = canvas.measure_text(cand, role,
+                                                   ThemeColor::text);
+                if (w && *w <= max_w) {
+                    best = mid;
+                    lo = mid + 1;
+                } else {
+                    if (mid == 0) {
+                        break;
+                    }
+                    hi = mid - 1;
+                }
+            }
+            if (best == 0) {
+                return "…";
+            }
+            return text.substr(0, offsets[best]) + "…";
+        };
 
         const Rect session_view = sidebar_session_viewport();
         const bool searching = search_active();
@@ -5504,6 +5837,11 @@ void App::draw(Canvas &base, const Theme &theme) {
             std::clamp(sidebar_scroll_target_, 0.0f,
                        max_sidebar_scroll);
         (void)canvas.base().push_clip(session_view);
+        const float list_x = session_view.x - 4.0f;
+        const float list_w = session_view.width + 8.0f;
+        // List 有 icon 时文本起点相对 list rect 为 46px，行右边距 16px。
+        const float base_text_max_w = list_w - 62.0f;
+
         if (searching) {
             if (search_hits_.empty()) {
                 libliui::ui::LabelDesc empty;
@@ -5516,160 +5854,292 @@ void App::draw(Canvas &base, const Theme &theme) {
                      session_view.width - 20.0f, 22.0f},
                     empty);
             } else {
-                for (std::size_t index = 0;
-                     index < search_hits_.size(); ++index) {
-                    const float top =
+                const float pitch = search_result_height;
+                const int total = static_cast<int>(search_hits_.size());
+                const int raw_first = static_cast<int>(std::floor(
+                    (sidebar_scroll_) / pitch));
+                const int first =
+                    std::clamp(raw_first - 1, 0, std::max(0, total - 1));
+                int last = static_cast<int>(std::ceil(
+                    (sidebar_scroll_ + session_view.height) / pitch)) + 1;
+                last = std::clamp(last, first, total);
+                if (last > first) {
+                    const std::size_t cap_n =
+                        static_cast<std::size_t>(last - first);
+                    std::vector<std::string> labels, details, icons;
+                    labels.reserve(cap_n);
+                    details.reserve(cap_n);
+                    icons.reserve(cap_n);
+                    std::vector<libliui::ui::ListItemFlag> flags;
+                    flags.reserve(cap_n);
+                    std::vector<libliui::ui::ListItem> rows;
+                    rows.reserve(cap_n);
+                    const float ptr_y = view_state_.pointer_y;
+                    const bool ptr_in = view_state_.pointer_inside &&
+                        contains(session_view, view_state_.pointer_x, ptr_y);
+                    int hovered_local = -1;
+                    for (int i = first; i < last; ++i) {
+                        const jing::SessionSearchHit &hit =
+                            search_hits_[static_cast<std::size_t>(i)];
+                        const std::string session_title =
+                            session_title_for(hit.session_id);
+                        const std::string event_title =
+                            hit.title.empty()
+                                ? (hit.channel == "system" ? "控制流"
+                                                          : "聊天")
+                                : hit.title;
+                        const std::string time =
+                            entry_time_label(hit.timestamp);
+                        std::string meta =
+                            (time.empty() ? std::string{}
+                                          : time + " · ") +
+                            (hit.channel == "system" ? "控制流" : "聊天");
+                        if (!hit.snippet.empty()) {
+                            meta += " · " + hit.snippet;
+                        }
+                        const bool current =
+                            session_store &&
+                            hit.session_id == session_store->current_id();
+                        labels.push_back(fit_line(
+                            session_title + " · " + event_title,
+                            base_text_max_w, TextRole::label));
+                        details.push_back(fit_line(meta, base_text_max_w,
+                                                   TextRole::caption));
+                        icons.emplace_back("message-square");
+                        flags.push_back(
+                            current ? libliui::ui::ListItemFlag::selected
+                                    : libliui::ui::ListItemFlag::none);
+                        const std::size_t local = labels.size() - 1;
+                        const float row_screen_y =
+                            session_view.y - sidebar_scroll_ +
+                            static_cast<float>(i) * pitch;
+                        if (ptr_in && ptr_y >= row_screen_y &&
+                            ptr_y < row_screen_y + pitch) {
+                            hovered_local = static_cast<int>(local);
+                        }
+                    }
+                    for (std::size_t k = 0; k < labels.size(); ++k) {
+                        rows.push_back(libliui::ui::ListItem{
+                            labels[k], details[k], icons[k], flags[k]});
+                    }
+                    const float first_row_screen_y =
                         session_view.y - sidebar_scroll_ +
-                        static_cast<float>(index) *
-                            search_result_height;
-                    if (top + search_result_height <
-                            session_view.y ||
-                        top > session_view.y + session_view.height) {
-                        continue;
-                    }
-                    const jing::SessionSearchHit &hit =
-                        search_hits_[index];
-                    const Rect row{session_view.x, top,
-                                   session_view.width,
-                                   search_result_height};
-                    const bool current =
-                        session_store &&
-                        hit.session_id == session_store->current_id();
-                    if (current) {
-                        (void)canvas.fill(row, 8.0f, ThemeColor::fill);
-                    }
-                    const std::string session_title =
-                        session_title_for(hit.session_id);
-                    const std::string event_title =
-                        hit.title.empty()
-                            ? (hit.channel == "system" ? "控制流"
-                                                       : "聊天")
-                            : hit.title;
-                    (void)canvas.draw_text(
-                        row.x + 8.0f, row.y + 17.0f,
-                        ellipsize_utf8(
-                            session_title + " · " + event_title, 18),
-                        TextRole::label,
-                        current ? ThemeColor::accent
-                                : ThemeColor::text);
-                    const std::string time =
-                        entry_time_label(hit.timestamp);
-                    const std::string meta =
-                        (time.empty() ? std::string{}
-                                      : time + " · ") +
-                        (hit.channel == "system" ? "控制流" : "聊天");
-                    (void)canvas.draw_text(
-                        row.x + 8.0f, row.y + 36.0f,
-                        ellipsize_utf8(meta, 22), TextRole::caption,
-                        ThemeColor::text_dim);
-                    (void)canvas.draw_text(
-                        row.x + 8.0f, row.y + 54.0f,
-                        ellipsize_utf8(hit.snippet, 30),
-                        TextRole::caption, ThemeColor::text_dim);
+                        static_cast<float>(first) * pitch;
+                    const Rect lrect{
+                        list_x, first_row_screen_y - 8.0f, list_w,
+                        static_cast<float>(last - first) * pitch + 16.0f};
+                    libliui::ui::ListDesc ldesc;
+                    ldesc.items = rows;
+                    ldesc.hovered = hovered_local;
+                    ldesc.focused = -1;
+                    (void)libliui::ui::draw_list(canvas, lrect, ldesc);
                 }
             }
         } else {
-        float item_y = session_view.y - sidebar_scroll_;
-        for (const SidebarSessionItem &item : session_items) {
-            const float item_height = item.height;
-            if (item_y + item_height < session_view.y ||
-                item_y > session_view.y + session_view.height) {
-                item_y += item_height;
-                continue;
+            // 按 header 分段渲染，每段仅把可视窗口子集交给 ui::List（分组标题 30px + 会话行 48px）。
+            std::size_t pos = 0;
+            while (pos < session_items.size()) {
+                if (session_items[pos].header) {
+                    const float header_top =
+                        session_view.y - sidebar_scroll_ + [&]() {
+                            float acc = 0.0f;
+                            for (std::size_t j = 0; j < pos; ++j) {
+                                acc += session_items[j].height;
+                            }
+                            return acc;
+                        }();
+                    if (header_top + session_items[pos].height >=
+                            session_view.y &&
+                        header_top <=
+                            session_view.y + session_view.height) {
+                        libliui::ui::LabelDesc header;
+                        header.text = session_items[pos].label;
+                        header.role = TextRole::caption;
+                        header.color = ThemeColor::text_dim;
+                        (void)libliui::ui::draw_label(
+                            canvas,
+                            {session_view.x + 8.0f, header_top + 4.0f,
+                             session_view.width - 16.0f, 22.0f},
+                            header);
+                    }
+                    ++pos;
+                    continue;
+                }
+                std::size_t seg_end = pos;
+                float seg_start_offset = 0.0f;
+                for (std::size_t j = 0; j < pos; ++j) {
+                    seg_start_offset += session_items[j].height;
+                }
+                float seg_h = 0.0f;
+                while (seg_end < session_items.size() &&
+                       !session_items[seg_end].header) {
+                    seg_h += session_items[seg_end].height;
+                    ++seg_end;
+                }
+                const float seg_top_screen =
+                    session_view.y - sidebar_scroll_ + seg_start_offset;
+                const float seg_bottom_screen = seg_top_screen + seg_h;
+                if (seg_bottom_screen >= session_view.y &&
+                    seg_top_screen <=
+                        session_view.y + session_view.height) {
+                    // 段内每项高度均为 48（ui::List 固定行高）。
+                    const float pitch = 48.0f;
+                    const int seg_count = static_cast<int>(
+                        (seg_end - pos));
+                    const float rel_top = session_view.y - seg_top_screen;
+                    const float rel_bottom =
+                        session_view.y + session_view.height - seg_top_screen;
+                    const int first = std::clamp(
+                        static_cast<int>(std::floor(rel_top / pitch)) - 1,
+                        0, std::max(0, seg_count - 1));
+                    const int last = std::clamp(
+                        static_cast<int>(std::ceil(rel_bottom / pitch)) + 1,
+                        first, seg_count);
+                    if (last > first) {
+                        const std::size_t cap_n =
+                            static_cast<std::size_t>(last - first);
+                        std::vector<std::string> labels, details, icons;
+                        labels.reserve(cap_n);
+                        details.reserve(cap_n);
+                        icons.reserve(cap_n);
+                        std::vector<libliui::ui::ListItemFlag> flags;
+                        flags.reserve(cap_n);
+                        std::vector<libliui::ui::ListItem> rows;
+                        rows.reserve(cap_n);
+                        const bool ptr_in = view_state_.pointer_inside &&
+                            contains(session_view, view_state_.pointer_x,
+                                     view_state_.pointer_y);
+                        int hovered_local = -1;
+                        for (int k = first; k < last; ++k) {
+                            const SidebarSessionItem &item =
+                                session_items[pos +
+                                              static_cast<std::size_t>(k)];
+                            if (item.session_index >= sessions.size()) {
+                                continue;
+                            }
+                            const jing::SessionSummary &summary =
+                                sessions[item.session_index];
+                            const std::string title =
+                                summary.title.empty() ? "新对话"
+                                                      : summary.title;
+                            std::string meta =
+                                (summary.parent_id.empty()
+                                     ? std::string()
+                                     : std::string("分支 · ")) +
+                                std::to_string(summary.entry_count) +
+                                " 条 · " +
+                                session_time_label(summary.updated_at);
+                            if (session_is_running_background(summary.id)) {
+                                meta += " · 运行中";
+                            }
+                            const bool selected =
+                                session_store &&
+                                summary.id == session_store->current_id();
+                            const std::size_t local = labels.size();
+                            const float row_screen_y =
+                                seg_top_screen + static_cast<float>(k) * pitch;
+                            const bool row_hov =
+                                ptr_in && view_state_.pointer_y >= row_screen_y &&
+                                view_state_.pointer_y < row_screen_y + pitch;
+                            const float detail_w =
+                                row_hov ? base_text_max_w - 30.0f
+                                        : base_text_max_w;
+                            labels.push_back(fit_line(title, base_text_max_w,
+                                                      TextRole::label));
+                            details.push_back(fit_line(detail_w > 0.0f ? meta : meta,
+                                                       detail_w, TextRole::caption));
+                            icons.emplace_back(
+                                summary.parent_id.empty()
+                                    ? "message-square"
+                                    : "corner-down-right");
+                            flags.push_back(
+                                selected
+                                    ? libliui::ui::ListItemFlag::selected
+                                    : libliui::ui::ListItemFlag::none);
+                            if (row_hov) {
+                                hovered_local = static_cast<int>(local);
+                            }
+                        }
+                        for (std::size_t k = 0; k < labels.size(); ++k) {
+                            rows.push_back(libliui::ui::ListItem{
+                                labels[k], details[k], icons[k], flags[k]});
+                        }
+                        const std::size_t actual_n = labels.size();
+                        if (actual_n > 0) {
+                            const float first_row_screen_y =
+                                seg_top_screen + static_cast<float>(first) * pitch;
+                            const Rect lrect{
+                                list_x, first_row_screen_y - 8.0f, list_w,
+                                static_cast<float>(actual_n) * pitch + 16.0f};
+                            libliui::ui::ListDesc ldesc;
+                            ldesc.items = rows;
+                            ldesc.hovered = hovered_local;
+                            ldesc.focused = -1;
+                            (void)libliui::ui::draw_list(canvas, lrect, ldesc);
+                        }
+                    }
+                }
+                pos = seg_end;
             }
-            if (item.header) {
-                libliui::ui::LabelDesc header;
-                header.text = item.label;
-                header.role = TextRole::caption;
-                header.color = ThemeColor::text_dim;
-                (void)libliui::ui::draw_label(
-                    canvas,
-                    {session_view.x + 10.0f, item_y + 4.0f,
-                     session_view.width - 20.0f, 22.0f},
-                    header);
-                item_y += item_height;
-                continue;
-            }
-            const std::size_t index = item.session_index;
-            const Rect row{session_view.x, item_y, session_view.width,
-                           56.0f};
-            item_y += item_height;
-            const jing::SessionSummary &summary = sessions[index];
-            const bool selected =
-                session_store && summary.id == session_store->current_id();
-            if (selected) {
-                (void)canvas.fill(row, 8.0f, ThemeColor::fill);
-            }
-            const Rect icon{row.x + 10.0f, row.y + 13.0f, 30.0f, 30.0f};
-            (void)canvas.fill(icon, 15.0f, selected
-                                                 ? ThemeColor::accent
-                                                 : ThemeColor::fill);
-            const std::string glyph_text = first_glyph(summary.title);
-            libliui::ui::LabelDesc glyph;
-            glyph.text = glyph_text;
-            glyph.role = TextRole::label;
-            glyph.color = selected ? ThemeColor::on_accent
-                                   : ThemeColor::text_dim;
-            glyph.align = libliui::ui::LabelAlign::center;
-            (void)libliui::ui::draw_label(
-                canvas, {icon.x, icon.y + 4.0f, icon.width, 22.0f},
-                glyph);
-            const float depth_indent =
-                static_cast<float>(std::min(item.depth, 4)) * 12.0f;
-            const std::string branch_title =
-                summary.title.empty() ? "新对话" : summary.title;
-            const std::string summary_title =
-                ellipsize_utf8(branch_title, 9);
-            libliui::ui::LabelDesc title;
-            title.text = summary_title;
-            title.role = TextRole::label;
-            title.color = ThemeColor::text;
-            (void)libliui::ui::draw_label(
-                canvas,
-                {row.x + 50.0f + depth_indent, row.y + 7.0f,
-                 row.width - 60.0f - depth_indent, 22.0f},
-                title);
-            const std::string meta =
-                (summary.parent_id.empty() ? std::string{}
-                                           : "分支 · ") +
-                std::to_string(summary.entry_count) + " 条 · " +
-                session_time_label(summary.updated_at);
-            libliui::ui::LabelDesc detail;
-            detail.text = meta;
-            detail.role = TextRole::caption;
-            detail.color = ThemeColor::text_dim;
-            (void)libliui::ui::draw_label(
-                canvas,
-                {row.x + 50.0f + depth_indent, row.y + 30.0f,
-                 row.width - 60.0f - depth_indent, 18.0f},
-                detail);
-        }
         }
         (void)canvas.base().pop_clip();
+
+        if (const auto action_rect = session_hover_ellipsis_rect()) {
+            libliui::ui::IconButtonDesc ib;
+            ib.icon = "ellipsis";
+            ib.size = 24.0f;
+            ib.icon_size = 14.0f;
+            if (view_state_.pointer_inside &&
+                contains(*action_rect, view_state_.pointer_x,
+                         view_state_.pointer_y)) {
+                ib.state = libliui::ui::IconButtonState::hovered;
+            }
+            (void)libliui::ui::draw_icon_button(canvas, *action_rect, ib);
+        }
+
+        // FE-04 左栏底部 2x2 ghost 导航按钮网格（带内置图标，接入行为桥与稳定节点 id）。
         libliui::ui::ButtonDesc archive_button;
         archive_button.label = "冷归档";
-        archive_button.kind = libliui::ui::ButtonKind::secondary;
+        archive_button.icon = "folder";
+        archive_button.kind = libliui::ui::ButtonKind::ghost;
         archive_button.height = 34.0f;
         (void)draw_tracked_button(canvas, sidebar_archive_rect(),
-                                       archive_button);
+                                  archive_button, "jing.archive");
         libliui::ui::ButtonDesc operations_button;
-        operations_button.label = "操作账本";
-        operations_button.kind = libliui::ui::ButtonKind::secondary;
+        operations_button.label = "账本";
+        operations_button.icon = "list-ordered";
+        operations_button.kind = libliui::ui::ButtonKind::ghost;
         operations_button.height = 34.0f;
         (void)draw_tracked_button(canvas, sidebar_operations_rect(),
-                                       operations_button);
+                                  operations_button, "jing.operations");
         libliui::ui::ButtonDesc memory_button;
-        memory_button.label = "记忆与待办";
-        memory_button.kind = libliui::ui::ButtonKind::secondary;
+        memory_button.label = "记忆";
+        memory_button.icon = "sparkles";
+        memory_button.kind = libliui::ui::ButtonKind::ghost;
         memory_button.height = 34.0f;
         (void)draw_tracked_button(canvas, sidebar_memory_rect(),
-                                       memory_button);
+                                  memory_button, "jing.memory");
         libliui::ui::ButtonDesc settings_button;
         settings_button.label = "设置";
-        settings_button.kind = libliui::ui::ButtonKind::secondary;
+        settings_button.icon = "settings";
+        settings_button.kind = libliui::ui::ButtonKind::ghost;
         settings_button.height = 34.0f;
         (void)draw_tracked_button(canvas, sidebar_settings_rect(),
-                                       settings_button);
+                                  settings_button, "jing.settings");
+
+        // FE-04 三栏 Splitter 把手绘制（hover/dragging 变色，弹层在其后绘制自然覆盖把手）。
+        {
+            const ColumnSplitterSpec ls = left_column_splitter_for(
+                size->width, size->height, layout.sidebar.width,
+                layout.right.width, view_state_.splitter_left_hovered,
+                view_state_.splitter_left_dragging);
+            const ColumnSplitterSpec rs = right_column_splitter_for(
+                size->width, size->height, layout.sidebar.width,
+                layout.right.width, view_state_.splitter_right_hovered,
+                view_state_.splitter_right_dragging);
+            (void)libliui::ui::draw_splitter(canvas, ls.area, ls.desc);
+            (void)libliui::ui::draw_splitter(canvas, rs.area, rs.desc);
+        }
 
         const std::string title =
             session_store ? session_store->current_title() : "新对话";

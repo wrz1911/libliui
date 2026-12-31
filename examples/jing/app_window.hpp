@@ -716,6 +716,9 @@ void draw_tracked_button(libliui::ui::Canvas &canvas, const Rect &rect,
                          const char *action_node = nullptr);
 void feed_pointer_to_behavior(const PointerEvent &event);
 bool handle_tab_focus_or_escape(const KeyEvent &event);
+bool handle_column_splitter_pointer(const PointerEvent &event);
+void update_column_splitter_hover(float x, float y);
+std::optional<Rect> session_hover_ellipsis_rect() const;
 
     // Installed by main(): builds a fresh Agent bound to a SessionTag
     // (session id + foreground flag). Used for the visible session and for
@@ -879,6 +882,9 @@ struct ButtonBridgeItem {
 };
 std::vector<ButtonBridgeItem> button_bridge_frame_;
 std::unordered_map<std::string, libliui::ui::BehaviorState> button_states_;
+bool column_widths_loaded_ = false;
+float splitter_drag_start_x_ = 0.0f;
+float splitter_press_offset_x_ = 0.0f;
 
 bool &host_input_focused_ = view_state_.host_input_focused;
 

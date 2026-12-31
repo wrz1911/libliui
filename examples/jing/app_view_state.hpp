@@ -59,6 +59,17 @@ struct JingUiViewState {
     std::string pending_next_model;
     std::string pending_next_effort;
 
+    // FE-04 三栏 Splitter 拖拽栏宽：>0 表示用户拖拽偏好像素宽度，0 表示默认比例宽度。
+    // 窄窗只在 resolve_column_pair_for 临时 clamp，绝不回写覆盖偏好宽度（防窄窗恢复丢宽度）。
+    float sidebar_width_px = 0.0f;
+    float right_width_px = 0.0f;
+    bool splitter_left_dragging = false;
+    bool splitter_right_dragging = false;
+    bool splitter_left_hovered = false;
+    bool splitter_right_hovered = false;
+    bool splitter_left_moved = false;
+    bool splitter_right_moved = false;
+
     // 数据快照刷新控制（prepare_frame_data 消费）
     std::uint32_t data_dirty_mask = kUiDirtyAll;
     std::int64_t last_data_refresh_ms = 0;
@@ -74,6 +85,10 @@ struct LayoutSnapshot {
     Rect sidebar;
     Rect center;
     Rect right;
+    Rect left_splitter_area;
+    Rect left_splitter_handle;
+    Rect right_splitter_area;
+    Rect right_splitter_handle;
     Rect input_panel;
     Rect input_field;
     ComposerToolbarRects toolbar;

@@ -720,6 +720,51 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     状态目录 `<session_root>/theme.ini` → `$XDG_CONFIG_HOME/libliui/jing/theme.ini`（或回退 `$HOME/.config/libliui/jing/theme.ini`）。
     仅在该路径文件存在时加载；`JingThemeManager` 按“主题名+文件路径+mtime”缓存解析结果避免每帧读盘；解析出错时回退内置主题
     并在 `last_file_error()` 中记录行号与错误原因，不影响窗口启动。`theme.ini` 覆盖同样调用 `App::set_active_theme` 强制重绘。
+- 景 `FE-04` 左栏组件化与三栏 Splitter 落地事实（2027-01-01 已完成）：
+  - **左栏结构**：`new_chat` 改为 `label="新对话"`、`icon="plus"`、`ButtonKind::primary`；搜索框换 `draw_search_field`
+    （保留 `search_edit_` 编辑模型与 caret 绘制，caret `pad=36`、右界 `field.right-34`，`x` 清除区点击在 `handle_pointer` 搜索框
+    分支内清空文本并 `search_refresh()`，外层 `push_clip(field)`）；底部导航改为 **2×2 `ghost` 网格**：第 0 行（`y=height-94`）
+    `archive`（`folder`，label 冷归档）、`operations`（`list-ordered`，label 账本），第 1 行（`y=height-52`）`memory`
+    （`sparkles`，label 记忆）、`settings`（`settings`，label 设置），四个都传了 `action_node`（`jing.archive`/`jing.operations`/
+    `jing.memory`/`jing.settings`）供 Tab 焦点 invoke。`sidebar_session_viewport()` 高度改为 `max(80, sidebar.height-314)`。
+  - **`ui::List` 分段虚拟化**：非 header 会话行 `SidebarSessionItem.height` 改为 `48.0f`（`sidebar_session_at` 与 World `jing.session.*`
+    bounds 都按 `item.height` 累加自动同步）；`search_result_height` 改为 `48.0f`（`sidebar_search_result_at`、`sidebar_max_scroll`
+    与 `jing.search_result.*` bounds 自动同步）。绘制按 header 切段，每段只把可视范围 ±1 行缓冲子集传给 `draw_list`，
+    `list_rect = {session_view.x-4, first_row_screen_y-8, session_view.width+8, n*48+16}`（第 k 行屏幕 y = `first_row_screen_y + k*48`）。
+    **血泪坑已修**：`fit_line` 返回的临时 `std::string` 绝不能直接赋给 `ListItem.label`（`string_view` 会悬垂，Clang
+    `-Wdangling-assignment-gsl` 会报警）——必须先 `push_back` 进 `reserve` 过的持久 `std::string` vector，循环结束后再组装 `ListItem`。
+  - **三栏 `Splitter` 拖拽**：`JingUiViewState` 持有 `sidebar_width_px`/`right_width_px`（0=默认）与 `splitter_left/right_*` 状态；
+    `app_ui_common` 的 `resolve_column_pair_for(w, left_pref, right_pref, l, r)` 是所有三栏矩形（`sidebar_rect_for`/`center_rect_for`/
+    `right_rect_for` 与 `compute_layout_snapshot`）的唯一宽度来源（`prepare_frame_data` 帧首用 `set_column_width_overrides` 同步无参
+    函数）。把手厚 4px，布局 `ratio=(left_w-2)/(area.w-4)` 与 `splitter_drag_ratio` 严格互逆。拖拽中只改内存偏好，`release` 且
+    `moved`（位移 >2px）时才 `session_store->set_app_setting("sidebar_width"/"right_width", px)` 落盘；双击把手清偏好为 `"0"` 回默认宽；
+    首次 `prepare_frame_data` 从 `app_setting` 读取（`try/catch` 防脏值）。拖拽中 move/release 在 `handle_pointer` 顶部拦截处理，
+    非拖拽左键 press 在 `press left` 门槛后第一行处理，hover 更新在非拖拽 `move` 分支。
+  - **悬停 `ellipsis` 动作**：`session_hover_ellipsis_rect()` 在当前鼠标所在会话行右侧给出 24×24 区域并画 `icon_button("ellipsis")`，
+    点击它打开与右键完全相同的 `session_context_menu_`（不切换会话）。
+- 景前端侧栏/分栏改造的前人经验与内置组件/图标事实（2027-01-01 `FE-04` 前调研）：
+  - **内置图标真实名称表在 `src/core/detail/text/icons.cpp` 引用的 `icon_sources`（构建产物
+    `build-jing-release/generated/libliui_icon_data.cpp`）**，不在 `icon.h`（`icon.h` 无名称枚举）。共 85 个有效字符串名：
+    `plus`、`search`、`x`、`settings`、`folder`、`list-ordered`、`sparkles`、`message-square`、`message-circle`、
+    `corner-down-right`、`ellipsis`、`chevron-down`、`chevron-right`、`send`、`square`、`copy`、`check`、`pencil`、
+    `trash`、`pin`、`history`、`clock`、`info`、`circle-alert`、`triangle-alert`、`refresh-cw`、`panel-bottom`、`panel-top` 等。
+    **禁止猜名**（如 `git-branch`/`archive`/`wrench`/`shield` 不在内置表中！），缺图标时按方案 §10.7 在应用层自绘或运行时 SVG 注册。
+  - **`ui::List` 源码事实（`src/ui/public/list.cpp`）**：行高固定 `48px`、面板 `list_padding=8px`、`row_padding=8px`、
+    `icon_size=20px`、`icon_gap=10px`；面板自绘 `shadow`+`ELEVATED` 圆角底+描边并对整个 `rect` `push_clip`；选中行是
+    **`ACCENT` 实心填充 + `ON_ACCENT` 文字**，hover 行用 `HOVER` 色；行内文本用 `libliui_ui_canvas_draw_text` **不做省略号截断**
+    （超长会一路画到面板右边缘才被裁！），所以宿主必须按 `max_w = rect.width - 62`（有左 icon 时）自行测量截断补 `…`；
+    `text_x` 相对 `rect.x` 偏移为 `8+8+20+10 = 46px`（有 icon 时）。`hit_list` 内部索引基于 `rect.y + 8` 起每 48px 一行。
+    **虚拟化用法**：景会话列表含分组 header（30px）与分支树，采用“按 header 分段、每段只把可视窗口（含上下 1 行缓冲）的会话子集
+    传给 `draw_list`”：令 `list_rect.y = first_visible_row_screen_y - 8`、`list_rect.height = subset_n*48 + 16`，则第 k 行屏幕 y
+    恰好是 `first_row_screen_y + k*48`，与 `sidebar_session_at`（按 `item.height` 累加，`row.height` 改 48）和 `jing.session.<id>`
+    World bounds **像素级一致**，同时不破坏 O(可视行数) 渲染复杂度。
+  - **`ui::SearchField` 源码事实（`search_field.cpp`）**：自绘左侧 `search` 图标（16px）与有值时右侧 `x` 图标，文本起点 `text_x = rect.x + 12 + 16 + 8 = rect.x + 36`；**自己不画光标 caret**！宿主换 `SearchField` 时必须保留原 caret 绘制并把 caret 的 `pad` 改为 `36.0f`（同时保留 `search_caret_rect_` 更新，IME 候选窗定位 `app_composer.cpp` 依赖它）；外层套 `push_clip(field)` 防长文本越界。
+  - **分栏/侧栏前人踩坑经验（必须遵守）**：
+    - [Serein PR #1722](https://github.com/ViceVerse-cz/Serein/pull/1722)：① 分栏宽度只存内存不持久化会重启丢失；② **窗口拉窄再拉宽会丢失拖拽宽度**——根因是窄窗 clamp 后的值覆盖了偏好值；③ **原地按住不动不应覆盖保存值**。本项目对策：`view_state_.sidebar_width_px`/`right_width_px` 只存用户偏好原值，窄窗 clamp 只在纯函数 `resolve_column_pair_for` 返回临时生效值**绝不回写偏好值**；拖拽记录 `moved`（位移 >2px）且只在 `release` 时写一次 `app_settings`，拖动中不写 SQLite。
+    - [Agentero PR #1346](https://github.com/poco-ai/Agentero/pull/1346)：左右分隔线拖拽必须按句柄隔离（拖左不改右偏好宽度），双击分隔条应回退真正默认宽度（我们双击 handle 置 override 为 0 并持久化 `"0"`）。
+    - [NodeGX PNL-003](https://raw.githubusercontent.com/The-Low-Code-Foundation/NodeGX/e0bd5309e962a8399518c191fea7983b4f701ae8/dev-docs/tasks/phase-25-side-panel/PNL-003-NOTES.md)：宽度多 owner（组件 state / CSS min-width / splitter props）会导致点别处按钮宽度跳回。本项目对策：所有三栏矩形（`sidebar_rect_for`/`center_rect_for`/`right_rect_for`/`compute_layout_snapshot`）统一走 `resolve_column_pair_for`，`prepare_frame_data` 帧首把 `view_state_` 同步到 `set_column_width_overrides` 供无参布局函数读取，保证绘制、点击、World 三方严格同源。
+    - [fibo 侧栏 ADR](https://raw.githubusercontent.com/majiayu000/fibo/refs/heads/main/docs/decisions/2026-11-06-sidebar-rows-scroll.md)：侧栏会话列表保持**整列单一滚动 owner**（不做分组内嵌滚动框导致滚轮卡框），只渲染视口内行。
+    - `Splitter` 底层（`src/ui/public/splitter.cpp`）：`thickness` 默认 8（我们取 `4.0f` 细条），`hit_splitter` 自带 `half_slop` 热区外扩至至少 8px 宽；`splitter_drag_ratio` 公式为 `((x-area.x) - thickness/2)/(area.width-thickness)`（已对齐把手中心），与布局时 `ratio = (left_w - thickness/2)/(area.width-thickness)` 严格互逆，拖拽把手中心不跳变。
 - 目标机 `note` 提权与打包实测现场（2027-01-01 已打通安装链路）：
   - `note` 的 sudo 密码文件在本机 **`/home/wrz/.secrets/note-sudo`**（同目录另有 `mac-wrz-sudo` 是 Mac 的勿混用）。
     用法：本机 Python `open('/home/wrz/.secrets/note-sudo').read().strip()` 后通过

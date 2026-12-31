@@ -25,19 +25,126 @@ float right_width_for(float w) {
     return std::clamp(w * 0.26f, 320.0f, 440.0f);
 }
 
+namespace {
+float g_left_width_override_px = 0.0f;
+float g_right_width_override_px = 0.0f;
+}
+
+void resolve_column_pair_for(float w, float left_override_px,
+                             float right_override_px, float &left_out,
+                             float &right_out) {
+    float left = 0.0f;
+    if (left_override_px > 0.0f && std::isfinite(left_override_px)) {
+        left = std::clamp(left_override_px, 200.0f,
+                          std::max(200.0f, std::min(380.0f, w * 0.34f)));
+    } else {
+        left = sidebar_width_for(w);
+    }
+    float right = 0.0f;
+    if (right_override_px > 0.0f && std::isfinite(right_override_px)) {
+        right = std::clamp(right_override_px, 280.0f,
+                           std::max(280.0f, std::min(560.0f, w * 0.44f)));
+    } else {
+        right = right_width_for(w);
+    }
+    // 保证中栏最小可用宽度；空间不足时先压右栏弹性区间再压左栏，不回写偏好值。
+    const float min_center = std::min(420.0f, std::max(240.0f, w * 0.42f));
+    const float target_total = std::max(400.0f, w - min_center);
+    const float excess = left + right - target_total;
+    if (excess > 0.0f) {
+        const float right_cut =
+            std::min(excess, std::max(0.0f, right - 260.0f));
+        right -= right_cut;
+        const float rest = excess - right_cut;
+        left = std::max(190.0f, left - rest);
+    }
+    left_out = left;
+    right_out = right;
+}
+
+void set_column_width_overrides(float left_px, float right_px) {
+    g_left_width_override_px = left_px;
+    g_right_width_override_px = right_px;
+}
+
+float effective_sidebar_width(float w) {
+    float l = 0.0f, r = 0.0f;
+    resolve_column_pair_for(w, g_left_width_override_px,
+                            g_right_width_override_px, l, r);
+    return l;
+}
+
+float effective_right_width(float w) {
+    float l = 0.0f, r = 0.0f;
+    resolve_column_pair_for(w, g_left_width_override_px,
+                            g_right_width_override_px, l, r);
+    return r;
+}
+
+ColumnSplitterSpec left_column_splitter_for(float w, float h, float left_w,
+                                            float right_w, bool hovered,
+                                            bool dragging) {
+    (void)w;
+    ColumnSplitterSpec spec;
+    spec.desc.orientation = libliui::ui::SplitterOrientation::horizontal;
+    spec.desc.state = libliui::ui::SplitterState::none;
+    if (dragging) {
+        spec.desc.state = spec.desc.state | libliui::ui::SplitterState::dragging;
+    } else if (hovered) {
+        spec.desc.state = spec.desc.state | libliui::ui::SplitterState::hovered;
+    }
+    spec.desc.thickness = 4.0f;
+    spec.area = Rect{0.0f, 0.0f, std::max(16.0f, w - right_w), h};
+    const float available = spec.area.width - spec.desc.thickness;
+    spec.desc.ratio = std::clamp((left_w - spec.desc.thickness * 0.5f) / available,
+                                 0.001f, 0.999f);
+    spec.handle = Rect{left_w - spec.desc.thickness * 0.5f, 0.0f,
+                       spec.desc.thickness, h};
+    return spec;
+}
+
+ColumnSplitterSpec right_column_splitter_for(float w, float h, float left_w,
+                                             float right_w, bool hovered,
+                                             bool dragging) {
+    ColumnSplitterSpec spec;
+    spec.desc.orientation = libliui::ui::SplitterOrientation::horizontal;
+    spec.desc.state = libliui::ui::SplitterState::none;
+    if (dragging) {
+        spec.desc.state = spec.desc.state | libliui::ui::SplitterState::dragging;
+    } else if (hovered) {
+        spec.desc.state = spec.desc.state | libliui::ui::SplitterState::hovered;
+    }
+    spec.desc.thickness = 4.0f;
+    spec.area = Rect{left_w, 0.0f, std::max(16.0f, w - left_w), h};
+    const float available = spec.area.width - spec.desc.thickness;
+    const float first_size = (w - right_w) - spec.area.x -
+                             spec.desc.thickness * 0.5f;
+    spec.desc.ratio = std::clamp(first_size / available, 0.001f, 0.999f);
+    spec.handle = Rect{w - right_w - spec.desc.thickness * 0.5f, 0.0f,
+                       spec.desc.thickness, h};
+    (void)right_w;
+    return spec;
+}
+
 Rect sidebar_rect_for(float w, float h) {
-    return Rect{0.0f, 0.0f, sidebar_width_for(w), h};
+    float l = 0.0f, r = 0.0f;
+    resolve_column_pair_for(w, g_left_width_override_px,
+                            g_right_width_override_px, l, r);
+    return Rect{0.0f, 0.0f, l, h};
 }
 
 Rect center_rect_for(float w, float h) {
-    const float left = sidebar_width_for(w);
-    const float right = right_width_for(w);
-    return Rect{left, 0.0f, std::max(0.0f, w - left - right), h};
+    float l = 0.0f, r = 0.0f;
+    resolve_column_pair_for(w, g_left_width_override_px,
+                            g_right_width_override_px, l, r);
+    return Rect{l, 0.0f, std::max(0.0f, w - l - r), h};
 }
 
 Rect right_rect_for(float w, float h) {
-    const float width = right_width_for(w);
-    return Rect{w - width, 0.0f, width, h};
+    float l = 0.0f, r = 0.0f;
+    resolve_column_pair_for(w, g_left_width_override_px,
+                            g_right_width_override_px, l, r);
+    return Rect{w - r, 0.0f, r, h};
 }
 
 float sidebar_width() { return sidebar_width_for(window_width); }
@@ -266,26 +373,30 @@ Rect model_menu_effort_row_rect(int index, std::size_t model_count) {
 
 Rect sidebar_settings_rect() {
     const Rect sidebar = sidebar_rect();
-    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 52.0f,
-                sidebar.width - 28.0f, 34.0f};
+    const float col_w = (sidebar.width - 36.0f) * 0.5f;
+    return Rect{sidebar.x + 22.0f + col_w,
+                sidebar.y + sidebar.height - 52.0f, col_w, 34.0f};
 }
 
 Rect sidebar_memory_rect() {
     const Rect sidebar = sidebar_rect();
-    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 94.0f,
-                sidebar.width - 28.0f, 34.0f};
+    const float col_w = (sidebar.width - 36.0f) * 0.5f;
+    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 52.0f,
+                col_w, 34.0f};
 }
 
 Rect sidebar_operations_rect() {
     const Rect sidebar = sidebar_rect();
-    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 136.0f,
-                sidebar.width - 28.0f, 34.0f};
+    const float col_w = (sidebar.width - 36.0f) * 0.5f;
+    return Rect{sidebar.x + 22.0f + col_w,
+                sidebar.y + sidebar.height - 94.0f, col_w, 34.0f};
 }
 
 Rect sidebar_archive_rect() {
     const Rect sidebar = sidebar_rect();
-    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 178.0f,
-                sidebar.width - 28.0f, 34.0f};
+    const float col_w = (sidebar.width - 36.0f) * 0.5f;
+    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 94.0f,
+                col_w, 34.0f};
 }
 
 Rect memory_panel_rect() {
@@ -622,8 +733,9 @@ Rect sidebar_export_rect() {
 
 Rect sidebar_session_viewport() {
     const Rect sidebar = sidebar_rect();
+    // 底部 2x2 导航网格顶行在 height-94，视口底部留出 14px 间距至 height-108。
     return Rect{sidebar.x + 10.0f, sidebar.y + 206.0f,
-                sidebar.width - 20.0f, sidebar.height - 400.0f};
+                sidebar.width - 20.0f, std::max(80.0f, sidebar.height - 314.0f)};
 }
 
 std::vector<SidebarSessionItem> sidebar_session_items(const std::vector<jing::SessionSummary> &sessions) {
@@ -691,7 +803,7 @@ std::vector<SidebarSessionItem> sidebar_session_items(const std::vector<jing::Se
             SidebarSessionItem row;
             row.session_index = index;
             row.depth = depth;
-            row.height = 62.0f;
+            row.height = 48.0f;
             items.push_back(std::move(row));
             for (std::size_t child : children[index]) {
                 self(self, child, depth + 1);
@@ -3688,14 +3800,24 @@ std::string remote_mirror_root(const std::string &host) {
 
 LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
                                        const JingUiViewState &view_state) {
-    (void)view_state;
     LayoutSnapshot snap;
     snap.window_width = win_w;
     snap.window_height = win_h;
     snap.header_height = 72.0f;
-    snap.sidebar = sidebar_rect_for(win_w, win_h);
-    snap.center = center_rect_for(win_w, win_h);
-    snap.right = right_rect_for(win_w, win_h);
+    float left_w = 0.0f, right_w = 0.0f;
+    resolve_column_pair_for(win_w, view_state.sidebar_width_px,
+                            view_state.right_width_px, left_w, right_w);
+    snap.sidebar = Rect{0.0f, 0.0f, left_w, win_h};
+    snap.center = Rect{left_w, 0.0f, std::max(0.0f, win_w - left_w - right_w), win_h};
+    snap.right = Rect{win_w - right_w, 0.0f, right_w, win_h};
+    const ColumnSplitterSpec ls = left_column_splitter_for(
+        win_w, win_h, left_w, right_w, false, false);
+    const ColumnSplitterSpec rs = right_column_splitter_for(
+        win_w, win_h, left_w, right_w, false, false);
+    snap.left_splitter_area = ls.area;
+    snap.left_splitter_handle = ls.handle;
+    snap.right_splitter_area = rs.area;
+    snap.right_splitter_handle = rs.handle;
     snap.input_panel = input_panel_rect_for(win_w, win_h);
     snap.input_field = input_field_rect_for(win_w, win_h);
     snap.toolbar = composer_toolbar_rects_for(win_w, win_h);

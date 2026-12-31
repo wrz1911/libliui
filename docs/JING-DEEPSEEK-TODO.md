@@ -2390,7 +2390,7 @@ custom leaf，原因是：
 >   `停止`，鼠标 `move` 事件确认 `behavior_reduce` 计算出 `jing.model` `hovered=1`；单跑 `tests/jing/test_jing_smoke.py`
 >   **rc=0**，单跑 `tests/jing/test_jing_agency.py`（带 `LIBLIUI_EXPECT_PNG=1` 与 Wayland 环境）**rc=0**。
 
-#### FE-04 左栏会话栏与导航组件化
+#### FE-04 左栏会话栏与导航组件化（已完成，2027-01-01）
 
 - **内容**：`SearchField` 替换手写搜索框；“新对话”换成带图标的 `ButtonKind::primary`
   （主题色而非红灰渐变）；会话列表改用 `ui::List`（`label` + `detail` 两行信息，或 `xun`
@@ -2399,6 +2399,37 @@ custom leaf，原因是：
   宽度比例存入 `app_settings`。
 - **增量验证**：LAP 测试 `jing.search` 聚焦输入筛选会话、点击会话行（`jing.session.<id>`）
   正常切换；单跑 `test_jing_smoke.py` 与搜索/滚动相关 `test_jing_scroll.py`。
+
+> **完成记录（2027-01-01）**：
+> - **图标名核实**：从 `build-jing-release/generated/libliui_icon_data.cpp`（`icon_sources` 表）提取全部 85 个内置图标名
+>   写进 `AGENTS.md` 防猜名；选用 `plus`、`message-square`、`corner-down-right`、`folder`、`list-ordered`、`sparkles`、
+>   `settings`、`ellipsis` 均实测有效渲染。
+> - **`SearchField`**：替换 `draw_text_field`，自带放大镜与右侧 `x` 图标；因 `SearchField` 不画 caret，保留景的 caret 绘制
+>   并把 caret 偏移对齐 `SearchField` 内部 `text_x`（`pad=36`），同步维护 `search_caret_rect_` 供 IME 候选窗定位；新增点击
+>   `x` 区清空搜索并 `search_refresh()`。`jing.search` World ID、bounds、focus/set_text、FTS 过滤行为完全不变。
+> - **`ui::List` 分段虚拟化**：非 header 会话行高与 `search_result_height` 统一为 `48px`（`ui::List` 固定行高），按分组 header
+>   切段后仅把可视窗口 ±1 行缓冲子集传给 `draw_list`，`rect.y = first_row_screen_y - 8`，使绘制行矩形与 `sidebar_session_at`
+>   命中及 `jing.session.<id>`、`jing.search_result.*` World bounds 严格像素级一致；`label`/`detail` 用 `measure_text` 二分截断
+>   补 `…`（`List` 内部 `draw_text` 不省略），选中态用 `ListItemFlag::selected`（主题色胶囊反白），去掉首字圆与固定“新”字。
+>   悬停行右侧叠加 `icon_button("ellipsis")` 小按钮，点击打开既有会话右键菜单（不触发会话切换）。持久化字符串 vector +
+>   `reserve` 组装 `string_view` 视图，修复了临时 `std::string` 直接赋 `string_view` 的悬垂隐患（编译警告清零）。
+> - **2×2 ghost 导航网格**：冷归档（`folder`）、账本（`list-ordered`）、记忆（`sparkles`）、设置（`settings`）排成 2×2
+>   `ButtonKind::ghost` 网格并带稳定 `action_node` 接入 Tab 焦点环，节省约 80px 纵向空间给会话列表（视口底 `height-108`）。
+> - **三栏 `Splitter` 拖拽与持久化**：左右分隔条把手厚 4px（`hit_splitter` 自带热区外扩）、hover/dragging 变色；栏宽唯一计算
+>   来源 `resolve_column_pair_for` 供 `compute_layout_snapshot` 与全部无参 rect 函数共用；布局与拖拽公式基于官方
+>   `splitter_layout`/`splitter_drag_ratio` 严格互逆。宽度存 `view_state_.sidebar_width_px`/`right_width_px`（只存偏好原值），
+>   窗口窄化仅在 `resolve_column_pair_for` 临时 clamp **不回写偏好**（保证中栏最小宽度，左右拖拽互不污染）；仅真实位移
+>   >2px 的拖拽在 `release` 写一次 `app_settings`（`sidebar_width`/`right_width`），原地按压不落盘；双击把手恢复默认宽度；
+>   启动首次 `prepare_frame_data` 从 `app_setting` 读取。左栏与右栏栏宽偏好 JSON schema 未变、`PRAGMA user_version` 保持 1。
+> - **验证**（增量构建 `libliui_jing` rc=0、重编 TU 零警告）：
+>   - 自定义 LAP 长连 socket（`session.hello` 握手）全链路实测 **全部断言通过**：会话行 `bounds[3]=48`；鼠标注入点击会话行
+>     成功切换当前选中会话；`jing.search` focus + 文本注入筛选出 `jing.search_results` 且 `jing.search_result.*` 行高 48；
+>     点击 `SearchField` 右侧 `x` 清空搜索并恢复 `jing.sessions`；左分隔条从 `244.8` 拖到 `312.8`（目标 `312.8` 零误差），
+>     SQLite `app_settings.sidebar_width='313'`；原地按压不覆盖该值；右分隔条左移 56px 持久化 `right_width='430'` 且左栏宽
+>     保持 `312.8` 不变；KWin `frameGeometry` 把窗口缩窄到 880px 左栏临时收缩至 `250.4` 但 SQLite 偏好不变、拉宽回 1440px
+>     精确恢复 `312.8`；重启进程后左栏恢复 `313.0`。浅色截图核对图标/双行/选中态/2×2 网格视觉正常。
+>   - 单跑 `tests/jing/test_jing_smoke.py` **rc=0**、`tests/jing/test_jing_scroll.py` **rc=0**、
+>     `tests/jing/test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1` + Wayland 环境）**rc=0**。
 
 #### FE-05 底部 Composer 输入卡片重做
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <libliui/ui/splitter.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -200,6 +201,24 @@ float right_width();
 
 float sidebar_width_for(float w);
 float right_width_for(float w);
+// FE-04 栏宽单一来源：override_px<=0 用默认比例宽度；>0 为用户偏好宽度并在当前窗口宽度下临时 clamp。
+void resolve_column_pair_for(float w, float left_override_px,
+                             float right_override_px, float &left_out,
+                             float &right_out);
+void set_column_width_overrides(float left_px, float right_px);
+float effective_sidebar_width(float w);
+float effective_right_width(float w);
+struct ColumnSplitterSpec {
+    libliui::ui::SplitterDesc desc;
+    Rect area;
+    Rect handle;
+};
+ColumnSplitterSpec left_column_splitter_for(float w, float h, float left_w,
+                                            float right_w, bool hovered,
+                                            bool dragging);
+ColumnSplitterSpec right_column_splitter_for(float w, float h, float left_w,
+                                             float right_w, bool hovered,
+                                             bool dragging);
 Rect sidebar_rect_for(float w, float h);
 Rect center_rect_for(float w, float h);
 Rect right_rect_for(float w, float h);
@@ -646,7 +665,7 @@ Rect sidebar_export_rect();
 
 Rect sidebar_session_viewport();
 
-constexpr float search_result_height = 64.0f;
+constexpr float search_result_height = 48.0f;
 
 struct SidebarSessionItem {
     bool header = false;
