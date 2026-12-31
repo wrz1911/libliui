@@ -461,6 +461,24 @@
   - 参考：`https://www.kernel.org/doc/html/v7.2-rc4/userspace-api/landlock.html`、
     `https://manpages.debian.org/unstable/manpages/landlock.7.en.html`、zeroclaw #8973 与 openskills #18
     （`/dev/null` 写坑）、agent_sandbox #47（ABI < 3 `TRUNCATE` 绕过）。
+- 景模型历史版本化 CAS 持久化（2027-01-01，`ARCH-6`）：`session_state` 表新增列
+  `history_version INTEGER NOT NULL DEFAULT 0`（新建表直接带上，已有库在 schema 初始化里用
+  `PRAGMA table_info(session_state)` 探测并 `ALTER TABLE ... ADD COLUMN` **同版本平滑补列，
+  `PRAGMA user_version` 保持 1 不变、绝不重建库**）。`SessionStore` 维护 `history_versions_`
+  记录各会话最近从磁盘加载或已保存的版本基准（在 DB 加载 `history_`、新建会话、move 构造处同步维护）。
+  `save_agent_history()` / `save_agent_history_for()` 内部调用 `save_history_cas_merge`：在
+  `std::lock_guard(recursive_mutex)` 内开启 SQLite **`BEGIN IMMEDIATE`** 写事务，读取磁盘当前版本
+  `cur_version` 与本地基准 `expected` 比较——相等直接写入 `history` 并令 `version = cur_version + 1`；
+  不相等（说明其他进程/实例并发推进了历史）则**在同一写事务内**执行 `merge_diverged_histories`
+  合并双方分叉尾部（磁盘为基，本地未出现的 user/assistant 追加、`tool` 按 `tool_call_id` 去重防重复
+  配对；`disk` 为 `local` 前缀时直接写 `local`、反之前缀相同时保留 `disk`）后原子提交，更新版本缓存
+  与当前会话内存 `history_` 为合并结果。`BEGIN IMMEDIATE` 串行化使“检测冲突+合并+提交”一次原子完成，
+  无需循环重试。新增严格乐观锁接口 `save_agent_history_cas(session_id, history, expected_version,
+  out_new_version)`（版本不符立即 ROLLBACK 返回 false、绝不改盘）与查询接口 `current_history_version`。
+  `main.cpp` 窗口 `persist_agent_history()` 在 `save_agent_history()` 成功后比较
+  `session_store->agent_history()`（可能已被合并更新）与本地 `agent->history()`，不同则
+  `agent->set_history(effective)` 回同步给 Agent，防止下轮再用旧内存覆盖。归档恢复写回
+  `session_state` 的版本显式置 1。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

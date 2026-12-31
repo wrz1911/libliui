@@ -2159,5 +2159,109 @@ int main() {
     }
 
     std::filesystem::remove_all(root, error);
+    {
+        // ARCH-6：两个独立 SessionStore 实例交替写同一 session_id 历史，CAS 保证任何一方条目不被静默覆盖；
+        // 严格 CAS 接口版本不符拒绝覆盖；PRAGMA user_version 保持原值不被提升。
+        const auto cas_root = std::filesystem::temp_directory_path() /
+            ("libliui-jing-history-cas-" + std::to_string(::getpid()));
+        std::error_code ec;
+        std::filesystem::remove_all(cas_root, ec);
+
+        {
+            auto a_open = jing::SessionStore::open(cas_root.string());
+            auto b_open = jing::SessionStore::open(cas_root.string());
+            check(a_open.has_value() && b_open.has_value(),
+                  "two SessionStore instances open same directory for CAS test");
+            if (a_open && b_open) {
+                jing::SessionStore storeA = std::move(*a_open);
+                jing::SessionStore storeB = std::move(*b_open);
+                if (!storeA.has_current()) {
+                    (void)storeA.create_new();
+                }
+                const std::string sid = storeA.current_id();
+                check(!sid.empty() && storeB.switch_to(sid),
+                      "storeB switches to same session for CAS test");
+
+                const auto umsg = [](const std::string &s) {
+                    return nlohmann::json::array({{{"role", "user"}, {"content", s}}});
+                };
+
+                // A 先保存初始消息（版本 0 -> 1）
+                (void)storeA.set_agent_history(umsg("base-A"));
+                check(storeA.save_agent_history() &&
+                          storeA.current_history_version(sid) == 1,
+                      "storeA first CAS history save advances version to 1");
+
+                // B 内存版本基准仍是 0，写入自己的不同历史 -> 自动合并保留双方消息，版本升到 2
+                (void)storeB.set_agent_history(umsg("first-B"));
+                check(storeB.save_agent_history() &&
+                          storeB.current_history_version(sid) == 2 &&
+                          storeB.agent_history().dump().find("base-A") != std::string::npos &&
+                          storeB.agent_history().dump().find("first-B") != std::string::npos,
+                      "stale storeB save merges instead of overwriting storeA entry");
+
+                // 严格 CAS 接口：expected_version 传过期值 1 必须拒绝且不改写磁盘
+                check(!storeB.save_agent_history_cas(sid, umsg("forbidden-overwrite"), 1, nullptr) &&
+                          storeB.current_history_version(sid) == 2,
+                      "strict save_agent_history_cas rejects stale expected_version");
+
+                // 8 轮交替基于过期内存写入不同唯一消息：所有 A 和 B 写入的消息都不得丢失
+                for (int r = 0; r < 8; ++r) {
+                    (void)storeA.set_agent_history(umsg("unique-A-" + std::to_string(r)));
+                    check(storeA.save_agent_history(), "alternating save A succeeds");
+                    (void)storeB.set_agent_history(umsg("unique-B-" + std::to_string(r)));
+                    check(storeB.save_agent_history(), "alternating save B succeeds");
+                }
+
+                // 第三方全新实例从磁盘重新加载，验证持久化真源完整
+                auto c_open = jing::SessionStore::open(cas_root.string());
+                check(c_open.has_value(), "third store opens to verify disk truth");
+                if (c_open) {
+                    jing::SessionStore storeC = std::move(*c_open);
+                    (void)storeC.switch_to(sid);
+                    const nlohmann::json disk_hist = storeC.agent_history();
+                    bool all_present = disk_hist.is_array();
+                    auto contains_str = [&](const std::string &needle) {
+                        for (const auto &m : disk_hist) {
+                            if (m.value("content", "") == needle) return true;
+                        }
+                        return false;
+                    };
+                    if (!contains_str("base-A") || !contains_str("first-B")) {
+                        all_present = false;
+                    }
+                    for (int r = 0; r < 8; ++r) {
+                        if (!contains_str("unique-A-" + std::to_string(r)) ||
+                            !contains_str("unique-B-" + std::to_string(r))) {
+                            all_present = false;
+                        }
+                    }
+                    check(all_present,
+                          "all 18 unique messages from both diverged writers survive on disk without loss");
+                }
+            }
+        }
+
+        // 检查 PRAGMA user_version 未被提升（保持 schema 版本原值）
+        {
+            const auto db_path = cas_root / "jing.sqlite3";
+            sqlite3 *raw_db = nullptr;
+            int uv = -1;
+            if (::sqlite3_open(db_path.c_str(), &raw_db) == SQLITE_OK && raw_db) {
+                sqlite3_stmt *st = nullptr;
+                if (::sqlite3_prepare_v2(raw_db, "PRAGMA user_version;", -1, &st, nullptr) == SQLITE_OK) {
+                    if (::sqlite3_step(st) == SQLITE_ROW) {
+                        uv = ::sqlite3_column_int(st, 0);
+                    }
+                }
+                ::sqlite3_finalize(st);
+                ::sqlite3_close(raw_db);
+            }
+            check(uv == 1, "PRAGMA user_version stays unchanged at 1 (no destructive migration)");
+        }
+
+        std::filesystem::remove_all(cas_root, ec);
+    }
+
     return failures == 0 ? 0 : 1;
 }

@@ -931,6 +931,7 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
         entries_snapshot_ =
             std::move(other.entries_snapshot_);
         history_ = std::move(other.history_);
+        history_versions_ = std::move(other.history_versions_);
       current_id_ = std::move(other.current_id_);
       current_title_ = std::move(other.current_title_);
       current_parent_id_ = std::move(other.current_parent_id_);
@@ -987,7 +988,8 @@ bool SessionStore::ensure_schema() {
         CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
         CREATE TABLE IF NOT EXISTS session_state(
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
-            history TEXT NOT NULL
+            history TEXT NOT NULL,
+            history_version INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS user_checkpoints(
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -1232,6 +1234,26 @@ bool SessionStore::ensure_schema() {
                       "INTEGER NOT NULL DEFAULT 0;",
                       &error)) {
             return false;
+        }
+    }
+    {
+        // ARCH-6：同版本向后兼容补列 session_state.history_version（不提升 user_version，不重建库）。
+        bool has_history_version = false;
+        Statement state_cols(db_, "PRAGMA table_info(session_state)");
+        if (state_cols) {
+            while (state_cols.step_row()) {
+                if (column_text(state_cols.get(), 1) == "history_version") {
+                    has_history_version = true;
+                    break;
+                }
+            }
+        }
+        if (!has_history_version) {
+            if (!exec_sql(db_,
+                          "ALTER TABLE session_state ADD COLUMN "
+                          "history_version INTEGER NOT NULL DEFAULT 0;")) {
+                return false;
+            }
         }
     }
     Statement settings_columns(db_, "PRAGMA table_info(session_settings)");
@@ -1801,6 +1823,7 @@ bool SessionStore::create_new() {
     entries_.clear();
     entries_snapshot_.reset();
     history_ = nlohmann::json::array();
+    history_versions_[current_id_] = 0;
     current_entry_count_ = 0;
     model_.clear();
     reasoning_effort_.clear();
@@ -4194,11 +4217,13 @@ bool SessionStore::load_current(std::string_view id,
     }
     std::reverse(entries.begin(), entries.end());
     nlohmann::json history = nlohmann::json::array();
+    std::int64_t loaded_history_version = 0;
     Statement state(db_,
-                    "SELECT history FROM session_state WHERE session_id = ?");
+                    "SELECT history, history_version FROM session_state WHERE session_id = ?");
     if (state) {
         state.bind_text(1, id);
         if (state.step_row()) {
+            loaded_history_version = sqlite3_column_int64(state.get(), 1);
             const auto text =
                 decompress_history(history_blob(state.get(), 0));
             if (text) {
@@ -4254,6 +4279,7 @@ bool SessionStore::load_current(std::string_view id,
     entries_ = std::move(entries);
     entries_snapshot_.reset();
     history_ = std::move(history);
+    history_versions_[current_id_] = loaded_history_version;
     current_entry_count_ = total_entries;
     next_entry_id_ = max_id + 1;
     return true;
@@ -4591,8 +4617,9 @@ bool SessionStore::thaw_archived_session(std::string_view session_id) {
         }
         Statement restore_state(
             db_,
-            "INSERT OR REPLACE INTO session_state(session_id, history) "
-            "SELECT session_id, history FROM archived_session_state "
+            "INSERT OR REPLACE INTO session_state("
+            "session_id, history, history_version) "
+            "SELECT session_id, history, 1 FROM archived_session_state "
             "WHERE session_id = ?");
         if (!restore_state) {
             return false;
@@ -6145,35 +6172,259 @@ bool SessionStore::append_to(std::string_view session_id,
     return true;
 }
 
+namespace {
+
+// 合并因版本冲突产生的两份历史：保留公共前缀与磁盘已有尾部，再把本地未出现的新增尾部按序追加去重。
+// 对 tool 结果按 tool_call_id 去重（避免同一工具调用产生重复结果导致模型 API 400）；
+// 对 user/assistant 只在分叉尾部之间按内容判重（不误删历史里刻意重复的表达）。
+nlohmann::json merge_diverged_histories(const nlohmann::json &disk,
+                                       const nlohmann::json &local) {
+    if (!disk.is_array() || disk.empty()) {
+        return local.is_array() ? local : nlohmann::json::array();
+    }
+    if (!local.is_array() || local.empty()) {
+        return disk;
+    }
+    std::size_t common = 0;
+    const std::size_t min_size = std::min(disk.size(), local.size());
+    while (common < min_size && disk[common] == local[common]) {
+        ++common;
+    }
+    if (common == disk.size()) {
+        return local;
+    }
+    if (common == local.size()) {
+        return disk;
+    }
+
+    nlohmann::json merged = disk;
+    std::vector<std::string> existing_tool_ids;
+    for (const auto &m : disk) {
+        if (m.is_object() && m.value("role", "") == "tool") {
+            const std::string tid = m.value("tool_call_id", std::string{});
+            if (!tid.empty()) {
+                existing_tool_ids.push_back(tid);
+            }
+        }
+    }
+    auto msg_fingerprint = [](const nlohmann::json &m) -> std::string {
+        if (!m.is_object()) {
+            return {};
+        }
+        const std::string role = m.value("role", "");
+        if (role != "user" && role != "assistant") {
+            return {};
+        }
+        if (m.contains("tool_calls")) {
+            return m.dump();
+        }
+        const std::string content = m.contains("content") && m["content"].is_string()
+            ? m["content"].get<std::string>() : std::string{};
+        return role + "\n" + content;
+    };
+    std::vector<std::string> disk_tail_fingerprints;
+    for (std::size_t i = common; i < disk.size(); ++i) {
+        const std::string fp = msg_fingerprint(disk[i]);
+        if (!fp.empty()) {
+            disk_tail_fingerprints.push_back(fp);
+        }
+    }
+
+    for (std::size_t i = common; i < local.size(); ++i) {
+        const auto &m = local[i];
+        if (!m.is_object()) {
+            continue;
+        }
+        const std::string role = m.value("role", "");
+        if (role == "tool") {
+            const std::string tid = m.value("tool_call_id", std::string{});
+            if (!tid.empty() &&
+                std::find(existing_tool_ids.begin(), existing_tool_ids.end(),
+                          tid) != existing_tool_ids.end()) {
+                continue;
+            }
+            if (!tid.empty()) {
+                existing_tool_ids.push_back(tid);
+            }
+            merged.push_back(m);
+            continue;
+        }
+        const std::string fp = msg_fingerprint(m);
+        if (!fp.empty() &&
+            std::find(disk_tail_fingerprints.begin(),
+                      disk_tail_fingerprints.end(), fp) !=
+                disk_tail_fingerprints.end()) {
+            continue;
+        }
+        merged.push_back(m);
+    }
+    return merged;
+}
+
+bool write_session_state_row(sqlite3 *db, const std::string &session_id,
+                             const nlohmann::json &history,
+                             std::int64_t new_version) {
+    Statement statement(
+        db,
+        "INSERT INTO session_state(session_id, history, history_version) "
+        "VALUES(?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET "
+        "history = excluded.history, "
+        "history_version = excluded.history_version");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, session_id);
+    const std::string json = history.dump();
+    const std::string compressed = compress_history(json);
+    if (!compressed.empty()) {
+        statement.bind_blob(2, compressed);
+    } else {
+        statement.bind_text(2, json);
+    }
+    statement.bind_int64(3, new_version);
+    return statement.step_done();
+}
+
+bool read_session_state_row(sqlite3 *db, const std::string &session_id,
+                            nlohmann::json &out_history,
+                            std::int64_t &out_version) {
+    out_history = nlohmann::json::array();
+    out_version = 0;
+    Statement select(
+        db, "SELECT history, history_version FROM session_state WHERE session_id = ?");
+    if (!select) {
+        return false;
+    }
+    select.bind_text(1, session_id);
+    if (select.step_row()) {
+        out_version = sqlite3_column_int64(select.get(), 1);
+        const auto text = decompress_history(history_blob(select.get(), 0));
+        if (text) {
+            try {
+                const nlohmann::json parsed = nlohmann::json::parse(*text);
+                if (parsed.is_array()) {
+                    out_history = parsed;
+                }
+            } catch (...) {
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+bool SessionStore::save_history_cas_merge(const std::string &session_id,
+                                          const nlohmann::json &incoming,
+                                          bool update_current_memory) {
+    // 调用方须已持有 *mutex_（recursive_mutex）。合并与写入在同一 BEGIN IMMEDIATE 写事务内原子完成。
+    if (session_id.empty() || !incoming.is_array()) {
+        return false;
+    }
+    std::int64_t expected = 0;
+    if (const auto it = history_versions_.find(session_id);
+        it != history_versions_.end()) {
+        expected = it->second;
+    } else {
+        nlohmann::json ignored;
+        if (!read_session_state_row(db_, session_id, ignored, expected)) {
+            return false;
+        }
+    }
+
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        return false;
+    }
+    nlohmann::json disk_hist;
+    std::int64_t cur_version = 0;
+    if (!read_session_state_row(db_, session_id, disk_hist, cur_version)) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+
+    nlohmann::json to_write = incoming;
+    if (cur_version != expected && !disk_hist.empty()) {
+        to_write = merge_diverged_histories(disk_hist, incoming);
+    }
+
+    const std::int64_t next_version = cur_version + 1;
+    if (!write_session_state_row(db_, session_id, to_write, next_version)) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    if (!exec_sql(db_, "COMMIT;")) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+
+    history_versions_[session_id] = next_version;
+    if (update_current_memory && session_id == current_id_) {
+        history_ = to_write;
+    }
+    return true;
+}
+
 bool SessionStore::save_agent_history_for(
     std::string_view session_id, const nlohmann::json &history) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    const bool is_cur = (session_id == current_id_);
+    return save_history_cas_merge(std::string(session_id), history, is_cur);
+}
+
+bool SessionStore::save_agent_history_cas(
+    std::string_view session_id, const nlohmann::json &history,
+    std::int64_t expected_version, std::int64_t *out_new_version) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (session_id.empty() || !history.is_array()) {
         return false;
     }
-    if (session_id == current_id_) {
-        return set_agent_history(history) && save_agent_history();
-    }
-    try {
-        Statement statement(
-            db_,
-            "INSERT INTO session_state(session_id, history) VALUES(?, ?) "
-            "ON CONFLICT(session_id) DO UPDATE SET history = excluded.history");
-        if (!statement) {
-            return false;
-        }
-        statement.bind_text(1, session_id);
-        const std::string json = history.dump();
-        const std::string compressed = compress_history(json);
-        if (!compressed.empty()) {
-            statement.bind_blob(2, compressed);
-        } else {
-            statement.bind_text(2, json);
-        }
-        return statement.step_done();
-    } catch (...) {
+    const std::string sid(session_id);
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
         return false;
     }
+    nlohmann::json cur_hist;
+    std::int64_t cur_version = 0;
+    if (!read_session_state_row(db_, sid, cur_hist, cur_version)) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    if (cur_version != expected_version) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    const std::int64_t next_version = cur_version + 1;
+    if (!write_session_state_row(db_, sid, history, next_version)) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    if (!exec_sql(db_, "COMMIT;")) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    history_versions_[sid] = next_version;
+    if (sid == current_id_) {
+        history_ = history;
+    }
+    if (out_new_version != nullptr) {
+        *out_new_version = next_version;
+    }
+    return true;
+}
+
+std::int64_t SessionStore::current_history_version(
+    std::string_view session_id) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    const std::string sid =
+        session_id.empty() ? current_id_ : std::string(session_id);
+    if (sid.empty() || db_ == nullptr) {
+        return -1;
+    }
+    nlohmann::json ignored;
+    std::int64_t version = 0;
+    if (!read_session_state_row(db_, sid, ignored, version)) {
+        return -1;
+    }
+    return version;
 }
 
 bool SessionStore::set_agent_history(nlohmann::json history) {
@@ -6190,26 +6441,7 @@ bool SessionStore::save_agent_history() {
     if (current_id_.empty()) {
         return false;
     }
-    try {
-        Statement statement(
-            db_,
-            "INSERT INTO session_state(session_id, history) VALUES(?, ?) "
-            "ON CONFLICT(session_id) DO UPDATE SET history = excluded.history");
-        if (!statement) {
-            return false;
-        }
-        statement.bind_text(1, current_id_);
-        const std::string json = history_.dump();
-        const std::string compressed = compress_history(json);
-        if (!compressed.empty()) {
-            statement.bind_blob(2, compressed);
-        } else {
-            statement.bind_text(2, json);
-        }
-        return statement.step_done();
-    } catch (...) {
-        return false;
-    }
+    return save_history_cas_merge(current_id_, history_, true);
 }
 
 bool SessionStore::checkpoint() {

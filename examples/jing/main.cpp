@@ -17533,8 +17533,15 @@ private:
 
     void persist_agent_history() {
         if (session_store && agent && session_store->has_current()) {
-            if (session_store->set_agent_history(agent->history())) {
-                (void)session_store->save_agent_history();
+            const nlohmann::json local_history = agent->history();
+            if (session_store->set_agent_history(local_history) &&
+                session_store->save_agent_history()) {
+                // ARCH-6：若持久化 CAS 检测到其他写入者并发追加并做了合并，
+                // 把合并后的完整历史同步回 Agent 内存，避免下轮又用过期内存覆盖。
+                const nlohmann::json effective = session_store->agent_history();
+                if (effective.is_array() && effective != local_history) {
+                    (void)agent->set_history(effective);
+                }
             }
         }
     }

@@ -4,6 +4,7 @@
 #include <ctime>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -434,11 +435,23 @@ public:
                    Entry::Kind kind, std::string title, std::string text,
                    std::int64_t timestamp = 0);
     bool set_agent_history(nlohmann::json history);
+    // 带乐观锁与冲突合并的历史持久化（ARCH-6）：
+    // 在同一 BEGIN IMMEDIATE 事务内核对 session_state.history_version，
+    // 若其他写入者已推进版本（本实例版本过期），不静默覆盖，而是合并双方新增尾部后原子落盘；
+    // 当前会话的内存 history_ 同步更新为合并后的有效结果。
     bool save_agent_history();
     // Save Agent history for an arbitrary session (end of a background
     // turn); does not change the current session's history.
     bool save_agent_history_for(std::string_view session_id,
                                 const nlohmann::json &history);
+    // 严格版本 CAS：仅当持久化当前版本 == expected_version 才写入并版本 +1，
+    // 版本不符立即拒绝并返回 false（绝不改写磁盘数据）。
+    bool save_agent_history_cas(std::string_view session_id,
+                                const nlohmann::json &history,
+                                std::int64_t expected_version,
+                                std::int64_t *out_new_version = nullptr);
+    [[nodiscard]] std::int64_t current_history_version(
+        std::string_view session_id = {}) const;
     bool checkpoint();
     [[nodiscard]] std::expected<void, std::string>
     snapshot(const std::filesystem::path &destination);
@@ -594,6 +607,11 @@ private:
     mutable std::shared_ptr<const std::vector<Entry>>
         entries_snapshot_;
     nlohmann::json history_ = nlohmann::json::array();
+    // 各会话当前已加载/保存的持久化 history_version 基准（用于乐观锁 CAS）。
+    std::map<std::string, std::int64_t> history_versions_;
+    bool save_history_cas_merge(const std::string &session_id,
+                                const nlohmann::json &incoming,
+                                bool update_current_memory);
     std::string current_id_;
     std::string current_title_ = "新对话";
     std::string current_parent_id_;

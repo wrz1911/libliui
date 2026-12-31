@@ -1177,7 +1177,7 @@
 - **验收标准**：并发执行测试中断言无论工具耗时谁短谁长，`history_` 中 tool 消息
   顺序始终与 `tool_calls` 数组顺序一一对应；审批交互在任何时刻最多只有一个挂起。
 
-### ARCH-6 模型历史 `history_` 后写覆盖与“启动顺序决定谁是写入者”的一致性隐患
+### ARCH-6 模型历史 `history_` 后写覆盖与“启动顺序决定谁是写入者”的一致性隐患（CAS 部分已完成，2027-01-01）
 
 - **现状（文档自认 + 代码结构印证）**：
   - `events` 表是 append-only，且在 `BEGIN IMMEDIATE` 事务里用 `MAX(seq)+1` 分配
@@ -1212,6 +1212,22 @@
 - **验收标准**：模拟两个 `SessionStore` 实例交替写同一 `session_id` 历史，
   CAS 保证任何一个写入的条目不被另一个静默覆盖；窗口先开再启动守护进程的顺序
   下不再产生双写者。
+
+> **实施记录与取舍边界（2027-01-01）**：
+> - 目标第 1 点（历史版本化 CAS）已完整落地：`session_state` 平滑补列 `history_version`（`PRAGMA
+>   table_info` 探测 + `ALTER TABLE`，`user_version` 保持 1 不变）；`save_agent_history`/`save_agent_history_for`
+>   统一走 `BEGIN IMMEDIATE` 内版本校验 + 冲突合并写回，当前会话内存 `history_` 与窗口 `Agent` 内存历史
+>   同步收敛；另提供严格拒绝式 `save_agent_history_cas`。第 2 点的“以事件重放为唯一模型历史真源”
+>   未推翻现有 `session_state` 快照缓存表，改为以 CAS + 合并消除盲覆盖（重放合并分支/旧 checkpoint 仍按
+>   显式 `set_agent_history` 语义处理）。
+> - 验证：`ctest -R '^(jing\.sessions|jing\.agent)$'` 2/2 通过（`session_store_test.cpp` 新增两个独立
+>   `SessionStore` 实例交替写同一 `session_id` 测试：过期版本 B 保存触发自动合并保留双方消息；严格 CAS
+>   过期版本拒绝不改盘；8 轮 A/B 各 8 条唯一消息共 18 条消息在第三方新实例读盘中**全部保留无丢失**；
+>   `PRAGMA user_version == 1` 断言通过）；既有 `test_jing_rpc.py` rc=0 通过；LAP 窗口冒烟验证窗口
+>   `persist_agent_history` 正常落盘且 `history_version >= 1`。
+> - 第 3 点（守护进程晚启动时已开窗口自动切为客户端）**保留现有“重启窗口后切客户端”约定并如实记录**：
+>   自动把运行中直写窗口迁移到晚启动守护进程需要跨进程热迁移 socket transport，风险大；现在通过 CAS
+>   已保证即使该窗口期内出现两个写入者，双方的模型历史条目也不会被静默覆盖丢失（文档已同步说明）。
 
 ### ARCH-7 权限控制依赖手写 bash 字符串“只读分类器”打地鼠，未用 Linux 内核执行沙箱（已完成，2027-01-01）
 
