@@ -403,6 +403,14 @@ Session 真正可用的能力。
 内与 libliui 共同开发、共同验证；即使未来需要独立发布，也只依赖公开
 libliui 包与 `libliui_unix`，景专属能力仍留在应用层，不反向进入 core。
 
+
+
+应用层内部翻译单元按职责渐进拆分（`ARCH-1`，不改变产物名与安装布局）：除 `main.cpp` 外，
+已有 `model_catalog.cpp`、`model_runner.cpp`（模型路由与请求生命周期）、`deepseek_files.cpp`、
+`landlock_sandbox.cpp`、`goal.cpp`、`session_store.cpp`、`memory_service.cpp`、`backup_agent.cpp`、
+`app_rpc_server.cpp`（`jing::rpcserver::JingRpcHub` 多客户端连接表、读写线程、有界写队列背压与退役清理）等
+独立编译单元；协议常量与载荷编解码集中在 `rpc_messages.hpp`。
+
 ## 9. 运行首版
 
 使用预设：

@@ -979,7 +979,7 @@
 或可靠性隐患**的结构性问题。改进全部在景自身的 C++ 原生体系内完成，不引入外部
 框架。
 
-### ARCH-1 `main.cpp` 单文件 28,379 行巨石（最大维护瓶颈）
+### ARCH-1 `main.cpp` 单文件 28,379 行巨石（进行中：第一批多客户端 Hub 已拆为独立 TU `app_rpc_server.cpp`/`JingRpcHub`）
 
 - **现状（已验证）**：[`main.cpp`](../examples/jing/main.cpp) 28,379 行，单文件
   混合承担：三栏窗口绘制与文本布局缓存、所有鼠标/键盘/IME 输入分发、设置/备份/
@@ -1014,6 +1014,22 @@
   本次拆分涉及的 RPC/GUI Python 测试按单脚本增量跑通，并用 LAP 验证窗口与受影响
   面板节点状态无回归（不跑全量 CTest）；拆分提交与功能提交分开（避免一次
   commit 既移动代码又改逻辑导致 review 困难）。
+
+> **第一批拆分记录（2027-01-01，纯代码移动拆分提交，不改功能逻辑）**：新建
+> `examples/jing/app_rpc_server.hpp/.cpp`（`namespace jing::rpcserver`，仅编入 `libliui_jing`），
+> 把 `run_rpc_mode` 内的 `RpcClientConn`/`RpcClientEvent`/`RpcServerHub` 结构、9 个 hub lambda 与
+> `accept_thread` 循环体逐字抽成独立 `JingRpcHub` 类（同时完成 `ARCH-8` 目标 2 的 `JingRpcHub` 拆类）；
+> 用“成员函数内绑定 `const auto hub = hub_;` + 同名局部转发 lambda”使原内层线程捕获列表原封不动，
+> `main.cpp` 保留 `using` 类型别名与薄转发 `emit`/`emit_to`/`retire_client` 保持其余调用点零改动。
+> `main.cpp` 从 29111 行降至 28643 行。CMake 产物名 `libliui_jing` 与安装布局不变。
+> **验证**：增量构建 `--target libliui_jing` 一次通过且 `app_rpc_server.cpp` 零警告；单脚本增量跑
+> `test_jing_rpc.py`、`test_jing_rpc_clients.py`、`test_jing_rpc_headless.py`、`test_jing_rpc_pending.py`
+> **全部 rc=0**（覆盖 stdio 主客户端、多客户端广播、无头信号退出、中途加入回放审批）；LAP 窗口在临时
+> `JING_STATE_DIR` 自动接入新 `JingRpcHub` 服务端，外部 socket 发的请求与回复实时同步到窗口（截图确认
+> 左栏 2 个会话、单条用户消息与回复无重复），客户端 `shutdown` 按协议仅断开自身、SIGTERM 后守护进程
+> 完整清理退出 rc=0 且删除 `rpc-server.sock`。**下一批计划**：`app_model_bridge.hpp/.cpp`（模型回调
+> 装配与凭据/Provider 切换 glue，消除两处 `current = settings` 手工抄字段），再逐步把 `App` 类声明
+> 移出具名头文件并拆出 `app_world_projection`、`app_panels_*` 与 `app_composer` 成员函数翻译单元。
 
 ### ARCH-2 模型 Provider 用字符串二分硬编码，模型行为散落在几十个 if/else（所有适配事故的根源）（已完成，2027-01-01）
 
@@ -1366,7 +1382,7 @@
 >   shell 写文件被内核拒绝、目标文件未生成且回合正常完成。边界已在 `JING.md` 与 `IMPLEMENTATION-STATUS.md`
 >   如实声明（不防读取/网络/`chmod` 等元数据）。
 
-### ARCH-8 自定义 JSONL/RPC 协议 server/client 手写两套，编解码逻辑散落在巨石中（已完成：共享 `rpc_messages.hpp` 与全部验收标准达成；`JingRpcHub` 拆类按原方案随 `ARCH-1` 协同推进）
+### ARCH-8 自定义 JSONL/RPC 协议 server/client 手写两套，编解码逻辑散落在巨石中（已完成：共享 `rpc_messages.hpp` 与 `JingRpcHub` 独立 TU 均已落地）
 
 - **现状（已验证）**：`libliui_jing` 有 3 种协议角色：普通 stdin/stdout JSONL
   RPC、`--serve` 多客户端 server（`rpc-server.sock` 中继 + 状态/会话/锁推送）、
@@ -1412,6 +1428,8 @@
 > **`JingRpcHub` 协同边界**：目标 2 的多客户端 hub（连接表、writer 队列、`turn_owner` FIFO 与
 > `client_msg_id` 去重）抽成独立 `JingRpcHub` 类按原文“与 `ARCH-1` 协同推进”，将在 `ARCH-1` 拆 `main.cpp`
 > 时移入独立翻译单元并直接复用本 `rpc_messages.hpp`，不阻塞本次协议单一真源验收。
+
+> **目标 2 收口补充（2027-01-01）**：`JingRpcHub` 已随 `ARCH-1` 第一批拆分为独立类并落入 `examples/jing/app_rpc_server.hpp/.cpp`（连接表、读写线程、有界队列背压、连接生命周期均在其中），至此 `ARCH-8` 三点目标全部落地。
 
 ### ARCH-9 规范文档与代码/历史决策自相矛盾，契约可读性下降（已完成：三点全部落地）
 

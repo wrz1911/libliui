@@ -584,6 +584,24 @@
     `JING.md` §13.1 已附完整命令-字段-方向-编解码函数对照表，约定改协议必须同步改 `rpc_messages.hpp` 与该表。
   - **`ARCH-9` 第 3 点收口**：`agent.cpp` 3730 行 `reasoning_content` 注释经核实已是正确现状（DeepSeek/Kimi 均回传、不再按 provider 剥离）；
     在 `shell_command_read_only` 前补充注释明确 Landlock 开启时字符串白名单只是额外收窄层而非唯一安全边界。`ARCH-9` 三点全部完成。
+- 景 `ARCH-1` 第一批拆分：`JingRpcHub` 独立 TU `app_rpc_server.hpp/.cpp`（2027-01-01，同时收口 `ARCH-8` 目标 2）：
+  - **重要结构事实**：`main.cpp` 原 107–27695 行整体包在一个巨型匿名 namespace 内，`class App`（原 5744–24261，
+    约 1.85 万行）占单文件六成以上；匿名 namespace 内类型/函数无法跨 TU 链接，拆成员函数前必须先把类型声明
+    移入具名 namespace（如 `jing::rpcserver`）并在头文件暴露声明。
+  - **纯移动零手抄方法**：用配对花括号切片程序从 `main.cpp` 提取原 `RpcClientConn`/`RpcClientEvent`/`RpcServerHub`
+    struct 与 9 个局部 lambda 的**函数体原文**生成 `app_rpc_server.cpp` 的 `JingRpcHub` 成员函数；成员函数开头绑定
+    `const auto hub = hub_;` 或注入同名局部转发 lambda（如局部 `report_client_closed` 捕获 `[this]`），使原 lambda
+    内层 `std::thread([hub, conn, report_client_closed]() {...})` **捕获列表零改写**。`main.cpp` 保留同名类型
+    `using` 别名、`hub = jrpc_hub->state()` 与薄转发 `emit`/`emit_to`/`retire_client` lambda，使 `run_rpc_mode`
+    其余数百处调用点零改动。主线程 `join_accept` 前仍由 `run_rpc_mode` 对 `listen_fd` 做 `shutdown` 唤醒 `accept4`（原顺序不变）。
+  - **前人经验印证**：独立每客户端 writer 线程 + 有界队列 + `write_timeout_ms` + 可丢弃 delta（`droppable`）避免
+    单个不读 socket 的客户端阻塞全局（对照 okou #11745 <https://github.com/vm0-ai/okou/issues/11745> 共享锁阻塞写卡死与
+    elle #967 stop pipe <https://github.com/elle-lisp/elle/issues/967>：reader `poll` 同时监听 `wake_read_fd` 停止管才能打断阻塞 poll）——
+    景原实现已具备这些机制，本次**逐字保留不改动网络并发模型**。
+  - **协议规则备忘（测试脚本踩坑）**：`--serve --headless` 下 socket 客户端发 `shutdown` 按协议**只关闭该客户端连接**
+    并返回 `shutting_down:true`，守护进程保持常驻（`JING.md` 与代码注释明确“守护进程不因为最后一个客户端说再见而退出”）；
+    停止无头守护须发 SIGTERM/SIGINT（`proc.terminate()`），实测走 `JingRpcHub` 清理后 rc=0 且 `rpc-server.sock` 删除。
+  - **规模**：`main.cpp` 由 29111 行降至 28643 行，新增独立编译 `app_rpc_server.cpp`（仅编入 `libliui_jing`，不编测试 target）。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

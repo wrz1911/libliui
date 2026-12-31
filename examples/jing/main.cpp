@@ -75,6 +75,7 @@
 #include "model_catalog.hpp"
 #include "session_store.hpp"
 #include "rpc_messages.hpp"
+#include "app_rpc_server.hpp"
 #include "state_backup.hpp"
 #include "storage_capabilities.hpp"
 #include "libliui/agency/agency.h"
@@ -103,6 +104,7 @@
 #include "../common/agency_frame_snapshot.hpp"
 
 namespace rpcmsg = jing::rpcmsg;
+namespace rpcsrv = jing::rpcserver;
 
 namespace {
 
@@ -25056,186 +25058,29 @@ int run_rpc_mode(jing::AgentSettings settings,
     // 回合 worker）只入队、绝不直接写 socket，所以一个不再读取的客户端
     // （僵死的 ssh 连接等）只会堵住它自己的 writer，写端 30 秒无进展即
     // 判死清理，server 与其它客户端不受影响。
-    constexpr std::size_t kMaxClientQueueBytes = 8u * 1024u * 1024u;
-    constexpr std::size_t kMaxClientQueueLines = 4096;
-    constexpr int kClientWriteTimeoutMs = 30000;
-    constexpr std::size_t kMaxRpcLineBytes = 4u * 1024u * 1024u;
+    using RpcClientConn = rpcsrv::RpcClientConn;
+    using RpcClientEvent = rpcsrv::RpcClientEvent;
+    using RpcServerHub = rpcsrv::RpcServerHub;
     constexpr std::size_t kMaxQueuedPrompts = 32;
     constexpr std::size_t kMaxQueuedPromptsPerClient = 8;
     constexpr std::size_t kMaxPromptBytes = 1024u * 1024u;
-    constexpr std::size_t kMaxHubEvents = 4096;
-    constexpr int kClientDrainTimeoutMs = 1500;
-    struct RpcClientConn {
-        int read_fd = -1;
-        int write_fd = -1;
-        int id = 0;
-        // Never reused: identity for the session-lock owner (ids/labels are
-        // recycled when a client leaves).
-        std::uint64_t generation = 0;
-        std::string label;
-        std::atomic<bool> alive{true};
-        std::mutex write_mutex;
-        std::condition_variable write_cv;
-        std::deque<std::shared_ptr<const std::string>> write_queue;
-        std::size_t queued_bytes = 0;
-        bool writer_closing = false;
-        std::atomic<int> write_timeout_ms{kClientWriteTimeoutMs};
-        std::atomic<bool> close_reported{false};
-        std::atomic<bool> damaged{false};
-        std::atomic<std::uint64_t> dropped{0};
-        int wake_read_fd = -1;
-        int wake_write_fd = -1;
-        std::thread reader_thread;
-        std::thread writer_thread;
-    };
-    struct RpcClientEvent {
-        std::shared_ptr<RpcClientConn> client;
-        std::string line;
-        bool closed = false;
-        bool wake = false;
-        bool damaged = false;
-        // A newly accepted client: replay any pending approval/question
-        // request so a window that joined mid-turn still gets the modal.
-        bool connected = false;
-        // A job to run on the main loop thread (used by background threads
-        // such as host.select / session.export to post their completion).
-        std::function<void()> task;
-    };
-    struct RpcServerHub {
-        std::mutex mutex;
-        std::condition_variable cv;
-        std::deque<RpcClientEvent> events;
-        std::vector<std::shared_ptr<RpcClientConn>> clients;
-        std::vector<int> free_ids;
-        int next_id = 1;
-        std::uint64_t next_generation = 1;
-    };
-    auto hub = std::make_shared<RpcServerHub>();
-    auto label_for_client = [](int id) -> std::string {
-        if (id <= 26) {
-            return std::string(1, static_cast<char>('A' + id - 1));
-        }
-        return "C" + std::to_string(id);
-    };
+    auto jrpc_hub = std::make_shared<rpcsrv::JingRpcHub>();
+    auto hub = jrpc_hub->state();
     // --headless：不把 stdin/stdout 当作客户端 A，只从 rpc-server.sock 接
     // 入客户端（给无界面守护进程用：systemd 里没有可用的 stdio 对端，
     // 而且没有客户端时 server 要继续等待，不能因为 stdin EOF 就退出）。
     std::shared_ptr<RpcClientConn> primary_client;
     std::shared_ptr<RpcClientConn> current_client;
     if (!headless) {
-        primary_client = std::make_shared<RpcClientConn>();
-        primary_client->read_fd = STDIN_FILENO;
-        primary_client->write_fd = STDOUT_FILENO;
-        primary_client->id = 1;
-        primary_client->label = "A";
-        primary_client->generation = 1;
-        {
-            int wake[2] = {-1, -1};
-            if (::pipe2(wake, O_CLOEXEC | O_NONBLOCK) == 0) {
-                primary_client->wake_read_fd = wake[0];
-                primary_client->wake_write_fd = wake[1];
-            }
-        }
-        hub->clients.push_back(primary_client);
-        hub->next_id = 2;
-        hub->next_generation = 2;
+        primary_client = jrpc_hub->create_primary_client();
         current_client = primary_client;
     }
-    auto encode_line = [](const nlohmann::json &value) {
-        return value.dump(-1, ' ', false,
-                          nlohmann::json::error_handler_t::replace) +
-               "\n";
-    };
-    auto is_droppable_payload = [](const nlohmann::json &value) {
-        if (value.value("type", std::string()) != "event") {
-            return false;
-        }
-        const std::string name = value.value("event", std::string());
-        return name == "assistant_delta" || name == "reasoning_delta" ||
-               name == "tool_call_delta";
-    };
-    auto report_client_closed =
-        [hub](const std::shared_ptr<RpcClientConn> &conn, bool damaged) {
-            if (!conn) {
-                return;
-            }
-            if (damaged) {
-                conn->damaged.store(true);
-            }
-            if (conn->close_reported.exchange(true)) {
-                return;
-            }
-            conn->alive.store(false);
-            {
-                std::lock_guard lock(hub->mutex);
-                RpcClientEvent closed;
-                closed.client = conn;
-                closed.closed = true;
-                closed.damaged = damaged;
-                hub->events.push_back(std::move(closed));
-            }
-            hub->cv.notify_all();
-        };
-    auto enqueue_line = [report_client_closed](
-                            const std::shared_ptr<RpcClientConn> &conn,
-                            std::shared_ptr<const std::string> line,
-                            bool droppable) {
-        if (!conn || !line || !conn->alive.load()) {
-            return;
-        }
-        bool overflow = false;
-        const std::size_t bytes = line->size();
-        {
-            std::lock_guard lock(conn->write_mutex);
-            if (conn->writer_closing) {
-                return;
-            }
-            if (conn->queued_bytes + bytes > kMaxClientQueueBytes ||
-                conn->write_queue.size() >= kMaxClientQueueLines) {
-                if (droppable) {
-                    conn->dropped.fetch_add(1);
-                    return;
-                }
-                overflow = true;
-            } else {
-                conn->queued_bytes += bytes;
-                conn->write_queue.push_back(std::move(line));
-            }
-        }
-        if (overflow) {
-            // 关键消息（response/state/approval/非 delta 事件）也放不下：
-            // 这个客户端已经落后到无法追回，判死并走正常清理流程。
-            report_client_closed(conn, true);
-            return;
-        }
-        conn->write_cv.notify_one();
-    };
-    auto make_line = [&](const nlohmann::json &value) {
-        return std::make_shared<const std::string>(encode_line(value));
-    };
     auto emit_to = [&](const std::shared_ptr<RpcClientConn> &client,
                        const nlohmann::json &value) {
-        if (!client) {
-            return;
-        }
-        enqueue_line(client, make_line(value),
-                     is_droppable_payload(value));
+        jrpc_hub->emit_to(client, value);
     };
     auto emit = [&](const nlohmann::json &value) {
-        // 广播：所有客户端共享同一份已编码的行缓冲（shared_ptr），
-        // 每个客户端队列只加一个引用，不再各拷贝一份大字符串。
-        auto line = make_line(value);
-        const bool droppable = is_droppable_payload(value);
-        std::vector<std::shared_ptr<RpcClientConn>> snapshot;
-        {
-            std::lock_guard lock(hub->mutex);
-            snapshot = hub->clients;
-        }
-        for (const auto &client : snapshot) {
-            if (client) {
-                enqueue_line(client, line, droppable);
-            }
-        }
+        jrpc_hub->broadcast(value);
     };
     auto respond_to = [&](const std::shared_ptr<RpcClientConn> &client,
                           const nlohmann::json &id, bool ok,
@@ -26035,192 +25880,6 @@ int run_rpc_mode(jing::AgentSettings settings,
             hub->cv.notify_all();
         });
     };
-    auto spawn_client_reader = [hub, report_client_closed](
-                                   std::shared_ptr<RpcClientConn> conn) {
-        conn->reader_thread =
-            std::thread([hub, conn, report_client_closed]() {
-                std::string buffer;
-                char chunk[8192];
-                bool overflow = false;
-                for (;;) {
-                    // The fd may be non-blocking (shared with the writer):
-                    // wait for readability first and tolerate EAGAIN instead
-                    // of mistaking it for a closed connection. The wake pipe
-                    // lets retire_client stop a reader blocked on stdin/a
-                    // pipe (close()/shutdown() cannot interrupt poll()).
-                    pollfd pfds[2] = {{conn->read_fd, POLLIN, 0},
-                                      {conn->wake_read_fd, POLLIN, 0}};
-                    const int ready = ::poll(pfds, 2, -1);
-                    if (ready < 0) {
-                        if (errno == EINTR) {
-                            continue;
-                        }
-                        break;
-                    }
-                    if (pfds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
-                        break;
-                    }
-                    if (pfds[0].revents & (POLLERR | POLLNVAL)) {
-                        break;
-                    }
-                    if (!(pfds[0].revents & (POLLIN | POLLHUP))) {
-                        continue;
-                    }
-                    const ssize_t n =
-                        ::read(conn->read_fd, chunk, sizeof(chunk));
-                    if (n > 0) {
-                        buffer.append(chunk, static_cast<std::size_t>(n));
-                        std::size_t position = 0;
-                        while ((position = buffer.find('\n')) !=
-                               std::string::npos) {
-                            if (position > kMaxRpcLineBytes) {
-                                overflow = true;
-                                break;
-                            }
-                            std::string line =
-                                buffer.substr(0, position);
-                            buffer.erase(0, position + 1);
-                            if (!line.empty() && line.back() == '\r') {
-                                line.pop_back();
-                            }
-                            {
-                                std::lock_guard lock(hub->mutex);
-                                if (hub->events.size() >= kMaxHubEvents) {
-                                    // 主循环处理不过来 + 客户端狂发命令：
-                                    // 断开这条连接而不是无限堆事件。
-                                    overflow = true;
-                                    break;
-                                }
-                                hub->events.push_back(RpcClientEvent{
-                                    conn, std::move(line), false, false,
-                                    false});
-                            }
-                            hub->cv.notify_all();
-                        }
-                        if (overflow) {
-                            break;
-                        }
-                        if (buffer.size() > kMaxRpcLineBytes) {
-                            // 一行没有换行就超限：直接断开该客户端，避免
-                            // 无界缓冲撑爆 server。
-                            overflow = true;
-                            break;
-                        }
-                        continue;
-                    }
-                    if (n < 0 && (errno == EINTR || errno == EAGAIN ||
-                                  errno == EWOULDBLOCK)) {
-                        continue;
-                    }
-                    break;
-                }
-                if (!overflow && !buffer.empty()) {
-                    bool queue_full = false;
-                    {
-                        std::lock_guard lock(hub->mutex);
-                        if (hub->events.size() >= kMaxHubEvents) {
-                            queue_full = true;
-                        } else {
-                            hub->events.push_back(RpcClientEvent{
-                                conn, std::move(buffer), false, false,
-                                false});
-                        }
-                    }
-                    if (queue_full) {
-                        overflow = true;
-                    } else {
-                        hub->cv.notify_all();
-                    }
-                }
-                report_client_closed(conn, overflow);
-            });
-    };
-    auto spawn_client_writer = [report_client_closed](
-                                   std::shared_ptr<RpcClientConn> conn) {
-        conn->writer_thread =
-            std::thread([report_client_closed, conn]() {
-                const int fd = conn->write_fd;
-                if (fd >= 0) {
-                    const int flags = ::fcntl(fd, F_GETFL, 0);
-                    if (flags >= 0) {
-                        // Non-blocking so a full socket buffer turns into
-                        // EAGAIN (poll + timeout) instead of a blocking
-                        // write that could never be interrupted.
-                        (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-                    }
-                }
-                const auto write_line = [&conn](int target,
-                                                const std::string &text)
-                    -> bool {
-                    std::size_t offset = 0;
-                    while (offset < text.size()) {
-                        pollfd pfd{};
-                        pfd.fd = target;
-                        pfd.events = POLLOUT;
-                        const int ready = ::poll(
-                            &pfd, 1, conn->write_timeout_ms.load());
-                        if (ready == 0) {
-                            return false;
-                        }
-                        if (ready < 0) {
-                            if (errno == EINTR) {
-                                continue;
-                            }
-                            return false;
-                        }
-                        if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-                            return false;
-                        }
-                        const ssize_t n =
-                            ::write(target, text.data() + offset,
-                                    text.size() - offset);
-                        if (n > 0) {
-                            offset += static_cast<std::size_t>(n);
-                            continue;
-                        }
-                        if (n < 0 && (errno == EINTR || errno == EAGAIN ||
-                                      errno == EWOULDBLOCK)) {
-                            continue;
-                        }
-                        return false;
-                    }
-                    return true;
-                };
-                bool failed = false;
-                for (;;) {
-                    std::shared_ptr<const std::string> line;
-                    {
-                        std::unique_lock lock(conn->write_mutex);
-                        conn->write_cv.wait(lock, [&] {
-                            return conn->writer_closing ||
-                                   !conn->write_queue.empty();
-                        });
-                        if (conn->write_queue.empty() &&
-                            conn->writer_closing) {
-                            break;
-                        }
-                        line = std::move(conn->write_queue.front());
-                        conn->write_queue.pop_front();
-                        conn->queued_bytes -= line->size();
-                    }
-                    if (!line || line->empty()) {
-                        continue;
-                    }
-                    if (!write_line(conn->write_fd, *line)) {
-                        failed = true;
-                        break;
-                    }
-                }
-                if (failed) {
-                    const int failed_fd = conn->write_fd;
-                    if (failed_fd > STDERR_FILENO) {
-                        (void)::shutdown(failed_fd, SHUT_RDWR);
-                    }
-                    report_client_closed(conn, true);
-                }
-            });
-    };
-
     int listen_fd = -1;
     std::string listen_path;
     if (serve) {
@@ -26249,75 +25908,11 @@ int run_rpc_mode(jing::AgentSettings settings,
             listen_path.clear();
         }
     }
-    std::thread accept_thread;
     if (listen_fd >= 0) {
-        accept_thread = std::thread([hub, listen_fd, label_for_client,
-                                     spawn_client_reader,
-                                     spawn_client_writer]() {
-            for (;;) {
-                const int fd =
-                    ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
-                if (fd < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    break;
-                }
-                ucred credentials{};
-                socklen_t length = sizeof(credentials);
-                if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED,
-                                 &credentials, &length) != 0 ||
-                    credentials.uid != ::geteuid()) {
-                    ::close(fd);
-                    continue;
-                }
-                auto conn = std::make_shared<RpcClientConn>();
-                conn->read_fd = fd;
-                conn->write_fd = fd;
-                {
-                    int wake[2] = {-1, -1};
-                    if (::pipe2(wake, O_CLOEXEC | O_NONBLOCK) == 0) {
-                        conn->wake_read_fd = wake[0];
-                        conn->wake_write_fd = wake[1];
-                    }
-                }
-                {
-                    std::lock_guard lock(hub->mutex);
-                    // 复用已离开客户端的编号，避免重连次数多了标签一路
-                    // 涨到 C27；没有空闲编号时才取下一个。
-                    int new_id = 0;
-                    if (!hub->free_ids.empty()) {
-                        const auto smallest = std::min_element(
-                            hub->free_ids.begin(), hub->free_ids.end());
-                        new_id = *smallest;
-                        hub->free_ids.erase(smallest);
-                    } else {
-                        new_id = hub->next_id++;
-                    }
-                    conn->id = new_id;
-                    conn->label = label_for_client(new_id);
-                    conn->generation = hub->next_generation++;
-                    hub->clients.push_back(conn);
-                }
-                spawn_client_reader(conn);
-                spawn_client_writer(conn);
-                {
-                    std::lock_guard lock(hub->mutex);
-                    RpcClientEvent connected;
-                    connected.connected = true;
-                    connected.client = conn;
-                    hub->events.push_back(std::move(connected));
-                    RpcClientEvent wake;
-                    wake.wake = true;
-                    hub->events.push_back(std::move(wake));
-                }
-                hub->cv.notify_all();
-            }
-        });
+        jrpc_hub->start_accept(listen_fd);
     }
     if (primary_client) {
-        spawn_client_reader(primary_client);
-        spawn_client_writer(primary_client);
+        jrpc_hub->start_client_threads(primary_client);
     }
     {
         std::lock_guard lock(hub->mutex);
@@ -26363,68 +25958,7 @@ int run_rpc_mode(jing::AgentSettings settings,
     // 先让 writer 把队列里已有的内容（如 shutdown 的响应）写完。
     auto retire_client = [&](const std::shared_ptr<RpcClientConn> &conn,
                              bool drain_writes) {
-        if (!conn) {
-            return;
-        }
-        conn->alive.store(false);
-        conn->close_reported.store(true);
-        {
-            std::lock_guard lock(hub->mutex);
-            auto &list = hub->clients;
-            list.erase(std::remove(list.begin(), list.end(), conn),
-                       list.end());
-            if (conn->id > 0 &&
-                std::find(hub->free_ids.begin(), hub->free_ids.end(),
-                          conn->id) == hub->free_ids.end()) {
-                hub->free_ids.push_back(conn->id);
-            }
-        }
-        if (conn->wake_write_fd >= 0) {
-            const char byte = 'w';
-            (void)::write(conn->wake_write_fd, &byte, 1);
-        }
-        if (!drain_writes && conn != primary_client &&
-            conn->write_fd > STDERR_FILENO) {
-            // 叫醒可能阻塞在 poll 里的 writer；对端已经没了，队列丢弃。
-            (void)::shutdown(conn->write_fd, SHUT_RDWR);
-        }
-        if (drain_writes) {
-            // shutdown 的排空只给很短的写超时：对端不读的时候不能把
-            // 主循环 join 卡 30 秒（响应一般只有几百字节，正常瞬间写完）。
-            conn->write_timeout_ms.store(kClientDrainTimeoutMs);
-        }
-        {
-            std::lock_guard lock(conn->write_mutex);
-            if (!drain_writes) {
-                conn->write_queue.clear();
-                conn->queued_bytes = 0;
-            }
-            conn->writer_closing = true;
-        }
-        conn->write_cv.notify_all();
-        if (conn->reader_thread.joinable() &&
-            conn->reader_thread.get_id() != std::this_thread::get_id()) {
-            conn->reader_thread.join();
-        }
-        if (conn->writer_thread.joinable() &&
-            conn->writer_thread.get_id() != std::this_thread::get_id()) {
-            conn->writer_thread.join();
-        }
-        if (conn->wake_read_fd >= 0) {
-            (void)::close(conn->wake_read_fd);
-            conn->wake_read_fd = -1;
-        }
-        if (conn->wake_write_fd >= 0) {
-            (void)::close(conn->wake_write_fd);
-            conn->wake_write_fd = -1;
-        }
-        if (conn != primary_client) {
-            if (conn->write_fd > STDERR_FILENO) {
-                (void)::close(conn->write_fd);
-            }
-            conn->write_fd = -1;
-            conn->read_fd = -1;
-        }
+        jrpc_hub->retire_client(conn, drain_writes);
     };
     // 持锁客户端断开/退出后把会话锁转交给下一个活跃客户端（先到先得），
     // 并把挂着的审批请求重发给它；否则回合可能卡在没人能停的状态。
@@ -27665,9 +27199,7 @@ int run_rpc_mode(jing::AgentSettings settings,
     }
     if (listen_fd >= 0) {
         (void)::shutdown(listen_fd, SHUT_RDWR);
-        if (accept_thread.joinable()) {
-            accept_thread.join();
-        }
+        jrpc_hub->join_accept();
         (void)::close(listen_fd);
         listen_fd = -1;
     }
