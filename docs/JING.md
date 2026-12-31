@@ -419,6 +419,10 @@ libliui 包与 `libliui_unix`，景专属能力仍留在应用层，不反向进
 - 其余独立模块：`model_catalog.cpp`、`model_runner.cpp`、`deepseek_files.cpp`、`landlock_sandbox.cpp`、
   `goal.cpp`、`session_store.cpp`、`memory_service.cpp`、`backup_agent.cpp` 等。
 协议常量与载荷编解码集中在 `rpc_messages.hpp`；所有内部翻译单元均无新增公共 C ABI。
+前端视图状态与布局快照（`FE-01`）：纯 UI 交互视图状态集中在内部头 `app_view_state.hpp` 的
+`JingUiViewState`（面板/菜单开关、展开集合、输入焦点与数据刷新脏标记），`draw()` 不再执行业务数据查询副作用，
+统一在帧前 `prepare_frame_data()` 边界按脏位与面板开启边沿刷新；三栏外框、输入面板与底部工具栏矩形由纯函数
+`compute_layout_snapshot` 统一产出，绘制、鼠标命中与 World 节点 `bounds` 共用同一快照来源（外观保持原样）。
 
 ## 9. 运行首版
 

@@ -3282,6 +3282,8 @@ void App::handle_touch(const TouchEvent &event) {
     }
 
 void App::handle_pointer(const PointerEvent &event) {
+        const auto layout = compute_layout_snapshot(
+            window_width, window_height, view_state_);
         text_input_external_ = true;
         if (rename_session_dialog_open_) {
             if (event.type == PointerEventType::press &&
@@ -4028,7 +4030,7 @@ void App::handle_pointer(const PointerEvent &event) {
                 text_context_menu_entry_id_ = 0;
                 model_menu_open_ = false;
                 permission_menu_open_ = false;
-            } else if (contains(input_field_rect(), event.x,
+            } else if (contains(layout.input_field, event.x,
                                 event.y)) {
                 session_context_menu_open_ = false;
                 if (!input_focused_) {
@@ -4176,7 +4178,7 @@ void App::handle_pointer(const PointerEvent &event) {
                 if (system_scroll_target_ != previous) {
                     start_scroll_animation();
                 }
-            } else if (contains(input_field_rect(), event.x,
+            } else if (contains(layout.input_field, event.x,
                                 event.y)) {
                 if (event.scroll_y > 0.0f) {
                     input_scroll_line_ += 1;
@@ -4336,15 +4338,15 @@ void App::handle_pointer(const PointerEvent &event) {
             }
             return;
         }
-        if (contains(send_button_rect(), event.x, event.y)) {
+        if (contains(layout.toolbar.send, event.x, event.y)) {
             send_wish();
             return;
         }
-        if (contains(desktop_control_button_rect(), event.x, event.y)) {
+        if (contains(layout.toolbar.desktop_control, event.x, event.y)) {
             toggle_desktop_control();
             return;
         }
-        if (contains(permission_settings_button_rect(), event.x,
+        if (contains(layout.toolbar.permission, event.x,
                      event.y)) {
             if (!busy_) {
                 permission_menu_open_ = !permission_menu_open_;
@@ -4353,7 +4355,7 @@ void App::handle_pointer(const PointerEvent &event) {
             }
             return;
         }
-        if (contains(model_settings_button_rect(), event.x, event.y)) {
+        if (contains(layout.toolbar.model, event.x, event.y)) {
             if (!busy_) {
                 model_menu_open_ = !model_menu_open_;
                 permission_menu_open_ = false;
@@ -4361,7 +4363,7 @@ void App::handle_pointer(const PointerEvent &event) {
             }
             return;
         }
-        if (contains(input_field_rect(), event.x, event.y)) {
+        if (contains(layout.input_field, event.x, event.y)) {
             if (!input_focused_) {
                 set_input_focus(true);
             }
@@ -4389,7 +4391,7 @@ void App::handle_pointer(const PointerEvent &event) {
             request_frame();
             return;
         }
-        if (contains(input_panel_rect(), event.x, event.y)) {
+        if (contains(layout.input_panel, event.x, event.y)) {
             if (!input_focused_) {
                 set_input_focus(true);
             }
@@ -5068,6 +5070,61 @@ void App::handle_paste(std::string_view text) {
         request_frame();
     }
 
+void App::prepare_frame_data() {
+        // FE-01 帧前 update 边界：统一同步绘制所需派生状态与数据快照（draw 内不再触发业务刷新）。
+        search_highlight_query_ = trim_copy(search_text());
+        entry_render_context_.image_store = session_store.get();
+        current_session_id_cache_ =
+            session_store ? session_store->current_id() : std::string();
+
+        const auto now_ms = static_cast<std::int64_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count());
+        const bool tick_due =
+            now_ms - view_state_.last_data_refresh_ms >= 500;
+        const bool mem_opened = memory_panel_open_ &&
+                                !view_state_.prev_memory_open;
+        const bool ops_opened = operations_panel_open_ &&
+                                !view_state_.prev_operations_open;
+        const bool arc_opened = archive_panel_open_ &&
+                                !view_state_.prev_archive_open;
+        view_state_.prev_memory_open = memory_panel_open_;
+        view_state_.prev_operations_open = operations_panel_open_;
+        view_state_.prev_archive_open = archive_panel_open_;
+
+        // 目标与作业包含定时器/后台进程动态变化，在帧前边界按脏位或短间隔同步。
+        if ((view_state_.data_dirty_mask & kUiDirtyGoal) != 0 || tick_due) {
+            refresh_goal();
+            view_state_.data_dirty_mask &= ~kUiDirtyGoal;
+        }
+        if ((view_state_.data_dirty_mask & kUiDirtyJobs) != 0 || tick_due) {
+            refresh_jobs_snapshot();
+            view_state_.data_dirty_mask &= ~kUiDirtyJobs;
+        }
+        if (memory_panel_open_ &&
+            ((view_state_.data_dirty_mask & kUiDirtyMemory) != 0 ||
+             mem_opened || tick_due)) {
+            refresh_memory_snapshot();
+            view_state_.data_dirty_mask &= ~kUiDirtyMemory;
+        }
+        if (operations_panel_open_ &&
+            ((view_state_.data_dirty_mask & kUiDirtyOperations) != 0 ||
+             ops_opened || tick_due)) {
+            refresh_operations_snapshot();
+            view_state_.data_dirty_mask &= ~kUiDirtyOperations;
+        }
+        if (archive_panel_open_ &&
+            ((view_state_.data_dirty_mask & kUiDirtyArchive) != 0 ||
+             arc_opened || tick_due)) {
+            refresh_archive_snapshot();
+            view_state_.data_dirty_mask &= ~kUiDirtyArchive;
+        }
+        if (tick_due) {
+            view_state_.last_data_refresh_ms = now_ms;
+        }
+    }
+
 void App::draw(Canvas &base, const Theme &theme) {
         const auto size = base.size();
         if (!size) {
@@ -5075,27 +5132,13 @@ void App::draw(Canvas &base, const Theme &theme) {
         }
         window_width = size->width;
         window_height = size->height;
-        search_highlight_query_ =
-            trim_copy(search_text());
-        entry_render_context_.image_store = session_store.get();
-        current_session_id_cache_ =
-            session_store ? session_store->current_id() : std::string();
         if (cache_theme_ != &theme) {
             cache_theme_ = &theme;
             reset_appearance_caches();
         }
         theme_ = &theme;
-        refresh_goal();
-        refresh_jobs_snapshot();
-        if (memory_panel_open_) {
-            refresh_memory_snapshot();
-        }
-        if (operations_panel_open_) {
-            refresh_operations_snapshot();
-        }
-        if (archive_panel_open_) {
-            refresh_archive_snapshot();
-        }
+        const auto layout = compute_layout_snapshot(
+            size->width, size->height, view_state_);
         static const auto empty_entries_snapshot =
             std::make_shared<const std::vector<Entry>>();
         const std::vector<jing::SessionSummary> empty_sessions;
@@ -5111,9 +5154,9 @@ void App::draw(Canvas &base, const Theme &theme) {
         libliui::ui::Canvas canvas(base, theme);
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
                           ThemeColor::bg);
-        const Rect sidebar = sidebar_rect();
-        const Rect center = center_rect();
-        const Rect right = right_rect();
+        const Rect sidebar = layout.sidebar;
+        const Rect center = layout.center;
+        const Rect right = layout.right;
         (void)canvas.fill(center, 0.0f, ThemeColor::surface);
         (void)canvas.fill(right, 0.0f, ThemeColor::surface);
         (void)canvas.fill(
@@ -5524,7 +5567,7 @@ void App::draw(Canvas &base, const Theme &theme) {
                           &App::draw_entry_image_overlay, this);
         draw_background_tasks_strip(canvas);
 
-        const Rect panel = input_panel_rect();
+        const Rect panel = layout.input_panel;
         (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
         (void)canvas.stroke(panel, 16.0f, 1.0f, ThemeColor::line);
         draw_input_editor(canvas, theme, input_field_rect());

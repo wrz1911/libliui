@@ -1,4 +1,5 @@
 #include "app_ui_common.hpp"
+#include "app_view_state.hpp"
 
 namespace jing::app {
 
@@ -16,30 +17,34 @@ float window_width = 1180.0f;
 
 float window_height = 760.0f;
 
-float sidebar_width() {
-    return std::clamp(window_width * 0.17f, 220.0f, 280.0f);
+float sidebar_width_for(float w) {
+    return std::clamp(w * 0.17f, 220.0f, 280.0f);
 }
 
-float right_width() {
-    return std::clamp(window_width * 0.26f, 320.0f, 440.0f);
+float right_width_for(float w) {
+    return std::clamp(w * 0.26f, 320.0f, 440.0f);
 }
 
-Rect sidebar_rect() {
-    return Rect{0.0f, 0.0f, sidebar_width(), window_height};
+Rect sidebar_rect_for(float w, float h) {
+    return Rect{0.0f, 0.0f, sidebar_width_for(w), h};
 }
 
-Rect center_rect() {
-    const float left = sidebar_width();
-    const float right = right_width();
-    return Rect{left, 0.0f,
-                std::max(0.0f, window_width - left - right),
-                window_height};
+Rect center_rect_for(float w, float h) {
+    const float left = sidebar_width_for(w);
+    const float right = right_width_for(w);
+    return Rect{left, 0.0f, std::max(0.0f, w - left - right), h};
 }
 
-Rect right_rect() {
-    const float width = right_width();
-    return Rect{window_width - width, 0.0f, width, window_height};
+Rect right_rect_for(float w, float h) {
+    const float width = right_width_for(w);
+    return Rect{w - width, 0.0f, width, h};
 }
+
+float sidebar_width() { return sidebar_width_for(window_width); }
+float right_width() { return right_width_for(window_width); }
+Rect sidebar_rect() { return sidebar_rect_for(window_width, window_height); }
+Rect center_rect() { return center_rect_for(window_width, window_height); }
+Rect right_rect() { return right_rect_for(window_width, window_height); }
 
 ScrollDragGeometry vertical_scroll_drag_geometry(Rect viewport, float content_height, float scroll) {
     ScrollDragGeometry geometry;
@@ -60,44 +65,49 @@ ScrollDragGeometry vertical_scroll_drag_geometry(Rect viewport, float content_he
     return geometry;
 }
 
-float composer_panel_width() {
-    const Rect center = center_rect();
+float composer_panel_width_for(float w) {
+    const Rect center = center_rect_for(w, 0.0f);
     return std::max(
         320.0f, std::min(center.width - 16.0f, 912.0f));
 }
 
-float composer_inner_width() {
+float composer_inner_width_for(float w) {
     return std::max(
         0.0f,
-        composer_panel_width() - 2.0f * composer_toolbar_padding);
+        composer_panel_width_for(w) - 2.0f * composer_toolbar_padding);
 }
 
-bool composer_toolbar_wraps() {
-    return composer_inner_width() <
+bool composer_toolbar_wraps_for(float w) {
+    return composer_inner_width_for(w) <
            desktop_control_button_min_width +
                permission_settings_button_min_width +
                model_settings_button_min_width +
                send_button_min_width + 3.0f * composer_toolbar_gap;
 }
 
-float composer_height() {
-    return composer_toolbar_wraps() ? composer_height_wrapped
+float composer_height_for(float w) {
+    return composer_toolbar_wraps_for(w) ? composer_height_wrapped
                                     : composer_height_compact;
 }
 
-Rect input_panel_rect() {
-    const Rect center = center_rect();
-    const float width = composer_panel_width();
-    const float height = composer_height();
+float composer_panel_width() { return composer_panel_width_for(window_width); }
+float composer_inner_width() { return composer_inner_width_for(window_width); }
+bool composer_toolbar_wraps() { return composer_toolbar_wraps_for(window_width); }
+float composer_height() { return composer_height_for(window_width); }
+
+Rect input_panel_rect_for(float w, float h) {
+    const Rect center = center_rect_for(w, h);
+    const float width = composer_panel_width_for(w);
+    const float height = composer_height_for(w);
     return Rect{center.x + (center.width - width) * 0.5f,
                 center.y + center.height - height -
                     composer_bottom_margin,
                 width, height};
 }
 
-Rect conversation_rect() {
-    const Rect center = center_rect();
-    const Rect composer = input_panel_rect();
+Rect conversation_rect_for(float w, float h) {
+    const Rect center = center_rect_for(w, h);
+    const Rect composer = input_panel_rect_for(w, h);
     const float width = std::max(
         280.0f, std::min(center.width - 32.0f, 880.0f));
     const float top = center.y + 84.0f;
@@ -105,14 +115,18 @@ Rect conversation_rect() {
                 std::max(120.0f, composer.y - 14.0f - top)};
 }
 
-Rect input_field_rect() {
-    const Rect panel = input_panel_rect();
+Rect input_field_rect_for(float w, float h) {
+    const Rect panel = input_panel_rect_for(w, h);
     return Rect{panel.x + 12.0f, panel.y + 10.0f,
                 panel.width - 24.0f, 100.0f};
 }
 
-ComposerToolbarRects composer_toolbar_rects() {
-    const Rect panel = input_panel_rect();
+Rect input_panel_rect() { return input_panel_rect_for(window_width, window_height); }
+Rect conversation_rect() { return conversation_rect_for(window_width, window_height); }
+Rect input_field_rect() { return input_field_rect_for(window_width, window_height); }
+
+ComposerToolbarRects composer_toolbar_rects_for(float w, float h) {
+    const Rect panel = input_panel_rect_for(w, h);
     const float inner_left = panel.x + composer_toolbar_padding;
     const float inner_width =
         std::max(0.0f,
@@ -136,7 +150,7 @@ ComposerToolbarRects composer_toolbar_rects() {
         deficit -= cut;
     };
     ComposerToolbarRects rects{};
-    if (composer_toolbar_wraps()) {
+    if (composer_toolbar_wraps_for(w)) {
         float deficit = permission_width + model_width + send_width +
                         2.0f * gap - inner_width;
         shrink(model_width, model_settings_button_min_width, deficit);
@@ -179,6 +193,8 @@ ComposerToolbarRects composer_toolbar_rects() {
     }
     return rects;
 }
+
+ComposerToolbarRects composer_toolbar_rects() { return composer_toolbar_rects_for(window_width, window_height); }
 
 Rect send_button_rect() {
     return composer_toolbar_rects().send;
@@ -3661,6 +3677,23 @@ jing::Entry::Kind entry_kind_from_key(std::string_view key) {
 
 std::string remote_mirror_root(const std::string &host) {
     return session_root() + "/remote/" + sanitize_host_tag(host);
+}
+
+
+LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
+                                       const JingUiViewState &view_state) {
+    (void)view_state;
+    LayoutSnapshot snap;
+    snap.window_width = win_w;
+    snap.window_height = win_h;
+    snap.header_height = 72.0f;
+    snap.sidebar = sidebar_rect_for(win_w, win_h);
+    snap.center = center_rect_for(win_w, win_h);
+    snap.right = right_rect_for(win_w, win_h);
+    snap.input_panel = input_panel_rect_for(win_w, win_h);
+    snap.input_field = input_field_rect_for(win_w, win_h);
+    snap.toolbar = composer_toolbar_rects_for(win_w, win_h);
+    return snap;
 }
 
 } // namespace jing::app

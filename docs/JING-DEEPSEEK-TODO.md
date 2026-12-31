@@ -2273,7 +2273,7 @@ custom leaf，原因是：
 | `desktop.windows` / `desktop.activate_window` | 桌面窗口枚举 / 激活 | 窗口参数 |
 
 
-#### FE-01 前端状态分层整理与视图骨架抽取（纯重构，视觉尽量不变）
+#### FE-01 前端状态分层整理与视图骨架抽取（已完成，2027-01-01，纯重构、视觉不变）
 
 - **内容**：把 `draw()` 内的 `refresh_goal()` / `refresh_jobs_snapshot()` /
   `refresh_memory_snapshot()` 等副作用移到帧前更新或事件触发处（与数据脏标记结合）；
@@ -2287,6 +2287,26 @@ custom leaf，原因是：
   `jing.window`、各面板开关、`jing.settings` 等节点仍在；单跑
   `python3 tests/jing/test_jing_agency.py ./build-jing-release/libliui_jing`（若该脚本
   参数格式不同先看其头部说明）验证外部控制闭环不回归。
+
+> **完成记录（2027-01-01，纯重构提交，外观与行为契约不变）**：
+> - **视图状态收口**：新增 `examples/jing/app_view_state.hpp`（`namespace jing::app`），定义 `JingUiViewState`
+>   显式持有 9 个面板/菜单开关、4 个 `expanded_*` 集合、4 个输入焦点布尔与数据刷新脏位/节流状态；
+>   `App` 原同名字段改为绑定 `view_state_` 的引用别名（`view_state_` 声明在最早引用别名之前保证初始化顺序），
+>   其余数千处函数体引用零改动。
+> - **绘制纯化与脏标记刷新**：新增 `App::prepare_frame_data()`，把原 `draw()` 内 5 个 `refresh_*` 业务刷新和派生缓存
+>   赋值全部移出，由 `main.cpp` 窗口 `.frame` 回调在 `app.draw(...)` 之前调用；`prepare_frame_data` 结合
+>   `data_dirty_mask`、面板打开边沿（`prev_*_open`）和 500ms 兜底间隔同步记忆/账本/归档与目标/作业快照。
+>   已用脚本提取 `draw` 函数体验证其中 `refresh_*` 调用为 **0**。
+> - **统一布局快照同源**：`app_ui_common.cpp` 抽出一组显式窗口尺寸纯函数 `*_for(w[, h])`（原无参函数改薄包装转发，
+>   保证布局公式物理上只有一份），`compute_layout_snapshot` 由它们生成 `LayoutSnapshot`（三栏外框、输入面板、
+>   输入框与 `ComposerToolbarRects` 工具栏按钮矩形）。`draw`（`layout.sidebar/center/right/input_panel`）、
+>   `handle_pointer`（命中按钮 `layout.toolbar.*` 与输入框 `layout.input_field`）和 `sync_world`
+>   （`window_node.bounds` 与 `layout.toolbar.*`/`layout.input_field`）三方全部从该快照取对应几何。
+> - **验证**：增量构建 `--target libliui_jing` 通过且新增符号零警告；LAP `observe.snapshot` 核对 `jing.window`、
+>   `jing.settings`、`jing.model`、`jing.permission` 等稳定节点全部存在，invoke `jing.settings` 面板正常打开，
+>   空三栏截图与 `FE-00` 基线视觉一致；带 `LIBLIUI_EXPECT_PNG=1`（匹配本 target 的 `LIBLIUI_EXAMPLE_IMAGE_PNG=1`
+>   编译开关）单跑 `python3 tests/jing/test_jing_agency.py ./build-jing-release/libliui_jing` **rc=0 全部通过**
+>   （未带该环境变量时脚本按无 PNG 构建假定校验，会误报已成功返回的 artifact，已记录 `AGENTS.md`）。
 
 #### FE-02 主题系统换代：跟随系统亮暗 + 双主题 + 主题文件覆盖（去红灰渐变）
 

@@ -1,0 +1,76 @@
+#pragma once
+
+// FE-01 前端视图状态与统一布局快照（应用层内部头文件，无公共 C ABI）。
+//
+// 设计底线（对齐 APP-LAYERING.md 与 FE-01 要求）：
+// - JingUiViewState 只放纯 UI 交互视图状态（面板/菜单开关、展开集合、输入焦点、
+//   数据刷新脏标记），不持有 SessionStore/Agent 业务真源；
+// - App 内的同名成员以引用别名指向 view_state_ 中的字段，既把视图状态收口到显式结构，
+//   又保持既有成员函数体零改名兼容；
+// - compute_layout_snapshot 是无副作用的纯布局函数：绘制、鼠标命中与 World 节点 box
+//   共享同一份外框与底部工具栏几何快照，消除多套手写矩形漂移。
+
+#include <cstdint>
+#include <set>
+
+#include "app_ui_common.hpp"
+
+namespace jing::app {
+
+// 数据快照刷新脏标记位（供 prepare_frame_data 在帧前 update 边界消费）。
+inline constexpr std::uint32_t kUiDirtyGoal = 1u << 0;
+inline constexpr std::uint32_t kUiDirtyJobs = 1u << 1;
+inline constexpr std::uint32_t kUiDirtyMemory = 1u << 2;
+inline constexpr std::uint32_t kUiDirtyOperations = 1u << 3;
+inline constexpr std::uint32_t kUiDirtyArchive = 1u << 4;
+inline constexpr std::uint32_t kUiDirtyAll = 0xFFFFFFFFu;
+
+struct JingUiViewState {
+    // 面板与菜单开合状态
+    bool jobs_panel_open = false;
+    bool memory_panel_open = false;
+    bool operations_panel_open = false;
+    bool archive_panel_open = false;
+    bool model_menu_open = false;
+    bool permission_menu_open = false;
+    bool account_panel_open = false;
+    bool session_context_menu_open = false;
+    bool rename_session_dialog_open = false;
+
+    // 展开集合（条目展开状态属于纯视图状态）
+    std::set<std::uint64_t> expanded_process_entries;
+    std::set<std::uint64_t> expanded_artifact_entries;
+    std::set<std::uint64_t> expanded_shell_entries;
+    std::set<std::uint64_t> expanded_tool_entries;
+
+    // 输入焦点状态
+    bool host_input_focused = false;
+    bool kimi_input_focused = false;
+    bool input_focused = false;
+    bool search_focused = false;
+
+    // 数据快照刷新控制（prepare_frame_data 消费）
+    std::uint32_t data_dirty_mask = kUiDirtyAll;
+    std::int64_t last_data_refresh_ms = 0;
+    bool prev_memory_open = false;
+    bool prev_operations_open = false;
+    bool prev_archive_open = false;
+};
+
+struct LayoutSnapshot {
+    float window_width = 0.0f;
+    float window_height = 0.0f;
+    float header_height = 72.0f;
+    Rect sidebar;
+    Rect center;
+    Rect right;
+    Rect input_panel;
+    Rect input_field;
+    ComposerToolbarRects toolbar;
+};
+
+// 统一三栏外框、输入面板与底部工具栏矩形计算（纯函数，无全局变量读写）。
+LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
+                                       const JingUiViewState &view_state);
+
+} // namespace jing::app

@@ -663,6 +663,30 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
        前缀 `R"`（含 `u8R`/`LR` 等编码前缀）并跳到 `)delim"` 结束标记，不能按普通 `"..."` 遇到内部 `"` 就停；
     3) 类内签名判定“内联函数定义”须先 `match_pair` 配对参数圆括号再向后找函数体 `{`（跳过 `)` 后构造初始化列表），
        且类内声明必须剔除构造初始化列表与默认参数只在 `.hpp` 保留、`.cpp` 去默认参数。
+- 景 `FE-01` 前端状态分层与统一布局快照（2027-01-01，纯重构、视觉不变）：
+  - 新增内部头 `examples/jing/app_view_state.hpp`：`struct JingUiViewState` 显式持有纯 UI 视图状态
+    （9 个面板/菜单开关、4 个 `expanded_*` 展开集合、4 个输入焦点布尔、`data_dirty_mask` 脏位与节流时间戳），
+    以及 `LayoutSnapshot` 与纯函数 `compute_layout_snapshot(win_w, win_h, view_state)`。
+    `App` 内原同名成员改为引用别名（如 `bool &jobs_panel_open_ = view_state_.jobs_panel_open;`），
+    **注意初始化顺序：`JingUiViewState view_state_;` 必须声明在最早引用别名成员之前**（放在首个输入焦点引用之前），
+    保证 `entry_render_context_` 等取地址成员也全部指向已构造的 `view_state_` 内字段；引用成员不影响已禁拷贝的 `App`。
+  - 副作用外移：`App::draw` 开头的 `refresh_goal`/`refresh_jobs_snapshot`/`refresh_memory_snapshot`/
+    `refresh_operations_snapshot`/`refresh_archive_snapshot` 及派生缓存赋值全部移入新的 `App::prepare_frame_data()`，
+    在 `main.cpp` 窗口 `.frame` 回调的 `app.draw(canvas, *theme)` **之前一行**调用（`draw()` 内已 0 次业务刷新调用）。
+    `prepare_frame_data` 结合 `data_dirty_mask`、面板开启边沿（`prev_*_open`）与 500ms 兜底间隔刷新记忆/账本/归档快照，
+    目标与作业按脏位或 500ms 节流刷新，不丢实时性且把状态修改挡在渲染函数外。
+  - 统一布局快照：`app_ui_common.cpp` 为依赖窗口尺寸的布局根函数抽出显式尺寸纯函数重载 `*_for(w[, h])`
+    （`sidebar_rect_for`/`center_rect_for`/`right_rect_for`/`composer_panel_width_for`/`composer_inner_width_for`/
+    `composer_toolbar_wraps_for`/`composer_height_for`/`input_panel_rect_for`/`input_field_rect_for`/
+    `composer_toolbar_rects_for`），原无参函数改为薄包装调用 `*_for(window_width, window_height)`（**公式仍只有一份**，
+    不影响全项目上千处原无参调用点）。`compute_layout_snapshot` 直接调用这组 `*_for` 函数产出三栏外框、输入面板、
+    输入框与底部 `ComposerToolbarRects`；`draw`、`handle_pointer`、`sync_world` 三方均已接线从该快照取这三类矩形。
+  - 测试环境坑（务必记住）：直接跑 `python3 tests/jing/test_jing_agency.py ./build-jing-release/libliui_jing`
+    默认 `LIBLIUI_EXPECT_PNG` 未设，脚本会假定不支持 PNG `render.snapshot` 并在成功拿到 artifact 时误判失败；
+    当前构建开了 `LIBLIUI_EXAMPLE_IMAGE_PNG=1`，运行该脚本必须带 `LIBLIUI_EXPECT_PNG=1`（`rc=0` 全过）。
+  - 前人经验参考来源：ImGui/Vulkan GUI 渲染职责分离（<https://github.khronos.org/Vulkan-Site/tutorial/latest/Building_a_Simple_Engine/GUI/>）
+    与 immediate-mode 绘制纯函数/脏标记同步原则（<https://raw.githubusercontent.com/tachyon-beep/skillpacks/refs/heads/main/plugins/lyra-tui-designer/skills/using-tui-designer/rendering-and-redraw-discipline.md>）：
+    对应本项目现象——原 `draw()` 内直接查 `SessionStore` 并改 `jobs_panel_open_`，重绘既读写业务又放大每帧 SQL 开销，故外移到帧前边界。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

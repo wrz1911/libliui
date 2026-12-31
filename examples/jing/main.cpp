@@ -3821,6 +3821,7 @@ int main(int argc, char **argv) {
         .frame =
             [&](Canvas &canvas) {
                 ++app.frame_count;
+                app.prepare_frame_data();
                 app.draw(canvas, *theme);
                 if (app.frame_snapshot.attached() &&
                     app.frame_snapshot.take_want() && app.window != nullptr) {

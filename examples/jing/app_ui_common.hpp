@@ -198,6 +198,11 @@ float sidebar_width();
 
 float right_width();
 
+float sidebar_width_for(float w);
+float right_width_for(float w);
+Rect sidebar_rect_for(float w, float h);
+Rect center_rect_for(float w, float h);
+Rect right_rect_for(float w, float h);
 Rect sidebar_rect();
 
 Rect center_rect();
@@ -393,6 +398,12 @@ ScrollDragGeometry vertical_scroll_drag_geometry(Rect viewport,
                                                  float content_height,
                                                  float scroll);
 
+float composer_panel_width_for(float w);
+float composer_inner_width_for(float w);
+bool composer_toolbar_wraps_for(float w);
+float composer_height_for(float w);
+Rect input_panel_rect_for(float w, float h);
+Rect input_field_rect_for(float w, float h);
 float composer_panel_width();
 
 float composer_inner_width();
@@ -420,6 +431,7 @@ struct ComposerToolbarRects {
 };
 
 ComposerToolbarRects composer_toolbar_rects();
+ComposerToolbarRects composer_toolbar_rects_for(float w, float h);
 
 Rect send_button_rect();
 

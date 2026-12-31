@@ -2028,6 +2028,8 @@ void App::start_agency_pump() {
     }
 
 void App::sync_world() {
+        const auto layout = compute_layout_snapshot(
+            window_width, window_height, view_state_);
         if (world_ == nullptr || !world_dirty_) {
             return;
         }
@@ -2077,8 +2079,8 @@ void App::sync_world() {
             window_minimized_.load() ? "托盘" : "显示";
         window_node.bounds[0] = 0.0;
         window_node.bounds[1] = 0.0;
-        window_node.bounds[2] = window_width;
-        window_node.bounds[3] = window_height;
+        window_node.bounds[2] = layout.window_width;
+        window_node.bounds[3] = layout.window_height;
         window_node.flags =
             (window_active_.load() && !window_minimized_.load())
                 ? LIBLIUI_AGENCY_NODE_ACTIVE
@@ -2152,13 +2154,13 @@ void App::sync_world() {
                    "查看跨会话记忆和当前会话待办", {}, false);
         set_button("jing.settings", sidebar_settings_rect(), "设置",
                    "打开设置面板", {}, false);
-        set_button("jing.permission", permission_settings_button_rect(),
+        set_button("jing.permission", layout.toolbar.permission,
                    "权限: " + permission_text, "当前权限模式",
                    permission_text, busy_);
-        set_button("jing.model", model_settings_button_rect(),
+        set_button("jing.model", layout.toolbar.model,
                    "模型: " + model_text, "当前模型与思考强度",
                    model_text, busy_);
-        set_button("jing.desktop_control", desktop_control_button_rect(),
+        set_button("jing.desktop_control", layout.toolbar.desktop_control,
                    "屏幕和键鼠控制", desktop_control_description(),
                    desktop_control_state_text(), desktop_control_opening(),
                    desktop_control_ready());
@@ -2167,7 +2169,7 @@ void App::sync_world() {
                 LIBLIUI_DESKTOP_SESSION_READY)) {
             const std::string report =
                 desktop_capabilities_report_json();
-            const Rect boundaries = desktop_control_button_rect();
+            const Rect boundaries = layout.toolbar.desktop_control;
             libliui_agency_node_desc capabilities{};
             capabilities.struct_size =
                 static_cast<std::uint32_t>(
@@ -2673,7 +2675,7 @@ void App::sync_world() {
         const std::string_view wish_text = input_text();
         wish_node.value =
             wish_text.empty() ? "" : wish_text.data();
-        const Rect field = input_field_rect();
+        const Rect field = layout.input_field;
         wish_node.bounds[0] = field.x;
         wish_node.bounds[1] = field.y;
         wish_node.bounds[2] = field.width;

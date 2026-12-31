@@ -4,6 +4,7 @@
 // 布局与辅助类型同源来自 app_ui_common.hpp；应用层内部接口，无公共 C ABI。
 
 #include "app_ui_common.hpp"
+#include "app_view_state.hpp"
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
 #include "app_rpc_server.hpp"
@@ -703,6 +704,7 @@ void handle_text(const TextInputEvent &event);
 void handle_paste(std::string_view text);
 
 void draw(Canvas &base, const Theme &theme);
+void prepare_frame_data();
 
     // Installed by main(): builds a fresh Agent bound to a SessionTag
     // (session id + foreground flag). Used for the visible session and for
@@ -856,11 +858,13 @@ std::optional<TextEdit> search_edit_;
 
 std::optional<TextEdit> host_edit_;
 
-bool host_input_focused_ = false;
+JingUiViewState view_state_;
+
+bool &host_input_focused_ = view_state_.host_input_focused;
 
 std::optional<TextEdit> kimi_edit_;
 
-bool kimi_input_focused_ = false;
+bool &kimi_input_focused_ = view_state_.kimi_input_focused;
 
 std::string kimi_api_key_;
 
@@ -905,13 +909,13 @@ Rect input_caret_rect_{};
 
 Rect search_caret_rect_{};
 
-bool input_focused_ = false;
+bool &input_focused_ = view_state_.input_focused;
 
 bool text_input_external_ = false;
 
 std::vector<jing::SessionSearchHit> search_hits_;
 
-bool search_focused_ = false;
+bool &search_focused_ = view_state_.search_focused;
 
 bool search_current_only_ = false;
 
@@ -1014,13 +1018,17 @@ void begin_turn_timing();
 
 void append_turn_stats();
 
-std::set<std::uint64_t> expanded_process_entries_;
+std::set<std::uint64_t> &expanded_process_entries_ =
+            view_state_.expanded_process_entries;
 
-std::set<std::uint64_t> expanded_artifact_entries_;
+std::set<std::uint64_t> &expanded_artifact_entries_ =
+            view_state_.expanded_artifact_entries;
 
-std::set<std::uint64_t> expanded_shell_entries_;
+std::set<std::uint64_t> &expanded_shell_entries_ =
+            view_state_.expanded_shell_entries;
 
-std::set<std::uint64_t> expanded_tool_entries_;
+std::set<std::uint64_t> &expanded_tool_entries_ =
+            view_state_.expanded_tool_entries;
 
 std::map<std::uint64_t, std::string> artifact_text_cache_;
 
@@ -1078,23 +1086,23 @@ std::optional<jing::UserQuestion> pending_question_;
 
 std::optional<TextEdit> question_edit_;
 
-bool jobs_panel_open_ = false;
+bool &jobs_panel_open_ = view_state_.jobs_panel_open;
 
 std::vector<jing::Agent::ShellJobInfo> jobs_snapshot_;
 
 std::vector<jing::JobInfo> backup_jobs_snapshot_;
 
-bool memory_panel_open_ = false;
+bool &memory_panel_open_ = view_state_.memory_panel_open;
 
 std::vector<jing::MemoryNote> memory_notes_snapshot_;
 
 std::vector<jing::SessionTodoItem> todo_snapshot_;
 
-bool operations_panel_open_ = false;
+bool &operations_panel_open_ = view_state_.operations_panel_open;
 
 std::vector<jing::Operation> operations_snapshot_;
 
-bool archive_panel_open_ = false;
+bool &archive_panel_open_ = view_state_.archive_panel_open;
 
 std::vector<jing::SessionSummary> archive_sessions_snapshot_;
 
@@ -1270,11 +1278,11 @@ std::optional<StateBackupOutcome> state_backup_result_;
 
 std::string state_backup_note_;
 
-bool model_menu_open_ = false;
+bool &model_menu_open_ = view_state_.model_menu_open;
 
-bool permission_menu_open_ = false;
+bool &permission_menu_open_ = view_state_.permission_menu_open;
 
-bool account_panel_open_ = false;
+bool &account_panel_open_ = view_state_.account_panel_open;
 
 SettingsTab settings_tab_ = SettingsTab::account;
 
@@ -1374,7 +1382,7 @@ struct DeleteSessionConfirmation {
 
 std::optional<DeleteSessionConfirmation> delete_session_pending_;
 
-bool session_context_menu_open_ = false;
+bool &session_context_menu_open_ = view_state_.session_context_menu_open;
 
 std::string session_context_menu_id_;
 
@@ -1395,7 +1403,7 @@ std::uint64_t text_context_menu_branch_entry_ = 0;
 
 std::uint64_t text_context_menu_entry_id_ = 0;
 
-bool rename_session_dialog_open_ = false;
+bool &rename_session_dialog_open_ = view_state_.rename_session_dialog_open;
 
 std::string rename_session_id_;
 
