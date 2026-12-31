@@ -12,8 +12,17 @@ LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
-    files = sorted(path for path in root.rglob("*.md")
-                   if "build" not in path.relative_to(root).parts[:1])
+    def is_source_doc(path: Path) -> bool:
+        rel = path.relative_to(root)
+        parts = rel.parts
+        if any(part == "build" or part.startswith("build-") or part.startswith("cmake-build-") for part in parts[:-1]):
+            return False
+        if len(parts) >= 4 and parts[:3] == ("packaging", "arch", "src"):
+            return False
+        if len(parts) >= 4 and parts[:3] == ("packaging", "arch", "pkg"):
+            return False
+        return True
+    files = sorted(path for path in root.rglob("*.md") if is_source_doc(path))
     missing: list[tuple[Path, str]] = []
     checked = 0
     for markdown in files:

@@ -1,7 +1,8 @@
 # libliui Canvas Core 契约 v0
 
-> 状态：设计契约 0.1（2026-12-19）。Path 几何内核与主要绘制路径已有实现，
-> 其余能力按本契约与 [CANVAS-ROADMAP.md](CANVAS-ROADMAP.md) 推进。
+> 状态：设计契约 0.1（2026-12-19；2027-01-01 复核）。Path/Paint/Layer/
+> Image/Text/Material 既定路线 P0–P4 已完成，后续按真实需求增量演进；历史
+> 路线与对照审计见 [history/CANVAS-ROADMAP.md](history/CANVAS-ROADMAP.md)。
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。Canvas 是 World 的像之门；它与
 > Agency 同级，不是控件库，也不是一组固定图元函数的集合。
 >
@@ -143,7 +144,7 @@
   当前 v0 的硬限制与范围边界见 [MATERIAL.md](MATERIAL.md)（例如每 Renderer
   最多 256 个 Material uniform slot、4 个额外纹理槽、RGBA16F 单一输出、
   Material filter Layer 必须为 `LINEAR_BT2020`）；Batch C0 决定见
-  [MATERIAL-C-DECISIONS.md](MATERIAL-C-DECISIONS.md)：不直接读取 backdrop/
+  [MATERIAL-C-DECISIONS.md](history/MATERIAL-C-DECISIONS.md)：不直接读取 backdrop/
   其他 Layer/路径 mask，保持 LINEAR_BT2020、受控 4 顶点 strip，per-draw
   参数暂缓；
   依据 Vulkan 规范，丢失状态只属于逻辑设备，物理设备可能仍可用，需重建
@@ -330,7 +331,7 @@ Path 构成，不应变成互相独立的底层类别。
   一致。
 
 当前不提供布尔运算或路径级变形（B-781 评估后暂不做，理由与触发条件见
-`CANVAS-ROADMAP.md`）；未来若增加也不能改变基础模型。文本轮廓已由
+`history/CANVAS-ROADMAP.md`）；未来若增加也不能改变基础模型。文本轮廓已由
 Text outline Path 提供。
 
 ## 5. 绘制：Paint

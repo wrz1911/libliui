@@ -1,7 +1,7 @@
 # Material v0 能力盘点与下一批计划（IMP-26）
 
 状态：盘点完成；Batch A/B 已落地（2026-12-22，基线 `0660b6b` 之后），
-C0 范围决策已记录于 [`MATERIAL-C-DECISIONS.md`](MATERIAL-C-DECISIONS.md)，
+C0 范围决策已记录于 [`history/MATERIAL-C-DECISIONS.md`](history/MATERIAL-C-DECISIONS.md)，
 D0 基准已补（见 `PERFORMANCE.md`）。
 本文记录 Material v0 已经具备的能力、硬限制与缺口；**文中未落地的“建议”
 都不是已承诺的公共能力**。Batch A 已补公开示例与 Material Paint/自定义
@@ -115,8 +115,9 @@ uniform 槽、UBO、自定义顶点镜像、vertex UBO、Material Paint fill/str
   instancing、无自定义 blend/depth/cull/viewport/MSAA/MRT。
 - 自定义顶点 shader 只能从 `gl_VertexIndex` 派生几何；纹理描述符只对
   fragment 阶段可见，vertex 可读 UBO/push constant 但不能采样纹理。
-- `docs/CANVAS-ROADMAP.md` 明确不提供 ImGui 式任意用户 draw callback；但
-  “完整 Material”是否意味着任意顶点格式/网格/管线状态，目前没有公开决定。
+- `docs/history/CANVAS-ROADMAP.md`（原路线文档）明确不提供 ImGui 式任意用户 draw callback；但
+  “完整 Material”也不等于任意顶点格式/网格/管线状态——Batch C3 已定案维持受控
+  后处理边界（另见 `CANVAS-CONTRACT.md`）；若将来确需真实网格，另设计独立几何 API。
 - **下一批建议**：先做范围决定。若目标是受控后处理，则把“无任意顶点缓冲/
   任意管线状态”写入契约；只有真实应用需要任意网格时，再设计独立的网格/
   几何 API，不把 2D 滤镜 API 悄然扩张成通用引擎。
@@ -165,7 +166,7 @@ uniform 槽、UBO、自定义顶点镜像、vertex UBO、Material Paint fill/str
    （非法 SPIR-V、布局不匹配、设备丢失、非线性 Layer）。
 3. **Batch C（P1/P2，C0 已完成）**：C1 不直接支持 backdrop、C2 仅
    LINEAR_BT2020、C3 维持受控 4 顶点 strip、C4 暂缓；详见
-   [`MATERIAL-C-DECISIONS.md`](MATERIAL-C-DECISIONS.md)。
+   [`history/MATERIAL-C-DECISIONS.md`](history/MATERIAL-C-DECISIONS.md)。
 4. **Batch D（P2，D0 已完成）**：Material filter/Paint/churn 基准已补；
    ID 复用、持久化缓存和 C4 仍只在真实需求/长期数据出现时重开。
 

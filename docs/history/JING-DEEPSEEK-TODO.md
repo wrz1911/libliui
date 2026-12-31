@@ -1,9 +1,11 @@
 # 景 · DeepSeek 适配与架构改进详细待办
 
+> **归档说明（2027-01-01）**：本清单的全部批次（`DS-A1`–`DS-A5`、`DS-B1`–`DS-B7`、`DS-C1`–`DS-C4` 含评估取舍、`ARCH` 系列与前端 `FE-00`–`FE-12`）均已完成，并已基于最终 `main`（代码提交 `009f763`）打出 Arch 双包在目标机 `note` 完成正常安装与后端/前端真机终验（见文末终验记录）。本文件归档供实现依据与排查溯源；景的现行规范与使用说明见 [`../JING.md`](../JING.md)、[`../MULTIMODAL.md`](../MULTIMODAL.md)，当前实现状态见 [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)。
+
 > 创建日期：2026-12-31（Asia/Shanghai）
 > 调研基线：
 > - 景源码：本仓库 `main`（commit `05217c4`），应用代码位于
->   [`examples/jing`](../examples/jing)（约 6.34 万行 C++）。
+>   [`examples/jing`](../../examples/jing)（约 6.34 万行 C++）。
 > - DSH 对照基线：`0.4.1-alpha.1` 源码树中 `packages/llm/llm-deepseek`、
 >   `llm-deepseek-api-key`、`llm-deepseek-account`、`deepseek-llm-api-extensions`、
 >   `llm/auxiliary-model`、`llm/llm-retry`、`llm/token-meter`、
@@ -34,12 +36,12 @@
 
 ### 0.2 明确非目标（不照搬 DSH）
 
-景在 [`JING.md`](JING.md) §1 已声明“它不是一个重新实现的 DSH”。本次适配继续
+景在 [`JING.md`](../JING.md) §1 已声明“它不是一个重新实现的 DSH”。本次适配继续
 坚守该边界：
 
 1. **不引入 Cordis / Loader / Node.js 运行时**，不把工具改走本地 HTTP/MCP 桥；
 2. **不复制插件平台或 marketplace**：景的动态工具继续使用原生
-   [`tool_store`](../examples/jing/tool_store.cpp) 与 bash 脚本工具包；
+   [`tool_store`](../../examples/jing/tool_store.cpp) 与 bash 脚本工具包；
 3. **不改变 Agent Loop 的所有权**：模型调用与 Agent Loop 仍在景应用进程内，
    `libliui-unixd` 依然只是可选系统能力提供方，不升格为 Agent Host；
 4. **不照搬 DSH 的默认遥测上传字段**：DSH 默认发送 `dsh_session_log`（增量会话
@@ -59,7 +61,7 @@
 1. **双认证与禁重定向**：支持 DeepSeek 账号 OAuth/PKCE token
    （`x-dsh-auth-token` + `x-client-*` 头）与 API key（`Authorization: Bearer`）；
    模型与搜索 HTTP 请求均设 `follow_redirects = false`，避免凭据随 302 外泄
-   （[`agent.cpp`](../examples/jing/agent.cpp) 2394–2476、2994–3030 行）。
+   （[`agent.cpp`](../../examples/jing/agent.cpp) 2394–2476、2994–3030 行）。
 2. **`reasoning_effort` 取值合法**：Chat Completions 官方 schema 枚举为
    `["none","low","high","max"]`（`none` 关闭思考），景菜单的
    `none/low/high/max` 均合法，不需要改成别的字段名。
@@ -68,7 +70,7 @@
    （`agent.cpp` 8872–8890 行）。
 4. **上下文窗口默认对齐官方**：默认 `context_window_tokens = 1048576`（1M），
    与官方 `deepseek-flash` / `deepseek-v4-pro` 列表声明一致
-   （[`agent.hpp`](../examples/jing/agent.hpp) 255 行）。
+   （[`agent.hpp`](../../examples/jing/agent.hpp) 255 行）。
 5. **前缀缓存友好的请求布局与截断稳定性**：
    - 静态 system prompt 在前，动态状态（当前时间、上下文用量、待办清单）打包为
      末尾 `trailing_messages`，不放在历史之前（`agent.cpp` 8484–8565 行）；
@@ -172,7 +174,7 @@
   - `AgentSettings::http_timeout_ms` 默认 `120000`（`agent.hpp` 226 行），全项目
     没有任何代码覆盖它（`grep` 仅见默认值与两处赋给 `http.timeout_ms`）；
   - `agent.cpp` 2474 行将 `http.timeout_ms` 传给网络层，而
-    [`src/net/http.cpp`](../src/net/http.cpp) 233 行把它设置为 libcurl 的
+    [`src/net/http.cpp`](../../src/net/http.cpp) 233 行把它设置为 libcurl 的
     **`CURLOPT_TIMEOUT_MS`**——这是整个请求从发起到流读完的**总时长硬上限**；
   - 后果：即便模型正在正常流式输出 token，满 120 秒也会被 curl 以超时掐断；
     超时又被归为可重试错误，最多额外重试 2 次（每次再等 120 秒重复失败），
@@ -353,7 +355,7 @@
     <body前2000字节>"` 返回（`agent.cpp` 2937–2940 行），UI 只能原样展示英文/JSON
     错误体；
   - 账号 token 过期或失效返回 401 时，`DeepSeekAccount`（
-    [`deepseek_account.hpp`](../examples/jing/deepseek_account.hpp)）不会自动把
+    [`deepseek_account.hpp`](../../examples/jing/deepseek_account.hpp)）不会自动把
     本地 token 标记失效，设置面板仍显示“已登录”，但所有模型与搜索请求持续 401，
     用户只能自己猜要去退出重登；且没有“优先使用 API key 还是账号 token”的显式
     开关——`append_auth_headers` 只要 `account_token` 非空就永远用账号 token，
@@ -981,7 +983,7 @@
 
 ### ARCH-1 `main.cpp` 单文件 28,379 行巨石（已完成：按职责拆分为独立翻译单元，`main.cpp` 收敛至 3,982 行）
 
-- **现状（已验证）**：[`main.cpp`](../examples/jing/main.cpp) 28,379 行，单文件
+- **现状（已验证）**：[`main.cpp`](../../examples/jing/main.cpp) 28,379 行，单文件
   混合承担：三栏窗口绘制与文本布局缓存、所有鼠标/键盘/IME 输入分发、设置/备份/
   恢复/记忆/作业面板状态、World/Agency 节点投影与 action 回调、本地 JSONL RPC
   客户端处理、多客户端远程 RPC server（含 writer 线程、锁仲裁、队列广播）、
@@ -1233,7 +1235,7 @@
 
 - **现状（已验证）**：`libliui_net` 的 `libliui_net_request` 只暴露一个
   `timeout_ms`，直接赋给 `CURLOPT_TIMEOUT_MS`（
-  [`src/net/http.cpp`](../src/net/http.cpp) 228–234 行）。虽然 `libliui_net` 已有
+  [`src/net/http.cpp`](../../src/net/http.cpp) 228–234 行）。虽然 `libliui_net` 已有
   `perform_stream` 流式分块接口，但超时语义是为短 HTTP 请求设计的总时长超时。
 - **不合理之处**：AI 流式响应的寿命是“分钟级甚至十几分钟”，健康与否取决于
   **是否持续有字节到达（含 keep-alive）**，而不是总时长。网络层不提供流空闲
@@ -1243,7 +1245,7 @@
   - 在 `libliui_net` C ABI 请求结构尾部按 `struct_size` 兼容规则增量追加
     `connect_timeout_ms`、`idle_timeout_ms`（0 表示不启用对应独立超时），C++
     封装 `libliui::net::Request` 同步加字段，并更新 ABI 快照、索引、契约文档与
-    安装 smoke 测试（遵循 [`ABI-POLICY.md`](ABI-POLICY.md)）；
+    安装 smoke 测试（遵循 [`ABI-POLICY.md`](../ABI-POLICY.md)）；
   - 实现上保留 `timeout_ms`（总时长）用于 Search/Files 等短请求；`connect_timeout_ms`
     用 `CURLOPT_CONNECTTIMEOUT_MS`；`idle_timeout_ms` 在 `CURLOPT_XFERINFOFUNCTION`
     中结合最近一次下载字节计数的变化时间戳判定，且**连接建立阶段与流式阶段可
@@ -1395,8 +1397,8 @@
   bash 命令字符串“绝对只读”。为此已经踩过并修补了 `git`（`core.fsmonitor`）、
   `sed`（`e` 执行命令 / `w` 写文件）、`uniq`/`xxd`/`tree`（第二参数写文件）、
   `find -exec`、``sort -o``、`rg --pre`、``ss -K``、`journalctl --rotate` 等一连串
-  反例（见 [`JING.md`](JING.md) 629–647 行与
-  [`history/JING-SECURITY-RESEARCH-2026-12.md`](history/JING-SECURITY-RESEARCH-2026-12.md)）。
+  反例（见 [`JING.md`](../JING.md) 629–647 行与
+  [`history/JING-SECURITY-RESEARCH-2026-12.md`](JING-SECURITY-RESEARCH-2026-12.md)）。
 - **为什么不合理（架构层面）**：
   - **bash 语义无限而白名单规则有限**：可执行程序自身的参数（尤其是 `-c`、
     配置文件、环境变量如 `GIT_CONFIG_*`、`BASH_ENV`、`LD_PRELOAD`）与用户环境
@@ -1502,7 +1504,7 @@
 ### ARCH-9 规范文档与代码/历史决策自相矛盾，契约可读性下降（已完成：三点全部落地）
 
 - **具体证据（已验证）**：
-  1. [`JING.md`](JING.md) §7“明确不做”第 492 行写着“**不做网络服务端、桌面全局
+  1. [`JING.md`](../JING.md) §7“明确不做”第 492 行写着“**不做网络服务端、桌面全局
      输入**”，但同一篇文档 §12（2219 行起）详细描述了已实现的
      `--headless` 远程会话 server（`rpc-server.sock`），模块表与工具列表也已
      实现 `desktop_input`（EIS 全局键鼠输入）桌面控制——同一份权威规范前后矛盾；
@@ -1537,7 +1539,7 @@
 
 > **进度补充（2027-01-01，纯文档提交）**：第 2 点历史流水归档完成。`JING.md` §4 的 129–151 行
 > 首版定位契约保留在正文，原 153–266 行“当前首版状态”与“后续阶段”流水（约 110 行 B-xxx/`jing.*`
-> 里程碑过程记录）已原样迁入 [`history/JING-FIRST-SLICE-ACCEPTANCE.md`](history/JING-FIRST-SLICE-ACCEPTANCE.md)
+> 里程碑过程记录）已原样迁入 [`history/JING-FIRST-SLICE-ACCEPTANCE.md`](JING-FIRST-SLICE-ACCEPTANCE.md)
 > （内部相对链接已改为 `../` 前缀），§4 原位仅保留指向链接与当前契约查阅指引；同步校准 `JING.md` §1
 > “无头端不是 Agent Host”表述以区分 `libliui-unixd` 系统能力端与景自身 `--mode rpc --serve --headless`
 > 会话服务，并在 `docs/history/README.md` 索引登记。第 3 点涉及 `agent.cpp` 等源码注释修改，按增量纪律
@@ -1768,7 +1770,7 @@
 
 1. **数据安全红线（最重要）**：
    - 景的 `SessionStore` 当前遇到 `PRAGMA user_version` 不匹配会**直接删除并重建
-     数据库**（[`AGENTS.md`](../AGENTS.md) 与 [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)
+     数据库**（[`AGENTS.md`](../../AGENTS.md) 与 [`IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)
      均已声明此实验策略）；而本机正式状态目录 `~/.local/state/libliui/jing` 已有
      **93 MiB 主库（13,757+ 事件）与约 12 GB btrfs 快照**；
    - 因此：所有开发调试、假模型测试与真实 API 冒烟，**一律使用独立的临时
@@ -1784,9 +1786,9 @@
      对应文档索引（如需要），但不因此触发全量 CTest。
 3. **代码改动只验证改动点**（禁止默认跑全量 CTest / 全预设 CI）：
    - 新增测试仍然集中在正确的位置：C++ 单元断言加在
-     [`agent_test.cpp`](../examples/jing/agent_test.cpp)（复用 fake model 捕获请求
+     [`agent_test.cpp`](../../examples/jing/agent_test.cpp)（复用 fake model 捕获请求
      JSON）或对应新组件的测试文件；端到端场景加在
-     [`tests/jing`](../tests/jing) 下对应的 `test_jing_<场景>.py`（复用本地假
+     [`tests/jing`](../../tests/jing) 下对应的 `test_jing_<场景>.py`（复用本地假
      OpenAI 流式服务）；
    - **增量构建**只编受影响 target，例如：
      `cmake --build --preset jing-release --target libliui_jing -j "$(nproc)"`；
@@ -1801,7 +1803,7 @@
    - 无 Wayland 会话导致相关 GUI 项输出 `SKIP:` 时如实记为 Skipped，不冒充通过；
      涉及多个共享 socket/状态锁的测试时用串行（`ctest` 不带 `-j` 或 `-j 1`）；
    - 只有改动涉及公共 C ABI（如 `ARCH-4` 改 `libliui_net`）时，按
-     [`ABI-POLICY.md`](ABI-POLICY.md) 同步 ABI 快照与索引并跑对应 ABI 检查。
+     [`ABI-POLICY.md`](../ABI-POLICY.md) 同步 ABI 快照与索引并跑对应 ABI 检查。
 4. **充分利用 LAP 做局部增量验证（UI / 节点 / 面板 / 事件流改动首选）**：
    - `scripts/lap` 是本地 LAP 客户端（支持 `run` / `call` / `session` / `capture` /
      `stop`），可以直接启动景窗口或连接已有 socket，只观察和操作本次改动的部分；
@@ -1902,13 +1904,13 @@ DeepSeek 官方文档：
 
 本仓库内参考文档：
 
-- [`JING.md`](JING.md)：景当前定位、模块与运行说明（待同步修正 §7 边界表述）
-- [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前实现盘点与测试基线
-- [`MULTIMODAL.md`](MULTIMODAL.md)：现有图片输入闭环与未验证边界
-- [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 服务边界
-- [`history/JING-SECURITY-RESEARCH-2026-12.md`](history/JING-SECURITY-RESEARCH-2026-12.md)：
+- [`JING.md`](../JING.md)：景当前定位、模块与运行说明（待同步修正 §7 边界表述）
+- [`IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)：当前实现盘点与测试基线
+- [`MULTIMODAL.md`](../MULTIMODAL.md)：现有图片输入闭环与未验证边界
+- [`UNIXD.md`](../UNIXD.md)：`libliui-unixd` 服务边界
+- [`history/JING-SECURITY-RESEARCH-2026-12.md`](JING-SECURITY-RESEARCH-2026-12.md)：
   工具操作与 unix 子模块安全审计及修复状态
-- [`history/JING-RESEARCH.md`](history/JING-RESEARCH.md)：记忆/备份/同类对照与
+- [`history/JING-RESEARCH.md`](JING-RESEARCH.md)：记忆/备份/同类对照与
   上下文 token 管理调研历史
 
 ---
@@ -1929,17 +1931,17 @@ DeepSeek 官方文档：
    `libliui_ui` / `xun` / `DocumentFlow`，**绝不引入 Qt、GTK、WebView、HTML/JS 或
    Electron**（这也正是景相比 Electron 客户端的核心竞争力）；
 2. **不变成 Qt/GTK 式保留控件树，不违背 `xun` 定位**：遵循
-   [`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) 与
-   [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)，业务与 UI 状态真源仍由景宿主
+   [`XUN-WEI-FENG-STYLE.md`](../XUN-WEI-FENG-STYLE.md) 与
+   [`PUBLIC-UI-CONTRACT.md`](../PUBLIC-UI-CONTRACT.md)，业务与 UI 状态真源仍由景宿主
    持有，绘制/布局求解器只产 Plan 与几何，不把业务状态塞进 widget 树或框架；
 3. **保留已经做好的富文本资产**：景的对话正文已经使用
-   [`markdown.hpp`](../include/libliui/ui/markdown.hpp)（md4c 0.6，CommonMark 0.31.2
+   [`markdown.hpp`](../../include/libliui/ui/markdown.hpp)（md4c 0.6，CommonMark 0.31.2
    + GFM，表格、代码块底色/圆角、`code_copy_link` 复制链接已接好）和
    `DocumentFlow` + `EntryViewCache`（条目布局缓存、增量测量、文本选区与复制、图片
    缩略图、代码块复制）以及 `markdown_edit`（Ctrl+B/I 加粗/斜体）。**前端升级不重写
    Markdown 解析和文档排版内核**，只升级它们的容器外观、卡片外壳与外围交互；
 4. **遵循应用分层规范**：参照 2026-12-25 已确认的
-   [`APP-LAYERING.md`](APP-LAYERING.md)（其中点名的参考实现是同机 `~/jing/yinpanqimen`
+   [`APP-LAYERING.md`](../APP-LAYERING.md)（其中点名的参考实现是同机 `~/jing/yinpanqimen`
    应用，其前端即基于 `xun.hpp`）——让 `ViewState` 显式输入、`build_scene` 尽量成为
    只产视图值的纯函数、输入只产生意图，节点 id ↔ 意图映射只在一处定义，鼠标键盘、
    AT-SPI 与 LAP/World 走同一条意图路径。
@@ -2031,7 +2033,7 @@ DeepSeek 官方文档：
 `draw(Canvas&, const Theme&)`（`main.cpp` 15595 行起）一进来就调用 `refresh_goal()`、
 `refresh_jobs_snapshot()`，面板打开时还会调 `refresh_memory_snapshot()`、
 `refresh_operations_snapshot()`（15613–15619 行）。这违反了
-[`APP-LAYERING.md`](APP-LAYERING.md)“绘制不读写业务真源、状态由事件/tick 边界推进”的
+[`APP-LAYERING.md`](../APP-LAYERING.md)“绘制不读写业务真源、状态由事件/tick 边界推进”的
 分层原则，使 UI 状态与渲染耦合、重绘不可纯函数化，也拖慢首帧与滚动帧。
 
 ---
@@ -2054,9 +2056,9 @@ DeepSeek 官方文档：
 | 分栏与滚动 | `ui/splitter.hpp`、`ui/scroll_behavior.hpp`、`ui/scrollbar.hpp`、`ui/scroll_area.hpp` | `Splitter` 提供 `ratio`/`dragging` 与几何 `first/second/handle`；`scroll_behavior.hpp` 是公开单轴滚动状态机（wheel/翻页/拖动/touch 拖动与 **fling 惯性滚动**） | 替换景手写的固定栏宽和手写滚动偏移逻辑 |
 | 交互与键盘 | `ui/interaction.hpp`、`ui/behavior.hpp`、`ui/event.hpp` | `InteractionContext`（指针捕获、hover/press/drag、Tab/Shift+Tab 焦点、focus trap 焦点陷阱、Escape/Enter 语义）；`behavior_reduce`（输出 clicked/值变更，内部管 `BehaviorState`） | 纯 C++ 零件，无隐式全局状态；鼠标键盘事件转成 `libliui_ui_event` 送入即可统一鼠标与键盘行为 |
 | 测量布局与 `xun` | `ui/layout.hpp`（`flow_measured/grid_measured`）、`xun.hpp`、`xun_interaction.hpp`、`xun_accessibility.hpp`、`ui_agency/xun_projection.hpp` | 见下方 10.4 专门路线分析 | 注意“宽度决定文本高度”的两遍测量约束（下面细讲） |
-| 原生弹窗 `xdg-popup` | `core/window.hpp`（`Window::create_popup`）+ `popup.hpp`（`ui::PopupController`） | 真实 Wayland `xdg-popup`（compositor 自动做屏幕边缘翻转/约束），父子生命周期自动管理；`PopupController` 处理 anchor 外点击关闭、Escape、`popup_done` 幂等与 `on_close`/`on_restore_focus` | **必须在 application event-loop 线程创建/销毁**；KWin 下焦点恢复要在 `on_restore_focus` 里调用恢复焦点；实测约束翻转见 [`POPUP.md`](POPUP.md) |
-| 主题与材质 | `ui/theme.hpp`、`ui/theme_file.hpp`、[`THEME-FILE.md`](THEME-FILE.md)、`core/application.hpp`、`core/window.hpp` | `ThemeSet`（命名主题集，可建 dark/light/custom 多套）、`Theme` 自定义色 `with_custom_color("brand", ...)` 与度量 token、`load_theme_file`（纯文本 `.ini` 覆盖色/圆角 token）；`Application::read_color_scheme()` / `watch_color_scheme(...)` 监听系统亮暗；`Window::set_background_blur(bool)` / `set_background_blur_radius(...)` | 主题对象不可变（切换返回新句柄，`cache_theme_ != &theme` 时已会触发景重置样式缓存）；背景模糊依赖合成器（KWin）支持，需提供开关 |
-| 图标 | `ui/icon.hpp`、`ui/icon_button.hpp`、[`svg.hpp`](../include/libliui/icons/svg.hpp)、Canvas `Path` | `IconDesc{name, color, size}` 使用**内置图标名**；`ButtonDesc.icon` / `IconButtonDesc.icon` 直接吃内置名 | 源码中已实际使用的内置名如 `"search"`、`"folder"`、`"file-text"`、`"check"`、`"chevron-down"`、`"chevron-right"`；**其余图标名实施时先核对内置名称表**（不要盲目猜名），内置没有的图标（如发送、模型、盾牌权限）可用 SVG/`Canvas::Path` 自定义或自定义 `draw_plan` leaf 画小矢量图标 |
+| 原生弹窗 `xdg-popup` | `core/window.hpp`（`Window::create_popup`）+ `popup.hpp`（`ui::PopupController`） | 真实 Wayland `xdg-popup`（compositor 自动做屏幕边缘翻转/约束），父子生命周期自动管理；`PopupController` 处理 anchor 外点击关闭、Escape、`popup_done` 幂等与 `on_close`/`on_restore_focus` | **必须在 application event-loop 线程创建/销毁**；KWin 下焦点恢复要在 `on_restore_focus` 里调用恢复焦点；实测约束翻转见 [`POPUP.md`](../POPUP.md) |
+| 主题与材质 | `ui/theme.hpp`、`ui/theme_file.hpp`、[`THEME-FILE.md`](../THEME-FILE.md)、`core/application.hpp`、`core/window.hpp` | `ThemeSet`（命名主题集，可建 dark/light/custom 多套）、`Theme` 自定义色 `with_custom_color("brand", ...)` 与度量 token、`load_theme_file`（纯文本 `.ini` 覆盖色/圆角 token）；`Application::read_color_scheme()` / `watch_color_scheme(...)` 监听系统亮暗；`Window::set_background_blur(bool)` / `set_background_blur_radius(...)` | 主题对象不可变（切换返回新句柄，`cache_theme_ != &theme` 时已会触发景重置样式缓存）；背景模糊依赖合成器（KWin）支持，需提供开关 |
+| 图标 | `ui/icon.hpp`、`ui/icon_button.hpp`、[`svg.hpp`](../../include/libliui/icons/svg.hpp)、Canvas `Path` | `IconDesc{name, color, size}` 使用**内置图标名**；`ButtonDesc.icon` / `IconButtonDesc.icon` 直接吃内置名 | 源码中已实际使用的内置名如 `"search"`、`"folder"`、`"file-text"`、`"check"`、`"chevron-down"`、`"chevron-right"`；**其余图标名实施时先核对内置名称表**（不要盲目猜名），内置没有的图标（如发送、模型、盾牌权限）可用 SVG/`Canvas::Path` 自定义或自定义 `draw_plan` leaf 画小矢量图标 |
 
 ---
 
@@ -2065,12 +2067,12 @@ DeepSeek 官方文档：
 调研后**不建议**把对话流里每个可变高度的 Markdown 块硬塞成 `xun` 的一个固定高度
 custom leaf，原因是：
 
-- `xun` 的 `Node`（见 [`xun.hpp`](../include/libliui/xun.hpp)）对 `text`/`spans` 有内建
+- `xun` 的 `Node`（见 [`xun.hpp`](../../include/libliui/xun.hpp)）对 `text`/`spans` 有内建
   按宽度测量，但对 `Kind::custom`（自定义 leaf）主要通过外部给尺寸与 `leaf_draw`
   回调绘制；而 `DocumentFlow` 富文本是**先知道排版宽度 `width` 才能算出总高度 `height`**
   的两遍排版。硬塞进单阶段固定尺寸 leaf 容易引出“宽度变了高度没刷新”或无限重排；
 - 仓库已经有专门解决“宽度决定高度”布局的公开 API：**[`flow_measured` /
-  `grid_measured`](../include/libliui/ui/layout.hpp)**（B-792，纯测量回调二遍测量，
+  `grid_measured`](../../include/libliui/ui/layout.hpp)**（B-792，纯测量回调二遍测量，
   支持 min/max、grow/shrink、wrap）！每个对话条目卡片的测量回调里直接调用对应
   `EntryViewCache` 的 `DocumentFlow` 排版结果拿高度即可，与景已有的增量测量缓存无缝
   衔接。
@@ -2083,7 +2085,7 @@ custom leaf，原因是：
    - `xun` 节点 `style` 自带 `fill` / `border` / `border_width` / `radius` / `padding` /
      `gap` / `text_shadow` / `custom_fill` / `ColorMix`，卡片圆角、描边、留白不用手算矩形；
    - `draw_plan` 负责绘制这些通用样式，复杂富文本部分通过局部回调或条件挂载现有绘制函数；
-   - 交互接 [`xun_interaction.hpp`](../include/libliui/xun_interaction.hpp)
+   - 交互接 [`xun_interaction.hpp`](../../include/libliui/xun_interaction.hpp)
      （`reduce_interaction`）：把 `xun` 节点几何直接桥到 `behavior_reduce` /
      `InteractionContext`，自动得出正确的 hover/pressed/focused/item 索引，不再手写
      `contains` if 链；
@@ -2092,8 +2094,8 @@ custom leaf，原因是：
    （测量回调按条目宽度计算卡片 `DocumentFlow` 高度 + 头部工具条高度，返回总高度）；
    这样既保留了已有的选区/复制/长文本缓存，又让卡片间距、底色、圆角、头部栏受统一布局控制。
 3. **World / AT-SPI / LAP 自动同源（前端重构最大的架构红利）**：
-   - 优先利用 [`xun_accessibility.hpp`](../include/libliui/xun_accessibility.hpp) 与
-     [`xun_projection.hpp`](../include/libliui/ui_agency/xun_projection.hpp)
+   - 优先利用 [`xun_accessibility.hpp`](../../include/libliui/xun_accessibility.hpp) 与
+     [`xun_projection.hpp`](../../include/libliui/ui_agency/xun_projection.hpp)
      （`sync_xun_world`）把布局节点同步为 a11y/World 节点，使**屏幕绘制矩形、鼠标命中
      矩形和外部 Agent 看到的节点矩形来自同一份布局结果**，消灭三处坐标手算漂移；
    - **稳定 ID 兼容是硬约束**：景现有的 Python 测试（`test_jing_agency.py` 等）和外部
@@ -2740,19 +2742,19 @@ custom leaf，原因是：
     与现有 `frame_count`/帧耗时指标确认没有触发每帧全量重排（延续现有 `EntryViewCache`
     按帧测量预算的做法）；
   - 替换/新增更新后的 `docs/images/jing-ui-three-pane.png`（先确认图片尺寸适中），同步
-    更新 [`README.md`](../README.md)、[`JING.md`](JING.md)（界面描述、暗色/主题、三栏可拖、
-    卡片式工具过程）和 [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) 中景 UI 的
-    现状描述；并在 [`AGENTS.md`](../AGENTS.md) 简要记录景前端已迁移到的组件基线。
+    更新 [`README.md`](../../README.md)、[`JING.md`](../JING.md)（界面描述、暗色/主题、三栏可拖、
+    卡片式工具过程）和 [`IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md) 中景 UI 的
+    现状描述；并在 [`AGENTS.md`](../../AGENTS.md) 简要记录景前端已迁移到的组件基线。
 - **增量验证**：按上述截图与节点检查验收；文档更新跑秒级 `python3 scripts/check_docs_links.py`
   与 `git diff --check`（不跑全量 CTest）。
 
 > **完成记录（2027-01-01）**：
 > - **真实 KWin Wayland 全套验收截图（LAP `capture` 实拍，已人工看图核对）**：
 >   - 浅色标准宽窗（1440×880 逻辑尺寸）典型多工具+Markdown 对话主图：更新为
->     [`docs/images/jing-ui-three-pane.png`](images/jing-ui-three-pane.png)（缩至 **1600×947 px、约 235 KiB**，尺寸与体积适中）；
+>     [`docs/images/jing-ui-three-pane.png`](../images/jing-ui-three-pane.png)（缩至 **1600×947 px、约 235 KiB**，尺寸与体积适中）；
 >     新增浅色深色与窄窗折叠两张配套验收图：
->     - [`docs/images/jing-ui-dark.png`](images/jing-ui-dark.png)（深色 `jing-dark` 主题标准宽窗，**1440×852 px、约 336 KiB**）；
->     - [`docs/images/jing-ui-narrow-folded.png`](images/jing-ui-narrow-folded.png)（窄窗 980×760 下右栏折叠阅读态，缩至 **1100×822 px、约 295 KiB**）；
+>     - [`docs/images/jing-ui-dark.png`](../images/jing-ui-dark.png)（深色 `jing-dark` 主题标准宽窗，**1440×852 px、约 336 KiB**）；
+>     - [`docs/images/jing-ui-narrow-folded.png`](../images/jing-ui-narrow-folded.png)（窄窗 980×760 下右栏折叠阅读态，缩至 **1100×822 px、约 295 KiB**）；
 >     - 验收过程中还拍摄了窄窗未折叠态与纯流式/中间态临时截图核对，均无排版越界。
 >   - **与 `FE-00` 基线对比**：左栏的红灰渐变新对话按钮、红圆“新”字/首字圆会话卡、4 行堆叠灰导航已替换为暖朱橙纯色带 `plus` 图标主按钮、
 >     `ui::List` 双行圆角选中卡片与 2×2 `ghost` 图标网格；手写灰框输入与胶囊按钮排已替换为 1～8 行自适应圆角 Composer 卡片与

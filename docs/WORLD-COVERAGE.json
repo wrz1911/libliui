@@ -283,6 +283,11 @@
       },
       "render": [
         "frame_snapshot.attach"
+      ],
+      "sources": [
+        "examples/jing/main.cpp",
+        "examples/jing/app_world_projection.cpp",
+        "examples/jing/app_window_core.cpp"
       ]
     },
     {

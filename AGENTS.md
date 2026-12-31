@@ -68,7 +68,7 @@
     服务端也部署在这里，见“无界面服务端”）。**打包只保留项目里的 Arch PKGBUILD**
     （`packaging/arch/`），当前不提供其他发行版的打包配置，不要新增
     deb/rpm/Flatpak/容器镜像等打包文件。
-- **目标机打包与实测流程约定（2026-12-31 用户指定；当前仅立约定，未启动执行）**：
+- **目标机打包与实测流程约定（2026-12-31 用户指定；后续已执行多轮安装实测并完成最终终验）**：
   - **核心分工**：景的打包实测在另一台 Arch 机器（正常 Arch 运行环境）上做，
     **本机（开发机）不做 `pacman -U` 安装 `libliui` / `libliui-jing`**。本机只做
     代码修改、增量编译/验证与打包；打好包后推送到目标机安装实测。
@@ -140,16 +140,16 @@
 - **当前叙事与阶段**：README 以“离为火，坎为水；景是离火烧出的真实投影”为
   入口。景是随 libliui 共同成长、持续维护、可验证的真实应用段，不是 demo 或
   第二产品线；项目长期优先添薪、打地基，不把更多视觉或更多应用当作进度本身。
-  项目自 2026-12-19 进入 Canvas 功能推进（A-33）：不做 Qt/GTK 式控件或
-  布局库，ImGui 只在即时绘制/设计层面构成参照，不引入依赖；Canvas 继续补齐
-  路径、绘制、合成、文字与 GPU 材质能力并优化性能。公共 ABI/API 现为
+  Canvas 既定路线 P0–P4 已于 2026-12-25 全部完成（原 A-33 路线
+  文档已归档至 `docs/history/CANVAS-ROADMAP.md`），后续按真实需求驱动演进：
+  不做 Qt/GTK 式控件或布局库，ImGui 只在即时绘制/设计层面构成参照，不引入依赖。公共 ABI/API 现为
   **实验性**：作者（wrz）于 2026-12-20 明确推翻 B-465 的 v0.1 ABI 冻结并
   认定其为错误决策，也推翻 B-448/B-449 中把稳定维护建立在 ABI 冻结前提上
   的部分。当前采用 ABI 方法论（快照、验证、索引、差异），不设冻结目标；
   当前没有其他应用依赖 0.1 API；0.1.0 不构成兼容承诺。这里的“相容性”是
   人与 LLM 依据公开材料可编译、可运行、可测试的公共契约相容性，不是旧二进制
   永久可用。旧的稳定维护/冻结材料为实验性或历史记录
-  （`docs/MAINTENANCE.md`、`docs/history/`）；功能范围仍按作者目标，不要借
+  （`docs/history/MAINTENANCE.md`、`docs/history/`）；功能范围仍按作者目标，不要借
   ABI 实验性自行扩大模块功能。
 - **文档与提交语言（2026-12-23 用户指定）**：后续新增或修改的文档、说明文字
   与 commit message 尽量使用简体中文；已经提交的历史内容不追溯改写。
@@ -1909,12 +1909,12 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
 
 > 以下记录当前结构、可靠性和已知边界，不代表 ABI 冻结或近期功能承诺。
 
-- 功能待改善清单（活跃工作清单）：`docs/IMPROVEMENTS.md`（2026-12-24 起
-  优先 IMP-50..54 底座基础能力；IMP-30/31/45/49 暂缓，IMP-48 并入 IMP-53）；
-  2026-12-22 原始完整工单归档在 `docs/history/IMPROVEMENTS-2026-12-22.md`，
-  包含 IMP-01..47 的完成记录、B 编号、提交 hash、验证命令和 IMP-41/42 的
-  评估结论。不要把清单当成契约或冻结承诺；完成当前项后再同步状态、决策
-  与本页。
+- 文档地图与归档整理（2027-01-01）：
+  - 已归档至 `docs/history/`：`JING-DEEPSEEK-TODO.md`（DS/ARCH/FE 全部批次完成并在 note 终验）、`MAINTENANCE.md`（ABI 冻结前提已被推翻的旧维护清单）、`CANVAS-ROADMAP.md`（P0–P4 已完成的路线与 ImGui 对照）、`MATERIAL-C-DECISIONS.md`（C0 一次性决策原件，结论已并入 `MATERIAL.md` 与 `CANVAS-CONTRACT.md`）、`QIMEN-NATIVE-APP.md`（旧“把 examples/qimen 做成完整 App”目标，现行为验证 Demo，完整应用参考为外部 `yinpanqimen`）及 `IMPROVEMENTS.md` 全量完成流水。
+  - 原位保留精简版 `docs/IMPROVEMENTS.md`，只列仍暂缓的 IMP-30（真实 KWin/EIS 半自动 smoke）、IMP-31（JPEG/WebP/GIF）、IMP-45（IME 高级状态实机端到端）与 IMP-49 收尾注记（DeepSeek 官方视觉已由 `DS-C1` 实测闭环，仅非 DeepSeek 自定义 `media_encoder` 外部端点验证暂缓）。2026-12-22 原始快照仍在 `docs/history/IMPROVEMENTS-2026-12-22.md`。不要把清单当成契约或冻结承诺。
+  - 口径已统一校准：`DEVELOPMENT.md`/`TESTING.md` 改为本地增量验证优先（CI 全量矩阵兜底）且 ABI 门禁与 `ABI-POLICY.md` 实验性快照政策一致；`TESTING.md` 移除“屏幕阅读器不覆盖”过时项；`AGENCY-PROTOCOL.md` 顶部摘要更新 AT-SPI 已实现；景视觉默认按 `input_modalities` 自动开启（`JING_MODEL_IMAGE` 仅为强制覆盖）；Canvas A-33/P0–P4 阶段结束改为需求驱动（同步更新 `README.md`、`AGENTS.md` 顶部叙事、`CANVAS-CONTRACT.md`、`IMPLEMENTATION-STATUS.md`、`JING.md`）。
+  - 根目录 `README.md` 已改为居中首屏 + Litty 主页图（`docs/images/litty-hero.png`）与景新组件化截图演示 + 完整保留全部哲学（离/坎彖传、薪火地水师、共同创造与 Grant 为礼、两扇门 Time/Grant、法与形、义肢非摄像头与 MCP 边界、Canvas 完备、许愿式与可验证边界、硬平台基线、中文词间关系、Anthropic 立场与法律提示）的版式。`docs/README.md` 是完整文档地图，`docs/history/README.md` 登记归档项。
+  - 脚本维护：`scripts/check-world-coverage.py` 支持应用条目用 `sources` 数组声明多个源文件（Jing 已含 `main.cpp`、`app_world_projection.cpp`、`app_window_core.cpp`，修复了 ARCH-1 拆分 main.cpp 后 Jing 静态覆盖检查 MISSING 的 CI 门禁）；`scripts/check_docs_links.py` 跳过 `build*` 与 `packaging/arch/{src,pkg}` 构建副本目录。移动文档后务必跑这两个秒级脚本保持 `missing=0` 与 6 apps 全 `ok`。
 - 待改善清单 P0 完成（B-745..B-748）：景摘要 `finish_reason=length/
   content_filter` 判失败（`summary_response_text`，`jing.agent` 覆盖）；
   新增 `cmake --workflow --preset verify-jing-release`（configure→构建全部
@@ -2245,7 +2245,7 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
   指出预乘、滤波、混合等线性操作需要在线性空间进行；[Flutter Impeller 纹理转换](https://github.com/flutter/flutter/pull/2217)
   按 render target 颜色空间转换输入纹理，而 render-target 纹理保持工作空间
   identity。用户选择先在 HDR/宽色域窗口启用线性 BT.2020 路径、默认 SDR
-  保持 sRGB；`docs/MAINTENANCE.md` 记录的 203 cd/m² 参考白作为线性
+  保持 sRGB；`docs/history/MAINTENANCE.md` 记录的 203 cd/m² 参考白作为线性
   BT.2020 工作空间的 1.0。彩色缓存/图层切换 color mode 时必须失效或重建。
 - Wayland 桌面捕获/输入调研（2026-12-19）：合法默认路径是 XDG Desktop
   Portal ScreenCast + RemoteDesktop；同一 RemoteDesktop session 可组合
@@ -3901,7 +3901,7 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
   不要把缓存键改回仅 Path 指针/instance/generation。
 - **Canvas 路线（A-33）**：定位为不做 Qt/GTK 式控件/布局库，ImGui 只在即时
   绘制/设计层面构成参照，不引入依赖；Canvas 能力审计与下一批优先级见
-  `docs/CANVAS-ROADMAP.md`。Canvas 功能推进属于 A-33，不受 B-448 的
+  `docs/history/CANVAS-ROADMAP.md`。Canvas 功能推进属于 A-33，不受 B-448 的
   “不新增功能”限制；其他模块的功能范围以作者明确目标为准，旧 B-448 稳定
   维护前提和 v0.1 ABI 冻结已被 2026-12-20 作者决定降为实验性/历史记录。
 - 真实显示器测量（B-585）：明确不做亮度/色彩仪器测量。当前没有测量设备，
@@ -3922,14 +3922,14 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
   Canvas 2D 规范要求 stop 之间不预乘 alpha 插值；当前为实现与既有两色
   Paint 一致而按预乘工作空间插值，已记录为后续对齐项，不要宣称浏览器
   完全一致（研究来源：WHATWG Canvas 2D gradient 说明，链接见
-  `docs/CANVAS-ROADMAP.md` §5）。
+  `docs/history/CANVAS-ROADMAP.md` §5）。
 - Conic 渐变（B-588）：`libliui_core_paint_kind` 追加
   `LIBLIUI_CORE_PAINT_CONIC_GRADIENT`（C++ `PaintKind::conic_gradient`），
   `Paint` 末尾追加 `start_angle`（byte 216，结构体 224）；`x0`/`y0` 为中心，`start_angle`
   是 path-local 中从 +x 顺时针的弧度。shader 用 `atan(y,x)-start_angle`
   除以 2π 取小数，支持两色与 Gradient 多 stop，复用同一 LUT/path mask/
   全局 alpha；参考 Chromium `createConicGradient` 与 WebRender conic shader
-  （链接见 `docs/CANVAS-ROADMAP.md` §5）。旧 `struct_size` 不读取新字段。
+  （链接见 `docs/history/CANVAS-ROADMAP.md` §5）。旧 `struct_size` 不读取新字段。
 - Path 便捷构造（B-589）：新增 `libliui_core_path_rect` /
   `ellipse` / `circle` / `rounded_rect` / `arc` 与 C++ `Path` 同名方法；
   全部生成普通 Path 命令，不新增渲染 kind。rect/ellipse/circle/
@@ -3937,7 +3937,7 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
   arc 在已有开 subpath 时连接、否则新建，保持开放；半径正、sweep 非零且
   幅值 clamp 到 2π，正值顺时针。C ABI 符号快照 +5，C 头数量不变。
   研究口径：WHATWG `roundRect` 明确新增闭合 subpath、半径按 CSS 规则缩放、
-  负半径拒绝（链接见 `docs/CANVAS-ROADMAP.md` §5）。
+  负半径拒绝（链接见 `docs/history/CANVAS-ROADMAP.md` §5）。
 - Image Paint tile（B-590）：`path.h` 增加
   `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE = 1u << 5`，C++ `Paint::image_tile` /
   `set_image_tile()`；Image Paint 设置后忽略 image 矩形裁剪，按 Image wrap
@@ -3953,7 +3953,7 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
   固定管线模式；source-in/out、destination-in/atop、copy 等会清理源外目标，
   不能用逐图元固定混合正确表达，留待全画布层/状态化合成（B-595 已把
   这五种加入 Layer）。研究口径：Canvas Composite/Porter-Duff 公式与
-  Impeller 的预乘颜色内建 blend 说明（链接见 `docs/CANVAS-ROADMAP.md` §5）。
+  Impeller 的预乘颜色内建 blend 说明（链接见 `docs/history/CANVAS-ROADMAP.md` §5）。
 - 文本装饰（B-592）：`libliui_text_style.flags` 增加
   `STRIKETHROUGH`/`OVERLINE`，C++ `TextStyle` 增加同名 bool；
   `Painter::text_decorations` 统一绘制 underline/strikethrough/overline，

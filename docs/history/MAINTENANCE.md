@@ -1,5 +1,7 @@
 # 维护目标清单（实验性）
 
+> **归档说明（2027-01-01）**：本清单赖以建立的 v0.1 ABI 冻结（B-465）与 B-448/B-449 稳定维护前提已被作者明确推翻，文件自身也早已注明“以下条目仅作历史维护记录”。现将整份旧维护目标清单归档供决策溯源，不再作为当前维护目标或拒绝接口修正的依据。现行 ABI 政策见 [`../ABI-POLICY.md`](../ABI-POLICY.md)，尚未决定事项见 [`../OPEN-QUESTIONS.md`](../OPEN-QUESTIONS.md)，暂缓功能项见 [`../IMPROVEMENTS.md`](../IMPROVEMENTS.md)。
+
 > 状态：**实验性**（作者：wrz，2026-12-20）。作者明确推翻 B-448/B-449 中将
 > 稳定维护建立在 ABI 冻结前提上的部分，以及 B-465 的 v0.1 ABI 冻结决定，
 > 并认定此前过早冻结是错误决策。作者当时记录没有其他应用依赖 0.1 API；本文件只作为
@@ -10,9 +12,9 @@
 >
 > 2026-12-25 口径更新：外部 `yinpanqimen` 已作为应用层消费者使用主线公共接口；
 > B2 颜色管理大项已由 B-809 收口，Material 限制由 B-810 定案（见
-> [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)、[`MATERIAL.md`](MATERIAL.md)）。
+> [`COLOR-MANAGEMENT.md`](../COLOR-MANAGEMENT.md)、[`MATERIAL.md`](../MATERIAL.md)）。
 > 本文以下条目仅作历史维护记录，当前待决定事项以
-> [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) 为准。
+> [`OPEN-QUESTIONS.md`](../OPEN-QUESTIONS.md) 为准。
 
 > 范围说明（A-33，2026-12-19）：Canvas 进入功能推进，由 A-33 单独驱动。
 > 本文件的“不新增功能”仍作为一个阶段性的实验性范围说明；接口调整必须同步
@@ -22,7 +24,7 @@
 已完成。B3 已确认 World/UI 状态边界与“公开事件分发但焦点仍由应用持有”的
 方向，并选择先完成完整兼容性审计再决定 v0.1 ABI 冻结；首轮兼容性审计、
 公共 UI 通用事件分发首版和增量审计均已完成（见
-[`history/ABI-COMPATIBILITY-AUDIT.md`](history/ABI-COMPATIBILITY-AUDIT.md)）。
+[`history/ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)）。
 当时据此作出的 v0.1 ABI 冻结（B-465）已被作者于 2026-12-20 明确推翻并认定为
 错误决策。B2 大项中用户选择的应用级滚动锚定/深度视口
 局部重排已实现（B-466）；HDR/宽色域输出格式与 sRGB 工作空间下的输出编码

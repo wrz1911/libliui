@@ -1,7 +1,14 @@
 # 奇门原生只读垂直切片
 
-`examples/qimen/main.cpp` 是第一个不使用 Qt 的奇门 App 切片，用来验证
+`examples/qimen/main.cpp` 是一个不使用 Qt 的奇门 App 验证切片，用来验证
 libqimen 的 `ChartData` 与 libliui 公开 core/UI API 的组合是否足够。
+
+> **当前定位**：本切片是仓库内的**框架能力验证 Demo**（盘型只开放时盘/刻盘），
+> 不是完整奇门产品；完整应用参考为外部
+> [`yinpanqimen`](https://github.com/wrz1911/yinpanqimen)（主线 libliui + 独立
+> 领域库 `libqimen`），分层约定见 [`APP-LAYERING.md`](APP-LAYERING.md)。早期
+> “把 `examples/qimen` 做成完整 App”的长期目标文档已归档至
+> [`history/QIMEN-NATIVE-APP.md`](history/QIMEN-NATIVE-APP.md)。
 
 ## 依赖与构建
 

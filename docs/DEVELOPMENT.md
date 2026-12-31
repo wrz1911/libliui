@@ -4,23 +4,23 @@
 功能由真实需求驱动：用户 issue、PR、下游应用（景、奇门等）在使用中发现的
 缺口，都可以成为下一步开发的输入。
 
-> **当前阶段（A-33 + 2026-12-20 作者决定）**：Canvas 按 A-33 进入功能推进，
-> 继续补齐路径、绘制、合成、文字和 GPU 材质能力。公共 ABI/API 为实验性：
-> 当前采用 ABI 方法论，不设冻结目标；0.1.0 不是兼容承诺。旧的
-> B-448/B-449 稳定维护前提保留为实验性清单（[`MAINTENANCE.md`](MAINTENANCE.md)），
-> 不再以此拒绝必要的接口修正。本文的增量扩展、应用回灌和移植流程适用于
-> Canvas 和作者明确开启的其他阶段；实验期接口调整必须同步头文件、ABI 快照、
+> **当前阶段（2027-01-01 复核）**：Canvas 既定功能路线（P0–P4）已全部完成
+> （历史路线归档于 [`history/CANVAS-ROADMAP.md`](history/CANVAS-ROADMAP.md)），
+> 项目整体按本文“事件驱动、需求型”方式演进。公共 ABI/API 为实验性：采用
+> ABI 方法论，不设冻结目标，0.1.0 不构成兼容承诺。旧的 B-448/B-449 稳定维护
+> 清单已作为历史记录归档（[`history/MAINTENANCE.md`](history/MAINTENANCE.md)），
+> 不再以此拒绝必要的接口修正。实验期接口调整必须同步头文件、ABI 快照、
 > 索引、契约、测试、示例和文档。
 
-## 维护期处理
+## 日常维护与需求驱动
 
 - 优先修复真实缺陷、回归、性能退化、安全问题和工具链兼容问题；
-- 除 A-33 明确推进的 Canvas 能力外，不新增功能、不顺手重构、不扩展公共接口
-  或模块边界；
+- 新功能与新模块默认由真实需求驱动（下游应用缺口、用户 issue/PR 或作者明确
+  开启），不做没有消费者的提前扩张，不顺手做大范围无关重构；
 - 公共 ABI/API 当前是实验性的；实验期允许必要的不兼容调整，但必须同步
   更新 ABI 快照、索引、契约、示例、测试和文档；若未来有版本承诺，再按
   届时规则处理；
-- 需要新功能时，由用户明确开启新的功能开发阶段，再按本文后续流程执行。
+- 涉及新功能时按本文“需求流转”流程先归类归属，再增量落地与验证。
 
 ## 原则
 
@@ -61,9 +61,11 @@ user issue / PR / 景、奇门 App 使用
 - 图片编解码、图标、媒体解码/输出、播放器、网络/provider：可选模块；
 - 景的对话/工具业务、播放器页面、奇门盘面、音轨/歌单/歌词：应用层。
 
-## 当前移植范围
+## 早期 Lyren 基础能力迁移（已并入基线）
 
-当前先把 Lyren 中可复用的 UI 设计能力迁入 `libliui_ui`：
+早期已从 Lyren 迁入并自研扩展的基础能力（现已融入 `libliui_ui`，现行能力以
+[`MODULES.md`](MODULES.md)、[`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)
+与 [`PROVENANCE.md`](PROVENANCE.md) 为准）：
 
 - 即时模式 UI 上下文、布局/裁剪/滚动、焦点与控件状态；
 - 按钮、输入框、标签页、滑块、开关、菜单、模态、提示、tooltip、toast 等；
@@ -75,29 +77,35 @@ user issue / PR / 景、奇门 App 使用
 
 音乐播放器专属的歌词、歌单、账号、在线服务 provider、托盘等不进入 GUI 核心。
 
-## 验证入口
+## 验证入口（本地增量优先，CI 全量矩阵兜底）
 
-提交前使用完整的“构建全部目标 + 测试”入口，而不是只构建应用 target 后
-单独跑 ctest：
+本地开发与提交前遵循 [`AGENTS.md`](../AGENTS.md) 的**增量验证纪律**：
+
+- **纯文档改动**：直接更新提交，不跑构建或测试套件，最多跑秒级的
+  `python3 scripts/check_docs_links.py` 与 `git diff --check`；
+- **代码改动**：只增量构建受影响的 target（含对应测试二进制），再跑定点测试：
 
 ```sh
-cmake --workflow --preset verify-jing-release
+# 例：只改了景 Agent 逻辑
+cmake --build --preset jing-release --target libliui_jing <对应测试target> -j "$(nproc)"
+ctest --preset jing-release -R '^jing\.agent$' --output-on-failure
+# 景的 Python 脚本也可直接单跑（需 Wayland 会话）
+python3 tests/jing/test_jing_smoke.py ./build-jing-release/libliui_jing
 ```
 
-它会按 configure → build → test 的顺序构建 `jing-release` 预设的全部目标
-（含测试二进制与 `libliui_unixd`），再运行 `ctest --preset jing-release`。
-只跑 `ninja -C build-jing-release libliui_jing` 时测试二进制可能停留在旧
-版本，直接 ctest 会报假失败（B-746）。其他预设同理：先
-`cmake --build --preset <name>` 构建全部目标，再 `ctest --preset <name>`。
-测试输出 `SKIP:` 的项在 CTest 中显示为 Skipped，不算 Passed（B-747）；
-详见 [TESTING.md](TESTING.md) §0.1。
+  注意：先构建对应测试 target 再跑 `ctest -R`，避免测试二进制停留在旧版本
+  造成假失败（B-746）；不要只构建应用 target 就跑无过滤的全量 `ctest`。
+- **全量验证**：`cmake --workflow --preset verify-jing-release` 全量 workflow
+  与 `scripts/ci.sh` 预设矩阵由 GitHub Actions CI 执行；本地仅在用户明确要求
+  全量验证或跨模块公共 ABI 大改并说明理由时才跑。
+- 测试输出 `SKIP:` 的项在 CTest 中显示为 Skipped，不算 Passed（B-747）；
+  详见 [TESTING.md](TESTING.md) §0.1。
 
 ## 公开 UI ABI 的节奏
 
-当前 `libliui_ui` 的通用功能先落在内部实现并通过测试/预览验证；它的 C ABI、
-C++26 公共头文件和具体控件签名不设冻结目标。先补齐 A-22 要求的原生 GUI 基础：
-HiDPI/分数缩放、非重叠布局与碰撞检测、自适应布局、尺寸约束、溢出和最小命中
-目标；基础稳定后，等景、奇门等应用或外部 issue/PR 给出真实使用场景，再按
-当前 ABI 方法论逐项公开。已经公开的 core 接口（窗口、Canvas、输入/IME、
-cursor、剪贴板、图标）为这层提供基础；这样避免在没有消费者时一次性承诺大量
+当前 `libliui_ui` 已开放一批公共 C ABI 与 C++26 封装（交互与无障碍边界见
+[`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)，公共符号以
+[`LLM-API-INDEX.md`](LLM-API-INDEX.md) 与 ABI 快照为准），签名不设冻结目标。
+内部实现仍先在参考应用与真实场景中验证，等景、奇门等应用或外部 issue/PR 给出
+真实使用场景后再按当前 ABI 方法论逐项公开，避免在没有消费者时一次性承诺大量
 UI 接口。

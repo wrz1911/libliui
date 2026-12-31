@@ -530,9 +530,9 @@ Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实�
 [`history/IMPROVEMENTS-2026-12-22.md`](history/IMPROVEMENTS-2026-12-22.md)；
 后续修改必须重新运行相关测试，不能沿用历史通过记录。
 
-Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力。
+Canvas 既定功能路线（P0–P4）已完成，后续按真实需求驱动补齐与优化。
 公共 ABI/API 当前为实验性：采用 ABI 方法论（快照、验证、索引、差异），
 不设冻结目标；0.1.0 不是兼容承诺。这里的相容性指人与 LLM 从公开材料出发的
-公共契约相容性。旧的维护目标清单见实验性 [`MAINTENANCE.md`](MAINTENANCE.md)；
+公共契约相容性。旧维护目标清单已归档为历史记录（[`history/MAINTENANCE.md`](history/MAINTENANCE.md)）；
 ABI 快照、ASan/UBSan 与 CI 默认预设矩阵仍保留为测试门禁
 （`calendar`/`calendar-static` 需外部 tyme，默认不纳入）。

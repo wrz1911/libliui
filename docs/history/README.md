@@ -23,8 +23,9 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
 - [AGENTS-ROUNDS-2026](AGENTS-ROUNDS-2026.md)：2026-12 的逐轮实现记录与调研笔记。
 - [IMPROVEMENTS-2026-12-22](IMPROVEMENTS-2026-12-22.md)：2026-12-22 创建的
   原始功能待改善工单快照；IMP-01..43 的完成记录、B 编号、提交 hash、验证
-  命令和 IMP-41/42 的评估结论；当前剩余项在
-  [`../IMPROVEMENTS.md`](../IMPROVEMENTS.md)；
+  命令和 IMP-41/42 的评估结论；当前仍暂缓项见
+  [`../IMPROVEMENTS.md`](../IMPROVEMENTS.md)，全量完成流水见
+  [IMPROVEMENTS](IMPROVEMENTS.md)；
 - [TESTING-ROUNDS-2026](TESTING-ROUNDS-2026.md)：2026-12-16—2026-12-22
   的逐轮测试命令、覆盖范围与现场记录；当前测试指南在
   [`../TESTING.md`](../TESTING.md)；
@@ -42,5 +43,25 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
 - [JING-FIRST-SLICE-ACCEPTANCE](JING-FIRST-SLICE-ACCEPTANCE.md)：景首版垂直切片的
   早期里程碑验收流水与后续阶段原始记录；当前规范与契约在 [`../JING.md`](../JING.md)，
   当前状态摘要在 [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)。
+- [JING-DEEPSEEK-TODO](JING-DEEPSEEK-TODO.md)：2026-12-31 至 2027-01-01 的景
+  DeepSeek 协议/多模态适配（`DS-*`）、架构拆分与沙箱（`ARCH-*`）、前端组件化升级
+  （`FE-00`–`FE-12`）详细待办与逐步验收记录；全部完成并在 `note` 终验后于
+  2027-01-01 归档，现行说明在 [`../JING.md`](../JING.md)；
+- [MAINTENANCE](MAINTENANCE.md)：原 `docs/MAINTENANCE.md`（B-448/B-449）维护
+  目标清单；其 ABI 冻结前提已被作者推翻，现行政策见
+  [`../ABI-POLICY.md`](../ABI-POLICY.md)；
+- [CANVAS-ROADMAP](CANVAS-ROADMAP.md)：原 `docs/CANVAS-ROADMAP.md` Canvas
+  功能推进路线（P0–P4 已完成），含 ImGui/Canvas-2D 对照审计与后置项触发条件；
+  现行契约见 [`../CANVAS-CONTRACT.md`](../CANVAS-CONTRACT.md)；
+- [MATERIAL-C-DECISIONS](MATERIAL-C-DECISIONS.md)：Material Batch C 的 C0
+  范围决策原件；结论已并入 [`../MATERIAL.md`](../MATERIAL.md) 与
+  [`../CANVAS-CONTRACT.md`](../CANVAS-CONTRACT.md)；
+- [QIMEN-NATIVE-APP](QIMEN-NATIVE-APP.md)：早期“把 `examples/qimen` 做成完整
+  应用”的长期目标记录；现行定位为验证 Demo（见
+  [`../QIMEN-NATIVE-SLICE.md`](../QIMEN-NATIVE-SLICE.md)），完整应用参考为外部
+  `yinpanqimen`；
+- [IMPROVEMENTS](IMPROVEMENTS.md)：IMP-01..63 完整盘点与验收流水全量存档
+  （2027-01-01 归档）；当前暂缓项保留在原位精简页
+  [`../IMPROVEMENTS.md`](../IMPROVEMENTS.md)。
 
-归档文件的相对链接仍按历史路径保留；如果目标已经迁移，以当前文档地图为准。
+归档文件正文的叙述与判断保留其记录时的历史原貌；相对链接已按归档后的位置重算并通过 `scripts/check_docs_links.py` 校验。当前口径请以 [`../README.md`](../README.md) 文档地图为准。

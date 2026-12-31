@@ -8,11 +8,14 @@
 ## 0. 环境角色（2026-12-20 用户约定）
 
 - **开发机**（本机，`~/jing/libliui`，Arch + KDE Wayland）：改代码、
-  Debug/Release 构建、Wayland/GUI 测试，以及 `packaging/arch/makepkg` 打包。
+  增量构建与 Wayland/GUI 测试，并在干净 `BUILDDIR`/`PKGDEST`/`SRCDEST` 下
+  用 `packaging/arch/PKGBUILD` 执行 `makepkg` 打包（`source` 指向本地 git
+  `main`，打包前先提交代码）。**本机绝不执行 `pacman -U` 安装景包**。
 - **真实用户平台 `note`**（`ssh note`，192.168.1.3，wrz，Arch + KDE
-  Plasma/Wayland）：用项目里的 PKGBUILD 正常 `makepkg` 打包、`pacman -U`
-  安装后运行验证；无头 RPC 服务端（`libliui-jing-rpc.service`）也部署在
-  这里。打包只保留 `packaging/arch/`（Arch），暂不提供其他发行版配置。
+  Plasma/Wayland）：接收开发机打好的 `libliui` / `libliui-jing` 双包，核对
+  SHA256 一致后用**同一条** `sudo pacman -U` 同时安装并重启用户服务实测；
+  无头 RPC 服务端（`libliui-jing-rpc.service`）与 `libliui-unixd` 也部署在
+  这里。打包格式只保留 `packaging/arch/`（Arch），暂不提供其他发行版配置。
 - **CI 容器 `libliui-ci`**（`ssh libliui-ci`，路由器上的 Arch 容器，root，
   4 核 8 GiB，无 `/dev/dri` 与 Wayland 会话）：与 GitHub Actions
   （`.github/workflows/ci.yml` → `scripts/ci.sh` 预设矩阵 + 文档链接/World
@@ -22,14 +25,18 @@
   纯 C++ 单元测试照常执行。仓库源码可从 GitHub 直接 clone 进容器
   （容器能访问 github.com 与 Arch 镜像）。
 
-## 0.1 验证入口（先构建全部测试目标）
+## 0.1 验证入口（本地增量优先，CI 全量矩阵）
 
-- 完整验证入口：`cmake --workflow --preset verify-jing-release`。它按
-  configure → build 全部目标 → test（`jing-release` 预设）的顺序执行，
-  包含测试二进制与 `libliui_unixd`；只构建过 `libliui_jing` 的目录直接
-  跑 `ctest` 可能因旧二进制/旧 `libliui_unixd` 报假失败（B-746）。
-- 其他预设按同样方式：`cmake --build --preset <name>` 构建全部目标，再
-  `ctest --preset <name>`。
+- **本地默认走增量**（纪律见 [`../AGENTS.md`](../AGENTS.md)）：只构建改动
+  影响的库/应用 target 与对应测试 target，再用 `ctest --preset <name> -R '...'`
+  点名跑相关测试，或直接单跑 `tests/jing/test_jing_*.py <二进制>`；景的 UI、
+  面板、菜单、World 节点和 RPC 改动优先用 `scripts/lap` 做真窗冒烟与截图核对。
+- **防旧二进制假失败（B-746）**：跑 `ctest -R` 前务必把该测试对应的测试
+  target 一起增量构建（只构建 `libliui_jing` 不会更新测试二进制或旧
+  `libliui_unixd`）。
+- **全量入口**：`cmake --workflow --preset verify-jing-release` 与
+  `scripts/ci.sh` 预设矩阵由 GitHub Actions CI 执行；本地只在用户明确要求
+  全量验证或跨模块公共 ABI 大改并说明理由时运行。
 - 依赖 Wayland/GPU/AT-SPI/密钥环等前置条件的测试会打印 `SKIP: ...`；
   CMake 对每个测试设置 `SKIP_REGULAR_EXPRESSION "SKIP:"`，CTest 把它们
   显示为 `***Skipped` 并列入 “The following tests did not run”，不再混入
@@ -88,27 +95,36 @@
 - GPU 驱动差异不能作为“结果一致”的绝对保证；失败要保留诊断快照；
 - 不把性能数字写成跨机器常数。
 
-## 4. ABI 门禁
+## 4. ABI 门禁（实验性 ABI 方法论，以 [ABI-POLICY.md](ABI-POLICY.md) 为准）
 
-- 每次修改公共 C 头或模块 C ABI，更新 ABI 记录并运行对比；
-- 旧符号删除、签名修改、结构体字段重排/删除必须阻断提交；
-- 新增符号、追加字段需要通过“旧调用方仍可编译/运行”的测试；
-- ABI 对比可以是自研快照或专用工具（libabigail/abi-compliance-checker），
-  但必须保留可复核的基线产物。
+- 每次修改公共 C 头或模块 C ABI，必须同步更新 ABI 符号/头快照
+  （`tests/core/expected_*_abi*.txt` 等，用 `abi_header_snapshot.py` 生成）、
+  `LLM-API-INDEX.md`、相关契约、示例与迁移记录，并通过 ABI 对比检查；
+- **未同步快照或迁移记录的 ABI 差异阻断提交与 CI**；实验期**允许有意的**
+  签名修改、结构体调整或旧符号变更，但 0.1.0 不作旧二进制兼容承诺，变化
+  必须可观察、可复核、有迁移记录；
+- ABI 对比使用仓库自研快照/库存检查（`core.abi_symbols`、`core.abi_headers`、
+  `core.abi_inventory` 等）与安装消费者 smoke，保留可复核基线产物。
 
 ## 5. 暂不覆盖
 
-- Windows、macOS 后端（当前不支持；Windows 仅保留评估，macOS 无限期延后）；
-- 可访问性/屏幕阅读器；
+- Windows、macOS 后端（当前不支持；Windows 仅保留评估，macOS 无限期延后），
+  以及对应的 Windows UI Automation / macOS AX 投影；
 - 动态插件 ABI（初期不做）；
+
+> 注：Linux AT-SPI 与屏幕阅读器**已纳入覆盖**——`libliui_agency_atspi` 与
+> `ui_agency.notepad_atspi`、`ui_agency.preview_atspi`、`jing.atspi` 等真实
+> AT-SPI D-Bus 总线测试已落地（无总线环境下按规则 Skipped），Orca 屏幕阅读器
+> 亦已在下游应用实测。
 - 32 位目标及低于 x86-64-v3 的 CPU（不支持）。
 
 ## 6. 执行入口
 
-日常以 `cmake --workflow --preset verify-jing-release` 或
-`cmake --build --preset <name> && ctest --preset <name>` 为入口；CI 的默认
-预设矩阵、无头 Wayland 子集、安装 smoke 与 sanitizer 见
-[`CI.md`](CI.md)。历史逐轮测试命令和现场记录见
+日常本地验证以增量构建受影响 target + `ctest --preset <name> -R '...'`
+定点测试（及景 Python 脚本 / `scripts/lap` 冒烟）为入口；全量
+`cmake --workflow --preset verify-jing-release` 仅在用户明确要求或跨模块
+公共 ABI 大改时本地运行。CI 的默认预设矩阵、文档链接与 World 覆盖检查、
+安装 smoke 与 sanitizer 见 [`CI.md`](CI.md)。历史逐轮测试命令和现场记录见
 [`history/TESTING-ROUNDS-2026.md`](history/TESTING-ROUNDS-2026.md)。
 
 > 逐轮测试记录（原 §7–§353）已归档到

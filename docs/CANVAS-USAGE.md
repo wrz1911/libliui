@@ -503,7 +503,7 @@ push constant、256 字节 UBO、RGBA16F 单一输出、Material filter 只接�
 `LINEAR_BT2020` Layer）写在 `material.h` 的注释中；完整盘点与后续计划见
 [MATERIAL.md](MATERIAL.md)。Material filter 只读取当前 Layer 的内容，
 不直接读取 backdrop/其他 Layer/路径 mask；额外输入必须由调用方绑定为
-Image 纹理槽（C0 决策见 [`MATERIAL-C-DECISIONS.md`](MATERIAL-C-DECISIONS.md)）。
+Image 纹理槽（C0 决策见 [`history/MATERIAL-C-DECISIONS.md`](history/MATERIAL-C-DECISIONS.md)）。
 
 ## 8. Fresh-Agent 验收记录
 

@@ -1,11 +1,12 @@
 # libliui Agency Protocol（LAP）v0
 
-> 状态：**设计草案 0.1**。协议语义仍是 v0；公共 C ABI、grant 与 stdio/UDS
-> 传输已有可运行的实现，AT-SPI 投影等仍在推进，见下方实现状态。
+> 状态：**协议语义 v0（可运行实现）**。公共 C ABI、`Grant`、stdio/UDS 传输、
+> 运行期 hello 授权审批、暂停/步进时间与 Linux AT-SPI 投影均已实现并通过
+> 测试（含真实 AT-SPI D-Bus 总线客户端测试），见下方实现状态。
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。本文把“Agent 友好”和“无障碍”统一为
 > 同一个 **World**，而不是写两套接口。
 
-## 实现状态（2026-12-19）
+## 实现状态（2026-12-19 初版落地；2027-01-01 复核摘要）
 
 内部模型与公共入口已落地：
 

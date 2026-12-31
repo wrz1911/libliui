@@ -4,14 +4,15 @@
 > 控制面已可运行。景不是 libliui 核心的一部分；它是建立在 `libliui_ui` 与
 > 可选 `libliui_unix` 之上的原生应用。更重要的是，景是 libliui 目前持续维护、
 > 可验证的真实应用段，是离火照出的第一块真实投影，不是 demo 或第二条产品线。
-> libliui 的 Canvas 进入功能推进阶段（A-33）；公共 ABI/API 为实验性，采用
-> ABI 方法论，不设冻结目标。景自身仍以持续维护、可验证的真实应用段为定位；
+> libliui 的 Canvas 既定路线（P0–P4）已完成，后续按真实需求驱动演进；公共
+> ABI/API 为实验性，采用 ABI 方法论，不设冻结目标。景自身仍以持续维护、可验证的真实应用段为定位；
 > ABI/阶段边界以 README 与 ABI-POLICY 为准。
 
 > 当前实现状态见 [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)；
 > 历史调研与同类对照见 [`JING-RESEARCH.md`](history/JING-RESEARCH.md)；
-> DeepSeek 适配与架构改进详细待办见
-> [`JING-DEEPSEEK-TODO.md`](JING-DEEPSEEK-TODO.md)（2026-12-31 调研清单）。
+> DeepSeek 适配、架构改进与前端升级（`DS-*`/`ARCH-*`/`FE-*`）全部完成后的
+> 实施与验收记录见
+> [`history/JING-DEEPSEEK-TODO.md`](history/JING-DEEPSEEK-TODO.md)（2027-01-01 归档）。
 
 > **使用前必读：** 景是本地机器记忆工具，不是保密或合规产品。它会把对话、
 > 命令、文件内容、操作、快照、备份和冷归档留在本机，默认不加密；部分内容
@@ -105,7 +106,7 @@ shell 和系统工具，不重写 bash；结构化能力存在也不等于绕过
 | `libliui_unixd` | 可选本地 UDS 能力服务：环境、shell/流式、按连接隔离的文件/目录句柄、`process.list`/`inspect`/`tree`、`journal.query`，`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_jing`（`examples/jing`） | 原生组件化三栏景窗口（浅色/深色/跟随系统主题、可拖分栏与右栏折叠）：会话栏、Agent 推理/对话与卡片式工具过程、系统 I/O、DeepSeek/Kimi 模型路径、shell/PTY/文件/进程工具、SQLite 会话存储与检索、图片输入、LAP/AT-SPI 投影 |
 | DeepSeek 账号与模型设置 | `examples/jing/deepseek_account.*`：浏览器 OAuth/PKCE 登录、账号 token 持久化；左栏设置面板、发送按钮左侧的会话模型/思考强度选择 |
-| Kimi 与模型输入 | `Kimi` API key、模型切换、前缀缓存与离线 Batch API；原生图片输入 `image_path`/`image_artifact_id`（PNG/JPEG/WebP，artifact 关联）；当前 OpenAI-compatible `image_url` adapter 需 `JING_MODEL_IMAGE=1` 启用，真实第三方视觉模型未验证 |
+| Kimi 与模型输入 | `Kimi` API key、模型切换、前缀缓存与离线 Batch API；原生图片输入 `image_path`/`image_artifact_id`（PNG/JPEG/WebP，artifact 关联）；默认按模型目录 `input_modalities` 自动开启（`deepseek-flash` 原生看图并真机实测通过，纯文本模型自动文本占位；`JING_MODEL_IMAGE=1/0` 仅作强制覆盖） |
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
 | 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复、JSONL 迁移、会话分支与 JSONL/HTML 导出 |
 | 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
@@ -672,7 +673,7 @@ token 用量）。该模式是独立的 Chatbot 问答通道，开启后模型�
 “正在联网搜索 / 正在读取网页”进度，回答下方自动附上可点击的参考来源链接，多轮对话会自动回传
 `server_tool_calls`（含加密网页签名）保持上下文连续。关闭开关后自动恢复带本地工具的 Agent 模式。
 云端 OCR API 经评估暂不单独提供（桌面截屏继续用本地免费 Tesseract，文档文字与图表理解已由上述官方
-文档解析覆盖），取舍理由与接口备查规范见 `JING-DEEPSEEK-TODO.md` `DS-C4`。
+文档解析覆盖），取舍理由与接口备查规范见 `history/JING-DEEPSEEK-TODO.md` `DS-C4`。
 
 发送按钮左侧还有权限按钮，按当前会话保存：
 
@@ -854,9 +855,10 @@ session.fork_from / session.list
 原生图片输入（B-790）使用同一个 `prompt`：添加 `image_path`（PNG/JPEG/
 WebP，最多 16 MiB）或 `image_artifact_id`（二选一、当前每次一张）。文件先
 进入 artifact 并与用户 Entry 关联，成功响应返回 `image_artifact_id`，之后可
-直接复用。只有设置 `JING_MODEL_IMAGE=1` 时才启用当前 OpenAI-compatible
-`image_url` provider adapter；未启用、artifact 读取失败或格式不支持时不会
-调用模型，也不会静默丢图。raw BGRA8 请先通过桌面观察编码为 PNG/JPEG。
+直接复用。默认按模型能力自动决定是否发送图片（`image_input_mode="auto"`，支持视觉的
+模型走 `image_url` 或 Files API `file_id`，纯文本模型或 `JING_MODEL_IMAGE=0`
+自动转为含 `artifact_id` 的文本占位；`JING_MODEL_IMAGE=1` 可强制开启）；
+artifact 读取失败或格式不支持时自动降级为文本占位，不会静默丢图。raw BGRA8 请先通过桌面观察编码为 PNG/JPEG。
 纯文本 prompt 的字符串 `content` 不变。详见 [`MULTIMODAL.md`](MULTIMODAL.md)。
 
 事件输出为 `{"type":"event","event":"assistant_message","title":"景",

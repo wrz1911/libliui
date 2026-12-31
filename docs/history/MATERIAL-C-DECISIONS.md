@@ -1,10 +1,12 @@
 # Material Batch C 范围决策（2026-12-22）
 
+> **归档说明（2027-01-01）**：本文件为 Material v1 Batch C 一次性范围决策（C0）记录。C1–C4 结论（不直接读取 backdrop、保持 `LINEAR_BT2020`、维持受控 4 顶点 strip、per-draw 参数暂缓）已完整并入现行 [`../MATERIAL.md`](../MATERIAL.md) 与 [`../CANVAS-CONTRACT.md`](../CANVAS-CONTRACT.md)，本文件归档作原始决策记录备查。
+
 状态：**C0 决策记录**。本文件只约束 Material v1 的范围；C1–C3 接受为当前
 边界，C4 暂缓。没有为这些决定新增公共 ABI 或实现新功能。
 
-依据：[`MATERIAL.md`](MATERIAL.md) 的盘点和 Batch D 的基准数据（见
-[`PERFORMANCE.md`](PERFORMANCE.md)）。原则是保持 Material 作为受控的
+依据：[`MATERIAL.md`](../MATERIAL.md) 的盘点和 Batch D 的基准数据（见
+[`PERFORMANCE.md`](../PERFORMANCE.md)）。原则是保持 Material 作为受控的
 离屏着色器滤镜/Paint 材质，不把 Canvas 扩成通用 GPU 场景引擎。
 
 ## C1：backdrop / 其他 Layer / 路径 mask 输入

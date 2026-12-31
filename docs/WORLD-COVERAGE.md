@@ -79,7 +79,9 @@
 
 ### 景（Jing）
 
-- 来源：`examples/jing/main.cpp`
+- 来源：`examples/jing/app_world_projection.cpp`（`sync_world` 节点/命令/host/
+  input/render 接线）、`examples/jing/app_window_core.cpp`（World time）与
+  `examples/jing/main.cpp`（事件循环）；静态检查清单的 `sources` 字段覆盖这三处。
 - 对象：手工构建的 World 节点树，包括 `jing.window` 及按钮、标签页、
   会话列表、搜索、审批、状态等交互节点；不是完整视觉树。
 - 动作：窗口 `hide_to_tray`/`restore_from_tray`，按钮 `invoke`，以及应用
@@ -93,9 +95,10 @@
   时回退到 steady clock；grant 现含 `time`，`time.control` 的暂停/步进会
   冻结或推进该动画。其他后台线程的调度/超时仍使用墙钟，不属于可暂停的 UI
   时间。
-- render：通过共享 provider 注册 `render.snapshot`；按需 bgra8/artifact；
-  启用 image 时景支持 PNG-only snapshot，未启用时明确返回错误。外部 Agent
-  可见的桌面帧仍走 `observe.desktop`/artifact。
+- render：通过共享 provider 注册 `render.snapshot`；支持 BGRA8 原始帧与
+  PNG 编码输出（`scripts/lap capture` 可直接保存 PNG，见 `test_jing_agency.py`
+  与 `test_jing_contract.py`）。外部 Agent 可见的桌面帧仍走
+  `observe.desktop`/artifact。
 - 测试：`jing.agency`、`jing.agency_remote`、`jing.atspi`；运行时覆盖见
   `world.runtime_coverage`。
 

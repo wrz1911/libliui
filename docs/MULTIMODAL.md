@@ -128,8 +128,8 @@ DMA-BUF 仍未接入请求构造：在真正实现并验证原生视频/音频�
    不内联大视频/音频；
 3. Agent 工具返回 `media` 描述而不是直接塞 base64；
 4. Provider adapter 按模型能力选择图片/视频片段/音频片段，并做
-   时间抽帧、时长/字节预算和降采样；真实第三方视觉模型的图片验证见
-   `IMPROVEMENTS.md` 的 IMP-49；
+   时间抽帧、时长/字节预算和降采样；非 DeepSeek 自定义 provider 的外部
+   视觉端点验证暂缓说明见 `IMPROVEMENTS.md`（IMP-49 收尾注记）；
 5. 只有真实端到端验证通过后，才把能力报告的对应 `modalities`、
    `transports`、`implementation` 翻为 true。
 

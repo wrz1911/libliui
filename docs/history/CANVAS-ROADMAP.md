@@ -1,9 +1,11 @@
 # Canvas 功能推进路线
 
+> **归档说明（2027-01-01）**：Canvas 既定路线 P0–P4 当前范围已于 2026-12-25 确认全部完成；P5 LLM 语言层已有独立现行文档体系。本路线文件归档保存能力审计、ImGui/Canvas-2D 对照结论、批次完成记录与“当前不做”后置项（如 Path 布尔/变形）的重开触发条件。现行绘图契约见 [`../CANVAS-CONTRACT.md`](../CANVAS-CONTRACT.md)，公开使用导航见 [`../CANVAS-USAGE.md`](../CANVAS-USAGE.md)，后续功能演进按 [`../DEVELOPMENT.md`](../DEVELOPMENT.md) 由真实需求驱动。
+
 > 状态：工作路线（2026-12-19；2026-12-25 确认 P0–P4 当前范围均已完成，
 > 剩余项按触发条件重开）。上级定位决定为 A-33；对象语义与边界仍以
-> [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md) 和
-> [`PRINCIPLES.md`](PRINCIPLES.md) 为准。本文记录能力审计、对照结论与下一批
+> [`CANVAS-CONTRACT.md`](../CANVAS-CONTRACT.md) 和
+> [`PRINCIPLES.md`](../PRINCIPLES.md) 为准。本文记录能力审计、对照结论与下一批
 > 优先级，不是新增公共契约。
 
 ## 1. 定位
@@ -34,7 +36,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material；blend 支持 source-in/out、destination-in/atop、copy（B-595） | 无独立 layer tree；符合不引入布局/控件树的边界；后五种只在层合成区域生效 |
 | Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 与按轴 tile X/Y（B-590、B-597）；CanvasPattern 隐式原点/不缩放/独立 transform（B-764） | 无独立 pattern 资源；Pattern 复用 Image 对象与 shader 重复 |
 | Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/italic/underline/strikethrough/overline、run 级 family/weight、行高/字距、装饰颜色/厚度（B-592/B-598/B-757）；Text outline Path（B-593）与 outline_supported 能力查询（B-759）；BuiltLayout 缓存（B-594）；颜色/位图字形真实 BGRA 纹理回退与多颜色离屏像素验证（B-808） | 颜色/位图字形没有矢量轮廓，outline 保持 UNSUPPORTED；装饰/阴影不在轮廓内 |
-| Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | v0 缺口与下一批候选见 [`MATERIAL.md`](MATERIAL.md)；无 ImGui 式任意用户 draw callback，以 Material/Layer 为受控扩展入口 |
+| Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | v0 缺口与下一批候选见 [`MATERIAL.md`](../MATERIAL.md)；无 ImGui 式任意用户 draw callback，以 Material/Layer 为受控扩展入口 |
 | World | Canvas 状态/对象与 Agency 投影；B-764 所有者作用域关联既有 draw* 并发布 `:draw` 子节点 | 关联仍要求调用方显式 begin/end；不做自动推断 |
 | 性能 | GPU fill mask、内容键缓存、LRU、微基准、真实窗口 CPU record/draw GPU/stencil GPU/present/interval median+p95（B-811） | 真正新几何的掩码仍同步生成；各阶段不能相加伪装总帧时间，高分段/复杂消费者触发重新评估 |
 

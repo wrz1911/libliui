@@ -39,12 +39,15 @@ def main() -> int:
     failures = 0
     for app in manifest.get("apps", []):
         label = app.get("label", app.get("id", "?"))
-        source = ROOT / app["source"]
-        if not source.is_file():
-            print(f"{label}: missing source {app['source']}", file=sys.stderr)
-            failures += 1
+        sources = app.get("sources", [app["source"]])
+        if isinstance(sources, str):
+            sources = [sources]
+        missing_sources = [src for src in sources if not (ROOT / src).is_file()]
+        if missing_sources:
+            print(f"{label}: missing sources {missing_sources}", file=sys.stderr)
+            failures += len(missing_sources)
             continue
-        source_text = read(source)
+        source_text = "\n".join(read(ROOT / src) for src in sources)
         missing = []
         for key in ("projection", "host", "input", "time", "render"):
             for marker in app.get(key, []):
