@@ -684,6 +684,18 @@ JSON 同步携带这两个 ID 以及本回合累计尝试次数与失败尝试�
 `prompt_cache_hit_tokens + prompt_cache_miss_tokens`）、输出 token、失败尝试次数（如有）
 以及最后一次 `request_id`，报障时可直接复制整条统计提供给官方定位。
 
+动态模型目录与能力驱动（`DS-B1`）：景在启动及缓存到期（默认 10 分钟）时于后台线程自动拉取
+`GET /models`（由当前 DeepSeek endpoint 推导 `/models` 路径，也可用环境变量
+`JING_MODELS_ENDPOINT` 覆盖；鉴权复用当前账号 token 或 API key，超时 5 秒不阻塞界面与首发）。
+拉取到的模型列表按凭据哈希分桶缓存在内存与状态目录 `model_catalog_cache.json`（0600 权限，
+不含任何凭据明文）；拉取失败或返回空列表时保留上一份缓存，无缓存时使用内置
+`deepseek-flash`/`deepseek-v4-pro` 兜底并始终附带内置 Kimi 模型。模型菜单根据目录动态渲染，
+支持视觉输入的模型右侧显示“视觉”角标；目录提供的 `context_window` 会实时驱动上下文窗口
+估算与压缩阈值。菜单“模型”命令、`jing.model_option.<id>` 节点和 RPC `settings.set` 均不再
+写死模型枚举，允许切换目录内模型或显式输入合法的自定义模型 id（字母数字及 `_ - . / :`，
+≤128 字节）。当配置 `fallback_models` 切换到备用模型（含切到 Kimi 模型）时，景会同步按目标
+模型供应商切换请求端点与凭据并重建消息副本过滤不兼容角色。
+
 发送按钮左侧还有权限按钮，按当前会话保存：
 
 - `可查看`：文件和会话只读；`fs_open` 只接受读模式，写文件、修改工具和

@@ -282,6 +282,34 @@
   GUI `App` 回合统计 meta 条目：缓存命中率分母优先用 `hit + miss`（有 `prompt_cache_miss_tokens`
   时），否则回退 `prompt_tokens`，显示 `缓存命中 X (Y%)`，并在有失败尝试时附 `失败尝试 N 次`、
   末尾附 `request_id <最后一次 usage 的 ID>` 方便用户复制报障。
+- 景 `/models` 动态模型目录与模型能力快照（2027-01-01，`DS-B1` 与轻量 `ARCH-2`）：新增内部
+  模块 `examples/jing/model_catalog.hpp/.cpp`（已加入 `libliui_jing` 与
+  `libliui_jing_agent_test` 源列表）。`ModelCatalog` 拉取 `GET /models`（URL 由聊天
+  `endpoint` 去掉末尾 `/chat/completions` 推导 `/models`，或环境变量 `JING_MODELS_ENDPOINT`
+  覆盖；鉴权带 `x-dsh-auth-token` 账号头或 `Authorization: Bearer` API key，UA 为
+  `libliui-jing/0.4`，超时默认 5s 可通过 `Options.timeout_ms` 调），解析 `id`、`name`、
+  `context_window`、`max_output_tokens`、`input_modalities`（含 `image` → `supports_image`）、
+  `effort.supported_levels`/`default_level` 及 `api_capabilities.anthropic_messages`。
+  缓存以 `credential_cache_key`（FNV-1a 64 位不可逆哈希 `ck_<16hex>`，**绝不存明文 token**）
+  分桶隔离不同凭据；TTL 默认 10 分钟（`Options.max_age`），失败/空列表保留原缓存，失败冷却
+  默认 30s 防高频重试；磁盘缓存写 `<JING_STATE_DIR>/model_catalog_cache.json`（临时文件
+  rename 原子替换、`0600` 权限、`version:1` JSON，仅含哈希键与模型元数据）。后台刷新由
+  `CatalogRefreshWorker`（`std::jthread` RAII，`cancelled` 绑 `stop_token`）异步执行，GUI 在
+  `drain_events` 30s 节流触发，RPC 启动触发一次，主线程绝不阻塞。`ResolvedModelProfile`
+  （`resolve_profile`）按远端缓存 > 内置目录（`deepseek-flash` 带视觉/1M，`deepseek-v4-pro`
+  纯文本/1M，内置 Kimi `kimi-k3.1-pro`）> 保守默认解析能力，未知手填模型 `context_window=0`。
+  `AgentSettings.context_window_provider` 把目录 `context_window` 接入 `Agent`（私有方法
+  `effective_context_window()` 替代原 `settings_.context_window_tokens` 全部 9 处直接使用，
+  返回 0 回退用户配置）。模型菜单改为 `App::available_models()` 动态渲染（目录模型 + 内置
+  Kimi + 当前选中模型去重保序，支持视觉的模型右侧带“视觉”角标；菜单矩形按 `model_count`
+  动态伸缩，分组间距遵循标签距上组 28px/距下组 24px），World 节点 ID 保持
+  `jing.model_option.<model_id>` 稳定不变，删除写死 `kDeepSeekModels` 数组；World `model.set`
+  与 `jing.model_option.*` 以及 RPC `settings.set` 统一用 `jing::is_valid_model_id` 校验
+  （非空、≤128 字节、仅 `[A-Za-z0-9_.:/-]`），允许显式手填目录外合法 id。`fallback_models`
+  切模型修复：`Agent` 切 `active_model` 时同步 `request["messages"] = rebuild_messages(true)`
+  按新模型过滤消息（如切到 Kimi 剥离 `latest_reminder`），RPC 与窗口两处模型 lambda 按
+  `request["model"]` 校正 `current.provider`（`kimi-` 前缀 → `kimi` 否则 `deepseek`），
+  使 `build_model_request` 同步切换 `kimi_endpoint`/`kimi_api_key` 或 DeepSeek endpoint 凭据。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

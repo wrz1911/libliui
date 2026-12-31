@@ -6209,6 +6209,17 @@ nlohmann::json Agent::dynamic_tools() {
     return tools;
 }
 
+std::uint64_t Agent::effective_context_window() const {
+    if (settings_.context_window_provider) {
+        const std::uint64_t resolved =
+            settings_.context_window_provider(settings_.model);
+        if (resolved > 0) {
+            return resolved;
+        }
+    }
+    return settings_.context_window_tokens;
+}
+
 nlohmann::json Agent::context_history(bool &truncated,
                                       std::size_t budget,
                                       std::size_t *out_bytes) {
@@ -6630,11 +6641,11 @@ bool Agent::compact_context(std::size_t budget,
 bool Agent::compact_now() {
     std::size_t budget = settings_.context_byte_budget;
     if (budget == 0) {
-        if (settings_.context_window_tokens > 0) {
+        if (effective_context_window() > 0) {
             const double bytes_per_token =
                 std::clamp(context_bytes_per_token_, 1.5, 12.0);
             budget = static_cast<std::size_t>(
-                static_cast<double>(settings_.context_window_tokens) *
+                static_cast<double>(effective_context_window()) *
                 static_cast<double>(context_compaction_percent) / 100.0 *
                 bytes_per_token);
         } else {
@@ -9001,9 +9012,9 @@ bool Agent::run_turn_impl(std::string_view wish,
                 }
             }
             if (last_prompt_tokens_ > 0 &&
-                settings_.context_window_tokens > 0) {
+                effective_context_window() > 0) {
                 const std::uint64_t window =
-                    settings_.context_window_tokens;
+                    effective_context_window();
                 const std::uint64_t percent =
                     last_prompt_tokens_ * 100 / window;
                 if (!state.empty()) {
@@ -9056,7 +9067,7 @@ bool Agent::run_turn_impl(std::string_view wish,
             safe_dump(trailing_messages).size() + tools_bytes + 1024;
         std::size_t history_budget = settings_.context_byte_budget;
         if (history_budget == 0) {
-            if (settings_.context_window_tokens > 0) {
+            if (effective_context_window() > 0) {
                 // Bytes per token is calibrated from usage responses
                 // (request bytes / prompt_tokens): the fixed 3 bytes/token
                 // underestimated real usage (Chinese + JSON), letting the
@@ -9064,7 +9075,7 @@ bool Agent::run_turn_impl(std::string_view wish,
                 const double bytes_per_token =
                     std::clamp(context_bytes_per_token_, 1.5, 12.0);
                 const std::size_t total = static_cast<std::size_t>(
-                    static_cast<double>(settings_.context_window_tokens) *
+                    static_cast<double>(effective_context_window()) *
                     static_cast<double>(context_compaction_percent) /
                     100.0 * bytes_per_token);
                 history_budget =
@@ -9074,9 +9085,9 @@ bool Agent::run_turn_impl(std::string_view wish,
             }
         }
         if (settings_.compaction_enabled &&
-            settings_.context_window_tokens > 0 &&
+            effective_context_window() > 0 &&
             last_prompt_tokens_ * 100 >=
-                settings_.context_window_tokens *
+                effective_context_window() *
                     context_compaction_percent) {
             if (compact_context(history_budget, active_model)) {
                 last_prompt_tokens_ = 0;
@@ -9214,6 +9225,9 @@ bool Agent::run_turn_impl(std::string_view wish,
             if (candidate != active_model) {
                 request["model"] = candidate;
                 active_model = candidate;
+                // 切换备用模型后同步按新模型重建消息副本（如切到 Kimi 时
+                // 剥离 DeepSeek 专属的 latest_reminder），避免消息不兼容。
+                request["messages"] = rebuild_messages(true);
             }
             response =
                 std::unexpected(std::string("模型请求失败"));
@@ -9478,7 +9492,7 @@ bool Agent::run_turn_impl(std::string_view wish,
                 }
                 turn_tokens += tokens;
             }
-            usage["context_window"] = settings_.context_window_tokens;
+            usage["context_window"] = effective_context_window();
             usage["turn_tokens"] = turn_tokens;
             usage["model"] = active_model;
             usage["elapsed_ms"] = last_request_elapsed_ms;

@@ -1,4 +1,5 @@
 #include "agent.hpp"
+#include "model_catalog.hpp"
 #include "kimi_batch.hpp"
 
 #include <algorithm>
@@ -6296,6 +6297,203 @@ int main() {
                   fail_diag.used_account_token == "expected-memory-only-token" &&
                   fail_res.error().find("expected-memory-only-token") == std::string::npos,
               "transport failure populates used_account_token in memory without leaking into error text");
+    }
+
+    {
+        // DS-B1：/models 动态目录解析、凭据分桶隔离、TTL 过期、失败保留旧缓存、磁盘持久化与窗口驱动。
+        check(jing::models_endpoint_from_chat_url("https://api.deepseek.com/chat/completions") ==
+                  "https://api.deepseek.com/models" &&
+                  jing::models_endpoint_from_chat_url("https://api.deepseek.com/v1/chat/completions") ==
+                  "https://api.deepseek.com/v1/models",
+              "models endpoint derived from chat completions URL");
+        check(jing::is_valid_model_id("deepseek-flash") &&
+                  jing::is_valid_model_id("org/model:preview_1") &&
+                  !jing::is_valid_model_id("") &&
+                  !jing::is_valid_model_id("bad model") &&
+                  !jing::is_valid_model_id("bad\nmodel") &&
+                  !jing::is_valid_model_id(std::string(129, 'x')),
+              "is_valid_model_id allows manual model ids and rejects junk");
+        const std::string ck_a = jing::credential_cache_key("key-token-AAAA-secret", "");
+        const std::string ck_b = jing::credential_cache_key("key-token-BBBB-secret", "");
+        check(!ck_a.empty() && ck_a != ck_b &&
+                  ck_a.find("token-AAAA") == std::string::npos,
+              "credential cache key isolates tokens without embedding plaintext");
+
+        int mode = 0;
+        std::vector<std::string> seen_paths;
+        LocalHttpServer models_srv([&](int conn) {
+            std::string req;
+            char buf[4096];
+            while (req.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t n = ::recv(conn, buf, sizeof(buf), 0);
+                if (n <= 0) break;
+                req.append(buf, static_cast<std::size_t>(n));
+            }
+            const std::string first_line = req.substr(0, req.find("\r\n"));
+            seen_paths.push_back(first_line);
+            const bool is_a = req.find("Bearer key-token-AAAA-secret") != std::string::npos;
+            std::string body;
+            int status = 200;
+            if (mode == 1) {
+                status = 500;
+                body = "{\"error\":\"boom\"}";
+            } else if (mode == 2) {
+                body = "{\"object\":\"list\",\"data\":[]}";
+            } else if (is_a) {
+                body = R"({"object":"list","data":[{"id":"ds-alpha-model","object":"model","name":"DeepSeek Alpha 灰度版","context_window":32768,"max_output_tokens":4096,"input_modalities":["text","image"],"output_modalities":["text"],"effort":{"supported_levels":["low","high"],"default_level":"low"},"api_capabilities":{"anthropic_messages":{"system_prompt_update":"in-history","tool_update":"addition-only"}}}]})";
+            } else {
+                body = R"({"object":"list","data":[{"id":"ds-beta-model","object":"model","name":"Beta","context_window":65536,"max_output_tokens":8192,"input_modalities":["text"]}]})";
+            }
+            const std::string resp =
+                "HTTP/1.1 " + std::to_string(status) + " X\r\nContent-Type: application/json\r\nContent-Length: " +
+                std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+            (void)LocalHttpServer::send_all(conn, resp);
+        });
+        check(models_srv.fd >= 0, "local fake /models server listening");
+        if (models_srv.fd >= 0) {
+            const std::string cache_file =
+                std::string("/tmp/jing-model-catalog-test-") +
+                std::to_string(::getpid()) + ".json";
+            std::remove(cache_file.c_str());
+
+            jing::ModelCatalog::Options opts;
+            opts.models_endpoint_override = models_srv.url();
+            opts.cache_file_path = cache_file;
+            opts.max_age = std::chrono::milliseconds(80);
+            opts.failure_cooldown = std::chrono::milliseconds(10);
+            opts.timeout_ms = 3000;
+            jing::ModelCatalog catalog(opts);
+
+            check(catalog.refresh(ck_a, "https://api.deepseek.com/chat/completions",
+                                  "key-token-AAAA-secret", "") &&
+                      !seen_paths.empty() &&
+                      seen_paths.back().find("GET ") == 0,
+                  "first /models fetch succeeds and hits /models URL");
+            const auto list_a = catalog.deepseek_models_for(ck_a);
+            check(list_a.size() == 1 && list_a[0].id == "ds-alpha-model" &&
+                      list_a[0].context_window == 32768 &&
+                      list_a[0].supports_image &&
+                      list_a[0].default_effort == "low" &&
+                      list_a[0].effort_levels.size() == 2 &&
+                      list_a[0].system_prompt_update == "in-history",
+                  "parsed model entry carries window, image, effort metadata");
+            check(catalog.cached_remote_count(ck_a) == 1 &&
+                      catalog.cached_remote_count(ck_b) == 0 &&
+                      catalog.deepseek_models_for(ck_b)[0].id == "deepseek-flash",
+                  "different credential cache keys are isolated");
+
+            const auto menu_a = catalog.menu_models_for(ck_a);
+            bool menu_has_ds = false, menu_has_kimi = false;
+            for (const auto &m : menu_a) {
+                if (m.id == "ds-alpha-model") menu_has_ds = true;
+                if (m.id == "kimi-k3.1-pro") menu_has_kimi = true;
+            }
+            check(menu_has_ds && menu_has_kimi, "menu merges remote DeepSeek and builtin Kimi models");
+
+            check(!catalog.needs_refresh(ck_a), "fresh cache does not need refresh within TTL");
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            check(catalog.needs_refresh(ck_a), "cache becomes stale after max_age TTL");
+
+            mode = 1;
+            check(!catalog.refresh(ck_a, "", "key-token-AAAA-secret", "") &&
+                      catalog.deepseek_models_for(ck_a)[0].id == "ds-alpha-model",
+                  "HTTP 500 refresh failure keeps previous cached list");
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            mode = 2;
+            check(!catalog.refresh(ck_a, "", "key-token-AAAA-secret", "") &&
+                      catalog.deepseek_models_for(ck_a)[0].id == "ds-alpha-model",
+                  "empty /models list keeps previous cached list");
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            mode = 0;
+            check(catalog.refresh(ck_a, "", "key-token-AAAA-secret", ""),
+                  "catalog recovers after cooldown and refreshes timestamp");
+            catalog.save_to_disk();
+            std::ifstream disk_in(cache_file);
+            std::string disk_text((std::istreambuf_iterator<char>(disk_in)),
+                                  std::istreambuf_iterator<char>());
+            disk_in.close();
+            check(!disk_text.empty() &&
+                      disk_text.find("key-token-AAAA-secret") == std::string::npos &&
+                      disk_text.find("ds-alpha-model") != std::string::npos,
+                  "disk cache persists model list without plaintext token");
+            jing::ModelCatalog reloaded(opts);
+            reloaded.load_from_disk();
+            const auto re_a = reloaded.deepseek_models_for(ck_a);
+            check(re_a.size() == 1 && re_a[0].id == "ds-alpha-model" &&
+                      re_a[0].context_window == 32768 &&
+                      !reloaded.needs_refresh(ck_a),
+                  "reloaded catalog restores unexpired cache from disk");
+
+            const auto prof = reloaded.resolve_profile("ds-alpha-model", ck_a);
+            check(prof.context_window == 32768 && prof.from_remote_catalog &&
+                      prof.supports_image && !prof.supports_latest_reminder &&
+                      prof.default_effort == "low",
+                  "resolve_profile builds capability snapshot from remote catalog");
+            const auto unknown_prof = reloaded.resolve_profile("my-custom-model-x", ck_a);
+            check(unknown_prof.context_window == 0 &&
+                      !unknown_prof.from_remote_catalog &&
+                      unknown_prof.provider == "deepseek",
+                  "unknown manual model id resolves with 0 window to fall back to configured default");
+
+            jing::AgentSettings cw_settings = settings;
+            cw_settings.context_window_provider = [](std::string_view m) -> std::uint64_t {
+                return m == "ds-alpha-model" ? 32000 : 0;
+            };
+            cw_settings.model = "ds-alpha-model";
+            std::string cw_usage_text;
+            jing::Agent cw_agent(
+                cw_settings,
+                [](const nlohmann::json &) -> std::expected<nlohmann::json, std::string> {
+                    return nlohmann::json{
+                        {"choices", nlohmann::json::array({nlohmann::json{{"message", {{"role", "assistant"}, {"content", "ok"}}}, {"finish_reason", "stop"}}})},
+                        {"usage", {{"prompt_tokens", 100}, {"completion_tokens", 2}}}
+                    };
+                },
+                [](std::string_view) { return true; },
+                [&](const jing::AgentEvent &ev) {
+                    if (ev.kind == jing::AgentEventKind::usage) cw_usage_text = ev.text;
+                });
+            check(cw_agent.run_turn("测试动态上下文窗口") && !cw_usage_text.empty() &&
+                      nlohmann::json::parse(cw_usage_text).value("context_window", 0) == 32000,
+                  "Agent context_window_provider overrides context window in usage");
+            std::remove(cache_file.c_str());
+        }
+    }
+
+    {
+        // DS-B1：fallback_models 切到 Kimi 备用模型时重建消息剥离 latest_reminder。
+        jing::AgentSettings fb_s = settings;
+        fb_s.model = "deepseek-flash";
+        fb_s.provider = "deepseek";
+        fb_s.fallback_models = {"kimi-k3.1-pro"};
+        fb_s.model_retry_limit = 0;  // 首次失败立即进入候选模型切换，不 sleep
+        int fb_calls = 0;
+        bool first_had_reminder = false;
+        bool second_had_reminder = true;
+        std::string second_model;
+        jing::Agent fb_agent(
+            fb_s,
+            [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                ++fb_calls;
+                bool has_r = false;
+                for (const auto &m : req.at("messages")) {
+                    if (m.value("role", "") == "latest_reminder") has_r = true;
+                }
+                if (fb_calls == 1) {
+                    first_had_reminder = has_r;
+                    return std::unexpected(std::string("模型 API 返回 HTTP 500: simulate primary down"));
+                }
+                second_model = req.value("model", "");
+                second_had_reminder = has_r;
+                return assistant_text_response("fallback ok");
+            },
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(fb_agent.run_turn("测试 fallback 消息兼容") && fb_calls == 2 &&
+                  first_had_reminder && second_model == "kimi-k3.1-pro" &&
+                  !second_had_reminder,
+              "fallback to Kimi rebuilds messages and drops latest_reminder");
     }
 
     return failures == 0 ? 0 : 1;

@@ -290,6 +290,12 @@ struct AgentSettings {
     // 首轮从 DeepSeek 原生 title.enabled 拿到免费会话标题时的通知回调（可选，线程安全由调用方保证）。
     std::function<void(std::string_view title)> native_title;
     std::uint64_t context_window_tokens = 1048576;
+    // 可选：按当前模型 id 从模型目录解析上下文窗口（token 数）。
+    // 返回 0 时回退使用上面的 context_window_tokens 默认值。
+    std::function<std::uint64_t(std::string_view model)> context_window_provider;
+    // 应用层模型目录保活对象（仅 main/RPC 内部使用，Agent 不解读其内容）。
+    std::shared_ptr<void> model_catalog_keepalive;
+    std::shared_ptr<void> catalog_refresh_keepalive;
 };
 
 enum class AgentEventKind {
@@ -749,6 +755,8 @@ private:
     double context_bytes_per_token_ = 3.0;
     std::size_t last_request_bytes_ = 0;
     std::uint64_t last_prompt_tokens_ = 0;
+    [[nodiscard]] std::uint64_t effective_context_window() const;
+
     ModelRequestDiagnostics last_model_diagnostics_;
     std::vector<ModelRequestDiagnostics> turn_attempts_;
     std::size_t turn_failed_attempts_ = 0;

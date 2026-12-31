@@ -72,6 +72,7 @@
 #include "recovery.hpp"
 #include "retention.hpp"
 #include "session_recall.hpp"
+#include "model_catalog.hpp"
 #include "session_store.hpp"
 #include "state_backup.hpp"
 #include "storage_capabilities.hpp"
@@ -523,8 +524,6 @@ Rect send_button_rect() {
     return composer_toolbar_rects().send;
 }
 
-constexpr std::array<std::string_view, 3> kDeepSeekModels{
-    "deepseek-flash", "deepseek-v4-pro", "kimi-k3.1-pro"};
 constexpr std::array<std::string_view, 4> kReasoningEfforts{
     "none", "low", "high", "max"};
 constexpr std::array<std::string_view, 4> kReasoningLabels{
@@ -537,6 +536,58 @@ constexpr std::array<std::string_view, 3> kPermissionLabels{
 bool is_kimi_model(std::string_view model) {
     return model.starts_with("kimi-");
 }
+
+float model_menu_effort_label_baseline(std::size_t model_count) {
+    // 最后一行模型文字基线为 60 + (N-1)*34，标签基线再往下 28px，分组清晰不挤。
+    return 54.0f + static_cast<float>(model_count) * 34.0f;
+}
+
+float model_menu_effort_row0_offset(std::size_t model_count) {
+    // 标签下方 24px 处是首行思考强度文字基线（行内 baseline 偏移 20）。
+    return model_menu_effort_label_baseline(model_count) + 4.0f;
+}
+
+// 后台非阻塞拉取 GET /models 的 RAII 工作线程（析构自动取消并 join，绝不卡退出）。
+class CatalogRefreshWorker {
+public:
+    CatalogRefreshWorker()
+        : running_(std::make_shared<std::atomic<bool>>(false)) {}
+    ~CatalogRefreshWorker() {
+        stop();
+    }
+    CatalogRefreshWorker(const CatalogRefreshWorker &) = delete;
+    CatalogRefreshWorker &operator=(const CatalogRefreshWorker &) = delete;
+
+    void stop() {
+        if (thread_.joinable()) {
+            thread_.request_stop();
+            thread_.join();
+        }
+    }
+
+    [[nodiscard]] bool running() const {
+        return running_->load(std::memory_order_acquire);
+    }
+
+    void start(
+        std::function<void(std::function<bool()> cancelled)> job) {
+        stop();
+        running_->store(true, std::memory_order_release);
+        auto running = running_;
+        thread_ = std::jthread(
+            [running, job = std::move(job)](std::stop_token st) {
+                try {
+                    job([&st] { return st.stop_requested(); });
+                } catch (...) {
+                }
+                running->store(false, std::memory_order_release);
+            });
+    }
+
+private:
+    std::jthread thread_;
+    std::shared_ptr<std::atomic<bool>> running_;
+};
 constexpr std::array<std::string_view, 5> kSettingsTabKeys{
     "account", "workspace", "hosts", "backup", "recovery"};
 constexpr std::array<std::string_view, 5> kSettingsTabLabels{
@@ -554,13 +605,16 @@ Rect permission_settings_button_rect() {
     return composer_toolbar_rects().permission;
 }
 
-Rect model_menu_rect() {
+Rect model_menu_rect(std::size_t model_count) {
     const Rect panel = input_panel_rect();
     const Rect button = model_settings_button_rect();
     const float width = 280.0f;
+    const float height =
+        model_menu_effort_row0_offset(model_count) + 152.0f;
     const float x = std::clamp(
         button.x - 30.0f, panel.x, panel.x + panel.width - width);
-    return Rect{x, panel.y - 322.0f, width, 314.0f};
+    const float y = std::max(8.0f, panel.y - height - 8.0f);
+    return Rect{x, y, width, height};
 }
 
 Rect permission_menu_rect() {
@@ -579,15 +633,17 @@ Rect permission_menu_row_rect(int index) {
                 menu.width - 16.0f, 36.0f};
 }
 
-Rect model_menu_model_row_rect(int index) {
-    const Rect menu = model_menu_rect();
+Rect model_menu_model_row_rect(int index, std::size_t model_count) {
+    const Rect menu = model_menu_rect(model_count);
     return Rect{menu.x + 8.0f, menu.y + 40.0f + index * 34.0f,
                 menu.width - 16.0f, 30.0f};
 }
 
-Rect model_menu_effort_row_rect(int index) {
-    const Rect menu = model_menu_rect();
-    return Rect{menu.x + 8.0f, menu.y + 156.0f + index * 34.0f,
+Rect model_menu_effort_row_rect(int index, std::size_t model_count) {
+    const Rect menu = model_menu_rect(model_count);
+    return Rect{menu.x + 8.0f,
+                menu.y + model_menu_effort_row0_offset(model_count) +
+                    index * 34.0f,
                 menu.width - 16.0f, 30.0f};
 }
 
@@ -5711,6 +5767,11 @@ public:
     std::unique_ptr<jing::SessionStore> session_store;
     std::unique_ptr<jing::AsyncBackupJobs> backup_jobs;
     std::shared_ptr<jing::DeepSeekAccount> account;
+    std::shared_ptr<jing::ModelCatalog> model_catalog;
+    std::string deepseek_api_key_;
+    std::string deepseek_endpoint_;
+    CatalogRefreshWorker catalog_refresher_;
+    std::chrono::steady_clock::time_point catalog_last_check_{};
     std::string default_model = "deepseek-flash";
     std::string default_reasoning_effort = "high";
     std::string default_permission_mode = "workspace_write";
@@ -5772,6 +5833,71 @@ public:
         if (agent) {
             agent->set_kimi_api_key(kimi_api_key_);
         }
+    }
+
+    std::string current_catalog_cred_key() const {
+        return jing::credential_cache_key(
+            deepseek_api_key_,
+            account ? account->token() : std::string{});
+    }
+
+    std::vector<std::string> available_models() const {
+        std::vector<std::string> out;
+        if (model_catalog) {
+            for (const auto &e :
+                 model_catalog->menu_models_for(current_catalog_cred_key())) {
+                out.push_back(e.id);
+            }
+        } else {
+            out = {"deepseek-flash", "deepseek-v4-pro", "kimi-k3.1-pro"};
+        }
+        const std::string current =
+            agent ? agent->model() : default_model;
+        if (!current.empty() &&
+            std::find(out.begin(), out.end(), current) == out.end()) {
+            out.push_back(current);
+        }
+        return out;
+    }
+
+    bool model_supports_image_hint(std::string_view model) const {
+        if (!model_catalog) {
+            return false;
+        }
+        return model_catalog
+            ->resolve_profile(model, current_catalog_cred_key())
+            .supports_image;
+    }
+
+    void maybe_start_catalog_refresh() {
+        if (!model_catalog || catalog_refresher_.running()) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (catalog_last_check_.time_since_epoch().count() != 0 &&
+            now - catalog_last_check_ < std::chrono::seconds(30)) {
+            return;
+        }
+        catalog_last_check_ = now;
+        const std::string cred_key = current_catalog_cred_key();
+        if (!model_catalog->needs_refresh(cred_key)) {
+            return;
+        }
+        const std::string chat_endpoint =
+            deepseek_endpoint_.empty()
+                ? std::string("https://api.deepseek.com/chat/completions")
+                : deepseek_endpoint_;
+        const std::string api_key = deepseek_api_key_;
+        const std::string token =
+            account ? account->token() : std::string{};
+        auto catalog = model_catalog;
+        catalog_refresher_.start(
+            [catalog, cred_key, chat_endpoint, api_key, token](
+                std::function<bool()> cancelled) {
+                (void)catalog->refresh(cred_key, chat_endpoint, api_key,
+                                       token, "0.3.0-rc.2",
+                                       std::move(cancelled));
+            });
     }
 
     void apply_model_provider(std::string_view model) {
@@ -8183,8 +8309,9 @@ public:
             "\"workspace_write\",\"full_access\"]}},\"required\":[\"mode\"]}";
         static constexpr char kModelArgs[] =
             "{\"type\":\"object\",\"properties\":{\"model\":"
-            "{\"type\":\"string\",\"enum\":[\"deepseek-flash\","
-            "\"deepseek-v4-pro\"]},\"effort\":{\"type\":\"string\","
+            "{\"type\":\"string\",\"description\":\"模型 id（如 deepseek-flash、"
+            "deepseek-v4-pro 或 /models 目录中的模型，允许显式手填合法 id）\"},"
+            "\"effort\":{\"type\":\"string\","
             "\"enum\":[\"none\",\"low\",\"high\",\"max\"]}},"
             "\"required\":[\"model\",\"effort\"]}";
         const libliui_agency_command_desc commands[] = {
@@ -11942,36 +12069,50 @@ public:
     }
 
     void draw_model_menu(libliui::ui::Canvas &canvas) {
-        const Rect menu = model_menu_rect();
+        const std::vector<std::string> models = available_models();
+        const std::size_t model_count = models.size();
+        const Rect menu = model_menu_rect(model_count);
         (void)canvas.fill(menu, 12.0f, ThemeColor::elevated);
         (void)canvas.stroke(menu, 12.0f, 1.0f, ThemeColor::border);
         (void)canvas.draw_text(menu.x + 14.0f, menu.y + 25.0f, "模型",
                                TextRole::label, ThemeColor::text_dim);
         const std::string current_model =
             agent ? agent->model() : default_model;
-        for (std::size_t index = 0; index < kDeepSeekModels.size();
+        for (std::size_t index = 0; index < model_count;
              ++index) {
             const Rect row = model_menu_model_row_rect(
-                static_cast<int>(index));
-            const bool selected = current_model == kDeepSeekModels[index];
+                static_cast<int>(index), model_count);
+            const bool selected = current_model == models[index];
             if (selected) {
                 (void)canvas.fill(row, 8.0f, ThemeColor::surface);
             }
+            std::string label = models[index];
+            if (model_supports_image_hint(models[index])) {
+                if (label.size() > 26) {
+                    label = label.substr(0, 25) + "…";
+                }
+                (void)canvas.draw_text(
+                    row.x + row.width - 38.0f, row.y + 19.0f,
+                    "视觉", TextRole::label, ThemeColor::text_dim);
+            } else if (label.size() > 32) {
+                label = label.substr(0, 31) + "…";
+            }
             (void)canvas.draw_text(
                 row.x + 10.0f, row.y + 20.0f,
-                std::string(kDeepSeekModels[index]), TextRole::body,
+                label, TextRole::body,
                 selected ? ThemeColor::accent : ThemeColor::text);
         }
-        (void)canvas.draw_text(menu.x + 14.0f, menu.y + 143.0f,
-                               "思考强度", TextRole::label,
-                               ThemeColor::text_dim);
+        (void)canvas.draw_text(
+            menu.x + 14.0f,
+            menu.y + model_menu_effort_label_baseline(model_count),
+            "思考强度", TextRole::label, ThemeColor::text_dim);
         const std::string current_effort =
             agent ? agent->reasoning_effort()
                   : default_reasoning_effort;
         for (std::size_t index = 0; index < kReasoningEfforts.size();
              ++index) {
             const Rect row = model_menu_effort_row_rect(
-                static_cast<int>(index));
+                static_cast<int>(index), model_count);
             const bool selected =
                 current_effort == kReasoningEfforts[index];
             if (selected) {
@@ -14430,14 +14571,17 @@ public:
                     agent ? agent->reasoning_effort()
                           : default_reasoning_effort;
                 bool selected = false;
+                const std::vector<std::string> models =
+                    available_models();
                 for (std::size_t index = 0;
-                     index < kDeepSeekModels.size(); ++index) {
+                     index < models.size(); ++index) {
                     if (contains(
                             model_menu_model_row_rect(
-                                static_cast<int>(index)),
+                                static_cast<int>(index),
+                                models.size()),
                             event.x, event.y)) {
                         select_model_settings(
-                            std::string(kDeepSeekModels[index]),
+                            models[index],
                             current_effort);
                         selected = true;
                         break;
@@ -14448,7 +14592,8 @@ public:
                          index < kReasoningEfforts.size(); ++index) {
                         if (contains(
                                 model_menu_effort_row_rect(
-                                    static_cast<int>(index)),
+                                    static_cast<int>(index),
+                                    models.size()),
                                 event.x, event.y)) {
                             select_model_settings(
                                 current_model,
@@ -17492,11 +17637,7 @@ private:
                     args["model"].get<std::string>();
                 const std::string effort =
                     args["effort"].get<std::string>();
-                const bool known_model = std::any_of(
-                    kDeepSeekModels.begin(), kDeepSeekModels.end(),
-                    [&](std::string_view item) {
-                        return item == model;
-                    });
+                const bool known_model = jing::is_valid_model_id(model);
                 const bool known_effort = std::any_of(
                     kReasoningEfforts.begin(),
                     kReasoningEfforts.end(),
@@ -18307,12 +18448,7 @@ private:
                 const std::string model(
                     node_view.substr(
                         std::string_view("jing.model_option.").size()));
-                const auto known = std::any_of(
-                    kDeepSeekModels.begin(), kDeepSeekModels.end(),
-                    [&](std::string_view item) {
-                        return item == model;
-                    });
-                if (!known) {
+                if (!jing::is_valid_model_id(model)) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
                 const std::string effort =
@@ -21099,35 +21235,40 @@ private:
             menu.role = "menu";
             menu.name = "模型";
             menu.description = "选择模型与思考强度";
-            const Rect bounds = model_menu_rect();
+            const std::vector<std::string> models = available_models();
+            const Rect bounds = model_menu_rect(models.size());
             menu.bounds[0] = bounds.x;
             menu.bounds[1] = bounds.y;
             menu.bounds[2] = bounds.width;
             menu.bounds[3] = bounds.height;
             set_dynamic_node(menu);
             for (std::size_t index = 0;
-                 index < kDeepSeekModels.size(); ++index) {
+                 index < models.size(); ++index) {
                 const std::string node_id =
-                    "jing.model_option." + std::string(
-                        kDeepSeekModels[index]);
+                    "jing.model_option." + models[index];
                 const Rect row = model_menu_model_row_rect(
-                    static_cast<int>(index));
+                    static_cast<int>(index), models.size());
                 libliui_agency_node_desc item{};
                 item.struct_size =
                     static_cast<std::uint32_t>(sizeof(item));
                 item.id = node_id.c_str();
                 item.parent = "jing.model_menu";
                 item.role = "menu_item";
-                item.name = kDeepSeekModels[index].data();
-                item.description = "选择模型";
-                item.value = kDeepSeekModels[index].data();
+                item.name = models[index].c_str();
+                const std::string desc =
+                    "选择模型" +
+                    (model_supports_image_hint(models[index])
+                         ? std::string("（支持原生视觉输入）")
+                         : std::string("（纯文本输入）"));
+                item.description = desc.c_str();
+                item.value = models[index].c_str();
                 item.bounds[0] = row.x;
                 item.bounds[1] = row.y;
                 item.bounds[2] = row.width;
                 item.bounds[3] = row.height;
                 item.flags =
                     LIBLIUI_AGENCY_NODE_FOCUSABLE |
-                    (current_model == kDeepSeekModels[index]
+                    (current_model == models[index]
                          ? LIBLIUI_AGENCY_NODE_SELECTED
                          : 0u);
                 item.actions = invoke_actions;
@@ -21140,7 +21281,7 @@ private:
                     "jing.effort_option." + std::string(
                         kReasoningEfforts[index]);
                 const Rect row = model_menu_effort_row_rect(
-                    static_cast<int>(index));
+                    static_cast<int>(index), models.size());
                 const std::string label =
                     std::string(kReasoningLabels[index]) + " (" +
                     std::string(kReasoningEfforts[index]) + ")";
@@ -21944,6 +22085,7 @@ private:
     }
 
     void drain_events() {
+        maybe_start_catalog_refresh();
         if (tray_exit_requested_.exchange(false)) {
             if (busy_ &&
                 !tray_exit_confirmation_pending_.exchange(true)) {
@@ -24682,6 +24824,43 @@ int run_rpc_mode(jing::AgentSettings settings,
     (void)jing::retain_git_history_json(
         store, make_backup_agent_config(store, settings.workspace_root));
     auto account = jing::DeepSeekAccount::open(session_root());
+    {
+        jing::ModelCatalog::Options cat_opts;
+        cat_opts.models_endpoint_override = env_or("JING_MODELS_ENDPOINT");
+        cat_opts.cache_file_path =
+            (std::filesystem::path(session_root()) /
+             "model_catalog_cache.json").string();
+        auto catalog =
+            std::make_shared<jing::ModelCatalog>(std::move(cat_opts));
+        catalog->load_from_disk();
+        settings.context_window_provider =
+            [catalog, api_key = settings.api_key, account](
+                std::string_view model) -> std::uint64_t {
+            const std::string token =
+                account ? account->token() : std::string{};
+            const std::string ck =
+                jing::credential_cache_key(api_key, token);
+            return catalog->resolve_profile(model, ck).context_window;
+        };
+        settings.model_catalog_keepalive = catalog;
+        const std::string cred_key = jing::credential_cache_key(
+            settings.api_key, account ? account->token() : "");
+        if (catalog->needs_refresh(cred_key)) {
+            auto refresher = std::make_shared<CatalogRefreshWorker>();
+            settings.catalog_refresh_keepalive = refresher;
+            const std::string chat_ep = settings.endpoint;
+            const std::string key_copy = settings.api_key;
+            const std::string token_copy =
+                account ? account->token() : "";
+            refresher->start(
+                [catalog, cred_key, chat_ep, key_copy, token_copy](
+                    std::function<bool()> cancelled) {
+                    (void)catalog->refresh(cred_key, chat_ep, key_copy,
+                                           token_copy, "0.3.0-rc.2",
+                                           std::move(cancelled));
+                });
+        }
+    }
     const std::string base_model = settings.model;
     const std::string base_effort = settings.reasoning_effort;
     const jing::PermissionMode base_permission =
@@ -25177,6 +25356,10 @@ int run_rpc_mode(jing::AgentSettings settings,
             current.provider = agent->provider();
             current.kimi_api_key = agent->kimi_api_key();
         }
+        // fallback 切换 candidate 时 Agent 只改 request["model"]：
+        // 按本次实际模型校正 provider，确保 endpoint 与凭据同步切换。
+        current.provider = is_kimi_model(request.value("model", ""))
+                               ? "kimi" : "deepseek";
         current.auth_mode =
             store.app_setting("deepseek_auth_mode").value_or("auto");
         jing::ModelRequestDiagnostics diag;
@@ -26632,10 +26815,10 @@ int run_rpc_mode(jing::AgentSettings settings,
             bool model_changed = false;
             if (command.contains("model")) {
                 if (!command["model"].is_string() ||
-                    command["model"].get<std::string>().empty() ||
-                    command["model"].get<std::string>().size() > 128) {
+                    !jing::is_valid_model_id(
+                        command["model"].get<std::string>())) {
                     response(id, false, nlohmann::json::object(),
-                             "model 必须是非空字符串（最多 128 字节）");
+                             "model 必须是合法模型 id（非空、最多 128 字节，仅含字母数字及 _ - . / :）");
                     continue;
                 }
                 next_model = command["model"].get<std::string>();
@@ -27631,6 +27814,17 @@ int main(int argc, char **argv) {
         settings.kimi_cache_ttl = ttl;
     }
     configure_native_image_adapter(settings);
+    {
+        jing::ModelCatalog::Options cat_opts;
+        cat_opts.models_endpoint_override = env_or("JING_MODELS_ENDPOINT");
+        cat_opts.cache_file_path =
+            (std::filesystem::path(session_root()) /
+             "model_catalog_cache.json").string();
+        auto catalog =
+            std::make_shared<jing::ModelCatalog>(std::move(cat_opts));
+        catalog->load_from_disk();
+        settings.model_catalog_keepalive = catalog;
+    }
     settings.system_prompt = build_system_prompt(environment);
     const std::string env_max_steps = env_or("JING_MAX_STEPS");
     if (!env_max_steps.empty()) {
@@ -27960,6 +28154,23 @@ int main(int argc, char **argv) {
             *app.session_store, history_config);
     }
     app.account = jing::DeepSeekAccount::open(session_root());
+    if (settings.model_catalog_keepalive) {
+        auto catalog = std::static_pointer_cast<jing::ModelCatalog>(
+            settings.model_catalog_keepalive);
+        settings.context_window_provider =
+            [catalog, api_key = settings.api_key, account = app.account](
+                std::string_view model) -> std::uint64_t {
+            const std::string token =
+                account ? account->token() : std::string{};
+            const std::string ck =
+                jing::credential_cache_key(api_key, token);
+            return catalog->resolve_profile(model, ck).context_window;
+        };
+        app.model_catalog = catalog;
+        app.deepseek_api_key_ = settings.api_key;
+        app.deepseek_endpoint_ = settings.endpoint;
+        app.maybe_start_catalog_refresh();
+    }
     app.default_model = settings.model;
     app.set_kimi_api_key(settings.kimi_api_key);
     app.default_reasoning_effort = settings.reasoning_effort;
@@ -28383,6 +28594,8 @@ int main(int argc, char **argv) {
                     current.provider = tagged->provider();
                     current.kimi_api_key = tagged->kimi_api_key();
                 }
+                current.provider = is_kimi_model(request.value("model", ""))
+                                       ? "kimi" : "deepseek";
                 current.auth_mode = app.session_store
                     ? app.session_store->app_setting("deepseek_auth_mode").value_or("auto")
                     : std::string("auto");

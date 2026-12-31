@@ -397,7 +397,7 @@
 以下能力全部是 **DeepSeek 官方公开 API**（不依赖 Harness 私有扩展），景用现有
 `Chat Completions` 协议即可直接调用。
 
-### DS-B1 接入 `GET /models` 动态模型发现与能力元数据
+### DS-B1 接入 `GET /models` 动态模型发现与能力元数据（已完成，2027-01-01）
 
 
 > **线上 `/models` 实测快照（2027-01-01，`GET https://api.deepseek.com/models` 返回 200）**：仅含 `deepseek-flash` 与 `deepseek-v4-pro` 两个 id。`deepseek-flash`：`context_window=1048576`、`max_output_tokens=393216`、`input_modalities=["text","image"]`、`output_modalities=["text"]`、`api_capabilities.anthropic_messages.system_prompt_update="in-history"`、`tool_update="addition-only"`；`deepseek-v4-pro`：`context_window=1048576`、`max_output_tokens=393216`、`input_modalities=["text"]`、`system_prompt_update="leading-only"`、`tool_update="leading-only"`。即 **flash 有原生视觉能力而 v4-pro 是纯文本**，且窗口为 1M 而非旧值。
@@ -432,6 +432,22 @@
      （取默认与 `max_output_tokens` 合理值）、`supports_image`、思考默认档位。
 - **验收标准与测试**：本地假 `/models` 服务测试首次加载、10 分钟刷新、失败回退
   缓存、不同 token 缓存隔离；真实 DeepSeek 环境一次拉取确认能看到官方当前模型。
+
+> **实施记录（2027-01-01）**：新增 `model_catalog.hpp/.cpp`（`ModelCatalog` +
+> `ResolvedModelProfile` 轻量快照，对应 `ARCH-2` 应用层部分）并接入 `Agent`
+> `context_window_provider`、GUI 动态模型菜单（自适应高度与分组间距、视觉角标、World
+> `jing.model_option.<model_id>` ID 保持不变）、World `model.set`/`model_option` 与 RPC
+> `settings.set` 手填模型 id 放开；同步修复 `fallback_models` 只改 model 名导致端点/凭据
+> 与消息不联动的问题（`rebuild_messages` 重建 + 模型 lambda 按 `request.model` 校正
+> provider）。磁盘缓存 `model_catalog_cache.json` 以不可逆 FNV-1a 哈希键分桶，`0600` 权限、
+> 不含明文 token。验证：`ctest -R '^jing\.agent$'` 1/1 通过（含 TTL 过期、500/空列表失败
+> 保留缓存、不同 token 隔离、磁盘重载不含 token、窗口驱动与 fallback 切 Kimi 剥离 reminder
+> 测试）；新增 `tests/jing/test_jing_model_catalog.py` PASS（真实 RPC 拉 `/models` 落盘、
+> 灰度模型 `context_window=77777` 驱动 usage 窗口、手填合法 id 成功与非法换行 id 拒绝）；
+> 3 个既有 Python 脚本回归 PASS；LAP 窗口冒烟确认 `/v1/models` 自动推导拉取、菜单动态出现
+> 远端模型与手填模型、bounds 零重叠，并实际发送消息验证请求模型变为 `ds-menu-vision`；
+> 抓取窗口截图人工复核并优化了“思考强度”分组间距。真实官方 `/models` 拉取此前已实测 200
+> （`deepseek-flash` 与 `deepseek-v4-pro`）。至此 B 类 `DS-B1`～`DS-B7` 七项全部完成。
 
 ### DS-B2 新增 `web_fetch` 工具（Fetch API）并修复 `web_search` 信息损失（已完成，2027-01-01）
 
