@@ -1,0 +1,1253 @@
+# 景 · DeepSeek 适配与架构改进详细待办
+
+> 创建日期：2026-12-31（Asia/Shanghai）
+> 调研基线：
+> - 景源码：本仓库 `main`（commit `05217c4`），应用代码位于
+>   [`examples/jing`](../examples/jing)（约 6.34 万行 C++）。
+> - DSH 对照基线：`0.4.1-alpha.1` 源码树中 `packages/llm/llm-deepseek`、
+>   `llm-deepseek-api-key`、`llm-deepseek-account`、`deepseek-llm-api-extensions`、
+>   `llm/auxiliary-model`、`llm/llm-retry`、`llm/token-meter`、
+>   `web/web-deepseek-api`、`web/web-search-deepseek` 等包的源码与中文 README。
+> - DeepSeek 官方文档：2026-12-31 抓取的官方中文 API 文档原文（各条目内附链接）。
+>
+> **本文性质**：可执行待办清单与架构改进提案，不是已交付承诺。所有条目在落地
+> 前若涉及代码行为变化，仍需按仓库规范补充测试、同步更新
+> [`JING.md`](JING.md)、[`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)
+> 与 [`../AGENTS.md`](../AGENTS.md) 并跑通门禁。文中标注“已验证”的结论均来自
+> 源码/官方文档一手核实；标注“待实测”的项在实现时必须补真机验证，不得把推测
+> 写成事实。
+
+---
+
+## 0. 范围、边界与非目标
+
+### 0.1 本文目标
+
+景的主力模型是 **DeepSeek**。本清单只回答一个问题：**怎样让景把 DeepSeek 的
+模型与 API 能力用得更好、更稳、更省**。
+
+- 重点借鉴 DSH 在 DeepSeek 协议、推理参数、上下文缓存、视觉与文件、检索、
+  重试与容错上的设计经验；
+- 同时列出调研中发现的、会直接阻碍上述适配落地的**景自身架构不合理之处**，
+  给出符合景自身哲学的改进方案（而非引入另一套框架）。
+
+### 0.2 明确非目标（不照搬 DSH）
+
+景在 [`JING.md`](JING.md) §1 已声明“它不是一个重新实现的 DSH”。本次适配继续
+坚守该边界：
+
+1. **不引入 Cordis / Loader / Node.js 运行时**，不把工具改走本地 HTTP/MCP 桥；
+2. **不复制插件平台或 marketplace**：景的动态工具继续使用原生
+   [`tool_store`](../examples/jing/tool_store.cpp) 与 bash 脚本工具包；
+3. **不改变 Agent Loop 的所有权**：模型调用与 Agent Loop 仍在景应用进程内，
+   `libliui-unixd` 依然只是可选系统能力提供方，不升格为 Agent Host；
+4. **不照搬 DSH 的默认遥测上传字段**：DSH 默认发送 `dsh_session_log`（增量会话
+   日志）和 `dsh_plugin_packages`（活跃插件包清单）供官方诊断。这属于 Harness
+   客户端与官方网关的约定扩展，会增加请求字节并外传会话/环境细节，**景不采纳、
+   不默认上传**；
+5. **不违背“机器记忆是存储安全而非保密安全”的边界声明**；本文提出的执行沙箱
+   （见 `ARCH-7`）约束的是**工具副作用范围（防误操作）**，不是给会话库做加密
+   保密，二者不冲突。
+
+---
+
+## 1. 景当前已做对的 DeepSeek 基线（修改时不得破坏）
+
+后续改动不得误删以下已有且正确的实现（均已核对源码）：
+
+1. **双认证与禁重定向**：支持 DeepSeek 账号 OAuth/PKCE token
+   （`x-dsh-auth-token` + `x-client-*` 头）与 API key（`Authorization: Bearer`）；
+   模型与搜索 HTTP 请求均设 `follow_redirects = false`，避免凭据随 302 外泄
+   （[`agent.cpp`](../examples/jing/agent.cpp) 2394–2476、2994–3030 行）。
+2. **`reasoning_effort` 取值合法**：Chat Completions 官方 schema 枚举为
+   `["none","low","high","max"]`（`none` 关闭思考），景菜单的
+   `none/low/high/max` 均合法，不需要改成别的字段名。
+3. **缓存命中统计已读取**：已解析 `prompt_cache_hit_tokens`（及
+   `prompt_tokens_details.cached_tokens`）写入 `cached_prompt_tokens` 事件
+   （`agent.cpp` 8872–8890 行）。
+4. **上下文窗口默认对齐官方**：默认 `context_window_tokens = 1048576`（1M），
+   与官方 `deepseek-flash` / `deepseek-v4-pro` 列表声明一致
+   （[`agent.hpp`](../examples/jing/agent.hpp) 255 行）。
+5. **前缀缓存友好的请求布局与截断稳定性**：
+   - 静态 system prompt 在前，动态状态（当前时间、上下文用量、待办清单）打包为
+     末尾 `trailing_messages`，不放在历史之前（`agent.cpp` 8484–8565 行）；
+   - 工具结果预览在**写入 `history_` 之前一次性定形**，不在后续轮次改写旧历史
+     （`agent.cpp` 8978–8988 行）；
+   - 历史超字节预算截断时用 `context_prefix_start_` **记住截断起点**并保持后续
+     步骤不变，且跳过开头孤儿 `tool` 消息避免 `tool_call_id` 失配
+     （`agent.cpp` 5840–5905 行）；
+   - 用真实 `prompt_tokens` 在线校准字节/token 比（1.5–12 区间滑动平均）。
+6. **上下文超长专门恢复**：识别上下文超长错误后触发历史压缩并有限重试
+   （`context_overflow_retry_limit = 2`），压缩时失败再缩小窗口
+   （`agent.cpp` 8715–8748 行）。
+7. **工具参数错误的低成本反馈**：参数非法 JSON 在各工具内捕获并作为
+   `tool` 结果文本返回给模型自我修正，不崩溃也不盲目整轮重发模型请求。
+8. **SSE 边界处理安全**：`choices` 为空数组的纯 `usage` chunk 可安全遍历跳过，
+   `usage` 在判断 `choices` 之前独立读取；能识别流内 `{"error": {...}}` 帧。
+
+---
+
+## 2. A 类：协议正确性与运行生存性修复（P0，最高优先级）
+
+这 5 项直接关系到 DeepSeek 思考工具调用能否稳定完成。建议最先落地。
+
+### DS-A1【协议/思维链】DeepSeek 多轮工具调用必须保留并回传 `reasoning_content`
+
+- **级别**：P0（已违反官方强制规则，存在 400 失败与推理链断裂风险）
+- **官方依据**：DeepSeek 官方[思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode)
+  明确写明：
+  > 携带了 `tools` 参数的请求，在后续所有请求中，必须完整回传 `reasoning_content`
+  > 给 API——即使该轮模型未实际进行工具调用。若您的代码中未正确回传
+  > `reasoning_content`，API 会返回 400 报错。
+  同时规定无 `tools` 时 `reasoning_content` 不拼接进上下文。Anthropic 兼容文档
+  （[使用 Anthropic API](https://api-docs.deepseek.com/zh-cn/guides/anthropic_api)）
+  进一步说明：遗漏思考内容时服务端**可能**按工具调用 ID 尝试恢复，恢复不了返回
+  400，“请勿依赖自动恢复”。
+- **DSH 对照设计**：
+  - `llm-deepseek`（Messages 协议）：`serialize.ts` 把历史 `reasoning` 序列化为
+    `thinking` 块并附 `signature`；`translate.ts` 解析 `signature_delta` 并保存在
+    `replayState`；无效签名仅告警省略签名而保留思考文本。
+  - `pi-ai`（OpenAI Chat Completions 协议）：`openai-completions.js` 在
+    `thinkingFormat === "deepseek"` 下回传 `reasoning_content`，并通过兼容开关
+    `requiresReasoningContentOnAssistantMessages` 为缺失的 assistant 消息补
+    `reasoning_content`。
+- **景现状（已验证，两层都未给 DeepSeek 保留）**：
+  1. **SSE 流式路径（主路径）不存**：`ChatCompletionStream` 在流里解析了
+     `reasoning_`，但 `response()` 构造的 `message` 只有 `role/content/tool_calls`
+     （`agent.cpp` 2655–2682 行）；`perform_openai_stream` 收尾时只在
+     `settings.provider == "kimi"` 时把 `reasoning_content` 重新挂回 `message`
+     （`agent.cpp` 2949–2961 行）。因此 DeepSeek 的 `history_` 和持久化历史里
+     **从来就没有存下思维链**。
+  2. **组装请求时再剥一层**：非流式 JSON 回退路径保留的原样 `message` 若含
+     `reasoning_content`，也会在 `rebuild_messages` 中被
+     `if (settings_.provider != "kimi") strip_reasoning_content(rebuilt);` 删掉
+     （`agent.cpp` 8635–8637 行），而请求每次都固定携带 `"tools": tools`（8648 行）。
+  - **为什么目前多数回合没报 400（推断，与官方机制一致）**：带 `tool_calls` 的
+    assistant 消息有 `tool_call_id` 可供服务端尝试索引恢复；但没有 `tool_calls`
+    的普通 assistant 文本回复（官方要求同样回传 reasoning）或被截断窗口保留的
+    更早历史一旦服务端记录不可用，就会触发 400。且 400 不在景的重试码内，会直接
+    终止整轮任务。
+- **最小改法**：
+  1. 请求组装层（配合 `ARCH-2` 的模型快照字段 `replay_reasoning`）对 DeepSeek 与
+     Kimi K3 都保留 `reasoning_content`，删除主请求 `rebuild_messages` 里的
+     `provider != "kimi"` 剥离；**仅在不带 tools 的纯文本压缩摘要请求中剥离**。
+  2. `ChatCompletionStream::response()` 或 `perform_openai_stream` 对 DeepSeek
+     也在 `!reasoning_.empty()` 时把 `reasoning_content` 写入 `message`；确保
+     写入 `history_` 和持久化历史的 assistant 消息包含完整思维链。
+  3. **存量旧历史兼容（需实测）**：本机已有会话历史中的旧 DeepSeek assistant
+     消息没有存 `reasoning_content`，无法凭空还原原文。实现时须用真实
+     `deepseek-flash` API 实测两种策略：a) 旧消息保持缺字段（看服务端能否按
+     tool_call_id 恢复）；b) 对无字段的旧 assistant 消息补空串 `""`。按实测结果
+     选不触发 400 且效果稳定的一种，并写入本文“实测记录”。
+- **验收标准与测试**：
+  - `agent_test.cpp` 假模型测试：第一轮模型返回带 `reasoning_content` + tool_call，
+    第二轮捕获的请求 JSON 中该 assistant 消息完整带有相同 `reasoning_content`；
+    普通文本 assistant 历史轮（无 tool_calls）同样带 `reasoning_content`。
+  - 持久化恢复测试：保存会话 → 重建 Agent 恢复历史 → 下一次请求仍带思维链。
+  - 真实 API 冒烟（临时 `JING_STATE_DIR`）：连续 5 步以上工具调用 + 新开会话
+    第二轮追问均返回 200，不报 reasoning 相关 400。
+
+### DS-A2【超时/流式】模型流请求取消 120 秒总时长硬顶，改为“流空闲超时”
+
+- **级别**：P0（长思考、max 档位、服务端排队场景下必然失败）
+- **官方依据**：[限速与隔离 · 请求保活机制](https://api-docs.deepseek.com/zh-cn/quick_start/rate_limit)
+  明确：推理开始前服务端持续发送 `: keep-alive` 注释，**最长 10 分钟未开始推理
+  服务器才关闭连接**。
+- **DSH 对照设计**：`llm-deepseek` 使用 `streamIdleTimeoutMs`（默认 `300_000`
+  即 **5 分钟流空闲超时**），只限制相邻数据间隔，不设流式回复总时长上限。
+- **景现状（已验证）**：
+  - `AgentSettings::http_timeout_ms` 默认 `120000`（`agent.hpp` 226 行），全项目
+    没有任何代码覆盖它（`grep` 仅见默认值与两处赋给 `http.timeout_ms`）；
+  - `agent.cpp` 2474 行将 `http.timeout_ms` 传给网络层，而
+    [`src/net/http.cpp`](../src/net/http.cpp) 233 行把它设置为 libcurl 的
+    **`CURLOPT_TIMEOUT_MS`**——这是整个请求从发起到流读完的**总时长硬上限**；
+  - 后果：即便模型正在正常流式输出 token，满 120 秒也会被 curl 以超时掐断；
+    超时又被归为可重试错误，最多额外重试 2 次（每次再等 120 秒重复失败），
+    既浪费时间又重复发送输入。
+  - `web_search`（`agent.cpp` 3022 行）也共用这个 120s 超时，而 Search/Fetch 与
+    未来的 OCR/文档解析超时需求各不相同（见官方 OCR 总时长可达 180 秒、文档解析
+    需按上传+解析时长设置）。
+- **最小改法**（依赖 `ARCH-4` 的网络层小扩展）：
+  1. 在 `libliui_net` 请求结构中增加 `idle_timeout_ms`（以及可选
+     `connect_timeout_ms`），利用已有的 `CURLOPT_XFERINFOFUNCTION` 回调记录
+     最近一次收到数据（含 keep-alive 注释字节）的时间戳，超过空闲阈值无进展才
+     触发取消；`connect_timeout_ms` 映射 `CURLOPT_CONNECTTIMEOUT_MS`。
+  2. 模型流请求默认改为：连接超时 15s、首字节前等待超时（或含 keep-alive 的
+     空闲超时）600s 以内对齐官方 10 分钟保活、流式传输空闲超时 **300s**（无
+     keep-alive 或断流 5 分钟无字节才判超时），**取消 120s 总时长上限**。
+  3. 环境变量 `JING_HTTP_IDLE_TIMEOUT_MS` 允许高级用户覆盖；非流式短 REST 请求
+     （如 `/models`、Search、Fetch）保留各自合理的总超时（如 20s–60s，文档解析
+     另设更长时间）。
+- **验收标准与测试**：
+  - 网络层单元测试：假 HTTP 服务每隔 50ms 发一个字节持续超过设定的总时长上限
+    但不触发 idle（测试中把 idle 设为 200ms），必须成功读完整流；反向测试假
+    服务发出响应头后沉默超过 200ms，必须在 ~200ms 触发超时而非总时长。
+  - 模型流超时与 `CURLOPT_TIMEOUT_MS` 解耦，且取消回调仍能立即中断流。
+
+### DS-A3【终止语义】主循环正确处理 `finish_reason`（拒答、截断、空响应）
+
+- **级别**：P0（安全拒答会把违规内容留在历史里；空响应与截断被误当成功）
+- **官方依据**：[模型内容安全](https://api-docs.deepseek.com/zh-cn/guides/safety)：
+  - Chat Completions 拒答结束形式为 **`finish_reason: "content_filter"`、
+    `message.content` 为空字符串**（流式已下发的内容无法撤回）；
+  - 官方明确要求：“**响应以拒答结束时，请删除已展示的回答，改为展示你的拒答
+    文案**”；拒答前已消耗的 token 照常计费，安全审核 token 单列在
+    `usage.completion_tokens_details.safety_tokens`。
+  - `finish_reason: "length"` 表示达到最大输出长度被截断（`max_tokens` 官方
+    上限 393216；不传时非思考默认 8K、思考默认 64K、`max` 默认 128K——因此景不传
+    `max_tokens` 本身合法且默认不小，问题在截断后未处理）。
+- **DSH 对照设计**：`translate.ts` 对拒答先 yield 最终 usage 再抛
+  `CONTENT_REFUSED`，撤回已流式回复、不写入模型历史（单独存 `assistant/attempt`
+  供审计），不执行其中的工具调用；空内容 `stop` 判为 `EMPTY_RESPONSE` 并默认
+  重试；`max-tokens` 作为独立 `finish` 原因传给上层，参数 JSON 截断单独处理。
+- **景现状（已验证）**：
+  - SSE 解析器记录了 `finish_reason_` 并放进 `choice.finish_reason`
+    （`agent.cpp` 2681、2792 行），但主循环 `agent.cpp` 8922 行只取 `message`
+    并**直接 `append_history_message(message)`**，完全没读 `finish_reason`；
+  - 结果：
+    - `content_filter` 且内容为空 → 往历史写入一条空 assistant 消息，然后走
+      `turn_finished` 当作成功完成；已流式显示的文本留在 UI 不撤回；
+    - `content_filter` 但带了部分文本/工具调用 → 照常被保存甚至执行工具；
+    - `length` → 截断的半截正文当最终回答，或把不完整的工具参数 JSON 交给工具
+      报错却不告知模型“是因为长度截断”；
+    - **空响应**：`content` 为空且无 `tool_calls` 时直接 `turn_finished` 返回
+      `true`（8925–8937 行），不触发重试。
+  - 注：摘要路径 `summary_response_text`（2522–2526 行）反而检查了 `length` 与
+    `content_filter`——主路径反而漏了。
+- **最小改法**：
+  1. 主循环从 `(*response)["choices"][0]` 读取 `finish_reason`，在
+     `append_history_message` **之前**分支处理：
+     - `content_filter`：发出专用事件（新增或复用错误/拒答事件）让 UI 撤回本轮
+       已流式追加的助手临时条目并替换为“内容被 DeepSeek 安全审核拒绝”提示；
+       **不写入模型 `history_`**（如要审计可像 DSH 一样写独立非模型可见事件）；
+       不执行任何工具调用；结束本轮并返回明确状态。
+     - 无任何有效文本且无 `tool_calls`（空响应）：判为可重试 `EMPTY_RESPONSE`
+       进入模型重试（`DS-A4`），不要先写空消息进历史。
+     - `length`：如实写入已生成文本（若有 tool_calls 且不完整 JSON，不直接执行
+       残缺工具），在下一轮前明确告诉模型“上一次输出因达到输出长度上限被截断，
+       请分段续写”，同时 UI 状态栏提示 `length` 截断而非正常完成。
+  2. usage 解析补充读取 `usage.completion_tokens_details.safety_tokens`（有则
+     随用量事件展示/记录）。
+- **验收标准与测试**：
+  - 假模型/假 SSE 服务测试三种 finish_reason：断言 `content_filter` 时 `history_`
+    不含该 assistant 回复、工具未执行、UI 收到撤回/拒答事件且 usage 仍记录；
+    空响应触发重试而非直接 `turn_finished`；`length` 不静默当成功。
+
+### DS-A4【重试/限流】尊重 `Retry-After`、退避封顶加抖动、重试语义不污染上下文
+
+- **级别**：P0（高峰期/限流时容易把会话卡死十几分钟或反复撞墙）
+- **官方依据**：
+  - [网页搜索](https://api-docs.deepseek.com/zh-cn/guides/search)错误表明确：
+    408/429/5xx 等待后重试，**402 余额不足先充值再重试**，其它 4xx 不改请求勿重试；
+  - DeepSeek 对限流/过载响应会返回 `Retry-After`（DSH 代码显式解析该头）。
+- **DSH 对照设计（`llm-retry` README）**：
+  - normal 默认最多重试 5 次，覆盖 `EMPTY_RESPONSE`、`INVALID_TOOL_ARGUMENTS`、
+    `RATE_LIMIT`、`SERVER`、`TIMEOUT`、`TRANSPORT`；退避 **500ms–10s 并带 10% 抖动
+    （jitter）**；服务端提供的有效 `Retry-After` 优先于本地退避；重试事件在持久
+    日志中留痕；支持可选 `always` 无上限模式供后台任务使用。
+- **景现状（已验证）**：
+  - `model_retry_limit = 2`（仅额外重试 2 次，共 3 次尝试）；
+  - 退避计算为 `settings_.model_retry_backoff_ms << min(attempt-1, 10)`，默认
+    800ms 起步、**无上限封顶**——左移上限 10 意味着单次退避可达 `800 × 1024 =
+    819,200 ms`（**约 13.6 分钟**），虽然 sleep 循环能响应停止，但用户会盯着界面
+    等很久；**无随机抖动**；
+  - **完全不解析 `Retry-After` 响应头**（`agent.cpp` 中无相关字段读取）；
+  - 重试判定 `model_error_retryable`（`agent.cpp` 575–586 行）靠**从错误文本里
+    扫描十进制数字**猜 HTTP 状态码（如 408/429/5xx），错误体文案变化极易误判；
+  - 若流式输出到一半断流（`libliui::net::perform_stream` 返回传输失败或流内错误），
+    之前已经通过 `delta_callback` 推到 UI 的半截文本没有清理，重试成功后新旧两
+    段文本叠加显示（**此条流中断 UI 表现建议实现前用假服务实测确认**）。
+- **最小改法**：
+  1. 先落地 `ARCH-3` 结构化错误（拿到准确 `http_status` 和响应头），不再解析
+     字符串猜状态码；重试码集合对齐 `408/429/5xx` + 网络传输错误 + 空响应
+     （`409/425` 对幂等性可疑的带工具轮次谨慎处理，优先只重试纯模型生成步骤）。
+  2. 退避改为：基础 `initial_delay_ms`（默认 500–800ms）× 2^(n-1)，**封顶
+     `max_delay_ms`（默认 15s–30s）**，乘上 **0.9–1.1 随机抖动**；若响应带合法
+     `Retry-After`（秒数或 HTTP 日期，且不超过合理上限如 300s），优先按它等待。
+  3. 默认额外重试次数提到 4–5 次（保留环境变量/`AgentSettings` 可配）；每次重试
+     发出带尝试序号、原因码、等待毫秒数的结构化事件并写入会话日志，UI 显示
+     “限流等待，Xs 后第 N 次重试”而非只有一串 HTTP 文本。
+  4. 流式中途失败重试前，向 UI 发出本轮失败 attempt 的撤回/替换事件，确保界面
+     最终只呈现一次完整回复。
+- **验收标准与测试**：
+  - 假 HTTP 服务连续 2 次返回 `429` 带 `Retry-After: 1` 后第 3 次返回 200：断言
+    实际等待时间接近服务端指定值而非本地 800ms，且最终成功；
+  - 连续 10 次 503：断言退避间隔不超过设定上限且两次运行间隔不完全相等（有抖动）；
+  - 流中途断开测试：断言 UI 不残留半截重复回复。
+
+### DS-A5【错误与账号失效】401/402/403/429 明确分类，账号 401 引导重新登录
+
+- **级别**：P0（影响 DeepSeek 账号主力的日常可用性）
+- **官方依据**：官方错误码文档
+  （[错误码](https://api-docs.deepseek.com/zh-cn/quick_start/error_codes)）与
+  Search 错误表区分 401 无效 Key、402 余额不足、400 审核/参数、429 限流、5xx 服务
+  异常。
+- **DSH 对照设计**：`llm-deepseek` 将非 2xx 分类为稳定 code（`AUTH`、
+  `QUOTA`、`RATE_LIMIT`、`CONTEXT_WINDOW_EXCEEDED`、`INVALID_REQUEST`、
+  `SERVER`、`HTTP_<status>`），账号路由收到 401 通过凭据回调使旧授权失效并通知
+  账号服务；`0.4.1` UI 已做错误码本地化原因展示（原始错误收进详情）。
+- **景现状（已验证）**：
+  - `perform_openai_stream` 非 2xx 一律拼成字符串 `"模型 API 返回 HTTP <code>:
+    <body前2000字节>"` 返回（`agent.cpp` 2937–2940 行），UI 只能原样展示英文/JSON
+    错误体；
+  - 账号 token 过期或失效返回 401 时，`DeepSeekAccount`（
+    [`deepseek_account.hpp`](../examples/jing/deepseek_account.hpp)）不会自动把
+    本地 token 标记失效，设置面板仍显示“已登录”，但所有模型与搜索请求持续 401，
+    用户只能自己猜要去退出重登；且没有“优先使用 API key 还是账号 token”的显式
+    开关——`append_auth_headers` 只要 `account_token` 非空就永远用账号 token，
+    忽略已配置的 `api_key`。
+- **最小改法**：
+  1. 基于结构化 `http_status` 生成错误码（`auth` / `quota` / `rate_limit` /
+     `context_length` / `invalid_request` / `content_risk` / `server` / `network`），
+     UI 显示中文原因摘要 + 可展开原始错误详情；402 明确提示“DeepSeek 账号余额
+     不足，请充值后重试”，且不重试。
+  2. 401 处理（注意防误删）：仅当本次请求发出的 token 与 `DeepSeekAccount` 当前
+     存储的 token 相同时（比较快照，防止旧请求把刚登录的新 token 清掉），才把
+     账号标记为“登录已失效（401）”，设置账号页显示“重新连接 DeepSeek 账号”按钮
+     与醒目提示；提供“本次会话改用 API key”的回退入口（有 key 时）。
+  3. 设置面板增加显式“认证方式：自动（账号优先）/ 仅 DeepSeek 账号 / 仅 API Key”，
+     让持有 API key 的用户不被失效的登录态卡死。
+- **验收标准与测试**：假服务返回 401/402/403/429/400 Content Exists Risk 时，
+  错误码、重试决策、UI 中文提示分别符合预期；旧请求迟到 401 不清除新登录 token。
+
+---
+
+## 3. B 类：DeepSeek 公开 API 能力快赢（P1，改动小收益大）
+
+以下能力全部是 **DeepSeek 官方公开 API**（不依赖 Harness 私有扩展），景用现有
+`Chat Completions` 协议即可直接调用。
+
+### DS-B1 接入 `GET /models` 动态模型发现与能力元数据
+
+- **官方依据**：[获取模型列表](https://api-docs.deepseek.com/zh-cn/api/list-models)
+  （`GET https://api.deepseek.com/models`）每个模型返回：
+  - `id`、`name`（展示名，如 `DeepSeek-V4.1-Flash`）；
+  - `context_window`（1048576）、`max_output_tokens`（393216）；
+  - `input_modalities`（`["text","image"]` 或 `["text"]`）、`output_modalities`；
+  - `effort.supported_levels`（`["low","high","max"]`）与 `default_level`；
+  - `api_capabilities.anthropic_messages.system_prompt_update` / `tool_update`。
+  支持 `Authorization: Bearer <API_KEY>`；DSH 账号模式下使用 `x-dsh-auth-token`
+  （景账号接口已验证网关支持 `x-dsh-auth-token`）。
+- **DSH 对照设计**：
+  - 首次访问最长等待 `modelsTimeoutMs`（默认 5s），随后每 `modelsMaxAgeMs`
+    （默认 10 分钟）后台自动刷新；失败或空列表保留上一份缓存，无缓存时退回内置
+    兜底目录（`deepseek-flash` + `deepseek-v4-pro`）；401 只让本次刷新失败；
+  - **列表缓存按凭据哈希区分**（不同账号 token 缓存各自列表，支持官方按账号灰度
+    开放新模型）；
+  - 请求 `max_tokens` 默认不超过服务端 `max_output_tokens`；纯文本模型（不在
+    `input_modalities` 里声明 `image`）对图片输入给稳定占位文本而不是把图塞过去；
+  - 列表未列出的模型 id 在手动请求时仍允许透传（不硬卡目录）。
+- **景现状（已验证）**：模型菜单数组与 `model.set` 枚举写死 3 款模型
+  （`main.cpp` 525–526 行、8154 行），其中数组名还叫 `kDeepSeekModels` 却装着
+  `kimi-k3.1-pro`；没有调用 `/models`；`context_window_tokens` 固定不随模型变化。
+- **最小改法**：
+  1. 新增 `model_catalog.cpp/hpp`（配合 `ARCH-2`）：负责拉取 `/models`、解析上述
+     字段、维护 `{凭据摘要哈希 -> 缓存列表与时间}`、后台定时刷新与内置兜底。
+  2. 模型菜单改为从 `ModelCatalog` 动态渲染（同时列出内置的 Kimi 模型与
+     `/models` 返回的 DeepSeek 模型，或分组显示）；`model.set` 不再限制死枚举，
+     允许目录中模型及显式手填 id；模型按钮旁显示可选角标（若有）或展示名。
+  3. 每次解析 `ModelProfile` 时用目录条目填充 `context_window`、`max_tokens`
+     （取默认与 `max_output_tokens` 合理值）、`supports_image`、思考默认档位。
+- **验收标准与测试**：本地假 `/models` 服务测试首次加载、10 分钟刷新、失败回退
+  缓存、不同 token 缓存隔离；真实 DeepSeek 环境一次拉取确认能看到官方当前模型。
+
+### DS-B2 新增 `web_fetch` 工具（Fetch API）并修复 `web_search` 信息损失
+
+- **官方依据**：
+  - [网页抓取](https://api-docs.deepseek.com/zh-cn/guides/fetch)：`POST
+    https://api.deepseek.com/v1/tools/fetch`，body `{"url": "<http(s) URL>"}`，
+    返回 `{"title": "...", "content": "<Markdown 正文>"}`，Bearer 鉴权；
+  - [网页搜索](https://api-docs.deepseek.com/zh-cn/guides/search)：Search API
+    请求支持 `type`（`text` / `text_to_image` / `image_to_image`）、`query`
+    （支持 `site:`、`-site:`、引号等操作符）、`count`（1–50，默认 10）、
+    `ori_question`（触发搜索的用户原始问题，帮助理解意图）、`need_content`
+    （true 时在 `content` 返回正文）；结果中 `summary` 为 600–800 字符的长摘要，
+    官方标注“适用于给模型阅读”（`snippet` 只有 100–200 字符）；账号 QPS 上限 100；
+  - **计费差异（重要）**：客户端直调 Search API **按成功请求收费，5 元/1000 次**
+    （仅 200 且 `results` 非空计费），不按条数计费；Fetch 的错误与计费细节以官方
+    页面为准（实现前再核对一次 Fetch 计费小节）。
+- **DSH 对照设计**：提供成对工具 `web_search` 与 `web_fetch`；`web-deepseek-api`
+  中 Search API 支持 `count`（最多 50）、`ori_question`（截取用户问题前 128 字符）、
+  `searchRequestsPerSecond` 客户端限流、独立配置 `fetchBaseURL`/`fetchApiKeyEnv`。
+- **景现状（已验证）**：
+  - 没有网页抓取工具，模型读全文只能靠 `shell` 跑 `curl`（触发 shell 审批、带回
+    HTML 标签/脚本垃圾）或屏幕 OCR；
+  - `web_search` 写死 `{"query": q, "count": 10, "need_content": false}`，未传
+    `ori_question`（`agent.cpp` 3006–3010 行）；
+  - **`summary` 被 `truncate_text(summary, 800)` 按字节截断**（`agent.cpp` 3093 行）：
+    UTF-8 中文每字 3 字节，**600–800 字的中文长摘要会被砍到只剩约 260 字**；
+  - 工具描述未提示模型可以使用 `site:` 等搜索操作符（`agent.cpp` 1423–1432 行）。
+- **最小改法**：
+  1. 新增内置工具 **`web_fetch`**（参数 `url` 必填，可选 `max_chars` 默认如 20000
+     按字符截断）：调用 `POST /v1/tools/fetch`，复用 DeepSeek 凭据但**不弹 shell
+     审批**（与现有 `web_search` 一致，属只读外部获取，结果提示模型按外部不可信
+     数据处理并引用 URL）；超长正文可存入 `artifact` 并返回前部预览 + `artifact_id`
+     （复用景现有 artifact 机制，避免一次塞爆上下文）。
+  2. 修 `web_search`：`summary` 不再用 800 字节截断（改为按 Unicode 码点最多
+     800–1000 **字符**或直接保留完整 `summary`，合并总数仍限制 10 条）；请求体
+     增加 `ori_question`（从当前回合用户愿望文本截取前 128–500 字符，通过参数或
+     运行时上下文传入 `perform_web_search_query`）；给 `web_search` 增加可选参数
+     `count`（1–50，默认 10）和可选 `need_content`（默认 false，说明开启后单条
+     返回正文片段更长）；工具描述补充 `site:example.com` 等常用语法示例。
+  3. 给 Search/Fetch 设置独立的短超时（如 30s，不复用模型长流超时），429 按
+     `DS-A4` 的 `Retry-After` 重试；搜索结果为空数组时明确提示“未找到结果（本次
+     按官方规则不计费）”。
+- **验收标准与测试**：假 Search/Fetch HTTP 服务测试 URL、参数与鉴权头正确；
+  600 字中文 `summary` 完整进入模型工具结果（不再被砍成 260 字）；`web_fetch`
+  返回 Markdown 并能经 artifact 读取全文。
+
+### DS-B3 接入免费原生会话标题（`title: {"enabled": true}`）
+
+- **官方依据**：[会话标题](https://api-docs.deepseek.com/zh-cn/guides/conversation_title)
+  ——**Chat Completions 支持**：请求加 `"title": {"enabled": true}`，模型回答时
+  顺带生成标题，**无需额外请求、标题不计费**；流式在最后一个 chunk 的 `delta.title`
+  中返回。官方建议只在会话第一次请求开启（回答结束后服务端最多等标题 5 秒），
+  拒答/出错时可能不带标题，需自行兜底。
+- **景现状（已验证）**：会话标题只取用户首条消息的前 **24 个 Unicode 字符**
+  （`session_store.cpp` 268 行 `session_title_from`），无语义总结。
+- **最小改法**：
+  1. 判定“会话首次模型请求”（如当前会话还没有任何 assistant 事件，或尚未
+     记录过已获取原生标题标志）时，在请求 JSON 加 `"title": {"enabled": true}`。
+  2. SSE 解析器在 `delta` 中识别 `delta.title`（字符串且非空），保存到
+     `title_` 字段并随 `response` 的 `message.title` 或顶层可选字段返回；在
+     `run_turn` 完成时若拿到非空标题且该会话仍是默认/初始标题，则调用
+     `SessionStore` 更新会话标题并刷新左栏列表与 World `jing.window` 描述。
+  3. 兜底：未返回标题（拒答、超时、旧会话非首轮）时继续用现有 24 字截断，不报错。
+  4. 注意：DSH 的 `in-history` 压缩等场景不要求标题，开启标题会让最后一个响应
+     稍等（最多 5s），因此严格只在首轮开启一次。
+- **验收标准与测试**：假 SSE 最后一个 chunk `delta` 携带 `title` 时，断言会话
+  标题更新为模型返回值，且第二次请求不再带 `title.enabled`；无 `title` 字段时
+  回退正常不报错。真实 API 验证一次首轮标题生成。
+
+### DS-B4 压缩摘要请求治理（去掉全量 tools、放宽输出上限、禁止失败丢历史）
+
+- **景现状（已验证，`agent.cpp` 6030–6100、8725–8745 行）**：
+  - 压缩摘要请求 `summary_tools` 塞入了**全部 64 个基础工具 + 动态工具 schema**
+    （`tools_description()` + `dynamic_tools()`）；
+  - `max_tokens` 硬编码 **`2048`**，一旦模型摘要超过 2048 token 触发
+    `finish_reason == "length"`，摘要直接判失败（`agent.cpp` 2521–2523 行）；
+  - 摘要带 `tools` 还可能让模型真的返回 `tool_calls` 而无正文，被判“摘要为空”；
+  - 摘要同样受 120s 总超时限制（`DS-A2` 修后会好转）；
+  - 自动压缩失败后，`context_history` 截断分支与上下文溢出重试分支会**直接缩小
+    历史窗口丢弃旧消息**（虽有 system 提示说可用 `session_search` 找回，但模型
+    推理上下文已不完整）。
+- **DSH 对照设计**：压缩策略显式保证 `contextWindow` 给摘要留足 `minSummaryTokens`
+  与输出余量；摘要按明确预算生成，摘要请求标记用途 `purpose: 'compaction'`；
+  摘要质量与保留比例（`retainTail`）绑定配置校验。
+- **最小改法**：
+  1. 摘要请求**不传 `tools`**（或显式 `"tool_choice": "none"` 且不传 `tools`，以
+     实测最稳者为准），`reasoning_effort` 非 Kimi 用 `"none"`（合法）保持快速；
+  2. `max_tokens` 改为可配置 `summary_max_tokens`（默认 **8192**，允许 4096–32768），
+     按历史长度动态上浮但不超过模型 `max_output_tokens`；出现 `length` 时允许
+     “基于已生成部分重试一次更长摘要或分段合并”，不要立即宣告压缩失败；
+  3. 摘要失败（网络/超时/格式）时，默认**保留原历史并缩短当次返回给模型的窗口**
+     只能作为最后兜底，且要发出显眼的 `context_compaction_failed` 事件让用户知道
+     “本次未压缩成功，临时裁剪了上下文”，不要静默丢历史。
+- **验收标准与测试**：断言摘要 HTTP 请求体不含 `tools`（或 `tool_choice` 为
+  `none`），`max_tokens` 为配置值；模拟摘要超时/500 时原历史事件与可恢复性不受损。
+
+### DS-B5 对齐 DeepSeek 原生 `latest_reminder` 用户元信息角色与 system 边界
+
+- **官方依据**：[用户元信息标记](https://api-docs.deepseek.com/zh-cn/guides/latest_reminder)
+  ——Chat Completions 与 Messages API 均支持：
+  - `{"role": "latest_reminder", "content": "YYYY-MM-DD,星期X,<location>,Web,中文"}`，
+    放在所属 `user` 消息**紧前方**；`<location>` 可为空字符串，`platform` 取
+    `App` 或 `Web`；
+  - 官方建议每轮携带并**随历史一起回传之前各轮的消息**（不回传会降低上下文缓存
+    命中）；`content` 必须是字符串（否则 422），格式错返回 400；**后面必须紧跟
+    一条 `user` 消息**（不能放在 `tool_use`/`tool_calls` 与 `tool_result` 之间）。
+- **关联事实**：官方 `/models` 示例中 `deepseek-v4-pro` 的
+  `api_capabilities.anthropic_messages.system_prompt_update` 是 **`leading-only`**
+  （只把开头 system 当提示更新），`deepseek-flash` 是 `in-history`（最新 system
+  消息更新当前生效 system 提示）。景目前对两种模型都在历史末尾放 `role: system`
+  消息。
+- **景现状（已验证）**：`agent.cpp` 8484–8565 行每步生成一条末尾
+  `{"role": "system", "content": "当前时间：YYYY-MM-DD HH:MM:SS ...（含秒）..."}`。
+- **最小改法**：
+  1. 把日期/星期/语言/平台改为官方 `latest_reminder` 格式，**放在每个真实 `user`
+     消息（愿望）紧前面**，内容按“轮”固定（格式 `YYYY-MM-DD,星期X,,App,中文`，
+     不带秒级时间戳），并随 `history_` 一起持久化与回传（保证落盘缓存单元可复用）；
+  2. 工具循环中的每步动态信息（上次请求 `prompt_tokens` 用量、待办清单变更提示）
+     保留在末尾一条消息，但需用假模型或真机验证：DeepSeek Chat Completions 在
+     `tools` 循环中末尾放 `role: system` 还是把上下文状态放进当前最后一个非
+     工具冲突位置更稳（**待实测** DeepSeek 是否接受末尾 system 及其指令遵循度；
+     如不稳定可改为轻量 `user` 包裹或仅在有显著变化时更新待办提示）；
+  3. 不要把 `latest_reminder` 插入到 `assistant(tool_calls)` 与 `tool` 结果之间，
+     也不要让历史截断在 `latest_reminder` 与其配对的 `user` 之间切开（扩展现有
+     `context_history` 的孤儿消息跳过规则）。
+- **验收标准与测试**：断言每个 `latest_reminder` 后紧跟 `user` 且不含秒级时间戳，
+  截断后首条非 system 消息不会单独剩一个 `latest_reminder`；真实 API 验证 200
+  不返回 400/422。
+
+### DS-B6 凭据与 origin 绑定、稳定匿名 `user_id` 与真实客户端 `User-Agent`
+
+- **官方依据**：[限速与隔离](https://api-docs.deepseek.com/zh-cn/quick_start/rate_limit)
+  说明公开参数 **`user_id`**（Chat Completions 顶层字段）用于内容安全隔离、
+  **KVCache 隔离**、调度隔离；建议仅字母数字/`_`/`-`、≤512 字节、不含隐私。
+- **DSH 对照设计**：凭据服务按目标 URL origin 决定是否释放 API key / 账号 token
+  （密钥只发给该 baseURL 所属 origin，拒绝内嵌凭据 URL 与重定向）；账号 token 有
+  `inferenceOrigin` 限制；发送 Harness home 级**稳定匿名 UUID** 作为用户标识；
+  发送明确的 `User-Agent`（`product/version (+url)` 形式）。
+- **景现状（已验证）**：
+  - `build_model_request` 只要非 Kimi 就用 `settings.endpoint`（可由 `JING_ENDPOINT`
+    或 `--endpoint` 改成任意第三方 URL），`append_auth_headers` 直接发
+    `account_token` 或 `api_key`——**若用户为调试把 endpoint 指到第三方代理，账号
+    token 会原样发给该第三方**（虽已关闭重定向，但首跳就已外发）；
+  - 模型请求 `User-Agent` 写死为 `Mozilla/5.0 ... Chrome/130.0 ...` 浏览器 UA
+    （`agent.cpp` 2460 行），同时又带 `x-client-platform: desktop-linux`，身份
+    信号互相矛盾；
+  - 未发送 `user_id`。
+- **最小改法**：
+  1. **凭据 origin 守卫**：`account_token` 仅允许发往官方许可的 DeepSeek origin
+     （默认 `https://api.deepseek.com`，或官方文档认可的子域），若 `endpoint`
+     指向非官方主机而持有的是账号 token，则拒绝发送账号 token 并给出明确错误
+     （提示改用该网关自己的 API key）；API key 仅对配置的 `endpoint` 所属 origin
+     释放（自洽一致，不为别的 origin 取 key）。
+  2. `User-Agent` 改为 `libliui-jing/<version> (Linux; Wayland)` 之类的明确客户端
+     标识（版本号可复用 `x-client-version` 来源）。
+  3. 生成并持久化一个**状态目录/安装级稳定匿名 UUID**（去掉花括号，符合
+     `[A-Za-z0-9_-]` 字符集），作为每次 DeepSeek 请求的顶层 `"user_id"` 发送；
+     **同一安装所有会话共用一个 `user_id`**，避免按 `user_id` 的 KVCache 隔离把
+     公共 system/tools 缓存切碎（**此点与 KVCache 隔离的实际效果可在接入后观察
+     缓存命中率验证**）。
+- **验收标准与测试**：断言非官方 `endpoint` + 账号 token 被拒绝且请求未发出；
+  不同会话请求 `user_id` 一致且不含路径等隐私；`User-Agent` 不再是 Chrome UA。
+
+### DS-B7 可观测性与诊断：记录官方请求/追踪 ID、缓存命中率与用量口径
+
+- **DSH 对照设计**：`llm-deepseek` 从响应头读取 `x-ds-trace-id` 与 `x-ds-request-id`
+  （后备读取 `request-id`、`x-request-id`、`x-deepseek-request-id`），无论成功或
+  失败（含流超时/中断/协议错误）都随该次尝试记录进会话日志，供用户报障定位。
+- **景现状（已验证）**：`libliui_net` 已收集响应头（`src/net/http.cpp` 有
+  `CURLOPT_HEADERFUNCTION write_headers`），但 `perform_openai_stream` 未提取任何
+  追踪头；用量事件有 `prompt_tokens`、`completion_tokens`、`cached_prompt_tokens`，
+  但展示层没有直接算缓存命中率，重试消耗也没有单独汇总（失败尝试的 token 消耗
+  不可见）。
+- **最小改法**：
+  1. 提取 `x-ds-request-id` / `x-ds-trace-id`（及后备头）写入每次模型尝试事件
+     （成功、失败、重试均记录），错误展示详情里带上这两个 ID 方便用户复制给官方。
+  2. 用量面板/状态栏补充：`缓存命中率 = hit / (hit + miss)`（DeepSeek Chat
+     Completions 返回 `prompt_cache_hit_tokens` 与 `prompt_cache_miss_tokens`，
+     优先读这两个字段算分母，比单看 `prompt_tokens` 推算更准）、本回合累计输入/
+     命中/输出 token 与失败尝试次数。
+- **验收标准与测试**：假服务响应头带 `x-ds-request-id: test-123` 时断言错误与
+  usage 事件包含该 ID；缓存命中百分比计算分母正确。
+
+---
+
+## 4. C 类：多模态、文档与高级 DeepSeek 能力（P1.5 / P2）
+
+### DS-C1 图片输入按模型能力自动开启 + 官方像素/token 预算 + 放开工具图片 + 历史图片 offload
+
+- **官方依据**（[图像理解](https://api-docs.deepseek.com/zh-cn/guides/vision)，
+  **Chat Completions 原生支持**）：
+  - `deepseek-flash` 支持图片（JPEG/PNG/GIF/WebP），`deepseek-v4-pro` 官方列表
+    `input_modalities` 仅为 `["text"]`；
+  - 格式为标准 OpenAI `image_url`（`data:...;base64,...` 或外部 `https://` URL），
+    支持 `detail` 字段：`"low"`（缩到 512×512 更省更快）/ `"high"` 或 `"original"`；
+  - 官方视觉 token 规则：小图（小于约 544×544）等比放大，大图等比缩到总像素约
+    **1300×1300**，**每张图最多约 1024 token**；
+  - 限制：内联请求体总大小 **48 MiB**；base64/URL 单图最大 **32 MiB**；`file_id`
+    单图可达 **64 MiB**；单请求最多 **600** 张图；**15 张及以上时图片单边最长
+    4096 像素**（少于 15 张单边最长 8192 像素）；
+  - 位置规则：图片可出现在 **`user`、`system` 和 `tool`（工具结果）**消息中；
+    **`assistant` 消息携带图片会返回 400**。
+- **DSH 对照设计（值得借鉴的核心）**：
+  - 按模型目录 `inputModalities` 决定能否发图；纯文本路由收到图片自动替换成稳定
+    文本占位符（保留附件 id、尺寸、路径信息）而不是报错或硬塞图；
+  - 请求前按视觉网格（14px patch、3:1 降采样、单图最多 1024 token）把图片缩放成
+    **确定性的请求版本**（例如 16:9 发约 1708×961 对应网格，正方形约 1302×1302；
+    alpha 图用 WebP，不透明图用 JPEG 质量阶梯 85/75/60 向目标体积收敛），确保同一
+    张图每次编码出的字节完全一致（否则图片块字节变了会影响缓存单元匹配）；
+  - 每张保留图片前附一小段文本句柄（附件 id + 实际发送尺寸 + 可读路径），让模型
+    知道图是什么、原图在哪；
+  - **分阶量子 offload 保护缓存**：图片超预算时不每加一张图就挤掉最旧一张（那样
+    每步历史都在变），而是按**固定步长量子**（如数量按 20 张一档、字节按 64 MiB
+    一档）把最旧前缀的一批图片一次性替换为占位文本，减少抖动次数；
+  - 每张图片硬上限 32 MiB，请求图片总预算与数量高水位（默认参考：Files 模式
+    128 MiB / inline base64 模式 20 MiB、600 张）。
+- **景现状（已验证）**：
+  - `encode_media_messages`（`agent.cpp` 8251 行）调用 `main.cpp` 24390 行的
+    `media_encoder`，编码结果本身是标准 `image_url` base64（格式正确）；
+  - 但开关是全局环境变量 `JING_MODEL_IMAGE=1`（`main.cpp` 24380 行），不设就一律
+    报“当前模型未启用原生图片输入”；设了之后不区分模型是不是纯文本；
+  - 强制 `message.role == "user"`，非 user 带 media 直接报错（`agent.cpp` 8262 行），
+    **不允许 `tool` 消息返回图片**——而景本身有 `desktop_observe` 屏幕捕获工具，
+    却无法把截屏图片直接作为工具结果喂给模型看，只能先存 artifact 再让用户手动
+    以图片形式发愿望，链路割裂；
+  - 原图最高 16 MiB 直接 base64，无缩放预算、无张数/总字节预算、无历史图片
+    offload，多图会话请求体线性膨胀；文档自注“真实第三方视觉模型未验证”。
+- **最小改法**（建议在 `ARCH-2` 的 `ModelProfile.supports_image` 之上实现）：
+  1. `supports_image` 从模型目录（`DS-B1`）或内置已知模型能力读取，取代
+     `JING_MODEL_IMAGE` 一刀切（保留环境变量作显式覆盖/强制关闭）；
+  2. `encode_media_messages` 放开 `tool` 消息图片（Chat Completions 中 `tool`
+     消息带图的格式需先实测官方 `content` 数组结构，或用 `user` 紧随消息承载的
+     兼容形式——**实现前必须对 `tool` 图片块格式做官方 API 实测**），同时严守
+     **绝不向 `assistant` 消息放图片**；纯文本模型收到图片统一替换为文本占位符。
+  3. 接入本地图片预处理（仓库已有 `libpng`/`libjpeg-turbo` 链接基础）缩放到官方
+     1024-token 等效像素网格并**确定性编码**（固定格式与质量参数），加 `detail`
+     选项（设置面板或默认 `auto`/`high`，长截图可 `low`）。
+  4. 历史图片保留策略：最近 N 张图（如默认 20 张 / inline 20 MiB 高水位）保留
+     图像，超出部分按固定量子步长替换为文本占位（含原 `artifact_id` 便于模型用
+     `artifact_read` 或让用户重发），避免每步改动历史前缀。
+- **验收标准与测试**：本地真实 `deepseek-flash` 图片问答实测通过；`deepseek-v4-pro`
+  自动降级占位不报错；多轮带图会话请求体大小有上界，未触发 offload 阈值时历史
+  图片字节逐字节不变（验证缓存前缀稳定）。
+
+### DS-C2 接入 Files API 与 `file_id` 复用缓存
+
+- **官方依据**（[Files API](https://api-docs.deepseek.com/zh-cn/guides/files_api)，
+  **OpenAI 兼容端点**）：
+  - 上传：`POST https://api.deepseek.com/files`，`multipart/form-data`；
+    **表单字段 `purpose` 必须放在 `file` 字段之前**（官方明确强调，顺序错会 400）；
+  - `purpose` 取值：
+    - `user_data`：图片（JPEG/PNG/GIF/WebP）、纯文本（txt/md/csv/json/代码等）、
+      表格（XLSX/XLS）与电子书（EPUB/MOBI）——**注意 PDF/Word/PPT 用 `user_data`
+      会返回 400**；
+    - `text_recognition` / `rich_layout_recognition`：PDF、Word（DOC/DOCX）、
+      PowerPoint（PPT/PPTX）及图片（用于文档解析，见 `DS-C3`）；
+  - 过期时间：`expires_after[anchor]=created_at` + `expires_after[seconds]`
+    （3600–2592000 秒，即 **1 小时–30 天**）；不传则永久有效；
+  - 大小与配额：图片单文件 ≤ **64 MiB**，PDF/Word/PPT ≤ **100 MiB**，纯文本/表格/
+    电子书 ≤ **32 MiB**；单用户最大存储 **25 GiB**、最大文件数 **10,000 个**；
+    上传超时限制：文档类需 120 秒内传完，其他类 10 分钟内传完；
+  - 管理接口：`GET /files`（分页 `after`、`limit`、`order`、`purpose`）、
+    `GET /files/{id}`、`DELETE /files/{id}`（删除返回 `{id, type:"file_deleted"}`）；
+  - 对话引用（Chat Completions）：图片用 `{"type":"file","file_id":"file-api-..."}`
+    （也支持 `{"type":"file","file_data":"data:..."}` 内联二选一）；引用方式以
+    官方[图像理解](https://api-docs.deepseek.com/zh-cn/guides/vision)与[文件解析](https://api-docs.deepseek.com/zh-cn/guides/document_parsing)
+    页面为准。
+- **DSH 对照设计（Files 工程细节非常完整，`llm-deepseek/src/file-store.ts`）**：
+  - `file_id` 缓存键按 **端点 + 凭据指纹哈希** 隔离（绝不跨账号/跨 baseURL 复用），
+    本地不存原始凭据；
+  - 请求显式带 `expires_after`（DSH 默认 7 天），本地复用期限按上传时间计算，
+    **到期前 1 小时主动刷新重传**（因为 Files 元数据不回传真实远端删除时间）；
+  - singleflight 合并同一张图片的并发上传解析；遇到服务端“陈旧 file_id / 文件
+    不存在”错误时使对应缓存失效并重传一次；
+  - **配额恢复**：上传遇存储配额错误时自动删除一批**由本客户端上传管理的最旧
+    文件**（DSH 默认一批 100 个）腾出名额再重试（带总重试次数上限）；
+  - 上传遇 429 按 `Retry-After` 限流重试（总次数有限，如每图最多额外 2 次）；
+  - 上传失败/超时回退内联 base64 时，**整份模型请求统一用内联模式，不混用
+    `file_id` 与内联**；连续上传超时后按 1、2、4、8… 次跳过上传（指数退避跳过），
+    实际上传成功后清零超时计数。
+- **景现状**：完全没有 Files API、上传管理、`file_id` 缓存或配额概念；图片只走
+  base64 内联。
+- **最小改法**：
+  1. 在景应用层新增 `deepseek_files.cpp/hpp`（不放进 `libliui_core`）：实现
+     multipart 上传（手写 `multipart/form-data` 或用 libcurl `CURLOPT_MIME` ——
+     需在 `libliui_net` 支持 multipart 表单或直接用 libcurl easy 接口封装一个
+     内部函数，`purpose` 字段确保先于 `file` 写入 body）。
+  2. 本地小表（或 JSON 文件）记录 `{file_hash(sha256+purpose), endpoint, 凭据摘要
+     哈希 -> file_id, uploaded_at, local_expires_at}`；凭据变化或 endpoint 变化
+     绝不复用 `file_id`；到期前 1 小时重传。
+  3. 上传请求设置 `expires_after[anchor]=created_at` 与 `expires_after[seconds]`
+     （默认 7 天，与本地复用期一致）；配 20–30s 上传超时（大图放宽），失败回退
+     inline base64；遇到配额 4xx/5xx 错误时清理自己记录的最早 N 个远端文件重试
+     （只删本工具记录过的 `file_id`，绝不碰用户其它来源文件）。
+- **验收标准与测试**：本地假 Files HTTP 服务（解析 multipart body）验证
+  `purpose` 在 `file` 前、字段值正确、过期参数正确；缓存命中不重复上传；伪造
+  “文件不存在”响应触发自动重传一次；配额错误触发最旧文件清理与重试且不删未
+  记录文件。
+
+### DS-C3 文档上传与官方文档解析问答（PDF / Word / PPT / 表格 / 电子书）
+
+- **官方依据**（[文件解析](https://api-docs.deepseek.com/zh-cn/guides/document_parsing)）：
+  - 与 DeepSeek 网页端上传文件一致：上传到 Files API 时即由服务端完成解析，
+    解析成功后返回 `file_id`（用户消息引用 `file_id` 提问，Chat Completions、
+    Messages、Responses 三协议均支持；Chat Completions 下用 `file` 内容块引用
+    `file_id`）；
+  - 解析方式选择：
+    - `text_recognition`：只把文字给模型（文档中的图表/照片丢弃），适合合同、
+      论文、纯文字扫描件，更省 token；
+    - `rich_layout_recognition`：**文字 + 文档内图表自动裁剪后按原位置一起给
+      模型看**（裁出的图计入输入 token 与图片张数上限），适合财报、PPT、说明书；
+  - 大小限制：PDF/Word/PPT ≤ 100 MiB；纯文本/表格/电子书 ≤ 32 MiB；
+  - 超时与计费注意：解析期间服务端不发送任何数据直到完成；**客户端中途断开时
+    服务端仍会继续解析且解析成功后照常计费保存**（上传失败的文件不保存不计费）；
+    原始文件与解析结果不支持下载回传。
+- **景现状**：没有文档上传/引用工具或附件入口；处理 PDF 只能靠本地 shell 调
+  `pdftotext` / LibreOffice（若环境有装）或 OCR 截图，表格和图文混排信息大量丢失。
+- **最小改法**：
+  1. 依赖 `DS-C2` Files 上传器；在设置面板“工作区”或输入框附件入口支持选择
+     PDF/DOCX/PPTX/XLSX/EPUB/TXT 等文件上传（同时 RPC `prompt` 支持 `file_path`
+     或 `file_artifact_id`）；
+  2. 提供两种模式（默认或按扩展名推荐）：
+     - 默认 `text_recognition`（文字类文档省 token）；
+     - 用户选择“包含图表/图片理解”或 Agent 工具判断需要看图时用
+       `rich_layout_recognition`。
+  3. 在 `user` 消息里放置文件引用块 + 用户愿望文本块；把 `file_id`、原文件名、
+     解析方式记录到景的 artifact / 事件元数据（**原始文件仍在本机工作区/指定
+     路径，景本地持久化保留原始文件或哈希关联，因为远端原始文件不可下载**）。
+  4. 超时与防重复计费：文档上传+解析 HTTP 总超时设足（如 300s），且该请求**断流/
+     超时后不盲目自动重试上传**（官方明确说断开也会继续解析并计费——应先提示
+     用户“解析可能仍在服务端进行”，或先调用 `GET /files` 按文件名/时间查询是否
+     已生成对应 `file_id` 再决定是否重传，**此去重策略需实测验证**）。
+- **验收标准与测试**：真实 API 上传一份含图表的 PDF 用两种 `purpose` 提问，验证
+  `rich_layout_recognition` 能答出图中数据；上传中断后的防重复计费逻辑按实测结果
+  工作；本地 artifact 记录完整可追溯。
+
+### DS-C4（可选 / 低优先）免费服务端联网模式与云端 OCR 补充
+
+- **A. 服务端联网模式（适合“免搜索次费”的对话式联网场景）**
+  - 官方依据：
+    - [联网工具](https://api-docs.deepseek.com/zh-cn/guides/web_tools)：声明
+      `{"type": "deepseek_web_search"}` 与 `{"type": "deepseek_read_url"}`（Chat
+      Completions 工具项不带 `name` 或按 schema 要求），支持 `deepseek-flash`；
+      有普通搜索、**开启思考时的深度思考搜索**（模型边推理边搜索/开网页/页内查找）
+      与阅读链接；**模型通过服务端工具执行的搜索/抓取不计次费，只计模型 token**
+      （对比客户端 Search API 5 元/千次）。
+    - **官方定位提醒**：官方明确写“这两个工具为对话场景（构建 Chatbot）设计；
+      如果要在 Agent 或自己的程序里搜索和抓取网页，请使用 Search 与 Fetch API”。
+    - Chat Completions 专有回传格式（已核对官方文档）：
+      - 流式中工具过程通过 choice 上与 `delta` **并列**的 `server_tool_event` 发送
+        （`step_reasoning_done` / `call_started` / `call_completed`）；
+      - 完整 `server_tool_calls` 与引用 `annotations` **只在带 `finish_reason` 的
+        最后一个 chunk 的 `delta` 中一次性发送**；
+      - `message.reasoning_content` 只含最后一步思考；多轮回传必须把 assistant
+        消息连同 **`server_tool_calls` 原样回传**（服务端用其中的 `signature` 还原
+        读过的网页；丢弃 `server_tool_calls` 会导致之前读过的网页不再进上下文）；
+      - `tool_choice` 不能指定这两个工具名（否则 400）；`deepseek-v4-pro` 建议不
+        作为目标（官方写“请使用 `deepseek-flash` 模型”）。
+  - 景现状与缺口：不支持上述任何 `server_tool_*` 解析与回传。若直接把这两个
+    type 塞进现有 `tools` 数组，UI 看不到引用角标来源，多轮历史也会丢已读网页。
+  - 建议落地方式：**做成独立的“联网问答模式”（开关或会话模式，类似官方网页版
+    联网对话）**，不与 71 个本地执行工具的 Agent 回合强行混跑；实现时新增
+    `server_tool_event` 流事件解析（UI 显示“正在搜索：xxx / 已读完某网页”卡片）、
+    `delta.server_tool_calls` 与 `annotations` 保存进 assistant 历史并在后续请求
+    原样回传、`url_citation` 在回答下方渲染引用链接列表。启用前必须做真实 API
+    多轮搜索+链接阅读冒烟。
+- **B. 云端 OCR API 补充（低优先）**
+  - 官方[ OCR 指南](https://api-docs.deepseek.com/zh-cn/guides/ocr)：
+    `POST https://api.deepseek.com/v1/tools/ocr`（multipart，字段 `file` 与
+    `purpose`），支持 PDF/Word/PPT/图片，≤100 MiB、≤1000 页，总时长上限 180 秒，
+    按页返回文字；不存 Files API、不喂模型；服务端识别时持续发换行保活。
+  - 景现状：本地屏幕 OCR 用 Tesseract（离线免费、低延迟，继续保留用于
+    `desktop_observe`）。仅在以后有批量识别中文扫描 PDF/古籍需求时再加可选工具
+    `ocr_document`，不要替换本地截屏 OCR 链路。
+
+---
+
+## 5. D 类：架构不合理处与结构改进待办（ARCH）
+
+以下问题不是“不像 DSH”，而是**在景自身代码与演进中已经造成实际 bug、维护阻力
+或可靠性隐患**的结构性问题。改进全部在景自身的 C++ 原生体系内完成，不引入外部
+框架。
+
+### ARCH-1 `main.cpp` 单文件 28,379 行巨石（最大维护瓶颈）
+
+- **现状（已验证）**：[`main.cpp`](../examples/jing/main.cpp) 28,379 行，单文件
+  混合承担：三栏窗口绘制与文本布局缓存、所有鼠标/键盘/IME 输入分发、设置/备份/
+  恢复/记忆/作业面板状态、World/Agency 节点投影与 action 回调、本地 JSONL RPC
+  客户端处理、多客户端远程 RPC server（含 writer 线程、锁仲裁、队列广播）、
+  远程会话客户端镜像与 artifact 拉取、桌面入口/单实例锁、Agent 生命周期与模型
+  回调装配。
+- **带来的实际后果**：
+  - 编译单元过大：改一行 UI 颜色或 RPC 字段都要重编 2.8 万行 TU，日常迭代慢；
+  - 职责边界模糊，不同模块靠互相访问同一个巨型状态结构体的字段通信（例如模型
+    回调 lambda 里手动抄 `settings` 再逐字段覆盖 `current.provider =
+    agent->provider()`、`current.kimi_api_key = ...`，`main.cpp` 25017–25023 行），
+    这类补丁式同步正是字段遗漏 bug 的温床；
+  - 并行开发或多个 Agent 同时改不同功能时极易在同一文件冲突；2.8 万行单文件
+    内的静态函数/常量难以被单元测试直接复用。
+- **目标方案（只拆文件与职责，不改功能与线程模型）**：
+  按现有代码块边界渐进拆分为 `examples/jing/` 下的独立翻译单元（每步拆分后独立
+  编译验证，不做一次性大重写）：
+  - `jing_app_state.hpp/.cpp`：应用级共享状态结构与设置读写；
+  - `app_model_bridge.hpp/.cpp`：模型 HTTP 回调装配、凭据快照获取、Provider/模型
+    切换 glue（消除散落的 `current = settings` 手工抄字段）；
+  - `app_world_projection.hpp/.cpp`：World 节点生成、`jing.*` action 与命令注册；
+  - `app_rpc_protocol.hpp/.cpp` + `app_rpc_server.hpp/.cpp`：多客户端 server hub、
+    会话锁与 FIFO 队列、writer 线程池（同时解决 `ARCH-8`）；
+  - `app_remote_client.hpp/.cpp`：`--remote-session` 客户端链路、镜像同步与
+    artifact 拉取；
+  - `app_panels_*.cpp`（设置、备份恢复、记忆待办、作业与归档面板）与
+    `app_composer.cpp`（底部输入区、模型/权限菜单）；
+  - `main.cpp` 最终收敛为**命令行解析 + 模式分发（GUI / RPC / 远程客户端）+
+    顶层装配**，控制在几千行以内。
+- **验收标准**：CMake 产物名与安装布局不变；每次拆分后 `libliui_jing` 构建通过、
+  现有 RPC/GUI Python 测试不删不改语义通过；拆分提交与功能提交分开（避免一次
+  commit 既移动代码又改逻辑导致 review 困难）。
+
+### ARCH-2 模型 Provider 用字符串二分硬编码，模型行为散落在几十个 if/else（所有适配事故的根源）
+
+- **现状（已验证）**：
+  - 系统只有 `settings_.provider` 字符串（`"kimi"` vs 其他），请求 endpoint 选择、
+    API key 选择、请求头构造、思考强度映射、缓存参数、是否保留 `reasoning_content`、
+    图片编码与否全靠 `provider == "kimi"` / `provider != "kimi"` 散点判断
+    （`agent.cpp` 2426–2468、6068、6079、6085、8636、8657 等）；
+  - 模型目录数组名 `kDeepSeekModels` 却装 `kimi-k3.1-pro`（`main.cpp` 525 行）；
+    `agent->provider()` 与会话当前模型 `active_model` 是两套状态，切换模型时的
+    同步靠 `main.cpp` 多处手工赋值维持；
+  - **已造成的实际 bug**：
+    1. **`fallback_models` 跨 provider 必坏**：候选模型循环里只执行
+       `request["model"] = candidate; active_model = candidate;`
+       （`agent.cpp` 8698–8702 行），而 `model_` 回调里 `current.provider` 仍取自
+       `agent->provider()` 不变（`main.cpp` 25021 行）——如果 `fallback_models`
+       里填了 Kimi 模型，模型名变成 `kimi-*` 但请求 URL、鉴权头、图片编码仍按
+       DeepSeek 发，必失败；历史清洗逻辑同样不随 candidate 切换；
+    2. **图片能力一刀切**：`JING_MODEL_IMAGE` 一个环境变量控制所有模型；
+    3. **DeepSeek 思维链被当 Kimi 对立面删掉**（`DS-A1`）：因为代码里只有
+       `is_kimi` / `非 kimi` 两种分支，没有“该模型是否要求回传 reasoning”这个
+       独立的模型能力维度。
+- **目标方案：引入不可变的 `ResolvedModelProfile` 模型快照（纯 C++ 值对象）**：
+  借鉴 DSH `resolveAdapterOptions()` 在每次操作开始时解析一份快照的思路，但用
+  几十行 C++ struct 实现，不引入 Cordis：
+  ```cpp
+  enum class ApiDialect { openai_chat_completions, anthropic_messages };
+  enum class ReasoningParamStyle { effort_only /* DeepSeek none/low/high/max */,
+                                   kimi_effort /* none 提升为 low */ };
+
+  struct ResolvedModelProfile {
+      std::string model_id;
+      std::string provider_id;          // 稳定路由 id，如 "deepseek-official" / "kimi"
+      ApiDialect api_dialect;           // 为将来 DS-E1 Messages 后端留接口
+      std::string chat_endpoint;        // 完整请求 URL（已按 dialect 确定）
+      CredentialKind credential_kind;   // account_token | bearer_api_key
+      std::string credential_value;     // 仅保存在本次请求快照内，不写入日志
+      ReasoningParamStyle reasoning_style;
+      bool send_prompt_cache_options = false; // Kimi K3 implicit cache
+      bool replay_reasoning_content = true;   // DeepSeek(带 tools) 与 Kimi K3 为 true
+      bool supports_image = false;
+      std::uint64_t context_window_tokens = 1048576;
+      std::uint32_t default_max_tokens = 0;   // 0 = 用服务端默认
+      std::uint32_t max_output_tokens_cap = 393216;
+  };
+  ```
+  - `resolve_model_profile(model_id, settings_snapshot, catalog_snapshot)` 为唯一
+    解析入口：回合开始与**每次切换候选 fallback 模型**时重新生成整个 profile
+    （URL、凭据类型与值、reasoning 回传、图片能力、窗口与上限随之**原子整体切换**）；
+  - `Agent` 与 HTTP 构造函数只读取 profile 字段，**删除全部散落的 `provider ==
+    "kimi"` 字符串比较**；请求执行中快照固定，进行中的流不受后续设置变更影响
+    （符合 DSH 也遵循的“在途请求用旧快照、下一请求用新配置”原则）。
+- **验收标准**：`fallback_models` 配置同 provider 与跨 provider 候选时，请求
+  URL、鉴权头、`reasoning_content` 保留策略、模型 id 四者始终一致；源码中不再
+  存在按模型名前缀临时决定 endpoint 的分支（`is_kimi_model` 只用于兼容旧配置
+  迁移或收进 `resolve_model_profile` 一处）。
+
+### ARCH-3 错误处理靠拼接字符串再“扫数字/找子串”猜原因
+
+- **现状（已验证）**：
+  - 模型 HTTP 错误被拼成字符串 `"模型 API 返回 HTTP 429: {...body...}"`
+    （`agent.cpp` 2938 行）；
+  - 重试判定函数（`agent.cpp` 560–586 行）在字符串里手动找数字字符解析出
+    `code` 来判断是不是 408/429/5xx；上下文超长也靠
+    `model_error_context_overflow(error)` 匹配错误文本子串（8720 行）；
+  - 流内 JSON `error` 与 HTTP 非 2xx 共用字符串返回，丢失 HTTP 状态码、响应头、
+    `request_id` 与 `Retry-After`。
+- **不合理之处**：字符串是人看的展示文本，把协议控制流建立在文案子串匹配上，
+  一旦服务端改措辞（或网关把错误返回成 HTML）就会出现“该重试不重试、不该重试
+  乱重试”或“上下文超长没触发压缩反而把会话报错终止”。景已经加了
+  `model_error_context_overflow` 和重试码补丁，正说明这种写法在不断打补丁。
+- **目标方案**：定义贯穿传输层到 UI 的结构化错误结构体：
+  ```cpp
+  enum class ModelErrorKind {
+      cancelled, missing_credential, auth, quota, rate_limit,
+      context_length, invalid_request, content_risk, refusal,
+      empty_response, invalid_tool_arguments, server, timeout_idle,
+      timeout_connect, network, protocol, unknown
+  };
+  struct ModelError {
+      ModelErrorKind kind;
+      int http_status = 0;              // 0 表示无 HTTP 响应（网络/超时）
+      std::optional<std::uint32_t> retry_after_ms;
+      std::string request_id;           // x-ds-request-id / x-request-id
+      std::string trace_id;             // x-ds-trace-id
+      std::string message;              // 面向人的摘要
+      std::string detail_excerpt;       // 原始错误体（有界截断，供展开）
+  };
+  ```
+  - `model_` 回调返回 `std::expected<nlohmann::json, ModelError>`；
+  - 重试器、`context_length` 压缩分支、401 账号失效处理只判断 `err.kind`；
+  - UI 按 `err.kind` 渲染中文标题与建议动作（充值/重登/稍后重试/查看详情），
+    原始 `detail_excerpt` 收进可展开详情。非流式 HTTP 客户端（Search/Fetch/Files/
+    `/models`）共用同一个错误解析 helper。
+- **验收标准**：假服务在 429 body 中不含数字或含误导性文字时仍能正确判为限流；
+  400 body 中含 `"context_length"` 字样但结构不同也有确定处理；所有重试判断点
+  不再出现从 `std::string` 扫数字的代码。
+
+### ARCH-4 网络层只有单一“总时长超时”且缺少面向 AI 流式的传输参数
+
+- **现状（已验证）**：`libliui_net` 的 `libliui_net_request` 只暴露一个
+  `timeout_ms`，直接赋给 `CURLOPT_TIMEOUT_MS`（
+  [`src/net/http.cpp`](../src/net/http.cpp) 228–234 行）。虽然 `libliui_net` 已有
+  `perform_stream` 流式分块接口，但超时语义是为短 HTTP 请求设计的总时长超时。
+- **不合理之处**：AI 流式响应的寿命是“分钟级甚至十几分钟”，健康与否取决于
+  **是否持续有字节到达（含 keep-alive）**，而不是总时长。网络层不提供流空闲
+  超时，导致上层 `Agent` 被迫用一个 120 秒总时长去套所有模型流式请求（`DS-A2`
+  的根因）；同时上层也无法分别设置连接超时与首字节前排队等待超时。
+- **目标方案（公共 ABI 需按仓库 ABI 政策增量演进）**：
+  - 在 `libliui_net` C ABI 请求结构尾部按 `struct_size` 兼容规则增量追加
+    `connect_timeout_ms`、`idle_timeout_ms`（0 表示不启用对应独立超时），C++
+    封装 `libliui::net::Request` 同步加字段，并更新 ABI 快照、索引、契约文档与
+    安装 smoke 测试（遵循 [`ABI-POLICY.md`](ABI-POLICY.md)）；
+  - 实现上保留 `timeout_ms`（总时长）用于 Search/Files 等短请求；`connect_timeout_ms`
+    用 `CURLOPT_CONNECTTIMEOUT_MS`；`idle_timeout_ms` 在 `CURLOPT_XFERINFOFUNCTION`
+    中结合最近一次下载字节计数的变化时间戳判定，且**连接建立阶段与流式阶段可
+    使用不同的空闲预算**（例如首字节前 600s，流开始后 300s）；
+  - 确保 `cancel` 回调、`timeout` 触发的取消与对端主动关闭在错误码上可区分。
+- **验收标准**：ABI 快照检查通过；`DS-A2` 所列网络层超时测试全部通过。
+
+### ARCH-5 `run_turn_impl` 650 行巨型单函数与工具执行串行/状态碎片
+
+- **现状（已验证）**：`agent.cpp` 的 `run_turn_impl` 从 8353 行延续到 9007 行，
+  单个函数约 **650 行**，内部混合：构建静态前缀、拼动态状态、计算历史预算与
+  触发压缩、重建 messages lambda（捕获十几个可变局部变量）、媒体编码、候选
+  模型外层循环 + 重试内层循环 + 上下文超长重试计数三层嵌套、usage 校准与统计、
+  工具循环与预算检查、队列消息追加。同时 `Agent` 类把跨步骤状态散落在
+  `last_prompt_tokens_`、`context_bytes_per_token_`、`context_prefix_start_`、
+  `effective_budget`（局部又被 lambda 按引用捕获）等处。
+- **不合理之处**：控制流极难推理（多层 `continue`/`break` 跨越“切候选模型”与
+  “重试当前模型”两层循环时容易跳错层级——例如 `candidate` 内层 `continue`
+  是在 `for (attempt)` 还是外层候选循环？这类嵌套阅读负担很重）；状态修改点
+  太多导致类似“切了模型没切历史预算”的 bug。
+- **工具执行现状**：模型返回多个 `tool_calls` 时严格 `for` 循环串行 `run_tool`
+  （`agent.cpp` 8938 行起），即便模型一次并行请求了 5 个只读检索/文件读取工具，
+  也要逐个等完。DeepSeek 思考模型在 Agent 场景下并行发起多个独立只读查询是常态。
+- **目标方案**：
+  1. 把模型请求生命周期拆成独立的 **`ModelRunner` 组件**（放在新文件
+     `model_runner.hpp/.cpp`，输入为 `messages + tools + ResolvedModelProfile +
+     cancel_token`，内部负责 SSE 解析、重试退避、超时、候选模型循环、usage 汇总，
+     输出 `ModelTurnResult { message, usage, request_id, trace_id, attempts }` 或
+     `ModelError`）——`DS-A1`～`DS-A5` 的逻辑集中在这一个可独立单元测试的组件里，
+     不必每次测试都拉起整个 `Agent`。
+  2. `run_turn_impl` 拆成命名清晰的小步骤（`prepare_turn_context()`、
+     `maybe_compact_if_needed()`、`execute_tool_calls()` 等），每步通过显式的
+     `TurnContext` 结构传递状态，减少按引用捕获的临时 lambda。
+  3. **工具并发（第二阶段优化，需保证确定性）**：给工具标注执行类别（只读无副作用
+     vs 写文件/shell/外部状态变更），对**同一批连续只读工具调用**允许小并发执行
+     （如默认最多 2–4 个 worker，受 `AgentSettings` 配置，默认先保守可设 1 关闭），
+     **但回写 `history_` 的 tool 消息顺序必须严格按模型返回 `tool_calls` 的原始
+     顺序**（结果先收齐再按 index 落历史，保证日志顺序、重放一致性与前缀缓存
+     确定性不受线程完成先后影响）；任何需要用户审批或写操作的工具仍严格串行并
+     按顺序触发审批，绝不并发弹多个审批窗。
+- **验收标准**：并发执行测试中断言无论工具耗时谁短谁长，`history_` 中 tool 消息
+  顺序始终与 `tool_calls` 数组顺序一一对应；审批交互在任何时刻最多只有一个挂起。
+
+### ARCH-6 模型历史 `history_` 后写覆盖与“启动顺序决定谁是写入者”的一致性隐患
+
+- **现状（文档自认 + 代码结构印证）**：
+  - `events` 表是 append-only，且在 `BEGIN IMMEDIATE` 事务里用 `MAX(seq)+1` 分配
+    序号，多写入者追加事件本身不会撞唯一约束（`JING.md` 2249–2252 行说明）；
+  - 但 Agent 的模型历史 `history_` 持久化是 **`agent` 历史后写覆盖先写**
+    （`JING.md` 2251 行原文：“`agent` 历史仍是后写覆盖先写，所以仍推荐单一写入者”）；
+  - 本地普通窗口与守护进程的单写入者切换**依赖启动先后顺序**：若本机守护进程
+    先跑，后开的窗口自动变成客户端走 `rpc-server.sock`；但如果窗口先开着直写，
+    守护进程之后才启动，**已开的窗口不会自动切到客户端模式，必须重启窗口**
+    （`JING.md` 2245–2247 行明确记载）——这个窗口期内两个进程都在直写同一状态
+    目录，后结束的进程会把旧内存 `history_` 整体覆盖写回，**抹掉另一个进程刚
+    追加的模型历史步骤**（事件流里可能还在，但恢复给模型的历史被回滚了）。
+- **不合理之处**：景把“机器记忆：不丢、可恢复、来源链完整”作为核心北极星，却
+  让模型真正消费的历史存在“内存快照最后写赢”的双写覆盖窗口；同时客户端模式与
+  直写模式的切换具有隐式启动顺序依赖，用户很难察觉自己处在双写窗口里。
+- **目标方案（不推翻 SessionStore 表，先消除覆盖语义）**：
+  1. **历史版本化 CAS**：给会话持久化历史记录增加单调递增的 `history_version`
+     （或绑定最后一条已消费事件的 `seq`），写入时在同一 SQLite `BEGIN IMMEDIATE`
+     事务里校验 `current_version == expected_version`，不符则拒绝覆盖并重新加载
+     最新事件重放/合并（乐观锁），彻底消灭后写盲覆盖；
+  2. **历史可从 append-only 事件重建**：把恢复给模型的 `history_` 视为由持久化
+     `events`（user/assistant/tool/compaction 事件）**确定性投影**出的缓存视图
+     （进程启动或发生冲突时按 `session_id` 顺序 fold 事件得到模型消息列表），
+     而不是一份独立可变的内存真源；压缩摘要同样作为一条持久化压缩事件落库，重放
+     到压缩点时用摘要替换前缀即可；
+  3. **统一本地窗口连接策略**：本地窗口启动时永远先探测权威写入者（socket 是否
+     存在/锁是否被持有），并监听一个轻量本机通知或定期探测；若本机窗口直写期间
+     有守护进程启动，新守护进程改为**复用已持锁进程的 socket 中继或等待锁释放**
+     （现在非 `--serve` 的普通窗口只持 `jing.lock`，可让它同时持有并服务
+     `rpc-server.sock` 或明确禁止守护进程在它存活时接管直写），消除“晚来进程
+     改变存量窗口写入语义”的灰色地带。
+- **验收标准**：模拟两个 `SessionStore` 实例交替写同一 `session_id` 历史，
+  CAS 保证任何一个写入的条目不被另一个静默覆盖；窗口先开再启动守护进程的顺序
+  下不再产生双写者。
+
+### ARCH-7 权限控制依赖手写 bash 字符串“只读分类器”打地鼠，未用 Linux 内核执行沙箱
+
+- **现状（已验证）**：为了让“工作区内修改”权限下部分 shell 命令免审批，景在
+  `agent.cpp` 开头维护了一套约 **170+ 行的 shell 分词与参数白/黑名单解析器**
+  （`readonly_simple_command` / `shell_command_read_only` 等），试图证明一条
+  bash 命令字符串“绝对只读”。为此已经踩过并修补了 `git`（`core.fsmonitor`）、
+  `sed`（`e` 执行命令 / `w` 写文件）、`uniq`/`xxd`/`tree`（第二参数写文件）、
+  `find -exec`、``sort -o``、`rg --pre`、``ss -K``、`journalctl --rotate` 等一连串
+  反例（见 [`JING.md`](JING.md) 629–647 行与
+  [`history/JING-SECURITY-RESEARCH-2026-12.md`](history/JING-SECURITY-RESEARCH-2026-12.md)）。
+- **为什么不合理（架构层面）**：
+  - **bash 语义无限而白名单规则有限**：可执行程序自身的参数（尤其是 `-c`、
+    配置文件、环境变量如 `GIT_CONFIG_*`、`BASH_ENV`、`LD_PRELOAD`）与用户环境
+    变化无穷；用字符串分词去证明任意进程“无写副作用”在理论上不可靠，每一次新
+    发现的绕过都是一次生产风险；
+  - **有安全机制却放错层**：景已经在 C++ 里给 shell 子进程做了 cgroup v2
+    资源限制（内存/PID），说明景完全有能力在 fork/exec 之间对子进程做内核级
+    约束，却在文件系统写入上只靠字符串猜测。
+- **目标方案（用 Linux 原生能力替代字符串证明，不引外部框架）**：
+  1. **接入 Linux Landlock LSM 执行沙箱（内核 5.13+ 起内置，纯 syscall 无需 root）**：
+     在 shell 子进程 `exec` 之前调用 `landlock_create_ruleset` / `landlock_add_rule`
+     / `landlock_restrict_self`（配合 `prctl(PR_SET_NO_NEW_PRIVS, 1)`）施加文件系统
+     权限规则：
+     - **只读沙箱档**：整个文件系统只放行 `LANDLOCK_ACCESS_FS_READ_FILE` /
+       `READ_DIR`，**不授予任何写权限**；规则一旦 enforce 对该进程及其所有子
+       进程不可逆生效（不能靠 bash 语法、`LD_PRELOAD` 或子进程绕过）；
+     - **工作区写沙箱档**：只对工作区根目录 fd 授予写相关权限（写文件、建删
+       文件目录等），其余文件系统路径只读（`~/.local/state` 等景自身目录按需
+       只读或按明确白名单放行）。
+     - 启动时探测内核 Landlock ABI 版本，可用则启用。
+  2. **权限策略简化**：Landlock 可用后，“只读命令自动免审批”不再需要 bash
+     参数分类器来证明安全——命令直接在只读 Landlock 沙箱里跑，写不进去就是内核
+     直接返回 `EACCES`；保留现有白名单最多作为“连沙箱都不想进/减少弹窗噪音”的
+     体验优化或直接默认所有只读沙箱内 shell 免审批、非沙箱命令才弹审批。
+  3. **回退策略**：当内核不支持 Landlock（或 ABI 探测失败）时，回退为保守行为
+     ——shell 默认全部弹审批，只有景自己的**原生结构化只读工具**（`fs_read`、
+     `fs_list`、`fs_stat`、`process_*`、`session_search` 等本身就是 C++ 只读函数、
+     不经过 bash 的工具）免审批；字符串分类器退役或仅作非默认兼容选项。
+  4. **边界文档同步**：在文档中明确区分“**执行沙箱（限制命令能改哪些文件）**”与
+     “**数据保密（防同 uid 进程读取本地明文库）**”——前者用于防误操作，是本次
+     新增能力；后者依然按 `JING.md` §6 声明不做，互不混淆。
+- **验收标准**：在开启只读 Landlock 沙箱后，用 `bash -c 'echo x > /tmp/landlock_probe'`
+  以及任意复杂嵌套命令（含 `$(...)`、管道、子 shell）尝试写文件，均被内核
+  拒绝（返回非零退出码/EPERM/EACCES），即使白名单分类器误判为只读也无法写盘。
+
+### ARCH-8 自定义 JSONL/RPC 协议 server/client 手写两套，编解码逻辑散落在巨石中
+
+- **现状（已验证）**：`libliui_jing` 有 3 种协议角色：普通 stdin/stdout JSONL
+  RPC、`--serve` 多客户端 server（`rpc-server.sock` 中继 + 状态/会话/锁推送）、
+  `--remote-session` 远程客户端。这些协议的命令字符串（`"session.open"`、
+  `"session.entries"`、`"artifact.read"`、`"host.select"` 等）和 JSON 字段名
+  在 `main.cpp` 的 server 分发、server 响应构造、client 请求构造、client 响应
+  解析四处分别手写，没有共享的消息结构体或字段常量表。
+- **不合理之处**：协议字段拼写和可选字段缺省行为只能靠人肉对齐；新增一个字段
+  （比如这次要加的 `file_id`、原生标题 `title`）要在 2.8 万行 `main.cpp` 的不同
+  位置改 3–4 处，漏改客户端解析就会静默丢字段（`tests/jing` 里 38 个测试大量是
+  手工 RPC 集成测试，维护成本高）。
+- **目标方案**：
+  1. 抽出 `examples/jing/rpc_messages.hpp`：集中定义命令名常量
+     （`inline constexpr std::string_view kCmdSessionOpen = "session.open";` 等）、
+     事件名常量，以及关键载荷的编解码辅助函数（`encode_prompt(...)`、
+     `decode_session_entries(...)` 等），server 端解析与 client 端构造都调用同一
+     份代码；
+  2. 把多客户端 hub（连接表、writer 队列、`turn_owner` 锁与 FIFO 队列、`client_msg_id`
+     去重）从 `main.cpp` 拆成独立的 `JingRpcHub` 类（与 `ARCH-1` 协同推进）；
+  3. 协议文档（`JING.md` §13）附一份命令-字段-方向对照表，改协议必须同步更新。
+- **验收标准**：命令名和事件名不再以裸字符串字面量散落在 `main.cpp` 的 if/else
+  里；所有现有 `tests/jing/test_jing_rpc*.py`、远程会话测试不改断言原样通过。
+
+### ARCH-9 规范文档与代码/历史决策自相矛盾，契约可读性下降
+
+- **具体证据（已验证）**：
+  1. [`JING.md`](JING.md) §7“明确不做”第 492 行写着“**不做网络服务端、桌面全局
+     输入**”，但同一篇文档 §12（2219 行起）详细描述了已实现的
+     `--headless` 远程会话 server（`rpc-server.sock`），模块表与工具列表也已
+     实现 `desktop_input`（EIS 全局键鼠输入）桌面控制——同一份权威规范前后矛盾；
+  2. 文档开头、§4“首版垂直切片”、§9“运行首版”仍把大量早已成为现状的历史验收
+     流水（几十条“`jing.agent` 还验证……”的 B-xxx 过程记录）放在规范正文中，
+     读者难以分辨哪些是**当前对外契约**，哪些是**历史里程碑流水账**；
+  3. 代码注释与实现直接矛盾：`agent.cpp` 2958 行注释写保留 `reasoning_content`
+     “so the next request reuses the exact history prefix”，但作用域仅限
+     `kimi` 且随后 DeepSeek 在 8636 行又被删掉——误导读者以为 DeepSeek 历史也
+     保留了思维链。
+- **改进方案**：
+  1. 借本次 DeepSeek 适配修订 `JING.md` §7 表述，改为准确反映现状的边界：
+     例如“**不暴露未认证的公网/TCP 服务端口**（远程会话与 unixd 只经同 uid
+     UDS、SSH 转发与 SO_PEERCRED 认证）；**桌面全局输入与屏幕捕获默认关闭，需
+     用户独立授权并经 Wayland portal / libei 系统机制**”；§6.7“运行授权边界”
+     同样核对一致。
+  2. 将 §4 中的历史首版验收流水迁到 `docs/history/` 归档文件，在 `JING.md` 只
+     保留指向链接；把 `JING.md` 收敛为“当前定位、模块契约、用户须知、当前运行
+     与配置参考、协议参考”。
+  3. 本次修改涉及的所有源码文件，顺手修正与行为不符的注释（尤其是 reasoning
+     回传、权限分类器不再是安全边界等注释），做到代码行为、注释、文档三者一致。
+- **验收标准**：`python3 scripts/check_docs_links.py` 通过；文档中不再出现与
+  已实现功能直接冲突的“不做 X”条款（真实非目标用准确限定语表述）。
+
+---
+
+## 6. 协议路线决策备忘：Chat Completions 还是 Anthropic Messages？
+
+调研确认，DSH 主力 DeepSeek 适配器默认走 `https://api.deepseek.com/anthropic`
+（Anthropic Messages 格式），而景走 `https://api.deepseek.com/chat/completions`
+（OpenAI Chat Completions）。两者**不是所有能力都等价**。以下是官方文档核实的
+能力对照表：
+
+| 能力 | Chat Completions（景当前） | Anthropic Messages（DSH 主力） | Responses API |
+|---|---|---|---|
+| 思考开关 | `reasoning_effort:"none"` 或 `thinking.type:"disabled"` | `thinking.type:"disabled"` | `reasoning.effort:"none"` |
+| 思考强度 | `reasoning_effort: low/high/max` | `output_config.effort: low/high/max` | `reasoning.effort: low/high/max` |
+| 工具轮思维链回传 | `reasoning_content`（带 tools 必须回传） | `thinking` 内容块 + `signature`（建议原样回传） | reasoning item 回传 |
+| 原生图片输入 | **支持**（`image_url` / `file` 块） | **支持**（`image` source: base64/url/file） | **支持**（`input_image`） |
+| Files API 上传复用 `file_id` | **支持**（`POST /files`） | **支持**（`POST /anthropic/v1/files`） | **支持** |
+| PDF/Office 官方文档解析 | **支持**（`file` 块引用 `file_id`） | **支持**（`document` 块引用 `file_id`） | **支持** |
+| 免费原生会话标题 `title.enabled` | **支持**（最后 chunk `delta.title`） | **支持**（`message_delta.delta.title`） | **支持**（`response.title`） |
+| 服务端联网工具（Chatbot 向） | **支持**（`server_tool_event` / `server_tool_calls`） | **支持**（`server_tool_use` 内容块） | **支持** |
+| `latest_reminder` 用户元信息角色 | **支持** | **支持** | **不支持** |
+| 独立 Search API / Fetch API（REST） | 与对话协议无关，直接 HTTP 调即可 | 同左 | 同左 |
+| **`defer_loading` 延迟加载工具 / 中途 `tool_addition` 加载** | **不支持**（官方表格明确） | **支持（仅 `deepseek-flash`）** | **支持（仅 `deepseek-flash`）** |
+| **历史中途 `system` 消息更新提示词（`in-history`）** | 官方未在 `api_capabilities` 承诺（只列在 `anthropic_messages` 下） | **支持（仅 `deepseek-flash`）** | 按 Responses 规范 |
+
+- **`defer_loading` 为什么与缓存有关（官方原文结论）**：官方[工具调用指南](https://api-docs.deepseek.com/zh-cn/guides/tool_calls)
+  说明，改变顶层 `tools` 数组中非延迟加载的工具集合会改变请求开头提示词，可能
+  导致之前落盘的缓存前缀无法匹配；延迟加载把新工具 schema 追加在对话历史之后，
+  不动开头部分，已落盘缓存前缀仍然有效。
+- **对景的明确建议**：
+  1. **前中期继续用 Chat Completions 完成本文 A/B/C 大部分条目**——除了
+     `defer_loading` 延迟加载和历史内 `system` 提示增量，其它对 DeepSeek 的主力
+     适配在 Chat Completions 上**全能做**，完全不必换协议。
+  2. 过渡期保护工具缓存的小习惯：自定义工具合并进 `tools` 时**固定排序（如按
+     名称字典序）并只往末尾追加**，不在工具列表中间插入或随机重排，保持前缀字节
+     稳定。
+  3. **何时再加 Anthropic Messages 后端**：只有当景决定把“数十/上百个动态自编辑
+     工具的按需加载（不破坏前缀缓存）+ `deepseek-flash` 历史内系统提示增量更新”
+     列为正式需求时，再为 DeepSeek 增加一条 Messages transport（请求地址
+     `https://api.deepseek.com/anthropic/v1/messages`，认证 `x-api-key` 或账号
+     token，图片引用 `file_id` 时带 `anthropic-beta: files-api-2025-04-14`）。
+     借助 `ARCH-2` 的 `ApiDialect` 抽象，这只会新增一个请求序列化器 + 一个 SSE
+     解析器，`Agent Loop`、工具执行、SessionStore、UI 全部复用（如同 DSH 里
+     `llm-deepseek` 与 `llm-pi-ai` 并存的关系）。
+
+---
+
+## 7. 推荐实施批次、依赖关系与验收纪律
+
+### 7.1 批次划分（考虑返工成本的最优顺序，非单纯按编号顺序）
+
+部分编号靠后的架构项体量很小，却是避免后续 DeepSeek 功能“叠补丁再返工”的前置
+地基，推荐按下面顺序推进：
+
+- **第 0 步：小体量结构地基先行（约 1 轮工作量）**
+  - `ARCH-4` 网络层空闲超时与响应头/超时参数（为 `DS-A2`、`DS-A4` 提供底层能力）；
+  - `ARCH-3` 结构化 `ModelError` 与 `ARCH-2` `ResolvedModelProfile` 模型快照
+    （为所有 provider 判断、fallback、动态模型能力铺路；可先在 `Chat Completions`
+    单 dialect 下落地，预留枚举即可）。
+- **第 1 批：P0 协议正确性与生存性修复（直接见效）**
+  - `DS-A1` 回传 `reasoning_content`（含存量历史实测策略）；
+  - `DS-A2` 模型流改流空闲超时；
+  - `DS-A3` `finish_reason` 三态处理（拒答撤回/截断提示/空响应重试）；
+  - `DS-A4` `Retry-After` + 退避封顶抖动 + 重试留痕；
+  - `DS-A5` 错误码中文分类、401 防误删失效处理与认证方式显式选择；
+  - 顺手修 `ARCH-9` 中的误导性代码注释。
+- **第 2 批：公开 API 快赢（Chat Completions 直接可用）**
+  - `DS-B1` `/models` 动态模型目录（依赖第 0 步的 `ResolvedModelProfile`）；
+  - `DS-B2` `web_fetch` 工具与 `web_search` 摘要/参数修复；
+  - `DS-B3` 免费原生 `title` 标题；
+  - `DS-B4` 压缩摘要治理；
+  - `DS-B5` `latest_reminder` 对齐（含实测确认）；
+  - `DS-B6` 凭据 origin 守卫、`user_id` 与 `User-Agent`；
+  - `DS-B7` 请求追踪 ID 与缓存命中率展示。
+- **第 3 批：多模态与文档**
+  - `DS-C1` 图片能力按模型自动开启 + 像素预算 + 工具图片 + offload；
+  - `DS-C2` Files API `file_id` 缓存与配额管理；
+  - `DS-C3` PDF/Office 文档解析问答；
+  - `DS-C4` 按需评估（服务端联网模式独立开关）。
+- **第 4 批：大结构重构与内核执行沙箱（宜在功能稳定窗口做）**
+  - `ARCH-5` `ModelRunner` 拆分与 `run_turn_impl` 化简（其实在第 0/1 步顺手抽出
+    最省力，工具并发部分放第 4 批）；
+  - `ARCH-6` 历史持久化版本 CAS 与单一真源投影（消除双写覆盖）；
+  - `ARCH-7` Landlock 执行沙箱替代字符串只读白名单安全边界；
+  - `ARCH-1` + `ARCH-8` `main.cpp` 按职责拆分与共享 RPC 编解码（建议放在上述
+    逻辑修改全部落定、测试齐全之后做纯结构性移动，避免边改逻辑边搬文件）；
+  - `ARCH-9` 文档规范收敛与历史流水归档。
+
+### 7.2 测试与验证纪律（沿用仓库硬规则）
+
+1. **数据安全红线（最重要）**：
+   - 景的 `SessionStore` 当前遇到 `PRAGMA user_version` 不匹配会**直接删除并重建
+     数据库**（[`AGENTS.md`](../AGENTS.md) 与 [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)
+     均已声明此实验策略）；而本机正式状态目录 `~/.local/state/libliui/jing` 已有
+     **93 MiB 主库（13,757+ 事件）与约 12 GB btrfs 快照**；
+   - 因此：所有开发调试、假模型测试与真实 API 冒烟，**一律使用独立的临时
+     `JING_STATE_DIR`**（例如 `mktemp -d`），严禁用正式默认状态目录跑测试；
+   - 本批待办尽量**不修改 SQLite 表 schema**（多数能力用内存快照或现有 settings
+     JSON 即可实现）。若确需加表/列，保持同版本内向后兼容的列探测补列，**不得
+     随意提升 `user_version` 触发老用户主库被删**；若确实需要破坏性变更，先经
+     用户明确确认并提供导出备份步骤。
+2. **测试分层**：
+   - C++ 单元测试优先加在 `examples/jing/agent_test.cpp`（复用 fake model 假模型
+     捕获请求 JSON 断言），以及独立的 `ModelRunner` / `ModelCatalog` / Files
+     缓存测试；测试断言必须放在 `main()` 失败返回检查之前且保证失败返回非零；
+   - Python 集成测试放在 `tests/jing/test_jing_*.py`（复用本地假 OpenAI 流式服务
+     测试 `run_turn` 端到端行为、RPC 协议与窗口状态）；
+   - 依赖 Wayland 的 GUI 测试在无 Wayland 会话下按机制 `SKIP` 时，结果报告必须
+     如实写“Skipped”，不得记为“已通过”。
+3. **构建与门禁命令**（在仓库根目录执行）：
+   ```sh
+   # 构建（日常验证用 Release 预设，包含 -O3 -march=x86-64-v3）
+   cmake --build --preset jing-release -j "$(nproc)"
+
+   # CTest（无头环境下跳过 GUI 项用 -E 排除或按输出如实记录 Skipped）
+   ctest --preset jing-release --output-on-failure -j 1
+
+   # CI 文档与空白门禁（每次改文档必跑）
+   python3 scripts/check_docs_links.py
+   python3 scripts/check-world-coverage.py
+   git diff --check
+   ```
+   - 注意 CTest 并行规则：若测试间有固定临时文件/单实例锁冲突，遵循仓库既有
+     串行约定（景测试涉及固定 socket/锁路径时用 `-j 1` 最稳妥）；
+   - 若修改了 `libliui_net` 公共 C ABI（`ARCH-4`），必须同步 ABI 快照与索引并跑
+     仓库 ABI 检查与安装 smoke（按 [`ABI-POLICY.md`](ABI-POLICY.md) 流程）。
+4. **真机 DeepSeek 冒烟清单（每个批次完成后在临时状态目录执行）**：
+   - DeepSeek 账号 token 模式与 API Key 模式各跑通一次多轮工具调用（验证两种
+     认证头与 `/models` 权限）；
+   - `reasoning_effort` 四档 `none/low/high/max` 各发一次简单问题确认参数接受；
+   - 多工具长会话（>10 步工具调用）确认 `reasoning_content` 完整回传不报 400；
+   - 断网/超时与限流（可在本地假代理注入 429 `Retry-After`）确认重试行为；
+   - 首轮 `title` 标题生成、Search + 新 `web_fetch` 抓取、（第 3 批）图片与 PDF
+     上传问答各做一次真实闭环并记录用量/缓存命中数据回本文附录。
+
+---
+
+## 8. 待实测确认清单（调研中无法纯靠静态代码定论的事项）
+
+以下事项在实施对应条目时必须用真实环境验证后，再把结论写回本文：
+
+1. **存量无 `reasoning_content` 历史回传行为**（`DS-A1`）：官方 API 对带 `tools`
+   但部分旧 assistant 消息缺 `reasoning_content`（或补 `""`）的接受边界——哪些
+   情况服务端自动恢复、哪些情况 400。
+2. **Chat Completions 中 `tool` 消息内嵌图片的准确 JSON 格式**（`DS-C1`）：官方
+   视觉指南说明图片可放在 `user`/`system`/`tool` 消息中，示例只给了 `user` 下的
+   `image_url` 块，`tool` 消息下是直接放 `image_url` 块数组还是其它结构需实测。
+3. **Chat Completions 末尾非首条 `role: system` 的指令遵循度**（`DS-B5`）：在
+   `deepseek-v4-pro`（Messages 下标为 `leading-only`）和 `deepseek-flash` 的 Chat
+   Completions 路径下分别验证。
+4. **本地匿名 `user_id` 对跨会话公共前缀缓存命中率的影响**（`DS-B6`）：确认固定
+   一个安装级 `user_id` 时公共 system+tools 前缀缓存正常共享（若官方按 `user_id`
+   完全隔离 KVCache，观察命中率是否较不传 `user_id` 下降）。
+5. **Files API 文档解析超时后按文件名/时间查重的可靠性**（`DS-C3`）：确认
+   `GET /files` 是否足以避免客户端断开重传造成重复计费。
+6. **流式中途失败后重试时景 UI 的当前表现**（`DS-A4`）：确认已流出的半截文本是
+   保留在条目里还是随新流重排，决定撤回事件的实现方式。
+7. **官方 Fetch API 具体计费规则与单页返回长度上限**（`DS-B2`）：接入 `web_fetch`
+   前再核对一次官方 Fetch 文档末尾的计费与大小限制小节，避免高估/低估成本。
+
+---
+
+## 9. 参考链接汇总（一手来源）
+
+DeepSeek 官方文档：
+
+- [思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode)
+- [使用 Anthropic API](https://api-docs.deepseek.com/zh-cn/guides/anthropic_api)
+- [Chat Completions API](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion)
+- [获取模型列表 API](https://api-docs.deepseek.com/zh-cn/api/list-models)
+- [Tool Calls（含延迟加载工具与 strict 模式）](https://api-docs.deepseek.com/zh-cn/guides/tool_calls)
+- [联网工具（服务端搜索/阅读链接）](https://api-docs.deepseek.com/zh-cn/guides/web_tools)
+- [网页搜索 Search API](https://api-docs.deepseek.com/zh-cn/guides/search) 与
+  [Search API 参考](https://api-docs.deepseek.com/zh-cn/api/search)
+- [网页抓取 Fetch API](https://api-docs.deepseek.com/zh-cn/guides/fetch)
+- [上下文硬盘缓存](https://api-docs.deepseek.com/zh-cn/guides/kv_cache)
+- [图像理解](https://api-docs.deepseek.com/zh-cn/guides/vision)
+- [Files API](https://api-docs.deepseek.com/zh-cn/guides/files_api)
+- [文件解析（文档问答）](https://api-docs.deepseek.com/zh-cn/guides/document_parsing)
+- [会话标题](https://api-docs.deepseek.com/zh-cn/guides/conversation_title)
+- [用户元信息标记 latest_reminder](https://api-docs.deepseek.com/zh-cn/guides/latest_reminder)
+- [模型内容安全](https://api-docs.deepseek.com/zh-cn/guides/safety)
+- [限速与隔离](https://api-docs.deepseek.com/zh-cn/quick_start/rate_limit)
+- [错误码](https://api-docs.deepseek.com/zh-cn/quick_start/error_codes)
+- [OCR API](https://api-docs.deepseek.com/zh-cn/guides/ocr)
+
+本仓库内参考文档：
+
+- [`JING.md`](JING.md)：景当前定位、模块与运行说明（待同步修正 §7 边界表述）
+- [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前实现盘点与测试基线
+- [`MULTIMODAL.md`](MULTIMODAL.md)：现有图片输入闭环与未验证边界
+- [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 服务边界
+- [`history/JING-SECURITY-RESEARCH-2026-12.md`](history/JING-SECURITY-RESEARCH-2026-12.md)：
+  工具操作与 unix 子模块安全审计及修复状态
+- [`history/JING-RESEARCH.md`](history/JING-RESEARCH.md)：记忆/备份/同类对照与
+  上下文 token 管理调研历史

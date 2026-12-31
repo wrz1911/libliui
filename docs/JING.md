@@ -9,7 +9,9 @@
 > ABI/阶段边界以 README 与 ABI-POLICY 为准。
 
 > 当前实现状态见 [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)；
-> 历史调研与同类对照见 [`JING-RESEARCH.md`](history/JING-RESEARCH.md)。
+> 历史调研与同类对照见 [`JING-RESEARCH.md`](history/JING-RESEARCH.md)；
+> DeepSeek 适配与架构改进详细待办见
+> [`JING-DEEPSEEK-TODO.md`](JING-DEEPSEEK-TODO.md)（2026-12-31 调研清单）。
 
 > **使用前必读：** 景是本地机器记忆工具，不是保密或合规产品。它会把对话、
 > 命令、文件内容、操作、快照、备份和冷归档留在本机，默认不加密；部分内容
