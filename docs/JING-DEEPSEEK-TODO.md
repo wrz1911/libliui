@@ -92,7 +92,7 @@
 
 这 5 项直接关系到 DeepSeek 思考工具调用能否稳定完成。建议最先落地。
 
-### DS-A1【协议/思维链】DeepSeek 多轮工具调用必须保留并回传 `reasoning_content`
+### DS-A1【协议/思维链】DeepSeek 多轮工具调用必须保留并回传 `reasoning_content`（已完成代码，2027-01-01）
 
 - **级别**：P0（已违反官方强制规则，存在 400 失败与推理链断裂风险）
 - **官方依据**：DeepSeek 官方[思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode)
@@ -147,8 +147,20 @@
   - 持久化恢复测试：保存会话 → 重建 Agent 恢复历史 → 下一次请求仍带思维链。
   - 真实 API 冒烟（临时 `JING_STATE_DIR`）：连续 5 步以上工具调用 + 新开会话
     第二轮追问均返回 200，不报 reasoning 相关 400。
+- **实施与验证记录（2027-01-01）**：
+  - `ChatCompletionStream::response()` 统一把非空 `reasoning_` 写入 `message`
+    （不再仅限 Kimi）；`perform_openai_stream` 去掉只对 Kimi 回挂的分支；
+    主请求 `rebuild_messages` 删除 `provider != "kimi"` 时的
+    `strip_reasoning_content`（摘要路径剥离保留）。
+  - 已通过：`--target libliui_jing_agent_test libliui_jing` 增量构建、定点测试
+    `ctest -R '^jing\.agent$'`（新增 fake 模型测试覆盖 DeepSeek 工具轮与纯文本轮
+    跨轮回传及历史存储），以及临时 `JING_STATE_DIR` + 本地假 SSE 服务的窗口级
+    LAP 冒烟（回复正常上屏、无模型请求失败、`lap stop` 干净退出）。
+  - **待真机实测补充**：存量旧会话历史本身未存 `reasoning_content` 时向真实
+    DeepSeek 发送的行为边界（服务端恢复 vs 400）将在本批 P0 真机冒烟时用独立
+    临时状态目录补测并记录回 §8；`DS-A4`（流中断半截 UI 清理）随重试批次跟进。
 
-### DS-A2【超时/流式】模型流请求取消 120 秒总时长硬顶，改为“流空闲超时”
+### DS-A2【超时/流式】模型流请求取消 120 秒总时长硬顶，改为“流空闲超时”（已完成，2027-01-01）
 
 - **级别**：P0（长思考、max 档位、服务端排队场景下必然失败）
 - **官方依据**：[限速与隔离 · 请求保活机制](https://api-docs.deepseek.com/zh-cn/quick_start/rate_limit)
@@ -184,6 +196,20 @@
     但不触发 idle（测试中把 idle 设为 200ms），必须成功读完整流；反向测试假
     服务发出响应头后沉默超过 200ms，必须在 ~200ms 触发超时而非总时长。
   - 模型流超时与 `CURLOPT_TIMEOUT_MS` 解耦，且取消回调仍能立即中断流。
+- **实施与验证记录（2027-01-01）**：
+  - 采用**应用层零公共 ABI 方案**落地（不改动 `libliui_net` 公共 C ABI）：模型流请求
+    将 `http.timeout_ms` 设为 1 小时兜底总上限，通过 `http->cancelled` 包装回调在
+    libcurl `XFERINFOFUNCTION` 中检查自上次收到响应体字节（含 `: keep-alive`）以来
+    的间隔，首字节前用 `model_first_byte_timeout_ms`（默认 600s），收到首字节后用
+    `model_stream_idle_timeout_ms`（默认 300s）；超时原因与用户取消分开识别（用户
+    取消返回“已取消”，空闲超时返回明确中文超时文本）。非流式 `http_timeout_ms`
+    保持 120s 不变用于短请求。环境变量 `JING_MODEL_FIRST_BYTE_TIMEOUT_MS` 与
+    `JING_MODEL_STREAM_IDLE_TIMEOUT_MS` 已接入 `main.cpp`。
+  - 已通过：`jing.agent` 定点测试新增本地 POSIX socket SSE 服务两例真实 HTTP 流测试
+    （① 流总时长 1.2s > 故意设小的 `http_timeout_ms=900ms` 但相邻字节 120ms < 空闲
+    阈值 800ms，流完整读完且 `reasoning_content` 正确解析；② 发一帧后沉默，在设定
+    400ms 空闲阈值附近触发“模型流空闲超时”而非等满 `http_timeout_ms=60s`），以及
+    上述窗口级 LAP 假模型冒烟。
 
 ### DS-A3【终止语义】主循环正确处理 `finish_reason`（拒答、截断、空响应）
 
@@ -867,7 +893,7 @@
   400 body 中含 `"context_length"` 字样但结构不同也有确定处理；所有重试判断点
   不再出现从 `std::string` 扫数字的代码。
 
-### ARCH-4 网络层只有单一“总时长超时”且缺少面向 AI 流式的传输参数
+### ARCH-4 网络层只有单一“总时长超时”且缺少面向 AI 流式的传输参数（模型流需求已随 DS-A2 在应用层解决）
 
 - **现状（已验证）**：`libliui_net` 的 `libliui_net_request` 只暴露一个
   `timeout_ms`，直接赋给 `CURLOPT_TIMEOUT_MS`（
@@ -889,6 +915,11 @@
   - 确保 `cancel` 回调、`timeout` 触发的取消与对端主动关闭在错误码上可区分。
 - **验收标准**：ABI 快照检查通过；只跑网络层相关定点测试与 `DS-A2` 所列超时测试
   （不跑无关模块的全量 CTest）。
+- **实施取舍记录（2027-01-01）**：`DS-A2` 已优先采用景应用层方案（基于现有
+  `libliui_net` 的 `cancel` 与 `on_chunk` 回调在应用侧计算字节活性间隔）解决模型流
+  空闲超时，**未修改 `libliui_net` 公共 C ABI、无需更新 ABI 快照**，符合长目标“优先
+  应用层方案避免不必要的公共 ABI 变更”原则。未来若其他非模型模块也需要独立的
+  连接/首字节/空闲超时分层参数，再按上述 ABI 兼容规则评估扩展。
 
 ### ARCH-5 `run_turn_impl` 650 行巨型单函数与工具执行串行/状态碎片
 

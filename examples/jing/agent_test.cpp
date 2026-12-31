@@ -11,8 +11,12 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <cstdlib>
+#include <poll.h>
+#include <netinet/in.h>
 #include <string>
 #include <string_view>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <thread>
@@ -5402,6 +5406,257 @@ int main() {
         }
 
         std::filesystem::remove_all(edit_dir, edit_error);
+    }
+
+    {
+        // DS-A1：DeepSeek 多轮历史中的 reasoning_content 必须保留并回传，
+        // 覆盖工具轮 assistant 与普通文本 assistant 两种历史消息。
+        jing::AgentSettings ds_settings = settings;
+        ds_settings.provider = "deepseek";
+        ds_settings.permission_mode = jing::PermissionMode::full_access;
+        ds_settings.model = "deepseek-flash";
+        int ds_calls = 0;
+        auto ds_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++ds_calls;
+            const auto &messages = request.at("messages");
+            bool saw_tool_reasoning = false;
+            bool saw_text_reasoning = false;
+            for (const auto &m : messages) {
+                if (m.value("role", "") != "assistant") continue;
+                if (m.value("reasoning_content", "") ==
+                    "工具轮思考：先运行命令") {
+                    saw_tool_reasoning = true;
+                }
+                if (m.value("reasoning_content", "") ==
+                    "文本轮思考：总结命令结果") {
+                    saw_text_reasoning = true;
+                }
+            }
+            if (ds_calls == 1) {
+                auto r = assistant_shell_response("ds-call-1", "printf 'ds-ok'");
+                r["choices"][0]["message"]["reasoning_content"] =
+                    "工具轮思考：先运行命令";
+                return r;
+            }
+            if (ds_calls == 2) {
+                check(saw_tool_reasoning,
+                      "DeepSeek second request replays tool-turn reasoning_content");
+                auto r = assistant_text_response("已经运行完成。");
+                r["choices"][0]["message"]["reasoning_content"] =
+                    "文本轮思考：总结命令结果";
+                return r;
+            }
+            check(saw_tool_reasoning && saw_text_reasoning,
+                  "DeepSeek later turn replays both tool and text reasoning_content");
+            return assistant_text_response("继续正常回答。");
+        };
+        jing::Agent ds_agent(ds_settings, ds_model,
+                             [](std::string_view) { return true; },
+                             [](const jing::AgentEvent &) {});
+        check(ds_agent.run_turn("开始 DeepSeek 工具轮"), "DeepSeek turn 1 completes");
+        bool history_has_reasoning = false;
+        for (const auto &m : ds_agent.history()) {
+            if (m.value("reasoning_content", "") == "文本轮思考：总结命令结果") {
+                history_has_reasoning = true;
+            }
+        }
+        check(history_has_reasoning,
+              "DeepSeek assistant reasoning_content is stored in history");
+        check(ds_agent.run_turn("继续 DeepSeek 下一轮"), "DeepSeek turn 2 completes");
+    }
+
+    // 轻量本地 HTTP 测试服务：仅监听 127.0.0.1 临时端口，测完即停。
+    struct LocalHttpServer {
+        using Handler = std::function<void(int fd)>;
+        int fd = -1;
+        std::uint16_t port = 0;
+        std::atomic<bool> stop{false};
+        std::thread worker;
+        Handler handler;
+
+        explicit LocalHttpServer(Handler h) : handler(std::move(h)) {
+            fd = ::socket(AF_INET, SOCK_STREAM, 0);
+            if (fd < 0) return;
+            int one = 1;
+            (void)::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+            sockaddr_in addr{};
+            addr.sin_family = AF_INET;
+            addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            addr.sin_port = 0;
+            if (::bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0 ||
+                ::listen(fd, 4) != 0) {
+                ::close(fd);
+                fd = -1;
+                return;
+            }
+            socklen_t len = sizeof(addr);
+            if (::getsockname(fd, reinterpret_cast<sockaddr *>(&addr), &len) == 0) {
+                port = ntohs(addr.sin_port);
+            }
+            worker = std::thread([this] {
+                while (!stop.load()) {
+                    pollfd pfd{fd, POLLIN, 0};
+                    const int rc = ::poll(&pfd, 1, 100);
+                    if (stop.load()) break;
+                    if (rc <= 0) continue;
+                    int conn = ::accept(fd, nullptr, nullptr);
+                    if (conn < 0) continue;
+                    handler(conn);
+                    (void)::close(conn);
+                }
+            });
+        }
+
+        ~LocalHttpServer() {
+            stop.store(true);
+            if (worker.joinable()) worker.join();
+            if (fd >= 0) (void)::close(fd);
+        }
+
+        [[nodiscard]] std::string url() const {
+            return "http://127.0.0.1:" + std::to_string(port) +
+                   "/chat/completions";
+        }
+
+        static bool send_all(int fd, std::string_view text) {
+            std::size_t sent = 0;
+            while (sent < text.size()) {
+                const ssize_t n = ::send(fd, text.data() + sent, text.size() - sent,
+                                         MSG_NOSIGNAL);
+                if (n <= 0) return false;
+                sent += static_cast<std::size_t>(n);
+            }
+            return true;
+        }
+
+        static void drain_request(int fd) {
+            std::string buf;
+            char tmp[4096];
+            while (buf.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t n = ::recv(fd, tmp, sizeof(tmp), 0);
+                if (n <= 0) return;
+                buf.append(tmp, static_cast<std::size_t>(n));
+            }
+            const std::size_t header_end = buf.find("\r\n\r\n");
+            std::size_t content_length = 0;
+            const std::string headers = buf.substr(0, header_end);
+            const std::string key = "Content-Length:";
+            const std::size_t pos = headers.find(key);
+            if (pos != std::string::npos) {
+                content_length = static_cast<std::size_t>(
+                    std::strtoul(headers.c_str() + pos + key.size(), nullptr, 10));
+            }
+            std::size_t body_bytes = buf.size() - (header_end + 4);
+            while (body_bytes < content_length) {
+                const ssize_t n = ::recv(fd, tmp, sizeof(tmp), 0);
+                if (n <= 0) return;
+                body_bytes += static_cast<std::size_t>(n);
+            }
+        }
+    };
+
+    {
+        // DS-A2（正向）：相邻字节间隔小于流空闲阈值时，即使总传输时长超过旧
+        // http_timeout_ms 也不被总超时掐断；同时验证 SSE reasoning_content 解析。
+        LocalHttpServer slow_server([](int conn) {
+            LocalHttpServer::drain_request(conn);
+            if (!LocalHttpServer::send_all(
+                    conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                          "Connection: close\r\n\r\n")) {
+                return;
+            }
+            (void)LocalHttpServer::send_all(
+                conn, "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"思\"}}]}\n\n");
+            for (int i = 0; i < 10; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(120));
+                if (i == 0) {
+                    if (!LocalHttpServer::send_all(
+                            conn, "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"考\"}}]}\n\n")) {
+                        return;
+                    }
+                } else {
+                    if (!LocalHttpServer::send_all(
+                            conn, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"好\"}}]}\n\n")) {
+                        return;
+                    }
+                }
+            }
+            (void)LocalHttpServer::send_all(
+                conn, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+        });
+        check(slow_server.fd >= 0 && slow_server.port != 0,
+              "slow SSE test server bound local port");
+        if (slow_server.fd >= 0) {
+            jing::AgentSettings s = settings;
+            s.endpoint = slow_server.url();
+            s.api_key = "test-key";
+            s.http_timeout_ms = 900; // 故意小于流的 1.2s 总时长：新逻辑不得使用它硬掐
+            s.model_first_byte_timeout_ms = 2000;
+            s.model_stream_idle_timeout_ms = 800;
+            int reasoning_deltas = 0;
+            auto result = jing::perform_openai_stream(
+                s, nlohmann::json{{"model", "deepseek-flash"}, {"messages", nlohmann::json::array()}},
+                [&](jing::ModelDeltaKind kind, std::string_view) {
+                    if (kind == jing::ModelDeltaKind::reasoning) ++reasoning_deltas;
+                });
+            if (!result) {
+                std::fprintf(stderr, "slow stream error: %s\n", result.error().c_str());
+            }
+            check(result.has_value(),
+                  "slow SSE stream exceeding http_timeout_ms completes without total-time cutoff");
+            if (result) {
+                const auto &msg = (*result)["choices"][0]["message"];
+                check(msg.value("reasoning_content", "") == "思考",
+                      "SSE parser keeps DeepSeek reasoning_content in message");
+                std::string expected_content;
+                for (int i = 1; i < 10; ++i) expected_content += "好";
+                check(msg.value("content", "") == expected_content,
+                      "SSE parser accumulates streamed content chunks");
+            }
+            check(reasoning_deltas == 2,
+                  "reasoning deltas delivered during slow stream");
+        }
+    }
+
+    {
+        // DS-A2（反向）：流开始后服务端沉默超过流空闲阈值时，应在阈值附近
+        // 触发空闲超时，而不是等满很大的 http_timeout_ms 总超时。
+        LocalHttpServer stall_server([](int conn) {
+            LocalHttpServer::drain_request(conn);
+            (void)LocalHttpServer::send_all(
+                conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                      "Connection: close\r\n\r\n"
+                      "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"开\"}}]}\n\n");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1400));
+            (void)LocalHttpServer::send_all(
+                conn, "data: [DONE]\n\n");
+        });
+        if (stall_server.fd >= 0) {
+            jing::AgentSettings s = settings;
+            s.endpoint = stall_server.url();
+            s.api_key = "test-key";
+            s.http_timeout_ms = 60000; // 很大的总超时，确保超时来自空闲阈值而非总超时
+            s.model_first_byte_timeout_ms = 3000;
+            s.model_stream_idle_timeout_ms = 400;
+            const auto started = std::chrono::steady_clock::now();
+            auto result = jing::perform_openai_stream(
+                s, nlohmann::json{{"model", "deepseek-flash"}, {"messages", nlohmann::json::array()}},
+                [](jing::ModelDeltaKind, std::string_view) {});
+            const auto elapsed_ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - started)
+                    .count();
+            check(!result.has_value(), "stalled SSE stream fails instead of hanging");
+            if (!result) {
+                std::fprintf(stderr, "stall error text: %s (elapsed=%lld ms)\n",
+                             result.error().c_str(), static_cast<long long>(elapsed_ms));
+                check(result.error().find("空闲超时") != std::string::npos,
+                      "stall error names stream idle timeout");
+            }
+            check(elapsed_ms >= 300 && elapsed_ms < 1250,
+                  "idle timeout fires near configured threshold rather than total timeout");
+        }
     }
 
     return failures == 0 ? 0 : 1;

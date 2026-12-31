@@ -2658,6 +2658,9 @@ public:
             {"role", "assistant"},
             {"content", content_},
         };
+        if (!reasoning_.empty()) {
+            message["reasoning_content"] = reasoning_;
+        }
         if (!tools_.empty()) {
             nlohmann::json calls = nlohmann::json::array();
             for (const auto &[index, tool] : tools_) {
@@ -2923,14 +2926,66 @@ perform_openai_stream(const AgentSettings &settings,
     if (!http) {
         return std::unexpected(http.error());
     }
-    http->cancelled = std::move(cancelled);
+    // 模型流式回复不设短总时长硬顶（libliui_net 中 timeout_ms==0 会回退为 30 秒
+    // 默认超时，因此给一个 1 小时兜底总上限）；实际超时由首字节等待与流空闲
+    // 阈值按字节活性判定，持续输出或服务端 keep-alive 期间不中断长思考。
+    // keep-alive 注释属于响应体字节，会触发 on_chunk 刷新 last_activity_ms。
+    http->timeout_ms = 3600000u;
+    const auto steady_now_ms = []() -> std::int64_t {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    };
+    auto last_activity_ms =
+        std::make_shared<std::atomic<std::int64_t>>(steady_now_ms());
+    auto saw_body_bytes = std::make_shared<std::atomic<bool>>(false);
+    auto idle_timed_out = std::make_shared<std::atomic<bool>>(false);
+    auto user_cancelled = std::move(cancelled);
+    const std::uint32_t first_byte_ms = settings.model_first_byte_timeout_ms;
+    const std::uint32_t idle_ms = settings.model_stream_idle_timeout_ms;
+    http->cancelled =
+        [user_cancelled, last_activity_ms, saw_body_bytes, idle_timed_out,
+         first_byte_ms, idle_ms]() -> bool {
+        if (user_cancelled && user_cancelled()) {
+            return true;
+        }
+        const bool received = saw_body_bytes->load(std::memory_order_relaxed);
+        const std::uint32_t limit = received ? idle_ms : first_byte_ms;
+        if (limit == 0) {
+            return false;
+        }
+        const std::int64_t now_ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count();
+        const std::int64_t elapsed =
+            now_ms - last_activity_ms->load(std::memory_order_relaxed);
+        if (elapsed >= static_cast<std::int64_t>(limit)) {
+            idle_timed_out->store(true, std::memory_order_relaxed);
+            return true;
+        }
+        return false;
+    };
     ChatCompletionStream stream;
     auto response = libliui::net::perform_stream(
         *http, [&](std::string_view chunk) {
+            last_activity_ms->store(steady_now_ms(), std::memory_order_relaxed);
+            saw_body_bytes->store(true, std::memory_order_relaxed);
             stream.consume(chunk, on_delta);
             return true;
         });
     if (!response) {
+        if (user_cancelled && user_cancelled()) {
+            return std::unexpected(std::string("已取消"));
+        }
+        if (idle_timed_out->load(std::memory_order_relaxed)) {
+            const bool received = saw_body_bytes->load(std::memory_order_relaxed);
+            const std::uint32_t limit = received ? idle_ms : first_byte_ms;
+            return std::unexpected(
+                std::string(received ? "模型流空闲超时：超过 "
+                                     : "模型首字节等待超时：超过 ") +
+                std::to_string(limit) + " ms 未收到服务端数据");
+        }
         return std::unexpected("模型请求失败: " +
                                std::string(response.error().message));
     }
@@ -2945,22 +3000,10 @@ perform_openai_stream(const AgentSettings &settings,
         return std::unexpected(stream.error());
     }
     if (stream.sse()) {
-        nlohmann::json result = stream.response();
-        if (settings.provider == "kimi" &&
-            !stream.reasoning_content().empty() &&
-            result.contains("choices") && result["choices"].is_array() &&
-            !result["choices"].empty() &&
-            result["choices"][0].is_object() &&
-            result["choices"][0].contains("message") &&
-            result["choices"][0]["message"].is_object()) {
-            // Kimi K3 keeps Preserved Thinking across turns; its multi-turn
-            // contract asks for the complete assistant message, including
-            // reasoning_content. Re-attach it after reconstructing the SSE
-            // response so the next request reuses the exact history prefix.
-            result["choices"][0]["message"]["reasoning_content"] =
-                stream.reasoning_content();
-        }
-        return result;
+        // DeepSeek（携带 tools 时必须回传）与 Kimi K3（Preserved Thinking）
+        // 的多轮契约都要求历史 assistant 消息带完整 reasoning_content，
+        // 统一由 ChatCompletionStream::response() 写入，不再按 provider 区分。
+        return stream.response();
     }
     try {
         return nlohmann::json::parse(response->body);
@@ -8632,9 +8675,9 @@ bool Agent::run_turn_impl(std::string_view wish,
             for (const auto &message : trailing_messages) {
                 rebuilt.push_back(message);
             }
-            if (settings_.provider != "kimi") {
-                strip_reasoning_content(rebuilt);
-            }
+            // 主请求携带 tools：DeepSeek 与 Kimi 的多轮契约都要求完整回传
+            // 历史 reasoning_content，这里不再按 provider 剥离（仅纯文本摘要
+            // 请求在摘要路径单独剥离）。
             // Serialized request size estimate for the bytes-per-token
             // calibration (usage prompt_tokens / this size).
             last_request_bytes_ =

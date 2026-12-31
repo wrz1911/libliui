@@ -559,6 +559,8 @@ export KIMI_API_KEY='...'              # Kimi/Batch API key；也可在设置面
 export JING_KIMI_ENDPOINT='https://api.moonshot.cn/v1/chat/completions' # 可选
 export JING_KIMI_BASE_URL='https://api.moonshot.cn/v1' # 可选，Batch/Files 根地址
 export JING_KIMI_CACHE_TTL='1h'        # Kimi 前缀缓存 5m|1h；默认 1h
+export JING_MODEL_FIRST_BYTE_TIMEOUT_MS='600000'   # 模型流首字节前活性等待上限（ms，0 不限；默认 600s）
+export JING_MODEL_STREAM_IDLE_TIMEOUT_MS='300000'  # 模型流相邻字节最大空闲间隔（ms，0 关闭；默认 300s）
 export JING_SEARCH_ENDPOINT='https://api.deepseek.com/v1/tools/search' # 可选
 ./build-jing/libliui_jing
 ```
@@ -605,9 +607,13 @@ DeepSeek 继续使用原 endpoint/账号/API key 与 `none` 摘要请求。
 
 Kimi 前缀缓存策略：请求以稳定的 system prompt、工具定义、会话历史为前缀，
 时间、上下文用量、目标和待办等每步变化的状态放在历史之后，工具结果只追加
-不重写；Kimi K3 的助手 `reasoning_content` 会保留在历史中（切换回其他
-provider 时在请求副本里移除），压缩摘要请求复用 system/tools/历史前缀。
-Kimi Chat Completions 请求显式发送
+不重写；DeepSeek 与 Kimi 的历史助手 `reasoning_content` 均保留在历史中并在
+后续带 `tools` 的模型请求中回传（仅纯文本压缩摘要请求剥离历史思维链）。模型
+流式请求使用**流活性超时**而非 120s 总时长上限：首字节（含服务端 `: keep-alive`
+注释字节）前最长等待默认 600 秒（`JING_MODEL_FIRST_BYTE_TIMEOUT_MS`），收到流
+字节后相邻字节最大空闲间隔默认 300 秒（`JING_MODEL_STREAM_IDLE_TIMEOUT_MS`），
+持续输出或 keep-alive 期间不中断长思考；非流式短请求（如搜索）仍使用
+`http_timeout_ms`。Kimi Chat Completions 请求显式发送
 `prompt_cache_options: {"mode":"implicit","ttl":"1h"}`（K3 系列支持；
 `JING_KIMI_CACHE_TTL=5m` 可切回 5m，K2 无缓存写入时不发送）。按官方计费，
 缓存命中约为未命中输入价的 1/10；5m 写入按未命中价、1h 写入约为两倍，

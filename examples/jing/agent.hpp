@@ -224,6 +224,13 @@ struct AgentSettings {
     // identity when --unix-socket routes shell/fs to a daemon.
     ExecHostInfo exec_host;
     std::uint32_t http_timeout_ms = 120000;
+    // 模型流式请求不使用 http_timeout_ms 作为总时长上限，而是按数据活性判定：
+    // 首字节（含服务端 SSE keep-alive 字节）前最长等待毫秒数，默认 600 秒
+    // 对齐官方推理前 10 分钟保活；0 表示不单独限制首字节等待。
+    std::uint32_t model_first_byte_timeout_ms = 600000;
+    // 收到流字节后相邻字节间的最大空闲毫秒数，只要持续有数据或 keep-alive
+    // 到达就不中断长思考/长输出；默认 300 秒。0 表示关闭流空闲超时。
+    std::uint32_t model_stream_idle_timeout_ms = 300000;
     // Retry policy for failed model requests: HTTP 408/409/425/429/5xx
     // and transport failures (timeouts, resets) are retried
     // model_retry_limit extra times with exponential backoff starting at

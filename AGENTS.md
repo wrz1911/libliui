@@ -183,8 +183,16 @@
   1h 写入约两倍，命中免费按原 TTL 续期，TTL 一旦写入锁定、5m 与 1h 不互通，
   按组织隔离、按块存储、不支持显式断点。实现 `prompt_cache_options`
   `{"mode":"implicit","ttl":...}`，默认 1h（`JING_KIMI_CACHE_TTL=5m` 可调），
-  K3 才发送；Kimi 流式助手保留 `reasoning_content`，其他 provider 请求副本
-  移除；摘要请求复用 system/tools/历史前缀并带相同 TTL。
+  K3 才发送；摘要请求复用 system/tools/历史前缀并带相同 TTL。
+- 景模型思维链回传与流超时（2027-01-01，`DS-A1`/`DS-A2`）：DeepSeek 与 Kimi 的
+  历史 assistant `reasoning_content` 均保留在 `history_` 并在后续带 tools 请求中
+  完整回传（SSE 解析器统一写入 `message.reasoning_content`，主循环
+  `rebuild_messages` 不再按 provider 剥离；仅纯文本压缩摘要请求剥离）。模型流请求
+  不再使用 `http_timeout_ms` 作 120s 总时长硬顶，改用首字节前活性超时（默认 600s，
+  `JING_MODEL_FIRST_BYTE_TIMEOUT_MS` 可调）与流空闲超时（默认 300s，
+  `JING_MODEL_STREAM_IDLE_TIMEOUT_MS` 可调，按收到响应体字节含 keep-alive 计时），
+  总兜底上限 1 小时；`http_timeout_ms` 仍用于非流式短请求。零公共 ABI 变更。
+  真机 DeepSeek 存量无思维链历史回传边界尚待在临时状态目录实测确认。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

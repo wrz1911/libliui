@@ -27529,6 +27529,29 @@ int main(int argc, char **argv) {
         settings.model_retry_backoff_ms =
             static_cast<std::uint32_t>(parsed);
     }
+    if (const std::string value = env_or("JING_MODEL_STREAM_IDLE_TIMEOUT_MS");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed) || parsed > 3600000) {
+            std::fprintf(
+                stderr,
+                "invalid JING_MODEL_STREAM_IDLE_TIMEOUT_MS value\n");
+            return 2;
+        }
+        settings.model_stream_idle_timeout_ms =
+            static_cast<std::uint32_t>(parsed);
+    }
+    if (const std::string value = env_or("JING_MODEL_FIRST_BYTE_TIMEOUT_MS");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed) || parsed > 3600000) {
+            std::fprintf(
+                stderr, "invalid JING_MODEL_FIRST_BYTE_TIMEOUT_MS value\n");
+            return 2;
+        }
+        settings.model_first_byte_timeout_ms =
+            static_cast<std::uint32_t>(parsed);
+    }
     if (const std::string value = env_or("JING_FALLBACK_MODELS");
         !value.empty()) {
         std::size_t start = 0;
