@@ -2683,7 +2683,7 @@ custom leaf，原因是：
 >   方案点名 `tests/jing/test_jing_session_delete.py` **rc=0**、`tests/jing/test_jing_background_modal.py` **rc=0**；修复后的
 >   `tests/jing/test_jing_recovery.py`、`tests/jing/test_jing_render.py` 也均 **rc=0**（最终二进制复跑两个点名脚本再次 rc=0）。
 
-#### FE-11 World/LAP/AT-SPI 与布局快照同源收口
+#### FE-11 World/LAP/AT-SPI 与布局快照同源收口（已完成，2027-01-01）
 
 - **内容**：在前序步骤稳定后，把仍然散落的 `jing.*` World 节点几何/状态手算代码收口到
   与 `FE-01` 统一布局快照（或 `xun` `sync_xun_world` 对控件面板部分）单一来源输出；
@@ -2693,6 +2693,25 @@ custom leaf，原因是：
   坐标框与屏幕绘制一致，外部 action（如 `wish.submit`、`session.new`、`permission.set`、
   `model.set`）全部可正常执行；单跑 `test_jing_agency.py` 与 `test_jing_atspi.py`（有
   AT-SPI 总线时，无则如实记 SKIP）。
+
+> **完成记录（2027-01-01）**：
+> - **核心节点几何收口到 `LayoutSnapshot`**：在 `FE-01` 统一快照基础上扩充了 `new_chat`、`fork`、`export_btn`、
+>   `archive`、`operations`、`memory`、`settings`、`search_field`、`session_viewport`、`session_anchor`、`status_label`
+>   字段；`compute_layout_snapshot` 以纯函数公式（基于 `snap.sidebar`）填充它们，`draw`（左栏新对话、搜索框、会话视口、
+>   四个底部导航按钮、顶部 `status` 标签）、`handle_pointer`（对应点击命中区）与 `sync_world`（对应 `set_button`/节点 `bounds`）
+>   全部统一读取 `layout.*` 快照字段——绘制、鼠标点击、World bounds 三方严格同一个矩形来源。此前 `FE-10` 屏幕 `status_desc`
+>   在折叠右栏时改了避让位置而 `jing.status` World bounds 仍写死 `center.x + center.width - 250` 的不一致已用共享
+>   `status_label_rect()` 统一消除。其余核心按钮（模型/权限/桌面控制/发送在 `layout.toolbar`，`wish` 在 `layout.input_field`）
+>   在前序步骤已完成快照同源，菜单/审批/确认框/终端卡片行矩形也均由与绘制相同的共享函数输出（`sync_world` 中 89 处使用共享 rect 函数）。
+> - **`FE-00` 契约完整核对**：`sync_world` 静态包含 138 个 `jing.*` ID 字面量，完整覆盖 `FE-00` 固定 ID 表、动态前缀族与
+>   `test_jing_agency.py` 额外依赖 ID（未删除或改名任何既有兼容 ID；新增的前端组件节点为增量扩展）。新增长效测试脚本
+>   `tests/jing/test_jing_contract.py` 自动化核对：常驻核心 ID 存在且 bounds 合法；**鼠标点击各节点 World `bounds` 中心坐标**
+>   能够真实驱动屏幕控件（打开模型/权限菜单、聚焦输入框、打开/关闭设置面板、右栏折叠展开）；模型/权限菜单项、5 个设置页签与
+>   各页 `FE-00` 子 ID 族齐全；`permission.set`、`model.set`、`session.new`、`wish.submit`、`session.list` 实测生效；19 个对外
+>   Agency 命令逐一通过 `command` 调用核对均**不含 `unknown command`**（全部已注册且参数校验契约生效）。
+> - **定点验证结果**：增量构建 `libliui_jing` 通过、无新增警告；单跑 `tests/jing/test_jing_contract.py` **rc=0**、
+>   `tests/jing/test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1`）**rc=0**；本机存在运行中的 `org.a11y.Bus` AT-SPI 总线，
+>   `tests/jing/test_jing_atspi.py` **实跑非 SKIP**，输出 `Jing AT-SPI World projection test passed`（**rc=0**）。
 
 #### FE-12 视觉验收、滚动性能检查与文档截图更新（前端收尾）
 

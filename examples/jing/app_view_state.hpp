@@ -138,6 +138,18 @@ struct LayoutSnapshot {
     Rect input_panel;
     Rect input_field;
     ComposerToolbarRects toolbar;
+    // FE-11 常用核心控件矩形也纳入统一快照，供绘制、命中与 World 投影共同读取。
+    Rect new_chat;
+    Rect fork;
+    Rect export_btn;
+    Rect archive;
+    Rect operations;
+    Rect memory;
+    Rect settings;
+    Rect search_field;
+    Rect session_viewport;
+    Rect session_anchor;
+    Rect status_label;
 };
 
 // 统一三栏外框、输入面板与底部工具栏矩形计算（纯函数，无全局变量读写）。

@@ -4893,7 +4893,7 @@ void App::handle_pointer(const PointerEvent &event) {
             request_frame();
             return;
         }
-        if (contains(sidebar_search_field_rect(), event.x,
+        if (contains(layout.search_field, event.x,
                      event.y)) {
             const Rect search_field = sidebar_search_field_rect();
             if (!search_text().empty() &&
@@ -4956,7 +4956,7 @@ void App::handle_pointer(const PointerEvent &event) {
             return;
         }
         clear_text_selection();
-        if (contains(sidebar_archive_rect(), event.x, event.y)) {
+        if (contains(layout.archive, event.x, event.y)) {
             archive_panel_open_ = !archive_panel_open_;
             if (archive_panel_open_) {
                 refresh_archive_snapshot();
@@ -4971,7 +4971,7 @@ void App::handle_pointer(const PointerEvent &event) {
             request_frame();
             return;
         }
-        if (contains(sidebar_operations_rect(), event.x, event.y)) {
+        if (contains(layout.operations, event.x, event.y)) {
             operations_panel_open_ = !operations_panel_open_;
             if (operations_panel_open_) {
                 refresh_operations_snapshot();
@@ -4986,7 +4986,7 @@ void App::handle_pointer(const PointerEvent &event) {
             request_frame();
             return;
         }
-        if (contains(sidebar_memory_rect(), event.x, event.y)) {
+        if (contains(layout.memory, event.x, event.y)) {
             memory_panel_open_ = !memory_panel_open_;
             if (memory_panel_open_) {
                 refresh_memory_snapshot();
@@ -5001,7 +5001,7 @@ void App::handle_pointer(const PointerEvent &event) {
             request_frame();
             return;
         }
-        if (contains(sidebar_settings_rect(), event.x, event.y)) {
+        if (contains(layout.settings, event.x, event.y)) {
             account_panel_open_ = true;
             memory_panel_open_ = false;
             operations_panel_open_ = false;
@@ -6151,7 +6151,7 @@ void App::draw(Canvas &base, const Theme &theme) {
         new_chat.kind = libliui::ui::ButtonKind::primary;
         new_chat.state = libliui::ui::ButtonState::none;
         new_chat.height = 38.0f;
-        (void)draw_tracked_button(canvas, sidebar_new_chat_rect(),
+        (void)draw_tracked_button(canvas, layout.new_chat,
                                        new_chat, "jing.new_chat");
         const std::string sidebar_heading =
             search_active() ? std::string("搜索") : std::string("会话");
@@ -6195,7 +6195,7 @@ void App::draw(Canvas &base, const Theme &theme) {
                     std::min(cursor, shown.size());
                 shown.insert(at, preedit);
             }
-            const Rect field = sidebar_search_field_rect();
+            const Rect field = layout.search_field;
             libliui::ui::SearchFieldDesc search_desc;
             search_desc.value = shown;
             search_desc.placeholder = "搜索会话…";
@@ -6298,7 +6298,7 @@ void App::draw(Canvas &base, const Theme &theme) {
             return text.substr(0, offsets[best]) + "…";
         };
 
-        const Rect session_view = sidebar_session_viewport();
+        const Rect session_view = layout.session_viewport;
         const bool searching = search_active();
         const std::vector<SidebarSessionItem> empty_session_items;
         const auto &session_items =
@@ -6590,28 +6590,28 @@ void App::draw(Canvas &base, const Theme &theme) {
         archive_button.icon = "folder";
         archive_button.kind = libliui::ui::ButtonKind::ghost;
         archive_button.height = 34.0f;
-        (void)draw_tracked_button(canvas, sidebar_archive_rect(),
+        (void)draw_tracked_button(canvas, layout.archive,
                                   archive_button, "jing.archive");
         libliui::ui::ButtonDesc operations_button;
         operations_button.label = "账本";
         operations_button.icon = "list-ordered";
         operations_button.kind = libliui::ui::ButtonKind::ghost;
         operations_button.height = 34.0f;
-        (void)draw_tracked_button(canvas, sidebar_operations_rect(),
+        (void)draw_tracked_button(canvas, layout.operations,
                                   operations_button, "jing.operations");
         libliui::ui::ButtonDesc memory_button;
         memory_button.label = "记忆";
         memory_button.icon = "sparkles";
         memory_button.kind = libliui::ui::ButtonKind::ghost;
         memory_button.height = 34.0f;
-        (void)draw_tracked_button(canvas, sidebar_memory_rect(),
+        (void)draw_tracked_button(canvas, layout.memory,
                                   memory_button, "jing.memory");
         libliui::ui::ButtonDesc settings_button;
         settings_button.label = "设置";
         settings_button.icon = "settings";
         settings_button.kind = libliui::ui::ButtonKind::ghost;
         settings_button.height = 34.0f;
-        (void)draw_tracked_button(canvas, sidebar_settings_rect(),
+        (void)draw_tracked_button(canvas, layout.settings,
                                   settings_button, "jing.settings");
 
         // FE-04 三栏 Splitter 把手绘制（hover/dragging 变色，弹层在其后绘制自然覆盖把手）。
@@ -6645,14 +6645,9 @@ void App::draw(Canvas &base, const Theme &theme) {
             status_desc.role = TextRole::caption;
             status_desc.color = ThemeColor::text_dim;
             status_desc.align = libliui::ui::LabelAlign::right;
-            const float status_right_edge =
-                view_state_.right_panel_collapsed
-                    ? (window_width - 60.0f)
-                    : (center.x + center.width - 20.0f);
             (void)libliui::ui::draw_label(
                 canvas,
-                {status_right_edge - 230.0f, center.y + 26.0f,
-                 230.0f, 24.0f},
+                layout.status_label,
                 status_desc);
         }
         refresh_live_conversation_entries();

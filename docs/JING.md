@@ -114,7 +114,7 @@ shell 和系统工具，不重写 bash；结构化能力存在也不等于绕过
 | 定时触发 | Agent 的 `schedule_timer`/`update_timer`/`cancel_timer`/`list_timers`：一次性或周期定时器，支持暂停/恢复/改写，到点时窗口主循环自动开启新回合 |
 | 进程观测 | Agent 的 `process_list`/`process_inspect`/`process_tree`，读取本机 `/proc` |
 | 原生 PTY | Agent 的 `shell_tty`：独立会话/控制终端，复用同一套 shell job 控制 |
-| 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话列表/设置面板/权限与模型菜单/对话与系统消息、命令与 action；同一 World 可投影到 AT-SPI |
+| 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话列表/设置面板/权限与模型菜单/对话与系统消息、命令与 action；同一 World 可投影到 AT-SPI；核心按钮与文本框 World `bounds` 与屏幕绘制统一读取 `compute_layout_snapshot` 快照（长效核对脚本 `tests/jing/test_jing_contract.py`） |
 
 ### 计划新增（尚未交付）
 

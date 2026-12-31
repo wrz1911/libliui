@@ -697,6 +697,7 @@ std::vector<SidebarSessionItem> sidebar_session_items(
     const std::vector<jing::SessionSummary> &sessions);
 
 Rect system_rect();
+Rect status_label_rect();
 Rect right_collapse_button_rect();
 Rect system_segmented_rect();
 

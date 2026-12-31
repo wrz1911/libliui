@@ -943,6 +943,13 @@ Rect system_rect() {
                 std::max(40.0f, panel.height - 106.0f)};
 }
 
+Rect status_label_rect() {
+    const Rect c = center_rect();
+    const float right_edge = g_right_collapsed ? (window_width - 60.0f)
+                                               : (c.x + c.width - 20.0f);
+    return Rect{right_edge - 230.0f, c.y + 26.0f, 230.0f, 24.0f};
+}
+
 Rect right_collapse_button_rect() {
     const Rect panel = right_rect();
     if (g_right_collapsed) {
@@ -4243,6 +4250,25 @@ LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
     snap.toolbar = composer_toolbar_rects_for_metrics(
         win_w, win_h, view_state.composer_line_count,
         view_state.composer_line_height);
+    // 核心控件矩形统一从快照函数族取值（内部与上述 _for 布局函数同源）。
+    const float sb_x = snap.sidebar.x;
+    const float sb_w = snap.sidebar.width;
+    snap.new_chat = Rect{sb_x + 14.0f, snap.sidebar.y + 80.0f, sb_w - 28.0f, 38.0f};
+    snap.fork = Rect{sb_x + sb_w - 18.0f - 64.0f, snap.sidebar.y + 130.0f, 64.0f, 26.0f};
+    snap.export_btn = Rect{snap.fork.x - 8.0f - 64.0f, snap.fork.y, 64.0f, 26.0f};
+    const float nav_col_w = (sb_w - 36.0f) * 0.5f;
+    snap.archive = Rect{sb_x + 14.0f, snap.sidebar.y + snap.sidebar.height - 94.0f, nav_col_w, 34.0f};
+    snap.operations = Rect{sb_x + 22.0f + nav_col_w, snap.sidebar.y + snap.sidebar.height - 94.0f, nav_col_w, 34.0f};
+    snap.memory = Rect{sb_x + 14.0f, snap.sidebar.y + snap.sidebar.height - 52.0f, nav_col_w, 34.0f};
+    snap.settings = Rect{sb_x + 22.0f + nav_col_w, snap.sidebar.y + snap.sidebar.height - 52.0f, nav_col_w, 34.0f};
+    const float search_w = sb_w - 28.0f;
+    snap.search_field = Rect{sb_x + 14.0f, snap.sidebar.y + 164.0f, search_w - 50.0f, 34.0f};
+    snap.session_viewport = Rect{sb_x + 10.0f, snap.sidebar.y + 206.0f,
+                                 std::max(0.0f, sb_w - 20.0f),
+                                 std::max(80.0f, snap.sidebar.height - 314.0f)};
+    snap.session_anchor = Rect{snap.sidebar.x, snap.sidebar.y + 80.0f,
+                               snap.sidebar.width, 38.0f};
+    snap.status_label = status_label_rect();
     return snap;
 }
 

@@ -2179,18 +2179,18 @@ void App::sync_world() {
                   : default_reasoning_effort;
         const std::string model_text =
             current_model + " · " + reasoning_label(current_effort);
-        set_button("jing.new_chat", sidebar_new_chat_rect(), "新对话", "新建会话", {}, false);
-        set_button("jing.fork", sidebar_fork_rect(), "分支",
+        set_button("jing.new_chat", layout.new_chat, "新对话", "新建会话", {}, false);
+        set_button("jing.fork", layout.fork, "分支",
                    "创建当前会话的分支", {}, busy_);
-        set_button("jing.export", sidebar_export_rect(), "导出",
+        set_button("jing.export", layout.export_btn, "导出",
                    "导出当前会话", {}, busy_);
-        set_button("jing.archive", sidebar_archive_rect(), "冷归档",
+        set_button("jing.archive", layout.archive, "冷归档",
                    "查看冷归档统计与归档会话", {}, false);
-        set_button("jing.operations", sidebar_operations_rect(), "操作账本",
+        set_button("jing.operations", layout.operations, "操作账本",
                    "查看最近操作并重放只读 shell 命令", {}, false);
-        set_button("jing.memory", sidebar_memory_rect(), "记忆与待办",
+        set_button("jing.memory", layout.memory, "记忆与待办",
                    "查看跨会话记忆和当前会话待办", {}, false);
-        set_button("jing.settings", sidebar_settings_rect(), "设置",
+        set_button("jing.settings", layout.settings, "设置",
                    "打开设置面板", {}, false);
         set_button("jing.permission", layout.toolbar.permission, "权限: " + permission_text, "当前权限模式", permission_text, false);
         set_button("jing.model", layout.toolbar.model, "模型: " + model_text, "当前模型与思考强度", model_text, false);
@@ -2221,7 +2221,7 @@ void App::sync_world() {
             capabilities.bounds[3] = boundaries.height;
             set_dynamic_node(capabilities);
         }
-        set_button("jing.send", send_button_rect(), busy_ ? "停止" : "发送", busy_ ? "停止当前回合（Enter 可追加排队）" : "发送愿望", {}, !busy_ && !has_non_space(input_text()));
+        set_button("jing.send", layout.toolbar.send, busy_ ? "停止" : "发送", busy_ ? "停止当前回合（Enter 可追加排队）" : "发送愿望", {}, !busy_ && !has_non_space(input_text()));
         if (busy_ && agent) {
             libliui_agency_node_desc stop_node{};
             stop_node.struct_size =
@@ -2779,11 +2779,10 @@ void App::sync_world() {
         status_node.role = "label";
         status_node.name = "状态";
         status_node.value = status.c_str();
-        const Rect center_panel = center_rect();
-        status_node.bounds[0] = center_panel.x + center_panel.width - 250.0;
-        status_node.bounds[1] = center_panel.y + 26.0;
-        status_node.bounds[2] = 230.0;
-        status_node.bounds[3] = 24.0;
+        status_node.bounds[0] = layout.status_label.x;
+        status_node.bounds[1] = layout.status_label.y;
+        status_node.bounds[2] = layout.status_label.width;
+        status_node.bounds[3] = layout.status_label.height;
         status_node.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
         set_node(status_node);
 
@@ -2801,11 +2800,10 @@ void App::sync_world() {
                           : std::string("新对话");
         session_node.description = session_id_text.c_str();
         session_node.value = session_title_text.c_str();
-        const Rect sidebar_panel = sidebar_rect();
-        session_node.bounds[0] = sidebar_panel.x;
-        session_node.bounds[1] = sidebar_panel.y + 80.0;
-        session_node.bounds[2] = sidebar_panel.width;
-        session_node.bounds[3] = 38.0;
+        session_node.bounds[0] = layout.session_anchor.x;
+        session_node.bounds[1] = layout.session_anchor.y;
+        session_node.bounds[2] = layout.session_anchor.width;
+        session_node.bounds[3] = layout.session_anchor.height;
         session_node.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
         set_node(session_node);
 
@@ -2826,7 +2824,7 @@ void App::sync_world() {
         search_node.description = search_description.c_str();
         search_node.value =
             search_value.empty() ? "" : search_value.c_str();
-        const Rect search_field = sidebar_search_field_rect();
+        const Rect search_field = layout.search_field;
         search_node.bounds[0] = search_field.x;
         search_node.bounds[1] = search_field.y;
         search_node.bounds[2] = search_field.width;
@@ -3064,7 +3062,7 @@ void App::sync_world() {
                             "清除", "清除当前目标");
         }
 
-        const Rect sidebar_view = sidebar_session_viewport();
+        const Rect sidebar_view = layout.session_viewport;
         if (!search_active()) {
             libliui_agency_node_desc sessions_node{};
             sessions_node.struct_size =
