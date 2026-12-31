@@ -60,6 +60,20 @@ parse_permission_mode(std::string_view key) noexcept {
     return std::nullopt;
 }
 
+// 单次模型请求的结构化传输诊断（应用层内部使用，不进入公共 C ABI）。
+// 由真实传输 perform_openai_stream 写入，调用方通过 record_model_diagnostics
+// 交给对应 Agent 实例，避免多会话并发共享同一可变诊断状态。
+struct ModelRequestDiagnostics {
+    bool populated = false;
+    bool transport_error = false;
+    bool idle_timeout = false;
+    bool has_retry_after = false;
+    int http_status = 0;
+    std::uint32_t retry_after_ms = 0;
+    std::string request_id;
+    std::string trace_id;
+};
+
 struct AgentSettings {
     std::string endpoint = "https://api.deepseek.com/chat/completions";
     std::string provider = "deepseek";
@@ -237,6 +251,9 @@ struct AgentSettings {
     // model_retry_backoff_ms.
     std::uint32_t model_retry_limit = 2;
     std::uint32_t model_retry_backoff_ms = 800;
+    // 本地指数退避单次等待上限（毫秒，默认 15 秒），防止退避左移膨胀到数分钟；
+    // 服务端有效 Retry-After 优先于本地退避（并单独封顶 120 秒防呆）。
+    std::uint32_t model_retry_max_backoff_ms = 15000;
     // Fallback model names tried in order (after the primary `model` and
     // its retries are exhausted) when a model request still fails. Once a
     // fallback succeeds it stays active for the remaining steps of the
@@ -362,7 +379,8 @@ perform_openai(const AgentSettings &settings,
 perform_openai_stream(const AgentSettings &settings,
                       const nlohmann::json &request,
                       const ModelDeltaFn &on_delta,
-                      std::function<bool()> cancelled = {});
+                      std::function<bool()> cancelled = {},
+                      ModelRequestDiagnostics *diagnostics = nullptr);
 
 /*
  * Conservative read-only shell command classifier used by workspace_write
@@ -432,6 +450,9 @@ public:
     }
     [[nodiscard]] const nlohmann::json &history() const noexcept {
         return history_;
+    }
+    void record_model_diagnostics(const ModelRequestDiagnostics &d) {
+        last_model_diagnostics_ = d;
     }
     bool set_history(const nlohmann::json &history);
     void set_last_prompt_tokens(std::uint64_t tokens) noexcept {
@@ -700,6 +721,7 @@ private:
     double context_bytes_per_token_ = 3.0;
     std::size_t last_request_bytes_ = 0;
     std::uint64_t last_prompt_tokens_ = 0;
+    ModelRequestDiagnostics last_model_diagnostics_;
     std::atomic_bool cancelled_{false};
     std::atomic_bool abort_requested_{false};
     std::atomic<std::uint64_t> current_turn_{0};

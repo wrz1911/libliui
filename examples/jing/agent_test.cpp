@@ -5659,5 +5659,181 @@ int main() {
         }
     }
 
+    {
+        // DS-A3：空响应（EMPTY_RESPONSE）作为可重试失败处理，不写入空 assistant 历史。
+        jing::AgentSettings s = settings;
+        s.model_retry_backoff_ms = 1;
+        int calls = 0;
+        int retry_events = 0;
+        auto model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            if (calls == 1) return assistant_text_response("");
+            return assistant_text_response("空响应重试后恢复");
+        };
+        jing::Agent agent(s, model, [](std::string_view) { return true; },
+                          [&](const jing::AgentEvent &e) {
+                              if (e.kind == jing::AgentEventKind::model_retry) {
+                                  ++retry_events;
+                              }
+                          });
+        check(agent.run_turn("触发一次空响应"), "empty response retried then succeeds");
+        check(calls == 2 && retry_events == 1,
+              "empty response retries once without extra attempts");
+        bool has_empty_assistant = false;
+        for (const auto &m : agent.history()) {
+            if (m.value("role", "") == "assistant" &&
+                m.value("content", "").empty() &&
+                !m.contains("tool_calls")) {
+                has_empty_assistant = true;
+            }
+        }
+        check(!has_empty_assistant,
+              "empty assistant message is not persisted in model history");
+    }
+
+    {
+        // DS-A3：content_filter 安全拒答先报 usage，不入模型 history，发明确拒答错误。
+        jing::AgentSettings s = settings;
+        s.model_retry_backoff_ms = 1;
+        int calls = 0;
+        bool saw_usage = false;
+        bool saw_refusal_error = false;
+        auto model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            auto r = assistant_text_response("");
+            r["choices"][0]["finish_reason"] = "content_filter";
+            return r;
+        };
+        jing::Agent agent(s, model, [](std::string_view) { return true; },
+                          [&](const jing::AgentEvent &e) {
+                              if (e.kind == jing::AgentEventKind::usage) {
+                                  saw_usage = true;
+                              }
+                              if (e.kind == jing::AgentEventKind::error &&
+                                  e.text.find("content_filter") !=
+                                      std::string::npos) {
+                                  saw_refusal_error = true;
+                              }
+                          });
+        check(!agent.run_turn("触发内容审核拒答"),
+              "content_filter refusal ends turn without success");
+        check(calls == 1, "content_filter refusal is not blindly retried");
+        check(saw_usage, "refused response still reports billed usage");
+        check(saw_refusal_error, "refusal emits explicit content_filter notice");
+        bool has_assistant_in_history = false;
+        for (const auto &m : agent.history()) {
+            if (m.value("role", "") == "assistant") {
+                has_assistant_in_history = true;
+            }
+        }
+        check(!has_assistant_in_history,
+              "refused assistant message is excluded from model history");
+    }
+
+    {
+        // DS-A4：结构化诊断 Retry-After 优先于很大的本地退避。
+        jing::AgentSettings s = settings;
+        s.model_retry_backoff_ms = 8000;
+        s.model_retry_limit = 3;
+        int calls = 0;
+        jing::Agent *self = nullptr;
+        auto model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            if (calls == 1) {
+                jing::ModelRequestDiagnostics d;
+                d.populated = true;
+                d.http_status = 429;
+                d.has_retry_after = true;
+                d.retry_after_ms = 120;
+                self->record_model_diagnostics(d);
+                return std::unexpected(
+                    std::string("rate limited (request_id: req-test-1)"));
+            }
+            return assistant_text_response("限流后成功");
+        };
+        jing::Agent agent(s, model, [](std::string_view) { return true; },
+                          [](const jing::AgentEvent &) {});
+        self = &agent;
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool ok = agent.run_turn("测试 Retry-After");
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - t0)
+                           .count();
+        check(ok && calls == 2, "structured 429 with Retry-After retries and succeeds");
+        check(ms < 2000, "Retry-After overrides large local backoff delay");
+    }
+
+    {
+        // DS-A4：有真实诊断时以 http_status 为准，即使错误文本含“模型请求失败/500”也不误重试。
+        jing::AgentSettings s = settings;
+        s.model_retry_backoff_ms = 1;
+        s.model_retry_limit = 4;
+        int calls = 0;
+        jing::Agent *self = nullptr;
+        auto model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            jing::ModelRequestDiagnostics d;
+            d.populated = true;
+            d.http_status = 400;
+            self->record_model_diagnostics(d);
+            return std::unexpected(
+                std::string("模型请求失败: HTTP 500 misleading text in gateway"));
+        };
+        jing::Agent agent(s, model, [](std::string_view) { return true; },
+                          [](const jing::AgentEvent &) {});
+        self = &agent;
+        check(!agent.run_turn("测试结构化 400 不重试"),
+              "http_status=400 fails without retry");
+        check(calls == 1,
+              "http_status=400 not retried despite misleading error string");
+    }
+
+    {
+        // DS-A3：length 截断导致工具参数 JSON 残缺时不执行工具，补齐配对 tool 结果供模型修正。
+        jing::AgentSettings s = settings;
+        s.permission_mode = jing::PermissionMode::full_access;
+        s.model_retry_backoff_ms = 1;
+        int model_calls = 0;
+        int before_tool_calls = 0;
+        s.before_tool = [&](std::string_view, std::string_view, std::string_view) {
+            ++before_tool_calls;
+        };
+        auto model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++model_calls;
+            if (model_calls == 1) {
+                nlohmann::json r = assistant_text_response("");
+                r["choices"][0]["finish_reason"] = "length";
+                r["choices"][0]["message"]["tool_calls"] = nlohmann::json::array({
+                    {{"id", "len-call-1"},
+                     {"type", "function"},
+                     {"function", {{"name", "shell"},
+                                   {"arguments", "{\"command\":\"printf 'half"}}}}});
+                return r;
+            }
+            bool saw_paired_tool_error = false;
+            for (const auto &m : request.at("messages")) {
+                if (m.value("role", "") == "tool" &&
+                    m.value("tool_call_id", "") == "len-call-1" &&
+                    m.value("content", "").find("未执行") != std::string::npos) {
+                    saw_paired_tool_error = true;
+                }
+            }
+            check(saw_paired_tool_error,
+                  "length-truncated tool call gets paired non-executed tool result");
+            return assistant_text_response("已重新整理参数");
+        };
+        jing::Agent agent(s, model, [](std::string_view) { return true; },
+                          [](const jing::AgentEvent &) {});
+        check(agent.run_turn("触发截断工具参数"), "length tool truncation recovers cleanly");
+        check(model_calls == 2, "model gets a follow-up step to fix truncated arguments");
+        check(before_tool_calls == 0,
+              "truncated tool arguments never reach before_tool or execution");
+    }
+
     return failures == 0 ? 0 : 1;
 }

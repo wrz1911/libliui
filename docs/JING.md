@@ -613,7 +613,16 @@ Kimi 前缀缓存策略：请求以稳定的 system prompt、工具定义、会�
 注释字节）前最长等待默认 600 秒（`JING_MODEL_FIRST_BYTE_TIMEOUT_MS`），收到流
 字节后相邻字节最大空闲间隔默认 300 秒（`JING_MODEL_STREAM_IDLE_TIMEOUT_MS`），
 持续输出或 keep-alive 期间不中断长思考；非流式短请求（如搜索）仍使用
-`http_timeout_ms`。Kimi Chat Completions 请求显式发送
+`http_timeout_ms`。模型请求失败重试遵循官方错误码：对 HTTP
+408/429/5xx、网络传输中断与空响应（`EMPTY_RESPONSE`）重试，优先等待服务端
+`Retry-After` 指定的秒数（上限 120s），本地指数退避单次封顶 15s 并加 10% 随机
+抖动；400（非上下文超长）/401/402/403 等不盲重试。终止状态按 `finish_reason`
+处理：空响应不写空 assistant 历史而进入重试；`content_filter` 安全拒答先记录已计费
+用量，再撤回未落盘的流式显示文本、只写入拒答提示错误条目、不写入模型历史也不执行
+工具；`length` 输出截断时保留已生成文本并提示“继续”，若工具参数 JSON 因截断残缺则
+不执行该工具（含 `before_tool` 钩子）但按 `tool_call_id` 补齐未执行 tool 结果供模型
+下一轮修正（最多自动重试 2 次）。重试前界面会清除上一次失败尝试的临时流式文本，
+避免新旧回复拼接。Kimi Chat Completions 请求显式发送
 `prompt_cache_options: {"mode":"implicit","ttl":"1h"}`（K3 系列支持；
 `JING_KIMI_CACHE_TTL=5m` 可切回 5m，K2 无缓存写入时不发送）。按官方计费，
 缓存命中约为未命中输入价的 1/10；5m 写入按未命中价、1h 写入约为两倍，

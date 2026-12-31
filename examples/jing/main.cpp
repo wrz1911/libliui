@@ -22646,6 +22646,9 @@ private:
                     break;
                 case jing::AgentEventKind::model_retry:
                     status = "模型请求失败，正在重试…";
+                    // 重试前清掉失败尝试已流出的临时回答文本，避免新旧流叠加。
+                    live_assistant_.clear();
+                    ++live_assistant_generation_;
                     append_entry(Entry::Channel::system,
                                  Entry::Kind::process, "模型 · 重试",
                                  event.text);
@@ -22892,6 +22895,9 @@ private:
                     break;
                 }
                 case jing::AgentEventKind::error:
+                // 清除未落盘的流式临时缓冲（如安全拒答时已下发的半截内容）。
+                live_assistant_.clear();
+                ++live_assistant_generation_;
                     append_entry(Entry::Channel::conversation,
                                  Entry::Kind::error, "注意",
                                  event.text);
@@ -25021,10 +25027,15 @@ int run_rpc_mode(jing::AgentSettings settings,
             current.provider = agent->provider();
             current.kimi_api_key = agent->kimi_api_key();
         }
-        return jing::perform_openai_stream(
+        jing::ModelRequestDiagnostics diag;
+        auto result = jing::perform_openai_stream(
             current, request, delta_callback, [&] {
                 return agent && agent->stop_requested();
-            });
+            }, &diag);
+        if (agent) {
+            agent->record_model_diagnostics(diag);
+        }
+        return result;
     };
     auto approval = [&](std::string_view command) -> bool {
         {
@@ -28186,7 +28197,8 @@ int main(int argc, char **argv) {
                     current.provider = tagged->provider();
                     current.kimi_api_key = tagged->kimi_api_key();
                 }
-                return jing::perform_openai_stream(
+                jing::ModelRequestDiagnostics diag;
+                auto result = jing::perform_openai_stream(
                     current, request,
                     [&app, tag](jing::ModelDeltaKind kind,
                                 std::string_view text) {
@@ -28210,7 +28222,12 @@ int main(int argc, char **argv) {
                         jing::Agent *tagged = tag->agent.load();
                         return app.shutting_down() ||
                                (tagged && tagged->stop_requested());
-                    });
+                    },
+                    &diag);
+                if (tagged) {
+                    tagged->record_model_diagnostics(diag);
+                }
+                return result;
             },
             [&app, tag](std::string_view command) {
                 // 后台会话不弹审批：直接拒绝（不碰任何共享状态）。

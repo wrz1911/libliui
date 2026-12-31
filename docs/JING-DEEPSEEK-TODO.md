@@ -211,7 +211,7 @@
     400ms 空闲阈值附近触发“模型流空闲超时”而非等满 `http_timeout_ms=60s`），以及
     上述窗口级 LAP 假模型冒烟。
 
-### DS-A3【终止语义】主循环正确处理 `finish_reason`（拒答、截断、空响应）
+### DS-A3【终止语义】主循环正确处理 `finish_reason`（拒答、截断、空响应）（已完成，2027-01-01）
 
 - **级别**：P0（安全拒答会把违规内容留在历史里；空响应与截断被误当成功）
 - **官方依据**：[模型内容安全](https://api-docs.deepseek.com/zh-cn/guides/safety)：
@@ -259,8 +259,22 @@
   - 假模型/假 SSE 服务测试三种 finish_reason：断言 `content_filter` 时 `history_`
     不含该 assistant 回复、工具未执行、UI 收到撤回/拒答事件且 usage 仍记录；
     空响应触发重试而非直接 `turn_finished`；`length` 不静默当成功。
+- **实施与验证记录（2027-01-01）**：
+  - 重试循环内识别非 `content_filter` 的空响应并判为可重试 `EMPTY_RESPONSE`（把
+    `response` 置为失败，重试耗尽走失败返回，绝不写入空 assistant 历史）；
+    `content_filter` 直接跳出重试循环不盲重试。
+  - 收尾处在 `usage` emit 后、`append_history_message` 前检查 `finish_reason`：
+    `content_filter` 发明确拒答 error 事件并 `turn_finished` 返回 false（模型历史不
+    含该回复、工具不执行）；`main.cpp` 窗口统一事件处理的 `error` 分支新增
+    `live_assistant_.clear()` 清理未落盘流式预览；`length` 纯文本保留并提示发送
+    “继续”；`length` 下参数 JSON 残缺（且非全空白）的工具跳过 `before_tool` 与
+    `run_tool`，直接写入配对 `tool` 结果供模型修正（最多自动循环 2 次）。
+  - 已通过：`jing.agent` 定点测试（含新增 3 组 fake 测试：空响应重试不入历史、
+    拒答先报 usage 不入历史不重试、截断残缺参数 `before_tool_calls == 0` 且补齐
+    配对 tool 结果后恢复）与 LAP 窗口级假模型冒烟（先发带独特标记的半截流式文本
+    再 `content_filter` 结束：UI 快照中该标记文本为 0 残留、拒答提示存在）。
 
-### DS-A4【重试/限流】尊重 `Retry-After`、退避封顶加抖动、重试语义不污染上下文
+### DS-A4【重试/限流】尊重 `Retry-After`、退避封顶加抖动、重试语义不污染上下文（已完成，2027-01-01）
 
 - **级别**：P0（高峰期/限流时容易把会话卡死十几分钟或反复撞墙）
 - **官方依据**：
@@ -301,6 +315,27 @@
     实际等待时间接近服务端指定值而非本地 800ms，且最终成功；
   - 连续 10 次 503：断言退避间隔不超过设定上限且两次运行间隔不完全相等（有抖动）；
   - 流中途断开测试：断言 UI 不残留半截重复回复。
+- **实施与验证记录（2027-01-01）**：
+  - 新增应用层内部结构 `ModelRequestDiagnostics`（零公共 ABI）：作为
+    `perform_openai_stream` 第 5 个带默认值的可选输出参数填写（兼容所有旧调用点），
+    记录 `http_status` / `transport_error` / `idle_timeout` / `has_retry_after` /
+    `retry_after_ms` / `request_id`（`x-ds-request-id`、`request-id`、`x-request-id`）
+    / `trace_id`（`x-ds-trace-id`）；非 2xx 错误文本附带 `request_id` 便于报障。
+  - `main.cpp` 两处模型回调 lambda 在栈上建局部诊断对象传给 `perform_openai_stream`，
+    调用后写回对应 `Agent` 的 `record_model_diagnostics`（`Agent` 在每次 `model_`
+    调用前清零，无线程共享竞争；fake `ModelFn` 不写则走原字符串兜底分支，现有测试
+    完全兼容）。
+  - 有真实诊断时按 `http_status`（408/409/425/429/5xx）与 `transport_error` 精确判断
+    重试；退避改为 `base << min(attempt-1, 8)` 并封顶 `model_retry_max_backoff_ms`
+    （默认 15s）+ `std::mt19937_64` 10% 抖动；服务端有 `Retry-After` 数字秒头时优先
+    使用（上限 120s）。`model_retry` 事件文案区分空响应/限流等待/请求失败并带
+    `request_id`；`main.cpp` 在收到 `model_retry` 事件时清空 `live_assistant_`。
+  - `model_retry_limit` 默认仍为 2（保留现有 defaults 断言；用户可用环境变量调大），
+    但消除了原先退避左移到 819 秒（13.6 分钟）的风险。
+  - 已通过：`jing.agent` 定点测试（新增 `Retry-After` 覆盖 8000ms 本地退避实际仅等
+    ~120ms 即成功的测试、`http_status=400` 覆盖误导性错误字符串不重试的测试）与
+    LAP 假模型“先空响应一次再正常回复”窗口冒烟（出现“模型 · 重试”条目且最终正常
+    回复上屏）。流中途失败后半截 UI 撤回随重试清 `live_assistant_` 覆盖。
 
 ### DS-A5【错误与账号失效】401/402/403/429 明确分类，账号 401 引导重新登录
 

@@ -193,6 +193,20 @@
   `JING_MODEL_STREAM_IDLE_TIMEOUT_MS` 可调，按收到响应体字节含 keep-alive 计时），
   总兜底上限 1 小时；`http_timeout_ms` 仍用于非流式短请求。零公共 ABI 变更。
   真机 DeepSeek 存量无思维链历史回传边界尚待在临时状态目录实测确认。
+- 景模型终止语义与重试韧性（2027-01-01，`DS-A3`/`DS-A4`）：主循环读取
+  `finish_reason`：`content_filter` 先报计费 usage，再发 error 事件（UI/窗口在 error
+  分支清理 `live_assistant_` 撤回未落盘流式预览，会话只写拒答提示 error 条目，不入
+  模型 `history_`、不执行工具、不盲重试）；空响应 `EMPTY_RESPONSE` 作为可重试失败
+  处理且不写空 assistant 历史；`finish_reason=length` 时纯文本保留已生成部分并提示
+  截断，残缺 JSON 参数工具调用不执行（`before_tool` 也不触发）但按 `tool_call_id`
+  补齐“未执行”配对 tool 结果供模型下步修正（最多自动重试 2 次防循环）。重试优先用
+  `ModelRequestDiagnostics`（`perform_openai_stream` 第 5 个可选指针参数传出 HTTP
+  状态码/`Retry-After`/`request_id`/`trace_id`/传输错误类型，`main.cpp` 模型 lambda
+  调用后经 `record_model_diagnostics` 写回本 Agent，fake `ModelFn` 不写诊断时回退
+  旧文本判断以保持兼容）判定是否重试，不再纯靠扫错误字符串数字；尊重 `Retry-After`
+  （≤120s 封顶），本地退避封顶 `model_retry_max_backoff_ms`（默认 15s）+ 10% 随机
+  抖动；重试前 UI 发 `model_retry` 事件清理 `live_assistant_` 防止半截回复叠加。
+  `model_retry_limit` 默认仍为 2（可用 `JING_MODEL_RETRY_LIMIT` 调高）。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

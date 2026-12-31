@@ -8,6 +8,7 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <random>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
@@ -585,6 +586,76 @@ bool model_error_retryable(std::string_view error) {
     }
     return code == 408 || code == 409 || code == 425 || code == 429 ||
            (code >= 500 && code <= 599);
+}
+
+std::string header_value_ci(std::string_view headers,
+                            std::string_view lower_name) {
+    std::size_t start = 0;
+    while (start <= headers.size()) {
+        const std::size_t nl = headers.find('\n', start);
+        std::string_view line = headers.substr(
+            start, nl == std::string_view::npos ? std::string_view::npos
+                                               : nl - start);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+            line.remove_suffix(1);
+        }
+        const std::size_t colon = line.find(':');
+        if (colon != std::string_view::npos) {
+            std::string_view key = line.substr(0, colon);
+            while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) {
+                key.remove_suffix(1);
+            }
+            bool match = key.size() == lower_name.size();
+            for (std::size_t i = 0; match && i < key.size(); ++i) {
+                char c = key[i];
+                if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+                if (c != lower_name[i]) match = false;
+            }
+            if (match) {
+                std::string_view val = line.substr(colon + 1);
+                while (!val.empty() &&
+                       (val.front() == ' ' || val.front() == '\t')) {
+                    val.remove_prefix(1);
+                }
+                return std::string(val);
+            }
+        }
+        if (nl == std::string_view::npos) break;
+        start = nl + 1;
+    }
+    return {};
+}
+
+std::optional<std::uint32_t>
+parse_retry_after_header_ms(std::string_view headers) {
+    const std::string raw = header_value_ci(headers, "retry-after");
+    if (raw.empty()) return std::nullopt;
+    char *end = nullptr;
+    const double seconds = std::strtod(raw.c_str(), &end);
+    if (end == raw.c_str() || end == nullptr || *end != '\0' ||
+        !std::isfinite(seconds) || seconds < 0) {
+        return std::nullopt;
+    }
+    const double ms = seconds * 1000.0;
+    if (ms >= 120000.0) return 120000u;
+    return static_cast<std::uint32_t>(ms + 0.5);
+}
+
+// 优先使用真实 HTTP 传输写入的结构化状态码/传输类别判断重试，只有 fake model
+// 或未提供诊断的自定义回调才回退到文本特征判断，避免解析错误字符串里的数字。
+bool model_error_retryable_diag(const std::string &error,
+                               const ModelRequestDiagnostics &diag) {
+    if (error.empty() || error.find("已取消") != std::string::npos) {
+        return false;
+    }
+    if (error.rfind("模型返回空响应", 0) == 0) return true;
+    if (diag.populated) {
+        if (diag.transport_error || diag.idle_timeout) return true;
+        const int code = diag.http_status;
+        return code == 408 || code == 409 || code == 425 || code == 429 ||
+               (code >= 500 && code <= 599);
+    }
+    return model_error_retryable(error);
 }
 
 bool valid_utf8(std::string_view text);
@@ -2916,7 +2987,11 @@ std::expected<nlohmann::json, std::string>
 perform_openai_stream(const AgentSettings &settings,
                       const nlohmann::json &request,
                       const ModelDeltaFn &on_delta,
-                      std::function<bool()> cancelled) {
+                      std::function<bool()> cancelled,
+                      ModelRequestDiagnostics *diagnostics) {
+    if (diagnostics != nullptr) {
+        *diagnostics = ModelRequestDiagnostics{};
+    }
     if (cancelled && cancelled()) {
         return std::unexpected(std::string("已取消"));
     }
@@ -2975,6 +3050,13 @@ perform_openai_stream(const AgentSettings &settings,
             return true;
         });
     if (!response) {
+        if (diagnostics != nullptr) {
+            diagnostics->populated = true;
+            const bool user_stop = user_cancelled && user_cancelled();
+            diagnostics->transport_error = !user_stop;
+            diagnostics->idle_timeout =
+                idle_timed_out->load(std::memory_order_relaxed);
+        }
         if (user_cancelled && user_cancelled()) {
             return std::unexpected(std::string("已取消"));
         }
@@ -2989,11 +3071,32 @@ perform_openai_stream(const AgentSettings &settings,
         return std::unexpected("模型请求失败: " +
                                std::string(response.error().message));
     }
+    if (diagnostics != nullptr) {
+        diagnostics->populated = true;
+        diagnostics->http_status = static_cast<int>(response->status_code);
+        diagnostics->request_id = header_value_ci(response->headers, "x-ds-request-id");
+        if (diagnostics->request_id.empty()) {
+            diagnostics->request_id = header_value_ci(response->headers, "request-id");
+        }
+        if (diagnostics->request_id.empty()) {
+            diagnostics->request_id = header_value_ci(response->headers, "x-request-id");
+        }
+        diagnostics->trace_id = header_value_ci(response->headers, "x-ds-trace-id");
+        if (const auto retry_ms = parse_retry_after_header_ms(response->headers);
+            retry_ms.has_value()) {
+            diagnostics->has_retry_after = true;
+            diagnostics->retry_after_ms = *retry_ms;
+        }
+    }
     if (!is_ok_status(response->status_code)) {
-        return std::unexpected(
+        std::string msg =
             "模型 API 返回 HTTP " +
             std::to_string(response->status_code) + ": " +
-            truncate_text(response->body, 2000));
+            truncate_text(response->body, 2000);
+        if (diagnostics != nullptr && !diagnostics->request_id.empty()) {
+            msg += " (request_id: " + diagnostics->request_id + ")";
+        }
+        return std::unexpected(msg);
     }
     stream.finalize(on_delta);
     if (!stream.error().empty()) {
@@ -8418,6 +8521,7 @@ bool Agent::run_turn_impl(std::string_view wish,
     append_history_message(std::move(user_message));
     const auto turn_started = std::chrono::steady_clock::now();
     std::size_t turn_tool_calls = 0;
+    std::uint32_t length_tool_skips = 0;
     std::uint64_t turn_tokens = 0;
     // Model actually used in this turn; switches when a fallback model
     // takes over and stays sticky for the rest of the turn.
@@ -8746,7 +8850,9 @@ bool Agent::run_turn_impl(std::string_view wish,
             response =
                 std::unexpected(std::string("模型请求失败"));
             std::uint32_t context_retries = 0;
+            std::mt19937_64 retry_rng{std::random_device{}()};
             for (std::uint32_t attempt = 0;;) {
+                last_model_diagnostics_ = ModelRequestDiagnostics{};
                 const auto request_started =
                     std::chrono::steady_clock::now();
                 response = model_(request);
@@ -8757,10 +8863,40 @@ bool Agent::run_turn_impl(std::string_view wish,
                             std::chrono::steady_clock::now() -
                             request_started)
                             .count());
-                if (response || stop_requested()) {
+                if (stop_requested()) {
                     break;
                 }
-                const std::string error = response.error();
+                bool empty_response = false;
+                if (response && response->is_object() &&
+                    response->contains("choices") &&
+                    (*response)["choices"].is_array() &&
+                    !(*response)["choices"].empty() &&
+                    (*response)["choices"][0].is_object() &&
+                    (*response)["choices"][0].contains("message") &&
+                    (*response)["choices"][0]["message"].is_object()) {
+                    const auto &choice = (*response)["choices"][0];
+                    const auto &msg = choice["message"];
+                    const std::string finish =
+                        choice.value("finish_reason", std::string{});
+                    const bool no_tools =
+                        !msg.contains("tool_calls") ||
+                        !msg["tool_calls"].is_array() ||
+                        msg["tool_calls"].empty();
+                    if (finish != "content_filter" &&
+                        response_content(msg).empty() && no_tools) {
+                        empty_response = true;
+                    }
+                }
+                if (response && !empty_response) {
+                    break;
+                }
+                const std::string error =
+                    empty_response
+                        ? std::string("模型返回空响应（EMPTY_RESPONSE）")
+                        : response.error();
+                if (empty_response) {
+                    response = std::unexpected(error);
+                }
                 if (model_error_context_overflow(error) &&
                     settings_.compaction_enabled &&
                     context_retries <
@@ -8790,16 +8926,44 @@ bool Agent::run_turn_impl(std::string_view wish,
                     continue;
                 }
                 if (attempt >= settings_.model_retry_limit ||
-                    !model_error_retryable(error)) {
+                    !model_error_retryable_diag(
+                        error, last_model_diagnostics_)) {
                     break;
                 }
                 ++attempt;
-                const std::uint64_t delay_ms =
-                    static_cast<std::uint64_t>(
-                        settings_.model_retry_backoff_ms)
-                    << std::min<std::uint32_t>(attempt - 1, 10u);
+                std::uint64_t delay_ms = 0;
+                if (last_model_diagnostics_.has_retry_after) {
+                    delay_ms = last_model_diagnostics_.retry_after_ms;
+                } else {
+                    const std::uint64_t base =
+                        settings_.model_retry_backoff_ms;
+                    const std::uint64_t cap =
+                        settings_.model_retry_max_backoff_ms;
+                    std::uint64_t backoff = base;
+                    const std::uint32_t shift =
+                        std::min<std::uint32_t>(attempt - 1, 8u);
+                    if (cap > 0 && base > (cap >> shift)) {
+                        backoff = cap;
+                    } else {
+                        backoff = base << shift;
+                        if (cap > 0) backoff = std::min(backoff, cap);
+                    }
+                    std::uniform_real_distribution<double> jitter(0.9, 1.1);
+                    delay_ms = static_cast<std::uint64_t>(
+                        static_cast<double>(backoff) * jitter(retry_rng));
+                }
+                std::string retry_reason =
+                    empty_response
+                        ? "模型返回空响应（EMPTY_RESPONSE），准备重试"
+                        : (last_model_diagnostics_.has_retry_after
+                               ? "模型请求被限流/要求等待（遵循 Retry-After），准备重试"
+                               : "模型请求失败，准备重试");
+                if (!last_model_diagnostics_.request_id.empty()) {
+                    retry_reason += "（request_id: " +
+                                    last_model_diagnostics_.request_id + "）";
+                }
                 emit(AgentEventKind::model_retry, "景",
-                     "模型请求失败，准备第 " +
+                     retry_reason + "，第 " +
                          std::to_string(attempt) + "/" +
                          std::to_string(settings_.model_retry_limit) +
                          " 次重试（等待 " + std::to_string(delay_ms) +
@@ -8947,6 +9111,19 @@ bool Agent::run_turn_impl(std::string_view wish,
             usage["provider"] = settings_.provider;
             emit(AgentEventKind::usage, "用量", usage.dump());
         }
+        const std::string finish_reason =
+            (*response)["choices"][0].value("finish_reason", std::string{});
+        if (finish_reason == "content_filter") {
+            // 安全拒答：上面已先报 usage（拒答前 token 照常计费），此处不把被拒
+            // 消息写入模型 history_、不执行工具；发 error 事件让 UI 清掉未落盘的
+            // live_assistant_ 流式预览并展示拒答文案（含 RPC/后台会话持久化错误条目）。
+            emit(AgentEventKind::error, "内容安全提示",
+                 "本轮回复未通过内容安全审核（content_filter），已撤回本轮流式"
+                 "显示的回答；被拒前消耗的 token 已照常计入用量。请调整表述后"
+                 "再试，不要原样重复发送相同内容。");
+            emit(AgentEventKind::turn_finished, "景", {});
+            return false;
+        }
         append_history_message(message);
         const std::string content = response_content(message);
         if (!content.empty()) {
@@ -8959,12 +9136,18 @@ bool Agent::run_turn_impl(std::string_view wish,
                 emit_turn_cancelled();
                 return false;
             }
+            if (finish_reason == "length") {
+                emit(AgentEventKind::error, "输出截断提示",
+                     "本轮回复达到输出长度上限（finish_reason=length），已保留"
+                     "已生成内容；如需剩余部分请发送“继续”。");
+            }
             if (append_pending_messages()) {
                 continue;
             }
             emit(AgentEventKind::turn_finished, "景", {});
             return true;
         }
+        bool skipped_length_tool = false;
         for (const auto &call : message["tool_calls"]) {
             if (stop_requested()) {
                 emit_turn_cancelled();
@@ -9005,6 +9188,32 @@ bool Agent::run_turn_impl(std::string_view wish,
             }
             emit(AgentEventKind::tool_call, name.empty() ? "tool" : name,
                  arguments, {}, call_id);
+            if (finish_reason == "length" &&
+                arguments.find_first_not_of(" \t\r\n") !=
+                    std::string::npos) {
+                bool valid_json_object = false;
+                try {
+                    valid_json_object =
+                        nlohmann::json::parse(arguments).is_object();
+                } catch (...) {
+                    valid_json_object = false;
+                }
+                if (!valid_json_object) {
+                    // 长度截断导致的残缺参数绝不执行（含 before_tool 回调也不触发），
+                    // 但按 tool_call_id 补齐配对 tool 结果，避免下一轮 API 报 400。
+                    skipped_length_tool = true;
+                    const std::string notice =
+                        "本次工具调用未执行：输出达到长度上限"
+                        "（finish_reason=length）导致参数 JSON 被截断。请缩短"
+                        "单次参数或分步重新发起完整的工具调用。";
+                    append_history_message({{"role", "tool"},
+                                            {"tool_call_id", call_id},
+                                            {"content", notice}});
+                    emit(AgentEventKind::tool_result,
+                         name.empty() ? "tool" : name, notice, {}, call_id);
+                    continue;
+                }
+            }
             if (settings_.before_tool) {
                 try {
                     settings_.before_tool(name, arguments, call_id);
@@ -9036,6 +9245,17 @@ bool Agent::run_turn_impl(std::string_view wish,
                 emit_turn_cancelled();
                 return false;
             }
+        }
+        if (skipped_length_tool) {
+            if (length_tool_skips < 2) {
+                ++length_tool_skips;
+                continue;
+            }
+            emit(AgentEventKind::error, "景",
+                 "工具参数多次因输出长度上限被截断，已停止自动重试；请缩小"
+                 "单次任务范围或分步执行。");
+            emit(AgentEventKind::turn_finished, "景", {});
+            return false;
         }
     }
     emit(AgentEventKind::error, "景",
