@@ -979,7 +979,7 @@
 或可靠性隐患**的结构性问题。改进全部在景自身的 C++ 原生体系内完成，不引入外部
 框架。
 
-### ARCH-1 `main.cpp` 单文件 28,379 行巨石（进行中：已拆出 `app_ui_common` 前置辅助层与 `jing_app_state`、`JingRpcHub`、`RemoteSessionLink`、`app_model_bridge` 等独立 TU，`main.cpp` 已减至约 2.2 万行）
+### ARCH-1 `main.cpp` 单文件 28,379 行巨石（已完成：按职责拆分为独立翻译单元，`main.cpp` 收敛至 3,982 行）
 
 - **现状（已验证）**：[`main.cpp`](../examples/jing/main.cpp) 28,379 行，单文件
   混合承担：三栏窗口绘制与文本布局缓存、所有鼠标/键盘/IME 输入分发、设置/备份/
@@ -1080,6 +1080,24 @@
 > `App` 类外移所需的外部函数原型与前置类型。**下一批计划**：把 `App` 内联成员函数体批量移出类外，将瘦身后
 > 的 `class App` 声明放入具名 `app_window.hpp`（包含 `app_ui_common.hpp`），再把 `App::` 成员定义按 World
 > 投影、面板与 Composer 等职责分发到多个独立 `.cpp` TU 编译。
+
+> **第六批收口记录（2027-01-01，`ARCH-1` 完成，纯代码移动拆分提交）**：新增内部头
+> `examples/jing/app_window.hpp`（`namespace jing::app` 的 `class App` 声明，保留 21 个不超过 2 行的小 getter
+> 为类内内联，283 个成员函数体移出类外；嵌套 struct 与 public/private 标签原位不动），将 `App` 成员定义按职责
+> 分发到 4 个独立编译翻译单元：`app_world_projection.cpp`（10 个函数，World/Agency 投影与外部 action）、
+> `app_panels.cpp`（76 个函数，设置/账号/备份恢复/快照/记忆/作业/桌面面板）、`app_composer.cpp`（69 个函数，
+> 输入搜索编辑器/菜单/文本选择滚动交互）与 `app_window_core.cpp`（128 个函数，含 `sync_world`/`draw` 与生命周期
+> 核心）。4 个新 `.cpp` 与之前的 `app_ui_common.cpp` 只加入 `libliui_jing` 目标，共用 `app_window.hpp` 类声明，
+> 不另建重复头文件（协议常量与载荷编解码职能由已落地的 `rpc_messages.hpp` 承担，多客户端 server hub 拆类
+> 由 `app_rpc_server.hpp/.cpp` 的 `JingRpcHub` 承担）。
+> `main.cpp` 最终从起点 29,111 行（本项原文 28,379 行）收敛至 **3,982 行**（累计减少 25,129 行，减幅 86%），
+> 仅保留命令行解析、GUI/本地 RPC/远程模式分发与顶层装配。CMake 产物名 `libliui_jing` 与安装布局不变。
+> 踩坑记录（已写入 `AGENTS.md`）：C++14 数字分隔符 `60'000` 中的单引号会被朴素扫描器误判为字符字面量起始而吞掉
+> 后续 15 个成员函数；`R"(...)"` 原始字符串内嵌 `"`/`{}` 需专门识别；类外成员函数定义不可带 `static` 关键字。
+> **验证**：增量编译 `libliui_jing` 通过，4 个新 TU 零编译警告；带 Wayland 环境定点运行
+> `ctest -R '^(jing\.ui_smoke|jing\.agency|jing\.scroll|jing\.jobs_view|jing\.memory)$'` **5/5 全部通过**，
+> `test_jing_rpc.py` 与 `test_jing_rpc_clients.py` 均 rc=0；LAP 窗口确认 22 个核心稳定 `jing.*` 节点全部存在，
+> invoke `jing.settings` 打开设置面板节点与窗口绘制正常（截图核对五页签、认证方式与关闭控件完整）。
 
 ### ARCH-2 模型 Provider 用字符串二分硬编码，模型行为散落在几十个 if/else（所有适配事故的根源）（已完成，2027-01-01）
 

@@ -643,6 +643,26 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     花括号配对必须跳过字符串/字符字面量，不能写朴素 `s[k]=='{'` 计数。`main.cpp` 由 27,613 行降至 **22,451 行**
     （较 `ARCH-1` 起点累计减少 6,660 行），`app_ui_common.hpp` 已聚齐 `App` 类内联函数体所需的外部自由函数原型
     与前置类型，可直接 `#include "app_ui_common.hpp"` 供后续 `app_window.hpp` 使用。
+  - **第六批（`ARCH-1` 收口）：`class App` 拆出类外与成员函数四职责 TU**：新增 `app_window.hpp`
+    （`namespace jing::app` 的 `class App` 纯声明 + 21 个 <=2 行的小 getter/转发内联，283 个函数体移出类外），
+    `main.cpp` 在 `app_ui_common` 基础上把 22,451 行中的整个 `App` 类搬走，最终 **`main.cpp` 仅 3,982 行**
+    （从起点 29,111 行累计减少 **25,129 行 / 86%**，收敛为命令行解析 + 模式分发（GUI / 本地 RPC / 远程 RPC）+
+    顶层装配），成员函数定义按职责拆入 4 个独立编译单元（共用 `app_window.hpp` 类声明）：
+    - `app_world_projection.cpp`（World/Agency 投影与 action/外部窗口控制入口，10 个函数）；
+    - `app_panels.cpp`（设置/账号/备份恢复/快照/记忆/作业/桌面控制面板逻辑，76 个函数）；
+    - `app_composer.cpp`（Composer/输入与搜索编辑器/菜单/文本选择/滚动交互，69 个函数）；
+    - `app_window_core.cpp`（其余窗口生命周期、回合/后台会话、事件分发与绘制核心，128 个函数，含 `sync_world`/`draw`）。
+    同时新定义独立声明的嵌套 struct（`BackgroundTurn` 等 4 个）保留在类内原位，访问标签 `public:`/`private:`
+    原位不动以保证可见性不变；`inline`/`static` 关键字只保留在类内原型（`static` 类外定义写 `static` 会报
+    `'static' can only be specified inside the class definition`）。
+    **类外拆分的两个致命词法陷阱（已踩并彻底解决，务必记录）**：
+    1) **C++14 数字千分位分隔符 `'`**（如 `60'000`、`0xFF'00`）会被只看引号的扫描器误判为字符字面量起始 `'`，
+       导致后面几十个函数的 `{}` 全被吞进前一个函数体（本例把 15 个成员函数 4,615 行吞进 `desktop_observe_result`）；
+       必须在识别 `'` 时先判断**前后相邻字符是否都是十六进制数字字符**，若是则为数字分隔符直接跳过 1 字符；
+    2) **`R"delim( ... )delim"` 原始字符串字面量**内部含 `"` 与 `{}`（如 `R"({"error":...})"`），`skip_str` 必须识别
+       前缀 `R"`（含 `u8R`/`LR` 等编码前缀）并跳到 `)delim"` 结束标记，不能按普通 `"..."` 遇到内部 `"` 就停；
+    3) 类内签名判定“内联函数定义”须先 `match_pair` 配对参数圆括号再向后找函数体 `{`（跳过 `)` 后构造初始化列表），
+       且类内声明必须剔除构造初始化列表与默认参数只在 `.hpp` 保留、`.cpp` 去默认参数。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

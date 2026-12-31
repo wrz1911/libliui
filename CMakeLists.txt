@@ -2321,6 +2321,10 @@ if(LIBLIUI_BUILD_JING)
     add_executable(libliui_jing
         examples/jing/main.cpp
         examples/jing/app_ui_common.cpp
+        examples/jing/app_world_projection.cpp
+        examples/jing/app_panels.cpp
+        examples/jing/app_composer.cpp
+        examples/jing/app_window_core.cpp
         examples/jing/app_common.cpp
         examples/jing/jing_app_state.cpp
         examples/jing/app_model_bridge.cpp

@@ -405,11 +405,20 @@ libliui 包与 `libliui_unix`，景专属能力仍留在应用层，不反向进
 
 
 
-应用层内部翻译单元按职责渐进拆分（`ARCH-1`，不改变产物名与安装布局）：除 `main.cpp` 外，
-已有 `model_catalog.cpp`、`model_runner.cpp`（模型路由与请求生命周期）、`deepseek_files.cpp`、
-`landlock_sandbox.cpp`、`goal.cpp`、`session_store.cpp`、`memory_service.cpp`、`backup_agent.cpp`、
-`app_rpc_server.cpp`（`jing::rpcserver::JingRpcHub` 多客户端连接表、读写线程、有界写队列背压与退役清理）等
-独立编译单元；协议常量与载荷编解码集中在 `rpc_messages.hpp`。
+应用层内部翻译单元按职责拆分（`ARCH-1`，不改变产物名与安装布局）：`main.cpp` 已从最初约 2.8 万行收敛为
+**约 4,000 行**（仅保留命令行解析、GUI / 本地 RPC / 远程 RPC 模式分发与顶层装配）。
+主窗口 `class App` 声明在内部头 `app_window.hpp`（与 `app_ui_common.hpp` 布局/文本辅助声明同源），
+其成员函数实现按职责拆分到独立编译的翻译单元：
+- `app_world_projection.cpp`：World/Agency 投影与 action、外部窗口控制入口；
+- `app_panels.cpp`：设置/账号/备份恢复/快照/记忆/作业/桌面控制面板逻辑；
+- `app_composer.cpp`：Composer、输入与搜索编辑器、菜单与文本选择/滚动交互；
+- `app_window_core.cpp`：窗口生命周期、回合与后台会话协调、事件分发与主绘制；
+- `app_common.cpp` / `jing_app_state.cpp`：共享纯工具函数、状态目录与单实例锁、远程主机配置模型；
+- `app_model_bridge.cpp`：模型 HTTP 回调装配桥（凭据/Provider 同步、401 处理与图片附件解析）；
+- `app_rpc_server.cpp`（`JingRpcHub` 多客户端 hub）与 `app_remote_client.cpp`（`RemoteSessionLink`、SSH 隧道与远端 shell 桥）；
+- 其余独立模块：`model_catalog.cpp`、`model_runner.cpp`、`deepseek_files.cpp`、`landlock_sandbox.cpp`、
+  `goal.cpp`、`session_store.cpp`、`memory_service.cpp`、`backup_agent.cpp` 等。
+协议常量与载荷编解码集中在 `rpc_messages.hpp`；所有内部翻译单元均无新增公共 C ABI。
 
 ## 9. 运行首版
 
