@@ -979,7 +979,7 @@
 或可靠性隐患**的结构性问题。改进全部在景自身的 C++ 原生体系内完成，不引入外部
 框架。
 
-### ARCH-1 `main.cpp` 单文件 28,379 行巨石（进行中：已拆出 `jing_app_state`、`JingRpcHub`、`RemoteSessionLink`、`app_model_bridge` 等独立 TU）
+### ARCH-1 `main.cpp` 单文件 28,379 行巨石（进行中：已拆出 `app_ui_common` 前置辅助层与 `jing_app_state`、`JingRpcHub`、`RemoteSessionLink`、`app_model_bridge` 等独立 TU，`main.cpp` 已减至约 2.2 万行）
 
 - **现状（已验证）**：[`main.cpp`](../examples/jing/main.cpp) 28,379 行，单文件
   混合承担：三栏窗口绘制与文本布局缓存、所有鼠标/键盘/IME 输入分发、设置/备份/
@@ -1061,6 +1061,25 @@
 > `test_jing_image_input.py`（传 `tests/image/png-2x2.png`）、`test_jing_host_add.py`、`test_jing_rpc.py` **全部 rc=0**，
 > `ctest -R '^jing\.instance$'` **1/1 通过**（真实窗口进程 `InstanceLock` 单实例锁验证）；LAP 窗口启动与模型回复
 > 冒烟 PASS。`main.cpp` 降至 27613 行。
+
+> **第五批拆分记录（2027-01-01，纯代码移动大拆分提交）**：新建 `examples/jing/app_ui_common.hpp/.cpp`
+> （`namespace jing::app`），用精确状态机把 `class App` 之前的 292 个顶层块（189 个函数、20 个 struct、常量、
+> 枚举、`using` 别名与函数前向声明）按原顺序和注释间隔整体搬入。非 `inline`/`constexpr` 函数在 `.hpp` 放原型
+> （默认参数保留在声明处）、在 `.cpp` 放去掉默认参数的原定义；`inline`/`constexpr` 函数放 `.hpp` 完整定义，
+> 确保具名 namespace 下有正确的外部链接符号；20 个 struct、常量、枚举与别名原样入 `.hpp`；`window_width` 和
+> `window_height` 在 `app_ui_common.cpp` 中定义并在 `.hpp` 中 `extern` 声明；3 个 `#embed` 图标静态数组放在
+> `app_ui_common.cpp` 中编译（复用 `libliui_jing` target 的 `--embed-dir` 选项）。`.hpp` 头部合并了原 `main.cpp`
+> 前 110 行所有头文件以及 `JING_BACKUP_HELPER_PATH` 宏保护块。`main.cpp` 在全局作用域写入
+> `using namespace jing::app;` 引入原名，剩余调用点零改动；`CMakeLists.txt` 仅向 `libliui_jing` 目标加入
+> `app_ui_common.cpp`。
+> **验证**：增量编译 `libliui_jing` 通过（新代码无新增警告，仅原有 `sd-bus.h` C99 宏警告随原函数一并搬入该 TU）；
+> 带 Wayland 环境执行 `ctest -R '^(jing\.ui_smoke|jing\.agency|jing\.scroll)$'` **3/3 全部通过**（覆盖窗口冒烟、
+> World/Agency 审批双平面与流式滚动布局），`test_jing_rpc.py` rc=0；LAP 窗口发含 `ls -la` 工具调用与 Markdown
+> 粗体/列表/代码/引用块回合，思考折叠、Markdown 排版、右栏 shell stdout 与滚动条全部截图核对正常。
+> `main.cpp` 由 27,613 行降至 **22,451 行**（较本项起点累计减少 6,660 行），`app_ui_common.hpp` 已聚齐
+> `App` 类外移所需的外部函数原型与前置类型。**下一批计划**：把 `App` 内联成员函数体批量移出类外，将瘦身后
+> 的 `class App` 声明放入具名 `app_window.hpp`（包含 `app_ui_common.hpp`），再把 `App::` 成员定义按 World
+> 投影、面板与 Composer 等职责分发到多个独立 `.cpp` TU 编译。
 
 ### ARCH-2 模型 Provider 用字符串二分硬编码，模型行为散落在几十个 if/else（所有适配事故的根源）（已完成，2027-01-01）
 

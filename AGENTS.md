@@ -629,6 +629,20 @@
     **切片坑记录**：对 `std::pair<...>
 func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类型行首为起点
     或用配对括号找函数体 `{` 后向前扩展包含返回类型，否则上一行返回类型会残留成孤儿声明导致语法错误。
+  - **第五批关键铺垫：`app_ui_common.hpp/.cpp`（布局/文本/条目渲染前置层整体搬出）**：用严格字符状态机
+    （跳过字符串、字符字面量如 `'{'`、注释与带反斜杠续行的预处理逻辑行；struct/class 整体配对跳过）枚举
+    `main.cpp` 匿名 namespace 内 `class App` 之前的 292 个顶层语句块（189 个函数 3,806 行、20 个 struct 857 行、
+    45 个常量、19 个 `using`、枚举与前向声明），按原文件物理顺序与注释间隔重排为 `app_ui_common.hpp` 与
+    `app_ui_common.cpp`（`namespace jing::app`）：非 inline 函数在 `.hpp` 放原型（默认参数留声明处）、`.cpp` 放
+    去默认参数的原定义；`inline`/`constexpr` 函数放 `.hpp` 完整定义；20 个 struct、常量、枚举与别名原样入 `.hpp`；
+    `window_width`/`window_height` 在 `.cpp` 定义并在 `.hpp` `extern` 共享；3 个 `#embed` 静态图标数组放 `.cpp`
+    （保持 `#` 在第 0 列，直接复用 `libliui_jing` target 已有的 `--embed-dir` 选项）。`.hpp` 头部合并原 `main.cpp`
+    前 110 行全部头文件与 `JING_BACKUP_HELPER_PATH` 宏保护块。`main.cpp` 在全局作用域 `using namespace jing::app;`
+    引入原名，剩余调用点零改动。**关键坑**：`inline`/`constexpr` 函数原在匿名 namespace 隐式内部链接，移入具名
+    namespace 后若只写进 `.cpp` 不会发出外部符号（链接报 undefined），必须放 `.hpp` 内联或去掉 `inline`；后处理
+    花括号配对必须跳过字符串/字符字面量，不能写朴素 `s[k]=='{'` 计数。`main.cpp` 由 27,613 行降至 **22,451 行**
+    （较 `ARCH-1` 起点累计减少 6,660 行），`app_ui_common.hpp` 已聚齐 `App` 类内联函数体所需的外部自由函数原型
+    与前置类型，可直接 `#include "app_ui_common.hpp"` 供后续 `app_window.hpp` 使用。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

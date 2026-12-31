@@ -1,0 +1,2099 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cctype>
+#include <charconv>
+#include <csignal>
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <exception>
+#include <expected>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <systemd/sd-bus.h>
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <sys/file.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/un.h>
+#include <pwd.h>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+#include <nlohmann/json.hpp>
+#include <xxhash.h>
+#include <xkbcommon/xkbcommon.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
+#include <png.h>
+#include "agent.hpp"
+#include "core/base64.hpp"
+#include "backup_agent.hpp"
+#include "backup.hpp"
+#include "deepseek_account.hpp"
+#include "file_provider.hpp"
+#include "git_history.hpp"
+#include "goal.hpp"
+#include "job_service.hpp"
+#include "libliui/ui/markdown.hpp"
+#include "libliui/ui/markdown_edit.hpp"
+#include "memory_service.hpp"
+#include "recovery.hpp"
+#include "retention.hpp"
+#include "session_recall.hpp"
+#include "model_catalog.hpp"
+#include "session_store.hpp"
+#include "rpc_messages.hpp"
+#include "app_rpc_server.hpp"
+#include "app_common.hpp"
+#include "jing_app_state.hpp"
+#include "app_model_bridge.hpp"
+#include "app_remote_client.hpp"
+#include "state_backup.hpp"
+#include "storage_capabilities.hpp"
+#include "libliui/agency/agency.h"
+#include "libliui/agency_host/host.h"
+#include "libliui/core/application.hpp"
+#include "libliui/core/color.hpp"
+#include "libliui/core/input.hpp"
+#include "libliui/core/text_layout.hpp"
+#include "libliui/core/window.hpp"
+#include "libliui/desktop/desktop.h"
+#include "libliui/tray/tray.h"
+#include "libliui/ui/button.hpp"
+#include "libliui/ui/canvas.hpp"
+#include "libliui/ui/checkbox.hpp"
+#include "libliui/ui/document.hpp"
+#include "libliui/ui/document_flow.hpp"
+#include "libliui/ui/label.hpp"
+#include "libliui/ui/scroll_area.hpp"
+#include "libliui/ui/scrollbar.hpp"
+#include "libliui/ui/text_edit.hpp"
+#include "libliui/ui/text_field.hpp"
+#include "libliui/ui/text_layout.hpp"
+#include "libliui/ui/theme.hpp"
+#include "libliui/unix/unix.hpp"
+#include "../common/agency_frame_snapshot.hpp"
+
+#ifndef JING_BACKUP_HELPER_PATH
+#define JING_BACKUP_HELPER_PATH \
+    "/usr/local/libexec/libliui_jing_backup_helper"
+#endif
+
+namespace jing::app {
+
+using libliui::core::Canvas;
+
+using libliui::core::KeyEvent;
+
+using libliui::core::PointerButton;
+
+using libliui::core::PointerEvent;
+
+using libliui::core::PointerEventType;
+
+using libliui::core::Rect;
+
+using libliui::core::TextInputEvent;
+
+using libliui::core::TouchEvent;
+
+using libliui::ui::TextRole;
+
+using libliui::ui::Theme;
+
+using libliui::ui::ThemeColor;
+
+using libliui::ui::DocumentHitTester;
+
+using libliui::ui::ScrollbarDesc;
+
+using libliui::ui::ScrollbarOrientation;
+
+using libliui::ui::ScrollbarPart;
+
+using libliui::ui::TextEdit;
+
+using libliui::ui::DocumentBuilder;
+
+using libliui::ui::DocumentRun;
+
+libliui::ui::markdown::Options jing_markdown_options(float indent,
+                                                     float after);
+
+using Entry = jing::Entry;
+
+struct TextPoint {
+    std::size_t entry = 0;
+    std::uint32_t block = 0;
+    std::uint32_t byte = 0;
+};
+
+struct TextSelection {
+    bool active = false;
+    bool all_channels = false;
+    Entry::Channel channel = Entry::Channel::conversation;
+    TextPoint anchor;
+    TextPoint cursor;
+};
+
+constexpr std::uint32_t tray_show_item_id = 1;
+
+constexpr std::uint32_t tray_exit_item_id = 2;
+
+enum class AgentWindowAction : int {
+    none = 0,
+    hide = 1,
+    restore = 2,
+};
+
+enum class AgentWindowResult : int {
+    pending = 0,
+    ok = 1,
+    tray_unavailable = 2,
+    desktop_not_ready = 3,
+    window_unavailable = 4,
+    busy = 5,
+    shutting_down = 6,
+    timeout = 7,
+};
+
+// The window is resizable/fullscreen capable; all layout below reads these
+// values so the three columns follow the compositor's current surface size.
+
+extern float window_width;
+
+extern float window_height;
+
+float sidebar_width();
+
+float right_width();
+
+Rect sidebar_rect();
+
+Rect center_rect();
+
+Rect right_rect();
+
+constexpr float composer_height_compact = 164.0f;
+
+constexpr float composer_height_wrapped = 204.0f;
+
+constexpr float composer_bottom_margin = 28.0f;
+
+constexpr float composer_toolbar_height = 34.0f;
+
+constexpr float composer_toolbar_gap = 8.0f;
+
+constexpr float composer_toolbar_padding = 12.0f;
+
+constexpr float desktop_control_button_min_width = 132.0f;
+
+constexpr float permission_settings_button_min_width = 118.0f;
+
+constexpr float model_settings_button_min_width = 184.0f;
+
+constexpr float send_button_min_width = 64.0f;
+
+constexpr float goal_strip_height = 52.0f;
+
+constexpr std::uint32_t key_mod_shift = 1u;
+
+constexpr std::uint32_t key_mod_ctrl = 2u;
+
+constexpr std::uint32_t key_mod_alt = 4u;
+
+constexpr std::uint32_t key_mod_super = 8u;
+
+constexpr float scrollbar_thickness = 12.0f;
+
+constexpr std::chrono::milliseconds layout_background_budget{2};
+
+enum class ScrollDragTarget {
+    none,
+    conversation,
+    system,
+    trajectory,
+};
+
+enum class ContentPanTarget {
+    none,
+    conversation,
+    system,
+    trajectory,
+};
+
+enum class CenterTab {
+    trajectory,
+    chat,
+};
+
+enum class TextContextMenuTarget {
+    none,
+    conversation,
+    system,
+    trajectory,
+    input,
+};
+
+enum class SettingsTab {
+    account,
+    workspace,
+    hosts,
+    backup,
+    recovery,
+};
+
+constexpr std::string_view settings_tab_key(SettingsTab tab) {
+    switch (tab) {
+    case SettingsTab::account:
+        return "account";
+    case SettingsTab::workspace:
+        return "workspace";
+    case SettingsTab::hosts:
+        return "hosts";
+    case SettingsTab::backup:
+        return "backup";
+    case SettingsTab::recovery:
+        return "recovery";
+    }
+    return "";
+}
+
+inline bool settings_tab_from_key(std::string_view key,
+                                  SettingsTab &out) {
+    for (std::size_t index = 0; index < 5; ++index) {
+        if ((index == 0 && key == "account") ||
+            (index == 1 && key == "workspace") ||
+            (index == 2 && key == "hosts") ||
+            (index == 3 && key == "backup") ||
+            (index == 4 && key == "recovery")) {
+            out = index == 0   ? SettingsTab::account
+                  : index == 1 ? SettingsTab::workspace
+                  : index == 2 ? SettingsTab::hosts
+                  : index == 3 ? SettingsTab::backup
+                               : SettingsTab::recovery;
+            return true;
+        }
+    }
+    return false;
+}
+
+enum class PathPickerTarget {
+    workspace,
+    git_backup,
+    recovery_export,
+    state_backup,
+};
+
+struct PathPickerResult {
+    PathPickerTarget target = PathPickerTarget::workspace;
+    std::string path;
+};
+
+struct GitBackupOutcome {
+    bool ok = false;
+    bool changed = false;
+    std::string commit;
+    std::string error;
+    std::string source;
+    std::string target;
+    std::string message;
+    std::string session_id;
+    std::uint64_t turn_anchor_seq = 0;
+    std::uint64_t turn_start_seq = 0;
+    std::string origin = "manual";
+};
+
+enum class SnapshotOperation {
+    initialize_subvolume,
+    create,
+    remove,
+};
+
+struct SnapshotOutcome {
+    SnapshotOperation operation = SnapshotOperation::create;
+    bool ok = false;
+    std::string snapshot;
+    std::string source;
+    std::string message;
+    std::uint64_t turn_anchor_seq = 0;
+    std::uint64_t turn_start_seq = 0;
+    std::string origin = "manual";
+    std::vector<std::string> pruned;
+};
+
+enum class RecoveryTask {
+    compare,
+    restore,
+    export_offline,
+};
+
+struct RecoveryOutcome {
+    RecoveryTask task = RecoveryTask::compare;
+    bool ok = false;
+    bool files_ready = false;
+    std::vector<jing::RecoveryFile> files;
+    std::string message;
+    std::string operation_call_id;
+    std::string pre_restore_kind;
+    std::string pre_restore_source;
+    std::string pre_restore_target;
+    std::string pre_restore_ref;
+    bool pre_restore_changed = false;
+    std::string exported_artifact;
+    std::string restore_script;
+    std::uint64_t restore_backup_id = 0;
+};
+
+struct StateBackupOutcome {
+    bool ok = false;
+    std::string path;
+    std::string message;
+    std::uint64_t turn_anchor_seq = 0;
+    std::uint64_t turn_start_seq = 0;
+};
+
+struct ScrollDragGeometry {
+    ScrollbarDesc scrollbar;
+    Rect track;
+    float max_scroll = 0.0f;
+};
+
+ScrollDragGeometry vertical_scroll_drag_geometry(Rect viewport,
+                                                 float content_height,
+                                                 float scroll);
+
+float composer_panel_width();
+
+float composer_inner_width();
+
+// The four toolbar buttons fit on one row as long as the panel keeps at
+// least their minimum widths; narrower windows move the desktop-control
+// toggle to a short row above the rest instead of letting the buttons
+// collide (the default 1180px window used to overlap by 26px).
+
+bool composer_toolbar_wraps();
+
+float composer_height();
+
+Rect input_panel_rect();
+
+Rect conversation_rect();
+
+Rect input_field_rect();
+
+struct ComposerToolbarRects {
+    Rect desktop_control;
+    Rect permission;
+    Rect model;
+    Rect send;
+};
+
+ComposerToolbarRects composer_toolbar_rects();
+
+Rect send_button_rect();
+
+constexpr std::array<std::string_view, 4> kReasoningEfforts{
+    "none", "low", "high", "max"};
+
+constexpr std::array<std::string_view, 4> kReasoningLabels{
+    "关闭", "低", "高", "最大"};
+
+constexpr std::array<std::string_view, 3> kPermissionKeys{
+    "read_only", "workspace_write", "full_access"};
+
+constexpr std::array<std::string_view, 3> kPermissionLabels{
+    "可查看", "工作区内修改", "完全权限"};
+
+float model_menu_effort_label_baseline(std::size_t model_count);
+
+float model_menu_effort_row0_offset(std::size_t model_count);
+
+// 后台非阻塞拉取 GET /models 的 RAII 工作线程（析构自动取消并 join，绝不卡退出）。
+
+class CatalogRefreshWorker {
+public:
+    CatalogRefreshWorker()
+        : running_(std::make_shared<std::atomic<bool>>(false)) {}
+    ~CatalogRefreshWorker() {
+        stop();
+    }
+    CatalogRefreshWorker(const CatalogRefreshWorker &) = delete;
+    CatalogRefreshWorker &operator=(const CatalogRefreshWorker &) = delete;
+
+    void stop() {
+        if (thread_.joinable()) {
+            thread_.request_stop();
+            thread_.join();
+        }
+    }
+
+    [[nodiscard]] bool running() const {
+        return running_->load(std::memory_order_acquire);
+    }
+
+    void start(
+        std::function<void(std::function<bool()> cancelled)> job) {
+        stop();
+        running_->store(true, std::memory_order_release);
+        auto running = running_;
+        thread_ = std::jthread(
+            [running, job = std::move(job)](std::stop_token st) {
+                try {
+                    job([&st] { return st.stop_requested(); });
+                } catch (...) {
+                }
+                running->store(false, std::memory_order_release);
+            });
+    }
+
+private:
+    std::jthread thread_;
+    std::shared_ptr<std::atomic<bool>> running_;
+};
+
+constexpr std::array<std::string_view, 5> kSettingsTabKeys{
+    "account", "workspace", "hosts", "backup", "recovery"};
+
+constexpr std::array<std::string_view, 5> kSettingsTabLabels{
+    "账号", "工作区", "主机", "备份", "恢复"};
+
+Rect desktop_control_button_rect();
+
+Rect model_settings_button_rect();
+
+Rect permission_settings_button_rect();
+
+Rect model_menu_rect(std::size_t model_count);
+
+Rect permission_menu_rect();
+
+Rect permission_menu_row_rect(int index);
+
+Rect model_menu_model_row_rect(int index, std::size_t model_count);
+
+Rect model_menu_effort_row_rect(int index, std::size_t model_count);
+
+Rect sidebar_settings_rect();
+
+Rect sidebar_memory_rect();
+
+Rect sidebar_operations_rect();
+
+Rect sidebar_archive_rect();
+
+constexpr std::size_t memory_notes_panel_rows = 5;
+
+constexpr std::size_t memory_todos_panel_rows = 4;
+
+constexpr std::size_t operations_panel_rows = 6;
+
+constexpr std::size_t archive_panel_rows = 6;
+
+Rect memory_panel_rect();
+
+Rect memory_close_rect();
+
+Rect memory_note_delete_rect(std::size_t row);
+
+Rect memory_todo_toggle_rect(std::size_t row);
+
+Rect operations_panel_rect();
+
+Rect operations_close_rect();
+
+Rect operations_replay_rect(std::size_t row);
+
+Rect archive_panel_rect();
+
+Rect archive_close_rect();
+
+Rect archive_open_rect(std::size_t row);
+
+Rect account_panel_rect();
+
+Rect account_action_rect();
+
+Rect kimi_key_field_rect();
+
+Rect kimi_key_save_rect();
+
+Rect auth_mode_button_rect(int index);
+
+Rect web_chat_button_rect();
+
+std::string auth_mode_label_for(const std::string &mode);
+
+std::string ensure_anonymous_user_id(jing::SessionStore *store);
+
+Rect account_close_rect();
+
+Rect settings_tab_rect(int index);
+
+Rect workspace_pick_rect();
+
+// ---- backup tab (Git / btrfs snapshots / state) ------------------------
+// Two columns: left x+24..304 (Git, then state), right x+320..616
+// (btrfs snapshots). Button pairs are 134 wide on the left, 140 on the
+// right; each section is a header plus a line of context and one row of
+// controls, so the three backup kinds read as one page.
+
+Rect backup_git_pick_rect();
+
+Rect backup_git_run_rect();
+
+Rect backup_git_auto_rect();
+
+Rect backup_git_history_rect();
+
+Rect backup_state_pick_rect();
+
+Rect backup_state_run_rect();
+
+Rect backup_state_retention_rect();
+
+Rect backup_snapshot_init_rect();
+
+Rect backup_snapshot_create_rect();
+
+Rect backup_snapshot_auto_rect();
+
+Rect backup_helper_cache_rect();
+
+Rect snapshot_row_rect(int index);
+
+Rect snapshot_delete_rect(int index);
+
+// Hosts tab: switch / new-connection form / host rows (row 0 is 本机,
+// remote rows carry their own connect + delete buttons).
+
+Rect host_toggle_rect();
+
+Rect host_input_rect();
+
+Rect host_add_rect();
+
+Rect host_row_rect(int index);
+
+Rect host_delete_rect(int row);
+
+Rect recovery_backup_row_rect(int index);
+
+Rect recovery_file_row_rect(int index);
+
+Rect recovery_restore_selected_rect();
+
+Rect recovery_restore_all_rect();
+
+Rect recovery_back_rect();
+
+Rect recovery_export_rect();
+
+Rect sidebar_new_chat_rect();
+
+Rect sidebar_fork_rect();
+
+Rect sidebar_search_rect();
+
+Rect sidebar_search_field_rect();
+
+Rect sidebar_search_scope_rect();
+
+Rect sidebar_export_rect();
+
+Rect sidebar_session_viewport();
+
+constexpr float search_result_height = 64.0f;
+
+struct SidebarSessionItem {
+    bool header = false;
+    std::string label;
+    std::size_t session_index = 0;
+    int depth = 0;
+    float height = 0.0f;
+};
+
+std::vector<SidebarSessionItem> sidebar_session_items(
+    const std::vector<jing::SessionSummary> &sessions);
+
+Rect system_rect();
+
+Rect system_action_rect();
+
+constexpr std::size_t jobs_panel_max_rows = 6;
+
+Rect jobs_button_rect();
+
+Rect jobs_panel_rect(std::size_t rows);
+
+Rect jobs_row_stop_rect(std::size_t row, std::size_t rows);
+
+Rect jobs_close_rect(std::size_t rows);
+
+Rect approval_panel_rect();
+
+Rect approval_allow_rect();
+
+Rect approval_deny_rect();
+
+Rect approval_allow_turn_rect();
+
+Rect approval_remember_rect();
+
+// The approval dialog has a fixed height; very long shell commands must not
+// push the buttons out of view. Show a bounded UTF-8-safe prefix plus the
+// original byte count.
+
+std::string approval_command_preview(std::string_view command,
+                                     std::size_t max_bytes = 600);
+
+float question_row_height(const jing::UserQuestion &question);
+
+Rect question_panel_rect(const jing::UserQuestion &question);
+
+Rect question_option_rect(const jing::UserQuestion &question,
+                          std::size_t index);
+
+Rect question_skip_rect(const jing::UserQuestion &question);
+
+Rect question_text_rect(const jing::UserQuestion &question);
+
+Rect question_submit_rect(const jing::UserQuestion &question);
+
+Rect delete_session_dialog_rect();
+
+Rect delete_session_confirm_ok_rect();
+
+Rect delete_session_confirm_cancel_rect();
+
+Rect rename_session_dialog_rect();
+
+Rect rename_session_field_rect();
+
+Rect rename_session_ok_rect();
+
+Rect rename_session_cancel_rect();
+
+bool contains(const Rect &rect, float x, float y);
+
+bool has_non_space(std::string_view text);
+
+std::string trim_copy(std::string_view text);
+
+std::string truncate_text(std::string_view text, std::size_t limit);
+
+std::optional<std::size_t> parse_index_suffix(
+    std::string_view text, std::string_view prefix);
+
+std::string compact_token_count(std::uint64_t value);
+
+// Jing's tray IconPixmap fallback is the same artwork installed as the theme
+// icon: the PNGs generated by examples/jing-icon (assets/jing-icon) are
+// embedded and decoded with libpng, so tray, window and desktop never drift.
+
+std::vector<std::uint8_t> decode_jing_icon_png(const unsigned char *png,
+                                               std::size_t size);
+
+std::vector<std::uint8_t> make_jing_tray_icon(std::uint32_t size);
+
+std::int64_t main_now_unix_ms();
+
+void send_desktop_notification(const std::string &summary,
+                               const std::string &body,
+                               std::uint8_t urgency = 1);
+
+void send_tray_background_notification();
+
+std::size_t previous_codepoint(std::string_view text,
+                               std::size_t position);
+
+std::size_t next_codepoint(std::string_view text, std::size_t position);
+
+bool ascii_space(char character);
+
+std::size_t previous_word(std::string_view text, std::size_t position);
+
+std::size_t next_word(std::string_view text, std::size_t position);
+
+void append_live_text(std::string &target, std::string_view text,
+                      std::size_t limit);
+
+std::string live_tool_title(std::string_view tool,
+                            std::string_view arguments);
+
+std::string tool_step_label(std::string_view tool,
+                            std::string_view arguments);
+
+std::string operation_command_from_arguments(std::string_view arguments);
+
+std::int32_t operation_pid_from_text(std::string_view text);
+
+std::string process_text_for_entry(std::string_view text);
+
+// observe.snapshot may ship the whole current session (thousands of nodes).
+// Long entries (shell output, thinking text) are published as a head+tail
+// preview instead of the full text; the omitted byte count and the session
+// entry id are in the value marker and help_text. The full text stays in the
+// session record and agent history. Keep docs/JING.md in sync.
+
+constexpr std::size_t kWorldMessageValueLimit = 16384;
+
+constexpr std::size_t kWorldMessagePreviewPart = 7168;
+
+std::string world_message_preview(const Entry &entry, std::string &help);
+
+std::string choose_directory_dialog();
+
+std::expected<std::string, std::string> resolve_backup_helper();
+
+std::string pkexec_program();
+
+// One Jing instance owns a state directory at a time. The lock is an
+// advisory flock on <state>/jing.lock held for the process lifetime; the
+// descriptor is close-on-exec so shell children never inherit it.
+
+std::string sanitize_host_tag(std::string_view name);
+
+// Each execution host is its own Jing process with its own instance lock:
+// the local window uses jing.lock, a host window uses
+// jing-host-<name>.lock. The state directory (sessions, settings) stays
+// shared so both windows see the same conversations and credentials.
+
+std::string instance_lock_path(const std::string &state_root,
+                               std::string_view host);
+
+// True when another Jing process already holds the lock for this host.
+
+bool host_window_running(const std::string &state_root,
+                         std::string_view host);
+
+std::string local_runtime_dir();
+
+std::string current_user_name();
+
+// Launches a detached copy of this executable bound to another execution
+// host: `--unix-host NAME` for a configured host, `--unix-host local` for
+// the local window. Double-fork so the parent reaps the intermediate child
+// immediately and the window is re-parented to init.
+
+bool spawn_host_window(const std::string &host, std::string &error);
+
+bool acquire_instance_lock(const std::string &state_root,
+                           std::string_view host, InstanceLock &lock,
+                           bool quiet = false);
+
+std::string default_workspace_root();
+
+std::string resolve_workspace_root(const jing::SessionStore &store);
+
+bool apply_workspace_root(jing::AgentSettings &settings,
+                          jing::SessionStore &store,
+                          std::string *error = nullptr);
+
+jing::BackupAgentConfig make_backup_agent_config(
+    const jing::SessionStore &store,
+    const std::filesystem::path &fallback_workspace);
+
+void append_workspace_guidance(jing::AgentSettings &settings,
+                               const jing::SessionStore &store);
+
+std::string environment_text();
+
+std::string environment_cwd(std::string_view environment);
+
+std::string build_system_prompt(const std::string &environment);
+
+// One pending approval / question request. Each request owns its state
+// so a background turn can never resolve (or be resolved by) the visible
+// session's modal: a waiting worker only wakes on its own request's flag,
+// on shutdown, or when its agent is stopped.
+
+struct ApprovalRequestState {
+    std::string session_id;
+    std::string command;
+    bool decided = false;
+    bool granted = false;
+};
+
+struct QuestionRequestState {
+    std::string session_id;
+    jing::UserQuestion question;
+    bool answered = false;
+    jing::UserQuestionAnswer answer;
+};
+
+struct QueuedEvent {
+    enum class Kind {
+        agent,
+        approval,
+        question,
+    };
+
+    Kind kind = Kind::agent;
+    jing::AgentEvent agent;
+    std::string command;
+    jing::UserQuestion question;
+    // Session that produced / requested this event. Empty means "the
+    // current session" (legacy callers); background sessions carry their
+    // own session id so events keep landing in the right log even after the
+    // user switches the visible session.
+    std::string session_id;
+    std::shared_ptr<ApprovalRequestState> approval_request;
+    std::shared_ptr<QuestionRequestState> question_request;
+};
+
+// Per-Agent identity shared between the App and an Agent's callbacks.
+// `id` is the session the agent's turn belongs to; `foreground` is true
+// only while the agent is the visible session's agent (background agents
+// never open approval/question modals).
+
+struct SessionTag {
+    std::string id;
+    std::atomic<jing::Agent *> agent{nullptr};
+    std::atomic<bool> foreground{true};
+};
+
+struct AgentWorkerState {
+    std::atomic<bool> finished{false};
+};
+
+std::string format_token_count(std::uint64_t tokens);
+
+std::string format_duration_ms(std::int64_t milliseconds);
+
+std::string entry_time_label(std::int64_t milliseconds);
+
+// Presentation state that changes how an entry's document is built:
+// process entries fold to one summary line unless expanded, and artifact
+// previews can expand to their full text. Owned by App; the cache reads it
+// while building documents.
+// Inline image preview metadata for tool results that reference an image
+// artifact (desktop_observe screenshots and future media tools).
+
+struct ImageThumbInfo {
+    std::string artifact_id;
+    std::string media_type; // image/bgra8 or image/png
+    int width = 0;
+    int height = 0;
+    int stride = 0;
+};
+
+struct EntryRenderContext {
+    const std::set<std::uint64_t> *expanded_process = nullptr;
+    const std::set<std::uint64_t> *expanded_artifact = nullptr;
+    const std::set<std::uint64_t> *expanded_shell = nullptr;
+    const std::set<std::uint64_t> *expanded_tool = nullptr;
+    const std::map<std::uint64_t, std::string> *artifact_texts = nullptr;
+    // Active sidebar search text; matching substrings in entry text are
+    // recolored (metal) when the document is built.
+    const std::string *search_query = nullptr;
+    // Inline image thumbnails (desktop_observe screenshots ...).
+    const jing::SessionStore *image_store = nullptr;
+    std::map<std::string, std::optional<ImageThumbInfo>> *image_cache =
+        nullptr;
+    const std::string *session_id = nullptr;
+};
+
+// Resolves a tool entry's JSON result to an inline image thumbnail: the
+// desktop_observe result carries artifact_id/width/height/media info and the
+// artifact blob is either raw BGRA8 or PNG. Unsupported formats and ordinary
+// text entries return nullopt. Results are cached per session + entry id.
+
+inline std::optional<ImageThumbInfo> lookup_image_thumb(
+    const Entry &entry, const EntryRenderContext *context) {
+    if (context == nullptr || context->image_store == nullptr ||
+        context->image_cache == nullptr || context->session_id == nullptr ||
+        entry.id == 0 || entry.kind != Entry::Kind::tool ||
+        entry.text.empty() || entry.text.front() != '{') {
+        return std::nullopt;
+    }
+    std::string key = *context->session_id;
+    key.push_back(':');
+    key += std::to_string(entry.id);
+    auto &cache = *context->image_cache;
+    const auto found = cache.find(key);
+    if (found != cache.end()) {
+        return found->second;
+    }
+    std::optional<ImageThumbInfo> result;
+    try {
+        const nlohmann::json parsed = nlohmann::json::parse(entry.text);
+        if (parsed.is_object()) {
+            std::string artifact_id;
+            if (parsed.contains("artifact_id") &&
+                parsed["artifact_id"].is_string()) {
+                artifact_id = parsed["artifact_id"].get<std::string>();
+            }
+            std::string media_type;
+            int width = 0;
+            int height = 0;
+            int stride = 0;
+            if (parsed.contains("media") && parsed["media"].is_object()) {
+                const auto &media = parsed["media"];
+                if (media.contains("artifact") &&
+                    media["artifact"].is_object()) {
+                    const auto &artifact = media["artifact"];
+                    if (artifact_id.empty() &&
+                        artifact.contains("id") &&
+                        artifact["id"].is_string()) {
+                        artifact_id = artifact["id"].get<std::string>();
+                    }
+                    if (artifact.contains("media_type") &&
+                        artifact["media_type"].is_string()) {
+                        media_type =
+                            artifact["media_type"].get<std::string>();
+                    }
+                }
+                if (media.contains("mime") && media["mime"].is_string()) {
+                    const std::string mime =
+                        media["mime"].get<std::string>();
+                    if (media_type.empty() || mime == "image/png") {
+                        media_type = mime;
+                    }
+                }
+                if (media.contains("width") &&
+                    media["width"].is_number_integer()) {
+                    width = media["width"].get<int>();
+                }
+                if (media.contains("height") &&
+                    media["height"].is_number_integer()) {
+                    height = media["height"].get<int>();
+                }
+                if (media.contains("stride") &&
+                    media["stride"].is_number_integer()) {
+                    stride = media["stride"].get<int>();
+                }
+            }
+            if (parsed.contains("width") &&
+                parsed["width"].is_number_integer()) {
+                width = parsed["width"].get<int>();
+            }
+            if (parsed.contains("height") &&
+                parsed["height"].is_number_integer()) {
+                height = parsed["height"].get<int>();
+            }
+            if (parsed.contains("stride") &&
+                parsed["stride"].is_number_integer()) {
+                stride = parsed["stride"].get<int>();
+            }
+            if (media_type.empty() && parsed.contains("format") &&
+                parsed["format"].is_string()) {
+                const std::string format =
+                    parsed["format"].get<std::string>();
+                if (format == "bgra8") {
+                    media_type = "image/bgra8";
+                } else if (format == "png") {
+                    media_type = "image/png";
+                }
+            }
+            if (media_type.empty() && !artifact_id.empty()) {
+                const auto info =
+                    context->image_store->artifact_info(artifact_id);
+                if (info) {
+                    media_type = info->media_type;
+                }
+            }
+            if (!artifact_id.empty() && width > 0 && height > 0 &&
+                (media_type == "image/bgra8" ||
+                 media_type == "image/png")) {
+                if (media_type == "image/bgra8" && stride <= 0) {
+                    stride = width * 4;
+                }
+                ImageThumbInfo info;
+                info.artifact_id = std::move(artifact_id);
+                info.media_type = media_type;
+                info.width = width;
+                info.height = height;
+                info.stride = stride;
+                result = std::move(info);
+            }
+        }
+    } catch (...) {
+    }
+    if (cache.size() >= 512) {
+        cache.clear();
+    }
+    cache.emplace(std::move(key), result);
+    return result;
+}
+
+// Case-insensitive (ASCII) substring search for search-term highlighting.
+
+inline std::size_t find_ci(std::string_view haystack, std::string_view needle,
+                           std::size_t from) {
+    if (needle.empty() || from >= haystack.size() ||
+        needle.size() > haystack.size() - from) {
+        return std::string_view::npos;
+    }
+    const auto fold = [](char c) -> unsigned char {
+        const unsigned char u = static_cast<unsigned char>(c);
+        return (u >= 'A' && u <= 'Z') ? static_cast<unsigned char>(u + 32)
+                                      : u;
+    };
+    for (std::size_t i = from; i + needle.size() <= haystack.size(); ++i) {
+        bool match = true;
+        for (std::size_t j = 0; j < needle.size(); ++j) {
+            if (fold(haystack[i + j]) != fold(needle[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return i;
+        }
+    }
+    return std::string_view::npos;
+}
+
+// Splits one run around occurrences of any term; matched pieces keep the
+// run's role/font/link and switch color to metal (no layout change: same
+// glyphs, so cached flow heights stay valid).
+
+inline std::vector<DocumentRun> highlight_run(
+    const DocumentRun &run, const std::vector<std::string> &terms) {
+    std::vector<DocumentRun> out;
+    if (run.text.empty()) {
+        out.push_back(run);
+        return out;
+    }
+    const std::string_view text = run.text;
+    std::size_t pos = 0;
+    bool matched = false;
+    while (pos < text.size()) {
+        std::size_t best = std::string_view::npos;
+        std::size_t best_len = 0;
+        for (const std::string &term : terms) {
+            const std::size_t found = find_ci(text, term, pos);
+            if (found != std::string_view::npos &&
+                (best == std::string_view::npos || found < best ||
+                 (found == best && term.size() > best_len))) {
+                best = found;
+                best_len = term.size();
+            }
+        }
+        if (best == std::string_view::npos) {
+            break;
+        }
+        matched = true;
+        if (best > pos) {
+            DocumentRun before = run;
+            before.text = text.substr(pos, best - pos);
+            out.push_back(before);
+        }
+        DocumentRun hit = run;
+        hit.text = text.substr(best, best_len);
+        hit.underline = true;
+        hit.color = ThemeColor::metal;
+        out.push_back(hit);
+        pos = best + best_len;
+    }
+    if (!matched) {
+        out.push_back(run);
+        return out;
+    }
+    if (pos < text.size()) {
+        DocumentRun tail = run;
+        tail.text = text.substr(pos);
+        out.push_back(tail);
+    }
+    return out;
+}
+
+inline void highlight_document_builder(DocumentBuilder &builder,
+                                       std::string_view query) {
+    std::vector<std::string> terms;
+    {
+        std::size_t start = 0;
+        while (start < query.size()) {
+            while (start < query.size() &&
+                   (query[start] == ' ' || query[start] == '\t' ||
+                    query[start] == '\n')) {
+                ++start;
+            }
+            const std::size_t end = query.find_first_of(" \t\n", start);
+            const std::string_view term =
+                end == std::string_view::npos
+                    ? query.substr(start)
+                    : query.substr(start, end - start);
+            if (!term.empty()) {
+                terms.emplace_back(term);
+            }
+            if (end == std::string_view::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+    }
+    if (terms.empty()) {
+        return;
+    }
+    DocumentBuilder out;
+    const auto &paragraphs = builder.paragraphs();
+    const auto &runs = builder.runs();
+    for (const DocumentBuilder::Paragraph &paragraph : paragraphs) {
+        if (paragraph.run_count == 0) {
+            if ((paragraph.style & LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE) != 0 &&
+                paragraph.image != nullptr) {
+                out.add_owned_image(*paragraph.image,
+                                    paragraph.spacing_before,
+                                    paragraph.spacing_after, paragraph.indent);
+            } else if ((paragraph.style & LIBLIUI_UI_DOCUMENT_BLOCK_TABLE) != 0 &&
+                       paragraph.table != nullptr) {
+                out.add_owned_table(*paragraph.table,
+                                    paragraph.spacing_before,
+                                    paragraph.spacing_after, paragraph.indent);
+            } else {
+                out.add_empty_block(paragraph.style,
+                                    paragraph.spacing_before,
+                                    paragraph.spacing_after, paragraph.indent);
+            }
+            continue;
+        }
+        std::vector<DocumentRun> new_runs;
+        for (std::size_t index = 0; index < paragraph.run_count; ++index) {
+            const DocumentRun &run = runs[paragraph.run + index];
+            std::vector<DocumentRun> split = highlight_run(run, terms);
+            new_runs.insert(new_runs.end(), split.begin(), split.end());
+        }
+        out.add_owned_runs(std::move(new_runs), paragraph.spacing_before,
+                           paragraph.spacing_after, paragraph.indent,
+                           paragraph.style, paragraph.pad_x,
+                           paragraph.pad_y);
+    }
+    builder = std::move(out);
+}
+
+void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
+                      Entry::Channel channel, bool show_channel = false,
+                      bool stream_continuation = false,
+                      bool tool_result_continuation = false,
+                      const EntryRenderContext *context = nullptr,
+                      bool live = false);
+
+bool is_shell_stream_entry(const Entry &entry);
+
+// Tool calls, file operations and their results fold to one summary line by
+// default (like process entries); shell stdout/stderr chunks keep their own
+// head+tail folding.
+
+bool tool_entry_collapsible(const Entry &entry);
+
+struct EntryViewCache {
+    std::optional<libliui::ui::DocumentFlow> flow;
+    libliui::ui::DocumentHitTester *tester = nullptr;
+    const EntryRenderContext *render_context = nullptr;
+    // Keeps the store snapshot alive while slots reference entries in it:
+    // a raw pointer dangled once entries()/entries_snapshot() returned and
+    // the write path reset the snapshot before the next draw/update.
+    std::shared_ptr<const std::vector<Entry>> source;
+    std::string session_id;
+    float width = 0.0f;
+    bool include_all_channels = false;
+    bool show_channel = false;
+    Entry::Channel entry_channel = Entry::Channel::conversation;
+    std::size_t processed = 0;
+    std::vector<std::size_t> indices;
+    float last_content_height = 0.0f;
+    std::vector<Entry> live_entries;
+    std::uint64_t live_generation = 0;
+    bool compact_streams = false;
+    bool last_update_reset = false;
+
+    // Per-slot document memo. Building the block list for an entry copies
+    // its text, splits it into lines and allocates one string per line;
+    // measuring, hit-testing and drawing used to rebuild it on every call,
+    // and the draw path rebuilt the visible entries' documents on every
+    // frame. Each slot keeps the built document (builder + blocks) plus the
+    // last measured height, keyed by a content signature so a slot reused
+    // for another entry (a live slot moving to a new index) rebuilds.
+    struct CachedDocument {
+        std::uint64_t signature = 0;
+        std::uint64_t last_used = 0;
+        DocumentBuilder builder;
+        std::vector<libliui::ui::DocumentBlock> blocks;
+        libliui::ui::DocumentDesc desc{};
+        float measured_width = 0.0f;
+        float measured_height = 0.0f;
+        bool has_measured = false;
+        std::optional<ImageThumbInfo> image_thumb;
+    };
+    mutable std::map<std::size_t, CachedDocument> document_cache_;
+    mutable std::uint64_t document_cache_clock_ = 0;
+    static constexpr std::size_t document_cache_limit = 64;
+
+    static std::uint64_t mix_document_hash(std::uint64_t seed,
+                                           std::string_view bytes) {
+        for (const char character : bytes) {
+            seed ^= static_cast<unsigned char>(character);
+            seed *= 1099511628211ull;
+        }
+        return seed;
+    }
+
+    static std::uint64_t mix_document_value(std::uint64_t seed,
+                                            std::uint64_t value) {
+        return seed ^ (value + 0x9e3779b97f4a7c15ull +
+                       (seed << 6) + (seed >> 2));
+    }
+
+    [[nodiscard]] bool process_expanded(const Entry &entry,
+                                        bool live) const {
+        if (live) {
+            return true;
+        }
+        return entry.kind == Entry::Kind::process &&
+               entry.channel == Entry::Channel::conversation &&
+               render_context != nullptr &&
+               render_context->expanded_process != nullptr &&
+               render_context->expanded_process->contains(entry.id);
+    }
+
+    [[nodiscard]] bool artifact_expanded(const Entry &entry) const {
+        return !entry.artifact_id.empty() &&
+               render_context != nullptr &&
+               render_context->expanded_artifact != nullptr &&
+               render_context->expanded_artifact->contains(entry.id);
+    }
+
+    [[nodiscard]] bool shell_expanded(const Entry &entry,
+                                      bool live) const {
+        if (live) {
+            return false;
+        }
+        return render_context != nullptr &&
+               render_context->expanded_shell != nullptr &&
+               render_context->expanded_shell->contains(entry.id);
+    }
+
+    [[nodiscard]] bool tool_expanded(const Entry &entry,
+                                     bool live) const {
+        if (live) {
+            return false;
+        }
+        return tool_entry_collapsible(entry) &&
+               render_context != nullptr &&
+               render_context->expanded_tool != nullptr &&
+               render_context->expanded_tool->contains(entry.id);
+    }
+
+    [[nodiscard]] std::uint64_t document_signature(
+        std::size_t slot, const Entry &entry, bool continuation,
+        bool tool_continuation) const {
+        std::uint64_t signature = 1469598103934665603ull;
+        const bool live = slot >= indices.size();
+        if (live && live_generation != 0) {
+            signature = mix_document_value(
+                signature, live_generation);
+            signature = mix_document_value(
+                signature, slot - indices.size());
+            signature = mix_document_value(signature, entry.id);
+            signature = mix_document_value(
+                signature, entry.timestamp);
+            signature = mix_document_value(
+                signature, entry.text.size());
+            signature = mix_document_value(
+                signature, entry.title.size());
+        } else if (!live && entry.id != 0) {
+            // Stored entries are append-only and immutable after load. Their
+            // id identifies the content; the cheap sizes catch an unexpected
+            // same-id replacement without re-hashing the whole body.
+            signature = mix_document_value(signature, entry.id);
+            signature = mix_document_value(
+                signature, entry.timestamp);
+            signature = mix_document_value(
+                signature, entry.text.size());
+            signature = mix_document_value(
+                signature, entry.title.size());
+        } else {
+            // Live entries without a generation (or synthetic entries) are
+            // rare; keep the exact content signature as a safe fallback.
+            signature = mix_document_hash(signature, entry.title);
+            signature = mix_document_hash(signature, entry.text);
+        }
+        if (render_context != nullptr &&
+            render_context->search_query != nullptr &&
+            !render_context->search_query->empty()) {
+            signature = mix_document_hash(signature,
+                                          *render_context->search_query);
+        }
+        const std::uint64_t flags =
+            (static_cast<std::uint64_t>(entry.id) << 8) ^
+            (static_cast<std::uint64_t>(entry.timestamp) << 24) ^
+            (static_cast<std::uint64_t>(static_cast<int>(entry.kind))
+             << 4) ^
+            static_cast<std::uint64_t>(static_cast<int>(entry.channel)) ^
+            (include_all_channels ? 1ull : 0ull) ^
+            (show_channel ? 2ull : 0ull) ^
+            (continuation ? 4ull : 0ull) ^
+            (entry.artifact_id.empty() ? 0ull : 8ull) ^
+            (process_expanded(entry, live) ? 16ull : 0ull) ^
+            (artifact_expanded(entry) ? 32ull : 0ull) ^
+            (tool_continuation ? 64ull : 0ull) ^
+            (shell_expanded(entry, live) ? 128ull : 0ull) ^
+            (tool_expanded(entry, live) ? 256ull : 0ull);
+        signature = mix_document_value(signature, flags);
+        return signature;
+    }
+
+    CachedDocument &document_for_slot(std::size_t slot,
+                                      const Entry &entry) const {
+        const bool continuation = stream_continuation_at(slot);
+        const bool tool_continuation = tool_result_continuation_at(slot);
+        const std::uint64_t signature =
+            document_signature(slot, entry, continuation,
+                               tool_continuation);
+        auto found = document_cache_.find(slot);
+        if (found != document_cache_.end() &&
+            found->second.signature == signature) {
+            found->second.last_used = ++document_cache_clock_;
+            return found->second;
+        }
+        CachedDocument cached;
+        cached.signature = signature;
+        cached.last_used = ++document_cache_clock_;
+        add_entry_blocks(cached.builder, entry,
+                         include_all_channels ? entry.channel
+                                              : entry_channel,
+                         show_channel, continuation, tool_continuation,
+                         render_context, slot >= indices.size());
+        if (render_context != nullptr &&
+            render_context->search_query != nullptr &&
+            !render_context->search_query->empty()) {
+            highlight_document_builder(cached.builder,
+                                       *render_context->search_query);
+        }
+        const bool slot_live = slot >= indices.size();
+        cached.image_thumb =
+            (tool_entry_collapsible(entry) && !slot_live &&
+             !tool_expanded(entry, slot_live))
+                ? std::nullopt
+                : lookup_image_thumb(entry, render_context);
+        cached.desc = cached.builder.make(cached.blocks);
+        if (found == document_cache_.end() &&
+            document_cache_.size() >= document_cache_limit) {
+            auto oldest = document_cache_.begin();
+            for (auto it = document_cache_.begin();
+                 it != document_cache_.end(); ++it) {
+                if (it->second.last_used < oldest->second.last_used) {
+                    oldest = it;
+                }
+            }
+            document_cache_.erase(oldest);
+        }
+        auto inserted =
+            document_cache_.insert_or_assign(slot, std::move(cached));
+        return inserted.first->second;
+    }
+
+    static bool same_entry(const Entry &left, const Entry &right) {
+        return left.kind == right.kind &&
+               left.channel == right.channel &&
+               left.id == right.id &&
+               left.timestamp == right.timestamp &&
+               left.title == right.title &&
+               left.text == right.text &&
+               left.artifact_id == right.artifact_id;
+    }
+
+    static bool same_live_entries(const std::vector<Entry> &left,
+                                  const std::vector<Entry> &right) {
+        if (left.size() != right.size()) {
+            return false;
+        }
+        for (std::size_t index = 0; index < left.size(); ++index) {
+            if (!same_entry(left[index], right[index])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    EntryViewCache() {
+        auto created = libliui::ui::DocumentFlow::create();
+        if (!created) {
+            return;
+        }
+        flow.emplace(std::move(*created));
+        (void)flow->set_callbacks(
+            [this](std::uint32_t slot, float content_width) {
+                return measure_flow(slot, content_width);
+            },
+            [this](std::uint32_t slot, float content_width, float x,
+                   float y) {
+                return position_flow(slot, content_width, x, y);
+            });
+    }
+    EntryViewCache(const EntryViewCache &) = delete;
+    EntryViewCache &operator=(const EntryViewCache &) = delete;
+    EntryViewCache(EntryViewCache &&) = delete;
+    EntryViewCache &operator=(EntryViewCache &&) = delete;
+
+    [[nodiscard]] const Entry *entry_for_slot(std::size_t slot) const {
+        if (slot < indices.size()) {
+            if (source == nullptr || indices[slot] >= source->size()) {
+                return nullptr;
+            }
+            return &(*source)[indices[slot]];
+        }
+        const std::size_t live_index = slot - indices.size();
+        return live_index < live_entries.size()
+                   ? &live_entries[live_index]
+                   : nullptr;
+    }
+
+    [[nodiscard]] std::optional<std::size_t>
+    source_index_for_slot(std::size_t slot) const {
+        if (slot >= indices.size()) {
+            return std::nullopt;
+        }
+        return indices[slot];
+    }
+
+    [[nodiscard]] bool stream_continuation_at(
+        std::size_t slot) const {
+        if (!compact_streams || slot == 0) {
+            return false;
+        }
+        const Entry *previous = entry_for_slot(slot - 1);
+        const Entry *current = entry_for_slot(slot);
+        return previous != nullptr && current != nullptr &&
+               is_shell_stream_entry(*previous) &&
+               is_shell_stream_entry(*current) &&
+               previous->title == current->title;
+    }
+
+    // A tool result that belongs to the preceding tool call in the same
+    // channel renders with a small "↳" header instead of a full one.
+    [[nodiscard]] bool tool_result_continuation_at(
+        std::size_t slot) const {
+        if (include_all_channels || show_channel ||
+            entry_channel != Entry::Channel::system ||
+            source == nullptr || slot >= indices.size()) {
+            return false;
+        }
+        const std::size_t index = indices[slot];
+        if (index >= source->size()) {
+            return false;
+        }
+        const Entry &entry = (*source)[index];
+        if (entry.kind != Entry::Kind::tool ||
+            entry.channel != Entry::Channel::system) {
+            return false;
+        }
+        const bool result_title =
+            entry.title == "询问 · 回答" ||
+            (entry.title.size() > 6 &&
+             entry.title.ends_with("结果"));
+        if (!result_title) {
+            return false;
+        }
+        for (std::size_t previous = slot; previous-- > 0;) {
+            const std::size_t previous_index = indices[previous];
+            if (previous_index >= source->size()) {
+                continue;
+            }
+            const Entry &candidate = (*source)[previous_index];
+            if (candidate.channel != Entry::Channel::system) {
+                continue;
+            }
+            if (is_shell_stream_entry(candidate)) {
+                continue;
+            }
+            return candidate.kind == Entry::Kind::tool;
+        }
+        return false;
+    }
+
+    [[nodiscard]] std::expected<float, libliui::ui::Error>
+    measure_flow(std::uint32_t slot, float content_width) {
+        const Entry *entry = entry_for_slot(slot);
+        if (tester == nullptr || entry == nullptr) {
+            return std::unexpected(
+                libliui::ui::make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        CachedDocument &document = document_for_slot(slot, *entry);
+        if (document.has_measured &&
+            document.measured_width == content_width) {
+            return document.measured_height;
+        }
+        const auto layout = tester->measure(document.desc, content_width);
+        if (!layout) {
+            return std::unexpected(layout.error());
+        }
+        document.measured_width = content_width;
+        document.measured_height = std::max(1.0f, layout->height);
+        document.has_measured = true;
+        return document.measured_height;
+    }
+
+    [[nodiscard]] std::expected<libliui::ui::DocumentFlowHit,
+                                libliui::ui::Error>
+    position_flow(std::uint32_t slot, float content_width, float x,
+                  float y) {
+        const Entry *entry = entry_for_slot(slot);
+        if (tester == nullptr || entry == nullptr) {
+            return std::unexpected(
+                libliui::ui::make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        CachedDocument &document = document_for_slot(slot, *entry);
+        const auto position =
+            tester->position_at(document.desc, content_width, x, y);
+        if (!position) {
+            return std::unexpected(position.error());
+        }
+        libliui::ui::DocumentFlowHit hit;
+        hit.hit = position->hit;
+        hit.block = position->block;
+        hit.byte_offset = position->byte_offset;
+        return hit;
+    }
+
+    void clear() {
+        processed = 0;
+        indices.clear();
+        live_entries.clear();
+        live_generation = 0;
+        last_content_height = 0.0f;
+        source = nullptr;
+        document_cache_.clear();
+        document_cache_clock_ = 0;
+        if (flow) {
+            (void)flow->clear();
+        }
+    }
+
+    // Rebuild every slot after presentation state changed (process fold or
+    // artifact expansion toggled): drop cached documents and ask the flow to
+    // re-measure all slots.
+    void invalidate_documents() {
+        document_cache_.clear();
+        if (flow) {
+            const std::uint32_t count =
+                static_cast<std::uint32_t>(entry_count());
+            if (count > 0) {
+                (void)flow->invalidate(0, count);
+            }
+        }
+    }
+
+    void ensure_visible(
+        const libliui::ui::Canvas &canvas,
+        const std::shared_ptr<const std::vector<Entry>> &entries) {
+        (void)canvas;
+        if (!flow || entry_count() == 0 || !entries) {
+            return;
+        }
+        source = entries;
+        (void)flow->ensure_visible();
+    }
+
+    void sync_view(float scroll, float viewport_height) {
+        if (!flow) {
+            return;
+        }
+        const auto metrics = flow->metrics();
+        if (!metrics) {
+            return;
+        }
+        if (metrics->scroll != scroll) {
+            (void)flow->clear_scroll_anchor();
+            (void)flow->set_scroll(scroll);
+        }
+        (void)flow->set_viewport_height(viewport_height);
+    }
+
+    void clear_scroll_anchor() {
+        if (flow) {
+            (void)flow->clear_scroll_anchor();
+        }
+    }
+
+    [[nodiscard]] float flow_scroll(float fallback) const {
+        if (!flow) {
+            return fallback;
+        }
+        const auto metrics = flow->metrics();
+        return metrics ? metrics->scroll : fallback;
+    }
+
+    void ensure_all(
+        const libliui::ui::Canvas &canvas,
+        const std::shared_ptr<const std::vector<Entry>> &entries) {
+        (void)canvas;
+        if (!flow || entry_count() == 0 || !entries) {
+            return;
+        }
+        source = entries;
+        (void)flow->measure_all();
+    }
+
+    [[nodiscard]] bool has_pending() const {
+        if (!flow) {
+            return false;
+        }
+        const auto metrics = flow->metrics();
+        return metrics && metrics->stale_count != 0;
+    }
+
+    bool advance_background(
+        const libliui::ui::Canvas &canvas,
+        const std::shared_ptr<const std::vector<Entry>> &entries,
+        std::chrono::milliseconds budget) {
+        (void)canvas;
+        if (!flow || entry_count() == 0 || !entries) {
+            return false;
+        }
+        source = entries;
+        const auto pending = flow->advance_background(
+            static_cast<std::uint32_t>(
+                std::max<std::int64_t>(0, budget.count())));
+        return pending ? *pending : has_pending();
+    }
+
+    void update(const std::shared_ptr<const std::vector<Entry>> &entries,
+                Entry::Channel channel, float new_width,
+                std::string_view new_session_id,
+                libliui::ui::DocumentHitTester *document_tester,
+                bool all_channels = false,
+                bool show_channel_prefix = false,
+                const std::vector<Entry> *new_live_entries = nullptr,
+                std::uint64_t new_live_generation = 0) {
+        static const std::shared_ptr<const std::vector<Entry>> empty_snapshot =
+            std::make_shared<const std::vector<Entry>>();
+        const std::shared_ptr<const std::vector<Entry>> &source_snapshot =
+            entries ? entries : empty_snapshot;
+        const std::vector<Entry> &store_entries = *source_snapshot;
+        const std::size_t old_indices_count = indices.size();
+        const bool store_entries_changed = store_entries.size() != processed;
+        // Appending store entries (or changing the live tail) no longer
+        // resets the whole view. A reset clears the flow and re-measured
+        // every entry synchronously, which during a streaming turn means
+        // re-shaping the whole conversation history on each new event; the
+        // tail invalidate below only re-measures slots from the old live
+        // position onwards.
+        const bool reset =
+            session_id != new_session_id ||
+            include_all_channels != all_channels ||
+            show_channel != show_channel_prefix ||
+            entry_channel != channel ||
+            store_entries.size() < processed;
+        last_update_reset = reset;
+        bool width_changed = false;
+        if (!reset && flow && !indices.empty()) {
+            const auto metrics = flow->metrics();
+            width_changed =
+                metrics && metrics->width > 0.0f &&
+                metrics->width != new_width;
+        }
+        if (reset) {
+            session_id = std::string(new_session_id);
+            width = new_width;
+            include_all_channels = all_channels;
+            show_channel = show_channel_prefix;
+            entry_channel = channel;
+            clear();
+        } else {
+            width = new_width;
+        }
+        // When the caller passes the live snapshot's generation counter and
+        // it did not change since the last update, the live entries are
+        // identical: skip the vector copy and text comparison entirely (the
+        // streaming text is tens of kilobytes and this runs every frame).
+        const bool live_same =
+            !reset && new_live_entries != nullptr &&
+            new_live_generation != 0 &&
+            new_live_generation == live_generation;
+        std::vector<Entry> filtered_live;
+        bool old_live_present = false;
+        bool new_live_present = false;
+        bool live_count_changed = false;
+        bool live_content_changed = false;
+        if (!live_same) {
+            old_live_present = !live_entries.empty();
+            if (new_live_entries != nullptr) {
+                filtered_live.reserve(new_live_entries->size());
+                for (const Entry &entry : *new_live_entries) {
+                    if (all_channels || entry.channel == channel) {
+                        filtered_live.push_back(entry);
+                    }
+                }
+            }
+            new_live_present = !filtered_live.empty();
+            live_count_changed =
+                live_entries.size() != filtered_live.size();
+            live_content_changed =
+                !live_count_changed &&
+                !same_live_entries(live_entries, filtered_live);
+        }
+        source = source_snapshot;
+        tester = document_tester;
+        compact_streams =
+            channel == Entry::Channel::system && !all_channels &&
+            !show_channel_prefix;
+        for (std::size_t index = processed;
+             index < store_entries.size();
+             ++index) {
+            const Entry &entry = store_entries[index];
+            if (!include_all_channels &&
+                entry.channel != entry_channel) {
+                continue;
+            }
+            indices.push_back(index);
+        }
+        if (!live_same) {
+            live_entries = std::move(filtered_live);
+            live_generation = new_live_generation;
+        }
+        const std::uint32_t entry_count = static_cast<std::uint32_t>(
+            indices.size() + live_entries.size());
+        if (flow) {
+            if (width_changed) {
+                (void)flow->update_anchored(entry_count, width);
+            } else {
+                (void)flow->update(entry_count, width);
+            }
+            // Slots below old_indices_count keep their meaning (indices
+            // are only appended). Everything from the old live boundary
+            // on changed meaning or content: store entries may have been
+            // appended in front of the live tail and the live text may
+            // have changed. Invalidate just that range.
+            const bool tail_changed =
+                !reset && entry_count > 0 && old_indices_count < entry_count &&
+                (live_count_changed || live_content_changed ||
+                 (store_entries_changed &&
+                  (old_live_present || new_live_present)));
+            if (tail_changed) {
+                (void)flow->invalidate(
+                    static_cast<std::uint32_t>(old_indices_count),
+                    static_cast<std::uint32_t>(entry_count -
+                                               old_indices_count));
+            }
+        }
+        processed = store_entries.size();
+    }
+
+    [[nodiscard]] std::size_t entry_count() const {
+        return indices.size() + live_entries.size();
+    }
+
+    [[nodiscard]] bool entry_metrics(std::size_t slot, float &offset,
+                                     float &height) const {
+        if (!flow || slot >= entry_count()) {
+            return false;
+        }
+        const auto metrics = flow->entry_metrics(
+            static_cast<std::uint32_t>(slot));
+        if (!metrics) {
+            return false;
+        }
+        offset = metrics->offset;
+        height = metrics->height;
+        return true;
+    }
+
+    [[nodiscard]] float total_height() const {
+        if (!flow) {
+            return 0.0f;
+        }
+        const auto metrics = flow->metrics();
+        return metrics ? metrics->total_height : 0.0f;
+    }
+
+    [[nodiscard]] std::size_t slot_at_or_before(float content_y) const {
+        if (entry_count() == 0) {
+            return 0;
+        }
+        std::size_t low = 0;
+        std::size_t high = entry_count();
+        while (low < high) {
+            const std::size_t middle = low + (high - low) / 2;
+            float offset = 0.0f;
+            float height = 0.0f;
+            if (!entry_metrics(middle, offset, height)) {
+                break;
+            }
+            if (offset <= content_y) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low == 0 ? 0 : low - 1;
+    }
+
+    bool position_at(
+        const std::shared_ptr<const std::vector<Entry>> &entries,
+        float x, float y, float scroll, float viewport_height,
+        TextPoint &point) {
+        if (!flow || entry_count() == 0 || !entries) {
+            return false;
+        }
+        source = entries;
+        sync_view(scroll, viewport_height);
+        const auto position = flow->position_at(x, y);
+        if (!position || !position->hit ||
+            position->entry >= indices.size()) {
+            return false;
+        }
+        point = TextPoint{indices[position->entry], position->block,
+                          position->byte_offset};
+        return true;
+    }
+};
+
+std::string display_clean_text(std::string_view text);
+
+std::optional<std::string> display_pretty_json(std::string_view text);
+
+struct ShellDisplay {
+    bool cancelled = false;
+    bool timed_out = false;
+    bool truncated = false;
+    std::string status;
+    std::string exit_code;
+    std::string job_id;
+    std::string pid;
+    std::string term_signal;
+    std::string stdout_text;
+    std::string stderr_text;
+    std::string hint;
+};
+
+std::optional<ShellDisplay> parse_shell_display(const Entry &entry);
+
+void add_display_text(DocumentBuilder &builder, std::string_view text,
+                      TextRole role, ThemeColor color, float indent,
+                      bool code_blocks, float after = 8.0f);
+
+bool looks_like_unified_diff(std::string_view text);
+
+void add_diff_text(DocumentBuilder &builder, std::string_view text,
+                   float indent, float after);
+
+std::string fold_process_display(
+    std::string_view text, std::size_t max_bytes, std::size_t max_lines,
+    std::size_t head_bytes, std::size_t tail_bytes,
+    std::size_t head_lines, std::size_t tail_lines,
+    std::string_view note);
+
+// Shell stdout/stderr larger than this is shown folded (head + tail) by
+// default; the footer link toggles the full text.
+
+constexpr std::size_t shell_display_max_bytes = 4000;
+
+constexpr std::size_t shell_display_max_lines = 40;
+
+constexpr std::size_t shell_display_head_bytes = 2200;
+
+constexpr std::size_t shell_display_tail_bytes = 2200;
+
+constexpr std::size_t shell_display_head_lines = 12;
+
+constexpr std::size_t shell_display_tail_lines = 12;
+
+void add_shell_display_blocks(DocumentBuilder &builder,
+                              const ShellDisplay &display,
+                              bool expanded = false);
+
+// Unified-diff detection for shell output: colored verbatim instead of
+// plain text. Only the common git/`diff -u` markers are recognized.
+
+bool looks_like_unified_diff(std::string_view text);
+
+void add_diff_text(DocumentBuilder &builder, std::string_view text,
+                   float indent, float after);
+
+// Pretty-printed JSON gets per-token colors: object keys accent, string
+// values wood, numbers water, true/false fire, null faint, and punctuation /
+// indentation keep a dim body run. Falls back to plain rendering for text
+// that is not line-structured JSON (never happens for display_pretty_json
+// output, but the lexer is deliberately lenient).
+
+void add_json_text(DocumentBuilder &builder, std::string_view json,
+                   float indent, float after);
+
+// Process (thinking) entries can be huge (a long reasoning run is often
+// hundreds of kilobytes across thousands of lines). Measuring and drawing
+// every line of them dominated the conversation view's frame cost, so large
+// process text is shown folded: a head and tail window around a marker with
+// the omitted line/byte counts. The full text stays in the session store.
+
+constexpr std::size_t process_display_max_bytes = 8000;
+
+constexpr std::size_t process_display_max_lines = 80;
+
+constexpr std::size_t process_display_head_bytes = 3000;
+
+constexpr std::size_t process_display_tail_bytes = 3000;
+
+constexpr std::size_t process_display_head_lines = 24;
+
+constexpr std::size_t process_display_tail_lines = 24;
+
+std::string fold_process_display(
+    std::string_view text,
+    std::size_t max_bytes = process_display_max_bytes,
+    std::size_t max_lines = process_display_max_lines,
+    std::size_t head_bytes = process_display_head_bytes,
+    std::size_t tail_bytes = process_display_tail_bytes,
+    std::size_t head_lines = process_display_head_lines,
+    std::size_t tail_lines = process_display_tail_lines,
+    std::string_view note = "；完整内容保存在会话记录中");
+
+std::size_t text_line_count(std::string_view text);
+
+// SessionStore stores long entry text as a head preview followed by
+// "\n…[artifact <id>]"; the GUI shows the preview and an expand footer, so
+// the raw marker line is stripped from the visible text.
+
+std::string strip_artifact_preview(std::string_view text,
+                                   std::string_view artifact_id);
+
+// One-line summary for a collapsed tool entry: artifact previews stripped,
+// first line of the content, whitespace collapsed and bounded to 48 bytes.
+
+std::string summarize_tool_entry_text(const Entry &entry);
+
+// Expanded process text: reasoning lines stay dim body text, "[工具] ..." lines
+// are label-colored and "[结果] ..." lines are indented captions, so each
+// call and its result read as one group.
+
+void add_process_blocks(DocumentBuilder &builder, std::string_view text,
+                        float after);
+
+void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
+                      Entry::Channel channel, bool show_channel,
+                      bool stream_continuation,
+                      bool tool_result_continuation,
+                      const EntryRenderContext *context, bool live);
+
+bool text_point_before(const TextPoint &left, const TextPoint &right);
+
+std::optional<libliui::ui::DocumentSelection>
+document_selection_for_entry(const TextSelection &selection,
+                             std::size_t entry_index,
+                             Entry::Channel channel,
+                             const Entry &entry,
+                             bool all_channels = false,
+                             bool show_channel = false,
+                             bool stream_continuation = false,
+                             bool tool_result_continuation = false,
+                             const EntryRenderContext *context = nullptr,
+                             bool live = false);
+
+std::string extract_document_selection(
+    const DocumentBuilder &builder,
+    const libliui::ui::DocumentSelection &selection);
+
+bool stream_continuation_in_entries(const std::vector<Entry> &entries,
+                                    std::size_t index,
+                                    Entry::Channel channel,
+                                    bool all_channels,
+                                    bool show_channel);
+
+bool tool_result_continuation_in_entries(
+    const std::vector<Entry> &entries, std::size_t index,
+    Entry::Channel channel, bool all_channels, bool show_channel);
+
+std::string selected_text_for(const TextSelection &selection,
+                              const std::vector<Entry> &entries,
+                              const EntryRenderContext *context);
+
+std::string session_time_label(std::int64_t milliseconds);
+
+std::string first_glyph(std::string_view text);
+
+std::string ellipsize_utf8(std::string_view text,
+                           std::size_t max_codepoints);
+
+std::string file_tool_label(std::string_view name);
+
+void draw_entries_view(
+                       libliui::ui::Canvas &canvas,
+                       const std::shared_ptr<const std::vector<Entry>> &entries,
+                       EntryViewCache &cache,
+                       libliui::ui::DocumentHitTester *tester,
+                       Entry::Channel channel, Rect viewport,
+                       std::string_view empty_text, float &scroll,
+                       bool &scroll_to_bottom,
+                       std::string_view session_id,
+                       const TextSelection *selection = nullptr,
+                       float *scroll_target = nullptr,
+                       bool include_all_channels = false,
+                       bool show_channel_prefix = false,
+                       const std::vector<Entry> *live_entries = nullptr,
+                       std::uint64_t live_generation = 0,
+                       void (*entry_overlay)(
+                           void *, libliui::ui::Canvas &, const Rect &,
+                           const EntryViewCache::CachedDocument &,
+                           float) = nullptr,
+                       void *overlay_userdata = nullptr);
+
+// ---- remote host configuration ----------------------------------------
+// Named remote hosts live in app_settings.remote_hosts as a JSON array:
+// [{"name":"box","socket":"/run/user/1000/box.sock",
+//   "ssh":"user@host","remote_socket":"/run/user/1000/libliui/unix.sock"}]
+// socket is the local (or forwarded) UDS path; ssh/remote_socket are
+// optional and make jing spawn `ssh -N -L socket:remote_socket target`
+// when the socket is not already connectable. remote_host_default names
+// the host used when neither --unix-socket nor --unix-host is given.
+// Remote session windows address a configured host by its list name, but
+// ssh needs the entry's `ssh` target when it is set (e.g. user@192.168.1.3
+// for a host discovered from an IP); entries without ssh fall back to the
+// name itself (an ssh alias).
+// Null-tolerant accessors for JSON coming from the remote session server
+// (session.list/session.entries use null for absent parent_id etc.).
+// ---- remote session client link ----------------------------------------
+//
+// Remote host mode is server/client: the target host runs
+// `libliui_jing --mode rpc` (its own state dir, sessions, model calls and
+// shell/fs tools); this local process is the client that shows and drives
+// those sessions over the JSONL protocol on the child's stdin/stdout. The
+// transport is `ssh [-T] HOST libliui_jing --mode rpc` (JING_REMOTE_SSH and
+// JING_REMOTE_COMMAND override the ssh program / remote command for tests
+// and unusual setups).
+
+bool agent_event_kind_from_rpc_name(std::string_view name,
+                                    jing::AgentEventKind &out);
+
+jing::Entry::Channel entry_channel_from_key(std::string_view key);
+
+jing::Entry::Kind entry_kind_from_key(std::string_view key);
+
+// Mirror state root for a remote session client: sessions/entries of the
+// server are mirrored into their own SQLite store so the existing window UI
+// can display them without touching the local sessions.
+
+std::string remote_mirror_root(const std::string &host);
+
+} // namespace jing::app
