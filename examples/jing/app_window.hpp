@@ -6,6 +6,8 @@
 #include "app_ui_common.hpp"
 #include "app_view_state.hpp"
 #include "app_theme.hpp"
+#include <libliui/ui/behavior.hpp>
+#include <unordered_map>
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
 #include "app_rpc_server.hpp"
@@ -709,6 +711,11 @@ void handle_paste(std::string_view text);
 void draw(Canvas &base, const Theme &theme);
 void prepare_frame_data();
 void set_active_theme(const libliui::ui::Theme &theme);
+void draw_tracked_button(libliui::ui::Canvas &canvas, const Rect &rect,
+                         libliui::ui::ButtonDesc desc,
+                         const char *action_node = nullptr);
+void feed_pointer_to_behavior(const PointerEvent &event);
+bool handle_tab_focus_or_escape(const KeyEvent &event);
 
     // Installed by main(): builds a fresh Agent bound to a SessionTag
     // (session id + foreground flag). Used for the visible session and for
@@ -863,6 +870,15 @@ std::optional<TextEdit> search_edit_;
 std::optional<TextEdit> host_edit_;
 
 JingUiViewState view_state_;
+
+struct ButtonBridgeItem {
+    std::string key;
+    std::string action_node;
+    Rect rect;
+    bool disabled = false;
+};
+std::vector<ButtonBridgeItem> button_bridge_frame_;
+std::unordered_map<std::string, libliui::ui::BehaviorState> button_states_;
 
 bool &host_input_focused_ = view_state_.host_input_focused;
 

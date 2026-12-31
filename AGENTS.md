@@ -720,6 +720,29 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     状态目录 `<session_root>/theme.ini` → `$XDG_CONFIG_HOME/libliui/jing/theme.ini`（或回退 `$HOME/.config/libliui/jing/theme.ini`）。
     仅在该路径文件存在时加载；`JingThemeManager` 按“主题名+文件路径+mtime”缓存解析结果避免每帧读盘；解析出错时回退内置主题
     并在 `last_file_error()` 中记录行号与错误原因，不影响窗口启动。`theme.ini` 覆盖同样调用 `App::set_active_theme` 强制重绘。
+- 景 `FE-03` 交互状态桥与去 `busy_` 一刀切禁用（2027-01-01）：
+  - **统一按钮行为桥**：在 `App` 增加 `draw_tracked_button(canvas, rect, desc, action_node = nullptr)`，把
+    `app_window_core.cpp`（36 处）与 `app_panels.cpp`（16 处）全部 52 处 `libliui::ui::draw_button` 改走它；内部登记
+    `button_bridge_frame_`（`draw` 开头清空、绘制时按序 push）并按 key（`action_node` 优先，否则按像素矩形拼 key）维护
+    `button_states_`（`libliui::ui::BehaviorState`）。`handle_pointer` 入口最前面无条件调 `feed_pointer_to_behavior`
+    把鼠标事件构造为 `libliui_ui_event{LIBLIUI_UI_EVENT_POINTER, &pe}` 交官方 `libliui::ui::reduce_behavior` 归约
+    `hovered`/`pressed`/`focused`（变化时 `request_frame()`），`draw_tracked_button` 把这些状态位与 `desc.state` 合并后绘制。
+  - **`reduce_behavior` 两个必知细节（踩坑已解）**：构造 `libliui_core_pointer_event` **必须设置 `pe.struct_size = sizeof(pe)`**
+    （否则 `behavior.cpp:383` 判 `INVALID_ARGUMENT` 静默忽略全部事件！）；`LIBLIUI_CORE_POINTER_MOVE = 0`、ENTER = 1、
+    PRESS = 3（用枚举名不要手猜数值）。 hover 测试脚本截图若 sha256 不变需排查 Wayland 遮挡下 `wl_surface.frame` 暂停或测试
+    `input.inject` 返回内容。
+  - **键盘焦点与 Escape**：`handle_tab_focus_or_escape`（在 `handle_key` 审批/改名 Escape 分支之后调用，不抢审批 Escape）：
+    Tab/Shift+Tab 在带 `action_node` 的非 disabled 按钮间循环设 `view_state_.focused_control_id`（`draw_tracked_button` 叠加
+    `ButtonState::focused` 使库自动画焦点环），Enter/Space 调 `world_action(this, focused_id, "invoke", nullptr)` 走既有节点动作；
+    Escape 依次关模型菜单、权限菜单、会话菜单、非输入态设置面板。
+  - **去 `busy_` 一刀切禁用**：`new_chat`/`permission`/`model` 按钮去掉绘制 `disabled` 与 `sync_world` `busy_` 禁用 flag；
+    `handle_pointer` 与 `world_action` 的 `jing.model`/`jing.permission` `invoke` 去掉 `if (busy_) return`；`jing.new_chat`
+    在本地 busy 时原 `new_conversation` 已支持 `detach_current_turn()` 转后台新建。
+  - **busy 时主按钮变“停止”与模型排队**：`send` 在 `busy_` 时 label 为 `停止`、`kind` 为 `danger`（`FE-05` 换图标），鼠标点击与
+    World `jing.send` `invoke` 在 busy 时调 `cancel_current_turn()`（保留原 `jing.stop` 节点兼容；键盘 Enter 与 `wish.submit`
+    command 仍保留原“追加排队”能力并在提示文案写明）。模型菜单在 busy 时可选模型，因 `Agent::set_model` 写无锁 `settings_`，
+    **绝不跨线程直接改运行中 Agent 字段**，而是存 `view_state_.pending_next_model/effort` 并在 `launch_worker` 起 worker 线程前
+    在主线程应用持久化（安全生效于下一回合）。权限在 busy 时选择给出状态提示不并发改权限。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

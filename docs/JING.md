@@ -429,6 +429,10 @@ libliui 包与 `libliui_unix`，景专属能力仍留在应用层，不反向进
 `jing.settings.theme.{system,light,dark}`），切换时同步重置 `DocumentFlow`/`TextLayout` 外观缓存。还可通过 `theme.ini`
 覆盖颜色与圆角等 token（支持 `custom.brand`/`custom.accent_soft`/`custom.code_bg`）：查找顺序为环境变量 `JING_THEME_FILE`
 指定路径、状态目录 `theme.ini`、`$XDG_CONFIG_HOME/libliui/jing/theme.ini`；文件非法时回退内置主题。
+按钮交互状态（`FE-03`）：全部按钮通过 `draw_tracked_button` 统一接入 `reduce_behavior` 提供悬停/按下/焦点视觉状态，
+支持 Tab/Shift+Tab 焦点环、Enter/Space 触发焦点按钮与 Escape 逐层关闭菜单/设置浮层。Agent 回合运行期间模型按钮、权限
+菜单与新对话不再一刀切禁用（本地回合进行中新建对话会把当前回合转入后台继续运行）；运行中主按钮显示“停止”可一键中断
+（键盘 Enter 与 `wish.submit` 仍支持向当前回合追加排队消息）；运行中选择模型会记录为“下一回合生效”在下一回合启动前应用。
 
 ## 9. 运行首版
 

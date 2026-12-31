@@ -2344,7 +2344,7 @@ custom leaf，原因是：
 >   蓝色覆盖全部成功——截图核对浅色暖朱橙主按钮无红灰渐变、深色背景与 Markdown/代码块均为浅字深底无深底深字、
 >   重启后自动恢复 `dark`、覆盖 ini 后 `accent` 变蓝；外观三按钮在工作区页排版无重叠（`FE-00` 的 5 个设置页签节点不变）。
 
-#### FE-03 交互状态桥接入（按钮 hover/press/focus 激活 + 去掉 `busy_` 一刀切禁用）
+#### FE-03 交互状态桥接入（按钮 hover/press/focus 激活 + 去掉 `busy_` 一刀切禁用）（已完成，2027-01-01）
 
 - **内容**：把手写 `contains` 按钮命中逐步替换为 `InteractionContext` + `behavior_reduce`
   （对 button 类直接走 `behavior_reduce`，结果回写宿主状态），让全部 `draw_button`
@@ -2354,6 +2354,26 @@ custom leaf，原因是：
   发送按钮在回合运行时切换为“停止”动作（内部可先用样式+文字“停止”，`FE-05` 换图标）。
 - **增量验证**：LAP `observe` 检查 `jing.model` 按钮在 `busy=true` 时不再 disabled，
   `invoke` 能打开菜单；单跑 `test_jing_smoke.py` / `test_jing_smoke` 相关的交互脚本。
+
+> **完成记录（2027-01-01）**：
+> - **全部 52 处按钮接入 `reduce_behavior`**：新增 `App::draw_tracked_button` 包装统一替换 `app_window_core.cpp` 与
+>   `app_panels.cpp` 中全部 52 处 `libliui::ui::draw_button` 调用，绘制时登记当前可见按钮矩形（有稳定 World 节点的 5 个主按钮
+>   使用稳定节点 id 作 key 供键盘触发），`handle_pointer` 入口无条件把指针事件送入官方 `libliui::ui::reduce_behavior` 归约
+>   `hovered`/`pressed`/`focused` 并与 `desc.state` 合并绘制（状态翻转才 `request_frame` 保持按需重绘）。修复了漏设
+>   `pe.struct_size` 被归约器判非法参数忽略的问题，诊断确认 `jing.model` 在鼠标移入后 `hov=1`。
+> - **键盘导航与 Escape**：新增 `handle_tab_focus_or_escape`（置于审批与改名弹窗 Escape 分支之后不抢占其语义），支持
+>   Tab/Shift+Tab 在非文本输入状态下于主要按钮间循环焦点（绘制 `focused` 焦点环）、Enter/Space 触发焦点按钮 invoke，以及
+>   Escape 逐层关闭模型菜单、权限菜单、会话操作菜单与非输入态设置面板。
+> - **去掉 `busy_` 一刀切禁用与“停止”动作**：`new_chat`、`model`、`permission` 的绘制 `disabled` 与 `sync_world` World
+>   disabled flag 不再绑定 `busy_`；鼠标与 World `invoke` 在 busy 时均可打开模型/权限菜单；`jing.new_chat` 本地 busy 时通过既有
+>   `detach_current_turn()` 转后台继续运行。主发送按钮在 `busy_` 时变为 `停止`（`danger` 样式），鼠标点击与 `jing.send` `invoke`
+>   执行 `cancel_current_turn()`（`jing.stop` 兼容保留；键盘 Enter 与 `wish.submit` command 保留追加排队并在提示文案注明）。
+> - **模型选择的并发安全排队**：`select_model_settings` 在 `busy_` 时把选择写入 `JingUiViewState.pending_next_model/effort`
+>   并提示“下一回合生效”（避免跨线程写 `Agent` 无锁 `settings_`），`launch_worker` 在启动 worker 线程前在主线程安全应用并持久化。
+> - **验证**：增量构建 `libliui_jing` 通过、无新增警告；LAP 在假模型慢流式保持 `busy` 期间实测 `jing.model` 的 `state.disabled`
+>   为 false、invoke `jing.model` rc=0 且 `jing.model_menu` 出现，注入 `Escape` 后 `jing.model_menu` 消失，`jing.send` 名称变为
+>   `停止`，鼠标 `move` 事件确认 `behavior_reduce` 计算出 `jing.model` `hovered=1`；单跑 `tests/jing/test_jing_smoke.py`
+>   **rc=0**，单跑 `tests/jing/test_jing_agency.py`（带 `LIBLIUI_EXPECT_PNG=1` 与 Wayland 环境）**rc=0**。
 
 #### FE-04 左栏会话栏与导航组件化
 

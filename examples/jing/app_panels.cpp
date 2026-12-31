@@ -2146,7 +2146,16 @@ void App::apply_recovery_outcome(const RecoveryOutcome &outcome) {
     }
 
 void App::select_model_settings(std::string model, std::string effort) {
-        if (busy_ || !agent || !session_store) {
+        if (busy_) {
+            if (is_kimi_model(model) && effort == "none") effort = "low";
+            view_state_.pending_next_model = model;
+            view_state_.pending_next_effort = effort;
+            model_menu_open_ = false;
+            status = "已选择模型，下一回合生效：" + model;
+            request_frame();
+            return;
+        }
+        if (!agent || !session_store) {
             return;
         }
         if (is_kimi_model(model) && effort == "none") {
@@ -2278,7 +2287,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
         if (account_busy_.load()) {
             action.state = libliui::ui::ButtonState::disabled;
         }
-        (void)libliui::ui::draw_button(canvas, account_action_rect(),
+        (void)draw_tracked_button(canvas, account_action_rect(),
                                        action);
         (void)canvas.draw_text(panel.x + 24.0f, panel.y + 252.0f,
                                "Kimi API key", TextRole::label,
@@ -2319,7 +2328,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
         save_kimi.label = "保存 Kimi API key";
         save_kimi.kind = libliui::ui::ButtonKind::secondary;
         save_kimi.height = 34.0f;
-        (void)libliui::ui::draw_button(canvas, kimi_key_save_rect(),
+        (void)draw_tracked_button(canvas, kimi_key_save_rect(),
                                        save_kimi);
         (void)canvas.draw_text(panel.x + 24.0f, panel.y + 378.0f,
                                "模型请求认证方式（即时生效）",
@@ -2333,7 +2342,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 ? libliui::ui::ButtonKind::primary
                 : libliui::ui::ButtonKind::secondary;
             mode_btn.height = 36.0f;
-            (void)libliui::ui::draw_button(
+            (void)draw_tracked_button(
                 canvas, auth_mode_button_rect(i), mode_btn);
         }
         const bool web_chat_on = session_store &&
@@ -2346,7 +2355,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
         wc_btn.kind = web_chat_on ? libliui::ui::ButtonKind::primary
                                   : libliui::ui::ButtonKind::secondary;
         wc_btn.height = 36.0f;
-        (void)libliui::ui::draw_button(canvas, web_chat_button_rect(), wc_btn);
+        (void)draw_tracked_button(canvas, web_chat_button_rect(), wc_btn);
                 break;
             }
             case SettingsTab::workspace: {
@@ -2375,7 +2384,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 if (path_picker_busy_) {
                     pick.state = libliui::ui::ButtonState::disabled;
                 }
-                (void)libliui::ui::draw_button(
+                (void)draw_tracked_button(
                     canvas, workspace_pick_rect(), pick);
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 250.0f,
@@ -2398,7 +2407,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                                   ? libliui::ui::ButtonKind::tonal
                                   : libliui::ui::ButtonKind::secondary;
                     mb.height = 36.0f;
-                    (void)libliui::ui::draw_button(
+                    (void)draw_tracked_button(
                         canvas, theme_mode_button_rect(i), mb);
                 }
                 (void)canvas.draw_text(
@@ -2460,7 +2469,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                         desc.state =
                             libliui::ui::ButtonState::disabled;
                     }
-                    (void)libliui::ui::draw_button(canvas, rect, desc);
+                    (void)draw_tracked_button(canvas, rect, desc);
                 };
 
                 // 左列：Git 备份 + 状态备份
@@ -2679,7 +2688,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 if (remote_session_) {
                     toggle.state = libliui::ui::ButtonState::disabled;
                 }
-                (void)libliui::ui::draw_button(
+                (void)draw_tracked_button(
                     canvas, host_toggle_rect(), toggle);
                 (void)canvas.draw_text(
                     panel.x + 230.0f, panel.y + 179.0f,
@@ -2741,7 +2750,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     remote_session_) {
                     add.state = libliui::ui::ButtonState::disabled;
                 }
-                (void)libliui::ui::draw_button(
+                (void)draw_tracked_button(
                     canvas, host_add_rect(), add);
                 std::string note = host_probe_note_;
                 if (note.empty()) {
@@ -2781,7 +2790,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                         selected ? libliui::ui::ButtonKind::primary
                                  : libliui::ui::ButtonKind::secondary;
                     row.height = 34.0f;
-                    (void)libliui::ui::draw_button(
+                    (void)draw_tracked_button(
                         canvas,
                         host_row_rect(static_cast<int>(index)),
                         row);
@@ -2796,7 +2805,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                                 ? libliui::ui::ButtonKind::danger
                                 : libliui::ui::ButtonKind::secondary;
                         remove.height = 34.0f;
-                        (void)libliui::ui::draw_button(
+                        (void)draw_tracked_button(
                             canvas,
                             host_delete_rect(
                                 static_cast<int>(index)),
@@ -2958,7 +2967,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     restore_selected.state =
                         libliui::ui::ButtonState::disabled;
                 }
-                (void)libliui::ui::draw_button(
+                (void)draw_tracked_button(
                     canvas, recovery_restore_selected_rect(),
                 restore_selected);
                 libliui::ui::ButtonDesc restore_all;
@@ -2971,7 +2980,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     restore_all.state =
                         libliui::ui::ButtonState::disabled;
                 }
-                (void)libliui::ui::draw_button(
+                (void)draw_tracked_button(
                     canvas, recovery_restore_all_rect(),
                     restore_all);
                 libliui::ui::ButtonDesc back;
@@ -2982,7 +2991,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     back.state =
                         libliui::ui::ButtonState::disabled;
                 }
-                (void)libliui::ui::draw_button(
+                (void)draw_tracked_button(
                     canvas, recovery_back_rect(), back);
                 libliui::ui::ButtonDesc export_offline;
                 export_offline.label =
@@ -2999,7 +3008,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     export_offline.state =
                         libliui::ui::ButtonState::disabled;
                 }
-                (void)libliui::ui::draw_button(
+                (void)draw_tracked_button(
                     canvas, recovery_export_rect(),
                     export_offline);
                 break;
@@ -3009,7 +3018,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
         close.label = "关闭";
         close.kind = libliui::ui::ButtonKind::secondary;
         close.height = 40.0f;
-        (void)libliui::ui::draw_button(canvas, account_close_rect(),
+        (void)draw_tracked_button(canvas, account_close_rect(),
                                        close);
     }
 

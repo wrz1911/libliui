@@ -49,6 +49,16 @@ struct JingUiViewState {
     bool input_focused = false;
     bool search_focused = false;
 
+    // FE-03 交互状态桥：指针当前位置与按下态、键盘 Tab 焦点环目标 ID，
+    // 以及 busy 时排队到下一回合应用的模型选择（避免跨线程写运行中 Agent 设置）。
+    float pointer_x = -1.0f;
+    float pointer_y = -1.0f;
+    bool pointer_inside = false;
+    bool pointer_down = false;
+    std::string focused_control_id;
+    std::string pending_next_model;
+    std::string pending_next_effort;
+
     // 数据快照刷新控制（prepare_frame_data 消费）
     std::uint32_t data_dirty_mask = kUiDirtyAll;
     std::int64_t last_data_refresh_ms = 0;

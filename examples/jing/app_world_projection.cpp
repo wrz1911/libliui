@@ -847,6 +847,10 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 return finish();
             }
             if (node_view == "jing.send") {
+                if (app->busy_) {
+                    (void)app->cancel_current_turn();
+                    return finish();
+                }
                 if (!has_non_space(app->input_text())) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
@@ -1214,18 +1218,12 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 return finish();
             }
             if (node_view == "jing.permission") {
-                if (app->busy_) {
-                    return LIBLIUI_RESULT_INVALID_STATE;
-                }
                 app->permission_menu_open_ =
                     !app->permission_menu_open_;
                 app->model_menu_open_ = false;
                 return finish();
             }
             if (node_view == "jing.model") {
-                if (app->busy_) {
-                    return LIBLIUI_RESULT_INVALID_STATE;
-                }
                 app->model_menu_open_ = !app->model_menu_open_;
                 app->permission_menu_open_ = false;
                 return finish();
@@ -2140,8 +2138,7 @@ void App::sync_world() {
                   : default_reasoning_effort;
         const std::string model_text =
             current_model + " · " + reasoning_label(current_effort);
-        set_button("jing.new_chat", sidebar_new_chat_rect(),
-                   "新对话", "新建会话", {}, busy_);
+        set_button("jing.new_chat", sidebar_new_chat_rect(), "新对话", "新建会话", {}, false);
         set_button("jing.fork", sidebar_fork_rect(), "分支",
                    "创建当前会话的分支", {}, busy_);
         set_button("jing.export", sidebar_export_rect(), "导出",
@@ -2154,12 +2151,8 @@ void App::sync_world() {
                    "查看跨会话记忆和当前会话待办", {}, false);
         set_button("jing.settings", sidebar_settings_rect(), "设置",
                    "打开设置面板", {}, false);
-        set_button("jing.permission", layout.toolbar.permission,
-                   "权限: " + permission_text, "当前权限模式",
-                   permission_text, busy_);
-        set_button("jing.model", layout.toolbar.model,
-                   "模型: " + model_text, "当前模型与思考强度",
-                   model_text, busy_);
+        set_button("jing.permission", layout.toolbar.permission, "权限: " + permission_text, "当前权限模式", permission_text, false);
+        set_button("jing.model", layout.toolbar.model, "模型: " + model_text, "当前模型与思考强度", model_text, false);
         set_button("jing.desktop_control", layout.toolbar.desktop_control,
                    "屏幕和键鼠控制", desktop_control_description(),
                    desktop_control_state_text(), desktop_control_opening(),
@@ -2187,10 +2180,7 @@ void App::sync_world() {
             capabilities.bounds[3] = boundaries.height;
             set_dynamic_node(capabilities);
         }
-        set_button("jing.send", send_button_rect(),
-                   busy_ ? "追加" : "发送",
-                   busy_ ? "追加愿望到当前回合" : "发送愿望", {},
-                   !has_non_space(input_text()));
+        set_button("jing.send", send_button_rect(), busy_ ? "停止" : "发送", busy_ ? "停止当前回合（Enter 可追加排队）" : "发送愿望", {}, !busy_ && !has_non_space(input_text()));
         if (busy_ && agent) {
             libliui_agency_node_desc stop_node{};
             stop_node.struct_size =
