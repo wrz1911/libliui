@@ -2878,6 +2878,45 @@ std::uint64_t App::branchable_entry_at(TextContextMenuTarget target, float x, fl
         return 0;
     }
 
+bool App::toggle_process_fold(std::uint64_t entry_id) {
+        if (!session_store || entry_id == 0) {
+            return false;
+        }
+        const auto entries = session_store->entries_snapshot();
+        if (!entries) {
+            return false;
+        }
+        bool found_process = false;
+        for (const Entry &e : *entries) {
+            if (e.id == entry_id) {
+                found_process = (e.kind == Entry::Kind::process &&
+                                 e.channel == Entry::Channel::conversation);
+                break;
+            }
+        }
+        if (!found_process) {
+            return false;
+        }
+        const bool currently_expanded =
+            !collapsed_process_entries_.contains(entry_id) &&
+            (!view_state_.reasoning_auto_fold ||
+             expanded_process_entries_.contains(entry_id));
+        if (currently_expanded) {
+            expanded_process_entries_.erase(entry_id);
+            collapsed_process_entries_.insert(entry_id);
+            status = "已收起思考过程";
+        } else {
+            expanded_process_entries_.insert(entry_id);
+            collapsed_process_entries_.erase(entry_id);
+            status = "已展开思考过程";
+        }
+        conversation_view_cache_.invalidate_documents();
+        system_view_cache_.invalidate_documents();
+        world_dirty_ = true;
+        request_frame();
+        return true;
+    }
+
 bool App::toggle_entry_at(const PointerEvent &event, Entry::Channel channel) {
         if (!session_store) {
             return false;
@@ -2905,21 +2944,13 @@ bool App::toggle_entry_at(const PointerEvent &event, Entry::Channel channel) {
         if (channel == Entry::Channel::conversation &&
             entry.kind == Entry::Kind::process) {
             const bool expanded =
-                expanded_process_entries_.contains(entry.id);
+                !collapsed_process_entries_.contains(entry.id) &&
+                (!view_state_.reasoning_auto_fold ||
+                 expanded_process_entries_.contains(entry.id));
             if (expanded && point.block != 0) {
                 return false;
             }
-            if (expanded) {
-                expanded_process_entries_.erase(entry.id);
-                status = "已收起思考过程";
-            } else {
-                expanded_process_entries_.insert(entry.id);
-                status = "已展开思考过程";
-            }
-            cache.invalidate_documents();
-            world_dirty_ = true;
-            request_frame();
-            return true;
+            return toggle_process_fold(entry.id);
         }
         if (channel == Entry::Channel::system &&
             tool_entry_collapsible(entry) && entry.id != 0 &&
@@ -3155,6 +3186,51 @@ bool App::activate_document_link(float x, float y) {
             }
             if (valid) {
                 (void)copy_entry_by_id(entry_id);
+                request_frame();
+            }
+            return true;
+        }
+        constexpr std::string_view export_entry_prefix =
+            "jing-export-entry:";
+        if (target.starts_with(export_entry_prefix)) {
+            std::uint64_t entry_id = 0;
+            const std::string_view digits =
+                target.substr(export_entry_prefix.size());
+            bool valid = !digits.empty();
+            for (const char c : digits) {
+                if (c < '0' || c > '9') {
+                    valid = false;
+                    break;
+                }
+                entry_id = entry_id * 10 +
+                           static_cast<std::uint64_t>(c - '0');
+            }
+            if (valid && session_store) {
+                const auto entries = session_store->entries_snapshot();
+                bool ok_export = false;
+                if (entries) {
+                    for (const Entry &e : *entries) {
+                        if (e.id == entry_id) {
+                            try {
+                                const std::string dir =
+                                    session_root() + "/exports";
+                                std::filesystem::create_directories(dir);
+                                const std::string path =
+                                    dir + "/message-" +
+                                    std::to_string(entry_id) + ".md";
+                                std::ofstream out(path, std::ios::binary |
+                                                            std::ios::trunc);
+                                out << e.text;
+                                ok_export = out.good();
+                            } catch (...) {
+                                ok_export = false;
+                            }
+                            break;
+                        }
+                    }
+                }
+                status = ok_export ? "已导出此条到状态目录 exports/"
+                                   : "导出此条失败";
                 request_frame();
             }
             return true;
@@ -3898,6 +3974,14 @@ void App::handle_pointer(const PointerEvent &event) {
                                settings_tab_ == SettingsTab::workspace &&
                                contains(theme_mode_button_rect(2), event.x, event.y)) {
                         (void)settings_action("jing.settings.theme.dark");
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::workspace &&
+                               contains(reasoning_fold_button_rect(0), event.x, event.y)) {
+                        (void)settings_action("jing.settings.reasoning.autofold");
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::workspace &&
+                               contains(reasoning_fold_button_rect(1), event.x, event.y)) {
+                        (void)settings_action("jing.settings.reasoning.keep");
                     } else if (!switched_tab &&
                                settings_tab_ == SettingsTab::backup &&
                                !busy_) {
@@ -5584,6 +5668,18 @@ void App::prepare_frame_data() {
                     parse_pref(session_store->app_setting("right_width"));
             }
         }
+        if (!reasoning_pref_loaded_) {
+            reasoning_pref_loaded_ = true;
+            if (session_store) {
+                view_state_.reasoning_auto_fold =
+                    session_store->app_setting("reasoning_auto_fold")
+                        .value_or("1") != "0";
+            }
+        }
+        entry_render_context_.reasoning_auto_fold =
+            view_state_.reasoning_auto_fold;
+        entry_render_context_.collapsed_process =
+            &collapsed_process_entries_;
         set_column_width_overrides(view_state_.sidebar_width_px,
                                    view_state_.right_width_px);
         sync_composer_metrics();

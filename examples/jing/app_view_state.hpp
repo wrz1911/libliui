@@ -39,6 +39,8 @@ struct JingUiViewState {
 
     // 展开集合（条目展开状态属于纯视图状态）
     std::set<std::uint64_t> expanded_process_entries;
+    std::set<std::uint64_t> collapsed_process_entries;
+    bool reasoning_auto_fold = true;
     std::set<std::uint64_t> expanded_artifact_entries;
     std::set<std::uint64_t> expanded_shell_entries;
     std::set<std::uint64_t> expanded_tool_entries;

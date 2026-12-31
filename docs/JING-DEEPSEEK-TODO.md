@@ -2512,7 +2512,7 @@ custom leaf，原因是：
 >   `act invoke` `jing.session_menu.rename` 成功关闭菜单并弹出重命名对话框。截图确认勾选、图标、分隔线与浮层阴影视觉正常。
 >   单跑 `tests/jing/test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1`）**rc=0**、附加回归 `tests/jing/test_jing_session_delete.py` **rc=0**。
 
-#### FE-07 消息流视觉层级与“思考过程”折叠块
+#### FE-07 消息流视觉层级与“思考过程”折叠块（已完成，2027-01-01）
 
 - **内容**：在保持 `DocumentFlow` 正文排版前提下，给用户消息加卡片底色/内边距容器，
   助手回复保持干净全宽 Markdown 并在代码块顶部加简洁头部栏（语言标签 + 复制按钮，替代
@@ -2522,6 +2522,39 @@ custom leaf，原因是：
 - **增量验证**：假模型返回 `reasoning` + `content` 两段流，用 LAP 检查思考折叠 action
   与 `jing.chat` 内容节点存在；单跑 `test_jing_stream.py`、`test_jing_process_fold.py`
   （若涉及折叠逻辑）。
+
+> **完成记录（2027-01-01）**：
+> - **高度 100% 由 `DocumentFlow` 测量、外层统一卡片背景（符合 §10.7.2 硬约束）**：不在 `xun` 写固定高度富文本容器。
+>   `add_entry_blocks` 内用户消息与思考过程只生成普通无底色行块（用户 `indent=16` 含标题、多行正文、底部操作行；思考保留
+>   `[工具]` label 高亮与 `[结果]` caption 缩进分组），所有块高度经 `DocumentFlow` 精确测量并缓存进 `EntryViewCache`。
+>   在 `draw_entries_view` 的 `content` lambda 绘制文档前，用槽位 `entry_rect`（来自 `cache.entry_metrics` 的 `DocumentFlow`
+>   高度）统一画整张圆角浅底卡片背景（`fill` 填充 + `line` 细描边，用户圆角 12、思考圆角 10，上下内缩 4px 避开块间距）——
+>   多行推理共享同一张大卡片，不会出现多框割裂，卡片几何与测量高度严格同源。宽度变化（拖分栏/缩窗）仍走 `EntryViewCache`
+>   原有宽度签名与按需测量预算。
+> - **用户消息卡片与精简操作行**：用户消息加圆角浅底卡片包裹（小标题“你 · 时间”+ 正文 + 底部 `复制 · 导出` 操作行），
+>   与全宽 Markdown 助手回复形成清晰层级；`append_copy_footer` 改为精简无下划线 `复制 · 导出`（caption 链接），
+>   新增 `jing-export-entry:<id>` 链接分支导出单条文本到 `$JING_STATE_DIR/exports/message-<id>.md`。原 `jing-copy-entry:<id>` 不变。
+> - **代码块头部栏**：保留公共 `markdown` 顶部“语言 + 复制”行，新增 `polish_entry_code_headers` 在 `DocumentBuilder::make`
+>   后原地修改 `DocumentBlock` 字段（不增删元素）：把紧邻代码块（含 `jing-copy-code:` 链接 run）上方的头部行设为同 `FILL` 底色
+>   圆角 `CODE` 块（`pad_x=12, pad_y=5, spacing_after=0`），下方代码块 `pad_x=12, pad_y=9, before=0`，label 文案设为 `复制代码`——
+>   两块紧贴形成带圆角头部栏的代码卡片，链接命中、选区和高度测量全部由 `DocumentFlow`/`DocumentHitTester` 原生同源处理。
+> - **思考卡片与策略可配置**：流式 `live` 思考使用圆角卡片头 `▾ 思考过程 · 思考中…` + 正文（`process_expanded(live)` 恒 true
+>   默认流式展开）；完成后默认折叠为约 50px 单行圆角摘要卡片（`▸ 思考过程 · 后缀 · N 行 · 时间   展开`）。新增
+>   `view_state_.reasoning_auto_fold`（持久化到 `app_settings.reasoning_auto_fold`，`"1"`/`"0"`，默认 `"1"`）与
+>   `collapsed_process_entries` 手动收起集合，用户手动切换始终优先于自动策略。设置→工作区页新增“思考过程折叠策略”两个按钮
+>   （`reasoning_fold_button_rect` 与 World `jing.settings.reasoning.autofold`/`.keep`）。World `process` 类型 `jing.message.<id>`
+>   节点新增 `invoke` action 调用 `toggle_process_fold` 切换展开/收起；`name`/`value` 原契约不变（保留完整推理全文）。
+> - **踩坑修复记录**：① 初次把承载 `string_view` 的 `std::string` 局部变量声明在 `if` 块内，出块析构导致时间戳乱码（hex 诊断
+>   打印出栈/堆指针字节定位根因），改为外层作用域持久 `std::string` 或 `add_owned` 拷贝后修复，编译零新增 `-Wdangling-assignment-gsl`
+>   警告；② 初版给每行推理设 `BLOCK_CODE` 导致 32 个小胶囊框，改为外层统一卡片背景后解决。
+> - **验证**：增量构建 `libliui_jing` 通过、本次代码零警告。自定义 LAP 假模型返回 32 行 `reasoning_content` + 含 Python 代码块
+>   Markdown 流式实测全过：完成后默认折叠态 `jing.chat.numeric.max = 0`（紧凑装下全部内容，远低于测试 400 上限）；`jing.message.*`
+>   思考节点 `name="思考过程"`、`actions` 含 `"invoke"`、`value` 完整保留 831 字推理全文；对该节点 `act invoke` 后 `jing.chat.numeric.max`
+>   增至约 736px（展开卡片高度真实增大），再次 `invoke` 精确回落 `0`；设置→工作区页 invoke `jing.settings.reasoning.keep` 后 SQLite
+>   `app_settings.reasoning_auto_fold` 落盘为 `'0'`。截图确认折叠/展开整卡片、用户卡片、代码块头部栏和设置开关视觉干净（流式中途截图因
+>   Wayland `frame_pending` 与后续折叠帧 sha256 相同，未作为独立视觉证据，流式展开由 `live` 分支与高度逻辑保证）。单跑
+>   `tests/jing/test_jing_stream.py`、`test_jing_process_fold.py` 均 **rc=0**；额外回归 `test_jing_smoke.py`、
+>   `test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1`）均 **rc=0**。
 
 #### FE-08 工具调用、Shell 与审批请求卡片化
 

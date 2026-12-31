@@ -650,6 +650,7 @@ std::uint64_t branchable_entry_at(
     // Clicking a collapsed process summary expands it (and its header
     // collapses it again); clicking an "展开全文/收起全文" artifact footer
     // toggles the full text. Returns true when the click was consumed.
+bool toggle_process_fold(std::uint64_t entry_id);
 bool toggle_entry_at(const PointerEvent &event,
                          Entry::Channel channel);
 
@@ -1063,6 +1064,9 @@ void append_turn_stats();
 
 std::set<std::uint64_t> &expanded_process_entries_ =
             view_state_.expanded_process_entries;
+std::set<std::uint64_t> &collapsed_process_entries_ =
+            view_state_.collapsed_process_entries;
+bool reasoning_pref_loaded_ = false;
 
 std::set<std::uint64_t> &expanded_artifact_entries_ =
             view_state_.expanded_artifact_entries;
@@ -1083,7 +1087,8 @@ EntryRenderContext entry_render_context_{
         &expanded_process_entries_, &expanded_artifact_entries_,
         &expanded_shell_entries_, &expanded_tool_entries_,
         &artifact_text_cache_, &search_highlight_query_, nullptr,
-        &image_thumb_cache_, &current_session_id_cache_};
+        &image_thumb_cache_, &current_session_id_cache_, true,
+        &collapsed_process_entries_};
 
 struct DecodedImage {
         bool failed = false;

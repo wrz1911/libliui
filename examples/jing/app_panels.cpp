@@ -2414,6 +2414,26 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     panel.x + 24.0f, panel.y + 398.0f,
                     "可跟随桌面亮暗；在状态目录 theme.ini 中可自定义颜色与圆角",
                     TextRole::caption, ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 424.0f,
+                    "思考过程折叠策略", TextRole::label,
+                    ThemeColor::text_dim);
+                const char *fold_labels[2] = {"完成后折叠", "保持展开"};
+                for (int fi = 0; fi < 2; ++fi) {
+                    const bool selected =
+                        (fi == 0) == view_state_.reasoning_auto_fold;
+                    libliui::ui::ButtonDesc fb;
+                    fb.label = fold_labels[fi];
+                    fb.kind = selected ? libliui::ui::ButtonKind::tonal
+                                       : libliui::ui::ButtonKind::secondary;
+                    fb.height = 36.0f;
+                    (void)draw_tracked_button(
+                        canvas, reasoning_fold_button_rect(fi), fb);
+                }
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 496.0f,
+                    "流式思考始终展开；完成后可自动收起为卡片或保持展开",
+                    TextRole::caption, ThemeColor::text_dim);
                 break;
             }
             case SettingsTab::backup: {
@@ -3417,6 +3437,24 @@ bool App::settings_action(std::string_view node) {
             status = "外观主题：" +
                      (mode == "light" ? std::string("浅色") :
                       (mode == "dark" ? std::string("深色") : std::string("跟随系统")));
+            request_frame();
+            return true;
+        }
+        if (node == "jing.settings.reasoning.autofold" ||
+            node == "jing.settings.reasoning.keep") {
+            const bool auto_fold =
+                (node == "jing.settings.reasoning.autofold");
+            view_state_.reasoning_auto_fold = auto_fold;
+            entry_render_context_.reasoning_auto_fold = auto_fold;
+            if (session_store) {
+                (void)session_store->set_app_setting(
+                    "reasoning_auto_fold", auto_fold ? "1" : "0");
+            }
+            conversation_view_cache_.invalidate_documents();
+            system_view_cache_.invalidate_documents();
+            world_dirty_ = true;
+            status = auto_fold ? "思考过程将在回合完成后折叠"
+                               : "思考过程完成后保持展开";
             request_frame();
             return true;
         }

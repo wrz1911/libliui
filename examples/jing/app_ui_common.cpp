@@ -11,6 +11,7 @@ libliui::ui::markdown::Options jing_markdown_options(float indent, float after) 
     options.code_copy_link = [](std::size_t index) {
         return std::string("jing-copy-code:") + std::to_string(index);
     };
+    options.code_copy_label = "复制代码";
     return options;
 }
 
@@ -643,6 +644,12 @@ Rect theme_mode_button_rect(int index) {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + 24.0f + static_cast<float>(index) * 130.0f,
                 panel.y + 340.0f, 122.0f, 36.0f};
+}
+
+Rect reasoning_fold_button_rect(int index) {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f + static_cast<float>(index) * 130.0f,
+                panel.y + 436.0f, 122.0f, 36.0f};
 }
 
 Rect backup_git_pick_rect() {
@@ -2951,6 +2958,42 @@ void add_process_blocks(DocumentBuilder &builder, std::string_view text, float a
 }
 
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Channel channel, bool show_channel, bool stream_continuation, bool tool_result_continuation, const EntryRenderContext *context, bool live) {
+    const auto append_reasoning_lines = [&](std::string_view text,
+                                          float after, float indent_base) {
+        // 用 add_owned 拷入 builder 持久存储（零悬垂），保留 [工具]/[结果] 分组样式并统一卡片内边距。
+        std::string cleaned = display_clean_text(text);
+        std::size_t start = 0;
+        bool first_block = true;
+        while (start <= cleaned.size()) {
+            const std::size_t end = cleaned.find('\n', start);
+            const std::string_view line =
+                end == std::string_view::npos
+                    ? std::string_view(cleaned).substr(start)
+                    : std::string_view(cleaned).substr(start, end - start);
+            const bool last = end == std::string_view::npos;
+            TextRole role = TextRole::body;
+            ThemeColor color = ThemeColor::text_dim;
+            float before = first_block ? 0.0f : 1.0f;
+            float indent = indent_base;
+            if (line.starts_with("[工具] ")) {
+                role = TextRole::label;
+                color = ThemeColor::text;
+                before = first_block ? 0.0f : 6.0f;
+            } else if (line.starts_with("[结果] ")) {
+                role = TextRole::caption;
+                color = ThemeColor::text_dim;
+                indent = indent_base + 14.0f;
+            }
+            builder.add_owned(std::string(line), role, color, before,
+                              last ? after : 0.0f, indent);
+            first_block = false;
+            if (last) {
+                break;
+            }
+            start = end + 1;
+        }
+    };
+
     const bool process_entry = entry.kind == Entry::Kind::process &&
                                channel == Entry::Channel::conversation;
     const bool tool_entry = tool_entry_collapsible(entry) && !live;
@@ -2961,8 +3004,12 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
     const bool process_is_expanded =
         process_entry &&
         (live || (context != nullptr &&
-                  context->expanded_process != nullptr &&
-                  context->expanded_process->contains(entry.id)));
+                  ((context->collapsed_process != nullptr &&
+                    context->collapsed_process->contains(entry.id))
+                       ? false
+                       : (!context->reasoning_auto_fold ||
+                          (context->expanded_process != nullptr &&
+                           context->expanded_process->contains(entry.id))))));
     const bool has_artifact = !entry.artifact_id.empty();
     const bool artifact_is_expanded =
         has_artifact && context != nullptr &&
@@ -2991,32 +3038,94 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         title_color = ThemeColor::accent;
     }
 
-    // Streaming thinking is drawn as its own quote-styled block with an
-    // accent header so it reads clearly apart from the streaming answer
-    // below it; the stored process entry folds to a summary line instead.
-    if (process_entry && live && !stream_continuation) {
-        std::string header = "✳ 正在思考";
-        constexpr std::string_view process_prefix = "思考过程 · ";
-        if (entry.title.starts_with(process_prefix)) {
-            header += " · ";
-            header += entry.title.substr(process_prefix.size());
+    // FE-07 用户消息卡片：外层 draw_entries_view 统一画整张圆角卡片背景（高度由 DocumentFlow 测量），
+    // 内部保持普通文本行排版，indent 提供卡片内边距，避免多行被拆成多个小框。
+    if (entry.kind == Entry::Kind::user &&
+        channel == Entry::Channel::conversation && !stream_continuation) {
+        std::vector<DocumentRun> head_runs;
+        DocumentRun h;
+        h.text = "你";
+        h.role = TextRole::label;
+        h.color = ThemeColor::accent;
+        head_runs.push_back(std::move(h));
+        std::string user_time_s; // 必须在 if 外层声明，活到 add_owned_runs 拷贝完成之后
+        if (entry.timestamp > 0) {
+            user_time_s = "  " + entry_time_label(entry.timestamp);
+            DocumentRun t;
+            t.text = user_time_s;
+            t.role = TextRole::caption;
+            t.color = ThemeColor::faint;
+            head_runs.push_back(std::move(t));
         }
-        DocumentRun head_run;
-        head_run.text = header;
-        head_run.role = TextRole::caption;
-        head_run.color = ThemeColor::accent;
-        builder.add_owned_runs(std::vector<DocumentRun>{std::move(head_run)},
-                               12.0f, 2.0f);
+        builder.add_owned_runs(std::move(head_runs), 15.0f, 6.0f, 16.0f);
+
+        std::string user_body = entry.artifact_id.empty()
+                                    ? display_clean_text(entry.text)
+                                    : strip_artifact_preview(
+                                          entry.text, entry.artifact_id);
+        builder.add_owned(std::move(user_body), TextRole::body,
+                          ThemeColor::text, 0.0f, 4.0f, 16.0f);
+        if (!live && entry.id != 0) {
+            std::vector<DocumentRun> ops;
+            const std::string copy_link_s =
+                "jing-copy-entry:" + std::to_string(entry.id);
+            const std::string exp_link_s =
+                "jing-export-entry:" + std::to_string(entry.id);
+            DocumentRun copy_r;
+            copy_r.text = "复制";
+            copy_r.role = TextRole::caption;
+            copy_r.color = ThemeColor::accent;
+            copy_r.underline = false;
+            copy_r.link = copy_link_s;
+            ops.push_back(std::move(copy_r));
+            DocumentRun sep_r;
+            sep_r.text = "   ·   ";
+            sep_r.role = TextRole::caption;
+            sep_r.color = ThemeColor::faint;
+            ops.push_back(std::move(sep_r));
+            DocumentRun exp_r;
+            exp_r.text = "导出";
+            exp_r.role = TextRole::caption;
+            exp_r.color = ThemeColor::accent;
+            exp_r.underline = false;
+            exp_r.link = exp_link_s;
+            ops.push_back(std::move(exp_r));
+            builder.add_owned_runs(std::move(ops), 4.0f, 13.0f, 16.0f);
+        }
+        return;
+    }
+
+    // FE-07 流式思考独立卡片（默认展开，内部普通文本行由外层统一卡片背景包裹）。
+    if (process_entry && live && !stream_continuation) {
+        std::vector<DocumentRun> head_runs;
+        DocumentRun h;
+        h.text = "▾ 思考过程";
+        h.role = TextRole::label;
+        h.color = ThemeColor::accent;
+        head_runs.push_back(std::move(h));
+        constexpr std::string_view process_prefix = "思考过程";
+        std::string suffix;
+        if (entry.title.starts_with(process_prefix)) {
+            suffix = entry.title.substr(process_prefix.size());
+        }
+        if (!suffix.empty()) {
+            DocumentRun srun;
+            srun.text = suffix;
+            srun.role = TextRole::caption;
+            srun.color = ThemeColor::text_dim;
+            head_runs.push_back(std::move(srun));
+        }
+        DocumentRun live_tag;
+        live_tag.text = " · 思考中…";
+        live_tag.role = TextRole::caption;
+        live_tag.color = ThemeColor::accent;
+        head_runs.push_back(std::move(live_tag));
+        builder.add_owned_runs(std::move(head_runs), 13.0f, 4.0f, 14.0f);
+
         const std::string folded = fold_process_display(
             entry.text, 64000, 800, 24000, 24000, 300, 300,
             "；完整内容会写入回合记录");
-        DocumentRun body_run;
-        body_run.text = folded;
-        body_run.role = TextRole::body;
-        body_run.color = ThemeColor::text_dim;
-        builder.add_owned_runs(std::vector<DocumentRun>{std::move(body_run)},
-                               0.0f, 8.0f, 12.0f,
-                               LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE, 2.0f, 4.0f);
+        append_reasoning_lines(folded, 13.0f, 14.0f);
         return;
     }
 
@@ -3072,47 +3181,55 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         return;
     }
 
-    // Process entries (reasoning + the tool steps of one model step) fold
-    // to a single summary line by default; clicking toggles the full trace.
+    // FE-07 思考过程折叠/展开卡片：外层统一圆角卡片背景，头部文本行恒为 block 0。
     if (process_entry && !stream_continuation) {
-        const std::string title =
-            entry.title.empty() ? std::string("思考过程") : entry.title;
-        std::vector<DocumentRun> runs;
-        DocumentRun head;
-        head.role = TextRole::label;
-        head.color = ThemeColor::text_dim;
-        std::string head_text;
-        head_text += process_is_expanded ? "▾ " : "▸ ";
-        head_text += title;
-        if (process_is_expanded) {
-            head_text += "（点击收起）";
-        } else {
-            head_text += " · " + std::to_string(text_line_count(entry.text)) +
-                         " 行（点击展开）";
+        constexpr std::string_view pfx = "思考过程";
+        std::string suffix;
+        if (entry.title.starts_with(pfx)) {
+            suffix = entry.title.substr(pfx.size());
         }
-        head.text = head_text;
-        runs.push_back(head);
-        // Keep the backing string alive until add_owned_runs copies it:
-        // a block-scoped std::string left a dangling string_view behind and
-        // the timestamp rendered as garbage.
-        std::string time_text;
+        std::string p_time_s; // 外层声明活到 add_owned_runs 拷贝完成
+        std::string count_s;
+        std::vector<DocumentRun> head_runs;
+        DocumentRun h;
+        h.text = process_is_expanded ? "▾ 思考过程" : "▸ 思考过程";
+        h.role = TextRole::label;
+        h.color = ThemeColor::text;
+        head_runs.push_back(std::move(h));
+        if (!suffix.empty()) {
+            DocumentRun srun;
+            srun.text = suffix;
+            srun.role = TextRole::caption;
+            srun.color = ThemeColor::text_dim;
+            head_runs.push_back(std::move(srun));
+        }
+        count_s = " · " + std::to_string(text_line_count(entry.text)) + " 行";
+        DocumentRun count_run;
+        count_run.text = count_s;
+        count_run.role = TextRole::caption;
+        count_run.color = ThemeColor::text_dim;
+        head_runs.push_back(std::move(count_run));
         if (entry.timestamp > 0) {
-            time_text =
-                " · " + std::string(entry_time_label(entry.timestamp));
+            p_time_s = " · " + entry_time_label(entry.timestamp);
             DocumentRun time;
-            time.text = time_text;
+            time.text = p_time_s;
             time.role = TextRole::caption;
             time.color = ThemeColor::faint;
-            runs.push_back(time);
+            head_runs.push_back(std::move(time));
         }
-        builder.add_owned_runs(std::move(runs), 12.0f,
-                               process_is_expanded ? 4.0f : 8.0f);
+        DocumentRun hint;
+        hint.text = process_is_expanded ? "   点击收起" : "   展开";
+        hint.role = TextRole::caption;
+        hint.color = ThemeColor::accent;
+        head_runs.push_back(std::move(hint));
+        builder.add_owned_runs(std::move(head_runs), 13.0f,
+                               process_is_expanded ? 4.0f : 13.0f, 14.0f);
         if (!process_is_expanded) {
             return;
         }
         const std::string folded = fold_process_display(
             entry.text, 64000, 800, 24000, 24000, 300, 300);
-        add_process_blocks(builder, folded, 8.0f);
+        append_reasoning_lines(folded, 13.0f, 14.0f);
         return;
     }
 
@@ -3235,16 +3352,27 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
              entry.kind != Entry::Kind::assistant)) {
             return;
         }
-        const std::string link =
-            "jing-copy-entry:" + std::to_string(entry.id);
-        DocumentRun run;
-        run.text = "复制本条";
-        run.role = TextRole::caption;
-        run.color = ThemeColor::accent;
-        run.underline = true;
-        run.link = link;
-        builder.add_owned_runs(std::vector<DocumentRun>{std::move(run)},
-                               4.0f, 8.0f);
+        std::vector<DocumentRun> ops;
+        DocumentRun copy_r;
+        copy_r.text = "复制";
+        copy_r.role = TextRole::caption;
+        copy_r.color = ThemeColor::accent;
+        copy_r.underline = false;            const std::string copy_link_s = "jing-copy-entry:" + std::to_string(entry.id);
+        copy_r.link = copy_link_s;
+        ops.push_back(std::move(copy_r));
+        DocumentRun sep_r;
+        sep_r.text = "   ·   ";
+        sep_r.role = TextRole::caption;
+        sep_r.color = ThemeColor::faint;
+        ops.push_back(std::move(sep_r));
+        DocumentRun exp_r;
+        exp_r.text = "导出";
+        exp_r.role = TextRole::caption;
+        exp_r.color = ThemeColor::accent;
+        exp_r.underline = false;            const std::string exp_link_s = "jing-export-entry:" + std::to_string(entry.id);
+        exp_r.link = exp_link_s;
+        ops.push_back(std::move(exp_r));
+        builder.add_owned_runs(std::move(ops), 4.0f, 8.0f, 0.0f);
     };
 
     // Inline screenshot preview: caption line plus a QUOTE-styled spacer
@@ -3814,6 +3942,27 @@ void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const 
                           show_channel_prefix, stream_continuation,
                           tool_continuation, cache.render_context, false)
                     : std::nullopt;
+            // FE-07 统一卡片外壳：几何直接取 DocumentFlow 测得的槽位 entry_rect（高度同源），
+            // 包住整条用户/思考多行文本为一张完整圆角卡片，不拆行成多个框。
+            if (channel == Entry::Channel::conversation &&
+                !stream_continuation && !tool_continuation &&
+                (entry.kind == Entry::Kind::user ||
+                 entry.kind == Entry::Kind::process)) {
+                const float pad_x_outer = 2.0f;
+                const Rect card_bg{
+                    entry_rect.x + pad_x_outer,
+                    entry_rect.y + 4.0f,
+                    std::max(1.0f, entry_rect.width - pad_x_outer - 10.0f),
+                    std::max(1.0f, entry_rect.height - 8.0f)};
+                (void)content_canvas.fill(
+                    card_bg,
+                    entry.kind == Entry::Kind::user ? 12.0f : 10.0f,
+                    ThemeColor::fill);
+                (void)content_canvas.stroke(
+                    card_bg,
+                    entry.kind == Entry::Kind::user ? 12.0f : 10.0f,
+                    1.0f, ThemeColor::line);
+            }
             if (entry_selection) {
                 (void)libliui::ui::draw_document_selection(
                     content_canvas, entry_rect, entry_document,
@@ -3888,6 +4037,43 @@ std::string remote_mirror_root(const std::string &host) {
     return session_root() + "/remote/" + sanitize_host_tag(host);
 }
 
+
+void polish_entry_code_headers(
+    std::vector<libliui::ui::DocumentBlock> &blocks) {
+    // 识别公共 markdown::end_code 产出的“语言+copy link 行 + 紧跟 CODE 块”，
+    // 把头部行变成同底色圆角头部栏（仅原地改字段，不增删 blocks 元素）。
+    for (std::size_t i = 1; i < blocks.size(); ++i) {
+        const libliui::ui::DocumentBlock &code_b = blocks[i];
+        if ((code_b.style & LIBLIUI_UI_DOCUMENT_BLOCK_CODE) == 0 ||
+            (code_b.style & (LIBLIUI_UI_DOCUMENT_BLOCK_TABLE |
+                             LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE)) != 0) {
+            continue;
+        }
+        libliui::ui::DocumentBlock &head_b = blocks[i - 1];
+        if (head_b.runs.empty() || head_b.image != nullptr ||
+            head_b.table != nullptr) {
+            continue;
+        }
+        bool has_code_link = false;
+        for (std::size_t r = 0; r < head_b.runs.size(); ++r) {
+            if (head_b.runs[r].link.starts_with("jing-copy-code:")) {
+                has_code_link = true;
+                break;
+            }
+        }
+        if (!has_code_link) {
+            continue;
+        }
+        head_b.style = LIBLIUI_UI_DOCUMENT_BLOCK_CODE;
+        head_b.pad_x = 12.0f;
+        head_b.pad_y = 5.0f;
+        head_b.spacing_after = 0.0f;
+        head_b.indent = code_b.indent;
+        blocks[i].pad_x = 12.0f;
+        blocks[i].pad_y = 9.0f;
+        blocks[i].spacing_before = 0.0f;
+    }
+}
 
 LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
                                        const JingUiViewState &view_state) {

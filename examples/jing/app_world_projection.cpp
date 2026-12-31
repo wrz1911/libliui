@@ -819,6 +819,19 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
             }
         }
         if (action_view == "invoke") {
+            if (node_view.starts_with("jing.message.")) {
+                const std::string_view digits = node_view.substr(
+                    std::string_view("jing.message.").size());
+                std::uint64_t msg_id = 0;
+                const auto parsed = std::from_chars(
+                    digits.data(), digits.data() + digits.size(), msg_id);
+                if (parsed.ec != std::errc() ||
+                    parsed.ptr != digits.data() + digits.size() ||
+                    msg_id == 0 || !app->toggle_process_fold(msg_id)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
             if (node_view == "jing.new_chat") {
                 if (!app->new_conversation()) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -3692,6 +3705,16 @@ void App::sync_world() {
                     theme_mode_button_rect(2), "外观：深色",
                     "使用深色主题",
                     mode_key == "dark" ? "当前" : "", false);
+                add_settings_button(
+                    "jing.settings.reasoning.autofold",
+                    reasoning_fold_button_rect(0), "思考：完成后折叠",
+                    "流式展开，回合完成后折叠为摘要卡片",
+                    view_state_.reasoning_auto_fold ? "当前" : "", false);
+                add_settings_button(
+                    "jing.settings.reasoning.keep",
+                    reasoning_fold_button_rect(1), "思考：保持展开",
+                    "回合完成后思考过程仍保持展开",
+                    !view_state_.reasoning_auto_fold ? "当前" : "", false);
                 break;
             }
             case SettingsTab::hosts: {
@@ -4223,6 +4246,11 @@ void App::sync_world() {
             message.bounds[2] = bounds.width;
             message.bounds[3] = bounds.height;
             message.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+            if (entry.kind == Entry::Kind::process &&
+                entry.channel == Entry::Channel::conversation) {
+                message.actions = invoke_actions;
+                message.action_count = 1;
+            }
             set_node(message);
             published_message_ids_.push_back(id);
         }

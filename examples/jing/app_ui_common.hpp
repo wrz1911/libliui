@@ -607,6 +607,7 @@ Rect settings_tab_rect(int index);
 
 Rect workspace_pick_rect();
 Rect theme_mode_button_rect(int index);
+Rect reasoning_fold_button_rect(int index);
 
 // ---- backup tab (Git / btrfs snapshots / state) ------------------------
 // Two columns: left x+24..304 (Git, then state), right x+320..616
@@ -968,6 +969,9 @@ struct EntryRenderContext {
     std::map<std::string, std::optional<ImageThumbInfo>> *image_cache =
         nullptr;
     const std::string *session_id = nullptr;
+    // FE-07 追加在末尾以兼容 App 中按位置聚合初始化 entry_render_context_。
+    bool reasoning_auto_fold = true;
+    const std::set<std::uint64_t> *collapsed_process = nullptr;
 };
 
 // Resolves a tool entry's JSON result to an inline image thumbnail: the
@@ -1254,6 +1258,10 @@ bool is_shell_stream_entry(const Entry &entry);
 
 bool tool_entry_collapsible(const Entry &entry);
 
+// FE-07 代码块头部栏样式后处理（只原地改 DocumentBlock 字段，不改 blocks 个数与 runs 指针）。
+void polish_entry_code_headers(
+    std::vector<libliui::ui::DocumentBlock> &blocks);
+
 struct EntryViewCache {
     std::optional<libliui::ui::DocumentFlow> flow;
     libliui::ui::DocumentHitTester *tester = nullptr;
@@ -1317,11 +1325,22 @@ struct EntryViewCache {
         if (live) {
             return true;
         }
-        return entry.kind == Entry::Kind::process &&
-               entry.channel == Entry::Channel::conversation &&
-               render_context != nullptr &&
-               render_context->expanded_process != nullptr &&
-               render_context->expanded_process->contains(entry.id);
+        if (entry.kind != Entry::Kind::process ||
+            entry.channel != Entry::Channel::conversation) {
+            return false;
+        }
+        if (render_context != nullptr) {
+            if (render_context->collapsed_process != nullptr &&
+                render_context->collapsed_process->contains(entry.id)) {
+                return false;
+            }
+            if (!render_context->reasoning_auto_fold) {
+                return true;
+            }
+            return render_context->expanded_process != nullptr &&
+                   render_context->expanded_process->contains(entry.id);
+        }
+        return false;
     }
 
     [[nodiscard]] bool artifact_expanded(const Entry &entry) const {
@@ -1445,6 +1464,7 @@ struct EntryViewCache {
                 ? std::nullopt
                 : lookup_image_thumb(entry, render_context);
         cached.desc = cached.builder.make(cached.blocks);
+        polish_entry_code_headers(cached.blocks);
         if (found == document_cache_.end() &&
             document_cache_.size() >= document_cache_limit) {
             auto oldest = document_cache_.begin();
