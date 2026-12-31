@@ -3387,6 +3387,27 @@ void App::sync_world() {
         }
 
         {
+            // FE-12 渲染/滚动性能诊断节点（value 为 JSON 指标文本，供 LAP 量化验证无每帧全量重排）
+            nlohmann::json perf;
+            perf["frame_count"] = frame_count;
+            perf["doc_rebuilds_total"] = conversation_view_cache_.doc_rebuild_count;
+            perf["last_frame_doc_rebuilds"] = view_state_.last_frame_doc_rebuilds;
+            perf["cached_documents"] = conversation_view_cache_.document_cache_.size();
+            perf["entry_count"] = entries.size();
+            const std::string perf_text = perf.dump();
+            libliui_agency_node_desc pn{};
+            pn.struct_size = sizeof(pn);
+            pn.id = "jing.perf";
+            pn.parent = "jing.window";
+            pn.role = "label";
+            pn.name = "渲染性能指标";
+            pn.description = "帧计数与 DocumentFlow 文档重建计数（JSON）";
+            pn.value = perf_text.c_str();
+            pn.bounds[0] = 0; pn.bounds[1] = 0; pn.bounds[2] = 1; pn.bounds[3] = 1;
+            set_dynamic_node(pn);
+        }
+
+        {
             // FE-09 右栏一键折叠/展开节点（常驻，宽/坐标与屏幕绘制完全同源）
             const Rect cr = right_collapse_button_rect();
             libliui_agency_node_desc cnode{};

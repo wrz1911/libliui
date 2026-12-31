@@ -259,7 +259,9 @@ libliui 的 Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图
 - Agent、AT-SPI、Canvas 与 UI 共享节点身份、语义、动作、时间与授权；Notepad、奇门、UI preview 和 Canvas acceptance 是仓库内公开机制与投影的参考应用，外部 `yinpanqimen` 是完整应用参考。
 - 公共接口遵循实验性的 ABI-POLICY；实验期允许必要的不兼容调整，但必须同步更新 ABI 快照、契约、示例、测试和文档。ABI 符号/头快照、ASan/UBSan、CI 默认预设矩阵（`calendar`/`calendar-static` 需外部 tyme，默认不纳入）和安装 smoke 继续保留为测试门禁。
 
-景已经是可以真实运行的应用段：它提供多行愿望输入、聊天与控制流分栏、目标条带与自动续轮、`ask_user_question` 选择对话框、秒级事件时间、会话/控制流选区复制、平滑滚轮与中键拖动、会话搜索与按频道定位、消息级分支树（分支比较与合并）、Light 三栏界面、会话恢复、模型对话（DeepSeek / Kimi，含前缀缓存与 Kimi Batch）、流式推理与工具过程、工具审批、过程保存、原生文件/进程/shell 工具、定时器（持久化；一次性/周期、暂停/恢复/改写）、异步 jobs 与作业面板、记忆与待办面板、操作账本（只读命令重放）、冷归档、SQLite 会话存储与 `web_search`、原生图片附件输入（PNG/JPEG/WebP artifact；provider adapter 需设置 `JING_MODEL_IMAGE=1`，真实第三方视觉模型未验证）；外部 Agent 可以通过 `--agency` 观察和控制，也可以通过 `--mode rpc` 连接无窗口的 JSONL 会话接口。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
+景已经是可以真实运行的应用段：它提供多行愿望输入、聊天与控制流分栏、目标条带与自动续轮、`ask_user_question` 选择对话框、秒级事件时间、会话/控制流选区复制、平滑滚轮与中键拖动、会话搜索与按频道定位、消息级分支树（分支比较与合并）、支持跟随系统亮暗与浅色/深色切换的原生三栏组件化界面（`ui::List`/`SearchField` 会话栏、`ui::Menu` 菜单与 `Dialog` 确认框、卡片式思考折叠与工具过程、自适应多行 Composer 与 `menu_button`、可拖拽调宽分栏与右栏一键折叠、Toast/Tooltip 反馈）、会话恢复、模型对话（DeepSeek / Kimi，含前缀缓存与 Kimi Batch）、流式推理与工具过程、会话内吸底卡片式工具审批、过程保存、原生文件/进程/shell 工具、定时器（持久化；一次性/周期、暂停/恢复/改写）、异步 jobs 与作业面板、记忆与待办面板、操作账本（只读命令重放）、冷归档、SQLite 会话存储与 `web_search`、原生图片附件输入（PNG/JPEG/WebP artifact；provider adapter 需设置 `JING_MODEL_IMAGE=1`，真实第三方视觉模型未验证）；外部 Agent 可以通过 `--agency` 观察和控制，也可以通过 `--mode rpc` 连接无窗口的 JSONL 会话接口。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
+
+![景的组件化三栏界面](docs/images/jing-ui-three-pane.png)
 
 现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**；景的调研证据见 **[景调研](docs/history/JING-RESEARCH.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
 

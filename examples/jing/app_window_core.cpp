@@ -6098,6 +6098,8 @@ void App::draw(Canvas &base, const Theme &theme) {
         theme_ = &theme;
         button_bridge_frame_.clear();
         tooltip_targets_frame_.clear();
+        conversation_view_cache_.doc_rebuild_this_frame = 0;
+        system_view_cache_.doc_rebuild_this_frame = 0;
         sync_composer_metrics();
         const auto layout = compute_layout_snapshot(
             size->width, size->height, view_state_);
@@ -7603,6 +7605,8 @@ void App::draw(Canvas &base, const Theme &theme) {
         if (account_panel_open_) {
             draw_account_panel(canvas);
         }
+        view_state_.last_frame_doc_rebuilds =
+            static_cast<int>(conversation_view_cache_.doc_rebuild_this_frame);
         draw_toast_overlay(canvas);
         draw_tooltip_overlay(canvas);
         sync_text_input_state();

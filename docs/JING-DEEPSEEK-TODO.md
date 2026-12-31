@@ -2713,7 +2713,7 @@ custom leaf，原因是：
 >   `tests/jing/test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1`）**rc=0**；本机存在运行中的 `org.a11y.Bus` AT-SPI 总线，
 >   `tests/jing/test_jing_atspi.py` **实跑非 SKIP**，输出 `Jing AT-SPI World projection test passed`（**rc=0**）。
 
-#### FE-12 视觉验收、滚动性能检查与文档截图更新（前端收尾）
+#### FE-12 视觉验收、滚动性能检查与文档截图更新（前端收尾）（已完成，2027-01-01）
 
 - **内容**：
   - 在真实 KWin Wayland 会话下用 LAP `capture` 出浅色/深色、标准宽窗与窄窗（含右栏自动
@@ -2727,6 +2727,34 @@ custom leaf，原因是：
     现状描述；并在 [`AGENTS.md`](../AGENTS.md) 简要记录景前端已迁移到的组件基线。
 - **增量验证**：按上述截图与节点检查验收；文档更新跑秒级 `python3 scripts/check_docs_links.py`
   与 `git diff --check`（不跑全量 CTest）。
+
+> **完成记录（2027-01-01）**：
+> - **真实 KWin Wayland 全套验收截图（LAP `capture` 实拍，已人工看图核对）**：
+>   - 浅色标准宽窗（1440×880 逻辑尺寸）典型多工具+Markdown 对话主图：更新为
+>     [`docs/images/jing-ui-three-pane.png`](images/jing-ui-three-pane.png)（缩至 **1600×947 px、约 235 KiB**，尺寸与体积适中）；
+>     新增浅色深色与窄窗折叠两张配套验收图：
+>     - [`docs/images/jing-ui-dark.png`](images/jing-ui-dark.png)（深色 `jing-dark` 主题标准宽窗，**1440×852 px、约 336 KiB**）；
+>     - [`docs/images/jing-ui-narrow-folded.png`](images/jing-ui-narrow-folded.png)（窄窗 980×760 下右栏折叠阅读态，缩至 **1100×822 px、约 295 KiB**）；
+>     - 验收过程中还拍摄了窄窗未折叠态与纯流式/中间态临时截图核对，均无排版越界。
+>   - **与 `FE-00` 基线对比**：左栏的红灰渐变新对话按钮、红圆“新”字/首字圆会话卡、4 行堆叠灰导航已替换为暖朱橙纯色带 `plus` 图标主按钮、
+>     `ui::List` 双行圆角选中卡片与 2×2 `ghost` 图标网格；手写灰框输入与胶囊按钮排已替换为 1～8 行自适应圆角 Composer 卡片与
+>     `tonal` `menu_button`；纯文字工具/思考行已升级为带状态 `Badge`、代码块头部栏与折叠思考卡片的消息流层级；审批从全屏黑遮罩
+>     变为会话内吸底卡片；右栏新增 `segmented` 终端卡片与一键折叠。深色主题各卡片、`menu_button` 与表格配色均正常无浅底残留。
+>   - **窄窗折叠态说明**：`FE-09` 交付的是手动一键折叠/展开右栏（已持久化），窄窗截图中的右栏折叠态通过该手动折叠触发；
+>     “窗口变窄到阈值时自动抽屉式弹出覆盖层”属于未做的可选增强（避免自动策略覆盖用户手动选择），在此如实记录明确取舍。
+> - **长会话滚动性能量化验证（未发生每帧全量重排）**：
+>   - 为 `EntryViewCache` 增加无公共 ABI 影响的内部计数器 `doc_rebuild_count`（累计 `add_entry_blocks` 重建次数）和
+>     `doc_rebuild_this_frame`，并通过新增 World 诊断节点 `jing.perf`（`value` 为 JSON 字符串，含 `frame_count`、
+>     `doc_rebuilds_total`、`last_frame_doc_rebuilds`、`cached_documents`、`entry_count`）暴露给 LAP 读取；
+>   - 假模型连续多轮返回含多代码块、GFM 表格和长列表的 Markdown 构造长会话（含思考卡片），实测会话内容滚动最大行程
+>     `jing.chat.numeric.max = 11080.2 px`（条目 36 个富文本块）；先滚到顶部预热（初始累计重建 43 次），再注入 **30 步交替滚轮滚动**
+>     覆盖内容区，LAP 读取前后 `jing.perf` 指标对比：期间共产生 **331 帧渲染（`frame_count` 增量 331）**，而
+>     **累计文档重排（重建）次数增量为 0（`rebuilds_delta=0`，平均每帧 0.000 次，相对每帧全量重排比例 0.0000）**——直接证明滚动过程
+>     由 `EntryViewCache` 文档缓存与 `DocumentFlow` 测量缓存支撑，**完全没有触发每帧全量重排**，满足长会话滚动性能要求。
+> - **文档与截图同步**：已替换 `docs/images/jing-ui-three-pane.png` 并新增 `jing-ui-dark.png`、`jing-ui-narrow-folded.png`，
+>   在 `JING.md` 展示三张图与图注并清理过时的“Light 三栏”文字；`README.md` 景能力段已更新为当前组件化主题与三栏特性并嵌入主截图；
+>   `IMPLEMENTATION-STATUS.md` 景 UI 现状已更新；`AGENTS.md` 已写入完整的“景前端组件基线总览”供后续开发遵循。文档变更同步跑
+>   `python3 scripts/check_docs_links.py` 与 `git diff --check` 验证零缺失、零空白错误（本步骤不跑全量 CTest）。
 
 ---
 

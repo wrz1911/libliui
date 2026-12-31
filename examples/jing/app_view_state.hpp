@@ -80,6 +80,7 @@ struct JingUiViewState {
     // FE-10 延时 Tooltip 状态
     std::string tooltip_hover_key;
     std::int64_t tooltip_hover_since_ms = 0;
+    int last_frame_doc_rebuilds = 0;
 
     // 输入焦点状态
     bool host_input_focused = false;

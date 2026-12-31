@@ -1,6 +1,6 @@
 # 景（jing）——实现愿望的窗口
 
-> 状态：首版垂直切片、Light 三栏界面、会话恢复、实时 shell 流与 World/Agency
+> 状态：组件化浅色/深色三栏界面（ThemeSet 跟随系统亮暗）、会话恢复、实时 shell 流与 World/Agency
 > 控制面已可运行。景不是 libliui 核心的一部分；它是建立在 `libliui_ui` 与
 > 可选 `libliui_unix` 之上的原生应用。更重要的是，景是 libliui 目前持续维护、
 > 可验证的真实应用段，是离火照出的第一块真实投影，不是 demo 或第二条产品线。
@@ -103,7 +103,7 @@ shell 和系统工具，不重写 bash；结构化能力存在也不等于绕过
 | `libliui_net` | 可选 HTTP(S) 客户端，支持同步请求与分块流式回调，用于模型 API 与会话下载 |
 | `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、stdin/pid 回调、PTY 命令执行 C ABI、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；景的 `shell_tty` 使用该 PTY ABI；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
 | `libliui_unixd` | 可选本地 UDS 能力服务：环境、shell/流式、按连接隔离的文件/目录句柄、`process.list`/`inspect`/`tree`、`journal.query`，`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
-| `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话与工具过程、系统 I/O、DeepSeek/Kimi 模型路径、shell/PTY/文件/进程工具、SQLite 会话存储与检索、图片输入、LAP/AT-SPI 投影 |
+| `libliui_jing`（`examples/jing`） | 原生组件化三栏景窗口（浅色/深色/跟随系统主题、可拖分栏与右栏折叠）：会话栏、Agent 推理/对话与卡片式工具过程、系统 I/O、DeepSeek/Kimi 模型路径、shell/PTY/文件/进程工具、SQLite 会话存储与检索、图片输入、LAP/AT-SPI 投影 |
 | DeepSeek 账号与模型设置 | `examples/jing/deepseek_account.*`：浏览器 OAuth/PKCE 登录、账号 token 持久化；左栏设置面板、发送按钮左侧的会话模型/思考强度选择 |
 | Kimi 与模型输入 | `Kimi` API key、模型切换、前缀缓存与离线 Batch API；原生图片输入 `image_path`/`image_artifact_id`（PNG/JPEG/WebP，artifact 关联）；当前 OpenAI-compatible `image_url` adapter 需 `JING_MODEL_IMAGE=1` 启用，真实第三方视觉模型未验证 |
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
@@ -903,7 +903,15 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
 
 ## 10. 界面、会话与实时系统流
 
-![景的 Light 三栏界面](images/jing-ui-three-pane.png)
+![景的浅色三栏组件化界面](images/jing-ui-three-pane.png)
+
+浅色主题下用户消息圆角卡片、思考过程折叠卡片、代码块圆角头部栏与右栏终端卡片同屏呈现（`FE-12` 实拍于真实 KWin Wayland）：
+
+![景的深色主题界面](images/jing-ui-dark.png)
+
+深色主题同样基于景的 `ThemeSet` 统一配色；窄窗口配合右栏一键折叠可将空间全部留给对话阅读：
+
+![景的窄窗与右栏折叠态](images/jing-ui-narrow-folded.png)
 
 上图来自 `--screenshot` 的窗口内容抓帧；标题栏等窗口装饰由服务端合成器绘制，
 不在 `Window::capture_next` 的内容帧内。示例会话使用本地测试数据。

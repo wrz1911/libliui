@@ -1322,6 +1322,8 @@ struct EntryViewCache {
         bool has_measured = false;
         std::optional<ImageThumbInfo> image_thumb;
     };
+    mutable std::uint64_t doc_rebuild_count = 0;
+    mutable std::uint64_t doc_rebuild_this_frame = 0;
     mutable std::map<std::size_t, CachedDocument> document_cache_;
     mutable std::uint64_t document_cache_clock_ = 0;
     static constexpr std::size_t document_cache_limit = 64;
@@ -1468,6 +1470,8 @@ struct EntryViewCache {
         CachedDocument cached;
         cached.signature = signature;
         cached.last_used = ++document_cache_clock_;
+        ++doc_rebuild_count;
+        ++doc_rebuild_this_frame;
         add_entry_blocks(cached.builder, entry,
                          include_all_channels ? entry.channel
                                               : entry_channel,
