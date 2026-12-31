@@ -2285,6 +2285,7 @@ if(LIBLIUI_BUILD_JING)
     add_executable(libliui_jing_agent_test
         examples/jing/agent_test.cpp
         examples/jing/model_catalog.cpp
+        examples/jing/deepseek_files.cpp
         examples/jing/agent.cpp
         src/unix/process.cpp
         examples/jing/kimi_batch.cpp
@@ -2318,6 +2319,7 @@ if(LIBLIUI_BUILD_JING)
     add_executable(libliui_jing
         examples/jing/main.cpp
         examples/jing/model_catalog.cpp
+        examples/jing/deepseek_files.cpp
         examples/jing/agent.cpp
         src/unix/process.cpp
         examples/jing/kimi_batch.cpp

@@ -23,6 +23,7 @@
 #include "libliui/unix/file.hpp"
 #include "libliui/unix/unix.hpp"
 #include "agent_media.hpp"
+#include "deepseek_files.hpp"
 #include "file_provider.hpp"
 #include "session_store.hpp"
 #include "tool_store.hpp"
@@ -256,6 +257,13 @@ struct AgentSettings {
     std::uint64_t image_max_single_bytes = 32ULL * 1024ULL * 1024ULL;
     // 允许 desktop_observe 等工具结果图片作为 tool 消息图片输入给视觉模型（默认 true）。
     bool tool_result_images = true;
+    // Files API 图片上传复用（DS-C2）："auto" 默认优先上传复用 file_id，失败整份请求回退内联；
+    // "inline" 强制只用内联 base64 不走 Files API。
+    std::string image_file_mode = "auto";
+    std::shared_ptr<DeepSeekFileStore> file_store;
+    // 每次上传时回调获取最新的 files_base_url 与鉴权凭据快照（支持账号 token 刷新与认证模式切换）。
+    std::function<FileUploadConnection()> file_upload_context;
+    FileStorePolicy file_store_policy;
     // Execution host recorded into operations.exec_host_* for every tool
     // call. main() sets it to this machine by default and to unixd's
     // identity when --unix-socket routes shell/fs to a daemon.
@@ -779,6 +787,9 @@ private:
     std::set<std::string> offloaded_images_;
     // 原始图片字节大小缓存（用于内联总字节预算估算，避免每次重解码）。
     std::map<std::string, std::uint64_t> image_raw_sizes_;
+    // 本次模型请求实际使用的 file_id 映射（content_key -> file_id）与对应 scope，供 stale 失效重试。
+    std::vector<std::pair<std::string, std::string>> last_request_file_ids_;
+    std::string last_file_upload_scope_;
     [[nodiscard]] bool
     should_use_native_images(const std::string &model) const;
     // Serialized byte estimate per history message (safe_dump size + 8),

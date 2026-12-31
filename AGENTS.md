@@ -342,6 +342,33 @@
   文案虽并列 `deepseek_web_search` 但景并未发送该工具）。新增 `model_supports_native_title`
   白名单（`deepseek-flash` 系）控制首轮 `title.enabled`，并在重试循环加入收到 `title` 相关
   400 `unavailable` 时移除 `title` 立即重试一次（不耗 `model_retry_limit`）的兜底自愈。
+- 景 Files API 上传与 `file_id` 复用治理（2027-01-01，`DS-C2`）：新增应用层模块
+  `examples/jing/deepseek_files.hpp/.cpp`（已加入 `libliui_jing` 与 `libliui_jing_agent_test`）。
+  `DeepSeekFileStore` 用 `libliui_net`（已支持 `DELETE` 与 `POSTFIELDSIZE_LARGE` 二进制 body，无需改底层 ABI）
+  手写 `multipart/form-data`：字段顺序严格为 `expires_after[anchor]=created_at` →
+  `expires_after[seconds]`（默认 7 天 604800 秒，合法 3600–2592000）→ `purpose` → **`file` 最后**
+  （满足官方 `purpose` 必须在 `file` 前的硬约束）。`files` 地址由 chat endpoint 去掉
+  `/chat/completions` 推导并拼 `/files`（或环境变量 `JING_FILES_ENDPOINT` 覆盖）。本地索引持久化在
+  `<JING_STATE_DIR>/deepseek_files_index.json`（`0600` 权限、原子 rename），缓存分桶 `scope` 为
+  `file_scope_key`（对 `/files` URL + 凭据算 SHA-256，**不含明文 token/key**），条目键为
+  `sha256(bytes) + ":" + purpose`（`content_key_for`），实现**不同 endpoint/凭据/purpose 绝不混用缓存**。
+  本地复用期在到期前 `refresh_margin_seconds`（默认 **3600 秒 = 提前 1 小时**）主动重传；并发同一
+  `(scope, content_key)` 上传通过 `InFlight` 条件变量做 **singleflight** 合并（锁外等待、leader 内二次查缓存）。
+  上传策略（借鉴 DSH `llm-deepseek`）：配额错误由 `is_files_quota_error` 按 detail 中 `quota/storage/...`
+  关键词识别（不死绑 HTTP 码），触发 `reclaim_oldest_owned` 只删除**本地索引记录过且文件名以 `"jing-"` 开头**
+  的最旧 `quota_cleanup_batch`（默认 50）个文件（远端 404 也清本地记录，绝不删用户其它来源文件）后重试；
+  429 按 `Retry-After` 头（封顶 15s）与 `upload_retry_delay_ms` 较大值有限等待重试；每次上传总尝试次数
+  严格 ≤ `1 + upload_max_retries`（默认共 3 次）。连续网络超时达阈值后启动 **1,2,4,8…（封顶 64）指数退避
+  跳过窗口**（`should_skip_upload_by_backoff` 消耗跳过名额），上传成功清零退避。
+  `Agent` 侧集成：`settings.file_store` + `file_upload_context()`（每次上传回调读取最新凭据与
+  `deepseek_auth_mode` 认证模式过滤、非官方 origin 拦截账号 token）与 `image_file_mode`（`"auto"` 默认启用、
+  `JING_IMAGE_FILE_MODE=inline` 强制内联）。`encode_media_messages` 改为**两遍式装配**：先生成每图确定性
+  内联 part（缩放编码结果与 C1 一致），再对保留图片统一 `ensure_uploaded`——**只有全部图片上传成功才统一
+  使用 `{"type":"file","file_id":"..."}` 块**（OpenAI Chat Completions 官方格式，顶层 `file_id`），
+  **任一张上传失败/退避跳过/不支持 `/files` 则整份请求统一回退内联 base64（绝不混用）**。模型请求若返回
+  `is_stale_file_id_error`（file 词根 + 不存在/过期/invalid 关键词），`run_turn_impl` 调用
+  `invalidate_rejected_files`（**错误文本点名哪个 `file_id` 就只失效哪个，未点名失效本次用过的全部**），
+  重新 `rebuild_messages` + `encode_media_messages` 重传并整份重试**一次**（每 step 一次，不耗重试配额）。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

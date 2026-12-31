@@ -772,7 +772,7 @@
 >   切 v4-pro 后占位含真实尺寸 `64x64`）；4 个既有 Python 脚本回归 PASS；LAP 窗口冒烟确认
 >   World 视觉/纯文本能力描述准确且 v4-pro 请求不带 `title`。
 
-### DS-C2 接入 Files API 与 `file_id` 复用缓存
+### DS-C2 接入 Files API 与 `file_id` 复用缓存（已完成，2027-01-01）
 
 - **官方依据**（[Files API](https://api-docs.deepseek.com/zh-cn/guides/files_api)，
   **OpenAI 兼容端点**）：
@@ -826,6 +826,22 @@
   `purpose` 在 `file` 前、字段值正确、过期参数正确；缓存命中不重复上传；伪造
   “文件不存在”响应触发自动重传一次；配额错误触发最旧文件清理与重试且不删未
   记录文件。
+
+> **实施记录与真实线上实测（2027-01-01，全部验收达成）**：
+> - 新增 `deepseek_files.hpp/.cpp`（自包含 SHA-256、`DeepSeekFileStore` 本地索引 `0600` 原子持久化、
+>   singleflight 并发合并、提前 1h 刷新、配额只删本地已记录的 `jing-` 自有文件、429 `Retry-After`、
+>   超时 1/2/4/8 退避跳过）。`Agent::encode_media_messages` 改为两遍式装配：全图上传成功才统一发
+>   `{"type":"file","file_id":...}`（官方 Chat Completions 顶层 `file_id` 格式），任一失败/退避跳过
+>   整份统一回退内联不混用；stale `file_id` 报错按 DSH 规则精确失效（点名只失效点名项）并重传重试一次。
+> - **本地测试全部通过**：`ctest -R '^jing\.agent$'` 与 `ctest -R '^jing\.image_input$'` 均 1/1 通过；
+>   新增 `tests/jing/test_jing_files_api.py` PASS（真实 RPC 进程验证 multipart 字段顺序与 7 天过期参数、
+>   缓存命中不重传、stale `file_id` 自动重传新 `file_id` 成功、配额恢复只删本地记录文件且不碰外部
+>   未托管文件 `file-api-external-user`、索引无 token 明文）；6 个 Python 测试脚本回归全部 PASS。
+> - **真实 DeepSeek 线上闭环实测**：用临时 `JING_STATE_DIR` 和账号 token 上传左红右蓝 PNG（文件名
+>   `jing-<hash>.png`，7 天过期），第 1 轮模型以 `file_id` 引用准确答 `'红色'`，第 2 轮复用本地缓存
+>   `file_id`（未重新上传）准确答 `'蓝色'`，前缀缓存命中 `13184/13559`（97.2%）；测试后通过
+>   `GET /files` 核对文件名归属后调用 `DELETE /files/{id}` 删除该测试文件，服务端返回 **200**
+>   `{"id":"...","object":"file","deleted":true}`（确认 OpenAI 格式删除响应），远端零测试残留。
 
 ### DS-C3 文档上传与官方文档解析问答（PDF / Word / PPT / 表格 / 电子书）
 
@@ -1515,12 +1531,13 @@
 1. **存量无 `reasoning_content` 历史回传行为**（`DS-A1`）：官方 API 对带 `tools`
    但部分旧 assistant 消息缺 `reasoning_content`（或补 `""`）的接受边界——哪些
    情况服务端自动恢复、哪些情况 400。
-2. **Chat Completions 中 `tool` 消息内嵌图片的准确 JSON 格式**（`DS-C1`）：官方
-   视觉指南说明图片可放在 `user`/`system`/`tool` 消息中，示例只给了 `user` 下的
-   `image_url` 块，`tool` 消息下是直接放 `image_url` 块数组还是其它结构需实测。
-3. **Chat Completions 末尾非首条 `role: system` 的指令遵循度**（`DS-B5`）：在
-   `deepseek-v4-pro`（Messages 下标为 `leading-only`）和 `deepseek-flash` 的 Chat
-   Completions 路径下分别验证。
+2. ~~Chat Completions 中 `tool` 消息内嵌图片的准确 JSON 格式~~（**已实测，2027-01-01**）：
+   `tool` 消息 `content` 数组直接放 `[{"type":"text","text":...},{"type":"image_url","image_url":{...}}]`
+   在 `deepseek-flash` 返回 200（前提：前面的 assistant tool_calls 历史带 `reasoning_content`）；
+   图片 `file_id` 引用在 Chat Completions 下确认为 `{"type":"file","file_id":"file-api-..."}`（顶层 `file_id`）。
+3. ~~Chat Completions 末尾非首条 `role: system` 是否被接受~~（**接口接受已实测 200，2027-01-01**）：
+   `deepseek-flash` 与 `deepseek-v4-pro` 在 Chat Completions 下带末尾 `role: system` 均返回 **200** 不报错
+   （`latest_reminder` 则仅 `deepseek-flash` 支持，`v4-pro` 会 400；`v4-pro` 不支持 `title.enabled` 也已实测确认）。
 4. **本地匿名 `user_id` 对跨会话公共前缀缓存命中率的影响**（`DS-B6`）：确认固定
    一个安装级 `user_id` 时公共 system+tools 前缀缓存正常共享（若官方按 `user_id`
    完全隔离 KVCache，观察命中率是否较不传 `user_id` 下降）。

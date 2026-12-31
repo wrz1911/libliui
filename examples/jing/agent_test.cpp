@@ -6812,5 +6812,193 @@ int main() {
               "HTTP 400 title unavailable auto-removes title and retries once");
     }
 
+    {
+        // DS-C2：SHA-256 标准向量、错误分类、multipart 顺序、singleflight、TTL 提前刷新与凭据隔离。
+        check(jing::sha256_hex("abc") ==
+                  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" &&
+                  jing::sha256_hex("") ==
+                  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "sha256 implementation matches standard FIPS test vectors");
+
+        check(jing::is_files_quota_error(400, "invalid_request_error storage quota exceeded") &&
+                  jing::is_files_quota_error(403, "too many files") &&
+                  !jing::is_files_quota_error(401, "authentication failed invalid token"),
+              "files quota error classifier matches keywords and avoids false positives");
+        check(jing::is_stale_file_id_error(400, "The file_id file-api-xyz does not exist") &&
+                  jing::is_stale_file_id_error(404, "File not found: file-api-abc") &&
+                  jing::is_stale_file_id_error(400, "Invalid file_id provided") &&
+                  !jing::is_stale_file_id_error(400, "invalid image format in prompt"),
+              "stale file_id classifier matches missing/expired/invalid file ids only");
+
+        std::atomic<int> upload_posts{0};
+        std::vector<std::string> delete_ids;
+        std::atomic<int> files_mode{0};  // 0=正常, 1=配额错误一次
+        LocalHttpServer files_srv([&](int conn_fd) {
+            std::string req;
+            char buf[8192];
+            while (req.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t n = ::recv(conn_fd, buf, sizeof(buf), 0);
+                if (n <= 0) break;
+                req.append(buf, static_cast<std::size_t>(n));
+            }
+            const std::size_t hdr_end = req.find("\r\n\r\n");
+            const std::string headers = req.substr(0, hdr_end);
+            std::size_t content_len = 0;
+            const std::size_t cl_pos = headers.find("Content-Length:");
+            if (cl_pos != std::string::npos) {
+                content_len = static_cast<std::size_t>(
+                    std::stoull(headers.substr(cl_pos + 15)));
+            }
+            while (req.size() < hdr_end + 4 + content_len) {
+                const ssize_t n = ::recv(conn_fd, buf, sizeof(buf), 0);
+                if (n <= 0) break;
+                req.append(buf, static_cast<std::size_t>(n));
+            }
+            const std::string body = req.substr(hdr_end + 4);
+            const std::string first_line = headers.substr(0, headers.find("\r\n"));
+            std::string resp_body;
+            int status = 200;
+            std::string extra_headers;
+
+            if (first_line.rfind("POST ", 0) == 0) {
+                ++upload_posts;
+                // 解析 multipart part 字段顺序
+                std::vector<std::string> names;
+                std::size_t pos = 0;
+                const std::string cd_marker = "Content-Disposition: form-data; name=\"";
+                while ((pos = body.find(cd_marker, pos)) != std::string::npos) {
+                    pos += cd_marker.size();
+                    const std::size_t q = body.find('"', pos);
+                    if (q == std::string::npos) break;
+                    names.push_back(body.substr(pos, q - pos));
+                    pos = q + 1;
+                }
+                bool order_ok = names.size() >= 4 &&
+                                names[names.size() - 1] == "file";
+                int p_idx = -1, f_idx = -1;
+                for (std::size_t i = 0; i < names.size(); ++i) {
+                    if (names[i] == "purpose") p_idx = static_cast<int>(i);
+                    if (names[i] == "file") f_idx = static_cast<int>(i);
+                }
+                order_ok = order_ok && p_idx >= 0 && f_idx >= 0 && p_idx < f_idx;
+                std::string purpose_val;
+                if (p_idx >= 0) {
+                    const std::string tag = "name=\"purpose\"\r\n\r\n";
+                    const std::size_t tp = body.find(tag);
+                    if (tp != std::string::npos) {
+                        const std::size_t ve = body.find("\r\n", tp + tag.size());
+                        purpose_val = body.substr(tp + tag.size(), ve - (tp + tag.size()));
+                    }
+                }
+                if (!order_ok || purpose_val != "user_data") {
+                    status = 400;
+                    resp_body = "{\"error\":{\"message\":\"purpose must precede file field\"}}";
+                } else if (files_mode == 1) {
+                    files_mode = 0;
+                    status = 400;
+                    resp_body = "{\"error\":{\"message\":\"storage quota exceeded for account\"}}";
+                } else {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(40));  // 慢上传模拟 singleflight 并发
+                    const std::string fid = "file-api-mock-" + std::to_string(upload_posts);
+                    resp_body = "{\"id\":\"" + fid + "\",\"object\":\"file\",\"bytes\":" +
+                                std::to_string(body.size()) + ",\"created_at\":1700000000,\"filename\":\"jing-x.png\",\"purpose\":\"user_data\"}";
+                    // 注意 bytes 校验：服务端返回上传文件大小而非 multipart 总大小！下面修正。
+                    const std::string ftag = "name=\"file\"; filename=\"";
+                    const std::size_t fp = body.find(ftag);
+                    std::size_t file_size = 0;
+                    if (fp != std::string::npos) {
+                        const std::size_t data_start = body.find("\r\n\r\n", fp) + 4;
+                        const std::size_t data_end = body.rfind("\r\n--");
+                        if (data_end > data_start) file_size = data_end - data_start;
+                    }
+                    resp_body = "{\"id\":\"" + fid + "\",\"object\":\"file\",\"bytes\":" +
+                                std::to_string(file_size) + ",\"created_at\":1700000000,\"filename\":\"jing-x.png\",\"purpose\":\"user_data\"}";
+                }
+            } else if (first_line.rfind("DELETE ", 0) == 0) {
+                const std::string prefix = "DELETE ";
+                std::string id_part = first_line.substr(prefix.size(), first_line.find(" HTTP") - prefix.size());
+                delete_ids.push_back(id_part.substr(id_part.rfind('/') + 1));
+                resp_body = "{\"id\":\"" + id_part.substr(id_part.rfind('/') + 1) + "\",\"object\":\"file\",\"deleted\":true}";
+            } else {
+                resp_body = "{\"object\":\"list\",\"data\":[],\"has_more\":false}";
+            }
+            const std::string resp = "HTTP/1.1 " + std::to_string(status) + " X\r\nContent-Type: application/json\r\n" +
+                                     extra_headers + "Content-Length: " + std::to_string(resp_body.size()) +
+                                     "\r\nConnection: close\r\n\r\n" + resp_body;
+            (void)LocalHttpServer::send_all(conn_fd, resp);
+        });
+        check(files_srv.fd >= 0, "local fake Files server listening");
+        if (files_srv.fd >= 0) {
+            jing::FileUploadConnection fc;
+            fc.files_base_url = files_srv.url();
+            fc.api_key = "file-test-key-A";
+
+            // 1) multipart 顺序与过期参数验证 + 缓存命中不重复上传
+            jing::DeepSeekFileStore store1("");
+            jing::FileStorePolicy pol;
+            pol.expires_after_seconds = 7 * 24 * 3600;
+            pol.refresh_margin_seconds = 3600;
+            const std::string img_bytes = "fake-binary-image-bytes-0001";
+            auto r1 = store1.ensure_uploaded(fc, img_bytes, "image/png", "jing-test1.png", "user_data", pol);
+            check(r1.ok && r1.uploaded && upload_posts == 1 &&
+                      r1.record.expires_at_epoch_ms > r1.record.created_at_epoch_ms,
+                  "multipart upload succeeds with purpose before file and 7d expiry");
+            auto r2 = store1.ensure_uploaded(fc, img_bytes, "image/png", "jing-test1.png", "user_data", pol);
+            check(r2.ok && !r2.uploaded && r2.record.file_id == r1.record.file_id &&
+                      upload_posts == 1 && store1.local_record_count(
+                          jing::file_scope_key(files_srv.url() + "/files", "file-test-key-A", "")) == 1,
+                  "cached file_id reused without re-uploading");
+
+            // 2) 不同凭据 scope 不复用
+            jing::FileUploadConnection fc_b = fc;
+            fc_b.api_key = "file-test-key-B";
+            auto rb = store1.ensure_uploaded(fc_b, img_bytes, "image/png", "jing-test1.png", "user_data", pol);
+            check(rb.ok && rb.uploaded && upload_posts == 2 &&
+                      rb.record.file_id != r1.record.file_id,
+                  "different credential scope never reuses cached file_id");
+
+            // 3) singleflight：8 线程并发上传同一新内容只产生 1 次 HTTP 上传
+            const int before_sf = upload_posts.load();
+            const std::string concurrent_img = "concurrent-same-image-payload-xyz";
+            std::vector<jing::EnsureFileResult> results(8);
+            std::vector<std::thread> threads;
+            for (int i = 0; i < 8; ++i) {
+                threads.emplace_back([&, i]() {
+                    results[i] = store1.ensure_uploaded(
+                        fc, concurrent_img, "image/png", "jing-conc.png",
+                        "user_data", pol);
+                });
+            }
+            for (auto &t : threads) t.join();
+            bool all_same = upload_posts == before_sf + 1;
+            for (int i = 0; i < 8; ++i) {
+                if (!results[i].ok || results[i].record.file_id != results[0].record.file_id) all_same = false;
+            }
+            check(all_same, "singleflight merges 8 concurrent uploads into one POST /files");
+
+            // 4) 提前 1 小时刷新：mock now_ms 推进到 expires - 30min（超过 1h margin 窗口）触发重传
+            const auto scope_a = jing::file_scope_key(files_srv.url() + "/files",
+                                                      fc.api_key, "");
+            jing::FileRecord looked;
+            check(store1.lookup_valid(scope_a, jing::content_key_for(img_bytes, "user_data"),
+                                      r1.record.expires_at_epoch_ms - 30LL * 60 * 1000,
+                                      pol, looked) == false,
+                  "lookup_valid refuses cache inside 1h refresh margin before expiry");
+
+            // 5) 配额恢复只删本地记录带 jing- 前缀的最旧文件
+            // 先上传 3 张可区分图片（img_bytes 已传过，再传 2 张新图，index 里共 >=3 个本地自有文件）
+            (void)store1.ensure_uploaded(fc, "owned-img-two", "image/png", "jing-two.png", "user_data", pol);
+            (void)store1.ensure_uploaded(fc, "owned-img-three", "image/png", "jing-three.png", "user_data", pol);
+            files_mode = 1;  // 下一次上传触发一次配额错误
+            const int before_q_posts = upload_posts.load();
+            const std::size_t before_dels = delete_ids.size();
+            auto rq = store1.ensure_uploaded(fc, "owned-img-quota-retry", "image/png",
+                                            "jing-quota-retry.png", "user_data", pol);
+            check(rq.ok && delete_ids.size() > before_dels &&
+                      upload_posts >= before_q_posts + 2,
+                  "quota error triggers owned old file cleanup and upload retry succeeds");
+        }
+    }
+
     return failures == 0 ? 0 : 1;
 }

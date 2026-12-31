@@ -1,29 +1,35 @@
 # 原生多模态与图片输入
 
-状态：**图片输入闭环已实现；原生视频/音频仍是未来方向**。默认 Agent 请求
-保持纯文本；只有显式配置 `JING_MODEL_IMAGE=1` 且 provider adapter 可用时，
-才把图片 artifact 编码为视觉内容。本文不把 ChatGPT/OpenAI 的专有字段作为
-内部格式，也不把未验证的模型能力标为默认可用。
+状态：**DeepSeek 图片输入闭环已实现并真机实测通过（`DS-C1`/`DS-C2`）；文档解析见
+`JING-DEEPSEEK-TODO.md` `DS-C3`，原生视频/音频仍是未来方向**。默认按模型目录
+`input_modalities` 自动决定图片输入方式，不需要手动设置 `JING_MODEL_IMAGE=1`。
 
-## 图片输入闭环（2026-12-23，B-790）
+## 图片输入闭环（2026-12-23 B-790；2027-01-01 `DS-C1`/`DS-C2` 更新）
 
-- `Agent::run_turn_with_media` 接收供应商无关的 `AgentMediaDescriptor`；
-  历史 user 消息只保存 `media: [{kind, artifact_id, mime}]` 等元数据，不持久化
-  base64。发送请求副本时才读取 artifact，并通过 `AgentSettings::media_encoder`
-  生成 provider 内容；进程内缓存避免同一 artifact 在每个步骤重复读取。
-- 当前主程序的可选 adapter 生成 OpenAI-compatible `image_url` data URL，
-  只有 `JING_MODEL_IMAGE=1/true/on/yes` 时启用。这是宿主侧的显式能力声明，
-  不是对所有 DeepSeek/Kimi 模型的自动探测或支持承诺。
-- RPC `prompt` 接受 `image_artifact_id` 或 `image_path`（二选一、当前每次一张）：
-  支持 PNG/JPEG/WebP、单图最多 16 MiB；成功响应返回 `image_artifact_id`，
-  用户 Entry 关联同一 artifact，可复用于后续回合。raw `image/bgra8` 必须先
-  通过桌面观察的 PNG/JPEG 编码，不会直接伪装成模型图片。
-- 未启用视觉能力、artifact 缺失/超限/读取不完整或 adapter 失败时，回合在
-  模型请求前明确失败；纯文本消息的字符串 `content` 完全不变。带图请求的
-  字节数按实际序列化结果参与上下文用量校准。
-- 验证：`jing.agent` 覆盖图片编码、历史引用、纯文本和错误路径；
-  `jing.image_input` 通过真实 RPC + artifact + 可控模型验证文件上传、
-  artifact 复用和 base64 与源 PNG 一致。真实第三方视觉模型尚未在本轮调用。
+- `Agent::run_turn_with_media` 接收供应商无关的 `AgentMediaDescriptor`；历史消息只保存
+  `media: [{kind, artifact_id, mime, width, height}]` 元数据引用，不持久化 base64。
+  发送请求副本时由 `Agent::encode_media_messages` 统一解析：支持 `user` 与 `tool` 消息图片
+  （`desktop_observe` 截屏可直接作为工具结果图给模型看），绝不向 `assistant` 消息放图。
+- **按模型能力自动开启**：默认 `image_input_mode="auto"` 通过 `ModelCatalog` 的
+  `supports_image`（`input_modalities`）判断；`deepseek-flash` 原生看图，`deepseek-v4-pro`
+  等纯文本模型自动把图片转为含 `artifact_id` 与真实尺寸的文本占位而不报错。环境变量
+  `JING_MODEL_IMAGE` 可设 `1/on`（强制开启）或 `0/off`（强制纯文本占位）。
+- **像素预算与确定性编码**：小图（≤2 MiB 且边长 ≤ `image_max_side` 默认 1302）原字节直传；
+  超大图与 `image/bgra8` 经解码后等比缩放到像素预算内并编码为确定性 JPEG（`detail` 默认
+  `high`）。超 20 张高水位按 10 张量子步长批量 offload 最旧图片为文本占位，保护前缀缓存。
+- **传输方式（`file_id` 优先，失败整份回退内联）**：默认 `image_file_mode="auto"` 下通过
+  DeepSeek Files API（`POST /files`，`purpose=user_data` 严格在 `file` 字段前，默认 7 天有效
+  期、到期前 1 小时刷新）上传图片并在模型请求中以 `{"type":"file","file_id":"..."}` 引用；
+  本地 `deepseek_files_index.json` 按 endpoint/凭据哈希与内容哈希隔离缓存复用 `file_id`。
+  若任一图片上传失败/超时/配额退避跳过或模型报告 `file_id` 失效，会整份统一回退内联
+  `image_url` base64（不混用），或自动重传失效 `file_id` 重试一次。设置
+  `JING_IMAGE_FILE_MODE=inline` 可强制只用内联（自定义 `media_encoder` 外部 adapter 亦走内联）。
+- RPC `prompt` 接受 `image_artifact_id` 或 `image_path`（二选一、当前每次一张）：支持
+  PNG/JPEG/WebP、单图最多 16 MiB。若历史 artifact 已被本地清理或上传读取失败，自动转为
+  文本占位而不卡死会话。
+- 验证：`jing.agent` 与 `jing.image_input` 定点测试、6 个 `tests/jing/test_jing_*.py` 脚本
+  均通过；真实 DeepSeek 线上已实测 `deepseek-flash` 内联与 `file_id` 两种方式两轮看图均答对
+  颜色（前缀缓存命中 >97%），`deepseek-v4-pro` 自动占位返回 200。
 
 ## 范围边界（DMA-BUF / 音频）
 

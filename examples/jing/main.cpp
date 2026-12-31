@@ -24933,6 +24933,34 @@ int run_rpc_mode(jing::AgentSettings settings,
             return prof.supports_image;
         };
         settings.model_catalog_keepalive = catalog;
+        settings.file_store = std::make_shared<jing::DeepSeekFileStore>(
+            (std::filesystem::path(session_root()) /
+             "deepseek_files_index.json").string());
+        settings.file_upload_context =
+            [endpoint = settings.endpoint, api_key = settings.api_key,
+             account, &store]() -> jing::FileUploadConnection {
+            jing::FileUploadConnection fc;
+            fc.files_base_url = jing::files_base_url_from_chat(
+                endpoint, env_or("JING_FILES_ENDPOINT"));
+            fc.api_key = api_key;
+            fc.account_token = account ? account->token() : std::string{};
+            const std::string mode =
+                store.app_setting("deepseek_auth_mode").value_or("auto");
+            if (mode == "api_key") {
+                fc.account_token.clear();
+            } else if (mode == "account") {
+                fc.api_key.clear();
+            }
+            if (!fc.account_token.empty() &&
+                !jing::endpoint_allows_account_token(endpoint)) {
+                fc.account_token.clear();
+            }
+            return fc;
+        };
+        {
+            const std::string fm = env_or("JING_IMAGE_FILE_MODE");
+            if (fm == "inline") settings.image_file_mode = "inline";
+        }
         const std::string cred_key = jing::credential_cache_key(
             settings.api_key, account ? account->token() : "");
         if (catalog->needs_refresh(cred_key)) {
@@ -28270,6 +28298,37 @@ int main(int argc, char **argv) {
             return prof.supports_image;
         };
         app.model_catalog = catalog;
+        settings.file_store = std::make_shared<jing::DeepSeekFileStore>(
+            (std::filesystem::path(session_root()) /
+             "deepseek_files_index.json").string());
+        settings.file_upload_context =
+            [endpoint = settings.endpoint, api_key = settings.api_key,
+             account = app.account, &app]() -> jing::FileUploadConnection {
+            jing::FileUploadConnection fc;
+            fc.files_base_url = jing::files_base_url_from_chat(
+                endpoint, env_or("JING_FILES_ENDPOINT"));
+            fc.api_key = api_key;
+            fc.account_token = account ? account->token() : std::string{};
+            if (app.session_store) {
+                const std::string mode =
+                    app.session_store->app_setting("deepseek_auth_mode")
+                        .value_or("auto");
+                if (mode == "api_key") {
+                    fc.account_token.clear();
+                } else if (mode == "account") {
+                    fc.api_key.clear();
+                }
+            }
+            if (!fc.account_token.empty() &&
+                !jing::endpoint_allows_account_token(endpoint)) {
+                fc.account_token.clear();
+            }
+            return fc;
+        };
+        {
+            const std::string fm = env_or("JING_IMAGE_FILE_MODE");
+            if (fm == "inline") settings.image_file_mode = "inline";
+        }
         app.deepseek_api_key_ = settings.api_key;
         app.deepseek_endpoint_ = settings.endpoint;
         app.maybe_start_catalog_refresh();
