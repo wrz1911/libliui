@@ -2740,6 +2740,7 @@ bool SessionStore::set_archived(std::string_view id, bool archived) {
 
 std::optional<std::string>
 SessionStore::app_setting(std::string_view key) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr || key.empty()) {
         return std::nullopt;
     }

@@ -337,7 +337,7 @@
     LAP 假模型“先空响应一次再正常回复”窗口冒烟（出现“模型 · 重试”条目且最终正常
     回复上屏）。流中途失败后半截 UI 撤回随重试清 `live_assistant_` 覆盖。
 
-### DS-A5【错误与账号失效】401/402/403/429 明确分类，账号 401 引导重新登录
+### DS-A5【错误与账号失效】401/402/403/429 明确分类，账号 401 引导重新登录（已完成，2027-01-01）
 
 - **级别**：P0（影响 DeepSeek 账号主力的日常可用性）
 - **官方依据**：官方错误码文档
@@ -371,6 +371,24 @@
      让持有 API key 的用户不被失效的登录态卡死。
 - **验收标准与测试**：假服务返回 401/402/403/429/400 Content Exists Risk 时，
   错误码、重试决策、UI 中文提示分别符合预期；旧请求迟到 401 不清除新登录 token。
+- **实施与验证记录（2027-01-01）**：
+  - 非 2xx 错误保留 `模型 API 返回 HTTP <code>` 兼容前缀并加中文原因与建议（详情
+    有界截断至 600 字节，附 `request_id`）；`ModelRequestDiagnostics` 内存记录本次
+    `used_account_token`（不写日志），两处模型 lambda 在收到 401 诊断后调用新的
+    `DeepSeekAccount::invalidate_rejected_token`（`mutex_` 内比较 token 相等才清除
+    并 `save()`，持久化 `auth_invalid_reason`，登录成功/退出清除；旧 token 迟到 401
+    直接返回 false 不清新登录）。
+  - 新增 `app_settings.deepseek_auth_mode`（`auto`/`account`/`api_key`）与账号页
+    三档按钮 + World 按钮 `jing.settings.auth_mode.{auto,account,key}`（鼠标点击与
+    LAP `act` 共用 `settings_action`），`build_model_request` 统一按 `auth_mode`
+    过滤凭据与本地缺失提示；`SessionStore::app_setting` 补 `recursive_mutex` 读锁。
+  - 已通过：`jing.agent` C++ 定点测试（402 中文“余额不足”分类、`api_key` 模式服务端
+    只收到 Bearer key 而无 `x-dsh-auth-token`、`account` 模式无凭据本地拦截零网络请求）；
+    新增独立集成脚本 `tests/jing/test_jing_auth_401.py`（临时状态目录预置假账号 token +
+    假 401 HTTP 服务 + `--mode rpc` 真实进程，验证确实发送账号头后 401 自动清空本地
+    token、持久化 `auth_invalid_reason` 且 RPC 输出含“鉴权失败”，PASS）；
+    LAP 窗口冒烟通过 `act` 点击 `.auth_mode.key` / `.auto` 验证选中状态刷新与 SQLite
+    `deepseek_auth_mode` 持久化正确（PASS，无残留进程）。
 
 ---
 

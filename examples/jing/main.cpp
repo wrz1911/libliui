@@ -713,6 +713,18 @@ Rect kimi_key_save_rect() {
     return Rect{panel.x + 24.0f, panel.y + 318.0f, 190.0f, 36.0f};
 }
 
+Rect auth_mode_button_rect(int index) {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f + index * 150.0f, panel.y + 398.0f,
+                138.0f, 36.0f};
+}
+
+std::string auth_mode_label_for(const std::string &mode) {
+    if (mode == "account") return "仅账号";
+    if (mode == "api_key") return "仅 API Key";
+    return "自动";
+}
+
 Rect account_close_rect() {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + panel.width - 124.0f,
@@ -12027,6 +12039,10 @@ public:
                 status += " · " + contact;
             }
         }
+        const std::string current_auth_mode = session_store
+            ? session_store->app_setting("deepseek_auth_mode").value_or("auto")
+            : std::string("auto");
+        status += " · 认证方式：" + auth_mode_label_for(current_auth_mode);
         if (account_busy_.load()) {
             status = "正在处理 DeepSeek 账号…";
         }
@@ -12040,6 +12056,9 @@ public:
         {
             std::lock_guard lock(account_state_mutex_);
             error = account_error_;
+        }
+        if (error.empty() && account) {
+            error = account->auth_invalid_reason();
         }
         if (!error.empty()) {
             (void)canvas.draw_text(panel.x + 24.0f, panel.y + 210.0f,
@@ -12099,6 +12118,21 @@ public:
         save_kimi.height = 34.0f;
         (void)libliui::ui::draw_button(canvas, kimi_key_save_rect(),
                                        save_kimi);
+        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 378.0f,
+                               "模型请求认证方式（即时生效）",
+                               TextRole::caption, ThemeColor::text_dim);
+        const char *short_labels[3] = {"自动", "仅账号", "仅 API Key"};
+        const char *mode_keys[3] = {"auto", "account", "api_key"};
+        for (int i = 0; i < 3; ++i) {
+            libliui::ui::ButtonDesc mode_btn;
+            mode_btn.label = short_labels[i];
+            mode_btn.kind = current_auth_mode == mode_keys[i]
+                ? libliui::ui::ButtonKind::primary
+                : libliui::ui::ButtonKind::secondary;
+            mode_btn.height = 36.0f;
+            (void)libliui::ui::draw_button(
+                canvas, auth_mode_button_rect(i), mode_btn);
+        }
                 break;
             }
             case SettingsTab::workspace: {
@@ -14075,6 +14109,18 @@ public:
                         host_delete_pending_.clear();
                     }
                     if (!switched_tab &&
+                        settings_tab_ == SettingsTab::account &&
+                        contains(auth_mode_button_rect(0), event.x, event.y)) {
+                        (void)settings_action("jing.settings.auth_mode.auto");
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::account &&
+                               contains(auth_mode_button_rect(1), event.x, event.y)) {
+                        (void)settings_action("jing.settings.auth_mode.account");
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::account &&
+                               contains(auth_mode_button_rect(2), event.x, event.y)) {
+                        (void)settings_action("jing.settings.auth_mode.key");
+                    } else if (!switched_tab &&
                         settings_tab_ == SettingsTab::account &&
                         contains(kimi_key_field_rect(), event.x,
                                  event.y)) {
@@ -19382,6 +19428,20 @@ private:
             }
             return true;
         }
+        if (node == "jing.settings.auth_mode.auto" ||
+            node == "jing.settings.auth_mode.account" ||
+            node == "jing.settings.auth_mode.key") {
+            if (!session_store) return false;
+            const std::string mode =
+                node == "jing.settings.auth_mode.auto"
+                    ? "auto"
+                    : (node == "jing.settings.auth_mode.account"
+                           ? "account" : "api_key");
+            (void)session_store->set_app_setting("deepseek_auth_mode", mode);
+            set_kimi_input_focus(false);
+            request_frame();
+            return true;
+        }
         if (node == "jing.settings.workspace.pick") {
             if (path_picker_busy_.load()) {
                 return false;
@@ -21242,6 +21302,10 @@ private:
                         account_status += " · " + contact;
                     }
                 }
+                const std::string world_auth_mode = session_store
+                    ? session_store->app_setting("deepseek_auth_mode").value_or("auto")
+                    : std::string("auto");
+                account_status += " · 认证方式：" + auth_mode_label_for(world_auth_mode);
                 if (account_busy_.load()) {
                     account_status = "正在处理 DeepSeek 账号…";
                 }
@@ -21254,6 +21318,9 @@ private:
                 {
                     std::lock_guard lock(account_state_mutex_);
                     account_error = account_error_;
+                }
+                if (account_error.empty() && account) {
+                    account_error = account->auth_invalid_reason();
                 }
                 if (!account_error.empty()) {
                     add_settings_label(
@@ -21268,6 +21335,19 @@ private:
                     logged_in ? "退出登录" : "连接 DeepSeek 账号",
                     "切换 DeepSeek 账号登录状态", {},
                     account_busy_.load());
+                add_settings_button(
+                    "jing.settings.auth_mode.auto", auth_mode_button_rect(0),
+                    "认证方式：自动（账号优先，无账号回退 Key）",
+                    "选择模型请求使用自动认证方式",
+                    world_auth_mode == "auto" ? "当前" : "", false);
+                add_settings_button(
+                    "jing.settings.auth_mode.account", auth_mode_button_rect(1),
+                    "认证方式：仅 DeepSeek 账号", "强制仅使用 DeepSeek 登录账号凭据",
+                    world_auth_mode == "account" ? "当前" : "", false);
+                add_settings_button(
+                    "jing.settings.auth_mode.key", auth_mode_button_rect(2),
+                    "认证方式：仅 API Key", "强制仅使用 DeepSeek API Key",
+                    world_auth_mode == "api_key" ? "当前" : "", false);
                 break;
             }
             case SettingsTab::workspace: {
@@ -25027,6 +25107,8 @@ int run_rpc_mode(jing::AgentSettings settings,
             current.provider = agent->provider();
             current.kimi_api_key = agent->kimi_api_key();
         }
+        current.auth_mode =
+            store.app_setting("deepseek_auth_mode").value_or("auto");
         jing::ModelRequestDiagnostics diag;
         auto result = jing::perform_openai_stream(
             current, request, delta_callback, [&] {
@@ -25034,6 +25116,13 @@ int run_rpc_mode(jing::AgentSettings settings,
             }, &diag);
         if (agent) {
             agent->record_model_diagnostics(diag);
+        }
+        if (diag.http_status == 401 && account &&
+            !diag.used_account_token.empty()) {
+            (void)account->invalidate_rejected_token(
+                diag.used_account_token,
+                "DeepSeek 返回 HTTP 401：账号登录态已失效或过期，已自动清除失效凭据，"
+                "请前往设置→账号重新连接，或切换认证方式使用 API Key。");
         }
         return result;
     };
@@ -28197,6 +28286,9 @@ int main(int argc, char **argv) {
                     current.provider = tagged->provider();
                     current.kimi_api_key = tagged->kimi_api_key();
                 }
+                current.auth_mode = app.session_store
+                    ? app.session_store->app_setting("deepseek_auth_mode").value_or("auto")
+                    : std::string("auto");
                 jing::ModelRequestDiagnostics diag;
                 auto result = jing::perform_openai_stream(
                     current, request,
@@ -28226,6 +28318,13 @@ int main(int argc, char **argv) {
                     &diag);
                 if (tagged) {
                     tagged->record_model_diagnostics(diag);
+                }
+                if (diag.http_status == 401 && account &&
+                    !diag.used_account_token.empty()) {
+                    (void)account->invalidate_rejected_token(
+                        diag.used_account_token,
+                        "DeepSeek 返回 HTTP 401：账号登录态已失效或过期，已自动清除失效凭据，"
+                        "请前往设置→账号重新连接，或切换认证方式使用 API Key。");
                 }
                 return result;
             },

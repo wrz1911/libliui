@@ -641,6 +641,31 @@ parse_retry_after_header_ms(std::string_view headers) {
     return static_cast<std::uint32_t>(ms + 0.5);
 }
 
+std::string http_error_cn_reason(int status, std::string_view body) {
+    switch (status) {
+    case 401:
+        return "鉴权失败：账号登录态或 API Key 无效或已过期（可在设置→账号重新登录，或切换认证方式使用 API Key）";
+    case 402:
+        return "DeepSeek 账户余额不足，请前往平台充值后再试";
+    case 403:
+        return "当前凭据没有该模型或接口的访问权限";
+    case 408:
+        return "服务端读取请求超时";
+    case 429:
+        return "触发账号并发或速率限制";
+    case 400:
+        if (body.find("Content Exists Risk") != std::string_view::npos) {
+            return "输入内容触发平台安全审核拦截（Content Exists Risk），请调整表述";
+        }
+        return "请求参数或格式不被模型服务接受";
+    default:
+        if (status >= 500 && status < 600) {
+            return "模型服务端暂时异常，可稍后重试";
+        }
+        return "模型请求未成功";
+    }
+}
+
 // 优先使用真实 HTTP 传输写入的结构化状态码/传输类别判断重试，只有 fake model
 // 或未提供诊断的自定义回调才回退到文本特征判断，避免解析错误字符串里的数字。
 bool model_error_retryable_diag(const std::string &error,
@@ -2494,6 +2519,14 @@ std::expected<libliui::net::Request, std::string>
 build_model_request(const AgentSettings &settings,
                     const nlohmann::json &request) {
     const bool kimi = settings.provider == "kimi";
+    AgentSettings creds = settings;
+    if (!kimi) {
+        if (settings.auth_mode == "api_key") {
+            creds.account_token.clear();
+        } else if (settings.auth_mode == "account") {
+            creds.api_key.clear();
+        }
+    }
     if (kimi) {
         if (settings.kimi_api_key.empty()) {
             return std::unexpected(
@@ -2505,8 +2538,17 @@ build_model_request(const AgentSettings &settings,
         if (!valid_header_value(settings.kimi_api_key)) {
             return std::unexpected("Kimi API key 包含非法请求头字符");
         }
-    } else if (settings.api_key.empty() &&
-               settings.account_token.empty()) {
+    } else if (creds.api_key.empty() && creds.account_token.empty()) {
+        if (settings.auth_mode == "api_key") {
+            return std::unexpected(
+                "当前认证方式设为“仅 API Key”，但未配置 API Key：请设置 "
+                "JING_API_KEY / DEEPSEEK_API_KEY，或在设置中切换认证方式。");
+        }
+        if (settings.auth_mode == "account") {
+            return std::unexpected(
+                "当前认证方式设为“仅 DeepSeek 账号”，但当前未登录或登录已失效："
+                "请前往设置→账号重新连接，或切换认证方式。");
+        }
         return std::unexpected(
             "未配置模型凭据：请连接 DeepSeek 账号或设置 JING_API_KEY / "
             "DEEPSEEK_API_KEY");
@@ -2536,7 +2578,7 @@ build_model_request(const AgentSettings &settings,
         http.headers += settings.kimi_api_key;
         http.headers += "\r\n";
     } else {
-        auto auth_error = append_auth_headers(settings, http.headers);
+        auto auth_error = append_auth_headers(creds, http.headers);
         if (!auth_error) {
             return std::unexpected(auth_error.error());
         }
@@ -3082,6 +3124,7 @@ perform_openai_stream(const AgentSettings &settings,
             diagnostics->request_id = header_value_ci(response->headers, "x-request-id");
         }
         diagnostics->trace_id = header_value_ci(response->headers, "x-ds-trace-id");
+        diagnostics->used_account_token = settings.account_token;
         if (const auto retry_ms = parse_retry_after_header_ms(response->headers);
             retry_ms.has_value()) {
             diagnostics->has_retry_after = true;
@@ -3091,8 +3134,10 @@ perform_openai_stream(const AgentSettings &settings,
     if (!is_ok_status(response->status_code)) {
         std::string msg =
             "模型 API 返回 HTTP " +
-            std::to_string(response->status_code) + ": " +
-            truncate_text(response->body, 2000);
+            std::to_string(response->status_code) + "：" +
+            http_error_cn_reason(static_cast<int>(response->status_code),
+                                 response->body) + "。详情：" +
+            truncate_text(response->body, 600);
         if (diagnostics != nullptr && !diagnostics->request_id.empty()) {
             msg += " (request_id: " + diagnostics->request_id + ")";
         }

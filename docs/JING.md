@@ -592,6 +592,15 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 - 登录回调写入本地 `deepseek-account.json`（0600）；
 - 登录后模型请求使用 `x-dsh-auth-token`，并附带客户端身份头；
 - 退出登录会清除本地 token，仍可回退到 API key。
+- 设置面板“账号”页提供“模型请求认证方式”三档选择（`自动` / `仅账号` /
+  `仅 API Key`，持久化在 `app_settings.deepseek_auth_mode`，即时对下一次请求生效）：
+  `自动` 有登录 token 时优先用账号、否则用 API Key；`仅账号` 强制只用账号登录态，
+  未登录/已失效时本地拒绝请求并提示重新登录；`仅 API Key` 强制只用 API Key，
+  即使已登录账号也绝不发送账号 token。模型收到 HTTP 401 时，若当前保存的账号
+  token 与被拒 token 一致会自动清除失效 token 并记录 `auth_invalid_reason`
+  （旧请求迟到 401 不会误删刚换的新登录），账号页展示失效原因并引导重新连接。
+  模型非 2xx 错误在 `HTTP <code>` 后附中文原因分类（401 鉴权失败、402 余额不足、
+  403 权限不足、429 限流、400 参数或内容审核拦截、5xx 服务异常）。
 - 设置面板“账号”页签在 DeepSeek 登录下方提供 `Kimi API key` 输入框
   (“保存 Kimi API key”)，保存在本地 `app_settings.kimi_api_key`；只以
   Bearer 方式发给 Kimi endpoint，不发送 DeepSeek 账号头。

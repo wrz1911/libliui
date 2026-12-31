@@ -72,6 +72,8 @@ struct ModelRequestDiagnostics {
     std::uint32_t retry_after_ms = 0;
     std::string request_id;
     std::string trace_id;
+    // 本次请求实际发送的账号 token，仅内存用于防误删匹配，严禁写入日志。
+    std::string used_account_token;
 };
 
 struct AgentSettings {
@@ -237,6 +239,9 @@ struct AgentSettings {
     // call. main() sets it to this machine by default and to unixd's
     // identity when --unix-socket routes shell/fs to a daemon.
     ExecHostInfo exec_host;
+    // 认证凭据偏好："auto"（账号优先，无账号回退 API key）/ "account"（仅账号）
+    // / "api_key"（仅 API Key）。由上层在每次模型请求前按用户设置填入。
+    std::string auth_mode = "auto";
     std::uint32_t http_timeout_ms = 120000;
     // 模型流式请求不使用 http_timeout_ms 作为总时长上限，而是按数据活性判定：
     // 首字节（含服务端 SSE keep-alive 字节）前最长等待毫秒数，默认 600 秒

@@ -643,6 +643,11 @@ bool DeepSeekAccount::load() {
         if (value.contains("issuer") && value["issuer"].is_string()) {
             issuer_ = value["issuer"].get<std::string>();
         }
+        if (value.contains("auth_invalid_reason") &&
+            value["auth_invalid_reason"].is_string()) {
+            auth_invalid_reason_ =
+                value["auth_invalid_reason"].get<std::string>();
+        }
         return !token_.empty();
     } catch (...) {
         return false;
@@ -657,6 +662,7 @@ bool DeepSeekAccount::save() const {
         value["name"] = name_;
         value["contact"] = contact_;
         value["issuer"] = issuer_;
+        value["auth_invalid_reason"] = auth_invalid_reason_;
     }
     return write_private_file(account_file_, value.dump());
 }
@@ -669,6 +675,29 @@ bool DeepSeekAccount::logged_in() const {
 std::string DeepSeekAccount::token() const {
     std::lock_guard lock(mutex_);
     return token_;
+}
+
+std::string DeepSeekAccount::auth_invalid_reason() const {
+    std::lock_guard lock(mutex_);
+    return auth_invalid_reason_;
+}
+
+bool DeepSeekAccount::invalidate_rejected_token(
+    std::string_view rejected_token, std::string_view reason) {
+    if (rejected_token.empty()) {
+        return false;
+    }
+    {
+        std::lock_guard lock(mutex_);
+        if (token_.empty() || token_ != rejected_token) {
+            return false;
+        }
+        token_.clear();
+        auth_invalid_reason_ = reason.empty()
+            ? std::string("DeepSeek 登录态已失效（HTTP 401），请重新连接账号。")
+            : std::string(reason);
+    }
+    return save();
 }
 
 std::string DeepSeekAccount::name() const {
@@ -793,6 +822,7 @@ bool DeepSeekAccount::login(std::stop_token stop, std::string &error) {
         std::lock_guard lock(mutex_);
         token_ = (*exchange)["token"].get<std::string>();
         issuer_ = std::string(kPlatformOrigin);
+        auth_invalid_reason_.clear();
         if (!name.empty()) {
             name_ = name;
         }
@@ -838,6 +868,7 @@ bool DeepSeekAccount::logout(std::string &error) {
         name_.clear();
         contact_.clear();
         issuer_.clear();
+        auth_invalid_reason_.clear();
     }
     const bool saved = save();
     if (!token.empty()) {

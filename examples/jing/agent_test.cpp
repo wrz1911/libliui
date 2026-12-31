@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <cstdlib>
 #include <poll.h>
 #include <netinet/in.h>
@@ -5833,6 +5834,97 @@ int main() {
         check(model_calls == 2, "model gets a follow-up step to fix truncated arguments");
         check(before_tool_calls == 0,
               "truncated tool arguments never reach before_tool or execution");
+    }
+
+    {
+        // DS-A5：HTTP 402 返回中文“余额不足”分类原因并保留 HTTP 402 标识。
+        LocalHttpServer pay_server([](int conn) {
+            LocalHttpServer::drain_request(conn);
+            const std::string body = "{\"error\":{\"message\":\"Insufficient Balance\"}}";
+            const std::string resp =
+                "HTTP/1.1 402 Payment Required\r\nContent-Type: application/json\r\nContent-Length: " +
+                std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+            (void)LocalHttpServer::send_all(conn, resp);
+        });
+        if (pay_server.fd >= 0) {
+            jing::AgentSettings st = settings;
+            st.endpoint = pay_server.url();
+            st.api_key = "test-key";
+            st.account_token.clear();
+            auto result = jing::perform_openai_stream(
+                st, nlohmann::json{{"model", "deepseek-flash"}, {"messages", nlohmann::json::array()}},
+                [](jing::ModelDeltaKind, std::string_view) {});
+            check(!result.has_value(), "HTTP 402 fails request");
+            if (!result) {
+                check(result.error().find("HTTP 402") != std::string::npos &&
+                          result.error().find("余额不足") != std::string::npos,
+                      "HTTP 402 error contains localized balance reason");
+            }
+        }
+    }
+
+    {
+        // DS-A5：auth_mode="api_key" 时绝不发送账号 token 头；auth_mode="account" 无账号凭据时本地拦截。
+        struct CaptureState {
+            std::mutex m;
+            std::string headers;
+            int count = 0;
+        } cap;
+        LocalHttpServer auth_server([&](int conn) {
+            std::string req;
+            char buf[4096];
+            while (req.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t n = ::recv(conn, buf, sizeof(buf), 0);
+                if (n <= 0) break;
+                req.append(buf, static_cast<std::size_t>(n));
+            }
+            {
+                std::lock_guard lock(cap.m);
+                cap.headers = req;
+                ++cap.count;
+            }
+            const std::string body = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+            const std::string resp =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " +
+                std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+            (void)LocalHttpServer::send_all(conn, resp);
+        });
+        if (auth_server.fd >= 0) {
+            jing::AgentSettings st = settings;
+            st.endpoint = auth_server.url();
+            st.account_token = "acct-token-secret";
+            st.api_key = "bearer-key-only";
+            st.auth_mode = "api_key";
+            auto r1 = jing::perform_openai_stream(
+                st, nlohmann::json{{"model", "deepseek-flash"}, {"messages", nlohmann::json::array()}},
+                [](jing::ModelDeltaKind, std::string_view) {});
+            check(r1.has_value(), "api_key-only request succeeds against local server");
+            {
+                std::lock_guard lock(cap.m);
+                check(cap.headers.find("Authorization: Bearer bearer-key-only") != std::string::npos &&
+                          cap.headers.find("x-dsh-auth-token") == std::string::npos,
+                      "api_key mode sends Bearer key and never sends account token header");
+            }
+            int count_before = 0;
+            {
+                std::lock_guard<std::mutex> lock(cap.m);
+                count_before = cap.count;
+            }
+            jing::AgentSettings st2 = st;
+            st2.auth_mode = "account";
+            st2.account_token.clear();
+            st2.api_key = "some-key-should-be-ignored";
+            auto r2 = jing::perform_openai_stream(
+                st2, nlohmann::json{{"model", "deepseek-flash"}, {"messages", nlohmann::json::array()}},
+                [](jing::ModelDeltaKind, std::string_view) {});
+            check(!r2.has_value() && r2.error().find("仅 DeepSeek 账号") != std::string::npos,
+                  "account-only mode without token fails locally with clear message");
+            {
+                std::lock_guard lock(cap.m);
+                check(cap.count == count_before,
+                      "local auth guard prevents sending request without account token");
+            }
+        }
     }
 
     return failures == 0 ? 0 : 1;

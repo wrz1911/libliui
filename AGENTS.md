@@ -207,6 +207,20 @@
   （≤120s 封顶），本地退避封顶 `model_retry_max_backoff_ms`（默认 15s）+ 10% 随机
   抖动；重试前 UI 发 `model_retry` 事件清理 `live_assistant_` 防止半截回复叠加。
   `model_retry_limit` 默认仍为 2（可用 `JING_MODEL_RETRY_LIMIT` 调高）。
+- 景错误码中文分类与认证方式选择（2027-01-01，`DS-A5`）：模型非 2xx 错误在保留
+  `模型 API 返回 HTTP <code>` 前缀下附中文原因（401 鉴权失败、402 余额不足、403 权限、
+  400 审核拦截/参数、429 限流、5xx 服务异常）与有界详情/`request_id`。`ModelRequestDiagnostics`
+  内存记录 `used_account_token`（禁写日志）；模型 lambda 收到 401 时调用
+  `DeepSeekAccount::invalidate_rejected_token`（锁内比对当前 token 与被拒 token 完全一致
+  才清除内存与持久化 token，防旧请求迟到 401 误删新登录；写入 `auth_invalid_reason`，
+  重新登录/退出时清除），UI 账号页与 World `jing.settings.account.error` 在无其它错误时
+  展示该失效提示。新增认证方式设置键 `app_settings.deepseek_auth_mode`
+  （`auto`/`account`/`api_key`，UI 在设置→账号提供“自动/仅账号/仅 API Key”按钮，
+  World 按钮 ID 为 `jing.settings.auth_mode.auto` / `.account` / `.key`，`value="当前"`
+  标记选中项），模型 lambda 每次请求前读取填入 `AgentSettings.auth_mode`，由
+  `build_model_request` 统一过滤凭据（`api_key` 模式绝不发账号 token 头，`account` 模式
+  无凭据本地拒绝不发请求并给明确中文提示）。为支持模型 worker 线程读取设置，给
+  `SessionStore::app_setting` 补上了与 `set_app_setting` 一致的 `recursive_mutex` 读锁。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧
