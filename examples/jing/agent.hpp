@@ -244,6 +244,8 @@ struct AgentSettings {
     // 认证凭据偏好："auto"（账号优先，无账号回退 API key）/ "account"（仅账号）
     // / "api_key"（仅 API Key）。由上层在每次模型请求前按用户设置填入。
     std::string auth_mode = "auto";
+    // 稳定的匿名 user_id（[A-Za-z0-9_-] 字符集），DeepSeek 请求顶层发送用于缓存/调度隔离。
+    std::string anonymous_user_id;
     std::uint32_t http_timeout_ms = 120000;
     // 模型流式请求不使用 http_timeout_ms 作为总时长上限，而是按数据活性判定：
     // 首字节（含服务端 SSE keep-alive 字节）前最长等待毫秒数，默认 600 秒
@@ -385,6 +387,13 @@ using ShellRunner = std::function<std::expected<
 [[nodiscard]] std::expected<nlohmann::json, std::string>
 perform_openai(const AgentSettings &settings,
                const nlohmann::json &request);
+
+// 判断 endpoint 是否允许携带 DeepSeek 账号 token（仅 https://*.deepseek.com 或 http 回环）。
+[[nodiscard]] bool endpoint_allows_account_token(const std::string &url);
+
+// 判断模型是否支持 latest_reminder 角色（线上实测仅 deepseek-flash 系支持，
+// deepseek-v4-pro 返回 HTTP 400 unavailable）。
+[[nodiscard]] bool model_supports_latest_reminder(std::string_view model);
 
 [[nodiscard]] std::expected<nlohmann::json, std::string>
 perform_openai_stream(const AgentSettings &settings,

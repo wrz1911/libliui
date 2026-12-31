@@ -374,7 +374,15 @@ int main() {
     check(calls == 2, "agent made two model requests");
     check(approved.size() == 1 && approved.front() == "printf 'hello'",
           "agent requested approval for the shell command");
-    check(agent.history().size() == 4, "agent history records tool loop");
+    {
+        std::size_t non_reminder = 0;
+        for (const auto &m : agent.history()) {
+            if (m.value("role", "") != "latest_reminder") {
+                ++non_reminder;
+            }
+        }
+        check(non_reminder == 4, "agent history records tool loop");
+    }
     bool saw_tool_result = false;
     bool saw_tool_output = false;
     bool saw_assistant = false;
@@ -440,8 +448,13 @@ int main() {
               "queued turn completes");
         check(queue_calls == 2,
               "queued message continues the same turn");
-        check(queued_agent.history().size() == 4,
-              "queued message is recorded in history");
+        std::size_t non_reminder = 0;
+        for (const auto &m : queued_agent.history()) {
+            if (m.value("role", "") != "latest_reminder") {
+                ++non_reminder;
+            }
+        }
+        check(non_reminder == 4, "queued message is recorded in history");
     }
 
     {
@@ -6013,6 +6026,171 @@ int main() {
         (void)agent.run_turn("第一轮长文本");
         (void)agent.run_turn("第二轮长文本");
         check(saw_summary, "summary callback invoked with governed options");
+    }
+
+    {
+        jing::AgentSettings ds_s = settings;
+        ds_s.model = "deepseek-flash";
+        ds_s.anonymous_user_id = "anon-test-123";
+        std::vector<nlohmann::json> captured;
+        auto model = [&](const nlohmann::json &req)
+            -> std::expected<nlohmann::json, std::string> {
+            captured.push_back(req);
+            return assistant_text_response("收到");
+        };
+        jing::Agent agent(ds_s, model, [](std::string_view) { return true; },
+                          [](const jing::AgentEvent &) {});
+        check(agent.run_turn("第一条用户愿望") && agent.run_turn("第二条用户愿望"),
+              "DeepSeek reminder turns complete");
+        int reminder_count = 0;
+        for (const auto &req : captured) {
+            check(req.value("user_id", "") == "anon-test-123",
+                  "DeepSeek request carries top-level user_id");
+            const auto &msgs = req.at("messages");
+            for (std::size_t i = 0; i < msgs.size(); ++i) {
+                if (msgs[i].value("role", "") == "latest_reminder") {
+                    ++reminder_count;
+                    check(i + 1 < msgs.size() &&
+                              msgs[i + 1].value("role", "") == "user",
+                          "every latest_reminder is immediately followed by user");
+                    const std::string c = msgs[i].value("content", "");
+                    int commas = 0;
+                    for (char ch : c) if (ch == ',') ++commas;
+                    check(commas == 4 && c.find("App,中文") != std::string::npos,
+                          "latest_reminder content matches official 5-segment format");
+                }
+            }
+        }
+        check(reminder_count >= 3, "each new user turn persisted its latest_reminder");
+
+        jing::AgentSettings kimi_s = settings;
+        kimi_s.provider = "kimi";
+        kimi_s.anonymous_user_id = "should-not-send-kimi";
+        bool kimi_has_reminder = false;
+        bool kimi_has_user_id = false;
+        auto kimi_model = [&](const nlohmann::json &req)
+            -> std::expected<nlohmann::json, std::string> {
+            if (req.contains("user_id")) kimi_has_user_id = true;
+            for (const auto &m : req.at("messages")) {
+                if (m.value("role", "") == "latest_reminder") kimi_has_reminder = true;
+            }
+            return assistant_text_response("kimi ok");
+        };
+        jing::Agent kimi_agent(kimi_s, kimi_model, [](std::string_view) { return true; },
+                               [](const jing::AgentEvent &) {});
+        (void)kimi_agent.run_turn("Kimi 下应过滤 reminder");
+        check(!kimi_has_reminder, "Kimi request filters out latest_reminder role");
+        check(jing::model_supports_latest_reminder("deepseek-flash") &&
+                  jing::model_supports_latest_reminder("deepseek-flash-20270101") &&
+                  !jing::model_supports_latest_reminder("deepseek-v4-pro") &&
+                  !jing::model_supports_latest_reminder(""),
+              "latest_reminder model support whitelist matches online availability");
+
+        // deepseek-v4-pro 明确不支持 latest_reminder：历史即使有也不发送、新轮也不写入。
+        jing::AgentSettings pro_s = settings;
+        pro_s.model = "deepseek-v4-pro";
+        bool pro_saw_reminder = false;
+        jing::Agent pro_agent(
+            pro_s,
+            [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                for (const auto &m : req.at("messages")) {
+                    if (m.value("role", "") == "latest_reminder") pro_saw_reminder = true;
+                }
+                return assistant_text_response("pro ok");
+            },
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(pro_agent.run_turn("v4-pro 不应带 reminder") && !pro_saw_reminder,
+              "deepseek-v4-pro turn omits latest_reminder entirely");
+
+        // 自定义模型名未被白名单覆盖但服务端仍返回 400：应自动剥离 reminder 重试成功。
+        jing::AgentSettings switch_s = settings;
+        switch_s.model = "deepseek-flash";
+        int switch_calls = 0;
+        bool retry_saw_no_reminder = true;
+        auto switch_model = [&](const nlohmann::json &req)
+            -> std::expected<nlohmann::json, std::string> {
+            ++switch_calls;
+            bool has_r = false;
+            for (const auto &m : req.at("messages")) {
+                if (m.value("role", "") == "latest_reminder") has_r = true;
+            }
+            if (switch_calls == 1 && has_r) {
+                return std::unexpected(
+                    std::string("模型 API 返回 HTTP 400: The latest_reminder message is unavailable for model flash-alias-experiment"));
+            }
+            retry_saw_no_reminder = !has_r;
+            return assistant_text_response("自愈成功");
+        };
+        jing::Agent switch_agent(switch_s, switch_model,
+                                 [](std::string_view) { return true; },
+                                 [](const jing::AgentEvent &) {});
+        // 首轮 history_ 已按白名单写入 reminder，模拟服务端对该实例返回 400 触发自动剥离重试。
+        check(switch_agent.run_turn("测试 400 自愈") && switch_calls == 2 &&
+                  retry_saw_no_reminder,
+              "HTTP 400 mentioning latest_reminder auto-strips reminder and retries once");
+        check(!kimi_has_user_id, "Kimi request omits DeepSeek-specific user_id");
+    }
+
+    {
+        jing::AgentSettings st = settings;
+        st.auth_mode = "account";
+        st.account_token = "secret-should-not-leak";
+        st.endpoint = "https://untrusted-gateway.example.invalid/v1/chat/completions";
+        const auto t0 = std::chrono::steady_clock::now();
+        auto r = jing::perform_openai_stream(
+            st, nlohmann::json{{"model", "deepseek-flash"}, {"messages", nlohmann::json::array()}},
+            [](jing::ModelDeltaKind, std::string_view) {});
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - t0).count();
+        check(!r.has_value() && r.error().find("账号 token") != std::string::npos && ms < 500,
+              "account token to non-official endpoint blocked locally without network access");
+
+        check(jing::endpoint_allows_account_token("https://api.deepseek.com/chat/completions"),
+              "official api.deepseek.com allows account token");
+        check(jing::endpoint_allows_account_token("https://api.deepseek.com:443/v1/chat"),
+              "official host with port allows account token");
+        check(jing::endpoint_allows_account_token("https://deepseek.com/chat"),
+              "bare deepseek.com allows account token");
+        check(jing::endpoint_allows_account_token("http://127.0.0.1:8080/v1/chat"),
+              "loopback http allows account token");
+        check(!jing::endpoint_allows_account_token("https://api.deepseek.com.evil.example/v1"),
+              "suffix-lookalike evil domain rejected");
+        check(!jing::endpoint_allows_account_token("https://evildeepseek.com/v1"),
+              "concatenated evildeepseek.com rejected");
+        check(!jing::endpoint_allows_account_token("https://api.deepseek.com@evil.example/v1"),
+              "userinfo confusion URL rejected");
+        check(!jing::endpoint_allows_account_token("http://api.deepseek.com/chat"),
+              "cleartext non-loopback http rejected");
+
+        std::string seen_headers;
+        LocalHttpServer ua_server([&](int conn) {
+            std::string req;
+            char buf[4096];
+            while (req.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t n = ::recv(conn, buf, sizeof(buf), 0);
+                if (n <= 0) break;
+                req.append(buf, static_cast<std::size_t>(n));
+            }
+            seen_headers = req;
+            const std::string body = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+            const std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " +
+                                     std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+            (void)LocalHttpServer::send_all(conn, resp);
+        });
+        if (ua_server.fd >= 0) {
+            jing::AgentSettings s2 = settings;
+            s2.endpoint = ua_server.url();
+            s2.account_token = "loopback-account-token";
+            s2.auth_mode = "account";
+            auto r2 = jing::perform_openai_stream(
+                s2, nlohmann::json{{"model", "deepseek-flash"}, {"messages", nlohmann::json::array()}},
+                [](jing::ModelDeltaKind, std::string_view) {});
+            check(r2.has_value(), "loopback endpoint allows account token for local testing");
+            check(seen_headers.find("User-Agent: libliui-jing/") != std::string::npos &&
+                      seen_headers.find("Chrome/") == std::string::npos,
+                  "model requests use real libliui-jing User-Agent instead of Chrome UA");
+        }
     }
 
     return failures == 0 ? 0 : 1;

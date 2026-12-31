@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <optional>
 #include <set>
 #include <span>
@@ -723,6 +724,25 @@ std::string auth_mode_label_for(const std::string &mode) {
     if (mode == "account") return "仅账号";
     if (mode == "api_key") return "仅 API Key";
     return "自动";
+}
+
+std::string ensure_anonymous_user_id(jing::SessionStore *store) {
+    if (store != nullptr) {
+        if (const auto existing = store->app_setting("anonymous_user_id");
+            existing.has_value() && !existing->empty()) {
+            return *existing;
+        }
+    }
+    static const char hex_digits[] = "0123456789abcdef";
+    std::random_device rd;
+    std::string id = "jing-";
+    for (int i = 0; i < 32; ++i) {
+        id.push_back(hex_digits[rd() % 16]);
+    }
+    if (store != nullptr) {
+        (void)store->set_app_setting("anonymous_user_id", id);
+    }
+    return id;
 }
 
 Rect account_close_rect() {
@@ -24588,6 +24608,7 @@ int run_rpc_mode(jing::AgentSettings settings,
     if (const auto key = store.app_setting("kimi_api_key")) {
         settings.kimi_api_key = *key;
     }
+    settings.anonymous_user_id = ensure_anonymous_user_id(&store);
     if (store.sessions().empty()) {
         (void)store.create_new();
     } else {
@@ -27869,6 +27890,8 @@ int main(int argc, char **argv) {
     if (const auto key = app.session_store->app_setting("kimi_api_key")) {
         settings.kimi_api_key = *key;
     }
+    settings.anonymous_user_id =
+        ensure_anonymous_user_id(app.session_store.get());
     }
     {
         std::string workspace_error;
@@ -28270,6 +28293,8 @@ int main(int argc, char **argv) {
             std::shared_ptr<SessionTag> tag)
         -> std::unique_ptr<jing::Agent> {
         jing::AgentSettings agent_settings = settings;
+        agent_settings.anonymous_user_id =
+            ensure_anonymous_user_id(app.session_store.get());
         agent_settings.timer_load = [&app, tag]() -> std::string {
             if (!app.session_store) {
                 return {};

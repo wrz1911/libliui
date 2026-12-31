@@ -399,6 +399,8 @@
 
 ### DS-B1 接入 `GET /models` 动态模型发现与能力元数据
 
+
+> **线上 `/models` 实测快照（2027-01-01，`GET https://api.deepseek.com/models` 返回 200）**：仅含 `deepseek-flash` 与 `deepseek-v4-pro` 两个 id。`deepseek-flash`：`context_window=1048576`、`max_output_tokens=393216`、`input_modalities=["text","image"]`、`output_modalities=["text"]`、`api_capabilities.anthropic_messages.system_prompt_update="in-history"`、`tool_update="addition-only"`；`deepseek-v4-pro`：`context_window=1048576`、`max_output_tokens=393216`、`input_modalities=["text"]`、`system_prompt_update="leading-only"`、`tool_update="leading-only"`。即 **flash 有原生视觉能力而 v4-pro 是纯文本**，且窗口为 1M 而非旧值。
 - **官方依据**：[获取模型列表](https://api-docs.deepseek.com/zh-cn/api/list-models)
   （`GET https://api.deepseek.com/models`）每个模型返回：
   - `id`、`name`（展示名，如 `DeepSeek-V4.1-Flash`）；
@@ -556,7 +558,7 @@
   摘要 `tool_choice=="none"`、`max_tokens==8192`、含 `tools` 前缀断言，且既有全部压缩/
   摘要相关 fake 测试原样通过，未跑全量测试）。
 
-### DS-B5 对齐 DeepSeek 原生 `latest_reminder` 用户元信息角色与 system 边界
+### DS-B5 对齐 DeepSeek 原生 `latest_reminder` 用户元信息角色与 system 边界（已完成，2027-01-01）
 
 - **官方依据**：[用户元信息标记](https://api-docs.deepseek.com/zh-cn/guides/latest_reminder)
   ——Chat Completions 与 Messages API 均支持：
@@ -589,7 +591,17 @@
   截断后首条非 system 消息不会单独剩一个 `latest_reminder`；真实 API 验证 200
   不返回 400/422。
 
-### DS-B6 凭据与 origin 绑定、稳定匿名 `user_id` 与真实客户端 `User-Agent`
+> **实施记录（2027-01-01）**：已实现配对持久化（仅对 `model_supports_latest_reminder`
+> 白名单模型写入 `history_`，`rebuild_messages` 再按 `active_model` 动态过滤并跳过孤儿，
+> `context_history` 预算计入 reminder 并保护配对）。**线上真实 API 实测重要修正**：
+> `deepseek-v4-pro` 并不支持 `latest_reminder`（服务端明确返回 400 `The latest_reminder
+> message is unavailable for model deepseek-v4-pro. Please use deepseek-flash instead.`），
+> 因此增加了 `deepseek-flash` 系白名单 + 按 `active_model` 过滤（含 fallback 切换）+
+> 收到 `latest_reminder` 相关 400 时本回合自动剥离重试一次三重保护。末尾 `role: system`
+> 动态状态块在 `deepseek-flash` 与 `deepseek-v4-pro` 上实测均返回 **200**（不返回 400/422），
+> 故保留末尾 system 方案不改。
+
+### DS-B6 凭据与 origin 绑定、稳定匿名 `user_id` 与真实客户端 `User-Agent`（已完成，2027-01-01）
 
 - **官方依据**：[限速与隔离](https://api-docs.deepseek.com/zh-cn/quick_start/rate_limit)
   说明公开参数 **`user_id`**（Chat Completions 顶层字段）用于内容安全隔离、
@@ -622,6 +634,12 @@
      缓存命中率验证**）。
 - **验收标准与测试**：断言非官方 `endpoint` + 账号 token 被拒绝且请求未发出；
   不同会话请求 `user_id` 一致且不含路径等隐私；`User-Agent` 不再是 Chrome UA。
+
+> **实施记录（2027-01-01）**：全部落地并验证（`ctest -R '^jing\.agent$'` 通过、前序两个
+> Python 脚本回归 PASS、LAP `--wish` 真实窗口冒烟确认 UA=`libliui-jing/0.4 (Linux; Wayland)`、
+> 顶层 `user_id` 与 `system → latest_reminder → user` 序列正确，线上真实 API 验证 `user_id`
+> 与 `latest_reminder` 组合返回 200）。`endpoint_allows_account_token` 支持剥离端口、拒绝
+> `@` userinfo 与后缀仿冒域名。
 
 ### DS-B7 可观测性与诊断：记录官方请求/追踪 ID、缓存命中率与用量口径
 

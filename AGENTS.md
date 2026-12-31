@@ -242,6 +242,33 @@
   tools），但改为 `tool_choice: "none"` 强制模型在摘要时不调用工具，并将 `max_tokens`
   从硬编码 2048 改为可配置 `summary_max_tokens`（默认 8192，环境变量
   `JING_SUMMARY_MAX_TOKENS` 1024–65536 可调）。
+- 景 `latest_reminder`、凭据 origin 守卫、匿名 `user_id` 与客户端 UA（2027-01-01，
+  `DS-B5`/`DS-B6`）：`latest_reminder` 内容格式为 `YYYY-MM-DD,星期X,,App,中文`（本地
+  `localtime_r` 日期，无秒时间戳）。**只有 `model_supports_latest_reminder` 为真的模型**
+  （白名单 `deepseek-flash` 与 `deepseek-flash-*`）才在新增真实 `user` 消息（含排队追加
+  消息）写入 `history_` 时紧前方配对持久化一条 reminder，字符串在该轮创建时固定
+  （跨天不改写历史 reminder 以保前缀缓存）。`context_history` 字节预算自动计入 reminder，
+  并扩展跳过开头后一条非 `user` 的孤儿 reminder；`rebuild_messages` 按当前 `active_model`
+  动态过滤（Kimi、`reminder_disabled_for_turn` 回合开关、不支持 reminder 的 `active_model`
+  含 fallback 切换场景、以及后一条非 `user` 的孤儿一律跳过）。内层重试循环若收到错误文本
+  含 `latest_reminder` 且含 `400`/`unavailable`，置 `reminder_disabled_for_turn=true` 并
+  重建 `request["messages"]` 立即 `continue` 重试一次，不消耗 `model_retry_limit`。
+  **线上真实 API 实测结论（2027-01-01）**：`deepseek-flash` 带 reminder + 末尾 `role: system`
+  返回 200；`deepseek-v4-pro` 带 reminder 返回 **400**（`The latest_reminder message is
+  unavailable for model deepseek-v4-pro`），不带 reminder 仅末尾 `system` 返回 200（故末尾
+  动态 `system` 状态块保留不改）。凭据 origin 守卫 `endpoint_allows_account_token`（`agent.hpp`
+  导出纯函数）：仅 `https` 下 `deepseek.com` 或 `.deepseek.com`（长度 13 后缀比较，剥离端口）
+  或 `http` 下 `127.0.0.1`/`localhost` 放行，拒绝任何 `@` userinfo 与明文非回环 http；
+  `build_model_request` 非 Kimi 路径对携带 `account_token` 但不满足 origin 的 endpoint 在
+  本地直接返回中文错误（不发网络包，提示改“仅 API Key”或网关专用 key）。模型与 `web_search`
+  请求 `User-Agent` 统一改为 `libliui-jing/0.4 (Linux; Wayland)`（移除伪装 Chrome UA）。
+  稳定匿名 `anonymous_user_id`（`"jing-"` + 32 hex）持久化在 `app_settings.anonymous_user_id`
+  （`ensure_anonymous_user_id` 在 RPC `run_rpc_mode` 与窗口 `app.session_store` 就绪后统一
+  赋给外层 `settings.anonymous_user_id`，保证窗口模型 lambda 拷贝外层 `settings` 也能拿到），
+  非 Kimi 请求顶层发送 `request["user_id"]`，Kimi 绝不携带。另实测确认：`delta.title` 确实在
+  最后一个 SSE chunk 的 `delta.title` 返回（值为中文标题字符串），`user_id` 顶层字段线上 200
+  接受，`x-ds-request-id` 响应头与 `usage.prompt_cache_hit_tokens`/`prompt_cache_miss_tokens`
+  线上真实存在（供 `DS-B7` 使用）。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

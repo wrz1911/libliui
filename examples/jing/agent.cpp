@@ -641,6 +641,78 @@ parse_retry_after_header_ms(std::string_view headers) {
     return static_cast<std::uint32_t>(ms + 0.5);
 }
 
+std::string make_latest_reminder_content() {
+    const std::time_t now_time = std::time(nullptr);
+    std::tm local{};
+    if (::localtime_r(&now_time, &local) == nullptr) {
+        return "2026-01-01,星期四,,App,中文";
+    }
+    char date_buf[16] = {};
+    if (std::strftime(date_buf, sizeof(date_buf), "%Y-%m-%d", &local) == 0) {
+        return "2026-01-01,星期四,,App,中文";
+    }
+    static constexpr const char *weekdays[] = {
+        "星期日", "星期一", "星期二", "星期三",
+        "星期四", "星期五", "星期六"};
+    std::string content = date_buf;
+    content += ",";
+    const int wd = local.tm_wday;
+    content += (wd >= 0 && wd < 7) ? weekdays[wd] : "星期一";
+    content += ",,App,中文";
+    return content;
+}
+
+} // namespace
+
+bool endpoint_allows_account_token(const std::string &url) {
+    std::string lower = url;
+    for (char &c : lower) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    const bool is_https = lower.rfind("https://", 0) == 0;
+    if (!is_https && lower.rfind("http://", 0) != 0) {
+        return false;
+    }
+    const std::size_t scheme_len = is_https ? 8 : 7;
+    // 拒绝内嵌 userinfo（如 https://api.deepseek.com@evil.com/）以免解析混淆。
+    const std::size_t authority_end = lower.find_first_of("/?#", scheme_len);
+    const std::string_view authority(
+        lower.data() + scheme_len,
+        (authority_end == std::string::npos ? lower.size() : authority_end) -
+            scheme_len);
+    if (authority.find('@') != std::string_view::npos || authority.empty()) {
+        return false;
+    }
+    const std::size_t colon = authority.find(':');
+    const std::string host =
+        std::string(authority.substr(0, colon));
+    if (host == "127.0.0.1" || host == "localhost") {
+        return true;
+    }
+    if (!is_https) {
+        return false;
+    }
+    static constexpr std::string_view kOfficialSuffix = ".deepseek.com";
+    if (host == "deepseek.com") {
+        return true;
+    }
+    return host.size() > kOfficialSuffix.size() &&
+           host.compare(host.size() - kOfficialSuffix.size(),
+                        kOfficialSuffix.size(), kOfficialSuffix) == 0;
+}
+
+bool model_supports_latest_reminder(std::string_view model) {
+    // 2027-01-01 线上真实 API 实测：deepseek-flash 接受 latest_reminder（200），
+    // deepseek-v4-pro 拒绝并返回 400（The latest_reminder message is unavailable）。
+    // 前缀匹配兼容 deepseek-flash 的日期快照版本名；/models 当前不返回该能力字段。
+    return model == "deepseek-flash" ||
+           model.rfind("deepseek-flash-", 0) == 0;
+}
+
+namespace {
+
 std::string http_error_cn_reason(int status, std::string_view body) {
     switch (status) {
     case 401:
@@ -2550,6 +2622,13 @@ build_model_request(const AgentSettings &settings,
         } else if (settings.auth_mode == "account") {
             creds.api_key.clear();
         }
+        if (!creds.account_token.empty() &&
+            !endpoint_allows_account_token(settings.endpoint)) {
+            return std::unexpected(
+                "为保护账号凭据安全，已拒绝向非官方/非回环 endpoint 发送 DeepSeek 账号 token"
+                "（官方仅允许 https://*.deepseek.com）。如需使用第三方网关，请在设置中切换"
+                "认证方式为“仅 API Key”或为该网关配置专用 API Key。");
+        }
     }
     if (kimi) {
         if (settings.kimi_api_key.empty()) {
@@ -2593,10 +2672,7 @@ build_model_request(const AgentSettings &settings,
     http.method = "POST";
     http.url = kimi ? settings.kimi_endpoint : settings.endpoint;
     http.headers = "Content-Type: application/json\r\n";
-    http.headers +=
-        "User-Agent: Mozilla/5.0 (X11; Linux x86_64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 "
-        "Safari/537.36\r\n";
+    http.headers += "User-Agent: libliui-jing/0.4 (Linux; Wayland)\r\n";
     if (kimi) {
         http.headers += "Authorization: Bearer ";
         http.headers += settings.kimi_api_key;
@@ -3240,10 +3316,7 @@ perform_web_search_query(const AgentSettings &settings,
     http.url = settings.search_endpoint;
     http.headers = "Content-Type: application/json\r\n";
     http.headers += "Accept: application/json\r\n";
-    http.headers +=
-        "User-Agent: Mozilla/5.0 (X11; Linux x86_64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 "
-        "Safari/537.36\r\n";
+    http.headers += "User-Agent: libliui-jing/0.4 (Linux; Wayland)\r\n";
     auto auth_error = append_auth_headers(settings, http.headers);
     if (!auth_error) {
         return std::unexpected(auth_error.error());
@@ -6175,7 +6248,9 @@ nlohmann::json Agent::context_history(bool &truncated,
             // leading tool messages (their assistant tool_calls is outside
             // the window).
             while (start + 1 < count &&
-                   history_[start].value("role", "") == "tool") {
+                   (history_[start].value("role", "") == "tool" ||
+                    (history_[start].value("role", "") == "latest_reminder" &&
+                     history_[start + 1].value("role", "") != "user"))) {
                 used -= history_message_bytes(start);
                 ++start;
             }
@@ -8619,6 +8694,11 @@ bool Agent::append_pending_messages() {
     for (std::string &message : messages) {
         message = ensure_utf8(message);
         emit(AgentEventKind::queued_message, "你", message, history_);
+        if (model_supports_latest_reminder(settings_.model)) {
+            append_history_message(
+                {{"role", "latest_reminder"},
+                 {"content", make_latest_reminder_content()}});
+        }
         append_history_message(
             {{"role", "user"}, {"content", std::move(message)}});
     }
@@ -8754,6 +8834,11 @@ bool Agent::run_turn_impl(std::string_view wish,
             user_message["media"].push_back(
                 agent_media_descriptor_json(item));
         }
+    }
+    if (model_supports_latest_reminder(settings_.model)) {
+        append_history_message(
+            {{"role", "latest_reminder"},
+             {"content", make_latest_reminder_content()}});
     }
     append_history_message(std::move(user_message));
     const auto turn_started = std::chrono::steady_clock::now();
@@ -8988,6 +9073,7 @@ bool Agent::run_turn_impl(std::string_view wish,
         // prefix cache.
         const nlohmann::json base_messages = messages;
         std::size_t effective_budget = history_budget;
+        bool reminder_disabled_for_turn = false;
         const auto rebuild_messages = [&](bool allow_compact) {
             bool context_truncated = false;
             std::size_t context_bytes = 0;
@@ -9010,7 +9096,21 @@ bool Agent::run_turn_impl(std::string_view wish,
                       "完整事件日志保存在本机会话存储中，可用 session_search、"
                       "session_read 和 artifact_read 按需检索。"}});
             }
-            for (const auto &message : context) {
+            for (std::size_t i = 0; i < context.size(); ++i) {
+                const auto &message = context[i];
+                if (message.is_object() &&
+                    message.value("role", "") == "latest_reminder") {
+                    // latest_reminder 后必须紧跟 user；Kimi 及不支持该角色的模型（如
+                    // deepseek-v4-pro，含 fallback 切到该模型的情况）一律过滤；孤儿跳过。
+                    if (settings_.provider == "kimi" ||
+                        reminder_disabled_for_turn ||
+                        !model_supports_latest_reminder(active_model) ||
+                        i + 1 >= context.size() ||
+                        !context[i + 1].is_object() ||
+                        context[i + 1].value("role", "") != "user") {
+                        continue;
+                    }
+                }
                 rebuilt.push_back(message);
             }
             for (const auto &message : trailing_messages) {
@@ -9045,6 +9145,10 @@ bool Agent::run_turn_impl(std::string_view wish,
         };
         if (want_native_title) {
             request["title"] = {{"enabled", true}};
+        }
+        if (settings_.provider != "kimi" &&
+            !settings_.anonymous_user_id.empty()) {
+            request["user_id"] = settings_.anonymous_user_id;
         }
         if (!settings_.reasoning_effort.empty()) {
             request["reasoning_effort"] = settings_.reasoning_effort;
@@ -9145,6 +9249,18 @@ bool Agent::run_turn_impl(std::string_view wish,
                         : response.error();
                 if (empty_response) {
                     response = std::unexpected(error);
+                }
+                if (!reminder_disabled_for_turn && !error.empty() &&
+                    error.find("latest_reminder") != std::string::npos &&
+                    (error.find("400") != std::string::npos ||
+                     error.find("unavailable") != std::string::npos)) {
+                    // 未知/自定义模型名不支持 latest_reminder 时服务端返回 400：
+                    // 本回合剩余步骤自动剥离该角色并立即重试，不消耗正常重试配额。
+                    reminder_disabled_for_turn = true;
+                    request["messages"] = rebuild_messages(true);
+                    emit(AgentEventKind::model_retry, "景",
+                         "当前模型不支持 latest_reminder 角色，已自动移除后重试");
+                    continue;
                 }
                 if (model_error_context_overflow(error) &&
                     settings_.compaction_enabled &&

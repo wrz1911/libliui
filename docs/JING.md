@@ -662,6 +662,20 @@ DeepSeek 会话首轮第一次模型请求会开启官方免费扩展 `title: {"
 摘要 `max_tokens` 默认为 8192（`JING_SUMMARY_MAX_TOKENS` 可在 1024–65536 间调整），
 替代原 2048 硬编码以防较长会话摘要被长度上限截断。
 
+DeepSeek 请求的身份与提醒元信息（`DS-B5`/`DS-B6`）：
+- 对支持 `latest_reminder` 的模型（当前线上实测仅 `deepseek-flash` 系支持；`deepseek-v4-pro`
+  会返回 400 拒绝），景在每条真实用户消息（含排队追加消息）紧前方持久化配对一条
+  `latest_reminder`（`YYYY-MM-DD,星期X,,App,中文`），字符串在该轮创建时固定以稳定前缀缓存；
+  发送给不支持该角色的模型或 Kimi 时自动过滤，且若服务端返回提及 `latest_reminder` 的
+  HTTP 400，会在本回合自动剥离该角色立即重试一次（不消耗正常重试次数）。
+- 账号 token 只允许发往官方 `https://*.deepseek.com`（或回环 `127.0.0.1`/`localhost`）；
+  若自定义 `JING_ENDPOINT` 指向第三方代理且持有账号 token，会在本地拒绝请求并提示改用
+  “仅 API Key”认证方式或该网关专用 key，防止凭据外泄。
+- 模型与搜索请求使用真实客户端标识 `User-Agent: libliui-jing/0.4 (Linux; Wayland)`。
+- 安装首次启动生成稳定的匿名 `user_id`（`jing-` 加 32 位十六进制，持久化于
+  `app_settings.anonymous_user_id`，同一安装所有会话共用）作为 DeepSeek 请求顶层
+  `user_id` 发送（仅字母数字与连字符，不含路径等隐私；Kimi 请求不发送）。
+
 发送按钮左侧还有权限按钮，按当前会话保存：
 
 - `可查看`：文件和会话只读；`fs_open` 只接受读模式，写文件、修改工具和
