@@ -2147,7 +2147,7 @@ custom leaf，原因是：
 > 小改动**，不要一次性大爆炸重写整个 `main.cpp`。每完成一步都可以停下来给用户看 LAP
 > 截图，确认满意后再走下一步。若某一步用户想调整风格，只改该步涉及的小模块。
 
-#### FE-00 前端基线快照与稳定 World ID 契约清单（不改视觉）
+#### FE-00 前端基线快照与稳定 World ID 契约清单（已完成，2027-01-01，不改视觉）
 
 - **内容**：不改 UI 逻辑。用 `scripts/lap` 在独立临时 `JING_STATE_DIR` + 本地假模型服务
   下启动景，抓取现状关键画面与节点快照存档到临时目录（或 `docs/images/` 下归档对照图，
@@ -2157,6 +2157,121 @@ custom leaf，原因是：
   `jing.*` World 节点 ID、role、action、command 名称清单（写进本节末尾或附录表），
   后续 `FE-11` 收口与混合过渡期间必须保持这些 ID/命令可用。
 - **验证**：纯测量与快照，跑 `python3 scripts/check_docs_links.py`；不跑任何 CTest。
+
+> **完成记录（2027-01-01，纯测量与文档提交，未改任何 UI 逻辑、未跑 CTest）**：
+>
+> **1. 基线快照存档位置与场景**：
+> 按纪律使用独立临时 `JING_STATE_DIR` 与本地假模型 HTTP 服务（非真实 API 计费）在 LAP 下启动现状窗口，
+> 截图与对应的 `observe.snapshot` JSON 快照统一存档于仓库外持久目录
+> **`/home/wrz/jing/fe-baseline/`**（每张图同名 `.png` 在根目录、JSON 在 `snapshots/` 子目录，
+> 索引文件为 `manifest.json`；不将大批临时基线 PNG 直接提交进 Git 仓库，后续 `FE-12` 按同机位对照）。
+> 已采集的 15 张基线场景：
+> - `01_empty_three_pane.png`：初始空会话三栏骨架；
+> - `02_approval_pending.png`：工具调用挂起审批模态弹窗（含允许/本回合允许/记住/拒绝）；
+> - `03_dialog_with_tool_and_markdown.png`：回合完成后的对话流（用户消息、思考过程折叠行、助手回复、右栏 shell stdout 与退出码）；
+> - `04_conversation_tool_expanded.png`：对话过程/工具条目当前展开状态；
+> - `05_model_menu.png`：模型选择菜单（含思考强度区）；
+> - `06_permission_menu.png`：权限选择菜单；
+> - `07_settings_tab_{account,workspace,hosts,backup,recovery}.png`：设置面板全部 5 个页签；
+> - `08_panel_jobs.png`（任务中心/作业面板，含运行中 `sleep` 任务与停止按钮）、`08_panel_memory.png`（记忆与待办）、
+>   `08_panel_operations.png`（操作账本）、`08_panel_archive.png`（冷归档面板）。
+>
+> 实测确认的现有业务约束（后续 FE 测试脚本必须遵守，避免误判为回归）：
+> - `jing.jobs` 执行 `invoke` 时若 `jobs_row_count() == 0`（无运行中的 shell/备份 job）且面板未开，返回
+>   `LIBLIUI_RESULT_INVALID_STATE`；需先存在活跃 job（如后台 `sleep` 任务）再 `invoke` 即可 `rc=0` 打开“任务中心”；
+> - `jing.approval.allow` / `allow_turn` / `remember` / `deny` 仅当 `approval_command_` 非空（有挂起前台审批）时响应
+>   `invoke`，否则返回 `INVALID_STATE`；且 Action 回调完成后需等待下一轮渲染与回合推进再取快照（旧基线曾因轮询条件误等提前截到审批未关的画面，现已按目标文本状态驱动重拍覆盖）；
+> - `permission.set` 的参数名为 `{"mode": "full_access" | "workspace_write" | "read_only"}`；`model.set` 参数为
+>   `{"model": "...", "effort": "..."}`；面板开合按钮调用 `action: "invoke"` 为开关切换（再点一次即关闭）。
+
+> **2. 稳定 World ID、Action 与 Command 契约清单（`FE-11` 与全部过渡步骤的兼容底线）**：
+
+> 现有自定义节点 Action（`App::world_action` 分发，`app_world_projection.cpp`）只有 4 种：
+> **`invoke`**（按钮/列表项/菜单项点击；对开关类面板再次 `invoke` 即关闭）、**`close`**（关闭浮层/菜单/面板）、
+> 以及窗口级的 **`hide_to_tray`** / **`restore_from_tray`**（仅作用于 `jing.window`）。
+> 文本输入类节点（如 `jing.wish`、`jing.search`）继续通过 Agency 标准文本输入通道与 `wish.submit` 命令驱动，保持原通道不变。
+
+> **固定单节点 ID（`invoke` 可作用的稳定 ID 及专属规则）**：
+
+| World 节点 ID | 角色与含义 | 支持 Action / 备注 |
+|---|---|---|
+| `jing.window` | 主窗口根节点 | `hide_to_tray`、`restore_from_tray`、`invoke`（按原窗口动作） |
+| `jing.new_chat` | 新对话按钮 | `invoke`（新建会话） |
+| `jing.fork` / `jing.export` | 会话分支 / 导出按钮 | `invoke` |
+| `jing.archive` | 打开冷归档面板 | `invoke`（toggle） |
+| `jing.operations` | 打开操作账本面板 | `invoke`（toggle） |
+| `jing.memory` | 打开记忆与待办面板 | `invoke`（toggle） |
+| `jing.settings` | 打开设置面板 | `invoke` |
+| `jing.settings_panel` | 设置面板容器 | 查询锚点；关闭经 `jing.settings.close` |
+| `jing.permission` / `jing.model` | 权限按钮 / 模型按钮 | `invoke`（打开/关闭各自菜单） |
+| `jing.model_menu` / `jing.permission_menu` | 模型/权限菜单容器 | 打开菜单后出现，含下列子项 |
+| `jing.send` / `jing.stop` | 发送 / 停止按钮 | `invoke`（`jing.send` 要求输入非空否则 `INVALID_STATE`） |
+| `jing.jobs` | 作业（任务中心）入口 | `invoke`（toggle；无 job 时拒绝打开） |
+| `jing.archive` / `jing.settings` 面板关闭 | 见下面面板关闭 ID | `invoke` |
+| `jing.jobs.close` / `jing.memory.close` / `jing.operations.close` / `jing.archive.close` | 各面板关闭按钮 | `invoke`（`close`） |
+| `jing.settings.close` | 设置面板关闭 | `invoke` |
+| `jing.goal.toggle` / `jing.goal.clear` | 目标展开/清除 | `invoke` |
+| `jing.approval` | 审批容器节点（role 带文本） | 挂起审批时出现，`HAS_TEXT` |
+| `jing.approval.allow` / `allow_turn` / `remember` / `deny` | 审批四按钮 | `invoke`（需 `approval_command_` 非空） |
+| `jing.question.submit` / `jing.question.skip` | 询问提交 / 跳过 | `invoke` |
+| `jing.session_menu.toggle` / `jing.session_menu.delete` | 会话操作菜单开关 / 删除 | `invoke` |
+| `jing.session_delete_confirm.ok` / `.cancel` | 删除确认 / 取消 | `invoke` |
+| `jing.settings.auth_mode.auto` / `.account` / `.key` | 三档认证方式（自动/仅账号/仅 API Key） | `invoke` |
+| `jing.settings.web_chat` | 联网问答模式开关 | `invoke` |
+| `jing.settings.account.action` | 账号连接/断开按钮 | `invoke` |
+| `jing.settings.workspace.pick` / `jing.settings.state.pick` | 工作区/状态备份目录选择 | `invoke` |
+| `jing.settings.backup.auto` / `.history` / `.pick` / `.run` / `.helper_cache` | Git 备份开关与执行 | `invoke` |
+| `jing.settings.state.retention` / `.run` | 状态备份保留/执行 | `invoke` |
+| `jing.settings.snapshots.initialize` / `.create` / `.auto` | btrfs 快照初始化/创建/自动开关 | `invoke` |
+| `jing.settings.recovery.back` / `.restore_all` / `.restore_selected` / `.export` | 恢复页操作按钮 | `invoke` |
+| `jing.settings.hosts.add` / `jing.settings.hosts.remote_toggle` | 添加主机 / 远程连接开关 | `invoke` |
+| 其余基线可见核心节点 | `jing.chat`、`jing.log`、`jing.status`、`jing.wish`、`jing.session`、`jing.search`、`jing.sessions`、`jing.desktop_control` | `jing.desktop_control` 支持 `invoke` 切换桌面控制；`jing.wish` 支持文本输入后配 `jing.send` 或 `wish.submit` |
+
+> **动态 ID 前缀族（带后缀参数的稳定模式，必须全部保留）**：
+
+| ID 模式（前缀） | 含义与后缀参数 |
+|---|---|
+| `jing.session.<session_id>` | 左栏会话条目（`invoke` 切换会话）；`jing.session.<id>` 在 `test_jing_agency.py` 中强依赖 |
+| `jing.session.<id>` 或对应菜单 | 会话右键/更多操作（保留 `jing.session_menu.*` 节点） |
+| `jing.settings.tab.<key>` | 设置页签：`account` / `workspace` / `hosts` / `backup` / `recovery`（同时兼容 `jing.settings.tab.` 前缀） |
+| `jing.model_option.<model_id>` | 模型菜单项（如 `jing.model_option.deepseek-flash`） |
+| `jing.effort_option.<effort>` | 思考强度选项（`none`/`low`/`high`/`max` 等） |
+| `jing.permission.<mode>` | 权限菜单项（`read_only`/`workspace_write`/`full_access`） |
+| `jing.search_result.<...>` | 搜索结果条目 |
+| `jing.question.option.<index>` | 询问选项条目 |
+| `jing.todo.toggle.<...>` / `jing.memory.delete.<...>` | 待办勾选 / 记忆条目删除 |
+| `jing.jobs.stop.<job_id>` | 作业停止按钮 |
+| `jing.operations.replay.<id>` | 账本重放条目 |
+| `jing.archive.open.<...>` | 归档会话打开按钮 |
+| `jing.background.<session_id>` | 后台会话条目（`invoke` 打开对应后台会话） |
+| `jing.settings.<具体控件>` | 设置面板内动态子项前缀（测试断言亦依赖 `jing.settings.tab.`、`jing.settings.workspace.path`、`jing.settings.hosts.item.0` 等） |
+
+> **`test_jing_agency.py` 直接断言/引用的额外 ID 清单（回归底线，逐一保留）**：
+> `jing.message.`（对话条目节点前缀）、`jing.search_results`、`jing.settings.hosts.current`、
+> `jing.settings.hosts.item.0`、`jing.settings.recovery.hint`、`jing.settings.state.root`、
+> `jing.settings.workspace.path`（以及上表已覆盖的 `jing.settings.backup.*`、`jing.settings.tab.*`、
+> `jing.model_option.*`、`jing.approval.*`、`jing.model_menu`、`jing.permission_menu`、`jing.sessions`、
+> `jing.search`、`jing.send`、`jing.wish`、`jing.chat`、`jing.status`、`jing.window`、`jing.settings_panel` 等）。
+
+> **19 个对外 Agency 命令（`command` 方法调用的 `name`，全部保留且参数契约不变）**：
+
+| 命令名 | 用途 | 主要参数（args） |
+|---|---|---|
+| `wish.submit` | 提交愿望/输入文本 | `{"text": "..."}` |
+| `wish.cancel` | 中止当前回合并返回未消费队列 | `{}` |
+| `approval.allow` / `approval.deny` | 允许 / 拒绝当前审批 | `{}` |
+| `approval.allow_turn` / `approval.remember` | 本回合全部允许 / 本会话记住并允许 | `{}` |
+| `session.new` | 新建会话 | `{}` 或可选初始参数 |
+| `session.open` | 按 id 打开会话 | 含会话标识字段（沿用原 schema） |
+| `session.list` | 列出会话摘要 | `{}` |
+| `session.fork` / `session.fork_from` | 分叉当前 / 从指定消息分叉 | 分支参数（`session.fork_from` 在 `test_jing_agency.py` 中使用） |
+| `session.export` | 导出会话 | 导出参数 |
+| `session.search` / `session.read` | 会话检索 / 读取会话内容 | 查询/会话参数 |
+| `artifact.read` | 读取 artifact 内容 | artifact 标识参数 |
+| `model.set` | 设置模型与思考强度 | `{"model": "...", "effort": "none\|low\|high\|max"}`（允许模型菜单支持的手填 id） |
+| `permission.set` | 设置权限模式 | `{"mode": "read_only"\|"workspace_write"\|"full_access"}` |
+| `desktop.windows` / `desktop.activate_window` | 桌面窗口枚举 / 激活 | 窗口参数 |
+
 
 #### FE-01 前端状态分层整理与视图骨架抽取（纯重构，视觉尽量不变）
 
