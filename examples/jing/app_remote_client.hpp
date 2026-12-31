@@ -1,6 +1,9 @@
 #pragma once
 
 #include "rpc_messages.hpp"
+#include "jing_app_state.hpp"
+#include "agent.hpp"
+#include "libliui/unix/unix.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -59,5 +62,36 @@ private:
     std::set<long long> async_ids_;
     long long request_id_ = 0;
 };
+
+// SSH 本地端口/UDS 转发隧道子进程 RAII（ssh -N -L socket:remote_socket）。
+class SshTunnel {
+public:
+    SshTunnel() = default;
+    ~SshTunnel();
+    SshTunnel(const SshTunnel &) = delete;
+    SshTunnel &operator=(const SshTunnel &) = delete;
+
+    std::string ensure(const RemoteHostConfig &host);
+    void stop();
+
+private:
+    std::string socket_path_;
+    static bool probe(const std::string &socket);
+    pid_t pid_ = -1;
+};
+
+// 持久控制连接（用于 shell.input/shell.signal 不与主 poll 争用连接）。
+struct RemoteControlLink {
+    std::string socket;
+    std::mutex mutex;
+    std::optional<libliui::native::ServiceClient> client;
+
+    libliui::native::ServiceClient *acquire(std::string &error);
+    void drop();
+};
+
+jing::ShellRunner make_remote_shell_runner(std::string unix_socket);
+jing::ExecHostInfo resolve_exec_host(
+    const std::optional<libliui::native::ServiceClient> &unix_client);
 
 } // namespace jing::app

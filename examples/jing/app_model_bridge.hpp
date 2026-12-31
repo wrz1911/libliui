@@ -8,10 +8,13 @@
 
 #include <functional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
 #include "agent.hpp"
+#include "session_store.hpp"
 
 namespace jing {
 
@@ -42,6 +45,20 @@ struct ModelBridgeOptions {
     const jing::AgentSettings &base, const nlohmann::json &request,
     jing::DeepSeekAccount *account, const ModelBridgeOptions &opts,
     const jing::ModelDeltaFn &on_delta = {});
+
+
+// 环境变量配置辅助（原 main.cpp 匿名 namespace 移出共用）：Landlock 沙箱开关与原生图片输入适配。
+void configure_landlock_sandbox(jing::AgentSettings &settings);
+void configure_native_image_adapter(jing::AgentSettings &settings);
+
+// 从 PNG/JPEG/WebP 字节头解析像素宽高（不支持的格式返回 {0, 0}）。
+std::pair<std::uint32_t, std::uint32_t>
+image_dimensions_from_bytes(std::string_view b);
+
+// 解析 RPC prompt 的图片附件参数（image_artifact_id 或 image_path 二选一）并入库为 artifact。
+std::expected<std::vector<jing::AgentMediaDescriptor>, std::string>
+prompt_image_attachment(const nlohmann::json &command,
+                        jing::SessionStore &store);
 
 } // namespace app
 } // namespace jing

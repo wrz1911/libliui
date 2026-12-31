@@ -618,6 +618,17 @@
     `ModelRunner::run_once`（底层仍走 `perform_openai_stream`），`agent_getter` 每次现取指针（兼容 `tag->agent.load()`
     动态变化）与实时 `stop_requested()` 检查，与原取消/回写语义一致。`main.cpp` 中原两处 `perform_openai_stream` 调用清零，
     并清理了拆分后未使用的 `using RpcServerHub` 别名警告。
+  - **第四批共享状态与远程/附件辅助扩充**：新建 `examples/jing/jing_app_state.hpp/.cpp`（`namespace jing::app`：
+    `session_root`、`InstanceLock`（析构定义在 `.cpp`）、`RemoteHostConfig` 及其 JSON 解析序列化与
+    `resolve_ssh_target`、`RemoteHostProbeOutcome`），仅将 `jing_app_state.cpp` 加入 `libliui_jing` 源列表；
+    往已独立编译的 `app_remote_client.hpp/.cpp` 并入 `SshTunnel`（拆 `.cpp` 定义）、`RemoteControlLink`、
+    `make_remote_shell_runner` 与 `resolve_exec_host`（无需改 CMake）；往 `app_model_bridge.hpp/.cpp` 并入
+    `configure_landlock_sandbox`、`configure_native_image_adapter`、`image_dimensions_from_bytes`（PNG/JPEG/WebP
+    字节头尺寸解析）与 `prompt_image_attachment`；把 `base64_encode_main`/`base64_decode_main` 并入 `app_common`。
+    `main.cpp` 仍通过匿名 namespace 前的全局 `using` 引入原名，调用点零改动，行数降至 27613（累计减少约 1,500 行）。
+    **切片坑记录**：对 `std::pair<...>
+func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类型行首为起点
+    或用配对括号找函数体 `{` 后向前扩展包含返回类型，否则上一行返回类型会残留成孤儿声明导致语法错误。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

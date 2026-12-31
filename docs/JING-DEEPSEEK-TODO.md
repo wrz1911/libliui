@@ -979,7 +979,7 @@
 或可靠性隐患**的结构性问题。改进全部在景自身的 C++ 原生体系内完成，不引入外部
 框架。
 
-### ARCH-1 `main.cpp` 单文件 28,379 行巨石（进行中：已拆出 `JingRpcHub`、`RemoteSessionLink`、基础纯函数与 `app_model_bridge` 独立 TU）
+### ARCH-1 `main.cpp` 单文件 28,379 行巨石（进行中：已拆出 `jing_app_state`、`JingRpcHub`、`RemoteSessionLink`、`app_model_bridge` 等独立 TU）
 
 - **现状（已验证）**：[`main.cpp`](../examples/jing/main.cpp) 28,379 行，单文件
   混合承担：三栏窗口绘制与文本布局缓存、所有鼠标/键盘/IME 输入分发、设置/备份/
@@ -1050,6 +1050,17 @@
 > **下一批计划**：把 `class App` 声明移入具名内部头文件（依赖 struct 一并整理），再按 World 投影
 > （`app_world_projection.cpp`）与设置/备份/记忆/作业面板（`app_panels_*.cpp`）及 `app_composer.cpp`
 > 拆分 `App::` 成员函数独立翻译单元。
+
+> **第四批拆分记录（2027-01-01，纯代码移动与职责扩充）**：新建 `examples/jing/jing_app_state.hpp/.cpp`
+> （`ARCH-1` 目标列表第 1 项，承载 `session_root`、`InstanceLock`、`RemoteHostConfig` 及其 JSON 解析序列化、
+> `resolve_ssh_target`、`RemoteHostProbeOutcome`）；`app_remote_client.hpp/.cpp` 并入 `SshTunnel`、
+> `RemoteControlLink`、`make_remote_shell_runner`、`resolve_exec_host`；`app_model_bridge.hpp/.cpp` 并入
+> `configure_landlock_sandbox`、`configure_native_image_adapter`、`image_dimensions_from_bytes` 与
+> `prompt_image_attachment`；`app_common` 并入 `base64_encode_main`/`base64_decode_main`。已独立编译的 TU 扩充不新增
+> CMake 源项，仅新增 `jing_app_state.cpp` 进 `libliui_jing`。增量编译一次通过、搬移代码零警告；
+> `test_jing_image_input.py`（传 `tests/image/png-2x2.png`）、`test_jing_host_add.py`、`test_jing_rpc.py` **全部 rc=0**，
+> `ctest -R '^jing\.instance$'` **1/1 通过**（真实窗口进程 `InstanceLock` 单实例锁验证）；LAP 窗口启动与模型回复
+> 冒烟 PASS。`main.cpp` 降至 27613 行。
 
 ### ARCH-2 模型 Provider 用字符串二分硬编码，模型行为散落在几十个 if/else（所有适配事故的根源）（已完成，2027-01-01）
 

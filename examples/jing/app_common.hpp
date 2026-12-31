@@ -4,6 +4,7 @@
 // 所有函数均为无状态纯函数或环境变量只读读取，无外部 ABI 影响。
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -13,6 +14,8 @@ namespace jing::app {
 
 std::string env_or(const char *name);
 bool is_kimi_model(std::string_view model);
+std::string base64_encode_main(std::string_view input);
+std::optional<std::string> base64_decode_main(std::string_view input);
 
 // Null-tolerant accessors for JSON coming from the remote session server
 // (session.list/session.entries use null for absent parent_id etc.).

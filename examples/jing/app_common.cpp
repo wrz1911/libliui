@@ -1,4 +1,5 @@
 #include "app_common.hpp"
+#include "core/base64.hpp"
 
 #include <cstdlib>
 
@@ -38,6 +39,14 @@ bool json_bool_field(const nlohmann::json &object, const char *key,
         return fallback;
     }
     return object[key].get<bool>();
+}
+
+std::string base64_encode_main(std::string_view input) {
+    return libliui::base64::encode(input);
+}
+
+std::optional<std::string> base64_decode_main(std::string_view input) {
+    return libliui::base64::decode(input);
 }
 
 } // namespace jing::app

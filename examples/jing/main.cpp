@@ -77,6 +77,7 @@
 #include "rpc_messages.hpp"
 #include "app_rpc_server.hpp"
 #include "app_common.hpp"
+#include "jing_app_state.hpp"
 #include "app_model_bridge.hpp"
 #include "app_remote_client.hpp"
 #include "state_backup.hpp"
@@ -116,6 +117,23 @@ using jing::app::json_string_field;
 using jing::app::json_int_field;
 using jing::app::json_bool_field;
 using jing::app::RemoteSessionLink;
+using jing::app::base64_encode_main;
+using jing::app::base64_decode_main;
+using jing::app::session_root;
+using jing::app::InstanceLock;
+using jing::app::RemoteHostConfig;
+using jing::app::parse_remote_hosts;
+using jing::app::remote_hosts_to_json;
+using jing::app::resolve_ssh_target;
+using jing::app::RemoteHostProbeOutcome;
+using jing::app::SshTunnel;
+using jing::app::RemoteControlLink;
+using jing::app::make_remote_shell_runner;
+using jing::app::resolve_exec_host;
+using jing::app::configure_landlock_sandbox;
+using jing::app::configure_native_image_adapter;
+using jing::app::image_dimensions_from_bytes;
+using jing::app::prompt_image_attachment;
 
 namespace {
 
@@ -1569,14 +1587,6 @@ void send_tray_background_notification() {
     send_desktop_notification("景仍在后台运行", "点击托盘图标恢复窗口");
 }
 
-std::string base64_encode_main(std::string_view input) {
-    return libliui::base64::encode(input);
-}
-
-std::optional<std::string> base64_decode_main(std::string_view input) {
-    return libliui::base64::decode(input);
-}
-
 std::size_t previous_codepoint(std::string_view text,
                                std::size_t position) {
     if (position > text.size()) {
@@ -1930,38 +1940,9 @@ std::string pkexec_program() {
     return {};
 }
 
-std::string session_root() {
-    if (const char *value = std::getenv("JING_STATE_DIR")) {
-        if (*value != '\0') {
-            return value;
-        }
-    }
-    if (const char *value = std::getenv("XDG_STATE_HOME")) {
-        if (*value != '\0') {
-            return std::string(value) + "/libliui/jing";
-        }
-    }
-    if (!env_or("HOME").empty()) {
-        return env_or("HOME") + "/.local/state/libliui/jing";
-    }
-    return "/tmp/libliui-jing";
-}
-
 // One Jing instance owns a state directory at a time. The lock is an
 // advisory flock on <state>/jing.lock held for the process lifetime; the
 // descriptor is close-on-exec so shell children never inherit it.
-struct InstanceLock {
-    int fd = -1;
-    InstanceLock() = default;
-    InstanceLock(const InstanceLock &) = delete;
-    InstanceLock &operator=(const InstanceLock &) = delete;
-    ~InstanceLock() {
-        if (fd >= 0) {
-            (void)::close(fd);
-        }
-    }
-};
-
 std::string sanitize_host_tag(std::string_view name) {
     std::string tag;
     for (const char c : name) {
@@ -5250,80 +5231,10 @@ void draw_entries_view(
 // optional and make jing spawn `ssh -N -L socket:remote_socket target`
 // when the socket is not already connectable. remote_host_default names
 // the host used when neither --unix-socket nor --unix-host is given.
-struct RemoteHostConfig {
-    std::string name;
-    std::string socket;
-    std::string ssh;
-    std::string remote_socket;
-};
-
-std::vector<RemoteHostConfig> parse_remote_hosts(std::string_view text) {
-    std::vector<RemoteHostConfig> hosts;
-    if (text.empty()) {
-        return hosts;
-    }
-    try {
-        const nlohmann::json parsed = nlohmann::json::parse(text);
-        if (!parsed.is_array()) {
-            return hosts;
-        }
-        for (const auto &item : parsed) {
-            if (!item.is_object()) {
-                continue;
-            }
-            RemoteHostConfig host;
-            host.name = item.value("name", std::string());
-            host.socket = item.value("socket", std::string());
-            host.ssh = item.value("ssh", std::string());
-            host.remote_socket =
-                item.value("remote_socket", std::string());
-            if (!host.name.empty() &&
-                (!host.socket.empty() || !host.ssh.empty())) {
-                hosts.push_back(std::move(host));
-            }
-        }
-    } catch (...) {
-    }
-    return hosts;
-}
-
-std::string remote_hosts_to_json(
-    const std::vector<RemoteHostConfig> &hosts) {
-    nlohmann::json array = nlohmann::json::array();
-    for (const RemoteHostConfig &host : hosts) {
-        nlohmann::json item{{"name", host.name}, {"socket", host.socket}};
-        if (!host.ssh.empty()) {
-            item["ssh"] = host.ssh;
-        }
-        if (!host.remote_socket.empty()) {
-            item["remote_socket"] = host.remote_socket;
-        }
-        array.push_back(std::move(item));
-    }
-    return array.dump();
-}
-
-
 // Remote session windows address a configured host by its list name, but
 // ssh needs the entry's `ssh` target when it is set (e.g. user@192.168.1.3
 // for a host discovered from an IP); entries without ssh fall back to the
 // name itself (an ssh alias).
-std::string resolve_ssh_target(std::string_view hosts_json,
-                               const std::string &name) {
-    for (const RemoteHostConfig &host : parse_remote_hosts(hosts_json)) {
-        if (host.name == name && !host.ssh.empty()) {
-            return host.ssh;
-        }
-    }
-    return name;
-}
-
-struct RemoteHostProbeOutcome {
-    RemoteHostConfig host;
-    std::string note;
-    std::string error;
-};
-
 // Null-tolerant accessors for JSON coming from the remote session server
 // (session.list/session.entries use null for absent parent_id etc.).
 // ---- remote session client link ----------------------------------------
@@ -23910,118 +23821,6 @@ std::string rpc_event_name(jing::AgentEventKind kind) {
 // Spawns `ssh -N -L <socket>:<remote_socket> <target>` for a host entry
 // that carries an ssh target, waits until the forwarded socket accepts
 // connections, and kills the ssh child on destruction.
-class SshTunnel {
-public:
-    SshTunnel() = default;
-    ~SshTunnel() {
-        stop();
-    }
-    SshTunnel(const SshTunnel &) = delete;
-    SshTunnel &operator=(const SshTunnel &) = delete;
-
-    // Empty string on success (or when no tunnel is needed), otherwise an
-    // error message.
-    std::string ensure(const RemoteHostConfig &host) {
-        if (host.ssh.empty()) {
-            return {};
-        }
-        if (host.socket.empty() || host.remote_socket.empty()) {
-            return "host " + host.name +
-                   " 配置了 ssh，需要 socket 与 remote_socket";
-        }
-        // Already reachable (a user-managed forward or a previous tunnel).
-        if (probe(host.socket)) {
-            return {};
-        }
-        // ssh -L fails if the forward socket's directory is missing (e.g.
-        // $XDG_RUNTIME_DIR/libliui on a fresh boot); create it first.
-        {
-            std::error_code dir_error;
-            const auto parent =
-                std::filesystem::path(host.socket).parent_path();
-            if (!parent.empty()) {
-                std::filesystem::create_directories(parent, dir_error);
-            }
-        }
-        // A previous tunnel's socket file can outlive its ssh process; ssh
-        // refuses to bind over an existing path, so remove the stale node
-        // (the probe above already proved nothing is listening).
-        (void)::unlink(host.socket.c_str());
-        socket_path_ = host.socket;
-        const pid_t pid = ::fork();
-        if (pid < 0) {
-            return "不能启动 ssh 隧道";
-        }
-        if (pid == 0) {
-            const std::string forward =
-                host.socket + ":" + host.remote_socket;
-            ::execlp("ssh", "ssh", "-N", "-o",
-                     "ExitOnForwardFailure=yes", "-o", "BatchMode=yes",
-                     "-L", forward.c_str(), host.ssh.c_str(),
-                     static_cast<char *>(nullptr));
-            ::_exit(127);
-        }
-        pid_ = pid;
-        const auto deadline = std::chrono::steady_clock::now() +
-                              std::chrono::seconds(10);
-        for (;;) {
-            int status = 0;
-            const pid_t reaped = ::waitpid(pid_, &status, WNOHANG);
-            if (reaped == pid_) {
-                pid_ = -1;
-                const int code =
-                    WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-                return "ssh 隧道退出（code " + std::to_string(code) +
-                       "）：" + host.ssh;
-            }
-            if (probe(host.socket)) {
-                return {};
-            }
-            if (std::chrono::steady_clock::now() >= deadline) {
-                stop();
-                return "ssh 隧道 10 秒内未就绪：" + host.socket;
-            }
-            std::this_thread::sleep_for(
-                std::chrono::milliseconds(100));
-        }
-    }
-
-    void stop() {
-        if (pid_ <= 0) {
-            return;
-        }
-        ::kill(pid_, SIGTERM);
-        int status = 0;
-        for (int attempt = 0; attempt < 50; ++attempt) {
-            if (::waitpid(pid_, &status, WNOHANG) == pid_) {
-                pid_ = -1;
-                break;
-            }
-            std::this_thread::sleep_for(
-                std::chrono::milliseconds(20));
-        }
-        if (pid_ > 0) {
-            ::kill(pid_, SIGKILL);
-            (void)::waitpid(pid_, &status, 0);
-            pid_ = -1;
-        }
-        if (!socket_path_.empty()) {
-            (void)::unlink(socket_path_.c_str());
-            socket_path_.clear();
-        }
-    }
-
-private:
-    std::string socket_path_;
-    static bool probe(const std::string &socket) {
-        auto connected =
-            libliui::native::ServiceClient::connect(socket);
-        return connected.has_value();
-    }
-
-    pid_t pid_ = -1;
-};
-
 // Remote ShellRunner: runs shell/shell_tty on a libliui-unixd behind
 // --unix-socket using the daemon's persistent session protocol
 // (shell.start/poll/input/signal/stop). Shared by the window app and
@@ -24031,254 +23830,8 @@ private:
 // connection, reused across calls and dropped on transport errors (the next
 // call reconnects lazily). Previously every input/signal opened and closed a
 // fresh connection.
-struct RemoteControlLink {
-    std::string socket;
-    std::mutex mutex;
-    std::optional<libliui::native::ServiceClient> client;
-
-    libliui::native::ServiceClient *acquire(std::string &error) {
-        if (client) {
-            return &*client;
-        }
-        auto connected =
-            libliui::native::ServiceClient::connect(socket);
-        if (!connected) {
-            error = std::string(connected.error().message);
-            return nullptr;
-        }
-        (void)connected->set_timeout_ms(15000);
-        client.emplace(std::move(*connected));
-        return &*client;
-    }
-
-    void drop() {
-        client.reset();
-    }
-};
-
-jing::ShellRunner make_remote_shell_runner(std::string unix_socket) {
-    return [unix_socket = std::move(unix_socket)](
-               const jing::ShellRequest &request,
-               jing::ShellStream stream,
-               jing::ShellContinue continue_run,
-               jing::ShellControl &control)
-        -> std::expected<libliui::native::RunResult, std::string> {
-
-        auto client =
-            libliui::native::ServiceClient::connect(unix_socket);
-        if (!client) {
-            return std::unexpected(
-                "unixd connect failed: " +
-                std::string(client.error().message));
-        }
-        // shell.poll waits at most wait_ms (100 ms) on the daemon; a 15 s
-        // read deadline bounds a hung daemon instead of blocking forever.
-        (void)client->set_timeout_ms(15000);
-        nlohmann::json start;
-        start["op"] = "shell.start";
-        start["command"] = request.command;
-        start["timeout_ms"] = request.timeout_ms;
-        start["stdin"] = request.stdin;
-        start["tty"] = request.tty;
-        start["rows"] = request.rows;
-        start["cols"] = request.cols;
-        const auto started = client->request_json(start.dump());
-        if (!started) {
-            return std::unexpected(
-                "unixd shell.start failed: " +
-                std::string(started.error().message));
-        }
-        std::string job_id;
-        try {
-            job_id = nlohmann::json::parse(*started)
-                         .value("job_id", "");
-        } catch (...) {
-        }
-        if (job_id.empty()) {
-            return std::unexpected("unixd shell.start returned no job id");
-        }
-        auto control_link = std::make_shared<RemoteControlLink>();
-        control_link->socket = unix_socket;
-        control.input =
-            [control_link, job_id](
-                std::string_view data,
-                bool eof) -> std::expected<void, std::string> {
-            nlohmann::json input;
-            input["op"] = "shell.input";
-            input["job_id"] = job_id;
-            input["data_base64"] = base64_encode_main(data);
-            input["eof"] = eof;
-            std::lock_guard lock(control_link->mutex);
-            std::string error;
-            auto *control_client = control_link->acquire(error);
-            if (control_client == nullptr) {
-                return std::unexpected(error);
-            }
-            const auto response =
-                control_client->request_json(input.dump());
-            if (!response) {
-                control_link->drop();
-                return std::unexpected(
-                    std::string(response.error().message));
-            }
-            return {};
-        };
-        control.signal =
-            [control_link, job_id](
-                std::string_view signal) -> std::expected<void, std::string> {
-            nlohmann::json request_json;
-            request_json["op"] = "shell.signal";
-            request_json["job_id"] = job_id;
-            request_json["signal"] = std::string(signal);
-            std::lock_guard lock(control_link->mutex);
-            std::string error;
-            auto *control_client = control_link->acquire(error);
-            if (control_client == nullptr) {
-                return std::unexpected(error);
-            }
-            const auto response =
-                control_client->request_json(request_json.dump());
-            if (!response) {
-                control_link->drop();
-                return std::unexpected(
-                    std::string(response.error().message));
-            }
-            return {};
-        };
-        bool stop_sent = false;
-        bool pid_reported = false;
-        for (;;) {
-            if (!continue_run() && !stop_sent) {
-                nlohmann::json stop;
-                stop["op"] = "shell.stop";
-                stop["job_id"] = job_id;
-                (void)client->request_json(stop.dump());
-                stop_sent = true;
-            }
-            nlohmann::json poll;
-            poll["op"] = "shell.poll";
-            poll["job_id"] = job_id;
-            poll["wait_ms"] = 100;
-            poll["max_events"] = 100;
-            const auto polled = client->request_json(poll.dump());
-            if (!polled) {
-                return std::unexpected(
-                    "unixd shell.poll failed: " +
-                    std::string(polled.error().message));
-            }
-            nlohmann::json response;
-            try {
-                response = nlohmann::json::parse(*polled);
-            } catch (...) {
-                return std::unexpected("unixd shell.poll returned invalid JSON");
-            }
-            // shell.poll reports the remote process-group pid; hand it
-            // back to the Agent job so shell_jobs and the operation ledger
-            // record the pid of the host that actually ran the command.
-            if (!pid_reported && response.contains("pid") &&
-                response["pid"].is_number_integer()) {
-                const auto remote_pid =
-                    response["pid"].get<std::int64_t>();
-                if (remote_pid > 0) {
-                    pid_reported = true;
-                    if (control.started) {
-                        control.started(
-                            static_cast<std::int32_t>(remote_pid));
-                    }
-                }
-            }
-            for (const auto &event :
-                 response.value("events",
-                                nlohmann::json::array())) {
-                if (!event.is_object() ||
-                    event.value("event", "") != "shell.output") {
-                    continue;
-                }
-                const auto data = base64_decode_main(
-                    event.value("data_base64", ""));
-                if (!data) {
-                    return std::unexpected(
-                        "unixd shell.output has invalid base64");
-                }
-                if (!data->empty() &&
-                    !stream(event.value("stream", "stdout") == "stderr",
-                            *data)) {
-                    if (!stop_sent) {
-                        nlohmann::json stop;
-                        stop["op"] = "shell.stop";
-                        stop["job_id"] = job_id;
-                        (void)client->request_json(stop.dump());
-                        stop_sent = true;
-                    }
-                }
-            }
-            if (response.contains("error") &&
-                response["error"].is_string() &&
-                !response["error"].get<std::string>().empty()) {
-                return std::unexpected(
-                    "unixd shell.poll error: " +
-                    response["error"].get<std::string>());
-            }
-            if (!response.value("finished", false)) {
-                continue;
-            }
-            if (!response.contains("result") ||
-                !response["result"].is_object()) {
-                return std::unexpected(
-                    "unixd shell.poll finished without a result");
-            }
-            libliui::native::RunResult result;
-            const auto final =
-                response["result"];
-            result.exit_code = final.value("exit_code", -1);
-            result.term_signal = final.value("term_signal", 0);
-            result.timed_out = final.value("timed_out", false);
-            result.truncated = final.value("truncated", false);
-            const auto stdout = base64_decode_main(
-                final.value("stdout_base64", ""));
-            const auto stderr = base64_decode_main(
-                final.value("stderr_base64", ""));
-            if (!stdout || !stderr) {
-                return std::unexpected(
-                    "unixd shell result has invalid base64");
-            }
-            result.stdout_text = *stdout;
-            result.stderr_text = *stderr;
-            return result;
-        }
-    };
-}
-
 // Identity of the host executing shell/fs: this machine by default, or the
 // unixd behind --unix-socket (its hello carries host_id/hostname/boot_id).
-jing::ExecHostInfo resolve_exec_host(
-    const std::optional<libliui::native::ServiceClient> &unix_client) {
-    jing::ExecHostInfo host;
-    host.kind = "local";
-    host.id = jing::local_machine_id();
-    host.hostname = jing::local_hostname();
-    host.boot_id = jing::local_boot_id();
-    if (!unix_client) {
-        return host;
-    }
-    host.kind = "remote";
-    nlohmann::json hello;
-    hello["op"] = "hello";
-    hello["protocol"] = "libliui-unix/0.1";
-    const auto response = unix_client->request_json(hello.dump());
-    if (!response) {
-        return host;
-    }
-    try {
-        const nlohmann::json parsed = nlohmann::json::parse(*response);
-        host.id = parsed.value("host_id", std::string());
-        host.hostname = parsed.value("hostname", std::string());
-        host.boot_id = parsed.value("boot_id", std::string());
-    } catch (...) {
-    }
-    return host;
-}
-
 // 远程会话 server 的第二个（及以后）客户端：server 进程已存在（rpc-server
 // 实例锁被占用），这条 ssh 通道启动的进程连到它的 Unix socket，把自己变成
 // stdin/stdout 中继，从而共享同一个 server 并作为新的客户端接入。
@@ -24378,192 +23931,6 @@ int run_rpc_server_relay(const std::string &socket_path) {
     }
     ::close(fd);
     return 0;
-}
-
-void configure_landlock_sandbox(jing::AgentSettings &settings) {
-    const std::string v = env_or("JING_LANDLOCK_SANDBOX");
-    if (v == "0" || v == "off" || v == "false" || v == "no") {
-        settings.landlock_sandbox_enabled = false;
-    }
-}
-
-void configure_native_image_adapter(jing::AgentSettings &settings) {
-    // DS-C1：默认 auto 按模型目录 input_modalities 自动开启原生视觉；
-    // JING_MODEL_IMAGE=1/on/true/yes 强制开启，=0/off/false/no 强制关闭并全部转文本占位。
-    // 默认不再注入简化 media_encoder，统一走 Agent 内置像素预算缩放/缓存/量子 offload 管线。
-    const std::string enabled = env_or("JING_MODEL_IMAGE");
-    if (enabled == "0" || enabled == "off" || enabled == "false" ||
-        enabled == "no") {
-        settings.image_input_mode = "off";
-        settings.model_media.native_image = false;
-    } else if (enabled == "1" || enabled == "true" || enabled == "on" ||
-               enabled == "yes") {
-        settings.image_input_mode = "on";
-        settings.model_media.native_image = true;
-    } else {
-        settings.image_input_mode = "auto";
-        // auto 模式下是否开启由 image_capability_lookup（模型目录）决定；
-        // 若未设置 lookup 则保留 settings.model_media.native_image 作为兼容回退。
-        settings.model_media.native_image = true;
-    }
-    const std::string detail = env_or("JING_MODEL_IMAGE_DETAIL");
-    if (detail == "low" || detail == "high" || detail == "auto") {
-        settings.image_detail = detail;
-    }
-    const std::string max_side = env_or("JING_MODEL_IMAGE_MAX_SIDE");
-    if (!max_side.empty()) {
-        char *end = nullptr;
-        const long v = std::strtol(max_side.c_str(), &end, 10);
-        if (end != max_side.c_str() && *end == '\0' && v >= 256 &&
-            v <= 4096) {
-            settings.image_max_side = static_cast<std::uint32_t>(v);
-        }
-    }
-}
-
-std::pair<std::uint32_t, std::uint32_t>
-image_dimensions_from_bytes(std::string_view b) {
-    const auto *d = reinterpret_cast<const unsigned char *>(b.data());
-    const std::size_t n = b.size();
-    auto be32 = [&](std::size_t o) -> std::uint32_t {
-        return (static_cast<std::uint32_t>(d[o]) << 24) |
-               (static_cast<std::uint32_t>(d[o + 1]) << 16) |
-               (static_cast<std::uint32_t>(d[o + 2]) << 8) |
-               static_cast<std::uint32_t>(d[o + 3]);
-    };
-    auto be16 = [&](std::size_t o) -> std::uint32_t {
-        return (static_cast<std::uint32_t>(d[o]) << 8) |
-               static_cast<std::uint32_t>(d[o + 1]);
-    };
-    if (n >= 24 && d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') {
-        return {be32(16), be32(20)};
-    }
-    if (n >= 4 && d[0] == 0xFF && d[1] == 0xD8) {
-        std::size_t pos = 2;
-        while (pos + 9 < n) {
-            if (d[pos] != 0xFF) {
-                ++pos;
-                continue;
-            }
-            const unsigned char marker = d[pos + 1];
-            if (marker == 0xD8 || marker == 0x01 ||
-                (marker >= 0xD0 && marker <= 0xD7)) {
-                pos += 2;
-                continue;
-            }
-            const std::uint32_t seg_len = be16(pos + 2);
-            if (seg_len < 2) {
-                break;
-            }
-            if ((marker >= 0xC0 && marker <= 0xC3) ||
-                (marker >= 0xC5 && marker <= 0xC7) ||
-                (marker >= 0xC9 && marker <= 0xCB) ||
-                (marker >= 0xCD && marker <= 0xCF)) {
-                return {be16(pos + 7), be16(pos + 5)};
-            }
-            pos += 2 + seg_len;
-        }
-    }
-    if (n >= 30 && std::memcmp(d, "RIFF", 4) == 0 &&
-        std::memcmp(d + 8, "WEBP", 4) == 0 &&
-        std::memcmp(d + 12, "VP8X", 4) == 0) {
-        const auto le24 = [&](std::size_t o) -> std::uint32_t {
-            return static_cast<std::uint32_t>(d[o]) |
-                   (static_cast<std::uint32_t>(d[o + 1]) << 8) |
-                   (static_cast<std::uint32_t>(d[o + 2]) << 16);
-        };
-        return {1u + le24(24), 1u + le24(27)};
-    }
-    return {0, 0};
-}
-
-std::expected<std::vector<jing::AgentMediaDescriptor>, std::string>
-prompt_image_attachment(const nlohmann::json &command,
-                        jing::SessionStore &store) {
-    constexpr std::uint64_t max_image_bytes = 16u * 1024u * 1024u;
-    const bool has_artifact = command.contains("image_artifact_id");
-    const bool has_path = command.contains("image_path");
-    if (!has_artifact && !has_path) {
-        return std::vector<jing::AgentMediaDescriptor>{};
-    }
-    if (has_artifact == has_path) {
-        return std::unexpected(
-            "prompt 只能指定一个 image_artifact_id 或 image_path");
-    }
-    std::string artifact_id;
-    std::string mime;
-    std::pair<std::uint32_t, std::uint32_t> dims{0, 0};
-    if (has_artifact) {
-        if (const auto head = store.read_artifact(command["image_artifact_id"].get<std::string>(), 0, 65536);
-            head.has_value()) {
-            dims = image_dimensions_from_bytes(std::string_view(*head));
-        }
-        if (!command["image_artifact_id"].is_string()) {
-            return std::unexpected("image_artifact_id 必须是字符串");
-        }
-        artifact_id = command["image_artifact_id"].get<std::string>();
-        const auto info = store.artifact_info(artifact_id);
-        if (!info || info->size == 0 || info->size > max_image_bytes) {
-            return std::unexpected("图片 artifact 不存在、为空或超过 16 MiB");
-        }
-        mime = info->media_type;
-    } else {
-        if (!command["image_path"].is_string()) {
-            return std::unexpected("image_path 必须是字符串");
-        }
-        const std::string path = command["image_path"].get<std::string>();
-        if (path.empty()) {
-            return std::unexpected("image_path 不能为空");
-        }
-        std::ifstream input(path, std::ios::binary | std::ios::ate);
-        if (!input) {
-            return std::unexpected("无法打开图片文件: " + path);
-        }
-        const auto end = input.tellg();
-        if (end <= 0 || static_cast<std::uint64_t>(end) > max_image_bytes) {
-            return std::unexpected("图片文件为空或超过 16 MiB");
-        }
-        std::string bytes(static_cast<std::size_t>(end), '\0');
-        input.seekg(0);
-        input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        if (!input || static_cast<std::size_t>(input.gcount()) != bytes.size()) {
-            return std::unexpected("图片文件读取失败: " + path);
-        }
-        const auto *data =
-            reinterpret_cast<const unsigned char *>(bytes.data());
-        if (bytes.size() >= 8 && data[0] == 0x89 && data[1] == 'P' &&
-            data[2] == 'N' && data[3] == 'G' && data[4] == 0x0d &&
-            data[5] == 0x0a && data[6] == 0x1a && data[7] == 0x0a) {
-            mime = "image/png";
-        } else if (bytes.size() >= 3 && data[0] == 0xff && data[1] == 0xd8 &&
-                   data[2] == 0xff) {
-            mime = "image/jpeg";
-        } else if (bytes.size() >= 12 && std::memcmp(data, "RIFF", 4) == 0 &&
-                   std::memcmp(data + 8, "WEBP", 4) == 0) {
-            mime = "image/webp";
-        } else {
-            return std::unexpected(
-                "仅支持 PNG、JPEG、WebP 图片；raw BGRA8 请先编码为 PNG/JPEG");
-        }
-        auto stored = store.put_artifact(bytes, mime);
-        if (!stored) {
-            return std::unexpected("图片 artifact 保存失败: " + stored.error());
-        }
-        artifact_id = stored->id;
-        dims = image_dimensions_from_bytes(bytes);
-    }
-    if (mime != "image/png" && mime != "image/jpeg" && mime != "image/webp") {
-        return std::unexpected(
-            "模型图片 artifact 需要 image/png、image/jpeg 或 image/webp；raw BGRA8 请先编码");
-    }
-    jing::AgentMediaDescriptor media;
-    media.kind = jing::AgentMediaKind::image;
-    media.transport = jing::AgentMediaTransport::artifact;
-    media.artifact_id = std::move(artifact_id);
-    media.mime = std::move(mime);
-    media.width = dims.first;
-    media.height = dims.second;
-    return std::vector<jing::AgentMediaDescriptor>{std::move(media)};
 }
 
 int run_rpc_mode(jing::AgentSettings settings,
