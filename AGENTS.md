@@ -857,7 +857,7 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
   - **注意凭据差异**：`note` 本地原有的 `deepseek-account.json` token 已过期（401 `invalid dsh token`，在 note 顺带验证了
     新二进制 `DS-A5` 的 401 中文提示准确）；本机 `/home/wrz/.local/state/libliui/jing/deepseek-account.json` 的 token 当前有效
     （本机实测回复正常），在 `note` 真机冒烟可通过加密 scp 临时复制本机该文件到临时目录使用、用完立即删除临时副本。
-  - 前端 `FE` 完成后需再打最终 `main` 两包在 `note` 做一次终验更新安装（本机绝不执行 `pacman -U` 景本体）。
+  - **【已完成最终终验】**前端 `FE-00`～`FE-12` 全部完成后，已用最终 `main`（commit `009f763`）在干净 `BUILDDIR`/`PKGDEST`/`SRCDEST` 下重新 `makepkg` 打出最终双包（持久备份于 `/home/wrz/jing/pkgs-arch-final/`），在 `note` 正常 `sudo -S pacman -U` 同装两包并重启服务（均 active），并在 `note` 完成终验：后端独立临时 `JING_STATE_DIR` 下 DeepSeek 工具闭环（输出 `note-final-ok`）+ 同会话图片视觉（`蓝色`）+ `read_only` Landlock 写拦截全部通过；并在 `note` **真实 Wayland（`/run/user/1000/wayland-1`）** 下用新装 `/usr/bin/libliui_jing` 运行 `tests/jing/test_jing_contract.py` **rc=0 全过**且用 `scripts/lap` 实拍 GUI 界面确认组件化浅色卡片界面在目标机正常渲染。临时凭据副本、临时状态与测试目录已全部清理，正式服务保持运行。
 - 景 `FE-03` 交互状态桥与去 `busy_` 一刀切禁用（2027-01-01）：
   - **统一按钮行为桥**：在 `App` 增加 `draw_tracked_button(canvas, rect, desc, action_node = nullptr)`，把
     `app_window_core.cpp`（36 处）与 `app_panels.cpp`（16 处）全部 52 处 `libliui::ui::draw_button` 改走它；内部登记

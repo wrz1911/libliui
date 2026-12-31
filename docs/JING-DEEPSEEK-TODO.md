@@ -1700,8 +1700,26 @@
       探针文件**未被创建**，模型报告收到 `Permission denied`（写入被 Landlock 拒绝）——在目标机内核 7.3（ABI 11）上沙箱真实生效。
   - **清理核验**：临时 `JING_STATE_DIR`、`work_dir` 与中转凭据文件全部删除无残留；`note` 正式两个用户服务保持 `active`，
     正式状态目录未受任何写入影响。
-  - **后续更新约定**：当前安装实测覆盖了全部后端协议/多模态与 `ARCH` 系列关键链路；前端 `FE` 系列全部完成后，将再按同一标准
-    流程用最终 `main` 重新打双包在 `note` 更新安装并做一次终验冒烟。
+  - **【已完成】最终前端全量完成后的目标机终验（commit `009f763`，2027-01-01）**：
+    - 在全部 `FE-00`～`FE-12` 完成并推送后，基于 `main`（`009f763`）在全新干净目录（`BUILDDIR=/tmp/jing-pkg-final-009f763/build`、
+      `PKGDEST=.../pkg`、`SRCDEST=.../src`）用 `packaging/arch/PKGBUILD` 执行 `makepkg -f --noconfirm` 打出最终双包（rc=0）：
+      - `libliui-0.1.0-1-x86_64.pkg.tar.zst` sha256 `d946b064eac7e5ba847f8db41d89ce2ce0e836ef77d8547ef0e3c84d1450c49e`；
+      - `libliui-jing-0.1.0-1-x86_64.pkg.tar.zst` sha256 `d515d806175fb2f910310f9dfa97bcb0356a596d9c00e4cd0b82e5f7498693af`；
+      持久备份于 `/home/wrz/jing/pkgs-arch-final/`（含 `SHA256SUMS.txt`）。本机未执行任何景包 `pacman -U`。
+    - 推送至 `note:/home/wrz/jing-pkg-final-009f763/` 核对两端 sha256 完全一致；密码经 `/home/wrz/.secrets/note-sudo` 读入内存
+      由 `sudo -S` stdin 传入（未出现在命令行/日志/仓库）。先停 `libliui-jing-rpc`/`libliui-unixd` 确认无残留进程，再用**同一条**
+      `sudo -S pacman -U --noconfirm` 同装两包（rc=0），重启两个用户服务均确认 `active`，`/usr/bin/libliui_jing` 更新为新二进制
+      （mtime `2027-01-01 06:51:42`）。
+    - **后端真机终验**（隔离临时 `JING_STATE_DIR` + 临时 `work_dir`）：`deepseek-flash` shell 工具执行返回 `note-final-ok`（exit_code 0）；
+      同会话第 2 轮传蓝色 PNG `image_path` 正确回答 `蓝色`（含工具调用与 `reasoning_content` 的历史回传 200 通过 + 视觉正常）；
+      `read_only` 下 Landlock 写重定向被内核拦截、探针文件未生成（`probe_file_exists=False`）。
+    - **前端 GUI 真机终验（目标机真实 Wayland）**：`note` 桌面存在 `/run/user/1000/wayland-1` socket，直接在 `note` 上用
+      `WAYLAND_DISPLAY=wayland-1` 对新安装 `/usr/bin/libliui_jing` 运行仓库契约测试 `tests/jing/test_jing_contract.py`
+      得到 **rc=0 全部通过**（核心 ID、bounds 中心点击一致性、5 个设置页签动态族、19 个命令注册与外部 action）；并通过 `scripts/lap`
+      在目标机真实 Wayland 下实拍浅色界面截图，确认用户卡片、思考折叠卡片、代码块头部栏、右栏分段与终端卡片、圆角 Composer 与
+      `menu_button` 在目标机安装版二进制上渲染完全正常。
+    - **清理核验**：临时凭据中转文件（复制入临时目录后即删）、临时 `JING_STATE_DIR`/`work_dir` 与远端临时测试目录均已彻底清理无残留；
+      `note` 正式 `libliui-jing-rpc.service` 与 `libliui-unixd.service` 保持 `active`，正式状态目录未受污染。至此全部后端与前端目标机终验完成。
 
 ### 7.1 批次划分（考虑返工成本的最优顺序，非单纯按编号顺序）
 
