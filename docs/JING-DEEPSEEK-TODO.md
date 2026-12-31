@@ -399,7 +399,6 @@
 
 ### DS-B1 接入 `GET /models` 动态模型发现与能力元数据（已完成，2027-01-01）
 
-
 > **线上 `/models` 实测快照（2027-01-01，`GET https://api.deepseek.com/models` 返回 200）**：仅含 `deepseek-flash` 与 `deepseek-v4-pro` 两个 id。`deepseek-flash`：`context_window=1048576`、`max_output_tokens=393216`、`input_modalities=["text","image"]`、`output_modalities=["text"]`、`api_capabilities.anthropic_messages.system_prompt_update="in-history"`、`tool_update="addition-only"`；`deepseek-v4-pro`：`context_window=1048576`、`max_output_tokens=393216`、`input_modalities=["text"]`、`system_prompt_update="leading-only"`、`tool_update="leading-only"`。即 **flash 有原生视觉能力而 v4-pro 是纯文本**，且窗口为 1M 而非旧值。
 - **官方依据**：[获取模型列表](https://api-docs.deepseek.com/zh-cn/api/list-models)
   （`GET https://api.deepseek.com/models`）每个模型返回：
@@ -1392,7 +1391,7 @@
   里；本次改动涉及的 `tests/jing/test_jing_rpc*.py` 与远程会话测试按单脚本增量跑通，
   并通过 LAP 连接验证状态/会话推送（不默认全量跑全部 RPC 测试）。
 
-### ARCH-9 规范文档与代码/历史决策自相矛盾，契约可读性下降（进行中：第 1 点与 §6.7/§12 对齐已完成，第 2 点历史流水归档待办）
+### ARCH-9 规范文档与代码/历史决策自相矛盾，契约可读性下降（进行中：第 1、2 点纯文档校准与归档已完成，第 3 点源码注释核对随下一代码提交完成）
 
 - **具体证据（已验证）**：
   1. [`JING.md`](JING.md) §7“明确不做”第 492 行写着“**不做网络服务端、桌面全局
@@ -1427,6 +1426,14 @@
 > 校准为“不做防同 uid 读取的保密型沙箱”，并说明已落地的 Landlock 执行沙箱只约束文件写入不承担数据保密。
 > 第 3 点中 `reasoning_content` 与权限分类器过时注释已随 `DS-A1`/`ARCH-7` 代码修改清理；第 2 点 §4 历史首版
 > 验收流水迁移至 `docs/history/` 归档留待 `ARCH-9` 收口轮执行。
+
+> **进度补充（2027-01-01，纯文档提交）**：第 2 点历史流水归档完成。`JING.md` §4 的 129–151 行
+> 首版定位契约保留在正文，原 153–266 行“当前首版状态”与“后续阶段”流水（约 110 行 B-xxx/`jing.*`
+> 里程碑过程记录）已原样迁入 [`history/JING-FIRST-SLICE-ACCEPTANCE.md`](history/JING-FIRST-SLICE-ACCEPTANCE.md)
+> （内部相对链接已改为 `../` 前缀），§4 原位仅保留指向链接与当前契约查阅指引；同步校准 `JING.md` §1
+> “无头端不是 Agent Host”表述以区分 `libliui-unixd` 系统能力端与景自身 `--mode rpc --serve --headless`
+> 会话服务，并在 `docs/history/README.md` 索引登记。第 3 点涉及 `agent.cpp` 等源码注释修改，按增量纪律
+> 放入紧随的代码提交中完成（不混入纯文档提交）。
 
 ---
 

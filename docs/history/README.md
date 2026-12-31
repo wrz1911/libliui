@@ -39,5 +39,8 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
   恢复的旧巩固清单；当前状态已并入
   [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)，研究证据在
   [`JING-RESEARCH.md`](JING-RESEARCH.md)。
+- [JING-FIRST-SLICE-ACCEPTANCE](JING-FIRST-SLICE-ACCEPTANCE.md)：景首版垂直切片的
+  早期里程碑验收流水与后续阶段原始记录；当前规范与契约在 [`../JING.md`](../JING.md)，
+  当前状态摘要在 [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)。
 
 归档文件的相对链接仍按历史路径保留；如果目标已经迁移，以当前文档地图为准。
