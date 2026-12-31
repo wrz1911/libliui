@@ -1016,7 +1016,7 @@
   面板节点状态无回归（不跑全量 CTest）；拆分提交与功能提交分开（避免一次
   commit 既移动代码又改逻辑导致 review 困难）。
 
-### ARCH-2 模型 Provider 用字符串二分硬编码，模型行为散落在几十个 if/else（所有适配事故的根源）
+### ARCH-2 模型 Provider 用字符串二分硬编码，模型行为散落在几十个 if/else（所有适配事故的根源）（已完成，2027-01-01）
 
 - **现状（已验证）**：
   - 系统只有 `settings_.provider` 字符串（`"kimi"` vs 其他），请求 endpoint 选择、
@@ -1071,6 +1071,21 @@
   URL、鉴权头、`reasoning_content` 保留策略、模型 id 四者始终一致；源码中不再
   存在按模型名前缀临时决定 endpoint 的分支（`is_kimi_model` 只用于兼容旧配置
   迁移或收进 `resolve_model_profile` 一处）。
+
+> **实施记录（2027-01-01）**：
+> - 落地集中路由解析入口 `resolve_model_route`（`ModelRouteProfile` 快照，与 `DS-B1` 的目录能力
+>   `ResolvedModelProfile` 配合）并替换 `agent.cpp` 全部 12 处 `provider == "kimi"` 裸比较；`build_model_request`
+>   内部直接按 `request["model"]` 解析路由选择 endpoint 与鉴权凭据，形成请求级双保险（不依赖调用方手动同步
+>   `settings.provider`）；`apply_route_request_fields` 在初次构造与每次 fallback 切候选时统一原子刷新
+>   `model`/`title`/`user_id`/`reasoning_effort`（Kimi 自动 none→low）/`prompt_cache_options` 与消息副本。
+> - `reasoning_content` 回传策略统一对所有模型保留（`DS-A1` 已落地，`ChatCompletionStream::response()` 统一写入，
+>   不再按 provider 分叉）；图片视觉能力按模型目录 `supports_image` 判定（`DS-C1` 已落地）；`main.cpp` 的
+>   `is_kimi_model` 仅用于兼容旧配置/UI 默认提示与模型 lambda 的 `current.provider` 预设（`build_model_request`
+>   还会再按 `req.model` 校正一次），endpoint 选择本身集中在 `build_model_request` 一处。
+> - 验证：`ctest -R '^jing\.agent$'` 1/1 通过。新增跨 provider 真实 HTTP 端到端测试：主模型 `deepseek-flash`
+>   （`reasoning_effort=none`）收到 503 后 fallback 到 `kimi-k3.1-pro`，模型 lambda **故意不手动改 `provider`**，
+>   仍由 `build_model_request` 把请求发往 `kimi_endpoint`、携带 `Authorization: Bearer <kimi_api_key>`、`model`
+>   为 `kimi-k3.1-pro`、`reasoning_effort` 自动提升为 `low`、无 `latest_reminder` 且带 `prompt_cache_options`。
 
 ### ARCH-3 错误处理靠拼接字符串再“扫数字/找子串”猜原因（结构化分类已落地，2027-01-01）
 

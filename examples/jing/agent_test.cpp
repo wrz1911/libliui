@@ -7446,5 +7446,98 @@ int main() {
         }
     }
 
+    {
+        // ARCH-2：统一路由快照与跨 provider fallback 时 URL/凭据/思考档位/消息一致。
+        const auto r1 = jing::resolve_model_route("deepseek-flash", "deepseek", "none");
+        const auto r2 = jing::resolve_model_route("kimi-k3.1-pro", "deepseek", "none");
+        const auto r3 = jing::resolve_model_route("deepseek-flash", "kimi", "low");
+        const auto r4 = jing::resolve_model_route("moonshot-v1-8k", "kimi", "none");
+        check(!r1.is_kimi && r1.send_user_id && r1.reasoning_effort == "none" &&
+                  r2.is_kimi && !r2.send_user_id && r2.reasoning_effort == "low" &&
+                  !r3.is_kimi && r3.send_user_id &&
+                  r4.is_kimi && r4.reasoning_effort == "low",
+              "resolve_model_route handles deepseek/kimi ids, none->low mapping and fallback override both ways");
+
+        // 两个独立本地假 HTTP 服务：DeepSeek 端返回 503 触发 fallback；Kimi 端验证收到请求与凭据/参数正确。
+        int ds_hits = 0, kimi_hits = 0;
+        std::string kimi_auth_header;
+        nlohmann::json kimi_body;
+        LocalHttpServer ds_srv([&](int conn) {
+            LocalHttpServer::drain_request(conn);
+            ++ds_hits;
+            const std::string b = "{\"error\":{\"message\":\"primary deepseek down\"}}";
+            const std::string resp = "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: " +
+                                     std::to_string(b.size()) + "\r\nConnection: close\r\n\r\n" + b;
+            (void)LocalHttpServer::send_all(conn, resp);
+        });
+        LocalHttpServer kimi_srv([&](int conn) {
+            std::string req;
+            char buf[8192];
+            while (req.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t n = ::recv(conn, buf, sizeof(buf), 0);
+                if (n <= 0) break;
+                req.append(buf, static_cast<std::size_t>(n));
+            }
+            const std::size_t he = req.find("\r\n\r\n");
+            const std::string hdr = req.substr(0, he);
+            std::size_t cl = 0;
+            const std::size_t cp = hdr.find("Content-Length:");
+            if (cp != std::string::npos) cl = static_cast<std::size_t>(std::stoull(hdr.substr(cp + 15)));
+            while (req.size() < he + 4 + cl) {
+                const ssize_t n = ::recv(conn, buf, sizeof(buf), 0);
+                if (n <= 0) break;
+                req.append(buf, static_cast<std::size_t>(n));
+            }
+            ++kimi_hits;
+            const std::size_t ap = hdr.find("Authorization:");
+            if (ap != std::string::npos) {
+                const std::size_t ae = hdr.find("\r\n", ap);
+                kimi_auth_header = hdr.substr(ap + 15, ae - (ap + 15));
+                while (!kimi_auth_header.empty() && kimi_auth_header.front() == ' ') kimi_auth_header.erase(kimi_auth_header.begin());
+            }
+            kimi_body = nlohmann::json::parse(req.substr(he + 4));
+            const std::string sse = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"kimi fallback ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":4}}\n\ndata: [DONE]\n\n";
+            const std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " +
+                                     std::to_string(sse.size()) + "\r\nConnection: close\r\n\r\n" + sse;
+            (void)LocalHttpServer::send_all(conn, resp);
+        });
+        check(ds_srv.fd >= 0 && kimi_srv.fd >= 0, "cross-provider fallback fake servers listening");
+        if (ds_srv.fd >= 0 && kimi_srv.fd >= 0) {
+            jing::AgentSettings st = settings;
+            st.provider = "deepseek";
+            st.model = "deepseek-flash";
+            st.endpoint = ds_srv.url();
+            st.kimi_endpoint = kimi_srv.url();
+            st.kimi_api_key = "kimi-route-key-999";
+            st.api_key = "deepseek-route-key-111";
+            st.account_token.clear();
+            st.auth_mode = "api_key";
+            st.reasoning_effort = "none";  // DeepSeek none；fallback 到 Kimi 后应被自动提升为 low
+            st.fallback_models = {"kimi-k3.1-pro"};
+            st.model_retry_limit = 0;      // 503 立即切候选模型
+
+            // 模拟标准 model_ 传输：故意保持外层 settings.provider 原样，仅把 req 传给 perform_openai_stream，
+            // 验证 Agent 内 apply_route_request_fields 与 build_model_request 内部路由推导双保险。
+            jing::Agent ag(
+                st,
+                [st](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                    jing::AgentSettings cur = st;
+                    // 故意不手动改 cur.provider，完全靠 build_model_request 根据 req["model"] 路由推导
+                    return jing::perform_openai_stream(
+                        cur, req, [](jing::ModelDeltaKind, std::string_view) {});
+                },
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            check(ag.run_turn("跨 provider fallback 测试") &&
+                      ds_hits == 1 && kimi_hits == 1 &&
+                      kimi_auth_header == "Bearer kimi-route-key-999" &&
+                      kimi_body.value("model", "") == "kimi-k3.1-pro" &&
+                      kimi_body.value("reasoning_effort", "") == "low" &&
+                      kimi_body.dump().find("latest_reminder") == std::string::npos &&
+                      kimi_body.dump().find("prompt_cache_options") != std::string::npos,
+                  "cross-provider fallback switches URL, auth header, effort none->low, no reminder and prompt_cache_options together");
+        }
+    }
+
     return failures == 0 ? 0 : 1;
 }

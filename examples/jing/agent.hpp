@@ -65,6 +65,23 @@ parse_permission_mode(std::string_view key) noexcept {
 // 单次模型请求的结构化传输诊断（应用层内部使用，不进入公共 C ABI）。
 // 由真实传输 perform_openai_stream 写入，调用方通过 record_model_diagnostics
 // 交给对应 Agent 实例，避免多会话并发共享同一可变诊断状态。
+// 模型请求路由与能力统一快照（ARCH-2）：由模型 id、配置 provider 与思考档位统一解析，
+// 消除散落的 provider == "kimi" 字符串比较与 fallback 时字段不同步。
+struct ModelRouteProfile {
+    std::string provider = "deepseek";  // 规范化路由："deepseek" 或 "kimi"
+    bool is_kimi = false;
+    bool send_user_id = false;           // DeepSeek 顶层 user_id 是否发送
+    bool supports_reminder_role = false; // latest_reminder 角色
+    bool supports_document_file = false; // DeepSeek file_id 文档引用块
+    bool supports_web_tools = false;     // 服务端联网工具
+    bool supports_native_title = false;  // 首轮 title.enabled
+    std::string reasoning_effort;        // 映射后的思考档位（Kimi 不支持 none 自动提升 low）
+};
+
+[[nodiscard]] ModelRouteProfile resolve_model_route(
+    std::string_view model, std::string_view configured_provider,
+    std::string_view configured_effort = {});
+
 // 结构化模型错误类别（ARCH-3）：传输与 Agent 重试只依据该枚举与 http_status 判断，
 // 不再通过扫描人类可读错误文案中的数字或子串猜测控制流。
 enum class ModelErrorKind {

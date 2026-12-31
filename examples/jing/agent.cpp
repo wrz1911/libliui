@@ -995,6 +995,28 @@ bool model_error_kind_retryable(ModelErrorKind kind, int http_status) {
     return false;
 }
 
+ModelRouteProfile resolve_model_route(std::string_view model,
+                                      std::string_view configured_provider,
+                                      std::string_view configured_effort) {
+    ModelRouteProfile r;
+    // 模型 id 优先：kimi- 前缀恒为 Kimi；configured_provider == "kimi" 且非 DeepSeek 模型时兼容
+    // 不带 kimi- 前缀的自定义 Moonshot 模型 id；fallback 切到 deepseek- 模型时绝不因旧 provider 误判为 Kimi。
+    const bool model_is_deepseek = model.rfind("deepseek-", 0) == 0;
+    r.is_kimi = (model.rfind("kimi-", 0) == 0) ||
+                (configured_provider == "kimi" && !model_is_deepseek);
+    r.provider = r.is_kimi ? "kimi" : "deepseek";
+    r.send_user_id = !r.is_kimi;
+    r.supports_reminder_role = model_supports_latest_reminder(model);
+    r.supports_document_file = !r.is_kimi;
+    r.supports_web_tools = model_supports_web_chat_tools(model);
+    r.supports_native_title = model_supports_native_title(model);
+    r.reasoning_effort = std::string(configured_effort);
+    if (r.is_kimi && r.reasoning_effort == "none") {
+        r.reasoning_effort = "low";
+    }
+    return r;
+}
+
 bool model_supports_web_chat_tools(std::string_view model) {
     // 官方 web_tools 文档：服务端联网工具请使用 deepseek-flash（deepseek-v4-pro 不支持）。
     return model == "deepseek-flash" ||
@@ -2937,7 +2959,10 @@ append_auth_headers(const AgentSettings &settings,
 std::expected<libliui::net::Request, std::string>
 build_model_request(const AgentSettings &settings,
                     const nlohmann::json &request) {
-    const bool kimi = settings.provider == "kimi";
+    const std::string req_model =
+        request.contains("model") && request["model"].is_string()
+            ? request["model"].get<std::string>() : settings.model;
+    const bool kimi = resolve_model_route(req_model, settings.provider).is_kimi;
     AgentSettings creds = settings;
     if (!kimi) {
         if (settings.auth_mode == "api_key") {
@@ -6905,19 +6930,22 @@ bool Agent::compact_context(std::size_t budget,
                     "已确认的决定、重要事实、文件和路径、执行的命令与关键结果、"
                     "未完成的步骤和错误。不要编造，不要输出寒暄；只输出摘要"
                     "正文，不要调用工具。"}});
-        if (settings_.provider != "kimi") {
+        const std::string sum_model =
+            model.empty() ? settings_.model : model;
+        const auto sum_route =
+            resolve_model_route(sum_model, settings_.provider);
+        if (!sum_route.is_kimi) {
             strip_reasoning_content(summary_messages);
         }
         nlohmann::json request = {
-            {"model", model.empty() ? settings_.model : model},
+            {"model", sum_model},
             {"messages", std::move(summary_messages)},
             {"stream", true},
             {"stream_options",
-             {{"include_usage", settings_.provider == "kimi"}}},
+             {{"include_usage", sum_route.is_kimi}}},
             {"temperature", 0},
             {"max_tokens", settings_.summary_max_tokens},
-            {"reasoning_effort",
-             settings_.provider == "kimi" ? "low" : "none"},
+            {"reasoning_effort", sum_route.is_kimi ? "low" : "none"},
         };
         if (!summary_tools.empty()) {
             // 保留与主请求一致的 tools schema 前缀以命中上下文硬盘缓存，
@@ -6925,7 +6953,7 @@ bool Agent::compact_context(std::size_t budget,
             request["tools"] = summary_tools;
             request["tool_choice"] = "none";
         }
-        if (settings_.provider == "kimi" &&
+        if (sum_route.is_kimi &&
             kimi_cache_write_supported(
                 model.empty() ? settings_.model : model)) {
             request["prompt_cache_options"] =
@@ -8611,8 +8639,8 @@ std::string Agent::kimi_batch(std::string_view arguments) {
             jsonl = parsed["jsonl"].get<std::string>();
         } else {
             const std::string default_model =
-                settings_.provider == "kimi" ? settings_.model
-                                             : std::string{};
+                resolve_model_route(settings_.model, settings_.provider).is_kimi
+                    ? settings_.model : std::string{};
             auto built = build_kimi_batch_jsonl(
                 parsed.value("requests", nlohmann::json::array()),
                 default_model);
@@ -9196,8 +9224,7 @@ void Agent::emit_turn_cancelled() const {
 std::expected<AgentMediaDescriptor, std::string>
 Agent::prepare_document_media(std::string_view file_path,
                               std::string_view purpose_requested) {
-    if (settings_.provider == "kimi" ||
-        settings_.model.rfind("kimi-", 0) == 0) {
+    if (resolve_model_route(settings_.model, settings_.provider).is_kimi) {
         return std::unexpected(
             "当前会话使用 Kimi 模型，不支持 DeepSeek Files 文档解析；请切换到 deepseek-flash 或 deepseek-v4-pro 模型后再发送文档");
     }
@@ -9348,8 +9375,8 @@ Agent::encode_media_messages(nlohmann::json &messages,
                     fname = item["metadata"].value("filename", fname);
                     purp = item["metadata"].value("purpose", "");
                 }
-                const bool is_kimi = settings_.provider == "kimi" ||
-                                     active.rfind("kimi-", 0) == 0;
+                const bool is_kimi = !resolve_model_route(
+                    active, settings_.provider).supports_document_file;
                 if (!fid.empty() && !is_kimi) {
                     doc_blocks_by_msg[mi].push_back(
                         {{"type", "file"}, {"file_id", fid}});
@@ -9879,8 +9906,8 @@ Agent::encode_media_messages(nlohmann::json &messages,
 bool Agent::run_web_chat_turn_impl(
     std::string_view wish, const std::vector<AgentMediaDescriptor> &media) {
     const std::string active_model = settings_.model;
-    if (settings_.provider == "kimi" ||
-        !model_supports_web_chat_tools(active_model)) {
+    const auto wc_route = resolve_model_route(active_model, settings_.provider);
+    if (wc_route.is_kimi || !wc_route.supports_web_tools) {
         emit(AgentEventKind::error, "联网模式提示",
              "服务端联网问答模式仅支持 DeepSeek 的 deepseek-flash 模型"
              "（deepseek-v4-pro 与 Kimi 不支持）；请切换到 deepseek-flash 或在设置中关闭联网问答模式。");
@@ -10353,8 +10380,7 @@ bool Agent::run_turn_impl(std::string_view wish,
                     message.value("role", "") == "latest_reminder") {
                     // latest_reminder 后必须紧跟 user；Kimi 及不支持该角色的模型（如
                     // deepseek-v4-pro，含 fallback 切到该模型的情况）一律过滤；孤儿跳过。
-                    if (settings_.provider == "kimi" ||
-                        reminder_disabled_for_turn ||
+                    if (reminder_disabled_for_turn ||
                         !model_supports_latest_reminder(active_model) ||
                         i + 1 >= context.size() ||
                         !context[i + 1].is_object() ||
@@ -10388,6 +10414,37 @@ bool Agent::run_turn_impl(std::string_view wish,
                 }
             }
         }
+        // ARCH-2：统一按目标模型解析 ModelRouteProfile 路由快照，原子填充模型相关请求字段；
+        // 初次构造与 fallback 切换候选模型共用同一函数，杜绝字段残留与不同步。
+        const auto apply_route_request_fields =
+            [&](nlohmann::json &req, const std::string &target_model,
+                bool allow_title) {
+            const auto route = resolve_model_route(
+                target_model, settings_.provider, settings_.reasoning_effort);
+            req["model"] = target_model;
+            if (allow_title && settings_.native_title &&
+                route.supports_native_title) {
+                req["title"] = {{"enabled", true}};
+            } else {
+                req.erase("title");
+            }
+            if (route.send_user_id && !settings_.anonymous_user_id.empty()) {
+                req["user_id"] = settings_.anonymous_user_id;
+            } else {
+                req.erase("user_id");
+            }
+            if (!route.reasoning_effort.empty()) {
+                req["reasoning_effort"] = route.reasoning_effort;
+            } else {
+                req.erase("reasoning_effort");
+            }
+            if (route.is_kimi &&
+                kimi_cache_write_supported(target_model)) {
+                req["prompt_cache_options"] = kimi_cache_options(settings_);
+            } else {
+                req.erase("prompt_cache_options");
+            }
+        };
         nlohmann::json request = {
             {"model", active_model},
             {"messages", rebuild_messages(true)},
@@ -10396,21 +10453,7 @@ bool Agent::run_turn_impl(std::string_view wish,
             {"stream", true},
             {"stream_options", {{"include_usage", true}}},
         };
-        if (want_native_title) {
-            request["title"] = {{"enabled", true}};
-        }
-        if (settings_.provider != "kimi" &&
-            !settings_.anonymous_user_id.empty()) {
-            request["user_id"] = settings_.anonymous_user_id;
-        }
-        if (!settings_.reasoning_effort.empty()) {
-            request["reasoning_effort"] = settings_.reasoning_effort;
-        }
-        if (settings_.provider == "kimi" &&
-            kimi_cache_write_supported(active_model)) {
-            request["prompt_cache_options"] =
-                kimi_cache_options(settings_);
-        }
+        apply_route_request_fields(request, active_model, want_native_title);
         const bool request_has_media = std::any_of(
             request["messages"].begin(), request["messages"].end(),
             [](const nlohmann::json &message) {
@@ -10450,10 +10493,10 @@ bool Agent::run_turn_impl(std::string_view wish,
         for (std::size_t candidate_index = 0;; ++candidate_index) {
             const std::string candidate = model_candidates[candidate_index];
             if (candidate != active_model) {
-                request["model"] = candidate;
                 active_model = candidate;
-                // 切换备用模型后同步按新模型重建消息副本（如切到 Kimi 时
-                // 剥离 DeepSeek 专属的 latest_reminder）并重新编码媒体（视觉↔纯文本切换）。
+                // ARCH-2：切换候选模型时原子刷新全部路由字段（provider/思考档位/user_id/缓存参数），
+                // 并按新模型重建消息副本与媒体编码（剥离 latest_reminder 等不兼容角色）。
+                apply_route_request_fields(request, active_model, false);
                 request["messages"] = rebuild_messages(true);
                 (void)encode_media_messages(request["messages"], candidate);
             }

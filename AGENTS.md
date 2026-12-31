@@ -496,6 +496,19 @@
   时回退固定字面量子串匹配。**取舍记录**：为兼容现有大量返回 `std::expected<json, std::string>` 的
   `model_` 测试 lambda，`model_` 回调返回签名保持 `std::string` 错误消息不变，结构化 `ModelErrorKind`
   统一经 `ModelRequestDiagnostics` 通道传递（控制流 100% 走结构化字段，`std::string` 仅作展示文本）。
+- 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
+  `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
+  namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、
+  `supports_document_file`、`supports_web_tools`、`supports_native_title`、映射后的 `reasoning_effort`）。
+  路由判定规则：模型 id 以 `kimi-` 开头恒为 Kimi；`configured_provider == "kimi"` 且模型非 `deepseek-` 开头时
+  兼容不带 `kimi-` 前缀的自定义 Moonshot 模型 id；**模型 id 优先于旧 `configured_provider`**，使 fallback 在
+  Kimi↔DeepSeek 间双向切换都不会被旧 provider 字段带偏（Kimi 的 `none` 思考档位自动映射为 `low`）。
+  `build_model_request` 按 `request["model"]` 与 `settings.provider` 调 `resolve_model_route` 推导 `kimi`，
+  从而 URL（`kimi_endpoint` vs `endpoint`）与鉴权头（Bearer `kimi_api_key` vs 账号 token/API key）始终与实际
+  请求模型一致。`agent.cpp` 原 12 处 `settings_.provider == "kimi"` 裸比较已全部收敛到 `resolve_model_route`
+  结构化字段或能力函数。`run_turn_impl` 抽出 `apply_route_request_fields(req, target_model, allow_title)`
+  在初次构造请求与**每次 fallback 切换候选模型**时共用，原子设置/清理 `model`、`title`（fallback 不重开）、
+  `user_id`、`reasoning_effort`、`prompt_cache_options` 并重建消息与媒体编码。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧
