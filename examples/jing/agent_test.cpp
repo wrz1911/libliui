@@ -7539,5 +7539,281 @@ int main() {
         }
     }
 
+
+    {
+        // ARCH-5-1：连续只读白名单工具真实并发重叠执行，完成先后乱序但 history 与事件严格按原顺序。
+        jing::AgentSettings s = settings;
+        s.readonly_tool_concurrency = 3;
+        std::atomic<int> model_calls{0};
+        std::atomic<int> in_flight{0};
+        std::atomic<int> max_in_flight{0};
+        std::atomic<int> active_queries{0};
+        auto model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            const int call_no = model_calls.fetch_add(1) + 1;
+            if (call_no == 1) {
+                nlohmann::json r = assistant_text_response("");
+                r["choices"][0]["finish_reason"] = "tool_calls";
+                nlohmann::json arr = nlohmann::json::array();
+                for (int k = 0; k < 5; ++k) {
+                    arr.push_back({{"id", "par-" + std::to_string(k)},
+                                   {"type", "function"},
+                                   {"function", {{"name", "session_search"},
+                                                 {"arguments", "{\"query\":\"q" + std::to_string(k) + "\"}"}}}});
+                }
+                r["choices"][0]["message"]["tool_calls"] = std::move(arr);
+                return r;
+            }
+            return assistant_text_response("并发查询汇总完成");
+        };
+        s.search_sessions =
+            [&](std::string_view query, std::string_view, std::size_t,
+                std::int64_t, std::int64_t, std::string_view,
+                std::string_view) -> std::string {
+            const int cur = in_flight.fetch_add(1) + 1;
+            int prev_max = max_in_flight.load();
+            while (cur > prev_max &&
+                   !max_in_flight.compare_exchange_weak(prev_max, cur)) {
+            }
+            active_queries.fetch_add(1);
+            // 前面的查询故意睡更久，强制后发起的查询先完成（制造完成乱序）。
+            const int idx = query.size() >= 2 && query[1] >= '0' && query[1] <= '9'
+                                ? query[1] - '0' : 0;
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(idx < 2 ? 200 : 30));
+            active_queries.fetch_sub(1);
+            in_flight.fetch_sub(1);
+            return std::string("{\"echo\":\"") + std::string(query) + "\"}";
+        };
+        std::vector<std::string> result_events;
+        jing::Agent agent(
+            s, model, [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &ev) {
+                if (ev.kind == jing::AgentEventKind::tool_result) {
+                    result_events.push_back(ev.text);
+                }
+            });
+        check(agent.run_turn("并发搜索测试"),
+              "readonly concurrent turn completes");
+        check(max_in_flight.load() >= 2,
+              "readonly tool calls actually overlap in flight (max_in_flight>=2)");
+        check(active_queries.load() == 0 && in_flight.load() == 0,
+              "all concurrent readonly workers joined cleanly");
+        std::vector<std::string> history_ids;
+        for (const auto &m : agent.history()) {
+            if (m.value("role", "") == "tool") {
+                history_ids.push_back(m.value("tool_call_id", ""));
+            }
+        }
+        const std::vector<std::string> expected_ids = {
+            "par-0", "par-1", "par-2", "par-3", "par-4"};
+        check(history_ids == expected_ids,
+              "history tool messages strictly follow tool_calls order despite out-of-order completion");
+        bool events_in_order = result_events.size() == 5;
+        for (std::size_t k = 0; events_in_order && k < 5; ++k) {
+            if (result_events[k].find("\"q" + std::to_string(k) + "\"") ==
+                std::string::npos) {
+                events_in_order = false;
+            }
+        }
+        check(events_in_order,
+              "tool_result events are also emitted strictly in original order");
+    }
+
+    {
+        // ARCH-5-2：只读并发批与需审批写工具严格互斥，审批任何时刻最多 1 个挂起，全局顺序不变。
+        jing::AgentSettings s = settings;
+        s.readonly_tool_concurrency = 3;
+        s.permission_mode = jing::PermissionMode::workspace_write;
+        s.landlock_sandbox_enabled = false;
+        std::error_code ec;
+        const std::filesystem::path ws =
+            std::filesystem::temp_directory_path() / "jing-arch5-ws";
+        std::filesystem::create_directories(ws, ec);
+        s.workspace_root = ws;
+
+        std::atomic<int> model_calls{0};
+        std::atomic<int> in_approval{0};
+        std::atomic<int> max_approval{0};
+        std::vector<std::string> approval_actions;
+        std::atomic<bool> approval_order_violation{false};
+        auto model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            if (model_calls.fetch_add(1) == 0) {
+                nlohmann::json r = assistant_text_response("");
+                r["choices"][0]["finish_reason"] = "tool_calls";
+                nlohmann::json arr = nlohmann::json::array();
+                auto push = [&](const std::string &id, const std::string &name,
+                                const nlohmann::json &args) {
+                    arr.push_back({{"id", id}, {"type", "function"},
+                                   {"function", {{"name", name},
+                                                 {"arguments", args.dump()}}}});
+                };
+                push("mix-0", "session_search", {{"query", "a0"}});
+                push("mix-1", "session_search", {{"query", "a1"}});
+                push("mix-2", "fs_open", {{"path", "/tmp/jing-arch5-outside-1.txt"}, {"write", true}, {"create", true}});
+                push("mix-3", "session_search", {{"query", "a3"}});
+                push("mix-4", "session_search", {{"query", "a4"}});
+                push("mix-5", "fs_open", {{"path", "/tmp/jing-arch5-outside-2.txt"}, {"write", true}, {"create", true}});
+                push("mix-6", "session_search", {{"query", "a6"}});
+                r["choices"][0]["message"]["tool_calls"] = std::move(arr);
+                return r;
+            }
+            return assistant_text_response("混合批次完成");
+        };
+        s.search_sessions =
+            [&](std::string_view query, std::string_view, std::size_t,
+                std::int64_t, std::int64_t, std::string_view,
+                std::string_view) -> std::string {
+            if (in_approval.load() != 0) {
+                approval_order_violation.store(true);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            return std::string("{\"echo\":\"") + std::string(query) + "\"}";
+        };
+        // 用 before_tool 拦截所有工具记录严格调用顺序（主线程串行调用）。
+        std::vector<std::string> before_order;
+        s.before_tool = [&](std::string_view tool, std::string_view, std::string_view) {
+            before_order.emplace_back(tool);
+        };
+        jing::Agent agent(
+            s, model,
+            [&](std::string_view action) {
+                const int cur = in_approval.fetch_add(1) + 1;
+                int prev_max = max_approval.load();
+                while (cur > prev_max &&
+                       !max_approval.compare_exchange_weak(prev_max, cur)) {
+                }
+                approval_actions.emplace_back(action);
+                std::this_thread::sleep_for(std::chrono::milliseconds(35));
+                in_approval.fetch_sub(1);
+                return true;
+            },
+            [](const jing::AgentEvent &) {});
+        check(agent.run_turn("混合并发与审批测试"),
+              "mixed readonly parallel and serial approval turn completes");
+        check(max_approval.load() == 1,
+              "at most one approval prompt pending at any moment");
+        check(!approval_order_violation.load() && approval_actions.size() == 2,
+              "readonly concurrent batches never overlap approval-gated write tools");
+        std::vector<std::string> history_ids;
+        for (const auto &m : agent.history()) {
+            if (m.value("role", "") == "tool") {
+                history_ids.push_back(m.value("tool_call_id", ""));
+            }
+        }
+        const std::vector<std::string> expected_ids = {
+            "mix-0", "mix-1", "mix-2", "mix-3", "mix-4", "mix-5", "mix-6"};
+        check(history_ids == expected_ids,
+              "mixed tool batch history order matches tool_calls 1-to-1");
+        check(before_order.size() == 7 &&
+                  before_order[0] == "session_search" &&
+                  before_order[2] == "fs_open" &&
+                  before_order[5] == "fs_open" &&
+                  before_order[6] == "session_search",
+              "before_tool hooks run serially in original tool_calls order");
+        std::filesystem::remove_all(ws, ec);
+        std::filesystem::remove("/tmp/jing-arch5-outside-1.txt", ec);
+        std::filesystem::remove("/tmp/jing-arch5-outside-2.txt", ec);
+    }
+
+    {
+        // ARCH-5-3：只读并发序列中夹杂 length 截断残缺参数，残缺项不执行且补齐配对、顺序不错位。
+        jing::AgentSettings s = settings;
+        s.readonly_tool_concurrency = 3;
+        s.permission_mode = jing::PermissionMode::full_access;
+        s.landlock_sandbox_enabled = false;
+        std::atomic<int> model_calls{0};
+        std::atomic<int> search_calls{0};
+        int before_tool_calls = 0;
+        s.before_tool = [&](std::string_view, std::string_view, std::string_view) {
+            ++before_tool_calls;
+        };
+        auto model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            if (model_calls.fetch_add(1) == 0) {
+                nlohmann::json r = assistant_text_response("");
+                r["choices"][0]["finish_reason"] = "length";
+                r["choices"][0]["message"]["tool_calls"] = nlohmann::json::array({
+                    {{"id", "lt-0"}, {"type", "function"},
+                     {"function", {{"name", "session_search"}, {"arguments", "{\"query\":\"first\"}"}}}},
+                    {{"id", "lt-1"}, {"type", "function"},
+                     {"function", {{"name", "session_search"}, {"arguments", "{\"query\":\"brok"}}}},
+                    {{"id", "lt-2"}, {"type", "function"},
+                     {"function", {{"name", "session_search"}, {"arguments", "{\"query\":\"last\"}"}}}},
+                });
+                return r;
+            }
+            // 第 2 次请求必须包含 3 条配对的 tool 结果且顺序为 lt-0, lt-1, lt-2。
+            std::vector<std::string> ids;
+            for (const auto &m : request.value("messages", nlohmann::json::array())) {
+                if (m.value("role", "") == "tool") {
+                    ids.push_back(m.value("tool_call_id", ""));
+                }
+            }
+            check(ids == std::vector<std::string>({"lt-0", "lt-1", "lt-2"}),
+                  "next model request sees all 3 paired tool results in exact order");
+            return assistant_text_response("截断恢复完成");
+        };
+        s.search_sessions =
+            [&](std::string_view query, std::string_view, std::size_t,
+                std::int64_t, std::int64_t, std::string_view,
+                std::string_view) -> std::string {
+            ++search_calls;
+            return std::string("{\"ok\":\"") + std::string(query) + "\"}";
+        };
+        jing::Agent agent(s, model, [](std::string_view) { return true; },
+                          [](const jing::AgentEvent &) {});
+        check(agent.run_turn("夹杂截断的并发测试"),
+              "mixed truncated and parallel readonly turn recovers");
+        check(search_calls.load() == 2 && before_tool_calls == 2,
+              "length-truncated item never executes or triggers before_tool among parallel peers");
+        std::vector<std::string> history_ids;
+        for (const auto &m : agent.history()) {
+            if (m.value("role", "") == "tool") {
+                history_ids.push_back(m.value("tool_call_id", ""));
+            }
+        }
+        check(history_ids == std::vector<std::string>({"lt-0", "lt-1", "lt-2"}),
+              "history order stays exact even with truncated item interleaved in readonly batch");
+    }
+
+    {
+        // ARCH-5-4：readonly_tool_concurrency=1 显式关闭并发时回退严格串行（max_in_flight 恒为 1）。
+        jing::AgentSettings s = settings;
+        s.readonly_tool_concurrency = 1;
+        std::atomic<int> model_calls{0};
+        std::atomic<int> in_flight{0};
+        std::atomic<int> max_in_flight{0};
+        auto model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            if (model_calls.fetch_add(1) == 0) {
+                nlohmann::json r = assistant_text_response("");
+                r["choices"][0]["finish_reason"] = "tool_calls";
+                nlohmann::json arr = nlohmann::json::array();
+                for (int k = 0; k < 3; ++k) {
+                    arr.push_back({{"id", "ser-" + std::to_string(k)},
+                                   {"type", "function"},
+                                   {"function", {{"name", "todo_read"}, {"arguments", "{}"}}}});
+                }
+                r["choices"][0]["message"]["tool_calls"] = std::move(arr);
+                return r;
+            }
+            return assistant_text_response("串行回退完成");
+        };
+        s.todo_tool = [&](std::string_view, std::string_view) -> std::string {
+            const int cur = in_flight.fetch_add(1) + 1;
+            max_in_flight.store(std::max(max_in_flight.load(), cur));
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            in_flight.fetch_sub(1);
+            return "{\"ok\":true}";
+        };
+        jing::Agent agent(s, model, [](std::string_view) { return true; },
+                          [](const jing::AgentEvent &) {});
+        check(agent.run_turn("关闭并发回退测试"), "serial fallback turn completes");
+        check(max_in_flight.load() == 1,
+              "readonly_tool_concurrency=1 strictly serializes readonly tools");
+    }
+
     return failures == 0 ? 0 : 1;
 }

@@ -1174,7 +1174,7 @@
   应用层方案避免不必要的公共 ABI 变更”原则。未来若其他非模型模块也需要独立的
   连接/首字节/空闲超时分层参数，再按上述 ABI 兼容规则评估扩展。
 
-### ARCH-5 `run_turn_impl` 650 行巨型单函数与工具执行串行/状态碎片
+### ARCH-5 `run_turn_impl` 650 行巨型单函数与工具执行串行/状态碎片（进行中：阶段一只读并发与 `execute_tool_calls()` 拆分已完成）
 
 - **现状（已验证）**：`agent.cpp` 的 `run_turn_impl` 从 8353 行延续到 9007 行，
   单个函数约 **650 行**，内部混合：构建静态前缀、拼动态状态、计算历史预算与
@@ -1209,6 +1209,25 @@
      按顺序触发审批，绝不并发弹多个审批窗。
 - **验收标准**：并发执行测试中断言无论工具耗时谁短谁长，`history_` 中 tool 消息
   顺序始终与 `tool_calls` 数组顺序一一对应；审批交互在任何时刻最多只有一个挂起。
+
+> **阶段一进度记录（2027-01-01，只读并发与 `execute_tool_calls()` 拆分已完成）**：
+> 新增 `AgentSettings.readonly_tool_concurrency`（默认 `3`，`0`/`1` 关闭）与导出纯函数
+> `is_parallel_safe_readonly_tool(name)`（10 个经源码核实零 `emit`、不写 `Agent` 无锁成员、
+> 底层走带锁 `SessionStore`/互斥锁容器的纯只读工具）；`run_turn_impl` 内联工具循环已拆为
+> 成员方法 `Agent::execute_tool_calls(...)`（返回 `bool` 决定是否继续下一 step，原预算/截断
+> notice/取消语义逐条等价保留）。连续相邻白名单只读工具并发执行（worker 只跑 `run_tool`
+> 写独立 `results[idx]`，异常不外抛），主线程收齐后严格按 `tool_calls` 原顺序落 `history_`
+> 并发 `tool_result` 事件；遇到 length 残缺项立即截断当前只读批交由串行分支即时配对，杜绝
+> 乱序；`before_tool` 在主线程收集阶段按序调用，非白名单写/审批工具严格串行。
+> **验证**：`ctest -R '^jing\.agent$'` 连续 3 次全过（新增 4 组测试：乱序完成下 `max_in_flight>=2`
+> 证明真重叠且 `history_`/`tool_result` 事件顺序严格 `par-0..par-4`；混合 `session_search`+
+> `fs_open` 工作区外写审批下 `max_approval==1`、审批与只读并发零重叠、`before_tool` 顺序严格
+> 为原顺序；length 残缺夹在只读批中间不执行但配对补齐顺序 `lt-0,lt-1,lt-2`；并发度 1 回退严格
+> 串行 `max_in_flight==1`）；`test_jing_rpc.py` rc=0；LAP 真实窗口混合 3 个并发 `session_search`
+> 与 1 个串行沙箱只读 `shell` 冒烟通过（模型请求与右栏 I/O 面板均严格按 `alpha/beta/gamma/shell`
+> 顺序，截图核对无误；非白名单 `printf` 混合用例实测仅挂起 1 个审批弹窗）。前人调研来源链接与
+> 结论已记入 `AGENTS.md`。**阶段二待办**：`ModelRunner` 独立可测组件（`model_runner.hpp/.cpp`）
+> 抽取与 `TurnContext` 显式状态传递收口。
 
 ### ARCH-6 模型历史 `history_` 后写覆盖与“启动顺序决定谁是写入者”的一致性隐患（CAS 部分已完成，2027-01-01）
 

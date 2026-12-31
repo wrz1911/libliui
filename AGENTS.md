@@ -496,6 +496,44 @@
   时回退固定字面量子串匹配。**取舍记录**：为兼容现有大量返回 `std::expected<json, std::string>` 的
   `model_` 测试 lambda，`model_` 回调返回签名保持 `std::string` 错误消息不变，结构化 `ModelErrorKind`
   统一经 `ModelRequestDiagnostics` 通道传递（控制流 100% 走结构化字段，`std::string` 仅作展示文本）。
+- 景相邻只读工具并发与 `execute_tool_calls()` 拆分（2027-01-01，`ARCH-5` 阶段一）：
+  - **前人经验调研来源与结论（动手前调研，非撞墙后补救）**：
+    - OpenAI Codex 官方 PR #52245《Enable parallel execution for read-only tools》
+      （<https://github.com/openai/codex/commit/c9e0fffbbc05c36478686444f6ab1edbadfe2768>）：
+      一句话结论是“用**显式工具级只读白名单**（会话检索/读取、记忆检索、读 skill 等）放行并发，
+      目标创建/更新（create_goal/update_goal）保持串行，测试用 barrier/在飞计数断言两个读真正重叠”，
+      对应本项目现象：`Agent` 工具循环原先纯串行，而白名单并发证明不能靠测总耗时（易受负载抖动误判），
+      要靠 `max_in_flight >= 2` 断言真实重叠；
+    - Codex 并发机制解析（`core/src/tools/parallel.rs` RwLock 读写锁 +
+      `supports_parallel_tool_calls` 工具级判定，<https://github.com/giraffe-tree/agent-base/blob/main/docs/codex/questions/codex-tool-call-concurrency.md>）
+      与 PR #23750（MCP `readOnlyHint` 也需显式资格判定，
+      <https://github.com/openai/codex/pull/23750>）：一句话结论是“不能只看模型层并行开关，工具自身
+      是否只读无副作用必须逐一核实”，对应本项目现象：`fs_read` 虽名为读但访问无锁的 `files_` 句柄表、
+      `todo`/`goal`/`memory` 名字相近却有写分支，因此一律不入白名单；
+    - Claude Code `toolOrchestration` 批处理编排拆解（<https://cloud.tencent.com.cn/developer/article/2654979>）
+      与 Anthropic 官方 Parallel tool use 文档（<https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use>）：
+      一句话结论是“按连续相邻只读块分批、批内并发批间按序，且**每个 tool_call 必须按序配对一个 tool 结果**，
+      乱序或孤儿会导致下一轮模型 API 400”，对应本项目现象：若把 `finish_reason=length` 残缺参数的补齐
+      notice 混进待结算 worker 批、或残缺项在主线程先 append 而前序 worker 结果后 append，都会打乱
+      `history_` 中 tool 消息顺序——因此本实现**遇到 length 残缺项立即截断当前只读批次，交给紧随的串行分支
+      即时配对**，使最终 append 顺序与 `tool_calls` 100% 一致；
+    - Codewhale 授权顺序文档（<https://github.com/codewhale-hq/codewhale/blob/431c4c6c3d9be1e85d0399f2be1ea8bfedce8110/docs/zh_hans/AUTHORIZATION_ORDER.md>）：
+      一句话结论是“准入/审批钩子必须在执行前按确定顺序完成，拒绝也是确定结果”，对应本项目现象：
+      `before_tool` 必须在**主线程按原始顺序串行调用**后再派发 worker。
+  - **实现落点**：`AgentSettings.readonly_tool_concurrency`（默认 `3`，`0`/`1` 关闭并发走纯串行，内部上限钳制 8）；
+    `is_parallel_safe_readonly_tool(name)`（导出纯函数）白名单仅含经源码核实**函数体内零 `emit`、不写
+    `Agent` 无锁成员、底层走带锁 `SessionStore` 或 `timers_mutex_`/`jobs_mutex_`** 的 10 个只读工具：
+    `session_search`/`session_read`/`session_compare`/`artifact_read`/`memory_search`/`todo_read`/
+    `get_goal`/`list_timers`/`shell_jobs`/`operation_search`；`fs_open`/`fs_read`/`fs_list`（`files_` 无锁句柄表）、
+    `shell`、写文件、记忆/待办/目标写入、`web_*`（外部限流）等一律串行。
+    `run_turn_impl` 原 130 行内联工具循环拆为成员方法 `Agent::execute_tool_calls(tool_calls, finish_reason,
+    turn_tool_calls, length_tool_skips)`（返回 `true` 继续下一 step、`false` 终止回合，行为与原控制流等价）。
+    并发批收集阶段在主线程按原顺序做预算检查、`emit(tool_call)`、`before_tool`；worker（主线程+工作线程合计
+    `min(batch, concurrency, 8)` 路，`std::atomic<size_t>` 领任务）只调 `run_tool` 把结果写入预 `resize`
+    的 `vector<string>` 独立下标，全程异常不外抛；join 后主线程严格按 `0..k-1` 原始顺序执行
+    `tool_result_preview`、构造 tool 消息、`append_history_message`、`emit(tool_result)`。批内遇到取消/预算
+    触顶时先把**已派发并已实际执行完的本批结果全部配对落历史**再终止回合，避免半截孤儿 `tool_calls` 触发 400。
+  - **状态**：阶段一完成；`ARCH-5` 剩余 `ModelRunner` 独立组件抽取与 `TurnContext` 显式状态收口留待阶段二。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、

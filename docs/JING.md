@@ -1201,6 +1201,15 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   `turn_tokens`。`max_steps` 继续默认 0（无固定步数），达到显式上限时报
   “已达到最大工具调用步数（N 步）；可用 JING_MAX_STEPS 或 --max-steps
   调整”；
+- 相邻只读工具确定性并发（`AgentSettings.readonly_tool_concurrency`，默认 `3`，
+  设为 `0` 或 `1` 关闭并发）：当模型在同一响应里连续返回多个白名单只读工具调用
+  （`session_search`/`session_read`/`session_compare`/`artifact_read`/`memory_search`/
+  `todo_read`/`get_goal`/`list_timers`/`shell_jobs`/`operation_search`）时，最多按
+  该并发度同时执行；**写回 `history_` 的 `tool` 消息顺序与发出的 `tool_result`
+  事件顺序始终严格等于模型返回的 `tool_calls` 原始顺序**（结果收齐后按 index 落历史，
+  不受线程完成先后影响，保证前缀缓存与重放确定性）。任何写操作、`shell`、文件句柄
+  操作、目标/待办/记忆写入与需要审批的工具严格串行执行，`before_tool` 钩子与审批
+  交互只在主线程按序触发，任何时刻最多只有一个挂起审批，且绝不与只读并发批重叠。
 - 左侧栏：景品牌、“新对话”按钮和会话列表；会话标题右侧有“导出”和“分支”
   按钮；“分支”复制当前会话创建一个独立分支，新会话记录 `parent_id`；右键
   用户消息还有“从此消息分支”，复制该消息之前的事件、恢复当时 Agent 历史并把

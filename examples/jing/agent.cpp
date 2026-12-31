@@ -8843,6 +8843,27 @@ std::string Agent::replay_read_only_command(std::string_view command) {
     return run_shell(arguments.dump());
 }
 
+bool is_parallel_safe_readonly_tool(std::string_view name) {
+    // 白名单选取原则（参考 Codex #52245 与 Claude Code 只读分区经验）：
+    // 1) 函数体内零 emit(...) 调用（worker 线程绝不触发宿主 UI/事件回调）；
+    // 2) 不修改 Agent 自身无锁可变成员（不读写 files_ 句柄表、不写记忆/目标/待办）；
+    // 3) 底层只访问自带互斥锁的 SessionStore 或加锁快照容器（timers_mutex_/jobs_mutex_）。
+    // 写目标（create_goal/update_goal）、写待办（todo_write）、写记忆（memory_note）、
+    // shell、fs_* 句柄操作、desktop_*、web_* 等一律不进入并发白名单。
+    static constexpr std::string_view kReadonlyTools[] = {
+        "session_search", "session_read",  "session_compare",
+        "artifact_read",  "memory_search", "todo_read",
+        "get_goal",       "list_timers",   "shell_jobs",
+        "operation_search",
+    };
+    for (const std::string_view allowed : kReadonlyTools) {
+        if (name == allowed) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string Agent::run_tool(std::string_view name,
                             std::string_view arguments,
                             std::string_view call_id) {
@@ -10061,6 +10082,334 @@ bool Agent::run_web_chat_turn_impl(
     return true;
 }
 
+bool Agent::execute_tool_calls(
+    const nlohmann::json &tool_calls, std::string_view finish_reason,
+    std::size_t &turn_tool_calls, std::uint32_t &length_tool_skips) {
+    bool skipped_length_tool = false;
+
+    const auto budget_exceeded = [&]() {
+        return settings_.max_tool_calls_per_turn > 0 &&
+               turn_tool_calls >= settings_.max_tool_calls_per_turn;
+    };
+    const auto emit_budget_error = [&]() {
+        emit(AgentEventKind::error, "景",
+             "已达到每轮工具调用预算（" +
+                 std::to_string(settings_.max_tool_calls_per_turn) +
+                 " 次，本回合已调用 " +
+                 std::to_string(turn_tool_calls) +
+                 " 次）；可用 JING_MAX_TOOL_CALLS 调整");
+        emit(AgentEventKind::turn_finished, "景", {});
+    };
+    const auto is_length_truncated_args =
+        [&](std::string_view arguments) -> bool {
+        if (finish_reason != "length" ||
+            arguments.find_first_not_of(" \t\r\n") == std::string::npos) {
+            return false;
+        }
+        try {
+            return !nlohmann::json::parse(arguments).is_object();
+        } catch (...) {
+            return true;
+        }
+    };
+    // 构造配对的 tool 历史消息（串行与并发结算共用同一构造函数，杜绝分叉）。
+    const auto build_tool_message = [&](const std::string &name,
+                                        const std::string &call_id,
+                                        const std::string &result,
+                                        std::string &model_result_out) {
+        model_result_out.clear();
+        if (settings_.tool_result_preview) {
+            const std::string preview =
+                settings_.tool_result_preview(name, result);
+            if (!preview.empty()) {
+                model_result_out = preview;
+            }
+        }
+        if (model_result_out.empty()) {
+            model_result_out = result;
+        }
+        nlohmann::json tool_msg = {
+            {"role", "tool"},
+            {"tool_call_id", call_id},
+            {"content", model_result_out},
+        };
+        if (settings_.tool_result_images && name == "desktop_observe") {
+            try {
+                const auto rj = nlohmann::json::parse(result);
+                if (rj.is_object()) {
+                    const std::string aid = rj.value("artifact_id", "");
+                    std::string tmime;
+                    std::uint32_t tw = rj.value("width", 0u);
+                    std::uint32_t th = rj.value("height", 0u);
+                    if (rj.contains("media") && rj["media"].is_object()) {
+                        const auto &mj = rj["media"];
+                        tmime = mj.value("mime", "");
+                        if (tw == 0) tw = mj.value("width", 0u);
+                        if (th == 0) th = mj.value("height", 0u);
+                    }
+                    if (!aid.empty() && tmime.starts_with("image/")) {
+                        AgentMediaDescriptor md;
+                        md.kind = AgentMediaKind::image;
+                        md.transport = AgentMediaTransport::artifact;
+                        md.artifact_id = aid;
+                        md.mime = tmime;
+                        md.width = tw;
+                        md.height = th;
+                        tool_msg["media"] = nlohmann::json::array(
+                            {agent_media_descriptor_json(md)});
+                    }
+                }
+            } catch (...) {
+            }
+        }
+        return tool_msg;
+    };
+
+    std::size_t i = 0;
+    const std::size_t count =
+        tool_calls.is_array() ? tool_calls.size() : 0;
+    while (i < count) {
+        if (stop_requested()) {
+            emit_turn_cancelled();
+            return false;
+        }
+        if (budget_exceeded()) {
+            emit_budget_error();
+            return false;
+        }
+        const auto &call = tool_calls[i];
+        if (!call.is_object() || !call.contains("function") ||
+            !call["function"].is_object()) {
+            ++turn_tool_calls;
+            emit(AgentEventKind::error, "景", "模型返回了无效的工具调用");
+            ++i;
+            continue;
+        }
+        const nlohmann::json &function = call["function"];
+        const std::string head_name = function.value("name", std::string{});
+        const bool head_parallel =
+            settings_.readonly_tool_concurrency > 1 &&
+            is_parallel_safe_readonly_tool(head_name) &&
+            !is_length_truncated_args(
+                function.contains("arguments")
+                    ? (function["arguments"].is_string()
+                           ? function["arguments"].get<std::string>()
+                           : function["arguments"].dump())
+                    : std::string{});
+
+        if (head_parallel) {
+            // 收集一段“连续相邻”的白名单只读调用：在主线程按原始顺序完成预算、
+            // emit(tool_call)、length 截断判断（遇截断立即截断本批留给串行分支处理，
+            // 保证历史顺序绝对不错位）与 before_tool 审批/备份钩子。
+            struct PendingRead {
+                std::string name;
+                std::string call_id;
+                std::string arguments;
+            };
+            std::vector<PendingRead> batch;
+            bool batch_cancel = false;
+            bool batch_budget = false;
+            while (i < count) {
+                if (stop_requested()) {
+                    batch_cancel = true;
+                    break;
+                }
+                if (budget_exceeded()) {
+                    batch_budget = true;
+                    break;
+                }
+                const auto &item_call = tool_calls[i];
+                if (!item_call.is_object() ||
+                    !item_call.contains("function") ||
+                    !item_call["function"].is_object()) {
+                    break;
+                }
+                const nlohmann::json &fn = item_call["function"];
+                const std::string name = fn.value("name", std::string{});
+                if (!is_parallel_safe_readonly_tool(name)) {
+                    break;
+                }
+                std::string arguments;
+                if (fn.contains("arguments")) {
+                    if (fn["arguments"].is_string()) {
+                        arguments = fn["arguments"].get<std::string>();
+                    } else {
+                        arguments = fn["arguments"].dump();
+                    }
+                }
+                if (is_length_truncated_args(arguments)) {
+                    // 截断项不进入 worker 批次，交给下方串行分支立刻配对补齐。
+                    break;
+                }
+                const std::string call_id =
+                    item_call.value("id", std::string{"call"});
+                ++turn_tool_calls;
+                emit(AgentEventKind::tool_call,
+                     name.empty() ? "tool" : name, arguments, {}, call_id);
+                if (settings_.before_tool) {
+                    try {
+                        settings_.before_tool(name, arguments, call_id);
+                    } catch (...) {
+                    }
+                }
+                batch.push_back(PendingRead{name, call_id, std::move(arguments)});
+                ++i;
+            }
+
+            if (!batch.empty()) {
+                std::vector<std::string> results(batch.size());
+                if (batch.size() == 1) {
+                    results[0] = ensure_utf8(
+                        run_tool(batch[0].name, batch[0].arguments,
+                                 batch[0].call_id));
+                } else {
+                    const std::size_t worker_count = std::max<std::size_t>(
+                        2, std::min<std::size_t>(
+                               {batch.size(),
+                                static_cast<std::size_t>(
+                                    settings_.readonly_tool_concurrency),
+                                8u}));
+                    std::atomic<std::size_t> next_index{0};
+                    auto worker_body = [&]() {
+                        try {
+                            for (;;) {
+                                const std::size_t idx = next_index.fetch_add(
+                                    1, std::memory_order_relaxed);
+                                if (idx >= batch.size()) {
+                                    break;
+                                }
+                                try {
+                                    results[idx] = ensure_utf8(run_tool(
+                                        batch[idx].name,
+                                        batch[idx].arguments,
+                                        batch[idx].call_id));
+                                } catch (const std::exception &e) {
+                                    results[idx] =
+                                        std::string("只读工具执行异常: ") +
+                                        e.what();
+                                } catch (...) {
+                                    results[idx] =
+                                        "只读工具执行异常（未知异常）";
+                                }
+                            }
+                        } catch (...) {
+                            // 线程函数绝不向外抛异常，保证 std::thread join 路径安全。
+                        }
+                    };
+                    std::vector<std::thread> workers;
+                    workers.reserve(worker_count - 1);
+                    try {
+                        for (std::size_t w = 1; w < worker_count; ++w) {
+                            workers.emplace_back(worker_body);
+                        }
+                    } catch (...) {
+                        // 线程创建失败时主线程照样把剩余任务跑完，不丢任何结果。
+                    }
+                    worker_body();
+                    for (auto &worker : workers) {
+                        if (worker.joinable()) {
+                            worker.join();
+                        }
+                    }
+                }
+                // 关键确定性保证：无论 worker 完成先后，主线程严格按原始 tool_calls
+                // 顺序回写 history_ 并发出 tool_result 事件。
+                for (std::size_t k = 0; k < batch.size(); ++k) {
+                    std::string model_result;
+                    nlohmann::json tool_msg = build_tool_message(
+                        batch[k].name, batch[k].call_id, results[k],
+                        model_result);
+                    append_history_message(std::move(tool_msg));
+                    emit(AgentEventKind::tool_result,
+                         batch[k].name.empty() ? "tool" : batch[k].name,
+                         std::move(results[k]), {}, batch[k].call_id);
+                }
+                if (batch_cancel || stop_requested()) {
+                    emit_turn_cancelled();
+                    return false;
+                }
+                if (batch_budget) {
+                    emit_budget_error();
+                    return false;
+                }
+                continue;
+            }
+            if (batch_cancel) {
+                emit_turn_cancelled();
+                return false;
+            }
+            if (batch_budget) {
+                emit_budget_error();
+                return false;
+            }
+            continue;
+        }
+
+        // 非并发路径（写/shell/审批工具、length 残缺项、或并发已关闭）：原串行语义。
+        ++turn_tool_calls;
+        std::string arguments;
+        if (function.contains("arguments")) {
+            if (function["arguments"].is_string()) {
+                arguments = function["arguments"].get<std::string>();
+            } else {
+                arguments = function["arguments"].dump();
+            }
+        }
+        const std::string name = head_name;
+        const std::string call_id = call.value("id", std::string{"call"});
+        emit(AgentEventKind::tool_call, name.empty() ? "tool" : name,
+             arguments, {}, call_id);
+        if (is_length_truncated_args(arguments)) {
+            // 长度截断导致的残缺参数绝不执行（含 before_tool 回调也不触发），
+            // 但按 tool_call_id 补齐配对 tool 结果，避免下一轮 API 报 400。
+            skipped_length_tool = true;
+            const std::string notice =
+                "本次工具调用未执行：输出达到长度上限"
+                "（finish_reason=length）导致参数 JSON 被截断。请缩短"
+                "单次参数或分步重新发起完整的工具调用。";
+            append_history_message({{"role", "tool"},
+                                    {"tool_call_id", call_id},
+                                    {"content", notice}});
+            emit(AgentEventKind::tool_result,
+                 name.empty() ? "tool" : name, notice, {}, call_id);
+            ++i;
+            continue;
+        }
+        if (settings_.before_tool) {
+            try {
+                settings_.before_tool(name, arguments, call_id);
+            } catch (...) {
+            }
+        }
+        const std::string result =
+            ensure_utf8(run_tool(name, arguments, call_id));
+        std::string model_result;
+        nlohmann::json tool_msg = build_tool_message(
+            name, call_id, result, model_result);
+        append_history_message(std::move(tool_msg));
+        emit(AgentEventKind::tool_result, name.empty() ? "tool" : name,
+             std::move(result), {}, call_id);
+        ++i;
+        if (stop_requested()) {
+            emit_turn_cancelled();
+            return false;
+        }
+    }
+
+    if (skipped_length_tool) {
+        if (length_tool_skips < 2) {
+            ++length_tool_skips;
+            return true;
+        }
+        emit(AgentEventKind::error, "景",
+             "工具参数多次因输出长度上限被截断，已停止自动重试；请缩小"
+             "单次任务范围或分步执行。");
+        emit(AgentEventKind::turn_finished, "景", {});
+        return false;
+    }
+    return true;
+}
+
 bool Agent::run_turn_impl(std::string_view wish,
                           const std::vector<AgentMediaDescriptor> &media) {
     if (settings_.web_chat_mode) {
@@ -10890,146 +11239,8 @@ bool Agent::run_turn_impl(std::string_view wish,
             emit(AgentEventKind::turn_finished, "景", {});
             return true;
         }
-        bool skipped_length_tool = false;
-        for (const auto &call : message["tool_calls"]) {
-            if (stop_requested()) {
-                emit_turn_cancelled();
-                return false;
-            }
-            if (settings_.max_tool_calls_per_turn > 0 &&
-                turn_tool_calls >= settings_.max_tool_calls_per_turn) {
-                emit(AgentEventKind::error, "景",
-                     "已达到每轮工具调用预算（" +
-                         std::to_string(
-                             settings_.max_tool_calls_per_turn) +
-                         " 次，本回合已调用 " +
-                         std::to_string(turn_tool_calls) +
-                         " 次）；可用 JING_MAX_TOOL_CALLS 调整");
-                emit(AgentEventKind::turn_finished, "景", {});
-                return false;
-            }
-            ++turn_tool_calls;
-            if (!call.is_object() || !call.contains("function") ||
-                !call["function"].is_object()) {
-                emit(AgentEventKind::error, "景",
-                     "模型返回了无效的工具调用");
-                continue;
-            }
-            const nlohmann::json &function = call["function"];
-            const std::string name =
-                function.value("name", std::string{});
-            const std::string call_id =
-                call.value("id", std::string{"call"});
-            std::string arguments;
-            if (function.contains("arguments")) {
-                if (function["arguments"].is_string()) {
-                    arguments =
-                        function["arguments"].get<std::string>();
-                } else {
-                    arguments = function["arguments"].dump();
-                }
-            }
-            emit(AgentEventKind::tool_call, name.empty() ? "tool" : name,
-                 arguments, {}, call_id);
-            if (finish_reason == "length" &&
-                arguments.find_first_not_of(" \t\r\n") !=
-                    std::string::npos) {
-                bool valid_json_object = false;
-                try {
-                    valid_json_object =
-                        nlohmann::json::parse(arguments).is_object();
-                } catch (...) {
-                    valid_json_object = false;
-                }
-                if (!valid_json_object) {
-                    // 长度截断导致的残缺参数绝不执行（含 before_tool 回调也不触发），
-                    // 但按 tool_call_id 补齐配对 tool 结果，避免下一轮 API 报 400。
-                    skipped_length_tool = true;
-                    const std::string notice =
-                        "本次工具调用未执行：输出达到长度上限"
-                        "（finish_reason=length）导致参数 JSON 被截断。请缩短"
-                        "单次参数或分步重新发起完整的工具调用。";
-                    append_history_message({{"role", "tool"},
-                                            {"tool_call_id", call_id},
-                                            {"content", notice}});
-                    emit(AgentEventKind::tool_result,
-                         name.empty() ? "tool" : name, notice, {}, call_id);
-                    continue;
-                }
-            }
-            if (settings_.before_tool) {
-                try {
-                    settings_.before_tool(name, arguments, call_id);
-                } catch (...) {
-                }
-            }
-            const std::string result =
-                ensure_utf8(run_tool(name, arguments, call_id));
-            std::string model_result;
-            if (settings_.tool_result_preview) {
-                const std::string preview =
-                    settings_.tool_result_preview(name, result);
-                if (!preview.empty()) {
-                    model_result = preview;
-                }
-            }
-            if (model_result.empty()) {
-                model_result = result;
-            }
-            nlohmann::json tool_msg = {
-                {"role", "tool"},
-                {"tool_call_id", call_id},
-                {"content", std::move(model_result)},
-            };
-            // DS-C1：desktop_observe 截屏 artifact 作为工具结果图片挂载，
-            // 由 encode_media_messages 按模型能力决定原生图片输入或文本占位。
-            if (settings_.tool_result_images && name == "desktop_observe") {
-                try {
-                    const auto rj = nlohmann::json::parse(result);
-                    if (rj.is_object()) {
-                        const std::string aid = rj.value("artifact_id", "");
-                        std::string tmime;
-                        std::uint32_t tw = rj.value("width", 0u);
-                        std::uint32_t th = rj.value("height", 0u);
-                        if (rj.contains("media") && rj["media"].is_object()) {
-                            const auto &mj = rj["media"];
-                            tmime = mj.value("mime", "");
-                            if (tw == 0) tw = mj.value("width", 0u);
-                            if (th == 0) th = mj.value("height", 0u);
-                        }
-                        if (!aid.empty() && tmime.starts_with("image/")) {
-                            AgentMediaDescriptor md;
-                            md.kind = AgentMediaKind::image;
-                            md.transport = AgentMediaTransport::artifact;
-                            md.artifact_id = aid;
-                            md.mime = tmime;
-                            md.width = tw;
-                            md.height = th;
-                            tool_msg["media"] =
-                                nlohmann::json::array({agent_media_descriptor_json(md)});
-                        }
-                    }
-                } catch (...) {
-                }
-            }
-            append_history_message(std::move(tool_msg));
-            emit(AgentEventKind::tool_result,
-                 name.empty() ? "tool" : name, std::move(result), {},
-                 call_id);
-            if (stop_requested()) {
-                emit_turn_cancelled();
-                return false;
-            }
-        }
-        if (skipped_length_tool) {
-            if (length_tool_skips < 2) {
-                ++length_tool_skips;
-                continue;
-            }
-            emit(AgentEventKind::error, "景",
-                 "工具参数多次因输出长度上限被截断，已停止自动重试；请缩小"
-                 "单次任务范围或分步执行。");
-            emit(AgentEventKind::turn_finished, "景", {});
+        if (!execute_tool_calls(message["tool_calls"], finish_reason,
+                                turn_tool_calls, length_tool_skips)) {
             return false;
         }
     }

@@ -78,6 +78,10 @@ struct ModelRouteProfile {
     std::string reasoning_effort;        // 映射后的思考档位（Kimi 不支持 none 自动提升 low）
 };
 
+// 返回 true 仅表示该工具属于经过审计的无副作用纯只读白名单（底层查询自带锁、不触发 Agent emit、
+// 不改 Agent 可变成员），可在同一相邻只读批次内并发执行。其余工具一律视为需串行/审批。
+[[nodiscard]] bool is_parallel_safe_readonly_tool(std::string_view name);
+
 [[nodiscard]] ModelRouteProfile resolve_model_route(
     std::string_view model, std::string_view configured_provider,
     std::string_view configured_effort = {});
@@ -346,6 +350,11 @@ struct AgentSettings {
     //   turn_token_budget: cumulative prompt+completion tokens per turn,
     //     taken from response usage.
     std::size_t max_tool_calls_per_turn = 0;
+    // ARCH-5 只读工具并发度：同一批连续相邻的并发安全只读工具允许最多 N 路并发执行，
+    // 但 tool 消息写入 history_ 与 tool_result 事件严格按 tool_calls 原始顺序回写；
+    // 写操作/shell/需审批工具严格串行，绝不与并发批重叠（任何时刻最多 1 个审批挂起）。
+    // 设为 0 或 1 关闭并发（回退原串行执行）；内部硬上限钳制为 8。
+    std::uint32_t readonly_tool_concurrency = 3;
     std::uint64_t turn_time_budget_ms = 0;
     std::uint64_t turn_token_budget = 0;
     // Extra model requests allowed after a HTTP 400 context-length error:
@@ -718,6 +727,12 @@ private:
     [[nodiscard]] bool run_turn_impl(
         std::string_view wish,
         const std::vector<AgentMediaDescriptor> &media);
+    // 执行一轮 assistant 消息携带的全部 tool_calls（ARCH-5 从 run_turn_impl 拆出）：
+    // 相邻白名单只读工具并发执行、按原始顺序落历史；其余工具原串行语义执行。
+    // 返回 true 继续下一 step，返回 false 终止整个 run_turn_impl。
+    [[nodiscard]] bool execute_tool_calls(
+        const nlohmann::json &tool_calls, std::string_view finish_reason,
+        std::size_t &turn_tool_calls, std::uint32_t &length_tool_skips);
     [[nodiscard]] bool run_web_chat_turn_impl(
         std::string_view wish,
         const std::vector<AgentMediaDescriptor> &media);
