@@ -27514,6 +27514,9 @@ int main(int argc, char **argv) {
     } else if (!env_or("JING_SEARCH_ENDPOINT").empty()) {
         settings.search_endpoint = env_or("JING_SEARCH_ENDPOINT");
     }
+    if (!env_or("JING_FETCH_ENDPOINT").empty()) {
+        settings.fetch_endpoint = env_or("JING_FETCH_ENDPOINT");
+    }
     settings.api_key = env_or("JING_API_KEY");
     if (settings.api_key.empty()) {
         settings.api_key = env_or("DEEPSEEK_API_KEY");

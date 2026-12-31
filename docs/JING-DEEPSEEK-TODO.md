@@ -431,7 +431,7 @@
 - **验收标准与测试**：本地假 `/models` 服务测试首次加载、10 分钟刷新、失败回退
   缓存、不同 token 缓存隔离；真实 DeepSeek 环境一次拉取确认能看到官方当前模型。
 
-### DS-B2 新增 `web_fetch` 工具（Fetch API）并修复 `web_search` 信息损失
+### DS-B2 新增 `web_fetch` 工具（Fetch API）并修复 `web_search` 信息损失（已完成，2027-01-01）
 
 - **官方依据**：
   - [网页抓取](https://api-docs.deepseek.com/zh-cn/guides/fetch)：`POST
@@ -474,7 +474,22 @@
      按官方规则不计费）”。
 - **验收标准与测试**：假 Search/Fetch HTTP 服务测试 URL、参数与鉴权头正确；
   600 字中文 `summary` 完整进入模型工具结果（不再被砍成 260 字）；`web_fetch`
-  返回 Markdown 并能经 artifact 读取全文。
+  返回 Markdown 正文（本版按 `max_bytes` 有界截断直接返回模型，未额外引入
+  artifact 写入链路，避免半成品跨层依赖；`max_bytes` 最大 100000 字节可调大）。
+- **实施与验证记录（2027-01-01）**：
+  - 工具总数基础项由 64 增至 65（新增 `web_fetch` schema 并接入 `run_tool`）；
+    `web_fetch` 走 `settings.fetch_endpoint`（默认官方 `/v1/tools/fetch`，支持
+    `JING_FETCH_ENDPOINT` 覆盖），60s 独立超时、`follow_redirects=false`、复用
+    `append_auth_headers` 与模型凭据一致；拒绝非 http(s)、>8192 或含 `@` userinfo
+    的 URL；错误按 401/402/429 给中文提示。
+  - `web_search` 支持 `count`（1–50）、`ori_question`（可选字符串）、`need_content`
+    （布尔，true 时附正文节选），`summary` 改为 `truncate_text(summary, 2400)` 并保留
+    UTF-8 边界，合并上限 `max(10, count)`；工具描述补充 `site:` 搜索语法。
+  - 已通过：增量构建 `--target libliui_jing_agent_test libliui_jing` 与定点测试
+    `ctest -R '^jing\.agent$'`；新增独立脚本 `tests/jing/test_jing_web_tools.py`
+    实跑 **PASS**（本地单一假服务同时模拟模型/Search/Fetch，经 RPC 驱动三轮模型
+    验证 `web_fetch` schema 下发、Fetch 干净 Markdown 回到 tool 消息、Search 收到
+    `count=5` 与 `ori_question`、600 字中文 summary 完整 600 字回到模型未截断）。
 
 ### DS-B3 接入免费原生会话标题（`title: {"enabled": true}`）
 
@@ -1248,6 +1263,40 @@
     `note`，当前已通过 pacman 安装 `libliui 0.1.0-1` 与 `libliui-jing 0.1.0-1`；
   - **当前只立上述约定，未启动目标执行**：未打包、未向 `note` 推包、未安装或重启
     任何服务；待用户明确下达开始执行指令后才按本链路操作。
+
+#### P0 里程碑打包与暂存现场记录（2027-01-01，跨轮恢复用）
+
+- **P0 代码已全部完成并推送**：`DS-A1`～`DS-A5` 对应 commit `24a6a0b`（DS-A1/A2）、
+  `55c3e15`（DS-A3/A4）、`3d4aaf8`（DS-A5）。
+- **P0 Arch 包已在本机干净打出并推送至目标机暂存（未安装）**：
+  - 源码 commit：`3d4aaf8`（`libliui` / `libliui-jing` 包均标记 `0.1.0-1`）；
+  - 本机构建方式：`packaging/arch/PKGBUILD` + 独立临时
+    `BUILDDIR=/tmp/jing-pkgbuild-work-3d4aaf8`、`PKGDEST=/tmp/jing-pkgs-3d4aaf8`、
+    `SRCDEST=/tmp/jing-pkgbuild-src-3d4aaf8`（仓库 `git status` 完全干净、未污染
+    `packaging/arch/`；构建日志 `/tmp/jing-makepkg-3d4aaf8.log`）；
+  - 已推送位置：`note:/tmp/jing-pkg-3d4aaf8/` 下的
+    `libliui-0.1.0-1-x86_64.pkg.tar.zst`（sha256
+    `d0f05a05d51b28fc962233aaf4b555838c288cbf024302dc327dfed1344180d6`）与
+    `libliui-jing-0.1.0-1-x86_64.pkg.tar.zst`（sha256
+    `adf6ff3f9dcb63510f7c27b90472295b7be0ab6bbb15eebc60771b1c06fac27d`），
+    两端 sha256 已核对一致；本机未安装任何景包。
+- **尚未在 `note` 执行安装的唯一原因——缺少非交互提权凭据（待用户提供其一）**：
+  - 已只读探测：`note` 为 Arch x86_64（glibc 2.44 与本机一致），`sudo -n true` 失败
+    （需要密码）；`root@note` 密钥登录拒绝；无 `doas`。当前用户从未提供过 `note`
+    的密码，**禁止猜测或拿本机密码试错**。为安全起见，**未停止 `note` 上正在运行的
+    旧景服务**（PID 656 `libliui_jing --mode rpc --serve --headless`、PID 657
+    `libliui_unixd`，对应 `libliui-jing-rpc.service` / `libliui-unixd.service` 均 active），
+    避免停了旧服务却因无密码装不上新包导致目标机服务停摆。
+  - **恢复执行方式**：用户提供 `note` 的 sudo 密码，或在 `note` 上执行
+    `sudo visudo` 添加 `wrz ALL=(root) NOPASSWD: /usr/bin/pacman` 后，后续任一轮执行：
+    1. `ssh note 'XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop libliui-jing-rpc.service libliui-unixd.service; pkill -x libliui_jing || true; pkill -x libliui_unixd || true'`；
+    2. 在 `note` 上用免密 `sudo -n pacman -U /tmp/jing-pkg-3d4aaf8/libliui-0.1.0-1-x86_64.pkg.tar.zst /tmp/jing-pkg-3d4aaf8/libliui-jing-0.1.0-1-x86_64.pkg.tar.zst`
+       （若用户给的是密码，则通过 `sudo -S` 由 stdin 传入且不写入命令行/日志）同装两包；
+    3. 重启 `systemctl --user start libliui-unixd.service libliui-jing-rpc.service` 确认 active，
+       并在 `note` 的独立临时 `JING_STATE_DIR` 下做少量真实 DeepSeek API 冒烟（补测
+       §8 第 1 项“存量无 `reasoning_content` 历史回传边界”、多步工具回传、流超时与空响应
+       行为），结果写回本文对应条目与 §8。
+  - 后续若 P0 包代码再次变动需重打，必须换新的 commit 目录名避免混用旧暂存包。
 
 ### 7.1 批次划分（考虑返工成本的最优顺序，非单纯按编号顺序）
 

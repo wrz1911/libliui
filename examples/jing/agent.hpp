@@ -98,6 +98,8 @@ struct AgentSettings {
     std::string api_key;
     std::string search_endpoint =
         "https://api.deepseek.com/v1/tools/search";
+    std::string fetch_endpoint =
+        "https://api.deepseek.com/v1/tools/fetch";
     std::string system_prompt;
     // Total wall-clock timeout for one shell command in milliseconds.
     // 0 means no total limit (the default): long-running builds/downloads
@@ -650,6 +652,7 @@ private:
     [[nodiscard]] std::string todo_write(std::string_view arguments);
     [[nodiscard]] std::string todo_read(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
+    [[nodiscard]] std::string web_fetch(std::string_view arguments);
     [[nodiscard]] std::string ask_user_question(
         std::string_view arguments);
     [[nodiscard]] std::string desktop_control_status(

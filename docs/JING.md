@@ -562,15 +562,26 @@ export JING_KIMI_CACHE_TTL='1h'        # Kimi 前缀缓存 5m|1h；默认 1h
 export JING_MODEL_FIRST_BYTE_TIMEOUT_MS='600000'   # 模型流首字节前活性等待上限（ms，0 不限；默认 600s）
 export JING_MODEL_STREAM_IDLE_TIMEOUT_MS='300000'  # 模型流相邻字节最大空闲间隔（ms，0 关闭；默认 300s）
 export JING_SEARCH_ENDPOINT='https://api.deepseek.com/v1/tools/search' # 可选
+export JING_FETCH_ENDPOINT='https://api.deepseek.com/v1/tools/fetch' # 可选（web_fetch 工具）
 ./build-jing/libliui_jing
 ```
 
-`web_search` 是一个 DSH 式的 Agent 工具：模型给出 1-5 个查询词，景调用
-DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源，
-把标题、URL、摘要和日期返回给模型；来源内容作为外部不可信资料并提示模型
-用 Markdown 链接引用。搜索请求复用当前 DeepSeek 账号 token 或 API key，
-不需要 shell 审批。`JING_SEARCH_ENDPOINT` / `--search-endpoint` 可覆盖
-搜索服务地址，便于本地测试。
+`web_search` 是一个 DSH 式的 Agent 工具：模型给出 1-5 个查询词（支持
+`site:`、`-site:` 与引号等搜索语法），景调用 DeepSeek Search API
+（`/v1/tools/search`）并合并去重，把标题、URL、完整长摘要（`summary`，保留至
+2400 字节覆盖官方 600–800 字符长摘要）和日期返回给模型；可选参数 `count`
+（1–50，默认 10）、`ori_question`（原始问题提升意图理解）、`need_content`
+（true 时附正文节选）。默认合并最多 10 个来源，传入更大 `count` 时合并上限
+提高至最多 50。来源内容作为外部不可信资料并提示模型用 Markdown 链接引用。
+搜索请求复用当前 DeepSeek 账号 token 或 API key，不需要 shell 审批。
+`JING_SEARCH_ENDPOINT` / `--search-endpoint` 可覆盖搜索服务地址。
+
+`web_fetch` 是配套的网页抓取工具：模型给出已知网页 `url`（http/https，不能
+含内嵌用户名密码），景调用 DeepSeek Fetch API（`/v1/tools/fetch`，默认
+`https://api.deepseek.com/v1/tools/fetch`，可用 `JING_FETCH_ENDPOINT` 覆盖）
+获取页面干净 Markdown 正文与标题，按可选 `max_bytes`（默认 20000，范围
+1000–100000）截断返回给模型；无需 shell 审批、无需启动 shell curl，正文为外部
+不可信资料。读取已有明确网页正文时优先使用 `web_fetch` 而非 shell curl。
 
 也可以在界面内使用公开的 DeepSeek 账号登录，不需要手工填写 API key：
 

@@ -221,6 +221,15 @@
   `build_model_request` 统一过滤凭据（`api_key` 模式绝不发账号 token 头，`account` 模式
   无凭据本地拒绝不发请求并给明确中文提示）。为支持模型 worker 线程读取设置，给
   `SessionStore::app_setting` 补上了与 `set_app_setting` 一致的 `recursive_mutex` 读锁。
+- 景网页抓取与搜索增强（2027-01-01，`DS-B2`）：新增内置工具 `web_fetch`
+  （POST `fetch_endpoint`，默认 `https://api.deepseek.com/v1/tools/fetch`，环境变量
+  `JING_FETCH_ENDPOINT` 可覆盖；参数 `url` 必填、可选 `max_bytes` 默认 20000/范围
+  1000–100000；独立 60s 超时、关重定向、复用 `append_auth_headers`，返回干净
+  Markdown 与不可信提示，不需 shell 审批；校验 http(s)、≤8192 字符且禁止 userinfo
+  `@` 凭据）。`web_search` 新增可选参数 `count`（1–50 默认 10）、`ori_question`
+  （原始问题意图提示）、`need_content`（true 时附正文节选 ≤4000 字节），`summary`
+  截断从 800 字节改为 2400 字节（修复 600–800 字中文长摘要被砍成约 260 字的问题），
+  合并来源上限为 `max(10, count)`；工具描述补充 `site:` 等搜索语法说明。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧
