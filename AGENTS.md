@@ -63,12 +63,53 @@
     改代码、Debug/Release 构建、GUI/Wayland 测试、`packaging/arch/makepkg`
     打包含在内都在这里做。
   - **`ssh note`**（192.168.1.3，用户 wrz，免密）是**真实用户平台**：
-    Arch + KDE Plasma/Wayland，用来按**正常的 PKGBUILD 打包 → `pacman -U`
-    安装 → 运行验证**（`packaging/arch` 的 `libliui` + `libliui-jing` 两个包，
-    就地 `makepkg` 后安装；服务器常驻的无头 RPC 服务端也部署在这里，见
-    “无界面服务端”）。**打包只保留项目里的 Arch PKGBUILD**
+    Arch + KDE Plasma/Wayland，用于按下方 2026-12-31 目标机打包实测约定安装验证
+    （`packaging/arch` 的 `libliui` + `libliui-jing` 两个包，服务器常驻的无头 RPC
+    服务端也部署在这里，见“无界面服务端”）。**打包只保留项目里的 Arch PKGBUILD**
     （`packaging/arch/`），当前不提供其他发行版的打包配置，不要新增
     deb/rpm/Flatpak/容器镜像等打包文件。
+- **目标机打包与实测流程约定（2026-12-31 用户指定；当前仅立约定，未启动执行）**：
+  - **核心分工**：景的打包实测在另一台 Arch 机器（正常 Arch 运行环境）上做，
+    **本机（开发机）不做 `pacman -U` 安装 `libliui` / `libliui-jing`**。本机只做
+    代码修改、增量编译/验证与打包；打好包后推送到目标机安装实测。
+  - **目标机指向待用户最终确认（重要）**：用户口述目标为“另一台 node pc，
+    `ssh node` 可达”，但 2026-12-31 只读核查发现：**本机当前 `ssh node` 报
+    `Could not resolve hostname node`**（`~/.ssh/config` 与 DNS 中均无 `node`）；
+    当前免密可达且已安装 `libliui 0.1.0-1` / `libliui-jing 0.1.0-1` 的 Arch x86_64
+    机器是 **`ssh note`（192.168.1.3，机器自身 hostname 为 `note`）**。
+    正式执行推送安装前，**必须先向用户确认目标到底是 `note` 还是另一台需配 IP/SSH
+    别名的 `node` 机器**；确认前不对任何远端机器执行推送或安装。
+  - **打包规则与防坑**：
+    1. 只使用项目已有的 `packaging/arch/PKGBUILD`（split 产出 `libliui` 与
+       `libliui-jing` 两个包），不新增 deb/rpm/AppImage 等其它打包格式；
+    2. **PKGBUILD 的 `source` 是本地 git `main` 分支**（`git+file://...#branch=main`）：
+       **未 commit 的工作区改动不会被打进包**！打包前必须先把本次要实测的代码改动
+       commit 到本地 `main`；
+    3. **版本号恒为 `0.1.0-1` 同名覆盖坑**：当前 `pkgver()` 写死 `0.1.0`、`pkgrel=1`，
+       且 `packaging/arch/` 下已有 2026-12-22 的旧 `.pkg.tar.zst` 同名文件！打包时
+       必须用干净的输出目录（如 `PKGDEST=/tmp/jing-pkgs-$(git rev-parse --short HEAD)`）
+       或先移走旧包，打完后核对新包修改时间并记录 `sha256sum`；严禁直接拿目录里
+       现成的旧包上传（会装到旧包白测）；
+    4. 本机若缺 `makedepends`（`clang>=23`、`lld`、`cmake>=4`、`libei`、`tesseract`
+       等打包编译依赖），可在本机补装**打包依赖包**，但这不等于在本机安装
+       `libliui`/`libliui-jing` 本体。
+  - **推送与目标机安装步骤（执行期按此做，不是现在做）**：
+    1. 用 `scp` 把本次新打出的 **`libliui` 和 `libliui-jing` 两个 `.pkg.tar.zst` 一起**
+       推到目标机临时目录（如 `/tmp/jing-pkg-<commit>/`），在目标机核对 `sha256sum`
+       与本机一致（`libliui-jing` 依赖精确等于 `libliui=$pkgver-$pkgrel`，必须两个
+       一起安装）；
+    2. 安装前在目标机先停掉正在运行的旧进程，避免共享库替换时新旧混跑：
+       退出目标机上的景 GUI 窗口、`systemctl --user stop libliui-jing-rpc.service
+       libliui-unixd.service`（确认无残留 `libliui_jing` / `libliui_unixd` 进程）；
+    3. 在目标机用一条命令一起安装：
+       `sudo pacman -U /tmp/jing-pkg-<commit>/libliui-*.pkg.tar.zst /tmp/jing-pkg-<commit>/libliui-jing-*.pkg.tar.zst`
+       （`--noconfirm` 仅在确认无文件冲突交互时使用；若系统库过旧导致依赖版本不满
+       足，先让目标机正常滚动更新系统库再装）；
+    4. **把目标机当正常 Arch 环境实测**：安装后重新启动目标机上的景 GUI（桌面会话）
+       或按需启动 `systemctl --user start libliui-jing-rpc.service` / 无头 RPC，在
+       目标机上按本次改动验证实际运行表现（可从本机经 SSH/RPC 触发检查，也可看目标机
+       `journalctl --user -u libliui-jing-rpc` 日志）。涉及真实模型 API 的实测同样
+       遵守“先停另一模型线程、少量串行按需发请求”的限流前提。
   - **`ssh libliui-ci`**（192.168.1.1:2222，root，路由器上的 Arch Linux
     容器，4 核 8 GiB，无 `/dev/dri`、无 Wayland 显示会话；`~/.ssh/config`
     有别名，免密可用，能访问 GitHub 与 Arch 镜像）是 **CI 容器**：以后与

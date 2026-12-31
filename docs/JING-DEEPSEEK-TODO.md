@@ -1125,6 +1125,48 @@
      真实 API，不开无限 `always` 重试模式打限流；
   3. 若冒烟遇到 429，严格按响应 `Retry-After` 等待或暂停报告用户，不立即连续重发。
 
+#### 目标机打包实测流程约定（2026-12-31 用户指定；本轮仅立约定，暂不执行）
+
+- **总原则**：景的真机/正常 Arch 环境实测放到另一台 Arch 机器上做，**本机开发机
+  不用 `pacman -U` 安装 `libliui` / `libliui-jing`**（本机只做改代码、增量构建验证与
+  打包；日常逻辑冒烟仍可用本机 build 目录 + 本地假模型 + LAP 临时状态目录，不装系统）。
+- **打包 → 推送 → 目标机安装实测的标准链路**（仓库已写好 PKGBUILD，直接复用）：
+  1. **打包前代码必须已 commit**：项目 `packaging/arch/PKGBUILD` 的源码源是
+     `git+file://<本仓库路径>#branch=main`——只打 `main` 分支已提交内容，工作区没
+     commit 的改动不会进包；
+  2. **在本机用项目自带 `packaging/arch/PKGBUILD` 打包**（split 包 `libliui` 与
+     `libliui-jing`，只保留这一个 Arch 打包配置，不新增其它打包格式）；
+  3. **防同名旧包误传（已实测确认的真实坑）**：`PKGBUILD` 的 `pkgver` 写死 `0.1.0`、
+     `pkgrel=1`，而 `packaging/arch/` 目录下已经存有 12-22 打出的同名 `.pkg.tar.zst`
+     文件。打包时必须设干净的 `PKGDEST`（如
+     `PKGDEST=/tmp/jing-pkgs-$(git rev-parse --short HEAD)`），或先移走旧包；打出后
+     检查新包时间戳并记录 `sha256sum`，确保传的是刚打出来的包而不是旧包；
+  4. **推送到目标机临时目录**：`scp` 把 `libliui` 和 `libliui-jing` **两个包一起**
+     传到目标机同一目录，在目标机核对 `sha256sum` 一致；
+  5. **目标机先停旧进程再装**：退出目标机上的景窗口，执行
+     `systemctl --user stop libliui-jing-rpc.service libliui-unixd.service` 并确认没有
+     残留 `libliui_jing` / `libliui_unixd` 进程后，在目标机用**同一条 `pacman -U`
+     命令同时安装两个包**（`libliui-jing` 声明了 `libliui=$pkgver-$pkgrel` 精确依赖）：
+     `sudo pacman -U <dir>/libliui-*.pkg.tar.zst <dir>/libliui-jing-*.pkg.tar.zst`；
+  6. **作为正常 Arch 应用实测**：安装后在目标机正常启动景 GUI，或按需启动目标机的
+     `libliui-jing-rpc.service` / 无头 RPC 服务进行实测（可看目标机
+     `journalctl --user -u libliui-jing-rpc` 日志、通过 SSH/RPC/LAP 调用或 GUI 操作验证）。
+     涉及真实模型 API 的实测同样遵守“先确认本机另一模型线程已停、少量串行按需发请求”
+     的限流前提。
+- **本机打包依赖与系统更新前提**：本机缺打包用 `makedepends`（如 `clang>=23`、`lld`、
+  `cmake>=4`、`libei`、`tesseract` 等）时，允许在本机安装这些**编译依赖包**（不属于安装
+  景本体）；目标机若因系统滚动库版本低于本机链接版本导致 `pacman -U` 依赖报错，先对
+  目标机做正常 `pacman -Syu` 系统库更新再安装（执行前征得用户同意）。
+- **目标机名称待确认项（2026-12-31 只读核实，尚未改任何远端或 SSH 配置）**：
+  - 用户口述目标为“另一台 node pc，`ssh node` 可达”；但实测本机当前**没有 `Host node`
+    配置**，执行 `ssh node` 返回 `Could not resolve hostname node`；
+  - 当前免密可达、已安装 `libliui 0.1.0-1` 与 `libliui-jing 0.1.0-1` 的 Arch x86_64
+    机器是 **`ssh note`**（`192.168.1.3`，机器自身 `hostname` 也是 `note`）；
+  - 因此：**正式执行推包安装前，必须先请用户确认目标机到底是 `note`（即用户把
+    `note` 说成了 `node`）还是另一台需要补 IP / SSH `Host` 配置的 `node` 机器**。
+    未确认前，**不对 `node` 或 `note` 做任何推包、安装或配置修改**；本轮仅把上述约定
+    写入文档。
+
 ### 7.1 批次划分（考虑返工成本的最优顺序，非单纯按编号顺序）
 
 部分编号靠后的架构项体量很小，却是避免后续 DeepSeek 功能“叠补丁再返工”的前置
