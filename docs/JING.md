@@ -2028,11 +2028,15 @@ boot_id/时间窗查询的 journal（仅本机操作；远端/`unknown` 操作�
 
 - `fs_open`：按 POSIX 标志打开文件并返回 `handle`；打开时只请求一次用户
   审批，之后同一 handle 上的操作不再重复询问；
-- 工具审批弹窗：命令超过 600 字节时按 UTF-8 边界截断并注明原始字节数；
+- 工具审批卡片（`FE-08` 由全屏遮罩模态改为会话内吸底醒目卡片）：位于 Composer 输入卡片正上方、居中于对话栏，
+  不带全屏黑遮罩（上下文保持可见、审批期间可滚动阅读聊天流，点击卡片外部不关闭也不拦截），以主题色描边、警示图标、
+  `待确认` Badge、内嵌命令预览框和底部按钮呈现；命令超过 600 字节时按 UTF-8 边界截断并注明原始字节数；
   除“允许执行/拒绝”外有“本回合全部允许”（键 `A`：本回合剩余审批
   自动通过，回合开始/结束时复位）和“本会话记住”（本会话内相同命令不再
-  询问）；World 对应 `jing.approval.allow_turn`/`jing.approval.remember`
-  节点与 `approval.allow_turn`/`approval.remember` 命令；
+  询问）；World 对应 `jing.approval`（常驻容器节点，仅在有待批请求时带 `allow`/`deny` 等 action 与挂载子按钮）
+  及 `jing.approval.allow`/`jing.approval.allow_turn`/`jing.approval.remember`/`jing.approval.deny` 子按钮，以及同名去 `jing.` 前缀的
+  command（如 `approval.allow`）；右栏与对话流中的 shell/工具执行条目以圆角描边卡片展示，卡片头含命令/工具摘要、
+  右上角状态 `Badge`（`运行中`/`exit 0`/`exit N`/`工具` 等）与折叠 `chevron`，点击头部展开/收起详情；工具、shell 与附件展开状态统一存于 `card_expanded_map`；
 - `fs_edit`：对 UTF-8 文本做精确字符串替换：`old_string` 必须恰好匹配一次
   （除非 `replace_all=true`），匹配 0 次或多次（未开 replace_all）时文件
   不改动并返回原因；先经 `canonical_path` 解析真实目标（`path` 是符号链接

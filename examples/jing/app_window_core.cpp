@@ -2878,6 +2878,16 @@ std::uint64_t App::branchable_entry_at(TextContextMenuTarget target, float x, fl
         return 0;
     }
 
+void App::set_card_entry_expanded(std::uint64_t entry_id, bool expanded) {
+        if (entry_id == 0) {
+            return;
+        }
+        view_state_.card_expanded_map[entry_id] = expanded;
+        conversation_view_cache_.invalidate_documents();
+        system_view_cache_.invalidate_documents();
+        world_dirty_ = true;
+    }
+
 bool App::toggle_process_fold(std::uint64_t entry_id) {
         if (!session_store || entry_id == 0) {
             return false;
@@ -2952,21 +2962,11 @@ bool App::toggle_entry_at(const PointerEvent &event, Entry::Channel channel) {
             }
             return toggle_process_fold(entry.id);
         }
-        if (channel == Entry::Channel::system &&
-            tool_entry_collapsible(entry) && entry.id != 0 &&
-            (!expanded_tool_entries_.contains(entry.id) ||
-             point.block == 0)) {
-            const bool expanded =
-                expanded_tool_entries_.contains(entry.id);
-            if (expanded) {
-                expanded_tool_entries_.erase(entry.id);
-                status = "已收起工具条目";
-            } else {
-                expanded_tool_entries_.insert(entry.id);
-                status = "已展开工具条目";
-            }
-            cache.invalidate_documents();
-            world_dirty_ = true;
+        if (tool_entry_collapsible(entry) && entry.id != 0 &&
+            (!card_entry_is_expanded(entry.id) || point.block == 0)) {
+            const bool next_expanded = !card_entry_is_expanded(entry.id);
+            set_card_entry_expanded(entry.id, next_expanded);
+            status = next_expanded ? "已展开工具卡片" : "已收起工具卡片";
             request_frame();
             return true;
         }
@@ -2993,8 +2993,8 @@ bool App::toggle_entry_at(const PointerEvent &event, Entry::Channel channel) {
         if (!on_artifact_footer) {
             return false;
         }
-        if (expanded_artifact_entries_.contains(entry.id)) {
-            expanded_artifact_entries_.erase(entry.id);
+        if (card_entry_is_expanded(entry.id)) {
+            set_card_entry_expanded(entry.id, false);
             status = "已收起附件全文";
         } else {
             if (artifact_text_cache_.find(entry.id) ==
@@ -3026,7 +3026,7 @@ bool App::toggle_entry_at(const PointerEvent &event, Entry::Channel channel) {
                 }
                 artifact_text_cache_[entry.id] = *read;
             }
-            expanded_artifact_entries_.insert(entry.id);
+            set_card_entry_expanded(entry.id, true);
             status = "已展开附件全文";
         }
         cache.invalidate_documents();
@@ -3154,7 +3154,7 @@ bool App::activate_document_link(float x, float y) {
             std::string body = entry.text;
             if (!entry.artifact_id.empty()) {
                 const auto cached = artifact_text_cache_.find(entry.id);
-                if (expanded_artifact_entries_.contains(entry.id) &&
+                if (card_entry_is_expanded(entry.id) &&
                     cached != artifact_text_cache_.end()) {
                     body = cached->second;
                 } else {
@@ -3250,16 +3250,10 @@ bool App::activate_document_link(float x, float y) {
                            static_cast<std::uint64_t>(c - '0');
             }
             if (valid && entry_id != 0) {
-                if (expanded_shell_entries_.contains(entry_id)) {
-                    expanded_shell_entries_.erase(entry_id);
-                    status = "已收起完整输出";
-                } else {
-                    expanded_shell_entries_.insert(entry_id);
-                    status = "已展开完整输出";
-                }
-                conversation_view_cache_.invalidate_documents();
-                system_view_cache_.invalidate_documents();
-                world_dirty_ = true;
+                const bool next_exp =
+                    !card_entry_is_expanded(entry_id);
+                set_card_entry_expanded(entry_id, next_exp);
+                status = next_exp ? "已展开完整输出" : "已收起完整输出";
                 request_frame();
             }
             return true;
@@ -3846,18 +3840,34 @@ void App::handle_pointer(const PointerEvent &event) {
                 event.button == PointerButton::left) {
                 if (contains(approval_allow_rect(), event.x, event.y)) {
                     resolve_approval(true);
-                } else if (contains(approval_allow_turn_rect(), event.x,
-                                    event.y)) {
+                    return;
+                }
+                if (contains(approval_allow_turn_rect(), event.x,
+                             event.y)) {
                     resolve_approval(true, true);
-                } else if (contains(approval_remember_rect(), event.x,
-                                    event.y)) {
+                    return;
+                }
+                if (contains(approval_remember_rect(), event.x,
+                             event.y)) {
                     resolve_approval(true, false, true);
-                } else if (contains(approval_deny_rect(), event.x,
-                                    event.y)) {
+                    return;
+                }
+                if (contains(approval_deny_rect(), event.x,
+                             event.y)) {
                     resolve_approval(false);
+                    return;
+                }
+                // FE-08 非阻断会话内卡片：点在卡片内空白处只吞掉防误触底层链接，
+                // 点在卡片外部则放行（不 return），允许审批时自由滚动/查看聊天流。
+                if (contains(approval_panel_rect(), event.x, event.y)) {
+                    return;
+                }
+            } else {
+                // move/scroll/release 均不拦截，审批期间也可滚动阅读与按钮 hover。
+                if (event.type == PointerEventType::move) {
+                    request_frame();
                 }
             }
-            return;
         }
         if (event.type == PointerEventType::press &&
             event.button == PointerButton::left &&
@@ -5680,6 +5690,8 @@ void App::prepare_frame_data() {
             view_state_.reasoning_auto_fold;
         entry_render_context_.collapsed_process =
             &collapsed_process_entries_;
+        entry_render_context_.card_expanded =
+            &view_state_.card_expanded_map;
         set_column_width_overrides(view_state_.sidebar_width_px,
                                    view_state_.right_width_px);
         sync_composer_metrics();
@@ -6684,19 +6696,36 @@ void App::draw(Canvas &base, const Theme &theme) {
                 ThemeColor::text_dim);
         }
         if (approval_command_) {
-            (void)canvas.base().fill_rect(
-                Rect{0.0f, 0.0f, size->width, size->height},
-                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+            // FE-08 会话内醒目吸底审批卡片：无全屏黑遮罩，会话上下文保持可见可滚动。
             const Rect dialog = approval_panel_rect();
-            (void)canvas.fill(dialog, 20.0f, ThemeColor::elevated);
-            (void)canvas.stroke(dialog, 20.0f, 1.0f, ThemeColor::border);
-            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 44.0f,
+            (void)canvas.fill(dialog, 16.0f, ThemeColor::elevated);
+            (void)canvas.stroke(dialog, 16.0f, 1.5f, ThemeColor::accent);
+            (void)canvas.draw_icon(
+                "triangle-alert",
+                {dialog.x + 18.0f, dialog.y + 18.0f, 18.0f, 18.0f},
+                ThemeColor::accent);
+            (void)canvas.draw_text(dialog.x + 44.0f, dialog.y + 34.0f,
                                    "需要你的确认", TextRole::title,
                                    ThemeColor::text);
+            libliui::ui::BadgeDesc ab;
+            ab.label = "待确认";
+            ab.tone = libliui::ui::BadgeTone::accent;
+            if (const auto bs = libliui::ui::measure_badge(canvas, ab)) {
+                (void)libliui::ui::draw_badge(
+                    canvas,
+                    {dialog.x + dialog.width - bs->width - 18.0f,
+                     dialog.y + 19.0f, bs->width, bs->height},
+                    ab);
+            }
             (void)canvas.draw_text(
-                dialog.x + 24.0f, dialog.y + 74.0f,
-                "景想要在当前机器上执行下面的系统操作：",
-                TextRole::body, ThemeColor::text_dim);
+                dialog.x + 18.0f, dialog.y + 57.0f,
+                "景请求执行以下系统操作 · Enter 允许 · A 本回合允许 · Esc 拒绝",
+                TextRole::caption, ThemeColor::text_dim);
+
+            const Rect cmd_box{dialog.x + 16.0f, dialog.y + 68.0f,
+                               std::max(1.0f, dialog.width - 32.0f), 106.0f};
+            (void)canvas.fill(cmd_box, 10.0f, ThemeColor::fill);
+            (void)canvas.stroke(cmd_box, 10.0f, 1.0f, ThemeColor::line);
             const std::string command_preview =
                 approval_command_preview(*approval_command_);
             DocumentBuilder command_builder;
@@ -6705,39 +6734,50 @@ void App::draw(Canvas &base, const Theme &theme) {
             std::vector<libliui::ui::DocumentBlock> command_blocks;
             const libliui::ui::DocumentDesc command_document =
                 command_builder.make(command_blocks);
+            (void)canvas.base().push_clip(
+                {cmd_box.x + 4.0f, cmd_box.y + 2.0f, cmd_box.width - 8.0f,
+                 cmd_box.height - 4.0f});
             (void)libliui::ui::draw_document(
                 canvas,
-                Rect{dialog.x + 24.0f, dialog.y + 92.0f,
-                     dialog.width - 48.0f, 106.0f},
+                {cmd_box.x + 10.0f, cmd_box.y + 6.0f,
+                 cmd_box.width - 20.0f, cmd_box.height - 12.0f},
                 command_document);
+            (void)canvas.base().pop_clip();
+
             libliui::ui::ButtonDesc remember;
-            remember.label = "本会话记住";
+            const std::string rem_txt = fit_text_to_width(
+                canvas, "本会话记住",
+                std::max(20.0f, approval_remember_rect().width - 16.0f),
+                TextRole::label);
+            remember.label = rem_txt;
             remember.kind = libliui::ui::ButtonKind::secondary;
-            remember.height = 40.0f;
+            remember.height = approval_remember_rect().height;
             (void)draw_tracked_button(
-                canvas, approval_remember_rect(), remember);
+                canvas, approval_remember_rect(), remember,
+                "jing.approval.remember");
             libliui::ui::ButtonDesc allow_turn;
-            allow_turn.label = "本回合全部允许";
+            const std::string turn_txt = fit_text_to_width(
+                canvas, "本回合全部允许",
+                std::max(20.0f, approval_allow_turn_rect().width - 16.0f),
+                TextRole::label);
+            allow_turn.label = turn_txt;
             allow_turn.kind = libliui::ui::ButtonKind::secondary;
-            allow_turn.height = 40.0f;
+            allow_turn.height = approval_allow_turn_rect().height;
             (void)draw_tracked_button(
-                canvas, approval_allow_turn_rect(), allow_turn);
-            libliui::ui::ButtonDesc allow;
-            allow.label = "允许执行";
-            allow.kind = libliui::ui::ButtonKind::primary;
-            allow.height = 40.0f;
-            (void)draw_tracked_button(
-                canvas, approval_allow_rect(), allow);
+                canvas, approval_allow_turn_rect(), allow_turn,
+                "jing.approval.allow_turn");
             libliui::ui::ButtonDesc deny;
             deny.label = "拒绝";
             deny.kind = libliui::ui::ButtonKind::secondary;
-            deny.height = 40.0f;
+            deny.height = approval_deny_rect().height;
             (void)draw_tracked_button(
-                canvas, approval_deny_rect(), deny);
-            (void)canvas.draw_text(
-                dialog.x + 24.0f, dialog.y + dialog.height - 18.0f,
-                "Enter 允许执行 · A 本回合全部允许 · Esc 拒绝",
-                TextRole::caption, ThemeColor::text_dim);
+                canvas, approval_deny_rect(), deny, "jing.approval.deny");
+            libliui::ui::ButtonDesc allow;
+            allow.label = "允许执行";
+            allow.kind = libliui::ui::ButtonKind::primary;
+            allow.height = approval_allow_rect().height;
+            (void)draw_tracked_button(
+                canvas, approval_allow_rect(), allow, "jing.approval.allow");
         }
         if (pending_question_) {
             const jing::UserQuestion &question = *pending_question_;
@@ -7995,8 +8035,7 @@ void App::drain_events() {
                             remote_artifact_expand_entry_ = 0;
                             if (stored) {
                                 artifact_text_cache_[entry_id] = bytes;
-                                expanded_artifact_entries_.insert(
-                                    entry_id);
+                                view_state_.card_expanded_map[entry_id] = true;
                                 conversation_view_cache_
                                     .invalidate_documents();
                                 system_view_cache_

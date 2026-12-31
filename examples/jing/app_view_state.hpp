@@ -1,4 +1,5 @@
 #pragma once
+#include <unordered_map>
 
 // FE-01 前端视图状态与统一布局快照（应用层内部头文件，无公共 C ABI）。
 //
@@ -44,6 +45,8 @@ struct JingUiViewState {
     std::set<std::uint64_t> expanded_artifact_entries;
     std::set<std::uint64_t> expanded_shell_entries;
     std::set<std::uint64_t> expanded_tool_entries;
+    // FE-08 统一卡片展开状态 map（工具/shell/附件卡片展开与否的唯一数据源，替代零散 set）。
+    std::unordered_map<std::uint64_t, bool> card_expanded_map;
 
     // 输入焦点状态
     bool host_input_focused = false;

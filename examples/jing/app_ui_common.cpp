@@ -1,5 +1,6 @@
 #include "app_ui_common.hpp"
 #include <libliui/ui/layout.hpp>
+#include <libliui/ui/icon.hpp>
 #include "app_view_state.hpp"
 
 namespace jing::app {
@@ -965,33 +966,44 @@ Rect jobs_close_rect(std::size_t rows) {
 }
 
 Rect approval_panel_rect() {
-    const float width = std::min(620.0f, window_width - 32.0f);
-    return Rect{(window_width - width) * 0.5f,
-                (window_height - 280.0f) * 0.5f, width, 280.0f};
-}
-
-Rect approval_allow_rect() {
-    const Rect panel = approval_panel_rect();
-    return Rect{panel.x + panel.width - 216.0f,
-                panel.y + panel.height - 58.0f, 92.0f, 40.0f};
-}
-
-Rect approval_deny_rect() {
-    const Rect panel = approval_panel_rect();
-    return Rect{panel.x + panel.width - 112.0f,
-                panel.y + panel.height - 58.0f, 88.0f, 40.0f};
-}
-
-Rect approval_allow_turn_rect() {
-    const Rect panel = approval_panel_rect();
-    return Rect{panel.x + panel.width - 340.0f,
-                panel.y + panel.height - 58.0f, 120.0f, 40.0f};
+    // FE-08 会话内吸底审批卡片：位于 Composer 上方 10px，居中于中栏，不再全屏模态遮挡。
+    const Rect panel = input_panel_rect();
+    const Rect c = center_rect();
+    const float width = std::min(
+        680.0f, std::min(std::max(360.0f, panel.width - 8.0f),
+                         std::max(320.0f, c.width - 24.0f)));
+    const float height = 246.0f;
+    const float x = c.x + (c.width - width) * 0.5f;
+    const float y = std::max(c.y + 78.0f, panel.y - height - 10.0f);
+    return Rect{x, y, width, height};
 }
 
 Rect approval_remember_rect() {
     const Rect panel = approval_panel_rect();
-    return Rect{panel.x + panel.width - 452.0f,
-                panel.y + panel.height - 58.0f, 104.0f, 40.0f};
+    const float k = std::clamp((panel.width - 56.0f) / 426.0f, 0.55f, 1.0f);
+    return Rect{panel.x + 16.0f, panel.y + 188.0f, 104.0f * k, 40.0f};
+}
+
+Rect approval_allow_turn_rect() {
+    const Rect panel = approval_panel_rect();
+    const float k = std::clamp((panel.width - 56.0f) / 426.0f, 0.55f, 1.0f);
+    const Rect rem = approval_remember_rect();
+    return Rect{rem.x + rem.width + 8.0f, panel.y + 188.0f, 116.0f * k, 40.0f};
+}
+
+Rect approval_deny_rect() {
+    const Rect panel = approval_panel_rect();
+    const float k = std::clamp((panel.width - 56.0f) / 426.0f, 0.55f, 1.0f);
+    const float w = 80.0f * k;
+    return Rect{panel.x + panel.width - 16.0f - w, panel.y + 188.0f, w, 40.0f};
+}
+
+Rect approval_allow_rect() {
+    const Rect panel = approval_panel_rect();
+    const float k = std::clamp((panel.width - 56.0f) / 426.0f, 0.55f, 1.0f);
+    const Rect den = approval_deny_rect();
+    const float w = 100.0f * k;
+    return Rect{den.x - 8.0f - w, panel.y + 188.0f, w, 40.0f};
 }
 
 std::string approval_command_preview(std::string_view command, 
@@ -2999,8 +3011,8 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
     const bool tool_entry = tool_entry_collapsible(entry) && !live;
     const bool tool_is_expanded =
         tool_entry && context != nullptr &&
-        context->expanded_tool != nullptr &&
-        context->expanded_tool->contains(entry.id);
+        card_expanded_lookup(context->card_expanded,
+                             context->expanded_tool, entry.id);
     const bool process_is_expanded =
         process_entry &&
         (live || (context != nullptr &&
@@ -3013,8 +3025,8 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
     const bool has_artifact = !entry.artifact_id.empty();
     const bool artifact_is_expanded =
         has_artifact && context != nullptr &&
-        context->expanded_artifact != nullptr &&
-        context->expanded_artifact->contains(entry.id);
+        card_expanded_lookup(context->card_expanded,
+                             context->expanded_artifact, entry.id);
     const std::string *full_artifact = nullptr;
     if (artifact_is_expanded && context->artifact_texts != nullptr) {
         const auto found = context->artifact_texts->find(entry.id);
@@ -3141,43 +3153,50 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
     // collapse to a single summary line by default; clicking toggles the
     // full content (JSON coloring, shell output, screenshot thumbnail ...).
     if (tool_entry && !stream_continuation && !tool_is_expanded) {
+        // FE-08 卡片头：chevron 前缀 + 工具/命令名 + 参数/命令摘要（按像素预算截断避让右上角 Badge）。
         const std::string summary = summarize_tool_entry_text(entry);
-        const std::string head_text =
-            std::string(tool_result_continuation ? "↳ " : "▸ ") +
-            (entry.title.empty() ? std::string("工具") : entry.title);
+        std::string title_str =
+            entry.title.empty() ? std::string("工具") : entry.title;
+        std::string head_text = title_str;
         std::vector<DocumentRun> runs;
         DocumentRun head;
         head.text = head_text;
-        head.role = tool_result_continuation ? TextRole::caption
-                                             : TextRole::label;
-        head.color = ThemeColor::text_dim;
-        runs.push_back(head);
+        head.role = TextRole::label;
+        head.color = ThemeColor::text;
+        runs.push_back(std::move(head));
+        // 估算右栏卡片内头部可用宽度（给右上角 Badge+chevron 留约 118px）。
+        const float card_view_w = channel == Entry::Channel::system
+                                      ? right_width()
+                                      : center_rect().width;
+        const int budget_px = static_cast<int>(
+            std::max(70.0f, card_view_w - 190.0f));
         std::string summary_text;
         if (!summary.empty()) {
-            summary_text = " · " + summary;
+            // 汉字按 13px、ASCII 按 7px 保守估算截断，确保不压到右侧 Badge。
+            int acc = 0;
+            std::size_t cut = 0;
+            for (std::size_t k = 0; k < summary.size();) {
+                const unsigned char ch =
+                    static_cast<unsigned char>(summary[k]);
+                const std::size_t step =
+                    (ch < 0x80u) ? 1
+                    : (ch < 0xE0u ? 2 : (ch < 0xF0u ? 3 : 4));
+                acc += (ch < 0x80u) ? 7 : 13;
+                if (acc > budget_px - 24) {
+                    break;
+                }
+                k += step;
+                cut = k;
+            }
+            summary_text = " · " + summary.substr(0, cut) +
+                           (cut < summary.size() ? "…" : "");
             DocumentRun summary_run;
             summary_run.text = summary_text;
             summary_run.role = TextRole::caption;
             summary_run.color = ThemeColor::text_dim;
-            runs.push_back(summary_run);
+            runs.push_back(std::move(summary_run));
         }
-        std::string time_text;
-        if (entry.timestamp > 0 && !tool_result_continuation) {
-            time_text = "  " + entry_time_label(entry.timestamp);
-            DocumentRun time_run;
-            time_run.text = time_text;
-            time_run.role = TextRole::caption;
-            time_run.color = ThemeColor::faint;
-            runs.push_back(time_run);
-        }
-        DocumentRun expand_hint;
-        expand_hint.text = "（点击展开）";
-        expand_hint.role = TextRole::caption;
-        expand_hint.color = ThemeColor::faint;
-        runs.push_back(expand_hint);
-        builder.add_owned_runs(
-            std::move(runs), tool_result_continuation ? 4.0f : 12.0f,
-            8.0f, tool_result_continuation ? 12.0f : 0.0f);
+        builder.add_owned_runs(std::move(runs), 10.0f, 6.0f, 12.0f);
         return;
     }
 
@@ -3420,8 +3439,8 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
     if (const auto shell = parse_shell_display(entry)) {
         const bool shell_is_expanded =
             !live && context != nullptr &&
-            context->expanded_shell != nullptr &&
-            context->expanded_shell->contains(entry.id);
+            card_expanded_lookup(context->card_expanded,
+                                 context->expanded_shell, entry.id);
         const bool long_output =
             shell->stdout_text.size() > shell_display_max_bytes ||
             text_line_count(shell->stdout_text) >
@@ -3474,8 +3493,9 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
                       text_line_count(body_text) >
                           shell_display_max_lines;
         stream_is_expanded =
-            context != nullptr && context->expanded_shell != nullptr &&
-            context->expanded_shell->contains(entry.id);
+            context != nullptr &&
+            card_expanded_lookup(context->card_expanded,
+                                 context->expanded_shell, entry.id);
         if (stream_long && !stream_is_expanded) {
             folded_stream = fold_process_display(
                 body_text, shell_display_max_bytes,
@@ -3944,6 +3964,47 @@ void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const 
                     : std::nullopt;
             // FE-07 统一卡片外壳：几何直接取 DocumentFlow 测得的槽位 entry_rect（高度同源），
             // 包住整条用户/思考多行文本为一张完整圆角卡片，不拆行成多个框。
+            if (entry.kind == Entry::Kind::tool) {
+                // FE-08 工具/shell 卡片外壳：圆角描边 + 右上角状态 Badge + 折叠 chevron。
+                const Rect card_bg{
+                    entry_rect.x + 2.0f, entry_rect.y + 3.0f,
+                    std::max(1.0f, entry_rect.width - 12.0f),
+                    std::max(1.0f, entry_rect.height - 6.0f)};
+                (void)content_canvas.fill(card_bg, 10.0f, ThemeColor::fill);
+                (void)content_canvas.stroke(card_bg, 10.0f, 1.0f,
+                                            ThemeColor::line);
+                std::string blabel;
+                libliui::ui::BadgeTone btone =
+                    libliui::ui::BadgeTone::neutral;
+                float right_cursor = card_bg.x + card_bg.width - 10.0f;
+                if (tool_card_badge(entry, blabel, btone)) {
+                    libliui::ui::BadgeDesc bd;
+                    bd.label = blabel;
+                    bd.tone = btone;
+                    if (const auto bs =
+                            libliui::ui::measure_badge(content_canvas, bd)) {
+                        const Rect br{right_cursor - bs->width,
+                                      card_bg.y + 7.0f, bs->width, bs->height};
+                        (void)libliui::ui::draw_badge(content_canvas, br, bd);
+                        right_cursor = br.x - 6.0f;
+                    }
+                }
+                // 折叠箭头 chevron（是否可展开工具卡片决定图标方向）
+                const bool expandable = tool_entry_collapsible(entry) ||
+                                        !entry.artifact_id.empty();
+                if (expandable) {
+                    const bool exp = cache.tool_expanded(entry, false) ||
+                                     cache.artifact_expanded(entry);
+                    libliui::ui::IconDesc ic;
+                    ic.name = exp ? "chevron-down" : "chevron-right";
+                    ic.color = ThemeColor::text_dim;
+                    ic.size = 14.0f;
+                    (void)libliui::ui::draw_icon(
+                        content_canvas,
+                        {right_cursor - 14.0f, card_bg.y + 12.0f, 14.0f, 14.0f},
+                        ic);
+                }
+            }
             if (channel == Entry::Channel::conversation &&
                 !stream_continuation && !tool_continuation &&
                 (entry.kind == Entry::Kind::user ||
@@ -4037,6 +4098,55 @@ std::string remote_mirror_root(const std::string &host) {
     return session_root() + "/remote/" + sanitize_host_tag(host);
 }
 
+
+bool tool_card_badge(const Entry &entry, std::string &label,
+                     libliui::ui::BadgeTone &tone) {
+    if (entry.kind != Entry::Kind::tool) {
+        return false;
+    }
+    using BT = libliui::ui::BadgeTone;
+    if (const auto shell = parse_shell_display(entry)) {
+        if (shell->cancelled || shell->timed_out) {
+            label = shell->timed_out ? "超时" : "已取消";
+            tone = BT::danger;
+            return true;
+        }
+        if (shell->status == "running" || shell->exit_code.empty()) {
+            if (shell->status == "running") {
+                label = "运行中";
+                tone = BT::accent;
+                return true;
+            }
+        }
+        if (!shell->exit_code.empty()) {
+            label = "exit " + shell->exit_code;
+            tone = (shell->exit_code == "0") ? BT::neutral : BT::danger;
+            return true;
+        }
+    }
+    if (entry.title.find("stdout") != std::string::npos ||
+        entry.title.find("stderr") != std::string::npos) {
+        return false;
+    }
+    if (entry.title.find("结果") != std::string::npos) {
+        // JSON shell result with exit_code
+        if (entry.text.find("\"exit_code\":0") != std::string::npos ||
+            entry.text.find("\"exit_code\": 0") != std::string::npos) {
+            label = "exit 0";
+            tone = BT::neutral;
+        } else if (entry.text.find("exit_code") != std::string::npos) {
+            label = "非零退出";
+            tone = BT::danger;
+        } else {
+            label = "结果";
+            tone = BT::neutral;
+        }
+        return true;
+    }
+    label = entry.channel == Entry::Channel::system ? "工具" : "调用";
+    tone = BT::neutral;
+    return true;
+}
 
 void polish_entry_code_headers(
     std::vector<libliui::ui::DocumentBlock> &blocks) {

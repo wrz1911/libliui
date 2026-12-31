@@ -1,6 +1,8 @@
 #pragma once
 
 #include <libliui/ui/splitter.hpp>
+#include <libliui/ui/badge.hpp>
+#include <unordered_map>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -972,7 +974,19 @@ struct EntryRenderContext {
     // FE-07 追加在末尾以兼容 App 中按位置聚合初始化 entry_render_context_。
     bool reasoning_auto_fold = true;
     const std::set<std::uint64_t> *collapsed_process = nullptr;
+    // FE-08 统一卡片展开 map（优先于上方旧 set 指针，旧指针仅作独立测试 fallback）。
+    const std::unordered_map<std::uint64_t, bool> *card_expanded = nullptr;
 };
+
+inline bool card_expanded_lookup(
+    const std::unordered_map<std::uint64_t, bool> *map,
+    const std::set<std::uint64_t> *legacy_set, std::uint64_t id) {
+    if (map != nullptr) {
+        const auto it = map->find(id);
+        return it != map->end() && it->second;
+    }
+    return legacy_set != nullptr && legacy_set->contains(id);
+}
 
 // Resolves a tool entry's JSON result to an inline image thumbnail: the
 // desktop_observe result carries artifact_id/width/height/media info and the
@@ -1259,6 +1273,9 @@ bool is_shell_stream_entry(const Entry &entry);
 bool tool_entry_collapsible(const Entry &entry);
 
 // FE-07 代码块头部栏样式后处理（只原地改 DocumentBlock 字段，不改 blocks 个数与 runs 指针）。
+bool tool_card_badge(const Entry &entry, std::string &label,
+                     libliui::ui::BadgeTone &tone);
+
 void polish_entry_code_headers(
     std::vector<libliui::ui::DocumentBlock> &blocks);
 
@@ -1344,10 +1361,10 @@ struct EntryViewCache {
     }
 
     [[nodiscard]] bool artifact_expanded(const Entry &entry) const {
-        return !entry.artifact_id.empty() &&
-               render_context != nullptr &&
-               render_context->expanded_artifact != nullptr &&
-               render_context->expanded_artifact->contains(entry.id);
+        return !entry.artifact_id.empty() && render_context != nullptr &&
+               card_expanded_lookup(render_context->card_expanded,
+                                    render_context->expanded_artifact,
+                                    entry.id);
     }
 
     [[nodiscard]] bool shell_expanded(const Entry &entry,
@@ -1356,8 +1373,9 @@ struct EntryViewCache {
             return false;
         }
         return render_context != nullptr &&
-               render_context->expanded_shell != nullptr &&
-               render_context->expanded_shell->contains(entry.id);
+               card_expanded_lookup(render_context->card_expanded,
+                                    render_context->expanded_shell,
+                                    entry.id);
     }
 
     [[nodiscard]] bool tool_expanded(const Entry &entry,
@@ -1365,10 +1383,10 @@ struct EntryViewCache {
         if (live) {
             return false;
         }
-        return tool_entry_collapsible(entry) &&
-               render_context != nullptr &&
-               render_context->expanded_tool != nullptr &&
-               render_context->expanded_tool->contains(entry.id);
+        return render_context != nullptr &&
+               card_expanded_lookup(render_context->card_expanded,
+                                    render_context->expanded_tool,
+                                    entry.id);
     }
 
     [[nodiscard]] std::uint64_t document_signature(
@@ -1465,6 +1483,14 @@ struct EntryViewCache {
                 : lookup_image_thumb(entry, render_context);
         cached.desc = cached.builder.make(cached.blocks);
         polish_entry_code_headers(cached.blocks);
+        if (entry.kind == Entry::Kind::tool) {
+            // FE-08 工具卡片体部统一左内缩 14px，落入卡片内边距内（高度仍由 DocumentFlow 测量）。
+            for (auto &b : cached.blocks) {
+                if (b.image == nullptr && b.table == nullptr) {
+                    b.indent += 14.0f;
+                }
+            }
+        }
         if (found == document_cache_.end() &&
             document_cache_.size() >= document_cache_limit) {
             auto oldest = document_cache_.begin();

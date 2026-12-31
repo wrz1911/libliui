@@ -2556,7 +2556,7 @@ custom leaf，原因是：
 >   `tests/jing/test_jing_stream.py`、`test_jing_process_fold.py` 均 **rc=0**；额外回归 `test_jing_smoke.py`、
 >   `test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1`）均 **rc=0**。
 
-#### FE-08 工具调用、Shell 与审批请求卡片化
+#### FE-08 工具调用、Shell 与审批请求卡片化（已完成，2027-01-01）
 
 - **内容**：工具调用与 shell 执行从纯文本流升级为带圆角描边的卡片外壳（外壳几何与内边距
   由 `flow_measured` 或卡片布局给出，内容仍走 `DocumentFlow` 等宽文本/格式化 JSON）：
@@ -2567,6 +2567,35 @@ custom leaf，原因是：
 - **增量验证**：假模型连续发 shell 与文件工具调用，用 LAP 检查 `jing.approval` /
   `approval.allow` 按钮 invoke 后卡片状态变为已允许、工具结果显示正常；单跑
   `test_jing_smoke.py`、`test_jing_process_fold.py`、`test_jing_jobs.py`（仅涉及作业时）。
+
+> **完成记录（2027-01-01）**：
+> - **统一卡片展开 map**：在 `JingUiViewState` 引入 `card_expanded_map`（`unordered_map<uint64_t, bool>`）作为工具/shell/附件
+>   卡片展开状态的唯一数据源，替换原先散落的 `expanded_tool_entries_`/`expanded_shell_entries_`/`expanded_artifact_entries_`
+>   三套 set 的直接操作（`.cpp` 中 12 处读写全部收口到 `App::card_entry_is_expanded`/`set_card_entry_expanded`）；`EntryRenderContext`
+>   末尾追加 `card_expanded` 指针（原 `expanded_process_entries` 与思考折叠保留独立双集合不干扰），`EntryViewCache` 的
+>   `tool_expanded`/`shell_expanded`/`artifact_expanded` 及 `add_entry_blocks` 统一经 `card_expanded_lookup` 读取（保留旧 set 指针
+>   fallback 兼容独立测试构造）。`jing-toggle-shell:` 链接、附件全文展开、远端 artifact 回填、复制代码全文判断与 `toggle_entry_at`
+>   工具分支全部改走统一 map，且工具卡片点击展开不再限制 `channel == system`。
+> - **工具/Shell 卡片头与外壳**：`draw_entries_view` 对 `entry.kind == tool` 的槽位画圆角 10px 浅底描边卡片外壳（直接以 `DocumentFlow`
+>   测量的槽位 `entry_rect` 为几何来源，内容仍走 `DocumentFlow` 文本/JSON 排版）；卡片右上角绘制状态 `Badge`（`tool_card_badge`
+>   解析 shell `exit_code`/运行/超时/取消状态：运行中 `accent`、非零退出 `danger`、正常 `exit 0` 为 `neutral` 等）与折叠方向 `chevron`
+>   图标（`chevron-down`/`chevron-right`）；折叠头部行保留工具/命令名 + 参数/命令摘要并按视口宽度像素预算估算截断避让右侧 Badge；
+>   体部 blocks 在 `document_for_slot` 中统一增加 14px 左 `indent` 落入卡片内边距内。截图实测右栏 shell 命令/结果/stdout 卡片头与
+>   `exit 0`/`工具` Badge、chevron 显示整洁不重叠。
+> - **会话内醒目审批卡片**：`approval_panel_rect` 改为吸底于 Composer 上方 10px、中栏水平居中的卡片（高 246px，宽上限 680px），
+>   去掉全屏 0.58 黑遮罩（不遮挡聊天上下文），改为 `elevated` 圆角卡片 + `accent` 1.5px 描边 + `triangle-alert` 警示图标 + 标题
+>   “需要你的确认” + 右上 `待确认` accent `Badge` + 快捷键说明行 + 内嵌圆角浅底命令预览框 + 底部 4 个按钮（`本会话记住`/`本回合全部允许`/
+>   `允许执行` primary 主按钮/`拒绝`，全部绑定 `action_node` 支持 Tab 焦点；与 busy 时底部“停止”主按钮自然并存联动）。窄卡片下按钮宽
+>   按比例缩放并用 `fit_text_to_width` 截断文案防重叠。
+>   - **非阻断交互**：`handle_pointer` 在 `approval_command_` 存在时，仅在点击命中卡片内部（4 个按钮动作或卡片内空白防误触）时消费；
+>     点击卡片外部、滚轮和鼠标移动均放行——审批期间用户可自由滚动查看历史消息。键盘 `Enter`/`A`/`Esc` 快捷键与
+>     `jing.approval`/`jing.approval.*` 子按钮 invoke、`approval.*` command 入口全部原样保留。
+> - **验证**：增量构建 `libliui_jing` 通过、新增代码零警告。自定义 LAP 假模型连续发两轮需审批 shell 调用实测：审批卡片在 Composer
+>   上方吸底出现（bounds 680×246），外部点击不会关闭或阻断且审批保持；第一轮 invoke `jing.approval.allow` 成功批准并执行，工作区
+>   真实生成 `fe08_probe.txt`（内容为 `fe08-shell-ok`）；第二轮 invoke 检测子按钮出现后用 **command `approval.allow`** 批准返回
+>   `allowed:true, resolved:true`，真实生成 `fe08_copy.txt`，最终模型回复 `FE08_DONE` 正常到达且工具结果出现在消息 World 节点中。
+>   单跑 `tests/jing/test_jing_smoke.py`、`test_jing_process_fold.py`、`test_jing_jobs.py` 均 **rc=0**；附加审批/契约回归
+>   `test_jing_background_modal.py`、`test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1`）也均 **rc=0**。
 
 #### FE-09 右栏系统 I/O 面板重构与整体折叠
 

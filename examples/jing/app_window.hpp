@@ -651,6 +651,11 @@ std::uint64_t branchable_entry_at(
     // collapses it again); clicking an "展开全文/收起全文" artifact footer
     // toggles the full text. Returns true when the click was consumed.
 bool toggle_process_fold(std::uint64_t entry_id);
+bool card_entry_is_expanded(std::uint64_t entry_id) const {
+    const auto it = view_state_.card_expanded_map.find(entry_id);
+    return it != view_state_.card_expanded_map.end() && it->second;
+}
+void set_card_entry_expanded(std::uint64_t entry_id, bool expanded);
 bool toggle_entry_at(const PointerEvent &event,
                          Entry::Channel channel);
 
@@ -1068,14 +1073,7 @@ std::set<std::uint64_t> &collapsed_process_entries_ =
             view_state_.collapsed_process_entries;
 bool reasoning_pref_loaded_ = false;
 
-std::set<std::uint64_t> &expanded_artifact_entries_ =
-            view_state_.expanded_artifact_entries;
-
-std::set<std::uint64_t> &expanded_shell_entries_ =
-            view_state_.expanded_shell_entries;
-
-std::set<std::uint64_t> &expanded_tool_entries_ =
-            view_state_.expanded_tool_entries;
+// FE-08 工具/shell/附件展开状态已统一收口到 view_state_.card_expanded_map。
 
 std::map<std::uint64_t, std::string> artifact_text_cache_;
 
@@ -1084,11 +1082,11 @@ std::string search_highlight_query_;
 std::string current_session_id_cache_;
 
 EntryRenderContext entry_render_context_{
-        &expanded_process_entries_, &expanded_artifact_entries_,
-        &expanded_shell_entries_, &expanded_tool_entries_,
+        &expanded_process_entries_, nullptr,
+        nullptr, nullptr,
         &artifact_text_cache_, &search_highlight_query_, nullptr,
         &image_thumb_cache_, &current_session_id_cache_, true,
-        &collapsed_process_entries_};
+        &collapsed_process_entries_, &view_state_.card_expanded_map};
 
 struct DecodedImage {
         bool failed = false;
