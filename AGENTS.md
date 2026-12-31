@@ -72,13 +72,10 @@
   - **核心分工**：景的打包实测在另一台 Arch 机器（正常 Arch 运行环境）上做，
     **本机（开发机）不做 `pacman -U` 安装 `libliui` / `libliui-jing`**。本机只做
     代码修改、增量编译/验证与打包；打好包后推送到目标机安装实测。
-  - **目标机指向待用户最终确认（重要）**：用户口述目标为“另一台 node pc，
-    `ssh node` 可达”，但 2026-12-31 只读核查发现：**本机当前 `ssh node` 报
-    `Could not resolve hostname node`**（`~/.ssh/config` 与 DNS 中均无 `node`）；
-    当前免密可达且已安装 `libliui 0.1.0-1` / `libliui-jing 0.1.0-1` 的 Arch x86_64
-    机器是 **`ssh note`（192.168.1.3，机器自身 hostname 为 `note`）**。
-    正式执行推送安装前，**必须先向用户确认目标到底是 `note` 还是另一台需配 IP/SSH
-    别名的 `node` 机器**；确认前不对任何远端机器执行推送或安装。
+  - **目标实测机已确认**：目标就是 **`note`（`ssh note`，`192.168.1.3`，用户 wrz
+    免密）**——Arch Linux x86_64 正常滚动环境，已安装 `libliui` / `libliui-jing`
+    0.1.0-1（用户口述中的 `node` 经确认是笔误，不解析 `node`）。首次建立约定时
+    **不启动执行**，待用户明确说开始后才进入打包与推送实测。
   - **打包规则与防坑**：
     1. 只使用项目已有的 `packaging/arch/PKGBUILD`（split 产出 `libliui` 与
        `libliui-jing` 两个包），不新增 deb/rpm/AppImage 等其它打包格式；
