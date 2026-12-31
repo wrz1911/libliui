@@ -22670,6 +22670,33 @@ private:
                                 turn_cache_reported_ = true;
                                 turn_cached_tokens_ += cached;
                             }
+                            if (usage.contains("prompt_cache_miss_tokens") &&
+                                usage["prompt_cache_miss_tokens"]
+                                    .is_number_integer()) {
+                                turn_cache_miss_reported_ = true;
+                                turn_cache_miss_tokens_ +=
+                                    std::max<std::int64_t>(
+                                        0,
+                                        usage["prompt_cache_miss_tokens"]
+                                            .get<std::int64_t>());
+                            }
+                            if (usage.contains("turn_failed_attempts") &&
+                                usage["turn_failed_attempts"]
+                                    .is_number_integer()) {
+                                turn_failed_attempts_ =
+                                    std::max<std::int64_t>(
+                                        turn_failed_attempts_,
+                                        usage["turn_failed_attempts"]
+                                            .get<std::int64_t>());
+                            }
+                            if (usage.contains("request_id") &&
+                                usage["request_id"].is_string()) {
+                                const std::string rid =
+                                    usage["request_id"].get<std::string>();
+                                if (!rid.empty()) {
+                                    turn_last_request_id_ = rid;
+                                }
+                            }
                             std::int64_t cache_write = -1;
                             if (usage.contains(
                                     "cache_write_prompt_tokens") &&
@@ -23505,6 +23532,10 @@ private:
     std::int64_t turn_requests_ = 0;
     std::int64_t turn_prompt_tokens_ = 0;
     std::int64_t turn_cached_tokens_ = 0;
+    std::int64_t turn_cache_miss_tokens_ = 0;
+    bool turn_cache_miss_reported_ = false;
+    std::int64_t turn_failed_attempts_ = 0;
+    std::string turn_last_request_id_;
     std::int64_t turn_cache_write_tokens_ = 0;
     std::int64_t turn_completion_tokens_ = 0;
     std::int64_t turn_model_ms_ = 0;
@@ -23516,6 +23547,10 @@ private:
         turn_requests_ = 0;
         turn_prompt_tokens_ = 0;
         turn_cached_tokens_ = 0;
+        turn_cache_miss_tokens_ = 0;
+        turn_cache_miss_reported_ = false;
+        turn_failed_attempts_ = 0;
+        turn_last_request_id_.clear();
         turn_cache_write_tokens_ = 0;
         turn_completion_tokens_ = 0;
         turn_model_ms_ = 0;
@@ -23542,11 +23577,18 @@ private:
             stats += " · 模型 " + turn_model_name_;
         }
         if (turn_prompt_tokens_ > 0) {
+            // 分母优先用 DeepSeek 精确的 prompt_cache_hit_tokens +
+            // prompt_cache_miss_tokens（hit + miss），无 miss 字段时回退 prompt_tokens。
+            std::int64_t cache_denom = turn_prompt_tokens_;
+            if (turn_cache_miss_reported_) {
+                cache_denom =
+                    std::max<std::int64_t>(0, turn_cached_tokens_) +
+                    std::max<std::int64_t>(0, turn_cache_miss_tokens_);
+            }
             const std::int64_t pct =
-                turn_cache_reported_
+                turn_cache_reported_ && cache_denom > 0
                     ? std::clamp<std::int64_t>(
-                          turn_cached_tokens_ * 100 /
-                              turn_prompt_tokens_,
+                          turn_cached_tokens_ * 100 / cache_denom,
                           0, 100)
                     : 0;
             stats += " · 输入 " +
@@ -23573,6 +23615,13 @@ private:
         }
         if (turn_requests_ > 1) {
             stats += " · " + std::to_string(turn_requests_) + " 次请求";
+        }
+        if (turn_failed_attempts_ > 0) {
+            stats += " · 失败尝试 " +
+                     std::to_string(turn_failed_attempts_) + " 次";
+        }
+        if (!turn_last_request_id_.empty()) {
+            stats += " · request_id " + turn_last_request_id_;
         }
         append_entry(Entry::Channel::conversation, Entry::Kind::meta,
                      "回合统计", stats);

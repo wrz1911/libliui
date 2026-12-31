@@ -676,6 +676,14 @@ DeepSeek 请求的身份与提醒元信息（`DS-B5`/`DS-B6`）：
   `app_settings.anonymous_user_id`，同一安装所有会话共用）作为 DeepSeek 请求顶层
   `user_id` 发送（仅字母数字与连字符，不含路径等隐私；Kimi 请求不发送）。
 
+可观测性与用量统计（`DS-B7`）：景在每次模型尝试（成功、重试、失败）中记录官方响应头
+`x-ds-request-id`（后备 `request-id`、`x-request-id`、`x-deepseek-request-id`）与
+`x-ds-trace-id`。重试提示与最终错误详情都会附上 `request_id` 和 `trace_id`；`usage` 事件
+JSON 同步携带这两个 ID 以及本回合累计尝试次数与失败尝试次数。GUI 回合结束生成的“回合统计”
+条目显示输入 token、缓存命中 token 与命中率（分母优先取 DeepSeek 精确的
+`prompt_cache_hit_tokens + prompt_cache_miss_tokens`）、输出 token、失败尝试次数（如有）
+以及最后一次 `request_id`，报障时可直接复制整条统计提供给官方定位。
+
 发送按钮左侧还有权限按钮，按当前会话保存：
 
 - `可查看`：文件和会话只读；`fs_open` 只接受读模式，写文件、修改工具和

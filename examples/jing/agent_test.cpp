@@ -6193,5 +6193,110 @@ int main() {
         }
     }
 
+    {
+        // DS-B7：重试与成功的每次尝试 request_id/trace_id 留痕、usage 事件携带 ID 与失败计数。
+        int obs_calls = 0;
+        LocalHttpServer obs_server([&](int conn) {
+            LocalHttpServer::drain_request(conn);
+            ++obs_calls;
+            if (obs_calls == 1) {
+                const std::string body = "{\"error\":{\"message\":\"rate limited for test\"}}";
+                const std::string resp =
+                    "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n"
+                    "x-deepseek-request-id: req-fallback-first\r\n"
+                    "x-ds-trace-id: trace-first-xyz\r\n"
+                    "Content-Length: " + std::to_string(body.size()) +
+                    "\r\nConnection: close\r\n\r\n" + body;
+                (void)LocalHttpServer::send_all(conn, resp);
+            } else {
+                const std::string body =
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1200,\"completion_tokens\":10,\"total_tokens\":1210,\"prompt_cache_hit_tokens\":800,\"prompt_cache_miss_tokens\":200,\"prompt_tokens_details\":{\"cached_tokens\":500}}}\n\n"
+                    "data: [DONE]\n\n";
+                const std::string resp =
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                    "x-ds-request-id: req-second-789\r\n"
+                    "x-ds-trace-id: trace-second-012\r\n"
+                    "Content-Length: " + std::to_string(body.size()) +
+                    "\r\nConnection: close\r\n\r\n" + body;
+                (void)LocalHttpServer::send_all(conn, resp);
+            }
+        });
+        if (obs_server.fd >= 0) {
+            jing::AgentSettings os = settings;
+            os.endpoint = obs_server.url();
+            os.provider = "deepseek";
+            os.model = "deepseek-flash";
+            os.api_key = "local-obs-key";
+            os.account_token.clear();
+            os.model_retry_limit = 2;
+            os.model_retry_backoff_ms = 1;
+            std::vector<std::string> usage_texts;
+            std::vector<std::string> retry_texts;
+            jing::Agent *obs_ptr = nullptr;
+            auto obs_model = [&, os](const nlohmann::json &req)
+                -> std::expected<nlohmann::json, std::string> {
+                jing::ModelRequestDiagnostics d;
+                auto r = jing::perform_openai_stream(
+                    os, req, [](jing::ModelDeltaKind, std::string_view) {},
+                    [] { return false; }, &d);
+                if (obs_ptr) obs_ptr->record_model_diagnostics(d);
+                return r;
+            };
+            jing::Agent obs_agent(
+                os, obs_model, [](std::string_view) { return true; },
+                [&](const jing::AgentEvent &ev) {
+                    if (ev.kind == jing::AgentEventKind::usage) usage_texts.push_back(ev.text);
+                    if (ev.kind == jing::AgentEventKind::model_retry) retry_texts.push_back(ev.text);
+                });
+            obs_ptr = &obs_agent;
+            check(obs_agent.run_turn("测试缓存命中率与诊断 ID") && obs_calls == 2,
+                  "observability retry then success turn completes");
+            const auto &attempts = obs_agent.last_turn_attempts();
+            check(attempts.size() == 2 &&
+                      attempts[0].http_status == 429 &&
+                      attempts[0].request_id == "req-fallback-first" &&
+                      attempts[0].trace_id == "trace-first-xyz" &&
+                      attempts[1].http_status == 200 &&
+                      attempts[1].request_id == "req-second-789" &&
+                      attempts[1].trace_id == "trace-second-012",
+                  "last_turn_attempts records request_id and trace_id for each attempt");
+            bool token_leaked = false;
+            for (const auto &a : attempts) {
+                if (!a.used_account_token.empty()) token_leaked = true;
+            }
+            check(!token_leaked, "turn attempt snapshots never retain account token");
+            check(!retry_texts.empty() &&
+                      retry_texts.front().find("req-fallback-first") != std::string::npos &&
+                      retry_texts.front().find("trace-first-xyz") != std::string::npos,
+                  "model_retry event includes request_id and trace_id");
+            check(!usage_texts.empty(), "observability emitted usage event");
+            if (!usage_texts.empty()) {
+                const auto u = nlohmann::json::parse(usage_texts.back());
+                check(u.value("request_id", "") == "req-second-789" &&
+                          u.value("trace_id", "") == "trace-second-012" &&
+                          u.value("turn_failed_attempts", 0) == 1 &&
+                          u.value("turn_attempts", 0) == 2 &&
+                          u.value("cached_prompt_tokens", 0) == 800,
+                      "usage JSON carries request_id, trace_id, failed count and hit_tokens priority");
+            }
+        }
+
+        // 传输层失败（连接关闭端口）时 diagnostics 也预填了 used_account_token（内存比对用且不写错误文本）。
+        jing::ModelRequestDiagnostics fail_diag;
+        jing::AgentSettings unreachable = settings;
+        unreachable.endpoint = "http://127.0.0.1:1/chat/completions";
+        unreachable.account_token = "expected-memory-only-token";
+        unreachable.api_key.clear();
+        unreachable.http_timeout_ms = 300;
+        auto fail_res = jing::perform_openai_stream(
+            unreachable,
+            nlohmann::json{{"model", "deepseek-flash"}, {"messages", nlohmann::json::array()}},
+            [](jing::ModelDeltaKind, std::string_view) {}, {}, &fail_diag);
+        check(!fail_res.has_value() &&
+                  fail_diag.used_account_token == "expected-memory-only-token" &&
+                  fail_res.error().find("expected-memory-only-token") == std::string::npos,
+              "transport failure populates used_account_token in memory without leaking into error text");
+    }
+
     return failures == 0 ? 0 : 1;
 }

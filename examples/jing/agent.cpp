@@ -3143,6 +3143,7 @@ perform_openai_stream(const AgentSettings &settings,
                       ModelRequestDiagnostics *diagnostics) {
     if (diagnostics != nullptr) {
         *diagnostics = ModelRequestDiagnostics{};
+        diagnostics->used_account_token = settings.account_token;
     }
     if (cancelled && cancelled()) {
         return std::unexpected(std::string("已取消"));
@@ -3233,7 +3234,15 @@ perform_openai_stream(const AgentSettings &settings,
         if (diagnostics->request_id.empty()) {
             diagnostics->request_id = header_value_ci(response->headers, "x-request-id");
         }
+        if (diagnostics->request_id.empty()) {
+            diagnostics->request_id =
+                header_value_ci(response->headers, "x-deepseek-request-id");
+        }
         diagnostics->trace_id = header_value_ci(response->headers, "x-ds-trace-id");
+        if (diagnostics->trace_id.empty()) {
+            diagnostics->trace_id =
+                header_value_ci(response->headers, "x-trace-id");
+        }
         diagnostics->used_account_token = settings.account_token;
         if (const auto retry_ms = parse_retry_after_header_ms(response->headers);
             retry_ms.has_value()) {
@@ -3250,6 +3259,10 @@ perform_openai_stream(const AgentSettings &settings,
             truncate_text(response->body, 600);
         if (diagnostics != nullptr && !diagnostics->request_id.empty()) {
             msg += " (request_id: " + diagnostics->request_id + ")";
+        }
+        if (diagnostics != nullptr && !diagnostics->trace_id.empty() &&
+            diagnostics->trace_id != diagnostics->request_id) {
+            msg += " (trace_id: " + diagnostics->trace_id + ")";
         }
         return std::unexpected(msg);
     }
@@ -8845,6 +8858,8 @@ bool Agent::run_turn_impl(std::string_view wish,
     std::size_t turn_tool_calls = 0;
     std::uint32_t length_tool_skips = 0;
     std::uint64_t turn_tokens = 0;
+    turn_attempts_.clear();
+    turn_failed_attempts_ = 0;
     // Model actually used in this turn; switches when a fallback model
     // takes over and stays sticky for the rest of the turn.
     std::string active_model = settings_.model;
@@ -9209,6 +9224,13 @@ bool Agent::run_turn_impl(std::string_view wish,
                 const auto request_started =
                     std::chrono::steady_clock::now();
                 response = model_(request);
+                {
+                    ModelRequestDiagnostics snapshot = last_model_diagnostics_;
+                    // 安全红线：尝试快照只保留 request_id/trace_id 等诊断信息，
+                    // 绝不保留可用于认证的真实 token。
+                    snapshot.used_account_token.clear();
+                    turn_attempts_.push_back(std::move(snapshot));
+                }
                 last_request_elapsed_ms =
                     static_cast<std::int64_t>(
                         std::chrono::duration_cast<
@@ -9243,6 +9265,7 @@ bool Agent::run_turn_impl(std::string_view wish,
                 if (response && !empty_response) {
                     break;
                 }
+                ++turn_failed_attempts_;
                 const std::string error =
                     empty_response
                         ? std::string("模型返回空响应（EMPTY_RESPONSE）")
@@ -9327,6 +9350,12 @@ bool Agent::run_turn_impl(std::string_view wish,
                     retry_reason += "（request_id: " +
                                     last_model_diagnostics_.request_id + "）";
                 }
+                if (!last_model_diagnostics_.trace_id.empty() &&
+                    last_model_diagnostics_.trace_id !=
+                        last_model_diagnostics_.request_id) {
+                    retry_reason += "（trace_id: " +
+                                    last_model_diagnostics_.trace_id + "）";
+                }
                 emit(AgentEventKind::model_retry, "景",
                      retry_reason + "，第 " +
                          std::to_string(attempt) + "/" +
@@ -9365,9 +9394,22 @@ bool Agent::run_turn_impl(std::string_view wish,
             return false;
         }
         if (!response) {
-            emit(AgentEventKind::error, "景",
-                 response.error().empty() ? "模型请求失败"
-                                          : response.error());
+            std::string final_error = response.error().empty()
+                                          ? std::string("模型请求失败")
+                                          : response.error();
+            if (!last_model_diagnostics_.request_id.empty() &&
+                final_error.find(last_model_diagnostics_.request_id) ==
+                    std::string::npos) {
+                final_error += "（request_id: " +
+                               last_model_diagnostics_.request_id + "）";
+            }
+            if (!last_model_diagnostics_.trace_id.empty() &&
+                final_error.find(last_model_diagnostics_.trace_id) ==
+                    std::string::npos) {
+                final_error += "（trace_id: " +
+                               last_model_diagnostics_.trace_id + "）";
+            }
+            emit(AgentEventKind::error, "景", final_error);
             emit(AgentEventKind::turn_finished, "景", {});
             return false;
         }
@@ -9441,21 +9483,22 @@ bool Agent::run_turn_impl(std::string_view wish,
             usage["model"] = active_model;
             usage["elapsed_ms"] = last_request_elapsed_ms;
             {
+                // DeepSeek 原生精确字段优先：prompt_cache_hit_tokens / miss_tokens。
                 std::int64_t cached_tokens = -1;
-                if (usage.contains("prompt_tokens_details") &&
-                    usage["prompt_tokens_details"].is_object() &&
-                    usage["prompt_tokens_details"].contains(
-                        "cached_tokens") &&
-                    usage["prompt_tokens_details"]["cached_tokens"]
+                if (usage.contains("prompt_cache_hit_tokens") &&
+                    usage["prompt_cache_hit_tokens"]
                         .is_number_integer()) {
                     cached_tokens =
-                        usage["prompt_tokens_details"]["cached_tokens"]
+                        usage["prompt_cache_hit_tokens"]
                             .get<std::int64_t>();
-                } else if (usage.contains("prompt_cache_hit_tokens") &&
-                           usage["prompt_cache_hit_tokens"]
+                } else if (usage.contains("prompt_tokens_details") &&
+                           usage["prompt_tokens_details"].is_object() &&
+                           usage["prompt_tokens_details"].contains(
+                               "cached_tokens") &&
+                           usage["prompt_tokens_details"]["cached_tokens"]
                                .is_number_integer()) {
                     cached_tokens =
-                        usage["prompt_cache_hit_tokens"]
+                        usage["prompt_tokens_details"]["cached_tokens"]
                             .get<std::int64_t>();
                 }
                 if (cached_tokens >= 0) {
@@ -9474,6 +9517,15 @@ bool Agent::run_turn_impl(std::string_view wish,
                 }
             }
             usage["provider"] = settings_.provider;
+            usage["turn_attempts"] = turn_attempts_.size();
+            usage["turn_failed_attempts"] =
+                static_cast<std::uint64_t>(turn_failed_attempts_);
+            if (!last_model_diagnostics_.request_id.empty()) {
+                usage["request_id"] = last_model_diagnostics_.request_id;
+            }
+            if (!last_model_diagnostics_.trace_id.empty()) {
+                usage["trace_id"] = last_model_diagnostics_.trace_id;
+            }
             emit(AgentEventKind::usage, "用量", usage.dump());
         }
         const std::string finish_reason =

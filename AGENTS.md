@@ -269,6 +269,19 @@
   最后一个 SSE chunk 的 `delta.title` 返回（值为中文标题字符串），`user_id` 顶层字段线上 200
   接受，`x-ds-request-id` 响应头与 `usage.prompt_cache_hit_tokens`/`prompt_cache_miss_tokens`
   线上真实存在（供 `DS-B7` 使用）。
+- 景可观测性与缓存命中率口径（2027-01-01，`DS-B7`）：`perform_openai_stream` 一开始
+  即预填 `diagnostics->used_account_token`（覆盖传输失败/超时等无 HTTP 响应头的提前返回路径，
+  仅内存使用），`request_id` 依次提取 `x-ds-request-id` → `request-id` → `x-request-id` →
+  `x-deepseek-request-id`，`trace_id` 提取 `x-ds-trace-id`（后备 `x-trace-id`）；非 2xx 错误
+  附 `request_id` 与 `trace_id`。`Agent` 内新增 `turn_attempts_`（`last_turn_attempts()` 只读
+  访问）与 `turn_failed_attempts_`：每次 `model_(request)` 后保存一份清空 `used_account_token`
+  的诊断快照（含成功、重试与最终失败），回合开始清空。`usage` 事件 JSON 新增 `request_id`、
+  `trace_id`、`turn_attempts`、`turn_failed_attempts`，且 `cached_prompt_tokens` 优先取
+  `prompt_cache_hit_tokens` 再回退 `prompt_tokens_details.cached_tokens`；`model_retry` 文本
+  附 `request_id`/`trace_id`；最终失败 `error` 事件文本兜底补齐 `request_id`/`trace_id`。
+  GUI `App` 回合统计 meta 条目：缓存命中率分母优先用 `hit + miss`（有 `prompt_cache_miss_tokens`
+  时），否则回退 `prompt_tokens`，显示 `缓存命中 X (Y%)`，并在有失败尝试时附 `失败尝试 N 次`、
+  末尾附 `request_id <最后一次 usage 的 ID>` 方便用户复制报障。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧

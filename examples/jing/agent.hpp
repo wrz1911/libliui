@@ -523,6 +523,13 @@ public:
         return true;
     }
     std::vector<std::string> take_pending_messages();
+
+    // 本回合每一次模型 HTTP 尝试的诊断快照（按尝试顺序记录，含成功、重试与最终失败；
+    // 其中的 used_account_token 在保存时已清空，绝不随历史/日志持久化）。
+    [[nodiscard]] const std::vector<ModelRequestDiagnostics> &
+    last_turn_attempts() const {
+        return turn_attempts_;
+    }
     [[nodiscard]] const std::string &model() const noexcept {
         return settings_.model;
     }
@@ -743,6 +750,8 @@ private:
     std::size_t last_request_bytes_ = 0;
     std::uint64_t last_prompt_tokens_ = 0;
     ModelRequestDiagnostics last_model_diagnostics_;
+    std::vector<ModelRequestDiagnostics> turn_attempts_;
+    std::size_t turn_failed_attempts_ = 0;
     std::atomic_bool cancelled_{false};
     std::atomic_bool abort_requested_{false};
     std::atomic<std::uint64_t> current_turn_{0};

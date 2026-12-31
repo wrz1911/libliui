@@ -641,7 +641,7 @@
 > 与 `latest_reminder` 组合返回 200）。`endpoint_allows_account_token` 支持剥离端口、拒绝
 > `@` userinfo 与后缀仿冒域名。
 
-### DS-B7 可观测性与诊断：记录官方请求/追踪 ID、缓存命中率与用量口径
+### DS-B7 可观测性与诊断：记录官方请求/追踪 ID、缓存命中率与用量口径（已完成，2027-01-01）
 
 - **DSH 对照设计**：`llm-deepseek` 从响应头读取 `x-ds-trace-id` 与 `x-ds-request-id`
   （后备读取 `request-id`、`x-request-id`、`x-deepseek-request-id`），无论成功或
@@ -660,6 +660,16 @@
      命中/输出 token 与失败尝试次数。
 - **验收标准与测试**：假服务响应头带 `x-ds-request-id: test-123` 时断言错误与
   usage 事件包含该 ID；缓存命中百分比计算分母正确。
+
+> **实施记录（2027-01-01）**：已实现 `x-ds-request-id` 全后备链（含 `x-deepseek-request-id`）
+> 与 `trace_id` 提取、传输失败也预填 `used_account_token`（仅内存、不写日志）、每次尝试
+> 快照列表 `last_turn_attempts()`（清空 token）、`usage` 事件携带 `request_id`/`trace_id`/
+> `turn_attempts`/`turn_failed_attempts`、重试与最终错误事件附带双 ID，GUI 回合统计命中率
+> 分母优先 `hit+miss` 并展示失败尝试次数与 `request_id`。验证：`ctest -R '^jing\.agent$'`
+> 1/1 通过；新增 `tests/jing/test_jing_observability.py`（RPC 端到端，含 500 重试→200 成功→
+> 400 最终失败与 token 不外泄断言）PASS；`test_jing_web_tools.py`/`test_jing_auth_401.py`
+> 回归 PASS；LAP 窗口冒烟构造 `hit=800, miss=200, prompt_tokens=1200` 验证统计文本显示
+> `(80%)` 而非 `(66%)` 且含 `失败尝试 1` 与 `request_id`，确认分母正确。
 
 ---
 
