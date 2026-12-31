@@ -5927,5 +5927,93 @@ int main() {
         }
     }
 
+    {
+        // DS-B3：首轮请求带 title.enabled，拿到原生标题回调；第二轮不再带。
+        jing::AgentSettings s = settings;
+        std::string received_title;
+        int title_calls = 0;
+        s.native_title = [&](std::string_view t) {
+            ++title_calls;
+            received_title = std::string(t);
+        };
+        int model_calls = 0;
+        auto model = [&](const nlohmann::json &req)
+            -> std::expected<nlohmann::json, std::string> {
+            ++model_calls;
+            if (model_calls == 1) {
+                check(req.value("title", nlohmann::json::object()).value("enabled", false),
+                      "first request includes title.enabled=true");
+                auto r = assistant_text_response("首轮回答");
+                r["title"] = "DeepSeek 原生标题测试";
+                return r;
+            }
+            check(!req.contains("title"), "later turn request omits title.enabled");
+            return assistant_text_response("第二轮回答");
+        };
+        jing::Agent agent(s, model, [](std::string_view) { return true; },
+                          [](const jing::AgentEvent &) {});
+        check(agent.run_turn("第一句愿望") && agent.run_turn("第二句愿望"),
+              "native title turns complete");
+        check(title_calls == 1 && received_title == "DeepSeek 原生标题测试",
+              "native title callback fired once with exact title");
+    }
+
+    {
+        // DS-B3：SSE 最后一个 chunk 的 delta.title 能被解析进 result["title"]。
+        LocalHttpServer title_server([](int conn) {
+            LocalHttpServer::drain_request(conn);
+            const std::string body =
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"你好\"}}]}\n\n"
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"title\":\"流式标题\"},\"finish_reason\":\"stop\"}]}\n\n"
+                "data: [DONE]\n\n";
+            const std::string resp =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " +
+                std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+            (void)LocalHttpServer::send_all(conn, resp);
+        });
+        if (title_server.fd >= 0) {
+            jing::AgentSettings st = settings;
+            st.endpoint = title_server.url();
+            st.account_token.clear();
+            st.api_key = "test-key";
+            auto result = jing::perform_openai_stream(
+                st, nlohmann::json{{"model", "deepseek-flash"}, {"messages", nlohmann::json::array()}},
+                [](jing::ModelDeltaKind, std::string_view) {});
+            check(result.has_value() && (*result).value("title", "") == "流式标题",
+                  "SSE delta.title parsed into response title field");
+        }
+    }
+
+    {
+        // DS-B4：摘要请求保留 tools 前缀但强制 tool_choice=none，max_tokens 放宽到默认 8192。
+        jing::AgentSettings cs = settings;
+        cs.context_byte_budget = 500;
+        cs.compaction_keep_recent_bytes = 100;
+        bool saw_summary = false;
+        cs.summarize =
+            [&](const nlohmann::json &request)
+            -> std::expected<std::string, std::string> {
+            saw_summary = true;
+            check(request.value("max_tokens", 0) == 8192,
+                  "summary max_tokens defaults to 8192 instead of 2048");
+            check(request.value("tool_choice", "") == "none",
+                  "summary forces tool_choice=none to prevent tool calls");
+            check(request.contains("tools"),
+                  "summary retains tools schema for prefix-cache stability");
+            return std::string("压缩摘要正文");
+        };
+        // 构造足够长的历史触发 compact_context（直接通过 run_turn 两轮长文本）
+        std::string long_msg(4000, 'x');
+        auto model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            return assistant_text_response(long_msg);
+        };
+        jing::Agent agent(cs, model, [](std::string_view) { return true; },
+                          [](const jing::AgentEvent &) {});
+        (void)agent.run_turn("第一轮长文本");
+        (void)agent.run_turn("第二轮长文本");
+        check(saw_summary, "summary callback invoked with governed options");
+    }
+
     return failures == 0 ? 0 : 1;
 }

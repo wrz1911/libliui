@@ -25405,6 +25405,11 @@ int run_rpc_mode(jing::AgentSettings settings,
         return store.set_app_setting(
             "session_timers:" + store.current_id(), value);
     };
+    settings.native_title = [&store](std::string_view title) {
+        if (store.has_current()) {
+            (void)store.rename_session(store.current_id(), title);
+        }
+    };
     agent = std::make_unique<jing::Agent>(
         settings, model, approval, event, current_shell, question);
     (void)agent->set_history(store.agent_history());
@@ -27655,6 +27660,16 @@ int main(int argc, char **argv) {
         settings.model_first_byte_timeout_ms =
             static_cast<std::uint32_t>(parsed);
     }
+    if (const std::string value = env_or("JING_SUMMARY_MAX_TOKENS");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed) || parsed < 1024 ||
+            parsed > 65536) {
+            std::fprintf(stderr, "invalid JING_SUMMARY_MAX_TOKENS value\n");
+            return 2;
+        }
+        settings.summary_max_tokens = static_cast<std::uint32_t>(parsed);
+    }
     if (const std::string value = env_or("JING_FALLBACK_MODELS");
         !value.empty()) {
         std::size_t start = 0;
@@ -28270,6 +28285,11 @@ int main(int argc, char **argv) {
             }
             return app.session_store->set_app_setting(
                 "session_timers:" + tag->id, value);
+        };
+        agent_settings.native_title = [&app, tag](std::string_view title) {
+            if (app.session_store) {
+                (void)app.session_store->rename_session(tag->id, title);
+            }
         };
         return std::make_unique<jing::Agent>(
             agent_settings,

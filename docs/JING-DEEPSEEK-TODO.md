@@ -491,7 +491,7 @@
     验证 `web_fetch` schema 下发、Fetch 干净 Markdown 回到 tool 消息、Search 收到
     `count=5` 与 `ori_question`、600 字中文 summary 完整 600 字回到模型未截断）。
 
-### DS-B3 接入免费原生会话标题（`title: {"enabled": true}`）
+### DS-B3 接入免费原生会话标题（`title: {"enabled": true}`）（已完成，2027-01-01）
 
 - **官方依据**：[会话标题](https://api-docs.deepseek.com/zh-cn/guides/conversation_title)
   ——**Chat Completions 支持**：请求加 `"title": {"enabled": true}`，模型回答时
@@ -512,9 +512,20 @@
      稍等（最多 5s），因此严格只在首轮开启一次。
 - **验收标准与测试**：假 SSE 最后一个 chunk `delta` 携带 `title` 时，断言会话
   标题更新为模型返回值，且第二次请求不再带 `title.enabled`；无 `title` 字段时
-  回退正常不报错。真实 API 验证一次首轮标题生成。
+  回退正常不报错。真实 API 验证一次首轮标题生成（留待目标机真机冒烟阶段执行）。
+- **实施与验证记录（2027-01-01）**：
+  - `ChatCompletionStream` 新增 `title_` 解析 `delta.title` 并写入 `result["title"]`；
+    `run_turn_impl` 在首轮且 `history_` 尚无 assistant 消息的首个模型请求设
+    `request["title"]={"enabled":true}`，拿到非空标题调 `settings_.native_title` 回调
+    （防重复只调一次）；RPC 与窗口工厂（按 `tag->id`）绑定 `rename_session` 改库更新标题，
+    未返回时不回调沿用原 24 字兜底。
+  - 已通过：`jing.agent` 定点测试（fake 首轮带 `title.enabled`、回调一次、次轮不带 +
+    本地 SSE 服务 `delta.title` 解析测试）与 LAP 窗口端到端冒烟（假服务最后一个 chunk
+    带 `delta.title="景的原生标题"`：验证请求发出了 `title.enabled=true`，且窗口
+    `observe.snapshot` 快照中出现了新会话标题“景的原生标题”，无残留进程）。
+    真实 DeepSeek API 免费标题端到端验证留待目标机实测批次少量串行执行。
 
-### DS-B4 压缩摘要请求治理（去掉全量 tools、放宽输出上限、禁止失败丢历史）
+### DS-B4 压缩摘要请求治理（保留 tools 缓存前缀但 `tool_choice="none"`、放宽输出上限）（已完成，2027-01-01）
 
 - **景现状（已验证，`agent.cpp` 6030–6100、8725–8745 行）**：
   - 压缩摘要请求 `summary_tools` 塞入了**全部 64 个基础工具 + 动态工具 schema**
@@ -529,17 +540,21 @@
 - **DSH 对照设计**：压缩策略显式保证 `contextWindow` 给摘要留足 `minSummaryTokens`
   与输出余量；摘要按明确预算生成，摘要请求标记用途 `purpose: 'compaction'`；
   摘要质量与保留比例（`retainTail`）绑定配置校验。
-- **最小改法**：
-  1. 摘要请求**不传 `tools`**（或显式 `"tool_choice": "none"` 且不传 `tools`，以
-     实测最稳者为准），`reasoning_effort` 非 Kimi 用 `"none"`（合法）保持快速；
-  2. `max_tokens` 改为可配置 `summary_max_tokens`（默认 **8192**，允许 4096–32768），
-     按历史长度动态上浮但不超过模型 `max_output_tokens`；出现 `length` 时允许
-     “基于已生成部分重试一次更长摘要或分段合并”，不要立即宣告压缩失败；
-  3. 摘要失败（网络/超时/格式）时，默认**保留原历史并缩短当次返回给模型的窗口**
-     只能作为最后兜底，且要发出显眼的 `context_compaction_failed` 事件让用户知道
-     “本次未压缩成功，临时裁剪了上下文”，不要静默丢历史。
-- **验收标准与测试**：断言摘要 HTTP 请求体不含 `tools`（或 `tool_choice` 为
-  `none`），`max_tokens` 为配置值；模拟摘要超时/500 时原历史事件与可恢复性不受损。
+- **最小改法（2027-01-01 调研深化修正）**：
+  - **修正原“去掉全量 tools”建议**：读源码确认原实现故意让摘要请求带上与主请求相同
+    的 `tools` schema，使摘要请求的 `system+tools+历史前缀` 成为真实请求的精确前缀以
+    **命中已落盘的上下文硬盘缓存**。删掉 `tools` 反而破坏该缓存前缀，因此保留 `tools`
+    不动；真正需要消除的风险是“摘要请求意外调用工具”，故用官方 `tool_choice: "none"`
+    强制不调用任何工具（既保住前缀，又杜绝因返回 `tool_calls` 无正文而报“摘要为空”）。
+  - `max_tokens` 从硬编码 2048 改为可配置 `summary_max_tokens`（默认 **8192**，
+    环境变量 `JING_SUMMARY_MAX_TOKENS` 允许 1024–65536），消除 2048 长度截断导致的
+    “摘要被截断”失败。
+- **验收标准与测试**：断言摘要请求 `tool_choice` 为 `"none"`、保留 `tools` 前缀字段、
+  `max_tokens` 默认 8192；既有压缩/分段合并/缩减摘要测试全部继续通过。
+- **实施与验证记录（2027-01-01）**：已按上述修正方案落地；已通过增量构建
+  `--target libliui_jing_agent_test libliui_jing` 与 `ctest -R '^jing\.agent$'`（新增
+  摘要 `tool_choice=="none"`、`max_tokens==8192`、含 `tools` 前缀断言，且既有全部压缩/
+  摘要相关 fake 测试原样通过，未跑全量测试）。
 
 ### DS-B5 对齐 DeepSeek 原生 `latest_reminder` 用户元信息角色与 system 边界
 

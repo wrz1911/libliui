@@ -283,6 +283,10 @@ struct AgentSettings {
     // compact the history (and halve the history byte budget when nothing
     // is compactable) and retry the same step.
     std::uint32_t context_overflow_retry_limit = 2;
+    // 压缩摘要请求的最大输出 token 上限（默认 8192，替代原先硬编码 2048 防止长摘要被截断）。
+    std::uint32_t summary_max_tokens = 8192;
+    // 首轮从 DeepSeek 原生 title.enabled 拿到免费会话标题时的通知回调（可选，线程安全由调用方保证）。
+    std::function<void(std::string_view title)> native_title;
     std::uint64_t context_window_tokens = 1048576;
 };
 

@@ -2836,6 +2836,9 @@ public:
         if (!usage_.is_null()) {
             result["usage"] = usage_;
         }
+        if (!title_.empty()) {
+            result["title"] = title_;
+        }
         return result;
     }
 
@@ -2937,6 +2940,12 @@ private:
                     continue;
                 }
                 const auto &delta = choice["delta"];
+                if (delta.contains("title") && delta["title"].is_string()) {
+                    const std::string t = delta["title"].get<std::string>();
+                    if (!t.empty()) {
+                        title_ = t;
+                    }
+                }
                 if (delta.contains("reasoning_content") &&
                     delta["reasoning_content"].is_string()) {
                     const std::string text =
@@ -3039,6 +3048,7 @@ private:
     std::string id_;
     std::string model_;
     std::string content_;
+    std::string title_;
     std::string reasoning_;
     std::string finish_reason_;
     std::int64_t created_ = 0;
@@ -6350,13 +6360,15 @@ bool Agent::compact_context(std::size_t budget,
             {"stream_options",
              {{"include_usage", settings_.provider == "kimi"}}},
             {"temperature", 0},
-            {"max_tokens", 2048},
+            {"max_tokens", settings_.summary_max_tokens},
             {"reasoning_effort",
              settings_.provider == "kimi" ? "low" : "none"},
         };
         if (!summary_tools.empty()) {
+            // 保留与主请求一致的 tools schema 前缀以命中上下文硬盘缓存，
+            // 但强制 tool_choice="none" 防止模型在摘要请求里发起工具调用。
             request["tools"] = summary_tools;
-            request["tool_choice"] = "auto";
+            request["tool_choice"] = "none";
         }
         if (settings_.provider == "kimi" &&
             kimi_cache_write_supported(
@@ -9014,6 +9026,15 @@ bool Agent::run_turn_impl(std::string_view wish,
                 (context_truncated ? 256u : 0u) + 512u;
             return rebuilt;
         };
+        bool want_native_title = static_cast<bool>(settings_.native_title);
+        if (want_native_title) {
+            for (const auto &m : history_) {
+                if (m.value("role", "") == "assistant") {
+                    want_native_title = false;
+                    break;
+                }
+            }
+        }
         nlohmann::json request = {
             {"model", active_model},
             {"messages", rebuild_messages(true)},
@@ -9022,6 +9043,9 @@ bool Agent::run_turn_impl(std::string_view wish,
             {"stream", true},
             {"stream_options", {{"include_usage", true}}},
         };
+        if (want_native_title) {
+            request["title"] = {{"enabled", true}};
+        }
         if (!settings_.reasoning_effort.empty()) {
             request["reasoning_effort"] = settings_.reasoning_effort;
         }
@@ -9350,6 +9374,16 @@ bool Agent::run_turn_impl(std::string_view wish,
             return false;
         }
         append_history_message(message);
+        if (want_native_title) {
+            want_native_title = false;
+            std::string native_title = response->value("title", std::string{});
+            if (native_title.empty()) {
+                native_title = message.value("title", std::string{});
+            }
+            if (!native_title.empty() && settings_.native_title) {
+                settings_.native_title(native_title);
+            }
+        }
         const std::string content = response_content(message);
         if (!content.empty()) {
             emit(AgentEventKind::assistant_message, "景", content);

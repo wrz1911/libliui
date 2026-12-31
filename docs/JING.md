@@ -561,6 +561,7 @@ export JING_KIMI_BASE_URL='https://api.moonshot.cn/v1' # 可选，Batch/Files �
 export JING_KIMI_CACHE_TTL='1h'        # Kimi 前缀缓存 5m|1h；默认 1h
 export JING_MODEL_FIRST_BYTE_TIMEOUT_MS='600000'   # 模型流首字节前活性等待上限（ms，0 不限；默认 600s）
 export JING_MODEL_STREAM_IDLE_TIMEOUT_MS='300000'  # 模型流相邻字节最大空闲间隔（ms，0 关闭；默认 300s）
+export JING_SUMMARY_MAX_TOKENS='8192'             # 压缩摘要 max_tokens 上限（1024-65536；默认 8192）
 export JING_SEARCH_ENDPOINT='https://api.deepseek.com/v1/tools/search' # 可选
 export JING_FETCH_ENDPOINT='https://api.deepseek.com/v1/tools/fetch' # 可选（web_fetch 工具）
 ./build-jing/libliui_jing
@@ -650,6 +651,16 @@ Kimi 前缀缓存策略：请求以稳定的 system prompt、工具定义、会�
 条目一旦写入后 TTL 锁定；切换 TTL 需等旧条目过期。缓存按组织隔离、按块
 存储，不足一块的尾部按未命中计费，且不支持显式缓存断点。详细规则、成本
 算例与失效边界见 [Kimi 缓存分析](history/KIMI-CACHE-ANALYSIS-2026-12.md)。
+
+DeepSeek 会话首轮第一次模型请求会开启官方免费扩展 `title: {"enabled": true}`：
+模型在回答时顺带生成短标题，通过最后一个 chunk 的 `delta.title` 返回，无需额外请求
+也不计费（拿到后更新会话标题，原有首句截断标题仅作未返回时的兜底；后续轮次和工具
+循环后续步骤不再开启，避免每次多等服务端生成标题）。
+
+上下文压缩摘要请求保留与主请求相同的 `system` 与 `tools` schema 以复用已落盘的
+前缀缓存单元，但显式发送 `tool_choice: "none"` 强制模型只输出摘要正文不调用工具；
+摘要 `max_tokens` 默认为 8192（`JING_SUMMARY_MAX_TOKENS` 可在 1024–65536 间调整），
+替代原 2048 硬编码以防较长会话摘要被长度上限截断。
 
 发送按钮左侧还有权限按钮，按当前会话保存：
 

@@ -230,6 +230,18 @@
   （原始问题意图提示）、`need_content`（true 时附正文节选 ≤4000 字节），`summary`
   截断从 800 字节改为 2400 字节（修复 600–800 字中文长摘要被砍成约 260 字的问题），
   合并来源上限为 `max(10, count)`；工具描述补充 `site:` 等搜索语法说明。
+- 景原生会话标题与摘要治理（2027-01-01，`DS-B3`/`DS-B4`）：`ChatCompletionStream` 解析
+  最后一个 chunk 的 `delta.title` 写入 `result["title"]`；`Agent::run_turn_impl` 仅在
+  **首轮且历史中尚无 assistant 消息的首个模型请求**设置 `request["title"]={"enabled":true}`
+  （工具循环后续 step 及后续轮次均不重复开启），拿到非空 `title` 后通过可选回调
+  `AgentSettings.native_title` 通知上层调 `SessionStore::rename_session`（内部带
+  `recursive_mutex` 锁、自动同步 `current_title_` 并截断单行 80 字节），RPC 用
+  `store.current_id()`、窗口工厂按各 Agent 的 `tag->id` 绑定避免后台会话串改标题；
+  未返回标题（如拒答）时不回调沿用原 24 字占位兜底。压缩摘要（DS-B4）**保留与主请求
+  一致的 `tools` schema 以维持 `system+tools` 前缀缓存命中**（原设计刻意如此，不能删
+  tools），但改为 `tool_choice: "none"` 强制模型在摘要时不调用工具，并将 `max_tokens`
+  从硬编码 2048 改为可配置 `summary_max_tokens`（默认 8192，环境变量
+  `JING_SUMMARY_MAX_TOKENS` 1024–65536 可调）。
   Kimi API key 输入框使用统一的 `set_kimi_input_focus`：进入焦点前清除
   search/input/host 焦点，`sync_text_input_state` 必须为其设置独立
   field_id 与 surrounding/cursor，否则 Wayland text-input 焦点仍留在旧
