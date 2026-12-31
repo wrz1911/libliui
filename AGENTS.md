@@ -4,7 +4,60 @@
 
 - GitHub 远端为 `wrz1911/libliui`（`origin`，分支 `main`）。用户授权
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
-  文档并保证不是半成品。
+  文档并保证不是半成品。**测试与验证范围按下方 2026-12-31 新规则执行（增量测试 +
+  LAP 优先，不默认跑全量）**。
+- **增量测试与 LAP 验证纪律（2026-12-31 用户明确指定，长期有效，优先于旧文里的
+  “全量回归/全量 CTest”习惯）**：
+  - **纯文档 / 文档类更新**（`docs/*.md`、`README.md`、`AGENTS.md`、文档链接与说明
+    文字、代码注释/文档字符串等，不改运行行为）：**直接更新文档并提交，不跑构建，
+    不跑任何全量或局部测试套件**。最多顺手跑秒级的
+    `python3 scripts/check_docs_links.py` 和 `git diff --check` 防止坏链与空白问题。
+  - **代码改动**：改了哪一部分就只验证哪一部分，**禁止默认跑全量 CTest、
+    `scripts/ci.sh` 全预设矩阵或 `cmake --workflow --preset verify-jing-release`
+    全量流程**（仅当用户明确要求全量验证，或跨模块公共 ABI 大改且已说明理由时
+    才跑）：
+    1. **增量构建**：只构建受影响的 target 及必要依赖，例如
+       `cmake --build --preset jing-release --target libliui_jing -j "$(nproc)"`；
+       改了哪个库/模块就 `--target <对应目标>`，不要不带 `--target` 全量编所有目标。
+    2. **定点测试**：只跑直接覆盖改动点的测试：
+       - CTest 用 `-R` 精确点名相关测试，如
+         `ctest --preset jing-release -R '^jing\.agent$' --output-on-failure`（多个
+         相关项用 `-R '^(jing\.agent|jing\.sessions)$'`），不要用无过滤的全量 `ctest`；
+       - 景的 Python 测试脚本支持直接单跑，参数是二进制路径，例如
+         `python3 tests/jing/test_jing_smoke.py ./build-jing-release/libliui_jing`；
+       - 依赖 Wayland 的项在无会话下输出 `SKIP:` 时如实报告 Skipped，不记为已通过；
+       - 只有改到 `libliui_net` 等公共 C ABI 时，按 `docs/ABI-POLICY.md` 同步 ABI
+         快照/索引并跑 ABI 检查，但同样不需要顺带全量跑无关模块的 GUI/集成测试。
+    3. **充分利用 LAP 做增量冒烟（涉及景 UI、面板、菜单、World 节点、交互、RPC/事件
+       流、模型回合表现时首选）**：LAP 协议语义见 `libliui_agency`，本地客户端是
+       `scripts/lap`（支持 `run` / `call` / `session` / `capture` / `stop` / `probe`）。
+       标准增量冒烟流程（在仓库根目录执行）：
+       ```sh
+       TMP=$(mktemp -d)
+       SOCK="$TMP/lap.sock" PIDF="$TMP/app.pid" LOG="$TMP/app.log"
+       # 给景传独立临时状态目录，绝不触碰正式 ~/.local/state/libliui/jing！
+       XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}" \
+       WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}" \
+       JING_STATE_DIR="$TMP/state" \
+         python3 scripts/lap run --app ./build-jing-release/libliui_jing \
+           --socket "$SOCK" --pid-file "$PIDF" --log "$LOG"
+
+       # 读取自描述与快照（节点快照含 action_details，先查动作参数再调用，不要猜字段名）
+       python3 scripts/lap call describe --socket "$SOCK"
+       python3 scripts/lap call observe.snapshot --socket "$SOCK"
+       # 多步操作可在同一 Session 里批量发 JSONL（也可含 capture 截图）：
+       printf '%s\n' '{"method":"observe.snapshot","params":{}}' | \
+         python3 scripts/lap session --socket "$SOCK"
+
+       # 收尾：停掉测试应用并清理临时目录（确认没有残留测试子进程）
+       python3 scripts/lap stop --pid-file "$PIDF"
+       rm -rf "$TMP"
+       ```
+       - 用 `act`/节点 invoke、文本注入或 `input` 系列方法时，先根据 `describe` 或
+         `observe.snapshot` 返回的节点 `id` 与 `action_details` 构造参数；
+       - 若景的回合需要模型返回，优先配本地假 OpenAI-compatible HTTP 服务（参考
+         `tests/jing/test_jing_smoke.py` 的 `JING_ENDPOINT` 假服务方式）做确定性
+         LAP 验证；需要真机 DeepSeek 时也只测当前改动场景，不跑无关用例。
 - **环境与角色（2026-12-20 用户指定，长期约定）**：
   - **本机**（此处，`~/jing/libliui`，Arch + KDE Wayland）是**开发机**：
     改代码、Debug/Release 构建、GUI/Wayland 测试、`packaging/arch/makepkg`

@@ -765,7 +765,8 @@
   - `main.cpp` 最终收敛为**命令行解析 + 模式分发（GUI / RPC / 远程客户端）+
     顶层装配**，控制在几千行以内。
 - **验收标准**：CMake 产物名与安装布局不变；每次拆分后 `libliui_jing` 构建通过、
-  现有 RPC/GUI Python 测试不删不改语义通过；拆分提交与功能提交分开（避免一次
+  本次拆分涉及的 RPC/GUI Python 测试按单脚本增量跑通，并用 LAP 验证窗口与受影响
+  面板节点状态无回归（不跑全量 CTest）；拆分提交与功能提交分开（避免一次
   commit 既移动代码又改逻辑导致 review 困难）。
 
 ### ARCH-2 模型 Provider 用字符串二分硬编码，模型行为散落在几十个 if/else（所有适配事故的根源）
@@ -885,7 +886,8 @@
     中结合最近一次下载字节计数的变化时间戳判定，且**连接建立阶段与流式阶段可
     使用不同的空闲预算**（例如首字节前 600s，流开始后 300s）；
   - 确保 `cancel` 回调、`timeout` 触发的取消与对端主动关闭在错误码上可区分。
-- **验收标准**：ABI 快照检查通过；`DS-A2` 所列网络层超时测试全部通过。
+- **验收标准**：ABI 快照检查通过；只跑网络层相关定点测试与 `DS-A2` 所列超时测试
+  （不跑无关模块的全量 CTest）。
 
 ### ARCH-5 `run_turn_impl` 650 行巨型单函数与工具执行串行/状态碎片
 
@@ -1026,7 +1028,8 @@
      去重）从 `main.cpp` 拆成独立的 `JingRpcHub` 类（与 `ARCH-1` 协同推进）；
   3. 协议文档（`JING.md` §13）附一份命令-字段-方向对照表，改协议必须同步更新。
 - **验收标准**：命令名和事件名不再以裸字符串字面量散落在 `main.cpp` 的 if/else
-  里；所有现有 `tests/jing/test_jing_rpc*.py`、远程会话测试不改断言原样通过。
+  里；本次改动涉及的 `tests/jing/test_jing_rpc*.py` 与远程会话测试按单脚本增量跑通，
+  并通过 LAP 连接验证状态/会话推送（不默认全量跑全部 RPC 测试）。
 
 ### ARCH-9 规范文档与代码/历史决策自相矛盾，契约可读性下降
 
@@ -1143,7 +1146,11 @@
     逻辑修改全部落定、测试齐全之后做纯结构性移动，避免边改逻辑边搬文件）；
   - `ARCH-9` 文档规范收敛与历史流水归档。
 
-### 7.2 测试与验证纪律（沿用仓库硬规则）
+### 7.2 测试与验证纪律（增量测试 + LAP 优先，禁止默认全量）
+
+> 本节按用户 **2026-12-31 明确指令**制定，并已同步写入仓库根目录 `AGENTS.md`
+> 顶部“目标与硬约束”：**不要每次都跑全量测试，充分利用 LAP；纯文档/API 文档更新
+> 直接更新即可，不跑全量测试；代码改了哪一部分，就用定点测试与 LAP 测哪一部分。**
 
 1. **数据安全红线（最重要）**：
    - 景的 `SessionStore` 当前遇到 `PRAGMA user_version` 不匹配会**直接删除并重建
@@ -1156,39 +1163,74 @@
      JSON 即可实现）。若确需加表/列，保持同版本内向后兼容的列探测补列，**不得
      随意提升 `user_version` 触发老用户主库被删**；若确实需要破坏性变更，先经
      用户明确确认并提供导出备份步骤。
-2. **测试分层**：
-   - C++ 单元测试优先加在 `examples/jing/agent_test.cpp`（复用 fake model 假模型
-     捕获请求 JSON 断言），以及独立的 `ModelRunner` / `ModelCatalog` / Files
-     缓存测试；测试断言必须放在 `main()` 失败返回检查之前且保证失败返回非零；
-   - Python 集成测试放在 `tests/jing/test_jing_*.py`（复用本地假 OpenAI 流式服务
-     测试 `run_turn` 端到端行为、RPC 协议与窗口状态）；
-   - 依赖 Wayland 的 GUI 测试在无 Wayland 会话下按机制 `SKIP` 时，结果报告必须
-     如实写“Skipped”，不得记为“已通过”。
-3. **构建与门禁命令**（在仓库根目录执行）：
-   ```sh
-   # 构建（日常验证用 Release 预设，包含 -O3 -march=x86-64-v3）
-   cmake --build --preset jing-release -j "$(nproc)"
+2. **纯文档更新（本文后续的勾稽、状态更新、说明补充）**：
+   - **直接更新文档即可，不跑构建、不跑任何测试套件**；最多顺手执行秒级的
+     `python3 scripts/check_docs_links.py` 与 `git diff --check` 防坏链；
+   - 若更新了公开头文件中的接口说明文档或 ABI 契约文本，仍按仓库规范同步生成
+     对应文档索引（如需要），但不因此触发全量 CTest。
+3. **代码改动只验证改动点**（禁止默认跑全量 CTest / 全预设 CI）：
+   - 新增测试仍然集中在正确的位置：C++ 单元断言加在
+     [`agent_test.cpp`](../examples/jing/agent_test.cpp)（复用 fake model 捕获请求
+     JSON）或对应新组件的测试文件；端到端场景加在
+     [`tests/jing`](../tests/jing) 下对应的 `test_jing_<场景>.py`（复用本地假
+     OpenAI 流式服务）；
+   - **增量构建**只编受影响 target，例如：
+     `cmake --build --preset jing-release --target libliui_jing -j "$(nproc)"`；
+   - **定点测试**只跑受影响项（在仓库根目录执行）：
+     ```sh
+     # 方式一：精确点名受影响的 CTest 测试（不要不带 -R 全量跑）
+     ctest --preset jing-release -R '^(jing\.agent|jing\.sessions)$' --output-on-failure
 
-   # CTest（无头环境下跳过 GUI 项用 -E 排除或按输出如实记录 Skipped）
-   ctest --preset jing-release --output-on-failure -j 1
+     # 方式二：景的 Python 测试脚本支持直接单跑（参数为二进制路径）
+     python3 tests/jing/test_jing_smoke.py ./build-jing-release/libliui_jing
+     ```
+   - 无 Wayland 会话导致相关 GUI 项输出 `SKIP:` 时如实记为 Skipped，不冒充通过；
+     涉及多个共享 socket/状态锁的测试时用串行（`ctest` 不带 `-j` 或 `-j 1`）；
+   - 只有改动涉及公共 C ABI（如 `ARCH-4` 改 `libliui_net`）时，按
+     [`ABI-POLICY.md`](ABI-POLICY.md) 同步 ABI 快照与索引并跑对应 ABI 检查。
+4. **充分利用 LAP 做局部增量验证（UI / 节点 / 面板 / 事件流改动首选）**：
+   - `scripts/lap` 是本地 LAP 客户端（支持 `run` / `call` / `session` / `capture` /
+     `stop`），可以直接启动景窗口或连接已有 socket，只观察和操作本次改动的部分；
+   - 标准增量冒烟模板（在仓库根目录执行）：
+     ```sh
+     TMP=$(mktemp -d)
+     SOCK="$TMP/lap.sock" PIDF="$TMP/app.pid" LOG="$TMP/app.log"
 
-   # CI 文档与空白门禁（每次改文档必跑）
-   python3 scripts/check_docs_links.py
-   python3 scripts/check-world-coverage.py
-   git diff --check
-   ```
-   - 注意 CTest 并行规则：若测试间有固定临时文件/单实例锁冲突，遵循仓库既有
-     串行约定（景测试涉及固定 socket/锁路径时用 `-j 1` 最稳妥）；
-   - 若修改了 `libliui_net` 公共 C ABI（`ARCH-4`），必须同步 ABI 快照与索引并跑
-     仓库 ABI 检查与安装 smoke（按 [`ABI-POLICY.md`](ABI-POLICY.md) 流程）。
-4. **真机 DeepSeek 冒烟清单（每个批次完成后在临时状态目录执行）**：
-   - DeepSeek 账号 token 模式与 API Key 模式各跑通一次多轮工具调用（验证两种
-     认证头与 `/models` 权限）；
-   - `reasoning_effort` 四档 `none/low/high/max` 各发一次简单问题确认参数接受；
-   - 多工具长会话（>10 步工具调用）确认 `reasoning_content` 完整回传不报 400；
-   - 断网/超时与限流（可在本地假代理注入 429 `Retry-After`）确认重试行为；
-   - 首轮 `title` 标题生成、Search + 新 `web_fetch` 抓取、（第 3 批）图片与 PDF
-     上传问答各做一次真实闭环并记录用量/缓存命中数据回本文附录。
+     # 独立临时 JING_STATE_DIR，绝不触碰正式 ~/.local/state/libliui/jing！
+     XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}" \
+     WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}" \
+     JING_STATE_DIR="$TMP/state" \
+       python3 scripts/lap run --app ./build-jing-release/libliui_jing \
+         --socket "$SOCK" --pid-file "$PIDF" --log "$LOG"
+
+     # 先取自描述与快照：节点含 action_details，按它给的参数格式调用动作
+     python3 scripts/lap call describe --socket "$SOCK"
+     python3 scripts/lap call observe.snapshot --socket "$SOCK"
+
+     # 多步增量检查可在同一 Session 里用 JSONL 连续执行（可含 capture 截图）
+     printf '%s\n' '{"method":"observe.snapshot","params":{}}' | \
+       python3 scripts/lap session --socket "$SOCK"
+
+     # 收尾：停测试实例、清理临时目录，确认无残留测试进程
+     python3 scripts/lap stop --pid-file "$PIDF"
+     rm -rf "$TMP"
+     ```
+   - 用 LAP 只验证当前改动相关的东西，例如：
+     - 模型菜单/`DS-B1` 改动 → `observe.snapshot` 查看 `jing.model` 按钮 value、
+       打开 `jing.model_menu` 后的 `jing.model_option.<model>` 子节点；
+     - 权限按钮或审批改动 → 检查 `jing.permission` 与审批面板节点、
+       `approval.allow`/`approval.deny` 后的状态流；
+     - 作业面板 / 记忆待办 / 操作账本改动 → 只检查 `jing.jobs.panel`、
+       `jing.memory.panel`、`jing.operations.panel` 对应节点；
+     - 回合流式/工具过程改动 → 配合本地假 HTTP 模型服务（或用
+       `JING_ENDPOINT` 指到假服务后用 `--wish` 或 `wish.submit` 提交一次测试愿望），
+       用 `observe.snapshot` 观察 `jing.chat` / `jing.log` 节点内容与条目数，
+       并用 `capture` 截图核对局部渲染。
+5. **真机 DeepSeek 增量冒烟（仅测本批改动场景，临时 `JING_STATE_DIR`）**：
+   - 改了哪项就测哪一项真机闭环，不要求每批把所有场景重跑一遍：例如改 `title`
+     只跑首轮标题生成；改 Search/`web_fetch` 只跑 1 次搜索 + 1 次抓取；改
+     `reasoning_content` 回传只跑多步工具调用验证无 400；改图片/PDF 只跑对应
+     视觉/文档问答一次。结果与关键用量记录回本文对应条目。
 
 ---
 
