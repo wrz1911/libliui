@@ -11,11 +11,12 @@
 > - DeepSeek 官方文档：2026-12-31 抓取的官方中文 API 文档原文（各条目内附链接）。
 >
 > **本文性质**：可执行待办清单与架构改进提案，不是已交付承诺。所有条目在落地
-> 前若涉及代码行为变化，仍需按仓库规范补充测试、同步更新
-> [`JING.md`](JING.md)、[`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)
-> 与 [`../AGENTS.md`](../AGENTS.md) 并跑通门禁。文中标注“已验证”的结论均来自
-> 源码/官方文档一手核实；标注“待实测”的项在实现时必须补真机验证，不得把推测
-> 写成事实。
+> 前若涉及代码行为变化，需按本文 §7.2 的“增量测试 + LAP 优先”规则验证受影响
+> 部分，同步更新相关文档，不得把推测写成事实（不再默认跑全量构建与全量测试）。
+>
+> **2026-12-31 后续追加**：文末新增“第 10 章 前端升级改造：现状分析与末尾待办”
+> （用户已授权改景前端，排在全部任务最后执行）。正式执行任何代码改动前，请先
+> 阅读 §7.0 的模型限流与并发前提。
 
 ---
 
@@ -1107,6 +1108,23 @@
 
 ## 7. 推荐实施批次、依赖关系与验收纪律
 
+### 7.0 执行前提：模型限流与并发保护（2026-12-31 用户指定）
+
+- **这几轮只做调研与文档**：用户当前另一个线程正在跑占用模型配额的任务（该模型
+  请求经常撞限流墙），因此调研阶段只做只读源码/文档阅读与文档写入，不改运行代码、
+  不跑重型构建、不刷真实模型 API；
+- **正式执行代码改动前由用户先停掉另一个线程**：确保账号级请求率/并发配额不被两个
+  线程同时打满。官方并发限制是按**账号粒度**计算的（与 API key 数量无关，见官方
+  [限速与隔离](https://api-docs.deepseek.com/zh-cn/quick_start/rate_limit)），两个
+  Agent 线程同时跑长任务/多工具循环很容易互相挤压；
+- **执行期我方纪律**：
+  1. **串行单线程做任务**：不为了赶工并行拉起多个同时请求模型的子代理线程；
+  2. **逻辑测试优先用本地假模型 HTTP 服务**（复用 `tests/jing` 里的本地假服务
+     模式），真实 DeepSeek/Kimi API 只在局部逻辑验证通过后**少量、按需、串行**
+     发起当前改动所需的最小冒烟请求（通常每个场景 1–2 次），不在循环里反复刷
+     真实 API，不开无限 `always` 重试模式打限流；
+  3. 若冒烟遇到 429，严格按响应 `Retry-After` 等待或暂停报告用户，不立即连续重发。
+
 ### 7.1 批次划分（考虑返工成本的最优顺序，非单纯按编号顺序）
 
 部分编号靠后的架构项体量很小，却是避免后续 DeepSeek 功能“叠补丁再返工”的前置
@@ -1293,3 +1311,448 @@ DeepSeek 官方文档：
   工具操作与 unix 子模块安全审计及修复状态
 - [`history/JING-RESEARCH.md`](history/JING-RESEARCH.md)：记忆/备份/同类对照与
   上下文 token 管理调研历史
+
+---
+
+## 10. 前端升级改造：现状分析与末尾待办（用户授权，排在最后执行）
+
+> **授权与时机（2026-12-31 用户指定）**：用户已明确授权修改景的前端界面层
+> （“景当时出来的时候 libliui 还没有那么多前端能力，现在可以用了……现在太简陋了”），
+> 但**这一整章排在文档所有 DeepSeek 适配、架构改进的最后做，不用着急**。本轮仅
+> 完成分析与待办入库，不改任何前端代码。
+>
+> 阅读约定：本章同样遵守 §7.0（执行前用户先停掉另一模型线程）与 §7.2（增量构建 +
+> 定点测试 + LAP 局部验证，不跑全量测试）的执行纪律。
+
+### 10.1 前端非目标与设计底线
+
+1. **坚持原生路线，不引外部 UI 框架**：继续使用 C++26 + Wayland + Vulkan + 自研
+   `libliui_ui` / `xun` / `DocumentFlow`，**绝不引入 Qt、GTK、WebView、HTML/JS 或
+   Electron**（这也正是景相比 Electron 客户端的核心竞争力）；
+2. **不变成 Qt/GTK 式保留控件树，不违背 `xun` 定位**：遵循
+   [`XUN-WEI-FENG-STYLE.md`](XUN-WEI-FENG-STYLE.md) 与
+   [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)，业务与 UI 状态真源仍由景宿主
+   持有，绘制/布局求解器只产 Plan 与几何，不把业务状态塞进 widget 树或框架；
+3. **保留已经做好的富文本资产**：景的对话正文已经使用
+   [`markdown.hpp`](../include/libliui/ui/markdown.hpp)（md4c 0.6，CommonMark 0.31.2
+   + GFM，表格、代码块底色/圆角、`code_copy_link` 复制链接已接好）和
+   `DocumentFlow` + `EntryViewCache`（条目布局缓存、增量测量、文本选区与复制、图片
+   缩略图、代码块复制）以及 `markdown_edit`（Ctrl+B/I 加粗/斜体）。**前端升级不重写
+   Markdown 解析和文档排版内核**，只升级它们的容器外观、卡片外壳与外围交互；
+4. **遵循应用分层规范**：参照 2026-12-25 已确认的
+   [`APP-LAYERING.md`](APP-LAYERING.md)（其中点名的参考实现是同机 `~/jing/yinpanqimen`
+   应用，其前端即基于 `xun.hpp`）——让 `ViewState` 显式输入、`build_scene` 尽量成为
+   只产视图值的纯函数、输入只产生意图，节点 id ↔ 意图映射只在一处定义，鼠标键盘、
+   AT-SPI 与 LAP/World 走同一条意图路径。
+
+### 10.2 为什么景的前端“简陋”：时间线与代码证据（已核实）
+
+#### A. 时间线错位：景定型在前，libliui 前端能力爆发在后（用户判断完全准确）
+
+从 git 提交时间与源码统计交叉核对：
+
+| 时间点 | 事件 |
+|---|---|
+| **2026-12-17 23:55** | 景三栏界面定型（commit `d6fca9e` `景切换 Light 三栏界面与会话流`） |
+| 2026-12-18 01:52 | 仓库内三栏截图 `docs/images/jing-ui-three-pane.png`（浅色、红灰渐变新对话按钮、红圆“新”字会话卡、纯文字胶囊菜单） |
+| 2026-12-21 | 加入 `ThemeSet` 多套命名主题、`xun` 的 `Kind::ui` 控件节点（`f30309d`、`8773f99`） |
+| 2026-12-22 | 加入公共 Markdown 组件（12-21）后接入 **md4c CommonMark/GFM**（`653662a`）；加入 **`InteractionContext` 交互法层**（`de704be`） |
+| 2026-12-24 | 密集加入：行为归约 `behavior_reduce`（`d1ade69`）、`xun` 可见项虚拟化（`f268c1e`）、`xun` 原生交互绑定（`b612056`）、`xun` 无障碍与 World 投影（`21f76cd`）、`xdg-popup` 控制与 KWin 验收（`1750bc4`）、`flow_measured` 测量布局（B-792） |
+| 2026-12-27～12-28 | 背景模糊 `set_background_blur` 与圆角模糊半径、系统 `color-scheme` 监听、节点 `action_details` 动作参数自描述等 |
+
+也就是说：**景的三栏骨架是在这些新前端能力出现之前一周左右搭出来的**，之后功能
+与数据一直在往里加（71 个工具、备份恢复、远程会话、定时器、Kimi 等），但界面壳层
+一直没有换代升级。
+
+#### B. 布局靠手写像素矩形，没有用上布局引擎
+
+- `main.cpp` 中 **`xun::` 出现 0 次**，`popup` 0 次，`interaction`（`InteractionContext`）0 次；
+- 大量矩形由手算函数返回，如 `composer_toolbar_rects()`、`model_menu_model_row_rect()`、
+  `send_button_rect()` 等，文字位置写死偏移（例如模型菜单里写死 `menu.y + 143.0f`
+  绘制思考强度标签，`main.cpp` 11933 行附近）；
+- 三栏之间**没有可拖分隔条**（未 include `splitter.hpp`），栏宽固定；右栏固定占一块，
+  不能独立收起，窄窗口下对话区与设置面板容易拥挤或大片空白（截图中对话区大面积空白、
+  底部控件挤在底部一条窄带内）；
+- 面板内的列表是“最多显示固定几条”的简易平铺文本行（如作业面板最多显示 6 行、操作账本
+  最近 6 条、记忆笔记最近 5 条），不是带选中态、虚拟化与信息层级的现代列表。
+
+#### C. 控件交互状态残缺：按钮没有 hover/pressed，鼠标点击靠手写矩形 if 链
+
+- 景用了早期无状态绘制描述符 `ui::ButtonDesc` + `draw_button`（49 处），但全篇
+  `ButtonState` **只出现 `disabled`（18 次）和 `none`（9 次）**（另有输入框用 `focused`），
+  **`ButtonState::hovered` 和 `ButtonState::pressed` 一次都没出现**！
+- 指针处理靠窗口级回调里几十个 `if (event.type == PointerEventType::press)` +
+  手写 `contains(rect, x, y)` 顺序分支（`main.cpp` 13700–14600 行区域），没有走
+  `behavior_reduce` 或 `InteractionContext`；
+- 直接后果：
+  - 鼠标悬停无高亮、按下无反馈、键盘 Tab 焦点环缺失，控件像“贴图标签”而不是活的控件；
+  - **`busy_` 时一刀切禁用按钮**（已验证：`model_button.state = busy_ ? disabled : none`，
+    `main.cpp` 16097–16098 行；权限等按钮同样处理）——Agent 正在思考/执行时，用户连
+    **模型菜单都打不开**，不能预先切换模型或为下一步调整配置，体感僵硬；
+  - 按钮的绘制 `Rect`、鼠标命中的 `contains` 判断和 World/LAP 中 `jing.*` 节点的坐标是
+    **分别手写的多处代码**，一旦改样式忘了同步其中一处，就会出现“看到的点不到”或
+    “外部 Agent / AT-SPI 读到的坐标跟屏幕不一致”。
+
+#### D. 主题写死 Light、无图标、字体层级单一
+
+- 主题在启动时写死 `Theme::create(ThemeKind::light)`（`main.cpp` 27593 行），没有
+  暗色主题、没有主题选择、没有读取/监听桌面系统的亮暗偏好；
+- 虽然 `ButtonDesc`、`MenuItem` 都有 `icon` 字段且库里有 `icon_button.hpp` / `icon.hpp` /
+  `icons/svg.hpp`，但景的按钮**一个图标都没传**：所以首屏全是纯文字胶囊按钮和红圆
+  “新”字头像；
+- 正文、工具输出、错误信息主要靠 `ThemeColor::text` / `text_dim` 灰字和
+  `LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE` 竖条区分，缺少卡片底色、圆角边框、状态徽标、等宽
+  代码与正文的视觉分离（截图里底部边框是醒目的双层红框胶囊、顶栏“实时”用红字）。
+
+#### E. 对话流与工具过程：有 Markdown 底子，但缺少卡片化与结构化层级
+
+- **保留的好底子**：assistant 文本已走 `markdown::render`，支持标题、列表、代码块、
+  引用、分割线、表格和行内格式（`main.cpp` 4614–4624 行），且有长输出折叠/展开与
+  artifact 预览缓存；
+- **简陋之处**：
+  - 用户消息、助手回答、工具调用、shell 输出、系统消息都排在同一条 `DocumentFlow`
+    连续流里，没有清晰的“用户气泡/卡片 vs 助手回答 vs 工具执行卡片”角色视觉分区；
+  - **思考过程（reasoning）**没有独立的可折叠视觉块（流式思考与正文/工具输出在条目流里
+    平铺，长思考读完很吵）；
+  - 工具/shell 条目主要是“标题文本 + JSON/纯文本块 + 底部文字链接（展开/复制/artifact）”，
+    没有一眼能看懂的状态徽标（运行中/成功/失败/退出码/耗时）与卡片头部折叠交互；
+  - 审批请求只是会话流里的一段待确认文本/按钮，长回合滚动后容易被顶上去找不到。
+
+#### F. 菜单、弹窗与提示全靠窗口内自绘覆盖层
+
+- 模型菜单、权限菜单都是在主窗口 Canvas 上画的覆盖矩形列表（窗口边缘处可能被裁切或
+  覆盖输入区，位置偏移手写）；
+- 删除会话/删除主机/恢复确认采用“行内按钮变成二次确认”的方式，分散在各列表项里，没有
+  统一的模态对话框与焦点锁定；
+- 所有状态反馈（复制成功、已在运行、连接断开、备份状态）都挤进底部同一行状态文本，
+  没有轻提示 `toast`、没有错误横幅 `banner`、图标按钮也没有悬停 `tooltip`。
+
+#### G. 绘制函数里做业务刷新副作用
+
+`draw(Canvas&, const Theme&)`（`main.cpp` 15595 行起）一进来就调用 `refresh_goal()`、
+`refresh_jobs_snapshot()`，面板打开时还会调 `refresh_memory_snapshot()`、
+`refresh_operations_snapshot()`（15613–15619 行）。这违反了
+[`APP-LAYERING.md`](APP-LAYERING.md)“绘制不读写业务真源、状态由事件/tick 边界推进”的
+分层原则，使 UI 状态与渲染耦合、重绘不可纯函数化，也拖慢首帧与滚动帧。
+
+---
+
+### 10.3 libliui 现有前端能力清单与“接口形态真相表”
+
+**重要提醒（防实施踩坑）**：当前 `libliui_ui` 的前端组件大多是**无状态绘制/测量
+描述符**（`draw_xxx` / `measure_xxx` / 几何结构体），**状态由宿主 ViewState 持有**；
+它不像 Qt 那样 `new` 一个 `QDialog` 就自己弹窗跑事件循环。下面已逐个头文件核对过接口：
+
+| 能力类别 | 头文件（均在 `include/libliui/` 下） | 提供什么（已核实） | 使用方式与限制 |
+|---|---|---|---|
+| 按钮族 | `ui/button.hpp`、`ui/icon_button.hpp` | `ButtonKind` 有 **5 种**：`primary` / `secondary` / `ghost` / `tonal` / `danger`；`ButtonState` 支持位或组合：`none/hovered/pressed/focused/disabled`；`ButtonDesc` 有 `icon` 字段 | 纯绘制+测量；状态需传 `ButtonState` 进去（景现在只传了 `none/disabled`，升级后通过交互桥自动算出全部状态） |
+| 表单与选择 | `ui/toggle.hpp`、`ui/checkbox.hpp`、`ui/select.hpp`、`ui/slider.hpp`、`ui/segmented.hpp`、`ui/search_field.hpp`、`ui/tabs.hpp` | 对应的 `*Desc`（如 `SearchFieldDesc`、`SelectDesc`、`TabsDesc` 带 `selected/hovered`）+ `draw_*` / `measure_*` | **官方行为归约器 `behavior_reduce` 只覆盖 6 类**：`button/toggle/slider/select/tabs/segmented`（见 `ui/behavior.hpp`）。菜单展开逻辑、搜索框输入文本由宿主维护 |
+| 列表与树 | `ui/list.hpp`、`ui/tree_view.hpp` | `ListDesc`（label/detail/icon + selected/disabled flags，输出 `ListHit` 命中索引）；`TreeView` 几何/绘制零件 | 适合左栏会话列表、文件列表；超大量条目可结合 `xun` 的可见项虚拟化或只传可见切片 |
+| 菜单与选择弹层 | `ui/menu.hpp`、`ui/menu_button.hpp` | `MenuItem`（label/**icon** + flags：`checked/disabled/danger/separator`）、`MenuDesc`（`hovered/focused` 索引）、`MenuHit` 命中结构、`measure_menu` / `draw_menu` | 绘制与命中已现成；位置、关闭、键盘上下移动配合 `InteractionContext` + 弹层容器实现 |
+| 弹窗/卡片/条带 | `ui/card.hpp`、`ui/dialog.hpp`、`ui/banner.hpp`、`ui/popover.hpp`、`ui/chip.hpp`、`ui/badge.hpp` | `CardDesc`（title/message/footer/icon）、`DialogDesc`（title/detail/action/cancel，简洁标题+正文+主/次按钮）、`Banner`、`Chip`、`Badge`（含 `BadgeTone` 色调）等 `draw_*`/`measure_*` | **都是绘制零件**：对话框开合、遮罩、确认回调由宿主 `ViewState` 管；配合 `InteractionContext` 焦点陷阱（focus trap）即可做标准模态框 |
+| 反馈与加载 | `ui/toast.hpp`、`ui/tooltip.hpp`、`ui/spinner.hpp`、`ui/skeleton.hpp`、`ui/progress.hpp`、`ui/progress_ring.hpp`、`ui/status_bar.hpp` | `ToastDesc`（text/icon/**error 布尔**）、`TooltipDesc`、`SpinnerDesc`、`SkeletonDesc`、`ProgressRing` 等绘制接口 | 定时消失队列、悬停延时、动画帧推进由宿主维护；`xun` Scene 也有 `AnimatedValue` 动画通道可用 |
+| 折叠容器 | `ui/accordion.hpp` | `AccordionSection`（label/body + `expanded/disabled` flags）、`AccordionDesc.hovered/focused` | 适合简单文本折叠段；复杂富文本（工具卡片内嵌代码块/图片）建议在 `xun`/`flow_measured` 里做自定义卡片头 + 条件挂载子内容（只挂载展开项） |
+| 分栏与滚动 | `ui/splitter.hpp`、`ui/scroll_behavior.hpp`、`ui/scrollbar.hpp`、`ui/scroll_area.hpp` | `Splitter` 提供 `ratio`/`dragging` 与几何 `first/second/handle`；`scroll_behavior.hpp` 是公开单轴滚动状态机（wheel/翻页/拖动/touch 拖动与 **fling 惯性滚动**） | 替换景手写的固定栏宽和手写滚动偏移逻辑 |
+| 交互与键盘 | `ui/interaction.hpp`、`ui/behavior.hpp`、`ui/event.hpp` | `InteractionContext`（指针捕获、hover/press/drag、Tab/Shift+Tab 焦点、focus trap 焦点陷阱、Escape/Enter 语义）；`behavior_reduce`（输出 clicked/值变更，内部管 `BehaviorState`） | 纯 C++ 零件，无隐式全局状态；鼠标键盘事件转成 `libliui_ui_event` 送入即可统一鼠标与键盘行为 |
+| 测量布局与 `xun` | `ui/layout.hpp`（`flow_measured/grid_measured`）、`xun.hpp`、`xun_interaction.hpp`、`xun_accessibility.hpp`、`ui_agency/xun_projection.hpp` | 见下方 10.4 专门路线分析 | 注意“宽度决定文本高度”的两遍测量约束（下面细讲） |
+| 原生弹窗 `xdg-popup` | `core/window.hpp`（`Window::create_popup`）+ `popup.hpp`（`ui::PopupController`） | 真实 Wayland `xdg-popup`（compositor 自动做屏幕边缘翻转/约束），父子生命周期自动管理；`PopupController` 处理 anchor 外点击关闭、Escape、`popup_done` 幂等与 `on_close`/`on_restore_focus` | **必须在 application event-loop 线程创建/销毁**；KWin 下焦点恢复要在 `on_restore_focus` 里调用恢复焦点；实测约束翻转见 [`POPUP.md`](POPUP.md) |
+| 主题与材质 | `ui/theme.hpp`、`ui/theme_file.hpp`、[`THEME-FILE.md`](THEME-FILE.md)、`core/application.hpp`、`core/window.hpp` | `ThemeSet`（命名主题集，可建 dark/light/custom 多套）、`Theme` 自定义色 `with_custom_color("brand", ...)` 与度量 token、`load_theme_file`（纯文本 `.ini` 覆盖色/圆角 token）；`Application::read_color_scheme()` / `watch_color_scheme(...)` 监听系统亮暗；`Window::set_background_blur(bool)` / `set_background_blur_radius(...)` | 主题对象不可变（切换返回新句柄，`cache_theme_ != &theme` 时已会触发景重置样式缓存）；背景模糊依赖合成器（KWin）支持，需提供开关 |
+| 图标 | `ui/icon.hpp`、`ui/icon_button.hpp`、[`svg.hpp`](../include/libliui/icons/svg.hpp)、Canvas `Path` | `IconDesc{name, color, size}` 使用**内置图标名**；`ButtonDesc.icon` / `IconButtonDesc.icon` 直接吃内置名 | 源码中已实际使用的内置名如 `"search"`、`"folder"`、`"file-text"`、`"check"`、`"chevron-down"`、`"chevron-right"`；**其余图标名实施时先核对内置名称表**（不要盲目猜名），内置没有的图标（如发送、模型、盾牌权限）可用 SVG/`Canvas::Path` 自定义或自定义 `draw_plan` leaf 画小矢量图标 |
+
+---
+
+### 10.4 推荐技术路线：`xun` 外壳框架 + `flow_measured`/`DocumentFlow` 富文本正文混排
+
+调研后**不建议**把对话流里每个可变高度的 Markdown 块硬塞成 `xun` 的一个固定高度
+custom leaf，原因是：
+
+- `xun` 的 `Node`（见 [`xun.hpp`](../include/libliui/xun.hpp)）对 `text`/`spans` 有内建
+  按宽度测量，但对 `Kind::custom`（自定义 leaf）主要通过外部给尺寸与 `leaf_draw`
+  回调绘制；而 `DocumentFlow` 富文本是**先知道排版宽度 `width` 才能算出总高度 `height`**
+  的两遍排版。硬塞进单阶段固定尺寸 leaf 容易引出“宽度变了高度没刷新”或无限重排；
+- 仓库已经有专门解决“宽度决定高度”布局的公开 API：**[`flow_measured` /
+  `grid_measured`](../include/libliui/ui/layout.hpp)**（B-792，纯测量回调二遍测量，
+  支持 min/max、grow/shrink、wrap）！每个对话条目卡片的测量回调里直接调用对应
+  `EntryViewCache` 的 `DocumentFlow` 排版结果拿高度即可，与景已有的增量测量缓存无缝
+  衔接。
+
+因此推荐**按区域选择最合适的现有工具，不强求一个引擎包打天下**：
+
+1. **窗口外框、三栏容器、顶栏、侧栏骨架、底部输入工具栏、菜单/弹窗容器、工具卡片外壳**
+   → 用 **`xun`（`Scene` → `solve` → `draw_plan`）** 或 `flow_measured/grid_measured`
+   承载：
+   - `xun` 节点 `style` 自带 `fill` / `border` / `border_width` / `radius` / `padding` /
+     `gap` / `text_shadow` / `custom_fill` / `ColorMix`，卡片圆角、描边、留白不用手算矩形；
+   - `draw_plan` 负责绘制这些通用样式，复杂富文本部分通过局部回调或条件挂载现有绘制函数；
+   - 交互接 [`xun_interaction.hpp`](../include/libliui/xun_interaction.hpp)
+     （`reduce_interaction`）：把 `xun` 节点几何直接桥到 `behavior_reduce` /
+     `InteractionContext`，自动得出正确的 hover/pressed/focused/item 索引，不再手写
+     `contains` if 链；
+2. **对话正文流、Markdown、代码块、表格、图片缩略图** → 继续用现有
+   **`DocumentFlow` + `EntryViewCache`**，外层每张条目的卡片容器交给 **`flow_measured`**
+   （测量回调按条目宽度计算卡片 `DocumentFlow` 高度 + 头部工具条高度，返回总高度）；
+   这样既保留了已有的选区/复制/长文本缓存，又让卡片间距、底色、圆角、头部栏受统一布局控制。
+3. **World / AT-SPI / LAP 自动同源（前端重构最大的架构红利）**：
+   - 优先利用 [`xun_accessibility.hpp`](../include/libliui/xun_accessibility.hpp) 与
+     [`xun_projection.hpp`](../include/libliui/ui_agency/xun_projection.hpp)
+     （`sync_xun_world`）把布局节点同步为 a11y/World 节点，使**屏幕绘制矩形、鼠标命中
+     矩形和外部 Agent 看到的节点矩形来自同一份布局结果**，消灭三处坐标手算漂移；
+   - **稳定 ID 兼容是硬约束**：景现有的 Python 测试（`test_jing_agency.py` 等）和外部
+     Agent 已经依赖一批 `jing.*` 节点 ID（如 `jing.send`、`jing.stop`、`jing.model`、
+     `jing.permission`、`jing.new_chat`、`jing.session.<id>`、`jing.settings`、
+     `jing.jobs` 等）。`xun` 节点的 `id` 直接沿用这些现有 ID，或者在投影桥里做一次
+     ID 映射——**宁可保留旧 ID 命名，也不为换引擎而改坏外部控制契约**；
+   - 对话正文条目内部的可访问节点继续沿用现有 `DocumentFlow`/`ui_agency` 已支持的
+     投影方式（混合挂载），不强求一次性全部换成 `sync_xun_world`。
+
+---
+
+### 10.5 目标视觉与交互提案（执行前可与用户快速确认细节，再按 `FE-xx` 小步落地）
+
+整体气质建议：**现代、克制、安静的原生 Linux Agent 工作台**，把“离为火、坎为水”
+作为点缀色与品牌意象（暖琥珀/朱橙作 accent、青黛/水色作信息或链接色），去掉现在的
+红灰渐变胶囊、红圆字头像、双层粗红框和满屏灰胶囊。
+
+1. **配色与窗口质感**
+   - 默认跟随桌面系统亮暗（`color-scheme`），设置里可手动固定浅色/深色/自定义主题；
+   - 卡片与面板靠**1px 低对比描边 + 柔和圆角（主题 `radius` token）+ 层级底色差**
+     （背景 / 面板表面 / 悬浮表面三级）拉出层次，而不是靠粗边框和大色块；
+   - 可选开启 KWin 背景模糊（`set_background_blur`）配合半透明侧栏，默认保守（先确保
+     合成器不支持模糊时纯底色也好看、可读）。
+2. **三栏布局与可折叠性**
+   - 左栏（默认宽约 260–280px，可拖）/ 中栏对话流（弹性 Fill，最小宽度保护）/
+     右栏系统 I/O（默认宽约 300–340px，可拖、可整体折叠收起成一个窄图标条）；
+   - 栏间放可拖拽 `Splitter`，悬停/拖拽时高亮把手；窗口宽度低于阈值（如 1080px）时
+     自动把右栏收起为抽屉式面板（点击顶部按钮临时展开覆盖层），窄屏优先保住对话流。
+3. **左栏**
+   - 顶部：应用小图标（用现有景图标资源）+ “景”小字标题 + 右侧“新对话”主按钮
+     （带加号图标，简洁主题 accent 色）；
+   - 搜索：`SearchField` 替换手写文本框（自带搜索图标）；
+   - 会话列表：双行信息卡列表（上行标题、下行模型/消息数/相对时间的 caption 小字与色调
+     徽标），当前选中项左侧 accent 细竖条 + 浅色底，悬停时右侧浮现“分叉/导出/更多”
+     小图标按钮（替代大红圆“新”字）；
+   - 底部导航：整齐图标+文字的 ghost 按钮列表（作业、记忆与待办、操作账本、备份/恢复、
+     设置），打开对应面板时以右侧主区视图切换或独立模态面板展示，不再挤小弹块。
+4. **对话流与工具卡片**
+   - **用户消息**：带淡底色圆角卡片（或收窄最大宽度的卡片块）与助手回复区分；
+   - **助手回复**：全宽干净 Markdown（表格带细描边、代码块顶部一条简洁工具栏显示
+     语言/序号 + 复制按钮），底部放轻量操作行（复制全文、导出、重放/分叉，icon + 小字）；
+   - **思考过程（reasoning）**：独立折叠卡片，默认标题为“思考过程 · 用时 X.X 秒”（流式
+     生成时显示转圈 `Spinner` 并实时展开，回合完成后按用户偏好自动收起或保持展开）；
+   - **工具调用 / Shell 卡片**：
+     - 头部：工具类型小图标 + 工具名（等宽粗体）+ 状态 `Badge`（运行中带 spinner 的
+       中性色、成功绿/青色系、失败 `danger` 红色调）+ 耗时 + 退出码（shell 有则显示）
+       + 右侧折叠箭头（`chevron-down` / `chevron-right`）；
+     - 体部：默认折叠为一行参数摘要（命令前 ~80 字或关键参数），展开后显示等宽格式化的
+       JSON 参数与 stdout/stderr（stderr 用警示色区分，长输出保留折叠阈值与 artifact
+       全文链接、图片缩略图）；
+   - **审批请求**：作为吸底/置顶的醒目内嵌卡片（`banner` 色调 + 等宽命令预览 +
+     主按钮“允许执行” + 次按钮“拒绝”），无论滚到对话哪里都能一键处理当前挂起审批；
+     挂载中的审批同时在顶栏/输入区给一个醒目的提示胶囊。
+5. **底部输入区（Composer）**
+   - 去掉双层粗红框，改为一张圆角输入卡片：内部上方是多行自适应高度输入区（1–8 行
+     自动增长，超过后内部滚动，保留 IME 与 Ctrl+B/I），下方一条集成工具行：
+     左侧 `[图片/附件 icon_button]` `[权限 chip/menu_button：图标+短文字]`、
+     右侧 `[模型 menu_button：如 deepseek-flash · high]` `[发送/停止主按钮]`；
+   - **去掉 `busy_` 对模型按钮和新对话按钮的一刀切禁用**：生成中允许打开模型菜单
+     （标明“下一回合/下一步生效”）、允许新建对话；运行中主发送按钮变为“停止”按钮
+     （方形停止图标），随时可中断。
+6. **右栏系统 I/O**
+   - 顶部带“按作业分组 / 实时流”`segmented` 切换（或默认按作业分组）；
+   - 按作业分组的每条命令是一张终端卡片：命令等宽标题行 + 状态 badge + 运行时长，
+     展开区为等宽输出流，交互式 PTY 底部附一行输入框（直接调 `shell_input`）和停止按钮，
+     比右栏纯文本瀑布清晰得多。
+7. **菜单、对话框、轻提示**
+   - 模型/权限/更多菜单优先用真实 Wayland `xdg-popup`（`Window::create_popup` +
+     `ui::Menu` + `ui::PopupController`），支持方向键上下选择、Enter 确认、Escape 关闭、
+     点击外部关闭、菜单项图标与勾选 `checked` 状态、分隔线；
+   - 若嵌套弹层在 KWin 下出现焦点/定位不稳定，**回退到统一的“主窗口 overlay 栈”管理器**
+     （集中管理 `ViewState` 里的弹层栈：统一外点关闭、Escape 逐层关闭、靠屏幕边缘自动
+     翻转向上弹出、按 `measure_menu` 计算尺寸而非写死坐标）——两种路径都比现状强，
+     实施时先用 `xdg-popup` 在真实 KWin 验证一版再定默认值；
+   - 删除/恢复确认统一走模态 `Dialog` + 半透明遮罩 + 焦点陷阱；复制/备份/导出等轻反馈
+     用右下角 `Toast` 队列（3–4 秒自动淡出，错误 toast 带 `error=true` 红色调）。
+
+---
+
+### 10.6 前端增量待办清单（编号 `FE-xx`，严格排在所有前序任务之后执行）
+
+> 执行顺序：按 `FE-00` → `FE-12` 小步推进，**每一步都是独立可交付、可单独截图验收的
+> 小改动**，不要一次性大爆炸重写整个 `main.cpp`。每完成一步都可以停下来给用户看 LAP
+> 截图，确认满意后再走下一步。若某一步用户想调整风格，只改该步涉及的小模块。
+
+#### FE-00 前端基线快照与稳定 World ID 契约清单（不改视觉）
+
+- **内容**：不改 UI 逻辑。用 `scripts/lap` 在独立临时 `JING_STATE_DIR` + 本地假模型服务
+  下启动景，抓取现状关键画面与节点快照存档到临时目录（或 `docs/images/` 下归档对照图，
+  若需入库再单独确认），包括：空会话三栏、含用户/助手/工具/shell 的对话流、展开工具
+  卡片、模型菜单、权限菜单、设置面板 5 个页签、作业/记忆/账本/归档面板。
+- **稳定 ID 契约清单**：从当前 `main.cpp` 与 `test_jing_agency.py` 中整理出对外暴露的
+  `jing.*` World 节点 ID、role、action、command 名称清单（写进本节末尾或附录表），
+  后续 `FE-11` 收口与混合过渡期间必须保持这些 ID/命令可用。
+- **验证**：纯测量与快照，跑 `python3 scripts/check_docs_links.py`；不跑任何 CTest。
+
+#### FE-01 前端状态分层整理与视图骨架抽取（纯重构，视觉尽量不变）
+
+- **内容**：把 `draw()` 内的 `refresh_goal()` / `refresh_jobs_snapshot()` /
+  `refresh_memory_snapshot()` 等副作用移到帧前更新或事件触发处（与数据脏标记结合）；
+  把 UI 交互状态（各面板开关、当前菜单开关与 hover 索引、`expanded_*` 集合、输入焦点）
+  从 `main.cpp` 巨对象里收拢到一个明确的 `JingUiViewState` 结构体；同时把底部工具栏、
+  顶部栏、三栏外框的矩形计算收拢成单一 `compute_layout_snapshot(size, view_state)`
+  函数，**让绘制 Rect、鼠标命中和现有 World 节点 box 暂时都从这同一个函数取值**。
+- **价值**：在不大改外观的前提下先消灭“画的坐标”和“World 坐标”两套算法，为后续逐步
+  换组件提供安全底座。
+- **增量验证**：构建目标 `--target libliui_jing`；用 LAP 跑 `observe.snapshot` 核对
+  `jing.window`、各面板开关、`jing.settings` 等节点仍在；单跑
+  `python3 tests/jing/test_jing_agency.py ./build-jing-release/libliui_jing`（若该脚本
+  参数格式不同先看其头部说明）验证外部控制闭环不回归。
+
+#### FE-02 主题系统换代：跟随系统亮暗 + 双主题 + 主题文件覆盖（去红灰渐变）
+
+- **内容**：去掉 27593 行写死的 `ThemeKind::light`，引入 `ThemeSet`（light/dark +
+  自定义“景”命名主题），用 `read_color_scheme` + `watch_color_scheme` 跟随系统亮暗，
+  设置→外观或通用页增加主题选择（跟随系统/浅色/深色）并持久化到 `app_settings`；
+  定义“景”专属语义 token 覆盖与 `custom.accent_soft` / `custom.code_bg` 等自定义色，
+  支持可选状态目录或配置目录下 `theme.ini`（用 `theme_file.hpp` 的 `load_theme_file`）
+  供用户自行调色改圆角。
+- **视觉注意**：主题切换后 `theme_` 指针变化已触发 `cache_theme_ != &theme` 重置
+  缓存（现有代码已有此逻辑），需验证 `DocumentFlow`/`TextLayout` 颜色缓存一并刷新。
+- **增量验证**：增量构建景目标；用 LAP 启动假模型实例，调外观切换 action，截图浅色
+  与深色各一张确认文字对比度正常（不出现深底深字）；单跑外观/渲染相关单脚本
+  `python3 tests/jing/test_jing_render.py ...`（先读脚本确认参数）。
+
+#### FE-03 交互状态桥接入（按钮 hover/press/focus 激活 + 去掉 `busy_` 一刀切禁用）
+
+- **内容**：把手写 `contains` 按钮命中逐步替换为 `InteractionContext` + `behavior_reduce`
+  （对 button 类直接走 `behavior_reduce`，结果回写宿主状态），让全部 `draw_button`
+  传入正确的 `hovered | pressed | focused | disabled` 组合状态；接入键盘 Tab 焦点环与
+  Escape 关闭当前弹层。
+- **交互修正**：去掉 `model_button`、新对话等按钮在 `busy_` 时的一刀切 `disabled`；
+  发送按钮在回合运行时切换为“停止”动作（内部可先用样式+文字“停止”，`FE-05` 换图标）。
+- **增量验证**：LAP `observe` 检查 `jing.model` 按钮在 `busy=true` 时不再 disabled，
+  `invoke` 能打开菜单；单跑 `test_jing_smoke.py` / `test_jing_smoke` 相关的交互脚本。
+
+#### FE-04 左栏会话栏与导航组件化
+
+- **内容**：`SearchField` 替换手写搜索框；“新对话”换成带图标的 `ButtonKind::primary`
+  （主题色而非红灰渐变）；会话列表改用 `ui::List`（`label` + `detail` 两行信息，或 `xun`
+  虚拟化行列表）配选中态与悬停动作小按钮，去掉固定红圆“新”字卡片；左栏底部“设置/作业/
+  记忆/账本/归档”改为整齐的 ghost/icon 按钮网格；三栏加入 `Splitter` 支持拖拽调宽并把
+  宽度比例存入 `app_settings`。
+- **增量验证**：LAP 测试 `jing.search` 聚焦输入筛选会话、点击会话行（`jing.session.<id>`）
+  正常切换；单跑 `test_jing_smoke.py` 与搜索/滚动相关 `test_jing_scroll.py`。
+
+#### FE-05 底部 Composer 输入卡片重做
+
+- **内容**：把手写矩形输入框与灰色胶囊按钮排换成“圆角卡片容器 + 自适应多行输入 +
+  底部集成工具行”：多行高度随内容增长（有最大行数上限），保留 `text_edit` 键位映射与
+  `markdown_edit` 快捷键；权限按钮和模型按钮改成简洁的 `menu_button`/`chip` 样式；发送/
+  停止按钮做成统一规格主按钮（可先用文字/内置图标，图标名先核对内置表或用自定义 Path）。
+- **增量验证**：LAP 通过 `wish` 节点 `set_text` / 文本注入后触发发送，确认输入清空与
+  发送事件正常；单跑 `test_jing_smoke.py`、`test_jing_stream.py`、`test_jing_ask.py`。
+
+#### FE-06 模型/权限/操作菜单组件化（替换自绘覆盖矩形）
+
+- **内容**：模型选择、权限选择、会话更多操作菜单统一改用 `ui::Menu`（`MenuDesc` +
+  `MenuItem` flags 支持 `checked` 勾选当前项、`separator` 分组）+ `Window::create_popup`
+  / `ui::PopupController`（若真实 KWin 上验证不稳定，退回 FE-06 内的统一 overlay 栈
+  管理器），尺寸一律通过 `measure_menu` 计算；接入 `InteractionContext` 的方向键上下、
+  Home/End、Enter 选中、Escape 关闭。
+- **增量验证**：LAP `invoke` 打开 `jing.model_menu` 后能看到对应菜单项节点，执行
+  `model.set` 与键盘模拟均生效；单跑覆盖模型/权限命令的 `test_jing_agency.py`（或定点
+  场景脚本），并用 LAP 截图确认菜单不超出屏幕边缘。
+
+#### FE-07 消息流视觉层级与“思考过程”折叠块
+
+- **内容**：在保持 `DocumentFlow` 正文排版前提下，给用户消息加卡片底色/内边距容器，
+  助手回复保持干净全宽 Markdown 并在代码块顶部加简洁头部栏（语言标签 + 复制按钮，替代
+  仅靠底部文字链接）；把流式 `reasoning` 独立成带“思考过程 · 耗时”头部的可折叠卡片
+  （默认流式展开、完成后策略可配置，状态存入会话或临时 UI 状态）；底部操作行精简为小
+  图标+文字（复制、导出）。
+- **增量验证**：假模型返回 `reasoning` + `content` 两段流，用 LAP 检查思考折叠 action
+  与 `jing.chat` 内容节点存在；单跑 `test_jing_stream.py`、`test_jing_process_fold.py`
+  （若涉及折叠逻辑）。
+
+#### FE-08 工具调用、Shell 与审批请求卡片化
+
+- **内容**：工具调用与 shell 执行从纯文本流升级为带圆角描边的卡片外壳（外壳几何与内边距
+  由 `flow_measured` 或卡片布局给出，内容仍走 `DocumentFlow` 等宽文本/格式化 JSON）：
+  - 卡片头：图标 + 工具名 + 状态 `Badge` + 耗时/退出码 + 折叠 `chevron`；
+  - 体部：参数摘要折叠/展开（替换原来散落在 `expanded_*` 多套 set 的零散逻辑为统一
+    的卡片展开状态 map）；
+  - 审批请求改为会话内醒目操作卡片（命令预览 + 允许/拒绝按钮，并与顶部提示联动）。
+- **增量验证**：假模型连续发 shell 与文件工具调用，用 LAP 检查 `jing.approval` /
+  `approval.allow` 按钮 invoke 后卡片状态变为已允许、工具结果显示正常；单跑
+  `test_jing_smoke.py`、`test_jing_process_fold.py`、`test_jing_jobs.py`（仅涉及作业时）。
+
+#### FE-09 右栏系统 I/O 面板重构与整体折叠
+
+- **内容**：支持右栏一键折叠/展开与拖拽宽度；默认提供“按作业分组的终端卡片”视图（命令、
+  状态 badge、实时输出、PTY 输入行调 `shell_input`、停止按钮调 `shell_stop`），保留
+  `segmented` 可切回“原始实时流”视图；超长输出走现有 artifact 截断预览保护性能。
+- **增量验证**：LAP 发起一个假 shell 任务，在右栏节点上找到停止按钮与输出文本节点并
+  验证停止生效；单跑 `test_jing_stream.py`（或 shell 相关定点脚本）。
+
+#### FE-10 模态确认对话框、Toast 轻提示、加载反馈与 Tooltip
+
+- **内容**：
+  - 删除会话/删除主机/恢复覆盖确认统一改为 `DialogDesc` 卡片 + 半透明遮罩 + 焦点陷阱
+    （Escape 取消、Enter 确认，关闭后焦点还给触发按钮）；
+  - 右下角 `Toast` 队列（`draw_toast` 支持 icon 与 error 色，自动计时消失）：用于复制成功、
+    备份完成、导出成功、远端断连提醒，不再全部挤底部一行灰字；
+  - 模型等待首字节与历史加载用 `Spinner` + 简单 `Skeleton` 占位；上下文窗口占用在会话
+    头部用细进度条或 `ProgressRing` 展示；
+  - 所有 `icon_button` 增加悬停延时 `Tooltip`（`draw_tooltip`）。
+- **增量验证**：LAP 打开删除确认对话框，验证焦点锁定、Escape 关闭不删除、确认才删除；
+  单跑 `test_jing_session_delete.py` 与 `test_jing_background_modal.py`（重点相关项）。
+
+#### FE-11 World/LAP/AT-SPI 与布局快照同源收口
+
+- **内容**：在前序步骤稳定后，把仍然散落的 `jing.*` World 节点几何/状态手算代码收口到
+  与 `FE-01` 统一布局快照（或 `xun` `sync_xun_world` 对控件面板部分）单一来源输出；
+  严格按 `FE-00` 的稳定 ID 清单保留兼容 ID 与命令（必要时保留别名映射），清理冗余的
+  World 节点手工拼装代码，消除屏幕矩形与 World 矩形不一致的可能。
+- **增量验证**：LAP `observe.snapshot` 核对所有 `FE-00` 清单内的核心 `jing.*` 节点 id、
+  坐标框与屏幕绘制一致，外部 action（如 `wish.submit`、`session.new`、`permission.set`、
+  `model.set`）全部可正常执行；单跑 `test_jing_agency.py` 与 `test_jing_atspi.py`（有
+  AT-SPI 总线时，无则如实记 SKIP）。
+
+#### FE-12 视觉验收、滚动性能检查与文档截图更新（前端收尾）
+
+- **内容**：
+  - 在真实 KWin Wayland 会话下用 LAP `capture` 出浅色/深色、标准宽窗与窄窗（含右栏自动
+    折叠抽屉态）、典型多工具对话的验收截图，对比 `FE-00` 基线；
+  - 检查长会话滚动性能：用假数据构造较多条目（含代码块/表格/图片）会话，用 `LAP` 滚动
+    与现有 `frame_count`/帧耗时指标确认没有触发每帧全量重排（延续现有 `EntryViewCache`
+    按帧测量预算的做法）；
+  - 替换/新增更新后的 `docs/images/jing-ui-three-pane.png`（先确认图片尺寸适中），同步
+    更新 [`README.md`](../README.md)、[`JING.md`](JING.md)（界面描述、暗色/主题、三栏可拖、
+    卡片式工具过程）和 [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) 中景 UI 的
+    现状描述；并在 [`AGENTS.md`](../AGENTS.md) 简要记录景前端已迁移到的组件基线。
+- **增量验证**：按上述截图与节点检查验收；文档更新跑秒级 `python3 scripts/check_docs_links.py`
+  与 `git diff --check`（不跑全量 CTest）。
+
+---
+
+### 10.7 前端实施的风险与注意事项（提前写清防踩坑）
+
+1. **组件“是零件不是成品”风险**：再次提醒，不要写出 `ui::Dialog d; d.exec()` 这种
+   不存在的调用。所有开合、选中项、hover 索引、计时器（toast 超时、tooltip 延时）都由
+   宿主 `JingUiViewState` 管理；菜单/按钮/滑块优先复用官方 `behavior_reduce` 与
+   `InteractionContext` 算状态，避免再发明第二套鼠标捕获逻辑。
+2. **文本测量与高度耦合风险**：对话条目卡片高度始终通过 `DocumentFlow` 在已知内容宽度
+   下测量得到；不要在 `xun` 里写一个固定高度的 custom leaf 再去塞一段高度未知的富文本。
+   宽度变化（拖分栏/缩放窗口）时先更新 `DocumentFlow` 的可用宽度并重算高度缓存，再排
+   外框。
+3. **多线程模型回调与 UI 线程边界**：景有后台 Agent 线程与 `enqueue_agent_for` 事件队列。
+   前端状态（菜单开合、卡片展开、动画推进）**只能在 UI 主线程修改**；后台模型事件继续
+   走现有 `enqueue_agent_for` 投递到主循环消费，不要为了画图方便在绘制回调里直接加锁
+   读写后台 Agent 结构体。
+4. **视觉改造与 DeepSeek 逻辑改造的冲突隔离**：因为本章排在最后，执行到 `FE` 阶段时
+   `main.cpp` 可能已经被前面的 `ARCH-1` 拆分过了。**届时以当时文件结构为准**，`FE`
+   各条中的行号（如 `27593`）只是 2026-12-31 定位用的参考，实施时按函数名/结构搜索定位，
+   不要把 `FE` 和 `ARCH-1` 在同一轮并行混改导致大面积冲突。
+5. **图标名不要硬猜**：内置图标名以 `icon.h`/`core` 图标绘制实现处的名称表为准；内置
+   缺发送/盾牌/扳手等图标时，宁可用一个统一的自定义 SVG Path 小图标集（放在景应用层的
+   一个 `jing_icons.hpp` 常量头里，用 `libliui/icons/svg.hpp` 或 `Canvas::Path` 绘制），
+   也不要随便传一个名字导致图标画成空白或方框。
