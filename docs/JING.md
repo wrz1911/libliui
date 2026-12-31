@@ -620,7 +620,7 @@ JSON 同步携带这两个 ID 以及本回合累计尝试次数与失败尝试�
 拉取到的模型列表按凭据哈希分桶缓存在内存与状态目录 `model_catalog_cache.json`（0600 权限，
 不含任何凭据明文）；拉取失败或返回空列表时保留上一份缓存，无缓存时使用内置
 `deepseek-flash`/`deepseek-v4-pro` 兜底并始终附带内置 Kimi 模型。模型菜单根据目录动态渲染，
-支持视觉输入的模型右侧显示“视觉”角标；目录提供的 `context_window` 会实时驱动上下文窗口
+支持视觉输入的模型左侧显示图片 `image` 图标、纯文本模型显示对话气泡图标；模型与权限、会话右键菜单均统一使用 `ui::Menu` 组件绘制（`measure_menu` 计算尺寸、`place_floating` 在屏幕边缘内定位与自动翻转，当前选中项用 `MenuItemFlag::checked` 在右侧画主题色 `check` 对勾，模型与思考强度两组之间用 `separator` 分隔，已归档会话的“删除”以 `separator` 分组并带 `danger` 红字和 `trash` 图标）。三类菜单均支持完整键盘导航：Up/Down 在可选菜单项间循环（自动跳过 `separator` 与禁用项）、Home/End 跳到首/末项、Enter/Space 选中执行、Escape 关闭（键盘导航期间高亮显示焦点环，鼠标移动自动切回悬停高亮）；菜单打开期间其它按键不会误输入底层输入框。目录提供的 `context_window` 会实时驱动上下文窗口
 估算与压缩阈值。菜单“模型”命令、`jing.model_option.<id>` 节点和 RPC `settings.set` 均不再
 写死模型枚举，允许切换目录内模型或显式输入合法的自定义模型 id（字母数字及 `_ - . / :`，
 ≤128 字节）。当配置 `fallback_models` 切换到备用模型（含切到 Kimi 模型）时，景会同步按目标

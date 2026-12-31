@@ -3523,6 +3523,9 @@ void App::handle_touch(const TouchEvent &event) {
 
 void App::handle_pointer(const PointerEvent &event) {
         feed_pointer_to_behavior(event);
+        if (event.type == PointerEventType::move) {
+            view_state_.menu_key_nav = false;
+        }
         if (view_state_.splitter_left_dragging ||
             view_state_.splitter_right_dragging) {
             (void)handle_column_splitter_pointer(event);
@@ -4120,6 +4123,10 @@ void App::handle_pointer(const PointerEvent &event) {
             return;
         }
         if (permission_menu_open_) {
+            if (event.type == PointerEventType::move) {
+                request_frame();
+                return;
+            }
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
                 bool selected = false;
@@ -4147,6 +4154,10 @@ void App::handle_pointer(const PointerEvent &event) {
             return;
         }
         if (model_menu_open_) {
+            if (event.type == PointerEventType::move) {
+                request_frame();
+                return;
+            }
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
                 const std::string current_model =
@@ -4232,6 +4243,10 @@ void App::handle_pointer(const PointerEvent &event) {
             }
         }
         if (session_context_menu_open_) {
+            if (event.type == PointerEventType::move) {
+                request_frame();
+                return;
+            }
             if (event.type == PointerEventType::press) {
                 int hit = -1;
                 if (event.button == PointerButton::left) {
@@ -4946,21 +4961,11 @@ void App::handle_key(const KeyEvent &event) {
             request_frame();
             return;
         }
-        if (model_menu_open_ && event.keysym == XKB_KEY_Escape) {
-            model_menu_open_ = false;
-            request_frame();
-            return;
-        }
-        if (permission_menu_open_ && event.keysym == XKB_KEY_Escape) {
-            permission_menu_open_ = false;
-            request_frame();
-            return;
-        }
-        if (session_context_menu_open_ &&
-            event.keysym == XKB_KEY_Escape) {
-            session_context_menu_open_ = false;
-            request_frame();
-            return;
+        if (const std::string menu_kind = active_overlay_menu_kind();
+            !menu_kind.empty()) {
+            if (handle_overlay_menu_key(event, menu_kind)) {
+                return;
+            }
         }
         if (text_context_menu_target_ !=
                 TextContextMenuTarget::none &&
@@ -4976,8 +4981,7 @@ void App::handle_key(const KeyEvent &event) {
                 TextContextMenuTarget::none;
             request_frame();
         }
-        if (account_panel_open_ || model_menu_open_ ||
-            permission_menu_open_) {
+        if (account_panel_open_) {
             return;
         }
         const bool search_ctrl = (event.mods & key_mod_ctrl) != 0;

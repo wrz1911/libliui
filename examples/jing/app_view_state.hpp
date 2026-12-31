@@ -74,6 +74,10 @@ struct JingUiViewState {
     int composer_line_count = 1;
     float composer_line_height = 22.0f;
 
+    // FE-06 统一 overlay 菜单键盘导航状态（对应 ui::Menu 条目下标，跳过 separator）。
+    int overlay_menu_focus = -1;
+    bool menu_key_nav = false;
+
     // 数据快照刷新控制（prepare_frame_data 消费）
     std::uint32_t data_dirty_mask = kUiDirtyAll;
     std::int64_t last_data_refresh_ms = 0;

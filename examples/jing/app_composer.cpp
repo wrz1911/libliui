@@ -1,4 +1,6 @@
 #include "app_window.hpp"
+#include <libliui/ui/menu.hpp>
+#include <libliui/ui/layout.hpp>
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
 #include "app_model_bridge.hpp"
@@ -889,88 +891,183 @@ void App::draw_input_editor(libliui::ui::Canvas &canvas, const Theme &theme, con
         (void)canvas.base().pop_clip();
     }
 
+std::vector<JingMenuEntry> App::build_menu_entries(std::string_view kind) const {
+        std::vector<JingMenuEntry> entries;
+        if (kind == "model") {
+            const std::vector<std::string> models = available_models();
+            const std::string current_model =
+                agent ? agent->model() : default_model;
+            const std::string current_effort =
+                agent ? agent->reasoning_effort() : default_reasoning_effort;
+            entries.reserve(models.size() + 1 + kReasoningEfforts.size());
+            for (const std::string &m : models) {
+                using MF = libliui::ui::MenuItemFlag;
+                JingMenuEntry e;
+                e.label = m;
+                e.icon = model_supports_image_hint(m) ? "image"
+                                                     : "message-square";
+                e.flags = current_model == m ? MF::checked : MF::none;
+                e.node_id = "jing.model_option." + m;
+                entries.push_back(std::move(e));
+            }
+            {
+                JingMenuEntry sep;
+                sep.flags = libliui::ui::MenuItemFlag::separator;
+                entries.push_back(std::move(sep));
+            }
+            for (std::size_t i = 0; i < kReasoningEfforts.size(); ++i) {
+                using MF = libliui::ui::MenuItemFlag;
+                JingMenuEntry e;
+                e.label = std::string(kReasoningLabels[i]) + " (" +
+                          std::string(kReasoningEfforts[i]) + ")";
+                e.icon = "sparkles";
+                e.flags = current_effort == kReasoningEfforts[i] ? MF::checked
+                                                                 : MF::none;
+                e.node_id = "jing.effort_option." +
+                            std::string(kReasoningEfforts[i]);
+                entries.push_back(std::move(e));
+            }
+        } else if (kind == "permission") {
+            const jing::PermissionMode current =
+                agent ? agent->permission_mode()
+                      : jing::PermissionMode::workspace_write;
+            const std::string cur_key(jing::permission_mode_key(current));
+            const char *icons[3] = {"lock", "lock-open", "circle-alert"};
+            entries.reserve(kPermissionKeys.size());
+            for (std::size_t i = 0; i < kPermissionKeys.size(); ++i) {
+                using MF = libliui::ui::MenuItemFlag;
+                JingMenuEntry e;
+                e.label = std::string(kPermissionLabels[i]);
+                e.icon = icons[i];
+                e.flags = (cur_key == kPermissionKeys[i]) ? MF::checked
+                                                         : MF::none;
+                e.node_id = "jing.permission." +
+                            std::string(kPermissionKeys[i]);
+                entries.push_back(std::move(e));
+            }
+        } else if (kind == "session") {
+            using MF = libliui::ui::MenuItemFlag;
+            entries.push_back(JingMenuEntry{
+                session_context_menu_archived_ ? "取消归档" : "归档", "folder",
+                MF::none, "jing.session_menu.toggle"});
+            entries.push_back(JingMenuEntry{
+                "重命名", "pencil", MF::none, "jing.session_menu.rename"});
+            if (session_context_menu_archived_) {
+                JingMenuEntry sep;
+                sep.flags = MF::separator;
+                entries.push_back(std::move(sep));
+                entries.push_back(JingMenuEntry{
+                    "删除", "trash", MF::danger, "jing.session_menu.delete"});
+            }
+        }
+        return entries;
+    }
+
+std::string App::active_overlay_menu_kind() const {
+        // 与 draw() 中菜单绘制可见性条件一致，键盘控制的菜单即屏幕上绘制的菜单。
+        if (permission_menu_open_ && !account_panel_open_ &&
+            !pending_question_) {
+            return "permission";
+        }
+        if (model_menu_open_ && !account_panel_open_ &&
+            !permission_menu_open_ && !pending_question_) {
+            return "model";
+        }
+        if (session_context_menu_open_ && !approval_command_ &&
+            !account_panel_open_ && !pending_question_) {
+            return "session";
+        }
+        return std::string();
+    }
+
+void App::draw_component_menu(libliui::ui::Canvas &canvas,
+                              std::string_view kind) {
+        std::vector<JingMenuEntry> entries = build_menu_entries(kind);
+        if (entries.empty()) {
+            return;
+        }
+        std::vector<libliui::ui::MenuItem> ui_items;
+        ui_items.reserve(entries.size());
+        for (const JingMenuEntry &e : entries) {
+            ui_items.push_back(libliui::ui::MenuItem{e.label, e.icon, e.flags});
+        }
+        libliui::ui::MenuDesc desc;
+        desc.items = ui_items;
+        desc.hovered = -1;
+        desc.focused = -1;
+        const auto msize = libliui::ui::measure_menu(canvas, desc);
+        if (!msize) {
+            return;
+        }
+        float w = msize->width;
+        const float h = msize->height;
+        if (kind == "permission") {
+            w = std::max(w, 196.0f);
+        } else if (kind == "session") {
+            w = std::max(w, 168.0f);
+        }
+        const Rect bounds{8.0f, 8.0f,
+                          std::max(16.0f, window_width - 16.0f),
+                          std::max(16.0f, window_height - 16.0f)};
+        Rect menu;
+        if (kind == "model" || kind == "permission") {
+            const Rect anchor = kind == "model"
+                                    ? model_settings_button_rect()
+                                    : permission_settings_button_rect();
+            const auto p = libliui::ui::place_floating(
+                anchor, libliui::ui::LayoutSize{w, h}, bounds, 8.0f, false);
+            if (p) {
+                menu = Rect{p->x, p->y, p->width, p->height};
+            } else {
+                menu = Rect{anchor.x, std::max(8.0f, anchor.y - h - 8.0f), w, h};
+            }
+            set_cached_overlay_menu_rect(kind, menu);
+        } else {
+            // 会话右键菜单：左缘对齐点击 x（构造同宽 anchor 使水平居中即左对齐点击点）。
+            const float cx = std::clamp(session_context_menu_x_, 8.0f,
+                                        std::max(8.0f, window_width - w - 8.0f));
+            const float cy = std::clamp(session_context_menu_y_, 8.0f,
+                                        std::max(8.0f, window_height - 2.0f));
+            const libliui::core::Rect anchor{cx, cy - 1.0f, w, 1.0f};
+            const auto p = libliui::ui::place_floating(
+                anchor, libliui::ui::LayoutSize{w, h}, bounds, 4.0f, true);
+            if (p) {
+                menu = Rect{p->x, p->y, p->width, p->height};
+            } else {
+                menu = Rect{cx, cy, w, h};
+            }
+            set_cached_overlay_menu_rect("session", menu);
+        }
+
+        const bool is_active_kind = (active_overlay_menu_kind() == kind);
+        int hovered = -1;
+        if (view_state_.pointer_inside &&
+            contains(menu, view_state_.pointer_x, view_state_.pointer_y) &&
+            (!view_state_.menu_key_nav || !is_active_kind)) {
+            const auto hit = libliui::ui::hit_menu(
+                desc, menu, view_state_.pointer_x, view_state_.pointer_y);
+            if (hit && hit->hit) {
+                hovered = hit->index;
+            }
+        }
+        int focused = -1;
+        if (is_active_kind && view_state_.menu_key_nav &&
+            view_state_.overlay_menu_focus >= 0 &&
+            view_state_.overlay_menu_focus <
+                static_cast<int>(entries.size())) {
+            focused = view_state_.overlay_menu_focus;
+        }
+        desc.hovered = hovered;
+        desc.focused = focused;
+        (void)libliui::ui::draw_menu(canvas, menu, desc);
+    }
+
 void App::draw_model_menu(libliui::ui::Canvas &canvas) {
-        const std::vector<std::string> models = available_models();
-        const std::size_t model_count = models.size();
-        const Rect menu = model_menu_rect(model_count);
-        (void)canvas.fill(menu, 12.0f, ThemeColor::elevated);
-        (void)canvas.stroke(menu, 12.0f, 1.0f, ThemeColor::border);
-        (void)canvas.draw_text(menu.x + 14.0f, menu.y + 25.0f, "模型",
-                               TextRole::label, ThemeColor::text_dim);
-        const std::string current_model =
-            agent ? agent->model() : default_model;
-        for (std::size_t index = 0; index < model_count;
-             ++index) {
-            const Rect row = model_menu_model_row_rect(
-                static_cast<int>(index), model_count);
-            const bool selected = current_model == models[index];
-            if (selected) {
-                (void)canvas.fill(row, 8.0f, ThemeColor::surface);
-            }
-            std::string label = models[index];
-            if (model_supports_image_hint(models[index])) {
-                if (label.size() > 26) {
-                    label = label.substr(0, 25) + "…";
-                }
-                (void)canvas.draw_text(
-                    row.x + row.width - 38.0f, row.y + 19.0f,
-                    "视觉", TextRole::label, ThemeColor::text_dim);
-            } else if (label.size() > 32) {
-                label = label.substr(0, 31) + "…";
-            }
-            (void)canvas.draw_text(
-                row.x + 10.0f, row.y + 20.0f,
-                label, TextRole::body,
-                selected ? ThemeColor::accent : ThemeColor::text);
-        }
-        (void)canvas.draw_text(
-            menu.x + 14.0f,
-            menu.y + model_menu_effort_label_baseline(model_count),
-            "思考强度", TextRole::label, ThemeColor::text_dim);
-        const std::string current_effort =
-            agent ? agent->reasoning_effort()
-                  : default_reasoning_effort;
-        for (std::size_t index = 0; index < kReasoningEfforts.size();
-             ++index) {
-            const Rect row = model_menu_effort_row_rect(
-                static_cast<int>(index), model_count);
-            const bool selected =
-                current_effort == kReasoningEfforts[index];
-            if (selected) {
-                (void)canvas.fill(row, 8.0f, ThemeColor::surface);
-            }
-            (void)canvas.draw_text(
-                row.x + 10.0f, row.y + 20.0f,
-                std::string(kReasoningLabels[index]) + " (" +
-                    std::string(kReasoningEfforts[index]) + ")",
-                TextRole::body,
-                selected ? ThemeColor::accent : ThemeColor::text);
-        }
+        draw_component_menu(canvas, "model");
     }
 
 void App::draw_permission_menu(libliui::ui::Canvas &canvas) {
-        const Rect menu = permission_menu_rect();
-        (void)canvas.fill(menu, 12.0f, ThemeColor::elevated);
-        (void)canvas.stroke(menu, 12.0f, 1.0f, ThemeColor::border);
-        (void)canvas.draw_text(menu.x + 14.0f, menu.y + 25.0f, "权限",
-                               TextRole::label, ThemeColor::text_dim);
-        const jing::PermissionMode current =
-            agent ? agent->permission_mode()
-                  : jing::PermissionMode::workspace_write;
-        for (std::size_t index = 0; index < kPermissionKeys.size();
-             ++index) {
-            const Rect row =
-                permission_menu_row_rect(static_cast<int>(index));
-            const bool selected =
-                kPermissionKeys[index] == jing::permission_mode_key(current);
-            if (selected) {
-                (void)canvas.fill(row, 8.0f, ThemeColor::surface);
-            }
-            (void)canvas.draw_text(
-                row.x + 10.0f, row.y + 24.0f,
-                std::string(kPermissionLabels[index]), TextRole::body,
-                selected ? ThemeColor::accent : ThemeColor::text);
-        }
+        draw_component_menu(canvas, "permission");
     }
 
 int App::session_context_menu_count() const {
@@ -980,24 +1077,43 @@ int App::session_context_menu_count() const {
     }
 
 Rect App::session_context_menu_rect() const {
-        constexpr float width = 132.0f;
-        constexpr float row_height = 30.0f;
-        const float height =
-            row_height * static_cast<float>(session_context_menu_count()) +
-            8.0f;
-        const float x = std::clamp(
-            session_context_menu_x_, 0.0f,
-            std::max(0.0f, window_width - width));
-        const float y = std::clamp(
-            session_context_menu_y_, 0.0f,
-            std::max(0.0f, window_height - height));
-        return Rect{x, y, width, height};
+        // ui::Menu 高度：2*6 + 逻辑行数*34 (+ 9 separator，仅已归档时)。
+        const bool sep = session_context_menu_archived_;
+        const float height = 12.0f +
+            static_cast<float>(session_context_menu_count()) * 34.0f +
+            (sep ? 9.0f : 0.0f);
+        const float width = 184.0f;
+        const float cx = std::clamp(session_context_menu_x_, 8.0f,
+                                    std::max(8.0f, window_width - width - 8.0f));
+        const float cy = std::clamp(session_context_menu_y_, 8.0f,
+                                    std::max(8.0f, window_height - 2.0f));
+        const libliui::core::Rect anchor{cx, cy - 1.0f, width, 1.0f};
+        const libliui::ui::LayoutSize size{width, height};
+        const Rect bounds{8.0f, 8.0f,
+                          std::max(16.0f, window_width - 16.0f),
+                          std::max(16.0f, window_height - 16.0f)};
+        const auto placed = libliui::ui::place_floating(anchor, size, bounds,
+                                                        4.0f, true);
+        if (placed) {
+            return Rect{placed->x, placed->y, placed->width, placed->height};
+        }
+        return Rect{cx, cy, width, height};
     }
 
 Rect App::session_context_menu_item_rect(int index) const {
+        // 外框尺寸与 draw 的 measure_menu 结果一致（高度精确公式相同）。
         const Rect menu = session_context_menu_rect();
-        return Rect{menu.x + 6.0f, menu.y + 4.0f + 30.0f * index,
-                    menu.width - 12.0f, 26.0f};
+        const bool sep = session_context_menu_archived_;
+        std::size_t ui_index = static_cast<std::size_t>(std::max(0, index));
+        if (sep && index >= 2) {
+            ui_index += 1;
+        }
+        float prefix_h = 0.0f;
+        for (std::size_t k = 0; k < ui_index; ++k) {
+            prefix_h += (sep && k == 2) ? 9.0f : 34.0f;
+        }
+        return Rect{menu.x + 6.0f, menu.y + 6.0f + prefix_h,
+                    std::max(0.0f, menu.width - 18.0f), 34.0f};
     }
 
 std::string App::session_context_menu_label(int index) const {
@@ -1014,19 +1130,112 @@ void App::draw_session_context_menu(libliui::ui::Canvas &canvas) {
         if (!session_context_menu_open_) {
             return;
         }
-        const Rect menu = session_context_menu_rect();
-        (void)canvas.fill(menu, 10.0f, ThemeColor::elevated);
-        (void)canvas.stroke(menu, 10.0f, 1.0f, ThemeColor::line);
-        for (int index = 0; index < session_context_menu_count();
-             ++index) {
-            const Rect row = session_context_menu_item_rect(index);
-            (void)canvas.draw_text(
-                row.x + 6.0f, row.y + 19.0f,
-                session_context_menu_label(index), TextRole::body,
-                session_context_menu_label(index) == "删除"
-                    ? ThemeColor::danger
-                    : ThemeColor::text);
+        draw_component_menu(canvas, "session");
+    }
+
+bool App::handle_overlay_menu_key(const KeyEvent &event,
+                                  const std::string &kind) {
+        if (kind.empty()) {
+            return false;
         }
+        if (event.keysym == XKB_KEY_Escape) {
+            if (kind == "model") {
+                model_menu_open_ = false;
+            } else if (kind == "permission") {
+                permission_menu_open_ = false;
+            } else if (kind == "session") {
+                session_context_menu_open_ = false;
+            }
+            view_state_.overlay_menu_focus = -1;
+            view_state_.menu_key_nav = false;
+            request_frame();
+            return true;
+        }
+        const std::vector<JingMenuEntry> entries = build_menu_entries(kind);
+        std::vector<int> selectable;
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            const auto f = entries[i].flags;
+            using MF = libliui::ui::MenuItemFlag;
+            const bool is_sep =
+                (static_cast<std::uint32_t>(f) &
+                 static_cast<std::uint32_t>(MF::separator)) != 0;
+            const bool is_dis =
+                (static_cast<std::uint32_t>(f) &
+                 static_cast<std::uint32_t>(MF::disabled)) != 0;
+            if (!is_sep && !is_dis) {
+                selectable.push_back(static_cast<int>(i));
+            }
+        }
+        if (selectable.empty()) {
+            return true;
+        }
+        const auto in_selectable = [&](int v) {
+            return std::find(selectable.begin(), selectable.end(), v) !=
+                   selectable.end();
+        };
+        const bool is_return =
+            event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter;
+        if (is_return || event.keysym == XKB_KEY_space) {
+            if (!in_selectable(view_state_.overlay_menu_focus)) {
+                return true;
+            }
+            const std::string node_id =
+                entries[static_cast<std::size_t>(
+                    view_state_.overlay_menu_focus)].node_id;
+            view_state_.menu_key_nav = false;
+            view_state_.overlay_menu_focus = -1;
+            if (!node_id.empty()) {
+                (void)world_action(this, node_id.c_str(), "invoke", nullptr);
+            }
+            request_frame();
+            return true;
+        }
+        if (event.keysym == XKB_KEY_Up || event.keysym == XKB_KEY_Down ||
+            event.keysym == XKB_KEY_Home || event.keysym == XKB_KEY_End) {
+            const int n = static_cast<int>(selectable.size());
+            int next_pos = 0;
+            if (!in_selectable(view_state_.overlay_menu_focus)) {
+                int cur_pos = -1;
+                for (int i = 0; i < n; ++i) {
+                    const auto f =
+                        entries[static_cast<std::size_t>(selectable[i])].flags;
+                    if ((static_cast<std::uint32_t>(f) &
+                         static_cast<std::uint32_t>(
+                             libliui::ui::MenuItemFlag::checked)) != 0) {
+                        cur_pos = i;
+                        break;
+                    }
+                }
+                if (event.keysym == XKB_KEY_Down) {
+                    next_pos = (cur_pos < 0) ? 0 : (cur_pos + 1) % n;
+                } else if (event.keysym == XKB_KEY_Up) {
+                    next_pos = (cur_pos < 0) ? (n - 1) : (cur_pos - 1 + n) % n;
+                } else if (event.keysym == XKB_KEY_Home) {
+                    next_pos = 0;
+                } else {
+                    next_pos = n - 1;
+                }
+            } else {
+                const int cur_pos = static_cast<int>(
+                    std::find(selectable.begin(), selectable.end(),
+                              view_state_.overlay_menu_focus) -
+                    selectable.begin());
+                if (event.keysym == XKB_KEY_Down) {
+                    next_pos = (cur_pos + 1) % n;
+                } else if (event.keysym == XKB_KEY_Up) {
+                    next_pos = (cur_pos - 1 + n) % n;
+                } else if (event.keysym == XKB_KEY_Home) {
+                    next_pos = 0;
+                } else {
+                    next_pos = n - 1;
+                }
+            }
+            view_state_.overlay_menu_focus = selectable[next_pos];
+            view_state_.menu_key_nav = true;
+            request_frame();
+            return true;
+        }
+        return true;
     }
 
 std::string App::selected_text_for_target(TextContextMenuTarget target) const {

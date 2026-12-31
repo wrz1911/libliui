@@ -936,6 +936,15 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 }
                 return finish();
             }
+            if (node_view == "jing.session_menu.rename") {
+                if (!app->session_context_menu_open_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string id = app->session_context_menu_id_;
+                app->session_context_menu_open_ = false;
+                app->open_rename_session_dialog(id);
+                return finish();
+            }
             if (node_view == "jing.session_menu.delete") {
                 if (!app->session_context_menu_open_ ||
                     !app->session_context_menu_archived_) {

@@ -8,6 +8,7 @@
 #include "app_theme.hpp"
 #include <libliui/ui/behavior.hpp>
 #include <libliui/ui/menu_button.hpp>
+#include <libliui/ui/menu.hpp>
 #include <unordered_map>
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
@@ -20,6 +21,13 @@ namespace rpcmsg = jing::rpcmsg;
 namespace rpcsrv = jing::rpcserver;
 
 namespace jing::app {
+
+struct JingMenuEntry {
+    std::string label;
+    std::string icon;
+    libliui::ui::MenuItemFlag flags = libliui::ui::MenuItemFlag::none;
+    std::string node_id;
+};
 
 class App {
 public:
@@ -715,6 +723,10 @@ void set_active_theme(const libliui::ui::Theme &theme);
 void draw_tracked_button(libliui::ui::Canvas &canvas, const Rect &rect,
                          libliui::ui::ButtonDesc desc,
                          const char *action_node = nullptr);
+std::vector<JingMenuEntry> build_menu_entries(std::string_view kind) const;
+std::string active_overlay_menu_kind() const;
+bool handle_overlay_menu_key(const KeyEvent &event, const std::string &kind);
+void draw_component_menu(libliui::ui::Canvas &canvas, std::string_view kind);
 void draw_tracked_menu_button(libliui::ui::Canvas &canvas, const Rect &rect,
                               libliui::ui::MenuButtonDesc desc,
                               const char *action_node = nullptr);

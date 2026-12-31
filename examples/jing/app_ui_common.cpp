@@ -1,4 +1,5 @@
 #include "app_ui_common.hpp"
+#include <libliui/ui/layout.hpp>
 #include "app_view_state.hpp"
 
 namespace jing::app {
@@ -352,46 +353,113 @@ Rect permission_settings_button_rect() {
     return composer_toolbar_rects().permission;
 }
 
+namespace {
+struct MenuOuterCache {
+    Rect rect{};
+    float win_w = 0.0f;
+    float win_h = 0.0f;
+    Rect anchor{};
+    std::size_t content_key = 0;
+    bool valid = false;
+};
+MenuOuterCache g_model_menu_outer_cache;
+MenuOuterCache g_perm_menu_outer_cache;
+
+bool same_anchor(const Rect &a, const Rect &b) {
+    return std::abs(a.x - b.x) < 0.5f && std::abs(a.y - b.y) < 0.5f &&
+           std::abs(a.width - b.width) < 0.5f;
+}
+
+Rect place_overlay_outer(const Rect &anchor, float w, float h,
+                         bool prefer_below, float gap) {
+    const libliui::ui::LayoutSize size{std::max(16.0f, w), std::max(16.0f, h)};
+    const Rect bounds{8.0f, 8.0f,
+                      std::max(16.0f, window_width - 16.0f),
+                      std::max(16.0f, window_height - 16.0f)};
+    const auto placed = libliui::ui::place_floating(anchor, size, bounds, gap,
+                                                    prefer_below);
+    if (placed) {
+        return Rect{placed->x, placed->y, placed->width, placed->height};
+    }
+    return Rect{anchor.x, std::max(8.0f, anchor.y - h - gap), w, h};
+}
+} // namespace
+
+void set_cached_overlay_menu_rect(std::string_view kind, const Rect &rect) {
+    if (kind == "model") {
+        MenuOuterCache c;
+        c.rect = rect;
+        c.win_w = window_width;
+        c.win_h = window_height;
+        c.anchor = model_settings_button_rect();
+        c.content_key = static_cast<std::size_t>(std::lround(rect.height * 4.0f));
+        c.valid = true;
+        g_model_menu_outer_cache = c;
+    } else if (kind == "permission") {
+        MenuOuterCache c;
+        c.rect = rect;
+        c.win_w = window_width;
+        c.win_h = window_height;
+        c.anchor = permission_settings_button_rect();
+        c.content_key = 3;
+        c.valid = true;
+        g_perm_menu_outer_cache = c;
+    }
+}
+
 Rect model_menu_rect(std::size_t model_count) {
-    const Rect panel = input_panel_rect();
-    const Rect button = model_settings_button_rect();
-    const float width = 280.0f;
-    const float height =
-        model_menu_effort_row0_offset(model_count) + 152.0f;
-    const float x = std::clamp(
-        button.x - 30.0f, panel.x, panel.x + panel.width - width);
-    const float y = std::max(8.0f, panel.y - height - 8.0f);
-    return Rect{x, y, width, height};
+    const Rect anchor = model_settings_button_rect();
+    const MenuOuterCache &c = g_model_menu_outer_cache;
+    // 仅当窗口尺寸、触发按钮位置未变时复用缓存；否则立即按当前布局重算（高度用精确公式、宽度沿用最近测量值），
+    // 杜绝菜单关闭期间窗口缩放后首帧读到陈旧矩形导致越界或点击错位。
+    if (c.valid && std::abs(c.win_w - window_width) < 0.5f &&
+        std::abs(c.win_h - window_height) < 0.5f &&
+        same_anchor(c.anchor, anchor)) {
+        return c.rect;
+    }
+    const float height = 12.0f + static_cast<float>(model_count) * 34.0f +
+                         9.0f + 4.0f * 34.0f;
+    const float width = (c.valid && c.rect.width >= 100.0f)
+                            ? c.rect.width : 280.0f;
+    return place_overlay_outer(anchor, width, height, false, 8.0f);
 }
 
 Rect permission_menu_rect() {
-    const Rect panel = input_panel_rect();
-    const Rect button = permission_settings_button_rect();
-    const float width = 300.0f;
-    const float height = 168.0f;
-    const float x = std::clamp(
-        button.x - 30.0f, panel.x, panel.x + panel.width - width);
-    return Rect{x, panel.y - height - 8.0f, width, height};
+    const Rect anchor = permission_settings_button_rect();
+    const MenuOuterCache &c = g_perm_menu_outer_cache;
+    if (c.valid && std::abs(c.win_w - window_width) < 0.5f &&
+        std::abs(c.win_h - window_height) < 0.5f &&
+        same_anchor(c.anchor, anchor)) {
+        return c.rect;
+    }
+    const float height = 12.0f + 3.0f * 34.0f;
+    const float width = (c.valid && c.rect.width >= 100.0f)
+                            ? c.rect.width : 196.0f;
+    return place_overlay_outer(anchor, width, height, false, 8.0f);
 }
 
 Rect permission_menu_row_rect(int index) {
     const Rect menu = permission_menu_rect();
-    return Rect{menu.x + 8.0f, menu.y + 36.0f + index * 40.0f,
-                menu.width - 16.0f, 36.0f};
+    // 与 menu.cpp item_band 同公式：x=menu.x+6, w=menu.w-18, y=menu.y+6+前缀高。
+    return Rect{menu.x + 6.0f,
+                menu.y + 6.0f + static_cast<float>(index) * 34.0f,
+                std::max(0.0f, menu.width - 18.0f), 34.0f};
 }
 
 Rect model_menu_model_row_rect(int index, std::size_t model_count) {
     const Rect menu = model_menu_rect(model_count);
-    return Rect{menu.x + 8.0f, menu.y + 40.0f + index * 34.0f,
-                menu.width - 16.0f, 30.0f};
+    return Rect{menu.x + 6.0f,
+                menu.y + 6.0f + static_cast<float>(index) * 34.0f,
+                std::max(0.0f, menu.width - 18.0f), 34.0f};
 }
 
 Rect model_menu_effort_row_rect(int index, std::size_t model_count) {
     const Rect menu = model_menu_rect(model_count);
-    return Rect{menu.x + 8.0f,
-                menu.y + model_menu_effort_row0_offset(model_count) +
-                    index * 34.0f,
-                menu.width - 16.0f, 30.0f};
+    // 模型行 N*34 + 9px separator 之后才是思考强度行。
+    const float prefix = static_cast<float>(model_count) * 34.0f + 9.0f +
+                         static_cast<float>(index) * 34.0f;
+    return Rect{menu.x + 6.0f, menu.y + 6.0f + prefix,
+                std::max(0.0f, menu.width - 18.0f), 34.0f};
 }
 
 Rect sidebar_settings_rect() {

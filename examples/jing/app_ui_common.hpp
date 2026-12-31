@@ -538,6 +538,7 @@ Rect model_settings_button_rect();
 
 Rect permission_settings_button_rect();
 
+void set_cached_overlay_menu_rect(std::string_view kind, const Rect &rect);
 Rect model_menu_rect(std::size_t model_count);
 
 Rect permission_menu_rect();

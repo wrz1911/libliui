@@ -2464,7 +2464,7 @@ custom leaf，原因是：
 >   之间不重叠；截图核对第 13～20 行完整无半截行、`工作区内修改` 完整显示、卡片与按钮视觉协调。单跑 `tests/jing/test_jing_smoke.py`、
 >   `tests/jing/test_jing_stream.py`、`tests/jing/test_jing_ask.py` **全部 rc=0**。
 
-#### FE-06 模型/权限/操作菜单组件化（替换自绘覆盖矩形）
+#### FE-06 模型/权限/操作菜单组件化（替换自绘覆盖矩形）（已完成，2027-01-01）
 
 - **内容**：模型选择、权限选择、会话更多操作菜单统一改用 `ui::Menu`（`MenuDesc` +
   `MenuItem` flags 支持 `checked` 勾选当前项、`separator` 分组）+ `Window::create_popup`
@@ -2474,6 +2474,43 @@ custom leaf，原因是：
 - **增量验证**：LAP `invoke` 打开 `jing.model_menu` 后能看到对应菜单项节点，执行
   `model.set` 与键盘模拟均生效；单跑覆盖模型/权限命令的 `test_jing_agency.py`（或定点
   场景脚本），并用 LAP 截图确认菜单不超出屏幕边缘。
+
+> **完成记录（2027-01-01）**：
+> - **`create_popup`/`PopupController` 明确取舍（按预案退回统一 overlay 栈）**：源码核查 `ui/popup.hpp` 中
+>   `PopupController` 仅是纯内存开关状态机（头文件注明 `xdg_popup` 连接由宿主自行完成），而 `Window::create_popup`
+>   （`src/core/window.cpp:1072`）创建独立 Wayland 弹窗 surface 与独立键盘焦点。景全部菜单的 World 节点树
+>   （`jing.model_menu`/`jing.permission_menu`/`jing.session_menu` 及子项）和 LAP `input.inject` 键盘/鼠标注入都绑定在
+>   **主窗口单一 surface**；若迁至独立 `xdg-popup` surface，`input.inject` 注入主窗口的键盘事件与 popup 焦点分离，
+>   既有菜单测试与 AT-SPI 主树投影会被破坏。按本节预案直接采用**主窗口内统一 overlay 栈管理**（保留既有
+>   `model_menu_open_`/`permission_menu_open_`/`session_context_menu_open_` 状态引用不破坏 50 余处既有开关代码，
+>   由 `active_overlay_menu_kind()` 按与绘制完全一致的可见性条件选出当前唯一活动菜单统一接管键盘）。
+> - **统一 `ui::Menu` 与 `measure_menu`/`place_floating`**：`draw_model_menu`/`draw_permission_menu`/`draw_session_context_menu`
+>   全部改为调用统一 `draw_component_menu(canvas, kind)`，条目由 `build_menu_entries(kind)` 生成并用 `measure_menu` 测尺寸、
+>   官方 `place_floating` 在 `{8, 8, win_w-16, win_h-16}` 屏幕边界内定位（底部触发按钮优先向上弹，空间不足自动翻转夹紧；
+>   会话菜单左缘对齐右键点并优先向下）。当前项带 `MenuItemFlag::checked`（右侧主题色 `check` 对勾）；模型组与思考强度组之间
+>   用 `separator` 分隔；模型按是否支持视觉分别用内置 `image`/`message-square` 左图标；权限带 `lock`/`lock-open`/`circle-alert`
+>   图标；会话菜单归档用 `folder`、重命名用 `pencil`，已归档会话用 `separator` 隔出 `danger` 红字 + `trash` 图标的“删除”。
+> - **绘制/鼠标/World 三方行矩形同源**：行矩形按 `menu.cpp` `item_band` 精确公式（6px 内边距、34px 行高、9px separator、
+>   宽 `menu.w-18`）计算，跳过 separator 的逻辑下标映射在 `row_rect` 内统一完成——因此 `sync_world` 的 `jing.*` 子项
+>   `bounds`、`handle_pointer` 的点击行矩形和 `draw_menu` 画出的行完全重合。`draw` 用 `measure_menu` 实测外框后写入缓存供
+>   无参 `model_menu_rect()` 等读取；并为缓存增加 `win_w`/`win_h`/`anchor` 匹配校验，**修复了菜单关闭期间窗口缩放后重开首帧
+>   读到旧缓存矩形越出屏幕**的问题（实测小窗口 780px 下外框越界已消除）。
+> - **键盘导航（Up/Down/Home/End/Enter/Space/Escape）**：`ui::Menu` 本身 draw-only（源码注释明确不存 focus 状态），
+>   由统一 overlay 管理器维护 `view_state_.overlay_menu_focus` 并传入 `MenuDesc.focused` 让库画 `focus_ring`；Up/Down 在
+>   非 separator/非 disabled 行中循环（首次按下以当前 `checked` 项为基准移动），Home/End 跳首尾，Enter/Space 直接调用
+>   `world_action(this, node_id, "invoke", nullptr)` 复用既有业务执行路径（选中后自动关菜单或打开对应对话框）；Escape 关闭
+>   当前菜单；菜单打开时其它按键拦截不透传底层输入框；鼠标 `move` 自动切回悬停高亮（菜单分支 `move` 触发 `request_frame`）。
+>   （注：`InteractionContext` 面向按钮级 focus scope 注册，菜单行键盘导航由 `ui::Menu` 设计的 `MenuDesc.focused` 索引直接驱动，
+>   避免与 `FE-03` 按钮 Tab 焦点树形成双焦点源。）
+> - **顺手补齐 World 契约缺口**：原 `sync_world` 声明了 `jing.session_menu.rename` 且带 `invoke` action，但 `world_action`
+>   漏写该分支导致外部调用报 `INVALID_STATE`；本次补齐（关菜单并 `open_rename_session_dialog`），键盘 Enter 和外部 LAP 均可正常重命名。
+> - **验证**：增量构建 `libliui_jing` 通过、新增代码零警告。自定义 LAP 实测全过：invoke `jing.model` 打开 `jing.model_menu`
+>   且模型/强度子项节点齐全；按 `jing.effort_option.high` 的 World bounds 中心注入鼠标点击精准命中对应行并切换思考强度且关闭菜单；
+>   `model.set` command 生效；权限菜单键盘 `Home`+`Return` 切到 `read_only`、`End`+`Return` 切到 `full_access`、`Escape` 关闭不改值；
+>   模型菜单 3 个模型项下 `Home` 后按 3 次 `Down` 正确跳过 `separator` 选中首个强度项（模型值变为 `deepseek-flash · 关闭`）；
+>   小窗口（780×580）下模型菜单与权限菜单 bounds 完全位于屏幕边缘内；右键会话行弹出 `jing.session_menu`（含 toggle/rename 无 delete），
+>   `act invoke` `jing.session_menu.rename` 成功关闭菜单并弹出重命名对话框。截图确认勾选、图标、分隔线与浮层阴影视觉正常。
+>   单跑 `tests/jing/test_jing_agency.py`（`LIBLIUI_EXPECT_PNG=1`）**rc=0**、附加回归 `tests/jing/test_jing_session_delete.py` **rc=0**。
 
 #### FE-07 消息流视觉层级与“思考过程”折叠块
 
