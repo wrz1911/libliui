@@ -76,6 +76,8 @@
 #include "session_store.hpp"
 #include "rpc_messages.hpp"
 #include "app_rpc_server.hpp"
+#include "app_common.hpp"
+#include "app_remote_client.hpp"
 #include "state_backup.hpp"
 #include "storage_capabilities.hpp"
 #include "libliui/agency/agency.h"
@@ -105,6 +107,14 @@
 
 namespace rpcmsg = jing::rpcmsg;
 namespace rpcsrv = jing::rpcserver;
+
+
+using jing::app::env_or;
+using jing::app::is_kimi_model;
+using jing::app::json_string_field;
+using jing::app::json_int_field;
+using jing::app::json_bool_field;
+using jing::app::RemoteSessionLink;
 
 namespace {
 
@@ -537,10 +547,6 @@ constexpr std::array<std::string_view, 3> kPermissionKeys{
     "read_only", "workspace_write", "full_access"};
 constexpr std::array<std::string_view, 3> kPermissionLabels{
     "可查看", "工作区内修改", "完全权限"};
-
-bool is_kimi_model(std::string_view model) {
-    return model.starts_with("kimi-");
-}
 
 float model_menu_effort_label_baseline(std::size_t model_count) {
     // 最后一行模型文字基线为 60 + (N-1)*34，标签基线再往下 28px，分组清晰不挤。
@@ -1854,11 +1860,6 @@ std::string world_message_preview(const Entry &entry, std::string &help) {
            std::to_string(omitted) + " 字节；完整内容在会话记录 entry " +
            std::to_string(entry.id);
     return preview;
-}
-
-std::string env_or(const char *name) {
-    const char *value = std::getenv(name);
-    return value != nullptr ? std::string(value) : std::string();
 }
 
 std::string choose_directory_dialog() {
@@ -5324,33 +5325,6 @@ struct RemoteHostProbeOutcome {
 
 // Null-tolerant accessors for JSON coming from the remote session server
 // (session.list/session.entries use null for absent parent_id etc.).
-std::string json_string_field(const nlohmann::json &object, const char *key,
-                              std::string_view fallback = {}) {
-    if (!object.is_object() || !object.contains(key) ||
-        !object[key].is_string()) {
-        return std::string(fallback);
-    }
-    return object[key].get<std::string>();
-}
-
-std::int64_t json_int_field(const nlohmann::json &object, const char *key,
-                            std::int64_t fallback = 0) {
-    if (!object.is_object() || !object.contains(key) ||
-        !object[key].is_number_integer()) {
-        return fallback;
-    }
-    return object[key].get<std::int64_t>();
-}
-
-bool json_bool_field(const nlohmann::json &object, const char *key,
-                     bool fallback = false) {
-    if (!object.is_object() || !object.contains(key) ||
-        !object[key].is_boolean()) {
-        return fallback;
-    }
-    return object[key].get<bool>();
-}
-
 // ---- remote session client link ----------------------------------------
 //
 // Remote host mode is server/client: the target host runs
@@ -5360,331 +5334,6 @@ bool json_bool_field(const nlohmann::json &object, const char *key,
 // transport is `ssh [-T] HOST libliui_jing --mode rpc` (JING_REMOTE_SSH and
 // JING_REMOTE_COMMAND override the ssh program / remote command for tests
 // and unusual setups).
-class RemoteSessionLink {
-public:
-    using EventCallback = std::function<void(nlohmann::json)>;
-
-    RemoteSessionLink() = default;
-    RemoteSessionLink(const RemoteSessionLink &) = delete;
-    RemoteSessionLink &operator=(const RemoteSessionLink &) = delete;
-    ~RemoteSessionLink() { stop(); }
-
-    void set_event_callback(EventCallback callback) {
-        callback_ = std::move(callback);
-    }
-
-    bool start(const std::string &host, std::string &error) {
-        if (pid_ > 0) {
-            return true;
-        }
-        std::vector<std::string> argv;
-        const std::string ssh_program = env_or("JING_REMOTE_SSH").empty()
-                                            ? std::string("ssh")
-                                            : env_or("JING_REMOTE_SSH");
-        argv.push_back(ssh_program);
-        argv.push_back("-T");
-        argv.push_back(host);
-        std::string remote_command = env_or("JING_REMOTE_COMMAND");
-        if (remote_command.empty()) {
-            remote_command = "libliui_jing --mode rpc --serve";
-        }
-        {
-            std::size_t start = 0;
-            while (start <= remote_command.size()) {
-                const std::size_t space =
-                    remote_command.find(' ', start);
-                const std::string token = remote_command.substr(
-                    start, space == std::string::npos
-                               ? std::string::npos
-                               : space - start);
-                if (!token.empty()) {
-                    argv.push_back(token);
-                }
-                if (space == std::string::npos) {
-                    break;
-                }
-                start = space + 1;
-            }
-        }
-        return spawn(argv, error);
-    }
-
-    // Local RPC daemon client: instead of `ssh -T HOST libliui_jing --mode
-    // rpc --serve` run our own executable with `--mode rpc --serve`. The
-    // daemon already holds the rpc-server lock, so the child becomes a
-    // relay into <state>/rpc-server.sock (run_rpc_server_relay) and speaks
-    // the same JSONL protocol over its stdin/stdout.
-    bool start_local(std::string &error) {
-        if (pid_ > 0) {
-            return true;
-        }
-        std::string exe = "/proc/self/exe";
-        {
-            std::error_code link_error;
-            const auto target =
-                std::filesystem::read_symlink("/proc/self/exe", link_error);
-            if (!link_error && !target.empty()) {
-                exe = target.string();
-            }
-        }
-        std::vector<std::string> argv = {exe, "--mode", "rpc", "--serve"};
-        return spawn(argv, error);
-    }
-
-    bool spawn(const std::vector<std::string> &argv,
-               std::string &error) {
-        int to_child[2] = {-1, -1};
-        int from_child[2] = {-1, -1};
-        if (::pipe2(to_child, O_CLOEXEC) != 0 ||
-            ::pipe2(from_child, O_CLOEXEC) != 0) {
-            error = std::string("pipe 失败：") + std::strerror(errno);
-            return false;
-        }
-        const pid_t pid = ::fork();
-        if (pid < 0) {
-            error = std::string("fork 失败：") + std::strerror(errno);
-            (void)::close(to_child[0]);
-            (void)::close(to_child[1]);
-            (void)::close(from_child[0]);
-            (void)::close(from_child[1]);
-            return false;
-        }
-        if (pid == 0) {
-            (void)::dup2(to_child[0], STDIN_FILENO);
-            (void)::dup2(from_child[1], STDOUT_FILENO);
-            (void)::close(to_child[0]);
-            (void)::close(to_child[1]);
-            (void)::close(from_child[0]);
-            (void)::close(from_child[1]);
-            std::vector<char *> raw;
-            raw.reserve(argv.size() + 1);
-            for (const std::string &item : argv) {
-                raw.push_back(const_cast<char *>(item.c_str()));
-            }
-            raw.push_back(nullptr);
-            ::execvp(raw[0], raw.data());
-            ::_exit(127);
-        }
-        (void)::close(to_child[0]);
-        (void)::close(from_child[1]);
-        pid_ = pid;
-        write_fd_ = to_child[1];
-        read_fd_ = from_child[0];
-        stopping_.store(false);
-        reader_ = std::thread([this] { reader_loop(); });
-        return true;
-    }
-
-    void stop() {
-        if (pid_ <= 0) {
-            return;
-        }
-        stopping_.store(true);
-        if (write_fd_ >= 0) {
-            (void)::close(write_fd_);
-            write_fd_ = -1;
-        }
-        if (pid_ > 0) {
-            ::kill(pid_, SIGTERM);
-        }
-        if (reader_.joinable()) {
-            reader_.join();
-        }
-        if (read_fd_ >= 0) {
-            (void)::close(read_fd_);
-            read_fd_ = -1;
-        }
-        int status = 0;
-        (void)::waitpid(pid_, &status, 0);
-        pid_ = -1;
-        pending_cv_.notify_all();
-    }
-
-    bool send(const nlohmann::json &command) {
-        if (write_fd_ < 0) {
-            return false;
-        }
-        const std::string line = command.dump(
-            -1, ' ', false,
-            nlohmann::json::error_handler_t::replace) + "\n";
-        std::lock_guard lock(write_mutex_);
-        if (write_fd_ < 0) {
-            return false;
-        }
-        std::size_t written = 0;
-        while (written < line.size()) {
-            // 僵死的 ssh 连接 / 满的管道不能让窗口主线程阻塞在 write 上：
-            // 先 poll(POLLOUT, 5s) 等可写，再按 <= PIPE_BUF（4096）分块写
-            // （POLLOUT 之后的这种小块写不会阻塞）。
-            pollfd pfd{};
-            pfd.fd = write_fd_;
-            pfd.events = POLLOUT;
-            const int ready = ::poll(&pfd, 1, kSendTimeoutMs);
-            if (ready == 0) {
-                report_link_closed();
-                return false;
-            }
-            if (ready < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                report_link_closed();
-                return false;
-            }
-            if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-                report_link_closed();
-                return false;
-            }
-            const std::size_t chunk = std::min<std::size_t>(
-                line.size() - written, 4096);
-            const ssize_t n =
-                ::write(write_fd_, line.data() + written, chunk);
-            if (n <= 0) {
-                if (n < 0 && errno == EINTR) {
-                    continue;
-                }
-                report_link_closed();
-                return false;
-            }
-            written += static_cast<std::size_t>(n);
-        }
-        return true;
-    }
-
-    // Blocking request/response for startup seeding and session commands.
-    std::optional<nlohmann::json> request(nlohmann::json command,
-                                          int timeout_ms = 15000) {
-        if (write_fd_ < 0) {
-            return std::nullopt;
-        }
-        const long long id = ++request_id_;
-        command["id"] = id;
-        if (!send(command)) {
-            return std::nullopt;
-        }
-        std::unique_lock lock(pending_mutex_);
-        const bool ready = pending_cv_.wait_for(
-            lock, std::chrono::milliseconds(timeout_ms),
-            [&] { return responses_.contains(id) || read_fd_ < 0; });
-        if (!ready || !responses_.contains(id)) {
-            return std::nullopt;
-        }
-        nlohmann::json value = std::move(responses_[id]);
-        responses_.erase(id);
-        return value;
-    }
-
-    // Fire-and-forget request whose `response` is forwarded to the event
-    // callback (instead of blocking the UI thread). Returns the request id,
-    // or 0 when the link is not writable.
-    long long send_async(nlohmann::json command) {
-        if (write_fd_ < 0) {
-            return 0;
-        }
-        const long long id = ++request_id_;
-        command["id"] = id;
-        {
-            std::lock_guard lock(pending_mutex_);
-            async_ids_.insert(id);
-        }
-        if (!send(command)) {
-            std::lock_guard lock(pending_mutex_);
-            async_ids_.erase(id);
-            return 0;
-        }
-        return id;
-    }
-
-private:
-    void reader_loop() {
-        FILE *stream = ::fdopen(read_fd_, "r");
-        if (stream == nullptr) {
-            return;
-        }
-        char *buffer = nullptr;
-        std::size_t capacity = 0;
-        ssize_t length = 0;
-        while ((length = ::getline(&buffer, &capacity, stream)) > 0) {
-            if (length > 0 && buffer[length - 1] == '\n') {
-                buffer[--length] = '\0';
-            }
-            if (length == 0) {
-                continue;
-            }
-            nlohmann::json value;
-            try {
-                value = nlohmann::json::parse(buffer, buffer + length);
-            } catch (...) {
-                continue;
-            }
-            if (!value.is_object()) {
-                continue;
-            }
-            const std::string type = value.value("type", "");
-            if (type == rpcmsg::kTypeResponse) {
-                bool forward = false;
-                {
-                    std::lock_guard lock(pending_mutex_);
-                    const auto id_it = value.find("id");
-                    if (id_it != value.end() &&
-                        id_it->is_number_integer()) {
-                        const long long response_id =
-                            id_it->get<long long>();
-                        if (async_ids_.erase(response_id) > 0) {
-                            forward = true;
-                        } else {
-                            responses_[response_id] = std::move(value);
-                        }
-                    }
-                }
-                if (forward) {
-                    if (callback_) {
-                        callback_(std::move(value));
-                    }
-                    continue;
-                }
-                pending_cv_.notify_all();
-                continue;
-            }
-            if (callback_) {
-                callback_(std::move(value));
-            }
-        }
-        ::free(buffer);
-        ::fclose(stream);
-        read_fd_ = -1;
-        pending_cv_.notify_all();
-        report_link_closed();
-    }
-
-    // server 退出或 ssh 断开：让窗口知道连接已经没了（不是正常 stop()
-    // 关闭）。reader EOF 与 send 失败共用，只通知一次。
-    void report_link_closed() {
-        if (stopping_.load() || closed_reported_.exchange(true)) {
-            return;
-        }
-        if (callback_) {
-            nlohmann::json closed = rpcmsg::encode_link_closed();
-            callback_(std::move(closed));
-        }
-    }
-
-    static constexpr int kSendTimeoutMs = 5000;
-    pid_t pid_ = -1;
-    int write_fd_ = -1;
-    int read_fd_ = -1;
-    std::thread reader_;
-    EventCallback callback_;
-    std::atomic<bool> stopping_{false};
-    std::atomic<bool> closed_reported_{false};
-    std::mutex write_mutex_;
-    std::mutex pending_mutex_;
-    std::condition_variable pending_cv_;
-    std::map<long long, nlohmann::json> responses_;
-    std::set<long long> async_ids_;
-    long long request_id_ = 0;
-};
-
 bool agent_event_kind_from_rpc_name(std::string_view name,
                                     jing::AgentEventKind &out) {
     using Kind = jing::AgentEventKind;

@@ -979,7 +979,7 @@
 或可靠性隐患**的结构性问题。改进全部在景自身的 C++ 原生体系内完成，不引入外部
 框架。
 
-### ARCH-1 `main.cpp` 单文件 28,379 行巨石（进行中：第一批多客户端 Hub 已拆为独立 TU `app_rpc_server.cpp`/`JingRpcHub`）
+### ARCH-1 `main.cpp` 单文件 28,379 行巨石（进行中：前两批已拆出 `JingRpcHub`、`RemoteSessionLink` 与基础纯函数独立 TU）
 
 - **现状（已验证）**：[`main.cpp`](../examples/jing/main.cpp) 28,379 行，单文件
   混合承担：三栏窗口绘制与文本布局缓存、所有鼠标/键盘/IME 输入分发、设置/备份/
@@ -1030,6 +1030,14 @@
 > 完整清理退出 rc=0 且删除 `rpc-server.sock`。**下一批计划**：`app_model_bridge.hpp/.cpp`（模型回调
 > 装配与凭据/Provider 切换 glue，消除两处 `current = settings` 手工抄字段），再逐步把 `App` 类声明
 > 移出具名头文件并拆出 `app_world_projection`、`app_panels_*` 与 `app_composer` 成员函数翻译单元。
+
+> **第二批拆分记录（2027-01-01，纯代码移动独立提交）**：新建 `examples/jing/app_common.hpp/.cpp`
+> （`env_or`、`is_kimi_model`、`json_string_field`/`json_int_field`/`json_bool_field` 移入 `namespace jing::app`）
+> 与 `examples/jing/app_remote_client.hpp/.cpp`（`RemoteSessionLink` 324 行类从匿名 namespace 拆为头文件声明
+> 加 `.cpp` 独立成员函数定义）。`main.cpp` 在匿名 namespace 前通过全局 `using` 声明引入原名，所有原调用点
+> 零改动，行数降至 28292。两新 TU 仅编入 `libliui_jing`。增量编译一次通过、新 TU 零警告；
+> `test_jing_rpc.py`、`test_jing_remote_session.py`、`test_jing_remote_clients.py` **全部 rc=0**；
+> LAP 窗口启动并收模型回复冒烟 PASS。
 
 ### ARCH-2 模型 Provider 用字符串二分硬编码，模型行为散落在几十个 if/else（所有适配事故的根源）（已完成，2027-01-01）
 

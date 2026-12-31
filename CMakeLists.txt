@@ -2320,6 +2320,8 @@ if(LIBLIUI_BUILD_JING)
 
     add_executable(libliui_jing
         examples/jing/main.cpp
+        examples/jing/app_common.cpp
+        examples/jing/app_remote_client.cpp
         examples/jing/app_rpc_server.cpp
         examples/jing/model_catalog.cpp
         examples/jing/deepseek_files.cpp

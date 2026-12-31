@@ -602,6 +602,14 @@
     并返回 `shutting_down:true`，守护进程保持常驻（`JING.md` 与代码注释明确“守护进程不因为最后一个客户端说再见而退出”）；
     停止无头守护须发 SIGTERM/SIGINT（`proc.terminate()`），实测走 `JingRpcHub` 清理后 rc=0 且 `rpc-server.sock` 删除。
   - **规模**：`main.cpp` 由 29111 行降至 28643 行，新增独立编译 `app_rpc_server.cpp`（仅编入 `libliui_jing`，不编测试 target）。
+
+  - **第二批纯移动（`app_common` 与 `app_remote_client`）**：新建 `examples/jing/app_common.hpp/.cpp`
+    （`jing::app` 命名空间：`env_or`、`is_kimi_model`、容错 `json_string_field`/`json_int_field`/`json_bool_field`）
+    与 `examples/jing/app_remote_client.hpp/.cpp`（`jing::app::RemoteSessionLink`，ssh 子进程/本地 `--mode rpc --serve`
+    中继客户端 JSONL 连接类，324 行类声明与 `.cpp` 定义分离，默认参数只保留在头文件声明中避免
+    `redefinition of default argument`）。`main.cpp` 在原匿名 namespace 之前的全局作用域用
+    `using jing::app::...;` 引入原名，原匿名 namespace 内外调用点全部零改动。`main.cpp` 进一步降至
+    28292 行（两批累计减少约 820 行）。
 - 景统一模型路由快照 `ModelRouteProfile` 与 fallback 原子切换（2027-01-01，`ARCH-2`）：新增导出纯函数
   `resolve_model_route(model, configured_provider, configured_effort)`（`agent.hpp` 声明、`agent.cpp` 非匿名
   namespace 定义）返回 `ModelRouteProfile`（`provider`、`is_kimi`、`send_user_id`、`supports_reminder_role`、
