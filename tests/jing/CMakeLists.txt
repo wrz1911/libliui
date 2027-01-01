@@ -151,6 +151,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_shared_state.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.shared_state PROPERTIES TIMEOUT 120)
+    add_test(NAME jing.session_affinity
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_session_affinity.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.session_affinity PROPERTIES TIMEOUT 90)
     add_test(NAME jing.local_daemon_client
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_local_daemon_client.py

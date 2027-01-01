@@ -942,14 +942,19 @@ int run_rpc_mode(jing::AgentSettings settings,
                     }
                     break;
                 }
-                case jing::AgentEventKind::tool_output:
-                    (void)store.append(jing::Entry::Channel::system,
-                                       jing::Entry::Kind::tool,
-                                       value.title == "stderr"
-                                           ? "shell · stderr"
-                                           : "shell · stdout",
-                                       value.text);
+                case jing::AgentEventKind::tool_output: {
+                    const std::string tsid =
+                        value.session_id.empty() ? store.current_id()
+                                                : value.session_id;
+                    (void)store.append_to(
+                        tsid, jing::Entry::Channel::system,
+                        jing::Entry::Kind::tool,
+                        value.title == "stderr"
+                            ? "shell · stderr"
+                            : "shell · stdout",
+                        value.text);
                     break;
+                }
                 case jing::AgentEventKind::queued_message: {
                     const std::uint64_t entry_seq =
                         store.append(jing::Entry::Channel::conversation,
@@ -972,11 +977,16 @@ int run_rpc_mode(jing::AgentSettings settings,
                                        jing::Entry::Kind::process,
                                        "联网检索", value.text);
                     break;
-                case jing::AgentEventKind::job_finished:
-                    (void)store.append(jing::Entry::Channel::system,
-                                       jing::Entry::Kind::tool,
-                                       "shell · 后台完成", value.text);
+                case jing::AgentEventKind::job_finished: {
+                    const std::string tsid =
+                        value.session_id.empty() ? store.current_id()
+                                                : value.session_id;
+                    (void)store.append_to(
+                        tsid, jing::Entry::Channel::system,
+                        jing::Entry::Kind::tool,
+                        "shell · 后台完成", value.text);
                     break;
+                }
                 case jing::AgentEventKind::error:
                     (void)store.append(jing::Entry::Channel::conversation,
                                        jing::Entry::Kind::error,
@@ -1029,7 +1039,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                     persist_rpc_agent_history(store, agent.get());
                     (void)store.archive_idle_sessions();
                     (void)store.archive_idle_sessions(0, true);
-                    running.store(false);
+                    // CC-01/CC-04（R2）：不在 worker 内部事件回调提前置 running=false；
+                    // 统一由 worker 线程体完全收尾退出前（spawn_turn_worker 尾部，wake 入队前）置位。
                     break;
                 default:
                     break;
@@ -1043,6 +1054,9 @@ int run_rpc_mode(jing::AgentSettings settings,
         };
         if (!value.call_id.empty()) {
             event_payload["call_id"] = value.call_id;
+        }
+        if (!value.session_id.empty()) {
+            event_payload["session_id"] = value.session_id;
         }
         emit(event_payload);
     };
@@ -1064,15 +1078,13 @@ int run_rpc_mode(jing::AgentSettings settings,
     }
     jing::ShellRunner current_shell = std::move(shell_runner);
     settings.timer_tool = true;
-    settings.timer_load = [&store]() -> std::string {
-        return store.app_setting(
-                        "session_timers:" + store.current_id())
+    settings.timer_load = [&store](const std::string &sid) -> std::string {
+        return store.app_setting("session_timers:" + sid)
             .value_or("");
     };
     settings.timer_save =
-        [&store](std::string_view value) -> bool {
-        return store.set_app_setting(
-            "session_timers:" + store.current_id(), value);
+        [&store](const std::string &sid, std::string_view value) -> bool {
+        return store.set_app_setting("session_timers:" + sid, value);
     };
     struct TitleTargetSession {
         std::mutex mutex;
@@ -1130,7 +1142,8 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         agent->set_last_prompt_tokens(
             store.prompt_tokens_setting());
-        agent->reload_timers();
+        agent->set_session_id(store.current_id());
+        agent->reload_timers(store.current_id());
     };
     apply_session_settings();
 
@@ -1179,6 +1192,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         std::vector<jing::AgentMediaDescriptor> media;
         std::string file_path;
         std::string file_purpose = "auto";
+        std::string session_id;
     };
     std::deque<QueuedPrompt> queued_prompts;
     auto session_snapshot_json = [&]() -> nlohmann::json {
@@ -1445,6 +1459,23 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         const std::string wish =
             "【定时触发 " + timer->id + "】" + timer->prompt;
+        const std::string timer_sid = timer->session_id.empty()
+                                          ? store.current_id()
+                                          : timer->session_id;
+        if (!timer_sid.empty() && timer_sid != store.current_id()) {
+            // CC-03：非当前会话的定时器驻留在内存中照常到期，但绝不偷切当前会话
+            // 也不往当前前台 Agent 塞回合；定向写入归属会话事件流并广播带归属 sid 的通知。
+            (void)store.append_to(timer_sid,
+                                  jing::Entry::Channel::conversation,
+                                  jing::Entry::Kind::process, "定时 · 触发",
+                                  wish);
+            emit({{"type", rpcmsg::kTypeEvent},
+                  {"event", rpcmsg::kEventTimerFired},
+                  {"title", "定时"},
+                  {"text", wish},
+                  {"session_id", timer_sid}});
+            return true;
+        }
         (void)store.append(jing::Entry::Channel::conversation,
                            jing::Entry::Kind::process, "定时 · 触发",
                            wish);
@@ -1453,7 +1484,8 @@ int run_rpc_mode(jing::AgentSettings settings,
         emit({{"type", rpcmsg::kTypeEvent},
               {"event", rpcmsg::kEventTimerFired},
               {"title", "定时"},
-              {"text", wish}});
+              {"text", wish},
+              {"session_id", timer_sid}});
         broadcast_state();
         spawn_turn_worker(wish, {});
         return true;
@@ -1540,6 +1572,16 @@ int run_rpc_mode(jing::AgentSettings settings,
                 queued_prompts.pop_front();
                 if (!next.client || !next.client->alive.load()) {
                     continue;
+                }
+                if (!next.session_id.empty() &&
+                    store.current_id() != next.session_id) {
+                    // CC-01：放行时必须回到创建该排队消息时的归属会话执行，绝不写进切走后的会话。
+                    if (!store.switch_to(next.session_id)) {
+                        continue;
+                    }
+                    apply_session_settings();
+                    broadcast_state();
+                    broadcast_sessions();
                 }
                 if (worker.joinable()) {
                     worker.join();
@@ -1752,7 +1794,15 @@ int run_rpc_mode(jing::AgentSettings settings,
                     queued_prompts.push_back(QueuedPrompt{
                         current_client, requester_label,
                         requester_generation, text, client_msg_id, media,
-                        file_path, file_purpose});
+                        file_path, file_purpose, store.current_id()});
+                    if (!running.load()) {
+                        // 队列非空但 running=false（放行处理窗口）：补投 wake 保证不会滞留无人启动。
+                        std::lock_guard<std::mutex> wake_lock(hub->mutex);
+                        hub->events.push_back(RpcClientEvent{});
+                        auto &w = hub->events.back();
+                        w.wake = true;
+                        hub->cv.notify_all();
+                    }
                     const std::string owner =
                         owner_now.empty() ? std::string("其他客户端")
                                           : "客户端 " + owner_now;
@@ -2428,6 +2478,11 @@ int run_rpc_mode(jing::AgentSettings settings,
             if (running.load()) {
                 response(id, false, nlohmann::json::object(),
                          "当前回合仍在运行");
+                continue;
+            }
+            if (!queued_prompts.empty()) {
+                response(id, false, nlohmann::json::object(),
+                         "当前有排队待执行的消息，请等待其开始执行后再切换会话");
                 continue;
             }
             std::int64_t entry_seq = 0;
@@ -3856,28 +3911,28 @@ int main(int argc, char **argv) {
         jing::AgentSettings agent_settings = settings;
         agent_settings.anonymous_user_id =
             ensure_anonymous_user_id(app.session_store.get());
-        agent_settings.timer_load = [&app, tag]() -> std::string {
+        agent_settings.timer_load = [&app](const std::string &sid) -> std::string {
             if (!app.session_store) {
                 return {};
             }
             return app.session_store
-                ->app_setting("session_timers:" + tag->id)
+                ->app_setting("session_timers:" + sid)
                 .value_or("");
         };
         agent_settings.timer_save =
-            [&app, tag](std::string_view value) -> bool {
+            [&app](const std::string &sid, std::string_view value) -> bool {
             if (!app.session_store) {
                 return false;
             }
             return app.session_store->set_app_setting(
-                "session_timers:" + tag->id, value);
+                "session_timers:" + sid, value);
         };
         agent_settings.native_title = [&app, tag](std::string_view title) {
             if (app.session_store) {
                 (void)app.session_store->rename_session(tag->id, title);
             }
         };
-        return std::make_unique<jing::Agent>(
+        auto created_agent = std::make_unique<jing::Agent>(
             agent_settings,
             [settings, &app, account, tag](
                 const nlohmann::json &request)
@@ -3927,7 +3982,10 @@ int main(int argc, char **argv) {
                 return app.request_approval_for(tag, command);
             },
             [&app, tag](jing::AgentEvent event) {
-                app.enqueue_agent_for(tag->id, std::move(event));
+                const std::string esid = event.session_id.empty()
+                                             ? tag->id
+                                             : event.session_id;
+                app.enqueue_agent_for(esid, std::move(event));
             },
             shell_runner,
             [&app, tag](const jing::UserQuestion &question)
@@ -3937,6 +3995,9 @@ int main(int argc, char **argv) {
                 }
                 return app.request_question_for(tag, question);
             });
+        created_agent->set_session_id(tag->id);
+        created_agent->reload_timers(tag->id);
+        return created_agent;
         });
     // FE-02 主题联动：持久化外观模式、系统 color-scheme 监听与按需主题应用。
     bool theme_initialized_from_store = false;

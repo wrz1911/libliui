@@ -273,16 +273,18 @@ def main() -> int:
         )
         if not answer:
             raise RuntimeError("B queued answer missing")
-        state_a = client_a.response_for(
-            client_a.send({"type": "get_state"}))
-        if state_a["data"].get("busy"):
-            raise RuntimeError(f"server still busy: {state_a!r}")
+        # CC-04/R2：assistant_message 在 turn_finished 与 worker 收尾之前发出，不能拿它
+        # 当 worker 已空闲的依据；先等 busy:false 的状态广播，再用 get_state 确认已归空闲。
         idle_state = client_b.wait_for(
             lambda value: value.get("type") == "state"
             and value.get("you") == "B"
             and value.get("busy") is False)
         if not idle_state:
             raise RuntimeError("idle state broadcast missing")
+        state_a = client_a.response_for(
+            client_a.send({"type": "get_state"}))
+        if state_a["data"].get("busy"):
+            raise RuntimeError(f"server still busy: {state_a!r}")
 
         # With the server idle, B creates a session; the new session
         # snapshot streams to the other client too.

@@ -4038,9 +4038,9 @@ int main() {
         jing::AgentSettings timer_settings = settings;
         timer_settings.timer_tool = true;
         std::string timer_state;
-        timer_settings.timer_load = [&]() { return timer_state; };
+        timer_settings.timer_load = [&](const std::string &) { return timer_state; };
         timer_settings.timer_save =
-            [&](std::string_view value) {
+            [&](const std::string &, std::string_view value) {
             timer_state = std::string(value);
             return true;
         };
@@ -4119,11 +4119,11 @@ int main() {
         {
             std::string restored_state = timer_state;
             jing::AgentSettings restored_settings = timer_settings;
-            restored_settings.timer_load = [&]() {
+            restored_settings.timer_load = [&](const std::string &) {
                 return restored_state;
             };
             restored_settings.timer_save =
-                [&](std::string_view value) {
+                [&](const std::string &, std::string_view value) {
                 restored_state = std::string(value);
                 return true;
             };
@@ -4191,9 +4191,9 @@ int main() {
         jing::AgentSettings periodic_settings = settings;
         periodic_settings.timer_tool = true;
         std::string periodic_state;
-        periodic_settings.timer_load = [&]() { return periodic_state; };
+        periodic_settings.timer_load = [&](const std::string &) { return periodic_state; };
         periodic_settings.timer_save =
-            [&](std::string_view value) {
+            [&](const std::string &, std::string_view value) {
                 periodic_state = std::string(value);
                 return true;
             };
@@ -8858,6 +8858,213 @@ int main() {
                   "R1 tool_test executes script when arguments match schema");
         }
         std::filesystem::remove_all(tools_root, ec);
+    }
+
+    // ==================== R2：会话隔离与异步归属绑定测试 ====================
+    {
+        // R2-1：定时器按 session_id 分桶驻留与持久化隔离、非当前会话到期不卸载且归属正确。
+        const auto t2_root = std::filesystem::temp_directory_path() /
+            ("libliui-jing-r2-timers-" + std::to_string(::getpid()));
+        std::error_code ec;
+        std::filesystem::remove_all(t2_root, ec);
+        {
+            jing::AgentSettings ts2 = settings;
+            ts2.tools_dir = (t2_root / "tools").string();
+            ts2.timer_tool = true;
+            std::map<std::string, std::string> kv;
+            ts2.timer_load = [&](const std::string &sid) -> std::string {
+                const std::string key = "session_timers:" + sid;
+                return kv.count(key) ? kv[key] : std::string{};
+            };
+            ts2.timer_save = [&](const std::string &sid, std::string_view value) -> bool {
+                if (sid.empty()) return false;
+                kv["session_timers:" + sid] = std::string(value);
+                return true;
+            };
+            std::string t_name, t_cid;
+            nlohmann::json t_args;
+            jing::Agent tagent(
+                ts2,
+                [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                    if (!t_name.empty()) {
+                        for (const auto &m : req.value("messages", nlohmann::json::array())) {
+                            if (m.value("role", "") == "tool" && m.value("tool_call_id", "") == t_cid) {
+                                return assistant_text_response("ok");
+                            }
+                        }
+                        return assistant_tool_response(t_cid, t_name, t_args);
+                    }
+                    return assistant_text_response("ok");
+                },
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            const auto call_t = [&](const std::string &name, const nlohmann::json &args) -> std::string {
+                t_name = name; t_args = args;
+                static int seq = 0;
+                t_cid = "r2-t-" + std::to_string(++seq);
+                (void)tagent.run_turn("t");
+                t_name.clear();
+                for (const auto &m : tagent.history()) {
+                    if (m.value("role", "") == "tool" && m.value("tool_call_id", "") == t_cid) {
+                        return m.value("content", std::string{});
+                    }
+                }
+                return {};
+            };
+
+            tagent.set_session_id("sess-A");
+            tagent.reload_timers("sess-A");
+            const std::string a1_res = call_t("schedule_timer", {{"delay_ms", 60000}, {"prompt", "A-TIMER-LONG"}});
+            const std::string a2_res = call_t("schedule_timer", {{"delay_ms", 0}, {"prompt", "A-TIMER-DUE"}});
+            std::string a_id1, a_id2;
+            try {
+                a_id1 = nlohmann::json::parse(a1_res).value("timer_id", "");
+                a_id2 = nlohmann::json::parse(a2_res).value("timer_id", "");
+            } catch (...) {}
+            check(!a_id1.empty() && !a_id2.empty() &&
+                      kv.count("session_timers:sess-A") == 1 &&
+                      kv["session_timers:sess-A"].find("A-TIMER-DUE") != std::string::npos &&
+                      kv.count("session_timers:") == 0,
+                  "R2 schedule_timer in sess-A persists only to session_timers:sess-A");
+            const std::string snap_a_before = kv["session_timers:sess-A"];
+
+            tagent.set_session_id("sess-B");
+            tagent.reload_timers("sess-B");
+            const std::string b_list = call_t("list_timers", nlohmann::json::object());
+            check(b_list.find("A-TIMER") == std::string::npos,
+                  "R2 list_timers in sess-B does not leak sess-A timers");
+
+            (void)call_t("schedule_timer", {{"delay_ms", 60000}, {"prompt", "B-TIMER-LONG"}});
+            check(kv["session_timers:sess-B"].find("B-TIMER-LONG") != std::string::npos &&
+                      kv["session_timers:sess-A"] == snap_a_before,
+                  "R2 scheduling in sess-B never overwrites session_timers:sess-A");
+
+            const std::string cross_cancel = call_t("cancel_timer", {{"timer_id", a_id1}});
+            check(cross_cancel.find("未知 timer_id") != std::string::npos &&
+                      kv["session_timers:sess-A"] == snap_a_before,
+                  "R2 cancel_timer in sess-B cannot cancel sess-A timer");
+
+            const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            bool found_a_due = false;
+            for (int guard = 0; guard < 16; ++guard) {
+                auto due = tagent.take_due_timer(now_ms);
+                if (!due) break;
+                if (due->session_id == "sess-A" && due->prompt == "A-TIMER-DUE") {
+                    found_a_due = true;
+                }
+                check(due->session_id == "sess-A" || due->session_id == "sess-B",
+                      "R2 due timer carries its owner session_id");
+            }
+            check(found_a_due,
+                  "R2 sess-A timer stays resident and fires with sess-A owner while bound to sess-B");
+
+            tagent.set_session_id("sess-A");
+            (void)call_t("cancel_timer", {{"timer_id", a_id1}});
+            check(kv["session_timers:sess-A"].find("A-TIMER-LONG") == std::string::npos &&
+                      kv["session_timers:sess-B"].find("B-TIMER-LONG") != std::string::npos,
+                  "R2 cancelling timer in sess-A updates only sess-A bucket");
+        }
+        std::filesystem::remove_all(t2_root, ec);
+    }
+
+    {
+        // R2-2：后台 job 绑定创建时 owner_session_id；跨会话 job 列表/轮询/停止隔离；切到 B 后 job 事件仍标 A。
+        const auto j_root = std::filesystem::temp_directory_path() /
+            ("libliui-jing-r2-jobs-" + std::to_string(::getpid()));
+        std::error_code ec;
+        std::filesystem::remove_all(j_root, ec);
+        {
+            jing::AgentSettings js = settings;
+            js.tools_dir = (j_root / "tools").string();
+            js.permission_mode = jing::PermissionMode::full_access;
+            js.landlock_sandbox_enabled = false;
+            js.model = "fake-model";
+
+            std::mutex ev_mu;
+            std::vector<jing::AgentEvent> evs;
+            std::string j_name, j_cid;
+            nlohmann::json j_args;
+            jing::Agent jagent(
+                js,
+                [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                    if (!j_name.empty()) {
+                        for (const auto &m : req.value("messages", nlohmann::json::array())) {
+                            if (m.value("role", "") == "tool" && m.value("tool_call_id", "") == j_cid) {
+                                return assistant_text_response("done");
+                            }
+                        }
+                        return assistant_tool_response(j_cid, j_name, j_args);
+                    }
+                    return assistant_text_response("done");
+                },
+                [](std::string_view) { return true; },
+                [&](const jing::AgentEvent &ev) {
+                    std::lock_guard<std::mutex> lk(ev_mu);
+                    evs.push_back(ev);
+                });
+            const auto call_j = [&](const std::string &name, const nlohmann::json &args) -> std::string {
+                j_name = name; j_args = args;
+                static int seq = 0;
+                j_cid = "r2-j-" + std::to_string(++seq);
+                (void)jagent.run_turn("run tool");
+                j_name.clear();
+                for (const auto &m : jagent.history()) {
+                    if (m.value("role", "") == "tool" && m.value("tool_call_id", "") == j_cid) {
+                        return m.value("content", std::string{});
+                    }
+                }
+                return {};
+            };
+
+            jagent.set_session_id("sess-A");
+            const std::string shell_res = call_j("shell", {{"command", "sleep 0.9; printf JOB_A_SENTINEL"}, {"observe_ms", 60}});
+            std::string bg_job_id;
+            for (const auto &lpart : shell_res) {
+                (void)lpart;
+            }
+            std::size_t pos = shell_res.find("job_id: ");
+            if (pos != std::string::npos) {
+                pos += 8;
+                std::size_t end = shell_res.find('\n', pos);
+                bg_job_id = shell_res.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+            }
+            check(!bg_job_id.empty(), "R2 shell with short observe_ms spawns background job");
+
+            jagent.set_session_id("sess-B");
+            const std::string b_jobs = call_j("shell_jobs", nlohmann::json::object());
+            const std::string b_poll = call_j("shell_poll", {{"job_id", bg_job_id}, {"wait_ms", 0}});
+            const std::string b_stop = call_j("shell_stop", {{"job_id", bg_job_id}});
+            check(b_jobs.find(bg_job_id) == std::string::npos,
+                  "R2 shell_jobs in sess-B does not list sess-A background job");
+            check(b_poll.find("属于其它会话") != std::string::npos &&
+                      b_stop.find("属于其它会话") != std::string::npos,
+                  "R2 shell_poll/shell_stop reject cross-session job ownership");
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+            bool job_finished_seen_for_a = false;
+            bool job_event_wrong_session = false;
+            {
+                std::lock_guard<std::mutex> lk(ev_mu);
+                for (const auto &ev : evs) {
+                    if (ev.kind == jing::AgentEventKind::job_finished && ev.text.find(bg_job_id) != std::string::npos) {
+                        if (ev.session_id == "sess-A") job_finished_seen_for_a = true;
+                        else job_event_wrong_session = true;
+                    }
+                    if (ev.kind == jing::AgentEventKind::tool_output && ev.text.find("JOB_A_SENTINEL") != std::string::npos) {
+                        if (ev.session_id != "sess-A") job_event_wrong_session = true;
+                    }
+                }
+            }
+            check(job_finished_seen_for_a && !job_event_wrong_session,
+                  "R2 background job_finished emitted with immutable sess-A session_id even after switching to sess-B");
+
+            jagent.set_session_id("sess-A");
+            const std::string a_poll = call_j("shell_poll", {{"job_id", bg_job_id}, {"wait_ms", 200}});
+            check(a_poll.find("JOB_A_SENTINEL") != std::string::npos,
+                  "R2 owner session sess-A can still shell_poll its completed background job output");
+        }
+        std::filesystem::remove_all(j_root, ec);
     }
 
     return failures == 0 ? 0 : 1;

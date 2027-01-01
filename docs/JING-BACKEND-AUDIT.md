@@ -162,14 +162,14 @@
 
 | 编号 | 级别 | 问题与代码证据 | 触发场景与后果 | 状态 |
 |---|---|---|---|---|
-| CC-01 | P0 | 排队消息 `QueuedPrompt` 无 `session_id`（`main.cpp:1154`），放行按动态 `store.current_id()` 写库与执行（`:1535-1560`）[码] | 排队期间切会话或另一客户端 `session.open`，消息串入别的会话执行 | ⏳ |
-| CC-02 | P0 | `Agent::jobs_` 跨会话共享不隔离；后台 job 输出/完成事件写当前 `current_id()`（`main.cpp:930,963`、`app_window_core.cpp:10397`）[码] | A 的后台任务日志/结果串进 B 会话历史；B 可 poll/stop A 的任务 | ⏳ |
-| CC-03 | P0 | GUI 部分切会话路径不 `reload_timers()`，`timer_save` 按动态 `current_id()` 写 `session_timers:<id>`（`app_panels.cpp:17`、`main.cpp:3867`）；非当前会话 timer 卸载出内存（`agent.cpp:6438`）[码] | A 定时器在 B 会话触发并覆盖 B 定时器存储；离开会话的提醒漏触发 | ⏳ |
-| CC-04 | P0 | 「假空闲」窗口：`turn_finished` 在 `run_turn` 内部 emit（`agent.cpp:11264`），UI 提前 `busy_=false` 并在 join 前深拷贝无锁 `Agent::history()`/调 `set_history`（`app_window_core.cpp:10439,10454`）；RPC `turn_finished` 提前 `running.store(false)`（`main.cpp:1017-1023`）[码] | UI 主线程与 worker 收尾（cleanup 等）并发读写 `Agent` 状态，数据竞争 UB | ⏳ |
+| CC-01 | P0 | 排队消息 `QueuedPrompt` 无 `session_id`（`main.cpp:1154`），放行按动态 `store.current_id()` 写库与执行（`:1535-1560`）[码] | 排队期间切会话或另一客户端 `session.open`，消息串入别的会话执行 | ✅（R2 本批提交：`QueuedPrompt` 记录入队 `session_id`，放行不一致时完整 `switch_to+apply_session_settings` 切回归属会话执行；移除 turn_finished 回调提前 `running.store(false)` 斩断假空闲切走窗口，`session.new/open/fork` 同时拒队列非空） |
+| CC-02 | P0 | `Agent::jobs_` 跨会话共享不隔离；后台 job 输出/完成事件写当前 `current_id()`（`main.cpp:930,963`、`app_window_core.cpp:10397`）[码] | A 的后台任务日志/结果串进 B 会话历史；B 可 poll/stop A 的任务 | ✅（R2 本批提交：ShellJob 记不可变 `owner_session_id`，事件携带归属 sid 并用现成 `SessionStore::append_to` 定向写归属会话 events（不碰 current_id_ 与模型 history_）；shell_jobs 按会话过滤，poll/stop/input/signal 校验属主拒绝跨会话操作） |
+| CC-03 | P0 | GUI 部分切会话路径不 `reload_timers()`，`timer_save` 按动态 `current_id()` 写 `session_timers:<id>`（`app_panels.cpp:17`、`main.cpp:3867`）；非当前会话 timer 卸载出内存（`agent.cpp:6438`）[码] | A 定时器在 B 会话触发并覆盖 B 定时器存储；离开会话的提醒漏触发 | ✅（R2 本批提交：`timer_load/save(sid,…)` 绑定显式 sid 绝不动态读 current_id/tag->id；Timer 带归属 sid 且按桶驻留切会话不卸载其它会话桶，`persist_timers_for(sid)` 只写被改动桶；非当前会话定时器到期用 append_to 定向写归属会话事件流而不偷切前台跑模型） |
+| CC-04 | P0 | 「假空闲」窗口：`turn_finished` 在 `run_turn` 内部 emit（`agent.cpp:11264`），UI 提前 `busy_=false` 并在 join 前深拷贝无锁 `Agent::history()`/调 `set_history`（`app_window_core.cpp:10439,10454`）；RPC `turn_finished` 提前 `running.store(false)`（`main.cpp:1017-1023`）[码] | UI 主线程与 worker 收尾（cleanup 等）并发读写 `Agent` 状态，数据竞争 UB | 部分缓解（R2 本批提交：RPC 已移除 turn_finished 回调里的提前 running.store(false)，统一在 worker 完全收尾退出后、wake 入队前由线程体置位；GUI busy_ 提前复位与完整回合状态机统一收口留 R3） |
 | CC-05 | P0 | RPC `compact`（`main.cpp:1890-1905`）不查 `worker.joinable()`、不 join，直接在 RPC 主循环同步跑 `compact_now()` 模型请求；`settings.set` 只看 `running`（`:1964`）；`session.open`/`artifact.read` 主循环同步阻塞 [码] | 与未退出 worker 并发改同一 `Agent`；一次摘要期间整个 RPC server（含 abort/退出）卡死 | ⏳ |
 | CC-06 | P1 | `timer_pump` 线程裸读 `agent` unique_ptr 与 UI `agent.reset()` 无同步（`app_window_core.cpp:2962,2681`）；CV 谓词不监听新 timer 配置（`:2997`）[码] | 潜在 use-after-free；新定时器唤醒延迟最高约 1s | ⏳ |
 | CC-07 | P1 | 多客户端共享全局 `current_id_` 与单一 `Agent`；`spawn_background` 线程只 push 不 join 回收（`main.cpp:1411`）；`JingRpcHub::accept_loop` 无连接数上限（`app_rpc_server.cpp:399`）[码] | 多客户端互抢当前会话；高频后台任务累积线程栈与句柄耗尽 | ⏳ |
-| CC-08 | P2 | `Agent::files_` 无锁 map（`agent.hpp:938`）；`RemoteSessionLink::stop` 只 SIGTERM 就无超时 join/waitpid（`app_remote_client.cpp:137-147`），`read_fd_` 锁外写与锁内读有丢失唤醒隐患 [码] | 句柄表竞争；ssh 子进程不退导致 GUI 关闭永久挂起 | ⏳ |
+| CC-08 | P2 | `Agent::files_` 无锁 map（`agent.hpp:938`）；`RemoteSessionLink::stop` 只 SIGTERM 就无超时 join/waitpid（`app_remote_client.cpp:137-147`），`read_fd_` 锁外写与锁内读有丢失唤醒隐患 [码] | 句柄表竞争；ssh 子进程不退导致 GUI 关闭永久挂起 | 部分缓解（R2 本批提交：`Agent::files_` 改为 shared_ptr 值 + 纯叶子 `files_mutex_`，锁内仅拷 shared_ptr/增删 map、放锁做 IO，消除无锁 map 竞争与并发 erase UAF；剩余 RemoteSessionLink::stop 超时回收与 read_fd_ 丢失唤醒隐患留后续） |
 
 ### 3.3 模型网络、SSE 流式、重试与统计/日志（NT 系列）
 
@@ -290,7 +290,7 @@
 | 批次 | 状态 | 完成 Commit | 验证摘要与日期 |
 |---|---|---|---|
 | R1 历史与工具配对保命批 | ✅ 已完成 | 本批 R1 提交（main，代码/测试/文档同一 commit） | 2027-01-01 验证全绿：CTest jing.agent / jing.sessions / jing.markdown PASS（含 500 组分叉/压缩/截断 fuzz 零孤儿零复活、双实例 SessionStore CAS 冲突集成、全内置名拒绝与入参拦截脚本未执行）；test_jing_shared_state.py rc=0；独立虚拟 KWin 下 9 项 Python 回归全 rc=0 零 SKIP（用户桌面 KWin PID 1216 未变、零残留进程）；LAP 驱动真实 GUI（独立虚拟 KWin + 严格配对 400 门禁假服务）4 工具超预算（限 2）后追问、3 工具执行中 wish.cancel 后追问均正常恢复且补齐配对（门禁 0 次 400）；真实 DeepSeek API（临时 JING_STATE_DIR）超预算场景 3 个并行 call 1 个执行 2 个补齐落盘配对合法、追问 HTTP 200，abort 终止 sleep 后追问恢复回复「恢复成功」无 400；直连对照确认 unknown_tool 兜底名与跨轮复用 tool_call_id 均 HTTP 200；check_docs_links / check-world-coverage / git diff --check 通过 |
-| R2 会话隔离与异步归属绑定批 | ⏳ 待开始 | — | — |
+| R2 会话隔离与异步归属绑定批 | ✅ 已完成 | 本批 R2 提交（main，代码/测试/文档同一 commit） | 2027-01-01 验证全绿：CTest jing.agent / jing.markdown / jing.sessions 及新增 jing.session_affinity（无头多客户端与 RPC 端到端验收 CC-01/CC-02/CC-03）全 PASS（新增定时器分桶归属、后台 job 属主隔离与事件 sid 归属单测）；独立虚拟 KWin 下基线 9 项 + timer / timer_persist / rpc / rpc_clients / remote_clients / background_modal / parallel / rpc_pending / shared_state 共 18 项 Python 全 rc=0 零 SKIP（rpc_clients 因去掉假空闲改为等 busy:false 状态广播后确认，连跑 3 次全过；用户 KWin 1216 未动、零残留进程）；LAP 驱动真实 GUI 两场景通过（A 定时器在 B 期间到期不覆盖 session_timers:B 且写回 A 事件流、A 后台 job 在 B 期间完成时 B 界面与事件零污染）；真实 DeepSeek API（临时 JING_STATE_DIR）A 后台 job 切 B 后完成，B 污染事件为 0、A 收到归属后台完成记录，A/B 对话均正常无 400 |
 | R3 回合状态机与 Agent 并发安全批 | ⏳ 待开始 | — | — |
 | R4 网络流式稳定、重试门控与用量台账批 | ⏳ 待开始 | — | — |
 | R5 存储异步化、fsync 治理与归档安全批 | ⏳ 待开始 | — | — |

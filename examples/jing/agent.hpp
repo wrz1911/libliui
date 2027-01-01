@@ -186,8 +186,8 @@ struct AgentSettings {
     // Persistence hooks for pending timers (JSON object with next_id and
     // timers[]). The host binds these to SessionStore per session; empty
     // callbacks keep the legacy in-memory-only behavior.
-    std::function<std::string()> timer_load;
-    std::function<bool(std::string_view)> timer_save;
+    std::function<std::string(const std::string &session_id)> timer_load;
+    std::function<bool(const std::string &session_id, std::string_view value)> timer_save;
     std::function<std::expected<std::string, std::string>(
         const nlohmann::json &)>
         summarize;
@@ -405,6 +405,7 @@ struct AgentEvent {
     std::string text;
     nlohmann::json history;
     std::string call_id;
+    std::string session_id;
 };
 
 using ApprovalFn = std::function<bool(std::string_view command)>;
@@ -565,9 +566,10 @@ public:
     // Manual /compact entry: uses the current context budget and target
     // watermark, and works even when automatic compaction is disabled.
     [[nodiscard]] bool compact_now();
-    // Reloads pending timers through settings.timer_load (after a session
-    // switch in the shared RPC Agent).
-    void reload_timers();
+    // 加载指定会话（默认当前绑定会话）的持久化定时器：只替换该会话桶，保留其它会话已驻留桶。
+    void reload_timers(std::string_view session_id = {});
+    void set_session_id(std::string_view session_id);
+    [[nodiscard]] std::string current_session_id() const;
 
     void request_abort();
     void cancel() noexcept { cancelled_.store(true); }
@@ -735,6 +737,7 @@ public:
         // timers only). One-shot timers use 1.
         std::uint64_t remaining_runs = 1;
         bool paused = false;
+        std::string session_id;
     };
     [[nodiscard]] std::optional<Timer> take_due_timer(
         std::int64_t now_unix_ms);
@@ -745,10 +748,13 @@ public:
 private:
     struct ShellJob;
     struct WatchJob;
+    bool job_belongs_to_current_session(
+        const std::shared_ptr<ShellJob> &job) const;
 
     void emit(AgentEventKind kind, std::string title, std::string text,
               nlohmann::json history = {},
-              std::string call_id = {}) const;
+              std::string call_id = {},
+              std::string session_id = {}) const;
     [[nodiscard]] bool run_turn_impl(
         std::string_view wish,
         const std::vector<AgentMediaDescriptor> &media);
@@ -852,7 +858,7 @@ private:
     std::vector<std::string> take_queued_messages();
     bool append_pending_messages();
     void emit_turn_cancelled() const;
-    void persist_timers() const;
+    void persist_timers_for(std::string_view session_id) const;
     [[nodiscard]] std::string run_self_tool(const SelfTool &tool,
                                             std::string_view arguments);
     [[nodiscard]] std::string run_tool_script(
@@ -936,9 +942,14 @@ private:
     std::uint64_t next_watch_id_ = 1;
     mutable std::mutex timers_mutex_;
     std::vector<Timer> timers_;
+    std::set<std::string> loaded_timer_sessions_;
     std::uint64_t next_timer_id_ = 1;
-    std::map<std::string, std::unique_ptr<FileHandle>> files_;
+    // 纯叶子锁：files_mutex_ 内只做 shared_ptr 查找/拷贝与 map 增删，绝不持锁做 IO 或调外部回调。
+    mutable std::mutex files_mutex_;
+    std::map<std::string, std::shared_ptr<FileHandle>> files_;
     std::uint64_t next_file_id_ = 1;
+    mutable std::mutex session_id_mutex_;
+    std::string session_id_;
     std::optional<ToolStore> tool_store_;
     std::string tool_store_error_;
     std::vector<std::filesystem::path> tool_run_files_;

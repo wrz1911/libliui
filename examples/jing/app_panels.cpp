@@ -24,6 +24,8 @@ void App::apply_session_settings() {
         if (!agent || !session_store) {
             return;
         }
+        agent->set_session_id(session_store->current_id());
+        agent->reload_timers(session_store->current_id());
         turn_start_seq_ = 0;
         const std::string model = session_store->model_setting().empty()
                                       ? default_model

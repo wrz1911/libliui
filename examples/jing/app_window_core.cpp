@@ -2837,6 +2837,12 @@ void App::handle_background_event(const std::string &session_id, const jing::Age
                 append(Entry::Channel::system, Entry::Kind::process,
                        "上下文 · 压缩", event.text);
                 break;
+            case jing::AgentEventKind::tool_output:
+                append(Entry::Channel::system, Entry::Kind::tool,
+                       event.title == "stderr" ? "shell · stderr"
+                                               : "shell · stdout",
+                       event.text);
+                break;
             case jing::AgentEventKind::job_finished:
                 append(Entry::Channel::system, Entry::Kind::tool,
                        "shell · 后台完成", event.text);
@@ -2929,6 +2935,21 @@ bool App::maybe_fire_timer() {
         auto timer = agent->take_due_timer(main_now_unix_ms());
         if (!timer) {
             return false;
+        }
+        const std::string timer_sid = timer->session_id.empty()
+                                          ? session_store->current_id()
+                                          : timer->session_id;
+        if (!timer_sid.empty() &&
+            timer_sid != session_store->current_id()) {
+            // CC-03：非当前会话定时器到期定向写回归属会话事件流，不占前台、不污染当前会话。
+            const std::string wish_bg =
+                "【定时触发 " + timer->id + "】" + timer->prompt;
+            (void)session_store->append_to(
+                timer_sid, Entry::Channel::conversation,
+                Entry::Kind::process, "定时 · 触发", wish_bg);
+            world_dirty_ = true;
+            request_frame();
+            return true;
         }
         model_menu_open_ = false;
         permission_menu_open_ = false;
@@ -9760,7 +9781,8 @@ void App::drain_events() {
                 QueuedEvent queued;
                 queued.kind = QueuedEvent::Kind::agent;
                 queued.agent = std::move(event);
-                queued.session_id = current;
+                const std::string frame_sid = json_string_field(value, "session_id");
+                queued.session_id = frame_sid.empty() ? current : frame_sid;
                 events.push_back(std::move(queued));
             }
         }

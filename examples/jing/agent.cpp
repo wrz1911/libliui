@@ -3957,6 +3957,7 @@ perform_web_fetch_url(const AgentSettings &settings, std::string_view url) {
 
 struct Agent::ShellJob {
     std::string id;
+    std::string owner_session_id;
     std::string command;
     std::uint64_t turn = 0;
     bool background = false;
@@ -4064,14 +4065,28 @@ std::optional<std::string> Agent::workspace_anchor_root() const {
 
 void Agent::emit(AgentEventKind kind, std::string title,
                  std::string text, nlohmann::json history,
-                 std::string call_id) const {
+                 std::string call_id, std::string session_id) const {
     if (!event_) {
         return;
+    }
+    if (session_id.empty()) {
+        session_id = current_session_id();
     }
     std::lock_guard lock(event_mutex_);
     event_(AgentEvent{kind, ensure_utf8(title),
                       ensure_utf8_owned(std::move(text)),
-                      std::move(history), std::move(call_id)});
+                      std::move(history), std::move(call_id),
+                      std::move(session_id)});
+}
+
+void Agent::set_session_id(std::string_view session_id) {
+    std::lock_guard<std::mutex> lock(session_id_mutex_);
+    session_id_ = std::string(session_id);
+}
+
+std::string Agent::current_session_id() const {
+    std::lock_guard<std::mutex> lock(session_id_mutex_);
+    return session_id_;
 }
 
 namespace {
@@ -4227,6 +4242,18 @@ Agent::find_job(std::string_view id) {
     std::lock_guard lock(jobs_mutex_);
     const auto found = jobs_.find(std::string(id));
     return found == jobs_.end() ? nullptr : found->second;
+}
+
+bool Agent::job_belongs_to_current_session(
+    const std::shared_ptr<ShellJob> &job) const {
+    if (!job) {
+        return false;
+    }
+    const std::string cur = current_session_id();
+    if (cur.empty() || job->owner_session_id.empty()) {
+        return true;
+    }
+    return job->owner_session_id == cur;
 }
 
 std::vector<std::string> Agent::running_job_ids() {
@@ -4394,8 +4421,12 @@ std::string Agent::run_shell(std::string_view arguments) {
         return "操作已取消。";
     }
     auto job = std::make_shared<ShellJob>();
-    job->id = "shell-" + std::to_string(next_job_id_++);
+    {
+        std::lock_guard<std::mutex> id_lock(jobs_mutex_);
+        job->id = "shell-" + std::to_string(next_job_id_++);
+    }
     job->command = command;
+    job->owner_session_id = current_session_id();
     job->turn = current_turn_.load();
     job->started_unix_ms = static_cast<std::int64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -4471,7 +4502,8 @@ std::string Agent::run_shell(std::string_view arguments) {
                 }
                 job->cv.notify_all();
                 emit(AgentEventKind::tool_output,
-                     stderr ? "stderr" : "stdout", std::string(chunk));
+                     stderr ? "stderr" : "stdout", std::string(chunk),
+                     {}, {}, job->owner_session_id);
                 return true;
             };
         const auto continue_run = [this, job]() -> bool {
@@ -4584,7 +4616,8 @@ std::string Agent::run_shell(std::string_view arguments) {
         }
         if (!finished_summary.empty()) {
             emit(AgentEventKind::job_finished, "shell",
-                 std::move(finished_summary));
+                 std::move(finished_summary),
+                 {}, {}, job->owner_session_id);
         }
     });
     std::unique_lock lock(job->mutex);
@@ -4647,6 +4680,9 @@ std::string Agent::poll_shell(std::string_view arguments) {
     if (!job) {
         return "未知 job_id: " + job_id;
     }
+    if (!job_belongs_to_current_session(job)) {
+        return "该后台任务属于其它会话，当前会话不可操作（请切换到任务所属会话后使用）：" + job_id;
+    }
     std::unique_lock lock(job->mutex);
     // Wait for completion or the whole wait window: returning on the first
     // pending byte turns a chatty long-running command into one model
@@ -4703,6 +4739,9 @@ std::string Agent::stop_shell(std::string_view arguments) {
     auto job = find_job(job_id);
     if (!job) {
         return "未知 job_id: " + job_id;
+    }
+    if (!job_belongs_to_current_session(job)) {
+        return "该后台任务属于其它会话，当前会话不可操作（请切换到任务所属会话后使用）：" + job_id;
     }
     {
         std::lock_guard lock(job->mutex);
@@ -4786,6 +4825,9 @@ std::string Agent::shell_input(std::string_view arguments) {
     auto job = find_job(job_id);
     if (!job) {
         return "未知 job_id: " + job_id;
+    }
+    if (!job_belongs_to_current_session(job)) {
+        return "该后台任务属于其它会话，当前会话不可操作（请切换到任务所属会话后使用）：" + job_id;
     }
     if (job->control && job->control->input) {
         const auto outcome = job->control->input(
@@ -4899,6 +4941,9 @@ std::string Agent::shell_signal(std::string_view arguments) {
     auto job = find_job(job_id);
     if (!job) {
         return "未知 job_id: " + job_id;
+    }
+    if (!job_belongs_to_current_session(job)) {
+        return "该后台任务属于其它会话，当前会话不可操作（请切换到任务所属会话后使用）：" + job_id;
     }
     if (job->control && job->control->signal) {
         const auto outcome = job->control->signal(signal_name);
@@ -5025,10 +5070,16 @@ std::string Agent::fs_open(std::string_view arguments) {
     if (!file) {
         return "文件打开失败: " + file.error().message;
     }
-    const std::string handle =
-        "file-" + std::to_string(next_file_id_++);
+    const std::string handle = [&]() {
+        std::lock_guard<std::mutex> flock(files_mutex_);
+        return std::string("file-") + std::to_string(next_file_id_++);
+    }();
     const auto info = (*file)->stat();
-    files_.emplace(handle, std::move(*file));
+    {
+        std::lock_guard<std::mutex> flock(files_mutex_);
+        files_.emplace(handle,
+                       std::shared_ptr<FileHandle>(std::move(*file)));
+    }
     nlohmann::json result = nlohmann::json::object();
     result["handle"] = handle;
     result["path"] = path;
@@ -5382,11 +5433,18 @@ std::string Agent::fs_read(std::string_view arguments) {
         length = static_cast<std::uint32_t>(value);
     }
     const std::string handle = parsed["handle"].get<std::string>();
-    const auto found = files_.find(handle);
-    if (found == files_.end()) {
+    std::shared_ptr<FileHandle> handle_ptr;
+    {
+        std::lock_guard<std::mutex> flock(files_mutex_);
+        const auto found = files_.find(handle);
+        if (found != files_.end()) {
+            handle_ptr = found->second;
+        }
+    }
+    if (!handle_ptr) {
         return "未知文件句柄: " + handle;
     }
-    const auto read = found->second->read(offset, length);
+    const auto read = handle_ptr->read(offset, length);
     if (!read) {
         return "文件读取失败: " + read.error().message;
     }
@@ -5442,14 +5500,21 @@ std::string Agent::fs_write(std::string_view arguments) {
         return "fs_write 需要 data 或 data_base64";
     }
     const std::string handle = parsed["handle"].get<std::string>();
-    const auto found = files_.find(handle);
-    if (found == files_.end()) {
+    std::shared_ptr<FileHandle> handle_ptr;
+    {
+        std::lock_guard<std::mutex> flock(files_mutex_);
+        const auto found = files_.find(handle);
+        if (found != files_.end()) {
+            handle_ptr = found->second;
+        }
+    }
+    if (!handle_ptr) {
         return "未知文件句柄: " + handle;
     }
     const auto view = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t *>(bytes->data()),
         bytes->size());
-    const auto written = found->second->write(offset, view);
+    const auto written = handle_ptr->write(offset, view);
     if (!written) {
         return "文件写入失败: " + written.error().message;
     }
@@ -5457,7 +5522,7 @@ std::string Agent::fs_write(std::string_view arguments) {
     result["handle"] = handle;
     result["offset"] = offset;
     result["written"] = *written;
-    if (const auto info = found->second->stat()) {
+    if (const auto info = handle_ptr->stat()) {
         result["stat"] = file_stat_json(*info);
     }
     return result.dump();
@@ -5481,11 +5546,18 @@ std::string Agent::fs_truncate(std::string_view arguments) {
         return "fs_truncate 需要 handle 和非负整数 length";
     }
     const std::string handle = parsed["handle"].get<std::string>();
-    const auto found = files_.find(handle);
-    if (found == files_.end()) {
+    std::shared_ptr<FileHandle> handle_ptr;
+    {
+        std::lock_guard<std::mutex> flock(files_mutex_);
+        const auto found = files_.find(handle);
+        if (found != files_.end()) {
+            handle_ptr = found->second;
+        }
+    }
+    if (!handle_ptr) {
         return "未知文件句柄: " + handle;
     }
-    const auto truncated = found->second->truncate(
+    const auto truncated = handle_ptr->truncate(
         parsed["length"].get<std::uint64_t>());
     if (!truncated) {
         return "文件截断失败: " + truncated.error().message;
@@ -5493,7 +5565,7 @@ std::string Agent::fs_truncate(std::string_view arguments) {
     nlohmann::json result = nlohmann::json::object();
     result["handle"] = handle;
     result["length"] = parsed["length"];
-    if (const auto info = found->second->stat()) {
+    if (const auto info = handle_ptr->stat()) {
         result["stat"] = file_stat_json(*info);
     }
     return result.dump();
@@ -5511,11 +5583,18 @@ std::string Agent::fs_stat(std::string_view arguments) {
         return "fs_stat 需要字符串参数 handle";
     }
     const std::string handle = parsed["handle"].get<std::string>();
-    const auto found = files_.find(handle);
-    if (found == files_.end()) {
+    std::shared_ptr<FileHandle> handle_ptr;
+    {
+        std::lock_guard<std::mutex> flock(files_mutex_);
+        const auto found = files_.find(handle);
+        if (found != files_.end()) {
+            handle_ptr = found->second;
+        }
+    }
+    if (!handle_ptr) {
         return "未知文件句柄: " + handle;
     }
-    const auto info = found->second->stat();
+    const auto info = handle_ptr->stat();
     if (!info) {
         return "文件状态读取失败: " + info.error().message;
     }
@@ -5536,7 +5615,11 @@ std::string Agent::fs_close(std::string_view arguments) {
         return "fs_close 需要字符串参数 handle";
     }
     const std::string handle = parsed["handle"].get<std::string>();
-    const std::size_t removed = files_.erase(handle);
+    std::size_t removed = 0;
+    {
+        std::lock_guard<std::mutex> flock(files_mutex_);
+        removed = files_.erase(handle);
+    }
     if (removed == 0) {
         return "未知文件句柄: " + handle;
     }
@@ -5607,11 +5690,18 @@ std::string Agent::fs_sync(std::string_view arguments) {
         data_only = parsed["data_only"].get<bool>();
     }
     const std::string handle = parsed["handle"].get<std::string>();
-    const auto found = files_.find(handle);
-    if (found == files_.end()) {
+    std::shared_ptr<FileHandle> handle_ptr;
+    {
+        std::lock_guard<std::mutex> flock(files_mutex_);
+        const auto found = files_.find(handle);
+        if (found != files_.end()) {
+            handle_ptr = found->second;
+        }
+    }
+    if (!handle_ptr) {
         return "未知文件句柄: " + handle;
     }
-    const auto synced = found->second->sync(data_only);
+    const auto synced = handle_ptr->sync(data_only);
     if (!synced) {
         return "文件同步失败: " + synced.error().message;
     }
@@ -5619,7 +5709,7 @@ std::string Agent::fs_sync(std::string_view arguments) {
     result["handle"] = handle;
     result["data_only"] = data_only;
     result["synced"] = true;
-    if (const auto info = found->second->stat()) {
+    if (const auto info = handle_ptr->stat()) {
         result["stat"] = file_stat_json(*info);
     }
     return result.dump();
@@ -6049,18 +6139,23 @@ std::string Agent::schedule_timer(std::string_view arguments) {
     }
     const std::int64_t due = agent_now_unix_ms() + delay;
     std::string id;
+    const std::string cur_sid = current_session_id();
     {
         std::lock_guard lock(timers_mutex_);
         id = "timer-" + std::to_string(next_timer_id_++);
         Timer timer;
         timer.id = id;
+        timer.session_id = cur_sid;
+        if (!cur_sid.empty()) {
+            loaded_timer_sessions_.insert(cur_sid);
+        }
         timer.prompt = prompt;
         timer.due_unix_ms = due;
         timer.every_ms = every_ms;
         timer.remaining_runs = remaining_runs;
         timers_.push_back(std::move(timer));
     }
-    persist_timers();
+    persist_timers_for(cur_sid);
     nlohmann::json result = nlohmann::json::object();
     result["timer_id"] = id;
     result["delay_ms"] = delay;
@@ -6143,12 +6238,15 @@ std::string Agent::update_timer(std::string_view arguments) {
         }
     }
     const std::int64_t now = agent_now_unix_ms();
+    const std::string cur_sid = current_session_id();
     Timer updated;
     {
         std::lock_guard lock(timers_mutex_);
         const auto found = std::find_if(
             timers_.begin(), timers_.end(),
-            [&](const Timer &timer) { return timer.id == id; });
+            [&](const Timer &timer) {
+                return timer.session_id == cur_sid && timer.id == id;
+            });
         if (found == timers_.end()) {
             return "未知 timer_id: " + id;
         }
@@ -6183,7 +6281,7 @@ std::string Agent::update_timer(std::string_view arguments) {
         }
         updated = *found;
     }
-    persist_timers();
+    persist_timers_for(cur_sid);
     nlohmann::json result = nlohmann::json::object();
     result["timer_id"] = updated.id;
     result["due_unix_ms"] = updated.due_unix_ms;
@@ -6210,19 +6308,23 @@ std::string Agent::cancel_timer(std::string_view arguments) {
         return "cancel_timer 需要字符串参数 timer_id";
     }
     const std::string id = parsed["timer_id"].get<std::string>();
+    const std::string cur_sid = current_session_id();
     bool cancelled = false;
     {
         std::lock_guard lock(timers_mutex_);
         for (auto it = timers_.begin(); it != timers_.end(); ++it) {
-            if (it->id == id) {
+            if (it->id == id && it->session_id == cur_sid) {
                 timers_.erase(it);
+                if (!cur_sid.empty()) {
+            loaded_timer_sessions_.insert(cur_sid);
+        }
                 cancelled = true;
                 break;
             }
         }
     }
     if (cancelled) {
-        persist_timers();
+        persist_timers_for(cur_sid);
         nlohmann::json result = nlohmann::json::object();
         result["cancelled"] = true;
         result["timer_id"] = id;
@@ -6237,10 +6339,14 @@ std::string Agent::list_timers(std::string_view arguments) {
         return "定时器工具未启用";
     }
     const std::int64_t now = agent_now_unix_ms();
+    const std::string cur_sid = current_session_id();
     nlohmann::json timers = nlohmann::json::array();
     {
         std::lock_guard lock(timers_mutex_);
         for (const Timer &timer : timers_) {
+            if (timer.session_id != cur_sid) {
+                continue;
+            }
             nlohmann::json item = nlohmann::json::object();
             item["timer_id"] = timer.id;
             item["due_unix_ms"] = timer.due_unix_ms;
@@ -6286,46 +6392,59 @@ std::optional<Agent::Timer> Agent::take_due_timer(
         }
     }
     if (taken) {
-        persist_timers();
+        persist_timers_for(taken->session_id);
     }
     return taken;
 }
 
-void Agent::persist_timers() const {
+void Agent::persist_timers_for(std::string_view session_id) const {
     if (!settings_.timer_save) {
         return;
     }
-    nlohmann::json payload = nlohmann::json::object();
+    const std::string target_sid(session_id);
+    nlohmann::json items = nlohmann::json::array();
+    std::uint64_t next_id_snapshot = 1;
     {
         std::lock_guard lock(timers_mutex_);
-        payload["next_id"] = next_timer_id_;
-        nlohmann::json items = nlohmann::json::array();
+        next_id_snapshot = next_timer_id_;
         for (const Timer &timer : timers_) {
-            items.push_back({
-                {"timer_id", timer.id},
-                {"prompt", timer.prompt},
-                {"due_unix_ms", timer.due_unix_ms},
-                {"every_ms", timer.every_ms},
-                {"remaining_runs", timer.remaining_runs},
-                {"paused", timer.paused},
-                {"status", "pending"},
-            });
+            if (timer.session_id == target_sid) {
+                items.push_back({
+                    {"timer_id", timer.id},
+                    {"prompt", timer.prompt},
+                    {"due_unix_ms", timer.due_unix_ms},
+                    {"every_ms", timer.every_ms},
+                    {"remaining_runs", timer.remaining_runs},
+                    {"paused", timer.paused},
+                    {"status", "pending"},
+                });
+            }
         }
-        payload["timers"] = std::move(items);
     }
+    // 只写被修改的这一个会话桶（空桶写空列表防复活已删 timer，绝不触碰其它会话键）；
+    // 兼容无 session_id 的纯内存测试：仅当桶非空时写空 sid 回调。
+    if (target_sid.empty() && items.empty()) {
+        return;
+    }
+    nlohmann::json payload = {
+        {"next_id", next_id_snapshot},
+        {"timers", std::move(items)},
+    };
     try {
-        (void)settings_.timer_save(payload.dump());
+        (void)settings_.timer_save(target_sid, payload.dump());
     } catch (...) {
     }
 }
 
-void Agent::reload_timers() {
+void Agent::reload_timers(std::string_view session_id) {
+    const std::string target_sid =
+        session_id.empty() ? current_session_id() : std::string(session_id);
     if (!settings_.timer_load) {
         return;
     }
     std::string raw;
     try {
-        raw = settings_.timer_load();
+            raw = settings_.timer_load(target_sid);
     } catch (...) {
         raw.clear();
     }
@@ -6439,8 +6558,17 @@ void Agent::reload_timers() {
     }
     {
         std::lock_guard lock(timers_mutex_);
-        timers_ = std::move(loaded);
-        next_timer_id_ = std::max(next_id, highest + 1);
+        std::erase_if(timers_, [&](const Timer &t) {
+            return t.session_id == target_sid;
+        });
+        for (auto &timer : loaded) {
+            timer.session_id = target_sid;
+            timers_.push_back(std::move(timer));
+        }
+        if (!target_sid.empty()) {
+            loaded_timer_sessions_.insert(target_sid);
+        }
+        next_timer_id_ = std::max(next_timer_id_, std::max(next_id, highest + 1));
     }
 }
 
@@ -6459,8 +6587,15 @@ std::optional<std::int64_t> Agent::next_timer_due_unix_ms() const {
 }
 
 std::size_t Agent::pending_timer_count() const {
+    const std::string cur_sid = current_session_id();
     std::lock_guard lock(timers_mutex_);
-    return timers_.size();
+    std::size_t count = 0;
+    for (const Timer &timer : timers_) {
+        if (timer.session_id == cur_sid) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 std::string Agent::process_list(std::string_view arguments) {
@@ -6629,7 +6764,10 @@ std::string Agent::process_tree(std::string_view arguments) {
     return result.dump();
 }
 
-void Agent::cleanup_files() { files_.clear(); }
+void Agent::cleanup_files() {
+    std::lock_guard<std::mutex> flock(files_mutex_);
+    files_.clear();
+}
 
 void Agent::cleanup_watches() {
     for (auto &entry : watches_) {
@@ -9327,9 +9465,14 @@ bool Agent::run_turn_with_media(std::string_view wish,
 
 std::string Agent::list_shell_jobs(std::string_view arguments) {
     (void)arguments;
+    const std::string cur_sid = current_session_id();
     nlohmann::json jobs = nlohmann::json::array();
     std::lock_guard lock(jobs_mutex_);
     for (const auto &[id, job] : jobs_) {
+        if (!cur_sid.empty() && !job->owner_session_id.empty() &&
+            job->owner_session_id != cur_sid) {
+            continue;
+        }
         nlohmann::json item = nlohmann::json::object();
         item["job_id"] = id;
         {
