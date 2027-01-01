@@ -199,123 +199,60 @@ int main() {
     }
 
     {
+        // 实验期零兼容铁律（schema v2）：旧 user_version=1 库打开时直接删库重建为 v2，
+        // 旧数据丢弃并创建 usage_ledger 表，绝不执行历史 ALTER 补列。
         const std::filesystem::path migration_root =
             std::filesystem::temp_directory_path() /
-            ("libliui-jing-schema-test-" +
-             std::to_string(static_cast<long long>(::getpid())));
-        std::filesystem::remove_all(migration_root, error);
-        std::string migrated_session;
+            ("libliui-jing-schema-v2-" + std::to_string(::getpid()));
+        std::error_code m_ec;
+        std::filesystem::remove_all(migration_root, m_ec);
         {
-            auto opened =
-                jing::SessionStore::open(migration_root.string());
-            check(opened.has_value(), "open schema test store");
-            if (opened) {
-                jing::SessionStore store = std::move(*opened);
-                check(store.create_new(), "create schema test session");
-                migrated_session = store.current_id();
-                check(store.append(jing::Entry::Channel::conversation,
-                                   jing::Entry::Kind::user, "你",
-                                   "迁移前事件"),
-                      "append schema test event");
-                check(store.begin_operation(
-                          "call-schema", "shell", "printf hello",
-                          "{}", "/tmp", "/tmp",
-                          store.newest_entry_id()) &&
-                          store.finish_operation(
-                              "call-schema",
-                              store.newest_entry_id(), 1234),
-                      "create schema test operation");
-                check(store.add_backup_record(
-                          "git", "/tmp/repo", "/tmp/workspace",
-                          "deadbeef", "schema test backup",
-                          migrated_session, 0, "agent")
-                          .has_value(),
-                      "create schema test backup");
-                check(store.set_permission_mode("full_access"),
-                      "write schema test permission mode");
+            auto st_open = jing::SessionStore::open(migration_root.string());
+            check(st_open.has_value(), "v2 store initial open succeeds");
+            if (st_open) {
+                (void)st_open->create_new();
+                (void)st_open->append(jing::Entry::Channel::conversation, jing::Entry::Kind::user, "旧版本数据", "应当随删库重建清空");
             }
         }
-        const std::filesystem::path database =
-            migration_root / "jing.sqlite3";
-        const bool downgraded = exec_sql(
-            database,
-            "DROP INDEX IF EXISTS sessions_parent;"
-            "ALTER TABLE sessions DROP COLUMN parent_id;"
-            "ALTER TABLE sessions DROP COLUMN archived;"
-            "ALTER TABLE events DROP COLUMN artifact_id;"
-            "ALTER TABLE session_settings DROP COLUMN permission_mode;"
-            "ALTER TABLE session_settings DROP COLUMN prompt_tokens;"
-            "ALTER TABLE operations DROP COLUMN boot_id;"
-            "ALTER TABLE operations DROP COLUMN pid;"
-            "ALTER TABLE backups DROP COLUMN origin;"
-            "ALTER TABLE backups DROP COLUMN turn_anchor_seq;"
-            "ALTER TABLE backups DROP COLUMN verified_at;"
-            "ALTER TABLE backups DROP COLUMN verification;"
-            "ALTER TABLE backups DROP COLUMN deleted_at;"
-            "ALTER TABLE backups DROP COLUMN deletion_note;"
-            "ALTER TABLE jobs DROP COLUMN owner_boot_id;"
-            "ALTER TABLE jobs DROP COLUMN owner_pid;"
-            "ALTER TABLE jobs DROP COLUMN owner_started_at;"
-            "ALTER TABLE jobs DROP COLUMN progress;"
-            "ALTER TABLE jobs DROP COLUMN cancel_requested;");
-        check(downgraded, "simulate old SQLite schema");
-        auto reopened =
-            jing::SessionStore::open(migration_root.string());
-        check(reopened.has_value(), "reopen old SQLite schema");
-        if (reopened) {
-            jing::SessionStore store = std::move(*reopened);
-            check(store.switch_to(migrated_session),
-                  "switch to schema test session");
-            const auto backup = store.latest_backup("git");
-            check(backup && backup->ref == "deadbeef" &&
-                      backup->origin == "manual" &&
-                      backup->verification.empty(),
-                  "schema migration restores backup columns");
-            const auto operation =
-                store.operation("call-schema");
-            check(operation && operation->tool == "shell" &&
-                      operation->boot_id.empty() &&
-                      operation->pid == 0,
-                  "schema migration restores operation columns");
-            check(store.permission_mode_setting() ==
-                      "workspace_write",
-                  "schema migration restores permission mode");
-            check(store.prompt_tokens_setting() == 0,
-                  "schema migration defaults prompt tokens to zero");
-            check(store.entries().size() == 1 &&
-                      store.entries().front().artifact_id.empty(),
-                  "schema migration preserves events");
-            const auto sessions = store.sessions();
-            check(!sessions.empty() &&
-                      sessions.front().parent_id.empty() &&
-                      !sessions.front().archived,
-                  "schema migration restores session columns");
-            for (const auto &[table, column] :
-                 std::initializer_list<
-                     std::pair<std::string_view, std::string_view>>{
-                     {"events", "artifact_id"},
-                     {"sessions", "parent_id"},
-                     {"sessions", "archived"},
-                     {"session_settings", "permission_mode"},
-                     {"session_settings", "prompt_tokens"},
-                     {"operations", "boot_id"},
-                     {"operations", "pid"},
-                     {"backups", "origin"},
-                     {"backups", "turn_anchor_seq"},
-                     {"backups", "verified_at"},
-                     {"backups", "verification"},
-                     {"backups", "deleted_at"},
-                     {"backups", "deletion_note"},
-                     {"jobs", "owner_boot_id"},
-                     {"jobs", "owner_pid"},
-                     {"jobs", "owner_started_at"},
-                     {"jobs", "progress"},
-                     {"jobs", "cancel_requested"}}) {
-                check(has_column(database, table, column),
-                      "schema migration adds expected column");
+        // 将 user_version 改回 1 模拟旧版库文件，再次 open 应直接删库重建为 2。
+        {
+            sqlite3 *raw = nullptr;
+            if (::sqlite3_open((migration_root / "jing.sqlite3").c_str(), &raw) == SQLITE_OK && raw) {
+                (void)::sqlite3_exec(raw, "PRAGMA user_version = 1;", nullptr, nullptr, nullptr);
+            }
+            if (raw) ::sqlite3_close(raw);
+        }
+        {
+            auto st_reopen = jing::SessionStore::open(migration_root.string());
+            check(st_reopen.has_value(), "v1 stale store opens cleanly by rebuild");
+            if (st_reopen) {
+                check(st_reopen->sessions().empty(),
+                      "stale v1 data discarded on v2 rebuild (zero-migration policy)");
             }
         }
-        std::filesystem::remove_all(migration_root, error);
+        {
+            sqlite3 *raw = nullptr;
+            int uv = -1, has_ledger = 0;
+            if (::sqlite3_open((migration_root / "jing.sqlite3").c_str(), &raw) == SQLITE_OK && raw) {
+                sqlite3_stmt *st = nullptr;
+                if (::sqlite3_prepare_v2(raw, "PRAGMA user_version;", -1, &st, nullptr) == SQLITE_OK &&
+                    ::sqlite3_step(st) == SQLITE_ROW) {
+                    uv = ::sqlite3_column_int(st, 0);
+                }
+                if (st) ::sqlite3_finalize(st);
+                st = nullptr;
+                if (::sqlite3_prepare_v2(raw, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='usage_ledger';",
+                                         -1, &st, nullptr) == SQLITE_OK &&
+                    ::sqlite3_step(st) == SQLITE_ROW) {
+                    has_ledger = ::sqlite3_column_int(st, 0);
+                }
+                if (st) ::sqlite3_finalize(st);
+            }
+            if (raw) ::sqlite3_close(raw);
+            check(uv == 2 && has_ledger == 1,
+                  "rebuilt database has PRAGMA user_version=2 and usage_ledger table");
+        }
+        std::filesystem::remove_all(migration_root, m_ec);
     }
 
     {
@@ -347,7 +284,7 @@ int main() {
         const std::filesystem::path database = dir / "jing.sqlite3";
         check(exec_sql(
                   database,
-                  "PRAGMA user_version = 1;"
+                  "PRAGMA user_version = 2;"
                   "CREATE TABLE t(x TEXT);"
                   "INSERT INTO t VALUES('x');"),
               "seed corruptible database");
@@ -667,47 +604,7 @@ int main() {
               "backup reference persists across reopen");
     }
 
-    {
-        const std::filesystem::path legacy_root =
-            std::filesystem::temp_directory_path() /
-            ("libliui-jing-legacy-test-" +
-             std::to_string(static_cast<long long>(::getpid())));
-        std::filesystem::remove_all(legacy_root, error);
-        const std::filesystem::path sessions =
-            legacy_root / "sessions";
-        std::filesystem::create_directories(sessions, error);
-        const std::string id = "legacy-session";
-        {
-            std::ofstream meta(sessions / (id + ".meta.json"));
-            meta << R"({"id":"legacy-session","title":"旧会话",
-                        "created_at":1000,"updated_at":2000,
-                        "entry_count":2})";
-            std::ofstream log(sessions / (id + ".jsonl"));
-            log << R"({"id":1,"channel":"conversation","kind":"user","title":"你","text":"旧的本地日志"})"
-                << '\n';
-            log << R"({"id":2,"channel":"conversation","kind":"assistant","title":"景","text":"迁移成功"})"
-                << '\n';
-            std::ofstream history(sessions / (id + ".agent.json"));
-            history << R"([{"role":"user","content":"旧的本地日志"}])";
-        }
-        auto opened =
-            jing::SessionStore::open(legacy_root.string());
-        check(opened.has_value(), "open legacy migration store");
-        if (opened) {
-            jing::SessionStore store = std::move(*opened);
-            check(store.sessions().size() == 1 &&
-                      store.sessions().front().id == id,
-                  "legacy session metadata migrated");
-            check(store.switch_to(id), "legacy session switches");
-            check(store.entries().size() == 2,
-                  "legacy JSONL entries migrated");
-            check(store.agent_history().size() == 1,
-                  "legacy Agent history migrated");
-            check(!store.search("旧的本地日志").empty(),
-                  "migrated entries enter the FTS index");
-        }
-        std::filesystem::remove_all(legacy_root, error);
-    }
+
 
     {
         const std::filesystem::path artifact_root =
@@ -2271,7 +2168,7 @@ int main() {
                 ::sqlite3_finalize(st);
                 ::sqlite3_close(raw_db);
             }
-            check(uv == 1, "PRAGMA user_version stays unchanged at 1 (no destructive migration)");
+            check(uv == 2, "PRAGMA user_version is 2 for usage_ledger schema");
         }
 
         std::filesystem::remove_all(cas_root, ec);

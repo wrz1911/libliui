@@ -10161,6 +10161,29 @@ void App::drain_events() {
                                         usage["prompt_cache_miss_tokens"]
                                             .get<std::int64_t>());
                             }
+                            {
+                                // NT-05：摘要/merge 增量计入回合累计口径（不加 turn_requests_，不改 context_tokens_）。
+                                const auto read_nn = [&](const char *k) -> std::int64_t {
+                                    if (usage.contains(k) && usage[k].is_number_integer()) {
+                                        return std::max<std::int64_t>(
+                                            0, usage[k].get<std::int64_t>());
+                                    }
+                                    return 0;
+                                };
+                                const std::int64_t sp = read_nn("summary_prompt_tokens");
+                                const std::int64_t sc = read_nn("summary_completion_tokens");
+                                const std::int64_t sh = read_nn("summary_cached_tokens");
+                                if (sp > 0 || sc > 0) {
+                                    turn_prompt_tokens_ += sp;
+                                    turn_completion_tokens_ += sc;
+                                    if (sh > 0) {
+                                        turn_cache_reported_ = true;
+                                        turn_cached_tokens_ += sh;
+                                    }
+                                    turn_cache_miss_reported_ = true;
+                                    turn_cache_miss_tokens_ += sp > sh ? (sp - sh) : 0;
+                                }
+                            }
                             if (usage.contains("turn_failed_attempts") &&
                                 usage["turn_failed_attempts"]
                                     .is_number_integer()) {

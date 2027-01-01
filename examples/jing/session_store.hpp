@@ -206,6 +206,23 @@ struct ArtifactInfo {
  * Legacy sessions/<id>.{meta.json,jsonl,agent.json} are imported once when
  * the database has no sessions.
  */
+// R4 模型与摘要用量台账记录（每次实际模型/摘要尝试一行，回合末单事务批量落库）。
+struct UsageLedgerRecord {
+    std::string session_id;
+    std::int64_t created_at_ms = 0;
+    std::string kind;
+    std::string provider;
+    std::string model;
+    std::uint64_t prompt_tokens = 0;
+    std::uint64_t completion_tokens = 0;
+    std::uint64_t cached_tokens = 0;
+    std::uint64_t total_tokens = 0;
+    std::int64_t elapsed_ms = 0;
+    int http_status = 0;
+    bool ok = false;
+    std::string request_id;
+};
+
 class SessionStore {
 public:
     static std::expected<SessionStore, std::string>
@@ -320,6 +337,7 @@ public:
     [[nodiscard]] std::optional<std::string>
     app_setting(std::string_view key) const;
     bool set_app_setting(std::string_view key, std::string_view value);
+    bool record_usage_ledger(const std::vector<UsageLedgerRecord> &records);
     bool begin_operation(std::string_view call_id,
                          std::string_view tool,
                          std::string_view command,
@@ -579,10 +597,6 @@ private:
     SessionStore() = default;
 
     bool ensure_schema();
-    bool migrate_legacy();
-    // One-time migration: zlib-compress legacy plain-text history values in
-    // user_checkpoints / session_state (marked in app_settings).
-    bool compress_legacy_histories();
     // FTS5 keeps one b-tree segment per flush; after thousands of appended
     // events the index is ~40% larger than needed. Merging (optimize) and
     // vacuuuming every fts_optimize_event_delta events keeps the database
@@ -607,7 +621,6 @@ private:
     read_entries_with_artifacts(std::string_view session_id) const;
 
     std::filesystem::path root_;
-    std::filesystem::path sessions_dir_;
     // Recursive: public methods hold it while calling other public helpers
     // (append -> put_artifact, switch_to -> thaw_archived_session, ...).
     std::shared_ptr<std::recursive_mutex> mutex_ =

@@ -106,6 +106,41 @@ void JingRpcHub::enqueue_line(
         if (conn->queued_bytes + bytes > kMaxClientQueueBytes ||
             conn->write_queue.size() >= kMaxClientQueueLines) {
             if (droppable) {
+                // NT-08：队列满时优先合并队尾同类相邻 delta 文本，绝不挖洞丢字；
+                // 新建 shared_ptr 替换队尾（不原地改广播共享字符串）。
+                if (!conn->write_queue.empty()) {
+                    const auto back_line = conn->write_queue.back();
+                    try {
+                        const nlohmann::json new_j = nlohmann::json::parse(*line);
+                        const nlohmann::json back_j =
+                            nlohmann::json::parse(*back_line);
+                        if (is_droppable_payload(new_j) &&
+                            is_droppable_payload(back_j) &&
+                            new_j.value("event", std::string{}) ==
+                                back_j.value("event", std::string{}) &&
+                            new_j.contains("text") &&
+                            new_j["text"].is_string() &&
+                            back_j.contains("text") &&
+                            back_j["text"].is_string()) {
+                            nlohmann::json merged = back_j;
+                            merged["text"] =
+                                back_j["text"].get<std::string>() +
+                                new_j["text"].get<std::string>();
+                            auto merged_line = make_line(merged);
+                            const std::size_t new_total =
+                                conn->queued_bytes - back_line->size() +
+                                merged_line->size();
+                            if (new_total <= kMaxClientQueueBytes) {
+                                conn->queued_bytes = new_total;
+                                conn->write_queue.back() =
+                                    std::move(merged_line);
+                                conn->write_cv.notify_one();
+                                return;
+                            }
+                        }
+                    } catch (...) {
+                    }
+                }
                 conn->dropped.fetch_add(1);
                 return;
             }
@@ -333,7 +368,7 @@ void JingRpcHub::spawn_client_writer(
             };
             bool failed = false;
             for (;;) {
-                std::shared_ptr<const std::string> line;
+                std::string batch;
                 {
                     std::unique_lock lock(conn->write_mutex);
                     conn->write_cv.wait(lock, [&] {
@@ -344,14 +379,25 @@ void JingRpcHub::spawn_client_writer(
                         conn->writer_closing) {
                         break;
                     }
-                    line = std::move(conn->write_queue.front());
-                    conn->write_queue.pop_front();
-                    conn->queued_bytes -= line->size();
+                    std::size_t popped = 0;
+                    while (!conn->write_queue.empty() && popped < 64) {
+                        auto item = std::move(conn->write_queue.front());
+                        conn->write_queue.pop_front();
+                        if (item && !item->empty()) {
+                            batch.append(*item);
+                            conn->queued_bytes -= item->size();
+                            ++popped;
+                            if (batch.size() >= 256 * 1024) {
+                                break;
+                            }
+                        }
+                    }
                 }
-                if (!line || line->empty()) {
+                if (batch.empty()) {
                     continue;
                 }
-                if (!write_line(conn->write_fd, *line)) {
+                // NT-08：批量拼接一次写出（内部自带短写/EAGAIN 循环），减少逐行 syscall。
+                if (!write_line(conn->write_fd, batch)) {
                     failed = true;
                     break;
                 }

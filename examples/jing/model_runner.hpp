@@ -2,7 +2,10 @@
 
 #include "agent.hpp"
 
+#include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
 #include <functional>
 #include <string>
 #include <vector>
@@ -67,6 +70,10 @@ public:
         std::function<void(const ModelRequestDiagnostics &snapshot)> on_attempt;
         // 每次确认失败（含空响应转失败后）回调一次，供上层累计 turn_failed_attempts。
         std::function<void()> on_failed_attempt;
+        // 每次 HTTP/模型尝试结束后回调（含成功与失败尝试），附本次实际请求模型名，供用量台账逐次记录。
+        std::function<void(const ModelTurnResult &result, const std::string &model)> on_attempt_result;
+        // 可选：判断两个候选模型是否同一 provider（用于同 provider 400/401/402 不盲目切候选门控）。
+        std::function<bool(const std::string &, const std::string &)> same_provider_route;
         // 非配额自愈钩子：在普通重试退避判定之前调用。返回 true 表示调用方已完成
         // 原地修复（如压缩历史、重建 request["messages"]、剥离不兼容参数）并要求立即重试，
         // 不消耗 attempt 重试配额。context_retries 由 ModelRunner 按候选模型重置并传入。
@@ -78,6 +85,9 @@ public:
     };
 
     explicit ModelRunner(StreamFn stream = {});
+
+    // 立即中断正在进行的退避等待（线程安全，锁内改标志后 notify_all）。
+    void cancel_backoff() noexcept;
 
     // 单次流式请求（不重试）。支持通过可选 hooks.invoke 走宿主回调，或默认直走流式 HTTP。
     [[nodiscard]] ModelTurnResult run_once(
@@ -98,6 +108,9 @@ public:
 
 private:
     StreamFn stream_;
+    mutable std::mutex backoff_mutex_;
+    mutable std::condition_variable backoff_cv_;
+    mutable std::atomic<bool> backoff_cancelled_{false};
 };
 
 } // namespace jing

@@ -1,5 +1,8 @@
 #include "model_runner.hpp"
 
+#include <condition_variable>
+#include <mutex>
+
 #include <algorithm>
 #include <chrono>
 #include <thread>
@@ -215,6 +218,7 @@ ModelTurnResult ModelRunner::run_with_retries(
         return last_result;
     };
 
+    backoff_cancelled_.store(false, std::memory_order_relaxed);
     for (std::size_t ci = 0; ci < candidates.size(); ++ci) {
         const std::string candidate = candidates[ci];
         if (candidate != current_model) {
@@ -238,6 +242,9 @@ ModelTurnResult ModelRunner::run_with_retries(
             last_error = r.error;
             last_result = std::move(r);
             last_result.attempts = all_attempts;
+            if (hooks.on_attempt_result) {
+                hooks.on_attempt_result(last_result, current_model);
+            }
 
             if (last_result.ok) {
                 candidate_done = true;
@@ -286,11 +293,16 @@ ModelTurnResult ModelRunner::run_with_retries(
             const auto deadline =
                 std::chrono::steady_clock::now() +
                 std::chrono::milliseconds(delay_ms);
-            while (std::chrono::steady_clock::now() < deadline) {
-                if (cancelled && cancelled()) {
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            {
+                std::unique_lock<std::mutex> lock(backoff_mutex_);
+                backoff_cv_.wait_until(lock, deadline, [&] {
+                    return backoff_cancelled_.load(std::memory_order_relaxed) ||
+                           (cancelled && cancelled());
+                });
+            }
+            if (backoff_cancelled_.load(std::memory_order_relaxed)) {
+                backoff_cancelled_.store(false, std::memory_order_relaxed);
+                return finish_fail("已取消", ModelErrorKind::cancelled);
             }
             if (cancelled && cancelled()) {
                 return finish_fail("已取消", ModelErrorKind::cancelled);
@@ -306,6 +318,15 @@ ModelTurnResult ModelRunner::run_with_retries(
             ci + 1 >= candidates.size()) {
             break;
         }
+        // NT-04：同 provider 的 400/401/402 属确定性参数/鉴权/余额错误，换同账号下一候选
+        // 只会重复失败并掩盖主根因——直接终止候选链保留当前根因错误。
+        if (last_diag.http_status == 400 || last_diag.http_status == 401 ||
+            last_diag.http_status == 402) {
+            if (hooks.same_provider_route &&
+                hooks.same_provider_route(current_model, candidates[ci + 1])) {
+                break;
+            }
+        }
         if (hooks.on_retry_notice) {
             hooks.on_retry_notice(
                 "模型 " + current_model + " 请求失败，切换到备用模型 " +
@@ -315,6 +336,14 @@ ModelTurnResult ModelRunner::run_with_retries(
     }
 
     return finish_fail(last_error, ModelErrorKind::none);
+}
+
+void ModelRunner::cancel_backoff() noexcept {
+    {
+        std::lock_guard<std::mutex> lock(backoff_mutex_);
+        backoff_cancelled_.store(true, std::memory_order_relaxed);
+    }
+    backoff_cv_.notify_all();
 }
 
 } // namespace jing

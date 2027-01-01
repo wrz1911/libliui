@@ -43,7 +43,7 @@ constexpr std::uint64_t default_database_limit_bytes =
     1024ull * 1024ull * 1024ull;
 constexpr std::uint64_t default_artifact_limit_bytes =
     512ull * 1024ull * 1024ull;
-constexpr int session_schema_version = 1;
+constexpr int session_schema_version = 2;
 constexpr std::size_t max_job_result_bytes = 8u * 1024u * 1024u;
 constexpr const char *sqlite_cache_pragma =
     "PRAGMA cache_size=-65536;";
@@ -258,13 +258,6 @@ std::string new_session_id() {
            std::to_string(++session_counter);
 }
 
-std::string view_string(const nlohmann::json &value, const char *key) {
-    if (!value.is_object() || !value.contains(key) ||
-        !value[key].is_string()) {
-        return {};
-    }
-    return value[key].get<std::string>();
-}
 
 // 去除字符串末尾不完整的 UTF-8 序列字节（合法 UTF-8 原样返回；仅用于纯文本标题列，绝不触碰压缩 BLOB）。
 std::string trim_incomplete_utf8_tail(std::string s) {
@@ -382,14 +375,6 @@ Entry::Kind parse_kind(std::string_view value) {
     return Entry::Kind::assistant;
 }
 
-std::string read_file(const std::filesystem::path &path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        return {};
-    }
-    return std::string((std::istreambuf_iterator<char>(file)),
-                       std::istreambuf_iterator<char>());
-}
 
 bool exec_sql(sqlite3 *db, const char *sql, std::string *error = nullptr) {
     if (db == nullptr) {
@@ -789,7 +774,6 @@ SessionStore::open(std::string_view root) {
     if (error) {
         return std::unexpected("不能解析会话目录: " + error.message());
     }
-    store.sessions_dir_ = store.root_ / "sessions";
     std::filesystem::create_directories(store.root_, error);
     if (error) {
         return std::unexpected("不能创建会话目录: " + error.message());
@@ -921,9 +905,11 @@ SessionStore::open(std::string_view root) {
         !exec_sql(store.db_, sqlite_cache_pragma, &sql_error) ||
         !exec_sql(store.db_, sqlite_mmap_pragma, &sql_error) ||
         !store.ensure_schema() || !store.ensure_archive() ||
-        !store.migrate_legacy() || !store.compress_legacy_histories() ||
         !store.maybe_optimize_search_index() ||
-        !exec_sql(store.db_, "PRAGMA user_version = 1;", &sql_error)) {
+        !exec_sql(store.db_,
+                  (std::string("PRAGMA user_version = ") +
+                   std::to_string(session_schema_version) + ";").c_str(),
+                  &sql_error)) {
         return std::unexpected("会话数据库初始化失败: " +
                                (sql_error.empty() ? "schema/migration error"
                                                   : sql_error));
@@ -934,7 +920,6 @@ SessionStore::open(std::string_view root) {
 
 SessionStore::SessionStore(SessionStore &&other) noexcept
     : root_(std::move(other.root_)),
-      sessions_dir_(std::move(other.sessions_dir_)),
       mutex_(std::move(other.mutex_)),
       db_(std::exchange(other.db_, nullptr)),
       summaries_(std::move(other.summaries_)),
@@ -965,7 +950,6 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
             sqlite3_close(db_);
         }
         root_ = std::move(other.root_);
-        sessions_dir_ = std::move(other.sessions_dir_);
         mutex_ = std::move(other.mutex_);
         db_ = std::exchange(other.db_, nullptr);
         summaries_ = std::move(other.summaries_);
@@ -1199,447 +1183,27 @@ bool SessionStore::ensure_schema() {
                 new.workspace_root, new.cwd, new.call_id
             );
         END;
+        CREATE TABLE IF NOT EXISTS usage_ledger(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL,
+            prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            completion_tokens INTEGER NOT NULL DEFAULT 0,
+            cached_tokens INTEGER NOT NULL DEFAULT 0,
+            total_tokens INTEGER NOT NULL DEFAULT 0,
+            elapsed_ms INTEGER NOT NULL DEFAULT 0,
+            http_status INTEGER NOT NULL DEFAULT 0,
+            ok INTEGER NOT NULL DEFAULT 0,
+            request_id TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_usage_ledger_session
+            ON usage_ledger(session_id, id);
     )SQL";
     if (!exec_sql(db_, schema, &error)) {
         return false;
-    }
-    Statement columns(db_, "PRAGMA table_info(events)");
-    if (!columns) {
-        return false;
-    }
-    bool has_artifact = false;
-    while (columns.step_row()) {
-        if (column_text(columns.get(), 1) == "artifact_id") {
-            has_artifact = true;
-            break;
-        }
-    }
-    if (!has_artifact) {
-        if (!exec_sql(db_,
-                      "ALTER TABLE events ADD COLUMN artifact_id TEXT;",
-                      &error)) {
-            return false;
-        }
-    }
-    Statement artifact_columns(db_, "PRAGMA table_info(artifacts)");
-    if (!artifact_columns) {
-        return false;
-    }
-    bool has_content_hash = false;
-    while (artifact_columns.step_row()) {
-        if (column_text(artifact_columns.get(), 1) == "content_hash") {
-            has_content_hash = true;
-            break;
-        }
-    }
-    if (!has_content_hash) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE artifacts ADD COLUMN content_hash TEXT;",
-                &error) ||
-            !exec_sql(
-                db_,
-                "CREATE INDEX IF NOT EXISTS artifacts_content_hash "
-                "ON artifacts(content_hash);",
-                &error)) {
-            return false;
-        }
-    }
-    Statement session_columns(db_, "PRAGMA table_info(sessions)");
-    if (!session_columns) {
-        return false;
-    }
-    bool has_parent_id = false;
-    while (session_columns.step_row()) {
-        if (column_text(session_columns.get(), 1) == "parent_id") {
-            has_parent_id = true;
-            break;
-        }
-    }
-    if (!has_parent_id) {
-        if (!exec_sql(db_,
-                      "ALTER TABLE sessions ADD COLUMN parent_id TEXT;",
-                      &error)) {
-            return false;
-        }
-    }
-    Statement archived_columns(db_, "PRAGMA table_info(sessions)");
-    if (!archived_columns) {
-        return false;
-    }
-    bool has_archived = false;
-    while (archived_columns.step_row()) {
-        if (column_text(archived_columns.get(), 1) == "archived") {
-            has_archived = true;
-            break;
-        }
-    }
-    if (!has_archived) {
-        if (!exec_sql(db_,
-                      "ALTER TABLE sessions ADD COLUMN archived "
-                      "INTEGER NOT NULL DEFAULT 0;",
-                      &error)) {
-            return false;
-        }
-    }
-    {
-        // ARCH-6：同版本向后兼容补列 session_state.history_version（不提升 user_version，不重建库）。
-        bool has_history_version = false;
-        Statement state_cols(db_, "PRAGMA table_info(session_state)");
-        if (state_cols) {
-            while (state_cols.step_row()) {
-                if (column_text(state_cols.get(), 1) == "history_version") {
-                    has_history_version = true;
-                    break;
-                }
-            }
-        }
-        if (!has_history_version) {
-            if (!exec_sql(db_,
-                          "ALTER TABLE session_state ADD COLUMN "
-                          "history_version INTEGER NOT NULL DEFAULT 0;")) {
-                return false;
-            }
-        }
-    }
-    Statement settings_columns(db_, "PRAGMA table_info(session_settings)");
-    if (!settings_columns) {
-        return false;
-    }
-    bool has_permission_mode = false;
-    while (settings_columns.step_row()) {
-        if (column_text(settings_columns.get(), 1) == "permission_mode") {
-            has_permission_mode = true;
-            break;
-        }
-    }
-    if (!has_permission_mode) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE session_settings ADD COLUMN permission_mode "
-                "TEXT NOT NULL DEFAULT 'workspace_write';",
-                &error)) {
-            return false;
-        }
-    }
-    Statement goal_columns(db_, "PRAGMA table_info(session_settings)");
-    if (!goal_columns) {
-        return false;
-    }
-    bool has_goal = false;
-    while (goal_columns.step_row()) {
-        if (column_text(goal_columns.get(), 1) == "goal") {
-            has_goal = true;
-            break;
-        }
-    }
-    if (!has_goal) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE session_settings ADD COLUMN goal "
-                "TEXT NOT NULL DEFAULT '';",
-                &error)) {
-            return false;
-        }
-    }
-    Statement prompt_columns(db_, "PRAGMA table_info(session_settings)");
-    if (!prompt_columns) {
-        return false;
-    }
-    bool has_prompt_tokens = false;
-    while (prompt_columns.step_row()) {
-        if (column_text(prompt_columns.get(), 1) == "prompt_tokens") {
-            has_prompt_tokens = true;
-            break;
-        }
-    }
-    if (!has_prompt_tokens) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE session_settings ADD COLUMN prompt_tokens "
-                "INTEGER NOT NULL DEFAULT 0;",
-                &error)) {
-            return false;
-        }
-    }
-    {
-        Statement cursor_columns(db_, "PRAGMA table_info(session_settings)");
-        if (!cursor_columns) {
-            return false;
-        }
-        bool has_context_prefix_start = false;
-        bool has_context_bytes_per_token = false;
-        while (cursor_columns.step_row()) {
-            const std::string name =
-                column_text(cursor_columns.get(), 1);
-            if (name == "context_prefix_start") {
-                has_context_prefix_start = true;
-            } else if (name == "context_bytes_per_token") {
-                has_context_bytes_per_token = true;
-            }
-        }
-        if (!has_context_prefix_start &&
-            !exec_sql(
-                db_,
-                "ALTER TABLE session_settings ADD COLUMN "
-                "context_prefix_start INTEGER NOT NULL DEFAULT 0;",
-                &error)) {
-            return false;
-        }
-        if (!has_context_bytes_per_token &&
-            !exec_sql(
-                db_,
-                "ALTER TABLE session_settings ADD COLUMN "
-                "context_bytes_per_token REAL NOT NULL DEFAULT 0;",
-                &error)) {
-            return false;
-        }
-    }
-    Statement operation_columns(
-        db_, "PRAGMA table_info(operations)");
-    if (!operation_columns) {
-        return false;
-    }
-    bool has_boot_id = false;
-    bool has_pid = false;
-    while (operation_columns.step_row()) {
-        const std::string name =
-            column_text(operation_columns.get(), 1);
-        if (name == "boot_id") {
-            has_boot_id = true;
-        } else if (name == "pid") {
-            has_pid = true;
-        }
-    }
-    if (!has_boot_id) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE operations ADD COLUMN boot_id "
-                "TEXT NOT NULL DEFAULT '';",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_pid) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE operations ADD COLUMN pid INTEGER;",
-                &error)) {
-            return false;
-        }
-    }
-    Statement backup_columns(db_, "PRAGMA table_info(backups)");
-    if (!backup_columns) {
-        return false;
-    }
-    bool has_turn_anchor = false;
-    bool has_verified_at = false;
-    bool has_verification = false;
-    bool has_origin = false;
-    bool has_deleted_at = false;
-    bool has_deletion_note = false;
-    while (backup_columns.step_row()) {
-        const std::string name =
-            column_text(backup_columns.get(), 1);
-        if (name == "turn_anchor_seq") {
-            has_turn_anchor = true;
-        } else if (name == "origin") {
-            has_origin = true;
-        } else if (name == "verified_at") {
-            has_verified_at = true;
-        } else if (name == "verification") {
-            has_verification = true;
-        } else if (name == "deleted_at") {
-            has_deleted_at = true;
-        } else if (name == "deletion_note") {
-            has_deletion_note = true;
-        }
-    }
-    if (!has_origin) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE backups ADD COLUMN origin "
-                "TEXT NOT NULL DEFAULT 'manual';",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_turn_anchor) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE backups ADD COLUMN turn_anchor_seq "
-                "INTEGER NOT NULL DEFAULT 0;",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_verified_at) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE backups ADD COLUMN verified_at "
-                "INTEGER NOT NULL DEFAULT 0;",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_verification) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE backups ADD COLUMN verification "
-                "TEXT NOT NULL DEFAULT '';",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_deleted_at) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE backups ADD COLUMN deleted_at "
-                "INTEGER NOT NULL DEFAULT 0;",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_deletion_note) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE backups ADD COLUMN deletion_note "
-                "TEXT NOT NULL DEFAULT '';",
-                &error)) {
-            return false;
-        }
-    }
-    Statement job_columns(db_, "PRAGMA table_info(jobs)");
-    if (!job_columns) {
-        return false;
-    }
-    bool has_owner_boot_id = false;
-    bool has_owner_pid = false;
-    bool has_owner_started_at = false;
-    bool has_progress = false;
-    bool has_cancel_requested = false;
-    bool has_lease_expires_at = false;
-    while (job_columns.step_row()) {
-        const std::string name =
-            column_text(job_columns.get(), 1);
-        if (name == "owner_boot_id") {
-            has_owner_boot_id = true;
-        } else if (name == "owner_pid") {
-            has_owner_pid = true;
-        } else if (name == "owner_started_at") {
-            has_owner_started_at = true;
-        } else if (name == "progress") {
-            has_progress = true;
-        } else if (name == "cancel_requested") {
-            has_cancel_requested = true;
-        } else if (name == "lease_expires_at") {
-            has_lease_expires_at = true;
-        }
-    }
-    if (!has_owner_boot_id) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE jobs ADD COLUMN owner_boot_id "
-                "TEXT NOT NULL DEFAULT '';",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_owner_pid) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE jobs ADD COLUMN owner_pid "
-                "INTEGER NOT NULL DEFAULT 0;",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_owner_started_at) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE jobs ADD COLUMN owner_started_at "
-                "INTEGER NOT NULL DEFAULT 0;",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_progress) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE jobs ADD COLUMN progress "
-                "TEXT NOT NULL DEFAULT '';",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_cancel_requested) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE jobs ADD COLUMN cancel_requested "
-                "INTEGER NOT NULL DEFAULT 0;",
-                &error)) {
-            return false;
-        }
-    }
-    if (!has_lease_expires_at) {
-        if (!exec_sql(
-                db_,
-                "ALTER TABLE jobs ADD COLUMN lease_expires_at "
-                "INTEGER NOT NULL DEFAULT 0;",
-                &error)) {
-            return false;
-        }
-    }
-    {
-        Statement operation_columns(db_, "PRAGMA table_info(operations)");
-        if (!operation_columns) {
-            return false;
-        }
-        bool has_kind = false;
-        bool has_id = false;
-        bool has_hostname = false;
-        bool has_boot = false;
-        while (operation_columns.step_row()) {
-            const std::string name =
-                column_text(operation_columns.get(), 1);
-            if (name == "exec_host_kind") {
-                has_kind = true;
-            } else if (name == "exec_host_id") {
-                has_id = true;
-            } else if (name == "exec_hostname") {
-                has_hostname = true;
-            } else if (name == "exec_boot_id") {
-                has_boot = true;
-            }
-        }
-        if (!has_kind &&
-            !exec_sql(db_,
-                      "ALTER TABLE operations ADD COLUMN exec_host_kind "
-                      "TEXT NOT NULL DEFAULT 'unknown';",
-                      &error)) {
-            return false;
-        }
-        if (!has_id &&
-            !exec_sql(db_,
-                      "ALTER TABLE operations ADD COLUMN exec_host_id "
-                      "TEXT NOT NULL DEFAULT '';",
-                      &error)) {
-            return false;
-        }
-        if (!has_hostname &&
-            !exec_sql(db_,
-                      "ALTER TABLE operations ADD COLUMN exec_hostname "
-                      "TEXT NOT NULL DEFAULT '';",
-                      &error)) {
-            return false;
-        }
-        if (!has_boot &&
-            !exec_sql(db_,
-                      "ALTER TABLE operations ADD COLUMN exec_boot_id "
-                      "TEXT NOT NULL DEFAULT '';",
-                      &error)) {
-            return false;
-        }
     }
     std::int64_t operations = 0;
     std::int64_t indexed = 0;
@@ -2678,119 +2242,6 @@ bool SessionStore::vacuum_would_reclaim() const {
     return free_pages * 4 >= pages || free_pages * 4096 >= 4 * 1024 * 1024;
 }
 
-bool SessionStore::compress_legacy_histories() {
-    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    if (db_ == nullptr) {
-        return false;
-    }
-    if (const auto marker = app_setting("history_compression");
-        marker && *marker == "1") {
-        return true;
-    }
-    struct Pending {
-        std::string session_id;
-        std::int64_t key = 0;  // entry_seq for checkpoints
-        std::string compressed;
-    };
-    std::vector<Pending> checkpoint_updates;
-    std::vector<Pending> state_updates;
-    {
-        Statement select(
-            db_,
-            "SELECT session_id, entry_seq, history FROM user_checkpoints "
-            "WHERE typeof(history) = 'text' AND length(history) > 4096");
-        if (!select) {
-            return false;
-        }
-        while (select.step_row()) {
-            const std::string text = column_text(select.get(), 2);
-            const std::string compressed = compress_history(text);
-            if (compressed.empty()) {
-                continue;
-            }
-            Pending pending;
-            pending.session_id = column_text(select.get(), 0);
-            pending.key = sqlite3_column_int64(select.get(), 1);
-            pending.compressed = compressed;
-            checkpoint_updates.push_back(std::move(pending));
-        }
-    }
-    {
-        Statement select(
-            db_,
-            "SELECT session_id, history FROM session_state "
-            "WHERE typeof(history) = 'text' AND length(history) > 4096");
-        if (!select) {
-            return false;
-        }
-        while (select.step_row()) {
-            const std::string text = column_text(select.get(), 1);
-            const std::string compressed = compress_history(text);
-            if (compressed.empty()) {
-                continue;
-            }
-            Pending pending;
-            pending.session_id = column_text(select.get(), 0);
-            pending.compressed = compressed;
-            state_updates.push_back(std::move(pending));
-        }
-    }
-    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
-        return false;
-    }
-    bool ok = true;
-    for (const Pending &pending : checkpoint_updates) {
-        Statement update(
-            db_,
-            "UPDATE user_checkpoints SET history = ? "
-            "WHERE session_id = ? AND entry_seq = ?");
-        if (!update) {
-            ok = false;
-            break;
-        }
-        update.bind_blob(1, pending.compressed);
-        update.bind_text(2, pending.session_id);
-        update.bind_int64(3, pending.key);
-        if (!update.step_done()) {
-            ok = false;
-            break;
-        }
-    }
-    for (const Pending &pending : state_updates) {
-        if (!ok) {
-            break;
-        }
-        Statement update(
-            db_, "UPDATE session_state SET history = ? WHERE session_id = ?");
-        if (!update) {
-            ok = false;
-            break;
-        }
-        update.bind_blob(1, pending.compressed);
-        update.bind_text(2, pending.session_id);
-        if (!update.step_done()) {
-            ok = false;
-            break;
-        }
-    }
-    if (!ok) {
-        exec_sql(db_, "ROLLBACK;");
-        return false;
-    }
-    if (!exec_sql(db_, "COMMIT;")) {
-        exec_sql(db_, "ROLLBACK;");
-        return false;
-    }
-    (void)set_app_setting("history_compression", "1");
-    if (!checkpoint_updates.empty() || !state_updates.empty()) {
-        // Rewrite the file once so freed pages return to the filesystem.
-        std::string sql_error;
-        (void)exec_sql(db_, "PRAGMA wal_checkpoint(TRUNCATE);",
-                       &sql_error);
-        (void)exec_sql(db_, "VACUUM;", &sql_error);
-    }
-    return true;
-}
 
 bool SessionStore::import_session(std::string_view id,
                                   std::string_view title,
@@ -2888,6 +2339,57 @@ bool SessionStore::set_app_setting(std::string_view key,
     statement.bind_text(2, value);
     statement.bind_int64(3, now_ms());
     return statement.step_done();
+}
+
+bool SessionStore::record_usage_ledger(
+    const std::vector<UsageLedgerRecord> &records) {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
+    if (db_ == nullptr || records.empty()) {
+        return db_ != nullptr;
+    }
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        return false;
+    }
+    sqlite3_stmt *raw = nullptr;
+    static constexpr char kSql[] =
+        "INSERT INTO usage_ledger(session_id, created_at, kind, provider, model, "
+        "prompt_tokens, completion_tokens, cached_tokens, total_tokens, "
+        "elapsed_ms, http_status, ok, request_id) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)";
+    if (sqlite3_prepare_v2(db_, kSql, -1, &raw, nullptr) != SQLITE_OK ||
+        raw == nullptr) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    bool ok = true;
+    for (const auto &r : records) {
+        const std::string sid = r.session_id.empty() ? current_id_ : r.session_id;
+        sqlite3_bind_text(raw, 1, sid.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(raw, 2, r.created_at_ms > 0 ? r.created_at_ms : now_ms());
+        sqlite3_bind_text(raw, 3, r.kind.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(raw, 4, r.provider.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(raw, 5, r.model.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(raw, 6, static_cast<sqlite3_int64>(r.prompt_tokens));
+        sqlite3_bind_int64(raw, 7, static_cast<sqlite3_int64>(r.completion_tokens));
+        sqlite3_bind_int64(raw, 8, static_cast<sqlite3_int64>(r.cached_tokens));
+        sqlite3_bind_int64(raw, 9, static_cast<sqlite3_int64>(r.total_tokens));
+        sqlite3_bind_int64(raw, 10, r.elapsed_ms);
+        sqlite3_bind_int64(raw, 11, r.http_status);
+        sqlite3_bind_int64(raw, 12, r.ok ? 1 : 0);
+        sqlite3_bind_text(raw, 13, r.request_id.c_str(), -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(raw) != SQLITE_DONE) {
+            ok = false;
+            break;
+        }
+        sqlite3_reset(raw);
+        sqlite3_clear_bindings(raw);
+    }
+    sqlite3_finalize(raw);
+    if (!ok || !exec_sql(db_, "COMMIT;")) {
+        (void)exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    return true;
 }
 
 bool SessionStore::begin_operation(std::string_view call_id,
@@ -7117,168 +6619,5 @@ std::size_t SessionStore::load_previous_entries(std::size_t limit) {
     return older.size();
 }
 
-bool SessionStore::migrate_legacy() {
-    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    Statement count_statement(db_, "SELECT COUNT(*) FROM sessions");
-    if (!count_statement || !count_statement.step_row()) {
-        return false;
-    }
-    if (sqlite3_column_int64(count_statement.get(), 0) != 0) {
-        return true;
-    }
-    std::error_code error;
-    if (!std::filesystem::is_directory(sessions_dir_, error)) {
-        return true;
-    }
-    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
-        return false;
-    }
-    bool ok = true;
-    for (const auto &entry :
-         std::filesystem::directory_iterator(sessions_dir_, error)) {
-        if (error || !ok) {
-            break;
-        }
-        const std::string name = entry.path().filename().string();
-        if (!name.ends_with(".meta.json")) {
-            continue;
-        }
-        try {
-            const nlohmann::json meta =
-                nlohmann::json::parse(read_file(entry.path()));
-            const std::string id = view_string(meta, "id");
-            if (id.empty()) {
-                continue;
-            }
-            const std::string title =
-                view_string(meta, "title").empty()
-                    ? "新对话"
-                    : view_string(meta, "title");
-            const std::int64_t created =
-                meta.value("created_at", std::int64_t{0});
-            const std::int64_t updated =
-                meta.value("updated_at", created);
-            std::vector<Entry> entries;
-            std::ifstream file(
-                sessions_dir_ / (id + ".jsonl"), std::ios::binary);
-            std::string line;
-            while (std::getline(file, line)) {
-                if (line.empty()) {
-                    continue;
-                }
-                try {
-                    const nlohmann::json value =
-                        nlohmann::json::parse(line);
-                    Entry item;
-                    item.channel =
-                        parse_channel(view_string(value, "channel"));
-                    item.kind =
-                        parse_kind(view_string(value, "kind"));
-                    item.id = value.value(
-                        "id", std::uint64_t{entries.size() + 1});
-                    item.timestamp = value.value(
-                        "timestamp", updated);
-                    item.title = view_string(value, "title");
-                    item.text = view_string(value, "text");
-                    entries.push_back(std::move(item));
-                } catch (...) {
-                    continue;
-                }
-            }
-            Statement insert_session(
-                db_,
-                "INSERT INTO sessions(id, title, created_at, updated_at, "
-                "entry_count) VALUES(?, ?, ?, ?, ?)");
-            if (!insert_session) {
-                ok = false;
-                break;
-            }
-            insert_session.bind_text(1, id);
-            insert_session.bind_text(2, title);
-            insert_session.bind_int64(3, created);
-            insert_session.bind_int64(4, updated);
-            insert_session.bind_int64(
-                5, static_cast<std::int64_t>(entries.size()));
-            if (!insert_session.step_done()) {
-                ok = false;
-                break;
-            }
-            for (const Entry &item : entries) {
-                Statement insert(
-                    db_,
-                    "INSERT INTO events(session_id, seq, ts, channel, kind, "
-                    "title, text) VALUES(?, ?, ?, ?, ?, ?, ?)");
-                if (!insert) {
-                    ok = false;
-                    break;
-                }
-                insert.bind_text(1, id);
-                insert.bind_int64(2, static_cast<std::int64_t>(item.id));
-                insert.bind_int64(3, item.timestamp);
-                insert.bind_text(4, channel_name(item.channel));
-                insert.bind_text(5, kind_name(item.kind));
-                insert.bind_text(6, item.title);
-                insert.bind_text(7, item.text);
-                if (!insert.step_done()) {
-                    ok = false;
-                    break;
-                }
-                Statement fts(
-                    db_,
-                    "INSERT INTO events_fts(rowid, title, text) VALUES(?, ?, ?)");
-                if (!fts) {
-                    ok = false;
-                    break;
-                }
-                fts.bind_int64(1, sqlite3_last_insert_rowid(db_));
-                fts.bind_text(2, item.title);
-                fts.bind_text(3, item.text);
-                if (!fts.step_done()) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (!ok) {
-                break;
-            }
-            const std::string history_text =
-                read_file(sessions_dir_ / (id + ".agent.json"));
-            if (!history_text.empty()) {
-                try {
-                    const nlohmann::json history =
-                        nlohmann::json::parse(history_text);
-                    if (history.is_array()) {
-                        Statement insert_state(
-                            db_,
-                            "INSERT INTO session_state(session_id, history) "
-                            "VALUES(?, ?)");
-                        if (!insert_state) {
-                            ok = false;
-                            break;
-                        }
-                        insert_state.bind_text(1, id);
-                        insert_state.bind_text(2, history.dump());
-                        if (!insert_state.step_done()) {
-                            ok = false;
-                            break;
-                        }
-                    }
-                } catch (...) {
-                }
-            }
-        } catch (...) {
-            continue;
-        }
-    }
-    if (!ok) {
-        exec_sql(db_, "ROLLBACK;");
-        return false;
-    }
-    if (!exec_sql(db_, "COMMIT;")) {
-        exec_sql(db_, "ROLLBACK;");
-        return false;
-    }
-    return true;
-}
 
 } // namespace jing

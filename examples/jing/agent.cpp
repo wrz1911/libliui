@@ -29,7 +29,9 @@
 #include <fcntl.h>
 #include <fstream>
 #include <iterator>
+#include <iomanip>
 #include <limits>
+#include <locale>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -452,7 +454,9 @@ std::filesystem::path create_shell_cgroup(
         ok = ok &&
              limit_file("pids.max", settings.shell_pids_limit);
     }
-    if (std::getenv("JING_DEBUG_CGROUP") != nullptr) {
+    if (const char *dbg_cg = std::getenv("JING_DEBUG_CGROUP");
+        dbg_cg != nullptr && dbg_cg[0] != '\0' &&
+        std::string_view(dbg_cg) != "0" && std::string_view(dbg_cg) != "false") {
         std::fprintf(stderr, "cgroup create %s ok=%d\n",
                      created.c_str(), ok ? 1 : 0);
     }
@@ -517,7 +521,9 @@ bool shell_cgroup_attach(const std::filesystem::path &path,
     const bool attached = write_cgroup_text(
         path / "cgroup.procs", std::to_string(pid));
     shell_cgroup_migrate_group(path, pid);
-    if (std::getenv("JING_DEBUG_CGROUP") != nullptr) {
+    if (const char *dbg_cg = std::getenv("JING_DEBUG_CGROUP");
+        dbg_cg != nullptr && dbg_cg[0] != '\0' &&
+        std::string_view(dbg_cg) != "0" && std::string_view(dbg_cg) != "false") {
         std::fprintf(stderr, "cgroup attach %s pid=%d ok=%d\n",
                      path.c_str(), pid, attached ? 1 : 0);
     }
@@ -586,21 +592,6 @@ std::string header_value_ci(std::string_view headers,
         start = nl + 1;
     }
     return {};
-}
-
-std::optional<std::uint32_t>
-parse_retry_after_header_ms(std::string_view headers) {
-    const std::string raw = header_value_ci(headers, "retry-after");
-    if (raw.empty()) return std::nullopt;
-    char *end = nullptr;
-    const double seconds = std::strtod(raw.c_str(), &end);
-    if (end == raw.c_str() || end == nullptr || *end != '\0' ||
-        !std::isfinite(seconds) || seconds < 0) {
-        return std::nullopt;
-    }
-    const double ms = seconds * 1000.0;
-    if (ms >= 120000.0) return 120000u;
-    return static_cast<std::uint32_t>(ms + 0.5);
 }
 
 std::string base64_encode_bytes(std::string_view data) {
@@ -836,6 +827,88 @@ bool model_supports_latest_reminder(std::string_view model) {
     // 前缀匹配兼容 deepseek-flash 的日期快照版本名；/models 当前不返回该能力字段。
     return model == "deepseek-flash" ||
            model.rfind("deepseek-flash-", 0) == 0;
+}
+
+std::optional<std::uint32_t>
+parse_retry_after_header_ms(std::string_view headers) {
+    std::string_view value;
+    std::size_t pos = 0;
+    while (pos < headers.size()) {
+        std::size_t eol = headers.find('\n', pos);
+        if (eol == std::string_view::npos) {
+            eol = headers.size();
+        }
+        std::string_view line = headers.substr(pos, eol - pos);
+        if (!line.empty() && line.back() == '\r') {
+            line.remove_suffix(1);
+        }
+        const std::size_t colon = line.find(':');
+        if (colon != std::string_view::npos) {
+            std::string_view name = line.substr(0, colon);
+            if (name.size() == 11) {
+                const char *want = "retry-after";
+                bool eq = true;
+                for (std::size_t i = 0; i < 11; ++i) {
+                    if (std::tolower(static_cast<unsigned char>(name[i])) !=
+                        want[i]) {
+                        eq = false;
+                        break;
+                    }
+                }
+                if (eq) {
+                    value = line.substr(colon + 1);
+                    break;
+                }
+            }
+        }
+        pos = eol + 1;
+    }
+    const std::string raw_str(value);
+    const std::string::size_type b = raw_str.find_first_not_of(" \t\r\n");
+    if (b == std::string::npos) return std::nullopt;
+    const std::string::size_type e = raw_str.find_last_not_of(" \t\r\n");
+    const std::string raw = raw_str.substr(b, e - b + 1);
+
+    // 1) 纯数字秒（支持小数秒）
+    if (raw.find_first_not_of("0123456789.") == std::string::npos) {
+        char *end = nullptr;
+        const double seconds = std::strtod(raw.c_str(), &end);
+        if (end != raw.c_str() && end != nullptr && *end == '\0' &&
+            std::isfinite(seconds) && seconds >= 0) {
+            const double ms = seconds * 1000.0;
+            if (ms >= 120000.0) return 120000u;
+            return static_cast<std::uint32_t>(ms + 0.5);
+        }
+        return std::nullopt;
+    }
+
+    // 2) HTTP-date（IMF-fixdate / RFC850 / asctime），UTC 转 epoch 毫秒后与当前时间差值夹取。
+    static constexpr const char *kFormats[] = {
+        "%a, %d %b %Y %H:%M:%S GMT",
+        "%A, %d-%b-%y %H:%M:%S GMT",
+        "%a %b %d %H:%M:%S %Y",
+    };
+    for (const char *fmt : kFormats) {
+        std::tm tm_val{};
+        std::istringstream ss(raw);
+        ss.imbue(std::locale::classic());
+        ss >> std::get_time(&tm_val, fmt);
+        if (ss.fail()) {
+            continue;
+        }
+        const std::time_t epoch_s = timegm(&tm_val);
+        if (epoch_s == static_cast<std::time_t>(-1)) {
+            continue;
+        }
+        const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        const auto target_ms = static_cast<std::int64_t>(epoch_s) * 1000;
+        std::int64_t diff_ms = target_ms - now_ms;
+        if (diff_ms < 0) diff_ms = 0;
+        if (diff_ms >= 120000) diff_ms = 120000;
+        return static_cast<std::uint32_t>(diff_ms);
+    }
+    return std::nullopt;
 }
 
 ModelErrorKind classify_model_error(int http_status,
@@ -3198,9 +3271,10 @@ public:
 
     void finalize(const ModelDeltaFn &on_delta) {
         if (mode_ == Mode::sse) {
-            if (!line_.empty()) {
-                handle_line(line_, on_delta);
+            if (line_pos_ < line_.size()) {
+                handle_line(line_.substr(line_pos_), on_delta);
                 line_.clear();
+                line_pos_ = 0;
             }
             process_event(on_delta);
         } else if (mode_ == Mode::unknown && !prefix_.empty()) {
@@ -3212,6 +3286,10 @@ public:
 
     [[nodiscard]] bool sse() const noexcept {
         return mode_ == Mode::sse;
+    }
+
+    [[nodiscard]] bool done() const noexcept {
+        return done_;
     }
 
     [[nodiscard]] const std::string &error() const noexcept {
@@ -3294,18 +3372,33 @@ private:
     };
 
     void consume_sse(std::string_view chunk, const ModelDeltaFn &on_delta) {
+        if (done_) {
+            return;
+        }
         line_.append(chunk);
-        for (;;) {
-            const std::size_t newline = line_.find('\n');
-            if (newline == std::string::npos) {
+        while (line_pos_ < line_.size()) {
+            const char *base = line_.data() + line_pos_;
+            const std::size_t remain = line_.size() - line_pos_;
+            const void *nl_ptr = std::memchr(base, '\n', remain);
+            if (nl_ptr == nullptr) {
                 break;
             }
-            std::string current = line_.substr(0, newline);
-            line_.erase(0, newline + 1);
+            const std::size_t newline =
+                static_cast<const char *>(nl_ptr) - line_.data();
+            std::string current = line_.substr(line_pos_, newline - line_pos_);
+            line_pos_ = newline + 1;
             if (!current.empty() && current.back() == '\r') {
                 current.pop_back();
             }
             handle_line(current, on_delta);
+            if (done_) {
+                break;
+            }
+        }
+        if (line_pos_ > 0 &&
+            (line_pos_ >= 65536 || line_pos_ == line_.size())) {
+            line_.erase(0, line_pos_);
+            line_pos_ = 0;
         }
     }
 
@@ -3544,6 +3637,7 @@ private:
     Mode mode_ = Mode::unknown;
     std::string prefix_;
     std::string line_;
+    std::size_t line_pos_ = 0;
     std::string event_data_;
     std::string error_;
     std::string id_;
@@ -3641,6 +3735,9 @@ perform_openai_stream(const AgentSettings &settings,
             last_activity_ms->store(steady_now_ms(), std::memory_order_relaxed);
             saw_body_bytes->store(true, std::memory_order_relaxed);
             stream.consume(chunk, on_delta);
+            if (stream.done() || !stream.error().empty()) {
+                return false;
+            }
             return true;
         });
     if (!response) {
@@ -3659,6 +3756,32 @@ perform_openai_stream(const AgentSettings &settings,
         }
         if (user_cancelled && user_cancelled()) {
             return std::unexpected(std::string("已取消"));
+        }
+        // NT-02：非用户取消且非空闲超时的真断流（对端中断/连接断开），若已收到纯文本正文则保全为中断部分结果
+        //（剥除 tool_calls 绝不执行半截工具；空闲超时保留原有超时失败契约）。
+        if (!idle_timed_out->load(std::memory_order_relaxed)) {
+            nlohmann::json partial = stream.response();
+            if (partial.is_object() && partial.contains("choices") &&
+                partial["choices"].is_array() && !partial["choices"].empty() &&
+                partial["choices"][0].contains("message") &&
+                partial["choices"][0]["message"].is_object()) {
+                const auto &pm = partial["choices"][0]["message"];
+                const bool has_text =
+                    pm.contains("content") && pm["content"].is_string() &&
+                    !pm["content"].get<std::string>().empty();
+                const bool has_tc = pm.contains("tool_calls") &&
+                    pm["tool_calls"].is_array() && !pm["tool_calls"].empty();
+                if (has_text && !has_tc) {
+                    partial["choices"][0]["finish_reason"] = "length";
+                    partial["partial_stream_preserved"] = true;
+                    if (diagnostics != nullptr) {
+                        diagnostics->http_status = 200;
+                        diagnostics->transport_error = false;
+                        diagnostics->idle_timeout = false;
+                    }
+                    return partial;
+                }
+            }
         }
         if (idle_timed_out->load(std::memory_order_relaxed)) {
             const bool received = saw_body_bytes->load(std::memory_order_relaxed);
@@ -3775,7 +3898,11 @@ std::expected<nlohmann::json, std::string>
 perform_web_search_query(const AgentSettings &settings,
                          std::string_view query, int count,
                          bool need_content,
-                         std::string_view ori_question) {
+                         std::string_view ori_question,
+                         std::function<bool()> cancelled = {}) {
+    if (cancelled && cancelled()) {
+        return std::unexpected(std::string("已取消"));
+    }
     if (settings.api_key.empty() && settings.account_token.empty()) {
         return std::unexpected(
             "未配置 DeepSeek 凭据，无法使用 web_search");
@@ -3804,6 +3931,9 @@ perform_web_search_query(const AgentSettings &settings,
     http.body = payload.dump();
     http.timeout_ms = settings.http_timeout_ms;
     http.follow_redirects = false;
+    if (cancelled) {
+        http.cancelled = cancelled;
+    }
     auto response = libliui::net::perform(http);
     if (!response) {
         return std::unexpected(
@@ -3908,7 +4038,11 @@ void format_search_results(
 }
 
 std::expected<nlohmann::json, std::string>
-perform_web_fetch_url(const AgentSettings &settings, std::string_view url) {
+perform_web_fetch_url(const AgentSettings &settings, std::string_view url,
+                      std::function<bool()> cancelled = {}) {
+    if (cancelled && cancelled()) {
+        return std::unexpected(std::string("已取消"));
+    }
     if (settings.fetch_endpoint.empty()) {
         return std::unexpected("未配置 web_fetch endpoint");
     }
@@ -3925,6 +4059,9 @@ perform_web_fetch_url(const AgentSettings &settings, std::string_view url) {
     http.body = payload.dump();
     http.timeout_ms = 60000;
     http.follow_redirects = false;
+    if (cancelled) {
+        http.cancelled = cancelled;
+    }
     auto response = libliui::net::perform(http);
     if (!response) {
         return std::unexpected("web_fetch 请求失败: " +
@@ -4213,8 +4350,18 @@ void Agent::stop_all_shells() {
     }
 }
 
+void Agent::cancel() noexcept {
+    cancelled_.store(true);
+    if (auto *r = active_runner_.load()) {
+        r->cancel_backoff();
+    }
+}
+
 void Agent::request_abort() {
     abort_requested_.store(true);
+    if (auto *r = active_runner_.load()) {
+        r->cancel_backoff();
+    }
     stop_current_turn_shells();
 }
 
@@ -6772,6 +6919,71 @@ std::string Agent::process_tree(std::string_view arguments) {
     return result.dump();
 }
 
+void Agent::record_usage_attempt(const ModelTurnResult &res,
+                                 const std::string &model,
+                                 const std::string &kind) {
+    UsageLedgerRecord rec;
+    rec.session_id = current_session_id();
+    rec.created_at_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    rec.kind = kind;
+    rec.provider = settings_.provider;
+    rec.model = model;
+    rec.elapsed_ms = res.last_elapsed_ms;
+    rec.http_status = res.last_diagnostics.http_status;
+    rec.ok = res.ok;
+    rec.request_id = res.request_id.empty()
+                         ? res.last_diagnostics.request_id : res.request_id;
+    if (res.usage.is_object()) {
+        const auto read_u64 = [](const nlohmann::json &j,
+                                 const char *k) -> std::uint64_t {
+            if (j.is_object() && j.contains(k) && j[k].is_number_integer()) {
+                return static_cast<std::uint64_t>(
+                    std::max<std::int64_t>(0, j[k].get<std::int64_t>()));
+            }
+            return 0;
+        };
+        rec.prompt_tokens = read_u64(res.usage, "prompt_tokens");
+        rec.completion_tokens = read_u64(res.usage, "completion_tokens");
+        std::uint64_t cached = read_u64(res.usage, "prompt_cache_hit_tokens");
+        if (cached == 0 && res.usage.contains("prompt_tokens_details")) {
+            cached = read_u64(res.usage["prompt_tokens_details"], "cached_tokens");
+        }
+        rec.cached_tokens = cached;
+        rec.total_tokens = read_u64(res.usage, "total_tokens");
+        if (rec.total_tokens == 0) {
+            rec.total_tokens = rec.prompt_tokens + rec.completion_tokens;
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lk(ledger_mutex_);
+        pending_ledger_.push_back(rec);
+    }
+    if (res.ok && (kind == "summary" || kind == "merge")) {
+        std::lock_guard<std::mutex> slk(sum_usage_mutex_);
+        sum_prompt_inc_ += rec.prompt_tokens;
+        sum_completion_inc_ += rec.completion_tokens;
+        sum_cached_inc_ += rec.cached_tokens;
+    }
+}
+
+void Agent::flush_usage_ledger() {
+    std::vector<UsageLedgerRecord> batch;
+    {
+        std::lock_guard<std::mutex> lk(ledger_mutex_);
+        if (pending_ledger_.empty()) {
+            return;
+        }
+        batch.swap(pending_ledger_);
+    }
+    if (settings_.record_usage) {
+        try {
+            (void)settings_.record_usage(batch);
+        } catch (...) {
+        }
+    }
+}
+
 void Agent::cleanup_files() {
     std::lock_guard<std::mutex> flock(files_mutex_);
     files_.clear();
@@ -7254,7 +7466,7 @@ bool Agent::compact_context(std::size_t budget,
             {"messages", std::move(summary_messages)},
             {"stream", true},
             {"stream_options",
-             {{"include_usage", sum_route.is_kimi}}},
+             {{"include_usage", true}}},
             {"temperature", 0},
             {"max_tokens", settings_.summary_max_tokens},
             {"reasoning_effort", sum_route.is_kimi ? "low" : "none"},
@@ -7274,13 +7486,30 @@ bool Agent::compact_context(std::size_t budget,
         if (settings_.summarize) {
             return settings_.summarize(request);
         }
-        auto response = perform_openai_stream(
-            settings_, request, {},
-            [this] { return stop_requested(); });
-        if (!response) {
-            return std::unexpected(response.error());
+        // NT-04/NT-05：摘要请求纳入统一 ModelRunner 重试生命周期，恒开 include_usage 并逐次记台账。
+        ModelRunner sum_runner;
+        ModelRunner::Hooks sum_hooks;
+        sum_hooks.on_retry_notice = [](std::string_view notice) {
+            std::fprintf(stderr, "jing: summary retry: %.*s\n",
+                         static_cast<int>(notice.size()), notice.data());
+        };
+        sum_hooks.on_attempt_result =
+            [this, merge, sum_model](const ModelTurnResult &res,
+                                     const std::string &attempt_model) {
+                record_usage_attempt(res,
+                                     attempt_model.empty() ? sum_model : attempt_model,
+                                     merge ? "merge" : "summary");
+            };
+        AgentSettings sum_settings = settings_;
+        sum_settings.model_retry_max_backoff_ms =
+            std::min<std::uint32_t>(sum_settings.model_retry_max_backoff_ms, 8000u);
+        auto sum_run = sum_runner.run_with_retries(
+            sum_settings, request, {sum_model}, {}, {},
+            [this] { return stop_requested(); }, sum_hooks);
+        if (!sum_run.ok) {
+            return std::unexpected(sum_run.error);
         }
-        return summary_response_text(*response);
+        return summary_response_text(sum_run.response);
     };
 
     std::size_t summary_payload_cap = 0;
@@ -7481,6 +7710,7 @@ bool Agent::compact_now() {
         return false;
     }
     set_last_prompt_tokens(0);
+    flush_usage_ledger();
     return true;
 }
 
@@ -8156,7 +8386,8 @@ std::string Agent::web_search(std::string_view arguments) {
         output += "\n";
         const auto results =
             perform_web_search_query(settings_, query, count, need_content,
-                                     ori_question);
+                                     ori_question,
+                                     [this] { return stop_requested(); });
         if (!results) {
             output += "Search failed: ";
             output += results.error();
@@ -8224,7 +8455,8 @@ std::string Agent::web_fetch(std::string_view arguments) {
         }
         max_bytes = static_cast<std::uint64_t>(v);
     }
-    auto result = perform_web_fetch_url(settings_, url);
+    auto result = perform_web_fetch_url(settings_, url,
+                                        [this] { return stop_requested(); });
     if (!result) {
         return result.error();
     }
@@ -9468,6 +9700,8 @@ bool Agent::run_turn(std::string_view wish) {
 
 bool Agent::run_turn_with_media(std::string_view wish,
                                 std::vector<AgentMediaDescriptor> media) {
+    const ScopeGuard usage_ledger_flush_guard(
+        [this]() { flush_usage_ledger(); });
     current_turn_.fetch_add(1);
     turn_loop_active_.store(true, std::memory_order_relaxed);
     const bool result = run_turn_impl(wish, media);
@@ -10394,7 +10628,31 @@ bool Agent::run_web_chat_turn_impl(
     turn_failed_attempts_ = 0;
     last_request_file_ids_.clear();
     emit(AgentEventKind::model_started, "景", {});
-    auto response = model_(request);
+    ModelRunner wc_runner;
+    ModelRunner::Hooks wchooks;
+    wchooks.invoke = [this](const nlohmann::json &req)
+        -> std::expected<nlohmann::json, std::string> {
+        return model_(req);
+    };
+    wchooks.reset_diagnostics = [this] {
+        last_model_diagnostics_ = ModelRequestDiagnostics{};
+    };
+    wchooks.get_diagnostics = [this] {
+        return last_model_diagnostics_;
+    };
+    wchooks.on_retry_notice = [this](std::string_view notice) {
+        emit(AgentEventKind::model_retry, "景", std::string(notice));
+    };
+    wchooks.on_attempt_result =
+        [this](const ModelTurnResult &res, const std::string &model) {
+            record_usage_attempt(res, model, "web_chat");
+        };
+    auto wc_run = wc_runner.run_with_retries(
+        settings_, request, {active_model}, {}, {},
+        [this] { return stop_requested(); }, wchooks);
+    std::expected<nlohmann::json, std::string> response =
+        wc_run.ok ? std::expected<nlohmann::json, std::string>(wc_run.response)
+                  : std::unexpected(wc_run.error);
     if (!response.has_value()) {
         ++turn_failed_attempts_;
         emit(AgentEventKind::error, "景",
@@ -11300,6 +11558,9 @@ bool Agent::run_turn_impl(std::string_view wish,
         // ARCH-5 阶段二：模型请求生命周期交给独立可单测的 ModelRunner 组件执行；
         // history_ 压缩、file_id 刷新与角色/参数自愈通过 hook 原地修改 request。
         ModelRunner model_runner;
+        active_runner_.store(&model_runner);
+        const ScopeGuard active_runner_guard(
+            [this]() { active_runner_.store(nullptr); });
         ModelRunner::Hooks runner_hooks;
         runner_hooks.invoke = [this](const nlohmann::json &req)
             -> std::expected<nlohmann::json, std::string> {
@@ -11316,6 +11577,14 @@ bool Agent::run_turn_impl(std::string_view wish,
                 turn_attempts_.push_back(snapshot);
             };
         runner_hooks.on_failed_attempt = [this] { ++turn_failed_attempts_; };
+        runner_hooks.on_attempt_result =
+            [this](const ModelTurnResult &res, const std::string &model) {
+                record_usage_attempt(res, model, "main");
+            };
+        runner_hooks.same_provider_route =
+            [](const std::string &a, const std::string &b) {
+                return a.starts_with("kimi") == b.starts_with("kimi");
+            };
         runner_hooks.on_retry_notice = [this](std::string_view notice) {
             emit(AgentEventKind::model_retry, "景", std::string(notice));
         };
@@ -11545,6 +11814,17 @@ bool Agent::run_turn_impl(std::string_view wish,
                 }
             }
             usage["provider"] = settings_.provider;
+            {
+                std::lock_guard<std::mutex> slk(sum_usage_mutex_);
+                usage["summary_prompt_tokens"] = sum_prompt_inc_;
+                usage["summary_completion_tokens"] = sum_completion_inc_;
+                usage["summary_cached_tokens"] = sum_cached_inc_;
+                turn_tokens += sum_prompt_inc_ + sum_completion_inc_;
+                sum_prompt_inc_ = 0;
+                sum_completion_inc_ = 0;
+                sum_cached_inc_ = 0;
+                usage["turn_tokens"] = turn_tokens;
+            }
             usage["turn_attempts"] = turn_attempts_.size();
             usage["turn_failed_attempts"] =
                 static_cast<std::uint64_t>(turn_failed_attempts_);
@@ -11598,9 +11878,15 @@ bool Agent::run_turn_impl(std::string_view wish,
                 return false;
             }
             if (finish_reason == "length") {
-                emit(AgentEventKind::error, "输出截断提示",
-                     "本轮回复达到输出长度上限（finish_reason=length），已保留"
-                     "已生成内容；如需剩余部分请发送“继续”。");
+                if (response->value("partial_stream_preserved", false)) {
+                    emit(AgentEventKind::error, "流式中断提示",
+                         "网络流式连接中断，已保全已生成的回复内容（未盲目整轮重试重复计费）；"
+                         "如需剩余部分请发送“继续”。");
+                } else {
+                    emit(AgentEventKind::error, "输出截断提示",
+                         "本轮回复达到输出长度上限（finish_reason=length），已保留"
+                         "已生成内容；如需剩余部分请发送“继续”。");
+                }
             }
             if (append_pending_messages()) {
                 continue;

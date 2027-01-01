@@ -81,6 +81,8 @@ struct Capture {
     void *chunk_userdata = nullptr;
     bool oom = false;
     bool chunk_failed = false;
+    CURL *easy = nullptr;
+    bool non_ok = false;
 };
 
 size_t write_body(char *data, size_t size, size_t count, void *userdata) {
@@ -92,7 +94,15 @@ size_t write_body(char *data, size_t size, size_t count, void *userdata) {
         capture->oom = true;
         return 0;
     }
-    if (capture->on_chunk != nullptr &&
+    if (capture->easy != nullptr) {
+        long status = 0;
+        if (curl_easy_getinfo(capture->easy, CURLINFO_RESPONSE_CODE, &status) ==
+                CURLE_OK && status >= 200) {
+            capture->non_ok = (status < 200 || status >= 300);
+        }
+    }
+    // NT-02：非 2xx 响应只收集完整错误 body，绝不喂给流式 on_chunk（防错误文本闪进预览）。
+    if (capture->on_chunk != nullptr && !capture->non_ok &&
         !capture->on_chunk(capture->chunk_userdata, data,
                            static_cast<std::uint32_t>(bytes))) {
         capture->chunk_failed = true;
@@ -109,6 +119,14 @@ size_t write_headers(char *data, size_t size, size_t count, void *userdata) {
     } catch (...) {
         capture->oom = true;
         return 0;
+    }
+    if (capture->easy != nullptr && bytes <= 2 &&
+        (bytes == 0 || data[0] == '\r' || data[0] == '\n')) {
+        long status = 0;
+        if (curl_easy_getinfo(capture->easy, CURLINFO_RESPONSE_CODE, &status) ==
+                CURLE_OK && status >= 200) {
+            capture->non_ok = (status < 200 || status >= 300);
+        }
     }
     return bytes;
 }
@@ -224,6 +242,7 @@ perform_http(const libliui_net_request *request,
         Capture capture;
         capture.on_chunk = on_chunk;
         capture.chunk_userdata = chunk_userdata;
+        capture.easy = easy.value;
         const bool has_body = request->body_length != 0;
         const std::uint32_t timeout =
             request->timeout_ms != 0 ? request->timeout_ms
@@ -232,6 +251,8 @@ perform_http(const libliui_net_request *request,
         curl_easy_setopt(easy.value, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(easy.value, CURLOPT_TIMEOUT_MS,
                          static_cast<long>(timeout));
+        curl_easy_setopt(easy.value, CURLOPT_CONNECTTIMEOUT_MS,
+                         static_cast<long>(std::min<std::uint32_t>(timeout, 10000u)));
         curl_easy_setopt(easy.value, CURLOPT_FOLLOWLOCATION,
                          request->follow_redirects ? 1L : 0L);
         TransferCancel cancel{};
@@ -277,10 +298,14 @@ perform_http(const libliui_net_request *request,
         if (capture.oom) {
             return LIBLIUI_RESULT_OUT_OF_MEMORY;
         }
-        if (capture.chunk_failed) {
+        // 主动短路（上层收到 [DONE]/流内 error 后 on_chunk 返回 false）：libcurl 返回
+        // CURLE_WRITE_ERROR，按正常完成处理并返回已收响应，不误报断流（libcurl 官方语义）。
+        const bool short_circuited =
+            capture.chunk_failed && perform_result == CURLE_WRITE_ERROR;
+        if (capture.chunk_failed && !short_circuited) {
             return LIBLIUI_RESULT_INTERNAL;
         }
-        if (perform_result != CURLE_OK) {
+        if (perform_result != CURLE_OK && !short_circuited) {
             if (perform_result == CURLE_URL_MALFORMAT) {
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }

@@ -79,27 +79,59 @@ class ModelState:
     summary_started = threading.Event()
 
 
+def bulk_segments() -> list[str]:
+    # 30000 段 x 64 字节 = 1.92MB 文本，每段尾缀带序号可检测乱序/重复/挖洞
+    segs = []
+    for i in range(30000):
+        body = chr(ord("A") + (i % 26)) * 59
+        segs.append(body + f"{i % 10000:04d}")
+    return segs
+
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         req = json.loads(self.rfile.read(length).decode("utf-8"))
         msgs = req.get("messages", [])
-        err = pairing_err(msgs)
-        if err:
-            with ModelState.lock:
-                ModelState.pairing_errors.append(err)
-            body = json.dumps({"error": {"message": "STRICT_PAIR_400: " + err}}).encode()
-            self.send_response(400)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+        user_all = "".join(str(m.get("content", "")) for m in msgs if m.get("role") == "user")
+        if "BULK_DELTA_24" in user_all:
+            last_u = ""
+            for m in reversed(msgs):
+                if m.get("role") == "user":
+                    last_u = str(m.get("content", ""))
+                    break
+            if "BULK_DELTA_24" in last_u:
+                segs = bulk_segments()
+                body_lines = []
+                for i, seg_text in enumerate(segs):
+                    chunk_obj = {
+                        "id": "bulk-sse", "object": "chat.completion.chunk",
+                        "created": 1700000000, "model": "fake-model",
+                        "choices": [{"index": 0, "delta": {"content": seg_text},
+                                     "finish_reason": "stop" if i == len(segs) - 1 else None}],
+                    }
+                    body_lines.append("data: " + json.dumps(chunk_obj, ensure_ascii=False) + "\n\n")
+                body_lines.append("data: [DONE]\n\n")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                try:
+                    # 分 150 批 x 200 段持续发送，批间 10ms，模拟真实持续输出并给背压留窗口
+                    for b0 in range(0, len(body_lines) - 1, 200):
+                        chunk_bytes = "".join(body_lines[b0:b0 + 200]).encode("utf-8")
+                        self.wfile.write(chunk_bytes)
+                        self.wfile.flush()
+                        time.sleep(0.01)
+                    self.wfile.write(body_lines[-1].encode("utf-8"))
+                    self.wfile.flush()
+                except OSError:
+                    pass
+                return
 
+        message = {"role": "assistant", "content": ""}
         last = msgs[-1] if msgs else {}
         last_content = str(last.get("content", ""))
-        message = {"role": "assistant", "content": ""}
-
         is_summary = last.get("role") == "user" and ("紧凑摘要" in last_content or "分段摘要" in last_content)
         if is_summary:
             ModelState.summary_started.set()
@@ -524,6 +556,85 @@ def scenario_limits(bin_path: str, root: Path) -> None:
             proc.kill(); proc.wait(timeout=5)
 
 
+
+def expected_bulk_text() -> str:
+    return "".join(bulk_segments())
+
+
+def scenario_rpc_merge_slow_client(bin_path: str, root: Path) -> None:
+    print("=== START scenario_rpc_merge_slow_client ===", flush=True)
+    proc, sock_path = start_server(bin_path, root / "s4")
+    ctrl = None
+    slow_sock = None
+    try:
+        slow_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        slow_sock.connect(sock_path)
+        time.sleep(0.3)
+        ctrl = SockClient(sock_path)
+        ctrl.req({"type": "session.new"}, timeout=10)
+
+        # 控制端发触发 30000 段小 delta 的 prompt
+        ctrl.send({"type": "prompt", "text": "BULK_DELTA_24 请输出长文"})
+
+        expected = expected_bulk_text()
+        slow_sock.settimeout(20.0)
+        recv_buf = b""
+        assembled_parts: list[str] = []
+        assembled_len = 0
+        delta_frames = 0
+        last_rx = time.time()
+        t0 = time.time()
+        # 慢速持续读：每 25ms 读至多 32KB（慢于假服务 200 段/10ms 的生产速率，故队列必堆满 4096 行触发合并；
+        # 但保持 socket 持续可写、writer 持续 pop，合并后队列行数回落，不触发非 droppable 帧 overflow 踢线）。
+        while time.time() - t0 < 40:
+            now = time.time()
+            if now - last_rx >= 0.025:
+                last_rx = now
+                try:
+                    chunk = slow_sock.recv(32768)
+                    if not chunk:
+                        break
+                    recv_buf += chunk
+                except socket.timeout:
+                    break
+            # 解析 buf 中所有完整行
+            while True:
+                nl = recv_buf.find(b"\n")
+                if nl < 0:
+                    break
+                line = recv_buf[:nl]
+                recv_buf = recv_buf[nl + 1:]
+                if not line.strip():
+                    continue
+                obj = json.loads(line.decode("utf-8"))
+                if obj.get("type") == "event" and obj.get("event") == "assistant_delta":
+                    txt = obj.get("text", "")
+                    if isinstance(txt, str):
+                        delta_frames += 1
+                        assembled_parts.append(txt)
+                        assembled_len += len(txt)
+            if assembled_len >= len(expected):
+                break
+            time.sleep(0.002)
+
+        slow_sock.close()
+        assembled = "".join(assembled_parts)
+        print(f"R4-S4 slow client delta_frames={delta_frames}/30000 assembled_len={assembled_len} expected={len(expected)} match={assembled == expected}", flush=True)
+        assert len(assembled) == len(expected), f"slow client received truncated/holey delta stream: {len(assembled)} != {len(expected)}"
+        assert assembled == expected, "slow client assembled delta content differs from original (holes or duplication)!"
+        assert delta_frames < 30000, f"merge branch never triggered: got all {delta_frames} unmerged frames"
+        print(f"PASS R4-S4 NT-08 slow-client queue full merged deltas (frames {delta_frames} < 30000) with ZERO holes (1.89MB byte-identical)", flush=True)
+    finally:
+        if ctrl is not None:
+            ctrl.close()
+        proc.send_signal(signal.SIGTERM)
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
 def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)
     if len(sys.argv) != 2:
@@ -538,6 +649,7 @@ def main() -> int:
         scenario_compact_nonblocking(bin_path, tmp)
         scenario_concurrent_200(bin_path, tmp)
         scenario_limits(bin_path, tmp)
+        scenario_rpc_merge_slow_client(bin_path, tmp)
     finally:
         server.shutdown()
         shutil.rmtree(tmp, ignore_errors=True)

@@ -1084,6 +1084,10 @@ int run_rpc_mode(jing::AgentSettings settings,
         [&store](const std::string &sid, std::string_view value) -> bool {
         return store.set_app_setting("session_timers:" + sid, value);
     };
+    settings.record_usage =
+        [&store](const std::vector<jing::UsageLedgerRecord> &recs) -> bool {
+        return store.record_usage_ledger(recs);
+    };
     struct TitleTargetSession {
         std::mutex mutex;
         std::string session_id;
@@ -4040,6 +4044,11 @@ int main(int argc, char **argv) {
                 app.notify_timer_changed();
             }
             return ok;
+        };
+        agent_settings.record_usage =
+            [&app](const std::vector<jing::UsageLedgerRecord> &recs) -> bool {
+            return app.session_store &&
+                   app.session_store->record_usage_ledger(recs);
         };
         agent_settings.native_title = [&app, tag](std::string_view title) {
             if (app.session_store) {

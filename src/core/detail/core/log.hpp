@@ -3,6 +3,7 @@
 // Modified for libliui; see NOTICE.md, docs/PROVENANCE.md and licenses/lyren-MIT.txt.
 
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <format>
 #include <string_view>
@@ -15,29 +16,33 @@ namespace libliui::log {
         warn,
         error
     };
-    inline Level min_level = Level::info;
+    inline std::atomic<Level> min_level{Level::info};
 
     void write(Level level, std::string_view msg);
 
     template <class... A>
     void debug(std::format_string<A...> f, A &&...a) {
-        if (min_level <= Level::debug) {
+        if (min_level.load(std::memory_order_relaxed) <= Level::debug) {
             write(Level::debug, std::format(f, std::forward<A>(a)...));
         }
     }
     template <class... A>
     void info(std::format_string<A...> f, A &&...a) {
-        if (min_level <= Level::info) {
+        if (min_level.load(std::memory_order_relaxed) <= Level::info) {
             write(Level::info, std::format(f, std::forward<A>(a)...));
         }
     }
     template <class... A>
     void warn(std::format_string<A...> f, A &&...a) {
-        write(Level::warn, std::format(f, std::forward<A>(a)...));
+        if (min_level.load(std::memory_order_relaxed) <= Level::warn) {
+            write(Level::warn, std::format(f, std::forward<A>(a)...));
+        }
     }
     template <class... A>
     void error(std::format_string<A...> f, A &&...a) {
-        write(Level::error, std::format(f, std::forward<A>(a)...));
+        if (min_level.load(std::memory_order_relaxed) <= Level::error) {
+            write(Level::error, std::format(f, std::forward<A>(a)...));
+        }
     }
 
 } // namespace libliui::log

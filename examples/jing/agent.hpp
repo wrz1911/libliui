@@ -30,6 +30,9 @@
 
 namespace jing {
 
+struct ModelTurnResult;
+class ModelRunner;
+
 enum class PermissionMode {
     read_only,
     workspace_write,
@@ -191,6 +194,8 @@ struct AgentSettings {
     std::function<std::expected<std::string, std::string>(
         const nlohmann::json &)>
         summarize;
+    // 用量台账批量写入回调（回合结束/手动压缩结束统一冲刷，记录内携带归属 session_id）。
+    std::function<bool(const std::vector<UsageLedgerRecord> &)> record_usage;
     std::function<std::string(std::string_view, std::string_view,
                               std::size_t, std::int64_t, std::int64_t,
                               std::string_view, std::string_view)>
@@ -505,6 +510,10 @@ perform_openai_stream(const AgentSettings &settings,
                       ModelRequestDiagnostics *diagnostics = nullptr);
 
 // 由 HTTP 状态码 + 响应体 JSON error.code/type 结构化字段推导错误类别（不扫描数字字符）。
+// 解析响应头中的 Retry-After（支持数字秒及 IMF-fixdate/RFC850/asctime HTTP-date），范围 [0, 120000] ms。
+[[nodiscard]] std::optional<std::uint32_t>
+parse_retry_after_header_ms(std::string_view headers);
+
 [[nodiscard]] ModelErrorKind classify_model_error(
     int http_status, std::string_view response_body,
     bool transport_error = false, bool idle_timeout = false,
@@ -572,7 +581,7 @@ public:
     [[nodiscard]] std::string current_session_id() const;
 
     void request_abort();
-    void cancel() noexcept { cancelled_.store(true); }
+    void cancel() noexcept;
     void stop_all_shells();
     [[nodiscard]] const std::shared_ptr<FileProvider> &
     file_provider() const noexcept {
@@ -879,6 +888,10 @@ private:
     void mark_background_jobs();
     void cleanup_jobs();
     void cleanup_files();
+    void record_usage_attempt(const ModelTurnResult &res,
+                              const std::string &model,
+                              const std::string &kind);
+    void flush_usage_ledger();
     void cleanup_tool_runs();
     void cleanup_watches();
     nlohmann::json builtin_dynamic_tools();
@@ -942,6 +955,7 @@ private:
     std::size_t turn_failed_attempts_ = 0;
     std::atomic_bool cancelled_{false};
     mutable std::atomic_bool turn_loop_active_{false};
+    std::atomic<ModelRunner *> active_runner_{nullptr};
     std::atomic_bool abort_requested_{false};
     std::atomic<std::uint64_t> current_turn_{0};
     std::mutex jobs_mutex_;
@@ -955,6 +969,12 @@ private:
     std::set<std::string> loaded_timer_sessions_;
     std::uint64_t next_timer_id_ = 1;
     // 纯叶子锁：files_mutex_ 内只做 shared_ptr 查找/拷贝与 map 增删，绝不持锁做 IO 或调外部回调。
+    mutable std::mutex ledger_mutex_;
+    std::vector<UsageLedgerRecord> pending_ledger_;
+    mutable std::mutex sum_usage_mutex_;
+    std::uint64_t sum_prompt_inc_ = 0;
+    std::uint64_t sum_completion_inc_ = 0;
+    std::uint64_t sum_cached_inc_ = 0;
     mutable std::mutex files_mutex_;
     std::map<std::string, std::shared_ptr<FileHandle>> files_;
     std::uint64_t next_file_id_ = 1;

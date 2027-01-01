@@ -32,6 +32,7 @@ static std::string base64_encode_bytes_for_test(std::string_view data) {
 #include <cstdio>
 #include <filesystem>
 #include <fcntl.h>
+#include <sqlite3.h>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -9120,6 +9121,364 @@ int main() {
         check(jing::has_valid_tool_pairing(hagent.history()),
               "R3 history remains valid pairing after concurrent readers and turns");
         hagent.cancel();
+    }
+
+    // ==================== R4 批次 1：流式/网络门控单测 ====================
+    {
+        // 1. Retry-After 数字秒与三种 HTTP-date 格式、过去时间、120s 封顶。
+        check(jing::parse_retry_after_header_ms("HTTP/1.1 429\r\nRetry-After: 2\r\n\r\n").value_or(0) == 2000 &&
+                  jing::parse_retry_after_header_ms("Retry-After: 2.5\r\n").value_or(0) == 2500 &&
+                  jing::parse_retry_after_header_ms("retry-after: 200\r\n").value_or(0) == 120000 &&
+                  !jing::parse_retry_after_header_ms("Retry-After: -1\r\n").has_value() &&
+                  !jing::parse_retry_after_header_ms("Retry-After: not-a-date\r\n").has_value(),
+              "R4 Retry-After numeric seconds parsing and bounds work");
+        const auto fmt_gmt = [](std::time_t t, const char *fmt) {
+            std::tm tmv{};
+            gmtime_r(&t, &tmv);
+            std::ostringstream os;
+            os.imbue(std::locale::classic());
+            os << std::put_time(&tmv, fmt);
+            return os.str();
+        };
+        const std::time_t fut = std::time(nullptr) + 5;
+        const std::string imf = fmt_gmt(fut, "%a, %d %b %Y %H:%M:%S GMT");
+        const std::string rfc850 = fmt_gmt(fut, "%A, %d-%b-%y %H:%M:%S GMT");
+        const std::string asctime = fmt_gmt(fut, "%a %b %d %H:%M:%S %Y");
+        const auto v_imf = jing::parse_retry_after_header_ms("Retry-After: " + imf + "\r\n");
+        const auto v_rfc = jing::parse_retry_after_header_ms("Retry-After: " + rfc850 + "\r\n");
+        const auto v_asct = jing::parse_retry_after_header_ms("Retry-After: " + asctime + "\r\n");
+        check(v_imf.has_value() && *v_imf >= 3000 && *v_imf <= 6000 &&
+                  v_rfc.has_value() && *v_rfc >= 3000 && *v_rfc <= 6000 &&
+                  v_asct.has_value() && *v_asct >= 3000 && *v_asct <= 6000,
+              "R4 Retry-After parses IMF-fixdate, RFC850 and asctime HTTP-dates");
+        const std::time_t past = std::time(nullptr) - 20;
+        check(jing::parse_retry_after_header_ms("Retry-After: " + fmt_gmt(past, "%a, %d %b %Y %H:%M:%S GMT") + "\r\n").value_or(999) == 0 &&
+                  jing::parse_retry_after_header_ms("Retry-After: " + fmt_gmt(std::time(nullptr) + 400, "%a, %d %b %Y %H:%M:%S GMT") + "\r\n").value_or(0) == 120000,
+              "R4 Retry-After clamps past HTTP-date to 0 and future to 120s");
+
+        // 2. 非 2xx SSE 样式 body 绝不进入 on_delta，且仍填充 http_status/error_kind。
+        int non2xx_delta_calls = 0;
+        {
+            LocalHttpServer srv([](int conn) {
+                LocalHttpServer::drain_request(conn);
+                LocalHttpServer::send_all(conn,
+                    "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+                LocalHttpServer::send_all(conn,
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"错误预览不该出现\"}}]}\n\ndata: [DONE]\n\n");
+            });
+            jing::AgentSettings s = settings;
+            s.endpoint = srv.url();
+            s.api_key = "k";
+            jing::ModelRequestDiagnostics diag;
+            auto r = jing::perform_openai_stream(s, {{"model", "fake-model"}, {"messages", nlohmann::json::array()}},
+                [&](jing::ModelDeltaKind, std::string_view) { ++non2xx_delta_calls; }, {}, &diag);
+            check(!r.has_value() && non2xx_delta_calls == 0 &&
+                      diag.http_status == 503 && diag.error_kind == jing::ModelErrorKind::server,
+                  "R4 non-2xx response never feeds SSE deltas to on_delta and still fills diagnostics");
+        }
+
+        // 3. [DONE] 主动短路：服务端发完 [DONE] 后挂住连接继续发 keepalive，客户端应立即完成不挂起。
+        {
+            std::atomic<bool> server_broke{false};
+            LocalHttpServer srv([&](int conn) {
+                LocalHttpServer::drain_request(conn);
+                LocalHttpServer::send_all(conn,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+                LocalHttpServer::send_all(conn,
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"第一段\"}}]}\n\n");
+                LocalHttpServer::send_all(conn,
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"第二段\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+                for (int k = 0; k < 30; ++k) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                    if (!LocalHttpServer::send_all(conn, ": keepalive-after-done\n\n")) {
+                        server_broke.store(true);
+                        break;
+                    }
+                }
+            });
+            jing::AgentSettings s = settings;
+            s.endpoint = srv.url();
+            s.api_key = "k";
+            s.model_stream_idle_timeout_ms = 1500;
+            s.model_first_byte_timeout_ms = 1500;
+            const auto t0 = std::chrono::steady_clock::now();
+            std::string deltas_text;
+            auto r = jing::perform_openai_stream(s, {{"model", "fake-model"}, {"messages", nlohmann::json::array()}},
+                [&](jing::ModelDeltaKind kind, std::string_view text) {
+                    if (kind == jing::ModelDeltaKind::content) deltas_text.append(text);
+                });
+            const double elapsed_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            check(r.has_value() && deltas_text == "第一段第二段" && elapsed_s < 1.0,
+                  "R4 [DONE] short-circuits stream immediately without hanging for server close");
+        }
+
+        // 4. 断流保全：chunked 发送半截文本后不发终止块直接 EOF，保全已生成文本且不返回错误重试。
+        {
+            LocalHttpServer srv([](int conn) {
+                LocalHttpServer::drain_request(conn);
+                LocalHttpServer::send_all(conn,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+                const char *frames[] = {
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"已生成的前半段\"}}]}\n\n",
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"完整内容\"}}]}\n\n"
+                };
+                for (const char *f : frames) {
+                    std::string d(f);
+                    std::ostringstream hdr;
+                    hdr << std::hex << d.size() << "\r\n";
+                    LocalHttpServer::send_all(conn, hdr.str());
+                    LocalHttpServer::send_all(conn, d);
+                    LocalHttpServer::send_all(conn, "\r\n");
+                }
+                // 故意不发 0\r\n\r\n 终止块与 [DONE]，handler 返回后连接关闭模拟中途断流。
+            });
+            jing::AgentSettings s = settings;
+            s.endpoint = srv.url();
+            s.api_key = "k";
+            s.model_stream_idle_timeout_ms = 1500;
+            s.model_first_byte_timeout_ms = 1500;
+            int content_deltas = 0;
+            auto r = jing::perform_openai_stream(s, {{"model", "fake-model"}, {"messages", nlohmann::json::array()}},
+                [&](jing::ModelDeltaKind kind, std::string_view) {
+                    if (kind == jing::ModelDeltaKind::content) ++content_deltas;
+                });
+            check(r.has_value() && content_deltas == 2 &&
+                      r->value("partial_stream_preserved", false) &&
+                      (*r)["choices"][0].value("finish_reason", "") == "length" &&
+                      (*r)["choices"][0]["message"].value("content", "") == "已生成的前半段完整内容" &&
+                      !(*r)["choices"][0]["message"].contains("tool_calls"),
+                  "R4 mid-stream drop preserves generated text as partial result without tool execution");
+        }
+
+        // 5. web_search 取消回调：服务端收到请求后挂 3s 才响应，外部 200ms 取消应使工具在 <2s 内返回且配对合法。
+        {
+            LocalHttpServer slow_search([](int conn) {
+                LocalHttpServer::drain_request(conn);
+                for (int k = 0; k < 30; ++k) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                    if (!LocalHttpServer::send_all(conn, " ") && k > 5) break;
+                }
+            });
+            jing::AgentSettings s = settings;
+            s.search_endpoint = slow_search.url();
+            s.api_key = "k";
+            s.account_token = "tok";
+            s.permission_mode = jing::PermissionMode::full_access;
+            s.landlock_sandbox_enabled = false;
+            std::atomic<int> step{0};
+            jing::Agent ws_agent(
+                s,
+                [&](const nlohmann::json &) -> std::expected<nlohmann::json, std::string> {
+                    ++step;
+                    if (step == 1) {
+                        return assistant_tool_response("ws-call-1", "web_search",
+                                                       nlohmann::json{{"query", "test cancel"}});
+                    }
+                    return assistant_text_response("取消后搜索回合已收尾");
+                },
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            std::thread canceller([&]() {
+                std::this_thread::sleep_for(std::chrono::milliseconds(350));
+                ws_agent.cancel();
+            });
+            const auto t0 = std::chrono::steady_clock::now();
+            (void)ws_agent.run_turn("执行联网搜索并测试取消");
+            canceller.join();
+            const double cancel_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            check(cancel_s < 2.0 && jing::has_valid_tool_pairing(ws_agent.history()),
+                  "R4 web_search honours cancellation promptly (<2s) and keeps tool pairing");
+        }
+    }
+
+    {
+        // R4-A. 用量台账：含摘要回合台账 input+output 与实际请求 usage 累计完全相等；usage JSON 摘要明细正确。
+        const auto ul_root = std::filesystem::temp_directory_path() /
+            ("libliui-jing-r4-ledger-" + std::to_string(::getpid()));
+        std::error_code ec;
+        std::filesystem::remove_all(ul_root, ec);
+        {
+            std::atomic<int> summary_http_calls{0};
+            LocalHttpServer sum_srv([&](int conn) {
+                LocalHttpServer::drain_request(conn);
+                ++summary_http_calls;
+                LocalHttpServer::send_all(conn,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+                LocalHttpServer::send_all(conn,
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"摘要正文：后端稳定与测试通过\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":4000,\"completion_tokens\":300,\"total_tokens\":4300,\"prompt_cache_hit_tokens\":2500}}\n\ndata: [DONE]\n\n");
+            });
+            auto store_open = jing::SessionStore::open(ul_root.string());
+            check(store_open.has_value(), "R4 ledger SessionStore opens");
+            if (store_open && summary_http_calls.load() == 0) {
+                jing::SessionStore store = std::move(*store_open);
+                (void)store.create_new();
+                const std::string sid = store.current_id();
+
+                int main_calls = 0;
+                jing::AgentSettings ls = settings;
+                ls.tools_dir = (ul_root / "tools").string();
+                ls.model = "fake-model";
+                ls.endpoint = sum_srv.url();
+                ls.api_key = "test-key";
+                ls.model_first_byte_timeout_ms = 5000;
+                ls.model_stream_idle_timeout_ms = 5000;
+                ls.context_byte_budget = 3000;
+                ls.compaction_keep_recent_bytes = 1000;
+                ls.context_compaction_threshold_percent = 80;
+                ls.context_compaction_target_percent = 30;
+                ls.compaction_enabled = true;
+                ls.record_usage = [&](const std::vector<jing::UsageLedgerRecord> &recs) -> bool {
+                    return store.record_usage_ledger(recs);
+                };
+                std::vector<jing::AgentEvent> evs;
+                jing::Agent lagent(
+                    ls,
+                    [&](const nlohmann::json &) -> std::expected<nlohmann::json, std::string> {
+                        ++main_calls;
+                        auto r = assistant_text_response("本轮正常回复完成");
+                        r["usage"] = {{"prompt_tokens", 1000}, {"completion_tokens", 50},
+                                      {"total_tokens", 1050}, {"prompt_cache_hit_tokens", 600}};
+                        return r;
+                    },
+                    [](std::string_view) { return true; },
+                    [&](const jing::AgentEvent &e) { evs.push_back(e); });
+
+                lagent.set_session_id(sid);
+                nlohmann::json big_hist = nlohmann::json::array();
+                for (int i = 0; i < 8; ++i) {
+                    big_hist.push_back({{"role", "user"}, {"content", "历史段落 " + std::to_string(i) + std::string(900, 'x')}});
+                    big_hist.push_back({{"role", "assistant"}, {"content", std::string(900, 'y')}});
+                }
+                (void)lagent.set_history(big_hist);
+
+                check(lagent.run_turn("开始含摘要的回合"), "R4 turn with auto compaction succeeds");
+                const int s_calls = summary_http_calls.load();
+                check(s_calls >= 1 && main_calls >= 1,
+                      "R4 test setup actually executed summary HTTP and main stub requests");
+
+                sqlite3 *raw = nullptr;
+                check(::sqlite3_open_v2((ul_root / "jing.sqlite3").c_str(), &raw,
+                                        SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK && raw,
+                      "R4 open ledger db read-only");
+                std::int64_t db_prompt = -1, db_completion = -1, db_rows = -1, db_sum_rows = 0, db_other_sid = 0;
+                if (raw) {
+                    sqlite3_stmt *st = nullptr;
+                    const char *sql1 =
+                        "SELECT COALESCE(SUM(prompt_tokens),0), COALESCE(SUM(completion_tokens),0), "
+                        "COUNT(*), SUM(CASE WHEN kind IN ('summary','merge') THEN 1 ELSE 0 END) FROM usage_ledger";
+                    if (::sqlite3_prepare_v2(raw, sql1, -1, &st, nullptr) == SQLITE_OK &&
+                        ::sqlite3_step(st) == SQLITE_ROW) {
+                        db_prompt = ::sqlite3_column_int64(st, 0);
+                        db_completion = ::sqlite3_column_int64(st, 1);
+                        db_rows = ::sqlite3_column_int64(st, 2);
+                        db_sum_rows = ::sqlite3_column_int64(st, 3);
+                    }
+                    if (st) ::sqlite3_finalize(st);
+                    sqlite3_stmt *st2 = nullptr;
+                    if (::sqlite3_prepare_v2(raw, "SELECT COUNT(*) FROM usage_ledger WHERE session_id != ?1", -1, &st2, nullptr) == SQLITE_OK) {
+                        ::sqlite3_bind_text(st2, 1, sid.c_str(), -1, SQLITE_TRANSIENT);
+                        if (::sqlite3_step(st2) == SQLITE_ROW) db_other_sid = ::sqlite3_column_int64(st2, 0);
+                    }
+                    if (st2) ::sqlite3_finalize(st2);
+                    ::sqlite3_close(raw);
+                }
+                const std::uint64_t expected_prompt = static_cast<std::uint64_t>(s_calls) * 4000ULL +
+                                                     static_cast<std::uint64_t>(main_calls) * 1000ULL;
+                const std::uint64_t expected_completion = static_cast<std::uint64_t>(s_calls) * 300ULL +
+                                                         static_cast<std::uint64_t>(main_calls) * 50ULL;
+                check(db_prompt == static_cast<std::int64_t>(expected_prompt) &&
+                      db_completion == static_cast<std::int64_t>(expected_completion) &&
+                      db_rows > 0 && db_other_sid == 0,
+                      "R4 usage_ledger prompt/completion totals exactly equal actual model+summary usage and bound to session_id");
+
+                bool saw_summary_field = false;
+                std::uint64_t sum_field_prompt = 0;
+                for (const auto &e : evs) {
+                    if (e.kind == jing::AgentEventKind::usage) {
+                        const auto uj = nlohmann::json::parse(e.text);
+                        if (uj.value("summary_prompt_tokens", std::uint64_t{0}) > 0) saw_summary_field = true;
+                        sum_field_prompt += uj.value("summary_prompt_tokens", std::uint64_t{0});
+                    }
+                }
+                check(saw_summary_field &&
+                      sum_field_prompt == static_cast<std::uint64_t>(s_calls) * 4000ULL,
+                      "R4 usage JSON reports exact summary prompt delta without polluting main prompt_tokens");
+            }
+        }
+        std::filesystem::remove_all(ul_root, ec);
+    }
+
+    {
+        // R4-B. ModelRunner 门控：同 provider 400/401/402 不切候选、跨 provider 或 503 可切候选、退避取消快速生效。
+        auto run_case = [](const char *fail_http_text, int http_status, bool same_prov, int retry_limit, bool expect_ok) -> std::pair<bool, int> {
+            jing::ModelRunner runner;
+            jing::ModelRunner::Hooks h;
+            int calls = 0;
+            jing::ModelRequestDiagnostics diag;
+            h.invoke = [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                ++calls;
+                const std::string m = req.value("model", std::string{});
+                if (m == "m1" || (m.find("m1") != std::string::npos)) {
+                    diag.populated = true;
+                    diag.http_status = http_status;
+                    diag.error_kind = jing::classify_model_error(http_status, "");
+                    return std::unexpected(std::string(fail_http_text));
+                }
+                auto r = assistant_text_response("备用模型正常成功");
+                r["usage"] = {{"prompt_tokens", 10}, {"completion_tokens", 5}, {"total_tokens", 15}};
+                return r;
+            };
+            h.reset_diagnostics = [&]() { diag = jing::ModelRequestDiagnostics{}; };
+            h.get_diagnostics = [&]() { return diag; };
+            h.same_provider_route = [same_prov](const std::string &, const std::string &) { return same_prov; };
+            jing::AgentSettings s;
+            s.model_retry_limit = static_cast<std::uint32_t>(retry_limit);
+            s.model_retry_backoff_ms = 5;
+            nlohmann::json req = {{"model", "m1"}, {"messages", nlohmann::json::array({{{"role","user"},{"content","x"}}})}};
+            auto res = runner.run_with_retries(s, req, {"m1", "m2"},
+                [](nlohmann::json &r, const std::string &m) { r["model"] = m; }, {}, {}, h);
+            (void)expect_ok;
+            return {res.ok, calls};
+        };
+        check(run_case("模型 API 返回 HTTP 400: bad request", 400, true, 2, false) == std::pair<bool,int>{false, 1},
+              "R4 same-provider HTTP 400 does not switch to next candidate");
+        check(run_case("模型 API 返回 HTTP 401: auth failed", 401, true, 2, false) == std::pair<bool,int>{false, 1},
+              "R4 same-provider HTTP 401 does not switch to next candidate");
+        check(run_case("模型 API 返回 HTTP 402: insufficient balance", 402, true, 2, false) == std::pair<bool,int>{false, 1},
+              "R4 same-provider HTTP 402 does not switch to next candidate");
+        check(run_case("模型 API 返回 HTTP 401: auth failed", 401, false, 2, true) == std::pair<bool,int>{true, 2},
+              "R4 cross-provider 401 still switches to fallback candidate");
+        check(run_case("模型 API 返回 HTTP 503: overloaded", 503, true, 0, true) == std::pair<bool,int>{true, 2},
+              "R4 same-provider 503 with retry_limit=0 still switches to fallback candidate");
+
+        // 退避可取消：5000ms 退避中 80ms 取消，应在 <0.6s 内返回 cancelled。
+        {
+            jing::ModelRunner runner;
+            jing::ModelRunner::Hooks h;
+            std::atomic<bool> cancel_flag{false};
+            h.invoke = [](const nlohmann::json &) -> std::expected<nlohmann::json, std::string> {
+                return std::unexpected(std::string("模型 API 返回 HTTP 503"));
+            };
+            jing::ModelRequestDiagnostics d503;
+            d503.populated = true; d503.http_status = 503; d503.error_kind = jing::ModelErrorKind::server;
+            h.reset_diagnostics = [&]() { d503.populated = true; };
+            h.get_diagnostics = [&]() { return d503; };
+            jing::AgentSettings s;
+            s.model_retry_limit = 5;
+            s.model_retry_backoff_ms = 5000;
+            s.model_retry_max_backoff_ms = 5000;
+            nlohmann::json req = {{"model", "m1"}, {"messages", nlohmann::json::array({{{"role","user"},{"content","x"}}})}};
+            std::thread ct([&]() {
+                std::this_thread::sleep_for(std::chrono::milliseconds(80));
+                cancel_flag.store(true);
+                runner.cancel_backoff();
+            });
+            const auto t0 = std::chrono::steady_clock::now();
+            auto res = runner.run_with_retries(s, req, {"m1"}, {}, {}, [&]() { return cancel_flag.load(); }, h);
+            const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            ct.join();
+            check(!res.ok && el < 0.6, "R4 retry backoff condition_variable wakes immediately on cancel (<0.6s)");
+        }
     }
 
     return failures == 0 ? 0 : 1;
