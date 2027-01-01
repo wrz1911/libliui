@@ -7576,30 +7576,49 @@ void App::draw(Canvas &base, const Theme &theme) {
                 std::to_string(goal.max_rounds) + " 轮";
             (void)canvas.draw_text(cursor_x, title_baseline, round_text,
                                    TextRole::caption, ThemeColor::text_dim);
-            // 副标题：按可用像素宽截断的 caption 目标描述（避让右侧按钮，不再硬切 40 码点）
             const bool show_toggle = (goal.status != "completed");
             const float right_buttons_left =
                 show_toggle ? goal_toggle_rect().x : goal_clear_rect().x;
+            if (is_blocked && !goal.blocked_reason.empty()) {
+                if (const auto rw = canvas.measure_text(round_text, TextRole::caption, ThemeColor::text_dim)) {
+                    cursor_x += *rw + 4.0f;
+                }
+                const float reason_max_w = right_buttons_left - 14.0f - cursor_x;
+                if (reason_max_w > 60.0f) {
+                    const std::string reason_shown = fit_text_to_width(
+                        canvas, goal.blocked_reason, reason_max_w, TextRole::caption);
+                    (void)canvas.draw_text(cursor_x, title_baseline, reason_shown,
+                                           TextRole::caption, ThemeColor::danger);
+                }
+            }
+            // 副标题：按可用像素宽截断的 caption 目标描述（避让右侧按钮，不再硬切 40 码点）
             const float desc_max_w = std::max(
                 40.0f, right_buttons_left - 14.0f - (strip.x + 28.0f));
             const std::string desc_shown = fit_text_to_width(
                 canvas, goal.objective, desc_max_w, TextRole::caption);
             (void)canvas.draw_text(strip.x + 28.0f, strip.y + 45.0f, desc_shown,
                                    TextRole::caption, ThemeColor::text_dim);
+            // 长目标仅截断时悬停弹出完整目标（CherryHQ #25785：目标内容必须可见，不弹冗余 Tip）。
+            if (desc_shown != goal.objective) {
+                tooltip_targets_frame_.emplace_back(
+                    Rect{strip.x + 24.0f, strip.y + 30.0f,
+                         std::min(desc_max_w + 16.0f, right_buttons_left - 10.0f - (strip.x + 24.0f)), 22.0f},
+                    std::string("goal_objective_tip"), goal.objective);
+            }
             if (show_toggle) {
                 libliui::ui::ButtonDesc toggle;
                 toggle.label = goal.status == "active" ? "暂停" : "继续";
                 toggle.kind = libliui::ui::ButtonKind::secondary;
                 toggle.height = goal_toggle_rect().height;
                 (void)draw_tracked_button(
-                    canvas, goal_toggle_rect(), toggle);
+                    canvas, goal_toggle_rect(), toggle, "jing.goal.toggle");
             }
             libliui::ui::ButtonDesc clear;
             clear.label = "清除";
             clear.kind = libliui::ui::ButtonKind::ghost;
             clear.height = goal_clear_rect().height;
             (void)draw_tracked_button(
-                canvas, goal_clear_rect(), clear);
+                canvas, goal_clear_rect(), clear, "jing.goal.clear");
         }
         const float conversation_height_before =
             conversation_view_cache_.last_content_height;

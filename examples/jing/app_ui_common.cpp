@@ -2756,7 +2756,8 @@ std::optional<std::string> display_pretty_json(std::string_view text) {
     }
     try {
         const nlohmann::json parsed = nlohmann::json::parse(trimmed);
-        return parsed.dump(2);
+        // ensure_ascii=false：保留 2 空格缩进美化但中文按 UTF-8 原文输出，避免工具参数满屏 \uXXXX。
+        return parsed.dump(2, ' ', false);
     } catch (...) {
         return std::nullopt;
     }
