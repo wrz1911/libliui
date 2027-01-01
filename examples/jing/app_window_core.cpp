@@ -5237,6 +5237,20 @@ void App::handle_pointer(const PointerEvent &event) {
                 text_context_menu_branch_entry_ = 0;
                 text_context_menu_entry_id_ = 0;
             }
+            // 对话/系统流空白处右键（无文本选区、未命中具体条目）时，菜单唯一剩下的「复制」项也是禁用的，
+            // 会弹出只有一项灰色禁用「复制」的空壳菜单且键盘无项可选。桌面惯例此时不弹空菜单（同时把 target 置回 none，
+            // 避免隐形菜单状态在键盘 handle_key 中拦截后续按键）。
+            if (text_context_menu_target_ != TextContextMenuTarget::none &&
+                text_context_menu_target_ != TextContextMenuTarget::input) {
+                TextContextMenuTarget t = text_context_menu_target_;
+                const bool has_sel_copy = !selected_text_for_target(t).empty();
+                const bool has_other_items =
+                    text_context_menu_branch_entry_ != 0 || text_context_menu_entry_id_ != 0;
+                if (!has_sel_copy && !has_other_items) {
+                    text_context_menu_target_ = TextContextMenuTarget::none;
+                    text_context_menu_focus_ = -1;
+                }
+            }
             request_frame();
             return;
         }
@@ -6087,12 +6101,15 @@ void App::handle_key(const KeyEvent &event) {
                     slots[focus_idx] >= 0 &&
                     text_context_menu_enabled(slots[focus_idx]);
                 const int action_idx = valid_focus ? slots[focus_idx] : -1;
-                text_context_menu_target_ =
-                    TextContextMenuTarget::none;
-                text_context_menu_focus_ = -1;
+                // 必须先执行 action 再清 target：与鼠标点击分支顺序一致。
+                // 第 0 项「复制」内部用 selected_text_for_target(text_context_menu_target_) 取通道选区，
+                // 若先清 target 为 none 会导致 selected_text_for_target(none) 恒返回空串，键盘复制选区失效。
                 if (action_idx >= 0) {
                     text_context_menu_action(action_idx);
                 }
+                text_context_menu_target_ =
+                    TextContextMenuTarget::none;
+                text_context_menu_focus_ = -1;
                 // 无论是否执行菜单项都拦截本次回车/空格，绝不穿透触发 Composer 发送。
                 request_frame();
                 return;

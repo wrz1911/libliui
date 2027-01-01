@@ -887,6 +887,12 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 
 
+- **UI 精致化长期目标第 44 批调研与踩坑（右键菜单键盘复制顺序 Bug 与空壳菜单拦截）**：
+  - 前人经验来源：Apple HIG / Windows 桌面右键菜单惯例：在无任何选中内容且未命中可交互项的空白处右键不弹出空壳菜单（无可用项的菜单不显示）；菜单键盘导航（↑↓/Tab 跳过 disabled 与 separator、Enter 执行高亮项、Esc 关闭且不穿透到输入框发送）。
+  - **潜伏的真实键盘顺序 Bug（靠 wl-paste 对比测试揪出）**：文本右键菜单键盘 `Enter` 分支先写 `text_context_menu_target_ = TextContextMenuTarget::none` 再调 `text_context_menu_action(action_idx)`，而鼠标点击分支是先调 action 再清 target——第 0 项「复制」用 `selected_text_for_target(text_context_menu_target_)` 读当前菜单通道，target 被提前清成 `none` 导致 `matches` 全 false 返回空串、复制静默不执行！而其它项（复制此条/导出此条用 `text_context_menu_entry_id_`）不依赖 target 所以正常，极易漏测。**测试时还差点被剪贴板残留骗了**（B 步复制了整条消息留在剪贴板，C 步复制没执行所以读出来仍是整条消息，看起来像「执行成了复制此条」——截图看焦点框明明在第 1 项才识破）。修法：键盘与鼠标分支执行顺序统一为「先调 action，后清 `text_context_menu_target_` 与 `text_context_menu_focus_`」。
+  - **空壳菜单源头拦截（别忘了隐形键盘拦截副作用）**：非 input 文本右键菜单若所有项都不可用（`selected_text_for_target(t).empty()` 且 `branch_entry_==0 && entry_id_==0`），必须在打开菜单时直接把 `text_context_menu_target_` 设为 `none`（同时 `focus_=-1`），**不能只让 `draw` 不画**——否则 `target_ != none` 会让 `handle_key` 里的右键菜单拦截块照样吞掉后续键盘按键（隐形模态陷阱）。源头置 `none` 后屏幕、键盘、焦点状态一致干净。
+  - **槽位映射验证结论**：`text_context_menu_focus_` 存的是 slot 下标（`0..slots.size()-1`），`Down/Up/Tab` 构建的 `avail` 数组过滤了 `slots[s] < 0`（分隔线）和 `!enabled`（禁用项），Enter 经 `slots[focus_idx]` 转 `action_idx` 已正确——实测有选区菜单 Down×2 跳过中间分隔线执行「复制此条」、Down×1 执行首项「复制选区」均 100% 正确。
+  - **第 44 批验证**：增量编译零新增警告，`jing.markdown` CTest Passed；虚拟 KWin 三组断言全过（空白右键像素差 0、Down×2 复制整条、Down×1 复制精确选区 7 字）；6 项 Python 定点脚本（contract、agency(PNG)、render、smoke、process_fold、atspi）在虚拟 KWin 下全部 rc=0 零 SKIP。
 - **UI 精致化长期目标第 43 批调研与踩坑（右键菜单快捷键提示叠加绘制法）**：
   - 前人经验来源：Apple HIG《Menus and context menus》与桌面原生菜单惯例（快捷键提示右对齐显示于菜单项右侧、弱色 `text_dim`/`faint` 不抢 label 主视觉，菜单 label 本身保持纯命令名不带快捷键后缀）。
   - **公共 MenuItem 无 shortcut 字段时的零 ABI 做法**：`include/libliui/ui/menu.hpp` 的 `MenuItem` 只有 `label/icon/flags`。不改公共库前提下，在景层 `draw_text_context_menu` 调完 `libliui::ui::draw_menu` 后循环 `slots` 用 `text_context_menu_item_rect(slot)`（与公共 item_band 同公式：`x=menu.x+6, w=menu.width-18`、行高 34、分隔线 9）拿到精确项带矩形，叠加画 `TextRole::caption` + `ThemeColor::faint` 右对齐快捷键文字（`tx = band.right - 10 - tw`，基线照抄 `menu.cpp` 公式 `round(band.y + (h - lh)/2 + asc)` 与 label 严格同线）。**切记不要改菜单 `label` 字符串拼快捷键**——那会让 World 节点 `name` 或菜单命中文本变脏；叠加纯绘制文字完全不影响 label 与 bounds。
