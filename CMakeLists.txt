@@ -2461,6 +2461,15 @@ if(LIBLIUI_BUILD_JING)
     install(TARGETS libliui_jing_backup_helper
         RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
 
+    add_executable(libliui_jing_session_inbox_test
+        tests/jing/session_inbox_test.cpp)
+    target_include_directories(libliui_jing_session_inbox_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    target_link_libraries(libliui_jing_session_inbox_test PRIVATE
+        nlohmann_json::nlohmann_json Threads::Threads)
+    libliui_add_test(NAME jing.session_inbox COMMAND libliui_jing_session_inbox_test)
+    set_tests_properties(jing.session_inbox PROPERTIES TIMEOUT 30)
+
     add_executable(libliui_jing_modal_registry_test
         tests/jing/rpc_modal_registry_test.cpp)
     target_include_directories(libliui_jing_modal_registry_test PRIVATE

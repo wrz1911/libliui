@@ -23,6 +23,7 @@
 #include "libliui/unix/file.hpp"
 #include "libliui/unix/unix.hpp"
 #include "agent_media.hpp"
+#include "session_inbox.hpp"
 #include "deepseek_files.hpp"
 #include "file_provider.hpp"
 #include "session_store.hpp"
@@ -687,14 +688,10 @@ public:
     void set_account_token(std::string token) {
         settings_.account_token = std::move(token);
     }
-    bool enqueue_message(std::string message) {
-        if (message.empty()) {
-            return false;
-        }
-        std::lock_guard lock(queue_mutex_);
-        queued_messages_.push_back(std::move(message));
-        return true;
-    }
+    bool enqueue_message(std::string message);
+    // M3：绑定每会话共享 SessionInbox（RPC/GUI 共享同一收件箱存储真源）。
+    void set_session_inbox(std::shared_ptr<SessionInbox> inbox);
+    [[nodiscard]] std::shared_ptr<SessionInbox> session_inbox() const;
     std::vector<std::string> take_pending_messages();
 
     // 本回合每一次模型 HTTP 尝试的诊断快照（按尝试顺序记录，含成功、重试与最终失败；
@@ -938,8 +935,10 @@ private:
     ShellRunner shell_;
     std::shared_ptr<FileProvider> file_provider_;
     mutable std::mutex event_mutex_;
-    mutable std::mutex queue_mutex_;
-    std::deque<std::string> queued_messages_;
+    mutable std::mutex inbox_mutex_;
+    std::shared_ptr<SessionInbox> owned_inbox_;
+    std::shared_ptr<SessionInbox> shared_inbox_;
+    [[nodiscard]] std::shared_ptr<SessionInbox> active_inbox() const;
     nlohmann::json history_ = nlohmann::json::array();
     // Immutable image artifacts resolved for request copies. History retains
     // artifact references only; raw/base64 bytes stay in this bounded cache.

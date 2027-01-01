@@ -1638,6 +1638,7 @@ std::condition_variable approval_cv_;
 bool sync_approval_queue_display_locked();
 bool sync_question_queue_display_locked();
 std::shared_ptr<ApprovalRequestState> approval_active_;
+jing::SessionInboxRegistry gui_inbox_registry_;
 std::deque<std::shared_ptr<ApprovalRequestState>> approval_queue_;
 
 std::mutex question_mutex_;

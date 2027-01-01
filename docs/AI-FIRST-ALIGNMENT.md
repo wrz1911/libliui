@@ -370,7 +370,7 @@
 ### 批次 M3（P2 · 多会话第 3 步）：统一每会话单一收件箱（合并双队列）
 
 - **对应差距**：DT-03（队列部分）、CV-06（RPC 幂等部分）。
-- **状态**：⬜ 待实施。
+- **状态**：✅ 已完成。
 - **施工图**：
   1. **唯一信封 `PromptEnvelope`**：`{msg_id, session_id, text, media, intent(NextTurn|SteerNextStep), source, reply_target}`；每会话一个 `SessionInbox`（有界队列 + 背压拒绝/提示）。
   2. **合并双队列**：废除 RPC `queued_prompts` 与 `Agent::queued_messages_` 两套独立存储——人输入、RPC `prompt`、LAP `wish.submit`、定时器全投递到同一 `SessionInbox`：空闲时消费 `NextTurn` 起新回合；忙时 `NextTurn` 排队本回合结束后消费，`SteerNextStep` 在本回合下一 step 前注入（只有一个取件点与存储真源）。
@@ -378,6 +378,16 @@
   4. **消除 `owner_gen==0` timer 偷跑侧门**：定时器以自身 `session_id` 封装 Envelope 投递归属会话 inbox。
 - **已定仲裁策略（见 §4.1）**：人回合中插话默认 `SteerNextStep`（不打断工具原子副作用，紧急停止走显式 `stop`/取消接口）；定时器与外部 RPC 消息默认 `NextTurn` 排队等本回合结束，请求方可用显式 `intent` 参数覆盖为 steer。
 - **验收判据**：三路并发灌入 200 条消息 0 丢失 0 重复；同 `client_msg_id` 重发 10 次只入队 1 次。
+
+#### M3 实测记录（2027-01-02 已实测通过）
+
+- **内核 `examples/jing/session_inbox.hpp`**：`PromptEnvelope{msg_id, session_id, text, media, intent, source, reply_target}` + 扩展路由/幂等字段；`SessionInbox` 提供有界容量 `try_push`（同一把锁内原子完成过期清理、LRU+TTL 幂等查重、容量背压检查、入队与幂等回执缓存，背压拒绝时不写幂等表允许重试）、`pop_next_turn`/`drain_steer` 双意图分流；`SessionInboxRegistry` 每会话唯一实例（`shared_ptr` 共享，跨主循环与 Agent 指针永不悬垂），支持跨 inbox 全局 `serial` FIFO 取件并跳过非当前视图的 `background_only` 信封。
+- **双队列物理废除**：`Agent::queued_messages_`（`deque<string>`）与 `queue_mutex_` 已从类成员中删除；`Agent` 改为持有 `owned_inbox_`/`shared_inbox_`（`SessionInbox`），`enqueue_message` 投递 `SteerNextStep`、`take_queued_messages` 从同一收件箱 `drain_steer_texts` 取件。RPC `main.cpp` 的 `QueuedPrompt` 结构体与 `queued_prompts` deque 已**零残留删除**（脚本断言全文无 `queued_prompts`），所有 RPC `prompt`（空闲/忙时/跨会话/steer）统一只投递 `inbox_registry` 并由主循环唯一 `pump_inbox_once` 取件器消费，物理消除了 `owner_gen==0` 旁路 `enqueue_message` 的偷跑侧门。
+- **定时器与 GUI 接入**：定时器到期封装 `source="timer"`、归属 `session_id` 的 `NextTurn` 信封投递归属收件箱（当前会话经统一取件器起回合；非当前会话置 `background_only=true` 留在归属收件箱不偷切视图，切到该会话再消费）。GUI `apply_session_settings` 为前台 Agent 绑定 `gui_inbox_registry_` 对应会话收件箱；人输入与 LAP `wish.submit` 共用的 `send_wish` 空闲路径与 GUI 当前会话定时器均封装 Envelope 投入收件箱再取件执行，busy 插话经 `enqueue_message` 进同一收件箱 Steer 通道。
+- **测试结果（全部 Passed，schema 保持 5）**：
+  - C++ 内核测试 `jing.session_inbox`（`tests/jing/session_inbox_test.cpp`）：**三路并发各灌 200 条（共 600 条，混合 Steer/NextTurn）0 丢失 0 重复**；`client_msg_id` **重发 10 次只入队 1 次**且返回首次回执载荷、TTL 过期后可重新入队；有界容量并发压测背压精确拒绝且拒绝键可重试入队；跨收件箱 FIFO 与 `background_only` 隔离正确——**0.26s Passed**。
+  - 端到端 RPC 测试 `jing.m3_inbox_rpc`（`tests/jing/test_jing_m3_inbox_rpc.py`，三 socket 客户端并发）：首条执行完成后**重发同 `client_msg_id` 10 次全部返回首次回执 `deduplicated:true`，SQL `events` 仍只 1 行 user 消息、假模型只完成 1 次请求**；3 客户端并发各投 25 条（共 75 条）并在收到背压「排队已满」后携同 `client_msg_id` 退避重试（叠加首次重复投递）→ **SQL 最终精确 75 条不同文本行，0 丢失 0 重复**——**2.46s Passed**。
+  - 回归：12 项核心回归（`agent`/`sessions`/`rpc`/`rpc_clients`/`rpc_headless`/`parallel`/`timer`/`timer_persist` 及 M1/M2 测试）与 16 项 GUI/LAP/远端/恢复补充回归**全部 Passed**。
 
 ### 批次 M4（P2 · 多会话第 4 步）：`SessionRuntime` 固定执行槽位与视图订阅解耦
 
@@ -432,7 +442,7 @@
 | **L1+L2** | LAP `0.3` 直接度跃迁（P1） | 转换层够直接、少猜少 token；CV-01~07 | **协议 `libliui-agency/0.3`**（拒绝 0.2）；`libliui_agency` **`SOVERSION` 1→2**（`agency_host` 保持 1）；schema 保持 5 | L | ✅ 已完成 | `176d759`（Fresh-Agent 盲测错误 RPC 5.5→0.0，总 RPC 10.5→6.0） |
 | **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ✅ 已完成 | `930a248`（门面无隐式接口、视图在 B 注 A 零串账、台账空 sid=0、schema=5） |
 | **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ✅ 已完成 | `33fe54d`（500 并发交叉应答 0 错配、非 owner 无 id 拒绝、answered_by 留痕、TTL 准时拒绝、后台入队徽标切回可批） |
-| **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ⬜ 待实施 | — |
+| **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ✅ 已完成 | __M3_COMMIT__（三路并发 0 丢失 0 重复、client_msg_id 重发 10 次仅 1 次入队、双队列成员物理删除、timer 统一信封投递） |
 | **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 路由 | L | ⬜ 待实施 | — |
 | **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⬜ 待实施（按需） | — |
 | **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `server_desc` `struct_size` 尾部加 TTL 字段 + `libliui_agency` `SOVERSION` 由 2 升至 3（L 批已升过一次） | M | ⬜ 待实施 | — |

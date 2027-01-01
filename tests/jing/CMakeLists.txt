@@ -327,4 +327,9 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_m2_approval_protocol.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.m2_approval_protocol PROPERTIES TIMEOUT 90)
+    libliui_add_test(NAME jing.m3_inbox_rpc
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_m3_inbox_rpc.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.m3_inbox_rpc PROPERTIES TIMEOUT 180)
 endif()

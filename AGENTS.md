@@ -30,7 +30,7 @@
     视口窗口投影；R2/R3 显式归属与 `turn_loop_active_` 状态机修补；R9 `session_messages` 事件溯源与 `jing-writer.lock` 单写者；
     libliui Agency Grant 三层审核原语。
   - **尚未全面实施（演进方向，写文档/代码时不许冒充已完成）**：按 `session_id` 固定执行槽位（`SessionRuntime`/`SessionActor`）
-    与「切 UI 视图绝不搬迁后台执行体」；统一单一会话收件箱（合并 RPC `queued_prompts` 与 Agent 内部 `queued_messages_`）。当前 GUI 切会话靠 detach/reattach 迁徙 `Agent`；RPC 仍是单一主 `worker` 线程 + 全局 `running`/`owner_generation` 锁（并发排队/拒绝、无 detach），
+    与「切 UI 视图绝不搬迁后台执行体」（M3 起每会话唯一 `SessionInbox` 收件箱已合并原 RPC/Agent 双队列，按 `intent` 区分 steer/next_turn，支持 `client_msg_id` 服务端幂等）。当前 GUI 切会话靠 detach/reattach 迁徙 `Agent`；RPC 仍是单一主 `worker` 线程 + 全局 `running`/`owner_generation` 锁（并发排队/拒绝、无 detach），
     `SessionStore` 保留 `current_id_` 视图缓存（审批/提问自 M2 起已按 `request_id` 分槽 + TTL + `answered_by` 留痕，GUI 后台审批入队徽标不秒拒）
     （M1 起执行写路径已收敛到 `SessionExecutionStore` 纯显式 sid 门面与回合 `active_turn_sid_`，台账强制非空 `session_id`，空拒写+WARN）。
 - **Grant 是「礼」，框架自带三层审核原语（已读码核实 `src/agency/agency.cpp`）**：

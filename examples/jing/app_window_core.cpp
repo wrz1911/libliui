@@ -2710,7 +2710,20 @@ void App::send_wish() {
             return;
         }
         request_frame();
-        launch_worker(std::move(wish));
+        // M3：人输入与 LAP wish.submit 共用的空闲投递入口——先封装 PromptEnvelope 投入本会话
+        // SessionInbox，再由统一取件点弹出执行（单一存储真源）。
+        const std::string inbox_sid = session_store ? session_store->current_id() : std::string{};
+        auto inbox = gui_inbox_registry_.inbox_for(inbox_sid, 256);
+        jing::PromptEnvelope env;
+        env.session_id = inbox_sid;
+        env.text = std::move(wish);
+        env.intent = jing::PromptIntent::NextTurn;
+        env.source = "gui.send_wish";
+        env.reply_target = "gui";
+        (void)inbox->try_push(std::move(env));
+        if (auto popped = inbox->pop_next_turn()) {
+            launch_worker(std::move(popped->text));
+        }
     }
 
 void App::notify_timer_changed() {
@@ -3320,7 +3333,18 @@ bool App::maybe_fire_timer() {
         turn_start_seq_ = entry_id;
         conversation_scroll_to_bottom_ = true;
         request_frame();
-        launch_worker(wish);
+        {
+            auto inbox = gui_inbox_registry_.inbox_for(timer_sid, 256);
+            jing::PromptEnvelope env;
+            env.session_id = timer_sid;
+            env.text = wish;
+            env.intent = jing::PromptIntent::NextTurn;
+            env.source = "timer";
+            (void)inbox->try_push(std::move(env));
+            if (auto popped = inbox->pop_next_turn()) {
+                launch_worker(std::move(popped->text));
+            }
+        }
         return true;
     }
 

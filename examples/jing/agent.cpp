@@ -4656,6 +4656,7 @@ Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
             tool_store_error_ = store.error();
         }
     }
+    owned_inbox_ = std::make_shared<SessionInbox>("", 256);
     reload_timers();
 }
 
@@ -10591,17 +10592,36 @@ bool Agent::request_stop_job(std::string_view job_id) {
     return true;
 }
 
-std::vector<std::string> Agent::take_queued_messages() {
-    std::vector<std::string> messages;
-    {
-        std::lock_guard lock(queue_mutex_);
-        messages.reserve(queued_messages_.size());
-        while (!queued_messages_.empty()) {
-            messages.push_back(std::move(queued_messages_.front()));
-            queued_messages_.pop_front();
-        }
+std::shared_ptr<SessionInbox> Agent::active_inbox() const {
+    std::lock_guard<std::mutex> lock(inbox_mutex_);
+    return shared_inbox_ ? shared_inbox_ : owned_inbox_;
+}
+
+void Agent::set_session_inbox(std::shared_ptr<SessionInbox> inbox) {
+    std::lock_guard<std::mutex> lock(inbox_mutex_);
+    shared_inbox_ = std::move(inbox);
+}
+
+std::shared_ptr<SessionInbox> Agent::session_inbox() const {
+    return active_inbox();
+}
+
+bool Agent::enqueue_message(std::string message) {
+    if (message.empty()) {
+        return false;
     }
-    return messages;
+    PromptEnvelope env;
+    env.session_id = effective_session_id();
+    env.text = std::move(message);
+    env.intent = PromptIntent::SteerNextStep;
+    env.source = "agent.enqueue";
+    return active_inbox()->try_push(std::move(env)).accepted;
+}
+
+std::vector<std::string> Agent::take_queued_messages() {
+    // M3：唯一取件点——从本会话 SessionInbox 只取 SteerNextStep（下一 step 前注入）；
+    // NextTurn 信封留在收件箱由回合间调度器消费，绝不偷跑。
+    return active_inbox()->drain_steer_texts();
 }
 
 std::vector<std::string> Agent::take_pending_messages() {

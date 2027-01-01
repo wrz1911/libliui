@@ -2552,7 +2552,7 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 | 命令 `type` | `rpc_messages.hpp` 常量 | 关键字段（必填 / 可选与默认） | 编码 / 解码辅助 |
 |---|---|---|---|
 | `hello` | `kCmdHello` | `protocol`（**必填** string，必须等于 `libliui-jing-rpc/1`）。成功回 `{protocol, session_id, name}`；缺失或版本不符回 `ok:false`（`code:"protocol_mismatch"`、顶层 `expected_protocol`） | `make_command(kCmdHello)` |
-| `prompt` | `kCmdPrompt` | `text`（必填 string）；`client_msg_id`（可选 string）；`session_id`（M1 起可选 string：显式指定目标归属会话，必须已存在，否则 `ok:false` 不执行）；`protocol`（可选，携带即强校验）；图片附件 `images`/`file_path` 等由宿主处理。直接执行成功回 `{accepted:true, session_id}`；显式指定非当前视图 sid 且服务端空闲时**记入该 sid 的待执行队列**回 `{accepted:true, queued:true, session_id, position}`（不偷用视图 `current_id()`）；并发锁定排队保持原有回执 | `encode_prompt` / `decode_prompt`（后两者均支持可选 `session_id` 参数） |
+| `prompt` | `kCmdPrompt` | `text`（必填 string）；`client_msg_id`（可选 string，**M3 起服务端按 SessionInbox 幂等去重：TTL 内同 client_msg_id 重发返回首次回执并带 deduplicated:true，绝不重复入队**）；`session_id`（M1 起可选 string：显式指定目标归属会话，必须已存在，否则 `ok:false` 不执行）；`protocol`（可选，携带即强校验）；`intent`（M3 可选：`steer` 或 `next_turn`，未传时 owner 回合中插话默认 steer、其它外部消息默认 next_turn）；图片附件 `images`/`file_path` 等由宿主处理。直接执行成功回 `{accepted:true, session_id}`；显式指定非当前视图 sid 且服务端空闲时**记入该 sid 的待执行队列**回 `{accepted:true, queued:true, session_id, position}`（不偷用视图 `current_id()`）；并发锁定排队保持原有回执 | `encode_prompt` / `decode_prompt`（后两者均支持可选 `session_id` 参数） |
 | `abort` | `kCmdAbort` | 无必填字段 | `make_command` |
 | `approval` | `kCmdApproval` | `allow`（可选 bool，默认 `false`）；`request_id`（M2：**非 owner 代答或存在多条 pending 时必填**，须对应真实未决的审批项） | `encode_approval` / `decode_approval_allow` |
 | `question` | `kCmdQuestion` | `skipped`（默认 `false`）、`selected`、`text`（可选 string）；`request_id`（M2：非 owner 或多条 pending 时必填） | `encode_question` / `decode_question` |
@@ -2585,3 +2585,10 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 - RPC 事件回调、回合启动（`spawn_turn_worker` 起跑前固定 `agent->set_session_id(turn_sid)`）、历史落盘、`job_finished`/`tool_output`/`usage`/`compaction` 与维护任务统一通过 `SessionExecutionStore` 窄接口门面（`examples/jing/session_store_facades.hpp`）调用**显式 sid** 接口；`job_finished`/`tool_output` 事件 `session_id` 为空时只广播并打 WARN，**绝不回退 `store.current_id()`** 写入当前查看会话。
 - `Agent` 在 `run_turn_with_media` 与 `compact_now` 入口捕获并 RAII 绑定不可变 `active_turn_sid_`，期间所有 `AgentEvent.session_id` 与 `usage_ledger` 记录均优先取它，回合中途视图切换不会串账。
 - `SessionStore::record_usage_ledger` 对空 `session_id` 的记录一律**拒写并打 WARN**（绝不 fallback 到 `current_id_`）；GUI `persist_agent_history` 与压缩 worker 事件同样改显式 sid 落盘。表结构不变，`session_schema_version` 仍为 5。
+
+**统一会话收件箱 SessionInbox（M3 已落地，废除双队列）**：
+- 每会话一个 `SessionInbox`（`examples/jing/session_inbox.hpp`），统一信封 `PromptEnvelope{msg_id, session_id, text, media, intent, source, reply_target}`。旧的 RPC 私有排队队列与 `Agent` 内的纯文本 deque 存储已**物理删除**，只有一个收件箱存储真源。
+- 仲裁规则：`intent=SteerNextStep` 的信封由运行中 Agent 在下一 step 边界从同一收件箱 `drain_steer` 拉取注入（不打断工具原子副作用）；`intent=NextTurn` 的信封保留在收件箱中由回合间唯一取件调度器 `pop_next_runnable` 消费启动新回合。人回合中插话默认 steer；定时器与外部 RPC 消息默认 next_turn（可用 `intent` 参数显式覆盖）。
+- `Agent` 通过 `set_session_inbox` 绑定会话共享收件箱，`enqueue_message`/`take_queued_messages` 只是该收件箱的薄封装，不再另存副本。
+- `client_msg_id`（或 `msg_id`）服务端幂等：基于每收件箱 LRU + TTL 在**同一把锁内**原子完成查重、容量检查、入队与写幂等表；TTL 内（即便首条已执行完毕）重发同 `client_msg_id` 返回首次受理回执并附 `deduplicated:true`，绝不重复入队。容量满返回背压 `inbox_full`（拒绝时不写幂等表，允许调用方稍后携同 key 退避重试）。
+- 定时器以自身 `session_id` 封装 `source="timer"` 的 `NextTurn` 信封投递归属会话收件箱（消除 `owner_gen==0` 直接 spawn/enqueue 的偷跑侧门）。非当前会话定时器封装 `background_only=true` 信封留在归属收件箱，只在切到该会话后才被消费执行（不偷切当前前台视图）。
