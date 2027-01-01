@@ -2710,6 +2710,22 @@ std::optional<std::string> display_pretty_json(std::string_view text) {
     }
 }
 
+namespace {
+// stderr 不等于错误（编译 warning、进度条都走 stderr）：仅出现明确错误特征时用 danger，其余保持灰阶。
+ThemeColor stderr_label_tone(const std::string &text) {
+    static const char *const kErrKeys[] = {
+        "error:", "error[", "fatal", "FAILED",
+        "Traceback (most recent call last)", "panic:"
+    };
+    for (const char *k : kErrKeys) {
+        if (text.find(k) != std::string::npos) {
+            return ThemeColor::danger;
+        }
+    }
+    return ThemeColor::text_dim;
+}
+} // namespace
+
 std::optional<ShellDisplay> parse_shell_display(const Entry &entry) {
     if (entry.kind != Entry::Kind::tool ||
         entry.title.find("shell") == std::string::npos ||
@@ -2981,7 +2997,7 @@ void add_shell_display_blocks(DocumentBuilder &builder, const ShellDisplay &disp
     if (!display.stderr_text.empty()) {
         const std::string stderr_text = fold_output(display.stderr_text);
         const bool is_diff = looks_like_unified_diff(stderr_text);
-        builder.add("stderr", TextRole::caption, ThemeColor::danger,
+        builder.add("stderr", TextRole::caption, stderr_label_tone(stderr_text),
                     2.0f, is_diff ? 0.0f : 3.0f, 12.0f);
         if (is_diff) {
             add_diff_text(builder, stderr_text, 8.0f, 6.0f);
@@ -3907,7 +3923,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         DocumentRun tag;
         tag.text = is_err ? "stderr" : "stdout";
         tag.role = TextRole::caption;
-        tag.color = is_err ? ThemeColor::danger : ThemeColor::text_dim;
+        tag.color = is_err ? stderr_label_tone(entry.text) : ThemeColor::text_dim;
         head.push_back(std::move(tag));
         std::string st_s;
         if (entry.timestamp > 0) {

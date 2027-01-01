@@ -51,7 +51,8 @@ float rounded_radius(const libliui_ui_theme *theme, float height) {
                                 &radius) != LIBLIUI_RESULT_OK) {
         return 0.0f;
     }
-    return std::min(height * 0.5f, radius * 2.0f);
+    // 与 button.cpp 一致使用 8px 微圆角（原 radius*2 导致 16px 半圆药丸输入框）。
+    return std::min(height * 0.5f, std::max(0.0f, radius));
 }
 
 std::size_t count_codepoints(std::string_view text) noexcept {
@@ -185,13 +186,8 @@ libliui_ui_text_field_draw(const libliui_ui_canvas *canvas,
             return result;
         }
     }
-    if (focused && !disabled) {
-        result = libliui_ui_canvas_stroke(
-            canvas, rect, radius, 1.0f, LIBLIUI_UI_THEME_COLOR_ACCENT);
-        if (result != LIBLIUI_RESULT_OK) {
-            return result;
-        }
-    }
+    // 聚焦环统一由函数末尾的 libliui_ui_canvas_draw_focus_ring 绘制，
+    // 不再叠一层内层 accent 描边形成双青环夹白缝。
     const bool has_value = desc->value_length != 0;
     const bool has_icon = desc->icon_length != 0;
     const bool has_shortcut = desc->shortcut_length != 0;

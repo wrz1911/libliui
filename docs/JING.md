@@ -1339,6 +1339,7 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
   `job_id` 继续 `shell_poll` 收取结果或 `shell_stop` 停止；Agent 不再向历史
   追加“仍有运行中的 shell 任务”的强制续轮提醒；
 - 右栏“终端卡片”视图（`FE-09` 默认）：按 shell 作业/命令分组展示圆角白卡（细边框，运行中卡片左侧带 3px 主题色状态竖条，
+- 右栏终端卡与输入框统一（第 27 批）：① 终端卡补齐 `stderr` 证据链（`g.output` 为空时合并 `stdout_text` + `stderr_text`，非空且未含本次 stderr 时补齐追加，避免 GCC/测试失败只显示 `exit N` 和「(无标准输出)」）；② 输出仅留末 3 行且前文被截断时，在输出框右上角画弱色 `省略前 N 行` 提示并自动收窄首行文字宽度避让，超宽 mono 行采用「短前缀 26% + … + 剩余全部给行尾」的中段省略以优先露出 `PASSED [ N% ]` / 错误正文；③ 公共 `ui::draw_text_field` 圆角由 `min(h/2, radius*2)`（16px 药丸）改为与按钮一致的 `min(h/2, radius)`（8px 微圆角），并去掉聚焦时内层 accent 描边与外层焦点环叠画的双环，统一只画一圈公共 `draw_focus_ring`；④ `stderr` 标签（实时流与中栏 shell 展开卡）不再一律标红：仅当文本含 `error:` / `error[` / `fatal` / `FAILED` / `Traceback` / `panic:` 等明确错误特征时用 `danger`，普通 warning/进度输出保持 `text_dim` 灰阶。
   最新组在上），每张卡片头部为单行化命令标题（换行与字面转义折叠为空格，按 Badge/按钮实测位置像素截断避让）与同中心线对齐的
   状态 `Badge`（`运行中`/`exit N`/`完成`）、`code_bg` 冷灰底等宽字体的最新 3 行实时输出尾行预览（垂直居中、左右对称内边距）；仍在运行且有 `job_id` 的作业卡片提供
   **“停止”按钮**（调 `Agent::request_stop_job`，对应 World 节点 `jing.terminal.stop.<job_id>`）和 **PTY/stdin 输入行**

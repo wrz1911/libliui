@@ -314,9 +314,29 @@ std::vector<TerminalGroup> App::build_terminal_groups() const {
                     if (sh->cancelled || sh->timed_out) {
                         groups.back().finished = true;
                     }
-                    if (!sh->stdout_text.empty() &&
-                        groups.back().output.empty()) {
-                        groups.back().output = sh->stdout_text;
+                    // 终端卡证据链：stderr 承载编译报错/堆栈，不能只显示「无标准输出」。
+                    if (groups.back().output.empty()) {
+                        std::string merged = sh->stdout_text;
+                        if (!sh->stderr_text.empty()) {
+                            if (!merged.empty() && merged.back() != '\n') {
+                                merged.push_back('\n');
+                            }
+                            merged += sh->stderr_text;
+                        }
+                        groups.back().output = merged;
+                    } else if (!sh->stderr_text.empty()) {
+                        // 实时流可能只拼了 stdout：若末尾未包含本次 stderr 则追加。
+                        std::string err_tail = sh->stderr_text;
+                        while (!err_tail.empty() && err_tail.back() == '\n') {
+                            err_tail.pop_back();
+                        }
+                        if (!err_tail.empty() &&
+                            groups.back().output.find(err_tail) == std::string::npos) {
+                            if (groups.back().output.back() != '\n') {
+                                groups.back().output.push_back('\n');
+                            }
+                            groups.back().output += err_tail;
+                        }
                     }
                 }
             }
@@ -471,24 +491,44 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
             if (measure_mono(line) <= max_w) {
                 return line;
             }
-            std::size_t best = 0;
-            for (std::size_t i = 0; i < line.size();) {
-                const unsigned char ch = static_cast<unsigned char>(line[i]);
-                if ((ch & 0xC0u) == 0x80u) {
-                    ++i;
-                    continue;
-                }
+            // 中段省略：shell 行尾常是关键状态（PASSED / error: 描述），首尾各留一部分远胜只留行首。
+            const auto char_step = [](const std::string &s, std::size_t i) -> std::size_t {
+                const unsigned char ch = static_cast<unsigned char>(s[i]);
                 const std::size_t step =
-                    (ch < 0x80u) ? 1 : (ch < 0xE0u ? 2 : (ch < 0xF0u ? 3 : 4));
-                const std::size_t next = std::min(line.size(), i + step);
-                if (measure_mono(std::string_view(line.data(), next)) >
-                    max_w - 11.0f) {
+                    (ch < 0x80u) ? 1u : (ch < 0xE0u ? 2u : (ch < 0xF0u ? 3u : 4u));
+                return std::min(s.size(), i + step);
+            };
+            // 窄栏 mono 行优先保行尾关键状态（PASSED / 错误正文）：行首仅留约 26% 短上下文前缀。
+            const std::string sep = "…";
+            const float sep_w = measure_mono(sep);
+            const float head_budget = std::max(8.0f, (max_w - sep_w) * 0.26f);
+            std::size_t head_end = 0;
+            while (head_end < line.size()) {
+                const std::size_t next = char_step(line, head_end);
+                if (measure_mono(std::string_view(line.data(), next)) > head_budget) {
                     break;
                 }
-                best = next;
-                i = next;
+                head_end = next;
             }
-            return line.substr(0, best) + "…";
+            // 用 head 实际像素宽精确扣除，剩余预算全部留给行尾（不浪费零头，确保 PASSED 等完整露出）。
+            const float head_used = measure_mono(std::string_view(line.data(), head_end));
+            const float tail_budget = std::max(8.0f, max_w - head_used - sep_w);
+            std::size_t tail_start = line.size();
+            while (tail_start > head_end) {
+                std::size_t prev = tail_start - 1;
+                while (prev > head_end &&
+                       (static_cast<unsigned char>(line[prev]) & 0xC0u) == 0x80u) {
+                    --prev;
+                }
+                if (measure_mono(std::string_view(line.data() + prev, line.size() - prev)) > tail_budget) {
+                    break;
+                }
+                tail_start = prev;
+            }
+            if (tail_start <= head_end) {
+                return "…";
+            }
+            return line.substr(0, head_end) + sep + line.substr(tail_start);
         };
 
         (void)canvas.base().push_clip(view);
@@ -623,11 +663,29 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                     running ? "等待输出…" : "(无标准输出)";
                 draw_mono(l.output.x + 8.0f, l.output.y + l.output.height * 0.5f + mono_ascent * 0.35f, placeholder);
             } else if (has_mono_style) {
+                float first_line_max_w = std::max(20.0f, l.output.width - 16.0f);
+                float omitted_baseline = ty;
+                std::string omitted_label;
+                float omitted_w = 0.0f;
+                if (lines.size() > keep) {
+                    omitted_label = "省略前 " + std::to_string(start_l) + " 行";
+                    if (const auto tw = canvas.measure_text(omitted_label, TextRole::caption, ThemeColor::faint)) {
+                        omitted_w = *tw;
+                    }
+                    first_line_max_w = std::max(20.0f, first_line_max_w - omitted_w - 10.0f);
+                }
                 for (std::size_t li = start_l; li < lines.size(); ++li) {
-                    const std::string ls = fit_mono(
-                        lines[li], std::max(20.0f, l.output.width - 16.0f));
+                    const float avail = (li == start_l) ? first_line_max_w
+                                                       : std::max(20.0f, l.output.width - 16.0f);
+                    const std::string ls = fit_mono(lines[li], avail);
                     draw_mono(l.output.x + 8.0f, ty, ls);
                     ty += mono_lh;
+                }
+                if (!omitted_label.empty()) {
+                    (void)canvas.draw_text(
+                        l.output.x + l.output.width - omitted_w - 8.0f,
+                        omitted_baseline, omitted_label,
+                        TextRole::caption, ThemeColor::faint);
                 }
             }
             (void)canvas.base().pop_clip();
