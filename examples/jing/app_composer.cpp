@@ -302,6 +302,11 @@ std::vector<TerminalGroup> App::build_terminal_groups() const {
                     if (groups.back().job_id.empty() && !sh->job_id.empty()) {
                         groups.back().job_id = sh->job_id;
                     }
+                    if (sh->cancelled) {
+                        groups.back().cancelled = true;
+                        groups.back().finished = true;
+                        groups.back().stop_requested = true;
+                    }
                     if (!sh->exit_code.empty()) {
                         groups.back().finished = true;
                         groups.back().has_exit = true;
@@ -352,6 +357,9 @@ std::vector<TerminalGroup> App::build_terminal_groups() const {
                     }
                     if (g.command == "shell" && !j.command.empty()) {
                         g.command = j.command;
+                    }
+                    if (j.stop_requested) {
+                        g.stop_requested = true;
                     }
                 }
             }
@@ -571,8 +579,13 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
             std::string exit_label;
             libliui::ui::BadgeDesc bd;
             if (running) {
-                bd.label = "运行中";
-                bd.tone = libliui::ui::BadgeTone::accent;
+                bd.label = g.stop_requested ? "停止中" : "运行中";
+                bd.tone = g.stop_requested ? libliui::ui::BadgeTone::neutral
+                                           : libliui::ui::BadgeTone::accent;
+            } else if (g.cancelled || g.stop_requested) {
+                // 用户主动停止的任务不标红 exit -1：用中性「已停止」与执行失败区分。
+                bd.label = "已停止";
+                bd.tone = libliui::ui::BadgeTone::neutral;
             } else if (g.has_exit) {
                 exit_label = "exit " + std::to_string(g.exit_code);
                 bd.label = exit_label;
@@ -660,7 +673,8 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                        mono_ascent + 2.0f;
             if (out_clean.empty() || lines.empty()) {
                 const std::string placeholder =
-                    running ? "等待输出…" : "(无标准输出)";
+                    running ? (g.stop_requested ? "正在停止任务…" : "等待输出…")
+                            : ((g.cancelled || g.stop_requested) ? "（任务已手动停止）" : "(无标准输出)");
                 draw_mono(l.output.x + 8.0f, l.output.y + l.output.height * 0.5f + mono_ascent * 0.35f, placeholder);
             } else if (has_mono_style) {
                 float first_line_max_w = std::max(20.0f, l.output.width - 16.0f);
@@ -694,8 +708,11 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                 const std::string stop_node =
                     "jing.terminal.stop." + g.job_id;
                 libliui::ui::ButtonDesc sb;
-                sb.label = "停止";
+                sb.label = g.stop_requested ? "停止中" : "停止";
                 sb.kind = libliui::ui::ButtonKind::secondary;
+                if (g.stop_requested) {
+                    sb.state = libliui::ui::ButtonState::disabled;
+                }
                 sb.height = l.stop.height;
                 (void)draw_tracked_button(canvas, l.stop, sb,
                                           stop_node.c_str());

@@ -37,6 +37,8 @@ struct TerminalGroup {
     std::string job_id;
     bool finished = false;
     bool has_exit = false;
+    bool stop_requested = false;
+    bool cancelled = false;
     int exit_code = 0;
 };
 

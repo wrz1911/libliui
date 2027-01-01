@@ -739,12 +739,18 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
                     : std::string("运行中 · ") +
                           std::to_string(std::max<std::int64_t>(0,
                               (now_ms - job.started_unix_ms) / 1000)) + "s";
-                if (job.finished && job.has_exit_code) {
+                if (job.finished && job.stop_requested) {
+                    detail_line = "已结束（手动停止）";
+                } else if (job.finished && job.has_exit_code) {
                     state_text += " · exit " + std::to_string(job.exit_code);
                 }
                 if (job.stop_requested && !job.finished) state_text += " · 正在停止";
-                detail_line = state_text;
-                if (job.pid > 0) detail_line += " · pid " + std::to_string(job.pid);
+                detail_line = (job.finished && job.stop_requested)
+                                  ? std::string("已结束（手动停止）")
+                                  : state_text;
+                if (job.pid > 0 && !(job.finished && job.stop_requested)) {
+                    detail_line += " · pid " + std::to_string(job.pid);
+                }
                 if (job.tty) detail_line += " · tty";
                 title_line = job.command.empty() ? job.id : job.command;
                 active = !job.finished;
@@ -768,6 +774,9 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
                 if (!job.finished) {
                     jbd_label = job.stop_requested ? "停止中" : "运行中";
                     jbd.tone = libliui::ui::BadgeTone::accent;
+                } else if (job.stop_requested) {
+                    jbd_label = "已停止";
+                    jbd.tone = libliui::ui::BadgeTone::neutral;
                 } else if (job.has_exit_code) {
                     jbd_label = "exit " + std::to_string(job.exit_code);
                     jbd.tone = job.exit_code == 0 ? libliui::ui::BadgeTone::neutral
@@ -802,9 +811,14 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
                                    detail_line, TextRole::caption,
                                    err_detail ? ThemeColor::danger : ThemeColor::text_dim);
             if (active) {
+                const bool stopping = index < shell_rows &&
+                                      jobs_snapshot_[index].stop_requested;
                 libliui::ui::ButtonDesc b;
-                b.label = index < shell_rows ? "停止" : "取消";
+                b.label = stopping ? "停止中" : (index < shell_rows ? "停止" : "取消");
                 b.kind = libliui::ui::ButtonKind::secondary;
+                if (stopping) {
+                    b.state = libliui::ui::ButtonState::disabled;
+                }
                 b.height = 30.0f;
                 (void)draw_tracked_button(canvas, jobs_row_stop_rect(index, rows), b,
                                    ("jing.jobs.stop." + std::to_string(index)).c_str());
@@ -4486,13 +4500,13 @@ void App::handle_pointer(const PointerEvent &event) {
                      ++index) {
                     if (index < shell_rows) {
                         if (!jobs_snapshot_[index].finished &&
+                            !jobs_snapshot_[index].stop_requested &&
                             contains(jobs_row_stop_rect(index, rows),
                                      event.x, event.y)) {
                             if (agent) {
                                 (void)agent->request_stop_job(
                                     jobs_snapshot_[index].id);
-                                status = "正在停止 " +
-                                         jobs_snapshot_[index].id;
+                                status = "已请求停止后台任务";
                             }
                             request_frame();
                             return;
@@ -5421,9 +5435,9 @@ void App::handle_pointer(const PointerEvent &event) {
             for (const auto &l : layouts) {
                 const auto &g = groups[l.group_pos];
                 if (l.has_io && contains(l.stop, event.x, event.y)) {
-                    if (agent) {
+                    if (agent && !g.stop_requested) {
                         (void)agent->request_stop_job(g.job_id);
-                        status = "正在停止 " + g.job_id;
+                        status = "已请求停止后台任务";
                         refresh_jobs_snapshot();
                     }
                     handled = true;

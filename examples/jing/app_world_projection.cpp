@@ -1204,7 +1204,7 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 if (!app->agent->request_stop_job(job_id)) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
-                app->status = "正在停止 " + job_id;
+                app->status = "已请求停止后台任务";
                 app->refresh_jobs_snapshot();
                 return finish();
             }
@@ -1229,10 +1229,11 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                         app->jobs_snapshot_[index].finished) {
                         return LIBLIUI_RESULT_INVALID_STATE;
                     }
-                    (void)app->agent->request_stop_job(
-                        app->jobs_snapshot_[index].id);
-                    app->status = "正在停止 " +
-                                  app->jobs_snapshot_[index].id;
+                    if (!app->jobs_snapshot_[index].stop_requested) {
+                        (void)app->agent->request_stop_job(
+                            app->jobs_snapshot_[index].id);
+                        app->status = "已请求停止后台任务";
+                    }
                 } else {
                     const jing::JobInfo &job =
                         app->backup_jobs_snapshot_[
