@@ -508,73 +508,139 @@ Rect sidebar_archive_rect() {
 }
 
 Rect memory_panel_rect() {
-    const float width = std::min(720.0f, window_width - 32.0f);
-    const float height = std::min(620.0f, window_height - 32.0f);
+    const float width = std::min(760.0f, window_width - 40.0f);
+    const float height = std::min(600.0f, window_height - 40.0f);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
 
+Rect panel_list_card_rect(const Rect &panel, float top_offset,
+                          float bottom_reserved) {
+    const float h = std::max(40.0f,
+                             panel.height - top_offset - bottom_reserved);
+    return Rect{panel.x + 24.0f, panel.y + top_offset,
+                std::max(80.0f, panel.width - 48.0f), h};
+}
+
 Rect memory_close_rect() {
     const Rect panel = memory_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + panel.height - 50.0f, 96.0f,
-                34.0f};
+    return Rect{panel.x + panel.width - 24.0f - 68.0f, panel.y + 24.0f,
+                68.0f, 30.0f};
+}
+
+// 记忆面板固定卡片几何：卡 A 笔记（顶 120、高 188），卡 B 待办（顶 342、高 144）。
+// 记忆面板左右两栏卡片几何（与备份页两栏同语言，rect 互不依赖行数）。
+Rect memory_notes_card_rect() {
+    const Rect panel = memory_panel_rect();
+    const float full_w = std::max(80.0f, panel.width - 48.0f);
+    const float left_w = std::max(120.0f, (full_w - 20.0f) * 0.54f);
+    const float h = std::max(60.0f, panel.height - 112.0f - 52.0f);
+    return Rect{panel.x + 24.0f, panel.y + 112.0f, left_w, h};
+}
+
+Rect memory_todos_card_rect() {
+    const Rect panel = memory_panel_rect();
+    const Rect left = memory_notes_card_rect();
+    const float x = left.x + left.width + 20.0f;
+    return Rect{x, panel.y + 112.0f, std::max(100.0f, panel.width - 48.0f - left.width - 20.0f), left.height};
+}
+
+Rect memory_note_row_box(std::size_t row) {
+    const Rect card = memory_notes_card_rect();
+    return Rect{card.x + 4.0f, card.y + 6.0f +
+                    static_cast<float>(row) * 38.0f,
+                card.width - 8.0f, 38.0f};
+}
+
+Rect memory_note_text_box(std::size_t row) {
+    return settings_row_slot(memory_note_row_box(row), 0, 1, 96.0f);
 }
 
 Rect memory_note_delete_rect(std::size_t row) {
-    const Rect panel = memory_panel_rect();
-    return Rect{panel.x + panel.width - 104.0f,
-                panel.y + 110.0f + 44.0f * static_cast<float>(row),
-                80.0f, 32.0f};
+    const Rect r = memory_note_row_box(row);
+    return Rect{r.x + r.width - 10.0f - 68.0f, r.y + 6.0f, 68.0f, 26.0f};
+}
+
+Rect memory_todo_row_box(std::size_t row) {
+    const Rect card = memory_todos_card_rect();
+    return Rect{card.x + 4.0f, card.y + 6.0f +
+                    static_cast<float>(row) * 38.0f,
+                card.width - 8.0f, 38.0f};
+}
+
+Rect memory_todo_text_box(std::size_t row) {
+    return settings_row_slot(memory_todo_row_box(row), 0, 1, 96.0f);
 }
 
 Rect memory_todo_toggle_rect(std::size_t row) {
-    const Rect panel = memory_panel_rect();
-    return Rect{panel.x + panel.width - 104.0f,
-                panel.y + 110.0f + 44.0f *
-                                       static_cast<float>(
-                                           memory_notes_panel_rows) +
-                    58.0f + 44.0f * static_cast<float>(row),
-                80.0f, 32.0f};
+    const Rect r = memory_todo_row_box(row);
+    return Rect{r.x + r.width - 10.0f - 68.0f, r.y + 6.0f, 68.0f, 26.0f};
 }
 
 Rect operations_panel_rect() {
-    const float width = std::min(760.0f, window_width - 32.0f);
-    const float height = std::min(620.0f, window_height - 32.0f);
+    const float width = std::min(800.0f, window_width - 40.0f);
+    const float height = std::min(600.0f, window_height - 40.0f);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
 
 Rect operations_close_rect() {
     const Rect panel = operations_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + panel.height - 50.0f, 96.0f,
-                34.0f};
+    return Rect{panel.x + panel.width - 24.0f - 68.0f, panel.y + 24.0f,
+                68.0f, 30.0f};
+}
+
+Rect operations_row_box(std::size_t row) {
+    const Rect panel = operations_panel_rect();
+    const float card_w = std::max(80.0f, panel.width - 48.0f);
+    return Rect{panel.x + 28.0f, panel.y + 112.0f +
+                    static_cast<float>(row) * 56.0f,
+                card_w - 8.0f, 56.0f};
+}
+
+Rect operations_row_text_box(std::size_t row) {
+    const Rect r = operations_row_box(row);
+    const Rect a = settings_row_slot(r, 0, 2, 112.0f);
+    const Rect b = settings_row_slot(r, 1, 2, 112.0f);
+    return Rect{a.x, a.y, a.width, (b.y + b.height) - a.y};
 }
 
 Rect operations_replay_rect(std::size_t row) {
-    const Rect panel = operations_panel_rect();
-    return Rect{panel.x + panel.width - 104.0f,
-                panel.y + 110.0f + 44.0f * static_cast<float>(row),
-                80.0f, 32.0f};
+    const Rect r = operations_row_box(row);
+    return Rect{r.x + r.width - 12.0f - 88.0f, r.y + 13.0f, 88.0f, 30.0f};
 }
 
 Rect archive_panel_rect() {
-    const float width = std::min(760.0f, window_width - 32.0f);
-    const float height = std::min(620.0f, window_height - 32.0f);
+    const float width = std::min(780.0f, window_width - 40.0f);
+    const float height = std::min(600.0f, window_height - 40.0f);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
 
 Rect archive_close_rect() {
     const Rect panel = archive_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + panel.height - 50.0f, 96.0f,
-                34.0f};
+    return Rect{panel.x + panel.width - 24.0f - 68.0f, panel.y + 24.0f,
+                68.0f, 30.0f};
+}
+
+Rect archive_row_box(std::size_t index) {
+    const Rect panel = archive_panel_rect();
+    const float card_w = std::max(80.0f, panel.width - 48.0f);
+    return Rect{panel.x + 28.0f, panel.y + 112.0f +
+                    static_cast<float>(index) * 46.0f,
+                card_w - 8.0f, 46.0f};
+}
+
+Rect archive_row_text_box(std::size_t index) {
+    const Rect r = archive_row_box(index);
+    const Rect a = settings_row_slot(r, 0, 2, 112.0f);
+    const Rect b = settings_row_slot(r, 1, 2, 112.0f);
+    return Rect{a.x, a.y, a.width, (b.y + b.height) - a.y};
 }
 
 Rect archive_open_rect(std::size_t row) {
-    const Rect panel = archive_panel_rect();
-    return Rect{panel.x + panel.width - 104.0f,
-                panel.y + 146.0f + 44.0f * static_cast<float>(row),
-                80.0f, 32.0f};
+    const Rect r = archive_row_box(row);
+    return Rect{r.x + r.width - 12.0f - 88.0f, r.y + 8.0f, 88.0f, 30.0f};
 }
 
 Rect account_panel_rect() {
@@ -1106,27 +1172,40 @@ Rect jobs_button_rect() {
 }
 
 Rect jobs_panel_rect(std::size_t rows) {
-    const float width = std::min(620.0f, window_width - 32.0f);
+    const float width = std::min(700.0f, window_width - 40.0f);
     const std::size_t clamped =
         std::min(rows == 0 ? std::size_t{1} : rows, jobs_panel_max_rows);
+    const float card_h = static_cast<float>(clamped) * 54.0f + 12.0f;
     const float height = std::min(
-        window_height - 32.0f, 108.0f + 58.0f * static_cast<float>(clamped) +
-                                   64.0f);
+        window_height - 40.0f, 108.0f + card_h + 52.0f);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
 
-Rect jobs_row_stop_rect(std::size_t row, std::size_t rows) {
+Rect jobs_row_box(std::size_t row, std::size_t rows) {
     const Rect panel = jobs_panel_rect(rows);
-    return Rect{panel.x + panel.width - 104.0f,
-                panel.y + 108.0f + 58.0f * static_cast<float>(row) + 8.0f,
-                80.0f, 34.0f};
+    const float card_w = std::max(80.0f, panel.width - 48.0f);
+    return Rect{panel.x + 28.0f, panel.y + 114.0f +
+                    static_cast<float>(row) * 54.0f,
+                card_w - 8.0f, 54.0f};
+}
+
+Rect jobs_row_text_box(std::size_t row, std::size_t rows) {
+    const Rect r = jobs_row_box(row, rows);
+    const Rect a = settings_row_slot(r, 0, 2, 108.0f);
+    const Rect b = settings_row_slot(r, 1, 2, 108.0f);
+    return Rect{a.x, a.y, a.width, (b.y + b.height) - a.y};
+}
+
+Rect jobs_row_stop_rect(std::size_t row, std::size_t rows) {
+    const Rect r = jobs_row_box(row, rows);
+    return Rect{r.x + r.width - 12.0f - 84.0f, r.y + 12.0f, 84.0f, 30.0f};
 }
 
 Rect jobs_close_rect(std::size_t rows) {
     const Rect panel = jobs_panel_rect(rows);
-    return Rect{panel.x + 24.0f, panel.y + panel.height - 50.0f, 96.0f,
-                34.0f};
+    return Rect{panel.x + panel.width - 24.0f - 68.0f, panel.y + 24.0f,
+                68.0f, 30.0f};
 }
 
 Rect approval_panel_rect() {
@@ -1245,22 +1324,22 @@ Rect question_submit_rect(const jing::UserQuestion &question) {
 }
 
 Rect delete_session_dialog_rect() {
-    const float width = std::min(420.0f, window_width - 32.0f);
-    const float height = 264.0f;
+    const float width = std::min(440.0f, window_width - 40.0f);
+    const float height = 232.0f;
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
 
 Rect delete_session_confirm_ok_rect() {
     const Rect p = delete_session_dialog_rect();
-    return Rect{p.x + p.width - 24.0f - 104.0f, p.y + p.height - 24.0f - 40.0f,
-                104.0f, 40.0f};
+    return Rect{p.x + p.width - 24.0f - 104.0f, p.y + p.height - 20.0f - 32.0f,
+                104.0f, 32.0f};
 }
 
 Rect delete_session_confirm_cancel_rect() {
     const Rect p = delete_session_dialog_rect();
     const Rect ok = delete_session_confirm_ok_rect();
-    return Rect{ok.x - 8.0f - 80.0f, ok.y, 80.0f, 40.0f};
+    return Rect{ok.x - 10.0f - 80.0f, ok.y, 80.0f, 32.0f};
 }
 
 Rect rename_session_dialog_rect() {

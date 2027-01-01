@@ -781,6 +781,16 @@ void close_active_confirm_dialog(bool cancelled);
 void confirm_active_confirm_dialog();
 bool handle_active_confirm_key(const KeyEvent &event);
 void draw_active_confirm_dialog(libliui::ui::Canvas &canvas);
+void draw_list_dialog_chrome(libliui::ui::Canvas &canvas, const Rect &panel,
+                              std::string_view title, std::string_view subtitle,
+                              const Rect &close_rect);
+void draw_list_dialog_footer(libliui::ui::Canvas &canvas, const Rect &panel,
+                              std::string_view hint);
+void draw_list_card_box(libliui::ui::Canvas &canvas, const Rect &card);
+void draw_jobs_dialog_panel(libliui::ui::Canvas &canvas);
+void draw_archive_dialog_panel(libliui::ui::Canvas &canvas);
+void draw_operations_dialog_panel(libliui::ui::Canvas &canvas);
+void draw_memory_dialog_panel(libliui::ui::Canvas &canvas);
 void request_recovery_restore(bool all);
 bool perform_delete_remote_host(const std::string &name);
 void push_toast(std::string text, std::string icon = "circle-check",

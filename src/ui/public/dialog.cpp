@@ -162,13 +162,13 @@ libliui_ui_dialog_draw(const libliui_ui_canvas *canvas,
                                   theme_radius(canvas->theme) + 4.0f);
     libliui_result result = libliui_ui_canvas_draw_shadow(
         canvas, libliui_rect{rect.x, rect.y + 12.0f, rect.width, rect.height},
-        radius, 56.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+        radius, 28.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
     if (result != LIBLIUI_RESULT_OK) {
         return result;
     }
     result = libliui_ui_canvas_draw_shadow(
         canvas, libliui_rect{rect.x, rect.y + 2.0f, rect.width, rect.height},
-        radius, 4.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+        radius, 6.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
     if (result != LIBLIUI_RESULT_OK) {
         return result;
     }

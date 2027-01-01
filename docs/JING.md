@@ -769,13 +769,15 @@ World 还暴露界面上的可操作控件，节点 ID 与布局同步：
   `jing.jobs.stop.<i>` 按钮（shell 停止、异步任务取消；`invoke` 只标记停止，
   不阻塞界面）、
   `jing.jobs.close`；面板最多显示 6 行；
-- 左侧栏有 `jing.archive`“冷归档”按钮，打开 `jing.archive.panel`：
-  显示归档会话/事件/操作数量与热库大小，并列出最近归档会话；
+- 左侧栏有 `jing.archive`“冷归档”按钮，打开 `jing.archive.panel`（青瓷分组列表弹层：
+  标题+副标题与右上角关闭按钮、白卡列表按行数自适应高度）：
+  显示归档会话/事件/操作数量与热库大小，并按「标题 + 条目数与时间」双行列出归档会话（不在屏幕拼接内部 ID）；
   `jing.archive.open.<i>` 打开归档会话（触发事件移回热库），另有
   `jing.archive.close`；
-- 左侧栏底部有 `jing.memory`“记忆与待办”按钮，打开 `jing.memory.panel`：
-  展示最近 5 条跨会话记忆笔记（`jing.memory.note.<i>`，可删除）和当前会话
-  最近 4 条待办（`jing.todo.row.<i>`，可切换 pending/completed），并可关闭；
+- 左侧栏底部有 `jing.memory`“记忆与待办”按钮，打开 `jing.memory.panel`（左右等高分组卡片并列，
+  空态在各自卡片内居中，关闭按钮在右上角）：
+  左栏展示最近 5 条跨会话记忆笔记（`jing.memory.note.<i>`，可删除），右栏展示当前会话
+  最近 4 条待办（`jing.todo.row.<i>`，以勾选/圆圈状态标识并可切换 pending/completed）；
   数据来自 `memory_notes` 与 `session_todos`，不新增存储表；
 - 左侧栏 `jing.operations`“操作账本”打开 `jing.operations.panel`，展示最近
   6 条操作记录（tool/command/workspace/cwd）；只读 shell 命令带
@@ -1176,7 +1178,7 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   分支会话用分支折角图标与 `detail` 中的“分支 · 消息数量 · 时间”标识（普通会话为对话气泡图标），
   会话行高 48px 与 World `jing.session.<id>` 矩形同源，当前会话高亮；
 - 模态确认与界面反馈（`FE-10`）：删除已归档会话、删除远程主机、恢复覆盖三类确认统一使用
-  `ui::DialogDesc` 圆角卡片 + 半透明遮罩 + 焦点陷阱（Tab/Shift+Tab 仅在确认/取消按钮间循环，Escape 取消、
+  `ui::DialogDesc` 圆角卡片 + 0.38 轻遮罩 + 底部按钮栏分隔线（32px 按钮、正文逐行像素截断）+ 焦点陷阱（Tab/Shift+Tab 仅在确认/取消按钮间循环，Escape 取消、
   Enter 确认，打开期间其它按键与背景点击被拦截；关闭或确认后焦点归还给触发按钮，World 按钮节点通过
   `state.focused` 反映当前焦点供 LAP 校验）。右下角提供 `ui::Toast` 轻提示队列（最多 3 条、3.6 秒自动消失，
   支持图标与错误色，用于复制/导出成功、备份完成、删除主机、远端断连提醒等，不拦截鼠标）；模型等待首字节时
@@ -1341,7 +1343,7 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
   `jing.terminal.output.*` 输出文本节点和 `jing.terminal.input.*` 输入框节点，切到“实时流”分段可回到原始系统流视图。
 - 作业视图：右栏标题行有“作业”按钮（有运行中任务时显示 `作业 N`，
   否则在无任务时禁用）；点击打开模态面板（`任务中心`）列出 shell 作业和
-  最近 40 条异步备份/恢复任务的 id、状态、耗时/progress/error 与命令/请求，
+  最近 40 条异步备份/恢复任务（青瓷白卡行式列表：主标题命令/请求 + 状态耗时副标题 + 右侧按钮），
   运行中的 shell 行带“停止”按钮（`Agent::request_stop_job()` 只置
   `stop_requested` 并
   notify，不在 UI 线程等待），Esc 或“关闭”收起；`Agent::shell_job_snapshot()`

@@ -490,6 +490,22 @@ Rect settings_recovery_list_card(float card_h);
 Rect settings_recovery_detail_info_card();
 Rect settings_recovery_file_card();
 
+// 通用弹层面板（冷归档/账本/记忆待办/任务中心）行与行文字框纯函数：绘制、按钮与 World bounds 同源。
+Rect archive_row_box(std::size_t index);
+Rect archive_row_text_box(std::size_t index);
+Rect operations_row_box(std::size_t index);
+Rect operations_row_text_box(std::size_t index);
+Rect memory_note_row_box(std::size_t row);
+Rect memory_note_text_box(std::size_t row);
+Rect memory_todo_row_box(std::size_t row);
+Rect memory_todo_text_box(std::size_t row);
+Rect memory_notes_card_rect();
+Rect memory_todos_card_rect();
+Rect jobs_row_box(std::size_t row, std::size_t rows);
+Rect jobs_row_text_box(std::size_t row, std::size_t rows);
+Rect panel_list_card_rect(const Rect &panel, float top_offset,
+                          float bottom_reserved);
+
 void draw_settings_row_text(const libliui::ui::Canvas &canvas,
                             const Rect &row, int slot, int total_slots,
                             float reserve_right, std::string_view text,

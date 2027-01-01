@@ -869,6 +869,22 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     **两个过时测试同步修正**：`test_jing_recovery.py` 末尾硬编码像素点 tab/按钮改为 `click_node("jing.settings.tab.backup"/"jing.settings.state.run")`；
     `test_jing_host_add.py` 删除旧 `status`“再次点击确认删除主机”等待（FE-10 已改统一确认框）改为等 `jing.confirm_dialog.ok` 出现并 invoke 它。
     定点实测（虚拟 KWin + 真实 org.a11y.Bus）：contract、agency(PNG)、atspi、recovery、host_add、host_windows 与 toggle CTest 全过。
+
+- 景通用列表弹层与确认对话框青瓷统一（2027-01-01，UI 精致化长期目标第 2 批）：
+  - 原先内联在主 draw 的四个面板抽为独立成员函数 draw_jobs_dialog_panel / draw_archive_dialog_panel /
+    draw_operations_dialog_panel / draw_memory_dialog_panel（app_window.hpp 内部声明），共享 draw_list_dialog_chrome /
+    draw_list_dialog_footer / draw_list_card_box；外框统一 14px 圆角 bg 底 + line 细边 + 轻阴影 + 0.38 遮罩、
+    右上角 68×30 关闭按钮（各 *_close_rect 移右上角）与底部左对齐页脚提示。
+  - 行几何同源：新增 archive_row_box / operations_row_box / memory_note_row_box / memory_todo_row_box / jobs_row_box 与对应
+    *_text_box 纯函数；draw 文字 draw_settings_row_text 的 reserve 参数必须与 *_text_box 完全一致。冷归档/账本卡高随可见行数
+    收缩；记忆改左右等高双栏卡（memory_notes_card_rect / memory_todos_card_rect，互不依赖行数）；World 5 组行 label bounds 同步。
+  - 确认对话框：440×232，底部 72px 按钮栏配分隔线、32 高按钮（cancel secondary / ok danger 或 primary），detail 逐行像素截断；
+    dialog.cpp 阴影 blur 由 56/4 调轻为 28/6。定点实测 8/8 全 rc=0（jobs、session_delete、recovery、host_add、goal、contract、agency(PNG)、atspi）。
+  - 血泪坑（string_view 生命周期）：libliui::ui::DialogDesc.detail 是 std::string_view！曾把内层 {} 块局部 std::string fitted
+    赋给 dd.detail 导致块结束析构、确认框正文乱码（实拍抓到）——缓冲字符串必须与 draw_* 同外层函数作用域，且避免 std::move 让 Clang 可检。
+  - 血泪坑（脚本必查退出码）：曾因 Python 修改脚本中途抛异常但只看了 stdout 未查 exitCode/stderr，编译出「几何新版+绘制旧版」
+    的错位画面——凡脚本改文件必须显式检查 exitCode == 0 与 stderr 无 Traceback，函数切片用配对花括号匹配。另确认 lap 模块的
+    LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 - 景前端侧栏/分栏改造的前人经验与内置组件/图标事实（2027-01-01 `FE-04` 前调研）：
   - **内置图标真实名称表在 `src/core/detail/text/icons.cpp` 引用的 `icon_sources`（构建产物
     `build-jing-release/generated/libliui_icon_data.cpp`）**，不在 `icon.h`（`icon.h` 无名称枚举）。共 85 个有效字符串名：
