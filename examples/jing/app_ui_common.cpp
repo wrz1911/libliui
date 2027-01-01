@@ -484,33 +484,26 @@ Rect model_menu_effort_row_rect(int index, std::size_t model_count) {
                 std::max(0.0f, menu.width - 18.0f), 34.0f};
 }
 
-Rect sidebar_settings_rect() {
-    const Rect sidebar = sidebar_rect();
-    const float col_w = (sidebar.width - 36.0f) * 0.5f;
-    return Rect{sidebar.x + 22.0f + col_w,
-                sidebar.y + sidebar.height - 52.0f, col_w, 34.0f};
+Rect sidebar_settings_rect_in(const Rect &sb) {
+    const float col_w = (sb.width - 36.0f) * 0.5f;
+    return Rect{sb.x + 22.0f + col_w, sb.y + sb.height - 52.0f, col_w, 34.0f};
 }
-
-Rect sidebar_memory_rect() {
-    const Rect sidebar = sidebar_rect();
-    const float col_w = (sidebar.width - 36.0f) * 0.5f;
-    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 52.0f,
-                col_w, 34.0f};
+Rect sidebar_memory_rect_in(const Rect &sb) {
+    const float col_w = (sb.width - 36.0f) * 0.5f;
+    return Rect{sb.x + 14.0f, sb.y + sb.height - 52.0f, col_w, 34.0f};
 }
-
-Rect sidebar_operations_rect() {
-    const Rect sidebar = sidebar_rect();
-    const float col_w = (sidebar.width - 36.0f) * 0.5f;
-    return Rect{sidebar.x + 22.0f + col_w,
-                sidebar.y + sidebar.height - 94.0f, col_w, 34.0f};
+Rect sidebar_operations_rect_in(const Rect &sb) {
+    const float col_w = (sb.width - 36.0f) * 0.5f;
+    return Rect{sb.x + 22.0f + col_w, sb.y + sb.height - 94.0f, col_w, 34.0f};
 }
-
-Rect sidebar_archive_rect() {
-    const Rect sidebar = sidebar_rect();
-    const float col_w = (sidebar.width - 36.0f) * 0.5f;
-    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 94.0f,
-                col_w, 34.0f};
+Rect sidebar_archive_rect_in(const Rect &sb) {
+    const float col_w = (sb.width - 36.0f) * 0.5f;
+    return Rect{sb.x + 14.0f, sb.y + sb.height - 94.0f, col_w, 34.0f};
 }
+Rect sidebar_settings_rect() { return sidebar_settings_rect_in(sidebar_rect()); }
+Rect sidebar_memory_rect() { return sidebar_memory_rect_in(sidebar_rect()); }
+Rect sidebar_operations_rect() { return sidebar_operations_rect_in(sidebar_rect()); }
+Rect sidebar_archive_rect() { return sidebar_archive_rect_in(sidebar_rect()); }
 
 Rect memory_panel_rect() {
     const float width = std::min(760.0f, window_width - 40.0f);
@@ -1008,47 +1001,47 @@ void draw_settings_switch_row(const libliui::ui::Canvas &canvas,
     (void)libliui::ui::draw_toggle(canvas, sw, desc);
 }
 
-Rect sidebar_new_chat_rect() {
-    const Rect sidebar = sidebar_rect();
-    return Rect{sidebar.x + 14.0f, sidebar.y + 80.0f,
-                sidebar.width - 28.0f, 38.0f};
+Rect sidebar_new_chat_rect_in(const Rect &sb) {
+    return Rect{sb.x + 14.0f, sb.y + 80.0f, sb.width - 28.0f, 38.0f};
 }
 
-Rect sidebar_fork_rect() {
-    const Rect sidebar = sidebar_rect();
-    return Rect{sidebar.x + sidebar.width - 18.0f - 64.0f,
-                sidebar.y + 130.0f, 64.0f, 26.0f};
+Rect sidebar_fork_rect_in(const Rect &sb) {
+    // 右缘与搜索框右缘（sb.right - 14）对齐，宽 56 紧凑包裹两字标签。
+    return Rect{sb.x + sb.width - 14.0f - 56.0f, sb.y + 130.0f, 56.0f, 26.0f};
 }
 
-Rect sidebar_search_rect() {
-    const Rect sidebar = sidebar_rect();
-    return Rect{sidebar.x + 14.0f, sidebar.y + 164.0f,
-                sidebar.width - 28.0f, 34.0f};
+Rect sidebar_search_rect_in(const Rect &sb) {
+    return Rect{sb.x + 14.0f, sb.y + 164.0f, sb.width - 28.0f, 34.0f};
 }
 
-Rect sidebar_search_field_rect() {
-    const Rect search = sidebar_search_rect();
-    return Rect{search.x, search.y, search.width - 50.0f,
-                search.height};
+Rect sidebar_search_field_rect_in(const Rect &sb) {
+    const Rect search = sidebar_search_rect_in(sb);
+    return Rect{search.x, search.y, search.width - 50.0f, search.height};
 }
 
-Rect sidebar_search_scope_rect() {
-    const Rect search = sidebar_search_rect();
-    return Rect{search.x + search.width - 44.0f, search.y + 3.0f,
-                44.0f, 28.0f};
+Rect sidebar_search_scope_rect_in(const Rect &sb) {
+    const Rect search = sidebar_search_rect_in(sb);
+    // 与搜索框同 y 同高（34px）的独立等高小按钮，不再是框外漂浮的矮字块。
+    return Rect{search.x + search.width - 44.0f, search.y, 44.0f, 34.0f};
 }
 
-Rect sidebar_export_rect() {
-    const Rect fork = sidebar_fork_rect();
-    return Rect{fork.x - 8.0f - 64.0f, fork.y, 64.0f, 26.0f};
+Rect sidebar_export_rect_in(const Rect &sb) {
+    const Rect fork = sidebar_fork_rect_in(sb);
+    return Rect{fork.x - 4.0f - 56.0f, fork.y, 56.0f, 26.0f};
 }
 
-Rect sidebar_session_viewport() {
-    const Rect sidebar = sidebar_rect();
-    // 底部 2x2 导航网格顶行在 height-94，视口底部留出 14px 间距至 height-108。
-    return Rect{sidebar.x + 10.0f, sidebar.y + 206.0f,
-                sidebar.width - 20.0f, std::max(80.0f, sidebar.height - 314.0f)};
+Rect sidebar_session_viewport_in(const Rect &sb) {
+    return Rect{sb.x + 10.0f, sb.y + 206.0f, std::max(0.0f, sb.width - 20.0f),
+                std::max(80.0f, sb.height - 314.0f)};
 }
+
+Rect sidebar_new_chat_rect() { return sidebar_new_chat_rect_in(sidebar_rect()); }
+Rect sidebar_fork_rect() { return sidebar_fork_rect_in(sidebar_rect()); }
+Rect sidebar_search_rect() { return sidebar_search_rect_in(sidebar_rect()); }
+Rect sidebar_search_field_rect() { return sidebar_search_field_rect_in(sidebar_rect()); }
+Rect sidebar_search_scope_rect() { return sidebar_search_scope_rect_in(sidebar_rect()); }
+Rect sidebar_export_rect() { return sidebar_export_rect_in(sidebar_rect()); }
+Rect sidebar_session_viewport() { return sidebar_session_viewport_in(sidebar_rect()); }
 
 std::vector<SidebarSessionItem> sidebar_session_items(const std::vector<jing::SessionSummary> &sessions) {
     std::vector<SidebarSessionItem> items;
@@ -4521,21 +4514,16 @@ LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
         win_w, win_h, view_state.composer_line_count, view_state.composer_line_height,
         view_state.composer_model_label_px, view_state.composer_perm_label_px);
     // 核心控件矩形统一从快照函数族取值（内部与上述 _for 布局函数同源）。
-    const float sb_x = snap.sidebar.x;
-    const float sb_w = snap.sidebar.width;
-    snap.new_chat = Rect{sb_x + 14.0f, snap.sidebar.y + 80.0f, sb_w - 28.0f, 38.0f};
-    snap.fork = Rect{sb_x + sb_w - 18.0f - 64.0f, snap.sidebar.y + 130.0f, 64.0f, 26.0f};
-    snap.export_btn = Rect{snap.fork.x - 8.0f - 64.0f, snap.fork.y, 64.0f, 26.0f};
-    const float nav_col_w = (sb_w - 36.0f) * 0.5f;
-    snap.archive = Rect{sb_x + 14.0f, snap.sidebar.y + snap.sidebar.height - 94.0f, nav_col_w, 34.0f};
-    snap.operations = Rect{sb_x + 22.0f + nav_col_w, snap.sidebar.y + snap.sidebar.height - 94.0f, nav_col_w, 34.0f};
-    snap.memory = Rect{sb_x + 14.0f, snap.sidebar.y + snap.sidebar.height - 52.0f, nav_col_w, 34.0f};
-    snap.settings = Rect{sb_x + 22.0f + nav_col_w, snap.sidebar.y + snap.sidebar.height - 52.0f, nav_col_w, 34.0f};
-    const float search_w = sb_w - 28.0f;
-    snap.search_field = Rect{sb_x + 14.0f, snap.sidebar.y + 164.0f, search_w - 50.0f, 34.0f};
-    snap.session_viewport = Rect{sb_x + 10.0f, snap.sidebar.y + 206.0f,
-                                 std::max(0.0f, sb_w - 20.0f),
-                                 std::max(80.0f, snap.sidebar.height - 314.0f)};
+    // 左栏控件矩形统一委托给 *_in(sb) 纯函数（与 draw/点击命中的无参包装底层同一实现，杜绝双份手写漂移）。
+    snap.new_chat = sidebar_new_chat_rect_in(snap.sidebar);
+    snap.fork = sidebar_fork_rect_in(snap.sidebar);
+    snap.export_btn = sidebar_export_rect_in(snap.sidebar);
+    snap.archive = sidebar_archive_rect_in(snap.sidebar);
+    snap.operations = sidebar_operations_rect_in(snap.sidebar);
+    snap.memory = sidebar_memory_rect_in(snap.sidebar);
+    snap.settings = sidebar_settings_rect_in(snap.sidebar);
+    snap.search_field = sidebar_search_field_rect_in(snap.sidebar);
+    snap.session_viewport = sidebar_session_viewport_in(snap.sidebar);
     snap.session_anchor = Rect{snap.sidebar.x, snap.sidebar.y + 80.0f,
                                snap.sidebar.width, 38.0f};
     snap.status_label = status_label_rect();

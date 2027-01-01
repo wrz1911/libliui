@@ -6598,7 +6598,7 @@ void App::draw(Canvas &base, const Theme &theme) {
             libliui::ui::ButtonDesc export_button;
             export_button.label = "导出";
             export_button.kind = libliui::ui::ButtonKind::ghost;
-            export_button.height = 26.0f;
+            export_button.height = sidebar_export_rect().height;
             export_button.state =
                 (busy_ || !session_store)
                     ? libliui::ui::ButtonState::disabled
@@ -6610,7 +6610,7 @@ void App::draw(Canvas &base, const Theme &theme) {
             libliui::ui::ButtonDesc fork_button;
             fork_button.label = "分支";
             fork_button.kind = libliui::ui::ButtonKind::ghost;
-            fork_button.height = 26.0f;
+            fork_button.height = sidebar_fork_rect().height;
             fork_button.state =
                 (busy_ || !session_store || entries.empty())
                     ? libliui::ui::ButtonState::disabled
@@ -6674,16 +6674,20 @@ void App::draw(Canvas &base, const Theme &theme) {
             const Rect scope = sidebar_search_scope_rect();
             const std::string scope_label =
                 search_current_only_ ? "当前" : "全部";
+            // 与搜索框等高 34px 的圆角细边按钮：idle 浅底细边、悬停 hover 底、选中 accent_soft 底，不再像框外飘字。
+            const bool scope_hover = view_state_.pointer_inside &&
+                contains(scope, view_state_.pointer_x, view_state_.pointer_y);
             if (search_current_only_) {
                 (void)canvas.base().fill_rect(
                     scope, jing_theme_custom_color(
                                theme, "accent_soft",
                                libliui::core::Color{0.88f, 0.95f, 0.94f, 1.0f}),
                     8.0f);
-            } else if (view_state_.pointer_inside &&
-                       contains(scope, view_state_.pointer_x,
-                                view_state_.pointer_y)) {
-                (void)canvas.fill(scope, 8.0f, ThemeColor::hover);
+            } else {
+                (void)canvas.fill(scope, 8.0f,
+                                  scope_hover ? ThemeColor::hover
+                                              : ThemeColor::elevated);
+                (void)canvas.stroke(scope, 8.0f, 1.0f, ThemeColor::line);
             }
             const ThemeColor scope_color =
                 search_current_only_ ? ThemeColor::accent
@@ -6693,7 +6697,16 @@ void App::draw(Canvas &base, const Theme &theme) {
                                     scope_color);
             const float sx = scope.x + std::max(
                 0.0f, (scope.width - (scope_w ? *scope_w : 24.0f)) * 0.5f);
-            (void)canvas.draw_text(sx, scope.y + 19.0f, scope_label,
+            float sb_base = scope.y + 22.0f;
+            if (const auto sst = canvas.text_style(TextRole::caption, scope_color)) {
+                if (const auto sm = canvas.base().text_metrics(*sst)) {
+                    if (sm->line_height > 0.0f) {
+                        sb_base = scope.y + (scope.height - sm->line_height) * 0.5f +
+                                  sm->ascent;
+                    }
+                }
+            }
+            (void)canvas.draw_text(sx, sb_base, scope_label,
                                    TextRole::caption, scope_color);
         }
 

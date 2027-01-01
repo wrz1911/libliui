@@ -751,6 +751,17 @@ Rect recovery_back_rect();
 
 Rect recovery_export_rect();
 
+Rect sidebar_new_chat_rect_in(const Rect &sb);
+Rect sidebar_fork_rect_in(const Rect &sb);
+Rect sidebar_export_rect_in(const Rect &sb);
+Rect sidebar_search_rect_in(const Rect &sb);
+Rect sidebar_search_field_rect_in(const Rect &sb);
+Rect sidebar_search_scope_rect_in(const Rect &sb);
+Rect sidebar_archive_rect_in(const Rect &sb);
+Rect sidebar_operations_rect_in(const Rect &sb);
+Rect sidebar_memory_rect_in(const Rect &sb);
+Rect sidebar_settings_rect_in(const Rect &sb);
+Rect sidebar_session_viewport_in(const Rect &sb);
 Rect sidebar_new_chat_rect();
 
 Rect sidebar_fork_rect();
