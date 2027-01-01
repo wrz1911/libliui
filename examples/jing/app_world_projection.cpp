@@ -1279,12 +1279,14 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 return finish();
             }
             if (node_view == "jing.permission") {
+                app->reset_overlay_menu_keyboard_state();
                 app->permission_menu_open_ =
                     !app->permission_menu_open_;
                 app->model_menu_open_ = false;
                 return finish();
             }
             if (node_view == "jing.model") {
+                app->reset_overlay_menu_keyboard_state();
                 app->model_menu_open_ = !app->model_menu_open_;
                 app->permission_menu_open_ = false;
                 return finish();

@@ -853,6 +853,9 @@ void configure_agent_factory(
 
 bool has_agent_factory() const { return agent_factory != nullptr; }
 
+// 打开任意菜单前重置跨菜单可能残留的键盘导航焦点，避免继承上一个菜单的焦点下标。
+void reset_overlay_menu_keyboard_state();
+
 // 提问卡键盘/鼠标焦点：-1 表示自由文本输入框聚焦，>=0 表示对应选项行聚焦。
 int question_focus_index_ = -1;
 bool question_text_dragging_ = false;

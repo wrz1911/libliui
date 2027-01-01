@@ -5176,6 +5176,7 @@ void App::handle_pointer(const PointerEvent &event) {
             bool archived = false;
             if (sidebar_session_at(event.x, event.y, id, archived)) {
                 session_context_menu_open_ = true;
+                reset_overlay_menu_keyboard_state();
                 session_context_menu_id_ = id;
                 session_context_menu_archived_ = archived;
                 session_context_menu_x_ = event.x;
@@ -5624,6 +5625,7 @@ void App::handle_pointer(const PointerEvent &event) {
                 const auto action_rect = session_hover_ellipsis_rect();
                 if (action_rect && contains(*action_rect, event.x, event.y)) {
                     session_context_menu_open_ = true;
+                    reset_overlay_menu_keyboard_state();
                     session_context_menu_id_ = id;
                     session_context_menu_archived_ = archived;
                     session_context_menu_x_ = event.x;
@@ -5654,12 +5656,14 @@ void App::handle_pointer(const PointerEvent &event) {
         }
         if (contains(layout.toolbar.permission, event.x,
                      event.y)) {
+            reset_overlay_menu_keyboard_state();
             permission_menu_open_ = !permission_menu_open_;
             model_menu_open_ = false;
             request_frame();
             return;
         }
         if (contains(layout.toolbar.model, event.x, event.y)) {
+            reset_overlay_menu_keyboard_state();
             model_menu_open_ = !model_menu_open_;
             permission_menu_open_ = false;
             request_frame();

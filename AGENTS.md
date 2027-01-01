@@ -887,6 +887,12 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 
 
+- **UI 精致化长期目标第 45 批调研与踩坑（菜单键盘首键落点与跨菜单脏焦点继承）**：
+  - 前人经验来源：WAI-ARIA Menu Button / Radix DropdownMenu 键盘惯例：菜单已打开但尚无键盘焦点项时若存在 `checked` 选中项，首次方向键先将焦点置于当前选中项供用户确认位置（Select 控件打开即聚焦 selected item），无选中项才按 ↓/↑ 落首/末项；切换打开不同菜单应重置上一次的键盘导航状态，不应继承脏焦点。
+  - **两个连环根因（靠临时 `fprintf(stderr)` 运行时打印真值破除非理性猜谜）**：① 模型/权限菜单原 `!in_selectable(focus)` 分支 `next_pos = cur_pos + 1` 让首次按 ↓ 直接跳过当前 `checked` 项——权限菜单从「工作区内修改」一下跳到「完全权限」。改为有 checked 先落 `checked` 本身。② 改完后模型菜单测试仍落偏，加临时打印抓到 `focus_before=2`：原因是**所有菜单打开入口都没重置 `overlay_menu_focus` 和 `menu_key_nav`**，上一个权限菜单按方向键留下的 `overlay_menu_focus=2` 被下一个打开的模型菜单直接继承，`in_selectable(2)` 为真走 `+1` 分支串台。修法：新增 `App::reset_overlay_menu_keyboard_state()`（声明在 `app_window.hpp` public 段因为 `view_state_` 在 972 行 private 段，World `world_action` 无法直接改私有 `view_state_` 需走公共方法）并在 6 处菜单打开入口统一调用。
+  - **排查方法论教训（诚实纠错）**：中途两次看到截图不符合推演，先后猜了「测试脚本只发 press 未发 release 触发 key repeat」——加 release 后两张图 sha256 完全相同当场证伪了这个猜测；若继续靠脑内推演会一直在错的方向打转，**及时加一行 stderr 打印真实运行时变量值（`focus_before=2`）10 秒定案**，打印验证完立即删除并确认源码无残留。
+  - **审计结论**：模型/权限菜单的 `handle_overlay_menu_key` Enter 和会话菜单 `world_action`（`session_menu.*`）都是先拷贝 `node_id` / `id` 到局部变量再关闭菜单执行动作，不存在第 44 批文本右键菜单那种「先清 target 再 action」的顺序问题。`tests/` 零 `Down`/`Up` 菜单落点断言，修改安全。
+  - **第 45 批验证**：增量编译零新增警告，`jing.markdown` CTest Passed；虚拟 KWin 跨菜单序列实测：权限菜单 1 次 ↓ + Enter 权限保持「工作区内修改」，2 次 ↓ 正常移到下一项（Esc 不改权限），紧接打开模型菜单 1 次 ↓ 准确落在第 1 项 `deepseek-flash`；6 项 Python 定点脚本（contract、agency(PNG)、render、smoke、process_fold、atspi）在虚拟 KWin 下全部 rc=0 零 SKIP。
 - **UI 精致化长期目标第 44 批调研与踩坑（右键菜单键盘复制顺序 Bug 与空壳菜单拦截）**：
   - 前人经验来源：Apple HIG / Windows 桌面右键菜单惯例：在无任何选中内容且未命中可交互项的空白处右键不弹出空壳菜单（无可用项的菜单不显示）；菜单键盘导航（↑↓/Tab 跳过 disabled 与 separator、Enter 执行高亮项、Esc 关闭且不穿透到输入框发送）。
   - **潜伏的真实键盘顺序 Bug（靠 wl-paste 对比测试揪出）**：文本右键菜单键盘 `Enter` 分支先写 `text_context_menu_target_ = TextContextMenuTarget::none` 再调 `text_context_menu_action(action_idx)`，而鼠标点击分支是先调 action 再清 target——第 0 项「复制」用 `selected_text_for_target(text_context_menu_target_)` 读当前菜单通道，target 被提前清成 `none` 导致 `matches` 全 false 返回空串、复制静默不执行！而其它项（复制此条/导出此条用 `text_context_menu_entry_id_`）不依赖 target 所以正常，极易漏测。**测试时还差点被剪贴板残留骗了**（B 步复制了整条消息留在剪贴板，C 步复制没执行所以读出来仍是整条消息，看起来像「执行成了复制此条」——截图看焦点框明明在第 1 项才识破）。修法：键盘与鼠标分支执行顺序统一为「先调 action，后清 `text_context_menu_target_` 与 `text_context_menu_focus_`」。

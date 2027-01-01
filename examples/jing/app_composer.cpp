@@ -1933,6 +1933,11 @@ void App::draw_session_context_menu(libliui::ui::Canvas &canvas) {
         draw_component_menu(canvas, "session");
     }
 
+void App::reset_overlay_menu_keyboard_state() {
+        view_state_.overlay_menu_focus = -1;
+        view_state_.menu_key_nav = false;
+    }
+
 bool App::handle_overlay_menu_key(const KeyEvent &event,
                                   const std::string &kind) {
         if (kind.empty()) {
@@ -2011,11 +2016,16 @@ bool App::handle_overlay_menu_key(const KeyEvent &event,
                         break;
                     }
                 }
-                if (menu_down) {
-                    next_pos = (cur_pos < 0) ? 0 : (cur_pos + 1) % n;
-                } else if (menu_up) {
-                    next_pos = (cur_pos < 0) ? (n - 1) : (cur_pos - 1 + n) % n;
-                } else if (event.keysym == XKB_KEY_Home) {
+                // 菜单刚打开尚无键盘焦点项时：若存在当前选中（checked）项，首次 ↑/↓ 先聚焦该项本身，
+                // 让用户先看清当前位置再按一次移动（避免权限菜单第一次按 ↓ 直接跳到「完全权限」误按 Enter 放权）；
+                // 无选中项（如会话右键菜单）时 ↓ 落首项、↑ 落末项；Home/End 始终直达首/末项。
+                if (event.keysym == XKB_KEY_Home) {
+                    next_pos = 0;
+                } else if (event.keysym == XKB_KEY_End) {
+                    next_pos = n - 1;
+                } else if (cur_pos >= 0) {
+                    next_pos = cur_pos;
+                } else if (menu_down) {
                     next_pos = 0;
                 } else {
                     next_pos = n - 1;
