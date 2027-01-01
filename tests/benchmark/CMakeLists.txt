@@ -9,7 +9,7 @@ if(LIBLIUI_BUILD_DESKTOP AND LIBLIUI_BUILD_IMAGE)
         ${PROJECT_SOURCE_DIR}/examples/jing
         ${PROJECT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_local_opt_bench PRIVATE
-        libliui_desktop libliui_image
+        libliui_log_internal libliui_desktop libliui_image
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB
         PkgConfig::ZSTD Threads::Threads)
     target_compile_options(libliui_local_opt_bench PRIVATE

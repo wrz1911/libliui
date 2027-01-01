@@ -1,4 +1,6 @@
 #include "model_runner.hpp"
+#include "core/log.hpp"
+#include <atomic>
 
 #include <condition_variable>
 #include <mutex>
@@ -112,14 +114,41 @@ bool is_empty_model_completion(const nlohmann::json &response) {
 
 ModelRunner::ModelRunner(StreamFn stream) : stream_(std::move(stream)) {}
 
+namespace {
+// R12 日志去重守卫：景 GUI 的 run_bridge_model 会在外层 ModelRunner 内再调内层 ModelRunner::run_once，
+// 若不按线程最外层去重，一次真实模型尝试会被嵌套打两套 model.request.start / model.ttft。
+thread_local bool t_in_model_log_scope = false;
+struct ModelLogScopeGuard {
+    bool outer;
+    ModelLogScopeGuard() : outer(!t_in_model_log_scope) {
+        if (outer) t_in_model_log_scope = true;
+    }
+    ~ModelLogScopeGuard() {
+        if (outer) t_in_model_log_scope = false;
+    }
+};
+} // namespace
+
 ModelTurnResult ModelRunner::run_once(
     const AgentSettings &settings, const nlohmann::json &request,
     const ModelDeltaFn &on_delta, std::function<bool()> cancelled,
     const Hooks &hooks) const {
+    ModelLogScopeGuard log_scope_guard;
     ModelTurnResult out;
     ModelRequestDiagnostics local_diag;
     const auto t0 = std::chrono::steady_clock::now();
     std::expected<nlohmann::json, std::string> r;
+    std::size_t req_msg_count = 0;
+    if (request.is_object() && request.contains("messages") &&
+        request["messages"].is_array()) {
+        req_msg_count = request["messages"].size();
+    }
+    if (log_scope_guard.outer) {
+        libliui::log::info_mod("model",
+                               "model.request.start model={} msgs={} has_tool_choice={}",
+                               request.value("model", settings.model), req_msg_count,
+                               request.is_object() && request.contains("tool_choice"));
+    }
     if (hooks.invoke) {
         if (hooks.reset_diagnostics) hooks.reset_diagnostics();
         r = hooks.invoke(request);
@@ -148,6 +177,22 @@ ModelTurnResult ModelRunner::run_once(
     if (r.has_value()) {
         empty_response = is_empty_model_completion(*r);
     }
+    if (r.has_value() && log_scope_guard.outer) {
+        libliui::log::info_mod(
+            "model", "model.ttft model={} ttfb_us={} http_status={} total_ms={} num_connects={}",
+            request.value("model", settings.model), local_diag.ttfb_us,
+            local_diag.http_status, out.last_elapsed_ms, local_diag.num_connects);
+    } else if (log_scope_guard.outer && local_diag.http_status == 200 &&
+               local_diag.error_kind != ModelErrorKind::cancelled && !empty_response) {
+        // HTTP 200 流式响应建立后中断（断流/EOF/流内错误，区别于连接阶段失败）
+        libliui::log::warn_mod(
+            "model",
+            "model.stream_broken model={} http_status={} ttfb_us={} elapsed_ms={} error_kind={}",
+            request.value("model", settings.model), local_diag.http_status,
+            local_diag.ttfb_us, out.last_elapsed_ms,
+            static_cast<int>(out.last_diagnostics.error_kind));
+    }
+
     if (r.has_value() && !empty_response) {
         out.ok = true;
         out.response = std::move(*r);
@@ -218,6 +263,10 @@ ModelTurnResult ModelRunner::run_with_retries(
         return last_result;
     };
 
+    static std::atomic<std::uint64_t> mr_turn_seq{1};
+    const std::string corr_req_id =
+        "mr-" + std::to_string(mr_turn_seq.fetch_add(1, std::memory_order_relaxed));
+    libliui::log::ContextScope mr_log_ctx("", "", corr_req_id);
     backoff_cancelled_.store(false, std::memory_order_relaxed);
     for (std::size_t ci = 0; ci < candidates.size(); ++ci) {
         const std::string candidate = candidates[ci];
@@ -252,6 +301,9 @@ ModelTurnResult ModelRunner::run_with_retries(
             }
             if ((cancelled && cancelled()) ||
                 last_error.find("已取消") != std::string::npos) {
+                libliui::log::info_mod(
+                    "model", "model.cancel model={} attempt={} http_status={}",
+                    current_model, attempt, last_diag.http_status);
                 return finish_fail("已取消", ModelErrorKind::cancelled);
             }
 
@@ -263,6 +315,11 @@ ModelTurnResult ModelRunner::run_with_retries(
 
             if (attempt >= settings.model_retry_limit ||
                 !model_error_retryable_diag(last_error, last_diag)) {
+                libliui::log::warn_mod(
+                    "model",
+                    "model.request.fail model={} attempt={} http_status={} error_kind={}",
+                    current_model, attempt, last_diag.http_status,
+                    static_cast<int>(last_result.error_kind));
                 break;
             }
             ++attempt;
@@ -270,6 +327,12 @@ ModelTurnResult ModelRunner::run_with_retries(
                 settings.model_retry_backoff_ms,
                 settings.model_retry_max_backoff_ms, attempt, last_diag,
                 rng_state);
+            libliui::log::info_mod(
+                "model",
+                "model.retry attempt={} model={} http_status={} error_kind={} backoff_ms={} retry_after={}",
+                attempt, current_model, last_diag.http_status,
+                static_cast<int>(last_result.error_kind), delay_ms,
+                last_diag.has_retry_after);
             std::string retry_reason =
                 last_error.find("EMPTY_RESPONSE") != std::string::npos
                     ? "模型返回空响应（EMPTY_RESPONSE），准备重试"
@@ -327,6 +390,11 @@ ModelTurnResult ModelRunner::run_with_retries(
                 break;
             }
         }
+        libliui::log::warn_mod(
+            "model",
+            "model.fallback from_model={} to_model={} http_status={} error_kind={}",
+            current_model, candidates[ci + 1], last_diag.http_status,
+            static_cast<int>(last_result.error_kind));
         if (hooks.on_retry_notice) {
             hooks.on_retry_notice(
                 "模型 " + current_model + " 请求失败，切换到备用模型 " +

@@ -9,6 +9,7 @@
 
 #include <libliui/desktop/desktop.h>
 #include "core/base64.hpp"
+#include "core/log.hpp"
 #include "kimi_batch.hpp"
 #include "journal_query.hpp"
 #include "session_recall.hpp"
@@ -5192,12 +5193,18 @@ std::string Agent::run_shell(std::string_view arguments) {
         jobs_[job->id] = job;
     }
     job->control = std::make_shared<ShellControl>();
-    job->control->started = [job](std::int32_t pid) {
+    // R12 修复 shared_ptr 引用环（LSan 内存泄漏 + TSan thread leak 共同根因）：
+    // 旧实现 started 捕获 job 的 shared_ptr，而 job->control 又持有 started，形成
+    // job -> control -> started lambda -> job 永久引用环，导致 ShellJob 与 jthread 永不析构回收。
+    std::weak_ptr<ShellJob> weak_job_for_start = job;
+    job->control->started = [weak_job_for_start](std::int32_t pid) {
         if (pid <= 0) {
             return;
         }
-        std::lock_guard lock(job->mutex);
-        job->pid = pid;
+        if (auto j = weak_job_for_start.lock()) {
+            std::lock_guard lock(j->mutex);
+            j->pid = pid;
+        }
     };
     job->worker = std::jthread(
         [this, raw = job.get(), stdin_read, tty,
@@ -5380,6 +5387,9 @@ std::string Agent::run_shell(std::string_view arguments) {
             emit(AgentEventKind::job_finished, "shell",
                  std::move(finished_summary),
                  {}, {}, job->owner_session_id);
+        }
+        if (control) {
+            control->started = nullptr;
         }
     });
     std::unique_lock lock(job->mutex);
@@ -7549,9 +7559,35 @@ void Agent::flush_usage_ledger() {
         batch.swap(pending_ledger_);
     }
     if (settings_.record_usage) {
+        bool stored_ok = false;
         try {
-            (void)settings_.record_usage(batch);
+            stored_ok = settings_.record_usage(batch);
         } catch (...) {
+            stored_ok = false;
+        }
+        // R12 台账对账零误差保障：写库瞬时失败时不静默丢弃整批，放回队首供下次 flush 重试；
+        // 设 8192 条上限防止磁盘永久故障时内存无界增长（超出部分丢弃最旧记录）。
+        if (!stored_ok) {
+            std::lock_guard<std::mutex> lk(ledger_mutex_);
+            if (batch.size() < 8192) {
+                const std::size_t room = 8192 - batch.size();
+                const std::size_t keep_old =
+                    std::min(room, pending_ledger_.size());
+                std::vector<UsageLedgerRecord> merged;
+                merged.reserve(batch.size() + keep_old);
+                for (auto &r : batch) merged.push_back(std::move(r));
+                for (std::size_t i = 0; i < keep_old; ++i) {
+                    merged.push_back(std::move(pending_ledger_[i]));
+                }
+                pending_ledger_.erase(
+                    pending_ledger_.begin(),
+                    pending_ledger_.begin() + static_cast<std::ptrdiff_t>(keep_old));
+                pending_ledger_.insert(
+                    pending_ledger_.begin(),
+                    std::make_move_iterator(merged.begin()),
+                    std::make_move_iterator(merged.end()));
+            }
+            return;
         }
     }
 }
@@ -8267,18 +8303,30 @@ bool Agent::compact_context(std::size_t budget,
     if (compacted_bytes >= previous_bytes) {
         return false;
     }
+    const std::size_t compacted_msg_count = compacted.size();
+    std::size_t after_history_msgs = 0;
     {
         std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
         repair_tool_pairing(compacted);
         history_ = std::move(compacted);
         refresh_history_bytes();
         context_prefix_start_ = 0;
+        after_history_msgs = history_.size();
     }
+    libliui::log::info_mod(
+        "model",
+        "model.compact before_msgs={} before_bytes={} after_msgs={} after_bytes={} compacted_msgs={} summary_chars={}",
+        hist_local.size(), previous_bytes, after_history_msgs, compacted_bytes,
+        compacted_msg_count, summary_text.size());
     emit(AgentEventKind::compaction, "上下文", summary_text);
     return true;
 }
 
 bool Agent::compact_now() {
+    // R12 台账对账修复（压测 missing=1 根因）：摘要 API 一旦发出即真实消耗 token 并入 pending_ledger_，
+    // 即使 compact_context 因压缩后体积未缩小等条件返回 false，已消耗的摘要台账也必须落库；
+    // 旧实现只在 return true 分支调 flush_usage_ledger，compact 失败后直接空闲/退出会永久丢失摘要台账。
+    const ScopeGuard compact_ledger_flush_guard([this]() { flush_usage_ledger(); });
     std::size_t budget = settings_.context_byte_budget;
     if (budget == 0) {
         if (effective_context_window() > 0) {
@@ -8299,7 +8347,6 @@ bool Agent::compact_now() {
         return false;
     }
     set_last_prompt_tokens(0);
-    flush_usage_ledger();
     return true;
 }
 
@@ -11811,6 +11858,10 @@ bool Agent::execute_tool_calls(
 
 bool Agent::run_turn_impl(std::string_view wish,
                           const std::vector<AgentMediaDescriptor> &media) {
+    static std::atomic<std::uint64_t> jing_turn_log_seq{1};
+    const std::string turn_log_id =
+        "t-" + std::to_string(jing_turn_log_seq.fetch_add(1, std::memory_order_relaxed));
+    libliui::log::ContextScope turn_log_ctx(current_session_id(), turn_log_id, "");
     if (settings_.web_chat_mode) {
         return run_web_chat_turn_impl(wish, media);
     }
@@ -12574,6 +12625,7 @@ bool Agent::run_turn_impl(std::string_view wish,
             }
             if (finish_reason == "length") {
                 if (response->value("partial_stream_preserved", false)) {
+                    libliui::log::warn_mod("model", "model.stream_broken preserved=1 finish_reason=length model={}", settings_.model);
                     emit(AgentEventKind::error, "流式中断提示",
                          "网络流式连接中断，已保全已生成的回复内容（未盲目整轮重试重复计费）；"
                          "如需剩余部分请发送“继续”。");

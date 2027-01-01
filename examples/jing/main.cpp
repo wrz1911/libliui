@@ -1348,6 +1348,13 @@ int run_rpc_mode(jing::AgentSettings settings,
                                  std::vector<jing::AgentMediaDescriptor> media,
                                  const std::string file_path = std::string{},
                                  const std::string file_purpose = std::string("auto")) {
+        // R12 稳定性修复：必须在创建 worker 线程前同步置位 turn_loop_active_，
+        // 否则主循环随后执行 reap_if_turn_loop_finished 时会撞进「running=true 但新 worker
+        // 尚未执行 run_turn_with_media 置 tla=true」窗口，误判回合已结束而对新 worker join，
+        // 若新 worker 进入工具审批等待即形成「主循环 join 等新 worker、新 worker 审批等主循环」死锁。
+        if (agent) {
+            agent->mark_turn_loop_starting();
+        }
         worker = std::thread([&, text, media = std::move(media), file_path, file_purpose]() mutable {
             try {
                 bool proceed = true;
@@ -1556,8 +1563,28 @@ int run_rpc_mode(jing::AgentSettings settings,
     };
     // R3（CC-04）：回合已发 turn_finished（循环不再消费追加消息）但 worker 线程还差微秒级收尾时，
     // 先 join 回收这 0.1ms 窗口再让后续命令按新回合/空闲处理；回合仍在运行时 turn_loop_active 为 true 不受影响。
+    // 主循环任何 join 前的防御兜底：释放可能悬挂的审批/提问等待，确保绝不与 worker 的 CV 形成循环等待。
+    auto release_pending_modals_for_join = [&]() {
+        {
+            std::lock_guard lock(approval_mutex);
+            if (approval_pending) {
+                approval_decided = true;
+                approval_granted = false;
+            }
+        }
+        approval_cv.notify_all();
+        {
+            std::lock_guard lock(question_mutex);
+            if (question_pending) {
+                question_answered = true;
+                question_skipped = true;
+            }
+        }
+        question_cv.notify_all();
+    };
     auto reap_if_turn_loop_finished = [&]() {
         if (running.load() && agent && !agent->turn_loop_active()) {
+            release_pending_modals_for_join();
             if (worker.joinable()) {
                 worker.join();
             }
@@ -1832,7 +1859,8 @@ int run_rpc_mode(jing::AgentSettings settings,
             type != "prompt" &&
             type != "shutdown" && type != "get_state" &&
             type != "session.list" && type != "session.entries" &&
-            type != "artifact.read" && type != "host.list") {
+            type != "artifact.read" && type != "host.list" &&
+            type != "usage.summary" && type != "usage.export" && type != "storage.reconcile") {
             // 会话被客户端 A 锁定：其它客户端的写操作一律拒绝
             const std::string message =
                 "客户端 " + owner_now + " 正在工作中（会话已锁定）";
@@ -2141,6 +2169,29 @@ int run_rpc_mode(jing::AgentSettings settings,
                     hub->cv.notify_all();
                 });
             });
+            continue;
+        }
+        if (type == "usage.summary") {
+            const auto filter = command.value("filter", nlohmann::json::object());
+            response(id, true, store.usage_ledger_summary(filter));
+            continue;
+        }
+        if (type == "usage.export") {
+            const std::string path = command.value("path", std::string{});
+            const std::string format = command.value("format", std::string{"jsonl"});
+            const auto filter = command.value("filter", nlohmann::json::object());
+            const auto out = store.usage_ledger_export(path, format, filter);
+            response(id, out.value("ok", false), out,
+                     out.value("ok", false) ? std::string{} : out.value("error", std::string("usage export failed")));
+            continue;
+        }
+        if (type == "storage.reconcile") {
+            const std::string bpath = command.value("backup_path", std::string{});
+            if (!bpath.empty()) {
+                response(id, true, jing::reconcile_state_backup(bpath));
+            } else {
+                response(id, true, store.reconcile_storage_integrity());
+            }
             continue;
         }
         if (type == rpcmsg::kCmdGetState) {

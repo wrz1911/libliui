@@ -403,6 +403,15 @@ if(LIBLIUI_BUILD_STATIC)
 endif()
 
 # Internal static archive used by the shared core and by the in-tree UI layer.
+# R12（NT-09）：自包含异步日志内部支持（把 log.cpp 编进消费目标自身，避免依赖 libliui_core.so 内的 hidden C++ 符号）。
+add_library(libliui_log_internal INTERFACE)
+target_sources(libliui_log_internal INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail/core/log.cpp)
+target_include_directories(libliui_log_internal INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+target_link_libraries(libliui_log_internal INTERFACE
+    PkgConfig::SYSTEMD Threads::Threads)
+
 add_library(libliui_core_internal STATIC
     $<TARGET_OBJECTS:libliui_core_internal_objects>)
 set_target_properties(libliui_core_internal PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -2581,6 +2590,70 @@ if(LIBLIUI_BUILD_JING)
     add_test(NAME jing.storage_snapshot COMMAND libliui_jing_snapshot_test)
     set_tests_properties(jing.storage_snapshot PROPERTIES TIMEOUT 20)
 endif()
+
+
+    add_executable(libliui_stress_r12
+        tests/jing/stress_store_r12.cpp
+        examples/jing/model_catalog.cpp
+        examples/jing/deepseek_files.cpp
+        examples/jing/landlock_sandbox.cpp
+        examples/jing/model_runner.cpp
+        examples/jing/agent.cpp
+        src/unix/process.cpp
+        examples/jing/kimi_batch.cpp
+        examples/jing/file_provider.cpp
+        examples/jing/journal_query.cpp
+        examples/jing/session_recall.cpp
+        examples/jing/session_store.cpp
+        examples/jing/storage_capabilities.cpp
+        examples/jing/tool_store.cpp)
+    target_link_libraries(libliui_stress_r12 PRIVATE
+        libliui_log_internal
+        libliui_unix libliui_net libliui_desktop PNG::PNG
+        PkgConfig::DESKTOP_TURBOJPEG
+        nlohmann_json::nlohmann_json
+        SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
+        PkgConfig::SYSTEMD Threads::Threads)
+    target_include_directories(libliui_stress_r12 PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    target_compile_options(libliui_stress_r12 PRIVATE
+        -Wno-missing-field-initializers
+        -Wno-missing-designated-field-initializers
+        -Wno-c23-extensions)
+    add_library(libjing_enospc_shim SHARED tests/jing/enospc_shim.c)
+    add_test(NAME jing.stress_r12
+        COMMAND python3
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/jing/stress_backend_r12.py
+            --binary $<TARGET_FILE:libliui_jing>
+            --stress-bin $<TARGET_FILE:libliui_stress_r12>
+            --shim $<TARGET_FILE:libjing_enospc_shim>
+            --duration 28 --mode quick)
+    set_tests_properties(jing.stress_r12 PROPERTIES TIMEOUT 360 RUN_SERIAL TRUE)
+
+    add_executable(libliui_jing_reconcile_r12_test
+        tests/jing/usage_reconcile_r12_test.cpp
+        examples/jing/backup.cpp
+        examples/jing/session_store.cpp
+        examples/jing/state_backup.cpp
+        examples/jing/storage_capabilities.cpp)
+    target_include_directories(libliui_jing_reconcile_r12_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    target_link_libraries(libliui_jing_reconcile_r12_test PRIVATE
+        libliui_log_internal
+        nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
+        Threads::Threads)
+    add_test(NAME jing.usage_backup_r12 COMMAND libliui_jing_reconcile_r12_test)
+    set_tests_properties(jing.usage_backup_r12 PROPERTIES TIMEOUT 30)
+    # R12：为编译 session_store/model_runner 的目标注入自包含异步日志 log.cpp
+    target_link_libraries(libliui_jing_agent_test PRIVATE libliui_log_internal)
+    target_link_libraries(libliui_jing PRIVATE libliui_log_internal)
+    target_link_libraries(libliui_jing_session_test PRIVATE libliui_log_internal)
+    target_link_libraries(libliui_jing_storage_r9_test PRIVATE libliui_log_internal)
+    target_link_libraries(libliui_jing_state_backup_test PRIVATE libliui_log_internal)
+    target_link_libraries(libliui_jing_backup_agent_test PRIVATE libliui_log_internal)
+    target_link_libraries(libliui_jing_memory_test PRIVATE libliui_log_internal)
+    target_link_libraries(libliui_jing_job_test PRIVATE libliui_log_internal)
+    target_link_libraries(libliui_jing_snapshot_test PRIVATE libliui_log_internal)
 
 if(LIBLIUI_BUILD_UNIXD)
     if(NOT LIBLIUI_BUILD_UNIX)

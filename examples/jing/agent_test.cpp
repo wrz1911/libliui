@@ -1,4 +1,5 @@
 #include "agent.hpp"
+#include "core/log.hpp"
 #include "delta_coalescer.hpp"
 #include "message_invariants.hpp"
 #include "session_store.hpp"
@@ -10224,6 +10225,311 @@ int main() {
                   "R10 main model CURLINFO TTFB/total timing persisted into usage_ledger");
         }
         std::filesystem::remove_all(ml_root, ec);
+    }
+
+
+    // ================= R12（NT-09）：模型链关键状态结构化日志与 token 明文零泄露 =================
+    {
+        struct MLogServer {
+            int listen_fd = -1;
+            std::uint16_t port = 0;
+            std::atomic<bool> stop{false};
+            std::mutex ths_mu;
+            std::vector<std::thread> ths;
+            std::thread accept_th;
+            std::atomic<int> retry_seen{0};
+
+            MLogServer() {
+                listen_fd = ::socket(AF_INET, SOCK_STREAM, 0);
+                int one = 1;
+                ::setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+                sockaddr_in addr{};
+                addr.sin_family = AF_INET;
+                addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                addr.sin_port = 0;
+                ::bind(listen_fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr));
+                socklen_t len = sizeof(addr);
+                ::getsockname(listen_fd, reinterpret_cast<sockaddr *>(&addr), &len);
+                port = ntohs(addr.sin_port);
+                ::listen(listen_fd, 32);
+                accept_th = std::thread([this] {
+                    while (!stop.load(std::memory_order_relaxed)) {
+                        pollfd pfd{listen_fd, POLLIN, 0};
+                        if (::poll(&pfd, 1, 50) <= 0) continue;
+                        int c = ::accept(listen_fd, nullptr, nullptr);
+                        if (c < 0) continue;
+                        std::lock_guard<std::mutex> lk(ths_mu);
+                        ths.emplace_back([this, c] { handle_conn(c); });
+                    }
+                });
+            }
+
+            static void send_all(int fd, const std::string &s) {
+                std::size_t off = 0;
+                while (off < s.size()) {
+                    ssize_t n = ::send(fd, s.data() + off, s.size() - off, MSG_NOSIGNAL);
+                    if (n <= 0) return;
+                    off += static_cast<std::size_t>(n);
+                }
+            }
+
+            static std::string ok_sse(const std::string &text) {
+                nlohmann::json d1 = {{"id", "cmpl-r12"}, {"model", "m"}, {"choices", nlohmann::json::array({{{"index", 0}, {"delta", {{"content", text}}}}})}};
+                nlohmann::json d2 = {{"id", "cmpl-r12"}, {"model", "m"}, {"choices", nlohmann::json::array({{{"index", 0}, {"delta", nlohmann::json::object()}, {"finish_reason", "stop"}}})}, {"usage", {{"prompt_tokens", 123}, {"completion_tokens", 7}, {"total_tokens", 130}}}};
+                return "data: " + d1.dump() + "\n\ndata: " + d2.dump() + "\n\ndata: [DONE]\n\n";
+            }
+
+            void handle_conn(int fd) {
+                struct timeval tv{5, 0};
+                ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+                std::string req;
+                char buf[4096];
+                std::size_t header_end = std::string::npos;
+                while (header_end == std::string::npos && req.size() < 256 * 1024) {
+                    ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+                    if (n <= 0) { ::close(fd); return; }
+                    req.append(buf, static_cast<std::size_t>(n));
+                    header_end = req.find("\r\n\r\n");
+                }
+                std::size_t cl = 0;
+                const auto cpos = req.find("Content-Length:");
+                if (cpos != std::string::npos && cpos < header_end) {
+                    cl = static_cast<std::size_t>(std::strtoul(req.c_str() + cpos + 15, nullptr, 10));
+                }
+                while (req.size() < header_end + 4 + cl) {
+                    ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+                    if (n <= 0) break;
+                    req.append(buf, static_cast<std::size_t>(n));
+                }
+                const std::string body = header_end != std::string::npos ? req.substr(header_end + 4) : std::string{};
+                std::string model;
+                try {
+                    auto j = nlohmann::json::parse(body);
+                    model = j.value("model", std::string{});
+                } catch (...) {}
+
+                auto respond_ok = [&](const std::string &txt) {
+                    const std::string b = ok_sse(txt);
+                    send_all(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: " +
+                                 std::to_string(b.size()) + "\r\n\r\n" + b);
+                };
+                auto respond_status = [&](int code, const std::string &reason, int retry_after) {
+                    std::string h = "HTTP/1.1 " + std::to_string(code) + " " + reason + "\r\nContent-Type: application/json\r\nConnection: close\r\n";
+                    if (retry_after >= 0) h += "Retry-After: " + std::to_string(retry_after) + "\r\n";
+                    const std::string eb = "{\"error\":{\"message\":\"rate limited or unavailable\"}}";
+                    h += "Content-Length: " + std::to_string(eb.size()) + "\r\n\r\n" + eb;
+                    send_all(fd, h);
+                };
+
+                if (body.find("R12_TRIGGER_FALLBACK") != std::string::npos) {
+                    if (model == "model-a") {
+                        respond_status(503, "Service Unavailable", -1);
+                    } else {
+                        respond_ok("R12_FALLBACK_OK");
+                    }
+                } else if (body.find("R12_TRIGGER_RETRY") != std::string::npos) {
+                    if (retry_seen.fetch_add(1) == 0) {
+                        respond_status(429, "Too Many Requests", 0);
+                    } else {
+                        respond_ok("R12_RETRY_OK");
+                    }
+                } else if (body.find("R12_TRIGGER_BROKEN") != std::string::npos) {
+                    const std::string chunk = "data: {\"id\":\"x\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"PARTIAL_R12\"}}]}\n\n";
+                    send_all(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: 4096\r\n\r\n" + chunk);
+                    // 故意不发满 Content-Length 直接关连接制造真实断流
+                    ::shutdown(fd, SHUT_WR);
+                } else if (body.find("R12_TRIGGER_SLOW_CANCEL") != std::string::npos) {
+                    send_all(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+                    send_all(fd, "data: {\"id\":\"x\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"slow\"}}]}\n\n");
+                    for (int i = 0; i < 200 && !stop.load(std::memory_order_relaxed); ++i) {
+                        ::pollfd pfd{fd, POLLIN, 0};
+                        // 客户端 abort 关闭 socket 后收到 POLLHUP/EOF，立即退出 handler
+                        const int pr = ::poll(&pfd, 1, 10);
+                        if (pr > 0 && (pfd.revents & (POLLHUP | POLLERR))) break;
+                        if (pr > 0 && (pfd.revents & POLLIN)) {
+                            char tmp[256];
+                            if (::recv(fd, tmp, sizeof(tmp), MSG_PEEK) == 0) break;
+                        }
+                    }
+                } else {
+                    respond_ok("R12_NORMAL_OK");
+                }
+                ::close(fd);
+            }
+
+            ~MLogServer() {
+                stop.store(true, std::memory_order_relaxed);
+                ::shutdown(listen_fd, SHUT_RDWR);
+                if (accept_th.joinable()) accept_th.join();
+                if (listen_fd >= 0) ::close(listen_fd);
+                std::vector<std::thread> local;
+                {
+                    std::lock_guard<std::mutex> lk(ths_mu);
+                    local.swap(ths);
+                }
+                for (auto &t : local) if (t.joinable()) t.join();
+            }
+        };
+
+        struct StderrCap {
+            int saved = -1;
+            int pfd[2] = {-1, -1};
+            std::thread th;
+            std::string out;
+            StderrCap() {
+                libliui::log::flush_async(3000);
+                std::fflush(stderr);
+                ::pipe(pfd);
+                saved = ::dup(STDERR_FILENO);
+                ::dup2(pfd[1], STDERR_FILENO);
+                ::close(pfd[1]);
+                pfd[1] = -1;
+                th = std::thread([this] {
+                    char b[8192];
+                    for (;;) {
+                        ssize_t n = ::read(pfd[0], b, sizeof(b));
+                        if (n <= 0) break;
+                        out.append(b, static_cast<std::size_t>(n));
+                    }
+                });
+            }
+            std::string finish() {
+                libliui::log::flush_async(8000);
+                std::fflush(stderr);
+                ::dup2(saved, STDERR_FILENO);
+                ::close(saved);
+                saved = -1;
+                th.join();
+                ::close(pfd[0]);
+                pfd[0] = -1;
+                return out;
+            }
+            ~StderrCap() {
+                if (saved >= 0) { ::dup2(saved, STDERR_FILENO); ::close(saved); }
+                if (pfd[0] >= 0) ::close(pfd[0]);
+            }
+        };
+
+        const std::string kSecretTok = "sk-r12-SECRET-TOKEN-MUST-NEVER-APPEAR-99887766";
+        MLogServer srv;
+        auto mlog_min_prev = libliui::log::min_level.load();
+        libliui::log::min_level.store(libliui::log::Level::debug);
+        libliui::log::configure_async_for_test(false, false, 0.0, 0);
+
+        std::string all_logs;
+        {
+            StderrCap cap;
+            jing::AgentSettings ms;
+            ms.endpoint = "http://127.0.0.1:" + std::to_string(srv.port) + "/chat/completions";
+            ms.api_key = kSecretTok;
+            ms.model = "model-a";
+            ms.fallback_models = {"model-b"};
+            ms.model_retry_limit = 1;
+            ms.model_retry_backoff_ms = 20;
+            ms.model_retry_max_backoff_ms = 50;
+            ms.compaction_enabled = false;
+            ms.context_byte_budget = 600;
+
+            auto approval_noop = [](std::string_view) { return true; };
+            (void)approval_noop;
+
+            // 让 perform_openai_stream 真实运行：用 Agent 默认 ModelFn 机制（传空 lambda 则 Agent 走 settings 内部 HTTP？——显式传 lambda 调 perform_openai_stream 最准）
+            std::atomic<bool> test_cancel_flag{false};
+            auto make_real_agent = [&](const jing::AgentSettings &st) {
+                jing::AgentSettings copy = st;
+                auto ag = std::make_unique<jing::Agent>(
+                    copy,
+                    [copy, &test_cancel_flag](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                        jing::ModelRequestDiagnostics d;
+                        auto r = jing::perform_openai_stream(copy, req,
+                            [](jing::ModelDeltaKind, std::string_view) {}, [&test_cancel_flag] { return test_cancel_flag.load(); }, &d);
+                        return r;
+                    },
+                    [](std::string_view) { return true; },
+                    [](const jing::AgentEvent &) {});
+                return ag;
+            };
+
+            // 1. fallback：model-a 503 -> model-b 成功
+            {
+                auto ag = make_real_agent(ms);
+                ag->set_session_id("sess-r12-fallback");
+                (void)ag->run_turn("R12_TRIGGER_FALLBACK please");
+            }
+            // 2. retry：429 -> 200 成功
+            {
+                auto ag = make_real_agent(ms);
+                ag->set_session_id("sess-r12-retry");
+                (void)ag->run_turn("R12_TRIGGER_RETRY please");
+            }
+            // 3. 断流保全：Content-Length 未满提前 EOF
+            {
+                auto ag = make_real_agent(ms);
+                ag->set_session_id("sess-r12-broken");
+                (void)ag->run_turn("R12_TRIGGER_BROKEN please");
+            }
+            // 4. 压缩前后 token 日志（summarize 回调不触发 HTTP）
+            {
+                jing::AgentSettings cs = ms;
+                cs.summarize = [](const nlohmann::json &) -> std::expected<std::string, std::string> {
+                    return "R12 压缩摘要文本";
+                };
+                jing::Agent ag(cs,
+                    [](const nlohmann::json &) -> std::expected<nlohmann::json, std::string> {
+                        return std::unexpected(std::string("unused model in compact test"));
+                    },
+                    [](std::string_view) { return true; },
+                    [](const jing::AgentEvent &) {});
+                ag.set_session_id("sess-r12-compact");
+                nlohmann::json h = nlohmann::json::array();
+                for (int i = 0; i < 10; ++i) {
+                    h.push_back({{"role", i % 2 == 0 ? "user" : "assistant"}, {"content", std::string(220, 'z')}});
+                }
+                ag.set_history(h);
+                check(ag.compact_now(), "R12 model log: compact_now succeeds");
+            }
+            // 5. 正常成功 TTFT 回合
+            {
+                auto ag = make_real_agent(ms);
+                ag->set_session_id("sess-r12-normal");
+                check(ag->run_turn("hello normal R12"), "R12 model log: normal HTTP SSE turn succeeds");
+            }
+            // 6. 取消（慢流中 request_abort）
+            {
+                auto ag = make_real_agent(ms);
+                ag->set_session_id("sess-r12-cancel");
+                std::atomic<bool> turn_done{false};
+                std::thread th([&] {
+                    (void)ag->run_turn("R12_TRIGGER_SLOW_CANCEL now");
+                    turn_done.store(true);
+                });
+                std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                test_cancel_flag.store(true);
+                ag->cancel();
+                th.join();
+                check(turn_done.load(), "R12 model log: abort on slow stream terminates turn promptly");
+            }
+
+            all_logs = cap.finish();
+        }
+
+        const char *need[] = {
+            "model.request.start", "model.ttft", "model.retry",
+            "model.fallback", "model.cancel", "model.stream_broken", "model.compact"
+        };
+        for (const char *tag : need) {
+            const std::string msg = std::string("R12 structured model log contains ") + tag;
+            check(all_logs.find(tag) != std::string::npos, msg.c_str());
+        }
+        check(all_logs.find("sid=sess-r12-normal") != std::string::npos &&
+              all_logs.find("turn=t-") != std::string::npos &&
+              all_logs.find("req=mr-") != std::string::npos,
+              "R12 model logs carry session_id / turn_id / request_id correlation fields");
+        check(all_logs.find(kSecretTok) == std::string::npos,
+              "R12 model logs NEVER contain API key/token plaintext");
+
+        libliui::log::min_level.store(mlog_min_prev);
+        libliui::log::configure_async_for_test(false, false, 0.0, 0);
     }
 
     return failures == 0 ? 0 : 1;

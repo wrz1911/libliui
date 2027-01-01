@@ -10,6 +10,8 @@ build-icons-static/
 build-media/
 build-media-static/
 build-asan/
+build-asan-r12/
+build-tsan-r12/
 build-media-asan/
 build-bench/
 build-bench-local/

@@ -36,6 +36,7 @@
 #include <sys/stat.h>
 
 #include <sqlite3.h>
+#include "core/log.hpp"
 #include <sys/random.h>
 #include <zlib.h>
 #include <zstd.h>
@@ -581,9 +582,14 @@ std::string compress_history(std::string_view json) {
         return {};
     }
     // DB-05：thread_local 复用 ZSTD_CCtx，避免每次大历史压缩重复分配上下文与工作区。
-    static thread_local ZSTD_CCtx *cctx = []() {
-        return ZSTD_createCCtx();
-    }();
+    // R12 LSan 修复：必须 RAII 包装，否则线程退出时 thread_local 裸指针销毁但不调 ZSTD_freeCCtx，
+    // 短生命周期回合 worker 每压缩一次历史就泄漏一套 zstd 上下文（LSan 实测 + 1h soak RSS 持续上涨根因）。
+    struct CctxHolder {
+        ZSTD_CCtx *p = ZSTD_createCCtx();
+        ~CctxHolder() { if (p) ZSTD_freeCCtx(p); }
+    };
+    static thread_local CctxHolder cctx_holder;
+    ZSTD_CCtx *cctx = cctx_holder.p;
     if (cctx == nullptr) {
         return {};
     }
@@ -647,9 +653,12 @@ std::optional<std::string> decompress_history(std::string_view stored) {
             size > history_uncompressed_limit) {
             return std::nullopt;
         }
-        static thread_local ZSTD_DCtx *dctx = []() {
-            return ZSTD_createDCtx();
-        }();
+        struct DctxHolder {
+            ZSTD_DCtx *p = ZSTD_createDCtx();
+            ~DctxHolder() { if (p) ZSTD_freeDCtx(p); }
+        };
+        static thread_local DctxHolder dctx_holder;
+        ZSTD_DCtx *dctx = dctx_holder.p;
         if (dctx == nullptr) {
             return std::nullopt;
         }
@@ -2112,12 +2121,37 @@ void SessionStore::update_current_summary() {
 
 bool SessionStore::create_new() {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
-    current_id_ = new_session_id();
-    current_title_ = "新对话";
+    if (db_ == nullptr) {
+        return false;
+    }
+    // R12 稳定性修复（ENOSPC 实测暴露）：先在局部变量构造新会话行并执行 INSERT，
+    // 只有数据库写入真正成功后才替换内存中的当前会话状态；磁盘满/IO 错误失败时
+    // 保留原有当前会话与历史缓存完全不变（旧实现失败时 current_id_.clear() 会导致
+    // 磁盘恢复后所有后续 prompt 因空 session_id 永久无法写入）。
+    const std::string new_id = new_session_id();
+    const std::string new_title = "新对话";
+    const std::int64_t ts = now_ms();
+    Statement statement(
+        db_,
+        "INSERT INTO sessions(id, title, created_at, updated_at, entry_count) "
+        "VALUES(?, ?, ?, ?, 0)");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, new_id);
+    statement.bind_text(2, new_title);
+    statement.bind_int64(3, ts);
+    statement.bind_int64(4, ts);
+    if (!statement.step_done()) {
+        return false;
+    }
+
+    current_id_ = new_id;
+    current_title_ = new_title;
     current_parent_id_.clear();
     current_archived_ = false;
-    created_at_ = now_ms();
-    updated_at_ = created_at_;
+    created_at_ = ts;
+    updated_at_ = ts;
     entries_.clear();
     entries_snapshot_.reset();
     history_ = nlohmann::json::array();
@@ -2134,22 +2168,6 @@ bool SessionStore::create_new() {
         goal_.clear();
     }
     next_entry_id_ = 1;
-    Statement statement(
-        db_,
-        "INSERT INTO sessions(id, title, created_at, updated_at, entry_count) "
-        "VALUES(?, ?, ?, ?, 0)");
-    if (!statement) {
-        current_id_.clear();
-        return false;
-    }
-    statement.bind_text(1, current_id_);
-    statement.bind_text(2, current_title_);
-    statement.bind_int64(3, created_at_);
-    statement.bind_int64(4, updated_at_);
-    if (!statement.step_done()) {
-        current_id_.clear();
-        return false;
-    }
     update_current_summary();
     return true;
 }
@@ -3066,6 +3084,7 @@ bool SessionStore::set_app_setting(std::string_view key,
     return statement.step_done();
 }
 
+#include <numeric>
 bool SessionStore::record_usage_ledger(
     const std::vector<UsageLedgerRecord> &records) {
     std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
@@ -3073,6 +3092,7 @@ bool SessionStore::record_usage_ledger(
         return db_ != nullptr;
     }
     if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        libliui::log::warn_mod("storage", "usage_ledger BEGIN IMMEDIATE failed: {}", db_ ? sqlite3_errmsg(db_) : "null-db");
         return false;
     }
     sqlite3_stmt *raw = nullptr;
@@ -3118,10 +3138,364 @@ bool SessionStore::record_usage_ledger(
     }
     sqlite3_finalize(raw);
     if (!ok || !exec_sql(db_, "COMMIT;")) {
+        libliui::log::warn_mod("storage", "usage_ledger INSERT/COMMIT failed ok={} err={}", static_cast<int>(ok), db_ ? sqlite3_errmsg(db_) : "null-db");
         (void)exec_sql(db_, "ROLLBACK;");
         return false;
     }
     return true;
+}
+
+namespace {
+
+struct UsageBindFilter {
+    bool has_sid = false;
+    std::string sid;
+    bool has_kind = false;
+    std::string kind;
+    bool has_since = false;
+    std::int64_t since_ms = 0;
+    bool has_until = false;
+    std::int64_t until_ms = 0;
+};
+
+UsageBindFilter parse_usage_filter(const nlohmann::json &filter) {
+    UsageBindFilter f;
+    if (!filter.is_object()) return f;
+    if (filter.contains("session_id") && filter["session_id"].is_string()) {
+        const std::string v = filter["session_id"].get<std::string>();
+        if (!v.empty()) { f.has_sid = true; f.sid = v; }
+    }
+    if (filter.contains("kind") && filter["kind"].is_string()) {
+        const std::string v = filter["kind"].get<std::string>();
+        if (!v.empty()) { f.has_kind = true; f.kind = v; }
+    }
+    if (filter.contains("since_ms") && filter["since_ms"].is_number_integer()) {
+        f.has_since = true;
+        f.since_ms = filter["since_ms"].get<std::int64_t>();
+    }
+    if (filter.contains("until_ms") && filter["until_ms"].is_number_integer()) {
+        f.has_until = true;
+        f.until_ms = filter["until_ms"].get<std::int64_t>();
+    }
+    return f;
+}
+
+void bind_usage_filter(sqlite3_stmt *st, const UsageBindFilter &f) {
+    if (f.has_sid) sqlite3_bind_text(st, 1, f.sid.data(), static_cast<int>(f.sid.size()), SQLITE_TRANSIENT);
+    else sqlite3_bind_null(st, 1);
+    if (f.has_kind) sqlite3_bind_text(st, 2, f.kind.data(), static_cast<int>(f.kind.size()), SQLITE_TRANSIENT);
+    else sqlite3_bind_null(st, 2);
+    if (f.has_since) sqlite3_bind_int64(st, 3, static_cast<sqlite3_int64>(f.since_ms));
+    else sqlite3_bind_null(st, 3);
+    if (f.has_until) sqlite3_bind_int64(st, 4, static_cast<sqlite3_int64>(f.until_ms));
+    else sqlite3_bind_null(st, 4);
+}
+
+constexpr const char *kUsageSelectSql =
+    "SELECT session_id, created_at, kind, provider, model, "
+    "prompt_tokens, completion_tokens, cached_tokens, total_tokens, "
+    "elapsed_ms, http_status, ok, request_id, dns_us, tcp_us, tls_us, "
+    "ttfb_us, total_us, new_connects "
+    "FROM usage_ledger "
+    "WHERE (?1 IS NULL OR session_id = ?1) "
+    "AND (?2 IS NULL OR kind = ?2) "
+    "AND (?3 IS NULL OR created_at >= ?3) "
+    "AND (?4 IS NULL OR created_at < ?4) "
+    "ORDER BY id ASC";
+
+std::vector<UsageLedgerRecord> usage_row_from_stmt(sqlite3_stmt *st) {
+    std::vector<UsageLedgerRecord> rows;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        UsageLedgerRecord r;
+        r.session_id = column_text(st, 0);
+        r.created_at_ms = sqlite3_column_int64(st, 1);
+        r.kind = column_text(st, 2);
+        r.provider = column_text(st, 3);
+        r.model = column_text(st, 4);
+        r.prompt_tokens = static_cast<std::uint64_t>(sqlite3_column_int64(st, 5));
+        r.completion_tokens = static_cast<std::uint64_t>(sqlite3_column_int64(st, 6));
+        r.cached_tokens = static_cast<std::uint64_t>(sqlite3_column_int64(st, 7));
+        r.total_tokens = static_cast<std::uint64_t>(sqlite3_column_int64(st, 8));
+        r.elapsed_ms = sqlite3_column_int64(st, 9);
+        r.http_status = sqlite3_column_int(st, 10);
+        r.ok = sqlite3_column_int(st, 11) != 0;
+        r.request_id = column_text(st, 12);
+        r.dns_us = sqlite3_column_int64(st, 13);
+        r.tcp_us = sqlite3_column_int64(st, 14);
+        r.tls_us = sqlite3_column_int64(st, 15);
+        r.ttfb_us = sqlite3_column_int64(st, 16);
+        r.total_us = sqlite3_column_int64(st, 17);
+        r.new_connects = sqlite3_column_int64(st, 18);
+        rows.push_back(std::move(r));
+    }
+    return rows;
+}
+
+struct UsageAgg {
+    std::uint64_t rows = 0;
+    std::uint64_t ok_rows = 0;
+    std::uint64_t error_rows = 0;
+    std::uint64_t prompt_tokens = 0;
+    std::uint64_t completion_tokens = 0;
+    std::uint64_t cached_tokens = 0;
+    std::uint64_t total_tokens = 0;
+    std::int64_t new_connects = 0;
+    long double total_us_sum = 0.0;
+    std::vector<std::int64_t> ttfbs;
+
+    void add(const UsageLedgerRecord &r) {
+        ++rows;
+        if (r.ok) ++ok_rows; else ++error_rows;
+        prompt_tokens += r.prompt_tokens;
+        completion_tokens += r.completion_tokens;
+        cached_tokens += r.cached_tokens;
+        total_tokens += r.total_tokens;
+        new_connects += r.new_connects;
+        total_us_sum += static_cast<long double>(r.total_us);
+        if (r.ttfb_us > 0) ttfbs.push_back(r.ttfb_us);
+    }
+
+    [[nodiscard]] nlohmann::json to_json() const {
+        auto avg_of = [](std::vector<std::int64_t> v, std::size_t idx_pct) -> std::int64_t {
+            if (v.empty()) return 0;
+            std::sort(v.begin(), v.end());
+            const std::size_t i = std::min(v.size() - 1, (v.size() * idx_pct) / 100);
+            return v[i];
+        };
+        std::int64_t p50 = avg_of(ttfbs, 50);
+        std::int64_t p95 = avg_of(ttfbs, 95);
+        const std::uint64_t ttfb_rows = static_cast<std::uint64_t>(ttfbs.size());
+        return nlohmann::json{
+            {"rows", rows}, {"ok_rows", ok_rows}, {"error_rows", error_rows},
+            {"prompt_tokens", prompt_tokens}, {"completion_tokens", completion_tokens},
+            {"cached_tokens", cached_tokens}, {"total_tokens", total_tokens},
+            {"new_connects", new_connects},
+            {"avg_ttfb_us", ttfb_rows ? static_cast<std::int64_t>(
+                std::accumulate(ttfbs.begin(), ttfbs.end(), static_cast<long double>(0)) /
+                static_cast<long double>(ttfb_rows)) : 0},
+            {"p50_ttfb_us", p50}, {"p95_ttfb_us", p95},
+            {"avg_total_us", rows ? static_cast<std::int64_t>(total_us_sum / static_cast<long double>(rows)) : 0},
+        };
+    }
+};
+
+std::string csv_escape_cell(const std::string &v) {
+    if (v.find_first_of(",\"\r\n") == std::string::npos) return v;
+    std::string out = "\"";
+    for (char c : v) {
+        if (c == '"') out += "\"\"";
+        else out.push_back(c);
+    }
+    out.push_back('"');
+    return out;
+}
+
+} // namespace
+
+nlohmann::json SessionStore::usage_ledger_summary(const nlohmann::json &filter) const {
+    std::vector<UsageLedgerRecord> rows;
+    {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
+        nlohmann::json out = {{"ok", db_ != nullptr}};
+        if (db_ == nullptr) {
+            out["error"] = "database not open";
+            return out;
+        }
+        const auto bf = parse_usage_filter(filter);
+        Statement st(db_, kUsageSelectSql);
+        if (!st) {
+            out["ok"] = false;
+            out["error"] = "usage_ledger prepare failed";
+            return out;
+        }
+        bind_usage_filter(st.get(), bf);
+        rows = usage_row_from_stmt(st.get());
+    }
+    UsageAgg total;
+    std::map<std::string, UsageAgg> by_kind;
+    std::map<std::pair<std::string, std::string>, UsageAgg> by_model;
+    for (const auto &r : rows) {
+        total.add(r);
+        by_kind[r.kind].add(r);
+        by_model[{r.provider, r.model}].add(r);
+    }
+    nlohmann::json kinds = nlohmann::json::array();
+    for (const auto &[k, agg] : by_kind) {
+        nlohmann::json item = agg.to_json();
+        item["kind"] = k;
+        kinds.push_back(std::move(item));
+    }
+    nlohmann::json models = nlohmann::json::array();
+    for (const auto &[km, agg] : by_model) {
+        nlohmann::json item = agg.to_json();
+        item["provider"] = km.first;
+        item["model"] = km.second;
+        models.push_back(std::move(item));
+    }
+    return nlohmann::json{
+        {"ok", true}, {"filter", filter}, {"totals", total.to_json()},
+        {"by_kind", std::move(kinds)}, {"by_model", std::move(models)},
+    };
+}
+
+nlohmann::json SessionStore::usage_ledger_export(
+    const std::string &path, const std::string &format,
+    const nlohmann::json &filter) const {
+    const std::string ext = format == "csv" ? ".csv" : (format == "jsonl" ? ".jsonl" : "");
+    if (path.empty() || ext.empty()) {
+        return {{"ok", false}, {"error", "format must be jsonl or csv and path must be non-empty"}};
+    }
+    if (std::filesystem::path(path).extension() != ext) {
+        return {{"ok", false}, {"error", std::string("path extension must be ") + ext}};
+    }
+    std::vector<UsageLedgerRecord> rows;
+    {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
+        if (db_ == nullptr) return {{"ok", false}, {"error", "database not open"}};
+        const auto bf = parse_usage_filter(filter);
+        Statement st(db_, kUsageSelectSql);
+        if (!st) return {{"ok", false}, {"error", "usage_ledger prepare failed"}};
+        bind_usage_filter(st.get(), bf);
+        rows = usage_row_from_stmt(st.get());
+    }
+    // 锁外写磁盘（R5 铁律：文件 IO 不持 store_lock）
+    UsageAgg exp_agg;
+    std::uint64_t bytes_written = 0;
+    {
+        std::ofstream f(path, std::ios::binary | std::ios::trunc);
+        if (!f) return {{"ok", false}, {"error", "cannot open export path for write"}};
+        std::ostringstream buf;
+        if (format == "csv") {
+            buf << "session_id,created_at,kind,provider,model,prompt_tokens,completion_tokens,"
+                   "cached_tokens,total_tokens,elapsed_ms,http_status,ok,request_id,"
+                   "dns_us,tcp_us,tls_us,ttfb_us,total_us,new_connects\n";
+        }
+        for (const auto &r : rows) {
+            exp_agg.add(r);
+            if (format == "jsonl") {
+                nlohmann::json obj = {
+                    {"session_id", r.session_id}, {"created_at", r.created_at_ms},
+                    {"kind", r.kind}, {"provider", r.provider}, {"model", r.model},
+                    {"prompt_tokens", r.prompt_tokens}, {"completion_tokens", r.completion_tokens},
+                    {"cached_tokens", r.cached_tokens}, {"total_tokens", r.total_tokens},
+                    {"elapsed_ms", r.elapsed_ms}, {"http_status", r.http_status},
+                    {"ok", r.ok}, {"request_id", r.request_id},
+                    {"dns_us", r.dns_us}, {"tcp_us", r.tcp_us}, {"tls_us", r.tls_us},
+                    {"ttfb_us", r.ttfb_us}, {"total_us", r.total_us}, {"new_connects", r.new_connects},
+                };
+                buf << obj.dump() << "\n";
+            } else {
+                std::string sid = csv_escape_cell(r.session_id);
+                std::string kind = csv_escape_cell(r.kind);
+                std::string provider = csv_escape_cell(r.provider);
+                std::string model = csv_escape_cell(r.model);
+                std::string reqid = csv_escape_cell(r.request_id);
+                buf << sid << "," << r.created_at_ms << "," << kind << "," << provider << ","
+                    << model << "," << r.prompt_tokens << "," << r.completion_tokens << ","
+                    << r.cached_tokens << "," << r.total_tokens << "," << r.elapsed_ms << ","
+                    << r.http_status << "," << (r.ok ? 1 : 0) << "," << reqid << ","
+                    << r.dns_us << "," << r.tcp_us << "," << r.tls_us << "," << r.ttfb_us << ","
+                    << r.total_us << "," << r.new_connects << "\n";
+            }
+        }
+        f << buf.str();
+        f.flush();
+        if (!f) return {{"ok", false}, {"error", "write failed during usage export"}};
+        bytes_written = static_cast<std::uint64_t>(buf.str().size());
+    }
+    const auto summary = usage_ledger_summary(filter);
+    const auto &db_totals = summary["totals"];
+    const auto exp_totals = exp_agg.to_json();
+    const bool reconciled =
+        exp_totals["rows"] == db_totals["rows"] &&
+        exp_totals["prompt_tokens"] == db_totals["prompt_tokens"] &&
+        exp_totals["completion_tokens"] == db_totals["completion_tokens"] &&
+        exp_totals["total_tokens"] == db_totals["total_tokens"] &&
+        exp_totals["cached_tokens"] == db_totals["cached_tokens"];
+    return {
+        {"ok", reconciled}, {"reconciled", reconciled},
+        {"path", path}, {"format", format}, {"bytes", bytes_written},
+        {"rows", rows.size()}, {"exported_totals", exp_totals}, {"db_totals", db_totals},
+    };
+}
+
+nlohmann::json SessionStore::reconcile_storage_integrity() const {
+    std::string main_integrity = "not_run";
+    std::string archive_integrity = "not_attached";
+    int user_version = 0;
+    int archive_user_version = 0;
+    std::int64_t sessions = -1, events = -1, messages = -1, archived_sessions = 0;
+    std::int64_t orphan_messages = -1;
+    std::vector<std::pair<std::string, std::int64_t>> ref_blobs;
+    std::filesystem::path root_copy;
+    {
+        std::lock_guard<std::recursive_mutex> lock(*mutex_);
+        if (db_ == nullptr) return {{"ok", false}, {"error", "database not open"}};
+        root_copy = root_;
+        {
+            Statement st(db_, "PRAGMA main.integrity_check;");
+            if (st && st.step_row()) main_integrity = column_text(st.get(), 0);
+        }
+        {
+            Statement st(db_, "PRAGMA archive.integrity_check;");
+            if (st && st.step_row()) archive_integrity = column_text(st.get(), 0);
+        }
+        {
+            Statement st(db_, "PRAGMA main.user_version;");
+            if (st && st.step_row()) user_version = sqlite3_column_int(st.get(), 0);
+        }
+        {
+            Statement st(db_, "PRAGMA archive.user_version;");
+            if (st && st.step_row()) archive_user_version = sqlite3_column_int(st.get(), 0);
+        }
+        auto count_of = [&](const char *sql) -> std::int64_t {
+            Statement st(db_, sql);
+            return (st && st.step_row()) ? sqlite3_column_int64(st.get(), 0) : -1;
+        };
+        sessions = count_of("SELECT COUNT(*) FROM main.sessions");
+        events = count_of("SELECT COUNT(*) FROM main.events");
+        messages = count_of("SELECT COUNT(*) FROM main.session_messages");
+        archived_sessions = count_of("SELECT COUNT(*) FROM archive.archived_sessions");
+        if (archived_sessions < 0) archived_sessions = 0;
+        orphan_messages = count_of(
+            "SELECT COUNT(*) FROM main.session_messages m "
+            "LEFT JOIN main.sessions s ON s.id = m.session_id WHERE s.id IS NULL");
+        Statement st(db_, "SELECT DISTINCT r.artifact_id, a.size FROM artifact_refs r "
+                          "JOIN artifacts a ON a.id = r.artifact_id");
+        if (st) {
+            while (st.step_row()) {
+                ref_blobs.emplace_back(column_text(st.get(), 0), sqlite3_column_int64(st.get(), 1));
+            }
+        }
+    }
+    // 锁外核对 blob 文件字节数（artifact_refs 引用的 blob 必须在热或冷目录存在且字节一致）
+    std::int64_t missing_or_mismatch = 0;
+    nlohmann::json bad_samples = nlohmann::json::array();
+    for (const auto &[aid, size_expected] : ref_blobs) {
+        std::error_code ec1, ec2;
+        const auto hot = root_copy / "blobs" / aid;
+        const auto cold = root_copy / "archive" / "blobs" / aid;
+        std::uintmax_t sz = std::filesystem::file_size(hot, ec1);
+        if (ec1) sz = std::filesystem::file_size(cold, ec2);
+        if ((ec1 && ec2) || static_cast<std::int64_t>(sz) != size_expected) {
+            ++missing_or_mismatch;
+            if (bad_samples.size() < 10) {
+                bad_samples.push_back({{"artifact_id", aid}, {"expected_size", size_expected}, {"actual_size", ec1 && ec2 ? -1 : static_cast<std::int64_t>(sz)}});
+            }
+        }
+    }
+    const bool ok = main_integrity == "ok" && archive_integrity == "ok" &&
+                    user_version == session_schema_version &&
+                    (archive_user_version == 0 || archive_user_version == 4) &&
+                    orphan_messages == 0 && missing_or_mismatch == 0;
+    return {
+        {"ok", ok}, {"main_integrity", main_integrity}, {"archive_integrity", archive_integrity},
+        {"user_version", user_version}, {"archive_user_version", archive_user_version},
+        {"sessions", sessions}, {"events", events}, {"session_messages", messages},
+        {"archived_sessions", archived_sessions}, {"orphan_session_messages", orphan_messages},
+        {"checked_ref_blobs", ref_blobs.size()}, {"bad_ref_blobs", missing_or_mismatch},
+        {"bad_samples", std::move(bad_samples)},
+    };
 }
 
 bool SessionStore::begin_operation(std::string_view call_id,

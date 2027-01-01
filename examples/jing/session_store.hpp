@@ -391,6 +391,14 @@ public:
     app_setting(std::string_view key) const;
     bool set_app_setting(std::string_view key, std::string_view value);
     bool record_usage_ledger(const std::vector<UsageLedgerRecord> &records);
+    // R12（R12-③）：usage_ledger 汇总查询与导出（导出内建 DB 总量对账 reconciled）。
+    [[nodiscard]] nlohmann::json usage_ledger_summary(
+        const nlohmann::json &filter = nlohmann::json::object()) const;
+    [[nodiscard]] nlohmann::json usage_ledger_export(
+        const std::string &path, const std::string &format,
+        const nlohmann::json &filter = nlohmann::json::object()) const;
+    // R12（DB-10 对账）：在线主库/归档库完整性、schema 版本、孤儿消息与引用 blob 对账。
+    [[nodiscard]] nlohmann::json reconcile_storage_integrity() const;
     bool begin_operation(std::string_view call_id,
                          std::string_view tool,
                          std::string_view command,

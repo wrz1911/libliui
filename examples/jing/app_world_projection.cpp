@@ -1,4 +1,5 @@
 #include "app_window.hpp"
+#include "state_backup.hpp"
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
 #include "app_model_bridge.hpp"
@@ -252,6 +253,30 @@ bool App::attach_agency(std::string_view socket, bool atspi_requested) {
                 .description = "Set the Jing file permission mode",
                 .arguments_json = kPermissionArgs,
                 .example_json = "{\"mode\":\"workspace_write\"}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "usage.summary",
+                .description = "Summarize usage_ledger tokens, timings and counts (optional filter object)",
+                .arguments_json = "{\"type\":\"object\"}",
+                .example_json = "{\"filter\":{}}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "usage.export",
+                .description = "Export usage_ledger to .jsonl or .csv and reconcile totals with DB",
+                .arguments_json = "{\"type\":\"object\",\"required\":[\"path\"]}",
+                .example_json = "{\"path\":\"/tmp/usage.jsonl\",\"format\":\"jsonl\"}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "storage.reconcile",
+                .description = "Reconcile online DB/blobs or a backup directory against its manifest",
+                .arguments_json = "{\"type\":\"object\"}",
+                .example_json = "{}"},
             libliui_agency_command_desc{
                 .struct_size =
                     static_cast<std::uint32_t>(
@@ -580,6 +605,25 @@ libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name
                 }
                 result["jsonl"] = jsonl_path;
                 result["html"] = html_path;
+            } else if (std::strcmp(name, "usage.summary") == 0) {
+                const nlohmann::json args = nlohmann::json::parse(args_json != nullptr ? args_json : "{}");
+                if (!app->session_store) return LIBLIUI_RESULT_INVALID_STATE;
+                const auto filter = args.is_object() ? args.value("filter", nlohmann::json::object()) : nlohmann::json::object();
+                result = app->session_store->usage_ledger_summary(filter);
+            } else if (std::strcmp(name, "usage.export") == 0) {
+                const nlohmann::json args = nlohmann::json::parse(args_json != nullptr ? args_json : "{}");
+                if (!app->session_store || !args.is_object() || !args.contains("path") || !args["path"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string fmt = args.value("format", std::string{"jsonl"});
+                const auto filter = args.value("filter", nlohmann::json::object());
+                result = app->session_store->usage_ledger_export(args["path"].get<std::string>(), fmt, filter);
+            } else if (std::strcmp(name, "storage.reconcile") == 0) {
+                const nlohmann::json args = nlohmann::json::parse(args_json != nullptr ? args_json : "{}");
+                if (!app->session_store) return LIBLIUI_RESULT_INVALID_STATE;
+                const std::string bpath = args.is_object() ? args.value("backup_path", std::string{}) : std::string{};
+                if (!bpath.empty()) result = jing::reconcile_state_backup(bpath);
+                else result = app->session_store->reconcile_storage_integrity();
             } else if (std::strcmp(name, "session.open") == 0) {
                 const nlohmann::json args =
                     nlohmann::json::parse(args_json != nullptr

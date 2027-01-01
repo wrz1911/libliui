@@ -14,6 +14,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <algorithm>
 #include <system_error>
 #include <thread>
 #include <unistd.h>
@@ -290,6 +291,182 @@ std::string readme_text(
 
 } // namespace
 
+// ===== R12 DB-10 reconcile helpers =====
+
+namespace {
+
+nlohmann::json collect_db_stats_json(const std::filesystem::path &db_path) {
+    nlohmann::json out = {{"exists", false}};
+    if (!std::filesystem::is_regular_file(db_path)) {
+        return out;
+    }
+    sqlite3 *db = nullptr;
+    if (sqlite3_open_v2(db_path.c_str(), &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nullptr) != SQLITE_OK || db == nullptr) {
+        if (db) sqlite3_close(db);
+        out["open_error"] = true;
+        return out;
+    }
+    out["exists"] = true;
+    std::string integrity = "failed";
+    int user_version = 0;
+    {
+        sqlite3_stmt *st = nullptr;
+        if (sqlite3_prepare_v2(db, "PRAGMA integrity_check;", -1, &st, nullptr) == SQLITE_OK && st) {
+            if (sqlite3_step(st) == SQLITE_ROW) {
+                const auto *t = sqlite3_column_text(st, 0);
+                if (t) integrity = reinterpret_cast<const char *>(t);
+            }
+        }
+        if (st) sqlite3_finalize(st);
+        st = nullptr;
+        if (sqlite3_prepare_v2(db, "PRAGMA user_version;", -1, &st, nullptr) == SQLITE_OK && st) {
+            if (sqlite3_step(st) == SQLITE_ROW) user_version = sqlite3_column_int(st, 0);
+        }
+        if (st) sqlite3_finalize(st);
+    }
+    out["integrity_check"] = integrity;
+    out["user_version"] = user_version;
+    nlohmann::json tables = nlohmann::json::object();
+    sqlite3_stmt *ts = nullptr;
+    if (sqlite3_prepare_v2(db,
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_fts_%' ORDER BY name",
+            -1, &ts, nullptr) == SQLITE_OK && ts) {
+        std::vector<std::string> names;
+        while (sqlite3_step(ts) == SQLITE_ROW) {
+            const auto *t = sqlite3_column_text(ts, 0);
+            if (t) names.emplace_back(reinterpret_cast<const char *>(t));
+        }
+        sqlite3_finalize(ts);
+        ts = nullptr;
+        for (const auto &name : names) {
+            const std::string sql = "SELECT COUNT(*) FROM \"" + name + "\"";
+            sqlite3_stmt *cs = nullptr;
+            std::int64_t cnt = -1;
+            if (sqlite3_prepare_v2(db, sql.c_str(), -1, &cs, nullptr) == SQLITE_OK && cs) {
+                if (sqlite3_step(cs) == SQLITE_ROW) cnt = sqlite3_column_int64(cs, 0);
+            }
+            if (cs) sqlite3_finalize(cs);
+            tables[name] = cnt;
+        }
+    }
+    if (ts) sqlite3_finalize(ts);
+    out["tables"] = std::move(tables);
+    sqlite3_close(db);
+    return out;
+}
+
+nlohmann::json collect_blobs_stats_json(const std::filesystem::path &dir) {
+    std::uint64_t count = 0;
+    std::uint64_t bytes = 0;
+    std::vector<std::pair<std::string, std::uintmax_t>> files;
+    if (std::filesystem::is_directory(dir)) {
+        for (const auto &entry : std::filesystem::recursive_directory_iterator(dir)) {
+            std::error_code ec;
+            if (!entry.is_regular_file(ec)) continue;
+            const auto sz = entry.file_size(ec);
+            if (ec) continue;
+            files.emplace_back(entry.path().lexically_relative(dir).generic_string(), sz);
+            count += 1;
+            bytes += static_cast<std::uint64_t>(sz);
+        }
+    }
+    std::sort(files.begin(), files.end());
+    std::uint64_t fnv = 1469598103934665603ULL;
+    for (const auto &[rel, sz] : files) {
+        const std::string line = rel + ":" + std::to_string(sz) + "\n";
+        for (unsigned char c : line) {
+            fnv ^= static_cast<std::uint64_t>(c);
+            fnv *= 1099511628211ULL;
+        }
+    }
+    return {{"count", count}, {"bytes", bytes}, {"fnv1a64", fnv}};
+}
+
+nlohmann::json build_reconcile_sections(const std::filesystem::path &dir) {
+    const auto main_db = collect_db_stats_json(dir / "jing.sqlite3");
+    const auto arch_db = collect_db_stats_json(dir / "archive" / "jing-archive.sqlite3");
+    return {
+        {"main", main_db}, {"archive", arch_db},
+        {"blobs", collect_blobs_stats_json(dir / "blobs")},
+        {"archive_blobs", collect_blobs_stats_json(dir / "archive" / "blobs")},
+    };
+}
+
+} // namespace
+
+nlohmann::json reconcile_state_backup(const std::filesystem::path &backup_dir) {
+    std::ifstream mf(backup_dir / "manifest.json", std::ios::binary);
+    if (!mf) {
+        return {{"ok", false}, {"error", "manifest.json not found or unreadable"}};
+    }
+    nlohmann::json manifest;
+    try {
+        mf >> manifest;
+    } catch (const std::exception &e) {
+        return {{"ok", false}, {"error", std::string("manifest.json parse failed: ") + e.what()}};
+    }
+    const auto actual = build_reconcile_sections(backup_dir);
+    nlohmann::json mismatches = nlohmann::json::array();
+
+    auto expect_uv = [&](const char *key, int expected_actual) {
+        if (!manifest.contains(key) || !manifest[key].is_number_integer() ||
+            manifest[key].get<int>() != expected_actual) {
+            mismatches.push_back(std::string("manifest ") + key + " mismatch");
+        }
+    };
+    const int main_uv = manifest.contains("user_version") && manifest["user_version"].is_number_integer()
+                            ? manifest["user_version"].get<int>() : -1;
+    const int arch_uv = manifest.contains("archive_user_version") && manifest["archive_user_version"].is_number_integer()
+                            ? manifest["archive_user_version"].get<int>() : -1;
+
+    // 与实际库逐项对比：user_version 对比 manifest 声明值，同时要求与实际一致
+    for (const char *sec : {"main", "archive"}) {
+        const bool exp_exists = manifest.contains(sec) && manifest[sec].value("exists", false);
+        const bool act_exists = actual[sec].value("exists", false);
+        if (exp_exists != act_exists) {
+            mismatches.push_back(std::string(sec) + " existence mismatch");
+            continue;
+        }
+        if (!exp_exists) continue;
+        for (const char *field : {"integrity_check", "user_version"}) {
+            if (!manifest[sec].contains(field) || manifest[sec][field] != actual[sec][field]) {
+                mismatches.push_back(std::string(sec) + "." + field + " mismatch");
+            }
+        }
+        if (actual[sec].value("integrity_check", std::string{}) != "ok") {
+            mismatches.push_back(std::string(sec) + " integrity_check not ok");
+        }
+        if (!manifest[sec].contains("tables") || manifest[sec]["tables"] != actual[sec]["tables"]) {
+            mismatches.push_back(std::string(sec) + " tables row-count mismatch");
+        }
+    }
+    for (const char *bsec : {"blobs", "archive_blobs"}) {
+        if (!manifest.contains(bsec) || manifest[bsec] != actual[bsec]) {
+            mismatches.push_back(std::string(bsec) + " summary mismatch");
+        }
+    }
+    // manifest 顶层版本声明若存在且与导出库不一致也算错误（防旧硬编码回归）
+    if (actual["main"].value("exists", false) &&
+        manifest.value("user_version", 0) != actual["main"].value("user_version", -1)) {
+        mismatches.push_back("top-level user_version differs from exported main db");
+    }
+    if (actual["archive"].value("exists", false) &&
+        manifest.value("archive_user_version", 0) != actual["archive"].value("user_version", -1)) {
+        mismatches.push_back("top-level archive_user_version differs from exported archive db");
+    }
+    (void)expect_uv; (void)main_uv; (void)arch_uv;
+
+    return {
+        {"ok", mismatches.empty()}, {"mismatches", std::move(mismatches)},
+        {"expected", {{"main", manifest.value("main", nlohmann::json::object())},
+                      {"archive", manifest.value("archive", nlohmann::json::object())},
+                      {"blobs", manifest.value("blobs", nlohmann::json::object())},
+                      {"archive_blobs", manifest.value("archive_blobs", nlohmann::json::object())}}},
+        {"actual", actual},
+    };
+}
+
 std::expected<StateBackupResult, std::string>
 create_state_backup(const std::filesystem::path &state_root,
                     const std::filesystem::path &destination_root,
@@ -403,17 +580,27 @@ create_state_backup(const std::filesystem::path &state_root,
         return std::unexpected(failure.empty() ? std::string("一致性快照导出失败") : failure);
     }
     {
-        // DB-10：写 JSON manifest 记录快照一致性与 schema 版本（同时保留 README.txt 兼容原格式）。
+        // DB-10（R12 对账）：写 JSON manifest，实读导出库 PRAGMA user_version（不再硬编码 4），
+        // 并记录各业务表行数、blobs 文件数/总字节/FNV-1a 摘要，随后提交前生成完整对账基线。
+        const auto sections = build_reconcile_sections(staging);
+        const int main_uv = sections["main"].value("user_version", 0);
+        const int arch_uv = sections["archive"].value("exists", false)
+                                ? sections["archive"].value("user_version", 0) : 0;
         nlohmann::json manifest = {
             {"format", "jing-state-snapshot-v1"},
+            {"manifest_format_version", 2},
             {"created_at_ms", static_cast<std::int64_t>(
                 std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count())},
-            {"user_version", 4},
-            {"archive_user_version", 4},
+            {"user_version", main_uv},
+            {"archive_user_version", arch_uv},
             {"consistent_snapshot", true},
             {"reflink_blobs", true},
             {"hardlink_by_size", false},
+            {"main", sections["main"]},
+            {"archive", sections["archive"]},
+            {"blobs", sections["blobs"]},
+            {"archive_blobs", sections["archive_blobs"]},
         };
         std::ofstream mf(staging / "manifest.json", std::ios::binary | std::ios::trunc);
         mf << manifest.dump(2) << "\n";
@@ -444,7 +631,14 @@ create_state_backup(const std::filesystem::path &state_root,
         return std::unexpected("不能提交状态备份目录: " +
                                error.message());
     }
-    return StateBackupResult{backup.string()};
+    // R12 DB-10 对账：提交后立即核验 manifest 与备份库/blobs 完全一致；对账失败不视为成功备份。
+    const auto recon = reconcile_state_backup(backup);
+    if (!recon.value("ok", false)) {
+        std::error_code rm_ec;
+        std::filesystem::remove_all(backup, rm_ec);
+        return std::unexpected("备份对账失败（manifest 与实际库/blob 不一致）");
+    }
+    return StateBackupResult{backup.string(), true};
 }
 
 } // namespace jing

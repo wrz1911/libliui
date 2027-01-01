@@ -614,6 +614,10 @@ public:
     [[nodiscard]] bool turn_loop_active() const noexcept {
         return turn_loop_active_.load(std::memory_order_relaxed);
     }
+    // R12：供宿主（RPC 主循环）在 spawn worker 线程前同步标记回合循环已开始。
+    void mark_turn_loop_starting() noexcept {
+        turn_loop_active_.store(true, std::memory_order_relaxed);
+    }
     [[nodiscard]] nlohmann::json history() const {
         std::lock_guard<std::recursive_mutex> lock(history_mutex_);
         return history_;

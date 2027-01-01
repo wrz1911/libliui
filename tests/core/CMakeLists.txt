@@ -233,6 +233,12 @@ target_link_libraries(libliui_agency_r11_test PRIVATE
     libliui_agency libliui_agency_internal nlohmann_json::nlohmann_json Threads::Threads)
 target_include_directories(libliui_agency_r11_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/core/detail)
+add_executable(libliui_log_r12_test log_r12_test.cpp)
+target_link_libraries(libliui_log_r12_test PRIVATE libliui_log_internal Threads::Threads)
+target_compile_features(libliui_log_r12_test PRIVATE cxx_std_26)
+add_test(NAME core.log_r12 COMMAND libliui_log_r12_test)
+set_tests_properties(core.log_r12 PROPERTIES TIMEOUT 30)
+
 add_test(NAME agency.r11 COMMAND libliui_agency_r11_test)
 set_tests_properties(agency.r11 PROPERTIES TIMEOUT 45)
 
