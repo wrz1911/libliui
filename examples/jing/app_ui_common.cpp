@@ -3179,11 +3179,211 @@ std::string strip_artifact_preview(std::string_view text, std::string_view artif
     return std::string(text);
 }
 
+namespace {
+
+// 取多行文本中第一行非空内容（跳过空行与纯空白行）。
+std::string first_nonempty_line(std::string_view text) {
+    std::size_t pos = 0;
+    while (pos <= text.size()) {
+        const std::size_t nl = text.find('\n', pos);
+        std::string_view line = text.substr(
+            pos, nl == std::string_view::npos ? std::string_view::npos : nl - pos);
+        line = std::string_view(line.data(), line.size());
+        // trim 首尾空格/回车/tab
+        std::size_t b = 0, e = line.size();
+        while (b < e && (line[b] == ' ' || line[b] == '\t' || line[b] == '\r')) ++b;
+        while (e > b && (line[e - 1] == ' ' || line[e - 1] == '\t' || line[e - 1] == '\r')) --e;
+        if (e > b) {
+            return std::string(line.substr(b, e - b));
+        }
+        if (nl == std::string_view::npos) break;
+        pos = nl + 1;
+    }
+    return {};
+}
+
+// 文件路径紧凑化：/home/<user>/ 缩写为 ~/，层级过深时保留末两级用 …/ 前缀。
+std::string compact_path_display(std::string_view raw) {
+    std::string p(raw);
+    if (p.starts_with("/home/")) {
+        const std::size_t slash = p.find('/', 6);
+        if (slash != std::string::npos && slash + 1 < p.size()) {
+            p = "~/" + p.substr(slash + 1);
+        }
+    }
+    std::vector<std::string> segs;
+    std::size_t start = 0;
+    while (start <= p.size()) {
+        const std::size_t slash = p.find('/', start);
+        std::string part = p.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+        if (!part.empty()) segs.push_back(std::move(part));
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+    }
+    if (segs.size() >= 4) {
+        return "…/" + segs[segs.size() - 2] + "/" + segs.back();
+    }
+    return p;
+}
+
+// 折叠胶囊极简动作标签：取「文件 · 读取」→「读取」、「shell · 命令」→「命令」等，宽仅约 25px 不抢主体空间。
+std::string short_tool_verb_label(const std::string &title) {
+    std::string t = trim_copy(title);
+    const std::string sep_str = " · "; // UTF-8 含 2 字节中点，长度必须用 size() 计算，严禁手数字节偏移
+    if (t.rfind("shell" + sep_str, 0) == 0) {
+        const std::string sub = trim_copy(t.substr(5 + sep_str.size()));
+        return sub.empty() ? std::string("工具") : sub;
+    }
+    const std::size_t sep = t.find(sep_str);
+    if (sep != std::string::npos && sep + sep_str.size() < t.size()) {
+        return trim_copy(t.substr(sep + sep_str.size()));
+    }
+    return t;
+}
+
+// 按接近 label 实际字宽的估算值按像素预算截断（优先保留前缀）。
+std::string fit_label_px(std::string_view s, float budget) {
+    float acc = 0.0f;
+    std::size_t cut = 0;
+    for (std::size_t k = 0; k < s.size();) {
+        const unsigned char ch = static_cast<unsigned char>(s[k]);
+        if ((ch & 0xC0u) == 0x80u) { ++k; continue; }
+        const std::size_t step = (ch < 0x80u) ? 1 : (ch < 0xE0u ? 2 : (ch < 0xF0u ? 3 : 4));
+        if (k + step > s.size()) break;
+        const float cw = (ch < 0x80u) ? 6.2f : 12.6f;
+        if (acc + cw > budget) {
+            if (cut == 0) return std::string();
+            return std::string(s.substr(0, cut)) + "…";
+        }
+        acc += cw;
+        k += step;
+        cut = k;
+    }
+    return std::string(s);
+}
+
+// 路径尾部优先截断：完整文件名永远优先保住，有剩余预算再补父目录或 …/，绝不把文件名拦腰截成半截。
+std::string fit_path_budget(std::string_view path, float budget) {
+    if (budget < 24.0f) return {};
+    // 计算宽度 lambda（ASCII 6.2 / 非 ASCII 12.6）
+    const auto width_of = [](std::string_view str) {
+        float w = 0.0f;
+        for (std::size_t i = 0; i < str.size();) {
+            const unsigned char ch = static_cast<unsigned char>(str[i]);
+            if ((ch & 0xC0u) == 0x80u) { ++i; continue; }
+            const std::size_t step = (ch < 0x80u) ? 1 : (ch < 0xE0u ? 2 : (ch < 0xF0u ? 3 : 4));
+            w += (ch < 0x80u) ? 6.2f : 12.6f;
+            i += step;
+        }
+        return w;
+    };
+    const std::string full(path);
+    if (width_of(full) <= budget) {
+        return full;
+    }
+    const std::size_t slash = full.rfind('/');
+    const std::string base = slash == std::string::npos ? full : full.substr(slash + 1);
+    const float bw = width_of(base);
+    if (bw <= budget) {
+        // 尝试带上父目录最后一段
+        if (slash != std::string::npos && slash > 0) {
+            const std::string parent_seg_prefix = full.substr(0, slash);
+            const std::size_t pslash = parent_seg_prefix.rfind('/');
+            const std::string parent_seg = parent_seg_prefix.substr(
+                pslash == std::string::npos ? 0 : pslash + 1);
+            const std::string cand1 = "…/" + parent_seg + "/" + base;
+            if (width_of(cand1) <= budget) return cand1;
+            const std::string cand2 = "…/" + base;
+            if (width_of(cand2) <= budget) return cand2;
+        }
+        return base;
+    }
+    // 连完整文件名都超宽时保留文件名前段 + …
+    return fit_label_px(base, budget);
+}
+
+bool summary_is_path(const std::string &title, std::string_view summary) {
+    if (title.rfind("文件 · ", 0) == 0) return true;
+    if (summary.find(' ') != std::string_view::npos) return false;
+    return summary.starts_with('/') || summary.starts_with("~/") ||
+           summary.starts_with("./") || summary.starts_with("../");
+}
+
+} // namespace
+
 std::string summarize_tool_entry_text(const Entry &entry) {
-    const std::string text =
+    const std::string raw =
         strip_artifact_preview(entry.text, entry.artifact_id);
+
+    // 1) shell 键值对格式（exit_code:/status: + stdout: + stderr:）优先提取真实输出首行，避免重复右边 exit Badge。
+    if (const auto shell = parse_shell_display(entry)) {
+        const std::string out_line = first_nonempty_line(shell->stdout_text);
+        const std::string err_line = first_nonempty_line(shell->stderr_text);
+        bool nonzero = false;
+        if (!shell->exit_code.empty() && shell->exit_code != "0") nonzero = true;
+        std::string line = nonzero ? (err_line.empty() ? out_line : err_line)
+                                   : (out_line.empty() ? err_line : out_line);
+        if (!line.empty()) {
+            return truncate_text(line, 96);
+        }
+    }
+
+    // 1b) 非完整键值头但含 stderr:/stdout: 分段标记（如纯 stderr 片段）：直接切分提取首行。
+    {
+        const std::size_t out_m = raw.find("stdout:\n");
+        const std::size_t err_m = raw.find("stderr:\n");
+        if (out_m != std::string::npos || err_m != std::string::npos) {
+            std::string out_seg, err_seg;
+            if (out_m != std::string::npos) {
+                const std::size_t b = out_m + 8;
+                const std::size_t e = (err_m != std::string::npos && err_m > b) ? err_m : raw.size();
+                out_seg = raw.substr(b, e - b);
+            }
+            if (err_m != std::string::npos) {
+                const std::size_t b = err_m + 8;
+                const std::size_t e = (out_m != std::string::npos && out_m > b) ? out_m : raw.size();
+                err_seg = raw.substr(b, e - b);
+            }
+            const bool exit_bad = raw.find("exit_code: 1") != std::string::npos ||
+                                  raw.find("exit_code: 2") != std::string::npos ||
+                                  raw.find("exit_code: 127") != std::string::npos;
+            const std::string ol = first_nonempty_line(out_seg);
+            const std::string el = first_nonempty_line(err_seg);
+            std::string pick = exit_bad ? (el.empty() ? ol : el) : (ol.empty() ? el : ol);
+            if (!pick.empty()) {
+                return truncate_text(pick, 96);
+            }
+        }
+    }
+
+    // 2) JSON 工具结果/参数：优先提取 stdout/stderr 有效首行、command 或 path 字段。
+    const std::string trimmed = trim_copy(raw);
+    if (!trimmed.empty() && trimmed.front() == '{') {
+        const auto j = nlohmann::json::parse(trimmed, nullptr, false);
+        if (!j.is_discarded() && j.is_object()) {
+            bool nonzero = false;
+            if (j.contains("exit_code")) {
+                if (j["exit_code"].is_number_integer()) nonzero = j["exit_code"].get<long long>() != 0;
+                else if (j["exit_code"].is_string()) nonzero = j["exit_code"].get<std::string>() != "0";
+            }
+            std::string out_s, err_s;
+            if (j.contains("stdout") && j["stdout"].is_string()) out_s = first_nonempty_line(j["stdout"].get<std::string>());
+            if (j.contains("stderr") && j["stderr"].is_string()) err_s = first_nonempty_line(j["stderr"].get<std::string>());
+            std::string line = nonzero ? (err_s.empty() ? out_s : err_s) : (out_s.empty() ? err_s : out_s);
+            if (!line.empty()) return truncate_text(line, 96);
+            if (j.contains("command") && j["command"].is_string()) {
+                const std::string cmd = trim_copy(j["command"].get<std::string>());
+                if (!cmd.empty()) return truncate_text(cmd, 96);
+            }
+            if (j.contains("path") && j["path"].is_string()) {
+                const std::string path = trim_copy(j["path"].get<std::string>());
+                if (!path.empty()) return path;
+            }
+        }
+    }
+
     std::string summary;
-    for (const char c : text) {
+    for (const char c : raw) {
         if (c == '\n' || c == '\r' || c == '\t') {
             if (!summary.empty() && summary.back() != ' ') {
                 summary.push_back(' ');
@@ -3191,7 +3391,7 @@ std::string summarize_tool_entry_text(const Entry &entry) {
             continue;
         }
         summary.push_back(c);
-        if (summary.size() >= 120u) {
+        if (summary.size() >= 140u) {
             break;
         }
     }
@@ -3199,7 +3399,7 @@ std::string summarize_tool_entry_text(const Entry &entry) {
     while (!summary.empty() && summary.back() == ' ') {
         summary.pop_back();
     }
-    return truncate_text(summary, 48);
+    return truncate_text(summary, 96);
 }
 
 void add_process_blocks(DocumentBuilder &builder, std::string_view text, float after) {
@@ -3697,55 +3897,59 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         if (expandable_now) {
             right_reserved += 22.0f; // chevron 14 + 与 Badge/文字间距
         }
-        // 文本起点缩进 14、右内边距 12（相对 card_bg），再扣右侧 Badge+chevron 预留。
+        // 文本起点缩进 14、右内边距 12（相对 card_bg），再扣右侧 Badge+chevron 预留（字宽常数贴近 label 实测避免右端白白留空）。
         const float text_budget = std::max(
-            48.0f, entry_w - 14.0f - 16.0f - right_reserved - 12.0f);
+            56.0f, entry_w - 14.0f - 12.0f - right_reserved - 10.0f);
 
-        // 按像素预算截断（汉字 13px、ASCII 6.8px 贴近 label/caption 实际字宽且留余量，优先保住完整标题）。
-        const auto fit_budget =
-            [](std::string_view s, float budget)
-            -> std::pair<std::string, float> {
-            float acc = 0.0f;
-            std::size_t cut = 0;
-            for (std::size_t k = 0; k < s.size();) {
-                const unsigned char ch = static_cast<unsigned char>(s[k]);
-                if ((ch & 0xC0u) == 0x80u) {
-                    ++k;
-                    continue;
-                }
-                const std::size_t step =
-                    (ch < 0x80u) ? 1 : (ch < 0xE0u ? 2 : (ch < 0xF0u ? 3 : 4));
-                acc += (ch < 0x80u) ? 6.8f : 13.0f;
-                if (acc > budget) {
-                    return {std::string(s.substr(0, cut)) + "…", acc};
-                }
-                k += step;
-                cut = k;
-            }
-            return {std::string(s), acc};
-        };
+        // Badge 预留略收紧但仍在 draw 侧 measure_badge 范围外安全（原 bw 每 ASCII 按 8 估偏保守，改 7.2）
+        (void)text_budget;
 
-        auto [title_fit, title_px] =
-            fit_budget(title_str, std::max(48.0f, text_budget * 0.85f));
         std::vector<DocumentRun> runs;
-        std::string summary_text_full; // 活到 add_owned_runs 拷贝之后，避免 string_view 悬垂
-        DocumentRun head;
-        head.text = std::move(title_fit);
-        head.role = TextRole::label;
-        head.color = ThemeColor::text;
-        runs.push_back(std::move(head));
+        std::string label_text_full;
+        std::string summary_text_full;
 
-        const float summary_budget = text_budget - title_px - 14.0f;
-        if (!summary.empty() && summary_budget >= 26.0f) {
-            auto [sum_fit, sum_px] = fit_budget(summary, summary_budget);
-            (void)sum_px;
-            if (!sum_fit.empty()) {
+        if (summary.empty()) {
+            label_text_full = fit_label_px(title_str, text_budget);
+            DocumentRun head;
+            head.text = label_text_full;
+            head.role = TextRole::label;
+            head.color = ThemeColor::text;
+            runs.push_back(std::move(head));
+        } else {
+            const std::string verb = short_tool_verb_label(title_str);
+            // verb 短标签（caption 灰小字）固定完整保留，按真实字宽测量预算
+            float verb_px = 0.0f;
+            for (std::size_t i = 0; i < verb.size();) {
+                const unsigned char ch = static_cast<unsigned char>(verb[i]);
+                if ((ch & 0xC0u) == 0x80u) { ++i; continue; }
+                const std::size_t step = (ch < 0x80u) ? 1 : (ch < 0xE0u ? 2 : (ch < 0xF0u ? 3 : 4));
+                verb_px += (ch < 0x80u) ? 6.2f : 11.5f;
+                i += step;
+            }
+            label_text_full = verb;
+            DocumentRun head;
+            head.text = label_text_full;
+            head.role = TextRole::caption;
+            head.color = ThemeColor::text_dim;
+            runs.push_back(std::move(head));
+
+            const float summary_budget = text_budget - verb_px - 10.0f;
+            if (summary_budget >= 24.0f) {
                 DocumentRun summary_run;
-                summary_text_full = " · " + sum_fit;
-                summary_run.text = summary_text_full;
-                summary_run.role = TextRole::caption;
-                summary_run.color = ThemeColor::text_dim;
-                runs.push_back(std::move(summary_run));
+                summary_run.role = TextRole::label;
+                summary_run.color = ThemeColor::text;
+                std::string sum_fit;
+                if (summary_is_path(title_str, summary)) {
+                    const std::string compact_p = compact_path_display(summary);
+                    sum_fit = fit_path_budget(compact_p, summary_budget);
+                } else {
+                    sum_fit = fit_label_px(summary, summary_budget);
+                }
+                if (!sum_fit.empty()) {
+                    summary_text_full = "  " + sum_fit;
+                    summary_run.text = summary_text_full;
+                    runs.push_back(std::move(summary_run));
+                }
             }
         }
         // indent 传 0，由 EntryViewCache 对工具卡统一 +14 左内缩（与展开态标题左缘严格对齐）。
