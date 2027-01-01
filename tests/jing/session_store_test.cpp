@@ -513,6 +513,25 @@ int main() {
               "append first user entry");
         check(store.current_title() == "第一个愿望",
               "first wish becomes the session title");
+        {
+            // 回归防护：中文首行超过 24 字时会话标题必须在完整 UTF-8 字符边界截断（不得留下第 24 字首字节 0xE6）。
+            const auto sub_root = root / "long-title-boundary";
+            auto lt = jing::SessionStore::open(sub_root.string());
+            check(lt.has_value(), "open isolated store for long title test");
+            if (lt) {
+                const std::string long_wish =
+                    "这是一个标题特别特别长的后台数据同步与月度报表汇总分析任务用来检验长文本省略避让";
+                lt->create_new();
+                const bool appended = lt->append(
+                    jing::Entry::Channel::conversation,
+                    jing::Entry::Kind::user, "你", long_wish);
+                const std::string expected_title =
+                    "这是一个标题特别特别长的后台数据同步与月度报表汇";
+                                check(appended && lt->current_title() == expected_title &&
+                          lt->current_title().size() == 72u,
+                      "long Chinese wish title truncates at complete UTF-8 char boundary (24 chars)");
+            }
+        }
         check(store.append(jing::Entry::Channel::system,
                            jing::Entry::Kind::tool, "shell · 命令",
                            "curl -H \"Authorization: Bearer supersecret\" "

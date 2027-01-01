@@ -587,7 +587,7 @@ Kimi 前缀缓存策略：请求以稳定的 system prompt、工具定义、会�
 
 DeepSeek 会话首轮第一次模型请求会开启官方免费扩展 `title: {"enabled": true}`：
 模型在回答时顺带生成短标题，通过最后一个 chunk 的 `delta.title` 返回，无需额外请求
-也不计费（拿到后更新会话标题，原有首句截断标题仅作未返回时的兜底；后续轮次和工具
+也不计费（拿到后更新会话标题，原有首句兜底标题由 `session_title_from` 按完整 UTF-8 字符边界最多保留 24 个码点生成，并在读取历史库标题时经 `trim_incomplete_utf8_tail` 清洗旧版本残留的半个字字节，保证 UI 与 World `name` 均为合法 UTF-8；后续轮次和工具
 循环后续步骤不再开启，避免每次多等服务端生成标题）。
 
 上下文压缩摘要请求保留与主请求相同的 `system` 与 `tools` schema 以复用已落盘的
@@ -1104,10 +1104,7 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   完成回合”。侧栏 World 节点 `jing.session.<id>` 的 description 会追加
   “ · 后台运行”。后台回合在聊天区底部显示后台任务条：
   `conversation_viewport_rect()` 预留 `background_tasks_strip_height()` 高度，
-  每行显示 accent 圆点、`后台 · <会话标题> · <已运行秒数>s · <当前活动>`
-  （活动随 reasoning_delta/assistant_delta/model_started/compaction/
-  model_retry/tool_call/tool_result/assistant_message 更新，最多 3 行，多余
-  显示“另有 N 个”）和右侧“切回”，点击行调用 `open_conversation()`；
+  每行采用 elevated 圆角白卡细边（高 30、步距 34、行间 4px 净距），左侧青瓷小 `Spinner` 旋转指示 + `后台 · <会话标题> · <已运行秒数>s · <当前活动>`（活动随 reasoning_delta/assistant_delta/model_started/compaction/model_retry/tool_call/tool_result/assistant_message 更新，最多 3 行），右侧为 `accent_soft` 浅雾圆角「切回」胶囊，超出 3 行时「+N 个」提示独立放在胶囊左侧；左侧长文案用 `fit_text_to_width` 按像素宽精确省略（替代原先按 56 字符数截断可能压到「切回」的问题）；点击行调用 `open_conversation()`，`background_task_row_rect` 统一驱动绘制/点击与 World `jing.background.<id>` bounds；
   World 暴露 `jing.background` 组节点和 `jing.background.<session_id>` 按钮
   （description `后台运行 · <活动>`，invoke 切回）；后台回合完成且当前会话
   不是它时，当前聊天流追加一条 `Kind::meta` 提示“后台会话「标题」已完成

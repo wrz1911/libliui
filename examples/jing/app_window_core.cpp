@@ -988,9 +988,10 @@ std::string App::session_title_for(std::string_view id) const {
 
 float App::background_tasks_strip_height() const {
         const std::size_t rows = background_task_row_count();
+        // 每行 30 高、步距 34（行间 4px 净距），最后一行不留多余下边距。
         return rows == 0
                    ? 0.0f
-                   : 30.0f * static_cast<float>(rows) + 4.0f;
+                   : 34.0f * static_cast<float>(rows) - 4.0f;
     }
 
 Rect App::background_tasks_strip_rect() const {
@@ -1006,8 +1007,8 @@ Rect App::background_tasks_strip_rect() const {
 Rect App::background_task_row_rect(std::size_t index) const {
         const Rect strip = background_tasks_strip_rect();
         return Rect{strip.x,
-                    strip.y + 30.0f * static_cast<float>(index),
-                    strip.width, 28.0f};
+                    strip.y + 34.0f * static_cast<float>(index),
+                    strip.width, 30.0f};
     }
 
 bool App::activate_background_task_row(float x, float y) {
@@ -1029,14 +1030,23 @@ void App::draw_background_tasks_strip(libliui::ui::Canvas &canvas) {
             return;
         }
         const auto now = std::chrono::steady_clock::now();
+        const auto now_s = std::chrono::duration<double>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
         for (std::size_t index = 0; index < rows; ++index) {
             const BackgroundTurn &turn = *background_turns_[index];
             const Rect row = background_task_row_rect(index);
-            (void)canvas.fill(row, 8.0f, ThemeColor::fill);
+            // elevated 白卡细边（与工具卡一致的可点按钮质感），替代原先 2px 紧贴的灰条。
+            (void)canvas.fill(row, 8.0f, ThemeColor::elevated);
             (void)canvas.stroke(row, 8.0f, 1.0f, ThemeColor::line);
-            (void)canvas.fill(
-                Rect{row.x + 10.0f, row.y + 10.0f, 8.0f, 8.0f},
-                4.0f, ThemeColor::accent);
+
+            // 左侧青瓷旋转小 Spinner 表示后台仍在推进。
+            libliui::ui::SpinnerDesc sp;
+            sp.thickness = 1.8f;
+            sp.phase = static_cast<float>(
+                std::fmod(now_s * 2.4 + static_cast<double>(index) * 0.25, 1.0));
+            (void)libliui::ui::draw_spinner(
+                canvas, {row.x + 11.0f, row.y + 8.0f, 14.0f, 14.0f}, sp);
+
             const std::int64_t elapsed =
                 std::chrono::duration_cast<std::chrono::seconds>(
                     now - turn.started_at)
@@ -1046,26 +1056,63 @@ void App::draw_background_tasks_strip(libliui::ui::Canvas &canvas) {
                                    : turn.title;
             std::string label = "后台 · " + title + " · " +
                                 std::to_string(std::max<std::int64_t>(
-                                    0, elapsed)) +
-                                "s";
+                                    0, elapsed)) + "s";
             if (!turn.activity.empty()) {
                 label += " · " + turn.activity;
             }
-            if (index + 1 == rows &&
-                background_turns_.size() > rows) {
-                label += " · 另有 " +
-                         std::to_string(background_turns_.size() -
-                                        rows) +
-                         " 个";
+
+            // 右侧「切回」小胶囊（accent_soft 浅雾底 + accent 字）。
+            const Rect pill{row.x + row.width - 58.0f, row.y + 4.0f, 50.0f, 22.0f};
+            if (theme_ != nullptr) {
+                (void)canvas.base().fill_rect(
+                    pill,
+                    jing_theme_custom_color(*theme_, "accent_soft",
+                        libliui::core::Color{0.88f, 0.95f, 0.94f, 1.0f}),
+                    6.0f);
+            } else {
+                (void)canvas.fill(pill, 6.0f, ThemeColor::fill);
+            }
+            const auto pw = canvas.measure_text("切回", TextRole::caption, ThemeColor::accent);
+            float p_base = pill.y + 15.0f;
+            if (const auto st = canvas.text_style(TextRole::caption, ThemeColor::accent)) {
+                if (const auto mt = canvas.base().text_metrics(*st)) {
+                    if (mt->line_height > 0.0f) {
+                        p_base = pill.y + (pill.height - mt->line_height) * 0.5f + mt->ascent;
+                    }
+                }
             }
             (void)canvas.draw_text(
-                row.x + 26.0f, row.y + 19.0f,
-                ellipsize_utf8(label, 56), TextRole::label,
-                ThemeColor::text);
-            (void)canvas.draw_text(
-                row.x + row.width - 68.0f, row.y + 19.0f, "切回",
-                TextRole::caption, ThemeColor::accent);
+                pill.x + std::max(0.0f, (pill.width - (pw ? *pw : 22.0f)) * 0.5f),
+                p_base, "切回", TextRole::caption, ThemeColor::accent);
+
+            // 右侧预留总宽度：「切回」胶囊 + 可能的「+N」溢出提示，左侧文案严格按像素省略不压右侧。
+            float reserved_right = 68.0f;
+            if (background_turns_.size() > rows && index + 1 == rows) {
+                const std::string more = "+" +
+                    std::to_string(background_turns_.size() - rows) + " 个";
+                const auto mw = canvas.measure_text(more, TextRole::caption, ThemeColor::text_dim);
+                const float more_w = mw ? *mw : 32.0f;
+                (void)canvas.draw_text(pill.x - 8.0f - more_w, p_base,
+                                      more, TextRole::caption, ThemeColor::text_dim);
+                reserved_right += more_w + 8.0f;
+            }
+
+            const float text_x = row.x + 32.0f;
+            const float text_avail = std::max(20.0f, row.width - (text_x - row.x) - reserved_right);
+            const std::string shown =
+                fit_text_to_width(canvas, label, text_avail, TextRole::caption);
+            float t_base = row.y + 20.0f;
+            if (const auto st = canvas.text_style(TextRole::caption, ThemeColor::text)) {
+                if (const auto mt = canvas.base().text_metrics(*st)) {
+                    if (mt->line_height > 0.0f) {
+                        t_base = row.y + (row.height - mt->line_height) * 0.5f + mt->ascent;
+                    }
+                }
+            }
+            (void)canvas.draw_text(text_x, t_base, shown,
+                                  TextRole::caption, ThemeColor::text);
         }
+        request_frame();
     }
 
 Rect App::conversation_viewport_rect() const {

@@ -265,6 +265,46 @@ std::string view_string(const nlohmann::json &value, const char *key) {
     return value[key].get<std::string>();
 }
 
+// 去除字符串末尾不完整的 UTF-8 序列字节（合法 UTF-8 原样返回；仅用于纯文本标题列，绝不触碰压缩 BLOB）。
+std::string trim_incomplete_utf8_tail(std::string s) {
+    for (int pass = 0; pass < 3 && !s.empty(); ++pass) {
+        const auto *b = reinterpret_cast<const unsigned char *>(s.data());
+        const std::size_t n = s.size();
+        // i 指向下一段半开区间末尾：循环结束后首字节位于 b[i - 1]，后面跟了 cont 个 continuation 字节。
+        std::size_t i = n;
+        std::size_t cont = 0;
+        while (i > 0 && cont < 3 &&
+               (b[i - 1] & 0xC0u) == 0x80u) {
+            --i;
+            ++cont;
+        }
+        if (i == 0) {
+            break;
+        }
+        const unsigned char lead = b[i - 1];
+        if (lead < 0x80u) {
+            if (cont == 0) {
+                return s; // ASCII 末尾且后面无孤儿字节
+            }
+            s.erase(i); // 去掉 ASCII 后面的孤儿 continuation 字节
+            continue;
+        }
+        std::size_t need = 0;
+        if (lead >= 0xC2u && lead <= 0xDFu) need = 2;
+        else if (lead >= 0xE0u && lead <= 0xEFu) need = 3;
+        else if (lead >= 0xF0u && lead <= 0xF4u) need = 4;
+        if (need == 0) {
+            s.erase(i - 1); // 非法首字节
+            continue;
+        }
+        if (cont + 1 == need) {
+            return s; // 完整多字节序列（如「第一个愿望」末尾「望」）
+        }
+        s.erase(i - 1); // 截掉残缺首字节及不完整字节（如第 70 字节的 0xE6）
+    }
+    return s;
+}
+
 std::string session_title_from(std::string_view text) {
     while (!text.empty() &&
            (static_cast<unsigned char>(text.front()) == ' ' ||
@@ -278,17 +318,20 @@ std::string session_title_from(std::string_view text) {
         if (character == '\n' || character == '\r') {
             break;
         }
-        title.push_back(character);
-        if ((static_cast<unsigned char>(character) & 0xC0u) != 0x80u) {
-            ++count;
+        const bool is_cont =
+            (static_cast<unsigned char>(character) & 0xC0u) == 0x80u;
+        if (!is_cont) {
             if (count >= 24) {
-                break;
+                break; // 在写入第 25 个字符的首字节之前停止，绝不留下半个汉字
             }
+            ++count;
         }
+        title.push_back(character);
     }
     while (!title.empty() && title.back() == ' ') {
         title.pop_back();
     }
+    title = trim_incomplete_utf8_tail(std::move(title));
     return title.empty() ? "新对话" : title;
 }
 
@@ -1762,7 +1805,8 @@ bool SessionStore::reload_sessions() {
     while (statement.step_row()) {
         SessionSummary summary;
         summary.id = column_text(statement.get(), 0);
-        summary.title = column_text(statement.get(), 1);
+        summary.title =
+                trim_incomplete_utf8_tail(column_text(statement.get(), 1));
         summary.created_at = sqlite3_column_int64(statement.get(), 2);
         summary.updated_at = sqlite3_column_int64(statement.get(), 3);
         summary.entry_count = static_cast<std::size_t>(
@@ -4271,7 +4315,7 @@ bool SessionStore::load_current(std::string_view id,
         }
     }
     current_id_ = std::string(id);
-    current_title_ = title;
+    current_title_ = trim_incomplete_utf8_tail(title);
     current_parent_id_ = parent_id;
     current_archived_ = archived;
     created_at_ = created;
@@ -6567,7 +6611,7 @@ SessionStore::search(std::string_view query,
             hit.timestamp = sqlite3_column_int64(statement.get(), 2);
             hit.channel = column_text(statement.get(), 3);
             hit.kind = column_text(statement.get(), 4);
-            hit.title = column_text(statement.get(), 5);
+            hit.title = trim_incomplete_utf8_tail(column_text(statement.get(), 5));
             hit.snippet = column_text(statement.get(), 6);
             hit.score = sqlite3_column_double(statement.get(), 7);
             hits.push_back(std::move(hit));
