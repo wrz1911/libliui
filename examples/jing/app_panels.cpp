@@ -2449,10 +2449,29 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                              libliui::ui::ButtonKind kind, bool disabled,
                              const char *action_node = nullptr) {
             libliui::ui::ButtonDesc desc;
-            desc.label = label;
-            desc.kind = kind;
             desc.height = r.height;
             if (disabled) desc.state = libliui::ui::ButtonState::disabled;
+            if (kind == libliui::ui::ButtonKind::tonal) {
+                // 选中态强化：原公共 tonal 仅为 0.13 alpha 薄雾且无描边，在白卡上反比 secondary 未选中更弱。
+                // 改画 accent_soft 实色底 + 1px accent 描边 + accent 字，与 secondary 细框未选中形成清晰主次。
+                const auto soft_c = jing_theme_custom_color(
+                    *theme_, "accent_soft",
+                    libliui::core::Color{0.88f, 0.95f, 0.94f, 1.0f});
+                (void)canvas.base().fill_rect(r, soft_c, 8.0f);
+                (void)canvas.stroke(r, 8.0f, 1.0f, ThemeColor::accent);
+                desc.label = "";
+                desc.kind = libliui::ui::ButtonKind::ghost;
+                (void)draw_tracked_button(canvas, r, desc, action_node);
+                const ThemeColor tc = disabled ? ThemeColor::faint : ThemeColor::accent;
+                if (const auto tw = canvas.measure_text(label, TextRole::label, tc)) {
+                    (void)canvas.draw_text(
+                        r.x + (r.width - *tw) * 0.5f, r.y + r.height * 0.5f + 4.5f,
+                        label, TextRole::label, tc);
+                }
+                return;
+            }
+            desc.label = label;
+            desc.kind = kind;
             (void)draw_tracked_button(canvas, r, desc, action_node);
         };
         const auto switch_row = [&](const Rect &row, bool on, bool disabled) {
@@ -2570,10 +2589,18 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     settings_row_in_card(card_c, 54.0f, 54.0f), 1, 2, 120.0f,
                     "免搜索次费，仅 deepseek-flash 支持", TextRole::caption,
                     ThemeColor::text_dim);
-                btn(web_chat_button_rect(),
-                    web_chat_on ? "已开启" : "已关闭",
-                    web_chat_on ? libliui::ui::ButtonKind::tonal
-                                : libliui::ui::ButtonKind::secondary, false);
+                // 布尔设置项统一用 switch（原「已开启/已关闭」文字按钮与全站开关语言不一致）。
+                // 开关画在原 web_chat_button_rect() 点击热区内部，保留空 label ghost 按钮注册 Tab 焦点桥。
+                {
+                    const Rect wr = settings_row_in_card(card_c, 54.0f, 54.0f);
+                    switch_row(wr, web_chat_on, false);
+                    libliui::ui::ButtonDesc wb;
+                    wb.label = "";
+                    wb.kind = libliui::ui::ButtonKind::ghost;
+                    wb.height = web_chat_button_rect().height;
+                    (void)draw_tracked_button(canvas, web_chat_button_rect(), wb,
+                                              "jing.settings.web_chat");
+                }
                 break;
             }
             case SettingsTab::workspace: {
@@ -2772,7 +2799,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
 
                 const std::string hint_text = enabled
                     ? "本机窗口始终本机；远程窗口经 ssh 独立进程打开并显示主机名。"
-                    : "允许远程连接已关闭：只使用本机；打开开关后可连接远程主机。";
+                    : "当前仅在本机执行命令；开启上方远程连接开关后可添加并切换远程主机。";
                 draw_settings_text_in_box(canvas, settings_hosts_hint_slot(list_h),
                                           hint_text, TextRole::caption,
                                           ThemeColor::text_dim);
@@ -2829,7 +2856,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                     const auto helper = resolve_backup_helper();
                     snapshot_note = helper ? std::string{} : std::string(helper.error());
                 }
-                if (snapshot_note.empty()) snapshot_note = "手动创建一次只读 btrfs 快照";
+                if (snapshot_note.empty()) snapshot_note = "只读快照 · 源目录不变";
 
                 // 左栏卡片 L1：Git 备份
                 const Rect l1 = settings_backup_git_card();
