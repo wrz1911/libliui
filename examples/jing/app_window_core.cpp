@@ -5906,18 +5906,47 @@ void App::handle_key(const KeyEvent &event) {
             return;
         }
         if (approval_command_) {
-            if (!event.repeat &&
-                (event.keysym == XKB_KEY_Return ||
-                 event.keysym == XKB_KEY_KP_Enter)) {
-                resolve_approval(true);
-            } else if (!event.repeat &&
-                       (event.keysym == XKB_KEY_a ||
-                        event.keysym == XKB_KEY_A)) {
-                resolve_approval(true, true);
-            } else if (event.keysym == XKB_KEY_Escape) {
-                resolve_approval(false);
+            // 审批卡片是「吸底非阻断卡片」：绝不能因审批存在就吞掉底部 Composer 打字、空格、回车或粘贴，
+            // 更不能在用户输入字母 a 时误触「本回合全部允许」（安全级误放权隐患）。
+            // 规则：
+            // 1) Tab、方向键、PageUp、字母数字、Ctrl+V 等非审批快捷键一律放行给标准焦点/输入/滚动分支；
+            // 2) 输入框聚焦（正在打字）时：Enter 发送补充消息、字母 a 正常输入、Esc 仅退出输入框焦点不误拒审批；
+            // 3) 输入框未聚焦、无上层弹层/菜单且无按钮焦点时，才响应副标题写明的裸键快捷键：
+            //    Enter=允许一次、A/a（无修饰键）=本回合允许、Esc=拒绝；
+            // 4) 有按钮键盘焦点（focused_control_id 非空）时：Enter 放行给 handle_tab_focus_or_escape 按
+            //    focused_control_id invoke 执行当前高亮按钮（修复焦点环在「拒绝」按 Enter 却执行「允许」的分裂），
+            //    Esc 也先清按钮焦点（再按一次 Esc 才拒绝审批）。
+            const bool input_typing = input_focused_ || search_focused_ ||
+                                      kimi_input_focused_ || host_input_focused_;
+            const bool has_upper_overlay =
+                model_menu_open_ || permission_menu_open_ ||
+                session_context_menu_open_ ||
+                text_context_menu_target_ != TextContextMenuTarget::none ||
+                account_panel_open_ || jobs_panel_open_ ||
+                archive_panel_open_ || memory_panel_open_ ||
+                operations_panel_open_;
+            const bool has_button_focus = !view_state_.focused_control_id.empty();
+            const bool key_mod = (event.mods &
+                                  (key_mod_ctrl | key_mod_alt | key_mod_super)) != 0;
+            if (!input_typing && !has_upper_overlay && !has_button_focus) {
+                if (!event.repeat &&
+                    (event.keysym == XKB_KEY_Return ||
+                     event.keysym == XKB_KEY_KP_Enter)) {
+                    resolve_approval(true);
+                    return;
+                }
+                if (!event.repeat && !key_mod &&
+                    (event.keysym == XKB_KEY_a ||
+                     event.keysym == XKB_KEY_A)) {
+                    resolve_approval(true, true);
+                    return;
+                }
+                if (!event.repeat && event.keysym == XKB_KEY_Escape) {
+                    resolve_approval(false);
+                    return;
+                }
             }
-            return;
+            // 其余按键不 return 吞掉，自然顺流进入 handle_tab_focus_or_escape 与后续标准键盘分发。
         }
         if (handle_tab_focus_or_escape(event)) {
             return;
@@ -6910,8 +6939,9 @@ bool App::handle_tab_focus_or_escape(const KeyEvent &event) {
         }
 
         // 普通主界面：允许从 Composer 输入框或搜索框按 Tab 移焦到工具行按钮。
-        const bool other_text_input = kimi_input_focused_ || host_input_focused_ ||
-                                      approval_command_.has_value();
+        // 审批卡片不是文本输入框：审批期间允许 Tab 在主界面可见按钮（含审批卡 6 个按钮）间循环，
+        // 配合键盘 Enter/Space 按 focused_control_id 执行高亮按钮，真正实现非阻断键盘可达。
+        const bool other_text_input = kimi_input_focused_ || host_input_focused_;
         if (other_text_input) {
             return false;
         }
@@ -8113,14 +8143,28 @@ void App::draw(Canvas &base, const Theme &theme) {
                     sub_x += w ? *w : static_cast<float>(s.size()) * 6.0f;
                 };
                 draw_seg("景请求执行以下系统操作   ", ThemeColor::text_dim);
-                draw_seg("Enter", ThemeColor::text);
-                draw_seg(" 允许", ThemeColor::text_dim);
-                draw_seg("  ·  ", ThemeColor::faint);
-                draw_seg("A", ThemeColor::text);
-                draw_seg(" 本回合允许", ThemeColor::text_dim);
-                draw_seg("  ·  ", ThemeColor::faint);
-                draw_seg("Esc", ThemeColor::text);
-                draw_seg(" 拒绝", ThemeColor::text_dim);
+                // 快捷键提示与实际键盘行为严格同源：输入框聚焦时快捷键挂起（Enter 发补充消息、Tab 选按钮），
+                // 退出输入态后才激活 Enter/A/Esc 裸键审批，避免提示写着 Enter 允许实际却发了消息。
+                const bool input_typing_now =
+                    input_focused_ || search_focused_ ||
+                    kimi_input_focused_ || host_input_focused_;
+                if (input_typing_now) {
+                    draw_seg("输入中 ", ThemeColor::text_dim);
+                    draw_seg("Enter", ThemeColor::text);
+                    draw_seg(" 发消息", ThemeColor::text_dim);
+                    draw_seg("  ·  ", ThemeColor::faint);
+                    draw_seg("Tab", ThemeColor::text);
+                    draw_seg(" 选按钮", ThemeColor::text_dim);
+                } else {
+                    draw_seg("Enter", ThemeColor::text);
+                    draw_seg(" 允许", ThemeColor::text_dim);
+                    draw_seg("  ·  ", ThemeColor::faint);
+                    draw_seg("A", ThemeColor::text);
+                    draw_seg(" 本回合允许", ThemeColor::text_dim);
+                    draw_seg("  ·  ", ThemeColor::faint);
+                    draw_seg("Esc", ThemeColor::text);
+                    draw_seg(" 拒绝", ThemeColor::text_dim);
+                }
             }
             // 标题行右侧「待确认」Badge 旁：展开/收起与复制完整命令辅助按钮（矩形与点击同源）。
             {
