@@ -1815,12 +1815,26 @@ void App::draw_toast_overlay(libliui::ui::Canvas &canvas) {
         if (view_state_.toasts.size() != before || !view_state_.toasts.empty()) {
             request_frame();
         }
-        float bottom = window_height - 20.0f;
+        const Rect conv = conversation_rect();
+        // Toast 停靠在中栏对话流底部居中（输入框上方）：贴近用户在中栏的操作视线焦点，且彻底避开
+        // 原先固定右下角会压住 Composer「发送」按钮（右栏折叠或窗口较窄时）或缩在右栏角落远离操作点的问题。
+        // 吸底审批卡打开时自动抬到审批卡顶上方 10px（绝不遮审批按钮栏）；堆叠封顶不越过顶栏或 Goal 条。
+        float bottom = conv.y + conv.height - 10.0f;
+        if (approval_command_) {
+            bottom = std::min(bottom, approval_panel_rect().y - 10.0f);
+        }
+        float top_limit = conv.y + 8.0f;
+        if (goal_) {
+            const Rect gr = goal_strip_rect();
+            top_limit = std::max(top_limit, gr.y + gr.height + 8.0f);
+        }
         // Draw newest at the bottom, stacking upwards
         for (auto it = view_state_.toasts.rbegin();
              it != view_state_.toasts.rend(); ++it) {
             // 长文本先按像素宽度做省略号截断（缓冲活到本次 measure/draw 之后），避免超框被硬裁半字。
-            const float max_toast_w = std::min(360.0f, window_width * 0.40f);
+            const float max_toast_w = std::min(
+                std::min(360.0f, window_width * 0.40f),
+                std::max(80.0f, conv.width - 16.0f));
             std::string toast_text_buf = fit_text_to_width(
                 canvas, it->text, std::max(60.0f, max_toast_w - 56.0f),
                 TextRole::label);
@@ -1832,14 +1846,14 @@ void App::draw_toast_overlay(libliui::ui::Canvas &canvas) {
             if (!sz) {
                 continue;
             }
-            const float tw = std::min(sz->width, window_width * 0.5f);
+            const float tw = std::min(sz->width, max_toast_w);
             const float th = sz->height;
-            const float tx = window_width - tw - 24.0f;
+            const float tx = conv.x + (conv.width - tw) * 0.5f;
             const float ty = bottom - th;
             (void)libliui::ui::draw_toast(
                 canvas, Rect{tx, ty, tw, th}, td);
             bottom = ty - 8.0f;
-            if (bottom < 90.0f) {
+            if (bottom < top_limit) {
                 break;
             }
         }
