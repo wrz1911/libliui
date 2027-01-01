@@ -569,6 +569,58 @@ bool App::handle_active_confirm_key(const KeyEvent &event) {
         return true;
     }
 
+namespace {
+std::string wrap_dialog_detail_lines(const libliui::ui::Canvas &canvas,
+                                     std::string_view text, float max_w) {
+    std::string out;
+    std::size_t pos = 0;
+    while (pos <= text.size()) {
+        const std::size_t nl = text.find('\n', pos);
+        const std::string_view seg = nl == std::string_view::npos
+            ? text.substr(pos) : text.substr(pos, nl - pos);
+        if (seg.empty()) {
+            if (!out.empty()) out.push_back('\n');
+        } else {
+            std::string cur;
+            std::size_t i = 0;
+            while (i < seg.size()) {
+                const unsigned char ch = static_cast<unsigned char>(seg[i]);
+                std::size_t step = ch < 0x80u ? 1u
+                    : (ch < 0xE0u ? 2u : (ch < 0xF0u ? 3u : 4u));
+                if (i + step > seg.size()) step = seg.size() - i;
+                const std::string piece(seg.substr(i, step));
+                const std::string next = cur + piece;
+                const float w = canvas.measure_text(
+                    next, TextRole::label, ThemeColor::text_dim).value_or(0.0f);
+                if (!cur.empty() && w > max_w) {
+                    const std::size_t sp = cur.find_last_of(' ');
+                    if (sp != std::string::npos && sp > 0) {
+                        const std::string tail = cur.substr(sp + 1) + piece;
+                        if (!out.empty()) out.push_back('\n');
+                        out += cur.substr(0, sp);
+                        cur = tail;
+                    } else {
+                        if (!out.empty()) out.push_back('\n');
+                        out += cur;
+                        cur = piece;
+                    }
+                } else {
+                    cur = next;
+                }
+                i += step;
+            }
+            if (!cur.empty()) {
+                if (!out.empty()) out.push_back('\n');
+                out += cur;
+            }
+        }
+        if (nl == std::string_view::npos) break;
+        pos = nl + 1;
+    }
+    return out;
+}
+} // namespace
+
 void App::draw_active_confirm_dialog(libliui::ui::Canvas &canvas) {
         const std::string kind = active_confirm_kind();
         if (kind.empty()) {
@@ -601,25 +653,29 @@ void App::draw_active_confirm_dialog(libliui::ui::Canvas &canvas) {
         }
         dd.action = "";
         dd.cancel = "";
-        const Rect dialog = delete_session_dialog_rect();
-        std::string fitted_detail;
-        {
-            const std::string_view raw(dd.detail);
-            std::size_t pos = 0;
-            while (pos <= raw.size()) {
-                const std::size_t nl = raw.find('\n', pos);
-                const std::string_view line =
-                    nl == std::string_view::npos ? raw.substr(pos)
-                                                 : raw.substr(pos, nl - pos);
-                if (!fitted_detail.empty()) fitted_detail.push_back('\n');
-                fitted_detail += fit_text_to_width(canvas, line,
-                                                   dialog.width - 56.0f,
-                                                   TextRole::label);
-                if (nl == std::string_view::npos) break;
-                pos = nl + 1;
+        // 参照 Fluent「Message content never truncates」：长路径/长说明按像素宽度折行而非砍省略号，
+        // 面板高度随行数弹性增高（<=4 行时保持 232 默认高不变），底栏按钮与分隔线随高度自动下移。
+        const float wrap_w = std::max(
+            80.0f, std::min(440.0f, window_width - 40.0f) - 48.0f);
+        const std::string wrapped_detail = wrap_dialog_detail_lines(
+            canvas, dd.detail, wrap_w);
+        const std::size_t line_count = static_cast<std::size_t>(
+            std::count(wrapped_detail.begin(), wrapped_detail.end(), '\n')) + 1u;
+        float line_h = 20.0f;
+        if (const auto st = canvas.text_style(TextRole::label, ThemeColor::text_dim)) {
+            if (const auto m = canvas.base().text_metrics(*st)) {
+                if (m->line_height > 0.0f) line_h = m->line_height;
             }
         }
-        dd.detail = fitted_detail;
+        const float needed_h =
+            138.0f + static_cast<float>(line_count) * line_h;
+        g_confirm_dialog_height = std::max(232.0f, needed_h);
+        const Rect dialog = delete_session_dialog_rect();
+        dd.detail = wrapped_detail;
+        // 模态压暗遮罩：与列表弹层一致的冷青灰 0.38 alpha，保证从其他弹层内二次弹出时层级清晰隔离。
+        (void)canvas.base().fill_rect(
+            Rect{0.0f, 0.0f, window_width, window_height},
+            libliui::core::Color{0.04f, 0.07f, 0.09f, 0.38f}, 0.0f);
         (void)libliui::ui::draw_dialog(canvas, dialog, dd);
         (void)canvas.fill(
             Rect{dialog.x + 1.0f, dialog.y + dialog.height - 72.0f,
@@ -8325,7 +8381,6 @@ void App::draw(Canvas &base, const Theme &theme) {
         if (is_any_copy_feedback_active()) {
             request_frame();
         }
-        draw_active_confirm_dialog(canvas);
         if (rename_session_dialog_open_) {
             (void)canvas.base().fill_rect(
                 Rect{0.0f, 0.0f, size->width, size->height},
@@ -8803,6 +8858,9 @@ void App::draw(Canvas &base, const Theme &theme) {
         if (account_panel_open_) {
             draw_account_panel(canvas);
         }
+        // 二次确认框必须绘制在所有业务弹层（设置/归档/记忆/任务中心等）之上、Toast/Tooltip 之下，
+        // 与 handle_pointer 最前端拦截、World 顶层节点的模态层级保持一致。
+        draw_active_confirm_dialog(canvas);
         view_state_.last_frame_doc_rebuilds =
             static_cast<int>(conversation_view_cache_.doc_rebuild_this_frame);
         draw_toast_overlay(canvas);

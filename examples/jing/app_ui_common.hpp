@@ -841,6 +841,7 @@ std::string approval_command_preview(std::string_view command,
 
 float question_row_height(const jing::UserQuestion &question);
 extern std::size_t g_question_opt_scroll;
+extern float g_confirm_dialog_height;
 std::size_t question_visible_option_count(const jing::UserQuestion &question);
 std::size_t clamp_question_opt_scroll(const jing::UserQuestion &question);
 void reveal_question_option_in_window(std::size_t focus_index, const jing::UserQuestion &question);

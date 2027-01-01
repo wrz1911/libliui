@@ -1043,6 +1043,23 @@ void draw_settings_switch_row(const libliui::ui::Canvas &canvas,
     desc.state = st;
     desc.height = sw_h;
     (void)libliui::ui::draw_toggle(canvas, sw, desc);
+    // off 态轨道在公共 draw_toggle 里用 border 色描边（对卡片底对比度约 1.3:1 偏淡），
+    // 此处按 WCAG 1.4.11 非文本控件边界 ≥3:1 补一圈专用轨道色细描边，不动全局 line/border 细线色。
+    if (!on) {
+        libliui_color edge{};
+        if (libliui_ui_theme_custom_color(
+                canvas.native_handle()->theme, "toggle_track_edge_off",
+                static_cast<std::uint32_t>(sizeof("toggle_track_edge_off") - 1u),
+                &edge) == LIBLIUI_RESULT_OK) {
+            if (disabled) {
+                edge.a *= 0.45f;
+            }
+            (void)libliui_core_canvas_stroke_rect(
+                canvas.native_handle()->core,
+                libliui_rect{sw.x, sw.y, sw.width, sw.height},
+                edge, sw.height * 0.5f, 1.0f);
+        }
+    }
 }
 
 Rect sidebar_new_chat_rect_in(const Rect &sb) {
@@ -1472,6 +1489,7 @@ void compute_question_opt_metrics(const jing::UserQuestion &question,
 } // namespace
 
 std::size_t g_question_opt_scroll = 0;
+float g_confirm_dialog_height = 232.0f;
 
 float question_row_height(const jing::UserQuestion &question) {
     float pitch = 48.0f;
@@ -1589,7 +1607,9 @@ Rect rename_session_cancel_rect() {
 
 Rect delete_session_dialog_rect() {
     const float width = std::min(440.0f, window_width - 40.0f);
-    const float height = 232.0f;
+    const float height = std::min(
+        std::max(160.0f, window_height - 24.0f),
+        std::max(232.0f, g_confirm_dialog_height));
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }

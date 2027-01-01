@@ -64,7 +64,7 @@ libliui::ui::Theme build_jing_theme(bool dark) {
         t = put_color(std::move(t), ThemeColor::hover, hex_color(0x232F39));
         t = put_color(std::move(t), ThemeColor::on_accent, hex_color(0x0B1F1D));
         t = put_color(std::move(t), ThemeColor::focus_ring, hex_color(0x6FD1C5));
-        t = put_color(std::move(t), ThemeColor::danger, hex_color(0xE0665F));
+        t = put_color(std::move(t), ThemeColor::danger, hex_color(0xEC756F));
         t = put_color(std::move(t), ThemeColor::water, hex_color(0x5CB6CE));
         t = put_color(std::move(t), ThemeColor::shadow, hex_color(0x000000, 0.40f));
     } else {
@@ -84,7 +84,7 @@ libliui::ui::Theme build_jing_theme(bool dark) {
         t = put_color(std::move(t), ThemeColor::on_accent, hex_color(0xFFFFFF));
         t = put_color(std::move(t), ThemeColor::hover, hex_color(0xE2EBEF));
         t = put_color(std::move(t), ThemeColor::focus_ring, hex_color(0x0D7A72));
-        t = put_color(std::move(t), ThemeColor::danger, hex_color(0xD64541));
+        t = put_color(std::move(t), ThemeColor::danger, hex_color(0xC22F2B));
         t = put_color(std::move(t), ThemeColor::water, hex_color(0x2C8FA8));
         t = put_color(std::move(t), ThemeColor::shadow, hex_color(0x132830, 0.12f));
     }
@@ -106,6 +106,8 @@ libliui::ui::Theme build_jing_theme(bool dark) {
                    dark ? hex_color(0xBCC8D2) : hex_color(0xFFFFFF));
     t = put_custom(std::move(t), "toggle_track_off",
                    dark ? hex_color(0x161D24) : hex_color(0xE4EBEF));
+    t = put_custom(std::move(t), "toggle_track_edge_off",
+                   dark ? hex_color(0x657985) : hex_color(0x8396A1));
     t = put_custom(std::move(t), "code_bg",
                    dark ? hex_color(0x131B22) : hex_color(0xF0F4F6));
     // 权限放权态警示琥珀色（区别于普通菜单选中 accent 青）：浅底暖奶油琥珀、深底暖琥珀暗色，
