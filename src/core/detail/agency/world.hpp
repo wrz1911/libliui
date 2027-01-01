@@ -131,6 +131,7 @@ namespace libliui::agency {
     // truth.
     class World {
     public:
+        std::string active_caller_session_id;
         explicit World(WorldDesc desc = {});
 
         const std::string &app_name() const {

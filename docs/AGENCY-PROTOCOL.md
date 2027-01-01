@@ -37,6 +37,11 @@
   满槽拒绝先发 `reason=server_busy` JSON 错误再半关关闭；同步 `authorize` 回调在驱动线程执行
   （契约禁止阻塞 IO/弹窗），耗时 >20ms 向 stderr 打 WARN；`session_serve_unix` accept 加 15s 超时
   （定位内部短连接辅助用途）；`server_create` 在 `bind` 前自动创建缺失父目录（新建 `0700`）并校验属主。
+- **景宿主放权与连接准入诚实接线（P3-G，§4.4 已定决策）**：
+  - 默认保持开发期静态 grant 直通；显式传 `--agency-ask`（或宿主 `app_settings` `agency_ask=1`）开启 `AUTHORIZE_AT_HELLO`，外部客户端 `session.hello` 挂起并收到 `session.authorization_pending`，由人或 AT 在景宿主侧授权卡点击「允许接入/拒绝接入」（`HOST_ONLY` 节点 `jing.agency_auth.allow`/`deny`，Agent 不可见不可 act）后才下发或拒绝 Session。
+  - **放权与审批 `actor` 留痕**：`permission.set`、`model.set`、`approval.*`（command 与 `act` 的 `jing.permission.*`/`jing.approval.*` 节点）及 RPC `settings.set` 均在 `events` 事件流与当前会话 UI 流写入带 `actor=` 与前后模式/模型变化的留痕条目；LAP 来源 `actor` 形如 `lap_client:<session_id>`（如 `lap_client:server-1`），RPC 来源为 `rpc_client:<client_key>`，真人 UI 为 `human_ui`；外部代批在账本/UI 文本与 toast 明确显示「由外部连接代批」且 `delegated=true`。
+  - **`allow_turn`/`remember` 返回覆盖范围**：`approval.allow`/`approval.allow_turn`/`approval.remember` 的 `command` 与对应 `act` 返回值均带 `actor`、`scope`（`once`/`turn`/`session`/`deny`）、`scope_description` 与 `coverage`（含当前命令、本回合全部后续命令标记、会话记住命令与当前会话 trusted 命令列表）。
+  - **可选「审批卡 HOST_ONLY」开关（默认 `false`）**：宿主设置项 `app_settings` 键 approval_host_only（设为数值字符串 1 开启）开启后，审批卡按钮节点带 `LIBLIUI_AGENCY_NODE_HOST_ONLY` 对 LAP Agent 隐藏不可 `act`，外部 `approval.*` command 也被拒绝，仅人/AT 可在界面审批；`sync_world` 自动感知开关值变化重投影。
   Notepad 已用 `--agency SOCKET` + 设置面板三档颗粒度选择接入该流程
   （B-559/B-565）；选择关闭时通过 `disconnect_all` 断开已有 Session（B-560）；审批面板使用
   `LIBLIUI_AGENCY_NODE_HOST_ONLY` 标记，Agent Session 不可见也不可 act，AT-SPI

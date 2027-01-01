@@ -649,6 +649,15 @@ namespace libliui::agency {
     }
 
     Json Protocol::handle(const Json &request) {
+        struct ActiveCallerGuard {
+            World &w;
+            std::string prev;
+            ActiveCallerGuard(World &w_, const std::string &sid)
+                : w(w_), prev(w_.active_caller_session_id) {
+                w.active_caller_session_id = sid;
+            }
+            ~ActiveCallerGuard() { w.active_caller_session_id = std::move(prev); }
+        } active_caller_guard(world_, session_id_);
         raw_response_.clear();
         if (!request.is_object()) {
             return error(Json(), -32600, "invalid request");

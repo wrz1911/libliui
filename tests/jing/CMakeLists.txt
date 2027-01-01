@@ -342,4 +342,9 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_m4_gui_parallel.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.m4_gui_parallel PROPERTIES TIMEOUT 90 RESOURCE_LOCK libliui_gui_display)
+    libliui_add_test(NAME jing.p3g_actor_ask
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_p3g_actor_ask.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.p3g_actor_ask PROPERTIES TIMEOUT 120 RESOURCE_LOCK libliui_gui_display)
 endif()

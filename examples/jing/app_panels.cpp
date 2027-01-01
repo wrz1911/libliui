@@ -2297,7 +2297,8 @@ void App::apply_recovery_outcome(const RecoveryOutcome &outcome) {
         request_frame();
     }
 
-void App::select_model_settings(std::string model, std::string effort) {
+void App::select_model_settings(std::string model, std::string effort,
+                                   std::string actor) {
         if (busy_) {
             if (is_kimi_model(model) && effort == "none") effort = "low";
             view_state_.pending_next_model = model;
@@ -2339,6 +2340,8 @@ void App::select_model_settings(std::string model, std::string effort) {
             request_frame();
             return;
         }
+        const std::string prev_model = agent->model();
+        const std::string prev_effort = agent->reasoning_effort();
         if (!session_store->set_model_settings(model, effort)) {
             status = "无法保存模型设置";
             request_frame();
@@ -2347,6 +2350,9 @@ void App::select_model_settings(std::string model, std::string effort) {
         agent->set_model(model);
         agent->set_reasoning_effort(effort);
         apply_model_provider(model);
+        record_actor_change("模型设置 · 变更留痕", actor,
+                            "model: " + prev_model + " -> " + model +
+                            ", reasoning_effort: " + prev_effort + " -> " + effort);
         model_menu_open_ = false;
         status = "模型已切换为 " + model + " · 思考 " + effort;
         if (is_kimi_model(model) && kimi_api_key_.empty()) {

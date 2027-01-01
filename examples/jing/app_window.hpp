@@ -1,3 +1,4 @@
+#include <deque>
 #pragma once
 
 // 景主窗口类 App 声明（ARCH-1：类外成员函数实现按职责拆入独立 TU 编译）。
@@ -368,13 +369,28 @@ bool request_approval_for(const std::shared_ptr<SessionTag> &tag,
 void reset_turn_approvals();
 bool resolve_approval_by_id(const std::string &request_id, bool allow,
                             bool for_turn = false, bool remember = false,
-                            const std::string &answered_by = "gui:human");
+                            const std::string &answered_by = "human_ui");
 std::size_t pending_approval_count_for(const std::string &session_id);
 
     // `for_turn`: also auto-approve every remaining approval request in this
     // turn; `remember`: remember this exact command for this session.
 void resolve_approval(bool allow, bool for_turn = false,
-                          bool remember = false);
+                          bool remember = false, std::string actor = "human_ui");
+std::string current_lap_actor() const;
+void record_actor_change(const std::string &title, const std::string &actor,
+                         const std::string &detail, const std::string &sid = "");
+bool approval_host_only_enabled() const;
+void poll_agency_hello_authorizations();
+void decide_agency_hello(std::uint64_t request_id, bool allow);
+struct PendingAgencyAuth {
+    std::uint64_t request_id = 0;
+    std::string profile;
+    std::uint32_t requested_caps = 0;
+    std::int32_t pid = 0;
+};
+std::deque<PendingAgencyAuth> agency_auth_queue_;
+bool agency_ask_on_hello_ = false;
+bool last_approval_host_only_state_ = false;
 
 std::optional<jing::UserQuestionAnswer> request_question_for(
         const std::shared_ptr<SessionTag> &tag,
@@ -395,7 +411,8 @@ void pause_goal_for_stop();
 
 bool shutting_down() const noexcept { return shutting_down_.load(); }
 
-bool attach_agency(std::string_view socket, bool atspi_requested);
+bool attach_agency(std::string_view socket, bool atspi_requested,
+                           bool ask_on_hello = false);
 
 void manual_compact();
 
@@ -649,9 +666,11 @@ void start_recovery_export(const std::string &directory);
 
 void apply_recovery_outcome(const RecoveryOutcome &outcome);
 
-void select_model_settings(std::string model, std::string effort);
+void select_model_settings(std::string model, std::string effort,
+                                   std::string actor = "human_ui");
 
-void select_permission_mode(jing::PermissionMode mode);
+void select_permission_mode(jing::PermissionMode mode,
+                                std::string actor = "human_ui");
 
 std::string permission_label(jing::PermissionMode mode) const;
 
@@ -946,6 +965,11 @@ static libliui_result LIBLIUI_CALL world_action(
         void *userdata, const char *node, const char *action,
         const char *args_json);
 
+static libliui_result LIBLIUI_CALL world_action_actor_result(
+        void *userdata, const char *node, const char *action,
+        const char *args_json, char **out_result_json,
+        char **out_error_message);
+
 static libliui_result LIBLIUI_CALL desktop_observe_result(
         void *userdata, const char *args_json, char **out_json);
 
@@ -988,8 +1012,11 @@ static void LIBLIUI_CALL drain_task(void *userdata) {
         App *self = static_cast<App *>(userdata);
         self->agency_poll_posted_.store(false, std::memory_order_release);
         if (self->host_ != nullptr && !self->shutting_down_.load()) {
+            self->poll_agency_hello_authorizations();
             if (self->world_dirty_) self->sync_world();
             (void)libliui_agency_host_tick(self->host_);
+            self->poll_agency_hello_authorizations();
+            if (self->world_dirty_) self->sync_world();
         }
     }
     void install_agency_event_loop();

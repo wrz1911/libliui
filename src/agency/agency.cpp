@@ -3615,4 +3615,9 @@ libliui_result libliui_agency_server_decide_authorization(
     }
     return LIBLIUI_RESULT_OK;
 }
+__attribute__((visibility("default"))) const char *
+libliui_agency_world_active_caller_session_id(libliui_agency_world *world) {
+    if (world == nullptr) return "";
+    return world->model.active_caller_session_id.c_str();
+}
 } // extern "C"

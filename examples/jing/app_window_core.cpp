@@ -2255,6 +2255,7 @@ bool App::resolve_approval_by_id(const std::string &request_id, bool allow,
         bool is_remote = false;
         std::string rid;
         std::string target_sid;
+        std::string target_cmd_for_trace;
         bool changed_display = false;
         {
             std::lock_guard lock(approval_mutex_);
@@ -2283,6 +2284,7 @@ bool App::resolve_approval_by_id(const std::string &request_id, bool allow,
                 is_remote = target->from_remote;
                 rid = target->request_id;
                 target_sid = target->session_id;
+                target_cmd_for_trace = target->command;
                 std::erase(approval_queue_, target);
                 changed_display = sync_approval_queue_display_locked();
             }
@@ -2300,18 +2302,122 @@ bool App::resolve_approval_by_id(const std::string &request_id, bool allow,
             libliui::log::info_mod("jing.approval",
                                    "approval.ui_resolved request_id={} allowed={} answered_by={}",
                                    rid, allow, answered_by);
+            const bool external_actor =
+                answered_by.rfind("lap_client:", 0) == 0 ||
+                answered_by.rfind("rpc_client:", 0) == 0;
+            const std::string scope_desc =
+                !allow ? "拒绝当前命令（无放权覆盖）"
+                : (for_turn ? "允许当前命令并放行本回合后续全部审批命令"
+                : (remember ? "允许当前命令并在本会话记住相同命令自动放行"
+                            : "仅允许当前这一条命令"));
+            std::string detail =
+                "command=" + target_cmd_for_trace.substr(0, 300) +
+                " allowed=" + (allow ? "true" : "false") +
+                " 覆盖范围=" + scope_desc +
+                " request_id=" + rid;
+            if (external_actor) {
+                detail += "（由外部连接代批）";
+            }
+            record_actor_change("审批 · 结果留痕", answered_by, detail, target_sid);
+            if (external_actor) {
+                status = "审批已由外部连接代批（" + answered_by + "）";
+                push_toast("审批由外部连接代批：" + answered_by, "circle-check");
+            }
         }
         request_frame();
         return found;
     }
 
-void App::resolve_approval(bool allow, bool for_turn, bool remember) {
+extern "C" const char *libliui_agency_world_active_caller_session_id(libliui_agency_world *world);
+
+void App::resolve_approval(bool allow, bool for_turn, bool remember,
+                           std::string actor) {
         std::string cur_id;
         {
             std::lock_guard lock(approval_mutex_);
             if (approval_active_) cur_id = approval_active_->request_id;
         }
-        (void)resolve_approval_by_id(cur_id, allow, for_turn, remember, "gui:human");
+        (void)resolve_approval_by_id(cur_id, allow, for_turn, remember, actor);
+    }
+
+std::string App::current_lap_actor() const {
+        if (world_ != nullptr) {
+            const char *sid = libliui_agency_world_active_caller_session_id(world_);
+            if (sid != nullptr && sid[0] != '\0') {
+                return std::string("lap_client:") + sid;
+            }
+        }
+        return "human_ui";
+    }
+
+bool App::approval_host_only_enabled() const {
+        if (!session_store) return false;
+        const auto v = session_store->app_setting("approval_host_only");
+        return v.has_value() && (*v == "1" || *v == "true");
+    }
+
+void App::record_actor_change(const std::string &title,
+                              const std::string &actor,
+                              const std::string &detail,
+                              const std::string &sid) {
+        const std::string target_sid =
+            !sid.empty() ? sid
+                         : (session_store ? session_store->current_id()
+                                          : std::string{});
+        const std::string text = detail + " | actor=" + actor;
+        if (session_store && !target_sid.empty()) {
+            if (target_sid == session_store->current_id()) {
+                append_entry(Entry::Channel::system, Entry::Kind::process,
+                             title, text);
+            } else {
+                (void)session_store->append_to(
+                    target_sid, Entry::Channel::system,
+                    Entry::Kind::process, title, text);
+            }
+        }
+        libliui::log::info_mod("jing.audit",
+                               "actor.change title={} actor={} detail={}",
+                               title, actor, detail);
+        world_dirty_ = true;
+        request_frame();
+    }
+
+void App::poll_agency_hello_authorizations() {
+        if (!agency_ask_on_hello_ || host_ == nullptr) return;
+        for (;;) {
+            libliui_agency_authorization *auth = nullptr;
+            if (libliui_agency_host_next_authorization(host_, &auth) !=
+                    LIBLIUI_RESULT_OK ||
+                auth == nullptr) {
+                break;
+            }
+            PendingAgencyAuth item;
+            item.request_id = auth->request_id;
+            item.profile = auth->profile;
+            item.requested_caps = auth->requested_capabilities;
+            item.pid = static_cast<std::int32_t>(auth->peer.pid);
+            agency_auth_queue_.push_back(std::move(item));
+            libliui_agency_authorization_destroy(auth);
+        }
+        if (!agency_auth_queue_.empty()) {
+            world_dirty_ = true;
+            request_frame();
+        }
+    }
+
+void App::decide_agency_hello(std::uint64_t request_id, bool allow) {
+        if (host_ != nullptr) {
+            (void)libliui_agency_host_decide_authorization(
+                host_, request_id,
+                allow ? LIBLIUI_AGENCY_AUTHORIZATION_ALLOW
+                      : LIBLIUI_AGENCY_AUTHORIZATION_DENY,
+                allow ? ~0u : 0u); // server intersects capabilities with requested set
+        }
+        std::erase_if(agency_auth_queue_, [&](const PendingAgencyAuth &item) {
+            return item.request_id == request_id;
+        });
+        world_dirty_ = true;
+        request_frame();
     }
 
 std::optional<jing::UserQuestionAnswer> App::request_question_for(const std::shared_ptr<SessionTag> &tag, const jing::UserQuestion &question) {
@@ -3940,7 +4046,7 @@ std::uint64_t App::filesystem_free_bytes(std::filesystem::path path) {
                static_cast<std::uint64_t>(status.f_frsize);
     }
 
-void App::select_permission_mode(jing::PermissionMode mode) {
+void App::select_permission_mode(jing::PermissionMode mode, std::string actor) {
         if (busy_) {
             permission_menu_open_ = false;
             status = "回合运行中，权限模式请在回合结束后切换";
@@ -3950,6 +4056,7 @@ void App::select_permission_mode(jing::PermissionMode mode) {
         if (!agent || !session_store) {
             return;
         }
+        const jing::PermissionMode before_perm_for_trace = agent->permission_mode();
         const std::string key(jing::permission_mode_key(mode));
         if (remote_session_mode()) {
             // 权限属于服务端 Agent：发给服务端，等 response/state 回显。
@@ -3975,8 +4082,12 @@ void App::select_permission_mode(jing::PermissionMode mode) {
             request_frame();
             return;
         }
+        const std::string prev_key(jing::permission_mode_key(before_perm_for_trace));
         agent->set_permission_mode(mode);
         permission_menu_open_ = false;
+        record_actor_change("权限模式 · 变更留痕", actor,
+                            "permission_mode: " + prev_key + " -> " + key +
+                            "（" + permission_label(before_perm_for_trace) + " -> " + permission_label(mode) + "）");
         status = "权限已切换为 " + permission_label(mode);
         request_frame();
     }
@@ -8572,6 +8683,26 @@ void App::draw(Canvas &base, const Theme &theme) {
                           &App::draw_entry_image_overlay, this);
         draw_welcome_starter_overlay(canvas);
         draw_background_tasks_strip(canvas);
+        if (!agency_auth_queue_.empty()) {
+            const Rect card{layout.input_panel.x + 20.0f,
+                            std::max(48.0f, layout.input_panel.y - 150.0f),
+                            380.0f, 136.0f};
+            (void)canvas.fill(card, 12.0f, ThemeColor::elevated);
+            (void)canvas.stroke(card, 12.0f, 1.3f, ThemeColor::accent);
+            libliui::ui::ButtonDesc b1, b2;
+            b1.label = "允许接入";
+            b1.kind = libliui::ui::ButtonKind::primary;
+            b1.height = 32.0f;
+            b2.label = "拒绝接入";
+            b2.kind = libliui::ui::ButtonKind::secondary;
+            b2.height = 32.0f;
+            (void)draw_tracked_button(canvas,
+                                      Rect{card.x + 16.0f, card.y + 88.0f, 140.0f, 34.0f},
+                                      b1, "jing.agency_auth.allow");
+            (void)draw_tracked_button(canvas,
+                                      Rect{card.x + 172.0f, card.y + 88.0f, 140.0f, 34.0f},
+                                      b2, "jing.agency_auth.deny");
+        }
 
         // FE-05 圆角 Composer 卡片容器：12px 青瓷微圆角，整张卡片承载聚焦描边，内嵌无框多行输入 + 底部紧凑工具行。
         const Rect panel = layout.input_panel;
@@ -9740,6 +9871,7 @@ void LIBLIUI_CALL App::tick_task(void *userdata) {
             return;
         }
         (void)libliui_agency_host_tick(app->host_);
+        app->poll_agency_hello_authorizations();
     }
 
 void App::wake_ui() {

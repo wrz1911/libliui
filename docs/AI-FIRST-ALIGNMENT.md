@@ -441,7 +441,7 @@
 ### 批次 P3-G（第四梯队）：Grant 原语泄压与宿主诚实接线（守住「礼」，不加对抗围墙）
 
 - **对应差距**：GT-01、GT-02。
-- **状态**：⬜ 待实施（若改公共 `server_desc` 布局，基于 L 批已升到的 `libliui_agency` `SOVERSION 2` 再递增到 3；Notepad 驻留 bug 修复可提前独立成一个小 commit）。
+- **状态**：✅ 已完成（`libliui_agency` `SOVERSION` 2→3；Notepad 修复与参数收敛已独立提前于 `b2716e0` 落地）
 - **施工图**：
   1. **`AT_HELLO` pending TTL**：`server_desc` `struct_size` 尾部追加 `pending_auth_timeout_ms`（默认 60s）；`client` 记 pending 起始时间，超时清理 `authorizations`/`pending_hello`/`delivered` 残留、回 `authorization_expired` 错误并 `close_after_flush` 释放槽位；`agency.h` 的 `expired` 注释与代码一致。
   2. **挂起期明确回执**：pending hello 受理后给客户端发一条 notification（如 `session.authorization_pending` 带 `timeout_ms`）告知已受理；等待期收到非 `hello` 请求回明确「等待授权中」提示而非无理由盲断（重复 `hello` 仍拒绝）；满槽拒绝尽量回明确 busy 错误再关。
@@ -450,6 +450,20 @@
   5. **放权与审批留痕（核心：诚实而非设防）**：所有 `permission.set`、`model.set`、`allow_turn`/`remember`、`approval.*` 在事件流/账本/UI 记录并显示 `actor`（`human_ui` / `lap_client:<sid>` / `rpc_client:<id>`）与权限模式前后变化；`allow_turn`/`remember` 返回明确列出放权覆盖范围；提供设置项让宿主可选「审批卡 `HOST_ONLY`」（已定默认 `false`，即开放协作 + 强制透明留痕，见 §4.4）。
   6. **Notepad 修复与参数收敛**：修关设置面板不清 `state.agent_prompt` 导致后续 pending 卡死（关面板时保留可恢复显示或退回队列，重开能继续拉后续）；把 `--agency` 与 `--agent-protocol` 合并/统一语义（直接重构参数解析并同步测试），消除重叠双参数。
 - **验收**：AT_HELLO 超时自动释放槽位并让新客户端能连入；慢 `authorize` 触发 WARN；外部代批在账本与 UI 准确标 `actor` 非 `human_ui`；Notepad 关再开设置面板后续授权请求正常流转。
+
+#### P3-G 实测记录（2027-01-02 已实测通过）
+
+- **拆分为三个独立 commit 落地**：G-a Notepad 修复与参数收敛 `b2716e0`、G-b1 框架 AT_HELLO TTL 泄压与 SOVERSION 3 `eb9ba9e`（含补充修复 `8f62d92`）、G-b2 景放权 `actor` 留痕与 `--agency-ask` 本批 commit `__P3G_COMMIT_PLACEHOLDER__`。
+
+- **G-a Notepad 队列与参数收敛（commit `b2716e0` + `8f62d92`）**：Notepad 授权 pending 改宿主 `agent_prompt_queue` 队列管理，关闭设置面板摘下展示卡保留队列并抑制自动重弹，重开恢复队首，允许/拒绝逐张推进，切关闭/自动允许档清空已拉出队列并决定；参数收敛为唯一 `--agency SOCKET` + `--agency-auth off|auto|ask`（物理删除重叠互斥的 `--agent-protocol` 与 `--agent-protocol-ask`）；`testkit` 新增 `ensure_isolated_atspi_display()`（私有 KWin + `dbus-run-session` 私有 AT-SPI，不碰用户桌面与 session bus），使原 3 个恒 Skipped 的 Notepad UI 测试在 CTest 中**真实运行全 Passed**，新增 `ui_agency.notepad_agent_close_reopen` 验证关再开 3 客户端连续批准与第 4 个后续流转——**4/4 全 Passed（0 Skip）**。
+
+- **G-b1 框架 AT_HELLO 泄压（commit `eb9ba9e`，`libliui_agency` `SOVERSION` 2→3）**：`server_desc` 尾部 `uint32_t pending_auth_timeout_ms`（offset 52，默认 60s）；超时清理 `authorizations`/`decisions`/`delivered`/`pending_hello`，回 `reason=authorization_expired` 并 `close_after_flush` 半关释放槽位，`poll` 唤醒超时并入最近 TTL 到期点；挂起受理即推 `session.authorization_pending` notification，非 hello 请求回 `authorization_pending` 提示不断连，重复 `hello` 拒绝并关，满槽发 `server_busy` 错误再半关；慢 `authorize` >20ms stderr WARN，契约注释写明禁止阻塞 IO；`session_serve_unix` accept 加 15s 超时；`bind` 前自动创建父目录（0700）并校验属主。新增 CTest `agency.at_hello_ttl`（serve/poll 双驱动全过，2.8s）；顺手修复 L1 基线失败 `agency.v03`（带 `node_ids` 过滤且启用 `fields` 时补回 `parent` 保持引用可解析，与 `jing.agency_r11` 纯 `fields` 过滤兼容）。全仓重编，ABI 头快照与符号快照同步（SOVERSION 3 符号快照含内部桥接查询符号，公共头无额外导出声明），`agency.*` 15/15 与 `agency_host.*` 全 Passed。
+
+- **G-b2 放权 actor 留痕与 `--agency-ask`**：新增内部桥接查询 `libliui_agency_world_active_caller_session_id`（非公共头声明，`.map` 通配导出并更新符号快照），景 `current_lap_actor()` 精确得到 `lap_client:<session_id>`；`permission.set`/`model.set`（command 与节点 act）与 `approval.*` 全链路写 `events` 与当前会话 UI 流留痕（含前后模式/模型变化和「由外部连接代批」标识），`approval.*` 的 command 与 `act` 返回值带 `actor`/`delegated`/`scope`/`scope_description`/`coverage`；审批按钮支持宿主可选 `HOST_ONLY` 开关（`app_settings.approval_host_only`，默认 false 开放并留痕，`sync_world` 自动感知开关变化重投影）；新增 `--agency-ask`（或设置项）开启景 AT_HELLO 连接准入授权卡（`HOST_ONLY` 的 `jing.agency_auth.*` 按钮由人/AT 决定）；RPC 审批 `actor`/`answered_by` 统一为 `rpc_client:<client_key>`，`settings.set` 写 `设置 · 变更留痕` 并回 `actor`。
+
+- **端到端硬指标测试 `jing.p3g_actor_ask`**（`tests/jing/test_jing_p3g_actor_ask.py`，4.69s Passed）：① 外部 LAP 的 `remember`（act）与 `allow_turn`（command）返回正确 `actor=lap_client:server-1` 与对应覆盖范围 JSON，`SQL events` 与当前会话 UI 流均含「由外部连接代批」留痕；`permission.set`/`model.set` 记录 `actor` 与前后变化；默认 `HOST_ONLY=false` 审批节点对 LAP 可见，开 `approval_host_only=1` 后按钮对 Agent 隐藏且外部 `approval.allow` 被拒、恢复 `0` 后重新可见可拒绝；② `--agency-ask` 下外部 `hello` 先收 `session.authorization_pending`（`timeout_ms=60000`）且 0.4s 内不自动放行，AT-SPI 点「允许接入」后客户端 A 拿到 Session，客户端 B 经 AT-SPI 点「拒绝接入」收到 `-32001`；③ RPC `settings.set` 返回与 `events` 留痕含 `rpc_client:` 前缀 `actor`。
+
+- **回归**：`agency.*`（15/15）、`agency_host.*`（3/3）、4 项 Notepad 沙箱测试、`jing.agency`/`agency_r11`/`agency_remote`、`jing.ask`、`jing.background_modal`、`jing.parallel`、`jing.rpc`/`rpc_clients`、`jing.m1`/`m2`/`m3`/`m4_parallel_runtime` 全部 Passed，schema 保持 5。
 
 ### 批次 P3-T（第四梯队）：Time 逻辑钟修复与确定性复现深化
 
@@ -476,7 +490,7 @@
 | **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ✅ 已完成 | `eaa5b5c`（三路并发 0 丢失 0 重复、client_msg_id 重发 10 次仅 1 次入队、双队列成员物理删除、timer 统一信封投递） |
 | **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 并行路由；GUI 废除 detach/reattach | L | ✅ 已完成 | `d56fb70`（8 会话 10s 回合 10.03s 全完成且峰值并发=8、500 次切视图全成功、bad_pairing/cross_nonce/台账误差全 0、GUI 切会话 0.7ms 且 B 视图 0 串流式、ASan/LSan 与 TSan 独立目录 0 报告） |
 | **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⏸ 按需保留（已评估暂不提前，触发条件见 §2 M5 评估记录） | 本批评估记录提交 |
-| **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `server_desc` `struct_size` 尾部加 TTL 字段 + `libliui_agency` `SOVERSION` 由 2 升至 3（L 批已升过一次） | M | ⬜ 待实施 | — |
+| **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `libliui_agency` `SOVERSION` 2→3（`server_desc.pending_auth_timeout_ms`）；景 RPC `answered_by` 统一 `rpc_client:` 前缀（schema 保持 5） | M | ✅ 已完成 | `__P3G_COMMIT_PLACEHOLDER__`（TTL 超时释放槽位新客户端可连、挂起回执不盲断、慢 authorize WARN、actor 非 human_ui 且 UI 显示外部代批、Notepad 关再开 4/4 真跑全过） |
 | **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ⬜ 待实施 | — |
 
 ---

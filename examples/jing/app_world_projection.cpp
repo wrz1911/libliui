@@ -19,7 +19,9 @@ namespace {
 thread_local libliui_desktop_frame *t_prefetched_frame = nullptr;
 }
 
-bool App::attach_agency(std::string_view socket, bool atspi_requested) {
+extern "C" const char *libliui_agency_world_active_caller_session_id(libliui_agency_world *world);
+
+bool App::attach_agency(std::string_view socket, bool atspi_requested, bool ask_on_hello) {
         if (host_ != nullptr) {
             return true;
         }
@@ -40,6 +42,12 @@ bool App::attach_agency(std::string_view socket, bool atspi_requested) {
             server.socket_path = socket_path.c_str();
             server.grant = &grant;
             server.max_clients = 4;
+            const bool want_ask = ask_on_hello ||
+                (session_store && session_store->app_setting("agency_ask").value_or("0") == "1");
+            if (want_ask) {
+                server.flags |= LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO;
+                agency_ask_on_hello_ = true;
+            }
         }
         libliui_agency_host_desc description{};
         description.struct_size =
@@ -294,7 +302,11 @@ bool App::attach_agency(std::string_view socket, bool atspi_requested) {
         std::uint64_t command_token = 0;
         (void)libliui_agency_world_add_command_result_handler(
             world_, &App::command_result, this, &command_token);
-        (void)libliui_agency_world_set_action_handler(
+        std::uint64_t p3g_action_result_token = 0;
+        (void)libliui_agency_world_add_action_result_handler(
+            world_, &App::world_action_actor_result, this,
+            &p3g_action_result_token);
+        libliui_agency_world_set_action_handler(
             world_, &App::world_action, this);
         (void)libliui_agency_world_set_input_handler(
             world_, &App::input_event, this);
@@ -470,6 +482,9 @@ libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name
                        std::strcmp(name, "approval.deny") == 0 ||
                        std::strcmp(name, "approval.allow_turn") == 0 ||
                        std::strcmp(name, "approval.remember") == 0) {
+                if (app->approval_host_only_enabled()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
                 if (!app->approval_command_) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
@@ -479,12 +494,44 @@ libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name
                     std::strcmp(name, "approval.allow_turn") == 0;
                 const bool remember =
                     std::strcmp(name, "approval.remember") == 0;
-                app->resolve_approval(allow, for_turn, remember);
+                const std::string actor = app->current_lap_actor();
+                const std::string cmd_text =
+                    app->approval_command_.value_or("");
+                app->resolve_approval(allow, for_turn, remember, actor);
                 app->sync_world();
+                nlohmann::json trusted_arr = nlohmann::json::array();
+                {
+                    std::lock_guard<std::mutex> lk(app->approval_mutex_);
+                    for (const auto &tc : app->trusted_approval_commands_) {
+                        trusted_arr.push_back(tc);
+                    }
+                }
+                const std::string scope = !allow ? "deny"
+                    : (for_turn ? "turn" : (remember ? "session" : "once"));
+                const std::string scope_desc =
+                    !allow ? "拒绝当前命令（无放权覆盖）"
+                    : (for_turn ? "允许当前命令并自动放行本回合后续所有审批命令"
+                    : (remember ? "允许当前命令，并在本会话后续自动放行相同命令文本"
+                                : "仅允许当前这一条命令，不影响后续审批"));
                 result["resolved"] = true;
                 result["allowed"] = allow;
                 result["for_turn"] = for_turn;
                 result["remember"] = remember;
+                result["actor"] = actor;
+                result["answered_by"] = actor;
+                result["delegated"] = (actor != "human_ui");
+                result["scope"] = scope;
+                result["scope_description"] = scope_desc;
+                result["coverage"] = {
+                    {"mode", scope},
+                    {"current_command", cmd_text},
+                    {"all_subsequent_commands_in_turn", allow && for_turn},
+                    {"remembered_command_for_session",
+                     (allow && remember) ? nlohmann::json(cmd_text)
+                                         : nlohmann::json(nullptr)},
+                    {"trusted_commands_for_session", trusted_arr},
+                    {"delegated_external", actor != "human_ui"},
+                    {"summary", scope_desc}};
             } else if (std::strcmp(name, "permission.set") == 0) {
                 if (app->busy_ || !app->agent || !app->session_store) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -502,12 +549,16 @@ libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name
                 if (!mode) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
-                app->select_permission_mode(*mode);
+                const std::string prev_mode = std::string(jing::permission_mode_key(app->agent->permission_mode()));
+                const std::string actor = app->current_lap_actor();
+                app->select_permission_mode(*mode, actor);
                 if (app->agent->permission_mode() != *mode) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
                 result["mode"] =
                     std::string(jing::permission_mode_key(*mode));
+                result["previous_mode"] = prev_mode;
+                result["actor"] = actor;
             } else if (std::strcmp(name, "model.set") == 0) {
                 if (app->busy_ || !app->agent || !app->session_store) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -536,13 +587,15 @@ libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name
                 if (!known_model || !known_effort) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
-                app->select_model_settings(model, effort);
+                const std::string actor = app->current_lap_actor();
+                app->select_model_settings(model, effort, actor);
                 if (app->agent->model() != model ||
                     app->agent->reasoning_effort() != effort) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
                 result["model"] = model;
                 result["effort"] = effort;
+                result["actor"] = actor;
             } else if (std::strcmp(name, "session.new") == 0) {
                 if (!app->new_conversation()) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -849,6 +902,82 @@ libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name
         }
     }
 
+libliui_result LIBLIUI_CALL App::world_action_actor_result(
+        void *userdata, const char *node, const char *action,
+        const char *, char **out_result_json,
+        char **out_error_message) {
+    (void)action;
+    if (out_error_message != nullptr) *out_error_message = nullptr;
+    auto *app = static_cast<App *>(userdata);
+    if (app == nullptr || node == nullptr) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    const std::string_view nv(node);
+    const std::string actor = app->current_lap_actor();
+
+    auto make_json_result = [&](const nlohmann::json &j) -> libliui_result {
+        app->request_frame();
+        app->sync_world();
+        return copy_result(j, out_result_json);
+    };
+
+    if (nv == "jing.approval.allow" || nv == "jing.approval.allow_turn" ||
+        nv == "jing.approval.remember" || nv == "jing.approval.deny") {
+        if (app->approval_host_only_enabled()) return LIBLIUI_RESULT_INVALID_STATE;
+        if (!app->approval_command_) return LIBLIUI_RESULT_INVALID_STATE;
+        const bool allow = (nv != "jing.approval.deny");
+        const bool for_turn = (nv == "jing.approval.allow_turn");
+        const bool remember = (nv == "jing.approval.remember");
+        const std::string cmd_text = app->approval_command_.value_or("");
+        app->resolve_approval(allow, for_turn, remember, actor);
+        nlohmann::json trusted_arr = nlohmann::json::array();
+        {
+            std::lock_guard<std::mutex> lk(app->approval_mutex_);
+            for (const auto &tc : app->trusted_approval_commands_) {
+                trusted_arr.push_back(tc);
+            }
+        }
+        const std::string scope = !allow ? "deny"
+            : (for_turn ? "turn" : (remember ? "session" : "once"));
+        const std::string scope_desc =
+            !allow ? "拒绝当前命令（无放权覆盖）"
+            : (for_turn ? "允许当前命令并自动放行本回合后续所有审批命令"
+            : (remember ? "允许当前命令，并在本会话后续自动放行相同命令文本"
+                        : "仅允许当前这一条命令，不影响后续审批"));
+        return make_json_result({
+            {"resolved", true}, {"allowed", allow}, {"for_turn", for_turn},
+            {"remember", remember}, {"actor", actor}, {"answered_by", actor},
+            {"delegated", actor != "human_ui"}, {"scope", scope},
+            {"scope_description", scope_desc},
+            {"coverage", {
+                {"mode", scope}, {"current_command", cmd_text},
+                {"all_subsequent_commands_in_turn", allow && for_turn},
+                {"remembered_command_for_session",
+                 (allow && remember) ? nlohmann::json(cmd_text) : nlohmann::json(nullptr)},
+                {"trusted_commands_for_session", trusted_arr},
+                {"summary", scope_desc}}}});
+    }
+    if (nv.rfind("jing.permission.", 0) == 0) {
+        if (app->busy_ || !app->agent) return LIBLIUI_RESULT_INVALID_STATE;
+        const auto mode = jing::parse_permission_mode(std::string(nv.substr(std::string_view("jing.permission.").size())));
+        if (!mode) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        const std::string prev = std::string(jing::permission_mode_key(app->agent->permission_mode()));
+        app->select_permission_mode(*mode, actor);
+        if (app->agent->permission_mode() != *mode) return LIBLIUI_RESULT_INVALID_STATE;
+        return make_json_result({
+            {"mode", std::string(jing::permission_mode_key(*mode))},
+            {"previous_mode", prev}, {"actor", actor}});
+    }
+    if (nv.rfind("jing.model_option.", 0) == 0) {
+        if (app->busy_ || !app->agent) return LIBLIUI_RESULT_INVALID_STATE;
+        const std::string model(nv.substr(std::string_view("jing.model_option.").size()));
+        if (!jing::is_valid_model_id(model)) return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        const std::string effort = app->agent->reasoning_effort();
+        app->select_model_settings(model, effort, actor);
+        if (app->agent->model() != model) return LIBLIUI_RESULT_INVALID_STATE;
+        return make_json_result({{"model", model}, {"effort", effort}, {"actor", actor}});
+    }
+    return LIBLIUI_RESULT_UNSUPPORTED;
+}
+
 libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, const char *action, const char *args_json) {
         auto *app = static_cast<App *>(userdata);
         if (app == nullptr || node == nullptr || action == nullptr) {
@@ -980,7 +1109,15 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                     node_view == "jing.approval.allow_turn";
                 const bool remember =
                     node_view == "jing.approval.remember";
-                app->resolve_approval(allow, for_turn, remember);
+                app->resolve_approval(allow, for_turn, remember, app->current_lap_actor());
+                return finish();
+            }
+            if (node_view == "jing.agency_auth.allow" ||
+                node_view == "jing.agency_auth.deny") {
+                const bool allow_conn = (node_view == "jing.agency_auth.allow");
+                if (!app->agency_auth_queue_.empty()) {
+                    app->decide_agency_hello(app->agency_auth_queue_.front().request_id, allow_conn);
+                }
                 return finish();
             }
             if (node_view == "jing.question.skip") {
@@ -1432,7 +1569,7 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 if (!mode) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
-                app->select_permission_mode(*mode);
+                app->select_permission_mode(*mode, app->current_lap_actor());
                 if (!app->agent ||
                     app->agent->permission_mode() != *mode) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -1451,7 +1588,7 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 }
                 const std::string effort =
                     app->agent->reasoning_effort();
-                app->select_model_settings(model, effort);
+                app->select_model_settings(model, effort, app->current_lap_actor());
                 if (app->agent->model() != model) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
@@ -1474,7 +1611,7 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
                 const std::string model = app->agent->model();
-                app->select_model_settings(model, effort);
+                app->select_model_settings(model, effort, app->current_lap_actor());
                 if (app->agent->reasoning_effort() != effort) {
                     return LIBLIUI_RESULT_INVALID_STATE;
                 }
@@ -2364,7 +2501,10 @@ void App::install_agency_event_loop() {
                 std::chrono::milliseconds(250), std::chrono::milliseconds(250),
                 [this] {
                     if (host_ != nullptr && !shutting_down_.load()) {
+                        poll_agency_hello_authorizations();
                         (void)libliui_agency_host_tick(host_);
+                        poll_agency_hello_authorizations();
+                        if (world_dirty_) sync_world();
                     }
                 });
             if (t.has_value()) agency_atspi_timer_ = std::move(*t);
@@ -2391,7 +2531,15 @@ void App::teardown_agency_event_loop() {
     }
 
 void App::sync_world() {
-        if (world_ == nullptr || !world_dirty_) {
+        if (world_ == nullptr) {
+            return;
+        }
+        const bool ho_state_now = approval_host_only_enabled();
+        if (ho_state_now != last_approval_host_only_state_) {
+            last_approval_host_only_state_ = ho_state_now;
+            world_dirty_ = true;
+        }
+        if (!world_dirty_) {
             return;
         }
         const auto layout = compute_layout_snapshot(
@@ -3257,6 +3405,9 @@ void App::sync_world() {
                     button.bounds[2] = rect.width;
                     button.bounds[3] = rect.height;
                     button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                    if (approval_host_only_enabled()) {
+                        button.flags |= LIBLIUI_AGENCY_NODE_HOST_ONLY;
+                    }
                     button.actions = invoke_actions;
                     button.action_count = 1;
                     set_dynamic_node(button);
@@ -3282,6 +3433,38 @@ void App::sync_world() {
             add_approval_button(
                 "jing.approval.deny", approval_deny_rect(),
                 "拒绝", "拒绝当前等待确认的系统操作");
+        }
+        if (!agency_auth_queue_.empty()) {
+            const PendingAgencyAuth &front_auth = agency_auth_queue_.front();
+            libliui_agency_node_desc card{};
+            card.struct_size = static_cast<std::uint32_t>(sizeof(card));
+            card.id = "jing.agency_auth";
+            card.parent = "jing.window";
+            card.role = "dialog";
+            card.name = "Agent 连接授权请求";
+            const std::string desc_txt =
+                "PID " + std::to_string(front_auth.pid) + " 请求接入（profile=" +
+                front_auth.profile + "），队列剩余 " +
+                std::to_string(agency_auth_queue_.size()) + " 个";
+            card.description = desc_txt.c_str();
+            card.flags = LIBLIUI_AGENCY_NODE_HOST_ONLY;
+            set_dynamic_node(card);
+            const struct { const char *id; const char *label; const char *desc; } kAuthBtns[2] = {
+                {"jing.agency_auth.allow", "允许接入", "允许当前挂起的 Agent 连接通过握手"},
+                {"jing.agency_auth.deny", "拒绝接入", "拒绝当前挂起的 Agent 连接"}};
+            for (const auto &binfo : kAuthBtns) {
+                libliui_agency_node_desc b{};
+                b.struct_size = static_cast<std::uint32_t>(sizeof(b));
+                b.id = binfo.id;
+                b.parent = "jing.agency_auth";
+                b.role = "button";
+                b.name = binfo.label;
+                b.description = binfo.desc;
+                b.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE | LIBLIUI_AGENCY_NODE_HOST_ONLY;
+                b.actions = invoke_actions;
+                b.action_count = 1;
+                set_dynamic_node(b);
+            }
         }
         if (pending_question_) {
             const jing::UserQuestion &question = *pending_question_;

@@ -903,6 +903,9 @@ int run_rpc_mode(jing::AgentSettings settings,
             auto &es = *exec_store_ptr;
             std::string owner_key = rt_mgr_ptr && rt_mgr_ptr->find_slot(sid)
                                         ? rt_mgr_ptr->find_slot(sid)->current_owner_key() : std::string{};
+            if (!owner_key.empty() && owner_key.rfind("rpc_client:", 0) != 0) {
+                owner_key = "rpc_client:" + owner_key;
+            }
             auto slot = mr.create("approval", sid, "rt", std::string(command_text), owner_key);
             const std::string rid = slot->data.request_id;
             rt_emit_broadcast(rpcmsg::encode_approval_request(std::string(command_text), rid, sid));
@@ -934,6 +937,9 @@ int run_rpc_mode(jing::AgentSettings settings,
             auto &es = *exec_store_ptr;
             std::string owner_key = rt_mgr_ptr && rt_mgr_ptr->find_slot(sid)
                                         ? rt_mgr_ptr->find_slot(sid)->current_owner_key() : std::string{};
+            if (!owner_key.empty() && owner_key.rfind("rpc_client:", 0) != 0) {
+                owner_key = "rpc_client:" + owner_key;
+            }
             auto slot = mr.create("question", sid, "rt", qp, owner_key);
             const std::string rid = slot->data.request_id;
             rt_emit_broadcast(rpcmsg::encode_question_request(qp, rid, sid));
@@ -1434,7 +1440,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         if (rt_manager) {
             if (auto rt_cur = rt_manager->find_slot(store.current_id())) {
                 rt_cur->transfer_owner(successor->label,
-                                       client_key_of(successor),
+                                       ("rpc_client:" + client_key_of(successor)),
                                        successor->generation);
             }
         }
@@ -1814,7 +1820,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         if (type == rpcmsg::kCmdApproval) {
             const std::string req_rid = rpcmsg::read_string(command, "request_id");
             const bool allow = rpcmsg::decode_approval_allow(command);
-            const std::string actor = client_key_of(current_client);
+            const std::string actor = "rpc_client:" + client_key_of(current_client);
             jing::app::RpcModalRegistry::ResolveResult rr;
             if (!req_rid.empty()) {
                 rr = modal_registry.resolve(req_rid, allow, false, "", "",
@@ -1861,7 +1867,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             std::string text_ans;
             rpcmsg::decode_question(command, skipped, selected, text_ans);
             const std::string req_rid = rpcmsg::read_string(command, "request_id");
-            const std::string actor = client_key_of(current_client);
+            const std::string actor = "rpc_client:" + client_key_of(current_client);
             jing::app::RpcModalRegistry::ResolveResult rr;
             if (!req_rid.empty()) {
                 rr = modal_registry.resolve(req_rid, false, skipped, selected,
@@ -1998,6 +2004,9 @@ int run_rpc_mode(jing::AgentSettings settings,
                          "当前任务运行中，完成后再修改设置");
                 continue;
             }
+            const std::string before_perm_key_ss = std::string(jing::permission_mode_key(settings.permission_mode));
+            const std::string before_model_ss = settings.model;
+            const std::string before_effort_ss = settings.reasoning_effort;
             std::string next_model = settings.model;
             std::string next_effort = settings.reasoning_effort;
             jing::PermissionMode next_permission =
@@ -2092,6 +2101,15 @@ int run_rpc_mode(jing::AgentSettings settings,
                 (void)rt->update_model_settings(settings.model, settings.reasoning_effort, settings.provider);
                 (void)rt->update_permission_mode(std::string(jing::permission_mode_key(settings.permission_mode)));
             }
+            const std::string rpc_actor = "rpc_client:" + client_key_of(current_client);
+            (void)exec_store.append_to(
+                set_sid, jing::Entry::Channel::system, jing::Entry::Kind::process,
+                "设置 · 变更留痕",
+                "permission_mode: " + before_perm_key_ss + " -> " +
+                    std::string(jing::permission_mode_key(next_permission)) +
+                    ", model: " + before_model_ss + " -> " + next_model +
+                    ", reasoning_effort: " + before_effort_ss + " -> " + next_effort +
+                    " | actor=" + rpc_actor);
             broadcast_state();
             response(id, true,
                      {{"model", settings.model},
@@ -2099,7 +2117,8 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"web_chat_mode", settings.web_chat_mode},
                       {"permission_mode",
                        std::string(jing::permission_mode_key(
-                           settings.permission_mode))}});
+                           settings.permission_mode))},
+                      {"actor", rpc_actor}});
             continue;
         }
         if (type == rpcmsg::kCmdSessionList) {
@@ -2672,6 +2691,7 @@ int main(int argc, char **argv) {
     std::string search_endpoint;
     std::string mode;
     std::string agency_socket;
+    bool agency_ask = false;
     std::string unix_socket;
     std::string unix_host;
     std::string remote_session_host;
@@ -2717,6 +2737,10 @@ int main(int argc, char **argv) {
         }
         if (argument == "--rpc") {
             mode = "rpc";
+            continue;
+        }
+        if (argument == "--agency-ask") {
+            agency_ask = true;
             continue;
         }
         if (argument == "--agency" && i + 1 < argc) {
@@ -4129,7 +4153,7 @@ int main(int argc, char **argv) {
     app.focus_composer();
     (void)window->request_frame();
     if (!agency_socket.empty() || atspi_requested) {
-        if (!app.attach_agency(agency_socket, atspi_requested)) {
+        if (!app.attach_agency(agency_socket, atspi_requested, agency_ask)) {
             std::fprintf(stderr, "jing Agency unavailable\n");
             return 1;
         }
