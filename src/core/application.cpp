@@ -349,7 +349,8 @@ extern "C" libliui_result libliui_core_application_run(libliui_core_application 
     } catch (const std::bad_alloc &) {
         result = LIBLIUI_RESULT_OUT_OF_MEMORY;
     } catch (const std::exception &error) {
-        libliui::log::error("libliui_core_application_run failed: {}", error.what());
+        libliui::log::ContextScope loop_ctx({}, {}, "core-event-loop");
+        libliui::log::error_mod("core", "libliui_core_application_run failed: {}", error.what());
         result = LIBLIUI_RESULT_PLATFORM;
     } catch (...) {
         result = LIBLIUI_RESULT_INTERNAL;

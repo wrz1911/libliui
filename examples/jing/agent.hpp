@@ -793,7 +793,8 @@ private:
               std::string session_id = {}) const;
     [[nodiscard]] bool run_turn_impl(
         std::string_view wish,
-        const std::vector<AgentMediaDescriptor> &media);
+        const std::vector<AgentMediaDescriptor> &media,
+        std::string_view turn_req_id);
     // 执行一轮 assistant 消息携带的全部 tool_calls（ARCH-5 从 run_turn_impl 拆出）：
     // 相邻白名单只读工具并发执行、按原始顺序落历史；其余工具原串行语义执行。
     // 返回 true 继续下一 step，返回 false 终止整个 run_turn_impl。

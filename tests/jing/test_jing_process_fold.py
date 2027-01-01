@@ -19,11 +19,10 @@ PROCESS_LINES = 400
 
 
 def load_agency_helpers():
-    path = Path(__file__).with_name("test_jing_agency.py")
-    spec = importlib.util.spec_from_file_location("jing_agency_test", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+    import testkit
+    return testkit
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -69,6 +68,9 @@ def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_jing_process_fold.py <jing>", file=sys.stderr)
         return 2
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from testkit.kwin_sandbox import ensure_isolated_display
+    ensure_isolated_display()
     if not os.environ.get("WAYLAND_DISPLAY"):
         print("SKIP: no Wayland session")
         return 0

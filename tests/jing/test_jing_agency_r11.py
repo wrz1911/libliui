@@ -11,7 +11,10 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_jing_agency import Agent, connect_with_retry
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from testkit import Agent, connect_with_retry
 
 
 
@@ -76,6 +79,9 @@ class PushClient:
 
 
 def run_r11_gui_checks(binary: str) -> None:
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from testkit.kwin_sandbox import ensure_isolated_display
+    ensure_isolated_display()
     if not os.environ.get("WAYLAND_DISPLAY"):
         raise RuntimeError("test_jing_agency_r11 requires Wayland session")
     tmp = tempfile.TemporaryDirectory(prefix="jing-r11-gui-")

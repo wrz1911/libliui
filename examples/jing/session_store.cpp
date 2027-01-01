@@ -3092,6 +3092,8 @@ bool SessionStore::record_usage_ledger(
         return db_ != nullptr;
     }
     if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        const auto &first = records.front();
+        libliui::log::ContextScope lctx(first.session_id.empty() ? current_id_ : first.session_id, "", first.request_id);
         libliui::log::warn_mod("storage", "usage_ledger BEGIN IMMEDIATE failed: {}", db_ ? sqlite3_errmsg(db_) : "null-db");
         return false;
     }
@@ -3138,6 +3140,8 @@ bool SessionStore::record_usage_ledger(
     }
     sqlite3_finalize(raw);
     if (!ok || !exec_sql(db_, "COMMIT;")) {
+        const auto &first = records.front();
+        libliui::log::ContextScope lctx(first.session_id.empty() ? current_id_ : first.session_id, "", first.request_id);
         libliui::log::warn_mod("storage", "usage_ledger INSERT/COMMIT failed ok={} err={}", static_cast<int>(ok), db_ ? sqlite3_errmsg(db_) : "null-db");
         (void)exec_sql(db_, "ROLLBACK;");
         return false;

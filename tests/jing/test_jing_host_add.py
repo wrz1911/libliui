@@ -20,7 +20,10 @@ import tempfile
 import time
 from pathlib import Path
 
-from test_jing_agency import Agent, connect_with_retry, wait_for
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from testkit import Agent, connect_with_retry, wait_for
 
 
 def node(nodes: list[dict], node_id: str) -> dict | None:
@@ -39,6 +42,9 @@ def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_jing_host_add.py <jing>", file=sys.stderr)
         return 2
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from testkit.kwin_sandbox import ensure_isolated_display
+    ensure_isolated_display()
     if not os.environ.get("WAYLAND_DISPLAY"):
         print("SKIP: no Wayland session")
         return 0

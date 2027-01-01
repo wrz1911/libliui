@@ -246,6 +246,12 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(jing.recovery_ui PROPERTIES TIMEOUT 40)
     # Formerly orphan Python tests: 8 run headless over --mode rpc with isolated
     # temporary JING_STATE_DIR; contract needs Wayland (SKIP: without WAYLAND_DISPLAY).
+    libliui_add_test(NAME jing.testkit_f3
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_testkit_f3.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.testkit_f3 PROPERTIES TIMEOUT 150
+        RESOURCE_LOCK libliui_gui_display)
     foreach(_case IN ITEMS
             auth_401
             contract

@@ -117,7 +117,8 @@
         "LIBLIUI_BUILD_UNIXD": "ON",
         "LIBLIUI_BUILD_DESKTOP": "ON",
         "LIBLIUI_BUILD_TRAY": "ON",
-        "LIBLIUI_BUILD_JING": "ON"
+        "LIBLIUI_BUILD_JING": "ON",
+        "LIBLIUI_BUILD_IMAGE": "OFF"
       }
     },
     {
@@ -135,7 +136,8 @@
         "LIBLIUI_BUILD_UNIXD": "ON",
         "LIBLIUI_BUILD_DESKTOP": "ON",
         "LIBLIUI_BUILD_TRAY": "ON",
-        "LIBLIUI_BUILD_JING": "ON"
+        "LIBLIUI_BUILD_JING": "ON",
+        "LIBLIUI_BUILD_IMAGE": "OFF"
       }
     },
     {

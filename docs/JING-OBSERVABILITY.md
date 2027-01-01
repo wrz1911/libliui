@@ -47,12 +47,37 @@ ASan/UBSan/TSan 与 1 小时连续模拟负载）。
 ### 1.3 线程关联上下文（ContextScope）
 
 `libliui::log::ContextScope` 在构造时绑定当前线程的 `session_id`/`turn_id`/`request_id`
-（支持嵌套：空参数保留外层值，析构恢复外层值）。`Agent::run_turn_impl` 在回合入口绑定
-`session_id` 与回合 `turn_id`；`ModelRunner::run_with_retries` 在每次逻辑模型请求链入口
-绑定关联 `request_id`（`mr-N`），使「发起 → 重试 → fallback」共享同一关联 ID。
-内层 `run_once`（如 GUI `run_bridge_model` 内嵌的 `ModelRunner::run_once`）通过
-线程级 `ModelLogScopeGuard` 去重，保证一次真实模型尝试只输出一条 `model.request.start`
-和一条 `model.ttft` 包装日志。
+（支持嵌套：空参数保留外层值，析构恢复外层值）。F3 起景的关联链口径如下：
+- `Agent::run_turn_with_media` 在**回合入口一次性捕获不可变 `origin_sid`**（不在回合中途
+  动态重读 `current_session_id()`），生成 `turn_id`（`t-N`）与回合级关联 `request_id`
+  （`turn_req_id = t-N-req`）建立 `ContextScope` 包住整个回合；
+- `ModelRunner::run_with_retries` 新增可选参数 `correlation_id`：景主模型循环显式传
+  `turn_req_id` 作为关联 `request_id`（而非只生成 `mr-N`），使「`turn.start` →
+  `model.chain.begin` → `model.request.start` → `model.retry` → `model.stream_broken`」
+  共享同一非空 `sid`/`turn`/`req` 三元组；内部自增 id `mr-N` 仍保留在 `model.chain.begin`
+  日志的 `mr_id` 字段中用于区分内部 ModelRunner 实例；
+- 断流保全结果（`partial_stream_preserved=true`）在 `ModelRunner` 与 `Agent` 层均会输出
+  `model.stream_broken` WARN 日志，不再被 `r.has_value()` 分支吞掉成只有 `model.ttft`。
+- 其它补齐的 scope/结构化日志：RPC `compact` worker（按捕获的 `compact_sid` 与独立
+  `turn_id` 建立 `ContextScope`，输出 `compact.begin`/`compact.end`/`compact.failed`）；
+  GUI 与 RPC 审批挂起与完成（输出 `approval.pending`/`approval.resolved` 带 `sid` 与
+  `channel`/`allowed`）；`usage_ledger` 写失败 WARN 附带显式 `sid` 与 `request_id`；
+  core 全局事件循环异常标注 `request_id=core-event-loop`（不伪造会话 sid）。
+内层 `run_once` 仍通过线程级 `ModelLogScopeGuard` 去重，保证一次真实模型尝试只输出一条
+`model.request.start` 和一条 `model.ttft` 包装日志。
+
+### 1.3.1 `journal_query` 非 journald（stderr）日志回落（F3）
+
+当本进程日志走 stderr（非 journald socket，即 `JOURNAL_STREAM` 为空或 fd 2 非 socket 且未
+强制 `LIBLIUI_LOG_JOURNAL=1`）或显式设 `JING_LOG_SOURCE=stderr` 时，`journal_query` 自动
+回落读取 stderr 日志文件（找不到文件再回退尝试 journald，找不到时报错）：
+- 文件定位优先级：环境变量 `JING_LOG_FILE` → `/proc/self/fd/2` 指向的普通文件（即宿主
+  把 stderr 重定向到的日志文件）→ `$JING_STATE_DIR/stderr.log`；
+- 解析 stderr 行的 `LEVEL`、`[module]` 与 `sid=`/`turn=`/`req=` 前缀字段；结果 JSON 新增
+  顶层 `source`（`stderr_file` 或 `journald`）与 `log_file`，以及每条目的 `session_id`、
+  `turn_id`、`request_id`、`module` 字段（journald 分支也同步填同名 journal 字段）；
+- 仍支持 `query`（子串过滤，`sid`/`turn`/`req` 亦在文本中可搜）、`priority`、`since`/`until`
+  与 `limit`/`timeout_ms` 约束；最多读文件末尾 8 MiB 防止大文件扫描超时。
 
 ### 1.4 模型链关键状态结构化日志
 

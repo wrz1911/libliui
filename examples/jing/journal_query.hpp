@@ -42,6 +42,10 @@ struct JournalEntry {
     std::int32_t priority = 6;
     std::string message;
     bool message_truncated = false;
+    std::string session_id;
+    std::string turn_id;
+    std::string request_id;
+    std::string module;
 };
 
 struct JournalResult {
@@ -49,6 +53,8 @@ struct JournalResult {
     bool truncated = false;
     bool timed_out = false;
     std::string current_boot_id;
+    std::string source = "journald";
+    std::string log_file;
 };
 
 [[nodiscard]] std::expected<JournalResult, std::string>

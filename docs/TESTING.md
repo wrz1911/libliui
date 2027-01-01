@@ -73,6 +73,46 @@
   默认开关，专用于覆盖 `render.snapshot format=png` 正分支（此 preset 下
   `jing.agency` 自动带 `LIBLIUI_EXPECT_PNG=1`）。
 
+## 0.2 `tests/testkit` 统一测试底座与默认桌面隔离（F3）
+
+为避免每个测试重写假模型、借其它测试文件的脚手架、或直接连用户桌面，F3 建立
+共享包 `tests/testkit/`（纯 Python 标准库，`sys.path.insert` 指向 `tests/` 后 `from testkit import ...`）：
+
+- `VirtualKWinSandbox` / `ensure_isolated_display()`（`kwin_sandbox.py`）：私有 `XDG_RUNTIME_DIR`
+  与配置目录、唯一 socket 名（含 UUID 防 `.lock` 撞车）、清除外层 `WAYLAND_DISPLAY`/
+  `WAYLAND_SOCKET`/`DISPLAY`/`XAUTHORITY`、等 socket 就绪超时打日志尾部、退出按进程组
+  SIGTERM→SIGKILL 并只删自身 `mkdtemp` 目录。`sb.assert_process_on_sandbox(pid)` 读
+  `/proc/<pid>/environ` 铁证被测进程连的是沙箱虚拟 socket（内置 exec 后 environ 就绪等待）。
+- **景 GUI 测试默认桌面安全**：所有含 `WAYLAND_DISPLAY` 检查的景 GUI 测试默认调用
+  `ensure_isolated_display()` 自动在独立虚拟 KWin 沙箱里运行（即使外层有 `WAYLAND_DISPLAY`
+  或没有 Wayland 显示）——不再直连用户桌面 `wayland-1`，也不因无头而无谓全 SKIP；
+  只有显式 `JING_TEST_USE_CURRENT_DISPLAY=1` 才允许使用调用者当前桌面；无 `kwin_wayland`
+  环境打印 `SKIP:` 由 CTest 如实标 Skipped。
+- `FakeModelServer`（`fake_model.py`）：标准 `ThreadingHTTPServer` 假 OpenAI 服务，支持自定义
+  handler `(request, index_1based, ctx) -> spec`（SSE 分片/慢流/`length`/`content_filter`/
+  `tool_calls`/429+`Retry-After`/503/中途 `abort` TCP RST 断流），自动按请求字节估算
+  `prompt_tokens`（`len(raw)//4`），只在完整发出且未 BrokenPipe 时记 `completed_requests`
+  供台账对账。断流 `abort=True` 会自动截掉收尾 `finish_reason`/`usage` chunk 并发 TCP RST。
+- `LapWorld` 与 `Agent`/`connect_with_retry`/`wait_for`（`lap_client.py`）：`LapWorld` 基于 F2
+  防串台 `LapClient` 提供 `act`/`command`（解包业务结果）/`node`/`wait_node`/`wait_value`/
+  `click_node`/`assert_ids_present`/`assert_no_overlap`/`check_png` 等高层断言原语；
+  `Agent` 兼容返回 `{"result": ...}` 外壳但底层同样走防串台 `LapClient`。
+  **禁止再从其它 `test_jing_*.py` import 脚手架**（原 14 个借 `test_jing_agency` 的测试
+  已全部改从 `testkit` 导入）。
+- `record_repro` / `replay_repro`（`repro_pack.py`）：最小故障复现包 v1，录制 `steps.jsonl`、
+  `events.jsonl`、`model_trace.jsonl`（实际发出的 HTTP 状态/headers/响应字节）、`stderr.log`、
+  台账汇总与关键 World 业务摘要；回放时在全新临时 state/沙箱里按**请求顺序索引**原样
+  回放响应字节（含录制时的 `usage` 值），严格核对台账 COUNT 与 token 差为 0。
+- `test_jing_testkit_f3.py`（CTest `jing.testkit_f3`）覆盖：外层 `WAYLAND_DISPLAY=wayland-1`
+  干扰下桌面隔离与正式库 mtime 不变、毫秒首字节超时重试、断流同三元组日志链、复现包
+  含 `act` 与模型回合录制回放对账误差为 0。
+- 超时与退避分支用现成毫秒环境参数缩短（`JING_MODEL_FIRST_BYTE_TIMEOUT_MS`、
+  `JING_MODEL_STREAM_IDLE_TIMEOUT_MS`、`JING_MODEL_RETRY_LIMIT`、
+  `JING_MODEL_RETRY_BACKOFF_MS`、`JING_MODEL_RETRY_MAX_BACKOFF_MS`），不依赖 `time.control`。
+- 确定性 preset 提醒：`jing`/`jing-release` 已显式声明 `LIBLIUI_BUILD_IMAGE: OFF`——
+  CMake preset 的 `cacheVariables` 未显式写 `OFF` 的布尔开关会被本地 CMakeCache 历史残留
+  污染（曾致 `build-jing-release` 意外带 `IMAGE=ON`），写 preset 默认开关必须显式写出。
+
 ## 1. 基线
 
 - Linux 唯一支持目标与硬基线：Clang 23+、C++26、systemd、Wayland、Vulkan；

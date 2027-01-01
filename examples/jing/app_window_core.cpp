@@ -1,4 +1,5 @@
 #include "app_window.hpp"
+#include "core/log.hpp"
 #include <sqlite3.h>
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
@@ -2142,6 +2143,12 @@ bool App::request_approval_for(const std::shared_ptr<SessionTag> &tag, std::stri
                 .session_id = request->session_id,
                 .approval_request = request});
         }
+        {
+            libliui::log::ContextScope appr_ctx(request->session_id, "", "");
+            libliui::log::info_mod("jing.approval",
+                                   "approval.pending channel=gui command_chars={}",
+                                   request->command.size());
+        }
         wake_ui();
         std::unique_lock lock(approval_mutex_);
         approval_cv_.wait(lock, [&] {
@@ -2153,6 +2160,12 @@ bool App::request_approval_for(const std::shared_ptr<SessionTag> &tag, std::stri
                              !(tagged && tagged->stop_requested());
         if (approval_active_ == request) {
             approval_active_.reset();
+        }
+        lock.unlock();
+        {
+            libliui::log::ContextScope appr_ctx(request->session_id, "", "");
+            libliui::log::info_mod("jing.approval",
+                                   "approval.resolved channel=gui allowed={}", allowed);
         }
         return allowed;
     }

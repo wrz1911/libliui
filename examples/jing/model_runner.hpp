@@ -104,7 +104,8 @@ public:
         const std::function<void(nlohmann::json &, const std::string &)>
             &apply_candidate_route,
         const ModelDeltaFn &on_delta,
-        std::function<bool()> cancelled, const Hooks &hooks = {}) const;
+        std::function<bool()> cancelled, const Hooks &hooks = {},
+        std::string_view correlation_id = {}) const;
 
 private:
     StreamFn stream_;

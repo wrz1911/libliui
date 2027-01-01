@@ -1,4 +1,5 @@
 #include <sqlite3.h>
+#include "core/log.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -879,10 +880,19 @@ int run_rpc_mode(jing::AgentSettings settings,
                 emit(request);
             }
         }
+        const std::string appr_sid = store.current_id();
+        {
+            libliui::log::ContextScope appr_ctx(appr_sid, "", "");
+            libliui::log::info_mod("jing.approval",
+                                   "approval.pending channel=rpc command_chars={}",
+                                   command.size());
+        }
         std::unique_lock lock(approval_mutex);
         if (shutting_down.load() ||
             (agent && agent->stop_requested())) {
             approval_pending = false;
+            libliui::log::info_mod("jing.approval",
+                                   "approval.resolved channel=rpc allowed=false reason=abort");
             return false;
         }
         approval_cv.wait(lock, [&] {
@@ -893,6 +903,11 @@ int run_rpc_mode(jing::AgentSettings settings,
             approval_granted && !shutting_down.load() &&
             !(agent && agent->stop_requested());
         approval_pending = false;
+        {
+            libliui::log::ContextScope appr_ctx(appr_sid, "", "");
+            libliui::log::info_mod("jing.approval",
+                                   "approval.resolved channel=rpc allowed={} actor=rpc_owner", allowed);
+        }
         return allowed;
     };
     auto question = [&](const jing::UserQuestion &value)
@@ -2122,11 +2137,17 @@ int run_rpc_mode(jing::AgentSettings settings,
             // 完成后 post 回主循环给原请求连接发 response（保持客户端等待 response 的协议兼容）。
             auto compact_client = current_client;
             const nlohmann::json compact_reply_id = id;
+            const std::string compact_sid = store.current_id();
+            static std::atomic<std::uint64_t> compact_log_seq{1};
+            const std::string compact_turn_id =
+                "compact-" + std::to_string(compact_log_seq.fetch_add(1, std::memory_order_relaxed));
             set_owner(requester_generation, requester_label);
             compact_running.store(true);
             running.store(true);
             broadcast_state();
-            worker = std::thread([&, compact_client, compact_reply_id]() mutable {
+            worker = std::thread([&, compact_client, compact_reply_id, compact_sid, compact_turn_id]() mutable {
+                libliui::log::ContextScope compact_log_ctx(compact_sid, compact_turn_id, compact_turn_id + "-req");
+                libliui::log::info_mod("jing.compact", "compact.begin");
                 bool compacted = false;
                 std::string err_text;
                 try {
@@ -2142,6 +2163,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                 } catch (...) {
                     compacted = false;
                     err_text = "压缩上下文失败";
+                }
+                if (compacted) {
+                    libliui::log::info_mod("jing.compact", "compact.end ok=true");
+                } else {
+                    libliui::log::warn_mod("jing.compact", "compact.failed err_chars={}", err_text.size());
                 }
                 post_to_main_loop([&, compact_client, compact_reply_id, compacted, err_text]() mutable {
                     compact_running.store(false);

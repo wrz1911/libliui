@@ -46,6 +46,9 @@ def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_jing_atspi.py <jing>", file=sys.stderr)
         return 2
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from testkit.kwin_sandbox import ensure_isolated_display
+    ensure_isolated_display()
     if not os.environ.get("WAYLAND_DISPLAY"):
         return skip("no Wayland session")
 

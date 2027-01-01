@@ -2,7 +2,7 @@
 
 > **当前生效契约（2027-01-02 大整理重写）**。本文件只写**现在唯一生效**的规则、基线与仍然有效的工程教训，
 > 不再叠「本条优先级高于下文」的补丁句，以保证 LLM 读到的口径单一、无歧义。
-> 本文件刻意保持精炼（约 45KB，远低于约 65KB 的注入截断上限），确保每次会话注入时完整可见——**后续新增内容请优先写进对应专题文档，
+> 本文件刻意保持精炼（约 46KB，远低于约 65KB 的注入截断上限），确保每次会话注入时完整可见——**后续新增内容请优先写进对应专题文档，
 > 只把跨会话必须常驻的硬约束与普适红线留在这里，不要把逐批流水账继续堆进本文件**。
 > 整理前的 711 KB 全量历史原件（含 R1~R12 与 B 轮逐批细节、前人调研链接）完整存档于
 > [`docs/history/AGENTS-FULL-LOG-2027-01-02.md`](docs/history/AGENTS-FULL-LOG-2027-01-02.md)；文档导航见 [`docs/README.md`](docs/README.md)。
@@ -151,6 +151,7 @@
      超时用 `os.killpg(proc.pid, signal.SIGKILL)` 清理整个进程组并打印异常）：否则外层 bash 超时被杀会丢弃已捕获 stdout，
      出现 `exitCode=0 + 空输出` 的假成功。工具长任务超约 60s 被 promote 为后台 job 时，用 `tools.job_output(job_id, {wait:true, timeout_ms})` 收取；
   6. 全屏几何测试用景官方参数 `--fullscreen`（KWin `--width/--height` 只钳小不撑大）；测试结束核对虚拟 KWin 与其子进程全部退出。
+- **景 GUI 测试默认沙箱隔离（F3 起）**：`tests/jing` 含 `WAYLAND_DISPLAY` 检查的脚本默认通过 `ensure_isolated_display()` 自动在私有 `VirtualKWinSandbox` 里跑——**不再直连外层 `WAYLAND_DISPLAY`，无外层 Wayland 但有 `kwin_wayland` 时也真跑**（只有显式 `JING_TEST_USE_CURRENT_DISPLAY=1` 才用当前桌面；无 `kwin_wayland` 如实 `SKIP:`）；
 - 有 Wayland 测试需求的 Python 脚本可在虚拟 KWin 会话内运行；`test_jing_agency.py` 正常通过时 stdout 为 0 字节、`rc=0`，勿误判空输出为异常。
 
 ### 5.3 进程与临时目录清理红线（防自杀、防误杀并行测试）
@@ -265,6 +266,8 @@
   定位源码函数必须读到闭合 `}`（曾因漏读文件末尾 10 行的外扩焦点环多查数轮）；`string_view` 结构字段绝不赋临时 `std::string`（留意 `-Wdangling-assignment-gsl`）；
 
 - **构建与测试目标一致性**：全仓当前未开启 C++ Modules（无 `CXX_MODULES`/`SCAN_FOR_MODULES`）；验证修复必须同时重编测试 target 并确认新二进制生效（防 B-746 拿旧测试假跑），不靠临时改回原文做 A/B 对比。
+- **测试底座统一 `tests/testkit`（F3）与 CMake cache 防坑**：写测试统一用 `testkit`（`VirtualKWinSandbox`/`FakeModelServer`/`LapWorld`/`Agent`/`record_repro`/`replay_repro`），**禁止再从其它 `test_jing_*.py` import 脚手架**（14 个原借用脚本已改 testkit）。CMake preset 的 `cacheVariables` 未显式写 `OFF` 的布尔开关会被本地 CMakeCache 历史残留污染（`build-jing-release` 曾残留 `IMAGE=ON` 导致 `jing.agency` 正负分支翻转）——默认开关必须在 preset 里显式写出。
+- **假模型断流模拟与日志关联（F3）**：模拟「流中途断掉」必须**只发正文 delta chunk、截掉 `finish_reason`/`usage` 收尾 chunk 并发 TCP RST**（`SO_LINGER` l_onoff=1/l_linger=0 后 close）——若发了 `finish_reason` 或只发温和 FIN，景会按正常完成/正常 EOF 收尾（`r.has_value()` 为 true）而不走 `!response` 断流保全。景回合日志用入口捕获的 `origin_sid` + `t-N`/`t-N-req` 作为 `sid`/`turn`/`req` 关联整轮（含 `model.stream_broken`），`mr_id=mr-N` 作内部 id 字段；`journal_query` 在非 journald/stderr 模式下自动回落读 stderr 日志文件（`JING_LOG_FILE`/`/proc/self/fd/2` 普通文件/`$JING_STATE_DIR/stderr.log`）并输出 `session_id`/`turn_id`/`request_id`/`module` 字段。
 - **压测与对账防假阳性/假警报**：
   - 假模型 prompt 里写进完整「完成标记」会随用户消息回显/历史回传造成 0.5ms 假命中——标记/nonce 必须只在模型回复中出现且每次随机，nonce 解析正则包含 `-`；
   - 假模型的 `usage.prompt_tokens` 必须按实际输入规模估算（如 `len(raw)//4`），恒报几十 token 会让自动压缩永不触发、历史涨到上万条撑爆 RSS；

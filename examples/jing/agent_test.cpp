@@ -5,6 +5,11 @@
 #include "session_store.hpp"
 #include "tool_store.hpp"
 #include "model_runner.hpp"
+#include "journal_query.hpp"
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include "model_catalog.hpp"
 #include "landlock_sandbox.hpp"
 #include <libliui/desktop/desktop.h>
@@ -10523,8 +10528,92 @@ int main() {
         }
         check(all_logs.find("sid=sess-r12-normal") != std::string::npos &&
               all_logs.find("turn=t-") != std::string::npos &&
-              all_logs.find("req=mr-") != std::string::npos,
-              "R12 model logs carry session_id / turn_id / request_id correlation fields");
+              all_logs.find("req=") != std::string::npos &&
+              all_logs.find("mr_id=mr-") != std::string::npos,
+              "R12/F3 model logs carry sid/turn/req fields and keep mr-N internal id");
+        {
+            // Extract correlation fields from the sess-r12-normal request.start line
+            // and verify model.chain.begin / turn.start / stream or finish share them.
+            std::string norm_req;
+            std::string norm_turn;
+            std::istringstream iss(all_logs);
+            std::string ln;
+            auto field_after = [](const std::string &line, const std::string &key) -> std::string {
+                const std::string pat = key + "=";
+                const auto pos = line.find(pat);
+                if (pos == std::string::npos) return {};
+                const auto end = line.find(' ', pos + pat.size());
+                return line.substr(pos + pat.size(), end == std::string::npos ? std::string::npos : end - pos - pat.size());
+            };
+            while (std::getline(iss, ln)) {
+                if (ln.find("sid=sess-r12-normal") != std::string::npos &&
+                    ln.find("model.request.start") != std::string::npos && norm_req.empty()) {
+                    norm_req = field_after(ln, "req");
+                    norm_turn = field_after(ln, "turn");
+                }
+            }
+            check(!norm_req.empty() && !norm_turn.empty(),
+                  "F3 turn log request.start has non-empty req and turn ids");
+            std::size_t same_triple = 0;
+            std::istringstream iss2(all_logs);
+            while (std::getline(iss2, ln)) {
+                if (ln.find("sid=sess-r12-normal") != std::string::npos &&
+                    ln.find("turn=" + norm_turn) != std::string::npos &&
+                    ln.find("req=" + norm_req) != std::string::npos) {
+                    ++same_triple;
+                }
+            }
+            check(same_triple >= 3,
+                  "F3 multiple model logs share identical sid/turn/req chain identifiers");
+        }
+
+        // F3: journal_query stderr fallback when JING_LOG_SOURCE=stderr / JING_LOG_FILE set.
+        {
+            char tmpl[] = "/tmp/libliui-jq-stderr-XXXXXX";
+            char *d = ::mkdtemp(tmpl);
+            check(d != nullptr, "journal_query stderr test temp dir created");
+            if (d != nullptr) {
+                const std::string log_file = std::string(d) + "/stderr.log";
+                {
+                    std::ofstream out(log_file, std::ios::binary);
+                    out << "2027-01-02 05:00:01.123 INFO [model] sid=sess-jq-1 turn=t-jq-1 req=t-jq-1-req model.request.start model=fake\n";
+                    out << "2027-01-02 05:00:01.456 WARN [model] sid=sess-jq-1 turn=t-jq-1 req=t-jq-1-req model.stream_broken model=fake\n";
+                    out << "2027-01-02 05:00:01.789 INFO [core] sid=other-sess turn=t-other req=r-other unrelated line\n";
+                }
+                ::setenv("JING_LOG_SOURCE", "stderr", 1);
+                ::setenv("JING_LOG_FILE", log_file.c_str(), 1);
+                jing::JournalQuery jq;
+                jq.query = "stream_broken";
+                jq.limit = 10;
+                auto qr = jing::query_journal(jq);
+                check(qr.has_value() && qr->source == "stderr_file" && qr->entries.size() == 1,
+                      "journal_query stderr fallback finds matching stderr line");
+                if (qr.has_value() && qr->entries.size() == 1) {
+                    check(qr->entries[0].session_id == "sess-jq-1" &&
+                          qr->entries[0].turn_id == "t-jq-1" &&
+                          qr->entries[0].request_id == "t-jq-1-req" &&
+                          qr->entries[0].module == "model" &&
+                          qr->entries[0].priority == 4,
+                          "journal_query stderr fallback parses sid/turn/req/module/priority");
+                    const std::string jout = jing::journal_result_json(*qr);
+                    check(jout.find("\"source\":\"stderr_file\"") != std::string::npos &&
+                          jout.find("\"turn_id\":\"t-jq-1\"") != std::string::npos,
+                          "journal_result_json serializes stderr source and turn_id fields");
+                }
+                jq.query = "turn=t-jq-1";
+                auto qr2 = jing::query_journal(jq);
+                check(qr2.has_value() && qr2->entries.size() == 2,
+                      "journal_query stderr fallback substring filter matches turn across 2 lines");
+                jq.priority = 3;
+                auto qr3 = jing::query_journal(jq);
+                check(qr3.has_value() && qr3->entries.empty(),
+                      "journal_query stderr fallback honors priority threshold");
+                ::unsetenv("JING_LOG_SOURCE");
+                ::unsetenv("JING_LOG_FILE");
+                std::error_code rm_ec;
+                std::filesystem::remove_all(std::filesystem::path(d), rm_ec);
+            }
+        }
         check(all_logs.find(kSecretTok) == std::string::npos,
               "R12 model logs NEVER contain API key/token plaintext");
 

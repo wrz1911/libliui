@@ -182,6 +182,12 @@ ModelTurnResult ModelRunner::run_once(
             "model", "model.ttft model={} ttfb_us={} http_status={} total_ms={} num_connects={}",
             request.value("model", settings.model), local_diag.ttfb_us,
             local_diag.http_status, out.last_elapsed_ms, local_diag.num_connects);
+        if (log_scope_guard.outer && r->value("partial_stream_preserved", false)) {
+            libliui::log::warn_mod(
+                "model", "model.stream_broken preserved=1 model={} http_status={} elapsed_ms={} mr_id=runner-preserved",
+                request.value("model", settings.model), local_diag.http_status,
+                out.last_elapsed_ms);
+        }
     } else if (log_scope_guard.outer && local_diag.http_status == 200 &&
                local_diag.error_kind != ModelErrorKind::cancelled && !empty_response) {
         // HTTP 200 流式响应建立后中断（断流/EOF/流内错误，区别于连接阶段失败）
@@ -235,7 +241,7 @@ ModelTurnResult ModelRunner::run_with_retries(
     const std::function<void(nlohmann::json &, const std::string &)>
         &apply_candidate_route,
     const ModelDeltaFn &on_delta, std::function<bool()> cancelled,
-    const Hooks &hooks) const {
+    const Hooks &hooks, std::string_view correlation_id) const {
     std::vector<std::string> candidates = candidate_models;
     if (candidates.empty()) {
         candidates.push_back(request.value("model", settings.model));
@@ -264,9 +270,15 @@ ModelTurnResult ModelRunner::run_with_retries(
     };
 
     static std::atomic<std::uint64_t> mr_turn_seq{1};
-    const std::string corr_req_id =
+    const std::string mr_internal_id =
         "mr-" + std::to_string(mr_turn_seq.fetch_add(1, std::memory_order_relaxed));
+    // Use the caller-supplied correlation id (turn_req_id) as request_id so
+    // model requests, retries and stream_broken share one correlation chain.
+    const std::string corr_req_id = correlation_id.empty() ? mr_internal_id
+                                                           : std::string(correlation_id);
     libliui::log::ContextScope mr_log_ctx("", "", corr_req_id);
+    libliui::log::info_mod("model", "model.chain.begin mr_id={} candidates={}",
+                           mr_internal_id, candidates.size());
     backoff_cancelled_.store(false, std::memory_order_relaxed);
     for (std::size_t ci = 0; ci < candidates.size(); ++ci) {
         const std::string candidate = candidates[ci];

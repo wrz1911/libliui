@@ -10442,7 +10442,17 @@ bool Agent::run_turn_with_media(std::string_view wish,
         [this]() { flush_usage_ledger(); });
     current_turn_.fetch_add(1);
     turn_loop_active_.store(true, std::memory_order_relaxed);
-    const bool result = run_turn_impl(wish, media);
+    // Capture the immutable origin session id once at turn entry (never re-read
+    // current_session_id() mid-turn for log attribution).
+    const std::string origin_sid = current_session_id();
+    static std::atomic<std::uint64_t> jing_turn_log_seq{1};
+    const std::string turn_log_id =
+        "t-" + std::to_string(jing_turn_log_seq.fetch_add(1, std::memory_order_relaxed));
+    const std::string turn_req_id = turn_log_id + "-req";
+    libliui::log::ContextScope turn_log_ctx(origin_sid, turn_log_id, turn_req_id);
+    libliui::log::info_mod("jing.agent", "turn.start media_count={} wish_chars={}",
+                           media.size(), wish.size());
+    const bool result = run_turn_impl(wish, media, turn_req_id);
     // Running shell jobs are detached and keep going in the background:
     // they can be polled with shell_poll in a later turn. Mark them so the
     // worker emits job_finished when they complete.
@@ -10454,6 +10464,7 @@ bool Agent::run_turn_with_media(std::string_view wish,
     abort_requested_.store(false);
     // R3：取消标志只表示当前回合的取消请求，回合结束必须复位，
     // 防止上一次 cancel/stop_worker 残留导致后续回合永久秒取消。
+    libliui::log::info_mod("jing.agent", "turn.end ok={}", result);
     cancelled_.store(false);
     return result;
 }
@@ -11857,11 +11868,8 @@ bool Agent::execute_tool_calls(
 }
 
 bool Agent::run_turn_impl(std::string_view wish,
-                          const std::vector<AgentMediaDescriptor> &media) {
-    static std::atomic<std::uint64_t> jing_turn_log_seq{1};
-    const std::string turn_log_id =
-        "t-" + std::to_string(jing_turn_log_seq.fetch_add(1, std::memory_order_relaxed));
-    libliui::log::ContextScope turn_log_ctx(current_session_id(), turn_log_id, "");
+                          const std::vector<AgentMediaDescriptor> &media,
+                          std::string_view turn_req_id) {
     if (settings_.web_chat_mode) {
         return run_web_chat_turn_impl(wish, media);
     }
@@ -12421,7 +12429,7 @@ bool Agent::run_turn_impl(std::string_view wish,
             };
         ModelTurnResult model_run = model_runner.run_with_retries(
             settings_, request, model_candidates, apply_candidate_route, {},
-            [this] { return stop_requested(); }, runner_hooks);
+            [this] { return stop_requested(); }, runner_hooks, turn_req_id);
         if (!model_run.resolved_model.empty()) {
             active_model = model_run.resolved_model;
         }
@@ -12625,7 +12633,10 @@ bool Agent::run_turn_impl(std::string_view wish,
             }
             if (finish_reason == "length") {
                 if (response->value("partial_stream_preserved", false)) {
-                    libliui::log::warn_mod("model", "model.stream_broken preserved=1 finish_reason=length model={}", settings_.model);
+                    {
+                        libliui::log::ContextScope broken_scope("", "", turn_req_id);
+                        libliui::log::warn_mod("model", "model.stream_broken preserved=1 finish_reason=length model={} mr_id=agent-preserved", settings_.model);
+                    }
                     emit(AgentEventKind::error, "流式中断提示",
                          "网络流式连接中断，已保全已生成的回复内容（未盲目整轮重试重复计费）；"
                          "如需剩余部分请发送“继续”。");
