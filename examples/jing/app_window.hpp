@@ -72,6 +72,7 @@ libliui::core::Application *application = nullptr;
 libliui::core::Window *window = nullptr;
 
 const Theme *theme_ = nullptr;
+libliui_core_canvas *frame_core_canvas_ = nullptr; // draw 帧内临时画布句柄，供帧首文本测量使用
 
 std::function<void(std::string_view)> on_theme_preference_change;
 

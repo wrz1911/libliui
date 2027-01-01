@@ -368,7 +368,7 @@ float App::terminal_cards_total_height(
         float total = 0.0f;
         for (const auto &g : groups) {
             const bool has_io = !g.job_id.empty() && !g.finished;
-            total += (has_io ? 156.0f : 120.0f) + 10.0f;
+            total += (has_io ? 156.0f : 116.0f) + 10.0f;
         }
         return total;
     }
@@ -381,19 +381,21 @@ std::vector<TerminalCardLayout> App::compute_terminal_card_layouts(
         for (std::size_t i = 0; i < groups.size(); ++i) {
             const auto &g = groups[i];
             const bool has_io = !g.job_id.empty() && !g.finished;
-            const float h = (has_io ? 156.0f : 120.0f);
+            const float h = has_io ? 156.0f : 116.0f;
             if (y + h >= view.y - 20.0f && y <= view.y + view.height + 20.0f) {
                 TerminalCardLayout l;
                 l.group_pos = i;
                 l.has_io = has_io;
                 l.card = Rect{view.x, y, std::max(1.0f, view.width), h};
-                l.output = Rect{l.card.x + 8.0f, l.card.y + 30.0f,
-                                std::max(1.0f, l.card.width - 16.0f), 72.0f};
-                l.stop = Rect{l.card.x + l.card.width - 58.0f, l.card.y + 6.0f,
-                              48.0f, 24.0f};
+                // 输出槽与输入框左右严格对齐（统一 12px 卡片内边距），垂直节奏 36/68 + 8 + 32 + 12 同源。
+                l.output = Rect{l.card.x + 12.0f, l.card.y + 36.0f,
+                                std::max(1.0f, l.card.width - 24.0f), 68.0f};
+                l.stop = Rect{l.card.x + l.card.width - 10.0f - 50.0f,
+                              l.card.y + 7.0f, 50.0f, 26.0f};
                 if (has_io) {
-                    l.input = Rect{l.card.x + 8.0f, l.card.y + 108.0f,
-                                   std::max(1.0f, l.card.width - 16.0f), 32.0f};
+                    l.input = Rect{l.card.x + 12.0f, l.card.y + 112.0f,
+                                   std::max(1.0f, l.card.width - 24.0f),
+                                   32.0f};
                 }
                 out.push_back(l);
             }
@@ -413,17 +415,93 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
             view_state_.terminal_scroll, 0.0f,
             std::max(0.0f, total_h - view.height + 8.0f));
 
+        // 等宽字体样式：与文档代码块/审批命令框同一 libliui::text::mono 渲染路径，保证列对齐。
+        libliui_text_style mono_style{};
+        mono_style.struct_size = sizeof(mono_style);
+        bool has_mono_style = false;
+        if (const auto st = canvas.text_style(TextRole::caption, ThemeColor::text)) {
+            mono_style = libliui::core::detail::public_text_style(*st);
+            mono_style.flags |= LIBLIUI_TEXT_STYLE_MONO;
+            has_mono_style = true;
+        }
+        auto *core_canvas = canvas.base().native_handle();
+        float mono_ascent = 10.0f;
+        float mono_lh = 18.0f;
+        if (has_mono_style) {
+            libliui_core_text_metrics mt{};
+            mt.struct_size = sizeof(mt);
+            if (libliui_core_canvas_text_metrics(core_canvas, &mono_style, &mt) ==
+                LIBLIUI_RESULT_OK) {
+                if (mt.ascent > 0.0f) {
+                    mono_ascent = mt.ascent;
+                }
+                if (mt.line_height > 0.0f) {
+                    mono_lh = std::min(20.0f, std::max(16.0f, mt.line_height));
+                }
+            }
+        }
+        const auto measure_mono =
+            [&](std::string_view sv) -> float {
+            float w = 0.0f;
+            if (!has_mono_style || sv.empty()) {
+                return 0.0f;
+            }
+            if (libliui_core_canvas_measure_text(
+                    core_canvas, sv.data(),
+                    static_cast<std::uint32_t>(sv.size()), &mono_style, &w) ==
+                LIBLIUI_RESULT_OK) {
+                return w;
+            }
+            return 0.0f;
+        };
+        const auto draw_mono =
+            [&](float x, float baseline, std::string_view sv) {
+            if (!has_mono_style || sv.empty()) {
+                return;
+            }
+            (void)libliui_core_canvas_draw_text(
+                core_canvas, x, baseline, sv.data(),
+                static_cast<std::uint32_t>(sv.size()), &mono_style);
+        };
+        const auto fit_mono =
+            [&](const std::string &line, float max_w) -> std::string {
+            if (measure_mono(line) <= max_w) {
+                return line;
+            }
+            std::size_t best = 0;
+            for (std::size_t i = 0; i < line.size();) {
+                const unsigned char ch = static_cast<unsigned char>(line[i]);
+                if ((ch & 0xC0u) == 0x80u) {
+                    ++i;
+                    continue;
+                }
+                const std::size_t step =
+                    (ch < 0x80u) ? 1 : (ch < 0xE0u ? 2 : (ch < 0xF0u ? 3 : 4));
+                const std::size_t next = std::min(line.size(), i + step);
+                if (measure_mono(std::string_view(line.data(), next)) >
+                    max_w - 11.0f) {
+                    break;
+                }
+                best = next;
+                i = next;
+            }
+            return line.substr(0, best) + "…";
+        };
+
         (void)canvas.base().push_clip(view);
         if (groups.empty()) {
-            (void)canvas.draw_text(view.x + 6.0f, view.y + 24.0f,
-                                   "暂无 shell 作业分组", TextRole::label,
-                                   ThemeColor::text_dim);
-            (void)canvas.draw_text(view.x + 6.0f, view.y + 50.0f,
-                                   "发起 shell 命令后按作业显示终端卡片", TextRole::caption,
-                                   ThemeColor::text_dim);
-            (void)canvas.draw_text(view.x + 6.0f, view.y + 70.0f,
-                                   "可点上方「实时流」查看原始输出", TextRole::caption,
-                                   ThemeColor::text_dim);
+            const auto draw_centered = [&](float baseline, std::string_view s,
+                                           TextRole role, ThemeColor color) {
+                const auto tw = canvas.measure_text(s, role, color);
+                const float tx = view.x + (view.width - (tw ? *tw : 120.0f)) * 0.5f;
+                (void)canvas.draw_text(tx, baseline, s, role, color);
+            };
+            const float cy = view.y + std::max(80.0f, view.height * 0.28f);
+            draw_centered(cy, "暂无终端作业", TextRole::label, ThemeColor::text_dim);
+            draw_centered(cy + 28.0f, "运行 shell 命令后会按作业生成分组卡片",
+                          TextRole::caption, ThemeColor::faint);
+            draw_centered(cy + 50.0f, "也可切换到上方「实时流」查看原始事件",
+                          TextRole::caption, ThemeColor::faint);
             (void)canvas.base().pop_clip();
             return;
         }
@@ -432,20 +510,15 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
             const TerminalGroup &g = groups[l.group_pos];
             const bool running = !g.finished;
             (void)canvas.fill(l.card, 10.0f, ThemeColor::elevated);
-            (void)canvas.stroke(l.card, 10.0f, 1.0f,
-                                running ? ThemeColor::accent : ThemeColor::line);
+            (void)canvas.stroke(l.card, 10.0f, 1.0f, ThemeColor::line);
+            if (running) {
+                (void)canvas.fill(
+                    Rect{l.card.x, l.card.y + 12.0f, 3.0f, l.card.height - 24.0f},
+                    1.5f, ThemeColor::accent);
+            }
 
-            // Header command text (leave room for stop button & Badge on right)
-            const float reserved_right = l.has_io ? 150.0f : 88.0f;
-            const std::string cmd_shown = fit_text_to_width(
-                canvas, g.command,
-                std::max(24.0f, l.card.width - reserved_right - 18.0f),
-                TextRole::label);
-            (void)canvas.draw_text(l.card.x + 10.0f, l.card.y + 21.0f,
-                                   cmd_shown, TextRole::label, ThemeColor::text);
-
-            // Status badge
-            std::string exit_label; // 外层声明活到 draw_badge 结束
+            const float header_center_y = l.card.y + 20.0f;
+            std::string exit_label;
             libliui::ui::BadgeDesc bd;
             if (running) {
                 bd.label = "运行中";
@@ -459,20 +532,60 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                 bd.label = "完成";
                 bd.tone = libliui::ui::BadgeTone::neutral;
             }
+            float right_cluster_left = l.card.x + l.card.width - 10.0f;
+            if (l.has_io) {
+                right_cluster_left = l.stop.x;
+            }
             if (const auto bs = libliui::ui::measure_badge(canvas, bd)) {
-                const float bx = (l.has_io ? l.stop.x - bs->width - 6.0f
-                                          : l.card.x + l.card.width - bs->width - 10.0f);
+                const float bx = (l.has_io ? l.stop.x - bs->width - 8.0f
+                                           : l.card.x + l.card.width - bs->width - 10.0f);
+                const float by = header_center_y - bs->height * 0.5f;
                 (void)libliui::ui::draw_badge(
-                    canvas, {bx, l.card.y + 8.0f, bs->width, bs->height}, bd);
+                    canvas, {bx, by, bs->width, bs->height}, bd);
+                right_cluster_left = std::min(right_cluster_left, bx);
             }
 
-            // Output preview box (latest lines tail-followed)
-            (void)canvas.fill(l.output, 7.0f, ThemeColor::fill);
+            // 命令单行化（把真换行与字面 \n 折叠为空格），按真实剩余像素截断。
+            std::string cmd_clean;
+            cmd_clean.reserve(g.command.size());
+            bool space_pending = false;
+            for (std::size_t ci = 0; ci < g.command.size(); ++ci) {
+                const char ch = g.command[ci];
+                bool is_ws = (ch == '\n' || ch == '\r' || ch == '\t' || ch == ' ');
+                if (ch == '\\' && ci + 1 < g.command.size() &&
+                    (g.command[ci + 1] == 'n' || g.command[ci + 1] == 't')) {
+                    is_ws = true;
+                    ++ci;
+                }
+                if (is_ws) {
+                    space_pending = !cmd_clean.empty();
+                    continue;
+                }
+                if (space_pending) {
+                    cmd_clean.push_back(' ');
+                    space_pending = false;
+                }
+                cmd_clean.push_back(ch);
+            }
+            const float title_max_w = std::max(
+                24.0f, right_cluster_left - 12.0f - (l.card.x + 12.0f));
+            const std::string cmd_shown = fit_text_to_width(
+                canvas, cmd_clean.empty() ? std::string("shell") : cmd_clean,
+                title_max_w, TextRole::label);
+            (void)canvas.draw_text(l.card.x + 12.0f, header_center_y + 4.5f,
+                                   cmd_shown, TextRole::label, ThemeColor::text);
+
+            const auto code_bg_c =
+                theme_ ? jing_theme_custom_color(
+                             *theme_, "code_bg",
+                             libliui::core::Color{0.94f, 0.96f, 0.97f, 1.0f})
+                       : libliui::core::Color{0.94f, 0.96f, 0.97f, 1.0f};
+            (void)canvas.base().fill_rect(l.output, code_bg_c, 7.0f);
+            (void)canvas.stroke(l.output, 7.0f, 1.0f, ThemeColor::line);
             (void)canvas.base().push_clip(
                 Rect{l.output.x + 2.0f, l.output.y + 2.0f,
                      l.output.width - 4.0f, l.output.height - 4.0f});
             std::string out_clean = display_clean_text(g.output);
-            // Collect non-empty lines and show the latest 3 lines (terminal tail-follow preview).
             std::vector<std::string> lines;
             std::size_t st = 0;
             while (st <= out_clean.size()) {
@@ -491,22 +604,20 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
             const std::size_t keep = 3;
             const std::size_t start_l =
                 lines.size() > keep ? lines.size() - keep : 0;
-            float ty = l.output.y + 19.0f;
-            if (out_clean.empty()) {
-                (void)canvas.draw_text(
-                    l.output.x + 6.0f, ty,
-                    running ? "等待输出…" : "(无标准输出)", TextRole::caption,
-                    ThemeColor::faint);
-            } else {
+            const float block_h = mono_ascent * 2.0f + mono_lh * 2.0f;
+            float ty = l.output.y +
+                       std::max(0.0f, (l.output.height - block_h) * 0.5f) +
+                       mono_ascent + 2.0f;
+            if (out_clean.empty() || lines.empty()) {
+                const std::string placeholder =
+                    running ? "等待输出…" : "(无标准输出)";
+                draw_mono(l.output.x + 8.0f, l.output.y + l.output.height * 0.5f + mono_ascent * 0.35f, placeholder);
+            } else if (has_mono_style) {
                 for (std::size_t li = start_l; li < lines.size(); ++li) {
-                    const std::string ls = fit_text_to_width(
-                        canvas, lines[li],
-                        std::max(20.0f, l.output.width - 14.0f),
-                        TextRole::caption);
-                    (void)canvas.draw_text(l.output.x + 6.0f, ty, ls,
-                                           TextRole::caption,
-                                           ThemeColor::text_dim);
-                    ty += 21.0f;
+                    const std::string ls = fit_mono(
+                        lines[li], std::max(20.0f, l.output.width - 16.0f));
+                    draw_mono(l.output.x + 8.0f, ty, ls);
+                    ty += mono_lh;
                 }
             }
             (void)canvas.base().pop_clip();
@@ -517,7 +628,7 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                 libliui::ui::ButtonDesc sb;
                 sb.label = "停止";
                 sb.kind = libliui::ui::ButtonKind::secondary;
-                sb.height = 24.0f;
+                sb.height = l.stop.height;
                 (void)draw_tracked_button(canvas, l.stop, sb,
                                           stop_node.c_str());
 
@@ -536,26 +647,32 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                 tf.value = draft;
                 tf.placeholder = "输入命令回车发送…";
                 tf.state = focused ? libliui::ui::TextFieldState::focused
-                                  : libliui::ui::TextFieldState::none;
-                tf.height = 32.0f;
+                                   : libliui::ui::TextFieldState::none;
+                tf.height = l.input.height;
                 (void)libliui::ui::draw_text_field(canvas, l.input, tf);
                 if (focused && terminal_edit_) {
+                    float field_pad = 14.0f;
+                    if (theme_ != nullptr) {
+                        if (const auto m = theme_->metric(
+                                libliui::ui::ThemeMetric::field_pad_x)) {
+                            field_pad = *m;
+                        }
+                    }
                     const std::size_t cur = std::min(terminal_edit_->cursor(),
                                                      draft.size());
                     const auto cw = canvas.measure_text(
                         draft.substr(0, cur), TextRole::label, ThemeColor::text);
                     const float cx = std::min(
-                        l.input.x + 11.0f + (cw ? *cw : 0.0f),
+                        l.input.x + field_pad + (cw ? *cw : 0.0f),
                         l.input.x + l.input.width - 6.0f);
-                    (void)canvas.fill({cx, l.input.y + 7.0f, 2.0f,
-                                       l.input.height - 14.0f},
+                    (void)canvas.fill({cx, l.input.y + 8.0f, 2.0f,
+                                       l.input.height - 16.0f},
                                       0.0f, ThemeColor::accent);
                 }
             }
         }
         (void)canvas.base().pop_clip();
 
-        // Slim scrollbar indicator for long card lists
         if (total_h > view.height + 8.0f) {
             const float track_h = view.height;
             const float thumb_h = std::max(28.0f, track_h * (track_h / total_h));
@@ -1167,6 +1284,41 @@ void App::resolve_search_jump(libliui::ui::Canvas &canvas, const std::shared_ptr
     }
 
 void App::sync_composer_metrics() {
+        // 在帧首 compute_layout_snapshot 之前同步模型/权限 label 实测像素宽（供工具行紧凑宽度纯函数读取）。
+        if (frame_core_canvas_ != nullptr && theme_ != nullptr) {
+            const std::string m_full =
+                (agent ? agent->model() : default_model) + " · " +
+                reasoning_label(agent ? agent->reasoning_effort()
+                                      : default_reasoning_effort);
+            const auto pm = agent ? agent->permission_mode()
+                                  : jing::PermissionMode::workspace_write;
+            const std::string p_full = permission_label(pm);
+            const auto measure_label_px = [&](const std::string &s) -> float {
+                const auto st = libliui::ui::text_style(
+                    *theme_, TextRole::label, ThemeColor::text);
+                if (!st) {
+                    return 0.0f;
+                }
+                libliui_text_style cs =
+                    libliui::core::detail::public_text_style(*st);
+                float w = 0.0f;
+                if (libliui_core_canvas_measure_text(
+                        frame_core_canvas_, s.data(),
+                        static_cast<std::uint32_t>(s.size()), &cs, &w) !=
+                    LIBLIUI_RESULT_OK) {
+                    return 0.0f;
+                }
+                return w;
+            };
+            const float mw = measure_label_px(m_full);
+            const float pw = measure_label_px(p_full);
+            if (mw > 1.0f) {
+                view_state_.composer_model_label_px = mw;
+            }
+            if (pw > 1.0f) {
+                view_state_.composer_perm_label_px = pw;
+            }
+        }
         auto *layout = input_text_layout();
         if (!layout || !input_edit_) {
             view_state_.composer_line_count = 1;

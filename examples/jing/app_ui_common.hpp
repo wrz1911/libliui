@@ -235,15 +235,15 @@ constexpr int composer_min_lines = 1;
 constexpr int composer_max_lines = 8;
 // FE-05 单行集成工具行 + 自适应文本区高度固定开销：
 // field 顶距 panel 6 + field 上下内边距 20 + field 到工具行 6 + 工具行高 36 + 工具行底距 panel 10 = 78。
-constexpr float composer_toolbar_height = 36.0f;
-constexpr float composer_height_fixed_extra = 78.5f;
+constexpr float composer_toolbar_height = 30.0f;
+constexpr float composer_height_fixed_extra = 78.0f;
 constexpr float composer_height_compact = 100.0f;
 
 constexpr float composer_height_wrapped = 204.0f;
 
-constexpr float composer_bottom_margin = 28.0f;
+constexpr float composer_bottom_margin = 36.0f;
 
-constexpr float composer_toolbar_gap = 8.0f;
+constexpr float composer_toolbar_gap = 4.0f;
 
 constexpr float composer_toolbar_padding = 12.0f;
 
@@ -548,7 +548,7 @@ ComposerToolbarRects composer_toolbar_rects();
 ComposerToolbarRects composer_toolbar_rects_for(float w, float h);
 ComposerToolbarRects composer_toolbar_rects_for_metrics(float w, float h,
                                                         int line_count,
-                                                        float line_height);
+                                                        float line_height, float model_label_px = 0.0f, float perm_label_px = 0.0f);
 
 Rect send_button_rect();
 
@@ -1042,6 +1042,13 @@ struct ImageThumbInfo {
     int height = 0;
     int stride = 0;
 };
+
+// 工具卡片内净排版宽度：测量高度、绘制折行、位置命中与链接命中共用同一宽度（左右精确对称内边距同源）。
+inline float entry_doc_layout_width(Entry::Kind kind, float content_width) {
+    return kind == Entry::Kind::tool
+               ? std::max(40.0f, content_width - 16.0f)
+               : content_width;
+}
 
 struct EntryRenderContext {
     const std::set<std::uint64_t> *expanded_process = nullptr;
@@ -1728,7 +1735,8 @@ struct EntryViewCache {
             document.measured_width == content_width) {
             return document.measured_height;
         }
-        const auto layout = tester->measure(document.desc, content_width);
+        const auto layout = tester->measure(
+            document.desc, entry_doc_layout_width(entry->kind, content_width));
         if (!layout) {
             return std::unexpected(layout.error());
         }
@@ -1749,7 +1757,9 @@ struct EntryViewCache {
         }
         CachedDocument &document = document_for_slot(slot, *entry);
         const auto position =
-            tester->position_at(document.desc, content_width, x, y);
+            tester->position_at(document.desc,
+                                entry_doc_layout_width(entry->kind, content_width),
+                                x, y);
         if (!position) {
             return std::unexpected(position.error());
         }

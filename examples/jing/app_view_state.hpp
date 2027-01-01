@@ -123,6 +123,9 @@ struct JingUiViewState {
     bool prev_memory_open = false;
     bool prev_operations_open = false;
     bool prev_archive_open = false;
+    // Composer 工具行模型/权限完整 label 实测像素宽（由 sync_composer_metrics 在帧首 compute_layout_snapshot 前测量写入）。
+    float composer_model_label_px = 0.0f;
+    float composer_perm_label_px = 0.0f;
 };
 
 struct LayoutSnapshot {

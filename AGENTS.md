@@ -886,6 +886,36 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     的错位画面——凡脚本改文件必须显式检查 exitCode == 0 与 stderr 无 Traceback，函数切片用配对花括号匹配。另确认 lap 模块的
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 
+- 景底部 Composer 与右栏终端卡片精修（2027-01-01，UI 精致化长期目标第 4 批）：
+  - **前人经验来源（动手前调研）**：① ChatGPT 设计拆解 `trickster/.../ui.md`
+    <https://github.com/stepzme/trickster/blob/5195bfa38d41421f1b0efdcae103a7fe530d2060/styles/68d5502dde17fa5397eda728/ui.md>
+    ——「持久圆角输入卡 + 紧凑单色线性图标控件，颜色只承载状态不装饰外壳；placeholder 与快捷键提示用中灰」——对应原 Composer 工具行
+    两个灰胶囊 + 一个透明按钮质感混杂、模型胶囊 232px 过宽、底部页脚把权限长句重复一遍且基线距窗口底边仅 10px（字底仅约 7px）。
+    ② t3code PR #53826 <https://source.tanstack.com/@pingdotgg/t3code/pull/53826>——「短输入与动作紧凑同排、动作控件收敛」——对应 Composer 工具行改 30px 高紧凑按钮并按契约顺序「控制 → 权限 → 模型 …… 发送」排布。
+    ③ Vela issue #1116 <https://github.com/glows777/Vela/issues/1116>——「Chat/Terminal 切换时底部 prompt 被裁切、布局尺寸变动引发滚动错位」——
+    对应右栏调整 `system_rect()` 顶部偏移（`y+90→y+102`）时保持视口底边（`panel.bottom-12`）不变，且绘制/命中/滚动/World 全部共用 `system_rect()` 纯函数。
+  - **顺手根治的 4 个真实几何/渲染缺陷（源码与放大实拍双重验证）**：
+    1) 工具折叠卡摘要原先按 `right_width()` 虚高 40px 估算预算且未按 Badge 文案扣宽，「运行中」宽 Badge 时摘要 `…` 直接压到 `>` chevron 上——改为按
+       真实视口宽 `view_w - scrollbar_thickness` + 实际 Badge 文案估算宽 + chevron 宽计算像素预算截断；
+    2) 工具卡正文折行右边界比 `card_bg` 右边缘宽 10px（普通块右边界恒等于 `max_width`，只有左 `indent` 参数）导致满行顶到卡片右边框，且折叠标题 indent=12+14=26
+       比正文 0+14=14 深 12px——新增 `entry_doc_layout_width(kind, content_width)` 纯函数统一 `measure_flow` / `position_flow` / `link_at` / `draw_document`
+       四处折行宽度（tool 为 `content_width-16`），`card_bg` 左右对称缩 2px、文本 indent 统一为 14，左右内边距精确对称 12px，折叠/展开标题左缘一致；
+    3) 终端输入框光标 x 写死 `l.input.x + 11`，而 `draw_text_field` 文字起点是 `field_pad_x`（默认 14，可用 `theme_->metric(ThemeMetric::field_pad_x)` 读真值）——已同源；
+    4) 右栏分段控件原 y=`panel.y+50` 与标题 label 框（y+22 高 32 底为 y+54）**重叠 4px**，折叠按钮 `width-214` 漂在「系统」与「作业」中间，「实时」装饰字与 busy 停止位重叠——
+       改为标题框 y+22、分段 y+62（净间距 8px）、列表视口 y+102；折叠按钮固定右上（`width-44, y+24`）、「作业」固定次右（`width-124, y+24`，不随 busy 位移），
+       busy「停止」固定出现在「作业」左侧（Fitts 定律：常驻按钮位置不随临时状态移动），删除孤立亮青「实时」装饰字。
+  - **其他统一**：Composer 外框圆角 18→12，工具行三辅助按钮统一 `ghost`（菜单打开或 `full_access` 权限用 `tonal` 高亮），发送按钮 30 高 80 宽；底部页脚去掉重复的权限长句与 `/compact`，
+    只留 `Enter 发送 · Shift+Enter 换行`（busy 时 `Enter 追加排队 · Shift+Enter 换行`）弱化为 `faint`；终端输出改 `code_bg` 底 + `LIBLIUI_TEXT_STYLE_MONO` 等宽字 + 左 3px accent 状态竖条，
+    命令标题把字面 `\n` 折叠为空格，空态改为视口内居中三行文案；所有 World 节点 ID、文案 action 与 invoke 行为不变，零公共 ABI 变更。
+  - **二次实拍迭代补充（左对齐紧凑工具行落地）**：公共 `menu_button_draw` 把完整 `rect` 交给 `button_draw` 全宽居中后再在最右叠画 chevron，
+    导致紧凑 ghost 按钮内容左缩约 36px、按钮间视觉间距失控；为此在应用层 `draw_tracked_menu_button`（仅模型/权限两处使用，未改公共组件）改为用空 label/icon 的
+    `ButtonDesc` 调 `draw_button` 画原样背景与状态色，再自绘左对齐 icon（`x+12`）、文字（`x+34`，可用宽恒为 `rect.width-68`）与右侧 chevron（`x+width-26`）；
+    按钮宽由 `sync_composer_metrics`（在 `draw` 中位于 `compute_layout_snapshot` **之前**执行，内部用 `frame_core_canvas_` 实测 label 宽）写入 `view_state_` 缓存，
+    `composer_toolbar_rects_for_metrics` 按 `label_px + 72` 紧凑计算（文字可用宽 `rect.width-68` 比实测字宽多 4px 富余，避免 `fit_text_to_width` 在临界等宽时误截末字）。
+  - **FE 契约红线（实测 test_jing_agency.py 拦截确认）**：工具行按钮左到右顺序必须保持「控制(desktop_control) → 权限(permission) → 模型(model)」，最右「发送(send)」；
+    `test_jing_agency.py` 硬断言 `desktop_control.bounds.x < permission.bounds.x`。曾因把模型移到最左导致 agency rc=1，恢复契约顺序后重测通过。
+  - **第 4 批验证结果**：增量构建通过；contract、smoke、render、scroll、agency(PNG)、atspi、process_fold、background_modal、jobs、stream 与 CTest button 共 11 个定点项全部 rc=0（零 SKIP）。
+
 - 景中栏消息卡片与审批吸底卡片精修（2027-01-01，UI 精致化长期目标第 3 批）：
   - **前人经验来源（动手前调研）**：① yetone/alma 复盘 #653《The push did not say which command》
     <https://github.com/yetone/alma/blob/95894901c6fb24366683bb98f5c90a8e99a6aba4/postmortem/653-the-push-did-not-say-which-command.md>

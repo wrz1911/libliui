@@ -283,23 +283,27 @@ Rect conversation_rect() { return conversation_rect_for(window_width, window_hei
 Rect input_field_rect() { return input_field_rect_for(window_width, window_height); }
 
 ComposerToolbarRects composer_toolbar_rects_for_metrics(
-    float w, float h, int line_count, float line_height) {
-    const Rect panel = input_panel_rect_for_metrics(w, h, line_count,
-                                                     line_height);
+    float w, float h, int line_count, float line_height,
+    float model_label_px, float perm_label_px) {
+    const Rect panel = input_panel_rect_for_metrics(w, h, line_count, line_height);
     const float inner_left = panel.x + composer_toolbar_padding;
     const float inner_right = panel.x + panel.width - composer_toolbar_padding;
     const float inner_w = std::max(0.0f, inner_right - inner_left);
     const float y = panel.y + panel.height - 10.0f - composer_toolbar_height;
     const float gap = composer_toolbar_gap;
 
-    // 单行从左到右紧凑自然宽排列：desktop_control -> permission -> model，send 固定贴右，余量留白在 model 与 send 之间。
-    float send_w = 92.0f;
-    float dc_w = 84.0f;
-    float perm_w = 162.0f;
-    float model_w = 232.0f;
-    const float min_send = 80.0f, min_dc = 68.0f, min_perm = 116.0f, min_model = 104.0f;
-    const float total_ideal = dc_w + perm_w + model_w + send_w + 3.0f * gap;
-    float deficit = total_ideal - inner_w;
+    // 契约顺序（test_jing_agency.py 断言 desktop_control.x < permission.x）：
+    // 左起：控制 → 权限 → 模型，最右固定发送/停止。
+    // 按钮统一 30px 紧凑高度；权限/模型按实测 label 宽 + 72 紧凑收缩（文字可用宽为 rect.width-68，多 4px 余量）。
+    float send_w = 80.0f;
+    float dc_w = 78.0f;
+    float perm_w = perm_label_px > 1.0f
+                       ? std::clamp(perm_label_px + 72.0f, 118.0f, 180.0f)
+                       : 146.0f;
+    float model_w = model_label_px > 1.0f
+                        ? std::clamp(model_label_px + 72.0f, 120.0f, 232.0f)
+                        : 180.0f;
+    float deficit = dc_w + perm_w + model_w + send_w + 3.0f * gap - inner_w;
     const auto cut = [](float &v, float lo, float &d) {
         if (d <= 0.0f) {
             return;
@@ -309,16 +313,14 @@ ComposerToolbarRects composer_toolbar_rects_for_metrics(
         d -= take;
     };
     if (deficit > 0.0f) {
-        cut(model_w, 128.0f, deficit);
-        cut(perm_w, min_perm, deficit);
-        cut(dc_w, min_dc, deficit);
-        cut(model_w, min_model, deficit);
-        cut(send_w, min_send, deficit);
+        cut(model_w, 120.0f, deficit);
+        cut(perm_w, 104.0f, deficit);
+        cut(dc_w, 58.0f, deficit);
+        cut(send_w, 64.0f, deficit);
         if (deficit > 0.0f) {
-            cut(perm_w, 64.0f, deficit);
-            cut(model_w, 48.0f, deficit);
-            cut(dc_w, 36.0f, deficit);
-            cut(send_w, 40.0f, deficit);
+            cut(model_w, 56.0f, deficit);
+            cut(perm_w, 56.0f, deficit);
+            cut(dc_w, 40.0f, deficit);
         }
     }
 
@@ -326,15 +328,18 @@ ComposerToolbarRects composer_toolbar_rects_for_metrics(
     r.desktop_control = Rect{inner_left, y, std::max(24.0f, dc_w),
                              composer_toolbar_height};
     const float perm_x = r.desktop_control.x + r.desktop_control.width + gap;
-    r.permission = Rect{perm_x, y, std::max(24.0f, perm_w),
-                        composer_toolbar_height};
+    const float perm_w_avail =
+        std::max(24.0f, inner_right - send_w - gap - 48.0f - gap - perm_x);
+    r.permission = Rect{
+        perm_x, y, std::min(std::max(24.0f, perm_w), perm_w_avail),
+        composer_toolbar_height};
     const float model_x = r.permission.x + r.permission.width + gap;
-    // model 宽度不超过收缩后的 model_w，也不越过右侧 send 按钮。
     r.send = Rect{inner_right - send_w, y, std::max(40.0f, send_w),
                   composer_toolbar_height};
-    const float avail_model = std::max(0.0f, r.send.x - gap - model_x);
-    r.model = Rect{model_x, y, std::min(model_w, avail_model),
-                   composer_toolbar_height};
+    const float model_w_avail = std::max(0.0f, r.send.x - gap - model_x);
+    r.model = Rect{
+        model_x, y, std::min(std::max(24.0f, model_w), model_w_avail),
+        composer_toolbar_height};
     return r;
 }
 
@@ -1133,9 +1138,10 @@ std::vector<SidebarSessionItem> sidebar_session_items(const std::vector<jing::Se
 
 Rect system_rect() {
     const Rect panel = right_rect();
-    return Rect{panel.x + 14.0f, panel.y + 90.0f,
+    // 顶 102（标题框底 54 + 间距 8 + 分段 30 + 间距 10），底边距面板底 12 不变。
+    return Rect{panel.x + 14.0f, panel.y + 102.0f,
                 std::max(0.0f, panel.width - 28.0f),
-                std::max(40.0f, panel.height - 106.0f)};
+                std::max(40.0f, panel.height - 114.0f)};
 }
 
 Rect status_label_rect() {
@@ -1150,25 +1156,25 @@ Rect right_collapse_button_rect() {
     if (g_right_collapsed) {
         return Rect{window_width - 42.0f, 20.0f, 30.0f, 30.0f};
     }
-    return Rect{panel.x + panel.width - 214.0f, panel.y + 21.0f, 28.0f, 28.0f};
+    return Rect{panel.x + panel.width - 44.0f, panel.y + 24.0f, 28.0f, 28.0f};
 }
 
 Rect system_segmented_rect() {
     const Rect panel = right_rect();
-    return Rect{panel.x + 14.0f, panel.y + 50.0f,
+    return Rect{panel.x + 14.0f, panel.y + 62.0f,
                 std::max(0.0f, panel.width - 28.0f), 30.0f};
 }
 
 Rect system_action_rect() {
-    const Rect panel = right_rect();
-    return Rect{panel.x + panel.width - 92.0f, panel.y + 20.0f, 74.0f,
-                30.0f};
+    // busy 时临时停止按钮固定出现在「作业」左侧，绝不推动常驻的「作业」与折叠按钮位移。
+    const Rect jobs = jobs_button_rect();
+    return Rect{jobs.x - 8.0f - 64.0f, jobs.y, 64.0f, jobs.height};
 }
 
 Rect jobs_button_rect() {
     const Rect panel = right_rect();
-    return Rect{panel.x + panel.width - 172.0f, panel.y + 20.0f, 74.0f,
-                30.0f};
+    return Rect{panel.x + panel.width - 124.0f, panel.y + 24.0f, 72.0f,
+                28.0f};
 }
 
 Rect jobs_panel_rect(std::size_t rows) {
@@ -1348,7 +1354,6 @@ Rect delete_session_confirm_ok_rect() {
 }
 
 Rect delete_session_confirm_cancel_rect() {
-    const Rect p = delete_session_dialog_rect();
     const Rect ok = delete_session_confirm_ok_rect();
     return Rect{ok.x - 10.0f - 80.0f, ok.y, 80.0f, 32.0f};
 }
@@ -3409,48 +3414,85 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
     if (tool_entry && !stream_continuation && !tool_is_expanded) {
         // FE-08 卡片头：chevron 前缀 + 工具/命令名 + 参数/命令摘要（按像素预算截断避让右上角 Badge）。
         const std::string summary = summarize_tool_entry_text(entry);
-        std::string title_str =
+        const std::string title_str =
             entry.title.empty() ? std::string("工具") : entry.title;
-        std::string head_text = title_str;
-        std::vector<DocumentRun> runs;
-        DocumentRun head;
-        head.text = head_text;
-        head.role = TextRole::label;
-        head.color = ThemeColor::text;
-        runs.push_back(std::move(head));
-        // 估算右栏卡片内头部可用宽度（给右上角 Badge+chevron 留约 118px）。
-        const float card_view_w = channel == Entry::Channel::system
-                                      ? right_width()
-                                      : center_rect().width;
-        const int budget_px = static_cast<int>(
-            std::max(70.0f, card_view_w - 190.0f));
-        std::string summary_text;
-        if (!summary.empty()) {
-            // 汉字按 13px、ASCII 按 7px 保守估算截断，确保不压到右侧 Badge。
-            int acc = 0;
+
+        // 真实视口排版宽度（与 draw_entries_view 的 content_width 同源），替代原先 right_width() 虚高约 40px 的估算。
+        const float view_w = (channel == Entry::Channel::system)
+                                 ? system_rect().width
+                                 : conversation_rect().width;
+        const float entry_w = std::max(80.0f, view_w - scrollbar_thickness);
+        std::string badge_label;
+        libliui::ui::BadgeTone badge_tone = libliui::ui::BadgeTone::neutral;
+        float right_reserved = 18.0f;
+        if (tool_card_badge(entry, badge_label, badge_tone)) {
+            int bw = 20; // Badge 左右内边距估算
+            for (const unsigned char ch : badge_label) {
+                if ((ch & 0xC0u) == 0x80u) {
+                    continue;
+                }
+                bw += (ch < 0x80u) ? 8 : 13;
+            }
+            right_reserved += static_cast<float>(bw);
+        }
+        const bool expandable_now =
+            tool_entry_collapsible(entry) || !entry.artifact_id.empty();
+        if (expandable_now) {
+            right_reserved += 22.0f; // chevron 14 + 与 Badge/文字间距
+        }
+        // 文本起点缩进 14、右内边距 12（相对 card_bg），再扣右侧 Badge+chevron 预留。
+        const float text_budget = std::max(
+            48.0f, entry_w - 14.0f - 16.0f - right_reserved - 12.0f);
+
+        // 按像素预算截断（汉字 13px、ASCII 6.8px 贴近 label/caption 实际字宽且留余量，优先保住完整标题）。
+        const auto fit_budget =
+            [](std::string_view s, float budget)
+            -> std::pair<std::string, float> {
+            float acc = 0.0f;
             std::size_t cut = 0;
-            for (std::size_t k = 0; k < summary.size();) {
-                const unsigned char ch =
-                    static_cast<unsigned char>(summary[k]);
+            for (std::size_t k = 0; k < s.size();) {
+                const unsigned char ch = static_cast<unsigned char>(s[k]);
+                if ((ch & 0xC0u) == 0x80u) {
+                    ++k;
+                    continue;
+                }
                 const std::size_t step =
-                    (ch < 0x80u) ? 1
-                    : (ch < 0xE0u ? 2 : (ch < 0xF0u ? 3 : 4));
-                acc += (ch < 0x80u) ? 7 : 13;
-                if (acc > budget_px - 24) {
-                    break;
+                    (ch < 0x80u) ? 1 : (ch < 0xE0u ? 2 : (ch < 0xF0u ? 3 : 4));
+                acc += (ch < 0x80u) ? 6.8f : 13.0f;
+                if (acc > budget) {
+                    return {std::string(s.substr(0, cut)) + "…", acc};
                 }
                 k += step;
                 cut = k;
             }
-            summary_text = " · " + summary.substr(0, cut) +
-                           (cut < summary.size() ? "…" : "");
-            DocumentRun summary_run;
-            summary_run.text = summary_text;
-            summary_run.role = TextRole::caption;
-            summary_run.color = ThemeColor::text_dim;
-            runs.push_back(std::move(summary_run));
+            return {std::string(s), acc};
+        };
+
+        auto [title_fit, title_px] =
+            fit_budget(title_str, std::max(48.0f, text_budget * 0.85f));
+        std::vector<DocumentRun> runs;
+        std::string summary_text_full; // 活到 add_owned_runs 拷贝之后，避免 string_view 悬垂
+        DocumentRun head;
+        head.text = std::move(title_fit);
+        head.role = TextRole::label;
+        head.color = ThemeColor::text;
+        runs.push_back(std::move(head));
+
+        const float summary_budget = text_budget - title_px - 14.0f;
+        if (!summary.empty() && summary_budget >= 26.0f) {
+            auto [sum_fit, sum_px] = fit_budget(summary, summary_budget);
+            (void)sum_px;
+            if (!sum_fit.empty()) {
+                DocumentRun summary_run;
+                summary_text_full = " · " + sum_fit;
+                summary_run.text = summary_text_full;
+                summary_run.role = TextRole::caption;
+                summary_run.color = ThemeColor::text_dim;
+                runs.push_back(std::move(summary_run));
+            }
         }
-        builder.add_owned_runs(std::move(runs), 10.0f, 6.0f, 12.0f);
+        // indent 传 0，由 EntryViewCache 对工具卡统一 +14 左内缩（与展开态标题左缘严格对齐）。
+        builder.add_owned_runs(std::move(runs), 10.0f, 6.0f, 0.0f);
         return;
     }
 
@@ -4222,7 +4264,7 @@ void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const 
                 // FE-08 工具/shell 卡片外壳：圆角描边 + 右上角状态 Badge + 折叠 chevron。
                 const Rect card_bg{
                     entry_rect.x + 2.0f, entry_rect.y + 3.0f,
-                    std::max(1.0f, entry_rect.width - 12.0f),
+                    std::max(1.0f, entry_rect.width - 4.0f),
                     std::max(1.0f, entry_rect.height - 6.0f)};
                 // 工具卡片用白卡底（elevated），与浅灰用户气泡分层
                 (void)content_canvas.fill(card_bg, 10.0f, ThemeColor::elevated);
@@ -4281,13 +4323,18 @@ void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const 
                     entry.kind == Entry::Kind::user ? 12.0f : 10.0f,
                     1.0f, ThemeColor::line);
             }
+            // 工具卡绘制折行宽与 measure_flow/position_flow/link_at 共用同一宽度纯函数，保证高度与命中同源。
+            const Rect doc_rect{
+                entry_rect.x, entry_rect.y,
+                entry_doc_layout_width(entry.kind, entry_rect.width),
+                entry_rect.height};
             if (entry_selection) {
                 (void)libliui::ui::draw_document_selection(
-                    content_canvas, entry_rect, entry_document,
+                    content_canvas, doc_rect, entry_document,
                     *entry_selection);
             } else {
                 (void)libliui::ui::draw_document(
-                    content_canvas, entry_rect, entry_document);
+                    content_canvas, doc_rect, entry_document);
             }
             if (entry_overlay != nullptr &&
                 cached_document.image_thumb) {
@@ -4473,8 +4520,8 @@ LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
         win_w, win_h, view_state.composer_line_count,
         view_state.composer_line_height);
     snap.toolbar = composer_toolbar_rects_for_metrics(
-        win_w, win_h, view_state.composer_line_count,
-        view_state.composer_line_height);
+        win_w, win_h, view_state.composer_line_count, view_state.composer_line_height,
+        view_state.composer_model_label_px, view_state.composer_perm_label_px);
     // 核心控件矩形统一从快照函数族取值（内部与上述 _for 布局函数同源）。
     const float sb_x = snap.sidebar.x;
     const float sb_w = snap.sidebar.width;
