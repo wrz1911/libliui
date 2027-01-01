@@ -193,10 +193,19 @@ ScrollDragGeometry vertical_scroll_drag_geometry(Rect viewport, float content_he
     return geometry;
 }
 
+float conversation_max_width_for_center(float center_width) {
+    // 跨分辨率平滑自适应上限（连续线性无折点）：
+    // - 中栏 <= 1280（1366/1440 笔记本、1920 全屏 center=1200）：返回 center_width，由调用方减边距吃满中栏；
+    // - 中栏 1280~1600（超宽窗口过渡）：上限从 1280 线性缓增至 1440；
+    // - 中栏 >= 1600（2560 2K / 4K 全屏）：封顶 1440，避免拉出超长正文行，两侧留白大幅缩减。
+    return std::min(1440.0f, std::max(1280.0f, center_width * 0.5f + 640.0f));
+}
+
 float composer_panel_width_for(float w) {
     const Rect center = center_rect_for(w, 0.0f);
     return std::max(
-        320.0f, std::min(center.width - 16.0f, 912.0f));
+        320.0f, std::min(center.width - 16.0f,
+                         conversation_max_width_for_center(center.width) + 32.0f));
 }
 
 float composer_inner_width_for(float w) {
@@ -260,7 +269,8 @@ Rect conversation_rect_for(float w, float h) {
     const Rect center = center_rect_for(w, h);
     const Rect composer = input_panel_rect_for(w, h);
     const float width = std::max(
-        280.0f, std::min(center.width - 32.0f, 880.0f));
+        280.0f, std::min(center.width - 32.0f,
+                         conversation_max_width_for_center(center.width)));
     const float top = center.y + 84.0f;
     return Rect{center.x + (center.width - width) * 0.5f, top, width,
                 std::max(120.0f, composer.y - 14.0f - top)};

@@ -90,7 +90,10 @@ libliui_ui_document_table_desc table_descriptor(
             offsetof(libliui_ui_document_table_desc, available_width) +
                 sizeof(desc.available_width) &&
         (desc.flags & LIBLIUI_UI_DOCUMENT_TABLE_STRETCH) != 0) {
-        desc.available_width = max_width - block.indent;
+        // Markdown 表格默认开启 STRETCH 且各列等宽权重；给拉伸宽度封顶 1080px，
+        // 防止宽屏大消息区把两三列小表格拉成超宽变形横幅（measure/draw/hit 共用此函数高度自动同源）。
+        desc.available_width =
+            std::min(max_width - block.indent, 1200.0f);
     }
     return desc;
 }

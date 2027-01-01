@@ -427,6 +427,7 @@ ScrollDragGeometry vertical_scroll_drag_geometry(Rect viewport,
                                                  float scroll);
 
 float composer_panel_width_for(float w);
+float conversation_max_width_for_center(float center_width);
 float composer_inner_width_for(float w);
 bool composer_toolbar_wraps_for(float w);
 float composer_height_for(float w);
