@@ -958,6 +958,27 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 app->open_rename_session_dialog(id);
                 return finish();
             }
+            if (node_view == "jing.session_menu.export" ||
+                node_view == "jing.session_menu.fork") {
+                if (!app->session_context_menu_open_ || !app->session_store) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string target_id = app->session_context_menu_id_;
+                app->session_context_menu_open_ = false;
+                if (!target_id.empty() &&
+                    app->session_store->current_id() != target_id) {
+                    if (!app->open_conversation(target_id)) {
+                        return LIBLIUI_RESULT_INVALID_STATE;
+                    }
+                }
+                const bool ok = node_view == "jing.session_menu.fork"
+                    ? app->fork_conversation()
+                    : app->export_conversation();
+                if (!ok) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
             if (node_view == "jing.session_menu.delete") {
                 if (!app->session_context_menu_open_ ||
                     !app->session_context_menu_archived_) {
@@ -3272,18 +3293,23 @@ void App::sync_world() {
             menu.bounds[2] = bounds.width;
             menu.bounds[3] = bounds.height;
             set_dynamic_node(menu);
-            for (int index = 0;
-                 index < session_context_menu_count(); ++index) {
-                const std::string label =
-                    session_context_menu_label(index);
-                const std::string node_id =
-                    index == 0
-                        ? std::string("jing.session_menu.toggle")
-                        : (index == 1
-                               ? std::string("jing.session_menu.rename")
-                               : std::string("jing.session_menu.delete"));
-                const Rect row =
-                    session_context_menu_item_rect(index);
+            const auto sm_entries = build_menu_entries("session");
+            for (int slot = 0; slot < static_cast<int>(sm_entries.size()); ++slot) {
+                const JingMenuEntry &e = sm_entries[static_cast<std::size_t>(slot)];
+                const bool sep = (static_cast<std::uint32_t>(e.flags) &
+                    static_cast<std::uint32_t>(libliui::ui::MenuItemFlag::separator)) != 0;
+                if (sep || e.node_id.empty()) {
+                    continue;
+                }
+                const std::string label = e.label;
+                const std::string node_id = e.node_id;
+                const Rect row = session_context_menu_item_rect(slot);
+                const std::string desc_s =
+                    node_id == "jing.session_menu.toggle" ? "归档或取消归档这个会话" :
+                    node_id == "jing.session_menu.rename" ? "重命名这个会话" :
+                    node_id == "jing.session_menu.delete" ? "删除已归档会话树（需确认）" :
+                    node_id == "jing.session_menu.fork" ? "从该会话创建分支" :
+                    "导出该会话为 JSONL 与 HTML";
                 libliui_agency_node_desc item{};
                 item.struct_size =
                     static_cast<std::uint32_t>(sizeof(item));
@@ -3291,12 +3317,7 @@ void App::sync_world() {
                 item.parent = "jing.session_menu";
                 item.role = "menu_item";
                 item.name = label.c_str();
-                item.description =
-                    index == 0
-                        ? "归档或取消归档这个会话"
-                        : (index == 1
-                               ? "重命名这个会话"
-                               : "删除已归档会话树（需确认）");
+                item.description = desc_s.c_str();
                 item.value = label.c_str();
                 item.bounds[0] = row.x;
                 item.bounds[1] = row.y;

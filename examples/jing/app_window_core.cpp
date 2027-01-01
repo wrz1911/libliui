@@ -3905,11 +3905,34 @@ std::uint64_t App::entry_id_at_point(TextContextMenuTarget target, float x, floa
         const bool all_channels =
             target == TextContextMenuTarget::trajectory;
         TextPoint point;
-        if (!text_position_at(channel, x, y, point, all_channels)) {
+        bool pos_ok = text_position_at(channel, x, y, point, all_channels);
+        const auto entries = session_store->entries_snapshot();
+        if (!entries) {
             return 0;
         }
-        const auto entries = session_store->entries_snapshot();
-        if (!entries || point.entry >= entries->size()) {
+        if (!pos_ok || point.entry >= entries->size()) {
+            const bool use_sys = (channel == Entry::Channel::system && !all_channels);
+            const Rect viewport = all_channels ? conversation_viewport_rect()
+                : (use_sys ? system_rect() : conversation_viewport_rect());
+            EntryViewCache &vcache = all_channels ? trajectory_view_cache_
+                : (use_sys ? system_view_cache_ : conversation_view_cache_);
+            const float sc = all_channels ? trajectory_scroll_
+                : (use_sys ? system_scroll_ : conversation_scroll_);
+            if (contains(viewport, x, y)) {
+                const float yc = y - viewport.y + sc;
+                const std::size_t cnt = vcache.entry_count();
+                for (std::size_t sl = 0; sl < cnt; ++sl) {
+                    float off = 0.0f, h = 0.0f;
+                    if (!vcache.entry_metrics(sl, off, h)) continue;
+                    if (yc >= off && yc < off + h) {
+                        const auto src_idx = vcache.source_index_for_slot(sl);
+                        if (src_idx && *src_idx < entries->size()) {
+                            return (*entries)[*src_idx].id;
+                        }
+                        break;
+                    }
+                }
+            }
             return 0;
         }
         return (*entries)[point.entry].id;
@@ -4990,29 +5013,27 @@ void App::handle_pointer(const PointerEvent &event) {
                 return;
             }
             if (event.type == PointerEventType::press) {
-                int hit = -1;
+                std::string clicked_node_id;
                 if (event.button == PointerButton::left) {
-                    for (int index = 0;
-                         index < session_context_menu_count(); ++index) {
-                        if (contains(
-                                session_context_menu_item_rect(index),
-                                event.x, event.y)) {
-                            hit = index;
+                    const auto menu_entries = build_menu_entries("session");
+                    for (int slot = 0;
+                         slot < static_cast<int>(menu_entries.size()); ++slot) {
+                        if (contains(session_context_menu_item_rect(slot),
+                                     event.x, event.y)) {
+                            const JingMenuEntry &e = menu_entries[static_cast<std::size_t>(slot)];
+                            const bool sep = (static_cast<std::uint32_t>(e.flags) &
+                                static_cast<std::uint32_t>(libliui::ui::MenuItemFlag::separator)) != 0;
+                            if (!sep && !e.node_id.empty()) {
+                                clicked_node_id = e.node_id;
+                            }
                             break;
                         }
                     }
                 }
-                if (hit >= 0) {
-                    const std::string id = session_context_menu_id_;
-                    const bool archived = session_context_menu_archived_;
+                if (!clicked_node_id.empty()) {
+                    (void)world_action(this, clicked_node_id.c_str(), "invoke", nullptr);
                     session_context_menu_open_ = false;
-                    if (hit == 0) {
-                        (void)archive_conversation(id, !archived);
-                    } else if (hit == 1) {
-                        open_rename_session_dialog(id);
-                    } else {
-                        (void)request_delete_archived_session(id);
-                    }
+                    request_frame();
                     return;
                 }
                 session_context_menu_open_ = false;

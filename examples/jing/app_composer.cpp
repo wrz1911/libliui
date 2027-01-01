@@ -1607,14 +1607,19 @@ std::vector<JingMenuEntry> App::build_menu_entries(std::string_view kind) const 
         } else if (kind == "session") {
             using MF = libliui::ui::MenuItemFlag;
             entries.push_back(JingMenuEntry{
+                "重命名", "pencil", MF::none, "jing.session_menu.rename"});
+            entries.push_back(JingMenuEntry{
+                "分支此会话", "corner-down-right", MF::none, "jing.session_menu.fork"});
+            entries.push_back(JingMenuEntry{
+                "", "", MF::separator, ""});
+            entries.push_back(JingMenuEntry{
+                "导出此会话", "download", MF::none, "jing.session_menu.export"});
+            entries.push_back(JingMenuEntry{
                 session_context_menu_archived_ ? "取消归档" : "归档", "folder",
                 MF::none, "jing.session_menu.toggle"});
-            entries.push_back(JingMenuEntry{
-                "重命名", "pencil", MF::none, "jing.session_menu.rename"});
             if (session_context_menu_archived_) {
-                JingMenuEntry sep;
-                sep.flags = MF::separator;
-                entries.push_back(std::move(sep));
+                entries.push_back(JingMenuEntry{
+                    "", "", MF::separator, ""});
                 entries.push_back(JingMenuEntry{
                     "删除", "trash", MF::danger, "jing.session_menu.delete"});
             }
@@ -1682,19 +1687,8 @@ void App::draw_component_menu(libliui::ui::Canvas &canvas,
             }
             set_cached_overlay_menu_rect(kind, menu);
         } else {
-            // 会话右键菜单：左缘对齐点击 x（构造同宽 anchor 使水平居中即左对齐点击点）。
-            const float cx = std::clamp(session_context_menu_x_, 8.0f,
-                                        std::max(8.0f, window_width - w - 8.0f));
-            const float cy = std::clamp(session_context_menu_y_, 8.0f,
-                                        std::max(8.0f, window_height - 2.0f));
-            const libliui::core::Rect anchor{cx, cy - 1.0f, w, 1.0f};
-            const auto p = libliui::ui::place_floating(
-                anchor, libliui::ui::LayoutSize{w, h}, bounds, 4.0f, true);
-            if (p) {
-                menu = Rect{p->x, p->y, p->width, p->height};
-            } else {
-                menu = Rect{cx, cy, w, h};
-            }
+            // 会话菜单外框尺寸/位置统一由 session_context_menu_rect() 单一纯函数给出（绘制/点击/World 同源）。
+            menu = session_context_menu_rect();
             set_cached_overlay_menu_rect("session", menu);
         }
 
@@ -1730,18 +1724,18 @@ void App::draw_permission_menu(libliui::ui::Canvas &canvas) {
     }
 
 int App::session_context_menu_count() const {
-        // Every session can be archived and renamed; archived sessions also
-        // offer delete (with confirmation).
-        return session_context_menu_archived_ ? 3 : 2;
+        return static_cast<int>(build_menu_entries("session").size());
     }
 
 Rect App::session_context_menu_rect() const {
-        // ui::Menu 高度：2*6 + 逻辑行数*34 (+ 9 separator，仅已归档时)。
-        const bool sep = session_context_menu_archived_;
-        const float height = 12.0f +
-            static_cast<float>(session_context_menu_count()) * 34.0f +
-            (sep ? 9.0f : 0.0f);
-        const float width = 184.0f;
+        const auto entries = build_menu_entries("session");
+        float height = 12.0f;
+        for (const JingMenuEntry &e : entries) {
+            const bool sep = (static_cast<std::uint32_t>(e.flags) &
+                static_cast<std::uint32_t>(libliui::ui::MenuItemFlag::separator)) != 0;
+            height += sep ? 9.0f : 34.0f;
+        }
+        const float width = 196.0f;
         const float cx = std::clamp(session_context_menu_x_, 8.0f,
                                     std::max(8.0f, window_width - width - 8.0f));
         const float cy = std::clamp(session_context_menu_y_, 8.0f,
@@ -1759,30 +1753,29 @@ Rect App::session_context_menu_rect() const {
         return Rect{cx, cy, width, height};
     }
 
-Rect App::session_context_menu_item_rect(int index) const {
-        // 外框尺寸与 draw 的 measure_menu 结果一致（高度精确公式相同）。
+Rect App::session_context_menu_item_rect(int slot) const {
         const Rect menu = session_context_menu_rect();
-        const bool sep = session_context_menu_archived_;
-        std::size_t ui_index = static_cast<std::size_t>(std::max(0, index));
-        if (sep && index >= 2) {
-            ui_index += 1;
+        const auto entries = build_menu_entries("session");
+        float y = menu.y + 6.0f;
+        for (int k = 0; k < slot && k < static_cast<int>(entries.size()); ++k) {
+            const bool sep = (static_cast<std::uint32_t>(entries[k].flags) &
+                static_cast<std::uint32_t>(libliui::ui::MenuItemFlag::separator)) != 0;
+            y += sep ? 9.0f : 34.0f;
         }
-        float prefix_h = 0.0f;
-        for (std::size_t k = 0; k < ui_index; ++k) {
-            prefix_h += (sep && k == 2) ? 9.0f : 34.0f;
-        }
-        return Rect{menu.x + 6.0f, menu.y + 6.0f + prefix_h,
-                    std::max(0.0f, menu.width - 18.0f), 34.0f};
+        const bool self_sep = slot >= 0 && slot < static_cast<int>(entries.size()) &&
+            (static_cast<std::uint32_t>(entries[slot].flags) &
+             static_cast<std::uint32_t>(libliui::ui::MenuItemFlag::separator)) != 0;
+        return Rect{menu.x + 6.0f, y,
+                    std::max(0.0f, menu.width - 18.0f),
+                    self_sep ? 9.0f : 34.0f};
     }
 
-std::string App::session_context_menu_label(int index) const {
-        if (index == 0) {
-            return session_context_menu_archived_ ? "取消归档" : "归档";
+std::string App::session_context_menu_label(int slot) const {
+        const auto entries = build_menu_entries("session");
+        if (slot >= 0 && slot < static_cast<int>(entries.size())) {
+            return entries[static_cast<std::size_t>(slot)].label;
         }
-        if (index == 1) {
-            return "重命名";
-        }
-        return "删除";
+        return {};
     }
 
 void App::draw_session_context_menu(libliui::ui::Canvas &canvas) {
