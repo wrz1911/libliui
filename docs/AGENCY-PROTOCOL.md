@@ -1,4 +1,4 @@
-# libliui Agency Protocol（LAP）v0
+# libliui Agency Protocol（LAP）
 
 > 状态：**协议语义 v0（可运行实现）**。公共 C ABI、`Grant`、stdio/UDS 传输、
 > 运行期 hello 授权审批、暂停/步进时间与 Linux AT-SPI 投影均已实现并通过
@@ -562,13 +562,15 @@ v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.change
 - `set_checked`
 
 动作全部进入应用的同一套状态机、撤销栈、焦点和无障碍路径；不能有“Agent
-专用旁路”。动作结果包含应用后的新 `seq`；失败返回 JSON-RPC 错误或应用级
-`action_failed`。
+专用旁路”。动作结果当前返回 `{"result":..., "seq":..., "time":...}`；失败返回 JSON-RPC 错误
+（当前多数归 `-32001`，改进计划见 `AI-FIRST-ALIGNMENT.md` CV-05）。
 
 宿主契约：action handler 返回前应把改变的公共语义同步进 World；响应里的
-`seq` 是 handler 返回后的 World 序号。`act` 成功只说明 handler 没有报错，
-不代表界面已完成重绘或视觉上已变化；Agent 应再用 `observe.snapshot` /
-`render.snapshot` 校验效果。`time.control` 只驱动 World 时间，使用独立墙钟
+`seq` 是 handler 返回后的 World 序号。当前 `0.2` 中，`act` 成功只说明 handler
+没有报错，不代表界面已完成重绘或语义已同步投影——若 handler 等下一帧才投影，
+返回的 `seq` 可能与动作前相同，因此当前版本 Agent 需再用 `observe.snapshot` /
+`render.snapshot` 校验效果。响应内嵌本次语义变更（一次往返确认）已列入
+[`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md) L2 计划，尚未在 `0.2` 实现。`time.control` 只驱动 World 时间，使用独立墙钟
 的动画/计时器不会被暂停；宿主应把应用时间源接到 World 时间。
 
 ### `input.inject`
@@ -737,12 +739,17 @@ Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
 ```
 
 动作：`pause`、`resume`、`step`、`set_rate`、`replay`。
-`step` 参数为 `{"ms":16}` 或 `{"frames":1}`。暂停时所有计时器、动画、过渡、
-延迟事件与输入播放都使用 World 的虚拟时钟；`render.snapshot` 观察当前帧。
+`step` 当前参数为 `{"ms":16}`（代码当前对 `frames` 返回 `-32001`，尚未实现）。
+**当前实现的真实边界（`0.2` 核实）**：`pause`/`step` 只控制 `World` 内部逻辑时钟 `time_ms_`
+与消费该时钟的少量宿主逻辑（如景的滚动动画）；`sd_event` 定时器、Wayland 帧回调、
+HTTP/模型超时与重试退避、shell 超时均使用真实单调时钟，**不会**被 `pause` 暂停；
+`step` 推进逻辑时间但不自动触发宿主重绘；`rate=0` 时当前 `step` 步进量为 0（已知缺陷）。
+这些问题与后续修复计划见 [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md)（TM-01、P3-T）。
 无头实例默认从暂停状态开始；运行实例默认随事件循环运行。
 `step` 的 `ms` 与 `set_rate` 的 `rate` 必须是有限非负数，否则返回 `-32602`。
-响应包含 `time`、`paused`、`rate` 与 `seq`；`seq` 与其他请求响应一致，用于
-多 Session 下的请求排序与状态过期判断。
+响应包含 `time`、`paused`、`rate` 与 `seq`；`seq` 与其他请求响应一致；但当前实现中
+`pause`/`resume`/`step`/`set_rate` 不推进 `seq` 也不发送事件（`replay` 为只读重建），
+订阅者不会收到时间变更通知（改进计划见 `AI-FIRST-ALIGNMENT.md` CV-03、L2）。
 
 `replay` 是对 **World 公共语义时间线**的只读确定性回放，不会回退应用的
 内部状态，也不会修改当前 World：

@@ -235,6 +235,7 @@ Agent 或 AT 完整观察与操作。
 - 当前重心（AI First）：把 libliui 与景打造为原生支持 Agent First 的转换层与代码基座——
   让 Agent 用得够直接（少一层有损翻译）、维护得正确（少猜、少歧义、约束即真值信号）、
   问题容易复现；多会话执行隔离按第 10 节「地天泰」方向演进（未实现部分以第 10.3 节边界说明为准）。
+  具体差距清单与下一步分批施工图见 [AI-FIRST-ALIGNMENT.md](AI-FIRST-ALIGNMENT.md)（先落实项目自身 Agent First）。
 
 ## 8. 坎水、景与基础阶段
 
@@ -393,7 +394,7 @@ Agent 或 AT 完整观察与操作。
   持久化，不反向回读全局视图缓存覆盖运行中的 Agent。
 - **每个会话只有一个收件箱**：人输入、外部 RPC、定时器到期、后台 job 完成回报全部投递到该会话**同一个 inbox**，
   信封上用显式字段标明意图（如 `wait_next_turn` 排队等下一回合，或 `steer_next_step` 在当前回合下一 step 前
-  被模型看到）。**不再同时维护两套互相不知情的队列**（如 RPC 层队列与 Agent 内部 `pending_messages_` 各查各的）。
+  被模型看到）。**不再同时维护两套互相不知情的队列**（如 RPC 层 `queued_prompts` 与 Agent 内部 `queued_messages_` 各查各的）。
   （注：回合中人的新消息默认 steer 还是立即抢占取消、定时器/外部 Agent 是否可插队，属于开放的交互策略细节，
   未拍板前按各入口现有契约执行，不在文档里假装已定死。）
 - **天气携名流动，各投其门**：发给会话的消息显式带 `session_id`；会话向外发出的流式预览、审批请求、提问、
@@ -428,8 +429,8 @@ Agent 或 AT 完整观察与操作。
   - R11 LAP 0.2 写租约（`lease_token`）、可选 `expected_seq`、真推送/背压/游标与视口窗口投影（历史再长，投影消息节点也受限）。
 - **尚未实现（属于后续演进工作）**：
   - 完整的按 `session_id` 常驻 `SessionRuntime`/`SessionActor` 执行槽位。景 RPC 目前仍是**单一主 `worker` 线程 + 全局
-    `running` 与 `owner_generation` 会话锁**，非当前会话后台回合依赖 detach/reattach 后台容器，切会话执行仍受会话锁约束
-    （`session.open`/`compact` 在他人持锁忙碌时会拒绝）；
+    `running`/`owner_generation` 会话锁**（并发请求排队或拒绝，`session.open`/`compact` 在他人持锁忙碌时会拒绝，无 detach）；
+    GUI 非当前会话后台回合则依赖 detach/reattach 容器搬迁 `Agent`；
   - RPC 审批状态目前仍存在**进程级单槽**（`approval_pending`、`approval_command` 等），尚未全面改为按 `approval_id` 分槽；
   - 会话唯一收件箱尚未统一合并 RPC 层排队队列与 Agent 内部队列；`SessionStore::current_id_` 与内存视图缓存仍保留
     （执行路径应继续收敛到显式 sid 接口）。

@@ -76,7 +76,8 @@ libliui 是一个 **AI First** 的原生框架：它要打造的不是「以人�
 上述定位的完整含义、可检验判据，以及「已实现的事实」与「未实现的演进方向」的精确边界，见
 [PRINCIPLES §9 AI First](docs/PRINCIPLES.md#9-ai-first人提供愿望框架做够直接的转换层)、
 [PRINCIPLES §10 地天泰](docs/PRINCIPLES.md#10-地天泰哲学是思想怎么实现怎么实现不打架才是落地) 与
-[LLM-native 语言层](docs/LLM-NATIVE.md)。
+[LLM-native 语言层](docs/LLM-NATIVE.md)。当前代码与上述哲学的具体差距清单和下一步分批施工图
+（**项目自身先落实 Agent First，先改对 Agent 不友好的部分**）见 [AI-FIRST-ALIGNMENT](docs/AI-FIRST-ALIGNMENT.md)。
 
 ## 离为火，坎为水
 
@@ -309,6 +310,7 @@ cmake --build --preset jing -j 4
 |---|---|
 | 为什么做 libliui，“离为火”与工程公理 | [Principles](docs/PRINCIPLES.md) |
 | AI First、转换层边界与“地天泰”落地判据 | [Principles §9–§10](docs/PRINCIPLES.md) |
+| 下一阶段改进工作与哲学落地差距施工图 | [AI-FIRST-ALIGNMENT](docs/AI-FIRST-ALIGNMENT.md) |
 | 当前分层、模块依赖与运行时 | [Architecture](docs/ARCHITECTURE.md)、[Modules](docs/MODULES.md) |
 | 应用如何拆分领域库、框架库与 GUI | [App Layering](docs/APP-LAYERING.md) |
 | Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |

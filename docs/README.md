@@ -27,22 +27,25 @@ AT-SPI 共享同一个 `World`。
 
 ## 1. 先读什么（哲学与核心契约）
 
-1. [`PRINCIPLES.md`](PRINCIPLES.md)：总纲——离为火，坎为水；一个 World，
+1. [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md)：**下一阶段唯一改进工作总图（当前待实施）**——
+   基于开放哲学笔记与四路代码审计的差距清单（带行号证据）与分批施工图：P0 项目自身先落实 Agent First
+   （测试门禁/`scripts/lap`/testkit 复现包）→ P1 转换层 LAP 0.3 → P2 多会话地天泰 → P3 Grant 泄压与 Time 真实化。
+2. [`PRINCIPLES.md`](PRINCIPLES.md)：总纲——离为火，坎为水；一个 World，
    两扇门；法由框架，形由应用；Agent 友好就是无障碍（Grant 三层审核原语与「礼」）；
    Canvas 完备性；**AI First 与转换层边界（§9）**、**地天泰落地判据与多会话现状边界（§10）**。
-2. [`ARCHITECTURE.md`](ARCHITECTURE.md)：当前模块拓扑、公共接口、运行时与
+3. [`ARCHITECTURE.md`](ARCHITECTURE.md)：当前模块拓扑、公共接口、运行时与
    状态归属。
-3. [`APP-LAYERING.md`](APP-LAYERING.md)：领域库 / 框架库 / 应用层分层规范
+4. [`APP-LAYERING.md`](APP-LAYERING.md)：领域库 / 框架库 / 应用层分层规范
    （以 `libqimen` 与外部 `yinpanqimen` 为参照）。
-4. [`AGENCY-PROTOCOL.md`](AGENCY-PROTOCOL.md)：World / Node / Command /
+5. [`AGENCY-PROTOCOL.md`](AGENCY-PROTOCOL.md)：World / Node / Command /
    Profile / Session / Time / Grant 与 LAP 协议。
-5. [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)：Canvas Core 完备性契约
+6. [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)：Canvas Core 完备性契约
    （Path / Paint / Layer / Image / Text / Material 对象模型）。
-6. [`CANVAS-USAGE.md`](CANVAS-USAGE.md)：公开 Canvas 入口、生命周期、坐标/
+7. [`CANVAS-USAGE.md`](CANVAS-USAGE.md)：公开 Canvas 入口、生命周期、坐标/
    文字、Material shader 最小接口与 Fresh-Agent 验收说明。
-7. [`WORLD-COVERAGE.md`](WORLD-COVERAGE.md)：参考应用的 World 投影、命令、
+8. [`WORLD-COVERAGE.md`](WORLD-COVERAGE.md)：参考应用的 World 投影、命令、
    输入、时间与 render 覆盖清单。
-8. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线的
+9. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线的
    实现范围、构建/测试入口与模块状态总览。
 
 ## 2. LLM / Agent 入口

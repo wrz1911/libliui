@@ -30,8 +30,8 @@
     视口窗口投影；R2/R3 显式归属与 `turn_loop_active_` 状态机修补；R9 `session_messages` 事件溯源与 `jing-writer.lock` 单写者；
     libliui Agency Grant 三层审核原语。
   - **尚未全面实施（演进方向，写文档/代码时不许冒充已完成）**：按 `session_id` 固定执行槽位（`SessionRuntime`/`SessionActor`）
-    与「切 UI 视图绝不搬迁后台执行体」；统一单一会话收件箱（合并 RPC 排队队列与 Agent 内部队列）；审批/提问全面按 `approval_id`
-    分槽。当前景 RPC 仍是单一主 `worker` 线程 + 全局 `running`/`owner_generation` 锁（后台回合靠 detach/reattach），
+    与「切 UI 视图绝不搬迁后台执行体」；统一单一会话收件箱（合并 RPC `queued_prompts` 与 Agent 内部 `queued_messages_`）；审批/提问全面按 `approval_id`
+    分槽。当前 GUI 切会话靠 detach/reattach 迁徙 `Agent`；RPC 则是单一主 `worker` 线程 + 全局 `running`/`owner_generation` 锁（并发排队/拒绝、无 detach），
     RPC 审批仍有进程级单槽状态（`approval_pending`/`approval_command` 等），`SessionStore` 仍保留 `current_id_` 视图缓存
     （但执行写路径应使用 `append_to(sid, ...)` 等显式 sid 接口，台账 `session_id` 必须显式非空）。
 - **Grant 是「礼」，框架自带三层审核原语（已读码核实 `src/agency/agency.cpp`）**：
@@ -126,7 +126,7 @@
   3. **`SKIP:` 如实报告**：CTest 设了 `SKIP_REGULAR_EXPRESSION "SKIP:"`，输出 `SKIP:` 的项显示为 Skipped 而非 Passed（B-747）。
 - **善用 LAP 做增量冒烟与调试**：`scripts/lap` 是 LAP 的本地客户端，不是第二协议；支持 `run`/`probe`/`call`/`session`/`capture`/`stop`/`debug`。
   凡改景 UI、面板、World 节点、事件流、回合状态或工具，优先用 LAP 驱动真实景验证：
-  - **必须给景传独立临时 `JING_STATE_DIR`（`mktemp -d` 下的子目录），绝不触碰正式 `~/.local/state/libliui/jing`**；
+  - **必须给景传独立临时 `JING_STATE_DIR`（`mktemp -d` 下的子目录），绝不触碰正式 `~/.local/state/libliui/jing`**。注意：当前 `scripts/lap run` 自身**不自动设置**临时 `JING_STATE_DIR`（只继承外层 env，不设就会读写正式库并开在当前桌面），必须在启动 `scripts/lap` 的外层环境设置好 `JING_STATE_DIR` 与虚拟显示（F2 批次会改为 `lap run` 默认自带临时 state）；
   - 先调 `describe` 和 `observe.snapshot` 查节点 `id` 与 `action_details` 再 `act`/`command`，不要猜参数名；
   - `act` 对当前未投影到 World 的节点返回 `-32001 unknown node`（视口窗口化后滚出屏幕的行不在树中，这是防盲点安全特性，测试别期望它成功）；
   - 回合模型优先接本地假 OpenAI-compatible HTTP 服务（参考 `tests/jing/test_jing_smoke.py` 的 `JING_ENDPOINT` 假服务）做确定性验证；
@@ -261,7 +261,8 @@
   `done` 批次应用顺序 preedit 清 → delete → commit → 新 preedit；v2 光标矩形随下一次 `wl_surface.commit` 生效（帧外改 `set_text_input` 需 `request_frame`）；
   `Ui::begin` 过滤 `pressed=false`（release 不当第二次按键）；`wrap_paragraph` 在 UAX #14 无断点超宽时按扩展字素边界回退折行；
   定位源码函数必须读到闭合 `}`（曾因漏读文件末尾 10 行的外扩焦点环多查数轮）；`string_view` 结构字段绝不赋临时 `std::string`（留意 `-Wdangling-assignment-gsl`）；
-  CMake C++ Modules（CXX_SCAN/dyndep）开启时临时改 `.cpp` 字符串又秒级恢复，ninja 可能不重编——测试要真实重编验证。
+
+- **构建与测试目标一致性**：全仓当前未开启 C++ Modules（无 `CXX_MODULES`/`SCAN_FOR_MODULES`）；验证修复必须同时重编测试 target 并确认新二进制生效（防 B-746 拿旧测试假跑），不靠临时改回原文做 A/B 对比。
 - **压测与对账防假阳性/假警报**：
   - 假模型 prompt 里写进完整「完成标记」会随用户消息回显/历史回传造成 0.5ms 假命中——标记/nonce 必须只在模型回复中出现且每次随机，nonce 解析正则包含 `-`；
   - 假模型的 `usage.prompt_tokens` 必须按实际输入规模估算（如 `len(raw)//4`），恒报几十 token 会让自动压缩永不触发、历史涨到上万条撑爆 RSS；
@@ -294,6 +295,8 @@
 - [`docs/history/JING-BACKEND-AUDIT.md`](docs/history/JING-BACKEND-AUDIT.md)：63 个编号问题证据全集与 R1~R12 路线图逐批验收实测记录（已全部 ✅ 完成）；
 - [`docs/history/JING-BACKEND-HANDOFF.md`](docs/history/JING-BACKEND-HANDOFF.md)：审计交接报告与各批施工备忘全集（使命已完成归档）；
 - [`docs/history/AGENTS-ROUNDS-2026.md`](docs/history/AGENTS-ROUNDS-2026.md) 与 [`docs/history/README.md`](docs/history/README.md)：2026-12 逐轮记录与全部历史归档索引；
+- **当前下一阶段改进工作总图（先读这里知道下一步干什么）**：[`docs/AI-FIRST-ALIGNMENT.md`](docs/AI-FIRST-ALIGNMENT.md)——
+  R1~R12 之后的差距清单（全部带 `文件:行号` 证据）与分批施工图（P0 项目自身先落实 Agent First：F1 测试门禁 → F2 `scripts/lap` 重构 → F3 testkit/复现包；随后 P1 LAP 0.3 转换层、P2 多会话地天泰、P3 Grant/Time）。批次进度以该文件第 3 节总表为准；
 - 当前各模块契约入口：[`docs/README.md`](docs/README.md)（文档地图）、[`docs/JING.md`](docs/JING.md)（景主书）、
   [`docs/JING-OBSERVABILITY.md`](docs/JING-OBSERVABILITY.md)（日志/台账/对账/压测）、[`docs/AGENCY-PROTOCOL.md`](docs/AGENCY-PROTOCOL.md)（LAP 0.2）、
   [`docs/UNIXD.md`](docs/UNIXD.md)（unixd 0.2）、[`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md)（尚未拍板的开放项）；

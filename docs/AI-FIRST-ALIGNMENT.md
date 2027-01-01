@@ -1,0 +1,411 @@
+# AI First 与哲学落地改进工作（差距分析与下一步施工图）
+
+> - 文档性质：**下一阶段（R1~R12 后端审计收官之后）的唯一改进工作总图**（状态：`canonical` 路线图，未开工项标 `⬜ 待实施`）。
+> - 制定日期：2027-01-02。代码基线：commit `83fccdc`（文档大整理后）。
+> - 制定依据：
+>   1. 项目外开放探讨笔记（`/home/wrz/notes/景-哲学与实现-地天泰-开放探讨记录.md`，13 节）中作者的原话与已定调原则；
+>   2. 已统一的现行原则与契约文档（[`PRINCIPLES.md`](PRINCIPLES.md) §4/§9/§10、[`README.md`](../README.md)、[`ABI-POLICY.md`](ABI-POLICY.md)、[`AGENCY-PROTOCOL.md`](AGENCY-PROTOCOL.md)）；
+>   3. **对当前真实代码的四路专项只读审计**（多会话与侧门、转换层与能力门禁、Grant 接线与审批边界、虚拟时钟与测试/构建基建），全部差距均附 `文件:行号` 证据；
+>   4. 作者 2027-01-02 明确拍板的优先次序：**「本项目自身就要先落实这个 Agent First 的原则，把一些对 Agent 不友好的先改进了。」**
+> - 使用与维护规则：
+>   - 按批次顺序逐批实施；每批做完跑增量定点验证后按纪律 commit & push，并把本文件对应行状态改为 `✅ 已完成`、填入 commit hash 与实测数字；
+>   - 每批必须同步更新受影响模块的契约文档与 `AGENTS.md`（若改变了其中描述的现状事实）；**历史结论被新批次取代时直接改当前正文，不用「本条优先于下文」补丁句**；
+>   - 全部批次完成后把本文件归档到 `docs/history/`，届时仍有效的原则留在 `PRINCIPLES.md` 与契约文档里。
+
+---
+
+## 0. 目标、「哲学和实际统一」的定义与不做护栏
+
+### 0.1 什么叫「哲学和实际尽量统一」
+
+不是给代码贴上「AI First」或「地天泰」的标签，而是**消除「文档/原则说一套、代码做另一套」的每一处断裂**：
+
+| 哲学/原则（已写入总纲） | 它要求代码做到什么 | 本次审计发现的主要断裂（详见后文编号） |
+|---|---|---|
+| **AI First：LLM 怎么用 + LLM 怎么维护**（总纲 §9） | 维护本项目的 Agent 与使用本项目的 Agent 都不需要猜、不浪费算力、不被工具坑 | 官方 `scripts/lap` 客户端自己串台/丢错误详情；`lap run` 默认不带临时库；9 个景测试游离在 CTest 外；44 个测试各抄假模型；日志字段基本没接（AF 系列） |
+| **转换层：让 Agent 觉得够直接，不绕有损翻译**（总纲 §9.2） | 动作直达状态机后当场可读结果；参数有 schema 预检；错误给出可执行的下一步指引 | `act` 只回 `{result,seq,time}` 无变更内容，契约还要求 Agent 再拉快照；`diff:true` 反而发完整节点+diff 两份；`-32001` 大杂烩；C ABI 错误被吞（CV 系列） |
+| **地天泰：意图显式下达、实情如实上达、交接走唯一窄门、凡等待有泄压口**（总纲 §10.2） | 数据归属靠显式 `sid` 不靠全局 `current_id_`；跨会话交接按 id 分槽；锁/审批/挂起都有超时出口 | RPC 事件回调无视事件 `session_id` 写 `current_id_`；审批/提问进程级单槽且无超时；后台审批被秒拒；Grant 原语 pending 无 TTL（DT、GT 系列） |
+| **多会话不打架：执行体各安其位，视图自由切换**（总纲 §10.3） | 切会话不搬动执行体、不抢占后台会话执行、UI 显示与后台账本各归其位 | GUI 用 detach/reattach 搬 `Agent`；RPC 单 worker + 全局 `running` 会话锁，切会话 `running` 时拒绝；RPC 协议 `prompt` 连 `session_id` 参数都没有（DT 系列） |
+| **Grant 是「礼」：权利与义务讲清楚，边界公开，不提前做死防御**（总纲 §4/§4.1） | 三层原语可用且有泄压口；谁授的权、谁批的审批在世界里如实留痕（不假装是人批的） | 景未接 `AT_HELLO` 却静态给全 6 能力；外部 LAP/RPC 可无确认切 `full_access` 或代批别人审批且不留是谁批的；AT_HELLO 挂起无 TTL（GT 系列） |
+| **Time 是「脉」：时间可暂停、步进、回放**（README/总纲） | `time.control` 文档承诺什么，代码就暂停/步进什么；回放能复现问题 | 契约写「暂停时所有计时器/动画/输入播放用虚拟时钟」，代码里真实定时器/HTTP/退避/shell 全用墙钟停不住；`replay` 只是只读结果快照重建（TM 系列） |
+| **零兼容直接重构 + 删库是迭代脚手架**（总纲 §10.4） | 不为旧形式留双路径；同时死守住已提交数据的完整性与配对不变量 | 文档已统一且基本落地；剩余风险在多会话写入侧门导致的运行时错账，以及测试假安全感掩盖回归（ST、DT 系列） |
+
+### 0.2 不做护栏（「不做什么」同样是落实哲学）
+
+以下事项**明确不做**，后续任何批次不得以「顺便改进」为由越界：
+
+1. **不把工程纪律前置成使用门槛**：不要求使用 libliui 的小白用户先写测试/契约；「动作留存为测试」只是顺手可叠加的选项（总纲 §9.2）。
+2. **不替上层应用规定视觉风格、交互流程或产品体验**：不设计「标准授权弹窗长什么样」、不规定多会话面板必须长什么样（具体像素/卡片布局留给宿主应用层，框架只给正交原语与状态）。
+3. **不给 Grant 套对抗 root 的安全围墙**：不把 Grant 写成防恶意对手的机密隔离机制；也不强制所有示例默认弹窗授权（开发期全开由开发者授权，运行期由使用者选择——先把选项与留痕做真）。
+4. **不把 AT-SPI 当 Grant 漏洞去堵**：AT-SPI 走系统无障碍 D-Bus 总线、可见 `HOST_ONLY` 节点是 Linux 平台边界与设计使然（`src/agency/atspi.cpp` 与 `src/ui/detail/a11y/atspi_bridge.cpp` 已核实），只在文档写明这一边界，不额外加无意义拦截。
+5. **不用 CRDT 或交错算法自动合并对话 `history_`**：分支汇合只走显式上下文注入（`merged_context` 参考消息追加尾部），数据库只保证 append-only 与 `tool_calls` 句法配对。
+6. **不保留旧协议/旧 ABI 双栈、不写 SQL 迁移**：协议升级直接换版本串强校验，破坏性 C ABI 只升对应库 `SOVERSION`；但运行时 `tool_calls` 配对、事务原子性、崩溃恢复永远死守。
+
+---
+
+## 1. 差距总清单（按优先级排序，全部带代码证据）
+
+### 1.1 第一梯队（P0 · 项目自身 Agent First）：先改对 Agent 最不友好的项目基建与工具
+
+作者明确拍板：**项目自身先落实 Agent First，先把对 Agent 不友好的改进掉**。这一梯队的对象是**维护 libliui / 景的 Agent 每天直接打交道的东西**：契约的真假、测试是否真被跑到、自测与排障工具是否顺手、日志能否定位问题。
+
+#### 差距 AF-01：`scripts/lap` 官方客户端自身违背协议纪律，Agent 用它必踩串台与丢信息坑
+- **证据（已读码确认）**：
+  - `LapClient.call` 单线程 `readline()` 后**不核对 `response["id"]` 也不跳过推送 notification**（`scripts/lap:66-104`）：一旦 `observe.subscribe` 后有 `observe.event` 到达，推送会被当成下一次 `call` 的响应（返回 `None` 或误报错），真实响应错位给后续请求；`session` 子命令无法消费订阅事件流。
+  - `command_session` 遇到错误只打印 `code` 和 `str(error)`（重复拼出 `msg (code -32009)`），**丢弃 `error.data`**（`scripts/lap:50-56,893-905`）；`call` 等遇到 socket 超时/断连抛未捕获 Python traceback（`:1072-1086`）。
+  - `session` JSONL 步骤只支持 `method/params` 和 `capture`（`:820-886`），**没有 `expect`/`assert` 断言、没有 `wait_for` 等待条件**（`:887-907`）。
+  - `lap call` 每次新建 UDS 连接 + `hello` + 调用 + `close`（`:349-352,1072-1086`），不支持跨调用保持写租约或订阅游标；`session` 不支持 `--app` 拉起应用（`:1182-1192`）；无 `--include`/`--fields`/`--lease-token`/`--expected-seq` 便捷参数，全部要手写 JSON 字符串（`:319-330,1089-1104`）。
+  - **`lap run` 自身不设 `JING_STATE_DIR` 也不起虚拟显示**：`launch_persistent_app` 直接 `subprocess.Popen(...)` 不传 `env`（`:562-579`）——只要 Agent 调用时忘了在外层 shell 设 `JING_STATE_DIR`，测试就会**直接读写用户正式状态库 `~/.local/state/libliui/jing`**；若桌面有 `WAYLAND_DISPLAY` 还直接开在用户桌面！
+  - `capture` 只调一次 `render_snapshot`（仅 `"not ready"` 时重试）不等 `frame_generation` 增大（`:842-869`），动作后抓图常拿旧画面；BGRA→PNG 用纯 Python 逐像素循环慢（`:191-245`）。
+  - `lap debug` 的 `ok = gdb_ok or lap_ok`（`:1066-1069`）——gdb 或 LAP **半边失败也返回 `rc=0`**（报喜不报忧）；`probe` 一次塞全量 `describe` + 无过滤 `snapshot`（`:999-1012`）。
+- **对应哲学**：转换层「够直接」+ 实往上达（不丢错误详情、不谎报 rc=0）+ 工具自身先遵守自己定的规矩。
+
+#### 差距 AF-02：测试假安全感——9 个景 Python 测试根本没进 CTest；GUI 测试要么全 SKIP 要么直连用户桌面
+- **证据（已读码确认）**：
+  - `tests/jing` 下 **9 个 `test_jing_*.py` 未注册进任何 CMakeLists、不在 CTest 里、无 CTest `TIMEOUT`**：`auth_401`、`contract`、`document_parsing`、`files_api`、`model_catalog`、`multimodal`、`observability`、`web_chat`、`web_tools`（如 `tests/jing/test_jing_contract.py`、`test_jing_observability.py:1-6`）。CTest 显示全绿时，这些核心契约测试**根本没被 CI 跑到**。
+  - `tests/jing` 36 个 GUI Python 测试只检查 `os.environ.get("WAYLAND_DISPLAY")`（如 `tests/jing/test_jing_smoke.py:54-56`）：无则打印 `SKIP:` 退出 0（本地直接 `ctest` 全跳、CI 无 Wayland 也基本全跳，CI 实际只跑 Weston 3 项见 `.github/workflows/ci.yml:40` 与 `scripts/ci_headless_wayland.sh:51-86`）；**有就直接连当前桌面 socket**——在有显示的环境直接跑 `ctest` 会在用户真实桌面弹窗、读写会话状态！
+  - `tests/integration/` 下 12 个 `.sh` 各自重复 `mktemp`+heredoc+`kwin_wayland --virtual` 模板（如 `tests/integration/drag_wayland.sh:19-52`，含固定 `sleep 2`），**未注册进 CTest 且 CI 不调用**。
+  - `SKIP_REGULAR_EXPRESSION` 靠 17 个子目录 CMakeLists 手动调 helper（`CMakeLists.txt:3186-3197`），新目录漏调就丢；景 GUI 测试无 `virtual KWin` 包装（`tests/jing/CMakeLists.txt:3-12`）。
+  - `jing` / `jing-release` preset **不开 `IMAGE`**（`CMakePresets.json:10-19,106-139`），景 `render.snapshot format=png` 默认不可用，`test_jing_agency.py:271-282` 只测了「不支持 PNG」负分支，正分支 PNG 编码链路日常增量测试覆盖不到。
+  - `testPresets` 未配并行（`CMakePresets.json:411-416`），`scripts/ci.sh` 的 ctest 不带 `-j`（`scripts/ci.sh:8-15`），CI 矩阵无 `jing-release`。
+- **对应哲学**：「约束的本质是维护 Agent 正确性、提供容易复现的环境」——测试门禁必须真测到、可复现、不给 Agent「绿了」的假象。
+
+#### 差距 AF-03：测试 harness 碎片化——写一个新回归测试要先抄几百行脚手架并避开一堆坑
+- **证据（已读码确认）**：
+  - `tests/jing` 54 个 `.py` 中 **44 个各自实现 `BaseHTTPRequestHandler` + `HTTPServer`**、49 个各自设 `JING_ENDPOINT`（如 `test_jing_agency.py:61-72`、`test_jing_image_input.py:18`、`stress_backend_r12.py:260` 各自重复造 `Handler`/`ModelHandler`/`FakeModelServer`）；无共享 `util.py`/`conftest.py`/testkit。
+  - 仅有 10 个文件借 `test_jing_agency.py` 的 `Agent`/`wait_for`（`test_jing_contract.py:24`），而这个被借用的 `Agent.call` 也**不查响应 `id`、不跳推送**（`tests/jing/test_jing_agency.py:39-51`），且子进程 `PIPE` 不并发读有堵管风险（`:372-378`）。
+  - 各测试重复踩过的坑散落在文档里而没有在代码底座里封死：nonce 回声假阳性、假模型 `usage.prompt_tokens` 不随请求估算导致不触发压缩、BrokenPipe 未捕获刷屏、`ps` 探 shell 名不可靠等。
+- **对应哲学**：「Agent 维护项目本身顺手好用」「把跨会话教训固化进代码结构，而不是要求每个 Agent 自觉不踩」。
+
+#### 差距 AF-04：排障可观测性「管道有了、水没接上」——日志字段基本未绑定，问题现场无法打包重放
+- **证据（已读码确认）**：
+  - R12 做好了异步日志与 `ContextScope`（`src/core/detail/core/log.cpp:411-435`），但景非测试代码中 `*_mod` 日志调用**只有 11 处 / 3 个文件**（`model_runner.cpp` 7 处、`session_store.cpp:3095,3141` 2 处、`agent.cpp:8316,12628` 2 处），`ContextScope` **只接了 2 处**（`agent.cpp:11864`、`model_runner.cpp:269`）；另有 `fprintf(stderr)` 绕过字段（如 `agent.cpp:8118`）。
+  - 已接的 scope 值也不准：turn scope 的 sid 读成员 `current_session_id()` 而非显式入参（`agent.cpp:4738-4741,11864`）；`req` 是本地自增 `mr-N` 不是上游 `request_id`（`model_runner.cpp:266-269`）；`stream_broken` 在 scope 外打导致 `req` 为空（`agent.cpp:12628`）；RPC `compact` 独立线程无 scope（`main.cpp:2129-2134`）；台账写失败 warn 无 scope 且文本不含 sid（`session_store.cpp:3095`）；core 主循环错误三字段全空（`src/core/application.cpp:352`）。`journal_query` 工具只读 journald，非 systemd/stderr 模式下看不到这些日志（`journal_query.cpp:379-397`）。
+  - **无最小故障复现包机制**：World 事件日志只在内存（8 MiB/32768 条裁剪，`world.cpp:20-21`），只记 `node`/`command` 结果变化，**不记录 `act`/`input.inject` 的原始调用参数与顺序**（`invoke_action`/`inject_input` 不发动作事件，`world.cpp:758-764,902-913`）；协议与 `scripts/lap` 均无 trace 导出/回放文件（只有手写的 `lap session` 输入 JSONL）。
+- **对应哲学**：「提供容易复现问题的环境」「实往上达（缺口与现场可核验）」。
+
+#### 差距 AF-05：超大单文件与残留事实错误增加维护 Agent 阅读成本
+- **证据（已读码确认）**：
+  - 景核心实现集中在三个巨型翻译单元：`examples/jing/agent.cpp` **12,657 行**、`session_store.cpp` **8,098 行**、`main.cpp` **4,483 行**——Agent 定位一个状态或方法要在上万行中多次 grep/read，极易漏读尾部代码。M1~M4 重构时顺势把新拆出的 `SessionRuntime`、审批分槽、收件箱放进独立 TU，不再往这三个文件继续堆行数。
+  - 文档层面经本次审计又发现几处事实性偏差（部分在本文提交前顺手修正，其余纳入 F1）：`AGENCY-PROTOCOL.md` 标题仍写 `v0`（线协议已是 `libliui-agency/0.2`）、第 740 行写「暂停所有计时器用虚拟时钟」失实；`AGENTS.md` 曾残留「CMake C++ Modules（CXX_SCAN）」条目而全仓 CMake 实际并未开启 Modules（grep `CXX_MODULES`/`SCAN_FOR_MODULES` 为 0），以及把 RPC 也笼统写成用 detach（实际 detach 仅在 GUI）。
+- **对应哲学**：「不让 Agent 费脑子猜、不浪费算力读无关代码」「文档单真源无歧义」。
+
+### 1.2 第二梯队（P1 · 转换层「够直接」核心原语）：让 Agent 用 LAP 一次往返办成事、错了立刻知道怎么办
+
+#### 差距 CV-01：`act`/`command` 响应不带变更结果，且 `seq` 可能不变却无任何提示
+- **证据**：`act` 成功回 `{"result": action_result, "seq":..., "time":...}`，`command` 同构（`protocol.cpp:567-572,635-640`），**无受影响节点的最新字段/diff，也无 `ok`**。`seq` 只在 `World::emit_event`（`world.cpp:714-717`）由非 `host_only` 的 `set_node` 等变化触发；若 handler 只改内部状态、等下一帧才投影，返回 `seq` 与动作前相同且**没有任何字段说明变更尚未同步**。契约 `AGENCY-PROTOCOL.md` `act` 段明确要求「Agent 应再用 `observe.snapshot`/`render.snapshot` 校验效果」——把一次动作拆成两次往返，中间还有被他人改写的时序缝隙（TOCTOU）。
+- 同时**成功返回键名各自为政**：`input.inject` 回 `accepted`，`input.desktop` 只回 `{"accepted":true}`（连 `seq` 都没有，`protocol.cpp:607-610`），`subscribe` 回 `subscribed`，`close` 回 `closed`——Agent 得为每个方法单独记成功字段名。
+- **对应哲学**：「让 Agent 觉得够直接」「实往上达」。
+
+#### 差距 CV-02：快照不支持增量且静默忽略未知参数；`include` 过滤破坏结构
+- **证据**：`observe.snapshot` **只解析 `params.include`**（`protocol.cpp:433-458`）：传入 `since_seq`/`diff`/`limit` 等 key **完全不报错、静默返回全量快照**——Agent 以为自己写了增量读取，实际每次拉全量。
+- `include` 只支持 `fields`/`node_ids`/`prefixes`/`commands:false`（`protocol.cpp:42-103`）：在全量快照拷贝上后过滤，`fields` 不含 `children`/`parent` 时父子结构丢失，`node_ids` 不自动补祖先；不支持按 `role` 过滤。
+
+#### 差距 CV-03：订阅不能按节点过滤，且 `diff:true` 反而发更多字节
+- **证据**：`observe.subscribe` 只解析 `diff`/`include`/`after_seq`（`protocol.cpp:463-473`），`peek_notifications` 遍历所有事件（`protocol.cpp:885-948`），**`include.node_ids`/`prefixes` 在推送路径完全没使用**（`:929-933`）。
+- `diff:true` 时对 `node.changed` **同时发送完整 `changes.node` 全量 JSON 和额外的 `diff` 对象**（`:929-936`）——开启 diff 不仅没省流量反而**数据翻倍**；且 `diff` 只装新值、无 `id` 键（`build_diff_object` 在 `:116-139`）。非 `node.changed` 事件也全量推。
+- 时钟变化（`time.control` `pause`/`resume`/`step`/`set_rate`）**不推 `seq`、不发事件**（`world.cpp:916-930`），订阅者完全感知不到时间被控制。
+
+#### 差距 CV-04：`describe` 不描述 LAP 方法本身，`act` 不做参数 schema 预检
+- **证据**：`describe` 的 `methods` 只是 **16 个方法名字符串数组**（`protocol.cpp:20-28,423-431`），没有各方法的参数 schema、所需能力位、是否需要租约、可能错误码与示例。节点的 `action_details` 只在 `observe.snapshot` 里逐个节点携带，大快照时 Agent 嫌 token 贵不去全读。
+- `validate_schema` 不支持数组 `items`/`oneOf`（`world.cpp:55-178`），且**只对 `command` 调用**（`:778-781`），`act` 的 `invoke_action` 完全不调用（`:739-765`）——`action_details.arguments` 只是展示文本，Agent 参数拼错只能在副作用或 handler 内部撞出 `-32001`。
+
+#### 差距 CV-05：错误码 `-32001` 语义超载；C ABI handler 具体失败原因被库吞掉；租约回显假 TTL
+- **证据**：
+  - **C ABI handler 错误被吞**：C 回调返回非 `OK` 时 `out_result_json` 被直接 `free` 丢弃，`error` 被覆写为固定模板 `"action handler failed: " + result_message(value)`，只能映射 `invalid argument`/`invalid state` 等 7 个粗词（`src/agency/agency.cpp:45-63,457-462,514-519`）——应用精心写的具体失败原因根本到不了 Agent！
+  - **`-32001` 大杂烩**：权限不足（`"capability not granted"`，**无 `data` 说明缺哪个能力位**，`protocol.cpp:226-228`）、会话未初始化/已初始化/已关闭、Profile 未授权、动作不支持、节点不存在、handler 业务失败、`time.control` 未知 action（参数错却回 `-32001` 而非 `-32602`，`:665`）全挤在一个码里，且**没有任何错误带 `retryable` 标志**。此外写方法先查租约再查能力位（`:385-422` 在 `:540` 前），无权限客户端收到 `-32003` 而非权限错误。
+  - **租约错误恢复信息残缺**：`-32003` 写门禁拦截 `data` 只有 `{"seq":...}`（键名不是 `current_seq`，且无持有者标识、无剩余 TTL、无建议等待时间，`protocol.cpp:397-400`）；`lease_acquire` 失败 `-32003` 无 `data`（`:360`）。
+  - **`lease_acquire` 回显假 `ttl_ms`**：实际 `ttl_ms` 被钳到 `[1000,120000]`（`world.cpp:641-642`），但响应回显的 `ttl_ms`/`expires_in_ms` 是**未钳制的客户端原始输入**（`protocol.cpp:341-350,363-368`）——直接违反「实往上达」（告诉 Agent 租约 10 秒有效，实际 1 秒就被回收了！）。
+  - `-32002` 单响应超限（`agency.cpp:206,1268-1280`）不报告实际字节数，也不提示用 `include` 缩减；异步响应超限时 `id` 写成 `null`（`agency.cpp:1191-1193`），多路客户端收到一个 `id:null` 的错误根本不知道对应哪条请求！
+
+#### 差距 CV-06：无原生幂等键，超时/重发必重复执行副作用
+- **证据**：LAP 无 `idempotency_key`、无去重表或响应缓存；JSON-RPC `id` 仅回显（`protocol.cpp:240`），重发同一 `act`/`command` 会执行两次副作用（除非 `expected_seq` 恰好变化拦住）。景 RPC `client_msg_id` 同样**无服务端幂等去重**，只在广播里回显供发起窗口跳过回声（`main.cpp:2029`、`app_window_core.cpp:2504,9926`），断线重发即二次提愿执行。
+- **对应哲学**：Agent 输出概率性、网络超时常态，接口必须给「可恢复的安全重试」，不让 Agent 每次拿不准就只能不敢动。
+
+#### 差距 CV-07：写租约协调与人类输入 `expected_seq` 存在盲区
+- **证据**：
+  - 租约为 World 单持有者，`lease_allows` 在无持有者时全放行、持有 Session 自己不传 token 也放行、只比 token 字符串**不校验 `lease_epoch` fencing**（`world.cpp:686-699`）；无排队机制（他人持锁只能立刻吃 `-32003` 盲目重试）也无 `lease.revoked` 易主通知。
+  - **真实键盘输入不一定推进 `seq`**：`seq_` 只在投影节点变化时递增；景 `handle_key` 内无 `world_dirty_` 赋值（`app_window_core.cpp:6201`），若人的按键只改了尚未同步投影的内部状态，`expected_seq` 检查仍会通过——Agent 带着旧视野继续做下一步（TOCTOU 盲区）。
+
+### 1.3 第三梯队（P2 · 地天泰多会话不打架）：当前代码与目标结构的精确差距
+
+#### 差距 DT-01：写路径仍存在大量隐式 `current_id_` 侧门，已有实打实写串账代码
+- **证据（已读码确认）**：
+  - **RPC 事件回调无视事件自带归属写 `current_id_`**：`main.cpp` 的事件 lambda（`:973` 起）中，`assistant_message`（`:975-980`）、`tool_call`/`tool_result`/`server_tool`/`compaction` 等直接调 `store.append(...)` 和 `store.begin_operation(...)`（`session_store.cpp:3510` 内部写 `current_id_`），**不读 `value.session_id`**；只有 `tool_output`/`job_finished` 用 `append_to`（且 `job_finished` 的 `tsid` 为空时还 fallback `store.current_id()`，`main.cpp:1056`）。
+  - **持久化与设置路径走隐式接口**：`persist_rpc_agent_history` 固定调 `save_agent_history()`（`main.cpp:311`，存共享 `history_` 到 `current_id_`）；GUI `persist_agent_history` fallback 用 `save_agent_history()`（`app_window_core.cpp:9433`），`launch_compaction_worker`（`:2644`）正依赖它；`set_prompt_tokens`/`set_model_settings`/`set_permission_mode`/`save_user_checkpoint`/`fork_*`/`truncate_*` 等 10+ 个公开方法仍写隐式 `current_id_`（`session_store.cpp:2303,2258,2556,2741,5662-5781`）。
+  - **台账仍有 fallback**：`record_usage_ledger` 仍写 `r.session_id.empty() ? current_id_ : r.session_id`（`session_store.cpp:3112`）——空 sid 台账会悄悄记到当前查看会话头上。
+  - **协议缺 `session_id` 参数**：RPC `prompt` 解码结构**没有 `session_id` 字段**（`rpc_messages.hpp:138`），`QueuedPrompt` 入队时记的是当时的 `store.current_id()`（`main.cpp:1957`）——外部客户端想给指定会话投递 prompt 都指定不了！
+
+#### 差距 DT-02：审批与提问「进程单槽 + 无超时 + 跨客户端代批 + 后台秒拒」四病并发
+- **证据（已读码确认）**：
+  - **RPC 审批进程级单槽**：`approval_pending`/`decided`/`granted`/`command` 全进程各一份（`main.cpp:810`），lambda 覆盖单槽前不检查是否已被占用（`:848`），`approval_cv.wait` **无超时**（`:888`）；`approval` 命令载荷只有 `allow`/`command`、**无 `request_id`/`approval_id`/`session_id`**（`rpc_messages.hpp:160-168`）。提问 `ask_user_question` 同样单槽 `question_pending`（`main.cpp:814`）、无超时（`:956`）、应答无 id（`:2087`）。
+  - **跨客户端代批不核身份**：会话锁门禁白名单 `answers_pending` 豁免审批/提问应答（`main.cpp:1850-1859`），`kCmdApproval` 分支不检查请求方是谁（`:2073-2085`）——客户端 B 可以直接批准客户端 A 回合挂起的命令！
+  - **GUI 单槽且后台直接拒绝**：GUI `approval_command_`/`pending_question_` 为 App 单份（`app_window.hpp:1253-1262`）；`request_approval_for` 对**非前台 `tag` 直接返回 `false`**（`app_window_core.cpp:2114-2150`），后台 drain 也自动拒（`:10002`）——后台会话跑到需要审批的工具必然直接失败；本地另一来源请求则被挤掉；远端推送甚至直接覆盖 `approval_active_` 且 `sid` 取本地当前值（`:9639`）。
+
+#### 差距 DT-03：双队列并存、`prompt` 无 sid、timer/job 归属只完成了一半
+- **证据**：
+  - 两套用户消息队列：RPC 层 `std::deque<QueuedPrompt> queued_prompts`（`main.cpp:1271`，跨 owner 排队回 `ok=false`，`:1918-1991`）与 `Agent` 内 `queued_messages_`（`agent.hpp:939`，`deque<string>` 仅纯文本、无 sid 无来源无显式意图；回合步前/收尾由 `take_queued_messages` 注入，`agent.cpp:10558,10575`）。另有 4 线程 `bg_pool` 跑只读任务（`main.cpp:1528`）。
+  - 特殊侧门：`owner_gen==0`（timer 回合 `set_owner(0,"timer")`，`main.cpp:1639`）时非 owner 客户端可绕过排队直入 `enqueue_message`（`main.cpp:1984` 附近路径）。
+  - **timer 与后台 job 完成都不会真正驱动归属会话干活**：非当前会话定时器到期只 `append_to` 写一条记录并发事件，**不跑模型回合**（`main.cpp:1619-1636`；GUI 同 `app_window_core.cpp:3098`）；shell 后台 job 完成也只写库发 `job_finished`（`agent.cpp:5347,5387`），模型不主动感知只能等下一轮自己 `shell_poll`。
+
+#### 差距 DT-04：执行体随视图迁徙（GUI）或单槽互斥（RPC），多会话天然打架
+- **证据**：
+  - **GUI 用 detach/reattach 搬 `Agent`**：切会话把当前 `agent`/`worker_`/`tag` 搬进 `BackgroundTurn` 并置 `foreground=false`（`app_window.hpp:407`、`app_window_core.cpp:2772`），切回再 `reattach_background_turn` 搬回来或新建（`:1982,2817`）；**detach 时直接拒绝当前审批、取消提问，连正在跑的 compact worker 也会被 detach**（`:1966,1982`）。
+  - **RPC 单 worker + 全局锁**：全局只有一个 `worker` 线程句柄、`running`、`compact_running`、`turn_owner_generation`（`main.cpp:782,807,837`）；`session.open/new/fork*` 在 `running || !queued_prompts.empty()` 时直接拒绝（`:2718`），通过后 `apply_session_settings()` 把同一个 `agent` 改绑到新 sid（`:1198`），与 `host.select` 后台重建 `agent` 存在交错窗（`:2692`）；`compact` 检查 `running` 但**不查 `host_select_in_progress`**（`:2106`）。
+
+#### 差距 DT-05：多会话物理工作区冲突与分支显式接口
+- 代码层：多会话若同一 git 工作目录并行改代码/git 写操作，会在文件系统与 index 层冲突（对话历史无此问题，不能靠锁解决磁盘共享）。
+- 分支 fork：当前 `fork_current`/`fork_from_entry` 依赖隐式 `current_id_`（`session_store.cpp:2258`），未提供显式 `fork_at(sid, msg_seq)` 接口。
+
+### 1.4 第四梯队（P3 · Grant 原语泄压与诚实接线、Time「脉」真实化、存储长期储备）
+
+#### 差距 GT-01：Grant 原语自身的泄压与阻塞缺口（违背「凡等待有 TTL」）
+- **证据（已读码确认）**：
+  - **`AUTHORIZE_AT_HELLO` pending 无 TTL**：`client` 无 pending 时间戳（`src/agency/agency.cpp:634-660`），5s/15s 超时只作用于 `close_after_flush`（`:1562-1566`）；`next_authorization` 只标 `delivered=true` 不 erase（`:3282-3307`）。宿主若一直不 `decide_authorization`，pending 连接与 `authorizations`/`pending_hello` 永久驻留并**占满 `max_clients` 槽位**（容量受 `max_clients` 1~128 限制所以不会无限吃内存，但新连接会被直接 close 且无任何错误解释）；头文件注释写的 `expired`（`agency.h:485`）在代码里只代表「不存在或已有 decision」（`:3330-3334`），**没有时间过期实现**。
+  - **挂起期间客户端完全盲等**：`handle_pending_hello` 不发「已受理/等待用户授权」的确认（`:1079-1085`），客户端等待期间若再发任何一行（哪怕 ping）会收到 `-32001 "authorization already pending"` 并被断开（`:1038-1043`）。
+  - **`server_desc.authorize` 同步阻塞整个 server 驱动循环**：在 `server_poll_once` accept drain 内同步直调（`agency.cpp:1499`），虽不持 server 锁，但回调慢会卡住本轮所有客户端 IO/flush 与 accept；宿主在 UI 线程 `poll`（如 Notepad `main.cpp:2104`）时会直接卡死 UI（当前所有示例宿主均未接此回调，仅测试 fixture 用）。
+  - `session_serve_unix` 的 `accept4` 为阻塞调用无超时（`agency.cpp:2826-2829`）。
+
+#### 差距 GT-02：宿主接线语义断裂——「礼」与放权路径不互通、谁批的不留痕
+- **证据（已读码确认）**：
+  - **景想接「使用者授权」都还没接 UI**：景 `--agency` 固定静态 grant 给 `AGENT + 全 6 能力`、`max_clients=4`、`flags=0`（`app_world_projection.cpp:25-55`），`examples/jing` 对 `next_authorization`/`decide_authorization`/`set_authorize` **零调用**。同 UID 进程连上即拿全部 LAP 能力。按哲学「开发期全开、运行期使用者决定」，**静态直通本身在开发期合理，但缺少可选择的运行期授权入口与设置项**。socket `bind` 不建父目录、不检查父目录权限（`agency.cpp:3023-3033`）。
+  - **外部通道可代批/放权且不留是谁批的**：景 LAP `permission.set {mode:"full_access"}` 与 `act jing.permission.full_access` 在空闲时无确认直接切 `full_access`（`:485-507,1416-1432`）；`approval.allow/allow_turn/remember` 与 `jing.approval.*` act 对外部 Agent 开放（未标 `HOST_ONLY`，`:3213,3235`），外部 Agent 可直接代批或设 `allow_turn`/`trusted` 让后续审批不再弹窗。内部工具审批与 Grant 能力位是两个正交平面，外部放权后**操作账本与事件流里不区分「是人点的允许」还是「外部 Agent 调的命令」**——这才是违背「礼」与「诚实」的核心（不是防 root，而是世界内部账本不诚实）。
+  - **Notepad 审批驻留 bug**：关设置面板只置 `settings_panel_open=false` 不清 `state.agent_prompt`（`examples/notepad/main.cpp:1570-1576`），此后 `poll_agency` 的 `if (!state.agent_prompt.has_value())`（`:2128`）永久跳过拉取新 pending；重开面板也只处理旧的那张，其余连接因无 TTL 永远挂起占坑。此外 `--agency` 与 `--agent-protocol` 两个参数并存且互斥（`main.cpp:663-667`），语义重叠易让维护 Agent 混淆。
+
+#### 差距 TM-01：`time.control` 名不副实——契约写「暂停所有计时器」，代码只控一个内存数字
+- **证据（已读码确认）**：
+  - `time.control` 只修改 `World` 内存的 `time_ms_`/`paused_`/`rate_`（`world.cpp:916-930`）。**真实执行全部用真实时钟停不住**：core `Loop` 用 `sd_event_add_time(CLOCK_MONOTONIC)`（`src/core/detail/core/loop.cpp:171-189`）与 `Clock::now`（`src/core/application.cpp:478-484`）、curl 超时（`src/net/http.cpp:363-375`）、模型首字节/流空闲超时（`agent.cpp:4151-4190`）、模型重试退避 CV（`model_runner.cpp:356-364`）、shell 超时（`src/unix/unix.cpp:1033-1062`）、Wayland `wl_surface_frame`（`src/core/detail/wl/surface.cpp:88`）全用真实时间。景里**只有滚动动画消费 World 时间**（`app_window_core.cpp:1377-1384`）。契约原描述严重失实（本文提交时已先行修正）。
+  - 逻辑时钟自身 bug：
+    - `step(ms)` 计算为 `ms * rate` 且不查 `rate==0`：`rate` 设为 0 后 `step` 永远步进 0（`world.cpp:376-380,916-930`）；`frames` 参数代码回 `-32001` 而旧契约写支持 `{"frames":1}`；
+    - `pause`/`step` 不推 `seq`、不发 `time.changed` 事件；`step` 不触发应用重绘；
+    - 景 `host_tick` 按真实 `steady_clock` 差值推进 `World`（`src/agency_host/host.cpp:105-121`），而无 AT-SPI 时景只在 Agency fd 可读时 post 驱动（`app_world_projection.cpp:2300-2357`）——`resume` 后空闲时逻辑钟不走，下次请求时一次性突跳；
+    - 景滚动动画在 `pause` 时因 `dt=0` 返回 false 取消 16ms timer 却**不复位 `scroll_animation_active_`**（`app_composer.cpp:1263-1366`），之后 `step` 也重启不了滚动。
+
+#### 差距 TM-02：`replay` 只是只读快照重建，不能重放输入与执行因果
+- **证据**：`time.control` `action:"replay"` / `snapshot_at`（`world.cpp:320-371,1041-1094`、`protocol.cpp:733-771`）只是用折叠基线 + 保留 journal 事件重建「截至某个 seq 的节点长什么样」，**不回退应用内部状态、不重发 `act`/`input`、不重放外部模型/工具副作用**；journal 本身也不记输入动作（见 AF-04）。因此现有 `replay` 无法用于「把上次出 bug 的操作序列重新跑一遍看哪里偏离」。
+
+#### 差距 ST-01：存储运行时底线已基本守住，剩余风险集中在「多会话错账」与「长期记忆可携带性」
+- **已落实（不要重复做）**：R1~R12 已落地 `tool_calls` 配对修复（单 assistant 作用域 id 唯一）、`session_messages` append-only + `history_snapshots` + `repair_tool_pairing`、事务合批 ROLLBACK 恢复内存缓存、`jing-writer.lock` 单写者先于 SQLite 打开、`kill -9` 崩溃恢复 `integrity_check`、备份 manifest 实读 `user_version` 与自动对账。
+- **剩余差距**：
+  1. 运行时错账风险主要来自 DT-01 的 `current_id_` 隐式写侧门（多会话归属错即账本因果失真）；
+  2. 长期「删库自由退出条件」未定：作者已定「存储足够稳定后自然不再删」。届时**脱离 SQLite schema 也能被人类直接读懂、且能重建记忆的开放纯文本/事件流导出包**值得作为储备底座（当前已有 `export_jsonl` 导出，但未作为覆盖完整历史/artifact 的可携带记忆契约定义——列为 P3 储备项，当前只导出、不写任何自动导入迁移代码）。
+
+---
+
+## 2. 下一步改进工作分批施工图
+
+### 2.0 总排序原则与版本变更预算
+
+1. **严格按作者拍板顺序**：先做 **第一梯队 P0（项目自身 Agent First：F1 → F2 → F3）**——先把维护这个项目与用本项目工具链的 Agent 天天被坑的地方改好；再做 **P1（转换层够直接：L1+L2）**、**P2（地天泰多会话：M1 → M2/M3 → M4，M5 按需）**、**P3（P3-G Grant 泄压/诚实接线、P3-T Time 真实化）**。P3-G 中不依赖 0.3 的部分（如 Notepad 驻留 bug、AT_HELLO 超时内部逻辑）若需要也可按真实痛点提前。后文单列 ST-01 的日志接线补齐并入 F3/M1 顺带完成（见下）。
+2. **零兼容、集中升版，减少全仓反复折腾**：
+   - **F1、F2、F3 全部零公共 C ABI 变更、零 LAP/unixd 线协议变更、零 SQLite schema 变更**（`session_schema_version` 保持 5）——立刻落地、快速见效；
+   - **L1 + L2 合并为一次 `libliui-agency/0.3` 跃迁**：所有破坏性返回结构、错误码、`describe`、参数校验、快照增量、订阅 diff、幂等、租约结构在 0.3 一次改到位，一次全仓同步改协议串与重编，`libliui_agency` `SOVERSION` 1→2（`libliui_agency_host` 若改公共 ABI 同规则升）；**绝不连升两次协议版本串**；
+   - **M1~M5 主要改景应用层与 RPC JSONL**（景 RPC 加显式 `protocol` 版本字段并在握手强校验，不符直接拒），**复用 `session_schema_version=5` 表结构**（`session_messages`/`events`/`usage_ledger` 均已有 `session_id` 列，无需改表！）；若确需新索引再按铁律递增 schema 删库重建。
+
+### 批次 F1（P0 · 第 1 批）：消除测试假安全感与契约文档事实漂移（零 ABI / 零协议）
+
+- **对应差距**：AF-02、AF-05（文档失实部分）。
+- **状态**：⬜ 待实施。
+- **施工图**：
+  1. **9 个游离测试全部注册进 CTest**：把 `auth_401`、`contract`、`document_parsing`、`files_api`、`model_catalog`、`multimodal`、`observability`、`web_chat`、`web_tools` 注册进 `tests/jing/CMakeLists.txt`，全部设置明确 `TIMEOUT` 与 `SKIP_REGULAR_EXPRESSION "SKIP:"`。同时核查 `tests/integration/` 12 个未注册的 `.sh` 是否有仍有效的覆盖价值，有价值的用安全虚拟 KWin 包装后注册，已过时无价值的明确记录淘汰理由，不留「看着有测试实际从不运行」的僵尸脚本。
+  2. **统一 CMake 测试注册函数**：在顶层 `CMakeLists.txt` 提供 `libliui_add_test(...)` 封装函数，自动打 `TIMEOUT`、`SKIP_REGULAR_EXPRESSION`；替换现有 17 处分散手动 helper 调用，保证新增测试目录默认带超时与 SKIP 语义。
+  3. **CTest 并行与 CI 矩阵核对**：`testPresets` 设置合理并行（GUI/互斥资源项保留或补 `RUN_SERIAL`），`scripts/ci.sh` 的 ctest 加 `-j`；评估 CI 增加覆盖 `jing-release` 或 `IMAGE=ON` 的矩阵项（CI 容器无 `/dev/dri`，GPU 必需项如实 Skipped）。
+  4. **PNG 正向测试覆盖**：新增一个开启 image 模块/PNG 编码的 preset（如 `jing-image`），定点覆盖景 `render.snapshot format=png` 正分支，不改变 `jing-release` 默认开关以免影响日常构建习惯。
+  5. **契约与记忆文档永久勘误**：核对 `AGENCY-PROTOCOL.md` 版本标题与线协议号、`time.control` 真实语义、`act` 当前需二次拉快照的现状；核对 `AGENTS.md` 所有机制描述与当前代码一致（无 C++ Modules、GUI detach vs RPC 单 worker、`queued_messages_` 命名、`lap run` 当前环境继承行为）。
+- **验收判据**：
+  - `ctest --preset jing-release -N` 包含上述 9 个原游离测试，且每个都有 `TIMEOUT` 和 `SKIP_REGULAR_EXPRESSION` 属性；
+  - 无 Wayland 下定点跑这 9 个测试（纯无头可跑的 Passed，确需 GUI 的正确 Skipped）；在虚拟 KWin 环境跑核心项（如 `contract`/`observability`）`rc=0`；
+  - `check_docs_links.py` `missing=0`，`check-world-coverage.py` 6 apps 全 `ok`。
+
+### 批次 F2（P0 · 第 2 批）：`scripts/lap` 客户端 Agent First 重构（零 C ABI / 零线协议破坏）
+
+- **对应差距**：AF-01。
+- **状态**：⬜ 待实施。
+- **施工原则**：`scripts/lap` 只是 LAP 的本地客户端、不是第二套协议——只改它怎么收发与编排，不为迁就它而在协议里加旁路。保持对当前 `libliui-agency/0.2` 可用，L1/L2 升 0.3 时同步改它的 `PROTOCOL` 常量与新字段。
+- **施工图**：
+  1. **按 `id` 路由的单 reader 内核**：`LapClient` 改为后台守护 reader 线程 + `send_lock`（id 自增、组包、发送同锁原子完成）；响应按 `id` 投递到对应 `PendingCall`（`Event` + 结果槽），`observe.event` notification 进入独立有界事件队列（带 Condition）；提供 `next_event(timeout)`。断线/EOF 唤醒所有挂起请求并抛结构化异常。
+  2. **结构化错误与退出码诚实**：所有失败输出结构化 JSON（含 `code`、`message`、**完整 `error.data`**、`method`）；`TimeoutError`/`ConnectionError`/`OSError` 捕获后同样输出结构化错误并返回非零退出码，不抛裸 traceback。修 `lap debug`：分别报告 `gdb_ok`/`lap_ok`，**任一失败整体 `ok=false` 且 `rc!=0`**；增加 `--no-gdb` 只走 LAP 快照（避免 gdb 暂停全线程扰动时序）。
+  3. **`session` 支持断言、等待与租约托管**：JSONL 步骤支持 `"expect": {...}`（结果字段子集递归匹配）与 `"expect_error":{"code":...}`；支持 `"wait_for": {"node":"...","field":"...","equals":...,"timeout_ms":3000}`（基于订阅事件或小快照轮询，超时退出非零）；支持会话级 `"lease": true`（session 开始自动 `lease_acquire`，后续写步骤自动带 `lease_token` 并可链式带上一步 `seq` 作 `expected_seq`）与 `"save_as"`/`$name.field` 简单引用。
+  4. **便捷参数与一键拉起**：`call`/`session`/`probe` 增加 `--include`/`--fields`、`--node-ids`、`--prefixes`、`--lease-token`、`--expected-seq`；`session` 支持 `--app` 直接拉起应用并结束时自动停、`--follow` 持续打印订阅事件。
+  5. **安全状态默认与抓图代次**：`lap run`（及 `session --app`）**默认创建临时 `JING_STATE_DIR` 注入子进程 env**，只有显式 `--state-dir PATH` 或 `--allow-default-state` 才用外部环境状态；正常结束默认删除自动创建的临时目录（`--keep-state` 保留调试）。支持显式 `--virtual-display` 拉起独立虚拟 KWin（复用 F3 `kwin_sandbox`）。`capture` 先记 `frame_generation`、触发刷新后轮询到新代次再保存；BGRA→PNG 改为字节切片步进替代逐像素 Python 循环。
+  6. **`probe` 轻量输出**：支持 `--fields`/`--prefixes` 过滤；不带参数时默认输出紧凑摘要（节点数、角色分布、命令名/示例）与 `--full` 全量选项，避免一次 `probe` 吃掉几万 token。
+- **验收判据**（新增 `tests/core/test_lap_cli.py` 或 `tests/integration/` 测试并注册 CTest）：
+  - 订阅后交错发 200 个 `call` 与推送洪峰，0 次响应错位、事件队列收全推送；
+  - `expect`/`expect_error` 退出码正确，`error.data` 完整输出；`lease: true` 多步写自动带 token；
+  - `capture` 抓到 `frame_generation` 严格递增的新帧；不带外层 `JING_STATE_DIR` 跑 `lap run --app libliui_jing` 时，正式 `~/.local/state/libliui/jing/jing.sqlite3` 的 mtime 保持不变（铁证未碰正式库）。
+
+### 批次 F3（P0 · 第 3 批）：统一 Python testkit、虚拟 KWin 安全沙箱、最小复现包 v1 与日志接线补齐（零 ABI / 零协议）
+
+- **对应差距**：AF-02（GUI 桌面隔离）、AF-03、AF-04（复现包与日志接线）。
+- **状态**：⬜ 待实施（建议紧跟 F2，复用 F2 的 `LapClient`）。
+- **施工图**：
+  1. **新建共享测试底座 `tests/testkit/`**：
+     - `kwin_sandbox.py`：`VirtualKWinSandbox` context manager——精确临时目录、唯一 socket 名、可执行 wrapper、`Popen(kwin_wayland --virtual ..., stdin=DEVNULL, start_new_session=True)`、env 去掉 `WAYLAND_DISPLAY` 设 `XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS`、等 socket 就绪超时打印日志尾部、退出按进程组 SIGTERM→SIGKILL 并精确清理。输出干净 `wrapped_env()`。
+     - `fake_model.py`：唯一标准可编程假 OpenAI HTTP 服务（`ThreadingHTTPServer`）——支持自定义回调、SSE 分片延迟、慢流、`length`/`content_filter`、429+`Retry-After`、503、中途断流；**自动按请求字节估算 `prompt_tokens`**；只有完整发出且未 BrokenPipe 才记 `completed_requests`（含 usage 与请求 id）供对账；写 socket 吞 BrokenPipe。
+     - `lap_client.py`：直接复用 F2 重构后的 `scripts/lap` `LapClient`。
+     - `repro_pack.py`：**最小故障复现包 v1（外部可落地，不等虚拟时钟）**——记录 ① 输入指令序列 `steps.jsonl`（`method`/`params`/`offset_ms`）② 订阅的 `observe.event` 流 ③ 假模型请求/响应回放脚本 `model_trace.jsonl` ④ 被测进程 stderr 全文 ⑤ 可选结束 `usage.export` 与 DB 副本，打成目录或 `.tar.zst`。`replay_repro()` 在干净沙箱里用原模型 trace 回放假服务 + 按原始间隔重发指令，对比关键 World 状态与台账。
+  2. **景 GUI 测试默认桌面安全**：迁移景 GUI 测试公共基类/入口到 testkit：未显式设 `JING_TEST_USE_CURRENT_DISPLAY=1` 时，**绝不直连调用者的用户桌面 `WAYLAND_DISPLAY`**——自动在独立 `VirtualKWinSandbox` 中运行（环境不支持 KWin 时如实 `SKIP:`）。让维护 Agent 跑 `ctest -R "^jing\."` 既不假全跳也不污染桌面。
+  3. **日志字段接线补齐（把 R12 管道接上水）**：在景 `Agent` 回合入口用显式回合 sid（非动态 `current_session_id()`）与 turn_id 建立 `ContextScope`；把模型链 `request_id` 用真实的上游/追踪请求 id 或稳定的 `turn_id+attempt` 关联（保留 `mr-N` 作为内部 id 另字段），把 `stream_broken` 等日志移入 scope 内；RPC `compact` worker、台账写失败 warn、core 事件循环错误处补上显式 `session_id`/`request_id`；关键状态迁移（回合开始/结束、审批挂起与结果、compact 提交/失败、租约变更）接入 `_mod` 结构化日志（遵守级别与脱敏铁律，token 永不入日志）；`journal_query` 工具在非 journald 模式下能回落读取当前 state 的 stderr 日志文件（若宿主将 stderr 重定向到 state 下日志文件）。
+  4. **示范迁移与毫秒超时参数**：先把 `test_jing_smoke.py`、`test_jing_agency.py`、`test_jing_contract.py` 三个代表性脚本迁移到 testkit（保留断言强度）；利用景现有毫秒超时参数（`agent.hpp:345-352`）把慢超时缩到几十~几百毫秒测超时/退避分支（不依赖 `time.control`）。
+- **验收判据**：
+  - 外层故意设 `WAYLAND_DISPLAY=wayland-1` 跑示范脚本：断言被测景进程全部连到虚拟 socket，正式 state 库 mtime 不变、用户桌面 KWin 无新窗口，测试全 Passed；
+  - 录制一个含模型调用与 `act` 的复现包，在全新临时目录重放后关键 World 状态与 token 台账对账误差为 0；
+  - 一次故意断流测试中，journal/stderr 日志里同一 `turn_id`/`session_id` 能把模型请求、重试与断流串成一条链（不用肉眼猜时间戳）；
+  - 三个示范脚本平均行数减少 40% 以上。
+
+### 批次 L1+L2（P1 · 转换层）：一次性升级到 LAP `libliui-agency/0.3`
+
+- **对应差距**：CV-01~CV-07。
+- **状态**：⬜ 待实施（作为一个大工作单元在同一工作周期完成 L1、L2 两个逻辑步骤，**协议串一次切到 `0.3` 一次推送**，避免连升两次协议版本）。
+- **协议与 ABI 规则**：
+  - 线协议串 `libliui-agency/0.2` → **`libliui-agency/0.3`**：`hello` 只接受 `0.3`，0.2/0.1 一律 `-32602`；`scripts/lap`、全部 C++/Python 测试 fixture 同步一次改齐（`grep -rn "libliui-agency/0\.2"` 确认零残留）。
+  - `libliui_agency` `SOVERSION` 1 → **`2`**（`libliui_agency_host` 若公共 ABI 变更也按其自身规则升）；**不改 `project(VERSION)`**；同步头快照、符号快照、`check_llm_api_index.py --write` 与全部 ABI 检查测试。
+- **L1 施工图（错误真值、参数预检、自描述、C ABI 透传与租约诚实）**：
+  1. **C ABI handler 错误透传**：直接重构 `libliui_agency_action_result_fn` 签名（如增加 `char **out_error_message` 出参或约定非 OK 时错误文本出参），非 OK 时**把 handler 写的具体原因传给 Protocol 错误 `message`/`data`**，不再 free 丢弃只留 7 个粗词；C++ wrapper 同步改。
+  2. **错误码与 `error.data` 标准化（写入 `AGENCY-PROTOCOL.md` §8 错误码表）**：
+     - 参数错误统一 `-32602`（含 `time.control` 未知 action、快照未知 key、`act` schema 预检失败），`data:{field, expected, ...}`；
+     - 能力位不足单独码（建议 `-32010` capability denied），`data:{required_capability, session_capabilities}`，并**先查能力位再查租约**（调整 `protocol.cpp` 检查顺序）；
+     - 会话生命周期状态错误（未初始化/已初始化/已关闭）独立码（建议 `-32011`）；
+     - 租约冲突 `-32003`：`data` 统一 `{reason, current_seq, holder_session_id(可匿名标识), remaining_ttl_ms, retryable:true}`（键名统一 `current_seq` 不留双键）；`lease_acquire` 失败同样带 `data`；
+     - `-32009` 加 `retryable:true`；动作/命令失败 `-32001` 的 `data` 带 `{reason: node_not_found|action_unsupported|handler_error|..., node/command, message, retryable}`；
+     - 所有错误 `data` 统一带 `retryable` 布尔与简短恢复提示 `hint`；
+     - `-32002` 超限 `data` 带 `{actual_bytes, limit_bytes, hint}`；**修异步响应超限时 `id:null`**（异步任务上下文存原请求 id，错误响应带原 id，`agency.cpp:1191-1193`）。
+  3. **`act` 参数 schema 预检**：`validate_schema` 补 `items` 数组元素校验；`invoke_action` 在调 handler 前若 action 声明了 object 形式的参数 schema 则先校验，不合法回 `-32602` 且**handler 调用次数为 0**；规范 `action_details.arguments` 的 schema 格式。
+  4. **`describe` 完整自描述**：`methods`（或替换为结构数组 `methods`，按零兼容直接替换并写契约）每项含 `{name, description, params_schema, required_capability, lease_required, errors, example}`；支持可选 `include` 过滤；景与参考应用常用动作的参数 schema 补全（不再只是自由展示字符串）。
+  5. **租约诚实与返回键规范**：`lease_acquire` 返回**实际钳制后的 `ttl_ms`**；写方法统一顶层带 `seq`、`time` 与明确结果字段（不混用 `accepted`/`closed` 充当唯一成功信号）。
+- **L2 施工图（一次往返闭环、真增量与订阅降噪、幂等、租约协调与人类输入无盲区）**：
+  1. **`act`/`command` 响应内嵌本次语义变更**：handler 调用前后截取本次产生的新 World 事件区间，整理受影响节点变化字段（可用 `params.include` 过滤，默认精简变化字段），响应统一含：`result`（handler 自定义）、`seq`、`time`、`semantic_changed`（布尔）、`changes`（`[{target, type, fields}]`）、`visual_pending`（布尔，提示视觉帧尚未重绘）。若未产生新事件则 `semantic_changed:false` 如实说明；契约改为「语义确认当场从响应读，视觉确认按需 `render.snapshot`」，删去强制再拉 snapshot 的旧要求。
+  2. **`observe.snapshot` 严格参数与 `since_seq` 增量**：未知 params 键回 `-32602` 附支持键列表；支持 `since_seq`：未跨越 `oldest_seq` 时返回 `{mode:"diff", base_seq, seq, changes, removed_ids}`（受 `include.fields` 约束），跨越时明确返回需全量重同步标记（写死一种契约）；`include` 补 `roles` 过滤并保持 `parent` 引用可用。
+  3. **订阅过滤与真精简 diff**：推送路径按 `include.node_ids`/`prefixes` 过滤 `target`；`diff:true` 默认只发精简 `{target, type, diff:{field:new_val,...}}`（含 target id，**不再附完整 `changes.node`**；显式 `full_node:true` 才附全量）；时钟动作发 `time.changed` 并推 `seq`。
+  4. **原生幂等键 `idempotency_key`**：`act`/`command`/`input.inject` 支持可选 `params.idempotency_key`（≤128 字符）：按 Session 维护有界 LRU（默认 1024 条、TTL 默认 60s），同 Session 同 key 重发直接返回首次响应并加 `deduplicated:true`，**绝不重复执行 handler 副作用**。
+  5. **租约协调与输入无盲区**：`lease_acquire` 支持可选 `wait_ms`（非阻塞挂起排队，租约释放时按序授予，超时回 `-32003` `reason:"lease_wait_timeout"`）；租约易主/过期向旧持有者推送 `lease.revoked` notification；修景 `handle_key` 等人真实输入不触发同步的问题（人源输入保证推进 `seq` 或引入 `expected_human_seq` 纳入校验，契约写明一种）；写请求携带 `lease_epoch` 时强校验相等（fencing）。
+- **验收判据**：
+  - 错参数在 handler 执行次数为 0 时回 `-32602`；C ABI 自定义错误原文到达客户端；`lease_acquire` 传超大 TTL 返回实际钳制值且过期时间吻合；
+  - `act` 改文本响应 `changes` 直接含新值、`semantic_changed:true`（不拉第二次快照即可断言）；`diff:true` 推送字节数显著缩小且含 id；
+  - 同 `idempotency_key` 并发/重发 10 次 handler 只执行 1 次且响应一致；`id:null` 异步错误不再出现；
+  - **Fresh-Agent 盲测对比**：让未读源码的新 Agent 只凭 `describe` + LAP 完成一组组合操作，对比 0.2 基线的平均错误码试错次数与额外快照拉取次数（实测数字写回本表）。
+
+### 批次 M1（P2 · 多会话第 1 步）：剥离执行路径 `current_id_` 侧门（不改表结构）
+
+- **对应差距**：DT-01、ST-01（错账）。对应开放笔记 §3.3 第 1 步。
+- **状态**：⬜ 待实施。
+- **施工图**：
+  1. **台账强制显式 sid**：删 `record_usage_ledger` 的 `current_id_` fallback（`session_store.cpp:3112`）——空 `session_id` 拒绝写入并打 WARN，绝不写入当前查看会话。
+  2. **事件与历史落盘全按显式 sid 定向写**：`Agent` 在回合入口捕获不可变 `origin_session_id` 存进本轮上下文，所有 `AgentEvent` 显式带 `session_id`；`main.cpp` `event` lambda（`:973` 起）所有 `store.append` 改 `append_to(sid, ...)`，`begin_operation`/`finish_operation`/`set_prompt_tokens` 等改用显式 sid 接口；`job_finished` 的 `tsid` 空则告警不写；`persist_rpc_agent_history`（`main.cpp:311`）改 `save_agent_history_for(sid, ...)`；GUI `persist_agent_history` fallback（`app_window_core.cpp:9433`）与 `launch_compaction_worker`（`:2644`）同样改显式 sid。
+  3. **RPC `prompt` 等支持显式 `session_id`**（`rpc_messages.hpp`）：显式传 sid 时按该 sid 归属路由（当前仍是单 worker 则记入该 sid 的待执行项并显式返回目标 sid，不再偷用 `store.current_id()`）。
+  4. **编译期接口门面隔离（对笔记 §5 问题 4 的推荐方案）**：拆出窄接口 `SessionExecutionStore`（供 RPC 执行、后台事件回调、`StorageActor` 使用——**只有显式 sid 必传的读写方法，没有 `current_id()` 也没有无 sid 写重载**）与 `SessionViewStore`（UI 视图层专用）；底层仍共用同一个 `SessionStore` 实例与 `store_lock`，但执行代码在编译期就调不到隐式 `current_id_` 接口。
+- **验收判据**：`SessionExecutionStore` 头文件无隐式接口；测试中把 `store` 视图切到 B 后注入 A 的事件/历史/台账，SQL 断言全部落 A（误差 0，`usage_ledger` 空 sid 行数为 0）；schema 仍为 5。
+
+### 批次 M2（P2 · 多会话第 2 步）：审批/提问按 `request_id` 分槽 + 超时泄压 + 审批者留痕
+
+- **对应差距**：DT-02、GT-02（审批归属部分）。
+- **状态**：⬜ 待实施。
+- **施工图**：
+  1. **协议载荷加 `request_id` 与 `session_id`**（`rpc_messages.hpp` 审批/提问事件与应答命令同步改，景 RPC 加 `protocol` 版本强校验）。
+  2. **RPC `map<request_id, PendingModal>` 替换单槽**（`main.cpp:810-814`）：每项含 `{request_id, session_id, turn_id, kind, payload, decided, allow, answer, answered_by_client_id}`，各回合只等待自己 `request_id` 的谓词。
+  3. **收紧 `answers_pending` 盲目豁免 + 强制 `answered_by` 留痕**：非 owner 应答必须提供真实存在的 `request_id`；把应答者 client id 记入 `answered_by` 并随审批结果事件、账本与 UI 广播（允许协作代答，但绝不把代答伪装成人点的）。
+  4. **审批/提问全部加 TTL 超时**（默认可配如 120s）：超时自动按拒绝完成并落 `approval_timeout` 事件，worker join 前精确清理所有 pending。
+  5. **GUI 改 `request_id` 分槽队列、取消后台秒拒**：`ApprovalRequestState` 加 `request_id`/`session_id`，App 按 id 队列管理；后台会话审批不再直接 false（改 `app_window_core.cpp:2114,2208` 与 `:10002`），左栏对应会话显示待审批徽标，卡片标明来源会话与命令；`resolve_approval(request_id, ...)` 精确完成单条；修远端推送覆盖 `approval_active_` 问题。
+- **验收判据**：两会话同时挂起多个审批/提问乱序交叉应答 500 次 0 错配；代批 `answered_by` 准确记录；超时准时拒绝不挂死；虚拟 KWin 下后台审批从「秒拒」变为「入队可见、切过去可批、只批对应命令」。
+
+### 批次 M3（P2 · 多会话第 3 步）：统一每会话单一收件箱（合并双队列）
+
+- **对应差距**：DT-03（队列部分）、CV-06（RPC 幂等部分）。
+- **状态**：⬜ 待实施。
+- **施工图**：
+  1. **唯一信封 `PromptEnvelope`**：`{msg_id, session_id, text, media, intent(NextTurn|SteerNextStep), source, reply_target}`；每会话一个 `SessionInbox`（有界队列 + 背压拒绝/提示）。
+  2. **合并双队列**：废除 RPC `queued_prompts` 与 `Agent::queued_messages_` 两套独立存储——人输入、RPC `prompt`、LAP `wish.submit`、定时器全投递到同一 `SessionInbox`：空闲时消费 `NextTurn` 起新回合；忙时 `NextTurn` 排队本回合结束后消费，`SteerNextStep` 在本回合下一 step 前注入（只有一个取件点与存储真源）。
+  3. **RPC `client_msg_id` 服务端幂等**：基于 `SessionInbox` 已处理 `msg_id` 有界 LRU（+TTL）去重，重发返回首次受理回执不重复入队。
+  4. **消除 `owner_gen==0` timer 偷跑侧门**：定时器以自身 `session_id` 封装 Envelope 投递归属会话 inbox。
+- **推荐默认策略（待作者确认，见 §4.1）**：人回合中插话默认 `SteerNextStep`（不打断工具原子副作用，紧急停止走显式 stop）；定时器/外部消息默认 `NextTurn` 可显式覆盖。
+- **验收判据**：三路并发灌入 200 条消息 0 丢失 0 重复；同 `client_msg_id` 重发 10 次只入队 1 次。
+
+### 批次 M4（P2 · 多会话第 4 步）：`SessionRuntime` 固定执行槽位与视图订阅解耦
+
+- **对应差距**：DT-04、DT-03（timer/job 驱动）。对应开放笔记 §3.2/§3.3 第 2~3 步。
+- **状态**：⬜ 待实施（依赖 M1，汇合 M2/M3）。
+- **施工图**：
+  1. **独立 TU 实现 `SessionRuntime`**：固定不可变 `session_id`、独占 `Agent`、自己的 `SessionInbox` 与工作循环、独立 `ModelRunner` 取消域与台账上下文；**切 UI 视图绝不触碰它**（独立文件也缓解 `main.cpp` 巨型文件压力）。
+  2. **`SessionRuntimeManager`**：按 sid 惰性创建或从 `session_messages` 恢复；默认最大活跃并行槽位 `8`（可配 `JING_MAX_PARALLEL_SESSIONS`），超上限新回合在有界队列排队并如实返回排位；空闲超时（建议 30 分钟）无 pending 时落盘快照释放内存。
+  3. **RPC 按 sid 真并行路由**：`session.open/new` 只确保槽位存在（与切视图分离），不再因其他会话 `running` 拒绝；不再对同一 `Agent` 改绑 sid。
+  4. **GUI 废除 detach/reattach 迁徙**：删除 `BackgroundTurn` 搬运 `agent` 逻辑（`app_window_core.cpp:1966,1982,2772,2817`），UI 只维护 `viewing_sid` 纯视图订阅；后台事件统一 post 到主循环 `sd_event` 窄门，只更新对应 sid 的缓存与左栏徽标，绝不写当前窗口 `live_assistant_`；左栏实时显示各会话 `运行中 / 待审批(n) / 空闲`。切会话立即完成、不要求后台 `running=false`。
+  5. **timer 与后台 job 闭环**：非当前会话定时器到期投递归属 `SessionInbox`；后台 shell job 完成向 `owner_session_id` 投递 job 完成事件信封（默认不盲目自动起模型烧 token，提供 `auto_resume_on_job_done` 开关，见 §4.2）。跨进程非 owner 继续走 RPC relay 到 owner 的槽位。
+- **验收判据（硬指标）**：8 个会话同时跑 10 秒假模型回合，在 1.5 倍窗口内 **8 个全部完成**（真并行非排队），期间视图切换 500 次 **0 次**打扰后台回合、**0 次**串显；SQL 重放 `bad_pairing=0`、`cross_nonce=0`、按 sid 台账误差 0；ASan/LSan 与 TSan 独立构建目录 0 报告。
+
+### 批次 M5（P2 · 按需触发）：工作区隔离与显式 fork
+
+- **对应差距**：DT-05。状态：⬜ 待实施（出现多会话并行改同一仓库真实场景时提前）。
+- **要点**：提供 `git worktree` 隔离选项（不强制改默认工作区契约）；非 git 文件写保留 `mtime/hash` 末检；显式 `fork_session_at(sid, msg_seq)` 替代隐式 `fork_current`；分支汇合继续走 `merged_context` 注入，不用 CRDT 合对话。
+- **验收**：两 worktree 并行改同文件互不覆盖，`merged_context` 汇合后历史前缀不变且配对完好。
+
+### 批次 P3-G（第四梯队）：Grant 原语泄压与宿主诚实接线（守住「礼」，不加对抗围墙）
+
+- **对应差距**：GT-01、GT-02。
+- **状态**：⬜ 待实施（与 L 批协调 `libliui_agency` `SOVERSION` 升版节奏；其中 Notepad 驻留 bug 修复可提前独立成一个小 commit）。
+- **施工图**：
+  1. **`AT_HELLO` pending TTL**：`server_desc` `struct_size` 尾部追加 `pending_auth_timeout_ms`（默认 60s）；`client` 记 pending 起始时间，超时清理 `authorizations`/`pending_hello`/`delivered` 残留、回 `authorization_expired` 错误并 `close_after_flush` 释放槽位；`agency.h` 的 `expired` 注释与代码一致。
+  2. **挂起期明确回执**：pending hello 受理后给客户端发一条 notification（如 `session.authorization_pending` 带 `timeout_ms`）告知已受理；等待期收到非 `hello` 请求回明确「等待授权中」提示而非无理由盲断（重复 `hello` 仍拒绝）；满槽拒绝尽量回明确 busy 错误再关。
+  3. **`authorize` 同步回调契约明示**：文档写明在驱动线程同步执行、禁止阻塞 IO/弹窗（仅做毫秒级判断）；代码测耗时超阈值（如 20ms）打 WARN 提醒改用 `AT_HELLO`；`session_serve_unix` 阻塞 accept 加超时或限制为内部用途。
+  4. **景可选 `AT_HELLO` 入口（不强制默认弹窗）**：景增加 `--agency-ask` / 设置开关，接上 `next_authorization`/`decide_authorization` 宿主审批 UI（默认静态 grant 直通保留给开发期）；`bind` 前父目录不存在则创建 `0700` 并校验属主为当前 euid。
+  5. **放权与审批留痕（核心：诚实而非设防）**：所有 `permission.set`、`model.set`、`allow_turn`/`remember`、`approval.*` 在事件流/账本/UI 记录并显示 `actor`（`human_ui` / `lap_client:<sid>` / `rpc_client:<id>`）与权限模式前后变化；`allow_turn`/`remember` 返回明确列出放权覆盖范围；提供设置项让宿主可选「审批卡 `HOST_ONLY`」（默认与否请作者拍板，见 §4.4）。
+  6. **Notepad 修复与参数收敛**：修关设置面板不清 `state.agent_prompt` 导致后续 pending 卡死（关面板时保留可恢复显示或退回队列，重开能继续拉后续）；把 `--agency` 与 `--agent-protocol` 合并/统一语义（直接重构参数解析并同步测试），消除重叠双参数。
+- **验收**：AT_HELLO 超时自动释放槽位并让新客户端能连入；慢 `authorize` 触发 WARN；外部代批在账本与 UI 准确标 `actor` 非 `human_ui`；Notepad 关再开设置面板后续授权请求正常流转。
+
+### 批次 P3-T（第四梯队）：Time 逻辑钟修复与确定性复现深化
+
+- **对应差距**：TM-01、TM-02、ST-01（长期导出储备）。契约文字勘误已在 F1 完成。
+- **状态**：⬜ 待实施。
+- **施工图**：
+  1. **TM-step1（小改，立即修准）**：`step(ms)` 不受 `rate==0` 归零影响（`step` 固定步进指定毫秒，`rate` 只影响连续推进，`frames` 与文档统一实现或移除）；时钟动作发 `time.changed` 并推 `seq`（与 L2 一致）；`step` 后触发宿主 tick 与请求重绘；修景滚动暂停卡死 `scroll_animation_active_`（`app_composer.cpp:1263-1366`）；让 `host_tick`/逻辑钟在无 AT-SPI 时也能按真实流逝平滑推进、不依赖 socket 请求触发（暂停时零唤醒）。
+  2. **TM-step2（中期可选，需作者拍板是否立项，见 §4.6）**：定义窄 `TimeSource` 接口，仅把 `core/application` 动画/过渡计时与模型退避/空闲检查的时间源做成可替换；明确**内核 socket 超时、子进程真实运行时间不被虚拟时钟冻结**。**本阶段默认不启动此大工程**——F3 的复现包 + 假模型回放 + 毫秒超时参数已能覆盖绝大多数复现需求。
+  3. **长期记忆开放导出储备（ST-01）**：在 `export_jsonl` 基础上定义人类可读的事件溯源导出包格式（`manifest.json` + 每会话完整模型消息 `history.jsonl` + `events.jsonl` + `artifacts/` 目录），**只导出、不写任何自动导入迁移代码**，为未来存储稳定后「不再依赖删库」储备可携带记忆格式。
+- **验收**：`rate=0` 后 `step(100)` 逻辑时间精确增加 100ms 且发事件；`pause` 后滚动 `step` 能继续推进；无 AT-SPI 环境 `resume` 后逻辑钟平滑推进不突跳。
+
+---
+
+## 3. 总进度与版本变更预算表
+
+| 批次 | 名称（优先级） | 对应哲学与差距 | 协议 / 公共 ABI / Schema 影响 | 规模 | 状态 | Commit |
+|---|---|---|---|---|---|---|
+| **F1** | 测试假安全感与契约勘误（P0，第 1 批） | 约束维护 Agent 正确性；AF-02、AF-05 | 零协议 / 零 ABI / 零 schema | M | ⬜ 待实施 | — |
+| **F2** | `scripts/lap` Agent First 重构（P0，第 2 批） | 工具顺手、实往上达；AF-01 | 零协议变更（客户端按 LAP 0.2，L 批同步升 0.3）/ 零 ABI / 零 schema | M | ⬜ 待实施 | — |
+| **F3** | 统一 testkit、KWin 沙箱、复现包与日志接线（P0，第 3 批） | 易复现、写测试不踩坑；AF-02/03/04 | 零协议 / 零 ABI / 零 schema | M~L | ⬜ 待实施 | — |
+| **L1+L2** | LAP `0.3` 直接度跃迁（P1） | 转换层够直接、少猜少 token；CV-01~07 | **协议 `libliui-agency/0.3`**（拒绝 0.2）；`libliui_agency` **`SOVERSION` 1→2**（`agency_host` 若改 ABI 同规则升）；schema 保持 5 | L | ⬜ 待实施 | — |
+| **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ⬜ 待实施 | — |
+| **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ⬜ 待实施 | — |
+| **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ⬜ 待实施 | — |
+| **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 路由 | L | ⬜ 待实施 | — |
+| **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⬜ 待实施（按需） | — |
+| **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `server_desc` `struct_size` 尾部加 TTL 字段 + `libliui_agency` `SOVERSION` 升（或与 L 批协调合并升） | M | ⬜ 待实施 | — |
+| **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ⬜ 待实施 | — |
+
+---
+
+## 4. 集中请作者拍板的少量决策（均给推荐项，不阻塞 F1~F3 立即开工）
+
+以下留白来自开放笔记或本次审计发现的技术分支。**F1~F3 完全不依赖这些答案，可立即开工**；答案只影响对应后续批次：
+
+1. **回合中「人插话」默认策略（笔记 §6.4 留白，影响 M3）**：
+   - **推荐 A**：人消息默认 `SteerNextStep`（下一 step 模型即看到，不打断正在执行的工具原子副作用；紧急停止用显式 stop）；定时器与外部 RPC 默认 `NextTurn` 排队、可显式传 `intent` 覆盖。
+   - 备选 B：人消息一律立即取消当前回合并开新回合（直接，但工具可能执行一半被取消）。
+2. **后台 job 完成与定时器是否自动起模型（影响 M4 烧 token 程度）**：
+   - **推荐**：定时器到期默认在归属会话排队起模型（可按会话关闭）；**后台 shell job 完成默认不自动起一轮新模型**，只把完成摘要备好供下次回合看到或发提示（提供 `auto_resume_on_job_done` 开关自选），避免无人值守连环烧 token。
+3. **最大并行会话执行槽位数（影响 M4）**：
+   - **推荐**：默认 `8`（可调 1~32），空闲 30 分钟自动落盘快照释放内存。
+4. **审批卡与放权对外部 LAP 的开放呈现（影响 P3-G，礼的呈现）**：
+   - **推荐**：保留开放协作不强制藏掉，但**强制如实留痕与显示 `actor`（谁批的）**，同时提供设置项允许宿主切换为「审批卡仅人和 AT 可操作（`HOST_ONLY`）」。
+5. **`current_id_` 侧门消除颗粒度（笔记 §5 问题 4 留白，影响 M1）**：
+   - **推荐**：采用**编译期接口门面隔离**（`SessionExecutionStore` 纯显式 sid 接口 vs `SessionViewStore` 视图接口），让编译器替 Agent 挡住错误，而不只靠纪律。
+6. **是否做 TM-step2（TimeSource 注入应用编排层）**：
+   - **推荐**：**暂不做**，先用 TM-step1 修准逻辑钟 + F3 复现包/假模型回放/毫秒超时覆盖排障；未来遇到非时间轴单步不可复现的具体 bug 再立项。
+
+---
+
+## 5. 全路线图统一验证与完成定义（Definition of Done）
+
+任何一批标 `✅ 已完成` 必须同时满足：
+1. **增量纪律验证**：只增量构建受影响 target 与对应测试 target，跑 `ctest -R` 定点全过（Skipped 如实报告）；涉及公共 ABI/协议的批额外跑全部 ABI 快照/`core.llm_api_index` 检查；Wayland 测试一律独立虚拟 KWin + 独立临时 `JING_STATE_DIR`（绝不触碰用户桌面 KWin 与正式状态库）。
+2. **运行时不变量未破**：`tool_calls` 配对、事务原子性、崩溃恢复、`usage` 台账对账保持 0 误差；schema 若变按零兼容递增删库重建、不留迁移代码。
+3. **LAP 实测冒烟**：用 F2 之后重构的 `scripts/lap` 在独立临时 state 下跑真实应用场景（多会话批做并行与交叉审批测试；按需少量串行真实 DeepSeek 验证）。
+4. **文档同步**：同步更新 `AGENCY-PROTOCOL.md`、`JING.md`、`AGENTS.md` 中被本批改变的事实描述；`check_docs_links.py` `missing=0` 与 `git diff --check` 通过。
+5. **哲学闭环自检**：回答一次「维护/使用这个改动的 Agent 现在还会在哪里猜、在哪里多跑一次、在哪里读第二份真源」——还有具体坐标就继续修或列入下一批，**不为了贴哲学标签而宣布完成**。
