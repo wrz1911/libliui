@@ -4066,6 +4066,9 @@ std::optional<std::string> Agent::workspace_anchor_root() const {
 void Agent::emit(AgentEventKind kind, std::string title,
                  std::string text, nlohmann::json history,
                  std::string call_id, std::string session_id) const {
+    if (kind == AgentEventKind::turn_finished) {
+        turn_loop_active_.store(false, std::memory_order_relaxed);
+    }
     if (!event_) {
         return;
     }
@@ -4106,6 +4109,7 @@ std::size_t model_visible_message_bytes(const nlohmann::json &message) {
 } // namespace
 
 bool Agent::set_history(const nlohmann::json &history) {
+    std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
     if (!history.is_array()) {
         return false;
     }
@@ -4138,6 +4142,7 @@ bool Agent::set_history(const nlohmann::json &history) {
 
 void Agent::restore_context_window_cursor(std::size_t prefix_start,
                                           double bytes_per_token) {
+    std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
     // NaN 与任何数值比较均为 false，下面的区间判断同时排除 NaN。
     if (bytes_per_token >= 1.5 && bytes_per_token <= 12.0) {
         context_bytes_per_token_ = bytes_per_token;
@@ -4175,6 +4180,7 @@ void Agent::restore_context_window_cursor(std::size_t prefix_start,
 }
 
 void Agent::refresh_history_bytes() {
+    std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
     history_bytes_.clear();
     history_bytes_.reserve(history_.size());
     for (const auto &message : history_) {
@@ -4183,11 +4189,13 @@ void Agent::refresh_history_bytes() {
 }
 
 void Agent::append_history_message(nlohmann::json message) {
+    std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
     history_bytes_.push_back(model_visible_message_bytes(message));
     history_.push_back(std::move(message));
 }
 
 std::size_t Agent::history_message_bytes(std::size_t index) const {
+    std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
     if (index < history_bytes_.size()) {
         return history_bytes_[index];
     }
@@ -6997,6 +7005,7 @@ std::uint64_t Agent::effective_context_window() const {
 nlohmann::json Agent::context_history(bool &truncated,
                                       std::size_t budget,
                                       std::size_t *out_bytes) {
+    std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
     truncated = false;
     nlohmann::json result = nlohmann::json::array();
     const auto bytes_from = [&](std::size_t first) {
@@ -7088,9 +7097,16 @@ nlohmann::json Agent::context_history(bool &truncated,
 bool Agent::compact_context(std::size_t budget,
                             const std::string &model,
                             bool minimal_keep, bool force) {
+    nlohmann::json hist_local;
+    std::vector<std::size_t> hist_bytes_local;
+    {
+        std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
+        hist_local = history_;
+        hist_bytes_local = history_bytes_;
+    }
     if ((!settings_.compaction_enabled && !force) ||
         budget == 0 ||
-        history_.size() < 2) {
+        hist_local.size() < 2) {
         return false;
     }
     // Compaction triggers at context_compaction_threshold_percent of the
@@ -7116,25 +7132,25 @@ bool Agent::compact_context(std::size_t budget,
     if (keep_chars == 0 && !minimal_keep) {
         return false;
     }
-    std::size_t start = history_.size();
+    std::size_t start = hist_local.size();
     std::size_t used = 0;
-    for (std::size_t index = history_.size(); index > 0; --index) {
+    for (std::size_t index = hist_local.size(); index > 0; --index) {
         const std::size_t estimate = history_message_bytes(index - 1);
-        if (start < history_.size() &&
+        if (start < hist_local.size() &&
             used + estimate > keep_chars) {
             break;
         }
         used += estimate;
         start = index - 1;
     }
-    while (start < history_.size() &&
-           history_[start].value("role", "") == "tool") {
+    while (start < hist_local.size() &&
+           hist_local[start].value("role", "") == "tool") {
         bool found = false;
         std::size_t index = start;
         while (index > 0) {
             --index;
-            if (history_[index].value("role", "") == "assistant" &&
-                history_[index].contains("tool_calls")) {
+            if (hist_local[index].value("role", "") == "assistant" &&
+                hist_local[index].contains("tool_calls")) {
                 start = index;
                 found = true;
                 break;
@@ -7145,32 +7161,32 @@ bool Agent::compact_context(std::size_t budget,
         }
     }
 
-    std::size_t last_user = history_.size();
-    for (std::size_t index = history_.size(); index > 0; --index) {
-        if (history_[index - 1].value("role", "") == "user") {
+    std::size_t last_user = hist_local.size();
+    for (std::size_t index = hist_local.size(); index > 0; --index) {
+        if (hist_local[index - 1].value("role", "") == "user") {
             last_user = index - 1;
             break;
         }
     }
-    if (last_user == history_.size()) {
+    if (last_user == hist_local.size()) {
         return false;
     }
     if (start > last_user) {
         start = last_user;
     }
-    for (std::size_t index = start; index < history_.size(); ++index) {
-        if (history_[index].value("role", "") == "user") {
+    for (std::size_t index = start; index < hist_local.size(); ++index) {
+        if (hist_local[index].value("role", "") == "user") {
             start = index;
             break;
         }
     }
-    if (start == 0 || start >= history_.size()) {
+    if (start == 0 || start >= hist_local.size()) {
         return false;
     }
 
     nlohmann::json earlier = nlohmann::json::array();
     for (std::size_t index = 0; index < start; ++index) {
-        earlier.push_back(history_[index]);
+        earlier.push_back(hist_local[index]);
     }
     if (earlier.empty()) {
         return false;
@@ -7324,7 +7340,7 @@ bool Agent::compact_context(std::size_t budget,
                 // Do not split before a tool result: a chunk replayed as raw
                 // messages must not start with an orphan tool message.
                 const bool orphan_tool =
-                    history_[index].value("role", "") == "tool";
+                    hist_local[index].value("role", "") == "tool";
                 if (!chunk.empty() &&
                     chunk_bytes + estimate > summary_payload_cap &&
                     !orphan_tool) {
@@ -7332,7 +7348,7 @@ bool Agent::compact_context(std::size_t budget,
                         return false;
                     }
                 }
-                chunk.push_back(history_[index]);
+                chunk.push_back(hist_local[index]);
                 chunk_bytes += estimate;
             }
             if (!flush()) {
@@ -7395,8 +7411,8 @@ bool Agent::compact_context(std::size_t budget,
     // this is the cheapest moment to shrink the kept window.
     constexpr std::size_t keep_recent_tool_results = 4;
     std::size_t tool_messages = 0;
-    for (std::size_t index = start; index < history_.size(); ++index) {
-        if (history_[index].value("role", "") == "tool") {
+    for (std::size_t index = start; index < hist_local.size(); ++index) {
+        if (hist_local[index].value("role", "") == "tool") {
             ++tool_messages;
         }
     }
@@ -7405,8 +7421,8 @@ bool Agent::compact_context(std::size_t budget,
             ? tool_messages - keep_recent_tool_results
             : 0;
     std::size_t seen_tools = 0;
-    for (std::size_t index = start; index < history_.size(); ++index) {
-        nlohmann::json message = history_[index];
+    for (std::size_t index = start; index < hist_local.size(); ++index) {
+        nlohmann::json message = hist_local[index];
         if (message.value("role", "") == "tool") {
             if (seen_tools < slim_count) {
                 const std::string content =
@@ -7427,16 +7443,19 @@ bool Agent::compact_context(std::size_t budget,
         compacted_bytes += model_visible_message_bytes(message);
     }
     std::size_t previous_bytes = 0;
-    for (const std::size_t bytes : history_bytes_) {
+    for (const std::size_t bytes : hist_bytes_local) {
         previous_bytes += bytes;
     }
     if (compacted_bytes >= previous_bytes) {
         return false;
     }
-    repair_tool_pairing(compacted);
-    history_ = std::move(compacted);
-    refresh_history_bytes();
-    context_prefix_start_ = 0;
+    {
+        std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
+        repair_tool_pairing(compacted);
+        history_ = std::move(compacted);
+        refresh_history_bytes();
+        context_prefix_start_ = 0;
+    }
     emit(AgentEventKind::compaction, "上下文", summary_text);
     return true;
 }
@@ -7446,7 +7465,7 @@ bool Agent::compact_now() {
     if (budget == 0) {
         if (effective_context_window() > 0) {
             const double bytes_per_token =
-                std::clamp(context_bytes_per_token_, 1.5, 12.0);
+                std::clamp(context_bytes_per_token(), 1.5, 12.0);
             const std::uint64_t trigger_pct = std::clamp<std::uint64_t>(
                 settings_.context_compaction_threshold_percent, 2, 100);
             budget = static_cast<std::size_t>(
@@ -7461,7 +7480,7 @@ bool Agent::compact_now() {
                          /*minimal_keep=*/false, /*force=*/true)) {
         return false;
     }
-    last_prompt_tokens_ = 0;
+    set_last_prompt_tokens(0);
     return true;
 }
 
@@ -9450,6 +9469,7 @@ bool Agent::run_turn(std::string_view wish) {
 bool Agent::run_turn_with_media(std::string_view wish,
                                 std::vector<AgentMediaDescriptor> media) {
     current_turn_.fetch_add(1);
+    turn_loop_active_.store(true, std::memory_order_relaxed);
     const bool result = run_turn_impl(wish, media);
     // Running shell jobs are detached and keep going in the background:
     // they can be polled with shell_poll in a later turn. Mark them so the
@@ -9460,6 +9480,9 @@ bool Agent::run_turn_with_media(std::string_view wish,
     // Inotify watches stay open across turns so a later turn can keep
     // polling the same watch_id; cleanup_watches() runs on destruction.
     abort_requested_.store(false);
+    // R3：取消标志只表示当前回合的取消请求，回合结束必须复位，
+    // 防止上一次 cancel/stop_worker 残留导致后续回合永久秒取消。
+    cancelled_.store(false);
     return result;
 }
 
@@ -9580,7 +9603,12 @@ bool Agent::append_pending_messages() {
     }
     for (std::string &message : messages) {
         message = ensure_utf8(message);
-        emit(AgentEventKind::queued_message, "你", message, history_);
+        nlohmann::json h_emit_snap;
+        {
+            std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
+            h_emit_snap = history_;
+        }
+        emit(AgentEventKind::queued_message, "你", message, std::move(h_emit_snap));
         if (model_supports_latest_reminder(settings_.model)) {
             append_history_message(
                 {{"role", "latest_reminder"},
@@ -10321,7 +10349,8 @@ bool Agent::run_web_chat_turn_impl(
 
     // 构造独立联网问答上下文：专用轻量 system + 最近 40 条对话历史（含 server_tool_calls 原样回传）。
     std::vector<nlohmann::json> picked;
-    for (const auto &m : history_) {
+    const nlohmann::json h_iter_snapshot = this->history();
+    for (const auto &m : h_iter_snapshot) {
         if (!m.is_object()) continue;
         const std::string role = m.value("role", "");
         if (role == "user" || role == "assistant") {
@@ -10447,6 +10476,7 @@ bool Agent::execute_tool_calls(
     // 一律补齐「未执行」tool 消息（不 emit tool_result，避免给未展示的调用造孤儿卡片）。
     // 只从紧邻 host_pos 后的连续 tool 段收集已应答 id，补齐追加在段尾保证块连续。
     const ScopeGuard tool_pairing_guard([this]() {
+        std::lock_guard<std::recursive_mutex> hlock(history_mutex_);
         if (!history_.is_array() || history_.empty()) {
             return;
         }
@@ -11184,7 +11214,8 @@ bool Agent::run_turn_impl(std::string_view wish,
             static_cast<bool>(settings_.native_title) &&
             model_supports_native_title(active_model);
         if (want_native_title) {
-            for (const auto &m : history_) {
+            const nlohmann::json h_iter_snapshot = this->history();
+    for (const auto &m : h_iter_snapshot) {
                 if (m.value("role", "") == "assistant") {
                     want_native_title = false;
                     break;

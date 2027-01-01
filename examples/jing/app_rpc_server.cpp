@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 
@@ -366,6 +367,13 @@ void JingRpcHub::spawn_client_writer(
 }
 
 void JingRpcHub::accept_loop(int listen_fd) {
+    std::size_t max_clients = 64;
+    if (const char *env_max = std::getenv("JING_RPC_MAX_CLIENTS")) {
+        const long parsed = std::strtol(env_max, nullptr, 10);
+        if (parsed >= 1 && parsed <= 4096) {
+            max_clients = static_cast<std::size_t>(parsed);
+        }
+    }
     const auto hub = hub_;
     auto label_for_client = [](int id) -> std::string {
         return JingRpcHub::label_for_client(id);
@@ -406,23 +414,39 @@ void JingRpcHub::accept_loop(int listen_fd) {
                     conn->wake_write_fd = wake[1];
                 }
             }
+            bool rejected_full = false;
             {
                 std::lock_guard lock(hub->mutex);
-                // 复用已离开客户端的编号，避免重连次数多了标签一路
-                // 涨到 C27；没有空闲编号时才取下一个。
-                int new_id = 0;
-                if (!hub->free_ids.empty()) {
-                    const auto smallest = std::min_element(
-                        hub->free_ids.begin(), hub->free_ids.end());
-                    new_id = *smallest;
-                    hub->free_ids.erase(smallest);
+                if (hub->clients.size() >= max_clients) {
+                    rejected_full = true;
                 } else {
-                    new_id = hub->next_id++;
+                    // 复用已离开客户端的编号，避免重连次数多了标签一路
+                    // 涨到 C27；没有空闲编号时才取下一个。
+                    int new_id = 0;
+                    if (!hub->free_ids.empty()) {
+                        const auto smallest = std::min_element(
+                            hub->free_ids.begin(), hub->free_ids.end());
+                        new_id = *smallest;
+                        hub->free_ids.erase(smallest);
+                    } else {
+                        new_id = hub->next_id++;
+                    }
+                    conn->id = new_id;
+                    conn->label = label_for_client(new_id);
+                    conn->generation = hub->next_generation++;
+                    hub->clients.push_back(conn);
                 }
-                conn->id = new_id;
-                conn->label = label_for_client(new_id);
-                conn->generation = hub->next_generation++;
-                hub->clients.push_back(conn);
+            }
+            if (rejected_full) {
+                // 尚未启动 reader/writer 线程，也无其它引用持有 conn/fd，直接关 fd 防资源耗尽。
+                if (conn->wake_read_fd >= 0) {
+                    ::close(conn->wake_read_fd);
+                }
+                if (conn->wake_write_fd >= 0) {
+                    ::close(conn->wake_write_fd);
+                }
+                ::close(fd);
+                continue;
             }
             spawn_client_reader(conn);
             spawn_client_writer(conn);

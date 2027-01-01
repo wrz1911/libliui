@@ -5766,6 +5766,7 @@ std::expected<std::string, std::string>
 SessionStore::read_artifact(std::string_view id,
                             std::uint64_t offset,
                             std::uint64_t max_bytes) const {
+    std::lock_guard<std::recursive_mutex> store_lock(*mutex_);
     if (db_ == nullptr) {
         return std::unexpected("会话数据库未打开");
     }

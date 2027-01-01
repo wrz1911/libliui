@@ -714,6 +714,7 @@ int run_rpc_mode(jing::AgentSettings settings,
     };
 
     std::atomic<bool> running{false};
+    std::atomic<bool> compact_running{false};
     std::atomic<bool> shutting_down{false};
     // 会话锁：正在运行回合的客户端。身份用不可复用的 generation（客户端
     // 断线后 id/label 会被回收复用，不能拿来判断“是不是同一个客户端”），
@@ -1033,14 +1034,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                                        "模型 · 重试", value.text);
                     break;
                 case jing::AgentEventKind::turn_finished:
-                    // SessionStore::history_ 不随 append 自动更新，必须先
-                    // 把 Agent 当前完整模型历史同步进 store 再落库；否则
-                    // RPC 路径会把空/旧 history_ 写回 session_state 覆盖真实对话。
+                    // 与 R2 一致：在 worker 自身的事件回调里同步持久化 history（同线程无跨线程竞争），
+                    // 使客户端收到 turn_finished 广播时落盘已完成；running.store(false) 仍在 worker 尾部。
                     persist_rpc_agent_history(store, agent.get());
                     (void)store.archive_idle_sessions();
                     (void)store.archive_idle_sessions(0, true);
-                    // CC-01/CC-04（R2）：不在 worker 内部事件回调提前置 running=false；
-                    // 统一由 worker 线程体完全收尾退出前（spawn_turn_worker 尾部，wake 入队前）置位。
                     break;
                 default:
                     break;
@@ -1426,13 +1424,58 @@ int run_rpc_mode(jing::AgentSettings settings,
 
     // 后台线程（host.select 的 ssh 隧道/环境探测、session.export 的导出
     // 写盘）不阻塞主循环；完成后把收尾工作 post 回主循环线程执行。
-    std::mutex background_mutex;
-    std::vector<std::thread> background_threads;
-    auto spawn_background = [&](std::function<void()> work) {
-        std::lock_guard lock(background_mutex);
-        background_threads.emplace_back([work = std::move(work)]() mutable {
-            work();
+    struct BackgroundPoolState {
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::deque<std::function<void()>> tasks;
+        bool stopping = false;
+    };
+    auto bg_pool = std::make_shared<BackgroundPoolState>();
+    std::vector<std::thread> bg_pool_threads;
+    constexpr std::size_t kBgPoolThreads = 4;
+    constexpr std::size_t kBgPoolMaxQueue = 64;
+    for (std::size_t pi = 0; pi < kBgPoolThreads; ++pi) {
+        bg_pool_threads.emplace_back([bg_pool]() {
+            for (;;) {
+                std::function<void()> task;
+                {
+                    std::unique_lock<std::mutex> lock(bg_pool->mutex);
+                    bg_pool->cv.wait(lock, [&] {
+                        return bg_pool->stopping || !bg_pool->tasks.empty();
+                    });
+                    if (bg_pool->stopping && bg_pool->tasks.empty()) {
+                        return;
+                    }
+                    task = std::move(bg_pool->tasks.front());
+                    bg_pool->tasks.pop_front();
+                }
+                try {
+                    task();
+                } catch (...) {
+                }
+            }
         });
+    }
+    auto spawn_background = [bg_pool](std::function<void()> work) -> bool {
+        {
+            std::lock_guard<std::mutex> lock(bg_pool->mutex);
+            if (bg_pool->stopping || bg_pool->tasks.size() >= kBgPoolMaxQueue) {
+                return false;
+            }
+            bg_pool->tasks.push_back(std::move(work));
+        }
+        bg_pool->cv.notify_one();
+        return true;
+    };
+    // R3（CC-04）：回合已发 turn_finished（循环不再消费追加消息）但 worker 线程还差微秒级收尾时，
+    // 先 join 回收这 0.1ms 窗口再让后续命令按新回合/空闲处理；回合仍在运行时 turn_loop_active 为 true 不受影响。
+    auto reap_if_turn_loop_finished = [&]() {
+        if (running.load() && agent && !agent->turn_loop_active()) {
+            if (worker.joinable()) {
+                worker.join();
+            }
+            running.store(false);
+        }
     };
     auto post_to_main_loop = [&](std::function<void()> task) {
         {
@@ -1755,8 +1798,10 @@ int run_rpc_mode(jing::AgentSettings settings,
                          "prompt 文本过长（最多 1 MiB）");
                 continue;
             }
+            // 回合已结束（含 abort）仅剩线程收尾时先 join，防把新 prompt 吞进已死回合 pending_messages_。
+            reap_if_turn_loop_finished();
             if (running.load() || !queued_prompts.empty()) {
-                if (!running.load() ||
+                if (!running.load() || compact_running.load() ||
                     (owner_generation_now != 0 &&
                      requester_generation != owner_generation_now)) {
                     if (queued_prompts.size() >= kMaxQueuedPrompts) {
@@ -1944,6 +1989,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == rpcmsg::kCmdCompact) {
+            reap_if_turn_loop_finished();
             if (running.load() || !queued_prompts.empty()) {
                 response(id, false, nlohmann::json::object(),
                          "当前任务运行中，完成后再压缩上下文");
@@ -1954,25 +2000,60 @@ int run_rpc_mode(jing::AgentSettings settings,
                          "Agent 不可用，无法压缩上下文");
                 continue;
             }
-            bool compacted = false;
-            try {
-                compacted = agent->compact_now();
-            } catch (const std::exception &error) {
-                response(id, false, nlohmann::json::object(),
-                         std::string("压缩上下文失败: ") + error.what());
-                continue;
-            } catch (...) {
-                response(id, false, nlohmann::json::object(),
-                         "压缩上下文失败");
-                continue;
+            if (worker.joinable()) {
+                worker.join();
             }
-            if (!compacted) {
-                response(id, false, nlohmann::json::object(),
-                         "没有可压缩的历史（需要至少两条消息且能缩小体积）");
-                continue;
-            }
-            persist_rpc_agent_history(store, agent.get());
-            response(id, true, {{"compacted", true}});
+            // CC-05（R3）：压缩摘要放到 worker 线程异步执行，主循环不阻塞其它客户端只读查询；
+            // 完成后 post 回主循环给原请求连接发 response（保持客户端等待 response 的协议兼容）。
+            auto compact_client = current_client;
+            const nlohmann::json compact_reply_id = id;
+            set_owner(requester_generation, requester_label);
+            compact_running.store(true);
+            running.store(true);
+            broadcast_state();
+            worker = std::thread([&, compact_client, compact_reply_id]() mutable {
+                bool compacted = false;
+                std::string err_text;
+                try {
+                    compacted = agent->compact_now();
+                    if (!compacted) {
+                        err_text = "没有可压缩的历史（需要至少两条消息且能缩小体积）";
+                    } else {
+                        persist_rpc_agent_history(store, agent.get());
+                    }
+                } catch (const std::exception &error) {
+                    compacted = false;
+                    err_text = std::string("压缩上下文失败: ") + error.what();
+                } catch (...) {
+                    compacted = false;
+                    err_text = "压缩上下文失败";
+                }
+                post_to_main_loop([&, compact_client, compact_reply_id, compacted, err_text]() mutable {
+                    compact_running.store(false);
+                    if (worker.joinable()) {
+                        worker.join();
+                    }
+                    running.store(false);
+                    if (shutting_down.load()) {
+                        return;
+                    }
+                    if (compacted) {
+                        respond_to(compact_client, compact_reply_id, true,
+                                   nlohmann::json{{"compacted", true}}, "");
+                    } else {
+                        respond_to(compact_client, compact_reply_id, false,
+                                   nlohmann::json::object(), err_text);
+                    }
+                    broadcast_state();
+                    {
+                        std::lock_guard lock(hub->mutex);
+                        RpcClientEvent wake;
+                        wake.wake = true;
+                        hub->events.push_back(std::move(wake));
+                    }
+                    hub->cv.notify_all();
+                });
+            });
             continue;
         }
         if (type == rpcmsg::kCmdGetState) {
@@ -2016,10 +2097,14 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == rpcmsg::kCmdSettingsSet) {
-            if (running.load()) {
+            reap_if_turn_loop_finished();
+            if (running.load() || !queued_prompts.empty()) {
                 response(id, false, nlohmann::json::object(),
                          "当前任务运行中，完成后再修改设置");
                 continue;
+            }
+            if (worker.joinable()) {
+                worker.join();
             }
             std::string next_model = settings.model;
             std::string next_effort = settings.reasoning_effort;
@@ -2138,7 +2223,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             const std::size_t limit = entries_query.limit;
             const auto entries_client = current_client;
             const nlohmann::json entries_reply_id = id;
-            spawn_background([&, entries_client, entries_reply_id, wanted,
+            if (!spawn_background([&, entries_client, entries_reply_id, wanted,
                               after_seq, limit]() {
                 std::string error;
                 nlohmann::json data;
@@ -2171,7 +2256,10 @@ int run_rpc_mode(jing::AgentSettings settings,
                                        true, std::move(data));
                         }
                     });
-            });
+            })) {
+                response(id, false, nlohmann::json::object(),
+                         "后台读取任务繁忙，请稍后重试");
+            }
             continue;
         }
         if (type == rpcmsg::kCmdArtifactRead) {
@@ -2185,26 +2273,35 @@ int run_rpc_mode(jing::AgentSettings settings,
                          "artifact.read 需要 artifact_id");
                 continue;
             }
-            const auto info = store.artifact_info(artifact_id);
-            const auto bytes =
-                store.read_artifact(artifact_id, offset, max_bytes);
-            if (!bytes) {
+            const auto art_client = current_client;
+            const nlohmann::json art_reply_id = id;
+            if (!spawn_background([&, art_client, art_reply_id, artifact_id, offset, max_bytes]() {
+                const auto info = store.artifact_info(artifact_id);
+                const auto bytes = store.read_artifact(artifact_id, offset, max_bytes);
+                if (!bytes) {
+                    const std::string err = bytes.error();
+                    post_to_main_loop([&, art_client, art_reply_id, err]() {
+                        respond_to(art_client, art_reply_id, false,
+                                   nlohmann::json::object(), err);
+                    });
+                    return;
+                }
+                nlohmann::json data = {
+                    {"artifact_id", artifact_id},
+                    {"offset", offset},
+                    {"bytes", bytes->size()},
+                    {"total_bytes", info ? info->size : bytes->size()},
+                    {"media_type", info ? info->media_type
+                                          : std::string("application/octet-stream")},
+                    {"encoding", "base64"},
+                    {"data_base64", base64_encode_main(*bytes)}};
+                post_to_main_loop([&, art_client, art_reply_id, data = std::move(data)]() mutable {
+                    respond_to(art_client, art_reply_id, true, std::move(data));
+                });
+            })) {
                 response(id, false, nlohmann::json::object(),
-                         bytes.error());
-                continue;
+                         "后台读取队列繁忙，请稍后重试");
             }
-            nlohmann::json data = {
-                {"artifact_id", artifact_id},
-                {"offset", offset},
-                {"bytes", bytes->size()},
-                {"total_bytes",
-                 info ? info->size : bytes->size()},
-                {"media_type",
-                 info ? info->media_type
-                      : std::string("application/octet-stream")},
-                {"encoding", "base64"},
-                {"data_base64", base64_encode_main(*bytes)}};
-            response(id, true, std::move(data));
             continue;
         }
         if (type == rpcmsg::kCmdHostList) {
@@ -2336,7 +2433,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             host_select_in_progress = true;
             const auto host_client = current_client;
             const nlohmann::json host_reply_id = id;
-            spawn_background([&, host_client, host_reply_id, wanted]() {
+            if (!spawn_background([&, host_client, host_reply_id, wanted]() {
                 auto fail_reply = [&](std::string message) {
                     post_to_main_loop([&, host_client, host_reply_id,
                                        message = std::move(message)]() {
@@ -2461,6 +2558,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                         (void)agent->set_history(history);
                         agent->set_last_prompt_tokens(
                             store.prompt_tokens_setting());
+                        agent->restore_context_window_cursor(
+                            store.context_prefix_start_setting(),
+                            store.context_bytes_per_token_setting());
+                        agent->set_session_id(store.current_id());
+                        agent->reload_timers(store.current_id());
                     }
                     active_host = wanted;
                     respond_to(host_client, host_reply_id, true,
@@ -2469,7 +2571,11 @@ int run_rpc_mode(jing::AgentSettings settings,
                                 {"exec_hostname", host_info.hostname}});
                     broadcast_state();
                 });
-            });
+            })) {
+                host_select_in_progress = false;
+                response(id, false, nlohmann::json::object(),
+                         "后台主机探测队列繁忙，请稍后重试");
+            }
             continue;
         }
         if (type == rpcmsg::kCmdSessionNew || type == rpcmsg::kCmdSessionOpen ||
@@ -2553,7 +2659,7 @@ int run_rpc_mode(jing::AgentSettings settings,
             // 的命令照常响应。
             const auto export_client = current_client;
             const nlohmann::json export_reply_id = id;
-            spawn_background([&, export_client, export_reply_id]() {
+            if (!spawn_background([&, export_client, export_reply_id]() {
                 auto finish = [&](bool ok, nlohmann::json data,
                                   std::string error) {
                     post_to_main_loop([&, export_client, export_reply_id, ok,
@@ -2595,7 +2701,10 @@ int run_rpc_mode(jing::AgentSettings settings,
                 finish(true, {{"jsonl", jsonl_path.string()},
                               {"html", html_path.string()}},
                        {});
-            });
+            })) {
+                response(id, false, nlohmann::json::object(),
+                         "后台导出任务繁忙，请稍后重试");
+            }
             continue;
         }
         if (type == rpcmsg::kCmdShutdown) {
@@ -2644,12 +2753,13 @@ int run_rpc_mode(jing::AgentSettings settings,
     }
     shutting_down.store(true);
     {
-        std::vector<std::thread> pending;
         {
-            std::lock_guard lock(background_mutex);
-            pending.swap(background_threads);
+            std::lock_guard<std::mutex> lock(bg_pool->mutex);
+            bg_pool->stopping = true;
+            bg_pool->tasks.clear();
         }
-        for (auto &thread : pending) {
+        bg_pool->cv.notify_all();
+        for (auto &thread : bg_pool_threads) {
             if (thread.joinable()) {
                 thread.join();
             }
@@ -3924,8 +4034,12 @@ int main(int argc, char **argv) {
             if (!app.session_store) {
                 return false;
             }
-            return app.session_store->set_app_setting(
+            const bool ok = app.session_store->set_app_setting(
                 "session_timers:" + sid, value);
+            if (ok) {
+                app.notify_timer_changed();
+            }
+            return ok;
         };
         agent_settings.native_title = [&app, tag](std::string_view title) {
             if (app.session_store) {

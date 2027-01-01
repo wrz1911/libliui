@@ -2512,6 +2512,118 @@ void App::send_wish() {
         launch_worker(std::move(wish));
     }
 
+void App::notify_timer_changed() {
+    timer_generation_.fetch_add(1, std::memory_order_relaxed);
+    timer_pump_cv_.notify_all();
+}
+
+void App::finish_foreground_turn_after_join() {
+                    if (compaction_only_turn_) {
+                        compaction_only_turn_ = false;
+                        const bool compacted =
+                            compaction_only_succeeded_;
+                        compaction_only_succeeded_ = false;
+                        reset_turn_approvals();
+                        busy_ = false;
+                        turn_cancelled_ = false;
+                        live_assistant_.clear();
+                        persist_agent_history();
+                        if (session_store) {
+                            (void)session_store->archive_idle_sessions();
+                            (void)session_store->archive_idle_sessions(
+                                0, true);
+                        }
+                        status = compacted ? "上下文已压缩"
+                                           : "上下文压缩失败";
+                        request_frame();
+                    return;
+                    }
+                    reset_turn_approvals();
+                    const bool cancelled = turn_cancelled_;
+                    const bool unattended = window_unattended();
+                    const std::string reply =
+                        std::move(last_assistant_reply_);
+                    last_assistant_reply_.clear();
+                    turn_cancelled_ = false;
+                    flush_turn_process();
+                    append_turn_stats();
+                    busy_ = false;
+                    if (!cancelled && unattended) {
+                        notify_desktop(
+                            "景已完成回合",
+                            reply.empty() ? std::string("回合已结束")
+                                          : reply);
+                    }
+                    if (tray_exit_confirmation_pending_.exchange(false)) {
+                        update_tray_menu();
+                    }
+                    status = "待命";
+                    if (agent_hidden_window_.exchange(false)) {
+                        restore_window_from_tray();
+                    }
+                    live_assistant_.clear();
+                    persist_agent_history();
+                    if (session_store) {
+                        (void)session_store->archive_idle_sessions();
+                        (void)session_store->archive_idle_sessions(
+                            0, true);
+                    }
+                    if (session_store) {
+                        auto snapshot =
+                            session_store->automatic_snapshot(7);
+                        if (!snapshot) {
+                            append_entry(
+                                Entry::Channel::system,
+                                Entry::Kind::error, "快照 · 错误",
+                                snapshot.error());
+                            system_scroll_to_bottom_ = true;
+                        }
+                    }
+                    if (cancelled && agent) {
+                        const std::vector<std::string> recovered =
+                            agent->take_pending_messages();
+                        if (!recovered.empty()) {
+                            std::string merged(input_text());
+                            for (const std::string &message : recovered) {
+                                if (!merged.empty()) {
+                                    merged.push_back('\n');
+                                }
+                                merged += message;
+                            }
+                            set_input_text(std::move(merged));
+                            set_input_focus(true);
+                            status =
+                                "已停止当前回合；" +
+                                std::to_string(recovered.size()) +
+                                " 条排队消息已退回输入";
+                        } else {
+                            status = "当前回合已停止";
+                        }
+                    }
+                    if (!shutting_down_.load() &&
+                        git_backup_enabled() && session_store &&
+                        !git_backup_busy_.load()) {
+                        const auto target =
+                            session_store->app_setting(
+                                "git_backup_path");
+                        if (target && !target->empty()) {
+                            start_git_backup(false, true);
+                        }
+                    }
+                    if (!shutting_down_.load() &&
+                        btrfs_snapshot_enabled() && session_store &&
+                        !snapshot_busy_.load()) {
+                        const std::string source =
+                            backup_source_path();
+                        if (!source.empty() &&
+                            jing::is_btrfs_subvolume_root(source)) {
+                            start_snapshot_operation(
+                                SnapshotOperation::create, {}, true);
+                        }
+                    }
+
+}
+
 void App::launch_compaction_worker() {
         if (!agent) {
             return;
@@ -2614,7 +2726,10 @@ bool App::create_foreground_agent() {
         auto tag = std::make_shared<SessionTag>();
         tag->id = session_store ? session_store->current_id()
                                 : std::string{};
-        agent = agent_factory(tag);
+        {
+            std::lock_guard<std::mutex> plock(timer_pump_mutex_);
+            agent = agent_factory(tag);
+        }
         if (!agent) {
             return false;
         }
@@ -2632,7 +2747,10 @@ bool App::detach_current_turn() {
         turn->title = session_store->current_title();
         turn->started_at = std::chrono::steady_clock::now();
         turn->activity = "正在思考…";
-        turn->agent = std::move(agent);
+        {
+            std::lock_guard<std::mutex> plock(timer_pump_mutex_);
+            turn->agent = std::move(agent);
+        }
         turn->worker = std::move(worker_);
         turn->state = worker_state_;
         worker_state_.reset();
@@ -2678,13 +2796,19 @@ bool App::reattach_background_turn(const std::string &session_id) {
                 if (worker_.joinable()) {
                     worker_.join();
                 }
-                agent.reset();
+                {
+                    std::lock_guard<std::mutex> plock(timer_pump_mutex_);
+                    agent.reset();
+                }
                 agent_tag.reset();
                 worker_state_.reset();
             }
             auto turn = std::move(*it);
             background_turns_.erase(it);
-            agent = std::move(turn->agent);
+            {
+                std::lock_guard<std::mutex> plock(timer_pump_mutex_);
+                agent = std::move(turn->agent);
+            }
             worker_ = std::move(turn->worker);
             worker_state_ = turn->state;
             agent_tag = turn->tag;
@@ -2858,7 +2982,8 @@ void App::handle_background_event(const std::string &session_id, const jing::Age
                            : event.text);
                 break;
             case jing::AgentEventKind::turn_finished:
-                finish_background_turn(session_id);
+                // CC-04（R3）：不在事件到达时阻塞 UI join 未退出 worker；
+                // 由 drain 尾部检查 state->finished 后再 finish_background_turn。
                 break;
             default:
                 break;
@@ -2979,9 +3104,16 @@ void App::start_timer_pump() {
         }
         timer_pump_ = std::jthread([this](std::stop_token stop) {
             while (!stop.stop_requested() && !shutting_down_.load()) {
+                const std::uint64_t gen_at_start =
+                    timer_generation_.load(std::memory_order_relaxed);
                 std::int64_t wait_ms = 500;
-                if (agent) {
-                    const auto due = agent->next_timer_due_unix_ms();
+                std::shared_ptr<jing::Agent> pump_agent;
+                {
+                    std::lock_guard<std::mutex> plock(timer_pump_mutex_);
+                    pump_agent = agent;
+                }
+                if (pump_agent) {
+                    const auto due = pump_agent->next_timer_due_unix_ms();
                     if (due) {
                         const std::int64_t remaining =
                             *due - main_now_unix_ms();
@@ -3018,7 +3150,10 @@ void App::start_timer_pump() {
                 timer_pump_cv_.wait_for(
                     lock, stop,
                     std::chrono::milliseconds(wait_ms),
-                    [&] { return stop.stop_requested(); });
+                    [&, gen_at_start] {
+                        return stop.stop_requested() ||
+                               timer_generation_.load(std::memory_order_relaxed) != gen_at_start;
+                    });
             }
         });
     }
@@ -3083,10 +3218,12 @@ void App::shutdown() {
             agency_pump_.request_stop();
             agency_pump_.join();
         }
-        timer_pump_cv_.notify_all();
         if (timer_pump_.joinable()) {
             timer_pump_.request_stop();
+            timer_pump_cv_.notify_all();
             timer_pump_.join();
+        } else {
+            timer_pump_cv_.notify_all();
         }
         scroll_animation_active_.store(false);
         if (scroll_pump_.joinable()) {
@@ -10429,119 +10566,40 @@ void App::drain_events() {
                     break;
                 case jing::AgentEventKind::turn_finished:
                 {
-                    if (compaction_only_turn_) {
-                        compaction_only_turn_ = false;
-                        const bool compacted =
-                            compaction_only_succeeded_;
-                        compaction_only_succeeded_ = false;
-                        reset_turn_approvals();
-                        busy_ = false;
-                        turn_cancelled_ = false;
-                        live_assistant_.clear();
-                        persist_agent_history();
-                        if (session_store) {
-                            (void)session_store->archive_idle_sessions();
-                            (void)session_store->archive_idle_sessions(
-                                0, true);
-                        }
-                        status = compacted ? "上下文已压缩"
-                                           : "上下文压缩失败";
-                        request_frame();
-                        break;
-                    }
-                    reset_turn_approvals();
-                    const bool cancelled = turn_cancelled_;
-                    const bool unattended = window_unattended();
-                    const std::string reply =
-                        std::move(last_assistant_reply_);
-                    last_assistant_reply_.clear();
-                    turn_cancelled_ = false;
-                    flush_turn_process();
-                    append_turn_stats();
-                    busy_ = false;
-                    if (!cancelled && unattended) {
-                        notify_desktop(
-                            "景已完成回合",
-                            reply.empty() ? std::string("回合已结束")
-                                          : reply);
-                    }
-                    if (tray_exit_confirmation_pending_.exchange(false)) {
-                        update_tray_menu();
-                    }
-                    status = "待命";
-                    if (agent_hidden_window_.exchange(false)) {
-                        restore_window_from_tray();
-                    }
-                    live_assistant_.clear();
-                    persist_agent_history();
-                    if (session_store) {
-                        (void)session_store->archive_idle_sessions();
-                        (void)session_store->archive_idle_sessions(
-                            0, true);
-                    }
-                    if (session_store) {
-                        auto snapshot =
-                            session_store->automatic_snapshot(7);
-                        if (!snapshot) {
-                            append_entry(
-                                Entry::Channel::system,
-                                Entry::Kind::error, "快照 · 错误",
-                                snapshot.error());
-                            system_scroll_to_bottom_ = true;
-                        }
-                    }
-                    if (cancelled && agent) {
-                        const std::vector<std::string> recovered =
-                            agent->take_pending_messages();
-                        if (!recovered.empty()) {
-                            std::string merged(input_text());
-                            for (const std::string &message : recovered) {
-                                if (!merged.empty()) {
-                                    merged.push_back('\n');
-                                }
-                                merged += message;
-                            }
-                            set_input_text(std::move(merged));
-                            set_input_focus(true);
-                            status =
-                                "已停止当前回合；" +
-                                std::to_string(recovered.size()) +
-                                " 条排队消息已退回输入";
-                        } else {
-                            status = "当前回合已停止";
-                        }
-                    }
-                    if (!shutting_down_.load() &&
-                        git_backup_enabled() && session_store &&
-                        !git_backup_busy_.load()) {
-                        const auto target =
-                            session_store->app_setting(
-                                "git_backup_path");
-                        if (target && !target->empty()) {
-                            start_git_backup(false, true);
-                        }
-                    }
-                    if (!shutting_down_.load() &&
-                        btrfs_snapshot_enabled() && session_store &&
-                        !snapshot_busy_.load()) {
-                        const std::string source =
-                            backup_source_path();
-                        if (!source.empty() &&
-                            jing::is_btrfs_subvolume_root(source)) {
-                            start_snapshot_operation(
-                                SnapshotOperation::create, {}, true);
-                        }
-                    }
+                    // CC-04（R3）：仅记录回合业务事件到达，busy_/持久化/退回排队消息
+                    // 统一在 drain 尾部确认 worker_state_->finished 并 join 后执行。
+                    turn_finish_pending_ = true;
+                    break;
                     break;
                 }
             }
         }
-        if (worker_state_ &&
-            worker_state_->finished.exchange(false) &&
+        if (worker_state_ && worker_state_->finished.load() &&
             worker_.joinable()) {
+            // worker 已完全退出：先 join 再做持久化与回合收尾，消除假空闲数据竞争。
             worker_.join();
-            if (!maybe_fire_timer()) {
+            worker_state_.reset();
+            const bool had_pending_finish = turn_finish_pending_;
+            turn_finish_pending_ = false;
+            if (had_pending_finish) {
+                finish_foreground_turn_after_join();
+            } else {
+                persist_agent_history();
+                busy_ = false;
+            }
+            if (!shutting_down_.load() && !maybe_fire_timer()) {
                 (void)maybe_continue_goal();
+            }
+        }
+        {
+            std::vector<std::string> ready_backgrounds;
+            for (const auto &bt : background_turns_) {
+                if (bt && bt->state && bt->state->finished.load()) {
+                    ready_backgrounds.push_back(bt->session_id);
+                }
+            }
+            for (const std::string &bsid : ready_backgrounds) {
+                finish_background_turn(bsid);
             }
         }
         if (!busy_ && !worker_.joinable() && !shutting_down() && agent) {

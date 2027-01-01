@@ -300,7 +300,7 @@ def main() -> int:
             seen.append(value)
             if predicate(value):
                 return value
-        raise RuntimeError("timeout waiting for RPC output")
+        raise RuntimeError(f"timeout waiting for RPC output (last_seen={seen[-6:]!r})")
 
     def response_for(command_id: int) -> dict:
         return wait_for(

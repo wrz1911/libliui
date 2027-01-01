@@ -84,7 +84,7 @@ std::function<void(std::string_view)> on_theme_preference_change;
 
 const Theme *cache_theme_ = nullptr;
 
-std::unique_ptr<jing::Agent> agent;
+std::shared_ptr<jing::Agent> agent;
 
 std::unique_ptr<jing::SessionStore> session_store;
 
@@ -407,7 +407,7 @@ struct BackgroundTurn {
         std::string title;
         std::chrono::steady_clock::time_point started_at{};
         std::string activity;
-        std::unique_ptr<jing::Agent> agent;
+        std::shared_ptr<jing::Agent> agent;
         std::thread worker;
         std::shared_ptr<AgentWorkerState> state;
         std::shared_ptr<SessionTag> tag;
@@ -437,6 +437,9 @@ void handle_background_event(const std::string &session_id,
 bool start_goal_round(const jing::Goal &goal);
 
 bool maybe_continue_goal();
+
+void finish_foreground_turn_after_join();
+void notify_timer_changed();
 
 bool maybe_fire_timer();
 
@@ -1274,6 +1277,10 @@ std::jthread timer_pump_;
 std::mutex timer_pump_mutex_;
 
 std::condition_variable_any timer_pump_cv_;
+
+std::atomic<std::uint64_t> timer_generation_{0};
+
+bool turn_finish_pending_ = false;
 
 libliui_desktop_session *desktop_session_ = nullptr;
 

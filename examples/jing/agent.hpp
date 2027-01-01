@@ -587,17 +587,23 @@ public:
     [[nodiscard]] bool cancelled() const noexcept {
         return cancelled_.load();
     }
-    [[nodiscard]] const nlohmann::json &history() const noexcept {
+    [[nodiscard]] bool turn_loop_active() const noexcept {
+        return turn_loop_active_.load(std::memory_order_relaxed);
+    }
+    [[nodiscard]] nlohmann::json history() const {
+        std::lock_guard<std::recursive_mutex> lock(history_mutex_);
         return history_;
     }
     void record_model_diagnostics(const ModelRequestDiagnostics &d) {
         last_model_diagnostics_ = d;
     }
     bool set_history(const nlohmann::json &history);
-    void set_last_prompt_tokens(std::uint64_t tokens) noexcept {
+    void set_last_prompt_tokens(std::uint64_t tokens) {
+        std::lock_guard<std::recursive_mutex> lock(history_mutex_);
         last_prompt_tokens_ = tokens;
     }
-    [[nodiscard]] std::uint64_t last_prompt_tokens() const noexcept {
+    [[nodiscard]] std::uint64_t last_prompt_tokens() const {
+        std::lock_guard<std::recursive_mutex> lock(history_mutex_);
         return last_prompt_tokens_;
     }
     // 恢复按会话持久化的裁剪窗口起点与字节/token 校准系数（在 set_history
@@ -605,10 +611,12 @@ public:
     // 合法位置，越界或 0 则回到完整窗口起点。
     void restore_context_window_cursor(std::size_t prefix_start,
                                        double bytes_per_token);
-    [[nodiscard]] std::size_t context_prefix_start() const noexcept {
+    [[nodiscard]] std::size_t context_prefix_start() const {
+        std::lock_guard<std::recursive_mutex> lock(history_mutex_);
         return context_prefix_start_;
     }
-    [[nodiscard]] double context_bytes_per_token() const noexcept {
+    [[nodiscard]] double context_bytes_per_token() const {
+        std::lock_guard<std::recursive_mutex> lock(history_mutex_);
         return context_bytes_per_token_;
     }
     void set_model(std::string model) {
@@ -933,6 +941,7 @@ private:
     std::vector<ModelRequestDiagnostics> turn_attempts_;
     std::size_t turn_failed_attempts_ = 0;
     std::atomic_bool cancelled_{false};
+    mutable std::atomic_bool turn_loop_active_{false};
     std::atomic_bool abort_requested_{false};
     std::atomic<std::uint64_t> current_turn_{0};
     std::mutex jobs_mutex_;
@@ -940,6 +949,7 @@ private:
     std::uint64_t next_job_id_ = 1;
     std::map<std::string, std::shared_ptr<WatchJob>> watches_;
     std::uint64_t next_watch_id_ = 1;
+    mutable std::recursive_mutex history_mutex_;
     mutable std::mutex timers_mutex_;
     std::vector<Timer> timers_;
     std::set<std::string> loaded_timer_sessions_;

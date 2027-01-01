@@ -9067,5 +9067,60 @@ int main() {
         std::filesystem::remove_all(j_root, ec);
     }
 
+    {
+        // R3：history() 加锁快照与并发 set_history / 回合写入并发无撕裂无 crash，回合收尾后配对合法。
+        jing::AgentSettings hs = settings;
+        hs.tools_dir.clear();
+        jing::Agent hagent(
+            hs,
+            [](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+                int turns = 0;
+                for (const auto &m : req.value("messages", nlohmann::json::array())) {
+                    if (m.value("role", "") == "assistant") ++turns;
+                }
+                if (turns < 3) {
+                    return assistant_shell_response("h-call-" + std::to_string(turns), "printf hx");
+                }
+                return assistant_text_response("并发测试回复");
+            },
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        hagent.set_session_id("hist-test");
+        std::atomic<bool> stop_reader{false};
+        std::atomic<int> bad_snapshots{0};
+        std::vector<std::thread> readers;
+        for (int r = 0; r < 3; ++r) {
+            readers.emplace_back([&]() {
+                while (!stop_reader.load()) {
+                    const nlohmann::json snap = hagent.history();
+                    if (!snap.is_array()) {
+                        ++bad_snapshots;
+                    } else {
+                        for (const auto &m : snap) {
+                            if (!m.is_object()) { ++bad_snapshots; break; }
+                        }
+                    }
+                    (void)hagent.context_prefix_start();
+                    (void)hagent.last_prompt_tokens();
+                }
+            });
+        }
+        for (int round = 0; round < 5; ++round) {
+            (void)hagent.run_turn("并发读写测试");
+            // 模拟外部在回合间隙 set_history（此时非工具执行中）
+            if (round % 2 == 1) {
+                const nlohmann::json cur = hagent.history();
+                (void)hagent.set_history(cur);
+            }
+        }
+        stop_reader.store(true);
+        for (auto &th : readers) th.join();
+        check(bad_snapshots.load() == 0,
+              "R3 concurrent history() snapshots always return intact arrays");
+        check(jing::has_valid_tool_pairing(hagent.history()),
+              "R3 history remains valid pairing after concurrent readers and turns");
+        hagent.cancel();
+    }
+
     return failures == 0 ? 0 : 1;
 }

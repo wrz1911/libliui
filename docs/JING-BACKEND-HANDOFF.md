@@ -25,7 +25,7 @@
   - `3356918`：`docs/JING-BACKEND-AUDIT.md` 落盘，`docs/JING.md` 头部加了入口链接；
   - `ccde672`（第 63 批）：压缩 65%→25% 调优与 5 个环境变量、裁剪游标持久化、二次压缩修复、**RPC 空历史覆盖修复**；
   - `8b6f051`（第 62 批）：回合统计未命中/缓存互斥口径、原生标题绑定固定会话 ID、bash 文案统一。
-- **R1、R2 已实施完成并推送（2027-01-01）**：R1（历史与工具配对）与 R2（会话隔离与异步归属绑定）均已落地，详见 `docs/JING-BACKEND-AUDIT.md` 第 6 节进度表与本文第 7 节、第 8 节 R2 定稿说明。下一批从 **R3**（回合状态机与 Agent 并发安全批）开始。（以下为交接当时的历史快照说明，仅存档：）
+- **R1、R2、R3 已实施完成并推送（2027-01-01）**：R1=7a73858、R2=6b72f34、R3（回合状态机与 Agent 并发安全）见审计第 6 节，均已落地。下一批从 **R4**（网络流式稳定、重试门控与用量台账批）开始。（以下为交接当时的历史快照说明，仅存档：）
 - **原交接时的 R1 草稿快照（已过时，仅存档）**：
   - 已写好一个 header-only 不变式模块草稿，原本计划建为 `examples/jing/message_invariants.hpp`，**为了交接干净已移出仓库到 `/tmp/r1_message_invariants_draft.hpp`**。
   - 仓库工作区在写本报告前**没有任何代码改动**（`agent.cpp`、`session_store.cpp` 等自 `3356918` 后未再改动）。本报告提交后仓库除文档外同样干净。
@@ -200,15 +200,14 @@ git diff --check
   - 定时器 `timer_load(sid)`/`timer_save(sid,val)` 显式带 sid（RPC 与 GUI 工厂 lambda 均只用参数 sid 拼键）；`timers_` 多会话混合驻留但增删改查限当前 sid，`persist_timers_for(sid)` 只写被改动的那个 sid 桶（避免 N 倍写库放大，空桶写空列表防复活，空 sid 桶仅在非空时写兼容纯内存测试）。非当前会话定时器到期用 `append_to` 写入归属会话 `events`（不偷切前台跑模型；若未来要求非当前会话自动跑完整模型回合需等 SessionActor 多实例）。
   - 落库定向复用现有 `SessionStore::append_to(sid, …)`（未另加 `append_for` 别名；`tool_output`/`job_finished` 本就不进模型 `history_`，只写 events 表零历史冲突）。GUI `handle_background_event` 补了 `tool_output` 分支，`App::apply_session_settings` 补了 `set_session_id` + `reload_timers(cur_sid)`。
   - `files_` 为 `map<string, shared_ptr<FileHandle>>` + `files_mutex_` 叶子锁（锁内只拷 `shared_ptr`/增删，锁外 IO）。CC-08 剩余的 `RemoteSessionLink::stop` 超时回收与 `read_fd_` 唤醒问题尚未修。
-- **R3（回合状态机与并发安全）**：
-  - `Agent::history()` 改线程安全快照前，全局 grep `history()` 在 `examples/jing/` 的所有调用点，不要留一半直接访问无锁引用。
-  - RPC `running.store(false)` 在回调里的提前置位**已在 R2 移除**（R2 已验证 `test_jing_rpc_clients.py` 等客户端测试需先等 `busy:false` 的 state 广播再确认空闲，不能拿早到的 assistant_message/turn_finished 事件当 worker 已收尾信号）。R3 在此基础上完成 GUI `busy_` 移除提前复位与 `turn_finished`/`turn_reaped` 语义分离、完整状态机与 generation 保护。
-  - RPC `compact` 改异步 worker 时，对成员 `worker`（`std::thread`）重新赋值前必须先检查 `worker.joinable()` 并 `join()`，否则触发 `std::terminate`。
-  - **R1 实测新发现的取消状态残留证据（源码已核实，R3 必须一并处理）**：`Agent::cancelled_` 只有 `cancel()` 置 `true`（`agent.hpp:573`），全类**无任何复位为 `false` 的点**；`stop_worker()`（`main.cpp:1166`）在 headless 守护进程客户端全部断开且 `running` 时会调 `agent->cancel()`，若随后新客户端接入复用同一 `Agent`，每轮都会因 `stop_requested()` 为 true 立即 `turn_cancelled` 永久锁死！同时 R1 真实 API 实测确认：收到第一个 `turn_cancelled` 事件后立刻发 `prompt` 会撞假空闲窗口（`abort_requested_` 在 `run_turn_with_media` 末尾才清、`running` 也未归 false）导致追问被秒取消或走 `enqueue_message` 追加进死回合——R3 用单一状态机统一收口并在新回合开始清理 `abort_requested_`/`cancelled_`。
-- **R4（网络流式与用量台账）**：
-  - SSE 写回调里收到 `[DONE]` 短路时，libcurl 写回调返回小于输入长度的值会返回 `CURLE_WRITE_ERROR`——必须识别该特定情形当作正常 `[DONE]` 结束，不要误报断流；流内 error 解析完整后同样处理。
-  - 非 2xx 不进 `on_delta`：在 `src/net/http.cpp` 加 `CURLOPT_HEADERFUNCTION` 或首块 body 到达时查 `CURLINFO_RESPONSE_CODE`（首块 body 到达时响应头已收完），非 2xx 直接走错误 body 收集不喂给 SSE 解析器。
-  - 摘要 usage 计入回合统计时同步检查 UI 累加（`app_window_core.cpp`）与 `agent.cpp` usage JSON 汇总，保持未命中/缓存命中互斥自洽。
+- **R3（已完成的定稿实现要点与边界，供 R4+ 查阅）**：
+  - **Agent 历史锁**：`history_mutex_`（mutable recursive_mutex）保护 `history_`/窗口游标/`last_prompt_tokens_`；`history()` 返回加锁 json 快照拷贝（已去 noexcept），相关内联 getter/setter、`set_history`/`restore_context_window_cursor`/`append_history_message`/`context_history` 已加锁；`compact_context` 入口锁内取快照 `hist_local`/`hist_bytes_local` 用于计算（不持锁做网络/emit），写回段原子加锁、`emit(compaction)` 在锁外。**禁忌：绝不持 `history_mutex_` 调 `emit`、模型网络或工具执行**。
+  - **running 与 turn_loop_active 分离**：`running` 表示 worker 线程尚未完全退出（只在 worker 尾部 wake 入队前清 false）；`turn_loop_active_`（mutable atomic_bool）在 `run_turn_with_media` 开头置 true、`Agent::emit` 第一行收到 `turn_finished` 时置 false（早于广播发出，保证客户端收到 turn_finished 时必为 false）。RPC 的 `reap_if_turn_loop_finished()` 在 prompt/compact/settings.set 查 running 前调用：只在循环已结束仅差 ~0.14ms 线程收尾时先 join 再清 running，防止收尾窗口新 prompt 被 enqueue 进已结束回合被静默吞掉；正常回合运行中 turn_loop_active 为 true，原有回合内 enqueue 追加完全保留。这是实测连跑 10/10 过 test_jing_rpc.py 的关键。
+  - **持久化时机**：RPC 的 `persist_rpc_agent_history` 保留在 worker 自身线程的 turn_finished/turn_cancelled 事件回调内执行（同线程无跨线程竞争，且使客户端收到 turn_finished 广播时历史已落盘）；GUI 则相反——turn_finished 分支只置 turn_finish_pending_，统一在 drain 尾部确认 worker_state_->finished.load() 后先 join、再调抽出的 `App::finish_foreground_turn_after_join()`（原展示/快照/归档/退回输入框逻辑原样保留，其中 compaction 分支提前 break 已改为 return）或兜底 persist 并清 busy_，最后再调 maybe_fire_timer/maybe_continue_goal。后台 turn_finished 也由 drain 尾部收集 finished 列表统一调 finish_background_turn。
+  - **取消标志复位**：`cancelled_.store(false)` 已在 `run_turn_with_media` 末尾与 `abort_requested_` 一起复位，根治 stop_worker cancel() 后永久取消锁死。
+  - **RPC 非阻塞化**：compact 改 worker 跑 compact_now + persist，完成后 post_to_main_loop（lambda 首行处理 shutting_down、join compact worker、running=false、用 `respond_to(captured_client, reply_id, ...)` 发回原客户端——切勿在 post lambda 里用依赖可变 current_client 的 `response()`）并广播状态与 wake 放行；artifact.read 用 spawn_background 池线程异步读、post 主循环 respond_to 指定客户端。compact 期间 prompt 强制走 queued_prompts（compact_running 标志）不进 enqueue_message。
+  - **定时器泵**：App::agent 与 BackgroundTurn::agent 均为 shared_ptr；泵线程锁 timer_pump_mutex_ 拷副本放锁再调 next_timer_due_unix_ms；UI 改 agent 指针的 4 处加同锁；timer_generation_ 代际先快照再算 due，GUI timer_save 成功调 app.notify_timer_changed()（fetch_add + notify_all）立即唤醒。
+  - **有界池与连接上限**：RPC spawn_background 为固定 4 线程 + 64 容量队列（返回 bool，满则三处调用方回繁忙错误），退出在 stop_worker 前统一 stopping/join；JingRpcHub accept_loop 用 hub->clients.size() 锁内判上限（env JING_RPC_MAX_CLIENTS 默认 64）超限关 fd 不启线程，名额由 retire_client 自动回收。剩余多客户端共享单 Agent 的彻底隔离待 SessionActor 多实例。
 - **R5/R9（存储异步与增量历史）**：
   - 防 AB-BA 死锁铁律：业务 worker 等写线程 barrier 提交时，写线程内部绝不反向调用业务层或抢 Agent 锁。
   - FTS 改 external-content 时 trigram 删除语法先在小表验证增删改搜一致；**按零兼容铁律直接递增 `PRAGMA user_version` 删旧库重建全新表，不保留旧 `session_state` 回退、不写迁移/备份逻辑**，并顺带清理 `ensure_schema`/`migrate_legacy` 历史 `ALTER` 补列代码。

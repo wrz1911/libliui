@@ -306,17 +306,29 @@ def main() -> int:
 
         # ---------- 场景 1：CC-01 多客户端排队消息在切会话尝试后仍写进归属会话 ----------
         a = RpcClient([bin_path, "--mode", "rpc", "--serve"], base_env)
-        b = RpcClient([bin_path, "--mode", "rpc", "--serve"], base_env)
+        b = None
         try:
             t0 = time.time()
             while True:
                 try:
-                    sb = b.req({"type": "get_state"}, timeout=3)
-                    if sb.get("ok"):
+                    sa0 = a.req({"type": "get_state"}, timeout=3)
+                    if sa0.get("ok") and sa0.get("data", {}).get("client") == "A":
                         break
                 except Exception:
                     pass
-                if time.time() - t0 > 15:
+                if time.time() - t0 > 20:
+                    raise RuntimeError("client A (server) failed to become ready")
+                time.sleep(0.2)
+            b = RpcClient([bin_path, "--mode", "rpc", "--serve"], base_env)
+            t0 = time.time()
+            while True:
+                try:
+                    sb = b.req({"type": "get_state"}, timeout=3)
+                    if sb.get("ok") and sb.get("data", {}).get("client") == "B":
+                        break
+                except Exception:
+                    pass
+                if time.time() - t0 > 20:
                     raise RuntimeError("client B failed to attach to server")
                 time.sleep(0.2)
 
@@ -378,7 +390,8 @@ def main() -> int:
             assert sb_ev == 0, f"queued prompt leaked into S_B events ({sb_ev} rows)"
             print("PASS R2-1 CC-01 queued prompt stays in owner session despite session.open attempts", flush=True)
         finally:
-            b.close()
+            if b is not None:
+                b.close()
             try:
                 a.proc.kill()
             except Exception:
