@@ -6609,7 +6609,8 @@ void App::draw_tracked_button(libliui::ui::Canvas &canvas,
 void App::draw_tracked_menu_button(libliui::ui::Canvas &canvas,
                                     const Rect &rect,
                                     libliui::ui::MenuButtonDesc desc,
-                                    const char *action_node) {
+                                    const char *action_node,
+                                    bool warn_tone) {
         const std::string key =
             action_node != nullptr
                 ? std::string(action_node)
@@ -6638,6 +6639,71 @@ void App::draw_tracked_menu_button(libliui::ui::Canvas &canvas,
         }
         // 背景与 hover/press/tonal 色完全复用公共 draw_button（传空 label/icon 只画背景与聚焦外框基础）；
         // icon+label 改为左对齐固定内边距绘制（公共 menu_button 全宽居中会向左偏 28px chevron 占位导致左空右挤）。
+        if (warn_tone && !disabled) {
+            // 持续放权警示态（如完全权限 full_access）：琥珀暖色软底 + 1px 琥珀细边 + 暖琥珀文字图标，
+            // 与普通菜单打开 tonal 青高亮明确区分，一眼识别处于免审批放权模式；hover 与键盘焦点环完整保留。
+            const bool hov = st.hovered || st.pressed;
+            const libliui::core::Color bg_c = jing_theme_custom_color(
+                *theme_, hov ? "warn_hover" : "warn_soft",
+                libliui::core::Color{0.98f, 0.94f, 0.86f, 1.0f});
+            const libliui::core::Color fg_c = jing_theme_custom_color(
+                *theme_, "warn_fg",
+                libliui::core::Color{0.56f, 0.33f, 0.03f, 1.0f});
+            const libliui::core::Color edge_c = jing_theme_custom_color(
+                *theme_, "warn_edge",
+                libliui::core::Color{0.90f, 0.75f, 0.54f, 1.0f});
+            const libliui_color lc{fg_c.r, fg_c.g, fg_c.b, fg_c.a};
+            libliui_core_canvas *cc = canvas.base().native_handle();
+            (void)libliui_core_canvas_fill_rect(
+                cc, libliui_rect{rect.x, rect.y, rect.width, rect.height},
+                libliui_color{bg_c.r, bg_c.g, bg_c.b, bg_c.a}, 8.0f);
+            (void)libliui_core_canvas_stroke_rect(
+                cc, libliui_rect{rect.x, rect.y, rect.width, rect.height},
+                libliui_color{edge_c.r, edge_c.g, edge_c.b, edge_c.a}, 8.0f, 1.0f);
+            if ((static_cast<std::uint32_t>(desc.state) &
+                 static_cast<std::uint32_t>(BS::focused)) != 0) {
+                libliui_color fc{};
+                if (libliui_ui_theme_color(theme_->native_handle(),
+                                           LIBLIUI_UI_THEME_COLOR_FOCUS_RING, &fc) ==
+                    LIBLIUI_RESULT_OK) {
+                    (void)libliui_core_canvas_stroke_rect(
+                        cc, libliui_rect{rect.x - 2.0f, rect.y - 2.0f,
+                                         rect.width + 4.0f, rect.height + 4.0f},
+                        fc, 9.0f, 1.5f);
+                }
+            }
+            libliui_text_style style{};
+            libliui_core_text_metrics tm{};
+            tm.struct_size = sizeof(tm);
+            if (const auto stp = canvas.text_style(TextRole::label, ThemeColor::text)) {
+                style = libliui::core::detail::public_text_style(*stp);
+                style.color = lc;
+            }
+            (void)libliui_core_canvas_text_metrics(cc, &style, &tm);
+            const float baseline = (tm.line_height > 0.0f)
+                ? (rect.y + (rect.height - tm.line_height) * 0.5f + tm.ascent)
+                : (rect.y + rect.height * 0.5f + 4.5f);
+            if (!desc.icon.empty()) {
+                (void)libliui_core_canvas_draw_icon(
+                    cc, desc.icon.data(),
+                    static_cast<std::uint32_t>(desc.icon.size()),
+                    libliui_rect{rect.x + 12.0f, rect.y + (rect.height - 16.0f) * 0.5f,
+                                 16.0f, 16.0f},
+                    lc);
+            }
+            const float text_x = rect.x + (desc.icon.empty() ? 12.0f : 34.0f);
+            const float text_max_w = std::max(8.0f, rect.x + rect.width - 34.0f - text_x);
+            const std::string shown = fit_text_to_width(
+                canvas, desc.label, text_max_w, TextRole::label);
+            (void)libliui_core_canvas_draw_text(
+                cc, text_x, baseline, shown.data(),
+                static_cast<std::uint32_t>(shown.size()), &style);
+            (void)libliui_core_canvas_draw_icon(
+                cc, "chevron-down", 12,
+                libliui_rect{rect.x + rect.width - 26.0f,
+                             rect.y + (rect.height - 16.0f) * 0.5f, 16.0f, 16.0f},
+                lc);
+        } else {
         libliui::ui::ButtonDesc bg_desc;
         bg_desc.label = {};
         bg_desc.icon = {};
@@ -6691,8 +6757,6 @@ void App::draw_tracked_menu_button(libliui::ui::Canvas &canvas,
             libliui_rect{rect.x + rect.width - 26.0f,
                          rect.y + (rect.height - 16.0f) * 0.5f, 16.0f, 16.0f},
             chev_color);
-        if (st_ok) {
-            // draw_button 在 focused 时已画过全框焦点环，此处无需重复。
         }
     }
 
@@ -7789,8 +7853,9 @@ void App::draw(Canvas &base, const Theme &theme) {
                 ? libliui::ui::ButtonKind::tonal
                 : libliui::ui::ButtonKind::ghost;
         permission_mb.height = toolbar_perm.height;
+        const bool perm_warn = (perm_mode == jing::PermissionMode::full_access);
         (void)draw_tracked_menu_button(canvas, toolbar_perm, permission_mb,
-                                       "jing.permission");
+                                       "jing.permission", perm_warn);
 
         // 桌面控制紧凑按钮（ghost 与工具行统一，激活/开启中切 tonal 高亮）
         libliui::ui::ButtonDesc desktop_button;

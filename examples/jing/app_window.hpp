@@ -768,7 +768,8 @@ bool handle_overlay_menu_key(const KeyEvent &event, const std::string &kind);
 void draw_component_menu(libliui::ui::Canvas &canvas, std::string_view kind);
 void draw_tracked_menu_button(libliui::ui::Canvas &canvas, const Rect &rect,
                               libliui::ui::MenuButtonDesc desc,
-                              const char *action_node = nullptr);
+                              const char *action_node = nullptr,
+                              bool warn_tone = false);
 void sync_composer_metrics();
 void toggle_right_panel_collapsed();
 void set_terminal_input_focus(const std::string &key);

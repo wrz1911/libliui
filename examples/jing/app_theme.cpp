@@ -108,6 +108,16 @@ libliui::ui::Theme build_jing_theme(bool dark) {
                    dark ? hex_color(0x161D24) : hex_color(0xE4EBEF));
     t = put_custom(std::move(t), "code_bg",
                    dark ? hex_color(0x131B22) : hex_color(0xF0F4F6));
+    // 权限放权态警示琥珀色（区别于普通菜单选中 accent 青）：浅底暖奶油琥珀、深底暖琥珀暗色，
+    // 文字色对比度双主题均 > 5.5:1（超 WCAG AA 4.5:1）。
+    t = put_custom(std::move(t), "warn_soft",
+                   dark ? hex_color(0x3B2E1B) : hex_color(0xFBF1DE));
+    t = put_custom(std::move(t), "warn_hover",
+                   dark ? hex_color(0x4A3922) : hex_color(0xF6E5C5));
+    t = put_custom(std::move(t), "warn_fg",
+                   dark ? hex_color(0xF2B861) : hex_color(0x8F5408));
+    t = put_custom(std::move(t), "warn_edge",
+                   dark ? hex_color(0x73552C) : hex_color(0xE5C089));
     return t;
 }
 

@@ -2240,7 +2240,11 @@ void App::sync_world() {
                    "查看跨会话记忆和当前会话待办", {}, false);
         set_button("jing.settings", layout.settings, "设置",
                    "打开设置面板", {}, false);
-        set_button("jing.permission", layout.toolbar.permission, "权限: " + permission_text, "当前权限模式", permission_text, false);
+        set_button("jing.permission", layout.toolbar.permission, "权限: " + permission_text,
+                     current_permission == jing::PermissionMode::full_access
+                         ? "当前权限模式：完全权限（自动执行命令与文件修改，无需逐次审批）"
+                         : "当前权限模式",
+                     permission_text, false);
         set_button("jing.model", layout.toolbar.model, "模型: " + model_text, "当前模型与思考强度", model_text, false);
         set_button("jing.desktop_control", layout.toolbar.desktop_control,
                    "屏幕和键鼠控制", desktop_control_description(),
