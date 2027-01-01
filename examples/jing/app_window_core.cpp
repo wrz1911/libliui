@@ -715,11 +715,12 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
         draw_list_card_box(canvas, card);
         const std::int64_t now_ms = main_now_unix_ms();
         if (rows == 0) {
-            draw_settings_text_in_box(
-                canvas,
-                Rect{card.x + 16.0f, card.y + 23.0f, card.width - 32.0f, 20.0f},
-                "暂无任务；发起 shell 或备份任务后会显示在这里",
-                TextRole::caption, ThemeColor::text_dim);
+            const std::string empty = "暂无任务 · 发起 shell 或备份任务后会显示在这里";
+            if (const auto tw = canvas.measure_text(empty, TextRole::caption, ThemeColor::text_dim)) {
+                (void)canvas.draw_text(card.x + (card.width - *tw) * 0.5f,
+                                       card.y + card.height * 0.5f + 4.5f,
+                                       empty, TextRole::caption, ThemeColor::text_dim);
+            }
         }
         const std::size_t limit = std::min(rows, jobs_panel_max_rows);
         for (std::size_t index = 0; index < limit; ++index) {
@@ -751,15 +752,55 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
                 const jing::JobInfo &job = backup_jobs_snapshot_[index - shell_rows];
                 active = job.status == "queued" || job.status == "running";
                 title_line = job.kind + " · " + job.request;
-                detail_line = job.status;
-                if (!job.progress.empty()) detail_line += " · " + job.progress;
-                if (!job.error.empty()) detail_line += " · " + job.error;
+                // 副行只展示进度/错误等具体信息（状态已由右侧中文 Badge 表达，去掉重复英文 status key）。
+                detail_line = !job.error.empty() ? job.error
+                            : (!job.progress.empty() ? job.progress
+                            : (job.status == "completed" || job.status == "succeeded" ? "已完成"
+                            : (job.status == "queued" ? "排队等待中" : (job.status == "running" ? "正在执行" : "处理中"))));
             }
-            draw_settings_row_text(canvas, r, 0, 2, 108.0f,
+            // 状态 Badge 与右栏终端卡一致：信号色只给状态胶囊，pid/耗时等元数据保持灰阶。
+            libliui::ui::BadgeDesc jbd;
+            std::string jbd_label;
+            jbd.tone = libliui::ui::BadgeTone::neutral;
+            bool err_detail = false;
+            if (index < shell_rows) {
+                const jing::Agent::ShellJobInfo &job = jobs_snapshot_[index];
+                if (!job.finished) {
+                    jbd_label = job.stop_requested ? "停止中" : "运行中";
+                    jbd.tone = libliui::ui::BadgeTone::accent;
+                } else if (job.has_exit_code) {
+                    jbd_label = "exit " + std::to_string(job.exit_code);
+                    jbd.tone = job.exit_code == 0 ? libliui::ui::BadgeTone::neutral
+                                                  : libliui::ui::BadgeTone::danger;
+                } else {
+                    jbd_label = "已结束";
+                    jbd.tone = libliui::ui::BadgeTone::neutral;
+                }
+            } else {
+                const jing::JobInfo &job = backup_jobs_snapshot_[index - shell_rows];
+                if (job.status == "running") { jbd_label = "运行中"; jbd.tone = libliui::ui::BadgeTone::accent; }
+                else if (job.status == "queued") { jbd_label = "排队中"; }
+                else if (job.status == "completed" || job.status == "succeeded") { jbd_label = "已完成"; }
+                else if (job.status == "failed" || job.status == "error") { jbd_label = "失败"; jbd.tone = libliui::ui::BadgeTone::danger; err_detail = true; }
+                else { jbd_label = job.status.empty() ? "任务" : job.status; }
+            }
+            jbd.label = jbd_label;
+            const float row_right = r.x + r.width;
+            const float badge_right = active ? (jobs_row_stop_rect(index, rows).x - 10.0f)
+                                             : (row_right - 12.0f);
+            float badge_w = 0.0f;
+            if (const auto bs = libliui::ui::measure_badge(canvas, jbd)) {
+                badge_w = bs->width;
+                (void)libliui::ui::draw_badge(
+                    canvas, {badge_right - badge_w, r.y + (r.height - bs->height) * 0.5f, badge_w, bs->height}, jbd);
+            }
+            // settings_row_slot 文字右界 = row.right - 16 - reserve_right，令其精确停在 Badge 左缘左 8px。
+            const float reserve_w = std::max(28.0f, (row_right - badge_right) + badge_w + 8.0f - 16.0f);
+            draw_settings_row_text(canvas, r, 0, 2, reserve_w,
                                    title_line, TextRole::label, ThemeColor::text);
-            draw_settings_row_text(canvas, r, 1, 2, 108.0f,
+            draw_settings_row_text(canvas, r, 1, 2, reserve_w,
                                    detail_line, TextRole::caption,
-                                   active ? ThemeColor::accent : ThemeColor::text_dim);
+                                   err_detail ? ThemeColor::danger : ThemeColor::text_dim);
             if (active) {
                 libliui::ui::ButtonDesc b;
                 b.label = index < shell_rows ? "停止" : "取消";
@@ -776,6 +817,8 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
     }
 
 void App::draw_archive_dialog_panel(libliui::ui::Canvas &canvas) {
+        set_list_dialog_row_hints(archive_sessions_snapshot_.size(),
+                                  operations_snapshot_.size());
         const Rect dialog = archive_panel_rect();
         const std::string stats =
             "归档会话 " + std::to_string(archive_stats_.archived_sessions) +
@@ -823,6 +866,8 @@ void App::draw_archive_dialog_panel(libliui::ui::Canvas &canvas) {
     }
 
 void App::draw_operations_dialog_panel(libliui::ui::Canvas &canvas) {
+        set_list_dialog_row_hints(archive_sessions_snapshot_.size(),
+                                  operations_snapshot_.size());
         const Rect dialog = operations_panel_rect();
         draw_list_dialog_chrome(canvas, dialog, "操作账本",
                                 "最近 20 条工具调用 · 仅只读 shell 命令可在右侧重放",
@@ -847,14 +892,17 @@ void App::draw_operations_dialog_panel(libliui::ui::Canvas &canvas) {
                     Rect{card.x + 16.0f, r.y - 1.0f, card.width - 32.0f, 1.0f},
                     0.0f, jing_dialog_card_edge_token(*theme_));
             }
-            draw_settings_row_text(canvas, r, 0, 2, 112.0f,
+            const bool can_replay = op.tool == "shell" &&
+                                    jing::shell_command_read_only(op.command);
+            const float reserve_w = can_replay ? 112.0f : 20.0f;
+            draw_settings_row_text(canvas, r, 0, 2, reserve_w,
                                    op.command.empty() ? op.tool : (op.tool + "  ·  " + op.command),
                                    TextRole::label, ThemeColor::text);
             const std::string path_line =
                 op.cwd.empty() || op.cwd == op.workspace_root ? op.workspace_root : op.cwd;
-            draw_settings_row_text(canvas, r, 1, 2, 112.0f, path_line,
+            draw_settings_row_text(canvas, r, 1, 2, reserve_w, path_line,
                                    TextRole::caption, ThemeColor::text_dim);
-            if (op.tool == "shell" && jing::shell_command_read_only(op.command)) {
+            if (can_replay) {
                 libliui::ui::ButtonDesc replay;
                 replay.label = "重放";
                 replay.kind = libliui::ui::ButtonKind::secondary;
@@ -898,7 +946,7 @@ void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
             libliui::ui::ButtonDesc rm;
             rm.label = "删除";
             rm.kind = libliui::ui::ButtonKind::secondary;
-            rm.height = 26.0f;
+            rm.height = memory_note_delete_rect(index).height;
             (void)draw_tracked_button(canvas, memory_note_delete_rect(index), rm,
                                    ("jing.memory.delete." + std::to_string(index)).c_str());
         }
@@ -925,16 +973,27 @@ void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
                     0.0f, jing_dialog_card_edge_token(*theme_));
             }
             const bool done = todo.status == "completed";
-            draw_settings_row_text(canvas, r, 0, 1, 96.0f,
-                                   std::string(done ? "✓  " : "○  ") + todo.content,
-                                   TextRole::label,
-                                   done ? ThemeColor::text_dim : ThemeColor::text);
+            // 与第 16 批任务列表一致：完成勾用青瓷 accent，正文弱化 text_dim；字面 "✓  " 间距保持不变。
+            {
+                const Rect box = settings_row_slot(r, 0, 1, 96.0f);
+                const std::string mark = done ? "✓" : "○";
+                const std::string gap = "  ";
+                const float mark_w = canvas.measure_text(mark, TextRole::label, ThemeColor::text) .value_or(12.0f);
+                const float gap_w = canvas.measure_text(gap, TextRole::label, ThemeColor::text).value_or(6.0f);
+                const std::string body_cut = fit_text_to_width(
+                    canvas, todo.content, std::max(20.0f, box.width - mark_w - gap_w), TextRole::label);
+                const float base_y = box.y + 15.0f;
+                (void)canvas.draw_text(box.x, base_y, mark, TextRole::label,
+                                       done ? ThemeColor::accent : ThemeColor::faint);
+                (void)canvas.draw_text(box.x + mark_w + gap_w, base_y, body_cut, TextRole::label,
+                                       done ? ThemeColor::text_dim : ThemeColor::text);
+            }
             libliui::ui::ButtonDesc tg;
             tg.label = done ? "恢复" : "完成";
-            tg.kind = done ? libliui::ui::ButtonKind::secondary
-                           : libliui::ui::ButtonKind::tonal;
-            tg.height = 26.0f;
-            (void)draw_tracked_button(canvas, memory_todo_toggle_rect(index), tg);
+            tg.kind = libliui::ui::ButtonKind::secondary;
+            tg.height = memory_todo_toggle_rect(index).height;
+            (void)draw_tracked_button(canvas, memory_todo_toggle_rect(index), tg,
+                                      ("jing.todo.toggle." + std::to_string(index)).c_str());
         }
         draw_list_dialog_footer(canvas, panel, "Esc 关闭 · 删除只影响记忆笔记");
     }

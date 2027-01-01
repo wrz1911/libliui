@@ -568,7 +568,7 @@ Rect memory_note_text_box(std::size_t row) {
 
 Rect memory_note_delete_rect(std::size_t row) {
     const Rect r = memory_note_row_box(row);
-    return Rect{r.x + r.width - 10.0f - 68.0f, r.y + 6.0f, 68.0f, 26.0f};
+    return Rect{r.x + r.width - 10.0f - 68.0f, r.y + (r.height - 28.0f) * 0.5f, 68.0f, 28.0f};
 }
 
 Rect memory_todo_row_box(std::size_t row) {
@@ -584,12 +584,25 @@ Rect memory_todo_text_box(std::size_t row) {
 
 Rect memory_todo_toggle_rect(std::size_t row) {
     const Rect r = memory_todo_row_box(row);
-    return Rect{r.x + r.width - 10.0f - 68.0f, r.y + 6.0f, 68.0f, 26.0f};
+    return Rect{r.x + r.width - 10.0f - 68.0f, r.y + (r.height - 28.0f) * 0.5f, 68.0f, 28.0f};
+}
+
+namespace {
+std::size_t g_archive_rows_hint = 0;
+std::size_t g_operations_rows_hint = 0;
+} // namespace
+
+void set_list_dialog_row_hints(std::size_t archive_rows, std::size_t operation_rows) {
+    g_archive_rows_hint = archive_rows;
+    g_operations_rows_hint = operation_rows;
 }
 
 Rect operations_panel_rect() {
     const float width = std::min(800.0f, window_width - 40.0f);
-    const float height = std::min(600.0f, window_height - 40.0f);
+    const std::size_t vis = std::min<std::size_t>(g_operations_rows_hint, operations_panel_rows);
+    const float card_h = vis == 0 ? 64.0f : static_cast<float>(vis) * 56.0f + 8.0f;
+    const float height = std::min(
+        std::min(600.0f, window_height - 40.0f), 108.0f + card_h + 52.0f);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
@@ -622,7 +635,10 @@ Rect operations_replay_rect(std::size_t row) {
 
 Rect archive_panel_rect() {
     const float width = std::min(780.0f, window_width - 40.0f);
-    const float height = std::min(600.0f, window_height - 40.0f);
+    const std::size_t vis = std::min<std::size_t>(g_archive_rows_hint, archive_panel_rows);
+    const float card_h = vis == 0 ? 64.0f : static_cast<float>(vis) * 46.0f + 8.0f;
+    const float height = std::min(
+        std::min(600.0f, window_height - 40.0f), 108.0f + card_h + 52.0f);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }

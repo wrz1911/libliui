@@ -3892,6 +3892,8 @@ void App::refresh_operations_snapshot() {
         }
         operations_snapshot_ =
             session_store->search_operations("", "", 0, 0, 20);
+        set_list_dialog_row_hints(archive_sessions_snapshot_.size(),
+                                  operations_snapshot_.size());
     }
 
 void App::refresh_archive_snapshot() {
@@ -3907,6 +3909,8 @@ void App::refresh_archive_snapshot() {
                 archive_sessions_snapshot_.push_back(session);
             }
         }
+        set_list_dialog_row_hints(archive_sessions_snapshot_.size(),
+                                  operations_snapshot_.size());
     }
 
 } // namespace jing::app

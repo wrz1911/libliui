@@ -668,6 +668,7 @@ Rect operations_close_rect();
 
 Rect operations_replay_rect(std::size_t row);
 
+void set_list_dialog_row_hints(std::size_t archive_rows, std::size_t operation_rows);
 Rect archive_panel_rect();
 
 Rect archive_close_rect();
