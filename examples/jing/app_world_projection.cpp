@@ -2132,7 +2132,13 @@ void App::sync_world() {
         static const char *invoke_actions[] = {"invoke"};
         const auto set_dynamic_node =
             [&](const libliui_agency_node_desc &node) {
-                set_node(node);
+                libliui_agency_node_desc copy = node;
+                // 键盘按钮焦点与屏幕焦点环同源：凡是当前 focused_control_id 对应的动态节点都带 FOCUSED（含手动构造的弹层关闭按钮）。
+                if (node.id != nullptr &&
+                    view_state_.focused_control_id == node.id) {
+                    copy.flags |= LIBLIUI_AGENCY_NODE_FOCUSED;
+                }
+                set_node(copy);
                 if (node.id != nullptr) {
                     next_dynamic_nodes.emplace(node.id);
                 }
@@ -2720,7 +2726,9 @@ void App::sync_world() {
             LIBLIUI_AGENCY_NODE_HAS_TEXT |
             LIBLIUI_AGENCY_NODE_EDITABLE |
             LIBLIUI_AGENCY_NODE_FOCUSABLE |
-            (input_focused_ ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
+            ((input_focused_ && view_state_.focused_control_id.empty())
+                 ? LIBLIUI_AGENCY_NODE_FOCUSED
+                 : 0u);
         wish_node.caret =
             input_edit_ ? input_edit_->cursor() : 0;
         wish_node.anchor =

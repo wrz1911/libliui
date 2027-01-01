@@ -785,7 +785,8 @@ bool handle_active_confirm_key(const KeyEvent &event);
 void draw_active_confirm_dialog(libliui::ui::Canvas &canvas);
 void draw_list_dialog_chrome(libliui::ui::Canvas &canvas, const Rect &panel,
                               std::string_view title, std::string_view subtitle,
-                              const Rect &close_rect);
+                              const Rect &close_rect,
+                              const char *close_action_node = nullptr);
 void draw_list_dialog_footer(libliui::ui::Canvas &canvas, const Rect &panel,
                               std::string_view hint);
 void draw_list_card_box(libliui::ui::Canvas &canvas, const Rect &card);

@@ -1842,8 +1842,13 @@ bool App::handle_overlay_menu_key(const KeyEvent &event,
             request_frame();
             return true;
         }
-        if (event.keysym == XKB_KEY_Up || event.keysym == XKB_KEY_Down ||
-            event.keysym == XKB_KEY_Home || event.keysym == XKB_KEY_End) {
+        const bool tab_key = (event.keysym == XKB_KEY_Tab);
+        const bool menu_down = (event.keysym == XKB_KEY_Down) ||
+                               (tab_key && (event.mods & key_mod_shift) == 0);
+        const bool menu_up = (event.keysym == XKB_KEY_Up) ||
+                             (tab_key && (event.mods & key_mod_shift) != 0);
+        if (menu_up || menu_down || event.keysym == XKB_KEY_Home ||
+            event.keysym == XKB_KEY_End) {
             const int n = static_cast<int>(selectable.size());
             int next_pos = 0;
             if (!in_selectable(view_state_.overlay_menu_focus)) {
@@ -1858,9 +1863,9 @@ bool App::handle_overlay_menu_key(const KeyEvent &event,
                         break;
                     }
                 }
-                if (event.keysym == XKB_KEY_Down) {
+                if (menu_down) {
                     next_pos = (cur_pos < 0) ? 0 : (cur_pos + 1) % n;
-                } else if (event.keysym == XKB_KEY_Up) {
+                } else if (menu_up) {
                     next_pos = (cur_pos < 0) ? (n - 1) : (cur_pos - 1 + n) % n;
                 } else if (event.keysym == XKB_KEY_Home) {
                     next_pos = 0;
@@ -1872,9 +1877,9 @@ bool App::handle_overlay_menu_key(const KeyEvent &event,
                     std::find(selectable.begin(), selectable.end(),
                               view_state_.overlay_menu_focus) -
                     selectable.begin());
-                if (event.keysym == XKB_KEY_Down) {
+                if (menu_down) {
                     next_pos = (cur_pos + 1) % n;
-                } else if (event.keysym == XKB_KEY_Up) {
+                } else if (menu_up) {
                     next_pos = (cur_pos - 1 + n) % n;
                 } else if (event.keysym == XKB_KEY_Home) {
                     next_pos = 0;

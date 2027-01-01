@@ -640,7 +640,8 @@ void App::draw_list_dialog_chrome(libliui::ui::Canvas &canvas,
                                   const Rect &panel,
                                   std::string_view title,
                                   std::string_view subtitle,
-                                  const Rect &close_rect) {
+                                  const Rect &close_rect,
+                                  const char *close_action_node) {
         (void)canvas.base().fill_rect(
             Rect{0.0f, 0.0f, window_width, window_height},
             libliui::core::Color{0.04f, 0.07f, 0.09f, 0.38f}, 0.0f);
@@ -661,7 +662,7 @@ void App::draw_list_dialog_chrome(libliui::ui::Canvas &canvas,
         close.label = "关闭";
         close.kind = libliui::ui::ButtonKind::secondary;
         close.height = close_rect.height;
-        (void)draw_tracked_button(canvas, close_rect, close);
+        (void)draw_tracked_button(canvas, close_rect, close, close_action_node);
     }
 
 void App::draw_list_dialog_footer(libliui::ui::Canvas &canvas,
@@ -689,7 +690,7 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
             : "共 " + std::to_string(rows) + " 个任务 · shell 与备份/恢复任务";
         const Rect dialog = jobs_panel_rect(rows);
         draw_list_dialog_chrome(canvas, dialog, "任务中心", sub,
-                                jobs_close_rect(rows));
+                                jobs_close_rect(rows), "jing.jobs.close");
         const std::size_t clamped =
             std::min(rows == 0 ? std::size_t{1} : rows, jobs_panel_max_rows);
         const float card_h = static_cast<float>(clamped) * 54.0f + 12.0f;
@@ -748,7 +749,8 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
                 b.label = index < shell_rows ? "停止" : "取消";
                 b.kind = libliui::ui::ButtonKind::secondary;
                 b.height = 30.0f;
-                (void)draw_tracked_button(canvas, jobs_row_stop_rect(index, rows), b);
+                (void)draw_tracked_button(canvas, jobs_row_stop_rect(index, rows), b,
+                                   ("jing.jobs.stop." + std::to_string(index)).c_str());
             }
         }
         draw_list_dialog_footer(canvas, dialog,
@@ -765,7 +767,7 @@ void App::draw_archive_dialog_panel(libliui::ui::Canvas &canvas) {
             " · 归档操作 " + std::to_string(archive_stats_.archived_operations) +
             " · 热库 " + std::to_string(archive_stats_.database_total_bytes / (1024u * 1024u)) + " MiB";
         draw_list_dialog_chrome(canvas, dialog, "冷归档", stats,
-                                archive_close_rect());
+                                archive_close_rect(), "jing.archive.close");
         const std::size_t visible = std::min<std::size_t>(
             archive_sessions_snapshot_.size(), archive_panel_rows);
         const float card_h = visible == 0 ? 64.0f : static_cast<float>(visible) * 46.0f + 8.0f;
@@ -797,7 +799,8 @@ void App::draw_archive_dialog_panel(libliui::ui::Canvas &canvas) {
             open.label = "打开";
             open.kind = libliui::ui::ButtonKind::secondary;
             open.height = 30.0f;
-            (void)draw_tracked_button(canvas, archive_open_rect(index), open);
+            (void)draw_tracked_button(canvas, archive_open_rect(index), open,
+                                   ("jing.archive.open." + std::to_string(index)).c_str());
         }
         draw_list_dialog_footer(canvas, dialog,
                                 "打开归档会话会将其事件移回热库 · Esc 关闭");
@@ -807,7 +810,7 @@ void App::draw_operations_dialog_panel(libliui::ui::Canvas &canvas) {
         const Rect dialog = operations_panel_rect();
         draw_list_dialog_chrome(canvas, dialog, "操作账本",
                                 "最近 20 条工具调用 · 仅只读 shell 命令可在右侧重放",
-                                operations_close_rect());
+                                operations_close_rect(), "jing.operations.close");
         const std::size_t visible = std::min<std::size_t>(
             operations_snapshot_.size(), operations_panel_rows);
         const float card_h = visible == 0 ? 64.0f : static_cast<float>(visible) * 56.0f + 8.0f;
@@ -840,7 +843,8 @@ void App::draw_operations_dialog_panel(libliui::ui::Canvas &canvas) {
                 replay.label = "重放";
                 replay.kind = libliui::ui::ButtonKind::secondary;
                 replay.height = 30.0f;
-                (void)draw_tracked_button(canvas, operations_replay_rect(index), replay);
+                (void)draw_tracked_button(canvas, operations_replay_rect(index), replay,
+                                   ("jing.operations.replay." + std::to_string(index)).c_str());
             }
         }
         draw_list_dialog_footer(canvas, dialog,
@@ -851,7 +855,7 @@ void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
         const Rect panel = memory_panel_rect();
         draw_list_dialog_chrome(canvas, panel, "记忆与待办",
                                 "跨会话长期记忆笔记（左栏）与本会话待办事项（右栏）",
-                                memory_close_rect());
+                                memory_close_rect(), "jing.memory.close");
         const Rect card_a = memory_notes_card_rect();
         (void)canvas.draw_text(card_a.x + 2.0f, card_a.y - 10.0f, "长期记忆笔记",
                                TextRole::caption, ThemeColor::text_dim);
@@ -879,7 +883,8 @@ void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
             rm.label = "删除";
             rm.kind = libliui::ui::ButtonKind::secondary;
             rm.height = 26.0f;
-            (void)draw_tracked_button(canvas, memory_note_delete_rect(index), rm);
+            (void)draw_tracked_button(canvas, memory_note_delete_rect(index), rm,
+                                   ("jing.memory.delete." + std::to_string(index)).c_str());
         }
 
         const Rect card_b = memory_todos_card_rect();
@@ -5701,9 +5706,11 @@ void App::handle_key(const KeyEvent &event) {
                 request_frame();
                 return;
             }
-            if (plain_key &&
-                (event.keysym == XKB_KEY_Up ||
-                 event.keysym == XKB_KEY_Down)) {
+            if ((plain_key &&
+                 (event.keysym == XKB_KEY_Up ||
+                  event.keysym == XKB_KEY_Down)) ||
+                (event.keysym == XKB_KEY_Tab && (event.mods & key_mod_ctrl) == 0 &&
+                 (event.mods & (key_mod_alt | key_mod_super)) == 0)) {
                 std::vector<int> avail;
                 const int mcount = text_context_menu_count();
                 for (int i = 0; i < mcount; ++i) {
@@ -5719,7 +5726,11 @@ void App::handle_key(const KeyEvent &event) {
                             break;
                         }
                     }
-                    if (event.keysym == XKB_KEY_Down) {
+                    const bool go_down =
+                        event.keysym == XKB_KEY_Down ||
+                        (event.keysym == XKB_KEY_Tab &&
+                         (event.mods & key_mod_shift) == 0);
+                    if (go_down) {
                         pos = (pos < 0) ? 0 :
                               (pos + 1) % static_cast<int>(avail.size());
                     } else {
@@ -6340,59 +6351,186 @@ bool App::handle_tab_focus_or_escape(const KeyEvent &event) {
                 request_frame();
                 return true;
             }
+            if (text_context_menu_target_ != TextContextMenuTarget::none) {
+                // 文本右键菜单的 Esc 由后面的专属分支处理。
+                return false;
+            }
             if (account_panel_open_ && !kimi_input_focused_ &&
                 !host_input_focused_) {
                 account_panel_open_ = false;
                 request_frame();
                 return true;
             }
+            if (!view_state_.focused_control_id.empty()) {
+                // 清除按钮键盘焦点并把焦点归还输入框（键盘闭环：Esc 回输入框，Tab 去按钮）。
+                view_state_.focused_control_id.clear();
+                for (auto &kv : button_states_) {
+                    kv.second.focused = false;
+                }
+                if (!approval_command_.has_value() && !pending_question_) {
+                    set_input_focus(true);
+                }
+                request_frame();
+                return true;
+            }
             return false;
         }
-        const bool in_text_input =
-            input_focused_ || search_focused_ || kimi_input_focused_ ||
-            host_input_focused_ || approval_command_.has_value();
-        if (in_text_input) {
-            return false;
-        }
-        if (event.keysym == XKB_KEY_Tab) {
-            std::vector<std::string> candidates;
-            for (const auto &item : button_bridge_frame_) {
-                if (item.disabled || item.action_node.empty()) continue;
-                if (std::find(candidates.begin(), candidates.end(),
-                              item.action_node) == candidates.end()) {
-                    candidates.push_back(item.action_node);
-                }
-            }
-            if (candidates.empty()) return false;
-            int idx = -1;
-            for (std::size_t i = 0; i < candidates.size(); ++i) {
-                if (candidates[i] == view_state_.focused_control_id) {
-                    idx = static_cast<int>(i);
-                    break;
-                }
-            }
-            const int n = static_cast<int>(candidates.size());
-            const bool back = (event.mods & key_mod_shift) != 0;
-            if (idx < 0) {
-                idx = back ? (n - 1) : 0;
-            } else {
-                idx = (idx + (back ? -1 : 1) + n) % n;
-            }
-            for (auto &kv : button_states_) kv.second.focused = false;
-            view_state_.focused_control_id = candidates[idx];
-            button_states_[view_state_.focused_control_id].focused = true;
-            request_frame();
-            return true;
-        }
+
+        // 弹层/菜单打开时不允许背景按钮残留焦点或响应 Enter/Space（遵循模态背景惰性原则）。
+        const bool modal_panel_open =
+            jobs_panel_open_ || archive_panel_open_ || memory_panel_open_ ||
+            operations_panel_open_ || account_panel_open_;
+        const std::string overlay_menu = active_overlay_menu_kind();
+        const bool text_menu_open =
+            text_context_menu_target_ != TextContextMenuTarget::none;
+
+        auto belongs_to_active_panel = [](const std::string &node_id) {
+            return node_id.rfind("jing.jobs.", 0) == 0 ||
+                   node_id.rfind("jing.archive.", 0) == 0 ||
+                   node_id.rfind("jing.memory.", 0) == 0 ||
+                   node_id.rfind("jing.operations.", 0) == 0 ||
+                   node_id.rfind("jing.settings.", 0) == 0;
+        };
+
         if ((event.keysym == XKB_KEY_Return ||
              event.keysym == XKB_KEY_KP_Enter ||
              event.keysym == XKB_KEY_space) &&
             !view_state_.focused_control_id.empty()) {
-            (void)world_action(this, view_state_.focused_control_id.c_str(),
-                               "invoke", nullptr);
+            if (modal_panel_open &&
+                !belongs_to_active_panel(view_state_.focused_control_id)) {
+                // 弹层打开期间若焦点不在弹层内节点，拒绝触发背景按钮。
+                view_state_.focused_control_id.clear();
+                return true;
+            }
+            if (overlay_menu.empty() && !text_menu_open) {
+                (void)world_action(this, view_state_.focused_control_id.c_str(),
+                                   "invoke", nullptr);
+            }
             return true;
         }
-        return false;
+
+        if (event.keysym != XKB_KEY_Tab) {
+            return false;
+        }
+
+        // 菜单/文本菜单打开时把 Tab 交给菜单自身的循环选择（下面各自键盘分支处理 Tab）。
+        if (!overlay_menu.empty() || text_menu_open) {
+            return false;
+        }
+
+        const bool shift = (event.mods & key_mod_shift) != 0;
+        const bool ctrl_or_alt =
+            (event.mods & (key_mod_ctrl | key_mod_alt | key_mod_super)) != 0;
+        if (ctrl_or_alt) {
+            return false;
+        }
+
+        // 弹层打开时 Tab 只在弹层内部候选间循环，绝不进入背景按钮。
+        if (modal_panel_open) {
+            if (input_focused_) set_input_focus(false);
+            if (search_focused_) set_search_focus(false);
+            std::string scope_prefix;
+            if (jobs_panel_open_) scope_prefix = "jing.jobs.";
+            else if (archive_panel_open_) scope_prefix = "jing.archive.";
+            else if (operations_panel_open_) scope_prefix = "jing.operations.";
+            else if (memory_panel_open_) scope_prefix = "jing.memory.";
+            else if (account_panel_open_) scope_prefix = "jing.settings.";
+
+            std::vector<std::string> scoped;
+            for (const auto &item : button_bridge_frame_) {
+                if (item.disabled || item.action_node.rfind(scope_prefix, 0) != 0) {
+                    continue;
+                }
+                if (std::find(scoped.begin(), scoped.end(), item.action_node) ==
+                    scoped.end()) {
+                    scoped.push_back(item.action_node);
+                }
+            }
+            view_state_.focused_control_id.clear();
+            for (auto &kv : button_states_) {
+                kv.second.focused = false;
+            }
+            if (!scoped.empty()) {
+                const std::string next = shift ? scoped.back() : scoped.front();
+                view_state_.focused_control_id = next;
+                button_states_[next].focused = true;
+            }
+            request_frame();
+            return true;
+        }
+
+        // 普通主界面：允许从 Composer 输入框或搜索框按 Tab 移焦到工具行按钮。
+        const bool other_text_input = kimi_input_focused_ || host_input_focused_ ||
+                                      approval_command_.has_value();
+        if (other_text_input) {
+            return false;
+        }
+        const bool from_input = input_focused_ || search_focused_;
+        if (from_input) {
+            if (input_focused_) set_input_focus(false);
+            if (search_focused_) set_search_focus(false);
+        }
+
+        std::vector<const ButtonBridgeItem *> items;
+        for (const auto &item : button_bridge_frame_) {
+            if (item.disabled || item.action_node.empty()) continue;
+            items.push_back(&item);
+        }
+        // 去重（按 action_node）并按视觉行列排序（先上后下、同行从左到右），使 Tab 顺序符合视觉直觉。
+        std::stable_sort(items.begin(), items.end(),
+                         [](const ButtonBridgeItem *a, const ButtonBridgeItem *b) {
+                             const float bucket_a = std::floor(a->rect.y / 24.0f);
+                             const float bucket_b = std::floor(b->rect.y / 24.0f);
+                             if (bucket_a != bucket_b) return bucket_a < bucket_b;
+                             return a->rect.x < b->rect.x;
+                         });
+        std::vector<std::string> candidates;
+        for (const auto *it : items) {
+            if (std::find(candidates.begin(), candidates.end(), it->action_node) ==
+                candidates.end()) {
+                candidates.push_back(it->action_node);
+            }
+        }
+        if (candidates.empty()) {
+            if (from_input) {
+                // 没有可移焦按钮时恢复原输入焦点，避免焦点凭空丢失。
+                set_input_focus(true);
+                request_frame();
+                return true;
+            }
+            return false;
+        }
+        const int n = static_cast<int>(candidates.size());
+        int idx = -1;
+        for (int i = 0; i < n; ++i) {
+            if (candidates[i] == view_state_.focused_control_id) {
+                idx = i;
+                break;
+            }
+        }
+        if (from_input) {
+            // 从输入框移出时优先落到正下方 Composer 工具行最左/最右按钮（若存在），否则首尾候选。
+            int first_toolbar = -1, last_toolbar = -1;
+            for (int i = 0; i < n; ++i) {
+                const std::string &id = candidates[i];
+                if (id == "jing.desktop_control" || id == "jing.permission" ||
+                    id == "jing.model" || id == "jing.send") {
+                    if (first_toolbar < 0) first_toolbar = i;
+                    last_toolbar = i;
+                }
+            }
+            idx = shift ? (last_toolbar >= 0 ? last_toolbar : n - 1)
+                        : (first_toolbar >= 0 ? first_toolbar : 0);
+        } else if (idx < 0) {
+            idx = shift ? (n - 1) : 0;
+        } else {
+            idx = (idx + (shift ? -1 : 1) + n) % n;
+        }
+        for (auto &kv : button_states_) kv.second.focused = false;
+        view_state_.focused_control_id = candidates[static_cast<std::size_t>(idx)];
+        button_states_[view_state_.focused_control_id].focused = true;
+        request_frame();
+        return true;
     }
 
 void App::set_active_theme(const libliui::ui::Theme &theme) {

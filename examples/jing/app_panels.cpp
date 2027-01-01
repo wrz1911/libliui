@@ -2446,13 +2446,14 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                               0.0f, jing_dialog_card_edge_token(*theme_));
         };
         const auto btn = [&](const Rect &r, std::string label,
-                             libliui::ui::ButtonKind kind, bool disabled) {
+                             libliui::ui::ButtonKind kind, bool disabled,
+                             const char *action_node = nullptr) {
             libliui::ui::ButtonDesc desc;
             desc.label = label;
             desc.kind = kind;
             desc.height = r.height;
             if (disabled) desc.state = libliui::ui::ButtonState::disabled;
-            (void)draw_tracked_button(canvas, r, desc);
+            (void)draw_tracked_button(canvas, r, desc, action_node);
         };
         const auto switch_row = [&](const Rect &row, bool on, bool disabled) {
             draw_settings_switch_row(canvas, row, on, disabled,
@@ -3121,7 +3122,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
             }
         }
 
-        btn(close_r, "关闭", libliui::ui::ButtonKind::secondary, false);
+        btn(close_r, "关闭", libliui::ui::ButtonKind::secondary, false, "jing.settings.close");
     }
 
 bool App::request_delete_archived_session(std::string_view id) {
