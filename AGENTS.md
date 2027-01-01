@@ -2,7 +2,7 @@
 
 > **当前生效契约（2027-01-02 大整理重写）**。本文件只写**现在唯一生效**的规则、基线与仍然有效的工程教训，
 > 不再叠「本条优先级高于下文」的补丁句，以保证 LLM 读到的口径单一、无歧义。
-> 本文件刻意保持精炼（约 41KB，远低于约 65KB 的注入截断上限），确保每次会话注入时完整可见——**后续新增内容请优先写进对应专题文档，
+> 本文件刻意保持精炼（约 42KB，远低于约 65KB 的注入截断上限），确保每次会话注入时完整可见——**后续新增内容请优先写进对应专题文档，
 > 只把跨会话必须常驻的硬约束与普适红线留在这里，不要把逐批流水账继续堆进本文件**。
 > 整理前的 711 KB 全量历史原件（含 R1~R12 与 B 轮逐批细节、前人调研链接）完整存档于
 > [`docs/history/AGENTS-FULL-LOG-2027-01-02.md`](docs/history/AGENTS-FULL-LOG-2027-01-02.md)；文档导航见 [`docs/README.md`](docs/README.md)。
@@ -242,7 +242,7 @@
   积压 16MiB 高水位停该 fd `POLLIN`、4MiB 低水位恢复；`close_after_flush` 写完响应后 `shutdown(SHUT_WR)` 半关等 EOF/超时再 close。
 - **事件缺口通知**：journal 溢出必发 `observe.event` 且缺口类型放 `params.type = events.dropped`（附 `snapshot_required: true`），**不改顶层 method 名**（防误撞 `core.agency_world` 覆盖测试）。
 - **租约与并发参数位置**：`lease_token`（或 `token`）和 `expected_seq` 必须放在请求 **params 顶层**；非租约持有者写回 `-32003`（零副作用），`expected_seq` 不符回 `-32009`（`data` 带 `expected_seq`/`current_seq`）；
-  当前无租约持有者时写不受限；断连自动释放租约；`lease_epoch` 字段存在但 fencing 强校验尚未闭环（见 OPEN-QUESTIONS）。
+  当前无租约持有者时写不受限；断连自动释放租约；当前代码未强校验 `lease_epoch`（目标 fencing 规则已定为「出示凭证即须带齐并匹配 token+lease_epoch」，随路线图 L2 落地，见 `docs/AI-FIRST-ALIGNMENT.md` §4.7）。
 - **多客户端协议测试写法**：LAP 0.2 有服务端主动推送通知，测试/压测客户端必须后台单 reader 线程按响应 `id` 路由请求（发送的 id 自增+组包+sendall 放同一把锁原子完成），
   不能主线程边读边发导致把推送当响应或 id 撞车；`makefile` 阻塞读时主线程先 `sock.shutdown(SHUT_RDWR)` 再关，不直接 `f.close()`（死锁）。
 - **World 与边界**：`HOST_ONLY` 节点对 Agent 的 snapshot/describe/act/event 隐藏，但 AT-SPI 仍可见（审批面板保护宿主与 AT，但拥有 `input` 能力的 Agent 仍可按坐标点击，属已知边界）；

@@ -278,7 +278,7 @@
   2. **`observe.snapshot` 严格参数与 `since_seq` 增量**：未知 params 键回 `-32602` 附支持键列表；支持 `since_seq`：未跨越 `oldest_seq` 时返回 `{mode:"diff", base_seq, seq, changes, removed_ids}`（受 `include.fields` 约束），跨越时明确返回需全量重同步标记（写死一种契约）；`include` 补 `roles` 过滤并保持 `parent` 引用可用。
   3. **订阅过滤与真精简 diff**：推送路径按 `include.node_ids`/`prefixes` 过滤 `target`；`diff:true` 默认只发精简 `{target, type, diff:{field:new_val,...}}`（含 target id，**不再附完整 `changes.node`**；显式 `full_node:true` 才附全量）；时钟动作发 `time.changed` 并推 `seq`。
   4. **原生幂等键 `idempotency_key`**：`act`/`command`/`input.inject` 支持可选 `params.idempotency_key`（≤128 字符）：按 Session 维护有界 LRU（默认 1024 条、TTL 默认 60s），同 Session 同 key 重发直接返回首次响应并加 `deduplicated:true`，**绝不重复执行 handler 副作用**。
-  5. **租约协调与输入无盲区**：`lease_acquire` 支持可选 `wait_ms`（非阻塞挂起排队，租约释放时按序授予，超时回 `-32003` `reason:"lease_wait_timeout"`）；租约易主/过期向旧持有者推送 `lease.revoked` notification；修景 `handle_key` 等人真实输入不触发同步的问题（人源输入保证推进 `seq` 或引入 `expected_human_seq` 纳入校验，契约写明一种）；写请求携带 `lease_epoch` 时强校验相等（fencing）。
+  5. **租约协调与输入无盲区**：`lease_acquire` 支持可选 `wait_ms`（非阻塞挂起排队，租约释放时按序授予，超时回 `-32003` `reason:"lease_wait_timeout"`）；租约易主/过期向旧持有者推送 `lease.revoked` notification；修景 `handle_key` 等人真实输入不触发同步的问题（人源输入保证推进 `seq` 或引入 `expected_human_seq` 纳入校验，契约写明一种）；**租约 fencing 规则（已定）**：写请求只要显式携带了 `lease_token`/`token` 或 `lease_epoch` 中任意一个，就必须同时匹配当前有效租约的 `token` 与 `lease_epoch`（任一不符或当前无有效租约均回 `-32003` `reason:"stale_lease"` 并附最新 `current_seq` 提示重 acquire，即使此刻无其他持有者也不放行过期凭证）；完全不带租约凭证的普通单客户端请求仍享受默认自由写（见 §4.7）。
 - **验收判据**：
   - 错参数在 handler 执行次数为 0 时回 `-32602`；C ABI 自定义错误原文到达客户端；`lease_acquire` 传超大 TTL 返回实际钳制值且过期时间吻合；
   - `act` 改文本响应 `changes` 直接含新值、`semantic_changed:true`（不拉第二次快照即可断言）；`diff:true` 推送字节数显著缩小且含 id；
@@ -293,7 +293,7 @@
   1. **台账强制显式 sid**：删 `record_usage_ledger` 的 `current_id_` fallback（`session_store.cpp:3112`）——空 `session_id` 拒绝写入并打 WARN，绝不写入当前查看会话。
   2. **事件与历史落盘全按显式 sid 定向写**：`Agent` 在回合入口捕获不可变 `origin_session_id` 存进本轮上下文，所有 `AgentEvent` 显式带 `session_id`；`main.cpp` `event` lambda（`:973` 起）所有 `store.append` 改 `append_to(sid, ...)`，`begin_operation`/`finish_operation`/`set_prompt_tokens` 等改用显式 sid 接口；`job_finished` 的 `tsid` 空则告警不写；`persist_rpc_agent_history`（`main.cpp:311`）改 `save_agent_history_for(sid, ...)`；GUI `persist_agent_history` fallback（`app_window_core.cpp:9433`）与 `launch_compaction_worker`（`:2644`）同样改显式 sid。
   3. **RPC `prompt` 等支持显式 `session_id`**（`rpc_messages.hpp`）：显式传 sid 时按该 sid 归属路由（当前仍是单 worker 则记入该 sid 的待执行项并显式返回目标 sid，不再偷用 `store.current_id()`）。
-  4. **编译期接口门面隔离（对笔记 §5 问题 4 的推荐方案）**：拆出窄接口 `SessionExecutionStore`（供 RPC 执行、后台事件回调、`StorageActor` 使用——**只有显式 sid 必传的读写方法，没有 `current_id()` 也没有无 sid 写重载**）与 `SessionViewStore`（UI 视图层专用）；底层仍共用同一个 `SessionStore` 实例与 `store_lock`，但执行代码在编译期就调不到隐式 `current_id_` 接口。
+  4. **编译期接口门面隔离（已定决策，见 §4.5）**：拆出窄接口 `SessionExecutionStore`（供 RPC 执行、后台事件回调、`StorageActor` 使用——**只有显式 sid 必传的读写方法，没有 `current_id()` 也没有无 sid 写重载**）与 `SessionViewStore`（UI 视图层专用）；底层仍共用同一个 `SessionStore` 实例与 `store_lock`，但执行代码在编译期就调不到隐式 `current_id_` 接口。
 - **验收判据**：`SessionExecutionStore` 头文件无隐式接口；测试中把 `store` 视图切到 B 后注入 A 的事件/历史/台账，SQL 断言全部落 A（误差 0，`usage_ledger` 空 sid 行数为 0）；schema 仍为 5。
 
 ### 批次 M2（P2 · 多会话第 2 步）：审批/提问按 `request_id` 分槽 + 超时泄压 + 审批者留痕
@@ -317,7 +317,7 @@
   2. **合并双队列**：废除 RPC `queued_prompts` 与 `Agent::queued_messages_` 两套独立存储——人输入、RPC `prompt`、LAP `wish.submit`、定时器全投递到同一 `SessionInbox`：空闲时消费 `NextTurn` 起新回合；忙时 `NextTurn` 排队本回合结束后消费，`SteerNextStep` 在本回合下一 step 前注入（只有一个取件点与存储真源）。
   3. **RPC `client_msg_id` 服务端幂等**：基于 `SessionInbox` 已处理 `msg_id` 有界 LRU（+TTL）去重，重发返回首次受理回执不重复入队。
   4. **消除 `owner_gen==0` timer 偷跑侧门**：定时器以自身 `session_id` 封装 Envelope 投递归属会话 inbox。
-- **推荐默认策略（待作者确认，见 §4.1）**：人回合中插话默认 `SteerNextStep`（不打断工具原子副作用，紧急停止走显式 stop）；定时器/外部消息默认 `NextTurn` 可显式覆盖。
+- **已定仲裁策略（见 §4.1）**：人回合中插话默认 `SteerNextStep`（不打断工具原子副作用，紧急停止走显式 `stop`/取消接口）；定时器与外部 RPC 消息默认 `NextTurn` 排队等本回合结束，请求方可用显式 `intent` 参数覆盖为 steer。
 - **验收判据**：三路并发灌入 200 条消息 0 丢失 0 重复；同 `client_msg_id` 重发 10 次只入队 1 次。
 
 ### 批次 M4（P2 · 多会话第 4 步）：`SessionRuntime` 固定执行槽位与视图订阅解耦
@@ -329,7 +329,7 @@
   2. **`SessionRuntimeManager`**：按 sid 惰性创建或从 `session_messages` 恢复；默认最大活跃并行槽位 `8`（可配 `JING_MAX_PARALLEL_SESSIONS`），超上限新回合在有界队列排队并如实返回排位；空闲超时（建议 30 分钟）无 pending 时落盘快照释放内存。
   3. **RPC 按 sid 真并行路由**：`session.open/new` 只确保槽位存在（与切视图分离），不再因其他会话 `running` 拒绝；不再对同一 `Agent` 改绑 sid。
   4. **GUI 废除 detach/reattach 迁徙**：删除 `BackgroundTurn` 搬运 `agent` 逻辑（`app_window_core.cpp:1966,1982,2772,2817`），UI 只维护 `viewing_sid` 纯视图订阅；后台事件统一 post 到主循环 `sd_event` 窄门，只更新对应 sid 的缓存与左栏徽标，绝不写当前窗口 `live_assistant_`；左栏实时显示各会话 `运行中 / 待审批(n) / 空闲`。切会话立即完成、不要求后台 `running=false`。
-  5. **timer 与后台 job 闭环**：非当前会话定时器到期投递归属 `SessionInbox`；后台 shell job 完成向 `owner_session_id` 投递 job 完成事件信封（默认不盲目自动起模型烧 token，提供 `auto_resume_on_job_done` 开关，见 §4.2）。跨进程非 owner 继续走 RPC relay 到 owner 的槽位。
+  5. **timer 与后台 job 闭环**：非当前会话定时器到期投递归属 `SessionInbox`（默认可在归属会话排队起模型回合，可按会话关闭，见 §4.2）；后台 shell job 完成向 `owner_session_id` 投递 job 完成事件信封并备好摘要（已定策略：默认不自动起模型回合，只备好摘要与完成提示，会话级 `auto_resume_on_job_done` 开关默认 `false`，见 §4.2）。跨进程非 owner 继续走 RPC relay 到 owner 的槽位。
 - **验收判据（硬指标）**：8 个会话同时跑 10 秒假模型回合，在 1.5 倍窗口内 **8 个全部完成**（真并行非排队），期间视图切换 500 次 **0 次**打扰后台回合、**0 次**串显；SQL 重放 `bad_pairing=0`、`cross_nonce=0`、按 sid 台账误差 0；ASan/LSan 与 TSan 独立构建目录 0 报告。
 
 ### 批次 M5（P2 · 按需触发）：工作区隔离与显式 fork
@@ -347,7 +347,7 @@
   2. **挂起期明确回执**：pending hello 受理后给客户端发一条 notification（如 `session.authorization_pending` 带 `timeout_ms`）告知已受理；等待期收到非 `hello` 请求回明确「等待授权中」提示而非无理由盲断（重复 `hello` 仍拒绝）；满槽拒绝尽量回明确 busy 错误再关。
   3. **`authorize` 同步回调契约明示**：文档写明在驱动线程同步执行、禁止阻塞 IO/弹窗（仅做毫秒级判断）；代码测耗时超阈值（如 20ms）打 WARN 提醒改用 `AT_HELLO`；`session_serve_unix` 阻塞 accept 加超时或限制为内部用途。
   4. **景可选 `AT_HELLO` 入口（不强制默认弹窗）**：景增加 `--agency-ask` / 设置开关，接上 `next_authorization`/`decide_authorization` 宿主审批 UI（默认静态 grant 直通保留给开发期）；`bind` 前父目录不存在则创建 `0700` 并校验属主为当前 euid。
-  5. **放权与审批留痕（核心：诚实而非设防）**：所有 `permission.set`、`model.set`、`allow_turn`/`remember`、`approval.*` 在事件流/账本/UI 记录并显示 `actor`（`human_ui` / `lap_client:<sid>` / `rpc_client:<id>`）与权限模式前后变化；`allow_turn`/`remember` 返回明确列出放权覆盖范围；提供设置项让宿主可选「审批卡 `HOST_ONLY`」（默认与否请作者拍板，见 §4.4）。
+  5. **放权与审批留痕（核心：诚实而非设防）**：所有 `permission.set`、`model.set`、`allow_turn`/`remember`、`approval.*` 在事件流/账本/UI 记录并显示 `actor`（`human_ui` / `lap_client:<sid>` / `rpc_client:<id>`）与权限模式前后变化；`allow_turn`/`remember` 返回明确列出放权覆盖范围；提供设置项让宿主可选「审批卡 `HOST_ONLY`」（已定默认 `false`，即开放协作 + 强制透明留痕，见 §4.4）。
   6. **Notepad 修复与参数收敛**：修关设置面板不清 `state.agent_prompt` 导致后续 pending 卡死（关面板时保留可恢复显示或退回队列，重开能继续拉后续）；把 `--agency` 与 `--agent-protocol` 合并/统一语义（直接重构参数解析并同步测试），消除重叠双参数。
 - **验收**：AT_HELLO 超时自动释放槽位并让新客户端能连入；慢 `authorize` 触发 WARN；外部代批在账本与 UI 准确标 `actor` 非 `human_ui`；Notepad 关再开设置面板后续授权请求正常流转。
 
@@ -357,7 +357,7 @@
 - **状态**：⬜ 待实施。
 - **施工图**：
   1. **TM-step1（小改，立即修准）**：`step(ms)` 不受 `rate==0` 归零影响（`step` 固定步进指定毫秒，`rate` 只影响连续推进，`frames` 与文档统一实现或移除）；时钟动作发 `time.changed` 并推 `seq`（与 L2 一致）；`step` 后触发宿主 tick 与请求重绘；修景滚动暂停卡死 `scroll_animation_active_`（`app_composer.cpp:1263-1366`）；让 `host_tick`/逻辑钟在无 AT-SPI 时也能按真实流逝平滑推进、不依赖 socket 请求触发（暂停时零唤醒）。
-  2. **TM-step2（中期可选，需作者拍板是否立项，见 §4.6）**：定义窄 `TimeSource` 接口，仅把 `core/application` 动画/过渡计时与模型退避/空闲检查的时间源做成可替换；明确**内核 socket 超时、子进程真实运行时间不被虚拟时钟冻结**。**本阶段默认不启动此大工程**——F3 的复现包 + 假模型回放 + 毫秒超时参数已能覆盖绝大多数复现需求。
+  2. **TM-step2（已决定本阶段不启动，见 §4.6）**：不启动 `TimeSource` 注入 `core`/退避层的大工程。仅当未来出现「F3 复现包 + 假模型回放 + 毫秒超时参数」三者合力仍无法稳定复现的具体生产 bug 时，才单独评审立项。原备选方案的技术边界备忘：**内核 socket 超时、子进程真实运行时间不可被虚拟时钟冻结**，强行半虚拟化会制造「时间停了但外部没停」的更隐蔽假象。
   3. **长期记忆开放导出储备（ST-01）**：在 `export_jsonl` 基础上定义人类可读的事件溯源导出包格式（`manifest.json` + 每会话完整模型消息 `history.jsonl` + `events.jsonl` + `artifacts/` 目录），**只导出、不写任何自动导入迁移代码**，为未来存储稳定后「不再依赖删库」储备可携带记忆格式。
 - **验收**：`rate=0` 后 `step(100)` 逻辑时间精确增加 100ms 且发事件；`pause` 后滚动 `step` 能继续推进；无 AT-SPI 环境 `resume` 后逻辑钟平滑推进不突跳。
 
@@ -381,25 +381,39 @@
 
 ---
 
-## 4. 集中请作者拍板的少量决策（均给推荐项，不阻塞 F1~F3 立即开工）
+## 4. 已拍板的六项决策与租约围栏规则（2027-01-02 作者授权按最合理方案拍板，直接执行）
 
-以下留白来自开放笔记或本次审计发现的技术分支。**F1~F3 完全不依赖这些答案，可立即开工**；答案只影响对应后续批次：
+作者明确指示：「刚才说的那 6 项，你应该按照合理的那个，最合理的，决定。」以下 6 项连同审计中需要闭环的租约 fencing 规则
+**全部定为当前生效决策，不再列为待拍板项**，所有批次按此直接实施。
 
-1. **回合中「人插话」默认策略（笔记 §6.4 留白，影响 M3）**：
-   - **推荐 A**：人消息默认 `SteerNextStep`（下一 step 模型即看到，不打断正在执行的工具原子副作用；紧急停止用显式 stop）；定时器与外部 RPC 默认 `NextTurn` 排队、可显式传 `intent` 覆盖。
-   - 备选 B：人消息一律立即取消当前回合并开新回合（直接，但工具可能执行一半被取消）。
-2. **后台 job 完成与定时器是否自动起模型（影响 M4 烧 token 程度）**：
-   - **推荐**：定时器到期默认在归属会话排队起模型（可按会话关闭）；**后台 shell job 完成默认不自动起一轮新模型**，只把完成摘要备好供下次回合看到或发提示（提供 `auto_resume_on_job_done` 开关自选），避免无人值守连环烧 token。
-3. **最大并行会话执行槽位数（影响 M4）**：
-   - **推荐**：默认 `8`（可调 1~32），空闲 30 分钟自动落盘快照释放内存。
-4. **审批卡与放权对外部 LAP 的开放呈现（影响 P3-G，礼的呈现）**：
-   - **推荐**：保留开放协作不强制藏掉，但**强制如实留痕与显示 `actor`（谁批的）**，同时提供设置项允许宿主切换为「审批卡仅人和 AT 可操作（`HOST_ONLY`）」。
-5. **`current_id_` 侧门消除颗粒度（笔记 §5 问题 4 留白，影响 M1）**：
-   - **推荐**：采用**编译期接口门面隔离**（`SessionExecutionStore` 纯显式 sid 接口 vs `SessionViewStore` 视图接口），让编译器替 Agent 挡住错误，而不只靠纪律。
-6. **是否做 TM-step2（TimeSource 注入应用编排层）**：
-   - **推荐**：**暂不做**，先用 TM-step1 修准逻辑钟 + F3 复现包/假模型回放/毫秒超时覆盖排障；未来遇到非时间轴单步不可复现的具体 bug 再立项。
+### 4.1 回合中「人插话」默认策略（对应笔记 §6.4 留白 → 已定）
+- **决定**：人在回合中途发来新消息，默认 **`SteerNextStep`**——不打断正在执行的工具调用，在该回合下一 step 请求模型前注入到上下文中让模型立即看到并自我纠偏；需要紧急停止时由人或客户端显式调用 `stop`/取消接口。**定时器与外部 RPC/其他 Agent 发来的消息默认 `NextTurn` 排队**等本回合结束后处理；所有来源的请求都可在信封显式传 `intent` 参数覆盖默认值。
+- **为什么最合理**：正在跑一半的工具（写文件、改代码、执行命令）被强杀最容易留下半截物理副作用，破坏运行时完整性守恒；而 LLM 在下一 step 看到新指令只需一次模型往返即可自然调整方向——「不打架」优先于「立刻掉头」。
 
----
+### 4.2 定时器与后台 job 完成策略 → 已定
+- **决定**：① **定时器到期默认在归属会话（该定时器的 `session_id`）排队起模型回合**（提供单会话开关可关闭）；② **后台 shell job 完成默认不自动起新一轮模型**——完成事件与结果摘要写入该会话事件/上下文备好供下次回合看到，并触发 UI 左栏「任务已完成」提示；提供会话级 `auto_resume_on_job_done` 布尔配置（**默认 `false`**），由需要无人值守串联任务的使用者显式打开。
+- **为什么最合理**：定时器是人显式设定的「到点触发」语义，到期不执行等于失灵；而后台 job 常常同时跑几十个，若每个完成都自动唤起模型会制造无人值守的 token 连环燃烧（违背少费算力），备好摘要供下次看到既不失联又不浪费。
+
+### 4.3 最大并行执行槽位与回收 → 已定
+- **决定**：默认最大活跃并行会话执行槽位数为 **`8`**（环境变量/设置项 `JING_MAX_PARALLEL_SESSIONS` 可调，范围 `1~32`）。超出上限的新回合进入有界 FIFO 队列（上限如 64，满则明确拒绝并告知），受理时如实返回排队位置。空闲槽位超过 **`30` 分钟**（且 inbox 为空、无运行中后台 job/子任务）自动落盘历史快照并释放 `Agent` 内存，后续消息到达时从存储透明恢复。
+- **为什么最合理**：8 个并行会话足以覆盖「人许愿后几个 Agent 同时干活」的主场景，又不打爆本机 CPU 与模型 API 并发限流；30 分钟空闲回收防止多会话把内存只攒不释放。
+
+### 4.4 审批卡与放权对外部 LAP 的开放与留痕 → 已定
+- **决定**：**保留开放协作，默认不把审批卡设为 `HOST_ONLY`**（默认开关 `false`），但**强制全链路 `actor` 留痕与界面标识**：所有 `permission.set`、`model.set`、`allow_turn`/`remember`、`approval.*` 执行时把操作来源（`human_ui` / `lap_client:<session_id>` / `rpc_client:<client_id>`）与权限模式前后变化写入事件流、操作账本与 UI 卡片（外部代批明确显示「由外部连接代批」而非显示成人点的）；`allow_turn`/`remember` 返回值显式列出放权覆盖的命令范围。宿主设置中提供「仅人和 AT 可审批」开关（对应 `HOST_ONLY`），需要更严的人机分工时由使用者自己开启。
+- **为什么最合理**：完全契合「Grant 是礼、不提前做死对抗防御」的立场，同时用「账本与界面如实标明谁做的」守住了「实往上达」的诚实底线——开放但不撒谎。
+
+### 4.5 `current_id_` 侧门消除颗粒度（对应笔记 §5 问题 4 留白 → 已定）
+- **决定**：采用**编译期接口门面隔离**（`SessionExecutionStore` 纯显式 `sid` 接口供 RPC 执行、后台回调、`StorageActor` 使用；`SessionViewStore` 视图接口供 UI 使用；底层共享同一 `SessionStore` 与 `store_lock`，不改表结构）。
+- **为什么最合理**：纯靠代码纪律约束在多人/多代 Agent 接力维护时迟早会被顺手调用隐式接口打破；把窄接口做成编译期类型边界，让错误在编译期直接报错，是一次投入、永久生效的「地天泰窄门」。
+
+### 4.6 是否做中期 `TimeSource` 时钟注入大工程（TM-step2） → 已定
+- **决定**：**本阶段不做**。只做 `TM-step1`（修准 `step`/`rate=0`、发 `time.changed` 事件、`step` 后 tick 与重绘、修滚动暂停卡死、修无 AT-SPI 时钟驱动突跳）配合 `F3` 的「最小故障复现包 v1（输入 trace + 假模型 trace 回放）」与毫秒超时参数缩短。未来只有当某类真实 bug 在这套组合下仍无法稳定复现时，才单独评审立项。
+- **为什么最合理**：读码已证实内核 socket 超时、shell 子进程真实运行时间不受 `World` 逻辑钟控制；强行做半吊子虚拟时钟会产生「时间停了但外部没停」的更强错觉，破坏「容易复现与诚实」。真实墙钟 + 输入/模型 trace 重放反而更确定、更贴近真实运行环境。
+
+### 4.7 附带闭环：租约 fencing 强校验规则 → 已定
+- **决定**：在 L2 落地「**出示租约凭证即严格校验**」硬规则：写请求的 params 中**只要出现了** `lease_token`/`token` 或 `lease_epoch` 中任意一个键，就**必须同时提供两者**，且 `lease_token` 等于当前有效租约的 token、`lease_epoch` 等于当前有效 `lease_epoch_`；少带一个、值不符、或当前已无有效租约（如 TTL 已过期清空）却出示旧凭证的，**一律回 `-32003`（`data.reason="stale_lease"`，附最新 `current_seq` 提示重新 `lease_acquire`）**。**完全不带这两个键**的请求走原有默认规则（当前有有效租约持有者时非持有者拒 `-32003`；当前无有效租约持有者时自由写）。
+- **为什么最合理**：源码核实当前 `lease_allows` 在租约 TTL 过期清空后会对「不带 token 的迟到写」直接放行（`world.cpp:686-692`），这正是「超时≠对方已死」的漏洞；而「不带凭证的普通客户端永远零摩擦，带了凭证就必须是真的、没过期的」既不伤害单客户端简单用法，又堵死了旧凭证被当成通行证重用的路径。
+
 
 ## 5. 全路线图统一验证与完成定义（Definition of Done）
 
