@@ -7,6 +7,7 @@
 // forwarded socket.
 
 #include <nlohmann/json.hpp>
+#include <sys/resource.h>
 #include "core/base64.hpp"
 #include "../src/unix/process.hpp"
 #include "../../examples/jing/journal_query.hpp"
@@ -307,7 +308,8 @@ bool shell_cgroup_attach(const std::filesystem::path &path,
     return attached;
 }
 
-void release_shell_cgroup(const std::filesystem::path &path) {
+void release_shell_cgroup(const std::filesystem::path &path,
+                          bool kill_remaining = true) {
     if (path.empty()) {
         return;
     }
@@ -316,12 +318,31 @@ void release_shell_cgroup(const std::filesystem::path &path) {
         return;
     }
     const std::string procs = read_cgroup_text(path / "cgroup.procs");
-    if (procs.find_first_not_of(" \t\r\n") != std::string::npos) {
+    const bool has_procs =
+        procs.find_first_not_of(" \t\r\n") != std::string::npos;
+    if (has_procs && kill_remaining) {
+        // 超时/取消/异常终止：杀掉 cgroup 内残留子进程
         (void)write_cgroup_text(path / "cgroup.kill", "1");
+    } else if (has_procs && !kill_remaining) {
+        // UX-03：命令正常完成时不写 cgroup.kill 误杀故意留的后台守护——尝试把残留 pid 迁回父 cgroup
+        const std::filesystem::path parent = path.parent_path();
+        std::size_t start = 0;
+        while (start < procs.size()) {
+            std::size_t nl = procs.find('\n', start);
+            std::string line = procs.substr(
+                start, nl == std::string::npos ? std::string::npos : nl - start);
+            if (!line.empty() && line.find_first_not_of(" \t\r") == std::string::npos) {
+                // 纯空白行跳过
+            } else if (!line.empty()) {
+                (void)write_cgroup_text(parent / "cgroup.procs", line);
+            }
+            if (nl == std::string::npos) break;
+            start = nl + 1;
+        }
     }
     error.clear();
     std::filesystem::remove(path, error);
-    if (error) {
+    if (error && kill_remaining) {
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
         std::error_code retry;
         std::filesystem::remove(path, retry);
@@ -791,7 +812,8 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         event["data_base64"] = base64_encode(std::string_view(data, count));
         return queue_session_event(*session, std::move(event));
     };
-    while (!reaped) {
+    std::chrono::steady_clock::time_point pty_drain_deadline{};
+    while (true) {
         std::array<char, 8192> buffer{};
         for (;;) {
             const ssize_t count =
@@ -809,19 +831,20 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
             }
             break;
         }
-        const pid_t waited = ::waitpid(pid, &status, WNOHANG);
-        if (waited == pid) {
-            reaped = true;
-            break;
-        }
-        if (waited < 0 && errno != EINTR) {
-            wait_failed = true;
-            reaped = true;
-            break;
-        }
         const auto now = std::chrono::steady_clock::now();
-        if (!timed_out && now >= deadline) {
-            timed_out = true;
+        if (!reaped) {
+            const pid_t waited = ::waitpid(pid, &status, WNOHANG);
+            if (waited == pid) {
+                reaped = true;
+                pty_drain_deadline = now + std::chrono::milliseconds(200);
+            } else if (waited < 0 && errno != EINTR) {
+                wait_failed = true;
+                reaped = true;
+                pty_drain_deadline = now + std::chrono::milliseconds(200);
+            }
+            if (!reaped && !timed_out && now >= deadline) {
+                timed_out = true;
+            }
         }
         {
             std::lock_guard lock(session->mutex);
@@ -829,6 +852,7 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
                 cancelled = true;
             }
         }
+        // UX-03：超时/取消即使主 bash 已 reaped 也继续发信号直到杀净；正常退出后给 200ms 排干再清进程组残留
         if (timed_out || cancelled) {
             if (!term_sent) {
                 (void)::kill(-pid, SIGTERM);
@@ -839,10 +863,28 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
                 kill_sent = true;
             }
         }
-        pollfd descriptor{master_fd, POLLIN, 0};
-        const int ready = ::poll(&descriptor, 1, 50);
-        if (ready < 0 && errno != EINTR) {
-            break;
+        if (reaped) {
+            if (now >= pty_drain_deadline) {
+                // 主 shell 已退出且排干到期：补杀进程组残留孙进程后退出循环做最后非阻塞排干
+                (void)::kill(-pid, SIGKILL);
+                break;
+            }
+            // 排干窗口内：非阻塞多读几轮直到 EOF/超时
+            std::array<char, 8192> tail_buf{};
+            for (;;) {
+                const ssize_t rn = ::read(master_fd, tail_buf.data(), tail_buf.size());
+                if (rn > 0) {
+                    if (!record_output(tail_buf.data(), static_cast<std::size_t>(rn))) break;
+                } else {
+                    break;
+                }
+            }
+        } else {
+            pollfd descriptor{master_fd, POLLIN, 0};
+            const int ready = ::poll(&descriptor, 1, 30);
+            if (ready < 0 && errno != EINTR) {
+                break;
+            }
         }
     }
     for (;;) {
@@ -893,7 +935,7 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
     }
     (void)::close(master_fd);
     if (!cgroup.empty()) {
-        release_shell_cgroup(cgroup);
+        release_shell_cgroup(cgroup, timed_out || cancelled);
         std::lock_guard lock(session->mutex);
         session->cgroup.clear();
     }
@@ -1097,7 +1139,12 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
             }
             const std::filesystem::path cgroup = session->cgroup;
             if (!cgroup.empty()) {
-                release_shell_cgroup(cgroup);
+                bool was_stopped = false;
+                {
+                    std::lock_guard lock(session->mutex);
+                    was_stopped = session->stop;
+                }
+                release_shell_cgroup(cgroup, was_stopped);
                 std::lock_guard lock(session->mutex);
                 session->cgroup.clear();
             }
@@ -1253,69 +1300,93 @@ bool handle_session_input(int fd, const nlohmann::json &request) {
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
     std::size_t written = 0;
+    int input_fd_copy = -1;
+    bool is_pty = false;
+    std::string pre_error;
+    libliui_result pre_code = LIBLIUI_RESULT_INVALID_STATE;
     {
+        // UX-06：会话锁内只校验并 dup 出独立写 fd，立即释放会话锁再写，绝不持锁阻塞 poll/write
         std::lock_guard lock(session->mutex);
         if (session->finished) {
-            return send_error(fd, "shell session already finished",
-                              LIBLIUI_RESULT_INVALID_STATE);
-        }
-        if (session->input_fd < 0) {
-            return send_error(fd, "shell session has no stdin",
-                              LIBLIUI_RESULT_INVALID_STATE);
-        }
-        // The stdin pipe / PTY master is non-blocking; a large write can
-        // hit EAGAIN while the child is reading slowly.  Do not report a
-        // short write as success (the caller only sends one request):
-        // wait for writability up to a bounded deadline instead.
-        const auto write_deadline =
-            std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (written < text.size()) {
-            const ssize_t count = ::write(
-                session->input_fd, text.data() + written,
-                text.size() - written);
-            if (count < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    if (std::chrono::steady_clock::now() >=
-                        write_deadline) {
-                        return send_error(
-                            fd, "shell.input write timed out",
-                            LIBLIUI_RESULT_PLATFORM);
-                    }
-                    struct pollfd writable {
-                        session->input_fd, POLLOUT, 0
-                    };
-                    const int ready = ::poll(&writable, 1, 50);
-                    if (ready < 0 && errno != EINTR) {
-                        return send_error(
-                            fd, "shell.input write failed",
-                            LIBLIUI_RESULT_PLATFORM);
-                    }
-                    continue;
-                }
-                return send_error(fd, "shell.input write failed",
-                                  LIBLIUI_RESULT_PLATFORM);
+            pre_error = "shell session already finished";
+        } else if (session->input_fd < 0) {
+            pre_error = "shell session has no stdin";
+        } else {
+            input_fd_copy = ::fcntl(session->input_fd, F_DUPFD_CLOEXEC, 3);
+            if (input_fd_copy < 0) {
+                pre_error = "shell.input failed to duplicate stdin fd";
+                pre_code = LIBLIUI_RESULT_PLATFORM;
+            } else {
+                is_pty = session->pty;
             }
-            if (count == 0) {
-                break;
-            }
-            written += static_cast<std::size_t>(count);
         }
-        if (request.value("eof", false)) {
-            if (session->pty) {
-                const char eot = '\x04';
-                while (::write(session->input_fd, &eot, 1) < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                        break;
-                    }
+    }
+    if (!pre_error.empty()) {
+        return send_error(fd, pre_error, pre_code);
+    }
+
+    struct FdGuard {
+        int fd;
+        ~FdGuard() { if (fd >= 0) (void)::close(fd); }
+    } fd_guard{input_fd_copy};
+
+    bool write_failed = false;
+    bool write_timed_out = false;
+    const auto write_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (written < text.size()) {
+        if (shutting_down.load() || stop_requested != 0) {
+            write_failed = true;
+            break;
+        }
+        const ssize_t count = ::write(
+            input_fd_copy, text.data() + written, text.size() - written);
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                if (std::chrono::steady_clock::now() >= write_deadline) {
+                    write_timed_out = true;
                     break;
                 }
-            } else {
+                struct pollfd writable { input_fd_copy, POLLOUT, 0 };
+                const int ready = ::poll(&writable, 1, 20);
+                if (ready < 0 && errno != EINTR) {
+                    write_failed = true;
+                    break;
+                }
+                continue;
+            }
+            write_failed = true;
+            break;
+        }
+        if (count == 0) {
+            break;
+        }
+        written += static_cast<std::size_t>(count);
+    }
+
+    if (write_timed_out) {
+        return send_error(fd, "shell.input write timed out",
+                          LIBLIUI_RESULT_PLATFORM);
+    }
+    if (write_failed) {
+        return send_error(fd, "shell.input write failed",
+                          LIBLIUI_RESULT_PLATFORM);
+    }
+    if (request.value("eof", false)) {
+        if (is_pty) {
+            const char eot = '\x04';
+            for (;;) {
+                if (::write(input_fd_copy, &eot, 1) >= 0 || errno != EINTR) {
+                    break;
+                }
+            }
+        } else {
+            // 关闭主 stdin fd 放回原会话锁内短临界区
+            std::lock_guard lock(session->mutex);
+            if (session->input_fd >= 0) {
                 (void)::close(session->input_fd);
                 session->input_fd = -1;
             }
@@ -1460,24 +1531,45 @@ void shutdown_all_sessions() {
 }
 
 void sweep_finished_sessions() {
-    if (session_ttl_ms == 0) {
-        return;
-    }
     const auto now = std::chrono::steady_clock::now();
     const auto ttl = std::chrono::milliseconds(
         static_cast<std::chrono::milliseconds::rep>(session_ttl_ms));
+    // UX-06：先在 sessions_mutex 内只拷快照立即放锁；会话锁用 try_lock 非阻塞尝试，
+    // 最后短拿 sessions_mutex 时内部也只 try_lock 复核，绝不持全局表锁阻塞等会话锁。
+    std::vector<std::shared_ptr<ShellSession>> snapshot;
+    {
+        std::lock_guard lock(sessions_mutex);
+        snapshot.reserve(sessions.size());
+        for (const auto &kv : sessions) {
+            if (kv.second) snapshot.push_back(kv.second);
+        }
+    }
+    std::vector<std::shared_ptr<ShellSession>> expired_candidates;
+    for (const auto &session : snapshot) {
+        std::unique_lock<std::mutex> slock(session->mutex, std::try_to_lock);
+        if (!slock.owns_lock()) continue;
+        if (session->finished && now - session->finished_at >= ttl) {
+            expired_candidates.push_back(session);
+        }
+    }
+    if (expired_candidates.empty()) {
+        return;
+    }
     std::lock_guard lock(sessions_mutex);
     for (auto it = sessions.begin(); it != sessions.end();) {
-        auto session = it->second;
-        bool expired = false;
-        if (session != nullptr) {
-            std::lock_guard session_lock(session->mutex);
-            if (session->finished &&
-                now - session->finished_at >= ttl) {
-                expired = true;
+        bool remove_it = false;
+        for (const auto &cand : expired_candidates) {
+            if (it->second == cand) {
+                // 锁内只做 try_lock，忙则本轮跳过不阻塞主 accept 循环
+                std::unique_lock<std::mutex> slock(cand->mutex, std::try_to_lock);
+                if (slock.owns_lock() && cand->finished &&
+                    now - cand->finished_at >= ttl) {
+                    remove_it = true;
+                }
+                break;
             }
         }
-        if (expired) {
+        if (remove_it) {
             it = sessions.erase(it);
         } else {
             ++it;
@@ -1592,7 +1684,7 @@ bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
             &send_shell_stream_continue, &context,
             &sync_shell_started, &cgroup,
             &result);
-    release_shell_cgroup(cgroup);
+    release_shell_cgroup(cgroup, result.timed_out != 0);
     if (code != LIBLIUI_RESULT_OK) {
         return send_error(fd, libliui_unix_result_message(code), code);
     }
@@ -1844,11 +1936,17 @@ void unlink_staged_file(const StagedFile &stage) {
 }
 
 struct RemoteFileSet {
+    struct LockSlot {
+        int fd = -1;
+        std::uint32_t count = 0;
+    };
     bool authenticated = auth_tokens.empty();
     std::unordered_map<std::uint64_t, libliui_unix_file *> files;
     std::unordered_map<std::uint64_t, libliui_unix_directory *> directories;
     std::unordered_map<std::uint64_t, StagedFile> stages;
-    std::unordered_map<std::uint64_t, int> locks;
+    // UX-01：handle -> canonical key；locks_by_key 保存真实 fd 与可重入引用计数（每 fd 只关一次）
+    std::unordered_map<std::uint64_t, std::string> locks;
+    std::unordered_map<std::string, LockSlot> locks_by_key;
     std::uint64_t next_handle = 1;
 
     ~RemoteFileSet() {
@@ -1864,11 +1962,11 @@ struct RemoteFileSet {
             (void)id;
             (void)libliui_unix_directory_close(directory);
         }
-        for (auto &[id, fd] : locks) {
-            (void)id;
-            if (fd >= 0) {
-                (void)::flock(fd, LOCK_UN);
-                (void)::close(fd);
+        for (auto &[key, slot] : locks_by_key) {
+            (void)key;
+            if (slot.fd >= 0) {
+                (void)::flock(slot.fd, LOCK_UN);
+                (void)::close(slot.fd);
             }
         }
     }
@@ -2517,15 +2615,11 @@ bool handle_file_remove(int fd, const nlohmann::json &request) {
 }
 
 bool handle_file_lock(int fd, RemoteFileSet &state,
-                       const nlohmann::json &request) {
+                      const nlohmann::json &request) {
     std::string path;
     if (!remote_path(request, path)) {
         return send_error(fd, "file.lock requires path",
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
-    }
-    if (state.locks.size() >= max_remote_locks) {
-        return send_error(fd, "too many open file locks",
-                          LIBLIUI_RESULT_INVALID_STATE);
     }
     std::string key = path;
     try {
@@ -2537,6 +2631,20 @@ bool handle_file_lock(int fd, RemoteFileSet &state,
         key = resolved.string();
     } catch (...) {
     }
+    // UX-01：同连接同路径可重入加锁——引用计数 +1 直接返回新 handle，绝不自死锁
+    {
+        auto existing = state.locks_by_key.find(key);
+        if (existing != state.locks_by_key.end()) {
+            ++existing->second.count;
+            const std::uint64_t handle = state.next_handle++;
+            state.locks.emplace(handle, key);
+            return send_result(fd, nlohmann::json{{"handle", handle}});
+        }
+    }
+    if (state.locks_by_key.size() >= max_remote_locks) {
+        return send_error(fd, "too many open file locks",
+                          LIBLIUI_RESULT_INVALID_STATE);
+    }
     const std::string directory = unixd_lock_directory();
     if (directory.empty()) {
         return send_file_error(fd, "file.lock failed",
@@ -2546,25 +2654,54 @@ bool handle_file_lock(int fd, RemoteFileSet &state,
         directory + "/edit-" + unixd_lock_key_hex(key) + ".lock";
     const int lock_fd =
         ::open(lock_path.c_str(),
-               O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+               O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
     if (lock_fd < 0) {
         return send_file_error(fd, "file.lock failed",
                                LIBLIUI_RESULT_PLATFORM, errno);
     }
+
+    // 超时默认 5000ms（请求 timeout_ms 可覆盖 1..60000，0 用默认），绝不无限裸阻塞 flock
+    long timeout_ms = 5000;
+    if (request.contains("timeout_ms") && request["timeout_ms"].is_number_integer()) {
+        const long v = request["timeout_ms"].get<long>();
+        if (v >= 1 && v <= 60000) timeout_ms = v;
+    } else if (const char *env_t = std::getenv("LIBLIUI_UNIXD_LOCK_TIMEOUT_MS")) {
+        const long v = std::strtol(env_t, nullptr, 10);
+        if (v >= 1 && v <= 60000) timeout_ms = v;
+    }
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+
     for (;;) {
-        if (::flock(lock_fd, LOCK_EX) == 0) {
+        if (::flock(lock_fd, LOCK_EX | LOCK_NB) == 0) {
             break;
         }
         if (errno == EINTR) {
             continue;
         }
-        const int error = errno;
-        (void)::close(lock_fd);
-        return send_file_error(fd, "file.lock failed",
-                               LIBLIUI_RESULT_PLATFORM, error);
+        if (errno != EWOULDBLOCK && errno != EAGAIN) {
+            const int error = errno;
+            (void)::close(lock_fd);
+            return send_file_error(fd, "file.lock failed",
+                                   LIBLIUI_RESULT_PLATFORM, error);
+        }
+        // 检查服务退出与客户端断开：客户端超时放弃或断连后线程立即退出释放 fd
+        if (shutting_down.load() || stop_requested != 0 || peer_closed(fd)) {
+            (void)::close(lock_fd);
+            return false;
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            (void)::close(lock_fd);
+            return send_file_error(fd, "file.lock timed out waiting for lock",
+                                   LIBLIUI_RESULT_PLATFORM, EBUSY);
+        }
+        (void)::poll(nullptr, 0, 20);
     }
+
+    RemoteFileSet::LockSlot slot{lock_fd, 1};
+    state.locks_by_key.emplace(key, slot);
     const std::uint64_t handle = state.next_handle++;
-    state.locks.emplace(handle, lock_fd);
+    state.locks.emplace(handle, key);
     return send_result(fd, nlohmann::json{{"handle", handle}});
 }
 
@@ -2580,11 +2717,21 @@ bool handle_file_unlock(int fd, RemoteFileSet &state,
         return send_error(fd, "unknown file lock handle",
                           LIBLIUI_RESULT_INVALID_ARGUMENT);
     }
-    const int lock_fd = found->second;
+    const std::string key = found->second;
     state.locks.erase(found);
-    if (lock_fd >= 0) {
-        (void)::flock(lock_fd, LOCK_UN);
-        (void)::close(lock_fd);
+    const auto slot_it = state.locks_by_key.find(key);
+    if (slot_it != state.locks_by_key.end()) {
+        if (slot_it->second.count > 0) {
+            --slot_it->second.count;
+        }
+        if (slot_it->second.count == 0) {
+            const int lock_fd = slot_it->second.fd;
+            state.locks_by_key.erase(slot_it);
+            if (lock_fd >= 0) {
+                (void)::flock(lock_fd, LOCK_UN);
+                (void)::close(lock_fd);
+            }
+        }
     }
     return send_result(fd, nlohmann::json::object());
 }
@@ -3321,7 +3468,7 @@ int create_listener(const std::string &path) {
                      path.c_str(), std::strerror(errno));
         return -1;
     }
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0) {
         std::fprintf(stderr, "unixd: socket: %s\n", std::strerror(errno));
         return -1;
@@ -3340,7 +3487,7 @@ int create_listener(const std::string &path) {
         (void)::unlink(path.c_str());
         return -1;
     }
-    if (::listen(fd, 16) != 0) {
+    if (::listen(fd, 128) != 0) {
         std::fprintf(stderr, "unixd: listen: %s\n",
                      std::strerror(errno));
         (void)::close(fd);
@@ -3378,6 +3525,17 @@ int main(int argc, char **argv) {
     }
     configure_session_ttl();
     configure_max_clients();
+    {
+        // UX-02：尽量把 RLIMIT_NOFILE soft limit 提升到 65536（不超过 hard limit），配合 unit LimitNOFILE
+        struct rlimit rl {};
+        if (::getrlimit(RLIMIT_NOFILE, &rl) == 0) {
+            const rlim_t target = std::min<rlim_t>(rl.rlim_max, 65536);
+            if (rl.rlim_cur < target) {
+                rl.rlim_cur = target;
+                (void)::setrlimit(RLIMIT_NOFILE, &rl);
+            }
+        }
+    }
     configure_max_sessions();
     configure_max_open_files();
     configure_send_timeout();
@@ -3391,6 +3549,8 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "libliui-unixd listening on %s\n",
                  socket_path.c_str());
     std::vector<std::unique_ptr<ClientThread>> client_threads;
+    // UX-02：运行期任何 accept/poll/EMFILE 错误只退避重试绝不 break 退出进程，仅在收到信号时退出。
+    std::uint32_t emfile_backoff_ms = 10;
     while (stop_requested == 0) {
         reap_finished_clients(client_threads);
         sweep_finished_sessions();
@@ -3402,28 +3562,53 @@ int main(int argc, char **argv) {
             if (errno == EINTR) {
                 continue;
             }
-            break;
-        }
-        if (ready == 0 || (poll_fd.revents & POLLIN) == 0) {
+            std::fprintf(stderr, "libliui-unixd poll error errno=%d, retrying\n", errno);
+            (void)::poll(nullptr, 0, 50);
             continue;
         }
-        const int client =
-            ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
-        if (client < 0) {
-            if (errno == EINTR) {
+        if (ready == 0 || (poll_fd.revents & (POLLIN | POLLERR | POLLHUP)) == 0) {
+            continue;
+        }
+
+        // 内层 drain accept 到 EAGAIN（监听 socket 非阻塞，客户端 socket 保持原阻塞语义）
+        for (;;) {
+            if (stop_requested != 0) {
+                break;
+            }
+            const int client =
+                ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
+            if (client < 0) {
+                const int err = errno;
+                if (err == EINTR || err == ECONNABORTED) {
+                    continue;
+                }
+                if (err == EAGAIN || err == EWOULDBLOCK) {
+                    break;
+                }
+                if (err == EMFILE || err == ENFILE || err == ENOBUFS || err == ENOMEM) {
+                    // fd 耗尽不退出服务：指数退避后返回外层循环继续服务已有连接
+                    std::fprintf(stderr,
+                                 "libliui-unixd accept temporarily out of fds (errno=%d), backoff %ums\n",
+                                 err, emfile_backoff_ms);
+                    (void)::poll(nullptr, 0, static_cast<int>(emfile_backoff_ms));
+                    emfile_backoff_ms = std::min<std::uint32_t>(emfile_backoff_ms * 2, 1000u);
+                    break;
+                }
+                std::fprintf(stderr, "libliui-unixd accept error errno=%d, continuing\n", err);
+                (void)::poll(nullptr, 0, 20);
+                break;
+            }
+            // 成功 accept：重置 EMFILE 退避
+            emfile_backoff_ms = 10;
+            const std::size_t active =
+                live_clients.fetch_add(1, std::memory_order_relaxed);
+            if (active >= max_clients) {
+                live_clients.fetch_sub(1, std::memory_order_relaxed);
+                (void)send_error(client, "too many unixd clients",
+                                 LIBLIUI_RESULT_PLATFORM);
+                (void)::close(client);
                 continue;
             }
-            break;
-        }
-        const std::size_t active =
-            live_clients.fetch_add(1, std::memory_order_relaxed);
-        if (active >= max_clients) {
-            live_clients.fetch_sub(1, std::memory_order_relaxed);
-            (void)send_error(client, "too many unixd clients",
-                             LIBLIUI_RESULT_PLATFORM);
-            (void)::close(client);
-            continue;
-        }
         std::unique_ptr<ClientThread> worker;
         try {
             worker = std::make_unique<ClientThread>();
@@ -3462,6 +3647,7 @@ int main(int argc, char **argv) {
             client_threads.pop_back();
             live_clients.fetch_sub(1, std::memory_order_relaxed);
             (void)::close(client);
+        }
         }
     }
     (void)::close(listen_fd);

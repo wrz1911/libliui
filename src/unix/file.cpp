@@ -77,7 +77,8 @@ libliui_result open_file(int dirfd, const char *path,
         errno = EINVAL;
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    int posix_flags = O_CLOEXEC;
+    // UX-05：O_NONBLOCK 预开，避免 FIFO/设备在内核永久阻塞线程；fstat 白名单后再恢复同步标志。
+    int posix_flags = O_CLOEXEC | O_NONBLOCK;
     if (read && write) {
         posix_flags |= O_RDWR;
     } else if (read) {
@@ -132,6 +133,22 @@ libliui_result open_file(int dirfd, const char *path,
         }
         if (fd < 0) {
             return platform_error(errno);
+        }
+        // UX-05：fstat 类型白名单只放行常规文件与目录，拒绝 FIFO/字符设备/socket。
+        struct stat open_st {};
+        if (::fstat(fd, &open_st) != 0) {
+            const int saved_err = errno;
+            (void)::close(fd);
+            return platform_error(saved_err);
+        }
+        if (!S_ISREG(open_st.st_mode) && !S_ISDIR(open_st.st_mode)) {
+            (void)::close(fd);
+            errno = EINVAL;
+            return platform_error(EINVAL);
+        }
+        const int fl_now = ::fcntl(fd, F_GETFL, 0);
+        if (fl_now >= 0) {
+            (void)::fcntl(fd, F_SETFL, fl_now & ~O_NONBLOCK);
         }
         auto *file = new (std::nothrow) libliui_unix_file;
         if (file == nullptr) {
@@ -236,9 +253,14 @@ libliui_unix_file_read(libliui_unix_file *file, uint64_t offset,
     *out_length = static_cast<std::uint32_t>(received);
     struct stat info {};
     if (::fstat(file->fd, &info) == 0) {
-        *out_eof = static_cast<std::uint64_t>(offset) +
-                       static_cast<std::uint64_t>(received) >=
-                   static_cast<std::uint64_t>(info.st_size);
+        // UX-10：procfs 等虚拟文件 st_size 常为 0，不能按 st_size 误判 EOF，按实际读到 0 字节判结束
+        if (info.st_size == 0) {
+            *out_eof = (received == 0);
+        } else {
+            *out_eof = static_cast<std::uint64_t>(offset) +
+                           static_cast<std::uint64_t>(received) >=
+                       static_cast<std::uint64_t>(info.st_size);
+        }
     } else {
         *out_eof = received == 0;
     }

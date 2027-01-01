@@ -21,6 +21,10 @@ if(Python3_Interpreter_FOUND)
                 $<TARGET_FILE:libliui_jing>
                 $<TARGET_FILE:libliui_unixd>)
         set_tests_properties(jing.agency_remote PROPERTIES TIMEOUT 60)
+        if(TARGET libliui_image)
+            set_tests_properties(jing.agency_remote
+                PROPERTIES ENVIRONMENT "LIBLIUI_EXPECT_PNG=1")
+        endif()
     endif()
     find_program(DBUS_RUN_SESSION dbus-run-session)
     if(DBUS_RUN_SESSION)

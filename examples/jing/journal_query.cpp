@@ -421,6 +421,16 @@ query_journal(const JournalQuery &query) {
             return std::unexpected(added.error());
         }
     }
+    // UX-10：priority 过滤下推原生 journal add_match（同字段多个 PRIORITY= 自动组成 OR），
+    // 不再把低优先级无关日志全部拉出来逐条解析后再内存丢弃。
+    if (query.priority >= 0 && query.priority <= 7) {
+        for (int p = 0; p <= query.priority; ++p) {
+            auto added_p = add_match("PRIORITY=" + std::to_string(p));
+            if (!added_p) {
+                return std::unexpected(added_p.error());
+            }
+        }
+    }
 
     int seek_result = 0;
     if (until_usec) {
@@ -437,14 +447,15 @@ query_journal(const JournalQuery &query) {
 
     JournalResult result;
     result.current_boot_id = current;
+    // UX-10：timeout_ms=0 不再表示无限查询，按默认 5000ms 上限保护防止慢查询永久占连接
+    const std::int64_t effective_timeout_ms =
+        query.timeout_ms > 0 ? query.timeout_ms : 5000;
     const auto deadline =
         std::chrono::steady_clock::now() +
-        std::chrono::milliseconds(
-            query.timeout_ms > 0 ? query.timeout_ms : 0);
+        std::chrono::milliseconds(effective_timeout_ms);
     std::size_t scanned = 0;
     while (true) {
-        if (query.timeout_ms > 0 &&
-            (scanned++ & 63u) == 0 &&
+        if ((scanned++ & 63u) == 0 &&
             std::chrono::steady_clock::now() >= deadline) {
             result.truncated = true;
             result.timed_out = true;

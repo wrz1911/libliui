@@ -13,5 +13,10 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_unixd_multiclient.py
             $<TARGET_FILE:libliui_unixd>)
     set_tests_properties(unixd.multiclient PROPERTIES TIMEOUT 60)
+    add_test(NAME unixd.r7_stability
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_unixd_r7.py
+            $<TARGET_FILE:libliui_unixd>)
+    set_tests_properties(unixd.r7_stability PROPERTIES TIMEOUT 120)
 endif()
 libliui_mark_skippable_tests()

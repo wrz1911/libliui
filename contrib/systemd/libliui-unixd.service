@@ -12,11 +12,17 @@ ExecStart=/usr/bin/libliui_unixd --socket %t/libliui/unix.sock
 Restart=on-failure
 RestartSec=2
 NoNewPrivileges=yes
-PrivateTmp=yes
+# 实测：strict 下 PrivateTmp=no 时 /tmp 默认只读；配 ReadWritePaths=/tmp 使其共享宿主真实可写 /tmp
+PrivateTmp=no
+ReadWritePaths=/tmp
+# UX-10 实测：ProtectSystem=strict 下 /home 与 /run/user 可写（仅 /usr 等系统路径只读），保留系统目录保护
 ProtectSystem=strict
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
-ProtectControlGroups=yes
+# UX-10 实测：ProtectControlGroups=yes 会覆盖 Delegate 使 cgroupfs 只读；改为 Delegate=yes 开启 shell cgroup 委派
+Delegate=yes
+# UX-02：防止瞬时并发连接耗尽 fd
+LimitNOFILE=65536
 LockPersonality=yes
 
 [Install]

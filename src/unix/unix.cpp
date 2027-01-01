@@ -837,7 +837,7 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
         if ((++loop_iter % 3 == 0) || timed_out || stop_requested) {
             collect_tracked_descendants(pid, tracked);
         }
-        if (!reaped && !stop_requested && continue_fn != nullptr &&
+        if (!stop_requested && continue_fn != nullptr &&
             !continue_fn(continue_userdata)) {
             stop_requested = true;
         }
