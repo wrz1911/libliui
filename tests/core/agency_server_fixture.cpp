@@ -17,6 +17,11 @@ static libliui_result authorize_peer(void *, const libliui_agency_peer *peer,
                                      const libliui_agency_grant *grant) {
     (void)peer;
     (void)grant;
+    const char *slow_ms = std::getenv("LIBLIUI_SLOW_AUTHORIZE_MS");
+    if (slow_ms != nullptr) {
+        std::this_thread::sleep_for(
+            std::chrono::milliseconds(std::strtol(slow_ms, nullptr, 10)));
+    }
     const char *mode = std::getenv("LIBLIUI_AUTHORIZE");
     if (mode != nullptr && std::strcmp(mode, "deny") == 0) {
         return LIBLIUI_RESULT_UNSUPPORTED;
@@ -75,6 +80,10 @@ static libliui_result LIBLIUI_CALL run_command(void *userdata,
 }
 
 static void drain_authorizations(libliui_agency_server *server) {
+    const char *env_mode = std::getenv("LIBLIUI_HELLO_AUTHORIZE");
+    if (env_mode != nullptr && std::strcmp(env_mode, "never_pull") == 0) {
+        return;
+    }
     for (;;) {
         libliui_agency_authorization *auth = nullptr;
         if (libliui_agency_server_next_authorization(server, &auth) !=
@@ -83,6 +92,10 @@ static void drain_authorizations(libliui_agency_server *server) {
             break;
         }
         const char *mode = std::getenv("LIBLIUI_HELLO_AUTHORIZE");
+        if (mode != nullptr && std::strcmp(mode, "never") == 0) {
+            libliui_agency_authorization_destroy(auth);
+            continue;
+        }
         const bool allow =
             mode != nullptr && std::strcmp(mode, "deny") != 0;
         std::uint32_t caps = auth->requested_capabilities;
@@ -175,6 +188,13 @@ int main(int argc, char **argv) {
     server_desc.socket_path = argv[1];
     server_desc.grant = &grant;
     server_desc.max_clients = 4;
+    if (const char *mc = std::getenv("LIBLIUI_MAX_CLIENTS")) {
+        server_desc.max_clients = static_cast<std::uint32_t>(std::atoi(mc));
+    }
+    if (const char *pt = std::getenv("LIBLIUI_PENDING_AUTH_TIMEOUT_MS")) {
+        server_desc.pending_auth_timeout_ms =
+            static_cast<std::uint32_t>(std::strtoul(pt, nullptr, 10));
+    }
     const char *hello_authorize =
         std::getenv("LIBLIUI_HELLO_AUTHORIZE");
     if (hello_authorize != nullptr) {

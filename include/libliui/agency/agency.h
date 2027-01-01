@@ -445,11 +445,14 @@ typedef struct libliui_agency_peer {
 } libliui_agency_peer;
 
 /*
- * Runtime authorization hook for server connections. The host may ask the
- * user and return OK to create a Session or any other result to reject the
- * peer. It runs once per accepted connection on the serve thread with the
- * requested server grant (NULL for the development full-authority path).
- * Rejected peers never receive a Session and are closed immediately.
+ * Synchronous runtime authorization hook for server connections (non-AT_HELLO
+ * path). It runs inline on the server driver thread (inside server_poll_once
+ * accept drain, without holding server locks) and must return quickly:
+ * NO blocking IO, NO modal UI prompts. Callbacks taking > 20 ms emit a WARN
+ * diagnostic to stderr. For slow or interactive user consent, use
+ * LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO instead. It receives the requested
+ * server grant (NULL for the development full-authority path) and returns
+ * LIBLIUI_RESULT_OK to accept or any other value to reject and close the peer.
  */
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_authorize_fn)(
     void *userdata, const libliui_agency_peer *peer,
@@ -491,6 +494,13 @@ typedef struct libliui_agency_server_desc {
     libliui_agency_authorize_fn authorize;
     void *authorize_userdata;
     uint32_t flags; /* libliui_agency_server_flag */
+    /* AT_HELLO pending authorization TTL in milliseconds. 0 (or an omitted
+     * trailing field) selects the default of 60000 ms (60 s). When a pending
+     * hello exceeds this TTL without a decision, the server erases its pending
+     * authorization/delivered/decision entries, sends an error with
+     * error.data.reason == "authorization_expired", and closes after flush
+     * (close_after_flush), releasing the max_clients slot. */
+    uint32_t pending_auth_timeout_ms;
 } libliui_agency_server_desc;
 
 /*
@@ -502,7 +512,14 @@ typedef struct libliui_agency_server_desc {
  * from the UI thread; the server applies the decision on its poll/serve path
  * and wakes a blocked serve(). An allowed capability set can only reduce the
  * request; the server intersects it with requested_capabilities. Unknown or
- * expired request ids return LIBLIUI_RESULT_INVALID_STATE.
+ * expired request ids return LIBLIUI_RESULT_INVALID_STATE: here "expired"
+ * means the pending hello was reaped after exceeding pending_auth_timeout_ms
+ * (the client receives authorization_expired and the pending map entries are
+ * removed) or was already decided. While a hello is pending, the server sends
+ * a session.authorization_pending notification (params.timeout_ms) once the
+ * hello is accepted, answers non-hello requests with a waiting-for-
+ * authorization error without dropping the connection, and rejects duplicate
+ * session.hello attempts.
  */
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_server_next_authorization(libliui_agency_server *server,

@@ -391,7 +391,7 @@ set_target_properties(libliui_agency PROPERTIES
     EXPORT_NAME agency
     OUTPUT_NAME libliui_agency
     VERSION ${PROJECT_VERSION}
-    SOVERSION 2)
+    SOVERSION 3)
 target_compile_features(libliui_agency PUBLIC cxx_std_26)
 target_compile_definitions(libliui_agency PRIVATE LIBLIUI_AGENCY_BUILD=1)
 target_include_directories(libliui_agency

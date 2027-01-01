@@ -25,7 +25,7 @@ def connect(path: str, deadline: float) -> socket.socket:
     raise TimeoutError(f"no Unix socket listener at {path}")
 
 
-def hello(sock: socket.socket) -> dict:
+def hello(sock: socket.socket) -> tuple[dict, list[dict]]:
     request = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -44,10 +44,22 @@ def hello(sock: socket.socket) -> dict:
         },
     }
     sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
-    line = sock.makefile("r", encoding="utf-8", newline="\n").readline()
-    if not line:
-        raise RuntimeError("authorization hello closed the connection")
-    return json.loads(line)
+    notes: list[dict] = []
+    buf = b""
+    sock.settimeout(5)
+    while True:
+        while b"\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise RuntimeError("authorization hello closed the connection")
+            buf += chunk
+        line, buf = buf.split(b"\n", 1)
+        obj = json.loads(line.decode("utf-8"))
+        if obj.get("method") and "id" not in obj:
+            notes.append(obj)
+            continue
+        if obj.get("id") == 1:
+            return obj, notes
 
 
 def run_mode(fixture: str, mode: str, driver: str) -> int:
@@ -66,7 +78,11 @@ def run_mode(fixture: str, mode: str, driver: str) -> int:
         sock = None
         try:
             sock = connect(path, time.monotonic() + 5)
-            response = hello(sock)
+            response, notes = hello(sock)
+            pending_notes = [n for n in notes if n.get('method') == 'session.authorization_pending']
+            if mode != 'deny' and not pending_notes:
+                print(f'missing session.authorization_pending notification: {notes}', file=sys.stderr)
+                return 1
             if mode == "deny":
                 if response.get("error", {}).get("code") != -32001:
                     print(f"deny did not produce -32001: {response}", file=sys.stderr)

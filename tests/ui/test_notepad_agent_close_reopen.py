@@ -89,6 +89,14 @@ class SockReader:
     def get(self, timeout=6.0) -> dict:
         return self.q.get(timeout=timeout)
 
+    def get_response(self, rid: int, timeout: float = 6.0) -> dict:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            obj = self.q.get(timeout=max(0.05, deadline - time.monotonic()))
+            if obj.get("id") == rid and "method" not in obj:
+                return obj
+        raise TimeoutError(f"response id={rid} not received")
+
 
 def send_hello(sock: socket.socket, rid: int):
     sock.sendall(
@@ -238,7 +246,7 @@ def main() -> int:
                 time.sleep(0.35)
 
             for sock_r, rid in ((r1, 101), (r2, 202), (r3, 303)):
-                msg = sock_r.get(timeout=6.0)
+                msg = sock_r.get_response(rid, timeout=6.0)
                 assert msg.get("id") == rid, f"wrong response id: {msg}"
                 caps = msg.get("result", {}).get("capabilities")
                 assert isinstance(caps, list) and len(caps) > 0, f"client {rid} not approved: {msg}"
@@ -254,7 +262,7 @@ def main() -> int:
             send_hello(s4, 404)
             allow4 = wait_for(app, is_allow_button, timeout=5.0)
             assert allow4 is not None and do_named_action(allow4, "click"), "4th allow click failed"
-            msg4 = r4.get(timeout=6.0)
+            msg4 = r4.get_response(404, timeout=6.0)
             assert msg4.get("id") == 404 and msg4.get("result", {}).get("capabilities"), f"4th flow failed: {msg4}"
 
             print("Notepad close/reopen settings pending flow test passed", flush=True)

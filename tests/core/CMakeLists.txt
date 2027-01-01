@@ -573,6 +573,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_agency_authorize_hello.py
             $<TARGET_FILE:libliui_agency_server_fixture>)
     set_tests_properties(agency.authorize_hello PROPERTIES TIMEOUT 30)
+    libliui_add_test(NAME agency.at_hello_ttl
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_agency_at_hello_ttl.py
+            $<TARGET_FILE:libliui_agency_server_fixture>)
+    set_tests_properties(agency.at_hello_ttl PROPERTIES TIMEOUT 60)
 endif()
 
 if(LIBLIUI_BUILD_STATIC)

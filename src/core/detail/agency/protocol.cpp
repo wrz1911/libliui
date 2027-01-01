@@ -214,7 +214,13 @@ namespace libliui::agency {
                 Json filtered = Json::array();
                 for (std::size_t i = 0; i < src.size(); ++i) {
                     if (keep[i]) {
-                        filtered.push_back(fields.is_array() ? filter_node_fields(src[i], fields) : src[i]);
+                        Json item = fields.is_array() ? filter_node_fields(src[i], fields) : src[i];
+                        if (item.is_object() && any_filter &&
+                            src[i].contains("parent") &&
+                            !item.contains("parent")) {
+                            item["parent"] = src[i]["parent"];
+                        }
+                        filtered.push_back(std::move(item));
                     }
                 }
                 snap["nodes"] = std::move(filtered);

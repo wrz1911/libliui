@@ -25,6 +25,18 @@
   宿主用 `libliui_agency_server_decide_authorization` 允许/拒绝/缩减能力；
   `libliui_agency_host_next_authorization` / `decide_authorization` 是对应
   Host 包装。`agency.authorize_hello` 覆盖 poll 与 serve 两种驱动；
+- **AT_HELLO 超时与挂起期回执（P3-G，`libliui_agency` `SOVERSION` 2→3）**：
+  `server_desc` `struct_size` 尾部新增 `pending_auth_timeout_ms`（`uint32_t`，默认 0→60000ms 即 60s）。
+  客户端 `session.hello` 进入 pending 后先收到服务端 notification `session.authorization_pending`
+  （`params.timeout_ms`）；等待期间非 `hello` 请求收到 `error.data.reason=authorization_pending`
+  提示且连接保持不断开；重复 `session.hello` 回 `reason=duplicate_hello_pending` 错误并关闭连接；
+  超过 `pending_auth_timeout_ms` 未决策（含已被 `next_authorization` 拉走 `delivered=true` 未决的项）
+  由服务端回收器清理 `authorizations`/`authorization_decisions` 及 `delivered` 状态、回
+  `error.data.reason=authorization_expired` 错误并 `close_after_flush` 半关释放 `max_clients` 槽位；
+  此后对过期 `request_id` 调 `decide_authorization` 返回 `INVALID_STATE`（`expired` 语义与头注释一致）。
+  满槽拒绝先发 `reason=server_busy` JSON 错误再半关关闭；同步 `authorize` 回调在驱动线程执行
+  （契约禁止阻塞 IO/弹窗），耗时 >20ms 向 stderr 打 WARN；`session_serve_unix` accept 加 15s 超时
+  （定位内部短连接辅助用途）；`server_create` 在 `bind` 前自动创建缺失父目录（新建 `0700`）并校验属主。
   Notepad 已用 `--agency SOCKET` + 设置面板三档颗粒度选择接入该流程
   （B-559/B-565）；选择关闭时通过 `disconnect_all` 断开已有 Session（B-560）；审批面板使用
   `LIBLIUI_AGENCY_NODE_HOST_ONLY` 标记，Agent Session 不可见也不可 act，AT-SPI

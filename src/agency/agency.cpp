@@ -1,11 +1,13 @@
 #include "libliui/agency/agency.h"
 
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <filesystem>
 #include <deque>
 #include <memory>
 #include <unordered_map>
@@ -695,6 +697,7 @@ struct libliui_agency_server_client {
     libliui_agency_session *session = nullptr;
     std::uint64_t id = 0;
     std::uint64_t pending_authorization = 0;
+    std::int64_t pending_started_ms = 0;
     std::string pending_hello;
     std::string pending_profile;
     std::uint32_t pending_profile_bit = 0;
@@ -720,6 +723,7 @@ struct libliui_agency_server_client {
 
 struct PendingAuthorization {
     std::uint64_t client_id = 0;
+    std::int64_t created_ms = 0;
     libliui_agency_peer peer{};
     std::string profile;
     std::uint32_t requested_capabilities = 0;
@@ -747,6 +751,7 @@ struct libliui_agency_server {
     libliui_agency_authorize_fn authorize = nullptr;
     void *authorize_userdata = nullptr;
     bool authorize_at_hello = false;
+    std::uint32_t pending_auth_timeout_ms = 60000;
     std::atomic<bool> stop_requested{false};
     std::atomic<bool> disconnect_all_requested{false};
     std::atomic<bool> serving{false};
@@ -842,6 +847,26 @@ namespace {
                                {"error", Json{{"code", code}, {"message", message}}}}
                               .dump();
         queue_resp_line(client, std::move(out));
+    }
+
+    void push_client_error_reason_line(libliui_agency_server_client &client,
+                                       const Json &id, int code,
+                                       const std::string &message,
+                                       const std::string &reason) {
+        std::string out = Json{
+            {"jsonrpc", "2.0"},
+            {"id", id},
+            {"error", Json{{"code", code},
+                           {"message", message},
+                           {"data", Json{{"reason", reason}}}}}}
+            .dump();
+        queue_resp_line(client, std::move(out));
+    }
+
+    void queue_note_line(libliui_agency_server_client &client, std::string line) {
+        if (line.empty() || line.back() != '\n') line.push_back('\n');
+        client.note_bytes += line.size();
+        client.note_q.push_back(std::move(line));
     }
 
     bool enqueue_server_payload(libliui_agency_server_client &client,
@@ -1095,10 +1120,28 @@ namespace {
                               libliui_agency_server_client &client,
                               std::string line) {
         if (client.pending_authorization != 0) {
-            push_client_error_line(client,
-                                  request_id_from_line(line), -32001,
-                                  "authorization already pending");
-            client.close_after_flush = true;
+            Json id = request_id_from_line(line);
+            std::string method;
+            try {
+                const Json parsed = Json::parse(line);
+                if (parsed.is_object() && parsed.contains("method") &&
+                    parsed["method"].is_string()) {
+                    method = parsed["method"].get<std::string>();
+                }
+            } catch (const std::exception &) {
+            }
+            if (method == "session.hello") {
+                push_client_error_reason_line(
+                    client, id, -32001,
+                    "duplicate session.hello while authorization pending",
+                    "duplicate_hello_pending");
+                mark_close_after_flush(client);
+            } else {
+                push_client_error_reason_line(
+                    client, id, -32001,
+                    "authorization pending: waiting for host decision",
+                    "authorization_pending");
+            }
             return true;
         }
         Json request;
@@ -1128,6 +1171,7 @@ namespace {
             std::lock_guard lock(server->authorization_mutex);
             PendingAuthorization pending;
             pending.client_id = client.id;
+            pending.created_ms = steady_ms_now();
             pending.peer = client.peer;
             pending.profile = info.profile;
             pending.requested_capabilities = info.requested_capabilities;
@@ -1141,7 +1185,66 @@ namespace {
         client.pending_requested_capabilities = info.requested_capabilities;
         client.pending_offered_capabilities = info.offered_capabilities;
         client.pending_authorization = authorization_id;
+        client.pending_started_ms = steady_ms_now();
+        const Json note = Json{
+            {"jsonrpc", "2.0"},
+            {"method", "session.authorization_pending"},
+            {"params", Json{{"request_id", authorization_id},
+                            {"timeout_ms", server->pending_auth_timeout_ms}}}};
+        queue_note_line(client, note.dump());
+        (void)flush_server_client(client);
         return true;
+    }
+
+    void expire_pending_authorizations(libliui_agency_server *server) {
+        const std::int64_t now = steady_ms_now();
+        const std::int64_t ttl = static_cast<std::int64_t>(server->pending_auth_timeout_ms);
+        for (libliui_agency_server_client &client : server->clients) {
+            if (client.session != nullptr || client.pending_authorization == 0 ||
+                client.close_after_flush || client.closing) {
+                continue;
+            }
+            if (ttl <= 0 || now - client.pending_started_ms < ttl) {
+                continue;
+            }
+            const std::uint64_t authorization_id = client.pending_authorization;
+            const std::string hello_line = client.pending_hello;
+            {
+                std::lock_guard lock(server->authorization_mutex);
+                server->authorizations.erase(authorization_id);
+                server->authorization_decisions.erase(authorization_id);
+            }
+            client.pending_authorization = 0;
+            client.pending_hello.clear();
+            client.pending_profile.clear();
+            client.pending_profile_bit = 0;
+            client.pending_requested_capabilities = 0;
+            client.pending_offered_capabilities = 0;
+            push_client_error_reason_line(
+                client, request_id_from_line(hello_line), -32001,
+                "authorization_expired: pending hello authorization timed out",
+                "authorization_expired");
+            mark_close_after_flush(client);
+            (void)flush_server_client(client);
+        }
+    }
+
+    int pending_auth_ttl_timeout_ms(const libliui_agency_server *server, int current_timeout) {
+        const std::int64_t now = steady_ms_now();
+        const std::int64_t ttl = static_cast<std::int64_t>(server->pending_auth_timeout_ms);
+        int best = current_timeout;
+        for (const libliui_agency_server_client &client : server->clients) {
+            if (client.session != nullptr || client.pending_authorization == 0 ||
+                client.close_after_flush || client.closing) {
+                continue;
+            }
+            std::int64_t remain = ttl - (now - client.pending_started_ms);
+            if (remain < 1) remain = 1;
+            if (remain > 2147483647LL) remain = 2147483647LL;
+            const int r = static_cast<int>(remain);
+            if (best < 0 || r < best) best = r;
+        }
+        return best;
     }
 
     void apply_pending_authorizations(libliui_agency_server *server) {
@@ -1504,7 +1607,9 @@ namespace {
             }
         }
 
+        expire_pending_authorizations(server);
         int effective_timeout = timeout_ms;
+        effective_timeout = pending_auth_ttl_timeout_ms(server, effective_timeout);
         if (has_closing_flush) {
             if (effective_timeout < 0 || effective_timeout > 200) effective_timeout = 200;
         }
@@ -1560,6 +1665,14 @@ namespace {
                         continue;
                     }
                     if (clients.size() >= server->max_clients) {
+                        const std::string busy = Json{
+                            {"jsonrpc", "2.0"}, {"id", nullptr},
+                            {"error", Json{{"code", -32005},
+                                           {"message", "server busy: max_clients reached"},
+                                           {"data", Json{{"reason", "server_busy"}}}}}}
+                            .dump() + "\n";
+                        (void)::send(fd, busy.data(), busy.size(), MSG_DONTWAIT);
+                        (void)::shutdown(fd, SHUT_WR);
                         ::close(fd);
                         continue;
                     }
@@ -1571,10 +1684,17 @@ namespace {
                         const libliui_agency_grant *requested =
                             server->has_grant ? &server->grant : nullptr;
                         libliui_result decision = LIBLIUI_RESULT_UNSUPPORTED;
+                        const std::int64_t auth_t0 = steady_ms_now();
                         try {
                             decision = server->authorize(server->authorize_userdata, &peer, requested);
                         } catch (...) {
                             decision = LIBLIUI_RESULT_INTERNAL;
+                        }
+                        const std::int64_t auth_ms = steady_ms_now() - auth_t0;
+                        if (auth_ms > 20) {
+                            std::cerr << "WARN [agency] authorize callback took "
+                                      << auth_ms
+                                      << "ms (>20ms) on the server driver thread; use AUTHORIZE_AT_HELLO for slow/interactive decisions\n";
                         }
                         if (decision != LIBLIUI_RESULT_OK) {
                             ::close(fd);
@@ -1648,6 +1768,7 @@ namespace {
                     break;
                 }
             }
+            expire_pending_authorizations(server);
             apply_pending_authorizations(server);
             push_all_clients(server);
             // 高低水位迟滞恢复/暂停读（内核背压）
@@ -2908,8 +3029,29 @@ libliui_result libliui_agency_session_serve_unix(
         ::unlink(socket_path);
         return LIBLIUI_RESULT_PLATFORM;
     }
+    const auto accept_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     int client_fd = -1;
     for (;;) {
+        const auto now = std::chrono::steady_clock::now();
+        const auto remain_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            accept_deadline - now).count();
+        if (remain_ms <= 0) {
+            session->fail("accept timed out after 15000 ms");
+            ::close(listen_fd);
+            ::unlink(socket_path);
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        struct pollfd pfd {};
+        pfd.fd = listen_fd;
+        pfd.events = POLLIN;
+        const int pr = ::poll(&pfd, 1, static_cast<int>(remain_ms));
+        if (pr < 0 && errno == EINTR) continue;
+        if (pr == 0) {
+            session->fail("accept timed out after 15000 ms");
+            ::close(listen_fd);
+            ::unlink(socket_path);
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
         client_fd = ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
         if (client_fd >= 0 || errno != EINTR) break;
     }
@@ -3067,6 +3209,14 @@ libliui_result libliui_agency_server_create(
             sizeof(desc->flags)) {
         authorize_flags = desc->flags;
     }
+    std::uint32_t pending_auth_timeout_ms = 60000;
+    if (desc->struct_size >=
+        offsetof(libliui_agency_server_desc, pending_auth_timeout_ms) +
+            sizeof(desc->pending_auth_timeout_ms)) {
+        if (desc->pending_auth_timeout_ms != 0) {
+            pending_auth_timeout_ms = desc->pending_auth_timeout_ms;
+        }
+    }
     libliui_agency_grant grant {};
     bool has_grant = false;
     if (desc->grant != nullptr) {
@@ -3092,9 +3242,36 @@ libliui_result libliui_agency_server_create(
         server->authorize_at_hello =
             (authorize_flags &
              LIBLIUI_AGENCY_SERVER_AUTHORIZE_AT_HELLO) != 0;
+        server->pending_auth_timeout_ms = pending_auth_timeout_ms;
         server->grant = grant;
         server->has_grant = has_grant;
 
+        {
+            const std::string spath = desc->socket_path;
+            const std::size_t slash = spath.rfind('/');
+            if (slash != std::string::npos && slash > 0) {
+                const std::string parent = spath.substr(0, slash);
+                struct stat pst {};
+                if (::stat(parent.c_str(), &pst) != 0) {
+                    if (errno != ENOENT) {
+                        return LIBLIUI_RESULT_PLATFORM;
+                    }
+                    std::error_code fec;
+                    std::filesystem::create_directories(parent, fec);
+                    if (fec) {
+                        return LIBLIUI_RESULT_PLATFORM;
+                    }
+                    if (::chmod(parent.c_str(), 0700) != 0) {
+                        return LIBLIUI_RESULT_PLATFORM;
+                    }
+                } else if (!S_ISDIR(pst.st_mode)) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                } else if (pst.st_uid != ::geteuid() &&
+                           (pst.st_mode & S_ISVTX) == 0) {
+                    return LIBLIUI_RESULT_PLATFORM;
+                }
+            }
+        }
         libliui_result stale_result = LIBLIUI_RESULT_OK;
         if (!remove_stale_socket(desc->socket_path, stale_result)) {
             return stale_result;
@@ -3365,8 +3542,14 @@ libliui_result libliui_agency_server_next_authorization(
     }
     *out = nullptr;
     std::lock_guard lock(server->authorization_mutex);
+    const std::int64_t now_ms = steady_ms_now();
     for (auto &[request_id, pending] : server->authorizations) {
         if (pending.delivered) {
+            continue;
+        }
+        if (server->pending_auth_timeout_ms > 0 &&
+            now_ms - pending.created_ms >=
+                static_cast<std::int64_t>(server->pending_auth_timeout_ms)) {
             continue;
         }
         auto *authorization = static_cast<libliui_agency_authorization *>(

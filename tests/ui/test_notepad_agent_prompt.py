@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+_SOCK_BUFS: dict[int, bytes] = {}
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -58,14 +60,22 @@ def connect(path: str, deadline: float) -> socket.socket:
 
 
 def read_message(sock: socket.socket) -> dict:
-    buffer = b""
+    buf = _SOCK_BUFS.get(id(sock), b"")
     sock.settimeout(5)
-    while b"\n" not in buffer:
-        chunk = sock.recv(4096)
-        if not chunk:
-            raise RuntimeError("request closed the connection")
-        buffer += chunk
-    return json.loads(buffer.split(b"\n", 1)[0].decode("utf-8"))
+    while True:
+        while b"\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise RuntimeError("request closed the connection")
+            buf += chunk
+        line, buf = buf.split(b"\n", 1)
+        _SOCK_BUFS[id(sock)] = buf
+        obj = json.loads(line.decode("utf-8"))
+        if isinstance(obj, dict) and "method" in obj and "id" not in obj:
+            continue
+        return obj
+
+
 
 
 def do_named_action(node, name: str) -> bool:

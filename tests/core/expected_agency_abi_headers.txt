@@ -107,6 +107,7 @@ header libliui/agency/agency.h
     field authorize : libliui_agency_authorize_fn @byte=32
     field authorize_userdata : void * @byte=40
     field flags : uint32_t @byte=48
+    field pending_auth_timeout_ms : uint32_t @byte=52
   struct libliui_agency_session incomplete
   struct libliui_agency_world incomplete
   struct libliui_agency_world_desc size=24 align=8

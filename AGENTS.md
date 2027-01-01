@@ -49,7 +49,7 @@
   Windows 仅保留评估，macOS 无限期延后。公共库语言与接口：`libliui_core`/`libliui_ui`/`libliui_agency` 等以 C ABI（`.h`）为二进制边界，
   C++26 封装（`.hpp`）为源码级 API；公共 C 头不得暴露 Wayland/Vulkan/systemd 类型，需同时通过 C11 与 C++26 编译。
 - **版本与 SOVERSION**：`CMakeLists.txt` 为 `project(libliui VERSION 0.1.0)`（`PROJECT_VERSION_MAJOR = 0`）。
-  - `SOVERSION = 2` 的 1 个库：`libliui_agency`（0.3 批次从 1 升 2：result 回调加 `out_error_message`、新增 `set_error_message`）；`SOVERSION = 1` 的 3 个库：`libliui_agency_host`、`libliui_net`、`libliui_unix`；
+  - `SOVERSION = 3` 的 1 个库：`libliui_agency`（0.3 批次从 1 升 2：result 回调加 `out_error_message`、新增 `set_error_message`；P3-G 从 2 升 3：`server_desc` 尾部加 `pending_auth_timeout_ms` 默认 60s）；`SOVERSION = 1` 的 3 个库：`libliui_agency_host`、`libliui_net`、`libliui_unix`；
   - 其余公共库（`libliui_core`、`libliui_ui`、`libliui_agency_atspi`、`libliui_ui_agency`、`libliui_canvas_agency`、image/icons/desktop/tray/media_* 等）
     均 `SOVERSION ${PROJECT_VERSION_MAJOR}`（即 0）。生成 `.so` 文件名形如 `liblibliui_<name>.so.<N>`（双 `lib` 前缀）。
 - **协议版本**：Agency / LAP = **`libliui-agency/0.3`**（`hello` 强校验 protocol 与 `push/lease/diff/blob_chunk` features，0.2/0.1 回 `-32602`）；
