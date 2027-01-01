@@ -252,7 +252,7 @@
 ### 批次 F3（P0 · 第 3 批）：统一 Python testkit、虚拟 KWin 安全沙箱、最小复现包 v1 与日志接线补齐（零 ABI / 零协议）
 
 - **对应差距**：AF-02（GUI 桌面隔离）、AF-03、AF-04（复现包与日志接线）。
-- **状态**：⬜ 待实施（建议紧跟 F2，复用 F2 的 `LapClient`）。
+- **状态**：✅ 已完成（主实现 commit `6feb1e7`，2027-01-02）。
 - **施工图**：
   1. **新建共享测试底座 `tests/testkit/`**：
      - `kwin_sandbox.py`：`VirtualKWinSandbox` context manager——精确临时目录、唯一 socket 名、可执行 wrapper、`Popen(kwin_wayland --virtual ..., stdin=DEVNULL, start_new_session=True)`、env 去掉 `WAYLAND_DISPLAY` 设 `XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS`、等 socket 就绪超时打印日志尾部、退出按进程组 SIGTERM→SIGKILL 并精确清理。输出干净 `wrapped_env()`。
@@ -267,6 +267,13 @@
   - 录制一个含模型调用与 `act` 的复现包，在全新临时目录重放后关键 World 状态与 token 台账对账误差为 0；
   - 一次故意断流测试中，journal/stderr 日志里同一 `turn_id`/`session_id` 能把模型请求、重试与断流串成一条链（不用肉眼猜时间戳）；
   - 三个示范脚本平均行数减少 40% 以上。
+
+  **实测记录（2027-01-02）**：
+  - **桌面隔离铁证**：外层故意设 `WAYLAND_DISPLAY=wayland-1` 与干扰环境变量跑迁移后的 `test_jing_smoke.py`/`test_jing_contract.py`/`test_jing_agency.py`，三者内部均通过 `sb.assert_process_on_sandbox(pid)` 验证被测景进程 `WAYLAND_DISPLAY` 等于私有沙箱 socket（绝非 `wayland-1`），正式 `jing.sqlite3` mtime_ns 前后严格不变、全部 `rc=0` Passed。全量回归：无外层 Wayland 下 61 个相关 CTest（全部景 Python 测试 + `jing.agent` + `core.log_r12` + `core`/`agency` ABI 快照检查）**60 Passed + 1 如实 Skipped（`jing.atspi` 沙箱内无无障碍总线）+ 0 Failed，`rc=0`（151.19s）**——以前无 Wayland 全 SKIP 的 GUI 测试现在全部真跑。
+  - **复现包对账误差 0**：`test_jing_testkit_f3.py` 录制真实景含 `act`（composer 草稿）与 `wish.submit` 模型回合的复现包（`model_trace.jsonl`/`steps.jsonl`/`events.jsonl`/`stderr.log`/台账与摘要齐全），在全新临时沙箱回放后：`row_count` 1=1、`prompt_tokens` 13622=13622、`completion_tokens` 8=8、`total_tokens` 13630=13630，**各项差严格为 0** 且 `world_match=True`（业务消息文本与数量精确一致；含墙钟毫秒的「回合统计」卡计入节点数但不比毫秒文案）。
+  - **断流日志链串联**：故意第 1 次回 503、第 2 次 SSE 中途 TCP RST 断流，stderr 日志中同一 `sid`/`turn`/`req`（如 `sid=17988...`、`turn=t-1`、`req=t-1-req`）完整串联 `model.request.start`（2 条）、`model.retry`（1 条）与 `model.stream_broken`（2 条），无需按时间戳肉眼猜；断流请求未被误记入假模型 `completed_requests`；`journal_query` stderr 文件回落在 `jing.agent` C++ 单测中断言通过。
+  - **示范脚本行数**：`test_jing_smoke.py` 109→61、`test_jing_agency.py` 1675→452、`test_jing_contract.py` 266→164，平均行数 683.3→225.7，**减少 67.0%**（远超 40% 目标），全部场景断言保留。毫秒参数 `JING_MODEL_FIRST_BYTE_TIMEOUT_MS=80` 配 20ms 退避实测驱动 3 次模型尝试并在 **0.34s** 内恢复成功。
+  - 增量重编全部 13 个直接编译受影响源文件的 target + `libliui_core`（含对应测试 target 防 B-746 假跑），触碰文件零新增警告；`abi_symbols`/`abi_headers` 检查确认零公共 ABI 变更。
 
 ### 批次 L1+L2（P1 · 转换层）：一次性升级到 LAP `libliui-agency/0.3`
 
@@ -384,7 +391,7 @@
 |---|---|---|---|---|---|---|
 | **F1** | 测试假安全感与契约勘误（P0，第 1 批） | 约束维护 Agent 正确性；AF-02、AF-05 | 零协议 / 零 ABI / 零 schema | M | ✅ 已完成 | `75bafb5` |
 | **F2** | `scripts/lap` Agent First 重构（P0，第 2 批） | 工具顺手、实往上达；AF-01 | 零协议变更（客户端按 LAP 0.2，L 批同步升 0.3）/ 零 ABI / 零 schema | M | ✅ 已完成 | `9fdeb4d` |
-| **F3** | 统一 testkit、KWin 沙箱、复现包与日志接线（P0，第 3 批） | 易复现、写测试不踩坑；AF-02/03/04 | 零协议 / 零 ABI / 零 schema | M~L | ⬜ 待实施 | — |
+| **F3** | 统一 testkit、KWin 沙箱、复现包与日志接线（P0，第 3 批） | 易复现、写测试不踩坑；AF-02/03/04 | 零协议 / 零 ABI / 零 schema | M~L | ✅ 已完成 | `6feb1e7` |
 | **L1+L2** | LAP `0.3` 直接度跃迁（P1） | 转换层够直接、少猜少 token；CV-01~07 | **协议 `libliui-agency/0.3`**（拒绝 0.2）；`libliui_agency` **`SOVERSION` 1→2**（`agency_host` 若改 ABI 同规则升）；schema 保持 5 | L | ⬜ 待实施 | — |
 | **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ⬜ 待实施 | — |
 | **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ⬜ 待实施 | — |
