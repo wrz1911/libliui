@@ -4899,17 +4899,13 @@ void draw_empty_state(libliui::ui::Canvas &canvas, const Rect &viewport,
                        TextRole::body, ThemeColor::text_dim, text_max_w);
 
     if (roomy) {
-        const float gap = 12.0f;
-        const float cw = std::min(172.0f, (viewport.width - 56.0f - 2.0f * gap) / 3.0f);
-        const float cards_w = 3.0f * cw + 2.0f * gap;
-        const float start_x = cx - cards_w * 0.5f;
-        const float cards_y = title_baseline + 26.0f + 30.0f;
+        const auto starter_rects = welcome_starter_card_rects(viewport);
         static const char *icons[3] = {"square-pen", "keyboard", "search"};
         static const char *titles[3] = {"编写与修改", "执行与调试", "检索与阅读"};
         static const char *subs[3] = {"写代码、改缺陷", "跑命令、看日志", "查资料、读文件"};
         for (int i = 0; i < 3; ++i) {
-            const Rect card{start_x + i * (cw + gap), cards_y, cw, 86.0f};
-            // fill 扁平浅灰信息块（非按钮描边，不误导点击）。
+            const Rect card = starter_rects[static_cast<std::size_t>(i)];
+            // 基础扁平卡片底（hover 青瓷描边与键盘焦点环由 draw_welcome_starter_overlay 同源叠加）。
             (void)canvas.fill(card, 8.0f, ThemeColor::fill);
             libliui::ui::IconDesc ic;
             ic.name = icons[i];
@@ -4930,6 +4926,32 @@ void draw_empty_state(libliui::ui::Canvas &canvas, const Rect &viewport,
 
 } // namespace
 
+std::array<Rect, 3> welcome_starter_card_rects(const Rect &viewport, bool *out_roomy) {
+    const bool roomy = viewport.width >= 540.0f && viewport.height >= 360.0f;
+    if (out_roomy != nullptr) *out_roomy = roomy;
+    if (!roomy) {
+        return {Rect{0.0f, 0.0f, 0.0f, 0.0f}, Rect{0.0f, 0.0f, 0.0f, 0.0f}, Rect{0.0f, 0.0f, 0.0f, 0.0f}};
+    }
+    const float group_h = 240.0f;
+    const float top = std::clamp(viewport.y + (viewport.height - group_h) * 0.42f,
+                                 viewport.y + 16.0f,
+                                 std::max(viewport.y + 16.0f, viewport.y + viewport.height - group_h - 16.0f));
+    const float title_baseline = top + 52.0f + 34.0f;
+    const float gap = 12.0f;
+    const float cw = std::min(172.0f, (viewport.width - 56.0f - 2.0f * gap) / 3.0f);
+    const float cards_w = 3.0f * cw + 2.0f * gap;
+    const float start_x = viewport.x + viewport.width * 0.5f - cards_w * 0.5f;
+    const float cards_y = title_baseline + 26.0f + 30.0f;
+    std::array<Rect, 3> out{};
+    for (int i = 0; i < 3; ++i) {
+        out[i] = Rect{start_x + static_cast<float>(i) * (cw + gap), cards_y, cw, 86.0f};
+    }
+    return out;
+}
+
+std::array<std::string, 3> welcome_starter_prompts() {
+    return {"帮我编写或修改代码：", "帮我运行命令并排查问题：", "帮我查找并梳理项目中的代码："};
+}
 void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const std::vector<Entry>> &entries, EntryViewCache &cache, libliui::ui::DocumentHitTester *tester, Entry::Channel channel, Rect viewport, std::string_view empty_text, float &scroll, bool &scroll_to_bottom, std::string_view session_id, 
                        const TextSelection *selection, 
                        float *scroll_target, 

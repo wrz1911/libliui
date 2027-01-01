@@ -36,6 +36,62 @@ void App::set_input_text(std::string text) {
         request_frame();
     }
 
+
+void App::apply_welcome_starter(int index) {
+        if (index < 0 || index >= 3) return;
+        const auto prompts = welcome_starter_prompts();
+        std::string base(input_text());
+        if (!base.empty() && base.back() != ' ' && base.back() != '\n') {
+            base.push_back(' ');
+        }
+        base += prompts[static_cast<std::size_t>(index)];
+        set_input_text(std::move(base));
+        if (input_edit_) {
+            const std::size_t end = input_edit_->text().size();
+            (void)input_edit_->set_selection(end, end);
+        }
+        if (!input_focused_) set_input_focus(true);
+        request_frame();
+    }
+
+void App::draw_welcome_starter_overlay(libliui::ui::Canvas &canvas) {
+        // 与 draw_entries_view 内部 no_entries（cache.entry_count()==0）调用 draw_empty_state 的条件逐帧同源。
+        welcome_starter_visible_frame_ = false;
+        welcome_starter_rects_frame_ = {Rect{0, 0, 0, 0}, Rect{0, 0, 0, 0}, Rect{0, 0, 0, 0}};
+        if (center_tab_ == CenterTab::trajectory || conversation_view_cache_.entry_count() != 0) {
+            return;
+        }
+        bool roomy = false;
+        const auto rects = welcome_starter_card_rects(conversation_viewport_rect(), &roomy);
+        if (!roomy) return;
+        welcome_starter_visible_frame_ = true;
+        welcome_starter_rects_frame_ = rects;
+        auto *cc = canvas.base().native_handle();
+        libliui_color focus_c{};
+        const bool has_focus_c = (libliui_ui_theme_color(theme_->native_handle(),
+                                                           LIBLIUI_UI_THEME_COLOR_FOCUS_RING, &focus_c) ==
+                                  LIBLIUI_RESULT_OK);
+        for (int i = 0; i < 3; ++i) {
+            const Rect &r = rects[static_cast<std::size_t>(i)];
+            const std::string node_id = "jing.welcome.starter." + std::to_string(i);
+            button_bridge_frame_.push_back(ButtonBridgeItem{node_id, node_id, r, false});
+            const bool hov = view_state_.pointer_inside && contains(r, view_state_.pointer_x, view_state_.pointer_y);
+            if (hov) {
+                libliui_color accent{};
+                if (libliui_ui_theme_color(theme_->native_handle(), LIBLIUI_UI_THEME_COLOR_ACCENT, &accent) == LIBLIUI_RESULT_OK) {
+                    (void)libliui_core_canvas_fill_rect(cc, libliui_rect{r.x, r.y, r.width, r.height},
+                                                        libliui_color{accent.r, accent.g, accent.b, 0.09f}, 8.0f);
+                }
+                (void)canvas.stroke(r, 8.0f, 1.0f, ThemeColor::accent);
+            }
+            if (view_state_.focused_control_id == node_id && has_focus_c) {
+                (void)libliui_core_canvas_stroke_rect(cc, libliui_rect{r.x - 2.0f, r.y - 2.0f,
+                                                                    r.width + 4.0f, r.height + 4.0f},
+                                                      focus_c, 10.0f, 2.0f);
+            }
+        }
+    }
+
 void App::input_clear_state() {
         if (input_edit_) {
             (void)input_edit_->set_text(std::string_view{});

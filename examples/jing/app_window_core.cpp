@@ -5256,6 +5256,17 @@ void App::handle_pointer(const PointerEvent &event) {
             return;
         }
         if (event.type == PointerEventType::press &&
+            event.button == PointerButton::left &&
+            welcome_starter_visible_frame_) {
+            for (int i = 0; i < 3; ++i) {
+                if (contains(welcome_starter_rects_frame_[static_cast<std::size_t>(i)],
+                             event.x, event.y)) {
+                    apply_welcome_starter(i);
+                    return;
+                }
+            }
+        }
+        if (event.type == PointerEventType::press &&
             event.button == PointerButton::middle) {
             if (begin_content_pan(event.x, event.y)) {
                 return;
@@ -7819,6 +7830,7 @@ void App::draw(Canvas &base, const Theme &theme) {
                           &live_conversation_entries_,
                           live_entries_generation_,
                           &App::draw_entry_image_overlay, this);
+        draw_welcome_starter_overlay(canvas);
         draw_background_tasks_strip(canvas);
 
         // FE-05 圆角 Composer 卡片容器：12px 青瓷微圆角，整张卡片承载聚焦描边，内嵌无框多行输入 + 底部紧凑工具行。

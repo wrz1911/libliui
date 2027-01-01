@@ -2407,6 +2407,8 @@ std::string ellipsize_utf8(std::string_view text,
 
 std::string file_tool_label(std::string_view name);
 
+std::array<Rect, 3> welcome_starter_card_rects(const Rect &viewport, bool *out_roomy = nullptr);
+std::array<std::string, 3> welcome_starter_prompts();
 void draw_entries_view(
                        libliui::ui::Canvas &canvas,
                        const std::shared_ptr<const std::vector<Entry>> &entries,

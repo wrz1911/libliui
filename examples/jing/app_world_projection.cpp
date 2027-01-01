@@ -853,6 +853,16 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 }
                 return finish();
             }
+            if (node_view.starts_with("jing.welcome.starter.")) {
+                const std::string_view suffix = node_view.substr(
+                    std::string_view("jing.welcome.starter.").size());
+                if (action_view == "invoke" && suffix.size() == 1 &&
+                    suffix[0] >= '0' && suffix[0] <= '2') {
+                    app->apply_welcome_starter(suffix[0] - '0');
+                    return finish();
+                }
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
             if (node_view == "jing.export") {
                 if (!app->export_conversation()) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -2246,6 +2256,16 @@ void App::sync_world() {
                          : "当前权限模式",
                      permission_text, false);
         set_button("jing.model", layout.toolbar.model, "模型: " + model_text, "当前模型与思考强度", model_text, false);
+        if (welcome_starter_visible_frame_) {
+            const char *w_names[3] = {"编写与修改", "执行与调试", "检索与阅读"};
+            const auto w_prompts = welcome_starter_prompts();
+            for (int wi = 0; wi < 3; ++wi) {
+                const std::string wid = "jing.welcome.starter." + std::to_string(wi);
+                set_button(wid.c_str(), welcome_starter_rects_frame_[static_cast<std::size_t>(wi)],
+                           w_names[wi], "在输入框填入起手提示（可继续编辑后发送）",
+                           w_prompts[static_cast<std::size_t>(wi)], false);
+            }
+        }
         set_button("jing.desktop_control", layout.toolbar.desktop_control,
                    "屏幕和键鼠控制", desktop_control_description(),
                    desktop_control_state_text(), desktop_control_opening(),
