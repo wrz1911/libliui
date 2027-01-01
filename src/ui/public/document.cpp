@@ -843,13 +843,46 @@ libliui_ui_document_draw(const libliui_ui_canvas *canvas,
                         break;
                     }
                 }
-                result = libliui_core_canvas_fill_rect(
-                    canvas->core,
-                    libliui_rect{rect.x + block.indent, box_top,
-                                 document_quote_bar, box_height},
-                    line, document_quote_bar * 0.5f);
-                if (result != LIBLIUI_RESULT_OK) {
-                    break;
+                const auto is_same_quote = [&](const libliui_ui_document_block &b) {
+                    return (b.style & LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE) != 0 &&
+                           (b.style & (LIBLIUI_UI_DOCUMENT_BLOCK_TABLE |
+                                       LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE)) == 0 &&
+                           b.indent == block.indent;
+                };
+                const bool prev_quote_joined =
+                    i > 0 && is_same_quote(desc->blocks[i - 1]);
+                if (!prev_quote_joined) {
+                    // 连续同层级 QUOTE 块链合并画一根贯穿竖线（测量与文字坐标完全不动），
+                    // 总高度精确止于链末块 box_bottom（不含链末块 spacing_after）。
+                    float chain_h = box_height;
+                    for (std::uint32_t j = i + 1; j < desc->block_count; ++j) {
+                        const auto &nb = desc->blocks[j];
+                        if (!is_same_quote(nb)) break;
+                        const BlockInset nin = block_inset(block_style(nb));
+                        libliui_core_text_layout nl{};
+                        nl.struct_size = sizeof(nl);
+                        float bh = nin.top + nin.bottom + 16.0f;
+                        if (nb.run_count != 0) {
+                            std::vector<libliui_core_text_run> nruns;
+                            if (build_runs(canvas->theme, nb, nruns) == LIBLIUI_RESULT_OK &&
+                                libliui_core_canvas_measure_text_runs(
+                                    canvas->core, nruns.data(),
+                                    static_cast<std::uint32_t>(nruns.size()),
+                                    block_text_width(nb, nin, rect.width),
+                                    &nl) == LIBLIUI_RESULT_OK) {
+                                bh = nin.top + nl.height + nin.bottom;
+                            }
+                        }
+                        chain_h += nb.spacing_before + bh;
+                    }
+                    result = libliui_core_canvas_fill_rect(
+                        canvas->core,
+                        libliui_rect{rect.x + block.indent, box_top,
+                                     document_quote_bar, chain_h},
+                        line, document_quote_bar * 0.5f);
+                    if (result != LIBLIUI_RESULT_OK) {
+                        break;
+                    }
                 }
             }
             result = draw_inline_code_backgrounds(

@@ -5468,6 +5468,25 @@ void polish_entry_code_headers(
         blocks[i].pad_y = 9.0f;
         blocks[i].spacing_before = 0.0f;
     }
+
+    // 多段落引用呼吸微调：整组引用作为一个视觉单元，组首留 8px、组内段间紧凑、组末 10px 与后续正文拉开界限。
+    for (std::size_t i = 0; i < blocks.size(); ++i) {
+        libliui::ui::DocumentBlock &b = blocks[i];
+        if ((b.style & LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE) == 0 ||
+            (b.style & (LIBLIUI_UI_DOCUMENT_BLOCK_TABLE | LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE)) != 0) {
+            continue;
+        }
+        const auto same_q = [&](const libliui::ui::DocumentBlock &x) {
+            return (x.style & LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE) != 0 &&
+                   (x.style & (LIBLIUI_UI_DOCUMENT_BLOCK_TABLE | LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE)) == 0 &&
+                   x.indent == b.indent;
+        };
+        const bool has_prev_q = i > 0 && same_q(blocks[i - 1]);
+        const bool has_next_q = i + 1 < blocks.size() && same_q(blocks[i + 1]);
+        if (!has_prev_q) b.spacing_before = 8.0f;
+        else b.spacing_before = 4.0f;
+        b.spacing_after = has_next_q ? 4.0f : 10.0f;
+    }
 }
 
 LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
