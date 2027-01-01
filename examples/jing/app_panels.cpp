@@ -2352,6 +2352,8 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
             Rect{panel.x, panel.y, kSettingsNavWidth, panel.height},
             0.0f, ThemeColor::bg);
         (void)canvas.fill(
+            Rect{panel.x + kSettingsNavWidth, panel.y, std::max(0.0f, panel.width - kSettingsNavWidth), panel.height}, 0.0f, jing_dialog_bg_token(*theme_));
+        (void)canvas.fill(
             Rect{panel.x + kSettingsNavWidth, panel.y, 1.0f, panel.height},
             0.0f, ThemeColor::line);
         (void)canvas.base().pop_clip();
@@ -2426,8 +2428,9 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
 
         // 分组卡片与行分隔线绘制小工具。
         const auto card_box = [&](const Rect &card) {
-            (void)canvas.fill(card, 10.0f, ThemeColor::elevated);
-            (void)canvas.stroke(card, 10.0f, 1.0f, ThemeColor::line);
+            (void)canvas.fill(card, 10.0f, jing_dialog_card_token(*theme_));
+            (void)canvas.stroke(card, 10.0f, 1.0f,
+                                jing_dialog_card_edge_token(*theme_));
         };
         const auto card_group = [&](const Rect &card,
                                     std::string_view heading) {
@@ -2440,7 +2443,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
         const auto row_sep = [&](const Rect &card, float offset) {
             (void)canvas.fill(Rect{card.x + 16.0f, card.y + offset,
                                    std::max(0.0f, card.width - 32.0f), 1.0f},
-                              0.0f, ThemeColor::line);
+                              0.0f, jing_dialog_card_edge_token(*theme_));
         };
         const auto btn = [&](const Rect &r, std::string label,
                              libliui::ui::ButtonKind kind, bool disabled) {

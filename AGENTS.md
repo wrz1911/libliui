@@ -886,6 +886,14 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     的错位画面——凡脚本改文件必须显式检查 exitCode == 0 与 stderr 无 Traceback，函数切片用配对花括号匹配。另确认 lap 模块的
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 
+- 景弹层双主题三级明度阶梯统一（2027-01-01，UI 精致化长期目标第 7 批）：
+  - **前人经验来源（动手前调研）**：① cc-skills《Dark mode and theming》<https://raw.githubusercontent.com/samber/cc-skills/HEAD/skills/frontend-design-deslop/references/dark-mode.md>——「深色不是浅色的反色；绝不用纯黑底（L8–12%）与纯白字；**Elevation via lightness**：越深底层越暗，cards 抬升一档、modals 抬到更高档（每级明度 +3~4），阴影为辅；深色边框应比所在表面略亮」；② ai-toolkit《Design System Compliance Check》<https://raw.githubusercontent.com/ravnhq/ai-toolkit/main/skills/design/design-variations/references/design-system-compliance.md>（间距 4/8 尺度、内边距对称、同层级深度策略一致）。
+  - **对应本项目真问题**：青瓷色板中 `bg=#10151A`、`surface=#161C22`（中栏主底）、`elevated=#1D252D`、`fill=#232D36`、`surface_edge=#2A3641`。第 2 批列表弹层、第 1 批设置页右画布与第 6 批提问卡外框都填了 `bg`，浅色下「外灰 `#F1F4F6` 内白 `#FFFFFF`」很美，但深色下弹层底色 `#10151A` 比它盖着的中栏 `#161C22` 还暗，实拍像凹下去的黑窟窿、内卡浮在黑坑上；且 `line=#222C35` 一旦内卡用更亮底色后分隔线会隐形。
+  - **实现（只改色 token 不改任何几何矩形，draw/命中/World bounds 零变动）**：在 `app_ui_common.hpp` 加 `jing_theme_is_dark`（按 `theme.color(bg)` 实际 RGB 和 < 1.5 判定，兼容自定义 `theme.ini`）与三个 token 映射 `jing_dialog_bg_token`（深 `elevated` / 浅 `bg`）、`jing_dialog_card_token`（深 `fill` / 浅 `elevated`）、`jing_dialog_card_edge_token`（深 `surface_edge` / 浅 `line`）。应用于 `draw_list_dialog_chrome` / `draw_list_card_box`（四个列表弹层及其全部内卡、5 处内分隔线）、提问卡外框与选项卡及序号块（序号块底色用 `jing_dialog_bg_token` 保证在 `fill` 内卡上仍有对比）、设置页右侧内容画布（补一块 `jing_dialog_bg_token` 填充，左侧导航保留 `bg` 退后）与 `card_box` / `row_sep`。浅色像素完全不变；深色形成 `surface #161C22 → 弹层 elevated #1D252D → 内卡 fill #232D36` 的三级抬升阶梯。
+  - **其他扫描确认项**：全项目 `canvas.fill/stroke` 圆角 >=14 处仅剩我们统一过的 14px 弹层外框（无 16/18/20 大圆角残留）；`core::Color{1,1,1,1}` 那处是 `draw_texture` 不染色乘子而非背景色；`hit.underline=true` 是搜索关键词命中高亮而非普通链接下划线，均保持不动。
+  - **后台进程清理教训（勿用 `pkill -f 模式串` 杀当前 shell 所在组）**：`job_kill` 停后台任务只杀外层 bash 时，内部 `timeout kwin_wayland --exit-with-session` 子进程可能残留继续跑测试；清理时若写 `pkill -f "串"` 且该串也出现在当前 `bash -c` 命令行里，会把自己 shell 一并杀掉。安全做法：用 `pkill -f` 时把首字符放进字符类（如 `pkill -f "[j]ing-vk-p7tests"`）使命令行自身不匹配，或按精确 PID kill 并 `pgrep -a kwin_wayland` 复核（确认用户桌面 `wayland-1` 不受影响）。
+  - **第 7 批验证结果**：增量构建通过零新增警告；contract、host_add、ask、jobs、recovery、session_delete、smoke、agency(PNG)、atspi 共 9 项在虚拟 KWin 下全部 rc=0（零 SKIP）；浅深色实拍确认浅色无退化、深色三级抬升成立。
+
 - 景提问卡与重命名会话对话框收官精修（2027-01-01，UI 精致化长期目标第 6 批）：
   - **前人经验来源（公开规范调研）**：① Apple HIG《Alerts》<https://developer.apple.com/design/human-interface-guidelines/alerts.md>——「标题+可选说明+按钮栏，主按钮居右」——对应重命名框将「保存」放最右、「取消」紧邻其左、快捷键提示移到左侧按钮栏共线；
     ② AVI 2022《HotkeyOnTheLeft》快捷键 cue 位置与对齐研究 <https://hal.sorbonne-universite.fr/hal-03669928v1/file/AVI2022_HotkeyOnTheLeft%20%281%29.pdf>——「快捷键 cue 置于命令名左侧且左对齐更符合视觉搜索顺序」——对应选项序号小块放标题左侧 `row.x+12` 与「数字键选择」呼应，替代字符串 `1. ` 前缀；

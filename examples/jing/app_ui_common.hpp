@@ -1043,6 +1043,23 @@ struct ImageThumbInfo {
     int stride = 0;
 };
 
+// 弹层三级明度阶梯（遵循深色层级原则「越靠近用户越亮、边框略亮于所在表面」）：
+// 浅色保持经典「外灰 bg → 内白 elevated」；深色改「主界面 surface → 弹层 elevated → 内卡 fill」，
+// 避免弹层外框用 bg 导致比主界面 surface 更暗、像凹下去的黑洞。按实际 bg 亮度判深浅，兼容自定义 theme.ini。
+inline bool jing_theme_is_dark(const libliui::ui::Theme &t) {
+    const auto bg = t.color(ThemeColor::bg);
+    return bg && (bg->r + bg->g + bg->b) < 1.5f;
+}
+inline ThemeColor jing_dialog_bg_token(const libliui::ui::Theme &t) {
+    return jing_theme_is_dark(t) ? ThemeColor::elevated : ThemeColor::bg;
+}
+inline ThemeColor jing_dialog_card_token(const libliui::ui::Theme &t) {
+    return jing_theme_is_dark(t) ? ThemeColor::fill : ThemeColor::elevated;
+}
+inline ThemeColor jing_dialog_card_edge_token(const libliui::ui::Theme &t) {
+    return jing_theme_is_dark(t) ? ThemeColor::surface_edge : ThemeColor::line;
+}
+
 // 工具卡片内净排版宽度：测量高度、绘制折行、位置命中与链接命中共用同一宽度（左右精确对称内边距同源）。
 inline float entry_doc_layout_width(Entry::Kind kind, float content_width) {
     return kind == Entry::Kind::tool

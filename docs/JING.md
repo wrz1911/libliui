@@ -769,7 +769,7 @@ World 还暴露界面上的可操作控件，节点 ID 与布局同步：
   `jing.jobs.stop.<i>` 按钮（shell 停止、异步任务取消；`invoke` 只标记停止，
   不阻塞界面）、
   `jing.jobs.close`；面板最多显示 6 行；
-- 左侧栏有 `jing.archive`“冷归档”按钮，打开 `jing.archive.panel`（青瓷分组列表弹层：
+- 左侧栏有 `jing.archive`“冷归档”按钮，打开 `jing.archive.panel`（青瓷分组列表弹层（双主题三级明度阶梯：浅色外灰 `bg` 内白 `elevated`，深色由弹层 `elevated` 抬升至内卡 `fill`、边框用 `surface_edge`）：
   标题+副标题与右上角关闭按钮、白卡列表按行数自适应高度）：
   显示归档会话/事件/操作数量与热库大小，并按「标题 + 条目数与时间」双行列出归档会话（不在屏幕拼接内部 ID）；
   `jing.archive.open.<i>` 打开归档会话（触发事件移回热库），另有

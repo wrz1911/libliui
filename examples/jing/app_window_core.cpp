@@ -645,7 +645,7 @@ void App::draw_list_dialog_chrome(libliui::ui::Canvas &canvas,
             Rect{0.0f, 0.0f, window_width, window_height},
             libliui::core::Color{0.04f, 0.07f, 0.09f, 0.38f}, 0.0f);
         (void)canvas.draw_shadow(panel, 14.0f, 24.0f, ThemeColor::shadow);
-        (void)canvas.fill(panel, 14.0f, ThemeColor::bg);
+        (void)canvas.fill(panel, 14.0f, jing_dialog_bg_token(*theme_));
         (void)canvas.stroke(panel, 14.0f, 1.0f, ThemeColor::line);
         (void)canvas.fill(
             Rect{panel.x, panel.y + 86.0f, panel.width, 1.0f},
@@ -676,8 +676,9 @@ void App::draw_list_dialog_footer(libliui::ui::Canvas &canvas,
 
 void App::draw_list_card_box(libliui::ui::Canvas &canvas,
                              const Rect &card) {
-        (void)canvas.fill(card, 10.0f, ThemeColor::elevated);
-        (void)canvas.stroke(card, 10.0f, 1.0f, ThemeColor::line);
+        (void)canvas.fill(card, 10.0f, jing_dialog_card_token(*theme_));
+        (void)canvas.stroke(card, 10.0f, 1.0f,
+                            jing_dialog_card_edge_token(*theme_));
     }
 
 void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
@@ -709,7 +710,7 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
             if (index > 0) {
                 (void)canvas.fill(
                     Rect{card.x + 16.0f, r.y - 1.0f, card.width - 32.0f, 1.0f},
-                    0.0f, ThemeColor::line);
+                    0.0f, jing_dialog_card_edge_token(*theme_));
             }
             std::string title_line, detail_line;
             bool active = false;
@@ -783,7 +784,7 @@ void App::draw_archive_dialog_panel(libliui::ui::Canvas &canvas) {
             if (index > 0) {
                 (void)canvas.fill(
                     Rect{card.x + 16.0f, r.y - 1.0f, card.width - 32.0f, 1.0f},
-                    0.0f, ThemeColor::line);
+                    0.0f, jing_dialog_card_edge_token(*theme_));
             }
             draw_settings_row_text(canvas, r, 0, 2, 112.0f,
                                    session.title.empty() ? "未命名会话" : session.title,
@@ -825,7 +826,7 @@ void App::draw_operations_dialog_panel(libliui::ui::Canvas &canvas) {
             if (index > 0) {
                 (void)canvas.fill(
                     Rect{card.x + 16.0f, r.y - 1.0f, card.width - 32.0f, 1.0f},
-                    0.0f, ThemeColor::line);
+                    0.0f, jing_dialog_card_edge_token(*theme_));
             }
             draw_settings_row_text(canvas, r, 0, 2, 112.0f,
                                    op.command.empty() ? op.tool : (op.tool + "  ·  " + op.command),
@@ -870,7 +871,7 @@ void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
             if (index > 0) {
                 (void)canvas.fill(
                     Rect{card_a.x + 12.0f, r.y - 1.0f, card_a.width - 24.0f, 1.0f},
-                    0.0f, ThemeColor::line);
+                    0.0f, jing_dialog_card_edge_token(*theme_));
             }
             draw_settings_row_text(canvas, r, 0, 1, 96.0f,
                                    note.text, TextRole::label, ThemeColor::text);
@@ -900,7 +901,7 @@ void App::draw_memory_dialog_panel(libliui::ui::Canvas &canvas) {
             if (index > 0) {
                 (void)canvas.fill(
                     Rect{card_b.x + 12.0f, r.y - 1.0f, card_b.width - 24.0f, 1.0f},
-                    0.0f, ThemeColor::line);
+                    0.0f, jing_dialog_card_edge_token(*theme_));
             }
             const bool done = todo.status == "completed";
             draw_settings_row_text(canvas, r, 0, 1, 96.0f,
@@ -7496,7 +7497,7 @@ void App::draw(Canvas &base, const Theme &theme) {
                 canvas.native_handle(),
                 libliui_rect{dialog.x, dialog.y + 2.0f, dialog.width, dialog.height},
                 14.0f, 6.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
-            (void)canvas.fill(dialog, 14.0f, ThemeColor::bg);
+            (void)canvas.fill(dialog, 14.0f, jing_dialog_bg_token(*theme_));
             (void)canvas.stroke(dialog, 14.0f, 1.0f, ThemeColor::line);
             const std::string header_text = question.header.empty()
                 ? "需要你的选择" : question.header;
@@ -7535,15 +7536,15 @@ void App::draw(Canvas &base, const Theme &theme) {
                     contains(row, view_state_.pointer_x, view_state_.pointer_y);
                 // 左对齐选项卡：elevated 白卡 + 细边 + 序号小块 + 主标题/描述同行左对齐
                 (void)canvas.fill(row, 8.0f,
-                                  hovered ? ThemeColor::hover : ThemeColor::elevated);
+                                  hovered ? ThemeColor::hover : jing_dialog_card_token(*theme_));
                 (void)canvas.stroke(row, 8.0f, 1.0f,
-                                    hovered ? ThemeColor::border : ThemeColor::line);
+                                    hovered ? ThemeColor::border : jing_dialog_card_edge_token(*theme_));
                 const float num_box_h = 22.0f;
                 const float num_box_y = has_desc
                     ? (row.y + 12.0f) : (row.y + (row.height - num_box_h) * 0.5f);
                 (void)canvas.fill(
                     Rect{row.x + 12.0f, num_box_y, num_box_h, num_box_h},
-                    6.0f, ThemeColor::fill);
+                    6.0f, jing_dialog_bg_token(*theme_));
                 const std::string num_str = std::to_string(index + 1);
                 if (const auto nw = canvas.measure_text(
                         num_str, TextRole::caption, ThemeColor::text_dim)) {
