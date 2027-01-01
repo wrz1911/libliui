@@ -522,7 +522,7 @@ export JING_FETCH_ENDPOINT='https://api.deepseek.com/v1/tools/fetch' # 可选（
   `role` 保持 `tab`、ID 不变）；账号页管理 DeepSeek 登录，工作区/备份页使用系统原生目录
   选择器指定 `workspace_root` 与 `git_backup_path`；“备份”页把三类备份
   归置到分组卡片中（左栏为 Git 备份与状态备份卡片，右栏为 btrfs 快照卡片），开关项使用
-  右侧图形开关（Switch）并提供对应自动备份、历史轮换、快照与状态说明；“主机”页有“当前执行主机”行的远程连接开关
+  右侧图形开关（Switch，`toggle_knob_off` 自定义色在深色下用柔和灰白 `#BCC8D2` 圆点替代刺眼纯白，默认主题回退纯白不变）并提供对应自动备份、历史轮换、快照与状态说明；“主机”页有“当前执行主机”行的远程连接开关
   （`app_settings.remote_connections_enabled`，默认关）：关闭时不启动
   ssh 转发也不打开远程窗口，只用本机；下方“新建远程连接”输入目标 IP 或
   `user@host`，回车/点“添加主机”后后台 ssh 探测远端 hostname/runtime/uid，
@@ -530,7 +530,7 @@ export JING_FETCH_ENDPOINT='https://api.deepseek.com/v1/tools/fetch' # 可选（
   `user@ip`；探测失败时用输入主机名）；主机列表行点击打开该主机的
   `--remote-session NAME` 远程会话窗口（server/client，标题栏显示主机名；
   本机窗口始终走本机），行尾“删除”需二次确认；“恢复”页签用于
-  只读比较和用户主动恢复；
+  只读比较和用户主动恢复，无备份记录的空态显示恢复图标徽章、主/次说明与青瓷 tonal「去备份」跳转按钮（World 按钮节点 `jing.settings.recovery.go_backup` 支持 Tab 聚焦、鼠标点击与 invoke，三者统一走 `set_settings_tab(SettingsTab::backup)`，上方 `jing.settings.recovery.hint` 提示节点保持不变）；切换设置页签统一走 `App::set_settings_tab` 清理挂起确认与输入焦点状态；
 - “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
 - 登录回调写入本地 `deepseek-account.json`（0600）；
 - 登录后模型请求使用 `x-dsh-auth-token`，并附带客户端身份头；

@@ -934,6 +934,11 @@ Rect settings_recovery_hint_slot() {
 Rect settings_recovery_list_card(float card_h) {
     return settings_card_rect(140.0f, card_h);
 }
+Rect recovery_go_backup_rect() {
+    const Rect card = settings_recovery_list_card(kRecoveryEmptyCardH);
+    return Rect{card.x + card.width - 20.0f - 96.0f,
+                card.y + (card.height - 32.0f) * 0.5f, 96.0f, 32.0f};
+}
 Rect settings_recovery_detail_info_card() {
     return settings_card_rect(118.0f, 72.0f);
 }

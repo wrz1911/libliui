@@ -3006,7 +3006,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                                               ThemeColor::text_dim);
                     const std::size_t visible = std::min<std::size_t>(backups.size(), 8);
                     const Rect list_card = settings_recovery_list_card(
-                        visible == 0 ? 56.0f : static_cast<float>(visible) * 34.0f);
+                        visible == 0 ? kRecoveryEmptyCardH : static_cast<float>(visible) * 34.0f);
                     card_group(list_card, "");
                     for (std::size_t index = 0; index < visible; ++index) {
                         const Rect row = recovery_backup_row_rect(static_cast<int>(index));
@@ -3035,12 +3035,33 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                             cut, TextRole::label, ThemeColor::text);
                     }
                     if (backups.empty()) {
-                        const std::string msg = "创建 Git 备份或 btrfs 快照后会出现在这里";
-                        draw_settings_text_in_box(
-                            canvas,
-                            Rect{list_card.x + 12.0f, list_card.y + 18.0f,
-                                 list_card.width - 24.0f, 20.0f},
-                            msg, TextRole::caption, ThemeColor::text_dim);
+                        const Rect badge{list_card.x + 18.0f,
+                                         list_card.y + (list_card.height - 42.0f) * 0.5f,
+                                         42.0f, 42.0f};
+                        (void)canvas.fill(badge, 10.0f, ThemeColor::fill);
+                        if (theme_ != nullptr) {
+                            (void)canvas.base().fill_rect(
+                                badge,
+                                jing_theme_custom_color(*theme_, "accent_soft",
+                                    libliui::core::Color{0.88f, 0.95f, 0.94f, 1.0f}),
+                                10.0f);
+                        }
+                        (void)canvas.draw_icon("rotate-ccw",
+                            {badge.x + 11.0f, badge.y + 11.0f, 20.0f, 20.0f},
+                            ThemeColor::accent);
+                        const float tx = badge.x + badge.width + 14.0f;
+                        const float btn_x = recovery_go_backup_rect().x;
+                        const float tw_max = std::max(80.0f, btn_x - 14.0f - tx);
+                        const std::string main_t = fit_text_to_width(
+                            canvas, "创建 Git 备份或 btrfs 快照后会出现在这里", tw_max, TextRole::label);
+                        const std::string sub_t = fit_text_to_width(
+                            canvas, "支持 Git 备份、btrfs 快照与景状态备份", tw_max, TextRole::caption);
+                        (void)canvas.draw_text(tx, list_card.y + 42.0f, main_t,
+                                              TextRole::label, ThemeColor::text);
+                        (void)canvas.draw_text(tx, list_card.y + 66.0f, sub_t,
+                                              TextRole::caption, ThemeColor::text_dim);
+                        btn(recovery_go_backup_rect(), "去备份",
+                            libliui::ui::ButtonKind::tonal, false);
                     }
                     break;
                 }
@@ -3124,6 +3145,14 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
 
         btn(close_r, "关闭", libliui::ui::ButtonKind::secondary, false, "jing.settings.close");
     }
+
+void App::set_settings_tab(SettingsTab tab) {
+    settings_tab_ = tab;
+    snapshot_delete_pending_.clear();
+    host_input_focused_ = false;
+    set_kimi_input_focus(false);
+    host_delete_pending_.clear();
+}
 
 bool App::request_delete_archived_session(std::string_view id) {
         if (!session_store || id.empty()) {
@@ -3703,6 +3732,10 @@ bool App::settings_action(std::string_view node) {
                 return false;
             }
             start_recovery_compare(backups[*index]);
+            return true;
+        }
+        if (node == "jing.settings.recovery.go_backup") {
+            set_settings_tab(SettingsTab::backup);
             return true;
         }
         if (node == "jing.settings.recovery.back") {

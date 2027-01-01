@@ -4549,7 +4549,7 @@ void App::handle_pointer(const PointerEvent &event) {
                                 kSettingsTabKeys[
                                     static_cast<std::size_t>(index)],
                                 tab)) {
-                            settings_tab_ = tab;
+                            set_settings_tab(tab);
                             switched_tab = true;
                         }
                         break;
@@ -4762,6 +4762,10 @@ void App::handle_pointer(const PointerEvent &event) {
                                    SettingsTab::recovery &&
                                !recovery_busy_.load()) {
                         if (!recovery_backup_) {
+                            if (contains(recovery_go_backup_rect(),
+                                         event.x, event.y)) {
+                                set_settings_tab(SettingsTab::backup);
+                            } else {
                             const auto backups =
                                 recovery_backups();
                             for (int index = 0; index < 8;
@@ -4778,6 +4782,7 @@ void App::handle_pointer(const PointerEvent &event) {
                                     backups[static_cast<std::size_t>(
                                         index)]);
                                 break;
+                            }
                             }
                         } else if (contains(
                                        recovery_back_rect(),

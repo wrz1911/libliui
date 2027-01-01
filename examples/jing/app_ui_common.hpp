@@ -487,6 +487,8 @@ Rect settings_backup_state_card();
 Rect settings_backup_snapshot_card(float card_h);
 Rect settings_recovery_hint_slot();
 Rect settings_recovery_list_card(float card_h);
+Rect recovery_go_backup_rect();
+constexpr float kRecoveryEmptyCardH = 108.0f;
 Rect settings_recovery_detail_info_card();
 Rect settings_recovery_file_card();
 

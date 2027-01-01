@@ -121,7 +121,13 @@ libliui_ui_toggle_draw(const libliui_ui_canvas *canvas,
         result = libliui_ui_theme_color(
             canvas->theme, LIBLIUI_UI_THEME_COLOR_ON_ACCENT, &knob_color);
     } else {
-        knob_color = white;
+        result = libliui_ui_theme_custom_color(
+            canvas->theme, "toggle_knob_off",
+            static_cast<std::uint32_t>(sizeof("toggle_knob_off") - 1u),
+            &knob_color);
+        if (result != LIBLIUI_RESULT_OK) {
+            knob_color = white;
+        }
         result = LIBLIUI_RESULT_OK;
     }
     if (result != LIBLIUI_RESULT_OK) {

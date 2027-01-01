@@ -1399,6 +1399,7 @@ bool &permission_menu_open_ = view_state_.permission_menu_open;
 bool &account_panel_open_ = view_state_.account_panel_open;
 
 SettingsTab settings_tab_ = SettingsTab::account;
+void set_settings_tab(SettingsTab tab);
 
     // "" means the local machine; otherwise the name of a host entry in
     // app_settings.remote_hosts that shell / fs_* run against.

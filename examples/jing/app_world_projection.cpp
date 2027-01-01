@@ -1366,7 +1366,7 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 if (!settings_tab_from_key(key, tab)) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
-                app->settings_tab_ = tab;
+                app->set_settings_tab(tab);
                 return finish();
             }
             if (node_view == "jing.confirm_dialog.ok") {
@@ -4316,6 +4316,14 @@ void App::sync_world() {
                                 static_cast<int>(index)),
                             truncate_text(label, 92),
                             "打开该备份的恢复差异", backup.ref, false);
+                    }
+                    if (backups.empty()) {
+                        add_settings_button(
+                            "jing.settings.recovery.go_backup",
+                            recovery_go_backup_rect(),
+                            "去备份",
+                            "切换到备份页创建第一个备份",
+                            "", false);
                     }
                 } else {
                     const auto &backup = *recovery_backup_;
