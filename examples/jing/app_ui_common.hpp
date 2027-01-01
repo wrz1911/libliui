@@ -1337,8 +1337,9 @@ inline std::vector<DocumentRun> highlight_run(
         }
         DocumentRun hit = run;
         hit.text = text.substr(best, best_len);
-        hit.underline = true;
-        hit.color = ThemeColor::metal;
+        // 青瓷 accent 字色高亮、无下划线，与全站界面无下划线语言统一；字宽不变不引起折行跳动。
+        hit.underline = false;
+        hit.color = ThemeColor::accent;
         out.push_back(hit);
         pos = best + best_len;
     }

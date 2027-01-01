@@ -6970,13 +6970,26 @@ void App::draw(Canvas &base, const Theme &theme) {
             if (search_hits_.empty()) {
                 libliui::ui::LabelDesc empty;
                 empty.text = "没有匹配结果";
-                empty.role = TextRole::caption;
+                empty.role = TextRole::label;
                 empty.color = ThemeColor::text_dim;
+                empty.align = libliui::ui::LabelAlign::center;
                 (void)libliui::ui::draw_label(
                     canvas,
-                    {session_view.x + 10.0f, session_view.y + 8.0f,
-                    session_view.width - 20.0f, 22.0f},
+                    {session_view.x + 12.0f, session_view.y + 112.0f,
+                    session_view.width - 24.0f, 24.0f},
                     empty);
+                const float cx = session_view.x + session_view.width * 0.5f;
+                const Rect sb{cx - 19.0f, session_view.y + 58.0f, 38.0f, 38.0f};
+                (void)canvas.fill(sb, 10.0f, ThemeColor::fill);
+                (void)canvas.draw_icon("search",
+                    {sb.x + 10.0f, sb.y + 10.0f, 18.0f, 18.0f}, ThemeColor::text_dim);
+                const std::string tip = fit_text_to_width(
+                    canvas, "换个关键词或切换搜索范围试试",
+                    session_view.width - 24.0f, TextRole::caption);
+                const auto tw = canvas.measure_text(tip, TextRole::caption, ThemeColor::faint);
+                (void)canvas.draw_text(
+                    cx - (tw ? *tw : 140.0f) * 0.5f, session_view.y + 150.0f,
+                    tip, TextRole::caption, ThemeColor::faint);
             } else {
                 const float pitch = search_result_height;
                 const int total = static_cast<int>(search_hits_.size());
@@ -7003,12 +7016,19 @@ void App::draw(Canvas &base, const Theme &theme) {
                                 : hit.title;
                         const std::string time =
                             entry_time_label(hit.timestamp);
-                        std::string meta =
-                            (time.empty() ? std::string{}
-                                          : time + " · ") +
-                            (hit.channel == "system" ? "控制流" : "聊天");
-                        if (!hit.snippet.empty()) {
-                            meta += " · " + hit.snippet;
+                        // 第二行直接展示匹配上下文 snippet（仅用 HH:MM 短时间前缀，去掉占满整行的长日期与重复「聊天」字样）。
+                        const std::size_t sp = time.find_last_of(' ');
+                        const std::string hms = time.substr(sp == std::string::npos ? 0 : sp + 1);
+                        const std::string hhmm = hms.size() >= 5 ? hms.substr(0, 5) : hms;
+                        std::string snippet_flat = hit.snippet;
+                        for (char &ch : snippet_flat) {
+                            if (ch == 10 || ch == 13 || ch == 9) ch = 32;
+                        }
+                        snippet_flat = trim_copy(snippet_flat);
+                        std::string meta = hhmm;
+                        if (!snippet_flat.empty()) {
+                            if (!meta.empty()) meta += "  ";
+                            meta += snippet_flat;
                         }
                         const bool current =
                             session_store &&
@@ -7019,7 +7039,7 @@ void App::draw(Canvas &base, const Theme &theme) {
                         SidebarRowStyleInput row_in;
                         row_in.label = session_title + " · " + event_title;
                         row_in.detail = std::move(meta);
-                        row_in.icon = "message-square";
+                        row_in.icon = hit.channel == "system" ? "keyboard" : "message-square";
                         row_in.selected = current;
                         row_in.hovered = ptr_in && ptr_y >= row_screen_y &&
                             ptr_y < row_screen_y + pitch;
@@ -7094,6 +7114,20 @@ void App::draw(Canvas &base, const Theme &theme) {
                     row_in.reserve_trailing = row_in.hovered;
                     draw_sidebar_row(canvas, theme, session_view,
                                      row_top, row_in);
+                    // 仅当标题实际超宽被截断时才提供「完整标题」悬停 Tooltip（完整可见标题不弹冗余 Tip）。
+                    {
+                        const Rect vis = sidebar_session_row_visual_rect(session_view, row_top);
+                        const int sd = std::clamp(row_in.depth, 0, 4);
+                        const float tx = vis.x + 12.0f + static_cast<float>(sd) * 14.0f + 25.0f;
+                        const float re = row_in.reserve_trailing
+                            ? (vis.x + vis.width - 34.0f) : (vis.x + vis.width - 12.0f);
+                        const float mw = std::max(24.0f, re - tx);
+                        if (fit_text_to_width(canvas, row_in.label, mw, TextRole::label) != row_in.label) {
+                            tooltip_targets_frame_.emplace_back(
+                                Rect{tx - 4.0f, vis.y, mw + 8.0f, vis.height},
+                                std::string("session_title:") + summary.id, row_in.label);
+                        }
+                    }
                 }
             }
         }
