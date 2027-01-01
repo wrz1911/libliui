@@ -8,6 +8,8 @@
 
 ---
 
+> **Gitee 代码镜像**：本项目的 Gitee 同名仓库 [wrz1911/libliui](https://gitee.com/wrz1911/libliui) 仅为**纯代码镜像与托管备份**，代码自动同步自 [GitHub 主仓](https://github.com/wrz1911/libliui)，以 GitHub 为准。Gitee 侧**不支持 Pull Request（不合并代码）**；Issues 与 Wiki 可照常使用，维护者会定期查看，但**所有问题处理与代码修改均在 GitHub 主仓进行**，完成后自动同步回本镜像仓库。
+
 ## 看见：同一个 World 长出的真实窗口
 
 这两个正在真实使用的原生应用，都建立在 libliui 之上。它们长得完全不同——因为**法由框架，形由应用**；但人、读屏器与 Agent 进入的，是各自同一个语义世界。
