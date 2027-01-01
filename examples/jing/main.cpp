@@ -963,7 +963,9 @@ int run_rpc_mode(jing::AgentSettings settings,
                     break;
                 case jing::AgentEventKind::error:
                     (void)store.append(jing::Entry::Channel::conversation,
-                                       jing::Entry::Kind::error, "注意",
+                                       jing::Entry::Kind::error,
+                                       jing::app::error_event_title(
+                                           value.title, value.text),
                                        value.text);
                     break;
                 case jing::AgentEventKind::compaction:

@@ -1071,11 +1071,24 @@ inline ThemeColor jing_dialog_card_edge_token(const libliui::ui::Theme &t) {
     return jing_theme_is_dark(t) ? ThemeColor::surface_edge : ThemeColor::line;
 }
 
-// 工具卡片内净排版宽度：测量高度、绘制折行、位置命中与链接命中共用同一宽度（左右精确对称内边距同源）。
+// 错误条目语义分级：failure（真实故障，柔红语义卡）与 notice（降级/截断/锁定等提示，青瓷 accent_soft 卡）。
+enum class ErrorEntrySeverity { failure, notice };
+ErrorEntrySeverity error_entry_severity(const Entry &entry);
+std::string error_event_title(std::string_view event_title,
+                              std::string_view text);
+std::string error_entry_display_title(const Entry &entry,
+                                      ErrorEntrySeverity severity);
+
+// 条目内净排版宽度：测量高度、绘制折行、位置命中与链接命中共用同一宽度（同源）。
 inline float entry_doc_layout_width(Entry::Kind kind, float content_width) {
-    return kind == Entry::Kind::tool
-               ? std::max(40.0f, content_width - 16.0f)
-               : content_width;
+    if (kind == Entry::Kind::tool) {
+        return std::max(40.0f, content_width - 16.0f);
+    }
+    if (kind == Entry::Kind::error) {
+        // Callout 卡片：左图标列 + 文字列 indent 36，右侧预留约 18px 内边距。
+        return std::max(40.0f, content_width - 28.0f);
+    }
+    return content_width;
 }
 
 struct EntryRenderContext {

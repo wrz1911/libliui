@@ -2583,7 +2583,9 @@ void App::handle_background_event(const std::string &session_id, const jing::Age
                 break;
             case jing::AgentEventKind::error:
                 append(Entry::Channel::conversation,
-                       Entry::Kind::error, "注意", event.text);
+                       Entry::Kind::error,
+                       error_event_title(event.title, event.text),
+                       event.text);
                 if (window_unattended()) {
                     notify_desktop("后台会话遇到错误", event.text, 2);
                 }
@@ -7076,7 +7078,7 @@ void App::draw(Canvas &base, const Theme &theme) {
             {center.x + 20.0f, center.y + 22.0f, center.width - 280.0f,
              32.0f},
             title_desc);
-        if (!status.empty()) {
+        if (!status.empty() || busy_) {
             libliui::ui::LabelDesc status_desc;
             status_desc.text = status;
             status_desc.role = TextRole::caption;
@@ -7086,6 +7088,25 @@ void App::draw(Canvas &base, const Theme &theme) {
                 canvas,
                 layout.status_label,
                 status_desc);
+            if (busy_) {
+                // 顶栏状态文字左侧青瓷 Spinner：指示回合进行中，零遮挡消息流且全忙碌阶段一致。
+                float sw = 84.0f;
+                if (!status.empty()) {
+                    if (const auto m = canvas.measure_text(status, TextRole::caption, ThemeColor::text_dim)) {
+                        sw = *m;
+                    }
+                }
+                const float text_left = layout.status_label.x + layout.status_label.width - sw;
+                const float sp_x = std::max(layout.status_label.x, text_left - 22.0f);
+                const auto now_s = std::chrono::duration<double>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count();
+                libliui::ui::SpinnerDesc sp;
+                sp.thickness = 2.0f;
+                sp.phase = static_cast<float>(std::fmod(now_s * 2.4, 1.0));
+                (void)libliui::ui::draw_spinner(
+                    canvas, {sp_x, layout.status_label.y + 5.0f, 14.0f, 14.0f}, sp);
+                request_frame();
+            }
         }
         refresh_live_conversation_entries();
         const std::string current_session =
@@ -7181,34 +7202,6 @@ void App::draw(Canvas &base, const Theme &theme) {
                           &live_conversation_entries_,
                           live_entries_generation_,
                           &App::draw_entry_image_overlay, this);
-        if (busy_ && live_conversation_entries_.empty() &&
-            !approval_command_ && !pending_question_) {
-            // FE-10 首字节等待：Spinner + 简单 Skeleton 骨架占位卡片
-            const Rect conv_r = conversation_viewport_rect();
-            const Rect box{conv_r.x + 18.0f,
-                           std::max(conv_r.y + 8.0f,
-                                    conv_r.y + conv_r.height - 52.0f),
-                           std::min(280.0f, conv_r.width - 36.0f), 40.0f};
-            if (box.width > 40.0f) {
-                (void)canvas.fill(box, 12.0f, ThemeColor::elevated);
-                (void)canvas.stroke(box, 12.0f, 1.0f, ThemeColor::line);
-                const auto now_s = std::chrono::duration<double>(
-                    std::chrono::steady_clock::now().time_since_epoch()).count();
-                libliui::ui::SpinnerDesc sp;
-                sp.thickness = 2.2f;
-                sp.phase = static_cast<float>(std::fmod(now_s * 2.4, 1.0));
-                (void)libliui::ui::draw_spinner(
-                    canvas, {box.x + 12.0f, box.y + 10.0f, 20.0f, 20.0f}, sp);
-                libliui::ui::SkeletonDesc sk;
-                sk.color = ThemeColor::line;
-                sk.radius = 4.0f;
-                (void)libliui::ui::draw_skeleton(
-                    canvas, {box.x + 44.0f, box.y + 11.0f, 150.0f, 7.0f}, sk);
-                (void)libliui::ui::draw_skeleton(
-                    canvas, {box.x + 44.0f, box.y + 23.0f, 92.0f, 7.0f}, sk);
-                request_frame();
-            }
-        }
         draw_background_tasks_strip(canvas);
 
         // FE-05 圆角 Composer 卡片容器：12px 青瓷微圆角，整张卡片承载聚焦描边，内嵌无框多行输入 + 底部紧凑工具行。
@@ -7328,11 +7321,27 @@ void App::draw(Canvas &base, const Theme &theme) {
                                    : ThemeColor::faint;
             const auto measured =
                 libliui::ui::measure_label(canvas, usage_desc);
+            const auto left_w = canvas.measure_text(
+                footer, TextRole::caption, ThemeColor::faint);
             if (measured &&
                 measured->width < panel.width - 24.0f) {
+                const float text_x =
+                    panel.x + panel.width - measured->width - 6.0f;
+                const float left_edge =
+                    panel.x + (left_w ? *left_w : 0.0f);
+                // 文字左侧放 48x4 进度条，与文字视觉中心对齐；空间不足时只画文字。
+                const float bar_x = text_x - 8.0f - 48.0f;
+                if (bar_x > left_edge + 16.0f) {
+                    libliui::ui::ProgressDesc pd;
+                    pd.value = static_cast<float>(std::clamp(ratio, 0.0, 1.0));
+                    pd.width = 48.0f;
+                    pd.height = 4.0f;
+                    (void)libliui::ui::draw_progress(
+                        canvas, {bar_x, footer_baseline - 7.5f, 48.0f, 4.0f},
+                        pd);
+                }
                 (void)canvas.draw_text(
-                    panel.x + panel.width - measured->width - 6.0f,
-                    footer_baseline, usage,
+                    text_x, footer_baseline, usage,
                     TextRole::caption, usage_desc.color);
             }
         }
@@ -7439,21 +7448,6 @@ void App::draw(Canvas &base, const Theme &theme) {
         }
         resolve_search_jump(canvas, entries_snapshot);
 
-        if (context_usage_valid_ && context_window_tokens_ > 0) {
-            const float ratio = std::clamp(
-                static_cast<float>(static_cast<double>(context_tokens_) /
-                                   static_cast<double>(context_window_tokens_)),
-                0.0f, 1.0f);
-            const float px = view_state_.right_panel_collapsed
-                ? (window_width - 210.0f)
-                : (center.x + center.width - 156.0f);
-            libliui::ui::ProgressDesc pd;
-            pd.value = ratio;
-            pd.height = 4.0f;
-            pd.width = 120.0f;
-            (void)libliui::ui::draw_progress(
-                canvas, {px, center.y + 66.0f, 120.0f, 4.0f}, pd);
-        }
         draw_active_confirm_dialog(canvas);
         if (rename_session_dialog_open_) {
             (void)canvas.base().fill_rect(
@@ -8545,7 +8539,7 @@ void App::drain_events() {
                     push_toast("远端会话连接已断开", "cloud-off", true);
                     append_entry(
                         Entry::Channel::conversation,
-                        Entry::Kind::error, "注意",
+                        Entry::Kind::error, "连接已断开",
                         "远端会话连接已断开（server 退出或 ssh 中断）");
                     conversation_scroll_to_bottom_ = true;
                     world_dirty_ = true;
@@ -9308,7 +9302,8 @@ void App::drain_events() {
                 live_assistant_.clear();
                 ++live_assistant_generation_;
                     append_entry(Entry::Channel::conversation,
-                                 Entry::Kind::error, "注意",
+                                 Entry::Kind::error,
+                                 error_event_title(event.title, event.text),
                                  event.text);
                     conversation_scroll_to_bottom_ = true;
                     if (remote_session_mode() &&

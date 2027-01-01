@@ -3219,6 +3219,95 @@ void add_process_blocks(DocumentBuilder &builder, std::string_view text, float a
     }
 }
 
+namespace {
+// 展示层把「详情：{...}」中的 error.message 提取出来（自动解码 \uXXXX 中文转义），
+// 避免把整段原始 JSON 和转义字面量贴到卡片上；存储原文与复制内容保持不变。
+std::string prettify_error_body_for_display(std::string_view text) {
+    std::size_t tag = text.find("详情：");
+    std::size_t tag_len = std::string_view("详情：").size();
+    if (tag == std::string_view::npos) {
+        tag = text.find("详情:");
+        tag_len = std::string_view("详情:").size();
+    }
+    if (tag == std::string_view::npos) {
+        return std::string(text);
+    }
+    const std::size_t open_brace = text.find('{', tag + tag_len);
+    const std::size_t close_brace = text.rfind('}');
+    if (open_brace == std::string_view::npos || close_brace == std::string_view::npos ||
+        close_brace <= open_brace) {
+        return std::string(text);
+    }
+    const auto parsed = nlohmann::json::parse(
+        text.substr(open_brace, close_brace - open_brace + 1), nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) {
+        return std::string(text);
+    }
+    std::string detail_msg;
+    if (parsed.contains("error") && parsed["error"].is_object() &&
+        parsed["error"].contains("message") && parsed["error"]["message"].is_string()) {
+        detail_msg = parsed["error"]["message"].get<std::string>();
+    } else if (parsed.contains("message") && parsed["message"].is_string()) {
+        detail_msg = parsed["message"].get<std::string>();
+    }
+    if (detail_msg.empty()) {
+        return std::string(text);
+    }
+    std::string out(text.substr(0, open_brace));
+    out += detail_msg;
+    out += std::string(text.substr(close_brace + 1));
+    return out;
+}
+} // namespace
+
+ErrorEntrySeverity error_entry_severity(const Entry &entry) {
+    const std::string_view title = entry.title;
+    const std::string_view text = entry.text;
+    if (title.find("提示") != std::string_view::npos ||
+        title.find("已锁定") != std::string_view::npos ||
+        text.find("会话已锁定") != std::string_view::npos ||
+        text.find("联网模式提示") != std::string_view::npos ||
+        text.find("输出截断提示") != std::string_view::npos ||
+        text.find("已自动降级") != std::string_view::npos) {
+        return ErrorEntrySeverity::notice;
+    }
+    return ErrorEntrySeverity::failure;
+}
+
+std::string error_event_title(std::string_view event_title,
+                              std::string_view text) {
+    if (!event_title.empty() && event_title != "景" &&
+        event_title != "注意") {
+        return std::string(event_title);
+    }
+    if (text.find("会话已锁定") != std::string_view::npos) {
+        return "会话锁定提示";
+    }
+    if (text.starts_with("联网模式提示")) {
+        return "联网模式提示";
+    }
+    if (text.starts_with("输出截断提示")) {
+        return "输出截断提示";
+    }
+    if (text.starts_with("内容安全提示")) {
+        return "内容安全提示";
+    }
+    if (text.starts_with("未配置模型凭据")) {
+        return "凭据未配置";
+    }
+    return "出错了";
+}
+
+std::string error_entry_display_title(const Entry &entry,
+                                      ErrorEntrySeverity severity) {
+    std::string title =
+        error_event_title(entry.title, entry.text);
+    if (title == "出错了" && severity == ErrorEntrySeverity::notice) {
+        return "提示";
+    }
+    return title;
+}
+
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Channel channel, bool show_channel, bool stream_continuation, bool tool_result_continuation, const EntryRenderContext *context, bool live) {
     const auto append_reasoning_lines = [&](std::string_view text,
                                           float after, float indent_base) {
@@ -3396,6 +3485,71 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
     if (entry.kind == Entry::Kind::meta && !stream_continuation) {
         builder.add_owned(entry.text, TextRole::caption,
                           ThemeColor::text_dim, 4.0f, 10.0f, 12.0f);
+        return;
+    }
+
+    if (entry.kind == Entry::Kind::error && !stream_continuation) {
+        const ErrorEntrySeverity sev = error_entry_severity(entry);
+        const std::string title_s = error_entry_display_title(entry, sev);
+        std::vector<DocumentRun> head_runs;
+        DocumentRun tr;
+        tr.text = title_s;
+        tr.role = TextRole::label;
+        tr.color = sev == ErrorEntrySeverity::failure
+                       ? ThemeColor::danger : ThemeColor::text;
+        head_runs.push_back(std::move(tr));
+        std::string err_time_s;
+        if (entry.timestamp > 0) {
+            err_time_s = std::string("  ") + std::string(entry_time_label(entry.timestamp));
+            DocumentRun tm;
+            tm.text = err_time_s;
+            tm.role = TextRole::caption;
+            tm.color = ThemeColor::faint;
+            head_runs.push_back(std::move(tm));
+        }
+        builder.add_owned_runs(std::move(head_runs), 12.0f, 5.0f, 36.0f);
+        std::string err_expanded;
+        std::string err_preview;
+        std::string_view err_body = entry.text;
+        if (has_artifact) {
+            if (full_artifact != nullptr) {
+                err_expanded = fold_process_display(*full_artifact, 200000, 2000, 100000, 100000, 1000, 1000);
+                err_body = err_expanded;
+            } else {
+                err_preview = strip_artifact_preview(entry.text, entry.artifact_id);
+                err_body = err_preview;
+            }
+        }
+        const std::string err_pretty = prettify_error_body_for_display(err_body);
+        add_display_text(builder, err_pretty, TextRole::body, ThemeColor::text, 36.0f, true, 6.0f);
+        if (has_artifact) {
+            std::vector<DocumentRun> aruns;
+            DocumentRun toggle;
+            toggle.text = artifact_is_expanded ? "▾ 收起全文" : "▸ 展开全文";
+            toggle.role = TextRole::label;
+            toggle.color = ThemeColor::accent;
+            toggle.underline = false;
+            aruns.push_back(std::move(toggle));
+            const std::string note_text = " · 附件 " + entry.artifact_id;
+            DocumentRun note;
+            note.text = note_text;
+            note.role = TextRole::caption;
+            note.color = ThemeColor::faint;
+            aruns.push_back(std::move(note));
+            builder.add_owned_runs(std::move(aruns), 4.0f, 8.0f, 36.0f);
+        }
+        if (!live && entry.id != 0) {
+            const std::string copy_link_s = "jing-copy-entry:" + std::to_string(entry.id);
+            DocumentRun copy_r;
+            copy_r.text = "复制";
+            copy_r.role = TextRole::caption;
+            copy_r.color = ThemeColor::text_dim;
+            copy_r.underline = false;
+            copy_r.link = copy_link_s;
+            std::vector<DocumentRun> ops;
+            ops.push_back(std::move(copy_r));
+            builder.add_owned_runs(std::move(ops), 2.0f, 11.0f, 36.0f);
+        }
         return;
     }
 
@@ -4313,6 +4467,46 @@ void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const 
                     card_bg,
                     entry.kind == Entry::Kind::user ? 12.0f : 10.0f,
                     1.0f, ThemeColor::line);
+            }
+            if (entry.kind == Entry::Kind::error && !stream_continuation) {
+                // 青瓷语义 Callout 卡：8px 微圆角 + 1px 细边 + 左侧 3px 语义竖条 + 左上语义图标。
+                const ErrorEntrySeverity sev = error_entry_severity(entry);
+                const bool failure = sev == ErrorEntrySeverity::failure;
+                const Rect card_bg{
+                    entry_rect.x + 2.0f, entry_rect.y + 4.0f,
+                    std::max(1.0f, entry_rect.width - 12.0f),
+                    std::max(1.0f, entry_rect.height - 8.0f)};
+                const libliui_ui_theme *native_theme =
+                    content_canvas.native_handle()->theme;
+                libliui_color bg_c{};
+                const char *color_name =
+                    failure ? "danger_soft" : "accent_soft";
+                if (libliui_ui_theme_custom_color(
+                        native_theme, color_name,
+                        static_cast<std::uint32_t>(
+                            std::char_traits<char>::length(color_name)),
+                        &bg_c) != LIBLIUI_RESULT_OK) {
+                    bg_c = failure ? libliui_color{0.976f, 0.910f, 0.906f, 1.0f}
+                                   : libliui_color{0.878f, 0.949f, 0.937f, 1.0f};
+                }
+                (void)content_canvas.base().fill_rect(
+                    card_bg, libliui::core::Color{bg_c.r, bg_c.g, bg_c.b, 1.0f},
+                    8.0f);
+                (void)content_canvas.stroke(card_bg, 8.0f, 1.0f,
+                                            ThemeColor::line);
+                (void)content_canvas.fill(
+                    Rect{card_bg.x, card_bg.y + 11.0f, 3.0f,
+                         std::max(4.0f, card_bg.height - 22.0f)},
+                    1.5f,
+                    failure ? ThemeColor::danger : ThemeColor::accent);
+                libliui::ui::IconDesc ic;
+                ic.name = failure ? "circle-alert" : "info";
+                ic.color =
+                    failure ? ThemeColor::danger : ThemeColor::accent;
+                ic.size = 14.0f;
+                (void)libliui::ui::draw_icon(
+                    content_canvas,
+                    {card_bg.x + 12.0f, card_bg.y + 9.5f, 14.0f, 14.0f}, ic);
             }
             // 工具卡绘制折行宽与 measure_flow/position_flow/link_at 共用同一宽度纯函数，保证高度与命中同源。
             const Rect doc_rect{
