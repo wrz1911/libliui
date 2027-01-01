@@ -494,51 +494,6 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                 core_canvas, x, baseline, sv.data(),
                 static_cast<std::uint32_t>(sv.size()), &mono_style);
         };
-        const auto fit_mono =
-            [&](const std::string &line, float max_w) -> std::string {
-            if (measure_mono(line) <= max_w) {
-                return line;
-            }
-            // 中段省略：shell 行尾常是关键状态（PASSED / error: 描述），首尾各留一部分远胜只留行首。
-            const auto char_step = [](const std::string &s, std::size_t i) -> std::size_t {
-                const unsigned char ch = static_cast<unsigned char>(s[i]);
-                const std::size_t step =
-                    (ch < 0x80u) ? 1u : (ch < 0xE0u ? 2u : (ch < 0xF0u ? 3u : 4u));
-                return std::min(s.size(), i + step);
-            };
-            // 窄栏 mono 行优先保行尾关键状态（PASSED / 错误正文）：行首仅留约 26% 短上下文前缀。
-            const std::string sep = "…";
-            const float sep_w = measure_mono(sep);
-            const float head_budget = std::max(8.0f, (max_w - sep_w) * 0.26f);
-            std::size_t head_end = 0;
-            while (head_end < line.size()) {
-                const std::size_t next = char_step(line, head_end);
-                if (measure_mono(std::string_view(line.data(), next)) > head_budget) {
-                    break;
-                }
-                head_end = next;
-            }
-            // 用 head 实际像素宽精确扣除，剩余预算全部留给行尾（不浪费零头，确保 PASSED 等完整露出）。
-            const float head_used = measure_mono(std::string_view(line.data(), head_end));
-            const float tail_budget = std::max(8.0f, max_w - head_used - sep_w);
-            std::size_t tail_start = line.size();
-            while (tail_start > head_end) {
-                std::size_t prev = tail_start - 1;
-                while (prev > head_end &&
-                       (static_cast<unsigned char>(line[prev]) & 0xC0u) == 0x80u) {
-                    --prev;
-                }
-                if (measure_mono(std::string_view(line.data() + prev, line.size() - prev)) > tail_budget) {
-                    break;
-                }
-                tail_start = prev;
-            }
-            if (tail_start <= head_end) {
-                return "…";
-            }
-            return line.substr(0, head_end) + sep + line.substr(tail_start);
-        };
-
         (void)canvas.base().push_clip(view);
         if (groups.empty()) {
             const auto draw_centered = [&](float baseline, std::string_view s,
@@ -630,12 +585,15 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                 }
                 cmd_clean.push_back(ch);
             }
+            // 左侧青瓷 ❯ 提示符强化终端命令识别锚点，命令文本右移 14px 并从可用宽度中扣除。
+            (void)canvas.draw_text(l.card.x + 12.0f, header_center_y + 4.5f,
+                                   "❯", TextRole::label, ThemeColor::accent);
             const float title_max_w = std::max(
-                24.0f, right_cluster_left - 12.0f - (l.card.x + 12.0f));
+                24.0f, right_cluster_left - 12.0f - (l.card.x + 26.0f));
             const std::string cmd_shown = fit_text_to_width(
                 canvas, cmd_clean.empty() ? std::string("shell") : cmd_clean,
                 title_max_w, TextRole::label);
-            (void)canvas.draw_text(l.card.x + 12.0f, header_center_y + 4.5f,
+            (void)canvas.draw_text(l.card.x + 26.0f, header_center_y + 4.5f,
                                    cmd_shown, TextRole::label, ThemeColor::text);
 
             const auto code_bg_c =
@@ -664,42 +622,81 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                 }
                 st = en + 1;
             }
-            const std::size_t keep = 3;
-            const std::size_t start_l =
-                lines.size() > keep ? lines.size() - keep : 0;
-            const float block_h = mono_ascent * 2.0f + mono_lh * 2.0f;
-            float ty = l.output.y +
-                       std::max(0.0f, (l.output.height - block_h) * 0.5f) +
-                       mono_ascent + 2.0f;
-            if (out_clean.empty() || lines.empty()) {
-                const std::string placeholder =
-                    running ? (g.stop_requested ? "正在停止任务…" : "等待输出…")
-                            : ((g.cancelled || g.stop_requested) ? "（任务已手动停止）" : "(无标准输出)");
-                draw_mono(l.output.x + 8.0f, l.output.y + l.output.height * 0.5f + mono_ascent * 0.35f, placeholder);
-            } else if (has_mono_style) {
-                float first_line_max_w = std::max(20.0f, l.output.width - 16.0f);
-                float omitted_baseline = ty;
-                std::string omitted_label;
-                float omitted_w = 0.0f;
-                if (lines.size() > keep) {
-                    omitted_label = "省略前 " + std::to_string(start_l) + " 行";
-                    if (const auto tw = canvas.measure_text(omitted_label, TextRole::caption, ThemeColor::faint)) {
-                        omitted_w = *tw;
+            // 按实际像素宽度把逻辑行折成视觉行（UTF-8 边界安全），替代原先「单行中段省略」把主语拦腰截断的做法：
+            // 短输出在 68px 框内可折行完整展示，长行折行后仍保留末尾关键状态（PASSED / error 描述）。
+            const auto wrap_mono_line = [&](const std::string &line) -> std::vector<std::string> {
+                std::vector<std::string> wrapped;
+                const float max_w = std::max(24.0f, l.output.width - 16.0f);
+                if (line.empty() || measure_mono(line) <= max_w) {
+                    wrapped.push_back(line);
+                    return wrapped;
+                }
+                std::size_t pos = 0;
+                std::string cur;
+                float cur_w = 0.0f;
+                while (pos < line.size()) {
+                    std::size_t step = 1;
+                    const unsigned char ch = static_cast<unsigned char>(line[pos]);
+                    if (ch >= 0x80u) {
+                        step = (ch < 0xE0u) ? 2u : (ch < 0xF0u ? 3u : 4u);
                     }
-                    first_line_max_w = std::max(20.0f, first_line_max_w - omitted_w - 10.0f);
+                    step = std::min(step, line.size() - pos);
+                    const std::string_view ch_sv(line.data() + pos, step);
+                    const float cw = measure_mono(ch_sv);
+                    if (!cur.empty() && cur_w + cw > max_w) {
+                        wrapped.push_back(std::move(cur));
+                        cur.clear();
+                        cur_w = 0.0f;
+                    }
+                    cur.append(line.data() + pos, step);
+                    cur_w += cw;
+                    pos += step;
                 }
-                for (std::size_t li = start_l; li < lines.size(); ++li) {
-                    const float avail = (li == start_l) ? first_line_max_w
-                                                       : std::max(20.0f, l.output.width - 16.0f);
-                    const std::string ls = fit_mono(lines[li], avail);
-                    draw_mono(l.output.x + 8.0f, ty, ls);
+                if (!cur.empty() || wrapped.empty()) {
+                    wrapped.push_back(std::move(cur));
+                }
+                return wrapped;
+            };
+            std::vector<std::string> vlines;
+            for (const auto &ln : lines) {
+                const auto wv = wrap_mono_line(ln);
+                for (const auto &seg : wv) {
+                    vlines.push_back(seg);
+                }
+            }
+            const std::string placeholder = [&]() -> std::string {
+                if (running) return g.stop_requested ? "正在停止任务…" : "等待输出…";
+                return (g.cancelled || g.stop_requested) ? "（任务已手动停止）" : "(无标准输出)";
+            }();
+            if (out_clean.empty() || vlines.empty()) {
+                // 空输出占位：精确垂直居中（修正原先占位行位置偏移问题）。
+                const float baseline = l.output.y + l.output.height * 0.5f + mono_ascent * 0.35f;
+                draw_mono(l.output.x + 8.0f, baseline, placeholder);
+            } else {
+                // 可视容量：68px 高内无省略提示时完整放 3 行 mono；有省略行时顶部独占一行提示、下面放 2 行完整宽度 mono。
+                const std::size_t total_v = vlines.size();
+                std::size_t body_rows = (total_v > 3) ? 2 : total_v;
+                std::size_t start_v = (total_v > body_rows) ? (total_v - body_rows) : 0;
+                bool has_omitted = (start_v > 0);
+
+                const float body_block_h = mono_ascent + static_cast<float>(body_rows - 1) * mono_lh;
+                const float hint_h = has_omitted ? 18.0f : 0.0f;
+                const float total_block_h = body_block_h + hint_h;
+                float ty = l.output.y + std::max(2.0f, (l.output.height - total_block_h) * 0.5f) + mono_ascent;
+
+                if (has_omitted) {
+                    const std::string hint = "… 上方省略 " + std::to_string(start_v) + " 行";
+                    if (const auto st = canvas.text_style(TextRole::caption, ThemeColor::faint)) {
+                        libliui_text_style hint_style = libliui::core::detail::public_text_style(*st);
+                        (void)libliui_core_canvas_draw_text(
+                            core_canvas, l.output.x + 8.0f, ty - 2.0f,
+                            hint.data(), static_cast<std::uint32_t>(hint.size()), &hint_style);
+                    }
+                    ty += hint_h;
+                }
+                for (std::size_t vi = start_v; vi < start_v + body_rows && vi < vlines.size(); ++vi) {
+                    draw_mono(l.output.x + 8.0f, ty, vlines[vi]);
                     ty += mono_lh;
-                }
-                if (!omitted_label.empty()) {
-                    (void)canvas.draw_text(
-                        l.output.x + l.output.width - omitted_w - 8.0f,
-                        omitted_baseline, omitted_label,
-                        TextRole::caption, ThemeColor::faint);
                 }
             }
             (void)canvas.base().pop_clip();
