@@ -1289,33 +1289,33 @@ float question_row_height(const jing::UserQuestion &question) {
         [](const jing::UserQuestionOption &option) {
             return !option.description.empty();
         });
-    return has_description ? 58.0f : 46.0f;
+    // 含 8px 卡片间距的步距：有描述 68（卡高 60），无描述 48（卡高 40）。
+    return has_description ? 68.0f : 48.0f;
 }
 
 Rect question_panel_rect(const jing::UserQuestion &question) {
-    const float width = std::min(680.0f, window_width - 32.0f);
+    const float width = std::min(620.0f, window_width - 40.0f);
     const float free_text_height =
-        question.allow_free_text ? 54.0f : 0.0f;
+        question.allow_free_text ? 56.0f : 0.0f;
     const float height = std::min(
         window_height - 32.0f,
-        138.0f + question_row_height(question) * question.options.size() +
-            76.0f + free_text_height);
+        128.0f + question_row_height(question) * question.options.size() +
+            free_text_height + 60.0f);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
 
 Rect question_option_rect(const jing::UserQuestion &question, std::size_t index) {
     const Rect panel = question_panel_rect(question);
-    return Rect{panel.x + 24.0f,
-                panel.y + 138.0f +
-                    question_row_height(question) * index,
-                panel.width - 48.0f, 38.0f};
+    const float pitch = question_row_height(question);
+    return Rect{panel.x + 24.0f, panel.y + 128.0f + pitch * index,
+                panel.width - 48.0f, pitch - 8.0f};
 }
 
 Rect question_skip_rect(const jing::UserQuestion &question) {
     const Rect panel = question_panel_rect(question);
-    return Rect{panel.x + 24.0f, panel.y + panel.height - 52.0f,
-                96.0f, 36.0f};
+    return Rect{panel.x + panel.width - 24.0f - 88.0f,
+                panel.y + panel.height - 46.0f, 88.0f, 32.0f};
 }
 
 Rect question_text_rect(const jing::UserQuestion &question) {
@@ -1324,11 +1324,10 @@ Rect question_text_rect(const jing::UserQuestion &question) {
         return {};
     }
     return Rect{panel.x + 24.0f,
-                panel.y + 138.0f +
+                panel.y + 128.0f +
                     question_row_height(question) *
-                        question.options.size() +
-                    8.0f,
-                panel.width - 48.0f - 104.0f, 38.0f};
+                        question.options.size() + 6.0f,
+                std::max(80.0f, panel.width - 48.0f - 104.0f - 8.0f), 36.0f};
 }
 
 Rect question_submit_rect(const jing::UserQuestion &question) {
@@ -1336,8 +1335,32 @@ Rect question_submit_rect(const jing::UserQuestion &question) {
     if (field.width <= 0.0f) {
         return {};
     }
-    return Rect{field.x + field.width + 8.0f, field.y, 96.0f,
+    return Rect{field.x + field.width + 8.0f, field.y, 104.0f,
                 field.height};
+}
+
+Rect rename_session_dialog_rect() {
+    const float width = std::min(420.0f, window_width - 40.0f);
+    const float height = 212.0f;
+    return Rect{(window_width - width) * 0.5f,
+                (window_height - height) * 0.5f, width, height};
+}
+
+Rect rename_session_field_rect() {
+    const Rect panel = rename_session_dialog_rect();
+    return Rect{panel.x + 24.0f, panel.y + 58.0f, panel.width - 48.0f,
+                36.0f};
+}
+
+Rect rename_session_ok_rect() {
+    const Rect panel = rename_session_dialog_rect();
+    return Rect{panel.x + panel.width - 112.0f,
+                panel.y + panel.height - 48.0f, 88.0f, 32.0f};
+}
+
+Rect rename_session_cancel_rect() {
+    const Rect ok = rename_session_ok_rect();
+    return Rect{ok.x - 10.0f - 80.0f, ok.y, 80.0f, 32.0f};
 }
 
 Rect delete_session_dialog_rect() {
@@ -1356,31 +1379,6 @@ Rect delete_session_confirm_ok_rect() {
 Rect delete_session_confirm_cancel_rect() {
     const Rect ok = delete_session_confirm_ok_rect();
     return Rect{ok.x - 10.0f - 80.0f, ok.y, 80.0f, 32.0f};
-}
-
-Rect rename_session_dialog_rect() {
-    const float width = std::min(380.0f, window_width - 32.0f);
-    const float height = 160.0f;
-    return Rect{(window_width - width) * 0.5f,
-                (window_height - height) * 0.5f, width, height};
-}
-
-Rect rename_session_field_rect() {
-    const Rect panel = rename_session_dialog_rect();
-    return Rect{panel.x + 20.0f, panel.y + 52.0f, panel.width - 40.0f,
-                38.0f};
-}
-
-Rect rename_session_ok_rect() {
-    const Rect panel = rename_session_dialog_rect();
-    return Rect{panel.x + panel.width - 104.0f,
-                panel.y + panel.height - 50.0f, 84.0f, 34.0f};
-}
-
-Rect rename_session_cancel_rect() {
-    const Rect panel = rename_session_dialog_rect();
-    return Rect{panel.x + panel.width - 196.0f,
-                panel.y + panel.height - 50.0f, 84.0f, 34.0f};
 }
 
 bool contains(const Rect &rect, float x, float y) {

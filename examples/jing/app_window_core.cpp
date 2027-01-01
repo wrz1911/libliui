@@ -7306,13 +7306,20 @@ void App::draw(Canvas &base, const Theme &theme) {
         if (rename_session_dialog_open_) {
             (void)canvas.base().fill_rect(
                 Rect{0.0f, 0.0f, size->width, size->height},
-                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.38f}, 0.0f);
             const Rect dialog = rename_session_dialog_rect();
-            (void)canvas.fill(dialog, 16.0f, ThemeColor::elevated);
-            (void)canvas.stroke(dialog, 16.0f, 1.0f, ThemeColor::border);
-            (void)canvas.draw_text(dialog.x + 20.0f,
-                                   dialog.y + 34.0f, "重命名会话",
-                                   TextRole::title, ThemeColor::text);
+            (void)libliui_ui_canvas_draw_shadow(
+                canvas.native_handle(),
+                libliui_rect{dialog.x, dialog.y + 8.0f, dialog.width, dialog.height},
+                14.0f, 28.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+            (void)libliui_ui_canvas_draw_shadow(
+                canvas.native_handle(),
+                libliui_rect{dialog.x, dialog.y + 2.0f, dialog.width, dialog.height},
+                14.0f, 6.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+            (void)canvas.fill(dialog, 14.0f, ThemeColor::elevated);
+            (void)canvas.stroke(dialog, 14.0f, 1.0f, ThemeColor::line);
+            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 34.0f,
+                                   "重命名会话", TextRole::title, ThemeColor::text);
             const Rect field = rename_session_field_rect();
             std::string shown =
                 rename_edit_ ? std::string(rename_edit_->text())
@@ -7328,40 +7335,53 @@ void App::draw(Canvas &base, const Theme &theme) {
             libliui::ui::TextFieldDesc field_desc;
             field_desc.value = shown;
             field_desc.placeholder = "会话名称";
-            field_desc.state =
-                libliui::ui::TextFieldState::focused;
-            field_desc.height = 38.0f;
-            (void)libliui::ui::draw_text_field(canvas, field,
-                                               field_desc);
+            field_desc.state = libliui::ui::TextFieldState::focused;
+            field_desc.height = field.height;
+            (void)libliui::ui::draw_text_field(canvas, field, field_desc);
+            float field_pad = 14.0f;
+            if (theme_ != nullptr) {
+                if (const auto m = theme_->metric(
+                        libliui::ui::ThemeMetric::field_pad_x)) {
+                    field_pad = *m;
+                }
+            }
             const std::size_t caret_bytes = std::min(
                 cursor + preedit.size(), shown.size());
             const auto width = canvas.measure_text(
-                shown.substr(0, caret_bytes), TextRole::label,
-                ThemeColor::text);
+                shown.substr(0, caret_bytes), TextRole::label, ThemeColor::text);
             const float caret_x = std::min(
-                field.x + 12.0f + (width ? *width : 0.0f),
-                field.x + field.width - 4.0f);
+                field.x + field_pad + (width ? *width : 0.0f),
+                field.x + field.width - 6.0f);
             rename_caret_rect_ =
-                Rect{caret_x, field.y + 9.0f, 2.0f,
-                     field.height - 18.0f};
-            (void)canvas.fill(rename_caret_rect_, 0.0f,
-                              ThemeColor::accent);
+                Rect{caret_x, field.y + 9.0f, 2.0f, field.height - 18.0f};
+            (void)canvas.fill(rename_caret_rect_, 1.0f, ThemeColor::accent);
+
+            // 底部独立按钮栏（与确认框家族一致：64px 高、顶部 1px 分隔线、32px 按钮垂直居中）
+            (void)canvas.fill(
+                Rect{dialog.x + 1.0f, dialog.y + dialog.height - 64.0f,
+                     dialog.width - 2.0f, 1.0f},
+                0.0f, ThemeColor::line);
+            const Rect cancel_rect = rename_session_cancel_rect();
             libliui::ui::ButtonDesc cancel;
             cancel.label = "取消";
             cancel.kind = libliui::ui::ButtonKind::secondary;
-            cancel.height = 34.0f;
-            (void)draw_tracked_button(
-                canvas, rename_session_cancel_rect(), cancel);
+            cancel.height = cancel_rect.height;
+            (void)draw_tracked_button(canvas, cancel_rect, cancel);
+            const Rect ok_rect = rename_session_ok_rect();
             libliui::ui::ButtonDesc ok;
             ok.label = "保存";
             ok.kind = libliui::ui::ButtonKind::primary;
-            ok.height = 34.0f;
-            (void)draw_tracked_button(
-                canvas, rename_session_ok_rect(), ok);
-            (void)canvas.draw_text(
-                dialog.x + 20.0f, dialog.y + dialog.height - 16.0f,
-                "Enter 保存 · Esc 取消", TextRole::caption,
-                ThemeColor::text_dim);
+            ok.height = ok_rect.height;
+            (void)draw_tracked_button(canvas, ok_rect, ok);
+            const std::string hint = "Enter 保存 · Esc 取消";
+            const auto hint_w = canvas.measure_text(
+                hint, TextRole::caption, ThemeColor::text_dim);
+            if (!hint_w || *hint_w < cancel_rect.x - dialog.x - 40.0f) {
+                (void)canvas.draw_text(dialog.x + 24.0f,
+                                       dialog.y + dialog.height - 28.0f,
+                                       hint, TextRole::caption,
+                                       ThemeColor::text_dim);
+            }
         }
         if (approval_command_) {
             // 吸底审批卡：白卡细边 + 左侧主题色状态竖条 + 等宽命令主体 + 底部按钮栏分隔线。
@@ -7466,14 +7486,23 @@ void App::draw(Canvas &base, const Theme &theme) {
             const jing::UserQuestion &question = *pending_question_;
             (void)canvas.base().fill_rect(
                 Rect{0.0f, 0.0f, size->width, size->height},
-                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.38f}, 0.0f);
             const Rect dialog = question_panel_rect(question);
-            (void)canvas.fill(dialog, 20.0f, ThemeColor::elevated);
-            (void)canvas.stroke(dialog, 20.0f, 1.0f, ThemeColor::border);
+            (void)libliui_ui_canvas_draw_shadow(
+                canvas.native_handle(),
+                libliui_rect{dialog.x, dialog.y + 8.0f, dialog.width, dialog.height},
+                14.0f, 28.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+            (void)libliui_ui_canvas_draw_shadow(
+                canvas.native_handle(),
+                libliui_rect{dialog.x, dialog.y + 2.0f, dialog.width, dialog.height},
+                14.0f, 6.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+            (void)canvas.fill(dialog, 14.0f, ThemeColor::bg);
+            (void)canvas.stroke(dialog, 14.0f, 1.0f, ThemeColor::line);
+            const std::string header_text = question.header.empty()
+                ? "需要你的选择" : question.header;
             (void)canvas.draw_text(
-                dialog.x + 24.0f, dialog.y + 40.0f,
-                question.header.empty() ? "需要你的选择"
-                                        : question.header,
+                dialog.x + 24.0f, dialog.y + 36.0f,
+                fit_text_to_width(canvas, header_text, dialog.width - 48.0f, TextRole::title),
                 TextRole::title, ThemeColor::text);
             DocumentBuilder question_builder;
             add_display_text(question_builder, question.question,
@@ -7482,79 +7511,135 @@ void App::draw(Canvas &base, const Theme &theme) {
             std::vector<libliui::ui::DocumentBlock> question_blocks;
             const libliui::ui::DocumentDesc question_document =
                 question_builder.make(question_blocks);
+            (void)canvas.base().push_clip(
+                Rect{dialog.x + 20.0f, dialog.y + 50.0f,
+                     dialog.width - 40.0f, 66.0f});
             (void)libliui::ui::draw_document(
                 canvas,
-                Rect{dialog.x + 24.0f, dialog.y + 58.0f,
-                     dialog.width - 48.0f, 68.0f},
+                Rect{dialog.x + 24.0f, dialog.y + 54.0f,
+                     dialog.width - 48.0f, 62.0f},
                 question_document);
+            (void)canvas.base().pop_clip();
+
+            bool has_desc = false;
+            for (const auto &opt : question.options) {
+                if (!opt.description.empty()) {
+                    has_desc = true;
+                    break;
+                }
+            }
             for (std::size_t index = 0;
                  index < question.options.size(); ++index) {
                 const Rect row = question_option_rect(question, index);
-                libliui::ui::ButtonDesc option;
-                const std::string option_label =
-                    std::to_string(index + 1) + ". " +
-                    question.options[index].label;
-                option.label = option_label;
-                option.kind =
-                    libliui::ui::ButtonKind::secondary;
-                option.height = row.height;
-                (void)draw_tracked_button(canvas, row, option);
-                if (!question.options[index].description.empty()) {
+                const bool hovered = view_state_.pointer_inside &&
+                    contains(row, view_state_.pointer_x, view_state_.pointer_y);
+                // 左对齐选项卡：elevated 白卡 + 细边 + 序号小块 + 主标题/描述同行左对齐
+                (void)canvas.fill(row, 8.0f,
+                                  hovered ? ThemeColor::hover : ThemeColor::elevated);
+                (void)canvas.stroke(row, 8.0f, 1.0f,
+                                    hovered ? ThemeColor::border : ThemeColor::line);
+                const float num_box_h = 22.0f;
+                const float num_box_y = has_desc
+                    ? (row.y + 12.0f) : (row.y + (row.height - num_box_h) * 0.5f);
+                (void)canvas.fill(
+                    Rect{row.x + 12.0f, num_box_y, num_box_h, num_box_h},
+                    6.0f, ThemeColor::fill);
+                const std::string num_str = std::to_string(index + 1);
+                if (const auto nw = canvas.measure_text(
+                        num_str, TextRole::caption, ThemeColor::text_dim)) {
                     (void)canvas.draw_text(
-                        row.x + 2.0f, row.y + 52.0f,
-                        ellipsize_utf8(
-                            question.options[index].description, 52),
+                        row.x + 12.0f + (num_box_h - *nw) * 0.5f,
+                        num_box_y + 15.5f, num_str,
+                        TextRole::caption, ThemeColor::text_dim);
+                }
+                const std::string option_label = fit_text_to_width(
+                    canvas, question.options[index].label,
+                    std::max(24.0f, row.width - 62.0f), TextRole::label);
+                const float title_baseline = has_desc
+                    ? (row.y + 24.0f)
+                    : (row.y + row.height * 0.5f + 4.5f);
+                (void)canvas.draw_text(row.x + 46.0f, title_baseline,
+                                       option_label, TextRole::label,
+                                       ThemeColor::text);
+                if (!question.options[index].description.empty()) {
+                    const std::string desc_shown = fit_text_to_width(
+                        canvas, question.options[index].description,
+                        std::max(24.0f, row.width - 62.0f), TextRole::caption);
+                    (void)canvas.draw_text(
+                        row.x + 46.0f, row.y + 45.0f, desc_shown,
                         TextRole::caption, ThemeColor::text_dim);
                 }
             }
             if (question.allow_free_text) {
                 const Rect field = question_text_rect(question);
                 std::string shown =
-                    question_edit_
-                        ? std::string(question_edit_->text())
-                        : std::string();
+                    question_edit_ ?
+                        std::string(question_edit_->text()) : std::string();
                 const std::string_view preedit =
                     question_edit_ ? question_edit_->preedit()
                                    : std::string_view{};
                 const std::size_t cursor =
                     question_edit_ ? question_edit_->cursor() : 0;
                 if (!preedit.empty()) {
-                    shown.insert(std::min(cursor, shown.size()),
-                                 preedit);
+                    shown.insert(std::min(cursor, shown.size()), preedit);
                 }
                 libliui::ui::TextFieldDesc field_desc;
                 field_desc.value = shown;
                 field_desc.placeholder = "其他回答（可选）";
-                field_desc.state =
-                    libliui::ui::TextFieldState::focused;
-                field_desc.height = 38.0f;
-                (void)libliui::ui::draw_text_field(canvas, field,
-                                                   field_desc);
+                field_desc.state = libliui::ui::TextFieldState::focused;
+                field_desc.height = field.height;
+                (void)libliui::ui::draw_text_field(canvas, field, field_desc);
+                if (question_edit_) {
+                    float field_pad = 14.0f;
+                    if (theme_ != nullptr) {
+                        if (const auto m = theme_->metric(
+                                libliui::ui::ThemeMetric::field_pad_x)) {
+                            field_pad = *m;
+                        }
+                    }
+                    const std::size_t cb = std::min(cursor + preedit.size(), shown.size());
+                    const auto tw = canvas.measure_text(
+                        shown.substr(0, cb), TextRole::label, ThemeColor::text);
+                    const float cx = std::min(
+                        field.x + field_pad + (tw ? *tw : 0.0f),
+                        field.x + field.width - 6.0f);
+                    (void)canvas.fill(
+                        Rect{cx, field.y + 9.0f, 2.0f, field.height - 18.0f},
+                        1.0f, ThemeColor::accent);
+                }
+                const Rect submit_rect = question_submit_rect(question);
                 libliui::ui::ButtonDesc submit;
                 submit.label = "使用此回答";
-                submit.kind = libliui::ui::ButtonKind::secondary;
+                submit.kind = libliui::ui::ButtonKind::primary;
                 submit.state =
                     !question_edit_ ||
                             trim_copy(question_edit_->text()).empty()
                         ? libliui::ui::ButtonState::disabled
                         : libliui::ui::ButtonState::none;
-                submit.height = 38.0f;
-                (void)draw_tracked_button(
-                    canvas, question_submit_rect(question), submit);
+                submit.height = submit_rect.height;
+                (void)draw_tracked_button(canvas, submit_rect, submit);
             }
+            // 底部按钮栏（60px 高、1px 分隔线、32px 跳过按钮右对齐）
+            (void)canvas.fill(
+                Rect{dialog.x + 1.0f, dialog.y + dialog.height - 60.0f,
+                     dialog.width - 2.0f, 1.0f},
+                0.0f, ThemeColor::line);
+            const Rect skip_rect = question_skip_rect(question);
             libliui::ui::ButtonDesc skip;
             skip.label = "跳过";
             skip.kind = libliui::ui::ButtonKind::secondary;
-            skip.height = 36.0f;
-            (void)draw_tracked_button(
-                canvas, question_skip_rect(question), skip);
-            (void)canvas.draw_text(
-                dialog.x + dialog.width - 320.0f,
-                dialog.y + dialog.height - 28.0f,
-                question.allow_free_text
-                    ? "数字键选择 · 输入后 Enter 提交 · Esc 跳过"
-                    : "数字键选择 · Esc 跳过",
-                TextRole::caption, ThemeColor::text_dim);
+            skip.height = skip_rect.height;
+            (void)draw_tracked_button(canvas, skip_rect, skip);
+            const std::string q_hint = question.allow_free_text
+                ? "数字键选择 · Enter 提交 · Esc 跳过"
+                : "数字键选择 · Esc 跳过";
+            const auto qhw = canvas.measure_text(
+                q_hint, TextRole::caption, ThemeColor::text_dim);
+            if (!qhw || *qhw < skip_rect.x - dialog.x - 40.0f) {
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, dialog.y + dialog.height - 26.0f,
+                    q_hint, TextRole::caption, ThemeColor::text_dim);
+            }
         }
         if (jobs_panel_open_ && !pending_question_ && !approval_command_) {
             draw_jobs_dialog_panel(canvas);

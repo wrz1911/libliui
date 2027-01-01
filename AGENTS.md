@@ -886,6 +886,14 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     的错位画面——凡脚本改文件必须显式检查 exitCode == 0 与 stderr 无 Traceback，函数切片用配对花括号匹配。另确认 lap 模块的
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 
+- 景提问卡与重命名会话对话框收官精修（2027-01-01，UI 精致化长期目标第 6 批）：
+  - **前人经验来源（公开规范调研）**：① Apple HIG《Alerts》<https://developer.apple.com/design/human-interface-guidelines/alerts.md>——「标题+可选说明+按钮栏，主按钮居右」——对应重命名框将「保存」放最右、「取消」紧邻其左、快捷键提示移到左侧按钮栏共线；
+    ② AVI 2022《HotkeyOnTheLeft》快捷键 cue 位置与对齐研究 <https://hal.sorbonne-universite.fr/hal-03669928v1/file/AVI2022_HotkeyOnTheLeft%20%281%29.pdf>——「快捷键 cue 置于命令名左侧且左对齐更符合视觉搜索顺序」——对应选项序号小块放标题左侧 `row.x+12` 与「数字键选择」呼应，替代字符串 `1. ` 前缀；
+    ③ Figure-Ground 层级线索原则（阴影/明度/对比多线索分离前景背景）——对应提问卡改 0.38 轻遮罩 + `bg` 浅灰画布底 + `elevated` 白选项卡 + `line` 细边的多线索分层，彻底淘汰 0.58 浓黑遮罩与 20px 大圆角。
+  - **收官优先级②最后两块旧式浓黑模态**：至此全界面 `0.58` 浓黑自绘遮罩清零（此前确认框、四列表弹层已换 0.38）。重命名框 420×212、输入框 36 高、64px 底部分隔按钮栏（32px 按钮）且光标由写死 `+12` 改 `theme_->metric(field_pad_x)` 同源（修掉偏左 2px）；
+  - **提问卡几何与绘制同源**：`question_row_height` 改为含 8px 间距的步距（有描述 68→卡高 60、无描述 48→卡高 40），选项卡 `question_option_rect` 同时驱动绘制行背景/hover、点击命中与 World `jing.question.option.i` bounds；根治原 38px 居中灰胶囊按钮下方夹缝 `row.y+52` 画描述字被下一行按钮挤住的问题。底部 `question_text_rect`（高 36）与 `question_submit_rect`（104×36 primary）同高对齐，「跳过」固定右下（88×32）不随其他状态位移。所有 `jing.question*` ID/value/action 与数字键/Esc/Enter 键盘行为不变。
+  - **脚本纪律教训（切片替换误删相邻函数）**：用 `slice_rep(start_sig, end_sig)` 替换连续函数区时，start 与 end 之间若夹有其他不相关函数会被一并吞掉（本次误删了位于中间的 `delete_session_*` 四个确认框几何函数导致链接 undefined，已从 HEAD 精确补回并全测通过）。以后切片前必须先列出 `[start, end)` 区间内的全部函数签名核对，或将替换单元缩到单个完整函数的花括号配对区间。
+
 - 景目标条、文本右键菜单与 Tooltip/Toast 精修（2027-01-01，UI 精致化长期目标第 5 批）：
   - **前人经验来源（动手前调研）**：① bisheng 组件库《文字提示 Tooltip》规范 <https://github.com/dataelement/bisheng/blob/main/src/frontend/packages/ui/docs/%E7%BB%84%E4%BB%B6-Tooltip%E6%96%87%E5%AD%97%E6%8F%90%E7%A4%BA.md>
     ——「Tooltip 应用高反差实色底配反色字，一眼认出是提示而非页面按钮/内容；单 icon 按钮应配 Tooltip」——对应原 Tooltip 白底 elevated + 细边浮在分段白按钮上像一个小按钮且盖住「实时流」标签的现象；
