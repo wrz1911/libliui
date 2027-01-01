@@ -2145,11 +2145,11 @@ struct EntryViewCache {
 
     // 双击选词：直接复用渲染同源的 document_for_slot 取该块拼接文本计算词边界字节区间，
     // 保证与 selected_text_for / 高亮绘制使用的 block 与 byte 坐标系 100% 一致。
-    bool word_range_at_point(
+    std::string block_joined_text_for_point(
         const std::shared_ptr<const std::vector<Entry>> &entries,
-        const TextPoint &point, std::uint32_t &out_begin, std::uint32_t &out_end) const {
-        if (!entries) {
-            return false;
+        const TextPoint &point) const {
+        if (!entries || point.entry >= entries->size()) {
+            return {};
         }
         std::size_t slot = indices.size();
         for (std::size_t i = 0; i < indices.size(); ++i) {
@@ -2159,19 +2159,39 @@ struct EntryViewCache {
             }
         }
         if (slot >= indices.size()) {
-            return false;
-        }
-        if (point.entry >= entries->size()) {
-            return false;
+            return {};
         }
         const Entry &entry = (*entries)[point.entry];
         const auto &desc = document_for_slot(slot, entry).desc;
         if (point.block >= desc.blocks.size()) {
-            return false;
+            return {};
         }
         std::string joined;
         for (const auto &r : desc.blocks[point.block].runs) {
             joined.append(r.text);
+        }
+        return joined;
+    }
+
+    // 三击选段：选中当前文本块全部字节 [0, len]（与 document_selection_for_entry 整块范围一致）。
+    bool paragraph_range_at_point(
+        const std::shared_ptr<const std::vector<Entry>> &entries,
+        const TextPoint &point, std::uint32_t &out_begin, std::uint32_t &out_end) const {
+        const std::string joined = block_joined_text_for_point(entries, point);
+        if (joined.empty()) {
+            return false;
+        }
+        out_begin = 0;
+        out_end = static_cast<std::uint32_t>(joined.size());
+        return true;
+    }
+
+    bool word_range_at_point(
+        const std::shared_ptr<const std::vector<Entry>> &entries,
+        const TextPoint &point, std::uint32_t &out_begin, std::uint32_t &out_end) const {
+        const std::string joined = block_joined_text_for_point(entries, point);
+        if (joined.empty()) {
+            return false;
         }
         const auto is_word_cp = [](unsigned char b0) -> bool {
             return b0 >= 0x80u || (b0 >= 'A' && b0 <= 'Z') ||

@@ -887,6 +887,11 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
 
 
+- **UI 精致化长期目标第 40 批调研与踩坑（三击选段与鼠标选区完整体系闭环）**：
+  - 前人经验来源：Apple HIG 选择内容惯例与 KDE Kate《triple clicks》（`https://invent.kde.org/websites/kate-editor-org/-/blob/c7e89ecec716c57c7f3f195dac53b4721c7410ed/content/post/2006/2006-06-30-triple-clicks.md`）/ 桌面编辑器与浏览器惯例：双击选词（double-click selects word）、三击选段/段落（triple-click selects paragraph）。聊天阅读区一段自然段常折成多视觉行，三击应选**整个 paragraph block** 而非单个视觉行。
+  - **分支优先级陷阱**：原双击分支写的是 `if (event.click_count >= 2 || event.double_click)`——若直接在其前面加三击且不改双击条件，三击若走不到新分支会被 `>=2` 吞掉；正确做法是**把 `click_count >= 3` 放在最前独立处理，双击改为 `event.click_count == 2 || (event.click_count < 3 && event.double_click)`**，两个条件严格互斥。
+  - **共用拼接函数防代码膨胀**：三击取整段字节长复用与双击完全同一个「由 `TextPoint` 取该块拼接文本」逻辑（抽成 `EntryViewCache::block_joined_text_for_point`），`word_range_at_point` 和 `paragraph_range_at_point` 都调它——避免复制两份 `slot` 查找与 `desc.blocks` 拼接代码导致日后改一处漏一处。实测在三击段落第 2 视觉行三击后，`Ctrl+C` + `wl-paste` 剪贴板 78 字符与整段原文 100% 相等、下一段未受影响。
+  - **第 40 批验证**：增量编译零新增警告，`libliui_jing` 重链，`jing.markdown` CTest Passed；虚拟 KWin 三击第 2 视觉行剪贴板全段精确匹配断言通过；6 项 Python 定点脚本（agency(PNG)、render、contract、smoke、process_fold、atspi）在虚拟 KWin 下全部 rc=0 零 SKIP。
 - **UI 精致化长期目标第 39 批调研与踩坑（主动停止任务状态语义与取消中间态）**：
   - 前人经验来源：ArcReel ADR《cancelling-intermediate-state》（取消 running 任务通过 `cancelling` 中间态收敛 race、单一状态转移，UI 需有取消中反馈）与 CI/CD Cancelled vs Failed 惯例（GitHub Actions / GitLab CI 中被取消的 job 显示中性 Cancelled 而非红色 Failed）。
   - **主动停止误报红的根因与区分信号**：被停止的后台 shell 进程退出码为非零（`-1` 或信号码），景原来两处 Badge（终端卡 `exit N` 与任务中心 `exit N`）只看非零就画 `danger` 红；且 `status` 设为 `"正在停止 " + job_id`（带内部 ID 的半截话）后再无事件把它改回「待命」导致顶栏卡在「正在停止 shell-1」。两个可靠主动停止信号：① `ShellJobInfo.stop_requested`（在 `agent.hpp` 定义，请求停止置 true 且**结束后仍保留**，而 `TerminalGroup` 原只交叉同步了 `finished/exit_code` 漏了它）；② 后端结果头含 `cancelled: true`（`parse_shell_display` 已有 `ShellDisplay.cancelled`）。在私有 `TerminalGroup` 加 `stop_requested`/`cancelled`（`app_window.hpp` 非公共头）由这两处同步后，主动停止结束的 Badge 统一画中性 `neutral`「已停止」，真正失败仍 `exit N` danger 红。
