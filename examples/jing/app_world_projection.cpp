@@ -3027,8 +3027,10 @@ void App::sync_world() {
             dialog.bounds[3] = panel.height;
             dialog.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
             set_dynamic_node(dialog);
-            for (std::size_t index = 0;
-                 index < question.options.size(); ++index) {
+            const std::size_t opt_scroll = clamp_question_opt_scroll(question);
+            const std::size_t vis_n = question_visible_option_count(question);
+            for (std::size_t slot = 0; slot < vis_n; ++slot) {
+                const std::size_t index = opt_scroll + slot;
                 const std::string id =
                     "jing.question.option." +
                     std::to_string(index);
@@ -3036,7 +3038,7 @@ void App::sync_world() {
                     std::to_string(index + 1) + ". " +
                     question.options[index].label;
                 const Rect rect =
-                    question_option_rect(question, index);
+                    question_option_rect(question, slot);
                 libliui_agency_node_desc button{};
                 button.struct_size =
                     static_cast<std::uint32_t>(sizeof(button));

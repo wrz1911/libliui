@@ -1429,21 +1429,88 @@ float question_ideal_row_height(const jing::UserQuestion &question) {
         });
     return has_description ? 68.0f : 48.0f;
 }
-} // namespace
 
-float question_row_height(const jing::UserQuestion &question) {
-    // 空间充足时用理想步距；选项多或窗口矮时按可用选项区总高均匀压缩 pitch，
-    // 保证 N 个选项总占位严格 <= 可用选项区高度，绝不压到自由文本行或底栏「跳过」按钮。
+void compute_question_opt_metrics(const jing::UserQuestion &question,
+                                  float &pitch_out, std::size_t &vis_out) {
+    const std::size_t n = question.options.size();
     const float pitch0 = question_ideal_row_height(question);
-    const int n = static_cast<int>(question.options.size());
-    if (n <= 0) {
-        return pitch0;
+    if (n == 0) {
+        pitch_out = pitch0;
+        vis_out = 0;
+        return;
     }
     const Rect panel = question_panel_rect(question);
-    const float avail_opts = panel.height - kQHeaderH -
-        (question.allow_free_text ? kQFreeRowH : 0.0f) - kQFooterH;
-    const float fit_pitch = std::max(28.0f, avail_opts / static_cast<float>(n));
-    return std::min(pitch0, fit_pitch);
+    const float avail_opts = std::max(0.0f, panel.height - kQHeaderH -
+        (question.allow_free_text ? kQFreeRowH : 0.0f) - kQFooterH);
+    // 1. 理想高度足够：按理想步距全部显示（默认窗口下与旧版完全一致）。
+    if (avail_opts >= pitch0 * static_cast<float>(n)) {
+        pitch_out = pitch0;
+        vis_out = n;
+        return;
+    }
+    // 2. 最小可读步距 40px 能全部放下：均匀压缩步距但全部显示、无需滚动。
+    //    旧版 28px 托底在多选项小窗口下会溢出压到「跳过」按钮导致误提交。
+    constexpr float kMinReadablePitch = 40.0f;
+    if (avail_opts >= kMinReadablePitch * static_cast<float>(n)) {
+        pitch_out = std::min(pitch0,
+            std::floor(avail_opts / static_cast<float>(n)));
+        vis_out = n;
+        return;
+    }
+    // 3. 空间放不下全部可读行：采用可读紧凑步距（<=48px）并开启滚轮窗口翻页，
+    //    保证 vis_out * pitch_out <= avail_opts 严格成立，永不压输入框/跳过按钮。
+    const float p = std::min(pitch0, 48.0f);
+    std::size_t vis = static_cast<std::size_t>(std::floor(avail_opts / p));
+    if (vis == 0) {
+        pitch_out = std::max(8.0f, avail_opts);
+        vis_out = 1;
+        return;
+    }
+    pitch_out = p;
+    vis_out = std::min(n, vis);
+}
+} // namespace
+
+std::size_t g_question_opt_scroll = 0;
+
+float question_row_height(const jing::UserQuestion &question) {
+    float pitch = 48.0f;
+    std::size_t vis = 0;
+    compute_question_opt_metrics(question, pitch, vis);
+    return pitch;
+}
+
+std::size_t question_visible_option_count(
+    const jing::UserQuestion &question) {
+    float pitch = 48.0f;
+    std::size_t vis = 0;
+    compute_question_opt_metrics(question, pitch, vis);
+    return vis;
+}
+
+std::size_t clamp_question_opt_scroll(
+    const jing::UserQuestion &question) {
+    const std::size_t n = question.options.size();
+    const std::size_t vis = question_visible_option_count(question);
+    const std::size_t max_s = n > vis ? n - vis : 0;
+    if (g_question_opt_scroll > max_s) g_question_opt_scroll = max_s;
+    return g_question_opt_scroll;
+}
+
+void reveal_question_option_in_window(
+    std::size_t focus_index, const jing::UserQuestion &question) {
+    const std::size_t n = question.options.size();
+    const std::size_t vis = question_visible_option_count(question);
+    if (n == 0 || vis == 0 || focus_index >= n) {
+        (void)clamp_question_opt_scroll(question);
+        return;
+    }
+    if (focus_index < g_question_opt_scroll) {
+        g_question_opt_scroll = focus_index;
+    } else if (focus_index >= g_question_opt_scroll + vis) {
+        g_question_opt_scroll = focus_index - vis + 1;
+    }
+    (void)clamp_question_opt_scroll(question);
 }
 
 Rect question_panel_rect(const jing::UserQuestion &question) {
@@ -1459,11 +1526,14 @@ Rect question_panel_rect(const jing::UserQuestion &question) {
                 (window_height - height) * 0.5f, width, height};
 }
 
-Rect question_option_rect(const jing::UserQuestion &question, std::size_t index) {
+Rect question_option_rect(const jing::UserQuestion &question,
+                          std::size_t slot) {
     const Rect panel = question_panel_rect(question);
     const float pitch = question_row_height(question);
-    return Rect{panel.x + 24.0f, panel.y + kQHeaderH + pitch * index,
-                panel.width - 48.0f, std::max(24.0f, pitch - 8.0f)};
+    const float rh = std::min(std::max(8.0f, pitch - 8.0f), pitch);
+    return Rect{panel.x + 24.0f,
+                panel.y + kQHeaderH + pitch * static_cast<float>(slot),
+                panel.width - 48.0f, rh};
 }
 
 Rect question_skip_rect(const jing::UserQuestion &question) {
@@ -1478,8 +1548,9 @@ Rect question_text_rect(const jing::UserQuestion &question) {
     }
     const Rect panel = question_panel_rect(question);
     const float pitch = question_row_height(question);
+    const std::size_t vis = question_visible_option_count(question);
     return Rect{panel.x + 24.0f,
-                panel.y + kQHeaderH + pitch * question.options.size() + 8.0f,
+                panel.y + kQHeaderH + pitch * static_cast<float>(vis) + 8.0f,
                 std::max(80.0f, panel.width - 48.0f - 104.0f - 8.0f), 36.0f};
 }
 

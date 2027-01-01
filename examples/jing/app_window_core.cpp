@@ -4688,14 +4688,29 @@ void App::handle_pointer(const PointerEvent &event) {
                     return;
                 }
             }
+            if (event.type == PointerEventType::scroll) {
+                clamp_question_opt_scroll(*pending_question_);
+                const std::size_t n = pending_question_->options.size();
+                const std::size_t vis = question_visible_option_count(*pending_question_);
+                const std::size_t max_s = n > vis ? n - vis : 0;
+                if (event.scroll_y > 0.0f && g_question_opt_scroll < max_s) {
+                    ++g_question_opt_scroll;
+                } else if (event.scroll_y < 0.0f && g_question_opt_scroll > 0) {
+                    --g_question_opt_scroll;
+                }
+                request_frame();
+                return;
+            }
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
-                const std::size_t option_count =
-                    pending_question_->options.size();
-                for (std::size_t index = 0; index < option_count;
-                     ++index) {
+                const std::size_t opt_scroll =
+                    clamp_question_opt_scroll(*pending_question_);
+                const std::size_t vis_n =
+                    question_visible_option_count(*pending_question_);
+                for (std::size_t slot = 0; slot < vis_n; ++slot) {
+                    const std::size_t index = opt_scroll + slot;
                     if (contains(question_option_rect(
-                                     *pending_question_, index),
+                                     *pending_question_, slot),
                                  event.x, event.y)) {
                         resolve_question(false, index);
                         return;
@@ -6005,6 +6020,9 @@ void App::handle_key(const KeyEvent &event) {
                     // 当前在输入框：向上/Shift+Tab 进入最后一个选项行；向下保持输入框。
                     if (!forward && q_opts > 0) {
                         question_focus_index_ = q_opts - 1;
+                        reveal_question_option_in_window(
+                            static_cast<std::size_t>(question_focus_index_),
+                            *pending_question_);
                         request_frame();
                     }
                     return;
@@ -6028,6 +6046,11 @@ void App::handle_key(const KeyEvent &event) {
                     } else if (q_opts > 0) {
                         question_focus_index_ = q_opts - 1;
                     }
+                }
+                if (question_focus_index_ >= 0) {
+                    reveal_question_option_in_window(
+                        static_cast<std::size_t>(question_focus_index_),
+                        *pending_question_);
                 }
                 request_frame();
                 return;
@@ -8598,9 +8621,11 @@ void App::draw(Canvas &base, const Theme &theme) {
                     break;
                 }
             }
-            for (std::size_t index = 0;
-                 index < question.options.size(); ++index) {
-                const Rect row = question_option_rect(question, index);
+            const std::size_t opt_scroll = clamp_question_opt_scroll(question);
+            const std::size_t vis_n = question_visible_option_count(question);
+            for (std::size_t slot = 0; slot < vis_n; ++slot) {
+                const std::size_t index = opt_scroll + slot;
+                const Rect row = question_option_rect(question, slot);
                 const bool hovered = view_state_.pointer_inside &&
                     contains(row, view_state_.pointer_x, view_state_.pointer_y);
                 const bool is_active = (question_focus_index_ == static_cast<int>(index));
@@ -8727,10 +8752,13 @@ void App::draw(Canvas &base, const Theme &theme) {
             skip.height = skip_rect.height;
             (void)draw_tracked_button(canvas, skip_rect, skip,
                                       "jing.question.skip");
-            const std::string q_hint =
-                (question.allow_free_text && question_focus_index_ < 0)
-                    ? "输入后 Enter 提交 · ↑ 选择选项 · Esc 跳过"
-                    : "↑↓ 选择 · 数字键直选 · Enter 确认 · Esc 跳过";
+            const std::string q_hint = (question.options.size() > vis_n)
+                ? ("滚轮/↑↓ 翻看 · 第 " + std::to_string(opt_scroll + 1) + "–" +
+                   std::to_string(opt_scroll + vis_n) + "/" +
+                   std::to_string(question.options.size()) + " 项 · Enter 确认")
+                : ((question.allow_free_text && question_focus_index_ < 0)
+                       ? "输入后 Enter 提交 · ↑ 选择选项 · Esc 跳过"
+                       : "↑↓ 选择 · 数字键直选 · Enter 确认 · Esc 跳过");
             const auto qhw = canvas.measure_text(
                 q_hint, TextRole::caption, ThemeColor::text_dim);
             if (!qhw || *qhw < skip_rect.x - dialog.x - 40.0f) {
@@ -9804,6 +9832,7 @@ void App::drain_events() {
                 pending_question_ = std::move(queued.question);
                 question_focus_index_ =
                     (pending_question_ && pending_question_->allow_free_text) ? -1 : 0;
+                g_question_opt_scroll = 0;
                 question_text_dragging_ = false;
                 question_edit_.reset();
                 if (pending_question_->allow_free_text) {
