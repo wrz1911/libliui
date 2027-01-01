@@ -1,4 +1,6 @@
 #include "libliui/ui/document_table.h"
+#include "libliui/ui/theme.h"
+#include "libliui/core/canvas.h"
 
 #include <algorithm>
 #include <cmath>
@@ -657,6 +659,82 @@ libliui_ui_document_table_draw(const libliui_ui_canvas *canvas,
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
+        // 表格视觉层次：8px 圆角外框内的表头底色 + 偶数数据行细斑马纹（兼容合并单元格与 selected 覆盖）。
+        // 先画背景再画 selected HOVER 与文字、分隔线，保证选中态与文字永远在最上层。
+        const float table_w = std::max(
+            1.0f, column_prefix[desc->column_count] - column_prefix[0]);
+        bool has_row_span = false;
+        for (std::uint32_t r = 0; r < desc->row_count && !has_row_span; ++r) {
+            for (std::uint32_t c = 0; c < desc->column_count; ++c) {
+                const std::size_t idx =
+                    static_cast<std::size_t>(r) * desc->column_count + c;
+                if (geometry.covered[idx] == 0 &&
+                    geometry.row_spans[idx] > 1) {
+                    has_row_span = true;
+                    break;
+                }
+            }
+        }
+        const auto fill_band = [&](float y, float h, bool round_top,
+                                   bool round_bottom,
+                                   const libliui_color &color) {
+            if (h <= 0.0f) {
+                return;
+            }
+            if (!round_top && !round_bottom) {
+                (void)libliui_core_canvas_fill_rect(
+                    canvas->core, libliui_rect{rect.x, y, table_w, h}, color,
+                    0.0f);
+                return;
+            }
+            (void)libliui_core_canvas_fill_rect(
+                canvas->core, libliui_rect{rect.x, y, table_w, h}, color,
+                8.0f);
+            if (round_top && !round_bottom) {
+                (void)libliui_core_canvas_fill_rect(
+                    canvas->core,
+                    libliui_rect{rect.x, y + h * 0.5f, table_w, h * 0.5f},
+                    color, 0.0f);
+            } else if (round_bottom && !round_top) {
+                (void)libliui_core_canvas_fill_rect(
+                    canvas->core,
+                    libliui_rect{rect.x, y, table_w, h * 0.5f}, color, 0.0f);
+            }
+        };
+        libliui_color header_bg{0.93f, 0.95f, 0.96f, 1.0f};
+        (void)libliui_ui_theme_color(canvas->theme,
+                                     LIBLIUI_UI_THEME_COLOR_FILL, &header_bg);
+        // 斑马纹用 surface 与 fill 预混的不透明色（a=1）：避免半透明色在文档离屏/缓存合成中被多次累加导致逐行变亮。
+        libliui_color surface_c{0.97f, 0.98f, 0.98f, 1.0f};
+        (void)libliui_ui_theme_color(canvas->theme,
+                                     LIBLIUI_UI_THEME_COLOR_SURFACE, &surface_c);
+        libliui_color stripe_bg{};
+        stripe_bg.r = surface_c.r * 0.55f + header_bg.r * 0.45f;
+        stripe_bg.g = surface_c.g * 0.55f + header_bg.g * 0.45f;
+        stripe_bg.b = surface_c.b * 0.55f + header_bg.b * 0.45f;
+        stripe_bg.a = 1.0f;
+        if (!has_row_span) {
+            if (desc->row_count >= 1) {
+                fill_band(row_prefix[0], row_prefix[1] - row_prefix[0], true,
+                          desc->row_count == 1, header_bg);
+            }
+            for (std::uint32_t r = 2; r < desc->row_count; r += 2) {
+                fill_band(row_prefix[r], row_prefix[r + 1] - row_prefix[r],
+                          false, r + 1 == desc->row_count, stripe_bg);
+            }
+        } else {
+            // 含纵向跨行合并时按实际非覆盖单元格画表头底色，避免跨行底色错位。
+            for (std::uint32_t c = 0; c < desc->column_count; ++c) {
+                if (geometry.covered[c] != 0) continue;
+                const std::uint32_t cs = geometry.column_spans[c];
+                const float cw = column_prefix[c + cs] - column_prefix[c];
+                (void)libliui_core_canvas_fill_rect(
+                    canvas->core,
+                    libliui_rect{column_prefix[c], row_prefix[0], cw,
+                                 row_prefix[1] - row_prefix[0]},
+                    header_bg, 0.0f);
+            }
+        }
         for (std::uint32_t r = 0; r < desc->row_count; ++r) {
             for (std::uint32_t c = 0; c < desc->column_count; ++c) {
                 const std::size_t index =
@@ -761,6 +839,13 @@ libliui_ui_document_table_draw(const libliui_ui_canvas *canvas,
                     break;
                 }
             }
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_ui_canvas_stroke(
+                canvas,
+                libliui_rect{rect.x, rect.y, table_w,
+                             std::max(1.0f, row_prefix[desc->row_count] - rect.y)},
+                8.0f, 1.0f, LIBLIUI_UI_THEME_COLOR_LINE);
         }
         const libliui_result popped =
             libliui_core_canvas_pop_clip(canvas->core);

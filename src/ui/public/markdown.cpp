@@ -570,7 +570,7 @@ private:
                     copy_text.insert(0, "  ");
                 }
                 if (!copy_text.empty()) {
-                    label.push_back(Run{copy_text, kCaptionRole, kAccent,
+                    label.push_back(Run{copy_text, kCaptionRole, kTextDim,
                                          kRunUnderline, copy_link});
                 }
             }
@@ -1048,8 +1048,8 @@ private:
         desc.cells = documents.data();
         desc.column_widths = widths.data();
         desc.cell_alignments = alignments.data();
-        desc.pad_x = 8.0f;
-        desc.pad_y = 4.0f;
+        desc.pad_x = 10.0f;
+        desc.pad_y = 6.0f;
         desc.flags = LIBLIUI_UI_DOCUMENT_TABLE_STRETCH;
         desc.available_width = 640.0f; // Document replaces it per viewport.
         libliui_ui_document_block block{};
