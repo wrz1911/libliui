@@ -1,3 +1,4 @@
+#include <chrono>
 #include "app_ui_common.hpp"
 #include <libliui/ui/layout.hpp>
 #include <libliui/ui/icon.hpp>
@@ -5185,8 +5186,54 @@ bool tool_card_badge(const Entry &entry, std::string &label,
     return true;
 }
 
+namespace {
+std::string g_copy_feedback_token;
+std::chrono::steady_clock::time_point g_copy_feedback_until{};
+} // namespace
+
+void mark_copy_feedback(std::string_view token) {
+    g_copy_feedback_token.assign(token);
+    g_copy_feedback_until = std::chrono::steady_clock::now() +
+                            std::chrono::milliseconds(1800);
+}
+
+std::string_view active_copy_feedback_token() {
+    if (g_copy_feedback_token.empty() ||
+        std::chrono::steady_clock::now() >= g_copy_feedback_until) {
+        return std::string_view{};
+    }
+    return g_copy_feedback_token;
+}
+
+bool is_copy_feedback_token_active(const std::string &token) {
+    const std::string_view active = active_copy_feedback_token();
+    return !active.empty() && active == token;
+}
+
+bool is_any_copy_feedback_active() {
+    return !active_copy_feedback_token().empty();
+}
+
 void polish_entry_code_headers(
-    std::vector<libliui::ui::DocumentBlock> &blocks) {
+    std::vector<libliui::ui::DocumentBlock> &blocks,
+    std::uint64_t entry_id) {
+    // 原地复制反馈：消息底部/右键对应的「复制」链接在 1.8s 内变为青瓷「已复制」。
+    if (entry_id != 0) {
+        const std::string entry_tok = "entry:" + std::to_string(entry_id);
+        if (is_copy_feedback_token_active(entry_tok)) {
+            for (libliui::ui::DocumentBlock &block : blocks) {
+                for (const DocumentRun &run : block.runs) {
+                    if (run.link.starts_with("jing-copy-entry:") &&
+                        (run.text == "复制" || run.text == "已复制")) {
+                        DocumentRun &mut = const_cast<DocumentRun &>(run);
+                        mut.text = "已复制";
+                        mut.color = ThemeColor::accent;
+                        mut.underline = false;
+                    }
+                }
+            }
+        }
+    }
     // GFM 任务列表只读视觉层级（仅改 color 不改 text/flags，公共 markdown_test 的 ☐/☑ 文本断言不受影响）：
     // 已完成 ☑ 前缀青瓷 accent、正文弱化 text_dim；未完成 ☐ 前缀灰阶、正文保持正文色。
     for (libliui::ui::DocumentBlock &block : blocks) {
@@ -5241,7 +5288,12 @@ void polish_entry_code_headers(
                 has_code_link = true;
                 // 语言名与复制链接之间用统一的中点分隔，指向静态字面量无生命周期风险。
                 DocumentRun &copy_mut = const_cast<DocumentRun &>(head_b.runs[r]);
-                if (copy_mut.text.size() >= 2 && copy_mut.text[0] == 32 && copy_mut.text[1] == 32) {
+                const std::string code_tok =
+                    "code:" + std::to_string(entry_id) + ":" + std::string(head_b.runs[r].link);
+                if (is_copy_feedback_token_active(code_tok)) {
+                    copy_mut.text = r > 0 ? "  ·  已复制" : "已复制";
+                    copy_mut.color = ThemeColor::accent;
+                } else if (copy_mut.text.size() >= 2 && copy_mut.text[0] == 32 && copy_mut.text[1] == 32) {
                     copy_mut.text = "  ·  复制";
                 } else {
                     copy_mut.text = "复制";

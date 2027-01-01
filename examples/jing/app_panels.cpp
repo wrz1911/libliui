@@ -3192,8 +3192,8 @@ bool App::request_delete_archived_session(std::string_view id) {
             session_store->session_tree_ids(found.id).size();
         delete_session_pending_ = std::move(pending);
         view_state_.confirm_dialog.restore_focus = "jing.new_chat";
-        view_state_.confirm_dialog_focus = 0;
-        view_state_.focused_control_id = "jing.session_delete_confirm.ok";
+        view_state_.confirm_dialog_focus = 1;
+        view_state_.focused_control_id = "jing.session_delete_confirm.cancel";
         session_context_menu_open_ = false;
         model_menu_open_ = false;
         permission_menu_open_ = false;

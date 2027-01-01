@@ -1439,7 +1439,12 @@ bool tool_card_badge(const Entry &entry, std::string &label,
                      libliui::ui::BadgeTone &tone);
 
 void polish_entry_code_headers(
-    std::vector<libliui::ui::DocumentBlock> &blocks);
+    std::vector<libliui::ui::DocumentBlock> &blocks,
+    std::uint64_t entry_id = 0);
+void mark_copy_feedback(std::string_view token);
+std::string_view active_copy_feedback_token();
+bool is_copy_feedback_token_active(const std::string &token);
+bool is_any_copy_feedback_active();
 
 struct EntryViewCache {
     std::optional<libliui::ui::DocumentFlow> flow;
@@ -1593,6 +1598,8 @@ struct EntryViewCache {
             signature = mix_document_hash(signature,
                                           *render_context->search_query);
         }
+        // 原地复制反馈 token 混入签名：切换复制目标或到期清空时精确触发缓存重建恢复文案。
+        signature = mix_document_hash(signature, active_copy_feedback_token());
         const std::uint64_t flags =
             (static_cast<std::uint64_t>(entry.id) << 8) ^
             (static_cast<std::uint64_t>(entry.timestamp) << 24) ^
@@ -1648,7 +1655,7 @@ struct EntryViewCache {
                 ? std::nullopt
                 : lookup_image_thumb(entry, render_context);
         cached.desc = cached.builder.make(cached.blocks);
-        polish_entry_code_headers(cached.blocks);
+        polish_entry_code_headers(cached.blocks, entry.id);
         if (entry.kind == Entry::Kind::tool) {
             // FE-08 工具卡片体部统一左内缩 14px，落入卡片内边距内（高度仍由 DocumentFlow 测量）。
             for (auto &b : cached.blocks) {

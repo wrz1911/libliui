@@ -278,8 +278,9 @@ libliui_ui_canvas_draw_focus_ring(const libliui_ui_canvas *canvas,
         return LIBLIUI_RESULT_OK;
     }
     const float ring_offset = std::max(0.0f, offset);
+    // 同心圆角规则：外扩偏移后圆角应为 radius + ring_offset（原 radius*2 在 8px 按钮上产生 16px 药丸形焦点环）。
     const float control_radius =
-        std::min(rect.height * 0.5f, radius * 2.0f);
+        std::min(rect.height * 0.5f, radius + ring_offset);
     const libliui_rect outer{
         rect.x - ring_offset,
         rect.y - ring_offset,

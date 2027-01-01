@@ -453,10 +453,12 @@ void App::open_confirm_dialog(const std::string &kind,
         view_state_.confirm_dialog.action_label = action_label;
         view_state_.confirm_dialog.target = target;
         view_state_.confirm_dialog.restore_focus = restore_focus;
-        view_state_.confirm_dialog_focus = 0;
+        // 破坏性确认默认聚焦「取消」防误按 Enter 直接删除。
+        view_state_.confirm_dialog_focus = 1;
         view_state_.focused_control_id =
-            kind == "delete_session" ? "jing.session_delete_confirm.ok"
-                                     : "jing.confirm_dialog.ok";
+            kind == "delete_session"
+                ? "jing.session_delete_confirm.cancel"
+                : "jing.confirm_dialog.cancel";
         request_frame();
     }
 
@@ -537,8 +539,22 @@ bool App::handle_active_confirm_key(const KeyEvent &event) {
             return true;
         }
         if (!event.repeat &&
+            (event.keysym == XKB_KEY_Left || event.keysym == XKB_KEY_Right)) {
+            view_state_.confirm_dialog_focus =
+                event.keysym == XKB_KEY_Left ? 1 : 0;
+            view_state_.focused_control_id =
+                view_state_.confirm_dialog_focus == 0 ? ok_key : cancel_key;
+            request_frame();
+            return true;
+        }
+        if (!event.repeat &&
             (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter)) {
-            confirm_active_confirm_dialog();
+            // Enter 与 Space 一致触发当前焦点按钮（不再无视焦点强执确定）。
+            if (view_state_.confirm_dialog_focus == 1) {
+                close_active_confirm_dialog(true);
+            } else {
+                confirm_active_confirm_dialog();
+            }
             return true;
         }
         if (!event.repeat && event.keysym == XKB_KEY_space) {
@@ -3683,8 +3699,10 @@ bool App::copy_entry_by_id(std::uint64_t entry_id,
             return false;
         }
         (void)window->copy_text(text);
+        mark_copy_feedback("entry:" + std::to_string(entry_id));
         status = std::string(copied_status);
         push_toast("已复制到剪贴板", "copy", false);
+        request_frame();
         return true;
     }
 
@@ -3785,6 +3803,7 @@ bool App::activate_document_link(float x, float y) {
             if (block_index < blocks.size() && !blocks[block_index].empty()) {
                 (void)window->copy_text(blocks[block_index]);
                 status = "已复制代码";
+            mark_copy_feedback("code:" + std::to_string(entry.id) + ":" + std::string(target));
                 push_toast("已复制代码", "copy", false);
                 request_frame();
             }
@@ -7573,6 +7592,9 @@ void App::draw(Canvas &base, const Theme &theme) {
         }
         resolve_search_jump(canvas, entries_snapshot);
 
+        if (is_any_copy_feedback_active()) {
+            request_frame();
+        }
         draw_active_confirm_dialog(canvas);
         if (rename_session_dialog_open_) {
             (void)canvas.base().fill_rect(
