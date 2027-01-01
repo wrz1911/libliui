@@ -878,16 +878,29 @@ artifact 读取失败或格式不支持时自动降级为文本占位，不会�
 "text":"..."}` 回答，`skipped:true` 表示跳过；`allow_free_text:true` 时
 可只填 `text`，旧客户端仍可只发 `selected`）；RPC
 （含 `--headless` 服务端）和远程会话客户端都支持 `ask_user_question`。
-命令响应使用 `type=response`、`id`、`ok`、`data`/`error`。运行中输入新
-`prompt` 会排队；`get_state` 报告当前会话、模型、权限和 busy 状态；
-`abort` 中断当前回合并返回未消费的排队消息；取消后可以继续提交新 `prompt`。
-`compact` 在空闲时手动压缩当前会话历史并返回 `compacted:true`，回合进行中
-拒绝并返回 busy 错误；成功时压缩事件照常广播并持久化 Agent 历史。
-`settings.set` 是服务端 Agent 设置的写入口：至少带 `permission_mode`
-（`read_only`/`workspace_write`/`full_access`）、`model`、`reasoning_effort`
-之一，运行中拒绝；成功后在一个事务里 upsert 当前会话的 `session_settings`
-（`SessionStore::set_session_settings(model, effort, permission)`）、调用
-`apply_session_settings()` 并立即 `broadcast_state()`，响应回带生效后的三项。
+命令响应使用 `type=response`、`id`、`ok`、`data`/`error`（协议版本
+`libliui-jing-rpc/1`，`hello` 强校验 `protocol`）。
+**M4 起 RPC 执行改为按 `session_id` 固定槽位真并行路由**（`SessionRuntimeManager`，
+独立于 UI/视图订阅）：每个会话拥有固定 `SessionRuntime` 槽位（不可变 `session_id`、独占
+`Agent`、独占 `SessionInbox` 收件箱、常驻循环线程与独立设置副本），切视图绝不搬迁或改绑
+执行体。默认最大活跃并行回合槽位数 8（`JING_MAX_PARALLEL_SESSIONS`，1~32），超出进各会话
+有界收件箱 FIFO 排队并如实返回位置（per-client 排队上限 8、单会话队列上限 32，满则明确报
+「该客户端排队已满」/「排队已满」）；空闲超过 30 分钟（`JING_SESSION_IDLE_TTL_MS`）且无 pending 回合、
+无 compact、无未收尾后台 job 的槽位自动落盘快照并释放内存，后续消息到达时从存储透明恢复。
+`prompt` 支持显式 `session_id` 指定目标会话（跨会话投递直接并行返回 `ok:true` 与 `session_id`，
+无需先切换当前视图）；显式 `intent` 支持 `steer`（人插话，下一模型步骤注入）与 `next_turn`
+（排队等下一回合），不传 `intent` 时仅 owner 在本人运行的同会话回合中默认 `steer`，其余默认
+`next_turn`；支持 `client_msg_id` 服务端幂等（LRU+TTL 去重，重发返回首次回执并带 `deduplicated:true`）。
+非 owner 在他人锁运行中的同会话非 steer 消息会入该会话收件箱排队并收到 `ok:false` 的
+「xx 正在工作中（会话已锁定），已排队（第 N 位）」回执与对应 error 事件，不会丢失。
+`get_state`、`abort`、`compact`、`settings.set` 均支持可选 `session_id`（不传默认取当前视图会话），
+`get_state` 的 `busy`/`queued` 按目标会话槽位如实报告。`abort` 中断目标会话当前回合、取消该会话
+挂起审批/提问并返回未消费的排队消息列表（含未消费 steer），取消后可继续提交新 `prompt`。
+`compact` 在目标会话槽位内异步串行执行，完成后返回 `compacted:true`，该会话回合进行中或仍有
+排队消息时拒绝并返回 busy 错误；成功时压缩事件照常广播并持久化该会话历史。
+`settings.set` 是服务端设置的写入口：至少带 `permission_mode`
+（`read_only`/`workspace_write`/`full_access`）、`model`、`reasoning_effort` 之一，目标会话运行中拒绝；
+成功后持久化目标会话 `session_settings`、刷新槽位设置并广播 `state`，响应回带生效后的三项。
 远端会话窗口（含本机守护进程客户端）切换权限或模型时用
 `RemoteSessionLink::send_async` 发 `settings.set`（带请求 id，响应经事件
 回调回主循环），收到成功 response 或 `state` 回显后才更新本地 agent 与
@@ -903,8 +916,11 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
 请求，其它写命令仍按原规则拒绝。
 `session.export` 返回 JSONL/HTML 路径。RPC 模式与窗口模式使用同一套
 `--unix-socket` 远端接线（见上文），不启动窗口或 Agency server。
-`session.open` 使用独立的 `session_id` 字段（避免与 RPC 请求 `id` 冲突），
-`session.fork_from` 使用 `entry_seq` 字段。
+`session.open` 使用独立的 `session_id` 字段（避免与 RPC 请求 `id` 冲突），只切换
+共享视图指针并广播会话快照与视图状态，不要求其它正在运行的会话停止、也不搬迁它们的 Agent；
+`session.new` 只创建新会话（非 owner 在他人持有当前视图锁时不允许用 `session.new` 改写他人视图锁上下文，
+跨会话并行直接发带显式 `session_id` 的 `prompt`）。后台守护进程（`--headless`）在最后客户端
+断开或发送 `shutdown` 离开时保持后台会话回合与定时器继续运行。`session.fork_from` 使用 `entry_seq` 字段。
 
 界面检查可以用窗口自身的公开捕获接口输出 PPM：
 
@@ -1096,46 +1112,37 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   历史/缩小历史窗口并重试（第 N/M 次）”）。上下文重试不消耗普通重试的
   `model_retry_limit` 计数；`compaction_enabled=false` 或重试用尽时按普通
   错误处理。普通 HTTP 400（与上下文无关）不重试；
-- 会话并行（后台回合）：当前会话回合进行中时切到另一个会话或新建会话，
-  旧回合不再被拒绝，而是转为后台回合继续运行（`detach_current_turn()`：把
-  `agent`、`worker` 线程、`worker_state_` 与 `SessionTag` 一起移入
-  `background_turns_`，旧 tag 的 `foreground=false`，前台立即
-  `create_foreground_agent()` 为新会话创建一份新 Agent）。后台回合的事件按
-  `SessionTag::id` 路由：`drain_events` 比较 `queued.session_id` 与当前会话，
-  非当前会话的事件由 `handle_background_event()` 写进该会话的日志
-  （`SessionStore::append_to(session_id, …)`：assistant/tool_call/
-  tool_result/error/compaction/job_finished/turn_cancelled；turn_finished 时
-  `finish_background_turn()` 保存该会话 Agent 历史
-  `save_agent_history_for`、写“后台 · 完成”系统条目并 join 线程）。后台回合
-  不弹审批/询问：每个审批/询问请求自带状态对象（`ApprovalRequestState` /
-  `QuestionRequestState`，经 `QueuedEvent` 传给 UI），等待的 worker 只认
-  自己那个请求的 `decided`/`answered` 标志（或 shutdown/stop），所以后台
-  回合不会唤醒、也不会被前台模态框的按钮命中。工厂里给后台 tag 的审批/
-  询问回调直接返回拒绝/跳过（不经过 UI）；若兜底进入队列，`drain_events`
-  自动拒绝并在该会话记“控制 · 后台审批”/“控制 · 后台询问”。切走会话
-  （`detach_current_turn()`）时挂起的审批按拒绝、询问按跳过结束，后台
-  worker 不会卡在条件变量上；窗口不在前台时完成后发桌面通知“后台会话已
-  完成回合”。侧栏 World 节点 `jing.session.<id>` 的 description 会追加
-  “ · 后台运行”。后台回合在聊天区底部显示后台任务条：
-  `conversation_viewport_rect()` 预留 `background_tasks_strip_height()` 高度，
-  每行采用 elevated 圆角白卡细边（高 30、步距 34、行间 4px 净距），左侧青瓷小 `Spinner` 旋转指示 + `后台 · <会话标题> · <已运行秒数>s · <当前活动>`（活动随 reasoning_delta/assistant_delta/model_started/compaction/model_retry/tool_call/tool_result/assistant_message 更新，最多 3 行），右侧为 `accent_soft` 浅雾圆角「切回」胶囊，超出 3 行时「+N 个」提示独立放在胶囊左侧；左侧长文案用 `fit_text_to_width` 按像素宽精确省略（替代原先按 56 字符数截断可能压到「切回」的问题）；点击行调用 `open_conversation()`，`background_task_row_rect` 统一驱动绘制/点击与 World `jing.background.<id>` bounds；
-  World 暴露 `jing.background` 组节点和 `jing.background.<session_id>` 按钮
-  （description `后台运行 · <活动>`，invoke 切回）；后台回合完成且当前会话
-  不是它时，当前聊天流追加一条 `Kind::meta` 提示“后台会话「标题」已完成
-  回合 · 点击上方后台条切回查看”。切回仍在后台运行的会话
-  （`open_conversation()` 里
-  `session_is_running_background()` 命中）不是新建前台 Agent，而是
-  `reattach_background_turn()` 把后台 Agent 连同 worker/tag 接回前台
-  （`foreground=true`、`busy_=true`，history 与设置保持它自己的，不再从
-  存储读旧快照覆盖），完成时走前台 `turn_finished` 而不写“后台 · 完成”。
-  `jing.parallel` 在真实窗口里验证：A 回合模型慢 4s 时 `jing.new_chat`
-  切换成功、侧栏显示“后台运行”、B 愿望在 2.5s 内完成且 A 仍在后台、
-  `session.open` 在 A 仍在跑时切回 → 出现停止按钮（已 reattach）、A 随后
-  以“甲的回答。”完成且没有“后台 · 完成”、侧栏不再显示“后台运行”、A 的
-  追问请求里带着上一轮回答（历史没有被覆盖）；`jing.background_modal`
-  验证：A 等审批时切新会话 → 模态框消失且命令被自动拒绝、A 后台继续；
-  B 的审批模态框显示期间 A 后台的第二个需要审批的命令被自动拒绝但不影响
-  B 的模态框，点“允许”后 B 的命令真的执行；
+- 会话并行与固定执行槽位（M4 起废除 detach/reattach 搬迁）：每个本地会话在 GUI 中拥有**唯一常驻固定执行槽位**
+  （`background_turns_` 槽位池中的 `BackgroundTurn`，固定 `session_id`、终身唯一 `shared_ptr<Agent>` 实例、
+  专属 `SessionTag` 与 `std::thread` 成员，`tag->id` 恒等于该会话 `session_id` 绝不改绑）；
+  `App::agent`、`agent_tag`、`worker_state_`、`busy_` 只是当前视图所订阅槽位的视图别名/投影。
+  `detach_current_turn()` 与 `reattach_background_turn()` 已**物理删除**；当前回合进行中切到另一会话
+  或新建会话（`open_conversation()` / `new_chat()`）只切存储视图指针并调 `bind_view_to_session()` 绑定目标
+  会话槽位（若目标槽位正在运行则直接绑定其固定 Agent、worker state 与已累积流式缓冲，绝不调用
+  `set_history` 覆盖运行中上下文；若空闲才从存储初始化），**立即返回，绝不 join 等待其它会话回合**。
+  后台事件统一经 `enqueue_agent_for(session_id, event)` 投递主循环 `sd_event` 窄门，在 `drain_events()` 中
+  按 `queued.session_id` 分流：等于当前视图会话才走前台分支更新 `live_assistant_` 与对话流；非当前
+  会话走 `handle_background_event()` 只更新对应槽位 activity/live_text 缓存、用显式 sid `SessionStore::append_to`
+  写入该会话自己的日志并刷新左栏徽标，**绝不写当前窗口 `live_assistant_`，也绝不往当前视图对话流注入后台完成 meta 条目**。
+  回合 worker 线程内按固定 `turn_sid` 完成历史落盘后（`state->finished=true`），由 `drain_events()` 尾部统一
+  非阻塞回收：当前视图槽位走前台收尾 `finish_foreground_turn_after_join()`，非当前视图槽位走
+  `finish_background_turn()`（只回收线程句柄、在该会话自己的日志记“后台 · 完成”、无人值守时桌面通知，槽位本身保留复用）。
+  审批/提问（M2 契约保留）：每个请求有独立 `request_id` 状态槽位与 TTL（默认 120000ms，`JING_MODAL_TTL_MS` 可配），
+  只由对应请求的决议、shutdown/stop 或超时唤醒。当前视图会话发起的审批正常弹卡；切到其它会话后，已挂起的审批
+  保留在 `approval_queue_` 中等待（不秒拒），左栏对应会话显示「待审批(n)」徽标，切回该会话弹出其审批卡可批准；
+  切到后台后才新触发的审批/询问按后台策略直接拒绝/跳过（不弹无主的模态框）。
+  左栏与 World 徽标实时显示三态：侧栏行 detail 含「运行中 / 待审批(n) / 空闲」，World 会话节点 `jing.session.<id>`
+  的 description 同样含「运行中」「待审批(n)」或「空闲」，且仅对非当前视图的后台运行会话附加「后台运行」标记。
+  非当前视图仍有回合在后台运行时，聊天区底部显示后台任务条（最多 3 行）：
+  `conversation_viewport_rect()` 预留 `background_tasks_strip_height()` 高度，每行采用 elevated 圆角卡片（高 30、步距 34），
+  左侧旋转 `Spinner` 与当前活动摘要（由槽位 activity 实时更新），点击行（`open_conversation()`）或 World 节点
+  `jing.background.<session_id>`（invoke）立即切到该会话并订阅其正在运行的槽位（出现停止按钮、后续流式 delta 正常追加显示）。
+  验证：`jing.parallel`（A 慢 4s 回合中切新会话 B，B 快速完成而 A 继续后台运行，点后台条切回 A 订阅运行中槽位，
+  A 前台完成且无“后台 · 完成”条目，追问携带完整历史）、`jing.background_modal`（A 挂起审批切到 B 保留入队并显示待审批徽标，
+  B 自己的审批卡独立显示批准互不串扰，切回 A 弹出 A 的卡可继续批准）、`jing.m4_gui_parallel`
+  （`tests/jing/test_jing_m4_gui_parallel.py`：A 跑 5s 慢流式模型时切新会话 B 立即返回（<1s），B 秒回后做 100 次
+  A↔B 视图切换并停在 B，A 约 5s 在后台完整完成；期间与完成后 B 的 `session.read.live_assistant_preview` 与 B 的
+  `events` 均 0 次出现 A 的回复标记，左栏 description 精确由「运行中」转为「空闲」，schema 保持 5）。
 - 模型 fallback：`AgentSettings.fallback_models`（`JING_FALLBACK_MODELS`
   逗号分隔，去空去重）列出备用模型。一步的模型请求先在当前活跃模型上做
   上下文压缩重试与指数退避重试；仍失败且错误不是“已取消”时，按顺序切换

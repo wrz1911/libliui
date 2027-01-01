@@ -332,4 +332,14 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_m3_inbox_rpc.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.m3_inbox_rpc PROPERTIES TIMEOUT 180)
+    libliui_add_test(NAME jing.m4_parallel_runtime
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_m4_parallel_runtime.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.m4_parallel_runtime PROPERTIES TIMEOUT 120)
+    libliui_add_test(NAME jing.m4_gui_parallel
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_m4_gui_parallel.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.m4_gui_parallel PROPERTIES TIMEOUT 90 RESOURCE_LOCK libliui_gui_display)
 endif()

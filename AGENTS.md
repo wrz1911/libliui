@@ -28,11 +28,10 @@
 - **已实现 vs 演进方向必须分清（防文档与代码漂移的铁律）**：
   - **已落地**：R1~R12 后端审计十二批全部完成；R11 写租约 `lease_token` 与可选 `expected_seq`、LAP 0.2 推送/背压、
     视口窗口投影；R2/R3 显式归属与 `turn_loop_active_` 状态机修补；R9 `session_messages` 事件溯源与 `jing-writer.lock` 单写者；
-    libliui Agency Grant 三层审核原语。
-  - **尚未全面实施（演进方向，写文档/代码时不许冒充已完成）**：按 `session_id` 固定执行槽位（`SessionRuntime`/`SessionActor`）
-    与「切 UI 视图绝不搬迁后台执行体」（M3 起每会话唯一 `SessionInbox` 收件箱已合并原 RPC/Agent 双队列，按 `intent` 区分 steer/next_turn，支持 `client_msg_id` 服务端幂等）。当前 GUI 切会话靠 detach/reattach 迁徙 `Agent`；RPC 仍是单一主 `worker` 线程 + 全局 `running`/`owner_generation` 锁（并发排队/拒绝、无 detach），
-    `SessionStore` 保留 `current_id_` 视图缓存（审批/提问自 M2 起已按 `request_id` 分槽 + TTL + `answered_by` 留痕，GUI 后台审批入队徽标不秒拒）
-    （M1 起执行写路径已收敛到 `SessionExecutionStore` 纯显式 sid 门面与回合 `active_turn_sid_`，台账强制非空 `session_id`，空拒写+WARN）。
+    libliui Agency Grant 三层审核原语；M1~M4 多会话「地天泰」执行与视图解耦（M1 执行写路径 `SessionExecutionStore` 纯显式 sid 门面、回合 `active_turn_sid_`、台账空 sid 拒写+WARN、RPC 协议 `libliui-jing-rpc/1` 强校验；M2 审批/提问按 `request_id` 分槽 + TTL + `answered_by` 留痕、GUI 后台已挂起审批入队徽标不秒拒；M3 每会话唯一 `SessionInbox` 收件箱合并原 RPC/Agent 双队列、物理删除 `queued_messages_` 与 RPC `queued_prompts`、`client_msg_id` 服务端 LRU+TTL 幂等、`intent` 区分 steer/next_turn；M4 `SessionRuntime`/`SessionRuntimeManager` 固定执行槽位：RPC 按显式 `session_id` 真并行路由、GUI 已物理删除 detach/reattach 改为按会话终身固定槽位与视图订阅绑定、左栏实时显示 运行中/待审批(n)/空闲）。
+  - **尚未全面实施（演进方向，写文档/代码时不许冒充已完成）**：M5 工作区隔离（git worktree 可选隔离与显式分支 fork，按需触发评估）、
+    以及多客户端**每客户端独立**视图会话（当前 RPC/GUI 本地仍共享 `SessionStore` 的 `current_id_` 作为当前视图指针，但执行槽位、Agent、
+    收件箱、审批分槽与台账归属已全部按显式 `session_id` 固定，执行路径不再回读 `current_id_` 猜归属；GUI 本地执行槽位已固定，`tag->id` 不再随切视图改绑）。
 - **Grant 是「礼」，框架自带三层审核原语（已读码核实 `src/agency/agency.cpp`）**：
   ① 连接准入（socket `0600` + `SO_PEERCRED` 同 UID + `max_clients` + 宿主 `authorize` 回调，拒绝不建 Session）；
   ② `AUTHORIZE_AT_HELLO` 握手挂起人工审批（`handle_pending_hello` → `next_authorization` → `decide_authorization`，
@@ -55,7 +54,7 @@
     均 `SOVERSION ${PROJECT_VERSION_MAJOR}`（即 0）。生成 `.so` 文件名形如 `liblibliui_<name>.so.<N>`（双 `lib` 前缀）。
 - **协议版本**：Agency / LAP = **`libliui-agency/0.3`**（`hello` 强校验 protocol 与 `push/lease/diff/blob_chunk` features，0.2/0.1 回 `-32602`）；
   `libliui-unixd` = **`libliui-unix/0.2`**（32 字节小端 `JUN2` 帧头 + JSON 控制 + 裸 payload，能力位 `mux/raw_payload/resume`，拒绝 0.1 NDJSON）。
-- **景 RPC 协议版本**：**`libliui-jing-rpc/1`**（M1 起；显式携带 `protocol` 即强校验拒绝错版本，`hello` 强校验 `protocol` 必填匹配；`prompt` 支持显式 `session_id` 目标投递）。
+- **景 RPC 协议版本**：**`libliui-jing-rpc/1`**（M1 起强校验 `protocol` 必填匹配；M1 `prompt` 支持显式 `session_id`；M3 `prompt` 支持 `intent` 与 `client_msg_id` 幂等；M4 起 `SessionRuntimeManager` 按 sid 真并行执行，`get_state`/`abort`/`compact`/`settings.set` 支持可选 `session_id`，schema 保持 5）。
 - **景存储 schema**：`examples/jing/session_store.cpp` 中 `session_schema_version = 5`（主库 `PRAGMA user_version`）、
   `archive_schema_version = 4`（归档库独立校验）；版本不符直接删旧库重建。
 - **模块拓扑**：`libliui_core`（Wayland/Vulkan/Canvas/文本/输入）与 `libliui_ui`（即时模式 UI/公共行为/TextEdit/主题）为公共层；

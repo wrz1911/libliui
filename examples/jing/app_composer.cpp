@@ -1503,9 +1503,7 @@ bool App::open_search_hit(std::size_t index) {
                 return false;
             }
         } else {
-            if (worker_.joinable()) {
-                worker_.join();
-            }
+            join_view_worker_if_done();
             if (search_focused_) {
                 set_search_focus(false);
                 set_input_focus(true);

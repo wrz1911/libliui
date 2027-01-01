@@ -2329,6 +2329,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/landlock_sandbox.cpp
         examples/jing/model_runner.cpp
         examples/jing/agent.cpp
+        examples/jing/session_runtime.cpp
         src/unix/process.cpp
         examples/jing/kimi_batch.cpp
         examples/jing/file_provider.cpp
@@ -2348,6 +2349,34 @@ if(LIBLIUI_BUILD_JING)
     libliui_add_test(NAME jing.agent COMMAND libliui_jing_agent_test)
     set_tests_properties(jing.agent PROPERTIES TIMEOUT 30)
 
+    add_executable(libliui_jing_session_runtime_test
+        tests/jing/session_runtime_test.cpp
+        examples/jing/model_catalog.cpp
+        examples/jing/deepseek_files.cpp
+        examples/jing/landlock_sandbox.cpp
+        examples/jing/model_runner.cpp
+        examples/jing/agent.cpp
+        examples/jing/session_runtime.cpp
+        src/unix/process.cpp
+        examples/jing/kimi_batch.cpp
+        examples/jing/file_provider.cpp
+        examples/jing/journal_query.cpp
+        examples/jing/session_recall.cpp
+        examples/jing/session_store.cpp
+        examples/jing/storage_capabilities.cpp
+        examples/jing/tool_store.cpp)
+    target_link_libraries(libliui_jing_session_runtime_test PRIVATE
+        libliui_unix libliui_net libliui_desktop PNG::PNG
+        PkgConfig::DESKTOP_TURBOJPEG
+        nlohmann_json::nlohmann_json
+        SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
+        PkgConfig::SYSTEMD Threads::Threads libliui_log_internal)
+    target_include_directories(libliui_jing_session_runtime_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+    libliui_add_test(NAME jing.session_runtime COMMAND libliui_jing_session_runtime_test)
+    set_tests_properties(jing.session_runtime PROPERTIES TIMEOUT 60)
+
     add_executable(libliui_jing_kimi_batch_test
         tests/jing/kimi_batch_test.cpp
         examples/jing/kimi_batch.cpp)
@@ -2360,6 +2389,7 @@ if(LIBLIUI_BUILD_JING)
 
     add_executable(libliui_jing
         examples/jing/main.cpp
+        examples/jing/session_runtime.cpp
         examples/jing/app_ui_common.cpp
         examples/jing/app_world_projection.cpp
         examples/jing/app_panels.cpp

@@ -688,6 +688,7 @@ public:
     void set_account_token(std::string token) {
         settings_.account_token = std::move(token);
     }
+    [[nodiscard]] std::size_t running_shell_job_count() const;
     bool enqueue_message(std::string message);
     // M3：绑定每会话共享 SessionInbox（RPC/GUI 共享同一收件箱存储真源）。
     void set_session_inbox(std::shared_ptr<SessionInbox> inbox);
@@ -984,9 +985,10 @@ private:
     std::uint64_t cached_self_tools_rev_ = 0;
     bool self_tools_segment_cached_ = false;
     std::atomic<ModelRunner *> active_runner_{nullptr};
+    mutable std::mutex active_runner_mu_;
     std::atomic_bool abort_requested_{false};
     std::atomic<std::uint64_t> current_turn_{0};
-    std::mutex jobs_mutex_;
+    mutable std::mutex jobs_mutex_;
     std::map<std::string, std::shared_ptr<ShellJob>> jobs_;
     std::uint64_t next_job_id_ = 1;
     std::map<std::string, std::shared_ptr<WatchJob>> watches_;

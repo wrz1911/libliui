@@ -249,9 +249,7 @@ void input_select_word_at(std::size_t offset);
 
 void input_select_line_at(std::size_t offset);
 
-std::size_t background_task_row_count() const {
-        return std::min<std::size_t>(background_turns_.size(), 3);
-    }
+    std::size_t background_task_row_count() const;
 
 float background_tasks_strip_height() const;
 
@@ -408,6 +406,8 @@ void launch_compaction_worker();
 void launch_worker(std::string wish);
 
     // ---- parallel sessions: background turns ---------------------------
+// M4: per-session fixed execution slot. Never moved to/from the foreground;
+// App::agent is only a shared_ptr alias to the currently viewed slot's Agent.
 struct BackgroundTurn {
         std::string session_id;
         std::string title;
@@ -417,23 +417,26 @@ struct BackgroundTurn {
         std::thread worker;
         std::shared_ptr<AgentWorkerState> state;
         std::shared_ptr<SessionTag> tag;
+        bool running = false;
+        bool initialized = false;
+        bool compaction_only = false;
+        std::string live_text;
     };
+std::vector<BackgroundTurn *> active_background_slots() const;
 
 bool create_foreground_agent();
 
-    // Move the running foreground turn into the background list so the
-    // user can switch to (or create) another session while it keeps
-    // running. Background events are routed by session id in drain_events.
-bool detach_current_turn();
-
-    // Undo detach_current_turn() when the switch/new-session operation it
-    // was made for fails: the background turn becomes the foreground turn
-    // again (only valid while the user is still on that session). Also
-    // used when opening a session whose turn is still running in the
-    // background: an idle foreground agent (if any) is dropped first.
-bool reattach_background_turn(const std::string &session_id);
+    // Fixed per-session slots: view binding never moves or joins running turns.
+BackgroundTurn *slot_for(const std::string &session_id) const;
+BackgroundTurn *view_slot() const;
+BackgroundTurn &ensure_session_slot(const std::string &session_id);
+bool bind_view_to_session(const std::string &session_id);
+void ensure_view_slot_binding();
+bool view_worker_joinable() const;
+void join_view_worker_if_done();
 
 bool session_is_running_background(std::string_view session_id) const;
+bool session_slot_is_running(std::string_view session_id) const;
 
 void finish_background_turn(const std::string &session_id);
 
@@ -1296,7 +1299,7 @@ jing::StorageStats archive_stats_;
 
 std::optional<jing::Goal> goal_;
 
-std::thread worker_;
+std::string bound_slot_sid_;
 
 std::shared_ptr<AgentWorkerState> worker_state_;
 

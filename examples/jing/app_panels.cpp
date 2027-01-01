@@ -120,8 +120,11 @@ bool App::archive_conversation(std::string_view id, bool archived) {
         if (id.empty()) {
             return false;
         }
-        if (worker_.joinable()) {
-            worker_.join();
+        if (BackgroundTurn *vs = view_slot();
+            vs && vs->worker.joinable()) {
+            if (vs->agent) vs->agent->request_abort();
+            vs->worker.join();
+            vs->running = false;
         }
         persist_agent_history();
         const std::string current = session_store->current_id();
@@ -3370,8 +3373,11 @@ bool App::confirm_delete_archived_session() {
         const bool current_in_tree =
             std::find(tree.begin(), tree.end(), current) != tree.end();
         if (current_in_tree) {
-            if (worker_.joinable()) {
-                worker_.join();
+            if (BackgroundTurn *vs = view_slot();
+                vs && vs->worker.joinable()) {
+                if (vs->agent) vs->agent->request_abort();
+                vs->worker.join();
+                vs->running = false;
             }
             std::string next;
             const auto sessions =

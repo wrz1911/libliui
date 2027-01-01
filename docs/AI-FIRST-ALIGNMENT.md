@@ -392,7 +392,7 @@
 ### 批次 M4（P2 · 多会话第 4 步）：`SessionRuntime` 固定执行槽位与视图订阅解耦
 
 - **对应差距**：DT-04、DT-03（timer/job 驱动）。对应开放笔记 §3.2/§3.3 第 2~3 步。
-- **状态**：⬜ 待实施（依赖 M1，汇合 M2/M3）。
+- **状态**：✅ 已完成
 - **施工图**：
   1. **独立 TU 实现 `SessionRuntime`**：固定不可变 `session_id`、独占 `Agent`、自己的 `SessionInbox` 与工作循环、独立 `ModelRunner` 取消域与台账上下文；**切 UI 视图绝不触碰它**（独立文件也缓解 `main.cpp` 巨型文件压力）。
   2. **`SessionRuntimeManager`**：按 sid 惰性创建或从 `session_messages` 恢复；默认最大活跃并行槽位 `8`（可配 `JING_MAX_PARALLEL_SESSIONS`），超上限新回合在有界队列排队并如实返回排位；空闲超时（建议 30 分钟）无 pending 时落盘快照释放内存。
@@ -400,6 +400,25 @@
   4. **GUI 废除 detach/reattach 迁徙**：删除 `BackgroundTurn` 搬运 `agent` 逻辑（`app_window_core.cpp:1966,1982,2772,2817`），UI 只维护 `viewing_sid` 纯视图订阅；后台事件统一 post 到主循环 `sd_event` 窄门，只更新对应 sid 的缓存与左栏徽标，绝不写当前窗口 `live_assistant_`；左栏实时显示各会话 `运行中 / 待审批(n) / 空闲`。切会话立即完成、不要求后台 `running=false`。
   5. **timer 与后台 job 闭环**：非当前会话定时器到期投递归属 `SessionInbox`（默认可在归属会话排队起模型回合，可按会话关闭，见 §4.2）；后台 shell job 完成向 `owner_session_id` 投递 job 完成事件信封并备好摘要（已定策略：默认不自动起模型回合，只备好摘要与完成提示，会话级 `auto_resume_on_job_done` 开关默认 `false`，见 §4.2）。跨进程非 owner 继续走 RPC relay 到 owner 的槽位。
 - **验收判据（硬指标）**：8 个会话同时跑 10 秒假模型回合，在 1.5 倍窗口内 **8 个全部完成**（真并行非排队），期间视图切换 500 次 **0 次**打扰后台回合、**0 次**串显；SQL 重放 `bad_pairing=0`、`cross_nonce=0`、按 sid 台账误差 0；ASan/LSan 与 TSan 独立构建目录 0 报告。
+
+#### M4 实测记录（2027-01-02 已实测通过）
+
+- **独立 TU `examples/jing/session_runtime.hpp/.cpp`**（落实不往巨型 `main.cpp`/`agent.cpp` 堆新实现）：
+  - `SessionRuntime`：固定不可变 `session_id_`、独占 `Agent`、独占 `SessionInbox`、常驻循环线程、独立设置副本与 `owner_mu_` 保护的 owner 信息；事件包装强制归属固定 sid；拦截 `job_finished` 把摘要缓存进 `pending_job_digests_`（下次回合自动附带给模型）并触发 `on_job_done` 完成提示，仅当会话级 `auto_resume_on_job_done=true` 时才投递自动唤醒信封（默认 false 只备好摘要，符合 §4.2）。
+  - `SessionRuntimeManager`：`SlotPermits` 计数信号量严格限制同时运行回合数 `<= max_parallel`（默认 8，`JING_MAX_PARALLEL_SESSIONS` 1~32 可配）；维护线程每 200ms 触发到期定时器（投递归属会话 `NextTurn` 信封起模型回合并广播 `timer_fired`，会话级 `timer_auto_run=false` 可关；支持惰性为带持久化定时器的已知会话建槽加载）并执行空闲回收（默认 30 分钟 `JING_SESSION_IDLE_TTL_MS`，排除 running/compact/有队列/有后台 shell job 的槽位）。
+  - **本轮实测修出的 3 个真并发/生命周期缺陷**（均修复并回归验证）：
+    ① 槽位 loop 从 inbox 弹出信封到置 `running_` 之间存在「已取出未标记运行」窗口会被空闲回收器误收丢消息 → 弹出立即置 `running_=true` 并用 RAII `TurnPermitGuard` 覆盖等 permit 与执行全程；
+    ② 回收器在锁外 `stop_and_join` 写旧槽位快照时，新线程已为同 sid 建新槽位并跑完新回合导致旧快照覆盖新历史（lost update） → 增加 `reaping_sids_` 集合与 `slots_cv_`，`ensure_slot` 等待同 sid 旧槽位回收落盘完全结束后才允许创建新槽位；
+    ③ **TSan 在独立目录抓到 `Agent` 既有栈指针 TOCTOU 竞态**：`active_runner_` 指向 `run_turn_impl` 栈上的 `ModelRunner`，仅靠 `ScopeGuard` 置 nullptr 未与另一线程 `cancel()/request_abort()` 的 `load() + r->cancel_backoff()` 互斥，导致 `pthread_cond_destroy` 与 `notify_all` 并发 → 新增 `active_runner_mu_` 互斥保护读指针调用区间与置空析构区间（修复同步惠及 RPC 与 GUI 所有取消路径）。
+- **RPC 按 sid 真并行路由（`main.cpp`）**：废除单一主回合 worker 执行与改绑共享 `agent`，由 `SessionRuntimeManager` 管理槽位；`session.open` 只切视图不改后台执行；`get_state`/`abort`/`compact`/`settings.set` 支持可选 `session_id`；`compact` 经归属槽位串行执行完成后回响应；同会话 owner 默认插话 steer、他人非 steer 入队返回排队位次回执与提示事件；事件广播与持久化统一走 `SessionExecutionStore` 显式 sid 与槽位 sid，`turn_finished` 前先落盘历史，用户消息写入时保存 `user_checkpoint`（保证 `session.fork_from` 可用）；锁 owner 按 generation 存于槽位，客户端断开支持锁移交 `transfer_owner`；`--headless` 守护进程在最后客户端离开/其 `shutdown` 时保持后台槽位回合与定时器继续运行。
+- **GUI 废除 detach/reattach（`app_window_*` / `app_world_projection.cpp`）**：物理删除 `detach_current_turn()`、`reattach_background_turn()` 与 `App::worker_`；每个会话在槽位池拥有终身固定槽位（固定 `Agent` 实例、固定 `SessionTag::id`、槽位自己的 `std::thread`），`App::agent` 仅为当前视图槽位的 `shared_ptr` 别名；`open_conversation()`/`new_chat()` 只调 `store.switch_to/create_new` + `bind_view_to_session()` 立即完成，绝不 join 后台 worker；视图绑定由 `ensure_view_slot_binding()` 保证一致；后台事件经 `enqueue_agent_for` 进主循环窄门，只更新对应 sid 槽位缓存与显式 sid 日志，不写当前窗口 `live_assistant_`、不往当前视图对话流注入 meta；左栏 detail 与 World `jing.session.<id>` description 实时显示「运行中 / 待审批(n) / 空闲」（非当前视图后台运行会话额外保留「后台运行」字样）。
+- **测试结果（全部通过，schema 保持 5）**：
+  - C++ 内核测试 `jing.session_runtime`（`tests/jing/session_runtime_test.cpp`）：8 会话 10s 假模型回合 **10.06s 全完成**、峰值并发模型数 **8**、500 次视图切换 **0 串显**、固定槽位 `Agent*` 指针不变；permit 上限（≤2）与 `inbox_full` 背压与幂等去重、空闲回收落盘与透明恢复进模型上下文全过——**11.5s Passed**。
+  - RPC 端到端 `jing.m4_parallel_runtime`（`tests/jing/test_jing_m4_parallel_runtime.py`，无头 --serve --headless + Unix socket 客户端 + 本地假模型）：8 会话并发 10s 回合在假模型 server 端全部完成墙钟 **10034ms**（客户端观测 **10087ms**，远低于 15000ms 上限），假模型 server **峰值并发慢请求 = 8**；回合进行期间 **500 次 `session.open` 视图切换全部成功**（耗时约 265ms，全在 10s 回合窗口内）；随后 8 会话工具配对回合也全部完成；SQL 只读重放 **`bad_pairing=0`**、**`cross_nonce=0`**（覆盖 `session_messages`/`session_state.history`/`events`/广播事件，完成标记仅在模型回复中出现的随机串防回显假命中）、`usage_ledger` 按非空 `request_id` 双向精确对账 **24 行全匹配、误差 0**、空 sid 台账 0 行、广播跨会话标记 0 次、**`user_version=5`**——**约 11.9s Passed**。
+  - GUI 端到端 `jing.m4_gui_parallel`（`tests/jing/test_jing_m4_gui_parallel.py`，testkit 私有虚拟 KWin 沙箱 + LAP 驱动）：A 跑 5s 慢流式模型时切到新会话 B **0.7ms 立即返回**，B 回合 **52.6ms 完成**；随后做 **100 次 A↔B 视图切换**并停在 B，A 在后台以 **5045.9ms** 完整完成；期间与完成后 B 的 `live_assistant_`（经 `session.read.live_assistant_preview` 直读核验）与 B/A 双向 `events` 串显全为 **0**；左栏 description 精确由「会话 · 运行中 · 后台运行」转为「会话 · 空闲」——**6.7s Passed**。
+  - 定点回归：`jing.agent`、`jing.sessions`、15 项 RPC/M1~M3 回归与 6 项 GUI/LAP 回归（`parallel`/`background_modal`/`agency`/`agency_r11`/`ask`/`session_affinity`）以及 M4 新增测试全部 **Passed**。
+  - **ASan+UBSan+LSan 独立构建目录**（`/tmp/libliui-build-asan-m4`，clang 23，`-fsanitize=address,undefined`、LSan `detect_leaks=1`）：C++ `session_runtime_test`（正常退出跑 LSan）与 RPC `m4_parallel_runtime` 双双 rc=0，sanitizer 报告计数 **0**。
+  - **TSan 独立构建目录**（`/tmp/libliui-build-tsan-m4`，clang 23，`-fsanitize=thread`、TSAN_OPTIONS `halt_on_error=1:history_size=7:symbolize=1`）：修出并修复上述 `active_runner_` TOCTOU 后，C++ `session_runtime_test` 与 RPC `m4_parallel_runtime` 双双 rc=0，ThreadSanitizer 报告计数 **0**。
 
 ### 批次 M5（P2 · 按需触发）：工作区隔离与显式 fork
 
@@ -443,7 +462,7 @@
 | **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ✅ 已完成 | `930a248`（门面无隐式接口、视图在 B 注 A 零串账、台账空 sid=0、schema=5） |
 | **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ✅ 已完成 | `33fe54d`（500 并发交叉应答 0 错配、非 owner 无 id 拒绝、answered_by 留痕、TTL 准时拒绝、后台入队徽标切回可批） |
 | **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ✅ 已完成 | `eaa5b5c`（三路并发 0 丢失 0 重复、client_msg_id 重发 10 次仅 1 次入队、双队列成员物理删除、timer 统一信封投递） |
-| **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 路由 | L | ⬜ 待实施 | — |
+| **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 并行路由；GUI 废除 detach/reattach | L | ✅ 已完成 | `__M4_COMMIT_PLACEHOLDER__`（8 会话 10s 回合 10.03s 全完成且峰值并发=8、500 次切视图全成功、bad_pairing/cross_nonce/台账误差全 0、GUI 切会话 0.7ms 且 B 视图 0 串流式、ASan/LSan 与 TSan 独立目录 0 报告） |
 | **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⬜ 待实施（按需） | — |
 | **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `server_desc` `struct_size` 尾部加 TTL 字段 + `libliui_agency` `SOVERSION` 由 2 升至 3（L 批已升过一次） | M | ⬜ 待实施 | — |
 | **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ⬜ 待实施 | — |

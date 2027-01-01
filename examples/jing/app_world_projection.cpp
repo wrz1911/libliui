@@ -759,6 +759,11 @@ libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name
                         *app->session_store,
                         args["session_id"].get<std::string>(), after_seq,
                         limit));
+                if (result.is_object() && app->session_store &&
+                    args["session_id"].get<std::string>() ==
+                        app->session_store->current_id()) {
+                    result["live_assistant_preview"] = app->live_assistant_;
+                }
             } else if (std::strcmp(name, "artifact.read") == 0) {
                 if (!app->session_store) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -3484,14 +3489,20 @@ void App::sync_world() {
                     if (!summary.parent_id.empty()) {
                         description += " · 分支";
                     }
+                    const bool slot_running_desc =
+                        session_slot_is_running(summary.id);
                     if (session_is_running_background(summary.id)) {
-                        description += " · 后台运行";
+                        description += " · 运行中 · 后台运行";
+                    } else if (slot_running_desc) {
+                        description += " · 运行中";
                     }
                     const std::size_t pend_appr_desc =
                         pending_approval_count_for(summary.id);
                     if (pend_appr_desc > 0) {
                         description += " · 待审批(" +
                             std::to_string(pend_appr_desc) + ")";
+                    } else if (!slot_running_desc) {
+                        description += " · 空闲";
                     }
                     description += " · " +
                                    std::to_string(summary.entry_count) +
@@ -3585,7 +3596,8 @@ void App::sync_world() {
             }
         }
 
-        if (!background_turns_.empty()) {
+        const auto world_bg_slots = active_background_slots();
+        if (!world_bg_slots.empty()) {
             const Rect strip = background_tasks_strip_rect();
             libliui_agency_node_desc group{};
             group.struct_size =
@@ -3595,7 +3607,7 @@ void App::sync_world() {
             group.role = "group";
             group.name = "后台任务";
             const std::string group_desc =
-                std::to_string(background_turns_.size()) +
+                std::to_string(world_bg_slots.size()) +
                 " 个后台会话正在运行";
             group.description = group_desc.c_str();
             group.bounds[0] = strip.x;
@@ -3605,7 +3617,7 @@ void App::sync_world() {
             set_dynamic_node(group);
             const std::size_t rows = background_task_row_count();
             for (std::size_t index = 0; index < rows; ++index) {
-                const BackgroundTurn &turn = *background_turns_[index];
+                const BackgroundTurn &turn = *world_bg_slots[index];
                 const std::string title =
                     turn.title.empty()
                         ? session_title_for(turn.session_id)

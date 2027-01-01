@@ -4869,6 +4869,9 @@ void Agent::stop_all_shells() {
 
 void Agent::cancel() noexcept {
     cancelled_.store(true);
+    // Guard stack ModelRunner lifetime: hold lock across pointer read and cancel_backoff
+    // so run_turn_impl cannot destroy model_runner concurrently after resetting active_runner_.
+    std::lock_guard<std::mutex> lk(active_runner_mu_);
     if (auto *r = active_runner_.load()) {
         r->cancel_backoff();
     }
@@ -4876,8 +4879,11 @@ void Agent::cancel() noexcept {
 
 void Agent::request_abort() {
     abort_requested_.store(true);
-    if (auto *r = active_runner_.load()) {
-        r->cancel_backoff();
+    {
+        std::lock_guard<std::mutex> lk(active_runner_mu_);
+        if (auto *r = active_runner_.load()) {
+            r->cancel_backoff();
+        }
     }
     stop_current_turn_shells();
 }
@@ -10495,6 +10501,22 @@ bool Agent::run_turn_with_media(std::string_view wish,
     return result;
 }
 
+std::size_t Agent::running_shell_job_count() const {
+    std::lock_guard<std::mutex> lock(jobs_mutex_);
+    const std::string cur_sid = current_session_id();
+    std::size_t n = 0;
+    for (const auto &[id, job] : jobs_) {
+        if (!job) continue;
+        if (!cur_sid.empty() && !job->owner_session_id.empty() &&
+            job->owner_session_id != cur_sid) {
+            continue;
+        }
+        std::lock_guard<std::mutex> jlock(job->mutex);
+        if (!job->finished) ++n;
+    }
+    return n;
+}
+
 std::string Agent::list_shell_jobs(std::string_view arguments) {
     (void)arguments;
     reap_idle_jobs();
@@ -12357,9 +12379,14 @@ bool Agent::run_turn_impl(std::string_view wish,
         // ARCH-5 阶段二：模型请求生命周期交给独立可单测的 ModelRunner 组件执行；
         // history_ 压缩、file_id 刷新与角色/参数自愈通过 hook 原地修改 request。
         ModelRunner model_runner;
-        active_runner_.store(&model_runner);
-        const ScopeGuard active_runner_guard(
-            [this]() { active_runner_.store(nullptr); });
+        {
+            std::lock_guard<std::mutex> lk(active_runner_mu_);
+            active_runner_.store(&model_runner);
+        }
+        const ScopeGuard active_runner_guard([this]() {
+            std::lock_guard<std::mutex> lk(active_runner_mu_);
+            active_runner_.store(nullptr);
+        });
         ModelRunner::Hooks runner_hooks;
         runner_hooks.invoke = [this](const nlohmann::json &req)
             -> std::expected<nlohmann::json, std::string> {
