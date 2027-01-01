@@ -1271,12 +1271,14 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
 - 多模态内联：工具结果 JSON 带图像 artifact 时（`desktop_observe` 的
   `artifact_id`/`width`/`height`/`media.mime`/`media.artifact.media_type`，
   支持 `image/bgra8` 原始 BGRA 与 `image/png`）在条目末尾追加
-  `图片 W×H · <media_type> · 附件 <id>` 说明行和一个 QUOTE 样式占位块
-  （`pad_y=70`，约 140px 高）；绘制时在该区域叠加解码后的缩略图（等比缩放、
-  最高 132px、圆角 6px，宽度不超过条目宽度 −32px），解码结果与
-  `core::Texture` 各按 artifact id 缓存最近 8 张；解码失败或远端镜像没有
-  blob 时只保留说明行（远端镜像会在缺 blob 时异步请求 `artifact.read`，
-  缓存后失效解码缓存并重绘）；`SessionStore::artifact_info(id)` 查询媒体类型；
+  §BT§图片 W×H · PNG§BT§ 简洁说明行（caption、text_dim、与标题同为 §BT§indent=12§BT§ 左缘对齐）和一个
+  §BT§style=0§BT§ 透明占位块（不可见 §BT§" "§BT§ run 以 §BT§spacing_before=kImageThumbFrameH=168§BT§ 撑出无背景无竖线的纯空白框，
+  杜绝早期误用 QUOTE 样式占位多画出的左侧引用竖线；末尾 §BT§spacing_after=kImageThumbAfter=4§BT§）；绘制时
+  §BT§draw_entry_image_overlay§BT§ 以同参 spacer 调 §BT§measure_document§BT§ 实测精确块高并反推出框位（与排版高度严格同源），
+  在其中按原图宽高比 §BT§contain§BT§（§BT§image_thumb_fit_size§BT§，最大高 164px、不裁切不拉伸）**左对齐于 §BT§indent=12§BT§** 绘制
+  8px 圆角缩略图并描 1px §BT§line§BT§ 细边（横图与竖屏截图均保持自然比例），解码结果与
+  §BT§core::Texture§BT§ 各按 artifact id 缓存最近 8 张；解码中或远端镜像尚无 blob 时绘制带居中 §BT§image§BT§ 图标的圆角浅底占位框
+  （远端镜像会在缺 blob 时异步请求 §BT§artifact.read§BT§，缓存后失效解码缓存并重绘）；§BT§SessionStore::artifact_info(id)§BT§ 查询媒体类型；
 - 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
   只测量新增条目，不再每帧为整段会话重建文档；尾部临时流式条目通过
   `DocumentFlow::invalidate` 局部重算，不重排整段历史。

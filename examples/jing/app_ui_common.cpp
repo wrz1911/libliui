@@ -3871,18 +3871,21 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
             return;
         }
         std::string caption = "图片 " + std::to_string(thumb->width) + "×" +
-                              std::to_string(thumb->height) + " · " +
-                              thumb->media_type + " · 附件 " +
-                              thumb->artifact_id;
+                              std::to_string(thumb->height);
+        if (thumb->media_type == "image/png") {
+            caption += " · PNG";
+        }
         builder.add_owned(std::move(caption), TextRole::caption,
-                          ThemeColor::text_dim, 6.0f, 2.0f);
+                          ThemeColor::text_dim, 8.0f, 4.0f, kImageThumbIndent);
+        // 用普通样式（style=0）不可见空格 + spacing_before 撑出纯空白图片框：
+        // 绝不使用 QUOTE 样式占位（会多画一条贯穿缩略图左侧的引用竖线），也不使用 CODE 满宽灰底框。
         DocumentRun spacer;
         spacer.text = " ";
         spacer.role = TextRole::caption;
         spacer.color = ThemeColor::faint;
         builder.add_owned_runs(std::vector<DocumentRun>{std::move(spacer)},
-                               4.0f, 8.0f, 0.0f,
-                               LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE, 0.0f, 70.0f);
+                               kImageThumbFrameH, kImageThumbAfter,
+                               kImageThumbIndent);
     };
 
     std::string expanded_body;

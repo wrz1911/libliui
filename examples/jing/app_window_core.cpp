@@ -9649,53 +9649,66 @@ App::DecodedImage *App::decoded_image_for(const ImageThumbInfo &info) {
 
 void App::draw_entry_image_overlay(void *userdata, libliui::ui::Canvas &canvas, const Rect &entry_rect, const EntryViewCache::CachedDocument &document, float caption_line_height) {
         auto *app = static_cast<App *>(userdata);
+        (void)caption_line_height;
         if (app == nullptr || !document.image_thumb) {
             return;
         }
         const ImageThumbInfo &info = *document.image_thumb;
-        const DecodedImage *image = app->decoded_image_for(info);
-        if (image == nullptr || image->width == 0 ||
-            image->height == 0) {
-            return;
+
+        // 与 append_image_thumb 末尾 spacer 完全同参构造单块描述并实测其精确总高，
+        // 由文档总高反推 spacer 顶部位置（不依赖估算行高或 QUOTE 块偏移）。
+        DocumentBuilder sb;
+        DocumentRun spacer;
+        spacer.text = " ";
+        spacer.role = TextRole::caption;
+        spacer.color = ThemeColor::faint;
+        sb.add_owned_runs(std::vector<DocumentRun>{std::move(spacer)},
+                          kImageThumbFrameH, kImageThumbAfter,
+                          kImageThumbIndent);
+        std::vector<libliui::ui::DocumentBlock> blocks;
+        const auto spacer_desc = sb.make(blocks);
+        float spacer_total_h = kImageThumbFrameH + kImageThumbAfter + 16.0f;
+        if (const auto measured = libliui::ui::measure_document(
+                canvas, spacer_desc, std::max(40.0f, entry_rect.width))) {
+            spacer_total_h = measured->height;
         }
-        libliui::core::Canvas &base = canvas.base();
-        libliui::core::Texture *texture =
-            app->texture_for(base, info, *image);
-        if (texture == nullptr) {
-            return;
-        }
-        constexpr float thumb_pad_y = 70.0f;
-        constexpr float spacing_after = 8.0f;
-        const float reserved =
-            caption_line_height + 2.0f * thumb_pad_y;
-        const float area_left = entry_rect.x + 16.0f;
-        const float area_width =
-            std::max(16.0f, entry_rect.width - 32.0f);
-        const float area_top = entry_rect.y + entry_rect.height -
-                               spacing_after - reserved + 4.0f;
-        const float area_height =
-            std::max(16.0f, reserved - 8.0f);
-        float draw_height = std::min(area_height, 132.0f);
-        float draw_width =
-            draw_height * static_cast<float>(image->width) /
-            static_cast<float>(image->height);
-        if (draw_width > area_width) {
-            draw_width = area_width;
-            draw_height =
-                draw_width * static_cast<float>(image->height) /
-                static_cast<float>(image->width);
-        }
+
+        const float max_w =
+            std::max(48.0f, entry_rect.width - kImageThumbIndent - 16.0f);
+        float draw_width = 0.0f;
+        float draw_height = 0.0f;
+        image_thumb_fit_size(
+            static_cast<float>(info.width), static_cast<float>(info.height),
+            max_w, kImageThumbFrameH - 4.0f, draw_width, draw_height);
+        const float spacer_top = entry_rect.y + entry_rect.height - spacer_total_h;
         const Rect rect{
-            area_left + (area_width - draw_width) * 0.5f,
-            area_top + (area_height - draw_height) * 0.5f,
+            entry_rect.x + kImageThumbIndent,
+            spacer_top + (kImageThumbFrameH - draw_height) * 0.5f,
             draw_width, draw_height};
-        (void)canvas.fill(rect, 6.0f, ThemeColor::fill);
-        const auto drawn = base.draw_texture(
-            rect, *texture,
-            libliui::core::Color{1.0f, 1.0f, 1.0f, 1.0f}, 6.0f,
-            0.0f);
-        if (!drawn) {
-            app->image_texture_cache_.erase(info.artifact_id);
+
+        libliui::core::Canvas &base = canvas.base();
+        const DecodedImage *image = app->decoded_image_for(info);
+        libliui::core::Texture *texture =
+            (image != nullptr && image->width > 0 && image->height > 0)
+                ? app->texture_for(base, info, *image)
+                : nullptr;
+        (void)canvas.fill(rect, 8.0f, ThemeColor::fill);
+        (void)canvas.stroke(rect, 8.0f, 1.0f, ThemeColor::line);
+        if (texture != nullptr) {
+            const auto drawn = base.draw_texture(
+                rect, *texture,
+                libliui::core::Color{1.0f, 1.0f, 1.0f, 1.0f}, 8.0f,
+                0.0f);
+            if (!drawn) {
+                app->image_texture_cache_.erase(info.artifact_id);
+            }
+        } else {
+            // 图片尚未解码完成（如远端异步拉取中）时显示居中 image 占位图标。
+            (void)canvas.draw_icon(
+                "image",
+                {rect.x + (rect.width - 20.0f) * 0.5f,
+                 rect.y + (rect.height - 20.0f) * 0.5f, 20.0f, 20.0f},
+                ThemeColor::text_dim);
         }
     }
 

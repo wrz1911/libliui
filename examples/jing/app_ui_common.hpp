@@ -1046,6 +1046,24 @@ std::string entry_time_label(std::int64_t milliseconds);
 // Inline image preview metadata for tool results that reference an image
 // artifact (desktop_observe screenshots and future media tools).
 
+// 图片缩略图布局共享常量：append_image_thumb 占位与 draw_entry_image_overlay 绘制同源。
+inline constexpr float kImageThumbIndent = 12.0f;
+inline constexpr float kImageThumbFrameH = 168.0f;
+inline constexpr float kImageThumbAfter = 4.0f;
+
+// 按原始宽高比 contain 进给定最大框（不裁切、不拉伸）。
+inline void image_thumb_fit_size(float src_w, float src_h,
+                                 float max_w, float max_h,
+                                 float &out_w, float &out_h) {
+    if (src_w <= 1.0f || src_h <= 1.0f) {
+        src_w = 16.0f;
+        src_h = 10.0f;
+    }
+    const float scale = std::min(max_w / src_w, max_h / src_h);
+    out_w = std::max(8.0f, src_w * scale);
+    out_h = std::max(8.0f, src_h * scale);
+}
+
 struct ImageThumbInfo {
     std::string artifact_id;
     std::string media_type; // image/bgra8 or image/png
