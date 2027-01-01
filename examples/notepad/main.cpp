@@ -104,7 +104,11 @@ namespace {
 void sync_agent_prompt_front(NotepadState &state) {
     if (state.agent_prompt_queue.empty()) {
         state.agent_prompt.reset();
-    } else {
+    } else if (!state.agent_prompt.has_value() ||
+               state.agent_prompt->authorization.request_id !=
+                   state.agent_prompt_queue.front().authorization.request_id) {
+        // Only load a different card's default capabilities; never overwrite the
+        // user's live selected_capabilities toggles on the currently shown card.
         state.agent_prompt = state.agent_prompt_queue.front();
     }
 }
