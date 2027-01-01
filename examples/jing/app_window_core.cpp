@@ -723,9 +723,12 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
             }
         }
         const std::size_t limit = std::min(rows, jobs_panel_max_rows);
-        for (std::size_t index = 0; index < limit; ++index) {
-            const Rect r = jobs_row_box(index, rows);
-            if (index > 0) {
+        const std::size_t jobs_max_scroll = rows > jobs_panel_max_rows ? rows - jobs_panel_max_rows : 0;
+        if (jobs_scroll_ > jobs_max_scroll) jobs_scroll_ = jobs_max_scroll;
+        for (std::size_t slot = 0; slot < limit; ++slot) {
+            const std::size_t index = jobs_scroll_ + slot;
+            const Rect r = jobs_row_box(slot, rows);
+            if (slot > 0) {
                 (void)canvas.fill(
                     Rect{card.x + 16.0f, r.y - 1.0f, card.width - 32.0f, 1.0f},
                     0.0f, jing_dialog_card_edge_token(*theme_));
@@ -795,7 +798,7 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
             }
             jbd.label = jbd_label;
             const float row_right = r.x + r.width;
-            const float badge_right = active ? (jobs_row_stop_rect(index, rows).x - 10.0f)
+            const float badge_right = active ? (jobs_row_stop_rect(slot, rows).x - 10.0f)
                                              : (row_right - 12.0f);
             float badge_w = 0.0f;
             if (const auto bs = libliui::ui::measure_badge(canvas, jbd)) {
@@ -820,13 +823,16 @@ void App::draw_jobs_dialog_panel(libliui::ui::Canvas &canvas) {
                     b.state = libliui::ui::ButtonState::disabled;
                 }
                 b.height = 30.0f;
-                (void)draw_tracked_button(canvas, jobs_row_stop_rect(index, rows), b,
+                (void)draw_tracked_button(canvas, jobs_row_stop_rect(slot, rows), b,
                                    ("jing.jobs.stop." + std::to_string(index)).c_str());
             }
         }
-        draw_list_dialog_footer(canvas, dialog,
+        draw_list_dialog_footer(
+            canvas, dialog,
             rows > jobs_panel_max_rows
-                ? ("Esc 关闭 · 仅显示前 " + std::to_string(jobs_panel_max_rows) + " 项 · 点击右侧按钮结束任务")
+                ? "显示第 " + std::to_string(jobs_scroll_ + 1) + "–" +
+                      std::to_string(jobs_scroll_ + limit) + " / 共 " + std::to_string(rows) +
+                      " 项 · 滚轮翻页 · 点击右侧按钮结束任务"
                 : std::string("Esc 关闭 · 点击右侧「停止/取消」结束对应任务"));
     }
 
@@ -4600,6 +4606,24 @@ void App::handle_pointer(const PointerEvent &event) {
             return;
         }
         if (jobs_panel_open_ && !pending_question_ && !approval_command_) {
+            if (event.type == PointerEventType::scroll) {
+                const std::size_t rows = jobs_row_count();
+                const std::size_t max_scroll = rows > jobs_panel_max_rows ? rows - jobs_panel_max_rows : 0;
+                if (jobs_scroll_ > max_scroll) jobs_scroll_ = max_scroll;
+                const std::size_t prev_scroll = jobs_scroll_;
+                if (event.scroll_y > 0.0f && jobs_scroll_ < max_scroll) {
+                    ++jobs_scroll_;
+                } else if (event.scroll_y < 0.0f && jobs_scroll_ > 0) {
+                    --jobs_scroll_;
+                }
+                if (jobs_scroll_ != prev_scroll &&
+                    view_state_.focused_control_id.rfind("jing.jobs.", 0) == 0) {
+                    view_state_.focused_control_id.clear();
+                    for (auto &kv : button_states_) kv.second.focused = false;
+                }
+                request_frame();
+                return;
+            }
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
                 const std::size_t rows = jobs_row_count();
@@ -4609,13 +4633,15 @@ void App::handle_pointer(const PointerEvent &event) {
                     request_frame();
                     return;
                 }
-                for (std::size_t index = 0;
-                     index < rows && index < jobs_panel_max_rows;
-                     ++index) {
+                const std::size_t max_scroll = rows > jobs_panel_max_rows ? rows - jobs_panel_max_rows : 0;
+                if (jobs_scroll_ > max_scroll) jobs_scroll_ = max_scroll;
+                const std::size_t limit = std::min(rows, jobs_panel_max_rows);
+                for (std::size_t slot = 0; slot < limit; ++slot) {
+                    const std::size_t index = jobs_scroll_ + slot;
                     if (index < shell_rows) {
                         if (!jobs_snapshot_[index].finished &&
                             !jobs_snapshot_[index].stop_requested &&
-                            contains(jobs_row_stop_rect(index, rows),
+                            contains(jobs_row_stop_rect(slot, rows),
                                      event.x, event.y)) {
                             if (agent) {
                                 (void)agent->request_stop_job(
@@ -4632,7 +4658,7 @@ void App::handle_pointer(const PointerEvent &event) {
                             job.status == "queued" ||
                             job.status == "running";
                         if (active &&
-                            contains(jobs_row_stop_rect(index, rows),
+                            contains(jobs_row_stop_rect(slot, rows),
                                      event.x, event.y)) {
                             if (backup_jobs) {
                                 (void)backup_jobs->cancel(job.id);
@@ -5733,6 +5759,7 @@ void App::handle_pointer(const PointerEvent &event) {
             if (jobs_row_count() > 0 || jobs_panel_open_) {
                 jobs_panel_open_ = !jobs_panel_open_;
                 if (jobs_panel_open_) {
+                    jobs_scroll_ = 0;
                     model_menu_open_ = false;
                     permission_menu_open_ = false;
                     session_context_menu_open_ = false;

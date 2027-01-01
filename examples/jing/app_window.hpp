@@ -1391,6 +1391,7 @@ std::vector<char> recovery_selected_;
 
 std::size_t recovery_scroll_ = 0;
 std::size_t archive_scroll_ = 0;
+std::size_t jobs_scroll_ = 0;
 std::size_t operations_scroll_ = 0;
 std::size_t memory_notes_scroll_ = 0;
 std::size_t memory_todos_scroll_ = 0;

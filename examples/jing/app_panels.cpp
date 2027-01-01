@@ -3949,6 +3949,12 @@ void App::refresh_jobs_snapshot() {
             }
             if (jobs_row_count() == 0) {
                 jobs_panel_open_ = false;
+                jobs_scroll_ = 0;
+            }
+            {
+                const std::size_t max_scroll = jobs_row_count() > jobs_panel_max_rows
+                    ? jobs_row_count() - jobs_panel_max_rows : 0;
+                if (jobs_scroll_ > max_scroll) jobs_scroll_ = max_scroll;
             }
             return;
         }
@@ -3959,7 +3965,11 @@ void App::refresh_jobs_snapshot() {
         }
         if (jobs_row_count() == 0) {
             jobs_panel_open_ = false;
+            jobs_scroll_ = 0;
         }
+        const std::size_t max_scroll = jobs_row_count() > jobs_panel_max_rows
+            ? jobs_row_count() - jobs_panel_max_rows : 0;
+        if (jobs_scroll_ > max_scroll) jobs_scroll_ = max_scroll;
     }
 
 void App::refresh_memory_snapshot() {

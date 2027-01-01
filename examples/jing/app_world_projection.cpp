@@ -1189,6 +1189,7 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 }
                 app->jobs_panel_open_ = !app->jobs_panel_open_;
                 if (app->jobs_panel_open_) {
+                    app->jobs_scroll_ = 0;
                     app->memory_panel_open_ = false;
                     app->operations_panel_open_ = false;
                     app->archive_panel_open_ = false;
@@ -2392,9 +2393,13 @@ void App::sync_world() {
                 panel_node.bounds[2] = panel.width;
                 panel_node.bounds[3] = panel.height;
                 set_dynamic_node(panel_node);
-                for (std::size_t index = 0;
-                     index < rows && index < jobs_panel_max_rows;
-                     ++index) {
+                {
+                    const std::size_t jobs_max_scroll = rows > jobs_panel_max_rows ? rows - jobs_panel_max_rows : 0;
+                    if (jobs_scroll_ > jobs_max_scroll) jobs_scroll_ = jobs_max_scroll;
+                }
+                for (std::size_t slot = 0; slot < jobs_panel_max_rows &&
+                     jobs_scroll_ + slot < rows; ++slot) {
+                    const std::size_t index = jobs_scroll_ + slot;
                     libliui_agency_node_desc row{};
                     row.struct_size =
                         static_cast<std::uint32_t>(sizeof(row));
@@ -2403,8 +2408,8 @@ void App::sync_world() {
                     row.id = row_id.c_str();
                     row.parent = "jing.jobs.panel";
                     row.role = "label";
-                    const Rect row_rect = jobs_row_stop_rect(index, rows);
-                    const Rect row_text = jobs_row_text_box(index, rows);
+                    const Rect row_rect = jobs_row_stop_rect(slot, rows);
+                    const Rect row_text = jobs_row_text_box(slot, rows);
                     row.bounds[0] = row_text.x;
                     row.bounds[1] = row_text.y;
                     row.bounds[2] = row_text.width;
