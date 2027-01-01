@@ -477,6 +477,22 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_lap_robustness.py
             ${PROJECT_SOURCE_DIR}/scripts/lap)
     set_tests_properties(core.lap_robustness PROPERTIES TIMEOUT 20)
+    libliui_add_test(NAME core.lap_cli_headless
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_lap_agent_cli.py
+            headless
+            ${PROJECT_SOURCE_DIR}/scripts/lap
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(core.lap_cli_headless PROPERTIES TIMEOUT 90)
+    libliui_add_test(NAME core.lap_cli_display
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_lap_agent_cli.py
+            display
+            ${PROJECT_SOURCE_DIR}/scripts/lap
+            $<TARGET_FILE:libliui_jing>
+            $<TARGET_FILE:libliui_ui_preview_demo>)
+    set_tests_properties(core.lap_cli_display PROPERTIES TIMEOUT 120
+        RESOURCE_LOCK libliui_gui_display)
 else()
     message(STATUS "Python3 not found; core.abi_headers snapshot test disabled")
 endif()

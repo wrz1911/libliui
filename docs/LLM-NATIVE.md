@@ -80,8 +80,10 @@ LAP 已经提供：
 - `act` / `input.inject` / `time.control`：动作、输入和时间；
 - `command`：应用自己的动词。
 
-`scripts/lap` 只是本地客户端，不是新的协议。它负责启动应用、连接 socket、
-握手、收集 JSON、把窗口帧保存为 PNG。协议本身、授权和 World 语义仍以
+`scripts/lap` 只是本地客户端，不是新的协议。它负责启动应用（默认注入临时
+`JING_STATE_DIR`，可用 `--virtual-display` 拉起独立虚拟 KWin）、连接 socket、
+握手、按 `id` 路由响应并分流推送事件、把窗口新帧保存为 PNG，以及 `session`
+断言/租约/等待编排。协议本身、授权和 World 语义仍以
 [AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md) 为准。
 
 ## 3. 从“说话”到“行动”的闭环
@@ -162,9 +164,12 @@ EOF
 scripts/lap stop --pid-file /tmp/app.pid --pretty
 ```
 
-`lap probe` 的 JSON 顶层包含 `protocol`、`app`、`capabilities`、`describe`、
-`snapshot` 和（请求截图时的）`capture`。截图是把窗口捕获的预乘 BGRA8 解码
-为直通 alpha 后写出的 PNG；不依赖 Python 第三方库。
+`lap probe` 默认输出紧凑摘要（顶层 `protocol`、`app`、`capabilities`、`summary`
+与请求截图时的 `capture`），加 `--full` 才输出完整 `describe` 与 `snapshot`。
+`session` 步骤支持 `"expect"`/`"expect_error"`/`"wait_for"`/`"save_as"` 与首行
+`{"lease":true}` 自动写租约。截图是把窗口捕获的新代次预乘 BGRA8 解码为直通
+alpha 后写出的 PNG（`capture` 自动等待新 `frame_generation`）；不依赖 Python
+第三方库。stdout 恒为 JSON/JSONL，失败含完整 `error.data` 并以非零码退出。
 
 `lap run` 让应用进程和 World 跨命令保留；`lap session` 在**同一条 LAP
 连接/Session** 中按 JSONL 顺序执行方法（包括 `{"capture":"path.png"}` 截图

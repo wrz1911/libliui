@@ -810,10 +810,10 @@ namespace libliui::agency {
                     return has_id ? denied(id) : Json();
                 }
                 if (!params.contains("id") || !params["id"].is_string()) {
-                    return has_id ? error(id, -32602, "id is required")
+                    return has_id ? error(id, -32602, "blob_id is required")
                                   : Json();
                 }
-                const std::string id = params["id"].get<std::string>();
+                const std::string blob_id = params["id"].get<std::string>();
                 const auto non_negative = [](const Json &value,
                                              std::uint64_t &out) {
                     if (value.is_number_unsigned()) {
@@ -854,7 +854,7 @@ namespace libliui::agency {
                 std::size_t total = 0;
                 std::string media_type;
                 std::string failure;
-                if (!world_.read_blob(id, static_cast<std::size_t>(offset),
+                if (!world_.read_blob(blob_id, static_cast<std::size_t>(offset),
                                       static_cast<std::size_t>(max_bytes),
                                       bytes, total, media_type, failure)) {
                     return has_id ? error(id, -32602, failure) : Json();
@@ -864,7 +864,7 @@ namespace libliui::agency {
                                      bytes.size()));
                 return has_id
                            ? result(id,
-                                    Json{{"id", id},
+                                    Json{{"id", blob_id},
                                          {"offset", offset},
                                          {"size", bytes.size()},
                                          {"total", total},

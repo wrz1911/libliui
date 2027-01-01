@@ -102,19 +102,42 @@
 入口；stdio/UDS 是当前的无头与本地开发传输。当前线协议版本为 `libliui-agency/0.2`（实验期允许破坏性演进并同步升协议号），实现会按
 上述顺序补齐。
 
-本地 LLM 入口使用 `scripts/lap`（Python 标准库）：`lap probe --app ...`
-负责启动/连接、`session.hello`、`describe`/`observe.snapshot` 与可选 PNG
-捕获；`lap call METHOD` 可调用其他 LAP 方法。它只是客户端，不是新的传输或
-第二协议；协议语义、Grant 与 World 仍归本文件与 `libliui_agency`。
-`lap run` 保留应用/World 并提供 `lap session`（同一连接内按 JSONL 执行多个
-方法，含截图步骤）、`lap call`、`lap capture`、`lap stop`；这些入口只改变
-客户端生命周期，不增加协议方法或核心 ABI。`lap run` 的 PID 文件记录进程
-starttime；`lap stop` 会拒绝 PID 已被另一个进程复用的情况。
-未指定 `--socket` 时创建的临时目录由状态文件记录，`lap stop --cleanup-temp`
-可显式删除；成功停止默认保留日志。`lap run` 启动失败并在 stderr 打印日志
-尾部后，会清理自动创建的临时目录；需要保留完整日志时显式传 `--log`。
-`lap debug --pid ...` 是可选 GDB sidecar，只作为 LAP 观察不足时的补充，
-不改变协议。
+本地 LLM 入口使用 `scripts/lap`（Python 标准库，仅客户端、不是第二协议）：
+- **安全状态与显示默认**：`lap run` 及所有 `--app` 短会话/`session --app`
+  **默认创建独立临时 `JING_STATE_DIR`**（覆盖外层环境变量），应用停止或会话
+  结束时自动清理（`--keep-state` 保留调试）；只有显式 `--state-dir PATH` 或
+  `--allow-default-state` 才使用外部状态目录。传 `--virtual-display` 可自动拉起
+  独立 `kwin_wayland --virtual`（私有 runtime dir）供应用运行。
+- **客户端内核**：`LapClient` 单后台守护 reader 线程按响应 `id` 路由到对应
+  挂起请求（id 单调递增不复用、超时摘除后迟到响应丢弃到诊断计数、断线/EOF
+  立即唤醒所有挂起请求抛连接错误），带 `method` 的通知一律进入独立有界事件
+  队列（`next_event(timeout)`），发送 id/组包/`sendall` 在同一把锁原子完成。
+- **输出与退出码契约**：stdout 恒为 JSON（`session` 为每步一行 JSONL），失败
+  也输出结构化 JSON（含 `code`、`message` 与**完整 `error.data`**）并返回非零
+  退出码，同时 stderr 打一行简短提示（RPC/超时/IO 错误不抛裸 traceback）。
+- **`probe` / `call` / `capture`**：`probe` 默认输出紧凑摘要 `summary`（节点数、
+  role 分布、命令与方法名示例、部分节点摘要），`--full` 输出全量 `describe` 与
+  `snapshot`，`--fields`/`--node-ids`/`--prefixes`/`--include` 可过滤快照；
+  `call` 支持 `--lease-token`/`--expected-seq` 等参数；`capture` 自动轮询直到
+  `frame_generation` 大于基线代次再写 PNG（输出含 `base_generation` 与
+  `frame_generation`）。
+- **`session` 步骤编排**：同一连接执行 JSONL，步骤支持 `method`+`params`、
+  `capture` 截图、`expect`（递归字段子集断言）与 `expect_error`（匹配 `code`/
+  `message_contains`/`data`，匹配到视为通过）、`wait_for`（按小快照轮询+
+  订阅事件排空等待节点字段等于期望值，超时返回 `wait_timeout` 与 `actual`）、
+  `save_as` 与 `$name.field` 引用；首行写 `{"lease": true, "chain_seq": true}`
+  可自动申请/续期写租约、自动给写步骤带 `lease_token` 并链式携带上一步 `seq`
+  作 `expected_seq`；`--app` 直接拉起应用并在结束时自动停止清理；`--follow`
+  持续输出订阅事件 JSONL（可配 `--follow-timeout`）。
+- **`run` / `stop`**：`lap run` 保留应用/World 并写含 `start_time_ticks`、
+  `state_dir`、`auto_state_dir` 的 JSON PID 状态文件；`lap stop` 校验进程身份
+  （PID 复用拒绝停止）后停止应用与 `--virtual-display` 的虚拟 KWin，默认删除
+  自动临时 `JING_STATE_DIR`（`state_removed`），`--cleanup-temp` 同时删 socket
+  临时目录，`--keep-state` 保留状态库。
+- **`lap debug --pid ... [--socket ...]`**：可选 GDB sidecar，输出顶层
+  `gdb_ok`/`lap_ok`（未请求或 `--no-gdb` 跳过为 `null`），**所执行的检查任一项
+  失败则整体 `ok=false` 且退出码非零**；`--no-gdb` 只走 LAP 观察与截图而不暂停
+  进程线程。这些入口只改变客户端行为，不增加协议方法或核心 ABI。
 
 ## 1. 目标
 
@@ -860,10 +883,9 @@ Provider 失败、无 JSON、非法 JSON 或非对象结果同样返回 `-32000`
 参考 provider 的结果附带 `frame_generation`：每接受一次
 `AgencyFrameSnapshot::set_frame` 递增；客户端比较相邻响应的 generation
 可以判断是否拿到了新捕获帧。它只是捕获代次，不是“请求瞬间帧”的承诺；
-需要动作后的视觉变化时仍应观察并使用新代次。注意 `scripts/lap capture`
-只发起一次请求并保存最近缓存帧；动作后需要当前新画面时，客户端应在同一
-Session 内重复请求 `render.snapshot` 直到 `frame_generation` 大于操作前的代次，
-再保存该次响应的像素。
+需要动作后的视觉变化时仍应观察并使用新代次。`scripts/lap capture` 与
+`session` 的 `capture` 步骤已自动记录基线代次并轮询直到 `frame_generation`
+大于基线再保存；若直接裸调 `render.snapshot`，客户端仍需自行比较代次。
 
 ### `blob.read`
 
@@ -880,6 +902,12 @@ Session 内重复请求 `render.snapshot` 直到 `frame_generation` 大于操作
 
 返回 `id`、`offset`、`size`、`total`、`media_type` 和 `data_base64`；
 `max_bytes` 默认 1 MiB、上限 2 MiB（避免再次触及 4 MiB 服务端输出上限）。
+
+变更说明（2027-01-02，零协议版本/ABI 变更的实现缺陷修复）：0.2 实现中
+`blob.read` 分支局部字符串变量 `id` 曾遮蔽请求 JSON-RPC `id`，导致响应顶层
+`id` 误填为 blob 字符串 ID（使按 `id` 路由响应的标准 JSON-RPC 客户端收不到
+匹配响应）。现已修复为响应顶层 `id` 严格等于请求 `id`，`result` 内的 `"id"`
+字段仍为所读取的 blob ID；调用方无需改动。
 Blob 是 per-World 的，最多 32 个、总预算 64 MiB；超预算按最旧优先淘汰，
 客户端应在取得 artifact 后及时读取。Blob 不跨 World/Session 持久化，也不
 进入 snapshot/事件；完整帧的压缩和长期 artifact 生命周期仍由具体应用负责。

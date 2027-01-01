@@ -100,10 +100,12 @@ IMP-44 完成记录。
 
 ## LLM 语言层与 LAP 本地入口
 
-- `scripts/lap` 是 LAP 的本地客户端（Python stdlib，无第三方依赖）：
-  `probe` 启动/连接应用、`session.hello`、取 `describe`/`observe.snapshot`，
-  可把窗口帧转存为直通 alpha PNG；`call` 可调用任意 LAP 方法并输出 JSON。
-  它不是新协议；LAP 的协议、Grant、World 语义仍归 `libliui_agency`。
+- `scripts/lap` 是 LAP 的本地客户端（Python stdlib，无第三方依赖，F2 起完成
+  Agent First 重构）：单后台 reader 按响应 `id` 路由、推送进独立事件队列；
+  stdout 恒为 JSON/JSONL，错误含完整 `error.data` 与非零退出码；默认注入临时
+  `JING_STATE_DIR` 并支持 `--virtual-display`；`probe` 默认紧凑摘要（`--full`
+  全量）；`call` 可调用任意 LAP 方法。它不是新协议；协议、Grant、World 语义
+  仍归 `libliui_agency`。
 - 首批入口文档：`llms.txt`、`docs/LLM-NATIVE.md`（原则与验收清单）、
   `docs/LLM-LEXICON.md`（规范词表）、`docs/LLM-RECIPES.md`（可执行 recipe
   索引）；LLM-NATIVE §1.1 明确“LAP/World/原则统一，美术风格/控件库/recipe
@@ -189,13 +191,15 @@ IMP-44 完成记录。
 - 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证 LAP 握手、
   capability 检查、World snapshot、渲染帧和 PNG 捕获；`core.lap_recipe`
   验证 `libliui_llm_recipes_demo`，`core.lap_debug` 验证可选 debug sidecar。
-- 持久入口：`scripts/lap run` 启动并保留应用/World（JSON PID 状态文件，
-  含 starttime/socket/log/temp_dir；`lap stop` 校验进程身份后停止，
-  `--cleanup-temp` 删除自动创建的临时目录；运行失败打印日志尾部后也清理
-  自动临时目录）；
-  `lap session` 在同一条 LAP 连接中执行 JSONL 步骤（可含 `capture`），
-  `lap call`/`capture` 每次新建 Session 但操作同一 World，`lap stop` 收尾；
-  `core.lap_persistent` 覆盖 run/session/capture/stop。
+- 持久入口：`scripts/lap run` 启动并保留应用/World（默认自带临时 `JING_STATE_DIR`；
+  JSON PID 状态文件含 starttime/socket/log/state_dir/auto_state_dir；`lap stop`
+  校验进程身份后停止应用与虚拟 KWin，默认清理自动临时 `JING_STATE_DIR`，
+  `--cleanup-temp` 同时删 socket 临时目录，`--keep-state` 保留库）；
+  `lap session` 在同一条 LAP 连接中执行 JSONL 步骤（支持 `capture` 新帧、
+  `expect`/`expect_error`/`wait_for`/`save_as`/自动租约与 `$` 引用，`--app` 可
+  直接拉起并自动停止，`--follow` 流式打印订阅事件），`lap call`/`capture`
+  每次新建 Session 但操作同一 World，`lap stop` 收尾；`core.lap_persistent`、
+  `core.lap_cli_headless`、`core.lap_cli_display` 覆盖。
 - LAP 地基加固：只重试明确的 `render provider is not ready`；`run` 清理
   stale socket；`stop` 校验进程命令行含 `--agency`；不透明帧 BGRA→PNG 快路径；
   `core.lap_robustness` 覆盖错误分类和像素转换。

@@ -126,7 +126,8 @@
   3. **`SKIP:` 如实报告与统一注册**：新增测试一律用顶层定义的 `libliui_add_test(...)`（**禁止裸 `add_test`**，旧的 `libliui_mark_skippable_tests` 已删除），它自动打默认 `TIMEOUT 120`（可被显式 `set_tests_properties` 覆盖）和 `SKIP_REGULAR_EXPRESSION "SKIP:"`——输出 `SKIP:` 显示为 Skipped 而非 Passed（B-747）。`testPresets` 已设 `execution.jobs = 4`；带 `RESOURCE_LOCK libliui_gui_display` 的 GUI/KWin 测试彼此串行（不阻塞无头测试并行），新增会开 Wayland 窗/虚拟 KWin 的测试必须加入该锁。9 个原游离景 Python 测试（8 个纯无头 RPC + `contract` 需 Wayland）与 `tests/integration/` 15 个 `.sh` 均已注册进 CTest；脚本内禁止内嵌 `cmake --build`，由 CMake 传精确二进制路径并靠 `test.status` 判真实结果。
 - **善用 LAP 做增量冒烟与调试**：`scripts/lap` 是 LAP 的本地客户端，不是第二协议；支持 `run`/`probe`/`call`/`session`/`capture`/`stop`/`debug`。
   凡改景 UI、面板、World 节点、事件流、回合状态或工具，优先用 LAP 驱动真实景验证：
-  - **必须给景传独立临时 `JING_STATE_DIR`（`mktemp -d` 下的子目录），绝不触碰正式 `~/.local/state/libliui/jing`**。注意：当前 `scripts/lap run` 自身**不自动设置**临时 `JING_STATE_DIR`（只继承外层 env，不设就会读写正式库并开在当前桌面），必须在启动 `scripts/lap` 的外层环境设置好 `JING_STATE_DIR` 与虚拟显示（F2 批次会改为 `lap run` 默认自带临时 state）；
+  - **`scripts/lap`（F2 起）已默认安全**：`lap run` 与所有 `--app`/`session --app` **默认自动创建并注入独立临时 `JING_STATE_DIR`**（覆盖外层环境变量），`lap stop`/会话结束自动清理（`--keep-state` 保留调试；只有显式 `--state-dir PATH` 或 `--allow-default-state` 才用外部状态）；传 `--virtual-display` 可自动拉起私有虚拟 KWin（不碰用户桌面）；
+  - **`scripts/lap` Agent First 用法**：`LapClient` 为单后台 reader 按 `id` 路由响应、推送进独立队列（用 `client.next_event(timeout)` 读，不会串台）；stdout 恒为 JSON/JSONL，错误含完整 `error.data` 与非零 rc（stderr 仅一行提示、无裸 traceback）；`probe` 默认输出紧凑摘要（全量加 `--full`）；`session` 支持 `expect`/`expect_error`/`wait_for`/`save_as` 与 `$name.field` 引用、首行 `{"lease":true,"chain_seq":true}` 自动租约+链式 `expected_seq`、`--follow` 持续看事件；`lap debug` 所跑的 `gdb`/`lap` 任一失败即非零 rc（`--no-gdb` 只走 LAP 不暂停线程）；
   - 先调 `describe` 和 `observe.snapshot` 查节点 `id` 与 `action_details` 再 `act`/`command`，不要猜参数名；
   - `act` 对当前未投影到 World 的节点返回 `-32001 unknown node`（视口窗口化后滚出屏幕的行不在树中，这是防盲点安全特性，测试别期望它成功）；
   - 回合模型优先接本地假 OpenAI-compatible HTTP 服务（参考 `tests/jing/test_jing_smoke.py` 的 `JING_ENDPOINT` 假服务）做确定性验证；
@@ -245,6 +246,7 @@
   当前无租约持有者时写不受限；断连自动释放租约；当前代码未强校验 `lease_epoch`（目标 fencing 规则已定为「出示凭证即须带齐并匹配 token+lease_epoch」，随路线图 L2 落地，见 `docs/AI-FIRST-ALIGNMENT.md` §4.7）。
 - **多客户端协议测试写法**：LAP 0.2 有服务端主动推送通知，测试/压测客户端必须后台单 reader 线程按响应 `id` 路由请求（发送的 id 自增+组包+sendall 放同一把锁原子完成）。**id 绝不跨在途请求复用**（并发流共用 id 会互相吞事件，见 [embabel-agent #2247](https://github.com/embabel/embabel-agent/issues/2247)）；超时/取消只从 pending 表摘除对应 id，迟到的同 id 响应直接丢弃绝不投给新请求；带 `method` 的消息一律按通知/请求分流，绝不按「下一行必是响应」处理，
   不能主线程边读边发导致把推送当响应或 id 撞车；`makefile` 阻塞读时主线程先 `sock.shutdown(SHUT_RDWR)` 再关，不直接 `f.close()`（死锁）。
+- **`blob.read` 响应 `id` 遮蔽已修复（2027-01-02）**：`protocol.cpp` 曾有局部 `const std::string id = params["id"]` 遮蔽请求 JSON-RPC `id` 导致 `blob.read` 响应顶层 `id` 变成 `"blob-1"`（按 id 路由的客户端必丢包超时）；已改为局部变量 `blob_id` 并恢复响应顶层 `id` 为请求 id。教训：协议分支内命名局部变量严禁复用外层请求 `id`/`seq` 等同名标识符。
 - **World 与边界**：`HOST_ONLY` 节点对 Agent 的 snapshot/describe/act/event 隐藏，但 AT-SPI 仍可见（审批面板保护宿主与 AT，但拥有 `input` 能力的 Agent 仍可按坐标点击，属已知边界）；
   World 只保存带 `seq` 的公共语义快照并路由动作，不复制应用全部内部状态；不实现 MCP server，不建第二语义入口。
 - **新增 C 头含 `bool` 时 `#include <stdbool.h>`**（C11 编译测试依赖）；内部异步日志通过 INTERFACE target `libliui_log_internal` 自包含编译（不跨 `.so` 链 hidden 内部符号）。
@@ -253,7 +255,7 @@
 - **异步日志纪律（`src/core/detail/core/log.hpp`）**：模板入口先查原子 `min_level` 未达级别零格式化；队列满只丢 DEBUG，INFO/WARN/ERROR 短等后同步兜底直写保证零丢失，ERROR 永不被令牌桶限流；
   写 journald 必须满足 `LIBLIUI_LOG_JOURNAL=1` 或（`sd_booted()>0` 且 `JOURNAL_STREAM` 非空且 **`fstat(2)` 是 `S_ISSOCK`**）——shell 常继承 `JOURNAL_STREAM` 但 stderr 是 pipe，不查 socket 会误灌系统 journal；
   模型链日志用 `ModelLogScopeGuard` 保证只有最外层 `ModelRunner::run_once` 打 start/ttft（防嵌套 ModelRunner 重复打不同 total_ms）；任何日志绝不打印 API token。
-- **LAP 抓图与视觉验收陷阱**：`render.snapshot` 返回最近缓存帧并异步触发下一帧——动作后必须轮询直到 `frame_generation` 大于动作前记录的 `g0` 再保存，单次 `lap capture` 拿到的是旧画面；
+- **LAP 抓图与视觉验收陷阱**：裸调 `render.snapshot` 返回最近缓存帧并触发刷新——动作后需轮询直到 `frame_generation` 大于 `g0`；`scripts/lap capture` 与 `session` 的 `capture` 已自动轮询到 `> base_generation` 的新帧再保存（返回 `frame_generation`/`base_generation` 可直接断言严格递增）；
   **模态框 Z 序被后画的业务面板盖住时，World 节点和 `act` invoke 测试照样全绿但人看不见弹窗**——模态/弹层/视觉改动必须至少拍一张截图确认像素真实可见；
   默认 dev 构建别假设 PNG 可用（`format=png` 依赖 image 模块）；UI 绘制、命中测试与 World `bounds` 必须读同一批 `xxx_rect()` 布局纯函数（布局同源），
   禁止绘制与命中两套硬编码坐标；弹层滚轮只改偏移不转移焦点，避免视口外幽灵焦点。

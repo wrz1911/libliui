@@ -51,9 +51,27 @@ def main() -> int:
         if not {"observe", "render"} <= set(capabilities):
             print(f"missing LAP capabilities: {capabilities}", file=sys.stderr)
             return 1
-        snapshot = probe.get("snapshot", {})
+        summary = probe.get("summary", {})
+        if int(summary.get("node_count", 0)) <= 0 or "roles" not in summary:
+            print(f"compact probe summary missing node stats: {probe}", file=sys.stderr)
+            return 1
+        if "snapshot" in probe or "describe" in probe:
+            print("compact probe unexpectedly embedded full snapshot/describe", file=sys.stderr)
+            return 1
+        full = subprocess.run(
+            [lap, "probe", "--app", app, "--timeout", "20", "--full"],
+            capture_output=True,
+            text=True,
+            timeout=40,
+        )
+        if full.returncode != 0:
+            print(full.stderr, file=sys.stderr)
+            print("lap probe --full failed", file=sys.stderr)
+            return 1
+        full_probe = json.loads(full.stdout)
+        snapshot = full_probe.get("snapshot", {})
         if not snapshot.get("nodes"):
-            print("lap probe returned no World nodes", file=sys.stderr)
+            print("lap probe --full returned no World nodes", file=sys.stderr)
             return 1
         capture_meta = probe.get("capture", {})
         if int(capture_meta.get("width", 0)) <= 0 or \

@@ -1,34 +1,50 @@
 #!/usr/bin/env python3
-"""Local LAP client for libliui reference programs.
+"""Agent-first local LAP client for libliui applications.
 
-LAP is the libliui Agency Protocol. This script is only a small client:
-it launches an application with ``--agency SOCKET`` (or attaches to an
-existing socket), performs ``session.hello``, and can probe describe /
-observe / render or call an arbitrary LAP method.
+This script is a client of the libliui Agency Protocol (LAP), not a second
+protocol. It speaks libliui-agency/0.2 over a Unix stream socket.
+
+Agent-facing contract:
+- stdout always carries JSON (or JSONL for session steps), including failures;
+  non-zero exit codes signal failure. A short human hint is also written to
+  stderr on failures (never a bare traceback for RPC/timeout/IO errors).
+- LapClient uses one background reader thread that routes responses by JSON-RPC
+  id (ids are never reused across in-flight calls; timed-out late responses are
+  discarded into diagnostics) and puts notifications (method present) into a
+  separate bounded event queue readable via next_event(timeout).
+- lap run / --app launches inject a fresh temporary JING_STATE_DIR by default so
+  tests never touch the user's real state directory. Use --state-dir PATH to pick
+  an explicit directory or --allow-default-state to opt back into ambient state.
+  lap stop removes auto-created temporary state unless --keep-state is given.
+- lap probe defaults to a compact summary; pass --full for the full describe and
+  snapshot payloads. capture/session capture wait for a frame_generation newer
+  than the baseline before writing PNG.
 
 Examples:
 
-    scripts/lap probe --app build/libliui_ui_preview_demo \\
-        --capture /tmp/preview.png --pretty
+    scripts/lap probe --app build/libliui_ui_preview_demo --capture /tmp/a.png
 
-    scripts/lap call observe.snapshot --app build/libliui_notepad_demo
+    scripts/lap call observe.snapshot --app build/libliui_notepad_demo --full
 
-    scripts/lap call describe --socket /tmp/app.sock --pretty
+    scripts/lap run --app build-jing-release/libliui_jing --virtual-display
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import collections
 import json
 import os
-import signal
+import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zlib
 from pathlib import Path
@@ -39,79 +55,339 @@ PROTOCOL = "libliui-agency/0.2"
 RENDER_CHUNK = 2 * 1024 * 1024
 MAX_REQUEST_BYTES = 1 << 20
 MAX_RESPONSE_CHARS = 4 << 20
+MAX_EVENT_QUEUE = 16384
 PID_STATE_VERSION = 1
+WRITE_METHODS = frozenset(
+    {"act", "input.inject", "input.desktop", "command", "time.control"}
+)
+_CLEAR_DISPLAY_VARS = (
+    "WAYLAND_DISPLAY",
+    "WAYLAND_SOCKET",
+    "DISPLAY",
+    "XAUTHORITY",
+)
 
 
 class LapError(RuntimeError):
-    pass
+    def __init__(self, message: str, data: Any = None):
+        super().__init__(message)
+        self.message = message
+        self.data = data
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"code": None, "message": self.message, "data": self.data}
+
+
+class LapTimeoutError(LapError):
+    def to_dict(self) -> dict[str, Any]:
+        data = self.data if isinstance(self.data, dict) else {}
+        merged = dict(data)
+        merged.setdefault("reason", "timeout")
+        return {"code": "timeout", "message": self.message, "data": merged}
+
+
+class LapConnectionError(LapError):
+    def to_dict(self) -> dict[str, Any]:
+        data = self.data if isinstance(self.data, dict) else {}
+        merged = dict(data)
+        merged.setdefault("reason", "connection_error")
+        return {
+            "code": "connection_error",
+            "message": self.message,
+            "data": merged,
+        }
 
 
 class JsonRpcError(LapError):
-    def __init__(self, code: int | None, message: str, data: Any = None):
+    def __init__(
+        self,
+        code: int | None,
+        message: str,
+        data: Any = None,
+        method: str | None = None,
+    ):
         self.code = code
+        self.message = message or "JSON-RPC error"
         self.data = data
-        text = message or "JSON-RPC error"
+        self.method = method
+        text = self.message
         if code is not None:
             text = f"{text} (code {code})"
-        super().__init__(text)
+        super().__init__(text, data=data)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"code": self.code, "message": self.message, "data": self.data}
+
+
+_DISCONNECT_SENTINEL = object()
+
+
+class _PendingCall:
+    __slots__ = ("event", "response")
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.response: Any = None
 
 
 class LapClient:
+    """Thread-safe LAP client with one background reader and id routing."""
+
     def __init__(self, sock: socket.socket, timeout: float):
         self.sock = sock
-        self.sock.settimeout(timeout)
-        self.stream = sock.makefile("r", encoding="utf-8", newline="\n")
-        self.next_id = 1
-
-    def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
-        request: dict[str, Any] = {
-            "jsonrpc": "2.0",
-            "id": self.next_id,
-            "method": method,
-        }
-        self.next_id += 1
-        if params is not None:
-            request["params"] = params
-        payload = (
-            json.dumps(request, separators=(",", ":")) + "\n"
-        ).encode("utf-8")
-        if len(payload) > MAX_REQUEST_BYTES:
-            raise LapError(
-                f"LAP request exceeds the 1 MiB input limit "
-                f"({len(payload)} bytes)"
-            )
-        self.sock.sendall(payload)
-        line = self.stream.readline(MAX_RESPONSE_CHARS + 1)
-        if not line:
-            raise LapError("LAP connection closed")
-        if len(line) > MAX_RESPONSE_CHARS or not line.endswith("\n"):
-            raise LapError(
-                "LAP response exceeds the 4 MiB output limit"
-            )
+        self.timeout = float(timeout)
         try:
-            response = json.loads(line)
-        except json.JSONDecodeError as error:
-            raise LapError(f"invalid JSON-RPC response: {line!r}") from error
-        if "error" in response:
+            self.sock.settimeout(None)
+        except (OSError, AttributeError):
+            pass
+        self.stream = sock.makefile("r", encoding="utf-8", newline="\n")
+        self._send_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._next_id = 1
+        self._pending: dict[int, _PendingCall] = {}
+        self._closed = False
+        self._fatal: LapError | None = None
+        self._event_cond = threading.Condition()
+        self._events: collections.deque[dict[str, Any]] = collections.deque()
+        self.dropped_events = 0
+        self.unmatched_count = 0
+        self._unmatched: collections.deque[Any] = collections.deque(maxlen=64)
+        self._reader_thread = threading.Thread(
+            target=self._reader_loop,
+            name="lap-client-reader",
+            daemon=True,
+        )
+        self._reader_thread.start()
+
+    def _reader_loop(self) -> None:
+        try:
+            while True:
+                line = self.stream.readline(MAX_RESPONSE_CHARS + 1)
+                if not line:
+                    self._fail_all(LapConnectionError("LAP connection closed"))
+                    break
+                if (
+                    len(line) > MAX_RESPONSE_CHARS
+                    or not line.endswith("\n")
+                ):
+                    self._fail_all(
+                        LapError("LAP response exceeds the 4 MiB output limit")
+                    )
+                    break
+                try:
+                    message = json.loads(line)
+                except json.JSONDecodeError:
+                    self._record_unmatched({"unparseable": line[:200]})
+                    continue
+                if not isinstance(message, dict):
+                    self._record_unmatched(message)
+                    continue
+                if isinstance(message.get("method"), str):
+                    with self._event_cond:
+                        self._events.append(message)
+                        while len(self._events) > MAX_EVENT_QUEUE:
+                            self._events.popleft()
+                            self.dropped_events += 1
+                        self._event_cond.notify_all()
+                    continue
+                rid = message.get("id")
+                pending: _PendingCall | None = None
+                if isinstance(rid, int) and not isinstance(rid, bool):
+                    with self._state_lock:
+                        pending = self._pending.pop(rid, None)
+                if pending is not None:
+                    pending.response = message
+                    pending.event.set()
+                else:
+                    self._record_unmatched(message)
+        except (OSError, ValueError) as error:
+            self._fail_all(LapConnectionError(f"LAP read failed: {error}"))
+        except Exception as error:  # pragma: no cover - defensive reader guard
+            self._fail_all(LapConnectionError(f"LAP reader failed: {error}"))
+
+    def _record_unmatched(self, item: Any) -> None:
+        with self._state_lock:
+            self.unmatched_count += 1
+            self._unmatched.append(item)
+
+    def _fail_all(self, error: LapError) -> None:
+        with self._state_lock:
+            if self._fatal is None:
+                self._fatal = error
+            pending = list(self._pending.values())
+            self._pending.clear()
+        for pc in pending:
+            pc.response = _DISCONNECT_SENTINEL
+            pc.event.set()
+        with self._event_cond:
+            self._event_cond.notify_all()
+
+    def call(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        timeout_s = self.timeout if timeout is None else float(timeout)
+        req_id: int
+        pc: _PendingCall
+        with self._send_lock:
+            with self._state_lock:
+                if self._fatal is not None:
+                    raise self._fatal
+                if self._closed:
+                    raise LapConnectionError("LAP client is closed")
+                req_id = self._next_id
+                self._next_id += 1
+                request: dict[str, Any] = {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "method": method,
+                }
+                if params is not None:
+                    request["params"] = params
+                payload = (
+                    json.dumps(
+                        request, separators=(",", ":"), ensure_ascii=False
+                    )
+                    + "\n"
+                ).encode("utf-8")
+                if len(payload) > MAX_REQUEST_BYTES:
+                    raise LapError(
+                        "LAP request exceeds the 1 MiB input limit "
+                        f"({len(payload)} bytes)"
+                    )
+                pc = _PendingCall()
+                self._pending[req_id] = pc
+            try:
+                self.sock.sendall(payload)
+            except (OSError, ValueError) as error:
+                with self._state_lock:
+                    self._pending.pop(req_id, None)
+                err = LapConnectionError(f"LAP send failed: {error}")
+                self._fail_all(err)
+                raise err from None
+
+        if not pc.event.wait(timeout_s):
+            with self._state_lock:
+                removed = self._pending.pop(req_id, None)
+            if removed is not None or pc.response is None:
+                raise LapTimeoutError(
+                    f"LAP call {method} timed out after {timeout_s:.2f}s",
+                    data={"method": method, "timeout_s": timeout_s},
+                )
+        if pc.response is _DISCONNECT_SENTINEL or pc.response is None:
+            with self._state_lock:
+                fatal = self._fatal
+            if fatal is not None:
+                raise fatal
+            raise LapConnectionError(f"LAP connection closed during {method}")
+
+        response = pc.response
+        if isinstance(response, dict) and "error" in response:
             error = response["error"]
             if isinstance(error, dict):
                 raise JsonRpcError(
                     error.get("code"),
                     str(error.get("message", "JSON-RPC error")),
                     error.get("data"),
+                    method=method,
                 )
-            raise JsonRpcError(None, str(error))
+            raise JsonRpcError(None, str(error), method=method)
+        if not isinstance(response, dict):
+            raise LapError(f"LAP response for {method} is not an object")
         return response.get("result")
 
+    def next_event(self, timeout: float | None = None) -> dict[str, Any] | None:
+        deadline = (
+            None if timeout is None else time.monotonic() + max(0.0, timeout)
+        )
+        with self._event_cond:
+            while not self._events:
+                with self._state_lock:
+                    fatal = self._fatal
+                    closed = self._closed
+                if fatal is not None:
+                    raise fatal
+                if closed:
+                    return None
+                if deadline is None:
+                    self._event_cond.wait(0.5)
+                else:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        return None
+                    self._event_cond.wait(min(remaining, 0.5))
+            return self._events.popleft()
+
     def close(self) -> None:
+        with self._state_lock:
+            if self._closed:
+                return
+            self._closed = True
+        if self._fatal is None:
+            try:
+                with self._send_lock:
+                    with self._state_lock:
+                        req_id = self._next_id
+                        self._next_id += 1
+                    line = (
+                        json.dumps(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": req_id,
+                                "method": "session.close",
+                            },
+                            separators=(",", ":"),
+                        )
+                        + "\n"
+                    ).encode("utf-8")
+                    self.sock.sendall(line)
+            except (OSError, ValueError):
+                pass
         try:
-            self.call("session.close")
-        except (LapError, OSError):
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except (OSError, AttributeError):
             pass
+        if (
+            self._reader_thread is not None
+            and self._reader_thread is not threading.current_thread()
+        ):
+            self._reader_thread.join(timeout=1.0)
         try:
             self.stream.close()
-        finally:
+        except (OSError, ValueError):
+            pass
+        try:
             self.sock.close()
+        except (OSError, AttributeError):
+            pass
+        self._fail_all(LapConnectionError("LAP client closed"))
+
+
+def error_payload(error: Exception) -> dict[str, Any]:
+    if isinstance(error, JsonRpcError):
+        return error.to_dict()
+    if isinstance(error, LapError):
+        return error.to_dict()
+    if isinstance(error, TimeoutError):
+        return {"code": "timeout", "message": str(error) or "timed out", "data": None}
+    if isinstance(error, (ConnectionError, OSError)):
+        return {
+            "code": "io_error",
+            "message": str(error) or error.__class__.__name__,
+            "data": {"errno": getattr(error, "errno", None)},
+        }
+    return {
+        "code": "error",
+        "message": str(error) or error.__class__.__name__,
+        "data": None,
+    }
+
+
+def report_failure(error: Exception) -> None:
+    print(f"lap: {error}", file=sys.stderr)
+    sys.stderr.flush()
 
 
 def connect_with_retry(
@@ -120,7 +396,7 @@ def connect_with_retry(
     last_error: OSError | None = None
     while time.monotonic() < deadline:
         if process is not None and process.poll() is not None:
-            raise LapError(
+            raise LapConnectionError(
                 f"application exited before opening LAP socket ({process.returncode})"
             )
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -131,7 +407,7 @@ def connect_with_retry(
             last_error = error
             sock.close()
             time.sleep(0.03)
-    raise LapError(f"no LAP socket at {path}: {last_error}")
+    raise LapConnectionError(f"no LAP socket at {path}: {last_error}")
 
 
 def resolve_app(app: str) -> str:
@@ -145,36 +421,161 @@ def resolve_app(app: str) -> str:
 
 
 def launch_app(
-    app: str, app_args: list[str], socket_path: str
+    app: str,
+    app_args: list[str],
+    socket_path: str,
+    env: dict[str, str] | None = None,
+    stderr_path: str | None = None,
 ) -> subprocess.Popen[str]:
     command = [resolve_app(app), "--agency", socket_path, *app_args]
-    return subprocess.Popen(
-        command,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    stderr_target: Any = subprocess.DEVNULL
+    handle = None
+    if stderr_path is not None:
+        Path(stderr_path).parent.mkdir(parents=True, exist_ok=True)
+        handle = open(stderr_path, "ab")
+        stderr_target = handle
+    try:
+        return subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=stderr_target,
+            stderr=subprocess.STDOUT if stderr_path is not None else subprocess.PIPE,
+            env=env,
+            start_new_session=True,
+            text=True,
+        )
+    finally:
+        if handle is not None:
+            handle.close()
+
+
+class VirtualKWin:
+    """Owns an isolated kwin_wayland --virtual instance in a private runtime dir."""
+
+    def __init__(self, base_dir: str, width: int = 1800, height: int = 1150):
+        if shutil.which("kwin_wayland") is None:
+            raise LapError("kwin_wayland not found (required for --virtual-display)")
+        self.base_dir = Path(base_dir)
+        self.runtime_dir = self.base_dir / "kwin-run"
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.runtime_dir, 0o700)
+        self.sock_name = (
+            f"libliui-lap-{os.getpid()}-{int(time.time() * 1000) % 1000000}"
+        )
+        self.socket_path = str(self.runtime_dir / self.sock_name)
+        self.width = width
+        self.height = height
+        self.log_path = str(self.base_dir / "kwin.log")
+        self.process: subprocess.Popen[str] | None = None
+
+    def start(self, timeout: float = 15.0) -> dict[str, str]:
+        env = dict(os.environ)
+        for key in _CLEAR_DISPLAY_VARS:
+            env.pop(key, None)
+        env["XDG_RUNTIME_DIR"] = str(self.runtime_dir)
+        if not env.get("DBUS_SESSION_BUS_ADDRESS"):
+            runtime_bus = Path("/run/user") / str(os.getuid()) / "bus"
+            if runtime_bus.exists():
+                env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime_bus}"
+        cmd = [
+            "kwin_wayland",
+            "--virtual",
+            "--width",
+            str(self.width),
+            "--height",
+            str(self.height),
+            "-s",
+            self.sock_name,
+            "--no-lockscreen",
+            "--no-global-shortcuts",
+            "--no-kactivities",
+        ]
+        log_file = open(self.log_path, "ab")
+        try:
+            self.process = subprocess.Popen(
+                cmd,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        finally:
+            log_file.close()
+        deadline = time.monotonic() + timeout
+        sock_file = Path(self.socket_path)
+        while time.monotonic() < deadline:
+            if self.process.poll() is not None:
+                raise LapError(
+                    f"virtual kwin_wayland exited early ({self.process.returncode}): "
+                    + log_tail(self.log_path, 1500)
+                )
+            if sock_file.exists() or sock_file.is_socket():
+                # Verify a client can connect to the Wayland socket.
+                probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                probe.settimeout(0.2)
+                try:
+                    probe.connect(self.socket_path)
+                    probe.close()
+                    return self.child_env()
+                except OSError:
+                    probe.close()
+            time.sleep(0.05)
+        raise LapError(
+            "virtual kwin_wayland did not create its socket in time: "
+            + log_tail(self.log_path, 1500)
+        )
+
+    def child_env(self) -> dict[str, str]:
+        return {
+            "XDG_RUNTIME_DIR": str(self.runtime_dir),
+            "WAYLAND_DISPLAY": self.sock_name,
+        }
+
+    def stop(self) -> None:
+        if self.process is not None:
+            terminate_process(self.process)
+            self.process = None
 
 
 def terminate_process(process: subprocess.Popen[str]) -> None:
     if process.poll() is not None:
         return
-    process.terminate()
     try:
-        process.wait(timeout=2)
+        os.killpg(process.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        try:
+            process.terminate()
+        except (ProcessLookupError, OSError):
+            pass
+    try:
+        process.wait(timeout=3)
     except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait(timeout=2)
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            try:
+                process.kill()
+            except OSError:
+                pass
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
 
 
-def process_stderr(process: subprocess.Popen[str]) -> str:
-    if process.stderr is None:
-        return ""
+def process_stderr(
+    process: subprocess.Popen[str], stderr_path: str | None = None
+) -> str:
     try:
-        if process.poll() is None:
+        if stderr_path and Path(stderr_path).exists():
+            text = Path(stderr_path).read_text(
+                encoding="utf-8", errors="replace"
+            )
+            return text[-3000:].strip()
+        if process.stderr is None or process.poll() is None:
             return ""
-        return process.stderr.read().strip()
+        return process.stderr.read()[-3000:].strip()
     except (OSError, ValueError):
         return ""
 
@@ -188,6 +589,21 @@ def png_chunk(kind: bytes, data: bytes) -> bytes:
     )
 
 
+_UNPREMUL_TABLE: list[bytes] | None = None
+
+
+def _unpremul_table() -> list[bytes]:
+    global _UNPREMUL_TABLE
+    if _UNPREMUL_TABLE is None:
+        _UNPREMUL_TABLE = [
+            bytes(
+                min(255, (c * 255 + a // 2) // a) if a else 0 for c in range(256)
+            )
+            for a in range(256)
+        ]
+    return _UNPREMUL_TABLE
+
+
 def write_bgra_png(path: str, width: int, height: int, bgra: bytes) -> None:
     expected = width * height * 4
     if width <= 0 or height <= 0 or len(bgra) != expected:
@@ -199,38 +615,34 @@ def write_bgra_png(path: str, width: int, height: int, bgra: bytes) -> None:
     view = memoryview(bgra)
     opaque_row = b"\xff" * width
     transparent_row = b"\x00" * width
+    table = _unpremul_table()
     for y in range(height):
         row = view[y * stride:(y + 1) * stride]
         alpha = bytes(row[3::4])
         rgba = bytearray(stride)
+        # Byte-slice channel swizzle (C speed, no per-pixel Python loop).
         rgba[0::4] = row[2::4]
         rgba[1::4] = row[1::4]
         rgba[2::4] = row[0::4]
         rgba[3::4] = row[3::4]
-        # Most UI captures are opaque, and transparent windows have a large
-        # opaque center with transparent margins/shadow. Fast-swap the whole
-        # row, then unpremultiply only the non-opaque ranges.
         if alpha != opaque_row and alpha != transparent_row:
             first = alpha.find(b"\xff")
             last = alpha.rfind(b"\xff")
             if first != -1 and alpha.count(b"\xff") == last - first + 1:
-                ranges = (range(0, first), range(last + 1, width))
+                spans = ((0, first), (last + 1, width))
             else:
-                ranges = (range(0, width),)
-            for span in ranges:
-                for x in span:
-                    offset = x * 4
+                spans = ((0, width),)
+            for lo, hi in spans:
+                # Fast skip if the span is entirely 0 or 255 alpha.
+                for x in range(lo, hi):
                     a = alpha[x]
                     if a == 0 or a == 255:
                         continue
-                    red = rgba[offset]
-                    green = rgba[offset + 1]
-                    blue = rgba[offset + 2]
-                    rgba[offset] = min(255, (red * 255 + a // 2) // a)
-                    rgba[offset + 1] = min(
-                        255, (green * 255 + a // 2) // a)
-                    rgba[offset + 2] = min(
-                        255, (blue * 255 + a // 2) // a)
+                    offset = x * 4
+                    lut = table[a]
+                    rgba[offset] = lut[rgba[offset]]
+                    rgba[offset + 1] = lut[rgba[offset + 1]]
+                    rgba[offset + 2] = lut[rgba[offset + 2]]
         rows.append(0)
         rows.extend(rgba)
     png = (
@@ -279,10 +691,6 @@ def render_snapshot(
                 },
             )
         except JsonRpcError as error:
-            # -32000 is also used for permanent provider failures (no provider,
-            # invalid result, handler failure). Only "not ready" authorizes a
-            # timed retry; retrying everything would turn a clear failure into a
-            # long stall.
             if error.code == -32000 and "not ready" in str(error).lower():
                 last_error = error
                 time.sleep(0.05)
@@ -313,21 +721,86 @@ def render_snapshot(
         if encoding != "bgra8":
             raise LapError(f"unsupported render encoding: {encoding}")
         return result, data, width, height
-    raise LapError(f"render snapshot did not become ready: {last_error}")
+    raise LapTimeoutError(
+        f"render snapshot did not become ready: {last_error}"
+    )
 
 
-def parse_params(value: str | None) -> dict[str, Any]:
-    if value is None:
-        return {}
-    if value.startswith("@"):
-        value = Path(value[1:]).read_text(encoding="utf-8")
+def capture_fresh_frame(
+    client: LapClient, deadline: float, *, target: str = "window"
+) -> tuple[dict[str, Any], bytes, int, int, int | None, int | None]:
+    """Return a frame newer than the baseline frame_generation.
+
+    render.snapshot triggers a refresh but returns the currently cached frame,
+    so the first result is only the baseline (g0); we poll until a frame with
+    frame_generation > g0 arrives (or return immediately if the host exposes
+    no frame_generation field).
+    """
+    first_result, first_data, first_w, first_h = render_snapshot(
+        client, deadline, target=target
+    )
+    gen_key_present = "frame_generation" in first_result
+    g0 = (
+        int(first_result["frame_generation"])
+        if gen_key_present and first_result["frame_generation"] is not None
+        else None
+    )
+    if not gen_key_present or g0 is None:
+        return first_result, first_data, first_w, first_h, g0, g0
+    result, data, width, height = first_result, first_data, first_w, first_h
+    gen = g0
+    while gen <= g0 and time.monotonic() < deadline:
+        time.sleep(0.03)
+        result, data, width, height = render_snapshot(
+            client, deadline, target=target
+        )
+        if result.get("frame_generation") is None:
+            break
+        gen = int(result["frame_generation"])
+    if gen <= g0:
+        raise LapTimeoutError(
+            f"no fresh frame before timeout (frame_generation stayed <= {g0})",
+            data={"base_generation": g0, "last_generation": gen},
+        )
+    return result, data, width, height, g0, gen
+
+def state_dir_plan(
+    args: argparse.Namespace, env: dict[str, str]
+) -> tuple[str | None, str | None]:
+    """Return (effective JING_STATE_DIR, auto_state_dir_to_clean).
+
+    Default (neither --state-dir nor --allow-default-state): create a fresh
+    temporary JING_STATE_DIR that overrides any ambient JING_STATE_DIR.
+    """
+    explicit = getattr(args, "state_dir", None)
+    if explicit:
+        sd = os.path.abspath(explicit)
+        os.makedirs(sd, exist_ok=True)
+        env["JING_STATE_DIR"] = sd
+        return sd, None
+    if getattr(args, "allow_default_state", False):
+        return env.get("JING_STATE_DIR"), None
+    auto_sd = tempfile.mkdtemp(prefix="libliui-lap-state-")
+    env["JING_STATE_DIR"] = auto_sd
+    return auto_sd, auto_sd
+
+
+def _attach_display_env(args: argparse.Namespace, env: dict[str, str]) -> tuple[VirtualKWin | None, str]:
+    if not getattr(args, "virtual_display", False):
+        return None, ""
+    kwin_base = tempfile.mkdtemp(prefix="libliui-lap-kwin-")
+    kwin = VirtualKWin(kwin_base)
     try:
-        parsed = json.loads(value)
-    except json.JSONDecodeError as error:
-        raise LapError(f"invalid --params JSON: {error}") from error
-    if not isinstance(parsed, dict):
-        raise LapError("--params must be a JSON object")
-    return parsed
+        child_env = kwin.start(getattr(args, "timeout", 15.0))
+    except Exception:
+        kwin.stop()
+        cleanup_temp_dir(kwin_base)
+        raise
+    for key, value in child_env.items():
+        env[key] = value
+    # WAYLAND_SOCKET would bypass WAYLAND_DISPLAY in libwayland.
+    env.pop("WAYLAND_SOCKET", None)
+    return kwin, kwin_base
 
 
 def open_session(
@@ -336,15 +809,34 @@ def open_session(
     deadline = time.monotonic() + args.timeout
     process: subprocess.Popen[str] | None = None
     tmpdir: str | None = None
+    stderr_path: str | None = None
+    kwin: VirtualKWin | None = None
+    kwin_base = ""
+    auto_state_dir: str | None = None
+    effective_state_dir: str | None = None
     if args.socket:
         socket_path = args.socket
     else:
         tmpdir = tempfile.mkdtemp(prefix="libliui-lap-")
         socket_path = os.path.join(tmpdir, "agency.sock")
-        process = launch_app(args.app, args.app_args, socket_path)
+    env = dict(os.environ)
     try:
+        if not args.socket:
+            effective_state_dir, auto_state_dir = state_dir_plan(args, env)
+            kwin, kwin_base = _attach_display_env(args, env)
+            stderr_path = os.path.join(str(tmpdir), "stderr.log")
+            process = launch_app(
+                args.app,
+                args.app_args,
+                socket_path,
+                env=env,
+                stderr_path=stderr_path,
+            )
         sock = connect_with_retry(socket_path, deadline, process)
         client = LapClient(sock, args.timeout)
+        setattr(client, "_lap_keep_state", bool(getattr(args, "keep_state", False)))
+        setattr(client, "_lap_state_dir", effective_state_dir)
+        setattr(client, "_lap_auto_state_dir", auto_state_dir)
         try:
             hello = client.call(
                 "session.hello",
@@ -356,13 +848,28 @@ def open_session(
         if not isinstance(hello, dict):
             client.close()
             raise LapError("session.hello did not return an object")
+        # Stash cleanup resources on the client; close_session owns them.
+        extra_kwin = kwin
+        setattr(client, "_lap_kwin", extra_kwin)
+        setattr(client, "_lap_kwin_base", kwin_base)
+        setattr(client, "_lap_stderr_path", stderr_path)
+        setattr(client, "_lap_socket_tmpdir", tmpdir or "")
         return client, process, tmpdir or "", hello
     except Exception:
         if process is not None:
             terminate_process(process)
-            stderr = process_stderr(process)
-            if stderr:
-                print(stderr, file=sys.stderr)
+            if tmpdir:
+                stderr = process_stderr(
+                    process, os.path.join(str(tmpdir), "stderr.log")
+                )
+                if stderr:
+                    print(stderr, file=sys.stderr)
+        if kwin is not None:
+            kwin.stop()
+        if kwin_base:
+            cleanup_temp_dir(kwin_base)
+        if auto_state_dir:
+            cleanup_temp_dir(auto_state_dir)
         if tmpdir is not None:
             shutil.rmtree(tmpdir, ignore_errors=True)
         raise
@@ -373,17 +880,41 @@ def close_session(
     process: subprocess.Popen[str] | None,
     tmpdir: str,
 ) -> None:
+    kwin: VirtualKWin | None = None
+    kwin_base = ""
+    stderr_path: str | None = None
+    keep_state = False
+    auto_state_dir: str | None = None
     if client is not None:
+        kwin = getattr(client, "_lap_kwin", None)
+        kwin_base = getattr(client, "_lap_kwin_base", "") or ""
+        stderr_path = getattr(client, "_lap_stderr_path", None)
+        auto_state_dir = getattr(client, "_lap_auto_state_dir", None)
+        keep_state = bool(getattr(client, "_lap_keep_state", False))
         client.close()
     if process is not None:
         exited_before_cleanup = process.poll() is not None
         terminate_process(process)
         if exited_before_cleanup:
-            stderr = process_stderr(process)
+            stderr = process_stderr(process, stderr_path)
             if stderr:
                 print(stderr, file=sys.stderr)
-    if tmpdir:
+    if kwin is not None:
+        kwin.stop()
+    if kwin_base:
+        cleanup_temp_dir(kwin_base)
+    if auto_state_dir:
+        if keep_state:
+            print(f"lap: kept temporary JING_STATE_DIR: {auto_state_dir}", file=sys.stderr)
+        else:
+            try:
+                cleanup_temp_dir(auto_state_dir)
+            except LapError as error:
+                print(f"lap: {error}", file=sys.stderr)
+    if tmpdir and not keep_state:
         shutil.rmtree(tmpdir, ignore_errors=True)
+    elif tmpdir and keep_state and not auto_state_dir:
+        print(f"lap: kept temporary state directory: {tmpdir}", file=sys.stderr)
 
 
 def process_alive(pid: int) -> bool:
@@ -479,7 +1010,7 @@ def write_pid_state(path: str, state: dict[str, Any]) -> None:
 
 
 def cleanup_temp_dir(path: str) -> None:
-    root = Path(tempfile.gettempdir()).resolve()
+    roots = {Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
     candidate = Path(path)
     try:
         resolved = candidate.resolve(strict=False)
@@ -489,8 +1020,12 @@ def cleanup_temp_dir(path: str) -> None:
         ) from error
     if (
         candidate.is_symlink()
-        or resolved.parent != root
-        or not resolved.name.startswith("libliui-lap-")
+        or resolved.parent not in roots
+        or not (
+            resolved.name.startswith("libliui-lap-")
+            or resolved.name.startswith("libliui-lap-state-")
+            or resolved.name.startswith("libliui-lap-kwin-")
+        )
     ):
         raise LapError(
             f"refusing to remove non-LAP temporary directory: {path}"
@@ -531,8 +1066,6 @@ def socket_is_live(path: str) -> bool:
     except (ConnectionRefusedError, FileNotFoundError):
         return False
     except OSError:
-        # EAGAIN, EACCES, etc. do not prove the endpoint is stale. Prefer
-        # refusing to start over unlinking a live or protected socket.
         return True
     finally:
         candidate.close()
@@ -560,7 +1093,11 @@ def log_tail(path: str, limit: int = 2000) -> str:
 
 
 def launch_persistent_app(
-    app: str, app_args: list[str], socket_path: str, log_path: str
+    app: str,
+    app_args: list[str],
+    socket_path: str,
+    log_path: str,
+    env: dict[str, str] | None = None,
 ) -> subprocess.Popen[str]:
     Path(socket_path).parent.mkdir(parents=True, exist_ok=True)
     Path(log_path).parent.mkdir(parents=True, exist_ok=True)
@@ -574,8 +1111,8 @@ def launch_persistent_app(
             stdin=subprocess.DEVNULL,
             stdout=log_file,
             stderr=subprocess.STDOUT,
+            env=env,
             start_new_session=True,
-            text=True,
         )
     except OSError as error:
         raise LapError(f"cannot launch application: {error}") from error
@@ -606,77 +1143,163 @@ def attach_client(
 
 def command_run(args: argparse.Namespace) -> int:
     temp_dir: str | None = None
-    if args.socket:
-        socket_path = str(Path(args.socket).resolve())
-    else:
-        temp_dir = tempfile.mkdtemp(prefix="libliui-lap-")
-        socket_path = os.path.join(temp_dir, "agency.sock")
-    if os.path.lexists(socket_path):
-        if not Path(socket_path).is_socket() or socket_is_live(socket_path):
-            print(f"lap: socket path is already in use: {socket_path}",
-                  file=sys.stderr)
-            return 1
-        try:
-            Path(socket_path).unlink()
-        except OSError as error:
-            print(f"lap: cannot remove stale socket {socket_path}: {error}",
-                  file=sys.stderr)
-            return 1
-    pid_file = args.pid_file or socket_path + ".pid"
-    log_path = args.log or socket_path + ".log"
-    Path(pid_file).parent.mkdir(parents=True, exist_ok=True)
-    process: subprocess.Popen[str] | None = None
-    client: LapClient | None = None
+    kwin: VirtualKWin | None = None
+    kwin_base = ""
+    auto_state_dir: str | None = None
     try:
+        if args.socket:
+            socket_path = str(Path(args.socket).resolve())
+        else:
+            temp_dir = tempfile.mkdtemp(prefix="libliui-lap-")
+            socket_path = os.path.join(temp_dir, "agency.sock")
+        if os.path.lexists(socket_path):
+            if not Path(socket_path).is_socket() or socket_is_live(socket_path):
+                raise LapError(f"socket path is already in use: {socket_path}")
+            try:
+                Path(socket_path).unlink()
+            except OSError as error:
+                raise LapError(
+                    f"cannot remove stale socket {socket_path}: {error}"
+                ) from error
+        pid_file = args.pid_file or socket_path + ".pid"
+        log_path = args.log or socket_path + ".log"
+        Path(pid_file).parent.mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ)
+        effective_state_dir, auto_state_dir = state_dir_plan(args, env)
+        kwin, kwin_base = _attach_display_env(args, env)
         process = launch_persistent_app(
-            args.app, args.app_args, socket_path, log_path
+            args.app, args.app_args, socket_path, log_path, env=env
         )
-        client, hello = attach_client(socket_path, args.timeout)
-        if process.poll() is not None:
-            raise LapError("application exited after its LAP handshake")
-        state: dict[str, Any] = {
-            "version": PID_STATE_VERSION,
-            "pid": process.pid,
-            "socket": socket_path,
-            "log": log_path,
-        }
-        if temp_dir is not None:
-            state["temp_dir"] = temp_dir
-        start_time = process_start_time(process.pid)
-        if start_time is not None:
-            state["start_time_ticks"] = start_time
-        write_pid_state(pid_file, state)
-    except LapError as error:
-        if client is not None:
-            client.close()
-        if process is not None:
-            terminate_process(process)
-        tail = log_tail(log_path)
-        message = str(error)
-        if tail:
-            message += "; application log:\n" + tail
-        print(f"lap: {message}", file=sys.stderr)
-        if temp_dir is not None and (
-            process is None or process.poll() is not None
-        ):
-            shutil.rmtree(temp_dir, ignore_errors=True)
-        return 1
-    else:
-        client.close()
-        print_json(
-            {
+        client: LapClient | None = None
+        try:
+            client, hello = attach_client(socket_path, args.timeout)
+            if process.poll() is not None:
+                raise LapError("application exited after its LAP handshake")
+            state: dict[str, Any] = {
+                "version": PID_STATE_VERSION,
                 "pid": process.pid,
                 "socket": socket_path,
-                "pid_file": pid_file,
                 "log": log_path,
-                **({"temp_dir": temp_dir} if temp_dir is not None else {}),
-                "protocol": hello.get("protocol", PROTOCOL),
-                "app": hello.get("app"),
-                "capabilities": hello.get("capabilities", []),
-            },
-            args.pretty,
-        )
+            }
+            if temp_dir is not None:
+                state["temp_dir"] = temp_dir
+            if effective_state_dir is not None:
+                state["state_dir"] = effective_state_dir
+            if auto_state_dir is not None:
+                state["auto_state_dir"] = auto_state_dir
+            start_time = process_start_time(process.pid)
+            if start_time is not None:
+                state["start_time_ticks"] = start_time
+            if kwin is not None and kwin.process is not None:
+                state["kwin_pid"] = kwin.process.pid
+                state["kwin_socket"] = kwin.sock_name
+                ks = process_start_time(kwin.process.pid)
+                if ks is not None:
+                    state["kwin_start_time_ticks"] = ks
+            if kwin_base:
+                state["kwin_temp_dir"] = kwin_base
+            write_pid_state(pid_file, state)
+        except Exception:
+            if client is not None:
+                client.close()
+            terminate_process(process)
+            if process.poll() is not None:
+                tail = log_tail(log_path)
+                if tail:
+                    print(tail, file=sys.stderr)
+            raise
+        else:
+            client.close()
+        payload: dict[str, Any] = {
+            "pid": process.pid,
+            "socket": socket_path,
+            "pid_file": pid_file,
+            "log": log_path,
+            "temp_dir": temp_dir,
+            "state_dir": effective_state_dir,
+            "auto_state_dir": auto_state_dir,
+            "virtual_display": kwin is not None,
+            "protocol": hello.get("protocol", PROTOCOL),
+            "app": hello.get("app"),
+            "capabilities": hello.get("capabilities", []),
+        }
+        print_json(payload, args.pretty)
         return 0
+    except (LapError, OSError, TimeoutError, ConnectionError) as error:
+        if auto_state_dir:
+            try:
+                cleanup_temp_dir(auto_state_dir)
+            except LapError:
+                pass
+        if kwin is not None:
+            kwin.stop()
+        if kwin_base:
+            try:
+                cleanup_temp_dir(kwin_base)
+            except LapError:
+                pass
+        if temp_dir is not None and (
+            args.socket is None
+        ):
+            # Only remove temp_dir if the app is not still running with it.
+            # On failure path above we terminated the process; if failure
+            # happened before launch, no process owns it either.
+            try:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+            except OSError:
+                pass
+        print_json({"ok": False, "error": error_payload(error)}, args.pretty)
+        report_failure(error)
+        return 1
+
+
+def _cleanup_run_extras(
+    state: dict[str, Any] | None, keep_state: bool
+) -> tuple[bool, bool]:
+    """Stop recorded virtual KWin and remove auto state. Returns (state_removed, kwin_stopped)."""
+    state_removed = False
+    kwin_stopped = False
+    if state is None:
+        return False, False
+    kwin_pid = state.get("kwin_pid")
+    if isinstance(kwin_pid, int) and kwin_pid > 0 and process_alive(kwin_pid):
+        recorded_start = state.get("kwin_start_time_ticks")
+        kwin_socket = state.get("kwin_socket", "")
+        actual_start = process_start_time(kwin_pid)
+        cmdline = process_cmdline(kwin_pid)
+        # Never touch user KWin: must be virtual and match our exact socket name.
+        if (
+            (recorded_start is None or recorded_start == actual_start)
+            and "kwin_wayland" in cmdline
+            and "--virtual" in cmdline
+            and isinstance(kwin_socket, str)
+            and kwin_socket in cmdline
+        ):
+            try:
+                os.kill(kwin_pid, signal.SIGTERM)
+                kwin_stopped = True
+            except (ProcessLookupError, PermissionError):
+                pass
+            deadline = time.monotonic() + 3.0
+            while process_alive(kwin_pid) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if process_alive(kwin_pid):
+                try:
+                    os.kill(kwin_pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+    auto_kwin_base = state.get("kwin_temp_dir")
+    if isinstance(auto_kwin_base, str) and auto_kwin_base:
+        try:
+            cleanup_temp_dir(auto_kwin_base)
+        except LapError:
+            pass
+    if not keep_state and isinstance(state.get("auto_state_dir"), str) and state["auto_state_dir"]:
+        auto_sd = state["auto_state_dir"]
+        if Path(auto_sd).exists():
+            cleanup_temp_dir(auto_sd)
+            state_removed = True
+    return state_removed, kwin_stopped
 
 
 def command_stop(args: argparse.Namespace) -> int:
@@ -704,12 +1327,16 @@ def command_stop(args: argparse.Namespace) -> int:
             ):
                 cleanup_temp_dir(state["temp_dir"])
                 temp_removed = True
+            state_removed, _ = _cleanup_run_extras(
+                state, bool(getattr(args, "keep_state", False))
+            )
             print_json(
                 {
                     "pid": pid,
                     "stopped": False,
                     "already_exited": True,
                     "temp_removed": temp_removed,
+                    "state_removed": state_removed,
                 },
                 args.pretty,
             )
@@ -750,19 +1377,51 @@ def command_stop(args: argparse.Namespace) -> int:
         ):
             cleanup_temp_dir(state["temp_dir"])
             temp_removed = True
+        state_removed, _ = _cleanup_run_extras(
+            state, bool(getattr(args, "keep_state", False))
+        )
         print_json(
             {
                 "pid": pid,
                 "stopped": True,
                 "forced": forced,
                 "temp_removed": temp_removed,
+                "state_removed": state_removed,
             },
             args.pretty,
         )
         return 0
-    except LapError as error:
-        print(f"lap: {error}", file=sys.stderr)
+    except (LapError, OSError) as error:
+        print_json({"ok": False, "error": error_payload(error)}, args.pretty)
+        report_failure(error)
         return 1
+
+
+def _write_capture_payload(
+    output_path: str,
+    client: LapClient,
+    deadline: float,
+    target: str = "window",
+) -> dict[str, Any]:
+    render_result, data, width, height, g0, gen = capture_fresh_frame(
+        client, deadline, target=target
+    )
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    if render_result.get("encoding") == "png":
+        Path(output_path).write_bytes(data)
+    else:
+        write_bgra_png(output_path, width, height, data)
+    meta: dict[str, Any] = {
+        "path": output_path,
+        "width": width,
+        "height": height,
+        "encoding": "png",
+        "raw_bytes": len(data),
+    }
+    if g0 is not None and gen is not None:
+        meta["base_generation"] = g0
+        meta["frame_generation"] = gen
+    return meta
 
 
 def command_capture(args: argparse.Namespace) -> int:
@@ -772,170 +1431,821 @@ def command_capture(args: argparse.Namespace) -> int:
         capabilities = hello.get("capabilities", [])
         if "render" not in capabilities and capabilities:
             raise LapError("LAP session has no render capability")
-        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        render_result, data, width, height = render_snapshot(
-            client, time.monotonic() + args.timeout
+        capture_meta = _write_capture_payload(
+            args.output,
+            client,
+            time.monotonic() + args.timeout,
+            target=getattr(args, "target", "window"),
         )
-        if render_result.get("encoding") == "png":
-            Path(args.output).write_bytes(data)
-        else:
-            write_bgra_png(args.output, width, height, data)
         print_json(
             {
                 "protocol": hello.get("protocol", PROTOCOL),
                 "app": hello.get("app"),
                 "capabilities": capabilities,
-                "capture": {
-                    "path": args.output,
-                    "width": width,
-                    "height": height,
-                    "encoding": "png",
-                    "raw_bytes": len(data),
-                },
+                "capture": capture_meta,
             },
             args.pretty,
         )
         return 0
-    except LapError as error:
-        print(f"lap: {error}", file=sys.stderr)
+    except (LapError, OSError, TimeoutError, ConnectionError) as error:
+        print_json({"ok": False, "error": error_payload(error)}, args.pretty)
+        report_failure(error)
         return 1
     finally:
         if client is not None:
             client.close()
 
+def print_json(value: Any, pretty: bool) -> None:
+    if pretty:
+        print(json.dumps(value, ensure_ascii=False, indent=2), flush=True)
+    else:
+        print(
+            json.dumps(value, ensure_ascii=False, separators=(",", ":")),
+            flush=True,
+        )
+
+
+_REF_FULL_RE = re.compile(r"^\$([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z0-9_]+)*)$")
+_REF_INLINE_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z0-9_]+)*)")
+
+
+def _resolve_ref_path(name: str, suffix: str, variables: dict[str, Any]) -> Any:
+    if name not in variables:
+        raise LapError(f"unknown session variable: {name}")
+    value: Any = variables[name]
+    if suffix:
+        for part in suffix[1:].split("."):
+            if isinstance(value, dict):
+                if part not in value:
+                    raise LapError(
+                        f"session variable {name} has no field: {part}"
+                    )
+                value = value[part]
+            elif isinstance(value, list):
+                try:
+                    idx = int(part)
+                    value = value[idx]
+                except (ValueError, IndexError) as error:
+                    raise LapError(
+                        f"session variable list index invalid: {part}"
+                    ) from error
+            else:
+                raise LapError(
+                    f"cannot read field {part} on non-object variable {name}"
+                )
+    return value
+
+
+def resolve_refs(value: Any, variables: dict[str, Any]) -> Any:
+    if isinstance(value, dict):
+        return {k: resolve_refs(v, variables) for k, v in value.items()}
+    if isinstance(value, list):
+        return [resolve_refs(item, variables) for item in value]
+    if isinstance(value, str):
+        full = _REF_FULL_RE.match(value)
+        if full:
+            return _resolve_ref_path(full.group(1), full.group(2), variables)
+
+        def _sub(match: re.Match[str]) -> str:
+            resolved = _resolve_ref_path(
+                match.group(1), match.group(2), variables
+            )
+            if isinstance(resolved, str):
+                return resolved
+            return json.dumps(resolved, ensure_ascii=False)
+
+        return _REF_INLINE_RE.sub(_sub, value)
+    return value
+
+
+def match_subset(
+    actual: Any, expected: Any, path: str = "$"
+) -> list[str]:
+    mismatches: list[str] = []
+    if isinstance(expected, dict):
+        if not isinstance(actual, dict):
+            mismatches.append(
+                f"{path}: expected object, got {type(actual).__name__}"
+            )
+            return mismatches
+        for key, exp_val in expected.items():
+            child = f"{path}.{key}"
+            if key not in actual:
+                mismatches.append(f"{child}: missing key")
+            else:
+                mismatches.extend(
+                    match_subset(actual[key], exp_val, child)
+                )
+        return mismatches
+    if isinstance(expected, list):
+        if not isinstance(actual, list):
+            mismatches.append(
+                f"{path}: expected array, got {type(actual).__name__}"
+            )
+            return mismatches
+        if len(actual) != len(expected):
+            mismatches.append(
+                f"{path}: expected len {len(expected)}, got {len(actual)}"
+            )
+            return mismatches
+        for idx, (av, ev) in enumerate(zip(actual, expected)):
+            mismatches.extend(match_subset(av, ev, f"{path}[{idx}]"))
+        return mismatches
+    if isinstance(actual, bool) != isinstance(expected, bool):
+        mismatches.append(
+            f"{path}: expected {expected!r} ({type(expected).__name__}), "
+            f"got {actual!r} ({type(actual).__name__})"
+        )
+    elif actual != expected:
+        mismatches.append(f"{path}: expected {expected!r}, got {actual!r}")
+    return mismatches
+
+
+def get_by_path(obj: Any, dotted: str) -> tuple[bool, Any]:
+    current = obj
+    for part in dotted.split("."):
+        if isinstance(current, dict):
+            if part not in current:
+                return False, None
+            current = current[part]
+        elif isinstance(current, list) and part.isdigit():
+            idx = int(part)
+            if idx >= len(current):
+                return False, None
+            current = current[idx]
+        else:
+            return False, None
+    return True, current
+
+
+def find_node_in_snapshot(snapshot: Any, node_id: str) -> dict[str, Any] | None:
+    if not isinstance(snapshot, dict):
+        return None
+    nodes = snapshot.get("nodes")
+    if isinstance(nodes, list):
+        for node in nodes:
+            if isinstance(node, dict) and node.get("id") == node_id:
+                return node
+    elif isinstance(nodes, dict):
+        node = nodes.get(node_id)
+        if isinstance(node, dict):
+            return node
+    return None
+
+
+def _is_write_call(method: str, params: dict[str, Any] | None) -> bool:
+    if method not in WRITE_METHODS:
+        return False
+    if (
+        method == "time.control"
+        and isinstance(params, dict)
+        and params.get("action") == "replay"
+    ):
+        return False
+    return True
+
+
+def _csv_or_repeat(values: list[str] | None) -> list[str]:
+    result: list[str] = []
+    for item in values or []:
+        for part in item.split(","):
+            part = part.strip()
+            if part:
+                result.append(part)
+    return result
+
+
+def build_include_arg(args: argparse.Namespace) -> Any:
+    inc_raw = getattr(args, "include", None)
+    fields = _csv_or_repeat(getattr(args, "fields", None))
+    node_ids = _csv_or_repeat(getattr(args, "node_ids", None))
+    prefixes = _csv_or_repeat(getattr(args, "prefixes", None))
+    base: Any = None
+    if inc_raw:
+        text = inc_raw.strip()
+        if text.startswith("{") or text.startswith("["):
+            try:
+                base = json.loads(text)
+            except json.JSONDecodeError as error:
+                raise LapError(f"invalid --include JSON: {error}") from error
+        else:
+            base = _csv_or_repeat([inc_raw])
+    if fields or node_ids or prefixes:
+        obj: dict[str, Any] = dict(base) if isinstance(base, dict) else {}
+        if fields:
+            obj["fields"] = fields
+        if node_ids:
+            obj["node_ids"] = node_ids
+        if prefixes:
+            obj["prefixes"] = prefixes
+        return obj
+    return base
+
+
+def apply_cli_overrides(
+    params: dict[str, Any] | None, args: argparse.Namespace, method: str
+) -> dict[str, Any] | None:
+    result = dict(params) if isinstance(params, dict) else (
+        {} if params is None else None
+    )
+    if result is None:
+        if (
+            getattr(args, "lease_token", None)
+            or getattr(args, "expected_seq", None) is not None
+        ):
+            raise LapError("--lease-token/--expected-seq require object params")
+        return params
+    include = build_include_arg(args)
+    if include is not None and "include" not in result:
+        if method in ("observe.snapshot", "observe.subscribe"):
+            result["include"] = include
+    lease_token = getattr(args, "lease_token", None)
+    if lease_token and "lease_token" not in result and "token" not in result:
+        result["lease_token"] = lease_token
+    expected_seq = getattr(args, "expected_seq", None)
+    if expected_seq is not None and "expected_seq" not in result:
+        result["expected_seq"] = expected_seq
+    return result
+
+
+def _dig_wait_field(node: dict[str, Any], field: str) -> tuple[bool, Any]:
+    return get_by_path(node, field)
+
+
+def execute_wait_for(
+    client: LapClient,
+    spec: dict[str, Any],
+    default_timeout: float,
+) -> dict[str, Any]:
+    node_id = spec.get("node")
+    field = spec.get("field")
+    if not isinstance(node_id, str) or not node_id:
+        raise LapError("wait_for requires non-empty string node")
+    if not isinstance(field, str) or not field:
+        raise LapError("wait_for requires non-empty string field")
+    has_equals = "equals" in spec or "value" in spec
+    if not has_equals:
+        raise LapError("wait_for requires equals (expected value)")
+    expected = spec.get("equals") if "equals" in spec else spec.get("value")
+    timeout_ms = spec.get("timeout_ms", 3000)
+    try:
+        timeout_s = max(0.05, float(timeout_ms) / 1000.0)
+    except (TypeError, ValueError) as error:
+        raise LapError("wait_for timeout_ms must be a number") from error
+    timeout_s = min(timeout_s, max(default_timeout * 4.0, timeout_s))
+
+    # Best-effort subscription so pushes flow and the event queue is drained;
+    # small targeted snapshots are still polled as the source of truth.
+    try:
+        client.call("observe.subscribe", {}, timeout=min(default_timeout, 5.0))
+    except LapError:
+        pass
+
+    inc: dict[str, Any] = {"node_ids": [node_id], "commands": False}
+    if "." not in field:
+        inc["fields"] = [field]
+
+    deadline = time.monotonic() + timeout_s
+    started = time.monotonic()
+    attempts = 0
+    last_actual: Any = None
+    node_seen = False
+    while True:
+        while True:
+            try:
+                ev = client.next_event(timeout=0)
+            except LapError:
+                ev = None
+            if ev is None:
+                break
+        attempts += 1
+        snap = client.call(
+            "observe.snapshot", {"include": inc}, timeout=default_timeout
+        )
+        node = find_node_in_snapshot(snap, node_id)
+        if node is not None:
+            node_seen = True
+            ok, val = _dig_wait_field(node, field)
+            last_actual = val if ok else None
+            if ok and not match_subset(val, expected):
+                elapsed_ms = round((time.monotonic() - started) * 1000, 2)
+                return {
+                    "node": node_id,
+                    "field": field,
+                    "value": val,
+                    "equals": expected,
+                    "attempts": attempts,
+                    "elapsed_ms": elapsed_ms,
+                }
+        if time.monotonic() >= deadline:
+            data = {
+                "node": node_id,
+                "field": field,
+                "expected": expected,
+                "actual": last_actual,
+                "node_found": node_seen,
+                "timeout_ms": int(round(timeout_s * 1000)),
+                "attempts": attempts,
+                "dropped_events": client.dropped_events,
+            }
+            raise LapTimeoutError(
+                f"wait_for timed out for node {node_id} field {field}",
+                data=data,
+            )
+        time.sleep(0.05)
+
+
+def _step_error_obj(error: Exception) -> dict[str, Any]:
+    if isinstance(error, JsonRpcError):
+        return error.to_dict()
+    if isinstance(error, LapTimeoutError):
+        return error.to_dict()
+    if isinstance(error, LapConnectionError):
+        return error.to_dict()
+    return error_payload(error)
+
+
+def _error_matches_expect(error: JsonRpcError, expect_error: Any) -> tuple[bool, str]:
+    if not isinstance(expect_error, dict):
+        return False, "expect_error must be an object"
+    if "code" in expect_error and error.code != expect_error["code"]:
+        return (
+            False,
+            f"expected error code {expect_error['code']}, got {error.code}",
+        )
+    if "message_contains" in expect_error:
+        needle = str(expect_error["message_contains"])
+        if needle not in error.message:
+            return (
+                False,
+                f"error message {error.message!r} lacks {needle!r}",
+            )
+    if "data" in expect_error:
+        mm = match_subset(error.data, expect_error["data"], "$.data")
+        if mm:
+            return False, "; ".join(mm)
+    return True, ""
+
+
+def _read_session_lines(source: Any) -> list[tuple[int, Any, str | None]]:
+    items: list[tuple[int, Any, str | None]] = []
+    for raw in source:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            parsed = json.loads(line)
+            items.append((len(items), parsed, None))
+        except json.JSONDecodeError as error:
+            items.append((len(items), None, f"invalid step JSON: {error}"))
+    return items
+
 
 def command_session(args: argparse.Namespace) -> int:
     client: LapClient | None = None
+    process: subprocess.Popen[str] | None = None
+    tmpdir = ""
     source = None
     had_error = False
     try:
-        client, hello = attach_client(args.socket, args.timeout)
+        client, process, tmpdir, hello = open_session(args)
         capabilities = hello.get("capabilities", [])
         source = (
             open(args.script, encoding="utf-8")
             if args.script
             else sys.stdin
         )
-        index = 0
-        for raw in source:
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
+        raw_items = _read_session_lines(source)
+        config: dict[str, Any] = {}
+        if raw_items and raw_items[0][2] is None and isinstance(raw_items[0][1], dict):
+            first = raw_items[0][1]
+            if (
+                "method" not in first
+                and "capture" not in first
+                and "wait_for" not in first
+                and (
+                    "lease" in first
+                    or "chain_seq" in first
+                    or "config" in first
+                )
+            ):
+                config = first
+                raw_items = raw_items[1:]
+
+        variables: dict[str, Any] = {}
+        lease_token: str | None = args.lease_token or None
+        lease_renew_at = 0.0
+        lease_ttl_ms = 30000
+
+        def acquire_or_renew() -> None:
+            nonlocal lease_token, lease_renew_at, lease_ttl_ms
+            lease_cfg = config.get("lease")
+            req_params: dict[str, Any] = {}
+            if isinstance(lease_cfg, dict) and "ttl_ms" in lease_cfg:
+                req_params["ttl_ms"] = lease_cfg["ttl_ms"]
+                lease_ttl_ms = int(lease_cfg["ttl_ms"])
+            res = client.call("session.lease_acquire", req_params or None)
+            if isinstance(res, dict):
+                token = res.get("lease_token") or res.get("token")
+                if isinstance(token, str) and token:
+                    lease_token = token
+                if isinstance(res.get("ttl_ms"), (int, float)):
+                    lease_ttl_ms = max(1000, int(res["ttl_ms"]))
+            lease_renew_at = time.monotonic() + (lease_ttl_ms / 1000.0) * 0.7
+
+        use_lease = bool(config.get("lease"))
+        chain_seq = bool(config.get("chain_seq", False))
+        last_seq: int | None = None
+        if use_lease:
             try:
-                step = json.loads(line)
-            except json.JSONDecodeError as error:
+                acquire_or_renew()
+            except LapError as error:
                 print_json(
-                    {"index": index, "error": f"invalid step JSON: {error}"},
+                    {
+                        "index": -1,
+                        "ok": False,
+                        "error": {
+                            "code": "lease_acquire_failed",
+                            "message": str(error),
+                            "data": error.to_dict().get("data"),
+                        },
+                    },
+                    args.pretty,
+                )
+                return 1
+
+        total = len(raw_items)
+        for exec_index, (_orig_index, step, parse_err) in enumerate(raw_items):
+            if parse_err is not None or not isinstance(step, dict):
+                print_json(
+                    {
+                        "index": exec_index,
+                        "ok": False,
+                        "error": {
+                            "code": "invalid_step",
+                            "message": parse_err or "step must be a JSON object",
+                            "data": None,
+                        },
+                    },
                     args.pretty,
                 )
                 had_error = True
-                index += 1
                 continue
-            if not isinstance(step, dict):
-                print_json(
-                    {"index": index, "error": "step must be a JSON object"},
-                    args.pretty,
-                )
-                had_error = True
-                index += 1
-                continue
+
+            # session-wide default fields etc. can also apply via step params.
+            save_as = step.get("save_as")
+
             if "method" not in step and isinstance(step.get("capture"), str):
                 try:
                     if "render" not in capabilities and capabilities:
                         raise LapError("LAP session has no render capability")
-                    capture_path = step["capture"]
-                    Path(capture_path).parent.mkdir(
-                        parents=True, exist_ok=True
+                    capture_path = resolve_refs(step["capture"], variables)
+                    meta = _write_capture_payload(
+                        capture_path,
+                        client,
+                        time.monotonic() + args.timeout,
                     )
-                    render_result, data, width, height = render_snapshot(
-                        client, time.monotonic() + args.timeout
+                    if save_as:
+                        variables[str(save_as)] = meta
+                    exp = step.get("expect")
+                    if exp is not None:
+                        mm = match_subset(
+                            meta, resolve_refs(exp, variables)
+                        )
+                        if mm:
+                            had_error = True
+                            print_json(
+                                {
+                                    "index": exec_index,
+                                    "ok": False,
+                                    "capture": meta,
+                                    "error": {
+                                        "code": "expect_failed",
+                                        "message": "capture expect mismatch",
+                                        "data": {"mismatches": mm},
+                                    },
+                                },
+                                args.pretty,
+                            )
+                            continue
+                    print_json(
+                        {"index": exec_index, "ok": True, "capture": meta},
+                        args.pretty,
                     )
-                    if render_result.get("encoding") == "png":
-                        Path(capture_path).write_bytes(data)
-                    else:
-                        write_bgra_png(capture_path, width, height, data)
+                except (LapError, OSError) as error:
+                    had_error = True
                     print_json(
                         {
-                            "index": index,
-                            "capture": {
-                                "path": capture_path,
-                                "width": width,
-                                "height": height,
-                                "encoding": "png",
-                                "raw_bytes": len(data),
+                            "index": exec_index,
+                            "ok": False,
+                            "error": _step_error_obj(error),
+                        },
+                        args.pretty,
+                    )
+                continue
+
+            if "wait_for" in step:
+                try:
+                    spec = resolve_refs(step["wait_for"], variables)
+                    if not isinstance(spec, dict):
+                        raise LapError("wait_for must be an object")
+                    info = execute_wait_for(client, spec, args.timeout)
+                    if save_as:
+                        variables[str(save_as)] = info
+                    print_json(
+                        {
+                            "index": exec_index,
+                            "ok": True,
+                            "wait_for": info,
+                        },
+                        args.pretty,
+                    )
+                except (LapError, OSError) as error:
+                    had_error = True
+                    out: dict[str, Any] = {
+                        "index": exec_index,
+                        "ok": False,
+                        "error": _step_error_obj(error),
+                    }
+                    if isinstance(error, LapTimeoutError):
+                        out["error"]["code"] = "wait_timeout"
+                    print_json(out, args.pretty)
+                continue
+
+            if not isinstance(step.get("method"), str):
+                print_json(
+                    {
+                        "index": exec_index,
+                        "ok": False,
+                        "error": {
+                            "code": "invalid_step",
+                            "message": "step requires string method",
+                            "data": None,
+                        },
+                    },
+                    args.pretty,
+                )
+                had_error = True
+                continue
+
+            method = step["method"]
+            try:
+                raw_params = step.get("params")
+                params = (
+                    resolve_refs(raw_params, variables)
+                    if raw_params is not None
+                    else {}
+                )
+                if not isinstance(params, dict):
+                    raise LapError("step params must be a JSON object")
+                params = apply_cli_overrides(params, args, method) or {}
+
+                is_write = _is_write_call(method, params)
+                if is_write:
+                    if use_lease and time.monotonic() >= lease_renew_at:
+                        acquire_or_renew()
+                    if (
+                        lease_token
+                        and "lease_token" not in params
+                        and "token" not in params
+                    ):
+                        params["lease_token"] = lease_token
+                    if (
+                        chain_seq
+                        and last_seq is not None
+                        and "expected_seq" not in params
+                    ):
+                        params["expected_seq"] = last_seq
+
+                send_params = params if (raw_params is not None or params) else None
+                try:
+                    result = client.call(method, send_params)
+                except JsonRpcError as error:
+                    exp_err = step.get("expect_error")
+                    if exp_err is not None:
+                        matched, why = _error_matches_expect(error, exp_err)
+                        if matched:
+                            print_json(
+                                {
+                                    "index": exec_index,
+                                    "method": method,
+                                    "ok": True,
+                                    "expected_error": True,
+                                    "error": error.to_dict(),
+                                },
+                                args.pretty,
+                            )
+                            continue
+                        had_error = True
+                        print_json(
+                            {
+                                "index": exec_index,
+                                "method": method,
+                                "ok": False,
+                                "expect_error": exp_err,
+                                "error": {
+                                    **error.to_dict(),
+                                    "data": {
+                                        "actual_error_data": error.data,
+                                        "mismatch": why,
+                                    },
+                                },
+                            },
+                            args.pretty,
+                        )
+                        continue
+
+                    had_error = True
+                    print_json(
+                        {
+                            "index": exec_index,
+                            "method": method,
+                            "ok": False,
+                            "error": error.to_dict(),
+                        },
+                        args.pretty,
+                    )
+                    continue
+
+                if isinstance(result, dict) and isinstance(result.get("seq"), int):
+                    last_seq = result["seq"]
+                if save_as:
+                    variables[str(save_as)] = result
+
+                exp = step.get("expect")
+                exp_err = step.get("expect_error")
+                if exp is not None:
+                    mm = match_subset(result, resolve_refs(exp, variables))
+                    if mm:
+                        had_error = True
+                        print_json(
+                            {
+                                "index": exec_index,
+                                "method": method,
+                                "ok": False,
+                                "result": result,
+                                "error": {
+                                    "code": "expect_failed",
+                                    "message": "expect mismatch",
+                                    "data": {
+                                        "mismatches": mm,
+                                        "expected": exp,
+                                    },
+                                },
+                            },
+                            args.pretty,
+                        )
+                        continue
+                if exp_err is not None:
+                    had_error = True
+                    print_json(
+                        {
+                            "index": exec_index,
+                            "method": method,
+                            "ok": False,
+                            "result": result,
+                            "expect_error": exp_err,
+                            "error": {
+                                "code": "expected_error_not_raised",
+                                "message": "call succeeded but expect_error was set",
+                                "data": None,
                             },
                         },
                         args.pretty,
                     )
-                except LapError as error:
-                    had_error = True
-                    print_json(
-                        {"index": index, "error": str(error)},
-                        args.pretty,
-                    )
-                index += 1
-                continue
-            if not isinstance(step.get("method"), str):
+                    continue
+
                 print_json(
-                    {"index": index, "error": "step requires string method"},
-                    args.pretty,
-                )
-                had_error = True
-                index += 1
-                continue
-            method = step["method"]
-            try:
-                result = client.call(method, step.get("params"))
-                print_json(
-                    {"index": index, "method": method, "result": result},
+                    {
+                        "index": exec_index,
+                        "method": method,
+                        "ok": True,
+                        "result": result,
+                    },
                     args.pretty,
                 )
             except JsonRpcError as error:
                 had_error = True
                 print_json(
                     {
-                        "index": index,
+                        "index": exec_index,
                         "method": method,
-                        "error": {
-                            "code": error.code,
-                            "message": str(error),
-                        },
+                        "ok": False,
+                        "error": error.to_dict(),
                     },
                     args.pretty,
                 )
-            index += 1
+            except (LapError, OSError) as error:
+                had_error = True
+                print_json(
+                    {
+                        "index": exec_index,
+                        "method": method,
+                        "ok": False,
+                        "error": _step_error_obj(error),
+                    },
+                    args.pretty,
+                )
+                # Connection-level failure: remaining calls would stall or fail.
+                print_json(
+                    {
+                        "summary": {
+                            "aborted": True,
+                            "executed_steps": exec_index + 1,
+                            "total_steps": total,
+                        }
+                    },
+                    args.pretty,
+                )
+                break
+
+        if getattr(args, "follow", False):
+            follow_deadline = (
+                time.monotonic() + args.follow_timeout
+                if getattr(args, "follow_timeout", None) is not None
+                else None
+            )
+            try:
+                while True:
+                    if follow_deadline is not None and time.monotonic() >= follow_deadline:
+                        break
+                    remaining = None
+                    if follow_deadline is not None:
+                        remaining = max(0.0, follow_deadline - time.monotonic())
+                    wait_s = 0.5 if remaining is None else min(0.5, remaining)
+                    ev = client.next_event(timeout=wait_s)
+                    if ev is not None:
+                        print_json({"event": ev}, args.pretty)
+            except KeyboardInterrupt:
+                pass
+            except LapError as error:
+                had_error = True
+                print_json({"ok": False, "error": _step_error_obj(error)}, args.pretty)
+
         return 1 if had_error else 0
-    except (LapError, OSError) as error:
-        print(f"lap: {error}", file=sys.stderr)
+    except (LapError, OSError, TimeoutError, ConnectionError) as error:
+        print_json({"ok": False, "error": _step_error_obj(error)}, args.pretty)
+        report_failure(error)
         return 1
     finally:
         if source is not None and source is not sys.stdin:
             source.close()
-        if client is not None:
-            client.close()
-
-
-def print_json(value: Any, pretty: bool) -> None:
-    if pretty:
-        print(json.dumps(value, ensure_ascii=False, indent=2))
-    else:
-        print(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
-
-
-def command_probe(args: argparse.Namespace) -> int:
-    client: LapClient | None = None
-    process: subprocess.Popen[str] | None = None
-    tmpdir = ""
-    try:
-        client, process, tmpdir, hello = open_session(args)
-        output = collect_lap(client, hello, args.capture, args.timeout)
-        print_json(output, args.pretty)
-        return 0
-    except LapError as error:
-        print(f"lap: {error}", file=sys.stderr)
-        return 1
-    finally:
         close_session(client, process, tmpdir)
+
+
+def _names_of(items: Any) -> list[str]:
+    if isinstance(items, list):
+        out: list[str] = []
+        for item in items:
+            if isinstance(item, str):
+                out.append(item)
+            elif isinstance(item, dict) and isinstance(item.get("name"), str):
+                out.append(item["name"])
+        return out
+    if isinstance(items, dict):
+        return [str(k) for k in items.keys()]
+    return []
+
+
+def summarize_snapshot(describe: Any, snapshot: Any) -> dict[str, Any]:
+    nodes = snapshot.get("nodes") if isinstance(snapshot, dict) else []
+    if not isinstance(nodes, list):
+        nodes = []
+    roles: dict[str, int] = {}
+    sample_nodes: list[dict[str, Any]] = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        role = str(node.get("role", "unknown"))
+        roles[role] = roles.get(role, 0) + 1
+        if len(sample_nodes) < 12:
+            brief: dict[str, Any] = {
+                "id": node.get("id"),
+                "role": role,
+            }
+            for key in ("name", "text", "label", "title"):
+                if isinstance(node.get(key), str) and node[key]:
+                    brief[key] = node[key][:80]
+                    break
+            sample_nodes.append(brief)
+    cmds = []
+    if isinstance(snapshot, dict):
+        cmds = _names_of(snapshot.get("commands"))
+    if not cmds and isinstance(describe, dict):
+        cmds = _names_of(describe.get("commands"))
+    methods = (
+        _names_of(describe.get("methods"))
+        if isinstance(describe, dict)
+        else []
+    )
+    return {
+        "node_count": len(nodes),
+        "roles": roles,
+        "command_count": len(cmds),
+        "commands_sample": cmds[:20],
+        "methods": methods,
+        "sample_nodes": sample_nodes,
+    }
 
 
 def read_process_info(pid: int) -> dict[str, Any]:
@@ -997,8 +2307,13 @@ def gdb_backtrace(pid: int, gdb: str, timeout: float) -> dict[str, Any]:
 
 
 def collect_lap(
-    client: LapClient, hello: dict[str, Any], capture: str | None,
+    client: LapClient,
+    hello: dict[str, Any],
+    capture: str | None,
     timeout: float,
+    *,
+    full: bool = True,
+    snapshot_params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     capabilities = hello.get("capabilities", [])
     output: dict[str, Any] = {
@@ -1007,40 +2322,73 @@ def collect_lap(
         "capabilities": capabilities,
     }
     if "observe" in capabilities:
-        output["describe"] = client.call("describe")
-        output["snapshot"] = client.call("observe.snapshot")
+        describe = client.call("describe")
+        snapshot = client.call("observe.snapshot", snapshot_params)
+        if full:
+            output["describe"] = describe
+            output["snapshot"] = snapshot
+        else:
+            output["summary"] = summarize_snapshot(describe, snapshot)
+            if snapshot_params is not None:
+                output["snapshot"] = snapshot
     if capture:
         if "render" not in capabilities and capabilities:
             raise LapError("LAP session has no render capability")
-        render_result, data, width, height = render_snapshot(
-            client, time.monotonic() + timeout
+        output["capture"] = _write_capture_payload(
+            capture, client, time.monotonic() + timeout
         )
-        if render_result.get("encoding") == "png":
-            Path(capture).write_bytes(data)
-        else:
-            write_bgra_png(capture, width, height, data)
-        output["capture"] = {
-            "path": capture,
-            "width": width,
-            "height": height,
-            "encoding": "png",
-            "raw_bytes": len(data),
-        }
     return output
 
 
 def command_debug(args: argparse.Namespace) -> int:
-    if args.capture and not args.socket:
-        print("lap: --capture requires --socket", file=sys.stderr)
-        return 2
-    try:
-        output: dict[str, Any] = {
-            "process": read_process_info(args.pid),
+    if args.no_gdb and not args.socket:
+        payload = {
+            "ok": False,
+            "error": {
+                "code": "invalid_arguments",
+                "message": "--no-gdb requires --socket for LAP-only debug",
+                "data": None,
+            },
         }
+        print_json(payload, args.pretty)
+        report_failure(LapError("--no-gdb requires --socket"))
+        return 2
+    if args.capture and not args.socket:
+        payload = {
+            "ok": False,
+            "error": {
+                "code": "invalid_arguments",
+                "message": "--capture requires --socket",
+                "data": None,
+            },
+        }
+        print_json(payload, args.pretty)
+        report_failure(LapError("--capture requires --socket"))
+        return 2
+
+    output: dict[str, Any] = {}
+    proc_ok = True
+    try:
+        output["process"] = read_process_info(args.pid)
     except LapError as error:
-        print(f"lap: {error}", file=sys.stderr)
-        return 1
-    lap_ok = False
+        output["process"] = {"pid": args.pid, "error": error.to_dict()}
+        proc_ok = False
+
+    gdb_ok: bool | None = None
+    if args.no_gdb:
+        output["gdb"] = {"skipped": True}
+    else:
+        g = gdb_backtrace(args.pid, args.gdb, args.timeout)
+        output["gdb"] = g
+        gdb_ok = bool(g.get("ok"))
+        if gdb_ok:
+            bt = str(g.get("backtrace", ""))
+            if "#0" not in bt and "Thread" not in bt:
+                g["ok"] = False
+                g["error"] = "gdb exited 0 but produced no thread backtrace"
+                gdb_ok = False
+
+    lap_ok: bool | None = None
     if args.socket:
         client: LapClient | None = None
         try:
@@ -1055,18 +2403,63 @@ def command_debug(args: argparse.Namespace) -> int:
             if not isinstance(hello, dict):
                 raise LapError("session.hello did not return an object")
             output["lap"] = collect_lap(
-                client, hello, args.capture, args.timeout
+                client, hello, args.capture, args.timeout, full=True
             )
             lap_ok = True
-        except LapError as error:
-            output["lap"] = {"error": str(error)}
+        except (LapError, OSError, TimeoutError, ConnectionError) as error:
+            output["lap"] = {"error": error_payload(error)}
+            lap_ok = False
         finally:
             if client is not None:
                 client.close()
-    output["gdb"] = gdb_backtrace(args.pid, args.gdb, args.timeout)
-    output["ok"] = bool(output["gdb"].get("ok") or lap_ok)
+
+    output["gdb_ok"] = gdb_ok
+    output["lap_ok"] = lap_ok
+    any_requested = gdb_ok is not None or lap_ok is not None
+    output["ok"] = (
+        proc_ok
+        and any_requested
+        and (gdb_ok is not False)
+        and (lap_ok is not False)
+    )
     print_json(output, args.pretty)
+    if not output["ok"]:
+        report_failure(
+            LapError(
+                f"debug checks failed (process_ok={proc_ok}, gdb_ok={gdb_ok}, lap_ok={lap_ok})"
+            )
+        )
     return 0 if output["ok"] else 1
+
+
+def command_probe(args: argparse.Namespace) -> int:
+    client: LapClient | None = None
+    process: subprocess.Popen[str] | None = None
+    tmpdir = ""
+    try:
+        client, process, tmpdir, hello = open_session(args)
+        include = build_include_arg(args)
+        snapshot_params = (
+            {"include": include} if include is not None else None
+        )
+        output = collect_lap(
+            client,
+            hello,
+            args.capture,
+            args.timeout,
+            full=bool(args.full),
+            snapshot_params=snapshot_params,
+        )
+        if getattr(client, "_lap_state_dir", None) and getattr(args, "keep_state", False):
+            output["state_dir"] = client._lap_state_dir
+        print_json(output, args.pretty)
+        return 0
+    except (LapError, OSError, TimeoutError, ConnectionError) as error:
+        print_json({"ok": False, "error": error_payload(error)}, args.pretty)
+        report_failure(error)
+        return 1
+    finally:
+        close_session(client, process, tmpdir)
 
 
 def command_call(args: argparse.Namespace) -> int:
@@ -1075,15 +2468,64 @@ def command_call(args: argparse.Namespace) -> int:
     tmpdir = ""
     try:
         client, process, tmpdir, _ = open_session(args)
-        params = parse_params(args.params)
+        params = apply_cli_overrides(
+            parse_params(args.params), args, args.method
+        )
         result = client.call(args.method, params)
-        print_json({"method": args.method, "result": result}, args.pretty)
+        print_json(
+            {"method": args.method, "ok": True, "result": result},
+            args.pretty,
+        )
         return 0
-    except LapError as error:
-        print(f"lap: {error}", file=sys.stderr)
+    except (LapError, OSError, TimeoutError, ConnectionError) as error:
+        print_json(
+            {
+                "ok": False,
+                "method": args.method,
+                "error": error_payload(error),
+            },
+            args.pretty,
+        )
+        report_failure(error)
         return 1
     finally:
         close_session(client, process, tmpdir)
+
+
+def parse_params(value: str | None) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if value.startswith("@"):
+        value = Path(value[1:]).read_text(encoding="utf-8")
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise LapError(f"invalid --params JSON: {error}") from error
+    if not isinstance(parsed, dict):
+        raise LapError("--params must be a JSON object")
+    return parsed
+
+
+def add_state_and_display_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--state-dir",
+        help="explicit JING_STATE_DIR for launched app (never auto-deleted)",
+    )
+    parser.add_argument(
+        "--allow-default-state",
+        action="store_true",
+        help="do NOT inject a temporary JING_STATE_DIR (use ambient state; explicit opt-in)",
+    )
+    parser.add_argument(
+        "--keep-state",
+        action="store_true",
+        help="keep auto-created temporary JING_STATE_DIR after exit/stop",
+    )
+    parser.add_argument(
+        "--virtual-display",
+        action="store_true",
+        help="launch an isolated kwin_wayland --virtual and run the app on it",
+    )
 
 
 def add_target_arguments(parser: argparse.ArgumentParser) -> None:
@@ -1102,20 +2544,49 @@ def add_target_arguments(parser: argparse.ArgumentParser) -> None:
         default=[],
         help="extra argument passed to --app (repeatable)",
     )
+    add_state_and_display_arguments(parser)
+
+
+def add_filter_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--include",
+        help="include filter: JSON object/array or comma-separated include names",
+    )
+    parser.add_argument(
+        "--fields",
+        action="append",
+        help="node field whitelist (comma-separated or repeatable)",
+    )
+    parser.add_argument(
+        "--node-ids",
+        action="append",
+        help="exact node ids filter (comma-separated or repeatable)",
+    )
+    parser.add_argument(
+        "--prefixes",
+        action="append",
+        help="node id prefixes filter (comma-separated or repeatable)",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Local libliui Agency Protocol (LAP) client"
+        description="Agent-first local libliui Agency Protocol (LAP) client"
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     probe = subparsers.add_parser(
-        "probe", help="launch/attach, then collect describe, snapshot, capture"
+        "probe", help="launch/attach, then print compact summary (or --full)"
     )
     add_target_arguments(probe)
+    add_filter_arguments(probe)
     probe.add_argument(
-        "--capture", metavar="PNG", help="save a window frame as PNG"
+        "--full",
+        action="store_true",
+        help="print full describe and snapshot instead of compact summary",
+    )
+    probe.add_argument(
+        "--capture", metavar="PNG", help="save a fresh window frame as PNG"
     )
     probe.set_defaults(handler=command_probe)
 
@@ -1123,10 +2594,13 @@ def build_parser() -> argparse.ArgumentParser:
     call.add_argument("method", help="LAP method, e.g. observe.snapshot")
     call.add_argument("--params", help="JSON object or @file.json")
     add_target_arguments(call)
+    add_filter_arguments(call)
+    call.add_argument("--lease-token", help="lease token placed in params.lease_token")
+    call.add_argument("--expected-seq", type=int, help="expected_seq placed in params.expected_seq")
     call.set_defaults(handler=command_call)
 
     debug = subparsers.add_parser(
-        "debug", help="collect process/GDB state; optional LAP observation"
+        "debug", help="collect process/GDB state and optional LAP observation"
     )
     debug.add_argument("--pid", type=int, required=True,
                        help="running process id to attach to")
@@ -1134,6 +2608,11 @@ def build_parser() -> argparse.ArgumentParser:
     debug.add_argument("--capture", metavar="PNG",
                        help="optional LAP window capture")
     debug.add_argument("--gdb", default="gdb", help="GDB executable")
+    debug.add_argument(
+        "--no-gdb",
+        action="store_true",
+        help="skip GDB attach (requires --socket; avoids pausing threads)",
+    )
     debug.add_argument("--timeout", type=float, default=15.0)
     debug.add_argument("--pretty", action="store_true")
     debug.set_defaults(handler=command_debug)
@@ -1153,6 +2632,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="extra argument passed to --app (repeatable)",
     )
+    add_state_and_display_arguments(run)
     run.set_defaults(handler=command_run)
 
     stop = subparsers.add_parser(
@@ -1164,31 +2644,53 @@ def build_parser() -> argparse.ArgumentParser:
     stop.add_argument(
         "--cleanup-temp",
         action="store_true",
-        help="remove the temporary directory recorded by lap run",
+        help="also remove the socket temporary directory recorded by lap run",
+    )
+    stop.add_argument(
+        "--keep-state",
+        action="store_true",
+        help="do not remove the auto-created temporary JING_STATE_DIR",
     )
     stop.add_argument("--timeout", type=float, default=5.0)
     stop.add_argument("--pretty", action="store_true")
     stop.set_defaults(handler=command_stop)
 
     capture = subparsers.add_parser(
-        "capture", help="capture a frame from an already running LAP app"
+        "capture", help="wait for a fresh frame_generation and save PNG"
     )
     capture.add_argument("--socket", required=True)
     capture.add_argument("--output", required=True, metavar="PNG")
+    capture.add_argument("--target", default="window")
     capture.add_argument("--timeout", type=float, default=15.0)
     capture.add_argument("--pretty", action="store_true")
     capture.set_defaults(handler=command_capture)
 
     session = subparsers.add_parser(
         "session",
-        help="run JSON-Lines methods/capture steps in one LAP Session",
+        help="run JSONL steps (method/capture/wait_for, expect, lease, refs) in one LAP Session",
     )
-    session.add_argument("--socket", required=True)
+    add_target_arguments(session)
+    add_filter_arguments(session)
     session.add_argument(
         "--script", help="JSONL file (default: stdin)"
     )
-    session.add_argument("--timeout", type=float, default=15.0)
-    session.add_argument("--pretty", action="store_true")
+    session.add_argument(
+        "--lease-token", help="default lease_token added to write steps"
+    )
+    session.add_argument(
+        "--expected-seq", type=int, help="default expected_seq added to write steps"
+    )
+    session.add_argument(
+        "--follow",
+        action="store_true",
+        help="after steps finish, stream subscription notifications as JSONL",
+    )
+    session.add_argument(
+        "--follow-timeout",
+        type=float,
+        default=None,
+        help="stop --follow automatically after this many seconds",
+    )
     session.set_defaults(handler=command_session)
     return parser
 
@@ -1203,7 +2705,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(raw)
     args.app_args = list(getattr(args, "app_arg", [])) + app_args
-    return args.handler(args)
+    try:
+        return args.handler(args)
+    except KeyboardInterrupt:
+        return 130
+    except (LapError, OSError, TimeoutError, ConnectionError) as error:
+        print_json({"ok": False, "error": error_payload(error)}, False)
+        report_failure(error)
+        return 1
 
 
 if __name__ == "__main__":
