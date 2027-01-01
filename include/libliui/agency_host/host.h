@@ -104,6 +104,10 @@ LIBLIUI_AGENCY_HOST_API libliui_result
 libliui_agency_host_disconnect_client(libliui_agency_host *host,
                                       uint64_t client_id);
 
+/* Borrowed pointer to the owned server (nullptr if none); lifetime bound to host. */
+LIBLIUI_AGENCY_HOST_API libliui_agency_server *
+libliui_agency_host_server(libliui_agency_host *host);
+
 #ifdef __cplusplus
 }
 #endif

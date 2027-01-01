@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 
-PROTOCOL = "libliui-agency/0.1"
+PROTOCOL = "libliui-agency/0.2"
 RENDER_CHUNK = 2 * 1024 * 1024
 MAX_REQUEST_BYTES = 1 << 20
 MAX_RESPONSE_CHARS = 4 << 20

@@ -153,7 +153,7 @@ int main(int argc, char **argv) {
     std::size_t bytes = 0;
     if (!call_json(
             session,
-            R"({"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"protocol":"libliui-agency/0.1","profile":"agent"}})",
+            R"({"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"protocol":"libliui-agency/0.2","profile":"agent"}})",
             response, bytes) ||
         response.find("\"result\"") == std::string::npos) {
         std::fprintf(stderr, "benchmark: session hello failed\n");

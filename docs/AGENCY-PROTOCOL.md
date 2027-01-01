@@ -161,11 +161,12 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 当前公开的 UDS 传输有两层：
 
-- `session_serve_unix`：单客户端阻塞 v0；socket 以 `0600` 创建，接受后校验
+- `session_serve_unix`：单客户端 UDS；socket 以 `0600` 创建，接受后校验
   `SO_PEERCRED` 与宿主同 UID，路径在客户端连接后移除；未终止的输入缓冲和
   单行均限制为 1 MiB，超限以 `INVALID_ARGUMENT` 结束服务并关闭连接；
-  单条响应/通知输出限制 4 MiB，超限返回 JSON-RPC `-32002 response exceeds
-  server output limit` 并保持连接；
+  单条响应输出限制 4 MiB，超限把该条响应替换为 JSON-RPC `-32002 response exceeds
+  server output limit` 错误响应并保持连接（通知不走单响应上限）；`session_serve_unix`
+  自 0.2 起改非阻塞 socket + 3s 写超时，并按 20ms 周期主动推送订阅事件；
 - `session_serve_stdio`：与 UDS 单客户端路径使用同一 1 MiB 输入上限，
   超限返回 `INVALID_ARGUMENT`；同样应用 4 MiB 输出上限和 `-32002` 语义；
 - `libliui_agency_server_desc.authorize`：每个连接在创建 Session 前调用一次，
@@ -277,7 +278,7 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"session.hello","params":{
-  "protocol":"libliui-agency/0.1",
+  "protocol":"libliui-agency/0.2",
   "profile":"agent",
   "capabilities":["observe","act"],
   "client":{"name":"example-agent","version":"0.1"}
@@ -288,14 +289,21 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 ```json
 {"jsonrpc":"2.0","id":1,"result":{
-  "protocol":"libliui-agency/0.1",
+  "protocol":"libliui-agency/0.2",
   "session":"s-17",
   "mode":"live",
   "profile":"agent",
   "capabilities":["observe","act"],
+  "features":["push","lease","diff","blob_chunk"],
   "app":{"name":"notepad","version":"0.1"}
 }}
 ```
+
+0.2 起线协议版本串为 `libliui-agency/0.2`（hello 强校验，0.1 或其它版本一律返回
+`-32602` 明确拒绝，不保留 0.1 兼容栈）。`params.features` 为可选协议能力数组，支持
+`push`（订阅主动推送）、`lease`（写租约）、`diff`（字段级 diff）、`blob_chunk`
+（blob 分块读取）；未知 feature 返回 `-32602`，hello result 的 `features` 返回服务端
+支持列表。
 
 - 开发实例：开发者拥有此世界，可以直接建立完整 Session。
 - 运行实例：由使用者授权后建立 Session；授权是 Session 建立时的行为，
@@ -481,12 +489,36 @@ Agent 身上的脚镣。这里只保留权利与义务的说明；至于某种�
 {"include":["nodes","commands","focus"]}
 ```
 
-返回一个 World 快照。`include` 可省略；省略时返回完整 World。图像不混在
+返回一个 World 快照。`include` 可省略；省略时返回完整 World。0.2 起 `include`
+除字符串数组外也接受对象 `{"fields":[...],"node_ids":[...],"prefixes":[...],"commands":false}`：
+`fields` 为节点字段白名单（过滤后每个节点至少保留 `id`），`node_ids`/`prefixes`
+按节点 id 精确/前缀筛选节点，`commands:false` 不返回命令列表。图像不混在
 快照里，使用 `render.snapshot` 单独请求，避免每次状态读取都携带像素。
 
-### `observe.subscribe`
+### `observe.subscribe` 与 `observe.unsubscribe`
 
-订阅事件。响应先确认订阅，之后服务器用 notification 发送：
+订阅事件。可选参数：`after_seq`（从指定事件序号之后开始回放/订阅，省略则从当前最新序号起）、
+`include`（同 `observe.snapshot` 的过滤对象，作用于推送事件里的节点/字段）、`diff:true`
+（在 `observe.event` 的 `params.diff` 中附带字段级前后值差异，并受 `include.fields` 过滤）。
+0.2 起订阅为**真主动推送**：响应先确认订阅，之后服务器在事件产生时立即向客户端
+推送 `observe.event` notification，不再依赖「下次响应捎带」。
+
+0.2 多客户端 server 传输保证：
+
+- 每个连接使用**独立响应队列与通知队列**（响应优先写出，避免通知洪峰饿死 RPC 响应），
+  通知游标仅在通知真正进入出站队列后才推进（peek→入队→commit），不再出现「游标已推进
+  但通知被静默丢弃」的漂移；
+- 队列积压采用高/低水位迟滞：通知与响应总字节超 16 MiB 高水位时暂停该 fd 的内核读
+  （去掉 `POLLIN`/`recv`），降到 4 MiB 低水位以下恢复，利用 Unix socket 内核缓冲形成
+  背压而不丢响应；
+- 连接断开或 `close_after_flush`（如 `session.close`）时停止接收新请求、写完已排队响应后
+  `shutdown(SHUT_WR)` 半关写并读到 EOF 或超时（无进展 5s / 绝对 15s）再关闭；
+- 客户端如需纯推送，必须使用按 `id` 匹配响应的后台 reader 循环（推送 notification 无 `id`，
+  不能按「下一行必是响应」读取）。
+
+`observe.unsubscribe` 取消当前 Session 的事件订阅（幂等）。
+
+推送的 notification 形如：
 
 ```json
 {"jsonrpc":"2.0","method":"observe.event","params":{
@@ -505,8 +537,9 @@ v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.change
 事件日志有界（当前约 8 MiB 序列化预算、最多 32768 条）：更旧的事件会从日志中
 裁剪并折叠进回放基线。若订阅游标落后于最旧保留事件，服务器先发送一条
 `type:"events.dropped"` 的 `observe.event`（`seq` 为缺口末序号，`changes` 为
-`{"from_seq":…,"to_seq":…}`），随后发送仍保留的事件；需要完整状态时应重新
-`observe.snapshot`。`events.dropped` 只说明日志缺口，不改变 World 状态。
+`{"from_seq":…,"to_seq":…,"snapshot_required":true}`），随后发送仍保留的事件；
+客户端收到 `events.dropped` 后必须重新 `observe.snapshot` 重同步。`events.dropped` 只说明
+日志缺口，不改变 World 状态。
 
 ### `act`
 
@@ -600,7 +633,9 @@ desktop capability/session，仍需 `observe` grant 和用户的 portal 显式
 ```
 
 `timeout_ms=0` 且 `after_seq=0` 时返回当前最新帧；否则按 after_seq 等待
-下一帧。当前 `kind` 只接受 `video`，其它值返回 unsupported；没有桌面
+下一帧。0.2 起宿主的 `observe.desktop` 走异步观察通道：长 `after_seq` 等帧挂起
+期间不占用 UI 线程（请求先挂起、帧到达后经 mailbox 按原 `id` 投递响应），同 server
+其它客户端请求与界面绘制照常运行。当前 `kind` 只接受 `video`，其它值返回 unsupported；没有桌面
 provider、未授权或没有帧时返回错误，不能伪造空帧。`media` 是未来原生
 视频/音频的统一描述；旧顶层字段保留兼容，详见
 [`MULTIMODAL.md`](MULTIMODAL.md)。
@@ -624,8 +659,10 @@ provider、未授权或没有帧时返回错误，不能伪造空帧。`media` �
 
 `transport=inline` 超过 2 MiB base64 时返回 `-32602`（provider
 INVALID_ARGUMENT），不是静默断连；`auto` 始终会自动改走 artifact。
-景跨重启也只保留最近 2 帧由 `observe.desktop` 生成的 frame artifact
-（启动时与新帧写入后都会裁剪），更早的 `artifact_id` 可能已被清理。
+景的 frame artifact 与引用按存储配额和引用计数生命周期管理（0.2 起单响应上限
+4 MiB；经景命令 `artifact.read` 读取时建议 `max_bytes <= 600*1024`，超出会自动按
+600 KiB 分页返回 `offset`/`total_bytes`/`eof`，客户端循环拼接即可读完整大文件而不
+触发 `-32002`）。
 
 `encoding` 可选 `bgra8`（默认）、`png`、`jpeg`；`max_width`/`max_height`
 为 0 或省略表示不缩放，编码预览按等比 box 过滤，不会放大；`quality`
@@ -860,10 +897,27 @@ observe 的并行来源，桌面输入是 input 的并行来源，与当前应�
 available/implemented 与缓存，不新增权限也不改变 observe/input 的
 协议归属。Agent 只应选择 available 且 implemented 的机制。
 
+### `session.lease_acquire` 与 `session.lease_release`
+
+0.2 写租约（多客户端写互斥与乐观并发）：
+
+- `session.lease_acquire` 参数 `{"ttl_ms":30000}`（可选，默认 30000ms）。成功后返回
+  `{"token":"<32hex>","lease_token":"<32hex>","lease_epoch":N,"ttl_ms":30000}`
+  （`token` 与 `lease_token` 同值）。租约由服务端 `steady_clock` 计时，过期自动失效；
+  Session 断开或销毁时自动释放本 Session 持有的租约。
+- `session.lease_release` 参数可省略或带 `{"lease_token":"..."}`（本会话持有租约时
+  自动使用本会话 token 释放）。
+- 写方法（`act`、`input.inject`、`input.desktop`、`command`、`time.control` 非 replay）门禁：
+  **当前无有效租约持有者时不限制任何 Session 写**（单客户端默认零摩擦）；一旦有 Session
+  持有有效租约，其它 Session 写操作必须在 `params` 顶层携带匹配的 `lease_token`（或 `token`），
+  否则返回 `-32003`（副作用发生前拒绝，处理器不执行）。
+- 可选乐观并发参数 `params.expected_seq`（非负整数）：提供时若当前 World `seq` 不等于
+  `expected_seq`，返回 `-32009`（`data` 含 `expected_seq` 与 `current_seq`），不执行写。
+
 ### `session.close`
 
-关闭 Session。应用应撤销该 Session 的授权、清除其订阅，不改变其他 Session
-或 World 本身。
+关闭 Session。应用应撤销该 Session 的授权、清除其订阅、释放其持有的写租约，不改变其他 Session
+或 World 本身；传输层在发完响应后走 `close_after_flush` 优雅半关连接。
 
 ## 7. 两个 Profile
 
@@ -944,15 +998,18 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 - 每个快照绑定 `seq`；动作、输入、事件按 `seq` 可排序；输入和动作在应用
   线程上串行生效。
 - 同一个 server 的多个 session 共享一个 World；服务端单线程按 poll/连接
-  顺序完整串行处理请求，后写覆盖前写，不提供跨请求事务。响应中的 `seq`
-  是判断请求顺序与快照是否过期的权威；多个 server 或外部并发写入不在 v0
-  保证内。2026-12-23（B-782）评估后继续采用这个模型：没有真实的多写者
-  事务/冲突拒绝需求，不增加 `expected_seq`；需要跨多个副作用的原子性时，
-  由宿主提供显式原子命令。
+  顺序完整串行处理请求（内部写锁串行化跨 fd 读写），后写覆盖前写，不提供跨请求事务。
+  响应中的 `seq` 是判断请求顺序与快照是否过期的权威；多个 server 或外部并发写入不在
+  保证内。0.2 起针对多自动化客户端并发写提供**可选**写租约与 `expected_seq`（见
+  `session.lease_acquire`）：默认无人持租约时保持自由写；需要互斥的客户端先取租约，
+  需要跨多个副作用原子性的仍由宿主提供显式原子命令。
 - 语义动作必须经过与人类操作相同的状态机、焦点和输入仲裁；不得有 Agent
   专用逻辑。
-- 未知方法：JSON-RPC `-32601`；参数错误：`-32602`；动作不支持：
-  `-32001`，错误数据包含 `{"target":...,"action":...,"reason":"unsupported"}`。
+- 未知方法：JSON-RPC `-32601`；参数错误（含 0.1 版本或未知 `features` 的 hello）：`-32602`；
+  单响应超 4 MiB 上限：`-32002`（仅替换该条响应，不断开连接）；动作不支持：
+  `-32001`，错误数据包含 `{"target":...,"action":...,"reason":"unsupported"}`；
+  写租约冲突（有他人持有效租约且未提供匹配 `lease_token`）：`-32003`；
+  `expected_seq` 不匹配：`-32009`（`data` 含 `expected_seq`/`current_seq`）。
 - 动作执行失败不回滚已经发生的副作用；需要事务的应用应提供显式原子命令，
   而不是假装每个动作都可回滚。
 

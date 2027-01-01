@@ -13,6 +13,9 @@
 #include <libliui/ui/markdown_edit.hpp>
 
 namespace jing::app {
+namespace {
+thread_local libliui_desktop_frame *t_prefetched_frame = nullptr;
+}
 
 bool App::attach_agency(std::string_view socket, bool atspi_requested) {
         if (host_ != nullptr) {
@@ -280,7 +283,7 @@ bool App::attach_agency(std::string_view socket, bool atspi_requested) {
         published_entry_count_ = 0;
         world_dirty_ = true;
         sync_world();
-        start_agency_pump();
+        install_agency_event_loop();
         return true;
     }
 
@@ -741,6 +744,7 @@ libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name
                         return LIBLIUI_RESULT_INVALID_ARGUMENT;
                     }
                 }
+                max_bytes = std::min<std::uint64_t>(max_bytes, 600u * 1024u);
                 result = nlohmann::json::parse(
                     jing::artifact_read_json(
                         *app->session_store,
@@ -1829,20 +1833,26 @@ libliui_result LIBLIUI_CALL App::desktop_observe_result(void *userdata, const ch
         }
         libliui_desktop_frame *frame = nullptr;
         std::uint64_t session_generation = 0;
-        {
-            std::lock_guard<std::recursive_mutex> lock(
-                app->desktop_session_mutex_);
-            if (app->desktop_session_ == nullptr) {
+        if (t_prefetched_frame != nullptr) {
+            frame = t_prefetched_frame;
+            t_prefetched_frame = nullptr;
+            session_generation = app->desktop_session_generation_.load();
+        } else {
+            libliui_desktop_session *session = nullptr;
+            {
+                std::lock_guard<std::recursive_mutex> lock(
+                    app->desktop_session_mutex_);
+                session = app->desktop_session_;
+            }
+            if (session == nullptr) {
                 return LIBLIUI_RESULT_INVALID_STATE;
             }
             libliui_result result = LIBLIUI_RESULT_OK;
             if (after_seq == 0 && timeout_ms == 0) {
-                result = libliui_desktop_session_observe(
-                    app->desktop_session_, &frame);
+                result = libliui_desktop_session_observe(session, &frame);
             } else {
                 result = libliui_desktop_session_wait_frame(
-                    app->desktop_session_, after_seq, timeout_ms,
-                    &frame);
+                    session, after_seq, timeout_ms, &frame);
             }
             if (result != LIBLIUI_RESULT_OK) {
                 return result;
@@ -2111,28 +2121,222 @@ libliui_result LIBLIUI_CALL App::desktop_observe_result(void *userdata, const ch
         }
     }
 
+namespace {
+struct AsyncDeskCtx {
+    App *app = nullptr;
+    std::string args;
+    libliui_desktop_frame *frame = nullptr;
+    libliui_result status = LIBLIUI_RESULT_INVALID_STATE;
+    libliui_agency_async_done_fn done = nullptr;
+    void *done_userdata = nullptr;
+    std::weak_ptr<std::atomic<bool>> token;
+};
+
+void finish_ctx_error(AsyncDeskCtx *raw) {
+    std::unique_ptr<AsyncDeskCtx> ctx(raw);
+    if (ctx->frame != nullptr) {
+        libliui_desktop_frame_release(ctx->frame);
+        ctx->frame = nullptr;
+    }
+    if (ctx->done != nullptr) {
+        ctx->done(ctx->done_userdata, LIBLIUI_RESULT_INVALID_STATE, nullptr,
+                  "desktop observe cancelled or app closing");
+    }
+}
+} // namespace
+
+bool LIBLIUI_CALL App::desktop_observe_async_bridge(
+    void *userdata, const char *args_json,
+    libliui_agency_async_done_fn done, void *done_userdata) {
+    auto *app = static_cast<App *>(userdata);
+    if (app == nullptr || done == nullptr) {
+        return false;
+    }
+    if (app->shutting_down_.load()) {
+        done(done_userdata, LIBLIUI_RESULT_INVALID_STATE, nullptr, "app shutting down");
+        return true;
+    }
+    std::string args_copy = args_json != nullptr ? args_json : "{}";
+    std::uint64_t after_seq = 0;
+    std::int32_t timeout_ms = 0;
+    try {
+        const auto j = nlohmann::json::parse(args_copy);
+        if (!j.is_object()) {
+            done(done_userdata, LIBLIUI_RESULT_INVALID_ARGUMENT, nullptr, "args must be object");
+            return true;
+        }
+        after_seq = j.value("after_seq", 0ULL);
+        timeout_ms = j.value("timeout_ms", 0);
+        if (timeout_ms < 0 || timeout_ms > 60000) {
+            done(done_userdata, LIBLIUI_RESULT_INVALID_ARGUMENT, nullptr, "timeout_ms out of range");
+            return true;
+        }
+    } catch (const std::exception &e) {
+        done(done_userdata, LIBLIUI_RESULT_INVALID_ARGUMENT, nullptr, e.what());
+        return true;
+    }
+    libliui_desktop_session *session = nullptr;
+    {
+        std::lock_guard<std::recursive_mutex> lock(app->desktop_session_mutex_);
+        session = app->desktop_session_;
+    }
+    if (session == nullptr) {
+        done(done_userdata, LIBLIUI_RESULT_INVALID_STATE, nullptr, "no desktop session");
+        return true;
+    }
+
+    auto ctx = std::make_unique<AsyncDeskCtx>();
+    ctx->app = app;
+    ctx->args = std::move(args_copy);
+    ctx->done = done;
+    ctx->done_userdata = done_userdata;
+    ctx->token = app->lifetime_token_;
+    AsyncDeskCtx *raw = ctx.release();
+    std::thread([raw, session, after_seq, timeout_ms]() mutable {
+        libliui_desktop_frame *frame = nullptr;
+        libliui_result st = LIBLIUI_RESULT_OK;
+        if (after_seq == 0 && timeout_ms == 0) {
+            st = libliui_desktop_session_observe(session, &frame);
+        } else {
+            st = libliui_desktop_session_wait_frame(session, after_seq,
+                                                    timeout_ms, &frame);
+        }
+        raw->frame = frame;
+        raw->status = st;
+        auto alive = raw->token.lock();
+        if (alive && alive->load(std::memory_order_acquire) &&
+            !raw->app->shutting_down_.load() &&
+            raw->app->application != nullptr) {
+            auto pr = raw->app->application->post(&App::desktop_async_finish_task, raw);
+            if (pr.has_value()) {
+                return;
+            }
+        }
+        finish_ctx_error(raw);
+    }).detach();
+    return true;
+}
+
+void LIBLIUI_CALL App::desktop_async_finish_task(void *userdata) {
+    std::unique_ptr<AsyncDeskCtx> ctx(static_cast<AsyncDeskCtx *>(userdata));
+    if (!ctx) return;
+    auto alive = ctx->token.lock();
+    if (!alive || !alive->load(std::memory_order_acquire) ||
+        ctx->app == nullptr || ctx->app->shutting_down_.load()) {
+        if (ctx->frame != nullptr) libliui_desktop_frame_release(ctx->frame);
+        if (ctx->done != nullptr) {
+            ctx->done(ctx->done_userdata, LIBLIUI_RESULT_INVALID_STATE, nullptr, "app closing");
+        }
+        return;
+    }
+    if (ctx->status != LIBLIUI_RESULT_OK || ctx->frame == nullptr) {
+        if (ctx->frame != nullptr) libliui_desktop_frame_release(ctx->frame);
+        if (ctx->done != nullptr) {
+            ctx->done(ctx->done_userdata,
+                      ctx->status == LIBLIUI_RESULT_OK ? LIBLIUI_RESULT_INVALID_STATE : ctx->status,
+                      nullptr, "desktop frame timeout or unavailable");
+        }
+        return;
+    }
+    t_prefetched_frame = ctx->frame;
+    struct PrefetchReset {
+        ~PrefetchReset() { t_prefetched_frame = nullptr; }
+    } reset_guard;
+    char *out_json = nullptr;
+    libliui_result rc = App::desktop_observe_result(ctx->app, ctx->args.c_str(), &out_json);
+    if (ctx->done != nullptr) {
+        ctx->done(ctx->done_userdata, rc, out_json,
+                  rc == LIBLIUI_RESULT_OK ? nullptr : "desktop observe failed");
+    }
+    if (out_json != nullptr) {
+        libliui_agency_string_free(out_json);
+    }
+}
+
 void App::start_agency_pump() {
-        if (agency_pump_.joinable()) {
+        // R11 AG-04：已改为 sd_event fd 监听桥接，不再启动 16ms sleep 线程。
+    }
+
+void App::on_agency_fd_watch(int fd, bool active, std::uint32_t events) {
+        if (application == nullptr) return;
+        if (!active) {
+            auto it = agency_fd_sources_.find(fd);
+            if (it != agency_fd_sources_.end()) {
+                (void)it->second.cancel();
+                agency_fd_sources_.erase(it);
+            }
             return;
         }
-        agency_pump_ = std::jthread(
-            [this](std::stop_token token) {
-                while (!token.stop_requested()) {
-                    if (application != nullptr) {
-                        (void)application->post(&App::tick_task, this);
-                    }
-                    std::this_thread::sleep_for(
-                        std::chrono::milliseconds(16));
+        libliui::core::EventFlag ef = static_cast<libliui::core::EventFlag>(events & 3u);
+        if (static_cast<std::uint32_t>(ef) == 0) ef = libliui::core::EventFlag::read;
+        auto old = agency_fd_sources_.find(fd);
+        if (old != agency_fd_sources_.end()) {
+            (void)old->second.cancel();
+            agency_fd_sources_.erase(old);
+        }
+        auto src = application->watch_fd(
+            fd, ef, [this](libliui::core::EventFlag) {
+                if (!shutting_down_.load() &&
+                    !agency_poll_posted_.exchange(true, std::memory_order_acq_rel)) {
+                    (void)application->post(&App::agency_poll_task, this);
                 }
             });
+        if (src.has_value()) {
+            agency_fd_sources_.insert_or_assign(fd, std::move(*src));
+        }
+    }
+
+void App::install_agency_event_loop() {
+        if (host_ == nullptr || application == nullptr) {
+            return;
+        }
+        libliui_agency_server *server = libliui_agency_host_server(host_);
+        if (server != nullptr) {
+            (void)libliui_agency_server_set_fd_listener(
+                server, &App::agency_fd_watch_bridge, this);
+        }
+        libliui_agency_world *w = libliui_agency_host_world(host_);
+        if (w != nullptr) {
+            (void)libliui_agency_world_set_desktop_observe_async_handler(
+                w, &App::desktop_observe_async_bridge, this);
+        }
+        if (libliui_agency_host_atspi_available(host_)) {
+            auto t = application->add_timer(
+                std::chrono::milliseconds(250), std::chrono::milliseconds(250),
+                [this] {
+                    if (host_ != nullptr && !shutting_down_.load()) {
+                        (void)libliui_agency_host_tick(host_);
+                    }
+                });
+            if (t.has_value()) agency_atspi_timer_ = std::move(*t);
+        }
+        (void)libliui_agency_host_tick(host_);
+    }
+
+void App::teardown_agency_event_loop() {
+        if (host_ != nullptr) {
+            libliui_agency_server *server = libliui_agency_host_server(host_);
+            if (server != nullptr) {
+                (void)libliui_agency_server_set_fd_listener(server, nullptr, nullptr);
+            }
+            libliui_agency_world *w = libliui_agency_host_world(host_);
+            if (w != nullptr) {
+                (void)libliui_agency_world_set_desktop_observe_async_handler(w, nullptr, nullptr);
+            }
+        }
+        for (auto &kv : agency_fd_sources_) {
+            (void)kv.second.cancel();
+        }
+        agency_fd_sources_.clear();
+        (void)agency_atspi_timer_.cancel();
     }
 
 void App::sync_world() {
-        const auto layout = compute_layout_snapshot(
-            window_width, window_height, view_state_);
         if (world_ == nullptr || !world_dirty_) {
             return;
         }
+        const auto layout = compute_layout_snapshot(
+            window_width, window_height, view_state_);
         world_dirty_ = false;
         refresh_jobs_snapshot();
         if (memory_panel_open_) {
@@ -4544,8 +4748,40 @@ void App::sync_world() {
 
         const Rect chat = conversation_viewport_rect();
         const Rect system = system_rect();
-        while (published_entry_count_ < entries.size()) {
-            const Entry &entry = entries[published_entry_count_++];
+        // R11 AG-05：消息节点视口窗口投影 O(可见数)，历史几千条也不全量投影。
+        const std::size_t visible_est = std::max<std::size_t>(
+            8, static_cast<std::size_t>(std::max(80.0f, chat.height) / 56.0f));
+        const std::size_t window_cap = std::min<std::size_t>(visible_est + 24, 96);
+        const std::size_t total_n = entries.size();
+        const std::size_t start_idx =
+            total_n > window_cap ? total_n - window_cap : 0;
+        std::vector<std::size_t> target_indices;
+        target_indices.reserve(window_cap);
+        for (std::size_t idx = start_idx; idx < total_n; ++idx) {
+            target_indices.push_back(idx);
+        }
+        std::vector<std::string> old_to_remove;
+        for (const std::string &old_id : published_message_ids_) {
+            bool keep = false;
+            for (std::size_t idx : target_indices) {
+                if (old_id == "jing.message." + std::to_string(entries[idx].id)) {
+                    keep = true;
+                    break;
+                }
+            }
+            if (!keep) old_to_remove.push_back(old_id);
+        }
+        if (!old_to_remove.empty() && world_ != nullptr) {
+            std::vector<const char *> rp;
+            rp.reserve(old_to_remove.size());
+            for (const auto &s : old_to_remove) rp.push_back(s.c_str());
+            (void)libliui_agency_world_remove_nodes_batch(
+                world_, rp.data(), static_cast<std::uint32_t>(rp.size()));
+        }
+        published_message_ids_.clear();
+        published_message_ids_.reserve(target_indices.size());
+        for (std::size_t idx : target_indices) {
+            const Entry &entry = entries[idx];
             const std::string id =
                 "jing.message." + std::to_string(entry.id);
             libliui_agency_node_desc message{};
@@ -4583,11 +4819,19 @@ void App::sync_world() {
             set_node(message);
             published_message_ids_.push_back(id);
         }
+        published_entry_count_ = entries.size();
+        std::vector<std::string> dyn_to_remove;
         for (const std::string &id : dynamic_world_nodes_) {
             if (!next_dynamic_nodes.contains(id)) {
-                (void)libliui_agency_world_remove_node(world_,
-                                                       id.c_str());
+                dyn_to_remove.push_back(id);
             }
+        }
+        if (!dyn_to_remove.empty() && world_ != nullptr) {
+            std::vector<const char *> dp2;
+            dp2.reserve(dyn_to_remove.size());
+            for (const auto &s : dyn_to_remove) dp2.push_back(s.c_str());
+            (void)libliui_agency_world_remove_nodes_batch(
+                world_, dp2.data(), static_cast<std::uint32_t>(dp2.size()));
         }
         dynamic_world_nodes_ = std::move(next_dynamic_nodes);
     }

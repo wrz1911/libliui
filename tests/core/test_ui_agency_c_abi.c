@@ -193,7 +193,7 @@ int main(void) {
         CHECK(libliui_agency_session_handle_json(
                   session,
                   "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.hello\","
-                  "\"params\":{\"protocol\":\"libliui-agency/0.1\","
+                  "\"params\":{\"protocol\":\"libliui-agency/0.2\","
                   "\"profile\":\"agent\"}}",
                   &response, &notifications) == LIBLIUI_RESULT_OK);
         CHECK(response != NULL && strstr(response, "\"result\"") != NULL);

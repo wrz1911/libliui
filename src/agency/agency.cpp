@@ -5,6 +5,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
+#include <deque>
+#include <memory>
+#include <unordered_map>
 #include <atomic>
 #include <exception>
 #include <iostream>
@@ -147,6 +151,35 @@ namespace {
         return result;
     }
 
+    bool write_all_nb_timeout(int fd, std::string_view text, int timeout_ms) {
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(timeout_ms);
+        std::size_t offset = 0;
+        while (offset < text.size()) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) return false;
+            const int remain = static_cast<int>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+            struct pollfd pfd{fd, POLLOUT, 0};
+            const int pr = ::poll(&pfd, 1, remain > 0 ? remain : 1);
+            if (pr < 0) {
+                if (errno == EINTR) continue;
+                return false;
+            }
+            if (pr == 0) return false; // 写超时
+            const ssize_t n = ::send(fd, text.data() + offset, text.size() - offset,
+                                     MSG_NOSIGNAL | MSG_DONTWAIT);
+            if (n > 0) {
+                offset += static_cast<std::size_t>(n);
+                continue;
+            }
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+            return false;
+        }
+        return true;
+    }
+
     bool write_all(int fd, std::string_view text) {
         std::size_t offset = 0;
         while (offset < text.size()) {
@@ -169,6 +202,11 @@ namespace {
 
     constexpr std::size_t kServerInputLimit = 1u << 20;
     constexpr std::size_t kServerOutputLimit = 4u << 20;
+    // R11：单条响应上限仍为 4MiB，但不再以 4MiB 作为整条连接积压断连阈值。
+    constexpr std::size_t kSingleResponseLimit = 4u << 20;
+    // 队列背压迟滞高低水位：积压 >=16MiB 暂停该 fd 读取（内核 UDS 背压客户端发送），<=4MiB 恢复。
+    constexpr std::size_t kOutHighWater = 16u << 20;
+    constexpr std::size_t kOutLowWater = 4u << 20;
     constexpr std::uint32_t kServerDefaultClients = 8;
     constexpr std::uint32_t kServerMaxClients = 128;
 
@@ -310,6 +348,22 @@ struct InputRoute {
 
 } // namespace
 
+namespace {
+struct ServerWake {
+    std::mutex mu;
+    int fd = -1;
+};
+
+void notify_world_changed_wake(const std::shared_ptr<ServerWake> &ws) {
+    if (!ws) return;
+    std::lock_guard<std::mutex> lk(ws->mu);
+    if (ws->fd >= 0) {
+        const uint64_t one = 1;
+        (void)!::write(ws->fd, &one, sizeof(one));
+    }
+}
+} // namespace
+
 struct libliui_agency_world {
     libliui::agency::World model;
     libliui_agency_action_fn action_handler = nullptr;
@@ -326,6 +380,11 @@ struct libliui_agency_world {
     void *render_ex_userdata = nullptr;
     void *desktop_observe_userdata = nullptr;
     void *desktop_input_userdata = nullptr;
+    libliui_agency_desktop_observe_async_fn desktop_observe_async_handler = nullptr;
+    void *desktop_observe_async_userdata = nullptr;
+    std::unordered_map<std::string, Json> action_json_cache;
+    std::mutex server_wakes_mu;
+    std::vector<std::weak_ptr<ServerWake>> server_wakes;
     std::vector<ActionRoute> action_routes;
     std::vector<CommandRoute> command_routes;
     std::vector<InputRoute> input_routes;
@@ -340,6 +399,20 @@ struct libliui_agency_world {
         (void)result;
     }
 };
+
+static void notify_world_changed(libliui_agency_world *world) {
+    if (world == nullptr) return;
+    std::lock_guard<std::mutex> lk(world->server_wakes_mu);
+    auto &vec = world->server_wakes;
+    for (size_t i = 0; i < vec.size();) {
+        if (auto ws = vec[i].lock()) {
+            notify_world_changed_wake(ws);
+            ++i;
+        } else {
+            vec.erase(vec.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+}
 
 static bool accept_handler_result(char *json, Json &result,
                                   std::string &error) {
@@ -570,10 +643,20 @@ struct libliui_agency_server_client {
     std::uint32_t pending_offered_capabilities = 0;
     libliui_agency_peer peer{};
     std::string input;
-    std::string output;
+    // R11 AG-02：响应队列与通知队列分离，偏移游标消费取代 output.erase(0, n) O(n^2) 搬移。
+    std::deque<std::string> resp_q;
+    std::deque<std::string> note_q;
+    std::size_t resp_pos = 0;
+    std::size_t note_pos = 0;
+    std::size_t resp_bytes = 0;
+    std::size_t note_bytes = 0;
     bool eof = false;
     bool closing = false;
     bool close_after_flush = false;
+    bool read_paused = false;
+    bool half_closed_wr = false;
+    std::int64_t close_started_ms = 0;
+    std::int64_t close_progress_ms = 0;
 };
 
 struct PendingAuthorization {
@@ -595,6 +678,10 @@ struct libliui_agency_server {
     std::string socket_path;
     int listen_fd = -1;
     int wake_fd = -1;
+    std::shared_ptr<ServerWake> wake_state;
+    libliui_agency_fd_watch_fn fd_watch_fn = nullptr;
+    void *fd_watch_userdata = nullptr;
+    std::map<int, std::uint32_t> reported_fds;
     libliui_agency_grant grant {};
     bool has_grant = false;
     std::uint32_t max_clients = kServerDefaultClients;
@@ -673,29 +760,129 @@ namespace {
         server->client_infos = std::move(next);
     }
 
+    std::int64_t steady_ms_now() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
+    bool client_queues_empty(const libliui_agency_server_client &client) {
+        return client.resp_q.empty() && client.note_q.empty();
+    }
+
+    void queue_resp_line(libliui_agency_server_client &client, std::string line) {
+        if (line.empty() || line.back() != '\n') line.push_back('\n');
+        client.resp_bytes += line.size();
+        client.resp_q.push_back(std::move(line));
+    }
+
+    void push_client_error_line(libliui_agency_server_client &client,
+                                const Json &id, int code,
+                                const std::string &message) {
+        std::string out = Json{{"jsonrpc", "2.0"}, {"id", id},
+                               {"error", Json{{"code", code}, {"message", message}}}}
+                              .dump();
+        queue_resp_line(client, std::move(out));
+    }
+
+    bool enqueue_server_payload(libliui_agency_server_client &client,
+                                char *response, char *notifications) {
+        bool ok = true;
+        if (response != nullptr) {
+            std::string line(response);
+            libliui_agency_string_free(response);
+            if (line.size() > kSingleResponseLimit) {
+                queue_resp_line(client, output_limit_error_line("response-too-large"));
+                // output_limit_error_line 构造时 id=null 对超限也合规，但尽量取原 id 由 process 覆盖
+            } else {
+                queue_resp_line(client, std::move(line));
+            }
+        }
+        if (notifications != nullptr) {
+            libliui_agency_string_free(notifications);
+        }
+        return ok;
+    }
+
+    // 非阻塞单队列写循环：只推进偏移整数不 erase，单次唤醒最多写 8MiB 防单连接独占。
+    int flush_one_deque(int fd, std::deque<std::string> &q, std::size_t &pos,
+                        std::size_t &bytes, std::int64_t &progress_ms) {
+        std::size_t budget = 8u << 20;
+        bool progressed = false;
+        while (!q.empty() && budget > 0) {
+            const std::string &front = q.front();
+            const std::size_t remain = front.size() - pos;
+            const ssize_t sent = ::send(fd, front.data() + pos, remain,
+                                        MSG_NOSIGNAL | MSG_DONTWAIT);
+            if (sent > 0) {
+                const std::size_t n = static_cast<std::size_t>(sent);
+                pos += n;
+                bytes = bytes >= n ? bytes - n : 0;
+                budget = budget >= n ? budget - n : 0;
+                progressed = true;
+                if (pos >= front.size()) {
+                    q.pop_front();
+                    pos = 0;
+                }
+                continue;
+            }
+            if (sent < 0 && errno == EINTR) continue;
+            if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
+            return -1; // 硬 I/O 错误（EPIPE/ECONNRESET 等）
+        }
+        if (progressed) progress_ms = steady_ms_now();
+        return q.empty() ? 1 : 0;
+    }
+
     bool flush_server_client(libliui_agency_server_client &client) {
-        while (!client.output.empty()) {
-            const ssize_t sent =
-                ::send(client.fd, client.output.data(), client.output.size(),
-                       MSG_NOSIGNAL);
-            if (sent < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    return true;
-                }
+        if (client.fd < 0) return false;
+        // close_after_flush：粘滞标志置位后不再追加新帧；丢弃未开始写的订阅积压防堵住已生成响应尾包，
+        // 保留队首已部分写出的帧直到最后一字节写完（绝不发半帧）。
+        if (client.close_after_flush) {
+            if (!client.note_q.empty() && client.note_pos > 0) {
+                std::string keep = std::move(client.note_q.front());
+                client.note_q.clear();
+                client.note_q.push_back(std::move(keep));
+                client.note_bytes = client.note_q.front().size();
+                client.note_pos = 0;
+            } else {
+                client.note_q.clear();
+                client.note_pos = 0;
+                client.note_bytes = 0;
+            }
+        }
+        // 响应队列优先（按帧边界串行写出），响应清空后再写通知队列；已部分写出的帧永远先续写完整。
+        if (!client.resp_q.empty()) {
+            if (flush_one_deque(client.fd, client.resp_q, client.resp_pos,
+                                client.resp_bytes, client.close_progress_ms) < 0) {
                 return false;
             }
-            if (sent == 0) {
+        } else if (!client.note_q.empty()) {
+            if (flush_one_deque(client.fd, client.note_q, client.note_pos,
+                                client.note_bytes, client.close_progress_ms) < 0) {
                 return false;
             }
-            client.output.erase(0, static_cast<std::size_t>(sent));
+        }
+        if (client.close_after_flush && client_queues_empty(client) &&
+            !client.half_closed_wr) {
+            // UDS 优雅半关写：让对端在读完响应后看到干净 EOF 而不是裸 close 触发 RST 丢尾包。
+            (void)::shutdown(client.fd, SHUT_WR);
+            client.half_closed_wr = true;
         }
         return true;
     }
 
-    void append_protocol_error(std::string &out, const Json &id, int code,
+    void mark_close_after_flush(libliui_agency_server_client &client) {
+        if (client.close_after_flush) return;
+        client.close_after_flush = true;
+        const auto now = steady_ms_now();
+        client.close_started_ms = now;
+        client.close_progress_ms = now;
+        // 关闭临界区后不再接收新入站工作。
+        client.input.clear();
+    }
+
+    [[maybe_unused]] void append_protocol_error(std::string &out, const Json &id, int code,
                                const std::string &message) {
         out.append(Json{{"jsonrpc", "2.0"},
                         {"id", id},
@@ -763,7 +950,7 @@ namespace {
             return false;
         }
         if (!params.contains("protocol") || params["protocol"] !=
-                                              "libliui-agency/0.1") {
+                                              "libliui-agency/0.2") {
             error_code = -32602;
             error = "unsupported protocol";
             return false;
@@ -849,7 +1036,7 @@ namespace {
                               libliui_agency_server_client &client,
                               std::string line) {
         if (client.pending_authorization != 0) {
-            append_protocol_error(client.output,
+            push_client_error_line(client,
                                   request_id_from_line(line), -32001,
                                   "authorization already pending");
             client.close_after_flush = true;
@@ -859,7 +1046,7 @@ namespace {
         try {
             request = Json::parse(line);
         } catch (const std::exception &) {
-            append_protocol_error(client.output, nullptr, -32700,
+            push_client_error_line(client, nullptr, -32700,
                                   "parse error");
             client.close_after_flush = true;
             return true;
@@ -872,7 +1059,7 @@ namespace {
                                  server->has_grant ? &server->grant : nullptr,
                                  server->has_grant, info, error_code,
                                  error)) {
-            append_protocol_error(client.output, id, error_code, error);
+            push_client_error_line(client, id, error_code, error);
             client.close_after_flush = true;
             return true;
         }
@@ -926,7 +1113,7 @@ namespace {
             }
             client.pending_authorization = 0;
             if (!decision.allow) {
-                append_protocol_error(client.output,
+                push_client_error_line(client,
                                       request_id_from_line(
                                           client.pending_hello),
                                       -32001, "authorization denied");
@@ -935,7 +1122,7 @@ namespace {
                 client.pending_profile.clear();
                 if (!flush_server_client(client)) {
                     client.closing = true;
-                } else if (client.output.empty()) {
+                } else if (client_queues_empty(client)) {
                     client.closing = true;
                 }
                 continue;
@@ -954,7 +1141,7 @@ namespace {
                 libliui_agency_session_create_with_grant(
                     server->world, session_id.c_str(), &approved, &session);
             if (created != LIBLIUI_RESULT_OK || session == nullptr) {
-                append_protocol_error(client.output, nullptr, -32603,
+                push_client_error_line(client, nullptr, -32603,
                                       "authorization session creation failed");
                 client.close_after_flush = true;
                 client.closing = true;
@@ -970,16 +1157,15 @@ namespace {
                 libliui_agency_string_free(response);
                 libliui_agency_string_free(notifications);
                 libliui_agency_session_destroy(session);
-                append_protocol_error(client.output, nullptr, -32603,
+                push_client_error_line(client, nullptr, -32603,
                                       "authorization hello failed");
                 client.close_after_flush = true;
                 client.closing = true;
                 continue;
             }
-            if (!append_raw_payload_lines(client.output, response,
-                                          notifications)) {
+            if (!enqueue_server_payload(client, response, notifications)) {
                 libliui_agency_session_destroy(session);
-                append_protocol_error(client.output, nullptr, -32603,
+                push_client_error_line(client, nullptr, -32603,
                                       "authorization hello failed");
                 client.close_after_flush = true;
                 client.closing = true;
@@ -992,6 +1178,214 @@ namespace {
                 client.closing = true;
             }
         }
+    }
+
+    void push_client_notifications(libliui_agency_server_client &client) {
+        if (client.session == nullptr || client.closing || client.close_after_flush ||
+            client.half_closed_wr) {
+            return;
+        }
+        // 1. 异步长任务（如 observe.desktop 后台等帧结果）投递进响应队列。
+        auto async_lines = client.session->protocol.take_async_response_texts();
+        for (auto &l : async_lines) {
+            if (l.size() > kSingleResponseLimit + 1) {
+                push_client_error_line(client, Json(nullptr), -32002,
+                                       "async response exceeds single response limit");
+            } else {
+                queue_resp_line(client, std::move(l));
+            }
+        }
+        // 2. 订阅通知：peek 不推进游标 -> 成功放入 note_q 出站队列 -> commit 推进游标。
+        if (!client.session->protocol.subscribed()) {
+            return;
+        }
+        if (client.resp_bytes + client.note_bytes >= kOutHighWater) {
+            return; // 出站积压超高低水位：停止拉取新通知（游标不动，内核背压生效，绝不静默丢）
+        }
+        auto batch = client.session->protocol.peek_notifications();
+        if (!batch.has_items) {
+            return;
+        }
+        for (auto &line : batch.lines) {
+            client.note_bytes += line.size();
+            client.note_q.push_back(std::move(line));
+        }
+        client.session->protocol.commit_notifications(batch);
+    }
+
+    bool read_client_lines(libliui_agency_server *server,
+                           libliui_agency_server_client &client) {
+        char buffer[16384];
+        for (;;) {
+            const ssize_t received =
+                ::recv(client.fd, buffer, sizeof(buffer), MSG_DONTWAIT);
+            if (received == 0) {
+                client.eof = true;
+                break;
+            }
+            if (received < 0) {
+                if (errno == EINTR) continue;
+                if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+                return false;
+            }
+            client.input.append(buffer, static_cast<std::size_t>(received));
+            if (client.input.size() > kServerInputLimit) {
+                return false; // 单入站帧超 1MiB 输入上限
+            }
+            std::size_t processed = 0;
+            for (;;) {
+                const std::size_t newline = client.input.find('\n', processed);
+                if (newline == std::string::npos) break;
+                std::string line = client.input.substr(processed, newline - processed);
+                processed = newline + 1;
+                bool ok = true;
+                // 精确去掉尾部 CR（避免 erase 内容里的 CR）
+                if (client.session == nullptr) {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    if (!line.empty()) ok = handle_pending_hello(server, client, std::move(line));
+                } else {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    if (!line.empty()) {
+                        if (client.close_after_flush || client.closing) {
+                            ok = true;
+                        } else {
+                            // 直接走 handle_client_request_line 的解析分支（避免重复去 CR）
+                            Json request;
+                            try {
+                                request = Json::parse(line);
+                            } catch (const std::exception &) {
+                                push_client_error_line(client, Json(nullptr), -32700, "parse error");
+                                ok = true;
+                            }
+                            if (request.is_null()) {
+                                ok = true;
+                            } else {
+                                const Json id = request.is_object() && request.contains("id")
+                                                    ? request["id"] : Json(nullptr);
+                                Json response = client.session->protocol.handle(request);
+                                std::string raw = client.session->protocol.take_raw_response();
+                                if (!raw.empty()) {
+                                    if (raw.size() > kSingleResponseLimit) {
+                                        push_client_error_line(client, id, -32002,
+                                                               "response exceeds single response limit");
+                                    } else {
+                                        queue_resp_line(client, std::move(raw));
+                                    }
+                                } else if (!response.is_null() &&
+                                           !(response.is_object() && response.empty())) {
+                                    std::string rline = response.dump();
+                                    if (rline.size() > kSingleResponseLimit) {
+                                        push_client_error_line(client, id, -32002,
+                                                               "response exceeds single response limit");
+                                    } else {
+                                        queue_resp_line(client, std::move(rline));
+                                    }
+                                }
+                                if (client.session->protocol.closed()) {
+                                    mark_close_after_flush(client);
+                                }
+                                ok = true;
+                            }
+                        }
+                    }
+                }
+                if (!ok) return false;
+                if (client.pending_authorization != 0 || client.close_after_flush) {
+                    break;
+                }
+                // 单次 recv 批次处理预算：避免超长 pipeline 一次占满主循环（未处理完的行保留在 input）
+                if (processed >= 65536) {
+                    break;
+                }
+            }
+            if (processed > 0) {
+                client.input.erase(0, processed);
+            }
+            // 每轮立即尝试把已生成响应与通知写入 socket
+            if (!flush_server_client(client)) {
+                return false;
+            }
+            if (client.close_after_flush || client.pending_authorization != 0) {
+                break; // 停止继续 recv 新请求直到排空/授权完成
+            }
+        }
+        if (client.eof && !client.input.empty() && !client.close_after_flush) {
+            std::string tail = std::move(client.input);
+            client.input.clear();
+            if (client.session != nullptr) {
+                if (!tail.empty() && tail.back() == '\r') tail.pop_back();
+                if (!tail.empty()) {
+                    Json request;
+                    try { request = Json::parse(tail); } catch (...) { push_client_error_line(client, Json(nullptr), -32700, "parse error"); }
+                    if (!request.is_null()) {
+                        const Json id = request.is_object() && request.contains("id") ? request["id"] : Json(nullptr);
+                        Json response = client.session->protocol.handle(request);
+                        std::string raw = client.session->protocol.take_raw_response();
+                        if (!raw.empty()) queue_resp_line(client, std::move(raw));
+                        else if (!response.is_null() && !(response.is_object() && response.empty())) queue_resp_line(client, response.dump());
+                    }
+                }
+            }
+        }
+        if (!flush_server_client(client)) {
+            return false;
+        }
+        if (client.eof && !client.close_after_flush) {
+            // 客户端已 EOF：把已生成响应与通知排空后再关闭（close_after_flush 写完响应）
+            client.close_after_flush = true;
+            const auto now = steady_ms_now();
+            client.close_started_ms = now;
+            client.close_progress_ms = now;
+        }
+        if (client.close_after_flush) {
+            // EOF 场景保留通知一起 flush（客户端 EOF 自己也会继续读直到收到 EOF），普通关闭标志场景丢弃未写通知见 flush 逻辑
+        }
+        if (!flush_server_client(client)) {
+            return false;
+        }
+        return true;
+    }
+
+    void push_all_clients(libliui_agency_server *server) {
+        for (size_t i = 0; i < server->clients.size(); ++i) {
+            auto &c = server->clients[i];
+            if (c.closing || c.session == nullptr) continue;
+            push_client_notifications(c);
+            if (!client_queues_empty(c)) {
+                if (!flush_server_client(c)) {
+                    c.closing = true;
+                }
+            }
+        }
+    }
+
+    void sync_fd_listener(libliui_agency_server *server) {
+        if (server->fd_watch_fn == nullptr) return;
+        std::map<int, std::uint32_t> want;
+        want[server->wake_fd] = 1;
+        if (server->listen_fd >= 0) want[server->listen_fd] = 1;
+        for (const auto &c : server->clients) {
+            if (c.fd < 0 || c.closing) continue;
+            std::uint32_t ev = 0;
+            if (!c.read_paused) ev |= 1; // READ
+            if (!client_queues_empty(c)) ev |= 2; // WRITE
+            if (c.close_after_flush && c.half_closed_wr) ev |= 1;
+            if (ev != 0) want[c.fd] = ev;
+        }
+        // 先移除消失或关闭的 fd 监听
+        for (const auto &kv : server->reported_fds) {
+            if (want.find(kv.first) == want.end()) {
+                server->fd_watch_fn(server->fd_watch_userdata, kv.first, false, 0);
+            }
+        }
+        // 再同步新增或兴趣位变化的 fd
+        for (const auto &kv : want) {
+            auto it = server->reported_fds.find(kv.first);
+            if (it == server->reported_fds.end() || it->second != kv.second) {
+                server->fd_watch_fn(server->fd_watch_userdata, kv.first, true, kv.second);
+            }
+        }
+        server->reported_fds = std::move(want);
     }
 
     libliui_result server_poll_once(libliui_agency_server *server,
@@ -1018,300 +1412,190 @@ namespace {
             disconnect_requests.swap(server->disconnect_requests);
         }
         if (!disconnect_requests.empty()) {
-            for (std::size_t i = 0; i < clients.size();) {
+            for (size_t i = 0; i < clients.size();) {
                 if (disconnect_requests.contains(clients[i].id)) {
                     close_server_client(server, clients[i]);
-                    clients.erase(clients.begin() +
-                                  static_cast<std::ptrdiff_t>(i));
+                    clients.erase(clients.begin() + static_cast<std::ptrdiff_t>(i));
                 } else {
                     ++i;
                 }
             }
         }
-        const std::size_t old_client_count = clients.size();
-
-        const auto process_line = [&](libliui_agency_server_client &client,
-                                      std::string line) -> bool {
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
-            }
-            if (line.empty()) {
-                return true;
-            }
-            if (client.session == nullptr) {
-                return handle_pending_hello(server, client, std::move(line));
-            }
-            char *response = nullptr;
-            char *notifications = nullptr;
-            const libliui_result handled = libliui_agency_session_handle_json(
-                client.session, line.c_str(), &response, &notifications);
-            if (handled != LIBLIUI_RESULT_OK) {
-                libliui_agency_string_free(response);
-                libliui_agency_string_free(notifications);
-                client.output.append(
-                    "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,"
-                    "\"message\":\"internal error\"}}\n");
-                return false;
-            }
-            if (append_raw_payload_lines(client.output, response,
-                                         notifications)) {
-                return true;
-            }
-            Json id = nullptr;
-            try {
-                const Json request = Json::parse(line);
-                if (request.is_object() && request.contains("id")) {
-                    id = request["id"];
-                }
-            } catch (const std::exception &) {
-            }
-            client.output.append(
-                Json{{"jsonrpc", "2.0"},
-                     {"id", id},
-                     {"error",
-                      {{"code", -32002},
-                       {"message",
-                        "response exceeds server output limit"}}}}
-                    .dump());
-            client.output.push_back('\n');
-            return client.output.size() <= kServerOutputLimit;
-        };
-
-        const auto read_client = [&](libliui_agency_server_client &client) -> bool {
-            char buffer[4096];
-            for (;;) {
-                const ssize_t received =
-                    ::recv(client.fd, buffer, sizeof(buffer), 0);
-                if (received == 0) {
-                    client.eof = true;
-                    break;
-                }
-                if (received < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                        break;
-                    }
-                    return false;
-                }
-                client.input.append(buffer, static_cast<std::size_t>(received));
-                if (client.input.size() > kServerInputLimit) {
-                    return false;
-                }
-                std::size_t processed = 0;
-                for (;;) {
-                    const std::size_t newline =
-                        client.input.find('\n', processed);
-                    if (newline == std::string::npos) {
-                        break;
-                    }
-                    std::string line =
-                        client.input.substr(processed, newline - processed);
-                    processed = newline + 1;
-                    if (!process_line(client, std::move(line))) {
-                        return false;
-                    }
-                    if (client.pending_authorization != 0 ||
-                        client.close_after_flush) {
-                        break;
-                    }
-                    if (client.output.size() > kServerOutputLimit) {
-                        return false;
-                    }
-                }
-                if (processed > 0) {
-                    client.input.erase(0, processed);
-                }
-                if (client.output.size() > kServerOutputLimit) {
-                    return false;
-                }
-            }
-            if (client.eof && !client.input.empty()) {
-                if (!process_line(client, std::move(client.input))) {
-                    return false;
-                }
-                client.input.clear();
-            }
-            if (!flush_server_client(client)) {
-                return false;
-            }
-            if ((client.eof || client.close_after_flush) &&
-                client.output.empty()) {
-                client.closing = true;
-            }
-            return true;
-        };
-
-        const auto accept_pending = [&]() -> bool {
-            for (;;) {
-                const int fd =
-                    ::accept4(server->listen_fd, nullptr, nullptr,
-                              SOCK_NONBLOCK | SOCK_CLOEXEC);
-                if (fd < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                        return true;
-                    }
-                    return false;
-                }
-                struct ucred credentials {};
-                socklen_t credentials_size = sizeof(credentials);
-                if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials,
-                                 &credentials_size) != 0 ||
-                    credentials_size < sizeof(credentials) ||
-                    credentials.uid != ::geteuid()) {
-                    ::close(fd);
-                    continue;
-                }
-                if (clients.size() >= server->max_clients) {
-                    ::close(fd);
-                    continue;
-                }
-                if (server->authorize != nullptr) {
-                    libliui_agency_peer peer{};
-                    peer.struct_size =
-                        static_cast<std::uint32_t>(sizeof(peer));
-                    peer.uid = credentials.uid;
-                    peer.pid = credentials.pid;
-                    const libliui_agency_grant *requested =
-                        server->has_grant ? &server->grant : nullptr;
-                    libliui_result decision = LIBLIUI_RESULT_UNSUPPORTED;
-                    try {
-                        decision = server->authorize(
-                            server->authorize_userdata, &peer, requested);
-                    } catch (...) {
-                        decision = LIBLIUI_RESULT_INTERNAL;
-                    }
-                    if (decision != LIBLIUI_RESULT_OK) {
-                        ::close(fd);
-                        continue;
-                    }
-                }
-                const std::uint64_t client_id = server->next_client++;
-                if (server->authorize_at_hello) {
-                    try {
-                        libliui_agency_server_client client;
-                        client.fd = fd;
-                        client.id = client_id;
-                        client.peer.struct_size =
-                            static_cast<std::uint32_t>(
-                                sizeof(client.peer));
-                        client.peer.uid = credentials.uid;
-                        client.peer.pid = credentials.pid;
-                        clients.push_back(std::move(client));
-                    } catch (...) {
-                        ::close(fd);
-                        return false;
-                    }
-                    continue;
-                }
-                const std::string session_id =
-                    "server-" + std::to_string(server->next_session++);
-                libliui_agency_session *session = nullptr;
-                const libliui_result created =
-                    server->has_grant
-                        ? libliui_agency_session_create_with_grant(
-                              server->world, session_id.c_str(),
-                              &server->grant, &session)
-                        : libliui_agency_session_create(
-                              server->world, session_id.c_str(), &session);
-                if (created != LIBLIUI_RESULT_OK || session == nullptr) {
-                    ::close(fd);
-                    continue;
-                }
-                try {
-                    libliui_agency_server_client client;
-                    client.fd = fd;
-                    client.id = client_id;
-                    client.peer.struct_size =
-                        static_cast<std::uint32_t>(
-                            sizeof(client.peer));
-                    client.peer.uid = credentials.uid;
-                    client.peer.pid = credentials.pid;
-                    client.session = session;
-                    clients.push_back(std::move(client));
-                } catch (...) {
-                    ::close(fd);
-                    libliui_agency_session_destroy(session);
-                    return false;
-                }
-            }
-        };
 
         std::vector<pollfd> poll_fds;
-        poll_fds.reserve(2 + old_client_count);
-        poll_fds.push_back(pollfd{.fd = server->wake_fd, .events = POLLIN});
-        poll_fds.push_back(pollfd{.fd = server->listen_fd, .events = POLLIN});
-        for (std::size_t i = 0; i < old_client_count; ++i) {
-            short events = POLLIN;
-            if (!clients[i].output.empty()) {
+        poll_fds.push_back(pollfd{.fd = server->wake_fd, .events = POLLIN, .revents = 0});
+        poll_fds.push_back(pollfd{.fd = server->listen_fd, .events = POLLIN, .revents = 0});
+        bool has_closing_flush = false;
+        const size_t poll_client_base = clients.size();
+        for (size_t i = 0; i < poll_client_base; ++i) {
+            const auto &c = clients[i];
+            if (c.closing) continue;
+            if (c.close_after_flush) has_closing_flush = true;
+            short events = 0;
+            if (!c.read_paused && (!c.close_after_flush || c.half_closed_wr)) {
+                events |= POLLIN;
+            }
+            if (!client_queues_empty(c)) {
                 events |= POLLOUT;
             }
-            poll_fds.push_back(pollfd{.fd = clients[i].fd, .events = events});
+            if (events != 0) {
+                poll_fds.push_back(pollfd{.fd = c.fd, .events = events, .revents = 0});
+            } else {
+                poll_fds.push_back(pollfd{.fd = -1, .events = 0, .revents = 0});
+            }
         }
-        const int ready =
-            ::poll(poll_fds.data(), poll_fds.size(), timeout_ms);
+
+        int effective_timeout = timeout_ms;
+        if (has_closing_flush) {
+            if (effective_timeout < 0 || effective_timeout > 200) effective_timeout = 200;
+        }
+        const int ready = ::poll(poll_fds.data(), poll_fds.size(), effective_timeout);
         if (ready < 0) {
             if (errno == EINTR || errno == EAGAIN) {
+                push_all_clients(server);
+                sync_fd_listener(server);
                 return LIBLIUI_RESULT_OK;
             }
             return LIBLIUI_RESULT_PLATFORM;
         }
-        if (ready == 0) {
-            return LIBLIUI_RESULT_OK;
-        }
-        if ((poll_fds[0].revents & POLLIN) != 0) {
+        const bool wake_fired = (poll_fds[0].revents & POLLIN) != 0;
+        if (wake_fired) {
             drain_event_fd(server->wake_fd);
         }
-        if (server->stop_requested.load()) {
-            return LIBLIUI_RESULT_OK;
-        }
-        if ((poll_fds[1].revents & POLLIN) != 0) {
-            if (!accept_pending()) {
-                return LIBLIUI_RESULT_PLATFORM;
-            }
-        }
-        for (std::size_t i = 0; i < old_client_count; ++i) {
-            libliui_agency_server_client &client = clients[i];
-            const short revents = poll_fds[2 + i].revents;
-            if ((revents & (POLLERR | POLLNVAL)) != 0) {
-                client.closing = true;
-                continue;
-            }
-            if ((revents & (POLLIN | POLLHUP)) != 0) {
-                if (!read_client(client)) {
-                    client.closing = true;
+        if (!server->stop_requested.load()) {
+            if ((poll_fds[1].revents & POLLIN) != 0) {
+                // accept_pending 使用索引 push，poll_fds 在后续遍历按 fd 查找或直接遍历 clients 更稳
+                // 这里直接内联 accept drain 逻辑（与原 accept_pending 一致）
+                for (;;) {
+                    const int fd = ::accept4(server->listen_fd, nullptr, nullptr,
+                                              SOCK_NONBLOCK | SOCK_CLOEXEC);
+                    if (fd < 0) {
+                        if (errno == EINTR) continue;
+                        if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+                        break;
+                    }
+                    struct ucred credentials {};
+                    socklen_t credentials_size = sizeof(credentials);
+                    if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials,
+                                     &credentials_size) != 0 ||
+                        credentials_size < sizeof(credentials) ||
+                        credentials.uid != ::geteuid()) {
+                        ::close(fd);
+                        continue;
+                    }
+                    if (clients.size() >= server->max_clients) {
+                        ::close(fd);
+                        continue;
+                    }
+                    if (server->authorize != nullptr) {
+                        libliui_agency_peer peer{};
+                        peer.struct_size = static_cast<std::uint32_t>(sizeof(peer));
+                        peer.uid = credentials.uid;
+                        peer.pid = credentials.pid;
+                        const libliui_agency_grant *requested =
+                            server->has_grant ? &server->grant : nullptr;
+                        libliui_result decision = LIBLIUI_RESULT_UNSUPPORTED;
+                        try {
+                            decision = server->authorize(server->authorize_userdata, &peer, requested);
+                        } catch (...) {
+                            decision = LIBLIUI_RESULT_INTERNAL;
+                        }
+                        if (decision != LIBLIUI_RESULT_OK) {
+                            ::close(fd);
+                            continue;
+                        }
+                    }
+                    const std::uint64_t client_id = server->next_client++;
+                    if (server->authorize_at_hello) {
+                        libliui_agency_server_client client;
+                        client.fd = fd;
+                        client.id = client_id;
+                        client.peer.struct_size = static_cast<std::uint32_t>(sizeof(client.peer));
+                        client.peer.uid = credentials.uid;
+                        client.peer.pid = credentials.pid;
+                        clients.push_back(std::move(client));
+                        continue;
+                    }
+                    const std::string session_id = "server-" + std::to_string(server->next_session++);
+                    libliui_agency_session *session = nullptr;
+                    const libliui_result created =
+                        server->has_grant
+                            ? libliui_agency_session_create_with_grant(
+                                  server->world, session_id.c_str(), &server->grant, &session)
+                            : libliui_agency_session_create(server->world, session_id.c_str(), &session);
+                    if (created != LIBLIUI_RESULT_OK || session == nullptr) {
+                        ::close(fd);
+                        continue;
+                    }
+                    libliui_agency_server_client client;
+                    client.fd = fd;
+                    client.id = client_id;
+                    client.peer.struct_size = static_cast<std::uint32_t>(sizeof(client.peer));
+                    client.peer.uid = credentials.uid;
+                    client.peer.pid = credentials.pid;
+                    client.session = session;
+                    clients.push_back(std::move(client));
                 }
             }
-            if (!client.closing && (revents & POLLOUT) != 0) {
-                if (!flush_server_client(client)) {
-                    client.closing = true;
+            // 遍历本次 poll 前的每个 client fd（用 fd 值匹配 clients，避免新 accept 改动下标错位）
+            for (size_t pi = 2; pi < poll_fds.size(); ++pi) {
+                const int pfd_fd = poll_fds[pi].fd;
+                const short revents = poll_fds[pi].revents;
+                if (pfd_fd < 0 || revents == 0) continue;
+                for (size_t ci = 0; ci < clients.size(); ++ci) {
+                    auto &client = clients[ci];
+                    if (client.fd != pfd_fd) continue;
+                    if ((revents & (POLLERR | POLLNVAL)) != 0) {
+                        client.closing = true;
+                        break;
+                    }
+                    if (!client.closing && (revents & (POLLIN | POLLHUP)) != 0) {
+                        if (!read_client_lines(server, client)) {
+                            client.closing = true;
+                        }
+                    }
+                    if (!client.closing && (revents & POLLOUT) != 0) {
+                        if (!flush_server_client(client)) {
+                            client.closing = true;
+                        }
+                    }
+                    if (!client.closing && client.close_after_flush) {
+                        const std::int64_t now = steady_ms_now();
+                        if ((client.half_closed_wr && client.eof) ||
+                            now - client.close_progress_ms > 5000 ||
+                            now - client.close_started_ms > 15000) {
+                            client.closing = true;
+                        } else if (client_queues_empty(client) && !client.half_closed_wr) {
+                            (void)flush_server_client(client);
+                        }
+                    }
+                    break;
                 }
             }
-            if ((client.eof || client.close_after_flush) &&
-                client.output.empty()) {
-                client.closing = true;
+            apply_pending_authorizations(server);
+            push_all_clients(server);
+            // 高低水位迟滞恢复/暂停读（内核背压）
+            for (auto &client : clients) {
+                if (client.closing) continue;
+                const std::size_t total_out = client.resp_bytes + client.note_bytes;
+                if (!client.read_paused && total_out >= kOutHighWater) {
+                    client.read_paused = true;
+                } else if (client.read_paused && total_out <= kOutLowWater) {
+                    client.read_paused = false;
+                }
             }
         }
-        apply_pending_authorizations(server);
-        for (libliui_agency_server_client &client : clients) {
-            if (client.close_after_flush && client.output.empty()) {
-                client.closing = true;
-            }
-        }
-        for (std::size_t i = 0; i < clients.size();) {
+
+        for (size_t i = 0; i < clients.size();) {
             if (clients[i].closing) {
                 close_server_client(server, clients[i]);
-                clients.erase(clients.begin() +
-                              static_cast<std::ptrdiff_t>(i));
+                clients.erase(clients.begin() + static_cast<std::ptrdiff_t>(i));
             } else {
                 ++i;
             }
         }
         refresh_client_infos(server);
+        sync_fd_listener(server);
         return LIBLIUI_RESULT_OK;
     }
 } // namespace
@@ -1488,19 +1772,42 @@ libliui_result libliui_agency_world_set_node(
                 libliui::agency::ActionDetail parsed;
                 parsed.name = detail.name;
                 parsed.description = or_empty(detail.description);
-                const libliui_result args_result = parse_object(
-                    detail.arguments_json, parsed.arguments, error,
-                    "arguments_json");
-                if (args_result != LIBLIUI_RESULT_OK) {
-                    world->fail(args_result, error);
-                    return args_result;
+                const std::string args_key =
+                    detail.arguments_json != nullptr ? detail.arguments_json : "";
+                auto cit = args_key.empty() ? world->action_json_cache.end()
+                                           : world->action_json_cache.find(args_key);
+                if (cit != world->action_json_cache.end() && cit->second.is_object()) {
+                    parsed.arguments = cit->second;
+                } else {
+                    const libliui_result args_result = parse_object(
+                        detail.arguments_json, parsed.arguments, error,
+                        "arguments_json");
+                    if (args_result != LIBLIUI_RESULT_OK) {
+                        world->fail(args_result, error);
+                        return args_result;
+                    }
+                    if (!args_key.empty()) {
+                        if (world->action_json_cache.size() >= 512) {
+                            world->action_json_cache.clear();
+                        }
+                        world->action_json_cache.emplace(args_key, parsed.arguments);
+                    }
                 }
                 if (detail.example_json != nullptr &&
                     detail.example_json[0] != '\0') {
-                    if (!parse_json(detail.example_json, parsed.example,
-                                    error)) {
-                        world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT, error);
-                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    const std::string ex_key(detail.example_json);
+                    auto eit = world->action_json_cache.find("EX:" + ex_key);
+                    if (eit != world->action_json_cache.end()) {
+                        parsed.example = eit->second;
+                    } else {
+                        if (!parse_json(detail.example_json, parsed.example,
+                                        error)) {
+                            world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT, error);
+                            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                        }
+                        if (world->action_json_cache.size() < 512) {
+                            world->action_json_cache.emplace("EX:" + ex_key, parsed.example);
+                        }
                     }
                 }
                 node.action_details.push_back(std::move(parsed));
@@ -1529,6 +1836,7 @@ libliui_result libliui_agency_world_set_node(
             }
         }
         world->model.set_node(std::move(node));
+        notify_world_changed(world);
         return LIBLIUI_RESULT_OK;
     } catch (const std::exception &exception) {
         world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
@@ -1543,11 +1851,87 @@ libliui_result libliui_agency_world_remove_node(libliui_agency_world *world,
     }
     try {
         world->model.remove_node(id);
+        notify_world_changed(world);
         return LIBLIUI_RESULT_OK;
     } catch (const std::exception &exception) {
         world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+libliui_result libliui_agency_world_remove_nodes_batch(
+    libliui_agency_world *world, const char *const *ids, uint32_t count) {
+    if (world == nullptr || (count > 0 && ids == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        std::vector<std::string> id_list;
+        id_list.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            if (ids[i] != nullptr && ids[i][0] != '\0') id_list.emplace_back(ids[i]);
+        }
+        world->model.remove_nodes_batch(id_list);
+        notify_world_changed(world);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::exception &exception) {
+        world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+namespace {
+struct CAsyncDoneBridge {
+    libliui::agency::DesktopObserveDoneFn cpp_done;
+};
+
+void LIBLIUI_CALL c_async_done_trampoline(
+    void *ctx_ptr, libliui_result code, const char *result_json,
+    const char *error_text) {
+    std::unique_ptr<CAsyncDoneBridge> ctx(static_cast<CAsyncDoneBridge *>(ctx_ptr));
+    if (!ctx) return;
+    Json res = Json::object();
+    if (result_json != nullptr && result_json[0] != '\0') {
+        try {
+            res = Json::parse(result_json);
+        } catch (...) {
+            code = LIBLIUI_RESULT_INTERNAL;
+            error_text = "async observe result is not valid JSON";
+            res = Json::object();
+        }
+    }
+    auto fn = std::move(ctx->cpp_done);
+    ctx.reset();
+    if (fn) fn(code, std::move(res), error_text != nullptr ? error_text : "");
+}
+} // namespace
+
+libliui_result libliui_agency_world_set_desktop_observe_async_handler(
+    libliui_agency_world *world,
+    libliui_agency_desktop_observe_async_fn fn, void *userdata) {
+    if (world == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    world->desktop_observe_async_handler = fn;
+    world->desktop_observe_async_userdata = userdata;
+    if (fn == nullptr) {
+        world->model.set_desktop_observe_async_handler(nullptr);
+        return LIBLIUI_RESULT_OK;
+    }
+    world->model.set_desktop_observe_async_handler(
+        [world](const Json &args, libliui::agency::DesktopObserveDoneFn cpp_done) -> bool {
+            auto ctx = std::make_unique<CAsyncDoneBridge>();
+            ctx->cpp_done = std::move(cpp_done);
+            const std::string args_text = args.dump();
+            const bool accepted = world->desktop_observe_async_handler(
+                world->desktop_observe_async_userdata, args_text.c_str(),
+                &c_async_done_trampoline, ctx.get());
+            if (accepted) {
+                ctx.release();
+                return true;
+            }
+            return false;
+        });
+    return LIBLIUI_RESULT_OK;
 }
 
 libliui_result libliui_agency_world_add_command(
@@ -1607,6 +1991,7 @@ libliui_result libliui_agency_world_emit_event(libliui_agency_world *world,
             return parse_result;
         }
         world->model.emit_event(type, or_empty(target), std::move(changes));
+        notify_world_changed(world);
         return LIBLIUI_RESULT_OK;
     } catch (const std::exception &exception) {
         world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
@@ -2439,78 +2824,84 @@ libliui_result libliui_agency_session_serve_unix(
     }
     int client_fd = -1;
     for (;;) {
-        client_fd =
-            ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
-        if (client_fd >= 0 || errno != EINTR) {
-            break;
-        }
-    }
-    if (client_fd < 0) {
-        session->fail(std::string("accept: ") + std::strerror(errno));
-        ::close(listen_fd);
-        ::unlink(socket_path);
-        return LIBLIUI_RESULT_PLATFORM;
+        client_fd = ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
+        if (client_fd >= 0 || errno != EINTR) break;
     }
     ::close(listen_fd);
-    // The endpoint is intentionally single-client; removing the path prevents
-    // another process from queueing on it while this connection is active.
     ::unlink(socket_path);
-
+    if (client_fd < 0) {
+        session->fail(std::string("accept: ") + std::strerror(errno));
+        return LIBLIUI_RESULT_PLATFORM;
+    }
     struct ucred credentials {};
     socklen_t credentials_size = sizeof(credentials);
     if (::getsockopt(client_fd, SOL_SOCKET, SO_PEERCRED, &credentials,
                      &credentials_size) != 0 ||
-        credentials_size < sizeof(credentials)) {
-        session->fail(std::string("SO_PEERCRED: ") + std::strerror(errno));
-        ::close(client_fd);
-        return LIBLIUI_RESULT_PLATFORM;
-    }
-    if (credentials.uid != ::geteuid()) {
+        credentials_size < sizeof(credentials) ||
+        credentials.uid != ::geteuid()) {
         session->fail("Unix socket peer UID does not match the host");
         ::close(client_fd);
         return LIBLIUI_RESULT_PLATFORM;
     }
+    // R11 AG-06：非阻塞 fd + poll 写超时（不用阻塞 socket + SO_SNDTIMEO，后者短写会返回部分字节数）。
+    (void)::fcntl(client_fd, F_SETFL, ::fcntl(client_fd, F_GETFL) | O_NONBLOCK);
+
+    const auto flush_sub_notes = [&]() -> bool {
+        auto batch = session->protocol.peek_notifications();
+        if (!batch.has_items) return true;
+        for (const auto &line : batch.lines) {
+            if (!write_all_nb_timeout(client_fd, line, 3000)) return false;
+        }
+        session->protocol.commit_notifications(batch);
+        return true;
+    };
 
     std::string pending;
-    char buffer[4096];
+    char buffer[16384];
     bool ok = true;
     bool input_too_large = false;
     const auto process_line = [&](std::string line) -> bool {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        if (line.empty()) {
-            return true;
-        }
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) return true;
         char *response = nullptr;
         char *notifications = nullptr;
         const libliui_result handled = libliui_agency_session_handle_json(
             session, line.c_str(), &response, &notifications);
         if (handled != LIBLIUI_RESULT_OK) {
             static constexpr std::string_view kInternalError =
-                "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,"
-                "\"message\":\"internal error\"}}\n";
-            write_all(client_fd, kInternalError);
+                "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,\"message\":\"internal error\"}}\n";
+            const bool wrote = write_all_nb_timeout(client_fd, kInternalError, 3000);
             libliui_agency_string_free(response);
             libliui_agency_string_free(notifications);
+            (void)wrote;
             return false;
         }
         std::string output;
         if (append_raw_payload_lines(output, response, notifications)) {
-            return write_all(client_fd, output);
+            return write_all_nb_timeout(client_fd, output, 3000);
         }
-        return write_all(client_fd, output_limit_error_line(line));
+        return write_all_nb_timeout(client_fd, output_limit_error_line(line), 3000);
     };
 
     while (ok) {
-        const ssize_t received = ::recv(client_fd, buffer, sizeof(buffer), 0);
-        if (received == 0) {
+        struct pollfd pfd{client_fd, POLLIN, 0};
+        const int pr = ::poll(&pfd, 1, 20); // 20ms 周期检查订阅推送与非阻塞写
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            session->fail(std::string("poll: ") + std::strerror(errno));
+            ok = false;
             break;
         }
+        if (!flush_sub_notes()) {
+            ok = false;
+            break;
+        }
+        if (pr == 0) continue; // 无新请求字节，继续推送订阅事件
+        if ((pfd.revents & (POLLERR | POLLNVAL)) != 0) break;
+        const ssize_t received = ::recv(client_fd, buffer, sizeof(buffer), MSG_DONTWAIT);
+        if (received == 0) break; // 对端 EOF
         if (received < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) continue;
             session->fail(std::string("recv: ") + std::strerror(errno));
             ok = false;
             break;
@@ -2525,18 +2916,18 @@ libliui_result libliui_agency_session_serve_unix(
         std::size_t processed = 0;
         for (;;) {
             const std::size_t newline = pending.find('\n', processed);
-            if (newline == std::string::npos) {
-                break;
-            }
+            if (newline == std::string::npos) break;
             if (!process_line(pending.substr(processed, newline - processed))) {
                 ok = false;
                 break;
             }
             processed = newline + 1;
+            if (!flush_sub_notes()) {
+                ok = false;
+                break;
+            }
         }
-        if (ok) {
-            pending.erase(0, processed);
-        }
+        if (ok) pending.erase(0, processed);
     }
     if (ok && !pending.empty()) {
         ok = process_line(std::move(pending));
@@ -2650,6 +3041,12 @@ libliui_result libliui_agency_server_create(
         }
         server->listen_fd = listen_fd;
         server->wake_fd = wake_fd;
+        server->wake_state = std::make_shared<ServerWake>();
+        server->wake_state->fd = wake_fd;
+        {
+            std::lock_guard<std::mutex> lk(world->server_wakes_mu);
+            world->server_wakes.push_back(server->wake_state);
+        }
         server->socket_bound = true;
         *out_server = server.release();
         return LIBLIUI_RESULT_OK;
@@ -2664,6 +3061,7 @@ void libliui_agency_server_destroy(libliui_agency_server *server) {
     if (server == nullptr) {
         return;
     }
+    libliui_agency_server_set_fd_listener(server, nullptr, nullptr);
     for (libliui_agency_server_client &client : server->clients) {
         close_server_client(server, client);
     }
@@ -2672,7 +3070,24 @@ void libliui_agency_server_destroy(libliui_agency_server *server) {
         ::close(server->listen_fd);
         server->listen_fd = -1;
     }
-    if (server->wake_fd >= 0) {
+    if (server->wake_state) {
+        {
+            std::lock_guard<std::mutex> lk(server->wake_state->mu);
+            server->wake_state->fd = -1;
+            if (server->wake_fd >= 0) {
+                ::close(server->wake_fd);
+                server->wake_fd = -1;
+            }
+        }
+        if (server->world != nullptr) {
+            std::lock_guard<std::mutex> lk(server->world->server_wakes_mu);
+            auto &vec = server->world->server_wakes;
+            vec.erase(std::remove_if(vec.begin(), vec.end(),
+                                     [](const std::weak_ptr<ServerWake> &w) { return w.expired(); }),
+                      vec.end());
+        }
+        server->wake_state.reset();
+    } else if (server->wake_fd >= 0) {
         ::close(server->wake_fd);
         server->wake_fd = -1;
     }
@@ -2688,7 +3103,9 @@ void libliui_agency_server_stop(libliui_agency_server *server) {
         return;
     }
     server->stop_requested.store(true);
-    if (server->wake_fd >= 0) {
+    if (server->wake_state) {
+        notify_world_changed_wake(server->wake_state);
+    } else if (server->wake_fd >= 0) {
         wake_server(server->wake_fd);
     }
 }
@@ -2699,6 +3116,9 @@ libliui_result libliui_agency_server_serve(libliui_agency_server *server) {
     }
     if (server->listen_fd < 0 || server->wake_fd < 0) {
         return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (server->fd_watch_fn != nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE; // fd listener 模式下由宿主事件循环驱动 poll
     }
     bool expected = false;
     if (!server->serving.compare_exchange_strong(expected, true)) {
@@ -2736,6 +3156,48 @@ libliui_result libliui_agency_server_poll(libliui_agency_server *server,
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     return server_poll_once(server, timeout_ms);
+}
+
+libliui_result libliui_agency_server_set_fd_listener(
+    libliui_agency_server *server, libliui_agency_fd_watch_fn fn,
+    void *userdata) {
+    if (server == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (fn != nullptr && server->serving.load()) {
+        return LIBLIUI_RESULT_INVALID_STATE; // 独立 serve 线程运行中不能重复桥接
+    }
+    if (fn == nullptr) {
+        for (const auto &kv : server->reported_fds) {
+            if (server->fd_watch_fn != nullptr) {
+                server->fd_watch_fn(server->fd_watch_userdata, kv.first, false, 0);
+            }
+        }
+        server->reported_fds.clear();
+        server->fd_watch_fn = nullptr;
+        server->fd_watch_userdata = nullptr;
+        return LIBLIUI_RESULT_OK;
+    }
+    // 切换监听者时先通知旧监听者取消所有已报告 fd
+    for (const auto &kv : server->reported_fds) {
+        if (server->fd_watch_fn != nullptr) {
+            server->fd_watch_fn(server->fd_watch_userdata, kv.first, false, 0);
+        }
+    }
+    server->reported_fds.clear();
+    server->fd_watch_fn = fn;
+    server->fd_watch_userdata = userdata;
+    sync_fd_listener(server);
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result libliui_agency_server_flush_notifications(
+    libliui_agency_server *server) {
+    if (server == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    push_all_clients(server);
+    return LIBLIUI_RESULT_OK;
 }
 
 libliui_result libliui_agency_server_disconnect_all(

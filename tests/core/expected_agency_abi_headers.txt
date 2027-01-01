@@ -117,6 +117,7 @@ header libliui/agency/agency.h
   typedef libliui_agency_action_desc = struct libliui_agency_action_desc
   typedef libliui_agency_action_fn = libliui_result (*)(void *, const char *, const char *, const char *)
   typedef libliui_agency_action_result_fn = libliui_result (*)(void *, const char *, const char *, const char *, char **)
+  typedef libliui_agency_async_done_fn = void (*)(void *, libliui_result, const char *, const char *)
   typedef libliui_agency_authorization = struct libliui_agency_authorization
   typedef libliui_agency_authorization_decision = enum libliui_agency_authorization_decision
   typedef libliui_agency_authorize_fn = libliui_result (*)(void *, const libliui_agency_peer *, const libliui_agency_grant *)
@@ -127,7 +128,9 @@ header libliui/agency/agency.h
   typedef libliui_agency_command_fn = libliui_result (*)(void *, const char *, const char *)
   typedef libliui_agency_command_result_fn = libliui_result (*)(void *, const char *, const char *, char **)
   typedef libliui_agency_desktop_input_fn = libliui_result (*)(void *, const char *)
+  typedef libliui_agency_desktop_observe_async_fn = _Bool (*)(void *, const char *, libliui_agency_async_done_fn, void *)
   typedef libliui_agency_desktop_observe_fn = libliui_result (*)(void *, const char *, char **)
+  typedef libliui_agency_fd_watch_fn = void (*)(void *, int, _Bool, uint32_t)
   typedef libliui_agency_grant = struct libliui_agency_grant
   typedef libliui_agency_input_fn = libliui_result (*)(void *, const char *)
   typedef libliui_agency_mode = enum libliui_agency_mode
@@ -150,10 +153,12 @@ header libliui/agency/agency.h
   function libliui_agency_server_destroy : void (libliui_agency_server *)
   function libliui_agency_server_disconnect_all : libliui_result (libliui_agency_server *)
   function libliui_agency_server_disconnect_client : libliui_result (libliui_agency_server *, uint64_t)
+  function libliui_agency_server_flush_notifications : libliui_result (libliui_agency_server *)
   function libliui_agency_server_list_clients : libliui_result (libliui_agency_server *, libliui_agency_client_info **, uint32_t *)
   function libliui_agency_server_next_authorization : libliui_result (libliui_agency_server *, libliui_agency_authorization **)
   function libliui_agency_server_poll : libliui_result (libliui_agency_server *, int)
   function libliui_agency_server_serve : libliui_result (libliui_agency_server *)
+  function libliui_agency_server_set_fd_listener : libliui_result (libliui_agency_server *, libliui_agency_fd_watch_fn, void *)
   function libliui_agency_server_stop : void (libliui_agency_server *)
   function libliui_agency_session_create : libliui_result (libliui_agency_world *, const char *, libliui_agency_session **)
   function libliui_agency_session_create_with_grant : libliui_result (libliui_agency_world *, const char *, const libliui_agency_grant *, libliui_agency_session **)
@@ -184,11 +189,13 @@ header libliui/agency/agency.h
   function libliui_agency_world_remove_command_handler : libliui_result (libliui_agency_world *, uint64_t)
   function libliui_agency_world_remove_input_handler : libliui_result (libliui_agency_world *, uint64_t)
   function libliui_agency_world_remove_node : libliui_result (libliui_agency_world *, const char *)
+  function libliui_agency_world_remove_nodes_batch : libliui_result (libliui_agency_world *, const char *const *, uint32_t)
   function libliui_agency_world_resume : libliui_result (libliui_agency_world *)
   function libliui_agency_world_seq : uint64_t (const libliui_agency_world *)
   function libliui_agency_world_set_action_handler : libliui_result (libliui_agency_world *, libliui_agency_action_fn, void *)
   function libliui_agency_world_set_command_handler : libliui_result (libliui_agency_world *, libliui_agency_command_fn, void *)
   function libliui_agency_world_set_desktop_input_handler : libliui_result (libliui_agency_world *, libliui_agency_desktop_input_fn, void *)
+  function libliui_agency_world_set_desktop_observe_async_handler : libliui_result (libliui_agency_world *, libliui_agency_desktop_observe_async_fn, void *)
   function libliui_agency_world_set_desktop_observe_handler : libliui_result (libliui_agency_world *, libliui_agency_desktop_observe_fn, void *)
   function libliui_agency_world_set_input_handler : libliui_result (libliui_agency_world *, libliui_agency_input_fn, void *)
   function libliui_agency_world_set_node : libliui_result (libliui_agency_world *, const libliui_agency_node_desc *)

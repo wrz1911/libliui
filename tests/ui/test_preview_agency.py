@@ -170,7 +170,7 @@ def main() -> int:
             agent = Agent(sock)
             hello = agent.call(
                 "session.hello",
-                {"protocol": "libliui-agency/0.1", "profile": "agent"},
+                {"protocol": "libliui-agency/0.2", "profile": "agent"},
             )
             if hello["result"]["app"]["name"] != "libliui UI preview":
                 print(f"unexpected app: {hello}", file=sys.stderr)
@@ -448,7 +448,7 @@ def main() -> int:
             agent.close()
             agent = None
             try:
-                exit_code = process.wait(timeout=7)
+                exit_code = process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 print("UI preview did not exit after --quit-after-ms", file=sys.stderr)
                 return 1

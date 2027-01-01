@@ -228,6 +228,14 @@ target_compile_options(libliui_agency_world_test PRIVATE
 add_test(NAME core.agency_world COMMAND libliui_agency_world_test)
 set_tests_properties(core.agency_world PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_agency_r11_test agency_r11_test.cpp)
+target_link_libraries(libliui_agency_r11_test PRIVATE
+    libliui_agency libliui_agency_internal nlohmann_json::nlohmann_json Threads::Threads)
+target_include_directories(libliui_agency_r11_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src/core/detail)
+add_test(NAME agency.r11 COMMAND libliui_agency_r11_test)
+set_tests_properties(agency.r11 PROPERTIES TIMEOUT 45)
+
 add_executable(libliui_agency_text_surface_test test_agency_text_surface.cpp)
 target_link_libraries(libliui_agency_text_surface_test PRIVATE
     libliui_agency nlohmann_json::nlohmann_json)

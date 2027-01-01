@@ -99,7 +99,7 @@ def main() -> int:
         agent = None
         try:
             agent = Agent(connect_with_retry(sock_path, time.monotonic() + 10))
-            agent.call("session.hello", {"protocol": "libliui-agency/0.1", "profile": "agent"})
+            agent.call("session.hello", {"protocol": "libliui-agency/0.2", "profile": "agent"})
             wait_for(
                 agent.snapshot,
                 lambda ns: by_id(ns, "jing.window") is not None and by_id(ns, "jing.wish") is not None,

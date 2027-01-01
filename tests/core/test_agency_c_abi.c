@@ -381,7 +381,7 @@ int main(void) {
     CHECK(libliui_agency_session_handle_json(
               session,
               "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.hello\","
-              "\"params\":{\"protocol\":\"libliui-agency/0.1\",\"profile\":\"agent\"}}",
+              "\"params\":{\"protocol\":\"libliui-agency/0.2\",\"profile\":\"agent\"}}",
               &response, &notifications) == LIBLIUI_RESULT_OK);
     CHECK(response != NULL && strstr(response, "\"profile\":\"agent\"") != NULL);
     CHECK(notifications == NULL);
@@ -664,7 +664,7 @@ int main(void) {
         CHECK(libliui_agency_session_handle_json(
                   at_session,
                   "{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"session.hello\","
-                  "\"params\":{\"protocol\":\"libliui-agency/0.1\","
+                  "\"params\":{\"protocol\":\"libliui-agency/0.2\","
                   "\"profile\":\"agent\"}}",
                   &response, &notifications) == LIBLIUI_RESULT_OK);
         CHECK(response != NULL && strstr(response, "-32001") != NULL);
@@ -675,7 +675,7 @@ int main(void) {
         CHECK(libliui_agency_session_handle_json(
                   at_session,
                   "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"session.hello\","
-                  "\"params\":{\"protocol\":\"libliui-agency/0.1\","
+                  "\"params\":{\"protocol\":\"libliui-agency/0.2\","
                   "\"profile\":\"at\"}}",
                   &response, &notifications) == LIBLIUI_RESULT_OK);
         CHECK(response != NULL && strstr(response, "\"profile\":\"at\"") != NULL);

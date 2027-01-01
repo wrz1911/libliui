@@ -1,4 +1,6 @@
 #include "agency/world.hpp"
+#include <unordered_set>
+#include <sys/random.h>
 
 #include <algorithm>
 #include <cmath>
@@ -487,13 +489,24 @@ namespace {
             return false;
         }
         const bool emit = !node.host_only;
+        const Json old_json = emit ? node_json(existing) : Json();
         existing = std::move(node);
         node_json_cache_.erase(existing.id);
         snapshot_cache_valid_ = false;
         snapshot_dump_valid_ = false;
         if (emit) {
-            emit_event("node.changed", existing.id,
-                       {{"node", node_json(existing)}});
+            const Json new_json = node_json(existing);
+            std::vector<std::string> changed_keys;
+            for (auto it = new_json.begin(); it != new_json.end(); ++it) {
+                if (it.key() == "id") continue;
+                if (!old_json.contains(it.key()) || old_json[it.key()] != it.value()) {
+                    changed_keys.push_back(it.key());
+                }
+            }
+            emit_event("node.changed", existing.id, {{"node", new_json}});
+            if (!events_.empty()) {
+                events_.back().changed_fields = std::move(changed_keys);
+            }
         }
         return true;
     }
@@ -519,6 +532,48 @@ namespace {
             emit_event("node.removed", removed_id);
         }
         return true;
+    }
+
+    std::size_t World::remove_nodes_batch(const std::vector<std::string> &ids) {
+        if (ids.empty() || nodes_.empty()) return 0;
+        std::unordered_set<std::string> to_remove(ids.begin(), ids.end());
+        std::vector<std::string> removed_public;
+        std::size_t write_idx = 0;
+        for (std::size_t read_idx = 0; read_idx < nodes_.size(); ++read_idx) {
+            Node &n = nodes_[read_idx];
+            if (to_remove.find(n.id) != to_remove.end()) {
+                node_json_cache_.erase(n.id);
+                if (!n.host_only) removed_public.push_back(n.id);
+                continue;
+            }
+            if (write_idx != read_idx) {
+                nodes_[write_idx] = std::move(n);
+            }
+            ++write_idx;
+        }
+        const std::size_t actual_removed = nodes_.size() - write_idx;
+        nodes_.resize(write_idx);
+        // 只重建一次索引（O(N)）
+        node_index_.clear();
+        node_index_.reserve(nodes_.size());
+        for (std::size_t i = 0; i < nodes_.size(); ++i) {
+            node_index_[nodes_[i].id] = i;
+        }
+        snapshot_cache_valid_ = false;
+        snapshot_dump_valid_ = false;
+        for (const auto &rid : removed_public) {
+            emit_event("node.removed", rid);
+        }
+        return actual_removed;
+    }
+
+    std::size_t World::set_nodes_batch(std::vector<Node> batch) {
+        std::size_t changed = 0;
+        nodes_.reserve(nodes_.size() + batch.size());
+        for (auto &n : batch) {
+            if (set_node(std::move(n))) ++changed;
+        }
+        return changed;
     }
 
     const Node *World::node(std::string_view id) const {
@@ -555,6 +610,101 @@ namespace {
                 return existing.name == name;
             });
         return it == commands_.end() ? nullptr : &*it;
+    }
+
+    namespace {
+        std::string make_lease_token_hex() {
+            unsigned char buf[16];
+            const ssize_t n = ::getrandom(buf, sizeof(buf), 0);
+            if (n != static_cast<ssize_t>(sizeof(buf))) {
+                for (unsigned char &b : buf) b = static_cast<unsigned char>(std::rand() & 0xFF);
+            }
+            static constexpr char kHex[] = "0123456789abcdef";
+            std::string out;
+            out.reserve(32);
+            for (unsigned char b : buf) {
+                out.push_back(kHex[b >> 4]);
+                out.push_back(kHex[b & 0xF]);
+            }
+            return out;
+        }
+    } // namespace
+
+    bool World::lease_acquire(const std::string &session_id,
+                              const std::string &presented_token,
+                              std::uint32_t ttl_ms, std::string &out_token,
+                              std::uint64_t &out_epoch, std::string &error) {
+        if (session_id.empty()) {
+            error = "session id required";
+            return false;
+        }
+        const std::uint32_t ttl = std::min<std::uint32_t>(
+            std::max<std::uint32_t>(ttl_ms == 0 ? 30000u : ttl_ms, 1000u), 120000u);
+        std::lock_guard<std::mutex> lk(lease_mu_);
+        const auto now = std::chrono::steady_clock::now();
+        const bool active = !lease_session_.empty() && now < lease_expiry_;
+        if (active) {
+            if (lease_session_ == session_id) {
+                // 同 session 续租：刷新 TTL，token 不变（若原无 token 则补发）
+                if (lease_token_.empty()) lease_token_ = make_lease_token_hex();
+            } else if (!presented_token.empty() && presented_token == lease_token_) {
+                // 凭持有 token 续期/接管（不更换 token）
+            } else {
+                error = "write lease held by another session";
+                return false;
+            }
+        } else {
+            lease_session_ = session_id;
+            lease_token_ = make_lease_token_hex();
+            ++lease_epoch_;
+        }
+        lease_expiry_ = now + std::chrono::milliseconds(ttl);
+        out_token = lease_token_;
+        out_epoch = lease_epoch_;
+        return true;
+    }
+
+    bool World::lease_release(const std::string &session_id,
+                              const std::string &token,
+                              std::string &error) {
+        std::lock_guard<std::mutex> lk(lease_mu_);
+        if (lease_session_.empty()) return true; // 幂等释放
+        if (lease_session_ != session_id) {
+            error = "lease belongs to another session";
+            return false;
+        }
+        if (!token.empty() && !lease_token_.empty() && token != lease_token_) {
+            error = "lease token mismatch";
+            return false;
+        }
+        lease_session_.clear();
+        lease_token_.clear();
+        lease_expiry_ = {};
+        return true;
+    }
+
+    bool World::lease_allows(const std::string &session_id,
+                             const std::string &token) {
+        std::lock_guard<std::mutex> lk(lease_mu_);
+        const auto now = std::chrono::steady_clock::now();
+        if (lease_session_.empty() || now >= lease_expiry_) {
+            lease_session_.clear();
+            lease_token_.clear();
+            lease_expiry_ = {};
+            return true; // 无人持有效租约时不限制写入（保留单客户端默认易用性）
+        }
+        if (lease_session_ == session_id) return true; // 持有者本 session 放行
+        if (!token.empty() && token == lease_token_) return true; // 显式持 token 放行
+        return false;
+    }
+
+    void World::release_lease_for_session(const std::string &session_id) {
+        std::lock_guard<std::mutex> lk(lease_mu_);
+        if (lease_session_ == session_id) {
+            lease_session_.clear();
+            lease_token_.clear();
+            lease_expiry_ = {};
+        }
     }
 
     std::uint64_t World::oldest_event_seq() const {

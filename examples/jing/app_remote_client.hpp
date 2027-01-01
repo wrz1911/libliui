@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <cstdio>
 #include <functional>
 #include <map>
@@ -45,22 +46,30 @@ public:
 
 private:
     void reader_loop();
+    void writer_loop();
+    bool enqueue_line(std::string line);
     void report_link_closed();
 
     static constexpr int kSendTimeoutMs = 5000;
     pid_t pid_ = -1;
-    int write_fd_ = -1;
-    int read_fd_ = -1;
+    std::atomic<int> write_fd_{-1};
+    std::atomic<int> read_fd_{-1};
     std::thread reader_;
+    std::thread writer_;
+    std::mutex write_queue_mu_;
+    std::condition_variable write_cv_;
+    std::deque<std::string> write_queue_;
+    bool writer_stop_ = false;
     EventCallback callback_;
     std::atomic<bool> stopping_{false};
     std::atomic<bool> closed_reported_{false};
+    std::atomic<bool> read_eof_{false};
     std::mutex write_mutex_;
     std::mutex pending_mutex_;
     std::condition_variable pending_cv_;
     std::map<long long, nlohmann::json> responses_;
     std::set<long long> async_ids_;
-    long long request_id_ = 0;
+    std::atomic<long long> request_id_{0};
 };
 
 // SSH 本地端口/UDS 转发隧道子进程 RAII（ssh -N -L socket:remote_socket）。

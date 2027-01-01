@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
+#include <mutex>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +33,19 @@ namespace libliui::agency {
         std::uint32_t capabilities = kCapabilityAll;
     };
 
+    // R11 异步延迟响应邮箱：后台任务仅持有 shared_ptr<AsyncMailbox>，绝不解引用已销毁的 Protocol。
+    struct AsyncMailbox {
+        std::mutex mu;
+        std::vector<std::string> ready_lines; // 已序列化带换行的 JSON-RPC 响应文本
+        std::function<void()> wake;
+    };
+
+    struct NoticeBatch {
+        std::vector<std::string> lines; // 已序列化带换行的通知文本（零二次 parse/dump）
+        std::uint64_t target_cursor = 0;
+        bool has_items = false;
+    };
+
     // JSON-RPC 2.0 dispatcher for one Agency Session. Transport is deliberately
     // separate: the same handler serves stdio, Unix sockets, and in-process
     // developer tests.
@@ -37,6 +53,7 @@ namespace libliui::agency {
     public:
         explicit Protocol(World &world, std::string session_id = "s-1",
                           Grant grant = {});
+        ~Protocol();
 
         // Returns the JSON-RPC response object, or an empty object for a
         // notification (a request without an id).
@@ -45,6 +62,15 @@ namespace libliui::agency {
         // Notifications queued since observe.subscribe, intended for the
         // transport to write after the current response.
         std::vector<Json> take_notifications();
+        // R11 AG-02/AG-03：先 peek 生成通知（不推进游标），由 transport 真正放入出站队列成功后调 commit 推进。
+        NoticeBatch peek_notifications() const;
+        void commit_notifications(const NoticeBatch &batch);
+        std::uint64_t cursor() const { return cursor_; }
+
+        std::shared_ptr<AsyncMailbox> async_mailbox() const {
+            return async_mailbox_;
+        }
+        std::vector<std::string> take_async_response_texts();
 
         // Transports that can write pre-serialized JSON text enable this.
         // observe.snapshot then puts the complete JSON-RPC response text
@@ -86,6 +112,11 @@ namespace libliui::agency {
         bool initialized_ = false;
         bool subscribed_ = false;
         bool closed_ = false;
+        std::string my_lease_token_;
+        Json sub_include_;
+        bool sub_diff_ = false;
+        std::shared_ptr<AsyncMailbox> async_mailbox_ =
+            std::make_shared<AsyncMailbox>();
         bool raw_snapshot_enabled_ = false;
         std::string raw_response_;
     };

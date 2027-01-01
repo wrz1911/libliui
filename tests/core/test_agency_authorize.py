@@ -54,7 +54,7 @@ def hello_bytes() -> bytes:
         "jsonrpc": "2.0",
         "id": 1,
         "method": "session.hello",
-        "params": {"protocol": "libliui-agency/0.1", "profile": "agent"},
+        "params": {"protocol": "libliui-agency/0.2", "profile": "agent"},
     }
     return (json.dumps(request) + "\n").encode("utf-8")
 

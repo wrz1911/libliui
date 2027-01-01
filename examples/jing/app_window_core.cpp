@@ -1,4 +1,5 @@
 #include "app_window.hpp"
+#include <sqlite3.h>
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
 #include "app_model_bridge.hpp"
@@ -44,6 +45,7 @@ App::App() {
     }
 
 App::~App() {
+    lifetime_token_->store(false, std::memory_order_release);
     if (storage_actor_) storage_actor_->stop();
     shutdown();
 }
@@ -3243,10 +3245,7 @@ void App::shutdown() {
         pending_question_.reset();
         question_edit_.reset();
         question_cv_.notify_all();
-        if (agency_pump_.joinable()) {
-            agency_pump_.request_stop();
-            agency_pump_.join();
-        }
+        teardown_agency_event_loop();
         if (timer_pump_.joinable()) {
             timer_pump_.request_stop();
             timer_pump_cv_.notify_all();
@@ -3255,10 +3254,7 @@ void App::shutdown() {
             timer_pump_cv_.notify_all();
         }
         scroll_animation_active_.store(false);
-        if (scroll_pump_.joinable()) {
-            scroll_pump_.request_stop();
-            scroll_pump_.join();
-        }
+        (void)scroll_timer_source_.cancel();
         if (path_picker_thread_.joinable()) {
             path_picker_thread_.request_stop();
             path_picker_thread_.join();
@@ -9088,24 +9084,32 @@ void App::configure_remote_session(std::string host, std::shared_ptr<RemoteSessi
                     enqueue_remote_event(std::move(value));
                 });
         }
-        // R9 ⑥ 客户端模式绝不打开主库 SessionStore（避免直写主库）：改经 RPC host.list 拉取配置缓存。
-        if (remote_link_) {
-            const auto body = remote_link_->request(nlohmann::json{{"type", "host.list"}}, 5000);
-            if (body) {
-                try {
-                    const auto data = body->value("data", nlohmann::json::object());
-                    if (data.contains("hosts") && data["hosts"].is_array()) {
-                        remote_hosts_cache_ = parse_remote_hosts(data["hosts"].dump());
-                    }
-                    if (data.contains("remote_connections_enabled")) {
-                        remote_enabled_cache_ = data["remote_connections_enabled"].is_boolean()
-                            ? data["remote_connections_enabled"].get<bool>()
-                            : (data["remote_connections_enabled"].is_string() &&
-                               data["remote_connections_enabled"].get<std::string>() == "1");
-                    }
-                } catch (...) {}
+        // remote_hosts 与 remote_connections_enabled 是本机客户端配置（不是远端 server 的配置！）。
+        // 用 SQLITE_OPEN_READONLY + query_only 纯只读本地 app_settings：不触发写者 flock、绝不写库。
+        const auto read_local_ro = [](const char *key) -> std::optional<std::string> {
+            const std::string dbp = session_root() + "/jing.sqlite3";
+            if (!std::filesystem::exists(dbp)) return std::nullopt;
+            sqlite3 *db = nullptr;
+            if (sqlite3_open_v2(dbp.c_str(), &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nullptr) != SQLITE_OK) {
+                if (db) sqlite3_close(db);
+                return std::nullopt;
             }
-        }
+            (void)sqlite3_exec(db, "PRAGMA query_only=ON;", nullptr, nullptr, nullptr);
+            sqlite3_stmt *st = nullptr;
+            std::optional<std::string> out;
+            if (sqlite3_prepare_v2(db, "SELECT value FROM app_settings WHERE key = ?", -1, &st, nullptr) == SQLITE_OK) {
+                sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT);
+                if (sqlite3_step(st) == SQLITE_ROW) {
+                    const unsigned char *t = sqlite3_column_text(st, 0);
+                    if (t != nullptr) out = std::string(reinterpret_cast<const char *>(t));
+                }
+            }
+            if (st) sqlite3_finalize(st);
+            sqlite3_close(db);
+            return out;
+        };
+        remote_hosts_cache_ = parse_remote_hosts(read_local_ro("remote_hosts").value_or(""));
+        remote_enabled_cache_ = read_local_ro("remote_connections_enabled").value_or("") == "1";
     }
 
 void App::enqueue_remote_event(nlohmann::json value) {
@@ -9191,7 +9195,11 @@ bool App::mirror_remote_entries(const std::string &session_id) {
         }
         const std::string current = session_store->current_id();
         std::uint64_t after_seq = 0;
+        int page_guard = 0;
         for (;;) {
+            if (++page_guard > 64) {
+                return false; // R11 AG-07：多页拉取硬上限防无限循环
+            }
             nlohmann::json request = rpcmsg::encode_session_entries(
                 session_id, after_seq, 5000);
             auto reply = remote_link_->request(request, 15000);
@@ -9433,10 +9441,14 @@ void App::persist_agent_history() {
 
 void App::clear_published_messages() {
         clear_text_selection();
-        if (world_ != nullptr) {
+        if (world_ != nullptr && !published_message_ids_.empty()) {
+            std::vector<const char *> ptrs;
+            ptrs.reserve(published_message_ids_.size());
             for (const std::string &id : published_message_ids_) {
-                (void)libliui_agency_world_remove_node(world_, id.c_str());
+                ptrs.push_back(id.c_str());
             }
+            (void)libliui_agency_world_remove_nodes_batch(
+                world_, ptrs.data(), static_cast<std::uint32_t>(ptrs.size()));
         }
         published_message_ids_.clear();
         published_entry_count_ = 0;
@@ -9453,8 +9465,13 @@ void LIBLIUI_CALL App::tick_task(void *userdata) {
     }
 
 void App::wake_ui() {
-        if (application != nullptr) {
-            (void)application->post(&App::drain_task, this);
+        if (application == nullptr || shutting_down_.load()) {
+            return;
+        }
+        if (!wake_drain_posted_.exchange(true, std::memory_order_acq_rel)) {
+            if (!(application->post(&App::drain_task, this)).has_value()) {
+                wake_drain_posted_.store(false, std::memory_order_release);
+            }
         }
     }
 

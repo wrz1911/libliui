@@ -165,7 +165,7 @@ def main() -> int:
             agent = Agent(sock)
             hello = agent.call(
                 "session.hello",
-                {"protocol": "libliui-agency/0.1", "profile": "agent"},
+                {"protocol": "libliui-agency/0.2", "profile": "agent"},
             )
             if hello["result"]["app"]["name"] != "景":
                 print(f"unexpected app: {hello}", file=sys.stderr)
@@ -250,7 +250,7 @@ def main() -> int:
             agent2 = Agent(sock2)
             agent2.call(
                 "session.hello",
-                {"protocol": "libliui-agency/0.1", "profile": "agent"},
+                {"protocol": "libliui-agency/0.2", "profile": "agent"},
             )
             wait_for(
                 agent2.snapshot,

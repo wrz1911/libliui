@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "libliui/core/error.h"
@@ -562,6 +563,47 @@ libliui_agency_server_poll(libliui_agency_server *server, int timeout_ms);
 /* Thread-safe; wakes a blocked serve(). */
 LIBLIUI_AGENCY_API void
 libliui_agency_server_stop(libliui_agency_server *server);
+
+/*
+ * libliui-agency/0.2 additions (libliui_agency SOVERSION = 1).
+ * fd listener bridge: server reports fd interest changes on the thread driving
+ * server_poll. events uses core event flag bits (1 = READ, 2 = WRITE). On
+ * active=false the host must stop watching that fd. Setting fn == NULL unregisters
+ * and emits active=false for all previously reported fds. Mutually exclusive
+ * with libliui_agency_server_serve.
+ */
+typedef void (LIBLIUI_CALL *libliui_agency_fd_watch_fn)(
+    void *userdata, int fd, bool active, uint32_t events);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_server_set_fd_listener(libliui_agency_server *server,
+                                      libliui_agency_fd_watch_fn fn,
+                                      void *userdata);
+/* Flush pending subscription notifications and async responses immediately. */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_server_flush_notifications(libliui_agency_server *server);
+
+/* Batch remove nodes in one O(N) compaction and one index rebuild. */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_remove_nodes_batch(libliui_agency_world *world,
+                                        const char *const *ids,
+                                        uint32_t count);
+
+/*
+ * Async desktop observe handler: return true to take ownership and call done
+ * exactly once later (from any thread) with result_json (JSON text, copied)
+ * or error_text. args_json is valid only during the callback; copy if needed.
+ * Returning false falls back to the synchronous handler and never calls done.
+ */
+typedef void (LIBLIUI_CALL *libliui_agency_async_done_fn)(
+    void *done_userdata, libliui_result code,
+    const char *result_json, const char *error_text);
+typedef bool (LIBLIUI_CALL *libliui_agency_desktop_observe_async_fn)(
+    void *userdata, const char *args_json,
+    libliui_agency_async_done_fn done, void *done_userdata);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_desktop_observe_async_handler(
+    libliui_agency_world *world,
+    libliui_agency_desktop_observe_async_fn fn, void *userdata);
 
 #ifdef __cplusplus
 }

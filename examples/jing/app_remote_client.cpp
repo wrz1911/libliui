@@ -18,6 +18,7 @@
 #include <poll.h>
 #include <thread>
 #include <signal.h>
+#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -90,119 +91,173 @@ bool RemoteSessionLink::spawn(const std::vector<std::string> &argv, std::string 
             error = std::string("pipe 失败：") + std::strerror(errno);
             return false;
         }
-        const pid_t pid = ::fork();
-        if (pid < 0) {
-            error = std::string("fork 失败：") + std::strerror(errno);
+        // R11 AG-07：改 posix_spawnp，file_actions 仅 dup2（其余管道 fd 均 O_CLOEXEC 随 exec 自动关闭），
+        // 子进程零 fork-malloc，消除多线程进程 fork 后堆分配死锁风险。
+        std::vector<char *> raw;
+        raw.reserve(argv.size() + 1);
+        for (const std::string &item : argv) {
+            raw.push_back(const_cast<char *>(item.c_str()));
+        }
+        raw.push_back(nullptr);
+        posix_spawn_file_actions_t actions;
+        posix_spawn_file_actions_init(&actions);
+        posix_spawn_file_actions_adddup2(&actions, to_child[0], STDIN_FILENO);
+        posix_spawn_file_actions_adddup2(&actions, from_child[1], STDOUT_FILENO);
+        posix_spawnattr_t attr;
+        posix_spawnattr_init(&attr);
+        pid_t pid = -1;
+        const int rc = posix_spawnp(&pid, raw[0], &actions, &attr, raw.data(), environ);
+        posix_spawn_file_actions_destroy(&actions);
+        posix_spawnattr_destroy(&attr);
+        if (rc != 0 || pid <= 0) {
+            error = std::string("posix_spawn 失败：") + std::strerror(rc != 0 ? rc : errno);
             (void)::close(to_child[0]);
             (void)::close(to_child[1]);
             (void)::close(from_child[0]);
             (void)::close(from_child[1]);
             return false;
         }
-        if (pid == 0) {
-            (void)::dup2(to_child[0], STDIN_FILENO);
-            (void)::dup2(from_child[1], STDOUT_FILENO);
-            (void)::close(to_child[0]);
-            (void)::close(to_child[1]);
-            (void)::close(from_child[0]);
-            (void)::close(from_child[1]);
-            std::vector<char *> raw;
-            raw.reserve(argv.size() + 1);
-            for (const std::string &item : argv) {
-                raw.push_back(const_cast<char *>(item.c_str()));
-            }
-            raw.push_back(nullptr);
-            ::execvp(raw[0], raw.data());
-            ::_exit(127);
-        }
         (void)::close(to_child[0]);
         (void)::close(from_child[1]);
         pid_ = pid;
-        write_fd_ = to_child[1];
-        read_fd_ = from_child[0];
+        write_fd_.store(to_child[1]);
+        read_fd_.store(from_child[0]);
         stopping_.store(false);
+        closed_reported_.store(false);
+        read_eof_.store(false);
+        {
+            std::lock_guard<std::mutex> lk(write_queue_mu_);
+            write_queue_.clear();
+            writer_stop_ = false;
+        }
+        writer_ = std::thread([this] { writer_loop(); });
         reader_ = std::thread([this] { reader_loop(); });
         return true;
     }
 
 void RemoteSessionLink::stop() {
-        if (pid_ <= 0) {
+        if (pid_ <= 0 && !writer_.joinable() && !reader_.joinable()) {
             return;
         }
         stopping_.store(true);
-        if (write_fd_ >= 0) {
-            (void)::close(write_fd_);
-            write_fd_ = -1;
+        {
+            std::lock_guard<std::mutex> lk(write_queue_mu_);
+            writer_stop_ = true;
+        }
+        write_cv_.notify_all();
+        pending_cv_.notify_all();
+        // 关闭子进程 stdin 写端发送 EOF，让对端自然收尾。
+        const int wfd = write_fd_.exchange(-1);
+        if (wfd >= 0) {
+            (void)::close(wfd);
+        }
+        if (writer_.joinable()) {
+            writer_.join(); // writer 循环每轮 poll <=200ms 且查 stopping_，保证限时退出
         }
         if (pid_ > 0) {
             ::kill(pid_, SIGTERM);
+            int status = 0;
+            bool reaped = false;
+            for (int attempt = 0; attempt < 25; ++attempt) { // 最多 500ms 优雅窗口
+                if (::waitpid(pid_, &status, WNOHANG) == pid_) {
+                    reaped = true;
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            if (!reaped) {
+                ::kill(pid_, SIGKILL); // 超时 SIGKILL 强杀
+                (void)::waitpid(pid_, &status, 0);
+            }
         }
         if (reader_.joinable()) {
-            reader_.join();
+            reader_.join(); // reader 为 poll(100ms)+stopping_ 循环，必在 ~100ms 内退出
         }
-        if (read_fd_ >= 0) {
-            (void)::close(read_fd_);
-            read_fd_ = -1;
+        const int rfd = read_fd_.exchange(-1);
+        if (rfd >= 0) {
+            (void)::close(rfd);
         }
-        int status = 0;
-        (void)::waitpid(pid_, &status, 0);
         pid_ = -1;
         pending_cv_.notify_all();
     }
 
-bool RemoteSessionLink::send(const nlohmann::json &command) {
-        if (write_fd_ < 0) {
+bool RemoteSessionLink::enqueue_line(std::string line) {
+        std::lock_guard<std::mutex> lk(write_queue_mu_);
+        if (writer_stop_ || stopping_.load() || write_fd_.load() < 0) {
             return false;
         }
-        const std::string line = command.dump(
-            -1, ' ', false,
-            nlohmann::json::error_handler_t::replace) + "\n";
-        std::lock_guard lock(write_mutex_);
-        if (write_fd_ < 0) {
-            return false;
+        if (write_queue_.size() >= 4096) {
+            return false; // 防无限内存积压保护
         }
-        std::size_t written = 0;
-        while (written < line.size()) {
-            // 僵死的 ssh 连接 / 满的管道不能让窗口主线程阻塞在 write 上：
-            // 先 poll(POLLOUT, 5s) 等可写，再按 <= PIPE_BUF（4096）分块写
-            // （POLLOUT 之后的这种小块写不会阻塞）。
-            pollfd pfd{};
-            pfd.fd = write_fd_;
-            pfd.events = POLLOUT;
-            const int ready = ::poll(&pfd, 1, kSendTimeoutMs);
-            if (ready == 0) {
-                report_link_closed();
-                return false;
-            }
-            if (ready < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                report_link_closed();
-                return false;
-            }
-            if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-                report_link_closed();
-                return false;
-            }
-            const std::size_t chunk = std::min<std::size_t>(
-                line.size() - written, 4096);
-            const ssize_t n =
-                ::write(write_fd_, line.data() + written, chunk);
-            if (n <= 0) {
-                if (n < 0 && errno == EINTR) {
-                    continue;
-                }
-                report_link_closed();
-                return false;
-            }
-            written += static_cast<std::size_t>(n);
-        }
+        write_queue_.push_back(std::move(line));
+        write_cv_.notify_one();
         return true;
     }
 
+void RemoteSessionLink::writer_loop() {
+        for (;;) {
+            std::string line;
+            {
+                std::unique_lock<std::mutex> lk(write_queue_mu_);
+                write_cv_.wait(lk, [&] { return writer_stop_ || !write_queue_.empty(); });
+                if (writer_stop_ || write_queue_.empty()) {
+                    if (writer_stop_) return;
+                    continue;
+                }
+                line = std::move(write_queue_.front());
+            }
+            // 网络 IO 只在专用 writer 线程执行，绝不占用 UI 或调用线程。
+            std::size_t written = 0;
+            bool failed = false;
+            while (written < line.size() && !stopping_.load()) {
+                const int fd = write_fd_.load();
+                if (fd < 0) { failed = true; break; }
+                pollfd pfd{};
+                pfd.fd = fd;
+                pfd.events = POLLOUT;
+                const int ready = ::poll(&pfd, 1, 200); // 200ms 短 tick 及时响应 stop
+                if (ready == 0) {
+                    continue; // 短轮询后继续等（累计超时由对端 EOF 或 stop 兜底）
+                }
+                if (ready < 0) {
+                    if (errno == EINTR) continue;
+                    failed = true;
+                    break;
+                }
+                if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                    failed = true;
+                    break;
+                }
+                const std::size_t chunk = std::min<std::size_t>(line.size() - written, 4096);
+                const ssize_t n = ::write(fd, line.data() + written, chunk);
+                if (n <= 0) {
+                    if (n < 0 && errno == EINTR) continue;
+                    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+                    failed = true;
+                    break;
+                }
+                written += static_cast<std::size_t>(n);
+            }
+            {
+                std::lock_guard<std::mutex> lk(write_queue_mu_);
+                if (!write_queue_.empty()) write_queue_.pop_front();
+            }
+            if (failed) {
+                report_link_closed();
+                // 管道写已断：继续消费清空剩余队列避免 writer 死循环退出后积压
+            }
+        }
+    }
+
+bool RemoteSessionLink::send(const nlohmann::json &command) {
+        const std::string line = command.dump(
+            -1, ' ', false,
+            nlohmann::json::error_handler_t::replace) + "\n";
+        return enqueue_line(std::move(line)); // 仅入队立即返回
+    }
+
 std::optional<nlohmann::json> RemoteSessionLink::request(nlohmann::json command, int timeout_ms) {
-        if (write_fd_ < 0) {
+        if (write_fd_.load() < 0 || read_eof_.load()) {
             return std::nullopt;
         }
         const long long id = ++request_id_;
@@ -213,7 +268,7 @@ std::optional<nlohmann::json> RemoteSessionLink::request(nlohmann::json command,
         std::unique_lock lock(pending_mutex_);
         const bool ready = pending_cv_.wait_for(
             lock, std::chrono::milliseconds(timeout_ms),
-            [&] { return responses_.contains(id) || read_fd_ < 0; });
+            [&] { return responses_.contains(id) || read_eof_.load() || stopping_.load(); });
         if (!ready || !responses_.contains(id)) {
             return std::nullopt;
         }
@@ -223,7 +278,7 @@ std::optional<nlohmann::json> RemoteSessionLink::request(nlohmann::json command,
     }
 
 long long RemoteSessionLink::send_async(nlohmann::json command) {
-        if (write_fd_ < 0) {
+        if (write_fd_.load() < 0 || read_eof_.load()) {
             return 0;
         }
         const long long id = ++request_id_;
@@ -241,39 +296,26 @@ long long RemoteSessionLink::send_async(nlohmann::json command) {
     }
 
 void RemoteSessionLink::reader_loop() {
-        FILE *stream = ::fdopen(read_fd_, "r");
-        if (stream == nullptr) {
-            return;
-        }
-        char *buffer = nullptr;
-        std::size_t capacity = 0;
-        ssize_t length = 0;
-        while ((length = ::getline(&buffer, &capacity, stream)) > 0) {
-            if (length > 0 && buffer[length - 1] == '\n') {
-                buffer[--length] = '\0';
-            }
-            if (length == 0) {
-                continue;
-            }
+        // R11：改用 poll(100ms)+非阻塞 read 切行，避免子进程死后孙进程持有 stdout 导致 getline 永久阻塞。
+        std::string acc;
+        char buf[16384];
+        const auto dispatch_text = [this](const char *data, std::size_t len) {
+            if (len == 0) return;
             nlohmann::json value;
             try {
-                value = nlohmann::json::parse(buffer, buffer + length);
+                value = nlohmann::json::parse(data, data + len);
             } catch (...) {
-                continue;
+                return;
             }
-            if (!value.is_object()) {
-                continue;
-            }
+            if (!value.is_object()) return;
             const std::string type = value.value("type", "");
             if (type == rpcmsg::kTypeResponse) {
                 bool forward = false;
                 {
                     std::lock_guard lock(pending_mutex_);
                     const auto id_it = value.find("id");
-                    if (id_it != value.end() &&
-                        id_it->is_number_integer()) {
-                        const long long response_id =
-                            id_it->get<long long>();
+                    if (id_it != value.end() && id_it->is_number_integer()) {
+                        const long long response_id = id_it->get<long long>();
                         if (async_ids_.erase(response_id) > 0) {
                             forward = true;
                         } else {
@@ -282,21 +324,51 @@ void RemoteSessionLink::reader_loop() {
                     }
                 }
                 if (forward) {
-                    if (callback_) {
-                        callback_(std::move(value));
-                    }
-                    continue;
+                    if (callback_) callback_(std::move(value));
+                } else {
+                    pending_cv_.notify_all();
                 }
-                pending_cv_.notify_all();
-                continue;
+                return;
             }
-            if (callback_) {
-                callback_(std::move(value));
+            if (callback_) callback_(std::move(value));
+        };
+
+        for (;;) {
+            if (stopping_.load()) break;
+            const int fd = read_fd_.load();
+            if (fd < 0) break;
+            pollfd pfd{};
+            pfd.fd = fd;
+            pfd.events = POLLIN;
+            const int pr = ::poll(&pfd, 1, 100);
+            if (pr < 0) {
+                if (errno == EINTR) continue;
+                break;
             }
+            if (pr == 0) continue;
+            if (pfd.revents & (POLLIN | POLLHUP | POLLERR)) {
+                const ssize_t n = ::read(fd, buf, sizeof(buf));
+                if (n > 0) {
+                    acc.append(buf, static_cast<std::size_t>(n));
+                    std::size_t pos = 0;
+                    for (;;) {
+                        const std::size_t nl = acc.find('\n', pos);
+                        if (nl == std::string::npos) break;
+                        std::size_t len = nl - pos;
+                        if (len > 0 && acc[pos + len - 1] == '\r') --len;
+                        dispatch_text(acc.data() + pos, len);
+                        pos = nl + 1;
+                    }
+                    if (pos > 0) acc.erase(0, pos);
+                } else if (n == 0) {
+                    break; // EOF
+                } else if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) {
+                    break;
+                }
+            }
+            if (pfd.revents & POLLNVAL) break;
         }
-        ::free(buffer);
-        ::fclose(stream);
-        read_fd_ = -1;
+        read_eof_.store(true);
         pending_cv_.notify_all();
         report_link_closed();
     }
@@ -342,18 +414,17 @@ std::string SshTunnel::ensure(const RemoteHostConfig &host) {
         // (the probe above already proved nothing is listening).
         (void)::unlink(host.socket.c_str());
         socket_path_ = host.socket;
-        const pid_t pid = ::fork();
-        if (pid < 0) {
-            return "不能启动 ssh 隧道";
-        }
-        if (pid == 0) {
-            const std::string forward =
-                host.socket + ":" + host.remote_socket;
-            ::execlp("ssh", "ssh", "-N", "-o",
-                     "ExitOnForwardFailure=yes", "-o", "BatchMode=yes",
-                     "-L", forward.c_str(), host.ssh.c_str(),
-                     static_cast<char *>(nullptr));
-            ::_exit(127);
+        std::string forward = host.socket + ":" + host.remote_socket;
+        char *c_argv[] = {
+            const_cast<char *>("ssh"), const_cast<char *>("-N"),
+            const_cast<char *>("-o"), const_cast<char *>("ExitOnForwardFailure=yes"),
+            const_cast<char *>("-o"), const_cast<char *>("BatchMode=yes"),
+            const_cast<char *>("-L"), forward.data(),
+            const_cast<char *>(host.ssh.c_str()), nullptr};
+        pid_t pid = -1;
+        const int src = posix_spawnp(&pid, "ssh", nullptr, nullptr, c_argv, environ);
+        if (src != 0 || pid <= 0) {
+            return "不能启动 ssh 隧道（posix_spawn）";
         }
         pid_ = pid;
         const auto deadline = std::chrono::steady_clock::now() +
@@ -376,7 +447,7 @@ std::string SshTunnel::ensure(const RemoteHostConfig &host) {
                 return "ssh 隧道 10 秒内未就绪：" + host.socket;
             }
             std::this_thread::sleep_for(
-                std::chrono::milliseconds(100));
+                std::chrono::milliseconds(25));
         }
     }
 

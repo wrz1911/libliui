@@ -8,7 +8,7 @@
 [LLM-LEXICON.md](LLM-LEXICON.md)，行为与 ABI 约束以各契约文档为准；
 当前公共 ABI/API 是实验性的。
 
-共 32 个共享库、813 个 C 符号、252 个公开头文件。
+共 32 个共享库、818 个 C 符号、252 个公开头文件。
 
 ## 共享库 C 符号
 
@@ -24,10 +24,12 @@ libliui_agency_server_decide_authorization
 libliui_agency_server_destroy
 libliui_agency_server_disconnect_all
 libliui_agency_server_disconnect_client
+libliui_agency_server_flush_notifications
 libliui_agency_server_list_clients
 libliui_agency_server_next_authorization
 libliui_agency_server_poll
 libliui_agency_server_serve
+libliui_agency_server_set_fd_listener
 libliui_agency_server_stop
 libliui_agency_session_create
 libliui_agency_session_create_with_grant
@@ -62,11 +64,13 @@ libliui_agency_world_remove_action_handler
 libliui_agency_world_remove_command_handler
 libliui_agency_world_remove_input_handler
 libliui_agency_world_remove_node
+libliui_agency_world_remove_nodes_batch
 libliui_agency_world_resume
 libliui_agency_world_seq
 libliui_agency_world_set_action_handler
 libliui_agency_world_set_command_handler
 libliui_agency_world_set_desktop_input_handler
+libliui_agency_world_set_desktop_observe_async_handler
 libliui_agency_world_set_desktop_observe_handler
 libliui_agency_world_set_input_handler
 libliui_agency_world_set_node
@@ -108,6 +112,7 @@ libliui_agency_host_has_server
 libliui_agency_host_last_error
 libliui_agency_host_list_clients
 libliui_agency_host_next_authorization
+libliui_agency_host_server
 libliui_agency_host_tick
 libliui_agency_host_world
 ```

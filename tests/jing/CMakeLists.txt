@@ -10,6 +10,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_agency.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.agency PROPERTIES TIMEOUT 60)
+    add_test(NAME jing.agency_r11
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_agency_r11.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.agency_r11 PROPERTIES TIMEOUT 60)
     if(TARGET libliui_image)
         set_tests_properties(jing.agency
             PROPERTIES ENVIRONMENT "LIBLIUI_EXPECT_PNG=1")

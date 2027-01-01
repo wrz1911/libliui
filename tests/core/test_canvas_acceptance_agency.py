@@ -150,7 +150,7 @@ def main() -> int:
             agent = Agent(sock)
             hello = agent.call(
                 "session.hello",
-                {"protocol": "libliui-agency/0.1", "profile": "agent"},
+                {"protocol": "libliui-agency/0.2", "profile": "agent"},
             )
             if hello["result"]["app"]["name"] != "libliui canvas acceptance":
                 print(f"unexpected app: {hello}", file=sys.stderr)
@@ -250,8 +250,12 @@ def main() -> int:
                       file=sys.stderr)
                 return 1
             data = Path(output).read_bytes()
-            if len(data) < 32 or not data.startswith(b"P6\n1350 780\n"):
-                print("canvas acceptance output was not a 1350x780 PPM",
+            import re as _re
+            m_ppm = _re.match(rb"P6\n([0-9]+) ([0-9]+)\n255\n", data[:32]) if len(data) >= 32 else None
+            # Demo 逻辑窗口固定 900x520（原硬编码 1350x780 误把 1.5x 缩放当固定像素）。
+            if (m_ppm is None or int(m_ppm.group(1)) % 900 != 0
+                    or int(m_ppm.group(2)) != int(m_ppm.group(1)) * 520 // 900):
+                print(f"canvas acceptance output was not a 900x520-ratio PPM (header={data[:24]!r})",
                       file=sys.stderr)
                 return 1
             stdout = process.stdout.read() if process.stdout else ""

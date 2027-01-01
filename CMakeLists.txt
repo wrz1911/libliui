@@ -360,7 +360,7 @@ set_target_properties(libliui_agency PROPERTIES
     EXPORT_NAME agency
     OUTPUT_NAME libliui_agency
     VERSION ${PROJECT_VERSION}
-    SOVERSION ${PROJECT_VERSION_MAJOR})
+    SOVERSION 1)
 target_compile_features(libliui_agency PUBLIC cxx_std_26)
 target_compile_definitions(libliui_agency PRIVATE LIBLIUI_AGENCY_BUILD=1)
 target_include_directories(libliui_agency
@@ -742,7 +742,7 @@ set_target_properties(libliui_agency_host PROPERTIES
     EXPORT_NAME agency_host
     OUTPUT_NAME libliui_agency_host
     VERSION ${PROJECT_VERSION}
-    SOVERSION ${PROJECT_VERSION_MAJOR})
+    SOVERSION 1)
 target_compile_features(libliui_agency_host PUBLIC cxx_std_26)
 target_compile_definitions(libliui_agency_host PRIVATE LIBLIUI_AGENCY_HOST_BUILD=1)
 target_include_directories(libliui_agency_host

@@ -92,6 +92,11 @@ libliui_agency_host_world(libliui_agency_host *host) {
     return host == nullptr ? nullptr : host->world;
 }
 
+extern "C" libliui_agency_server *
+libliui_agency_host_server(libliui_agency_host *host) {
+    return host == nullptr ? nullptr : host->server;
+}
+
 extern "C" libliui_result
 libliui_agency_host_tick(libliui_agency_host *host) {
     if (host == nullptr || host->world == nullptr) {

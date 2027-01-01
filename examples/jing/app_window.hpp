@@ -968,10 +968,40 @@ void sync_world();
 void wake_ui();
 
 static void LIBLIUI_CALL drain_task(void *userdata) {
-        static_cast<App *>(userdata)->drain_events();
+        App *self = static_cast<App *>(userdata);
+        self->wake_drain_posted_.store(false, std::memory_order_release);
+        self->drain_events();
     }
+    static void LIBLIUI_CALL agency_poll_task(void *userdata) {
+        App *self = static_cast<App *>(userdata);
+        self->agency_poll_posted_.store(false, std::memory_order_release);
+        if (self->host_ != nullptr && !self->shutting_down_.load()) {
+            if (self->world_dirty_) self->sync_world();
+            (void)libliui_agency_host_tick(self->host_);
+        }
+    }
+    void install_agency_event_loop();
+    void teardown_agency_event_loop();
+    void on_agency_fd_watch(int fd, bool active, std::uint32_t events);
+    void on_scroll_timer_tick();
+    static void LIBLIUI_CALL agency_fd_watch_bridge(void *userdata, int fd,
+                                                     bool active, std::uint32_t events) {
+        static_cast<App *>(userdata)->on_agency_fd_watch(fd, active, events);
+    }
+    static bool LIBLIUI_CALL desktop_observe_async_bridge(
+        void *userdata, const char *args_json,
+        libliui_agency_async_done_fn done, void *done_userdata);
+    static void LIBLIUI_CALL desktop_async_finish_task(void *userdata);
 
 void drain_events();
+
+    std::atomic<bool> wake_drain_posted_{false};
+    std::atomic<bool> agency_poll_posted_{false};
+    std::map<int, libliui::core::EventSource> agency_fd_sources_;
+    libliui::core::EventSource agency_atspi_timer_;
+    std::shared_ptr<std::atomic<bool>> lifetime_token_ =
+        std::make_shared<std::atomic<bool>>(true);
+    libliui::core::EventSource scroll_timer_source_;
 
 void request_frame();
 
@@ -1127,7 +1157,6 @@ std::atomic<bool> scroll_animation_active_{false};
 
 double scroll_animation_last_seconds_ = 0.0;
 
-std::jthread scroll_pump_;
 
 EntryViewCache conversation_view_cache_;
 
@@ -1272,7 +1301,6 @@ std::vector<std::unique_ptr<BackgroundTurn>> background_turns_;
 
 std::string last_background_reply_;
 
-std::jthread agency_pump_;
 
 std::jthread timer_pump_;
 

@@ -9,5 +9,6 @@ libliui_agency_host_has_server
 libliui_agency_host_last_error
 libliui_agency_host_list_clients
 libliui_agency_host_next_authorization
+libliui_agency_host_server
 libliui_agency_host_tick
 libliui_agency_host_world

@@ -118,6 +118,9 @@ struct libliui_desktop_session {
     std::vector<DesktopStream> streams;
     std::mutex frame_mutex;
     std::condition_variable frame_cv;
+    std::atomic<int> active_waits{0};
+    std::mutex waits_mu;
+    std::condition_variable waits_cv;
     std::shared_ptr<const DesktopFrameData> latest_frame;
     std::uint64_t next_frame_seq = 1;
     std::atomic<bool> capture_started{false};
@@ -156,6 +159,22 @@ struct libliui_desktop_session {
     std::unordered_map<ei_device *, std::uint32_t> emulating_sequence;
     std::string input_error;
 };
+
+namespace {
+struct DesktopSessionWaitGuard {
+    libliui_desktop_session *s;
+    explicit DesktopSessionWaitGuard(libliui_desktop_session *session) : s(session) {
+        if (s) s->active_waits.fetch_add(1, std::memory_order_acq_rel);
+    }
+    ~DesktopSessionWaitGuard() {
+        if (s && s->active_waits.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+            std::lock_guard<std::mutex> lk(s->waits_mu);
+            s->waits_cv.notify_all();
+        }
+    }
+};
+} // namespace
+
 
 namespace {
 
@@ -2279,6 +2298,12 @@ libliui_desktop_session_close(libliui_desktop_session *session) {
     }
     session->closing.store(true);
     session->frame_cv.notify_all();
+    {
+        std::unique_lock<std::mutex> lk(session->waits_mu);
+        (void)session->waits_cv.wait_for(lk, std::chrono::milliseconds(2000), [&] {
+            return session->active_waits.load(std::memory_order_acquire) == 0;
+        });
+    }
     if (session->worker.joinable()) {
         session->worker.join();
     }
@@ -2499,6 +2524,11 @@ libliui_desktop_session_observe(libliui_desktop_session *session,
     if (session == nullptr || out_frame == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    DesktopSessionWaitGuard wait_guard(session);
+    if (session->closing.load(std::memory_order_acquire)) {
+        *out_frame = nullptr;
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
     *out_frame = nullptr;
     std::shared_ptr<const DesktopFrameData> latest;
     {
@@ -2526,6 +2556,10 @@ libliui_desktop_session_wait_frame(libliui_desktop_session *session,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     *out_frame = nullptr;
+    DesktopSessionWaitGuard wait_guard(session);
+    if (session->closing.load(std::memory_order_acquire)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
     std::unique_lock lock(session->frame_mutex);
     const auto ready = [&] {
         return session->closing.load() ||

@@ -352,18 +352,25 @@ void Loop::quit() {
 }
 
 void Loop::process_posts() {
-    for (;;) {
-        std::deque<std::function<void()>> batch;
-        {
-            std::lock_guard lock(post_mutex_);
-            if (posts_.empty()) {
-                break;
-            }
-            batch.swap(posts_);
+    std::deque<std::function<void()>> batch;
+    bool more = false;
+    {
+        std::lock_guard lock(post_mutex_);
+        constexpr std::size_t kMaxBatchTasks = 512;
+        std::size_t n = 0;
+        while (!posts_.empty() && n < kMaxBatchTasks) {
+            batch.push_back(std::move(posts_.front()));
+            posts_.pop_front();
+            ++n;
         }
-        for (auto &fn : batch) {
-            fn();
-        }
+        more = !posts_.empty();
+    }
+    for (auto &fn : batch) {
+        fn();
+    }
+    if (more) {
+        const std::uint64_t one = 1;
+        (void)!::write(wake_fd_, &one, sizeof(one));
     }
 }
 

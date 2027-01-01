@@ -39,7 +39,7 @@ def hello(sock: socket.socket, request_id: int) -> dict:
         "jsonrpc": "2.0",
         "id": request_id,
         "method": "session.hello",
-        "params": {"protocol": "libliui-agency/0.1", "profile": "agent"},
+        "params": {"protocol": "libliui-agency/0.2", "profile": "agent"},
     }
     sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
     return recv_lines(sock, 1)[0]

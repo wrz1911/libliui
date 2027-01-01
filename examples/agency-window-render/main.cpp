@@ -199,7 +199,7 @@ int main(int argc, char **argv) {
     char *notifications = nullptr;
     const char *hello =
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.hello\","
-        "\"params\":{\"protocol\":\"libliui-agency/0.1\",\"profile\":\"agent\"}}";
+        "\"params\":{\"protocol\":\"libliui-agency/0.2\",\"profile\":\"agent\"}}";
     const char *snapshot =
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"render.snapshot\","
         "\"params\":{\"target\":\"window\",\"format\":\"bgra8\"}}";

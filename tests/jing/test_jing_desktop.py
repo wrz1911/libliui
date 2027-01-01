@@ -355,7 +355,7 @@ def main() -> int:
                 agent = Agent(sock)
                 agent.call(
                     "session.hello",
-                    {"protocol": "libliui-agency/0.1", "profile": "agent"},
+                    {"protocol": "libliui-agency/0.2", "profile": "agent"},
                 )
                 nodes = wait_for(
                     agent.snapshot,

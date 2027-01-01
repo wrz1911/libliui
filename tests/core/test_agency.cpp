@@ -176,7 +176,7 @@ int main() {
         {"jsonrpc", "2.0"},
         {"id", 1},
         {"method", "session.hello"},
-        {"params", Json{{"protocol", "libliui-agency/0.1"},
+        {"params", Json{{"protocol", "libliui-agency/0.2"},
                         {"profile", "agent"}}},
     });
     check(hello.contains("result") &&
@@ -437,7 +437,7 @@ int main() {
         {"jsonrpc", "2.0"},
         {"id", 13},
         {"method", "session.hello"},
-        {"params", Json{{"protocol", "libliui-agency/0.1"},
+        {"params", Json{{"protocol", "libliui-agency/0.2"},
                         {"profile", "robot"}}},
     });
     check(bad_profile.contains("error") &&
@@ -448,7 +448,7 @@ int main() {
         {"jsonrpc", "2.0"},
         {"id", 20},
         {"method", "session.hello"},
-        {"params", Json{{"protocol", "libliui-agency/0.1"},
+        {"params", Json{{"protocol", "libliui-agency/0.2"},
                         {"profile", "at"}}},
     });
     bool at_has_input = false;
@@ -479,7 +479,7 @@ int main() {
         {"jsonrpc", "2.0"},
         {"id", 22},
         {"method", "session.hello"},
-        {"params", Json{{"protocol", "libliui-agency/0.1"},
+        {"params", Json{{"protocol", "libliui-agency/0.2"},
                         {"profile", "agent"},
                         {"capabilities",
                          Json::array({"observe", "command"})}}},
@@ -493,7 +493,7 @@ int main() {
         {"jsonrpc", "2.0"},
         {"id", 23},
         {"method", "session.hello"},
-        {"params", Json{{"protocol", "libliui-agency/0.1"},
+        {"params", Json{{"protocol", "libliui-agency/0.2"},
                         {"profile", "at"},
                         {"capabilities",
                          Json::array({"observe", "input"})}}},
@@ -506,7 +506,7 @@ int main() {
         {"jsonrpc", "2.0"},
         {"id", 24},
         {"method", "session.hello"},
-        {"params", Json{{"protocol", "libliui-agency/0.1"},
+        {"params", Json{{"protocol", "libliui-agency/0.2"},
                         {"profile", "agent"},
                         {"capabilities",
                          Json::array({"observe", "telepathy"})}}},
@@ -691,7 +691,7 @@ int main() {
             Json{{"jsonrpc", "2.0"},
                  {"id", 1},
                  {"method", "session.hello"},
-                 {"params", Json{{"protocol", "libliui-agency/0.1"},
+                 {"params", Json{{"protocol", "libliui-agency/0.2"},
                                   {"profile", "agent"}}}});
         Json agent_snapshot = guarded_protocol.handle(
             Json{{"jsonrpc", "2.0"},
@@ -764,7 +764,7 @@ int main() {
             Json{{"jsonrpc", "2.0"},
                  {"id", 1},
                  {"method", "session.hello"},
-                 {"params", Json{{"protocol", "libliui-agency/0.1"},
+                 {"params", Json{{"protocol", "libliui-agency/0.2"},
                                   {"profile", "agent"}}}});
         replay_world.step(10.0);
         (void)replay_protocol.handle(
@@ -871,7 +871,7 @@ int main() {
             Json{{"jsonrpc", "2.0"},
                  {"id", 1},
                  {"method", "session.hello"},
-                 {"params", Json{{"protocol", "libliui-agency/0.1"},
+                 {"params", Json{{"protocol", "libliui-agency/0.2"},
                                   {"profile", "agent"}}}});
         const std::uint64_t last_seq = removal_world.seq();
         const Json replay = removal_protocol.handle(
@@ -958,7 +958,7 @@ int main() {
             {"jsonrpc", "2.0"},
             {"id", 90},
             {"method", "session.hello"},
-            {"params", Json{{"protocol", "libliui-agency/0.1"},
+            {"params", Json{{"protocol", "libliui-agency/0.2"},
                             {"profile", "agent"}}}};
         const Json snapshot_request = Json{{"jsonrpc", "2.0"},
                                            {"id", 91},
@@ -1073,7 +1073,7 @@ int main() {
             Json{{"jsonrpc", "2.0"},
                  {"id", 1},
                  {"method", "session.hello"},
-                 {"params", Json{{"protocol", "libliui-agency/0.1"},
+                 {"params", Json{{"protocol", "libliui-agency/0.2"},
                                  {"profile", "agent"}}}});
         const Json snapshot = detailed_protocol.handle(
             Json{{"jsonrpc", "2.0"},
@@ -1151,7 +1151,7 @@ int main() {
             Json{{"jsonrpc", "2.0"},
                  {"id", 1},
                  {"method", "session.hello"},
-                 {"params", Json{{"protocol", "libliui-agency/0.1"},
+                 {"params", Json{{"protocol", "libliui-agency/0.2"},
                                   {"profile", "agent"}}}});
         protocol.handle(
             Json{{"jsonrpc", "2.0"},

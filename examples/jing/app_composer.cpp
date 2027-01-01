@@ -1264,27 +1264,31 @@ void App::start_scroll_animation() {
         if (scroll_animation_active_.load()) {
             return;
         }
-        if (scroll_pump_.joinable()) {
-            scroll_pump_.join();
-        }
         if (application == nullptr) {
             return;
         }
         scroll_animation_active_.store(true);
         scroll_animation_last_seconds_ = animation_time_seconds();
-        scroll_pump_ = std::jthread(
-            [this](std::stop_token stop) {
-                while (!stop.stop_requested() &&
-                       !shutting_down_.load()) {
-                    if (!scroll_animation_active_.load()) {
-                        break;
-                    }
-                    (void)application->post(&App::scroll_tick_task,
-                                            this);
-                    std::this_thread::sleep_for(
-                        std::chrono::milliseconds(16));
-                }
-            });
+        auto t = application->add_timer(
+            std::chrono::milliseconds(16), std::chrono::milliseconds(16),
+            [this] { on_scroll_timer_tick(); });
+        if (t.has_value()) {
+            scroll_timer_source_ = std::move(*t);
+        } else {
+            scroll_animation_active_.store(false);
+        }
+    }
+
+void App::on_scroll_timer_tick() {
+        if (shutting_down_.load() || !scroll_animation_active_.load()) {
+            (void)scroll_timer_source_.cancel();
+            return;
+        }
+        if (advance_scroll_animation()) {
+            request_frame();
+        } else {
+            (void)scroll_timer_source_.cancel();
+        }
     }
 
 void LIBLIUI_CALL App::scroll_tick_task(void *userdata) {

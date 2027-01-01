@@ -30,6 +30,7 @@ struct libliui_core_event_source {
     libliui_core_timer_fn timer_fn = nullptr;
     void *userdata = nullptr;
     std::uint64_t interval_ns = 0;
+    libliui::Clock::time_point next_due{};
     libliui::Loop::TimerId timer_id = 0;
     bool appearance = false;
     libliui_core_color_scheme_fn color_scheme_fn = nullptr;
@@ -126,10 +127,20 @@ void fire_timer_source(libliui_core_event_source *source) {
     }
     libliui::Loop::TimerId next = 0;
     try {
-        const auto delay =
+        const auto period =
             std::chrono::nanoseconds{static_cast<std::int64_t>(source->interval_ns)};
+        // R11 AG-08：相位锚定 next_due += period 消除按 now+delay 重排导致的累积漂移；
+        // 若执行耗时落后超过一个周期则跳到下一未来周期防追赶风暴。
+        source->next_due += period;
+        const auto now = libliui::Clock::now();
+        if (source->next_due <= now) {
+            const auto behind = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                    now - source->next_due).count();
+            const auto intervals = behind / static_cast<std::int64_t>(source->interval_ns) + 1;
+            source->next_due += period * intervals;
+        }
         next = source->app->loop->at(
-            libliui::Clock::now() + delay, [source] { fire_timer_source(source); });
+            source->next_due, [source] { fire_timer_source(source); });
     } catch (...) {
         next = 0;
     }
@@ -464,13 +475,13 @@ libliui_core_application_add_timer(libliui_core_application *app,
         source->timer_fn = fn;
         source->userdata = userdata;
         source->interval_ns = interval_ns;
+        source->next_due = libliui::Clock::now() +
+            std::chrono::nanoseconds{static_cast<std::int64_t>(delay_ns)};
         libliui_core_event_source *const raw = source.get();
         app->event_sources.emplace(source_id, std::move(source));
         libliui::Loop::TimerId timer_id = 0;
         try {
-            const auto delay =
-                std::chrono::nanoseconds{static_cast<std::int64_t>(delay_ns)};
-            timer_id = app->loop->at(libliui::Clock::now() + delay,
+            timer_id = app->loop->at(raw->next_due,
                                      [raw] { fire_timer_source(raw); });
         } catch (...) {
             timer_id = 0;

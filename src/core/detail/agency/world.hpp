@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <chrono>
+#include <mutex>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -86,6 +88,8 @@ namespace libliui::agency {
         std::string type;
         std::string target;
         Json changes = Json::object();
+        // R11：node.changed 本次变化的顶层字段名（不写入 changes JSON，仅在 diff=true 订阅推送时按需提取）。
+        std::vector<std::string> changed_fields;
         // Approximate serialized size used by the bounded event journal.
         std::size_t bytes = 0;
     };
@@ -116,6 +120,8 @@ namespace libliui::agency {
                                              std::string &error)>;
     using DesktopObserveHandler = std::function<libliui_result(
         const Json &args, Json &result, std::string &error)>;
+    using DesktopObserveDoneFn = std::function<void(libliui_result, Json, std::string)>;
+    using DesktopObserveAsyncHandler = std::function<bool(const Json &args, DesktopObserveDoneFn done)>;
     using DesktopInputHandler = std::function<bool(
         const Json &event, std::string &error)>;
 
@@ -155,6 +161,18 @@ namespace libliui::agency {
         // not create phantom events.
         bool set_node(Node node);
         bool remove_node(std::string_view id);
+        // R11 AG-05：批量删除/批量写入，一次 O(N) 压缩与一次索引重建，消除切会话 O(N^2)。
+        std::size_t remove_nodes_batch(const std::vector<std::string> &ids);
+        std::size_t set_nodes_batch(std::vector<Node> nodes);
+
+        // R11 AG-06 写租约（全 session 共享状态存于 World；token + TTL + fencing epoch）：
+        bool lease_acquire(const std::string &session_id, const std::string &presented_token,
+                           std::uint32_t ttl_ms, std::string &out_token,
+                           std::uint64_t &out_epoch, std::string &error);
+        bool lease_release(const std::string &session_id, const std::string &token,
+                           std::string &error);
+        bool lease_allows(const std::string &session_id, const std::string &token);
+        void release_lease_for_session(const std::string &session_id);
         // Read-only by construction: every mutation goes through set_node so
         // the event sequence and all projections stay coherent.
         const Node *node(std::string_view id) const;
@@ -210,6 +228,16 @@ namespace libliui::agency {
         }
         void set_desktop_observe_handler(DesktopObserveHandler handler) {
             desktop_observe_handler_ = std::move(handler);
+        }
+        void set_desktop_observe_async_handler(DesktopObserveAsyncHandler handler) {
+            desktop_observe_async_handler_ = std::move(handler);
+        }
+        bool has_desktop_observe_async_handler() const {
+            return static_cast<bool>(desktop_observe_async_handler_);
+        }
+        bool invoke_desktop_observe_async(const Json &args, DesktopObserveDoneFn done) {
+            if (!desktop_observe_async_handler_) return false;
+            return desktop_observe_async_handler_(args, std::move(done));
         }
         void set_desktop_input_handler(DesktopInputHandler handler) {
             desktop_input_handler_ = std::move(handler);
@@ -271,6 +299,12 @@ namespace libliui::agency {
         bool paused_ = true;
         double rate_ = 1.0;
         std::vector<Node> nodes_;
+        std::mutex lease_mu_;
+        std::string lease_session_;
+        std::string lease_token_;
+        std::uint64_t lease_epoch_ = 0;
+        std::chrono::steady_clock::time_point lease_expiry_{};
+        DesktopObserveAsyncHandler desktop_observe_async_handler_;
         // Secondary lookup index: set_node/sync and node() must not scan the
         // whole node list for every update. Erasure still refreshes the
         // shifted suffix because snapshots keep the insertion order.
