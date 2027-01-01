@@ -792,10 +792,16 @@ libliui_ui_document_draw(const libliui_ui_canvas *canvas,
                 }
             } else if ((style.flags & LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE) != 0) {
                 libliui_color line{};
-                result = libliui_ui_theme_color(
-                    canvas->theme, LIBLIUI_UI_THEME_COLOR_LINE, &line);
+                // 优先主题自定义 quote_bar（柔和青瓷引用竖条）；默认主题回退原 LINE。
+                result = libliui_ui_theme_custom_color(
+                    canvas->theme, "quote_bar",
+                    static_cast<std::uint32_t>(sizeof("quote_bar") - 1u), &line);
                 if (result != LIBLIUI_RESULT_OK) {
-                    break;
+                    result = libliui_ui_theme_color(
+                        canvas->theme, LIBLIUI_UI_THEME_COLOR_LINE, &line);
+                    if (result != LIBLIUI_RESULT_OK) {
+                        break;
+                    }
                 }
                 result = libliui_core_canvas_fill_rect(
                     canvas->core,

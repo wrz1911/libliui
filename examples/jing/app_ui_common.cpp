@@ -2739,6 +2739,28 @@ void add_display_text(DocumentBuilder &builder, std::string_view text, TextRole 
     }
 }
 
+void add_mono_code_block(DocumentBuilder &builder, std::string_view text,
+                         float indent, float after) {
+    const std::string cleaned = display_clean_text(text);
+    std::size_t n = cleaned.size();
+    while (n > 0 && (cleaned[n - 1] == '\n' || cleaned[n - 1] == '\r')) {
+        --n;
+    }
+    if (n == 0) {
+        return;
+    }
+    DocumentRun run;
+    run.text = std::string_view(cleaned.data(), n);
+    run.role = TextRole::caption;
+    run.color = ThemeColor::text;
+    run.mono = true;
+    // DocumentBuilder::add_owned_runs 会拷贝 run.text 到 builder 自有存储，字符串生命周期安全。
+    std::vector<DocumentRun> runs;
+    runs.push_back(run);
+    builder.add_owned_runs(std::move(runs), 0.0f, after, indent,
+                           LIBLIUI_UI_DOCUMENT_BLOCK_CODE, 10.0f, 6.0f);
+}
+
 void add_shell_display_blocks(DocumentBuilder &builder, const ShellDisplay &display, 
                               bool expanded) {
     std::string meta;
@@ -2823,24 +2845,26 @@ void add_shell_display_blocks(DocumentBuilder &builder, const ShellDisplay &disp
     };
     if (!display.stdout_text.empty()) {
         const std::string stdout_text = fold_output(display.stdout_text);
+        const bool is_diff = looks_like_unified_diff(stdout_text);
         builder.add("stdout", TextRole::caption, ThemeColor::text_dim,
-                    2.0f, 0.0f, 8.0f);
-        if (looks_like_unified_diff(stdout_text)) {
+                    2.0f, is_diff ? 0.0f : 3.0f, 12.0f);
+        if (is_diff) {
             add_diff_text(builder, stdout_text, 8.0f, 6.0f);
         } else {
-            add_display_text(builder, stdout_text, TextRole::body,
-                             ThemeColor::text, 8.0f, false, 6.0f);
+            // shell 输出逐列对齐关键：必须等宽字体（比例字会让 ps 表格与编译器 ^ 指针错位），
+            // 并放入单个 CODE 样式圆角块与右栏终端卡、Markdown 代码块统一视觉语言。
+            add_mono_code_block(builder, stdout_text, 12.0f, 6.0f);
         }
     }
     if (!display.stderr_text.empty()) {
         const std::string stderr_text = fold_output(display.stderr_text);
+        const bool is_diff = looks_like_unified_diff(stderr_text);
         builder.add("stderr", TextRole::caption, ThemeColor::danger,
-                    2.0f, 0.0f, 8.0f);
-        if (looks_like_unified_diff(stderr_text)) {
+                    2.0f, is_diff ? 0.0f : 3.0f, 12.0f);
+        if (is_diff) {
             add_diff_text(builder, stderr_text, 8.0f, 6.0f);
         } else {
-            add_display_text(builder, stderr_text, TextRole::body,
-                             ThemeColor::text, 8.0f, false, 6.0f);
+            add_mono_code_block(builder, stderr_text, 12.0f, 6.0f);
         }
     }
     if (!display.hint.empty() &&
