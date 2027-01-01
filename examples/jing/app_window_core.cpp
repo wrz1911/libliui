@@ -3614,8 +3614,7 @@ std::optional<Rect> App::session_hover_ellipsis_rect() const {
         for (const SidebarSessionItem &item : items) {
             if (!item.header && item.session_index < sessions.size() &&
                 sessions[item.session_index].id == hit_id) {
-                return Rect{view.x + view.width - 32.0f, row_y + 12.0f,
-                            24.0f, 24.0f};
+                return sidebar_session_ellipsis_rect(view, row_y);
             }
             row_y += item.height;
         }
@@ -6134,17 +6133,17 @@ void App::draw(Canvas &base, const Theme &theme) {
             Rect{center.x, center.y + 72.0f, center.width, 1.0f}, 0.0f,
             ThemeColor::line);
         (void)canvas.fill(
-            Rect{sidebar.x + 14.0f, sidebar.y + 72.0f,
-                 sidebar.width - 28.0f, 1.0f},
+            Rect{sidebar.x, sidebar.y + 72.0f,
+                 sidebar.width, 1.0f},
             0.0f, ThemeColor::line);
         (void)canvas.fill(
             Rect{right.x + 14.0f, right.y + 72.0f, right.width - 28.0f,
                  1.0f},
             0.0f, ThemeColor::line);
 
-        (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 42.0f,
+        (void)canvas.draw_text(sidebar.x + 16.0f, sidebar.y + 42.0f,
                                "景", TextRole::display, ThemeColor::text);
-        (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 60.0f,
+        (void)canvas.draw_text(sidebar.x + 16.0f, sidebar.y + 60.0f,
                                "实现愿望的窗口", TextRole::caption,
                                ThemeColor::text_dim);
         libliui::ui::ButtonDesc new_chat;
@@ -6157,13 +6156,24 @@ void App::draw(Canvas &base, const Theme &theme) {
                                        new_chat, "jing.new_chat");
         const std::string sidebar_heading =
             search_active() ? std::string("搜索") : std::string("会话");
-        (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 146.0f,
+        float heading_baseline = sidebar_export_rect().y + 18.0f;
+        if (const auto hs = canvas.text_style(TextRole::label,
+                                              ThemeColor::text_dim)) {
+            if (const auto hm = canvas.base().text_metrics(*hs)) {
+                const float lh = hm->line_height > 0.0f ? hm->line_height
+                                                        : 19.0f;
+                // 与 button.cpp 内部 label 基线公式一致，确保与右侧导出/分支共线。
+                heading_baseline = sidebar_export_rect().y +
+                    (sidebar_export_rect().height - lh) * 0.5f + hm->ascent;
+            }
+        }
+        (void)canvas.draw_text(sidebar.x + 14.0f, heading_baseline,
                                sidebar_heading, TextRole::label,
                                ThemeColor::text_dim);
         {
             libliui::ui::ButtonDesc export_button;
             export_button.label = "导出";
-            export_button.kind = libliui::ui::ButtonKind::secondary;
+            export_button.kind = libliui::ui::ButtonKind::ghost;
             export_button.height = 26.0f;
             export_button.state =
                 (busy_ || !session_store)
@@ -6175,7 +6185,7 @@ void App::draw(Canvas &base, const Theme &theme) {
         {
             libliui::ui::ButtonDesc fork_button;
             fork_button.label = "分支";
-            fork_button.kind = libliui::ui::ButtonKind::secondary;
+            fork_button.kind = libliui::ui::ButtonKind::ghost;
             fork_button.height = 26.0f;
             fork_button.state =
                 (busy_ || !session_store || entries.empty())
@@ -6238,67 +6248,30 @@ void App::draw(Canvas &base, const Theme &theme) {
                 search_caret_rect_ = Rect{};
             }
             const Rect scope = sidebar_search_scope_rect();
-            (void)canvas.fill(
-                scope, 8.0f,
+            const std::string scope_label =
+                search_current_only_ ? "当前" : "全部";
+            if (search_current_only_) {
+                (void)canvas.base().fill_rect(
+                    scope, jing_theme_custom_color(
+                               theme, "accent_soft",
+                               libliui::core::Color{0.88f, 0.95f, 0.94f, 1.0f}),
+                    8.0f);
+            } else if (view_state_.pointer_inside &&
+                       contains(scope, view_state_.pointer_x,
+                                view_state_.pointer_y)) {
+                (void)canvas.fill(scope, 8.0f, ThemeColor::hover);
+            }
+            const ThemeColor scope_color =
                 search_current_only_ ? ThemeColor::accent
-                                     : ThemeColor::fill);
-            (void)canvas.stroke(scope, 8.0f, 1.0f,
-                                ThemeColor::line);
-            (void)canvas.draw_text(
-                scope.x + 8.0f, scope.y + 19.0f,
-                search_current_only_ ? "当前" : "全部",
-                TextRole::caption,
-                search_current_only_ ? ThemeColor::on_accent
-                                     : ThemeColor::text_dim);
+                                     : ThemeColor::text_dim;
+            const auto scope_w =
+                canvas.measure_text(scope_label, TextRole::caption,
+                                    scope_color);
+            const float sx = scope.x + std::max(
+                0.0f, (scope.width - (scope_w ? *scope_w : 24.0f)) * 0.5f);
+            (void)canvas.draw_text(sx, scope.y + 19.0f, scope_label,
+                                   TextRole::caption, scope_color);
         }
-
-        // FE-04 文本宽度精确截断：ui::List 内部 draw_text 不做省略号，需宿主按可用宽度截断。
-        const auto fit_line = [&](const std::string &text, float max_w,
-                                  TextRole role) -> std::string {
-            if (max_w <= 12.0f || text.empty()) {
-                return text.empty() ? std::string() : std::string("…");
-            }
-            const auto full_w =
-                canvas.measure_text(text, role, ThemeColor::text);
-            if (full_w && *full_w <= max_w) {
-                return text;
-            }
-            std::vector<std::size_t> offsets;
-            offsets.reserve(text.size() + 1);
-            for (std::size_t i = 0; i < text.size(); ++i) {
-                if ((static_cast<unsigned char>(text[i]) & 0xC0u) != 0x80u) {
-                    offsets.push_back(i);
-                }
-            }
-            offsets.push_back(text.size());
-            if (offsets.size() <= 2) {
-                return "…";
-            }
-            std::size_t lo = 1;
-            std::size_t hi = offsets.size() - 1;
-            std::size_t best = 0;
-            while (lo <= hi) {
-                const std::size_t mid = (lo + hi) / 2;
-                const std::size_t byte_end = offsets[mid];
-                const std::string cand =
-                    text.substr(0, byte_end) + "…";
-                const auto w = canvas.measure_text(cand, role,
-                                                   ThemeColor::text);
-                if (w && *w <= max_w) {
-                    best = mid;
-                    lo = mid + 1;
-                } else {
-                    if (mid == 0) {
-                        break;
-                    }
-                    hi = mid - 1;
-                }
-            }
-            if (best == 0) {
-                return "…";
-            }
-            return text.substr(0, offsets[best]) + "…";
-        };
 
         const Rect session_view = layout.session_viewport;
         const bool searching = search_active();
@@ -6324,10 +6297,6 @@ void App::draw(Canvas &base, const Theme &theme) {
             std::clamp(sidebar_scroll_target_, 0.0f,
                        max_sidebar_scroll);
         (void)canvas.base().push_clip(session_view);
-        const float list_x = session_view.x - 4.0f;
-        const float list_w = session_view.width + 8.0f;
-        // List 有 icon 时文本起点相对 list rect 为 46px，行右边距 16px。
-        const float base_text_max_w = list_w - 62.0f;
 
         if (searching) {
             if (search_hits_.empty()) {
@@ -6338,33 +6307,22 @@ void App::draw(Canvas &base, const Theme &theme) {
                 (void)libliui::ui::draw_label(
                     canvas,
                     {session_view.x + 10.0f, session_view.y + 8.0f,
-                     session_view.width - 20.0f, 22.0f},
+                    session_view.width - 20.0f, 22.0f},
                     empty);
             } else {
                 const float pitch = search_result_height;
                 const int total = static_cast<int>(search_hits_.size());
-                const int raw_first = static_cast<int>(std::floor(
-                    (sidebar_scroll_) / pitch));
-                const int first =
-                    std::clamp(raw_first - 1, 0, std::max(0, total - 1));
-                int last = static_cast<int>(std::ceil(
-                    (sidebar_scroll_ + session_view.height) / pitch)) + 1;
-                last = std::clamp(last, first, total);
+                const int first = std::clamp(
+                    static_cast<int>(std::floor(sidebar_scroll_ / pitch)),
+                    0, std::max(0, total - 1));
+                const int last = std::clamp(
+                    static_cast<int>(std::ceil(
+                        (sidebar_scroll_ + session_view.height) / pitch)) + 1,
+                    first, total);
                 if (last > first) {
-                    const std::size_t cap_n =
-                        static_cast<std::size_t>(last - first);
-                    std::vector<std::string> labels, details, icons;
-                    labels.reserve(cap_n);
-                    details.reserve(cap_n);
-                    icons.reserve(cap_n);
-                    std::vector<libliui::ui::ListItemFlag> flags;
-                    flags.reserve(cap_n);
-                    std::vector<libliui::ui::ListItem> rows;
-                    rows.reserve(cap_n);
                     const float ptr_y = view_state_.pointer_y;
                     const bool ptr_in = view_state_.pointer_inside &&
                         contains(session_view, view_state_.pointer_x, ptr_y);
-                    int hovered_local = -1;
                     for (int i = first; i < last; ++i) {
                         const jing::SessionSearchHit &hit =
                             search_hits_[static_cast<std::size_t>(i)];
@@ -6387,54 +6345,28 @@ void App::draw(Canvas &base, const Theme &theme) {
                         const bool current =
                             session_store &&
                             hit.session_id == session_store->current_id();
-                        labels.push_back(fit_line(
-                            session_title + " · " + event_title,
-                            base_text_max_w, TextRole::label));
-                        details.push_back(fit_line(meta, base_text_max_w,
-                                                   TextRole::caption));
-                        icons.emplace_back("message-square");
-                        flags.push_back(
-                            current ? libliui::ui::ListItemFlag::selected
-                                    : libliui::ui::ListItemFlag::none);
-                        const std::size_t local = labels.size() - 1;
                         const float row_screen_y =
                             session_view.y - sidebar_scroll_ +
                             static_cast<float>(i) * pitch;
-                        if (ptr_in && ptr_y >= row_screen_y &&
-                            ptr_y < row_screen_y + pitch) {
-                            hovered_local = static_cast<int>(local);
-                        }
+                        SidebarRowStyleInput row_in;
+                        row_in.label = session_title + " · " + event_title;
+                        row_in.detail = std::move(meta);
+                        row_in.icon = "message-square";
+                        row_in.selected = current;
+                        row_in.hovered = ptr_in && ptr_y >= row_screen_y &&
+                            ptr_y < row_screen_y + pitch;
+                        draw_sidebar_row(canvas, theme, session_view,
+                                         row_screen_y, row_in);
                     }
-                    for (std::size_t k = 0; k < labels.size(); ++k) {
-                        rows.push_back(libliui::ui::ListItem{
-                            labels[k], details[k], icons[k], flags[k]});
-                    }
-                    const float first_row_screen_y =
-                        session_view.y - sidebar_scroll_ +
-                        static_cast<float>(first) * pitch;
-                    const Rect lrect{
-                        list_x, first_row_screen_y - 8.0f, list_w,
-                        static_cast<float>(last - first) * pitch + 16.0f};
-                    libliui::ui::ListDesc ldesc;
-                    ldesc.items = rows;
-                    ldesc.hovered = hovered_local;
-                    ldesc.focused = -1;
-                    (void)libliui::ui::draw_list(canvas, lrect, ldesc);
                 }
             }
         } else {
-            // 按 header 分段渲染，每段仅把可视窗口子集交给 ui::List（分组标题 30px + 会话行 48px）。
+            // 扁平分组渲染：分组标题 30px、会话逻辑步距 48px（与 sidebar_session_at / World bounds 一致）。
+            float cursor_y = session_view.y - sidebar_scroll_;
             std::size_t pos = 0;
             while (pos < session_items.size()) {
                 if (session_items[pos].header) {
-                    const float header_top =
-                        session_view.y - sidebar_scroll_ + [&]() {
-                            float acc = 0.0f;
-                            for (std::size_t j = 0; j < pos; ++j) {
-                                acc += session_items[j].height;
-                            }
-                            return acc;
-                        }();
+                    const float header_top = cursor_y;
                     if (header_top + session_items[pos].height >=
                             session_view.y &&
                         header_top <=
@@ -6442,131 +6374,59 @@ void App::draw(Canvas &base, const Theme &theme) {
                         libliui::ui::LabelDesc header;
                         header.text = session_items[pos].label;
                         header.role = TextRole::caption;
-                        header.color = ThemeColor::text_dim;
+                        header.color = ThemeColor::faint;
                         (void)libliui::ui::draw_label(
                             canvas,
-                            {session_view.x + 8.0f, header_top + 4.0f,
-                             session_view.width - 16.0f, 22.0f},
+                            {session_view.x + 16.0f, header_top + 4.0f,
+                             session_view.width - 32.0f, 22.0f},
                             header);
                     }
+                    cursor_y += session_items[pos].height;
                     ++pos;
                     continue;
                 }
-                std::size_t seg_end = pos;
-                float seg_start_offset = 0.0f;
-                for (std::size_t j = 0; j < pos; ++j) {
-                    seg_start_offset += session_items[j].height;
-                }
-                float seg_h = 0.0f;
-                while (seg_end < session_items.size() &&
-                       !session_items[seg_end].header) {
-                    seg_h += session_items[seg_end].height;
-                    ++seg_end;
-                }
-                const float seg_top_screen =
-                    session_view.y - sidebar_scroll_ + seg_start_offset;
-                const float seg_bottom_screen = seg_top_screen + seg_h;
-                if (seg_bottom_screen >= session_view.y &&
-                    seg_top_screen <=
-                        session_view.y + session_view.height) {
-                    // 段内每项高度均为 48（ui::List 固定行高）。
-                    const float pitch = 48.0f;
-                    const int seg_count = static_cast<int>(
-                        (seg_end - pos));
-                    const float rel_top = session_view.y - seg_top_screen;
-                    const float rel_bottom =
-                        session_view.y + session_view.height - seg_top_screen;
-                    const int first = std::clamp(
-                        static_cast<int>(std::floor(rel_top / pitch)) - 1,
-                        0, std::max(0, seg_count - 1));
-                    const int last = std::clamp(
-                        static_cast<int>(std::ceil(rel_bottom / pitch)) + 1,
-                        first, seg_count);
-                    if (last > first) {
-                        const std::size_t cap_n =
-                            static_cast<std::size_t>(last - first);
-                        std::vector<std::string> labels, details, icons;
-                        labels.reserve(cap_n);
-                        details.reserve(cap_n);
-                        icons.reserve(cap_n);
-                        std::vector<libliui::ui::ListItemFlag> flags;
-                        flags.reserve(cap_n);
-                        std::vector<libliui::ui::ListItem> rows;
-                        rows.reserve(cap_n);
-                        const bool ptr_in = view_state_.pointer_inside &&
-                            contains(session_view, view_state_.pointer_x,
-                                     view_state_.pointer_y);
-                        int hovered_local = -1;
-                        for (int k = first; k < last; ++k) {
-                            const SidebarSessionItem &item =
-                                session_items[pos +
-                                              static_cast<std::size_t>(k)];
-                            if (item.session_index >= sessions.size()) {
-                                continue;
-                            }
-                            const jing::SessionSummary &summary =
-                                sessions[item.session_index];
-                            const std::string title =
-                                summary.title.empty() ? "新对话"
-                                                      : summary.title;
-                            std::string meta =
-                                (summary.parent_id.empty()
-                                     ? std::string()
-                                     : std::string("分支 · ")) +
-                                std::to_string(summary.entry_count) +
-                                " 条 · " +
-                                session_time_label(summary.updated_at);
-                            if (session_is_running_background(summary.id)) {
-                                meta += " · 运行中";
-                            }
-                            const bool selected =
-                                session_store &&
-                                summary.id == session_store->current_id();
-                            const std::size_t local = labels.size();
-                            const float row_screen_y =
-                                seg_top_screen + static_cast<float>(k) * pitch;
-                            const bool row_hov =
-                                ptr_in && view_state_.pointer_y >= row_screen_y &&
-                                view_state_.pointer_y < row_screen_y + pitch;
-                            const float detail_w =
-                                row_hov ? base_text_max_w - 30.0f
-                                        : base_text_max_w;
-                            labels.push_back(fit_line(title, base_text_max_w,
-                                                      TextRole::label));
-                            details.push_back(fit_line(detail_w > 0.0f ? meta : meta,
-                                                       detail_w, TextRole::caption));
-                            icons.emplace_back(
-                                summary.parent_id.empty()
-                                    ? "message-square"
-                                    : "corner-down-right");
-                            flags.push_back(
-                                selected
-                                    ? libliui::ui::ListItemFlag::selected
-                                    : libliui::ui::ListItemFlag::none);
-                            if (row_hov) {
-                                hovered_local = static_cast<int>(local);
-                            }
-                        }
-                        for (std::size_t k = 0; k < labels.size(); ++k) {
-                            rows.push_back(libliui::ui::ListItem{
-                                labels[k], details[k], icons[k], flags[k]});
-                        }
-                        const std::size_t actual_n = labels.size();
-                        if (actual_n > 0) {
-                            const float first_row_screen_y =
-                                seg_top_screen + static_cast<float>(first) * pitch;
-                            const Rect lrect{
-                                list_x, first_row_screen_y - 8.0f, list_w,
-                                static_cast<float>(actual_n) * pitch + 16.0f};
-                            libliui::ui::ListDesc ldesc;
-                            ldesc.items = rows;
-                            ldesc.hovered = hovered_local;
-                            ldesc.focused = -1;
-                            (void)libliui::ui::draw_list(canvas, lrect, ldesc);
-                        }
+                while (pos < session_items.size() &&
+                       !session_items[pos].header) {
+                    const SidebarSessionItem &item = session_items[pos];
+                    const float row_h = item.height;
+                    const float row_top = cursor_y;
+                    cursor_y += row_h;
+                    ++pos;
+                    if (row_top + row_h < session_view.y ||
+                        row_top > session_view.y + session_view.height) {
+                        continue;
                     }
+                    if (item.session_index >= sessions.size()) {
+                        continue;
+                    }
+                    const jing::SessionSummary &summary =
+                        sessions[item.session_index];
+                    SidebarRowStyleInput row_in;
+                    row_in.label = summary.title.empty()
+                        ? std::string("新对话") : summary.title;
+                    row_in.detail =
+                        (summary.parent_id.empty()
+                             ? std::string()
+                             : std::string("分支 · ")) +
+                        std::to_string(summary.entry_count) + " 条 · " +
+                        session_time_label(summary.updated_at);
+                    if (session_is_running_background(summary.id)) {
+                        row_in.detail += " · 运行中";
+                    }
+                    row_in.icon = summary.parent_id.empty()
+                        ? "message-square" : "corner-down-right";
+                    row_in.selected = session_store &&
+                        summary.id == session_store->current_id();
+                    row_in.hovered = view_state_.pointer_inside &&
+                        contains(session_view, view_state_.pointer_x,
+                                 view_state_.pointer_y) &&
+                        view_state_.pointer_y >= row_top &&
+                        view_state_.pointer_y < row_top + row_h;
+                    row_in.depth = item.depth;
+                    row_in.reserve_trailing = row_in.hovered;
+                    draw_sidebar_row(canvas, theme, session_view,
+                                     row_top, row_in);
                 }
-                pos = seg_end;
             }
         }
         (void)canvas.base().pop_clip();
@@ -6574,8 +6434,8 @@ void App::draw(Canvas &base, const Theme &theme) {
         if (const auto action_rect = session_hover_ellipsis_rect()) {
             libliui::ui::IconButtonDesc ib;
             ib.icon = "ellipsis";
-            ib.size = 24.0f;
-            ib.icon_size = 14.0f;
+            ib.size = action_rect->width;
+            ib.icon_size = 13.0f;
             if (view_state_.pointer_inside &&
                 contains(*action_rect, view_state_.pointer_x,
                          view_state_.pointer_y)) {
@@ -6775,8 +6635,7 @@ void App::draw(Canvas &base, const Theme &theme) {
         permission_mb.label = permission_label_shown;
         permission_mb.icon =
             perm_mode == jing::PermissionMode::read_only ? "lock" : "lock-open";
-        permission_mb.kind = permission_menu_open_ ? libliui::ui::ButtonKind::secondary
-                                                  : libliui::ui::ButtonKind::tonal;
+        permission_mb.kind = libliui::ui::ButtonKind::secondary;
         permission_mb.height = toolbar_perm.height;
         (void)draw_tracked_menu_button(canvas, toolbar_perm, permission_mb,
                                        "jing.permission");
@@ -6816,8 +6675,7 @@ void App::draw(Canvas &base, const Theme &theme) {
             std::max(20.0f, toolbar_model.width - 76.0f), TextRole::label);
         model_mb.label = model_label_shown;
         model_mb.icon = "sparkles";
-        model_mb.kind = model_menu_open_ ? libliui::ui::ButtonKind::secondary
-                                        : libliui::ui::ButtonKind::tonal;
+        model_mb.kind = libliui::ui::ButtonKind::secondary;
         model_mb.height = toolbar_model.height;
         (void)draw_tracked_menu_button(canvas, toolbar_model, model_mb,
                                        "jing.model");

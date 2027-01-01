@@ -200,7 +200,7 @@ libliui 的公共边界用 ABI 方法论维护：公共头、符号、结构字�
 
 <p align="center"><img src="docs/images/jing-ui-dark.png" alt="景的深色主题界面" width="92%"></p>
 
-<p align="center"><sub>景的深色主题（Paper / Obsidian 两套主题与系统亮暗跟随）——像可以由应用生成，法仍出自同一个框架。</sub></p>
+<p align="center"><sub>景的深色主题（「墨渊 · 青瓷」与浅色「清纸 · 青瓷」双主题，支持跟随系统亮暗）——像可以由应用生成，法仍出自同一个框架。</sub></p>
 
 景已经是可以真实运行的应用段：支持跟随系统亮暗与浅色/深色切换的原生三栏界面（可拖拽调宽分栏、右栏折叠、卡片式消息/思考/工具与吸底审批、菜单与确认对话框、Toast/Tooltip 反馈），模型对话（DeepSeek / Kimi，含前缀缓存、Kimi Batch 与按模型能力自动开启的原生视觉看图、Files API 图片复用、PDF/Office 文档解析问答与联网搜索/网页抓取），以及目标自动续轮、`ask_user_question`、定时器、异步 jobs、记忆与待办面板、操作账本与冷归档。外部 Agent 可以通过 `--agency` 观察和控制，也可以通过 `--mode rpc` 连接无窗口的 JSONL 会话接口。项目定义、边界和运行方式见 [docs/JING.md](docs/JING.md)，多模态细节见 [MULTIMODAL.md](docs/MULTIMODAL.md)。
 

@@ -1,6 +1,7 @@
 #include "app_ui_common.hpp"
 #include <libliui/ui/layout.hpp>
 #include <libliui/ui/icon.hpp>
+#include <libliui/ui/theme.h>
 #include "app_view_state.hpp"
 
 namespace jing::app {
@@ -4203,6 +4204,9 @@ void polish_entry_code_headers(
         for (std::size_t r = 0; r < head_b.runs.size(); ++r) {
             if (head_b.runs[r].link.starts_with("jing-copy-code:")) {
                 has_code_link = true;
+                // 与景内其他文字链接（复制/导出/展开）统一：保留 accent 色与点击，去掉下划线，
+                // 避免链接下划线与头栏卡片下边框首尾粘连成“语言名也带下划线”的错觉。
+                const_cast<DocumentRun &>(head_b.runs[r]).underline = false;
                 break;
             }
         }
@@ -4211,12 +4215,12 @@ void polish_entry_code_headers(
         }
         head_b.style = LIBLIUI_UI_DOCUMENT_BLOCK_CODE;
         head_b.pad_x = 12.0f;
-        head_b.pad_y = 5.0f;
-        head_b.spacing_after = 0.0f;
+        head_b.pad_y = 6.5f;
+        head_b.spacing_after = 2.0f;
         head_b.indent = code_b.indent;
         blocks[i].pad_x = 12.0f;
         blocks[i].pad_y = 9.0f;
-        blocks[i].spacing_before = 0.0f;
+        blocks[i].spacing_before = 2.0f;
     }
 }
 
@@ -4270,6 +4274,109 @@ LayoutSnapshot compute_layout_snapshot(float win_w, float win_h,
                                snap.sidebar.width, 38.0f};
     snap.status_label = status_label_rect();
     return snap;
+}
+
+libliui::core::Color jing_theme_custom_color(
+    const libliui::ui::Theme &theme, std::string_view name,
+    libliui::core::Color fallback) {
+    if (name.empty() || name.size() > 0xFFFFFFFFu) {
+        return fallback;
+    }
+    libliui_color out{};
+    if (libliui_ui_theme_custom_color(
+            theme.native_handle(), name.data(),
+            static_cast<std::uint32_t>(name.size()), &out) !=
+        LIBLIUI_RESULT_OK) {
+        return fallback;
+    }
+    return libliui::core::Color{out.r, out.g, out.b, out.a};
+}
+
+Rect sidebar_session_row_visual_rect(const Rect &view, float row_top) {
+    return Rect{view.x + 4.0f, row_top + 2.0f,
+                std::max(0.0f, view.width - 8.0f), 44.0f};
+}
+
+Rect sidebar_session_ellipsis_rect(const Rect &view, float row_top) {
+    const Rect vis = sidebar_session_row_visual_rect(view, row_top);
+    return Rect{vis.x + vis.width - 26.0f, vis.y + 11.0f, 22.0f, 22.0f};
+}
+
+void draw_sidebar_row(const libliui::ui::Canvas &canvas,
+                      const libliui::ui::Theme &theme,
+                      const Rect &view, float row_top,
+                      const SidebarRowStyleInput &row) {
+    constexpr float kRowRadius = 8.0f;
+    constexpr float kIconSize = 16.0f;
+    const Rect vis = sidebar_session_row_visual_rect(view, row_top);
+    if (vis.width <= 8.0f || vis.height <= 4.0f) {
+        return;
+    }
+    if (row.selected) {
+        (void)canvas.base().fill_rect(
+            vis, jing_theme_custom_color(theme, "accent_soft",
+                libliui::core::Color{0.88f, 0.95f, 0.94f, 1.0f}), kRowRadius);
+    } else if (row.hovered) {
+        (void)canvas.fill(vis, kRowRadius, ThemeColor::hover);
+    }
+
+    const int safe_depth = std::clamp(row.depth, 0, 4);
+    const float indent = static_cast<float>(safe_depth) * 14.0f;
+    const float icon_x = vis.x + 12.0f + indent;
+    if (!row.icon.empty()) {
+        const float icon_y = vis.y + (vis.height - kIconSize) * 0.5f;
+        (void)canvas.draw_icon(row.icon,
+            Rect{icon_x, icon_y, kIconSize, kIconSize},
+            row.selected ? ThemeColor::accent : ThemeColor::text_dim);
+    }
+    const float text_x = row.icon.empty()
+        ? (icon_x) : (icon_x + kIconSize + 9.0f);
+    // 预留 ellipsis 时右界比按钮左缘（vis.right-26）再左让 8px，确保不压字。
+    const float right_edge = row.reserve_trailing
+        ? (vis.x + vis.width - 34.0f) : (vis.x + vis.width - 12.0f);
+    const float max_w = std::max(24.0f, right_edge - text_x);
+
+    float lh_l = 19.0f, asc_l = 14.5f, desc_l = 3.5f;
+    const auto style_l = canvas.text_style(TextRole::label, ThemeColor::text);
+    if (style_l) {
+        const auto m_l = canvas.base().text_metrics(*style_l);
+        if (m_l) {
+            lh_l = m_l->line_height > 0.0f ? m_l->line_height : 19.0f;
+            asc_l = m_l->ascent;
+            desc_l = m_l->descent;
+        }
+    }
+
+    const bool has_detail = !row.detail.empty();
+    float lh_d = 17.0f, asc_d = 12.0f, desc_d = 3.0f;
+    if (has_detail) {
+        const auto style_d = canvas.text_style(TextRole::caption, ThemeColor::text_dim);
+        if (style_d) {
+            const auto m_d = canvas.base().text_metrics(*style_d);
+            if (m_d) {
+                lh_d = m_d->line_height > 0.0f ? m_d->line_height : 17.0f;
+                asc_d = m_d->ascent;
+                desc_d = m_d->descent;
+            }
+        }
+    }
+    const auto baseline_of = [](float top, float lh, float asc, float desc) {
+        return top + (lh - asc - desc) * 0.5f + asc;
+    };
+    const float total_h = lh_l + (has_detail ? (2.0f + lh_d) : 0.0f);
+    const float top = vis.y + std::max(0.0f, (vis.height - total_h) * 0.5f);
+
+    const std::string label_cut =
+        fit_text_to_width(canvas, row.label, max_w, TextRole::label);
+    (void)canvas.draw_text(text_x, baseline_of(top, lh_l, asc_l, desc_l),
+                           label_cut, TextRole::label, ThemeColor::text);
+    if (has_detail) {
+        const std::string detail_cut =
+            fit_text_to_width(canvas, row.detail, max_w, TextRole::caption);
+        (void)canvas.draw_text(
+            text_x, baseline_of(top + lh_l + 2.0f, lh_d, asc_d, desc_d),
+            detail_cut, TextRole::caption, ThemeColor::text_dim);
+    }
 }
 
 std::string fit_text_to_width(const libliui::ui::Canvas &canvas,

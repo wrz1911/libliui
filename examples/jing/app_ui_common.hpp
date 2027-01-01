@@ -434,6 +434,30 @@ Rect input_field_rect_for_metrics(float w, float h, int line_count, float line_h
 std::string fit_text_to_width(const libliui::ui::Canvas &canvas,
                               std::string_view text, float max_w,
                               TextRole role);
+
+// 左栏会话/搜索结果行扁平自绘：不套 ui::List 浮层托盘，保持 48px 逻辑步距与命中/World bounds 不变。
+struct SidebarRowStyleInput {
+    std::string label;
+    std::string detail;
+    std::string icon;
+    bool selected = false;
+    bool hovered = false;
+    int depth = 0;
+    bool reserve_trailing = false;
+};
+
+libliui::core::Color jing_theme_custom_color(
+    const libliui::ui::Theme &theme, std::string_view name,
+    libliui::core::Color fallback);
+
+// 可视行背景矩形：与左右 14px 侧栏内容网格对齐（view.x+4 至 view.right-4），上下各留 2px 呼吸间隙。
+Rect sidebar_session_row_visual_rect(const Rect &view, float row_top);
+// 行右侧悬停 ellipsis 按钮矩形：垂直居中于可视行，绘制、点击命中与避让宽度共用。
+Rect sidebar_session_ellipsis_rect(const Rect &view, float row_top);
+void draw_sidebar_row(const libliui::ui::Canvas &canvas,
+                      const libliui::ui::Theme &theme,
+                      const Rect &view, float row_top,
+                      const SidebarRowStyleInput &row);
 Rect input_panel_rect_for(float w, float h);
 Rect input_field_rect_for(float w, float h);
 float composer_panel_width();

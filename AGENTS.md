@@ -693,12 +693,15 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     `libliui::ui::ThemeSet` 存 `"jing-light"`/`"jing-dark"` 两套不可变 `Theme`）。构建用 `Theme::create(ThemeKind::light/dark)`
     后链式 `with_color`/`with_custom_color`（返回 `std::expected<Theme>`，辅助函数按值 move 链式传递避免 `Theme` 拷贝限制）；
     自定义色含 `"brand"`、`"accent_soft"`、`"code_bg"`。
-  - **红灰渐变根源与去法（不改公共库 `button.cpp`）**：`src/ui/public/button.cpp:164` 的 `ButtonKind::primary` 默认画
-    `fill_gradient(ThemeColor::accent, ThemeColor::press)`——默认 `press` 偏灰粉导致红→灰渐变。景在 `jing-light` 把
-    `accent` 设为暖朱橙 `#C84A2E`、`press` 设为**同色相深一档的 `#B63E25`**，在 `jing-dark` 把 `accent` 提亮为 `#E86A4C`、
-    `press` 设为同色深档 `#D4583B`，使渐变成为**同色系细腻暖色微渐变**，同时避免污染其它控件 `press` 变灰的问题。
-    深色 `bg #131518`/`surface #1A1D22`/`elevated #23272E`（亮度抬升分层非纯黑反色）、`text #E6E8EC`/`text_dim #A0A7B4`、
-    **`on_accent #1D120D`**（亮 accent 配深字高对比，对应 Material 3 dark onPrimary 规范；浅色 `on_accent` 为白）。
+  - **青瓷双主题色板与扁平按钮（2027-01-01 起替代原临时朱橙 `#C84A2E`/`#E86A4C`）**：用户明确原红色只是开发期临时色，
+    现 `jing-light` 为「清纸·青瓷」（`bg #F1F4F6`/`surface #F8FAFB`/`elevated #FFFFFF`、`accent #0D7A72`、`on_accent #FFFFFF`、
+    `accent_soft #E0F2EF`、`hover #E2EBEF`、`fill #EDF2F5`），`jing-dark` 为「墨渊·青瓷」（`bg #10151A`/`surface #161C22`/
+    `elevated #1D252D`、`accent #53BFB3`、`on_accent #0B1F1D` 深字高对比、`accent_soft #193633`、`hover #232F39`、`fill #232D36`），
+    `radius` 统一 metric 8.0f（按钮/搜索框圆角改取 `radius` 本身而非 `radius*2` 药丸形）。
+    **公共 `src/ui/public/button.cpp` 已改（零 ABI 变更）**：去掉按钮投影与 primary/secondary 渐变（纯色填充）、仅 secondary 画
+    1px `BORDER` 边；修复旧版对全部 kind 在 hover/press 铺不透明 `HOVER`/`PRESS` 导致 primary 白字落浅底失读、tonal 丢雾底的缺陷——
+    现 primary/danger 叠半透明黑（hover 0.08 / press 0.16），tonal 叠同色相 `ACCENT` 雾度，ghost/secondary 用 `HOVER`（press 再叠 0.05 黑）；
+    `icon_button` pressed 底色改用 `HOVER`（不再用深 `PRESS` 配深图标）。`test_button_wayland` 已实跑通过。
     前人经验来源：暗色非反色与语义 token 设计（<https://zeroheight.com/learn/implementing-dark-mode-with-design-tokens/>、
     <https://m3.material.io/styles/color/system/how-the-system-works>）。
   - **关键接口参数易错点**：`Application::read_color_scheme()` 是 **static** 返回 `std::expected<uint32_t>`；宏值是
@@ -806,7 +809,7 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     `archive`（`folder`，label 冷归档）、`operations`（`list-ordered`，label 账本），第 1 行（`y=height-52`）`memory`
     （`sparkles`，label 记忆）、`settings`（`settings`，label 设置），四个都传了 `action_node`（`jing.archive`/`jing.operations`/
     `jing.memory`/`jing.settings`）供 Tab 焦点 invoke。`sidebar_session_viewport()` 高度改为 `max(80, sidebar.height-314)`。
-  - **`ui::List` 分段虚拟化**：非 header 会话行 `SidebarSessionItem.height` 改为 `48.0f`（`sidebar_session_at` 与 World `jing.session.*`
+  - **`ui::List` 分段虚拟化**（2027-01-01 青瓷打磨起左栏已改应用层 `draw_sidebar_row` 扁平自绘、不再调 `draw_list`，以下 `lrect`/`ListItem` 细节仅留作历史与库级 `ui::List` 参考；行高 48、header 30 的步距与命中/World bounds 口径仍有效）：非 header 会话行 `SidebarSessionItem.height` 改为 `48.0f`（`sidebar_session_at` 与 World `jing.session.*`
     bounds 都按 `item.height` 累加自动同步）；`search_result_height` 改为 `48.0f`（`sidebar_search_result_at`、`sidebar_max_scroll`
     与 `jing.search_result.*` bounds 自动同步）。绘制按 header 切段，每段只把可视范围 ±1 行缓冲子集传给 `draw_list`，
     `list_rect = {session_view.x-4, first_row_screen_y-8, session_view.width+8, n*48+16}`（第 k 行屏幕 y = `first_row_screen_y + k*48`）。
@@ -819,8 +822,34 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     `moved`（位移 >2px）时才 `session_store->set_app_setting("sidebar_width"/"right_width", px)` 落盘；双击把手清偏好为 `"0"` 回默认宽；
     首次 `prepare_frame_data` 从 `app_setting` 读取（`try/catch` 防脏值）。拖拽中 move/release 在 `handle_pointer` 顶部拦截处理，
     非拖拽左键 press 在 `press left` 门槛后第一行处理，hover 更新在非拖拽 `move` 分支。
-  - **悬停 `ellipsis` 动作**：`session_hover_ellipsis_rect()` 在当前鼠标所在会话行右侧给出 24×24 区域并画 `icon_button("ellipsis")`，
+  - **悬停 `ellipsis` 动作**：`session_hover_ellipsis_rect()` 在当前鼠标所在会话行右侧给出矩形区域并画 `icon_button("ellipsis")`，
     点击它打开与右键完全相同的 `session_context_menu_`（不切换会话）。
+
+- 景左栏扁平融合与青瓷主题打磨事实（2027-01-01，已完成定点验证）：
+  - **前人经验来源（调研后采用，非撞墙后查）**：① Linear 官方 UI 重设计 <https://linear.app/now/how-we-redesigned-the-linear-ui>
+    （Line over depth：结构面用低对比 1px 分隔线而非阴影，阴影只留给真正浮动的菜单；Sidebar alignments：label/icon/button 垂直水平
+    严格对齐，壳层安静不抢内容注意力）——对应本项目侧栏 `ui::List` 硬编码阴影+elevated 托盘在灰底上像浮层、选中橙色大胶囊过抢的根因；
+    ② VS Code 官方 Color Theme Reference <https://code.visualstudio.com/api/references/theme-color>（`list.hoverBackground`、
+    `activeSelectionBackground` 以背景色区分选中、文字保持前景灰阶而非反白）——对应把选中标题从 `on_accent` 反白改回 `text`、
+    副标题保持 `text_dim`；③ Zed `project_panel` PR #23403 <https://github.com/zed-industries/zed/pull/23403>（非聚焦项边框与背景
+    同色不画可见边框）——对应「导出」「分支」改 `ghost` 无边框与列表行无描边。
+  - **左栏绘制事实**：非搜索与搜索态统一调 `app_ui_common` 的 `draw_sidebar_row`（扁平静默融入侧栏、选中填自定义 `accent_soft`
+    + `accent` 16px 图标 + `text`/`text_dim` 字、hover 填 `hover`），分支行按 `min(depth,4)*14` 缩进（`corner-down-right` 图标）。
+    可视背景矩形纯函数 `sidebar_session_row_visual_rect`（`view.x+4`、宽 `view.width-8`、高 44、`row_top+2`，左右恰与
+    `new_chat`/`search_field` 的 `sb_x+14` 对齐），ellipsis 矩形 `sidebar_session_ellipsis_rect`（22×22 垂直居中于可视行，
+    `vis.right-26` 起）供绘制、`session_hover_ellipsis_rect` 与 hover 文字避让宽度三方共用；**逻辑步距仍 48、header 仍 30，
+    `LayoutSnapshot` 坐标未动**，所以契约 bounds 点击测试全过。搜索 scope「全部/当前」去描边改透明/柔雾底，「会话」标题基线按
+    `button.cpp` 的 `y+(h-lh)*0.5+ascent` 公式与右侧按钮文字像素级共线；Composer 权限/模型菜单常态改 `secondary`。
+  - **LAP 抓图慢一拍的坑（已实证，勿再误判为绘制 bug）**：`AgencyFrameSnapshot`（`examples/common/agency_frame_snapshot.hpp`）
+    按契约返回最近缓存帧并异步触发下一帧刷新；`scripts/lap capture` 只调一次 `render.snapshot` 不等代次，因此动作后单发一次
+    `lap capture` 拿到的是**上一次抓图时刻的旧画面**。正确做法（脚本内用 `SourceFileLoader` 导入 `scripts/lap` 的 `LapClient`）：
+    动作后在同一 Session 里先调一次 `render_snapshot` 记 `g0=result["frame_generation"]`，循环间隔 ~80ms 再调直到
+    `frame_generation > g0` 再保存该响应像素（`set_frame` 在 `render_window` 的 `app.draw` 之后回调，代次增大必含最新绘制）。
+  - **不弹窗打扰用户桌面的后台 GUI 测试/截图环境**：用 `kwin_wayland --virtual --width 1800 --height 1150 -s <唯一socket名>
+    --no-lockscreen --no-global-shortcuts --no-kactivities --exit-with-session <可执行脚本>`。**包装脚本里绝不可硬编码覆盖
+    `WAYLAND_DISPLAY`**（KWin 会自动给 session 注入正确 socket，硬编码会连错导致秒退）；设 `XDG_RUNTIME_DIR=/run/user/1000`、
+    `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus` 后，`ui.button_wayland`、`ui.document_image`、`test_jing_contract.py`、
+    `test_jing_agency.py`（正常通过时 0 字节输出、rc=0，勿误判异常）、`test_jing_atspi.py`（连真实 org.a11y.Bus）均可实跑 rc=0。
 - 景前端侧栏/分栏改造的前人经验与内置组件/图标事实（2027-01-01 `FE-04` 前调研）：
   - **内置图标真实名称表在 `src/core/detail/text/icons.cpp` 引用的 `icon_sources`（构建产物
     `build-jing-release/generated/libliui_icon_data.cpp`）**，不在 `icon.h`（`icon.h` 无名称枚举）。共 85 个有效字符串名：

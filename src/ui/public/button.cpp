@@ -38,6 +38,13 @@ libliui_result fill_tint(const libliui_ui_canvas *canvas, libliui_rect rect,
     return libliui_core_canvas_fill_rect(canvas->core, rect, color, radius);
 }
 
+libliui_result fill_dim_overlay(const libliui_ui_canvas *canvas,
+                                libliui_rect rect, float radius,
+                                float alpha) {
+    const libliui_color overlay{0.0f, 0.0f, 0.0f, alpha};
+    return libliui_core_canvas_fill_rect(canvas->core, rect, overlay, radius);
+}
+
 bool valid_state(std::uint32_t state) noexcept {
     return (state & ~(LIBLIUI_UI_BUTTON_STATE_HOVERED |
                       LIBLIUI_UI_BUTTON_STATE_PRESSED |
@@ -67,7 +74,8 @@ float rounded_radius(const libliui_ui_theme *theme, float height) {
                                 &radius) != LIBLIUI_RESULT_OK) {
         return 0.0f;
     }
-    return std::min(height * 0.5f, radius * 2.0f);
+    // 直接用主题圆角本身而非 2 倍值，避免按钮变成半圆药丸胶囊，保持微圆角。
+    return std::min(height * 0.5f, std::max(0.0f, radius));
 }
 
 } // namespace
@@ -151,27 +159,10 @@ libliui_ui_button_draw(const libliui_ui_canvas *canvas,
     }
     const float radius = rounded_radius(canvas->theme, rect.height);
     if (has_background) {
-        if (!disabled) {
-            const libliui_result shadow = libliui_ui_canvas_draw_shadow(
-                canvas, rect, radius, 2.5f,
-                LIBLIUI_UI_THEME_COLOR_SHADOW);
-            if (shadow != LIBLIUI_RESULT_OK) {
-                return shadow;
-            }
-        }
         libliui_result result = LIBLIUI_RESULT_OK;
-        if (!disabled && desc->kind == LIBLIUI_UI_BUTTON_PRIMARY) {
-            result = libliui_ui_canvas_fill_gradient(
-                canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_ACCENT,
-                LIBLIUI_UI_THEME_COLOR_PRESS);
-        } else if (!disabled && desc->kind == LIBLIUI_UI_BUTTON_TONAL) {
+        if (!disabled && desc->kind == LIBLIUI_UI_BUTTON_TONAL) {
             result = fill_tint(canvas, rect, radius,
                                LIBLIUI_UI_THEME_COLOR_ACCENT, 0.13f);
-        } else if (!disabled &&
-                   desc->kind == LIBLIUI_UI_BUTTON_SECONDARY) {
-            result = libliui_ui_canvas_fill_gradient(
-                canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_HOVER,
-                LIBLIUI_UI_THEME_COLOR_FILL);
         } else {
             result = libliui_ui_canvas_fill(canvas, rect, radius,
                                             background);
@@ -179,23 +170,44 @@ libliui_ui_button_draw(const libliui_ui_canvas *canvas,
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
-        if (!disabled) {
+        // 仅 secondary 保留 1px 细描边；按钮不画投影，遵循 line-over-depth。
+        if (!disabled &&
+            desc->kind == LIBLIUI_UI_BUTTON_SECONDARY) {
             result = libliui_ui_canvas_stroke(
                 canvas, rect, radius, 1.0f,
-                (desc->kind == LIBLIUI_UI_BUTTON_PRIMARY ||
-                 desc->kind == LIBLIUI_UI_BUTTON_DANGER)
-                    ? LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE
-                    : LIBLIUI_UI_THEME_COLOR_BORDER);
+                LIBLIUI_UI_THEME_COLOR_BORDER);
             if (result != LIBLIUI_RESULT_OK) {
                 return result;
             }
         }
     }
     if (!disabled && (pressed || hovered)) {
-        const libliui_result result = libliui_ui_canvas_fill(
-            canvas, rect, radius,
-            pressed ? LIBLIUI_UI_THEME_COLOR_PRESS
-                    : LIBLIUI_UI_THEME_COLOR_HOVER);
+        libliui_result result = LIBLIUI_RESULT_OK;
+        switch (desc->kind) {
+            case LIBLIUI_UI_BUTTON_PRIMARY:
+            case LIBLIUI_UI_BUTTON_DANGER:
+                // 主色/危险按钮只叠半透明暗层加深，不覆盖成中性浅底导致白字失读。
+                result = fill_dim_overlay(canvas, rect, radius,
+                                          pressed ? 0.16f : 0.08f);
+                break;
+            case LIBLIUI_UI_BUTTON_TONAL:
+                // tonal 按钮叠加同色相雾度加深，保留主题色文字对比。
+                result = fill_tint(
+                    canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_ACCENT,
+                    pressed ? 0.14f : 0.08f);
+                break;
+            case LIBLIUI_UI_BUTTON_GHOST:
+            case LIBLIUI_UI_BUTTON_SECONDARY:
+                result = libliui_ui_canvas_fill(
+                    canvas, rect, radius,
+                    LIBLIUI_UI_THEME_COLOR_HOVER);
+                if (result == LIBLIUI_RESULT_OK && pressed) {
+                    result = fill_dim_overlay(canvas, rect, radius, 0.05f);
+                }
+                break;
+            default:
+                break;
+        }
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }

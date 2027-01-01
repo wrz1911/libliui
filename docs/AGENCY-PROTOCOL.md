@@ -816,7 +816,10 @@ Provider 失败、无 JSON、非法 JSON 或非对象结果同样返回 `-32000`
 参考 provider 的结果附带 `frame_generation`：每接受一次
 `AgencyFrameSnapshot::set_frame` 递增；客户端比较相邻响应的 generation
 可以判断是否拿到了新捕获帧。它只是捕获代次，不是“请求瞬间帧”的承诺；
-需要动作后的视觉变化时仍应观察并使用新代次。
+需要动作后的视觉变化时仍应观察并使用新代次。注意 `scripts/lap capture`
+只发起一次请求并保存最近缓存帧；动作后需要当前新画面时，客户端应在同一
+Session 内重复请求 `render.snapshot` 直到 `frame_generation` 大于操作前的代次，
+再保存该次响应的像素。
 
 ### `blob.read`
 

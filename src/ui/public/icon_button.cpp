@@ -77,7 +77,7 @@ libliui_ui_icon_button_draw(const libliui_ui_canvas *canvas,
     if (!disabled) {
         if (pressed) {
             result = libliui_ui_canvas_fill(
-                canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_PRESS);
+                canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_HOVER);
         } else if (hovered || desc->active) {
             result = libliui_ui_canvas_fill(
                 canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_HOVER);

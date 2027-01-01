@@ -78,7 +78,7 @@ libliui_ui_search_field_draw(const libliui_ui_canvas *canvas,
         return result;
     }
     const float radius =
-        std::min(rect.height * 0.5f, std::max(0.0f, theme_radius) * 2.0f);
+        std::min(rect.height * 0.5f, std::max(0.0f, theme_radius));
     result = libliui_ui_canvas_fill(
         canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_FILL);
     if (result != LIBLIUI_RESULT_OK) {

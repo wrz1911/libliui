@@ -33,45 +33,69 @@ libliui::ui::Theme put_custom(libliui::ui::Theme t, std::string_view name,
     return next ? std::move(*next) : std::move(t);
 }
 
+libliui::ui::Theme put_metric(libliui::ui::Theme t,
+                              libliui::ui::ThemeMetric token, float v) {
+    auto next = t.with_metric(token, v);
+    return next ? std::move(*next) : std::move(t);
+}
+
 libliui::ui::Theme build_jing_theme(bool dark) {
     using libliui::ui::Theme;
     using libliui::ui::ThemeColor;
+    using libliui::ui::ThemeMetric;
     using libliui::ui::ThemeKind;
     auto base = Theme::create(dark ? ThemeKind::dark : ThemeKind::light);
     if (!base) base = Theme::create(ThemeKind::light);
     Theme t = std::move(*base);
     if (dark) {
-        t = put_color(std::move(t), ThemeColor::bg, hex_color(0x131518));
-        t = put_color(std::move(t), ThemeColor::surface, hex_color(0x1A1D22));
-        t = put_color(std::move(t), ThemeColor::elevated, hex_color(0x23272E));
-        t = put_color(std::move(t), ThemeColor::fill, hex_color(0x252931));
-        t = put_color(std::move(t), ThemeColor::border, hex_color(0x2E333D));
-        t = put_color(std::move(t), ThemeColor::line, hex_color(0x282C34));
-        t = put_color(std::move(t), ThemeColor::surface_edge, hex_color(0x313742));
-        t = put_color(std::move(t), ThemeColor::text, hex_color(0xE6E8EC));
-        t = put_color(std::move(t), ThemeColor::text_dim, hex_color(0xA0A7B4));
-        t = put_color(std::move(t), ThemeColor::faint, hex_color(0x737B88));
-        t = put_color(std::move(t), ThemeColor::accent, hex_color(0xE86A4C));
-        // Same-hue deeper accent for press keeps primary gradient monochrome.
-        t = put_color(std::move(t), ThemeColor::press, hex_color(0xD4583B));
-        t = put_color(std::move(t), ThemeColor::hover, hex_color(0x2E3440));
-        t = put_color(std::move(t), ThemeColor::on_accent, hex_color(0x1D120D));
-        t = put_color(std::move(t), ThemeColor::focus_ring, hex_color(0xF07B5E));
-        t = put_color(std::move(t), ThemeColor::danger, hex_color(0xE56356));
-        t = put_color(std::move(t), ThemeColor::water, hex_color(0x6CB6D9));
+        // 「墨渊 · 青瓷」深色：低饱和冷青墨底 + 清润青瓷 accent，壳层安静退后。
+        t = put_color(std::move(t), ThemeColor::bg, hex_color(0x10151A));
+        t = put_color(std::move(t), ThemeColor::surface, hex_color(0x161C22));
+        t = put_color(std::move(t), ThemeColor::elevated, hex_color(0x1D252D));
+        t = put_color(std::move(t), ThemeColor::fill, hex_color(0x232D36));
+        t = put_color(std::move(t), ThemeColor::border, hex_color(0x2D3944));
+        t = put_color(std::move(t), ThemeColor::line, hex_color(0x222C35));
+        t = put_color(std::move(t), ThemeColor::surface_edge, hex_color(0x2A3641));
+        t = put_color(std::move(t), ThemeColor::text, hex_color(0xE3E9EE));
+        t = put_color(std::move(t), ThemeColor::text_dim, hex_color(0x9CA9B6));
+        t = put_color(std::move(t), ThemeColor::faint, hex_color(0x6E7C89));
+        t = put_color(std::move(t), ThemeColor::accent, hex_color(0x53BFB3));
+        t = put_color(std::move(t), ThemeColor::press, hex_color(0x3FA398));
+        t = put_color(std::move(t), ThemeColor::hover, hex_color(0x232F39));
+        t = put_color(std::move(t), ThemeColor::on_accent, hex_color(0x0B1F1D));
+        t = put_color(std::move(t), ThemeColor::focus_ring, hex_color(0x6FD1C5));
+        t = put_color(std::move(t), ThemeColor::danger, hex_color(0xE0665F));
+        t = put_color(std::move(t), ThemeColor::water, hex_color(0x5CB6CE));
+        t = put_color(std::move(t), ThemeColor::shadow, hex_color(0x000000, 0.40f));
     } else {
-        t = put_color(std::move(t), ThemeColor::accent, hex_color(0xC84A2E));
-        t = put_color(std::move(t), ThemeColor::press, hex_color(0xB63E25));
-        t = put_color(std::move(t), ThemeColor::hover, hex_color(0xF5E7E0));
+        // 「清纸 · 青瓷」浅色：清透冷纸面 + 青碧主色，替代原暖黄底与临时朱橙。
+        t = put_color(std::move(t), ThemeColor::bg, hex_color(0xF1F4F6));
+        t = put_color(std::move(t), ThemeColor::surface, hex_color(0xF8FAFB));
+        t = put_color(std::move(t), ThemeColor::elevated, hex_color(0xFFFFFF));
+        t = put_color(std::move(t), ThemeColor::fill, hex_color(0xEDF2F5));
+        t = put_color(std::move(t), ThemeColor::border, hex_color(0xDDE5EA));
+        t = put_color(std::move(t), ThemeColor::line, hex_color(0xE5ECEF));
+        t = put_color(std::move(t), ThemeColor::surface_edge, hex_color(0xE3EAEF));
+        t = put_color(std::move(t), ThemeColor::text, hex_color(0x1C252D));
+        t = put_color(std::move(t), ThemeColor::text_dim, hex_color(0x5B6975));
+        t = put_color(std::move(t), ThemeColor::faint, hex_color(0x7C8995));
+        t = put_color(std::move(t), ThemeColor::accent, hex_color(0x0D7A72));
+        t = put_color(std::move(t), ThemeColor::press, hex_color(0x09635D));
         t = put_color(std::move(t), ThemeColor::on_accent, hex_color(0xFFFFFF));
-        t = put_color(std::move(t), ThemeColor::focus_ring, hex_color(0xC84A2E));
+        t = put_color(std::move(t), ThemeColor::hover, hex_color(0xE2EBEF));
+        t = put_color(std::move(t), ThemeColor::focus_ring, hex_color(0x0D7A72));
+        t = put_color(std::move(t), ThemeColor::danger, hex_color(0xD64541));
+        t = put_color(std::move(t), ThemeColor::water, hex_color(0x2C8FA8));
+        t = put_color(std::move(t), ThemeColor::shadow, hex_color(0x132830, 0.12f));
     }
+    // 统一微圆角半径，按钮与搜索框均取 radius 本身（8px），告别药丸形。
+    t = put_metric(std::move(t), ThemeMetric::radius, 8.0f);
     t = put_custom(std::move(t), "brand",
-                   dark ? hex_color(0xE86A4C) : hex_color(0xC84A2E));
+                   dark ? hex_color(0x53BFB3) : hex_color(0x0D7A72));
     t = put_custom(std::move(t), "accent_soft",
-                   dark ? hex_color(0x3A2520) : hex_color(0xFBECE6));
+                   dark ? hex_color(0x193633) : hex_color(0xE0F2EF));
     t = put_custom(std::move(t), "code_bg",
-                   dark ? hex_color(0x1E2229) : hex_color(0xF6F4F0));
+                   dark ? hex_color(0x131B22) : hex_color(0xF0F4F6));
     return t;
 }
 
