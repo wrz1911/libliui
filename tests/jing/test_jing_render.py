@@ -309,7 +309,9 @@ def main() -> int:
         if (
             not stats_nodes
             or "模型 fake-model" not in stats_text
-            or "缓存命中 1.5K (75%)" not in stats_text
+            or "未命中输入 500" not in stats_text
+            or "缓存命中 1.5K (75.0%)" not in stats_text
+            or " · 输入 " in stats_text
             or "耗时 " not in stats_text
             or "输出 300 tokens" not in stats_text
         ):

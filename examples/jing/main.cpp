@@ -1048,9 +1048,22 @@ int run_rpc_mode(jing::AgentSettings settings,
         return store.set_app_setting(
             "session_timers:" + store.current_id(), value);
     };
-    settings.native_title = [&store](std::string_view title) {
-        if (store.has_current()) {
-            (void)store.rename_session(store.current_id(), title);
+    struct TitleTargetSession {
+        std::mutex mutex;
+        std::string session_id;
+    };
+    auto title_target = std::make_shared<TitleTargetSession>();
+    title_target->session_id = store.current_id();
+    settings.native_title = [&store, title_target](std::string_view title) {
+        // 写标题必须写本轮归属的固定会话 ID，绝不在异步回调时动态读 store.current_id()
+        //（回合期间若发生会话切换，动态游标会把标题写到切换后的别的会话头上）。
+        std::string sid;
+        {
+            std::lock_guard<std::mutex> lock(title_target->mutex);
+            sid = title_target->session_id;
+        }
+        if (!sid.empty()) {
+            (void)store.rename_session(sid, title);
         }
     };
     agent = std::make_unique<jing::Agent>(
@@ -1079,6 +1092,10 @@ int run_rpc_mode(jing::AgentSettings settings,
         agent->set_kimi_api_key(settings.kimi_api_key);
         agent->set_permission_mode(settings.permission_mode);
         agent->set_history(store.agent_history());
+        {
+            std::lock_guard<std::mutex> lock(title_target->mutex);
+            title_target->session_id = store.current_id();
+        }
         agent->set_last_prompt_tokens(
             store.prompt_tokens_setting());
         agent->reload_timers();

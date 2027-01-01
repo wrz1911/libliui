@@ -1238,7 +1238,7 @@ nlohmann::json build_tools_description() {
     nlohmann::json shell;
     shell["name"] = "shell";
     shell["description"] =
-        "Run a shell -c command (approval required). Returns output; if "
+        "Run a bash -c command (bash preferred, fallback /bin/sh if bash is unavailable; approval required). Returns output; if "
         "still running, returns a job_id and status:running. Jobs keep "
         "running in the background after the turn ends; use shell_poll to "
         "wait for output, shell_stop to stop, shell_jobs to list jobs. "
@@ -1248,7 +1248,7 @@ nlohmann::json build_tools_description() {
         {"properties",
          {{"command",
            {{"type", "string"},
-            {"description", "The shell command to execute."}}},
+            {"description", "The command to execute (via bash, fallback /bin/sh)."}}},
           {"observe_ms",
            {{"type", "integer"},
             {"description",
@@ -1278,7 +1278,7 @@ nlohmann::json build_tools_description() {
         {"properties",
          {{"command",
            {{"type", "string"},
-            {"description", "The shell command to execute."}}},
+            {"description", "The command to execute (via bash, fallback /bin/sh)."}}},
           {"observe_ms",
            {{"type", "integer"},
             {"description",

@@ -10567,29 +10567,41 @@ void App::append_turn_stats() {
             stats += " · 模型 " + turn_model_name_;
         }
         if (turn_prompt_tokens_ > 0) {
-            // 分母优先用 DeepSeek 精确的 prompt_cache_hit_tokens +
-            // prompt_cache_miss_tokens（hit + miss），无 miss 字段时回退 prompt_tokens。
+            // 与 DSH TokenUsage 互斥口径对齐：prompt_tokens 本身包含缓存命中，
+            // 未命中净输入须从总 prompt 中扣除（优先用精确 miss 累加，缺失时用 total - cached 回退），
+            // 避免把「含命中的总输入」与「缓存命中」并列重复计数误导用户。
             std::int64_t cache_denom = turn_prompt_tokens_;
+            std::int64_t uncached_tokens = turn_prompt_tokens_;
             if (turn_cache_miss_reported_) {
                 cache_denom =
                     std::max<std::int64_t>(0, turn_cached_tokens_) +
                     std::max<std::int64_t>(0, turn_cache_miss_tokens_);
+                uncached_tokens = std::min<std::int64_t>(
+                    turn_prompt_tokens_,
+                    std::max<std::int64_t>(0, turn_cache_miss_tokens_));
+            } else if (turn_cache_reported_) {
+                uncached_tokens = std::max<std::int64_t>(
+                    0, turn_prompt_tokens_ -
+                           std::max<std::int64_t>(0, turn_cached_tokens_));
             }
-            const std::int64_t pct =
-                turn_cache_reported_ && cache_denom > 0
-                    ? std::clamp<std::int64_t>(
-                          turn_cached_tokens_ * 100 / cache_denom,
-                          0, 100)
-                    : 0;
-            stats += " · 输入 " +
+            stats += " · 未命中输入 " +
                      format_token_count(static_cast<std::uint64_t>(
-                         turn_prompt_tokens_));
+                         std::max<std::int64_t>(0, uncached_tokens)));
             if (turn_cache_reported_) {
+                // 百分比保留 1 位小数（四舍五入到千分位），避免 0.8% 被整数除法抹成 0%。
+                const std::int64_t permille =
+                    cache_denom > 0
+                        ? std::clamp<std::int64_t>(
+                              (std::max<std::int64_t>(0, turn_cached_tokens_) * 1000 +
+                               cache_denom / 2) / cache_denom,
+                              0, 1000)
+                        : 0;
                 stats += " · 缓存命中 " +
                          format_token_count(static_cast<std::uint64_t>(
                              std::max<std::int64_t>(
                                  0, turn_cached_tokens_))) +
-                         " (" + std::to_string(pct) + "%)";
+                         " (" + std::to_string(permille / 10) + "." +
+                         std::to_string(permille % 10) + "%)";
             }
             if (turn_cache_write_tokens_ > 0) {
                 stats += " · 缓存写入 " +
