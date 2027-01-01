@@ -390,19 +390,24 @@ libliui_add_test(NAME ui_agency.notepad_agent_protocol
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/test_notepad_agent_protocol.py
         $<TARGET_FILE:libliui_notepad_demo>)
-set_tests_properties(ui_agency.notepad_agent_protocol PROPERTIES TIMEOUT 30)
+set_tests_properties(ui_agency.notepad_agent_protocol PROPERTIES TIMEOUT 60 RESOURCE_LOCK libliui_gui_display)
 
 libliui_add_test(NAME ui_agency.notepad_agent_prompt
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/test_notepad_agent_prompt.py
         $<TARGET_FILE:libliui_notepad_demo>)
-set_tests_properties(ui_agency.notepad_agent_prompt PROPERTIES TIMEOUT 30)
+set_tests_properties(ui_agency.notepad_agent_prompt PROPERTIES TIMEOUT 60 RESOURCE_LOCK libliui_gui_display)
 
 libliui_add_test(NAME ui_agency.notepad_agent_persistence
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/test_notepad_agent_persistence.py
         $<TARGET_FILE:libliui_notepad_demo>)
-set_tests_properties(ui_agency.notepad_agent_persistence PROPERTIES TIMEOUT 30)
+set_tests_properties(ui_agency.notepad_agent_persistence PROPERTIES TIMEOUT 60 RESOURCE_LOCK libliui_gui_display)
+libliui_add_test(NAME ui_agency.notepad_agent_close_reopen
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_notepad_agent_close_reopen.py
+        $<TARGET_FILE:libliui_notepad_demo>)
+set_tests_properties(ui_agency.notepad_agent_close_reopen PROPERTIES TIMEOUT 60 RESOURCE_LOCK libliui_gui_display)
 
 libliui_add_test(NAME ui_agency.preview_atspi
     COMMAND ${Python3_EXECUTABLE}

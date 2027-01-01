@@ -12,6 +12,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from testkit.kwin_sandbox import ensure_isolated_atspi_display
+
 
 def skip(reason: str) -> int:
     print(f"SKIP: {reason}")
@@ -103,6 +106,7 @@ def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_notepad_agent_protocol.py <notepad>", file=sys.stderr)
         return 2
+    ensure_isolated_atspi_display()
     if not os.environ.get("WAYLAND_DISPLAY"):
         return skip("no Wayland session")
 
@@ -114,8 +118,6 @@ def main() -> int:
         if not bus_socket.exists():
             return skip("no session bus")
         session_bus = f"unix:path={bus_socket}"
-    if not (runtime / "at-spi" / "bus_0").exists():
-        return skip("no accessibility bus")
 
     env = os.environ.copy()
     env["XDG_RUNTIME_DIR"] = str(runtime)
@@ -137,7 +139,7 @@ def main() -> int:
             [
                 sys.argv[1],
                 "--atspi",
-                "--agent-protocol",
+                "--agency",
                 socket_path,
                 "--quit-after-ms",
                 "15000",

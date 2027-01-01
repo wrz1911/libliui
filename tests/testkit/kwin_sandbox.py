@@ -248,3 +248,41 @@ def ensure_isolated_display() -> None:
         print(f"SKIP: {error}")
         sys.exit(0)
     sys.exit(rc)
+
+
+def ensure_isolated_atspi_display() -> None:
+    """Isolated Wayland + private D-Bus session + private AT-SPI registry sandbox.    Default: re-execs this script inside a fresh VirtualKWinSandbox wrapped in
+    dbus-run-session (AT-SPI bus/registry auto-activated via D-Bus services), so
+    tests never touch the user session bus, user AT-SPI registry, or desktop.
+    """
+    if os.environ.get("JING_TEST_USE_CURRENT_DISPLAY") == "1":
+        return
+    if os.environ.get("JING_TEST_IN_ATSPI_SANDBOX") == "1":
+        return
+    if shutil.which("kwin_wayland") is None or shutil.which("dbus-run-session") is None:
+        print("SKIP: kwin_wayland or dbus-run-session missing for isolated AT-SPI sandbox")
+        sys.exit(0)
+    try:
+        with VirtualKWinSandbox() as sb:
+            env = sb.wrapped_env()
+            env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+            env["JING_TEST_IN_ATSPI_SANDBOX"] = "1"
+            env["XDG_RUNTIME_DIR"] = sb.runtime_dir
+            script = os.path.abspath(sys.argv[0])
+            proc = subprocess.Popen(
+                ["dbus-run-session", "--", sys.executable, script, *sys.argv[1:]],
+                env=env, stdin=subprocess.DEVNULL,
+            )
+            try:
+                rc = proc.wait(timeout=90)
+            except BaseException:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                except Exception:
+                    pass
+                raise
+    except KwinSandboxUnavailable as error:
+        print(f"SKIP: {error}")
+        sys.exit(0)
+    sys.exit(rc)

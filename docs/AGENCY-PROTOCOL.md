@@ -25,7 +25,7 @@
   宿主用 `libliui_agency_server_decide_authorization` 允许/拒绝/缩减能力；
   `libliui_agency_host_next_authorization` / `decide_authorization` 是对应
   Host 包装。`agency.authorize_hello` 覆盖 poll 与 serve 两种驱动；
-  Notepad 已用 `--agent-protocol SOCKET` + 设置面板三档颗粒度选择接入该流程
+  Notepad 已用 `--agency SOCKET` + 设置面板三档颗粒度选择接入该流程
   （B-559/B-565）；选择关闭时通过 `disconnect_all` 断开已有 Session（B-560）；审批面板使用
   `LIBLIUI_AGENCY_NODE_HOST_ONLY` 标记，Agent Session 不可见也不可 act，AT-SPI
   仍可见（B-561）；宿主可通过 `libliui_agency_server_list_clients` 查看
@@ -217,7 +217,7 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   role=layer、变换后的 bounds 和 value JSON（alpha/blur/blend/flags，未显式给出
   时）；Path 自动使用精确路径 bounds，Image 自动使用显式放置 bounds 或内在
   宽高；text/layer/path/image 最多设置一个；
-- Notepad 运行期 Agent 通道：`--agent-protocol SOCKET` 使用
+- Notepad 运行期 Agent 通道：`--agency SOCKET` 使用
   `AUTHORIZE_AT_HELLO` 创建多客户端 server。设置面板把授权收成一个三档
   选择：`关闭`、`自动允许`、`逐连接`（B-565）；`关闭` 自动拒绝 pending hello
   并调用 `libliui_agency_host_disconnect_all` 断开已有 Session（B-560），
@@ -225,7 +225,7 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   标记为 host-only（B-561）：AT-SPI 能看到并操作，Agent 的 snapshot /
   describe / act / event 都过滤它们。设置面板还列出当前 pending/active 连接
   （PID、profile、能力）并提供逐个“断开”，由 `list_clients` /
-  `disconnect_client` 驱动（B-562）。`--agent-protocol-ask` 启动时直接进入
+  `disconnect_client` 驱动（B-562）。`--agency SOCKET --agency-auth ask` 启动时直接进入
   `逐连接` 档；待授权请求显示 peer/profile/请求能力，可用各能力开关缩减后
   允许或拒绝。`逐连接` 同时是逐连接审批入口（B-563）；“记住设置”只持久化
   三档选择与开关，不保存逐连接授权（B-564）。设置面板打开或待授权请求存在
@@ -368,8 +368,8 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 | 层次 | 行为 | 当前例子 |
 |---|---|---|
 | 默认允许 | 服务端创建 Session 时直接给静态 Grant，不为连接请求发布 pending | 景的 `--agency SOCKET` 开发/默认允许路径 |
-| 应用级开关 | 服务端 `AUTHORIZE_AT_HELLO` 发布请求，应用按自身开关批准或拒绝；关闭时可断开已有 Session | Notepad 的 `--agent-protocol SOCKET` + 设置面板三档选择（B-559/B-560/B-565） |
-| 逐连接审批 | 服务端发布 pending hello，宿主按 peer/profile/capability 逐个决定，可缩减 | Notepad 的 `--agent-protocol-ask` 或三档选择 `逐连接` + 逐请求“允许/拒绝”与能力开关（B-563） |
+| 应用级开关 | 服务端 `AUTHORIZE_AT_HELLO` 发布请求，应用按自身开关批准或拒绝；关闭时可断开已有 Session | Notepad 的 `--agency SOCKET` + 设置面板三档选择（B-559/B-560/B-565） |
+| 逐连接审批 | 服务端发布 pending hello，宿主按 peer/profile/capability 逐个决定，可缩减 | Notepad 的 `--agency SOCKET --agency-auth ask` 或三档选择 `逐连接` + 逐请求“允许/拒绝”与能力开关（B-563） |
 
 默认允许不是“没有授权”，而是宿主在打开服务端/授予静态 Grant 时已经作出
 选择；开关与逐连接审批是更细的授权入口。
