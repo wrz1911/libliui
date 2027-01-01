@@ -205,7 +205,7 @@
 ### 批次 F1（P0 · 第 1 批）：消除测试假安全感与契约文档事实漂移（零 ABI / 零协议）
 
 - **对应差距**：AF-02、AF-05（文档失实部分）。
-- **状态**：⬜ 待实施。
+- **状态**：✅ 已完成（主实现 commit `75bafb5`，2027-01-02）。
 - **施工图**：
   1. **9 个游离测试全部注册进 CTest**：把 `auth_401`、`contract`、`document_parsing`、`files_api`、`model_catalog`、`multimodal`、`observability`、`web_chat`、`web_tools` 注册进 `tests/jing/CMakeLists.txt`，全部设置明确 `TIMEOUT` 与 `SKIP_REGULAR_EXPRESSION "SKIP:"`。同时核查 `tests/integration/` 12 个未注册的 `.sh` 是否有仍有效的覆盖价值，有价值的用安全虚拟 KWin 包装后注册，已过时无价值的明确记录淘汰理由，不留「看着有测试实际从不运行」的僵尸脚本。
   2. **统一 CMake 测试注册函数**：在顶层 `CMakeLists.txt` 提供 `libliui_add_test(...)` 封装函数，自动打 `TIMEOUT`、`SKIP_REGULAR_EXPRESSION`；替换现有 17 处分散手动 helper 调用，保证新增测试目录默认带超时与 SKIP 语义。
@@ -216,6 +216,14 @@
   - `ctest --preset jing-release -N` 包含上述 9 个原游离测试，且每个都有 `TIMEOUT` 和 `SKIP_REGULAR_EXPRESSION` 属性；
   - 无 Wayland 下定点跑这 9 个测试（纯无头可跑的 Passed，确需 GUI 的正确 Skipped）；在虚拟 KWin 环境跑核心项（如 `contract`/`observability`）`rc=0`；
   - `check_docs_links.py` `missing=0`，`check-world-coverage.py` 6 apps 全 `ok`。
+
+  **实测记录（2027-01-02）**：
+  - `ctest --preset jing-release -N` 总测试数 206 → **230**（新增 9 个 `jing.*` + 15 个 `integration.*`）；`--show-only=json-v1` 校验 230/230 全部具备 `TIMEOUT` 与 `SKIP_REGULAR_EXPRESSION=["SKIP:"]`，原 17 处手动 mark 全部移除。
+  - 无外层 Wayland（清 `WAYLAND_DISPLAY`/`WAYLAND_SOCKET`/`DISPLAY`）+ preset 默认并行（jobs=4）跑 24 个新注册测试：耗时 **35.47s**，`rc=0`，**21 Passed + 3 Skipped**（`jing.contract` 无显示、ICC 合成器无 `icc_v2_v4`、orca 未安装），0 Failed；其中 8 个无头景测试全部真跑 Passed（0.8~2.5s/个）。
+  - 独立虚拟 KWin 下通过 CTest 跑 `jing.contract` + `jing.observability`：2.42s **2/2 Passed，`rc=0`**。
+  - `jing-image` preset（`LIBLIUI_BUILD_IMAGE=ON`）构建 `libliui_jing` 后在独立虚拟 KWin 下跑 `ctest --preset jing-image -R` 指定 `jing.agency`：自动带 `LIBLIUI_EXPECT_PNG=1`，**1/1 Passed（1.52s，`rc=0`）**，验证 `render.snapshot format=png` 正分支（对照 `jing-release` IMAGE=OFF 跑负分支）。
+  - 并行实测曾暴露并当场修复三处问题：`runtime_scale.sh` 初版重写漏调 `kscreen-doctor`、`ssh_unixd_password.sh` 截头漏 `uid/gid/subuid` 变量（均已对照 HEAD 原版恢复并复测 Passed），两个 sshd/PAM 测试并发资源竞争加 `RESOURCE_LOCK libliui_sshd_test` 并将 `test_unix_client.cpp` 笼统报错拆细；复跑 24 个并行测试全绿。
+  - `check_docs_links.py` `missing=0`、`check-world-coverage.py` 6 apps 全 `ok`、`git diff --check` 通过；用户桌面 KWin 未受影响、零残留测试进程。
 
 ### 批次 F2（P0 · 第 2 批）：`scripts/lap` 客户端 Agent First 重构（零 C ABI / 零线协议破坏）
 
@@ -367,7 +375,7 @@
 
 | 批次 | 名称（优先级） | 对应哲学与差距 | 协议 / 公共 ABI / Schema 影响 | 规模 | 状态 | Commit |
 |---|---|---|---|---|---|---|
-| **F1** | 测试假安全感与契约勘误（P0，第 1 批） | 约束维护 Agent 正确性；AF-02、AF-05 | 零协议 / 零 ABI / 零 schema | M | ⬜ 待实施 | — |
+| **F1** | 测试假安全感与契约勘误（P0，第 1 批） | 约束维护 Agent 正确性；AF-02、AF-05 | 零协议 / 零 ABI / 零 schema | M | ✅ 已完成 | `75bafb5` |
 | **F2** | `scripts/lap` Agent First 重构（P0，第 2 批） | 工具顺手、实往上达；AF-01 | 零协议变更（客户端按 LAP 0.2，L 批同步升 0.3）/ 零 ABI / 零 schema | M | ⬜ 待实施 | — |
 | **F3** | 统一 testkit、KWin 沙箱、复现包与日志接线（P0，第 3 批） | 易复现、写测试不踩坑；AF-02/03/04 | 零协议 / 零 ABI / 零 schema | M~L | ⬜ 待实施 | — |
 | **L1+L2** | LAP `0.3` 直接度跃迁（P1） | 转换层够直接、少猜少 token；CV-01~07 | **协议 `libliui-agency/0.3`**（拒绝 0.2）；`libliui_agency` **`SOVERSION` 1→2**（`agency_host` 若改 ABI 同规则升）；schema 保持 5 | L | ⬜ 待实施 | — |
