@@ -93,7 +93,7 @@ libliui::ui::Theme build_jing_theme(bool dark) {
     t = put_custom(std::move(t), "brand",
                    dark ? hex_color(0x53BFB3) : hex_color(0x0D7A72));
     t = put_custom(std::move(t), "accent_soft",
-                   dark ? hex_color(0x193633) : hex_color(0xE0F2EF));
+                   dark ? hex_color(0x193633) : hex_color(0xE3F4F2));
     t = put_custom(std::move(t), "danger_soft",
                    dark ? hex_color(0x382526) : hex_color(0xF9E8E7));
     t = put_custom(std::move(t), "inline_code_bg",
@@ -104,6 +104,8 @@ libliui::ui::Theme build_jing_theme(bool dark) {
                    dark ? hex_color(0x2C3843) : hex_color(0xD8E2E8));
     t = put_custom(std::move(t), "toggle_knob_off",
                    dark ? hex_color(0xBCC8D2) : hex_color(0xFFFFFF));
+    t = put_custom(std::move(t), "toggle_track_off",
+                   dark ? hex_color(0x161D24) : hex_color(0xE4EBEF));
     t = put_custom(std::move(t), "code_bg",
                    dark ? hex_color(0x131B22) : hex_color(0xF0F4F6));
     return t;

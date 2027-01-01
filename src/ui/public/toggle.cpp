@@ -82,10 +82,29 @@ libliui_ui_toggle_draw(const libliui_ui_canvas *canvas,
     if (disabled) {
         track = LIBLIUI_UI_THEME_COLOR_FILL;
     }
-    libliui_result result = libliui_ui_canvas_fill(
-        canvas, rect, rounded_radius(canvas->theme, rect.height), track);
-    if (result != LIBLIUI_RESULT_OK) {
-        return result;
+    bool custom_track_drawn = false;
+    libliui_result result = LIBLIUI_RESULT_OK;
+    if (!desc->on && !disabled) {
+        libliui_color track_custom{};
+        if (libliui_ui_theme_custom_color(
+                canvas->theme, "toggle_track_off",
+                static_cast<std::uint32_t>(sizeof("toggle_track_off") - 1u),
+                &track_custom) == LIBLIUI_RESULT_OK) {
+            result = libliui_core_canvas_fill_rect(
+                canvas->core, rect, track_custom,
+                rounded_radius(canvas->theme, rect.height));
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            custom_track_drawn = true;
+        }
+    }
+    if (!custom_track_drawn) {
+        result = libliui_ui_canvas_fill(
+            canvas, rect, rounded_radius(canvas->theme, rect.height), track);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
     }
     // off 态轨道加 1px 细边，避免与卡片底色过近时开关槽轮廓不可见。
     if (!desc->on) {
