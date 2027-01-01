@@ -7226,17 +7226,20 @@ void App::draw(Canvas &base, const Theme &theme) {
                 ThemeColor::text_dim);
         }
         if (approval_command_) {
-            // FE-08 会话内醒目吸底审批卡片：无全屏黑遮罩，会话上下文保持可见可滚动。
+            // 吸底审批卡：白卡细边 + 左侧主题色状态竖条 + 等宽命令主体 + 底部按钮栏分隔线。
             const Rect dialog = approval_panel_rect();
-            (void)canvas.fill(dialog, 16.0f, ThemeColor::elevated);
-            (void)canvas.stroke(dialog, 16.0f, 1.5f, ThemeColor::accent);
+            (void)canvas.fill(dialog, 14.0f, ThemeColor::elevated);
+            (void)canvas.stroke(dialog, 14.0f, 1.0f, ThemeColor::border);
+            (void)canvas.fill(
+                Rect{dialog.x + 4.0f, dialog.y + 18.0f, 3.0f, dialog.height - 36.0f},
+                1.5f, ThemeColor::accent);
             (void)canvas.draw_icon(
                 "triangle-alert",
-                {dialog.x + 18.0f, dialog.y + 18.0f, 18.0f, 18.0f},
+                {dialog.x + 18.0f, dialog.y + 20.0f, 18.0f, 18.0f},
                 ThemeColor::accent);
-            (void)canvas.draw_text(dialog.x + 44.0f, dialog.y + 34.0f,
-                                   "需要你的确认", TextRole::title,
-                                   ThemeColor::text);
+            (void)canvas.draw_text(dialog.x + 44.0f, dialog.y + 35.0f,
+                               "需要你的确认", TextRole::title,
+                               ThemeColor::text);
             libliui::ui::BadgeDesc ab;
             ab.label = "待确认";
             ab.tone = libliui::ui::BadgeTone::accent;
@@ -7244,40 +7247,52 @@ void App::draw(Canvas &base, const Theme &theme) {
                 (void)libliui::ui::draw_badge(
                     canvas,
                     {dialog.x + dialog.width - bs->width - 18.0f,
-                     dialog.y + 19.0f, bs->width, bs->height},
+                     dialog.y + 20.0f, bs->width, bs->height},
                     ab);
             }
             (void)canvas.draw_text(
-                dialog.x + 18.0f, dialog.y + 57.0f,
+                dialog.x + 20.0f, dialog.y + 57.0f,
                 "景请求执行以下系统操作 · Enter 允许 · A 本回合允许 · Esc 拒绝",
                 TextRole::caption, ThemeColor::text_dim);
-
-            const Rect cmd_box{dialog.x + 16.0f, dialog.y + 68.0f,
-                               std::max(1.0f, dialog.width - 32.0f), 106.0f};
-            (void)canvas.fill(cmd_box, 10.0f, ThemeColor::fill);
-            (void)canvas.stroke(cmd_box, 10.0f, 1.0f, ThemeColor::line);
+            const Rect cmd_box{dialog.x + 20.0f, dialog.y + 68.0f,
+                           std::max(1.0f, dialog.width - 40.0f),
+                           std::max(40.0f, dialog.height - 68.0f - 78.0f)};
+            const auto code_bg_c = theme_
+                ? jing_theme_custom_color(*theme_, "code_bg",
+                      libliui::core::Color{0.94f, 0.96f, 0.97f, 1.0f})
+                : libliui::core::Color{0.94f, 0.96f, 0.97f, 1.0f};
+            (void)canvas.base().fill_rect(cmd_box, code_bg_c, 8.0f);
+            (void)canvas.stroke(cmd_box, 8.0f, 1.0f, ThemeColor::line);
             const std::string command_preview =
                 approval_command_preview(*approval_command_);
             DocumentBuilder command_builder;
-            command_builder.add(command_preview, TextRole::body,
-                                ThemeColor::text);
+            DocumentRun crun;
+            crun.text = command_preview;
+            crun.role = TextRole::body;
+            crun.color = ThemeColor::text;
+            crun.mono = true;
+            command_builder.add_owned_runs(
+                std::vector<DocumentRun>{std::move(crun)}, 0.0f, 0.0f);
             std::vector<libliui::ui::DocumentBlock> command_blocks;
             const libliui::ui::DocumentDesc command_document =
                 command_builder.make(command_blocks);
             (void)canvas.base().push_clip(
-                {cmd_box.x + 4.0f, cmd_box.y + 2.0f, cmd_box.width - 8.0f,
-                 cmd_box.height - 4.0f});
+                {cmd_box.x + 4.0f, cmd_box.y + 4.0f, cmd_box.width - 8.0f,
+                 cmd_box.height - 8.0f});
             (void)libliui::ui::draw_document(
                 canvas,
-                {cmd_box.x + 10.0f, cmd_box.y + 6.0f,
-                 cmd_box.width - 20.0f, cmd_box.height - 12.0f},
+                {cmd_box.x + 12.0f, cmd_box.y + 8.0f,
+                 cmd_box.width - 24.0f, cmd_box.height - 16.0f},
                 command_document);
             (void)canvas.base().pop_clip();
-
+            (void)canvas.fill(
+                Rect{dialog.x + 1.0f, dialog.y + dialog.height - 64.0f,
+                     dialog.width - 2.0f, 1.0f},
+                0.0f, ThemeColor::line);
             libliui::ui::ButtonDesc remember;
             const std::string rem_txt = fit_text_to_width(
                 canvas, "本会话记住",
-                std::max(20.0f, approval_remember_rect().width - 16.0f),
+                std::max(20.0f, approval_remember_rect().width - 14.0f),
                 TextRole::label);
             remember.label = rem_txt;
             remember.kind = libliui::ui::ButtonKind::secondary;
@@ -7288,7 +7303,7 @@ void App::draw(Canvas &base, const Theme &theme) {
             libliui::ui::ButtonDesc allow_turn;
             const std::string turn_txt = fit_text_to_width(
                 canvas, "本回合全部允许",
-                std::max(20.0f, approval_allow_turn_rect().width - 16.0f),
+                std::max(20.0f, approval_allow_turn_rect().width - 14.0f),
                 TextRole::label);
             allow_turn.label = turn_txt;
             allow_turn.kind = libliui::ui::ButtonKind::secondary;

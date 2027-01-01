@@ -1215,38 +1215,49 @@ Rect approval_panel_rect() {
     const float width = std::min(
         680.0f, std::min(std::max(360.0f, panel.width - 8.0f),
                          std::max(320.0f, c.width - 24.0f)));
-    const float height = 246.0f;
+    const float height = 232.0f;
     const float x = c.x + (c.width - width) * 0.5f;
     const float y = std::max(c.y + 78.0f, panel.y - height - 10.0f);
     return Rect{x, y, width, height};
 }
 
-Rect approval_remember_rect() {
+namespace {
+struct ApprovalBtnLayout {
+    Rect remember;
+    Rect allow_turn;
+    Rect deny;
+    Rect allow;
+};
+
+ApprovalBtnLayout approval_btn_layout() {
     const Rect panel = approval_panel_rect();
-    const float k = std::clamp((panel.width - 56.0f) / 426.0f, 0.55f, 1.0f);
-    return Rect{panel.x + 16.0f, panel.y + 188.0f, 104.0f * k, 40.0f};
+    // k 缩放按钮宽与间距防窄窗重叠；按钮栏高 64（顶部分隔线在 panel.bottom-64），32 高按钮精确居中。
+    const float k = std::clamp((panel.width - 48.0f) / 560.0f, 0.5f, 1.0f);
+    const float y = panel.y + panel.height - 48.0f;
+    const float pad = 20.0f * k;
+    const Rect rem{panel.x + pad, y, 100.0f * k, 32.0f};
+    const Rect turn{rem.x + rem.width + 8.0f * k, y, 118.0f * k, 32.0f};
+    const Rect allow{panel.x + panel.width - pad - 108.0f * k, y,
+                     108.0f * k, 32.0f};
+    const Rect deny{allow.x - 10.0f * k - 76.0f * k, y, 76.0f * k, 32.0f};
+    return ApprovalBtnLayout{rem, turn, deny, allow};
+}
+} // namespace
+
+Rect approval_remember_rect() {
+    return approval_btn_layout().remember;
 }
 
 Rect approval_allow_turn_rect() {
-    const Rect panel = approval_panel_rect();
-    const float k = std::clamp((panel.width - 56.0f) / 426.0f, 0.55f, 1.0f);
-    const Rect rem = approval_remember_rect();
-    return Rect{rem.x + rem.width + 8.0f, panel.y + 188.0f, 116.0f * k, 40.0f};
+    return approval_btn_layout().allow_turn;
 }
 
 Rect approval_deny_rect() {
-    const Rect panel = approval_panel_rect();
-    const float k = std::clamp((panel.width - 56.0f) / 426.0f, 0.55f, 1.0f);
-    const float w = 80.0f * k;
-    return Rect{panel.x + panel.width - 16.0f - w, panel.y + 188.0f, w, 40.0f};
+    return approval_btn_layout().deny;
 }
 
 Rect approval_allow_rect() {
-    const Rect panel = approval_panel_rect();
-    const float k = std::clamp((panel.width - 56.0f) / 426.0f, 0.55f, 1.0f);
-    const Rect den = approval_deny_rect();
-    const float w = 100.0f * k;
-    return Rect{den.x - 8.0f - w, panel.y + 188.0f, w, 40.0f};
+    return approval_btn_layout().allow;
 }
 
 std::string approval_command_preview(std::string_view command, 
@@ -3601,7 +3612,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         run.text = expanded ? "▾ 收起完整输出" : "▸ 展开完整输出";
         run.role = TextRole::label;
         run.color = ThemeColor::accent;
-        run.underline = true;
+        run.underline = false;
         run.link = link;
         builder.add_owned_runs(std::vector<DocumentRun>{std::move(run)},
                                4.0f, 8.0f);
@@ -3618,7 +3629,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         DocumentRun copy_r;
         copy_r.text = "复制";
         copy_r.role = TextRole::caption;
-        copy_r.color = ThemeColor::accent;
+        copy_r.color = ThemeColor::text_dim;
         copy_r.underline = false;            const std::string copy_link_s = "jing-copy-entry:" + std::to_string(entry.id);
         copy_r.link = copy_link_s;
         ops.push_back(std::move(copy_r));
@@ -3630,7 +3641,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         DocumentRun exp_r;
         exp_r.text = "导出";
         exp_r.role = TextRole::caption;
-        exp_r.color = ThemeColor::accent;
+        exp_r.color = ThemeColor::text_dim;
         exp_r.underline = false;            const std::string exp_link_s = "jing-export-entry:" + std::to_string(entry.id);
         exp_r.link = exp_link_s;
         ops.push_back(std::move(exp_r));
@@ -4213,7 +4224,8 @@ void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const 
                     entry_rect.x + 2.0f, entry_rect.y + 3.0f,
                     std::max(1.0f, entry_rect.width - 12.0f),
                     std::max(1.0f, entry_rect.height - 6.0f)};
-                (void)content_canvas.fill(card_bg, 10.0f, ThemeColor::fill);
+                // 工具卡片用白卡底（elevated），与浅灰用户气泡分层
+                (void)content_canvas.fill(card_bg, 10.0f, ThemeColor::elevated);
                 (void)content_canvas.stroke(card_bg, 10.0f, 1.0f,
                                             ThemeColor::line);
                 std::string blabel;
@@ -4258,10 +4270,12 @@ void draw_entries_view(libliui::ui::Canvas &canvas, const std::shared_ptr<const 
                     entry_rect.y + 4.0f,
                     std::max(1.0f, entry_rect.width - pad_x_outer - 10.0f),
                     std::max(1.0f, entry_rect.height - 8.0f)};
+                // 用户气泡保持柔和 fill 底；思考/过程折叠外壳用 elevated 白卡
                 (void)content_canvas.fill(
                     card_bg,
                     entry.kind == Entry::Kind::user ? 12.0f : 10.0f,
-                    ThemeColor::fill);
+                    entry.kind == Entry::Kind::user ? ThemeColor::fill
+                                                   : ThemeColor::elevated);
                 (void)content_canvas.stroke(
                     card_bg,
                     entry.kind == Entry::Kind::user ? 12.0f : 10.0f,
@@ -4422,12 +4436,12 @@ void polish_entry_code_headers(
         }
         head_b.style = LIBLIUI_UI_DOCUMENT_BLOCK_CODE;
         head_b.pad_x = 12.0f;
-        head_b.pad_y = 6.5f;
-        head_b.spacing_after = 2.0f;
+        head_b.pad_y = 7.5f;
+        head_b.spacing_after = 0.0f;
         head_b.indent = code_b.indent;
         blocks[i].pad_x = 12.0f;
         blocks[i].pad_y = 9.0f;
-        blocks[i].spacing_before = 2.0f;
+        blocks[i].spacing_before = 0.0f;
     }
 }
 

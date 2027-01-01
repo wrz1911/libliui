@@ -885,6 +885,22 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
   - 血泪坑（脚本必查退出码）：曾因 Python 修改脚本中途抛异常但只看了 stdout 未查 exitCode/stderr，编译出「几何新版+绘制旧版」
     的错位画面——凡脚本改文件必须显式检查 exitCode == 0 与 stderr 无 Traceback，函数切片用配对花括号匹配。另确认 lap 模块的
     LapClient.call 直接返回解包后的 result（observe.snapshot 直接读 d[nodes]，勿再二次取 result）。
+
+- 景中栏消息卡片与审批吸底卡片精修（2027-01-01，UI 精致化长期目标第 3 批）：
+  - **前人经验来源（动手前调研）**：① yetone/alma 复盘 #653《The push did not say which command》
+    <https://github.com/yetone/alma/blob/95894901c6fb24366683bb98f5c90a8e99a6aba4/postmortem/653-the-push-did-not-say-which-command.md>
+    ——「审批提示只说需不需要确认而不突出具体命令会导致误批；审批主体必须让人一眼看清被阻塞的命令与后果」——对应本项目原审批卡用 1.5px 亮青
+    全框描边与标题抢注意力、命令却用普通 body 小字放在 106px 空框里；② macOS HIG 按钮布局与 Claude Code 权限提示选项分层
+    <https://code.claude.com/docs/zh-CN/permissions>（默认主操作放最右，次要/范围性授权放左侧）——对应原审批卡「拒绝」放在最右、「允许执行」挤在左边；
+    ③ cmux《How chatgpt.com folds a finished turn》<https://github.com/manaflow-ai/cmux/blob/7200e98d1f0e6cde772873014dced052dc265c5e/docs/design/chatgpt-turn-fold.md>
+    ——「完成的思考/回合折叠为安静的一行摘要」——对应思考折叠外壳从与气泡同色灰底改为 elevated 白卡细边，与用户浅灰气泡分层。
+  - **实现要点（文案与 ID 全保留）**：审批卡高 232、去掉 1.5px accent 粗描边改 border 细边 + 左侧 3px accent 状态竖条；命令框用自定义 code_bg 冷灰底 +
+    mono 等宽字体重心突出命令本身（DocumentRun.mono=true）；底部按钮栏 y 分隔线在 panel.bottom-64、按钮高 32 在 y+panel.height-48 精确居中；
+    按钮顺序改为左「本会话记住」「本回合全部允许」…右「拒绝」「允许执行」（主按钮最右，k 缩放防窄窗重叠，所有 rect 引用仅 draw/hit/World 三处无 Tab 顺序依赖）。
+  - **代码块与链接**：polish_entry_code_headers 恢复 spacing_after=spacing_before=0 无缝一体卡（head pad_y=7.5 使框下边缘不再贴字），复制代码保持无下划线；
+    复制/导出链接与「展开完整输出」链接改无下划线、颜色 text_dim（link 点击保留，测试不按颜色定位）；工具卡片与思考折叠卡外壳从 fill 改 elevated 白卡，
+    用户消息保持 fill 浅灰气泡——形成「用户灰气泡 / 白卡折叠与工具 / 无框正文」三级层次。严禁改 status 文案「已展开工具条目」（test_jing_render.py 依赖）。
+  - **第 3 批验证结果**：增量构建通过；smoke、render（工具展开与像素链路）、process_fold、background_modal、contract、agency(PNG)、atspi 共 7 个脚本在虚拟 KWin 下全部 rc=0（无 SKIP）。
 - 景前端侧栏/分栏改造的前人经验与内置组件/图标事实（2027-01-01 `FE-04` 前调研）：
   - **内置图标真实名称表在 `src/core/detail/text/icons.cpp` 引用的 `icon_sources`（构建产物
     `build-jing-release/generated/libliui_icon_data.cpp`）**，不在 `icon.h`（`icon.h` 无名称枚举）。共 85 个有效字符串名：
