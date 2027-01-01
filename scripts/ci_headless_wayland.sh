@@ -71,6 +71,7 @@ fi
 # Let the desktop shell advertise xdg_wm_base and the seat.
 sleep 1
 
+unset WAYLAND_SOCKET DISPLAY
 export WAYLAND_DISPLAY=libliui-ci-headless
 export VK_ICD_FILENAMES="$icd"
 

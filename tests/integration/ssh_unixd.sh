@@ -1,22 +1,30 @@
 #!/usr/bin/env bash
-# Verify the SSH/PAM account path to libliui-unixd without touching system sshd
-# configuration. Uses temporary host/client keys, a temporary sshd on localhost,
-# and sshd's UsePAM=yes stack.
+# Registered in CTest via tests/integration/CMakeLists.txt.
+# Uses a temporary sshd instance and temporary keys; never touches system sshd.
 set -euo pipefail
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-build=${1:-"$root/build"}
-daemon="$build/libliui_unixd"
-client_test="$build/tests/unixd/libliui_unix_client_test"
+if [[ $# -lt 2 ]]; then
+    echo "SKIP: expected <libliui_unixd> <client_test> arguments"
+    exit 0
+fi
+daemon="$1"
+client_test="$2"
 
 for tool in sshd ssh ssh-keygen python3; do
-    command -v "$tool" >/dev/null || {
-        echo "missing required tool: $tool" >&2
-        exit 2
+    command -v "$tool" >/dev/null 2>&1 || {
+        echo "SKIP: missing required tool: $tool"
+        exit 0
     }
 done
-test -x "$daemon" || { echo "missing $daemon" >&2; exit 2; }
-test -x "$client_test" || { echo "missing $client_test" >&2; exit 2; }
+if [[ ! -x "$daemon" ]]; then
+    echo "SKIP: libliui_unixd binary not built: $daemon"
+    exit 0
+fi
+if [[ ! -x "$client_test" ]]; then
+    echo "SKIP: client test binary not built: $client_test"
+    exit 0
+fi
+sshd_bin=$(command -v sshd)
 
 tmp=$(mktemp -d /tmp/libliui-ssh-unixd-XXXXXX)
 tunnel_pid=""
@@ -64,7 +72,7 @@ StrictModes no
 LogLevel ERROR
 EOF
 
-/usr/bin/sshd -D -e -f "$tmp/sshd_config" >"$tmp/sshd.out" 2>"$tmp/sshd.err" &
+"$sshd_bin" -D -e -f "$tmp/sshd_config" >"$tmp/sshd.out" 2>"$tmp/sshd.err" &
 sshd_pid=$!
 "$daemon" --socket "$tmp/remote.sock" >"$tmp/unixd.out" 2>"$tmp/unixd.err" &
 daemon_pid=$!

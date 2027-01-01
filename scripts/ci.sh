@@ -7,12 +7,14 @@ cd "$root"
 
 presets=${LIBLIUI_CI_PRESETS:-"dev static image image-static net net-static icons icons-static media media-static jing file-picker file-picker-static"}
 jobs=${LIBLIUI_CI_JOBS:-$(nproc)}
+# Bound ctest parallelism separately: nproc inside containers can report host CPUs.
+test_jobs=${LIBLIUI_CI_TEST_JOBS:-4}
 
 for preset in $presets; do
     echo "== preset: $preset =="
     cmake --preset "$preset"
     cmake --build --preset "$preset" -j "$jobs"
-    ctest --preset "$preset" --output-on-failure
+    ctest --preset "$preset" --output-on-failure -j "$test_jobs"
 done
 
 echo "== docs and whitespace =="

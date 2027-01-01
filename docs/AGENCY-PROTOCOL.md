@@ -1,6 +1,6 @@
 # libliui Agency Protocol（LAP）
 
-> 状态：**协议语义 v0（可运行实现）**。公共 C ABI、`Grant`、stdio/UDS 传输、
+> 状态：**线协议版本 libliui-agency/0.2（可运行实现，hello 强校验版本串）**。公共 C ABI、`Grant`、stdio/UDS 传输、
 > 运行期 hello 授权审批、暂停/步进时间与 Linux AT-SPI 投影均已实现并通过
 > 测试（含真实 AT-SPI D-Bus 总线客户端测试），见下方实现状态。
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。本文把“Agent 友好”和“无障碍”统一为
@@ -99,7 +99,7 @@
   字段、策略与验收见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md) §5。
 
 公共 C ABI 通过 `libliui_agency_session_handle_json` 提供传输无关的 JSON-RPC
-入口；stdio/UDS 是当前的无头与本地开发传输。协议文档仍是 v0 约束，实现会按
+入口；stdio/UDS 是当前的无头与本地开发传输。当前线协议版本为 `libliui-agency/0.2`（实验期允许破坏性演进并同步升协议号），实现会按
 上述顺序补齐。
 
 本地 LLM 入口使用 `scripts/lap`（Python 标准库）：`lap probe --app ...`
@@ -182,7 +182,7 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   peer、profile、capabilities）；`disconnect_client` 按 client_id 在下次
   poll/serve 断开单个客户端，`disconnect_all` 断开全部。三者均可跨线程提出；
   Host 提供对应包装；快照在 server poll 线程更新（B-560/B-562）；
-- `libliui_agency_server_create/serve/stop/destroy`：多客户端 v0；同一 UID 的
+- `libliui_agency_server_create/serve/stop/destroy`：多客户端（0.2）；同一 UID 的
   多个客户端各自获得独立 Session，共享同一个 World；`server_desc.grant` 为空
   时沿用开发期全权路径，非空时每个 Session 使用该 Grant；默认最多 8 个客户端
   （上限 128，字段可省略）；每连接独立 NDJSON 输入/输出缓冲，单行/输入上限
@@ -530,7 +530,7 @@ Agent 身上的脚镣。这里只保留权利与义务的说明；至于某种�
 }}
 ```
 
-v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.changed`、
+0.2 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.changed`、
 `text.changed`、`command.finished`、`time.changed`。事件和快照使用同一个
 `seq`，客户端可以先快照后订阅，并忽略 `seq` 不大于快照的事件。
 
@@ -551,7 +551,7 @@ v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.change
 }}
 ```
 
-动作由 Node 的 `actions` 声明。v0 约定集合：
+动作由 Node 的 `actions` 声明。约定动作集合：
 
 - `focus`
 - `invoke`
@@ -587,7 +587,7 @@ v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.change
 的差别只是粒度，不是两套世界。需要精确模拟用户或测试输入仲裁时使用
 `input.inject`；需要稳定控制对象时使用 `act` 和 `command`。
 
-v0 事件字段：
+事件字段：
 
 - pointer：`phase` = `enter`/`leave`/`move`（或 `motion`）/`press`/`release`/
   `scroll`/`relative_motion`；`x,y` 为窗口内容逻辑像素；`button` =
@@ -797,9 +797,9 @@ HTTP/模型超时与重试退避、shell 超时均使用真实单调时钟，**�
 }}
 ```
 
-返回帧尺寸、编码和图像数据引用。v0 由宿主通过
+返回帧尺寸、编码和图像数据引用。当前由宿主通过
 `libliui_agency_world_set_render_handler` 注册 render provider，Provider 返回
-一个 JSON 对象；当前推荐的 v0 结果形状是：
+一个 JSON 对象；当前推荐的结果形状是：
 
 ```json
 {
@@ -1033,7 +1033,11 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 5. **开发期全开**：开发 Agent 可以在无授权摩擦的 Session 中观察、控制、步进、
    截帧；运行期同一接口由使用者授权。
 
-## 10. v0 未决项
+## 10. 当前未决项（libliui-agency/0.2）
+
+> 注：转换层直接度增强（`act` 响应内嵌变更、快照增量、精简 diff、幂等键、
+> 错误码细化与租约 fencing 等）已排入 [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md)
+> L1+L2 批次，计划集中一次升线协议到 `libliui-agency/0.3`；下列为未排入该批的长期项。
 
 - 大帧 artifact/blob 的压缩、长期生命周期和跨会话清理；当前只有 per-World
   有界 blob（32 个/64 MiB，最旧淘汰）与分块 `blob.read`；

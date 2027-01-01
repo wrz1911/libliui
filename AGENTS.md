@@ -2,7 +2,7 @@
 
 > **当前生效契约（2027-01-02 大整理重写）**。本文件只写**现在唯一生效**的规则、基线与仍然有效的工程教训，
 > 不再叠「本条优先级高于下文」的补丁句，以保证 LLM 读到的口径单一、无歧义。
-> 本文件刻意保持精炼（约 42KB，远低于约 65KB 的注入截断上限），确保每次会话注入时完整可见——**后续新增内容请优先写进对应专题文档，
+> 本文件刻意保持精炼（约 45KB，远低于约 65KB 的注入截断上限），确保每次会话注入时完整可见——**后续新增内容请优先写进对应专题文档，
 > 只把跨会话必须常驻的硬约束与普适红线留在这里，不要把逐批流水账继续堆进本文件**。
 > 整理前的 711 KB 全量历史原件（含 R1~R12 与 B 轮逐批细节、前人调研链接）完整存档于
 > [`docs/history/AGENTS-FULL-LOG-2027-01-02.md`](docs/history/AGENTS-FULL-LOG-2027-01-02.md)；文档导航见 [`docs/README.md`](docs/README.md)。
@@ -62,7 +62,7 @@
   `libliui_agency` 是独立 World 语义内核（不依赖 core/ui）；投影模块 `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi`
   把 UI/Canvas/AT-SPI 接到同一 World（AT-SPI 是兼容投影不是第二真源）；`libliui_agency_host` 是组合根（拥有 World/可选 server/AT-SPI，
   不拥有事件循环或 handler 路由）；`libliui_unix` 是独立 UNIX 系统能力模块，`libliui-unixd` 是可选本地 UDS 能力服务（不是 Agent Host）。
-- **常用 preset 与构建目录**：CMake configure/test presets 有 `dev`、`jing`、`jing-release`（构建目录 `build-jing-release`，二进制 `./build-jing-release/libliui_jing`）、
+- **常用 preset 与构建目录**：CMake configure/test presets 有 `dev`、`jing`、`jing-release`（构建目录 `build-jing-release`，二进制 `./build-jing-release/libliui_jing`）、`jing-image`（继承 `jing-release` 加 `LIBLIUI_BUILD_IMAGE=ON`，构建目录 `build-jing-image`，专测 `render.snapshot format=png` 正分支）、
   `asan`、`static`、`image`、`net`、`icons`、`media`、`bench` 等（完整列表看 `CMakePresets.json`）。
 
 ## 3. Git、提交与文档纪律
@@ -123,7 +123,7 @@
      `ctest --preset jing-release -R '^(jing\.agent|core\.log_r12)$' --output-on-failure`；
      景的 Python 测试也可单跑：`python3 tests/jing/test_jing_smoke.py ./build-jing-release/libliui_jing`。
      公共 ABI 变更加跑全部 ABI 快照检查（见 §4），跨模块 ABI 大改也只需全仓重编受影响目标 + ABI 检查 + 定点功能测试，不必跑无关 GUI 全量回归。
-  3. **`SKIP:` 如实报告**：CTest 设了 `SKIP_REGULAR_EXPRESSION "SKIP:"`，输出 `SKIP:` 的项显示为 Skipped 而非 Passed（B-747）。
+  3. **`SKIP:` 如实报告与统一注册**：新增测试一律用顶层定义的 `libliui_add_test(...)`（**禁止裸 `add_test`**，旧的 `libliui_mark_skippable_tests` 已删除），它自动打默认 `TIMEOUT 120`（可被显式 `set_tests_properties` 覆盖）和 `SKIP_REGULAR_EXPRESSION "SKIP:"`——输出 `SKIP:` 显示为 Skipped 而非 Passed（B-747）。`testPresets` 已设 `execution.jobs = 4`；带 `RESOURCE_LOCK libliui_gui_display` 的 GUI/KWin 测试彼此串行（不阻塞无头测试并行），新增会开 Wayland 窗/虚拟 KWin 的测试必须加入该锁。9 个原游离景 Python 测试（8 个纯无头 RPC + `contract` 需 Wayland）与 `tests/integration/` 15 个 `.sh` 均已注册进 CTest；脚本内禁止内嵌 `cmake --build`，由 CMake 传精确二进制路径并靠 `test.status` 判真实结果。
 - **善用 LAP 做增量冒烟与调试**：`scripts/lap` 是 LAP 的本地客户端，不是第二协议；支持 `run`/`probe`/`call`/`session`/`capture`/`stop`/`debug`。
   凡改景 UI、面板、World 节点、事件流、回合状态或工具，优先用 LAP 驱动真实景验证：
   - **必须给景传独立临时 `JING_STATE_DIR`（`mktemp -d` 下的子目录），绝不触碰正式 `~/.local/state/libliui/jing`**。注意：当前 `scripts/lap run` 自身**不自动设置**临时 `JING_STATE_DIR`（只继承外层 env，不设就会读写正式库并开在当前桌面），必须在启动 `scripts/lap` 的外层环境设置好 `JING_STATE_DIR` 与虚拟显示（F2 批次会改为 `lap run` 默认自带临时 state）；
@@ -139,7 +139,7 @@
   `--no-lockscreen --no-global-shortcuts --no-kactivities --exit-with-session <可执行 wrapper 脚本>`。
 - **虚拟 KWin 六条防坑（均实测踩过）**：
   1. **socket 名每次唯一**（带时间戳/PID）：`/run/user/1000/<name>.lock` 残留锁文件会让同名 KWin 秒退；
-  2. **外层 Python 起 `kwin_wayland` 前从环境里 `env.pop("WAYLAND_DISPLAY", None)`**，并传 `XDG_RUNTIME_DIR=/run/user/1000`、
+  2. **外层 Python 起 `kwin_wayland` 前必须从 env 清除 `WAYLAND_DISPLAY`、`WAYLAND_SOCKET`、`DISPLAY`、`XAUTHORITY` 四个变量**（`WAYLAND_SOCKET` 在 libwayland 里优先级高于 `WAYLAND_DISPLAY`——它是已连接 socket 的 fd 编号，只 pop `WAYLAND_DISPLAY` 若残留 `WAYLAND_SOCKET` 仍会连回用户桌面！前人教训见 [rinch #2429](https://github.com/joeleaver/rinch/issues/2429) 与 [cordial #147](https://github.com/luohoa97/cordial/pull/147)），并传 `XDG_RUNTIME_DIR=/run/user/1000`、
      `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`；**wrapper 脚本里绝不硬编码 export `WAYLAND_DISPLAY`**
      （KWin 会自动给 `--exit-with-session` 子进程注入正确 socket，覆盖会导致连错桌面或秒退）；
   3. `--exit-with-session` 必须传**可执行的 shell wrapper 脚本**（`chmod +x`，里面再 `exec python3 /tmp/real_test.py`），
@@ -243,7 +243,7 @@
 - **事件缺口通知**：journal 溢出必发 `observe.event` 且缺口类型放 `params.type = events.dropped`（附 `snapshot_required: true`），**不改顶层 method 名**（防误撞 `core.agency_world` 覆盖测试）。
 - **租约与并发参数位置**：`lease_token`（或 `token`）和 `expected_seq` 必须放在请求 **params 顶层**；非租约持有者写回 `-32003`（零副作用），`expected_seq` 不符回 `-32009`（`data` 带 `expected_seq`/`current_seq`）；
   当前无租约持有者时写不受限；断连自动释放租约；当前代码未强校验 `lease_epoch`（目标 fencing 规则已定为「出示凭证即须带齐并匹配 token+lease_epoch」，随路线图 L2 落地，见 `docs/AI-FIRST-ALIGNMENT.md` §4.7）。
-- **多客户端协议测试写法**：LAP 0.2 有服务端主动推送通知，测试/压测客户端必须后台单 reader 线程按响应 `id` 路由请求（发送的 id 自增+组包+sendall 放同一把锁原子完成），
+- **多客户端协议测试写法**：LAP 0.2 有服务端主动推送通知，测试/压测客户端必须后台单 reader 线程按响应 `id` 路由请求（发送的 id 自增+组包+sendall 放同一把锁原子完成）。**id 绝不跨在途请求复用**（并发流共用 id 会互相吞事件，见 [embabel-agent #2247](https://github.com/embabel/embabel-agent/issues/2247)）；超时/取消只从 pending 表摘除对应 id，迟到的同 id 响应直接丢弃绝不投给新请求；带 `method` 的消息一律按通知/请求分流，绝不按「下一行必是响应」处理，
   不能主线程边读边发导致把推送当响应或 id 撞车；`makefile` 阻塞读时主线程先 `sock.shutdown(SHUT_RDWR)` 再关，不直接 `f.close()`（死锁）。
 - **World 与边界**：`HOST_ONLY` 节点对 Agent 的 snapshot/describe/act/event 隐藏，但 AT-SPI 仍可见（审批面板保护宿主与 AT，但拥有 `input` 能力的 Agent 仍可按坐标点击，属已知边界）；
   World 只保存带 `seq` 的公共语义快照并路由动作，不复制应用全部内部状态；不实现 MCP server，不建第二语义入口。
@@ -268,7 +268,9 @@
   - 假模型的 `usage.prompt_tokens` 必须按实际输入规模估算（如 `len(raw)//4`），恒报几十 token 会让自动压缩永不触发、历史涨到上万条撑爆 RSS；
   - 压测「多会话切换/压缩确实压到」必须统计真实成功次数（如 `admin_open_ok > 0`、`admin_compact_ok > 0`），不能只发请求就假设成功（非 owner 会被会话锁拒绝）；
   - 台账对账按**非空 `request_id`** 双向匹配正 token 行（`COUNT(DISTINCT request_id)` 会把空字符串 `''` 也计 1 个 distinct）；假 HTTP 服务只在完整发出 usage 且未 BrokenPipe 时记 completed；
-  - `COUNT` 与 token 总量误差都要求严格为 0；假 HTTP 服务写响应吞 `BrokenPipeError`（客户端取消模型流的正常现象）；
+  - `COUNT` 与 token 总量误差都要求严格为 0；
+  - 假 HTTP 服务写响应吞 `BrokenPipeError`（客户端取消模型流的正常现象）；
+  - **复现包模型回放用按请求顺序索引匹配**（第 N 次请求回放第 N 条录制响应，可宽松校验消息数/工具名并告警），**不做请求体字节 hash 严格匹配**——prompt 含临时路径/`session_id` 每次必变会导致严格匹配必失败（[AgentEval ADR-004](https://raw.githubusercontent.com/AgentEvalHQ/AgentEval/refs/heads/main/docs/adr/004-trace-recording-replay.md)）；副作用重放在干净临时目录沙箱里跑。
   - 长时间内存泄漏判据看**后半程稳态窗口（`t >= 50%`）线性斜率与首尾增量**，不把冷启动 glibc arena 扩展爬坡算进首尾差（同时结合 LSan/ASan 独立验证）；
   - sanitizer（ASan/UBSan/LSan/TSan）压测用**独立构建目录**；LSan 下不能通过 gdb/ptrace attach 后再指望正常 leak 判定（环境限制）。
 

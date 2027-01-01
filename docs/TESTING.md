@@ -43,9 +43,35 @@
   `scripts/ci.sh` 预设矩阵由 GitHub Actions CI 执行；本地只在用户明确要求
   全量验证时运行。
 - 依赖 Wayland/GPU/AT-SPI/密钥环等前置条件的测试会打印 `SKIP: ...`；
-  CMake 对每个测试设置 `SKIP_REGULAR_EXPRESSION "SKIP:"`，CTest 把它们
-  显示为 `***Skipped` 并列入 “The following tests did not run”，不再混入
-  Passed（B-747）。看结果时同时看 Passed / Failed / Skipped。
+  CTest 把它们显示为 `***Skipped` 并列入 “The following tests did not run”，
+  不混入 Passed（B-747）。看结果时同时看 Passed / Failed / Skipped。
+- **测试注册统一入口 `libliui_add_test`**（顶层 `CMakeLists.txt` 定义）：
+  全仓 `CMakeLists.txt` 与 `tests/**/CMakeLists.txt` 一律调用 `libliui_add_test(...)`
+  而非裸 `add_test(...)`，也不再调用已删除的 `libliui_mark_skippable_tests()`。
+  该封装在测试创建点自动打 `TIMEOUT`（默认 120 秒，后续 `set_tests_properties`
+  的显式 `TIMEOUT` 覆盖它）与 `SKIP_REGULAR_EXPRESSION "SKIP:"`，保证零漏标。
+- **CTest 并行与互斥锁**：各 `testPresets` 已设 `execution.jobs = 4`（可用
+  `ctest -j N` 命令行覆盖）；`scripts/ci.sh` 用 `-j "$test_jobs"`（环境变量
+  `LIBLIUI_CI_TEST_JOBS` 默认 4，避免容器 `nproc` 读到宿主机核数撑爆内存）。
+  涉及 Wayland 显示 / 窗口 / 虚拟 KWin 的 GUI 测试统一带
+  `RESOURCE_LOCK libliui_gui_display`（彼此串行，不阻塞无头 C++/RPC 测试并行）；
+  两个起 sshd/PAM 的集成测试带 `RESOURCE_LOCK libliui_sshd_test`。
+- **景测试零游离**：原 9 个游离 Python 测试已全部注册（`jing.auth_401`、
+  `jing.document_parsing`、`jing.files_api`、`jing.model_catalog`、`jing.multimodal`、
+  `jing.observability`、`jing.web_chat`、`jing.web_tools` 共 8 个在无 Wayland 下
+  走 `--mode rpc` + 临时 `JING_STATE_DIR` 真跑 Passed；`jing.contract` 需
+  Wayland，无显示时 Skipped，在独立虚拟 KWin 下 Passed）。
+- **integration 脚本全部入 CTest 且禁内嵌编译**：`tests/integration/` 15 个 `.sh`
+  全部注册（`integration.*`），由 CMake 传精确 target 二进制路径并靠
+  `test.status` 真实退出码文件判成败（不依赖 KWin 自身退出码猜结果）；
+  脚本内**禁止调用 `cmake --build`**，缺工具、未编译二进制或缺依赖包（如
+  `orca`）一律打印 `SKIP: ...` 退出 0；起 KWin 一律自带私有
+  `dbus-run-session`、私有 `XDG_RUNTIME_DIR`、唯一 socket 名并清除外层
+  `WAYLAND_DISPLAY`/`WAYLAND_SOCKET`/`DISPLAY`/`XAUTHORITY`。
+- **PNG 正分支 preset `jing-image`**：`jing-image`（Release、继承 `jing-release`
+  并开 `LIBLIUI_BUILD_IMAGE=ON`，构建目录 `build-jing-image`）不改变 `jing-release`
+  默认开关，专用于覆盖 `render.snapshot format=png` 正分支（此 preset 下
+  `jing.agency` 自动带 `LIBLIUI_EXPECT_PNG=1`）。
 
 ## 1. 基线
 

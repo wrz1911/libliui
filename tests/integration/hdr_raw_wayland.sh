@@ -1,55 +1,85 @@
 #!/usr/bin/env bash
+# Registered in CTest via tests/integration/CMakeLists.txt.
+# Runs only inside a private virtual KWin (--virtual) + private dbus-run-session
+# and private XDG_RUNTIME_DIR; never touches the caller's Wayland display.
+# Missing tools or unbuilt binaries print "SKIP:" (CTest marks Skipped).
 set -euo pipefail
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-build=${1:-"$root/build"}
-app="$build/tests/integration/libliui_hdr_raw_verify_test"
+if [[ $# -lt 1 ]]; then echo "SKIP: missing binary argument"; exit 0; fi
+app="$1"
 
-for tool in dbus-run-session kwin_wayland cmake; do
-    if ! command -v "$tool" >/dev/null 2>&1; then
-        echo "missing required tool: $tool" >&2
-        exit 2
-    fi
+for tool in dbus-run-session kwin_wayland timeout; do
+    command -v "$tool" >/dev/null 2>&1 || {
+        echo "SKIP: missing required tool: $tool"
+        exit 0
+    }
 done
+if [[ ! -x "$app" ]]; then
+    echo "SKIP: test binary not built: $app"
+    exit 0
+fi
 
-cmake --build "$build" --target libliui_hdr_raw_verify_test >/dev/null
-
-tmp=$(mktemp -d /tmp/libliui-hdr-raw-XXXXXX)
+tmp=$(mktemp -d /tmp/libliui-integ-XXXXXX)
 cleanup() {
     rm -rf "$tmp"
 }
 trap cleanup EXIT
 mkdir -p "$tmp/config" "$tmp/cache" "$tmp/state" "$tmp/run"
 chmod 700 "$tmp/run"
+sock_name="libliui-integ-$$-$RANDOM"
+
 cat >"$tmp/session.sh" <<'EOF'
 #!/bin/sh
-set -e
-"$TEST_APP" --mode scrgb --level 1.0 --require-wayland
-"$TEST_APP" --mode scrgb --level 0.5 --require-wayland
-"$TEST_APP" --mode bt2100 --level 1.0 --require-wayland
-"$TEST_APP" --mode bt2100 --level 0.5 --require-wayland
-"$TEST_APP" --mode display-p3 --level 1.0 --require-wayland
-"$TEST_APP" --mode display-p3 --level 0.5 --require-wayland
+(
+    set -e
+    "$TEST_APP" --mode scrgb --level 1.0 --require-wayland
+    "$TEST_APP" --mode scrgb --level 0.5 --require-wayland
+    "$TEST_APP" --mode bt2100 --level 1.0 --require-wayland
+    "$TEST_APP" --mode bt2100 --level 0.5 --require-wayland
+    "$TEST_APP" --mode display-p3 --level 1.0 --require-wayland
+    "$TEST_APP" --mode display-p3 --level 0.5 --require-wayland
+) >"$TEST_LOG" 2>&1
+rc=$?
+echo "$rc" >"$STATUS_FILE"
+exit "$rc"
 EOF
 chmod +x "$tmp/session.sh"
 
 set +e
-timeout 35s dbus-run-session -- env \
+timeout 40s dbus-run-session -- env \
+    -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u XAUTHORITY \
     XDG_RUNTIME_DIR="$tmp/run" \
     XDG_CONFIG_HOME="$tmp/config" \
     XDG_CACHE_HOME="$tmp/cache" \
     XDG_STATE_HOME="$tmp/state" \
+    STATUS_FILE="$tmp/test.status" \
+    TEST_LOG="$tmp/test.log" \
     TEST_APP="$app" \
-    kwin_wayland --virtual --socket "libliui-hdr-raw-$$" \
-    --width 1000 --height 800 --no-lockscreen --no-global-shortcuts \
-    --no-kactivities --exit-with-session "$tmp/session.sh" \
+    kwin_wayland --virtual --socket "$sock_name" \
+    --width 1000 --height 800 \
+    --no-lockscreen --no-global-shortcuts --no-kactivities \
+    --exit-with-session "$tmp/session.sh" \
     >"$tmp/out.log" 2>&1
-rc=$?
+kwin_rc=$?
 set -e
-if [ "$rc" -ne 0 ]; then
-    tail -120 "$tmp/out.log"
-    echo "HDR raw verification failed (kwin exit code $rc)" >&2
-else
-    grep '^mode=' "$tmp/out.log" || true
+
+if [[ -f "$tmp/test.log" ]]; then
+    cat "$tmp/test.log"
 fi
-exit "$rc"
+if [[ ! -f "$tmp/test.status" ]]; then
+    echo "hdr_raw_wayland: session did not finish (kwin rc=$kwin_rc)" >&2
+    tail -60 "$tmp/out.log" >&2 || true
+    exit 1
+fi
+test_rc=$(cat "$tmp/test.status")
+if [[ "$test_rc" != "0" ]]; then
+    echo "hdr_raw_wayland: test failed with rc=$test_rc" >&2
+    tail -60 "$tmp/out.log" >&2 || true
+    exit 1
+fi
+if [[ "$kwin_rc" != "0" && "$kwin_rc" != "124" ]]; then
+    echo "hdr_raw_wayland: kwin exited with rc=$kwin_rc" >&2
+    tail -60 "$tmp/out.log" >&2 || true
+    exit 1
+fi
+echo "hdr_raw_wayland: passed"

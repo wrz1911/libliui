@@ -320,6 +320,15 @@
         "LIBLIUI_BUILD_UI_FILE_PICKER": "ON",
         "LIBLIUI_BUILD_STATIC": "ON"
       }
+    },
+    {
+      "name": "jing-image",
+      "inherits": "jing-release",
+      "displayName": "libliui Jing Release with PNG image module (Clang 23+, -O2, IMAGE=ON)",
+      "binaryDir": "${sourceDir}/build-jing-image",
+      "cacheVariables": {
+        "LIBLIUI_BUILD_IMAGE": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -406,6 +415,10 @@
     {
       "name": "file-picker-static",
       "configurePreset": "file-picker-static"
+    },
+    {
+      "name": "jing-image",
+      "configurePreset": "jing-image"
     }
   ],
   "testPresets": [
@@ -414,6 +427,9 @@
       "configurePreset": "dev",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -421,6 +437,9 @@
       "configurePreset": "asan",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -428,6 +447,9 @@
       "configurePreset": "static",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -435,6 +457,9 @@
       "configurePreset": "image",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -442,6 +467,9 @@
       "configurePreset": "image-static",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -449,6 +477,9 @@
       "configurePreset": "net",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -456,6 +487,9 @@
       "configurePreset": "net-static",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -463,6 +497,9 @@
       "configurePreset": "jing",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -470,6 +507,9 @@
       "configurePreset": "jing-release",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -477,6 +517,9 @@
       "configurePreset": "jing-static",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -484,6 +527,9 @@
       "configurePreset": "icons",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -491,6 +537,9 @@
       "configurePreset": "icons-static",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -498,6 +547,9 @@
       "configurePreset": "media",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -505,6 +557,9 @@
       "configurePreset": "media-asan",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -512,6 +567,9 @@
       "configurePreset": "media-static",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -519,6 +577,9 @@
       "configurePreset": "calendar",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -526,6 +587,9 @@
       "configurePreset": "calendar-static",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -533,6 +597,9 @@
       "configurePreset": "file-picker",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     },
     {
@@ -540,6 +607,19 @@
       "configurePreset": "file-picker-static",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
+      }
+    },
+    {
+      "name": "jing-image",
+      "configurePreset": "jing-image",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4
       }
     }
   ],

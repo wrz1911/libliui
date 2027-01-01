@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
+# AT-SPI bridge test on a private session bus (never touches desktop bus).
 set -euo pipefail
 
-repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-build_dir=${1:-"$repo_dir/build"}
-test_bin="$build_dir/tests/ui/libliui_ui_atspi_bridge_test"
+if [[ $# -lt 1 ]]; then
+    echo "SKIP: missing atspi_bridge test binary argument"
+    exit 0
+fi
+test_bin="$1"
 
 if ! command -v dbus-run-session >/dev/null 2>&1; then
-    echo "atspi_bridge: missing required tool: dbus-run-session" >&2
-    exit 2
+    echo "SKIP: missing required tool: dbus-run-session"
+    exit 0
 fi
 if [[ ! -x "$test_bin" ]]; then
-    echo "atspi_bridge: building $test_bin" >&2
-    cmake --build "$build_dir" --target libliui_ui_atspi_bridge_test
+    echo "SKIP: test binary not built: $test_bin"
+    exit 0
 fi
 
-exec dbus-run-session -- "$test_bin"
+exec env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u XAUTHORITY \
+    dbus-run-session -- "$test_bin"

@@ -35,9 +35,18 @@ int main(int argc, char **argv) {
     }
     const auto local_fds =
         shell_run("/bin/sh -c 'ls -l /proc/$$/fd'");
-    if (!local_fds || local_fds->exit_code != 0 ||
-        local_fds->stdout_text.find("socket:[") != std::string::npos) {
-        std::fprintf(stderr, "client socket leaked into a local shell child\n");
+    if (!local_fds || local_fds->exit_code != 0) {
+        std::fprintf(stderr,
+                     "local shell fd probe failed: present=%d exit_code=%d err=%s\n",
+                     local_fds ? 1 : 0,
+                     local_fds ? local_fds->exit_code : -1,
+                     local_fds ? local_fds->stderr_text.c_str() : "<null>");
+        return 1;
+    }
+    if (local_fds->stdout_text.find("socket:[") != std::string::npos) {
+        std::fprintf(stderr,
+                     "client socket leaked into a local shell child:\n%s\n",
+                     local_fds->stdout_text.c_str());
         return 1;
     }
     const auto environment = client->environment();

@@ -2,6 +2,37 @@ cmake_minimum_required(VERSION 4.0)
 
 project(libliui VERSION 0.1.0 LANGUAGES C CXX)
 
+# Unified CTest registration wrapper (project-wide convention).
+# Registers via standard add_test(NAME ... COMMAND ...) and gives defaults
+# unless overridden by a later set_tests_properties():
+#   - TIMEOUT 120 (prevents hung tests from stalling ctest for 25 minutes)
+#   - SKIP_REGULAR_EXPRESSION "SKIP:" (prints SKIP: -> Skipped, not Passed)
+# Function scope does not change directory scope: tests stay in the
+# calling directory's CTestTestfile.cmake.
+function(libliui_add_test)
+    add_test(${ARGV})
+    set(_lt_name "")
+    set(_lt_prev "")
+    foreach(_lt_arg IN LISTS ARGN)
+        if(_lt_prev STREQUAL "NAME")
+            set(_lt_name "${_lt_arg}")
+            break()
+        endif()
+        set(_lt_prev "${_lt_arg}")
+    endforeach()
+    if(NOT _lt_name)
+        message(FATAL_ERROR "libliui_add_test requires NAME <name>")
+    endif()
+    get_property(_lt_timeout_set TEST ${_lt_name} PROPERTY TIMEOUT SET)
+    if(NOT _lt_timeout_set)
+        set_tests_properties(${_lt_name} PROPERTIES TIMEOUT 120)
+    endif()
+    get_property(_lt_skip_set TEST ${_lt_name} PROPERTY SKIP_REGULAR_EXPRESSION SET)
+    if(NOT _lt_skip_set)
+        set_tests_properties(${_lt_name} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP:")
+    endif()
+endfunction()
+
 include(CheckCXXSourceCompiles)
 include(CMakePackageConfigHelpers)
 include(GNUInstallDirs)
@@ -2262,14 +2293,14 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
         examples/qimen/storage.cpp)
     target_link_libraries(libliui_qimen_storage_test PRIVATE
         Qimen::Core nlohmann_json::nlohmann_json)
-    add_test(NAME qimen.storage COMMAND libliui_qimen_storage_test)
+    libliui_add_test(NAME qimen.storage COMMAND libliui_qimen_storage_test)
     set_tests_properties(qimen.storage PROPERTIES TIMEOUT 15)
-    add_test(NAME qimen.agency
+    libliui_add_test(NAME qimen.agency
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/qimen/test_qimen_agency.py
             $<TARGET_FILE:libliui_qimen_native_slice>)
     set_tests_properties(qimen.agency PROPERTIES TIMEOUT 30)
-    add_test(NAME qimen.atspi
+    libliui_add_test(NAME qimen.atspi
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/qimen/test_qimen_atspi.py
             $<TARGET_FILE:libliui_qimen_native_slice>)
@@ -2314,7 +2345,7 @@ if(LIBLIUI_BUILD_JING)
         PkgConfig::SYSTEMD Threads::Threads)
     target_include_directories(libliui_jing_agent_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
-    add_test(NAME jing.agent COMMAND libliui_jing_agent_test)
+    libliui_add_test(NAME jing.agent COMMAND libliui_jing_agent_test)
     set_tests_properties(jing.agent PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing_kimi_batch_test
@@ -2324,7 +2355,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing)
     target_link_libraries(libliui_jing_kimi_batch_test PRIVATE
         libliui_net nlohmann_json::nlohmann_json Threads::Threads)
-    add_test(NAME jing.kimi_batch COMMAND libliui_jing_kimi_batch_test)
+    libliui_add_test(NAME jing.kimi_batch COMMAND libliui_jing_kimi_batch_test)
     set_tests_properties(jing.kimi_batch PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing
@@ -2441,7 +2472,7 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing_session_test PRIVATE
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         Threads::Threads)
-    add_test(NAME jing.sessions COMMAND libliui_jing_session_test)
+    libliui_add_test(NAME jing.sessions COMMAND libliui_jing_session_test)
     set_tests_properties(jing.sessions PROPERTIES TIMEOUT 20)
 
     add_executable(libliui_jing_storage_r9_test
@@ -2455,7 +2486,7 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing_storage_r9_test PRIVATE
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         Threads::Threads)
-    add_test(NAME jing.storage_r9 COMMAND libliui_jing_storage_r9_test)
+    libliui_add_test(NAME jing.storage_r9 COMMAND libliui_jing_storage_r9_test)
     set_tests_properties(jing.storage_r9 PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing_backup_test
@@ -2463,7 +2494,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/backup.cpp)
     target_include_directories(libliui_jing_backup_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
-    add_test(NAME jing.backup COMMAND libliui_jing_backup_test)
+    libliui_add_test(NAME jing.backup COMMAND libliui_jing_backup_test)
     set_tests_properties(jing.backup PROPERTIES TIMEOUT 20)
 
     add_executable(libliui_jing_recovery_test
@@ -2472,7 +2503,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/recovery.cpp)
     target_include_directories(libliui_jing_recovery_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
-    add_test(NAME jing.recovery COMMAND libliui_jing_recovery_test)
+    libliui_add_test(NAME jing.recovery COMMAND libliui_jing_recovery_test)
     set_tests_properties(jing.recovery PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing_journal_test
@@ -2483,7 +2514,7 @@ if(LIBLIUI_BUILD_JING)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
     target_link_libraries(libliui_jing_journal_test PRIVATE
         PkgConfig::SYSTEMD)
-    add_test(NAME jing.journal COMMAND libliui_jing_journal_test)
+    libliui_add_test(NAME jing.journal COMMAND libliui_jing_journal_test)
     set_tests_properties(jing.journal PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing_state_backup_test
@@ -2497,7 +2528,7 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing_state_backup_test PRIVATE
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         Threads::Threads)
-    add_test(NAME jing.state_backup COMMAND libliui_jing_state_backup_test)
+    libliui_add_test(NAME jing.state_backup COMMAND libliui_jing_state_backup_test)
     set_tests_properties(jing.state_backup PROPERTIES TIMEOUT 32)
 
     add_executable(libliui_jing_backup_agent_test
@@ -2516,7 +2547,7 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing_backup_agent_test PRIVATE
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         Threads::Threads)
-    add_test(NAME jing.backup_agent
+    libliui_add_test(NAME jing.backup_agent
         COMMAND libliui_jing_backup_agent_test)
     set_tests_properties(jing.backup_agent PROPERTIES TIMEOUT 30)
 
@@ -2533,7 +2564,7 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing_memory_test PRIVATE
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         PkgConfig::SYSTEMD Threads::Threads)
-    add_test(NAME jing.memory COMMAND libliui_jing_memory_test)
+    libliui_add_test(NAME jing.memory COMMAND libliui_jing_memory_test)
     set_tests_properties(jing.memory PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing_retention_test
@@ -2541,13 +2572,13 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/retention.cpp)
     target_include_directories(libliui_jing_retention_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
-    add_test(NAME jing.retention COMMAND libliui_jing_retention_test)
+    libliui_add_test(NAME jing.retention COMMAND libliui_jing_retention_test)
     set_tests_properties(jing.retention PROPERTIES TIMEOUT 20)
 
     add_executable(libliui_jing_markdown_test
         tests/jing/markdown_test.cpp)
     target_link_libraries(libliui_jing_markdown_test PRIVATE libliui_ui libliui_core)
-    add_test(NAME jing.markdown COMMAND libliui_jing_markdown_test)
+    libliui_add_test(NAME jing.markdown COMMAND libliui_jing_markdown_test)
     set_tests_properties(jing.markdown PROPERTIES TIMEOUT 20)
 
     add_executable(libliui_jing_job_test
@@ -2567,7 +2598,7 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing_job_test PRIVATE
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         Threads::Threads)
-    add_test(NAME jing.jobs COMMAND libliui_jing_job_test)
+    libliui_add_test(NAME jing.jobs COMMAND libliui_jing_job_test)
     set_tests_properties(jing.jobs PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing_storage_test
@@ -2575,7 +2606,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/storage_capabilities.cpp)
     target_include_directories(libliui_jing_storage_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
-    add_test(NAME jing.storage COMMAND libliui_jing_storage_test)
+    libliui_add_test(NAME jing.storage COMMAND libliui_jing_storage_test)
     set_tests_properties(jing.storage PROPERTIES TIMEOUT 20)
 
     add_executable(libliui_jing_snapshot_test
@@ -2587,7 +2618,7 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing_snapshot_test PRIVATE
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         Threads::Threads)
-    add_test(NAME jing.storage_snapshot COMMAND libliui_jing_snapshot_test)
+    libliui_add_test(NAME jing.storage_snapshot COMMAND libliui_jing_snapshot_test)
     set_tests_properties(jing.storage_snapshot PROPERTIES TIMEOUT 20)
 endif()
 
@@ -2621,7 +2652,7 @@ endif()
         -Wno-missing-designated-field-initializers
         -Wno-c23-extensions)
     add_library(libjing_enospc_shim SHARED tests/jing/enospc_shim.c)
-    add_test(NAME jing.stress_r12
+    libliui_add_test(NAME jing.stress_r12
         COMMAND python3
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/jing/stress_backend_r12.py
             --binary $<TARGET_FILE:libliui_jing>
@@ -2642,7 +2673,7 @@ endif()
         libliui_log_internal
         nlohmann_json::nlohmann_json SQLite3::SQLite3 ZLIB::ZLIB PkgConfig::ZSTD
         Threads::Threads)
-    add_test(NAME jing.usage_backup_r12 COMMAND libliui_jing_reconcile_r12_test)
+    libliui_add_test(NAME jing.usage_backup_r12 COMMAND libliui_jing_reconcile_r12_test)
     set_tests_properties(jing.usage_backup_r12 PROPERTIES TIMEOUT 30)
     # R12：为编译 session_store/model_runner 的目标注入自包含异步日志 log.cpp
     target_link_libraries(libliui_jing_agent_test PRIVATE libliui_log_internal)
@@ -3179,20 +3210,8 @@ if(LIBLIUI_BUILD_UI_FILE_PICKER)
     endif()
 endif()
 
-# Tests without their runtime prerequisites print "SKIP: ..." and return 0.
-# CTest would otherwise count them as passed; mark matching output as skipped
-# for every test in the calling directory. Call this at the end of each
-# directory that adds tests.
-function(libliui_mark_skippable_tests)
-    get_property(_libliui_tests DIRECTORY PROPERTY TESTS)
-    if(_libliui_tests)
-        set_tests_properties(${_libliui_tests} PROPERTIES
-            SKIP_REGULAR_EXPRESSION "SKIP:")
-    endif()
-endfunction()
 
 include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)
-    libliui_mark_skippable_tests()
 endif()

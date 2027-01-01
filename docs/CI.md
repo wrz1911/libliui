@@ -9,7 +9,22 @@
   `icons`、`icons-static`、`media`、`media-static`、`jing`、
   `file-picker`、`file-picker-static`；
   `jing` 预设同时构建 `libliui_unix`、`libliui_unixd` 与景应用；无
-  Wayland 会话时，景的窗口/Wayland 集成测试会打印 `SKIP` 并成功退出；
+  Wayland 会话时，景的窗口/Wayland 集成测试打印 `SKIP:` 并由 CTest
+  如实标为 Skipped，而 `auth_401`/`document_parsing`/`files_api`/
+  `model_catalog`/`multimodal`/`observability`/`web_chat`/`web_tools`
+  这 8 个无头 RPC 测试（自带临时 `JING_STATE_DIR` 与 loopback 假服务）
+  在 `jing` 预设下直接真跑 Passed；
+- CTest 并行：`testPresets` 统一 `execution.jobs=4`，`scripts/ci.sh` 用
+  `-j "$test_jobs"`（`LIBLIUI_CI_TEST_JOBS` 默认 4）；GUI/KWin 测试
+  通过 `RESOURCE_LOCK` 互斥串行，不与其它 GUI 并发抢窗口；
+- **Release/IMAGE 矩阵评估结论（F1）**：默认矩阵已含 `image`/`image-static`
+  （PNG 模块）与 `jing`（景全链路无头测试）；不额外把 `jing-release` 或
+  `jing-image` 塞进 `ci.sh` 每次默认矩阵（4 核容器内再串行编一套 Release
+  会使 CI 时长近翻倍），且 CI 容器未安装 `kwin_wayland`（KWin 包装测试在
+  CI 容器内如实 Skipped，Wayland 冒烟由 `scripts/ci_headless_wayland.sh`
+  的 Weston headless + lavapipe 承担）。需要验证 `render.snapshot`
+  PNG 正分支时用独立 preset `jing-image`（本地或
+  `LIBLIUI_CI_PRESETS="jing-image"` 按需运行）；
 - 运行 `scripts/check_docs_links.py` 校验相对 Markdown 链接；
 - `git diff --check` 检查空白错误。
 - `scripts/install_smoke.sh` 默认把 `static`、`media-static`、
