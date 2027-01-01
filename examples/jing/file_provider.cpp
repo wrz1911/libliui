@@ -142,7 +142,8 @@ bool same_file_version(const FileStat &left, const FileStat &right) {
 std::expected<void, FileError>
 replace_in_directory(int dir_fd, const std::string &target_name,
                      std::span<const std::uint8_t> data,
-                     std::uint32_t mode) {
+                     std::uint32_t mode,
+                     const FileStat *expected = nullptr) {
     if (target_name.empty()) {
         return std::unexpected(FileError{
             LIBLIUI_RESULT_INVALID_ARGUMENT, EINVAL,
@@ -202,6 +203,31 @@ replace_in_directory(int dir_fd, const std::string &target_name,
         return std::unexpected(platform_file_error(error));
     }
     fd = -1;
+    // TL-08：紧贴 renameat 前最后复核目标 fstat 版本，封住 fsync/close 到 rename 之间的覆盖窗口。
+    if (expected != nullptr && expected->inode != 0) {
+        struct stat st_now {};
+        bool same = false;
+        if (::fstatat(dir_fd, target_name.c_str(), &st_now,
+                      AT_SYMLINK_NOFOLLOW) == 0) {
+            FileStat cur{};
+            cur.size = static_cast<std::uint64_t>(st_now.st_size);
+            cur.inode = static_cast<std::uint64_t>(st_now.st_ino);
+            cur.device = static_cast<std::uint64_t>(st_now.st_dev);
+            cur.mtime_ms = static_cast<std::int64_t>(st_now.st_mtim.tv_sec) * 1000 +
+                           static_cast<std::int64_t>(st_now.st_mtim.tv_nsec / 1000000);
+            cur.ctime_ms = static_cast<std::int64_t>(st_now.st_ctim.tv_sec) * 1000 +
+                           static_cast<std::int64_t>(st_now.st_ctim.tv_nsec / 1000000);
+            cur.mtime_ns = static_cast<std::int64_t>(st_now.st_mtim.tv_sec) * 1000000000 +
+                           static_cast<std::int64_t>(st_now.st_mtim.tv_nsec);
+            same = same_file_version(cur, *expected);
+        }
+        if (!same) {
+            (void)::unlinkat(dir_fd, temp_name.c_str(), 0);
+            return std::unexpected(FileError{
+                LIBLIUI_RESULT_INVALID_STATE, ESTALE,
+                "文件在 rename 前已被其他写入修改，拒绝覆盖"});
+        }
+    }
     if (::renameat(dir_fd, temp_name.c_str(), dir_fd,
                    target_name.c_str()) != 0) {
         const int error = errno;
@@ -500,6 +526,76 @@ LocalFileProvider::replace(std::string_view path,
 }
 
 std::expected<void, FileError>
+LocalFileProvider::replace_checked(std::string_view path,
+                                   std::span<const std::uint8_t> data,
+                                   std::uint32_t mode,
+                                   const FileStat &expected) const {
+    if (!valid_path(path)) {
+        return std::unexpected(invalid_path());
+    }
+    const std::string target(path);
+    const int dir_fd = ::open(
+        parent_directory(target).c_str(),
+        O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dir_fd < 0) {
+        return std::unexpected(platform_file_error(errno));
+    }
+    const auto result =
+        replace_in_directory(dir_fd, base_name(target), data, mode, &expected);
+    (void)::close(dir_fd);
+    return result;
+}
+
+static std::expected<void, FileError>
+replace_beneath_impl(std::string_view root, std::string_view path,
+                     std::span<const std::uint8_t> data, std::uint32_t mode,
+                     const FileStat *expected) {
+    auto relative = relative_under(root, path);
+    if (!relative) {
+        return std::unexpected(relative.error());
+    }
+    const std::filesystem::path relative_path(*relative);
+    const std::string target_name = relative_path.filename().string();
+    const std::filesystem::path parent = relative_path.parent_path();
+    const std::string root_string(root);
+    struct open_how root_how {};
+    root_how.flags =
+        static_cast<std::uint64_t>(O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    root_how.mode = 0;
+    root_how.resolve = RESOLVE_NO_SYMLINKS;
+    const int root_fd = static_cast<int>(::syscall(
+        SYS_openat2, AT_FDCWD, root_string.c_str(), &root_how,
+        sizeof(root_how)));
+    if (root_fd < 0) {
+        return std::unexpected(platform_file_error(errno));
+    }
+    int dir_fd = -1;
+    if (parent.empty() || parent == ".") {
+        dir_fd = ::dup(root_fd);
+    } else {
+        struct open_how parent_how {};
+        parent_how.flags = static_cast<std::uint64_t>(
+            O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        parent_how.mode = 0;
+        parent_how.resolve =
+            RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_SYMLINKS;
+        dir_fd = static_cast<int>(::syscall(
+            SYS_openat2, root_fd, parent.string().c_str(), &parent_how,
+            sizeof(parent_how)));
+    }
+    if (dir_fd < 0) {
+        const int error = errno;
+        (void)::close(root_fd);
+        return std::unexpected(platform_file_error(error));
+    }
+    (void)::close(root_fd);
+    const auto result =
+        replace_in_directory(dir_fd, target_name, data, mode, expected);
+    (void)::close(dir_fd);
+    return result;
+}
+
+std::expected<void, FileError>
 LocalFileProvider::replace_beneath(std::string_view root,
                                    std::string_view path,
                                    std::span<const std::uint8_t> data,
@@ -543,10 +639,7 @@ LocalFileProvider::replace_beneath(std::string_view root,
         return std::unexpected(platform_file_error(error));
     }
     (void)::close(root_fd);
-    const auto result =
-        replace_in_directory(dir_fd, target_name, data, mode);
-    (void)::close(dir_fd);
-    return result;
+    return replace_beneath_impl(root, path, data, mode, nullptr);
 }
 
 std::expected<void, FileError>
@@ -555,7 +648,7 @@ LocalFileProvider::replace_beneath_checked(
     std::span<const std::uint8_t> data, std::uint32_t mode,
     const FileStat &expected, std::uint64_t expected_hash) const {
     if (expected.inode == 0) {
-        return replace_beneath(root, path, data, mode);
+        return replace_beneath_impl(root, path, data, mode, &expected);
     }
     auto relative = relative_under(root, path);
     if (!relative) {

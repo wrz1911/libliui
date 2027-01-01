@@ -1,6 +1,9 @@
 #include "process.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+#include <dirent.h>
+#include <unistd.h>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -134,6 +137,33 @@ std::vector<ProcessInfo> scan_processes() {
               [](const ProcessInfo &left, const ProcessInfo &right) {
                   return left.pid < right.pid;
               });
+    return result;
+}
+
+std::vector<ProcessInfo> scan_recent_processes(std::size_t limit) {
+    std::vector<int> pids;
+    DIR *dir = ::opendir("/proc");
+    if (dir != nullptr) {
+        while (const dirent *entry = ::readdir(dir)) {
+            const char *name = entry->d_name;
+            if (name == nullptr || name[0] == '\0') continue;
+            bool digits = true;
+            for (const char *p = name; *p != '\0'; ++p) {
+                if (*p < '0' || *p > '9') { digits = false; break; }
+            }
+            if (digits) pids.push_back(std::atoi(name));
+        }
+        ::closedir(dir);
+    }
+    std::sort(pids.begin(), pids.end(), [](int a, int b) { return a > b; });
+    std::vector<ProcessInfo> result;
+    if (limit == 0) return result;
+    result.reserve(std::min(limit, pids.size()));
+    for (const int pid : pids) {
+        if (result.size() >= limit) break;
+        ProcessInfo info;
+        if (read_process_info(pid, info)) result.push_back(std::move(info));
+    }
     return result;
 }
 

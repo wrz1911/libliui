@@ -185,8 +185,12 @@ std::string validate_arguments_value(const nlohmann::json &schema,
                                      const nlohmann::json &value,
                                      int depth,
                                      const std::string &path_label) {
-    if (depth > 32 || !schema.is_object()) {
+    if (!schema.is_object()) {
         return {};
+    }
+    // TL-05：超过最大嵌套深度不再放行（旧版 depth>32 直接 return {} 放行）
+    if (depth > 32) {
+        return path_label + " 参数嵌套层级超过 32 层上限";
     }
     if (schema.contains("type")) {
         const auto &type = schema["type"];
@@ -219,16 +223,55 @@ std::string validate_arguments_value(const nlohmann::json &schema,
             return path_label + " 取值不在 enum 允许范围内";
         }
     }
-    if (value.is_object() && schema.contains("properties") &&
-        schema["properties"].is_object()) {
-        for (auto it = schema["properties"].begin();
-             it != schema["properties"].end(); ++it) {
-            if (!value.contains(it.key())) {
-                continue;
+    if (value.is_object()) {
+        // 嵌套对象自身的 required（含无 properties 但有 required 的情况）
+        if (schema.contains("required") && schema["required"].is_array()) {
+            for (const auto &req : schema["required"]) {
+                if (req.is_string()) {
+                    const std::string key = req.get<std::string>();
+                    if (!value.contains(key)) {
+                        return path_label + " 缺少必填参数: " + key;
+                    }
+                }
             }
+        }
+        // additionalProperties: false 拒绝未声明多余键
+        if (schema.contains("additionalProperties") &&
+            schema["additionalProperties"].is_boolean() &&
+            !schema["additionalProperties"].get<bool>()) {
+            const auto props = schema.contains("properties") &&
+                                       schema["properties"].is_object()
+                                   ? schema["properties"]
+                                   : nlohmann::json::object();
+            for (auto it = value.begin(); it != value.end(); ++it) {
+                if (!props.contains(it.key())) {
+                    return path_label + " 包含未声明的额外参数: " + it.key();
+                }
+            }
+        }
+        if (schema.contains("properties") &&
+            schema["properties"].is_object()) {
+            for (auto it = schema["properties"].begin();
+                 it != schema["properties"].end(); ++it) {
+                if (!value.contains(it.key())) {
+                    continue;
+                }
+                const std::string sub_error = validate_arguments_value(
+                    it.value(), value[it.key()], depth + 1,
+                    path_label + "." + it.key());
+                if (!sub_error.empty()) {
+                    return sub_error;
+                }
+            }
+        }
+    }
+    // 数组 items 逐元素递归校验
+    if (value.is_array() && schema.contains("items") &&
+        schema["items"].is_object()) {
+        for (std::size_t idx = 0; idx < value.size(); ++idx) {
             const std::string sub_error = validate_arguments_value(
-                it.value(), value[it.key()], depth + 1,
-                path_label + "." + it.key());
+                schema["items"], value[idx], depth + 1,
+                path_label + "[" + std::to_string(idx) + "]");
             if (!sub_error.empty()) {
                 return sub_error;
             }
@@ -454,8 +497,51 @@ ToolStore::find(std::string_view name) const {
 }
 
 bool ToolStore::reload() {
-    tools_.clear();
+    struct EntrySig {
+        std::string dir_name;
+        std::int64_t mtime_ns = 0;
+        std::uintmax_t size = 0;
+    };
+    std::vector<EntrySig> sigs;
+    std::string sig_text;
     std::error_code error;
+    for (const auto &entry :
+         std::filesystem::directory_iterator(root_, error)) {
+        if (error) {
+            break;
+        }
+        if (!entry.is_directory(error) || error) {
+            error.clear();
+            continue;
+        }
+        const auto manifest_path = entry.path() / "manifest.json";
+        const auto mtime =
+            std::filesystem::last_write_time(manifest_path, error);
+        if (error) {
+            error.clear();
+            continue;
+        }
+        const auto fsize = std::filesystem::file_size(manifest_path, error);
+        if (error) {
+            error.clear();
+            continue;
+        }
+        EntrySig es;
+        es.dir_name = entry.path().filename().string();
+        es.mtime_ns = static_cast<std::int64_t>(
+            mtime.time_since_epoch().count());
+        es.size = fsize;
+        sig_text += es.dir_name + ":" + std::to_string(es.mtime_ns) +
+                    ":" + std::to_string(static_cast<std::uint64_t>(es.size)) + ";";
+        sigs.push_back(std::move(es));
+    }
+    // 磁盘 manifest 的 mtime/size/列表均未变化时直接短路，绝不每模型步全量重读 JSON 深拷贝
+    if (sig_text == manifest_stat_sig_ && !tools_.empty()) {
+        return true;
+    }
+
+    // 解析当前磁盘上的合法工具
+    std::vector<SelfTool> fresh;
     for (const auto &entry :
          std::filesystem::directory_iterator(root_, error)) {
         if (error) {
@@ -467,13 +553,42 @@ bool ToolStore::reload() {
         }
         auto tool = read_manifest(entry.path());
         if (tool) {
-            tools_.push_back(std::move(*tool));
+            fresh.push_back(std::move(*tool));
         }
     }
-    std::sort(tools_.begin(), tools_.end(),
-              [](const SelfTool &left, const SelfTool &right) {
-                  return left.name < right.name;
+    // TL-04 append-only 顺序：保留已有工具在 tools_ 中的原位置（更新只刷新字段不挪位），
+    // 新增自建工具一律按 mtime/名称稳定排在末尾追加，绝不按 name 插入中段打断前缀缓存。
+    std::vector<bool> used(fresh.size(), false);
+    std::vector<SelfTool> ordered;
+    for (const auto &old_tool : tools_) {
+        for (std::size_t i = 0; i < fresh.size(); ++i) {
+            if (!used[i] && fresh[i].name == old_tool.name) {
+                ordered.push_back(std::move(fresh[i]));
+                used[i] = true;
+                break;
+            }
+        }
+    }
+    std::vector<std::size_t> new_indices;
+    for (std::size_t i = 0; i < fresh.size(); ++i) {
+        if (!used[i]) new_indices.push_back(i);
+    }
+    std::sort(new_indices.begin(), new_indices.end(),
+              [&](std::size_t a, std::size_t b_idx) {
+                  std::error_code e1, e2;
+                  const auto ta = std::filesystem::last_write_time(
+                      fresh[a].directory / "manifest.json", e1);
+                  const auto tb = std::filesystem::last_write_time(
+                      fresh[b_idx].directory / "manifest.json", e2);
+                  if (!e1 && !e2 && ta != tb) return ta < tb;
+                  return fresh[a].name < fresh[b_idx].name;
               });
+    for (const std::size_t idx : new_indices) {
+        ordered.push_back(std::move(fresh[idx]));
+    }
+    tools_ = std::move(ordered);
+    manifest_stat_sig_ = std::move(sig_text);
+    ++revision_;
     return true;
 }
 

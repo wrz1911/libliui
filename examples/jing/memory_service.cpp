@@ -404,10 +404,53 @@ std::string memory_note_json(SessionStore &store,
 ToolResultPreview tool_result_preview(SessionStore &store,
                                       std::string_view name,
                                       std::string_view result) {
-    constexpr std::size_t preview_threshold = 8192;
+    // TL-06：统一内联预算阈值 24000（与 shell_result_text 对齐），8K~24K 工具输出不再被砍成 1200+800。
+    constexpr std::size_t preview_threshold = 24000;
     constexpr std::size_t head_chars = 1200;
     constexpr std::size_t tail_chars = 800;
     ToolResultPreview out;
+    // 已是标准 JSON 折叠格式（含 artifact_id 与 preview_head）直接放行，绝不二次处理。
+    if (result.starts_with('{') &&
+        result.find("\"artifact_id\"") != std::string_view::npos &&
+        result.find("\"preview_head\"") != std::string_view::npos) {
+        return out;
+    }
+    // 上游 shell_result_text 已一次定型并附 "artifact_id: <id>"：只提取已有 artifact id 封装为标准 JSON 引用格式，
+    // 绝不重复 put_artifact（全链路仅 1 份 blob），也保持 preview_head/preview_tail 引用格式供模型/下游识别。
+    if (const std::size_t ap = result.find("\nartifact_id: ");
+        ap != std::string_view::npos) {
+        const std::size_t line_end = result.find('\n', ap + 13);
+        const std::string aid = std::string(result.substr(
+            ap + 13, (line_end == std::string_view::npos ? result.size() : line_end) - (ap + 13)));
+        if (!aid.empty()) {
+            constexpr std::size_t hp = 4096;
+            constexpr std::size_t tp = 3072;
+            std::size_t hc = std::min(hp, result.size());
+            while (hc > 0 && hc < result.size() &&
+                   (static_cast<unsigned char>(result[hc]) & 0xC0u) == 0x80u) {
+                --hc;
+            }
+            std::size_t ts = result.size() > tp ? result.size() - tp : 0;
+            while (ts < result.size() &&
+                   (static_cast<unsigned char>(result[ts]) & 0xC0u) == 0x80u) {
+                ++ts;
+            }
+            out.folded = true;
+            out.kept_chars = hc + (result.size() - ts);
+            out.json = dump_json(nlohmann::json{
+                {"exit_code", 0},
+                {"truncated", true},
+                {"tool", std::string(name)},
+                {"full_chars", result.size()},
+                {"artifact_id", aid},
+                {"preview_head", result.substr(0, hc)},
+                {"preview_tail", result.substr(ts)},
+                {"note", "完整工具结果已一次定型保存为唯一 artifact；用 artifact_read(artifact_id, offset, max_bytes) 分段读取。"},
+            });
+            return out;
+        }
+    }
+    // 未定型文本按统一 24K 内联预算：未超预算（含 8K~24K）原样保留不折叠。
     if (result.size() <= preview_threshold) {
         return out;
     }

@@ -309,6 +309,13 @@ void AsyncBackupJobs::recover_queued_jobs() {
         return;
     }
     for (const JobInfo &job : queued) {
+        // TL-10：先去重再解析 request/查 backup/算 config——已跟踪任务直接跳过不做任何重活
+        {
+            std::lock_guard lock(mutex_);
+            if (stopping_ || tracked_jobs_.count(job.id) > 0) {
+                continue;
+            }
+        }
         Task task;
         task.job_id = job.id;
         task.call_id = job.call_id;
@@ -381,16 +388,25 @@ void AsyncBackupJobs::recover_queued_jobs() {
         } else {
             continue;
         }
+        bool reserved = false;
+        {
+            std::lock_guard lock(mutex_);
+            if (stopping_) return;
+            if (tracked_jobs_.insert(job.id).second) {
+                reserved = true;
+            }
+        }
+        if (!reserved) continue;
+        // 去重占位成功后才计算配置（昂贵操作）
         task.config = config_factory_();
         bool added = false;
         {
             std::lock_guard lock(mutex_);
-            if (stopping_) {
-                return;
-            }
-            if (tracked_jobs_.insert(job.id).second) {
+            if (!stopping_) {
                 queue_.push_back(std::move(task));
                 added = true;
+            } else {
+                tracked_jobs_.erase(job.id);
             }
         }
         if (added) {
@@ -495,7 +511,7 @@ void AsyncBackupJobs::run() {
         Task task;
         {
             std::unique_lock lock(mutex_);
-            cv_.wait_for(lock, std::chrono::milliseconds(500), [&] {
+            cv_.wait_for(lock, std::chrono::milliseconds(1500), [&] {
                 if (stopping_) {
                     return true;
                 }
@@ -665,9 +681,21 @@ void AsyncBackupJobs::run() {
         }
         constexpr std::size_t max_job_result_bytes = 8u * 1024u * 1024u;
         if (result.size() > max_job_result_bytes) {
-            ok = false;
-            error = "任务结果超过 8 MiB 持久化上限";
-            result.clear();
+            // TL-10：超 8MiB 结果写入 artifact blob 并在 jobs.result 存引用描述，绝不丢弃结果或误标失败
+            const std::size_t orig_bytes = result.size();
+            auto stored = store_.put_artifact(result, "application/json");
+            if (stored) {
+                result = nlohmann::json{
+                    {"ok", ok},
+                    {"stored_as_artifact", stored->id},
+                    {"result_bytes", orig_bytes},
+                    {"note", "完整结果已保存为 artifact，用 artifact_read 分段读取"}
+                }.dump();
+            } else {
+                ok = false;
+                error = "任务结果超过 8 MiB 且存 artifact 失败";
+                result.clear();
+            }
         }
         if (cancelled) {
             (void)store_.finish_job_cancelled(

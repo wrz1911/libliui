@@ -87,6 +87,14 @@ public:
     replace(std::string_view path, std::span<const std::uint8_t> data,
             std::uint32_t mode) const = 0;
 
+    // TL-08：带期望版本末检的原子替换（本地实现贴 renameat 前做 fstatat 复核防覆盖竞态窗口）。
+    virtual std::expected<void, FileError> replace_checked(
+        std::string_view path, std::span<const std::uint8_t> data,
+        std::uint32_t mode, const FileStat &expected) const {
+        (void)expected;
+        return replace(path, data, mode);
+    }
+
     [[nodiscard]] virtual std::expected<void, FileError>
     replace_beneath(std::string_view root, std::string_view path,
                     std::span<const std::uint8_t> data,
@@ -159,6 +167,9 @@ public:
     [[nodiscard]] std::expected<void, FileError>
     replace(std::string_view path, std::span<const std::uint8_t> data,
             std::uint32_t mode) const override;
+    std::expected<void, FileError> replace_checked(
+        std::string_view path, std::span<const std::uint8_t> data,
+        std::uint32_t mode, const FileStat &expected) const override;
 
     [[nodiscard]] std::expected<void, FileError>
     replace_beneath(std::string_view root, std::string_view path,

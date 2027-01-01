@@ -9482,5 +9482,254 @@ int main() {
         }
     }
 
+
+    {
+        // R6-1. TL-05 入参校验补全：嵌套 required、数组 items、additionalProperties:false、超深拒绝。
+        using nlohmann::json;
+        const json schema = {
+            {"type", "object"},
+            {"required", json::array({"cfg"})},
+            {"additionalProperties", false},
+            {"properties", {
+                {"cfg", {
+                    {"type", "object"},
+                    {"required", json::array({"inner", "list"})},
+                    {"additionalProperties", false},
+                    {"properties", {
+                        {"inner", {{"type", "integer"}}},
+                        {"list", {{"type", "array"}, {"items", {{"type", "string"}}}}}
+                    }}
+                }}
+            }}
+        };
+        const std::string e_ok = jing::validate_tool_arguments(schema, json::parse(R"({"cfg":{"inner":1,"list":["a","b"]}})"));
+        check(e_ok.empty(), "R6 valid nested object with array items passes validation");
+        const std::string e_req = jing::validate_tool_arguments(schema, json::parse(R"({"cfg":{"list":["a"]}})"));
+        check(!e_req.empty(), "R6 nested missing required field rejected");
+        const std::string e_item = jing::validate_tool_arguments(schema, json::parse(R"({"cfg":{"inner":1,"list":[123]}})"));
+        check(!e_item.empty(), "R6 array item wrong type rejected");
+        const std::string e_extra = jing::validate_tool_arguments(schema, json::parse(R"({"cfg":{"inner":1,"list":["a"],"extra":9}})"));
+        check(!e_extra.empty(), "R6 additionalProperties false extra key rejected");
+        json deep_val = json(1);
+        json deep_schema = {{"type", "integer"}};
+        for (int d = 0; d < 35; ++d) {
+            deep_val = json::array({deep_val});
+            deep_schema = {{"type", "array"}, {"items", deep_schema}};
+        }
+        json wrap_schema = {{"type", "object"}, {"properties", {{"v", deep_schema}}}};
+        json wrap_val = {{"v", deep_val}};
+        check(!jing::validate_tool_arguments(wrap_schema, wrap_val).empty(),
+              "R6 depth > 32 rejected instead of bypassed");
+
+        // R6-2. TL-04 append-only 顺序保留 + 描述去 (vN) + update 不挪位置。
+        const auto ts_root = std::filesystem::temp_directory_path() /
+            ("jing-r6-toolstore-" + std::to_string(static_cast<long long>(::getpid())));
+        std::error_code ts_ec;
+        std::filesystem::remove_all(ts_root, ts_ec);
+        {
+            auto ts_opt = jing::ToolStore::open(ts_root.string());
+            check(ts_opt.has_value(), "R6 open ToolStore");
+            jing::ToolStore ts = std::move(*ts_opt);
+            auto c1 = ts.create("zzz_first_tool", "首个工具描述",
+                                json{{"type", "object"}, {"properties", json::object()}},
+                                "#!/bin/bash\necho one\n");
+            check(c1.has_value(), "R6 create zzz_first_tool");
+            auto c2 = ts.create("aaa_second_tool", "第二工具描述",
+                                json{{"type", "object"}, {"properties", json::object()}},
+                                "#!/bin/bash\necho two\n");
+            check(c2.has_value(), "R6 create aaa_second_tool");
+            const auto &tl = ts.tools();
+            check(tl.size() == 2 && tl[0].name == "zzz_first_tool" &&
+                      tl[1].name == "aaa_second_tool",
+                  "R6 self tools append-only order (not sorted by name into middle)");
+            auto u1 = ts.update("zzz_first_tool", std::nullopt, std::nullopt,
+                                std::string("#!/bin/bash\necho updated_body_v2\n"));
+            check(u1.has_value() && ts.tools()[0].name == "zzz_first_tool" &&
+                      ts.tools()[1].name == "aaa_second_tool",
+                  "R6 update script does not move tool position");
+
+            // 用 model lambda 抓实际发给模型的 tools 验证自建描述不含 (vN)，且顺序与 append-only 一致
+            bool captured_desc_ok = false;
+            jing::AgentSettings as;
+            as.tools_dir = ts_root.string();
+            jing::Agent ag(as, [&](const json &req) -> std::expected<json, std::string> {
+                const auto tools = req.value("tools", json::array());
+                for (const auto &t : tools) {
+                    const auto fn = t.value("function", json::object());
+                    if (fn.value("name", "") == "zzz_first_tool") {
+                        const std::string d = fn.value("description", "");
+                        captured_desc_ok = (d.find("(v") == std::string::npos && d == "首个工具描述");
+                    }
+                }
+                return json{{"choices", json::array({json{{"message", {{"role", "assistant"}, {"content", "ok"}}}, {"finish_reason", "stop"}}})}};
+            }, [](std::string_view) { return true; }, [](const jing::AgentEvent &) {});
+            (void)ag.run_turn("测试自建工具描述");
+            check(captured_desc_ok, "R6 model-facing self tool description has no (vN) suffix");
+        }
+        std::filesystem::remove_all(ts_root, ts_ec);
+    }
+
+    {
+        // R6-3. 端到端验证 20KB 输出入 history_ 不被二次折叠成 1200+800（TL-06 验收）。
+        jing::AgentSettings hs;
+        hs.permission_mode = jing::PermissionMode::full_access;
+        hs.landlock_sandbox_enabled = false;
+        int step_no = 0;
+        jing::Agent ag(hs, [&](const nlohmann::json &req) -> std::expected<nlohmann::json, std::string> {
+            ++step_no;
+            if (step_no == 1) {
+                nlohmann::json tool_args = nlohmann::json{{"command", "python3 -c 'import sys; sys.stdout.write(\"A\"*20000)'"}, {"observe_ms", 10000}};
+                return nlohmann::json{{"choices", nlohmann::json::array({nlohmann::json{
+                    {"message", {{"role", "assistant"}, {"content", ""},
+                                 {"tool_calls", nlohmann::json::array({{{"id", "call_r6_big"}, {"type", "function"}, {"function", {{"name", "shell"}, {"arguments", tool_args.dump()}}}}})}}},
+                    {"finish_reason", "tool_calls"}}})}};
+            }
+            (void)req;
+            return nlohmann::json{{"choices", nlohmann::json::array({nlohmann::json{
+                {"message", {{"role", "assistant"}, {"content", "大输出已完成"}}},
+                {"finish_reason", "stop"}}})}};
+        }, [](std::string_view) { return true; }, [](const jing::AgentEvent &) {});
+        check(ag.run_turn("执行输出20KB测试命令"), "R6 big shell turn runs");
+        bool found_full_20k = false;
+        std::size_t max_run_a = 0;
+        for (const auto &m : ag.history()) {
+            if (m.value("role", "") == "tool") {
+                const std::string c = m.value("content", std::string{});
+                std::size_t cur = 0;
+                for (const char ch : c) {
+                    if (ch == 'A') { ++cur; if (cur > max_run_a) max_run_a = cur; }
+                    else cur = 0;
+                }
+                if (max_run_a >= 19900) found_full_20k = true;
+            }
+        }
+        check(found_full_20k, "8K-24K (20KB) shell output keeps full middle in history without double-fold");
+    }
+
+
+    {
+        // TL-08 / TL-09 专项测试
+        using nlohmann::json;
+
+        // 1. fs_write 非空未显式 offset 拒绝覆盖，显式 offset=0 允许
+        const auto fw_path = std::filesystem::temp_directory_path() /
+            ("jing-r6-fswrite-" + std::to_string(static_cast<long long>(::getpid())) + ".txt");
+        std::error_code fw_ec;
+        std::filesystem::remove(fw_path, fw_ec);
+        int fw_step = 0;
+        bool rejected_no_offset = false;
+        bool wrote_explicit_offset = false;
+        jing::AgentSettings fws;
+        fws.permission_mode = jing::PermissionMode::full_access;
+        jing::Agent fw_agent(fws, [&](const json &req) -> std::expected<json, std::string> {
+            ++fw_step;
+            if (fw_step == 1) {
+                json args = {{"path", fw_path.string()}, {"read", true}, {"write", true}, {"create", true}};
+                return assistant_tool_response("c1", "fs_open", args);
+            }
+            if (fw_step == 2) {
+                json args = {{"handle", "file-1"}, {"data", "ORIGINAL"}};
+                return assistant_tool_response("c2", "fs_write", args);
+            }
+            if (fw_step == 3) {
+                const std::string obs = tool_content(req);
+                rejected_no_offset = (obs.find("未显式指定 offset") != std::string::npos);
+                json args = {{"handle", "file-1"}, {"offset", 0}, {"data", "EXPLICIT"}};
+                return assistant_tool_response("c3", "fs_write", args);
+            }
+            if (fw_step == 4) {
+                const std::string obs = tool_content(req);
+                wrote_explicit_offset = (obs.find("\"written\":8") != std::string::npos);
+                json args = {{"handle", "file-1"}};
+                return assistant_tool_response("c4", "fs_close", args);
+            }
+            return json{{"choices", json::array({json{{"message", {{"role", "assistant"}, {"content", "done"}}}, {"finish_reason", "stop"}}})}};
+        }, [](std::string_view) { return true; }, [](const jing::AgentEvent &) {});
+        // 先预置非空文件内容再 fs_open（create=true 不带 truncate 不会清空已有文件）
+        {
+            std::ofstream pre(fw_path);
+            pre << "ORIGINAL";
+        }
+        (void)fw_agent.run_turn("测试非空覆盖保护");
+        check(rejected_no_offset, "fs_write rejects non-empty file write without explicit offset");
+        check(wrote_explicit_offset, "fs_write succeeds with explicit offset=0");
+        std::filesystem::remove(fw_path, fw_ec);
+
+        // 2. replace_checked 末检：expected 后外部改文件，replace_checked 拒绝覆盖
+        {
+            const auto rp_path = std::filesystem::temp_directory_path() /
+                ("jing-r6-replace-" + std::to_string(static_cast<long long>(::getpid())) + ".txt");
+            std::error_code ec2;
+            {
+                std::ofstream f(rp_path);
+                f << "version-A";
+            }
+            jing::LocalFileProvider lp;
+            auto h = libliui::native::File::open(rp_path.string(), libliui::native::FileOpenOptions{});
+            // 用 FileHandle stat 取 FileStat（libliui::native::File 有 stat 返回内部 FileStat）
+            jing::FileStat expected{};
+            bool got_expected = false;
+            {
+                libliui::native::FileOpenOptions opt;
+                opt.read = true;
+                auto f = lp.open(rp_path.string(), opt);
+                if (f && (*f)->stat()) {
+                    expected = *(*f)->stat();
+                    got_expected = true;
+                }
+            }
+            check(got_expected, "fs_edit test got initial FileStat");
+            // 外部修改使内容长度变化
+            {
+                std::ofstream f(rp_path);
+                f << "version-B-external-modified";
+            }
+            const std::string new_data = "my-edit";
+            std::span<const std::uint8_t> span(
+                reinterpret_cast<const std::uint8_t *>(new_data.data()), new_data.size());
+            auto rep = lp.replace_checked(rp_path.string(), span, 0644, expected);
+            check(!rep.has_value() &&
+                      rep.error().message.find("被其他写入修改") != std::string::npos,
+                  "replace_checked pre-rename fstat check rejects concurrent external modification");
+            std::ifstream in(rp_path);
+            std::string on_disk((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            check(on_disk == "version-B-external-modified",
+                  "external concurrent write is preserved (not clobbered)");
+            std::filesystem::remove(rp_path, ec2);
+        }
+
+        // 3. process_list 返回包含刚创建的新 PID（不再按 PID 升序截最老 50 个）
+        {
+            const pid_t child_pid = ::fork();
+            if (child_pid == 0) {
+                (void)::sleep(5);
+                _exit(0);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));
+            bool found_new_pid = false;
+            if (child_pid > 0) {
+                jing::AgentSettings ps;
+                int pstep = 0;
+                bool got_it = false;
+                jing::Agent pag2(ps, [&](const json &req) -> std::expected<json, std::string> {
+                    ++pstep;
+                    if (pstep == 1) {
+                        return assistant_tool_response("pl1", "process_list", json{{"limit", 50}});
+                    }
+                    if (pstep == 2) {
+                        const std::string obs = tool_content(req);
+                        got_it = obs.find(std::to_string(child_pid)) != std::string::npos;
+                    }
+                    return json{{"choices", json::array({json{{"message", {{"role", "assistant"}, {"content", "ok"}}}, {"finish_reason", "stop"}}})}};
+                }, [](std::string_view) { return true; }, [](const jing::AgentEvent &) {});
+                (void)pag2.run_turn("列出最新进程");
+                found_new_pid = got_it;
+                ::kill(child_pid, SIGKILL);
+                ::waitpid(child_pid, nullptr, 0);
+            }
+            check(found_new_pid, "process_list (limit=50) includes freshly spawned high PID");
+        }
+    }
+
     return failures == 0 ? 0 : 1;
 }

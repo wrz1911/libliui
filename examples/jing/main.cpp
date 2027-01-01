@@ -682,6 +682,34 @@ int run_rpc_mode(jing::AgentSettings settings,
         const auto stored = store.put_artifact(text, media_type);
         return stored ? stored->id : std::string{};
     };
+    settings.job_store_create =
+        [&store](const std::string &req_json, const std::string &sid,
+                 const std::string &call_id) -> std::string {
+            const std::string id = store.create_job("shell", req_json, sid, call_id);
+            if (!id.empty()) (void)store.start_job(id);
+            return id;
+        };
+    settings.job_store_finish =
+        [&store](const std::string &db_id, bool ok,
+                 const std::string &res_json, const std::string &err) {
+            (void)store.finish_job(db_id, ok, res_json, err);
+        };
+    settings.job_store_recent =
+        [&store](const std::string &sid, std::size_t limit) -> nlohmann::json {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto &j : store.recent_jobs(200)) {
+                if (j.kind != "shell") continue;
+                if (!sid.empty() && j.session_id != sid) continue;
+                arr.push_back(nlohmann::json{
+                    {"job_id", j.call_id}, {"store_id", j.id},
+                    {"status", j.status}, {"ok", j.status == "succeeded"},
+                    {"result", j.result.substr(0, 4000)},
+                    {"error", j.error}, {"created_at", j.created_at},
+                    {"finished_at", j.finished_at}});
+                if (arr.size() >= limit) break;
+            }
+            return arr;
+        };
     settings.before_tool =
         [&](std::string_view tool, std::string_view arguments,
             std::string_view call_id) {
@@ -4079,6 +4107,36 @@ int main(int argc, char **argv) {
             [&app](const std::vector<jing::UsageLedgerRecord> &recs) -> bool {
             return app.session_store &&
                    app.session_store->record_usage_ledger(recs);
+        };
+        agent_settings.job_store_create =
+            [&app](const std::string &req_json, const std::string &sid,
+                   const std::string &call_id) -> std::string {
+            if (!app.session_store) return {};
+            const std::string id = app.session_store->create_job("shell", req_json, sid, call_id);
+            if (!id.empty()) (void)app.session_store->start_job(id);
+            return id;
+        };
+        agent_settings.job_store_finish =
+            [&app](const std::string &db_id, bool ok,
+                   const std::string &res_json, const std::string &err) {
+            if (app.session_store) (void)app.session_store->finish_job(db_id, ok, res_json, err);
+        };
+        agent_settings.job_store_recent =
+            [&app](const std::string &sid, std::size_t limit) -> nlohmann::json {
+            nlohmann::json arr = nlohmann::json::array();
+            if (!app.session_store) return arr;
+            for (const auto &j : app.session_store->recent_jobs(200)) {
+                if (j.kind != "shell") continue;
+                if (!sid.empty() && j.session_id != sid) continue;
+                arr.push_back(nlohmann::json{
+                    {"job_id", j.call_id}, {"store_id", j.id},
+                    {"status", j.status}, {"ok", j.status == "succeeded"},
+                    {"result", j.result.substr(0, 4000)},
+                    {"error", j.error}, {"created_at", j.created_at},
+                    {"finished_at", j.finished_at}});
+                if (arr.size() >= limit) break;
+            }
+            return arr;
         };
         agent_settings.native_title = [&app, tag](std::string_view title) {
             if (app.session_store) {

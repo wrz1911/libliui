@@ -3,6 +3,9 @@
 // JavaScript runtime.
 
 #include "libliui/unix/unix.h"
+#include <sys/prctl.h>
+#include <unordered_map>
+#include <mutex>
 
 #include <algorithm>
 #include <array>
@@ -89,7 +92,24 @@ std::string find_executable(std::string_view name) {
         return ::access(candidate.c_str(), X_OK) == 0 ? candidate
                                                        : std::string{};
     }
+    // TL-09：缓存 PATH 查找结果减少重复 access（正缓存命中复核 1 次 access，负缓存 1s TTL）。
+    static thread_local std::string cached_path_value;
+    struct CacheEntry { std::string resolved; long long neg_until_ms = 0; };
+    static thread_local std::unordered_map<std::string, CacheEntry> find_cache;
     const std::string path = path_value();
+    if (path != cached_path_value) {
+        cached_path_value = path;
+        find_cache.clear();
+    }
+    if (const auto it = find_cache.find(std::string(name)); it != find_cache.end()) {
+        const auto now_ms_c = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (!it->second.resolved.empty()) {
+            if (::access(it->second.resolved.c_str(), X_OK) == 0) return it->second.resolved;
+        } else if (now_ms_c < it->second.neg_until_ms) {
+            return {};
+        }
+    }
     std::size_t start = 0;
     while (start <= path.size()) {
         const std::size_t end = path.find(':', start);
@@ -103,12 +123,18 @@ std::string find_executable(std::string_view name) {
         }
         candidate.append(name);
         if (::access(candidate.c_str(), X_OK) == 0) {
+            find_cache[std::string(name)] = CacheEntry{candidate, 0};
             return candidate;
         }
         if (end == std::string::npos) {
             break;
         }
         start = end + 1;
+    }
+    {
+        const auto now_ms_c = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        find_cache[std::string(name)] = CacheEntry{{}, now_ms_c + 1000};
     }
     return {};
 }
@@ -511,6 +537,108 @@ void kill_process_group(pid_t pid, int signal) {
     }
 }
 
+// TL-01：subreaper 收养 setsid 逃逸后父先退出的孤儿孙进程，本进程可显式 pid waitpid 回收。
+void ensure_child_subreaper() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        (void)::prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);
+    });
+}
+
+struct TrackedPid {
+    pid_t pid = -1;
+    unsigned long long start_time = 0;
+};
+
+bool read_pid_ppid_start(pid_t pid, long long &ppid, unsigned long long &start_time) {
+    const std::string path = "/proc/" + std::to_string(pid) + "/stat";
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    char buf[512];
+    const ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
+    (void)::close(fd);
+    if (n <= 0) return false;
+    buf[n] = '\0';
+    const std::string_view sv(buf, static_cast<std::size_t>(n));
+    const std::size_t close_paren = sv.rfind(')');
+    if (close_paren == std::string_view::npos || close_paren + 2 >= sv.size()) return false;
+    const std::string_view rest = sv.substr(close_paren + 2);
+    std::size_t pos = 0;
+    int field = 0;
+    while (pos < rest.size()) {
+        while (pos < rest.size() && rest[pos] == ' ') ++pos;
+        std::size_t end = pos;
+        while (end < rest.size() && rest[end] != ' ') ++end;
+        if (end == pos) break;
+        ++field;
+        if (field == 2) {
+            ppid = std::strtoll(std::string(rest.substr(pos, end - pos)).c_str(), nullptr, 10);
+        } else if (field == 20) {
+            start_time = std::strtoull(std::string(rest.substr(pos, end - pos)).c_str(), nullptr, 10);
+            return true;
+        }
+        pos = end;
+    }
+    return false;
+}
+
+void collect_tracked_descendants(pid_t root_pid, std::vector<TrackedPid> &tracked) {
+    struct ProcNode { pid_t pid; long long ppid; unsigned long long st; };
+    std::vector<ProcNode> all;
+    std::error_code ec;
+    for (const auto &entry : std::filesystem::directory_iterator("/proc", ec)) {
+        if (ec) break;
+        const std::string name = entry.path().filename().string();
+        if (name.empty() || !std::all_of(name.begin(), name.end(),
+                                          [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+            continue;
+        }
+        const pid_t pid = static_cast<pid_t>(std::strtol(name.c_str(), nullptr, 10));
+        long long ppid = -1;
+        unsigned long long st = 0;
+        if (read_pid_ppid_start(pid, ppid, st)) {
+            all.push_back(ProcNode{pid, ppid, st});
+        }
+    }
+    std::unordered_map<pid_t, unsigned long long> known;
+    for (const auto &t : tracked) known.emplace(t.pid, t.start_time);
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (const auto &node : all) {
+            if (known.count(node.pid) > 0) continue;
+            if (node.ppid == root_pid || known.count(static_cast<pid_t>(node.ppid)) > 0) {
+                known.emplace(node.pid, node.st);
+                changed = true;
+            }
+        }
+    }
+    tracked.clear();
+    for (const auto &kv : known) tracked.push_back(TrackedPid{kv.first, kv.second});
+}
+
+// 发信号前核对 start_time 防 PID 复用误杀无关进程。
+void signal_tracked_pids(const std::vector<TrackedPid> &tracked, int sig) {
+    for (const auto &t : tracked) {
+        if (t.pid <= 0 || t.pid == ::getpid()) continue;
+        long long ppid_now = -1;
+        unsigned long long st_now = 0;
+        if (read_pid_ppid_start(t.pid, ppid_now, st_now) && st_now == t.start_time) {
+            (void)::kill(t.pid, sig);
+        }
+    }
+}
+
+// 只对已知 tracked pid 非阻塞 waitpid 收割，绝不 waitpid(-1) 误收其它并发 ShellJob 子进程。
+void reap_tracked_pids(const std::vector<TrackedPid> &tracked) {
+    for (const auto &t : tracked) {
+        for (int round = 0; round < 4; ++round) {
+            int st = 0;
+            if (::waitpid(t.pid, &st, WNOHANG) <= 0) break;
+        }
+    }
+}
+
 bool wait_for_child(pid_t pid, int *status) {
     for (;;) {
         const pid_t waited = ::waitpid(pid, status, 0);
@@ -549,13 +677,13 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
     std::array<int, 2> out_pipe{-1, -1};
     std::array<int, 2> err_pipe{-1, -1};
     Fd stdin_owner{stdin_fd};
-    if (::pipe(out_pipe.data()) != 0) {
+    if (::pipe2(out_pipe.data(), O_CLOEXEC) != 0) {
         outcome.result = LIBLIUI_RESULT_PLATFORM;
         return outcome;
     }
     Fd out_read{out_pipe[0]};
     Fd out_write{out_pipe[1]};
-    if (::pipe(err_pipe.data()) != 0) {
+    if (::pipe2(err_pipe.data(), O_CLOEXEC) != 0) {
         outcome.result = LIBLIUI_RESULT_PLATFORM;
         return outcome;
     }
@@ -694,9 +822,21 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
     int status = 0;
     std::chrono::steady_clock::time_point kill_deadline{};
     std::chrono::steady_clock::time_point drain_deadline{};
+    std::chrono::steady_clock::time_point orphan_term_at{};
+    std::chrono::steady_clock::time_point hard_stop_deadline{};
+    std::vector<TrackedPid> tracked;
 
-    while (!(reaped && !out_open && !err_open)) {
+    ensure_child_subreaper();
+    collect_tracked_descendants(pid, tracked);
+    int loop_iter = 0;
+
+    // TL-01：循环严格以管道 EOF（out_open/err_open）退出；超时/取消即使主进程已回收
+    // 也对进程组与 tracked 孙进程升级 SIGKILL，绝不提前 break 漏杀或误标 truncated。
+    while (out_open || err_open) {
         const auto now = std::chrono::steady_clock::now();
+        if ((++loop_iter % 3 == 0) || timed_out || stop_requested) {
+            collect_tracked_descendants(pid, tracked);
+        }
         if (!reaped && !stop_requested && continue_fn != nullptr &&
             !continue_fn(continue_userdata)) {
             stop_requested = true;
@@ -705,50 +845,76 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
             const pid_t waited = ::waitpid(pid, &status, WNOHANG);
             if (waited == pid) {
                 reaped = true;
-                drain_deadline =
-                    now + std::chrono::milliseconds(500);
+                drain_deadline = now + std::chrono::milliseconds(300);
             } else if (waited < 0 && errno != EINTR) {
                 reaped = true;
                 wait_failed = true;
-                drain_deadline =
-                    now + std::chrono::milliseconds(500);
+                drain_deadline = now + std::chrono::milliseconds(300);
             }
         }
         if (!reaped && !timed_out && now >= deadline) {
             timed_out = true;
+        }
+        if ((timed_out || stop_requested) && !cancel_started) {
+            cancel_started = true;
             kill_deadline = now + std::chrono::milliseconds(200);
             kill_process_group(pid, SIGTERM);
+            signal_tracked_pids(tracked, SIGTERM);
         }
-        if (!reaped && timed_out && now >= kill_deadline) {
-            if (!kill_sent) {
-                kill_process_group(pid, SIGKILL);
-                kill_sent = true;
+        if (cancel_started && now >= kill_deadline && !kill_sent) {
+            collect_tracked_descendants(pid, tracked);
+            kill_process_group(pid, SIGKILL);
+            signal_tracked_pids(tracked, SIGKILL);
+            kill_sent = true;
+            hard_stop_deadline = now + std::chrono::milliseconds(3000);
+        }
+        if (kill_sent && (out_open || err_open) && now - kill_deadline > std::chrono::milliseconds(500)) {
+            signal_tracked_pids(tracked, SIGKILL);
+            kill_deadline = now;
+        }
+
+        // 正常结束（非超时取消）：宽限 300ms 后若 tracked 孙进程仍活持管则主动清理释放管道读 EOF。
+        if (reaped && !timed_out && !stop_requested && !kill_sent &&
+            (out_open || err_open) && now >= drain_deadline) {
+            collect_tracked_descendants(pid, tracked);
+            bool any_tracked_alive = false;
+            for (const auto &t : tracked) {
+                if (t.pid == pid || t.pid <= 0) continue;
+                long long pp = -1;
+                unsigned long long st = 0;
+                if (read_pid_ppid_start(t.pid, pp, st) && st == t.start_time &&
+                    ::kill(t.pid, 0) == 0) {
+                    any_tracked_alive = true;
+                    break;
+                }
+            }
+            if (any_tracked_alive) {
+                if (orphan_term_at == std::chrono::steady_clock::time_point{}) {
+                    orphan_term_at = now;
+                    kill_process_group(pid, SIGTERM);
+                    signal_tracked_pids(tracked, SIGTERM);
+                    hard_stop_deadline = now + std::chrono::milliseconds(2000);
+                } else if (now - orphan_term_at >= std::chrono::milliseconds(200)) {
+                    kill_process_group(pid, SIGKILL);
+                    signal_tracked_pids(tracked, SIGKILL);
+                }
+            } else {
+                close_if_open(out_read);
+                close_if_open(err_read);
+                out_open = false;
+                err_open = false;
+                break;
             }
         }
-        if (!reaped && stop_requested) {
-            if (!cancel_started) {
-                cancel_started = true;
-                kill_deadline = now + std::chrono::milliseconds(200);
-                kill_process_group(pid, SIGTERM);
-            }
-            if (now >= kill_deadline && !kill_sent) {
-                kill_process_group(pid, SIGKILL);
-                kill_sent = true;
-            }
-        }
-        if (reaped && (timed_out || stop_requested)) {
-            break;
-        }
-        if (reaped && (out_open || err_open) &&
-            now >= drain_deadline) {
+        if (hard_stop_deadline != std::chrono::steady_clock::time_point{} &&
+            now >= hard_stop_deadline && (out_open || err_open)) {
             close_if_open(out_read);
             close_if_open(err_read);
             out_open = false;
             err_open = false;
-            stdout_capture.truncated = true;
-            stderr_capture.truncated = true;
             break;
         }
+
         std::array<pollfd, 2> poll_fds{};
         nfds_t count = 0;
         if (out_open) {
@@ -815,9 +981,14 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
     }
     if (!reaped) {
         kill_process_group(pid, SIGKILL);
+        signal_tracked_pids(tracked, SIGKILL);
         wait_failed = !wait_for_child(pid, &status);
         reaped = true;
+    } else {
+        kill_process_group(pid, SIGKILL);
+        signal_tracked_pids(tracked, SIGKILL);
     }
+    reap_tracked_pids(tracked);
     close_if_open(out_read);
     close_if_open(err_read);
 

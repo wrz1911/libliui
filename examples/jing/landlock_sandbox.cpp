@@ -260,11 +260,11 @@ std::expected<libliui::native::RunResult, std::string> run_shell_sandboxed(
 
     int out_pipe[2] = {-1, -1};
     int err_pipe[2] = {-1, -1};
-    if (::pipe(out_pipe) != 0) {
+    if (::pipe2(out_pipe, O_CLOEXEC) != 0) {
         ::close(ruleset_fd);
         return std::unexpected(std::string("沙箱管道创建失败: ") + std::strerror(errno));
     }
-    if (::pipe(err_pipe) != 0) {
+    if (::pipe2(err_pipe, O_CLOEXEC) != 0) {
         ::close(out_pipe[0]);
         ::close(out_pipe[1]);
         ::close(ruleset_fd);
@@ -408,11 +408,14 @@ std::expected<libliui::native::RunResult, std::string> run_shell_sandboxed(
             if (continue_run && !continue_run()) {
                 stopped_by_callback = true;
             }
-            if ((timed_out || stopped_by_callback) && !term_sent) {
+        }
+        // TL-01：超时/取消即使主进程已退出也继续对进程组发信号清理残留孙进程
+        if (timed_out || stopped_by_callback) {
+            if (!term_sent) {
                 terminate_group(pid);
                 term_sent = true;
                 term_sent_at = now;
-            } else if (term_sent && now - term_sent_at > std::chrono::milliseconds(200)) {
+            } else if (now - term_sent_at > std::chrono::milliseconds(200)) {
                 kill_group_hard(pid);
             }
         }
@@ -421,10 +424,14 @@ std::expected<libliui::native::RunResult, std::string> run_shell_sandboxed(
             exit_time_recorded = true;
             exited_at = now;
         }
-        // 子进程退出后给残留输出 150ms 排干窗口；若后台孙进程仍持有写端未关则强制收尾，绝不挂死。
-        if (exited && now - exited_at > std::chrono::milliseconds(150)) {
-            out_eof = true;
-            err_eof = true;
+        // 子进程退出后给输出排干；150ms 后若仍持管则先杀进程组释放写端继续读 EOF，不静默强关丢尾部。
+        if (exited && (!out_eof || !err_eof) &&
+            now - exited_at > std::chrono::milliseconds(150)) {
+            kill_group_hard(pid);
+            if (now - exited_at > std::chrono::milliseconds(1500)) {
+                out_eof = true;
+                err_eof = true;
+            }
         }
         if (exited && out_eof && err_eof) {
             break;

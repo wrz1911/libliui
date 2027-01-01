@@ -2834,17 +2834,14 @@ bool handle_process(int fd, const std::string &op,
             return send_error(fd, "invalid process.list limit",
                               LIBLIUI_RESULT_INVALID_ARGUMENT);
         }
-        const auto scanned = libliui::native::scan_processes();
+        const auto scanned = libliui::native::scan_recent_processes(static_cast<std::size_t>(limit));
         nlohmann::json processes = nlohmann::json::array();
         for (const auto &info : scanned) {
-            if (processes.size() >= static_cast<std::size_t>(limit)) {
-                break;
-            }
             processes.push_back(libliui::native::process_info_json(info));
         }
         result["processes"] = std::move(processes);
-        result["total_seen"] = scanned.size();
-        result["truncated"] = scanned.size() > static_cast<std::size_t>(limit);
+        result["total_seen"] = processes.size();
+        result["truncated"] = scanned.size() >= static_cast<std::size_t>(limit);
     } else if (op == "process.inspect") {
         long long pid = 0;
         if (!integer("pid", 0, 1, std::numeric_limits<int>::max(), pid)) {

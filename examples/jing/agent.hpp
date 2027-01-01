@@ -196,6 +196,15 @@ struct AgentSettings {
         summarize;
     // 用量台账批量写入回调（回合结束/手动压缩结束统一冲刷，记录内携带归属 session_id）。
     std::function<bool(const std::vector<UsageLedgerRecord> &)> record_usage;
+    // TL-07：后台 ShellJob 持久化到 jobs 表与历史查询回调（可选，未设置时保持纯内存行为）。
+    std::function<std::string(const std::string &request_json,
+                              const std::string &session_id,
+                              const std::string &job_id)> job_store_create;
+    std::function<void(const std::string &store_job_id, bool ok,
+                       const std::string &result_json,
+                       const std::string &error)> job_store_finish;
+    std::function<nlohmann::json(const std::string &session_id,
+                                 std::size_t limit)> job_store_recent;
     std::function<std::string(std::string_view, std::string_view,
                               std::size_t, std::int64_t, std::int64_t,
                               std::string_view, std::string_view)>
@@ -887,6 +896,7 @@ private:
     void stop_current_turn_shells();
     void mark_background_jobs();
     void cleanup_jobs();
+    void reap_idle_jobs();
     void cleanup_files();
     void record_usage_attempt(const ModelTurnResult &res,
                               const std::string &model,
@@ -955,6 +965,12 @@ private:
     std::size_t turn_failed_attempts_ = 0;
     std::atomic_bool cancelled_{false};
     mutable std::atomic_bool turn_loop_active_{false};
+    mutable std::mutex approval_label_mutex_;
+    std::string pending_tool_approval_label_;
+    mutable std::mutex dynamic_tools_cache_mutex_;
+    nlohmann::json cached_self_tools_segment_;
+    std::uint64_t cached_self_tools_rev_ = 0;
+    bool self_tools_segment_cached_ = false;
     std::atomic<ModelRunner *> active_runner_{nullptr};
     std::atomic_bool abort_requested_{false};
     std::atomic<std::uint64_t> current_turn_{0};

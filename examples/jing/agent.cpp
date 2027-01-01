@@ -1209,61 +1209,57 @@ std::string shell_result_text(
     std::int32_t pid = 0,
     const std::function<std::string(std::string_view, std::string_view)>
         &store_artifact = {}) {
-    const bool stdout_truncated =
-        result.stdout_text.size() > max_tool_output_chars;
-    const bool stderr_truncated =
-        result.stderr_text.size() > max_tool_output_chars;
+    // TL-06：统一内联总预算 24000，超预算只存 1 份完整原文 blob 并一次定型头尾预览
+    constexpr std::size_t total_budget = max_tool_output_chars;
+    std::string header;
+    header += "exit_code: " + std::to_string(result.exit_code);
+    if (pid > 0) header += "\npid: " + std::to_string(pid);
+    if (result.term_signal != 0) header += "\nterm_signal: " + std::to_string(result.term_signal);
+    header += "\ntimed_out: ";
+    header += result.timed_out ? "true" : "false";
+    header += "\ntruncated: ";
+    header += result.truncated ? "true" : "false";
+
+    const std::size_t reserve_note = 900;
+    const std::size_t stream_budget =
+        total_budget > reserve_note ? total_budget - reserve_note : 8192;
+    const std::size_t raw_total = result.stdout_text.size() + result.stderr_text.size();
+
+    std::string out_body;
+    std::string err_body;
     std::string artifact_id;
-    if (store_artifact && (stdout_truncated || stderr_truncated)) {
-        std::string full;
-        full.reserve(result.stdout_text.size() +
-                     result.stderr_text.size() + 128);
-        full += "exit_code: " + std::to_string(result.exit_code) + "\n";
-        full += "timed_out: ";
-        full += result.timed_out ? "true" : "false";
-        full += "\ntruncated: ";
-        full += result.truncated ? "true" : "false";
-        full += "\nstdout:\n";
-        full += result.stdout_text;
-        full += "\nstderr:\n";
-        full += result.stderr_text;
-        try {
-            artifact_id = store_artifact(full, "text/plain");
-        } catch (...) {
-            artifact_id.clear();
+    if (raw_total <= stream_budget) {
+        out_body = ensure_utf8(result.stdout_text);
+        err_body = ensure_utf8(result.stderr_text);
+    } else {
+        if (store_artifact) {
+            std::string full;
+            full.reserve(result.stdout_text.size() + result.stderr_text.size() + 128);
+            full += "exit_code: " + std::to_string(result.exit_code) + "\n";
+            full += "timed_out: ";
+            full += result.timed_out ? "true" : "false";
+            full += "\nstdout:\n" + result.stdout_text + "\nstderr:\n" + result.stderr_text;
+            try {
+                artifact_id = store_artifact(full, "text/plain");
+            } catch (...) {
+                artifact_id.clear();
+            }
         }
+        const std::size_t out_share = raw_total > 0
+            ? stream_budget * result.stdout_text.size() / raw_total : 0;
+        const std::size_t err_share = stream_budget - out_share;
+        out_body = truncate_head_tail(result.stdout_text, out_share);
+        err_body = truncate_head_tail(result.stderr_text, err_share);
     }
-    std::string text;
-    text += "exit_code: ";
-    text += std::to_string(result.exit_code);
-    if (pid > 0) {
-        text += "\npid: ";
-        text += std::to_string(pid);
-    }
-    if (result.term_signal != 0) {
-        text += "\nterm_signal: ";
-        text += std::to_string(result.term_signal);
-    }
-    text += "\ntimed_out: ";
-    text += result.timed_out ? "true" : "false";
-    text += "\ntruncated: ";
-    text += result.truncated ? "true" : "false";
+    std::string text = header;
     if (!artifact_id.empty()) {
-        text += "\nartifact_id: ";
-        text += artifact_id;
-        text += "\nfull_stdout_bytes: ";
-        text += std::to_string(result.stdout_text.size());
-        text += "\nfull_stderr_bytes: ";
-        text += std::to_string(result.stderr_text.size());
-        text += "\nnote: stdout/stderr 超出 " +
-                std::to_string(max_tool_output_chars) +
-                " 字符，已只保留头尾；完整输出已保存为 artifact，用 "
-                "artifact_read(artifact_id, offset, max_bytes) 分段读取。";
+        text += "\nartifact_id: " + artifact_id;
+        text += "\nfull_stdout_bytes: " + std::to_string(result.stdout_text.size());
+        text += "\nfull_stderr_bytes: " + std::to_string(result.stderr_text.size());
+        text += "\nnote: 输出超出统一内联预算，已保留头尾；完整原文已存为 artifact，用 artifact_read(artifact_id, offset, max_bytes) 分段读取。";
     }
-    text += "\nstdout:\n";
-    text += truncate_head_tail(result.stdout_text, max_tool_output_chars);
-    text += "\nstderr:\n";
-    text += truncate_head_tail(result.stderr_text, max_tool_output_chars);
+    text += "\nstdout:\n" + out_body;
+    text += "\nstderr:\n" + err_body;
     return text;
 }
 
@@ -2584,25 +2580,34 @@ bool valid_utf8(std::string_view text) {
 }
 
 std::string ensure_utf8(std::string_view text) {
-    if (valid_utf8(text)) {
-        return std::string(text);
-    }
-    try {
-        const std::string quoted = nlohmann::json(std::string(text))
-                                       .dump(-1, ' ', false,
-                                             nlohmann::json::
-                                                 error_handler_t::replace);
-        return nlohmann::json::parse(quoted).get<std::string>();
-    } catch (...) {
-        std::string fallback;
-        fallback.reserve(text.size());
-        for (const unsigned char character : text) {
-            fallback.push_back(character < 0x80u
-                                   ? static_cast<char>(character)
-                                   : '?');
+    if (valid_utf8(text)) return std::string(text);
+    std::string out;
+    out.reserve(text.size());
+    std::size_t i = 0;
+    const std::size_t n = text.size();
+    while (i < n) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c < 0x80u) { out.push_back(static_cast<char>(c)); ++i; continue; }
+        int len = 0;
+        if (c >= 0xC2u && c <= 0xDFu) len = 2;
+        else if (c >= 0xE0u && c <= 0xEFu) len = 3;
+        else if (c >= 0xF0u && c <= 0xF4u) len = 4;
+        bool ok = (len != 0 && i + static_cast<std::size_t>(len) <= n);
+        if (ok) {
+            for (int k = 1; k < len; ++k) {
+                if ((static_cast<unsigned char>(text[i + k]) & 0xC0u) != 0x80u) { ok = false; break; }
+            }
         }
-        return fallback;
+        if (ok && len >= 3) {
+            const unsigned char c1 = static_cast<unsigned char>(text[i + 1]);
+            if ((c == 0xE0u && c1 < 0xA0u) || (c == 0xEDu && c1 >= 0xA0u) ||
+                (c == 0xF0u && c1 < 0x90u) || (c == 0xF4u && c1 >= 0x90u)) ok = false;
+        }
+        if (!ok) { out += "\xEF\xBF\xBD"; ++i; continue; }
+        out.append(text.data() + i, static_cast<std::size_t>(len));
+        i += static_cast<std::size_t>(len);
     }
+    return out;
 }
 
 std::string ensure_utf8_owned(std::string text) {
@@ -4111,6 +4116,8 @@ struct Agent::ShellJob {
     bool tty = false;
     std::shared_ptr<ShellControl> control;
     bool finished = false;
+    std::int64_t finished_unix_ms = 0;
+    std::string store_job_id;
     bool stop_requested = false;
     std::expected<libliui::native::RunResult, std::string> result;
     std::jthread worker;
@@ -4382,14 +4389,74 @@ void Agent::stop_current_turn_shells() {
 
 void Agent::mark_background_jobs() {
     const std::uint64_t turn = current_turn_.load();
-    std::lock_guard lock(jobs_mutex_);
-    for (auto &[id, job] : jobs_) {
-        std::lock_guard job_lock(job->mutex);
-        if (job->turn == turn && !job->finished &&
-            !job->stop_requested) {
-            job->background = true;
+    std::vector<std::shared_ptr<ShellJob>> to_register;
+    {
+        std::lock_guard lock(jobs_mutex_);
+        for (auto &[id, job] : jobs_) {
+            std::lock_guard job_lock(job->mutex);
+            if (job->turn == turn && !job->finished &&
+                !job->stop_requested) {
+                job->background = true;
+            }
+            if (job->background && job->store_job_id.empty()) {
+                to_register.push_back(job);
+            }
         }
     }
+    for (const auto &job : to_register) {
+        std::string sid, cmd, jid;
+        {
+            std::lock_guard job_lock(job->mutex);
+            if (!job->store_job_id.empty() || !job->background) continue;
+            sid = job->owner_session_id;
+            cmd = job->command;
+            jid = job->id;
+        }
+        if (settings_.job_store_create) {
+            nlohmann::json req = {{"command", cmd}, {"shell_job_id", jid}};
+            const std::string db_id = settings_.job_store_create(req.dump(), sid, jid);
+            std::lock_guard job_lock(job->mutex);
+            job->store_job_id = db_id;
+        }
+    }
+}
+
+void Agent::reap_idle_jobs() {
+    // TL-07：清理完成超 5 分钟的空闲已完成 job，已完成总数上限 32（绝不删运行中 job）。
+    const std::int64_t now_ms_v = static_cast<std::int64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+    std::lock_guard lock(jobs_mutex_);
+    std::vector<std::pair<std::int64_t, std::string>> finished_entries;
+    std::vector<std::string> to_erase;
+    for (const auto &[id, job] : jobs_) {
+        bool fin = false;
+        std::int64_t fin_at = 0;
+        {
+            std::lock_guard job_lock(job->mutex);
+            fin = job->finished;
+            fin_at = job->finished_unix_ms;
+        }
+        if (fin) {
+            finished_entries.push_back({fin_at, id});
+            if (fin_at > 0 && now_ms_v - fin_at > 5 * 60 * 1000) to_erase.push_back(id);
+        }
+    }
+    auto in_erase = [&](const std::string &id) {
+        return std::find(to_erase.begin(), to_erase.end(), id) != to_erase.end();
+    };
+    std::vector<std::pair<std::int64_t, std::string>> rest;
+    for (const auto &entry : finished_entries) {
+        if (!in_erase(entry.second)) rest.push_back(entry);
+    }
+    if (rest.size() > 32) {
+        std::sort(rest.begin(), rest.end(),
+                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        for (std::size_t i = 0; i < rest.size() - 32; ++i) {
+            to_erase.push_back(rest[i].second);
+        }
+    }
+    for (const auto &id : to_erase) jobs_.erase(id);
 }
 
 std::shared_ptr<Agent::ShellJob>
@@ -4567,7 +4634,14 @@ std::string Agent::run_shell(std::string_view arguments) {
             }
         } else if (approval_) {
             // 非白名单命令维持弹审批；批准后走原成熟执行器（保留交互/后台/临时目录写入语义）。
-            if (!approval_(command)) {
+            std::string approval_prompt = command;
+            {
+                std::lock_guard<std::mutex> lk(approval_label_mutex_);
+                if (!pending_tool_approval_label_.empty()) {
+                    approval_prompt = pending_tool_approval_label_;
+                }
+            }
+            if (!approval_(approval_prompt)) {
                 return "用户拒绝执行此命令。";
             }
         }
@@ -4609,6 +4683,7 @@ std::string Agent::run_shell(std::string_view arguments) {
         stdin_read = pipe_fds[0];
         job->stdin_write_fd = pipe_fds[1];
     }
+    reap_idle_jobs();
     {
         std::lock_guard lock(jobs_mutex_);
         jobs_[job->id] = job;
@@ -4734,12 +4809,41 @@ std::string Agent::run_shell(std::string_view arguments) {
             std::lock_guard lock(job->mutex);
             job->result = std::move(result);
             job->finished = true;
+            job->finished_unix_ms = static_cast<std::int64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count());
             if (job->stdin_write_fd >= 0) {
                 (void)::close(job->stdin_write_fd);
                 job->stdin_write_fd = -1;
             }
         }
         job->cv.notify_all();
+        if (job->background && settings_.job_store_finish) {
+            std::string sid, cmd, jid, db_id, res_text, err_text;
+            bool ok_res = true;
+            {
+                std::lock_guard lock(job->mutex);
+                sid = job->owner_session_id;
+                cmd = job->command;
+                jid = job->id;
+                db_id = job->store_job_id;
+                ok_res = job->result.has_value();
+                if (job->result) {
+                    res_text = shell_result_text(*job->result, 0, settings_.store_artifact);
+                } else {
+                    err_text = job->result.error();
+                }
+            }
+            if (db_id.empty() && settings_.job_store_create) {
+                nlohmann::json req = {{"command", cmd}, {"shell_job_id", jid}};
+                db_id = settings_.job_store_create(req.dump(), sid, jid);
+                std::lock_guard lock(job->mutex);
+                job->store_job_id = db_id;
+            }
+            if (!db_id.empty()) {
+                settings_.job_store_finish(db_id, ok_res, res_text, err_text);
+            }
+        }
         std::string finished_summary;
         {
             std::lock_guard lock(job->mutex);
@@ -4779,7 +4883,7 @@ std::string Agent::run_shell(std::string_view arguments) {
     job->cv.wait_for(lock, std::chrono::milliseconds(observe_ms),
                      [&] { return job->finished; });
     if (job->finished) {
-        auto result = job->result;
+        auto result = std::move(job->result);
         const std::int32_t pid = job->pid;
         lock.unlock();
         {
@@ -4848,7 +4952,7 @@ std::string Agent::poll_shell(std::string_view arguments) {
                    job->stop_requested;
         });
     if (job->finished) {
-        auto result = job->result;
+        auto result = std::move(job->result);
         const std::int32_t pid = job->pid;
         const bool stopped = job->stop_requested;
         lock.unlock();
@@ -4909,7 +5013,7 @@ std::string Agent::stop_shell(std::string_view arguments) {
     if (!job->finished) {
         return "status: stopping\njob_id: " + job_id;
     }
-    auto result = job->result;
+    auto result = std::move(job->result);
     const std::int32_t pid = job->pid;
     lock.unlock();
     {
@@ -5532,7 +5636,7 @@ std::string Agent::fs_edit(std::string_view arguments) {
             ? file_provider_->replace_beneath_checked(
                   *anchor_root, effective_path, bytes, before.mode,
                   before, original_hash)
-            : file_provider_->replace(effective_path, bytes, before.mode);
+            : file_provider_->replace_checked(effective_path, bytes, before.mode, before);
     if (!replaced) {
         return "文件写入失败: " + replaced.error().message;
     }
@@ -5665,6 +5769,11 @@ std::string Agent::fs_write(std::string_view arguments) {
     }
     if (!handle_ptr) {
         return "未知文件句柄: " + handle;
+    }
+    if (!parsed.contains("offset")) {
+        if (const auto st = handle_ptr->stat(); st && st->size > 0) {
+            return "目标文件非空且未显式指定 offset：为避免误覆盖文件开头，请显式传入 offset（如 offset=0 覆盖开头）或先 fs_truncate";
+        }
     }
     const auto view = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t *>(bytes->data()),
@@ -6781,17 +6890,14 @@ std::string Agent::process_list(std::string_view arguments) {
         limit = static_cast<std::size_t>(value);
     }
     nlohmann::json processes = nlohmann::json::array();
-    const std::vector<ProcInfo> scanned = scan_proc();
+    const std::vector<ProcInfo> scanned = libliui::native::scan_recent_processes(limit);
     for (const ProcInfo &info : scanned) {
-        if (processes.size() >= limit) {
-            break;
-        }
         processes.push_back(proc_json(info));
     }
     nlohmann::json result = nlohmann::json::object();
     result["processes"] = std::move(processes);
-    result["total_seen"] = scanned.size();
-    result["truncated"] = scanned.size() > limit;
+    result["total_seen"] = processes.size();
+    result["truncated"] = scanned.size() >= limit;
     return result.dump();
 }
 
@@ -7167,38 +7273,52 @@ nlohmann::json Agent::dynamic_tools() {
             occupied.insert(n);
         }
     }
-    // 本地算力换稳定性：每次发给模型前对自建工具 schema 与内置重名做出口过滤，
-    // 存量坏 schema / 重名自建工具绝不发给模型（避免所有后续请求全局 400）。
-    static std::mutex warn_mutex;
-    static std::unordered_set<std::string> warned_once;
-    for (const SelfTool &tool : tool_store_->tools()) {
-        std::string schema_error;
-        std::string skip_reason;
-        if (!validate_tool_parameters_schema(tool.parameters, &schema_error)) {
-            skip_reason = "schema 不合法: " + schema_error;
-        } else if (occupied.contains(tool.name)) {
-            skip_reason = "名称与内置或已有工具冲突";
-        }
-        if (!skip_reason.empty()) {
-            const std::string key = tool.name + "|" + skip_reason;
-            {
-                std::lock_guard<std::mutex> lock(warn_mutex);
-                if (warned_once.insert(key).second) {
-                    std::fprintf(stderr,
-                                 "jing: 忽略自建工具 %s（%s），不发送给模型\n",
-                                 tool.name.c_str(), skip_reason.c_str());
+    // TL-04：自建工具 schema 段按 ToolStore revision 缓存，避免每模型步全量重校验深拷贝；
+    // 自建工具已由 ToolStore::reload 保持 append-only 顺序（新增追加末尾，更新不挪位）。
+    nlohmann::json self_segment = nlohmann::json::array();
+    const std::uint64_t rev = tool_store_->revision();
+    {
+        std::lock_guard<std::mutex> lk(dynamic_tools_cache_mutex_);
+        if (self_tools_segment_cached_ && cached_self_tools_rev_ == rev) {
+            self_segment = cached_self_tools_segment_;
+        } else {
+            static std::mutex warn_mutex;
+            static std::unordered_set<std::string> warned_once;
+            for (const SelfTool &tool : tool_store_->tools()) {
+                std::string schema_error;
+                std::string skip_reason;
+                if (!validate_tool_parameters_schema(tool.parameters, &schema_error)) {
+                    skip_reason = "schema 不合法: " + schema_error;
+                } else if (occupied.contains(tool.name)) {
+                    skip_reason = "名称与内置或已有工具冲突";
                 }
+                if (!skip_reason.empty()) {
+                    const std::string key = tool.name + "|" + skip_reason;
+                    {
+                        std::lock_guard<std::mutex> lock(warn_mutex);
+                        if (warned_once.insert(key).second) {
+                            std::fprintf(stderr,
+                                         "jing: 忽略自建工具 %s（%s），不发送给模型\n",
+                                         tool.name.c_str(), skip_reason.c_str());
+                        }
+                    }
+                    continue;
+                }
+                occupied.insert(tool.name);
+                nlohmann::json function = nlohmann::json::object();
+                function["name"] = tool.name;
+                function["description"] = tool.description;
+                function["parameters"] = tool.parameters;
+                self_segment.push_back(
+                    {{"type", "function"}, {"function", std::move(function)}});
             }
-            continue;
+            cached_self_tools_segment_ = self_segment;
+            cached_self_tools_rev_ = rev;
+            self_tools_segment_cached_ = true;
         }
-        occupied.insert(tool.name);
-        nlohmann::json function = nlohmann::json::object();
-        function["name"] = tool.name;
-        function["description"] =
-            tool.description + " (v" + std::to_string(tool.version) + ")";
-        function["parameters"] = tool.parameters;
-        tools.push_back(
-            {{"type", "function"}, {"function", std::move(function)}});
+    }
+    for (const auto &item : self_segment) {
+        tools.push_back(item);
     }
     return tools;
 }
@@ -8020,9 +8140,51 @@ std::string Agent::run_tool_script(const SelfTool &tool,
     const std::string command =
         "/bin/bash " + shell_quote(script.string()) + " " +
         shell_quote(args_file.string());
+    std::uint32_t script_timeout_ms = 60000;
+    if (const char *env_t = std::getenv("JING_TOOL_SCRIPT_TIMEOUT_MS")) {
+        const long v = std::strtol(env_t, nullptr, 10);
+        if (v >= 1000 && v <= 300000) {
+            script_timeout_ms = static_cast<std::uint32_t>(v);
+        }
+    }
+
+    std::string script_body;
+    {
+        std::ifstream in(script, std::ios::binary);
+        if (in) {
+            script_body.assign(std::istreambuf_iterator<char>(in),
+                               std::istreambuf_iterator<char>());
+        }
+    }
+    std::uint64_t hash64 = 14695981039346656037ULL;
+    for (const unsigned char c : script_body) {
+        hash64 ^= static_cast<std::uint64_t>(c);
+        hash64 *= 1099511628211ULL;
+    }
+    char hexbuf[24];
+    std::snprintf(hexbuf, sizeof(hexbuf), "%016llx",
+                  static_cast<unsigned long long>(hash64));
+    std::string label = "[自建工具审批] " + tool.name + "（脚本哈希 " +
+                        std::string(hexbuf) + "）\n参数: " +
+                        truncate_text(parsed.dump(), 2000) +
+                        "\n脚本正文:\n" + truncate_text(script_body, 8000);
+    {
+        std::lock_guard<std::mutex> lk(approval_label_mutex_);
+        pending_tool_approval_label_ = label;
+    }
+    struct LabelResetGuard {
+        std::mutex &m;
+        std::string &slot;
+        ~LabelResetGuard() {
+            std::lock_guard<std::mutex> lk(m);
+            slot.clear();
+        }
+    } guard{approval_label_mutex_, pending_tool_approval_label_};
+
     nlohmann::json shell_arguments;
     shell_arguments["command"] = command;
     shell_arguments["observe_ms"] = settings_.shell_observe_ms;
+    shell_arguments["timeout_ms"] = script_timeout_ms;
     return run_shell(shell_arguments.dump());
 }
 
@@ -9722,6 +9884,7 @@ bool Agent::run_turn_with_media(std::string_view wish,
 
 std::string Agent::list_shell_jobs(std::string_view arguments) {
     (void)arguments;
+    reap_idle_jobs();
     const std::string cur_sid = current_session_id();
     nlohmann::json jobs = nlohmann::json::array();
     std::lock_guard lock(jobs_mutex_);
@@ -9771,6 +9934,9 @@ std::string Agent::list_shell_jobs(std::string_view arguments) {
     }
     nlohmann::json result = nlohmann::json::object();
     result["jobs"] = std::move(jobs);
+    if (settings_.job_store_recent) {
+        result["persisted_jobs"] = settings_.job_store_recent(cur_sid, 30);
+    }
     return result.dump(2);
 }
 

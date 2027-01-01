@@ -43,7 +43,7 @@ namespace jing {
 namespace {
 
 std::atomic<std::uint64_t> session_counter{0};
-constexpr std::size_t inline_text_limit = 16u * 1024u;
+constexpr std::size_t inline_text_limit = 32u * 1024u;
 constexpr std::size_t artifact_preview_bytes = 2048u;
 constexpr std::uint64_t default_database_limit_bytes =
     1024ull * 1024ull * 1024ull;
@@ -5642,6 +5642,15 @@ SessionStore::put_artifact(std::string_view data,
         std::filesystem::remove(temporary, error);
         std::filesystem::remove(final_path, error);
         return std::unexpected("不能写入 blob 文件");
+    }
+    // TL-06：blob 落盘后 fsync 所在 blobs 目录，确保新目录项掉电持久（仅新写 blob 一次，去重命中不做）。
+    {
+        const int dir_fd = ::open(final_path.parent_path().c_str(),
+                                  O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (dir_fd >= 0) {
+            (void)::fsync(dir_fd);
+            (void)::close(dir_fd);
+        }
     }
     const std::int64_t created = now_ms();
     Statement insert(

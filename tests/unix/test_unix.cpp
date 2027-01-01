@@ -11,7 +11,9 @@
 #include <fstream>
 #include <poll.h>
 #include <signal.h>
+#include <sys/wait.h>
 #include <string>
+#include <thread>
 #include <string_view>
 #include <unistd.h>
 #include <vector>
@@ -800,6 +802,98 @@ int main() {
                                  nullptr) ==
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "C ABI rejects a null result");
+
+
+    // TL-01：正常结束但有 setsid 逃逸孙进程持管时，主动清理孙进程读到 EOF，不误标 truncated、不留孤儿。
+    {
+        const std::filesystem::path pid_file =
+            std::filesystem::temp_directory_path() /
+            ("jing-tl01-normal-pid-" + std::to_string(static_cast<long long>(::getpid())) + ".txt");
+        std::error_code ec;
+        std::filesystem::remove(pid_file, ec);
+        const std::string cmd =
+            "setsid sh -c 'sleep 30' & echo $! > " + pid_file.string() + "; sleep 0.2";
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto result = shell_run(cmd, 8000);
+        const double elapsed_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t0).count();
+        check(result.has_value(), "TL-01 escaped-grandchild shell returns result");
+        check(elapsed_ms < 5000.0, "TL-01 shell with setsid grandchild returns promptly (<5s, no 30s hang)");
+        if (result) {
+            check(result->exit_code == 0, "TL-01 normal shell exit_code == 0");
+            check(!result->truncated,
+                  "TL-01 normal completion is NOT falsely marked truncated");
+        }
+        long long gpid = -1;
+        {
+            std::ifstream in(pid_file);
+            in >> gpid;
+        }
+        bool gone = false;
+        for (int i = 0; i < 20; ++i) {
+            const std::string p = "/proc/" + std::to_string(gpid);
+            if (::access(p.c_str(), F_OK) != 0) { gone = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        // 若测试进程内也继承了 subreaper 或残留 zombie，做一次显式收割
+        if (!gone && gpid > 0) {
+            int st = 0;
+            (void)::waitpid(static_cast<pid_t>(gpid), &st, WNOHANG);
+            const std::string p = "/proc/" + std::to_string(gpid);
+            if (::access(p.c_str(), F_OK) != 0) gone = true;
+        }
+        check(gpid > 0 && gone, "TL-01 setsid escaped grandchild is terminated, not left running");
+        std::filesystem::remove(pid_file, ec);
+    }
+
+    // TL-01：取消（continue 回调返回 false）时即使主 shell 退出也补杀普通孙进程与 setsid 逃逸孙进程。
+    {
+        const auto dir = std::filesystem::temp_directory_path();
+        const std::string f1 = (dir / ("jing-tl01-c1-" + std::to_string(static_cast<long long>(::getpid())))).string();
+        const std::string f2 = (dir / ("jing-tl01-c2-" + std::to_string(static_cast<long long>(::getpid())))).string();
+        std::error_code ec;
+        std::filesystem::remove(f1, ec);
+        std::filesystem::remove(f2, ec);
+        const std::string cmd =
+            "setsid sh -c 'sleep 30' & echo $! > " + f1 +
+            "; sh -c 'sleep 30' & echo $! > " + f2 +
+            "; sleep 30";
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto result = shell_run_stream(
+            cmd, 10000,
+            [](bool, std::string_view) { return true; },
+            [&] {
+                return std::chrono::steady_clock::now() - t0 <
+                       std::chrono::milliseconds(200);
+            });
+        const double elapsed_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t0).count();
+        check(result.has_value(), "TL-01 cancelled stream shell returns result");
+        check(elapsed_ms < 3500.0, "TL-01 cancelled shell returns in <3.5s after killing pipe-holding children");
+        auto read_pid = [](const std::string &f) -> long long {
+            std::ifstream in(f);
+            long long v = -1;
+            in >> v;
+            return v;
+        };
+        const long long p1 = read_pid(f1);
+        const long long p2 = read_pid(f2);
+        auto wait_gone = [](long long pid) {
+            if (pid <= 0) return false;
+            for (int i = 0; i < 30; ++i) {
+                const std::string p = "/proc/" + std::to_string(pid);
+                if (::access(p.c_str(), F_OK) != 0) return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+            int st = 0;
+            (void)::waitpid(static_cast<pid_t>(pid), &st, WNOHANG);
+            return ::access(("/proc/" + std::to_string(pid)).c_str(), F_OK) != 0;
+        };
+        check(wait_gone(p1), "TL-01 cancel kills escaped setsid grandchild");
+        check(wait_gone(p2), "TL-01 cancel kills normal grandchild");
+        std::filesystem::remove(f1, ec);
+        std::filesystem::remove(f2, ec);
+    }
 
     return failures == 0 ? 0 : 1;
 }

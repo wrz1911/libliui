@@ -248,8 +248,17 @@ int main() {
             check(!bounded.folded,
                   "bounded read tool results are never folded");
         }
-        const auto folded =
+        // R6 TL-06：统一 24000 字节预算后，12000 字节（8K~24K 区间）的 shell 输出不再被二次折叠
+        const auto no_longer_folded =
             jing::tool_result_preview(store, "shell", large);
+        check(!no_longer_folded.folded,
+              "8K-24K shell output is NOT folded under unified 24K budget");
+        // 超 24K 的 shell 输出仍一次折叠为头尾 + artifact 引用
+        std::string huge(40000, 'x');
+        huge.replace(0, 5, "HEAD-");
+        huge.replace(huge.size() - 5, 5, "-TAIL");
+        const auto folded =
+            jing::tool_result_preview(store, "shell", huge);
         check(folded.folded &&
                   folded.kept_chars == 1200 + 800,
               "large tool result folds to head+tail");
@@ -260,15 +269,19 @@ int main() {
                   parsed_folded["preview_tail"].get<std::string>().ends_with(
                       "-TAIL") &&
                   parsed_folded.value("full_chars", 0) ==
-                      static_cast<int>(large.size()),
+                      static_cast<int>(huge.size()),
               "folded preview keeps head and tail with full size");
         const std::string artifact_id =
             parsed_folded.value("artifact_id", "");
         check(!artifact_id.empty(),
               "folded preview references an artifact");
+        const auto already = jing::tool_result_preview(
+            store, "shell", folded.json);
+        check(!already.folded,
+              "already-folded preview JSON is never folded a second time");
         const auto read_back =
             store.read_artifact(artifact_id, 0, 64u * 1024u);
-        check(read_back.has_value() && *read_back == large,
+        check(read_back.has_value() && *read_back == huge,
               "folded artifact holds the complete result");
     }
     {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <expected>
 #include <filesystem>
 #include <cstdint>
@@ -64,6 +65,7 @@ public:
     }
     [[nodiscard]] std::optional<SelfTool> find(std::string_view name) const;
     bool reload();
+    [[nodiscard]] std::uint64_t revision() const noexcept { return revision_; }
 
     std::expected<SelfTool, std::string>
     create(std::string name, std::string description,
@@ -83,6 +85,8 @@ public:
 private:
     std::filesystem::path root_;
     std::vector<SelfTool> tools_;
+    std::string manifest_stat_sig_;
+    std::uint64_t revision_ = 1;
 };
 
 } // namespace jing

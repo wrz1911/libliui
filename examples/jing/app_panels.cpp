@@ -1,4 +1,5 @@
 #include "app_window.hpp"
+#include <algorithm>
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
 #include "app_model_bridge.hpp"
@@ -4017,6 +4018,19 @@ void App::refresh_jobs_snapshot() {
         if (session_store) {
             backup_jobs_snapshot_ =
                 session_store->recent_jobs(40);
+            // TL-07：内存仍存在的 ShellJob（DB call_id == 内存 job id）已由 jobs_snapshot_ 展示，
+            // 不重复成行；重启后内存已不存在的持久化后台 shell 记录仍保留展示（重启可查）。
+            backup_jobs_snapshot_.erase(
+                std::remove_if(
+                    backup_jobs_snapshot_.begin(), backup_jobs_snapshot_.end(),
+                    [this](const jing::JobInfo &j) {
+                        if (j.kind != "shell") return false;
+                        for (const auto &sj : jobs_snapshot_) {
+                            if (sj.id == j.call_id) return true;
+                        }
+                        return false;
+                    }),
+                backup_jobs_snapshot_.end());
         }
         if (jobs_row_count() == 0) {
             jobs_panel_open_ = false;
