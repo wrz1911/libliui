@@ -956,6 +956,7 @@ GUI 上选的“完全权限”就是服务端实际使用的权限（此前只�
   `draw_tracked_menu_button` 左对齐绘制（icon 在 `x+12`、文字在 `x+34`、文字宽恒为 `rect.width - 68` 截断、chevron 固定在右侧 `x+width-26`），
   保证任意长度下文字与 chevron 恒留 8px 净距且绘制/点击命中/World bounds 共用同一 `LayoutSnapshot.toolbar` 矩形；
   卡片下方页脚精简为左侧弱色 `Enter 发送 · Shift+Enter 换行`（busy 时 `Enter 追加排队`）与右侧上下文占用，距窗口底边留有舒适呼吸空间；
+- Composer 多行滚动与翻阅（第 26 批）：输入超过 8 行（`composer_max_lines`）封顶时，文本区右缘内侧自动绘制 4px 纵向细滚动条滑块（CPU 预混不透明灰阶色，与文字右界留 3px 净距、不改变折行宽度；轨道/热区由 `input_scrollbar_track_rect` / `input_scrollbar_hit_rect` 纯函数驱动绘制与命中同源），支持点击轨道按比例跳转与拖拽滑块；鼠标滚轮在文本区按标准 3 行步进翻阅并收敛到 `[0, max_scroll]`，翻阅期间挂起「光标强制拉回视野」，一旦输入文字、删除或移动光标立即恢复 caret 跟随，失焦后重置。
 - 助手最终消息使用公共 Markdown 渲染器（`include/libliui/ui/markdown.hpp`，
   B-758 起由 vendored md4c 0.6 解析；景的 `main.cpp` 直接使用公共 API，并
   通过本地 helper 注入 `jing-copy-code:` 回调）：CommonMark/GFM 的

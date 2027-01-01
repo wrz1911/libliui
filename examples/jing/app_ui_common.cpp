@@ -283,6 +283,17 @@ Rect input_panel_rect() { return input_panel_rect_for(window_width, window_heigh
 Rect conversation_rect() { return conversation_rect_for(window_width, window_height); }
 Rect input_field_rect() { return input_field_rect_for(window_width, window_height); }
 
+Rect input_scrollbar_track_rect(const Rect &field) {
+    // 文字右界在 field.right - 14，轨道左缘在 field.right - 11，留 3px 净距绝不压字、不改折行宽。
+    return Rect{field.x + field.width - 11.0f, field.y + 10.0f, 4.0f,
+                std::max(1.0f, field.height - 20.0f)};
+}
+
+Rect input_scrollbar_hit_rect(const Rect &field) {
+    return Rect{field.x + field.width - 16.0f, field.y + 6.0f, 16.0f,
+                std::max(1.0f, field.height - 12.0f)};
+}
+
 ComposerToolbarRects composer_toolbar_rects_for_metrics(
     float w, float h, int line_count, float line_height,
     float model_label_px, float perm_label_px) {

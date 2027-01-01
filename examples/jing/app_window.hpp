@@ -1010,6 +1010,11 @@ float touch_y_ = 0.0f;
 std::uint32_t input_modifiers_ = 0;
 
 std::size_t input_scroll_line_ = 0;
+std::size_t input_max_scroll_line_ = 0;
+bool input_wheel_detached_ = false;
+bool input_scrollbar_dragging_ = false;
+float input_scrollbar_drag_start_y_ = 0.0f;
+std::size_t input_scrollbar_drag_start_line_ = 0;
 
 float input_scroll_x_ = 0.0f;
 

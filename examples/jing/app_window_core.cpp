@@ -5173,8 +5173,32 @@ void App::handle_pointer(const PointerEvent &event) {
         if (handle_text_selection_drag(event)) {
             return;
         }
+        if (input_scrollbar_dragging_) {
+            if (event.type == PointerEventType::move) {
+                const Rect track =
+                    input_scrollbar_track_rect(input_field_rect());
+                const float dy = event.y - input_scrollbar_drag_start_y_;
+                const float delta_lines =
+                    dy / std::max(1.0f, track.height) *
+                    static_cast<float>(input_max_scroll_line_);
+                const long target = static_cast<long>(std::lround(
+                    static_cast<double>(input_scrollbar_drag_start_line_) +
+                    static_cast<double>(delta_lines)));
+                input_scroll_line_ = static_cast<std::size_t>(std::clamp<long>(
+                    target, 0L, static_cast<long>(input_max_scroll_line_)));
+                input_wheel_detached_ = true;
+                request_frame();
+                return;
+            }
+            if (event.type == PointerEventType::release) {
+                input_scrollbar_dragging_ = false;
+                request_frame();
+                return;
+            }
+        }
         if (input_dragging_) {
             if (event.type == PointerEventType::move) {
+                input_wheel_detached_ = false;
                 if (input_edit_) {
                     (void)input_edit_->set_selection(
                         input_edit_->anchor(),
@@ -5250,11 +5274,25 @@ void App::handle_pointer(const PointerEvent &event) {
                 }
             } else if (contains(layout.input_field, event.x,
                                 event.y)) {
-                if (event.scroll_y > 0.0f) {
-                    input_scroll_line_ += 1;
-                } else if (event.scroll_y < 0.0f &&
-                           input_scroll_line_ > 0) {
-                    input_scroll_line_ -= 1;
+                // 标准桌面滚轮步进 3 行并收敛到 [0, max_scroll]；聚焦翻阅时挂起 caret 跟随。
+                if (input_max_scroll_line_ > 0) {
+                    const long before =
+                        static_cast<long>(input_scroll_line_);
+                    long next = before;
+                    if (event.scroll_y > 0.0f) {
+                        next = std::min<long>(
+                            static_cast<long>(input_max_scroll_line_),
+                            before + 3L);
+                    } else if (event.scroll_y < 0.0f) {
+                        next = std::max<long>(0L, before - 3L);
+                    }
+                    if (next != before) {
+                        input_scroll_line_ =
+                            static_cast<std::size_t>(next);
+                        if (input_focused_) {
+                            input_wheel_detached_ = true;
+                        }
+                    }
                 }
             }
             request_frame();
@@ -5513,9 +5551,33 @@ void App::handle_pointer(const PointerEvent &event) {
             return;
         }
         if (contains(layout.input_field, event.x, event.y)) {
+            // 滚动条热区优先：点击跳转到对应比例位置并进入拖拽，不移动文本光标。
+            if (input_max_scroll_line_ > 0 &&
+                contains(input_scrollbar_hit_rect(layout.input_field),
+                         event.x, event.y)) {
+                if (!input_focused_) {
+                    set_input_focus(true);
+                }
+                input_wheel_detached_ = true;
+                input_scrollbar_dragging_ = true;
+                input_dragging_ = false;
+                const Rect track =
+                    input_scrollbar_track_rect(layout.input_field);
+                const float rel = std::clamp(
+                    (event.y - track.y) /
+                        std::max(1.0f, track.height),
+                    0.0f, 1.0f);
+                input_scroll_line_ = static_cast<std::size_t>(std::lround(
+                    rel * static_cast<float>(input_max_scroll_line_)));
+                input_scrollbar_drag_start_y_ = event.y;
+                input_scrollbar_drag_start_line_ = input_scroll_line_;
+                request_frame();
+                return;
+            }
             if (!input_focused_) {
                 set_input_focus(true);
             }
+            input_wheel_detached_ = false;
             const std::size_t offset =
                 input_offset_from_point(event.x, event.y);
             if (event.click_count >= 3) {
@@ -5544,6 +5606,7 @@ void App::handle_pointer(const PointerEvent &event) {
             if (!input_focused_) {
                 set_input_focus(true);
             }
+            input_wheel_detached_ = false;
             if (input_edit_) {
                 const std::size_t end = input_edit_->text().size();
                 (void)input_edit_->set_selection(end, end);

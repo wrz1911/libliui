@@ -41,8 +41,11 @@ void App::input_clear_state() {
             (void)input_edit_->set_text(std::string_view{});
         }
         input_scroll_line_ = 0;
+        input_max_scroll_line_ = 0;
         input_scroll_x_ = 0.0f;
         input_dragging_ = false;
+        input_wheel_detached_ = false;
+        input_scrollbar_dragging_ = false;
     }
 
 std::pair<std::size_t, std::size_t> App::search_selection() const {
@@ -727,17 +730,20 @@ void App::search_refresh() {
 
 void App::input_undo() {
         if (input_edit_) {
+            input_wheel_detached_ = false;
             (void)input_edit_->undo();
         }
     }
 
 void App::input_redo() {
         if (input_edit_) {
+            input_wheel_detached_ = false;
             (void)input_edit_->redo();
         }
     }
 
 void App::input_set_cursor(std::size_t position, bool extend) {
+        input_wheel_detached_ = false;
         if (!input_edit_) {
             return;
         }
@@ -747,6 +753,7 @@ void App::input_set_cursor(std::size_t position, bool extend) {
     }
 
 void App::input_insert_text(std::string_view text) {
+        input_wheel_detached_ = false;
         if (!input_edit_) {
             return;
         }
@@ -754,6 +761,7 @@ void App::input_insert_text(std::string_view text) {
     }
 
 void App::input_insert_key_text(std::string_view text) {
+        input_wheel_detached_ = false;
         if (!input_edit_) {
             return;
         }
@@ -767,6 +775,7 @@ void App::input_discard_key_fallback(std::string_view composition) {
     }
 
 bool App::input_erase_selection() {
+        input_wheel_detached_ = false;
         if (!input_edit_) {
             return false;
         }
@@ -775,18 +784,21 @@ bool App::input_erase_selection() {
     }
 
 void App::input_delete_backward() {
+        input_wheel_detached_ = false;
         if (input_edit_) {
             (void)input_edit_->delete_backward();
         }
     }
 
 void App::input_delete_forward() {
+        input_wheel_detached_ = false;
         if (input_edit_) {
             (void)input_edit_->delete_forward();
         }
     }
 
 void App::input_select_all() {
+        input_wheel_detached_ = false;
         if (input_edit_) {
             (void)input_edit_->select_all();
         }
@@ -920,12 +932,14 @@ void App::input_delete_word_forward() {
     }
 
 void App::input_select_word_at(std::size_t offset) {
+        input_wheel_detached_ = false;
         if (input_edit_) {
             (void)input_edit_->select_word(offset);
         }
     }
 
 void App::input_select_line_at(std::size_t offset) {
+        input_wheel_detached_ = false;
         if (!input_edit_) {
             return;
         }
@@ -1401,7 +1415,8 @@ void App::draw_input_editor(libliui::ui::Canvas &canvas, const Theme &theme, con
             line_count > input_visible_lines_
                 ? line_count - input_visible_lines_
                 : 0;
-        if (input_focused_) {
+        // 滚轮翻阅时挂起 caret 强制跟随（编辑或移动光标会重置 input_wheel_detached_），避免视野被拉回。
+        if (input_focused_ && !input_wheel_detached_) {
             if (caret_line < input_scroll_line_) {
                 input_scroll_line_ = caret_line;
             } else if (caret_line >=
@@ -1412,6 +1427,7 @@ void App::draw_input_editor(libliui::ui::Canvas &canvas, const Theme &theme, con
         }
         input_scroll_line_ =
             std::min(input_scroll_line_, max_scroll);
+        input_max_scroll_line_ = max_scroll;
         const float content_width =
             layout_metrics ? layout_metrics->width : 0.0f;
         const float max_scroll_x =
@@ -1548,6 +1564,36 @@ void App::draw_input_editor(libliui::ui::Canvas &canvas, const Theme &theme, con
                 1.0f, ThemeColor::accent);
         }
         (void)canvas.base().pop_clip();
+
+        // 多行超出可见行数时绘制纵向细滚动条滑块（4px 圆角、CPU 预混不透明色防离屏叠色，位于文字右侧 3px 外）。
+        if (line_count > input_visible_lines_ && max_scroll > 0) {
+            const Rect track = input_scrollbar_track_rect(field);
+            const float vis_ratio =
+                static_cast<float>(input_visible_lines_) /
+                static_cast<float>(std::max<std::size_t>(1, line_count));
+            const float thumb_h =
+                std::max(24.0f, track.height * vis_ratio);
+            const float ratio = std::clamp(
+                static_cast<float>(input_scroll_line_) /
+                    static_cast<float>(std::max<std::size_t>(1, max_scroll)),
+                0.0f, 1.0f);
+            const float thumb_y =
+                track.y + (track.height - thumb_h) * ratio;
+            const auto bg_c = theme.color(ThemeColor::elevated);
+            const auto fg_c = theme.color(ThemeColor::text_dim);
+            if (bg_c && fg_c) {
+                const float mix =
+                    (input_scrollbar_dragging_ || input_wheel_detached_)
+                        ? 0.48f : 0.30f;
+                const libliui::core::Color bar{
+                    bg_c->r + (fg_c->r - bg_c->r) * mix,
+                    bg_c->g + (fg_c->g - bg_c->g) * mix,
+                    bg_c->b + (fg_c->b - bg_c->b) * mix, 1.0f};
+                (void)canvas.base().fill_rect(
+                    Rect{track.x, thumb_y, track.width, thumb_h}, bar,
+                    track.width * 0.5f);
+            }
+        }
     }
 
 std::vector<JingMenuEntry> App::build_menu_entries(std::string_view kind) const {
@@ -2784,6 +2830,8 @@ void App::set_input_focus(bool focused) {
                 (void)input_edit_->clear_preedit();
             }
             input_dragging_ = false;
+            input_wheel_detached_ = false;
+            input_scrollbar_dragging_ = false;
         }
         sync_text_input_state();
         request_frame();

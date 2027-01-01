@@ -538,6 +538,8 @@ Rect input_panel_rect();
 Rect conversation_rect();
 
 Rect input_field_rect();
+Rect input_scrollbar_track_rect(const Rect &field);
+Rect input_scrollbar_hit_rect(const Rect &field);
 
 struct ComposerToolbarRects {
     Rect desktop_control;
