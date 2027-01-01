@@ -4844,6 +4844,10 @@ void App::handle_pointer(const PointerEvent &event) {
                         host_delete_pending_.clear();
                     }
                     if (!switched_tab &&
+                        event.x >= account_panel_rect().x + kSettingsNavWidth &&
+                        !contains(settings_content_viewport_rect(), event.x, event.y)) {
+                        // 右侧内容视口外（被裁剪隐藏的按钮热区）不响应点击，也不关闭弹层。
+                    } else if (!switched_tab &&
                         settings_tab_ == SettingsTab::account &&
                         contains(auth_mode_button_rect(0), event.x, event.y)) {
                         (void)settings_action("jing.settings.auth_mode.auto");
@@ -5119,22 +5123,56 @@ void App::handle_pointer(const PointerEvent &event) {
                     snapshot_delete_pending_.clear();
                 }
                 request_frame();
-            } else if (event.type == PointerEventType::scroll &&
-                       settings_tab_ == SettingsTab::recovery &&
-                       recovery_backup_ &&
-                       !recovery_busy_.load()) {
-                if (recovery_files_.size() > 7) {
-                    const std::size_t max_scroll =
-                        recovery_files_.size() - 7;
-                    if (event.scroll_y > 0.0f &&
-                        recovery_scroll_ < max_scroll) {
-                        ++recovery_scroll_;
-                    } else if (event.scroll_y < 0.0f &&
-                               recovery_scroll_ > 0) {
-                        --recovery_scroll_;
+            } else if (event.type == PointerEventType::scroll) {
+                const float max_content_scroll = settings_content_max_scroll();
+                if (max_content_scroll > 0.0f) {
+                    const Rect file_card = settings_recovery_file_card();
+                    const bool over_recovery_files =
+                        settings_tab_ == SettingsTab::recovery &&
+                        recovery_backup_ && recovery_files_.size() > 7 &&
+                        !recovery_busy_.load() &&
+                        contains(file_card, event.x, event.y);
+                    if (over_recovery_files) {
+                        // 小窗口下鼠标悬停在恢复文件列表卡上时，保留列表内部 7 行翻页。
+                        const std::size_t max_file_scroll = recovery_files_.size() - 7;
+                        if (event.scroll_y > 0.0f && recovery_scroll_ < max_file_scroll) {
+                            ++recovery_scroll_;
+                        } else if (event.scroll_y < 0.0f && recovery_scroll_ > 0) {
+                            --recovery_scroll_;
+                        }
+                    } else {
+                        clamp_settings_content_scroll();
+                        const float prev = g_settings_content_scroll;
+                        if (event.scroll_y > 0.0f) {
+                            g_settings_content_scroll =
+                                std::min(max_content_scroll, g_settings_content_scroll + 32.0f);
+                        } else if (event.scroll_y < 0.0f) {
+                            g_settings_content_scroll =
+                                std::max(0.0f, g_settings_content_scroll - 32.0f);
+                        }
+                        if (g_settings_content_scroll != prev &&
+                            view_state_.focused_control_id.rfind("jing.settings.", 0) == 0) {
+                            view_state_.focused_control_id.clear();
+                            for (auto &kv : button_states_) kv.second.focused = false;
+                        }
                     }
+                    request_frame();
+                } else if (settings_tab_ == SettingsTab::recovery &&
+                           recovery_backup_ &&
+                           !recovery_busy_.load()) {
+                    if (recovery_files_.size() > 7) {
+                        const std::size_t max_scroll =
+                            recovery_files_.size() - 7;
+                        if (event.scroll_y > 0.0f &&
+                            recovery_scroll_ < max_scroll) {
+                            ++recovery_scroll_;
+                        } else if (event.scroll_y < 0.0f &&
+                                   recovery_scroll_ > 0) {
+                            --recovery_scroll_;
+                        }
+                    }
+                    request_frame();
                 }
-                request_frame();
             }
             return;
         }
@@ -5734,6 +5772,7 @@ void App::handle_pointer(const PointerEvent &event) {
             return;
         }
         if (contains(layout.settings, event.x, event.y)) {
+            g_settings_content_scroll = 0.0f;
             account_panel_open_ = true;
             memory_panel_open_ = false;
             operations_panel_open_ = false;
@@ -7152,6 +7191,17 @@ bool App::handle_tab_focus_or_escape(const KeyEvent &event) {
                     }
                     view_state_.focused_control_id = next.id;
                     button_states_[next.id].focused = true;
+                }
+                if (account_panel_open_) {
+                    clamp_settings_content_scroll();
+                    const Rect vp = settings_content_viewport_rect();
+                    if (next.rect.y < vp.y + 2.0f) {
+                        g_settings_content_scroll -= (vp.y + 8.0f - next.rect.y);
+                    } else if (next.rect.y + next.rect.height > vp.y + vp.height - 2.0f) {
+                        g_settings_content_scroll +=
+                            (next.rect.y + next.rect.height - (vp.y + vp.height - 8.0f));
+                    }
+                    clamp_settings_content_scroll();
                 }
             }
             request_frame();

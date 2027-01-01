@@ -1285,6 +1285,7 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 return finish();
             }
             if (node_view == "jing.settings") {
+                g_settings_content_scroll = 0.0f;
                 app->account_panel_open_ = true;
                 app->memory_panel_open_ = false;
                 app->operations_panel_open_ = false;

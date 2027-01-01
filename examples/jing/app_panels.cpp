@@ -2344,6 +2344,7 @@ void App::select_model_settings(std::string model, std::string effort) {
     }
 
 void App::draw_account_panel(libliui::ui::Canvas &canvas) {
+        clamp_settings_content_scroll();
         const Rect panel = account_panel_rect();
         const auto size = canvas.base().size();
         const bool ptr_in = view_state_.pointer_inside;
@@ -2510,6 +2511,7 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                                      row_hovered(row));
         };
 
+        (void)canvas.base().push_clip(settings_content_viewport_rect());
         switch (settings_tab_) {
             case SettingsTab::account: {
                 const bool logged_in = account && account->logged_in();
@@ -3232,16 +3234,64 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                 break;
             }
         }
+        (void)canvas.base().pop_clip();
 
         btn(close_r, "关闭", libliui::ui::ButtonKind::secondary, false, "jing.settings.close");
     }
 
 void App::set_settings_tab(SettingsTab tab) {
+    g_settings_content_scroll = 0.0f;
     settings_tab_ = tab;
     snapshot_delete_pending_.clear();
     host_input_focused_ = false;
     set_kimi_input_focus(false);
     host_delete_pending_.clear();
+}
+
+float App::settings_content_max_scroll() const {
+    const Rect panel = account_panel_rect();
+    float bottom_off = 0.0f;
+    switch (settings_tab_) {
+    case SettingsTab::account:
+        bottom_off = 492.0f; // settings_account_pref_card 底 472 + 20 余量
+        break;
+    case SettingsTab::workspace:
+        bottom_off = 410.0f; // settings_workspace_fold_card 底 390 + 20 余量
+        break;
+    case SettingsTab::hosts: {
+        const std::size_t visible =
+            std::min<std::size_t>(configured_hosts().size() + 1, 4);
+        const float list_h =
+            static_cast<float>(std::max<std::size_t>(visible, 1)) * 34.0f;
+        bottom_off = 344.0f + list_h + 10.0f + 26.0f + 12.0f;
+        break;
+    }
+    case SettingsTab::backup:
+        bottom_off = 542.0f; // settings_backup_state_card 底 528 + 14 余量
+        break;
+    case SettingsTab::recovery:
+        if (!recovery_backup_) {
+            const std::size_t visible =
+                std::min<std::size_t>(recovery_backups().size(), 8);
+            const float lh = visible == 0
+                ? kRecoveryEmptyCardH
+                : static_cast<float>(visible) * 34.0f;
+            bottom_off = 140.0f + lh + 14.0f;
+        } else {
+            bottom_off = 484.0f + 14.0f; // 恢复底部操作按钮 484 + 14 余量
+        }
+        break;
+    }
+    const float view_limit = std::max(110.0f, panel.height - 14.0f);
+    return std::max(0.0f, bottom_off - view_limit);
+}
+
+void App::clamp_settings_content_scroll() {
+    const float max_scroll = settings_content_max_scroll();
+    if (g_settings_content_scroll < 0.0f) g_settings_content_scroll = 0.0f;
+    if (g_settings_content_scroll > max_scroll) {
+        g_settings_content_scroll = max_scroll;
+    }
 }
 
 bool App::request_delete_archived_session(std::string_view id) {

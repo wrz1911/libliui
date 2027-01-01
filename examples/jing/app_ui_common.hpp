@@ -197,6 +197,8 @@ extern float window_width;
 
 extern float window_height;
 
+extern float g_settings_content_scroll;
+
 float sidebar_width();
 
 float right_width();
@@ -463,6 +465,7 @@ void draw_sidebar_row(const libliui::ui::Canvas &canvas,
 constexpr float kSettingsNavWidth = 168.0f;
 
 Rect settings_card_rect(float top_offset, float card_h);
+Rect settings_content_viewport_rect();
 Rect settings_col_card_rect(bool right_col, float top_offset, float card_h);
 Rect settings_row_in_card(const Rect &card, float offset_in_card, float row_h);
 // 行内第 slot 行文字槽位（slot 0..total_slots-1），基线统一取 r.y + 15.0f。

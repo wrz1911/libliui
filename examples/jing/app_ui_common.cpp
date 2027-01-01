@@ -23,6 +23,8 @@ float window_width = 1180.0f;
 
 float window_height = 760.0f;
 
+float g_settings_content_scroll = 0.0f;
+
 float sidebar_width_for(float w) {
     return std::clamp(w * 0.17f, 220.0f, 280.0f);
 }
@@ -680,7 +682,16 @@ Rect settings_card_rect(float top_offset, float card_h) {
     const Rect panel = account_panel_rect();
     const float x = panel.x + kSettingsNavWidth + 24.0f;
     const float w = std::max(120.0f, panel.width - kSettingsNavWidth - 48.0f);
-    return Rect{x, panel.y + top_offset, w, card_h};
+    return Rect{x, panel.y + top_offset - g_settings_content_scroll, w, card_h};
+}
+
+Rect settings_content_viewport_rect() {
+    const Rect panel = account_panel_rect();
+    const float top = panel.y + 96.0f;
+    const float bottom = panel.y + std::max(110.0f, panel.height - 14.0f);
+    return Rect{panel.x + kSettingsNavWidth, top,
+                std::max(60.0f, panel.width - kSettingsNavWidth),
+                std::max(40.0f, bottom - top)};
 }
 
 Rect settings_col_card_rect(bool right_col, float top_offset, float card_h) {

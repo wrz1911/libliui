@@ -1426,6 +1426,8 @@ bool &account_panel_open_ = view_state_.account_panel_open;
 
 SettingsTab settings_tab_ = SettingsTab::account;
 void set_settings_tab(SettingsTab tab);
+float settings_content_max_scroll() const;
+void clamp_settings_content_scroll();
 
     // "" means the local machine; otherwise the name of a host entry in
     // app_settings.remote_hosts that shell / fs_* run against.
