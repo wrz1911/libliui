@@ -2095,6 +2095,32 @@ bool App::handle_text_selection_press(const PointerEvent &event) {
             in_conversation &&
             center_tab_ == CenterTab::trajectory;
         TextPoint point;
+        // 双击选中单词（ASCII 标识符/数字/连续中文词组）：不进入拖拽态，选中后可直接 Ctrl+C。
+        if (event.click_count >= 2 || event.double_click) {
+            if (text_position_at(channel, event.x, event.y, point, all_channels)) {
+                EntryViewCache &cache =
+                    all_channels ? trajectory_view_cache_
+                                 : (channel == Entry::Channel::conversation
+                                        ? conversation_view_cache_
+                                        : system_view_cache_);
+                const auto entries = session_store ? session_store->entries_snapshot() : nullptr;
+                std::uint32_t wb = 0, we = 0;
+                if (cache.word_range_at_point(entries, point, wb, we)) {
+                    text_selection_ = TextSelection{};
+                    text_selection_.active = true;
+                    text_selection_.all_channels = all_channels;
+                    text_selection_.channel = channel;
+                    text_selection_.anchor = TextPoint{point.entry, point.block, wb};
+                    text_selection_.cursor = TextPoint{point.entry, point.block, we};
+                    text_selection_dragging_ = false;
+                    if (input_focused_) {
+                        set_input_focus(false);
+                    }
+                    request_frame();
+                    return true;
+                }
+            }
+        }
         const bool shift_extend =
             (event.mods & key_mod_shift) != 0 && text_selection_.active &&
             (text_selection_.all_channels == all_channels) &&

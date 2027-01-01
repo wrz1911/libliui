@@ -2142,6 +2142,82 @@ struct EntryViewCache {
                           position->byte_offset};
         return true;
     }
+
+    // 双击选词：直接复用渲染同源的 document_for_slot 取该块拼接文本计算词边界字节区间，
+    // 保证与 selected_text_for / 高亮绘制使用的 block 与 byte 坐标系 100% 一致。
+    bool word_range_at_point(
+        const std::shared_ptr<const std::vector<Entry>> &entries,
+        const TextPoint &point, std::uint32_t &out_begin, std::uint32_t &out_end) const {
+        if (!entries) {
+            return false;
+        }
+        std::size_t slot = indices.size();
+        for (std::size_t i = 0; i < indices.size(); ++i) {
+            if (indices[i] == point.entry) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot >= indices.size()) {
+            return false;
+        }
+        if (point.entry >= entries->size()) {
+            return false;
+        }
+        const Entry &entry = (*entries)[point.entry];
+        const auto &desc = document_for_slot(slot, entry).desc;
+        if (point.block >= desc.blocks.size()) {
+            return false;
+        }
+        std::string joined;
+        for (const auto &r : desc.blocks[point.block].runs) {
+            joined.append(r.text);
+        }
+        const auto is_word_cp = [](unsigned char b0) -> bool {
+            return b0 >= 0x80u || (b0 >= 'A' && b0 <= 'Z') ||
+                   (b0 >= 'a' && b0 <= 'z') || (b0 >= '0' && b0 <= '9') ||
+                   b0 == '_';
+        };
+        const auto step_back = [&](std::size_t p) -> std::size_t {
+            if (p == 0) return 0;
+            std::size_t prev = p - 1;
+            while (prev > 0 &&
+                   (static_cast<unsigned char>(joined[prev]) & 0xC0u) == 0x80u) {
+                --prev;
+            }
+            return prev;
+        };
+        const auto step_fwd = [&](std::size_t p) -> std::size_t {
+            if (p >= joined.size()) return joined.size();
+            unsigned char b0 = static_cast<unsigned char>(joined[p]);
+            std::size_t st = b0 < 0x80u ? 1u : (b0 < 0xE0u ? 2u : (b0 < 0xF0u ? 3u : 4u));
+            return std::min(joined.size(), p + st);
+        };
+        std::size_t pos = std::min<std::size_t>(point.byte, joined.size());
+        if (joined.empty()) return false;
+        if (pos >= joined.size() || !is_word_cp(static_cast<unsigned char>(joined[pos]))) {
+            // 点在词间空格/标点上：若左侧紧邻词尾则向左归入左侧词（桌面双击常见习惯），否则放弃。
+            if (pos == 0) return false;
+            const std::size_t prev = step_back(pos);
+            if (!is_word_cp(static_cast<unsigned char>(joined[prev]))) return false;
+            pos = prev;
+        }
+        std::size_t lo = pos;
+        while (lo > 0) {
+            const std::size_t prev = step_back(lo);
+            if (!is_word_cp(static_cast<unsigned char>(joined[prev]))) break;
+            lo = prev;
+        }
+        std::size_t hi = step_fwd(pos);
+        while (hi < joined.size() &&
+               is_word_cp(static_cast<unsigned char>(joined[hi]))) {
+            hi = step_fwd(hi);
+        }
+        if (hi <= lo) return false;
+        out_begin = static_cast<std::uint32_t>(lo);
+        out_end = static_cast<std::uint32_t>(hi);
+        return true;
+    }
 };
 
 std::string display_clean_text(std::string_view text);
