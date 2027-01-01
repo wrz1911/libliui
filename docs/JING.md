@@ -2541,8 +2541,8 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 |---|---|---|---|
 | `response` | `kTypeResponse` | S → C | `encode_response`：`id`、`ok`；`ok=true` 时带 `data`，`ok=false` 时带 `error` 字符串 |
 | `event` | `kTypeEvent` | S → C | Agent/状态事件流；标准事件用 `encode_event` 生成 `event`、`title`、`text`（部分事件追加 `call_id` 等字段） |
-| `approval_request` | `kTypeApprovalRequest` | S → C | `encode_approval_request`：`command`（待审批命令说明） |
-| `question_request` | `kTypeQuestionRequest` | S → C | `encode_question_request`：`question` 对象（`header`/`question`/`options`/`allow_free_text`） |
+| `approval_request` | `kTypeApprovalRequest` | S → C | `encode_approval_request`：`command`（待审批命令说明）+ M2 起 `request_id`、`session_id` |
+| `question_request` | `kTypeQuestionRequest` | S → C | `encode_question_request`：`question` 对象 + M2 起 `request_id`、`session_id` |
 | `state` | `kTypeState` | S → C | 平铺字段推送：`busy`、`lock_owner`、`mine`、`queued`、`session_id`、`title`、`model` 等 |
 | `session` | `kTypeSession` | S → C | 会话列表/当前会话变更推送 |
 | `link_closed` | `kTypeLinkClosed` | 客户端本地合成 | `encode_link_closed`：reader EOF 或发送失败时通知宿主连接已断开（不发给服务端） |
@@ -2554,10 +2554,10 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 | `hello` | `kCmdHello` | `protocol`（**必填** string，必须等于 `libliui-jing-rpc/1`）。成功回 `{protocol, session_id, name}`；缺失或版本不符回 `ok:false`（`code:"protocol_mismatch"`、顶层 `expected_protocol`） | `make_command(kCmdHello)` |
 | `prompt` | `kCmdPrompt` | `text`（必填 string）；`client_msg_id`（可选 string）；`session_id`（M1 起可选 string：显式指定目标归属会话，必须已存在，否则 `ok:false` 不执行）；`protocol`（可选，携带即强校验）；图片附件 `images`/`file_path` 等由宿主处理。直接执行成功回 `{accepted:true, session_id}`；显式指定非当前视图 sid 且服务端空闲时**记入该 sid 的待执行队列**回 `{accepted:true, queued:true, session_id, position}`（不偷用视图 `current_id()`）；并发锁定排队保持原有回执 | `encode_prompt` / `decode_prompt`（后两者均支持可选 `session_id` 参数） |
 | `abort` | `kCmdAbort` | 无必填字段 | `make_command` |
-| `approval` | `kCmdApproval` | `allow`（可选 bool，默认 `false`） | `encode_approval` / `decode_approval_allow` |
-| `question` | `kCmdQuestion` | `skipped`（默认 `false`）、`selected`、`text`（可选 string） | `encode_question` / `decode_question` |
+| `approval` | `kCmdApproval` | `allow`（可选 bool，默认 `false`）；`request_id`（M2：**非 owner 代答或存在多条 pending 时必填**，须对应真实未决的审批项） | `encode_approval` / `decode_approval_allow` |
+| `question` | `kCmdQuestion` | `skipped`（默认 `false`）、`selected`、`text`（可选 string）；`request_id`（M2：非 owner 或多条 pending 时必填） | `encode_question` / `decode_question` |
 | `compact` | `kCmdCompact` | 无必填字段 | `make_command` |
-| `get_state` | `kCmdGetState` | 无必填字段，回 `data` 状态快照 | `make_command` |
+| `get_state` | `kCmdGetState` | 无必填字段，回 `data` 状态快照（含 `approval_pending`/`question_pending` 与 M2 新增 `pending_modals` 全部未决项列表） | `make_command` |
 | `settings.set` | `kCmdSettingsSet` | `model` / `reasoning_effort` / `permission_mode` 等设置键 | 常量直构（未知字段回 `ok:false`） |
 | `session.new` / `session.open` | `kCmdSessionNew` / `kCmdSessionOpen` | `session.open` 需 `session_id`；`session.new` 无必填 | `make_command` / `encode_session_open` |
 | `session.fork` / `session.fork_from` | `kCmdSessionFork` / `kCmdSessionForkFrom` | 分支会话 id 与分支起点参数 | 常量直构 |
@@ -2573,6 +2573,13 @@ RPC 模式与窗口模式使用同一套远端接线：指定 `--unix-socket` �
 `kEventQueuedMessage`（`"queued_message"`）；其它模型/工具/压缩事件名由 `rpc_event_name` 映射。
 字段读取辅助 `read_string`/`read_bool`/`read_u64` 在字段类型不符时回退默认值而不抛 `type_error`
 （例如 `prompt.text` 传非字符串时走 `decode_prompt` 校验返回干净的“prompt 需要字符串 text”错误信封）。
+
+**审批与提问分槽、TTL 与留痕（M2 已落地）**：
+- **按 `request_id` 分槽**：RPC 端由 `RpcModalRegistry`（`examples/jing/rpc_modal_registry.hpp`）以 `map<request_id, Slot>` 统一管理审批与提问（替代原进程单槽），各回合只等待自己 `request_id` 的条件变量。审批与提问请求通过广播发送（带 `request_id`、`session_id`），`get_state` 返回 `pending_modals` 列表供后接入客户端同步。
+- **应答身份与豁免**：owner 应答在「该类型全局仅 1 条 pending 且请求方就是回合 owner」时可省略 `request_id`；**非 owner 应答必须携带真实存在、类型匹配的 `request_id`** 才能绕过会话锁门禁并应答（错 id / 不存在 / 多 pending 无 id 一律回 `ok:false` 且不消费原请求）。
+- **强制 `answered_by` 留痕**：允许协作代答，但服务端强制把真实应答连接标识记入 `answered_by`（并标记 `delegated`），随应答响应、广播 `approval_resolved` 事件和会话 SQL `events` 系统账本落盘；超时记录 `answered_by="system:timeout"`。不允许把代答伪装成人点的。
+- **TTL 超时泄压**：审批与提问统一带 TTL（默认 120000ms，环境变量 `JING_MODAL_TTL_MS` 可调，最小 50ms）。超时自动按拒绝（审批 `allow=false`）/跳过（提问 `skipped=true`）完成，写入归属会话 `approval_timeout` 事件与系统账本并广播同名事件；超时后迟到应答拒绝。abort、stop_worker、join 前与 shutdown 通过 `cancel_all` 唤醒并清理所有未决项，绝不悬挂 worker。
+- **GUI 分槽队列与后台不秒拒**：GUI 用 `approval_queue_` / `question_queue_` 管理全部未决项，`ApprovalRequestState`/`QuestionRequestState` 带 `request_id`/`session_id`，`resolve_approval_by_id` 精确完成单条。后台会话审批**不再自动 false/秒拒**，只入队不弹窗打断当前前台，左栏会话行与对应 World 节点显示「待审批(n)」，切到该会话即展示其审批卡，批准只执行对应会话命令；审批卡标明来源会话标题与命令。远端推送的 `approval_request`/`question_request` 同样按 `request_id` 入队去重，不再直接覆盖 `approval_active_`，回包携带对应 `request_id`。
 
 **执行路径显式 sid 与编译期门面（M1 已落地）**：
 - RPC 事件回调、回合启动（`spawn_turn_worker` 起跑前固定 `agent->set_session_id(turn_sid)`）、历史落盘、`job_finished`/`tool_output`/`usage`/`compaction` 与维护任务统一通过 `SessionExecutionStore` 窄接口门面（`examples/jing/session_store_facades.hpp`）调用**显式 sid** 接口；`job_finished`/`tool_output` 事件 `session_id` 为空时只广播并打 WARN，**绝不回退 `store.current_id()`** 写入当前查看会话。

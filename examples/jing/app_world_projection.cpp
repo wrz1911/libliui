@@ -3487,6 +3487,12 @@ void App::sync_world() {
                     if (session_is_running_background(summary.id)) {
                         description += " · 后台运行";
                     }
+                    const std::size_t pend_appr_desc =
+                        pending_approval_count_for(summary.id);
+                    if (pend_appr_desc > 0) {
+                        description += " · 待审批(" +
+                            std::to_string(pend_appr_desc) + ")";
+                    }
                     description += " · " +
                                    std::to_string(summary.entry_count) +
                                    " 条";

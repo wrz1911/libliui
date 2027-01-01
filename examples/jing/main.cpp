@@ -77,6 +77,7 @@
 #include "model_catalog.hpp"
 #include "session_store.hpp"
 #include "session_store_facades.hpp"
+#include "rpc_modal_registry.hpp"
 #include "rpc_messages.hpp"
 #include "app_rpc_server.hpp"
 #include "app_common.hpp"
@@ -813,20 +814,42 @@ int run_rpc_mode(jing::AgentSettings settings,
     };
     SshTunnel host_tunnel;
     std::thread worker;
-    std::mutex approval_mutex;
-    std::condition_variable approval_cv;
-    bool approval_pending = false;
-    bool approval_decided = false;
-    bool approval_granted = false;
-    std::string approval_command;
-    std::mutex question_mutex;
-    std::condition_variable question_cv;
-    bool question_pending = false;
-    bool question_answered = false;
-    bool question_skipped = false;
-    std::string question_selected;
-    std::string question_free_text;
-    nlohmann::json question_request_json = nlohmann::json::object();
+    // M2：审批/提问统一按 request_id 分槽的注册表（替代进程单槽），共享给执行回调与主循环。
+    jing::app::RpcModalRegistry modal_registry;
+    jing::SessionExecutionStore exec_store(store);
+    const int modal_ttl_ms = []() -> int {
+        const char *v = std::getenv("JING_MODAL_TTL_MS");
+        if (v == nullptr || *v == '\0') return 120000;
+        const long n = std::strtol(v, nullptr, 10);
+        return n >= 50 ? static_cast<int>(n) : 50;
+    }();
+    auto client_key_of = [](const std::shared_ptr<RpcClientConn> &c) -> std::string {
+        if (!c) return "client-stdio";
+        return "client-" + std::to_string(c->id) + "-g" +
+               std::to_string(c->generation);
+    };
+    auto find_owner_client = [&]() -> std::pair<std::shared_ptr<RpcClientConn>, std::string> {
+        const std::uint64_t og = owner_generation_snapshot();
+        std::lock_guard lock(hub->mutex);
+        for (const auto &client : hub->clients) {
+            if (client && og != 0 && client->generation == og) {
+                return {client, client_key_of(client)};
+            }
+        }
+        return {nullptr, std::string{}};
+    };
+    auto emit_active_modals_to = [&](const std::shared_ptr<RpcClientConn> &target) {
+        for (const auto &m : modal_registry.active_items()) {
+            if (m.kind == "approval") {
+                emit_to(target, rpcmsg::encode_approval_request(
+                    m.payload.is_string() ? m.payload.get<std::string>() : std::string{},
+                    m.request_id, m.session_id));
+            } else {
+                emit_to(target, rpcmsg::encode_question_request(
+                    m.payload, m.request_id, m.session_id));
+            }
+        }
+    };
     auto delta_callback =
         [&](jing::ModelDeltaKind kind, std::string_view text) {
             std::string event = "assistant_delta";
@@ -854,82 +877,74 @@ int run_rpc_mode(jing::AgentSettings settings,
                                            bridge_opts, delta_callback);
     };
     auto approval = [&](std::string_view command) -> bool {
-        {
-            std::lock_guard lock(approval_mutex);
-            if (shutting_down.load() ||
-                (agent && agent->stop_requested())) {
-                return false;
-            }
-            approval_command = std::string(command);
-            approval_pending = true;
-            approval_decided = false;
-            approval_granted = false;
-        }
-        {
-            std::shared_ptr<RpcClientConn> owner;
-            {
-                const std::uint64_t owner_generation =
-                    owner_generation_snapshot();
-                std::lock_guard lock(hub->mutex);
-                for (const auto &client : hub->clients) {
-                    if (client && owner_generation != 0 &&
-                        client->generation == owner_generation) {
-                        owner = client;
-                        break;
-                    }
-                }
-            }
-            const nlohmann::json request =
-                rpcmsg::encode_approval_request(approval_command);
-            if (owner) {
-                emit_to(owner, request);
-            } else {
-                emit(request);
-            }
-        }
-        const std::string appr_sid = store.current_id();
-        {
-            libliui::log::ContextScope appr_ctx(appr_sid, "", "");
-            libliui::log::info_mod("jing.approval",
-                                   "approval.pending channel=rpc command_chars={}",
-                                   command.size());
-        }
-        std::unique_lock lock(approval_mutex);
-        if (shutting_down.load() ||
-            (agent && agent->stop_requested())) {
-            approval_pending = false;
-            libliui::log::info_mod("jing.approval",
-                                   "approval.resolved channel=rpc allowed=false reason=abort");
+        if (shutting_down.load() || (agent && agent->stop_requested())) {
             return false;
         }
-        approval_cv.wait(lock, [&] {
-            return approval_decided || shutting_down.load() ||
-                   (agent && agent->stop_requested());
-        });
-        const bool allowed =
-            approval_granted && !shutting_down.load() &&
-            !(agent && agent->stop_requested());
-        approval_pending = false;
+        const std::string sid = agent ? agent->current_session_id()
+                                      : store.current_id();
+        const auto [owner_client, owner_key] = find_owner_client();
+        (void)owner_client;
+        auto slot = modal_registry.create(
+            "approval", sid, "gen-" + std::to_string(owner_generation_snapshot()),
+            std::string(command), owner_key);
+        const std::string rid = slot->data.request_id;
+        const nlohmann::json request =
+            rpcmsg::encode_approval_request(std::string(command), rid, sid);
+        // 广播带 request_id/session_id 的请求，其它在线客户端可凭 request_id 协作代答；
+        // 分槽存储保证互不覆盖。
+        emit(request);
         {
-            libliui::log::ContextScope appr_ctx(appr_sid, "", "");
+            libliui::log::ContextScope appr_ctx(sid, "", "");
             libliui::log::info_mod("jing.approval",
-                                   "approval.resolved channel=rpc allowed={} actor=rpc_owner", allowed);
+                                   "approval.pending channel=rpc request_id={} command_chars={}",
+                                   rid, command.size());
+        }
+        auto cancelled = [&]() {
+            return shutting_down.load() || (agent && agent->stop_requested());
+        };
+        auto result = modal_registry.wait_for(
+            slot, std::chrono::milliseconds(modal_ttl_ms), cancelled);
+        if (!result.has_value()) {
+            libliui::log::info_mod("jing.approval",
+                                   "approval.resolved channel=rpc request_id={} allowed=false reason=abort",
+                                   rid);
+            return false;
+        }
+        if (result->timed_out) {
+            const std::string msg =
+                "审批超时自动拒绝（TTL " + std::to_string(modal_ttl_ms) +
+                "ms），request_id=" + rid + "，命令：" + std::string(command);
+            (void)exec_store.append_to(sid, jing::Entry::Channel::system,
+                                       jing::Entry::Kind::process,
+                                       "审批 · 超时（approval_timeout）", msg);
+            emit({{"type", rpcmsg::kTypeEvent},
+                  {"event", "approval_timeout"},
+                  {"kind", "approval"},
+                  {"request_id", rid},
+                  {"session_id", sid},
+                  {"title", "审批超时"},
+                  {"text", msg},
+                  {"allowed", false},
+                  {"answered_by", "system:timeout"}});
+            libliui::log::warn_mod(
+                "jing.approval",
+                "approval_timeout channel=rpc request_id={} ttl_ms={} allowed=false",
+                rid, modal_ttl_ms);
+            return false;
+        }
+        const bool allowed = result->allow && !cancelled();
+        {
+            libliui::log::ContextScope appr_ctx(sid, "", "");
+            libliui::log::info_mod("jing.approval",
+                                   "approval.resolved channel=rpc request_id={} allowed={} answered_by={}",
+                                   rid, allowed, result->answered_by_client_id);
         }
         return allowed;
     };
     auto question = [&](const jing::UserQuestion &value)
         -> std::optional<jing::UserQuestionAnswer> {
-        {
-            std::lock_guard lock(question_mutex);
-            if (shutting_down.load() ||
-                (agent && agent->stop_requested())) {
-                return std::nullopt;
-            }
-            question_pending = true;
-            question_answered = false;
-            question_skipped = false;
-            question_selected.clear();
-            question_free_text.clear();
+        if (shutting_down.load() || (agent && agent->stop_requested())) {
+            return std::nullopt;
         }
         nlohmann::json options = nlohmann::json::array();
         for (const auto &option : value.options) {
@@ -942,56 +957,54 @@ int run_rpc_mode(jing::AgentSettings settings,
             {"question", value.question},
             {"options", std::move(options)},
             {"allow_free_text", value.allow_free_text}};
-        const nlohmann::json request =
-            rpcmsg::encode_question_request(question_payload);
-        {
-            std::lock_guard lock(question_mutex);
-            question_request_json = request;
-        }
-        {
-            std::shared_ptr<RpcClientConn> owner;
-            {
-                const std::uint64_t owner_generation =
-                    owner_generation_snapshot();
-                std::lock_guard lock(hub->mutex);
-                for (const auto &client : hub->clients) {
-                    if (client && owner_generation != 0 &&
-                        client->generation == owner_generation) {
-                        owner = client;
-                        break;
-                    }
-                }
-            }
-            if (owner) {
-                emit_to(owner, request);
-            } else {
-                emit(request);
-            }
-        }
-        std::unique_lock lock(question_mutex);
-        if (shutting_down.load() ||
-            (agent && agent->stop_requested())) {
-            question_pending = false;
-            question_request_json = nlohmann::json::object();
+        const std::string sid = agent ? agent->current_session_id()
+                                      : store.current_id();
+        const auto [owner_client, owner_key] = find_owner_client();
+        (void)owner_client;
+        auto slot = modal_registry.create(
+            "question", sid, "gen-" + std::to_string(owner_generation_snapshot()),
+            question_payload, owner_key);
+        const std::string rid = slot->data.request_id;
+        emit(rpcmsg::encode_question_request(question_payload, rid, sid));
+        auto cancelled = [&]() {
+            return shutting_down.load() || (agent && agent->stop_requested());
+        };
+        auto result = modal_registry.wait_for(
+            slot, std::chrono::milliseconds(modal_ttl_ms), cancelled);
+        if (!result.has_value()) {
             return std::nullopt;
         }
-        question_cv.wait(lock, [&] {
-            return question_answered || shutting_down.load() ||
-                   (agent && agent->stop_requested());
-        });
-        question_pending = false;
-        question_request_json = nlohmann::json::object();
-        if (shutting_down.load() ||
-            (agent && agent->stop_requested()) || question_skipped) {
+        if (result->timed_out) {
+            const std::string msg =
+                "提问超时按跳过处理（TTL " + std::to_string(modal_ttl_ms) +
+                "ms），request_id=" + rid + "，问题：" + value.question;
+            (void)exec_store.append_to(sid, jing::Entry::Channel::system,
+                                       jing::Entry::Kind::process,
+                                       "提问 · 超时（approval_timeout）", msg);
+            emit({{"type", rpcmsg::kTypeEvent},
+                  {"event", "approval_timeout"},
+                  {"kind", "question"},
+                  {"request_id", rid},
+                  {"session_id", sid},
+                  {"title", "提问超时"},
+                  {"text", msg},
+                  {"allowed", false},
+                  {"answered_by", "system:timeout"}});
+            libliui::log::warn_mod(
+                "jing.approval",
+                "approval_timeout kind=question channel=rpc request_id={} ttl_ms={}",
+                rid, modal_ttl_ms);
+            return std::nullopt;
+        }
+        if (result->skipped || cancelled()) {
             return std::nullopt;
         }
         jing::UserQuestionAnswer answer;
         answer.skipped = false;
-        answer.selected = question_selected;
-        answer.text = question_free_text;
+        answer.selected = result->selected;
+        answer.text = result->text;
         return answer;
     };
-    jing::SessionExecutionStore exec_store(store);
     auto event = [&](const jing::AgentEvent &value) {
         const std::string sid = value.session_id;
         if (!sid.empty()) {
@@ -1242,22 +1255,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         return stream.good();
     };
     auto stop_worker = [&]() {
-        {
-            std::lock_guard lock(approval_mutex);
-            if (approval_pending) {
-                approval_decided = true;
-                approval_granted = false;
-            }
-        }
-        approval_cv.notify_all();
-        {
-            std::lock_guard lock(question_mutex);
-            if (question_pending) {
-                question_answered = true;
-                question_skipped = true;
-            }
-        }
-        question_cv.notify_all();
+        (void)modal_registry.cancel_all("system:stop");
         if (running.load()) {
             agent->stop_all_shells();
             agent->cancel();
@@ -1506,17 +1504,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                  {"text", "客户端 " + left_label +
                               " 已断开，会话锁已转交给你"
                               "（可发 abort 停止当前回合）"}});
-        bool pending = false;
-        std::string pending_command;
-        {
-            std::lock_guard lock(approval_mutex);
-            pending = approval_pending;
-            pending_command = approval_command;
-        }
-        if (pending) {
-            emit_to(successor,
-                    rpcmsg::encode_approval_request(pending_command));
-        }
+        emit_active_modals_to(successor);
     };
 
     // 后台线程（host.select 的 ssh 隧道/环境探测、session.export 的导出
@@ -1568,22 +1556,7 @@ int run_rpc_mode(jing::AgentSettings settings,
     // 先 join 回收这 0.1ms 窗口再让后续命令按新回合/空闲处理；回合仍在运行时 turn_loop_active 为 true 不受影响。
     // 主循环任何 join 前的防御兜底：释放可能悬挂的审批/提问等待，确保绝不与 worker 的 CV 形成循环等待。
     auto release_pending_modals_for_join = [&]() {
-        {
-            std::lock_guard lock(approval_mutex);
-            if (approval_pending) {
-                approval_decided = true;
-                approval_granted = false;
-            }
-        }
-        approval_cv.notify_all();
-        {
-            std::lock_guard lock(question_mutex);
-            if (question_pending) {
-                question_answered = true;
-                question_skipped = true;
-            }
-        }
-        question_cv.notify_all();
+        (void)modal_registry.cancel_all("system:stop");
     };
     auto reap_if_turn_loop_finished = [&]() {
         if (running.load() && agent && !agent->turn_loop_active()) {
@@ -1697,32 +1670,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         }
         if (item.connected && item.client &&
             item.client->alive.load()) {
-            std::string pending_command;
-            bool has_approval = false;
-            {
-                std::lock_guard lock(approval_mutex);
-                has_approval = approval_pending;
-                if (has_approval) {
-                    pending_command = approval_command;
-                }
-            }
-            if (has_approval) {
-                emit_to(item.client,
-                        rpcmsg::encode_approval_request(pending_command));
-            }
-            nlohmann::json pending_question;
-            bool has_question = false;
-            {
-                std::lock_guard lock(question_mutex);
-                if (question_pending &&
-                    question_request_json.is_object()) {
-                    pending_question = question_request_json;
-                    has_question = true;
-                }
-            }
-            if (has_question) {
-                emit_to(item.client, pending_question);
-            }
+            emit_active_modals_to(item.client);
             continue;
         }
         if (item.wake) {
@@ -1861,22 +1809,21 @@ int run_rpc_mode(jing::AgentSettings settings,
         const std::string owner_now = owner_snapshot();
         const std::uint64_t owner_generation_now =
             owner_generation_snapshot();
-        bool pending_approval_waiting = false;
-        {
-            std::lock_guard lock(approval_mutex);
-            pending_approval_waiting = approval_pending;
-        }
-        bool pending_question_waiting = false;
-        {
-            std::lock_guard lock(question_mutex);
-            pending_question_waiting = question_pending;
-        }
-        // A client that joined mid-turn received the replayed modal; let it
-        // answer a pending approval/question even if it is not the lock
-        // owner. Other writes from locked-out clients stay rejected.
+        // M2：收紧 answers_pending 盲目豁免——非 owner 应答必须携带真实存在、
+        // 类型匹配的 request_id 才允许绕过会话锁门禁；owner 自身应答可豁免门禁，
+        // 但仍会在下面分支里按精确规则校验。
+        const std::string gate_req_rid = rpcmsg::read_string(command, "request_id");
+        const std::string gate_kind = type == rpcmsg::kCmdQuestion ? "question" : "approval";
+        const bool is_modal_cmd =
+            type == rpcmsg::kCmdApproval || type == rpcmsg::kCmdQuestion;
+        const bool is_owner_requester =
+            (owner_generation_now == 0 && requester_generation == 0) ||
+            (owner_generation_now != 0 && requester_generation == owner_generation_now);
         const bool answers_pending =
-            (type == rpcmsg::kCmdApproval && pending_approval_waiting) ||
-            (type == rpcmsg::kCmdQuestion && pending_question_waiting);
+            is_modal_cmd &&
+            (is_owner_requester ||
+             (modal_registry.active_count(gate_kind) > 0 &&
+              modal_registry.has_active(gate_req_rid, gate_kind)));
         if (running.load() && owner_generation_now != 0 &&
             requester_generation != owner_generation_now &&
             !answers_pending &&
@@ -2100,22 +2047,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                 continue;
             }
             agent->request_abort();
-            {
-                std::lock_guard lock(approval_mutex);
-                if (approval_pending) {
-                    approval_decided = true;
-                    approval_granted = false;
-                }
-            }
-            approval_cv.notify_all();
-            {
-                std::lock_guard lock(question_mutex);
-                if (question_pending) {
-                    question_answered = true;
-                    question_skipped = true;
-                }
-            }
-            question_cv.notify_all();
+            (void)modal_registry.cancel_all("client:abort");
             nlohmann::json queued = nlohmann::json::array();
             for (const std::string &message :
                  agent->take_pending_messages()) {
@@ -2126,36 +2058,92 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == rpcmsg::kCmdApproval) {
-            std::lock_guard lock(approval_mutex);
-            if (!approval_pending) {
-                response(id, false, nlohmann::json::object(),
-                         "没有待处理的审批");
+            const std::string req_rid = rpcmsg::read_string(command, "request_id");
+            const bool allow = rpcmsg::decode_approval_allow(command);
+            const std::string actor = client_key_of(current_client);
+            jing::app::RpcModalRegistry::ResolveResult rr;
+            if (!req_rid.empty()) {
+                rr = modal_registry.resolve(req_rid, allow, false, "", "",
+                                            actor, "approval");
+            } else {
+                rr = modal_registry.resolve_unique_for_owner(
+                    actor, "approval", allow, false, "", "", actor);
+            }
+            if (!rr.ok) {
+                response(id, false, nlohmann::json{{"request_id", req_rid}},
+                         rr.error);
                 continue;
             }
-            approval_granted = rpcmsg::decode_approval_allow(command);
-            approval_decided = true;
-            approval_cv.notify_all();
+            const bool delegated =
+                !rr.item.owner_client_id.empty() &&
+                rr.item.owner_client_id != actor;
+            const std::string trace_text =
+                "request_id=" + rr.item.request_id +
+                " allowed=" + (allow ? "true" : "false") +
+                " answered_by=" + actor +
+                (delegated ? "（协作代答）" : "（归属客户端应答）");
+            (void)exec_store.append_to(
+                rr.item.session_id, jing::Entry::Channel::system,
+                jing::Entry::Kind::process, "审批 · 结果留痕", trace_text);
+            emit({{"type", rpcmsg::kTypeEvent},
+                  {"event", "approval_resolved"},
+                  {"kind", "approval"},
+                  {"request_id", rr.item.request_id},
+                  {"session_id", rr.item.session_id},
+                  {"allowed", allow},
+                  {"answered_by", actor},
+                  {"delegated", delegated},
+                  {"title", "审批结果"},
+                  {"text", trace_text}});
             response(id, true, {{"resolved", true},
-                                {"allowed", approval_granted}});
+                                {"allowed", allow},
+                                {"request_id", rr.item.request_id},
+                                {"answered_by", actor}});
             continue;
         }
         if (type == rpcmsg::kCmdQuestion) {
-            std::lock_guard lock(question_mutex);
-            if (!question_pending) {
-                response(id, false, nlohmann::json::object(),
-                         "没有待处理的询问");
+            bool skipped = false;
+            std::string selected;
+            std::string text_ans;
+            rpcmsg::decode_question(command, skipped, selected, text_ans);
+            const std::string req_rid = rpcmsg::read_string(command, "request_id");
+            const std::string actor = client_key_of(current_client);
+            jing::app::RpcModalRegistry::ResolveResult rr;
+            if (!req_rid.empty()) {
+                rr = modal_registry.resolve(req_rid, false, skipped, selected,
+                                            text_ans, actor, "question");
+            } else {
+                rr = modal_registry.resolve_unique_for_owner(
+                    actor, "question", false, skipped, selected, text_ans, actor);
+            }
+            if (!rr.ok) {
+                response(id, false, nlohmann::json{{"request_id", req_rid}},
+                         rr.error);
                 continue;
             }
-            rpcmsg::decode_question(command, question_skipped,
-                                    question_selected,
-                                    question_free_text);
-            question_answered = true;
-            question_cv.notify_all();
+            const std::string trace_text =
+                "request_id=" + rr.item.request_id +
+                " skipped=" + (rr.item.skipped ? "true" : "false") +
+                " selected=" + rr.item.selected + " answered_by=" + actor;
+            (void)exec_store.append_to(
+                rr.item.session_id, jing::Entry::Channel::system,
+                jing::Entry::Kind::process, "提问 · 结果留痕", trace_text);
+            emit({{"type", rpcmsg::kTypeEvent},
+                  {"event", "approval_resolved"},
+                  {"kind", "question"},
+                  {"request_id", rr.item.request_id},
+                  {"session_id", rr.item.session_id},
+                  {"skipped", rr.item.skipped},
+                  {"answered_by", actor},
+                  {"title", "提问结果"},
+                  {"text", trace_text}});
             response(id, true,
                      {{"resolved", true},
-                      {"skipped", question_skipped},
-                      {"selected", question_selected},
-                      {"text", question_free_text}});
+                      {"skipped", rr.item.skipped},
+                      {"selected", rr.item.selected},
+                      {"text", rr.item.text},
+                      {"request_id", rr.item.request_id},
+                      {"answered_by", actor}});
             continue;
         }
         if (type == rpcmsg::kCmdCompact) {
@@ -2262,19 +2250,24 @@ int run_rpc_mode(jing::AgentSettings settings,
             continue;
         }
         if (type == rpcmsg::kCmdGetState) {
-            bool state_approval_pending = false;
+            const auto active_modals = modal_registry.active_items();
             std::string state_approval_command;
-            {
-                std::lock_guard lock(approval_mutex);
-                state_approval_pending = approval_pending;
-                if (state_approval_pending) {
-                    state_approval_command = approval_command;
-                }
-            }
+            bool state_approval_pending = false;
             bool state_question_pending = false;
-            {
-                std::lock_guard lock(question_mutex);
-                state_question_pending = question_pending;
+            nlohmann::json pending_modals_json = nlohmann::json::array();
+            for (const auto &m : active_modals) {
+                if (m.kind == "approval" && !state_approval_pending) {
+                    state_approval_pending = true;
+                    state_approval_command = m.payload.is_string() ? m.payload.get<std::string>() : std::string{};
+                }
+                if (m.kind == "question") state_question_pending = true;
+                pending_modals_json.push_back({
+                    {"request_id", m.request_id},
+                    {"kind", m.kind},
+                    {"session_id", m.session_id},
+                    {"command", m.kind == "approval" && m.payload.is_string() ? m.payload.get<std::string>() : std::string{}},
+                    {"payload", m.payload},
+                    {"owner_client_id", m.owner_client_id}});
             }
             response(id, true,
                      {{"session_id", store.current_id()},
@@ -2297,6 +2290,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                       {"approval_pending", state_approval_pending},
                       {"approval_command", state_approval_command},
                       {"question_pending", state_question_pending},
+                      {"pending_modals", pending_modals_json},
                       {"host", active_host},
                       {"exec_host_kind", settings.exec_host.kind}});
             continue;
@@ -2941,14 +2935,7 @@ int run_rpc_mode(jing::AgentSettings settings,
                 continue;
             }
             shutting_down.store(true);
-            {
-                std::lock_guard lock(approval_mutex);
-                if (approval_pending) {
-                    approval_decided = true;
-                    approval_granted = false;
-                }
-            }
-            approval_cv.notify_all();
+            (void)modal_registry.cancel_all("system:shutdown");
             stop_worker();
             break;
         }
@@ -2994,14 +2981,7 @@ int run_rpc_mode(jing::AgentSettings settings,
         (void)::pthread_kill(signal_thread.native_handle(), SIGTERM);
         signal_thread.join();
     }
-    {
-        std::lock_guard lock(approval_mutex);
-        if (approval_pending) {
-            approval_decided = true;
-            approval_granted = false;
-        }
-    }
-    approval_cv.notify_all();
+    (void)modal_registry.cancel_all("system:shutdown");
     stop_worker();
     return 0;
 }

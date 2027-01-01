@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Verify per-request approval state across parallel sessions:
+"""M2 GUI acceptance: background approval queues with badge instead of instant deny.
 
-1. Switching away from a session whose turn is waiting for approval
-   auto-denies that request (the detached worker must not hang) and clears
-   the modal.
-2. A background turn that needs approval is denied without touching the
-   foreground session's (visible) approval modal.
-3. Allowing the foreground request still executes its command.
+Verifies:
+1. Switching away from session A while its shell command awaits approval keeps the
+   request queued (NOT auto-denied, command NOT executed), shows 待审批 badge on A's
+   sidebar node, and does NOT pop A's card over session B.
+2. Session B can have its own approval card visible at the same time; approving B
+   executes ONLY B's command, leaving A's still queued.
+3. Switching back to A reveals A's own approval card; approving it executes A's
+   command(s), and both sessions finish with their own replies and zero cross-talk.
 """
-
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import sqlite3
@@ -21,14 +21,6 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-
-
-def load_agency_helpers():
-    import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-    import testkit
-    return testkit
 
 
 def tool_call(call_id: str, command: str) -> dict:
@@ -50,7 +42,6 @@ def tool_call(call_id: str, command: str) -> dict:
 
 class Handler(BaseHTTPRequestHandler):
     workspace = ""
-    lock = None
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
@@ -60,28 +51,20 @@ class Handler(BaseHTTPRequestHandler):
         tools = [m for m in messages if m.get("role") == "tool"]
         if "甲愿望" in text:
             if len(tools) == 0:
-                # First command waits for approval; it is denied when the
-                # user switches to a new session.
                 message = tool_call(
-                    "bg-a1",
-                    "touch " + os.path.join(type(self).workspace, "a1.txt"),
+                    "bg-a1", "touch " + os.path.join(type(self).workspace, "a1.txt")
                 )
             elif len(tools) == 1:
-                # Delayed so it lands while B's approval modal is visible:
-                # this turn is in the background and must be denied without
-                # disturbing the foreground modal.
-                time.sleep(1.5)
+                time.sleep(1.0)
                 message = tool_call(
-                    "bg-a2",
-                    "touch " + os.path.join(type(self).workspace, "a2.txt"),
+                    "bg-a2", "touch " + os.path.join(type(self).workspace, "a2.txt")
                 )
             else:
                 message = {"role": "assistant", "content": "甲的回答。"}
         else:
             if len(tools) == 0:
                 message = tool_call(
-                    "bg-b1",
-                    "touch " + os.path.join(type(self).workspace, "b1.txt"),
+                    "bg-b1", "touch " + os.path.join(type(self).workspace, "b1.txt")
                 )
             else:
                 message = {"role": "assistant", "content": "乙的回答。"}
@@ -95,15 +78,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, *args) -> None:
-        return
+        pass
 
 
 def session_events(db_path: str, session_id: str) -> list[tuple]:
     connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         return connection.execute(
-            "SELECT kind, title, text FROM events WHERE session_id = ? "
-            "ORDER BY seq",
+            "SELECT kind, title, text FROM events WHERE session_id = ? ORDER BY seq",
             (session_id,),
         ).fetchall()
     finally:
@@ -127,14 +109,14 @@ def main() -> int:
         return 2
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from testkit.kwin_sandbox import ensure_isolated_display
+    import testkit
+
     ensure_isolated_display()
     if not os.environ.get("WAYLAND_DISPLAY"):
         print("SKIP: no Wayland session")
         return 0
-    helpers = load_agency_helpers()
-    state = tempfile.TemporaryDirectory(
-        prefix="libliui-jing-bg-modal-"
-    )
+
+    state = tempfile.TemporaryDirectory(prefix="libliui-jing-bg-modal-")
     workspace = os.path.join(state.name, "workspace")
     os.makedirs(workspace, exist_ok=True)
     Handler.workspace = workspace
@@ -145,9 +127,7 @@ def main() -> int:
     environment = os.environ.copy()
     environment.update(
         {
-            "JING_ENDPOINT": (
-                f"http://127.0.0.1:{server.server_port}/chat/completions"
-            ),
+            "JING_ENDPOINT": f"http://127.0.0.1:{server.server_port}/chat/completions",
             "JING_API_KEY": "test-key",
             "JING_MODEL": "fake-model",
             "JING_STATE_DIR": state.name,
@@ -164,139 +144,120 @@ def main() -> int:
     )
     agent = None
     try:
-        sock = helpers.connect_with_retry(socket_path, time.monotonic() + 8)
-        agent = helpers.Agent(sock)
-        agent.call(
-            "session.hello",
-            {"protocol": "libliui-agency/0.3", "profile": "agent"},
-        )
-        # A: first shell command needs approval -> modal is visible.
-        nodes = helpers.wait_for(
+        sock = testkit.connect_with_retry(socket_path, time.monotonic() + 8)
+        agent = testkit.Agent(sock)
+        agent.call("session.hello", {"protocol": "libliui-agency/0.3", "profile": "agent"})
+
+        def approval_val(nodes):
+            vals = [str(n.get("value", "")) for n in nodes if n.get("id") == "jing.approval"]
+            return vals[0] if vals else ""
+
+        # 1. A's first approval card visible.
+        nodes = testkit.wait_for(
             agent.snapshot,
-            lambda value: any(
-                node.get("id") == "jing.approval"
-                and "a1.txt" in str(node.get("value", ""))
-                for node in value
-            )
-            and any(node.get("id") == "jing.session" for node in value),
+            lambda value: "a1.txt" in approval_val(value)
+            and any(n.get("id") == "jing.session" for n in value),
             time.monotonic() + 10,
-            "session A approval modal",
+            "session A approval modal a1",
         )
-        session_a = next(
-            node["description"]
-            for node in nodes
-            if node.get("id") == "jing.session"
-        )
-        if not session_a:
-            print("missing session A id", file=sys.stderr)
-            return 1
-        # Switch to a new session while A is waiting for approval: the
-        # pending request is denied and the modal disappears.
+        session_a = next(n["description"] for n in nodes if n.get("id") == "jing.session")
+
+        # 2. Switch to new session B: A must stay queued (not denied), badge on sidebar.
         agent.call("act", {"node": "jing.new_chat", "action": "invoke"})
-        nodes = helpers.wait_for(
+        nodes = testkit.wait_for(
             agent.snapshot,
             lambda value: any(
-                node.get("id") == "jing.session"
-                and node.get("description") != session_a
-                for node in value
-            )
-            and not any(
-                node.get("id") == "jing.approval"
-                and str(node.get("value", ""))
-                for node in value
-            ),
+                n.get("id") == "jing.session" and n.get("description") != session_a
+                for n in value
+            ) and approval_val(value) == "",
             time.monotonic() + 8,
-            "new session B without approval modal",
+            "new session B with no background A modal popup",
         )
-        session_b = next(
-            node["description"]
-            for node in nodes
-            if node.get("id") == "jing.session"
+        session_b = next(n["description"] for n in nodes if n.get("id") == "jing.session")
+        assert session_b and session_b != session_a, (session_a, session_b)
+
+        # Left sidebar session A node shows 待审批 badge and A is still unfinished.
+        def has_badge(value):
+            for n in value:
+                if n.get("id") == "jing.session." + session_a and "待审批(" in str(n.get("description", "")):
+                    return True
+            return False
+
+        testkit.wait_for(
+            agent.snapshot, has_badge, time.monotonic() + 5,
+            "sidebar node for session A shows 待审批 badge",
         )
-        if not session_b or session_b == session_a:
-            print(f"unexpected session B id: {session_b!r}", file=sys.stderr)
-            return 1
-        # B: shell command needs approval -> its modal shows.
-        response = agent.call(
-            "command", {"name": "wish.submit", "args": {"text": "乙愿望"}}
-        )
-        if not response.get("result", {}).get("result", {}).get(
-            "submitted"
-        ):
-            print(f"wish.submit failed: {response}", file=sys.stderr)
-            return 1
-        helpers.wait_for(
+        assert not os.path.exists(os.path.join(workspace, "a1.txt")), "A ran before approval!"
+        assert not any(t == "甲的回答。" for _k, _ti, t in session_events(db_path, session_a)), "A should still be pending approval, not auto-finished!"
+
+        # 3. B's command triggers its own approval while A remains queued.
+        response = agent.call("command", {"name": "wish.submit", "args": {"text": "乙愿望"}})
+        assert response.get("result", {}).get("result", {}).get("submitted"), response
+        testkit.wait_for(
             agent.snapshot,
-            lambda value: any(
-                node.get("id") == "jing.approval"
-                and "b1.txt" in str(node.get("value", ""))
-                for node in value
-            ),
+            lambda value: "b1.txt" in approval_val(value),
             time.monotonic() + 8,
-            "session B approval modal",
+            "session B approval card b1",
         )
-        # A's background turn retries with a second command (delayed 1.5 s
-        # in the handler). It must be denied in the background and must not
-        # touch B's modal, and A's turn must still finish.
-        wait_until(
-            lambda: any(
-                kind == "assistant" and text == "甲的回答。"
-                for kind, _title, text in session_events(db_path, session_a)
-            ),
-            time.monotonic() + 12,
-            "session A completes in the background",
-        )
-        wait_until(
-            lambda: any(
-                title == "后台 · 完成"
-                for _kind, title, _text in session_events(db_path, session_a)
-            ),
-            time.monotonic() + 8,
-            "session A background completion notice",
-        )
-        events_a = session_events(db_path, session_a)
-        denials = [
-            text
-            for _kind, _title, text in events_a
-            if "用户拒绝执行此命令" in text
-        ]
-        if len(denials) < 2:
-            print(
-                "expected both background commands denied, events: "
-                f"{events_a!r}",
-                file=sys.stderr,
-            )
-            return 1
-        # B's approval modal is still up and still shows B's command.
-        nodes = agent.snapshot()
-        approval = [
-            node for node in nodes if node.get("id") == "jing.approval"
-        ]
-        if not approval or "b1.txt" not in str(approval[0].get("value", "")):
-            print(
-                "foreground approval modal was disturbed by background "
-                f"request: {approval!r}",
-                file=sys.stderr,
-            )
-            return 1
-        # Allowing B's command must execute it.
+        # Let 1.5s pass: A must still be pending (old code auto-denied instantly).
+        time.sleep(1.5)
+        assert not any(t == "甲的回答。" for _k, _ti, t in session_events(db_path, session_a)), "A auto-completed while B modal visible!"
+        nodes_mid = agent.snapshot()
+        assert "b1.txt" in approval_val(nodes_mid), f"B modal disturbed: {approval_val(nodes_mid)}"
+
+        # Approve B only -> B runs b1, A's a1 still NOT run.
         agent.call("act", {"node": "jing.approval.allow", "action": "invoke"})
         wait_until(
-            lambda: any(
-                kind == "assistant" and text == "乙的回答。"
-                for kind, _title, text in session_events(db_path, session_b)
-            ),
+            lambda: os.path.exists(os.path.join(workspace, "b1.txt")),
             time.monotonic() + 8,
-            "session B answered after allow",
+            "b1.txt created after approving B",
         )
-        if not os.path.exists(os.path.join(workspace, "b1.txt")):
-            print("allowed foreground command did not run", file=sys.stderr)
-            return 1
-        for name in ("a1.txt", "a2.txt"):
-            if os.path.exists(os.path.join(workspace, name)):
-                print(f"denied background command ran: {name}",
-                      file=sys.stderr)
-                return 1
+        wait_until(
+            lambda: any(k == "assistant" and t == "乙的回答。" for k, _ti, t in session_events(db_path, session_b)),
+            time.monotonic() + 8,
+            "B answered after allow",
+        )
+        assert not os.path.exists(os.path.join(workspace, "a1.txt")), "Approving B wrongly executed A's command!"
+
+        # 4. Switch back to A: A's queued approval card reappears and can be approved.
+        agent.call("act", {"node": "jing.session." + session_a, "action": "invoke"})
+        testkit.wait_for(
+            agent.snapshot,
+            lambda value: "a1.txt" in approval_val(value),
+            time.monotonic() + 8,
+            "switching back to A shows A's own queued approval card a1",
+        )
+        agent.call("act", {"node": "jing.approval.allow", "action": "invoke"})
+        wait_until(
+            lambda: os.path.exists(os.path.join(workspace, "a1.txt")),
+            time.monotonic() + 8,
+            "a1.txt created after approving A",
+        )
+        # Second tool call from A (bg-a2, a2.txt) pops while A foreground; approve it too.
+        testkit.wait_for(
+            agent.snapshot,
+            lambda value: "a2.txt" in approval_val(value),
+            time.monotonic() + 10,
+            "A second command a2 approval card",
+        )
+        agent.call("act", {"node": "jing.approval.allow", "action": "invoke"})
+        wait_until(
+            lambda: any(k == "assistant" and t == "甲的回答。" for k, _ti, t in session_events(db_path, session_a)),
+            time.monotonic() + 10,
+            "A completed after approving its queued commands",
+        )
+        assert os.path.exists(os.path.join(workspace, "a2.txt")), "a2.txt not created after allow"
+
+        events_a = session_events(db_path, session_a)
+        events_b = session_events(db_path, session_b)
+        assert not any(t == "乙的回答。" for _k, _ti, t in events_a), "B reply leaked into A"
+        assert not any(t == "甲的回答。" for _k, _ti, t in events_b), "A reply leaked into B"
+
+        print(
+            f"PASS M2 GUI background approval: A(a1+a2) and B(b1) queued & resolved independently, badge shown, no cross-talk",
+            flush=True,
+        )
+        return 0
     finally:
         if agent is not None:
             agent.close()
@@ -308,7 +269,6 @@ def main() -> int:
         server.shutdown()
         server.server_close()
         state.cleanup()
-    return 0
 
 
 if __name__ == "__main__":

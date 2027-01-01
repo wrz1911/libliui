@@ -1007,15 +1007,22 @@ std::string build_system_prompt(const std::string &environment);
 // on shutdown, or when its agent is stopped.
 
 struct ApprovalRequestState {
+    std::string request_id;
     std::string session_id;
+    std::string source_label;
     std::string command;
+    std::string answered_by;
+    bool from_remote = false;
     bool decided = false;
     bool granted = false;
 };
 
 struct QuestionRequestState {
+    std::string request_id;
     std::string session_id;
+    std::string source_label;
     jing::UserQuestion question;
+    bool from_remote = false;
     bool answered = false;
     jing::UserQuestionAnswer answer;
 };

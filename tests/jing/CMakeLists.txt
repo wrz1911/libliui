@@ -322,4 +322,9 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_m1_explicit_sid.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.m1_explicit_sid PROPERTIES TIMEOUT 60)
+    libliui_add_test(NAME jing.m2_approval_protocol
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_m2_approval_protocol.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.m2_approval_protocol PROPERTIES TIMEOUT 90)
 endif()

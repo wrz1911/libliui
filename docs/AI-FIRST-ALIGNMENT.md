@@ -347,7 +347,7 @@
 ### 批次 M2（P2 · 多会话第 2 步）：审批/提问按 `request_id` 分槽 + 超时泄压 + 审批者留痕
 
 - **对应差距**：DT-02、GT-02（审批归属部分）。
-- **状态**：⬜ 待实施。
+- **状态**：✅ 已完成。
 - **施工图**：
   1. **协议载荷加 `request_id` 与 `session_id`**（`rpc_messages.hpp` 审批/提问事件与应答命令同步改，景 RPC 加 `protocol` 版本强校验）。
   2. **RPC `map<request_id, PendingModal>` 替换单槽**（`main.cpp:810-814`）：每项含 `{request_id, session_id, turn_id, kind, payload, decided, allow, answer, answered_by_client_id}`，各回合只等待自己 `request_id` 的谓词。
@@ -355,6 +355,17 @@
   4. **审批/提问全部加 TTL 超时**（默认可配如 120s）：超时自动按拒绝完成并落 `approval_timeout` 事件，worker join 前精确清理所有 pending。
   5. **GUI 改 `request_id` 分槽队列、取消后台秒拒**：`ApprovalRequestState` 加 `request_id`/`session_id`，App 按 id 队列管理；后台会话审批不再直接 false（改 `app_window_core.cpp:2114,2208` 与 `:10002`），左栏对应会话显示待审批徽标，卡片标明来源会话与命令；`resolve_approval(request_id, ...)` 精确完成单条；修远端推送覆盖 `approval_active_` 问题。
 - **验收判据**：两会话同时挂起多个审批/提问乱序交叉应答 500 次 0 错配；代批 `answered_by` 准确记录；超时准时拒绝不挂死；虚拟 KWin 下后台审批从「秒拒」变为「入队可见、切过去可批、只批对应命令」。
+
+#### M2 实测记录（2027-01-02 已实测通过）
+
+- **分槽内核 `RpcModalRegistry`（`examples/jing/rpc_modal_registry.hpp`）**：统一 `map<request_id, shared_ptr<Slot>>` 管理审批与提问（互不覆盖），每回合只等待自己 Slot 的 `decided`；TTL（默认 120s，`JING_MODAL_TTL_MS` 可配）超时标记 `timed_out=true` 并从 map 摘除（迟到 `resolve` 返回失败）；非 owner 或存在多条 pending 时无 `request_id` 应答一律拒绝；强制记录 `answered_by_client_id`；`cancel_matching`/`cancel_all` 精确按会话或全局唤醒取消。
+- **RPC 集成**：`main.cpp` 原 `approval_mutex`/`question_mutex` 两套进程单槽全部删除（脚本断言零残留引用）；审批/提问请求广播携带 `request_id`/`session_id`，新连接与锁转交时重放 `active_items()`；`get_state` 新增 `pending_modals`；`answers_pending` 豁免收紧为「非 owner 必须带真实存在、类型匹配的 `request_id`」；每次应答写入归属会话 SQL `events` 留痕行（含 `answered_by` 与是否协作代答）并广播 `approval_resolved` 事件，超时写 `approval_timeout` 事件与账本；stop_worker/join 前/abort/shutdown 全部走 `modal_registry.cancel_all` 清理唤醒。
+- **GUI 集成**：`ApprovalRequestState`/`QuestionRequestState` 增加 `request_id` 等字段，App 用 `approval_queue_`/`question_queue_` 分槽队列 + `resolve_approval_by_id` 精确完成单条；去掉 `request_approval_for`/`request_question_for` 的后台 `!tag->foreground` 秒拒与占用拒绝、去掉 `drain_events` 后台自动拒绝/跳过逻辑；左栏会话行与 `jing.session.<id>` World 节点 `description` 显示「待审批(n)」；审批卡标题旁标明来源会话与总待批数；远端推送按 `request_id` 入队去重不再覆盖，回包带精确 `request_id`。
+- **验收实测（全部 Passed）**：
+  - C++ 内核测试 `jing.modal_registry`（`tests/jing/rpc_modal_registry_test.cpp`）：**8 个会话混合审批/提问 500 条同时挂起、16 线程乱序并发交叉应答 500 次，错配 0 次、错类型预试拒绝且不消费、`answered_by` 100% 对应**；非 owner 无 id 拒绝、owner 唯一 pending 兼容、多 pending 无 id 拒绝；120~150ms TTL 实测准时超时拒绝且迟到应答失败；`cancel_matching` 只取消目标会话——**0.32s Passed**。
+  - 端到端 RPC 测试 `jing.m2_approval_protocol`（双 Unix socket 客户端 A/B + 假模型）：非 owner B 无 `request_id` 及错 `request_id` 均被拒且不消费审批；B 带真实 `request_id` 代批/代答提问成功，`answered_by` 在响应、`approval_resolved` 广播（`delegated:true`）与 SQL `events` 账本一致留痕；`JING_MODAL_TTL_MS=300` 下审批超时准时触发（允许窗口 150~3000ms 实测通过）、`answered_by="system:timeout"`、**超时命令未执行、迟到应答拒绝、回合正常收尾不 busy 挂死**，提问超时同样按跳过落账完成——**1.83s Passed**。
+  - GUI 虚拟 KWin 沙箱测试 `jing.background_modal`（已按 M2 契约升级）：A 审批中切到 B → A 后台入队未秒拒、未执行 `a1.txt`、左栏 A 节点出现「待审批(」徽标且不弹到 B；B 挂起自己的 `b1.txt` 审批后双卡并存 1.5s 互不干扰；批准 B 只生成 `b1.txt`、A 的 `a1.txt` 仍未执行；切回 A 弹出 A 的 `a1.txt` 卡，批准后 A 两条命令依次获批执行并拿到「甲的回答。」——**4.49s Passed**。
+  - 回归：19 项 M2 相关 CTest（`agent`/`sessions`/`ask`/`agency`/`agency_r11`/`contract`/`rpc*`/`remote*`/`parallel`/`jobs_view` 及全部新增测试）**19/19 全 Passed**，schema 保持 5。
 
 ### 批次 M3（P2 · 多会话第 3 步）：统一每会话单一收件箱（合并双队列）
 
@@ -420,7 +431,7 @@
 | **F3** | 统一 testkit、KWin 沙箱、复现包与日志接线（P0，第 3 批） | 易复现、写测试不踩坑；AF-02/03/04 | 零协议 / 零 ABI / 零 schema | M~L | ✅ 已完成 | `6feb1e7` |
 | **L1+L2** | LAP `0.3` 直接度跃迁（P1） | 转换层够直接、少猜少 token；CV-01~07 | **协议 `libliui-agency/0.3`**（拒绝 0.2）；`libliui_agency` **`SOVERSION` 1→2**（`agency_host` 保持 1）；schema 保持 5 | L | ✅ 已完成 | `176d759`（Fresh-Agent 盲测错误 RPC 5.5→0.0，总 RPC 10.5→6.0） |
 | **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ✅ 已完成 | `930a248`（门面无隐式接口、视图在 B 注 A 零串账、台账空 sid=0、schema=5） |
-| **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ⬜ 待实施 | — |
+| **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ✅ 已完成 | __M2_COMMIT__（500 并发交叉应答 0 错配、非 owner 无 id 拒绝、answered_by 留痕、TTL 准时拒绝、后台入队徽标切回可批） |
 | **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ⬜ 待实施 | — |
 | **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 路由 | L | ⬜ 待实施 | — |
 | **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⬜ 待实施（按需） | — |

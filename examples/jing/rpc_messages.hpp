@@ -199,29 +199,46 @@ inline bool decode_prompt(const nlohmann::json &cmd, std::string &text_out,
 }
 
 // approval：allow（默认 false）
-inline nlohmann::json encode_approval(bool allow) {
-    return nlohmann::json{{"type", kCmdApproval}, {"allow", allow}};
+inline nlohmann::json encode_approval(bool allow,
+                                      std::string_view request_id = {},
+                                      std::string_view session_id = {}) {
+    nlohmann::json v = {{"type", kCmdApproval}, {"allow", allow},
+                        {kFieldProtocol, std::string(kRpcProtocol)}};
+    if (!request_id.empty()) v["request_id"] = std::string(request_id);
+    if (!session_id.empty()) v[kFieldSessionId] = std::string(session_id);
+    return v;
 }
 
 inline bool decode_approval_allow(const nlohmann::json &cmd) {
     return read_bool(cmd, "allow", false);
 }
 
-inline nlohmann::json encode_approval_request(std::string_view command_text) {
-    return nlohmann::json{{"type", kTypeApprovalRequest},
-                          {"command", std::string(command_text)}};
+inline nlohmann::json encode_approval_request(
+    std::string_view command_text, std::string_view request_id = {},
+    std::string_view session_id = {}) {
+    nlohmann::json v = {{"type", kTypeApprovalRequest},
+                        {"command", std::string(command_text)}};
+    if (!request_id.empty()) v["request_id"] = std::string(request_id);
+    if (!session_id.empty()) v[kFieldSessionId] = std::string(session_id);
+    return v;
 }
 
 // question：skipped（默认 false）、selected、text
 inline nlohmann::json encode_question(bool skipped,
                                       std::string_view selected,
-                                      std::string_view text) {
-    return nlohmann::json{
+                                      std::string_view text,
+                                      std::string_view request_id = {},
+                                      std::string_view session_id = {}) {
+    nlohmann::json v = {
         {"type", kCmdQuestion},
         {"skipped", skipped},
         {"selected", std::string(skipped ? std::string_view{} : selected)},
         {"text", std::string(text)},
+        {kFieldProtocol, std::string(kRpcProtocol)},
     };
+    if (!request_id.empty()) v["request_id"] = std::string(request_id);
+    if (!session_id.empty()) v[kFieldSessionId] = std::string(session_id);
+    return v;
 }
 
 inline void decode_question(const nlohmann::json &cmd, bool &skipped_out,
@@ -233,9 +250,13 @@ inline void decode_question(const nlohmann::json &cmd, bool &skipped_out,
 }
 
 inline nlohmann::json encode_question_request(
-    const nlohmann::json &question_payload) {
-    return nlohmann::json{{"type", kTypeQuestionRequest},
-                          {"question", question_payload}};
+    const nlohmann::json &question_payload, std::string_view request_id = {},
+    std::string_view session_id = {}) {
+    nlohmann::json v = {{"type", kTypeQuestionRequest},
+                        {"question", question_payload}};
+    if (!request_id.empty()) v["request_id"] = std::string(request_id);
+    if (!session_id.empty()) v[kFieldSessionId] = std::string(session_id);
+    return v;
 }
 
 // session.open：session_id

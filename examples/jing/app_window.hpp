@@ -368,6 +368,10 @@ bool request_approval_for(const std::shared_ptr<SessionTag> &tag,
                               std::string_view command);
 
 void reset_turn_approvals();
+bool resolve_approval_by_id(const std::string &request_id, bool allow,
+                            bool for_turn = false, bool remember = false,
+                            const std::string &answered_by = "gui:human");
+std::size_t pending_approval_count_for(const std::string &session_id);
 
     // `for_turn`: also auto-approve every remaining approval request in this
     // turn; `remember`: remember this exact command for this session.
@@ -1631,7 +1635,10 @@ std::mutex approval_mutex_;
 
 std::condition_variable approval_cv_;
 
+bool sync_approval_queue_display_locked();
+bool sync_question_queue_display_locked();
 std::shared_ptr<ApprovalRequestState> approval_active_;
+std::deque<std::shared_ptr<ApprovalRequestState>> approval_queue_;
 
 std::mutex question_mutex_;
 
@@ -1641,6 +1648,7 @@ std::shared_ptr<QuestionRequestState> question_active_;
 
     // UI-thread only: the request currently shown as the question modal.
 std::shared_ptr<QuestionRequestState> question_displayed_;
+std::deque<std::shared_ptr<QuestionRequestState>> question_queue_;
 
 std::atomic_bool shutting_down_{false};
 

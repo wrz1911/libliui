@@ -2122,15 +2122,113 @@ void App::enqueue_agent(jing::AgentEvent event) {
             std::move(event));
     }
 
+namespace {
+std::atomic<std::uint64_t> g_gui_modal_seq{1};
+std::string next_gui_modal_id() {
+    return "gmreq-" + std::to_string(g_gui_modal_seq.fetch_add(1));
+}
+int gui_modal_ttl_ms() {
+    const char *v = std::getenv("JING_MODAL_TTL_MS");
+    if (v == nullptr || *v == '\0') return 120000;
+    const long n = std::strtol(v, nullptr, 10);
+    return n >= 50 ? static_cast<int>(n) : 50;
+}
+} // namespace
+
+// Called ONLY on UI thread while holding approval_mutex_. Returns true if the displayed item changed.
+bool App::sync_approval_queue_display_locked() {
+        std::erase_if(approval_queue_, [](const auto &p) {
+            return !p || p->decided;
+        });
+        const std::string cur_sid =
+            session_store ? session_store->current_id() : std::string{};
+        std::shared_ptr<ApprovalRequestState> pick;
+        bool any_remote_pending = false;
+        for (const auto &p : approval_queue_) {
+            if (!p || p->decided) continue;
+            if (p->from_remote) any_remote_pending = true;
+            if (pick) continue;
+            if (remote_session_mode()) {
+                if (p->from_remote) pick = p;
+            } else if (!p->from_remote && p->session_id == cur_sid) {
+                pick = p;
+            }
+        }
+        const bool changed = (approval_active_ != pick);
+        approval_active_ = pick;
+        if (pick) {
+            approval_command_ = pick->command;
+        } else {
+            approval_command_.reset();
+        }
+        remote_approval_pending_ = remote_session_mode() && any_remote_pending;
+        return changed;
+    }
+
+// Called ONLY on UI thread while holding question_mutex_. Returns true if displayed question changed.
+bool App::sync_question_queue_display_locked() {
+        std::erase_if(question_queue_, [](const auto &p) {
+            return !p || p->answered;
+        });
+        const std::string cur_sid =
+            session_store ? session_store->current_id() : std::string{};
+        std::shared_ptr<QuestionRequestState> pick;
+        bool any_remote_q = false;
+        for (const auto &p : question_queue_) {
+            if (!p || p->answered) continue;
+            if (p->from_remote) any_remote_q = true;
+            if (pick) continue;
+            if (remote_session_mode()) {
+                if (p->from_remote) pick = p;
+            } else if (!p->from_remote && p->session_id == cur_sid) {
+                pick = p;
+            }
+        }
+        const bool changed = (question_displayed_ != pick);
+        question_active_ = pick;
+        question_displayed_ = pick;
+        if (pick) {
+            if (changed) {
+                pending_question_ = pick->question;
+            }
+        } else {
+            pending_question_.reset();
+            question_edit_.reset();
+        }
+        remote_question_pending_ = remote_session_mode() && any_remote_q;
+        return changed;
+    }
+
+std::size_t App::pending_approval_count_for(const std::string &session_id) {
+        if (session_id.empty()) return 0;
+        std::lock_guard lock(approval_mutex_);
+        std::size_t n = 0;
+        for (const auto &p : approval_queue_) {
+            if (p && !p->decided && p->session_id == session_id) ++n;
+        }
+        return n;
+    }
+
 bool App::request_approval_for(const std::shared_ptr<SessionTag> &tag, std::string_view command) {
-        if (!tag || shutting_down_.load() || !tag->foreground.load()) {
+        // M2：后台会话审批不再秒拒！非前台 tag 同样按 request_id 入队，左栏徽标可见、切过去可批。
+        if (!tag || shutting_down_.load()) {
             return false;
         }
         jing::Agent *tagged = tag->agent.load();
         const std::string command_text(command);
         auto request = std::make_shared<ApprovalRequestState>();
+        request->request_id = next_gui_modal_id();
         request->session_id = tag->id;
         request->command = command_text;
+        request->source_label = tag->id;
+        if (session_store) {
+            for (const auto &s : session_store->sessions()) {
+                if (s.id == tag->id) {
+                    request->source_label = s.title.empty() ? tag->id : s.title;
+                    break;
+                }
+            }
+        }
         {
             std::lock_guard lock(approval_mutex_);
             if (turn_allow_all_approvals_ ||
@@ -2139,11 +2237,10 @@ bool App::request_approval_for(const std::shared_ptr<SessionTag> &tag, std::stri
                 return true;
             }
             if (shutting_down_.load() ||
-                (tagged && tagged->stop_requested()) ||
-                approval_active_) {
+                (tagged && tagged->stop_requested())) {
                 return false;
             }
-            approval_active_ = request;
+            approval_queue_.push_back(request);
         }
         {
             std::lock_guard lock(queue_mutex_);
@@ -2156,27 +2253,55 @@ bool App::request_approval_for(const std::shared_ptr<SessionTag> &tag, std::stri
         {
             libliui::log::ContextScope appr_ctx(request->session_id, "", "");
             libliui::log::info_mod("jing.approval",
-                                   "approval.pending channel=gui command_chars={}",
+                                   "approval.pending channel=gui request_id={} background={} command_chars={}",
+                                   request->request_id, !(tag->foreground.load()),
                                    request->command.size());
         }
         wake_ui();
-        std::unique_lock lock(approval_mutex_);
-        approval_cv_.wait(lock, [&] {
-            return request->decided || shutting_down_.load() ||
-                   (tagged && tagged->stop_requested());
-        });
-        const bool allowed = request->decided && request->granted &&
-                             !shutting_down_.load() &&
-                             !(tagged && tagged->stop_requested());
-        if (approval_active_ == request) {
-            approval_active_.reset();
-        }
-        lock.unlock();
+        bool timed_out = false;
+        bool allowed = false;
+        std::string answered_by;
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(gui_modal_ttl_ms());
         {
-            libliui::log::ContextScope appr_ctx(request->session_id, "", "");
-            libliui::log::info_mod("jing.approval",
-                                   "approval.resolved channel=gui allowed={}", allowed);
+            std::unique_lock lock(approval_mutex_);
+            approval_cv_.wait_until(lock, deadline, [&] {
+                return request->decided || shutting_down_.load() ||
+                       (tagged && tagged->stop_requested());
+            });
+            if (!request->decided) {
+                if (!shutting_down_.load() &&
+                    !(tagged && tagged->stop_requested())) {
+                    timed_out = true;
+                    request->decided = true;
+                    request->granted = false;
+                    request->answered_by = "system:timeout";
+                }
+            }
+            std::erase(approval_queue_, request);
+            if (!shutting_down_.load() && !(tagged && tagged->stop_requested())) {
+                allowed = request->decided && request->granted;
+                answered_by = request->answered_by;
+            }
         }
+        approval_cv_.notify_all();
+        if (timed_out) {
+            if (session_store) {
+                (void)session_store->append_to(
+                    request->session_id, Entry::Channel::system,
+                    Entry::Kind::process, "审批 · 超时（approval_timeout）",
+                    "后台/前台审批超时自动拒绝（TTL " +
+                        std::to_string(gui_modal_ttl_ms()) + "ms）：" + command_text);
+            }
+            libliui::log::warn_mod("jing.approval",
+                                   "approval_timeout channel=gui request_id={} allowed=false",
+                                   request->request_id);
+        } else {
+            libliui::log::info_mod("jing.approval",
+                                   "approval.resolved channel=gui request_id={} allowed={} answered_by={}",
+                                   request->request_id, allowed, answered_by);
+        }
+        wake_ui();
         return allowed;
     }
 
@@ -2185,65 +2310,90 @@ void App::reset_turn_approvals() {
         turn_allow_all_approvals_ = false;
     }
 
-void App::resolve_approval(bool allow,  bool for_turn, 
-                          bool remember) {
-        if (remote_session_mode() && remote_approval_pending_) {
-            remote_approval_pending_ = false;
-            {
-                std::lock_guard lock(approval_mutex_);
+bool App::resolve_approval_by_id(const std::string &request_id, bool allow,
+                                 bool for_turn, bool remember,
+                                 const std::string &answered_by) {
+        bool found = false;
+        bool is_remote = false;
+        std::string rid;
+        std::string target_sid;
+        bool changed_display = false;
+        {
+            std::lock_guard lock(approval_mutex_);
+            std::shared_ptr<ApprovalRequestState> target;
+            if (!request_id.empty()) {
+                for (const auto &p : approval_queue_) {
+                    if (p && !p->decided && p->request_id == request_id) {
+                        target = p;
+                        break;
+                    }
+                }
+            } else if (approval_active_ && !approval_active_->decided) {
+                target = approval_active_;
+            }
+            if (target) {
+                found = true;
+                target->decided = true;
+                target->granted = allow;
+                target->answered_by = answered_by;
                 if (allow && for_turn) {
                     turn_allow_all_approvals_ = true;
                 }
-                if (allow && remember && approval_command_) {
-                    trusted_approval_commands_.insert(*approval_command_);
+                if (allow && remember && !target->command.empty()) {
+                    trusted_approval_commands_.insert(target->command);
                 }
-                if (approval_active_) {
-                    approval_active_->decided = true;
-                    approval_active_->granted = allow;
-                    approval_active_.reset();
-                }
+                is_remote = target->from_remote;
+                rid = target->request_id;
+                target_sid = target->session_id;
+                std::erase(approval_queue_, target);
+                changed_display = sync_approval_queue_display_locked();
             }
-            approval_command_.reset();
-            send_remote_command(
-                rpcmsg::encode_approval(allow));
-            request_frame();
-            return;
         }
+        approval_cv_.notify_all();
+        if (found) {
+            if (is_remote) {
+                send_remote_command(rpcmsg::encode_approval(allow, rid, target_sid));
+                remote_approval_pending_ = false;
+            }
+            if (changed_display) {
+                set_approval_expanded(false);
+            }
+            status = busy_ ? "景正在思考…" : "待命";
+            libliui::log::info_mod("jing.approval",
+                                   "approval.ui_resolved request_id={} allowed={} answered_by={}",
+                                   rid, allow, answered_by);
+        }
+        request_frame();
+        return found;
+    }
+
+void App::resolve_approval(bool allow, bool for_turn, bool remember) {
+        std::string cur_id;
         {
             std::lock_guard lock(approval_mutex_);
-            if (allow && for_turn) {
-                turn_allow_all_approvals_ = true;
-            }
-            if (allow && remember && approval_command_) {
-                trusted_approval_commands_.insert(*approval_command_);
-            }
-            if (approval_active_) {
-                approval_active_->decided = true;
-                approval_active_->granted = allow;
-                approval_active_.reset();
-            }
+            if (approval_active_) cur_id = approval_active_->request_id;
         }
-        approval_command_.reset();
-        approval_cv_.notify_all();
-        request_frame();
+        (void)resolve_approval_by_id(cur_id, allow, for_turn, remember, "gui:human");
     }
 
 std::optional<jing::UserQuestionAnswer> App::request_question_for(const std::shared_ptr<SessionTag> &tag, const jing::UserQuestion &question) {
-        if (!tag || shutting_down_.load() || !tag->foreground.load()) {
+        // M2：后台会话提问同样入队可见，不自动跳过。
+        if (!tag || shutting_down_.load()) {
             return std::nullopt;
         }
         jing::Agent *tagged = tag->agent.load();
         auto request = std::make_shared<QuestionRequestState>();
+        request->request_id = next_gui_modal_id();
         request->session_id = tag->id;
+        request->source_label = tag->id;
         request->question = question;
         {
             std::lock_guard lock(question_mutex_);
             if (shutting_down_.load() ||
-                (tagged && tagged->stop_requested()) ||
-                question_active_) {
+                (tagged && tagged->stop_requested())) {
                 return std::nullopt;
             }
-            question_active_ = request;
+            question_queue_.push_back(request);
         }
         {
             std::lock_guard lock(queue_mutex_);
@@ -2254,97 +2404,120 @@ std::optional<jing::UserQuestionAnswer> App::request_question_for(const std::sha
                 .question_request = request});
         }
         wake_ui();
-        std::unique_lock lock(question_mutex_);
-        question_cv_.wait(lock, [&] {
-            return request->answered || shutting_down_.load() ||
-                   (tagged && tagged->stop_requested());
-        });
-        if (question_active_ == request) {
-            question_active_.reset();
+        bool timed_out = false;
+        bool done_ok = false;
+        jing::UserQuestionAnswer ans;
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(gui_modal_ttl_ms());
+        {
+            std::unique_lock lock(question_mutex_);
+            question_cv_.wait_until(lock, deadline, [&] {
+                return request->answered || shutting_down_.load() ||
+                       (tagged && tagged->stop_requested());
+            });
+            if (!request->answered && !shutting_down_.load() &&
+                !(tagged && tagged->stop_requested())) {
+                timed_out = true;
+                request->answer = jing::UserQuestionAnswer{};
+                request->answer.skipped = true;
+                request->answered = true;
+            }
+            std::erase(question_queue_, request);
+            if (request->answered && !shutting_down_.load() &&
+                !(tagged && tagged->stop_requested()) && !request->answer.skipped) {
+                done_ok = true;
+                ans = request->answer;
+            }
         }
-        if (shutting_down_.load() ||
-            (tagged && tagged->stop_requested())) {
-            return std::nullopt;
+        question_cv_.notify_all();
+        if (timed_out && session_store) {
+            (void)session_store->append_to(
+                request->session_id, Entry::Channel::system,
+                Entry::Kind::process, "提问 · 超时（approval_timeout）",
+                "提问超时按跳过处理：" + question.question);
         }
-        return request->answer;
+        wake_ui();
+        if (!done_ok) return std::nullopt;
+        return ans;
     }
 
-void App::resolve_question(bool skipped, std::size_t index, 
+void App::resolve_question(bool skipped, std::size_t index,
                           std::string custom) {
-        if (!pending_question_) {
-            return;
+        jing::UserQuestion cur_q;
+        {
+            std::lock_guard lock(question_mutex_);
+            if (pending_question_) cur_q = *pending_question_;
+            else if (question_displayed_) cur_q = question_displayed_->question;
         }
         jing::UserQuestionAnswer answer;
         if (skipped) {
             answer.skipped = true;
-        } else if (!custom.empty() &&
-                   pending_question_->allow_free_text) {
+        } else if (!custom.empty() && cur_q.allow_free_text) {
             std::string text = trim_copy(custom);
-            if (text.empty()) {
-                return;
-            }
+            if (text.empty()) return;
             answer.text = std::move(text);
-        } else if (index < pending_question_->options.size()) {
-            answer.selected =
-                pending_question_->options[index].label;
+        } else if (index < cur_q.options.size()) {
+            answer.selected = cur_q.options[index].label;
         } else {
             return;
         }
-        if (remote_session_mode() && remote_question_pending_) {
-            remote_question_pending_ = false;
-            {
-                std::lock_guard lock(question_mutex_);
-                if (question_active_) {
-                    question_active_->answer = answer;
-                    question_active_->answered = true;
-                    question_active_.reset();
-                }
-                question_displayed_.reset();
-            }
-            pending_question_.reset();
-            question_edit_.reset();
-            question_cv_.notify_all();
-            send_remote_command(
-                rpcmsg::encode_question(skipped, answer.selected, answer.text));
-            status = busy_ ? "景正在思考…" : "待命";
-            request_frame();
-            return;
-        }
+        bool is_remote = false;
+        std::string rid;
+        std::string rsid;
         {
             std::lock_guard lock(question_mutex_);
             if (question_displayed_) {
-                question_displayed_->answer = std::move(answer);
+                question_displayed_->answer = answer;
                 question_displayed_->answered = true;
-                question_displayed_.reset();
+                is_remote = question_displayed_->from_remote;
+                rid = question_displayed_->request_id;
+                rsid = question_displayed_->session_id;
+                std::erase(question_queue_, question_displayed_);
+            }
+            (void)sync_question_queue_display_locked();
+        }
+        question_cv_.notify_all();
+        if (is_remote) {
+            send_remote_command(
+                rpcmsg::encode_question(skipped, answer.selected, answer.text, rid, rsid));
+        } else if (remote_session_mode() && rid.empty()) {
+            send_remote_command(
+                rpcmsg::encode_question(skipped, answer.selected, answer.text));
+        }
+        {
+            std::lock_guard lock(question_mutex_);
+            if (pending_question_ && pending_question_->allow_free_text && !question_edit_) {
+                if (auto created = TextEdit::create(false)) {
+                    question_edit_.emplace(std::move(*created));
+                }
             }
         }
-        pending_question_.reset();
-        question_edit_.reset();
-        question_cv_.notify_all();
         status = busy_ ? "景正在思考…" : "待命";
         request_frame();
     }
 
 void App::cancel_question() {
-        if (remote_session_mode()) {
-            remote_question_pending_ = false;
-        }
+        bool is_remote = false;
+        std::string rid, rsid;
         {
             std::lock_guard lock(question_mutex_);
-            if (question_active_) {
-                question_active_->answer = jing::UserQuestionAnswer{};
-                question_active_->answer.skipped = true;
-                question_active_->answered = true;
-                question_active_.reset();
-            }
             if (question_displayed_) {
+                question_displayed_->answer = jing::UserQuestionAnswer{};
+                question_displayed_->answer.skipped = true;
                 question_displayed_->answered = true;
-                question_displayed_.reset();
+                is_remote = question_displayed_->from_remote;
+                rid = question_displayed_->request_id;
+                rsid = question_displayed_->session_id;
+                std::erase(question_queue_, question_displayed_);
             }
+            (void)sync_question_queue_display_locked();
         }
-        pending_question_.reset();
-        question_edit_.reset();
         question_cv_.notify_all();
+        if (is_remote) {
+            send_remote_command(
+                rpcmsg::encode_question(true, "", "", rid, rsid));
+        }
+        question_edit_.reset();
         request_frame();
     }
 
@@ -2827,15 +3000,9 @@ bool App::detach_current_turn() {
         turn_process_log_.clear();
         turn_process_labels_.clear();
         approval_command_.reset();
-        // 被 detach 的回合可能正卡在审批/询问的等待上：按拒绝/跳过结束，
-        // 否则它会永远停在条件变量上（后台 turn 不弹模态框）。
         {
             std::lock_guard lock(approval_mutex_);
-            if (approval_active_) {
-                approval_active_->decided = true;
-                approval_active_->granted = false;
-                approval_active_.reset();
-            }
+            approval_command_.reset();
         }
         approval_cv_.notify_all();
         cancel_question();
@@ -7718,6 +7885,16 @@ void App::register_sidebar_row_focus(libliui::ui::Canvas &canvas,
     }
 
 void App::draw(Canvas &base, const Theme &theme) {
+        {
+            {
+                std::lock_guard lock(approval_mutex_);
+                (void)sync_approval_queue_display_locked();
+            }
+            {
+                std::lock_guard lock(question_mutex_);
+                (void)sync_question_queue_display_locked();
+            }
+        }
         const auto size = base.size();
         if (!size) {
             return;
@@ -8085,6 +8262,12 @@ void App::draw(Canvas &base, const Theme &theme) {
                         session_time_label(summary.updated_at);
                     if (session_is_running_background(summary.id)) {
                         row_in.detail += " · 运行中";
+                    }
+                    const std::size_t pending_appr_for_row =
+                        pending_approval_count_for(summary.id);
+                    if (pending_appr_for_row > 0) {
+                        row_in.detail += " · 待审批(" +
+                            std::to_string(pending_appr_for_row) + ")";
                     }
                     row_in.icon = summary.parent_id.empty()
                         ? "message-square" : "corner-down-right";
@@ -8724,6 +8907,24 @@ void App::draw(Canvas &base, const Theme &theme) {
             (void)canvas.draw_text(dialog.x + 44.0f, dialog.y + 35.0f,
                                "需要你的确认", TextRole::title,
                                ThemeColor::text);
+            {
+                std::string src_label;
+                std::size_t total_q = 0;
+                {
+                    std::lock_guard lock(approval_mutex_);
+                    total_q = approval_queue_.size();
+                    if (approval_active_) src_label = approval_active_->source_label;
+                }
+                if (!src_label.empty()) {
+                    std::string src_text = "来源：" + src_label;
+                    if (total_q > 1) {
+                        src_text += "（共 " + std::to_string(total_q) + " 条待批）";
+                    }
+                    (void)canvas.draw_text(dialog.x + 200.0f, dialog.y + 34.0f,
+                                           src_text, TextRole::caption,
+                                           ThemeColor::text_dim);
+                }
+            }
             libliui::ui::BadgeDesc ab;
             ab.label = "待确认";
             ab.tone = libliui::ui::BadgeTone::accent;
@@ -9682,13 +9883,27 @@ void App::drain_events() {
                         continue;
                     }
                     auto request = std::make_shared<ApprovalRequestState>();
-                    request->session_id = current;
+                    const std::string r_frame_sid =
+                        json_string_field(value, "session_id");
+                    request->session_id = r_frame_sid.empty() ? current : r_frame_sid;
+                    request->source_label = request->session_id;
+                    request->request_id = json_string_field(value, "request_id");
+                    if (request->request_id.empty()) request->request_id = next_gui_modal_id();
+                    request->from_remote = true;
                     request->command = remote_command;
                     {
                         std::lock_guard lock(approval_mutex_);
-                        approval_active_ = request;
+                        bool dup = false;
+                        for (const auto &p : approval_queue_) {
+                            if (p && !p->decided && p->request_id == request->request_id) {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (!dup) {
+                            approval_queue_.push_back(request);
+                        }
                     }
-                    remote_approval_pending_ = true;
                     QueuedEvent queued;
                     queued.kind = QueuedEvent::Kind::approval;
                     queued.command = request->command;
@@ -9728,13 +9943,24 @@ void App::drain_events() {
                     }
                     auto request =
                         std::make_shared<QuestionRequestState>();
-                    request->session_id = current;
+                    const std::string q_frame_sid =
+                        json_string_field(value, "session_id");
+                    request->session_id = q_frame_sid.empty() ? current : q_frame_sid;
+                    request->request_id = json_string_field(value, "request_id");
+                    if (request->request_id.empty()) request->request_id = next_gui_modal_id();
+                    request->from_remote = true;
                     request->question = question;
                     {
                         std::lock_guard lock(question_mutex_);
-                        question_active_ = request;
+                        bool dup = false;
+                        for (const auto &p : question_queue_) {
+                            if (p && !p->answered && p->request_id == request->request_id) {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (!dup) question_queue_.push_back(request);
                     }
-                    remote_question_pending_ = true;
                     QueuedEvent queued;
                     queued.kind = QueuedEvent::Kind::question;
                     queued.question = std::move(question);
@@ -10047,44 +10273,10 @@ void App::drain_events() {
             }
             if (!queued.session_id.empty() && session_store &&
                 queued.session_id != session_store->current_id()) {
-                // Background session events never pop modals; they land in
-                // that session's log instead.
-                if (queued.kind == QueuedEvent::Kind::approval) {
-                    (void)session_store->append_to(
-                        queued.session_id, Entry::Channel::system,
-                        Entry::Kind::process, "控制 · 后台审批",
-                        "后台会话需要审批的命令已自动拒绝：" +
-                            queued.command);
-                    if (queued.approval_request) {
-                        std::lock_guard lock(approval_mutex_);
-                        queued.approval_request->decided = true;
-                        queued.approval_request->granted = false;
-                        if (approval_active_ ==
-                            queued.approval_request) {
-                            approval_active_.reset();
-                        }
-                    }
-                    approval_cv_.notify_all();
-                    world_dirty_ = true;
-                    continue;
-                }
-                if (queued.kind == QueuedEvent::Kind::question) {
-                    (void)session_store->append_to(
-                        queued.session_id, Entry::Channel::system,
-                        Entry::Kind::process, "控制 · 后台询问",
-                        "后台会话的询问已跳过：" + queued.question.question);
-                    if (queued.question_request) {
-                        std::lock_guard lock(question_mutex_);
-                        queued.question_request->answer =
-                            jing::UserQuestionAnswer{};
-                        queued.question_request->answer.skipped = true;
-                        queued.question_request->answered = true;
-                        if (question_active_ ==
-                            queued.question_request) {
-                            question_active_.reset();
-                        }
-                    }
-                    question_cv_.notify_all();
+                // M2: background approval/question stay queued, badge shown on sidebar, never auto-rejected.
+                if (queued.kind == QueuedEvent::Kind::approval ||
+                    queued.kind == QueuedEvent::Kind::question) {
+                    request_frame();
                     world_dirty_ = true;
                     continue;
                 }
@@ -10092,96 +10284,66 @@ void App::drain_events() {
                 continue;
             }
             if (queued.kind == QueuedEvent::Kind::approval) {
-                bool active = false;
+                bool changed = false;
+                bool still_pending = false;
                 {
                     std::lock_guard lock(approval_mutex_);
-                    active = queued.approval_request &&
-                             approval_active_ ==
-                                 queued.approval_request &&
-                             !queued.approval_request->decided;
+                    changed = sync_approval_queue_display_locked();
+                    still_pending = approval_active_ != nullptr &&
+                                    !approval_active_->decided;
                 }
-                if (!active ||
-                    (agent && agent->stop_requested())) {
-                    // 请求已解决/已取消：确保等待方被唤醒并得到拒绝。
-                    if (queued.approval_request) {
-                        std::lock_guard lock(approval_mutex_);
-                        queued.approval_request->decided = true;
-                        queued.approval_request->granted = false;
-                        if (approval_active_ ==
-                            queued.approval_request) {
-                            approval_active_.reset();
-                        }
-                    }
-                    approval_cv_.notify_all();
+                if (!still_pending) {
                     continue;
                 }
-                if (search_focused_) {
-                    set_search_focus(false);
+                if (changed) {
+                    set_approval_expanded(false);
+                    if (search_focused_) {
+                        set_search_focus(false);
+                    }
+                    status = "等待你的确认";
+                    set_input_focus(false);
+                    if (window_unattended() && approval_command_) {
+                        notify_desktop(
+                            "景等待你的确认",
+                            "需要批准的命令：" + *approval_command_, 2);
+                    }
                 }
-                approval_command_ = std::move(queued.command);
-                set_approval_expanded(false);
-                status = "等待你的确认";
-                set_input_focus(false);
-                if (window_unattended() && approval_command_) {
-                    notify_desktop(
-                        "景等待你的确认",
-                        "需要批准的命令：" + *approval_command_, 2);
-                }
+                request_frame();
                 continue;
             }
             if (queued.kind == QueuedEvent::Kind::question) {
-                bool active = false;
+                bool changed = false;
+                bool active_q = false;
                 {
                     std::lock_guard lock(question_mutex_);
-                    active = queued.question_request &&
-                             question_active_ ==
-                                 queued.question_request &&
-                             !queued.question_request->answered;
+                    changed = sync_question_queue_display_locked();
+                    active_q = question_displayed_ != nullptr &&
+                               !question_displayed_->answered;
                 }
-                if (!active ||
-                    (agent && agent->stop_requested()) ||
-                    shutting_down_.load()) {
-                    if (queued.question_request) {
-                        std::lock_guard lock(question_mutex_);
-                        queued.question_request->answer =
-                            jing::UserQuestionAnswer{};
-                        queued.question_request->answer.skipped = true;
-                        queued.question_request->answered = true;
-                        if (question_active_ ==
-                            queued.question_request) {
-                            question_active_.reset();
+                if (active_q) {
+                    if (changed) {
+                        if (search_focused_) {
+                            set_search_focus(false);
+                        }
+                        model_menu_open_ = false;
+                        permission_menu_open_ = false;
+                        session_context_menu_open_ = false;
+                        account_panel_open_ = false;
+                        host_input_focused_ = false;
+                        if (pending_question_ && pending_question_->allow_free_text) {
+                            if (auto created = TextEdit::create(false)) {
+                                question_edit_.emplace(std::move(*created));
+                            }
+                        }
+                        status = "等待你的选择";
+                        set_input_focus(false);
+                        if (window_unattended() && pending_question_) {
+                            notify_desktop("景等待你的选择",
+                                           pending_question_->question, 2);
                         }
                     }
-                    question_cv_.notify_all();
-                    continue;
+                    request_frame();
                 }
-                if (search_focused_) {
-                    set_search_focus(false);
-                }
-                model_menu_open_ = false;
-                permission_menu_open_ = false;
-                session_context_menu_open_ = false;
-                account_panel_open_ = false;
-                host_input_focused_ = false;
-                question_displayed_ = queued.question_request;
-                pending_question_ = std::move(queued.question);
-                question_focus_index_ =
-                    (pending_question_ && pending_question_->allow_free_text) ? -1 : 0;
-                g_question_opt_scroll = 0;
-                question_text_dragging_ = false;
-                question_edit_.reset();
-                if (pending_question_->allow_free_text) {
-                    if (auto created = TextEdit::create(false)) {
-                        question_edit_.emplace(std::move(*created));
-                    }
-                }
-                status = "等待你的选择";
-                set_input_focus(false);
-                if (window_unattended() && pending_question_) {
-                    notify_desktop("景等待你的选择",
-                                   pending_question_->question, 2);
-                }
-                request_frame();
                 continue;
             }
             const jing::AgentEvent &event = queued.agent;
