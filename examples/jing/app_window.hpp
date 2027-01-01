@@ -710,7 +710,9 @@ bool text_context_menu_enabled(int index) const;
 
 Rect text_context_menu_rect() const;
 
-Rect text_context_menu_item_rect(int index) const;
+Rect text_context_menu_item_rect(int slot) const;
+// 菜单显示槽位列表：元素 >=0 为原 action 索引，-1 为分隔线槽位（draw/命中/键盘共用同一序列）。
+std::vector<int> text_context_menu_slots() const;
 
 void draw_text_context_menu(libliui::ui::Canvas &canvas);
 

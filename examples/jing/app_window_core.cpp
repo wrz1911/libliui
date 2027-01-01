@@ -4886,18 +4886,19 @@ void App::handle_pointer(const PointerEvent &event) {
                 if (event.button == PointerButton::left &&
                     contains(text_context_menu_rect(), event.x,
                              event.y)) {
-                    for (int index = 0;
-                         index < text_context_menu_count();
-                         ++index) {
+                    const auto slots = text_context_menu_slots();
+                    for (int slot = 0;
+                         slot < static_cast<int>(slots.size());
+                         ++slot) {
                         if (!contains(
-                                text_context_menu_item_rect(index),
+                                text_context_menu_item_rect(slot),
                                 event.x, event.y)) {
                             continue;
                         }
-                        const bool enabled =
-                            text_context_menu_enabled(index);
-                        if (enabled) {
-                            text_context_menu_action(index);
+                        const int action_idx = slots[slot];
+                        if (action_idx >= 0 &&
+                            text_context_menu_enabled(action_idx)) {
+                            text_context_menu_action(action_idx);
                         }
                         text_context_menu_target_ =
                             TextContextMenuTarget::none;
@@ -5714,10 +5715,10 @@ void App::handle_key(const KeyEvent &event) {
                 (event.keysym == XKB_KEY_Tab && (event.mods & key_mod_ctrl) == 0 &&
                  (event.mods & (key_mod_alt | key_mod_super)) == 0)) {
                 std::vector<int> avail;
-                const int mcount = text_context_menu_count();
-                for (int i = 0; i < mcount; ++i) {
-                    if (text_context_menu_enabled(i)) {
-                        avail.push_back(i);
+                const auto slots = text_context_menu_slots();
+                for (int s = 0; s < static_cast<int>(slots.size()); ++s) {
+                    if (slots[s] >= 0 && text_context_menu_enabled(slots[s])) {
+                        avail.push_back(s);
                     }
                 }
                 if (!avail.empty()) {
@@ -5750,16 +5751,19 @@ void App::handle_key(const KeyEvent &event) {
                 (event.keysym == XKB_KEY_Return ||
                  event.keysym == XKB_KEY_KP_Enter ||
                  event.keysym == XKB_KEY_space)) {
+                const auto slots = text_context_menu_slots();
                 const int focus_idx = text_context_menu_focus_;
                 const bool valid_focus =
                     focus_idx >= 0 &&
-                    focus_idx < text_context_menu_count() &&
-                    text_context_menu_enabled(focus_idx);
+                    focus_idx < static_cast<int>(slots.size()) &&
+                    slots[focus_idx] >= 0 &&
+                    text_context_menu_enabled(slots[focus_idx]);
+                const int action_idx = valid_focus ? slots[focus_idx] : -1;
                 text_context_menu_target_ =
                     TextContextMenuTarget::none;
                 text_context_menu_focus_ = -1;
-                if (valid_focus) {
-                    text_context_menu_action(focus_idx);
+                if (action_idx >= 0) {
+                    text_context_menu_action(action_idx);
                 }
                 // 无论是否执行菜单项都拦截本次回车/空格，绝不穿透触发 Composer 发送。
                 request_frame();
