@@ -4460,6 +4460,21 @@ void App::handle_pointer(const PointerEvent &event) {
             return;
         }
         if (pending_question_) {
+            if (question_text_dragging_) {
+                if (event.type == PointerEventType::move) {
+                    if (question_edit_) {
+                        const std::size_t pos = question_offset_from_point(event.x, event.y);
+                        (void)question_edit_->set_selection(question_edit_->anchor(), pos);
+                    }
+                    request_frame();
+                    return;
+                }
+                if (event.type == PointerEventType::release) {
+                    question_text_dragging_ = false;
+                    request_frame();
+                    return;
+                }
+            }
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
                 const std::size_t option_count =
@@ -4494,6 +4509,19 @@ void App::handle_pointer(const PointerEvent &event) {
                     }
                     return;
                 }
+                // 自由文本输入框：点击定位光标（原来直接 return 完全无响应）并支持拖选。
+                if (pending_question_->allow_free_text && question_edit_ &&
+                    contains(question_text_rect(*pending_question_), event.x, event.y)) {
+                    question_focus_index_ = -1;
+                    const std::size_t pos = question_offset_from_point(event.x, event.y);
+                    const bool extend = (input_modifiers_ & key_mod_shift) != 0;
+                    (void)question_edit_->set_selection(
+                        extend ? question_edit_->anchor() : pos, pos);
+                    question_text_dragging_ = true;
+                    request_frame();
+                    return;
+                }
+                question_text_dragging_ = false;
             }
             return;
         }
@@ -5677,7 +5705,73 @@ void App::handle_key(const KeyEvent &event) {
                 resolve_question(true, 0);
                 return;
             }
-            if (pending_question_->allow_free_text && question_edit_) {
+            const int q_opts = static_cast<int>(pending_question_->options.size());
+            const bool q_free = pending_question_->allow_free_text && question_edit_.has_value();
+            const bool q_mod = (event.mods & (key_mod_ctrl | key_mod_alt | key_mod_super)) != 0;
+            // 方向键 / Tab 在「选项行」与「自由文本输入框」之间移动焦点（ADR 0124 键盘契约）。
+            if (!event.repeat && !q_mod &&
+                (event.keysym == XKB_KEY_Up || event.keysym == XKB_KEY_Down ||
+                 event.keysym == XKB_KEY_Tab)) {
+                const bool forward =
+                    event.keysym == XKB_KEY_Down ||
+                    (event.keysym == XKB_KEY_Tab && (event.mods & key_mod_shift) == 0);
+                if (q_free && question_focus_index_ < 0) {
+                    // 当前在输入框：向上/Shift+Tab 进入最后一个选项行；向下保持输入框。
+                    if (!forward && q_opts > 0) {
+                        question_focus_index_ = q_opts - 1;
+                        request_frame();
+                    }
+                    return;
+                }
+                // 当前在选项行（含纯选项卡始终 >= 0）。
+                int cur = std::clamp(question_focus_index_, 0, std::max(0, q_opts - 1));
+                if (forward) {
+                    if (cur + 1 < q_opts) {
+                        question_focus_index_ = cur + 1;
+                    } else if (q_free) {
+                        question_focus_index_ = -1;
+                    } else if (q_opts > 0) {
+                        question_focus_index_ = 0;
+                    }
+                } else {
+                    if (cur > 0) {
+                        question_focus_index_ = cur - 1;
+                    } else if (q_free) {
+                        // 顶部选项向上循环进入输入框末尾（符合 ↑↓ 包含最后一行自由文本的模型）。
+                        question_focus_index_ = -1;
+                    } else if (q_opts > 0) {
+                        question_focus_index_ = q_opts - 1;
+                    }
+                }
+                request_frame();
+                return;
+            }
+            // 数字键直选：纯选项卡始终支持；自由文本卡仅在焦点位于选项行时直选（输入框聚焦时数字键正常输入）。
+            if (!event.repeat && !q_mod &&
+                event.keysym >= XKB_KEY_1 && event.keysym <= XKB_KEY_9 &&
+                (!q_free || question_focus_index_ >= 0)) {
+                const std::size_t index = static_cast<std::size_t>(event.keysym - XKB_KEY_1);
+                if (index < pending_question_->options.size()) {
+                    resolve_question(false, index);
+                }
+                return;
+            }
+            // 焦点位于选项行：Enter / Space 选择当前 Active row（明确知道 Enter 落点）。
+            if (question_focus_index_ >= 0 && question_focus_index_ < q_opts) {
+                if (!event.repeat && !q_mod &&
+                    (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter ||
+                     event.keysym == XKB_KEY_space)) {
+                    resolve_question(false, static_cast<std::size_t>(question_focus_index_));
+                    return;
+                }
+                // 用户在选项导航时直接敲可打印字符：自动切回自由文本输入框并送入该字符。
+                if (q_free && !q_mod && !event.text.empty()) {
+                    question_focus_index_ = -1;
+                } else {
+                    return;
+                }
+            }
+            if (q_free) {
                 const auto result =
                     question_edit_->handle_key(event);
                 if (result) {
@@ -5717,14 +5811,6 @@ void App::handle_key(const KeyEvent &event) {
                 }
                 request_frame();
                 return;
-            }
-            if (event.keysym >= XKB_KEY_1 &&
-                event.keysym <= XKB_KEY_9) {
-                const std::size_t index = static_cast<std::size_t>(
-                    event.keysym - XKB_KEY_1);
-                if (index < pending_question_->options.size()) {
-                    resolve_question(false, index);
-                }
             }
             return;
         }
@@ -7945,28 +8031,46 @@ void App::draw(Canvas &base, const Theme &theme) {
                 const Rect row = question_option_rect(question, index);
                 const bool hovered = view_state_.pointer_inside &&
                     contains(row, view_state_.pointer_x, view_state_.pointer_y);
-                // 左对齐选项卡：elevated 白卡 + 细边 + 序号小块 + 主标题/描述同行左对齐
-                (void)canvas.fill(row, 8.0f,
-                                  hovered ? ThemeColor::hover : jing_dialog_card_token(*theme_));
+                const bool is_active = (question_focus_index_ == static_cast<int>(index));
+                // Active row：青瓷浅底 + 青瓷描边 + 实心序号块 + 右侧 → 箭头（明示 Enter 落点，Claude Anatomy）。
+                if (is_active) {
+                    (void)canvas.base().fill_rect(
+                        row, jing_theme_custom_color(
+                            *theme_, "accent_soft",
+                            libliui::core::Color{0.88f, 0.95f, 0.94f, 1.0f}), 8.0f);
+                } else {
+                    (void)canvas.fill(row, 8.0f,
+                                      hovered ? ThemeColor::hover : jing_dialog_card_token(*theme_));
+                }
                 (void)canvas.stroke(row, 8.0f, 1.0f,
-                                    hovered ? ThemeColor::border : jing_dialog_card_edge_token(*theme_));
+                                    is_active ? ThemeColor::accent
+                                              : (hovered ? ThemeColor::border : jing_dialog_card_edge_token(*theme_)));
                 const float num_box_h = 22.0f;
                 const float num_box_y =
                     row.y + (row.height - num_box_h) * 0.5f;
                 (void)canvas.fill(
                     Rect{row.x + 12.0f, num_box_y, num_box_h, num_box_h},
-                    6.0f, jing_dialog_bg_token(*theme_));
+                    6.0f, is_active ? ThemeColor::accent : jing_dialog_bg_token(*theme_));
                 const std::string num_str = std::to_string(index + 1);
                 if (const auto nw = canvas.measure_text(
-                        num_str, TextRole::caption, ThemeColor::text_dim)) {
+                        num_str, TextRole::caption, is_active ? ThemeColor::on_accent : ThemeColor::text_dim)) {
                     (void)canvas.draw_text(
                         row.x + 12.0f + (num_box_h - *nw) * 0.5f,
                         num_box_y + 15.5f, num_str,
-                        TextRole::caption, ThemeColor::text_dim);
+                        TextRole::caption, is_active ? ThemeColor::on_accent : ThemeColor::text_dim);
                 }
+                if (is_active) {
+                    if (const auto aw = canvas.measure_text("→", TextRole::label, ThemeColor::accent)) {
+                        (void)canvas.draw_text(
+                            row.x + row.width - 14.0f - *aw,
+                            row.y + row.height * 0.5f + 4.5f, "→",
+                            TextRole::label, ThemeColor::accent);
+                    }
+                }
+                const float text_max_w = std::max(24.0f, row.width - 62.0f - (is_active ? 20.0f : 0.0f));
                 const std::string option_label = fit_text_to_width(
                     canvas, question.options[index].label,
-                    std::max(24.0f, row.width - 62.0f), TextRole::label);
+                    text_max_w, TextRole::label);
                 const bool two_line =
                     has_desc && row.height >= 46.0f &&
                     !question.options[index].description.empty();
@@ -7981,7 +8085,7 @@ void App::draw(Canvas &base, const Theme &theme) {
                         std::min(row.y + 45.0f, row.y + row.height - 10.0f);
                     const std::string desc_shown = fit_text_to_width(
                         canvas, question.options[index].description,
-                        std::max(24.0f, row.width - 62.0f), TextRole::caption);
+                        text_max_w, TextRole::caption);
                     (void)canvas.draw_text(
                         row.x + 46.0f, desc_baseline, desc_shown,
                         TextRole::caption, ThemeColor::text_dim);
@@ -8003,10 +8107,12 @@ void App::draw(Canvas &base, const Theme &theme) {
                 libliui::ui::TextFieldDesc field_desc;
                 field_desc.value = shown;
                 field_desc.placeholder = "其他回答（可选）";
-                field_desc.state = libliui::ui::TextFieldState::focused;
+                field_desc.state = question_focus_index_ < 0
+                    ? libliui::ui::TextFieldState::focused
+                    : libliui::ui::TextFieldState::none;
                 field_desc.height = field.height;
                 (void)libliui::ui::draw_text_field(canvas, field, field_desc);
-                if (question_edit_) {
+                if (question_focus_index_ < 0 && question_edit_) {
                     float field_pad = 14.0f;
                     if (theme_ != nullptr) {
                         if (const auto m = theme_->metric(
@@ -8034,7 +8140,8 @@ void App::draw(Canvas &base, const Theme &theme) {
                         ? libliui::ui::ButtonState::disabled
                         : libliui::ui::ButtonState::none;
                 submit.height = submit_rect.height;
-                (void)draw_tracked_button(canvas, submit_rect, submit);
+                (void)draw_tracked_button(canvas, submit_rect, submit,
+                                          "jing.question.submit");
             }
             // 底部按钮栏（52px 高独立底栏、1px 分隔线、32px 跳过按钮右对齐）
             (void)canvas.fill(
@@ -8046,10 +8153,12 @@ void App::draw(Canvas &base, const Theme &theme) {
             skip.label = "跳过";
             skip.kind = libliui::ui::ButtonKind::secondary;
             skip.height = skip_rect.height;
-            (void)draw_tracked_button(canvas, skip_rect, skip);
-            const std::string q_hint = question.allow_free_text
-                ? "数字键选择 · Enter 提交 · Esc 跳过"
-                : "数字键选择 · Esc 跳过";
+            (void)draw_tracked_button(canvas, skip_rect, skip,
+                                      "jing.question.skip");
+            const std::string q_hint =
+                (question.allow_free_text && question_focus_index_ < 0)
+                    ? "输入后 Enter 提交 · ↑ 选择选项 · Esc 跳过"
+                    : "↑↓ 选择 · 数字键直选 · Enter 确认 · Esc 跳过";
             const auto qhw = canvas.measure_text(
                 q_hint, TextRole::caption, ThemeColor::text_dim);
             if (!qhw || *qhw < skip_rect.x - dialog.x - 40.0f) {
@@ -9121,6 +9230,9 @@ void App::drain_events() {
                 host_input_focused_ = false;
                 question_displayed_ = queued.question_request;
                 pending_question_ = std::move(queued.question);
+                question_focus_index_ =
+                    (pending_question_ && pending_question_->allow_free_text) ? -1 : 0;
+                question_text_dragging_ = false;
                 question_edit_.reset();
                 if (pending_question_->allow_free_text) {
                     if (auto created = TextEdit::create(false)) {

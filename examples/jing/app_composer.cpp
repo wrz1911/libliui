@@ -950,6 +950,33 @@ std::size_t App::input_offset_from_point(float x, float y) const {
         return local_y > 0.0f ? input_text().size() : 0;
     }
 
+std::size_t App::question_offset_from_point(float x, float y) const {
+        (void)y;
+        if (!pending_question_ || !question_edit_) {
+            return 0;
+        }
+        auto *layout = input_text_layout();
+        if (layout == nullptr) {
+            return question_edit_->text().size();
+        }
+        const Rect field = question_text_rect(*pending_question_);
+        float pad = 14.0f;
+        if (theme_ != nullptr) {
+            if (const auto m = theme_->metric(libliui::ui::ThemeMetric::field_pad_x)) {
+                pad = *m;
+            }
+        }
+        const float inner_w = std::max(1.0f, field.width - 2.0f * pad);
+        const float local_x = std::clamp(x - (field.x + pad), 0.0f, inner_w - 0.01f);
+        const float local_y = std::max(1.0f, field.height * 0.5f - 10.0f);
+        const auto pos = layout->position_at(
+            *question_edit_, TextRole::label, inner_w, local_x, local_y);
+        if (pos && pos->hit) {
+            return std::min(static_cast<std::size_t>(pos->byte_offset), question_edit_->text().size());
+        }
+        return 0;
+    }
+
 void App::input_move_vertical(int delta, bool extend) {
         auto *layout = input_text_layout();
         if (!layout || !input_edit_) {

@@ -1462,6 +1462,8 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
             }
             const std::size_t end = app->question_edit_->text().size();
             (void)app->question_edit_->set_selection(end, end);
+            app->question_focus_index_ = -1;
+            app->question_text_dragging_ = false;
             app->request_frame();
             app->sync_world();
             return LIBLIUI_RESULT_OK;
@@ -3000,6 +3002,9 @@ void App::sync_world() {
                 button.bounds[2] = rect.width;
                 button.bounds[3] = rect.height;
                 button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                if (question_focus_index_ == static_cast<int>(index)) {
+                    button.flags |= LIBLIUI_AGENCY_NODE_FOCUSED;
+                }
                 button.actions = invoke_actions;
                 button.action_count = 1;
                 set_dynamic_node(button);
@@ -3028,7 +3033,8 @@ void App::sync_world() {
                 text_node.flags =
                     LIBLIUI_AGENCY_NODE_HAS_TEXT |
                     LIBLIUI_AGENCY_NODE_EDITABLE |
-                    LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                    LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                    (question_focus_index_ < 0 ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
                 text_node.caret =
                     question_edit_ ? question_edit_->cursor() : 0;
                 text_node.actions = question_text_actions;

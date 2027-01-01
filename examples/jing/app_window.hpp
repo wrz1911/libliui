@@ -851,6 +851,11 @@ void configure_agent_factory(
 
 bool has_agent_factory() const { return agent_factory != nullptr; }
 
+// 提问卡键盘/鼠标焦点：-1 表示自由文本输入框聚焦，>=0 表示对应选项行聚焦。
+int question_focus_index_ = -1;
+bool question_text_dragging_ = false;
+std::size_t question_offset_from_point(float x, float y) const;
+
 private:
 
 std::uint64_t append_entry(Entry::Channel channel, Entry::Kind kind,
