@@ -2629,6 +2629,31 @@ std::string entry_time_label(std::int64_t milliseconds) {
     return buffer;
 }
 
+std::string entry_message_time_label(std::int64_t milliseconds) {
+    // 消息卡头部扫读时间降噪：今天的消息只显示 HH:MM（不重复日期与秒数），跨天显示 MM-DD HH:MM。
+    if (milliseconds <= 0) {
+        return {};
+    }
+    const std::time_t time = static_cast<std::time_t>(milliseconds / 1000);
+    std::tm local{};
+    if (::localtime_r(&time, &local) == nullptr) {
+        return {};
+    }
+    const std::time_t now_t = std::time(nullptr);
+    std::tm now_local{};
+    if (::localtime_r(&now_t, &now_local) == nullptr) {
+        return entry_time_label(milliseconds);
+    }
+    const bool is_today =
+        local.tm_year == now_local.tm_year &&
+        local.tm_yday == now_local.tm_yday;
+    char buffer[32];
+    if (std::strftime(buffer, sizeof(buffer), is_today ? "%H:%M" : "%m-%d %H:%M", &local) == 0) {
+        return {};
+    }
+    return buffer;
+}
+
 bool is_shell_stream_entry(const Entry &entry) {
     return entry.kind == Entry::Kind::tool &&
            entry.channel == Entry::Channel::system &&
@@ -3807,7 +3832,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         head_runs.push_back(std::move(h));
         std::string user_time_s; // 必须在 if 外层声明，活到 add_owned_runs 拷贝完成之后
         if (entry.timestamp > 0) {
-            user_time_s = "  " + entry_time_label(entry.timestamp);
+            user_time_s = "  " + entry_message_time_label(entry.timestamp);
             DocumentRun t;
             t.text = user_time_s;
             t.role = TextRole::caption;
@@ -3906,7 +3931,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         head_runs.push_back(std::move(tr));
         std::string err_time_s;
         if (entry.timestamp > 0) {
-            err_time_s = std::string("  ") + std::string(entry_time_label(entry.timestamp));
+            err_time_s = std::string("  ") + std::string(entry_message_time_label(entry.timestamp));
             DocumentRun tm;
             tm.text = err_time_s;
             tm.role = TextRole::caption;
@@ -4168,7 +4193,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         count_run.color = ThemeColor::text_dim;
         head_runs.push_back(std::move(count_run));
         if (entry.timestamp > 0) {
-            p_time_s = " · " + entry_time_label(entry.timestamp);
+            p_time_s = " · " + entry_message_time_label(entry.timestamp);
             DocumentRun time;
             time.text = p_time_s;
             time.role = TextRole::caption;
@@ -4254,7 +4279,7 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry, Entry::Chann
         if (entry.timestamp > 0) {
             time_text =
                 std::string("  ") +
-                std::string(entry_time_label(entry.timestamp));
+                std::string(entry_message_time_label(entry.timestamp));
             DocumentRun time_run;
             time_run.text = time_text;
             time_run.role = TextRole::caption;

@@ -1051,6 +1051,7 @@ std::string format_token_count(std::uint64_t tokens);
 std::string format_duration_ms(std::int64_t milliseconds);
 
 std::string entry_time_label(std::int64_t milliseconds);
+std::string entry_message_time_label(std::int64_t milliseconds);
 
 // Presentation state that changes how an entry's document is built:
 // process entries fold to one summary line unless expanded, and artifact

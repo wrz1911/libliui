@@ -7431,23 +7431,45 @@ void App::draw(Canvas &base, const Theme &theme) {
              32.0f},
             title_desc);
         if (!status.empty() || busy_) {
+            // 顶栏状态去重与分级：「模型 xxx · …」前缀与底部工具行模型按钮重复，顶栏只显示真正的状态部分；
+            // 「未配置」凭据提示用正文深色 + info 小图标提示，区别于普通「待命」灰字。
+            std::string_view top_status_view(status);
+            const std::string model_sep = " · ";
+            if (top_status_view.starts_with("模型 ")) {
+                const std::size_t sep_pos = top_status_view.find(model_sep);
+                if (sep_pos != std::string_view::npos) {
+                    top_status_view = top_status_view.substr(sep_pos + model_sep.size());
+                }
+            }
+            const bool credential_hint =
+                top_status_view.find("未配置") != std::string_view::npos;
             libliui::ui::LabelDesc status_desc;
-            status_desc.text = status;
+            status_desc.text = top_status_view;
             status_desc.role = TextRole::caption;
-            status_desc.color = ThemeColor::text_dim;
+            status_desc.color = credential_hint ? ThemeColor::text : ThemeColor::text_dim;
             status_desc.align = libliui::ui::LabelAlign::right;
             (void)libliui::ui::draw_label(
                 canvas,
                 layout.status_label,
                 status_desc);
+            float status_text_w = 0.0f;
+            if (!top_status_view.empty()) {
+                if (const auto m = canvas.measure_text(top_status_view, TextRole::caption, status_desc.color)) {
+                    status_text_w = *m;
+                }
+            }
+            if (credential_hint && !busy_) {
+                const float text_left =
+                    layout.status_label.x + layout.status_label.width - status_text_w;
+                const float icon_x = std::max(layout.status_label.x - 16.0f, text_left - 19.0f);
+                (void)canvas.draw_icon(
+                    "info",
+                    {icon_x, layout.status_label.y + (layout.status_label.height - 13.0f) * 0.5f, 13.0f, 13.0f},
+                    ThemeColor::accent);
+            }
             if (busy_) {
                 // 顶栏状态文字左侧青瓷 Spinner：指示回合进行中，零遮挡消息流且全忙碌阶段一致。
-                float sw = 84.0f;
-                if (!status.empty()) {
-                    if (const auto m = canvas.measure_text(status, TextRole::caption, ThemeColor::text_dim)) {
-                        sw = *m;
-                    }
-                }
+                const float sw = status_text_w > 0.0f ? status_text_w : 84.0f;
                 const float text_left = layout.status_label.x + layout.status_label.width - sw;
                 const float sp_x = std::max(layout.status_label.x, text_left - 22.0f);
                 const auto now_s = std::chrono::duration<double>(
