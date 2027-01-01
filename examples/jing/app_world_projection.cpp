@@ -1,4 +1,5 @@
 #include "app_window.hpp"
+#include "../../src/core/detail/agency/action_schema.hpp"
 #include "state_backup.hpp"
 #include "rpc_messages.hpp"
 #include "app_common.hpp"
@@ -430,7 +431,9 @@ libliui_result App::copy_result(const nlohmann::json &result, char **out_result_
         return LIBLIUI_RESULT_OK;
     }
 
-libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name, const char *args_json, char **out_result_json) {
+libliui_result LIBLIUI_CALL App::command_result(void *userdata, const char *name, const char *args_json, char **out_result_json,
+                                     char **out_error_message) {
+    (void)out_error_message;
         auto *app = static_cast<App *>(userdata);
         if (app == nullptr || name == nullptr ||
             out_result_json == nullptr) {
@@ -2301,6 +2304,16 @@ void App::start_agency_pump() {
         // R11 AG-04：已改为 sd_event fd 监听桥接，不再启动 16ms sleep 线程。
     }
 
+void App::schedule_agency_world_sync() {
+        if (application == nullptr || host_ == nullptr ||
+            shutting_down_.load()) {
+            return;
+        }
+        if (!agency_poll_posted_.exchange(true, std::memory_order_acq_rel)) {
+            (void)application->post(&App::agency_poll_task, this);
+        }
+    }
+
 void App::on_agency_fd_watch(int fd, bool active, std::uint32_t events) {
         if (application == nullptr) return;
         if (!active) {
@@ -2320,10 +2333,7 @@ void App::on_agency_fd_watch(int fd, bool active, std::uint32_t events) {
         }
         auto src = application->watch_fd(
             fd, ef, [this](libliui::core::EventFlag) {
-                if (!shutting_down_.load() &&
-                    !agency_poll_posted_.exchange(true, std::memory_order_acq_rel)) {
-                    (void)application->post(&App::agency_poll_task, this);
-                }
+                schedule_agency_world_sync();
             });
         if (src.has_value()) {
             agency_fd_sources_.insert_or_assign(fd, std::move(*src));
@@ -2403,7 +2413,16 @@ void App::sync_world() {
         const std::vector<Entry> &entries =
             entries_snapshot ? *entries_snapshot : empty_entries;
         const auto set_node = [&](const libliui_agency_node_desc &node) {
-            (void)libliui_agency_world_set_node(world_, &node);
+            libliui_agency_node_desc copy = node;
+            libliui::agency::detail::ActionDetailsPack pack;
+            if (copy.action_details == nullptr && copy.actions != nullptr && copy.action_count > 0) {
+                pack.build_from_c(reinterpret_cast<const char *const *>(copy.actions), copy.action_count);
+                if (!pack.descs.empty()) {
+                    copy.action_details = pack.descs.data();
+                    copy.action_detail_count = static_cast<std::uint32_t>(pack.descs.size());
+                }
+            }
+            (void)libliui_agency_world_set_node(world_, &copy);
         };
         libliui_agency_node_desc window_node{};
         window_node.struct_size =

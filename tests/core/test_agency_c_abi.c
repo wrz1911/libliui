@@ -137,7 +137,9 @@ static char *copy_json(const char *json) {
 static libliui_result on_action_result(void *userdata, const char *node,
                                        const char *action,
                                        const char *args_json,
-                                       char **out_result_json) {
+                                       char **out_result_json,
+                                       char **out_error_message) {
+    (void)out_error_message;
     (void)userdata;
     (void)node;
     (void)action;
@@ -150,7 +152,9 @@ static libliui_result on_action_result(void *userdata, const char *node,
 
 static libliui_result on_command_result(void *userdata, const char *name,
                                         const char *args_json,
-                                        char **out_result_json) {
+                                        char **out_result_json,
+                                        char **out_error_message) {
+    (void)out_error_message;
     (void)userdata;
     (void)args_json;
     ++g_command_result_calls;
@@ -381,7 +385,7 @@ int main(void) {
     CHECK(libliui_agency_session_handle_json(
               session,
               "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.hello\","
-              "\"params\":{\"protocol\":\"libliui-agency/0.2\",\"profile\":\"agent\"}}",
+              "\"params\":{\"protocol\":\"libliui-agency/0.3\",\"profile\":\"agent\"}}",
               &response, &notifications) == LIBLIUI_RESULT_OK);
     CHECK(response != NULL && strstr(response, "\"profile\":\"agent\"") != NULL);
     CHECK(notifications == NULL);
@@ -664,10 +668,10 @@ int main(void) {
         CHECK(libliui_agency_session_handle_json(
                   at_session,
                   "{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"session.hello\","
-                  "\"params\":{\"protocol\":\"libliui-agency/0.2\","
+                  "\"params\":{\"protocol\":\"libliui-agency/0.3\","
                   "\"profile\":\"agent\"}}",
                   &response, &notifications) == LIBLIUI_RESULT_OK);
-        CHECK(response != NULL && strstr(response, "-32001") != NULL);
+        CHECK(response != NULL && strstr(response, "-32010") != NULL);
         libliui_agency_string_free(response);
         response = NULL;
         free_notifications(&notifications);
@@ -675,7 +679,7 @@ int main(void) {
         CHECK(libliui_agency_session_handle_json(
                   at_session,
                   "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"session.hello\","
-                  "\"params\":{\"protocol\":\"libliui-agency/0.2\","
+                  "\"params\":{\"protocol\":\"libliui-agency/0.3\","
                   "\"profile\":\"at\"}}",
                   &response, &notifications) == LIBLIUI_RESULT_OK);
         CHECK(response != NULL && strstr(response, "\"profile\":\"at\"") != NULL);
@@ -690,7 +694,7 @@ int main(void) {
                   "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"input.inject\","
                   "\"params\":{\"event\":{\"type\":\"key\"}}}",
                   &response, &notifications) == LIBLIUI_RESULT_OK);
-        CHECK(response != NULL && strstr(response, "-32001") != NULL);
+        CHECK(response != NULL && strstr(response, "-32010") != NULL);
         libliui_agency_string_free(response);
         response = NULL;
         if (notifications != NULL) {

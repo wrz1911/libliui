@@ -176,7 +176,7 @@ def main() -> int:
             agent = Agent(sock)
             hello = agent.call(
                 "session.hello",
-                {"protocol": "libliui-agency/0.2", "profile": "agent"},
+                {"protocol": "libliui-agency/0.3", "profile": "agent"},
             )
             if hello["result"]["app"]["name"] != "libliui Notepad":
                 print(f"unexpected app: {hello}", file=sys.stderr)

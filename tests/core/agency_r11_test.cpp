@@ -123,9 +123,9 @@ struct Client {
         }, 10000);
     }
 
-    bool hello(const char *ver = "libliui-agency/0.2") {
+    bool hello(const char *ver = "libliui-agency/0.3") {
         auto r = rpc("session.hello", {{"protocol", ver}, {"profile", "agent"}});
-        return r.contains("result") && r["result"].value("protocol", std::string()) == "libliui-agency/0.2";
+        return r.contains("result") && r["result"].value("protocol", std::string()) == "libliui-agency/0.3";
     }
 };
 
@@ -141,7 +141,7 @@ int main() {
         auto r_old = p.handle(nlohmann::json{{"jsonrpc","2.0"},{"id",1},{"method","session.hello"},{"params",{{"protocol","libliui-agency/0.1"}}}});
         check(r_old.contains("error") && r_old["error"]["code"] == -32602,
               "Protocol directly rejects libliui-agency/0.1 handshake");
-        auto r_badf = p.handle(nlohmann::json{{"jsonrpc","2.0"},{"id",2},{"method","session.hello"},{"params",{{"protocol","libliui-agency/0.2"},{"features",nlohmann::json::array({"quantum_teleport"})}}}});
+        auto r_badf = p.handle(nlohmann::json{{"jsonrpc","2.0"},{"id",2},{"method","session.hello"},{"params",{{"protocol","libliui-agency/0.3"},{"features",nlohmann::json::array({"quantum_teleport"})}}}});
         check(r_badf.contains("error"), "Protocol rejects unsupported protocol features array");
     }
 
@@ -170,7 +170,7 @@ int main() {
               "socket server rejects 0.1 handshake with explicit -32602 error");
 
         Client c2(path);
-        auto r2 = c2.rpc("session.hello", {{"protocol", "libliui-agency/0.2"}, {"features", nlohmann::json::array({"unknown_feature"})}});
+        auto r2 = c2.rpc("session.hello", {{"protocol", "libliui-agency/0.3"}, {"features", nlohmann::json::array({"unknown_feature"})}});
         check(r2.contains("error"), "socket server rejects unknown protocol feature bit");
 
         Client c3(path);
@@ -521,7 +521,7 @@ int main() {
         libliui::agency::Node n; n.id = "n1"; n.value = "v1"; n.name = "name1";
         w.set_node(n);
         libliui::agency::Protocol p(w);
-        p.handle(nlohmann::json{{"jsonrpc","2.0"},{"id",1},{"method","session.hello"},{"params",{{"protocol","libliui-agency/0.2"}}}});
+        p.handle(nlohmann::json{{"jsonrpc","2.0"},{"id",1},{"method","session.hello"},{"params",{{"protocol","libliui-agency/0.3"}}}});
         auto s1 = p.handle(nlohmann::json{{"jsonrpc","2.0"},{"id",2},{"method","observe.snapshot"},
                                           {"params",{{"include",{{"fields",nlohmann::json::array({"value"})}}}}}});
         bool fields_ok = false;

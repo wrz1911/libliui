@@ -141,12 +141,22 @@ typedef libliui_result (LIBLIUI_CALL *libliui_agency_command_fn)(
     void *userdata, const char *name, const char *args_json);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_input_fn)(
     void *userdata, const char *event_json);
+/*
+ * Result handlers (LAP 0.3 ABI):
+ * - On LIBLIUI_RESULT_OK: *out_result_json may receive a malloc'd JSON result
+ *   string (or NULL for empty object); Agency frees it.
+ * - On non-OK (except LIBLIUI_RESULT_UNSUPPORTED which declines routing):
+ *   *out_error_message may receive a malloc'd UTF-8 failure reason (or plain
+ *   error text in *out_result_json as fallback). Agency reads and frees both.
+ *   Custom error text is surfaced verbatim to LAP clients in error.message.
+ */
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_action_result_fn)(
     void *userdata, const char *node, const char *action,
-    const char *args_json, char **out_result_json);
+    const char *args_json, char **out_result_json,
+    char **out_error_message);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_command_result_fn)(
     void *userdata, const char *name, const char *args_json,
-    char **out_result_json);
+    char **out_result_json, char **out_error_message);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_render_fn)(
     void *userdata, char **out_json);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_render_ex_fn)(
@@ -168,6 +178,16 @@ LIBLIUI_AGENCY_API void
 libliui_agency_world_destroy(libliui_agency_world *world);
 LIBLIUI_AGENCY_API const char *
 libliui_agency_world_last_error(const libliui_agency_world *world);
+
+/*
+ * Record a specific error message from inside a host action/command/input
+ * handler on the calling thread. When the handler subsequently returns a
+ * non-OK result, Agency surfaces this text instead of a generic code label.
+ * The string is copied; NULL clears it.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_error_message(libliui_agency_world *world,
+                                       const char *message);
 
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_world_set_node(libliui_agency_world *world,
@@ -565,7 +585,7 @@ LIBLIUI_AGENCY_API void
 libliui_agency_server_stop(libliui_agency_server *server);
 
 /*
- * libliui-agency/0.2 additions (libliui_agency SOVERSION = 1).
+ * libliui-agency/0.3 additions (libliui_agency SOVERSION = 1).
  * fd listener bridge: server reports fd interest changes on the thread driving
  * server_poll. events uses core event flag bits (1 = READ, 2 = WRITE). On
  * active=false the host must stop watching that fd. Setting fn == NULL unregisters

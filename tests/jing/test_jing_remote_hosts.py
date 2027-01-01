@@ -175,6 +175,14 @@ class Rpc:
                 continue
             if message.get("type") == "event" and \
                     message.get("event") == "turn_finished":
+                # turn_finished fires before worker tail clears running flag;
+                # per AGENTS.md 6.1 wait until get_state busy == False.
+                busy_deadline = time.monotonic() + 5.0
+                while time.monotonic() < busy_deadline:
+                    st = self.call({"type": "get_state"}, timeout=5.0)
+                    if st.get("ok") and not st.get("data", {}).get("busy", True):
+                        return
+                    time.sleep(0.02)
                 return
         raise RuntimeError("turn did not finish")
 

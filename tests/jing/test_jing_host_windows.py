@@ -118,7 +118,7 @@ def main() -> int:
             host = Agent(sock2)
             try:
                 host.call("session.hello",
-                          {"protocol": "libliui-agency/0.2",
+                          {"protocol": "libliui-agency/0.3",
                            "profile": "agent"})
                 host_nodes = wait_for(
                     host.snapshot,
@@ -170,7 +170,7 @@ def main() -> int:
             sock = connect_with_retry(socket_path, time.monotonic() + 10)
             agent = Agent(sock)
             agent.call("session.hello",
-                       {"protocol": "libliui-agency/0.2",
+                       {"protocol": "libliui-agency/0.3",
                         "profile": "agent"})
             wait_for(agent.snapshot,
                      lambda v: any(n.get("id") == "jing.window" for n in v),

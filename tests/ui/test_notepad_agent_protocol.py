@@ -80,7 +80,7 @@ def hello(sock: socket.socket) -> dict:
         1,
         "session.hello",
         {
-            "protocol": "libliui-agency/0.2",
+            "protocol": "libliui-agency/0.3",
             "profile": "agent",
             "capabilities": ["observe", "act"],
         },

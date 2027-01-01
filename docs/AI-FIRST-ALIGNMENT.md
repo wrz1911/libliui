@@ -278,7 +278,7 @@
 ### 批次 L1+L2（P1 · 转换层）：一次性升级到 LAP `libliui-agency/0.3`
 
 - **对应差距**：CV-01~CV-07。
-- **状态**：⬜ 待实施（作为一个大工作单元在同一工作周期完成 L1、L2 两个逻辑步骤，**协议串一次切到 `0.3` 一次推送**，避免连升两次协议版本）。
+- **状态**：✅ 已完成（L1、L2 在同一工作周期内完成并一次性切到 `libliui-agency/0.3` 与 `libliui_agency` `SOVERSION 2` 提交推送）。
 - **协议与 ABI 规则**：
   - 线协议串 `libliui-agency/0.2` → **`libliui-agency/0.3`**：`hello` 只接受 `0.3`，0.2/0.1 一律 `-32602`；`scripts/lap`、全部 C++/Python 测试 fixture 同步一次改齐（`grep -rn "libliui-agency/0\.2"` 确认零残留）。
   - `libliui_agency` `SOVERSION` 1 → **`2`**（`libliui_agency_host` 若公共 ABI 变更也按其自身规则升）；**不改 `project(VERSION)`**；同步头快照、符号快照、`check_llm_api_index.py --write` 与全部 ABI 检查测试。
@@ -306,6 +306,22 @@
   - `act` 改文本响应 `changes` 直接含新值、`semantic_changed:true`（不拉第二次快照即可断言）；`diff:true` 推送字节数显著缩小且含 id；
   - 同 `idempotency_key` 并发/重发 10 次 handler 只执行 1 次且响应一致；`id:null` 异步错误不再出现；
   - **Fresh-Agent 盲测对比**：让未读源码的新 Agent 只凭 `describe` + LAP 完成一组组合操作，对比 0.2 基线的平均错误码试错次数与额外快照拉取次数（实测数字写回本表）。
+
+#### L1+L2 实测记录（2027-01-02 已实测通过）
+
+- **一次跃迁确认**：线协议一次切到 `libliui-agency/0.3`（`hello` 只收 `0.3`，`0.2`/`0.1` 回 `-32602`），`scripts/lap` `PROTOCOL` 与自动租约同步注入 `lease_epoch` 已同步；`libliui_agency` `SOVERSION` **1→2**（SONAME `liblibliui_agency.so.2`，64 个导出符号），`libliui_agency_host` 头快照与符号均未变（`SOVERSION` 保持 1），`project(VERSION)` 仍为 `0.1.0`，景存储 schema 保持 `5`。ABI 定点检查 `abi_symbols|abi_headers|abi_inventory|llm_api_index` 共 **23/23 全 Passed**。
+- **C ABI 变更调用方说明**：`libliui_agency_action_result_fn` / `libliui_agency_command_result_fn` 尾部新增 `char **out_error_message`（非 `OK` 非 `UNSUPPORTED` 时传 `malloc` 错误原因，Agency 负责 `free` 并原文放进 `error.message`），另可用新函数 `libliui_agency_world_set_error_message` 设置；全仓 5 处回调实现（`test_agency_c_abi.c`、`qimen`、`notepad`、景 `App::command_result` 等）已全部重编适配。
+- **定点验证**：新增 C++ 全契约测试 `tests/core/agency_03_test.cpp`（CTest `agency.v03`，进程内 C ABI 与多 Session `Protocol` 双覆盖，1.2s Passed）与新增沙箱人源输入测试 `tests/jing/test_jing_human_input_seq.py`（CTest `jing.human_input_seq`，带 `RESOURCE_LOCK libliui_gui_display`，2.7s Passed）。`agency.*` + `core.lap_*` 22 项运行测试全 Passed；景 `jing.*`（排除 `stress`）70 项中 68 Passed、1 如实 Skipped（`jing.atspi` 沙箱内无无障碍总线）、首轮 2 个失败项已闭环（`core.agency_world` 的 AT 输入拒绝断言码改 `-32010`；`test_jing_remote_hosts.py` `prompt` 后等 `get_state.busy==false` 消除 `turn_finished` 早于 `running=false` 的已知竞争），`jing.agency_r11` 恢复字段精确过滤契约后 Passed。
+- **L2-5 人源输入同步选型与验证**：采用「人源键盘/指针/粘贴/`request_frame` 改变公共状态时，经 `App::schedule_agency_world_sync()` 合并 post 到 `sd_event` 主循环立即 `sync_world()` + `libliui_agency_host_tick` 推进并推送 `seq`」方案（不引入 `expected_human_seq` 第二计数器）。沙箱测试通过 KWin 官方 `org_kde_kwin_fake_input` 协议（先发 `authenticate` opcode 0）发送真实点击激活与键盘按键，订阅端**从订阅后零 Agency 请求**纯被动收到 `seq > sub_seq` 的目标节点 `node.changed` 推送，且最终文本值精确匹配。
+- **盲测中发现并闭环的真实缺陷（`act` 内嵌 `semantic_changed` 假阴性）**：首轮 0.3 盲测（`03a`/`03b`）虽已达 0 错误 RPC，但两个 Agent 均指出 `act` 返回 `semantic_changed:false`、`changes:[]`，被迫再拉快照确认。根因是通用 UI 的 `Ui::request_text`/`request_value`/`request_activate` 是「排到下一帧控件绘制才消费」的队列，preview 的 action handler 直接返回未消费队列，而 `AutoProjection` 挂在 `ui.end()` 上。已在 `preview_world_action` 返回前同步执行纯 CPU 的 UI 状态帧（消费请求队列 + `ui.end()` 自动投影，不嵌套 Vulkan present）修复；景的 handler 原本已在返回前调 `app->sync_world()`。
+- **Fresh-Agent 盲测对比（两次独立沙箱实例、两名未读源码的新子代理、完全相同 prompt，只准通过 wrapper 调 `scripts/lap`，严禁读源码/自建 socket）**：
+
+  | 协议版本 | 样本 | 平均错误 RPC 次数 | 平均 `observe.snapshot` 次数 | 平均总 RPC 次数 | 盲测结果 |
+  |---|---|---|---|---|---|
+  | `libliui-agency/0.2` 基线 | `base1` (11/6/2)、`base2` (10/5/2) | **5.5** | **2.0** | **10.5** | 均完成，但反复踩 `node_id` 参数名与 `args.text` 容器错误并额外拉快照确认 |
+  | `libliui-agency/0.3`（最终修复后） | `f03a` (6/0/2)、`f03b` (6/0/2) | **0.0**（↓ 100%） | **2.0**（持平，均为必要确认） | **6.0**（↓ 42.9%） | 两名 Agent 均报告「全程 0 报错、零参数试错、`semantic_changed` 均为 `true`」，一次 `set_text(args.text="fresh-ok")` 与一次 `toggle` 即成功 |
+
+  （中间态 `03a`/`03b` 在修 `semantic_changed` 前为错误 RPC 0.0、快照 2.5、总 RPC 6.5，亦印证修复内嵌变更真实性对消除多余快照的直接作用。）
 
 ### 批次 M1（P2 · 多会话第 1 步）：剥离执行路径 `current_id_` 侧门（不改表结构）
 
@@ -363,7 +379,7 @@
 ### 批次 P3-G（第四梯队）：Grant 原语泄压与宿主诚实接线（守住「礼」，不加对抗围墙）
 
 - **对应差距**：GT-01、GT-02。
-- **状态**：⬜ 待实施（与 L 批协调 `libliui_agency` `SOVERSION` 升版节奏；其中 Notepad 驻留 bug 修复可提前独立成一个小 commit）。
+- **状态**：⬜ 待实施（若改公共 `server_desc` 布局，基于 L 批已升到的 `libliui_agency` `SOVERSION 2` 再递增到 3；Notepad 驻留 bug 修复可提前独立成一个小 commit）。
 - **施工图**：
   1. **`AT_HELLO` pending TTL**：`server_desc` `struct_size` 尾部追加 `pending_auth_timeout_ms`（默认 60s）；`client` 记 pending 起始时间，超时清理 `authorizations`/`pending_hello`/`delivered` 残留、回 `authorization_expired` 错误并 `close_after_flush` 释放槽位；`agency.h` 的 `expired` 注释与代码一致。
   2. **挂起期明确回执**：pending hello 受理后给客户端发一条 notification（如 `session.authorization_pending` 带 `timeout_ms`）告知已受理；等待期收到非 `hello` 请求回明确「等待授权中」提示而非无理由盲断（重复 `hello` 仍拒绝）；满槽拒绝尽量回明确 busy 错误再关。
@@ -392,13 +408,13 @@
 | **F1** | 测试假安全感与契约勘误（P0，第 1 批） | 约束维护 Agent 正确性；AF-02、AF-05 | 零协议 / 零 ABI / 零 schema | M | ✅ 已完成 | `75bafb5` |
 | **F2** | `scripts/lap` Agent First 重构（P0，第 2 批） | 工具顺手、实往上达；AF-01 | 零协议变更（客户端按 LAP 0.2，L 批同步升 0.3）/ 零 ABI / 零 schema | M | ✅ 已完成 | `9fdeb4d` |
 | **F3** | 统一 testkit、KWin 沙箱、复现包与日志接线（P0，第 3 批） | 易复现、写测试不踩坑；AF-02/03/04 | 零协议 / 零 ABI / 零 schema | M~L | ✅ 已完成 | `6feb1e7` |
-| **L1+L2** | LAP `0.3` 直接度跃迁（P1） | 转换层够直接、少猜少 token；CV-01~07 | **协议 `libliui-agency/0.3`**（拒绝 0.2）；`libliui_agency` **`SOVERSION` 1→2**（`agency_host` 若改 ABI 同规则升）；schema 保持 5 | L | ⬜ 待实施 | — |
+| **L1+L2** | LAP `0.3` 直接度跃迁（P1） | 转换层够直接、少猜少 token；CV-01~07 | **协议 `libliui-agency/0.3`**（拒绝 0.2）；`libliui_agency` **`SOVERSION` 1→2**（`agency_host` 保持 1）；schema 保持 5 | L | ✅ 已完成 | __L12_COMMIT__（Fresh-Agent 盲测错误 RPC 5.5→0.0，总 RPC 10.5→6.0） |
 | **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ⬜ 待实施 | — |
 | **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ⬜ 待实施 | — |
 | **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ⬜ 待实施 | — |
 | **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 路由 | L | ⬜ 待实施 | — |
 | **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⬜ 待实施（按需） | — |
-| **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `server_desc` `struct_size` 尾部加 TTL 字段 + `libliui_agency` `SOVERSION` 升（或与 L 批协调合并升） | M | ⬜ 待实施 | — |
+| **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `server_desc` `struct_size` 尾部加 TTL 字段 + `libliui_agency` `SOVERSION` 由 2 升至 3（L 批已升过一次） | M | ⬜ 待实施 | — |
 | **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ⬜ 待实施 | — |
 
 ---

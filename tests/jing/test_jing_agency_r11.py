@@ -155,12 +155,12 @@ def run_r11_gui_checks(binary: str) -> None:
         s1 = connect_with_retry(sock_path, time.monotonic() + 15)
         a = PushClient(s1)
         clients.append(a)
-        a.call("session.hello", {"protocol": "libliui-agency/0.2", "profile": "agent"})
+        a.call("session.hello", {"protocol": "libliui-agency/0.3", "profile": "agent"})
 
         s2 = connect_with_retry(sock_path, time.monotonic() + 5)
         b = PushClient(s2)
         clients.append(b)
-        b.call("session.hello", {"protocol": "libliui-agency/0.2", "profile": "agent"})
+        b.call("session.hello", {"protocol": "libliui-agency/0.3", "profile": "agent"})
 
         # ---- ③ 切会话投影节点 O(可见数) ----
         def open_sid_clean(sid):
@@ -207,7 +207,7 @@ def run_r11_gui_checks(binary: str) -> None:
         psock.connect(sock_path)
         f = psock.makefile("rwb", buffering=0)
         f.write((json.dumps({"jsonrpc": "2.0", "id": 1, "method": "session.hello",
-                             "params": {"protocol": "libliui-agency/0.2", "profile": "agent"}}) + "\n").encode())
+                             "params": {"protocol": "libliui-agency/0.3", "profile": "agent"}}) + "\n").encode())
         assert b"result" in f.readline()
         f.write((json.dumps({"jsonrpc": "2.0", "id": 2, "method": "observe.subscribe", "params": {}}) + "\n").encode())
         assert b"result" in f.readline()

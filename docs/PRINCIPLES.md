@@ -223,7 +223,7 @@ Agent 或 AT 完整观察与操作。
 
 ## 7. 当前阶段与近期落地
 
-- 规范：本文件、[AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md)（当前 `libliui-agency/0.2`）、
+- 规范：本文件、[AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md)（当前 `libliui-agency/0.3`）、
   [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)、[ABI-POLICY.md](ABI-POLICY.md)。
 - 内核：`Agency Core`（World / 协议 / 无头）与 `Canvas Core`（状态 / 几何 /
   绘制 / 图层 / 扩展）；Canvas 既定路线 P0–P4 已全部完成（见

@@ -43,7 +43,7 @@ def main() -> int:
             print("lap probe failed", file=sys.stderr)
             return 1
         probe = json.loads(result.stdout)
-        if probe.get("protocol") != "libliui-agency/0.2":
+        if probe.get("protocol") != "libliui-agency/0.3":
             print(f"unexpected protocol: {probe.get('protocol')}",
                   file=sys.stderr)
             return 1

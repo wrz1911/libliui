@@ -81,7 +81,7 @@ def main() -> int:
             sock = connect_with_retry(socket_path, time.monotonic() + 10)
             agent = Agent(sock)
             agent.call("session.hello",
-                       {"protocol": "libliui-agency/0.2",
+                       {"protocol": "libliui-agency/0.3",
                         "profile": "agent"})
             wait_for(agent.snapshot,
                      lambda v: node(v, "jing.window") is not None,

@@ -4,6 +4,9 @@
 #include <memory>
 #include <mutex>
 #include <functional>
+#include <list>
+#include <unordered_map>
+#include <chrono>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -66,6 +69,8 @@ namespace libliui::agency {
         NoticeBatch peek_notifications() const;
         void commit_notifications(const NoticeBatch &batch);
         std::uint64_t cursor() const { return cursor_; }
+        void service_leases_tick();
+        int service_leases_tick_ms();
 
         std::shared_ptr<AsyncMailbox> async_mailbox() const {
             return async_mailbox_;
@@ -101,7 +106,34 @@ namespace libliui::agency {
         Json result(const Json &id, Json value) const;
         bool allowed(std::uint32_t capability) const;
         Json capability_list() const;
-        Json denied(const Json &id) const;
+        Json denied(const Json &id, std::uint32_t capability = 0) const;
+        Json make_action_error(const Json &id, const std::string &reason,
+                               const std::string &failure,
+                               const std::string &kind,
+                               const std::string &name,
+                               const std::string &action = {}) const;
+        Json lease_error(const Json &id, const std::string &reason,
+                         const std::string &message) const;
+        Json build_write_result(const Json &id, Json result_obj,
+                                std::uint64_t base_seq, bool include_visual_flag,
+                                const Json &include_params = Json()) const;
+
+        struct IdemEntry {
+            std::string key;
+            Json payload;
+            std::chrono::steady_clock::time_point created;
+        };
+        std::list<IdemEntry> idem_lru_;
+        std::unordered_map<std::string, std::list<IdemEntry>::iterator> idem_map_;
+        static constexpr std::size_t kIdemCapacity = 1024;
+        static constexpr auto kIdemTtl = std::chrono::seconds(60);
+
+        bool idem_lookup(const std::string &key, Json &out_payload);
+        void idem_store(const std::string &key, const Json &payload);
+        std::uint64_t lease_listener_id_ = 0;
+        std::shared_ptr<World::LeaseRevokeFn> lease_revoke_cb_;
+        std::string current_method_;
+        bool sub_full_node_ = false;
 
         World &world_;
         std::string session_id_;

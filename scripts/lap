@@ -2,7 +2,7 @@
 """Agent-first local LAP client for libliui applications.
 
 This script is a client of the libliui Agency Protocol (LAP), not a second
-protocol. It speaks libliui-agency/0.2 over a Unix stream socket.
+protocol. It speaks libliui-agency/0.3 over a Unix stream socket.
 
 Agent-facing contract:
 - stdout always carries JSON (or JSONL for session steps), including failures;
@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Any
 
 
-PROTOCOL = "libliui-agency/0.2"
+PROTOCOL = "libliui-agency/0.3"
 RENDER_CHUNK = 2 * 1024 * 1024
 MAX_REQUEST_BYTES = 1 << 20
 MAX_RESPONSE_CHARS = 4 << 20
@@ -1834,11 +1834,12 @@ def command_session(args: argparse.Namespace) -> int:
 
         variables: dict[str, Any] = {}
         lease_token: str | None = args.lease_token or None
+        lease_epoch_val: int | None = None
         lease_renew_at = 0.0
         lease_ttl_ms = 30000
 
         def acquire_or_renew() -> None:
-            nonlocal lease_token, lease_renew_at, lease_ttl_ms
+            nonlocal lease_token, lease_epoch_val, lease_renew_at, lease_ttl_ms
             lease_cfg = config.get("lease")
             req_params: dict[str, Any] = {}
             if isinstance(lease_cfg, dict) and "ttl_ms" in lease_cfg:
@@ -1849,6 +1850,8 @@ def command_session(args: argparse.Namespace) -> int:
                 token = res.get("lease_token") or res.get("token")
                 if isinstance(token, str) and token:
                     lease_token = token
+                if isinstance(res.get("lease_epoch"), int):
+                    lease_epoch_val = int(res["lease_epoch"])
                 if isinstance(res.get("ttl_ms"), (int, float)):
                     lease_ttl_ms = max(1000, int(res["ttl_ms"]))
             lease_renew_at = time.monotonic() + (lease_ttl_ms / 1000.0) * 0.7
@@ -2010,6 +2013,8 @@ def command_session(args: argparse.Namespace) -> int:
                         and "token" not in params
                     ):
                         params["lease_token"] = lease_token
+                        if lease_epoch_val is not None and "lease_epoch" not in params:
+                            params["lease_epoch"] = lease_epoch_val
                     if (
                         chain_seq
                         and last_seq is not None

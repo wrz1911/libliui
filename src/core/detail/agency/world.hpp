@@ -168,11 +168,42 @@ namespace libliui::agency {
         // R11 AG-06 写租约（全 session 共享状态存于 World；token + TTL + fencing epoch）：
         bool lease_acquire(const std::string &session_id, const std::string &presented_token,
                            std::uint32_t ttl_ms, std::string &out_token,
-                           std::uint64_t &out_epoch, std::string &error);
+                           std::uint64_t &out_epoch, std::string &error,
+                           std::uint32_t *out_real_ttl_ms = nullptr);
         bool lease_release(const std::string &session_id, const std::string &token,
                            std::string &error);
         bool lease_allows(const std::string &session_id, const std::string &token);
         void release_lease_for_session(const std::string &session_id);
+
+        // LAP 0.3 lease coordination, fencing and asynchronous wait support.
+        struct LeaseGrantResult {
+            bool granted = false;
+            bool deferred = false;
+            std::string token;
+            std::uint64_t epoch = 0;
+            std::uint32_t ttl_ms = 0;
+            std::uint64_t waited_ms = 0;
+            std::string error;
+            std::string error_reason;
+            std::uint32_t remaining_ttl_ms = 0;
+            std::string holder_session;
+        };
+        using LeaseDoneFn = std::function<void(const LeaseGrantResult &result)>;
+        using LeaseRevokeFn = std::function<void(
+            const std::string &old_session, const std::string &reason,
+            const std::string &new_holder, std::uint64_t new_epoch)>;
+
+        bool lease_acquire_or_defer(const std::string &session_id,
+                                    const std::string &presented_token,
+                                    std::uint32_t ttl_ms, std::uint32_t wait_ms,
+                                    LeaseDoneFn done, LeaseGrantResult &immediate);
+        bool lease_current_info(std::string &holder_session, std::uint64_t &epoch,
+                                std::uint32_t &remaining_ttl_ms);
+        bool lease_matches_token_epoch(const std::string &token, std::uint64_t epoch);
+        void service_leases();
+        int lease_next_timer_ms();
+        std::uint64_t add_lease_revoke_listener(std::weak_ptr<LeaseRevokeFn> listener);
+        void remove_lease_revoke_listener(std::uint64_t id);
         // Read-only by construction: every mutation goes through set_node so
         // the event sequence and all projections stay coherent.
         const Node *node(std::string_view id) const;
@@ -198,9 +229,11 @@ namespace libliui::agency {
 
         bool invoke_action(std::string_view node, std::string_view action,
                            const Json &args, Json &result, std::string &error,
-                           bool include_host_only = true);
+                           bool include_host_only = true,
+                           std::string *out_reason = nullptr);
         bool invoke_command(std::string_view name, const Json &args,
-                            Json &result, std::string &error);
+                            Json &result, std::string &error,
+                            std::string *out_reason = nullptr);
         bool inject_input(const Json &event, std::string &error);
         bool render_snapshot(const Json &args, Json &result,
                              std::string &error);
@@ -304,6 +337,25 @@ namespace libliui::agency {
         std::string lease_token_;
         std::uint64_t lease_epoch_ = 0;
         std::chrono::steady_clock::time_point lease_expiry_{};
+        struct LeaseWaiter {
+            std::string session_id;
+            std::string presented_token;
+            std::uint32_t ttl_ms = 30000;
+            LeaseDoneFn done;
+            std::chrono::steady_clock::time_point deadline;
+            std::chrono::steady_clock::time_point enqueued_at;
+        };
+        std::deque<LeaseWaiter> lease_waiters_;
+        std::unordered_map<std::uint64_t, std::weak_ptr<LeaseRevokeFn>> lease_listeners_;
+        std::uint64_t next_lease_listener_id_ = 1;
+        void expire_if_needed_locked(std::vector<std::function<void()>> &callbacks);
+        void drain_lease_waiters_locked(std::vector<std::function<void()>> &callbacks);
+        void collect_revoke_locked(const std::string &old_session,
+                                   const std::string &reason,
+                                   const std::string &new_holder,
+                                   std::uint64_t new_epoch,
+                                   std::vector<std::function<void()>> &callbacks);
+        static void run_lease_callbacks(std::vector<std::function<void()>> &callbacks);
         DesktopObserveAsyncHandler desktop_observe_async_handler_;
         // Secondary lookup index: set_node/sync and node() must not scan the
         // whole node list for every update. Erasure still refreshes the

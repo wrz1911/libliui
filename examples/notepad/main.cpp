@@ -477,7 +477,9 @@ libliui_result LIBLIUI_CALL notepad_input(
 
 libliui_result LIBLIUI_CALL notepad_command_result(
     void *userdata, const char *name, const char *args_json,
-    char **out_result_json) {
+    char **out_result_json,
+                                     char **out_error_message) {
+    (void)out_error_message;
     (void)args_json;
     auto *runtime = static_cast<NotepadAgencyRuntime *>(userdata);
     if (runtime == nullptr || name == nullptr ||

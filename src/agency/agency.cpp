@@ -180,25 +180,6 @@ namespace {
         return true;
     }
 
-    bool write_all(int fd, std::string_view text) {
-        std::size_t offset = 0;
-        while (offset < text.size()) {
-            const ssize_t written =
-                ::send(fd, text.data() + offset, text.size() - offset,
-                       MSG_NOSIGNAL);
-            if (written < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                return false;
-            }
-            if (written == 0) {
-                return false;
-            }
-            offset += static_cast<std::size_t>(written);
-        }
-        return true;
-    }
 
     constexpr std::size_t kServerInputLimit = 1u << 20;
     constexpr std::size_t kServerOutputLimit = 4u << 20;
@@ -390,6 +371,8 @@ struct libliui_agency_world {
     std::vector<InputRoute> input_routes;
     uint64_t next_handler_token = 1;
     std::string last_error;
+    std::string handler_error_text;
+    libliui_result last_handler_result = LIBLIUI_RESULT_OK;
 
     explicit libliui_agency_world(libliui::agency::WorldDesc desc)
     : model(std::move(desc)) {}
@@ -437,29 +420,68 @@ static bool accept_handler_result(char *json, Json &result,
     }
 }
 
+static void clear_handler_error_state(libliui_agency_world *world) {
+    world->handler_error_text.clear();
+    world->last_handler_result = LIBLIUI_RESULT_OK;
+}
+
+static std::string consume_handler_error(libliui_agency_world *world,
+                                         char *err_msg, char *json_buf,
+                                         libliui_result code,
+                                         const std::string &fallback_text) {
+    world->last_handler_result = code;
+    std::string reason;
+    if (err_msg != nullptr && err_msg[0] != '\0') {
+        reason = err_msg;
+    } else if (!world->handler_error_text.empty()) {
+        reason = world->handler_error_text;
+    } else if (json_buf != nullptr && json_buf[0] != '\0') {
+        std::string candidate(json_buf);
+        if (!candidate.empty() && candidate.front() == '"') {
+            try {
+                const auto parsed = Json::parse(candidate);
+                if (parsed.is_string()) candidate = parsed.get<std::string>();
+            } catch (...) {
+            }
+        }
+        if (!candidate.empty() && candidate.front() != '{') {
+            reason = candidate;
+        }
+    }
+    std::free(err_msg);
+    std::free(json_buf);
+    world->handler_error_text.clear();
+    return reason.empty() ? fallback_text : reason;
+}
+
 static void install_action_dispatcher(libliui_agency_world *world) {
     world->model.set_action_handler(
         [world](std::string_view node, std::string_view action,
                 const Json &args, Json &result, std::string &error) -> bool {
+            clear_handler_error_state(world);
             const std::string args_text = args.dump();
             const std::string node_text(node);
             const std::string action_text(action);
             for (const ActionRoute &route : world->action_routes) {
                 if (route.result_handler != nullptr) {
                     char *json = nullptr;
+                    char *err_msg = nullptr;
                     const libliui_result value = route.result_handler(
                         route.userdata, node_text.c_str(),
-                        action_text.c_str(), args_text.c_str(), &json);
+                        action_text.c_str(), args_text.c_str(), &json, &err_msg);
                     if (value == LIBLIUI_RESULT_UNSUPPORTED) {
                         std::free(json);
+                        std::free(err_msg);
+                        clear_handler_error_state(world);
                         continue;
                     }
                     if (value != LIBLIUI_RESULT_OK) {
-                        std::free(json);
-                        error = "action handler failed: " +
-                                result_message(value);
+                        error = consume_handler_error(
+                            world, err_msg, json, value,
+                            "action handler failed: " + result_message(value));
                         return false;
                     }
+                    std::free(err_msg);
                     return accept_handler_result(json, result, error);
                 }
                 if (route.handler == nullptr) {
@@ -469,12 +491,18 @@ static void install_action_dispatcher(libliui_agency_world *world) {
                     route.userdata, node_text.c_str(), action_text.c_str(),
                     args_text.c_str());
                 if (value == LIBLIUI_RESULT_UNSUPPORTED) {
+                    clear_handler_error_state(world);
                     continue;
                 }
                 if (value != LIBLIUI_RESULT_OK) {
-                    error = "action handler failed: " + result_message(value);
+                    world->last_handler_result = value;
+                    error = !world->handler_error_text.empty()
+                                ? world->handler_error_text
+                                : ("action handler failed: " + result_message(value));
+                    world->handler_error_text.clear();
                     return false;
                 }
+                world->handler_error_text.clear();
                 result = Json::object();
                 return true;
             }
@@ -483,9 +511,14 @@ static void install_action_dispatcher(libliui_agency_world *world) {
                     world->action_userdata, node_text.c_str(),
                     action_text.c_str(), args_text.c_str());
                 if (value != LIBLIUI_RESULT_OK) {
-                    error = "action handler failed: " + result_message(value);
+                    world->last_handler_result = value;
+                    error = !world->handler_error_text.empty()
+                                ? world->handler_error_text
+                                : ("action handler failed: " + result_message(value));
+                    world->handler_error_text.clear();
                     return false;
                 }
+                world->handler_error_text.clear();
                 result = Json::object();
                 return true;
             }
@@ -499,24 +532,29 @@ static void install_command_dispatcher(libliui_agency_world *world) {
     world->model.set_command_handler(
         [world](std::string_view name, const Json &args, Json &result,
                 std::string &error) -> bool {
+            clear_handler_error_state(world);
             const std::string name_text(name);
             const std::string args_text = args.dump();
             for (const CommandRoute &route : world->command_routes) {
                 if (route.result_handler != nullptr) {
                     char *json = nullptr;
+                    char *err_msg = nullptr;
                     const libliui_result value = route.result_handler(
                         route.userdata, name_text.c_str(),
-                        args_text.c_str(), &json);
+                        args_text.c_str(), &json, &err_msg);
                     if (value == LIBLIUI_RESULT_UNSUPPORTED) {
                         std::free(json);
+                        std::free(err_msg);
+                        clear_handler_error_state(world);
                         continue;
                     }
                     if (value != LIBLIUI_RESULT_OK) {
-                        std::free(json);
-                        error = "command handler failed: " +
-                                result_message(value);
+                        error = consume_handler_error(
+                            world, err_msg, json, value,
+                            "command handler failed: " + result_message(value));
                         return false;
                     }
+                    std::free(err_msg);
                     return accept_handler_result(json, result, error);
                 }
                 if (route.handler == nullptr) {
@@ -525,13 +563,18 @@ static void install_command_dispatcher(libliui_agency_world *world) {
                 const libliui_result value = route.handler(
                     route.userdata, name_text.c_str(), args_text.c_str());
                 if (value == LIBLIUI_RESULT_UNSUPPORTED) {
+                    clear_handler_error_state(world);
                     continue;
                 }
                 if (value != LIBLIUI_RESULT_OK) {
-                    error = "command handler failed: " +
-                            result_message(value);
+                    world->last_handler_result = value;
+                    error = !world->handler_error_text.empty()
+                                ? world->handler_error_text
+                                : ("command handler failed: " + result_message(value));
+                    world->handler_error_text.clear();
                     return false;
                 }
+                world->handler_error_text.clear();
                 result = Json::object();
                 return true;
             }
@@ -540,10 +583,14 @@ static void install_command_dispatcher(libliui_agency_world *world) {
                     world->command_userdata, name_text.c_str(),
                     args_text.c_str());
                 if (value != LIBLIUI_RESULT_OK) {
-                    error = "command handler failed: " +
-                            result_message(value);
+                    world->last_handler_result = value;
+                    error = !world->handler_error_text.empty()
+                                ? world->handler_error_text
+                                : ("command handler failed: " + result_message(value));
+                    world->handler_error_text.clear();
                     return false;
                 }
+                world->handler_error_text.clear();
                 result = Json::object();
                 return true;
             }
@@ -556,6 +603,7 @@ static void install_command_dispatcher(libliui_agency_world *world) {
 static void install_input_dispatcher(libliui_agency_world *world) {
     world->model.set_input_handler(
         [world](const Json &event, std::string &error) -> bool {
+            clear_handler_error_state(world);
             const std::string event_text = event.dump();
             for (const InputRoute &route : world->input_routes) {
                 if (route.handler == nullptr) {
@@ -564,21 +612,32 @@ static void install_input_dispatcher(libliui_agency_world *world) {
                 const libliui_result value = route.handler(
                     route.userdata, event_text.c_str());
                 if (value == LIBLIUI_RESULT_UNSUPPORTED) {
+                    clear_handler_error_state(world);
                     continue;
                 }
                 if (value != LIBLIUI_RESULT_OK) {
-                    error = "input handler failed: " + result_message(value);
+                    world->last_handler_result = value;
+                    error = !world->handler_error_text.empty()
+                                ? world->handler_error_text
+                                : ("input handler failed: " + result_message(value));
+                    world->handler_error_text.clear();
                     return false;
                 }
+                world->handler_error_text.clear();
                 return true;
             }
             if (world->input_handler != nullptr) {
                 const libliui_result value = world->input_handler(
                     world->input_userdata, event_text.c_str());
                 if (value != LIBLIUI_RESULT_OK) {
-                    error = "input handler failed: " + result_message(value);
+                    world->last_handler_result = value;
+                    error = !world->handler_error_text.empty()
+                                ? world->handler_error_text
+                                : ("input handler failed: " + result_message(value));
+                    world->handler_error_text.clear();
                     return false;
                 }
+                world->handler_error_text.clear();
                 return true;
             }
             error = world->input_routes.empty() ? "no input handler"
@@ -950,7 +1009,7 @@ namespace {
             return false;
         }
         if (!params.contains("protocol") || params["protocol"] !=
-                                              "libliui-agency/0.2") {
+                                              "libliui-agency/0.3") {
             error_code = -32602;
             error = "unsupported protocol";
             return false;
@@ -1449,6 +1508,20 @@ namespace {
         if (has_closing_flush) {
             if (effective_timeout < 0 || effective_timeout > 200) effective_timeout = 200;
         }
+        libliui_agency_session *lease_active_session = nullptr;
+        for (auto &c : clients) {
+            if (!c.closing && c.session != nullptr) {
+                lease_active_session = c.session;
+                break;
+            }
+        }
+        if (lease_active_session != nullptr) {
+            const int next_lease_ms = lease_active_session->protocol.service_leases_tick_ms();
+            if (next_lease_ms >= 0 &&
+                (effective_timeout < 0 || effective_timeout > next_lease_ms)) {
+                effective_timeout = next_lease_ms;
+            }
+        }
         const int ready = ::poll(poll_fds.data(), poll_fds.size(), effective_timeout);
         if (ready < 0) {
             if (errno == EINTR || errno == EAGAIN) {
@@ -1457,6 +1530,9 @@ namespace {
                 return LIBLIUI_RESULT_OK;
             }
             return LIBLIUI_RESULT_PLATFORM;
+        }
+        if (lease_active_session != nullptr) {
+            lease_active_session->protocol.service_leases_tick();
         }
         const bool wake_fired = (poll_fds[0].revents & POLLIN) != 0;
         if (wake_fired) {
@@ -1997,6 +2073,16 @@ libliui_result libliui_agency_world_emit_event(libliui_agency_world *world,
         world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+extern "C" libliui_result
+libliui_agency_world_set_error_message(
+    libliui_agency_world *world, const char *message) {
+    if (world == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    world->handler_error_text = message != nullptr ? message : "";
+    return LIBLIUI_RESULT_OK;
 }
 
 extern "C" libliui_result

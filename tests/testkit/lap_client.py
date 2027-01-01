@@ -84,7 +84,7 @@ class LapWorld:
                  hello_params: dict | None = None):
         sock = connect_socket(socket_path, connect_timeout)
         self.client = LapClient(sock, timeout)
-        hp = hello_params or {"protocol": "libliui-agency/0.2", "profile": profile}
+        hp = hello_params or {"protocol": "libliui-agency/0.3", "profile": profile}
         self.hello = self.client.call("session.hello", hp)
         self.timeout = timeout
 

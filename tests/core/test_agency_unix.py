@@ -61,7 +61,7 @@ def main() -> int:
                         "id": 1,
                         "method": "session.hello",
                         "params": {
-                            "protocol": "libliui-agency/0.2",
+                            "protocol": "libliui-agency/0.3",
                             "profile": "agent",
                         },
                     },
@@ -178,7 +178,7 @@ def main() -> int:
                         "id": 1,
                         "method": "session.hello",
                         "params": {
-                            "protocol": "libliui-agency/0.2",
+                            "protocol": "libliui-agency/0.3",
                             "profile": "agent",
                         },
                     },
@@ -268,7 +268,7 @@ def main() -> int:
                     "id": 1,
                     "method": "session.hello",
                     "params": {
-                        "protocol": "libliui-agency/0.2",
+                        "protocol": "libliui-agency/0.3",
                         "profile": "agent",
                     },
                 }

@@ -76,6 +76,14 @@ target_link_libraries(libliui_agency_c_abi_test PRIVATE libliui_agency)
 set_target_properties(libliui_agency_c_abi_test PROPERTIES LINKER_LANGUAGE CXX)
 libliui_add_test(NAME agency.c_abi COMMAND libliui_agency_c_abi_test)
 set_tests_properties(agency.c_abi PROPERTIES TIMEOUT 15)
+add_executable(libliui_agency_03_test agency_03_test.cpp)
+target_link_libraries(libliui_agency_03_test PRIVATE libliui_agency libliui_agency_internal Threads::Threads)
+target_include_directories(libliui_agency_03_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core/detail
+    ${PROJECT_SOURCE_DIR}/src/core)
+target_compile_options(libliui_agency_03_test PRIVATE -Wno-missing-field-initializers)
+libliui_add_test(NAME agency.v03 COMMAND libliui_agency_03_test)
+set_tests_properties(agency.v03 PROPERTIES TIMEOUT 30)
 
 add_executable(libliui_ui_agency_c_abi_test test_ui_agency_c_abi.c)
 target_link_libraries(libliui_ui_agency_c_abi_test PRIVATE

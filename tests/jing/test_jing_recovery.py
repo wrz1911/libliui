@@ -96,7 +96,7 @@ def main() -> int:
             agent = Agent(connection)
             agent.call(
                 "session.hello",
-                {"protocol": "libliui-agency/0.2", "profile": "agent"},
+                {"protocol": "libliui-agency/0.3", "profile": "agent"},
             )
             wait_for(
                 agent.snapshot,

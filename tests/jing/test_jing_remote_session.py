@@ -206,7 +206,7 @@ def main() -> int:
             sock = connect_with_retry(socket_path, time.monotonic() + 15)
             agent = Agent(sock)
             agent.call("session.hello",
-                       {"protocol": "libliui-agency/0.2",
+                       {"protocol": "libliui-agency/0.3",
                         "profile": "agent"})
             nodes = wait_for(
                 agent.snapshot,

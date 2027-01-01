@@ -131,7 +131,7 @@ class Window:
         sock = connect_with_retry(self.socket, time.monotonic() + 15)
         self.agent = Agent(sock)
         self.agent.call("session.hello",
-                        {"protocol": "libliui-agency/0.2",
+                        {"protocol": "libliui-agency/0.3",
                          "profile": "agent"})
         wait_for(self.agent.snapshot,
                  lambda v: any(n.get("id") == "jing.window" for n in v),

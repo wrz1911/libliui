@@ -75,7 +75,8 @@
 
 | `SOVERSION` | 库 target |
 |---|---|
-| `1`（已从 0 单独升过） | `libliui_agency`、`libliui_agency_host`、`libliui_net`、`libliui_unix` |
+| `2`（破坏性 C ABI 升至 2） | `libliui_agency`（0.3 批次：result 回调尾部新增 `char **out_error_message`、新增 `libliui_agency_world_set_error_message`） |
+| `1`（已从 0 单独升过） | `libliui_agency_host`、`libliui_net`、`libliui_unix` |
 | `0`（跟随 `PROJECT_VERSION_MAJOR`） | `libliui_core`、`libliui_ui`、`libliui_agency_atspi`、`libliui_ui_agency`、`libliui_canvas_agency` 以及 image、icons、desktop、tray、media_*、ui_calendar、ui_file_picker 等其余公共库 |
 
 注意：这些库的 `SONAME` 文件名形如 `liblibliui_<name>.so.<N>`（CMake target 名 `libliui_xxx` 本身已带 `libliui_` 前缀，
@@ -86,8 +87,8 @@
 
 - 本地能力服务协议（`libliui-unixd`）：**`libliui-unix/0.2`**——32 字节定长小端二进制帧头（magic `JUN2`）
   + JSON 控制体 + 裸 payload（去 base64），支持 `mux` / `raw_payload` / `resume`；0.1 NDJSON 明确拒绝。
-- 代理与世界协议（Agency / LAP）：**`libliui-agency/0.2`**——支持 `push` / `lease` / `diff` / `blob_chunk` features；
-  `hello` 强校验协议串与声明 features，0.1 或未知 feature 返回 `-32602`，不留 0.1 解析路径。
+- 代理与世界协议（Agency / LAP）：**`libliui-agency/0.3`**——支持 `push` / `lease` / `diff` / `blob_chunk` features；
+  `hello` 强校验协议串与声明 features，0.2、0.1 或未知 feature 返回 `-32602`，不留旧版解析路径。
 
 ## 4. 保留的 ABI 方法论：快照、验证、索引、变更说明
 

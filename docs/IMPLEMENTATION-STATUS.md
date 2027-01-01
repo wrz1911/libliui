@@ -18,10 +18,10 @@
 - **后端审计 R1~R12 十二批已全部完成并推送**（2027-01-01～2027-01-02），原始路线图与逐批验收实测数据已归档至
   [`history/JING-BACKEND-AUDIT.md`](history/JING-BACKEND-AUDIT.md)，压测与可观测性说明见
   [`JING-OBSERVABILITY.md`](JING-OBSERVABILITY.md)。
-- **版本基线**：CMake `project(VERSION 0.1.0)`；`SOVERSION=1` 的库为 `libliui_agency`、`libliui_agency_host`、
-  `libliui_net`、`libliui_unix`（其余公共库跟随 `PROJECT_VERSION_MAJOR`=0）。
-- **协议与 Schema**：Agency / LAP 为 **`libliui-agency/0.2`**（真推送、内核背压、写租约 `lease_token`、
-  可选 `expected_seq`、`diff`、`blob_chunk`；0.1 明确 `-32602` 拒绝）；`libliui-unixd` 为 **`libliui-unix/0.2`**
+- **版本基线**：CMake `project(VERSION 0.1.0)`；`SOVERSION=2` 的库为 `libliui_agency`（0.3 从 1 升 2），
+  `SOVERSION=1` 的库为 `libliui_agency_host`、`libliui_net`、`libliui_unix`（其余公共库跟随 `PROJECT_VERSION_MAJOR`=0）。
+- **协议与 Schema**：Agency / LAP 为 **`libliui-agency/0.3`**（真推送、内核背压、写租约 fencing 与 `wait_ms` 队列、
+  `expected_seq`、`idempotency_key`、`act` 内嵌 `changes`/`semantic_changed`、`since_seq` 增量、结构化 `describe.methods`、标准动作 schema 预检与错误码细化（能力拒绝 `-32010`、生命周期 `-32011`、所有错误带 `retryable`/`hint`）；0.2/0.1 明确 `-32602` 拒绝）；`libliui-unixd` 为 **`libliui-unix/0.2`**
   （32 字节 `JUN2` 小端头 + JSON 控制 + 裸 payload，支持多路复用与断线续传，0.1 NDJSON 明确拒绝）。
   景主库 `session_schema_version=5`、冷归档库 `archive_schema_version=4`，版本不符直接删库重建，**无 `ALTER TABLE`
   补列、无旧 `sessions/*.jsonl` 自动导入迁移**；模型历史采用 `session_messages`（append-only）+ `history_snapshots`

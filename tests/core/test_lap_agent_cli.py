@@ -154,7 +154,7 @@ class FakeLapServer:
         params = req.get("params") or {}
         if method == "session.hello":
             self._result(c, lock, req, {
-                "protocol": "libliui-agency/0.2",
+                "protocol": "libliui-agency/0.3",
                 "app": {"name": "fake-lap", "version": "0"},
                 "capabilities": ["observe", "act", "command", "render", "input", "time"],
             })
@@ -173,7 +173,7 @@ class FakeLapServer:
             return
         if method == "describe":
             self._result(c, lock, req, {
-                "protocol": "libliui-agency/0.2",
+                "protocol": "libliui-agency/0.3",
                 "roles": ["button"],
                 "methods": ["describe", "observe.snapshot", "act", "command"],
                 "commands": [{"name": "cmd.one"}, {"name": "cmd.two"}],
@@ -371,7 +371,7 @@ def test_session_features(lap: str) -> None:
 
             # 1. expect pass + expect_error matching + rich error.data passthrough
             steps1 = [
-                {"method": "describe", "expect": {"protocol": "libliui-agency/0.2"}, "save_as": "d"},
+                {"method": "describe", "expect": {"protocol": "libliui-agency/0.3"}, "save_as": "d"},
                 {"method": "fail.rich", "expect_error": {"code": -32003, "data": {"reason": "lease_held"}}},
                 {"method": "fail.rich"},
             ]
@@ -440,7 +440,7 @@ def test_session_features(lap: str) -> None:
             threading.Thread(target=flip_text, daemon=True).start()
             steps6 = [
                 {"wait_for": {"node": "node.a", "field": "text", "equals": "ready", "timeout_ms": 3000}, "save_as": "w"},
-                {"method": "describe", "expect": {"protocol": "libliui-agency/0.2"}},
+                {"method": "describe", "expect": {"protocol": "libliui-agency/0.3"}},
             ]
             p6 = run_cli(lap, ["session", "--socket", sock_path],
                          stdin_text="\n".join(json.dumps(s) for s in steps6) + "\n")
@@ -516,7 +516,7 @@ def handle(c):
             m = req.get("method")
             rid = req.get("id")
             if m == "session.hello":
-                res = {"protocol": "libliui-agency/0.2", "app": {"name": "fake-app"}, "capabilities": ["observe"]}
+                res = {"protocol": "libliui-agency/0.3", "app": {"name": "fake-app"}, "capabilities": ["observe"]}
             elif m == "session.close":
                 res = {}
                 c.sendall((json.dumps({"jsonrpc": "2.0", "id": rid, "result": res}) + "\\n").encode())
@@ -728,7 +728,7 @@ def test_display_capture_and_formal_state(lap: str, jing_bin: str, preview_bin: 
         # B) session --app directly launches preview on virtual display and stops it at end.
         report_cap = os.path.join(tmp, "app-session-cap.png")
         script = "\n".join([
-            json.dumps({"method": "describe", "expect": {"protocol": "libliui-agency/0.2"}}),
+            json.dumps({"method": "describe", "expect": {"protocol": "libliui-agency/0.3"}}),
             json.dumps({"capture": report_cap}),
         ]) + "\n"
         sa = run_cli(

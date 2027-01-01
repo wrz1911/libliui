@@ -21,6 +21,16 @@
 
 namespace jing::app {
 
+namespace {
+        // Coalesced by agency_poll_posted_: posts at most one task per event-loop turn.
+        struct HumanInputWorldSyncGuard {
+            App *app;
+            ~HumanInputWorldSyncGuard() {
+                if (app != nullptr) app->schedule_agency_world_sync();
+            }
+        };
+} // namespace
+
 App::App() {
         if (auto created = TextEdit::create(true)) {
             input_edit_.emplace(std::move(*created));
@@ -4633,6 +4643,7 @@ void App::handle_touch(const TouchEvent &event) {
     }
 
 void App::handle_pointer(const PointerEvent &event) {
+        HumanInputWorldSyncGuard human_sync_guard{this};
         feed_pointer_to_behavior(event);
         if (event.type == PointerEventType::move) {
             view_state_.menu_key_nav = false;
@@ -6212,6 +6223,7 @@ void App::handle_pointer(const PointerEvent &event) {
     }
 
 void App::handle_key(const KeyEvent &event) {
+        HumanInputWorldSyncGuard human_sync_guard{this};
         text_input_external_ = true;
         if (input_focused_) {
             input_modifiers_ = event.mods;
@@ -6970,6 +6982,7 @@ void App::handle_key(const KeyEvent &event) {
     }
 
 void App::handle_paste(std::string_view text) {
+        HumanInputWorldSyncGuard human_sync_guard{this};
         text_input_external_ = true;
         if (rename_session_dialog_open_) {
             if (rename_edit_) {
@@ -10715,6 +10728,7 @@ void App::drain_events() {
 
 void App::request_frame() {
         world_dirty_ = true;
+        schedule_agency_world_sync();
         if (window != nullptr) {
             (void)window->request_frame();
         }

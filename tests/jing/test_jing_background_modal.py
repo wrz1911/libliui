@@ -168,7 +168,7 @@ def main() -> int:
         agent = helpers.Agent(sock)
         agent.call(
             "session.hello",
-            {"protocol": "libliui-agency/0.2", "profile": "agent"},
+            {"protocol": "libliui-agency/0.3", "profile": "agent"},
         )
         # A: first shell command needs approval -> modal is visible.
         nodes = helpers.wait_for(

@@ -170,7 +170,7 @@ def check_app(app: dict, binary: str) -> None:
             agent = Agent(sock)
             hello = agent.call(
                 "session.hello",
-                {"protocol": "libliui-agency/0.2", "profile": "agent"},
+                {"protocol": "libliui-agency/0.3", "profile": "agent"},
             )["result"]
             if hello["app"]["name"] != runtime["app_name"]:
                 raise RuntimeError(f"unexpected app name: {hello['app']}")

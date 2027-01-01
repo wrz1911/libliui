@@ -277,6 +277,7 @@ if(Python3_Interpreter_FOUND)
         jing.ui_smoke
         jing.agency
         jing.agency_r11
+        jing.human_input_seq
         jing.agency_remote
         jing.desktop_control
         jing.atspi
@@ -311,4 +312,9 @@ if(Python3_Interpreter_FOUND)
                 RESOURCE_LOCK libliui_gui_display)
         endif()
     endforeach()
+    libliui_add_test(NAME jing.human_input_seq
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_human_input_seq.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.human_input_seq PROPERTIES TIMEOUT 90)
 endif()

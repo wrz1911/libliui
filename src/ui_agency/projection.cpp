@@ -1,4 +1,5 @@
 #include "libliui/ui_agency/projection.h"
+#include "../core/detail/agency/action_schema.hpp"
 
 #include <algorithm>
 #include <array>
@@ -433,6 +434,15 @@ libliui_ui_agency_sync(libliui_ui_agency *projection,
                 desc.actions = action_ptrs.data();
                 desc.action_count =
                     static_cast<std::uint32_t>(action_ptrs.size());
+            }
+            libliui::agency::detail::ActionDetailsPack action_details_pack;
+            if (!node.actions.empty()) {
+                action_details_pack.build_from_vector(node.actions);
+                if (!action_details_pack.descs.empty()) {
+                    desc.action_details = action_details_pack.descs.data();
+                    desc.action_detail_count = static_cast<std::uint32_t>(
+                        action_details_pack.descs.size());
+                }
             }
             const libliui_result result =
                 libliui_agency_world_set_node(projection->world, &desc);

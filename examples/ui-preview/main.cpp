@@ -161,6 +161,7 @@ struct PreviewAgencyRuntime {
     libliui_ui_agency *bridge = nullptr;
     Ui *ui = nullptr;
     std::function<void()> *schedule_render = nullptr;
+    std::function<void()> flush_pending_ui_requests;
     libliui_example::AgencyFrameSnapshot frame_snapshot;
     std::optional<libliui::ui_agency::AutoProjection<Ui>>
         automatic_projection;
@@ -455,9 +456,16 @@ libliui_result LIBLIUI_CALL preview_world_action(
     if (runtime == nullptr || runtime->bridge == nullptr) {
         return LIBLIUI_RESULT_UNSUPPORTED;
     }
-    return libliui_ui_agency_dispatch_action_args(
+    const libliui_result value = libliui_ui_agency_dispatch_action_args(
         runtime->bridge, node, action, args_json, preview_ui_action_args,
         runtime);
+    // LAP 0.3: Ui request_* helpers queue for the next frame; drain the queued
+    // semantic requests and run ui.end() (AutoProjection -> World) synchronously
+    // before returning so act embeds real changes / semantic_changed=true.
+    if (value == LIBLIUI_RESULT_OK && runtime->flush_pending_ui_requests) {
+        runtime->flush_pending_ui_requests();
+    }
+    return value;
 }
 
 } // namespace
@@ -764,6 +772,43 @@ int main(int argc, char **argv) {
             runtime->ui = &ui;
             runtime->window = window.get();
             runtime->schedule_render = &schedule_render;
+            runtime->flush_pending_ui_requests = [&]() {
+                if (!window || target == nullptr) {
+                    return;
+                }
+                painter.begin(static_cast<float>(window->scale()),
+                              static_cast<float>(window->margin()),
+                              static_cast<float>(window->margin()));
+                const float w = static_cast<float>(window->width());
+                const float h = static_cast<float>(window->height());
+                const Rect panel_area{preview_margin,
+                                      preview_top,
+                                      w - preview_margin * 2.0f,
+                                      h - preview_top - preview_margin};
+                const std::array<layout::Item, 2> panel_items{{
+                    {.height = preview_panel_height},
+                    {.height = preview_panel_height},
+                }};
+                layout::GridOptions panel_options;
+                panel_options.min_cell_width = preview_min_panel_width;
+                panel_options.gap = preview_gap;
+                panel_options.row_gap = preview_gap;
+                const layout::Result panels = layout::grid(panel_area, panel_items, panel_options);
+                if (panels.rects.size() != 2) {
+                    return;
+                }
+                const Rect &left = panels.rects[0];
+                const Rect &right = panels.rects[1];
+                input.actions.clear();
+                input.mods = 0;
+                ui.begin(painter, dark, w, h, now_seconds(), input);
+                ui.accessibility_window(ui.id("preview-window"), {0, 0, w, h},
+                                        "libliui_ui · 通用控件预览");
+                draw_panel(ui, dark, left, ui.id("left"), left_state, "Dark · Obsidian", true);
+                draw_panel(ui, light, right, ui.id("right"), right_state, "Light · Paper", false);
+                ui.end();
+                input.consumed();
+            };
 
             libliui_agency_grant grant{};
             grant.struct_size =

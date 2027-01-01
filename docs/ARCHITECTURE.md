@@ -142,7 +142,7 @@ Application / Window / frame
 - 帧节奏按需调度，动画显式请求新帧；
 - World handler 在调用它的线程运行，宿主负责 UI 线程亲和性；
 - 时间控制、服务器轮询和 AT-SPI 请求处理由宿主的事件循环驱动；
-- **Agency server 与主循环原生集成（R11 后现状）**：多客户端 server（`libliui-agency/0.2`）的监听与连接 fd
+- **Agency server 与主循环原生集成（R11 后现状）**：多客户端 server（`libliui-agency/0.3`）的监听与连接 fd
   通过 `set_fd_listener` + `application->watch_fd` 挂入主循环 `sd_event`（景已删除旧的 16ms `agency_pump_`
   与 `scroll_pump_` 线程）。景侧 fd 回调内只做原子合并并 `post` 一个 `agency_poll_task`，由主循环任务
   先执行 `if (world_dirty_) sync_world()` 再 `host_tick()`（单轮 `process_posts` 上限 512，防饿死 Wayland IO），

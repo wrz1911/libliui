@@ -761,6 +761,10 @@ void handle_pointer(const PointerEvent &event);
 
 void handle_key(const KeyEvent &event);
 
+// L2-5: schedule a coalesced sd_event task that runs sync_world() when human
+// input changes public semantics, so seq advances without an Agent RPC poll.
+void schedule_agency_world_sync();
+
 void handle_text(const TextInputEvent &event);
 
 void handle_paste(std::string_view text);
@@ -928,7 +932,8 @@ static libliui_result copy_result(const nlohmann::json &result,
 
 static libliui_result LIBLIUI_CALL command_result(
         void *userdata, const char *name, const char *args_json,
-        char **out_result_json);
+        char **out_result_json,
+                                     char **out_error_message);
 
 static libliui_result LIBLIUI_CALL world_action(
         void *userdata, const char *node, const char *action,

@@ -174,6 +174,26 @@ namespace {
                     }
                 }
             }
+            if (value.is_array() && schema.contains("items")) {
+                const Json &items_schema = schema["items"];
+                if (items_schema.is_boolean()) {
+                    if (!items_schema.get<bool>() && !value.empty()) {
+                        error = std::string(path) + ": array items are not allowed";
+                        return false;
+                    }
+                } else if (items_schema.is_object()) {
+                    for (std::size_t i = 0; i < value.size(); ++i) {
+                        const std::string item_path =
+                            std::string(path) + "[" + std::to_string(i) + "]";
+                        if (!validate_schema(value[i], items_schema, item_path, error)) {
+                            return false;
+                        }
+                    }
+                } else {
+                    error = std::string(path) + ": items schema must be an object";
+                    return false;
+                }
+            }
             return true;
         }
 
@@ -630,81 +650,374 @@ namespace {
         }
     } // namespace
 
+    namespace {
+        constexpr std::uint32_t clamp_lease_ttl(std::uint32_t requested) {
+            return std::min<std::uint32_t>(
+                std::max<std::uint32_t>(requested == 0 ? 30000u : requested, 1000u),
+                120000u);
+        }
+    } // namespace
+
+    void World::run_lease_callbacks(std::vector<std::function<void()>> &callbacks) {
+        for (auto &fn : callbacks) {
+            if (!fn) continue;
+            try {
+                fn();
+            } catch (...) {
+            }
+        }
+        callbacks.clear();
+    }
+
+    void World::collect_revoke_locked(const std::string &old_session,
+                                      const std::string &reason,
+                                      const std::string &new_holder,
+                                      std::uint64_t new_epoch,
+                                      std::vector<std::function<void()>> &callbacks) {
+        if (old_session.empty()) return;
+        for (auto it = lease_listeners_.begin(); it != lease_listeners_.end();) {
+            auto sp = it->second.lock();
+            if (!sp) {
+                it = lease_listeners_.erase(it);
+                continue;
+            }
+            ++it;
+            callbacks.push_back([sp, old_session, reason, new_holder, new_epoch]() {
+                try {
+                    (*sp)(old_session, reason, new_holder, new_epoch);
+                } catch (...) {
+                }
+            });
+        }
+    }
+
+    void World::expire_if_needed_locked(std::vector<std::function<void()>> &callbacks) {
+        if (lease_session_.empty()) return;
+        const auto now = std::chrono::steady_clock::now();
+        if (now < lease_expiry_) return;
+        const std::string old_session = lease_session_;
+        lease_session_.clear();
+        lease_token_.clear();
+        lease_expiry_ = {};
+        collect_revoke_locked(old_session, "expired", "", lease_epoch_, callbacks);
+    }
+
+    void World::drain_lease_waiters_locked(std::vector<std::function<void()>> &callbacks) {
+        const auto now = std::chrono::steady_clock::now();
+        for (auto it = lease_waiters_.begin(); it != lease_waiters_.end();) {
+            if (now >= it->deadline) {
+                LeaseGrantResult res;
+                res.granted = false;
+                res.error_reason = "lease_wait_timeout";
+                res.error = "lease_acquire wait_ms deadline exceeded";
+                auto done_fn = std::move(it->done);
+                callbacks.push_back([done_fn, res]() {
+                    if (done_fn) done_fn(res);
+                });
+                it = lease_waiters_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        while (!lease_waiters_.empty()) {
+            const auto now2 = std::chrono::steady_clock::now();
+            const bool active = !lease_session_.empty() && now2 < lease_expiry_;
+            const LeaseWaiter &head = lease_waiters_.front();
+            if (active && lease_session_ != head.session_id) {
+                if (lease_token_.empty() || head.presented_token.empty() ||
+                    head.presented_token != lease_token_) {
+                    break;
+                }
+            }
+            LeaseWaiter w = std::move(lease_waiters_.front());
+            lease_waiters_.pop_front();
+            if (lease_session_.empty() || !active) {
+                lease_session_ = w.session_id;
+                lease_token_ = make_lease_token_hex();
+                ++lease_epoch_;
+            } else if (lease_token_.empty()) {
+                lease_token_ = make_lease_token_hex();
+            }
+            const std::uint32_t real_ttl = clamp_lease_ttl(w.ttl_ms);
+            lease_expiry_ = now2 + std::chrono::milliseconds(real_ttl);
+            LeaseGrantResult res;
+            res.granted = true;
+            res.token = lease_token_;
+            res.epoch = lease_epoch_;
+            res.ttl_ms = real_ttl;
+            res.waited_ms = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(now2 - w.enqueued_at).count());
+            auto done_fn = std::move(w.done);
+            callbacks.push_back([done_fn, res]() {
+                if (done_fn) done_fn(res);
+            });
+        }
+    }
+
     bool World::lease_acquire(const std::string &session_id,
                               const std::string &presented_token,
                               std::uint32_t ttl_ms, std::string &out_token,
-                              std::uint64_t &out_epoch, std::string &error) {
+                              std::uint64_t &out_epoch, std::string &error,
+                              std::uint32_t *out_real_ttl_ms) {
         if (session_id.empty()) {
             error = "session id required";
             return false;
         }
-        const std::uint32_t ttl = std::min<std::uint32_t>(
-            std::max<std::uint32_t>(ttl_ms == 0 ? 30000u : ttl_ms, 1000u), 120000u);
-        std::lock_guard<std::mutex> lk(lease_mu_);
-        const auto now = std::chrono::steady_clock::now();
-        const bool active = !lease_session_.empty() && now < lease_expiry_;
-        if (active) {
-            if (lease_session_ == session_id) {
-                // 同 session 续租：刷新 TTL，token 不变（若原无 token 则补发）
-                if (lease_token_.empty()) lease_token_ = make_lease_token_hex();
-            } else if (!presented_token.empty() && presented_token == lease_token_) {
-                // 凭持有 token 续期/接管（不更换 token）
+        const std::uint32_t ttl = clamp_lease_ttl(ttl_ms);
+        std::vector<std::function<void()>> callbacks;
+        {
+            std::lock_guard<std::mutex> lk(lease_mu_);
+            expire_if_needed_locked(callbacks);
+            drain_lease_waiters_locked(callbacks);
+            const auto now = std::chrono::steady_clock::now();
+            const bool active = !lease_session_.empty() && now < lease_expiry_;
+            bool ok_now = false;
+            if (active) {
+                if (lease_session_ == session_id) {
+                    if (lease_token_.empty()) lease_token_ = make_lease_token_hex();
+                    ok_now = true;
+                } else if (!presented_token.empty() && presented_token == lease_token_) {
+                    ok_now = true;
+                } else {
+                    error = "write lease held by another session";
+                }
             } else {
-                error = "write lease held by another session";
-                return false;
+                lease_session_ = session_id;
+                lease_token_ = make_lease_token_hex();
+                ++lease_epoch_;
+                ok_now = true;
             }
-        } else {
-            lease_session_ = session_id;
-            lease_token_ = make_lease_token_hex();
-            ++lease_epoch_;
+            if (ok_now) {
+                lease_expiry_ = now + std::chrono::milliseconds(ttl);
+                out_token = lease_token_;
+                out_epoch = lease_epoch_;
+            }
         }
-        lease_expiry_ = now + std::chrono::milliseconds(ttl);
-        out_token = lease_token_;
-        out_epoch = lease_epoch_;
+        run_lease_callbacks(callbacks);
+        if (!error.empty()) return false;
+        if (out_real_ttl_ms != nullptr) *out_real_ttl_ms = ttl;
+        return true;
+    }
+
+    bool World::lease_acquire_or_defer(const std::string &session_id,
+                                       const std::string &presented_token,
+                                       std::uint32_t ttl_ms, std::uint32_t wait_ms,
+                                       LeaseDoneFn done, LeaseGrantResult &immediate) {
+        if (session_id.empty()) {
+            immediate.error = "session id required";
+            immediate.error_reason = "invalid_session";
+            return true;
+        }
+        const std::uint32_t ttl = clamp_lease_ttl(ttl_ms);
+        const std::uint32_t wait_clamped = std::min<std::uint32_t>(wait_ms, 60000u);
+        std::vector<std::function<void()>> callbacks;
+        bool deferred = false;
+        {
+            std::lock_guard<std::mutex> lk(lease_mu_);
+            expire_if_needed_locked(callbacks);
+            drain_lease_waiters_locked(callbacks);
+            const auto now = std::chrono::steady_clock::now();
+            const bool active = !lease_session_.empty() && now < lease_expiry_;
+            const bool can_now = !active || lease_session_ == session_id ||
+                                 (!presented_token.empty() && presented_token == lease_token_);
+            if (can_now) {
+                if (!active) {
+                    lease_session_ = session_id;
+                    lease_token_ = make_lease_token_hex();
+                    ++lease_epoch_;
+                } else if (lease_token_.empty()) {
+                    lease_token_ = make_lease_token_hex();
+                }
+                lease_expiry_ = now + std::chrono::milliseconds(ttl);
+                immediate.granted = true;
+                immediate.token = lease_token_;
+                immediate.epoch = lease_epoch_;
+                immediate.ttl_ms = ttl;
+                immediate.waited_ms = 0;
+            } else if (wait_clamped > 0) {
+                LeaseWaiter w;
+                w.session_id = session_id;
+                w.presented_token = presented_token;
+                w.ttl_ms = ttl;
+                w.done = std::move(done);
+                w.enqueued_at = now;
+                w.deadline = now + std::chrono::milliseconds(wait_clamped);
+                lease_waiters_.push_back(std::move(w));
+                deferred = true;
+            } else {
+                immediate.granted = false;
+                immediate.error = "write lease held by another session";
+                immediate.error_reason = "lease_held";
+                immediate.holder_session = lease_session_;
+                if (lease_expiry_ > now) {
+                    immediate.remaining_ttl_ms = static_cast<std::uint32_t>(
+                        std::chrono::duration_cast<std::chrono::milliseconds>(lease_expiry_ - now).count());
+                }
+            }
+        }
+        run_lease_callbacks(callbacks);
+        immediate.deferred = deferred;
         return true;
     }
 
     bool World::lease_release(const std::string &session_id,
                               const std::string &token,
                               std::string &error) {
-        std::lock_guard<std::mutex> lk(lease_mu_);
-        if (lease_session_.empty()) return true; // 幂等释放
-        if (lease_session_ != session_id) {
-            error = "lease belongs to another session";
-            return false;
+        std::vector<std::function<void()>> callbacks;
+        bool ok = true;
+        {
+            std::lock_guard<std::mutex> lk(lease_mu_);
+            expire_if_needed_locked(callbacks);
+            if (!lease_session_.empty()) {
+                if (lease_session_ != session_id) {
+                    error = "lease belongs to another session";
+                    ok = false;
+                } else if (!token.empty() && !lease_token_.empty() && token != lease_token_) {
+                    error = "lease token mismatch";
+                    ok = false;
+                } else {
+                    const std::string old_session = lease_session_;
+                    lease_session_.clear();
+                    lease_token_.clear();
+                    lease_expiry_ = {};
+                    collect_revoke_locked(old_session, "released", "", lease_epoch_, callbacks);
+                    drain_lease_waiters_locked(callbacks);
+                }
+            } else {
+                drain_lease_waiters_locked(callbacks);
+            }
         }
-        if (!token.empty() && !lease_token_.empty() && token != lease_token_) {
-            error = "lease token mismatch";
-            return false;
-        }
-        lease_session_.clear();
-        lease_token_.clear();
-        lease_expiry_ = {};
-        return true;
+        run_lease_callbacks(callbacks);
+        return ok;
     }
 
     bool World::lease_allows(const std::string &session_id,
                              const std::string &token) {
+        std::vector<std::function<void()>> callbacks;
+        bool allowed_flag = true;
+        {
+            std::lock_guard<std::mutex> lk(lease_mu_);
+            expire_if_needed_locked(callbacks);
+            if (lease_session_.empty()) {
+                allowed_flag = true;
+            } else if (lease_session_ == session_id) {
+                allowed_flag = true;
+            } else if (!token.empty() && token == lease_token_) {
+                allowed_flag = true;
+            } else {
+                allowed_flag = false;
+            }
+        }
+        run_lease_callbacks(callbacks);
+        return allowed_flag;
+    }
+
+    bool World::lease_current_info(std::string &holder_session, std::uint64_t &epoch,
+                                   std::uint32_t &remaining_ttl_ms) {
+        std::vector<std::function<void()>> callbacks;
+        bool active_flag = false;
+        {
+            std::lock_guard<std::mutex> lk(lease_mu_);
+            expire_if_needed_locked(callbacks);
+            const auto now = std::chrono::steady_clock::now();
+            active_flag = !lease_session_.empty() && now < lease_expiry_;
+            if (active_flag) {
+                holder_session = lease_session_;
+                epoch = lease_epoch_;
+                remaining_ttl_ms = static_cast<std::uint32_t>(
+                    std::max<std::int64_t>(1, std::chrono::duration_cast<std::chrono::milliseconds>(lease_expiry_ - now).count()));
+            } else {
+                holder_session.clear();
+                epoch = lease_epoch_;
+                remaining_ttl_ms = 0;
+            }
+        }
+        run_lease_callbacks(callbacks);
+        return active_flag;
+    }
+
+    bool World::lease_matches_token_epoch(const std::string &token, std::uint64_t epoch) {
+        std::vector<std::function<void()>> callbacks;
+        bool match = false;
+        {
+            std::lock_guard<std::mutex> lk(lease_mu_);
+            expire_if_needed_locked(callbacks);
+            const auto now = std::chrono::steady_clock::now();
+            match = !lease_session_.empty() && now < lease_expiry_ &&
+                    !token.empty() && token == lease_token_ && epoch == lease_epoch_;
+        }
+        run_lease_callbacks(callbacks);
+        return match;
+    }
+
+    void World::service_leases() {
+        std::vector<std::function<void()>> callbacks;
+        {
+            std::lock_guard<std::mutex> lk(lease_mu_);
+            expire_if_needed_locked(callbacks);
+            drain_lease_waiters_locked(callbacks);
+        }
+        run_lease_callbacks(callbacks);
+    }
+
+    int World::lease_next_timer_ms() {
         std::lock_guard<std::mutex> lk(lease_mu_);
         const auto now = std::chrono::steady_clock::now();
-        if (lease_session_.empty() || now >= lease_expiry_) {
-            lease_session_.clear();
-            lease_token_.clear();
-            lease_expiry_ = {};
-            return true; // 无人持有效租约时不限制写入（保留单客户端默认易用性）
+        auto min_tp = lease_expiry_;
+        bool has_timer = !lease_session_.empty() && min_tp.time_since_epoch().count() > 0;
+        for (const auto &w : lease_waiters_) {
+            if (!has_timer || w.deadline < min_tp) {
+                min_tp = w.deadline;
+                has_timer = true;
+            }
         }
-        if (lease_session_ == session_id) return true; // 持有者本 session 放行
-        if (!token.empty() && token == lease_token_) return true; // 显式持 token 放行
-        return false;
+        if (!has_timer) return -1;
+        const auto diff_ms = std::chrono::duration_cast<std::chrono::milliseconds>(min_tp - now).count();
+        if (diff_ms <= 0) return 0;
+        return static_cast<int>(std::min<std::int64_t>(diff_ms, 1000));
+    }
+
+    std::uint64_t World::add_lease_revoke_listener(std::weak_ptr<LeaseRevokeFn> listener) {
+        std::lock_guard<std::mutex> lk(lease_mu_);
+        const std::uint64_t id = next_lease_listener_id_++;
+        lease_listeners_[id] = std::move(listener);
+        return id;
+    }
+
+    void World::remove_lease_revoke_listener(std::uint64_t id) {
+        std::lock_guard<std::mutex> lk(lease_mu_);
+        lease_listeners_.erase(id);
     }
 
     void World::release_lease_for_session(const std::string &session_id) {
-        std::lock_guard<std::mutex> lk(lease_mu_);
-        if (lease_session_ == session_id) {
-            lease_session_.clear();
-            lease_token_.clear();
-            lease_expiry_ = {};
+        std::vector<std::function<void()>> callbacks;
+        {
+            std::lock_guard<std::mutex> lk(lease_mu_);
+            if (lease_session_ == session_id) {
+                const std::string old_session = lease_session_;
+                lease_session_.clear();
+                lease_token_.clear();
+                lease_expiry_ = {};
+                collect_revoke_locked(old_session, "session_closed", "", lease_epoch_, callbacks);
+            }
+            for (auto it = lease_waiters_.begin(); it != lease_waiters_.end();) {
+                if (it->session_id == session_id) {
+                    LeaseGrantResult res;
+                    res.granted = false;
+                    res.error_reason = "session_closed";
+                    res.error = "session closed before lease was granted";
+                    auto done_fn = std::move(it->done);
+                    callbacks.push_back([done_fn, res]() {
+                        if (done_fn) done_fn(res);
+                    });
+                    it = lease_waiters_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            drain_lease_waiters_locked(callbacks);
         }
+        run_lease_callbacks(callbacks);
     }
 
     std::uint64_t World::oldest_event_seq() const {
@@ -739,55 +1052,79 @@ namespace {
     bool World::invoke_action(std::string_view node_id,
                               std::string_view action, const Json &args,
                               Json &result, std::string &error,
-                              bool include_host_only) {
+                              bool include_host_only,
+                              std::string *out_reason) {
+        auto fail = [&](const char *reason) {
+            if (out_reason != nullptr) *out_reason = reason;
+            return false;
+        };
         const Node *target_node = node(node_id);
         if (target_node == nullptr ||
             (!include_host_only && target_node->host_only)) {
             error = "unknown node: " + std::string(node_id);
-            return false;
+            return fail("node_not_found");
         }
         if (std::ranges::find(target_node->actions, action) ==
             target_node->actions.end()) {
             error = "unsupported action: " + std::string(action);
-            return false;
+            return fail("action_unsupported");
+        }
+        // LAP 0.3: pre-validate arguments against action_details schema BEFORE
+        // invoking any handler so malformed calls never run side effects.
+        for (const ActionDetail &detail : target_node->action_details) {
+            if (detail.name != action) continue;
+            if (detail.arguments.is_object()) {
+                std::string schema_error;
+                if (!validate_schema(args, detail.arguments, "$", schema_error)) {
+                    error = "invalid action arguments: " + schema_error;
+                    return fail("schema_invalid");
+                }
+            }
+            break;
         }
         if (!action_handler_) {
             error = "no action handler";
-            return false;
+            return fail("handler_error");
         }
         if (!action_handler_(node_id, action, args, result, error)) {
             if (error.empty()) {
                 error = "action failed";
             }
-            return false;
+            return fail("handler_error");
         }
         return true;
     }
 
     bool World::invoke_command(std::string_view name, const Json &args,
-                               Json &result, std::string &error) {
+                               Json &result, std::string &error,
+                               std::string *out_reason) {
+        auto fail = [&](const char *reason) {
+            if (out_reason != nullptr) *out_reason = reason;
+            return false;
+        };
         const Command *descriptor = command(name);
         if (descriptor == nullptr) {
             error = "unknown command: " + std::string(name);
-            return false;
+            return fail("command_not_found");
         }
         if (!args.is_object()) {
             error = "invalid command arguments: arguments must be an object";
-            return false;
+            return fail("schema_invalid");
         }
-        if (!validate_schema(args, descriptor->arguments, "$", error)) {
+        if (descriptor->arguments.is_object() &&
+            !validate_schema(args, descriptor->arguments, "$", error)) {
             error = "invalid command arguments: " + error;
-            return false;
+            return fail("schema_invalid");
         }
         if (!command_handler_) {
             error = "no command handler";
-            return false;
+            return fail("handler_error");
         }
         if (!command_handler_(name, args, result, error)) {
             if (error.empty()) {
                 error = "command failed";
             }
-            return false;
+            return fail("handler_error");
         }
         return true;
     }

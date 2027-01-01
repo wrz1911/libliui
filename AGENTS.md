@@ -39,7 +39,7 @@
   ② `AUTHORIZE_AT_HELLO` 握手挂起人工审批（`handle_pending_hello` → `next_authorization` → `decide_authorization`，
   `DENY` 回 `-32001`，`ALLOW` 做 `decision.capabilities & requested` 只缩不放）；
   ③ Session 能力位与 Profile 门禁（生效能力 = Profile 固有 ∩ grant ∩ 请求 ∩ 批准交集，`hello` 后不可换 Profile，
-  方法缺能力位回 `-32001`）。测试 `agency.authorize`、`agency.authorize_hello` 覆盖。
+  方法缺能力位回 `-32010`，且先查能力位再查租约）。测试 `agency.authorize`、`agency.authorize_hello` 覆盖。
   **区分层级**：景的「可查看 / 工作区内修改 / full_access」三档权限按钮 + Landlock 沙箱，以及 Notepad 的设置三档开关，
   都是**宿主在 Grant 原语之上自选的 demo/政策呈现**，不是 Grant 定义本身。Grant 不声称对抗 root 的物理安全保证
   （交出 root 密码后协议「礼」防不住恶意），剩余安全制度交给时间与真实使用验证，不提前做死工程边界。
@@ -51,10 +51,10 @@
   Windows 仅保留评估，macOS 无限期延后。公共库语言与接口：`libliui_core`/`libliui_ui`/`libliui_agency` 等以 C ABI（`.h`）为二进制边界，
   C++26 封装（`.hpp`）为源码级 API；公共 C 头不得暴露 Wayland/Vulkan/systemd 类型，需同时通过 C11 与 C++26 编译。
 - **版本与 SOVERSION**：`CMakeLists.txt` 为 `project(libliui VERSION 0.1.0)`（`PROJECT_VERSION_MAJOR = 0`）。
-  - `SOVERSION = 1`（已因破坏性 ABI 单独升版）的 4 个库：`libliui_agency`、`libliui_agency_host`、`libliui_net`、`libliui_unix`；
+  - `SOVERSION = 2` 的 1 个库：`libliui_agency`（0.3 批次从 1 升 2：result 回调加 `out_error_message`、新增 `set_error_message`）；`SOVERSION = 1` 的 3 个库：`libliui_agency_host`、`libliui_net`、`libliui_unix`；
   - 其余公共库（`libliui_core`、`libliui_ui`、`libliui_agency_atspi`、`libliui_ui_agency`、`libliui_canvas_agency`、image/icons/desktop/tray/media_* 等）
     均 `SOVERSION ${PROJECT_VERSION_MAJOR}`（即 0）。生成 `.so` 文件名形如 `liblibliui_<name>.so.<N>`（双 `lib` 前缀）。
-- **协议版本**：Agency / LAP = **`libliui-agency/0.2`**（`hello` 强校验 protocol 与 `push/lease/diff/blob_chunk` features，0.1 回 `-32602`）；
+- **协议版本**：Agency / LAP = **`libliui-agency/0.3`**（`hello` 强校验 protocol 与 `push/lease/diff/blob_chunk` features，0.2/0.1 回 `-32602`）；
   `libliui-unixd` = **`libliui-unix/0.2`**（32 字节小端 `JUN2` 帧头 + JSON 控制 + 裸 payload，能力位 `mux/raw_payload/resume`，拒绝 0.1 NDJSON）。
 - **景存储 schema**：`examples/jing/session_store.cpp` 中 `session_schema_version = 5`（主库 `PRAGMA user_version`）、
   `archive_schema_version = 4`（归档库独立校验）；版本不符直接删旧库重建。
@@ -106,7 +106,7 @@
   删库只是架构未收敛迭代期对测试数据的简单手段，存储足够稳定后自然不再删库（见 PRINCIPLES §10.4）。
 - **凭证保护**：唯一必须保留的用户文件是登录凭证 `deepseek-account.json`（本机正式位置 `/home/wrz/.local/state/libliui/jing/deepseek-account.json`），
   **绝不删除它，绝不打印其 token，绝不提交进 git**。删库清理只针对 `jing.sqlite3*`、`jing-archive.sqlite3*` 等数据库文件。
-- **协议升级**：直接换协议版本串并在 `hello` 强校验版本与能力位/features（如 `libliui-unix/0.2`、`libliui-agency/0.2`），
+- **协议升级**：直接换协议版本串并在 `hello` 强校验版本与能力位/features（如 `libliui-unix/0.2`、`libliui-agency/0.3`），
   不符明确报错拒绝（LAP 为 `-32602`），同步修改 `scripts/lap`、全部客户端与测试。
 
 ## 5. 增量测试、LAP、桌面与进程红线
@@ -239,13 +239,13 @@
   systemd unit 用 `Delegate=yes` 且**不能同时配 `ProtectControlGroups=yes`**（后者使 cgroupfs 只读）；共享宿主 `/tmp` 需 `PrivateTmp=no` + `ReadWritePaths=/tmp`；
   本地景自管 cgroup 时调 `libliui_unix_internal_set_builtin_cgroup_enabled(0)` 防双套限制。
 
-### 6.5 Agency / LAP 0.2 与 World
+### 6.5 Agency / LAP 0.3 与 World
 - **队列与游标**：`resp_q`/`note_q` 分离、偏移读不 `erase(0,n)`；游标只在 peek → 入 `note_q` 后 `commit`；单条响应超 4MiB 只把该条换 `-32002` 错误响应不断连；
   积压 16MiB 高水位停该 fd `POLLIN`、4MiB 低水位恢复；`close_after_flush` 写完响应后 `shutdown(SHUT_WR)` 半关等 EOF/超时再 close。
 - **事件缺口通知**：journal 溢出必发 `observe.event` 且缺口类型放 `params.type = events.dropped`（附 `snapshot_required: true`），**不改顶层 method 名**（防误撞 `core.agency_world` 覆盖测试）。
-- **租约与并发参数位置**：`lease_token`（或 `token`）和 `expected_seq` 必须放在请求 **params 顶层**；非租约持有者写回 `-32003`（零副作用），`expected_seq` 不符回 `-32009`（`data` 带 `expected_seq`/`current_seq`）；
-  当前无租约持有者时写不受限；断连自动释放租约；当前代码未强校验 `lease_epoch`（目标 fencing 规则已定为「出示凭证即须带齐并匹配 token+lease_epoch」，随路线图 L2 落地，见 `docs/AI-FIRST-ALIGNMENT.md` §4.7）。
-- **多客户端协议测试写法**：LAP 0.2 有服务端主动推送通知，测试/压测客户端必须后台单 reader 线程按响应 `id` 路由请求（发送的 id 自增+组包+sendall 放同一把锁原子完成）。**id 绝不跨在途请求复用**（并发流共用 id 会互相吞事件，见 [embabel-agent #2247](https://github.com/embabel/embabel-agent/issues/2247)）；超时/取消只从 pending 表摘除对应 id，迟到的同 id 响应直接丢弃绝不投给新请求；带 `method` 的消息一律按通知/请求分流，绝不按「下一行必是响应」处理，
+- **租约与并发参数位置（0.3 已落地）**：`lease_token`（或 `token`）、`lease_epoch` 和 `expected_seq` 均放 **params 顶层**。**先查能力位（缺位回 `-32010`）再查租约**。fencing 硬规则：params 出现 `lease_token`/`token`/`lease_epoch` 任一就必须带齐 token 与非负 `lease_epoch` 且匹配当前有效租约，否则（含过期后出示旧凭证、即使当前无持有者）回 `-32003` `reason="stale_lease"`；完全不带凭证走默认规则（他人持有回 `-32003` `lease_held`，无人持有自由写）。`expected_seq` 不符回 `-32009`。`lease_acquire` 返回实际钳制后 `ttl_ms`（[1000,120000]）并支持非阻塞 FIFO `wait_ms`（超时回 `-32003` `lease_wait_timeout`，租约失效推 `lease.revoked`）。**所有错误 `data` 恒含 `retryable`/`hint`**；生命周期错误码 `-32011`。
+- **0.3 一次往返与输入无盲区**：`act`/`command` 响应含 `result`/`seq`/`time`/`semantic_changed`/`changes`/`visual_pending`，支持 `idempotency_key`（每 Session LRU 1024、TTL 60s，重发 `deduplicated:true`）；参数放 `args` 并在 handler 前做 schema（含 `items`）预检（失败 `-32602` 且 handler 0 调用）；`observe.snapshot` 只准 `include`/`since_seq` 键（支持 `diff` 增量与 `roles`），订阅 `diff:true` 默认只发精简 `params.diff`（`full_node:true` 才带 `changes`）；时钟动作发 `time.changed` 推 `seq`；人源键盘/指针/粘贴经 `schedule_agency_world_sync()` 合并 post 到主循环立即同步，无需 Agent 轮询。
+- **多客户端协议测试写法**：LAP 有服务端主动推送通知，测试/压测客户端必须后台单 reader 线程按响应 `id` 路由请求（发送的 id 自增+组包+sendall 放同一把锁原子完成）。**id 绝不跨在途请求复用**（并发流共用 id 会互相吞事件，见 [embabel-agent #2247](https://github.com/embabel/embabel-agent/issues/2247)）；超时/取消只从 pending 表摘除对应 id，迟到的同 id 响应直接丢弃绝不投给新请求；带 `method` 的消息一律按通知/请求分流，绝不按「下一行必是响应」处理，
   不能主线程边读边发导致把推送当响应或 id 撞车；`makefile` 阻塞读时主线程先 `sock.shutdown(SHUT_RDWR)` 再关，不直接 `f.close()`（死锁）。
 - **`blob.read` 响应 `id` 遮蔽已修复（2027-01-02）**：`protocol.cpp` 曾有局部 `const std::string id = params["id"]` 遮蔽请求 JSON-RPC `id` 导致 `blob.read` 响应顶层 `id` 变成 `"blob-1"`（按 id 路由的客户端必丢包超时）；已改为局部变量 `blob_id` 并恢复响应顶层 `id` 为请求 id。教训：协议分支内命名局部变量严禁复用外层请求 `id`/`seq` 等同名标识符。
 - **World 与边界**：`HOST_ONLY` 节点对 Agent 的 snapshot/describe/act/event 隐藏，但 AT-SPI 仍可见（审批面板保护宿主与 AT，但拥有 `input` 能力的 Agent 仍可按坐标点击，属已知边界）；
@@ -305,7 +305,7 @@
 - **当前下一阶段改进工作总图（先读这里知道下一步干什么）**：[`docs/AI-FIRST-ALIGNMENT.md`](docs/AI-FIRST-ALIGNMENT.md)——
   R1~R12 之后的差距清单（全部带 `文件:行号` 证据）与分批施工图（P0 项目自身先落实 Agent First：F1 测试门禁 → F2 `scripts/lap` 重构 → F3 testkit/复现包；随后 P1 LAP 0.3 转换层、P2 多会话地天泰、P3 Grant/Time）。批次进度以该文件第 3 节总表为准；
 - 当前各模块契约入口：[`docs/README.md`](docs/README.md)（文档地图）、[`docs/JING.md`](docs/JING.md)（景主书）、
-  [`docs/JING-OBSERVABILITY.md`](docs/JING-OBSERVABILITY.md)（日志/台账/对账/压测）、[`docs/AGENCY-PROTOCOL.md`](docs/AGENCY-PROTOCOL.md)（LAP 0.2）、
+  [`docs/JING-OBSERVABILITY.md`](docs/JING-OBSERVABILITY.md)（日志/台账/对账/压测）、[`docs/AGENCY-PROTOCOL.md`](docs/AGENCY-PROTOCOL.md)（LAP 0.3）、
   [`docs/UNIXD.md`](docs/UNIXD.md)（unixd 0.2）、[`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md)（尚未拍板的开放项）；
 - 项目仓库之外另有一份本地开放探讨笔记（**不入 git、非定稿规范**，记录了 AI First、地天泰、转换层、Grant 与删库讨论的原始对话脉络；正式原则以 `docs/PRINCIPLES.md` 为准）：
   `/home/wrz/notes/景-哲学与实现-地天泰-开放探讨记录.md`。

@@ -1,6 +1,6 @@
 # libliui Agency Protocol（LAP）
 
-> 状态：**线协议版本 libliui-agency/0.2（可运行实现，hello 强校验版本串）**。公共 C ABI、`Grant`、stdio/UDS 传输、
+> 状态：**线协议版本 libliui-agency/0.3（可运行实现，hello 强校验版本串，拒绝 0.2/0.1）；`libliui_agency` C ABI SOVERSION 2**。公共 C ABI、`Grant`、stdio/UDS 传输、
 > 运行期 hello 授权审批、暂停/步进时间与 Linux AT-SPI 投影均已实现并通过
 > 测试（含真实 AT-SPI D-Bus 总线客户端测试），见下方实现状态。
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。本文把“Agent 友好”和“无障碍”统一为
@@ -99,8 +99,7 @@
   字段、策略与验收见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md) §5。
 
 公共 C ABI 通过 `libliui_agency_session_handle_json` 提供传输无关的 JSON-RPC
-入口；stdio/UDS 是当前的无头与本地开发传输。当前线协议版本为 `libliui-agency/0.2`（实验期允许破坏性演进并同步升协议号），实现会按
-上述顺序补齐。
+入口；stdio/UDS 是当前的无头与本地开发传输。当前线协议版本为 `libliui-agency/0.3`（实验期允许破坏性演进并同步升协议号），公共库 `libliui_agency` 为 `SOVERSION 2`（`libliui_agency_host` 仍为 `SOVERSION 1`）。
 
 本地 LLM 入口使用 `scripts/lap`（Python 标准库，仅客户端、不是第二协议）：
 - **安全状态与显示默认**：`lap run` 及所有 `--app` 短会话/`session --app`
@@ -297,11 +296,25 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 {"jsonrpc":"2.0","id":1,"method":"observe.snapshot","params":{}}
 ```
 
+### `0.3` / `libliui_agency` `SOVERSION 2` 变更说明（2027-01-02，L1+L2 批次）
+
+本次为**一次性破坏性协议与 ABI 跃迁**（不保留 `0.2` 双栈或旧签名 shim）：
+
+- **线协议**：`libliui-agency/0.2` → **`libliui-agency/0.3`**；`session.hello` 只接受 `0.3`，传 `0.2`/`0.1` 一律 `-32602`；
+- **C ABI 破坏点**（仅升 `libliui_agency` 的 `SOVERSION` 1 → **2**，`project(VERSION)` 仍为 `0.1.0`，`libliui_agency_host` 头与符号未变、`SOVERSION` 保持 1）：
+  1. `libliui_agency_action_result_fn` 与 `libliui_agency_command_result_fn` 签名末尾各增加出参 `char **out_error_message`；
+  2. 新增导出函数 `libliui_agency_world_set_error_message(libliui_agency_world *world, const char *message)`；
+  3. 头快照与符号快照（共 64 个导出符号）已同步，`docs/LLM-API-INDEX.md` 已由脚本重新生成。
+- **为什么改 / 调用方怎么改**：0.2 的 result 回调在非 `OK`（非 `UNSUPPORTED`）时直接丢弃回调写的文本，只回固定粗词，Agent 拿不到真实失败原因。0.3 调用方改为：
+  - 失败时由回调分配（`malloc`）UTF-8 原因字符串赋给 `*out_error_message`（或调 `libliui_agency_world_set_error_message(world, msg)`），返回非 `OK` 结果码；Agency 读取后统一 `free`，**把原文放进 JSON-RPC `error.message`**（优先级：`out_error_message` → `set_error_message` 文本 → 非 `{` 开头的 `*out_result_json` 兜底文本），并回 `data.reason="handler_error"`；调用方不再自行释放这两个出参；
+  - `LIBLIUI_RESULT_UNSUPPORTED` 仍表示「本路由不处理，尝试下一个路由」，不视为失败；`LIBLIUI_RESULT_OK` 时 `*out_result_json` 照常传 `malloc` 的 JSON 结果字符串（`NULL` 视为 `{}`）。
+  - 重新编译所有链接 `libliui_agency` 的二进制（SONAME 变为 `liblibliui_agency.so.2`）。
+
 ## 4. Session 与授权
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"session.hello","params":{
-  "protocol":"libliui-agency/0.2",
+  "protocol":"libliui-agency/0.3",
   "profile":"agent",
   "capabilities":["observe","act"],
   "client":{"name":"example-agent","version":"0.1"}
@@ -312,7 +325,7 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 ```json
 {"jsonrpc":"2.0","id":1,"result":{
-  "protocol":"libliui-agency/0.2",
+  "protocol":"libliui-agency/0.3",
   "session":"s-17",
   "mode":"live",
   "profile":"agent",
@@ -322,8 +335,8 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 }}
 ```
 
-0.2 起线协议版本串为 `libliui-agency/0.2`（hello 强校验，0.1 或其它版本一律返回
-`-32602` 明确拒绝，不保留 0.1 兼容栈）。`params.features` 为可选协议能力数组，支持
+线协议版本串为 `libliui-agency/0.3`（hello 强校验，`0.2`、`0.1` 或其它版本一律返回
+`-32602` 明确拒绝，不保留旧版本兼容栈）。`params.features` 为可选协议能力数组，支持
 `push`（订阅主动推送）、`lease`（写租约）、`diff`（字段级 diff）、`blob_chunk`
 （blob 分块读取）；未知 feature 返回 `-32602`，hello result 的 `features` 返回服务端
 支持列表。
@@ -338,13 +351,12 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 - 公共 C ABI 用 `libliui_agency_grant` 在 Session 创建时给出 `profiles` 与
   `capabilities`：Profile 必须是 grant 允许的 `agent`/`at` 之一；实际能力是
   Profile 固有范围与 grant 能力位的交集。`session.hello` 之后不能切换 Profile，
-  未 `hello` 前除 `session.close` 外的方法被拒绝。
+  未 `hello` 前除 `session.close`/`session.hello` 外的方法被拒绝并返回 `-32011`（`data.reason="not_initialized"`）；重复 `hello` 返回 `-32011`（`already_initialized`）；`session.close` 后再发请求返回 `-32011`（`session_closed`）。
 - `session.hello` 可带可选 `capabilities` 数组，客户端只请求这些能力；未知
   名称返回 `-32602`。实际能力是 Profile 固有范围、Session grant 与请求集合的
   交集；请求了 Profile/grant 不提供的能力位会被静默裁掉，客户端以响应的
   `capabilities` 为准。
-- 方法缺少所需能力时返回 `-32001`；例如 AT Profile 即使拿到 grant 的全部位，
-  也没有原始 input。`session_create` 是开发者全权限入口；
+- 方法缺少所需能力时返回 **`-32010`**（`data.reason="capability_denied"`，含 `required_capability` 与 `session_capabilities`），**先查能力位再查写租约**；例如 AT Profile 即使拿到 grant 的全部位，也没有原始 input。`session_create` 是开发者全权限入口；
   `session_create_with_grant` 用于用户授权后的运行期 Session。
 - Agent 与 AT 的授权彼此独立；它们共享 World，不共享信任。
 
@@ -497,104 +509,91 @@ Agent 身上的脚镣。这里只保留权利与义务的说明；至于某种�
 
 ### `describe`
 
-返回协议版本、Profile、节点角色、命令清单、参数 schema、方法清单和示例。
-它不是“给人类看的自述”，而是给 Agent 做接口检查的 manifest。
+返回协议版本、Profile、节点角色、命令清单、参数 schema、**结构化方法清单 `methods`** 和示例。
+它不是“给人类看的自述”，而是给 Agent 做接口检查与参数构造的唯一自描述 manifest。
 
-开发者对 Agent 说“帮我看一下这个程序的接口调用是不是很简单”时，Agent 的
-第一步就是读 `describe`，然后用 `observe` + `act` 做一个最小操作，再判断
-动作是否正交、是否需要坐标或隐式约定。
+- 0.3 起 `result.methods` 为**结构化对象数组**（不再是不透明字符串数组），固定包含 16 个 LAP 方法，每项含 7 个字段：
+  - `name`（方法名，如 `"act"`）、`description`（一句话用途与关键参数容器提示）；
+  - `params_schema`（JSON Schema 对象，精确声明参数键、类型、required 与枚举/范围）；
+  - `required_capability`（所需能力位字符串或 `null`，如 `"observe"`/`"act"`/`"command"`）；
+  - `lease_required`（布尔，标识是否受写租约门禁约束）、`errors`（该方法可能返回的错误码数组）、`example`（可直接参照的请求 `params` 示例对象）。
+- `describe` 支持可选 `params.include` 过滤：
+  - 字符串数组：只保留列出的顶层字段（始终保留 `protocol`）；
+  - 对象 `{"methods":["act","describe"], "fields":["methods","commands"]}`：`methods` 按方法名筛选 `methods` 子集，`fields` 筛选 manifest 顶层字段（始终保留 `protocol`）。
+- 节点自带动作参数 schema 也在 `describe` / 快照节点的 `action_details` 中给出（每项 `{name, description, arguments, example}`）。标准 UI 动作（`libliui_ui_agency` 投影与景统一 `set_node` 入口已补齐）的 `action_details.arguments` 明确给出 `set_text` → `required:["text"]`（`args.text` 字符串）、`set_text_selection` → `required:["caret","anchor"]`（非负整数）、`set_value` → `required:["value"]`（数值），`scroll` 给出宽松 schema，不再要求 Agent 猜参数容器。
 
 ### `observe.snapshot`
 
-参数：
+读取 World 全量快照或 `since_seq` 增量差异。
 
-```json
-{"include":["nodes","commands","focus"]}
-```
-
-返回一个 World 快照。`include` 可省略；省略时返回完整 World。0.2 起 `include`
-除字符串数组外也接受对象 `{"fields":[...],"node_ids":[...],"prefixes":[...],"commands":false}`：
-`fields` 为节点字段白名单（过滤后每个节点至少保留 `id`），`node_ids`/`prefixes`
-按节点 id 精确/前缀筛选节点，`commands:false` 不返回命令列表。图像不混在
-快照里，使用 `render.snapshot` 单独请求，避免每次状态读取都携带像素。
+- **严格参数键**：`params` 顶层**只允许** `include` 和 `since_seq` 两个键；出现任何未知键（例如把 `node_id` 放在顶层）立即返回 `-32602`，`data` 附 `field`、`received` 与 `supported_keys: ["include","since_seq"]`。
+- **`include`** 为过滤对象（若传数组则视为字段白名单 `fields`），允许的子键为：
+  - `fields`（字符串数组）：节点字段白名单，过滤后每个节点**只含 `id` 和 `fields` 中列出的字段**；
+  - `node_ids`（字符串数组）/ `prefixes`（字符串数组）/ `roles`（字符串数组，0.3 新增）：筛选节点 id 精确匹配、前缀匹配或 `role` 匹配的节点；**节点过滤会自动保留祖先链**，使返回树中每个保留节点的 `parent` 引用都能在本次 `nodes` 列表内解析闭合（若同时指定了 `include.fields`，字段同样按白名单裁剪，因此需要读 `parent` 时应在 `fields` 中包含 `"parent"`）；
+  - `commands`（布尔，`false` 时返回 `commands: []`）。
+  - `include` 内含上述 5 个之外的未知键同样返回 `-32602` 并附 `supported_keys`。
+- **`since_seq`**（非负整数，0.3 新增）：基于有界事件日志计算 `(since_seq, current_seq]` 的增量：
+  - 未跨越日志最旧边界时返回：`{"mode":"diff","base_seq":<since_seq>,"seq":<current_seq>,"changes":[...],"removed_ids":[...],"time":...}`（`changes` 元素为 `{target,type,fields}`，`removed_ids` 为期间被移除的节点 id 数组；同受 `include` 过滤）；
+  - 跨越了事件日志裁剪边界（`base_seq+1 < oldest_event_seq`）时**不返回误导性残缺 diff**，明确返回：`{"mode":"resync_required","reason":"journal_compacted","base_seq":...,"seq":...,"oldest_seq":...}`，客户端收到此模式后必须改拉一次不带 `since_seq` 的全量 `observe.snapshot` 重同步。
+- 不带 `since_seq` 且不带 `include` 时返回完整快照（`seq`、`time`、`nodes`、`commands` 等）。图像不混在快照里，使用 `render.snapshot` 单独请求，避免每次状态读取都携带像素。
 
 ### `observe.subscribe` 与 `observe.unsubscribe`
 
 订阅事件。可选参数：`after_seq`（从指定事件序号之后开始回放/订阅，省略则从当前最新序号起）、
-`include`（同 `observe.snapshot` 的过滤对象，作用于推送事件里的节点/字段）、`diff:true`
-（在 `observe.event` 的 `params.diff` 中附带字段级前后值差异，并受 `include.fields` 过滤）。
-0.2 起订阅为**真主动推送**：响应先确认订阅，之后服务器在事件产生时立即向客户端
-推送 `observe.event` notification，不再依赖「下次响应捎带」。
+`include`（过滤对象，同 `observe.snapshot` 的 `include`）、`diff`（布尔）、`full_node`（布尔，0.3 新增）。
 
-0.2 多客户端 server 传输保证：
+0.3 订阅推送语义：
+- **真主动推送**：响应先确认订阅并返回当前游标 `seq`，之后服务端在事件产生时主动向客户端推送 `observe.event` notification（客户端必须用后台 reader 按 `id` 路由响应、把无 `id` 带 `method` 的消息交给通知队列）。
+- **目标过滤与游标推进**：对 `node.changed` / `node.added` / `node.removed` 事件按 `include.node_ids` / `prefixes` / `roles` / `fields` 匹配过滤，不匹配的节点事件不发出，但**本地游标照常前进**（被过滤事件不会造成后续 `events.dropped` 假缺口）。
+- **精简 diff（0.3）**：当 `diff:true` 且事件为 `node.changed` 时，默认只推送精简字段：
+  `params` 只含 `{seq, time, type, target, diff}`（其中 `diff` 是本次变更的 `{字段名: 新值}` 映射对象，受 `include.fields` 过滤），**不再附 `changes` 全量节点负载**；
+  只有显式传 `full_node:true` 时才额外附带 `changes`。实测相同文本变更下精简 `diff:true` 推送字节数不到 `full_node:true` 的一半。非 `node.changed` 事件或 `diff:false` 时仍带 `changes`。
+- **时钟事件**：`time.control` 的 `pause`/`resume`/`step`/`set_rate` 在 0.3 会写入一条 `type:"time.changed"` 事件并推进 `seq`，订阅者能实时收到时钟变化。
+- **队列、背压与断连（沿用 R11 机制，0.3 不变）**：
+  - 每个连接使用**独立响应队列 `resp_q` 与通知队列 `note_q`**（响应优先写出）；通知游标仅在通知真正进入出站队列后才推进（peek → 入队 → commit，0.3 对被过滤事件同样推进游标）；
+  - 队列积压采用高/低水位迟滞：总字节超 16 MiB 高水位暂停该 fd 的读，降到 4 MiB 低水位恢复，形成内核背压而不静默丢响应；
+  - `session.close` 等 `close_after_flush` 场景写完已排队响应后 `shutdown(SHUT_WR)` 半关写，读到 EOF 或超时（无进展 5s / 绝对 15s）再关闭。
 
-- 每个连接使用**独立响应队列与通知队列**（响应优先写出，避免通知洪峰饿死 RPC 响应），
-  通知游标仅在通知真正进入出站队列后才推进（peek→入队→commit），不再出现「游标已推进
-  但通知被静默丢弃」的漂移；
-- 队列积压采用高/低水位迟滞：通知与响应总字节超 16 MiB 高水位时暂停该 fd 的内核读
-  （去掉 `POLLIN`/`recv`），降到 4 MiB 低水位以下恢复，利用 Unix socket 内核缓冲形成
-  背压而不丢响应；
-- 连接断开或 `close_after_flush`（如 `session.close`）时停止接收新请求、写完已排队响应后
-  `shutdown(SHUT_WR)` 半关写并读到 EOF 或超时（无进展 5s / 绝对 15s）再关闭；
-- 客户端如需纯推送，必须使用按 `id` 匹配响应的后台 reader 循环（推送 notification 无 `id`，
-  不能按「下一行必是响应」读取）。
-
-`observe.unsubscribe` 取消当前 Session 的事件订阅（幂等）。
-
-推送的 notification 形如：
+推送的 `diff:true` notification 形如：
 
 ```json
 {"jsonrpc":"2.0","method":"observe.event","params":{
-  "seq":43,
-  "time":1291.0,
-  "type":"node.changed",
-  "target":"editor",
-  "changes":{"value":"hello\n世界!"}
+  "seq":43,"time":1291.0,"type":"node.changed","target":"editor",
+  "diff":{"value":"hello 世界!"}
 }}
 ```
 
-0.2 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.changed`、
-`text.changed`、`command.finished`、`time.changed`。事件和快照使用同一个
-`seq`，客户端可以先快照后订阅，并忽略 `seq` 不大于快照的事件。
+`observe.unsubscribe` 取消当前 Session 的事件订阅（幂等）。事件类型包括 `node.added`、`node.removed`、`node.changed`、`focus.changed`、`text.changed`、`command.finished`、`time.changed`、`events.dropped` 等。事件和快照使用同一个 `seq`，客户端可以先快照后订阅（传 `after_seq` = 快照 `seq`），并忽略 `seq` 不大于快照的事件。
 
-事件日志有界（当前约 8 MiB 序列化预算、最多 32768 条）：更旧的事件会从日志中
-裁剪并折叠进回放基线。若订阅游标落后于最旧保留事件，服务器先发送一条
-`type:"events.dropped"` 的 `observe.event`（`seq` 为缺口末序号，`changes` 为
-`{"from_seq":…,"to_seq":…,"snapshot_required":true}`），随后发送仍保留的事件；
-客户端收到 `events.dropped` 后必须重新 `observe.snapshot` 重同步。`events.dropped` 只说明
-日志缺口，不改变 World 状态。
+事件日志有界（当前约 8 MiB 序列化预算、最多 32768 条）：更旧的事件会被裁剪并折叠进回放基线。若订阅游标落后于最旧保留事件，服务器先发送一条 `type:"events.dropped"` 的 `observe.event`（`params.seq` 为缺口末序号，`params.changes` 为 `{"from_seq":…,"to_seq":…,"snapshot_required":true}`，`params.target` 为空字符串），随后发送仍保留的事件；客户端收到 `events.dropped` 后必须重新 `observe.snapshot` 重同步。
 
 ### `act`
 
-语义动作，不依赖鼠标坐标：
+语义动作，不依赖鼠标坐标。参数键为 `node`（字符串节点 id）、`action`（动作名）、可选 `args`（**参数对象**，默认 `{}`）与可选 `include` / `idempotency_key`：
 
 ```json
 {"jsonrpc":"2.0","id":9,"method":"act","params":{
-  "node":"editor","action":"set_text_selection","args":{"caret":0,"anchor":5}
+  "node":"editor","action":"set_text","args":{"text":"hello"}
 }}
 ```
 
-动作由 Node 的 `actions` 声明。约定动作集合：
+- **参数容器与预检（0.3）**：动作参数一律放在 `args` 对象内（`set_text` 传 `args.text`，**不是** `args.value` 或顶层 `text`）。`act` 参数缺 `node`/`action` 或类型不对回 `-32602`（`data` 附 `field`/`expected`/`supported_keys:["node","action","args","include"]`）。若节点的 `action_details` 为该动作声明了 `arguments` JSON Schema（含 `required`/`properties`/`type`/`enum`/`minimum`/`items` 数组元素校验等），World 在调用宿主 handler **之前**先执行 schema 预检：不合法返回 `-32602`（`data.reason="schema_invalid"`、`data.field="args"`、`data.message` 写明具体字段错误），**handler 调用次数为 0**。schema 不隐式设置 `additionalProperties:false`，不会误伤多带附加参数的宿主 handler。
+- **节点/动作错误（`-32001`）**：节点不存在回 `data.reason="node_not_found"`（`retryable:true`，提示先拉快照查当前 id）；动作未在该节点声明回 `data.reason="action_unsupported"`（提示读 `node.actions` / `node.action_details`）。
+- **内嵌变更响应（0.3 一次往返闭环）**：成功时 `result` 统一为：
 
-- `focus`
-- `invoke`
-- `set_value`
-- `set_text`
-- `set_text_selection`
-- `scroll`
-- `set_checked`
+  ```json
+  {"result":{"ok":true},"seq":42,"time":1291.0,"semantic_changed":true,
+   "changes":[{"target":"editor","type":"node.changed","fields":{"value":"hello"}}],
+   "visual_pending":true}
+  ```
 
-动作全部进入应用的同一套状态机、撤销栈、焦点和无障碍路径；不能有“Agent
-专用旁路”。动作结果当前返回 `{"result":..., "seq":..., "time":...}`；失败返回 JSON-RPC 错误
-（当前多数归 `-32001`，改进计划见 `AI-FIRST-ALIGNMENT.md` CV-05）。
+  其中 `result` 为 handler 返回的自定义结果对象，`seq`/`time` 为 handler 执行后的 World 序号与逻辑时间，`changes` 为本次调用产生的新事件整理出的受影响节点变化（可用 `params.include` 过滤字段），`semantic_changed` 表示 `changes` 是否非空，`visual_pending` 在非无头且语义变化时提示像素帧可能尚未完成重绘。
+  **契约改为「语义确认当场从响应读，视觉确认按需 `render.snapshot`」**——不再要求 Agent 在每次 `act` 后强制再拉一次 `observe.snapshot` 来确认文本/状态是否改变。
+- **宿主契约**：action handler 返回前必须把改变的公共语义同步进 World。景（`libliui_jing`）的节点 handler 在返回前已同步执行 `app->sync_world()`；通用 UI 投影宿主 `preview` 在 `act` handler 返回前同步排空 `Ui` 的 `request_text`/`request_value`/`request_activate` 等下一帧请求队列并执行一次纯 CPU 的 `ui.begin`…`ui.end()`（触发 `AutoProjection` 立即把新值写入 World，不嵌套跑 Vulkan present），因此两者 `act` 响应内嵌的 `changes`/`semantic_changed` 都真实反映刚完成的修改。
+- **`idempotency_key`（0.3 新增）**：可选字符串（1~128 字符），在 `act`/`command`/`input.inject` 上生效。每个 Session 独立维护有界 LRU（容量 1024 条、TTL 60 秒）：同 Session 相同 key 重发时不执行 handler，直接返回首次缓存的 `result` payload 并附加 `"deduplicated": true`，JSON-RPC 响应顶层 `id` 始终回显**当前这次请求**的 `id`。超过 128 字符回 `-32602`。
+- **人源输入不再有无 `seq` 盲区（L2-5 已落地）**：在景 GUI 中，人类真实键盘（`App::handle_key`）、指针（`App::handle_pointer`）、粘贴（`App::handle_paste`）以及所有调用 `App::request_frame()` 的交互路径，在处理结束时都会调用 `App::schedule_agency_world_sync()`。该方法复用既有的 `agency_poll_posted_` 原子位合并去重（每个事件循环回合最多 post 一次），把 `agency_poll_task` post 到 UI 主循环 `sd_event` 执行：若 `world_dirty_` 为真则立即 `sync_world()`（推进 `seq`、产生 `node.changed` 事件），并执行 `libliui_agency_host_tick` 立即把订阅推送发给客户端。**人敲键盘/点击不再需要 Agent 先戳 Agency socket 才触发同步**，订阅者被动即可收到人源输入引起的公共语义变化。方案取舍：协议采用「人源输入改变公共状态时同步并推 `seq`」这一条统一规则，不引入第二套 `expected_human_seq` 计数器。
 
-宿主契约：action handler 返回前应把改变的公共语义同步进 World；响应里的
-`seq` 是 handler 返回后的 World 序号。当前 `0.2` 中，`act` 成功只说明 handler
-没有报错，不代表界面已完成重绘或语义已同步投影——若 handler 等下一帧才投影，
-返回的 `seq` 可能与动作前相同，因此当前版本 Agent 需再用 `observe.snapshot` /
-`render.snapshot` 校验效果。响应内嵌本次语义变更（一次往返确认）已列入
-[`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md) L2 计划，尚未在 `0.2` 实现。`time.control` 只驱动 World 时间，使用独立墙钟
-的动画/计时器不会被暂停；宿主应把应用时间源接到 World 时间。
+动作全部进入应用的同一套状态机、撤销栈、焦点和无障碍路径；不能有“Agent 专用旁路”。动作执行失败不回滚已发生的副作用。`time.control` 只驱动 World 时间，使用独立墙钟的动画/计时器不会被暂停（见 `time.control` 节）。
 
 ### `input.inject`
 
@@ -753,6 +752,10 @@ Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
 }}
 ```
 
+- 参数为 `name`（非空字符串）和可选 `args`（对象，默认 `{}`）。World 在调用宿主 command handler 前按命令注册的 `arguments` JSON Schema 预检（同样校验 `items` 等元素约束），失败返回 `-32602`（`data.reason="schema_invalid"`）且 handler 调用次数为 0。
+- 未注册的命令名返回 `-32001`（`data.reason="command_not_found"`，附 `command` 名与 `hint`）。
+- 响应与 `act` 一致为 `{result, seq, time, semantic_changed, changes, visual_pending}`；同样支持 `idempotency_key`（幂等命中回 `deduplicated:true` 且不重复执行命令副作用）。
+
 ### `time.control`
 
 ```json
@@ -761,8 +764,8 @@ Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
 }}
 ```
 
-动作：`pause`、`resume`、`step`、`set_rate`、`replay`。
-`step` 当前参数为 `{"ms":16}`（代码当前对 `frames` 返回 `-32001`，尚未实现）。
+动作：`pause`、`resume`、`step`、`set_rate`、`replay`（未知 action 一律返回 `-32602`，`data.reason="unknown_action"` 并附 `expected` 列表与 `received`）。
+`step` 当前参数为 `{"ms":16}`（必须提供有限非负 `ms`，缺 `ms` 返回 `-32602`；传 `frames` 参数明确返回 `-32602`，`data.reason="unsupported_parameter"` 并提示改用 `ms`）。
 **当前实现的真实边界（`0.2` 核实）**：`pause`/`step` 只控制 `World` 内部逻辑时钟 `time_ms_`
 与消费该时钟的少量宿主逻辑（如景的滚动动画）；`sd_event` 定时器、Wayland 帧回调、
 HTTP/模型超时与重试退避、shell 超时均使用真实单调时钟，**不会**被 `pause` 暂停；
@@ -770,9 +773,7 @@ HTTP/模型超时与重试退避、shell 超时均使用真实单调时钟，**�
 这些问题与后续修复计划见 [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md)（TM-01、P3-T）。
 无头实例默认从暂停状态开始；运行实例默认随事件循环运行。
 `step` 的 `ms` 与 `set_rate` 的 `rate` 必须是有限非负数，否则返回 `-32602`。
-响应包含 `time`、`paused`、`rate` 与 `seq`；`seq` 与其他请求响应一致；但当前实现中
-`pause`/`resume`/`step`/`set_rate` 不推进 `seq` 也不发送事件（`replay` 为只读重建），
-订阅者不会收到时间变更通知（改进计划见 `AI-FIRST-ALIGNMENT.md` CV-03、L2）。
+响应包含 `time`、`paused`、`rate` 与 `seq`；`seq` 与其他请求响应一致。0.3 起 `pause`/`resume`/`step`/`set_rate` **会写入 `time.changed` 事件并推进 `seq`**（事件 `target` 为 `"clock"`，`changes` 含 `action`/`time`/`paused`/`rate`），订阅者会立即收到 `time.changed` 推送；`replay` 为只读重建不推进 `seq`。（注：`rate=0` 时 `step` 归零与逻辑钟平滑推进属后续 P3-T 项，尚未在本批修改。）
 
 `replay` 是对 **World 公共语义时间线**的只读确定性回放，不会回退应用的
 内部状态，也不会修改当前 World：
@@ -934,20 +935,21 @@ available/implemented 与缓存，不新增权限也不改变 observe/input 的
 
 ### `session.lease_acquire` 与 `session.lease_release`
 
-0.2 写租约（多客户端写互斥与乐观并发）：
+0.3 写租约（多客户端写互斥、fencing 凭证与 FIFO 协调）：
 
-- `session.lease_acquire` 参数 `{"ttl_ms":30000}`（可选，默认 30000ms）。成功后返回
-  `{"token":"<32hex>","lease_token":"<32hex>","lease_epoch":N,"ttl_ms":30000}`
-  （`token` 与 `lease_token` 同值）。租约由服务端 `steady_clock` 计时，过期自动失效；
-  Session 断开或销毁时自动释放本 Session 持有的租约。
-- `session.lease_release` 参数可省略或带 `{"lease_token":"..."}`（本会话持有租约时
-  自动使用本会话 token 释放）。
-- 写方法（`act`、`input.inject`、`input.desktop`、`command`、`time.control` 非 replay）门禁：
-  **当前无有效租约持有者时不限制任何 Session 写**（单客户端默认零摩擦）；一旦有 Session
-  持有有效租约，其它 Session 写操作必须在 `params` 顶层携带匹配的 `lease_token`（或 `token`），
-  否则返回 `-32003`（副作用发生前拒绝，处理器不执行）。
-- 可选乐观并发参数 `params.expected_seq`（非负整数）：提供时若当前 World `seq` 不等于
-  `expected_seq`，返回 `-32009`（`data` 含 `expected_seq` 与 `current_seq`），不执行写。
+- **`session.lease_acquire` 参数与返回**：
+  - `ttl_ms`（可选，默认 30000）：租约时长，服务端钳制到 **[1000, 120000]** 毫秒区间；返回的 `ttl_ms` 与 `expires_in_ms` 都是**实际钳制后的真实值**（例如请求 `ttl_ms:999999` 返回 `120000`）。
+  - 成功立即获得时返回：`{"token":"<hex>","lease_token":"<hex>","lease_epoch":N,"ttl_ms":实际毫秒,"expires_in_ms":实际毫秒}`（`token` 与 `lease_token` 同值；同 Session 重复 acquire 续约时保持会话既有 token，过期后重新 acquire 生成新 token 并递增 `lease_epoch`）。租约按 `steady_clock` 计时，过期自动失效；Session 断开/销毁/`session.close` 时自动释放本 Session 持有的租约。
+  - **`wait_ms` 非阻塞排队（0.3）**：可选参数 `wait_ms`（毫秒）。当租约正被他人持有时，若带 `wait_ms > 0`，请求**不会阻塞**服务端事件循环：该请求进入 FIFO 等待队列（`World` 维护 `lease_waiters_`），同步路径不产生空响应；租约释放或过期时按入队顺序授予最早等待者，授予结果通过服务端异步响应通道发给该等待者（携带**原请求的 `id`**）；若等待超过 `wait_ms` 仍未获得租约，服务端主动向该等待者发送错误响应：`-32003`，`data.reason="lease_wait_timeout"`（附 `current_seq`、`retryable:true` 与 `hint`）。不带 `wait_ms` 时他人持租约立即返回 `-32003` `lease_held`。
+- **`lease.revoked` notification（0.3）**：当某 Session 持有的租约被释放或到期失效时，服务端向**原持有者 Session 的连接**主动发送通知：
+  `{"jsonrpc":"2.0","method":"lease.revoked","params":{"reason":"released"|"expired"|...,"new_holder":"<新持有者或空串>","lease_epoch":N}}`。旧持有者收到后应立即停止携带旧凭证写入。
+- **`session.lease_release`**：参数可省略或带 `{"lease_token":"..."}`（本会话持有租约时自动释放本会话租约）。
+- **写门禁与 fencing 硬规则（0.3，适用于 `act`/`input.inject`/`input.desktop`/`command`/`time.control` 非 replay）**：
+  1. **先查能力位**：Session 缺少该方法所需能力位时一律先回 `-32010`（即使租约被他人持有也回 `-32010` 而非 `-32003`）。
+  2. **fencing 凭证规则（§4.7 拍板）**：写请求 `params` 顶层**只要出现了 `lease_token`/`token` 或 `lease_epoch` 中任意一个键**，就必须同时带齐这两个键，且 `lease_token` 等于当前有效租约的 token、`lease_epoch` 等于当前有效 `lease_epoch`——少带一个、值不匹配、或租约已过期（即便此刻没有任何持有者）出示旧凭证的，**一律在副作用发生前返回 `-32003`，`data.reason="stale_lease"`**（附最新 `current_seq` 和提示重新 `lease_acquire` 的 `hint`）。
+  3. **完全不带租约凭证的默认规则**：请求里完全不带上述三个凭证键时，若当前无有效租约持有者则**自由写**（单客户端零摩擦）；若当前有他人持有的有效租约，则返回 `-32003`，`data.reason="lease_held"`（附 `holder_session_id`、`remaining_ttl_ms`、`retryable:true`）。`lease_token`/`lease_epoch`/`expected_seq` 均放在 `params` **顶层**。
+  4. **乐观并发 `expected_seq`**：可选非负整数，提供时若当前 `World.seq != expected_seq` 返回 `-32009`（`data` 含 `expected_seq`、`current_seq`），不执行写。
+  5. `scripts/lap` 客户端已支持租约缓存：取到租约后自动在后续写请求中同时注入 `lease_token` 与 `lease_epoch`，天然满足 fencing 规则。
 
 ### `session.close`
 
@@ -1027,26 +1029,28 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 
 ## 8. 一致性与错误
 
-- 一个 World 只有一个公共语义序列；每个状态只有一个所有者，屏幕、AT、
-  Agent 不各自保存另一份权威副本。所有者同步进 World 的内容构成带 `seq`
-  的公共视图；未被投影的内部状态不在公共视图内。
-- 每个快照绑定 `seq`；动作、输入、事件按 `seq` 可排序；输入和动作在应用
-  线程上串行生效。
-- 同一个 server 的多个 session 共享一个 World；服务端单线程按 poll/连接
-  顺序完整串行处理请求（内部写锁串行化跨 fd 读写），后写覆盖前写，不提供跨请求事务。
-  响应中的 `seq` 是判断请求顺序与快照是否过期的权威；多个 server 或外部并发写入不在
-  保证内。0.2 起针对多自动化客户端并发写提供**可选**写租约与 `expected_seq`（见
-  `session.lease_acquire`）：默认无人持租约时保持自由写；需要互斥的客户端先取租约，
-  需要跨多个副作用原子性的仍由宿主提供显式原子命令。
-- 语义动作必须经过与人类操作相同的状态机、焦点和输入仲裁；不得有 Agent
-  专用逻辑。
-- 未知方法：JSON-RPC `-32601`；参数错误（含 0.1 版本或未知 `features` 的 hello）：`-32602`；
-  单响应超 4 MiB 上限：`-32002`（仅替换该条响应，不断开连接）；动作不支持：
-  `-32001`，错误数据包含 `{"target":...,"action":...,"reason":"unsupported"}`；
-  写租约冲突（有他人持有效租约且未提供匹配 `lease_token`）：`-32003`；
-  `expected_seq` 不匹配：`-32009`（`data` 含 `expected_seq`/`current_seq`）。
-- 动作执行失败不回滚已经发生的副作用；需要事务的应用应提供显式原子命令，
-  而不是假装每个动作都可回滚。
+- 一个 World 只有一个公共语义序列；每个状态只有一个所有者，屏幕、AT、Agent 不各自保存另一份权威副本。所有者同步进 World 的内容构成带 `seq` 的公共视图；未被投影的内部状态不在公共视图内。
+- 每个快照绑定 `seq`；动作、输入、事件按 `seq` 可排序；输入和动作在应用线程上串行生效。人源键盘/指针/粘贴等输入修改公共状态后主循环立即同步 World 并推进 `seq`（见 `act` 节 L2-5 说明）。
+- 同一个 server 的多个 session 共享一个 World；服务端单线程按 poll/连接顺序完整串行处理请求（异步回调如 `lease_acquire` 的 `wait_ms` 授予、`lease.revoked`、异步桌面观察结果通过 mailbox 投递到 `server` 事件循环回包，不在后台线程并发改 World）。0.3 提供可选写租约（含 fencing 与 `wait_ms` FIFO）、`expected_seq` 和 `idempotency_key`（见各方法节）。
+- 语义动作必须经过与人类操作相同的状态机、焦点和输入仲裁；不得有 Agent 专用逻辑。
+- 动作执行失败不回滚已经发生的副作用；需要事务的应用应提供显式原子命令，而不是假装每个动作都可回滚。
+
+### 0.3 错误码与 `error.data` 契约
+
+**统一硬约束**：0.3 所有 JSON-RPC 错误的 `error.data` **恒为 JSON 对象**，并且**始终包含** `retryable`（布尔）与 `hint`（非空字符串恢复提示）两个字段（`Protocol::error` 统一兜底注入）。
+
+| 错误码 | 场景 | `data` 关键字段与 `reason` |
+|---|---|---|
+| `-32700` / `-32600` | JSON 解析失败 / 非法 JSON-RPC 请求对象或缺 `method` | `reason`（解析/请求错误） |
+| `-32601` | 未知 `method` | `method`（请求的方法名） |
+| `-32602` | 参数错误：`hello` 版本非 `0.3` 或未知 `features`/`capabilities`/`profile`；`act`/`command` **schema 预检失败**；`observe.snapshot` 未知顶层或 `include` 键；`time.control` 未知 action / 缺 `ms` / 传 `frames`；`idempotency_key` 超 128 字符等 | `field`、`expected`（或 `supported_keys`/`received`）；schema 预检失败带 `reason:"schema_invalid"`、`message`；`time.control` 带 `reason:"unknown_action"` / `"unsupported_parameter"` |
+| `-32000` | 服务端渲染/通用错误（如 `render.snapshot` 未挂 renderer 或返回结构不符） | `reason`（如渲染错误说明） |
+| `-32001` | 动作/命令/输入执行失败（能力足够、非参数预检错） | `reason`：`node_not_found`（`retryable:true`）、`command_not_found`、`action_unsupported`、`handler_error`（`message` 含 handler 原文）等；附 `node`/`action` 或 `command`、`message` |
+| `-32002` | 单条响应超过 4 MiB 输出上限（仅替换该条响应，不断连） | `actual_bytes`、`limit_bytes`、`hint`；**异步任务产生的超限响应同样携带原请求的 `id`**（已修复 0.2 异步路径 `id:null` 缺陷） |
+| `-32003` | 写租约冲突、fencing 失败或排队超时 | `reason`：`lease_held`（他人持有效租约且未带凭证）、`stale_lease`（凭证缺一半/值不符/已过期，即便此刻无持有者）、`lease_wait_timeout`（`wait_ms` 到期未授予）；公共字段 `current_seq`、`remaining_ttl_ms`、`holder_session_id`（有持有者时）、`retryable`（`lease_held`/`lease_wait_timeout` 为 `true`，`stale_lease` 为 `false`） |
+| `-32009` | `expected_seq` 乐观并发不匹配 | `expected_seq`、`current_seq` |
+| `-32010` | **能力位拒绝**（缺 `observe`/`act`/`input`/`command`/`time`/`render` 能力；profile 不被允许等） | `reason:"capability_denied"`、`required_capability`、`session_capabilities`（本会话实际能力数组）；**先于租约检查** |
+| `-32011` | **Session 生命周期状态错误** | `reason`：`not_initialized`（未 `hello`）、`already_initialized`（重复 `hello`）、`session_closed`（关闭后请求） |
 
 ## 9. 验收
 
@@ -1061,11 +1065,11 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 5. **开发期全开**：开发 Agent 可以在无授权摩擦的 Session 中观察、控制、步进、
    截帧；运行期同一接口由使用者授权。
 
-## 10. 当前未决项（libliui-agency/0.2）
+## 10. 当前未决项（libliui-agency/0.3）
 
-> 注：转换层直接度增强（`act` 响应内嵌变更、快照增量、精简 diff、幂等键、
-> 错误码细化与租约 fencing 等）已排入 [`AI-FIRST-ALIGNMENT.md`](AI-FIRST-ALIGNMENT.md)
-> L1+L2 批次，计划集中一次升线协议到 `libliui-agency/0.3`；下列为未排入该批的长期项。
+> 注：转换层直接度增强（`act` 响应内嵌变更与真实同步、`since_seq` 增量、精简 `diff`、
+> `idempotency_key`、错误码细化、fencing 与 `wait_ms` 租约协调、人源输入无盲区）已在 L1+L2
+> 批次随 `libliui-agency/0.3` 与 `libliui_agency` `SOVERSION` 2 落地；下列为剩余长期项。
 
 - 大帧 artifact/blob 的压缩、长期生命周期和跨会话清理；当前只有 per-World
   有界 blob（32 个/64 MiB，最旧淘汰）与分块 `blob.read`；
