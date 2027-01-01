@@ -37,7 +37,7 @@ constexpr std::uint32_t known_block_styles =
     LIBLIUI_UI_DOCUMENT_BLOCK_CODE | LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE |
     LIBLIUI_UI_DOCUMENT_BLOCK_RULE | LIBLIUI_UI_DOCUMENT_BLOCK_TABLE |
     LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE;
-constexpr float document_code_radius = 6.0f;
+constexpr float document_code_radius = 8.0f;
 constexpr float document_inline_code_radius = 4.0f;
 constexpr float document_inline_code_pad_x = 4.0f;
 constexpr float document_inline_code_pad_y = 1.5f;
@@ -768,33 +768,67 @@ libliui_ui_document_draw(const libliui_ui_canvas *canvas,
             const float box_height =
                 inset.top + block_layout.height + inset.bottom;
             if ((style.flags & LIBLIUI_UI_DOCUMENT_BLOCK_CODE) != 0) {
-                libliui_color fill{};
-                result = libliui_ui_theme_color(
-                    canvas->theme, LIBLIUI_UI_THEME_COLOR_FILL, &fill);
-                if (result != LIBLIUI_RESULT_OK) {
-                    break;
-                }
-                result = libliui_core_canvas_fill_rect(
-                    canvas->core,
-                    libliui_rect{rect.x + block.indent, box_top,
-                                 rect.width - block.indent, box_height},
-                    fill, document_code_radius);
-                if (result != LIBLIUI_RESULT_OK) {
-                    break;
-                }
-                libliui_color line{};
-                result = libliui_ui_theme_color(
-                    canvas->theme, LIBLIUI_UI_THEME_COLOR_LINE, &line);
-                if (result != LIBLIUI_RESULT_OK) {
-                    break;
-                }
-                result = libliui_core_canvas_stroke_rect(
-                    canvas->core,
-                    libliui_rect{rect.x + block.indent, box_top,
-                                 rect.width - block.indent, box_height},
-                    line, document_code_radius, 1.0f);
-                if (result != LIBLIUI_RESULT_OK) {
-                    break;
+                const auto is_plain_code_block = [](const libliui_ui_document_block &b) {
+                    return (b.style & LIBLIUI_UI_DOCUMENT_BLOCK_CODE) != 0 &&
+                           (b.style & (LIBLIUI_UI_DOCUMENT_BLOCK_TABLE | LIBLIUI_UI_DOCUMENT_BLOCK_IMAGE)) == 0;
+                };
+                const bool prev_joined = (i > 0) &&
+                    is_plain_code_block(desc->blocks[i - 1]) &&
+                    desc->blocks[i - 1].spacing_after == 0.0f &&
+                    block.spacing_before == 0.0f;
+                const bool next_joined = (i + 1 < desc->block_count) &&
+                    is_plain_code_block(desc->blocks[i + 1]) &&
+                    block.spacing_after == 0.0f &&
+                    desc->blocks[i + 1].spacing_before == 0.0f;
+                if (!prev_joined) {
+                    // 连续紧贴的 CODE 块（如代码头栏 + 代码体）合并画一张圆角外卡，消除双圆角耳朵与重叠接缝线。
+                    float chain_height = box_height;
+                    if (next_joined) {
+                        for (std::uint32_t j = i + 1; j < desc->block_count; ++j) {
+                            const auto &nb = desc->blocks[j];
+                            const BlockInset nin = block_inset(block_style(nb));
+                            libliui_core_text_layout nl{};
+                            nl.struct_size = sizeof(nl);
+                            float bh = nin.top + nin.bottom + 16.0f;
+                            if (nb.run_count != 0) {
+                                std::vector<libliui_core_text_run> nruns;
+                                if (build_runs(canvas->theme, nb, nruns) == LIBLIUI_RESULT_OK &&
+                                    libliui_core_canvas_measure_text_runs(canvas->core, nruns.data(), static_cast<std::uint32_t>(nruns.size()),
+                                        block_text_width(nb, nin, rect.width), &nl) == LIBLIUI_RESULT_OK) {
+                                    bh = nin.top + nl.height + nin.bottom;
+                                }
+                            }
+                            chain_height += nb.spacing_before + bh + nb.spacing_after;
+                            const bool j_next = (j + 1 < desc->block_count) &&
+                                is_plain_code_block(desc->blocks[j + 1]) &&
+                                nb.spacing_after == 0.0f && desc->blocks[j + 1].spacing_before == 0.0f;
+                            if (!j_next) break;
+                        }
+                    }
+                    libliui_color fill{};
+                    result = libliui_ui_theme_color(
+                        canvas->theme, LIBLIUI_UI_THEME_COLOR_FILL, &fill);
+                    if (result != LIBLIUI_RESULT_OK) {
+                        break;
+                    }
+                    const libliui_rect outer_rect{rect.x + block.indent, box_top,
+                        rect.width - block.indent, chain_height};
+                    result = libliui_core_canvas_fill_rect(
+                        canvas->core, outer_rect, fill, document_code_radius);
+                    if (result != LIBLIUI_RESULT_OK) {
+                        break;
+                    }
+                    libliui_color line{};
+                    result = libliui_ui_theme_color(
+                        canvas->theme, LIBLIUI_UI_THEME_COLOR_LINE, &line);
+                    if (result != LIBLIUI_RESULT_OK) {
+                        break;
+                    }
+                    result = libliui_core_canvas_stroke_rect(
+                        canvas->core, outer_rect, line, document_code_radius, 1.0f);
+                    if (result != LIBLIUI_RESULT_OK) {
+                        break;
+                    }
                 }
             } else if ((style.flags & LIBLIUI_UI_DOCUMENT_BLOCK_QUOTE) != 0) {
                 libliui_color line{};

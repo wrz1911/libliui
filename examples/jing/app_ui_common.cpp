@@ -14,7 +14,7 @@ libliui::ui::markdown::Options jing_markdown_options(float indent, float after) 
     options.code_copy_link = [](std::size_t index) {
         return std::string("jing-copy-code:") + std::to_string(index);
     };
-    options.code_copy_label = "复制代码";
+    options.code_copy_label = "复制";
     return options;
 }
 
@@ -5239,6 +5239,13 @@ void polish_entry_code_headers(
         for (std::size_t r = 0; r < head_b.runs.size(); ++r) {
             if (head_b.runs[r].link.starts_with("jing-copy-code:")) {
                 has_code_link = true;
+                // 语言名与复制链接之间用统一的中点分隔，指向静态字面量无生命周期风险。
+                DocumentRun &copy_mut = const_cast<DocumentRun &>(head_b.runs[r]);
+                if (copy_mut.text.size() >= 2 && copy_mut.text[0] == 32 && copy_mut.text[1] == 32) {
+                    copy_mut.text = "  ·  复制";
+                } else {
+                    copy_mut.text = "复制";
+                }
                 // 与景内其他文字链接（复制/导出/展开）统一：保留 accent 色与点击，去掉下划线，
                 // 避免链接下划线与头栏卡片下边框首尾粘连成“语言名也带下划线”的错觉。
                 const_cast<DocumentRun &>(head_b.runs[r]).underline = false;
