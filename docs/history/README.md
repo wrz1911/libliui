@@ -62,6 +62,13 @@ ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、
   `yinpanqimen`；
 - [IMPROVEMENTS](IMPROVEMENTS.md)：IMP-01..63 完整盘点与验收流水全量存档
   （2027-01-01 归档）；当前暂缓项保留在原位精简页
-  [`../IMPROVEMENTS.md`](../IMPROVEMENTS.md)。
+  [`../IMPROVEMENTS.md`](../IMPROVEMENTS.md)；
+- [JING-BACKEND-AUDIT](JING-BACKEND-AUDIT.md)：景与 libliui 后端问题审计与 R1~R12
+  重构路线图（63 个编号问题、12 批全部 ✅ 完成，含 commit hash 与实测数字；2027-01-02 归档）；
+- [JING-BACKEND-HANDOFF](JING-BACKEND-HANDOFF.md)：后端审计 R1 开工至 R12 收官的跨会话交接报告、
+  施工细节与踩坑全集（使命完成，2027-01-02 归档）；
+- [AGENTS-FULL-LOG-2027-01-02](AGENTS-FULL-LOG-2027-01-02.md)：2027-01-02 文档大整理前
+  711,873 字节版根 `AGENTS.md` 的完整原件备份（含 R1~R12 与 B 轮全部历史批次记录；当前生效契约见
+  根目录 [`../../AGENTS.md`](../../AGENTS.md)）。
 
 归档文件正文的叙述与判断保留其记录时的历史原貌；相对链接已按归档后的位置重算并通过 `scripts/check_docs_links.py` 校验。当前口径请以 [`../README.md`](../README.md) 文档地图为准。

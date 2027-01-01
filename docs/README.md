@@ -5,12 +5,19 @@
 投影模块与可选组合根 `libliui_agency_host` 组成；Canvas、UI、Agent 与 Linux
 AT-SPI 共享同一个 `World`。
 
-**当前口径：**
-- Canvas 既定功能路线（P0–P4）已完成，后续按真实需求驱动演进；不做 Qt/GTK 式
-  控件或布局框架，ImGui 仅在即时绘制组织层面作为参照。
-- 公共 ABI/API 为**实验性**：采用 ABI 方法论（快照、验证、索引、差异）维护
-  公共边界，**不设冻结目标**；0.1.0 不构成二进制兼容承诺。这里的“相容性”指
-  人与 LLM 依据公开材料能够编译、运行、测试的公共契约相容性。
+**当前口径（2027-01-02 统一整理）：**
+- **AI First 根定位**：libliui 面向人与 LLM 共同协作的世界——人提供愿望（许愿即编程），
+  Agent 负责实现且自身用得顺手；框架本职是原生 Agent First **转换层**（让 Agent 觉得「够直接」），
+  像 Qt/GTK 一样**不规定上层用户怎么用**（小白自然体验闭环与工程纪律回归闭环并存，共用同一动作原语）。
+- **地天泰（实现方法论）**：「哲学只是指导，怎么实现、怎么实现不打架才是落地」——意图带显式参数下达、
+  实情与缺口如实上达、交接只走唯一窄门、能划所有权就不合租加锁。多会话目标图景（执行槽位不动、视图
+  自由切换、审批按 id 分槽）是**演进方向，尚未全面实施**，现状边界见 [`PRINCIPLES.md`](PRINCIPLES.md) §10.3。
+- Canvas 既定功能路线（P0–P4）已完成；景后端审计 **R1~R12 十二批已全部完成并推送**（2027-01-02），
+  审计与交接文档已归档至 `history/`。
+- 公共 ABI/API 为**实验性，零兼容直接重构**：不设冻结目标，0.1.0 不构成二进制兼容承诺；需要时直接
+  破坏性重构，不留旧符号 shim、双协议栈或 SQL 迁移；破坏性 C ABI **只升对应库 `SOVERSION`**（严禁改
+  `project(VERSION)` major）并全仓重编，同步快照、索引与变更说明。约束的本质是维护 Agent 正确性、
+  把静默错位变显式报错、减少猜测与算力浪费。
 - 景（jing）是持续维护、持续验证的真实应用段（离火烧出的第一块真实投影），
   不是框架核心的一部分。
 
@@ -21,7 +28,8 @@ AT-SPI 共享同一个 `World`。
 ## 1. 先读什么（哲学与核心契约）
 
 1. [`PRINCIPLES.md`](PRINCIPLES.md)：总纲——离为火，坎为水；一个 World，
-   两扇门；法由框架，形由应用；Agent 友好就是无障碍；Canvas 完备性。
+   两扇门；法由框架，形由应用；Agent 友好就是无障碍（Grant 三层审核原语与「礼」）；
+   Canvas 完备性；**AI First 与转换层边界（§9）**、**地天泰落地判据与多会话现状边界（§10）**。
 2. [`ARCHITECTURE.md`](ARCHITECTURE.md)：当前模块拓扑、公共接口、运行时与
    状态归属。
 3. [`APP-LAYERING.md`](APP-LAYERING.md)：领域库 / 框架库 / 应用层分层规范
@@ -53,8 +61,8 @@ AT-SPI 共享同一个 `World`。
 
 - [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)：**实验性**公开 UI 测量、
   绘制、行为归约、事件分发与无障碍边界；
-- [`ABI-POLICY.md`](ABI-POLICY.md)：**实验性**公共 ABI 策略（快照/验证/索引/
-  差异，不冻结）；
+- [`ABI-POLICY.md`](ABI-POLICY.md)：**实验性**公共 ABI 策略（零兼容直接重构、
+  单库 `SOVERSION` 规则与快照/验证/索引/变更说明方法论）；
 - [`API-STYLE.md`](API-STYLE.md)：**实验性** C / C++26 调用风格草案；
 - [`PLATFORMS.md`](PLATFORMS.md)：Linux 硬基线（Wayland/systemd/Vulkan/C++26），
   Windows 仅评估，macOS 无限期延后；
@@ -117,6 +125,10 @@ AT-SPI 共享同一个 `World`。
 
 - [`JING.md`](JING.md)：景（jing）主书——定位、运行、模型与工具、机器记忆、
   备份与冷归档、World/LAP 接口与法律安全边界；
+- [`JING-OBSERVABILITY.md`](JING-OBSERVABILITY.md)：异步结构化日志、用量台账
+  汇总/导出、备份与存储完整性自动对账、后端压测（quick/soak）使用指南；
+- 根目录 [`../AGENTS.md`](../AGENTS.md)：当前生效的项目记忆、硬约束、测试/桌面/Git 纪律
+  与跨批次工程踩坑精要（精炼版，保证 LLM 上下文完整注入；历史全量日志见 `history/`）；
 - [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)：农历/四柱/刻柱与
   传统历法数据子集；
 - [`QIMEN-NATIVE-SLICE.md`](QIMEN-NATIVE-SLICE.md)：仓库内奇门验证 Demo
@@ -142,5 +154,14 @@ AT-SPI 共享同一个 `World`。
   `examples/qimen` 做成完整 App”目标记录（现行定位为验证 Demo）；
 - [`history/IMPROVEMENTS.md`](history/IMPROVEMENTS.md)：IMP-01..63 完整盘点与
   验收流水全量存档（原位 `IMPROVEMENTS.md` 只保留暂缓项）。
+
+2027-01-02 文档大整理新归档（后端审计 R1~R12 全部收官；保留原件与全部历史细节，当前生效规则已提炼至顶层契约与 `AGENTS.md`）：
+
+- [`history/JING-BACKEND-AUDIT.md`](history/JING-BACKEND-AUDIT.md)：景与 libliui 后端审计
+  63 个问题与 R1~R12 十二批重构路线图原件（全部 ✅ 已完成，含逐批 commit hash 与实测数据）；
+- [`history/JING-BACKEND-HANDOFF.md`](history/JING-BACKEND-HANDOFF.md)：R1 开工至 R12 的
+  跨会话交接报告、施工细节与环境踩坑全集（使命已完成归档）；
+- [`history/AGENTS-FULL-LOG-2027-01-02.md`](history/AGENTS-FULL-LOG-2027-01-02.md)：整理前
+  711 KB 版 `AGENTS.md` 的完整原件备份（含 B-465~B-820 与 R1~R12 全部批次历史流水，非当前契约）。
 
 仓库根目录的 [`README.md`](../README.md) 是项目总入口。

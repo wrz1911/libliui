@@ -814,8 +814,8 @@ group 的 shaping、glyph 向量复制）。
 | 迁移后 `--mode rpc` 启动 | 约 0.4s | 约 0.4s（marker 跳过） |
 
 `session_store_test` 新增用例：压缩后 `typeof(history)='blob'` 且比 JSON 小、
-`user_checkpoint` 往返一致、`session_state` 也是 blob、把行改写回 legacy
-text 并清掉 marker 后重新打开仍能解码并自动迁移回 blob。
+`user_checkpoint` 往返一致、`session_state` 也是 blob（注：此处记录的是当时测试；后续 R4 起已按零兼容铁律
+删除旧格式自动迁移代码，当前 schema 版本不符直接删库重建，R9 起 `session_state.history` 仅存占位游标）。
 `ctest -R '^jing\.|^ui\.|^core\.text'` 63/63 通过。
 
 ## 第四轮：FTS 合并、流式帧合并、单 run 免复制、snapshot 缓存（2026-12-20，景）

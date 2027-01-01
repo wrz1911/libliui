@@ -1,3 +1,9 @@
+> **归档说明（2027-01-02，状态：history）**：景与 Libliui 后端审计跨会话交接报告（服务 R1 开工至 R12 收官，使命已完成）。
+> R1~R12 全部批次进度均为 ✅ 已完成（提交 hash 与实测数字见本文第 6 节）。本文与正文中的阶段性「下一批」「待开工」
+> 表述均保留历史原貌，不再代表当前待办。当前生效的工程原则、零兼容/ABI/测试纪律与 AI First 口径已提炼至
+> [AGENTS.md](../../AGENTS.md)、[PRINCIPLES.md](../PRINCIPLES.md)、[ABI-POLICY.md](../ABI-POLICY.md)；
+> 当前景规范见 [JING.md](../JING.md)，可观测性与压测指南见 [JING-OBSERVABILITY.md](../JING-OBSERVABILITY.md)。
+
 # 景与 Libliui 后端审计改进 · 新会话交接报告
 
 > 交接时间：2027-01-01 18:15（Asia/Shanghai）

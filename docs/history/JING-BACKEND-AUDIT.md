@@ -1,3 +1,9 @@
+> **归档说明（2027-01-02，状态：history）**：景与 Libliui 后端审计与 R1~R12 重构路线图（全部 12 批已于 2027-01-02 完成并推送）。
+> R1~R12 全部批次进度均为 ✅ 已完成（提交 hash 与实测数字见本文第 6 节）。本文与正文中的阶段性「下一批」「待开工」
+> 表述均保留历史原貌，不再代表当前待办。当前生效的工程原则、零兼容/ABI/测试纪律与 AI First 口径已提炼至
+> [AGENTS.md](../../AGENTS.md)、[PRINCIPLES.md](../PRINCIPLES.md)、[ABI-POLICY.md](../ABI-POLICY.md)；
+> 当前景规范见 [JING.md](../JING.md)，可观测性与压测指南见 [JING-OBSERVABILITY.md](../JING-OBSERVABILITY.md)。
+
 # 景与 Libliui 后端问题审计与重构路线图（JING-BACKEND-AUDIT）
 
 > 文档状态：**正式施工基准（Living Document）**

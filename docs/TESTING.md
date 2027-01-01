@@ -34,9 +34,14 @@
 - **防旧二进制假失败（B-746）**：跑 `ctest -R` 前务必把该测试对应的测试
   target 一起增量构建（只构建 `libliui_jing` 不会更新测试二进制或旧
   `libliui_unixd`）。
+- **测试服务的是 Agent 的真值判断（AI First）**：测试约束的本质是维护 Agent 的正确性——
+  让改对/改错立刻有客观 PASS/FAIL 信号、失败能稳定复现，不靠猜也不靠「应该没坏」自我安慰。
+  因此断言要显式验证前提条件真实发生（例如压测中多会话切换确实成功计数 >0，而不是只发了请求就算压到）。
+- **跨模块公共 ABI 大改**：全仓受影响的库/应用与测试 target 一起重编，跑全部 ABI 快照/库存/索引检查
+  加受影响模块的定点功能测试，不默认跑无关 GUI 全量回归。
 - **全量入口**：`cmake --workflow --preset verify-jing-release` 与
   `scripts/ci.sh` 预设矩阵由 GitHub Actions CI 执行；本地只在用户明确要求
-  全量验证或跨模块公共 ABI 大改并说明理由时运行。
+  全量验证时运行。
 - 依赖 Wayland/GPU/AT-SPI/密钥环等前置条件的测试会打印 `SKIP: ...`；
   CMake 对每个测试设置 `SKIP_REGULAR_EXPRESSION "SKIP:"`，CTest 把它们
   显示为 `***Skipped` 并列入 “The following tests did not run”，不再混入
@@ -57,8 +62,9 @@
 - 每个公共 C 头分别用 C 和 C++ 编译；
 - C++26 封装头编译与 `std::expected` 错误路径测试；
 - 公共结构体 `struct_size`、字段偏移/大小、枚举常量和导出符号进入 ABI baseline；
-- 新增字段后，用旧结构大小的调用方仍能正确工作；
-- 版本号和 ABI 检查必须在发布前运行。
+- **实验期零兼容**：允许直接修改/重排字段与签名，变更后必须全仓重编并通过 ABI 快照比对；
+  **不测试也不承诺**「旧结构大小的未重编调用方继续正确工作」（见 [ABI-POLICY.md](ABI-POLICY.md)）；
+- 版本号和 ABI 检查在修改公共 ABI 后及发布前运行。
 
 ### 2.2 core
 
@@ -98,11 +104,12 @@
 ## 4. ABI 门禁（实验性 ABI 方法论，以 [ABI-POLICY.md](ABI-POLICY.md) 为准）
 
 - 每次修改公共 C 头或模块 C ABI，必须同步更新 ABI 符号/头快照
-  （`tests/core/expected_*_abi*.txt` 等，用 `abi_header_snapshot.py` 生成）、
-  `LLM-API-INDEX.md`、相关契约、示例与迁移记录，并通过 ABI 对比检查；
-- **未同步快照或迁移记录的 ABI 差异阻断提交与 CI**；实验期**允许有意的**
-  签名修改、结构体调整或旧符号变更，但 0.1.0 不作旧二进制兼容承诺，变化
-  必须可观察、可复核、有迁移记录；
+  （`tests/**/expected_*_abi*.txt` 等，头快照用 `abi_header_snapshot.py --write` 生成）、
+  `LLM-API-INDEX.md`（`python3 tests/core/check_llm_api_index.py --write`）、相关契约、示例与变更说明，
+  破坏性变更同时只升该库自身的 `SOVERSION`（不改 `project(VERSION)` major），并通过 ABI 对比检查；
+- **未同步快照或变更说明的 ABI 差异阻断提交与 CI**；实验期**允许并鼓励**架构需要时直接进行
+  破坏性重构（含删除/重排/改签名/删符号），不保留旧符号 shim，0.1.0 不作旧二进制兼容承诺，
+  变化必须可观察、可复核、有变更说明（文档与提交记录说明，非 SQL 迁移）；
 - ABI 对比使用仓库自研快照/库存检查（`core.abi_symbols`、`core.abi_headers`、
   `core.abi_inventory` 等）与安装消费者 smoke，保留可复核基线产物。
 
@@ -121,9 +128,9 @@
 ## 6. 执行入口
 
 日常本地验证以增量构建受影响 target + `ctest --preset <name> -R '...'`
-定点测试（及景 Python 脚本 / `scripts/lap` 冒烟）为入口；全量
-`cmake --workflow --preset verify-jing-release` 仅在用户明确要求或跨模块
-公共 ABI 大改时本地运行。CI 的默认预设矩阵、文档链接与 World 覆盖检查、
+定点测试（及景 Python 脚本 / `scripts/lap` 冒烟）为入口；跨模块公共 ABI 大改
+需全仓重编受影响目标并加跑全部 ABI 快照/索引检查；全量
+`cmake --workflow --preset verify-jing-release` 仅在用户明确要求时本地运行。CI 的默认预设矩阵、文档链接与 World 覆盖检查、
 安装 smoke 与 sanitizer 见 [`CI.md`](CI.md)。历史逐轮测试命令和现场记录见
 [`history/TESTING-ROUNDS-2026.md`](history/TESTING-ROUNDS-2026.md)。
 

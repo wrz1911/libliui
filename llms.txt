@@ -8,10 +8,22 @@
 > target; 0.1.0 is not a compatibility promise. Compatibility here means
 > humans and LLMs can compile, run and test from public materials. Keep ABI
 > snapshot, install-smoke and ASan/UBSan tests intact.
+> AI First root positioning (2027-01-02): libliui is an Agent First conversion layer
+> for a world where humans and LLMs collaborate. Humans state wishes; agents implement
+> and must find the environment direct to use and maintain. As a conversion layer,
+> libliui makes semantic state and actions direct (no screenshot/coordinate guessing)
+> and does not dictate how upper layers use it (like Qt/GTK). Land large refactors
+> directly in experimental phase: no legacy symbol shims, no dual protocol stacks, no
+> SQL migration/ALTER scripts; bump ONLY the changed library's own SOVERSION (never
+> project(VERSION) major) and rebuild everything. See docs/PRINCIPLES.md §9–§10
+> (AI First, conversion layer, Ditan Tai implementation principles, Grant 3-layer
+> authorization primitives) and docs/ABI-POLICY.md.
 
 ## Start here
 
-1. Read `docs/LLM-NATIVE.md` for the design principle and acceptance checklist.
+1. Read `docs/LLM-NATIVE.md` for the design principle and acceptance checklist, and
+   `docs/PRINCIPLES.md` (especially §9 AI First / conversion layer and §10 Ditan Tai /
+   non-conflicting implementation and current-vs-planned multi-session boundaries).
 2. Use `docs/LLM-LEXICON.md` for canonical Chinese/English/API vocabulary;
    `docs/LLM-API-INDEX.md` is the generated list of all public C ABI symbols
    and public headers.

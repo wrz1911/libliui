@@ -3,8 +3,9 @@
 > 本文描述当前实现与模块拓扑。设计依据见
 > [PRINCIPLES.md](PRINCIPLES.md)；Agent/AT 协议见
 > [AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md)；绘图契约见
-> [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)。历史路线图与迁移记录在
-> [`history/`](history/README.md)，不属于当前架构规范。
+> [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)。历史路线图与演进记录见
+> [`history/`](history/README.md)，不属于当前架构规范。项目的 AI First 根定位、
+> Agent First 转换层边界与「地天泰」落地方法论见 [PRINCIPLES.md](PRINCIPLES.md) §9–§10。
 
 ## 1. 设计中心：一个 World
 
@@ -141,6 +142,22 @@ Application / Window / frame
 - 帧节奏按需调度，动画显式请求新帧；
 - World handler 在调用它的线程运行，宿主负责 UI 线程亲和性；
 - 时间控制、服务器轮询和 AT-SPI 请求处理由宿主的事件循环驱动；
+- **Agency server 与主循环原生集成（R11 后现状）**：多客户端 server（`libliui-agency/0.2`）的监听与连接 fd
+  通过 `set_fd_listener` + `application->watch_fd` 挂入主循环 `sd_event`（景已删除旧的 16ms `agency_pump_`
+  与 `scroll_pump_` 线程）。景侧 fd 回调内只做原子合并并 `post` 一个 `agency_poll_task`，由主循环任务
+  先执行 `if (world_dirty_) sync_world()` 再 `host_tick()`（单轮 `process_posts` 上限 512，防饿死 Wayland IO），
+  避免在 fd source 回调栈内同步做复杂重入或销毁宿主包装上下文。
+  底层 C API `libliui_core_event_source_cancel` 按 `application.h` 契约可在自身回调内调用；但对捕获了
+  C++ 对象生命周期的宿主 lambda，把取消与重活放到 `post` 任务里执行最稳（R11 实测经验）；
+- **LAP 0.2 队列、背压与租约**：每连接分离响应队列 `resp_q` 与通知队列 `note_q`（偏移读替代 `erase(0,n)`）；
+  订阅游标只在通知进入发送队列后 `commit`；单条响应超 4MiB 只把该条替换为 `-32002` 错误响应不断连；
+  未确认/待发送积压到 16MiB 高水位暂停该 fd `POLLIN`、降到 4MiB 低水位恢复（内核背压）；订阅 journal 溢出必发
+  `events.dropped`（`snapshot_required: true`）。写租约 `lease_token` 与可选 `expected_seq` 协调多写者；
+  `observe.desktop` 异步化通过 `AsyncMailbox` 投递回主循环，不触碰已析构连接；消息投影采用视口窗口窗口化
+  （`world_remove_nodes_batch` 批量压缩索引），使长会话投影节点数不随历史总长线性膨胀；
+- **内部异步日志（R12）**：`src/core/detail/core/log.{hpp,cpp}`（内部 C++ 接口，非公共导出 C ABI）使用
+  8192 槽 Vyukov MPMC 有界环 + 后台单消费者写 journald（满足 socket 判定或显式开启时）或批量 stderr，
+  未达级别零格式化、ERROR 不限流不丢。详见 [JING-OBSERVABILITY.md](JING-OBSERVABILITY.md)。
 - 窗口输入注入与真实 Wayland 输入汇入同一窗口回调路径；
 - AT-SPI 与 Agent 对同一 World action 使用相同验证和路由。
 
@@ -164,6 +181,17 @@ Application / Window / frame
 使用声明 ID；Text、Layer、Path、Image 可携带内建元数据，由投影模块生成
 bounds、角色和状态描述。
 
+### 4.2 多会话并发与视图焦点（AI First 演进边界）
+
+AI First 下，多个 LLM 会话并行干活是常态，而人类查看界面的焦点是串行的。架构演进方向是
+**执行槽位（按 `session_id` 固定 `SessionRuntime`、唯一模型历史真源、单一收件箱）与视图焦点（`viewing_sid`）分离**，
+审批与提问按 `approval_id` 分槽；完整目标与四条「地天泰」判据见 [PRINCIPLES.md](PRINCIPLES.md) §10。
+
+**当前实现边界（勿把演进方向当成已实现）**：景 RPC 目前仍为单一主 `worker` 线程配合全局 `running` /
+`owner_generation` 会话锁，后台会话回合依赖 detach/reattach 容器，RPC 审批仍存在进程级单槽状态，
+`SessionStore` 仍保留 `current_id_` 视图缓存（但已提供显式 sid 写接口与跨进程单写者 `jing-writer.lock`）。
+多自动化客户端对同一窗口 UI 的并发写已由 LAP 0.2 写租约与 `expected_seq` 协调。
+
 ## 5. 参考应用与验收
 
 - **Notepad**：即时模式文本应用，支持选区、IME、文本写回、命令、时间和输入注入；
@@ -181,9 +209,11 @@ bounds、角色和状态描述。
 - 公共边界使用 C ABI，C++26 封装是主要调用方式；详细规则见
   [ABI-POLICY.md](ABI-POLICY.md) 和 [API-STYLE.md](API-STYLE.md)；
 - 当前公共 ABI/API 为实验性，采用 ABI 方法论（快照、验证、索引、差异），
-  不设冻结目标；0.1.0 不是兼容承诺。实验期允许必要的接口调整，但必须同步
-  更新 ABI 快照、索引、契约、示例、测试和迁移说明。这里的相容性指人与
-  LLM 从公开材料出发的公共契约相容性，不是旧二进制永不变化；
+  不设冻结目标；0.1.0 不是兼容承诺。实验期零兼容包袱：架构需要时允许直接
+  破坏性重构，不留旧符号 shim 或双协议栈；破坏性 C ABI **只升对应库自身的
+  `SOVERSION`**（严禁改 `project(VERSION)` major）并全仓重编，同步更新 ABI 快照、
+  索引、契约、示例、测试与变更说明（文档/提交记录说明，非 SQL 迁移）。这里的
+  相容性指人与 LLM 从公开材料出发的公共契约相容性，不是旧二进制永不变化；
 - 平台细节见 [PLATFORMS.md](PLATFORMS.md)。
 
 ## 7. 源目录

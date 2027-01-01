@@ -7,6 +7,10 @@
 > 公共 ABI/API 当前是实验性，采用 ABI 方法论（快照、验证、索引、差异），
 > 不设冻结目标；0.1.0 不构成兼容承诺，测试与 sanitizer 方法仍保留。这里的
 > 相容性指人与 LLM 依据公开材料可编译、可运行、可测试的公共契约相容性。
+> **AI First 坐标（2027-01-02）**：本文是项目 **AI First 根定位**在「LLM 怎么用 libliui 写程序」
+> 这一维度的展开；完整的 AI First 定位（人提供愿望、框架做「够直接」的转换层且不规定上层用法）、
+> 「地天泰」实现方法论、零兼容直接重构与单库 `SOVERSION` 规则，以
+> [PRINCIPLES.md](PRINCIPLES.md) §9–§10 与 [ABI-POLICY.md](ABI-POLICY.md) 为准。
 
 ## 1. 目标
 
@@ -273,7 +277,11 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
 - 公开 UI 边界：[PUBLIC-UI-CONTRACT.md](PUBLIC-UI-CONTRACT.md)
 - 新 Agent 验收：[AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)
 
-## 8. 地基审计与未决项（2026-12-20）
+## 8. 地基审计观察项（2026-12-20 记录，历史数据快照）
+
+> 以下性能数字与当时观察项保留自 2026-12-20 那一轮审计，作为趋势参考而非当前常数门槛；
+> 后续 Canvas P0–P4 已完成并归档（见 `history/CANVAS-ROADMAP.md`）。当前维护视角请结合
+> [PRINCIPLES.md](PRINCIPLES.md) §9（转换层损耗以 Agent 盲用时的猜测/试错轨迹衡量）。
 
 这一轮按“健壮性与成本优先”做了审计，先记录仍需要观察的项：
 

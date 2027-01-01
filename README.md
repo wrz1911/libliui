@@ -52,6 +52,32 @@ libliui 也不是凭空出现的。更早的 JS/Tauri 阴盘奇门让一套传�
 >
 > 统一的是 LAP、World 语义和原则，不是美术风格；UI 控件与快速入口是 demo/reference，不规定每个作品的形。
 
+## AI First：人提供愿望，框架做够直接的转换层
+
+libliui 是一个 **AI First** 的原生框架：它要打造的不是「以人类为唯一使用者和唯一维护者」的传统程序，
+而是一个**人与 LLM 共同协作的世界**。因此它同时围绕两件事设计：**LLM 怎么用**（运行时的应用与世界），
+以及 **LLM 怎么维护**（包括 libliui 项目代码本身和景本身）。
+
+- **人提供愿望，Agent 负责实现**：「许愿是编程这个时代」——人说出想法、给出根据与最终判断，Agent 负责实现、
+  排错与验证。但闭环是双向的：**Agent 自己也必须用得顺手、好用**。所以提供原生 Agent First 环境的是
+  **整个 libliui 框架**，而不只是景这一个应用。
+- **我们做的是「转换层」**：把 Agent 与真实世界/系统能力之间的转换做到**够直接**——不绕截图、OCR、猜坐标这类
+  有损翻译，状态从 World 语义直读、动作经 Agency 直达真实状态机、结果与错误显式结构化可判。能语义化的给语义，
+  本身只有物理语义的如实给物理坐标接口，不美化也不隐瞒。
+- **像 Qt/GTK 一样，不规定上层怎么用**：上层用法自由多样。有人许愿做个小程序、Agent 做出来顺手用一遍、
+  用户用着满意就自然闭环；有人注重工程纪律，把同一批 World/LAP 动作留下来附断言、在可复现环境下反复回归。
+  因为在 libliui 里「日常使用」和「回归测试」底层走**同一套动作原语和同一条状态机路径**，两种闭环的区别只在于
+  **「顺手做的验证留没留下来变成可重放文件」**——工程纪律可以平滑叠加，不需要前置门槛，也不需要另写一套模拟脚本。
+- **地天泰：哲学是思想，怎么实现、怎么实现不打架才是落地**：意图封装为显式参数/载荷下达（不靠临时读全局
+  `current_id_` 猜归属）、实情与缺口如实上达（台账分毫不差、失败与断流如实报告、绝不伪造空帧或静默丢事件）、
+  交接只走唯一串行窄门、能划所有权就不合租加锁、凡等待皆有 TTL/超时/泄压口。多会话「执行槽位各安其位不动、
+  视图自由切换、审批按 id 分槽」是明确的演进方向（**当前尚未全面实施**，具体现状边界见总纲）。
+
+上述定位的完整含义、可检验判据，以及「已实现的事实」与「未实现的演进方向」的精确边界，见
+[PRINCIPLES §9 AI First](docs/PRINCIPLES.md#9-ai-first人提供愿望框架做够直接的转换层)、
+[PRINCIPLES §10 地天泰](docs/PRINCIPLES.md#10-地天泰哲学是思想怎么实现怎么实现不打架才是落地) 与
+[LLM-native 语言层](docs/LLM-NATIVE.md)。
+
 ## 离为火，坎为水
 
 “离”不是离开，而是**附丽**。《彖传》说：“离，丽也。日月丽乎天，百谷草木丽乎土。”火没有自己的形体，它依附于薪柴而明；光没有自己的形体，它依附于物而成像。离卦 ☲ 外阳内阴，是外明而中虚：能照万物，是因为中心不自满。
@@ -177,7 +203,7 @@ libliui 不把“可验证”当作营销词。
 
 ## ABI：可观察，不冻结
 
-libliui 的公共边界用 ABI 方法论维护：公共头、符号、结构字段和安装入口有快照；编译、链接、安装消费者与 sanitizer 有验证；`llms.txt`、[LLM-API-INDEX](docs/LLM-API-INDEX.md)、契约和词表有索引；有意改变时留下 diff、迁移和决策记录。冻结是作者可以另行选择的版本政策，不是现阶段的终点。
+libliui 的公共边界用 ABI 方法论维护：公共头、符号、结构字段和安装入口有快照；编译、链接、安装消费者与 sanitizer 有验证；`llms.txt`、[LLM-API-INDEX](docs/LLM-API-INDEX.md)、契约和词表有索引；有意改变时留下 diff 与变更说明（文档与提交记录说明，不是 SQL 迁移）。冻结是作者可以另行选择的版本政策，不是现阶段的终点。这些约束的本质是**维护 Agent 的正确性、把静默内存错位变成显式报错、让 Agent 少猜少费算力**，不是保护旧二进制永不变：实验期架构大改直接用最合适的方式破坏性重构，不留旧符号 shim 或双协议栈。
 
 这里说的 ABI 相容性，首先是人和 LLM 依据公开材料能够编译、运行、测试的**公共契约相容性**；它不是旧二进制永不变化的保证。0.1.0 是实验性基线，不是兼容承诺。详见 [ABI-POLICY](docs/ABI-POLICY.md)。
 
@@ -214,7 +240,7 @@ libliui 的公共边界用 ABI 方法论维护：公共头、符号、结构字�
 - **UI 行为与样式求解**：公开 UI 提供常用控件行为归约、滚动、事件分发与无障碍节点生成，以及主题、字体与 Markdown 文档流；header-only 的“巽为风”求解器（`libliui/xun.hpp`，实验性）探索 Scene → Plan 的可验证布局与交互表达，值引擎本身不绑定窗口或 GPU。
 - **共享投影，单一真源**：UI 与 Canvas 分别通过 `libliui_ui_agency`、`libliui_canvas_agency` 投影到 World；Linux AT-SPI 通过 `libliui_agency_atspi` 连接同一个 World。Agent、读屏器、Canvas 与 UI 共享节点身份、语义、动作、时间与授权。
 - **可选系统能力**：`libliui_unix` 提供原生环境探测、shell/PTY 作业与文件/目录句柄；`libliui-unixd` 是可选本地 UDS 能力服务，不承担 Agent/UI 语义。
-- **公共边界实验性**：遵循 [ABI-POLICY](docs/ABI-POLICY.md)，允许必要的不兼容调整，但每次变化必须同步快照、索引、契约、示例、测试与迁移记录。当前仍暂缓的少数功能项见 [IMPROVEMENTS](docs/IMPROVEMENTS.md)（已完成工单流水已归档至 [历史记录](docs/history/IMPROVEMENTS.md)），尚未决定事项见 [OPEN-QUESTIONS](docs/OPEN-QUESTIONS.md)。
+- **公共边界实验性**：遵循 [ABI-POLICY](docs/ABI-POLICY.md)，允许直接破坏性重构；破坏性 C ABI 变更**只升对应库自身的 `SOVERSION`**（严禁改 `project(VERSION)` major）并全仓重编，每次变化同步快照、索引、契约、示例、测试与变更说明。当前仍暂缓的少数功能项见 [IMPROVEMENTS](docs/IMPROVEMENTS.md)（已完成工单流水已归档至 [历史记录](docs/history/IMPROVEMENTS.md)），尚未决定事项见 [OPEN-QUESTIONS](docs/OPEN-QUESTIONS.md)。
 
 ## 平台：硬基线，不是兼容性产品
 
@@ -282,6 +308,7 @@ cmake --build --preset jing -j 4
 | 你想了解 | 先读 |
 |---|---|
 | 为什么做 libliui，“离为火”与工程公理 | [Principles](docs/PRINCIPLES.md) |
+| AI First、转换层边界与“地天泰”落地判据 | [Principles §9–§10](docs/PRINCIPLES.md) |
 | 当前分层、模块依赖与运行时 | [Architecture](docs/ARCHITECTURE.md)、[Modules](docs/MODULES.md) |
 | 应用如何拆分领域库、框架库与 GUI | [App Layering](docs/APP-LAYERING.md) |
 | Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |
@@ -295,6 +322,7 @@ cmake --build --preset jing -j 4
 | 参与开发、需求原则 | [Development](docs/DEVELOPMENT.md) |
 | 来源、版权与 Lyren 关系 | [Provenance](docs/PROVENANCE.md) |
 | 已完成的早期路线图、调研与历史归档 | [History](docs/history/README.md) |
+| 后端审计 R1~R12（十二批已全部完成）与全量 AGENTS 日志 | [历史审计路线图](docs/history/JING-BACKEND-AUDIT.md)、[AGENTS 全量日志](docs/history/AGENTS-FULL-LOG-2027-01-02.md) |
 
 ## 明确不做
 

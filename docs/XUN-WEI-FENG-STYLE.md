@@ -472,7 +472,8 @@ operation，避免一节点一次请求。
   checker；不引入第二套语义；
 - 接口演进：第一版先完成 C++ 值 API + JSON schema；B-803 已追加独立通用
   C ABI 会话（`ui/xun.h/.hpp`），直接复用现有 JSON 工具语义，不复制求解逻辑；
-  C ABI 仍属实验性公共边界，后续变化继续同步快照、测试与迁移记录。
+  C ABI 仍属实验性公共边界，后续变化按 ABI-POLICY 直接重构（破坏性变更升对应库 SOVERSION），
+  同步快照、测试与变更说明。
 - 错误码/结构化诊断和 catalog 的命名应稳定、可版本化；工具结果带
   `schema_version`/`solver_version`。
 

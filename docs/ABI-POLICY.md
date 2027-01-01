@@ -1,218 +1,130 @@
-# ABI 策略
+# ABI 策略（实验期 · 零兼容直接重构）
 
-> 状态：**实验性**（作者：wrz，2026-12-21）。
-> 作者明确推翻 2026-12-18 的 v0.1 ABI 冻结（B-465），以及将稳定维护建立在
-> ABI 冻结前提上的部分（B-448/B-449 相关表述），并认定当时过早冻结是错误
-> 决策。当前没有其他应用依赖 0.1 API；0.1.0 / SOVERSION 0 只是实验性基线，
-> 不构成兼容承诺，接口、结构、符号仍可调整。当前不设 ABI 冻结目标：保留
-> 快照、验证、索引、差异等 ABI 方法论，把变化变成可见、可复核、可迁移的
-> 事实。本文件中的“ABI 相容性”指人与 LLM 依据公开头、文档、索引与示例能够
-> 编译、运行、测试的公共契约相容性，不指旧二进制永不变化。ABI 符号/头快照、
-> CI 默认预设矩阵、安装消费者 smoke 与 ASan/UBSan 方法继续保留并照常作为测试
-> 门禁，不因取消冻结而删减。
+> 状态：**实验性，当前生效契约**（最近修订：2027-01-02，统一此前「只能追加」与「允许重排」并存的矛盾表述）。
+> 作者（wrz）于 2026-12-20 推翻 B-465 的 v0.1 ABI 冻结（认定过早冻结是错误决策），
+> 并于 2027-01-01～2027-01-02 进一步明确**实验期零兼容包袱**与 **AI First** 根定位。
+> 本文与 [PRINCIPLES](PRINCIPLES.md)「工程公理」、[DEVELOPMENT](DEVELOPMENT.md)、
+> [TESTING](TESTING.md) 保持一致；历史冻结审计与旧维护清单见
+> [history/ABI-COMPATIBILITY-AUDIT.md](history/ABI-COMPATIBILITY-AUDIT.md) 与
+> [history/MAINTENANCE.md](history/MAINTENANCE.md)，仅作考古材料。
 
-`libliui` 用 Clang 作为唯一编译器基线，但这不等于可以使用 C++ 二进制 ABI 作为
-长期契约：Linux 使用 Itanium C++ ABI，Windows 使用 Microsoft C++ ABI，二者不是同一
-个平台 ABI，且 C++ 标准库类型、内联代码和编译器版本都会影响二进制稳定性。
+## 0. 为什么有 ABI 政策：为了 Agent 正确性，不是为了冻结
 
-因此：
+在 libliui，ABI 政策、快照测试和版本检查**不是为了把接口锁死、保护旧二进制永久可用**。
+它们的唯一目的是**维护使用者和维护者（尤其是 LLM / Agent）的正确性**：
+
+- **不让 Agent 费脑子猜、不浪费算力**：接口变更后如果还要兼容旧分支、旧 shim、旧布局回退，
+  Agent 读代码时会面对多套互相矛盾的逻辑路径，花大量 token 猜「现在到底走哪条路」。直接改成唯一的新形态，
+  代码路径单一、真值唯一，Agent 不用猜。
+- **把静默内存错位变成显式报错**：如果改了 C 结构体布局或函数签名却不重编所有调用方、不升 `SOVERSION`，
+  动态链接器照样能加载 `.so`，但调用方会按旧偏移读错字段——产生随机、诡异、极难复现的静默 bug。
+  升 `SOVERSION` + 全仓重编 + ABI 快照比对，能把这种「静默错位」变成**立刻可见的 SONAME 不匹配、
+  链接错误或测试失败**。
+- **提供容易复现问题的环境**：所有机器、所有新构建面对的是同一套头文件、同一种结构体布局、
+  同一个协议版本，不存在「这台机器是旧布局、那台机器是新布局」的环境分叉。
+
+一句话：**接口随便按最合适的架构改，但改完必须让所有边界显式对齐，绝不留下需要猜测的暗坑。**
+
+因此本文说的「ABI 相容性」指的是**公共契约相容性**——人与 LLM 只依据当前公开头、文档、
+[LLM-API-INDEX](LLM-API-INDEX.md)、契约与示例，能够编译、链接、运行并通过测试；
+它**不是**「旧二进制不重编也能继续跑」的承诺。`0.1.0` 是实验性基线，不构成兼容承诺。
+
+## 1. 公共二进制边界是 C ABI，C++26 封装是源码级 API
 
 > **实现和主要调用方式是 C++26；公共二进制边界是 C ABI；C++26 封装是源码级 API。**
 
-适用对象包括 `libliui_core`、`libliui_ui`，以及所有公开的可选模块。
+- Linux 使用 Itanium C++ ABI，C++ 标准库类型、内联代码与编译器版本都会影响二进制稳定性，
+  因此 `include/libliui/**/*.h` 的纯 C 接口才是跨动态库边界的公共 ABI；
+- `include/libliui/**/*.hpp` 是 C++26 封装（RAII、`std::expected` 等），属于**源码级 API**：
+  改 `.h` 时同步改 `.hpp`，仓库内调用方随全仓重编一起更新，不承诺旧 `.hpp` 源码不改即兼容；
+- 公共 C 头不得暴露 Wayland、Vulkan、systemd 或编译器专属类型，必须同时能被 **C11** 与 **C++26** 编译；
+- 适用范围包括 `libliui_core`、`libliui_ui`、`libliui_agency`、`libliui_agency_host` 及所有公开可选模块。
 
-## 0. ABI 方法论，不冻结
+## 2. 实验期变更规则：允许直接破坏性重构
 
-`libliui` 当前使用 ABI 方法论维护公共边界，不把冻结当作阶段目标：
+架构遇到较大问题时，**直接用最合适的方式重构**，不打兼容补丁、不做旧布局兼容层：
 
-- **快照**：公共符号、头文件、结构字段和安装入口有可比对基线，记录“现在
-  是什么”；
-- **验证**：公共 C 头同时能被 C11 与 C++26 编译，共享/静态链接、安装后
-  消费者 smoke、ASan/UBSan 与 CI 默认预设矩阵（`calendar`/`calendar-static`
-  需外部 tyme，默认不纳入）给出可复核的事实；
-- **索引**：`llms.txt`、[LLM-API-INDEX.md](LLM-API-INDEX.md)、契约、词表和
-  示例让人类与 LLM 能查到当前公开入口；
-- **差异**：有意改变接口时同步更新快照、文档、示例、测试、索引与迁移/决策
-  记录，让变化显形，而不是静默漂移。
+- **允许**：删除、重命名、修改类型、重排字段、改变字段语义、修改函数签名、删除导出符号；
+- **`struct_size` 与追加字段是「默认首选风格」，不是硬禁令**：
+  - 新增独立可选参数/字段时，优先放进带 `uint32_t struct_size` 的描述结构末尾（通常配 0 值默认语义），
+    这样改动局部、调用点清晰；
+  - 但当架构调整需要重排字段、改类型或改变既有字段语义时，**直接改**，不必为了「只能追加」硬塞别扭字段；
+  - 若函数保留 `struct_size` 字段，实现应按传入的 `struct_size` 安全读取（或明确校验最小尺寸），
+    但这属于健壮的接口工程习惯，**不代表承诺旧二进制无需重编**。
+- **零兼容铁律（当前实验期硬约束）**：
+  1. **不留旧符号 shim / 旧包装函数**：旧符号直接删，所有调用方改成调新接口；
+  2. **不留双协议栈 / 双解析路径**：协议升级直接换协议版本串，在 `hello` 强校验协议版本与能力位/features，
+     不符明确报错拒绝，不静默降级协商；
+  3. **不写旧数据库迁移 / 补列代码**：存储表结构变更直接递增 `session_schema_version`（主库）或
+     `archive_schema_version`（归档库）并删旧库重建（详见下文 §6），不写 `ALTER TABLE` 补列历史链。
 
-冻结是一种可以由作者另行选择的版本政策，不是上述方法论的目的或终点。
-**快照不是封印，测试不是枷锁，索引不是历史兼容承诺。**
+> 本节的「零兼容」针对的是**代码中的旧形式包袱**（shim、双栈、SQL 迁移），
+> **不**放松运行时数据不变量（如 `tool_calls` 配对、事务原子性、崩溃恢复），两者不可混为一谈。
 
-本文件说的“相容性”首先是**公共契约相容性**：人与 LLM 只依据公开材料，能
-编译、链接、运行并通过测试。它是当前协作体验的相容性，不是“旧二进制永远
-不用重编译”的保证；只有作者另行宣布版本承诺时，才形成那样的约束。
+## 3. SOVERSION 铁律：只升单库，绝不改 `project(VERSION)` major
 
-## 1. 公共界面
+`CMakeLists.txt` 第 3 行当前为 `project(libliui VERSION 0.1.0 LANGUAGES C CXX)`，因此 `PROJECT_VERSION_MAJOR = 0`。
 
-每个公开库提供两类头文件：
+- 大多数公共库在 `CMakeLists.txt` 中写 `SOVERSION ${PROJECT_VERSION_MAJOR}`（这是 CMake 变量引用，当前展开为 **0**）；
+- **严禁通过修改 `project(VERSION)` 的 major 来升版本**——那会把所有跟随 `PROJECT_VERSION_MAJOR` 的库
+  一次性全部改掉 SONAME（几十个库同时从 `.so.0` 跳到 `.so.1`），造成大面积无辜 ABI 变动；
+- **正确做法**：哪个库发生了破坏性的 C ABI 变更（删/改导出函数签名、改公共结构体布局、改导出 C 枚举数值语义等），
+  就**只把该库自身 target 的 `SOVERSION` 属性递增 1**（在 `CMakeLists.txt` 该 target 处直接写数字，如 `SOVERSION 1`）。
 
-```text
-include/libliui/core/*.h      C ABI（实验性，可被 C/C++ 引用）
-include/libliui/core/*.hpp    C++26 封装
-include/libliui/ui/*.h        UI 层 C ABI（实验性）
-include/libliui/ui/*.hpp      UI 层 C++26 封装
-include/libliui/image/*.h     可选 image 模块 C ABI（实验性）
-include/libliui/image/*.hpp   可选 image 模块 C++26 封装
-include/libliui/net/*.h       可选 net 模块 C ABI（实验性）
-include/libliui/net/*.hpp     可选 net 模块 C++26 封装
-include/libliui/icons/*.h     可选 icons 模块 C ABI（实验性）
-include/libliui/icons/*.hpp   可选 icons 模块 C++26 封装
-include/libliui/agency/*.h    Agency World/协议/AT-SPI 投影 C ABI（实验性）
-include/libliui/agency/*.hpp  Agency C++26 封装
-include/libliui/agency_host/*.h   Agency Host 组合层 C ABI（实验性）
-include/libliui/agency_host/*.hpp Agency Host C++26 封装
-include/libliui/ui_agency/*.h    UI → World 投影 C ABI（实验性）
-include/libliui/canvas_agency/*.h Canvas → World 投影 C ABI（实验性）
-include/libliui/unix/*.h     可选 unix 能力模块 C ABI（实验性）
-include/libliui/unix/*.hpp   可选 unix 能力模块 C++26 封装
-include/libliui/desktop/*.h  可选 desktop 能力模块 C ABI（实验性）
-include/libliui/desktop/*.hpp 可选 desktop 能力模块 C++26 封装
-include/libliui/tray/*.h     可选 tray 能力模块 C ABI（实验性）
-include/libliui/tray/*.hpp   可选 tray 能力模块 C++26 封装
-include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块 C ABI（实验性）
-include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块 C++26 封装
-```
+### 当前公共库 SOVERSION 速查（2027-01-02 核准 `CMakeLists.txt`）
 
-`libliui_core`、`libliui_ui` 与可选 `libliui_image`/`libliui_net`/
-`libliui_icons`/`libliui_agency`/`libliui_agency_atspi`/`libliui_agency_host`/`libliui_ui_agency`/`libliui_canvas_agency`/`libliui_unix`/`libliui_desktop`/`libliui_tray`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth`/`libliui_media_oauth_accounts`/`libliui_media_lyrics`/`libliui_media_playlist`/`libliui_media_cover`/`libliui_media_library`/`libliui_media_metadata` 的 C ABI
-前缀分别为 `libliui_core_`、`libliui_ui_`、`libliui_image_`、
-`libliui_agency_`、`libliui_agency_atspi_`、`libliui_agency_host_`、
-`libliui_ui_agency_`、`libliui_canvas_agency_`、`libliui_unix_`、
-`libliui_net_`、`libliui_icons_`、`libliui_desktop_`、`libliui_tray_`、`libliui_media_core_`、
-`libliui_media_audio_decode_`、`libliui_media_player_` 和
-`libliui_media_local_`、`libliui_media_audio_output_` 和
-`libliui_media_ui_`、`libliui_media_providers_`、`libliui_media_net_` 和
-`libliui_media_accounts_`、`libliui_media_accounts_keyring_`、`libliui_media_oauth_`、`libliui_media_oauth_accounts_`、`libliui_media_lyrics_`、`libliui_media_playlist_`、`libliui_media_cover_`、`libliui_media_library_`、`libliui_media_metadata_`；共享基础类型使用
-`libliui_` 前缀。C ABI 函数使用 `extern "C"` 和明确的导出宏。
-可选 `ui_calendar` 与 `ui_file_picker` 的头文件位于 `include/libliui/ui/`
-下，前缀分别为 `libliui_ui_calendar_` 与 `libliui_ui_file_picker_`。
+| `SOVERSION` | 库 target |
+|---|---|
+| `1`（已从 0 单独升过） | `libliui_agency`、`libliui_agency_host`、`libliui_net`、`libliui_unix` |
+| `0`（跟随 `PROJECT_VERSION_MAJOR`） | `libliui_core`、`libliui_ui`、`libliui_agency_atspi`、`libliui_ui_agency`、`libliui_canvas_agency` 以及 image、icons、desktop、tray、media_*、ui_calendar、ui_file_picker 等其余公共库 |
 
-## 2. C ABI 对象与调用方式
+注意：这些库的 `SONAME` 文件名形如 `liblibliui_<name>.so.<N>`（CMake target 名 `libliui_xxx` 本身已带 `libliui_` 前缀，
+加上 CMake 默认 `lib` 前缀后呈双 `lib`）。改 `SOVERSION` 后，链接它的仓库内其它 `.so` 与可执行文件必须一起重编，
+否则会因找不到旧 SONAME 或混用新旧头布局而出错。
 
-- 对象使用不透明句柄，例如 `libliui_core_window*`；调用方不依赖其布局或大小；
-- 对象由成对的创建/销毁函数管理，不在库间转移隐藏的所有权；
-- 选项、回调和结果结构通过指针传入，避免按值传递可变大小的结构；
-- 结构体使用 `struct_size` 进行版本化；需要版本语义时同时带
-  `abi_version`，调用方先零初始化再填字段；
-- 新字段只能追加到末尾；库必须根据调用方传入的 `struct_size` 只读取存在的
-  字段；不重排、不改类型、不改变既有字段语义；
-- 数值类型使用固定宽度整数（`uint32_t`、`int64_t` 等）；不使用依赖平台布局的
-  位域；枚举使用固定宽度底层类型；
-- 字符串统一为 UTF-8 的 `(pointer, length)`，不要求以 NUL 结尾，不传
-  `std::string`；
-- 数组统一为 `(pointer, count)`，不传 `std::vector`；
-- 公开 ABI 不出现 `std::expected`、`std::function`、异常、虚表或内联 C++
-  类型。
+### IPC 协议当前版本（同样强校验、零旧栈）
 
-示例形态（尚未最终定稿）：
+- 本地能力服务协议（`libliui-unixd`）：**`libliui-unix/0.2`**——32 字节定长小端二进制帧头（magic `JUN2`）
+  + JSON 控制体 + 裸 payload（去 base64），支持 `mux` / `raw_payload` / `resume`；0.1 NDJSON 明确拒绝。
+- 代理与世界协议（Agency / LAP）：**`libliui-agency/0.2`**——支持 `push` / `lease` / `diff` / `blob_chunk` features；
+  `hello` 强校验协议串与声明 features，0.1 或未知 feature 返回 `-32602`，不留 0.1 解析路径。
 
-```c
-typedef struct libliui_core_window libliui_core_window;
+## 4. 保留的 ABI 方法论：快照、验证、索引、变更说明
 
-typedef struct libliui_core_window_desc {
-    uint32_t struct_size;   /* 调用方填 sizeof(...) */
-    uint32_t flags;
-    const char *title;      /* UTF-8；可为 nullptr */
-    uint32_t title_length;
-    uint32_t width;
-    uint32_t height;
-} libliui_core_window_desc;
+取消冻结不等于取消可观察性。以下方法全部保留并作为测试门禁，因为它们正是「让变化显式、防静默错位」的工具：
 
-LIBLIUI_API libliui_result
-libliui_core_window_create(libliui_core_app *app,
-                           const libliui_core_window_desc *desc,
-                           libliui_core_window **out);
-```
+- **快照**：公共导出符号清单（`tests/**/expected_*_abi.txt`）与公共头布局快照
+  （`tests/**/expected_*_abi_headers.txt`，含结构体大小、对齐、字段类型与偏移）；
+- **验证**：公共 C 头 C11 / C++26 双编译、共享/静态构建、安装消费者 smoke、ASan/UBSan 测试；
+- **索引**：[LLM-API-INDEX](LLM-API-INDEX.md)（自动生成，勿手改）、[LLM-LEXICON](LLM-LEXICON.md)、契约文档；
+- **变更说明**：有意改变公共接口时，同步更新契约文档、示例与测试，并在 commit message 及相关契约文档中
+  写明**改了什么、为什么改、调用方如何同步改**。
+  - 注意用词：这里的「变更说明」是**文档与提交记录说明**，**不是**数据库迁移脚本、SQL `ALTER` 或旧代码兼容层。
 
-## 3. 错误、回调和线程
+## 5. 公共 C ABI 变更标准操作步骤（Agent 照着做即可）
 
-- 失败通过返回码/结果结构报告；C++ 封装可转换为 `std::expected`；
-- 不抛异常跨越 C ABI；库内部若使用异常，必须在边界前捕获并转换；
-- 回调使用函数指针 + `void *user_data`，必须明确回调线程、调用次数和存活期；
-- 回调内的异常同样不能穿过 C ABI；
-- 窗口、UI、输入和渲染默认绑定事件循环线程（Linux 上为 `sd-event` 线程）；
-- 跨线程调用默认禁止；以后需要时通过显式 `post` 接口投递到主线程，不隐式加锁；
-- 对象销毁后，未完成的回调不得再访问该对象；调用方必须在销毁前移除依赖。
+1. **同步改三处代码**：公共头 `include/libliui/<surface>/*.h`、对应 C++ 封装 `*.hpp`、实现文件；
+   若是导出符号或可见性调整，同时检查 `src/<mod>/*.map` 与 `visibility("default")`
+   （CMake `-fvisibility=hidden` 下内部符号即使在 `.map` 写通配也不会导出）。
+2. **升对应库 SOVERSION**：仅修改发生破坏性 ABI 变化的库在 `CMakeLists.txt` 中的 `SOVERSION`（+1），不动 `project(VERSION)`。
+3. **全仓改调用方并重编**：全仓搜索旧符号/旧字段（`examples/`、`tests/`、其它 `src/` 库都要查）同步修改；
+   重编受影响的库及链接它们的目标（包括测试 target，避免只编应用导致测试链旧 `.so` 假失败）。
+4. **更新快照与索引**（在仓库根目录执行）：
+   - **头布局快照**：对受影响 surface 运行
+     `python3 tests/core/abi_header_snapshot.py --root . --clang clang --surface <surface> --write <对应 expected_*_abi_headers.txt>`
+     （`--surface` 取值见脚本 `--help`：`core`/`ui`/`agency`/`agency_host`/`ui_agency`/`canvas_agency`/`image`/`net`/`unix`/`desktop`/`tray`/`icons`/`media` 等，
+     输出路径对照 `tests/core/CMakeLists.txt` 中 `abi_header_snapshot.py --check` 的参数）；
+   - **符号快照**：重编对应 `.so` 后，按 `tests/core/check_abi_symbols.cmake` 的规则更新对应 `tests/**/expected_*_abi.txt`
+     （即 `nm -D --defined-only <lib.so>` 中类型字段为大写或小写导出字母符号的符号名排序去重列表，一行一个，无注释行）；
+   - **公开 API 索引**：运行 `python3 tests/core/check_llm_api_index.py --write` 重新生成 `docs/LLM-API-INDEX.md`。
+5. **跑定点检查**：`ctest --preset <preset> -R 'abi_symbols|abi_headers|abi_inventory|llm_api_index' --output-on-failure`
+   加上该模块自身的功能测试。**按增量纪律不需要为此跑无关 GUI 全量套件**。
+6. **写变更说明**：在 commit message（中文）和对应契约文档（如 `AGENCY-PROTOCOL.md`、`UNIXD.md`）写明 ABI/协议变化与原因。
 
-错误码、错误信息的生命周期和具体命名在接口完整前仍可调整；不设冻结时点，
-变更必须同步快照、测试、文档、索引与迁移/决策记录。
+## 6. 数据库 Schema 版本与 ABI 的边界
 
-## 4. 版本与公共契约相容性
-
-- 0.y.z 是实验阶段；当前 0.1.0 / SOVERSION 0 不是兼容性承诺。当前不设
-  ABI 冻结目标；
-- 实验期允许删除、重命名、重排或修改已有符号/结构体，但每次变更必须同步
-  更新公共头、ABI 符号/头快照、契约、示例、测试与迁移/决策记录；不得用旧
-  的“已冻结”文档阻止必要修正；
-- 实验期仍优先采用 `struct_size`、字段追加、不透明句柄等可演化模式；这些
-  是设计选择，不是冻结承诺；
-- 行为修复若会改变既有输入的结果/错误语义，必须记录；若未来作者另行宣布
-  版本兼容承诺，则按届时约束处理，破坏性变更进入新的 ABI major；当前没有
-  这种承诺；
-- `libliui_ui` 依赖同批发布的 `libliui_core`，包配置用 CMake
-  `SameMajorVersion` 校验项目 major；在 C ABI major 与项目 major 分离前，
-  该检查同时覆盖 ABI major；若未来分离，必须在包配置中增加显式 ABI major
-  校验并重新审计（当前审计发现项）；
-- 同一个发布批次中的 core/ui 版本对齐；可选模块可以有不同的构建开关，但使用
-  同一套 ABI 规则（当前仍处于实验阶段）；
-- 已有枚举值不重复使用；未知枚举值必须能被安全地拒绝或忽略，调用方不应依赖
-  库内部枚举穷尽性。
-
-## 5. 扩展机制
-
-- 能力查询：运行时查询当前平台/编译配置支持哪些能力；
-- 扩展接口：通过带 `struct_size`/版本号的接口表加入新功能；
-- 新功能以新函数、新结构体字段或新扩展接口交付，修改旧接口不算新功能；
-- 可选模块初期使用编译期链接，不做动态插件 ABI；需要运行时插件时另行设计，
-  不能偷偷改变核心 ABI；
-- 原生平台/Vulkan 互操作只通过扩展接口暴露，不进入基础句柄和结构体。
-
-## 6. 持久化与 C++ 封装
-
-- C++26 头文件提供 RAII、`std::span`、`std::string_view`、`std::expected` 等
-  便利接口，内部调用 C ABI；
-- C++ 封装可以随版本做源码级改进，但不承诺 C++ 二进制跨编译器稳定；
-- 二进制兼容以 C ABI 为准；C++ 调用方应在同一编译基线下重新编译封装；
-- 公共 C 头必须同时能被 C 和 C++ 编译（作为头文件兼容性测试）。
-
-## 7. ABI 基线管理
-
-- 公共 C 头是接口唯一真源；文档由头文件或人工同步维护；
-- ABI 快照已建立：32 个公共共享库 target 均有 `expected_*_abi.txt` 符号
-  快照，126 个公共 C 头由 13 份头快照覆盖，`core.abi_inventory` 防止遗漏；
-  这些快照是实验阶段的可见性/回归工具，不是冻结承诺；有意修改时同步更新；
-- 每次公开接口改动都要在决策/迁移记录中说明影响；
-- 可选用 `abi-compliance-checker`、`libabigail` 或自定义符号/布局检查工具，
-  但工具不是唯一依据；本机当前未安装前两者，未来发布后保留旧安装前缀再做
-  跨版本对比；当前以符号/头快照和构建/安装矩阵作为可复核基线；
-- 若未来评估 Windows 并加入后端，仍遵循同一 C ABI 规则；平台差异只影响后端
-  实现和平台导出约定，不改变公共接口语义。macOS 无限期延后，不进入当前 ABI
-  支持承诺。
-
-## 7.1 静态链接
-
-- 静态链接支持是 `libliui_core` 的可选构建产物：`LIBLIUI_BUILD_STATIC=ON`
-  额外生成 `liblibliui_core.a`，安装 target 为 `libliui::core_static`；
-- 静态归档自包含项目自身对象，但系统依赖（libsystemd、Wayland、xkbcommon、
-  FreeType、HarfBuzz、Fontconfig、libunibreak、Vulkan loader、libstdc++/glibc）
-  保持动态；不承诺完全静态可执行文件；
-- 静态版本仍遵守同一套 C ABI 字段追加和 `struct_size` 规则；内部符号用
-  hidden visibility 编译，公共封装由 `LIBLIUI_API` 标记。静态链接不经过共享库
-  版本脚本，也不提供共享库 SONAME 的自动升级；
-- 同一进程不得混用静态版与共享版的 `libliui_core`（图标注册表、缓存和 Vulkan
-  状态为进程级）；可选模块必须使用宿主实际链接的核心实例；
-- 静态支持只给适合的 target；带 GPL/专有编解码器或系统服务依赖的可选模块
-  保持独立共享库或可选构建，不把其许可证义务扩散到 MIT 核心归档；
-- 完整政策、许可证判断和消费方式见 [`STATIC-LINKING.md`](STATIC-LINKING.md)。
-
-## 8. 与 Lyren 的关系
-
-Lyren 是 GUI 实现的来源，不是一个已冻结的公共 ABI。`libliui` 的 C ABI、
-版本化策略和接口组织是本项目的新设计，不继承 Lyren 的内部 C++ 签名。
-
-## 9. 历史 ABI 基线与逐项附录
-
-原 0.1.0 公共 C ABI 符号基线、逐项追加记录和各模块详细 ABI 附录已归档到
-[`history/ABI-APPENDICES-2026.md`](history/ABI-APPENDICES-2026.md)。
-当前公共符号/头文件清单以 [`LLM-API-INDEX.md`](LLM-API-INDEX.md)、当前公共
-头和 ABI 快照为准；本文件保留 ABI 方法论、边界和政策。
+- `libliui` 公共 C ABI 中不暴露景的 SQLite 表结构；景的 schema 属于应用内部存储格式（`session_schema_version` 与
+  `archive_schema_version`，见 [JING](JING.md)）；
+- 两者共享同一条原则：**实验期改结构直接改定义、递增版本号、版本不符删库重建，不写 SQL 迁移代码**；
+- 但已写入运行期库的数据完整性、事务原子性、`tool_calls` 配对、崩溃恢复、备份对账属于**运行时安全底线**，
+  任何时候都必须严守（详见 [PRINCIPLES](PRINCIPLES.md) 与 [JING-OBSERVABILITY](JING-OBSERVABILITY.md)）。

@@ -1,6 +1,6 @@
 # 景（jing）——实现愿望的窗口
 
-> 后端问题审计与重构施工总图：[景与 Libliui 后端问题审计与重构路线图](JING-BACKEND-AUDIT.md)（后端稳定性与效率改进的批次执行基准文档）。
+> 后端稳定性与架构基座：后端审计 **R1~R12 十二批已全部完成并推送（2027-01-02）**，原始路线图、问题证据与逐批实测记录已归档至 [景与 Libliui 后端问题审计与重构路线图（history）](history/JING-BACKEND-AUDIT.md)（及交接报告 [history/JING-BACKEND-HANDOFF.md](history/JING-BACKEND-HANDOFF.md)）。当前生效的工程与 AI First 原则见根目录 [AGENTS.md](../AGENTS.md) 与 [PRINCIPLES.md](PRINCIPLES.md)。
 > 可观测性、用量台账对账与后端压测指南：[JING-OBSERVABILITY.md](JING-OBSERVABILITY.md)。
 
 > 状态：组件化浅色/深色三栏界面（ThemeSet 跟随系统亮暗）、会话恢复、实时 shell 流与 World/Agency
@@ -111,7 +111,7 @@ shell 和系统工具，不重写 bash；结构化能力存在也不等于绕过
 | DeepSeek 账号与模型设置 | `examples/jing/deepseek_account.*`：浏览器 OAuth/PKCE 登录、账号 token 持久化；左栏设置面板、发送按钮左侧的会话模型/思考强度选择 |
 | Kimi 与模型输入 | `Kimi` API key、模型切换、前缀缓存与离线 Batch API；原生图片输入 `image_path`/`image_artifact_id`（PNG/JPEG/WebP，artifact 关联）；默认按模型目录 `input_modalities` 自动开启（`deepseek-flash` 原生看图并真机实测通过，纯文本模型自动文本占位；`JING_MODEL_IMAGE=1/0` 仅作强制覆盖） |
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
-| 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复、JSONL 迁移、会话分支与 JSONL/HTML 导出 |
+| 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、事件溯源模型历史（`session_messages` + `history_snapshots`）、`usage_ledger` 用量台账、跨进程单写者锁、冷归档、会话分支比较/合并与 JSONL/HTML/CSV 导出（无旧 JSONL 自动导入迁移） |
 | 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
 | 景的任务与记忆 | 异步 jobs/作业面板、持久化定时器（一次性/周期、暂停/恢复/改写）、记忆与待办面板（`memory_notes`/`session_todos`）、操作账本与只读命令重放、冷归档、会话分支比较与合并 |
 | 文件事件 | Agent 的 `fs_watch`/`fs_watch_poll`/`fs_watch_close`/`fs_watch_list`，底层使用 Linux inotify；watch 跨回合保持打开 |
@@ -1437,11 +1437,15 @@ stdout/stderr 事件仍实时进入系统栏；模型的 `shell_poll` 也会拿�
 ```text
 jing.sqlite3               SQLite WAL：sessions / events / session_state /
                            user_checkpoints / app_settings / operations /
-                           backups / archived_sessions / FTS5
-archive/jing-archive.sqlite3  冷归档 events / operations / FTS5
-archive/blobs/<id>         冷归档 artifact 文件
-sessions/<id>.*            旧版 JSONL，仅用于首次迁移
-```
+jing.sqlite3               SQLite WAL：sessions / events / session_state /
+                           session_messages / history_snapshots / artifact_refs /
+                           usage_ledger / user_checkpoints / app_settings / operations /
+                           backups / archived_sessions / jobs / FTS5
+blobs/<id>                 大结果 artifact blob 文件（SQLite 只存元数据与引用）
+jing-writer.lock           跨进程单写者 flock 锁文件（先于 sqlite3_open_v2 获取）
+archive/jing-archive.sqlite3  冷归档库（独立 archive_schema_version）与归档消息/历史表
+archive/blobs/<id>         冷归档 artifact blob 文件
+exports/<id>.jsonl / .html 会话导出文件（export_jsonl / 导出功能产物，不再被自动导回）
 
 - 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
 - `app_settings` 保存全局设置（`workspace_root`、`backup_source`、
@@ -1466,8 +1470,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `unknown` 操作返回 `journal.available=false` 与原因，不再用本机 boot_id
   误归因（见 [`JING-RESEARCH.md`](history/JING-RESEARCH.md) §5）。
   `operations_fts` 使用 FTS5 trigram 索引 tool/command/args/workspace/
-  cwd/call_id，与 operations 由触发器同步；存量 operation 在 schema
-  迁移时重建索引；
+  cwd/call_id，与 operations 由触发器同步（external-content FTS）；schema 版本不符重建库时全新建表建索引，
+  不做旧库索引迁移；
 - `backups` 记录外部 Git 提交和 btrfs 快照的 source、target、ref、
   session_id、时间和消息；Git 备份使用标准 git 命令，把外部裸仓库作为
   GIT_DIR、备份源作为 work-tree，不会在备份源中创建 `.git`。手动备份和每轮
@@ -1663,18 +1667,26 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - 文件写入/截断/同步工具的结果自带 `stat`（size/mtime/kind 等），
   shell 自带 exit_code，窗口激活检查 active 状态；这些本机结果可直接
   作为校验，不需要为确认再单独发起模型复验；
-- 中文/英文全文检索使用 FTS5 `trigram`，短于 3 个字符的查询回退到 LIKE；
+- 中文/英文全文检索 ≥3 字查询使用 FTS5 `trigram`（external-content 表 + 触发器同步，不手工改 `*_fts` 行）；
+  **1~2 字短查询**因 trigram 不匹配 <3 字符，改走 `(ts DESC, id DESC)` 索引倒序 + `instr` 匹配全文（不用 `LIKE` 通配扫描）；
 - 检索 API 支持当前会话或指定会话过滤，默认留空时扫描全部会话；
-- SQLite 使用 WAL 和 `synchronous=FULL`；会话切换默认只加载最近 1000 条
-  到 UI/World，更早事件仍保存在 SQLite，可用 `session_read`/
+- SQLite 使用 WAL、`synchronous=NORMAL`、`busy_timeout=5000`、`auto_vacuum=INCREMENTAL`、
+  `wal_autocheckpoint=1000`（WAL 下 `NORMAL` 在进程崩溃时不丢已提交事务，只牺牲极端掉电最后事务持久性以大幅降低 fsync）；
+  会话切换默认只加载最近 1000 条到 UI/World，更早事件仍保存在 SQLite，可用 `session_read`/
   `session_search` 完整回查；UI 中按 PageUp 可每次向前加载 500 条；
-  Agent 历史存在 `session_state` 并单独恢复；
-- 主数据库把 `PRAGMA user_version` 作为实验 schema 版本；版本不匹配时直接
-  丢弃并重建 `jing.sqlite3`（当前数据按实验数据处理，不承诺迁移兼容）；
-  打开已有同版本库时先执行 `PRAGMA quick_check`，失败则把损坏文件改名保留为
-  `jing.sqlite3.corrupt-<时间戳>`（同时清理 WAL/SHM）并重建空库；同版本的
-  缺列仍由 schema 探测补齐；
-- 旧 `sessions/<id>.jsonl` 在数据库为空时自动迁移，原文件只读保留；
+- **Agent 模型历史采用增量事件溯源（R9 起）**：`session_messages` 表按 `(session_id, msg_seq)` append-only
+  追加消息，压缩或截断写入屏障行并在 `history_snapshots` 存 ZSTD 压缩后的完整目标历史快照；重放 = 基线快照
+  + `msg_seq > snapshot.msg_seq` 的非屏障增量 + `repair_tool_pairing`（保证 `tool_calls`/`tool` 配对）。
+  `session_state` 只保存 `base_snapshot_id`/`head_msg_seq` 等游标与 `'[]'` 占位（不再存全量 JSON 历史）；
+- **Schema 版本与零兼容重建**：主库以 `session_schema_version`（当前 **5**，写入 `PRAGMA user_version`）管理，
+  冷归档库独立以 `archive_schema_version`（当前 **4**）管理；主库或归档库版本不符时，直接删除对应旧库文件
+  （含 `-wal`/`-shm` 及关联的 `blobs/`、`archive/blobs/` 文件）并重建全新 schema（**无 `ALTER TABLE` 补列迁移、
+  无 `migrate_legacy`、无旧 `sessions/<id>.jsonl` 自动导入**；JSONL/HTML 仅为导出的文件产物）。
+  打开已有同版本主库前执行 `PRAGMA quick_check`，失败则把损坏文件改名隔离为
+  `jing.sqlite3.corrupt-<时间戳>`（同时清理 WAL/SHM）并重建空库；
+- **跨进程单写者**：`SessionStore::open` 在任何 `sqlite3_open_v2` 之前获取 `<state>/jing-writer.lock` 的 `flock`
+  （进程内按路径共享 fd 且核对 `owner_pid == getpid()`）；后来者若存在 `rpc-server.sock` 则自动以 RPC relay
+  接入 owner 而不直接写 SQLite，避免多进程双写。
 - `SessionStore::checkpoint()` 可显式截断 WAL，供快照前使用；
   `SessionStore::snapshot()` 只有在状态目录是 btrfs 子卷时才会创建只读快照。
 - 每轮 Agent 完成后，景会调用 `automatic_snapshot(7)`：如果状态目录是

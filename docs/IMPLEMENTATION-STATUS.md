@@ -6,7 +6,31 @@
 [AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md) 与
 [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)。
 
-## 功能盘点（2026-12-25 复核）
+## 当前基线快照（2027-01-02 核准）
+
+> **体裁说明**：本文下方各节是按日期累积的模块复核记录（主要日期为 2026-12-25 前后及各批次落地时），
+> 反映的是各自复核时点的事实（例如下文的 IMP-50..54 优先批次说明与「166/167 通过」是 2026-12-25 当轮结果，
+> 现均已闭合或随测试扩充变化）。**查某模块当前精确行为请以对应 canonical 契约文档（`AGENCY-PROTOCOL.md`、
+> `UNIXD.md`、`JING.md`、`JING-OBSERVABILITY.md` 等）和本节当前基线为准**。
+
+- **AI First 定位与转换层**：libliui 是人与 LLM 共同协作世界里的原生 Agent First **转换层**——人提供愿望，
+  Agent 实现并顺手使用；框架追求让 Agent「够直接」，不规定上层用法（见 [`PRINCIPLES.md`](PRINCIPLES.md) §9）。
+- **后端审计 R1~R12 十二批已全部完成并推送**（2027-01-01～2027-01-02），原始路线图与逐批验收实测数据已归档至
+  [`history/JING-BACKEND-AUDIT.md`](history/JING-BACKEND-AUDIT.md)，压测与可观测性说明见
+  [`JING-OBSERVABILITY.md`](JING-OBSERVABILITY.md)。
+- **版本基线**：CMake `project(VERSION 0.1.0)`；`SOVERSION=1` 的库为 `libliui_agency`、`libliui_agency_host`、
+  `libliui_net`、`libliui_unix`（其余公共库跟随 `PROJECT_VERSION_MAJOR`=0）。
+- **协议与 Schema**：Agency / LAP 为 **`libliui-agency/0.2`**（真推送、内核背压、写租约 `lease_token`、
+  可选 `expected_seq`、`diff`、`blob_chunk`；0.1 明确 `-32602` 拒绝）；`libliui-unixd` 为 **`libliui-unix/0.2`**
+  （32 字节 `JUN2` 小端头 + JSON 控制 + 裸 payload，支持多路复用与断线续传，0.1 NDJSON 明确拒绝）。
+  景主库 `session_schema_version=5`、冷归档库 `archive_schema_version=4`，版本不符直接删库重建，**无 `ALTER TABLE`
+  补列、无旧 `sessions/*.jsonl` 自动导入迁移**；模型历史采用 `session_messages`（append-only）+ `history_snapshots`
+  （ZSTD 基线快照）事件溯源重放，跨进程单写者由 `jing-writer.lock` 保证（后来者自动 RPC relay）。
+- **多会话并发边界**：当前景 RPC 仍为单一主 `worker` 线程 + 全局 `running`/`owner_generation` 会话锁（后台回合
+  用 detach/reattach 容器），RPC 审批存在进程级单槽状态；按 `session_id` 固定执行槽位（SessionRuntime）与按
+  `approval_id` 分槽审批是已明确的演进方向，尚未全面实施（见 [`PRINCIPLES.md`](PRINCIPLES.md) §10.3）。
+
+## 功能盘点（2026-12-25 复核，历史快照）
 
 本表区分“已经落地的能力”和“仍存在或可验证性不足的边界”，不把设计目标
 当作已实现功能。逐模块明细和构建入口见后续章节。
@@ -252,9 +276,10 @@ IMP-44 完成记录。
   handler 的顺序路由、fallback 与 action/command JSON 结果）、虚拟时间
   暂停/步进、Profile 能力差异、订阅事件通知、JSON-RPC 请求/响应、
   `session_handle_json`、`session_serve_stdio`、单客户端 `session_serve_unix`、
-  多客户端 `libliui_agency_server_*`（每客户端独立 Session、共享 World、可选
-  Grant、单 serve 线程、输入/输出上限与 eventfd stop）；server 支持每连接
-  运行期授权回调（peer uid/pid + 请求 grant，拒绝则不创建 Session）；
+  多客户端 `libliui_agency_server_*`（每客户端独立 Session、共享 World、Grant
+  三层授权原语、`set_fd_listener` 宿主事件循环 fd 集成与 `server_poll` 驱动、
+  LAP 0.2 推送/背压/租约）；server 支持 `authorize` 连接准入回调与
+  `AUTHORIZE_AT_HELLO` 握手挂起人工审批（`next_authorization`/`decide_authorization`）；
   `server_poll` 允许
   宿主在自有线程以 0/短超时步进（handler 在调用线程，保持 UI 线程亲和性）。
 - World 节点已带无障碍语义：`focus_visible`、`active`、`numeric`
@@ -513,8 +538,9 @@ Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实�
 - jobs 已支持跨进程原子 claim、lease 续租、空闲 worker 领取数据库中的 queued
   job 与 `job_retry`；外部进程支持超时和进程组回收。结果超过 8 MiB 仍拒绝
   持久化，而不是写入 SQLite；恢复执行不绕过审批与既有安全边界；
-- 会话数据库现在有 `PRAGMA user_version`；旧 schema 直接删除重建，不再承担
-  迁移兼容（当前数据按实验数据处理）。同版本列缺失仍保留列探测补列逻辑；
+- 会话数据库主库 `PRAGMA user_version` 由 `session_schema_version`（当前 5）管理，冷归档库独立
+  `archive_schema_version`（当前 4）管理；任一版本不符直接删除对应旧库（含关联 blobs）重建，
+  **不再保留列探测 `ALTER TABLE` 补列逻辑，也不再自动导入旧 `sessions/*.jsonl`**（零兼容铁律）；
 - checkpoint 的只读/写分类仍是启发式；backup guard 和日志/事件脱敏是
   best-effort，不能当沙箱、DLP 或隐私保证；
 - 定时验证、失败告警、异地备份、加密、在线状态恢复和语义回忆明确不做或

@@ -4,6 +4,12 @@
 功能由真实需求驱动：用户 issue、PR、下游应用（景、奇门等）在使用中发现的
 缺口，都可以成为下一步开发的输入。
 
+**AI First 的需求来源（2027-01-02 明确）**：本项目定位 **AI First**（人与 LLM 共同协作的世界），
+因此「需求」不只来自人类用户提 issue 或 PR——**Agent 在真实使用应用（操作 World/LAP）和维护项目代码
+过程中遇到的「不够直接、要猜参数/状态、接口易误用、问题难复现、新旧口径矛盾」，本身就是一等需求信号**。
+框架的本职是做让 Agent 觉得「够直接」的转换层，具体上层交互形态如 Qt/GTK 一样留给应用与使用者自由发挥。
+详见 [PRINCIPLES.md](PRINCIPLES.md) §9。
+
 > **当前阶段（2027-01-01 复核）**：Canvas 既定功能路线（P0–P4）已全部完成
 > （历史路线归档于 [`history/CANVAS-ROADMAP.md`](history/CANVAS-ROADMAP.md)），
 > 项目整体按本文“事件驱动、需求型”方式演进。公共 ABI/API 为实验性：采用
@@ -32,7 +38,8 @@
 4. **通用性优先**：来自某个应用的需求，进入库时先抽象成与音乐、棋局、账号
    无关的通用 API；应用专属内容留在应用或可选模块中；
 5. **扩展不只是改代码**：公共 API/ABI、文档、测试、来源记录和许可证也同时
-   更新；优先追加，实验期必要调整必须同步快照与迁移记录。
+   更新；字段尾部追加是默认首选风格（非硬禁令），架构需要时直接破坏性重构，
+   升对应库 `SOVERSION` 并同步快照与变更说明（非 SQL 迁移）。
 
 ## 需求流转
 
@@ -95,9 +102,12 @@ python3 tests/jing/test_jing_smoke.py ./build-jing-release/libliui_jing
 
   注意：先构建对应测试 target 再跑 `ctest -R`，避免测试二进制停留在旧版本
   造成假失败（B-746）；不要只构建应用 target 就跑无过滤的全量 `ctest`。
+- **跨模块公共 ABI 大改**：全仓受影响的库、应用与对应测试 target **一起重编**，
+  跑全部 ABI 快照/库存/索引检查（`abi_symbols`/`abi_headers`/`abi_inventory`/`llm_api_index`）
+  加上受影响模块的定点功能测试——**仍不需要默认跑无关 GUI 全量回归**；
 - **全量验证**：`cmake --workflow --preset verify-jing-release` 全量 workflow
   与 `scripts/ci.sh` 预设矩阵由 GitHub Actions CI 执行；本地仅在用户明确要求
-  全量验证或跨模块公共 ABI 大改并说明理由时才跑。
+  全量验证时才跑。
 - 测试输出 `SKIP:` 的项在 CTest 中显示为 Skipped，不算 Passed（B-747）；
   详见 [TESTING.md](TESTING.md) §0.1。
 
