@@ -453,7 +453,7 @@
 
 #### P3-G 实测记录（2027-01-02 已实测通过）
 
-- **拆分为三个独立 commit 落地**：G-a Notepad 修复与参数收敛 `b2716e0`、G-b1 框架 AT_HELLO TTL 泄压与 SOVERSION 3 `eb9ba9e`（含补充修复 `8f62d92`）、G-b2 景放权 `actor` 留痕与 `--agency-ask` 本批 commit `__P3G_COMMIT_PLACEHOLDER__`。
+- **拆分为三个独立 commit 落地**：G-a Notepad 修复与参数收敛 `b2716e0`、G-b1 框架 AT_HELLO TTL 泄压与 SOVERSION 3 `eb9ba9e`（含补充修复 `8f62d92`）、G-b2 景放权 `actor` 留痕与 `--agency-ask` 本批 commit `2eee1de`。
 
 - **G-a Notepad 队列与参数收敛（commit `b2716e0` + `8f62d92`）**：Notepad 授权 pending 改宿主 `agent_prompt_queue` 队列管理，关闭设置面板摘下展示卡保留队列并抑制自动重弹，重开恢复队首，允许/拒绝逐张推进，切关闭/自动允许档清空已拉出队列并决定；参数收敛为唯一 `--agency SOCKET` + `--agency-auth off|auto|ask`（物理删除重叠互斥的 `--agent-protocol` 与 `--agent-protocol-ask`）；`testkit` 新增 `ensure_isolated_atspi_display()`（私有 KWin + `dbus-run-session` 私有 AT-SPI，不碰用户桌面与 session bus），使原 3 个恒 Skipped 的 Notepad UI 测试在 CTest 中**真实运行全 Passed**，新增 `ui_agency.notepad_agent_close_reopen` 验证关再开 3 客户端连续批准与第 4 个后续流转——**4/4 全 Passed（0 Skip）**。
 
@@ -490,7 +490,7 @@
 | **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ✅ 已完成 | `eaa5b5c`（三路并发 0 丢失 0 重复、client_msg_id 重发 10 次仅 1 次入队、双队列成员物理删除、timer 统一信封投递） |
 | **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 并行路由；GUI 废除 detach/reattach | L | ✅ 已完成 | `d56fb70`（8 会话 10s 回合 10.03s 全完成且峰值并发=8、500 次切视图全成功、bad_pairing/cross_nonce/台账误差全 0、GUI 切会话 0.7ms 且 B 视图 0 串流式、ASan/LSan 与 TSan 独立目录 0 报告） |
 | **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⏸ 按需保留（已评估暂不提前，触发条件见 §2 M5 评估记录） | 本批评估记录提交 |
-| **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `libliui_agency` `SOVERSION` 2→3（`server_desc.pending_auth_timeout_ms`）；景 RPC `answered_by` 统一 `rpc_client:` 前缀（schema 保持 5） | M | ✅ 已完成 | `__P3G_COMMIT_PLACEHOLDER__`（TTL 超时释放槽位新客户端可连、挂起回执不盲断、慢 authorize WARN、actor 非 human_ui 且 UI 显示外部代批、Notepad 关再开 4/4 真跑全过） |
+| **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `libliui_agency` `SOVERSION` 2→3（`server_desc.pending_auth_timeout_ms`）；景 RPC `answered_by` 统一 `rpc_client:` 前缀（schema 保持 5） | M | ✅ 已完成 | `2eee1de`（TTL 超时释放槽位新客户端可连、挂起回执不盲断、慢 authorize WARN、actor 非 human_ui 且 UI 显示外部代批、Notepad 关再开 4/4 真跑全过） |
 | **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ⬜ 待实施 | — |
 
 ---
