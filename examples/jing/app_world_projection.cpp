@@ -863,6 +863,15 @@ libliui_result LIBLIUI_CALL App::world_action(void *userdata, const char *node, 
                 }
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
+            if (node_view.starts_with("jing.terminal.expand.")) {
+                const std::string key(node_view.substr(
+                    std::string_view("jing.terminal.expand.").size()));
+                if (key.empty()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                app->toggle_terminal_expanded(key);
+                return finish();
+            }
             if (node_view == "jing.export") {
                 if (!app->export_conversation()) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -3581,6 +3590,30 @@ void App::sync_world() {
                 onode.bounds[3] = l.output.height;
                 onode.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
                 set_dynamic_node(onode);
+
+                if (l.show_expand) {
+                    libliui_agency_node_desc enode{};
+                    enode.struct_size = sizeof(enode);
+                    const std::string eid = "jing.terminal.expand." + g.key;
+                    enode.id = eid.c_str();
+                    enode.parent = "jing.terminal";
+                    enode.role = "button";
+                    const std::string ename = l.expanded ? "收起" : "展开";
+                    enode.name = ename.c_str();
+                    enode.description = l.expanded
+                        ? "收起终端输出为紧凑预览"
+                        : "展开查看完整终端输出";
+                    enode.bounds[0] = l.expand.x;
+                    enode.bounds[1] = l.expand.y;
+                    enode.bounds[2] = l.expand.width;
+                    enode.bounds[3] = l.expand.height;
+                    enode.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                        ((view_state_.focused_control_id == eid)
+                             ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
+                    enode.actions = invoke_actions;
+                    enode.action_count = 1;
+                    set_dynamic_node(enode);
+                }
 
                 if (l.has_io) {
                     const std::string sid = "jing.terminal.stop." + g.job_id;

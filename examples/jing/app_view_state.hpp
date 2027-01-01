@@ -55,6 +55,7 @@ struct JingUiViewState {
     float terminal_scroll = 0.0f;
     std::string terminal_focus_job_id;
     std::map<std::string, std::string> terminal_drafts;
+    std::map<std::string, bool> terminal_expanded;
 
     // FE-10 统一模态确认框（除 delete_session 沿用 delete_session_pending_ 外，主机删除/恢复覆盖存于此）。
     struct ConfirmDialogState {

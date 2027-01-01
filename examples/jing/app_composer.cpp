@@ -450,12 +450,79 @@ std::vector<TerminalGroup> App::build_terminal_groups() const {
         return groups;
     }
 
+namespace {
+// 用实测 mono 字宽逐字符折行估算行数（与 draw_terminal_cards_view 的 wrap_mono_line 同一累加阈值算法，
+// 仅读纯数值成员不触碰帧内 canvas 句柄；未实测前用保守宽保证首帧不裁字，实测后立即精确贴合）。
+std::size_t estimate_terminal_visual_lines(std::string_view clean_text, float max_w,
+                                           float ascii_w, float cjk_w) {
+    const bool measured = ascii_w > 0.0f && cjk_w > 0.0f;
+    if (max_w < 8.0f) max_w = 8.0f;
+    std::size_t visual_total = 0;
+    std::size_t pos = 0;
+    while (pos <= clean_text.size()) {
+        const std::size_t nl = clean_text.find('\n', pos);
+        const std::string_view line = nl == std::string_view::npos
+            ? clean_text.substr(pos) : clean_text.substr(pos, nl - pos);
+        if (!line.empty()) {
+            float cur_w = 0.0f;
+            std::size_t row_lines = 1;
+            std::size_t i = 0;
+            while (i < line.size()) {
+                const unsigned char ch = static_cast<unsigned char>(line[i]);
+                std::size_t step = ch < 0x80u ? 1u
+                    : (ch < 0xE0u ? 2u : (ch < 0xF0u ? 3u : 4u));
+                if (i + step > line.size()) step = line.size() - i;
+                const float cw = measured ? (ch < 0x80u ? ascii_w : cjk_w) : (ch < 0x80u ? 10.5f : 21.0f);
+                if (cur_w > 0.0f && cur_w + cw > max_w) {
+                    ++row_lines;
+                    cur_w = 0.0f;
+                }
+                cur_w += cw;
+                i += step;
+            }
+            visual_total += row_lines;
+        }
+        if (nl == std::string_view::npos) break;
+        pos = nl + 1;
+    }
+    return visual_total;
+}
+
+float terminal_card_height_for(const TerminalGroup &g, bool expanded,
+                               float out_width, float ascii_w, float cjk_w,
+                               float mono_lh, float *out_box_h,
+                               bool *out_can_expand) {
+    const bool has_io = !g.job_id.empty() && !g.finished;
+    const std::size_t est_v = estimate_terminal_visual_lines(
+        display_clean_text(g.output), std::max(24.0f, out_width - 16.0f),
+        ascii_w, cjk_w);
+    const float out_h = expanded
+        ? std::max(68.0f, static_cast<float>(est_v) * mono_lh + 20.0f)
+        : 68.0f;
+    if (out_box_h) *out_box_h = out_h;
+    if (out_can_expand) *out_can_expand = expanded || (est_v > 3);
+    // 折叠时 out_h=68 -> card_h=156/116 与旧几何逐像素一致；展开后按 out_h 向下延展。
+    return out_h + (has_io ? 88.0f : 48.0f);
+}
+} // namespace
+
+void App::toggle_terminal_expanded(const std::string &key) {
+        if (key.empty()) return;
+        auto it = view_state_.terminal_expanded.find(key);
+        const bool cur = it != view_state_.terminal_expanded.end() && it->second;
+        view_state_.terminal_expanded[key] = !cur;
+        request_frame();
+    }
+
 float App::terminal_cards_total_height(
     const std::vector<TerminalGroup> &groups) const {
+        const Rect view = system_rect();
+        const float out_w = std::max(1.0f, view.width - 24.0f);
         float total = 0.0f;
         for (const auto &g : groups) {
-            const bool has_io = !g.job_id.empty() && !g.finished;
-            total += (has_io ? 156.0f : 116.0f) + 10.0f;
+            const bool expanded = view_state_.terminal_expanded.count(g.key) > 0 &&
+                                  view_state_.terminal_expanded.at(g.key);
+            total += terminal_card_height_for(g, expanded, out_w, term_mono_ascii_w_, term_mono_cjk_w_, term_mono_lh_, nullptr, nullptr) + 10.0f;
         }
         return total;
     }
@@ -468,19 +535,29 @@ std::vector<TerminalCardLayout> App::compute_terminal_card_layouts(
         for (std::size_t i = 0; i < groups.size(); ++i) {
             const auto &g = groups[i];
             const bool has_io = !g.job_id.empty() && !g.finished;
-            const float h = has_io ? 156.0f : 116.0f;
+            const auto exp_it = view_state_.terminal_expanded.find(g.key);
+            const bool expanded = exp_it != view_state_.terminal_expanded.end() && exp_it->second;
+            float out_h = 68.0f;
+            bool can_expand = false;
+            const float h = terminal_card_height_for(g, expanded, view.width - 24.0f, term_mono_ascii_w_, term_mono_cjk_w_, term_mono_lh_, &out_h, &can_expand);
             if (y + h >= view.y - 20.0f && y <= view.y + view.height + 20.0f) {
                 TerminalCardLayout l;
                 l.group_pos = i;
                 l.has_io = has_io;
+                l.expanded = expanded;
+                l.show_expand = can_expand;
                 l.card = Rect{view.x, y, std::max(1.0f, view.width), h};
-                // 输出槽与输入框左右严格对齐（统一 12px 卡片内边距），垂直节奏 36/68 + 8 + 32 + 12 同源。
                 l.output = Rect{l.card.x + 12.0f, l.card.y + 36.0f,
-                                std::max(1.0f, l.card.width - 24.0f), 68.0f};
+                                std::max(1.0f, l.card.width - 24.0f), out_h};
+                l.expand_hint = Rect{l.output.x + 2.0f, l.output.y + 2.0f,
+                                    std::max(40.0f, l.output.width - 32.0f), 22.0f};
                 l.stop = Rect{l.card.x + l.card.width - 10.0f - 50.0f,
                               l.card.y + 7.0f, 50.0f, 26.0f};
+                l.expand = has_io
+                    ? Rect{l.stop.x - 6.0f - 48.0f, l.card.y + 8.0f, 48.0f, 24.0f}
+                    : Rect{l.card.x + l.card.width - 10.0f - 48.0f, l.card.y + 8.0f, 48.0f, 24.0f};
                 if (has_io) {
-                    l.input = Rect{l.card.x + 12.0f, l.card.y + 112.0f,
+                    l.input = Rect{l.card.x + 12.0f, l.output.y + out_h + 8.0f,
                                    std::max(1.0f, l.card.width - 24.0f),
                                    32.0f};
                 }
@@ -550,6 +627,22 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                 core_canvas, x, baseline, sv.data(),
                 static_cast<std::uint32_t>(sv.size()), &mono_style);
         };
+        // 实测 mono ASCII/CJK 字宽供非 draw 期布局精确计算展开高度（只缓存数值，不缓存句柄）。
+        if (has_mono_style) {
+            const float real_aw = measure_mono("0");
+            const float real_cw = measure_mono("中");
+            const float real_lh = mono_lh;
+            if (real_aw > 1.0f &&
+                (term_mono_ascii_w_ == 0.0f ||
+                 std::abs(real_aw - term_mono_ascii_w_) > 0.05f ||
+                 std::abs(real_cw - term_mono_cjk_w_) > 0.05f ||
+                 std::abs(real_lh - term_mono_lh_) > 0.05f)) {
+                term_mono_ascii_w_ = real_aw;
+                term_mono_cjk_w_ = real_cw;
+                term_mono_lh_ = real_lh;
+                request_frame();
+            }
+        }
         (void)canvas.base().push_clip(view);
         if (groups.empty()) {
             const auto draw_centered = [&](float baseline, std::string_view s,
@@ -610,9 +703,14 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
             if (l.has_io) {
                 right_cluster_left = l.stop.x;
             }
+            if (l.show_expand) {
+                right_cluster_left = l.expand.x;
+            }
             if (const auto bs = libliui::ui::measure_badge(canvas, bd)) {
-                const float bx = (l.has_io ? l.stop.x - bs->width - 8.0f
-                                           : l.card.x + l.card.width - bs->width - 10.0f);
+                const float bx = l.show_expand
+                    ? (l.expand.x - bs->width - 6.0f)
+                    : (l.has_io ? l.stop.x - bs->width - 8.0f
+                                : l.card.x + l.card.width - bs->width - 10.0f);
                 const float by = header_center_y - bs->height * 0.5f;
                 (void)libliui::ui::draw_badge(
                     canvas, {bx, by, bs->width, bs->height}, bd);
@@ -731,18 +829,21 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
             } else {
                 // 可视容量：68px 高内无省略提示时完整放 3 行 mono；有省略行时顶部独占一行提示、下面放 2 行完整宽度 mono。
                 const std::size_t total_v = vlines.size();
-                std::size_t body_rows = (total_v > 3) ? 2 : total_v;
-                std::size_t start_v = (total_v > body_rows) ? (total_v - body_rows) : 0;
-                bool has_omitted = (start_v > 0);
+                const bool full_view = l.expanded;
+                std::size_t body_rows = full_view ? total_v : ((total_v > 3) ? 2 : total_v);
+                std::size_t start_v = full_view ? 0 : ((total_v > body_rows) ? (total_v - body_rows) : 0);
+                bool has_omitted = !full_view && (start_v > 0);
 
                 const float body_block_h = mono_ascent + static_cast<float>(body_rows - 1) * mono_lh;
                 const float hint_h = has_omitted ? 18.0f : 0.0f;
                 const float total_block_h = body_block_h + hint_h;
-                float ty = l.output.y + std::max(2.0f, (l.output.height - total_block_h) * 0.5f) + mono_ascent;
+                float ty = full_view
+                    ? (l.output.y + 8.0f + mono_ascent)
+                    : (l.output.y + std::max(2.0f, (l.output.height - total_block_h) * 0.5f) + mono_ascent);
 
                 if (has_omitted) {
                     const std::string hint = "… 上方省略 " + std::to_string(start_v) + " 行";
-                    if (const auto st = canvas.text_style(TextRole::caption, ThemeColor::faint)) {
+                    if (const auto st = canvas.text_style(TextRole::caption, ThemeColor::accent)) {
                         libliui_text_style hint_style = libliui::core::detail::public_text_style(*st);
                         (void)libliui_core_canvas_draw_text(
                             core_canvas, l.output.x + 8.0f, ty - 2.0f,
@@ -756,6 +857,15 @@ void App::draw_terminal_cards_view(libliui::ui::Canvas &canvas) {
                 }
             }
             (void)canvas.base().pop_clip();
+
+            if (l.show_expand) {
+                libliui::ui::ButtonDesc eb;
+                eb.label = l.expanded ? "收起" : "展开";
+                eb.kind = libliui::ui::ButtonKind::secondary;
+                eb.height = l.expand.height;
+                (void)draw_tracked_button(canvas, l.expand, eb,
+                                          ("jing.terminal.expand." + g.key).c_str());
+            }
 
             if (l.has_io) {
                 const std::string stop_node =

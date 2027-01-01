@@ -5709,6 +5709,18 @@ void App::handle_pointer(const PointerEvent &event) {
             bool handled = false;
             for (const auto &l : layouts) {
                 const auto &g = groups[l.group_pos];
+                if (l.show_expand && contains(l.expand, event.x, event.y)) {
+                    toggle_terminal_expanded(g.key);
+                    handled = true;
+                    break;
+                }
+                if (!l.expanded && l.show_expand &&
+                    contains(l.expand_hint, event.x, event.y)) {
+                    view_state_.terminal_expanded[g.key] = true;
+                    request_frame();
+                    handled = true;
+                    break;
+                }
                 if (l.has_io && contains(l.stop, event.x, event.y)) {
                     if (agent && !g.stop_requested) {
                         (void)agent->request_stop_job(g.job_id);

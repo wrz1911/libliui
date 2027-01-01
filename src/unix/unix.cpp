@@ -142,15 +142,23 @@ std::optional<UserInfo> current_user() {
     return info;
 }
 
-std::string shell_path(const UserInfo &user) {
-    if (!user.shell.empty() && ::access(user.shell.c_str(), X_OK) == 0) {
-        return user.shell;
-    }
+// 执行脚本命令（-c）专用 shell：大模型生成的命令以 bash/POSIX 语法为主，
+// 固定优先 bash（PATH 中的 bash 或 /bin/bash），检测不到 bash 才回退 /bin/sh，
+// 不使用用户交互登录 shell（如 fish），避免交互 shell 方言导致命令语法报错。
+std::string bash_command_shell_path() {
     std::string bash = find_executable("bash");
     if (!bash.empty()) {
         return bash;
     }
+    if (::access("/bin/bash", X_OK) == 0) {
+        return "/bin/bash";
+    }
     return "/bin/sh";
+}
+
+std::string shell_path(const UserInfo &user) {
+    (void)user;
+    return bash_command_shell_path();
 }
 
 void append_group(std::string &text, std::string_view label,
@@ -925,7 +933,7 @@ CommandOutcome run_pty(std::string_view command, std::uint32_t timeout_ms,
         return outcome;
     }
     Fd master{*master_result};
-    const std::string shell = pty_shell_path();
+    const std::string shell = bash_command_shell_path();
     const pid_t pid = ::fork();
     if (pid < 0) {
         outcome.result = LIBLIUI_RESULT_PLATFORM;

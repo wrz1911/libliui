@@ -200,10 +200,32 @@ std::expected<libliui::native::RunResult, std::string> run_shell_sandboxed(
                                    : ruleset_err);
     }
 
-    std::string shell_path = "/bin/sh";
-    if (const struct passwd *pw = ::getpwuid(::getuid());
-        pw != nullptr && pw->pw_shell != nullptr && pw->pw_shell[0] != '\0') {
-        shell_path = pw->pw_shell;
+    // 沙箱内执行命令同样固定优先 bash、检测不到 bash 回退 /bin/sh（不取登录 fish）。
+    std::string shell_path;
+    if (const char *path_env = std::getenv("PATH");
+        path_env != nullptr && *path_env != '\0') {
+        std::string paths(path_env);
+        std::size_t start = 0;
+        while (start <= paths.size()) {
+            const std::size_t colon = paths.find(':', start);
+            const std::string dir = paths.substr(
+                start, colon == std::string::npos ? std::string::npos : colon - start);
+            if (!dir.empty()) {
+                const std::string cand = dir + "/bash";
+                if (::access(cand.c_str(), X_OK) == 0) {
+                    shell_path = cand;
+                    break;
+                }
+            }
+            if (colon == std::string::npos) break;
+            start = colon + 1;
+        }
+    }
+    if (shell_path.empty() && ::access("/bin/bash", X_OK) == 0) {
+        shell_path = "/bin/bash";
+    }
+    if (shell_path.empty()) {
+        shell_path = "/bin/sh";
     }
     std::string shell_arg0 = shell_path;
     if (const auto slash = shell_arg0.find_last_of('/'); slash != std::string::npos) {

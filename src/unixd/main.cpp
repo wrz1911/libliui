@@ -651,9 +651,27 @@ void LIBLIUI_CALL session_started(void *userdata, std::int32_t pid) {
 }
 
 std::string pty_shell_path() {
-    const char *shell = std::getenv("SHELL");
-    if (shell != nullptr && *shell != '\0') {
-        return shell;
+    // 远端 shell 命令以 "-c" 执行脚本，统一优先 bash、检测不到回退 /bin/sh（与本地一致）。
+    if (const char *path_env = std::getenv("PATH");
+        path_env != nullptr && *path_env != '\0') {
+        std::string paths(path_env);
+        std::size_t start = 0;
+        while (start <= paths.size()) {
+            const std::size_t colon = paths.find(':', start);
+            const std::string dir = paths.substr(
+                start, colon == std::string::npos ? std::string::npos : colon - start);
+            if (!dir.empty()) {
+                const std::string cand = dir + "/bash";
+                if (::access(cand.c_str(), X_OK) == 0) {
+                    return cand;
+                }
+            }
+            if (colon == std::string::npos) break;
+            start = colon + 1;
+        }
+    }
+    if (::access("/bin/bash", X_OK) == 0) {
+        return "/bin/bash";
     }
     return "/bin/sh";
 }

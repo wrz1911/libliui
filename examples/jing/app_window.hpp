@@ -48,7 +48,11 @@ struct TerminalCardLayout {
     Rect output;
     Rect stop;
     Rect input;
+    Rect expand;
+    Rect expand_hint;
     bool has_io = false;
+    bool show_expand = false;
+    bool expanded = false;
 };
 
 struct JingMenuEntry {
@@ -784,6 +788,10 @@ std::vector<TerminalGroup> build_terminal_groups() const;
 float terminal_cards_total_height(const std::vector<TerminalGroup> &groups) const;
 std::vector<TerminalCardLayout> compute_terminal_card_layouts(
     const std::vector<TerminalGroup> &groups) const;
+void toggle_terminal_expanded(const std::string &key);
+float term_mono_ascii_w_ = 0.0f;
+float term_mono_cjk_w_ = 16.0f;
+float term_mono_lh_ = 18.0f;
 void draw_terminal_cards_view(libliui::ui::Canvas &canvas);
 std::string active_confirm_kind() const;
 void open_confirm_dialog(const std::string &kind, const std::string &title,
