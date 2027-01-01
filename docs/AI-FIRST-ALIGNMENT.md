@@ -462,7 +462,7 @@
 | **M1** | 剥离 `current_id_` 执行侧门（P2） | 地天泰判据①、显式 sid；DT-01 | 景 RPC 加显式 `session_id` 与版本校验；零表结构改动（schema 保持 5） | M | ✅ 已完成 | `930a248`（门面无隐式接口、视图在 B 注 A 零串账、台账空 sid=0、schema=5） |
 | **M2** | 审批/提问按 id 分槽 + TTL + 留痕（P2） | 不串批、凡等待有泄压；DT-02 | 景 RPC `approval`/`question` 加 `request_id`（破坏性同步改）；零表结构改动 | M~L | ✅ 已完成 | `33fe54d`（500 并发交叉应答 0 错配、非 owner 无 id 拒绝、answered_by 留痕、TTL 准时拒绝、后台入队徽标切回可批） |
 | **M3** | 统一每会话单一收件箱（P2） | 窄门唯一、不开侧门；DT-03、CV-06 | 景 RPC `prompt` 意图参数；零表结构改动 | M | ✅ 已完成 | `eaa5b5c`（三路并发 0 丢失 0 重复、client_msg_id 重发 10 次仅 1 次入队、双队列成员物理删除、timer 统一信封投递） |
-| **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 并行路由；GUI 废除 detach/reattach | L | ✅ 已完成 | `__M4_COMMIT_PLACEHOLDER__`（8 会话 10s 回合 10.03s 全完成且峰值并发=8、500 次切视图全成功、bad_pairing/cross_nonce/台账误差全 0、GUI 切会话 0.7ms 且 B 视图 0 串流式、ASan/LSan 与 TSan 独立目录 0 报告） |
+| **M4** | `SessionRuntime` 槽位与视图解耦（P2） | 执行体各安其位、多会话不打架；DT-04 | 复用现有表（schema 保持 5）；RPC 按 sid 并行路由；GUI 废除 detach/reattach | L | ✅ 已完成 | `d56fb70`（8 会话 10s 回合 10.03s 全完成且峰值并发=8、500 次切视图全成功、bad_pairing/cross_nonce/台账误差全 0、GUI 切会话 0.7ms 且 B 视图 0 串流式、ASan/LSan 与 TSan 独立目录 0 报告） |
 | **M5** | 工作区隔离与显式 fork（P2，按需） | 物理工作区不打架；DT-05 | 应用层接口 | S~M | ⬜ 待实施（按需） | — |
 | **P3-G** | Grant 泄压与宿主诚实接线（P3） | 礼与诚实、泄压口；GT-01/02 | `server_desc` `struct_size` 尾部加 TTL 字段 + `libliui_agency` `SOVERSION` 由 2 升至 3（L 批已升过一次） | M | ⬜ 待实施 | — |
 | **P3-T** | Time 逻辑钟修复与复现深化（P3） | Time 名实相符；TM-01/02、ST-01 | TM-step1 零 ABI；TM-step2 可选另议 | S / L（可选） | ⬜ 待实施 | — |
