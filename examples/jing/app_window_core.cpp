@@ -6211,6 +6211,33 @@ void App::handle_key(const KeyEvent &event) {
             }
             return;
         }
+        // 消息/文档文本选区快捷操作：拖选会失焦输入框，因此不能放在 input_focused_ 分支里。
+        // Ctrl+C 复制选区（与右键「复制」同源状态文案「已复制选区」），Esc 清除选区高亮。
+        if (!account_panel_open_ && text_selection_.active) {
+            const bool ctrl = (event.mods & key_mod_ctrl) != 0;
+            const bool other_mod = (event.mods & (key_mod_alt | key_mod_super)) != 0;
+            if (!event.repeat && !other_mod && ctrl &&
+                (event.keysym == XKB_KEY_c || event.keysym == XKB_KEY_C)) {
+                TextContextMenuTarget target = TextContextMenuTarget::conversation;
+                if (text_selection_.all_channels) {
+                    target = TextContextMenuTarget::trajectory;
+                } else if (text_selection_.channel == Entry::Channel::system) {
+                    target = TextContextMenuTarget::system;
+                }
+                const std::string sel_text = selected_text_for_target(target);
+                if (!sel_text.empty() && window != nullptr) {
+                    (void)window->copy_text(sel_text);
+                    status = "已复制选区";
+                    request_frame();
+                    return;
+                }
+            }
+            if (!input_focused_ && event.keysym == XKB_KEY_Escape) {
+                clear_text_selection();
+                request_frame();
+                return;
+            }
+        }
         if (input_focused_ && input_edit_ &&
             !input_edit_->preedit().empty()) {
             return;

@@ -2095,6 +2095,22 @@ bool App::handle_text_selection_press(const PointerEvent &event) {
             in_conversation &&
             center_tab_ == CenterTab::trajectory;
         TextPoint point;
+        const bool shift_extend =
+            (event.mods & key_mod_shift) != 0 && text_selection_.active &&
+            (text_selection_.all_channels == all_channels) &&
+            (all_channels || text_selection_.channel == channel);
+        if (shift_extend) {
+            // Shift+点击扩选：保留原 anchor 不变，只把 cursor 移到点击位置（跨屏长文快速选中）。
+            if (text_position_at(channel, event.x, event.y, point, all_channels)) {
+                text_selection_.cursor = point;
+            }
+            text_selection_dragging_ = false;
+            if (input_focused_) {
+                set_input_focus(false);
+            }
+            request_frame();
+            return true;
+        }
         text_selection_ = TextSelection{};
         text_selection_dragging_ = false;
         if (text_position_at(channel, event.x, event.y, point,
