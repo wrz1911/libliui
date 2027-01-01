@@ -2324,554 +2324,198 @@ void App::select_model_settings(std::string model, std::string effort) {
 void App::draw_account_panel(libliui::ui::Canvas &canvas) {
         const Rect panel = account_panel_rect();
         const auto size = canvas.base().size();
+        const bool ptr_in = view_state_.pointer_inside;
+        const float px = view_state_.pointer_x;
+        const float py = view_state_.pointer_y;
+        auto row_hovered = [&](const Rect &r) {
+            return ptr_in && contains(r, px, py);
+        };
+
+        // 浮层遮罩与三层表面外框：左侧导航 bg、右侧画布 surface、分组卡片 elevated。
         if (size) {
             (void)canvas.base().fill_rect(
                 Rect{0.0f, 0.0f, size->width, size->height},
-                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+                libliui::core::Color{0.04f, 0.07f, 0.09f, 0.38f}, 0.0f);
         }
-        (void)canvas.fill(panel, 20.0f, ThemeColor::elevated);
-        (void)canvas.stroke(panel, 20.0f, 1.0f, ThemeColor::border);
-        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 42.0f,
-                               "设置", TextRole::title,
-                               ThemeColor::text);
-        for (std::size_t index = 0;
-             index < kSettingsTabLabels.size(); ++index) {
-            const Rect tab = settings_tab_rect(
-                static_cast<int>(index));
+        (void)canvas.draw_shadow(panel, 14.0f, 28.0f, ThemeColor::shadow);
+        (void)canvas.fill(panel, 14.0f, ThemeColor::bg);
+        (void)canvas.base().push_clip(panel);
+        (void)canvas.fill(
+            Rect{panel.x, panel.y, kSettingsNavWidth, panel.height},
+            0.0f, ThemeColor::bg);
+        (void)canvas.fill(
+            Rect{panel.x + kSettingsNavWidth, panel.y, 1.0f, panel.height},
+            0.0f, ThemeColor::line);
+        (void)canvas.base().pop_clip();
+        (void)canvas.stroke(panel, 14.0f, 1.0f, ThemeColor::line);
+
+        const auto mid_baseline = [&](TextRole role, ThemeColor color,
+                                      const Rect &r) {
+            float b = r.y + r.height * 0.5f + 5.0f;
+            if (const auto st = canvas.text_style(role, color)) {
+                if (const auto m = canvas.base().text_metrics(*st)) {
+                    const float lh = m->line_height > 0.0f ? m->line_height
+                                                            : 20.0f;
+                    b = r.y + (r.height - lh) * 0.5f + m->ascent;
+                }
+            }
+            return b;
+        };
+
+        // 左侧竖向导航（与主窗口会话列表同一视觉语言：图标 + 扁平圆角行 + accent_soft 选中底）。
+        (void)canvas.draw_text(panel.x + 22.0f, panel.y + 43.0f, "设置",
+                               TextRole::title, ThemeColor::text);
+        const char *tab_icons[5] = {"user", "folder", "cloud", "history",
+                                    "rotate-ccw"};
+        for (std::size_t index = 0; index < kSettingsTabLabels.size();
+             ++index) {
+            const Rect tab = settings_tab_rect(static_cast<int>(index));
             const bool active =
                 kSettingsTabKeys[index] == settings_tab_key(settings_tab_);
-            (void)canvas.draw_text(
-                tab.x + 10.0f, tab.y + 20.0f,
-                kSettingsTabLabels[index],
-                TextRole::label,
-                active ? ThemeColor::accent : ThemeColor::text_dim);
             if (active) {
-                (void)canvas.fill(
-                    Rect{tab.x + 8.0f, tab.y + tab.height - 2.0f,
-                         tab.width - 16.0f, 2.0f},
-                    1.0f, ThemeColor::accent);
+                (void)canvas.base().fill_rect(
+                    tab, jing_theme_custom_color(
+                             *theme_, "accent_soft",
+                             libliui::core::Color{0.88f, 0.95f, 0.94f, 1.0f}),
+                    8.0f);
+            } else if (row_hovered(tab)) {
+                (void)canvas.fill(tab, 8.0f, ThemeColor::hover);
+            }
+            (void)canvas.draw_icon(tab_icons[index],
+                Rect{tab.x + 12.0f, tab.y + 10.0f, 16.0f, 16.0f},
+                active ? ThemeColor::accent : ThemeColor::text_dim);
+            const TextRole role = TextRole::label;
+            (void)canvas.draw_text(
+                tab.x + 36.0f,
+                mid_baseline(role, ThemeColor::text, tab),
+                kSettingsTabLabels[index], role, ThemeColor::text);
+        }
+
+        // 右侧页头与右上角关闭按钮（全部 tab 共享统一网格）。
+        int active_index = 0;
+        for (std::size_t i = 0; i < kSettingsTabKeys.size(); ++i) {
+            if (kSettingsTabKeys[i] == settings_tab_key(settings_tab_)) {
+                active_index = static_cast<int>(i);
+                break;
             }
         }
+        const Rect close_r = account_close_rect();
+        const float cx = panel.x + kSettingsNavWidth + 24.0f;
+        const float cw = std::max(80.0f, panel.width - kSettingsNavWidth - 48.0f);
+        const char *page_subs[5] = {
+            "模型登录凭据、API Key 与联网问答偏好",
+            "默认工作目录、外观主题与思考显示偏好",
+            "shell 与文件工具的执行主机及远程连接",
+            "Git 备份、工作区 btrfs 快照与景状态备份",
+            "从已有 Git 备份或 btrfs 快照安全恢复文件",
+        };
+        (void)canvas.draw_text(cx, panel.y + 43.0f,
+                               kSettingsTabLabels[active_index],
+                               TextRole::title, ThemeColor::text);
+        draw_settings_text_in_box(
+            canvas, Rect{cx, panel.y + 52.0f, cw, 22.0f},
+            page_subs[active_index], TextRole::caption, ThemeColor::text_dim);
+
+        // 分组卡片与行分隔线绘制小工具。
+        const auto card_box = [&](const Rect &card) {
+            (void)canvas.fill(card, 10.0f, ThemeColor::elevated);
+            (void)canvas.stroke(card, 10.0f, 1.0f, ThemeColor::line);
+        };
+        const auto card_group = [&](const Rect &card,
+                                    std::string_view heading) {
+            if (!heading.empty()) {
+                (void)canvas.draw_text(card.x + 2.0f, card.y - 11.0f, heading,
+                                       TextRole::caption, ThemeColor::text_dim);
+            }
+            card_box(card);
+        };
+        const auto row_sep = [&](const Rect &card, float offset) {
+            (void)canvas.fill(Rect{card.x + 16.0f, card.y + offset,
+                                   std::max(0.0f, card.width - 32.0f), 1.0f},
+                              0.0f, ThemeColor::line);
+        };
+        const auto btn = [&](const Rect &r, std::string label,
+                             libliui::ui::ButtonKind kind, bool disabled) {
+            libliui::ui::ButtonDesc desc;
+            desc.label = label;
+            desc.kind = kind;
+            desc.height = r.height;
+            if (disabled) desc.state = libliui::ui::ButtonState::disabled;
+            (void)draw_tracked_button(canvas, r, desc);
+        };
+        const auto switch_row = [&](const Rect &row, bool on, bool disabled) {
+            draw_settings_switch_row(canvas, row, on, disabled,
+                                     row_hovered(row));
+        };
+
         switch (settings_tab_) {
             case SettingsTab::account: {
-        const bool logged_in = account && account->logged_in();
-        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 122.0f,
-                               "DeepSeek 账号", TextRole::label,
-                               ThemeColor::text_dim);
-        std::string status = logged_in ? "已连接" : "尚未连接";
-        if (logged_in) {
-            const std::string name = account->name();
-            const std::string contact = account->contact();
-            if (!name.empty()) {
-                status += " · " + name;
-            }
-            if (!contact.empty()) {
-                status += " · " + contact;
-            }
-        }
-        const std::string current_auth_mode = session_store
-            ? session_store->app_setting("deepseek_auth_mode").value_or("auto")
-            : std::string("auto");
-        status += " · 认证方式：" + auth_mode_label_for(current_auth_mode);
-        if (account_busy_.load()) {
-            status = "正在处理 DeepSeek 账号…";
-        }
-        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 150.0f,
-                               status, TextRole::body, ThemeColor::text);
-        (void)canvas.draw_text(
-            panel.x + 24.0f, panel.y + 182.0f,
-            "登录使用 DeepSeek 公开账号登录；模型请求将优先使用账号凭据。",
-            TextRole::caption, ThemeColor::text_dim);
-        std::string error;
-        {
-            std::lock_guard lock(account_state_mutex_);
-            error = account_error_;
-        }
-        if (error.empty() && account) {
-            error = account->auth_invalid_reason();
-        }
-        if (!error.empty()) {
-            (void)canvas.draw_text(panel.x + 24.0f, panel.y + 210.0f,
-                                   truncate_text(error, 90),
-                                   TextRole::caption,
-                                   ThemeColor::danger);
-        }
-        libliui::ui::ButtonDesc action;
-        action.label = logged_in ? "退出登录" : "连接 DeepSeek 账号";
-        action.kind = logged_in
-                          ? libliui::ui::ButtonKind::secondary
-                          : libliui::ui::ButtonKind::primary;
-        action.height = 40.0f;
-        if (account_busy_.load()) {
-            action.state = libliui::ui::ButtonState::disabled;
-        }
-        (void)draw_tracked_button(canvas, account_action_rect(),
-                                       action);
-        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 252.0f,
-                               "Kimi API key", TextRole::label,
-                               ThemeColor::text_dim);
-        {
-            const std::string shown =
-                kimi_input_focused_ && kimi_edit_
-                    ? std::string(kimi_edit_->text())
-                    : (kimi_api_key_.empty() ? std::string{}
-                                             : std::string("••••••••••••"));
-            libliui::ui::TextFieldDesc desc;
-            desc.value = shown;
-            desc.placeholder = "粘贴或输入 Kimi API key";
-            desc.state = kimi_input_focused_
-                             ? libliui::ui::TextFieldState::focused
-                             : libliui::ui::TextFieldState::none;
-            desc.height = 34.0f;
-            (void)libliui::ui::draw_text_field(
-                canvas, kimi_key_field_rect(), desc);
-            if (kimi_input_focused_ && kimi_edit_) {
-                const std::size_t cursor =
-                    std::min(kimi_edit_->cursor(), shown.size());
-                const std::string_view before =
-                    std::string_view(shown).substr(0, cursor);
-                const auto width = canvas.measure_text(
-                    before, TextRole::label, ThemeColor::text);
-                const Rect field = kimi_key_field_rect();
-                const float caret_x = std::min(
-                    field.x + 12.0f + (width ? *width : 0.0f),
-                    field.x + field.width - 4.0f);
-                (void)canvas.fill(
-                    Rect{caret_x, field.y + 8.0f, 2.0f,
-                         field.height - 16.0f},
-                    0.0f, ThemeColor::accent);
-            }
-        }
-        libliui::ui::ButtonDesc save_kimi;
-        save_kimi.label = "保存 Kimi API key";
-        save_kimi.kind = libliui::ui::ButtonKind::secondary;
-        save_kimi.height = 34.0f;
-        (void)draw_tracked_button(canvas, kimi_key_save_rect(),
-                                       save_kimi);
-        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 378.0f,
-                               "模型请求认证方式（即时生效）",
-                               TextRole::caption, ThemeColor::text_dim);
-        const char *short_labels[3] = {"自动", "仅账号", "仅 API Key"};
-        const char *mode_keys[3] = {"auto", "account", "api_key"};
-        for (int i = 0; i < 3; ++i) {
-            libliui::ui::ButtonDesc mode_btn;
-            mode_btn.label = short_labels[i];
-            mode_btn.kind = current_auth_mode == mode_keys[i]
-                ? libliui::ui::ButtonKind::primary
-                : libliui::ui::ButtonKind::secondary;
-            mode_btn.height = 36.0f;
-            (void)draw_tracked_button(
-                canvas, auth_mode_button_rect(i), mode_btn);
-        }
-        const bool web_chat_on = session_store &&
-            session_store->app_setting("web_chat_mode").value_or("off") == "on";
-        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 456.0f,
-                               "联网问答模式（免搜索次费，仅 deepseek-flash 支持）",
-                               TextRole::caption, ThemeColor::text_dim);
-        libliui::ui::ButtonDesc wc_btn;
-        wc_btn.label = web_chat_on ? "已开启 · 点击关闭" : "已关闭 · 点击开启";
-        wc_btn.kind = web_chat_on ? libliui::ui::ButtonKind::primary
-                                  : libliui::ui::ButtonKind::secondary;
-        wc_btn.height = 36.0f;
-        (void)draw_tracked_button(canvas, web_chat_button_rect(), wc_btn);
-                break;
-            }
-            case SettingsTab::workspace: {
-                const std::string workspace =
-                    agent ? agent->workspace_root().string()
-                          : (session_store
-                                 ? session_store
-                                       ->app_setting("workspace_root")
-                                       .value_or(
-                                           default_workspace_root())
-                                 : default_workspace_root());
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 122.0f,
-                    "默认工作区", TextRole::label,
-                    ThemeColor::text_dim);
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 150.0f,
-                    truncate_text(workspace, 72), TextRole::body,
-                    ThemeColor::text);
-                libliui::ui::ButtonDesc pick;
-                pick.label = path_picker_busy_
-                                 ? "正在选择目录…"
-                                 : "选择工作区目录";
-                pick.kind = libliui::ui::ButtonKind::secondary;
-                pick.height = 38.0f;
-                if (path_picker_busy_) {
-                    pick.state = libliui::ui::ButtonState::disabled;
+                const bool logged_in = account && account->logged_in();
+                std::string status = logged_in ? "已连接" : "尚未连接";
+                if (logged_in) {
+                    const std::string name = account->name();
+                    const std::string contact = account->contact();
+                    if (!name.empty()) status += " · " + name;
+                    if (!contact.empty()) status += " · " + contact;
                 }
-                (void)draw_tracked_button(
-                    canvas, workspace_pick_rect(), pick);
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 250.0f,
-                    "默认 ~/jing；修改后会切换 Agent 的工作目录。",
-                    TextRole::caption, ThemeColor::text_dim);
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 312.0f,
-                    "外观主题", TextRole::label, ThemeColor::text_dim);
-                const std::string mode_key =
-                    session_store
-                        ? session_store->app_setting("theme_mode")
-                              .value_or("system")
-                        : std::string("system");
-                const char *labels[3] = {"跟随系统", "浅色", "深色"};
-                const char *keys[3] = {"system", "light", "dark"};
-                for (int i = 0; i < 3; ++i) {
-                    libliui::ui::ButtonDesc mb;
-                    mb.label = labels[i];
-                    mb.kind = (mode_key == keys[i])
-                                  ? libliui::ui::ButtonKind::tonal
-                                  : libliui::ui::ButtonKind::secondary;
-                    mb.height = 36.0f;
-                    (void)draw_tracked_button(
-                        canvas, theme_mode_button_rect(i), mb);
-                }
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 398.0f,
-                    "可跟随桌面亮暗；在状态目录 theme.ini 中可自定义颜色与圆角",
-                    TextRole::caption, ThemeColor::text_dim);
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 424.0f,
-                    "思考过程折叠策略", TextRole::label,
-                    ThemeColor::text_dim);
-                const char *fold_labels[2] = {"完成后折叠", "保持展开"};
-                for (int fi = 0; fi < 2; ++fi) {
-                    const bool selected =
-                        (fi == 0) == view_state_.reasoning_auto_fold;
-                    libliui::ui::ButtonDesc fb;
-                    fb.label = fold_labels[fi];
-                    fb.kind = selected ? libliui::ui::ButtonKind::tonal
-                                       : libliui::ui::ButtonKind::secondary;
-                    fb.height = 36.0f;
-                    (void)draw_tracked_button(
-                        canvas, reasoning_fold_button_rect(fi), fb);
-                }
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 496.0f,
-                    "流式思考始终展开；完成后可自动收起为卡片或保持展开",
-                    TextRole::caption, ThemeColor::text_dim);
-                break;
-            }
-            case SettingsTab::backup: {
-                const std::string backup_source =
-                    session_store
-                        ? session_store
-                              ->app_setting("backup_source")
-                              .value_or(default_workspace_root())
-                        : default_workspace_root();
-                const std::string git_backup =
-                    session_store
-                        ? session_store
-                              ->app_setting("git_backup_path")
-                              .value_or(std::string{})
-                        : std::string{};
-                const bool helper_available =
-                    static_cast<bool>(resolve_backup_helper());
-                const std::string snapshot_source = backup_source_path();
-                const bool is_subvolume =
-                    !snapshot_source.empty() &&
-                    jing::is_btrfs_subvolume_root(snapshot_source);
-                const auto snapshots = snapshot_names();
-                const std::string state_root =
-                    session_store ? session_store->root().string()
-                                  : std::string{};
-                const std::string state_destination = state_backup_path();
-                const float left = panel.x + 24.0f;
-                const float right = panel.x + 320.0f;
-                const auto section = [&](float x, float top,
-                                         const char *text) {
-                    (void)canvas.draw_text(x, panel.y + top, text,
-                                           TextRole::label,
-                                           ThemeColor::accent);
-                };
-                const auto caption = [&](float x, float top,
-                                         const std::string &text,
-                                         ThemeColor color =
-                                             ThemeColor::text_dim) {
-                    (void)canvas.draw_text(
-                        x, panel.y + top, truncate_text(text, 34),
-                        TextRole::caption, color);
-                };
-                const auto button = [&](const Rect &rect,
-                                        const std::string &label,
-                                        bool primary, bool disabled) {
-                    libliui::ui::ButtonDesc desc;
-                    desc.label = label;
-                    desc.kind = primary
-                                    ? libliui::ui::ButtonKind::primary
-                                    : libliui::ui::ButtonKind::secondary;
-                    desc.height = rect.height;
-                    if (disabled) {
-                        desc.state =
-                            libliui::ui::ButtonState::disabled;
-                    }
-                    (void)draw_tracked_button(canvas, rect, desc);
-                };
-
-                // 左列：Git 备份 + 状态备份
-                section(left, 116.0f, "Git 备份");
-                caption(left, 138.0f,
-                        "目录 · " + (git_backup.empty()
-                                         ? std::string("未设置")
-                                         : git_backup));
-                caption(left, 156.0f, "范围 · " + backup_source);
-                button(backup_git_pick_rect(),
-                       path_picker_busy_.load() ? "正在选择…"
-                                                : "选择 Git 目录",
-                       false, path_picker_busy_.load());
-                button(backup_git_run_rect(),
-                       git_backup_busy_.load() ? "正在备份…"
-                                               : "立即 Git 备份",
-                       true,
-                       git_backup_busy_.load() || git_backup.empty() ||
-                           busy_);
-                button(backup_git_auto_rect(),
-                       std::string("自动备份：") +
-                           (git_backup_enabled() ? "开" : "关"),
-                       false, git_backup_busy_.load());
-                button(backup_git_history_rect(),
-                       std::string("历史轮换：") +
-                           (git_history_retention_enabled() ? "开"
-                                                            : "关"),
-                       false,
-                       git_backup.empty() || git_backup_busy_.load() ||
-                           busy_);
-                std::string backup_note = backup_note_;
-                if (backup_note.empty() && session_store) {
-                    const auto latest =
-                        session_store->latest_backup("git");
-                    if (latest) {
-                        backup_note =
-                            "最近 " +
-                            latest->ref.substr(
-                                0, std::min<std::size_t>(
-                                       latest->ref.size(), 10)) +
-                            " · " +
-                            entry_time_label(latest->created_at);
-                    }
-                }
-                if (backup_note.empty()) {
-                    backup_note = "Git 目录应与工作区分离。";
-                }
-                caption(left, 250.0f, backup_note);
-                caption(left, 268.0f,
-                        git_history_retention_enabled()
-                            ? "历史按阈值轮换，手动/Agent 备份保留。"
-                            : "历史轮换关闭，不会清理旧提交。");
-
-                section(left, 300.0f, "状态备份");
-                caption(left, 322.0f,
-                        "目录 · " + (state_destination.empty()
-                                         ? std::string("未设置")
-                                         : state_destination));
-                caption(left, 340.0f, "数据 · " + state_root);
-                button(backup_state_pick_rect(),
-                       path_picker_busy_.load() ? "正在选择…"
-                                                : "选择状态目录",
-                       false,
-                       path_picker_busy_.load() ||
-                           state_backup_busy_.load() ||
-                           recovery_busy_.load());
-                button(backup_state_run_rect(),
-                       state_backup_busy_.load() ? "正在备份…"
-                                                 : "立即备份状态",
-                       true,
-                       state_backup_busy_.load() || busy_ ||
-                           state_destination.empty() ||
-                           git_backup_busy_.load() ||
-                           snapshot_busy_.load() ||
-                           recovery_busy_.load() ||
-                           path_picker_busy_.load());
-                button(backup_state_retention_rect(),
-                       std::string("自动保留：") +
-                           (state_retention_enabled() ? "开" : "关"),
-                       false,
-                       state_backup_busy_.load() || busy_ ||
-                           path_picker_busy_.load());
-                std::string state_note = state_backup_note_;
-                if (state_note.empty() && session_store) {
-                    const auto latest =
-                        session_store->latest_backup("state");
-                    if (latest) {
-                        state_note =
-                            "最近 " +
-                            std::filesystem::path(latest->target)
-                                .filename()
-                                .string() +
-                            " · " +
-                            entry_time_label(latest->created_at);
-                    }
-                }
-                if (state_note.empty()) {
-                    state_note = "状态备份需停止景后离线恢复。";
-                }
-                caption(left, 438.0f, state_note);
-
-                // 右列：btrfs 快照
-                section(right, 116.0f, "btrfs 快照");
-                caption(right, 138.0f, "源 · " + snapshot_source);
-                caption(right, 156.0f,
-                        is_subvolume ? "子卷已就绪"
-                                     : "不是 btrfs 子卷，需先初始化",
-                        is_subvolume ? ThemeColor::accent
-                                     : ThemeColor::danger);
-                button(backup_snapshot_init_rect(),
-                       is_subvolume ? "已是子卷" : "初始化子卷",
-                       !is_subvolume,
-                       is_subvolume || snapshot_busy_.load() || busy_ ||
-                           !helper_available);
-                button(backup_snapshot_create_rect(),
-                       snapshot_busy_.load() ? "等待 Polkit…"
-                                             : "创建快照",
-                       true,
-                       !is_subvolume || snapshot_busy_.load() ||
-                           busy_ || !helper_available);
-                button(backup_snapshot_auto_rect(),
-                       std::string("自动快照：") +
-                           (btrfs_snapshot_enabled() ? "开" : "关"),
-                       false,
-                       !is_subvolume || snapshot_busy_.load() ||
-                           busy_ || !helper_available);
-                button(backup_helper_cache_rect(),
-                       std::string("授权缓存：") +
-                           (helper_auth_cache_enabled() ? "开" : "关"),
-                       false,
-                       !helper_available || snapshot_busy_.load() ||
-                           busy_);
-                std::string helper_note = helper_auth_note_;
-                if (helper_note.empty()) {
-                    helper_note =
-                        helper_auth_cache_enabled()
-                            ? "授权缓存：30 分钟内免重复授权"
-                            : "未缓存：每次经 Polkit 授权";
-                }
-                caption(right, 250.0f, helper_note);
-                std::string snapshot_note = snapshot_note_;
-                if (snapshot_note.empty() && !helper_available) {
-                    const auto helper = resolve_backup_helper();
-                    snapshot_note = helper
-                                        ? std::string{}
-                                        : std::string(helper.error());
-                }
-                if (!snapshot_note.empty()) {
-                    caption(right, 268.0f, snapshot_note);
-                }
-                (void)canvas.draw_text(
-                    right, panel.y + 288.0f,
-                    "快照列表 · " + std::to_string(snapshots.size()),
-                    TextRole::label, ThemeColor::text_dim);
-                if (snapshots.empty()) {
-                    caption(right, 318.0f, "尚无快照",
-                            ThemeColor::text_dim);
-                }
-                const std::size_t visible =
-                    std::min<std::size_t>(snapshots.size(), 3);
-                for (std::size_t index = 0; index < visible; ++index) {
-                    const Rect row = snapshot_row_rect(
-                        static_cast<int>(index));
-                    (void)canvas.draw_text(
-                        row.x, row.y + 20.0f,
-                        truncate_text(snapshots[index], 30),
-                        TextRole::caption, ThemeColor::text);
-                    const bool pending =
-                        snapshot_delete_pending_ == snapshots[index];
-                    button(snapshot_delete_rect(
-                               static_cast<int>(index)),
-                           pending ? "确认删除" : "删除", false,
-                           snapshot_busy_.load() || busy_ ||
-                               !helper_available);
-                }
-                break;
-            }
-            case SettingsTab::hosts: {
-                const auto hosts = configured_hosts();
-                const bool enabled = remote_connections_enabled();
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 122.0f, "执行主机",
-                    TextRole::label, ThemeColor::text_dim);
-                std::string current =
-                    active_host_name_.empty()
-                        ? std::string("本机")
-                        : active_host_name_;
-                if (remote_session_) {
-                    if (!remote_local_daemon_) {
-                        current += " · 远程会话";
-                    }
-                } else if (agent) {
-                    const auto &host = agent->exec_host();
-                    if (!host.hostname.empty()) {
-                        current += " · " + host.hostname;
-                    }
-                    current += host.kind == "remote" ? " · 远端"
-                                                     : " · 本机";
-                }
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 146.0f,
-                    truncate_text(current, 78), TextRole::caption,
-                    ThemeColor::text_dim);
-                // ButtonDesc::label is a string_view: keep the text in a
-                // local string that outlives draw_button (a temporary
-                // std::string here left a dangling view -> garbled text).
-                const std::string toggle_label =
-                    std::string("允许远程连接：") +
-                    (enabled ? "开" : "关");
-                libliui::ui::ButtonDesc toggle;
-                toggle.label = toggle_label;
-                toggle.kind = enabled
-                                  ? libliui::ui::ButtonKind::primary
-                                  : libliui::ui::ButtonKind::secondary;
-                toggle.height = 32.0f;
-                if (remote_session_) {
-                    toggle.state = libliui::ui::ButtonState::disabled;
-                }
-                (void)draw_tracked_button(
-                    canvas, host_toggle_rect(), toggle);
-                (void)canvas.draw_text(
-                    panel.x + 230.0f, panel.y + 179.0f,
-                    "关闭时不建立 ssh 转发或远程窗口",
-                    TextRole::caption, ThemeColor::text_dim);
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 210.0f,
-                    remote_session_
-                        ? "远程会话窗口只读本地主机列表"
-                        : "新建远程连接 · 目标 IP 或 user@host",
-                    TextRole::caption, ThemeColor::text_dim);
+                if (account_busy_.load()) status = "正在处理 DeepSeek 账号…";
+                std::string error;
                 {
-                    std::string shown = host_input_text();
-                    const std::string_view preedit =
-                        host_edit_ ? host_edit_->preedit()
-                                   : std::string_view{};
-                    const std::size_t cursor =
-                        host_edit_ ? host_edit_->cursor() : 0;
-                    if (!preedit.empty()) {
-                        shown.insert(std::min(cursor, shown.size()),
-                                     preedit);
-                    }
+                    std::lock_guard lock(account_state_mutex_);
+                    error = account_error_;
+                }
+                if (error.empty() && account) error = account->auth_invalid_reason();
+
+                const Rect card_a = settings_account_main_card();
+                card_group(card_a, "DeepSeek 账号");
+                const Rect row_a = settings_account_row();
+                draw_settings_text_in_box(
+                    canvas, settings_row_slot(row_a, 0, 2, 184.0f), status,
+                    TextRole::label, ThemeColor::text);
+                draw_settings_text_in_box(
+                    canvas, settings_row_slot(row_a, 1, 2, 184.0f),
+                    error.empty()
+                        ? std::string("公开账号登录；模型请求将优先使用账号凭据")
+                        : error,
+                    TextRole::caption,
+                    error.empty() ? ThemeColor::text_dim : ThemeColor::danger);
+                libliui::ui::ButtonKind act_kind = logged_in
+                    ? libliui::ui::ButtonKind::secondary
+                    : libliui::ui::ButtonKind::primary;
+                btn(account_action_rect(),
+                    logged_in ? "退出登录" : "连接 DeepSeek 账号",
+                    act_kind, account_busy_.load());
+
+                const Rect card_b = settings_account_kimi_card();
+                card_group(card_b, "第三方模型凭据");
+                draw_settings_row_text(canvas,
+                    settings_row_in_card(card_b, 6.0f, 24.0f), 0, 1, 0.0f,
+                    "Kimi API key", TextRole::label, ThemeColor::text);
+                {
+                    const std::string shown =
+                        kimi_input_focused_ && kimi_edit_
+                            ? std::string(kimi_edit_->text())
+                            : (kimi_api_key_.empty() ? std::string{}
+                                                     : std::string("••••••••••••"));
                     libliui::ui::TextFieldDesc desc;
                     desc.value = shown;
-                    desc.placeholder =
-                        "例如 192.168.1.3 或 wrz@192.168.1.3";
-                    desc.state =
-                        host_input_focused_
-                            ? libliui::ui::TextFieldState::focused
-                            : libliui::ui::TextFieldState::none;
+                    desc.placeholder = "粘贴或输入 Kimi API key";
+                    desc.state = kimi_input_focused_
+                                     ? libliui::ui::TextFieldState::focused
+                                     : libliui::ui::TextFieldState::none;
                     desc.height = 34.0f;
-                    const Rect field = host_input_rect();
-                    (void)libliui::ui::draw_text_field(canvas, field,
-                                                        desc);
-                    if (host_input_focused_) {
+                    (void)libliui::ui::draw_text_field(
+                        canvas, kimi_key_field_rect(), desc);
+                    if (kimi_input_focused_ && kimi_edit_) {
+                        const std::size_t cursor =
+                            std::min(kimi_edit_->cursor(), shown.size());
                         const std::string_view before =
-                            std::string_view(shown).substr(
-                                0, std::min(cursor + preedit.size(),
-                                            shown.size()));
+                            std::string_view(shown).substr(0, cursor);
                         const auto width = canvas.measure_text(
-                            before, TextRole::label,
-                            ThemeColor::text);
+                            before, TextRole::label, ThemeColor::text);
+                        const Rect field = kimi_key_field_rect();
                         const float caret_x = std::min(
-                            field.x + 12.0f +
-                                (width ? *width : 0.0f),
+                            field.x + 12.0f + (width ? *width : 0.0f),
                             field.x + field.width - 4.0f);
                         (void)canvas.fill(
                             Rect{caret_x, field.y + 8.0f, 2.0f,
@@ -2879,285 +2523,594 @@ void App::draw_account_panel(libliui::ui::Canvas &canvas) {
                             0.0f, ThemeColor::accent);
                     }
                 }
-                libliui::ui::ButtonDesc add;
-                add.label = host_probe_busy_.load() ? "正在探测…"
-                                                    : "添加主机";
-                add.kind = libliui::ui::ButtonKind::primary;
-                add.height = 34.0f;
-                if (host_probe_busy_.load() || !enabled ||
-                    remote_session_) {
-                    add.state = libliui::ui::ButtonState::disabled;
+                btn(kimi_key_save_rect(), "保存",
+                    libliui::ui::ButtonKind::secondary, false);
+
+                const std::string current_auth_mode = session_store
+                    ? session_store->app_setting("deepseek_auth_mode").value_or("auto")
+                    : std::string("auto");
+                const Rect card_c = settings_account_pref_card();
+                card_group(card_c, "模型请求偏好");
+                row_sep(card_c, 54.0f);
+                const float auth_reserve = 3.0f * 94.0f + 2.0f * 6.0f + 16.0f;
+                draw_settings_row_text(canvas,
+                    settings_row_in_card(card_c, 0.0f, 54.0f), 0, 2, auth_reserve,
+                    "模型请求认证方式", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas,
+                    settings_row_in_card(card_c, 0.0f, 54.0f), 1, 2, auth_reserve,
+                    "即时生效；自动模式优先使用登录账号", TextRole::caption,
+                    ThemeColor::text_dim);
+                const char *short_labels[3] = {"自动", "仅账号", "仅 API Key"};
+                const char *mode_keys[3] = {"auto", "account", "api_key"};
+                for (int i = 0; i < 3; ++i) {
+                    btn(auth_mode_button_rect(i), short_labels[i],
+                        current_auth_mode == mode_keys[i]
+                            ? libliui::ui::ButtonKind::tonal
+                            : libliui::ui::ButtonKind::secondary,
+                        false);
                 }
-                (void)draw_tracked_button(
-                    canvas, host_add_rect(), add);
+                const bool web_chat_on = session_store &&
+                    session_store->app_setting("web_chat_mode").value_or("off") == "on";
+                draw_settings_row_text(canvas,
+                    settings_row_in_card(card_c, 54.0f, 54.0f), 0, 2, 120.0f,
+                    "联网问答模式", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas,
+                    settings_row_in_card(card_c, 54.0f, 54.0f), 1, 2, 120.0f,
+                    "免搜索次费，仅 deepseek-flash 支持", TextRole::caption,
+                    ThemeColor::text_dim);
+                btn(web_chat_button_rect(),
+                    web_chat_on ? "已开启" : "已关闭",
+                    web_chat_on ? libliui::ui::ButtonKind::tonal
+                                : libliui::ui::ButtonKind::secondary, false);
+                break;
+            }
+            case SettingsTab::workspace: {
+                const std::string workspace =
+                    agent ? agent->workspace_root().string()
+                          : (session_store
+                                 ? session_store->app_setting("workspace_root")
+                                       .value_or(default_workspace_root())
+                                 : default_workspace_root());
+                const Rect card_a = settings_workspace_dir_card();
+                card_group(card_a, "工作目录");
+                const Rect dir_row = settings_row_in_card(card_a, 0.0f, 70.0f);
+                draw_settings_row_text(canvas, dir_row, 0, 2, 172.0f,
+                                       "默认工作区", TextRole::label,
+                                       ThemeColor::text);
+                draw_settings_row_text(canvas, dir_row, 1, 2, 172.0f,
+                                       workspace, TextRole::caption,
+                                       ThemeColor::text_dim);
+                btn(workspace_pick_rect(),
+                    path_picker_busy_ ? "正在选择目录…" : "选择工作区目录",
+                    libliui::ui::ButtonKind::secondary, path_picker_busy_);
+
+                const std::string mode_key = session_store
+                    ? session_store->app_setting("theme_mode").value_or("system")
+                    : std::string("system");
+                const Rect card_b = settings_workspace_theme_card();
+                card_group(card_b, "外观主题");
+                const Rect theme_row = settings_row_in_card(card_b, 0.0f, 58.0f);
+                draw_settings_row_text(canvas, theme_row, 0, 2, 328.0f,
+                                       "主题模式", TextRole::label,
+                                       ThemeColor::text);
+                draw_settings_row_text(canvas, theme_row, 1, 2, 328.0f,
+                                       "跟随系统或固定亮暗；theme.ini 可覆盖",
+                                       TextRole::caption, ThemeColor::text_dim);
+                const char *labels[3] = {"跟随系统", "浅色", "深色"};
+                const char *keys[3] = {"system", "light", "dark"};
+                for (int i = 0; i < 3; ++i) {
+                    btn(theme_mode_button_rect(i), labels[i],
+                        mode_key == keys[i] ? libliui::ui::ButtonKind::tonal
+                                            : libliui::ui::ButtonKind::secondary,
+                        false);
+                }
+
+                const Rect card_c = settings_workspace_fold_card();
+                card_group(card_c, "思考过程");
+                const Rect fold_row = settings_row_in_card(card_c, 0.0f, 58.0f);
+                draw_settings_row_text(canvas, fold_row, 0, 2, 246.0f,
+                                       "思考过程折叠策略", TextRole::label,
+                                       ThemeColor::text);
+                draw_settings_row_text(canvas, fold_row, 1, 2, 246.0f,
+                                       "流式展开；结束后自动收起或保持展开",
+                                       TextRole::caption, ThemeColor::text_dim);
+                const char *fold_labels[2] = {"完成后折叠", "保持展开"};
+                for (int fi = 0; fi < 2; ++fi) {
+                    const bool selected = (fi == 0) == view_state_.reasoning_auto_fold;
+                    btn(reasoning_fold_button_rect(fi), fold_labels[fi],
+                        selected ? libliui::ui::ButtonKind::tonal
+                                 : libliui::ui::ButtonKind::secondary, false);
+                }
+                break;
+            }
+            case SettingsTab::hosts: {
+                const auto hosts = configured_hosts();
+                const bool enabled = remote_connections_enabled();
+                std::string current = active_host_name_.empty()
+                    ? std::string("本机") : active_host_name_;
+                if (remote_session_) {
+                    if (!remote_local_daemon_) current += " · 远程会话";
+                } else if (agent) {
+                    const auto &host = agent->exec_host();
+                    if (!host.hostname.empty() && active_host_name_.empty()) {
+                        current = "本机";
+                        if (host.hostname != "本机") current += " · " + host.hostname;
+                    } else if (!host.hostname.empty() && active_host_name_ == host.hostname) {
+                        current += " · " + host.hostname;
+                    }
+                    if (!active_host_name_.empty()) {
+                        current += host.kind == "remote" ? " · 远端" : " · 本机";
+                    }
+                }
+
+                const Rect card_a = settings_card_rect(122.0f, 62.0f);
+                card_group(card_a, "执行位置与远程开关");
+                const Rect exec_row = settings_hosts_exec_row();
+                draw_settings_row_text(canvas, exec_row, 0, 2, 72.0f,
+                                       "当前执行主机", TextRole::label,
+                                       ThemeColor::text);
+                draw_settings_row_text(canvas, exec_row, 1, 2, 72.0f,
+                                       current, TextRole::caption,
+                                       ThemeColor::text_dim);
+                switch_row(host_toggle_rect(), enabled, remote_session_);
+
+                const Rect card_b = settings_hosts_add_card();
+                card_group(card_b, "添加远程主机");
                 std::string note = host_probe_note_;
                 if (note.empty()) {
                     note = enabled
-                               ? "填入目标后回车或点“添加主机”；添加后在列表中点击主机打开远程窗口。"
-                               : "允许远程连接已关闭：打开开关后才能新建/连接远程主机。";
+                        ? "填入目标后回车或点“添加主机”；点击列表主机打开远程窗口。"
+                        : "允许远程连接已关闭：打开开关后才能新建/连接远程主机。";
                 }
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 276.0f,
-                    truncate_text(note, 78), TextRole::caption,
-                    ThemeColor::text_dim);
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 294.0f,
-                    "主机列表 · " +
-                        std::to_string(hosts.size() + 1),
-                    TextRole::label, ThemeColor::text_dim);
-                const std::size_t visible =
-                    std::min<std::size_t>(hosts.size() + 1, 4);
-                for (std::size_t index = 0; index < visible;
-                     ++index) {
-                    const std::string label =
-                        index == 0
-                            ? std::string("本机")
-                            : hosts[index - 1].name +
-                                  (hosts[index - 1].ssh.empty()
-                                       ? std::string()
-                                       : "  ·  " +
-                                             hosts[index - 1].ssh);
-                    const bool selected =
-                        index == 0
-                            ? active_host_name_.empty()
-                            : hosts[index - 1].name ==
-                                  active_host_name_;
-                    libliui::ui::ButtonDesc row;
-                    row.label = label;
-                    row.kind =
-                        selected ? libliui::ui::ButtonKind::primary
-                                 : libliui::ui::ButtonKind::secondary;
-                    row.height = 34.0f;
-                    (void)draw_tracked_button(
-                        canvas,
-                        host_row_rect(static_cast<int>(index)),
-                        row);
-                    if (index > 0 && !remote_session_) {
-                        const bool pending =
-                            host_delete_pending_ ==
-                            hosts[index - 1].name;
-                        libliui::ui::ButtonDesc remove;
-                        remove.label = pending ? "确认删除" : "删除";
-                        remove.kind =
-                            pending
-                                ? libliui::ui::ButtonKind::danger
-                                : libliui::ui::ButtonKind::secondary;
-                        remove.height = 34.0f;
-                        (void)draw_tracked_button(
-                            canvas,
-                            host_delete_rect(
-                                static_cast<int>(index)),
-                            remove);
+                {
+                    std::string shown = host_input_text();
+                    const std::string_view preedit =
+                        host_edit_ ? host_edit_->preedit() : std::string_view{};
+                    const std::size_t cursor = host_edit_ ? host_edit_->cursor() : 0;
+                    if (!preedit.empty()) {
+                        shown.insert(std::min(cursor, shown.size()), preedit);
+                    }
+                    libliui::ui::TextFieldDesc desc;
+                    desc.value = shown;
+                    desc.placeholder = "例如 192.168.1.3 或 wrz@192.168.1.3";
+                    desc.state = host_input_focused_
+                                     ? libliui::ui::TextFieldState::focused
+                                     : libliui::ui::TextFieldState::none;
+                    desc.height = 34.0f;
+                    const Rect field = host_input_rect();
+                    (void)libliui::ui::draw_text_field(canvas, field, desc);
+                    if (host_input_focused_) {
+                        const std::string_view before = std::string_view(shown).substr(
+                            0, std::min(cursor + preedit.size(), shown.size()));
+                        const auto width = canvas.measure_text(
+                            before, TextRole::label, ThemeColor::text);
+                        const float caret_x = std::min(
+                            field.x + 12.0f + (width ? *width : 0.0f),
+                            field.x + field.width - 4.0f);
+                        (void)canvas.fill(
+                            Rect{caret_x, field.y + 8.0f, 2.0f,
+                                 field.height - 16.0f},
+                            0.0f, ThemeColor::accent);
                     }
                 }
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 466.0f,
-                    "本机窗口始终本机；远程窗口是独立进程，标题栏显示主机名。",
+                btn(host_add_rect(), host_probe_busy_.load() ? "正在探测…" : "添加主机",
+                    libliui::ui::ButtonKind::secondary,
+                    host_probe_busy_.load() || !enabled || remote_session_);
+                // hosts.note 槽位在添加卡片内部下方预留区
+                draw_settings_text_in_box(canvas, settings_hosts_note_slot(),
+                                          note, TextRole::caption,
+                                          ThemeColor::text_dim);
+
+                const std::size_t visible = std::min<std::size_t>(hosts.size() + 1, 4);
+                const float list_h = static_cast<float>(
+                    std::max<std::size_t>(visible, 1)) * 34.0f;
+                const Rect list_card = settings_card_rect(344.0f, list_h);
+                card_group(list_card, "主机列表 · " + std::to_string(hosts.size() + 1));
+                for (std::size_t index = 0; index < visible; ++index) {
+                    const std::string label = index == 0
+                        ? std::string("本机")
+                        : hosts[index - 1].name +
+                              (hosts[index - 1].ssh.empty()
+                                   ? std::string()
+                                   : "  ·  " + hosts[index - 1].ssh);
+                    const bool selected = index == 0
+                        ? active_host_name_.empty()
+                        : hosts[index - 1].name == active_host_name_;
+                    const Rect r = host_row_rect(static_cast<int>(index));
+                    if (index > 0) row_sep(list_card, static_cast<float>(index) * 34.0f);
+                    if (selected) {
+                        (void)canvas.base().fill_rect(
+                            Rect{r.x + 2.0f, r.y + 1.0f, r.width - 4.0f, r.height - 2.0f},
+                            jing_theme_custom_color(
+                                *theme_, "accent_soft",
+                                libliui::core::Color{0.88f, 0.95f, 0.94f, 1.0f}),
+                            6.0f);
+                    } else if (row_hovered(r)) {
+                        (void)canvas.fill(
+                            Rect{r.x + 2.0f, r.y + 1.0f, r.width - 4.0f, r.height - 2.0f},
+                            6.0f, ThemeColor::hover);
+                    }
+                    const bool has_del = (index > 0 && !remote_session_);
+                    const float right_reserved = has_del ? 100.0f : 52.0f;
+                    const std::string cut = fit_text_to_width(
+                        canvas, label, std::max(30.0f, r.width - 24.0f - right_reserved),
+                        TextRole::label);
+                    (void)canvas.draw_text(r.x + 12.0f,
+                        mid_baseline(TextRole::label, ThemeColor::text, r),
+                        cut, TextRole::label, ThemeColor::text);
+                    if (selected) {
+                        const float tag_right = has_del
+                            ? host_delete_rect(static_cast<int>(index)).x - 10.0f
+                            : (r.x + r.width - 16.0f);
+                        const std::string tag = "当前";
+                        const auto tw = canvas.measure_text(tag, TextRole::caption, ThemeColor::accent);
+                        const float tx = tag_right - (tw ? *tw : 24.0f);
+                        (void)canvas.draw_text(tx,
+                            mid_baseline(TextRole::caption, ThemeColor::accent, r),
+                            tag, TextRole::caption, ThemeColor::accent);
+                    }
+                    if (has_del) {
+                        const bool pending = host_delete_pending_ == hosts[index - 1].name;
+                        btn(host_delete_rect(static_cast<int>(index)),
+                            pending ? "确认删除" : "删除",
+                            pending ? libliui::ui::ButtonKind::danger
+                                    : libliui::ui::ButtonKind::secondary, false);
+                    }
+                }
+
+                const std::string hint_text = enabled
+                    ? "本机窗口始终本机；远程窗口经 ssh 独立进程打开并显示主机名。"
+                    : "允许远程连接已关闭：只使用本机；打开开关后可连接远程主机。";
+                draw_settings_text_in_box(canvas, settings_hosts_hint_slot(list_h),
+                                          hint_text, TextRole::caption,
+                                          ThemeColor::text_dim);
+                break;
+            }
+            case SettingsTab::backup: {
+                const std::string backup_source =
+                    session_store ? session_store->app_setting("backup_source")
+                                        .value_or(default_workspace_root())
+                                  : default_workspace_root();
+                const std::string git_backup =
+                    session_store ? session_store->app_setting("git_backup_path")
+                                        .value_or(std::string{})
+                                  : std::string{};
+                const bool helper_available = static_cast<bool>(resolve_backup_helper());
+                const std::string snapshot_source = backup_source_path();
+                const bool is_subvolume = !snapshot_source.empty() &&
+                    jing::is_btrfs_subvolume_root(snapshot_source);
+                const auto snapshots = snapshot_names();
+                const std::string state_root =
+                    session_store ? session_store->root().string() : std::string{};
+                const std::string state_destination = state_backup_path();
+
+                std::string backup_note = backup_note_;
+                if (backup_note.empty() && session_store) {
+                    const auto latest = session_store->latest_backup("git");
+                    if (latest) {
+                        backup_note = "最近 " +
+                            latest->ref.substr(0, std::min<std::size_t>(latest->ref.size(), 10)) +
+                            " · " + entry_time_label(latest->created_at);
+                    }
+                }
+                if (backup_note.empty()) backup_note = "Git 目录应与工作区分离。";
+
+                std::string state_note = state_backup_note_;
+                if (state_note.empty() && session_store) {
+                    const auto latest = session_store->latest_backup("state");
+                    if (latest) {
+                        state_note = "最近 " +
+                            std::filesystem::path(latest->target).filename().string() +
+                            " · " + entry_time_label(latest->created_at);
+                    }
+                }
+                if (state_note.empty()) state_note = "状态备份需停止景后离线恢复。";
+
+                std::string helper_note = helper_auth_note_;
+                if (helper_note.empty()) {
+                    helper_note = helper_auth_cache_enabled()
+                        ? "授权缓存：30 分钟内免重复授权"
+                        : "未缓存：每次经 Polkit 授权";
+                }
+                std::string snapshot_note = snapshot_note_;
+                if (snapshot_note.empty() && !helper_available) {
+                    const auto helper = resolve_backup_helper();
+                    snapshot_note = helper ? std::string{} : std::string(helper.error());
+                }
+                if (snapshot_note.empty()) snapshot_note = "手动创建一次只读 btrfs 快照";
+
+                // 左栏卡片 L1：Git 备份
+                const Rect l1 = settings_backup_git_card();
+                card_group(l1, "Git 备份");
+                row_sep(l1, 52.0f);
+                row_sep(l1, 106.0f);
+                row_sep(l1, 158.0f);
+                const Rect l1r0 = settings_row_in_card(l1, 0.0f, 52.0f);
+                draw_settings_row_text(canvas, l1r0, 0, 2, 100.0f,
+                                       "备份目录", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, l1r0, 1, 2, 100.0f,
+                    git_backup.empty() ? "未设置" : git_backup,
                     TextRole::caption, ThemeColor::text_dim);
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 486.0f,
-                    "远程窗口经 ssh 连到目标机运行（--remote-session）；每个主机一个实例锁。",
+                btn(backup_git_pick_rect(),
+                    path_picker_busy_.load() ? "选择中…" : "选择目录",
+                    libliui::ui::ButtonKind::secondary, path_picker_busy_.load());
+
+                const Rect l1r1 = settings_row_in_card(l1, 52.0f, 54.0f);
+                draw_settings_row_text(canvas, l1r1, 0, 2, 106.0f,
+                                       "手动备份", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, l1r1, 1, 2, 106.0f,
+                    "范围 · " + backup_source, TextRole::caption, ThemeColor::text_dim);
+                btn(backup_git_run_rect(),
+                    git_backup_busy_.load() ? "正在备份…" : "立即备份",
+                    libliui::ui::ButtonKind::secondary,
+                    git_backup_busy_.load() || git_backup.empty() || busy_);
+
+                const Rect l1r2 = backup_git_auto_rect();
+                draw_settings_row_text(canvas, l1r2, 0, 2, 62.0f,
+                                       "自动备份", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, l1r2, 1, 2, 62.0f,
+                    backup_note, TextRole::caption, ThemeColor::text_dim);
+                switch_row(l1r2, git_backup_enabled(), git_backup_busy_.load());
+
+                const Rect l1r3 = backup_git_history_rect();
+                draw_settings_row_text(canvas, l1r3, 0, 2, 62.0f,
+                                       "历史轮换", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, l1r3, 1, 2, 62.0f,
+                    git_history_retention_enabled()
+                        ? "按阈值轮换，手动/Agent 备份保留"
+                        : "轮换已关闭，不清理旧提交",
                     TextRole::caption, ThemeColor::text_dim);
+                switch_row(l1r3, git_history_retention_enabled(),
+                    git_backup.empty() || git_backup_busy_.load() || busy_);
+
+                // 左栏卡片 L2：状态备份
+                const Rect l2 = settings_backup_state_card();
+                card_group(l2, "状态备份");
+                row_sep(l2, 52.0f);
+                row_sep(l2, 104.0f);
+                const Rect l2r0 = settings_row_in_card(l2, 0.0f, 52.0f);
+                draw_settings_row_text(canvas, l2r0, 0, 2, 100.0f,
+                                       "备份目录", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, l2r0, 1, 2, 100.0f,
+                    state_destination.empty() ? "未设置" : state_destination,
+                    TextRole::caption, ThemeColor::text_dim);
+                btn(backup_state_pick_rect(),
+                    path_picker_busy_.load() ? "选择中…" : "选择目录",
+                    libliui::ui::ButtonKind::secondary,
+                    path_picker_busy_.load() || state_backup_busy_.load() ||
+                        recovery_busy_.load());
+
+                const Rect l2r1 = settings_row_in_card(l2, 52.0f, 52.0f);
+                draw_settings_row_text(canvas, l2r1, 0, 2, 106.0f,
+                                       "手动备份", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, l2r1, 1, 2, 106.0f,
+                    "数据 · " + state_root, TextRole::caption, ThemeColor::text_dim);
+                btn(backup_state_run_rect(),
+                    state_backup_busy_.load() ? "正在备份…" : "立即备份",
+                    libliui::ui::ButtonKind::secondary,
+                    state_backup_busy_.load() || busy_ || state_destination.empty() ||
+                        git_backup_busy_.load() || snapshot_busy_.load() ||
+                        recovery_busy_.load() || path_picker_busy_.load());
+
+                const Rect l2r2 = backup_state_retention_rect();
+                draw_settings_row_text(canvas, l2r2, 0, 2, 62.0f,
+                                       "自动保留", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, l2r2, 1, 2, 62.0f,
+                    state_note, TextRole::caption, ThemeColor::text_dim);
+                switch_row(l2r2, state_retention_enabled(),
+                    state_backup_busy_.load() || busy_ || path_picker_busy_.load());
+
+                // 右栏卡片 R1：btrfs 快照
+                const std::size_t visible_snap = std::min<std::size_t>(snapshots.size(), 3);
+                const float rc_h = 266.0f +
+                    static_cast<float>(std::max<std::size_t>(visible_snap, 1)) * 33.0f + 10.0f;
+                const Rect r1 = settings_backup_snapshot_card(rc_h);
+                card_group(r1, "btrfs 快照");
+                row_sep(r1, 52.0f);
+                row_sep(r1, 104.0f);
+                row_sep(r1, 156.0f);
+                row_sep(r1, 206.0f);
+                row_sep(r1, 259.0f);
+
+                const Rect rc0 = settings_row_in_card(r1, 0.0f, 52.0f);
+                draw_settings_row_text(canvas, rc0, 0, 2, 0.0f,
+                                       "快照源目录", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, rc0, 1, 2, 0.0f,
+                                       snapshot_source, TextRole::caption,
+                                       ThemeColor::text_dim);
+
+                const Rect rc1 = settings_row_in_card(r1, 52.0f, 52.0f);
+                draw_settings_row_text(canvas, rc1, 0, 2, 104.0f,
+                                       "子卷状态", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, rc1, 1, 2, 104.0f,
+                    is_subvolume ? "子卷已就绪" : "不是子卷，需先初始化",
+                    TextRole::caption,
+                    is_subvolume ? ThemeColor::accent : ThemeColor::danger);
+                btn(backup_snapshot_init_rect(), is_subvolume ? "已是子卷" : "初始化子卷",
+                    libliui::ui::ButtonKind::secondary,
+                    is_subvolume || snapshot_busy_.load() || busy_ || !helper_available);
+
+                const Rect rc2 = settings_row_in_card(r1, 104.0f, 52.0f);
+                draw_settings_row_text(canvas, rc2, 0, 2, 104.0f,
+                                       "手动快照", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, rc2, 1, 2, 104.0f,
+                                       snapshot_note, TextRole::caption,
+                                       ThemeColor::text_dim);
+                btn(backup_snapshot_create_rect(),
+                    snapshot_busy_.load() ? "等待 Polkit…" : "创建快照",
+                    libliui::ui::ButtonKind::secondary,
+                    !is_subvolume || snapshot_busy_.load() || busy_ || !helper_available);
+
+                const Rect rc3 = backup_snapshot_auto_rect();
+                draw_settings_row_text(canvas, rc3, 0, 2, 62.0f,
+                                       "自动快照", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, rc3, 1, 2, 62.0f,
+                    "共 " + std::to_string(snapshots.size()) + " 个快照",
+                    TextRole::caption, ThemeColor::text_dim);
+                switch_row(rc3, btrfs_snapshot_enabled(),
+                    !is_subvolume || snapshot_busy_.load() || busy_ || !helper_available);
+
+                const Rect rc4 = backup_helper_cache_rect();
+                draw_settings_row_text(canvas, rc4, 0, 2, 62.0f,
+                                       "授权缓存", TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, rc4, 1, 2, 62.0f,
+                                       helper_note, TextRole::caption,
+                                       ThemeColor::text_dim);
+                switch_row(rc4, helper_auth_cache_enabled(),
+                    !helper_available || snapshot_busy_.load() || busy_);
+
+                if (snapshots.empty()) {
+                    draw_settings_text_in_box(canvas, snapshot_row_rect(0),
+                                              "尚无快照", TextRole::caption,
+                                              ThemeColor::text_dim);
+                }
+                for (std::size_t index = 0; index < visible_snap; ++index) {
+                    const Rect sr = snapshot_row_rect(static_cast<int>(index));
+                    const bool pending = snapshot_delete_pending_ == snapshots[index];
+                    const float del_x = snapshot_delete_rect(static_cast<int>(index)).x;
+                    const std::string cut = fit_text_to_width(
+                        canvas, snapshots[index], std::max(20.0f, del_x - 8.0f - sr.x),
+                        TextRole::caption);
+                    (void)canvas.draw_text(sr.x,
+                        mid_baseline(TextRole::caption, ThemeColor::text, sr),
+                        cut, TextRole::caption, ThemeColor::text);
+                    btn(snapshot_delete_rect(static_cast<int>(index)),
+                        pending ? "确认删除" : "删除",
+                        pending ? libliui::ui::ButtonKind::danger
+                                : libliui::ui::ButtonKind::secondary,
+                        snapshot_busy_.load() || busy_ || !helper_available);
+                }
                 break;
             }
             case SettingsTab::recovery: {
                 if (!recovery_backup_) {
                     const auto backups = recovery_backups();
-                    (void)canvas.draw_text(
-                        panel.x + 24.0f, panel.y + 122.0f,
-                        "恢复 · 选择备份", TextRole::label,
-                        ThemeColor::text_dim);
-                    std::string hint =
-                        backups.empty()
-                            ? "尚无可用备份记录"
-                            : "只读比较；恢复前自动创建安全备份，点击一行查看差异";
-                    if (backups.size() > 8) {
-                        hint += "（显示最近 8 个）";
-                    }
-                    (void)canvas.draw_text(
-                        panel.x + 24.0f, panel.y + 146.0f,
-                        truncate_text(hint, 92),
-                        TextRole::caption, ThemeColor::text_dim);
-                    const std::size_t visible =
-                        std::min<std::size_t>(backups.size(), 8);
-                    for (std::size_t index = 0; index < visible;
-                         ++index) {
-                        const Rect row =
-                            recovery_backup_row_rect(
-                                static_cast<int>(index));
+                    std::string hint = backups.empty()
+                        ? "尚无可用备份记录"
+                        : "只读比较；恢复前自动创建安全备份，点击一行查看差异";
+                    if (backups.size() > 8) hint += "（显示最近 8 个）";
+                    draw_settings_text_in_box(canvas, settings_recovery_hint_slot(),
+                                              hint, TextRole::caption,
+                                              ThemeColor::text_dim);
+                    const std::size_t visible = std::min<std::size_t>(backups.size(), 8);
+                    const Rect list_card = settings_recovery_list_card(
+                        visible == 0 ? 56.0f : static_cast<float>(visible) * 34.0f);
+                    card_group(list_card, "");
+                    for (std::size_t index = 0; index < visible; ++index) {
+                        const Rect row = recovery_backup_row_rect(static_cast<int>(index));
                         const auto &backup = backups[index];
                         std::string label =
-                            (backup.kind == "git"
-                                 ? "Git"
-                                 : backup.kind == "btrfs"
-                                       ? "btrfs"
-                                       : backup.kind) +
-                            std::string(" · ") +
-                            truncate_text(backup.ref, 16) +
-                            " · " +
-                            entry_time_label(backup.created_at);
+                            (backup.kind == "git" ? "Git"
+                                : backup.kind == "btrfs" ? "btrfs" : backup.kind) +
+                            std::string(" · ") + truncate_text(backup.ref, 16) +
+                            " · " + entry_time_label(backup.created_at);
                         if (!backup.source.empty()) {
-                            label += " · " +
-                                     std::filesystem::path(
-                                         backup.source)
-                                         .filename()
-                                         .string();
+                            label += " · " + std::filesystem::path(backup.source)
+                                .filename().string();
                         }
-                        (void)canvas.draw_text(
-                            row.x + 4.0f, row.y + 20.0f,
-                            truncate_text(label, 92),
-                            TextRole::caption, ThemeColor::text);
+                        if (row_hovered(row)) {
+                            (void)canvas.fill(row, 6.0f, ThemeColor::hover);
+                        }
+                        if (index > 0) {
+                            (void)canvas.fill(
+                                Rect{row.x + 8.0f, row.y - 1.0f, row.width - 16.0f, 1.0f},
+                                0.0f, ThemeColor::line);
+                        }
+                        const std::string cut = fit_text_to_width(
+                            canvas, label, row.width - 20.0f, TextRole::label);
+                        (void)canvas.draw_text(row.x + 10.0f,
+                            mid_baseline(TextRole::label, ThemeColor::text, row),
+                            cut, TextRole::label, ThemeColor::text);
                     }
                     if (backups.empty()) {
-                        (void)canvas.draw_text(
-                            panel.x + 24.0f, panel.y + 196.0f,
-                            "创建 Git 备份或 btrfs 快照后会出现在这里",
-                            TextRole::caption,
-                            ThemeColor::text_dim);
+                        const std::string msg = "创建 Git 备份或 btrfs 快照后会出现在这里";
+                        draw_settings_text_in_box(
+                            canvas,
+                            Rect{list_card.x + 12.0f, list_card.y + 18.0f,
+                                 list_card.width - 24.0f, 20.0f},
+                            msg, TextRole::caption, ThemeColor::text_dim);
                     }
                     break;
                 }
+
                 const auto &backup = *recovery_backup_;
-                std::string header =
-                    "恢复 · " +
-                    (backup.kind == "git" ? "Git" : backup.kind) +
+                std::string header = "恢复 · " + (backup.kind == "git" ? "Git" : backup.kind) +
                     " " + truncate_text(backup.ref, 20);
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 122.0f,
-                    truncate_text(header, 88), TextRole::label,
-                    ThemeColor::text_dim);
                 std::string note = recovery_note_;
                 if (note.empty()) {
-                    note = "恢复目标: " + backup_source_path() +
-                           "；恢复前自动创建安全备份";
+                    note = "恢复目标: " + backup_source_path() + "；恢复前自动创建安全备份";
                 }
-                if (recovery_files_.size() > 7) {
-                    note += "（滚轮查看更多）";
-                }
-                (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 146.0f,
-                    truncate_text(note, 92), TextRole::caption,
-                    ThemeColor::text_dim);
+                if (recovery_files_.size() > 7) note += "（滚轮查看更多）";
+
+                const Rect info_card = settings_recovery_detail_info_card();
+                card_group(info_card, "");
+                const Rect info_row = settings_row_in_card(info_card, 0.0f, 72.0f);
+                draw_settings_row_text(canvas, info_row, 0, 2, 0.0f,
+                                       header, TextRole::label, ThemeColor::text);
+                draw_settings_row_text(canvas, info_row, 1, 2, 0.0f,
+                                       note, TextRole::caption, ThemeColor::text_dim);
+
                 constexpr std::size_t visible_files = 7;
-                const std::size_t max_scroll =
-                    recovery_files_.size() > visible_files
-                        ? recovery_files_.size() - visible_files
-                        : 0;
-                if (recovery_scroll_ > max_scroll) {
-                    recovery_scroll_ = max_scroll;
-                }
-                for (std::size_t row_index = 0;
-                     row_index < visible_files; ++row_index) {
-                    const std::size_t file_index =
-                        recovery_scroll_ + row_index;
-                    if (file_index >= recovery_files_.size()) {
-                        break;
-                    }
-                    const Rect row = recovery_file_row_rect(
-                        static_cast<int>(row_index));
-                    const jing::RecoveryFile &file =
-                        recovery_files_[file_index];
-                    const bool selected =
-                        file_index < recovery_selected_.size() &&
+                const std::size_t max_scroll = recovery_files_.size() > visible_files
+                    ? recovery_files_.size() - visible_files : 0;
+                if (recovery_scroll_ > max_scroll) recovery_scroll_ = max_scroll;
+                const Rect file_card = settings_recovery_file_card();
+                card_group(file_card, "");
+                for (std::size_t row_index = 0; row_index < visible_files; ++row_index) {
+                    const std::size_t file_index = recovery_scroll_ + row_index;
+                    if (file_index >= recovery_files_.size()) break;
+                    const Rect row = recovery_file_row_rect(static_cast<int>(row_index));
+                    const jing::RecoveryFile &file = recovery_files_[file_index];
+                    const bool selected = file_index < recovery_selected_.size() &&
                         recovery_selected_[file_index] != 0;
                     if (selected) {
-                        (void)canvas.fill(row, 6.0f,
-                                          ThemeColor::surface);
+                        (void)canvas.base().fill_rect(
+                            Rect{row.x + 2.0f, row.y + 1.0f, row.width - 4.0f, row.height - 2.0f},
+                            jing_theme_custom_color(
+                                *theme_, "accent_soft",
+                                libliui::core::Color{0.88f, 0.95f, 0.94f, 1.0f}),
+                            6.0f);
                     }
                     std::string label = file.path;
-                    if (!file.exists_in_workspace) {
-                        label += "（当前缺失）";
-                    }
+                    if (!file.exists_in_workspace) label += "（当前缺失）";
                     libliui::ui::CheckboxDesc checkbox;
                     checkbox.label = label;
                     checkbox.checked = selected;
                     checkbox.height = 30.0f;
                     if (recovery_busy_.load() || busy_) {
-                        checkbox.state =
-                            libliui::ui::CheckboxState::disabled;
+                        checkbox.state = libliui::ui::CheckboxState::disabled;
                     }
-                    (void)libliui::ui::draw_checkbox(
-                        canvas, row, checkbox);
+                    (void)libliui::ui::draw_checkbox(canvas, row, checkbox);
                 }
-                if (recovery_files_.empty() &&
-                    !recovery_busy_.load()) {
-                    (void)canvas.draw_text(
-                        panel.x + 24.0f, panel.y + 200.0f,
-                        "当前没有需要恢复的差异",
-                        TextRole::caption, ThemeColor::text_dim);
+                if (recovery_files_.empty() && !recovery_busy_.load()) {
+                    draw_settings_text_in_box(
+                        canvas,
+                        Rect{file_card.x + 12.0f, file_card.y + 20.0f,
+                             file_card.width - 24.0f, 20.0f},
+                        "当前没有需要恢复的差异", TextRole::caption, ThemeColor::text_dim);
                 }
                 std::size_t selected_count = 0;
-                for (const char selected : recovery_selected_) {
-                    if (selected != 0) {
-                        ++selected_count;
-                    }
-                }
-                libliui::ui::ButtonDesc restore_selected;
-                const std::string restore_selected_label =
-                    "恢复选中 (" +
-                    std::to_string(selected_count) + ")";
-                restore_selected.label = restore_selected_label;
-                restore_selected.kind =
-                    libliui::ui::ButtonKind::primary;
-                restore_selected.height = 38.0f;
-                if (selected_count == 0 || recovery_busy_.load() ||
-                    busy_) {
-                    restore_selected.state =
-                        libliui::ui::ButtonState::disabled;
-                }
-                (void)draw_tracked_button(
-                    canvas, recovery_restore_selected_rect(),
-                restore_selected);
-                libliui::ui::ButtonDesc restore_all;
-                restore_all.label = "恢复全部";
-                restore_all.kind =
-                    libliui::ui::ButtonKind::secondary;
-                restore_all.height = 38.0f;
-                if (recovery_files_.empty() ||
-                    recovery_busy_.load() || busy_) {
-                    restore_all.state =
-                        libliui::ui::ButtonState::disabled;
-                }
-                (void)draw_tracked_button(
-                    canvas, recovery_restore_all_rect(),
-                    restore_all);
-                libliui::ui::ButtonDesc back;
-                back.label = "返回列表";
-                back.kind = libliui::ui::ButtonKind::secondary;
-                back.height = 38.0f;
-                if (recovery_busy_.load()) {
-                    back.state =
-                        libliui::ui::ButtonState::disabled;
-                }
-                (void)draw_tracked_button(
-                    canvas, recovery_back_rect(), back);
-                libliui::ui::ButtonDesc export_offline;
-                export_offline.label =
-                    path_picker_busy_.load()
-                        ? "选择导出目录…"
-                        : "导出离线包";
-                export_offline.kind =
-                    libliui::ui::ButtonKind::secondary;
-                export_offline.height = 38.0f;
-                if (recovery_busy_.load() ||
-                    path_picker_busy_.load() ||
-                    git_backup_busy_.load() ||
-                    snapshot_busy_.load()) {
-                    export_offline.state =
-                        libliui::ui::ButtonState::disabled;
-                }
-                (void)draw_tracked_button(
-                    canvas, recovery_export_rect(),
-                    export_offline);
+                for (const char s : recovery_selected_) if (s != 0) ++selected_count;
+
+                btn(recovery_restore_selected_rect(),
+                    "恢复选中 (" + std::to_string(selected_count) + ")",
+                    libliui::ui::ButtonKind::primary,
+                    selected_count == 0 || recovery_busy_.load() || busy_);
+                btn(recovery_restore_all_rect(), "恢复全部",
+                    libliui::ui::ButtonKind::secondary,
+                    recovery_files_.empty() || recovery_busy_.load() || busy_);
+                btn(recovery_back_rect(), "返回列表",
+                    libliui::ui::ButtonKind::secondary, recovery_busy_.load());
+                btn(recovery_export_rect(),
+                    path_picker_busy_.load() ? "选择导出目录…" : "导出离线包",
+                    libliui::ui::ButtonKind::secondary,
+                    recovery_busy_.load() || path_picker_busy_.load() ||
+                        git_backup_busy_.load() || snapshot_busy_.load());
                 break;
             }
         }
-        libliui::ui::ButtonDesc close;
-        close.label = "关闭";
-        close.kind = libliui::ui::ButtonKind::secondary;
-        close.height = 40.0f;
-        (void)draw_tracked_button(canvas, account_close_rect(),
-                                       close);
+
+        btn(close_r, "关闭", libliui::ui::ButtonKind::secondary, false);
     }
 
 bool App::request_delete_archived_session(std::string_view id) {

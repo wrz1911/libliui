@@ -87,11 +87,28 @@ libliui_ui_toggle_draw(const libliui_ui_canvas *canvas,
     if (result != LIBLIUI_RESULT_OK) {
         return result;
     }
+    // off 态轨道加 1px 细边，避免与卡片底色过近时开关槽轮廓不可见。
+    if (!desc->on) {
+        result = libliui_ui_canvas_stroke(
+            canvas, rect, rounded_radius(canvas->theme, rect.height), 1.0f,
+            LIBLIUI_UI_THEME_COLOR_BORDER);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
     if (!disabled && (pressed || hovered)) {
-        result = libliui_ui_canvas_fill(
-            canvas, rect, rounded_radius(canvas->theme, rect.height),
-            pressed ? LIBLIUI_UI_THEME_COLOR_PRESS
-                    : LIBLIUI_UI_THEME_COLOR_HOVER);
+        if (desc->on) {
+            // on 态保留主题色轨道，叠半透明暗层表达 hover/press，避免被中性色盖掉。
+            const libliui_color overlay{0.0f, 0.0f, 0.0f,
+                                        pressed ? 0.16f : 0.08f};
+            result = libliui_core_canvas_fill_rect(
+                canvas->core, rect, overlay,
+                rounded_radius(canvas->theme, rect.height));
+        } else {
+            result = libliui_ui_canvas_fill(
+                canvas, rect, rounded_radius(canvas->theme, rect.height),
+                LIBLIUI_UI_THEME_COLOR_HOVER);
+        }
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
@@ -121,6 +138,13 @@ libliui_ui_toggle_draw(const libliui_ui_canvas *canvas,
     result = libliui_core_canvas_fill_rect(
         canvas->core, knob, knob_color,
         rounded_radius(canvas->theme, knob_diameter));
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    // 圆钮加 1px 细边，避免白色滑块在浅色 fill 轨道上边界发虚。
+    result = libliui_ui_canvas_stroke(
+        canvas, knob, rounded_radius(canvas->theme, knob_diameter), 1.0f,
+        LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE);
     if (result != LIBLIUI_RESULT_OK) {
         return result;
     }

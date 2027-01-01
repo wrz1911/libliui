@@ -2,6 +2,7 @@
 #include <libliui/ui/layout.hpp>
 #include <libliui/ui/icon.hpp>
 #include <libliui/ui/theme.h>
+#include <libliui/ui/toggle.hpp>
 #include "app_view_state.hpp"
 
 namespace jing::app {
@@ -577,38 +578,87 @@ Rect archive_open_rect(std::size_t row) {
 }
 
 Rect account_panel_rect() {
-    const float width = std::min(640.0f, window_width - 32.0f);
-    const float height = std::min(560.0f, window_height - 32.0f);
+    const float width = std::min(800.0f, window_width - 40.0f);
+    const float height = std::min(600.0f, window_height - 40.0f);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
 
-Rect account_action_rect() {
+Rect settings_card_rect(float top_offset, float card_h) {
     const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + panel.height - 68.0f,
-                210.0f, 40.0f};
+    const float x = panel.x + kSettingsNavWidth + 24.0f;
+    const float w = std::max(120.0f, panel.width - kSettingsNavWidth - 48.0f);
+    return Rect{x, panel.y + top_offset, w, card_h};
+}
+
+Rect settings_col_card_rect(bool right_col, float top_offset, float card_h) {
+    const Rect full = settings_card_rect(top_offset, card_h);
+    const float col_w = std::max(80.0f, (full.width - 20.0f) * 0.5f);
+    const float x = right_col ? (full.x + full.width - col_w) : full.x;
+    return Rect{x, full.y, col_w, card_h};
+}
+
+Rect settings_row_in_card(const Rect &card, float offset_in_card,
+                          float row_h) {
+    return Rect{card.x, card.y + offset_in_card, card.width, row_h};
+}
+
+Rect settings_row_slot(const Rect &row, int slot, int total_slots,
+                       float reserve_right) {
+    const int n = std::max(1, total_slots);
+    const int idx = std::clamp(slot, 0, n - 1);
+    constexpr float line_h = 19.0f;
+    const float gap = n >= 3 ? 0.0f : 2.0f;
+    const float block_h = static_cast<float>(n) * line_h +
+                          static_cast<float>(n - 1) * gap;
+    const float top0 = row.y +
+        std::max(0.0f, (row.height - block_h) * 0.5f);
+    const float x = row.x + 16.0f;
+    const float w = std::max(24.0f,
+        row.width - 32.0f - std::max(0.0f, reserve_right));
+    return Rect{x, top0 + static_cast<float>(idx) * (line_h + gap),
+                w, line_h};
+}
+
+Rect settings_account_main_card() { return settings_card_rect(118.0f, 76.0f); }
+Rect settings_account_kimi_card() { return settings_card_rect(232.0f, 90.0f); }
+Rect settings_account_pref_card() { return settings_card_rect(364.0f, 108.0f); }
+Rect settings_account_row() {
+    return settings_row_in_card(settings_account_main_card(), 0.0f, 76.0f);
+}
+
+Rect account_action_rect() {
+    const Rect row = settings_account_row();
+    return Rect{row.x + row.width - 16.0f - 168.0f, row.y + 21.0f,
+                168.0f, 34.0f};
 }
 
 Rect kimi_key_field_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 270.0f, panel.width - 48.0f,
-                36.0f};
+    const Rect card = settings_account_kimi_card();
+    const float x = card.x + 16.0f;
+    const float save_w = 96.0f;
+    const float w = std::max(60.0f, card.width - 32.0f - save_w - 12.0f);
+    return Rect{x, card.y + 38.0f, w, 34.0f};
 }
 
 Rect kimi_key_save_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 318.0f, 190.0f, 36.0f};
+    const Rect f = kimi_key_field_rect();
+    return Rect{f.x + f.width + 12.0f, f.y, 96.0f, 34.0f};
 }
 
 Rect auth_mode_button_rect(int index) {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f + index * 150.0f, panel.y + 398.0f,
-                138.0f, 36.0f};
+    const Rect card = settings_account_pref_card();
+    const float bw = 94.0f, gap = 6.0f;
+    const float group_w = bw * 3.0f + gap * 2.0f;
+    const float x0 = card.x + card.width - 16.0f - group_w;
+    return Rect{x0 + static_cast<float>(index) * (bw + gap),
+                card.y + 12.0f, bw, 30.0f};
 }
 
 Rect web_chat_button_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 470.0f, 280.0f, 36.0f};
+    const Rect card = settings_account_pref_card();
+    return Rect{card.x + card.width - 16.0f - 104.0f, card.y + 66.0f,
+                104.0f, 30.0f};
 }
 
 std::string auth_mode_label_for(const std::string &mode) {
@@ -638,175 +688,253 @@ std::string ensure_anonymous_user_id(jing::SessionStore *store) {
 
 Rect account_close_rect() {
     const Rect panel = account_panel_rect();
-    return Rect{panel.x + panel.width - 124.0f,
-                panel.y + panel.height - 68.0f, 100.0f, 40.0f};
+    return Rect{panel.x + panel.width - 24.0f - 68.0f, panel.y + 24.0f,
+                68.0f, 30.0f};
 }
 
 Rect settings_tab_rect(int index) {
     const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f +
-                    static_cast<float>(index) * 100.0f,
-                panel.y + 58.0f, 92.0f, 30.0f};
+    return Rect{panel.x + 10.0f,
+                panel.y + 86.0f + static_cast<float>(index) * 42.0f,
+                kSettingsNavWidth - 20.0f, 36.0f};
 }
 
 Rect workspace_pick_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 190.0f, 190.0f,
-                38.0f};
+    const Rect card = settings_workspace_dir_card();
+    return Rect{card.x + card.width - 16.0f - 156.0f, card.y + 18.0f,
+                156.0f, 34.0f};
 }
 
 Rect theme_mode_button_rect(int index) {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f + static_cast<float>(index) * 130.0f,
-                panel.y + 340.0f, 122.0f, 36.0f};
+    const Rect card = settings_workspace_theme_card();
+    const float bw = 100.0f, gap = 6.0f;
+    const float group_w = bw * 3.0f + gap * 2.0f;
+    const float x0 = card.x + card.width - 16.0f - group_w;
+    return Rect{x0 + static_cast<float>(index) * (bw + gap),
+                card.y + 14.0f, bw, 30.0f};
 }
 
 Rect reasoning_fold_button_rect(int index) {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f + static_cast<float>(index) * 130.0f,
-                panel.y + 436.0f, 122.0f, 36.0f};
+    const Rect card = settings_workspace_fold_card();
+    const float bw = 112.0f, gap = 6.0f;
+    const float group_w = bw * 2.0f + gap;
+    const float x0 = card.x + card.width - 16.0f - group_w;
+    return Rect{x0 + static_cast<float>(index) * (bw + gap),
+                card.y + 14.0f, bw, 30.0f};
+}
+
+Rect settings_workspace_dir_card() { return settings_card_rect(122.0f, 70.0f); }
+Rect settings_workspace_theme_card() { return settings_card_rect(232.0f, 58.0f); }
+Rect settings_workspace_fold_card() { return settings_card_rect(332.0f, 58.0f); }
+
+Rect settings_hosts_exec_row() {
+    return settings_row_in_card(settings_card_rect(122.0f, 62.0f), 0.0f, 62.0f);
+}
+Rect settings_hosts_add_card() { return settings_card_rect(216.0f, 90.0f); }
+Rect settings_hosts_note_slot() {
+    const Rect card = settings_hosts_add_card();
+    return settings_row_slot(settings_row_in_card(card, 54.0f, 30.0f),
+                             0, 1, 0.0f);
+}
+Rect settings_hosts_list_top() {
+    return settings_card_rect(344.0f, 0.0f);
+}
+Rect settings_hosts_hint_slot(float list_h) {
+    const float top = 344.0f + std::max(0.0f, list_h) + 10.0f;
+    return settings_row_slot(settings_card_rect(top, 26.0f), 0, 1, 0.0f);
 }
 
 Rect backup_git_pick_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 172.0f, 134.0f, 32.0f};
+    const Rect card = settings_backup_git_card();
+    return Rect{card.x + card.width - 14.0f - 86.0f, card.y + 12.0f,
+                86.0f, 28.0f};
 }
 
 Rect backup_git_run_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 170.0f, panel.y + 172.0f, 134.0f, 32.0f};
+    const Rect card = settings_backup_git_card();
+    return Rect{card.x + card.width - 14.0f - 92.0f, card.y + 65.0f,
+                92.0f, 28.0f};
 }
 
 Rect backup_git_auto_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 210.0f, 134.0f, 32.0f};
+    return settings_row_in_card(settings_backup_git_card(), 106.0f, 52.0f);
 }
 
 Rect backup_git_history_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 170.0f, panel.y + 210.0f, 134.0f, 32.0f};
+    return settings_row_in_card(settings_backup_git_card(), 158.0f, 54.0f);
 }
 
 Rect backup_state_pick_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 354.0f, 134.0f, 32.0f};
+    const Rect card = settings_backup_state_card();
+    return Rect{card.x + card.width - 14.0f - 86.0f, card.y + 12.0f,
+                86.0f, 28.0f};
 }
 
 Rect backup_state_run_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 170.0f, panel.y + 354.0f, 134.0f, 32.0f};
+    const Rect card = settings_backup_state_card();
+    return Rect{card.x + card.width - 14.0f - 92.0f, card.y + 64.0f,
+                92.0f, 28.0f};
 }
 
 Rect backup_state_retention_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 392.0f, 134.0f, 32.0f};
+    return settings_row_in_card(settings_backup_state_card(), 104.0f, 52.0f);
 }
 
 Rect backup_snapshot_init_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 320.0f, panel.y + 172.0f, 140.0f, 32.0f};
+    const Rect card = settings_col_card_rect(true, 122.0f, 0.0f);
+    return Rect{card.x + card.width - 14.0f - 90.0f, card.y + 64.0f,
+                90.0f, 28.0f};
 }
 
 Rect backup_snapshot_create_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 476.0f, panel.y + 172.0f, 140.0f, 32.0f};
+    const Rect card = settings_col_card_rect(true, 122.0f, 0.0f);
+    return Rect{card.x + card.width - 14.0f - 90.0f, card.y + 116.0f,
+                90.0f, 28.0f};
 }
 
 Rect backup_snapshot_auto_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 320.0f, panel.y + 210.0f, 140.0f, 32.0f};
+    return settings_row_in_card(
+        settings_col_card_rect(true, 122.0f, 0.0f), 156.0f, 50.0f);
 }
 
 Rect backup_helper_cache_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 476.0f, panel.y + 210.0f, 140.0f, 32.0f};
+    return settings_row_in_card(
+        settings_col_card_rect(true, 122.0f, 0.0f), 206.0f, 52.0f);
+}
+
+Rect settings_backup_git_card() { return settings_col_card_rect(false, 122.0f, 212.0f); }
+Rect settings_backup_state_card() { return settings_col_card_rect(false, 372.0f, 156.0f); }
+Rect settings_backup_snapshot_card(float card_h) {
+    return settings_col_card_rect(true, 122.0f, card_h);
 }
 
 Rect snapshot_row_rect(int index) {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 320.0f,
-                panel.y + 302.0f +
-                    static_cast<float>(index) * 34.0f,
-                200.0f, 30.0f};
+    const Rect card = settings_col_card_rect(true, 122.0f, 0.0f);
+    return Rect{card.x + 16.0f,
+                card.y + 266.0f + static_cast<float>(index) * 33.0f,
+                card.width - 32.0f, 30.0f};
 }
 
 Rect snapshot_delete_rect(int index) {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 528.0f,
-                panel.y + 302.0f +
-                    static_cast<float>(index) * 34.0f,
-                88.0f, 30.0f};
+    const Rect card = settings_col_card_rect(true, 122.0f, 0.0f);
+    return Rect{card.x + card.width - 14.0f - 80.0f,
+                card.y + 269.0f + static_cast<float>(index) * 33.0f,
+                80.0f, 24.0f};
 }
 
 Rect host_toggle_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 158.0f, 190.0f, 32.0f};
+    return settings_hosts_exec_row();
 }
 
 Rect host_input_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 222.0f, 380.0f, 34.0f};
+    const Rect card = settings_hosts_add_card();
+    return Rect{card.x + 16.0f, card.y + 12.0f,
+                std::max(60.0f, card.width - 32.0f - 112.0f - 12.0f),
+                34.0f};
 }
 
 Rect host_add_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 416.0f, panel.y + 222.0f, 150.0f, 34.0f};
+    const Rect f = host_input_rect();
+    return Rect{f.x + f.width + 12.0f, f.y, 112.0f, 34.0f};
 }
 
 Rect host_row_rect(int index) {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f,
-                panel.y + 308.0f +
-                    static_cast<float>(index) * 38.0f,
-                380.0f, 34.0f};
+    const Rect card = settings_hosts_list_top();
+    return Rect{card.x + 4.0f,
+                card.y + static_cast<float>(index) * 34.0f,
+                card.width - 8.0f, 34.0f};
 }
 
 Rect host_delete_rect(int row) {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 416.0f,
-                panel.y + 308.0f +
-                    static_cast<float>(row) * 38.0f,
-                100.0f, 34.0f};
+    const Rect r = host_row_rect(row);
+    return Rect{r.x + r.width - 10.0f - 82.0f, r.y + 4.0f, 82.0f, 26.0f};
 }
 
 Rect recovery_backup_row_rect(int index) {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f,
-                panel.y + 172.0f +
-                    static_cast<float>(index) * 34.0f,
-                panel.width - 48.0f, 30.0f};
+    const Rect card = settings_recovery_list_card(0.0f);
+    return Rect{card.x + 6.0f,
+                card.y + 1.0f + static_cast<float>(index) * 34.0f,
+                card.width - 12.0f, 32.0f};
 }
 
 Rect recovery_file_row_rect(int index) {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f,
-                panel.y + 172.0f +
-                    static_cast<float>(index) * 34.0f,
-                panel.width - 48.0f, 30.0f};
+    const Rect card = settings_recovery_file_card();
+    return Rect{card.x + 4.0f,
+                card.y + static_cast<float>(index) * 32.0f,
+                card.width - 8.0f, 32.0f};
+}
+
+Rect settings_recovery_hint_slot() {
+    return settings_row_slot(settings_card_rect(112.0f, 22.0f), 0, 1, 0.0f);
+}
+Rect settings_recovery_list_card(float card_h) {
+    return settings_card_rect(140.0f, card_h);
+}
+Rect settings_recovery_detail_info_card() {
+    return settings_card_rect(118.0f, 72.0f);
+}
+Rect settings_recovery_file_card() {
+    return settings_card_rect(210.0f, 224.0f);
 }
 
 Rect recovery_restore_selected_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 426.0f, 140.0f,
-                38.0f};
+    const Rect card = settings_card_rect(452.0f, 32.0f);
+    return Rect{card.x + card.width - 136.0f, card.y, 136.0f, 32.0f};
 }
 
 Rect recovery_restore_all_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 174.0f, panel.y + 426.0f, 140.0f,
-                38.0f};
+    const Rect sel = recovery_restore_selected_rect();
+    return Rect{sel.x - 10.0f - 96.0f, sel.y, 96.0f, 32.0f};
 }
 
 Rect recovery_back_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 324.0f, panel.y + 426.0f, 140.0f,
-                38.0f};
+    const Rect card = settings_card_rect(452.0f, 32.0f);
+    return Rect{card.x, card.y, 92.0f, 32.0f};
 }
 
 Rect recovery_export_rect() {
-    const Rect panel = account_panel_rect();
-    return Rect{panel.x + 474.0f, panel.y + 426.0f, 140.0f,
-                38.0f};
+    const Rect all = recovery_restore_all_rect();
+    return Rect{all.x - 10.0f - 110.0f, all.y, 110.0f, 32.0f};
+}
+
+void draw_settings_row_text(const libliui::ui::Canvas &canvas,
+                            const Rect &row, int slot, int total_slots,
+                            float reserve_right, std::string_view text,
+                            TextRole role, ThemeColor color) {
+    const Rect box = settings_row_slot(row, slot, total_slots, reserve_right);
+    draw_settings_text_in_box(canvas, box, text, role, color);
+}
+
+void draw_settings_text_in_box(const libliui::ui::Canvas &canvas,
+                               const Rect &box, std::string_view text,
+                               TextRole role, ThemeColor color) {
+    if (text.empty()) {
+        return;
+    }
+    if (box.width < 8.0f) {
+        return;
+    }
+    const std::string cut = fit_text_to_width(canvas, text, box.width, role);
+    (void)canvas.draw_text(box.x, box.y + 15.0f, cut, role, color);
+}
+
+void draw_settings_switch_row(const libliui::ui::Canvas &canvas,
+                              const Rect &row, bool on, bool disabled,
+                              bool hovered) {
+    constexpr float sw_w = 40.0f, sw_h = 22.0f;
+    const Rect sw{row.x + row.width - 16.0f - sw_w,
+                  row.y + (row.height - sw_h) * 0.5f, sw_w, sw_h};
+    libliui::ui::ToggleState st = libliui::ui::ToggleState::none;
+    if (disabled) {
+        st = libliui::ui::ToggleState::disabled;
+    } else if (hovered) {
+        st = libliui::ui::ToggleState::hovered;
+    }
+    libliui::ui::ToggleDesc desc;
+    desc.on = on;
+    desc.state = st;
+    desc.height = sw_h;
+    (void)libliui::ui::draw_toggle(canvas, sw, desc);
 }
 
 Rect sidebar_new_chat_rect() {

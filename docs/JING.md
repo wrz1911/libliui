@@ -517,12 +517,12 @@ export JING_FETCH_ENDPOINT='https://api.deepseek.com/v1/tools/fetch' # 可选（
 
 也可以在界面内使用公开的 DeepSeek 账号登录，不需要手工填写 API key：
 
-- 左侧栏底部“设置”打开设置面板，含“账号 / 工作区 / 主机 / 备份 / 恢复”
-  五个页签；账号页签管理 DeepSeek 登录，工作区/备份页签使用系统原生目录
+- 左侧栏底部“设置”打开设置面板（左侧带图标的竖向导航栏 + 右侧分组卡片
+  列表行式排版），含“账号 / 工作区 / 主机 / 备份 / 恢复”五个导航项（World
+  `role` 保持 `tab`、ID 不变）；账号页管理 DeepSeek 登录，工作区/备份页使用系统原生目录
   选择器指定 `workspace_root` 与 `git_backup_path`；“备份”页把三类备份
-  归置到一页（左列 Git 备份 + 状态备份，右列 btrfs 快照），提供自动 Git
-  备份、Git 历史轮换、立即备份、快照初始化/创建/自动快照/列表删除、状态
-  备份/自动保留及其说明；“主机”页有“允许远程连接：开/关”开关
+  归置到分组卡片中（左栏为 Git 备份与状态备份卡片，右栏为 btrfs 快照卡片），开关项使用
+  右侧图形开关（Switch）并提供对应自动备份、历史轮换、快照与状态说明；“主机”页有“当前执行主机”行的远程连接开关
   （`app_settings.remote_connections_enabled`，默认关）：关闭时不启动
   ssh 转发也不打开远程窗口，只用本机；下方“新建远程连接”输入目标 IP 或
   `user@host`，回车/点“添加主机”后后台 ssh 探测远端 hostname/runtime/uid，
@@ -1651,7 +1651,7 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 
 ### 工作区 btrfs 快照 helper
 
-设置面板“备份”页右列的 btrfs 快照区显示快照源、是否为 btrfs 子卷、快照
+设置面板“备份”页右栏的“btrfs 快照”分组卡片显示快照源、是否为 btrfs 子卷、快照
 数量和快照列表，
 并提供“初始化工作区子卷 / 创建 btrfs 快照 / 自动快照 / 删除”入口。默认
 工作区 `~/jing` 初始是普通目录；btrfs 快照要求源是子卷，且快照不包含嵌套
@@ -1687,7 +1687,7 @@ UI 删除快照需要两次点击确认（按钮变为“确认删除”），he
 
 ### 备份授权缓存与常驻 helper
 
-设置面板的“备份”页有“备份授权缓存：开/关”（app_settings
+设置面板的“备份”页有“授权缓存”图形开关（app_settings
 `btrfs_helper_authorization_cache`，默认关）。关闭时仍按旧路径：每次
 btrfs helper 操作由 `pkexec` 单独认证一次。
 

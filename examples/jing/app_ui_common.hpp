@@ -458,6 +458,48 @@ void draw_sidebar_row(const libliui::ui::Canvas &canvas,
                       const libliui::ui::Theme &theme,
                       const Rect &view, float row_top,
                       const SidebarRowStyleInput &row);
+
+// 设置页分组卡片与行式布局纯函数（draw、点击命中与 World bounds 三方共用）。
+constexpr float kSettingsNavWidth = 168.0f;
+
+Rect settings_card_rect(float top_offset, float card_h);
+Rect settings_col_card_rect(bool right_col, float top_offset, float card_h);
+Rect settings_row_in_card(const Rect &card, float offset_in_card, float row_h);
+// 行内第 slot 行文字槽位（slot 0..total_slots-1），基线统一取 r.y + 15.0f。
+Rect settings_row_slot(const Rect &row, int slot, int total_slots,
+                       float reserve_right);
+
+// 常用卡片/行命名入口（供绘制、label bounds 和控件 rect 复用同一坐标来源）。
+Rect settings_account_main_card();
+Rect settings_account_kimi_card();
+Rect settings_account_pref_card();
+Rect settings_account_row();
+Rect settings_workspace_dir_card();
+Rect settings_workspace_theme_card();
+Rect settings_workspace_fold_card();
+Rect settings_hosts_exec_row();
+Rect settings_hosts_add_card();
+Rect settings_hosts_note_slot();
+Rect settings_hosts_list_top(); // 仅 y 起点信息由 host_row_rect 表达
+Rect settings_hosts_hint_slot(float list_h);
+Rect settings_backup_git_card();
+Rect settings_backup_state_card();
+Rect settings_backup_snapshot_card(float card_h);
+Rect settings_recovery_hint_slot();
+Rect settings_recovery_list_card(float card_h);
+Rect settings_recovery_detail_info_card();
+Rect settings_recovery_file_card();
+
+void draw_settings_row_text(const libliui::ui::Canvas &canvas,
+                            const Rect &row, int slot, int total_slots,
+                            float reserve_right, std::string_view text,
+                            TextRole role, ThemeColor color);
+void draw_settings_text_in_box(const libliui::ui::Canvas &canvas,
+                               const Rect &box, std::string_view text,
+                               TextRole role, ThemeColor color);
+void draw_settings_switch_row(const libliui::ui::Canvas &canvas,
+                              const Rect &row, bool on, bool disabled,
+                              bool hovered);
 Rect input_panel_rect_for(float w, float h);
 Rect input_field_rect_for(float w, float h);
 float composer_panel_width();

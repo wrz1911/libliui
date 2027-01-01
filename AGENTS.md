@@ -713,7 +713,7 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     提供 `App::set_active_theme(const Theme &t)`：设置 `theme_ = &t`、`cache_theme_ = nullptr`（强制不等）并主动调用
     `reset_appearance_caches()`（它清空 `conversation_view_cache_`/`system_view_cache_`/`trajectory_view_cache_`/`hit_tester_`，
     因此 `DocumentFlow`/Markdown 颜色缓存一并重排）。
-  - **设置面板入口（保留 5 个页签契约不变）**：不新增第 6 页签，在设置→`workspace`（工作区）页 `panel.y+312~398` 空白区
+  - **设置面板入口（保留 5 个页签契约不变）**：不新增第 6 页签，在设置→`workspace`（工作区）页“外观主题”分组卡片行内（由 `theme_mode_button_rect(i)` 纯函数定位，原 `panel.y+312` 旧坐标已于 2027-01-01 重排作废）
     放置“外观主题”三按钮（选中态用 `ButtonKind::tonal` 淡色底主题字无渐变），对应稳定 World 节点 ID
     `jing.settings.theme.system` / `jing.settings.theme.light` / `jing.settings.theme.dark`；鼠标（`handle_pointer`）与
     `world_action`（`jing.settings.*` 前缀统一转发）共用 `App::settings_action`，写 `app_settings.theme_mode` 并通过
@@ -850,6 +850,25 @@ func(...)` 跨行返回类型的函数做字符串切片时，必须以返回类
     `WAYLAND_DISPLAY`**（KWin 会自动给 session 注入正确 socket，硬编码会连错导致秒退）；设 `XDG_RUNTIME_DIR=/run/user/1000`、
     `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus` 后，`ui.button_wayland`、`ui.document_image`、`test_jing_contract.py`、
     `test_jing_agency.py`（正常通过时 0 字节输出、rc=0，勿误判异常）、`test_jing_atspi.py`（连真实 org.a11y.Bus）均可实跑 rc=0。
+- 景设置页重排的前人经验与改造基线（2027-01-01，UI 精致化长期目标第 1 批）：
+  - **前人经验来源（官方 HIG 原文核实）**：① GNOME HIG Boxed Lists <https://developer.gnome.org/hig/patterns/containers/boxed-lists.html>
+    ——「按语义分组为多个带 heading 的列表卡片；每行一般只放 1 个、最多 2 个控件；SwitchRow（标题+副标题+开关）、ActionRow（标题+副标题+单个动作按钮）、
+    PropertyRow（属性名+值）、Editable List（删除按钮放行尾）；多段文字用字号/字重/颜色区分；开关行点击行背景即触发控件」——对应本项目原设置页把 4 个
+    134px 按钮硬挤一行、开关用「：开/关」文字假扮、说明与标题不分组的问题；② Apple HIG Sidebars <https://developer.apple.com/design/human-interface-guidelines/sidebars.md>
+    ——「侧栏导航项用熟悉符号图标标识、选中态清晰」——对应把顶部裸文字下划线 tab 改为左侧带内置图标的竖向分组导航栏（沿用左栏会话列表的 accent_soft
+    选中风格，World `tab` 角色与 selected 不变）。
+  - **布局同源铁律**：设置页 `handle_pointer` 命中已 100% 走 `xxx_rect()` 纯函数，World 按钮/输入框/tab bounds 也走同一批 rect 函数；
+    重排时只改 `app_ui_common.cpp` 中的 rect 函数与纯函数行几何，draw 文字直接读行 title/sub 槽位纯函数（基线 = `r.y + r.height - 4`），
+    World label 节点 bounds 也改读同一槽位函数，杜绝旧版 draw 文字坐标与按钮 rect 两套硬编码导致的重叠（旧版 `web_chat` 按钮曾与底部 `account_action` 重叠 14px）。
+  - **重排实施结果（已验证并推送）**：面板放大为 `min(800,w-40) × min(600,h-40)`（最小窗口 1024×600 下 800×560），左侧导航宽
+    `kSettingsNavWidth=168`（`settings_tab_rect` 为 36 高竖行、内置图标 user/folder/cloud/history/rotate-ccw）；右侧画布填 `bg`、
+    分组卡片 `settings_card_rect`/`settings_col_card_rect` 填 `elevated` + 10px 圆角 + `line` 细边（三层表面对比清晰）；关闭按钮移到右上角
+    `account_close_rect`（68×30）。所有开关行用 `draw_settings_switch_row` 画 40×22 真开关（`draw_toggle`）并返回整行 rect 作点击/World bounds
+    （点行任意处可切换），`toggle.cpp` 修 off 轨道补 1px `BORDER` 描边、on 态 hover 叠半透明暗层、knob 加细边（`ui.toggle_c/cpp` Passed）。
+    World 21 处 label bounds 与 draw 共用 `settings_row_slot`/`settings_*_slot`；备份页两栏卡片底边对齐，hosts 列表行扁平化（选中 `accent_soft`+右侧“当前”标记）。
+    **两个过时测试同步修正**：`test_jing_recovery.py` 末尾硬编码像素点 tab/按钮改为 `click_node("jing.settings.tab.backup"/"jing.settings.state.run")`；
+    `test_jing_host_add.py` 删除旧 `status`“再次点击确认删除主机”等待（FE-10 已改统一确认框）改为等 `jing.confirm_dialog.ok` 出现并 invoke 它。
+    定点实测（虚拟 KWin + 真实 org.a11y.Bus）：contract、agency(PNG)、atspi、recovery、host_add、host_windows 与 toggle CTest 全过。
 - 景前端侧栏/分栏改造的前人经验与内置组件/图标事实（2027-01-01 `FE-04` 前调研）：
   - **内置图标真实名称表在 `src/core/detail/text/icons.cpp` 引用的 `icon_sources`（构建产物
     `build-jing-release/generated/libliui_icon_data.cpp`）**，不在 `icon.h`（`icon.h` 无名称枚举）。共 85 个有效字符串名：

@@ -3694,12 +3694,6 @@ void App::sync_world() {
                 set_dynamic_node(tab_node);
             }
 
-            const auto settings_label_rect =
-                [&](float top, float height = 24.0f) {
-                    const Rect area = account_panel_rect();
-                    return Rect{area.x + 24.0f, area.y + top,
-                                area.width - 48.0f, height};
-                };
             const auto add_settings_node =
                 [&](const std::string &id, const Rect &bounds,
                     std::string_view role, std::string_view name,
@@ -3777,12 +3771,6 @@ void App::sync_world() {
                         disabled, invoke_actions, 1);
                 };
 
-            const auto settings_column_rect =
-                [&](float x, float top, float width,
-                    float height = 20.0f) {
-                    const Rect area = account_panel_rect();
-                    return Rect{area.x + x, area.y + top, width, height};
-                };
 
             switch (settings_tab_) {
             case SettingsTab::account: {
@@ -3809,7 +3797,7 @@ void App::sync_world() {
                 }
                 add_settings_label(
                     "jing.settings.account.status",
-                    settings_label_rect(128.0f),
+                    settings_row_slot(settings_account_row(), 0, 2, 184.0f),
                     "DeepSeek 账号", "账号连接状态",
                     account_status);
                 std::string account_error;
@@ -3823,7 +3811,7 @@ void App::sync_world() {
                 if (!account_error.empty()) {
                     add_settings_label(
                         "jing.settings.account.error",
-                        settings_label_rect(188.0f),
+                        settings_row_slot(settings_account_row(), 1, 2, 184.0f),
                         "账号错误", "最近的账号错误",
                         account_error);
                 }
@@ -3867,7 +3855,7 @@ void App::sync_world() {
                                : default_workspace_root());
                 add_settings_label(
                     "jing.settings.workspace.path",
-                    settings_label_rect(128.0f),
+                    settings_row_slot(settings_row_in_card(settings_workspace_dir_card(), 0.0f, 70.0f), 1, 2, 172.0f),
                     "默认工作区", "当前 Agent 工作区路径",
                     workspace);
                 add_settings_button(
@@ -3926,7 +3914,7 @@ void App::sync_world() {
                 }
                 add_settings_label(
                     "jing.settings.hosts.current",
-                    settings_column_rect(24.0f, 134.0f, 560.0f),
+                    settings_row_slot(settings_hosts_exec_row(), 1, 2, 72.0f),
                     "执行主机", "当前 shell 与文件工具的执行主机",
                     current);
                 add_settings_switch(
@@ -3977,7 +3965,7 @@ void App::sync_world() {
                         remote_session_);
                 add_settings_label(
                     "jing.settings.hosts.note",
-                    settings_column_rect(24.0f, 262.0f, 560.0f),
+                    settings_hosts_note_slot(),
                     "远程连接提示", "新建远程连接提示",
                     host_probe_note_);
                 const std::size_t visible =
@@ -4028,7 +4016,7 @@ void App::sync_world() {
                 }
                 add_settings_label(
                     "jing.settings.hosts.hint",
-                    settings_column_rect(24.0f, 458.0f, 560.0f),
+                    settings_hosts_hint_slot(static_cast<float>(std::min<std::size_t>(hosts.size() + 1, 4)) * 34.0f),
                     "主机说明", "主机切换说明",
                     enabled
                         ? "本机始终本机；点击远程主机在独立窗口打开远程会话。"
@@ -4057,12 +4045,12 @@ void App::sync_world() {
                 const auto snapshots = snapshot_names();
                 add_settings_label(
                     "jing.settings.backup.source",
-                    settings_column_rect(24.0f, 130.0f, 280.0f),
+                    settings_row_slot(settings_row_in_card(settings_backup_git_card(), 52.0f, 54.0f), 1, 2, 106.0f),
                     "默认备份范围", "当前备份源路径",
                     backup_source);
                 add_settings_label(
                     "jing.settings.backup.git_path",
-                    settings_column_rect(24.0f, 148.0f, 280.0f),
+                    settings_row_slot(settings_row_in_card(settings_backup_git_card(), 0.0f, 52.0f), 1, 2, 100.0f),
                     "Git 备份目录", "当前 Git 备份目录",
                     git_backup.empty() ? "未设置" : git_backup);
                 add_settings_button(
@@ -4111,12 +4099,12 @@ void App::sync_world() {
                 }
                 add_settings_label(
                     "jing.settings.backup.note",
-                    settings_column_rect(24.0f, 244.0f, 280.0f),
+                    settings_row_slot(backup_git_auto_rect(), 1, 2, 62.0f),
                     "Git 备份状态", "最近 Git 备份或提示",
                     backup_note);
                 add_settings_label(
                     "jing.settings.backup.history_note",
-                    settings_column_rect(24.0f, 262.0f, 280.0f),
+                    settings_row_slot(backup_git_history_rect(), 1, 2, 62.0f),
                     "历史轮换状态", "Git 历史轮换说明",
                     git_history_retention_enabled()
                         ? "Git 历史按阈值轮换归档；仅自动/检查点历史可被清理，手动/Agent/恢复前保留。"
@@ -4138,17 +4126,17 @@ void App::sync_world() {
                 }
                 add_settings_label(
                     "jing.settings.backup.helper_note",
-                    settings_column_rect(320.0f, 244.0f, 296.0f),
+                    settings_row_slot(backup_helper_cache_rect(), 1, 2, 62.0f),
                     "授权缓存状态", "btrfs helper 授权提示",
                     helper_note);
                 add_settings_label(
                     "jing.settings.snapshots.source",
-                    settings_column_rect(320.0f, 130.0f, 296.0f),
+                    settings_row_slot(settings_row_in_card(settings_col_card_rect(true, 122.0f, 0.0f), 0.0f, 52.0f), 1, 2, 0.0f),
                     "快照源", "当前 btrfs 快照源路径",
                     source);
                 add_settings_label(
                     "jing.settings.snapshots.status",
-                    settings_column_rect(320.0f, 148.0f, 296.0f),
+                    settings_row_slot(settings_row_in_card(settings_col_card_rect(true, 122.0f, 0.0f), 52.0f, 52.0f), 1, 2, 104.0f),
                     "快照源状态", "当前工作区是否 btrfs 子卷",
                     is_subvolume
                         ? "btrfs 子卷已就绪"
@@ -4183,12 +4171,12 @@ void App::sync_world() {
                 if (!note.empty()) {
                     add_settings_label(
                         "jing.settings.snapshots.note",
-                        settings_column_rect(320.0f, 262.0f, 296.0f),
+                        settings_row_slot(settings_row_in_card(settings_col_card_rect(true, 122.0f, 0.0f), 104.0f, 52.0f), 1, 2, 104.0f),
                         "快照状态", "最近快照操作提示", note);
                 }
                 add_settings_label(
                     "jing.settings.snapshots.count",
-                    settings_column_rect(320.0f, 288.0f, 296.0f),
+                    settings_row_slot(backup_snapshot_auto_rect(), 1, 2, 62.0f),
                     "快照列表", "当前快照数量",
                     std::to_string(snapshots.size()));
                 const std::size_t visible =
@@ -4221,12 +4209,12 @@ void App::sync_world() {
                 const std::string destination = state_backup_path();
                 add_settings_label(
                     "jing.settings.state.root",
-                    settings_column_rect(24.0f, 314.0f, 280.0f),
+                    settings_row_slot(settings_row_in_card(settings_backup_state_card(), 52.0f, 52.0f), 1, 2, 106.0f),
                     "状态数据目录", "当前状态数据库目录",
                     state_root);
                 add_settings_label(
                     "jing.settings.state.destination",
-                    settings_column_rect(24.0f, 332.0f, 280.0f),
+                    settings_row_slot(settings_row_in_card(settings_backup_state_card(), 0.0f, 52.0f), 1, 2, 100.0f),
                     "状态备份目录", "当前状态备份目标",
                     destination.empty() ? "未设置" : destination);
                 add_settings_button(
@@ -4272,7 +4260,7 @@ void App::sync_world() {
                 }
                 add_settings_label(
                     "jing.settings.state.note",
-                    settings_column_rect(24.0f, 432.0f, 280.0f),
+                    settings_row_slot(backup_state_retention_rect(), 1, 2, 62.0f),
                     "状态备份提示", "最近状态备份或提示",
                     state_note);
                 break;
@@ -4282,7 +4270,7 @@ void App::sync_world() {
                     const auto backups = recovery_backups();
                     add_settings_label(
                         "jing.settings.recovery.hint",
-                        settings_label_rect(134.0f),
+                        settings_recovery_hint_slot(),
                         "恢复", "恢复备份选择提示",
                         backups.empty()
                             ? "尚无可用备份记录"
@@ -4324,7 +4312,7 @@ void App::sync_world() {
                         " " + truncate_text(backup.ref, 20);
                     add_settings_label(
                         "jing.settings.recovery.header",
-                        settings_label_rect(128.0f),
+                        settings_row_slot(settings_row_in_card(settings_recovery_detail_info_card(), 0.0f, 72.0f), 0, 2, 0.0f),
                         "恢复备份", "当前恢复比较的备份",
                         header);
                     std::string note = recovery_note_;
@@ -4334,7 +4322,7 @@ void App::sync_world() {
                     }
                     add_settings_label(
                         "jing.settings.recovery.note",
-                        settings_label_rect(158.0f),
+                        settings_row_slot(settings_row_in_card(settings_recovery_detail_info_card(), 0.0f, 72.0f), 1, 2, 0.0f),
                         "恢复提示", "当前恢复操作提示", note);
                     constexpr std::size_t visible_files = 7;
                     for (std::size_t row_index = 0;

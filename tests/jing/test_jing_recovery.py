@@ -240,9 +240,9 @@ def main() -> int:
                 settings_database.commit()
             finally:
                 settings_database.close()
-            # Backup tab (state section) and its "立即备份状态" button.
-            click(640.0, 173.0, 0.8)
-            click(507.0, 470.0, 1.0)
+            # Backup tab (state section) and its "立即备份" button (via World bounds).
+            click_node("jing.settings.tab.backup", 0.8)
+            click_node("jing.settings.state.run", 1.0)
             state_backup = None
             state_deadline = time.monotonic() + 10
             while time.monotonic() < state_deadline:

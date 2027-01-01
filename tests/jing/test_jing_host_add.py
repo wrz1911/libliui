@@ -175,17 +175,16 @@ def main() -> int:
                       file=sys.stderr)
                 return 1
 
-            # delete: two clicks (confirm)
+            # delete: FE-10 起统一走 ui::Dialog 确认框（不再是旧 status 二次点击提示）
             agent.call("act",
                        {"node": "jing.settings.hosts.delete.0",
                         "action": "invoke"})
-            nodes = wait_for(
+            wait_for(
                 agent.snapshot,
-                lambda v: "再次点击确认删除主机"
-                in node_value(v, "jing.status"),
-                time.monotonic() + 8, "delete confirmation")
+                lambda v: node(v, "jing.confirm_dialog.ok") is not None,
+                time.monotonic() + 8, "delete confirmation dialog")
             agent.call("act",
-                       {"node": "jing.settings.hosts.delete.0",
+                       {"node": "jing.confirm_dialog.ok",
                         "action": "invoke"})
             wait_for(
                 agent.snapshot,
